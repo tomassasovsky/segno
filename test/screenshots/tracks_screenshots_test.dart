@@ -17,10 +17,13 @@ import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/application/owned_value_port.dart';
+import 'package:segno/app/external_feedback_notices.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
+import 'package:segno/control/binding/mix_value_scale.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/control/model/external_feedback.dart';
 import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/control/model/foot_sessions.dart';
 import 'package:segno/l10n/l10n.dart';
@@ -1814,6 +1817,51 @@ void main() {
         ),
       );
       await shoot(tester, 'confirm');
+    }, skip: !rendersScreenshots);
+
+    // SEG-116: what a CTRL-jack pedal or a MIDI control did, said by the
+    // app's own presenter, as the Penpot frame "External pedal
+    // confirmation" draws it.
+    Future<void> confirm(WidgetTester tester, ExternalFeedback feedback) async {
+      final events = StreamController<ExternalFeedback>();
+      final presenter = ExternalFeedbackNotices(
+        feedback: events.stream,
+        notices: notices,
+        trackNames: () => tracks.state.names,
+        looper: repository,
+      );
+      addTearDown(() async {
+        await presenter.close();
+        await events.close();
+      });
+      events.add(feedback);
+      await tester.pump();
+    }
+
+    testWidgets('an external pedal press in the top bar', (tester) async {
+      await stage(tester);
+      await confirm(
+        tester,
+        const ExternalActionDone(
+          TrackOperationAction(
+            operation: TrackOperation.mute,
+            scope: SelectedTrackScope(),
+          ),
+          [1],
+        ),
+      );
+      await shoot(tester, 'external_press');
+    }, skip: !rendersScreenshots);
+
+    testWidgets('an expression pedal value in the top bar', (tester) async {
+      await stage(tester);
+      await confirm(
+        tester,
+        ExternalControlsSet(
+          values: {const TrackVolumeTarget(1): mixerTravelFor(0.5)},
+        ),
+      );
+      await shoot(tester, 'external_value');
     }, skip: !rendersScreenshots);
 
     testWidgets('undo in the top bar', (tester) async {

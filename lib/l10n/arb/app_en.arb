@@ -6174,6 +6174,15 @@
     "@externalConditionOff": {
         "description": "Condition: while the button is off."
     },
+    "externalFeedbackMore": "+{count}",
+    "@externalFeedbackMore": {
+        "description": "Top bar, after the value an external control set: how many more targets it set (SEG-116).",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
     "externalConditionHeld": "Held",
     "@externalConditionHeld": {
         "description": "Condition: while a foot is on the button."

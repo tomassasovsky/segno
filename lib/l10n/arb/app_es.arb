@@ -2388,6 +2388,7 @@
     "externalActiveWhen": "Activo cuando",
     "externalConditionOn": "Encendido",
     "externalConditionOff": "Apagado",
+    "externalFeedbackMore": "+{count}",
     "externalConditionHeld": "Pulsado",
     "externalConditionReleased": "Suelto",
     "externalConditionLatchingNote": "Pulsado y Suelto necesitan un interruptor momentáneo.",

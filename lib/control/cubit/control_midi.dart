@@ -635,6 +635,7 @@ extension MidiControlEditing on ControlCubit {
               final applied = await _runAction(action, channels);
               if (session != _looper.sessionRevision || isClosed) return;
               if (applied) {
+                _reportExternal(ExternalActionDone(action, channels), session);
                 accepted.add(op.controlIndex);
                 if (expectsEnd) {
                   _midiActions[row] = (action: action, channels: channels);
@@ -906,6 +907,25 @@ extension MidiControlEditing on ControlCubit {
         }
         if (cancelled()) return;
         recordAccepted();
+        // What the control set, as its editor reads it (SEG-116): the
+        // value it sent, before the target's own coercion.
+        final powersSet = <FxBindingTarget, bool>{};
+        final valuesSet = <ControlValueTarget, double>{};
+        for (final MapEntry(key: index, value: record) in rows.entries) {
+          if (!accepted.contains(index) || record.ending) continue;
+          switch (record.target) {
+            case final FxBindingTarget target:
+              if (powers[target] case final on?) powersSet[target] = on;
+            case final ControlValueTarget target:
+              if (record.value case final value?) {
+                valuesSet[target] = value.clamp(0.0, 1.0);
+              }
+          }
+        }
+        _reportExternal(
+          ExternalControlsSet(powers: powersSet, values: valuesSet),
+          session,
+        );
         _syncMidiDurableFx();
         _midiEngine.settle(proposal, accepted.difference(settledIndices));
         _midiRetryEligibility = _releaseEligibility;

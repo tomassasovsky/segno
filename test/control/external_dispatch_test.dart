@@ -21,6 +21,7 @@ import 'package:segno/control/binding/external_controls.dart';
 import 'package:segno/control/binding/external_expression.dart';
 import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/control/model/external_feedback.dart';
 import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/looper/cubit/fx_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
@@ -2511,4 +2512,181 @@ void main() {
       expect(looper.masterGain, turned, reason: 'the flush suspends input');
     },
   );
+
+  group('what an external control did reaches the top bar (SEG-116)', () {
+    List<ExternalFeedback> listen(_Rig r) {
+      final seen = <ExternalFeedback>[];
+      r.cubit.externalFeedback.listen(seen.add);
+      return seen;
+    }
+
+    check(
+      'a CTRL press names the action it ran, and a locked press nothing',
+      const ExternalJackSetup(
+        single: ExternalSwitchSetup(
+          gestures: ControlGesturePair(
+            press: CommandAction(ControlCommand.newLoop),
+          ),
+        ),
+      ),
+      (r) {
+        final seen = listen(r);
+        r
+          ..sample(255)
+          ..settle()
+          ..sample(0)
+          ..settle();
+        expect(seen, const [
+          ExternalActionDone(CommandAction(ControlCommand.newLoop), []),
+        ]);
+        r
+          ..powerOffUp = true
+          ..sample(255)
+          ..settle();
+        expect(seen, hasLength(1));
+      },
+    );
+
+    check(
+      'a MIDI action is named once it ran; one this build cannot run is not',
+      ExternalJackSetup.empty,
+      (r) {
+        final seen = listen(r);
+        r
+          ..bindMidi(controls: [MidiActionControl(key: 'session:save')])
+          ..midiValue(127)
+          ..midiValue(0);
+        expect(seen, const [
+          ExternalActionDone(CommandAction(ControlCommand.saveSession), []),
+        ]);
+        r
+          ..bindMidi(id: 22, controls: [MidiActionControl(key: 'nope:nope')])
+          ..midiValue(127, id: 22);
+        expect(seen, hasLength(1));
+      },
+    );
+
+    check(
+      'a Selected-track action names the track it hit',
+      const ExternalJackSetup(
+        single: ExternalSwitchSetup(
+          gestures: ControlGesturePair(
+            press: TrackOperationAction(
+              operation: TrackOperation.mute,
+              scope: SelectedTrackScope(),
+            ),
+          ),
+        ),
+      ),
+      (r) {
+        final seen = listen(r);
+        r
+          ..sample(255)
+          ..settle();
+        expect(seen, const [
+          ExternalActionDone(
+            TrackOperationAction(
+              operation: TrackOperation.mute,
+              scope: SelectedTrackScope(),
+            ),
+            [0],
+          ),
+        ]);
+      },
+    );
+
+    check(
+      'a switch with no action says what it turned on, then off',
+      button([
+        const ExternalActivation(
+          target: _chain,
+          condition: ExternalCondition.held,
+        ),
+      ]),
+      (r) {
+        final seen = listen(r);
+        r
+          ..sample(255)
+          ..settle();
+        expect(seen, [
+          ExternalControlsSet(powers: {_chain: true}),
+        ]);
+        r
+          ..sample(0)
+          ..settle();
+        expect(seen.last, ExternalControlsSet(powers: {_chain: false}));
+      },
+    );
+
+    check(
+      'a switch with an action is named by its action alone',
+      ExternalJackSetup(
+        single: ExternalSwitchSetup(
+          gestures: const ControlGesturePair(
+            press: CommandAction(ControlCommand.newLoop),
+          ),
+          controls: ExternalControls(
+            activations: const [
+              ExternalActivation(
+                target: _chain,
+                condition: ExternalCondition.held,
+              ),
+            ],
+          ),
+        ),
+      ),
+      (r) {
+        final seen = listen(r);
+        r
+          ..sample(255)
+          ..settle();
+        expect(looper.trackChainEnabled(0), isTrue);
+        expect(seen, const [
+          ExternalActionDone(CommandAction(ControlCommand.newLoop), []),
+        ]);
+      },
+    );
+
+    check(
+      'an expression pedal reports the value it wrote, normalized',
+      ExternalJackSetup(
+        type: ExternalJackType.expression,
+        expression: ExternalExpressionSetup(
+          calibration: ExpressionCalibration(heel: 0, toe: 255),
+          mappings: [ExpressionMapping(target: _pitch)],
+        ),
+      ),
+      (r) {
+        expect(
+          looper.setTrackEffects(channel: 0, effects: [_pitchShift()]),
+          EngineResult.ok,
+        );
+        r.settle();
+        final seen = listen(r);
+        r
+          ..sample(0, kind: PedalCtrlKind.expression)
+          ..sample(255, kind: PedalCtrlKind.expression)
+          ..settle();
+        expect(seen, [
+          ExternalControlsSet(values: {_pitch: 1}),
+        ]);
+        r
+          ..sample(0, kind: PedalCtrlKind.expression)
+          ..settle();
+        expect(seen.last, ExternalControlsSet(values: {_pitch: 0}));
+      },
+    );
+
+    check('a MIDI value reports the value it sent', ExternalJackSetup.empty, (
+      r,
+    ) {
+      final seen = listen(r);
+      r
+        ..bindMidi(target: const TrackPanTarget(0).canonicalString())
+        ..midiValue(127);
+      expect(seen, [
+        ExternalControlsSet(values: {const TrackPanTarget(0): 1}),
+      ]);
+    });
+  });
 }

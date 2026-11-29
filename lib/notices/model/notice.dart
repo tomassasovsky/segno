@@ -57,6 +57,7 @@ class Notice {
     this.secondary,
     this.explains = false,
     this.detailed = false,
+    this.brief = false,
   });
 
   /// The cause.
@@ -93,11 +94,16 @@ class Notice {
   /// the detail the readout's band says it whole (#1562).
   final bool detailed;
 
+  /// A confirmation of a control's press or move (SEG-116): read at a
+  /// glance, mid-song, and said again with each move.
+  final bool brief;
+
   /// How long a message that goes by itself stays: four seconds, six for a
   /// warning, eight with an action, ten for a one-time explanation or a
-  /// detailed message.
+  /// detailed message, and a second and a half for a brief one.
   Duration get duration {
     if (explains || detailed) return const Duration(seconds: 10);
+    if (brief) return const Duration(milliseconds: 1500);
     if (action != null) return const Duration(seconds: 8);
     if (tone == NoticeTone.warning) return const Duration(seconds: 6);
     return const Duration(seconds: 4);
