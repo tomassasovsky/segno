@@ -1,9 +1,11 @@
 import 'dart:async';
 
 import 'package:looper_repository/looper_repository.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/control/model/external_feedback.dart';
 import 'package:segno/control/view/external_feedback_text.dart';
+import 'package:segno/l10n/l10n.dart';
 import 'package:segno/notices/notices.dart';
 
 /// Says in the top bar what each external control did (SEG-116): a brief
@@ -40,7 +42,7 @@ class ExternalFeedbackNotices {
   ExternalFeedback? _pending;
 
   void _onFeedback(ExternalFeedback feedback) {
-    if (feedback is ExternalControlsSet && (_timer?.isActive ?? false)) {
+    if (feedback.actions.isEmpty && (_timer?.isActive ?? false)) {
       _pending = feedback;
       return;
     }
@@ -57,17 +59,29 @@ class ExternalFeedbackNotices {
   void _show(ExternalFeedback feedback) {
     if (_notices.isClosed) return;
     final names = _trackNames();
+    final multiTarget = feedback.targetCount > 1;
+    final hasBody = feedback.actions.isEmpty && !multiTarget;
+    ({String title, String? body, List<({String label, String value})> rows})
+    text(AppLocalizations l10n) =>
+        externalFeedbackText(l10n, names, _looper, feedback);
+    final detailRows = multiTarget
+        ? [
+            for (var index = 0; index < feedback.targetCount; index++)
+              NoticeDetailRow(
+                label: (l10n) => text(l10n).rows[index].label,
+                value: (l10n) => text(l10n).rows[index].value,
+              ),
+          ]
+        : null;
     _notices.show(
       Notice(
         id: AppNoticeId.externalControl,
         tone: NoticeTone.success,
         brief: true,
-        title: (l10n) =>
-            externalFeedbackText(l10n, names, _looper, feedback).title,
-        body: feedback is ExternalActionDone
-            ? null
-            : (l10n) =>
-                  externalFeedbackText(l10n, names, _looper, feedback).body!,
+        title: (l10n) => text(l10n).title,
+        body: hasBody ? (l10n) => text(l10n).body! : null,
+        icon: multiTarget ? LucideIcons.layers2 : null,
+        detailRows: detailRows,
       ),
     );
     _timer?.cancel();

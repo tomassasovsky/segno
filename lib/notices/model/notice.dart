@@ -38,6 +38,19 @@ class NoticeAction {
   final Key? key;
 }
 
+/// One label and resulting value in a brief notice's detail card.
+@immutable
+class NoticeDetailRow {
+  /// Creates a [NoticeDetailRow].
+  const new({required this.label, required this.value});
+
+  /// The changed target.
+  final NoticeText label;
+
+  /// The result for that target.
+  final NoticeText value;
+}
+
 /// One message: what the top bar, a track's card or the readout says.
 ///
 /// [id] names the cause. One cause shows one notice: a message with the id of
@@ -58,6 +71,7 @@ class Notice {
     this.explains = false,
     this.detailed = false,
     this.brief = false,
+    this.detailRows,
   });
 
   /// The cause.
@@ -97,6 +111,12 @@ class Notice {
   /// A confirmation of a control's press or move (SEG-116): read at a
   /// glance, mid-song, and said again with each move.
   final bool brief;
+
+  /// Per-target results for a brief bottom card instead of the main top bar.
+  ///
+  /// The top bar and secondary readout still use [title] and [body] as a
+  /// concise summary.
+  final List<NoticeDetailRow>? detailRows;
 
   /// How long a message that goes by itself stays: four seconds, six for a
   /// warning, eight with an action, ten for a one-time explanation or a

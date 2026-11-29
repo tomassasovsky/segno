@@ -322,67 +322,110 @@ class _TracksViewState extends State<TracksView> {
               onSecondaryTapUp: (_) => unawaited(openSegnoSettings()),
               child: Scaffold(
                 body: SafeArea(
-                  child: mode == InteractionMode.mixer
-                      ? const FootMixerView()
-                      : mode == InteractionMode.fade
-                      ? const FootFadeView()
-                      : mode == InteractionMode.reverse
-                      ? const FootReverseView()
-                      : mode == InteractionMode.peel
-                      ? const FootPeelView()
-                      : mode == InteractionMode.tuner
-                      ? const FootTunerView()
-                      : mode == InteractionMode.sessions
-                      ? const FootSessionsView()
-                      : mode == InteractionMode.fx
-                      ? const FootFxView()
-                      : mode == InteractionMode.custom
-                      ? const FootCustomView()
-                      : mode.isLength
-                      ? const FootLengthView()
-                      : Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            // The top bar holds the stage's messages and its
-                            // must-act conditions (#1562), so the run below
-                            // never moves for them.
-                            const StageTopBar(),
-                            Expanded(
-                              child: Padding(
-                                // 34 under the bar and 60 off each edge,
-                                // where the console has always drawn the
-                                // run: the pen's 24 plus the 10 the stage
-                                // banners' slot held above it before the
-                                // top bar took them over (#1562), so the
-                                // run does not move.
-                                padding: const EdgeInsets.fromLTRB(
-                                  StageTopBar.sideInset,
-                                  34,
-                                  StageTopBar.sideInset,
-                                  0,
-                                ),
-                                child: switch (tracksState.stageView) {
-                                  StageView.track => Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [
-                                      const StageDbScale(trailing: false),
-                                      const SizedBox(width: 16),
-                                      Expanded(
-                                        child: Row(
-                                          key: const Key('stage_track_run'),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Positioned.fill(
+                        child: mode == InteractionMode.mixer
+                            ? const FootMixerView()
+                            : mode == InteractionMode.fade
+                            ? const FootFadeView()
+                            : mode == InteractionMode.reverse
+                            ? const FootReverseView()
+                            : mode == InteractionMode.peel
+                            ? const FootPeelView()
+                            : mode == InteractionMode.tuner
+                            ? const FootTunerView()
+                            : mode == InteractionMode.sessions
+                            ? const FootSessionsView()
+                            : mode == InteractionMode.fx
+                            ? const FootFxView()
+                            : mode == InteractionMode.custom
+                            ? const FootCustomView()
+                            : mode.isLength
+                            ? const FootLengthView()
+                            : Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  // The top bar holds the stage's messages and
+                                  // must-act conditions (#1562), so the run
+                                  // below never moves for them.
+                                  const StageTopBar(),
+                                  Expanded(
+                                    child: Padding(
+                                      // 34 under the bar and 60 off each edge,
+                                      // where the console has always drawn the
+                                      // run: the pen's 24 plus the 10 the stage
+                                      // banners' slot held above it before the
+                                      // top bar took them over (#1562), so the
+                                      // run does not move.
+                                      padding: const EdgeInsets.fromLTRB(
+                                        StageTopBar.sideInset,
+                                        34,
+                                        StageTopBar.sideInset,
+                                        0,
+                                      ),
+                                      child: switch (tracksState.stageView) {
+                                        StageView.track => Row(
                                           crossAxisAlignment:
                                               CrossAxisAlignment.stretch,
-                                          // The pen's four columns sit 22
-                                          // apart.
+                                          children: [
+                                            const StageDbScale(trailing: false),
+                                            const SizedBox(width: 16),
+                                            Expanded(
+                                              child: Row(
+                                                key: const Key(
+                                                  'stage_track_run',
+                                                ),
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.stretch,
+                                                // The pen's four columns sit 22
+                                                // apart.
+                                                spacing: 22,
+                                                children: [
+                                                  // _TrackSlot supplies its own
+                                                  // Expanded, so a slot with no
+                                                  // track takes no flex and its
+                                                  // siblings widen.
+                                                  for (final channel
+                                                      in bankTracks)
+                                                    _TrackSlot(
+                                                      channel: channel,
+                                                      name: l10n
+                                                          .displayTrackName(
+                                                            tracksState.nameOf(
+                                                              channel,
+                                                            ),
+                                                            channel,
+                                                          ),
+                                                      selected:
+                                                          channel ==
+                                                          overlay.cursor,
+                                                      mode: mode,
+                                                      isPrimary:
+                                                          channel ==
+                                                          chrome.primaryTrack,
+                                                      bars: barsOf(channel),
+                                                      quantizeDiv:
+                                                          chrome.quantizeDiv,
+                                                      recDub: chrome.recDub,
+                                                      beats: beatsOf(channel),
+                                                    ),
+                                                ],
+                                              ),
+                                            ),
+                                            const SizedBox(width: 16),
+                                            const StageDbScale(trailing: true),
+                                          ],
+                                        ),
+                                        StageView.wave => Column(
+                                          key: const Key('stage_wave_run'),
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.stretch,
                                           spacing: 22,
                                           children: [
-                                            // _TrackSlot supplies its own
-                                            // Expanded, so a slot with no
-                                            // track takes no flex and its
-                                            // siblings widen.
                                             for (final channel in bankTracks)
-                                              _TrackSlot(
+                                              _WaveSlot(
                                                 channel: channel,
                                                 name: l10n.displayTrackName(
                                                   tracksState.nameOf(channel),
@@ -395,122 +438,110 @@ class _TracksViewState extends State<TracksView> {
                                                     channel ==
                                                     chrome.primaryTrack,
                                                 bars: barsOf(channel),
-                                                quantizeDiv: chrome.quantizeDiv,
-                                                recDub: chrome.recDub,
                                                 beats: beatsOf(channel),
                                               ),
                                           ],
                                         ),
-                                      ),
-                                      const SizedBox(width: 16),
-                                      const StageDbScale(trailing: true),
-                                    ],
-                                  ),
-                                  StageView.wave => Column(
-                                    key: const Key('stage_wave_run'),
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    spacing: 22,
-                                    children: [
-                                      for (final channel in bankTracks)
-                                        _WaveSlot(
-                                          channel: channel,
-                                          name: l10n.displayTrackName(
-                                            tracksState.nameOf(channel),
-                                            channel,
-                                          ),
-                                          selected: channel == overlay.cursor,
-                                          mode: mode,
-                                          isPrimary:
-                                              channel == chrome.primaryTrack,
-                                          bars: barsOf(channel),
-                                          beats: beatsOf(channel),
-                                        ),
-                                    ],
-                                  ),
-                                  StageView.mixer => LayoutBuilder(
-                                    builder: (context, constraints) {
-                                      final run = Row(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.stretch,
-                                        children: [
-                                          const StageDbScale(
-                                            trailing: false,
-                                            topInset: MixerColumn.meterTopInset,
-                                            bottomInset:
-                                                MixerColumn.meterBottomInset,
-                                          ),
-                                          const SizedBox(width: 16),
-                                          Expanded(
-                                            child: Row(
-                                              key: const Key('stage_mixer_run'),
+                                        StageView.mixer => LayoutBuilder(
+                                          builder: (context, constraints) {
+                                            final run = Row(
                                               crossAxisAlignment:
                                                   CrossAxisAlignment.stretch,
-                                              spacing: 22,
                                               children: [
-                                                for (final channel
-                                                    in bankTracks)
-                                                  _MixerSlot(
-                                                    channel: channel,
-                                                    name: l10n.displayTrackName(
-                                                      tracksState.nameOf(
-                                                        channel,
-                                                      ),
-                                                      channel,
+                                                const StageDbScale(
+                                                  trailing: false,
+                                                  topInset:
+                                                      MixerColumn.meterTopInset,
+                                                  bottomInset: MixerColumn
+                                                      .meterBottomInset,
+                                                ),
+                                                const SizedBox(width: 16),
+                                                Expanded(
+                                                  child: Row(
+                                                    key: const Key(
+                                                      'stage_mixer_run',
                                                     ),
-                                                    selected:
-                                                        channel ==
-                                                        overlay.cursor,
-                                                    mode: mode,
-                                                    isPrimary:
-                                                        channel ==
-                                                        chrome.primaryTrack,
-                                                    bars: barsOf(channel),
-                                                    beats: beatsOf(channel),
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment
+                                                            .stretch,
+                                                    spacing: 22,
+                                                    children: [
+                                                      for (final channel
+                                                          in bankTracks)
+                                                        _MixerSlot(
+                                                          channel: channel,
+                                                          name: l10n
+                                                              .displayTrackName(
+                                                                tracksState
+                                                                    .nameOf(
+                                                                      channel,
+                                                                    ),
+                                                                channel,
+                                                              ),
+                                                          selected:
+                                                              channel ==
+                                                              overlay.cursor,
+                                                          mode: mode,
+                                                          isPrimary:
+                                                              channel ==
+                                                              chrome
+                                                                  .primaryTrack,
+                                                          bars: barsOf(channel),
+                                                          beats: beatsOf(
+                                                            channel,
+                                                          ),
+                                                        ),
+                                                    ],
                                                   ),
+                                                ),
+                                                const SizedBox(width: 16),
+                                                const StageDbScale(
+                                                  trailing: true,
+                                                  topInset:
+                                                      MixerColumn.meterTopInset,
+                                                  bottomInset: MixerColumn
+                                                      .meterBottomInset,
+                                                ),
                                               ],
-                                            ),
-                                          ),
-                                          const SizedBox(width: 16),
-                                          const StageDbScale(
-                                            trailing: true,
-                                            topInset: MixerColumn.meterTopInset,
-                                            bottomInset:
-                                                MixerColumn.meterBottomInset,
-                                          ),
-                                        ],
-                                      );
-                                      if (constraints.maxHeight >=
-                                          MixerColumn.minimumHeight) {
-                                        return run;
-                                      }
-                                      if (constraints.maxHeight <= 0) {
-                                        return const SizedBox.shrink();
-                                      }
-                                      // Scale the row height, giving
-                                      // it the inverse logical width. The
-                                      // resulting strips still fill the
-                                      // available compact display width.
-                                      final scale =
-                                          constraints.maxHeight /
-                                          MixerColumn.minimumHeight;
-                                      return FittedBox(
-                                        fit: BoxFit.scaleDown,
-                                        child: SizedBox(
-                                          width: constraints.maxWidth / scale,
-                                          height: MixerColumn.minimumHeight,
-                                          child: run,
+                                            );
+                                            if (constraints.maxHeight >=
+                                                MixerColumn.minimumHeight) {
+                                              return run;
+                                            }
+                                            if (constraints.maxHeight <= 0) {
+                                              return const SizedBox.shrink();
+                                            }
+                                            // Scale the row height, giving
+                                            // it the inverse logical width. The
+                                            // resulting strips still fill the
+                                            // available compact display width.
+                                            final scale =
+                                                constraints.maxHeight /
+                                                MixerColumn.minimumHeight;
+                                            return FittedBox(
+                                              fit: BoxFit.scaleDown,
+                                              child: SizedBox(
+                                                width:
+                                                    constraints.maxWidth /
+                                                    scale,
+                                                height:
+                                                    MixerColumn.minimumHeight,
+                                                child: run,
+                                              ),
+                                            );
+                                          },
                                         ),
-                                      );
-                                    },
+                                      },
+                                    ),
                                   ),
-                                },
+                                  const StageFooter(),
+                                  const SizedBox(height: 22),
+                                ],
                               ),
-                            ),
-                            const StageFooter(),
-                            const SizedBox(height: 22),
-                          ],
-                        ),
+                      ),
+                      const NoticeDetailCard(),
+                    ],
+                  ),
                 ),
               ),
             ),

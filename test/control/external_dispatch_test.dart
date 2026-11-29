@@ -108,6 +108,7 @@ class _Store extends FakeKeyValueStore {
   bool failSetup = false;
   bool failMidi = false;
   bool failMix = false;
+  bool failFx = false;
   int failMixWrites = 0;
   Completer<void>? fxGate;
   Completer<void>? mixGate;
@@ -121,6 +122,9 @@ class _Store extends FakeKeyValueStore {
     }
     if (key == 'mix_settings') await mixGate?.future;
     if (key.startsWith('track_fx_chain.')) await fxGate?.future;
+    if (key.startsWith('track_fx_chain.') && failFx) {
+      throw StateError('FX storage refused');
+    }
     if (key == 'monitor_input_mode.0') await monitorModeGate?.future;
     if (key == 'monitor_fx.0') await monitorFxGate?.future;
     if (key == 'midi.configuration' && failMidi) {
@@ -2536,8 +2540,12 @@ void main() {
           ..settle()
           ..sample(0)
           ..settle();
-        expect(seen, const [
-          ExternalActionDone(CommandAction(ControlCommand.newLoop), []),
+        expect(seen, [
+          ExternalFeedback(
+            actions: const [
+              ExternalActionResult(CommandAction(ControlCommand.newLoop), []),
+            ],
+          ),
         ]);
         r
           ..powerOffUp = true
@@ -2556,13 +2564,89 @@ void main() {
           ..bindMidi(controls: [MidiActionControl(key: 'session:save')])
           ..midiValue(127)
           ..midiValue(0);
-        expect(seen, const [
-          ExternalActionDone(CommandAction(ControlCommand.saveSession), []),
+        expect(seen, [
+          ExternalFeedback(
+            actions: const [
+              ExternalActionResult(
+                CommandAction(ControlCommand.saveSession),
+                [],
+              ),
+            ],
+          ),
         ]);
         r
           ..bindMidi(id: 22, controls: [MidiActionControl(key: 'nope:nope')])
           ..midiValue(127, id: 22);
         expect(seen, hasLength(1));
+      },
+    );
+
+    check(
+      'one MIDI reading combines its action and all landed target values',
+      ExternalJackSetup.empty,
+      (r) {
+        final seen = listen(r);
+        r
+          ..bindMidi(
+            controls: [
+              MidiActionControl(key: 'command:tap-tempo'),
+              MidiParameterControl(
+                key: const TrackPanTarget(0).canonicalString(),
+                low: 0,
+                high: 1,
+              ),
+              MidiParameterControl(
+                key: const TrackPanTarget(1).canonicalString(),
+                low: 0,
+                high: 1,
+              ),
+            ],
+          )
+          ..midiValue(127);
+        expect(seen, [
+          ExternalFeedback(
+            actions: const [
+              ExternalActionResult(CommandAction(ControlCommand.tapTempo), []),
+            ],
+            values: {const TrackPanTarget(0): 1, const TrackPanTarget(1): 1},
+          ),
+        ]);
+      },
+    );
+
+    check(
+      'landed MIDI feedback is reported when FX persistence fails',
+      ExternalJackSetup.empty,
+      (r) {
+        final seen = listen(r);
+        r
+          ..bindMidi(
+            controls: [
+              MidiActionControl(key: 'command:tap-tempo'),
+              MidiParameterControl(
+                key: _param.canonicalString(),
+                low: 0,
+                high: 1,
+              ),
+            ],
+          )
+          ..store.failFx = true
+          ..midiValue(127);
+        expect(engine.taps, 1);
+        expect(
+          seen,
+          [
+            ExternalFeedback(
+              actions: const [
+                ExternalActionResult(
+                  CommandAction(ControlCommand.tapTempo),
+                  [],
+                ),
+              ],
+              values: {_param: 1},
+            ),
+          ],
+        );
       },
     );
 
@@ -2583,13 +2667,17 @@ void main() {
         r
           ..sample(255)
           ..settle();
-        expect(seen, const [
-          ExternalActionDone(
-            TrackOperationAction(
-              operation: TrackOperation.mute,
-              scope: SelectedTrackScope(),
-            ),
-            [0],
+        expect(seen, [
+          ExternalFeedback(
+            actions: const [
+              ExternalActionResult(
+                TrackOperationAction(
+                  operation: TrackOperation.mute,
+                  scope: SelectedTrackScope(),
+                ),
+                [0],
+              ),
+            ],
           ),
         ]);
       },
@@ -2608,18 +2696,17 @@ void main() {
         r
           ..sample(255)
           ..settle();
-        expect(seen, [
-          ExternalControlsSet(powers: {_chain: true}),
-        ]);
+        expect(seen, hasLength(1));
+        expect(seen.single.powers[_chain], isTrue);
         r
           ..sample(0)
           ..settle();
-        expect(seen.last, ExternalControlsSet(powers: {_chain: false}));
+        expect(seen.last.powers[_chain], isFalse);
       },
     );
 
     check(
-      'a switch with an action is named by its action alone',
+      'one physical switch press combines its action and target change',
       ExternalJackSetup(
         single: ExternalSwitchSetup(
           gestures: const ControlGesturePair(
@@ -2641,9 +2728,12 @@ void main() {
           ..sample(255)
           ..settle();
         expect(looper.trackChainEnabled(0), isTrue);
-        expect(seen, const [
-          ExternalActionDone(CommandAction(ControlCommand.newLoop), []),
-        ]);
+        expect(seen, hasLength(1));
+        expect(
+          seen.single.actions.single.action,
+          const CommandAction(ControlCommand.newLoop),
+        );
+        expect(seen.single.powers[_chain], isTrue);
       },
     );
 
@@ -2668,12 +2758,12 @@ void main() {
           ..sample(255, kind: PedalCtrlKind.expression)
           ..settle();
         expect(seen, [
-          ExternalControlsSet(values: {_pitch: 1}),
+          ExternalFeedback(values: {_pitch: 1}),
         ]);
         r
           ..sample(0, kind: PedalCtrlKind.expression)
           ..settle();
-        expect(seen.last, ExternalControlsSet(values: {_pitch: 0}));
+        expect(seen.last, ExternalFeedback(values: {_pitch: 0}));
       },
     );
 
@@ -2685,7 +2775,7 @@ void main() {
         ..bindMidi(target: const TrackPanTarget(0).canonicalString())
         ..midiValue(127);
       expect(seen, [
-        ExternalControlsSet(values: {const TrackPanTarget(0): 1}),
+        ExternalFeedback(values: {const TrackPanTarget(0): 1}),
       ]);
     });
   });

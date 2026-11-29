@@ -9,24 +9,73 @@ import 'package:segno/control/model/external_feedback.dart';
 import 'package:segno/control/view/control_value_readout.dart';
 import 'package:segno/l10n/l10n.dart';
 
-/// What the top bar says when an external control did something (SEG-116).
+/// What the app says when an external input event lands.
 ///
-/// The title names the action or the target in the words its assignment
-/// uses, so the player reads back what they assigned; the body is the value
-/// it set, as its editor writes it. A control that set several
-/// targets names the first and counts the rest.
-({String title, String? body}) externalFeedbackText(
+/// A multi-target event has a concise heading and one named result row per
+/// target. A single action or target keeps its existing top-bar wording.
+({String title, String? body, List<({String label, String value})> rows})
+externalFeedbackText(
   AppLocalizations l10n,
   List<String> trackNames,
   LooperRepository looper,
   ExternalFeedback feedback,
-) => switch (feedback) {
-  ExternalActionDone(:final action, :final channels) => (
-    title: _actionText(l10n, trackNames, action, channels),
-    body: null,
-  ),
-  final ExternalControlsSet set => _controlsText(l10n, trackNames, looper, set),
-};
+) {
+  if (feedback.targetCount > 1) {
+    final actions = feedback.actions
+        .map(
+          (action) =>
+              _actionText(l10n, trackNames, action.action, action.channels),
+        )
+        .join(' · ');
+    return (
+      title: actions.isEmpty
+          ? l10n.externalFeedbackBatchTitle(feedback.targetCount)
+          : l10n.externalFeedbackBatchWithAction(actions, feedback.targetCount),
+      body: null,
+      rows: [
+        for (final entry in feedback.powers.entries)
+          (
+            label: _powerName(l10n, trackNames, looper, entry.key),
+            value: entry.value
+                ? l10n.externalConditionOn
+                : l10n.externalConditionOff,
+          ),
+        for (final entry in feedback.values.entries)
+          (
+            label: _valueName(l10n, trackNames, looper, entry.key),
+            value: controlValueReadout(l10n, entry.key, entry.value),
+          ),
+      ],
+    );
+  }
+
+  if (feedback.actions.isNotEmpty) {
+    final action = feedback.actions.first;
+    return (
+      title: _actionText(l10n, trackNames, action.action, action.channels),
+      body: null,
+      rows: const [],
+    );
+  }
+
+  if (feedback.powers.entries.firstOrNull case MapEntry(
+    key: final target,
+    :final value,
+  )) {
+    return (
+      title: _powerName(l10n, trackNames, looper, target),
+      body: value ? l10n.externalConditionOn : l10n.externalConditionOff,
+      rows: const [],
+    );
+  }
+
+  final MapEntry(key: target, :value) = feedback.values.entries.first;
+  return (
+    title: _valueName(l10n, trackNames, looper, target),
+    body: controlValueReadout(l10n, target, value),
+    rows: const [],
+  );
+}
 
 /// The action, with the track it hit when it acts on the selected one: a
 /// Selected-track Undo reads as that track's Undo.
@@ -51,37 +100,6 @@ String _actionText(
     ),
     _ => controlActionLabel(l10n, trackNames, action),
   };
-}
-
-({String title, String? body}) _controlsText(
-  AppLocalizations l10n,
-  List<String> trackNames,
-  LooperRepository looper,
-  ExternalControlsSet set,
-) {
-  final ({String title, String body}) first;
-  if (set.powers.entries.firstOrNull case MapEntry(
-    key: final target,
-    :final value,
-  )) {
-    first = (
-      title: _powerName(l10n, trackNames, looper, target),
-      body: value ? l10n.externalConditionOn : l10n.externalConditionOff,
-    );
-  } else {
-    final MapEntry(key: target, :value) = set.values.entries.first;
-    first = (
-      title: _valueName(l10n, trackNames, looper, target),
-      body: controlValueReadout(l10n, target, value),
-    );
-  }
-  final more = set.count - 1;
-  return (
-    title: first.title,
-    body: more == 0
-        ? first.body
-        : '${first.body}  ${l10n.externalFeedbackMore(more)}',
-  );
 }
 
 /// An effect, rack or chain, after the place it sits.

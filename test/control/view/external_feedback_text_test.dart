@@ -15,65 +15,116 @@ void main() {
   const names = ['Drums', 'Bass'];
   const chain = FxChainTarget(FxAddress(stage: FxStage.track));
 
-  ({String title, String? body}) text(ExternalFeedback feedback) =>
+  ({String title, String? body, List<({String label, String value})> rows})
+  text(ExternalFeedback feedback) =>
       externalFeedbackText(l10n, names, looper, feedback);
 
   group('externalFeedbackText (SEG-116)', () {
     test('an action reads as its assignment does', () {
       expect(
         text(
-          const ExternalActionDone(CommandAction(ControlCommand.newLoop), []),
+          ExternalFeedback(
+            actions: const [
+              ExternalActionResult(CommandAction(ControlCommand.newLoop), []),
+            ],
+          ),
         ),
-        (title: 'New session', body: null),
+        (
+          title: 'New session',
+          body: null,
+          rows: const <({String label, String value})>[],
+        ),
       );
     });
 
     test('a Selected-track action names the track it hit', () {
       expect(
         text(
-          const ExternalActionDone(
-            TrackOperationAction(
-              operation: TrackOperation.mute,
-              scope: SelectedTrackScope(),
-            ),
-            [1],
+          ExternalFeedback(
+            actions: const [
+              ExternalActionResult(
+                TrackOperationAction(
+                  operation: TrackOperation.mute,
+                  scope: SelectedTrackScope(),
+                ),
+                [1],
+              ),
+            ],
           ),
         ),
-        (title: 'Bass · Mute', body: null),
+        (
+          title: 'Bass · Mute',
+          body: null,
+          rows: const <({String label, String value})>[],
+        ),
       );
       expect(
-        text(const ExternalActionDone(CommandAction(ControlCommand.undo), [1])),
-        (title: 'Bass · Undo', body: null),
+        text(
+          ExternalFeedback(
+            actions: const [
+              ExternalActionResult(CommandAction(ControlCommand.undo), [1]),
+            ],
+          ),
+        ),
+        (
+          title: 'Bass · Undo',
+          body: null,
+          rows: const <({String label, String value})>[],
+        ),
       );
     });
 
     test('an effect turned on names where it sits, then On', () {
-      expect(text(ExternalControlsSet(powers: {chain: true})), (
+      expect(text(ExternalFeedback(powers: {chain: true})), (
         title: 'Drums · Every effect',
         body: 'On',
+        rows: const <({String label, String value})>[],
       ));
     });
 
     test('a value names its place and control, then the value', () {
-      expect(
-        text(ExternalControlsSet(values: {const TrackVolumeTarget(1): 0})),
-        (title: 'Bass · Volume', body: '−∞'),
-      );
+      expect(text(ExternalFeedback(values: {const TrackVolumeTarget(1): 0})), (
+        title: 'Bass · Volume',
+        body: '−∞',
+        rows: const <({String label, String value})>[],
+      ));
     });
 
-    test('several targets: the first, and how many more', () {
-      expect(
-        text(
-          ExternalControlsSet(
-            powers: {chain: false},
-            values: {
-              const TrackVolumeTarget(0): 0,
-              const TrackVolumeTarget(1): 0,
-            },
-          ),
+    test('several targets have a heading and explicit rows', () {
+      final result = text(
+        ExternalFeedback(
+          powers: {chain: false},
+          values: {
+            const TrackVolumeTarget(0): 0,
+            const TrackVolumeTarget(1): 0,
+          },
         ),
-        (title: 'Drums · Every effect', body: 'Off  +2'),
       );
+      expect(result.title, '3 targets changed');
+      expect(result.body, isNull);
+      expect(result.rows, [
+        (label: 'Drums · Every effect', value: 'Off'),
+        (label: 'Drums · Volume', value: '−∞'),
+        (label: 'Bass · Volume', value: '−∞'),
+      ]);
+    });
+
+    test('one event combines its action and landed target changes', () {
+      final result = text(
+        ExternalFeedback(
+          actions: const [
+            ExternalActionResult(CommandAction(ControlCommand.newLoop), []),
+          ],
+          powers: {chain: true},
+          values: {const TrackVolumeTarget(1): 0.5},
+        ),
+      );
+      expect(result.title, 'New session · 2 targets changed');
+      expect(result.body, isNull);
+      expect(result.rows, [
+        (label: 'Drums · Every effect', value: 'On'),
+        (label: 'Bass · Volume', value: '−27.0 dB'),
+      ]);
     });
   });
 }

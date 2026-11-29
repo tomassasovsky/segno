@@ -69,14 +69,19 @@ class NoticesState extends Equatable {
   /// no track cards and the bar says every track's. Null while [held].
   ({int? channel, ShownNotice shown})? passing({
     bool Function(int channel)? onCard,
+    bool includeDetailCards = true,
   }) {
     if (held) return null;
     ({int? channel, ShownNotice shown})? newest = switch (message) {
-      final message? => (channel: null, shown: message),
+      final message?
+          when includeDetailCards || message.notice.detailRows == null =>
+        (channel: null, shown: message),
       null => null,
+      _ => null,
     };
     for (final MapEntry(key: channel, value: shown) in tracks.entries) {
       if (onCard?.call(channel) ?? false) continue;
+      if (!includeDetailCards && shown.notice.detailRows != null) continue;
       if (newest == null || shown.serial > newest.shown.serial) {
         newest = (channel: channel, shown: shown);
       }

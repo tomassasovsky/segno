@@ -16,8 +16,8 @@ import '../helpers/notice_log.dart';
 
 class _MockLooperRepository extends Mock implements LooperRepository;
 
-ExternalControlsSet _volume(double value) =>
-    ExternalControlsSet(values: {const TrackVolumeTarget(0): value});
+ExternalFeedback _volume(double value) =>
+    ExternalFeedback(values: {const TrackVolumeTarget(0): value});
 
 void main() {
   final l10n = lookupAppLocalizations(const Locale('en'));
@@ -53,7 +53,11 @@ void main() {
     test('a press is a brief confirmation in the top bar', () {
       run((clock, feedback, notices, log) {
         feedback.add(
-          const ExternalActionDone(CommandAction(ControlCommand.newLoop), []),
+          ExternalFeedback(
+            actions: const [
+              ExternalActionResult(CommandAction(ControlCommand.newLoop), []),
+            ],
+          ),
         );
         clock.flushMicrotasks();
         final notice = notices.state.message!.notice;
@@ -66,6 +70,35 @@ void main() {
         expect(notices.state.message, isNull);
       });
     });
+
+    test(
+      'a multi-target press is a card with an action summary and all rows',
+      () {
+        run((clock, feedback, notices, _) {
+          feedback.add(
+            ExternalFeedback(
+              actions: const [
+                ExternalActionResult(CommandAction(ControlCommand.newLoop), []),
+              ],
+              powers: {
+                const FxChainTarget(FxAddress(stage: FxStage.track)): true,
+              },
+              values: {
+                const TrackVolumeTarget(0): 0.5,
+                const TrackPanTarget(0): 0.25,
+                const TrackPanTarget(1): 0.75,
+              },
+            ),
+          );
+          clock.flushMicrotasks();
+          final notice = notices.state.message!.notice;
+          expect(notice.title(l10n), 'New session · 4 targets changed');
+          expect(notice.body, isNull);
+          expect(notice.detailRows, hasLength(4));
+          expect(notice.icon, isNotNull);
+        });
+      },
+    );
 
     test('a moving pedal changes the message at most once an interval and '
         'ends on the newest value', () {
@@ -96,7 +129,11 @@ void main() {
         feedback.add(_volume(0));
         clock.flushMicrotasks();
         feedback.add(
-          const ExternalActionDone(CommandAction(ControlCommand.newLoop), []),
+          ExternalFeedback(
+            actions: const [
+              ExternalActionResult(CommandAction(ControlCommand.newLoop), []),
+            ],
+          ),
         );
         clock
           ..flushMicrotasks()

@@ -1842,12 +1842,16 @@ void main() {
       await stage(tester);
       await confirm(
         tester,
-        const ExternalActionDone(
-          TrackOperationAction(
-            operation: TrackOperation.mute,
-            scope: SelectedTrackScope(),
-          ),
-          [1],
+        ExternalFeedback(
+          actions: const [
+            ExternalActionResult(
+              TrackOperationAction(
+                operation: TrackOperation.mute,
+                scope: SelectedTrackScope(),
+              ),
+              [1],
+            ),
+          ],
         ),
       );
       await shoot(tester, 'external_press');
@@ -1857,11 +1861,32 @@ void main() {
       await stage(tester);
       await confirm(
         tester,
-        ExternalControlsSet(
+        ExternalFeedback(
           values: {const TrackVolumeTarget(1): mixerTravelFor(0.5)},
         ),
       );
       await shoot(tester, 'external_value');
+    }, skip: !rendersScreenshots);
+
+    testWidgets('a multi-target pedal event in the bottom card', (
+      tester,
+    ) async {
+      await stage(tester);
+      await confirm(
+        tester,
+        ExternalFeedback(
+          actions: const [
+            ExternalActionResult(CommandAction(ControlCommand.newLoop), []),
+          ],
+          powers: {const FxChainTarget(FxAddress(stage: FxStage.track)): true},
+          values: {
+            const TrackVolumeTarget(0): mixerTravelFor(0.5),
+            const TrackPanTarget(0): 0.25,
+            const TrackPanTarget(1): 0.75,
+          },
+        ),
+      );
+      await shoot(tester, 'external_multi_target');
     }, skip: !rendersScreenshots);
 
     testWidgets('undo in the top bar', (tester) async {

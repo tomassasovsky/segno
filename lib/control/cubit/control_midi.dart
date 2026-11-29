@@ -592,6 +592,18 @@ extension MidiControlEditing on ControlCubit {
     _ControlOrigins? dispatched,
   }) async {
     final session = _looper.sessionRevision;
+    final feedbackActions = <ExternalActionResult>[];
+    final feedbackPowers = <FxBindingTarget, bool>{};
+    final feedbackValues = <ControlValueTarget, double>{};
+    void reportFeedback() => _reportExternal(
+      ExternalFeedback(
+        actions: feedbackActions,
+        powers: feedbackPowers,
+        values: feedbackValues,
+      ),
+      session,
+    );
+
     for (final proposal in proposals) {
       final captured = _controlOrigins([
         for (final operation in proposal.operations)
@@ -635,7 +647,7 @@ extension MidiControlEditing on ControlCubit {
               final applied = await _runAction(action, channels);
               if (session != _looper.sessionRevision || isClosed) return;
               if (applied) {
-                _reportExternal(ExternalActionDone(action, channels), session);
+                feedbackActions.add(ExternalActionResult(action, channels));
                 accepted.add(op.controlIndex);
                 if (expectsEnd) {
                   _midiActions[row] = (action: action, channels: channels);
@@ -922,10 +934,8 @@ extension MidiControlEditing on ControlCubit {
               }
           }
         }
-        _reportExternal(
-          ExternalControlsSet(powers: powersSet, values: valuesSet),
-          session,
-        );
+        feedbackPowers.addAll(powersSet);
+        feedbackValues.addAll(valuesSet);
         _syncMidiDurableFx();
         _midiEngine.settle(proposal, accepted.difference(settledIndices));
         _midiRetryEligibility = _releaseEligibility;
@@ -933,15 +943,21 @@ extension MidiControlEditing on ControlCubit {
       } finally {
         if (pending != null) _fxPersistence.finishPending(pending);
       }
-      for (final address in appliedOwners) {
-        if (session != _looper.sessionRevision || isClosed) break;
-        await saveFxOwner(
-          settings: _settings,
-          projection: _fxPersistence,
-          address: address,
-        );
+      try {
+        for (final address in appliedOwners) {
+          if (session != _looper.sessionRevision || isClosed) break;
+          await saveFxOwner(
+            settings: _settings,
+            projection: _fxPersistence,
+            address: address,
+          );
+        }
+      } on Object catch (error, trace) {
+        reportFeedback();
+        Error.throwWithStackTrace(error, trace);
       }
     }
+    reportFeedback();
   }
 
   void _dropMidiHolder((String, int, int) row, Object target, Object? holder) {

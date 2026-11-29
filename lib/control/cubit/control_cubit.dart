@@ -69,6 +69,43 @@ typedef _ControlOrigins = ({
   Map<OwnedValueTarget, Object> owned,
 });
 
+final class _ExternalFeedbackBatch {
+  new(this._report);
+
+  final void Function(ExternalFeedback feedback) _report;
+  final actions = <ExternalActionResult>[];
+  final powers = <FxBindingTarget, bool>{};
+  final values = <ControlValueTarget, double>{};
+  var _pending = 1;
+
+  void addAction(ControlAction action, List<int> channels) {
+    actions.add(ExternalActionResult(action, channels));
+  }
+
+  void beginWrite() => _pending++;
+
+  void finishWrite({
+    Map<FxBindingTarget, bool> powers = const {},
+    Map<ControlValueTarget, double> values = const {},
+  }) {
+    this
+      ..powers.addAll(powers)
+      ..values.addAll(values);
+    finish();
+  }
+
+  void finish() {
+    _pending--;
+    if (_pending != 0) return;
+    final feedback = ExternalFeedback(
+      actions: actions,
+      powers: powers,
+      values: values,
+    );
+    if (!feedback.isEmpty) _report(feedback);
+  }
+}
+
 /// Whether [target] is a shared value: a Mixer value or one an owner outside
 /// Control holds (Click, Decay, One-shot, Record length and timing, Click
 /// mode, Count-in).
@@ -358,9 +395,12 @@ class ControlCubit extends Cubit<ControlState> {
   /// gone or the cubit is closing.
   void _reportExternal(ExternalFeedback feedback, int session) {
     if (_closing || isClosed || _looper.sessionRevision != session) return;
-    if (feedback case ExternalControlsSet(isEmpty: true)) return;
+    if (feedback.isEmpty) return;
     _externalFeedback.add(feedback);
   }
+
+  _ExternalFeedbackBatch _newExternalFeedbackBatch(int session) =>
+      _ExternalFeedbackBatch((feedback) => _reportExternal(feedback, session));
 
   Map<MidiSource, MidiControlEvent> _midiLevels = {};
   Object? _midiRetryEligibility;
@@ -550,6 +590,7 @@ class ControlCubit extends Cubit<ControlState> {
           mapping.target: mapping.valueAt(position),
       };
       final token = Object();
+      final feedbackEvent = _newExternalFeedbackBatch(session);
       _externalTokens[input] = token;
       _queueExternalWrite(
         input,
@@ -561,7 +602,9 @@ class ControlCubit extends Cubit<ControlState> {
         token: token,
         session: session,
         reported: values,
+        feedbackEvent: feedbackEvent,
       );
+      feedbackEvent.finish();
       return;
     }
     final closed = raw.value != 0;
@@ -585,9 +628,20 @@ class ControlCubit extends Cubit<ControlState> {
     if (closed) {
       _externalTokens.putIfAbsent(input, Object.new);
       _externalHeldSetups[input] = setup;
-      _queueExternalControls(input, setup, held: true);
+      final feedbackEvent = _newExternalFeedbackBatch(session);
+      _queueExternalControls(
+        input,
+        setup,
+        held: true,
+        feedbackEvent: feedbackEvent,
+      );
       if (setup.gestures.hold == null) {
-        _fireExternal(input, setup, setup.gestures.press);
+        _fireExternal(
+          input,
+          setup,
+          setup.gestures.press,
+          feedbackEvent: feedbackEvent,
+        );
       } else {
         _armGesture(
           _externalGestures.putIfAbsent(input, _HoldGesture.new),
@@ -595,12 +649,29 @@ class ControlCubit extends Cubit<ControlState> {
           onHold: () {
             final live = state.pedalSetup.external.switchFor(input);
             if (live != null) {
-              _fireExternal(input, live, live.gestures.hold, toggle: false);
+              _fireExternal(
+                input,
+                live,
+                live.gestures.hold,
+                toggle: false,
+                feedbackEvent: feedbackEvent,
+              );
+            } else {
+              feedbackEvent.finish();
             }
           },
           onTap: () {
             final live = state.pedalSetup.external.switchFor(input);
-            if (live != null) _fireExternal(input, live, live.gestures.press);
+            if (live != null) {
+              _fireExternal(
+                input,
+                live,
+                live.gestures.press,
+                feedbackEvent: feedbackEvent,
+              );
+            } else {
+              feedbackEvent.finish();
+            }
           },
         );
       }
@@ -619,9 +690,14 @@ class ControlCubit extends Cubit<ControlState> {
     ControlAction? action, {
     bool? on,
     bool toggle = true,
+    _ExternalFeedbackBatch? feedbackEvent,
   }) {
-    if (_takeLocked() || state.pedalSetupUnavailable) return;
     final session = _looper.sessionRevision;
+    final event = feedbackEvent ?? _newExternalFeedbackBatch(session);
+    if (_takeLocked() || state.pedalSetupUnavailable) {
+      event.finish();
+      return;
+    }
     final token = Object();
     _externalActions[input] = token;
     _externalTokens.putIfAbsent(input, Object.new);
@@ -630,9 +706,6 @@ class ControlCubit extends Cubit<ControlState> {
         : List<int>.unmodifiable(_channelsForAction(action));
     final result = action == null ? true : _runAction(action, channels);
     void finish({required bool accepted}) {
-      if (accepted && action != null) {
-        _reportExternal(ExternalActionDone(action, channels), session);
-      }
       if (!accepted ||
           _closing ||
           isClosed ||
@@ -641,6 +714,7 @@ class ControlCubit extends Cubit<ControlState> {
           state.pedalSetup.external.switchFor(input) != setup) {
         return;
       }
+      if (action != null) event.addAction(action, channels);
       if (!toggle && on == null) return;
       _queueExternalControls(
         input,
@@ -648,18 +722,22 @@ class ControlCubit extends Cubit<ControlState> {
         on: on ?? false,
         toggleLogical: on == null,
         actionAccepted: action != null,
+        feedbackEvent: event,
       );
     }
 
     if (result is Future<bool>) {
       unawaited(
-        result.then(
-          (accepted) => finish(accepted: accepted),
-          onError: addError,
-        ),
+        result
+            .then((accepted) => finish(accepted: accepted), onError: addError)
+            .whenComplete(event.finish),
       );
     } else {
-      finish(accepted: result);
+      try {
+        finish(accepted: result);
+      } finally {
+        event.finish();
+      }
     }
   }
 
@@ -671,7 +749,10 @@ class ControlCubit extends Cubit<ControlState> {
     bool restoring = false,
     bool toggleLogical = false,
     bool actionAccepted = false,
+    _ExternalFeedbackBatch? feedbackEvent,
   }) {
+    final session = _looper.sessionRevision;
+    final event = feedbackEvent ?? _newExternalFeedbackBatch(session);
     final activations = <FxBindingTarget, bool>{};
     final parameters = <ControlValueTarget, double>{};
     final values = <ControlValueTarget, double>{};
@@ -694,20 +775,13 @@ class ControlCubit extends Cubit<ControlState> {
         );
       }
     }
-    // A switch with an action is named by its action; one without says what
-    // its controls set (SEG-116).
-    final named = switch (setup.hardware) {
-      ExternalSwitchHardware.latching => setup.change != null,
-      ExternalSwitchHardware.momentary =>
-        setup.gestures.press != null || setup.gestures.hold != null,
-    };
     final token = _externalTokens[input] ?? Object();
     _queueExternalWrite(
       input,
       activations,
       parameters,
       token: token,
-      session: _looper.sessionRevision,
+      session: session,
       held: held,
       restoring: restoring,
       requestedReleased: {
@@ -721,8 +795,10 @@ class ControlCubit extends Cubit<ControlState> {
       logicalOn: on,
       toggleLogical: toggleLogical,
       actionAccepted: actionAccepted,
-      reported: named ? null : values,
+      reported: values,
+      feedbackEvent: event,
     );
+    if (feedbackEvent == null) event.finish();
   }
 
   bool _externalIsOn(PedalCtrlInput input) =>
@@ -743,7 +819,11 @@ class ControlCubit extends Cubit<ControlState> {
     bool toggleLogical = false,
     bool actionAccepted = false,
     Map<ControlValueTarget, double>? reported,
+    _ExternalFeedbackBatch? feedbackEvent,
   }) {
+    final feedbackPowers = <FxBindingTarget, bool>{};
+    final feedbackValues = <ControlValueTarget, double>{};
+    feedbackEvent?.beginWrite();
     final origins = _controlOrigins({
       ...requestedParameters.keys,
       for (final entry in _parameterHolders.entries)
@@ -1083,22 +1163,17 @@ class ControlCubit extends Cubit<ControlState> {
           if (shown != null && !retiring) {
             // Only what landed, and a value only as it was written: a
             // Released that another holder outranks says nothing.
-            _reportExternal(
-              ExternalControlsSet(
-                powers: {
-                  for (final entry in activations.entries)
-                    if (landed.contains(entry.key)) entry.key: entry.value,
-                },
-                values: {
-                  for (final entry in shown.entries)
-                    if (landed.contains(entry.key) &&
-                        parameters[entry.key] ==
-                            _bindingToChain(entry.key, entry.value))
-                      entry.key: entry.value,
-                },
-              ),
-              session,
-            );
+            feedbackPowers.addAll({
+              for (final entry in activations.entries)
+                if (landed.contains(entry.key)) entry.key: entry.value,
+            });
+            feedbackValues.addAll({
+              for (final entry in shown.entries)
+                if (landed.contains(entry.key) &&
+                    parameters[entry.key] ==
+                        _bindingToChain(entry.key, entry.value))
+                  entry.key: entry.value,
+            });
           }
           if (applied && nextOn != null && !cancelled()) {
             _externalOn[input] = nextOn;
@@ -1132,7 +1207,12 @@ class ControlCubit extends Cubit<ControlState> {
           }
         });
     _externalQueues[input] = next;
-    _externalTail = next;
+    _externalTail = next.whenComplete(() {
+      feedbackEvent?.finishWrite(
+        powers: feedbackPowers,
+        values: feedbackValues,
+      );
+    });
   }
 
   Object get _releaseEligibility => (
