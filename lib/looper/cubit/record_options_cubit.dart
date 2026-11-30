@@ -37,6 +37,11 @@ class RecordOptionsCubit({required RecordSettings settings})
       _settings.setDefaultMultiple(multiple);
   Future<void> setDefaultLengthBars(int bars) => _setLength(null, bars);
 
+  /// What switching to [mode] would do right now.
+  // ignore: prefer_void_public_cubit_methods
+  LooperModeGate looperModeGate(LooperMode mode) =>
+      _settings.looperModeGate(mode);
+
   /// Switches the looper mode through the Record length owner.
   Future<void> setLooperMode(LooperMode mode) async {
     await _settings.setLooperMode(mode);

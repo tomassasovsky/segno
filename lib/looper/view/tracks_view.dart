@@ -11,6 +11,7 @@ import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_fx.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/bloc/looper_bloc.dart';
+import 'package:segno/looper/cubit/looper_reads_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/foot_custom_view.dart';
@@ -94,6 +95,25 @@ class _TracksViewState extends State<TracksView> {
 
   @override
   Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (context) =>
+          LooperReadsCubit(repository: context.read<LooperRepository>()),
+      child: _TracksBody(
+        onRefused: _refused,
+        onUndoClearAll: _showUndoClearAll,
+      ),
+    );
+  }
+}
+
+class _TracksBody extends StatelessWidget {
+  const new({required this.onRefused, required this.onUndoClearAll});
+
+  final void Function(String id, NoticeText title) onRefused;
+  final void Function() onUndoClearAll;
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = context.l10n;
     final tracksState = context.watch<TracksCubit>().state;
     // Mode / cursor / bank are the shared control overlay — the single owner
@@ -128,7 +148,7 @@ class _TracksViewState extends State<TracksView> {
             listenWhen: (before, after) =>
                 before.footMixerFailure != after.footMixerFailure &&
                 after.mode == InteractionMode.mixer,
-            listener: (_, _) => _refused(
+            listener: (_, _) => onRefused(
               AppNoticeId.footMixerFailure,
               (l10n) => l10n.footMixerFailure,
             ),
@@ -139,7 +159,7 @@ class _TracksViewState extends State<TracksView> {
                 before.footFadeFailure != after.footFadeFailure,
             listener: (_, state) {
               final empty = state.footFadeRefusedEmpty;
-              _refused(
+              onRefused(
                 AppNoticeId.footFadeFailure,
                 (l10n) => empty > 0
                     ? l10n.footFadeRefusedEmpty(empty)
@@ -155,7 +175,7 @@ class _TracksViewState extends State<TracksView> {
                 after.mode == InteractionMode.fx,
             listener: (_, state) {
               final refusal = state.footFxRefusal;
-              _refused(
+              onRefused(
                 AppNoticeId.footFxFailure,
                 (l10n) => switch (refusal) {
                   FootFxRefusal.unavailable => l10n.footFxUnavailable,
@@ -170,7 +190,7 @@ class _TracksViewState extends State<TracksView> {
                 before.footReverseFailure != after.footReverseFailure,
             listener: (_, state) {
               final empty = state.footReverseRefusedEmpty;
-              _refused(
+              onRefused(
                 AppNoticeId.footReverseFailure,
                 (l10n) => empty > 0
                     ? l10n.footReverseRefusedEmpty(empty)
@@ -185,7 +205,7 @@ class _TracksViewState extends State<TracksView> {
                 before.footPeelFailure != after.footPeelFailure,
             listener: (_, state) {
               final refusal = state.footPeelRefusal;
-              _refused(
+              onRefused(
                 AppNoticeId.footPeelRefused,
                 (l10n) => footPeelRefusalText(l10n, refusal),
               );
@@ -201,7 +221,7 @@ class _TracksViewState extends State<TracksView> {
               final names = context.read<TracksCubit>().state.names;
               final action = state.assignedActionRefusal!;
               final lowDisk = state.assignedActionLowDisk;
-              _refused(
+              onRefused(
                 AppNoticeId.assignedActionRefused,
                 (l10n) => assignedActionRefusedText(
                   l10n,
@@ -218,7 +238,7 @@ class _TracksViewState extends State<TracksView> {
                 before.footTunerFailure != after.footTunerFailure,
             listener: (_, state) {
               final refusal = state.footTunerRefusal;
-              _refused(
+              onRefused(
                 AppNoticeId.footTunerRefused,
                 (l10n) => footTunerRefusalText(l10n, refusal),
               );
@@ -231,7 +251,7 @@ class _TracksViewState extends State<TracksView> {
                 before.footLengthFailure != after.footLengthFailure,
             listener: (_, state) {
               final refusal = state.footLengthRefusal;
-              _refused(
+              onRefused(
                 AppNoticeId.footLengthRefused,
                 (l10n) => footLengthRefusalText(l10n, refusal),
               );
@@ -309,7 +329,7 @@ class _TracksViewState extends State<TracksView> {
             // bumps it, so the toast stays silent for an empty-rig CLEAR.
             listenWhen: (previous, current) =>
                 current.clearAllPulse != previous.clearAllPulse,
-            listener: (_, _) => _showUndoClearAll(),
+            listener: (_, _) => onUndoClearAll(),
           ),
         ],
         child: Builder(
