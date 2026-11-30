@@ -73,7 +73,6 @@ import 'package:settings_repository/settings_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
 import 'package:touch_calibration_client/touch_calibration_client.dart';
 import 'package:update_repository/update_repository.dart';
-import 'package:usb_storage_client/usb_storage_client.dart';
 import 'package:wifi_repository/wifi_repository.dart';
 
 /// The root application widget.
@@ -94,60 +93,52 @@ class App extends StatefulWidget {
     required this.performanceRepository,
     required this.guards,
     required this.backingRepository,
+    required this.updates,
+    required this.wifi,
+    required this.brightness,
+    required this.displayOutputs,
+    required this.touchCalibration,
+    required this.consoleFacts,
+    required this.cpuLoad,
+    required this.storage,
+    required this.pedalRepository,
     this.instrumentRepository,
-    this.pedalRepository,
     this.audioRecoveryConfig,
-    this.updates = const UpdateRepository(
-      backend: UnsupportedPlatformBackend(),
-    ),
-    this.wifi = const WifiRepository(client: UnsupportedWifiClient()),
-    this.brightness = const UnsupportedBrightnessClient(),
-    this.displayOutputs = const UnknownDisplayOutputs(),
-    this.touchCalibration = const UnsupportedTouchCalibrationClient(),
-    this.consoleFacts = const UnsupportedConsoleFactsClient(),
-    this.cpuLoad = const CpuLoadRepository.unsupported(),
-    this.storage,
     this.powerKeySource,
     this.powerOff,
     this.reboot,
     super.key,
   });
 
-  /// The software-update repository. Defaults to an inert
-  /// (unsupported-platform) instance so the update UI stays hidden; the app
-  /// entrypoint injects the platform-appropriate one.
+  /// The software-update repository. The app entrypoint injects the
+  /// platform-appropriate one.
   final UpdateRepository updates;
 
-  /// Appliance WiFi repository (Control Center). Defaults unsupported.
+  /// Appliance WiFi repository (Control Center).
   final WifiRepository wifi;
 
-  /// Appliance brightness client (per-panel DDC/CI). Defaults unsupported.
+  /// Appliance brightness client (per-panel DDC/CI).
   final BrightnessClient brightness;
 
   /// Which connector each window is shown on and whether a panel is plugged
-  /// in. Defaults unknown (a desktop).
+  /// in.
   final DisplayOutputs displayOutputs;
 
-  /// Reads and sets each panel's touch calibration. Defaults unsupported,
-  /// which leaves Calibrate touch off the Displays page.
+  /// Reads and sets each panel's touch calibration.
   final TouchCalibrationClient touchCalibration;
 
   /// Reads what the appliance knows about itself — the disk, the box, and
-  /// where it can export to. Defaults to the client that answers "unknown",
-  /// which is what every non-appliance build gets.
+  /// where it can export to.
   final ConsoleFactsClient consoleFacts;
 
-  /// The console's CPU load for the stage top bar (#1307). Defaults to the
-  /// unsupported repository, which hides the readout; the entrypoint injects
-  /// the `/proc` one.
+  /// The console's CPU load for the stage top bar (#1307). The entrypoint
+  /// injects the `/proc` repository; an unsupported one hides the readout.
   final CpuLoadRepository cpuLoad;
 
-  /// Where a write may go: Internal and the USB volumes. Null (the default)
-  /// builds one over no USB at all, measuring Internal through
-  /// [performanceRepository]; the entrypoint injects the appliance's.
-  /// Restart and shutdown refuse while it holds a lease and wait for leases
-  /// taken after the save.
-  final StorageRepository? storage;
+  /// Where a write may go: Internal and the USB volumes. The entrypoint
+  /// injects the appliance's. Restart and shutdown refuse while it holds a
+  /// lease and wait for leases taken after the save.
+  final StorageRepository storage;
 
   /// Injected power-button source. Null (the default) starts an evdev
   /// listener on Linux when `segno-update-ctl` exists, and nothing elsewhere.
@@ -176,11 +167,9 @@ class App extends StatefulWidget {
   /// never disposes it; the [MidiSetupCubit] projects its state.
   final MidiDeviceRepository midiDeviceRepository;
 
-  /// The pedal repository over the console board's link, or `null` when none
-  /// was built — an on-screen pedal link is substituted so pedal
-  /// cubit always exists and its settings picker shows an empty state. Owned by
-  /// the [PedalCubit], which disposes it.
-  final PedalRepository? pedalRepository;
+  /// The pedal repository over the console board's link. Owned by the
+  /// [PedalCubit], which disposes it.
+  final PedalRepository pedalRepository;
 
   /// The pinned audio config a boot auto-start could not open, handed to the
   /// [AudioRecoveryCubit] so the engine auto-starts when that device reappears.
@@ -214,8 +203,9 @@ class App extends StatefulWidget {
   State<App> createState() => _AppState();
 }
 
-/// Resolves the optional pedal pair once so a replacement [App] keeps
-/// [ControlCubit], [PedalCubit], and dialog routes on one repository.
+/// Keeps the injected pedal and storage for the life of this state, so a
+/// replacement [App] keeps [ControlCubit], [PedalCubit], and dialog routes
+/// on one repository.
 class _AppState extends State<App> {
   StreamSubscription<PowerState>? _powerNoticeSubscription;
   late final PedalRepository _pedal;
@@ -241,15 +231,8 @@ class _AppState extends State<App> {
   @override
   void initState() {
     super.initState();
-    _pedal = widget.pedalRepository ?? PedalRepository(NoopPedalLink());
-    _storage =
-        widget.storage ??
-        StorageRepository(
-          client: const UnsupportedUsbStorageClient(),
-          exportsRoot: widget.performanceRepository.exportsRoot,
-          volumeSpace: widget.performanceRepository.volumeSpace,
-          guards: widget.guards,
-        );
+    _pedal = widget.pedalRepository;
+    _storage = widget.storage;
     _runtime = AppRuntime(
       repository: widget.repository,
       settings: widget.settings,
@@ -352,9 +335,6 @@ class _AppState extends State<App> {
     // Runtime close stops control ingress synchronously, before adapters close.
     final closed = _runtime.close();
     await Future.wait([
-      // Only the repository this widget built; an injected one is its
-      // owner's.
-      if (widget.storage == null) closed.then((_) => _storage.dispose()),
       _timingView.close(),
       _recordView.close(),
       _playbackView.close(),
