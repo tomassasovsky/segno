@@ -1,6 +1,5 @@
 import 'dart:math' show ln10, log;
 
-import 'package:looper_repository/looper_repository.dart' show TrackState;
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/model/meter_scale.dart';
@@ -22,9 +21,9 @@ double peakMeterFill(double peak) {
   return ((db - kMeterFloorDb) / -kMeterFloorDb).clamp(0.0, 1.0);
 }
 
-/// The distinct appearances a track meter (peak bar) can take: the track's
-/// [TrackState] plus a `muted` case that overlays any state — collapsed into
-/// one enum so the per-mode meter tables key off a single concept.
+/// The distinct appearances a track meter (peak bar) can take. A `muted`
+/// case overlays the track's transport state, so the per-mode meter tables
+/// key off a single concept.
 enum LooperMeterState {
   /// No audio recorded.
   empty,
@@ -42,20 +41,7 @@ enum LooperMeterState {
   stopped,
 
   /// Muted (overlays any state).
-  muted;
-
-  /// The meter appearance for a track in [state] that may be [muted]. Muted
-  /// wins over the underlying state.
-  factory of(TrackState state, {required bool muted}) {
-    if (muted) return LooperMeterState.muted;
-    return switch (state) {
-      TrackState.empty => LooperMeterState.empty,
-      TrackState.recording => LooperMeterState.recording,
-      TrackState.overdubbing => LooperMeterState.overdubbing,
-      TrackState.playing => LooperMeterState.playing,
-      TrackState.stopped => LooperMeterState.stopped,
-    };
-  }
+  muted,
 }
 
 /// The two ends of a meter's vertical gradient: `top` at the top of the fill,

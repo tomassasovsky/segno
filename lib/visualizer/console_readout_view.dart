@@ -4,6 +4,7 @@ import 'package:looper_repository/looper_repository.dart' show TrackState;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/view/looper_meter_state.dart';
 import 'package:segno/looper/view/track_column.dart' show PrimaryCrown;
 import 'package:segno/theme/theme.dart';
 import 'package:segno/visualizer/performance_readout.dart';
@@ -396,7 +397,7 @@ LooperMeterState readoutMeterStateOf(ReadoutTrack? track) {
   if (track == null) return LooperMeterState.empty;
   final state = _trackStatesByName[track.state];
   if (state == null) return LooperMeterState.empty;
-  return LooperMeterState.of(state, muted: track.muted);
+  return looperMeterStateOf(state, muted: track.muted);
 }
 
 /// `TrackState` by its wire token. Hoisted because [readoutMeterStateOf] runs

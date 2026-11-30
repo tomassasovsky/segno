@@ -19,6 +19,7 @@ import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/audio_routing/input_setup_tab.dart'
     show routingPlacementLabel;
 import 'package:segno/looper/view/loop_count_words.dart';
+import 'package:segno/looper/view/looper_meter_state.dart';
 import 'package:segno/looper/view/rename_track_dialog.dart';
 import 'package:segno/looper/view/signal_graph/signal_style.dart';
 import 'package:segno/looper/view/slot_row.dart';
@@ -143,7 +144,7 @@ class MixerColumn extends StatelessWidget {
       (cubit) => cubit.state.cursor,
     );
     final routeCurrent = ModalRoute.of(context)?.isCurrent ?? true;
-    final meterState = LooperMeterState.of(track.state, muted: track.muted);
+    final meterState = looperMeterStateOf(track.state, muted: track.muted);
     final barColor = looper.meterColor(meterState, mode: mode);
 
     final content = Container(

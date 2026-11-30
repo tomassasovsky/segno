@@ -1,5 +1,4 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:looper_repository/looper_repository.dart' show TrackState;
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/theme/theme.dart';
@@ -169,42 +168,6 @@ void main() {
 
     test('lerp with a non-LooperTheme returns this', () {
       expect(theme.lerp(null, 0.5), same(theme));
-    });
-  });
-
-  group('LooperMeterState.of', () {
-    test('muted wins over the underlying track state', () {
-      expect(
-        LooperMeterState.of(TrackState.playing, muted: true),
-        LooperMeterState.muted,
-      );
-      expect(
-        LooperMeterState.of(TrackState.recording, muted: true),
-        LooperMeterState.muted,
-      );
-    });
-
-    test('maps each track state when not muted', () {
-      expect(
-        LooperMeterState.of(TrackState.empty, muted: false),
-        LooperMeterState.empty,
-      );
-      expect(
-        LooperMeterState.of(TrackState.recording, muted: false),
-        LooperMeterState.recording,
-      );
-      expect(
-        LooperMeterState.of(TrackState.overdubbing, muted: false),
-        LooperMeterState.overdubbing,
-      );
-      expect(
-        LooperMeterState.of(TrackState.playing, muted: false),
-        LooperMeterState.playing,
-      );
-      expect(
-        LooperMeterState.of(TrackState.stopped, muted: false),
-        LooperMeterState.stopped,
-      );
     });
   });
 
