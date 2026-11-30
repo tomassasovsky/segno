@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:console_facts_client/console_facts_client.dart';
+import 'package:console_facts_repository/console_facts_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -106,7 +107,9 @@ void main() {
     facts = ConsoleFactsCubit(
       // Zero latency: even `Future.delayed(Duration.zero)` schedules a timer,
       // and a testWidgets body that awaits one without pumping waits forever.
-      client: client ?? FakeConsoleFactsClient(latency: Duration.zero),
+      facts: ConsoleFactsRepository(
+        client: client ?? FakeConsoleFactsClient(latency: Duration.zero),
+      ),
       settings: SettingsRepository(store: FakeKeyValueStore()),
     );
     final storageRepository = StorageRepository(

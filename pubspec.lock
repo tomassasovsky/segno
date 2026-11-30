@@ -95,6 +95,13 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  brightness_repository:
+    dependency: "direct main"
+    description:
+      path: "packages/brightness_repository"
+      relative: true
+    source: path
+    version: "0.1.0"
   characters:
     dependency: transitive
     description:
@@ -155,6 +162,13 @@ packages:
     dependency: "direct main"
     description:
       path: "packages/console_facts_client"
+      relative: true
+    source: path
+    version: "0.1.0"
+  console_facts_repository:
+    dependency: "direct main"
+    description:
+      path: "packages/console_facts_repository"
       relative: true
     source: path
     version: "0.1.0"
@@ -1024,6 +1038,13 @@ packages:
     dependency: "direct main"
     description:
       path: "packages/touch_calibration_client"
+      relative: true
+    source: path
+    version: "0.1.0"
+  touch_calibration_repository:
+    dependency: "direct main"
+    description:
+      path: "packages/touch_calibration_repository"
       relative: true
     source: path
     version: "0.1.0"

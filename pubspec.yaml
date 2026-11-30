@@ -14,12 +14,16 @@ dependencies:
   bloc: ^9.2.1
   brightness_client:
     path: packages/brightness_client
+  brightness_repository:
+    path: packages/brightness_repository
   # Already resolved (transitive); declared direct so the volume overlay's
   # double-tap detector reads time through the fake-clock seam widget tests
   # drive (test pointer events carry no usable timestamps).
   clock: ^1.1.2
   console_facts_client:
     path: packages/console_facts_client
+  console_facts_repository:
+    path: packages/console_facts_repository
   controller_repository:
     path: packages/controller_repository
   cpu_load_repository:
@@ -64,6 +68,8 @@ dependencies:
     path: packages/storage_repository
   touch_calibration_client:
     path: packages/touch_calibration_client
+  touch_calibration_repository:
+    path: packages/touch_calibration_repository
   update_repository:
     path: packages/update_repository
   url_launcher: ^6.3.3

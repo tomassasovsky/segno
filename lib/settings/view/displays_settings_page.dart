@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:brightness_client/brightness_client.dart';
+import 'package:brightness_repository/brightness_repository.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
@@ -68,9 +68,11 @@ class _DisplaysSettingsPageState extends State<DisplaysSettingsPage> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     return BlocProvider(
-      create: (context) =>
-          DisplayPresenceCubit(outputs: context.read<DisplayOutputs>())
-            ..watch(),
+      create: (context) => DisplayPresenceCubit(
+        outputs: DisplayOutputsRepository(
+          client: context.read<DisplayOutputs>(),
+        ),
+      )..watch(),
       child: LoopEditScope(
         coordinator: _edits,
         child: CallbackShortcuts(

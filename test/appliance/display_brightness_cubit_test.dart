@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:bloc_test/bloc_test.dart';
-import 'package:brightness_client/brightness_client.dart';
+import 'package:brightness_repository/brightness_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:segno/appliance/cubit/display_brightness_cubit.dart';
 import 'package:segno/appliance/software_brightness.dart';
@@ -69,8 +69,8 @@ void main() {
 
   DisplayBrightnessCubit build() => DisplayBrightnessCubit(
     settings: settings,
-    client: client,
-    outputs: _FakeOutputs(),
+    brightness: BrightnessRepository(client: client),
+    outputs: DisplayOutputsRepository(client: _FakeOutputs()),
   );
 
   group('DisplayBrightnessCubit', () {

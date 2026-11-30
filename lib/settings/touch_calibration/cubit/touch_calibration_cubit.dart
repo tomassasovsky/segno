@@ -4,7 +4,7 @@ import 'dart:math' as math;
 import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
 import 'package:operation_guards/operation_guards.dart';
-import 'package:touch_calibration_client/touch_calibration_client.dart';
+import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 
 /// Where a touch calibration is (pen 30).
 enum TouchCalibrationPhase {
@@ -108,7 +108,7 @@ class TouchCalibrationState extends Equatable {
 /// restart cancel one): what was only tried is gone after the reboot. One
 /// that the guard table refuses starts nothing and says what is running.
 class TouchCalibrationCubit({
-  required final TouchCalibrationClient _client,
+  required final TouchCalibrationRepository _calibration,
   required final GuardRegistry _guards,
   required final TouchScreen _screen,
   required List<TouchPoint> captureTargets,
@@ -178,7 +178,7 @@ class TouchCalibrationCubit({
 
   Future<void> _start() async {
     try {
-      _previous = await _client.read(_screen);
+      _previous = await _calibration.read(_screen);
     } on Object {
       // Nothing was applied, so nothing needs the guard any more.
       if (isClosed || state.phase != .loading) return;
@@ -251,7 +251,7 @@ class TouchCalibrationCubit({
       _hitTolerance;
 
   Future<void> _fitAndApply() async {
-    final fit = fitTouchMatrix(List.of(_observed), _captureTargets);
+    final fit = _calibration.fit(List.of(_observed), _captureTargets);
     if (fit == null) {
       // The taps were too far off one another to fix a matrix (all on a line,
       // say): start the capture over rather than store nonsense.
@@ -268,7 +268,7 @@ class TouchCalibrationCubit({
     );
     _applied = true;
     try {
-      await _serial(() => _client.apply(_screen, matrix));
+      await _serial(() => _calibration.apply(_screen, matrix));
     } on Object {
       if (!isClosed && state.phase == .applying) {
         emit(const TouchCalibrationState(phase: .failed));
@@ -317,7 +317,7 @@ class TouchCalibrationCubit({
 
   Future<void> _save(TouchMatrix matrix) async {
     try {
-      await _serial(() => _client.write(_screen, matrix));
+      await _serial(() => _calibration.write(_screen, matrix));
     } on Object {
       if (!isClosed) emit(const TouchCalibrationState(phase: .failed));
       return;
@@ -375,7 +375,7 @@ class TouchCalibrationCubit({
     _applied = false;
     await _serial(() async {
       try {
-        await _client.restore(_screen);
+        await _calibration.restore(_screen);
       } on Object {
         // Still possibly in force: leaving the page tries again. Set inside
         // the helper call, so whatever waits on the queue sees it.

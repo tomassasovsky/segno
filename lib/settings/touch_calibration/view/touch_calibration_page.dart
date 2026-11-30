@@ -11,7 +11,7 @@ import 'package:segno/settings/touch_calibration/cubit/touch_calibration_cubit.d
 import 'package:segno/settings/touch_calibration/view/calibration_target.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/visualizer/visualizer.dart';
-import 'package:touch_calibration_client/touch_calibration_client.dart';
+import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 
 /// Settings > Displays > Touch calibration (pen 30): five targets to tap,
 /// then three to try the result on before keeping it.
@@ -54,7 +54,9 @@ class TouchCalibrationPage extends StatelessWidget {
     final readout = screen == TouchScreen.readout;
     return BlocProvider(
       create: (context) => TouchCalibrationCubit(
-        client: context.read<TouchCalibrationClient>(),
+        calibration: TouchCalibrationRepository(
+          client: context.read<TouchCalibrationClient>(),
+        ),
         guards: context.read<GuardRegistry>(),
         screen: screen,
         captureTargets: readout ? captureTargets : MainCalibrationArea.toScreen,

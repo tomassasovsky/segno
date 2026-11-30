@@ -1,5 +1,5 @@
 import 'package:bloc/bloc.dart';
-import 'package:brightness_client/brightness_client.dart';
+import 'package:brightness_repository/brightness_repository.dart';
 import 'package:equatable/equatable.dart';
 import 'package:segno/appliance/display_role.dart';
 import 'package:segno/appliance/software_brightness.dart';
@@ -62,8 +62,8 @@ class DisplayBrightnessState extends Equatable {
 /// channel).
 class DisplayBrightnessCubit({
   required final SettingsRepository _settings,
-  final BrightnessClient _client = const UnsupportedBrightnessClient(),
-  final DisplayOutputs _outputs = const UnknownDisplayOutputs(),
+  final BrightnessRepository _brightness = const BrightnessRepository(),
+  final DisplayOutputsRepository _outputs = const DisplayOutputsRepository(),
 }) extends Cubit<DisplayBrightnessState> {
   /// Creates a [DisplayBrightnessCubit].
   this : super(const DisplayBrightnessState());
@@ -93,7 +93,7 @@ class DisplayBrightnessCubit({
     final hardware = <DisplayRole>{};
     for (final MapEntry(key: role, value: connector) in _connectors.entries) {
       try {
-        if (await _client.isSupported(connector)) hardware.add(role);
+        if (await _brightness.isSupported(connector)) hardware.add(role);
       } on Object {
         // Unprobed is unsupported: the software filter still applies.
       }
@@ -131,9 +131,9 @@ class DisplayBrightnessCubit({
   /// DDC/CI drops the odd transaction; one retry before giving up a panel.
   Future<void> _setRetrying(String connector, double value) async {
     try {
-      await _client.set(connector, value);
+      await _brightness.set(connector, value);
     } on Object {
-      await _client.set(connector, value);
+      await _brightness.set(connector, value);
     }
   }
 
@@ -155,7 +155,7 @@ class DisplayBrightnessCubit({
       // it last took (the idle level, say), under the software filter, so
       // ask once more for full before handing over.
       try {
-        await _client.set(connector, 1);
+        await _brightness.set(connector, 1);
       } on Object {
         // Unreachable: the software filter is all that is left.
       }
