@@ -5,11 +5,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart'
-    show
-        EngineReopened,
-        FxAddress,
-        FxStage,
-        LooperState;
+    show EngineReopened, FxAddress, FxStage, LooperState;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/segno_navigator.dart';

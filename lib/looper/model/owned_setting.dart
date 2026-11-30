@@ -1,4 +1,3 @@
-
 import 'package:segno_engine/segno_engine.dart' show EngineResult;
 
 /// The owned setting families, in the registry's fixed order.
