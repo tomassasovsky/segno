@@ -203,8 +203,7 @@ Stale-issue triage is a separate procedure:
   reasons to change. Length is not a reason. A rule a view or a pure
   function already owns stays there. A widget test of it is not a reason to
   move it into a cubit. A widget field does not call a cubit
-  constructor. `_AppState` already field-initializes `NoticesCubit`; assign a
-  new process-lifetime cubit in `initState`. A `State` may cache
+  constructor. Assign a process-lifetime cubit in `initState`. A `State` may cache
   `context.read` in a `late final` so `dispose` can stop work; that field
   does not `close()` the cubit.
 - Dependencies flow view → cubit → repository → data client. Flavor mains and

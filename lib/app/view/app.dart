@@ -215,7 +215,7 @@ class _AppState extends State<App> {
   PowerKeySource? _powerKeySource;
 
   /// The app's one notice centre (#1562), held while the Power screen is up.
-  final _notices = NoticesCubit(stopwatch: Stopwatch.new);
+  late final NoticesCubit _notices;
   late final TempoCubit _tempoView;
   final _ownerSubscriptions = <StreamSubscription<void>>[];
   StreamSubscription<int>? _recordingInputRequiredSubscription;
@@ -230,6 +230,7 @@ class _AppState extends State<App> {
   @override
   void initState() {
     super.initState();
+    _notices = NoticesCubit(stopwatch: Stopwatch.new);
     _pedal = widget.pedalRepository;
     _storage = widget.storage;
     _runtime = AppRuntime(
