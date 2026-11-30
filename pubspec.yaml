@@ -61,6 +61,8 @@ dependencies:
     path: packages/performance_repository
   routing_graph:
     path: packages/routing_graph
+  segno_engine:
+    path: packages/segno_engine
   session_repository:
     path: packages/session_repository
   settings_repository:
@@ -100,8 +102,6 @@ dev_dependencies:
     sdk: flutter
   mocktail: ^1.0.5
   path: ^1.9.1
-  segno_engine:
-    path: packages/segno_engine
   very_good_analysis: ^11.0.0
   wifi_client:
     path: packages/wifi_client

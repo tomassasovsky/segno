@@ -17,4 +17,5 @@ export 'src/pedal_mode.dart';
 export 'src/pedal_power.dart';
 export 'src/pedal_repository.dart';
 export 'src/pedal_state_frame.dart';
+export 'src/uart_pedal_io.dart' show NativeUartPedalIo;
 export 'src/uart_pedal_link.dart';

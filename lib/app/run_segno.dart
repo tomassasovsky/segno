@@ -32,6 +32,7 @@ import 'package:segno/session_directory.dart';
 import 'package:segno/update/appliance/appliance_env.dart';
 import 'package:segno/update/update_backend.dart';
 import 'package:segno/visualizer/visualizer.dart';
+import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
@@ -45,10 +46,9 @@ import 'package:wifi_repository/wifi_repository.dart';
 /// config or a first-run default), and runs the [App] straight on the looper.
 ///
 /// Native flavors call this with no overrides and get the native audio engine
-/// (constructed behind [createNativeAudioEngine], so this file never names or
-/// imports the engine package). The mock flavor injects both repositories
-/// (sharing one mock engine) plus the [startConfig] to open straight into the
-/// looper; injecting one repository requires the other.
+/// (constructed behind [createNativeAudioEngine]). The mock flavor injects
+/// both repositories (sharing one mock engine) plus the [startConfig] to open
+/// straight into the looper; injecting one repository requires the other.
 Future<void> runSegno(
   List<String> args, {
   LooperRepository? repository,
@@ -174,7 +174,7 @@ Future<void> runSegno(
   // lands, and reports every state change to the log), or a board-less link
   // everywhere else — a Linux desktop included, which has no board to find.
   final pedalLink = isAppliance()
-      ? UartPedalLink(log: AppLog.info)
+      ? UartPedalLink(io: const NativeUartPedalIo(), log: AppLog.info)
       : NoopPedalLink();
   final pedalRepository = PedalRepository(pedalLink, log: AppLog.info);
   // The repository owns the console source and forwards exact console
@@ -233,6 +233,7 @@ Future<void> runSegno(
     exportsRoot: performance.exportsRoot,
     volumeSpace: performance.volumeSpace,
     guards: registry,
+    storageIo: const NativeStorageIo(),
   );
   // Captures every plugged-in MIDI input (hotplug, persistence of the page's
   // controller). Held independent of the engine so MIDI changes never
@@ -294,7 +295,7 @@ Future<void> runSegno(
         displayOutputs: displayOutputs,
         touchCalibration: createTouchCalibrationClient(),
         consoleFacts: consoleFacts,
-        cpuLoad: CpuLoadRepository.system(),
+        cpuLoad: systemCpuLoad(),
         guards: registry,
         storage: storage,
       ),
@@ -330,6 +331,22 @@ Future<void> runSegno(
       ).start(),
     );
   }
+}
+
+/// This machine's CPU load: `/proc/stat` and `/proc/uptime` under [proc]
+/// where the kernel has them, [CpuLoadRepository.unsupported] where it does
+/// not.
+///
+/// The core count is the cores online, which are the ones whose idle time
+/// the kernel advances.
+CpuLoadRepository systemCpuLoad({String proc = '/proc'}) {
+  if (!File('$proc/stat').existsSync() || !File('$proc/uptime').existsSync()) {
+    return const CpuLoadRepository.unsupported();
+  }
+  return CpuLoadRepository(
+    read: (name) => File('$proc/$name').readAsString(),
+    cores: Platform.numberOfProcessors,
+  );
 }
 
 /// The backing player's managed `Backing tracks` store under the exports

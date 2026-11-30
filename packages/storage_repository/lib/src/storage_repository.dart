@@ -7,7 +7,7 @@ import 'package:operation_guards/operation_guards.dart';
 import 'package:segno_engine/segno_engine.dart' show VolumeSpace;
 import 'package:segno_engine/segno_engine.dart'
     as engine
-    show NativeStorageIo, RenameOutcome, StorageIo;
+    show RenameOutcome, StorageIo;
 import 'package:storage_repository/src/models/conflict_policy.dart';
 import 'package:storage_repository/src/models/eject_outcome.dart';
 import 'package:storage_repository/src/models/removable_volume.dart';
@@ -66,8 +66,7 @@ class StorageRepository implements ActiveOperationSource {
   /// local volume; null when the path cannot be measured). [_storageIo] is
   /// the engine's durable-publication primitives (#1198): a rename that never
   /// replaces and a directory sync, both things Dart cannot do itself (see
-  /// [copyFile]). It defaults to the engine's own, opened on the first copy,
-  /// so watching and measuring drives never needs the native library.
+  /// [copyFile]). The caller passes the engine's own.
   /// [guards] is the app's one guard table; the repository registers itself
   /// with it as a source, so the table sees its leases and eject however the
   /// table was made.
@@ -76,7 +75,7 @@ class StorageRepository implements ActiveOperationSource {
     required this._exportsRoot,
     required this._volumeSpace,
     required GuardRegistry guards,
-    this._storageIo,
+    required this._storageIo,
     this.ejectTimeout = const Duration(seconds: 20),
     this.ejectServedTimeout = const Duration(minutes: 2),
     this.volumeLossGrace = const Duration(seconds: 10),
@@ -116,8 +115,7 @@ class StorageRepository implements ActiveOperationSource {
   final UsbStorageClient _client;
   final Future<String> Function() _exportsRoot;
   final VolumeSpace? Function(String path) _volumeSpace;
-  engine.StorageIo? _storageIo;
-  engine.StorageIo get _io => _storageIo ??= const engine.NativeStorageIo();
+  final engine.StorageIo _storageIo;
   final GuardRegistry _guards;
   final CopyBytes _copyBytes;
 
@@ -695,7 +693,7 @@ class StorageRepository implements ActiveOperationSource {
         if (held.isLost) throw const FileSystemException('volume lost');
         final target = _publish(part, wanted, onConflict);
         try {
-          _io.syncVolume(root);
+          _storageIo.syncVolume(root);
         } on FileSystemException catch (e) {
           // The file is in place and complete; only its durability is in
           // doubt. A pulled drive is still a lost volume (the sync carries
@@ -739,7 +737,7 @@ class StorageRepository implements ActiveOperationSource {
     try {
       final root = await _writeRoot(destination);
       try {
-        _io.syncVolume(root);
+        _storageIo.syncVolume(root);
       } on FileSystemException catch (e) {
         throw await _classify(e, destination, held);
       }
@@ -806,7 +804,7 @@ class StorageRepository implements ActiveOperationSource {
           if (stop()) throw const StorageFailure.io('cancelled');
           final written = '${directory.path}/$name';
           part.renameSync(written);
-          _io.syncDirectory(directory.path);
+          _storageIo.syncDirectory(directory.path);
           return written;
         } on StorageFailure {
           _discard(part);
@@ -905,7 +903,7 @@ class StorageRepository implements ActiveOperationSource {
   /// did. Through the engine's no-replace rename; where the filesystem cannot
   /// refuse a replacement, through an exclusive-create claim instead.
   bool _publishWithoutReplacing(File part, String path) {
-    switch (_io.renameWithoutReplacing(part.path, path)) {
+    switch (_storageIo.renameWithoutReplacing(part.path, path)) {
       case engine.RenameOutcome.renamed:
         return true;
       case engine.RenameOutcome.nameTaken:

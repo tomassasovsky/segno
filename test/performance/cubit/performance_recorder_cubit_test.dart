@@ -15,6 +15,7 @@ import 'package:segno_engine/segno_engine.dart'
         EngineSnapshot,
         LaneSnapshot,
         LatencyState,
+        NativeStorageIo,
         PerfTarget,
         PerformanceRenderProgress,
         PerformanceRenderTrackStatus,
@@ -2187,6 +2188,7 @@ void main() {
         client: client,
         exportsRoot: () async => '${tempDir.path}/exports',
         volumeSpace: (_) => null,
+        storageIo: const NativeStorageIo(),
       );
       await pumpEventQueue();
     });

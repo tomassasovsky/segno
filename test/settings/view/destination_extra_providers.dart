@@ -1,6 +1,7 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:segno/storage/cubit/storage_cubit.dart';
+import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
 import 'package:storage_repository/storage_repository.dart';
 import 'package:usb_storage_client/usb_storage_client.dart';
 
@@ -20,6 +21,7 @@ List<BlocProvider<StateStreamableSource<Object?>>> extraProviders() => [
         client: const UnsupportedUsbStorageClient(),
         exportsRoot: () async => '/segno-destination-harness/exports',
         volumeSpace: (_) => null,
+        storageIo: const NativeStorageIo(),
       ),
       sampleRate: () => 48000,
     ),

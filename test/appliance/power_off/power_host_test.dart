@@ -19,6 +19,7 @@ import 'package:segno/looper/bloc/looper_bloc.dart';
 import 'package:segno/performance/cubit/performance_recorder_cubit.dart';
 import 'package:segno/session/cubit/session_cubit.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
+import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
@@ -241,6 +242,7 @@ void main() {
         client: FakeUsbStorageClient(),
         exportsRoot: () async => '/data/exports',
         volumeSpace: (_) => null,
+        storageIo: const NativeStorageIo(),
       );
       addTearDown(() => unawaited(repository.dispose()));
       // No Storage page has read since the lease was taken: the host must

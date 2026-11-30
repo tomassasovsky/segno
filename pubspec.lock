@@ -818,7 +818,7 @@ packages:
     source: path
     version: "0.1.0"
   segno_engine:
-    dependency: "direct dev"
+    dependency: "direct main"
     description:
       path: "packages/segno_engine"
       relative: true

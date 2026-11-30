@@ -13,7 +13,9 @@ encoder, the CTRL inputs, hellos) into `PedalEvent`s, and sends the board
 ```dart
 import 'package:pedal_repository/pedal_repository.dart';
 
-final link = isAppliance ? UartPedalLink(log: print) : NoopPedalLink();
+final link = isAppliance
+    ? UartPedalLink(io: const NativeUartPedalIo(), log: print)
+    : NoopPedalLink();
 final pedal = PedalRepository(link, log: print);
 
 pedal.events.listen((event) {

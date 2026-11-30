@@ -20,7 +20,8 @@ import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/pedal/console_ctrl_source.dart';
 import 'package:segno/session/session.dart';
-import 'package:segno_engine/segno_engine.dart' show PumpedNativeEngine;
+import 'package:segno_engine/segno_engine.dart'
+    show NativeStorageIo, PumpedNativeEngine;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
@@ -154,6 +155,7 @@ void main() {
           client: const UnsupportedUsbStorageClient(),
           exportsRoot: () async => directory.path,
           volumeSpace: performance.volumeSpace,
+          storageIo: const NativeStorageIo(),
         ),
         backing: testBackingRepository(),
         powerOff: () async => halts++,

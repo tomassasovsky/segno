@@ -56,6 +56,7 @@ import 'package:segno_engine/segno_engine.dart'
         EngineSnapshot,
         LaneSnapshot,
         LatencyState,
+        NativeStorageIo,
         TrackSnapshot,
         TrackState;
 import 'package:session_repository/session_repository.dart';
@@ -4182,6 +4183,7 @@ void main() {
         client: usb,
         exportsRoot: () async => '/segno-app-test/exports',
         volumeSpace: (_) => null,
+        storageIo: const le.NativeStorageIo(),
       );
       addTearDown(() => unawaited(storage.dispose()));
       await pumpApp(tester, NoopWaveformWindowService(), storage: storage);
@@ -4237,6 +4239,7 @@ void main() {
         client: usb,
         exportsRoot: () async => '/segno-app-test/exports',
         volumeSpace: (_) => null,
+        storageIo: const le.NativeStorageIo(),
       );
       // Not awaited: a cancel awaited inside testWidgets never completes.
       addTearDown(() {

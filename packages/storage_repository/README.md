@@ -11,6 +11,7 @@ It builds on `usb_storage_client` for volumes and on `segno_engine` for
 ## Usage
 
 ```dart
+import 'package:segno_engine/segno_engine.dart';
 import 'package:storage_repository/storage_repository.dart';
 import 'package:usb_storage_client/usb_storage_client.dart';
 
@@ -19,6 +20,7 @@ final storage = StorageRepository(
   exportsRoot: performance.exportsRoot,
   volumeSpace: performance.volumeSpace,
   guards: guardRegistry,
+  storageIo: const NativeStorageIo(),
 );
 
 storage.volumes.listen((volumes) { /* plug, unplug, eject */ });

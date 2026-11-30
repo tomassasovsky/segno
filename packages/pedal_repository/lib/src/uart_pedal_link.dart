@@ -20,9 +20,9 @@ const _retryCeiling = Duration(seconds: 30);
 /// releasing its descriptors. Concurrent failures share one recovery, so a
 /// late close cannot tear down a replacement connection.
 class UartPedalLink implements PedalLink {
-  /// Starts opening the appliance UART. [io] allows device-free lifecycle
-  /// tests; production uses the native UART implementation.
-  new({UartPedalIo? io, this._log}) : _io = io ?? const NativeUartPedalIo() {
+  /// Starts opening the appliance UART. [_io] is the operating-system
+  /// boundary. The app passes [NativeUartPedalIo]; tests pass a fake.
+  new({required this._io, this._log}) {
     _startOpen();
   }
 
