@@ -269,7 +269,11 @@ void main() {
           providers: [
             RepositoryProvider.value(value: pedal),
             RepositoryProvider.value(
-              value: MidiDeviceRepository(captures: null, settings: settings),
+              value: MidiDeviceRepository(
+                captures: null,
+                loadSavedDevice: settings.loadMidiDevice,
+                saveSavedDevice: settings.saveMidiDevice,
+              ),
             ),
           ],
           child: MultiBlocProvider(

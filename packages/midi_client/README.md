@@ -4,11 +4,11 @@ Data client for native MIDI on Segno. `MidiClient` wraps the engine
 library's `le_midi_*` input functions (list ports, open, close) and
 `MidiOutClient` wraps the `le_midi_out_*` output functions. Both are called
 through Dart FFI with the `segno_engine` bindings. `MidiControllerSource`
-adapts the input side to `controller_repository`'s `ControllerSource`: it
+adapts the input side to `controller_source`'s `ControllerSource`: it
 opens one device at a time and publishes each Note, CC and Program Change
-message as a `RawControllerInput`. In the app, `midi_device_repository`
-creates the source and manages which device is open, and
-`ControllerRepository` owns it and disposes it.
+message as a `RawControllerInput`. The caller passes the `MidiClient`.
+In the app, `midi_device_repository` creates the source and manages which
+device is open.
 
 ## Usage
 
@@ -16,7 +16,7 @@ creates the source and manages which device is open, and
 import 'package:midi_client/midi_client.dart';
 
 void openFirstInput() {
-  final source = MidiControllerSource();
+  final source = MidiControllerSource(client: MidiClient());
   final devices = source.enumerate();
   if (devices.isEmpty) return;
 

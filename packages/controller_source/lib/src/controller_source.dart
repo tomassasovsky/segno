@@ -1,4 +1,4 @@
-import 'package:controller_repository/src/controller_input.dart';
+import 'package:controller_source/src/controller_input.dart';
 
 /// A source of raw controller inputs (a data-layer client).
 ///

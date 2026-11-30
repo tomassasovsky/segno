@@ -1,4 +1,4 @@
-import 'package:controller_repository/src/controller_input.dart';
+import 'package:controller_source/controller_source.dart';
 import 'package:equatable/equatable.dart';
 
 /// A qualified console input reaching the application's one dispatcher.

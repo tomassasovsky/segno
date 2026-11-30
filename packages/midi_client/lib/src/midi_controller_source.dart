@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:ffi';
 
-import 'package:controller_repository/controller_repository.dart';
+import 'package:controller_source/controller_source.dart';
 import 'package:meta/meta.dart';
 import 'package:midi_client/src/midi_client_base.dart';
 import 'package:midi_client/src/midi_device.dart';
@@ -14,8 +14,11 @@ import 'package:segno_engine/segno_engine_ffi.dart';
 /// halves of high-resolution controls. Each opened callback captures its own
 /// device lifetime, so queued callbacks from a closed port cannot be relabeled.
 class MidiControllerSource implements ControllerSource {
-  /// Creates native capture, optionally over an injected client.
-  new({MidiClient? client}) : _client = client ?? MidiClient();
+  /// Creates native capture over [client]. The caller constructs the client.
+  // The parameter stays `client`. An initializing formal would name it
+  // `_client`, which callers outside this library cannot pass.
+  // ignore: prefer_initializing_formals
+  new({required MidiClient client}) : _client = client;
 
   final MidiClient _client;
   final _inputs = StreamController<RawControllerInput>.broadcast();

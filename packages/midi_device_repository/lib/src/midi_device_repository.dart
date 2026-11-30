@@ -1,10 +1,7 @@
 import 'dart:async';
 
-import 'package:controller_repository/controller_repository.dart';
-
 import 'package:midi_client/midi_client.dart';
 import 'package:midi_device_repository/src/models/midi_connection.dart';
-import 'package:settings_repository/settings_repository.dart';
 
 /// Owns the MIDI input devices and is the single source of MIDI-device truth
 /// in the data layer.
@@ -28,18 +25,31 @@ import 'package:settings_repository/settings_repository.dart';
 /// no MIDI backend (or a test where the native library is absent), so the
 /// page shows an empty state rather than crashing the app.
 class MidiDeviceRepository {
-  /// Creates a [MidiDeviceRepository] capturing through [captures], persisting
-  /// the selection through [_settings].
+  /// Creates a [MidiDeviceRepository] capturing through [captures].
+  ///
+  /// [loadSavedDevice] and [saveSavedDevice] read and write the controller the
+  /// MIDI page shows (`id` is the stable device token, `name` its label).
+  /// The caller supplies those values; this repository does not import a
+  /// settings repository.
   ///
   /// [pollInterval] is the hotplug re-enumeration cadence; pass [Duration.zero]
   /// to disable the timer (tests drive [refresh] directly).
   new({
     required MidiControllerSource Function()? captures,
-    required this._settings,
+    required Future<({String id, String name})?> Function() loadSavedDevice,
+    required Future<void> Function({required String id, required String name})
+    saveSavedDevice,
     Duration pollInterval = const Duration(seconds: 2),
   }) : _newCapture = captures,
        // One never-opened source lists the host's inputs.
-       _scanner = _scannerOf(captures) {
+       _scanner = _scannerOf(captures),
+       // The parameters stay public names. Initializing formals would name
+       // the fields, which callers outside this library cannot pass.
+       // ignore: prefer_initializing_formals
+       _loadSavedDevice = loadSavedDevice,
+       // Same as `_loadSavedDevice`: the public name is `saveSavedDevice`.
+       // ignore: prefer_initializing_formals
+       _saveSavedDevice = saveSavedDevice {
     // Capture what is plugged in now, so input works before the saved
     // selection loads (enumerate is a cheap synchronous native call).
     refresh();
@@ -63,7 +73,9 @@ class MidiDeviceRepository {
 
   final MidiControllerSource Function()? _newCapture;
   final MidiControllerSource? _scanner;
-  final SettingsRepository _settings;
+  final Future<({String id, String name})?> Function() _loadSavedDevice;
+  final Future<void> Function({required String id, required String name})
+  _saveSavedDevice;
   final StreamController<MidiConnection> _controller =
       StreamController<MidiConnection>.broadcast();
   final _messages = StreamController<MidiInputMessage>.broadcast();
@@ -125,7 +137,7 @@ class MidiDeviceRepository {
     final generation = _selectionGeneration;
     final ({String id, String name})? saved;
     try {
-      saved = await _settings.loadMidiDevice();
+      saved = await _loadSavedDevice();
     } on Object catch (error) {
       if (!_disposed && generation == _selectionGeneration) {
         _emit(_connection.copyWith(errorDetail: '$error', pinUncertain: true));
@@ -155,7 +167,7 @@ class MidiDeviceRepository {
     return _queueSelection(() async {
       if (_disposed || generation != _selectionGeneration) return;
       try {
-        await _settings.saveMidiDevice(id: id, name: name);
+        await _saveSavedDevice(id: id, name: name);
       } on Object catch (error) {
         if (!_disposed && generation == _selectionGeneration) {
           _emit(

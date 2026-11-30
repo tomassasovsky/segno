@@ -652,7 +652,12 @@ class _PowerKey implements PowerKeySource {
 
 class _ShutdownMidi extends MidiDeviceRepository {
   new(SettingsRepository settings)
-    : super(captures: null, settings: settings, pollInterval: Duration.zero);
+    : super(
+        captures: null,
+        loadSavedDevice: settings.loadMidiDevice,
+        saveSavedDevice: settings.saveMidiDevice,
+        pollInterval: Duration.zero,
+      );
 
   final _inputs = StreamController<MidiInputMessage>.broadcast();
 
@@ -754,7 +759,8 @@ void main() {
       // No MIDI backend by default; the MIDI-specific test below wires its own.
       midiDeviceRepository = MidiDeviceRepository(
         captures: null,
-        settings: settings,
+        loadSavedDevice: settings.loadMidiDevice,
+        saveSavedDevice: settings.saveMidiDevice,
       );
       addTearDown(repository.dispose);
       addTearDown(controllerRepository.dispose);
@@ -873,7 +879,11 @@ void main() {
           ticker: const Stream<void>.empty(),
         );
         final controllers = ControllerRepository(sources: const []);
-        final midi = MidiDeviceRepository(captures: null, settings: settings);
+        final midi = MidiDeviceRepository(
+          captures: null,
+          loadSavedDevice: settings.loadMidiDevice,
+          saveSavedDevice: settings.saveMidiDevice,
+        );
         final performance = PerformanceRepository(
           guards: GuardRegistry(),
           engine: engine,
@@ -4473,7 +4483,8 @@ void main() {
         );
         final midi = MidiDeviceRepository(
           captures: () => FakeMidiCapture(devices: () => enumerated),
-          settings: settings,
+          loadSavedDevice: settings.loadMidiDevice,
+          saveSavedDevice: settings.saveMidiDevice,
           pollInterval: Duration.zero,
         );
         await midi.select('fcb1010');
@@ -4526,7 +4537,8 @@ void main() {
         var enumerated = const <MidiDevice>[pedal, keys];
         final midi = MidiDeviceRepository(
           captures: () => FakeMidiCapture(devices: () => enumerated),
-          settings: settings,
+          loadSavedDevice: settings.loadMidiDevice,
+          saveSavedDevice: settings.saveMidiDevice,
           pollInterval: Duration.zero,
         );
         await midi.select('fcb1010');
@@ -4588,7 +4600,8 @@ void main() {
 
         final midi = MidiDeviceRepository(
           captures: () => FakeMidiCapture(devices: () => enumerated),
-          settings: settings,
+          loadSavedDevice: settings.loadMidiDevice,
+          saveSavedDevice: settings.saveMidiDevice,
           pollInterval: Duration.zero,
         );
         // Pin the controller present before the app builds, so the shell's
@@ -4693,7 +4706,8 @@ void main() {
         var enumerated = const <MidiDevice>[port];
         final midi = MidiDeviceRepository(
           captures: () => FakeMidiCapture(devices: () => enumerated),
-          settings: settings,
+          loadSavedDevice: settings.loadMidiDevice,
+          saveSavedDevice: settings.saveMidiDevice,
           pollInterval: Duration.zero,
         );
         await midi.select('Scarlett 4i4 USB');

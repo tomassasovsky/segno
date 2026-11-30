@@ -52,7 +52,8 @@ class _Rig {
         captures.add(capture);
         return capture;
       },
-      settings: settings,
+      loadSavedDevice: settings.loadMidiDevice,
+      saveSavedDevice: settings.saveMidiDevice,
       pollInterval: Duration.zero,
     );
     mix = MixSettingsCoordinator(

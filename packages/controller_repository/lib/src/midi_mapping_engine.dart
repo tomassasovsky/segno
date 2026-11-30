@@ -1,6 +1,6 @@
-import 'package:controller_repository/src/controller_input.dart';
 import 'package:controller_repository/src/midi_mapping.dart';
 import 'package:controller_repository/src/midi_protocol.dart';
+import 'package:controller_source/controller_source.dart';
 
 /// A proposed operation. Its owner reports admission through
 /// [MidiMappingEngine.settle].

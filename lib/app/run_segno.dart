@@ -9,6 +9,7 @@ import 'package:cpu_load_repository/cpu_load_repository.dart';
 import 'package:flutter/widgets.dart';
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:midi_client/midi_client.dart';
 import 'package:midi_device_repository/midi_device_repository.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
@@ -156,6 +157,7 @@ Future<void> runSegno(
   // without MIDI. The readout screen already returned above, so it never
   // opens MIDI.
   final midiCaptures = nativeMidiCaptures(
+    client: MidiClient.new,
     onFailure: (error, stackTrace) {
       FlutterError.reportError(
         FlutterErrorDetails(
@@ -237,7 +239,8 @@ Future<void> runSegno(
   // restart audio.
   final midiDeviceRepository = MidiDeviceRepository(
     captures: midiCaptures,
-    settings: settings,
+    loadSavedDevice: settings.loadMidiDevice,
+    saveSavedDevice: settings.saveMidiDevice,
   );
 
   // One-time courtesy migration from the removed global passthrough monitor to
