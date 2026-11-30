@@ -134,7 +134,11 @@ void main() {
       final live = looper.state.tracks.first.lanes.single;
       expect(live.volume, 1);
       expect(live.balance, closeTo(0.5, 1e-6));
-      final files = SessionRepository(guards: GuardRegistry(), engine: engine);
+      final files = SessionRepository(
+        guards: GuardRegistry(),
+        engine: engine,
+        syncDirectory: (_) {},
+      );
       await files.save(
         directory.path,
         chains: chainsFromLooper(
@@ -356,6 +360,7 @@ void main() {
         final repository = SessionRepository(
           guards: GuardRegistry(),
           engine: engine,
+          syncDirectory: (_) {},
         );
         await repository.save(directory.path, settings: settings);
         final rig = rigFromBundle(await repository.read(directory.path));

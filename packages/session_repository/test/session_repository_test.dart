@@ -23,6 +23,7 @@ void main() {
     engine: engine,
     clearPollInterval: Duration.zero,
     clearPollAttempts: 4,
+    syncDirectory: (_) {},
   );
 
   test(
@@ -1381,6 +1382,7 @@ void main() {
     sessionsRoot: () async => '${tempDir.path}/sessions',
     clearPollInterval: Duration.zero,
     clearPollAttempts: 4,
+    syncDirectory: (_) {},
   );
 
   test('save and the mixdown export apply track gain once after unequal part '
@@ -1886,6 +1888,7 @@ void main() {
           clearPollInterval: Duration.zero,
           clearPollAttempts: 4,
           guards: guards,
+          syncDirectory: (_) {},
         );
 
     test('a save is refused at its commit once a shutdown has begun, and '

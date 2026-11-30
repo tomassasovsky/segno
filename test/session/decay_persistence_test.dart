@@ -110,6 +110,7 @@ void main() {
         guards: GuardRegistry(),
         engine: engine,
         sessionsRoot: () async => directory.path,
+        syncDirectory: (_) {},
       );
       performance = PerformanceRepository(
         storageIo: NativeStorageIo.new,

@@ -572,6 +572,7 @@ void main() {
       final sessions = SessionRepository(
         guards: GuardRegistry(),
         engine: engine,
+        syncDirectory: (_) {},
       );
       await sessions.save(
         sessionDirectory.path,

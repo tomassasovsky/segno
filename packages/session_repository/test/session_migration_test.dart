@@ -39,6 +39,7 @@ void main() {
     engine: FakeSessionEngine(),
     clearPollInterval: Duration.zero,
     clearPollAttempts: 4,
+    syncDirectory: (_) {},
   );
 
   /// Copies fixture [name] into a fresh bundle directory.
@@ -666,6 +667,7 @@ void main() {
       final repository = SessionRepository(
         guards: GuardRegistry(),
         engine: engine ?? FakeSessionEngine(),
+        syncDirectory: (_) {},
       );
       await expectLater(
         repository.open(dir, liveSettings: () => _live),
@@ -753,6 +755,7 @@ void main() {
       await SessionRepository(
         guards: GuardRegistry(),
         engine: newTake(),
+        syncDirectory: (_) {},
       ).save(dir, settings: const SessionSettings());
 
       expect(File('$dir/session.v7.json').existsSync(), isFalse);
@@ -762,6 +765,7 @@ void main() {
       await SessionRepository(
         guards: GuardRegistry(),
         engine: newTake(),
+        syncDirectory: (_) {},
       ).save(dir, settings: const SessionSettings());
       await expectOriginalOpens('$dir/session.v7', 'v7_master_full');
     });
@@ -772,6 +776,7 @@ void main() {
       await SessionRepository(
         guards: GuardRegistry(),
         engine: newTake(),
+        syncDirectory: (_) {},
       ).save(dir, settings: const SessionSettings());
 
       await expectOriginalOpens('$dir/session.v7', 'v7_master_full');
@@ -784,6 +789,7 @@ void main() {
       await SessionRepository(
         guards: GuardRegistry(),
         engine: newTake(),
+        syncDirectory: (_) {},
       ).save(dir, settings: const SessionSettings());
 
       await expectOriginalOpens('$dir/session.v1', 'v1_loopy_8547affe7');
@@ -810,6 +816,7 @@ void main() {
         guards: GuardRegistry(),
         engine: FakeSessionEngine(),
         sessionsRoot: () async => root,
+        syncDirectory: (_) {},
       );
 
       test('the next catalog read finishes keeping the original', () async {
@@ -819,6 +826,7 @@ void main() {
         await SessionRepository(
           guards: GuardRegistry(),
           engine: newTake(),
+          syncDirectory: (_) {},
         ).save(bundle, settings: const SessionSettings());
 
         await catalog().listSessions();
@@ -840,6 +848,7 @@ void main() {
         await SessionRepository(
           guards: GuardRegistry(),
           engine: newTake(),
+          syncDirectory: (_) {},
         ).save(bundle, settings: const SessionSettings());
         expect(Directory('$bundle.old/session.v7').existsSync(), isTrue);
 
@@ -865,6 +874,7 @@ void main() {
         SessionRepository(
           guards: GuardRegistry(),
           engine: newTake(),
+          syncDirectory: (_) {},
         ).save(dir, settings: const SessionSettings()),
         throwsA(isA<FileSystemException>()),
       );

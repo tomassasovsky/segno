@@ -353,27 +353,24 @@ class SessionRepository {
   /// [_clearPollInterval]/[_clearPollAttempts] bound how long a save/export waits
   /// for queued commands and in-flight overdub layers to settle before
   /// capturing. Tests can shrink
-  /// these.
+  /// these. [syncDirectory] flushes the parent directory after a swap, and
+  /// each repository keeps the function it was given.
   new({
     required this._engine,
     required this._guards,
+    required void Function(String path) syncDirectory,
     this._sessionsRoot,
     this._now = DateTime.now,
     this._clearPollInterval = const Duration(milliseconds: 8),
     this._clearPollAttempts = 64,
-    void Function(String path) syncDirectory = _noopDirectorySync,
-  }) {
-    _directorySync = syncDirectory;
-  }
+  }) : _directorySync = syncDirectory;
 
   final AudioEngine _engine;
 
-  /// Directory durability for every repository in this isolate. Saves and
-  /// recovery run through static methods, and the composition root installs
-  /// the native flush.
-  static void Function(String path) _directorySync = _noopDirectorySync;
-
-  static void _noopDirectorySync(String path) {}
+  /// Directory durability for this repository. Saves and recovery run through
+  /// static methods, so each call carries this function. A later repository
+  /// does not replace it.
+  final void Function(String path) _directorySync;
   final Future<String> Function()? _sessionsRoot;
   final DateTime Function() _now;
   final Duration _clearPollInterval;
@@ -407,7 +404,11 @@ class SessionRepository {
       throw StateError('SessionRepository has no sessionsRoot configured');
     }
     final root = await resolver();
-    _recoverInterruptedSwaps(Directory(root), inFlight: _staging);
+    _recoverInterruptedSwaps(
+      Directory(root),
+      inFlight: _staging,
+      sync: _directorySync,
+    );
     return root;
   }
 
@@ -1499,7 +1500,9 @@ class SessionRepository {
       rethrow;
     }
     try {
-      if (rewrite) _swapIn(staging: dest, target: target);
+      if (rewrite) {
+        _swapIn(staging: dest, target: target, sync: _directorySync);
+      }
     } on Object {
       // The previous save is back in place; the stage is not needed.
       if (dest.existsSync()) dest.deleteSync(recursive: true);
@@ -1537,9 +1540,9 @@ class SessionRepository {
   @visibleForTesting
   static void Function(String path)? debugOnDirectorySync;
 
-  static void _syncDirectory(String path) {
+  static void _syncDirectory(String path, void Function(String path) sync) {
     debugOnDirectorySync?.call(path);
-    _directorySync(path);
+    sync(path);
   }
 
   /// Writes the layers, the manifest and the mixdown of [captured] into the
@@ -1673,7 +1676,11 @@ class SessionRepository {
   /// cut between the two leaves `<id>.old` and no `<id>`, which
   /// [_recoverInterruptedSwaps] puts back on the next catalog read: the
   /// previous save, whole.
-  static void _swapIn({required Directory staging, required Directory target}) {
+  static void _swapIn({
+    required Directory staging,
+    required Directory target,
+    required void Function(String path) sync,
+  }) {
     debugOnSaveWrite?.call(target.path);
     final retired = Directory('${target.path}$_retiredSuffix');
     if (retired.existsSync()) retired.deleteSync(recursive: true);
@@ -1684,12 +1691,12 @@ class SessionRepository {
       staging.renameSync(target.path);
     } on Object {
       retired.renameSync(target.path);
-      _syncDirectory(target.parent.path);
+      _syncDirectory(target.parent.path, sync);
       rethrow;
     }
     // The swap is durable before the save reports success, and before
     // the previous save is retired.
-    _syncDirectory(target.parent.path);
+    _syncDirectory(target.parent.path, sync);
     _retire(retired, live: target);
   }
 
@@ -1838,6 +1845,7 @@ class SessionRepository {
   static void _recoverInterruptedSwaps(
     Directory dir, {
     required Set<String> inFlight,
+    required void Function(String path) sync,
     bool folders = true,
   }) {
     if (!dir.existsSync()) return;
@@ -1851,7 +1859,7 @@ class SessionRepository {
             _retire(entity, live: Directory(live));
           } else {
             entity.renameSync(live);
-            _syncDirectory(dir.path);
+            _syncDirectory(dir.path, sync);
           }
         } else if (path.endsWith(_stagingSuffix)) {
           if (!inFlight.contains(path)) entity.deleteSync(recursive: true);
@@ -1859,6 +1867,7 @@ class SessionRepository {
           _recoverInterruptedSwaps(
             Directory(path),
             inFlight: inFlight,
+            sync: sync,
             folders: false,
           );
         }

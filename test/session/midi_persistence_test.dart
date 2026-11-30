@@ -72,6 +72,7 @@ void main() {
         guards: GuardRegistry(),
         engine: engine,
         sessionsRoot: () async => directory.path,
+        syncDirectory: (_) {},
       );
       Future<SessionId> idOf(String name) async =>
           (await sessions.listSessions()).singleWhere((s) => s.name == name).id;

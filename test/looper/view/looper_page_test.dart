@@ -51,6 +51,7 @@ void main() {
       final sessionRepository = SessionRepository(
         guards: GuardRegistry(),
         engine: FakeAudioEngine(),
+        syncDirectory: (_) {},
       );
       final performanceRepository = PerformanceRepository(
         storageIo: NativeStorageIo.new,

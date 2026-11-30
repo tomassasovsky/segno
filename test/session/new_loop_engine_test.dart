@@ -57,7 +57,11 @@ void main() {
     await pollingStarted.future;
     engine.pump(frames: 0);
     expect(await looper.settleMixSettings(), EngineResult.ok);
-    session = SessionRepository(engine: engine, guards: GuardRegistry());
+    session = SessionRepository(
+      engine: engine,
+      guards: GuardRegistry(),
+      syncDirectory: (_) {},
+    );
     tempDir = Directory.systemTemp.createTempSync('segno_new_loop');
     pumpDriver = Timer.periodic(poll, (_) => engine.pump(frames: 0));
   });

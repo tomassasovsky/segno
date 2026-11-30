@@ -432,7 +432,12 @@ class _MonitorRestoreStore extends FakeKeyValueStore {
 }
 
 class _NoticeSessionRepository extends SessionRepository {
-  new() : super(engine: FakeAudioEngine(), guards: GuardRegistry());
+  new()
+    : super(
+        engine: FakeAudioEngine(),
+        guards: GuardRegistry(),
+        syncDirectory: (_) {},
+      );
 
   final readEntered = Completer<void>();
   final readRelease = Completer<void>();
@@ -813,6 +818,7 @@ void main() {
       sessionRepository = SessionRepository(
         guards: GuardRegistry(),
         engine: FakeAudioEngine(),
+        syncDirectory: (_) {},
       );
       performanceRepository = PerformanceRepository(
         storageIo: le.NativeStorageIo.new,
@@ -1006,6 +1012,7 @@ void main() {
             sessionRepository: SessionRepository(
               guards: GuardRegistry(),
               engine: engine,
+              syncDirectory: (_) {},
             ),
             performanceRepository: performance,
             backingRepository: testBackingRepository(),
@@ -4030,6 +4037,7 @@ void main() {
           guards: GuardRegistry(),
           engine: FakeAudioEngine(),
           sessionsRoot: () async => sessionsRoot.path,
+          syncDirectory: (_) {},
         );
         final link = FakePedalLink();
         final pedal = PedalRepository(link);
@@ -4231,6 +4239,7 @@ void main() {
         guards: GuardRegistry(),
         engine: FakeAudioEngine(),
         sessionsRoot: () async => sessionsRoot.path,
+        syncDirectory: (_) {},
       );
       final usb = FakeUsbStorageClient(
         initial: [
