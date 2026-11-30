@@ -1,7 +1,6 @@
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:routing_graph/routing_graph.dart';
 import 'package:segno/common/console_surface.dart';
 import 'package:segno/theme/theme.dart';
 
