@@ -116,7 +116,10 @@ How the review runs:
   then run it a second time at most. Two rounds is the cap.
 - **Correctness findings block the merge.** A correctness finding is wrong
   behaviour: a bug, a crash, data loss, a broken contract, or something wrong
-  on screen.
+  on screen. A layer-direction violation that this diff adds is one too.
+  The rules and the existing debt are in `AGENTS.md`. Copying a listed skip
+  into code this diff adds blocks the merge. A skip this diff does not
+  touch is a follow-up.
 - **Cleanup findings do not block.** Reuse, simplification, efficiency,
   altitude and style findings go into the PR body under "Follow-ups", or into
   a follow-up Jira issue when they are worth doing. The review mode reports
