@@ -235,7 +235,9 @@ Stale-issue triage is a separate procedure:
   importing `flutter_bloc`). A repository's public model is its own: it does
   not re-export `segno_engine` types. A package that is not UI does not import
   `package:flutter/`, and a barrel does not re-export `material_ui`. A cubit
-  file lives in `lib/<feature>/cubit/`. The audio repositories re-export
+  file lives in the `cubit/` directory of the feature it belongs to
+  (`lib/<feature>/cubit/`, or `lib/<feature>/<subfeature>/cubit/` when that
+  subfeature already has its own folder). The audio repositories re-export
   `segno_engine` types; `segno_engine` and `fx_catalogue` import Flutter;
   `routing_graph` re-exports `material_ui`; views
   under `lib/appliance/`, `lib/settings/`, and `lib/update/` call repositories

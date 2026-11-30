@@ -6,7 +6,7 @@ import 'package:clock/clock.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:operation_guards/operation_guards.dart';
-import 'package:segno/appliance/cubit/power_cubit.dart';
+import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
 import 'package:segno/appliance/power_off/power_gate.dart';
 import 'package:segno/logging/app_log.dart';
 import 'package:update_repository/update_repository.dart';

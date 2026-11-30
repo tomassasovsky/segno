@@ -13,7 +13,7 @@ import 'package:segno/app/application/performance_names.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/app/settings_mix_persistence.dart';
-import 'package:segno/appliance/cubit/power_cubit.dart';
+import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/backing/application/backing_player.dart';
 import 'package:segno/backing/application/session_backing.dart';
