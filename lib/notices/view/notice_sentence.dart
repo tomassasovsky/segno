@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
+import 'package:segno/l10n/l10n.dart';
 import 'package:segno/theme/theme.dart';
 
 /// A notice's words on one line (#1562): the track's name when a track
@@ -23,6 +24,7 @@ class NoticeSentence extends StatelessWidget {
     this.bodyStyle,
     this.source,
     this.sourceStyle,
+    this.bodyMinWidth,
     this.scale = 1,
     this.wraps = false,
     super.key,
@@ -45,6 +47,10 @@ class NoticeSentence extends StatelessWidget {
 
   /// The track name's style.
   final TextStyle? sourceStyle;
+
+  /// The least width the body keeps. A confirmation's value uses it so a
+  /// shorter reading does not move the title.
+  final double? bodyMinWidth;
 
   /// The factor a proportional surface (the readout) draws at: the gaps
   /// follow its type.
@@ -71,10 +77,13 @@ class NoticeSentence extends StatelessWidget {
             ? 0.0
             : math.min(width(source, sourceStyle), constraints.maxWidth / 3) +
                   gap;
+        final bodyWidth = body == null
+            ? 0.0
+            : math.max(width(body, bodyStyle), bodyMinWidth ?? 0);
         final oneLine =
             lead +
                 width(title, titleStyle) +
-                (body == null ? 0 : gap + width(body, bodyStyle)) <=
+                (body == null ? 0 : gap + bodyWidth) <=
             constraints.maxWidth;
         if (wraps && !oneLine) {
           // Spaced for reading over several lines, and the gaps as spaces:
@@ -128,12 +137,15 @@ class NoticeSentence extends StatelessWidget {
             ),
             if (showsBody) ...[
               SizedBox(width: gap),
-              AppText(
-                body,
-                key: const Key('notice_sentence_body'),
-                maxLines: 1,
-                softWrap: false,
-                style: bodyStyle,
+              ConstrainedBox(
+                constraints: BoxConstraints(minWidth: bodyMinWidth ?? 0),
+                child: AppText(
+                  body,
+                  key: const Key('notice_sentence_body'),
+                  maxLines: 1,
+                  softWrap: false,
+                  style: bodyStyle,
+                ),
               ),
             ],
           ],
@@ -158,5 +170,21 @@ double noticeTextWidth(BuildContext context, String text, TextStyle? style) {
   )..layout();
   final width = painter.width;
   painter.dispose();
+  return width;
+}
+
+/// How wide a confirmation's value keeps, in [style]: the widest reading an
+/// expression pedal shows, so the title beside it does not move.
+double noticeValueSlotWidth(BuildContext context, TextStyle? style) {
+  final l10n = context.l10n;
+  var width = 0.0;
+  for (final sample in [
+    '−00.0 dB',
+    '100%',
+    l10n.routingPanLeftAmount(100),
+    l10n.routingPanRightAmount(100),
+  ]) {
+    width = math.max(width, noticeTextWidth(context, sample, style));
+  }
   return width;
 }

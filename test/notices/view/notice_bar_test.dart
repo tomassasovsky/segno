@@ -319,6 +319,51 @@ void main() {
       await tester.pumpAndSettle(const Duration(seconds: 5));
     });
 
+    testWidgets('a brief confirmation holds its line until the value settles, '
+        'and a further change holds it again', (tester) async {
+      tester.view
+        ..physicalSize = const Size(1600, 900)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await pumpBar(tester);
+      Notice pedal(String value) => Notice(
+        id: 'pedal',
+        tone: NoticeTone.success,
+        brief: true,
+        title: (_) => 'Drums · Volume',
+        body: (_) => value,
+      );
+      notices.show(pedal('−18.0 dB'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      final full = NoticeTheme.standard.confirmationLineWidth;
+      final bar = tester.getRect(find.byKey(const Key('bar')));
+      var line = tester.getRect(find.byKey(const Key('notice_bar_time_left')));
+      var title = tester.getRect(
+        find.byKey(const Key('notice_sentence_title')),
+      );
+      expect(line.width, moreOrLessEquals(full, epsilon: 0.5));
+      expect(line.center.dx, moreOrLessEquals(bar.center.dx, epsilon: 0.5));
+      final titleLeft = title.left;
+
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(seconds: 1));
+      line = tester.getRect(find.byKey(const Key('notice_bar_time_left')));
+      expect(line.width, moreOrLessEquals(full * 0.75, epsilon: 1));
+
+      notices.show(pedal('−∞'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      line = tester.getRect(find.byKey(const Key('notice_bar_time_left')));
+      title = tester.getRect(find.byKey(const Key('notice_sentence_title')));
+      expect(line.width, moreOrLessEquals(full, epsilon: 0.5));
+      expect(line.center.dx, moreOrLessEquals(bar.center.dx, epsilon: 0.5));
+      expect(title.left, moreOrLessEquals(titleLeft, epsilon: 0.5));
+      expect(find.text('−∞'), findsOneWidget);
+      await tester.pumpAndSettle(const Duration(seconds: 5));
+    });
+
     testWidgets('the bar keeps its height and its side controls do not move '
         'in any state', (tester) async {
       await pumpBar(tester);

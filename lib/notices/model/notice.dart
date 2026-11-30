@@ -38,6 +38,19 @@ class NoticeAction {
   final Key? key;
 }
 
+/// One label and resulting value in a brief notice's detail card.
+@immutable
+class NoticeDetailRow {
+  /// Creates a [NoticeDetailRow].
+  const new({required this.label, required this.value});
+
+  /// The changed target.
+  final NoticeText label;
+
+  /// The result for that target.
+  final NoticeText value;
+}
+
 /// One message: what the top bar, a track's card or the readout says.
 ///
 /// [id] names the cause. One cause shows one notice: a message with the id of
@@ -57,6 +70,8 @@ class Notice {
     this.secondary,
     this.explains = false,
     this.detailed = false,
+    this.brief = false,
+    this.detailRows,
   });
 
   /// The cause.
@@ -92,13 +107,37 @@ class Notice {
   /// stays as long as an explanation (#1562).
   final bool detailed;
 
-  /// How long a message that goes by itself stays: four seconds, six for a
-  /// warning, eight with an action, ten for a one-time explanation or a
-  /// detailed message.
+  /// A confirmation of a control's press or move (SEG-116): read at a
+  /// glance, mid-song, and said again with each move.
+  final bool brief;
+
+  /// Per-target results for a brief bottom card instead of the main top bar.
+  ///
+  /// The top bar and secondary readout still use [title] and [body] as a
+  /// concise summary.
+  final List<NoticeDetailRow>? detailRows;
+
+  /// How long a brief confirmation waits, after its last change, before its
+  /// countdown starts. Every other message starts at once.
+  ///
+  /// A moving expression pedal refreshes the same notice many times a
+  /// second. The bar stays full through those refreshes and for this long
+  /// after the last one, then shrinks once.
+  Duration get settle =>
+      brief ? const Duration(milliseconds: 500) : Duration.zero;
+
+  /// How long the countdown runs once it has started: four seconds, six for
+  /// a warning, eight with an action, ten for a one-time explanation or a
+  /// detailed message. A brief confirmation runs for four seconds too,
+  /// after [settle].
   Duration get duration {
     if (explains || detailed) return const Duration(seconds: 10);
+    if (brief) return const Duration(seconds: 4);
     if (action != null) return const Duration(seconds: 8);
     if (tone == NoticeTone.warning) return const Duration(seconds: 6);
     return const Duration(seconds: 4);
   }
+
+  /// How long the message stays up: [settle], then [duration].
+  Duration get onScreen => settle + duration;
 }

@@ -19,6 +19,7 @@ import 'package:pedal_repository/pedal_repository.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/application/app_runtime.dart';
+import 'package:segno/app/external_feedback_notices.dart';
 import 'package:segno/app/foot_session_catalogue.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
@@ -231,6 +232,7 @@ class _AppState extends State<App> {
   StreamSubscription<int>? _overdubRefusedSubscription;
   StreamSubscription<int>? _fxTakePrintedSubscription;
   StreamSubscription<int>? _lengthHistoryRefusedSubscription;
+  late final ExternalFeedbackNotices _externalFeedback;
   late final PlaybackOptionsCubit _playbackView;
   late final RecordTimingCubit _timingView;
 
@@ -300,6 +302,14 @@ class _AppState extends State<App> {
     // edit. From any surface, so a tap that did nothing is never silent.
     _lengthHistoryRefusedSubscription = widget.repository.lengthHistoryRefusals
         .listen((channel) => _showTrackRefused(channel, _lengthHistoryRefused));
+    // What a CTRL-jack pedal or a MIDI control just did (SEG-116): they have
+    // no LEDs and no face, so the top bar confirms it.
+    _externalFeedback = ExternalFeedbackNotices(
+      feedback: _runtime.control.externalFeedback,
+      notices: _notices,
+      trackNames: () => _runtime.tracks.state.names,
+      looper: widget.repository,
+    );
     _playbackView = PlaybackOptionsCubit(settings: _runtime.playback);
     _recordView = RecordOptionsCubit(settings: _runtime.record);
     _timingView = RecordTimingCubit(settings: _runtime.timing);
@@ -326,6 +336,7 @@ class _AppState extends State<App> {
     unawaited(_overdubRefusedSubscription?.cancel());
     unawaited(_fxTakePrintedSubscription?.cancel());
     unawaited(_lengthHistoryRefusedSubscription?.cancel());
+    unawaited(_externalFeedback.close());
     unawaited(_notices.close());
     unawaited(
       _closeControlOwners().catchError((Object error, StackTrace stack) {

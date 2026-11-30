@@ -57,6 +57,7 @@ abstract final class AppNoticeId {
   static const footReverseFailure = 'footReverseFailure';
   static const footPeelRefused = 'footPeelRefused';
   static const assignedActionRefused = 'assignedActionRefused';
+  static const externalControl = 'externalControl';
   static const footTunerRefused = 'footTunerRefused';
   static const interfaceSwitchRefused = 'interfaceSwitchRefused';
   static const footFxFailure = 'footFxFailure';
