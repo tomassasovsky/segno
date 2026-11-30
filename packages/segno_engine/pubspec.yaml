@@ -13,8 +13,6 @@ environment:
 dependencies:
   code_assets: ^2.2.0
   ffi: ^2.1.3
-  flutter:
-    sdk: flutter
   hooks: ^2.2.0
   meta: ^1.16.0
 
@@ -25,8 +23,9 @@ dev_dependencies:
   very_good_analysis: ^11.0.0
 
 flutter:
-  # The vendored native code's license texts, verbatim, for the app's
-  # open source notices (registerVendoredLicenses).
+  # The vendored native code's license texts, verbatim. The app registers
+  # them (lib/app/vendored_licenses.dart). This package does not import
+  # Flutter; the tool still copies these into the asset bundle.
   assets:
     - third_party/aubio/COPYING
     - third_party/clap/LICENSE

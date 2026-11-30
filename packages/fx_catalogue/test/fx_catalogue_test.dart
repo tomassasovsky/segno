@@ -1,65 +1,51 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fx_catalogue/fx_catalogue.dart';
 
-/// Serves the package's own asset files off disk, plus the asset manifest
-/// Flutter would build from them.
+/// Serves the package's own asset files off disk.
 ///
 /// The real files, not a fixture: this package's whole job is to read what the
 /// import actually copied, and a hand-written fixture would only ever prove
 /// the parser reads the shape the test author imagined.
-class _DiskBundle extends CachingAssetBundle {
-  new(this.root, this.keys);
+///
+/// [manifest] replaces `assets/manifest.json` when set, so a test can hold
+/// the file and still hand the loader something it cannot parse.
+class _DiskSource implements FxCatalogueSource {
+  new(this.root, this.keys, {this.manifest});
 
   final Directory root;
   final List<String> keys;
+  final String? manifest;
 
   @override
-  Future<ByteData> load(String key) async {
-    if (key == 'AssetManifest.bin') {
-      return const StandardMessageCodec().encodeMessage({
-        for (final k in keys) k: <Object?>[],
-      })!;
+  Future<Set<String>> listKeys() => Future.value(keys.toSet());
+
+  @override
+  Future<String> loadString(String key) async {
+    if (manifest != null &&
+        key == FxCatalogueLoader.assetKey('assets/manifest.json')) {
+      return manifest!;
     }
     const prefix = 'packages/fx_catalogue/';
-    if (!key.startsWith(prefix)) throw FlutterError('missing: $key');
+    if (!key.startsWith(prefix)) throw StateError('missing: $key');
     final file = File('${root.path}/${key.substring(prefix.length)}');
-    if (!file.existsSync()) throw FlutterError('missing: $key');
-    final bytes = await file.readAsBytes();
-    return ByteData.view(bytes.buffer, bytes.offsetInBytes, bytes.length);
+    if (!file.existsSync()) throw StateError('missing: $key');
+    return await file.readAsString();
   }
 }
 
-/// A bundle whose asset manifest cannot be read at all.
-class _NoManifestBundle extends CachingAssetBundle {
+/// A source whose key listing cannot be read at all.
+class _NoManifestSource implements FxCatalogueSource {
   @override
-  Future<ByteData> load(String key) async => throw const FormatException();
-}
-
-/// The disk bundle with the IMPORT manifest replaced, to exercise a bundle
-/// that holds the file but not a readable one.
-class _TextBundle extends _DiskBundle {
-  new(super.root, super.keys, this.manifest);
-
-  final String manifest;
+  Future<Set<String>> listKeys() => Future.error(const FormatException());
 
   @override
-  Future<ByteData> load(String key) async {
-    if (key == 'packages/fx_catalogue/assets/manifest.json') {
-      final bytes = utf8.encode(manifest);
-      return ByteData.view(Uint8List.fromList(bytes).buffer);
-    }
-    return await super.load(key);
-  }
+  Future<String> loadString(String key) => Future.error(FormatException(key));
 }
 
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
-
   final root = Directory('${Directory.current.path}/assets').parent;
   final assets = Directory('${root.path}/assets');
   final onDisk = assets
@@ -75,7 +61,7 @@ void main() {
   late FxCatalogue catalogue;
 
   setUpAll(() async {
-    catalogue = await FxCatalogueLoader(bundle: _DiskBundle(root, onDisk))
+    catalogue = await FxCatalogueLoader(source: _DiskSource(root, onDisk))
         .load();
   });
 
@@ -196,7 +182,7 @@ void main() {
   group('a build without the assets', () {
     test('loads an empty catalogue rather than throwing', () async {
       final loaded = await FxCatalogueLoader(
-        bundle: _DiskBundle(root, const []),
+        source: _DiskSource(root, const []),
       ).load();
 
       expect(loaded.isEmpty, isTrue);
@@ -204,7 +190,7 @@ void main() {
     });
 
     test('a bundle with no asset manifest at all loads empty', () async {
-      final loaded = await FxCatalogueLoader(bundle: _NoManifestBundle())
+      final loaded = await FxCatalogueLoader(source: _NoManifestSource())
           .load();
 
       expect(loaded.isEmpty, isTrue);
@@ -213,7 +199,7 @@ void main() {
     test('an unreadable import manifest loads empty rather than half a '
         'catalogue', () async {
       final loaded = await FxCatalogueLoader(
-        bundle: _TextBundle(root, onDisk, 'not json'),
+        source: _DiskSource(root, onDisk, manifest: 'not json'),
       ).load();
 
       expect(loaded.isEmpty, isTrue);
@@ -221,7 +207,7 @@ void main() {
 
     test('an import manifest that is not a list loads empty', () async {
       final loaded = await FxCatalogueLoader(
-        bundle: _TextBundle(root, onDisk, '{"presets":[]}'),
+        source: _DiskSource(root, onDisk, manifest: '{"presets":[]}'),
       ).load();
 
       expect(loaded.isEmpty, isTrue);

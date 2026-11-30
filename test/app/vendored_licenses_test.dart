@@ -4,9 +4,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/app/font_licenses.dart';
 import 'package:segno/app/run_segno.dart';
+import 'package:segno/app/vendored_licenses.dart';
 import 'package:segno/visualizer/screen_link.dart';
 
 /// The vendored native code's license files, as the engine registers them,
