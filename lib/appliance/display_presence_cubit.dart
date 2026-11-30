@@ -9,15 +9,14 @@ import 'package:segno/appliance/display_role.dart';
 /// A panel whose presence cannot be read (the macOS dev host, a screen with
 /// no connector in homescreen.toml) is not reported unplugged: "Not
 /// connected" is a fact the console read, never a guess.
-class DisplayPresenceCubit extends Cubit<Set<DisplayRole>> {
-  /// Creates a [DisplayPresenceCubit] that re-reads every [_interval].
-  new({required this._outputs, this._interval = const Duration(seconds: 2)})
-    : super(const {});
-
-  final DisplayOutputs _outputs;
+class DisplayPresenceCubit({
+  required final DisplayOutputs _outputs,
 
   /// How often presence is re-read while watching.
-  final Duration _interval;
+  final Duration _interval = const Duration(seconds: 2),
+}) extends Cubit<Set<DisplayRole>> {
+  /// Creates a [DisplayPresenceCubit] that re-reads every [_interval].
+  this : super(const {});
 
   Timer? _timer;
 

@@ -27,11 +27,11 @@ class IdleDimState extends Equatable {
 /// transport plays, a track records, or a performance recording runs
 /// ([setBusy]), the period does not run at all, and it starts over when the
 /// music stops. Never is the default, as the console has always been.
-class IdleDimCubit extends Cubit<IdleDimState> {
+class IdleDimCubit({required final SettingsRepository _settings})
+    extends Cubit<IdleDimState> {
   /// Creates an [IdleDimCubit].
-  new({required this._settings}) : super(const IdleDimState());
+  this : super(const IdleDimState());
 
-  final SettingsRepository _settings;
   Timer? _timer;
   bool _busy = false;
   final _activities = StreamController<void>.broadcast();

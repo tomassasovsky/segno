@@ -20,28 +20,21 @@ const int kUsbUpdateSpareBytes = 64 * 1024 * 1024;
 /// refused meanwhile, and a read-only drive serves it), and hands it to the
 /// helper, which verifies and stages it exactly as an online update. It then
 /// waits in Ready to install like one.
-class UsbUpdateCubit extends Cubit<UsbUpdateState> {
+class UsbUpdateCubit({
+  required final StorageRepository _storage,
+  required final UpdateRepository _updates,
+  required final bool Function() _takeRunning,
+  required final bool Function() _onlineBusy,
+  required final void Function({required bool working}) _onWorking,
+  required final void Function() _onStaged,
+}) extends Cubit<UsbUpdateState> {
   /// Creates a [UsbUpdateCubit]. [_takeRunning] says whether a take is
   /// recording, overdubbing, waiting or counting in; [_onlineBusy] whether an
   /// online update is downloading, or another install is still running;
   /// [_onWorking] hears when a copy or an install starts and ends, so the
   /// online flow and restart hold off; and [_onStaged] runs once a package is
   /// staged, even if this cubit has closed.
-  new({
-    required this._storage,
-    required this._updates,
-    required this._takeRunning,
-    required this._onlineBusy,
-    required this._onWorking,
-    required this._onStaged,
-  }) : super(const UsbUpdateState());
-
-  final StorageRepository _storage;
-  final UpdateRepository _updates;
-  final bool Function() _takeRunning;
-  final bool Function() _onlineBusy;
-  final void Function({required bool working}) _onWorking;
-  final void Function() _onStaged;
+  this : super(const UsbUpdateState());
 
   /// Set from the press until the run ends, so a second press cannot start
   /// a second copy.

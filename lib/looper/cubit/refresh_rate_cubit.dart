@@ -7,14 +7,15 @@ import 'package:settings_repository/settings_repository.dart';
 /// persisted via [SettingsRepository]. Defaults to 60 Hz.
 ///
 /// Higher is smoother but costs more CPU; lower eases load on slower machines.
-class RefreshRateCubit extends Cubit<int> {
+class RefreshRateCubit({
+  required final LooperRepository _repository,
+  required final SettingsRepository _settings,
+}) extends Cubit<int> {
   /// Creates a [RefreshRateCubit] driving [_repository]'s poll cadence, with
   /// the rate persisted through [_settings]. Starts at 60 Hz until [load]
   /// restores the saved value.
-  new({required this._repository, required this._settings}) : super(60);
+  this : super(60);
 
-  final LooperRepository _repository;
-  final SettingsRepository _settings;
   Future<void>? _loadFuture;
 
   /// Selectable refresh rates, in Hz.

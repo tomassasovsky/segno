@@ -12,14 +12,14 @@ part 'console_facts_state.dart';
 /// about the box, not about a screen, and the About tab must not be the only
 /// thing that can ask. [load] runs on create; the Storage face re-reads on
 /// open, because a USB stick may have arrived since.
-class ConsoleFactsCubit extends Cubit<ConsoleFactsState> {
+class ConsoleFactsCubit({
+  required ConsoleFactsClient client,
+  required final SettingsRepository _settings,
+}) extends Cubit<ConsoleFactsState> {
   /// Creates a [ConsoleFactsCubit].
-  new({required ConsoleFactsClient client, required this._settings})
-    : _client = client,
-      super(ConsoleFactsState(supported: client.isSupported));
+  this : super(ConsoleFactsState(supported: client.isSupported));
 
-  final ConsoleFactsClient _client;
-  final SettingsRepository _settings;
+  final ConsoleFactsClient _client = client;
 
   /// Reads the disk, the box's own facts and the export destination.
   ///

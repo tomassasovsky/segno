@@ -12,17 +12,16 @@ part 'backing_cubit_state.dart';
 /// prepared list, the selection, the transport and the latest refusal. It
 /// holds no state of its own beyond the confirmation `Use as backing` waits
 /// for; the player is the one owner.
-class BackingCubit extends Cubit<BackingCubitState> {
+class BackingCubit({required BackingPlayer player})
+    extends Cubit<BackingCubitState> {
   /// Follows [player].
-  new({required BackingPlayer player})
-    : _player = player,
-      super(BackingCubitState(backing: player.state)) {
+  this : super(BackingCubitState(backing: player.state)) {
     _subscription = player.states.listen(
       (backing) => emit(state.copyWith(backing: backing)),
     );
   }
 
-  final BackingPlayer _player;
+  final BackingPlayer _player = player;
   late final StreamSubscription<BackingState> _subscription;
 
   /// Selects [digest].

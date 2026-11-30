@@ -60,17 +60,14 @@ class DisplayBrightnessState extends Equatable {
 /// on that connector only; any other panel is dimmed in software over its
 /// own window (the main window here, the Track display window through its
 /// channel).
-class DisplayBrightnessCubit extends Cubit<DisplayBrightnessState> {
+class DisplayBrightnessCubit({
+  required final SettingsRepository _settings,
+  final BrightnessClient _client = const UnsupportedBrightnessClient(),
+  final DisplayOutputs _outputs = const UnknownDisplayOutputs(),
+}) extends Cubit<DisplayBrightnessState> {
   /// Creates a [DisplayBrightnessCubit].
-  new({
-    required this._settings,
-    this._client = const UnsupportedBrightnessClient(),
-    this._outputs = const UnknownDisplayOutputs(),
-  }) : super(const DisplayBrightnessState());
+  this : super(const DisplayBrightnessState());
 
-  final SettingsRepository _settings;
-  final BrightnessClient _client;
-  final DisplayOutputs _outputs;
   Future<void>? _loadFuture;
   Map<DisplayRole, String> _connectors = const {};
 

@@ -107,33 +107,27 @@ class TouchCalibrationState extends Equatable {
 /// install may still start during a calibration (the guard table lets a
 /// restart cancel one): what was only tried is gone after the reboot. One
 /// that the guard table refuses starts nothing and says what is running.
-class TouchCalibrationCubit extends Cubit<TouchCalibrationState> {
-  /// Creates a [TouchCalibrationCubit] for [_screen].
-  new({
-    required this._client,
-    required this._guards,
-    required this._screen,
-    required List<TouchPoint> captureTargets,
-    required List<TouchPoint> testTargets,
-    this._testDuration = const Duration(seconds: 30),
-    this._hitTolerance = 0.04,
-  }) : assert(captureTargets.length >= 3, 'a fit needs three points'),
-       assert(testTargets.isNotEmpty, 'the test needs a target'),
-       _captureTargets = captureTargets,
-       _testTargets = testTargets,
-       super(const TouchCalibrationState());
-
-  final TouchCalibrationClient _client;
-  final GuardRegistry _guards;
-  final TouchScreen _screen;
-  final List<TouchPoint> _captureTargets;
-  final List<TouchPoint> _testTargets;
+class TouchCalibrationCubit({
+  required final TouchCalibrationClient _client,
+  required final GuardRegistry _guards,
+  required final TouchScreen _screen,
+  required List<TouchPoint> captureTargets,
+  required List<TouchPoint> testTargets,
 
   /// How long the player has to keep a new calibration.
-  final Duration _testDuration;
+  final Duration _testDuration = const Duration(seconds: 30),
 
   /// How close to a test target a tap has to land, in normalized units.
-  final double _hitTolerance;
+  final double _hitTolerance = 0.04,
+}) extends Cubit<TouchCalibrationState> {
+  /// Creates a [TouchCalibrationCubit] for [_screen].
+  this
+    : assert(captureTargets.length >= 3, 'a fit needs three points'),
+      assert(testTargets.isNotEmpty, 'the test needs a target'),
+      super(const TouchCalibrationState());
+
+  final List<TouchPoint> _captureTargets = captureTargets;
+  final List<TouchPoint> _testTargets = testTargets;
 
   TouchMatrix? _previous;
   TouchMatrix? _tried;

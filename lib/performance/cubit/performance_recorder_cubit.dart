@@ -29,7 +29,25 @@ part 'performance_recorder_state.dart';
 /// ([DawManifestReader]) — this cubit only decides *when* to call it and
 /// writes the resulting bytes to disk, keeping `daw_export` itself free of
 /// write-side I/O.
-class PerformanceRecorderCubit extends Cubit<PerformanceRecorderState> {
+class PerformanceRecorderCubit({
+  required PerformanceRepository performance,
+
+  /// How often [PerformanceRecorderArmed.elapsed] refreshes while armed.
+  final Duration _armedTickInterval = const Duration(milliseconds: 250),
+
+  /// How often [PerformanceRepository.renderProgress] is polled after
+  /// disarm.
+  final Duration _renderPollInterval = const Duration(milliseconds: 200),
+  final DateTime Function() _now = DateTime.now,
+  // The editor's bloc parser reads this nullable parameter as a method.
+  // ignore: prefer_void_public_cubit_methods
+  Future<int?> Function(String path)? freeSpaceBytes,
+  final PerformanceChains Function() _currentChains = _noChains,
+  final PerformanceNames Function() _currentNames = _noNames,
+  final bool Function() _takeLocked = _neverLocked,
+  final StorageRepository? _storage,
+  final StorageDestination Function() _destination = _internal,
+}) extends Cubit<PerformanceRecorderState> {
   /// Creates a [PerformanceRecorderCubit] driving [performance].
   ///
   /// [_armedTickInterval] paces the [PerformanceRecorderArmed] elapsed-time
@@ -77,22 +95,7 @@ class PerformanceRecorderCubit extends Cubit<PerformanceRecorderState> {
   /// (the drive pulled) ends the take as [PerformanceStopReason.volumeLost].
   /// Without [_storage] every take goes to Internal. A pedal arm reaches the
   /// repository directly and records to Internal.
-  new({
-    required PerformanceRepository performance,
-    this._armedTickInterval = const Duration(milliseconds: 250),
-    this._renderPollInterval = const Duration(milliseconds: 200),
-    this._now = DateTime.now,
-    Future<int?> Function(String path)? freeSpaceBytes,
-    this._currentChains = _noChains,
-    this._currentNames = _noNames,
-    this._takeLocked = _neverLocked,
-    this._storage,
-    this._destination = _internal,
-  }) : _performance = performance,
-       _freeSpaceBytes =
-           freeSpaceBytes ??
-           ((path) async => performance.volumeSpace(path)?.freeBytes),
-       super(const PerformanceRecorderIdle()) {
+  this : super(const PerformanceRecorderIdle()) {
     _statusSubscription = _performance.captureStatus.listen(_onStatus);
     _refusalSubscription = _performance.armRefusals.listen(_onArmRefused);
   }
@@ -123,26 +126,15 @@ class PerformanceRecorderCubit extends Cubit<PerformanceRecorderState> {
   /// volume is read every ~5 s, far finer than a disk fills.
   static const int _diskCheckEveryTicks = 20;
 
-  final PerformanceRepository _performance;
-  final DateTime Function() _now;
-  final Future<int?> Function(String path) _freeSpaceBytes;
-  final PerformanceChains Function() _currentChains;
-  final PerformanceNames Function() _currentNames;
-  final bool Function() _takeLocked;
-  final StorageRepository? _storage;
-  final StorageDestination Function() _destination;
+  final PerformanceRepository _performance = performance;
+  final Future<int?> Function(String path) _freeSpaceBytes =
+      freeSpaceBytes ??
+      ((path) async => performance.volumeSpace(path)?.freeBytes);
 
   /// The `recording` lease a take on a USB drive holds, and that drive's
   /// label for the armed readout.
   HeldLease? _lease;
   String? _leaseLabel;
-
-  /// How often [PerformanceRecorderArmed.elapsed] refreshes while armed.
-  final Duration _armedTickInterval;
-
-  /// How often [PerformanceRepository.renderProgress] is polled after
-  /// disarm.
-  final Duration _renderPollInterval;
 
   late final StreamSubscription<PerformanceCaptureStatus> _statusSubscription;
   late final StreamSubscription<PerformanceArmRefusal> _refusalSubscription;

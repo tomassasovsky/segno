@@ -38,29 +38,24 @@ typedef DawProjectWriter = Future<Object?> Function(String dir);
 /// `Preview` uses the engine's one audition voice, as the Sessions tab's
 /// Listen does; the page stops the one when it shows the other, and this
 /// cubit stops its own on a new selection, a folder change and its close.
-class LibraryAudioCubit extends Cubit<LibraryAudioState> {
+class LibraryAudioCubit({
+  required final PerformanceRepository _performance,
+  required final SessionRepository _sessions,
+  required StorageRepository storage,
+  required final GuardRegistry _guards,
+  // The editor's bloc parser reads this nullable parameter as a method.
+  // ignore: prefer_void_public_cubit_methods
+  DawProjectWriter? dawProject,
+  final Duration _previewPoll = const Duration(milliseconds: 100),
+}) extends Cubit<LibraryAudioState> {
   /// Creates a [LibraryAudioCubit].
-  new({
-    required this._performance,
-    required this._sessions,
-    required StorageRepository storage,
-    required this._guards,
-    DawProjectWriter? dawProject,
-    this._previewPoll = const Duration(milliseconds: 100),
-  }) : _storage = storage,
-       _exporter = AudioExporter(storage),
-       _dawProject =
-           dawProject ??
-           ((dir) => writeDawProject(dir, write: _performance.writeTakeFile)),
-       super(const LibraryAudioState());
+  this : super(const LibraryAudioState());
 
-  final PerformanceRepository _performance;
-  final SessionRepository _sessions;
-  final StorageRepository _storage;
-  final GuardRegistry _guards;
-  final AudioExporter _exporter;
-  final DawProjectWriter _dawProject;
-  final Duration _previewPoll;
+  final StorageRepository _storage = storage;
+  final AudioExporter _exporter = AudioExporter(storage);
+  final DawProjectWriter _dawProject =
+      dawProject ??
+      ((dir) => writeDawProject(dir, write: _performance.writeTakeFile));
 
   int _selectRequest = 0;
   int _previewRequest = 0;

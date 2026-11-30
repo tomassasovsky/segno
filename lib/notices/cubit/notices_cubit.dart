@@ -24,17 +24,17 @@ part 'notices_state.dart';
 ///
 /// While the Power screen is up ([setHeld]) passing messages are dropped,
 /// and the must-act ones and the one-time explanations wait behind it.
-class NoticesCubit extends Cubit<NoticesState> {
+class NoticesCubit({Stopwatch Function()? stopwatch})
+    extends Cubit<NoticesState> {
   /// Creates a [NoticesCubit] with nothing on screen.
   ///
   /// [stopwatch] times each message's age. The default runs on the zone's
   /// clock, which a test fakes; the app passes [Stopwatch.new], the
   /// monotonic one the console's clock steps cannot bend.
-  new({Stopwatch Function()? stopwatch})
-    : _stopwatch = stopwatch ?? (() => clock.stopwatch()),
-      super(const NoticesState());
+  this : super(const NoticesState());
 
-  final Stopwatch Function() _stopwatch;
+  final Stopwatch Function() _stopwatch =
+      stopwatch ?? (() => clock.stopwatch());
 
   int _serial = 0;
   Timer? _messageTimer;

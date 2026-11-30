@@ -23,21 +23,18 @@ const kUpdateInstallStartsAt = 0.4;
 /// It also reports what the last run left behind instead of hiding it: an
 /// install cut off by a crash or a power loss ([UpdatePhase.interrupted]) and
 /// a staged build that did not start ([UpdateState.rollback]).
-class UpdateCubit extends Cubit<UpdateState> {
-  /// Creates an [UpdateCubit]. Off until [load] restores preferences and (when
-  /// auto-check is on) runs the first check.
-  new({
-    required this._updates,
-    required this._settings,
-    this._installPollInterval = const Duration(seconds: 2),
-  }) : super(const UpdateState());
-
-  final UpdateRepository _updates;
-  final SettingsRepository _settings;
+class UpdateCubit({
+  required final UpdateRepository _updates,
+  required final SettingsRepository _settings,
 
   /// How often RAUC is asked again while it reports an install that an
   /// earlier run started ([UpdateState.raucInstalling]).
-  final Duration _installPollInterval;
+  final Duration _installPollInterval = const Duration(seconds: 2),
+}) extends Cubit<UpdateState> {
+  /// Creates an [UpdateCubit]. Off until [load] restores preferences and (when
+  /// auto-check is on) runs the first check.
+  this : super(const UpdateState());
+
   Future<void>? _loadFuture;
 
   /// The download in flight, so [cancelDownload] can stop it.
