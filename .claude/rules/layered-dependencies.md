@@ -14,7 +14,7 @@ Dependencies flow view → cubit → repository → data client.
 - Flavor `main_*.dart` files and `lib/app/run_segno.dart` are the files that construct data clients.
 - A repository's public model is its own. It does not re-export `segno_engine` types.
 - A package that is not UI does not import `package:flutter/`. A barrel does not re-export `material_ui`.
-- A cubit file lives in the `cubit/` directory of the feature it belongs to: `lib/<feature>/cubit/`, or `lib/<feature>/<subfeature>/cubit/` when that subfeature already has its own folder. `lib/settings/touch_calibration/cubit/` is that shape.
+- A cubit file lives in the `cubit/` directory of the feature it belongs to: `lib/<feature>/cubit/`, or `lib/<feature>/<name>/cubit/` when that folder already exists. `lib/settings/touch_calibration/cubit/` is that shape.
 - `lib/theme/` and `lib/common/` do not import a repository or a feature cubit.
 
 The root `pubspec.yaml` depends on a repository. A new feature does not add a direct data-client dependency. It already depends on `brightness_client`, `console_facts_client`, `spawn_process`, `touch_calibration_client`, and `usb_storage_client`.
