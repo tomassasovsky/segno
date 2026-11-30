@@ -14,8 +14,6 @@ dependencies:
   controller_repository:
     path: ../controller_repository
   equatable: ^3.0.0
-  flutter:
-    sdk: flutter
   midi_client:
     path: ../midi_client
   settings_repository:

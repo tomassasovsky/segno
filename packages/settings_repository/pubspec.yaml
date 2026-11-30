@@ -11,10 +11,9 @@ environment:
   flutter: ^3.50.0
 
 dependencies:
-  flutter:
-    sdk: flutter
   local_storage_client:
     path: ../local_storage_client
+  meta: ^1.16.0
   pub_semver: ^2.2.0
 
 dev_dependencies:

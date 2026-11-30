@@ -154,7 +154,18 @@ Future<void> runSegno(
   // is available (e.g. the mock flavor), in which case the looper runs
   // without MIDI. The readout screen already returned above, so it never
   // opens MIDI.
-  final midiCaptures = nativeMidiCaptures();
+  final midiCaptures = nativeMidiCaptures(
+    onFailure: (error, stackTrace) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'segno',
+          context: ErrorDescription('creating the native MIDI source'),
+        ),
+      );
+    },
+  );
   // The console board's pedal link: the Pi's uart3 to the board's Pico 2 on
   // the appliance (the link owns the device node, retries until the overlay
   // lands, and reports every state change to the log), or a board-less link
