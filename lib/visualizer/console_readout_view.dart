@@ -15,8 +15,8 @@ import 'package:segno/visualizer/readout_panel/readout_labels.dart';
 /// count over the track's own waveform — with the tempo, the length and
 /// start of the next take and the current function · bank in a footer strip.
 /// The strip is the one thing here that takes a touch: it opens the Loop
-/// panel (#1654). Encoder focus stays on the main display. A notice on the
-/// readout model is not drawn: the main screen's top bar says it.
+/// panel (#1654). Encoder focus stays on the main display. The main
+/// screen's top bar says a notice; this screen does not.
 ///
 /// **Proportional, not absolute.** The prototype draws the screen at 1280×720,
 /// but the view's logical size depends on its `pixel_ratio` in

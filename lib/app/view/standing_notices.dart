@@ -330,10 +330,8 @@ class _FxHeld extends Equatable {
   List<Object?> get props => [held, names];
 }
 
-/// The line the must-act message says for [state]'s interface condition,
-/// and the readout's band echoes word for word, so the two screens never
-/// disagree (#1270 Part 5); `null` when it is not about a missing
-/// interface.
+/// The line the must-act message says for [state]'s interface condition
+/// (#1270 Part 5); `null` when it is not about a missing interface.
 String? audioLossLine(AppLocalizations l10n, AudioSetupState state) =>
     switch (state.deviceConnectivity) {
       DeviceConnectivity.lost => l10n.deviceLostNamedBanner(

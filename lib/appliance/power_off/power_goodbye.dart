@@ -437,7 +437,7 @@ class _ReadoutContent extends StatelessWidget {
             SizedBox.square(
               dimension: 96 * s,
               child: CircularProgressIndicator(
-                strokeWidth: 2.5,
+                strokeWidth: 96 * s / 28,
                 color: surface.accent,
                 backgroundColor: surface.line,
               ),

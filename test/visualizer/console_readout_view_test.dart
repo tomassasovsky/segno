@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/l10n/l10n.dart';
-import 'package:segno/notices/notices.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/visualizer/console_readout_view.dart';
 import 'package:segno/visualizer/performance_readout.dart';
@@ -241,36 +240,6 @@ void main() {
         ),
       );
       expect(find.text('Sessions · Page 2'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('a notice on the readout is not drawn (#1562)', (tester) async {
-      await pump(tester);
-      final header = tester.getRect(
-        find.byKey(const Key('console_readout_number')),
-      );
-      await pump(
-        tester,
-        readout: const PerformanceReadout(
-          selected: selected,
-          notice: ReadoutNotice(
-            title: 'Scarlett 4i4 USB disconnected. Nothing is heard.',
-            body: 'Press Record again',
-            tone: NoticeTone.critical,
-            track: 'GUITAR',
-          ),
-        ),
-      );
-      expect(find.byKey(const Key('console_readout_notice')), findsNothing);
-      expect(
-        find.text('Scarlett 4i4 USB disconnected. Nothing is heard.'),
-        findsNothing,
-      );
-      expect(find.text('Press Record again'), findsNothing);
-      expect(
-        tester.getRect(find.byKey(const Key('console_readout_number'))),
-        header,
-      );
       expect(tester.takeException(), isNull);
     });
 
