@@ -46,16 +46,16 @@ class MonitorState extends Equatable {
 
 /// Owns the per-input live monitors: applies them to the [LooperRepository] and
 /// persists them via [SettingsRepository].
-class MonitorCubit extends Cubit<MonitorState> {
+class MonitorCubit({
+  required final LooperRepository _repository,
+  required final SettingsRepository _settings,
+  required final MixSettingsCoordinator _mixSettings,
+  required final FxChainPersistence _fxPersistence,
+  final Duration _fxPersistDebounce = const Duration(milliseconds: 300),
+}) extends Cubit<MonitorState> {
   /// Creates a [MonitorCubit] driving [_repository], persisted through
   /// [_settings].
-  new({
-    required this._repository,
-    required this._settings,
-    required this._mixSettings,
-    required this._fxPersistence,
-    this._fxPersistDebounce = const Duration(milliseconds: 300),
-  }) : super(const MonitorState()) {
+  this : super(const MonitorState()) {
     // Subscribed at construction, not in [load]: this cubit is a cache of
     // state another writer can change from the first frame, and a session
     // applied before the restore finished would already have gone past it.
@@ -64,13 +64,6 @@ class MonitorCubit extends Cubit<MonitorState> {
     _monitorWatch = _repository.monitorChanges.listen(_readMonitor);
     _paramWatch = _repository.monitorParamChanges.listen(_readMonitorParams);
   }
-
-  final LooperRepository _repository;
-  final SettingsRepository _settings;
-  final MixSettingsCoordinator _mixSettings;
-  final FxChainPersistence _fxPersistence;
-
-  final Duration _fxPersistDebounce;
 
   Future<void>? _loadFuture;
 

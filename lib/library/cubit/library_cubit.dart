@@ -36,32 +36,27 @@ part 'library_state.dart';
 /// catalog write here is a restore, which adds a session and touches no
 /// other, and the page refreshes the catalog when it lands
 /// ([LibraryState.restoredId]). Selecting a row can never reach the engine.
-class LibraryCubit extends Cubit<LibraryState> {
+class LibraryCubit({
+  required final SessionRepository _sessions,
+  required StorageRepository storage,
+  required PedalRepository pedal,
+  required final GuardRegistry _guards,
+
+  /// How often a playing preview's progress is read.
+  final Duration _listenPoll = const Duration(milliseconds: 100),
+}) extends Cubit<LibraryState> {
   /// Creates a [LibraryCubit] over [_sessions], [storage] and [pedal].
-  new({
-    required this._sessions,
-    required StorageRepository storage,
-    required PedalRepository pedal,
-    required this._guards,
-    this._listenPoll = const Duration(milliseconds: 100),
-  }) : _storage = storage,
-       _exporter = AudioExporter(storage),
-       super(LibraryState(volumes: storage.current)) {
+  this : super(LibraryState(volumes: storage.current)) {
     _pedalSubscription = pedal.events.listen(_onPedalEvent);
     _volumesSubscription = storage.volumes.listen(_onVolumes);
   }
 
-  final SessionRepository _sessions;
-  final StorageRepository _storage;
-  final AudioExporter _exporter;
-  final GuardRegistry _guards;
+  final StorageRepository _storage = storage;
+  final AudioExporter _exporter = AudioExporter(storage);
 
   /// The policy the last backup ran under, which `Retry` repeats.
   ConflictPolicy _backupPolicy = ConflictPolicy.ask;
   bool _backupCancelRequested = false;
-
-  /// How often a playing preview's progress is read.
-  final Duration _listenPoll;
 
   Timer? _listenTimer;
   int _listenRequest = 0;

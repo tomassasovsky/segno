@@ -13,12 +13,13 @@ part 'recording_destination_state.dart';
 /// that goes (pulled, ejected, remounted read-only) puts the choice back on
 /// Internal, so a take never arms onto a drive that is no longer there; a
 /// take already recording on it is ended by the recorder's lease, not here.
-class RecordingDestinationCubit extends Cubit<RecordingDestinationState> {
+class RecordingDestinationCubit({
+  required StorageRepository repository,
+  required final int Function() _sampleRate,
+}) extends Cubit<RecordingDestinationState> {
   /// Creates a [RecordingDestinationCubit]. [_sampleRate] reads the applied
   /// engine rate the remaining-time estimate is made at.
-  new({required StorageRepository repository, required this._sampleRate})
-    : _repository = repository,
-      super(RecordingDestinationState(volumes: repository.current)) {
+  this : super(RecordingDestinationState(volumes: repository.current)) {
     _volumes = repository.volumes.listen(_onVolumes);
     unawaited(refresh());
   }
@@ -31,8 +32,7 @@ class RecordingDestinationCubit extends Cubit<RecordingDestinationState> {
   /// headroom for the drain's bursts.
   static const int headroom = 2;
 
-  final StorageRepository _repository;
-  final int Function() _sampleRate;
+  final StorageRepository _repository = repository;
   late final StreamSubscription<List<RemovableVolume>> _volumes;
 
   void _onVolumes(List<RemovableVolume> volumes) {

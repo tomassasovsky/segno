@@ -12,16 +12,16 @@ part 'tracks_state.dart';
 /// owned (once, for every surface) by `ControlOverlayCubit`; the record/mute
 /// mode likewise. This cubit holds only what the tracks view persists about
 /// its own presentation.
-class TracksCubit extends Cubit<TracksState> {
+class TracksCubit({
+  required final SettingsRepository _settings,
+  int trackCount = TracksState.tracksPerBank * TracksState.bankCountMax,
+}) extends Cubit<TracksState> {
   /// Creates a [TracksCubit] for [trackCount] tracks.
-  new({
-    required this._settings,
-    int trackCount = TracksState.tracksPerBank * TracksState.bankCountMax,
-  }) : super(
-         TracksState(names: List.generate(trackCount, storedDefaultTrackName)),
-       );
+  this
+    : super(
+        TracksState(names: List.generate(trackCount, storedDefaultTrackName)),
+      );
 
-  final SettingsRepository _settings;
   Future<void>? _loadFuture;
   int _loadGeneration = 0;
 

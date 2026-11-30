@@ -7,15 +7,14 @@ part 'new_loop_state.dart';
 /// The New session sheet's choice of what the new session starts with
 /// (#1513 D1), and, for Ed's setup, its sounds read and checked against the
 /// effects budget before Start new session is offered (D3).
-class NewLoopCubit extends Cubit<NewLoopState> {
+class NewLoopCubit({
+  required final Future<NewLoopTemplate?> Function() _loadEdsSetup,
+  required final bool Function(NewLoopTemplate template) _fits,
+}) extends Cubit<NewLoopState> {
   /// Creates the sheet's state, with Empty tracks chosen. [_loadEdsSetup]
   /// reads Ed's setup's sounds (null when one is missing) and [_fits] checks
   /// a template against the effects budget on the live chains.
-  new({required this._loadEdsSetup, required this._fits})
-    : super(const NewLoopState());
-
-  final Future<NewLoopTemplate?> Function() _loadEdsSetup;
-  final bool Function(NewLoopTemplate template) _fits;
+  this : super(const NewLoopState());
 
   /// Chooses [start]. Ed's setup reads its sounds the first time, and is
   /// checked against the budget each time it is chosen. Empty tracks never

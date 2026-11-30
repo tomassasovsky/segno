@@ -8,15 +8,14 @@ import 'package:segno/looper/model/record_options.dart';
 import 'package:segno/looper/model/record_options_view_state.dart';
 
 /// Presents accepted recording options and the latest length edit result.
-class RecordOptionsCubit extends Cubit<RecordOptionsViewState> {
+class RecordOptionsCubit({required RecordSettings settings})
+    extends Cubit<RecordOptionsViewState> {
   /// Borrows the application owner without taking over its lifetime.
-  new({required RecordSettings settings})
-    : _settings = settings,
-      super(RecordOptionsViewState(options: settings.state)) {
+  this : super(RecordOptionsViewState(options: settings.state)) {
     _subscription = settings.stream.listen(_onSettings);
   }
 
-  final RecordSettings _settings;
+  final RecordSettings _settings = settings;
   late final StreamSubscription<RecordOptions> _subscription;
   int _nextAttempt = 0;
   RecordLengthLifetime? _attemptLifetime;

@@ -207,7 +207,34 @@ class _OpenFill {
 /// function of `(LooperState × ControlState)`) diff-pushed via
 /// [PedalRepository]. Derived state is never stored, so it can never go
 /// stale.
-class ControlCubit extends Cubit<ControlState> {
+class ControlCubit({
+  required LooperRepository looper,
+  required final PedalRepository _pedal,
+  required SettingsRepository settings,
+  required PerformanceRepository performance,
+  required final MixSettingsCoordinator _mixSettings,
+  required final FxChainPersistence _fxPersistence,
+  required OwnedValueControl ownedValues,
+  required FadeSettings fadeSettings,
+  TunerSettings? tunerSettings,
+  ControllerRepository? controller,
+  MidiDeviceRepository? midiDevices,
+  final Duration Function()? _midiClock,
+  final Duration _learnTimeout = const Duration(seconds: 15),
+  final PerformanceChains Function() _currentChains = _noChains,
+  final PerformanceNames Function() _currentNames = _noNames,
+  final bool Function() _takeLocked = _neverLocked,
+
+  /// Holds continuous writes (expression, External values, MIDI values)
+  /// during Session transitions and disposal. The power-off route does not
+  /// hold them: it blocks only takes, through [_takeLocked].
+  final bool Function() _inputLocked = _neverLocked,
+  final void Function() _startNewLoop = _noSessionCommand,
+  final void Function() _saveSession = _noSessionCommand,
+  final void Function(String id) _openSession = _noSessionOpen,
+  final void Function() _refreshSessions = _noSessionCommand,
+  Future<int?> Function(String path)? freeSpaceBytes,
+}) extends Cubit<ControlState> {
   /// Creates a [ControlCubit] over the shared repositories.
   ///
   /// [performance] backs the MODE-footswitch long-press gesture
@@ -246,47 +273,7 @@ class ControlCubit extends Cubit<ControlState> {
   /// the session belongs to `SessionCubit` and a cubit never calls a cubit;
   /// each defaults to doing nothing. The session's own notices say how it
   /// went, and the catalogue comes back through [setSessionCatalogue].
-  new({
-    required LooperRepository looper,
-    required this._pedal,
-    required SettingsRepository settings,
-    required PerformanceRepository performance,
-    required this._mixSettings,
-    required this._fxPersistence,
-    required OwnedValueControl ownedValues,
-    required FadeSettings fadeSettings,
-    TunerSettings? tunerSettings,
-    ControllerRepository? controller,
-    MidiDeviceRepository? midiDevices,
-    this._midiClock,
-    this._learnTimeout = const Duration(seconds: 15),
-    this._currentChains = _noChains,
-    this._currentNames = _noNames,
-    this._takeLocked = _neverLocked,
-    this._inputLocked = _neverLocked,
-    this._startNewLoop = _noSessionCommand,
-    this._saveSession = _noSessionCommand,
-    this._openSession = _noSessionOpen,
-    this._refreshSessions = _noSessionCommand,
-    Future<int?> Function(String path)? freeSpaceBytes,
-  }) : _looper = looper,
-       _settings = settings,
-       _performance = performance,
-       _owned = ownedValues,
-       _footReverseActions = FootReverseActions(repository: looper),
-       _footPeelActions = FootPeelActions(repository: looper),
-       _ownsTunerSettings = tunerSettings == null,
-       _tunerSettings = tunerSettings ?? TunerSettings(settings: settings),
-       _footLengthActions = FootLengthActions(repository: looper),
-       _footFadeActions = FootFadeActions(
-         repository: looper,
-         settings: fadeSettings,
-       ),
-       _midiDevices = midiDevices,
-       _freeSpaceBytes =
-           freeSpaceBytes ??
-           ((path) async => performance.volumeSpace(path)?.freeBytes),
-       super(const ControlState()) {
+  this : super(const ControlState()) {
     _fxPersistence.onOrdinaryWrite = _onOrdinaryFxWrite;
     _mixSettings.onOrdinaryValues = _onOrdinaryMixValues;
     _mixSettings.onInvalidatedValues = _invalidateMixTargets;
@@ -313,17 +300,18 @@ class ControlCubit extends Cubit<ControlState> {
     }
   }
 
-  final MidiDeviceRepository? _midiDevices;
+  final MidiDeviceRepository? _midiDevices = midiDevices;
 
   // The free room on the exports volume, for an assigned Record
   // performance's low-disk refusal.
-  final Future<int?> Function(String path) _freeSpaceBytes;
+  final Future<int?> Function(String path) _freeSpaceBytes =
+      freeSpaceBytes ??
+      ((path) async => performance.volumeSpace(path)?.freeBytes);
 
   // Refusals announced with their own words (by this cubit, or by the
   // recorder for a refused performance arm), so the generic assigned-action
   // notice can tell it was said.
   int _ownNotices = 0;
-  final Duration Function()? _midiClock;
   final _midiStopwatch = Stopwatch()..start();
   Duration _midiReadTime = Duration.zero;
   late final _midiDecoder = MidiDecoder(clock: () => _midiReadTime);
@@ -346,7 +334,7 @@ class ControlCubit extends Cubit<ControlState> {
   Object? _midiRetryEligibility;
   Future<void> _midiWrites = Future<void>.value();
   int _midiIntentSequence = 0;
-  final OwnedValueControl _owned;
+  final OwnedValueControl _owned = ownedValues;
   late Object _ownedLifetimes;
   late final StreamSubscription<OwnedValueChange> _ownedOrdinarySub;
 
@@ -1138,25 +1126,9 @@ class ControlCubit extends Cubit<ControlState> {
   /// The default session Open: no session layer to reach.
   static void _noSessionOpen(String _) {}
 
-  final LooperRepository _looper;
-  final PedalRepository _pedal;
-  final SettingsRepository _settings;
-  final PerformanceRepository _performance;
-  final MixSettingsCoordinator _mixSettings;
-  final FxChainPersistence _fxPersistence;
-  final Duration _learnTimeout;
-  final PerformanceChains Function() _currentChains;
-  final PerformanceNames Function() _currentNames;
-  final bool Function() _takeLocked;
-
-  /// Holds continuous writes (expression, External values, MIDI values)
-  /// during Session transitions and disposal. The power-off route does not
-  /// hold them: it blocks only takes, through [_takeLocked].
-  final bool Function() _inputLocked;
-  final void Function() _startNewLoop;
-  final void Function() _saveSession;
-  final void Function(String id) _openSession;
-  final void Function() _refreshSessions;
+  final LooperRepository _looper = looper;
+  final SettingsRepository _settings = settings;
+  final PerformanceRepository _performance = performance;
   bool _haltInputSuspended = false;
   bool _inputRetired = false;
   bool get _controlInputSuspended {
@@ -1183,14 +1155,20 @@ class ControlCubit extends Cubit<ControlState> {
   Duration _longPress = const Duration(milliseconds: 800);
   Object _surfaceVisit = Object();
   (int, int)? _footMixerSource;
-  final FootFadeActions _footFadeActions;
-  final FootReverseActions _footReverseActions;
-  final FootPeelActions _footPeelActions;
+  final FootFadeActions _footFadeActions = FootFadeActions(
+    repository: looper,
+    settings: fadeSettings,
+  );
+  final FootReverseActions _footReverseActions = FootReverseActions(
+    repository: looper,
+  );
+  final FootPeelActions _footPeelActions = FootPeelActions(repository: looper);
 
   // The tuner preferences, shared with the reading (`TunerCubit`) when the
   // app supplies them; a cubit built without them owns a private copy.
-  final TunerSettings _tunerSettings;
-  final bool _ownsTunerSettings;
+  final TunerSettings _tunerSettings =
+      tunerSettings ?? TunerSettings(settings: settings);
+  final bool _ownsTunerSettings = tunerSettings == null;
   late final FootTunerActions _footTunerActions = FootTunerActions(
     repository: _looper,
     settings: _tunerSettings,
@@ -1200,7 +1178,9 @@ class ControlCubit extends Cubit<ControlState> {
   // What the tuner was last armed with, so a re-projection only re-arms on a
   // real change. Null while the mode is down.
   ({int source, Set<int> muted})? _tunerArmed;
-  final FootLengthActions _footLengthActions;
+  final FootLengthActions _footLengthActions = FootLengthActions(
+    repository: looper,
+  );
   int _footFadeSession = 0;
   late final _footMixerActions = FootMixerActions(
     repository: _looper,

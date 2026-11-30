@@ -28,12 +28,12 @@ part 'output_level_state.dart';
 ///
 /// **Clipping does not wait.** A clipping peak publishes immediately: the
 /// player should not have to wait a quarter of a second to learn about it.
-class OutputLevelCubit extends Cubit<OutputLevelState> {
+class OutputLevelCubit({
+  required LooperRepository repository,
+  Duration refreshInterval = const Duration(milliseconds: 250),
+}) extends Cubit<OutputLevelState> {
   /// Creates an [OutputLevelCubit] following [repository].
-  new({
-    required LooperRepository repository,
-    Duration refreshInterval = const Duration(milliseconds: 250),
-  }) : super(OutputLevelState.of(repository.meters.outputPeak)) {
+  this : super(OutputLevelState.of(repository.meters.outputPeak)) {
     _latest = repository.meters.outputPeak;
     _held = _latest;
     _subscription = repository.meterLevels.listen(_onLevels);

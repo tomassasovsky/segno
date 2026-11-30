@@ -15,11 +15,10 @@ part 'midi_setup_state.dart';
 /// hotplug supervision, persistence) lives in the repository, so this cubit
 /// holds no device logic and — like the repository — never touches the audio
 /// engine.
-class MidiSetupCubit extends Cubit<MidiSetupState> {
-  /// Creates a [MidiSetupCubit] over [repository].
-  new({required MidiDeviceRepository repository})
-    : _repository = repository,
-      super(MidiSetupState(connection: repository.connection)) {
+class MidiSetupCubit({required final MidiDeviceRepository _repository})
+    extends Cubit<MidiSetupState> {
+  /// Creates a [MidiSetupCubit] over [_repository].
+  this : super(MidiSetupState(connection: _repository.connection)) {
     _connectionSub = _repository.connections.listen(
       (connection) => emit(state.copyWith(connection: connection)),
     );
@@ -31,7 +30,6 @@ class MidiSetupCubit extends Cubit<MidiSetupState> {
     );
   }
 
-  final MidiDeviceRepository _repository;
   late final StreamSubscription<MidiConnection> _connectionSub;
   late final StreamSubscription<void> _activitySub;
 

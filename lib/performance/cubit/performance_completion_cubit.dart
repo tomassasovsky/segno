@@ -16,11 +16,11 @@ enum PerformanceCompletionStatus {
 ///
 /// Navigation remains in the view; this cubit owns repository subscription and
 /// input classification so presentation never interprets raw pedal events.
-class PerformanceCompletionCubit extends Cubit<PerformanceCompletionStatus> {
+class PerformanceCompletionCubit({required PedalRepository pedal})
+    extends Cubit<PerformanceCompletionStatus> {
   /// Creates a [PerformanceCompletionCubit] over the shared [pedal] event
   /// stream.
-  new({required PedalRepository pedal})
-    : super(PerformanceCompletionStatus.active) {
+  this : super(PerformanceCompletionStatus.active) {
     _pedalSubscription = pedal.events.listen(_onPedalEvent);
   }
 

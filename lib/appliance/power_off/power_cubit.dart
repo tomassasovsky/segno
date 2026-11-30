@@ -37,29 +37,19 @@ part 'power_state.dart';
 /// save is handed in at each commit by the host that owns the session.
 /// Take-start is suppressed via [PowerState.isUiUp] — ControlCubit reads
 /// that flag; there is no shared latch.
-class PowerCubit extends Cubit<PowerState> {
+class PowerCubit({
+  required final void Function() _stopTransport,
+  required final FutureOr<void> Function({required bool retry}) _flush,
+  required final Future<void> Function() _storageSettled,
+  required final GuardRegistry _guards,
+  required final void Function() _pedalGoodbye,
+  required final Future<void> Function() _powerOff,
+  required final Future<void> Function() _reboot,
+  required final Future<bool> Function() _updateInstalling,
+  final Duration _markHold = const Duration(seconds: 2),
+}) extends Cubit<PowerState> {
   /// Creates a [PowerCubit].
-  new({
-    required this._stopTransport,
-    required this._flush,
-    required this._storageSettled,
-    required this._guards,
-    required this._pedalGoodbye,
-    required this._powerOff,
-    required this._reboot,
-    required this._updateInstalling,
-    this._markHold = const Duration(seconds: 2),
-  }) : super(const PowerState());
-
-  final void Function() _stopTransport;
-  final FutureOr<void> Function({required bool retry}) _flush;
-  final Future<void> Function() _storageSettled;
-  final GuardRegistry _guards;
-  final void Function() _pedalGoodbye;
-  final Future<void> Function() _powerOff;
-  final Future<void> Function() _reboot;
-  final Future<bool> Function() _updateInstalling;
-  final Duration _markHold;
+  this : super(const PowerState());
 
   /// The save of the commit in progress, kept for Retry.
   Future<void> Function()? _save;

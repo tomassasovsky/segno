@@ -23,17 +23,25 @@ part 'audio_setup_state.dart';
 /// It also owns the record offset (#1541): the one saved for the running
 /// device, rate and buffer, or, when an open owes one that was never saved,
 /// one measured through the interface's own loopback and saved.
-class AudioSetupCubit extends Cubit<AudioSetupState> {
+class AudioSetupCubit({
+  required final LooperRepository _repository,
+  required final SettingsRepository _settings,
+  required final GuardRegistry _guards,
+  required final BackingRepository _backing,
+
+  /// Cadence of the gated re-enumeration poll (see [beginDeviceScan]).
+  ///
+  /// A non-positive interval means DO NOT re-enumerate periodically at all.
+  /// That is for a harness whose device list never changes: a widget test
+  /// verifies its invariants before any tearDown runs, so a periodic timer
+  /// left live for the length of the test body fails it however promptly the
+  /// cubit is closed afterwards.
+  final Duration _deviceRefreshInterval = const Duration(seconds: 1),
+}) extends Cubit<AudioSetupState> {
   /// Creates an [AudioSetupCubit] backed by [_repository], persisting the
   /// config through [_settings]. [_guards] is the app's operation table, and
   /// [_backing] the backing player an apply stops along with the tracks.
-  new({
-    required this._repository,
-    required this._settings,
-    required this._guards,
-    required this._backing,
-    this._deviceRefreshInterval = const Duration(seconds: 1),
-  }) : super(const AudioSetupState()) {
+  this : super(const AudioSetupState()) {
     _subscription = _repository.looperState.listen(_onLooperState);
 
     // Hydrate from the repository immediately — [looperState] is a broadcast
@@ -53,20 +61,7 @@ class AudioSetupCubit extends Cubit<AudioSetupState> {
     unawaited(_syncRecordOffset());
   }
 
-  final LooperRepository _repository;
-  final SettingsRepository _settings;
-  final GuardRegistry _guards;
-  final BackingRepository _backing;
   late final StreamSubscription<LooperState> _subscription;
-
-  /// Cadence of the gated re-enumeration poll (see [beginDeviceScan]).
-  ///
-  /// A non-positive interval means DO NOT re-enumerate periodically at all.
-  /// That is for a harness whose device list never changes: a widget test
-  /// verifies its invariants before any tearDown runs, so a periodic timer
-  /// left live for the length of the test body fails it however promptly the
-  /// cubit is closed afterwards.
-  final Duration _deviceRefreshInterval;
 
   Timer? _deviceRefreshTimer;
 

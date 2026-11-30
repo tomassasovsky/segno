@@ -14,18 +14,21 @@ part 'wifi_state.dart';
 /// While it is open ([start]) it follows the console the way a phone's Wi-Fi
 /// settings do: the connection state live from the helper's monitor, a quiet
 /// scan every [scanInterval], and the internet every [connectivityInterval].
-class WifiCubit extends Cubit<WifiState> {
+class WifiCubit({
+  required final WifiRepository _repository,
+  final List<Duration> _retryDelays = const [
+    Duration(seconds: 2),
+    Duration(seconds: 5),
+  ],
+  final DateTime Function() _clock = DateTime.now,
+}) extends Cubit<WifiState> {
   /// Creates a [WifiCubit] over [_repository].
   ///
   /// [_retryDelays] is the backoff schedule for re-activating after a failed
   /// connection — one entry per automatic retry. Injectable so tests do not
   /// sit through real seconds. [_clock] times the internet check's
   /// [connectivityInterval].
-  new({
-    required this._repository,
-    this._retryDelays = const [Duration(seconds: 2), Duration(seconds: 5)],
-    this._clock = DateTime.now,
-  }) : super(const WifiState());
+  this : super(const WifiState());
 
   /// How often the open page scans, as Android's and iOS's Wi-Fi settings
   /// do, so the list follows what is in range without a tap on Scan.
@@ -54,10 +57,6 @@ class WifiCubit extends Cubit<WifiState> {
   /// little quicker than the last lands a hair inside the interval, is
   /// skipped, and the page checks every minute instead.
   static const connectivitySlack = Duration(seconds: 5);
-
-  final WifiRepository _repository;
-  final List<Duration> _retryDelays;
-  final DateTime Function() _clock;
 
   /// The last internet check: which connection, and when.
   ({String ssid, DateTime at})? _lastCheck;

@@ -8,10 +8,10 @@ typedef LoopSettingsFeedback = ({int refused, int sessionRevision});
 
 /// Tracks refused settings changes and session replacement while the route is
 /// open. Each refusal is a new notification, including identical failures.
-class LoopSettingsFeedbackCubit extends Cubit<LoopSettingsFeedback> {
+class LoopSettingsFeedbackCubit({required LooperRepository repository})
+    extends Cubit<LoopSettingsFeedback> {
   /// Subscribes to the repository's immediate and callback refusals.
-  new({required LooperRepository repository})
-    : super((refused: 0, sessionRevision: repository.sessionRevision)) {
+  this : super((refused: 0, sessionRevision: repository.sessionRevision)) {
     _failureSubscription = repository.lengthSettingsFailures.listen((_) {
       emit((
         refused: state.refused + 1,

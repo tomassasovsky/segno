@@ -26,7 +26,30 @@ part 'session_state.dart';
 /// and the performance repository is disarmed+finalized before a load applies
 /// (a session load while armed would otherwise pull the rug out from under an
 /// in-progress capture).
-class SessionCubit extends Cubit<SessionState> {
+class SessionCubit({
+  required final SessionRepository _repository,
+  required final LooperRepository _looper,
+  required final PerformanceRepository _performance,
+  required final MixSettingsCoordinator _mixSettings,
+  required final FxChainPersistence _fxPersistence,
+  required final SettingsRepository _settings,
+  required final MixSettingsPersistence _mixPersistence,
+  required final SessionSettingsCoordinator _captureSettings,
+
+  /// The app's one guard table (accepted behaviour 6.12). Applying a session
+  /// holds a `sessionApply` guard from its commit to the end of its boot, so
+  /// a take, a device change or a calibration cannot start under it, and it
+  /// is refused while one of those (or a shutdown) is in flight.
+  required final GuardRegistry _guards,
+  final String Function() _currentPedalBindings = _noBindings,
+  final void Function(String encoded) _onPedalBindings = _ignoreBindings,
+  final void Function() _releaseHeldBindings = _noRelease,
+  final Future<void> Function(Map<int, String> names) _renameTracks = _noRename,
+
+  /// How long an Open or New session waits for a take it ended to finish: the
+  /// take ends at its Record timing, which can be the next bar or loop top.
+  final Duration _captureEndTimeout = const Duration(seconds: 20),
+}) extends Cubit<SessionState> {
   /// Creates a [SessionCubit] backed by [_repository], [_looper], and
   /// [_performance].
   ///
@@ -42,22 +65,7 @@ class SessionCubit extends Cubit<SessionState> {
   ///
   /// [_renameTracks] writes a loop template's track names (#1513), which are
   /// global settings outside the session; it defaults to a no-op.
-  new({
-    required this._repository,
-    required this._looper,
-    required this._performance,
-    required this._mixSettings,
-    required this._fxPersistence,
-    required this._settings,
-    required this._mixPersistence,
-    required this._captureSettings,
-    required this._guards,
-    this._currentPedalBindings = _noBindings,
-    this._onPedalBindings = _ignoreBindings,
-    this._releaseHeldBindings = _noRelease,
-    this._renameTracks = _noRename,
-    this._captureEndTimeout = const Duration(seconds: 20),
-  }) : super(const SessionState());
+  this : super(const SessionState());
 
   /// The default `currentPedalBindings`: no session remap, so the global set
   /// applies (A12).
@@ -74,31 +82,8 @@ class SessionCubit extends Cubit<SessionState> {
   /// The default `renameTracks`: no track names to write.
   static Future<void> _noRename(Map<int, String> _) async {}
 
-  final SessionRepository _repository;
-  final LooperRepository _looper;
-  final PerformanceRepository _performance;
-  final MixSettingsCoordinator _mixSettings;
-  final FxChainPersistence _fxPersistence;
-  final SettingsRepository _settings;
-  final MixSettingsPersistence _mixPersistence;
-  final SessionSettingsCoordinator _captureSettings;
-  final String Function() _currentPedalBindings;
-  final void Function(String encoded) _onPedalBindings;
-  final void Function() _releaseHeldBindings;
-  final Future<void> Function(Map<int, String> names) _renameTracks;
-
-  /// The app's one guard table (accepted behaviour 6.12). Applying a session
-  /// holds a `sessionApply` guard from its commit to the end of its boot, so
-  /// a take, a device change or a calibration cannot start under it, and it
-  /// is refused while one of those (or a shutdown) is in flight.
-  final GuardRegistry _guards;
-
   /// What a refusal names a session apply by.
   static const String applyPurpose = 'opening a session';
-
-  /// How long an Open or New session waits for a take it ended to finish: the
-  /// take ends at its Record timing, which can be the next bar or loop top.
-  final Duration _captureEndTimeout;
   String? _pendingLoadedBindings;
   SessionId? _pendingLoadedId;
   String? _pendingLoadedName;

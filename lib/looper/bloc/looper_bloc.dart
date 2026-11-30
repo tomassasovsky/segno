@@ -16,16 +16,16 @@ part 'looper_event.dart';
 /// Commands are forwarded to the repository; the resulting engine state flows
 /// back through the stream, keeping the repository the single source of truth.
 /// Hardware assignments are interpreted by the shared control layer.
-class LooperBloc extends Bloc<LooperEvent, LooperState> {
+class LooperBloc({
+  required final LooperRepository _repository,
+  required final MixSettingsCoordinator _mixSettings,
+  required final FxChainPersistence _fxPersistence,
+  final SettingsRepository? _settings,
+  final Duration _fxPersistDebounce = const Duration(milliseconds: 300),
+  final bool Function() _takeLocked = _neverLocked,
+}) extends Bloc<LooperEvent, LooperState> {
   /// Creates a [LooperBloc] backed by [_repository].
-  new({
-    required this._repository,
-    required this._mixSettings,
-    required this._fxPersistence,
-    this._settings,
-    this._fxPersistDebounce = const Duration(milliseconds: 300),
-    this._takeLocked = _neverLocked,
-  }) : super(const LooperState()) {
+  this : super(const LooperState()) {
     on<LooperStateUpdated>((event, emit) {
       emit(event.state);
     });
@@ -710,15 +710,7 @@ class LooperBloc extends Bloc<LooperEvent, LooperState> {
   bool hasMixGeneration(int expected) =>
       !isClosed && _repository.mixGeneration == expected;
 
-  final LooperRepository _repository;
-  final MixSettingsCoordinator _mixSettings;
-  final FxChainPersistence _fxPersistence;
-  final SettingsRepository? _settings;
-  final bool Function() _takeLocked;
-
   static bool _neverLocked() => false;
-
-  final Duration _fxPersistDebounce;
   late final StreamSubscription<LooperState> _subscription;
 
   /// The inbound editor-sync poll cadence (D-SYNC: ≤10 Hz).
