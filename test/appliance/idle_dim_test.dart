@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:backing_repository/backing_repository.dart';
 import 'package:bloc_test/bloc_test.dart';
+import 'package:brightness_client/brightness_client.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -239,7 +240,10 @@ void main() {
 
     Future<void> pump(WidgetTester tester) async {
       idle = IdleDimCubit(settings: settings);
-      brightness = DisplayBrightnessCubit(settings: settings);
+      brightness = DisplayBrightnessCubit(
+        settings: settings,
+        client: const UnsupportedBrightnessClient(),
+      );
       looper = _MockLooperBloc();
       looperStates = StreamController<LooperState>.broadcast();
       whenListen(

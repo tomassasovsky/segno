@@ -234,18 +234,14 @@ Stale-issue triage is a separate procedure:
   `ConsoleFacts`, and `deleteCapturesOlderThan`; `fitTouchMatrix` living in
   `touch_calibration_client`; `midi_client` implementing `ControllerSource`;
   views under `lib/looper/`, `lib/control/`, and `lib/library/` calling
-  repositories outside `BlocProvider.create`; `ControlCubit` reading
-  `PerformanceRecorderCubit`; `LibraryAudioCubit` importing `LibraryCubit`;
-  `NewLoopCubit` importing `session/session.dart`; `SessionPreviewCubit`
-  importing `flutter_bloc`). A repository's public model is its own: it does
+  repositories outside `BlocProvider.create`). A repository's public model is its own: it does
   not re-export `segno_engine` types. A package that is not UI does not import
   `package:flutter/`, and a barrel does not re-export `material_ui`. A cubit
   file lives in the `cubit/` directory of the feature it belongs to
   (`lib/<feature>/cubit/`, or `lib/<feature>/<name>/cubit/` when that
   folder already exists). The audio repositories re-export
-  `segno_engine` types; `segno_engine` and `fx_catalogue` import Flutter;
-  `routing_graph` re-exports `material_ui`; views
-  under `lib/appliance/`, `lib/settings/`, and `lib/update/` call repositories
+  `segno_engine` types; `segno_engine` and `fx_catalogue` import Flutter.
+  Views under `lib/appliance/`, `lib/settings/`, and `lib/update/` call repositories
   outside `BlocProvider.create`. `daw_export` and `operation_guards` are the
   clean support packages. `lib/audio_setup/`, `lib/storage/`, and `lib/pedal/`
   are clean features. `readBootId` opens `/proc/sys/kernel/random/boot_id`

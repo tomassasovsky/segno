@@ -137,6 +137,10 @@ class PerformanceRepository {
   /// What the Storage page and the recorder name a take by.
   static const String capturePurpose = 'recording';
 
+  /// Free bytes above [minimumFreeBytesToArm] at which a take still warns
+  /// that the disk is low. A warning only: the engine stops the take.
+  static const int lowDiskThresholdBytes = 500 * 1024 * 1024;
+
   /// Bytes every take leaves free on the exports volume (#1198): the engine
   /// stops a take at the last whole frame above it. Null means no budget, so
   /// a take stops only when a write fails. The app passes Internal's storage

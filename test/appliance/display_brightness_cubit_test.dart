@@ -238,6 +238,7 @@ void main() {
       'a save that fails still shows the new level, and says so',
       build: () => DisplayBrightnessCubit(
         settings: SettingsRepository(store: _RefusingStore()),
+        client: const UnsupportedBrightnessClient(),
       ),
       act: (cubit) => cubit.setBrightness(DisplayRole.main, 0.5),
       errors: () => [isA<StateError>()],

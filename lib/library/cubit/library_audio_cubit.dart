@@ -7,7 +7,7 @@ import 'package:equatable/equatable.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/library/application/audio_export.dart';
-import 'package:segno/library/cubit/library_cubit.dart';
+import 'package:segno/library/model/library_listen_refusal.dart';
 import 'package:segno/performance/application/daw_project_export.dart';
 import 'package:session_repository/session_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
