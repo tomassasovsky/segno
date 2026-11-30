@@ -1,7 +1,6 @@
-/// Repository for the facts only the Segno appliance knows about itself.
+/// Domain readings for the console's disk and identity.
 library;
 
-export 'package:console_facts_client/console_facts_client.dart'
-    show ConsoleFacts, ConsoleFactsClient, StorageUsage;
-
-export 'src/console_facts_repository.dart';
+export 'src/console_facts_models.dart'
+    show ConsoleBoardFlash, ConsoleFacts, StorageUsage;
+export 'src/console_facts_repository.dart' show ConsoleFactsRepository;

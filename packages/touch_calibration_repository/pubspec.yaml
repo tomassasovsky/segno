@@ -1,7 +1,8 @@
 name: touch_calibration_repository
 description: >-
-  Repository for Segno touch calibration. Thin facade over
-  touch_calibration_client so cubits do not depend on the data client.
+  Repository for Segno touch calibration. Reads and writes go through
+  touch_calibration_client; the fit that turns taps into a libinput matrix
+  lives here.
 version: 0.1.0
 publish_to: none
 

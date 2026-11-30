@@ -1,4 +1,5 @@
 import 'package:touch_calibration_client/touch_calibration_client.dart';
+import 'package:touch_calibration_repository/src/fit_touch_matrix.dart';
 
 /// One screen's touch calibration. Thin facade over [TouchCalibrationClient]
 /// so a cubit depends on this package and not on the data client.

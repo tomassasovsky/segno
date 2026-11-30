@@ -2,16 +2,16 @@
 library;
 
 import 'dart:async';
-
 import 'dart:io';
 
+import 'package:spawn_process/spawn_process.dart';
 import 'package:test/test.dart';
 import 'package:touch_calibration_client/touch_calibration_client.dart';
 
 void main() {
   test('default helperPath is the appliance segno-touch-ctl', () {
     expect(
-      const SystemTouchCalibrationClient().helperPath,
+      const SystemTouchCalibrationClient(run: runProcess).helperPath,
       '/usr/bin/segno-touch-ctl',
     );
   });
@@ -36,7 +36,10 @@ void main() {
           'cat "${reply.path}"\n',
         );
       Process.runSync('chmod', ['+x', helper.path]);
-      client = SystemTouchCalibrationClient(helperPath: helper.path);
+      client = SystemTouchCalibrationClient(
+        run: runProcess,
+        helperPath: helper.path,
+      );
     });
 
     tearDown(() => dir.deleteSync(recursive: true));
@@ -45,6 +48,7 @@ void main() {
       expect(await client.isSupported(), isTrue);
       expect(
         await const SystemTouchCalibrationClient(
+          run: runProcess,
           helperPath: '/nonexistent/segno-touch-ctl',
         ).isSupported(),
         isFalse,
@@ -99,8 +103,10 @@ void main() {
       ..writeAsStringSync('#!/bin/sh\necho "need 6 values" >&2\nexit 2\n');
     Process.runSync('chmod', ['+x', helper.path]);
     await expectLater(
-      SystemTouchCalibrationClient(helperPath: helper.path)
-          .restore(TouchScreen.main),
+      SystemTouchCalibrationClient(
+        run: runProcess,
+        helperPath: helper.path,
+      ).restore(TouchScreen.main),
       throwsA(
         isA<ProcessException>()
             .having((e) => e.message, 'message', 'need 6 values')
@@ -125,6 +131,7 @@ void main() {
         );
       Process.runSync('chmod', ['+x', helper.path]);
       return SystemTouchCalibrationClient(
+        run: runProcess,
         helperPath: helper.path,
         readTimeout: const Duration(milliseconds: 100),
         changeTimeout: const Duration(milliseconds: 100),
@@ -172,7 +179,7 @@ void main() {
   test('off the appliance there is nothing to calibrate', () {
     // Neither this machine nor CI has the appliance helper installed.
     expect(
-      createTouchCalibrationClient(),
+      createTouchCalibrationClient(run: runProcess),
       isA<UnsupportedTouchCalibrationClient>(),
     );
   });

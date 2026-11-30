@@ -1,5 +1,9 @@
+import 'package:spawn_process/spawn_process.dart';
 import 'package:test/test.dart';
 import 'package:wifi_client/wifi_client.dart';
+
+Future<RunningHelper> _unusedStart(String executable, List<String> arguments) =>
+    throw UnimplementedError();
 
 void main() {
   group('FakeWifiClient', () {
@@ -130,11 +134,8 @@ void main() {
       expect(client.reconnectsHeld, isFalse);
     });
 
-    test('changing the key of a network never saved is refused', () async {
-      await expectLater(
-        FakeWifiClient().changePassword('Cafe Free', 'whatever1'),
-        throwsA(isA<StateError>()),
-      );
+    test('changing the key of a network never saved is sent anyway', () async {
+      await FakeWifiClient().changePassword('Cafe Free', 'whatever1');
     });
 
     test('delays are real, so a spinner has time to be seen', () async {
@@ -154,7 +155,10 @@ void main() {
       // Asserted from both sides so the flag is covered by the ordinary CI
       // run, which does not set it.
       expect(kFakeRadios, isFalse);
-      expect(createWifiClient(), isNot(isA<FakeWifiClient>()));
+      expect(
+        createWifiClient(run: runProcess, start: _unusedStart),
+        isNot(isA<FakeWifiClient>()),
+      );
     });
   });
 }
