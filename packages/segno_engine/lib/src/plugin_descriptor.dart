@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:meta/meta.dart';
 
 /// An opaque handle to a plugin loaded into a lane / monitor FX chain slot.
 ///

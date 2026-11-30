@@ -12,27 +12,26 @@ it and draw its images.
 ## Usage
 
 ```dart
-import 'package:flutter/widgets.dart';
 import 'package:fx_catalogue/fx_catalogue.dart';
 
-Future<Widget?> guitarRackCard() async {
-  final catalogue = await const FxCatalogueLoader().load();
+Future<void> printGuitarRack(FxCatalogueSource source) async {
+  final catalogue = await FxCatalogueLoader(source: source).load();
   final family = catalogue.family('Guitar Rack');
-  if (family == null) return null;
+  if (family == null) return;
 
   for (final preset in family.presets) {
     final modules = fxPresetModules(preset).map((m) => m.name);
     print('${preset.name}: ${modules.join(', ')}');
   }
-  return Image.asset(family.selectorAsset, package: FxCatalogueLoader.package);
 }
 ```
 
 ## Notes
 
-- The loader reads `assets/manifest.json` and only the files Flutter's asset
-  manifest says are bundled. A build without the assets loads
-  `FxCatalogue.empty`, and a missing or malformed preset file is skipped.
+- The loader reads `assets/manifest.json` and only the keys its source
+  lists. The app's source is the Flutter asset bundle. A build without the
+  assets loads `FxCatalogue.empty`, and a missing or malformed preset file
+  is skipped.
 - `FxPreset` keeps the source file's values as they are: `params` maps each
   parameter name to its number, with no scaling or defaults applied.
 - `kFxModules` is a hand-written reading of the presets, because a preset is

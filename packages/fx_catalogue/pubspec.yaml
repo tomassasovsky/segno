@@ -10,16 +10,15 @@ environment:
   sdk: ^3.14.0
   flutter: ^3.50.0
 
-dependencies:
-  flutter:
-    sdk: flutter
-
 dev_dependencies:
   flutter_test:
     sdk: flutter
   very_good_analysis: ^11.0.0
 
 flutter:
+  # Presets and artwork. The app reads them through an asset bundle
+  # (lib/app/fx_catalogue_bundle.dart). This package does not import
+  # Flutter; the tool still copies these into the asset bundle.
   assets:
     - assets/manifest.json
     - assets/images/selector/

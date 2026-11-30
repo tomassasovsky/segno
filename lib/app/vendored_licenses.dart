@@ -2,12 +2,12 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 /// The third-party native code compiled into the engine library, each with
-/// the file that carries its license verbatim (declared as assets in this
-/// package's pubspec, read from where the code is vendored).
+/// the file that carries its license verbatim (declared as assets of
+/// `segno_engine`, read from where the code is vendored).
 ///
 /// Flutter's license collector only sees Dart packages' `LICENSE` files, so
 /// code vendored inside a plugin's native build is invisible to it. MIT
-/// requires its notice in binary copies, so the engine, which is what ships
+/// requires its notice in binary copies, so the app, which is what ships
 /// that code, registers these itself.
 ///
 /// The VST3 SDK's three subtrees (`base/`, `pluginterfaces/`,

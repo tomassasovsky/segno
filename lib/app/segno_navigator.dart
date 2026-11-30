@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:fx_catalogue/fx_catalogue.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/app/fx_catalogue_bundle.dart';
 import 'package:segno/audio_setup/view/device_page.dart';
 import 'package:segno/control/view/midi_controls/midi_controls_page.dart';
 import 'package:segno/control/view/pedal_setup/external_pedal_page.dart';
@@ -88,8 +89,9 @@ Future<FxCatalogue>? _fxCatalogue;
 /// not pay for it on the way to the stage. Read through [rootBundle], not a
 /// widget's bundle: the catalogue is kept for the whole process, and a test
 /// supplies its own with [setSegnoFxCatalogueForTest].
-Future<FxCatalogue> segnoFxCatalogue() =>
-    _fxCatalogue ??= FxCatalogueLoader(bundle: rootBundle).load();
+Future<FxCatalogue> segnoFxCatalogue() => _fxCatalogue ??= FxCatalogueLoader(
+  source: AssetBundleFxCatalogueSource(rootBundle),
+).load();
 
 /// Replaces the loaded catalogue, for a test or a screenshot that supplies its
 /// own instead of an asset bundle.
