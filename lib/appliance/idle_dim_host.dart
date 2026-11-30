@@ -9,6 +9,7 @@ import 'package:midi_device_repository/midi_device_repository.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/appliance/cubit/display_brightness_cubit.dart';
 import 'package:segno/appliance/cubit/idle_dim_cubit.dart';
+import 'package:segno/appliance/cubit/idle_dim_hardware_cubit.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/looper/bloc/looper_bloc.dart';
 import 'package:segno/performance/performance.dart';
@@ -44,8 +45,8 @@ bool musicKeepsAwake(BuildContext context) => idleKeepsAwake(
 /// keys (here), the encoder and the pedals (the console board's events) and
 /// MIDI input. The music's state comes from the looper and the performance
 /// recorder. The dim goes to [DisplayBrightnessCubit], which owns what each
-/// panel shows.
-class IdleDimHost extends StatefulWidget {
+/// panel shows, and to the console's ring and pills.
+class IdleDimHost extends StatelessWidget {
   /// Creates an [IdleDimHost] around [child].
   const new({required this.child, super.key});
 
@@ -53,19 +54,32 @@ class IdleDimHost extends StatefulWidget {
   final Widget child;
 
   @override
-  State<IdleDimHost> createState() => _IdleDimHostState();
+  Widget build(BuildContext context) => BlocProvider(
+    create: (context) => IdleDimHardwareCubit(
+      pedal: context.read<PedalRepository>(),
+      midi: context.read<MidiDeviceRepository>(),
+    ),
+    child: _IdleDimHost(child: child),
+  );
 }
 
-class _IdleDimHostState extends State<IdleDimHost> {
-  StreamSubscription<PedalEvent>? _pedal;
-  StreamSubscription<Object?>? _midi;
+class _IdleDimHost extends StatefulWidget {
+  const new({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_IdleDimHost> createState() => _IdleDimHostState();
+}
+
+class _IdleDimHostState extends State<_IdleDimHost> {
+  StreamSubscription<void>? _activity;
 
   @override
   void initState() {
     super.initState();
-    _pedal = context.read<PedalRepository>().events.listen((_) => _activity());
-    _midi = context.read<MidiDeviceRepository>().messages.listen(
-      (_) => _activity(),
+    _activity = context.read<IdleDimHardwareCubit>().activities.listen(
+      (_) => _wake(),
     );
     HardwareKeyboard.instance.addHandler(_onKey);
     _syncBusy();
@@ -74,17 +88,16 @@ class _IdleDimHostState extends State<IdleDimHost> {
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onKey);
-    unawaited(_pedal?.cancel());
-    unawaited(_midi?.cancel());
+    unawaited(_activity?.cancel());
     super.dispose();
   }
 
   bool _onKey(KeyEvent event) {
-    if (event is KeyDownEvent) _activity();
+    if (event is KeyDownEvent) _wake();
     return false;
   }
 
-  void _activity() {
+  void _wake() {
     if (mounted) context.read<IdleDimCubit>().activity();
   }
 
@@ -109,7 +122,7 @@ class _IdleDimHostState extends State<IdleDimHost> {
         listener: (context, idle) {
           context.read<DisplayBrightnessCubit>().setDimmed(dimmed: idle.dimmed);
           // The console's ring and pills dim with the screens (#1349).
-          context.read<PedalRepository>().setDimmed(dimmed: idle.dimmed);
+          context.read<IdleDimHardwareCubit>().setDimmed(dimmed: idle.dimmed);
         },
       ),
     ],
