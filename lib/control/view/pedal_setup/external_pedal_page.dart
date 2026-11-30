@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/app/app_notices.dart';
@@ -539,6 +538,7 @@ class _ExternalPedalPageState extends State<ExternalPedalPage> {
   List<ExpressionDestination> _destinations(BuildContext context) {
     final availability = controlAvailability(context, watch: true);
     return controlDestinations(
+      context,
       context.l10n,
       context.watch<TracksCubit>().state.names,
       availability,
@@ -593,7 +593,10 @@ class _ExternalPedalPageState extends State<ExternalPedalPage> {
     ExternalJackSetup jack,
     ControlValueTarget target,
   ) {
-    if (!controlAvailability(context).canAssign(target)) return;
+    final owned = controlAvailability(context).owned;
+    if (!context.read<ControlCubit>().canAssignTarget(target, owned: owned)) {
+      return;
+    }
     final replacing = _replacing;
     final expression = jack.expression;
     if (target == replacing) {
@@ -798,7 +801,10 @@ class _ExternalPedalPageState extends State<ExternalPedalPage> {
     ExternalControls next,
     Object target,
   ) {
-    if (!controlAvailability(context).canAssign(target)) return;
+    final owned = controlAvailability(context).owned;
+    if (!context.read<ControlCubit>().canAssignTarget(target, owned: owned)) {
+      return;
+    }
     setState(() {
       _buttonPick = null;
       _replacingButtonControl = null;
@@ -1104,26 +1110,26 @@ class _ExpressionWorkspace extends StatelessWidget {
 
   List<ExpressionRow> _rows(BuildContext context) {
     final l10n = context.l10n;
-    final looper = context.read<LooperRepository>();
+    final control = context.read<ControlCubit>();
     final availability = controlAvailability(context, watch: true);
     final names = context.watch<TracksCubit>().state.names;
     return [
       for (final mapping in expression.mappings)
         ExpressionRow(
           mapping: mapping,
-          destination: expressionTargetName(
-            l10n,
-            names,
-            looper,
+          destination: control
+              .valueTargetName(l10n, names, mapping.target)
+              .destination,
+          control: control.valueRowName(l10n, names, mapping.target),
+          available: control.resolvesTarget(
             mapping.target,
-          ).destination,
-          control: expressionRowName(l10n, names, looper, mapping.target),
-          available: availability.resolves(mapping.target),
+            owned: availability.owned,
+          ),
           disabledReason: controlEditBlockLabel(
             l10n,
             availability.blockedBy(mapping.target),
           ),
-          art: expressionTargetArt(looper, mapping.target),
+          art: control.targetArt(mapping.target),
         ),
     ];
   }
@@ -1528,7 +1534,7 @@ class _ControlsPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final looper = context.read<LooperRepository>();
+    final control = context.read<ControlCubit>();
     final availability = controlAvailability(context, watch: true);
     final names = context.watch<TracksCubit>().state.names;
     final controls = button.controls;
@@ -1537,26 +1543,29 @@ class _ControlsPanel extends StatelessWidget {
         ExternalControlRow.activation(
           activation: activation,
           destination: fxStageLabel(l10n, names, activation.target.address),
-          name: expressionActivationName(l10n, looper, activation.target),
-          available: availability.resolves(activation.target),
-          art: expressionTargetArt(looper, activation.target),
+          name: control.activationName(l10n, activation.target),
+          available: control.resolvesTarget(
+            activation.target,
+            owned: availability.owned,
+          ),
+          art: control.targetArt(activation.target),
         ),
       for (final parameter in controls.parameters)
         ExternalControlRow.parameter(
           parameter: parameter,
-          destination: expressionTargetName(
-            l10n,
-            names,
-            looper,
+          destination: control
+              .valueTargetName(l10n, names, parameter.target)
+              .destination,
+          name: control.valueRowName(l10n, names, parameter.target),
+          available: control.resolvesTarget(
             parameter.target,
-          ).destination,
-          name: expressionRowName(l10n, names, looper, parameter.target),
-          available: availability.resolves(parameter.target),
+            owned: availability.owned,
+          ),
           disabledReason: controlEditBlockLabel(
             l10n,
             availability.blockedBy(parameter.target),
           ),
-          art: expressionTargetArt(looper, parameter.target),
+          art: control.targetArt(parameter.target),
         ),
     ];
     final open = rows.any((row) => row.target == this.open)
@@ -1746,8 +1755,17 @@ class _ButtonPicker extends StatelessWidget {
                       // Both values start at what the parameter holds NOW, so
                       // adding the mapping invents no sound change.
                       final available = controlAvailability(context);
-                      if (!available.canAssign(control.target)) return;
-                      final now = available.value(control.target);
+                      final rig = context.read<ControlCubit>();
+                      if (!rig.canAssignTarget(
+                        control.target,
+                        owned: available.owned,
+                      )) {
+                        return;
+                      }
+                      final now = rig.targetValue(
+                        control.target,
+                        owned: available.owned,
+                      );
                       if (now == null) return;
                       onAdd(
                         replacing is ControlValueTarget
@@ -1768,6 +1786,7 @@ class _ButtonPicker extends StatelessWidget {
                   )
                 : ExpressionDestinationPicker(
                     destinations: controlDestinations(
+                      context,
                       l10n,
                       context.watch<TracksCubit>().state.names,
                       availability,
