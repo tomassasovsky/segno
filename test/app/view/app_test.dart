@@ -2,8 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:brightness_client/brightness_client.dart';
 import 'package:console_facts_client/console_facts_client.dart';
 import 'package:controller_repository/controller_repository.dart';
+import 'package:cpu_load_repository/cpu_load_repository.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -59,10 +61,59 @@ import 'package:segno_engine/segno_engine.dart'
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
+import 'package:touch_calibration_client/touch_calibration_client.dart';
 import 'package:update_repository/update_repository.dart';
 import 'package:usb_storage_client/usb_storage_client.dart';
+import 'package:wifi_repository/wifi_repository.dart';
 
 import '../../helpers/helpers.dart';
+
+const _unsupportedWifi = WifiRepository(client: UnsupportedWifiClient());
+const _unsupportedBrightness = UnsupportedBrightnessClient();
+const _unknownDisplays = UnknownDisplayOutputs();
+const _unsupportedTouch = UnsupportedTouchCalibrationClient();
+const _unsupportedCpuLoad = CpuLoadRepository.unsupported();
+
+/// The unsupported repositories and clients [App] used to construct when a
+/// caller omitted them. Storage built here shares its guard table with that
+/// [App] and is disposed with the test; an injected storage stays its caller's.
+({
+  GuardRegistry guards,
+  StorageRepository storage,
+  PedalRepository pedal,
+  ConsoleFactsClient consoleFacts,
+  UpdateRepository updates,
+})
+_passedClients(
+  PerformanceRepository performance, {
+  StorageRepository? storage,
+  PedalRepository? pedal,
+  ConsoleFactsClient? consoleFacts,
+  UpdateRepository? updates,
+  void Function(void Function() callback)? own,
+}) {
+  final guards = GuardRegistry();
+  final resolvedStorage =
+      storage ??
+      StorageRepository(
+        client: const UnsupportedUsbStorageClient(),
+        exportsRoot: performance.exportsRoot,
+        volumeSpace: performance.volumeSpace,
+        guards: guards,
+      );
+  if (storage == null) {
+    own?.call(() => unawaited(resolvedStorage.dispose()));
+  }
+  return (
+    guards: guards,
+    storage: resolvedStorage,
+    pedal: pedal ?? PedalRepository(NoopPedalLink()),
+    consoleFacts: consoleFacts ?? const UnsupportedConsoleFactsClient(),
+    updates:
+        updates ??
+        const UpdateRepository(backend: UnsupportedPlatformBackend()),
+  );
+}
 
 /// A supported update backend advertising v0.2.0 (current is v0.1.0), so the
 /// app's startup availability check surfaces the update toast.
@@ -766,14 +817,27 @@ void main() {
       WaveformWindowService windowService, {
       Future<void> Function()? powerOff,
       PowerKeySource? powerKeySource,
-      ConsoleFactsClient consoleFacts = const UnsupportedConsoleFactsClient(),
+      ConsoleFactsClient? consoleFacts,
       StorageRepository? storage,
     }) async {
+      final clients = _passedClients(
+        performanceRepository,
+        storage: storage,
+        consoleFacts: consoleFacts,
+        own: addTearDown,
+      );
       await tester.pumpWidget(
         App(
-          storage: storage,
-          consoleFacts: consoleFacts,
-          guards: GuardRegistry(),
+          storage: clients.storage,
+          consoleFacts: clients.consoleFacts,
+          guards: clients.guards,
+          pedalRepository: clients.pedal,
+          updates: clients.updates,
+          wifi: _unsupportedWifi,
+          brightness: _unsupportedBrightness,
+          displayOutputs: _unknownDisplays,
+          touchCalibration: _unsupportedTouch,
+          cpuLoad: _unsupportedCpuLoad,
           mixSettings: testMixSettings(repository, settings: settings),
           repository: repository,
           controllerRepository: controllerRepository,
@@ -795,9 +859,23 @@ void main() {
       WidgetTester tester,
       UpdateRepository updates,
     ) async {
+      final clients = _passedClients(
+        performanceRepository,
+        updates: updates,
+        own: addTearDown,
+      );
       await tester.pumpWidget(
         App(
-          guards: GuardRegistry(),
+          guards: clients.guards,
+          storage: clients.storage,
+          pedalRepository: clients.pedal,
+          updates: clients.updates,
+          wifi: _unsupportedWifi,
+          brightness: _unsupportedBrightness,
+          displayOutputs: _unknownDisplays,
+          touchCalibration: _unsupportedTouch,
+          consoleFacts: clients.consoleFacts,
+          cpuLoad: _unsupportedCpuLoad,
           mixSettings: testMixSettings(repository, settings: settings),
           repository: repository,
           controllerRepository: controllerRepository,
@@ -807,7 +885,6 @@ void main() {
           sessionRepository: sessionRepository,
           performanceRepository: performanceRepository,
           backingRepository: testBackingRepository(),
-          updates: updates,
         ),
       );
       watchNotices(tester);
@@ -883,9 +960,19 @@ void main() {
         addTearDown(() => unawaited(controllers.dispose()));
         addTearDown(() => unawaited(midi.dispose()));
         addTearDown(performance.dispose);
+        final clients = _passedClients(performance, own: addTearDown);
         await tester.pumpWidget(
           App(
-            guards: GuardRegistry(),
+            guards: clients.guards,
+            storage: clients.storage,
+            pedalRepository: clients.pedal,
+            updates: clients.updates,
+            wifi: _unsupportedWifi,
+            brightness: _unsupportedBrightness,
+            displayOutputs: _unknownDisplays,
+            touchCalibration: _unsupportedTouch,
+            consoleFacts: clients.consoleFacts,
+            cpuLoad: _unsupportedCpuLoad,
             mixSettings: testMixSettings(repository, settings: settings),
             repository: repository,
             controllerRepository: controllers,
@@ -3656,9 +3743,23 @@ void main() {
         final link = FakePedalLink();
         final pedal = PedalRepository(link);
         link.hello();
+        final clients = _passedClients(
+          performanceRepository,
+          pedal: pedal,
+          own: addTearDown,
+        );
         await tester.pumpWidget(
           App(
-            guards: GuardRegistry(),
+            guards: clients.guards,
+            storage: clients.storage,
+            pedalRepository: clients.pedal,
+            updates: clients.updates,
+            wifi: _unsupportedWifi,
+            brightness: _unsupportedBrightness,
+            displayOutputs: _unknownDisplays,
+            touchCalibration: _unsupportedTouch,
+            consoleFacts: clients.consoleFacts,
+            cpuLoad: _unsupportedCpuLoad,
             mixSettings: testMixSettings(repository, settings: settings),
             repository: repository,
             controllerRepository: controllerRepository,
@@ -3668,7 +3769,6 @@ void main() {
             sessionRepository: sessionRepository,
             performanceRepository: performanceRepository,
             backingRepository: testBackingRepository(),
-            pedalRepository: pedal,
           ),
         );
         watchNotices(tester);
@@ -3847,8 +3947,27 @@ void main() {
     testWidgets('keeps the fallback pedal repository stable across rebuilds', (
       tester,
     ) async {
+      final firstClients = _passedClients(
+        performanceRepository,
+        own: addTearDown,
+      );
+      final secondClients = _passedClients(
+        performanceRepository,
+        own: addTearDown,
+      );
+      addTearDown(() => unawaited(secondClients.pedal.dispose()));
+      var selected = firstClients;
       App buildApp() => App(
-        guards: GuardRegistry(),
+        guards: selected.guards,
+        storage: selected.storage,
+        pedalRepository: selected.pedal,
+        updates: selected.updates,
+        wifi: _unsupportedWifi,
+        brightness: _unsupportedBrightness,
+        displayOutputs: _unknownDisplays,
+        touchCalibration: _unsupportedTouch,
+        consoleFacts: selected.consoleFacts,
+        cpuLoad: _unsupportedCpuLoad,
         mixSettings: testMixSettings(repository, settings: settings),
         repository: repository,
         controllerRepository: controllerRepository,
@@ -3865,6 +3984,7 @@ void main() {
           .element(find.byType(MaterialApp))
           .read<PedalRepository>();
 
+      selected = secondClients;
       await tester.pumpWidget(buildApp());
       await tester.pumpAndSettle();
       final second = tester
@@ -3872,6 +3992,7 @@ void main() {
           .read<PedalRepository>();
 
       expect(identical(first, second), isTrue);
+      expect(identical(first, firstClients.pedal), isTrue);
     });
 
     testWidgets(
@@ -3889,9 +4010,23 @@ void main() {
         final link = FakePedalLink();
         final pedal = PedalRepository(link);
         link.hello();
+        final clients = _passedClients(
+          performanceRepository,
+          pedal: pedal,
+          own: addTearDown,
+        );
         await tester.pumpWidget(
           App(
-            guards: GuardRegistry(),
+            guards: clients.guards,
+            storage: clients.storage,
+            pedalRepository: clients.pedal,
+            updates: clients.updates,
+            wifi: _unsupportedWifi,
+            brightness: _unsupportedBrightness,
+            displayOutputs: _unknownDisplays,
+            touchCalibration: _unsupportedTouch,
+            consoleFacts: clients.consoleFacts,
+            cpuLoad: _unsupportedCpuLoad,
             mixSettings: testMixSettings(repository, settings: settings),
             repository: repository,
             controllerRepository: controllerRepository,
@@ -3901,7 +4036,6 @@ void main() {
             sessionRepository: sessionRepository,
             performanceRepository: performanceRepository,
             backingRepository: testBackingRepository(),
-            pedalRepository: pedal,
           ),
         );
         watchNotices(tester);
@@ -3929,9 +4063,19 @@ void main() {
     ) async {
       // The wizard and the needsSetup gate are gone; the app renders the looper
       // directly even with no saved audio config.
+      final clients = _passedClients(performanceRepository, own: addTearDown);
       await tester.pumpWidget(
         App(
-          guards: GuardRegistry(),
+          guards: clients.guards,
+          storage: clients.storage,
+          pedalRepository: clients.pedal,
+          updates: clients.updates,
+          wifi: _unsupportedWifi,
+          brightness: _unsupportedBrightness,
+          displayOutputs: _unknownDisplays,
+          touchCalibration: _unsupportedTouch,
+          consoleFacts: clients.consoleFacts,
+          cpuLoad: _unsupportedCpuLoad,
           mixSettings: testMixSettings(repository, settings: settings),
           repository: repository,
           controllerRepository: controllerRepository,
@@ -4242,9 +4386,19 @@ void main() {
         );
 
         final windowService = _RecordingWindowService();
+        final clients = _passedClients(performanceRepository, own: addTearDown);
         await tester.pumpWidget(
           App(
-            guards: GuardRegistry(),
+            guards: clients.guards,
+            storage: clients.storage,
+            pedalRepository: clients.pedal,
+            updates: clients.updates,
+            wifi: _unsupportedWifi,
+            brightness: _unsupportedBrightness,
+            displayOutputs: _unknownDisplays,
+            touchCalibration: _unsupportedTouch,
+            consoleFacts: clients.consoleFacts,
+            cpuLoad: _unsupportedCpuLoad,
             mixSettings: testMixSettings(pinned),
             repository: pinned,
             controllerRepository: controllerRepository,
@@ -4343,9 +4497,19 @@ void main() {
           ),
         );
 
+        final clients = _passedClients(performanceRepository, own: addTearDown);
         await tester.pumpWidget(
           App(
-            guards: GuardRegistry(),
+            guards: clients.guards,
+            storage: clients.storage,
+            pedalRepository: clients.pedal,
+            updates: clients.updates,
+            wifi: _unsupportedWifi,
+            brightness: _unsupportedBrightness,
+            displayOutputs: _unknownDisplays,
+            touchCalibration: _unsupportedTouch,
+            consoleFacts: clients.consoleFacts,
+            cpuLoad: _unsupportedCpuLoad,
             mixSettings: testMixSettings(pinned),
             repository: pinned,
             controllerRepository: controllerRepository,
@@ -4478,9 +4642,19 @@ void main() {
         );
         await midi.select('fcb1010');
 
+        final clients = _passedClients(performanceRepository, own: addTearDown);
         await tester.pumpWidget(
           App(
-            guards: GuardRegistry(),
+            guards: clients.guards,
+            storage: clients.storage,
+            pedalRepository: clients.pedal,
+            updates: clients.updates,
+            wifi: _unsupportedWifi,
+            brightness: _unsupportedBrightness,
+            displayOutputs: _unknownDisplays,
+            touchCalibration: _unsupportedTouch,
+            consoleFacts: clients.consoleFacts,
+            cpuLoad: _unsupportedCpuLoad,
             mixSettings: testMixSettings(repository, settings: settings),
             repository: repository,
             controllerRepository: controllerRepository,
@@ -4531,9 +4705,19 @@ void main() {
         );
         await midi.select('fcb1010');
 
+        final clients = _passedClients(performanceRepository, own: addTearDown);
         await tester.pumpWidget(
           App(
-            guards: GuardRegistry(),
+            guards: clients.guards,
+            storage: clients.storage,
+            pedalRepository: clients.pedal,
+            updates: clients.updates,
+            wifi: _unsupportedWifi,
+            brightness: _unsupportedBrightness,
+            displayOutputs: _unknownDisplays,
+            touchCalibration: _unsupportedTouch,
+            consoleFacts: clients.consoleFacts,
+            cpuLoad: _unsupportedCpuLoad,
             mixSettings: testMixSettings(repository, settings: settings),
             repository: repository,
             controllerRepository: controllerRepository,
@@ -4596,9 +4780,19 @@ void main() {
         await midi.select('fcb1010');
 
         final windowService = _RecordingWindowService();
+        final clients = _passedClients(performanceRepository, own: addTearDown);
         await tester.pumpWidget(
           App(
-            guards: GuardRegistry(),
+            guards: clients.guards,
+            storage: clients.storage,
+            pedalRepository: clients.pedal,
+            updates: clients.updates,
+            wifi: _unsupportedWifi,
+            brightness: _unsupportedBrightness,
+            displayOutputs: _unknownDisplays,
+            touchCalibration: _unsupportedTouch,
+            consoleFacts: clients.consoleFacts,
+            cpuLoad: _unsupportedCpuLoad,
             mixSettings: testMixSettings(repository, settings: settings),
             repository: repository,
             controllerRepository: controllerRepository,
@@ -4698,9 +4892,19 @@ void main() {
         );
         await midi.select('Scarlett 4i4 USB');
 
+        final clients = _passedClients(performanceRepository, own: addTearDown);
         await tester.pumpWidget(
           App(
-            guards: GuardRegistry(),
+            guards: clients.guards,
+            storage: clients.storage,
+            pedalRepository: clients.pedal,
+            updates: clients.updates,
+            wifi: _unsupportedWifi,
+            brightness: _unsupportedBrightness,
+            displayOutputs: _unknownDisplays,
+            touchCalibration: _unsupportedTouch,
+            consoleFacts: clients.consoleFacts,
+            cpuLoad: _unsupportedCpuLoad,
             mixSettings: testMixSettings(pinned),
             repository: pinned,
             controllerRepository: controllerRepository,
@@ -5153,9 +5357,19 @@ void main() {
         engine.nextSnapshot = snapshot ?? playing(position: 0, peak: 0.1);
 
         final window = _RecordingWindowService();
+        final clients = _passedClients(performanceRepository, own: addTearDown);
         await tester.pumpWidget(
           App(
-            guards: GuardRegistry(),
+            guards: clients.guards,
+            storage: clients.storage,
+            pedalRepository: clients.pedal,
+            updates: clients.updates,
+            wifi: _unsupportedWifi,
+            brightness: _unsupportedBrightness,
+            displayOutputs: _unknownDisplays,
+            touchCalibration: _unsupportedTouch,
+            consoleFacts: clients.consoleFacts,
+            cpuLoad: _unsupportedCpuLoad,
             mixSettings: testMixSettings(driven),
             repository: driven,
             controllerRepository: controllerRepository,
@@ -5636,9 +5850,19 @@ void main() {
         // config is absent and the recovery cubit waits (and would auto-start
         // on arrival). pump (not pumpAndSettle) — the cubit holds a periodic
         // poll.
+        final clients = _passedClients(performanceRepository, own: addTearDown);
         await tester.pumpWidget(
           App(
-            guards: GuardRegistry(),
+            guards: clients.guards,
+            storage: clients.storage,
+            pedalRepository: clients.pedal,
+            updates: clients.updates,
+            wifi: _unsupportedWifi,
+            brightness: _unsupportedBrightness,
+            displayOutputs: _unknownDisplays,
+            touchCalibration: _unsupportedTouch,
+            consoleFacts: clients.consoleFacts,
+            cpuLoad: _unsupportedCpuLoad,
             mixSettings: testMixSettings(repository, settings: settings),
             repository: repository,
             controllerRepository: controllerRepository,
