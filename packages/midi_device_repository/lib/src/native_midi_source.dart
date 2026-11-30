@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:midi_client/midi_client.dart';
 
 /// The factory `MidiDeviceRepository` opens one native capture per device
@@ -12,23 +11,19 @@ import 'package:midi_client/midi_client.dart';
 /// no MIDI backend (or a flavor where the native library is absent) it throws,
 /// so this probes once and returns `null` rather than aborting launch — the
 /// looper stays fully usable without MIDI and the page shows its empty state.
+///
+/// [onFailure] reports a probe that threw. The app wires that to its error
+/// handler. This package does not.
 MidiControllerSource Function()? nativeMidiCaptures({
   MidiControllerSource Function()? factory,
+  void Function(Object error, StackTrace stackTrace)? onFailure,
 }) {
   final create = factory ?? MidiControllerSource.new;
   try {
     unawaited(create().dispose());
     return create;
   } on Object catch (error, stackTrace) {
-    // A missing/unsupported native MIDI backend is non-fatal: log and run on.
-    FlutterError.reportError(
-      FlutterErrorDetails(
-        exception: error,
-        stack: stackTrace,
-        library: 'segno',
-        context: ErrorDescription('creating the native MIDI source'),
-      ),
-    );
+    onFailure?.call(error, stackTrace);
     return null;
   }
 }

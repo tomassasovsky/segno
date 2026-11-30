@@ -221,9 +221,7 @@ Stale-issue triage is a separate procedure:
   `midi_device_repository` depending on `controller_repository` and
   `settings_repository`; `lib/theme/looper_theme.dart` importing
   `looper_repository`; `lib/common/pedal_color_display.dart` importing
-  `pedal_repository`; `settings_repository`, `update_repository`, and
-  `midi_device_repository` importing `package:flutter/foundation.dart`;
-  `storage_repository` constructing `NativeStorageIo`, `uart_pedal_link.dart`
+  `pedal_repository`; `storage_repository` constructing `NativeStorageIo`, `uart_pedal_link.dart`
   constructing `NativeUartPedalIo`, `native_midi_source.dart` defaulting to a
   `MidiClient`, and `CpuLoadRepository.system` opening `/proc`;
   `brightness_client`, `touch_calibration_client`, and `wifi_client` depending

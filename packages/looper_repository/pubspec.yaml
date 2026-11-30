@@ -11,8 +11,6 @@ environment:
 
 dependencies:
   equatable: ^3.0.0
-  flutter:
-    sdk: flutter
   fx_catalogue:
     path: ../fx_catalogue
   meta: ^1.16.0
