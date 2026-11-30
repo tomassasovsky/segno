@@ -7,7 +7,7 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/settings/view/network_settings_page.dart';
 import 'package:segno/theme/theme.dart';
-import 'package:segno/wifi/wifi_cubit.dart';
+import 'package:segno/wifi/cubit/wifi_cubit.dart';
 import 'package:wifi_repository/wifi_repository.dart';
 
 /// A radio with just enough behaviour to drive the page through pen 29's
