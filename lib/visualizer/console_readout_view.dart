@@ -5,9 +5,6 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/view/track_column.dart' show PrimaryCrown;
-import 'package:segno/notices/model/notice.dart' show NoticeTone;
-import 'package:segno/notices/view/notice_palette.dart';
-import 'package:segno/notices/view/notice_sentence.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/visualizer/performance_readout.dart';
 import 'package:segno/visualizer/readout_panel/readout_button.dart';
@@ -18,7 +15,8 @@ import 'package:segno/visualizer/readout_panel/readout_labels.dart';
 /// count over the track's own waveform — with the tempo, the length and
 /// start of the next take and the current function · bank in a footer strip.
 /// The strip is the one thing here that takes a touch: it opens the Loop
-/// panel (#1654). Encoder focus stays on the main display.
+/// panel (#1654). Encoder focus stays on the main display. The main
+/// screen's top bar says a notice; this screen does not.
 ///
 /// **Proportional, not absolute.** The prototype draws the screen at 1280×720,
 /// but the view's logical size depends on its `pixel_ratio` in
@@ -69,7 +67,7 @@ class ConsoleReadoutView extends StatelessWidget {
             ? width / referenceSize.width
             : height / referenceSize.height;
         final selected = readout.selected;
-        final content = Padding(
+        return Padding(
           // The reference insets the screen 49 at the sides and 45 above.
           padding: EdgeInsets.fromLTRB(
             sideInset * s,
@@ -95,108 +93,7 @@ class ConsoleReadoutView extends StatelessWidget {
             ],
           ),
         );
-        final notice = readout.notice;
-        if (notice == null) return content;
-        return Stack(
-          children: [
-            content,
-            Positioned(
-              left: 0,
-              top: 0,
-              right: 0,
-              child: _NoticeBand(notice: notice, s: s),
-            ),
-          ],
-        );
       },
-    );
-  }
-}
-
-/// The main screen's message across the readout's top margin (#1562): the
-/// tone's tint and rule, the dot or icon, and the sentence. A one-line
-/// sentence fills the margin and no more; a longer one, whose detail the top
-/// bar had no room for, is said whole over the readout below. Nothing on the
-/// readout moves for it, and it takes no touch: the readout stays inert.
-class _NoticeBand extends StatelessWidget {
-  const new({required this.notice, required this.s});
-
-  final ReadoutNotice notice;
-  final double s;
-
-  @override
-  Widget build(BuildContext context) {
-    final surface = context.surface;
-    final spacing = context.spacing;
-    final theme = context.noticeTheme;
-    final colors = NoticePalette.of(surface, notice.tone);
-    final text = theme.readoutText.copyWith(
-      fontSize: theme.readoutText.fontSize! * s,
-    );
-    final icon = noticeToneIcon(notice.tone);
-    return Semantics(
-      liveRegion: true,
-      container: true,
-      child: Container(
-        key: const Key('console_readout_notice'),
-        // The top margin's height for one line; a sentence too long for one
-        // line grows the band over the readout below, for as long as the
-        // message is up, so it is said whole (#1562).
-        constraints: BoxConstraints(minHeight: theme.readoutBandHeight * s),
-        padding: EdgeInsets.symmetric(
-          horizontal: ConsoleReadoutView.sideInset * s,
-          vertical: context.spacing.xs * s,
-        ),
-        decoration: BoxDecoration(
-          color: colors.tint,
-          border: Border(
-            bottom: BorderSide(
-              color: colors.line,
-              width: theme.ruleThickness * s,
-            ),
-          ),
-        ),
-        child: AppTextOptics(
-          opticalOffset: Offset.zero,
-          child: Row(
-            children: [
-              // The tone's marks: its icon, the dot for a critical message,
-              // nothing for the rest. A notice's own icon stays on the main
-              // bar; the screen link carries the tone, not glyphs.
-              if (icon != null) ...[
-                Icon(icon, size: text.fontSize, color: colors.mark),
-                SizedBox(width: spacing.lg * s),
-              ] else if (notice.tone == NoticeTone.critical) ...[
-                DecoratedBox(
-                  key: const Key('console_readout_notice_dot'),
-                  decoration: BoxDecoration(
-                    color: colors.mark,
-                    shape: BoxShape.circle,
-                  ),
-                  child: SizedBox.square(dimension: theme.readoutDotSize * s),
-                ),
-                SizedBox(width: spacing.lg * s),
-              ],
-              Flexible(
-                child: NoticeSentence(
-                  key: const Key('console_readout_notice_text'),
-                  scale: s,
-                  wraps: true,
-                  title: notice.title,
-                  titleStyle: text.copyWith(color: surface.textPrimary),
-                  body: notice.body,
-                  bodyStyle: text.copyWith(
-                    color: surface.textSecondary,
-                    fontWeight: FontWeight.w400,
-                  ),
-                  source: notice.track,
-                  sourceStyle: text.copyWith(color: surface.textSecondary),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

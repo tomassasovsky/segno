@@ -104,8 +104,7 @@ class Notice {
   final bool explains;
 
   /// A message whose [body] is detail to read in full, however long: it
-  /// stays as long as an explanation, and where the top bar has no room for
-  /// the detail the readout's band says it whole (#1562).
+  /// stays as long as an explanation (#1562).
   final bool detailed;
 
   /// A confirmation of a control's press or move (SEG-116): read at a

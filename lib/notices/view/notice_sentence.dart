@@ -12,9 +12,9 @@ import 'package:segno/theme/theme.dart';
 /// long for the room is cut short. So a message never ends in a cut-off
 /// second part, in a wide bar or a narrow one.
 ///
-/// Where the surface can grow ([wraps]: the readout's band), a sentence too
-/// long for one line is said whole instead, wrapped over as many lines as
-/// it needs, so nothing a message says is lost.
+/// Where the surface can grow ([wraps]), a sentence too long for one line
+/// is said whole instead, wrapped over as many lines as it needs, so
+/// nothing a message says is lost.
 class NoticeSentence extends StatelessWidget {
   /// Creates a [NoticeSentence].
   const new({

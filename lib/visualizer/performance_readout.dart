@@ -4,7 +4,6 @@ import 'package:looper_repository/looper_repository.dart'
 import 'package:segno/appliance/power_off/power_step.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/model/capture_count.dart';
-import 'package:segno/notices/model/notice.dart';
 
 /// The selected track as the 7" display shows it (the accepted design): its
 /// number, name, crown, state and the facts under the name.
@@ -125,53 +124,6 @@ class ReadoutTrack extends Equatable {
   ];
 }
 
-/// The message the 7" shows in a band across its top margin (#1562): the
-/// one the main screen's top bar says, already in words, since the readout
-/// is a separate engine.
-class ReadoutNotice extends Equatable {
-  /// Creates a [ReadoutNotice].
-  const new({required this.title, required this.tone, this.body, this.track});
-
-  /// Rebuilds a notice from [map] as pushed across the window channel, or
-  /// null when [map] is not one.
-  static ReadoutNotice? fromMap(Object? map) {
-    if (map is! Map<Object?, Object?>) return null;
-    final title = map['title'];
-    if (title is! String) return null;
-    final body = map['body'];
-    final track = map['track'];
-    return ReadoutNotice(
-      title: title,
-      body: body is String ? body : null,
-      track: track is String ? track : null,
-      tone: NoticeTone.values.asNameMap()[map['tone']] ?? NoticeTone.neutral,
-    );
-  }
-
-  /// The message.
-  final String title;
-
-  /// Its second part.
-  final String? body;
-
-  /// How much it matters.
-  final NoticeTone tone;
-
-  /// The name of the track that caused it, said before it.
-  final String? track;
-
-  /// Channel-encodable form.
-  Map<String, Object?> toMap() => {
-    'title': title,
-    'body': body,
-    'tone': tone.name,
-    'track': track,
-  };
-
-  @override
-  List<Object?> get props => [title, body, tone, track];
-}
-
 /// The length and record timing the next take uses, as the readout's Loop
 /// panel shows and edits them (#1654): the defaults for all tracks, and the
 /// selected track's own values when it has them, which stay main-screen
@@ -261,7 +213,7 @@ enum ReadoutGoodbye {
   /// The console is off: the check ring and "Safe to switch off".
   safeToSwitchOff,
 
-  /// The console is restarting into an update: the restart icon and
+  /// The console is restarting into an update: a progress ring and
   /// "Restarting".
   restarting,
 
@@ -291,7 +243,6 @@ class PerformanceReadout extends Equatable {
     this.tsDen = 4,
     this.mode = 'record',
     this.activeBank = 0,
-    this.notice,
     this.goodbye = ReadoutGoodbye.none,
     this.savingStep,
     this.savingProgress = 0,
@@ -320,7 +271,6 @@ class PerformanceReadout extends Equatable {
       tsDen: map['tsDen'] as int? ?? 4,
       mode: map['mode'] as String? ?? 'record',
       activeBank: map['activeBank'] as int? ?? 0,
-      notice: ReadoutNotice.fromMap(map['notice']),
       goodbye: _goodbyeOf(map['goodbye']),
       savingStep: _stepOf(map['savingStep']),
       savingProgress: (map['savingProgress'] as num? ?? 0).toDouble(),
@@ -371,10 +321,6 @@ class PerformanceReadout extends Equatable {
   /// list, the page of the face in view (#1910).
   final int activeBank;
 
-  /// The main screen's message, shown in a band over the readout's top
-  /// margin; null when the top bar says nothing.
-  final ReadoutNotice? notice;
-
   /// The power face. A missing key reads as none.
   final ReadoutGoodbye goodbye;
 
@@ -415,7 +361,6 @@ class PerformanceReadout extends Equatable {
     'tsDen': tsDen,
     'mode': mode,
     'activeBank': activeBank,
-    'notice': notice?.toMap(),
     'goodbye': goodbye.name,
     'savingStep': savingStep?.name,
     'savingProgress': savingProgress,
@@ -437,7 +382,6 @@ class PerformanceReadout extends Equatable {
     tsDen,
     mode,
     activeBank,
-    notice,
     goodbye,
     savingStep,
     savingProgress,

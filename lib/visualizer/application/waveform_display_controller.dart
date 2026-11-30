@@ -20,7 +20,6 @@ class WaveformDisplayContext extends Equatable {
     required this.mode,
     required this.bank,
     required this.goodbye,
-    this.notice,
     this.savingStep,
     this.savingProgress = 0,
     this.brightness = 1,
@@ -42,9 +41,6 @@ class WaveformDisplayContext extends Equatable {
 
   /// Visible pedal bank.
   final int bank;
-
-  /// The main screen's message for the readout's band, or null.
-  final ReadoutNotice? notice;
 
   /// Current power face.
   final ReadoutGoodbye goodbye;
@@ -72,7 +68,6 @@ class WaveformDisplayContext extends Equatable {
     defaultName,
     mode,
     bank,
-    notice,
     goodbye,
     savingStep,
     savingProgress,
@@ -426,7 +421,6 @@ class WaveformDisplayController {
       tsDen: transport.tsDen,
       mode: _context.mode,
       activeBank: _context.bank,
-      notice: _context.notice,
       goodbye: _context.goodbye,
       savingStep: _context.savingStep,
       savingProgress: _context.savingProgress,

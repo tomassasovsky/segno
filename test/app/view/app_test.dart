@@ -4205,8 +4205,8 @@ void main() {
     // finally written against the real thing, end to end through the engine's
     // own `devicePresent` diff rather than against any stopgap.
     testWidgets(
-      'a lost pinned device is a must-act message on the top bar and the '
-      "readout's band, and leaves with a confirmation (#453, #1562)",
+      'a lost pinned device is a must-act message on the top bar, and '
+      'leaves with a confirmation (#453, #1562)',
       (tester) async {
         const deviceBanner = Key('notice_bar_${AppNoticeId.deviceLost}');
         le.EngineSnapshot snapshot({required bool devicePresent}) =>
@@ -4279,10 +4279,6 @@ void main() {
           NoticeTone.critical,
         );
 
-        // The 7" readout carries the same condition on the next push tick.
-        await tester.pump(const Duration(milliseconds: 40));
-        expect(windowService.readouts.last.notice?.tone, NoticeTone.critical);
-
         // Replug: the banner leaves on its own; restored stays a snack toast
         // (an event, not a condition).
         engine.nextSnapshot = snapshot(devicePresent: true);
@@ -4293,11 +4289,6 @@ void main() {
         await tester.pump(const Duration(milliseconds: 200));
         expect(find.byKey(deviceBanner), findsNothing);
         expect(noticeSaid(AppNoticeId.deviceRestored), isTrue);
-        await tester.pump(const Duration(milliseconds: 40));
-        expect(
-          windowService.readouts.last.notice?.tone,
-          isNot(NoticeTone.critical),
-        );
 
         // Let the snack's auto-close and removal animations run out so no
         // timer outlives the test.
@@ -4971,58 +4962,6 @@ void main() {
       windowService.onWindowActivity!();
       await tester.pump(const Duration(milliseconds: 40));
       expect(windowService.readouts.last.dimmed, isFalse);
-    });
-
-    testWidgets('the readout bands what the main screen says (#1562)', (
-      tester,
-    ) async {
-      final windowService = _RecordingWindowService();
-      await pumpApp(tester, windowService);
-      await tester.pump(const Duration(milliseconds: 40));
-      // The test rig's engine never starts: the band says so.
-      const stopped = ReadoutNotice(
-        title: 'Audio engine stopped',
-        tone: NoticeTone.critical,
-      );
-      expect(windowService.readouts.last.notice, stopped);
-
-      final notices = noticesOf(tester)
-        ..raise(
-          Notice(
-            id: 'lost',
-            tone: NoticeTone.critical,
-            title: (_) => 'Nothing is heard.',
-          ),
-        );
-      await tester.pump(const Duration(milliseconds: 40));
-      expect(
-        windowService.readouts.last.notice,
-        const ReadoutNotice(
-          title: 'Nothing is heard.',
-          tone: NoticeTone.critical,
-        ),
-      );
-
-      // A track's message, newer, takes the band for its time and names the
-      // track; then the must-act message comes back.
-      notices.showOnTrack(
-        1,
-        Notice(
-          id: 'rec',
-          tone: NoticeTone.warning,
-          title: (_) => 'Recording did not start',
-        ),
-      );
-      await tester.pump(const Duration(milliseconds: 40));
-      expect(windowService.readouts.last.notice?.track, 'TRACK 2');
-      expect(windowService.readouts.last.notice?.tone, NoticeTone.warning);
-      await tester.pump(const Duration(seconds: 6));
-      await tester.pump(const Duration(milliseconds: 40));
-      expect(windowService.readouts.last.notice?.tone, NoticeTone.critical);
-
-      notices.clear('lost');
-      await tester.pump(const Duration(milliseconds: 40));
-      expect(windowService.readouts.last.notice, stopped);
     });
 
     testWidgets('a shutdown phase change reaches an otherwise idle readout', (

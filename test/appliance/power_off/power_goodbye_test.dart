@@ -285,12 +285,13 @@ void main() {
       expect(find.byType(Image), findsNothing);
     });
 
-    testWidgets('Restarting: the restart icon, no logo', (tester) async {
+    testWidgets('Restarting: a spinner, no logo', (tester) async {
       await pumpFace(
         tester,
         const PerformanceReadout(goodbye: ReadoutGoodbye.restarting),
       );
-      expect(find.byIcon(Icons.restart_alt), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.byIcon(Icons.restart_alt), findsNothing);
       expect(find.text('Restarting'), findsOneWidget);
       expect(find.byType(Image), findsNothing);
     });

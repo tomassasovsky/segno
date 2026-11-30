@@ -64,6 +64,16 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 ---
 
+## November 2026 The readout restart face spins, and it no longer paints notices
+
+- The second screen's Restarting face used the same restart icon as the
+  power dialog. It now shows a progress ring in the accent colour, on the
+  surface line, in the same 96-unit slot. The ring's stroke is that
+  diameter over 28, the same proportion as the check ring.
+- The notice band across the readout's top margin is gone, and the main
+  window no longer sends a notice with the readout. The main screen's top
+  bar still says it.
+
 ## November 2026 A pedal confirmation waits for the value to settle (SEG-116)
 
 - On the console, sweeping an expression pedal restarted the confirmation's
@@ -2043,7 +2053,9 @@ a take's chains, where it used to hold each effect as it stood at arm.
 - The owner's decision on #1562: direction 1 (the top bar's centre says a
   passing message in place of the session name; a must-act message turns the
   whole bar into a banner) plus direction 3's per-track messages on the track
-  cards, and the same message as a band across the readout's top margin.
+  cards. The same message also crossed the readout as a band; that band,
+  and the notice on the readout payload, were removed later (see the
+  readout restart note above).
 - One cubit, `NoticesCubit` (`lib/notices/`), provided at the app root:
   `show` (top bar, goes by itself), `showOnTrack` (that track's card),
   `raise` / `clear` (must-act, until the condition clears) and `setHeld`
@@ -2055,8 +2067,8 @@ a take's chains, where it used to hold each effect as it stood at arm.
   the performance views' `FootTopBar`, the settings frame), laid out by the
   shared `TopBarLayout`, so the side controls never move and the message sits
   on the session name's baseline at its size; `TrackNotice` in the Track and
-  Wave cards (a Mixer strip is all controls: it rings and the bar says it);
-  the readout's band (`ReadoutNotice` over the screen link).
+  Wave cards (a Mixer strip is all controls: it rings and the bar says it).
+  The readout no longer carries a band.
 - Sizes and type ramp in the `NoticeTheme` extension, gaps from the new
   `SpacingTheme` scale, colours from `SurfaceTheme` (new `warningTint`,
   `warningLine`). Screenshots: `notice_*` in the tracks and notices suites.
