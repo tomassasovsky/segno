@@ -38,6 +38,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 | Issue | Thread | Stage | Gate | Branch |
 |-------|--------|-------|----------|--------|
+| SEG-119 | Pin ivi-homescreen to upstream v3.1.0 (`090a134`) | build | needs-hardware | `cursor/ivi-homescreen-v310-SEG-119` |
 | SEG-61 | NVMe drive drops off the bus mid-recording: the Pi 5 cmdline turns off APST and PCIe ASPM on every link | in-review | needs-hardware | `claude/nvme-power-1795` |
 | SEG-62 | A finished export to a FAT stick is on the device: copies and the export end with a volume sync | in-review | needs-hardware | `claude/usb-export-durable-1797` |
 | SEG-8 | Start helper programs with posix_spawn, never fork the app | in-review | needs-merge | `claude/no-fork-1367` |
@@ -63,6 +64,15 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-116 | External pedal confirmations hold their countdown until the value settles, then run for four seconds on a fixed 480 px line; the multi-target card sits higher (Penpot writeback of the lift is owed; snapshot segno-design#38) | in-review | needs-hardware | `claude/pedal-actions-SEG-116` |
 
 ---
+
+## November 2026 ivi-homescreen v3.1.0 (SEG-119)
+
+- The image pins
+  [ivi-homescreen v3.1.0](https://github.com/toyota-connected/ivi-homescreen/releases/tag/v3.1.0)
+  (`090a134`). On drm-kms-egl each scanout buffer keeps its framebuffer
+  (#914) instead of having it removed on every flip, which held a
+  GL-composited Pi 5 at 30 fps after a GPU overload. `homescreen.toml` is
+  unchanged, including `msaa_samples = 4`.
 
 ## November 2026 The readout restart face spins, and it no longer paints notices
 
@@ -1210,12 +1220,14 @@ a take's chains, where it used to hold each effect as it stood at arm.
   built on. The embedder API only gained members between 3.47 and 3.50
   (Vulkan external textures, frozen-struct notes), and
   `MakeRenderTargetFromBackingStoreImpeller` is unchanged, so ivi-homescreen
-  needed no change for it. ivi-homescreen is now pinned at upstream v3.0
-  `9eeee89`, which has the pixel-ratio and shutdown fixes (#1834); the MSAA
-  framebuffer (#1687) is the one patch left. Since 2026-11-23 it is pinned at
-  `35e04ad`, the merge of toyota-connected/ivi-homescreen#861, which carries
-  the MSAA framebuffer upstream. Upstream leaves it off on drm-kms-egl, so
-  `homescreen.toml` sets `msaa_samples = 4`, and no patches are left.
+  needed no change for it. ivi-homescreen is pinned at upstream
+  [v3.1.0](https://github.com/toyota-connected/ivi-homescreen/releases/tag/v3.1.0)
+  (`090a134`, the tip of the v3.0 branch). That release carries the
+  pixel-ratio and shutdown fixes (#1834) and the MSAA framebuffer (#861).
+  Upstream leaves MSAA off on drm-kms-egl, so `homescreen.toml` sets
+  `msaa_samples = 4`, and no patches are left. v3.1.0 also keeps one DRM
+  framebuffer per scanout buffer (#914): removing one per frame could hold
+  a GL-composited Pi 5 session at 30 fps after a GPU overload.
 - 3.50 adds `--impeller-use-sdfs`: rects, rounded rects, circles, ovals and
   lines drawn from signed distance fields and anti-aliased in the shader.
   Flutter's GTK, macOS and Windows embedders always pass it; the embedder API
