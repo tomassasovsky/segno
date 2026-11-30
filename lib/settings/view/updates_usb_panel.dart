@@ -4,7 +4,7 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/settings/view/settings_fact_panel.dart';
 import 'package:segno/theme/theme.dart';
-import 'package:segno/update/usb/usb_update_cubit.dart';
+import 'package:segno/update/cubit/usb_update_cubit.dart';
 import 'package:segno/update/usb/usb_update_package.dart';
 
 /// Load from USB's panel on Updates (#1270 Part 8, pen 33): the packages on

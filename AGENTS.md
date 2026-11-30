@@ -237,8 +237,7 @@ Stale-issue triage is a separate procedure:
   `package:flutter/`, and a barrel does not re-export `material_ui`. A cubit
   file lives in `lib/<feature>/cubit/`. The audio repositories re-export
   `segno_engine` types; `segno_engine` and `fx_catalogue` import Flutter;
-  `routing_graph` re-exports `material_ui`; cubits already sit outside
-  `cubit/` under `lib/wifi/`, `lib/appliance/`, and `lib/update/usb/`; views
+  `routing_graph` re-exports `material_ui`; views
   under `lib/appliance/`, `lib/settings/`, and `lib/update/` call repositories
   outside `BlocProvider.create`. `daw_export` and `operation_guards` are the
   clean support packages. `lib/audio_setup/`, `lib/storage/`, and `lib/pedal/`

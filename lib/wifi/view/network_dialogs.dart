@@ -7,7 +7,7 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_frame.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/theme/theme.dart';
-import 'package:segno/wifi/wifi_cubit.dart';
+import 'package:segno/wifi/cubit/wifi_cubit.dart';
 
 /// A Network page dialog on the pen canvas: a card-toned panel [width] wide,
 /// centred on the 1920 x 1080 page and scaled with it, so the appliance draws

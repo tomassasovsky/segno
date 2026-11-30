@@ -7,7 +7,7 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/settings/view/settings_fact_panel.dart';
 import 'package:segno/settings/view/updates_usb_panel.dart';
 import 'package:segno/theme/theme.dart';
-import 'package:segno/update/usb/usb_update_cubit.dart';
+import 'package:segno/update/cubit/usb_update_cubit.dart';
 import 'package:segno/update/usb/usb_update_package.dart';
 import 'package:update_repository/update_repository.dart';
 

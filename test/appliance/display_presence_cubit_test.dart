@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:brightness_client/brightness_client.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:segno/appliance/display_presence_cubit.dart';
+import 'package:segno/appliance/cubit/display_presence_cubit.dart';
 import 'package:segno/appliance/display_role.dart';
 
 class _Outputs implements DisplayOutputs {
