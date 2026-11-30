@@ -56,7 +56,7 @@ Map<LooperMode, ({String label, String sub})> looperModeLabels(
 /// chooser on the way through and leave it open when the confirm was declined
 /// or the change was refused.
 ///
-/// Needs [RecordOptionsCubit] and [LooperRepository] on [context].
+/// Needs [RecordOptionsCubit] on [context].
 Future<bool> requestLooperModeChange(
   BuildContext context, {
   required LooperMode current,
@@ -65,14 +65,13 @@ Future<bool> requestLooperModeChange(
   if (next == current) return false;
   final l10n = context.l10n;
   final record = context.read<RecordOptionsCubit>();
-  final repository = context.read<LooperRepository>();
-  var gate = repository.looperModeGate(next);
+  var gate = record.looperModeGate(next);
   if (gate == LooperModeGate.playing) {
     final confirmed = await showLooperModeStopDialog(context, next: next);
     if (!confirmed || !context.mounted) return false;
     // Asked again: a pedal may have armed a take while the dialog was up,
     // and a refusal then must be named, not swallowed.
-    gate = repository.looperModeGate(next);
+    gate = record.looperModeGate(next);
   }
   if (looperModeRefusal(l10n, gate) != null) {
     _showRefusal(context, gate);

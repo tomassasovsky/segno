@@ -711,6 +711,21 @@ class FxCubit({
     }
   }
 
+  /// How much processing is left ([LooperRepository.fxRoomNs]).
+  // ignore: prefer_void_public_cubit_methods
+  int get roomNs => _repository.fxRoomNs;
+
+  /// What adding entries to [chain] at [address] would cost
+  /// ([LooperRepository.fxGrowthNs]).
+  // ignore: prefer_void_public_cubit_methods
+  int Function(List<TrackEffect>) growthCost(
+    FxAddress address,
+    List<TrackEffect> chain,
+  ) =>
+      (added) => _repository.fxGrowthNs({
+        address: [...chain, ...added],
+      });
+
   /// Moves to [kind], landing on the source that kind was left on.
   void showKind(FxDestinationKind kind) {
     if (state.kind == kind) return;

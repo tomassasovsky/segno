@@ -7,6 +7,7 @@ import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/bloc/looper_bloc.dart';
+import 'package:segno/looper/cubit/foot_mixer_monitors_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/foot_pedal_rows.dart';
@@ -24,12 +25,21 @@ class FootMixerView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final repository = context.read<LooperRepository>();
-    return StreamBuilder<int>(
-      stream: repository.monitorChanges,
-      builder: (context, _) =>
-          _FootMixerContent(monitors: repository.allMonitors()),
+    return BlocProvider(
+      create: (context) =>
+          FootMixerMonitorsCubit(repository: context.read<LooperRepository>()),
+      child: const _FootMixerLive(),
     );
+  }
+}
+
+class _FootMixerLive extends StatelessWidget {
+  const new();
+
+  @override
+  Widget build(BuildContext context) {
+    final monitors = context.watch<FootMixerMonitorsCubit>().state;
+    return _FootMixerContent(monitors: monitors);
   }
 }
 

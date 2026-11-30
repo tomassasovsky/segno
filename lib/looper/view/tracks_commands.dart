@@ -12,6 +12,7 @@ import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/bloc/looper_bloc.dart';
+import 'package:segno/looper/cubit/looper_reads_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/shortcuts_help_sheet.dart';
 import 'package:segno/notices/notices.dart';
@@ -136,17 +137,18 @@ class TracksCommands {
   /// Announces the state an FX-chain toggle on [channel] lands in.
   ///
   /// Reads the repository's remembered intent — the SAME value
-  /// `LooperTrackChainToggled`'s handler negates — rather than the polled
-  /// `LooperState` the widgets render from. Those two disagree for a poll
-  /// after any other surface flips the same chain, and naming the flip from
-  /// the stale one would announce the opposite of what the bloc then does.
+  /// `LooperTrackChainToggled`'s handler negates — through [LooperReadsCubit],
+  /// rather than the polled `LooperState` the widgets render from. Those two
+  /// disagree for a poll after any other surface flips the same chain, and
+  /// naming the flip from the stale one would announce the opposite of what
+  /// the bloc then does.
   ///
   /// Call BEFORE dispatching: the event is queued, so this reads the
   /// pre-flip value either way, and announcing its negation is the landing
   /// state. Shared by the number keys and the track tiles so the two cannot
   /// drift.
   void announceFxChainToggle(int channel) {
-    final enabled = context.read<LooperRepository>().trackChainEnabled(channel);
+    final enabled = context.read<LooperReadsCubit>().trackChainEnabled(channel);
     _announce(
       enabled
           ? context.l10n.a11yTrackFxChainOff

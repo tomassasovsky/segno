@@ -194,6 +194,10 @@ class RecordSettings implements RecordLengthControl {
     ),
   );
 
+  /// What switching to [mode] would do right now.
+  LooperModeGate looperModeGate(LooperMode mode) =>
+      _repository.looperModeGate(mode);
+
   /// Entering Multi retires the held track presets to their Released values.
   @override
   Future<RecordLengthOutcome> setLooperMode(LooperMode mode) async => _convert(

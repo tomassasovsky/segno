@@ -404,6 +404,7 @@ class _FxViewState extends State<FxView> {
     if (rack == null) return;
     final chain = group.chain;
     final presets = context.read<FxPresetsCubit>();
+    final fx = context.read<FxCubit>();
     final choice = await Navigator.push<FxLibraryChoice>(
       context,
       MaterialPageRoute(
@@ -417,8 +418,8 @@ class _FxViewState extends State<FxView> {
             catalogue: widget.catalogue ?? FxCatalogue.empty,
             destinationLabel: rack.name,
             freeSlots: kTrackEffectMax - chain.length,
-            roomNs: context.read<LooperRepository>().fxRoomNs,
-            costOf: _costOf(context, address, _entriesOf(context, address)),
+            roomNs: fx.roomNs,
+            costOf: fx.growthCost(address, _entriesOf(context, address)),
           ),
         ),
       ),
@@ -557,19 +558,6 @@ class _FxViewState extends State<FxView> {
         ),
       );
 
-  /// What adding entries to [chain], the chain at [address], would cost
-  /// ([LooperRepository.fxGrowthNs]).
-  static int Function(List<TrackEffect>) _costOf(
-    BuildContext context,
-    FxAddress address,
-    List<TrackEffect> chain,
-  ) {
-    final repository = context.read<LooperRepository>();
-    return (added) => repository.fxGrowthNs({
-      address: [...chain, ...added],
-    });
-  }
-
   static bool _committed(FxEditResult result) =>
       result.status == FxEditStatus.applied ||
       result.status == FxEditStatus.unsaved;
@@ -652,8 +640,8 @@ class _FxViewState extends State<FxView> {
             catalogue: widget.catalogue ?? FxCatalogue.empty,
             destinationLabel: _destinationLabel(destination),
             freeSlots: kTrackEffectMax - entries.length,
-            roomNs: context.read<LooperRepository>().fxRoomNs,
-            costOf: _costOf(context, address, entries),
+            roomNs: selection.roomNs,
+            costOf: selection.growthCost(address, entries),
           ),
         ),
       ),
