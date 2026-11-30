@@ -2633,20 +2633,14 @@ void main() {
           ..store.failFx = true
           ..midiValue(127);
         expect(engine.taps, 1);
-        expect(
-          seen,
-          [
-            ExternalFeedback(
-              actions: const [
-                ExternalActionResult(
-                  CommandAction(ControlCommand.tapTempo),
-                  [],
-                ),
-              ],
-              values: {_param: 1},
-            ),
-          ],
-        );
+        expect(seen, [
+          ExternalFeedback(
+            actions: const [
+              ExternalActionResult(CommandAction(ControlCommand.tapTempo), []),
+            ],
+            values: {_param: 1},
+          ),
+        ]);
       },
     );
 
