@@ -74,7 +74,9 @@ class NoticeBar extends StatelessWidget {
 ///
 /// - A passing message: its icon, the sentence, its one action, and a line
 ///   on the bar's bottom edge, exactly as wide as the message, that shrinks
-///   to its centre as the time runs out.
+///   to its centre as the time runs out. A brief confirmation's line is
+///   [NoticeTheme.confirmationLineWidth], centred on the message, and the
+///   value keeps one slot so a shorter reading does not move the title.
 /// - A must-act message: the dot or icon, the sentence and the one fix,
 ///   while [NoticeBar] tints the bar. A passing message still takes the
 ///   centre for its time, then the must-act message comes back.
@@ -151,28 +153,55 @@ class _PassingMessage extends StatelessWidget {
     final notice = shown.notice;
     final colors = NoticePalette.resolve(context, notice.tone);
     final theme = context.noticeTheme;
-    return Stack(
-      alignment: Alignment.center,
-      children: [
-        _MessageRow(
-          notice: notice,
-          lead: noticeIcon(notice) == null
-              ? null
-              : _Icon(notice: notice, color: colors.mark),
-          channel: channel,
-        ),
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: 0,
-          height: theme.timeLineThickness,
-          child: _TimeLeft(
-            key: ValueKey(shown.serial),
-            shown: shown,
-            color: colors.line,
+    final row = _MessageRow(
+      notice: notice,
+      lead: noticeIcon(notice) == null
+          ? null
+          : _Icon(notice: notice, color: colors.mark),
+      channel: channel,
+    );
+    final timeLeft = _TimeLeft(
+      key: ValueKey(shown.serial),
+      shown: shown,
+      color: colors.line,
+    );
+    if (!notice.brief) {
+      return Stack(
+        alignment: Alignment.center,
+        children: [
+          row,
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: theme.timeLineThickness,
+            child: timeLeft,
           ),
-        ),
-      ],
+        ],
+      );
+    }
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final room = constraints.maxWidth;
+        final lineWidth = room < theme.confirmationLineWidth
+            ? room
+            : theme.confirmationLineWidth;
+        return Stack(
+          alignment: Alignment.center,
+          children: [
+            SizedBox(
+              width: lineWidth,
+              child: Center(child: row),
+            ),
+            Positioned(
+              bottom: 0,
+              width: lineWidth,
+              height: theme.timeLineThickness,
+              child: timeLeft,
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -237,6 +266,7 @@ class _MessageRow extends StatelessWidget {
     final title = notice.title(l10n);
     final body = notice.body?.call(l10n);
     final titleStyle = theme.barTitle.copyWith(color: surface.textPrimary);
+    final bodyStyle = theme.barBody.copyWith(color: surface.textSecondary);
     // The buttons take at most half of the room: in a bar too narrow for
     // that (a small desktop window) the message keeps its words and drops
     // the buttons, the put-off one first. A button is never the only way.
@@ -273,9 +303,10 @@ class _MessageRow extends StatelessWidget {
                   title: title,
                   titleStyle: titleStyle,
                   body: body,
-                  bodyStyle: theme.barBody.copyWith(
-                    color: surface.textSecondary,
-                  ),
+                  bodyStyle: bodyStyle,
+                  bodyMinWidth: notice.brief && body != null
+                      ? noticeValueSlotWidth(context, bodyStyle)
+                      : null,
                   source: trackName,
                   sourceStyle: theme.barTitle.copyWith(
                     color: surface.textSecondary,
@@ -395,7 +426,8 @@ class _ActionButton extends StatelessWidget {
 
 /// The time-left line: as wide as the message when it appears, shrinking to
 /// its centre at a steady rate until the message goes. A brief confirmation
-/// holds that full width until its value has settled.
+/// is [NoticeTheme.confirmationLineWidth] wide instead, and holds that width
+/// until its value has settled.
 class _TimeLeft extends StatelessWidget {
   const new({required this.shown, required this.color, super.key});
 

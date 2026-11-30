@@ -321,6 +321,11 @@ void main() {
 
     testWidgets('a brief confirmation holds its line until the value settles, '
         'and a further change holds it again', (tester) async {
+      tester.view
+        ..physicalSize = const Size(1600, 900)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
       await pumpBar(tester);
       Notice pedal(String value) => Notice(
         id: 'pedal',
@@ -329,23 +334,33 @@ void main() {
         title: (_) => 'Drums · Volume',
         body: (_) => value,
       );
-      notices.show(pedal('−6.0 dB'));
+      notices.show(pedal('−18.0 dB'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
-      final row = tester.getRect(find.byKey(const Key('notice_bar_pedal')));
+      final full = NoticeTheme.standard.confirmationLineWidth;
+      final bar = tester.getRect(find.byKey(const Key('bar')));
       var line = tester.getRect(find.byKey(const Key('notice_bar_time_left')));
-      expect(line.width, moreOrLessEquals(row.width, epsilon: 0.5));
+      var title = tester.getRect(
+        find.byKey(const Key('notice_sentence_title')),
+      );
+      expect(line.width, moreOrLessEquals(full, epsilon: 0.5));
+      expect(line.center.dx, moreOrLessEquals(bar.center.dx, epsilon: 0.5));
+      final titleLeft = title.left;
 
       await tester.pump(const Duration(milliseconds: 100));
       await tester.pump(const Duration(seconds: 1));
       line = tester.getRect(find.byKey(const Key('notice_bar_time_left')));
-      expect(line.width, moreOrLessEquals(row.width * 0.75, epsilon: 1));
+      expect(line.width, moreOrLessEquals(full * 0.75, epsilon: 1));
 
-      notices.show(pedal('−3.0 dB'));
+      notices.show(pedal('−∞'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
       line = tester.getRect(find.byKey(const Key('notice_bar_time_left')));
-      expect(line.width, moreOrLessEquals(row.width, epsilon: 0.5));
+      title = tester.getRect(find.byKey(const Key('notice_sentence_title')));
+      expect(line.width, moreOrLessEquals(full, epsilon: 0.5));
+      expect(line.center.dx, moreOrLessEquals(bar.center.dx, epsilon: 0.5));
+      expect(title.left, moreOrLessEquals(titleLeft, epsilon: 0.5));
+      expect(find.text('−∞'), findsOneWidget);
       await tester.pumpAndSettle(const Duration(seconds: 5));
     });
 
