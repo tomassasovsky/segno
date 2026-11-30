@@ -89,7 +89,12 @@ class _RecordingPerformanceRepository extends PerformanceRepository {
 /// One connected MIDI input whose CC messages a test pushes by hand.
 class _Midi extends MidiDeviceRepository {
   new(SettingsRepository settings)
-    : super(captures: null, settings: settings, pollInterval: Duration.zero);
+    : super(
+        captures: null,
+        loadSavedDevice: settings.loadMidiDevice,
+        saveSavedDevice: settings.saveMidiDevice,
+        pollInterval: Duration.zero,
+      );
 
   final inputs = StreamController<MidiInputMessage>.broadcast();
 

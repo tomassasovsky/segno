@@ -51,7 +51,12 @@ class _Store extends FakeKeyValueStore;
 
 class _Midi extends MidiDeviceRepository {
   new(SettingsRepository settings)
-    : super(captures: null, settings: settings, pollInterval: Duration.zero);
+    : super(
+        captures: null,
+        loadSavedDevice: settings.loadMidiDevice,
+        saveSavedDevice: settings.saveMidiDevice,
+        pollInterval: Duration.zero,
+      );
   final inputs = StreamController<MidiInputMessage>.broadcast();
   MidiInputSession get session => const MidiInputSession('once-test', 1);
   @override

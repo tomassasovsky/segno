@@ -124,7 +124,11 @@ void main() {
       final controllers = ControllerRepository(
         sources: [ConsoleCtrlSource(pedal)],
       );
-      final midi = MidiDeviceRepository(captures: null, settings: settings);
+      final midi = MidiDeviceRepository(
+        captures: null,
+        loadSavedDevice: settings.loadMidiDevice,
+        saveSavedDevice: settings.saveMidiDevice,
+      );
       sessions = SessionRepository(
         guards: GuardRegistry(),
         engine: engine,

@@ -43,6 +43,9 @@ dependencies:
     path: packages/looper_repository
   lucide_icons_flutter: ^4.0.1
   material_ui: ^1.11.1
+  # `run_segno.dart` constructs the client and passes it to the repository.
+  midi_client:
+    path: packages/midi_client
   midi_device_repository:
     path: packages/midi_device_repository
   operation_guards:
@@ -89,8 +92,6 @@ dev_dependencies:
     sdk: flutter
   integration_test:
     sdk: flutter
-  midi_client:
-    path: packages/midi_client
   mocktail: ^1.0.5
   path: ^1.9.1
   segno_engine:

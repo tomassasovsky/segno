@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:controller_repository/controller_repository.dart';
+import 'package:controller_source/controller_source.dart';
 import 'package:midi_client/src/midi_controller_source.dart';
 import 'package:midi_client/src/midi_device.dart';
 

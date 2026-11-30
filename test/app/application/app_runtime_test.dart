@@ -120,7 +120,11 @@ void main() {
     store = _ReadGateStore();
     settings = SettingsRepository(store: store);
     final controllers = ControllerRepository(sources: const []);
-    final midi = MidiDeviceRepository(captures: null, settings: settings);
+    final midi = MidiDeviceRepository(
+      captures: null,
+      loadSavedDevice: settings.loadMidiDevice,
+      saveSavedDevice: settings.saveMidiDevice,
+    );
     link = FakePedalLink();
     final pedal = PedalRepository(link);
     link.hello();

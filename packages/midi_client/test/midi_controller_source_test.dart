@@ -1,6 +1,5 @@
 import 'dart:ffi';
 
-import 'package:controller_repository/controller_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:midi_client/midi_client.dart';
 

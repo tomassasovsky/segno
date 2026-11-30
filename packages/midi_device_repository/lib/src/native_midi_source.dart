@@ -12,13 +12,16 @@ import 'package:midi_client/midi_client.dart';
 /// so this probes once and returns `null` rather than aborting launch — the
 /// looper stays fully usable without MIDI and the page shows its empty state.
 ///
+/// [client] builds the native handle for one capture. The caller constructs
+/// it; this file does not allocate a [MidiClient].
+///
 /// [onFailure] reports a probe that threw. The app wires that to its error
 /// handler. This package does not.
 MidiControllerSource Function()? nativeMidiCaptures({
-  MidiControllerSource Function()? factory,
+  required MidiClient Function() client,
   void Function(Object error, StackTrace stackTrace)? onFailure,
 }) {
-  final create = factory ?? MidiControllerSource.new;
+  MidiControllerSource create() => MidiControllerSource(client: client());
   try {
     unawaited(create().dispose());
     return create;

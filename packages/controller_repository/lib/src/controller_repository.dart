@@ -1,8 +1,7 @@
 import 'dart:async';
 
 import 'package:controller_repository/src/controller_binding_event.dart';
-import 'package:controller_repository/src/controller_input.dart';
-import 'package:controller_repository/src/controller_source.dart';
+import 'package:controller_source/controller_source.dart';
 
 /// Owns controller sources and forwards exact console events to ControlCubit.
 /// Musical MIDI mappings read every captured device's raw stream from the MIDI

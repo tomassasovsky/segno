@@ -37,6 +37,7 @@ session_repository    flutter 89
 looper_repository     flutter 95
 performance_repository flutter 99
 controller_repository flutter 82
+controller_source         dart    100
 spawn_process         dart    88
 daw_export            dart    100
 usb_storage_client    dart    100

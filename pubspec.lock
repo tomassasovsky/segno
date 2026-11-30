@@ -165,6 +165,13 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  controller_source:
+    dependency: transitive
+    description:
+      path: "packages/controller_source"
+      relative: true
+    source: path
+    version: "0.1.0"
   convert:
     dependency: transitive
     description:
@@ -555,7 +562,7 @@ packages:
     source: hosted
     version: "1.19.0"
   midi_client:
-    dependency: "direct dev"
+    dependency: "direct main"
     description:
       path: "packages/midi_client"
       relative: true
