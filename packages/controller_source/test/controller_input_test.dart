@@ -103,7 +103,7 @@ void main() {
       expect(input.channelTrigger.midiChannel, 2);
       expect(input.toString(), 'RawControllerInput(midiNote#60@2 = 0)');
       expect(
-        RawControllerInput(
+        const RawControllerInput(
           kind: ControllerSourceKind.midiNote,
           id: 60,
           value: 0,
@@ -119,19 +119,19 @@ void main() {
         ),
       );
       expect(
-        MidiInputMessage(session, input, timestampMicros: 5),
-        MidiInputMessage(
-          const MidiInputSession('dev', 3),
+        const MidiInputMessage(session, input, timestampMicros: 5),
+        const MidiInputMessage(
+          MidiInputSession('dev', 3),
           input,
           timestampMicros: 5,
         ),
       );
       expect(
-        MidiInputMessage(session, input),
-        isNot(MidiInputMessage(session, input, timestampMicros: 5)),
+        const MidiInputMessage(session, input),
+        isNot(const MidiInputMessage(session, input, timestampMicros: 5)),
       );
       expect(
-        MidiInputSession('dev', 3),
+        const MidiInputSession('dev', 3),
         isNot(const MidiInputSession('other', 3)),
       );
       const unavailable = ControllerSourceUnavailable(
