@@ -362,7 +362,7 @@ without the app, watch the hellos arrive:
 
 ```sh
 stty -F /dev/ttyAMA3 115200 raw -echo
-od -An -tx1 -w7 -v /dev/ttyAMA3    # a5 03 03 0c 02 07 09 (HELLO, protocol 12, fw 2.7), once a second
+od -An -tx1 -w7 -v /dev/ttyAMA3    # a5 03 03 0c 02 08 06 (HELLO, protocol 12, fw 2.8), once a second
 ```
 
 ## Bring-up record
