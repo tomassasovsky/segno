@@ -134,8 +134,24 @@ void main() {
       expect(client.reconnectsHeld, isFalse);
     });
 
-    test('changing the key of a network never saved is sent anyway', () async {
-      await FakeWifiClient().changePassword('Cafe Free', 'whatever1');
+    test('changing the key of a network never saved is refused', () async {
+      await expectLater(
+        FakeWifiClient().changePassword('Cafe Free', 'whatever1'),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            'segno-wifi-ctl: no saved network named Cafe Free',
+          ),
+        ),
+      );
+    });
+
+    test('changing the key of a saved network is accepted', () async {
+      final client = FakeWifiClient();
+      final ssid = (await client.status()).ssid;
+
+      await client.changePassword(ssid, 'whatever1');
     });
 
     test('delays are real, so a spinner has time to be seen', () async {

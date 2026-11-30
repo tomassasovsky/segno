@@ -163,6 +163,9 @@ class FakeWifiClient implements WifiClient {
   @override
   Future<void> changePassword(String ssid, String psk) async {
     await Future<void>.delayed(_actionDelay);
+    if (!_autoConnect.containsKey(ssid)) {
+      throw StateError('segno-wifi-ctl: no saved network named $ssid');
+    }
   }
 
   @override
