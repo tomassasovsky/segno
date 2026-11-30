@@ -11,6 +11,7 @@ import 'package:segno/looper/bloc/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/loop_count_words.dart';
+import 'package:segno/looper/view/looper_meter_state.dart';
 import 'package:segno/looper/view/rename_track_dialog.dart';
 import 'package:segno/looper/view/slot_row.dart';
 import 'package:segno/looper/view/track_capture_count.dart';
@@ -232,7 +233,7 @@ class TrackColumn extends StatelessWidget {
     // track's meter state (muted included): the meter's gradient from
     // LooperTheme.stageMeterGradients (SEG-114), the progress bar's solid
     // colour from LooperTheme.meterColor.
-    final meterState = LooperMeterState.of(track.state, muted: track.muted);
+    final meterState = looperMeterStateOf(track.state, muted: track.muted);
     final barColor = looper.meterColor(meterState, mode: mode);
     final meterGradient = looper.stageMeterGradient(meterState);
     // The meter shows what the track captures while it records, and what it

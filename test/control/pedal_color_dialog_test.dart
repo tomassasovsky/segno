@@ -15,8 +15,9 @@ import 'package:segno/theme/theme.dart';
 /// exact in both directions: opening Edit on a colour and pressing Save
 /// without touching a slider must give back the colour it opened on.
 void main() {
-  PedalColor roundTrip(PedalColor color) =>
-      pedalColorFromHsv(HSVColor.fromColor(color.display));
+  PedalColor roundTrip(PedalColor color) => pedalColorFromHsv(
+    HSVColor.fromColor(pedalColorDisplay(color.r, color.g, color.b)),
+  );
 
   test('every default LED colour survives the editor untouched', () {
     for (final entry in [

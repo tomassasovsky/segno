@@ -11,6 +11,7 @@ import 'package:segno/looper/model/capture_count.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/live_playhead.dart';
 import 'package:segno/looper/view/loop_count_words.dart';
+import 'package:segno/looper/view/looper_meter_state.dart';
 import 'package:segno/looper/view/slot_row.dart';
 import 'package:segno/looper/view/track_capture_count.dart';
 import 'package:segno/looper/view/track_column.dart'
@@ -68,7 +69,7 @@ class WaveTrackRow extends StatelessWidget {
     final looper = Theme.of(context).extension<LooperTheme>()!;
     final surface = context.surface;
     final bloc = context.read<LooperBloc>();
-    final meterState = LooperMeterState.of(track.state, muted: track.muted);
+    final meterState = looperMeterStateOf(track.state, muted: track.muted);
     final stateWord = switch (meterState) {
       LooperMeterState.empty => l10n.trackStateEmpty,
       LooperMeterState.recording => l10n.trackStateRecording,

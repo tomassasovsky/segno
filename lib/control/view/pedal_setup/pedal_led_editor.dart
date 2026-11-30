@@ -137,7 +137,7 @@ class PedalColorField extends StatelessWidget {
                           width: _dot,
                           height: _dot,
                           decoration: BoxDecoration(
-                            color: color.display,
+                            color: pedalColorDisplay(color.r, color.g, color.b),
                             shape: BoxShape.circle,
                             border: Border.all(color: surface.borderSubtle),
                           ),
