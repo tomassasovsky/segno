@@ -1722,9 +1722,7 @@ void main() {
       testWidgets('draws the input in the record colour while recording', (
         tester,
       ) async {
-        setLevels(
-          const MeterLevels(tracks: [TrackLevels(input: 0.5)]),
-        );
+        setLevels(const MeterLevels(tracks: [TrackLevels(input: 0.5)]));
         await pumpState(tester, TrackState.recording);
         final bar = tester.widget<PeakMeterBar>(find.byType(PeakMeterBar));
         expect(bar.peak, closeTo(0.5, 0.01));
