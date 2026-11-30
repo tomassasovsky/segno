@@ -114,9 +114,10 @@ typedef enum le_track_state {
  * when a defining loop finalizes with sync on and the source was NONE (a set
  * tempo is never re-derived); EXTERNAL is reserved for the Phase E MIDI-clock
  * follower (#1228): written once per beat while an external clock source is
- * selected and the tempo is not locked. A DERIVED tempo survives clearing the loop that
- * produced it (the "dead tempo" lesson): only an explicit reset returns the
- * source to NONE. */
+ * selected and the tempo is not locked. A DERIVED tempo goes with the loop
+ * that produced it (SEG-117): when every track is empty again the source
+ * returns to NONE, and an undo of that clear brings it back. A MANUAL or
+ * TAPPED tempo survives the clear (D6). */
 typedef enum le_tempo_source {
   LE_TEMPO_SOURCE_NONE = 0,     /* no tempo set; tempo_bpm reads 0 */
   LE_TEMPO_SOURCE_MANUAL = 1,   /* LE_CMD_SET_TEMPO */
@@ -4697,7 +4698,11 @@ LE_EXPORT int32_t le_engine_import_anchor(le_engine* engine, int32_t channel,
  * change audio length. Requires base_frames > 0 and loop_beats in
  * 0..INT32_MAX/15, and every staged track a whole multiple of base_frames
  * or exactly base/2 or base/4 (LE_ERR_INVALID otherwise, before anything is
- * posted). Posts one command; returns LE_OK or an le_result error.
+ * posted). Free and Song have no shared loop (SEG-108): there the commit
+ * takes base_frames 0 and loop_beats 0 (LE_ERR_INVALID for any other pair),
+ * leaves the master dormant and parks every imported track STOPPED on its
+ * own clock at its own length, one lap, without span or anchor. Posts one
+ * command; returns LE_OK or an le_result error.
  */
 LE_EXPORT int32_t le_engine_commit_session(le_engine* engine,
                                            int32_t base_frames,

@@ -59,7 +59,6 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-90 | The app's audio callback runs late on screen changes and take starts: it waits on memory (Ed's Racks overflow the caches). Parts 1-4 and 6 merged (#1925, #1926, #1932, #1933, #1935); part 5 in review (Mesa keeps a page transition's render target, made at startup). Steady playback and take starts are clean on the console; the rare xruns were the bench's own reads of the app's memory | in-review | needs-plan-approval | `claude/cb-overhead-1914-p5` |
 | SEG-48 | Effects budget from the app's measured headroom: 10-minute untraced in-app ladder at 48 kHz / 32 (build 279); track job 200 → 300 ns, chains on the callback charged 2.5× (`kFxSerialFactor`); 4 inputs + 7 tracks or + 1 output rack fit | in-review | agent-merges | `claude/fx-headroom-1724-p3` |
 | SEG-22 | Effects on more than one core: plan merged (#1517); part 1 merged (#1521); effects that do not fit switch off at record and when the rig comes up (owner's R1, R2) in review; part 2 (track and lane chains) is #1729 | build | needs-plan-approval | `claude/fx-multicore-1515-p1b` |
-| SEG-107 | Save As failed with Out of Memory: the mixdown asked for the LCM of two Song-mode tracks (24.7 GB); it now spans the longest lane past 600 s, and the save refuses a length no loop can hold | in-review | needs-hardware | `claude/save-oom-SEG-107` |
 | SEG-63 | Console WiFi against an ASUS RT-AX89X with 802.11ax on: firmware already matches Pi OS; brcmfmac options aligned with Pi OS and a troubleshooting note; failure not reproduced, issue stays open until it recurs | in-review | agent-merges | `claude/wifi-firmware-1816` |
 | SEG-116 | External pedal confirmations hold their countdown until the value settles, then run for four seconds on a fixed 480 px line; the multi-target card sits higher (Penpot writeback of the lift is owed; snapshot segno-design#38) | in-review | needs-hardware | `claude/pedal-actions-SEG-116` |
 
@@ -71,9 +70,56 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
   countdown on every change, so the bar never read as time running out. A
   brief confirmation now holds its bar full until the value has been still
   for 500 ms, then counts down for four seconds. Another change during that
-  countdown holds the bar full again.
+  countdown holds the bar full again. The line is 480 px, centred on the
+  message, and the value keeps a slot so a shorter reading does not move
+  the title.
 - The multi-target card sits 184 px above the bottom of the stage, clear of
   the footer. That lift is not in the Penpot file yet.
+
+## November 2026 A cleared rig forgets the tempo its first take derived (SEG-117)
+
+- On the console (build 298), a free first take derived a tempo, and
+  clearing every track kept it. Each later first take then followed that
+  tempo, so the beat analysis (#1936) never ran again until Clear tempo was
+  pressed: it only analyses a take recorded with no tempo.
+- The engine's all-empty reset (`handle_clear` and the drop path) now
+  returns a DERIVED tempo to none (`le_forget_derived_tempo`), so the next
+  free take derives its own tempo and is analysed. A manual or tapped tempo
+  survives, as before.
+- The cleared value is kept in `cleared_bpm`. An undo of the clear
+  (`le_restore_track_clock`) puts it back with its source, unless a tempo
+  was set since; any new tempo reference (`le_tempo_latch`) forgets it.
+- A count-in on a first take after a clear now needs a tempo set after the
+  clear; the derived one no longer carries over.
+- D6 in `docs/plan/2026-07-22-feat-tempo-aware-looper-modes-plan.md` is
+  revised to match. The Clear All tempo-reset offer it described was never
+  built, and is no longer needed.
+
+## November 2026 A saved Free or Song session opens (SEG-108)
+
+- On the console (build 295), opening a Song-mode session with two tracks
+  of different lengths failed, and the failed Open left audio stopped
+  until `segno.service` restarted. A session with tracks saved in Free or
+  Song had never opened: the engine's session commit only knew a shared
+  loop. "New session 5" saved no base, so its takes were never committed
+  ("session import commit was refused"); "t" kept the tempo pair from
+  before its switch into Song, so the recall asked for a shared loop of
+  453,792 frames, which Song refuses ("failed to commit the session:
+  invalid").
+- `le_engine_commit_session` takes base 0 and no grid in Free and Song and
+  parks each imported take stopped on its own clock at its own length (one
+  lap, no span, lap 0); the master stays dormant. A base or a grid is
+  still refused there. A Free or Song rig keeps each take's own length, so
+  a recorded pair left from another mode is not applied.
+- `SessionCubit._applyRig` logs the apply's own error and stack
+  (`session: apply failed`) before the mix rollback, and a boot failure's
+  (`session: boot failed`). After a failed apply rolls back, audio comes
+  back on the emptied rig with a warm start on the last config, as at
+  boot; a refused start leaves the stage's "Audio engine stopped" notice.
+- `packages/looper_repository/test/song_session_native_test.dart` opens
+  both bundles' shapes on the native engine; both console bundles also
+  opened through `SessionRepository.open` in a local check. On the console
+  (build 296), both sessions opened and audio stayed up.
 
 ## November 2026 A save of loops with unrelated lengths no longer runs out of memory (SEG-107)
 

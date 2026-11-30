@@ -6352,11 +6352,10 @@ static void test_loop_derives_tempo_from_none(void) {
 
 static void test_derive_only_from_none(void) {
   printf("test_derive_only_from_none\n");
-  /* D7's dead-tempo rule end to end: a derived tempo survives clear-all, and
-   * the NEXT defining loop rounds to the surviving grid instead of
-   * re-deriving. The 3000-frame second loop would re-derive to 80 bpm (the
-   * tie-break test above) — instead it must keep 120 and round to 2 bars
-   * (3000 / 2000 frames-per-bar = 1.5 -> 2). */
+  /* SEG-117: a derived tempo goes with its loop. Clear-all leaves no tempo,
+   * so the NEXT defining loop derives its own: the 3000-frame second loop
+   * reads 80 bpm in 1 bar (the tie-break test above), where the old dead
+   * tempo would have kept 120 and rounded it to 2 bars. */
   le_engine* e = tg_make_engine(1000);
   le_snapshot s;
 
@@ -6366,15 +6365,69 @@ static void test_derive_only_from_none(void) {
   le_engine_get_snapshot(e, &s);
   CHECK(s.master_length_frames == 0);
   CHECK(s.loop_bars == 0); /* the grid died with its loop... */
-  CHECK(fabsf(s.tempo_bpm - 120.0f) < 0.01f); /* ...the tempo did not */
-  CHECK(s.tempo_source == LE_TEMPO_SOURCE_DERIVED);
+  CHECK(s.tempo_bpm == 0.0f); /* ...and so did the tempo it derived */
+  CHECK(s.tempo_source == LE_TEMPO_SOURCE_NONE);
 
   tg_record_defining_loop(e, 3000);
   le_engine_get_snapshot(e, &s);
   CHECK(s.master_length_frames == 3000);
-  CHECK(fabsf(s.tempo_bpm - 120.0f) < 0.01f); /* never re-derived */
+  CHECK(fabsf(s.tempo_bpm - 80.0f) < 0.01f); /* derived afresh */
   CHECK(s.tempo_source == LE_TEMPO_SOURCE_DERIVED);
-  CHECK(s.loop_bars == 2);
+  CHECK(s.loop_bars == 1);
+
+  le_engine_destroy(e);
+}
+
+static void test_tapped_tempo_survives_clear(void) {
+  printf("test_tapped_tempo_survives_clear\n");
+  /* SEG-117 keeps D6 for a tempo the player set: a tapped tempo survives
+   * clear-all, as a manual one does (test_tempo_lock_with_content). */
+  le_engine* e = tg_make_engine(1000);
+  le_snapshot s;
+
+  le_engine_tap_tempo(e);
+  tg_advance(e, 500);
+  le_engine_tap_tempo(e); /* 500 frames at sr 1000: 120 bpm */
+  tg_advance(e, 1);
+  le_engine_get_snapshot(e, &s);
+  CHECK(fabsf(s.tempo_bpm - 120.0f) < 0.5f);
+  CHECK(s.tempo_source == LE_TEMPO_SOURCE_TAPPED);
+  const float tapped = s.tempo_bpm;
+
+  tg_record_defining_loop(e, 4000);
+  le_engine_clear(e, 0);
+  tg_advance(e, 1);
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.master_length_frames == 0);
+  CHECK(s.tempo_bpm == tapped);
+  CHECK(s.tempo_source == LE_TEMPO_SOURCE_TAPPED);
+
+  le_engine_destroy(e);
+}
+
+static void test_count_in_keeps_derived_tempo_through_clear(void) {
+  printf("test_count_in_keeps_derived_tempo_through_clear\n");
+  /* SEG-117 review: a count-in has committed to the tempo it counts. A clear
+   * that empties the rig while it runs keeps a derived tempo, so the take
+   * it starts records at the tempo the player heard. */
+  le_engine* e = tg_make_engine_cap(1000, 100000);
+  le_snapshot s;
+
+  tg_record_defining_loop(e, 4000); /* derives 120, 2 bars */
+  le_engine_stop_track(e, 0);
+  CHECK(record_start_count(e, 1) == LE_OK);
+  tg_advance(e, 1);
+  le_engine_record(e, 1);
+  tg_advance(e, 1);
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.counting_in == 1);
+
+  le_engine_clear(e, 0);
+  tg_advance(e, 1);
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.tracks[0].state == LE_TRACK_EMPTY);
+  CHECK(fabsf(s.tempo_bpm - 120.0f) < 0.01f);
+  CHECK(s.tempo_source == LE_TEMPO_SOURCE_DERIVED);
 
   le_engine_destroy(e);
 }
@@ -6912,6 +6965,49 @@ static void test_analysis_skips_set_tempo(void) {
   CHECK(s.tempo_settling == 0);
   CHECK(s.tempo_source == LE_TEMPO_SOURCE_MANUAL);
   CHECK(fabsf(s.tempo_bpm - 105.0f) < 0.01f);
+
+  free(x);
+  le_engine_destroy(e);
+}
+
+/* SEG-117: a take after a clear-all is analysed too. The first take's
+ * derived tempo goes with the clear, so a second free take at another tempo
+ * derives its own; a surviving 70 would have read it as 3 bars at 70. */
+static void test_analysis_after_clear(void) {
+  printf("test_analysis_after_clear\n");
+  const int sr = 48000;
+  le_engine* e = tg_make_engine_cap(sr, sr * 20);
+  float zero[512] = {0}, out[512];
+  le_snapshot s;
+  int len = 0;
+  float* x = ana_clicks(sr, 70.0, 2, &len);
+  le_engine_record(e, 0);
+  ana_feed(e, x, len);
+  le_engine_record(e, 0);
+  le_engine_process(e, out, zero, (uint32_t)(sr / 100));
+  CHECK(ana_wait_settled(e, 2000));
+  le_engine_get_snapshot(e, &s);
+  CHECK(fabsf(s.tempo_bpm - 70.0f) < 0.1f);
+  CHECK(s.tempo_source == LE_TEMPO_SOURCE_DERIVED);
+  free(x);
+
+  CHECK(le_engine_clear(e, 0) == LE_OK);
+  le_engine_process(e, out, zero, 64);
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.tempo_source == LE_TEMPO_SOURCE_NONE);
+
+  x = ana_clicks(sr, 95.0, 4, &len);
+  le_engine_record(e, 0);
+  ana_feed(e, x, len);
+  le_engine_record(e, 0);
+  le_engine_process(e, out, zero, (uint32_t)(sr / 100));
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.tempo_settling == 1); /* analysed */
+  CHECK(ana_wait_settled(e, 2000));
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.loop_bars == 4);
+  CHECK(fabsf(s.tempo_bpm - 95.0f) < 0.1f);
+  CHECK(s.tempo_source == LE_TEMPO_SOURCE_DERIVED);
 
   free(x);
   le_engine_destroy(e);
@@ -7648,14 +7744,16 @@ static void test_clear_undo_restores_grid(void) {
   le_engine_get_snapshot(e, &s);
   CHECK(s.master_length_frames == 0);
   CHECK(s.loop_bars == 0);
-  CHECK(fabsf(s.tempo_bpm - 120.0f) < 0.01f); /* dead tempo survives */
+  CHECK(s.tempo_bpm == 0.0f); /* the derived tempo went with it (SEG-117) */
+  CHECK(s.tempo_source == LE_TEMPO_SOURCE_NONE);
 
   CHECK(le_engine_undo(e, 0) == LE_OK); /* restore the cleared take */
   tg_advance(e, 1);
   le_engine_get_snapshot(e, &s);
   CHECK(s.master_length_frames == 4000);
   CHECK(s.loop_bars == 2); /* the grid came back with the loop */
-  CHECK(fabsf(s.tempo_bpm - 120.0f) < 0.01f);
+  CHECK(fabsf(s.tempo_bpm - 120.0f) < 0.01f); /* and so did its tempo */
+  CHECK(s.tempo_source == LE_TEMPO_SOURCE_DERIVED);
 
   /* The restored grid is live: the beat advances again... */
   tg_advance(e, 700); /* restore reset the playhead; cross 500 -> beat 1 */
@@ -7754,7 +7852,8 @@ static void test_tap_pair_dies_with_clear(void) {
   /* Regression: a lone tap latched BEFORE the D6 lock engaged must not pair
    * with the first tap after clear-all releases it — the record+clear span
    * can land inside the valid 30..300 window and would publish a plausible-
-   * looking but meaningless TAPPED tempo over the surviving derived one. */
+   * looking but meaningless TAPPED tempo. The derived tempo itself goes with
+   * the clear (SEG-117), so a lone tap after it leaves no tempo at all. */
   le_engine* e = tg_make_engine(1000);
   le_snapshot s;
 
@@ -7771,8 +7870,8 @@ static void test_tap_pair_dies_with_clear(void) {
                            * stale pair survived the clear */
   tg_advance(e, 1);
   le_engine_get_snapshot(e, &s);
-  CHECK(fabsf(s.tempo_bpm - 300.0f) < 0.01f); /* unchanged */
-  CHECK(s.tempo_source == LE_TEMPO_SOURCE_DERIVED); /* not TAPPED */
+  CHECK(s.tempo_bpm == 0.0f); /* still none */
+  CHECK(s.tempo_source == LE_TEMPO_SOURCE_NONE); /* not TAPPED */
 
   le_engine_destroy(e);
 }
@@ -28249,7 +28348,8 @@ static void test_free_mode_dub_layer_retires_not_stuck(void) {
 static void test_free_mode_commit_session_rejected_leaves_master_dormant(void) {
   printf("test_free_mode_commit_session_rejected_leaves_master_dormant\n");
   /* Regression pin for BUG 2 (adversarial review): le_engine_commit_session
-   * used to post LE_CMD_COMMIT_SESSION unconditionally, which would set
+   * with a base (Free's own commit takes none, SEG-108) used to post
+   * LE_CMD_COMMIT_SESSION unconditionally, which would set
    * e->clock/a_master_len to a nonzero value even while a_looper_mode ==
    * FREE -- violating the invariant every other Free-mode code path in this
    * file depends on staying dormant. Covers BOTH layers of the fix: the
@@ -29467,12 +29567,11 @@ static void test_song_mode_one_capturer_handoff_finalizes_to_own_length(
 static void test_song_mode_commit_session_rejected_leaves_master_dormant(
     void) {
   printf("test_song_mode_commit_session_rejected_leaves_master_dormant\n");
-  /* NEW guard (B4): session import's single-shared-base COMMIT_SESSION is
-   * just as incompatible with Song's independent per-track lengths as it is
-   * with Free's -- le_engine_commit_session (engine_session.c) and the
-   * audio-thread handler's own defensive copy (engine_process.c) both now
-   * reject SONG, mirroring the exact two-layer guard B2b already had for
-   * FREE (adversarial-review BUG 2). */
+  /* A commit with a shared base is just as incompatible with Song's
+   * independent per-track lengths as it is with Free's: the wrapper
+   * (engine_session.c) and the audio-thread handler (engine_process.c) both
+   * refuse one in SONG, as in FREE. Song's own commit takes no base
+   * (SEG-108, test_own_clock_modes_commit_session_parks_each_take). */
   le_engine* e = sm_make_song_engine(1000);
 
   /* Layer 1: the normal wrapper rejects synchronously, before posting. */
@@ -29489,6 +29588,48 @@ static void test_song_mode_commit_session_rejected_leaves_master_dormant(
   CHECK(load_i32(&e->a_master_len) == 0);
 
   le_engine_destroy(e);
+}
+
+/* SEG-108: a saved Free or Song session commits with no base. Each take is
+ * parked STOPPED on its own clock at its own length, the master stays
+ * dormant, and Play laps each take at its own length. A base or a grid is
+ * still refused in these modes. */
+static void test_own_clock_modes_commit_session_parks_each_take(void) {
+  printf("test_own_clock_modes_commit_session_parks_each_take\n");
+  const int32_t modes[] = {LE_LOOPER_MODE_SONG, LE_LOOPER_MODE_FREE};
+  for (int m = 0; m < 2; ++m) {
+    le_engine* e = tg_make_engine(1000);
+    CHECK(le_engine_set_looper_mode(e, modes[m]) == LE_OK);
+    tg_advance(e, 1);
+    float a[144], b[313];
+    for (int i = 0; i < 144; ++i) a[i] = 0.25f;
+    for (int i = 0; i < 313; ++i) b[i] = 0.5f;
+    CHECK(le_engine_import_track(e, 0, a, 144) == LE_OK);
+    CHECK(le_engine_import_track(e, 1, b, 313) == LE_OK);
+    CHECK(le_engine_commit_session(e, 144, 0) == LE_ERR_INVALID);
+    CHECK(le_engine_commit_session(e, 0, 4) == LE_ERR_INVALID);
+    CHECK(le_engine_commit_session(e, 0, 0) == LE_OK);
+    tg_advance(e, 1);
+    le_snapshot s;
+    le_engine_get_snapshot(e, &s);
+    CHECK(s.master_length_frames == 0);
+    CHECK(e->clock.length == 0);
+    CHECK(s.tracks[0].state == LE_TRACK_STOPPED);
+    CHECK(s.tracks[0].length_frames == 144);
+    CHECK(s.tracks[1].state == LE_TRACK_STOPPED);
+    CHECK(s.tracks[1].length_frames == 313);
+    CHECK(e->tracks[0].free_clock.length == 144);
+    CHECK(e->tracks[1].free_clock.length == 313);
+    CHECK(s.primary_track == 0);
+
+    CHECK(le_engine_play(e, 1) == LE_OK);
+    tg_advance(e, 400);
+    le_engine_get_snapshot(e, &s);
+    CHECK(s.tracks[1].state == LE_TRACK_PLAYING);
+    CHECK(e->tracks[1].free_clock.position == 400 - 313);
+    CHECK(load_i32(&e->a_master_len) == 0);
+    le_engine_destroy(e);
+  }
 }
 
 static void test_song_mode_dub_layer_retires_not_stuck(void) {
@@ -36685,10 +36826,12 @@ static void test_cut_sound_stops_tracks_and_clears_tails(void) {
     CHECK(entry.cmd.arg_i == 0);
   }
 
-  /* A count-in under way is cancelled by the cut. */
-  CHECK(le_engine_set_tempo(e, 120.0f) == LE_OK);
+  /* A count-in under way is cancelled by the cut. The tempo is set after
+   * the clear: one derived from the cleared loop goes with it (SEG-117). */
   CHECK(record_start_count(e, 1) == LE_OK);
   CHECK(le_engine_clear(e, 0) == LE_OK);
+  drain(e);
+  CHECK(le_engine_set_tempo(e, 120.0f) == LE_OK);
   drain(e);
   CHECK(le_engine_record(e, 0) == LE_OK);
   process_n(e, 0.0f, 64, cap);
@@ -40641,6 +40784,8 @@ int main(void) {
   SHARD(test_sync_off_keeps_free_form);
   SHARD(test_loop_derives_tempo_from_none);
   SHARD(test_derive_only_from_none);
+  SHARD(test_tapped_tempo_survives_clear);
+  SHARD(test_count_in_keeps_derived_tempo_through_clear);
   SHARD(test_length_preset_auto_click_off_unchanged);
   SHARD(test_length_preset_auto_click_on_derives_bars_only);
   SHARD(test_length_preset_auto_click_on_no_tempo_falls_back);
@@ -40658,6 +40803,7 @@ int main(void) {
   SHARD(test_analysis_chooses_bars);
   SHARD(test_analysis_no_beat);
   SHARD(test_analysis_first_take);
+  SHARD(test_analysis_after_clear);
   SHARD(test_analysis_skips_set_tempo);
   SHARD(test_scale_loop_bars);
   SHARD(test_analysis_live_estimate);
@@ -40911,6 +41057,7 @@ int main(void) {
   SHARD(test_song_mode_independent_lengths_wraps);
   SHARD(test_song_mode_one_capturer_handoff_finalizes_to_own_length);
   SHARD(test_song_mode_commit_session_rejected_leaves_master_dormant);
+  SHARD(test_own_clock_modes_commit_session_parks_each_take);
   SHARD(test_song_mode_dub_layer_retires_not_stuck);
   SHARD(test_song_mode_clear_resets_targeted_track_only);
   SHARD(test_song_mode_undo_to_empty_resets_targeted_track_only);
