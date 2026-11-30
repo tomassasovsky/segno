@@ -26,6 +26,7 @@ class NoticeTheme extends ThemeExtension<NoticeTheme> {
     required this.barActionRadius,
     required this.dotSize,
     required this.timeLineThickness,
+    required this.confirmationLineWidth,
     required this.ruleThickness,
     required this.edgeThickness,
     required this.inlineText,
@@ -61,6 +62,10 @@ class NoticeTheme extends ThemeExtension<NoticeTheme> {
 
   /// The line on the bar's bottom edge that shows a message's time left.
   final double timeLineThickness;
+
+  /// The full width of a brief confirmation's time line. It does not follow
+  /// the message, so a new reading leaves the line the same size.
+  final double confirmationLineWidth;
 
   /// The rule under a bar that holds a must-act message.
   final double ruleThickness;
@@ -114,6 +119,7 @@ class NoticeTheme extends ThemeExtension<NoticeTheme> {
     barActionRadius: 10,
     dotSize: 10,
     timeLineThickness: 3,
+    confirmationLineWidth: 480,
     ruleThickness: 2,
     edgeThickness: 3,
     inlineText: TextStyle(
@@ -159,6 +165,7 @@ class NoticeTheme extends ThemeExtension<NoticeTheme> {
     double? barActionRadius,
     double? dotSize,
     double? timeLineThickness,
+    double? confirmationLineWidth,
     double? ruleThickness,
     double? edgeThickness,
     TextStyle? inlineText,
@@ -177,6 +184,7 @@ class NoticeTheme extends ThemeExtension<NoticeTheme> {
     barActionRadius: barActionRadius ?? this.barActionRadius,
     dotSize: dotSize ?? this.dotSize,
     timeLineThickness: timeLineThickness ?? this.timeLineThickness,
+    confirmationLineWidth: confirmationLineWidth ?? this.confirmationLineWidth,
     ruleThickness: ruleThickness ?? this.ruleThickness,
     edgeThickness: edgeThickness ?? this.edgeThickness,
     inlineText: inlineText ?? this.inlineText,
@@ -202,6 +210,10 @@ class NoticeTheme extends ThemeExtension<NoticeTheme> {
       barActionRadius: l(barActionRadius, other.barActionRadius),
       dotSize: l(dotSize, other.dotSize),
       timeLineThickness: l(timeLineThickness, other.timeLineThickness),
+      confirmationLineWidth: l(
+        confirmationLineWidth,
+        other.confirmationLineWidth,
+      ),
       ruleThickness: l(ruleThickness, other.ruleThickness),
       edgeThickness: l(edgeThickness, other.edgeThickness),
       inlineText: s(inlineText, other.inlineText),

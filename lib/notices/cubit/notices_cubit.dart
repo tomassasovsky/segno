@@ -51,7 +51,8 @@ class NoticesCubit extends Cubit<NoticesState> {
 
   /// Shows [notice] in the top bar for its [Notice.duration].
   ///
-  /// The same id again restarts the time in place. Anything else replaces
+  /// The same id again restarts the time in place, including a brief
+  /// confirmation's settle. Anything else replaces
   /// whatever is up, except a one-time explanation ([Notice.explains]): each
   /// is said once in the console's life, so none is ever lost. One that
   /// arrives while another is up, or while the Power screen holds the
@@ -97,7 +98,7 @@ class NoticesCubit extends Cubit<NoticesState> {
   void _present(Notice notice) {
     final shown = _shown(notice);
     _messageTimer?.cancel();
-    _messageTimer = Timer(notice.duration, () {
+    _messageTimer = Timer(notice.onScreen, () {
       if (state.message?.serial != shown.serial) return;
       emit(state._copyWith(message: () => null));
       _presentWaiting();
@@ -120,7 +121,7 @@ class NoticesCubit extends Cubit<NoticesState> {
     if (state.held || _standing(notice.id)) return;
     final shown = _shown(notice);
     _trackTimers[channel]?.cancel();
-    _trackTimers[channel] = Timer(notice.duration, () {
+    _trackTimers[channel] = Timer(notice.onScreen, () {
       if (state.tracks[channel]?.serial != shown.serial) return;
       _trackTimers.remove(channel);
       emit(state._copyWith(tracks: Map.of(state.tracks)..remove(channel)));

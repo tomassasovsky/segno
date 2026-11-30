@@ -36,6 +36,7 @@ import 'package:segno/control/foot_mixer_actions.dart';
 import 'package:segno/control/foot_peel_actions.dart';
 import 'package:segno/control/foot_reverse_actions.dart';
 import 'package:segno/control/foot_tuner_actions.dart';
+import 'package:segno/control/model/external_feedback.dart';
 import 'package:segno/control/model/foot_fade.dart';
 import 'package:segno/control/model/foot_fx.dart';
 import 'package:segno/control/model/foot_length.dart';
@@ -67,6 +68,43 @@ typedef _ControlOrigins = ({
   Map<MixValueTarget, int> mix,
   Map<OwnedValueTarget, Object> owned,
 });
+
+final class _ExternalFeedbackBatch {
+  new(this._report);
+
+  final void Function(ExternalFeedback feedback) _report;
+  final actions = <ExternalActionResult>[];
+  final powers = <FxBindingTarget, bool>{};
+  final values = <ControlValueTarget, double>{};
+  var _pending = 1;
+
+  void addAction(ControlAction action, List<int> channels) {
+    actions.add(ExternalActionResult(action, channels));
+  }
+
+  void beginWrite() => _pending++;
+
+  void finishWrite({
+    Map<FxBindingTarget, bool> powers = const {},
+    Map<ControlValueTarget, double> values = const {},
+  }) {
+    this
+      ..powers.addAll(powers)
+      ..values.addAll(values);
+    finish();
+  }
+
+  void finish() {
+    _pending--;
+    if (_pending != 0) return;
+    final feedback = ExternalFeedback(
+      actions: actions,
+      powers: powers,
+      values: values,
+    );
+    if (!feedback.isEmpty) _report(feedback);
+  }
+}
 
 /// Whether [target] is a shared value: a Mixer value or one an owner outside
 /// Control holds (Click, Decay, One-shot, Record length and timing, Click
@@ -342,6 +380,28 @@ class ControlCubit extends Cubit<ControlState> {
   int _nextMidiId = 1;
   Timer? _midiLearnTimer;
   Timer? _midiLevelTimer;
+
+  final _externalFeedback = StreamController<ExternalFeedback>.broadcast();
+
+  /// What each external control (a CTRL-jack pedal or a MIDI control) did,
+  /// once it landed (SEG-116), for the top bar to say.
+  ///
+  /// A stream, not state: an expression pedal reports many times a second,
+  /// and nothing on screen rebuilds from it except the message itself.
+  // ignore: prefer_void_public_cubit_methods
+  Stream<ExternalFeedback> get externalFeedback => _externalFeedback.stream;
+
+  /// Reports [feedback] from work fired in [session], unless that rig is
+  /// gone or the cubit is closing.
+  void _reportExternal(ExternalFeedback feedback, int session) {
+    if (_closing || isClosed || _looper.sessionRevision != session) return;
+    if (feedback.isEmpty) return;
+    _externalFeedback.add(feedback);
+  }
+
+  _ExternalFeedbackBatch _newExternalFeedbackBatch(int session) =>
+      _ExternalFeedbackBatch((feedback) => _reportExternal(feedback, session));
+
   Map<MidiSource, MidiControlEvent> _midiLevels = {};
   Object? _midiRetryEligibility;
   Future<void> _midiWrites = Future<void>.value();
@@ -525,22 +585,26 @@ class ControlCubit extends Cubit<ControlState> {
       if (jack.type != ExternalJackType.expression) return;
       final position = jack.expression.calibration?.positionOf(raw.value);
       if (position == null) return;
-      final parameters = <ControlValueTarget, double>{
+      final values = <ControlValueTarget, double>{
         for (final mapping in jack.expression.mappings)
-          mapping.target: _bindingToChain(
-            mapping.target,
-            mapping.valueAt(position),
-          ),
+          mapping.target: mapping.valueAt(position),
       };
       final token = Object();
+      final feedbackEvent = _newExternalFeedbackBatch(session);
       _externalTokens[input] = token;
       _queueExternalWrite(
         input,
         const {},
-        parameters,
+        {
+          for (final entry in values.entries)
+            entry.key: _bindingToChain(entry.key, entry.value),
+        },
         token: token,
         session: session,
+        reported: values,
+        feedbackEvent: feedbackEvent,
       );
+      feedbackEvent.finish();
       return;
     }
     final closed = raw.value != 0;
@@ -564,9 +628,20 @@ class ControlCubit extends Cubit<ControlState> {
     if (closed) {
       _externalTokens.putIfAbsent(input, Object.new);
       _externalHeldSetups[input] = setup;
-      _queueExternalControls(input, setup, held: true);
+      final feedbackEvent = _newExternalFeedbackBatch(session);
+      _queueExternalControls(
+        input,
+        setup,
+        held: true,
+        feedbackEvent: feedbackEvent,
+      );
       if (setup.gestures.hold == null) {
-        _fireExternal(input, setup, setup.gestures.press);
+        _fireExternal(
+          input,
+          setup,
+          setup.gestures.press,
+          feedbackEvent: feedbackEvent,
+        );
       } else {
         _armGesture(
           _externalGestures.putIfAbsent(input, _HoldGesture.new),
@@ -574,12 +649,29 @@ class ControlCubit extends Cubit<ControlState> {
           onHold: () {
             final live = state.pedalSetup.external.switchFor(input);
             if (live != null) {
-              _fireExternal(input, live, live.gestures.hold, toggle: false);
+              _fireExternal(
+                input,
+                live,
+                live.gestures.hold,
+                toggle: false,
+                feedbackEvent: feedbackEvent,
+              );
+            } else {
+              feedbackEvent.finish();
             }
           },
           onTap: () {
             final live = state.pedalSetup.external.switchFor(input);
-            if (live != null) _fireExternal(input, live, live.gestures.press);
+            if (live != null) {
+              _fireExternal(
+                input,
+                live,
+                live.gestures.press,
+                feedbackEvent: feedbackEvent,
+              );
+            } else {
+              feedbackEvent.finish();
+            }
           },
         );
       }
@@ -598,15 +690,21 @@ class ControlCubit extends Cubit<ControlState> {
     ControlAction? action, {
     bool? on,
     bool toggle = true,
+    _ExternalFeedbackBatch? feedbackEvent,
   }) {
-    if (_takeLocked() || state.pedalSetupUnavailable) return;
     final session = _looper.sessionRevision;
+    final event = feedbackEvent ?? _newExternalFeedbackBatch(session);
+    if (_takeLocked() || state.pedalSetupUnavailable) {
+      event.finish();
+      return;
+    }
     final token = Object();
     _externalActions[input] = token;
     _externalTokens.putIfAbsent(input, Object.new);
-    final result = action == null
-        ? true
-        : _runAction(action, _channelsForAction(action));
+    final channels = action == null
+        ? const <int>[]
+        : List<int>.unmodifiable(_channelsForAction(action));
+    final result = action == null ? true : _runAction(action, channels);
     void finish({required bool accepted}) {
       if (!accepted ||
           _closing ||
@@ -616,6 +714,7 @@ class ControlCubit extends Cubit<ControlState> {
           state.pedalSetup.external.switchFor(input) != setup) {
         return;
       }
+      if (action != null) event.addAction(action, channels);
       if (!toggle && on == null) return;
       _queueExternalControls(
         input,
@@ -623,18 +722,22 @@ class ControlCubit extends Cubit<ControlState> {
         on: on ?? false,
         toggleLogical: on == null,
         actionAccepted: action != null,
+        feedbackEvent: event,
       );
     }
 
     if (result is Future<bool>) {
       unawaited(
-        result.then(
-          (accepted) => finish(accepted: accepted),
-          onError: addError,
-        ),
+        result
+            .then((accepted) => finish(accepted: accepted), onError: addError)
+            .whenComplete(event.finish),
       );
     } else {
-      finish(accepted: result);
+      try {
+        finish(accepted: result);
+      } finally {
+        event.finish();
+      }
     }
   }
 
@@ -646,9 +749,13 @@ class ControlCubit extends Cubit<ControlState> {
     bool restoring = false,
     bool toggleLogical = false,
     bool actionAccepted = false,
+    _ExternalFeedbackBatch? feedbackEvent,
   }) {
+    final session = _looper.sessionRevision;
+    final event = feedbackEvent ?? _newExternalFeedbackBatch(session);
     final activations = <FxBindingTarget, bool>{};
     final parameters = <ControlValueTarget, double>{};
+    final values = <ControlValueTarget, double>{};
     for (final row in setup.controls.activations) {
       final value = switch (row.condition) {
         ExternalCondition.on => on,
@@ -661,9 +768,10 @@ class ControlCubit extends Cubit<ControlState> {
     for (final row in setup.controls.parameters) {
       final value = row.condition == ExternalValueCondition.onOff ? on : held;
       if (value != null) {
+        values[row.target] = value ? row.active : row.inactive;
         parameters[row.target] = _bindingToChain(
           row.target,
-          value ? row.active : row.inactive,
+          values[row.target]!,
         );
       }
     }
@@ -673,7 +781,7 @@ class ControlCubit extends Cubit<ControlState> {
       activations,
       parameters,
       token: token,
-      session: _looper.sessionRevision,
+      session: session,
       held: held,
       restoring: restoring,
       requestedReleased: {
@@ -687,7 +795,10 @@ class ControlCubit extends Cubit<ControlState> {
       logicalOn: on,
       toggleLogical: toggleLogical,
       actionAccepted: actionAccepted,
+      reported: values,
+      feedbackEvent: event,
     );
+    if (feedbackEvent == null) event.finish();
   }
 
   bool _externalIsOn(PedalCtrlInput input) =>
@@ -707,7 +818,12 @@ class ControlCubit extends Cubit<ControlState> {
     bool? logicalOn,
     bool toggleLogical = false,
     bool actionAccepted = false,
+    Map<ControlValueTarget, double>? reported,
+    _ExternalFeedbackBatch? feedbackEvent,
   }) {
+    final feedbackPowers = <FxBindingTarget, bool>{};
+    final feedbackValues = <ControlValueTarget, double>{};
+    feedbackEvent?.beginWrite();
     final origins = _controlOrigins({
       ...requestedParameters.keys,
       for (final entry in _parameterHolders.entries)
@@ -737,6 +853,11 @@ class ControlCubit extends Cubit<ControlState> {
               : toggleLogical
               ? !_externalIsOn(input)
               : logicalOn;
+          // What the foot set, normalized as its editor shows it (SEG-116).
+          final shown = reported == null
+              ? null
+              : Map<ControlValueTarget, double>.of(reported);
+          final landed = <Object>{};
           if (logical != null && nextOn != null) {
             for (final row in logical.controls.activations) {
               if (!row.condition.readsContact) {
@@ -747,10 +868,9 @@ class ControlCubit extends Cubit<ControlState> {
             }
             for (final row in logical.controls.parameters) {
               if (row.condition == ExternalValueCondition.onOff) {
-                parameters[row.target] = _bindingToChain(
-                  row.target,
-                  nextOn ? row.active : row.inactive,
-                );
+                final value = nextOn ? row.active : row.inactive;
+                parameters[row.target] = _bindingToChain(row.target, value);
+                shown?[row.target] = value;
               }
             }
           }
@@ -952,6 +1072,12 @@ class ControlCubit extends Cubit<ControlState> {
             }
             _syncMidiDurableFx();
             applied = true;
+            landed.addAll([
+              for (final target in activations.keys)
+                if (accepted.contains(target.address)) target,
+              for (final target in fx.keys)
+                if (accepted.contains(target.address)) target,
+            ]);
             if (nextOn != null) _externalOn[input] = nextOn;
             for (final address in accepted) {
               if (cancelled()) return;
@@ -993,6 +1119,7 @@ class ControlCubit extends Cubit<ControlState> {
             if (outcome.isOk) mixValues.keys.forEach(heldApplied);
             if (outcome.isOk && !cancelled()) {
               applied = true;
+              landed.addAll(mixValues.keys);
               mixValues.keys.forEach(recordParameter);
             }
           }
@@ -1016,6 +1143,7 @@ class ControlCubit extends Cubit<ControlState> {
               if (cancelled()) return;
               if (accepted) {
                 applied = true;
+                landed.add(target);
                 recordParameter(target);
               }
             }
@@ -1026,10 +1154,26 @@ class ControlCubit extends Cubit<ControlState> {
                 if (_looper.setMasterGain(entry.value).isOk) {
                   _masterGain = entry.value;
                   applied = true;
+                  landed.add(entry.key);
                   recordParameter(entry.key);
                 }
             }
             if (cancelled()) return;
+          }
+          if (shown != null && !retiring) {
+            // Only what landed, and a value only as it was written: a
+            // Released that another holder outranks says nothing.
+            feedbackPowers.addAll({
+              for (final entry in activations.entries)
+                if (landed.contains(entry.key)) entry.key: entry.value,
+            });
+            feedbackValues.addAll({
+              for (final entry in shown.entries)
+                if (landed.contains(entry.key) &&
+                    parameters[entry.key] ==
+                        _bindingToChain(entry.key, entry.value))
+                  entry.key: entry.value,
+            });
           }
           if (applied && nextOn != null && !cancelled()) {
             _externalOn[input] = nextOn;
@@ -1063,7 +1207,12 @@ class ControlCubit extends Cubit<ControlState> {
           }
         });
     _externalQueues[input] = next;
-    _externalTail = next;
+    _externalTail = next.whenComplete(() {
+      feedbackEvent?.finishWrite(
+        powers: feedbackPowers,
+        values: feedbackValues,
+      );
+    });
   }
 
   Object get _releaseEligibility => (
@@ -4811,5 +4960,6 @@ class ControlCubit extends Cubit<ControlState> {
     _fxPersistence.onOrdinaryWrite = null;
     _mixSettings.onOrdinaryValues = null;
     _mixSettings.onInvalidatedValues = null;
+    await _externalFeedback.close();
   }
 }

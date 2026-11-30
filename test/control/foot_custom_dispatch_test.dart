@@ -14,6 +14,7 @@ import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/control/model/external_feedback.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/pedal/console_ctrl_source.dart';
@@ -843,5 +844,25 @@ void main() {
         }
       }
     });
+  });
+  test('a built-in Custom switch adds no top-bar confirmation: its LEDs and '
+      'the stage show it (SEG-116)', () async {
+    final rig = await enter(
+      const PedalSetup().withCustom(
+        PedalButton.track1,
+        bank: 0,
+        pair: const ControlGesturePair(press: SelectTrackAction(2)),
+      ),
+    );
+    final seen = <ExternalFeedback>[];
+    final subscription = rig.control.externalFeedback.listen(seen.add);
+    try {
+      await rig.stomp(PedalButton.track1);
+      expect(rig.control.state.cursor, 2);
+      expect(seen, isEmpty);
+    } finally {
+      await subscription.cancel();
+      await rig.close();
+    }
   });
 }
