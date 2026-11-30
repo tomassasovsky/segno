@@ -63,6 +63,15 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 ---
 
+## November 2026 The readout restart face spins, and it no longer paints notices
+
+- The second screen's Restarting face used the same restart icon as the
+  power dialog. It now shows a progress ring in the accent colour, on the
+  surface line, in the same 96-unit slot.
+- The notice band across the readout's top margin is gone. The main window
+  still sends the notice with the readout, and the main screen's top bar
+  still says it. The 7" does not.
+
 ## November 2026 A cleared rig forgets the tempo its first take derived (SEG-117)
 
 - On the console (build 298), a free first take derived a tempo, and

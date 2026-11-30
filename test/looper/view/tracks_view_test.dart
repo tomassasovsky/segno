@@ -1723,7 +1723,7 @@ void main() {
         tester,
       ) async {
         setLevels(
-          const MeterLevels(tracks: [TrackLevels(peak: 0, input: 0.5)]),
+          const MeterLevels(tracks: [TrackLevels(input: 0.5)]),
         );
         await pumpState(tester, TrackState.recording);
         final bar = tester.widget<PeakMeterBar>(find.byType(PeakMeterBar));

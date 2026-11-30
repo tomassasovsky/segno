@@ -434,7 +434,14 @@ class _ReadoutContent extends StatelessWidget {
           key: const Key('readout_goodbye_restarting'),
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.restart_alt, size: 96 * s, color: surface.textSecondary),
+            SizedBox.square(
+              dimension: 96 * s,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.5,
+                color: surface.accent,
+                backgroundColor: surface.line,
+              ),
+            ),
             SizedBox(height: 28 * s),
             AppText(
               l10n.powerRestarting,

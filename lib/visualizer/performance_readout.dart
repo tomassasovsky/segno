@@ -125,9 +125,8 @@ class ReadoutTrack extends Equatable {
   ];
 }
 
-/// The message the 7" shows in a band across its top margin (#1562): the
-/// one the main screen's top bar says, already in words, since the readout
-/// is a separate engine.
+/// The message the main window sends with the readout (#1562), already in
+/// words. The 7" does not draw it; the main screen's top bar says it.
 class ReadoutNotice extends Equatable {
   /// Creates a [ReadoutNotice].
   const new({required this.title, required this.tone, this.body, this.track});
