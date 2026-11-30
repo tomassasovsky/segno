@@ -61,9 +61,19 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-22 | Effects on more than one core: plan merged (#1517); part 1 merged (#1521); effects that do not fit switch off at record and when the rig comes up (owner's R1, R2) in review; part 2 (track and lane chains) is #1729 | build | needs-plan-approval | `claude/fx-multicore-1515-p1b` |
 | SEG-107 | Save As failed with Out of Memory: the mixdown asked for the LCM of two Song-mode tracks (24.7 GB); it now spans the longest lane past 600 s, and the save refuses a length no loop can hold | in-review | needs-hardware | `claude/save-oom-SEG-107` |
 | SEG-63 | Console WiFi against an ASUS RT-AX89X with 802.11ax on: firmware already matches Pi OS; brcmfmac options aligned with Pi OS and a troubleshooting note; failure not reproduced, issue stays open until it recurs | in-review | agent-merges | `claude/wifi-firmware-1816` |
-| SEG-116 | External pedal actions and values confirm in the main screen; multi-target events use an aggregate bottom card (design snapshot: tomassasovsky/segno-design#38) | in-review | needs-hardware | `claude/pedal-actions-SEG-116` |
+| SEG-116 | External pedal confirmations hold their countdown until the value settles, then run for four seconds; the multi-target card sits higher (Penpot writeback of the lift is owed; snapshot segno-design#38) | in-review | needs-hardware | `claude/pedal-actions-SEG-116` |
 
 ---
+
+## November 2026 A pedal confirmation waits for the value to settle (SEG-116)
+
+- On the console, sweeping an expression pedal restarted the confirmation's
+  countdown on every change, so the bar never read as time running out. A
+  brief confirmation now holds its bar full until the value has been still
+  for 500 ms, then counts down for four seconds. Another change during that
+  countdown holds the bar full again.
+- The multi-target card sits 184 px above the bottom of the stage, clear of
+  the footer. That lift is not in the Penpot file yet.
 
 ## November 2026 A save of loops with unrelated lengths no longer runs out of memory (SEG-107)
 

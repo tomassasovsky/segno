@@ -12,10 +12,12 @@ import 'package:segno/notices/notices.dart';
 /// confirmation, which the readout's band repeats.
 ///
 /// One id for every external control, so the newest replaces the last in
-/// place and its time restarts: a moving pedal's value stays up while it
-/// moves and goes [Notice.duration] after it stops. A moving expression
-/// pedal reports many times a second; its message changes at most once an
-/// [interval], always ending on the newest value. A press is said at once.
+/// place: a moving pedal's value stays up while it moves. The countdown
+/// waits [Notice.settle] after the last change, then runs for
+/// [Notice.duration]. A moving expression pedal reports many times a second;
+/// its message changes at most once an [interval], always ending on the
+/// newest value, and each change starts that wait again. A press is said
+/// at once.
 class ExternalFeedbackNotices {
   /// Starts saying what [feedback] reports, in the notice centre.
   ///

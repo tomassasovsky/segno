@@ -63,10 +63,13 @@ void main() {
         final notice = notices.state.message!.notice;
         expect(notice.id, AppNoticeId.externalControl);
         expect(notice.tone, NoticeTone.success);
-        expect(notice.duration, const Duration(milliseconds: 1500));
+        expect(notice.duration, const Duration(seconds: 4));
+        expect(notice.settle, const Duration(milliseconds: 500));
         expect(notice.title(l10n), 'New session');
         expect(notice.body, isNull);
-        clock.elapse(const Duration(milliseconds: 1500));
+        clock.elapse(const Duration(milliseconds: 4499));
+        expect(notices.state.message, isNotNull);
+        clock.elapse(const Duration(milliseconds: 1));
         expect(notices.state.message, isNull);
       });
     });
@@ -113,8 +116,9 @@ void main() {
         clock.elapse(const Duration(milliseconds: 100));
         expect(log.shown, hasLength(2));
         expect(notices.state.message!.notice.body!(l10n), '−∞');
-        // Gone a second and a half after the last move.
-        clock.elapse(const Duration(milliseconds: 1400));
+        // The flush that shows the last value lands 80 ms before here, so
+        // the stay has that much already gone.
+        clock.elapse(const Duration(milliseconds: 4400));
         expect(notices.state.message, isNotNull);
         clock.elapse(const Duration(milliseconds: 100));
         expect(notices.state.message, isNull);

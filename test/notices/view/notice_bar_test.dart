@@ -319,6 +319,36 @@ void main() {
       await tester.pumpAndSettle(const Duration(seconds: 5));
     });
 
+    testWidgets('a brief confirmation holds its line until the value settles, '
+        'and a further change holds it again', (tester) async {
+      await pumpBar(tester);
+      Notice pedal(String value) => Notice(
+        id: 'pedal',
+        tone: NoticeTone.success,
+        brief: true,
+        title: (_) => 'Drums · Volume',
+        body: (_) => value,
+      );
+      notices.show(pedal('−6.0 dB'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      final row = tester.getRect(find.byKey(const Key('notice_bar_pedal')));
+      var line = tester.getRect(find.byKey(const Key('notice_bar_time_left')));
+      expect(line.width, moreOrLessEquals(row.width, epsilon: 0.5));
+
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(seconds: 1));
+      line = tester.getRect(find.byKey(const Key('notice_bar_time_left')));
+      expect(line.width, moreOrLessEquals(row.width * 0.75, epsilon: 1));
+
+      notices.show(pedal('−3.0 dB'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      line = tester.getRect(find.byKey(const Key('notice_bar_time_left')));
+      expect(line.width, moreOrLessEquals(row.width, epsilon: 0.5));
+      await tester.pumpAndSettle(const Duration(seconds: 5));
+    });
+
     testWidgets('the bar keeps its height and its side controls do not move '
         'in any state', (tester) async {
       await pumpBar(tester);

@@ -14,14 +14,14 @@ SUCCESS CRITERIA:
 - A multi-target event shows the neutral-header, shadowless bottom card with explicit result rows, at most three rows plus a localized “+N more” indicator; it is not duplicated in the main top bar. | verify: /Users/Tomas/development/flutter-3.50/bin/flutter test test/app/external_feedback_notices_test.dart test/control/view/external_feedback_text_test.dart test/screenshots/tracks_screenshots_test.dart
 - A successful assigned action and landed target changes from the same CTRL or MIDI dispatch are emitted as one event payload; two nearby but distinct dispatches remain separate. | verify: /Users/Tomas/development/flutter-3.50/bin/flutter test test/control/external_dispatch_test.dart test/app/external_feedback_notices_test.dart
 - The readout mirrors a concise summary for a multi-target event; one action and one changing value retain their existing top-bar presentation. | verify: /Users/Tomas/development/flutter-3.50/bin/flutter test test/app/external_feedback_notices_test.dart test/screenshots/tracks_screenshots_test.dart
-- Value-only updates retain the existing 100 ms coalescing ceiling and 1.5 s final expiry; an action-containing dispatch is shown as soon as its own target writes settle and is never delayed for another dispatch. | verify: /Users/Tomas/development/flutter-3.50/bin/flutter test test/app/external_feedback_notices_test.dart test/control/view/external_feedback_text_test.dart
+- Value-only updates retain the existing 100 ms coalescing ceiling. The countdown waits 500 ms after the last change, then runs for 4 s; an action-containing dispatch is shown as soon as its own target writes settle and is never delayed for another dispatch. | verify: /Users/Tomas/development/flutter-3.50/bin/flutter test test/app/external_feedback_notices_test.dart test/control/view/external_feedback_text_test.dart
 - Analysis, lint, formatting policy, and the widget-method guard pass. | verify: dart analyze && bloc lint lib test packages && dart run tool/check_no_widget_methods.dart
 - The card matches the approved Penpot frame and its snapshot is paired with this app change. | verify: manual 1. Update the Segno Penpot design and its c/ note. 2. Refresh the segno-design snapshot and open a linked design PR. 3. Update `.github/segno-design.sha` if the new snapshot commit differs from the app's pinned design commit. 4. Compare the rendered screenshot with Penpot.
 - USB MIDI and CTRL-jack pedal behavior is confirmed on the console. | verify: manual 1. Trigger a multi-target event from a USB MIDI controller. 2. Trigger a multi-target event from a CTRL-jack pedal. 3. Confirm the card contents and expiry on the main screen.
 
 NON-GOALS:
 - Changing which external controls are supported or including the built-in pedal.
-- Changing expression-value coalescing, notice expiry, or refusal messaging.
+- Changing expression-value coalescing or refusal messaging.
 - Combining feedback from different physical events based on timing.
 
 VERIFICATION COMMAND: /Users/Tomas/development/flutter-3.50/bin/flutter test test/app/external_feedback_notices_test.dart test/control/view/external_feedback_text_test.dart test/control/external_dispatch_test.dart test/screenshots/tracks_screenshots_test.dart && dart analyze && bloc lint lib test packages && dart run tool/check_no_widget_methods.dart
@@ -46,9 +46,12 @@ MIDI operations also settle across asynchronous writes. Aggregate only at the
 dispatch boundary (with an explicit identity/context), after that dispatch's
 landed results are known. Do not collect feedback by waiting a time window.
 An action-containing event is shown after its own target writes settle;
-value-only updates use the existing 100 ms latest-value coalescing and 1.5 s
-expiry. Later value-only updates must not inherit actions from an earlier
-event.
+value-only updates use the existing 100 ms latest-value coalescing. The
+countdown holds until the value has been still for 500 ms, then runs for
+4 s, so a moving expression pedal does not restart the bar. Later
+value-only updates must not inherit actions from an earlier event. The
+bottom card sits 184 px up, clear of the stage footer. That lift is a
+departure from the Penpot frame and is owed a design writeback.
 
 The UI changes must also be written into the Segno Penpot file, then snapshotted
 in a linked `segno-design` PR as required by `AGENTS.md`. A Penpot MCP editing
@@ -68,9 +71,10 @@ connection is required; do not use another editor or edit the frozen
    rows show the value each editor would report.
 3. Keep the readout's concise summary of the event, without duplicating the
    multi-target card in the main top bar.
-4. Keep the 100 ms coalescing and final 1.5-second expiry for value-only
-   updates. Show action-containing events as soon as that dispatch's writes
-   settle, and never carry an action into later value-only updates.
+4. Keep the 100 ms coalescing for value-only updates. Hold the countdown
+   for 500 ms after the last change, then run it for 4 seconds. Show
+   action-containing events as soon as that dispatch's writes settle, and
+   never carry an action into later value-only updates.
 5. Do not report refused or non-landed changes as successful.
 6. Add focused dispatch, presentation, presenter, and screenshot tests. Update
    progress and the linked design snapshot when available.

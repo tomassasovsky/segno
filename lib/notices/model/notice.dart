@@ -118,14 +118,27 @@ class Notice {
   /// concise summary.
   final List<NoticeDetailRow>? detailRows;
 
-  /// How long a message that goes by itself stays: four seconds, six for a
-  /// warning, eight with an action, ten for a one-time explanation or a
-  /// detailed message, and a second and a half for a brief one.
+  /// How long a brief confirmation waits, after its last change, before its
+  /// countdown starts. Every other message starts at once.
+  ///
+  /// A moving expression pedal refreshes the same notice many times a
+  /// second. The bar stays full through those refreshes and for this long
+  /// after the last one, then shrinks once.
+  Duration get settle =>
+      brief ? const Duration(milliseconds: 500) : Duration.zero;
+
+  /// How long the countdown runs once it has started: four seconds, six for
+  /// a warning, eight with an action, ten for a one-time explanation or a
+  /// detailed message. A brief confirmation runs for four seconds too,
+  /// after [settle].
   Duration get duration {
     if (explains || detailed) return const Duration(seconds: 10);
-    if (brief) return const Duration(milliseconds: 1500);
+    if (brief) return const Duration(seconds: 4);
     if (action != null) return const Duration(seconds: 8);
     if (tone == NoticeTone.warning) return const Duration(seconds: 6);
     return const Duration(seconds: 4);
   }
+
+  /// How long the message stays up: [settle], then [duration].
+  Duration get onScreen => settle + duration;
 }

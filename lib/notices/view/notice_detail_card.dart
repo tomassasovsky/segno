@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/notices/cubit/notices_cubit.dart';
 import 'package:segno/notices/model/notice.dart';
+import 'package:segno/notices/view/notice_countdown.dart';
 import 'package:segno/notices/view/select_notices.dart';
 import 'package:segno/theme/theme.dart';
 
@@ -10,6 +11,11 @@ import 'package:segno/theme/theme.dart';
 class NoticeDetailCard extends StatelessWidget {
   /// Creates a [NoticeDetailCard].
   const new({super.key});
+
+  /// How far the card sits above the bottom of the stage. The footer occupies
+  /// the bottom 66 pixels (22 under the strip and 44 of strip), so this leaves
+  /// the transport clear and holds the card in the lower part of the tracks.
+  static const double bottomInset = 184;
 
   @override
   Widget build(BuildContext context) {
@@ -27,7 +33,7 @@ class NoticeDetailCard extends StatelessWidget {
     return Align(
       alignment: Alignment.bottomCenter,
       child: Padding(
-        padding: EdgeInsets.fromLTRB(spacing.lg, 0, spacing.lg, 104),
+        padding: EdgeInsets.fromLTRB(spacing.lg, 0, spacing.lg, bottomInset),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 680),
           child: IgnorePointer(
@@ -35,6 +41,7 @@ class NoticeDetailCard extends StatelessWidget {
               container: true,
               liveRegion: true,
               child: DecoratedBox(
+                key: const Key('notice_detail_card'),
                 decoration: BoxDecoration(
                   color: surface.cardHigh,
                   border: Border.all(color: surface.borderSubtle),
@@ -96,11 +103,10 @@ class NoticeDetailCard extends StatelessWidget {
                           ],
                         ),
                       ),
-                      TweenAnimationBuilder<double>(
+                      NoticeCountdown(
                         key: ValueKey(shown.serial),
-                        tween: Tween(begin: 1, end: 0),
-                        duration: notice.duration,
-                        builder: (context, value, _) => LinearProgressIndicator(
+                        shown: shown,
+                        builder: (context, value) => LinearProgressIndicator(
                           value: value,
                           minHeight: 4,
                           backgroundColor: surface.line,

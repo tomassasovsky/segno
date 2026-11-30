@@ -5,6 +5,7 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/notices/cubit/notices_cubit.dart';
 import 'package:segno/notices/model/notice.dart';
+import 'package:segno/notices/view/notice_countdown.dart';
 import 'package:segno/notices/view/notice_palette.dart';
 import 'package:segno/notices/view/notice_sentence.dart';
 import 'package:segno/notices/view/select_notices.dart';
@@ -393,33 +394,23 @@ class _ActionButton extends StatelessWidget {
 }
 
 /// The time-left line: as wide as the message when it appears, shrinking to
-/// its centre at a steady rate until the message goes.
-class _TimeLeft extends StatefulWidget {
+/// its centre at a steady rate until the message goes. A brief confirmation
+/// holds that full width until its value has settled.
+class _TimeLeft extends StatelessWidget {
   const new({required this.shown, required this.color, super.key});
 
   final ShownNotice shown;
   final Color color;
 
   @override
-  State<_TimeLeft> createState() => _TimeLeftState();
-}
-
-/// Starts from the time the message has left, read once when the line is
-/// built, so a bar that comes up while the message is already going by (a
-/// screen change) picks the line up where it is.
-class _TimeLeftState extends State<_TimeLeft> {
-  late final double _left = widget.shown.left;
-
-  @override
-  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
-    tween: Tween(begin: _left, end: 0),
-    duration: widget.shown.notice.duration * _left,
-    builder: (context, left, _) => Center(
+  Widget build(BuildContext context) => NoticeCountdown(
+    shown: shown,
+    builder: (context, left) => Center(
       child: FractionallySizedBox(
         key: const Key('notice_bar_time_left'),
         widthFactor: left,
         heightFactor: 1,
-        child: ColoredBox(color: widget.color),
+        child: ColoredBox(color: color),
       ),
     ),
   );

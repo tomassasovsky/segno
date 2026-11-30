@@ -18,10 +18,13 @@ class ShownNotice extends Equatable {
   /// reaches a time server.
   final Stopwatch age;
 
-  /// The share of its [Notice.duration] still to go, from 1 to 0.
+  /// The share of its countdown still to go, from 1 to 0. A brief
+  /// confirmation stays at 1 until [Notice.settle] has passed.
   double get left {
+    final elapsed = age.elapsedMicroseconds - notice.settle.inMicroseconds;
+    if (elapsed <= 0) return 1;
     final total = notice.duration.inMicroseconds;
-    return (1 - age.elapsedMicroseconds / total).clamp(0.0, 1.0);
+    return (1 - elapsed / total).clamp(0.0, 1.0);
   }
 
   @override
