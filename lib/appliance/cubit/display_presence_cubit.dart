@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:bloc/bloc.dart';
-import 'package:brightness_client/brightness_client.dart';
+import 'package:brightness_repository/brightness_repository.dart';
 import 'package:segno/appliance/display_role.dart';
 
 /// The panels known to be unplugged, read while the Displays page is open.
@@ -10,7 +10,7 @@ import 'package:segno/appliance/display_role.dart';
 /// no connector in homescreen.toml) is not reported unplugged: "Not
 /// connected" is a fact the console read, never a guess.
 class DisplayPresenceCubit({
-  required final DisplayOutputs _outputs,
+  required final DisplayOutputsRepository _outputs,
 
   /// How often presence is re-read while watching.
   final Duration _interval = const Duration(seconds: 2),

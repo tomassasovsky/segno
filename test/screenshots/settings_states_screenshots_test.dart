@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:brightness_client/brightness_client.dart';
 import 'package:console_facts_client/console_facts_client.dart';
+import 'package:console_facts_repository/console_facts_repository.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -549,7 +550,9 @@ void main() {
     final contrast = HighContrastCubit(settings: settings);
     final refresh = RefreshRateCubit(repository: looper, settings: settings);
     final facts = ConsoleFactsCubit(
-      client: client ?? FakeConsoleFactsClient(latency: Duration.zero),
+      facts: ConsoleFactsRepository(
+        client: client ?? FakeConsoleFactsClient(latency: Duration.zero),
+      ),
       settings: settings,
     );
     final pedal = PedalCubit(pedal: PedalRepository(NoopPedalLink()));

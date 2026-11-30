@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:brightness_client/brightness_client.dart';
 import 'package:console_facts_client/console_facts_client.dart';
+import 'package:console_facts_repository/console_facts_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
@@ -224,7 +225,9 @@ class DestinationHarness {
     final pedal = PedalCubit(pedal: pedalRepository);
     leds = ConsoleLedsCubit(settings: settings, pedal: pedalRepository);
     final facts = ConsoleFactsCubit(
-      client: factsClient ?? FakeConsoleFactsClient(latency: Duration.zero),
+      facts: ConsoleFactsRepository(
+        client: factsClient ?? FakeConsoleFactsClient(latency: Duration.zero),
+      ),
       settings: settings,
     );
     // unawaited: awaiting a cubit close inside a testWidgets body deadlocks on

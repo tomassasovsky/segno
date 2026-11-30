@@ -1,5 +1,6 @@
 import 'package:bloc_test/bloc_test.dart';
 import 'package:console_facts_client/console_facts_client.dart';
+import 'package:console_facts_repository/console_facts_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:segno/system/cubit/console_facts_cubit.dart';
 import 'package:settings_repository/settings_repository.dart';
@@ -50,7 +51,9 @@ void main() {
   late SettingsRepository settings;
 
   ConsoleFactsCubit build({ConsoleFactsClient? client}) => ConsoleFactsCubit(
-    client: client ?? FakeConsoleFactsClient(latency: Duration.zero),
+    facts: ConsoleFactsRepository(
+      client: client ?? FakeConsoleFactsClient(latency: Duration.zero),
+    ),
     settings: settings,
   );
 
@@ -59,7 +62,9 @@ void main() {
   group('ConsoleFactsCubit', () {
     test('an unsupported build says so before anything is read', () {
       final cubit = ConsoleFactsCubit(
-        client: const UnsupportedConsoleFactsClient(),
+        facts: const ConsoleFactsRepository(
+          client: UnsupportedConsoleFactsClient(),
+        ),
         settings: settings,
       );
       addTearDown(cubit.close);

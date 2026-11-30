@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:backing_repository/backing_repository.dart';
 import 'package:brightness_client/brightness_client.dart';
+import 'package:brightness_repository/brightness_repository.dart';
 import 'package:clock/clock.dart';
 import 'package:console_facts_client/console_facts_client.dart';
+import 'package:console_facts_repository/console_facts_repository.dart';
 import 'package:controller_repository/controller_repository.dart';
 import 'package:cpu_load_repository/cpu_load_repository.dart';
 import 'package:flutter/foundation.dart';
@@ -618,8 +620,12 @@ class _AppState extends State<App> {
             create: (context) {
               final cubit = DisplayBrightnessCubit(
                 settings: context.read<SettingsRepository>(),
-                client: context.read<BrightnessClient>(),
-                outputs: context.read<DisplayOutputs>(),
+                brightness: BrightnessRepository(
+                  client: context.read<BrightnessClient>(),
+                ),
+                outputs: DisplayOutputsRepository(
+                  client: context.read<DisplayOutputs>(),
+                ),
               );
               unawaited(cubit.load());
               return cubit;
@@ -729,7 +735,9 @@ class _AppState extends State<App> {
             lazy: false,
             create: (context) {
               final cubit = ConsoleFactsCubit(
-                client: context.read<ConsoleFactsClient>(),
+                facts: ConsoleFactsRepository(
+                  client: context.read<ConsoleFactsClient>(),
+                ),
                 settings: context.read<SettingsRepository>(),
               );
               unawaited(cubit.load());

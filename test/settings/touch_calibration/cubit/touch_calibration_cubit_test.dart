@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:segno/settings/touch_calibration/cubit/touch_calibration_cubit.dart';
 import 'package:touch_calibration_client/touch_calibration_client.dart';
+import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 
 import '../fake_touch_calibration_client.dart';
 
@@ -25,7 +26,7 @@ void main() {
   late GuardRegistry guards;
 
   TouchCalibrationCubit cubit() => TouchCalibrationCubit(
-    client: client,
+    calibration: TouchCalibrationRepository(client: client),
     guards: guards,
     screen: TouchScreen.readout,
     captureTargets: _capture,

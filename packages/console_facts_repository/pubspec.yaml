@@ -1,0 +1,18 @@
+name: console_facts_repository
+description: >-
+  Repository for the facts the Segno appliance knows about itself. Thin
+  facade over console_facts_client so cubits do not depend on the data
+  client.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  console_facts_client:
+    path: ../console_facts_client
+
+dev_dependencies:
+  test: ^1.25.0
+  very_good_analysis: ^11.0.0
