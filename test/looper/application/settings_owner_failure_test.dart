@@ -5,6 +5,8 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/looper/application/settings_owner.dart';
 import 'package:segno/looper/model/owned_setting.dart';
 
+import 'package:segno_engine/segno_engine.dart' show EngineResult;
+
 import '../../helpers/helpers.dart';
 
 /// A unit family over one stored int whose request, receipt or load can

@@ -1,6 +1,8 @@
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/control/binding/fx_binding_target.dart';
 
+import 'package:segno_engine/segno_engine.dart' show EngineResult;
+
 /// Resolves a typed [FxBindingTarget] against the live rig — the app-side
 /// half of the binding model (VGV).
 ///

@@ -1,6 +1,8 @@
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/control/model/foot_length.dart';
 
+import 'package:segno_engine/segno_engine.dart' show EngineResult, LengthEdit;
+
 /// Stateless Multiply / Divide semantics over the engine's length edits
 /// (#1168). Control owns contacts; this component caches nothing.
 class FootLengthActions {

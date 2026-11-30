@@ -18,7 +18,12 @@ import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/pedal/console_ctrl_source.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show RequestAdmission, TrackSnapshot;
+    show
+        EngineResult,
+        NativeStorageIo,
+        RequestAdmission,
+        TrackSnapshot,
+        TrackState;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
@@ -154,6 +159,7 @@ class _Rig {
     midi = _Midi(settings);
     controller = ControllerRepository(sources: [ConsoleCtrlSource(pedal)]);
     performance = PerformanceRepository(
+      storageIo: NativeStorageIo.new,
       guards: GuardRegistry(),
       engine: engine,
       exportsRoot: () async => Directory.systemTemp.path,

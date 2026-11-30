@@ -10,7 +10,8 @@ import 'package:segno_engine/segno_engine.dart'
         FxOwner,
         LatencyState,
         MockPluginSlotHandle,
-        TrackSnapshot;
+        TrackSnapshot,
+        TrackState;
 
 import 'helpers/fake_audio_engine.dart';
 

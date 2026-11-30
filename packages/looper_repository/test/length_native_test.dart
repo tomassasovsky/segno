@@ -6,7 +6,15 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
-import 'package:segno_engine/segno_engine.dart' show PumpedNativeEngine;
+import 'package:segno_engine/segno_engine.dart'
+    show
+        EngineResult,
+        HistoryEntry,
+        HistoryKind,
+        LengthEdit,
+        PumpedNativeEngine,
+        TrackHistory,
+        TrackState;
 
 /// One actual-native length edit through the repository (#1168 Part 1): two
 /// imported 128-frame tracks (Multi, so neither re-clocks the rig), the

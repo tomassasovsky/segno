@@ -19,6 +19,8 @@ import 'package:segno/looper/view/tempo_labels.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/theme/theme.dart';
 
+import 'package:segno_engine/segno_engine.dart' show ClickMode, EngineResult;
+
 /// What the Tempo & click page reads off the transport.
 typedef _TempoValues = ({
   double bpm,

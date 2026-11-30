@@ -5,6 +5,7 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/model/record_options.dart';
+import 'package:segno_engine/segno_engine.dart' show EngineResult, LooperMode;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';

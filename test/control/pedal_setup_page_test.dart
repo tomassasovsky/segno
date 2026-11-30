@@ -23,6 +23,8 @@ import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
 import 'package:segno/theme/theme.dart';
+import 'package:segno_engine/segno_engine.dart'
+    show EngineResult, NativeStorageIo;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/fake_audio_engine.dart';
@@ -122,6 +124,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     final performance = PerformanceRepository(
+      storageIo: NativeStorageIo.new,
       guards: GuardRegistry(),
       engine: FakeAudioEngine(),
       exportsRoot: () async => '.',

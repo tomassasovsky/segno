@@ -10,6 +10,9 @@ import 'package:segno/visualizer/performance_readout.dart';
 import 'package:segno/visualizer/readout_command.dart';
 import 'package:segno/visualizer/waveform_window_service.dart';
 
+import 'package:segno_engine/segno_engine.dart'
+    show RecordTiming, TempoFollowState, TempoSource, TrackState;
+
 class _Looper extends Mock implements LooperRepository;
 
 class _Window implements WaveformWindowService {

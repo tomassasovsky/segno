@@ -1,5 +1,5 @@
 import 'package:equatable/equatable.dart';
-import 'package:looper_repository/looper_repository.dart';
+import 'package:segno_engine/segno_engine.dart' show EngineResult;
 
 /// The shared default or one fixed track's Loop/Once choice.
 final class OneShotAddress extends Equatable {

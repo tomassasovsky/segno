@@ -48,6 +48,16 @@ import 'package:segno/theme/theme.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno/tuner/cubit/tuner_cubit.dart';
 import 'package:segno/visualizer/widgets/waveform_view.dart';
+import 'package:segno_engine/segno_engine.dart'
+    show
+        EngineResult,
+        FadeImage,
+        GridDivision,
+        LengthEdit,
+        LooperMode,
+        NativeStorageIo,
+        TempoSource,
+        TrackState;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
@@ -196,6 +206,7 @@ void main() {
     performanceEngine = FakeAudioEngine();
     freeBytes = null;
     performance = PerformanceRepository(
+      storageIo: NativeStorageIo.new,
       guards: GuardRegistry(),
       engine: performanceEngine,
       exportsRoot: () async => Directory.systemTemp.path,

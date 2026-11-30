@@ -6,6 +6,9 @@ import 'package:segno/control/foot_length_actions.dart';
 import 'package:segno/control/model/foot_length.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 
+import 'package:segno_engine/segno_engine.dart'
+    show EngineResult, LengthEdit, PendingLaunchAction, TrackState;
+
 LooperState _state(List<Track> overrides) => LooperState(
   transport: const TransportState(
     deviceRunning: true,

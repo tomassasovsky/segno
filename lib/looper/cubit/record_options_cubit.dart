@@ -1,11 +1,12 @@
 import 'dart:async';
 
 import 'package:bloc/bloc.dart';
-import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/model/record_length.dart';
 import 'package:segno/looper/model/record_options.dart';
 import 'package:segno/looper/model/record_options_view_state.dart';
+import 'package:segno_engine/segno_engine.dart'
+    show EngineResult, LooperMode, LooperModeGate;
 
 /// Presents accepted recording options and the latest length edit result.
 class RecordOptionsCubit({required RecordSettings settings})

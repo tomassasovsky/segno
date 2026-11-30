@@ -8,7 +8,7 @@ import 'package:operation_guards/operation_guards.dart';
 import 'package:segno/control/binding/pedal_binding_set.dart';
 import 'package:segno/session/session_mapping.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show MockAudioEngine, PumpedNativeEngine;
+    show EngineResult, MockAudioEngine, PumpedNativeEngine;
 import 'package:session_repository/session_repository.dart';
 
 /// Real bundles written by every schema's own save path (#1196), opened and

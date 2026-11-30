@@ -5,6 +5,7 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/audio_setup/cubit/alias_rename_result.dart';
 import 'package:segno/audio_setup/cubit/outputs_cubit.dart';
+import 'package:segno_engine/segno_engine.dart' show kMaxOutputBuses;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';

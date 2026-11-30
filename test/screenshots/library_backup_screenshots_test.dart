@@ -15,6 +15,7 @@ import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/library/view/library_page.dart';
 import 'package:segno/looper/bloc/looper_bloc.dart';
 import 'package:segno/session/session.dart';
+import 'package:segno_engine/segno_engine.dart' show EngineResult;
 import 'package:session_repository/session_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
 

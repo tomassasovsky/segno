@@ -1,9 +1,9 @@
 import 'dart:convert';
 
 import 'package:instrument_repository/instrument_repository.dart';
-import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/looper/application/settings_owner.dart';
 import 'package:segno/looper/model/owned_setting.dart';
+import 'package:segno_engine/segno_engine.dart' show EngineResult;
 import 'package:settings_repository/settings_repository.dart';
 
 /// The instruments working copy (#1197) as an owned settings family: one

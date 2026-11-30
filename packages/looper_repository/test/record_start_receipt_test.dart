@@ -4,7 +4,12 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show LaneSnapshot, TrackSnapshot;
+    show
+        EngineResult,
+        LaneSnapshot,
+        RecordStartEditKind,
+        TrackSnapshot,
+        TrackState;
 
 import 'helpers/fake_audio_engine.dart';
 

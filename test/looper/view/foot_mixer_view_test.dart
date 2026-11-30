@@ -15,6 +15,8 @@ import 'package:segno/control/view/pedal_setup/pedal_hardware_face.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/view/foot_mixer_view.dart';
 
+import 'package:segno_engine/segno_engine.dart' show TrackState;
+
 import '../../helpers/helpers.dart';
 
 class _Control extends MockCubit<ControlState> implements ControlCubit;

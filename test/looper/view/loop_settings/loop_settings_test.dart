@@ -19,6 +19,18 @@ import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/theme/theme.dart';
+import 'package:segno_engine/segno_engine.dart'
+    show
+        ClickMode,
+        EngineResult,
+        GridDivision,
+        LooperMode,
+        LooperModeGate,
+        PitchMode,
+        RecordStartEditKind,
+        RecordTiming,
+        TempoSource,
+        TrackState;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../../helpers/helpers.dart';

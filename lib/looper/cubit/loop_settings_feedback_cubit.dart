@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:bloc/bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 
+import 'package:segno_engine/segno_engine.dart' show EngineResult;
+
 /// Refusals and the identity of the session open in Loop settings.
 typedef LoopSettingsFeedback = ({int refused, int sessionRevision});
 

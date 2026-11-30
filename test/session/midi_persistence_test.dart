@@ -25,7 +25,8 @@ import 'package:segno/pedal/console_ctrl_source.dart';
 import 'package:segno/session/application/session_settings_coordinator.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/session/session_mapping.dart';
-import 'package:segno_engine/segno_engine.dart' show PumpedNativeEngine;
+import 'package:segno_engine/segno_engine.dart'
+    show EngineResult, NativeStorageIo, PumpedNativeEngine;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
@@ -75,6 +76,7 @@ void main() {
       Future<SessionId> idOf(String name) async =>
           (await sessions.listSessions()).singleWhere((s) => s.name == name).id;
       final performance = PerformanceRepository(
+        storageIo: NativeStorageIo.new,
         guards: GuardRegistry(),
         engine: engine,
         exportsRoot: () async => directory.path,

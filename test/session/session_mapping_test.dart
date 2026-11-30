@@ -27,7 +27,22 @@ import 'package:segno_engine/segno_engine.dart'
         PluginFormat,
         TrackEffectType;
 import 'package:segno_engine/segno_engine.dart'
-    show EngineSnapshot, HistoryEntry, HistoryKind, LaneSnapshot, TrackSnapshot;
+    show
+        ClickMode,
+        EngineResult,
+        EngineSnapshot,
+        GridDivision,
+        HistoryEntry,
+        HistoryKind,
+        LaneSnapshot,
+        LooperMode,
+        PitchMode,
+        RecordStartEditKind,
+        RecordTiming,
+        TempoSource,
+        TrackHistory,
+        TrackSnapshot,
+        TrackState;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 

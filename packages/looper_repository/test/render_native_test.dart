@@ -7,7 +7,8 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
-import 'package:segno_engine/segno_engine.dart' show PumpedNativeEngine;
+import 'package:segno_engine/segno_engine.dart'
+    show EngineResult, PumpedNativeEngine;
 
 /// Save selected audio's path through the real engine: two literal loops
 /// rendered to a file by the repository decode to their literal sum.

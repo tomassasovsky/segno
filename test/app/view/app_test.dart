@@ -59,6 +59,16 @@ import 'package:segno_engine/segno_engine.dart'
         NativeStorageIo,
         TrackSnapshot,
         TrackState;
+import 'package:segno_engine/segno_engine.dart'
+    show
+        ClickMode,
+        EngineResult,
+        GridDivision,
+        LooperMode,
+        PitchMode,
+        RecordTiming,
+        ReopenOutcome,
+        TempoSource;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
@@ -805,6 +815,7 @@ void main() {
         engine: FakeAudioEngine(),
       );
       performanceRepository = PerformanceRepository(
+        storageIo: le.NativeStorageIo.new,
         guards: GuardRegistry(),
         engine: FakeAudioEngine(),
         exportsRoot: () async => '.',
@@ -964,6 +975,7 @@ void main() {
           saveSavedDevice: settings.saveMidiDevice,
         );
         final performance = PerformanceRepository(
+          storageIo: le.NativeStorageIo.new,
           guards: GuardRegistry(),
           engine: engine,
           exportsRoot: () async => '.',

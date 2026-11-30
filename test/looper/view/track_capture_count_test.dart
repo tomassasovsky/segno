@@ -13,6 +13,8 @@ import 'package:segno/looper/view/track_capture_count.dart';
 import 'package:segno/looper/view/track_column.dart' show SlotFigure;
 import 'package:segno/theme/theme.dart';
 
+import 'package:segno_engine/segno_engine.dart' show TempoSource;
+
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
     implements LooperBloc;
 

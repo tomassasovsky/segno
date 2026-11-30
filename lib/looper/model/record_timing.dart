@@ -1,5 +1,6 @@
 import 'package:equatable/equatable.dart';
-import 'package:looper_repository/looper_repository.dart';
+import 'package:segno_engine/segno_engine.dart'
+    show EngineResult, GridDivision, RecordTiming;
 
 /// The recording timing default or one fixed track.
 final class RecordTimingAddress extends Equatable {

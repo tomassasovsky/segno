@@ -21,7 +21,7 @@ import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/looper/model/overdub_decay.dart';
 import 'package:segno/pedal/console_ctrl_source.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show EngineSnapshot, TrackSnapshot;
+    show EngineResult, EngineSnapshot, NativeStorageIo, TrackSnapshot;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/fake_audio_engine.dart';
@@ -64,6 +64,7 @@ class _Rig {
     pedal = PedalRepository(link, clock: () => clock.elapsed);
     controller = ControllerRepository(sources: [ConsoleCtrlSource(pedal)]);
     performance = PerformanceRepository(
+      storageIo: NativeStorageIo.new,
       guards: GuardRegistry(),
       engine: engine,
       exportsRoot: () async => Directory.systemTemp.path,

@@ -6,6 +6,7 @@ import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno_engine/segno_engine.dart' as le;
+import 'package:segno_engine/segno_engine.dart' show EngineResult, LooperMode;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';

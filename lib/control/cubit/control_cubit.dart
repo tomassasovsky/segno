@@ -54,6 +54,8 @@ import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/model/fx_art.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
+import 'package:segno_engine/segno_engine.dart'
+    show EngineResult, LengthEdit, LooperMode, TrackState;
 import 'package:settings_repository/settings_repository.dart';
 
 part 'control_catalogue.dart';

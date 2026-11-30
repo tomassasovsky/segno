@@ -10,6 +10,8 @@ import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/theme/theme.dart';
 
+import 'package:segno_engine/segno_engine.dart' show LooperMode, LooperModeGate;
+
 /// The five looper modes, each with the one-liner that makes it choosable.
 ///
 /// One table, called by both the Settings section and the console's Mode face.

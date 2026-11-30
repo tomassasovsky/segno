@@ -7,6 +7,8 @@ import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/library/application/audio_export.dart';
 import 'package:segno/library/model/library_listen_refusal.dart';
 import 'package:segno/logging/app_log.dart';
+import 'package:segno_engine/segno_engine.dart'
+    show AuditionStart, EngineResult, kAuditionMaxSeconds;
 import 'package:session_repository/session_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
 

@@ -1,6 +1,6 @@
-import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/model/record_start.dart';
+import 'package:segno_engine/segno_engine.dart' show ClickMode;
 
 /// What each [ClickMode] is called. One table, both surfaces.
 Map<ClickMode, String> clickModeLabels(AppLocalizations l10n) => {

@@ -1,6 +1,8 @@
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/control/model/foot_peel.dart';
 
+import 'package:segno_engine/segno_engine.dart' show EngineResult;
+
 /// Stateless Peel semantics over the engine's audio history.
 /// Control owns contacts; this component caches nothing.
 class FootPeelActions {

@@ -61,6 +61,8 @@ dependencies:
     path: packages/performance_repository
   routing_graph:
     path: packages/routing_graph
+  # The composition root constructs the native engine, decoder and storage
+  # IO. Feature code reaches the engine through the repositories.
   segno_engine:
     path: packages/segno_engine
   session_repository:

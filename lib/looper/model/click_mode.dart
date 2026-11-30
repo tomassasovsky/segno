@@ -1,5 +1,5 @@
 import 'package:equatable/equatable.dart';
-import 'package:looper_repository/looper_repository.dart';
+import 'package:segno_engine/segno_engine.dart' show ClickMode, EngineResult;
 
 /// Confirmed Hear click choice and current capture eligibility.
 final class ClickModeSnapshot extends Equatable {

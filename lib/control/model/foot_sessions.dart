@@ -2,6 +2,8 @@ import 'package:equatable/equatable.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 
+import 'package:segno_engine/segno_engine.dart' show LooperMode, TrackState;
+
 /// One saved session as the Sessions face shows it (#1910): what its switch
 /// says, whether the player keeps it on the face, and the id an Open is
 /// asked with.

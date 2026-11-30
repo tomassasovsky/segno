@@ -16,7 +16,13 @@ import 'package:segno/looper/application/settings_owners.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/session/application/session_settings_coordinator.dart';
 import 'package:segno/session/session.dart';
-import 'package:segno_engine/segno_engine.dart' show PumpedNativeEngine;
+import 'package:segno_engine/segno_engine.dart'
+    show
+        ClickMode,
+        EngineResult,
+        NativeStorageIo,
+        PumpedNativeEngine,
+        TrackState;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
@@ -118,6 +124,7 @@ void main() {
         sessionsRoot: () async => directory.path,
       );
       performance = PerformanceRepository(
+        storageIo: NativeStorageIo.new,
         guards: GuardRegistry(),
         engine: engine,
         exportsRoot: () async => directory.path,

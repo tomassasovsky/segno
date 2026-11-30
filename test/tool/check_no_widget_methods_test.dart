@@ -18,6 +18,7 @@ final String _sdkPath = p.normalize(
 );
 
 const _imports = '''
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';

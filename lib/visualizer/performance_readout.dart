@@ -1,9 +1,9 @@
 import 'package:equatable/equatable.dart';
-import 'package:looper_repository/looper_repository.dart'
-    show RecordTiming, TempoFollowState, TrackState;
 import 'package:segno/appliance/power_off/power_step.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/model/capture_count.dart';
+import 'package:segno_engine/segno_engine.dart'
+    show RecordTiming, TempoFollowState, TrackState;
 
 /// The selected track as the 7" display shows it (the accepted design): its
 /// number, name, crown, state and the facts under the name.

@@ -6,6 +6,7 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/looper/cubit/tempo_cubit.dart';
 import 'package:segno/looper/model/tempo_state.dart';
+import 'package:segno_engine/segno_engine.dart' show ClickMode, EngineResult;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';

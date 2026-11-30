@@ -42,7 +42,8 @@ import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno/tuner/cubit/tuner_cubit.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
 import 'package:segno/visualizer/cubit/waveform_window_cubit.dart';
-import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
+import 'package:segno_engine/segno_engine.dart'
+    show EngineResult, NativeStorageIo, TrackState;
 import 'package:settings_repository/settings_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
 import 'package:touch_calibration_client/touch_calibration_client.dart';
@@ -421,6 +422,7 @@ void main() {
 
     final settings = SettingsRepository(store: FakeKeyValueStore());
     final performance = PerformanceRepository(
+      storageIo: NativeStorageIo.new,
       guards: GuardRegistry(),
       engine: FakeAudioEngine(),
       exportsRoot: () async => '.',

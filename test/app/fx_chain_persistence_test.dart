@@ -7,6 +7,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/control/binding/fx_binding_target.dart';
+import 'package:segno_engine/segno_engine.dart' show EngineResult;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/fake_key_value_store.dart';

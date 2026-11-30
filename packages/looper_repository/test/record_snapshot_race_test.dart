@@ -10,7 +10,15 @@ import 'package:looper_repository/looper_repository.dart';
 // package — every other name is the domain type from the looper_repository
 // barrel.
 import 'package:segno_engine/segno_engine.dart'
-    show EngineSnapshot, FxFingerprint, PumpedNativeEngine, RecordImage;
+    show
+        EngineResult,
+        EngineSnapshot,
+        FxFingerprint,
+        PendingLaunchAction,
+        PumpedNativeEngine,
+        RecordImage,
+        RecordStartEditKind,
+        TrackState;
 
 class _CaptureImageEngine extends PumpedNativeEngine {
   RecordImage? lastImage;

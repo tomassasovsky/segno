@@ -1,7 +1,7 @@
 import 'package:equatable/equatable.dart';
-import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/looper/model/click_mode.dart';
 import 'package:segno/looper/model/record_start.dart';
+import 'package:segno_engine/segno_engine.dart' show ClickMode;
 
 /// The tempo range the engine accepts, inclusive.
 ///

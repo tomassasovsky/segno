@@ -5,6 +5,8 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/looper/model/tempo_state.dart';
+import 'package:segno_engine/segno_engine.dart'
+    show ClickMode, EngineResult, GridDivision, RecordStartEditKind;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';

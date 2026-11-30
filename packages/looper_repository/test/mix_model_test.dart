@@ -4,7 +4,16 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show EngineSnapshot, LaneSnapshot, TrackSnapshot;
+    show
+        EngineResult,
+        EngineSnapshot,
+        LaneSnapshot,
+        TrackSnapshot,
+        TrackState,
+        inputTrimGainOfDb,
+        kMaxChannels,
+        kMaxInputTrimDb,
+        kMaxOutputBuses;
 import 'package:segno_engine/segno_engine.dart' as le show LatencyState;
 
 import 'helpers/fake_audio_engine.dart';

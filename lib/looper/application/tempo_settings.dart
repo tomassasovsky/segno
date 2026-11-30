@@ -5,6 +5,7 @@ import 'package:segno/looper/application/settings_families.dart';
 import 'package:segno/looper/application/settings_owner.dart';
 import 'package:segno/looper/model/record_start.dart';
 import 'package:segno/looper/model/tempo_state.dart';
+import 'package:segno_engine/segno_engine.dart' show ClickMode, EngineResult;
 import 'package:settings_repository/settings_repository.dart';
 
 /// Owns the tempo grid settings (plan A5), and presents the Click volume,

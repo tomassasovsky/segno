@@ -15,6 +15,7 @@ import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/view/foot_fade_view.dart';
 import 'package:segno/settings/settings.dart';
 import 'package:segno/theme/theme.dart';
+import 'package:segno_engine/segno_engine.dart' show FadeImage, TrackState;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';

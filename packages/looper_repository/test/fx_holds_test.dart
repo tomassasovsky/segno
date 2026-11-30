@@ -3,7 +3,7 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:segno_engine/segno_engine.dart'
     as le
     show EngineSnapshot, FxOwner, LatencyState, TrackSnapshot, TrackState;
-import 'package:segno_engine/segno_engine.dart' show LaneSource;
+import 'package:segno_engine/segno_engine.dart' show EngineResult, LaneSource;
 
 import 'helpers/fake_audio_engine.dart';
 

@@ -8,6 +8,7 @@ import 'package:segno/looper/model/audio_tempo.dart';
 import 'package:segno/looper/model/one_shot.dart';
 import 'package:segno/looper/model/overdub_decay.dart';
 import 'package:segno/looper/model/playback_options.dart';
+import 'package:segno_engine/segno_engine.dart' show PitchMode;
 import 'package:settings_repository/settings_repository.dart';
 
 /// Presents the Decay, Loop/Once, Follow tempo and Pitch owners in one

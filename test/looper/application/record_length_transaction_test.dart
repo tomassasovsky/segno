@@ -6,7 +6,7 @@ import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/model/owned_setting.dart';
 import 'package:segno/looper/model/record_length.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show EngineSnapshot, TrackSnapshot;
+    show EngineResult, EngineSnapshot, LooperMode, TrackSnapshot, TrackState;
 import 'package:segno_engine/segno_engine.dart' as native show EngineConfig;
 import 'package:settings_repository/settings_repository.dart';
 

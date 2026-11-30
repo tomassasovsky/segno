@@ -102,14 +102,6 @@ class _LengthIntent {
       _LengthIntent(defaultBars, overrides, next);
 }
 
-/// Builds the production [AudioEngine] backed by the native segno engine.
-///
-/// Lets the composition root obtain an engine without naming or importing the
-/// engine package's concrete types: the returned value is held as the
-/// [AudioEngine] interface and handed straight to [LooperRepository] /
-/// `SessionRepository`.
-AudioEngine createNativeAudioEngine() => NativeAudioEngine();
-
 /// Builds a deterministic mock [AudioEngine] for the mock flavor, plus the
 /// domain [EngineConfig] mirroring the mock's defaults so the caller can
 /// auto-start straight into the looper.

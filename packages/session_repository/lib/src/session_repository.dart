@@ -7,7 +7,6 @@ import 'dart:typed_data';
 import 'package:meta/meta.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:segno_engine/segno_engine.dart';
-import 'package:session_repository/src/directory_sync.dart';
 import 'package:session_repository/src/models/session.dart';
 import 'package:session_repository/src/models/session_mixdown.dart';
 import 'package:session_repository/src/models/session_preview.dart';
@@ -362,9 +361,19 @@ class SessionRepository {
     this._now = DateTime.now,
     this._clearPollInterval = const Duration(milliseconds: 8),
     this._clearPollAttempts = 64,
-  });
+    void Function(String path) syncDirectory = _noopDirectorySync,
+  }) {
+    _directorySync = syncDirectory;
+  }
 
   final AudioEngine _engine;
+
+  /// Directory durability for every repository in this isolate. Saves and
+  /// recovery run through static methods, and the composition root installs
+  /// the native flush.
+  static void Function(String path) _directorySync = _noopDirectorySync;
+
+  static void _noopDirectorySync(String path) {}
   final Future<String> Function()? _sessionsRoot;
   final DateTime Function() _now;
   final Duration _clearPollInterval;
@@ -1530,7 +1539,7 @@ class SessionRepository {
 
   static void _syncDirectory(String path) {
     debugOnDirectorySync?.call(path);
-    syncDirectory(path);
+    _directorySync(path);
   }
 
   /// Writes the layers, the manifest and the mixdown of [captured] into the

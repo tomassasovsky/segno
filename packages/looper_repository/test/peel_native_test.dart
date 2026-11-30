@@ -6,7 +6,14 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
-import 'package:segno_engine/segno_engine.dart' show PumpedNativeEngine;
+import 'package:segno_engine/segno_engine.dart'
+    show
+        EngineResult,
+        HistoryEntry,
+        HistoryKind,
+        PumpedNativeEngine,
+        TrackHistory,
+        TrackState;
 
 /// One actual-native Peel journey through the repository (#1164 Part 1):
 /// the fixture of fade_native_test plus one overdub pass, so the track holds

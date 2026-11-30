@@ -1,7 +1,6 @@
 import 'package:flutter/rendering.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:looper_repository/looper_repository.dart' show LooperModeGate;
 import 'package:material_ui/material_ui.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:segno/common/top_bar_layout.dart';
@@ -15,6 +14,7 @@ import 'package:segno/looper/view/looper_mode_change.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/tuner/view/foot_tuner_view.dart';
+import 'package:segno_engine/segno_engine.dart' show LooperModeGate;
 
 import '../helpers/text_fit.dart';
 

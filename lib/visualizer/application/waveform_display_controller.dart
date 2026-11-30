@@ -10,6 +10,8 @@ import 'package:segno/looper/model/loop_bars_scaling.dart';
 import 'package:segno/visualizer/performance_readout.dart';
 import 'package:segno/visualizer/waveform_window_service.dart';
 
+import 'package:segno_engine/segno_engine.dart' show TempoSource, TrackState;
+
 /// Presentation facts supplied by the main screen, independent of its Cubits.
 class WaveformDisplayContext extends Equatable {
   /// Creates a readout context for the selected track.

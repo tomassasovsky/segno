@@ -994,6 +994,7 @@ class _Harness {
       (_) => sim.hello(),
     );
     performance = PerformanceRepository(
+      storageIo: NativeStorageIo.new,
       guards: GuardRegistry(),
       engine: engine,
       exportsRoot: () async => tempDir.path,

@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/app/foot_session_catalogue.dart';
 import 'package:segno/control/model/foot_sessions.dart';
 import 'package:segno/session/session.dart';
+import 'package:segno_engine/segno_engine.dart' show LooperMode;
 import 'package:session_repository/session_repository.dart';
 
 void main() {
