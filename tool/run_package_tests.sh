@@ -28,21 +28,17 @@
 #   uart_client: moved out of pedal_repository, whose 96 counted it with the
 #     coverage:ignore comments honored. The Dart runner counts those lines
 #     (the device open, a failed read, a spawn failure), and no test can
-#     provoke the fcntl, cfsetspeed and driver refusals: 88.5% on Linux with
-#     UartPort, counted from a macOS run plus the lines the Linux-only
-#     termios tests reach (pseudo-terminals and stty). On macOS it is far
-#     lower.
+#     provoke the fcntl, cfsetspeed and driver refusals: 91.1%, measured on
+#     Linux (the termios tests need pseudo-terminals and stty, so macOS runs
+#     far less).
 #   screen_capture_client: the delete that finds its file already gone,
 #     which no test can time; 96.8%.
 #   power_key_client: the reader's by-path and name scan of /dev/input,
 #     which needs the console's node, and an isolate that fails to start;
-#     77.9% on macOS, where the tests point the reader at a file.
-#   systemd_notify_client: measured on macOS, where the socket tests skip
-#     (the notifier is Linux only) and only the factory's null branches
-#     run: 6.3%. Linux runs the rest.
-#   update_repository: the manifest's and the recovery's toString and
-#     hashCode, and setChannel's forwarding; 93.8% on Linux, where the
-#     appliance branch of createPlatformUpdateBackend runs (92.5% on macOS).
+#     77.9% on Linux and on macOS, where the tests point the reader at a
+#     file.
+#   update_repository: the appliance branch of createPlatformUpdateBackend,
+#     which only a Linux host takes; 98.7% on macOS.
 # The native-backed suites (fuzz-tagged) run here too: segno_engine's build
 # hook builds the engine for each package's test run (#1783).
 set -euo pipefail
@@ -64,7 +60,7 @@ backing_repository    flutter 95
 storage_repository    flutter 100
 instrument_repository flutter 100
 pedal_repository      flutter 96
-uart_client           dart    88
+uart_client           dart    91
 update_repository     flutter 97
 appliance_client      dart    100
 fx_catalogue          flutter 100
@@ -77,7 +73,7 @@ audio_values_engine   flutter 100
 screen_capture_client dart    96
 power_key_client      dart    77
 console_services_repository dart 100
-systemd_notify_client dart    6
+systemd_notify_client dart    100
 brightness_repository dart    100
 console_facts_client  dart    90
 local_storage_client  flutter 98
