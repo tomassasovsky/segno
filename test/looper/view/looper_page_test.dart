@@ -54,6 +54,7 @@ void main() {
         syncDirectory: (_) {},
       );
       final performanceRepository = PerformanceRepository(
+        bootId: () => '',
         storageIo: NativeStorageIo.new,
         guards: GuardRegistry(),
         engine: FakeAudioEngine(),

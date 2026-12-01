@@ -19,7 +19,7 @@ export 'package:audio_values/audio_values.dart'
 // Domain audio-config models replace the engine's raw config/device types in
 // the UI. The engine-typed boundary mappers stay package-internal (not shown).
 export 'src/fx_chain_lookup.dart';
-export 'src/looper_repository.dart';
+export 'src/looper_repository.dart' hide resolvedPrimaryTrack;
 export 'src/models/audio_apply_result.dart';
 export 'src/models/audio_config.dart'
     show
@@ -47,7 +47,7 @@ export 'src/models/fx_chain_envelope.dart'
 // This is the one place that turns the second into the first, plus the pure
 // transforms every rack surface (rename, reorder, remove, channels, Pre/Post)
 // applies before handing the chain back to a repository setter.
-export 'src/models/fx_chain_group.dart';
+export 'src/models/fx_chain_group.dart' hide fxRackEdges;
 export 'src/models/fx_cost.dart';
 export 'src/models/fx_module_build.dart';
 export 'src/models/fx_preset_additions.dart';
@@ -68,15 +68,14 @@ export 'src/models/mix_settings_snapshot.dart';
 export 'src/models/output_setup.dart';
 export 'src/models/playhead.dart';
 export 'src/models/plugin_descriptor.dart'
-    show PluginDescriptor, PluginFormat, PluginParamInfo;
+    show PluginDescriptor, PluginFormat, PluginParamInfo, PluginScanProgress;
 export 'src/models/selected_render.dart';
 export 'src/models/session_rig.dart';
 export 'src/models/track.dart';
 // Domain effect models replace the engine's raw effect types in the UI. The
-// engine-typed boundary mappers stay package-internal, with one exception:
-// `trackEffectsToEngine`, for callers handing a live chain to another
-// engine-facing repository (performance_repository's arm snapshot) instead of
-// persisting it — see its doc.
+// engine-typed boundary mappers stay package-internal; a chain handed to the
+// performance repository's arm snapshot crosses as plain JSON
+// (`trackEffectsSnapshotJson`).
 export 'src/models/track_effect.dart'
     show
         BuiltInEffect,
@@ -96,10 +95,9 @@ export 'src/models/track_effect.dart'
         decodeTrackEffects,
         encodeTrackEffects,
         fxChainFingerprint,
-        fxChannelsToEngine,
         fxPreCount,
         partitionByPlacement,
-        trackEffectsToEngine;
+        trackEffectsSnapshotJson;
 export 'src/models/transport_state.dart';
 export 'src/models/tuner_reading.dart';
 // Plugin discovery: the async scan driver + its cache. PluginDescriptor itself

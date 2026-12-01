@@ -77,6 +77,7 @@ void main() {
       Future<SessionId> idOf(String name) async =>
           (await sessions.listSessions()).singleWhere((s) => s.name == name).id;
       final performance = PerformanceRepository(
+        bootId: () => '',
         storageIo: NativeStorageIo.new,
         guards: GuardRegistry(),
         engine: engine,

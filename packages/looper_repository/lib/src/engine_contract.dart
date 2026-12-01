@@ -1,5 +1,6 @@
 import 'package:audio_values/audio_values.dart';
 import 'package:looper_repository/src/models/looper_values.dart';
+import 'package:looper_repository/src/models/selected_render.dart';
 import 'package:segno_engine/segno_engine.dart' as engine;
 
 // Maps the looper's values to the engine's and back. Not exported.
@@ -184,4 +185,30 @@ extension TrackHistoryEngine on TrackHistory {
   engine.TrackHistory get toEngine => engine.TrackHistory([
     for (final entry in entries) entry.toEngine,
   ], undoCount: undoCount);
+}
+
+/// The looper's readout of an engine render plan.
+extension SelectedRenderPlanFromEngine on engine.RenderPlan {
+  /// The readout of this plan at [sampleRate] with [beatsPerBar] beats to the
+  /// bar. Without a time signature ([beatsPerBar] below 1) a bar is four
+  /// beats, the engine's own default for a chosen length, so the readout and
+  /// the rendered length agree.
+  SelectedRenderPlan toRepo({
+    required int sampleRate,
+    required int beatsPerBar,
+  }) {
+    final beats = tempoSet ? beatsMilli / 1000 : null;
+    final perBar = beatsPerBar > 0 ? beatsPerBar : 4;
+    return SelectedRenderPlan(
+      frames: frames,
+      seconds: sampleRate > 0 ? frames / sampleRate : 0,
+      commonCycle: method == engine.RenderMethod.commonCycle,
+      beats: beats,
+      bars: beats != null ? beats / perBar : null,
+      pluginTracks: pluginTracks,
+      fadedTracks: fadedTracks,
+      pendingTracks: pendingTracks,
+      onceCutTracks: onceCutTracks,
+    );
+  }
 }

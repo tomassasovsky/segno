@@ -1069,15 +1069,20 @@ FxRack? _rackFromEngine(engine.FxRack? rack) => rack == null
         bypassed: rack.bypassed,
       );
 
-/// Maps an ordered domain chain to its engine counterpart, for callers that
-/// must hand a chain to another engine-facing repository verbatim rather than
-/// persist it (`performance_repository`'s `PerformanceChains`, which embeds
-/// the engine models as canonical JSON in the arm snapshot).
-///
-/// The one public boundary mapper: every other domain↔engine conversion stays
-/// private behind [encodeTrackEffects] / [decodeTrackEffects]. Callers never
-/// need to name the engine types — and must not re-derive this mapping
-/// themselves, or the domain and engine models would silently drift.
+/// An ordered chain as a performance snapshot records it
+/// (`performance_repository`'s `PerformanceChains`): each entry mapped to the
+/// engine model ([trackEffectsToEngine]) and written as its wire JSON map, the
+/// canonical record the arm snapshot embeds. Callers never name the engine
+/// types, and must not re-derive this mapping themselves, or the domain and
+/// engine models would silently drift.
+List<Map<String, dynamic>> trackEffectsSnapshotJson(
+  List<TrackEffect> effects,
+) => [for (final effect in trackEffectsToEngine(effects)) effect.toJson()];
+
+/// Maps an ordered domain chain to its engine counterpart, as a performance
+/// snapshot records it ([trackEffectsSnapshotJson]). Package-internal, like
+/// every other domain↔engine conversion behind [encodeTrackEffects] /
+/// [decodeTrackEffects].
 ///
 /// Each entry carries the bit the engine holds for it,
 /// [TrackEffect.effectiveEnabled], not its own switch: the snapshot is what

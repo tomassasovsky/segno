@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:looper_repository/src/engine_contract.dart';
 import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:segno_engine/segno_engine.dart'
     show
@@ -391,16 +392,12 @@ void main() {
     });
 
     test('SelectedRenderPlan reads a zero sample rate as zero seconds', () {
-      final plan = SelectedRenderPlan.fromEngine(
-        const RenderPlan(
-          frames: 480,
-          method: RenderMethod.commonCycle,
-          beatsMilli: 0,
-          tempoSet: false,
-        ),
-        sampleRate: 0,
-        beatsPerBar: 4,
-      );
+      final plan = const RenderPlan(
+        frames: 480,
+        method: RenderMethod.commonCycle,
+        beatsMilli: 0,
+        tempoSet: false,
+      ).toRepo(sampleRate: 0, beatsPerBar: 4);
       expect(plan.seconds, 0);
       expect(plan.tempoSet, isFalse);
     });

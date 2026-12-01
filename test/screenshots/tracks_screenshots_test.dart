@@ -68,6 +68,7 @@ class _ScenePerformance extends PerformanceRepository {
         engine: FakeAudioEngine(),
         exportsRoot: () async => '.',
         storageIo: NativeStorageIo.new,
+        bootId: () => '',
       );
 
   final status = StreamController<PerformanceCaptureStatus>.broadcast();

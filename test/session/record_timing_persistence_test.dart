@@ -124,6 +124,7 @@ void main() {
         syncDirectory: (_) {},
       );
       performance = PerformanceRepository(
+        bootId: () => '',
         storageIo: NativeStorageIo.new,
         guards: GuardRegistry(),
         engine: engine,

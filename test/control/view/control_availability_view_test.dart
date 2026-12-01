@@ -72,6 +72,7 @@ void main() {
     final mix = testMixSettings(looper, settings: settings);
     pedal = PedalRepository(NoopPedalLink());
     performance = PerformanceRepository(
+      bootId: () => '',
       storageIo: NativeStorageIo.new,
       guards: GuardRegistry(),
       engine: FakeAudioEngine(),

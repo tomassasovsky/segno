@@ -61,8 +61,8 @@ class InstrumentSettings {
     required String soundId,
     required String name,
   }) async {
-    final sound = repository.catalogue.byId(soundId);
-    if (sound == null) {
+    final defaults = repository.soundDefaults(soundId);
+    if (defaults == null) {
       return (
         refusal: null,
         outcome: const SettingOutcome(SettingStatus.rejected),
@@ -73,13 +73,13 @@ class InstrumentSettings {
       id: id,
       name: name,
       soundId: soundId,
-      params: sound.defaults,
+      params: defaults,
     );
     if (probe.refusal != null) return (refusal: probe.refusal, outcome: null);
     final outcome = await owner.update(
       (live) =>
           live
-              .add(id: id, name: name, soundId: soundId, params: sound.defaults)
+              .add(id: id, name: name, soundId: soundId, params: defaults)
               .copy ??
           live,
     );
@@ -93,14 +93,11 @@ class InstrumentSettings {
   /// Commits [soundId] for [id] with that sound's default parameters (the
   /// audition's Apply); the audition ends with the write.
   Future<SettingOutcome> chooseSound(String id, String soundId) {
-    final sound = repository.catalogue.byId(soundId);
-    if (sound == null) {
+    final defaults = repository.soundDefaults(soundId);
+    if (defaults == null) {
       return Future.value(const SettingOutcome(SettingStatus.rejected));
     }
-    return _edit(
-      id,
-      (i) => i.copyWith(soundId: soundId, params: sound.defaults),
-    );
+    return _edit(id, (i) => i.copyWith(soundId: soundId, params: defaults));
   }
 
   /// Writes [id]'s parameter draft, which ends with the write; without a

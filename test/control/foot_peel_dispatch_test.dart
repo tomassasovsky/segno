@@ -143,6 +143,7 @@ class _Rig {
     midi = _Midi(settings);
     controller = ControllerRepository(sources: [ConsoleCtrlSource(pedal)]);
     performance = PerformanceRepository(
+      bootId: () => '',
       storageIo: NativeStorageIo.new,
       guards: GuardRegistry(),
       engine: engine,

@@ -18,6 +18,8 @@ final performance = PerformanceRepository(
   engine: engine,
   exportsRoot: () async => '$documents/exports',
   guards: guardRegistry,
+  storageIo: NativeStorageIo.new,
+  bootId: readBootId, // this boot's kernel id; '' trusts only the checkpoint
 );
 
 await performance.runBootRecovery(); // once, at startup

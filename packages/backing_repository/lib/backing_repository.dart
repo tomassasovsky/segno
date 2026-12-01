@@ -4,7 +4,6 @@ library;
 
 export 'package:audio_values/audio_values.dart' show BackingEnd, EngineResult;
 
-export 'src/audio_decoders.dart' show createMockAudioDecoder;
 export 'src/backing_asset_store.dart'
     show BackingAssetStore, BackingCopier, BackingDigester, BackingDirSync;
 export 'src/backing_repository.dart' show BackingRepository;

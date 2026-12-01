@@ -40,6 +40,7 @@ import 'package:segno/visualizer/visualizer.dart';
 import 'package:segno_engine/segno_engine.dart'
     show
         AudioDecoder,
+        EngineSnapshot,
         FileDigested,
         NativeAudioDecoder,
         NativeAudioEngine,
@@ -135,7 +136,14 @@ Future<void> runSegno(
     // core 3, and core 0 keeps the interrupts and the UI. Elsewhere the
     // callback runs every chain.
     if (isAppliance()) engine.setFxWorkers(count: 2, cores: const [3, 1, 2]);
-    looper = LooperRepository(engine: engine);
+    // Instruments read the engine through the looper's poll (#1197).
+    final engineSnapshots = StreamController<EngineSnapshot>.broadcast(
+      sync: true,
+    );
+    looper = LooperRepository(
+      engine: engine,
+      onEngineSnapshot: engineSnapshots.add,
+    );
     session = SessionRepository(
       engine: engine,
       sessionsRoot: defaultSessionsRoot,
@@ -157,10 +165,9 @@ Future<void> runSegno(
       decoder: decoder,
       store: backingStoreFor(decoder),
     );
-    // Instruments read the engine through the looper's poll (#1197).
     instruments = InstrumentRepository(
       engine: engine,
-      snapshots: looper.engineSnapshots,
+      snapshots: engineSnapshots.stream,
     );
   } else {
     looper = repository;

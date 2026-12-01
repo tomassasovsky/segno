@@ -69,7 +69,11 @@ class _PedalSetupStore extends FakeKeyValueStore {
 /// repository itself is not mock-friendly (real disk access).
 class _RecordingPerformanceRepository extends PerformanceRepository {
   new({required this.log, required super.engine, required super.exportsRoot})
-    : super(guards: GuardRegistry(), storageIo: fakeStorageIo);
+    : super(
+        guards: GuardRegistry(),
+        storageIo: fakeStorageIo,
+        bootId: () => '',
+      );
 
   final List<String> log;
 
@@ -404,6 +408,7 @@ void main() {
       tempDir = Directory.systemTemp.createTempSync('segno_control_cubit');
       clock = DateTime(2026, 7, 6, 14, 30, 15);
       performance = PerformanceRepository(
+        bootId: () => '',
         guards: GuardRegistry(),
         engine: FakeAudioEngine(),
         exportsRoot: () async => tempDir.path,

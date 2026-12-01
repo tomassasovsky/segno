@@ -423,6 +423,7 @@ void main() {
 
     final settings = SettingsRepository(store: FakeKeyValueStore());
     final performance = PerformanceRepository(
+      bootId: () => '',
       storageIo: NativeStorageIo.new,
       guards: GuardRegistry(),
       engine: FakeAudioEngine(),

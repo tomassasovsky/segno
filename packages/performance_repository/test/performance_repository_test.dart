@@ -152,6 +152,7 @@ void main() {
     engine = FakePerformanceEngine();
     clock = DateTime(2026, 7, 6, 14, 30, 15);
     repo = PerformanceRepository(
+      bootId: () => '',
       storageIo: fakeStorageIo,
       guards: GuardRegistry(),
       engine: engine,
@@ -183,10 +184,7 @@ void main() {
       engine
         ..totalBytes = 65536
         ..freeBytes = 4096;
-      expect(
-        repo.volumeSpace('/data'),
-        const VolumeSpace(totalBytes: 65536, freeBytes: 4096),
-      );
+      expect(repo.volumeSpace('/data'), (totalBytes: 65536, freeBytes: 4096));
     });
 
     test('passes a platform that cannot answer straight through as null', () {
@@ -303,6 +301,7 @@ void main() {
       await repo.disarm();
 
       final reserved = PerformanceRepository(
+        bootId: () => '',
         storageIo: fakeStorageIo,
         engine: engine,
         exportsRoot: () async => '${tempDir.path}/exports',
@@ -325,6 +324,7 @@ void main() {
 
     test('a take on a USB drive keeps no reserve there (#1177)', () async {
       final reserved = PerformanceRepository(
+        bootId: () => '',
         storageIo: fakeStorageIo,
         engine: engine,
         exportsRoot: () async => '${tempDir.path}/exports',
@@ -426,6 +426,7 @@ void main() {
         'directory', () async {
       final broken = _ThrowAfterArmEngine()..throwSnapshot = true;
       final localRepo = PerformanceRepository(
+        bootId: () => '',
         storageIo: fakeStorageIo,
         guards: GuardRegistry(),
         engine: broken,
@@ -447,6 +448,7 @@ void main() {
         ..throwOutputFx = true
         ..perfDisarmResult = le.EngineResult.device;
       final localRepo = PerformanceRepository(
+        bootId: () => '',
         storageIo: fakeStorageIo,
         guards: GuardRegistry(),
         engine: broken,
@@ -476,6 +478,7 @@ void main() {
         ..throwOutputFx = true
         ..throwDisarmOnce = true;
       final localRepo = PerformanceRepository(
+        bootId: () => '',
         storageIo: fakeStorageIo,
         guards: GuardRegistry(),
         engine: broken,
@@ -665,7 +668,7 @@ void main() {
                 PerformanceLaneChain(
                   channel: 0,
                   lane: 0,
-                  effects: [effect],
+                  effects: [effect.toJson()],
                   chainEnabled: false,
                 ),
               ],
@@ -692,7 +695,10 @@ void main() {
         expect(lane.pan, -0.5);
         expect(lane.muted, isTrue);
         expect(lane.outputMask, 3);
-        expect(lane.effects.single.typeCode, TrackEffectType.drive.code);
+        expect(
+          TrackEffect.fromJson(lane.effects.single).typeCode,
+          TrackEffectType.drive.code,
+        );
         expect(lane.chainEnabled, isFalse);
         expect(manifest.disarmSnapshot!.tracks, isEmpty);
         expect(Directory('$dir/loops').existsSync(), isFalse);
@@ -920,7 +926,11 @@ void main() {
         await repo.arm(
           chains: PerformanceChains(
             laneChains: [
-              PerformanceLaneChain(channel: 0, lane: 0, effects: [chain]),
+              PerformanceLaneChain(
+                channel: 0,
+                lane: 0,
+                effects: [chain.toJson()],
+              ),
             ],
             monitors: [
               PerformanceMonitorState(
@@ -929,7 +939,7 @@ void main() {
                 outputMask: 0x3,
                 volume: 0.75,
                 muted: false,
-                effects: [BuiltInEffect(type: TrackEffectType.reverb)],
+                effects: [BuiltInEffect(type: TrackEffectType.reverb).toJson()],
               ),
             ],
             limiterEnabled: true,
@@ -943,7 +953,10 @@ void main() {
         );
         final lane = armSnapshot.tracks.single.lanes.single;
         expect(lane.effects, hasLength(1));
-        expect(lane.effects.single.typeCode, TrackEffectType.delay.code);
+        expect(
+          TrackEffect.fromJson(lane.effects.single).typeCode,
+          TrackEffectType.delay.code,
+        );
 
         expect(armSnapshot.limiterEnabled, isTrue);
         expect(armSnapshot.limiterCeiling, 0.9);
@@ -980,7 +993,7 @@ void main() {
               channel: 0,
               lane: 0,
               chainEnabled: false,
-              effects: [BuiltInEffect(type: TrackEffectType.delay)],
+              effects: [BuiltInEffect(type: TrackEffectType.delay).toJson()],
             ),
           ],
           monitors: [
@@ -991,14 +1004,14 @@ void main() {
               volume: 1,
               muted: false,
               chainEnabled: false,
-              effects: [BuiltInEffect(type: TrackEffectType.reverb)],
+              effects: [BuiltInEffect(type: TrackEffectType.reverb).toJson()],
             ),
           ],
           trackChains: [
             PerformanceTrackChain(
               channel: 0,
               chainEnabled: false,
-              effects: [BuiltInEffect(type: TrackEffectType.drive)],
+              effects: [BuiltInEffect(type: TrackEffectType.drive).toJson()],
             ),
           ],
         ),
@@ -1025,12 +1038,13 @@ void main() {
       expect(armSnapshot.trackChains.single.channel, 0);
       expect(armSnapshot.trackChains.single.chainEnabled, isFalse);
       expect(
-        armSnapshot.trackChains.single.effects.single.typeCode,
+        TrackEffect.fromJson(armSnapshot.trackChains.single.effects.single)
+            .typeCode,
         TrackEffectType.drive.code,
       );
       // The actual captured output destination.
       expect(
-        armSnapshot.outputEffects.single.typeCode,
+        TrackEffect.fromJson(armSnapshot.outputEffects.single).typeCode,
         TrackEffectType.filter.code,
       );
       expect(armSnapshot.outputChainEnabled, isFalse);
@@ -1080,7 +1094,7 @@ void main() {
               channel: 1,
               lane: 0,
               chainEnabled: false,
-              effects: [BuiltInEffect(type: TrackEffectType.delay)],
+              effects: [BuiltInEffect(type: TrackEffectType.delay).toJson()],
             ),
           ],
         ),
@@ -1290,6 +1304,7 @@ void main() {
       // salvage provably enters the window AFTER arm's entry gate passed.
       final rootGate = Completer<String>();
       final gatedRepo = PerformanceRepository(
+        bootId: () => '',
         storageIo: fakeStorageIo,
         guards: GuardRegistry(),
         engine: engine,
@@ -1330,6 +1345,7 @@ void main() {
       // engine's drain thread.
       final rootGate = Completer<String>();
       final gatedRepo = PerformanceRepository(
+        bootId: () => '',
         storageIo: fakeStorageIo,
         guards: GuardRegistry(),
         engine: engine,
@@ -1440,6 +1456,7 @@ void main() {
         'take armed again, never leaving it finalizing (#1639)', () async {
       final broken = _ThrowAfterArmEngine();
       final localRepo = PerformanceRepository(
+        bootId: () => '',
         storageIo: fakeStorageIo,
         guards: GuardRegistry(),
         engine: broken,
@@ -1881,7 +1898,11 @@ void main() {
         PerformanceRenderTrackStatus(channel: 0, succeeded: true),
       ];
 
-      expect(repo.renderProgress, PerformanceRenderProgress.empty);
+      expect(repo.renderProgress, (
+        done: true,
+        progressPercent: 100,
+        failed: false,
+      ));
       expect(repo.renderTrackStatuses, isEmpty);
 
       await repo.disarm();
@@ -2187,6 +2208,7 @@ void main() {
       StorageIo Function() storageIo = fakeStorageIo,
       void Function(String message)? log,
     }) => PerformanceRepository(
+      bootId: () => '',
       storageIo: storageIo,
       guards: GuardRegistry(),
       engine: engine,
@@ -2393,6 +2415,7 @@ void main() {
       () async {
         final dir = seedLegacy('perf-reserve', master: ramp(8));
         final reserved = PerformanceRepository(
+          bootId: () => '',
           storageIo: fakeStorageIo,
           guards: GuardRegistry(),
           engine: engine,
@@ -2519,6 +2542,7 @@ void main() {
       writeRawPcm('$dir/master-001.wav', ramp(27));
       final measuring = _StrayAwareEngine(dir, free: 200);
       final local = PerformanceRepository(
+        bootId: () => '',
         storageIo: fakeStorageIo,
         guards: GuardRegistry(),
         engine: measuring,
@@ -2564,6 +2588,7 @@ void main() {
     test('a finalize whose directory sync fails still finishes: the take is '
         'finalized, its render starts and the repository is idle', () async {
       final local = PerformanceRepository(
+        bootId: () => '',
         storageIo: _syncAlwaysFails,
         guards: GuardRegistry(),
         engine: engine,
@@ -2717,6 +2742,7 @@ void main() {
         final masterBytes = File('$dir/master-001.wav').readAsBytesSync();
         final lines = <String>[];
         final local = PerformanceRepository(
+          bootId: () => '',
           storageIo: fakeStorageIo,
           guards: GuardRegistry(),
           engine: engine,
@@ -3136,6 +3162,7 @@ void main() {
           progressPercent: 10,
         );
         final pollingRepo = PerformanceRepository(
+          bootId: () => '',
           storageIo: fakeStorageIo,
           guards: GuardRegistry(),
           engine: engine,
@@ -3215,6 +3242,7 @@ void main() {
       final rootGate = Completer<String>();
       var rootCalls = 0;
       final gatedRepo = PerformanceRepository(
+        bootId: () => '',
         storageIo: fakeStorageIo,
         guards: GuardRegistry(),
         engine: engine,
@@ -3285,6 +3313,7 @@ void main() {
         progressPercent: 10,
       );
       final timingRepo = PerformanceRepository(
+        bootId: () => '',
         storageIo: fakeStorageIo,
         guards: GuardRegistry(),
         engine: engine,
@@ -3342,6 +3371,7 @@ void main() {
         progressPercent: 10,
       );
       final timingRepo = PerformanceRepository(
+        bootId: () => '',
         storageIo: fakeStorageIo,
         guards: GuardRegistry(),
         engine: engine,
@@ -3441,6 +3471,7 @@ void main() {
       'to recover, and no unhandled error out of the unawaited call',
       () async {
         final brokenRepo = PerformanceRepository(
+          bootId: () => '',
           storageIo: fakeStorageIo,
           guards: GuardRegistry(),
           engine: engine,
@@ -3457,6 +3488,7 @@ void main() {
         '(the root resolves once, then the volume goes away)', () async {
       var rootCalls = 0;
       final flakyRepo = PerformanceRepository(
+        bootId: () => '',
         storageIo: fakeStorageIo,
         guards: GuardRegistry(),
         engine: engine,
@@ -3508,6 +3540,7 @@ void main() {
       PerformanceRepository logging({Future<String> Function()? exportsRoot}) {
         lines = [];
         final logged = PerformanceRepository(
+          bootId: () => '',
           storageIo: fakeStorageIo,
           guards: GuardRegistry(),
           engine: engine,
@@ -3624,6 +3657,7 @@ void main() {
       "resolved, mirroring runBootRecovery's own no-op on that boot",
       () async {
         final brokenRepo = PerformanceRepository(
+          bootId: () => '',
           storageIo: fakeStorageIo,
           guards: GuardRegistry(),
           engine: engine,
@@ -3645,6 +3679,7 @@ void main() {
       // restarts, since arm() latches _armedDir for the process lifetime.
       engine.seedLane(0, 0, Float32List.fromList([1, 1]));
       final sessionRepo = PerformanceRepository(
+        bootId: () => '',
         storageIo: fakeStorageIo,
         guards: GuardRegistry(),
         engine: engine,
@@ -3664,6 +3699,7 @@ void main() {
         progressPercent: 10,
       );
       final boot1 = PerformanceRepository(
+        bootId: () => '',
         storageIo: fakeStorageIo,
         guards: GuardRegistry(),
         engine: engine,
@@ -3777,6 +3813,7 @@ void main() {
 
       setUp(() {
         bootRepo = PerformanceRepository(
+          bootId: () => '',
           storageIo: fakeStorageIo,
           guards: GuardRegistry(),
           engine: engine,
@@ -4229,6 +4266,7 @@ void main() {
     setUp(() {
       guards = GuardRegistry();
       guarded = PerformanceRepository(
+        bootId: () => '',
         storageIo: fakeStorageIo,
         engine: engine,
         exportsRoot: () async => '${tempDir.path}/exports',

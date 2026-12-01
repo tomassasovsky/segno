@@ -87,6 +87,14 @@ void main() {
 
   List<int> patches() => engine.snapshot().instruments.patches;
 
+  test("reads a sound's defaults from the engine's catalogue", () {
+    expect(
+      repository.soundDefaults('pad'),
+      engine.synthCatalogue().byId('pad')!.defaults,
+    );
+    expect(repository.soundDefaults('no such sound'), isNull);
+  });
+
   test('sends nothing before the engine is configured', () async {
     final fresh = MockAudioEngine();
     final stream = StreamController<EngineSnapshot>();

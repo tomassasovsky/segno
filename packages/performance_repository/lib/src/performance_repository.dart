@@ -70,12 +70,12 @@ class PerformanceRepository {
     required this._exportsRoot,
     required this._guards,
     required this._storageIo,
+    required this._bootId,
     this._now = DateTime.now,
     this._bootRecoveryPollInterval = const Duration(milliseconds: 200),
     this._bootRecoveryRenderTimeout = defaultBootRecoveryRenderTimeout,
     this._reserveBytes,
     this._partBytes = RecordedPartWriter.defaultPartBytes,
-    this._bootId = _unknownBootId,
     this._log,
   });
 
@@ -88,8 +88,6 @@ class PerformanceRepository {
   late final StorageIo _io = _storageIo();
   final int _partBytes;
   final String Function() _bootId;
-
-  static String _unknownBootId() => '';
   final void Function(String message)? _log;
 
   /// How long a take runs with nothing happening (no press, no transport
@@ -351,7 +349,8 @@ class PerformanceRepository {
   /// real-time audio thread asleep behind it (#806). The engine answers the
   /// same question with a `statvfs` and no child process. The Storage page
   /// reads Internal capacity through this same call (#1177).
-  VolumeSpace? volumeSpace(String path) => _engine.volumeSpace(path);
+  ({int totalBytes, int freeBytes})? volumeSpace(String path) =>
+      _engine.volumeSpace(path)?.toRepo;
 
   /// The repository-owned capture phase, replaying the current value to a new
   /// listener before live updates (mirrors `LooperRepository.looperState`).
@@ -367,19 +366,23 @@ class PerformanceRepository {
   /// (FX-applied) stems, and the reconstructed master bus (both part 8) all
   /// run within the same render session, so one progress value covers all of
   /// them. A pure passthrough poll, the same on-demand convention
-  /// `EngineSnapshot`'s own perf fields use. `PerformanceRenderProgress.empty`
+  /// `EngineSnapshot`'s own perf fields use. Done at 100 percent, not failed,
   /// when no render has ever been started (or the most recent one already
-  /// finished and nothing new has started since).
-  PerformanceRenderProgress get renderProgress => _engine.renderPoll();
+  /// finished and nothing new has started since). `progressPercent` runs
+  /// `0..100`; `failed` means the finished render could not use its manifest
+  /// at all, which is not a per-track failure.
+  ({bool done, int progressPercent, bool failed}) get renderProgress =>
+      _engine.renderPoll().toRepo;
 
   /// Every track's render outcome discovered so far: all of them once the
   /// stems are written, which the tracks finish together (#1747). `succeeded`
   /// reflects both that track's dry AND wet
   /// stem (either failing marks the track failed). A per-track failure does
   /// not mean the render as a whole failed (partial success); check
-  /// [PerformanceRenderTrackStatus.succeeded] per entry.
-  List<PerformanceRenderTrackStatus> get renderTrackStatuses =>
-      _engine.renderTrackStatuses();
+  /// `succeeded` per entry.
+  List<({int channel, bool succeeded})> get renderTrackStatuses => [
+    for (final status in _engine.renderTrackStatuses()) status.toRepo,
+  ];
 
   /// The in-progress capture's elapsed time and overrun flag, read from the
   /// engine snapshot's own `perfFrames`/`perfOverruns`/
@@ -660,7 +663,7 @@ class PerformanceRepository {
               type: TrackEffectType.fromCode(effect.type),
               params: effect.params,
               enabled: effect.enabled,
-            ),
+            ).toJson(),
         ],
         outputChainEnabled: outputChain.chainEnabled,
       );
@@ -2114,7 +2117,7 @@ class PerformanceRepository {
         'muted': m.muted,
         // Omitted while engaged, like every other chain flag in the manifest.
         if (!m.chainEnabled) 'chainEnabled': false,
-        'effects': [for (final e in m.effects) e.toJson()],
+        'effects': m.effects,
       },
   ];
 

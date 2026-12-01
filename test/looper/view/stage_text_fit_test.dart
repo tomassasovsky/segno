@@ -110,6 +110,7 @@ void main() {
       pedal: pedal,
       settings: settings,
       performance: PerformanceRepository(
+        bootId: () => '',
         storageIo: NativeStorageIo.new,
         guards: GuardRegistry(),
         engine: FakeAudioEngine(),
