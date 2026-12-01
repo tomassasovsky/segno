@@ -10,6 +10,8 @@ import 'package:session_repository/session_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
 import 'package:storage_repository/testing.dart';
 
+import '../../helpers/test_log.dart';
+
 class _MockPedalRepository extends Mock implements PedalRepository;
 
 class _MockSessionRepository extends Mock implements SessionRepository;
@@ -69,6 +71,7 @@ void main() {
 
   Future<LibraryCubit> selected() async {
     final cubit = LibraryCubit(
+      log: silentLog,
       sessions: sessions,
       storage: drive,
       pedal: pedal,

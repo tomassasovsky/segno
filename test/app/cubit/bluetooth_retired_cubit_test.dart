@@ -5,7 +5,10 @@ import 'package:console_facts_repository/console_facts_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/app/cubit/bluetooth_retired_cubit.dart';
+import 'package:segno/logging/log_sink.dart';
 import 'package:settings_repository/settings_repository.dart';
+
+import '../../helpers/test_log.dart';
 
 class _MockSettings extends Mock implements SettingsRepository;
 
@@ -24,10 +27,32 @@ void main() {
     when(facts.retiredBluetoothPairings).thenAnswer((_) async => 2);
   });
 
-  BluetoothRetiredCubit build() =>
-      BluetoothRetiredCubit(settings: settings, facts: facts);
+  BluetoothRetiredCubit build({LogSink log = silentLog}) =>
+      BluetoothRetiredCubit(log: log, settings: settings, facts: facts);
 
   group('BluetoothRetiredCubit', () {
+    test(
+      'logs a check that fails, and a record that fails, as errors',
+      () async {
+        final failure = StateError('store gone');
+        when(settings.loadBluetoothRetiredNoticeShown)
+            .thenAnswer((_) async => throw failure);
+        when(settings.saveBluetoothRetiredNoticeShown)
+            .thenAnswer((_) async => throw failure);
+        final recorded = RecordingLog();
+        final cubit = build(log: recorded.sink)..load();
+        await pumpEventQueue();
+        cubit.markShown();
+        await pumpEventQueue();
+        expect(recorded.lines, [
+          'E retired Bluetooth check failed',
+          'E retired Bluetooth notice not recorded',
+        ]);
+        expect(recorded.errors, [failure, failure]);
+        await cubit.close();
+      },
+    );
+
     test('starts with nothing to say', () {
       expect(build().state, const BluetoothRetiredState());
     });

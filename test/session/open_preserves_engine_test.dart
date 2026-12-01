@@ -24,6 +24,8 @@ import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
+import '../helpers/test_log.dart';
+
 /// Open's preservation (plan D7, D8) through a real [SessionCubit] on the
 /// real engine, with the real fingerprint: nothing stubbed between the
 /// press and the bundle on disk (Part 4 review, findings 1 to 3).
@@ -77,16 +79,33 @@ void main() {
       );
       directory = Directory.systemTemp.createTempSync('segno-open-engine-');
       final settings = SettingsRepository(store: FakeKeyValueStore());
-      tempo = TempoSettings(repository: looper, settings: settings);
+      tempo = TempoSettings(
+        log: silentLog,
+        repository: looper,
+        settings: settings,
+      );
       await tempo.load();
       expect((await tempo.recordStartControl.setCountInBars(0)).isOk, isTrue);
-      playback = PlaybackSettings(repository: looper, settings: settings);
+      playback = PlaybackSettings(
+        log: silentLog,
+        repository: looper,
+        settings: settings,
+      );
       await playback.load();
-      record = RecordSettings(repository: looper, settings: settings);
+      record = RecordSettings(
+        log: silentLog,
+        repository: looper,
+        settings: settings,
+      );
       await record.load();
-      timing = RecordTimingSettings(repository: looper, settings: settings);
+      timing = RecordTimingSettings(
+        log: silentLog,
+        repository: looper,
+        settings: settings,
+      );
       await timing.load();
       final fade = FadeSettings(
+        log: silentLog,
         repository: looper,
         settings: settings,
         blocked: () => false,
@@ -96,6 +115,7 @@ void main() {
       addTearDown(fade.close);
       projection = FxChainPersistence(looper: looper);
       mix = MixSettingsCoordinator(
+        log: silentLog,
         repository: looper,
         persistence: SettingsMixPersistence(settings),
         device: () => looper.state.status.deviceName,
@@ -114,6 +134,7 @@ void main() {
         exportsRoot: () async => directory.path,
       );
       session = SessionCubit(
+        log: silentLog,
         guards: guards,
         settings: settings,
         repository: sessions,

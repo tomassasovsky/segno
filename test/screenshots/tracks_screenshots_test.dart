@@ -41,6 +41,7 @@ import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/test_log.dart';
 
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
     implements LooperBloc;
@@ -186,6 +187,7 @@ void main() {
     when(() => repository.mixSettingsFailures)
         .thenAnswer((_) => const Stream.empty());
     fade = FadeSettings(
+      log: silentLog,
       repository: repository,
       settings: settings,
       blocked: () => false,
@@ -220,6 +222,7 @@ void main() {
     mixSettings = testMixSettings(repository, settings: settings);
     addTearDown(() => unawaited(mixSettings.close()));
     control = ControlCubit(
+      log: silentLog,
       fxPersistence: fxPersistence,
       looper: repository,
       mixSettings: mixSettings,

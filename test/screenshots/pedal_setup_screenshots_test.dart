@@ -24,6 +24,7 @@ import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/test_log.dart';
 
 class _MockLooperRepository extends Mock implements LooperRepository;
 
@@ -116,6 +117,7 @@ void main() {
     addTearDown(() => unawaited(pedalCubit.close()));
     final ownedFade = testFadeSettings();
     final control = ControlCubit(
+      log: silentLog,
       fxPersistence: FxChainPersistence(looper: looper),
       looper: looper,
       mixSettings: mixSettings,

@@ -10,6 +10,8 @@ import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno_engine/segno_engine.dart' show PumpedNativeEngine;
 import 'package:segno_engine/segno_engine.dart' as le;
 
+import '../helpers/test_log.dart';
+
 class _Persistence implements MixSettingsPersistence {
   String? value;
 
@@ -95,6 +97,7 @@ void main() {
         EngineResult.ok,
       );
       coordinator = MixSettingsCoordinator(
+        log: silentLog,
         repository: repository,
         persistence: persistence,
         device: () => 'native-test-device',

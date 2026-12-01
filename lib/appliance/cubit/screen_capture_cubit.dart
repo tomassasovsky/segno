@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:bloc/bloc.dart';
 import 'package:console_services_repository/console_services_repository.dart';
-import 'package:segno/logging/app_log.dart';
+import 'package:segno/logging/log_sink.dart';
 import 'package:segno/visualizer/segno_screen.dart';
 
 /// One screen's captures for `segno-capture` (#1555): counts each request
@@ -11,12 +11,14 @@ import 'package:segno/visualizer/segno_screen.dart';
 class ScreenCaptureCubit extends Cubit<int> {
   /// Follows `repository`'s capture requests for `screen`, which names the
   /// captures.
-  new({required this._repository, required this._screen}) : super(0) {
+  new({required this._repository, required this._screen, required this._log})
+    : super(0) {
     _requests = _repository.captureRequests.listen((_) => emit(state + 1));
   }
 
   final ConsoleServicesRepository _repository;
   final SegnoScreen _screen;
+  final LogSink _log;
   late final StreamSubscription<void> _requests;
   Future<void> _pending = Future<void>.value();
 
@@ -36,9 +38,9 @@ class ScreenCaptureCubit extends Cubit<int> {
         at: at,
         png: png,
       );
-      AppLog.info('capture: $name wrote $path');
+      _log.info('capture: $name wrote $path');
     } on Object catch (error, stack) {
-      AppLog.error('capture: $name failed', error: error, stack: stack);
+      _log.error('capture: $name failed', error: error, stack: stack);
     }
   }
 

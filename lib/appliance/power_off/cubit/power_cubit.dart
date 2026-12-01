@@ -6,7 +6,7 @@ import 'package:equatable/equatable.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:segno/appliance/power_off/power_gate.dart';
 import 'package:segno/appliance/power_off/power_step.dart';
-import 'package:segno/logging/app_log.dart';
+import 'package:segno/logging/log_sink.dart';
 import 'package:storage_repository/storage_repository.dart';
 import 'package:update_repository/update_repository.dart';
 
@@ -44,6 +44,7 @@ class PowerCubit({
   required final void Function() _stopTransport,
   required final FutureOr<void> Function({required bool retry}) _flush,
   required final StorageRepository _storage,
+  required final LogSink _log,
   required final GuardRegistry _guards,
   required final void Function() _pedalGoodbye,
   required final Future<void> Function() _powerOff,
@@ -172,7 +173,7 @@ class PowerCubit({
       emit(PowerState(phase: PowerPhase.saveAs, action: action));
       return false;
     }
-    AppLog.info('power: unnamed session is empty, nothing to save');
+    _log.info('power: unnamed session is empty, nothing to save');
     _save = _nothingToSave;
     return true;
   }
@@ -233,7 +234,7 @@ class PowerCubit({
       if (session != null) reach(PowerStep.writeSession);
       await _save!();
     } on Object catch (error, stack) {
-      AppLog.error('power: save failed', error: error, stack: stack);
+      _log.error('power: save failed', error: error, stack: stack);
       if (!isClosed) _set(PowerPhase.saveFailed);
       return;
     }
@@ -250,7 +251,7 @@ class PowerCubit({
         purpose: action == PowerAction.restart ? 'restart' : 'shut down',
       );
     } on GuardRefused catch (error) {
-      AppLog.warn('power: $error');
+      _log.warn('power: $error');
       _set(PowerPhase.saveFailed);
       return;
     }
@@ -259,7 +260,7 @@ class PowerCubit({
     try {
       await _storage.settled().timeout(storageSettleLimit);
     } on TimeoutException {
-      AppLog.warn('power: storage still busy after $storageSettleLimit');
+      _log.warn('power: storage still busy after $storageSettleLimit');
       _guard?.release();
       _guard = null;
       if (!isClosed) _set(PowerPhase.saveFailed);
@@ -269,9 +270,9 @@ class PowerCubit({
     // What the slow-save threshold is tuned from. The timer runs on through
     // the installer check: a slow check shows the Saving face rather than
     // a screen that takes no touch and shows nothing.
-    AppLog.info('power: saved in ${watch.elapsedMilliseconds} ms');
+    _log.info('power: saved in ${watch.elapsedMilliseconds} ms');
     if (await _installerBusy()) {
-      AppLog.warn('power: the installer reports an update in progress');
+      _log.warn('power: the installer reports an update in progress');
       _refuseForUpdate();
       return;
     }
@@ -296,12 +297,12 @@ class PowerCubit({
       // An install started during the goodbye hold. Nothing was reset, so
       // the face must not stay on Restarting or Safe to switch off. The
       // pedal keeps its goodbye mark until the next restart.
-      AppLog.warn('power: $error');
+      _log.warn('power: $error');
       _refuseForUpdate();
     } on Object catch (error, stack) {
       // The reset did not happen: freeze on the face, do not retry. A reset
       // the system accepted returns, or never returns at all.
-      AppLog.error('power: helper failed', error: error, stack: stack);
+      _log.error('power: helper failed', error: error, stack: stack);
     }
   }
 
@@ -312,7 +313,7 @@ class PowerCubit({
     try {
       return await _updateInstalling();
     } on Object catch (error, stack) {
-      AppLog.error('power: installer check failed', error: error, stack: stack);
+      _log.error('power: installer check failed', error: error, stack: stack);
       return false;
     }
   }

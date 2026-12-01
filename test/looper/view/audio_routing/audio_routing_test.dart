@@ -27,6 +27,7 @@ import 'package:segno/theme/theme.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../../helpers/helpers.dart';
+import '../../../helpers/test_log.dart';
 
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
     implements LooperBloc;
@@ -180,7 +181,11 @@ void main() {
       mixSettings: testMixSettings(repository, settings: settings),
     );
     addTearDown(() => unawaited(monitors.close()));
-    tempoOwner = TempoSettings(repository: repository, settings: settings);
+    tempoOwner = TempoSettings(
+      log: silentLog,
+      repository: repository,
+      settings: settings,
+    );
     final closeTempoOwner = tempoOwner.close;
     addTearDown(() => unawaited(closeTempoOwner()));
     tempo = TempoCubit(settings: tempoOwner);

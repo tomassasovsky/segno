@@ -14,6 +14,7 @@ import 'package:segno_engine/segno_engine.dart'
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/fake_audio_engine.dart';
+import '../../helpers/test_log.dart';
 
 class _Engine extends FakeAudioEngine {
   bool corruptLength = false;
@@ -103,6 +104,7 @@ void main() {
       );
       store = _Store()..values['looper.mode'] = LooperMode.free.code;
       owner = RecordSettings(
+        log: silentLog,
         repository: repository,
         settings: SettingsRepository(store: store),
       );

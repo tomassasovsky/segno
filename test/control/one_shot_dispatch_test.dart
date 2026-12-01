@@ -34,6 +34,7 @@ import '../helpers/fake_record_length_control.dart';
 import '../helpers/fake_record_start_control.dart';
 import '../helpers/fake_record_timing_control.dart';
 import '../helpers/test_fade_settings.dart';
+import '../helpers/test_log.dart';
 
 const _once = TrackOneShotTarget(0);
 
@@ -110,11 +111,16 @@ class _Rig {
         )
         .encode();
     settings = SettingsRepository(store: store);
-    owner = PlaybackSettings(repository: looper, settings: settings);
+    owner = PlaybackSettings(
+      log: silentLog,
+      repository: looper,
+      settings: settings,
+    );
     unawaited(owner.load());
     pump();
     midi = _Midi(settings);
     mix = MixSettingsCoordinator(
+      log: silentLog,
       repository: looper,
       persistence: SettingsMixPersistence(settings),
       device: () => 'click rig',
@@ -130,6 +136,7 @@ class _Rig {
     );
     final ownedFade = testFadeSettings();
     cubit = ControlCubit(
+      log: silentLog,
       looper: looper,
       pedal: pedal,
       settings: settings,

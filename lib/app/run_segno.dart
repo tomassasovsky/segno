@@ -244,6 +244,7 @@ Future<void> runSegno(
         : null,
   );
   final mixSettings = MixSettingsCoordinator(
+    log: AppLog.sink,
     repository: looper,
     persistence: SettingsMixPersistence(settings),
     device: () => looper.state.status.deviceName,

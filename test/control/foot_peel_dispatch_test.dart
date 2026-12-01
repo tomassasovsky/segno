@@ -24,6 +24,7 @@ import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/test_log.dart';
 
 /// Peels layers and publishes the depths like the engine does.
 class _Engine extends FakeAudioEngine {
@@ -150,12 +151,14 @@ class _Rig {
       exportsRoot: () async => Directory.systemTemp.path,
     );
     fade = FadeSettings(
+      log: silentLog,
       repository: looper,
       settings: settings,
       blocked: () => false,
       sessionBlocked: () => false,
     );
     control = ControlCubit(
+      log: silentLog,
       looper: looper,
       pedal: pedal,
       settings: settings,

@@ -22,6 +22,7 @@ import 'package:segno/theme/theme.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../../helpers/helpers.dart';
+import '../../../helpers/test_log.dart';
 
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
     implements LooperBloc;
@@ -617,14 +618,23 @@ void main() {
           entry.key: entry.value.code,
       },
     ));
-    tempoOwner = TempoSettings(repository: repository, settings: settings);
+    tempoOwner = TempoSettings(
+      log: silentLog,
+      repository: repository,
+      settings: settings,
+    );
     final closeTempoOwner = tempoOwner.close;
     addTearDown(() => unawaited(closeTempoOwner()));
     tempo = TempoCubit(settings: tempoOwner);
     await tempoOwner.clickModeOwner.load();
     if (loadRecordStart) await tempoOwner.recordStartOwner.load();
-    options = RecordSettings(repository: repository, settings: settings);
+    options = RecordSettings(
+      log: silentLog,
+      repository: repository,
+      settings: settings,
+    );
     playbackOwner = PlaybackSettings(
+      log: silentLog,
       repository: repository,
       settings: settings,
     );
@@ -634,6 +644,7 @@ void main() {
     playback = PlaybackOptionsCubit(settings: playbackOwner);
     await options.load();
     final timingOwner = RecordTimingSettings(
+      log: silentLog,
       repository: repository,
       settings: settings,
     );

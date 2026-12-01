@@ -6,6 +6,7 @@ import 'package:segno/appliance/cubit/screen_capture_cubit.dart';
 import 'package:segno/visualizer/segno_screen.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/test_log.dart';
 
 void main() {
   group(ScreenCaptureCubit, () {
@@ -17,6 +18,7 @@ void main() {
     blocTest<ScreenCaptureCubit, int>(
       'counts each request, two in a row included',
       build: () => ScreenCaptureCubit(
+        log: silentLog,
         repository: testConsoleServices(captureRequests: requests.stream),
         screen: SegnoScreen.main,
       ),
@@ -32,6 +34,7 @@ void main() {
     test('writes under the screen it captures', () async {
       final screens = <String>[];
       final cubit = ScreenCaptureCubit(
+        log: silentLog,
         repository: testConsoleServices(
           saveCapture: ({required screen, required at, required png}) async {
             screens.add(screen);
@@ -49,6 +52,7 @@ void main() {
       final written = <List<int>>[];
       final cubit =
           ScreenCaptureCubit(
+              log: silentLog,
               repository: testConsoleServices(
                 saveCapture:
                     ({required screen, required at, required png}) async {
@@ -75,6 +79,7 @@ void main() {
       var overlapped = false;
       final cubit =
           ScreenCaptureCubit(
+              log: silentLog,
               repository: testConsoleServices(
                 saveCapture:
                     ({required screen, required at, required png}) async {
@@ -103,6 +108,7 @@ void main() {
 
     test('close stops following requests', () async {
       final cubit = ScreenCaptureCubit(
+        log: silentLog,
         repository: testConsoleServices(captureRequests: requests.stream),
         screen: SegnoScreen.main,
       );

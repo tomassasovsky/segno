@@ -12,6 +12,7 @@ import 'package:segno/looper/model/record_options_view_state.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/test_log.dart';
 
 class _MockSettings extends Mock implements RecordSettings;
 
@@ -212,6 +213,7 @@ void main() {
       store = _Store()..values['looper.mode'] = LooperMode.free.code;
       repository = LooperRepository(engine: FakeAudioEngine());
       owner = RecordSettings(
+        log: silentLog,
         repository: repository,
         settings: SettingsRepository(store: store),
       );

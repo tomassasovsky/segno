@@ -14,6 +14,7 @@ import 'package:segno_engine/segno_engine.dart'
     show EngineResult, LatencyState, TrackState;
 
 import '../../packages/looper_repository/test/helpers/fake_audio_engine.dart';
+import '../helpers/test_log.dart';
 
 class _Persistence implements MixSettingsPersistence {
   String? durable = 'exact prior durable value';
@@ -120,6 +121,7 @@ void main() {
     persistence = _Persistence();
     device = 'rig A';
     coordinator = MixSettingsCoordinator(
+      log: silentLog,
       repository: repository,
       persistence: persistence,
       device: () => device,

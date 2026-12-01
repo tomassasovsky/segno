@@ -53,6 +53,7 @@ import 'package:wifi_client/wifi_client.dart';
 import 'package:wifi_repository/wifi_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/test_log.dart';
 import '../settings/touch_calibration/fake_touch_calibration_client.dart';
 import 'screenshot_settings.dart';
 
@@ -441,6 +442,7 @@ void main() {
     addTearDown(() => unawaited(mixSettings.close()));
     final ownedFade = testFadeSettings();
     final control = ControlCubit(
+      log: silentLog,
       fxPersistence: fxPersistence,
       looper: looper,
       mixSettings: mixSettings,
@@ -472,15 +474,24 @@ void main() {
       initialState: looperState,
     );
     when(() => bloc.state).thenReturn(looperState);
-    tempoOwner = TempoSettings(repository: looper, settings: settings);
+    tempoOwner = TempoSettings(
+      log: silentLog,
+      repository: looper,
+      settings: settings,
+    );
     final closeTempoOwner = tempoOwner.close;
     addTearDown(() => unawaited(closeTempoOwner()));
     unawaited(tempoOwner.recordStartOwner.load());
     final tempo = TempoCubit(settings: tempoOwner);
-    final options = RecordSettings(repository: looper, settings: settings);
+    final options = RecordSettings(
+      log: silentLog,
+      repository: looper,
+      settings: settings,
+    );
     final tracks = TracksCubit(settings: settings);
     final inputs = InputsCubit(settings: settings, repository: looper);
     final quantizeOwner = RecordTimingSettings(
+      log: silentLog,
       repository: looper,
       settings: settings,
     );
@@ -494,6 +505,7 @@ void main() {
       settings: settings,
     );
     final audio = AudioSetupCubit(
+      log: silentLog,
       repository: looper,
       settings: settings,
       guards: GuardRegistry(),

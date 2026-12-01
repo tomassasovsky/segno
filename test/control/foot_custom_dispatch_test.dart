@@ -25,6 +25,7 @@ import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/test_log.dart';
 
 /// Tracks 1 and 2 are recorded; the rest are empty.
 class _Engine extends FakeAudioEngine {
@@ -112,12 +113,14 @@ class _Rig {
       exportsRoot: () async => Directory.systemTemp.path,
     );
     fade = FadeSettings(
+      log: silentLog,
       repository: looper,
       settings: settings,
       blocked: () => false,
       sessionBlocked: () => false,
     );
     control = ControlCubit(
+      log: silentLog,
       looper: looper,
       pedal: pedal,
       settings: settings,

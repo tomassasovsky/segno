@@ -9,6 +9,7 @@ import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/test_log.dart';
 
 class _FaultStore extends FakeKeyValueStore {
   String? failKey;
@@ -61,7 +62,11 @@ void main() {
     settings = SettingsRepository(store: store);
     engine = _RefusingEngine();
     repository = LooperRepository(engine: engine);
-    owner = RecordTimingSettings(repository: repository, settings: settings);
+    owner = RecordTimingSettings(
+      log: silentLog,
+      repository: repository,
+      settings: settings,
+    );
   });
   tearDown(() async {
     await owner.close();

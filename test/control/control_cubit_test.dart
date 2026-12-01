@@ -26,6 +26,7 @@ import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/test_log.dart';
 
 class _MockLooperRepository extends Mock implements LooperRepository;
 
@@ -217,6 +218,7 @@ void main() {
     late PedalRepository pedal;
     late PerformanceRepository performance;
     late ControlCubit cubit;
+    late RecordingLog recordedLog;
     late bool takeIsLocked;
     late Directory tempDir;
     late DateTime clock;
@@ -439,7 +441,9 @@ void main() {
       // snapshot has to exist before the first one; setEngine() re-stubs it.
       when(() => looper.state).thenReturn(_stateWith(_emptyTracks()));
       final ownedFade = testFadeSettings();
+      recordedLog = RecordingLog();
       cubit = ControlCubit(
+        log: recordedLog.sink,
         fxPersistence: FxChainPersistence(looper: looper),
         looper: looper,
         mixSettings: testMixSettings(looper),
@@ -3170,6 +3174,7 @@ void main() {
       test('takeLocked suppresses recPlay', () {
         final ownedFade = testFadeSettings();
         final locked = ControlCubit(
+          log: silentLog,
           fxPersistence: FxChainPersistence(looper: looper),
           looper: looper,
           mixSettings: testMixSettings(looper),
@@ -3199,6 +3204,7 @@ void main() {
       test('takeLocked suppresses rec-mode trackPressed', () {
         final ownedFade = testFadeSettings();
         final locked = ControlCubit(
+          log: silentLog,
           fxPersistence: FxChainPersistence(looper: looper),
           looper: looper,
           mixSettings: testMixSettings(looper),
@@ -3228,6 +3234,7 @@ void main() {
       test('takeLocked suppresses togglePerformanceRecord', () async {
         final ownedFade = testFadeSettings();
         final locked = ControlCubit(
+          log: silentLog,
           fxPersistence: FxChainPersistence(looper: looper),
           looper: looper,
           mixSettings: testMixSettings(looper),
@@ -3263,6 +3270,7 @@ void main() {
         addTearDown(lockedPedal.dispose);
         final ownedFade = testFadeSettings();
         final locked = ControlCubit(
+          log: silentLog,
           fxPersistence: FxChainPersistence(looper: looper),
           looper: looper,
           mixSettings: testMixSettings(looper),
@@ -4686,6 +4694,7 @@ void main() {
           addTearDown(recordingPerformance.dispose);
           final ownedFade = testFadeSettings();
           final armedCubit = ControlCubit(
+            log: silentLog,
             fxPersistence: FxChainPersistence(looper: looper),
             looper: looper,
             mixSettings: testMixSettings(looper),
@@ -4742,6 +4751,7 @@ void main() {
         addTearDown(unarmedPerformance.dispose);
         final ownedFade = testFadeSettings();
         final unarmedCubit = ControlCubit(
+          log: silentLog,
           fxPersistence: FxChainPersistence(looper: looper),
           looper: looper,
           mixSettings: testMixSettings(looper),
@@ -4785,6 +4795,7 @@ void main() {
           addTearDown(recordingPerformance.dispose);
           final ownedFade = testFadeSettings();
           final armedCubit = ControlCubit(
+            log: silentLog,
             fxPersistence: FxChainPersistence(looper: looper),
             looper: looper,
             mixSettings: testMixSettings(looper),
@@ -4934,6 +4945,7 @@ void main() {
         final midi = _Midi(settings);
         final fade = testFadeSettings();
         final midiCubit = ControlCubit(
+          log: silentLog,
           fxPersistence: FxChainPersistence(looper: looper),
           looper: looper,
           mixSettings: testMixSettings(looper),
@@ -5028,6 +5040,7 @@ void main() {
           // capture documented no FX at all.
           final ownedFade = testFadeSettings();
           final wired = ControlCubit(
+            log: silentLog,
             fxPersistence: FxChainPersistence(looper: looper),
             looper: looper,
             mixSettings: testMixSettings(looper),
@@ -6377,6 +6390,7 @@ void main() {
 
         final ownedFade = testFadeSettings();
         final reloaded = ControlCubit(
+          log: silentLog,
           fxPersistence: FxChainPersistence(looper: looper),
           looper: looper,
           mixSettings: testMixSettings(looper),
@@ -6487,6 +6501,23 @@ void main() {
         expect(frame.trackLeds[1], PedalTrackLed.off);
       });
 
+      test('logs a control press, and not an encoder turn', () async {
+        setEngine(_tracksWith(const [Track()]));
+        await pumpEventQueue();
+        recordedLog.lines.clear();
+        cubit.encoderTurned(-8);
+        transport
+          ..press(PedalButton.track1, down: true)
+          ..press(PedalButton.track1, down: false);
+        await pumpEventQueue();
+        expect(recordedLog.lines, everyElement(startsWith('I control: ')));
+        expect(recordedLog.lines, isNotEmpty);
+        expect(
+          recordedLog.lines.where((line) => line.contains('encoder')),
+          isEmpty,
+        );
+      });
+
       test('an encoder turn pushes the new master gain in the frame', () async {
         setEngine(_tracksWith(const [Track()]));
         await pumpEventQueue();
@@ -6531,6 +6562,7 @@ void main() {
           addTearDown(idlePedal.dispose);
           final ownedFade = testFadeSettings();
           final idle = ControlCubit(
+            log: silentLog,
             fxPersistence: FxChainPersistence(looper: looper),
             looper: looper,
             mixSettings: testMixSettings(looper),

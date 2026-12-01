@@ -12,6 +12,7 @@ import 'package:segno_engine/segno_engine.dart' hide TrackState;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/fake_audio_engine.dart';
+import '../../helpers/test_log.dart';
 
 void main() {
   const key = 'instruments.working_copy';
@@ -28,6 +29,7 @@ void main() {
   late int minted;
 
   InstrumentSettings build() => InstrumentSettings(
+    log: silentLog,
     looper: looper,
     instruments: instruments,
     settings: SettingsRepository(store: store),

@@ -20,6 +20,7 @@ import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/test_log.dart';
 
 /// Refuses writes of one key while [failKey] names it.
 class _Store extends FakeKeyValueStore {
@@ -56,12 +57,14 @@ class _Rig {
       exportsRoot: () async => Directory.systemTemp.path,
     );
     fade = FadeSettings(
+      log: silentLog,
       repository: looper,
       settings: settings,
       blocked: () => false,
       sessionBlocked: () => false,
     );
     control = ControlCubit(
+      log: silentLog,
       looper: looper,
       pedal: pedal,
       settings: settings,

@@ -28,6 +28,7 @@ import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/test_log.dart';
 import '../../helpers/text_fit.dart';
 
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
@@ -105,6 +106,7 @@ void main() {
     final pedal = PedalRepository(NoopPedalLink());
     addTearDown(pedal.dispose);
     final fade = FadeSettings(
+      log: silentLog,
       repository: repository,
       settings: settings,
       blocked: () => false,
@@ -113,6 +115,7 @@ void main() {
     mixSettings = testMixSettings(repository, settings: settings);
     addTearDown(() => unawaited(mixSettings.close()));
     control = ControlCubit(
+      log: silentLog,
       fxPersistence: FxChainPersistence(looper: repository),
       looper: repository,
       mixSettings: mixSettings,

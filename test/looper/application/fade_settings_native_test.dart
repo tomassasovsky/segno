@@ -11,6 +11,8 @@ import 'package:segno_engine/segno_engine.dart' show PumpedNativeEngine;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
+import '../../helpers/test_log.dart';
+
 void main() {
   group('confirmed Fade duration with actual native playback', () {
     test('Session captures native amount while live Fade continues', () async {
@@ -77,6 +79,7 @@ void main() {
         ticker: const Stream.empty(),
       );
       final owner = FadeSettings(
+        log: silentLog,
         repository: repository,
         settings: SettingsRepository(store: FakeKeyValueStore()),
         blocked: () => false,

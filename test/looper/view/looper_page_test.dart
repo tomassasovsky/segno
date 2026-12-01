@@ -34,6 +34,7 @@ import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/test_log.dart';
 
 class _MockPedalCubit extends MockCubit<PedalState> implements PedalCubit;
 
@@ -67,27 +68,35 @@ void main() {
       final mixSettings = testMixSettings(repository, settings: settings);
       final mixPersistence = SettingsMixPersistence(settings);
       final sessionControls = SessionControlLink();
-      final tempo = TempoSettings(repository: repository, settings: settings);
+      final tempo = TempoSettings(
+        log: silentLog,
+        repository: repository,
+        settings: settings,
+      );
       await tempo.load();
       addTearDown(() => unawaited(tempo.close()));
       final playback = PlaybackSettings(
+        log: silentLog,
         repository: repository,
         settings: settings,
       );
       await playback.load();
       addTearDown(() => unawaited(playback.close()));
       final recordOptions = RecordSettings(
+        log: silentLog,
         repository: repository,
         settings: settings,
       );
       await recordOptions.load();
       addTearDown(() => unawaited(recordOptions.close()));
       final timing = RecordTimingSettings(
+        log: silentLog,
         repository: repository,
         settings: settings,
       );
       await timing.load();
       final fade = FadeSettings(
+        log: silentLog,
         repository: repository,
         settings: settings,
         blocked: () => false,
@@ -180,6 +189,7 @@ void main() {
                 create: (_) {
                   final ownedFade = testFadeSettings();
                   return ControlCubit(
+                    log: silentLog,
                     fxPersistence: fxPersistence,
                     looper: repository,
                     mixSettings: mixSettings,
@@ -205,6 +215,7 @@ void main() {
               ),
               BlocProvider(
                 create: (context) => SessionCubit(
+                  log: silentLog,
                   guards: GuardRegistry(),
                   settings: context.read<SettingsRepository>(),
                   repository: sessionRepository,

@@ -9,6 +9,8 @@ import 'package:segno/looper/application/settings_owner.dart';
 import 'package:segno/looper/application/settings_owners.dart';
 import 'package:segno/looper/model/owned_setting.dart';
 
+import '../../helpers/test_log.dart';
+
 class _MockOwner extends Mock implements SettingsOwner<Object, Object?>;
 
 class _MockMix extends Mock implements MixSettingsCoordinator;
@@ -41,8 +43,11 @@ void main() {
     await mixFailures.close();
   });
 
-  SettingsRecoveryCubit build() =>
-      SettingsRecoveryCubit(owners: SettingsOwners([owner]), mix: mix);
+  SettingsRecoveryCubit build() => SettingsRecoveryCubit(
+    log: silentLog,
+    owners: SettingsOwners([owner]),
+    mix: mix,
+  );
 
   group(SettingsRecoveryCubit, () {
     test('starts with nothing to say', () async {

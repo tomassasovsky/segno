@@ -4,11 +4,14 @@ import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/app/settings_mix_persistence.dart';
 import 'package:settings_repository/settings_repository.dart';
 
+import 'test_log.dart';
+
 /// Gives a test owner the same coordinator path as the running app.
 MixSettingsCoordinator testMixSettings(
   LooperRepository repository, {
   SettingsRepository? settings,
 }) => MixSettingsCoordinator(
+  log: silentLog,
   repository: repository,
   persistence: SettingsMixPersistence(
     settings ?? SettingsRepository(store: FakeKeyValueStore()),

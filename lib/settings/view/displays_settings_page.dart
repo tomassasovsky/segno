@@ -12,6 +12,7 @@ import 'package:segno/appliance/display_brightness_edit.dart';
 import 'package:segno/appliance/display_brightness_levels.dart';
 import 'package:segno/console_leds/view/console_leds_page.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/cubit/high_contrast_cubit.dart';
 import 'package:segno/looper/cubit/refresh_rate_cubit.dart';
 import 'package:segno/looper/view/loop_settings/loop_edit_scope.dart';
@@ -77,6 +78,7 @@ class _DisplaysSettingsPageState extends State<DisplaysSettingsPage> {
         ),
         BlocProvider(
           create: (context) => TouchCalibrationSupportCubit(
+            log: AppLog.sink,
             calibration: context.read<TouchCalibrationRepository>(),
           )..load(),
         ),

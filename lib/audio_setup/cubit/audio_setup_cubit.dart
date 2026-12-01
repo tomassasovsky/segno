@@ -5,7 +5,7 @@ import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:operation_guards/operation_guards.dart';
-import 'package:segno/logging/app_log.dart';
+import 'package:segno/logging/log_sink.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 part 'audio_setup_state.dart';
@@ -26,6 +26,7 @@ part 'audio_setup_state.dart';
 class AudioSetupCubit({
   required final LooperRepository _repository,
   required final SettingsRepository _settings,
+  required final LogSink _log,
   required final GuardRegistry _guards,
   required final BackingRepository _backing,
 
@@ -1058,7 +1059,7 @@ class AudioSetupCubit({
     } on Object catch (error) {
       // Whatever went wrong, an owed offset must not leave the console
       // silent.
-      AppLog.error('record offset: not settled: $error');
+      _log.error('record offset: not settled: $error');
       if (owed && !isClosed) _repository.setRecordOffset(0);
     }
   }
@@ -1110,7 +1111,7 @@ class AudioSetupCubit({
         frames: offset,
       );
     } on Object catch (error) {
-      AppLog.error('record offset: measured offset not saved: $error');
+      _log.error('record offset: measured offset not saved: $error');
     }
   }
 
@@ -1125,7 +1126,7 @@ class AudioSetupCubit({
       );
       return saved != null && saved > 0 ? saved : null;
     } on Object catch (error) {
-      AppLog.error('record offset: saved offset unreadable: $error');
+      _log.error('record offset: saved offset unreadable: $error');
       return null;
     }
   }
@@ -1149,7 +1150,7 @@ class AudioSetupCubit({
       final result = await _repository.measureLoopbackLatency();
       if (isClosed) return (offset: null, interrupted: true);
       if (result.outcome != LatencyOutcome.done || result.offsetFrames <= 0) {
-        AppLog.warn(
+        _log.warn(
           'record offset: loopback measurement of $profile failed: '
           '${result.outcome.name} (${result.engineResult.name})',
         );
@@ -1161,13 +1162,13 @@ class AudioSetupCubit({
       offsets.add(result.offsetFrames);
     }
     if ((offsets[0] - offsets[1]).abs() > _loopbackTolerance) {
-      AppLog.warn(
+      _log.warn(
         'record offset: loopback measurements of $profile disagree: '
         '${offsets.join(' and ')} frames',
       );
       return (offset: null, interrupted: false);
     }
-    AppLog.info(
+    _log.info(
       'record offset: $profile measured through the loopback: '
       '${offsets[1]} frames',
     );

@@ -15,6 +15,8 @@ import 'package:segno/visualizer/application/readout_commands.dart';
 import 'package:segno/visualizer/application/waveform_display_controller.dart';
 import 'package:segno/visualizer/cubit/readout_display_cubit.dart';
 
+import '../../helpers/test_log.dart';
+
 class _MockLooper extends Mock implements LooperRepository;
 
 class _MockTempo extends Mock implements TempoSettings;
@@ -87,6 +89,7 @@ void main() {
   });
 
   ReadoutDisplayCubit build() => ReadoutDisplayCubit(
+    log: silentLog,
     repository: looper,
     tempo: tempo,
     record: record,

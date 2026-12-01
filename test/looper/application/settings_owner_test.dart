@@ -20,6 +20,7 @@ import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/test_log.dart';
 
 const _pinned = le.AudioDevice(
   id: 'out-1',
@@ -578,10 +579,26 @@ class _Rig {
     );
     arm?.call(engine);
     final settings = SettingsRepository(store: store);
-    tempo = TempoSettings(repository: looper, settings: settings);
-    playback = PlaybackSettings(repository: looper, settings: settings);
-    record = RecordSettings(repository: looper, settings: settings);
-    timing = RecordTimingSettings(repository: looper, settings: settings);
+    tempo = TempoSettings(
+      log: silentLog,
+      repository: looper,
+      settings: settings,
+    );
+    playback = PlaybackSettings(
+      log: silentLog,
+      repository: looper,
+      settings: settings,
+    );
+    record = RecordSettings(
+      log: silentLog,
+      repository: looper,
+      settings: settings,
+    );
+    timing = RecordTimingSettings(
+      log: silentLog,
+      repository: looper,
+      settings: settings,
+    );
     unawaited(tempo.load());
     unawaited(playback.load());
     unawaited(record.load());
@@ -1638,6 +1655,7 @@ void main() {
     expect(looper.startEngine(const EngineConfig()), EngineResult.ok);
     final store = _Store();
     final tempo = TempoSettings(
+      log: silentLog,
       repository: looper,
       settings: SettingsRepository(store: store),
     );

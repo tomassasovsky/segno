@@ -32,6 +32,7 @@ import '../helpers/fake_record_length_control.dart';
 import '../helpers/fake_record_start_control.dart';
 import '../helpers/fake_record_timing_control.dart';
 import '../helpers/test_fade_settings.dart';
+import '../helpers/test_log.dart';
 
 const _pedal = MidiDevice(id: 'pedal', name: 'Foot controller');
 const _keys = MidiDevice(id: 'keys', name: 'Keyboard');
@@ -42,9 +43,17 @@ const _keys = MidiDevice(id: 'keys', name: 'Keyboard');
 class _Rig {
   new(this.clock, this.engine, this.looper) {
     settings = SettingsRepository(store: store);
-    owner = PlaybackSettings(repository: looper, settings: settings);
+    owner = PlaybackSettings(
+      log: silentLog,
+      repository: looper,
+      settings: settings,
+    );
     unawaited(owner.load());
-    tempo = TempoSettings(repository: looper, settings: settings);
+    tempo = TempoSettings(
+      log: silentLog,
+      repository: looper,
+      settings: settings,
+    );
     unawaited(tempo.load());
     pump();
     midi = MidiDeviceRepository(
@@ -58,6 +67,7 @@ class _Rig {
       pollInterval: Duration.zero,
     );
     mix = MixSettingsCoordinator(
+      log: silentLog,
       repository: looper,
       persistence: SettingsMixPersistence(settings),
       device: () => 'devices rig',
@@ -73,6 +83,7 @@ class _Rig {
     );
     final ownedFade = testFadeSettings();
     cubit = ControlCubit(
+      log: silentLog,
       looper: looper,
       pedal: pedal,
       settings: settings,

@@ -8,7 +8,7 @@ import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/app/session_control_link.dart';
-import 'package:segno/logging/app_log.dart';
+import 'package:segno/logging/log_sink.dart';
 import 'package:segno/session/application/session_settings_coordinator.dart';
 import 'package:segno/session/new_loop_template.dart';
 import 'package:segno/session/session_mapping.dart';
@@ -43,6 +43,7 @@ class SessionCubit({
   /// holds a `sessionApply` guard from its commit to the end of its boot, so
   /// a take, a device change or a calibration cannot start under it, and it
   /// is refused while one of those (or a shutdown) is in flight.
+  required final LogSink _log,
   required final GuardRegistry _guards,
   final SessionControlLink? _controls,
   final Future<void> Function(Map<int, String> names) _renameTracks = _noRename,
@@ -428,7 +429,7 @@ class SessionCubit({
   /// "Could not save your current session. Nothing was changed."
   /// The write's own error and stack are logged first: the refusal keeps only
   /// the error, and the state only its text (SEG-107).
-  static Future<T> _asSaveFailure<T>(Future<T> Function() write) async {
+  Future<T> _asSaveFailure<T>(Future<T> Function() write) async {
     try {
       return await write();
     } on SessionException {
@@ -436,7 +437,7 @@ class SessionCubit({
     } on _SessionRefusal {
       rethrow;
     } on Object catch (error, stack) {
-      AppLog.error('session: save failed', error: error, stack: stack);
+      _log.error('session: save failed', error: error, stack: stack);
       throw _SessionRefusal(SessionError.saveFailed, error);
     }
   }
@@ -632,7 +633,7 @@ class SessionCubit({
             await _renameTracks(template.names);
           } on Object catch (error) {
             // The loop is started; only the names are missing.
-            AppLog.warn('new session track names not saved: $error');
+            _log.warn('new session track names not saved: $error');
             namesSaved = false;
           }
         }
@@ -793,7 +794,7 @@ class SessionCubit({
         } on Object catch (error, stack) {
           // Logged before the rollback, which can replace it (SEG-108).
           applyFailure = error;
-          AppLog.error('session: apply failed', error: error, stack: stack);
+          _log.error('session: apply failed', error: error, stack: stack);
           _looper
             ..stopEngine()
             ..clearSessionBootStartBlock();
@@ -847,7 +848,7 @@ class SessionCubit({
         return (sessions: sessions, notice: notice);
       } on Object catch (error, stack) {
         if (!identical(error, applyFailure)) {
-          AppLog.error(
+          _log.error(
             applied ? 'session: boot failed' : 'session: load failed',
             error: error,
             stack: stack,
@@ -876,9 +877,7 @@ class SessionCubit({
     final config = _looper.lastEngineConfig;
     if (config == null) return;
     final result = _looper.startEngine(config, warmUp: true);
-    AppLog.info(
-      'session: audio restarted after a failed apply: ${result.name}',
-    );
+    _log.info('session: audio restarted after a failed apply: ${result.name}');
   }
 
   /// Installs an Open's recalled backing setup and click pan (#1200 D9),
@@ -906,12 +905,12 @@ class SessionCubit({
     var written = false;
     try {
       written = await _repository.commitConversion(path, conversion);
-      AppLog.info(
+      _log.info(
         'session converted from schema ${conversion.fromVersion}: $path; '
         '${conversion.notes.join('; ')}',
       );
     } on Object catch (error) {
-      AppLog.warn('session conversion not written back: $path: $error');
+      _log.warn('session conversion not written back: $path: $error');
     }
     return SessionConversionNotice(
       fromVersion: conversion.fromVersion,

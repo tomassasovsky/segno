@@ -23,6 +23,7 @@ import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/instruments/application/instrument_settings.dart';
+import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/application/backing_settings.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/application/playback_settings.dart';
@@ -66,18 +67,36 @@ class AppRuntime {
   }) : _looper = repository {
     fxPersistence = FxChainPersistence(looper: repository);
     mixPersistence = SettingsMixPersistence(settings);
-    tempo = TempoSettings(repository: repository, settings: settings);
-    playback = PlaybackSettings(repository: repository, settings: settings);
-    record = RecordSettings(repository: repository, settings: settings);
+    tempo = TempoSettings(
+      log: AppLog.sink,
+      repository: repository,
+      settings: settings,
+    );
+    playback = PlaybackSettings(
+      log: AppLog.sink,
+      repository: repository,
+      settings: settings,
+    );
+    record = RecordSettings(
+      log: AppLog.sink,
+      repository: repository,
+      settings: settings,
+    );
     fade = FadeSettings(
+      log: AppLog.sink,
       repository: repository,
       settings: settings,
       blocked: () => takeLocked,
       sessionBlocked: () => fxPersistence.sessionTransitionActive,
     );
-    timing = RecordTimingSettings(repository: repository, settings: settings);
+    timing = RecordTimingSettings(
+      log: AppLog.sink,
+      repository: repository,
+      settings: settings,
+    );
     tuner = TunerSettings(settings: settings);
     backingSettings = BackingSettings(
+      log: AppLog.sink,
       repository: repository,
       settings: settings,
       backing: backing,
@@ -89,6 +108,7 @@ class AppRuntime {
     this.instruments = instruments == null
         ? null
         : InstrumentSettings(
+            log: AppLog.sink,
             looper: repository,
             instruments: instruments,
             settings: settings,
@@ -108,6 +128,7 @@ class AppRuntime {
       sampleRate: () => repository.state.status.sampleRate,
     );
     power = PowerCubit(
+      log: AppLog.sink,
       stopTransport: () {
         for (final track in repository.state.tracks) {
           repository.stopTrack(channel: track.channel);
@@ -123,7 +144,11 @@ class AppRuntime {
       updateInstalling: updates.installInProgress,
     );
     looperNotices = LooperNoticesCubit(repository: repository);
-    settingsRecovery = SettingsRecoveryCubit(owners: owners, mix: mix);
+    settingsRecovery = SettingsRecoveryCubit(
+      log: AppLog.sink,
+      owners: owners,
+      mix: mix,
+    );
     looper = LooperBloc(
       repository: repository,
       settings: settings,
@@ -132,6 +157,7 @@ class AppRuntime {
       takeLocked: () => takeLocked,
     );
     control = ControlCubit(
+      log: AppLog.sink,
       looper: repository,
       settings: settings,
       mixSettings: mix,
@@ -171,6 +197,7 @@ class AppRuntime {
     // boot device (the names key off the open device).
     inputs = InputsCubit(settings: settings, repository: repository);
     session = SessionCubit(
+      log: AppLog.sink,
       repository: sessions,
       looper: repository,
       performance: performance,

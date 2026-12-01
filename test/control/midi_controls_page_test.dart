@@ -47,10 +47,10 @@ import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/fake_audio_engine.dart';
-
 import '../helpers/mock_click_tempo_settings.dart';
 import '../helpers/mock_decay_playback_settings.dart';
 import '../helpers/test_fade_settings.dart';
+import '../helpers/test_log.dart';
 import '../helpers/test_mix_settings.dart';
 
 class _MockLooper extends Mock implements LooperRepository;
@@ -305,10 +305,15 @@ void main() {
       oneShot: oneShotSnapshot,
     );
     addTearDown(playback.close);
-    record = RecordSettings(repository: looper, settings: settings);
+    record = RecordSettings(
+      log: silentLog,
+      repository: looper,
+      settings: settings,
+    );
     addTearDown(() => unawaited(record.close()));
     await record.load();
     final timingOwner = RecordTimingSettings(
+      log: silentLog,
       repository: looper,
       settings: settings,
     );
@@ -319,6 +324,7 @@ void main() {
     final fade = testFadeSettings();
     addTearDown(() => unawaited(fade.close()));
     control = ControlCubit(
+      log: silentLog,
       looper: looper,
       pedal: pedal,
       settings: settings,

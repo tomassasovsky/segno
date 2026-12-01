@@ -14,6 +14,7 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/theme/theme.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/test_log.dart';
 
 /// Pen 32's five Power screens on the main screen (Power options, Saving,
 /// Save failed, Safe to switch off and Restarting) and the Track display's
@@ -49,6 +50,7 @@ void main() {
   }
 
   PowerCubit cubit() => PowerCubit(
+    log: silentLog,
     stopTransport: () {},
     flush: ({required retry}) {},
     storage: PowerStorage(),

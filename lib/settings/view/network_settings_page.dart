@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_frame.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/theme/theme.dart';
@@ -35,8 +36,10 @@ class NetworkSettingsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => BlocProvider(
-    create: (context) =>
-        WifiCubit(repository: repository ?? context.read<WifiRepository>()),
+    create: (context) => WifiCubit(
+      log: AppLog.sink,
+      repository: repository ?? context.read<WifiRepository>(),
+    ),
     child: const _NetworkView(),
   );
 }

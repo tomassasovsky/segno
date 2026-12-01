@@ -4,7 +4,7 @@ import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:readout_repository/readout_repository.dart';
-import 'package:segno/logging/app_log.dart';
+import 'package:segno/logging/log_sink.dart';
 import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
@@ -45,11 +45,14 @@ class ReadoutDisplayCubit extends Cubit<ReadoutDisplayState> {
     required RecordTimingSettings timing,
     required ReadoutRepository readout,
     required WaveformDisplayContext displayContext,
+    required LogSink log,
   }) : _context = displayContext,
+       _log = log,
        _display = WaveformDisplayController(
          repository: repository,
          window: readout,
          context: displayContext,
+         log: log,
        ),
        super(const ReadoutDisplayState()) {
     _commands = ReadoutCommands(
@@ -80,6 +83,7 @@ class ReadoutDisplayCubit extends Cubit<ReadoutDisplayState> {
   }
 
   final WaveformDisplayController _display;
+  final LogSink _log;
   late final ReadoutCommands _commands;
   late final StreamSubscription<ReadoutCommand> _commandSubscription;
   late final StreamSubscription<void> _activitySubscription;
@@ -110,7 +114,7 @@ class ReadoutDisplayCubit extends Cubit<ReadoutDisplayState> {
     try {
       await _display.close();
     } on Object catch (error, stack) {
-      AppLog.error(
+      _log.error(
         'waveform display teardown failed',
         error: error,
         stack: stack,

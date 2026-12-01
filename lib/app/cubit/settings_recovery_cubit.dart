@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
-import 'package:segno/logging/app_log.dart';
+import 'package:segno/logging/log_sink.dart';
 import 'package:segno/looper/application/settings_owner.dart';
 import 'package:segno/looper/application/settings_owners.dart';
 import 'package:segno/looper/model/owned_setting.dart';
@@ -117,10 +117,13 @@ class SettingsRecoveryState extends Equatable {
 /// Every report that says something is logged.
 class SettingsRecoveryCubit extends Cubit<SettingsRecoveryState> {
   /// Follows [owners] and [mix].
-  new({required SettingsOwners owners, required MixSettingsCoordinator mix})
-    : _owners = {for (final owner in owners.all) owner.key: owner},
-      _mix = mix,
-      super(const SettingsRecoveryState()) {
+  new({
+    required SettingsOwners owners,
+    required MixSettingsCoordinator mix,
+    required this._log,
+  }) : _owners = {for (final owner in owners.all) owner.key: owner},
+       _mix = mix,
+       super(const SettingsRecoveryState()) {
     for (final owner in owners.all) {
       _subscriptions.addAll([
         owner.failures.listen((outcome) => _onOwnerFailure(owner, outcome)),
@@ -133,6 +136,7 @@ class SettingsRecoveryCubit extends Cubit<SettingsRecoveryState> {
 
   final Map<OwnedSetting, SettingsOwner<Object, Object?>> _owners;
   final MixSettingsCoordinator _mix;
+  final LogSink _log;
   final _subscriptions = <StreamSubscription<void>>[];
 
   void _onOwnerFailure(
@@ -140,7 +144,7 @@ class SettingsRecoveryCubit extends Cubit<SettingsRecoveryState> {
     SettingOutcome outcome,
   ) {
     if (outcome.status == SettingStatus.superseded) return;
-    AppLog.error(
+    _log.error(
       '${owner.key.name}: ${outcome.status.name} ${outcome.error ?? ''}',
     );
     _report(
@@ -152,7 +156,7 @@ class SettingsRecoveryCubit extends Cubit<SettingsRecoveryState> {
 
   void _onMixFailure(MixSettingsOutcome outcome) {
     if (outcome.status == MixSettingsStatus.superseded) return;
-    AppLog.error('Mix settings: ${outcome.status.name} ${outcome.error ?? ''}');
+    _log.error('Mix settings: ${outcome.status.name} ${outcome.error ?? ''}');
     _report(
       outcome.status == MixSettingsStatus.recoveryRequired
           ? MixRecoveryRequired(stopped: _mix.stoppedForRecovery)

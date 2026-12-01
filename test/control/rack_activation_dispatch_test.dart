@@ -24,6 +24,7 @@ import 'package:segno_engine/segno_engine.dart' show FxOwner, NativeStorageIo;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/test_log.dart';
 
 /// Input 1's chain from #1711: Reverb + Delay (its second pedal switched off
 /// on its own) and Soft Chords.
@@ -67,12 +68,14 @@ class _Rig {
       exportsRoot: () async => Directory.systemTemp.path,
     );
     fade = FadeSettings(
+      log: silentLog,
       repository: looper,
       settings: settings,
       blocked: () => false,
       sessionBlocked: () => false,
     );
     control = ControlCubit(
+      log: silentLog,
       looper: looper,
       pedal: pedal,
       settings: settings,

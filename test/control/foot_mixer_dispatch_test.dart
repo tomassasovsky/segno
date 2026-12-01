@@ -24,6 +24,7 @@ import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/test_log.dart';
 
 class _Clock {
   Future<void> pump([Duration duration = Duration.zero]) =>
@@ -97,6 +98,7 @@ class _Rig {
     );
     final ownedFade = testFadeSettings();
     control = ControlCubit(
+      log: silentLog,
       looper: looper,
       pedal: pedal,
       settings: settings,

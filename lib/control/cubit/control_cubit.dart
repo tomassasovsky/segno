@@ -48,7 +48,7 @@ import 'package:segno/control/model/foot_peel.dart';
 import 'package:segno/control/model/foot_reverse.dart';
 import 'package:segno/control/model/foot_sessions.dart';
 import 'package:segno/control/model/foot_tuner.dart';
-import 'package:segno/logging/app_log.dart';
+import 'package:segno/logging/log_sink.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
@@ -322,6 +322,7 @@ class _OpenFill {
 /// stale.
 class ControlCubit({
   required LooperRepository looper,
+  required final LogSink _log,
   required final PedalRepository _pedal,
   required SettingsRepository settings,
   required PerformanceRepository performance,
@@ -3216,7 +3217,7 @@ class ControlCubit({
 
   /// An encoder detent turn: accumulates into the master output gain.
   void encoderTurned(int delta) {
-    _log('encoder $delta');
+    _trace('encoder $delta');
     // A stage turn only: with a page or dialog open (the power-off dialog
     // included) EncoderNavigation moves focus instead. Stops once the flush
     // suspends input.
@@ -3295,7 +3296,7 @@ class ControlCubit({
     if (_pressedButtons.containsKey(button)) return;
     _pressedButtons[button] = owner;
     _customDispatchTokens.remove(button);
-    _log(
+    _trace(
       'press ${button.name}  [mode=${state.mode.name} '
       'cursor=${state.cursor}]',
     );
@@ -3461,7 +3462,7 @@ class ControlCubit({
       bank: PedalBindingKey.isBankKeyed(button) ? bank : null,
     );
     final channels = List<int>.unmodifiable(_channelsForAction(action));
-    _log('action ${action.key}');
+    _trace('action ${action.key}');
     final session = _looper.sessionRevision;
     final setup = state.pedalSetup;
     final token = Object();
@@ -4018,11 +4019,11 @@ class ControlCubit({
       _undoGesture,
       cue: PedalButton.undo,
       onHold: () {
-        _log('redo ch=$channel  (long-press)');
+        _trace('redo ch=$channel  (long-press)');
         _looper.redo(channel: channel);
       },
       onTap: () {
-        _log('undo ch=$channel  (tap)');
+        _trace('undo ch=$channel  (tap)');
         undo(channel);
       },
     );
@@ -4515,13 +4516,13 @@ class ControlCubit({
     );
     final prior = target == null ? null : _looper.bindingEnabled(target);
     if (target == null || prior == null) {
-      _log('binding on ${binding.key.button.name} is stale — no-op');
+      _trace('binding on ${binding.key.button.name} is stale — no-op');
       _reportFxRefusal(FootFxRefusal.unavailable);
       return false;
     }
     switch (hold ? binding.holdBehavior : binding.behavior) {
       case BindingBehavior.toggle:
-        _log('binding toggle ${binding.key.button.name} -> ${!prior}');
+        _trace('binding toggle ${binding.key.button.name} -> ${!prior}');
         if (!_looper.setBindingEnabled(target, enabled: !prior)) {
           _reportFxRefusal(FootFxRefusal.failed);
           return false;
@@ -4543,7 +4544,7 @@ class ControlCubit({
         }
       case BindingBehavior.momentary:
         if (_heldRestore.containsKey(binding.key)) return false;
-        _log('binding momentary ${binding.key.button.name} (was $prior)');
+        _trace('binding momentary ${binding.key.button.name} (was $prior)');
         // Capture on the FIRST press only. A repeated press with no release
         // between them — a dropped NoteOff, or the on-screen plate re-emitting
         // a down — would otherwise re-capture the state THIS binding just
@@ -4977,11 +4978,11 @@ class ControlCubit({
 
   int get _channelCount => ControlState.tracksPerBank * ControlState.bankCount;
 
-  void _log(String message) {
+  void _trace(String message) {
     dev.log(message, name: 'control');
     // Skip high-frequency encoder deltas — they would flood the rotating log.
     if (!message.startsWith('encoder ')) {
-      AppLog.info('control: $message');
+      _log.info('control: $message');
     }
   }
 

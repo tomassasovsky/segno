@@ -24,6 +24,7 @@ import 'package:settings_repository/settings_repository.dart';
 import 'package:update_repository/update_repository.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/test_log.dart';
 import 'fake_power_key_source.dart';
 
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
@@ -72,6 +73,7 @@ void main() {
       storage = PowerStorage();
       stopFails = false;
       cubit = PowerCubit(
+        log: silentLog,
         stopTransport: () {
           log.add('stop');
           if (stopFails) throw StateError('transport stuck');

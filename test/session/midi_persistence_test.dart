@@ -31,6 +31,7 @@ import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/test_log.dart';
 
 class _NamedEngine extends PumpedNativeEngine {
   @override
@@ -63,6 +64,7 @@ void main() {
       );
       final settings = SettingsRepository(store: FakeKeyValueStore());
       final mix = MixSettingsCoordinator(
+        log: silentLog,
         repository: looper,
         persistence: SettingsMixPersistence(settings),
         device: () => 'session test rig',
@@ -83,19 +85,33 @@ void main() {
         engine: engine,
         exportsRoot: () async => directory.path,
       );
-      final tempo = TempoSettings(repository: looper, settings: settings);
+      final tempo = TempoSettings(
+        log: silentLog,
+        repository: looper,
+        settings: settings,
+      );
       await tempo.load();
       expect((await tempo.recordStartControl.setCountInBars(0)).isOk, isTrue);
-      final playback = PlaybackSettings(repository: looper, settings: settings);
+      final playback = PlaybackSettings(
+        log: silentLog,
+        repository: looper,
+        settings: settings,
+      );
       await playback.load();
-      final record = RecordSettings(repository: looper, settings: settings);
+      final record = RecordSettings(
+        log: silentLog,
+        repository: looper,
+        settings: settings,
+      );
       await record.load();
       final timing = RecordTimingSettings(
+        log: silentLog,
         repository: looper,
         settings: settings,
       );
       await timing.load();
       final fade = FadeSettings(
+        log: silentLog,
         repository: looper,
         settings: settings,
         blocked: () => false,
@@ -104,6 +120,7 @@ void main() {
       await fade.load();
       addTearDown(fade.close);
       final cubit = SessionCubit(
+        log: silentLog,
         guards: GuardRegistry(),
         settings: settings,
         captureSettings: SessionSettingsCoordinator(
@@ -207,6 +224,7 @@ void main() {
         controller = ControllerRepository(sources: [ConsoleCtrlSource(pedal)]);
         final ownedFade = testFadeSettings();
         control = ControlCubit(
+          log: silentLog,
           looper: looper,
           pedal: pedal,
           settings: settings,

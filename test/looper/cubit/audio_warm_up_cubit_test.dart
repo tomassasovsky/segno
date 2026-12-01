@@ -8,6 +8,7 @@ import 'package:segno/looper/looper.dart';
 import 'package:segno/settings/touch_calibration/cubit/touch_calibration_cubit.dart';
 import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 
+import '../../helpers/test_log.dart';
 import '../../settings/touch_calibration/fake_touch_calibration_client.dart';
 
 class _MockLooperRepository extends Mock implements LooperRepository;
@@ -95,6 +96,7 @@ void main() {
 
     Future<AudioWarmUpCubit> build({Future<void> Function()? ready}) async {
       final cubit = AudioWarmUpCubit(
+        log: silentLog,
         looper: looper,
         guards: guards,
         ready: ready,
@@ -129,6 +131,7 @@ void main() {
     test('ticks only while a warm-up runs', () async {
       state = _state(warmingUp: false);
       final cubit = AudioWarmUpCubit(
+        log: silentLog,
         looper: looper,
         guards: guards,
         interval: const Duration(milliseconds: 10),
@@ -147,6 +150,7 @@ void main() {
     test('watches only once the startup work is done', () async {
       final ready = Completer<void>();
       final cubit = AudioWarmUpCubit(
+        log: silentLog,
         looper: looper,
         guards: guards,
         ready: () => ready.future,
@@ -190,6 +194,7 @@ void main() {
 
     test('a screen that never draws still lets the switch happen', () async {
       final cubit = AudioWarmUpCubit(
+        log: silentLog,
         looper: looper,
         guards: guards,
         ready: () => Completer<void>().future,

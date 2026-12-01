@@ -1,6 +1,7 @@
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/instruments/application/instruments_family.dart';
+import 'package:segno/logging/log_sink.dart';
 import 'package:segno/looper/application/settings_owner.dart';
 import 'package:segno/looper/model/owned_setting.dart';
 import 'package:settings_repository/settings_repository.dart';
@@ -25,10 +26,12 @@ class InstrumentSettings {
     required LooperRepository looper,
     required InstrumentRepository instruments,
     required SettingsRepository settings,
+    required LogSink log,
     this._mintId = SlotIds.mint,
   }) : _looper = looper,
        repository = instruments,
        owner = SettingsOwner(
+         log: log,
          repository: looper,
          family: InstrumentsFamily(
            instruments: instruments,

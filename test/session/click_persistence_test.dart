@@ -23,6 +23,8 @@ import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
+import '../helpers/test_log.dart';
+
 class _ClickStore extends FakeKeyValueStore {
   Completer<void>? pendingWrite;
   bool writeEntered = false;
@@ -90,16 +92,33 @@ void main() {
       directory = Directory.systemTemp.createTempSync('segno-click-session-');
       store = _ClickStore();
       settings = SettingsRepository(store: store);
-      tempo = TempoSettings(repository: looper, settings: settings);
+      tempo = TempoSettings(
+        log: silentLog,
+        repository: looper,
+        settings: settings,
+      );
       await tempo.load();
       expect((await tempo.recordStartControl.setCountInBars(0)).isOk, isTrue);
-      playback = PlaybackSettings(repository: looper, settings: settings);
+      playback = PlaybackSettings(
+        log: silentLog,
+        repository: looper,
+        settings: settings,
+      );
       await playback.load();
-      record = RecordSettings(repository: looper, settings: settings);
+      record = RecordSettings(
+        log: silentLog,
+        repository: looper,
+        settings: settings,
+      );
       await record.load();
-      timing = RecordTimingSettings(repository: looper, settings: settings);
+      timing = RecordTimingSettings(
+        log: silentLog,
+        repository: looper,
+        settings: settings,
+      );
       await timing.load();
       final fade = FadeSettings(
+        log: silentLog,
         repository: looper,
         settings: settings,
         blocked: () => false,
@@ -109,6 +128,7 @@ void main() {
       addTearDown(fade.close);
       projection = FxChainPersistence(looper: looper);
       mix = MixSettingsCoordinator(
+        log: silentLog,
         repository: looper,
         persistence: SettingsMixPersistence(settings),
         device: () => looper.state.status.deviceName,
@@ -127,6 +147,7 @@ void main() {
         exportsRoot: () async => directory.path,
       );
       session = SessionCubit(
+        log: silentLog,
         guards: GuardRegistry(),
         settings: settings,
         repository: sessions,

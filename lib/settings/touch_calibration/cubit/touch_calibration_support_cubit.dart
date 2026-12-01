@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:bloc/bloc.dart';
-import 'package:segno/logging/app_log.dart';
+import 'package:segno/logging/log_sink.dart';
 import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 
 /// Whether this console can calibrate touch. False until [load] answers,
@@ -9,9 +9,10 @@ import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 class TouchCalibrationSupportCubit extends Cubit<bool> {
   /// Creates a [TouchCalibrationSupportCubit] over the calibration
   /// repository.
-  new({required this._calibration}) : super(false);
+  new({required this._calibration, required this._log}) : super(false);
 
   final TouchCalibrationRepository _calibration;
+  final LogSink _log;
 
   /// Asks the repository whether calibration is supported.
   void load() => unawaited(_load());
@@ -21,7 +22,7 @@ class TouchCalibrationSupportCubit extends Cubit<bool> {
     try {
       supported = await _calibration.isSupported();
     } on Object catch (error, stack) {
-      AppLog.error(
+      _log.error(
         'touch calibration support check failed',
         error: error,
         stack: stack,

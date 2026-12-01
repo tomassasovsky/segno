@@ -6,6 +6,8 @@ import 'package:mocktail/mocktail.dart';
 import 'package:segno/settings/touch_calibration/cubit/touch_calibration_support_cubit.dart';
 import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 
+import '../../../helpers/test_log.dart';
+
 class _MockCalibration extends Mock implements TouchCalibrationRepository;
 
 void main() {
@@ -14,7 +16,7 @@ void main() {
   setUp(() => calibration = _MockCalibration());
 
   TouchCalibrationSupportCubit build() =>
-      TouchCalibrationSupportCubit(calibration: calibration);
+      TouchCalibrationSupportCubit(log: silentLog, calibration: calibration);
 
   group('TouchCalibrationSupportCubit', () {
     test('is not calibratable before it asks', () {

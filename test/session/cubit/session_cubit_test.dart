@@ -36,6 +36,7 @@ import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/backing_fixture.dart';
+import '../../helpers/test_log.dart';
 
 class _MockSessionRepository extends Mock implements SessionRepository;
 
@@ -283,6 +284,7 @@ void main() {
     addTearDown(looperStates.close);
     settings = SettingsRepository(store: FakeKeyValueStore());
     fade = FadeSettings(
+      log: silentLog,
       repository: looper,
       settings: settings,
       blocked: () => false,
@@ -319,6 +321,7 @@ void main() {
     when(() => looper.trackLengthPresetOverrides).thenReturn(const {});
     when(() => looper.state).thenReturn(const LooperState());
     mixSettings = MixSettingsCoordinator(
+      log: silentLog,
       repository: looper,
       persistence: mixPersistence,
       device: () => looper.state.status.deviceName,
@@ -333,6 +336,7 @@ void main() {
   });
 
   SessionCubit build() => SessionCubit(
+    log: silentLog,
     guards: GuardRegistry(),
     captureSettings: captureSettings,
     fxPersistence: fxPersistence,
@@ -848,6 +852,7 @@ void main() {
           purpose: 'audio apply',
         );
       final cubit = SessionCubit(
+        log: silentLog,
         captureSettings: captureSettings,
         fxPersistence: fxPersistence,
         settings: settings,
@@ -905,6 +910,7 @@ void main() {
         );
       });
       final cubit = SessionCubit(
+        log: silentLog,
         captureSettings: captureSettings,
         fxPersistence: fxPersistence,
         settings: settings,
@@ -1077,6 +1083,7 @@ void main() {
           ..refuseRestore = refuseRestore;
         mixPersistence = failing;
         mixSettings = MixSettingsCoordinator(
+          log: silentLog,
           repository: looper,
           persistence: failing,
           device: () => looper.state.status.deviceName,
@@ -1922,6 +1929,7 @@ void main() {
           when(() => looper.cancelArm(channel: any(named: 'channel')))
               .thenReturn(EngineResult.ok);
           final cubit = SessionCubit(
+            log: silentLog,
             captureSettings: captureSettings,
             fxPersistence: fxPersistence,
             settings: settings,
@@ -1951,6 +1959,7 @@ void main() {
           when(() => looper.stopRecordControl(channel: any(named: 'channel')))
               .thenReturn(EngineResult.ok);
           final cubit = SessionCubit(
+            log: silentLog,
             captureSettings: captureSettings,
             fxPersistence: fxPersistence,
             settings: settings,
@@ -2049,6 +2058,7 @@ void main() {
       SessionCubit buildWithPedals({
         required void Function(String) onPedalBindings,
       }) => SessionCubit(
+        log: silentLog,
         guards: GuardRegistry(),
         captureSettings: captureSettings,
         fxPersistence: fxPersistence,
@@ -2528,6 +2538,7 @@ void main() {
           Future<void> Function(Map<int, String>)? renameTracks,
           void Function(String)? onPedalBindings,
         }) => SessionCubit(
+          log: silentLog,
           guards: GuardRegistry(),
           captureSettings: captureSettings,
           fxPersistence: fxPersistence,
@@ -3614,6 +3625,7 @@ void main() {
       when(repository.listSessions).thenAnswer((_) async => const []);
       final coordinator = withBacking();
       final cubit = SessionCubit(
+        log: silentLog,
         captureSettings: coordinator,
         fxPersistence: fxPersistence,
         settings: settings,
@@ -3677,6 +3689,7 @@ void main() {
         when(repository.listSessions).thenAnswer((_) async => const []);
 
         final cubit = SessionCubit(
+          log: silentLog,
           guards: GuardRegistry(),
           captureSettings: captureSettings,
           fxPersistence: fxPersistence,
@@ -3734,6 +3747,7 @@ void main() {
         when(repository.listSessions).thenAnswer((_) async => const []);
 
         final cubit = SessionCubit(
+          log: silentLog,
           guards: GuardRegistry(),
           captureSettings: captureSettings,
           fxPersistence: fxPersistence,
@@ -3773,6 +3787,7 @@ void main() {
       ).thenAnswer((_) async => _session);
 
       final cubit = SessionCubit(
+        log: silentLog,
         guards: GuardRegistry(),
         captureSettings: captureSettings,
         fxPersistence: fxPersistence,

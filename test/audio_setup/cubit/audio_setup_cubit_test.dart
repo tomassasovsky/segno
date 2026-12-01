@@ -10,6 +10,7 @@ import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/test_log.dart';
 
 class _MockLooperRepository extends Mock implements LooperRepository;
 
@@ -67,6 +68,7 @@ void main() {
   AudioSetupCubit buildCubit({
     Duration deviceRefreshInterval = const Duration(seconds: 1),
   }) => AudioSetupCubit(
+    log: silentLog,
     repository: repository,
     settings: settings,
     guards: guards,

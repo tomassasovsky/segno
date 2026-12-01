@@ -11,6 +11,8 @@ import 'package:segno/library/cubit/library_cubit.dart';
 import 'package:session_repository/session_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
 
+import '../../helpers/test_log.dart';
+
 class _MockPedalRepository extends Mock implements PedalRepository;
 
 class _MockSessionRepository extends Mock implements SessionRepository;
@@ -69,6 +71,7 @@ void main() {
     });
 
     LibraryCubit build() => LibraryCubit(
+      log: silentLog,
       sessions: sessions,
       storage: volumes,
       pedal: pedal,
@@ -307,6 +310,7 @@ void main() {
       });
 
       LibraryCubit fast() => LibraryCubit(
+        log: silentLog,
         sessions: sessions,
         storage: volumes,
         pedal: pedal,

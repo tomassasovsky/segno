@@ -6,6 +6,7 @@ import 'package:segno/looper/application/settings_owner.dart';
 import 'package:segno/looper/model/owned_setting.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/test_log.dart';
 
 /// A unit family over one stored int whose request, receipt or load can
 /// throw, the way a repository call that returns an unexpected null does.
@@ -107,7 +108,7 @@ void main() {
   setUp(() async {
     looper = LooperRepository(engine: FakeAudioEngine());
     family = _Family();
-    owner = SettingsOwner(repository: looper, family: family);
+    owner = SettingsOwner(log: silentLog, repository: looper, family: family);
     reported = [];
     final subscription = owner.failures.listen(reported.add);
     addTearDown(() async {

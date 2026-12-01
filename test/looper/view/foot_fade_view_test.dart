@@ -19,6 +19,7 @@ import 'package:segno/theme/theme.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/test_log.dart';
 
 class _Control extends MockCubit<ControlState> implements ControlCubit;
 
@@ -86,6 +87,7 @@ void main() {
           FadeDurations(overrides: const {1: 8000}),
         );
         settings = FadeSettings(
+          log: silentLog,
           repository: LooperRepository(
             engine: FakeAudioEngine(),
             ticker: const Stream.empty(),

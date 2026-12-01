@@ -34,6 +34,7 @@ import '../helpers/fake_one_shot_control.dart';
 import '../helpers/fake_record_length_control.dart';
 import '../helpers/fake_record_timing_control.dart';
 import '../helpers/test_fade_settings.dart';
+import '../helpers/test_log.dart';
 
 const _countIn = CountInValueTarget();
 
@@ -121,11 +122,16 @@ class _Rig {
         .encode();
     store.values['looper.mode'] = LooperMode.free.code;
     settings = SettingsRepository(store: store);
-    owner = TempoSettings(repository: looper, settings: settings);
+    owner = TempoSettings(
+      log: silentLog,
+      repository: looper,
+      settings: settings,
+    );
     unawaited(owner.load());
     pump();
     midi = _Midi(settings);
     mix = MixSettingsCoordinator(
+      log: silentLog,
       repository: looper,
       persistence: SettingsMixPersistence(settings),
       device: () => 'count-in rig',
@@ -141,6 +147,7 @@ class _Rig {
     );
     final ownedFade = testFadeSettings();
     cubit = ControlCubit(
+      log: silentLog,
       looper: looper,
       pedal: pedal,
       settings: settings,

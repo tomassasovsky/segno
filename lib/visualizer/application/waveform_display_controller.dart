@@ -5,7 +5,7 @@ import 'package:equatable/equatable.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:readout_repository/readout_repository.dart';
 import 'package:segno/appliance/power_off/power_step.dart';
-import 'package:segno/logging/app_log.dart';
+import 'package:segno/logging/log_sink.dart';
 import 'package:segno/looper/model/capture_count.dart';
 import 'package:segno/looper/model/loop_bars_scaling.dart';
 
@@ -87,6 +87,7 @@ class WaveformDisplayController {
     required this._repository,
     required this._window,
     required this._context,
+    required this._log,
   }) {
     _windowReady = _window.windowReady.listen((_) => _onWindowReady());
   }
@@ -94,6 +95,7 @@ class WaveformDisplayController {
   static const _frame = Duration(milliseconds: 33);
   final LooperRepository _repository;
   final ReadoutRepository _window;
+  final LogSink _log;
   late final StreamSubscription<void> _windowReady;
   final _openFailures = StreamController<void>.broadcast();
   WaveformDisplayContext _context;
@@ -152,7 +154,7 @@ class WaveformDisplayController {
     if (_transition != null || _closed) return;
     _transition = _syncWindow()
         .catchError((Object error, StackTrace stack) {
-          AppLog.error(
+          _log.error(
             'waveform window transition failed',
             error: error,
             stack: stack,

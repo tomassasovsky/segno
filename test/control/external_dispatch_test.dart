@@ -34,6 +34,7 @@ import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/test_log.dart';
 
 const _chain = FxChainTarget(FxAddress(stage: FxStage.track));
 const _slot = FxSlotTarget(
@@ -188,6 +189,7 @@ class _Rig {
     settings = SettingsRepository(store: store);
     midi = _Midi(settings);
     mix = MixSettingsCoordinator(
+      log: silentLog,
       repository: looper,
       persistence: SettingsMixPersistence(settings),
       device: () => 'dispatch test rig',
@@ -204,6 +206,7 @@ class _Rig {
     fx = FxChainPersistence(looper: looper);
     final ownedFade = testFadeSettings();
     cubit = ControlCubit(
+      log: silentLog,
       looper: looper,
       pedal: pedal,
       settings: settings,

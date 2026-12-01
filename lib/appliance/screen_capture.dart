@@ -36,7 +36,11 @@ class ScreenCapture extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => BlocProvider(
-    create: (_) => ScreenCaptureCubit(repository: repository, screen: screen),
+    create: (_) => ScreenCaptureCubit(
+      log: AppLog.sink,
+      repository: repository,
+      screen: screen,
+    ),
     child: ScreenCaptureBoundary(screen: screen, child: child),
   );
 }

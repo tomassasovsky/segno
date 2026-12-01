@@ -9,6 +9,7 @@ import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/test_log.dart';
 
 le.EngineSnapshot _stopped(le.LooperMode mode) => le.EngineSnapshot(
   isRunning: true,
@@ -47,7 +48,11 @@ void main() {
     ticker = StreamController<void>.broadcast();
     repository = LooperRepository(engine: engine, ticker: ticker.stream);
     settings = SettingsRepository(store: FakeKeyValueStore());
-    record = RecordSettings(repository: repository, settings: settings);
+    record = RecordSettings(
+      log: silentLog,
+      repository: repository,
+      settings: settings,
+    );
     await record.load();
     bloc = LooperBloc(
       fxPersistence: FxChainPersistence(looper: repository),
@@ -77,6 +82,7 @@ void main() {
         await bootSettings.saveDefaultLengthPreset(4);
         await bootSettings.saveTrackLengthPreset(7, 0);
         final bootOwner = RecordSettings(
+          log: silentLog,
           repository: bootRepository,
           settings: bootSettings,
         );

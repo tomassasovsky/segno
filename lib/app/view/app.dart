@@ -780,6 +780,7 @@ class _AppState extends State<App> {
           BlocProvider(
             lazy: false,
             create: (context) => AudioSetupCubit(
+              log: AppLog.sink,
               repository: context.read<LooperRepository>(),
               settings: context.read<SettingsRepository>(),
               guards: widget.guards,
@@ -847,6 +848,7 @@ class _AppState extends State<App> {
             lazy: false,
             create: (context) {
               final cubit = AudioWarmUpCubit(
+                log: AppLog.sink,
                 looper: context.read<LooperRepository>(),
                 guards: widget.guards,
                 ready: () =>
@@ -888,6 +890,7 @@ class _AppState extends State<App> {
           ),
           BlocProvider(
             create: (context) => ReadoutDisplayCubit(
+              log: AppLog.sink,
               repository: context.read<LooperRepository>(),
               tempo: context.read<TempoSettings>(),
               record: context.read<RecordSettings>(),
@@ -898,6 +901,7 @@ class _AppState extends State<App> {
           ),
           BlocProvider(
             create: (context) => BluetoothRetiredCubit(
+              log: AppLog.sink,
               settings: context.read<SettingsRepository>(),
               facts: context.read<ConsoleFactsRepository>(),
             ),

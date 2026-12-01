@@ -43,6 +43,7 @@ import '../helpers/fake_record_length_control.dart';
 import '../helpers/fake_record_start_control.dart';
 import '../helpers/fake_record_timing_control.dart';
 import '../helpers/test_fade_settings.dart';
+import '../helpers/test_log.dart';
 import '../helpers/test_mix_settings.dart';
 
 /// The control-sequence fuzzer: the REAL native engine (device-free pump) +
@@ -1008,6 +1009,7 @@ class _Harness {
     );
     final ownedFade = testFadeSettings();
     control = ControlCubit(
+      log: silentLog,
       fxPersistence: fxPersistence,
       looper: repo,
       mixSettings: mixSettings,

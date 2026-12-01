@@ -7,6 +7,8 @@ import 'package:segno/wifi/cubit/wifi_cubit.dart';
 import 'package:wifi_client/wifi_client.dart';
 import 'package:wifi_repository/wifi_repository.dart';
 
+import '../helpers/test_log.dart';
+
 class _FakeWifiClient implements WifiClient {
   new({
     this.supported = true,
@@ -228,6 +230,7 @@ void main() {
     blocTest<WifiCubit, WifiState>(
       'load marks unsupported when helper missing',
       build: () => WifiCubit(
+        log: silentLog,
         repository: _repo(
           _FakeWifiClient(supported: false, status: WifiStatus.unsupported),
         ),
@@ -239,6 +242,7 @@ void main() {
     blocTest<WifiCubit, WifiState>(
       'scan dedupes by ssid keeping the stronger signal',
       build: () => WifiCubit(
+        log: silentLog,
         repository: _repo(
           _FakeWifiClient(
             networks: const [
@@ -261,7 +265,8 @@ void main() {
 
     blocTest<WifiCubit, WifiState>(
       'connect updates status',
-      build: () => WifiCubit(repository: _repo(_FakeWifiClient())),
+      build: () =>
+          WifiCubit(log: silentLog, repository: _repo(_FakeWifiClient())),
       act: (cubit) async {
         await cubit.load();
         await cubit.connect('Home', psk: 'secret');
@@ -276,7 +281,7 @@ void main() {
 
     test('connect exposes connectingSsid while join is in flight', () async {
       final client = _FakeWifiClient()..connectGate = Completer<void>();
-      final cubit = WifiCubit(repository: _repo(client));
+      final cubit = WifiCubit(log: silentLog, repository: _repo(client));
       addTearDown(cubit.close);
 
       await cubit.load();
@@ -294,6 +299,7 @@ void main() {
     blocTest<WifiCubit, WifiState>(
       'disconnect clears association',
       build: () => WifiCubit(
+        log: silentLog,
         repository: _repo(
           _FakeWifiClient(
             status: const WifiStatus(
@@ -317,7 +323,8 @@ void main() {
 
     blocTest<WifiCubit, WifiState>(
       'setEnabled switches the radio',
-      build: () => WifiCubit(repository: _repo(_FakeWifiClient())),
+      build: () =>
+          WifiCubit(log: silentLog, repository: _repo(_FakeWifiClient())),
       act: (cubit) async {
         await cubit.load();
         await cubit.setEnabled(enabled: false);
@@ -332,8 +339,10 @@ void main() {
     blocTest<WifiCubit, WifiState>(
       'a refused join records the SSID alongside the message, so a stale '
       'name can never outlive the banner that used it',
-      build: () =>
-          WifiCubit(repository: _repo(_FakeWifiClient(connectFails: true))),
+      build: () => WifiCubit(
+        log: silentLog,
+        repository: _repo(_FakeWifiClient(connectFails: true)),
+      ),
       act: (cubit) async {
         await cubit.load();
         await cubit.connect('Studio 5G', psk: 'nope');
@@ -348,7 +357,7 @@ void main() {
       'the next attempt clears both together',
       build: () {
         final client = _FakeWifiClient(connectFails: true);
-        return WifiCubit(repository: _repo(client));
+        return WifiCubit(log: silentLog, repository: _repo(client));
       },
       act: (cubit) async {
         await cubit.load();
@@ -364,7 +373,8 @@ void main() {
     blocTest<WifiCubit, WifiState>(
       'cancelConnect drops the in-flight marker and disconnects — the only '
       'thing still true once the helper call has been issued',
-      build: () => WifiCubit(repository: _repo(_FakeWifiClient())),
+      build: () =>
+          WifiCubit(log: silentLog, repository: _repo(_FakeWifiClient())),
       act: (cubit) async {
         await cubit.load();
         final joining = cubit.connect('Studio 5G');
@@ -380,7 +390,8 @@ void main() {
 
     blocTest<WifiCubit, WifiState>(
       'cancelConnect with nothing in flight emits nothing',
-      build: () => WifiCubit(repository: _repo(_FakeWifiClient())),
+      build: () =>
+          WifiCubit(log: silentLog, repository: _repo(_FakeWifiClient())),
       act: (cubit) async {
         await cubit.load();
         final before = cubit.state;
@@ -416,7 +427,11 @@ void main() {
       _FakeWifiClient client, {
       List<Duration> delays = zeroBackoff,
     }) async {
-      final cubit = WifiCubit(repository: _repo(client), retryDelays: delays);
+      final cubit = WifiCubit(
+        log: silentLog,
+        repository: _repo(client),
+        retryDelays: delays,
+      );
       addTearDown(cubit.close);
       await cubit.load();
       return cubit;
@@ -639,6 +654,7 @@ void main() {
     test('closing the cubit during the backoff stops the retry loop', () async {
       final client = _FakeWifiClient()..connectErrors.add(noConnection);
       final cubit = WifiCubit(
+        log: silentLog,
         repository: _repo(client),
         retryDelays: const [backoffWindow],
       );
@@ -661,7 +677,7 @@ void main() {
   group('WifiCubit closing mid-flight', () {
     test('load survives the tray closing while status is in flight', () async {
       final client = _FakeWifiClient()..statusGate = Completer<void>();
-      final cubit = WifiCubit(repository: _repo(client));
+      final cubit = WifiCubit(log: silentLog, repository: _repo(client));
 
       final pending = cubit.load();
       await pumpEventQueue();
@@ -673,7 +689,7 @@ void main() {
 
     test('load survives the tray closing while status is failing', () async {
       final client = _FakeWifiClient()..statusGate = Completer<void>();
-      final cubit = WifiCubit(repository: _repo(client));
+      final cubit = WifiCubit(log: silentLog, repository: _repo(client));
 
       final pending = cubit.load();
       await pumpEventQueue();
@@ -687,7 +703,7 @@ void main() {
       'scan survives the tray closing while the scan is in flight',
       () async {
         final client = _FakeWifiClient();
-        final cubit = WifiCubit(repository: _repo(client));
+        final cubit = WifiCubit(log: silentLog, repository: _repo(client));
         await cubit.load();
 
         client.scanGate = Completer<void>();
@@ -702,7 +718,7 @@ void main() {
 
     test('scan survives the tray closing while the scan is failing', () async {
       final client = _FakeWifiClient();
-      final cubit = WifiCubit(repository: _repo(client));
+      final cubit = WifiCubit(log: silentLog, repository: _repo(client));
       await cubit.load();
 
       client.scanGate = Completer<void>();
@@ -718,7 +734,7 @@ void main() {
       'connect survives the tray closing while the join is in flight',
       () async {
         final client = _FakeWifiClient()..connectGate = Completer<void>();
-        final cubit = WifiCubit(repository: _repo(client));
+        final cubit = WifiCubit(log: silentLog, repository: _repo(client));
         await cubit.load();
 
         final pending = cubit.connect('Home', psk: 'secret');
@@ -736,7 +752,7 @@ void main() {
       'connect survives the tray closing while the join is failing',
       () async {
         final client = _FakeWifiClient()..connectGate = Completer<void>();
-        final cubit = WifiCubit(repository: _repo(client));
+        final cubit = WifiCubit(log: silentLog, repository: _repo(client));
         await cubit.load();
 
         final pending = cubit.connect('Home', psk: 'secret');
@@ -760,6 +776,7 @@ void main() {
 
     test('the saved network that was up, radio on, nothing joined', () async {
       final cubit = WifiCubit(
+        log: silentLog,
         repository: _repo(_FakeWifiClient(status: studio)),
       );
       addTearDown(cubit.close);
@@ -770,6 +787,7 @@ void main() {
 
     test('not while the radio is off', () async {
       final cubit = WifiCubit(
+        log: silentLog,
         repository: _repo(
           _FakeWifiClient(
             status: const WifiStatus(
@@ -790,6 +808,7 @@ void main() {
 
     test('not for a network that is no longer saved', () async {
       final cubit = WifiCubit(
+        log: silentLog,
         repository: _repo(
           _FakeWifiClient(
             status: const WifiStatus(
@@ -818,7 +837,7 @@ void main() {
           lastSsid: 'The Studio',
         ),
       );
-      final cubit = WifiCubit(repository: _repo(client));
+      final cubit = WifiCubit(log: silentLog, repository: _repo(client));
       addTearDown(cubit.close);
       await cubit.load();
 
@@ -848,7 +867,7 @@ void main() {
             lastSsid: 'Rehearsal',
           ),
         )..statusAfterForget = studio;
-        final cubit = WifiCubit(repository: _repo(client));
+        final cubit = WifiCubit(log: silentLog, repository: _repo(client));
         addTearDown(cubit.close);
         await cubit.load();
 
@@ -862,6 +881,7 @@ void main() {
       final client = _FakeWifiClient(status: studio)
         ..connectErrors.add(StateError('association took too long'));
       final cubit = WifiCubit(
+        log: silentLog,
         repository: _repo(client),
         retryDelays: const [backoffWindow],
       );
@@ -886,7 +906,7 @@ void main() {
           lastSsid: 'The Studio',
         ),
       );
-      final cubit = WifiCubit(repository: _repo(client));
+      final cubit = WifiCubit(log: silentLog, repository: _repo(client));
       addTearDown(cubit.close);
       await cubit.load();
 
@@ -915,7 +935,7 @@ void main() {
             restored: 'The Studio',
           ),
         );
-      final cubit = WifiCubit(repository: _repo(client));
+      final cubit = WifiCubit(log: silentLog, repository: _repo(client));
       addTearDown(cubit.close);
       await cubit.load();
 
@@ -937,7 +957,7 @@ void main() {
     test('a join that went through after Cancel is undone', () async {
       final client = _FakeWifiClient(status: onStudio)
         ..connectGate = Completer<void>();
-      final cubit = WifiCubit(repository: _repo(client));
+      final cubit = WifiCubit(log: silentLog, repository: _repo(client));
       addTearDown(cubit.close);
       await cubit.load();
 
@@ -964,7 +984,7 @@ void main() {
           autoConnect: {'Rehearsal': true},
         ),
       )..connectGate = Completer<void>();
-      final cubit = WifiCubit(repository: _repo(client));
+      final cubit = WifiCubit(log: silentLog, repository: _repo(client));
       addTearDown(cubit.close);
       await cubit.load();
 
@@ -985,7 +1005,7 @@ void main() {
         ..connectErrors.add(
           const WifiHelperException('segno-wifi-ctl: connection failed'),
         );
-      final cubit = WifiCubit(repository: _repo(client));
+      final cubit = WifiCubit(log: silentLog, repository: _repo(client));
       addTearDown(cubit.close);
       await cubit.load();
 
@@ -1008,7 +1028,7 @@ void main() {
             restored: 'The Studio',
           ),
         );
-      final cubit = WifiCubit(repository: _repo(client));
+      final cubit = WifiCubit(log: silentLog, repository: _repo(client));
       addTearDown(cubit.close);
       await cubit.load();
 
@@ -1044,7 +1064,7 @@ void main() {
               restored: 'The Studio',
             ),
           );
-        final cubit = WifiCubit(repository: _repo(client));
+        final cubit = WifiCubit(log: silentLog, repository: _repo(client));
         addTearDown(cubit.close);
         await cubit.load();
 
@@ -1079,6 +1099,7 @@ void main() {
           ),
         );
       final cubit = WifiCubit(
+        log: silentLog,
         repository: _repo(client),
         retryDelays: const [Duration.zero, Duration.zero],
       );
@@ -1100,7 +1121,7 @@ void main() {
             join: WifiJoinError.noConnection,
           ),
         );
-      final cubit = WifiCubit(repository: _repo(client));
+      final cubit = WifiCubit(log: silentLog, repository: _repo(client));
       addTearDown(cubit.close);
       await cubit.load();
 
@@ -1119,6 +1140,7 @@ void main() {
           ),
         );
       final cubit = WifiCubit(
+        log: silentLog,
         repository: _repo(client),
         retryDelays: const [Duration.zero, Duration.zero],
       );
@@ -1167,6 +1189,7 @@ void main() {
     ) {
       fakeAsync((async) {
         final cubit = WifiCubit(
+          log: silentLog,
           repository: _repo(client),
           clock: async.getClock(DateTime(2026, 11, 17)).now,
         );
@@ -1449,7 +1472,7 @@ void main() {
       fakeAsync((async) {
         var listens = 0;
         final repository = _EndingMonitorRepository(client, () => listens++);
-        final cubit = WifiCubit(repository: repository);
+        final cubit = WifiCubit(log: silentLog, repository: repository);
         unawaited(cubit.start());
         async.flushMicrotasks();
         expect(listens, 1);
@@ -1488,7 +1511,7 @@ void main() {
     test('nothing runs once the page has closed the cubit', () {
       final client = _FakeWifiClient(status: studio);
       fakeAsync((async) {
-        final cubit = WifiCubit(repository: _repo(client));
+        final cubit = WifiCubit(log: silentLog, repository: _repo(client));
         unawaited(cubit.start());
         async.flushMicrotasks();
         unawaited(cubit.close());
@@ -1527,7 +1550,7 @@ void main() {
 
     test('no answer while connected reads "No internet"', () async {
       final client = _FakeWifiClient(status: connected)..internet = false;
-      final cubit = WifiCubit(repository: _repo(client));
+      final cubit = WifiCubit(log: silentLog, repository: _repo(client));
       addTearDown(cubit.close);
       await cubit.load();
 
@@ -1539,7 +1562,7 @@ void main() {
 
     test('an answer reads connected', () async {
       final client = _FakeWifiClient(status: connected);
-      final cubit = WifiCubit(repository: _repo(client));
+      final cubit = WifiCubit(log: silentLog, repository: _repo(client));
       addTearDown(cubit.close);
       await cubit.load();
 
@@ -1550,7 +1573,11 @@ void main() {
     test('never more often than every 30 s for one connection', () async {
       var now = DateTime(2026, 10, 7, 12);
       final client = _FakeWifiClient(status: connected);
-      final cubit = WifiCubit(repository: _repo(client), clock: () => now);
+      final cubit = WifiCubit(
+        log: silentLog,
+        repository: _repo(client),
+        clock: () => now,
+      );
       addTearDown(cubit.close);
       await cubit.load();
 
@@ -1571,7 +1598,11 @@ void main() {
       () async {
         var now = DateTime(2026, 10, 7, 12);
         final client = _FakeWifiClient(status: connected);
-        final cubit = WifiCubit(repository: _repo(client), clock: () => now);
+        final cubit = WifiCubit(
+          log: silentLog,
+          repository: _repo(client),
+          clock: () => now,
+        );
         addTearDown(cubit.close);
         await cubit.load();
 
@@ -1591,7 +1622,11 @@ void main() {
     test('a new connection is checked at once', () async {
       final now = DateTime(2026, 10, 7, 12);
       final client = _FakeWifiClient(status: connected);
-      final cubit = WifiCubit(repository: _repo(client), clock: () => now);
+      final cubit = WifiCubit(
+        log: silentLog,
+        repository: _repo(client),
+        clock: () => now,
+      );
       addTearDown(cubit.close);
       await cubit.load();
       await cubit.checkConnectivity();
@@ -1603,7 +1638,7 @@ void main() {
 
     test('nothing is checked while not connected', () async {
       final client = _FakeWifiClient();
-      final cubit = WifiCubit(repository: _repo(client));
+      final cubit = WifiCubit(log: silentLog, repository: _repo(client));
       addTearDown(cubit.close);
       await cubit.load();
 
@@ -1613,7 +1648,7 @@ void main() {
 
     test('nothing is checked once the page has closed the cubit', () async {
       final client = _FakeWifiClient(status: connected);
-      final cubit = WifiCubit(repository: _repo(client));
+      final cubit = WifiCubit(log: silentLog, repository: _repo(client));
       await cubit.load();
       await cubit.close();
 
@@ -1623,7 +1658,7 @@ void main() {
 
     test('the answer belongs to the connection it was made over', () async {
       final client = _FakeWifiClient(status: connected)..internet = false;
-      final cubit = WifiCubit(repository: _repo(client));
+      final cubit = WifiCubit(log: silentLog, repository: _repo(client));
       addTearDown(cubit.close);
       await cubit.load();
       await cubit.checkConnectivity();
@@ -1638,7 +1673,7 @@ void main() {
     test('nothing is checked while a join is in flight (#1860)', () async {
       final client = _FakeWifiClient(status: connected)
         ..connectGate = Completer<void>();
-      final cubit = WifiCubit(repository: _repo(client));
+      final cubit = WifiCubit(log: silentLog, repository: _repo(client));
       addTearDown(cubit.close);
       await cubit.load();
 
@@ -1661,6 +1696,7 @@ void main() {
         final now = DateTime(2026, 11, 18, 15);
         final client = _FakeWifiClient(status: connected)..internet = false;
         final cubit = WifiCubit(
+          log: silentLog,
           repository: _repo(client),
           retryDelays: const [],
           clock: () => now,
@@ -1695,7 +1731,11 @@ void main() {
         '(#1860)', () async {
       final now = DateTime(2026, 11, 18, 15);
       final client = _FakeWifiClient(status: connected)..internet = false;
-      final cubit = WifiCubit(repository: _repo(client), clock: () => now);
+      final cubit = WifiCubit(
+        log: silentLog,
+        repository: _repo(client),
+        clock: () => now,
+      );
       addTearDown(cubit.close);
       await cubit.load();
       await cubit.checkConnectivity();
@@ -1723,7 +1763,7 @@ void main() {
           autoConnect: {'The Studio': true},
         ),
       );
-      final cubit = WifiCubit(repository: _repo(client));
+      final cubit = WifiCubit(log: silentLog, repository: _repo(client));
       addTearDown(cubit.close);
       await cubit.load();
 
@@ -1746,7 +1786,7 @@ void main() {
             ),
           ],
         );
-        final cubit = WifiCubit(repository: _repo(client));
+        final cubit = WifiCubit(log: silentLog, repository: _repo(client));
         addTearDown(cubit.close);
         await cubit.load();
         await cubit.scan();
@@ -1769,7 +1809,7 @@ void main() {
           ),
         ],
       );
-      final cubit = WifiCubit(repository: _repo(client));
+      final cubit = WifiCubit(log: silentLog, repository: _repo(client));
       addTearDown(cubit.close);
       await cubit.load();
       await cubit.scan();

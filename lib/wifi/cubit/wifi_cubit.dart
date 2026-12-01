@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
-import 'package:segno/logging/app_log.dart';
+import 'package:segno/logging/log_sink.dart';
 import 'package:wifi_repository/wifi_repository.dart';
 
 part 'wifi_state.dart';
@@ -15,6 +15,7 @@ part 'wifi_state.dart';
 /// settings do: the connection state live from the helper's monitor, a quiet
 /// scan every [scanInterval], and the internet every [connectivityInterval].
 class WifiCubit({
+  required final LogSink _log,
   required final WifiRepository _repository,
   final List<Duration> _retryDelays = const [
     Duration(seconds: 2),
@@ -130,13 +131,13 @@ class WifiCubit({
         _monitorFailures = 0;
         _changed();
       },
-      onError: (Object error) => AppLog.warn('wifi: monitor: $error'),
+      onError: (Object error) => _log.warn('wifi: monitor: $error'),
       onDone: () {
         _changes = null;
         if (isClosed) return;
         final wait = monitorRestart * (1 << _monitorFailures.clamp(0, 4));
         _monitorFailures++;
-        AppLog.warn('wifi: monitor ended; starting it again in $wait');
+        _log.warn('wifi: monitor ended; starting it again in $wait');
         _monitorRestart = Timer(
           wait > monitorRestartMax ? monitorRestartMax : wait,
           () {
@@ -199,7 +200,7 @@ class WifiCubit({
     final error = change.nextState.errorMessage;
     if (error != null && error != change.currentState.errorMessage) {
       // The helper's own words, for the bench; the page shows its own.
-      AppLog.warn('wifi: $error');
+      _log.warn('wifi: $error');
     }
     if (change.currentState.status != change.nextState.status) _statusEpoch++;
     // The link the last check was about is gone or going (#1860): the

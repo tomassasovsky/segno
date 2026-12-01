@@ -4,7 +4,7 @@ import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:operation_guards/operation_guards.dart';
-import 'package:segno/logging/app_log.dart';
+import 'package:segno/logging/log_sink.dart';
 
 part 'audio_warm_up_state.dart';
 
@@ -32,6 +32,7 @@ part 'audio_warm_up_state.dart';
 /// device defers it to the next tick.
 class AudioWarmUpCubit({
   required final LooperRepository _looper,
+  required final LogSink _log,
   required final GuardRegistry _guards,
   final Future<void> Function()? _ready,
   final Stream<void>? _ticker,
@@ -156,7 +157,7 @@ class AudioWarmUpCubit({
       _logDeferred('a start fence');
       return;
     }
-    AppLog.info(
+    _log.info(
       'audio warm-up: ${settled ? 'settled' : 'cap reached'} after '
       '$_ticks ticks; switch to rate=${target.sampleRate} '
       'buffer=${target.bufferFrames}: ${outcome.status.name} '
@@ -169,7 +170,7 @@ class AudioWarmUpCubit({
   void _logDeferred(String by) {
     if (_deferred) return;
     _deferred = true;
-    AppLog.info('audio warm-up: switch deferred by $by');
+    _log.info('audio warm-up: switch deferred by $by');
   }
 
   void _restart() {

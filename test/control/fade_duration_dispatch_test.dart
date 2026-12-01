@@ -27,6 +27,7 @@ import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/test_log.dart';
 
 /// Records the duration Control asks the engine to fade with.
 class _Engine extends FakeAudioEngine {
@@ -105,6 +106,7 @@ class _Rig {
         .encode();
     settings = SettingsRepository(store: store);
     fade = FadeSettings(
+      log: silentLog,
       repository: looper,
       settings: settings,
       blocked: () => false,
@@ -124,6 +126,7 @@ class _Rig {
     );
     persistence = FxChainPersistence(looper: looper);
     cubit = ControlCubit(
+      log: silentLog,
       looper: looper,
       pedal: pedal,
       settings: settings,

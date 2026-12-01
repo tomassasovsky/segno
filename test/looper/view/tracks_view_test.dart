@@ -55,6 +55,7 @@ import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/test_log.dart';
 
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
     implements LooperBloc;
@@ -235,6 +236,7 @@ void main() {
     addTearDown(() => unawaited(mixSettings.close()));
     final ownedFade = testFadeSettings();
     control = ControlCubit(
+      log: silentLog,
       fxPersistence: fxPersistence,
       looper: repository,
       mixSettings: mixSettings,

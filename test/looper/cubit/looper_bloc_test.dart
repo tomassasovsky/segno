@@ -13,6 +13,7 @@ import 'package:segno/looper/model/record_timing.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/test_log.dart';
 
 class _MockLooperRepository extends Mock implements LooperRepository;
 
@@ -649,6 +650,7 @@ void main() {
   LooperBloc buildBlocWithSettings() {
     trackSettings = SettingsRepository(store: FakeKeyValueStore());
     final playback = PlaybackSettings(
+      log: silentLog,
       repository: repository,
       settings: trackSettings,
     );

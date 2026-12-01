@@ -10,10 +10,12 @@ import 'package:segno/appliance/power_off/power_gate.dart';
 import 'package:segno/theme/theme.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/test_log.dart';
 
 const _named = PowerSnapshot(currentSessionName: 'friday-set');
 
 PowerCubit _cubit({List<String>? log}) => PowerCubit(
+  log: silentLog,
   stopTransport: () {},
   flush: ({required retry}) {},
   storage: PowerStorage(),

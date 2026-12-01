@@ -9,6 +9,8 @@ import 'package:readout_repository/readout_repository.dart';
 import 'package:screen_link_client/screen_link_client.dart';
 import 'package:segno/visualizer/application/waveform_display_controller.dart';
 
+import '../../helpers/test_log.dart';
+
 class _Looper extends Mock implements LooperRepository;
 
 class _Window implements MainScreenLink {
@@ -108,6 +110,7 @@ void main() {
   });
 
   WaveformDisplayController build() => WaveformDisplayController(
+    log: silentLog,
     repository: repository,
     window: ReadoutRepository(link: window),
     context: _context(0),

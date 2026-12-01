@@ -9,6 +9,7 @@ import 'package:segno/looper/model/owned_setting.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/fake_audio_engine.dart';
+import '../../helpers/test_log.dart';
 
 class _Store extends FakeKeyValueStore {
   bool throwAfterWrite = false;
@@ -62,6 +63,7 @@ void main() {
         ticker: const Stream.empty(),
       );
       owner = FadeSettings(
+        log: silentLog,
         repository: repository,
         settings: SettingsRepository(store: store),
         blocked: () => blocked,
@@ -270,6 +272,7 @@ void main() {
         await owner.close();
         store.values[key] = '{"defaultMs":8000,"overrides":{}}';
         owner = FadeSettings(
+          log: silentLog,
           repository: repository,
           settings: SettingsRepository(store: store),
           blocked: () => false,
@@ -419,6 +422,7 @@ void main() {
         () async {
           await owner.close();
           owner = FadeSettings(
+            log: silentLog,
             repository: repository,
             settings: SettingsRepository(store: store),
             blocked: () => false,
@@ -441,6 +445,7 @@ void main() {
         await owner.close();
         store.values[key] = '{"defaultMs":500.5,"overrides":{}}';
         owner = FadeSettings(
+          log: silentLog,
           repository: repository,
           settings: SettingsRepository(store: store),
           blocked: () => false,
