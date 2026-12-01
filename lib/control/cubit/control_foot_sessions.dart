@@ -45,7 +45,7 @@ extension _FootSessionsControl on ControlCubit {
         ),
       ),
     );
-    _refreshSessions();
+    _sessions?.refreshSessions();
   }
 
   void _leaveSessions() => setMode(_sessionsReturn);
@@ -151,7 +151,7 @@ extension _FootSessionsControl on ControlCubit {
 
   /// Starts a new session and closes the face.
   void _newLoopFromFace() {
-    _startNewLoop();
+    _sessions?.newLoop();
     _leaveSessions();
   }
 
@@ -172,7 +172,7 @@ extension _FootSessionsControl on ControlCubit {
         ),
       ),
     );
-    _openSession(id);
+    _sessions?.open(id);
   }
 
   /// Starts the left-to-right fill of [button]'s LEDs for its pending Hold
@@ -242,7 +242,7 @@ extension _FootSessionsControl on ControlCubit {
         final session = pedal.session;
         if (session != null) _previewSession(session.id);
       case FootSessionsRole.save:
-        _saveSession();
+        _sessions?.save();
         _leaveSessions();
       case FootSessionsRole.previousPage:
         _turnSessionsPage(-1);

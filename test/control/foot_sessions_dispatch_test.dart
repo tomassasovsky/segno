@@ -10,6 +10,7 @@ import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/application/owned_value_port.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
+import 'package:segno/app/session_control_link.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_sessions.dart';
 import 'package:segno/looper/application/fade_settings.dart';
@@ -61,11 +62,14 @@ class _Rig {
         fade: fade,
       ),
       takeLocked: () => locked,
-      startNewLoop: () => asked.add('new session'),
-      saveSession: () => asked.add('save'),
-      openSession: (id) => asked.add('open $id'),
-      refreshSessions: () => asked.add('refresh'),
       tunerSettings: TunerSettings(settings: settings),
+      sessions: SessionControlLink()
+        ..followSession(
+          newLoop: () => asked.add('new session'),
+          save: () => asked.add('save'),
+          open: (id) => asked.add('open $id'),
+          refresh: () => asked.add('refresh'),
+        ),
     );
     link.hello();
   }

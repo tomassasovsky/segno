@@ -13,6 +13,7 @@ import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/application/owned_value_port.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
+import 'package:segno/app/session_control_link.dart';
 import 'package:segno/app/settings_mix_persistence.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/control/control.dart';
@@ -65,6 +66,7 @@ void main() {
       final fxPersistence = FxChainPersistence(looper: repository);
       final mixSettings = testMixSettings(repository, settings: settings);
       final mixPersistence = SettingsMixPersistence(settings);
+      final sessionControls = SessionControlLink();
       final tempo = TempoSettings(repository: repository, settings: settings);
       await tempo.load();
       addTearDown(() => unawaited(tempo.close()));
@@ -197,6 +199,7 @@ void main() {
                       fade: ownedFade,
                     ),
                     tunerSettings: TunerSettings(settings: settings),
+                    sessions: sessionControls,
                   );
                 },
               ),
@@ -227,13 +230,7 @@ void main() {
                     record: recordOptions,
                     timing: timing,
                   ),
-                  currentPedalBindings: () =>
-                      context.read<ControlCubit>().state.bindings.encode(),
-                  onPedalBindings: (encoded) => context
-                      .read<ControlCubit>()
-                      .applySessionBindings(PedalBindingSet.decode(encoded)),
-                  releaseHeldBindings: () =>
-                      context.read<ControlCubit>().releaseAllMomentary(),
+                  controls: sessionControls,
                 ),
               ),
               BlocProvider<PedalCubit>.value(value: pedal),

@@ -12,6 +12,7 @@ import 'package:operation_guards/operation_guards.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
+import 'package:segno/app/session_control_link.dart';
 import 'package:segno/app/settings_mix_persistence.dart';
 import 'package:segno/backing/application/session_backing.dart';
 import 'package:segno/looper/application/fade_settings.dart';
@@ -2057,9 +2058,12 @@ void main() {
         performance: performance,
         mixSettings: mixSettings,
         mixPersistence: mixPersistence,
-        currentPedalBindings: () => 'remap',
-        onPedalBindings: onPedalBindings,
-        releaseHeldBindings: () => events.add('release'),
+        controls: SessionControlLink()
+          ..inForce = 'remap'
+          ..followControl(
+            bindings: onPedalBindings,
+            release: () => events.add('release'),
+          ),
       );
 
       test('applies the empty rig with the live settings, then saves it as '
@@ -2533,19 +2537,20 @@ void main() {
           performance: performance,
           mixSettings: mixSettings,
           mixPersistence: mixPersistence,
-          // A remap is only installed back when there is one; the save stub
-          // takes none.
-          currentPedalBindings: onPedalBindings == null
-              ? () => ''
-              : () => 'remap',
-          onPedalBindings: onPedalBindings ?? (_) {},
-          releaseHeldBindings: () => events.add('release'),
           renameTracks:
               renameTracks ??
               (names) async {
                 events.add('rename');
                 renamed.add(names);
               },
+          // A remap is only installed back when there is one; the save stub
+          // takes none.
+          controls: SessionControlLink()
+            ..inForce = onPedalBindings == null ? '' : 'remap'
+            ..followControl(
+              bindings: onPedalBindings ?? (_) {},
+              release: () => events.add('release'),
+            ),
         );
 
         test('puts its chains on its tracks, drops their lane chains, keeps '
@@ -3681,8 +3686,11 @@ void main() {
           performance: performance,
           mixSettings: mixSettings,
           mixPersistence: mixPersistence,
-          onPedalBindings: (_) => order.add('onPedalBindings'),
-          releaseHeldBindings: () => order.add('releaseHeldBindings'),
+          controls: SessionControlLink()
+            ..followControl(
+              bindings: (_) => order.add('onPedalBindings'),
+              release: () => order.add('releaseHeldBindings'),
+            ),
         );
         addTearDown(cubit.close);
 
@@ -3735,7 +3743,8 @@ void main() {
           performance: performance,
           mixSettings: mixSettings,
           mixPersistence: mixPersistence,
-          onPedalBindings: (_) => committed = true,
+          controls: SessionControlLink()
+            ..followControl(bindings: (_) => committed = true, release: () {}),
         );
         addTearDown(cubit.close);
 
@@ -3773,7 +3782,7 @@ void main() {
         performance: performance,
         mixSettings: mixSettings,
         mixPersistence: mixPersistence,
-        currentPedalBindings: () => 'the-remap-in-force',
+        controls: SessionControlLink()..inForce = 'the-remap-in-force',
       );
       addTearDown(cubit.close);
 
