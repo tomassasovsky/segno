@@ -57,6 +57,11 @@ void main() {
           ..._event(type: _evKey, code: _keyPower, value: 0),
           ..._event(type: _evKey, code: 30, value: 1),
           ..._event(type: 0, code: 0, value: 0),
+          // A second, separate press as a sentinel: the reader sends in
+          // order, so once it has arrived every event before it has been
+          // read, and a counted repeat, release or other key would show as a
+          // third press. No fixed wait.
+          ..._event(type: _evKey, code: _keyPower, value: 1),
         ]);
       final warnings = <String>[];
       final source = EvdevPowerKeySource(
@@ -67,13 +72,15 @@ void main() {
       addTearDown(source.close);
       final presses = <void>[];
       source.presses.listen(presses.add);
-      await _until(() => presses.isNotEmpty && warnings.isNotEmpty);
+      await _until(() => presses.length >= 2 && warnings.isNotEmpty);
       // A file is not an input device, so the grab fails and is said.
       expect(warnings, [
         'power-key: EVIOCGRAB failed; listening without exclusive grab',
       ]);
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-      expect(presses, hasLength(1));
+      // Anything the reader sent behind the sentinel is delivered by now.
+      await pumpEventQueue();
+      // The first press and the sentinel; nothing between them counted.
+      expect(presses, hasLength(2));
     });
 
     test('says a node it cannot open', () async {
