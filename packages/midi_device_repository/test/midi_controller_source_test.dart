@@ -15,6 +15,11 @@ void main() {
     late FakeMidiBindings bindings;
     late MidiControllerSource source;
 
+    /// Delivers a message through the native callback of the port open now,
+    /// as the operating system's MIDI thread does.
+    void deliver(int status, int data1, int data2, {int tsUs = 0}) =>
+        bindings.lastOpenedCallback!(status, data1, data2, tsUs);
+
     MidiControllerSource build({
       List<MidiInputPort> devices = const [],
       int openResult = 0,
@@ -56,7 +61,7 @@ void main() {
         final received = <RawControllerInput>[];
         final sub = source.inputs.listen(received.add);
 
-        source.pushForTest(_cc, 80, 127);
+        deliver(_cc, 80, 127);
         await pumpEventQueue();
 
         expect(received, const [
@@ -75,7 +80,7 @@ void main() {
         final received = <RawControllerInput>[];
         final sub = source.inputs.listen(received.add);
 
-        source.pushForTest(_noteOn, 60, 100);
+        deliver(_noteOn, 60, 100);
         await pumpEventQueue();
 
         expect(received, const [
@@ -93,7 +98,7 @@ void main() {
         final received = <RawControllerInput>[];
         final sub = source.inputs.listen(received.add);
 
-        source.pushForTest(_noteOn, 60, 0);
+        deliver(_noteOn, 60, 0);
         await pumpEventQueue();
 
         expect(received.single.value, 0);
@@ -106,7 +111,7 @@ void main() {
         final received = <RawControllerInput>[];
         final sub = source.inputs.listen(received.add);
 
-        source.pushForTest(_noteOff, 60, 64);
+        deliver(_noteOff, 60, 64);
         await pumpEventQueue();
 
         expect(received.single.value, 0);
@@ -120,7 +125,7 @@ void main() {
 
         // CC on channel 9 (0xB9). The channel rides along so a learned
         // controller binding can scope itself to it...
-        source.pushForTest(0xB9, 80, 127);
+        deliver(0xB9, 80, 127);
         await pumpEventQueue();
 
         expect(received.single.id, 80);
@@ -138,7 +143,7 @@ void main() {
         final received = <RawControllerInput>[];
         final sub = source.inputs.listen(received.add);
 
-        source.pushForTest(_noteOn, 60, 100);
+        deliver(_noteOn, 60, 100);
         await pumpEventQueue();
 
         expect(received.single.midiChannel, 0);
@@ -148,22 +153,16 @@ void main() {
       test('drops SysEx / real-time / aftertouch / pitch bend', () async {
         build();
         final received = <RawControllerInput>[];
-        final activity = <RawControllerInput>[];
-        final inputSub = source.inputs.listen(received.add);
-        final activitySub = source.inputs.listen(activity.add);
-
-        source
-          ..pushForTest(0xF0, 0, 0) // SysEx start
-          ..pushForTest(0xF8, 0, 0) // timing clock
-          ..pushForTest(0xFE, 0, 0) // active sensing
-          ..pushForTest(0xA0, 60, 10) // polyphonic aftertouch
-          ..pushForTest(0xE0, 0, 64); // pitch bend
+        final sub = source.inputs.listen(received.add);
+        deliver(0xF0, 0, 0); // SysEx start
+        deliver(0xF8, 0, 0); // timing clock
+        deliver(0xFE, 0, 0); // active sensing
+        deliver(0xA0, 60, 10); // polyphonic aftertouch
+        deliver(0xE0, 0, 64); // pitch bend
         await pumpEventQueue();
 
         expect(received, isEmpty);
-        expect(activity, isEmpty);
-        await inputSub.cancel();
-        await activitySub.cancel();
+        await sub.cancel();
       });
     });
 
@@ -171,10 +170,9 @@ void main() {
       build();
       final received = <MidiInputMessage>[];
       final sub = source.messages.listen(received.add);
-      source
-        ..pushForTest(_noteOn, 60, 127, tsUs: 1000000)
-        ..pushForTest(_noteOff, 60, 0, tsUs: 1101000)
-        ..pushForTest(0xCF, 8, 0);
+      deliver(_noteOn, 60, 127, tsUs: 1000000);
+      deliver(_noteOff, 60, 0, tsUs: 1101000);
+      deliver(0xCF, 8, 0);
       await pumpEventQueue();
       expect(received.map((m) => m.input.value), [127, 0, 127]);
       expect(received.take(2).map((m) => m.timestampMicros), [
@@ -196,9 +194,8 @@ void main() {
         final received = <MidiInputMessage>[];
         final sub = source.messages.listen(received.add);
         oldCallback(0x90, 60, 127, 1);
-        source
-          ..open('other-device')
-          ..pushForTest(0x90, 62, 127);
+        source.open('other-device');
+        deliver(0x90, 62, 127);
         await pumpEventQueue();
         expect(received.map((m) => m.input.id), [62]);
         expect(received.single.session.device, 'other-device');
@@ -283,19 +280,6 @@ void main() {
 
         bindings.lastOpenedCallback!(_cc, 80, 127, 1);
         await source.dispose();
-        await pumpEventQueue();
-
-        expect(received, isEmpty);
-        await sub.cancel();
-      });
-
-      test('a push after dispose is a safe no-op', () async {
-        build();
-        final received = <RawControllerInput>[];
-        final sub = source.inputs.listen(received.add);
-        await source.dispose();
-
-        source.pushForTest(_cc, 80, 127);
         await pumpEventQueue();
 
         expect(received, isEmpty);

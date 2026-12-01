@@ -73,10 +73,6 @@ class FakeMidiCapture implements MidiControllerSource {
   }
 
   @override
-  void pushForTest(int status, int data1, int data2, {int tsUs = 0}) =>
-      throw UnimplementedError('use send');
-
-  @override
   bool get isDisposed => _disposed;
 
   @override
