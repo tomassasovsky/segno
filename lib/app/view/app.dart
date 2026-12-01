@@ -543,7 +543,6 @@ class _AppState extends State<App> {
       providers: [
         RepositoryProvider.value(value: widget.repository),
         RepositoryProvider.value(value: _runtime.timing),
-        RepositoryProvider.value(value: _runtime.fade),
         RepositoryProvider.value(value: _runtime.tuner),
         RepositoryProvider.value(value: _runtime.record),
         RepositoryProvider.value(value: widget.controllerRepository),
@@ -552,12 +551,6 @@ class _AppState extends State<App> {
         RepositoryProvider.value(value: _runtime.mix),
         RepositoryProvider.value(value: _runtime.fxPersistence),
         RepositoryProvider.value(value: _runtime.tempo),
-        RepositoryProvider.value(value: _runtime.playback),
-        RepositoryProvider.value(value: _runtime.backingSettings),
-        RepositoryProvider.value(value: _runtime.backingPlayer),
-        RepositoryProvider<MixSettingsPersistence>.value(
-          value: _runtime.mixPersistence,
-        ),
         RepositoryProvider.value(value: widget.sessionRepository),
         RepositoryProvider.value(value: widget.performanceRepository),
         RepositoryProvider.value(value: _pedal),

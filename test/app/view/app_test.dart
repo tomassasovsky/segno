@@ -39,12 +39,10 @@ import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/library/cubit/library_cubit.dart';
 import 'package:segno/logging/app_log.dart';
-import 'package:segno/looper/application/playback_settings.dart';
 import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/looper/looper.dart';
-import 'package:segno/looper/model/audio_tempo.dart';
 import 'package:segno/looper/model/owned_setting.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/performance/cubit/recording_destination_cubit.dart';
@@ -2332,9 +2330,11 @@ void main() {
           final tempo = tester
               .element(find.byType(TracksView))
               .read<TempoSettings>();
+          // The playback owners are the App's own; their view forwards
+          // to them.
           final playback = tester
               .element(find.byType(TracksView))
-              .read<PlaybackSettings>();
+              .read<PlaybackOptionsCubit>();
           final record = tester
               .element(find.byType(TracksView))
               .read<RecordSettings>();
@@ -2354,10 +2354,7 @@ void main() {
               AppNoticeId.recordStartSettings,
               tempo.recordStartOwner,
             ),
-            OwnedSetting.oneShot => (
-              AppNoticeId.oneShotSettings,
-              playback.oneShotOwner,
-            ),
+            OwnedSetting.oneShot => (AppNoticeId.oneShotSettings, null),
             OwnedSetting.recordLength => (
               AppNoticeId.recordLengthSettings,
               record.owner,
@@ -2366,14 +2363,8 @@ void main() {
               AppNoticeId.recordTimingSettings,
               timing.owner,
             ),
-            OwnedSetting.followTempo => (
-              AppNoticeId.followTempoSettings,
-              playback.followTempoOwner,
-            ),
-            OwnedSetting.pitchMode => (
-              AppNoticeId.pitchModeSettings,
-              playback.pitchModeOwner,
-            ),
+            OwnedSetting.followTempo => (AppNoticeId.followTempoSettings, null),
+            OwnedSetting.pitchMode => (AppNoticeId.pitchModeSettings, null),
             OwnedSetting.decay ||
             OwnedSetting.fade ||
             OwnedSetting.backingMix ||
@@ -2398,22 +2389,19 @@ void main() {
             OwnedSetting.recordStart => tempo.recordStartControl.setCountInBars(
               2,
             ),
-            OwnedSetting.oneShot => playback.oneShotControl.setTrackOneShot(
+            OwnedSetting.oneShot => playback.setTrackOneShot(
               channel: 2,
               oneShot: true,
             ),
             OwnedSetting.recordLength => record.setDefaultLengthBars(4),
             OwnedSetting.recordTiming => timing.setTiming(RecordTiming.quarter),
-            OwnedSetting.followTempo => playback.followTempoOwner.update(
-              (live) => live.withValue(const AudioTempoAddress.track(2), false),
-              address: const AudioTempoAddress.track(2),
+            OwnedSetting.followTempo => playback.setFollowTempo(
+              follow: false,
+              channel: 2,
             ),
-            OwnedSetting.pitchMode => playback.pitchModeOwner.update(
-              (live) => live.withValue(
-                const AudioTempoAddress.track(2),
-                PitchMode.followsSpeed,
-              ),
-              address: const AudioTempoAddress.track(2),
+            OwnedSetting.pitchMode => playback.setPitchMode(
+              mode: PitchMode.followsSpeed,
+              channel: 2,
             ),
             OwnedSetting.decay ||
             OwnedSetting.fade ||
@@ -2434,7 +2422,8 @@ void main() {
           repository.startEngine(const EngineConfig());
           await tester.pump(const Duration(milliseconds: 50));
           await tester.pumpAndSettle();
-          expect(owner.ready, isTrue);
+          // A playback owner's readiness shows as its notice clearing.
+          if (owner != null) expect(owner.ready, isTrue);
           expect(noticeUp(tester, toast), isFalse);
           await tester.pumpWidget(const SizedBox.shrink());
           await tester.pump(const Duration(milliseconds: 600));
