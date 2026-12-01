@@ -100,9 +100,16 @@ Future<void> runSegno(
     await runReadoutScreen(
       // The readout's end of the screen link.
       readout: ReadoutScreenRepository(link: ReadoutScreenLink()),
-      console: ConsoleServicesRepository(
+      console: consoleServicesFor(
+        SegnoScreen.readout,
         captureRequests: captureRequests,
         saveCapture: saveScreenCapture,
+        openPowerKey: () => openPowerKeySource(
+          appliance: appliance,
+          warn: AppLog.warn,
+          error: AppLog.error,
+        ),
+        notify: () => systemdNotifyFromEnvironment(Platform.environment),
       ),
     );
     return;
@@ -306,15 +313,16 @@ Future<void> runSegno(
   // The console's services on the main screen: the rear power button, read
   // here only, and systemd's notifications (segno.service is Type=notify)
   // besides the captures.
-  final console = ConsoleServicesRepository(
+  final console = consoleServicesFor(
+    SegnoScreen.main,
     captureRequests: captureRequests,
     saveCapture: saveScreenCapture,
-    powerKey: openPowerKeySource(
+    openPowerKey: () => openPowerKeySource(
       appliance: appliance,
       warn: AppLog.warn,
       error: AppLog.error,
     ),
-    notify: systemdNotifyFromEnvironment(Platform.environment),
+    notify: () => systemdNotifyFromEnvironment(Platform.environment),
   );
   await bootstrap(
     () => ScreenCapture(
@@ -379,6 +387,30 @@ Future<void> runSegno(
     );
   }
 }
+
+/// The console's services [screen] gets: both screens' captures, and for the
+/// main screen alone the rear power button, which [openPowerKey] opens, and
+/// systemd's notifier, which [notify] gives. The readout is a second engine
+/// in this process; the power button and the service's readiness are the
+/// main screen's.
+ConsoleServicesRepository consoleServicesFor(
+  SegnoScreen screen, {
+  required Stream<void> captureRequests,
+  required SaveScreenCapture saveCapture,
+  required PowerKeySource? Function() openPowerKey,
+  required SystemdNotify? Function() notify,
+}) => switch (screen) {
+  SegnoScreen.readout => ConsoleServicesRepository(
+    captureRequests: captureRequests,
+    saveCapture: saveCapture,
+  ),
+  SegnoScreen.main => ConsoleServicesRepository(
+    captureRequests: captureRequests,
+    saveCapture: saveCapture,
+    powerKey: openPowerKey(),
+    notify: notify(),
+  ),
+};
 
 /// This machine's CPU load: `/proc/stat` and `/proc/uptime` under [proc]
 /// where the kernel has them, [CpuLoadRepository.unsupported] where it does

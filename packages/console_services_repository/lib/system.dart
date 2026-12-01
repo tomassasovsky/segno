@@ -7,8 +7,9 @@
 /// client factory.
 library;
 
-export 'package:power_key_client/power_key_client.dart' show openPowerKeySource;
+export 'package:power_key_client/power_key_client.dart'
+    show PowerKeySource, openPowerKeySource;
 export 'package:screen_capture_client/screen_capture_client.dart'
     show saveScreenCapture, screenCaptureRequests;
 export 'package:systemd_notify_client/systemd_notify_client.dart'
-    show systemdNotifyFromEnvironment;
+    show SystemdNotify, systemdNotifyFromEnvironment;
