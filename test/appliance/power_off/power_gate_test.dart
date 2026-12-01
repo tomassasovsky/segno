@@ -5,6 +5,8 @@ import 'package:segno/backing/model/backing_state.dart';
 import 'package:segno/performance/cubit/performance_recorder_cubit.dart';
 import 'package:segno/session/cubit/session_cubit.dart';
 
+import 'package:segno_engine/segno_engine.dart' show TrackState;
+
 void main() {
   group('powerRefusal', () {
     test('a take in flight refuses', () {

@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:looper_repository/looper_repository.dart' show TrackState;
 import 'package:segno/looper/view/looper_meter_state.dart';
 import 'package:segno/theme/looper_theme.dart' show LooperMeterState;
+import 'package:segno_engine/segno_engine.dart' show TrackState;
 
 void main() {
   group('looperMeterStateOf', () {

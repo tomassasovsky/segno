@@ -15,7 +15,11 @@ void main() {
     setUp(() {
       engine = FakeSessionEngine()
         ..seedTrack(0, Float32List.fromList([1, 1, 1, 1]));
-      repository = SessionRepository(engine: engine, guards: GuardRegistry());
+      repository = SessionRepository(
+        engine: engine,
+        guards: GuardRegistry(),
+        syncDirectory: (_) {},
+      );
     });
 
     String fingerprint({
@@ -96,6 +100,7 @@ void main() {
       final repository = SessionRepository(
         engine: engine,
         guards: GuardRegistry(),
+        syncDirectory: (_) {},
       );
 
       final live = repository.liveSession(

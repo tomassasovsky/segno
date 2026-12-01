@@ -46,6 +46,7 @@ void main() {
         : null;
     final guards = GuardRegistry();
     final performance = PerformanceRepository(
+      storageIo: NativeStorageIo.new,
       guards: guards,
       engine: FakeAudioEngine(),
       exportsRoot: () async => '.',

@@ -9,6 +9,9 @@ import 'package:segno/looper/model/record_length.dart';
 import 'package:segno/looper/model/record_start.dart';
 import 'package:segno/looper/model/record_timing.dart';
 
+import 'package:segno_engine/segno_engine.dart'
+    show ClickMode, GridDivision, LooperMode, RecordTiming;
+
 class _Looper extends Mock implements LooperRepository;
 
 void main() {

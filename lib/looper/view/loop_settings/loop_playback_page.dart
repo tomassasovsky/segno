@@ -14,6 +14,8 @@ import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/looper/view/loop_settings/loop_track_names.dart';
 import 'package:segno/theme/theme.dart';
 
+import 'package:segno_engine/segno_engine.dart' show PitchMode;
+
 /// The Playback tab (#1659): everything a recorded loop does as it repeats.
 ///
 /// The track selector, then for its scope: Loop/Once, the overdub decay

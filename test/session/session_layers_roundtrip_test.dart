@@ -17,7 +17,8 @@ import 'package:segno/looper/model/record_length.dart';
 import 'package:segno/looper/model/record_start.dart';
 import 'package:segno/looper/model/record_timing.dart';
 import 'package:segno/session/session_mapping.dart';
-import 'package:segno_engine/segno_engine.dart' show PumpedNativeEngine;
+import 'package:segno_engine/segno_engine.dart'
+    show EngineResult, PumpedNativeEngine;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
@@ -64,7 +65,11 @@ void main() {
     expect(looper.record(), EngineResult.notReady);
     engine.pump(frames: 0);
     expect(await looper.settleMixSettings(), EngineResult.ok);
-    session = SessionRepository(guards: GuardRegistry(), engine: engine);
+    session = SessionRepository(
+      guards: GuardRegistry(),
+      engine: engine,
+      syncDirectory: (_) {},
+    );
     tempDir = Directory.systemTemp.createTempSync('segno_layers_session');
     pumpDriver = Timer.periodic(poll, (_) => engine.pump(frames: 0));
   });

@@ -16,7 +16,7 @@ import 'package:segno/looper/model/record_start.dart';
 import 'package:segno/looper/model/record_timing.dart';
 import 'package:segno/session/session_mapping.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show FxFingerprint, PumpedNativeEngine;
+    show EngineResult, FxFingerprint, PumpedNativeEngine;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
@@ -47,7 +47,11 @@ void main() {
     expect(looper.record(), EngineResult.notReady);
     engine.pump(frames: 0);
     expect(await looper.settleMixSettings(), EngineResult.ok);
-    session = SessionRepository(guards: GuardRegistry(), engine: engine);
+    session = SessionRepository(
+      guards: GuardRegistry(),
+      engine: engine,
+      syncDirectory: (_) {},
+    );
     tempDir = Directory.systemTemp.createTempSync('segno_fx_session');
     // The pump engine only advances (and drains ring commands) when pumped;
     // a background driver lets the repositories' async clear/settle waits make

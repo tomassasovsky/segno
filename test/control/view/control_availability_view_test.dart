@@ -24,6 +24,7 @@ import 'package:segno/looper/model/record_options.dart';
 import 'package:segno/looper/model/record_options_view_state.dart';
 import 'package:segno/looper/model/record_timing.dart';
 import 'package:segno/looper/model/tempo_state.dart';
+import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
@@ -71,6 +72,7 @@ void main() {
     final mix = testMixSettings(looper, settings: settings);
     pedal = PedalRepository(NoopPedalLink());
     performance = PerformanceRepository(
+      storageIo: NativeStorageIo.new,
       guards: GuardRegistry(),
       engine: FakeAudioEngine(),
       exportsRoot: () async => '.',

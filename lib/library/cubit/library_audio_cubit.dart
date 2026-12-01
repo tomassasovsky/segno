@@ -9,6 +9,8 @@ import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/library/application/audio_export.dart';
 import 'package:segno/library/model/library_listen_refusal.dart';
 import 'package:segno/performance/application/daw_project_export.dart';
+import 'package:segno_engine/segno_engine.dart'
+    show AuditionStart, EngineResult, kAuditionMaxSeconds;
 import 'package:session_repository/session_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
 

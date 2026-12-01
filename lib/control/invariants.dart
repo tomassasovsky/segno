@@ -36,6 +36,8 @@ import 'package:segno/control/binding/pedal_button_legend.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 
+import 'package:segno_engine/segno_engine.dart' show LooperMode, TrackState;
+
 /// Everything the spec predicates over: engine truth, the stored-intent
 /// overlay, and the projected wire frame.
 class ControlContext {

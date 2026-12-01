@@ -1,5 +1,5 @@
-import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/looper/model/record_timing.dart';
+import 'package:segno_engine/segno_engine.dart' show GridDivision, RecordTiming;
 
 /// Unavailable timing owner for tests of unrelated controls.
 class FakeRecordTimingControl implements RecordTimingControl {

@@ -3,6 +3,8 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 
+import 'package:segno_engine/segno_engine.dart' show LengthEdit;
+
 /// The accepted Multiply / Divide action vocabulary, shared by display and
 /// dispatch (#1168, pen section 16).
 enum FootLengthAction {

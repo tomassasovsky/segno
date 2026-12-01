@@ -4,6 +4,9 @@ import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 
+import 'package:segno_engine/segno_engine.dart'
+    show FadeImage, LooperMode, TrackState;
+
 LooperState _stateWith(
   List<Track> tracks, {
   int masterLengthFrames = 48000,

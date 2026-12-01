@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/control/binding/pedal_button_legend.dart';
@@ -20,6 +19,7 @@ import 'package:segno/looper/view/performance_pedal.dart';
 import 'package:segno/performance/cubit/performance_recorder_cubit.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/theme/theme.dart';
+import 'package:segno_engine/segno_engine.dart' show kMaxTracks;
 import 'package:session_repository/session_repository.dart';
 
 /// The Sessions face (#1910), drawn as the Mixer and Fade faces are: the ten

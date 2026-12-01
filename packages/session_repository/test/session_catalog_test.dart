@@ -26,6 +26,7 @@ void main() {
         engine: engine ?? FakeSessionEngine(),
         sessionsRoot: withRoot ? () async => root.path : null,
         now: () => clock,
+        syncDirectory: (_) {},
       );
 
   /// A chain envelope with [n] entries, the shape the manifest stores.
@@ -232,6 +233,7 @@ void main() {
         guards: GuardRegistry(),
         engine: FakeSessionEngine(),
         sessionsRoot: () async => '${root.path}/never-created',
+        syncDirectory: (_) {},
       );
       expect(await missing.listSessions(), isEmpty);
     });
@@ -257,6 +259,7 @@ void main() {
         guards: GuardRegistry(),
         engine: FakeSessionEngine(),
         sessionsRoot: () async => '${root.path}/never-created',
+        syncDirectory: (_) {},
       );
       expect(await missing.listFolders(), isEmpty);
     });

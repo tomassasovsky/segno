@@ -13,6 +13,7 @@ import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/view/foot_sessions_view.dart';
 import 'package:segno/performance/cubit/performance_recorder_cubit.dart';
 import 'package:segno/theme/theme.dart';
+import 'package:segno_engine/segno_engine.dart' show LooperMode, TrackState;
 import 'package:session_repository/session_repository.dart';
 
 import '../../helpers/helpers.dart';

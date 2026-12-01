@@ -1,9 +1,9 @@
 import 'dart:async';
 
 import 'package:bloc/bloc.dart';
-import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/looper/model/tempo_state.dart';
+import 'package:segno_engine/segno_engine.dart' show ClickMode, EngineResult;
 
 /// Presents the application-owned tempo, Click, and recording-start settings.
 class TempoCubit({required TempoSettings settings}) extends Cubit<TempoState> {

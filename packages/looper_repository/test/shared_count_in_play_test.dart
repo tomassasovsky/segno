@@ -6,7 +6,14 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show EngineSnapshot, PumpedNativeEngine, RecordImage;
+    show
+        EngineResult,
+        EngineSnapshot,
+        PendingLaunchAction,
+        PumpedNativeEngine,
+        RecordImage,
+        RecordStartEditKind,
+        TrackState;
 
 class _ImageCountingEngine extends PumpedNativeEngine {
   int imagesPrepared = 0;

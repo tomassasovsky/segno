@@ -1,8 +1,8 @@
 import 'package:equatable/equatable.dart';
-import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/looper/model/audio_tempo.dart';
 import 'package:segno/looper/model/one_shot.dart';
 import 'package:segno/looper/model/overdub_decay.dart';
+import 'package:segno_engine/segno_engine.dart' show PitchMode;
 
 /// Accepted global playback options and explicit track decay membership.
 class PlaybackOptions extends Equatable {

@@ -7,7 +7,13 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
-import 'package:segno_engine/segno_engine.dart' show PumpedNativeEngine;
+import 'package:segno_engine/segno_engine.dart'
+    show
+        EngineResult,
+        PitchMode,
+        PumpedNativeEngine,
+        TempoFollowState,
+        TempoSource;
 
 /// One 4/4 bar at 120 BPM at 8 kHz; 21333 frames at 90 BPM.
 const _rate = 8000;

@@ -8,7 +8,7 @@ import 'package:operation_guards/operation_guards.dart';
 import 'package:segno/control/binding/pedal_binding_set.dart';
 import 'package:segno/session/session_mapping.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show MockAudioEngine, PumpedNativeEngine;
+    show EngineResult, MockAudioEngine, PumpedNativeEngine;
 import 'package:session_repository/session_repository.dart';
 
 /// Real bundles written by every schema's own save path (#1196), opened and
@@ -56,6 +56,7 @@ void main() {
     final opened = await SessionRepository(
       guards: GuardRegistry(),
       engine: engine,
+      syncDirectory: (_) {},
     ).open(copyFixture('v7_master_full'));
     final rig = rigFromBundle(opened.bundle);
 
@@ -112,6 +113,7 @@ void main() {
       final opened = await SessionRepository(
         guards: GuardRegistry(),
         engine: engine,
+        syncDirectory: (_) {},
       ).open(copyFixture(name));
       final rig = rigFromBundle(opened.bundle);
       expect(MixSettingsSnapshot.fromRig(rig).isValid, isTrue);
@@ -156,6 +158,7 @@ void main() {
       final opened = await SessionRepository(
         guards: GuardRegistry(),
         engine: native,
+        syncDirectory: (_) {},
       ).open(copyFixture('v7_master_full'));
 
       await nativeLooper.applySession(
@@ -197,6 +200,7 @@ void main() {
       final opened = await SessionRepository(
         guards: GuardRegistry(),
         engine: native,
+        syncDirectory: (_) {},
       ).open(dir);
 
       await nativeLooper.applySession(
@@ -224,6 +228,7 @@ void main() {
         final opened = await SessionRepository(
           guards: GuardRegistry(),
           engine: native,
+          syncDirectory: (_) {},
         ).open(copyFixture(name));
 
         await nativeLooper.applySession(

@@ -6,6 +6,8 @@ import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/application/audio_tempo_families.dart';
 import 'package:segno/looper/application/settings_families.dart';
 import 'package:segno/looper/application/settings_owner.dart';
+import 'package:segno_engine/segno_engine.dart'
+    show ClickMode, EngineResult, kMaxOutputBuses;
 import 'package:settings_repository/settings_repository.dart';
 
 /// The outcome of [tryAutoStartEngine]: whether the engine came up, and the

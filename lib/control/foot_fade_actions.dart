@@ -1,6 +1,7 @@
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/control/model/foot_fade.dart';
 import 'package:segno/looper/application/fade_settings.dart';
+import 'package:segno_engine/segno_engine.dart' show EngineResult;
 import 'package:settings_repository/settings_repository.dart';
 
 /// Stateless Fade semantics over the envelope and duration owners.

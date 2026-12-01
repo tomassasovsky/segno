@@ -16,6 +16,7 @@ import 'package:segno_engine/segno_engine.dart'
         LaneSnapshot,
         LatencyState,
         NativeStorageIo,
+        PerfStopReason,
         PerfTarget,
         PerformanceRenderProgress,
         PerformanceRenderTrackStatus,

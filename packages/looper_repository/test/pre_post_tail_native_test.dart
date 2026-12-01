@@ -7,7 +7,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show LaneSource, PumpedNativeEngine;
+    show EngineResult, LaneSource, PumpedNativeEngine;
 
 /// A take's effect moved between Pre and Post on the native engine (#1741):
 /// at Post it runs live on the take's clean signal and rings out past Stop;

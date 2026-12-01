@@ -6,6 +6,8 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/app/monitor_mute.dart';
+import 'package:segno_engine/segno_engine.dart'
+    show EngineResult, kMaxChannels, kTrackEffectMax;
 import 'package:settings_repository/settings_repository.dart';
 
 /// Per-hardware-input live-monitor configuration.

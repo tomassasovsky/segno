@@ -4,8 +4,6 @@
 /// `{documents}/exports/<slug>/` bundle.
 library;
 
-export 'package:segno_engine/segno_engine.dart' show PerfStopReason;
-
 export 'src/models/arm_refusal.dart';
 export 'src/models/capture_summary.dart';
 export 'src/models/performance_chains.dart';

@@ -7,6 +7,8 @@ import 'package:segno/looper/bloc/looper_bloc.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/view/fx/fx_editor_parts.dart';
 
+import 'package:segno_engine/segno_engine.dart' show TrackState;
+
 import '../../../helpers/helpers.dart';
 
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>

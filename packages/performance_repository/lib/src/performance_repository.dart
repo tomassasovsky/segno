@@ -46,7 +46,8 @@ class PerformanceRepository {
   ///
   /// [_storageIo] makes the engine's digest and directory sync, without an
   /// engine; it is called on a background isolate too, so it must be a
-  /// top-level or static function. [_partBytes] is the size of the parts a
+  /// top-level or static function. The composition root passes the native
+  /// one. [_partBytes] is the size of the parts a
   /// take from before #1198 is converted into (tests pass small sizes).
   /// [_bootId] reads this boot's kernel id, which decides how far recovery
   /// trusts a take's files ([readBootId]). [_log] receives one line for each
@@ -57,11 +58,11 @@ class PerformanceRepository {
     required this._engine,
     required this._exportsRoot,
     required this._guards,
+    required this._storageIo,
     this._now = DateTime.now,
     this._bootRecoveryPollInterval = const Duration(milliseconds: 200),
     this._bootRecoveryRenderTimeout = defaultBootRecoveryRenderTimeout,
     this._reserveBytes,
-    this._storageIo = NativeStorageIo.new,
     this._partBytes = RecordedPartWriter.defaultPartBytes,
     this._bootId = readBootId,
     this._log,

@@ -4,6 +4,8 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/model/owned_setting.dart';
 
+import 'package:segno_engine/segno_engine.dart' show EngineResult;
+
 /// What one owned setting contributes to the shared transaction: its storage
 /// checkpoints, its native command and its receipt. Everything else is
 /// [SettingsOwner]'s, identical for every family.

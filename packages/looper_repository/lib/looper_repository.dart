@@ -2,52 +2,6 @@
 /// its snapshots into looper domain models.
 library;
 
-// Engine wire-format constants + types that are not churn-prone shapes stay
-// re-exported (documented D2 keepers): the effect-chain serializers and the
-// effect/lane caps are stable native contracts, and `TrackState` is already
-// surfaced through the `Track` / `LooperState` domain models. `ClickMode` /
-// `GridDivision` / `TempoSource` are the same kind of keeper, now surfaced
-// through `TransportState` (A4b). `LooperMode` joins them (B2a), also
-// surfaced through `TransportState`. The audio-config cluster
-// (AudioDevice/EngineConfig/…) is wrapped in Part 2b.
-export 'package:segno_engine/segno_engine.dart'
-    show
-        CallbackTelemetry,
-        CallbackWindowStats,
-        ClickMode,
-        EngineResult,
-        FadeImage,
-        GridDivision,
-        HistoryEntry,
-        HistoryKind,
-        LaneCacheState,
-        LengthEdit,
-        LooperMode,
-        LooperModeGate,
-        PendingLaunchAction,
-        PitchMode,
-        PluginScanProgress,
-        RecordStartEditKind,
-        RecordTiming,
-        ReopenOutcome,
-        SpeedFactor,
-        TempoFollowState,
-        TempoSource,
-        TrackHistory,
-        TrackState,
-        TransposePitch,
-        inputTrimGainOfDb,
-        kInputTrimStepDb,
-        kMaxChannels,
-        kMaxInputTrimDb,
-        kMaxLanes,
-        kMaxMonitoredInputs,
-        kMaxOutputBuses,
-        kMaxTracks,
-        kMinInputTrimDb,
-        kTrackEffectMax,
-        kTrackEffectParams;
-
 // Domain audio-config models replace the engine's raw config/device types in
 // the UI. The engine-typed boundary mappers stay package-internal (not shown).
 export 'src/fx_chain_lookup.dart';

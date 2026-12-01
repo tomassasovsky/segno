@@ -4,7 +4,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fx_catalogue/fx_catalogue.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show FxOwner, FxRackEdge, FxRackPath, MockAudioEngine, fxInstanceId;
+    show
+        EngineResult,
+        FxOwner,
+        FxRackEdge,
+        FxRackPath,
+        MockAudioEngine,
+        fxInstanceId;
 
 /// Guitar Rack / Rhythm Atmos, read from the catalogue's own file: its
 /// Master Vol is +10.6 dB, past the old x2 entry-level ceiling.

@@ -6,6 +6,9 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:segno/logging/app_log.dart';
 
+import 'package:segno_engine/segno_engine.dart'
+    show CallbackWindowStats, EngineResult;
+
 part 'audio_warm_up_state.dart';
 
 /// Opens the player's audio config once the console has settled (#1533).

@@ -7,7 +7,12 @@ import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/control/binding/control_value_resolver.dart';
 import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show EngineMixSettings, EngineSnapshot, TrackSnapshot;
+    show
+        EngineMixSettings,
+        EngineResult,
+        EngineSnapshot,
+        TrackSnapshot,
+        TrackState;
 import 'package:segno_engine/segno_engine.dart' as engine show LatencyState;
 
 import '../../packages/looper_repository/test/helpers/fake_audio_engine.dart';

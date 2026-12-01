@@ -5,6 +5,8 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/looper/looper.dart';
 
+import 'package:segno_engine/segno_engine.dart' show EngineResult;
+
 class _MockLooperRepository extends Mock implements LooperRepository;
 
 LooperState _state({required bool connected}) =>

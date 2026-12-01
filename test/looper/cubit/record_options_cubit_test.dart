@@ -9,6 +9,7 @@ import 'package:segno/looper/cubit/record_options_cubit.dart';
 import 'package:segno/looper/model/record_length.dart';
 import 'package:segno/looper/model/record_options.dart';
 import 'package:segno/looper/model/record_options_view_state.dart';
+import 'package:segno_engine/segno_engine.dart' show LooperMode;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';

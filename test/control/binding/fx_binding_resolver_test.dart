@@ -4,6 +4,8 @@ import 'package:mocktail/mocktail.dart';
 import 'package:segno/control/binding/fx_binding_resolver.dart';
 import 'package:segno/control/binding/fx_binding_target.dart';
 
+import 'package:segno_engine/segno_engine.dart' show EngineResult;
+
 class _MockLooperRepository extends Mock implements LooperRepository;
 
 TrackEffect _fx(String slotId, {bool enabled = true, FxRack? rack}) =>

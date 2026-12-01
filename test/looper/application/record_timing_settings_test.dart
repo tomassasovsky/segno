@@ -5,6 +5,8 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/model/owned_setting.dart';
 import 'package:segno/looper/model/record_timing.dart';
+import 'package:segno_engine/segno_engine.dart'
+    show EngineResult, GridDivision, RecordTiming;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';

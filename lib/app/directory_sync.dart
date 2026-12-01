@@ -31,7 +31,7 @@ final ({_Open open, _Fd fsync, _Fd close})? _libc = () {
 ///
 /// Best effort: on a platform without the call, or when it fails, the
 /// rename is still atomic, only its durability waits for the filesystem.
-void syncDirectory(String path) {
+void syncSessionDirectory(String path) {
   final libc = _libc;
   if (libc == null) return;
   final native = path.toNativeUtf8();

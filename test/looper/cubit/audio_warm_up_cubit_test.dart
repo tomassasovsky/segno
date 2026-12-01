@@ -6,6 +6,8 @@ import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/settings/touch_calibration/cubit/touch_calibration_cubit.dart';
+import 'package:segno_engine/segno_engine.dart'
+    show CallbackTelemetry, CallbackWindowStats, EngineResult;
 import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 
 import '../../settings/touch_calibration/fake_touch_calibration_client.dart';

@@ -5,6 +5,9 @@ import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_peel.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 
+import 'package:segno_engine/segno_engine.dart'
+    show PendingLaunchAction, TrackState;
+
 LooperState _state(List<Track> overrides) => LooperState(
   transport: const TransportState(
     deviceRunning: true,

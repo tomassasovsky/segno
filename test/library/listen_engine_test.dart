@@ -12,7 +12,8 @@ import 'package:segno/looper/model/record_length.dart';
 import 'package:segno/looper/model/record_start.dart';
 import 'package:segno/looper/model/record_timing.dart';
 import 'package:segno/session/session_mapping.dart';
-import 'package:segno_engine/segno_engine.dart' show PumpedNativeEngine;
+import 'package:segno_engine/segno_engine.dart'
+    show EngineResult, PumpedNativeEngine;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
@@ -56,6 +57,7 @@ void main() {
       engine: engine,
       guards: GuardRegistry(),
       sessionsRoot: () async => root.path,
+      syncDirectory: (_) {},
     );
     pumpDriver = Timer.periodic(
       const Duration(milliseconds: 1),

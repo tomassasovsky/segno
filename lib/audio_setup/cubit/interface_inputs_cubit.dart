@@ -4,6 +4,8 @@ import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
 import 'package:looper_repository/looper_repository.dart';
 
+import 'package:segno_engine/segno_engine.dart' show EngineResult;
+
 part 'interface_inputs_state.dart';
 
 /// The interface's own input switches (#1646): Inst or Line, Pad, Air and

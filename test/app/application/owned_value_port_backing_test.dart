@@ -1,4 +1,3 @@
-import 'package:backing_repository/backing_repository.dart' show BackingEnd;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:segno/app/application/owned_value_port.dart';
@@ -10,6 +9,7 @@ import 'package:segno/control/binding/mix_value_scale.dart';
 import 'package:segno/control/binding/owned_value_control.dart';
 import 'package:segno/control/view/control_value_readout.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno_engine/segno_engine.dart' show BackingEnd;
 
 import '../../helpers/backing_fixture.dart';
 import '../../helpers/helpers.dart';

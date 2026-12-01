@@ -25,11 +25,14 @@ import 'package:segno/looper/model/owned_setting.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno_engine/segno_engine.dart'
     show
+        ClickMode,
+        EngineResult,
         FxOwner,
         LaneSnapshot,
         MockAudioDecoder,
         MockAudioEngine,
         NativeStorageIo,
+        TrackHistory,
         TrackSnapshot,
         TrackState;
 import 'package:session_repository/session_repository.dart';
@@ -147,6 +150,7 @@ void main() {
     when(() => sessions.releaseSessionId(any())).thenAnswer((_) async {});
     exportsDirectory = '.';
     performance = PerformanceRepository(
+      storageIo: NativeStorageIo.new,
       guards: GuardRegistry(),
       engine: engine,
       exportsRoot: () async => exportsDirectory,

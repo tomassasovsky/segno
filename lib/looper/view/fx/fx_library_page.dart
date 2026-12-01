@@ -8,6 +8,8 @@ import 'package:segno/looper/view/loop_settings/loop_settings_frame.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/theme/theme.dart';
 
+import 'package:segno_engine/segno_engine.dart' show kTrackEffectMax;
+
 /// The effect library (accepted design, `03 Sound library & presets`): the
 /// rack families and Single FX in one artwork grid, then the chosen family's
 /// presets.

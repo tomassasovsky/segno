@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show FxDraining, FxOwner, MockAudioEngine;
+    show EngineResult, FxDraining, FxOwner, MockAudioEngine;
 
 BuiltInEffect _fx(TrackEffectType type) => BuiltInEffect(type: type);
 

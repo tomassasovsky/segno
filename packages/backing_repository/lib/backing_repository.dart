@@ -2,11 +2,7 @@
 /// store and the player that drives the engine's backing voice.
 library;
 
-export 'package:segno_engine/segno_engine.dart'
-    show AudioDecoder, BackingEnd, BackingEndEvent, BackingTransport;
-
-export 'src/audio_decoders.dart'
-    show createMockAudioDecoder, createNativeAudioDecoder;
+export 'src/audio_decoders.dart' show createMockAudioDecoder;
 export 'src/backing_asset_store.dart'
     show BackingAssetStore, BackingCopier, BackingDigester, BackingDirSync;
 export 'src/backing_repository.dart' show BackingRepository;

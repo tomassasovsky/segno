@@ -1,10 +1,10 @@
 import 'package:flutter/widgets.dart' show Locale;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:looper_repository/looper_repository.dart'
-    show RecordTiming, TempoFollowState;
 import 'package:segno/appliance/power_off/power_step.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/visualizer/performance_readout.dart';
+import 'package:segno_engine/segno_engine.dart'
+    show RecordTiming, TempoFollowState;
 
 void main() {
   const readout = PerformanceReadout(

@@ -36,6 +36,14 @@ import 'package:segno/session/session.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/tuner/cubit/tuner_cubit.dart';
 import 'package:segno/tuner/pitch.dart';
+import 'package:segno_engine/segno_engine.dart'
+    show
+        EngineResult,
+        FadeImage,
+        LooperMode,
+        NativeStorageIo,
+        TempoSource,
+        TrackState;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
@@ -67,6 +75,7 @@ class _ScenePerformance extends PerformanceRepository {
         guards: GuardRegistry(),
         engine: FakeAudioEngine(),
         exportsRoot: () async => '.',
+        storageIo: NativeStorageIo.new,
       );
 
   final status = StreamController<PerformanceCaptureStatus>.broadcast();

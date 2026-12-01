@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:backing_repository/backing_repository.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -13,6 +12,7 @@ import 'package:segno/appliance/cubit/idle_dim_hardware_cubit.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/looper/bloc/looper_bloc.dart';
 import 'package:segno/performance/performance.dart';
+import 'package:segno_engine/segno_engine.dart' show BackingTransport;
 
 /// Whether the music keeps both panels awake: a track playing or recording,
 /// a count-in, the backing track playing, or a performance recording

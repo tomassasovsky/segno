@@ -16,7 +16,13 @@ import 'package:segno/control/model/foot_fade.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show RequestAdmission, TrackSnapshot;
+    show
+        EngineResult,
+        FadeImage,
+        NativeStorageIo,
+        RequestAdmission,
+        TrackSnapshot,
+        TrackState;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
@@ -100,6 +106,7 @@ class _Rig {
     persistence = FxChainPersistence(looper: looper);
     pedal = PedalRepository(link);
     performance = PerformanceRepository(
+      storageIo: NativeStorageIo.new,
       guards: GuardRegistry(),
       engine: engine,
       exportsRoot: () async => Directory.systemTemp.path,

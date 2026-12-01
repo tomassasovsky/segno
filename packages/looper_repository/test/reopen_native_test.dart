@@ -10,6 +10,9 @@ import 'package:segno_engine/segno_engine.dart'
     as le
     show AudioDevice, PumpedNativeEngine;
 
+import 'package:segno_engine/segno_engine.dart'
+    show EngineResult, FadeImage, ReopenOutcome, TrackState;
+
 /// The reconnect supervisor against the REAL native engine (#1140): a pinned
 /// device is lost, reappears in enumeration, and the repository reopens it
 /// through `le_engine_reopen_configured` with the recorded loops intact.

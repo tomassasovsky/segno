@@ -28,6 +28,7 @@ void main() {
     guards: GuardRegistry(),
     engine: engine,
     sessionsRoot: () async => root.path,
+    syncDirectory: (_) {},
   );
 
   String bundle() => '${root.path}/s-a';

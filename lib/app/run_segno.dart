@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:backing_repository/backing_repository.dart';
 import 'package:brightness_client/brightness_client.dart';
@@ -15,6 +16,7 @@ import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/audio_bootstrap.dart';
+import 'package:segno/app/directory_sync.dart';
 import 'package:segno/app/font_licenses.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/app/monitor_migration.dart';
@@ -32,7 +34,13 @@ import 'package:segno/session_directory.dart';
 import 'package:segno/update/appliance/appliance_env.dart';
 import 'package:segno/update/update_backend.dart';
 import 'package:segno/visualizer/visualizer.dart';
-import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
+import 'package:segno_engine/segno_engine.dart'
+    show
+        AudioDecoder,
+        FileDigested,
+        NativeAudioDecoder,
+        NativeAudioEngine,
+        NativeStorageIo;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
@@ -45,10 +53,10 @@ import 'package:wifi_repository/wifi_repository.dart';
 /// otherwise wires the repositories, auto-starts the engine (from the saved
 /// config or a first-run default), and runs the [App] straight on the looper.
 ///
-/// Native flavors call this with no overrides and get the native audio engine
-/// (constructed behind [createNativeAudioEngine]). The mock flavor injects
-/// both repositories (sharing one mock engine) plus the [startConfig] to open
-/// straight into the looper; injecting one repository requires the other.
+/// Native flavors call this with no overrides and get the native audio engine.
+/// The mock flavor injects both repositories (sharing one mock engine) plus
+/// the [startConfig] to open straight into the looper; injecting one
+/// repository requires the other.
 Future<void> runSegno(
   List<String> args, {
   LooperRepository? repository,
@@ -114,7 +122,7 @@ Future<void> runSegno(
       sessionRepository == null ||
       performanceRepository == null ||
       backingRepository == null) {
-    final engine = createNativeAudioEngine();
+    final engine = NativeAudioEngine();
     // Effects on more than one core (#1515): on the console two workers run
     // the live inputs' chains on cores 1 and 2 beside the audio callback on
     // core 3, and core 0 keeps the interrupts and the UI. Elsewhere the
@@ -125,6 +133,7 @@ Future<void> runSegno(
       engine: engine,
       sessionsRoot: defaultSessionsRoot,
       guards: registry,
+      syncDirectory: syncSessionDirectory,
     );
     performance = PerformanceRepository(
       engine: engine,
@@ -132,8 +141,9 @@ Future<void> runSegno(
       guards: registry,
       reserveBytes: StorageRepository.internalReserveBytes,
       log: AppLog.warn,
+      storageIo: NativeStorageIo.new,
     );
-    final decoder = createNativeAudioDecoder();
+    final decoder = NativeAudioDecoder();
     backing = BackingRepository.forEngine(
       engine,
       decoder: decoder,
@@ -356,4 +366,15 @@ BackingAssetStore backingStoreFor(AudioDecoder decoder) => BackingAssetStore(
   root: defaultExportDirectory,
   decoder: decoder,
   copier: internalBackingCopier(defaultExportDirectory),
+  digester: _digestBackingFile,
+  syncDirectory: const NativeStorageIo().syncDirectory,
+);
+
+/// The SHA-256 of a backing file, read off the UI isolate. Null when the
+/// file cannot be read.
+Future<String?> _digestBackingFile(String path) => Isolate.run(
+  () => switch (const NativeStorageIo().digestFile(path)) {
+    FileDigested(:final sha256) => sha256,
+    _ => null,
+  },
 );

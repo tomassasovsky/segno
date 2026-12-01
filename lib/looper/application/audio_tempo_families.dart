@@ -2,6 +2,7 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/looper/application/settings_owner.dart';
 import 'package:segno/looper/model/audio_tempo.dart';
 import 'package:segno/looper/model/owned_setting.dart';
+import 'package:segno_engine/segno_engine.dart' show EngineResult, PitchMode;
 import 'package:settings_repository/settings_repository.dart';
 
 /// An Audio & tempo Loop setting (#1179): a default and eight track

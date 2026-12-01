@@ -8,8 +8,8 @@ undo, mix, routing, input monitoring and effect chains. The package also
 holds the effect chain models (`TrackEffect`, `FxRack`, `FxChainEnvelope`),
 plugin discovery (`PluginCatalog`) and render jobs. It depends on
 `segno_engine` and `fx_catalogue`. It is the app's main repository: the
-looper, control, audio setup and FX features read it, and the app never
-imports `segno_engine` itself.
+looper, control, audio setup and FX features read it. The app
+constructs the native engine and passes it in.
 
 ## Usage
 
@@ -17,7 +17,7 @@ imports `segno_engine` itself.
 import 'package:looper_repository/looper_repository.dart';
 
 Future<void> recordFirstLoop() async {
-  final mock = createMockEngine(); // createNativeAudioEngine() on hardware
+  final mock = createMockEngine();
   final looper = LooperRepository(engine: mock.engine);
 
   final subscription = looper.looperState.listen((state) {
