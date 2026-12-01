@@ -7,6 +7,7 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:readout_repository/readout_repository.dart';
 import 'package:screen_link_client/screen_link_client.dart';
+import 'package:segno/appliance/power_off/power_step.dart';
 import 'package:segno/visualizer/application/waveform_display_controller.dart';
 
 import '../../helpers/test_log.dart';
@@ -412,6 +413,49 @@ void main() {
       clock.elapse(const Duration(milliseconds: 40));
       expect(window.readouts, hasLength(pushes + 1));
       expect(window.readouts.last.tempoFollow, ReadoutTempoFollow.retimes);
+      unawaited(display.close());
+      clock.flushMicrotasks();
+    });
+  });
+
+  test('every tempo follow state reaches the readout by its own name', () {
+    fakeAsync((clock) {
+      final display = build()..start(enabled: true);
+      clock.flushMicrotasks();
+      for (final follow in TempoFollowState.values) {
+        when(() => repository.lastState).thenReturn(
+          LooperState(
+            tracks: const [Track(), Track(channel: 1)],
+            tempoFollow: follow,
+          ),
+        );
+        clock.elapse(const Duration(milliseconds: 40));
+        expect(window.readouts.last.tempoFollow.name, follow.name);
+      }
+      unawaited(display.close());
+      clock.flushMicrotasks();
+    });
+  });
+
+  test('every save step reaches the readout by its own name', () {
+    fakeAsync((clock) {
+      final display = build()..start(enabled: true);
+      clock.flushMicrotasks();
+      for (final step in PowerStep.values) {
+        display.updateContext(
+          WaveformDisplayContext(
+            cursor: 0,
+            name: 'Track 1',
+            defaultName: true,
+            mode: 'record',
+            bank: 0,
+            goodbye: ReadoutGoodbye.saving,
+            savingStep: step,
+          ),
+        );
+        clock.elapse(const Duration(milliseconds: 40));
+        expect(window.readouts.last.savingStep?.name, step.name);
+      }
       unawaited(display.close());
       clock.flushMicrotasks();
     });

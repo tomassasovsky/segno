@@ -21,8 +21,10 @@ void main() {
   late StreamController<SettingOutcome> ownerFailures;
   late StreamController<void> ownerRecovered;
   late StreamController<MixSettingsOutcome> mixFailures;
+  late RecordingLog log;
 
   setUp(() {
+    log = RecordingLog();
     owner = _MockOwner();
     mix = _MockMix();
     ownerFailures = StreamController.broadcast(sync: true);
@@ -44,7 +46,7 @@ void main() {
   });
 
   SettingsRecoveryCubit build() => SettingsRecoveryCubit(
-    log: silentLog,
+    log: log.sink,
     owners: SettingsOwners([owner]),
     mix: mix,
   );
@@ -80,6 +82,10 @@ void main() {
           notice: OwnedRecovered(OwnedSetting.clickVolume),
         ),
       ],
+      verify: (_) => expect(log.lines, [
+        'E clickVolume: recoveryRequired ',
+        'E clickVolume: rejected ',
+      ]),
     );
 
     blocTest<SettingsRecoveryCubit, SettingsRecoveryState>(
@@ -90,6 +96,7 @@ void main() {
         mixFailures.add(const MixSettingsOutcome(MixSettingsStatus.superseded));
       },
       expect: () => <SettingsRecoveryState>[],
+      verify: (_) => expect(log.lines, isEmpty),
     );
 
     blocTest<SettingsRecoveryCubit, SettingsRecoveryState>(
@@ -138,6 +145,11 @@ void main() {
           notice: MixRefused(notSaved: false, recoveryRequired: true),
         ),
       ],
+      verify: (_) => expect(log.lines, [
+        'E Mix settings: recoveryRequired ',
+        'E Mix settings: storageFailed ',
+        'E Mix settings: rejected ',
+      ]),
     );
 
     blocTest<SettingsRecoveryCubit, SettingsRecoveryState>(

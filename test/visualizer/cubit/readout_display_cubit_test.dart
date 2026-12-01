@@ -7,6 +7,7 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:readout_repository/readout_repository.dart';
 import 'package:screen_link_client/screen_link_client.dart';
+import 'package:segno/logging/log_sink.dart';
 import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
@@ -88,8 +89,8 @@ void main() {
     when(() => looper.lastState).thenReturn(const LooperState());
   });
 
-  ReadoutDisplayCubit build() => ReadoutDisplayCubit(
-    log: silentLog,
+  ReadoutDisplayCubit build({LogSink log = silentLog}) => ReadoutDisplayCubit(
+    log: log,
     repository: looper,
     tempo: tempo,
     record: record,
@@ -146,9 +147,11 @@ void main() {
 
     test('a display that fails to close still closes the cubit', () async {
       window.failClose = true;
-      final cubit = build();
+      final log = RecordingLog();
+      final cubit = build(log: log.sink);
       await cubit.close();
       expect(cubit.isClosed, isTrue);
+      expect(log.lines, ['E waveform display teardown failed']);
     });
 
     blocTest<ReadoutDisplayCubit, ReadoutDisplayState>(
