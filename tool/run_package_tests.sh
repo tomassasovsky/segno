@@ -31,9 +31,10 @@
 #   uart_client: moved out of pedal_repository, whose 96 counted it with the
 #     coverage:ignore comments honored. The Dart runner counts those lines
 #     (the device open, a failed read, a spawn failure), and no test can
-#     provoke the fcntl, cfsetspeed and driver refusals: 91.1%, measured on
-#     Linux (the termios tests need pseudo-terminals and stty, so macOS runs
-#     far less).
+#     provoke the fcntl, cfsetspeed and driver refusals: 89.3% in CI's
+#     very_good run on ubuntu (91.1% from a plain dart test in dart:3.14.0;
+#     the termios tests need pseudo-terminals and stty, so macOS runs far
+#     less).
 #   screen_capture_client: the delete that finds its file already gone,
 #     which no test can time; 96.8%.
 #   power_key_client: the reader's by-path and name scan of /dev/input,
@@ -106,7 +107,7 @@ backing_repository    flutter 97
 storage_repository    flutter 100
 instrument_repository flutter 100
 pedal_repository      flutter 97
-uart_client           dart    91
+uart_client           dart    89
 update_repository     flutter 98
 appliance_client      dart    100
 fx_catalogue          flutter 100

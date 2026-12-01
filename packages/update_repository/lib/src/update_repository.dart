@@ -56,7 +56,7 @@ class UpdateRepository {
   /// [checkForUpdate].
   Future<UpdateRecovery> recover() => _backend.isSupported
       ? _backend.recover()
-      : Future.value(const UpdateRecovery());
+      : Future.syncValue(const UpdateRecovery());
 
   /// The install that was cut off, asked again after the installer finished
   /// one; see [PlatformUpdateBackend.interruptedInstall]. `null` where
@@ -70,8 +70,9 @@ class UpdateRepository {
   /// Whether the installer itself reports an install in progress; see
   /// [PlatformUpdateBackend.installInProgress]. False where updates are not
   /// supported.
-  Future<bool> installInProgress() =>
-      _backend.isSupported ? _backend.installInProgress() : Future.value(false);
+  Future<bool> installInProgress() => _backend.isSupported
+      ? _backend.installInProgress()
+      : Future.syncValue(false);
 
   /// Read-only availability check. Returns the manifest only when it advertises
   /// a version with strictly greater semver precedence than both the running
