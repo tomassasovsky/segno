@@ -10,10 +10,10 @@ import 'package:segno/library/cubit/library_audio_cubit.dart';
 import 'package:segno/library/cubit/library_cubit.dart';
 import 'package:session_repository/session_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
+import 'package:storage_repository/testing.dart';
 import 'package:usb_storage_client/usb_storage_client.dart';
 
 import '../../helpers/fake_storage_io.dart';
-import '../helpers/fake_drive.dart';
 
 class _MockPerformance extends Mock implements PerformanceRepository;
 

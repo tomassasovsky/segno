@@ -99,13 +99,6 @@ class MidiControllerSource implements ControllerSource {
     );
   }
 
-  /// Injects a message into the current opened capture lifetime.
-  @visibleForTesting
-  void pushForTest(int status, int data1, int data2, {int tsUs = 0}) {
-    final capture = _session;
-    if (capture != null) _receive(capture, status, data1, data2, tsUs);
-  }
-
   /// Whether final disposal has completed native teardown.
   @visibleForTesting
   bool get isDisposed => _disposed;

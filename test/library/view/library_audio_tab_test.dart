@@ -18,9 +18,9 @@ import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/session/session.dart';
 import 'package:session_repository/session_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
+import 'package:storage_repository/testing.dart';
 
 import '../../helpers/helpers.dart';
-import '../helpers/fake_drive.dart';
 
 class _MockSessionCubit extends MockCubit<SessionState> implements SessionCubit;
 

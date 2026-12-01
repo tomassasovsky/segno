@@ -7,11 +7,11 @@
 /// audio dependency, so losing a MIDI device can never restart audio.
 ///
 /// `MidiControllerSource` is the controller adapter over the engine's
-/// `MidiClient` capture.
+/// `MidiClient` capture. It and `nativeMidiCaptures`, which name the engine's
+/// client, come from `package:midi_device_repository/system.dart`, so this
+/// library's API holds no `segno_engine` type.
 library;
 
-export 'src/midi_controller_source.dart' show MidiControllerSource;
 export 'src/midi_device_repository.dart';
 export 'src/models/midi_connection.dart';
 export 'src/models/midi_device.dart';
-export 'src/native_midi_source.dart';

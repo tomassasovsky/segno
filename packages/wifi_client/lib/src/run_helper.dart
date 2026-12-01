@@ -11,9 +11,13 @@ typedef RunHelper = Future<ProcessResult> Function(
 });
 
 /// A helper this client asked the composition root to start, and can stop.
+/// The shape is `startProcess`'s (pipes, exit status and kill), the one the
+/// composition root hands every helper client; this client reads the pipes
+/// and kills it.
 typedef RunningHelper = ({
   Stream<List<int>> stdout,
   Stream<List<int>> stderr,
+  Future<int> exitCode,
   bool Function([ProcessSignal signal]) kill,
 });
 

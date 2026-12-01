@@ -2,8 +2,8 @@
 
 Data client for the serial line between the Segno appliance and its console
 board: the Pi's uart3 (`/dev/ttyAMA3`) to the board's Pico 2. `UartPort` is
-that line: its device node and rate (`/dev/ttyAMA3` at 115200 baud by
-default), whether the node is there, a raw 8N1 setup, a descriptor for
+that line: its device node and rate (`/dev/ttyAMA3` at 115200 baud),
+whether the node is there, a raw 8N1 setup, a descriptor for
 writing and one for reading, the reader, and their close. It runs on
 `UartPedalIo`, whose `NativeUartPedalIo` makes the libc calls over
 `dart:ffi`. The app builds the port in `lib/app/run_segno.dart` through

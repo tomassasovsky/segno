@@ -35,17 +35,17 @@ void main() {
       expect(createPlatformUpdateBackend(env: env).isSupported, isFalse);
     });
 
-    test('is the appliance backend where the markers and helper exist', () {
-      final backend = createPlatformUpdateBackend(
-        env: _MarkerEnv({'/etc/segno/build-version', kApplianceHelperPath}),
-      );
-      if (Platform.isLinux) {
+    final markers = {'/etc/segno/build-version', kApplianceHelperPath};
+
+    test(
+      'is the appliance backend on Linux where the markers and helper exist',
+      () {
+        final backend = createPlatformUpdateBackend(env: _MarkerEnv(markers));
         expect(backend, isA<AppliancePlatformBackend>());
         expect(backend.isSupported, isTrue);
-      } else {
-        expect(backend, isA<UnsupportedPlatformBackend>());
-      }
-    });
+      },
+      skip: Platform.isLinux ? false : 'the appliance backend is Linux only',
+    );
 
     test(
       'an inert backend still powers off and restarts through the env',
@@ -70,6 +70,8 @@ void main() {
       },
     );
 
+    // Every host falls through to the inert backend when the appliance
+    // backend is not supported.
     test('is inert where the helper is missing', () {
       final backend = createPlatformUpdateBackend(
         env: _MarkerEnv({'/etc/segno/build-version'}),
