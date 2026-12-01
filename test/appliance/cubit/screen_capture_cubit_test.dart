@@ -36,10 +36,16 @@ void main() {
       final cubit = ScreenCaptureCubit(
         log: silentLog,
         repository: testConsoleServices(
-          saveCapture: ({required screen, required at, required png}) async {
-            screens.add(screen);
-            return '';
-          },
+          saveCapture:
+              ({
+                required screen,
+                required at,
+                required png,
+                required kept,
+              }) async {
+                screens.add(screen);
+                return '';
+              },
         ),
         screen: SegnoScreen.readout,
       )..save(at: DateTime.utc(2026, 12), png: [1]);
@@ -56,7 +62,12 @@ void main() {
               log: log.sink,
               repository: testConsoleServices(
                 saveCapture:
-                    ({required screen, required at, required png}) async {
+                    ({
+                      required screen,
+                      required at,
+                      required png,
+                      required kept,
+                    }) async {
                       if (png.first == 1) throw StateError('disk full');
                       written.add(png);
                       return '/data/capture/x.png';
@@ -88,7 +99,12 @@ void main() {
               log: silentLog,
               repository: testConsoleServices(
                 saveCapture:
-                    ({required screen, required at, required png}) async {
+                    ({
+                      required screen,
+                      required at,
+                      required png,
+                      required kept,
+                    }) async {
                       if (writing > 0) overlapped = true;
                       writing++;
                       started.add(png.first);

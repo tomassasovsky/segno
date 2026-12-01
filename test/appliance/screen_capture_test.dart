@@ -27,10 +27,16 @@ void main() {
           screen: SegnoScreen.readout,
           repository: testConsoleServices(
             captureRequests: requests.stream,
-            saveCapture: ({required screen, required at, required png}) async {
-              saved.add((screen: screen, png: png));
-              return '/capture/$screen.png';
-            },
+            saveCapture:
+                ({
+                  required screen,
+                  required at,
+                  required png,
+                  required kept,
+                }) async {
+                  saved.add((screen: screen, png: png));
+                  return '/capture/$screen.png';
+                },
           ),
           child: const ColoredBox(color: Color(0xFF00FF00)),
         ),

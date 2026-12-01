@@ -1,12 +1,13 @@
 import 'package:power_key_client/power_key_client.dart';
 import 'package:systemd_notify_client/systemd_notify_client.dart';
 
-/// Writes [png] as [screen]'s capture taken at [at], and returns where it
-/// landed.
+/// Writes [png] as [screen]'s capture taken at [at], keeps that screen's
+/// newest [kept] captures, and returns where it landed.
 typedef SaveScreenCapture = Future<String> Function({
   required String screen,
   required DateTime at,
   required List<int> png,
+  required int kept,
 });
 
 /// The console's services from its operating system, as the app uses them:
@@ -52,12 +53,16 @@ class ConsoleServicesRepository {
   /// Each request for a capture of the screens.
   final Stream<void> captureRequests;
 
+  /// How many captures of each screen are kept. Older ones are deleted as a
+  /// new one lands, so repeated captures cannot fill `/data`.
+  static const capturesKept = 5;
+
   /// Writes [png] as [screen]'s capture taken at [at], keeping that screen's
-  /// newest few, and returns where it landed. Callers write one capture of a
-  /// screen at a time.
+  /// newest [capturesKept], and returns where it landed. Callers write one
+  /// capture of a screen at a time.
   Future<String> saveScreenCapture({
     required String screen,
     required DateTime at,
     required List<int> png,
-  }) => _saveCapture(screen: screen, at: at, png: png);
+  }) => _saveCapture(screen: screen, at: at, png: png, kept: capturesKept);
 }
