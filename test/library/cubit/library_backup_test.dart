@@ -8,8 +8,7 @@ import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/library/cubit/library_cubit.dart';
 import 'package:session_repository/session_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
-
-import '../helpers/fake_drive.dart';
+import 'package:storage_repository/testing.dart';
 
 class _MockPedalRepository extends Mock implements PedalRepository;
 

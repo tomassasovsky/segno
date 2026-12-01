@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:mocktail/mocktail.dart';
 import 'package:storage_repository/storage_repository.dart';
 
 /// One `copyFile` call a [FakeDrive] received.
@@ -19,7 +18,7 @@ typedef DriveCopy = ({
 /// records every call. [failOnCopy] makes the copy with that 1-based number
 /// throw [failure] instead, before it writes anything, as the repository's
 /// part protocol does.
-class FakeDrive extends Fake implements StorageRepository {
+class FakeDrive implements StorageRepository {
   /// Creates a drive of [generation] mounted at [mount].
   new(
     this.mount, {
@@ -192,13 +191,23 @@ class FakeDrive extends Fake implements StorageRepository {
 
   /// Closes the change stream.
   Future<void> close() => _changes.close();
+
+  /// Anything a test does not drive is not part of this fake.
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName}');
 }
 
 /// The storage of a console with no drive plugged in.
-class NoDrive extends Fake implements StorageRepository {
+class NoDrive implements StorageRepository {
   @override
   List<RemovableVolume> get current => const [];
 
   @override
   Stream<List<RemovableVolume>> get volumes => const Stream.empty();
+
+  /// Anything a test does not drive is not part of this fake.
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName}');
 }
