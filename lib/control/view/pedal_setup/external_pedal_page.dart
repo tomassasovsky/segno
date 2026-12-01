@@ -1754,35 +1754,17 @@ class _ButtonPicker extends StatelessWidget {
                       activation.target,
                     ),
                     onParameter: (control) {
-                      // Both values start at what the parameter holds NOW, so
-                      // adding the mapping invents no sound change.
                       final available = controlAvailability(context);
                       final target = control.target;
                       if (!available.canAssign(target)) return;
-                      final double? now;
-                      if (target is OwnedValueTarget) {
-                        now = available.owned.read(target);
-                      } else {
-                        final rig = context.read<ControlCubit>()
-                          ..readTargetValue(target);
-                        final reading = rig.state.valueReading;
-                        now = reading?.target == target ? reading?.value : null;
-                      }
-                      if (now == null) return;
-                      onAdd(
-                        replacing is ControlValueTarget
-                            ? controls.repointParameter(
-                                replacing,
-                                control.target,
-                              )
-                            : controls.withParameter(
-                                ExternalParameter(
-                                  target: control.target,
-                                  active: now,
-                                  inactive: now,
-                                ),
-                              ),
-                        control.target,
+                      context.read<ControlCubit>().addExternalParameter(
+                        controls,
+                        target,
+                        owned: available.owned,
+                        replacing: replacing is ControlValueTarget
+                            ? replacing
+                            : null,
+                        onAdded: (next) => onAdd(next, target),
                       );
                     },
                   )

@@ -4730,15 +4730,29 @@ class ControlCubit({
     _pushProjected();
   }
 
-  /// Reads what [target] (an effect parameter, a Mixer control or the master
-  /// gain) holds now into [ControlState.valueReading], so a page can start a
-  /// new mapping where the control already is.
-  void readTargetValue(ControlValueTarget target) {
+  /// Adds [target] to an External button's [controls] with both its values
+  /// at what it holds now, so adding the mapping invents no sound change, or
+  /// points [replacing] at it instead, and hands the result to [onAdded].
+  /// Nothing happens when [target] holds no value now. An owned value is
+  /// read from [owned], the read models the page shows.
+  void addExternalParameter(
+    ExternalControls controls,
+    ControlValueTarget target, {
+    required OwnedValueSnapshots owned,
+    required void Function(ExternalControls next) onAdded,
+    ControlValueTarget? replacing,
+  }) {
     if (isClosed) return;
-    super.emit(
-      state.copyWith(
-        valueReading: (target: target, value: _live.value(target)),
-      ),
+    final now = target is OwnedValueTarget
+        ? owned.read(target)
+        : _live.value(target);
+    if (now == null) return;
+    onAdded(
+      replacing != null
+          ? controls.repointParameter(replacing, target)
+          : controls.withParameter(
+              ExternalParameter(target: target, active: now, inactive: now),
+            ),
     );
   }
 
