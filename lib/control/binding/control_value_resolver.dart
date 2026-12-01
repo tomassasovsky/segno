@@ -1,7 +1,6 @@
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/control/binding/fx_binding_resolver.dart';
-import 'package:segno/control/binding/owned_value_control.dart';
 
 /// Resolves a typed [ControlValueTarget] against the live rig — the app-side
 /// half of the continuous binding model, and the twin of part 6b's
@@ -10,7 +9,9 @@ import 'package:segno/control/binding/owned_value_control.dart';
 /// This is the ONLY place a continuous mapping meets `looper_repository`, which
 /// is what keeps `controller_repository` free of a looper dependency: it
 /// carries mappings as opaque strings, `ControlCubit` decodes them, and this
-/// resolver reads whether the named control exists and what value it holds.
+/// resolver lists the targets the rig offers. Whether a target exists and
+/// what it holds is `RigRules`', over the looper (`LooperRigReads`) or over
+/// the rig in `ControlState`.
 ///
 /// ## Unresolvable targets go inert (A9)
 ///
@@ -22,31 +23,15 @@ import 'package:segno/control/binding/owned_value_control.dart';
 /// not start sweeping the delay that replaced it. A stale mapping is a no-op,
 /// and its row says so.
 extension ControlValueResolver on LooperRepository {
-  /// Every value target the live rig can currently offer, in signal order:
-  /// each configured chain's built-in effects with one entry per parameter,
-  /// then the Mixer controls, then master gain.
+  /// Every effect parameter the live rig can currently offer, in signal
+  /// order: each configured chain's built-in effects, one entry per
+  /// parameter.
   ///
   /// Only slots carrying a stable `slotId` are offered — an entry without one
   /// cannot be re-found after a reorder (A9). Hosted plugins are not offered:
   /// their parameters are addressed by plugin-assigned id rather than position
   /// and have no setter at every stage, so v1 leaves them to the on-screen
   /// controls.
-  List<ControlValueTarget> availableValueTargets({OwnedValueReadout? owned}) {
-    final targets = <ControlValueTarget>[
-      ...availableFxParamTargets(),
-      ...availableMixValueTargets(),
-    ];
-    if (owned != null) {
-      targets.addAll(ownedValueTargets.where(owned.resolves));
-    }
-    // The master output always exists, so it is always offerable.
-    targets.add(const MasterGainTarget());
-    return targets;
-  }
-
-  /// The effect parameters alone, in the same signal order as the full
-  /// catalogue: each configured chain's built-in effects, one entry per
-  /// parameter.
   List<FxParamTarget> availableFxParamTargets() {
     final targets = <FxParamTarget>[];
     void add(FxAddress address, List<TrackEffect> entries) {
@@ -91,8 +76,10 @@ extension ControlValueResolver on LooperRepository {
     return targets;
   }
 
-  /// Mixer controls alone, in the same signal order as the full catalogue.
-  /// Topology watchers use this without enumerating every FX parameter.
+  /// Every Mixer control the live rig has, in signal order: each track's
+  /// volume, pan and lanes, each input's volume and its pan or its pair's
+  /// balance, and each output bus. A Mixer control exists exactly when it is
+  /// listed here.
   List<MixValueTarget> availableMixValueTargets() {
     final targets = <MixValueTarget>[];
     final rig = state;
@@ -126,69 +113,13 @@ extension ControlValueResolver on LooperRepository {
     return targets;
   }
 
-  /// Whether [target] names something that exists in the live rig.
-  bool valueTargetResolves(
-    ControlValueTarget target, {
-    OwnedValueReadout? owned,
-  }) => switch (target) {
-    FxParamTarget() => _paramSlot(target) != null,
-    TrackVolumeTarget(:final channel) ||
-    TrackPanTarget(:final channel) => _trackExists(channel),
-    LaneVolumeTarget(:final channel, :final lane) =>
-      _trackExists(channel) && lane >= 0 && lane < laneCount(channel),
-    MonitorVolumeTarget(:final input) => _inputExists(input),
-    InputPanTarget(:final input) =>
-      _inputExists(input) && inputSetup.pairOf(input) == null,
-    PairBalanceTarget(:final input) =>
-      input.isEven &&
-          _inputExists(input) &&
-          _inputExists(input + 1) &&
-          inputSetup.pairs.containsKey(input),
-    OutputLevelTarget(:final bus) ||
-    OutputBalanceTarget(:final bus) => bus >= 0 && bus < state.outputBusCount,
-    MasterGainTarget() => true,
-    OwnedValueTarget() => owned?.resolves(target) ?? false,
-  };
-
-  /// The value [target] holds now (normalized `0..1`, for an effect parameter
-  /// a setting of the range the rack shows: see [fxKindSettingFor]), or
-  /// `null` when it does not resolve.
-  ///
-  /// What a newly added button parameter starts from on BOTH of its values, so
-  /// adding the mapping invents no sound change.
-  double? readValueTarget(
-    ControlValueTarget target, {
-    OwnedValueReadout? owned,
-  }) => switch (target) {
-    FxParamTarget(:final param) => switch (_paramSlot(target)) {
-      final slot? => fxEntryShownSetting(slot.effect, param),
-      null => null,
-    },
-    MixValueTarget() => _readMixValue(target),
-    MasterGainTarget() => masterGain,
-    OwnedValueTarget() => owned?.read(target),
-  };
-
-  bool _trackExists(int channel) =>
-      channel >= 0 && state.tracks.any((track) => track.channel == channel);
-
-  bool _inputExists(int input) =>
-      input >= 0 &&
-      input < state.status.inputChannels &&
-      (state.status.excludedInputMask & (1 << input)) == 0;
-
-  double? _readMixValue(MixValueTarget target) {
-    if (!valueTargetResolves(target)) return null;
-    return mixValueIn(mixSettingsSnapshot, target);
-  }
-
   /// A binding's value for [target], a setting of the parameter's shown range
   /// ([fxEntryParam]), as the chain's own setting for the same value.
   ///
   /// A binding's endpoints and a controller's value (MIDI, an expression
   /// pedal, an External button) are points of the range the rack shows, which
   /// for a rack variant can be narrower than the kind's (the Pitch Shift's
-  /// -12..+12 on the octaver's -24..+24), as is what [readValueTarget]
+  /// -12..+12 on the octaver's -24..+24), as is what `RigRules.value`
   /// reports. The control layer converts each controller value with this as
   /// it comes in; holders, persistence and the chain hold the kind's setting.
   /// A target that does not resolve passes through.

@@ -942,7 +942,7 @@ class ControlCubit({
                 !_originCurrent(target, origins),
           );
           activations.removeWhere(
-            (target, _) => !_looper.bindingResolves(target),
+            (target, _) => !_live.bindingResolves(target),
           );
           final fx = <FxParamTarget, double>{
             for (final e in parameters.entries)
@@ -1286,6 +1286,9 @@ class ControlCubit({
   static void _noSessionOpen(String _) {}
 
   final LooperRepository _looper = looper;
+
+  /// The rig as it is at each write, so a sweep reads back what it wrote.
+  late final _live = LooperRigReads(_looper);
   final SettingsRepository _settings = settings;
   final PerformanceRepository _performance = performance;
   bool _haltInputSuspended = false;

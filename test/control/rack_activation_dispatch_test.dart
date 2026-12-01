@@ -11,6 +11,8 @@ import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/application/owned_value_port.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
+import 'package:segno/control/binding/control_rig.dart';
+import 'package:segno/control/binding/control_rig_reader.dart';
 import 'package:segno/control/binding/external_controls.dart';
 import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/control.dart';
@@ -435,7 +437,10 @@ void main() {
 
         await rig.stomp(PedalButton.track1);
 
-        expect(rig.looper.bindingResolves(_reverbRack), isFalse);
+        expect(
+          LooperRigReads(rig.looper).bindingResolves(_reverbRack),
+          isFalse,
+        );
         expect(rig.looper.bindingEnabled(_chordsRack), isTrue);
         expect(rig.looper.monitorChainEnabled(0), isTrue);
         expect(rig.lit(PedalButton.track1), isFalse);

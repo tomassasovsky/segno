@@ -17,6 +17,8 @@ import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/app/settings_mix_persistence.dart';
 import 'package:segno/audio_setup/cubit/monitor_cubit.dart';
+import 'package:segno/control/binding/control_rig.dart';
+import 'package:segno/control/binding/control_rig_reader.dart';
 import 'package:segno/control/binding/external_controls.dart';
 import 'package:segno/control/binding/external_expression.dart';
 import 'package:segno/control/binding/external_pedal.dart';
@@ -2200,7 +2202,7 @@ void main() {
     ExternalJackSetup.empty,
     (r) {
       looper.setMasterGain(.37);
-      expect(looper.readValueTarget(const MasterGainTarget()), .37);
+      expect(LooperRigReads(looper).value(const MasterGainTarget()), .37);
     },
   );
 

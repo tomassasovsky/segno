@@ -1,6 +1,7 @@
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/control/binding/control_rig.dart';
 import 'package:segno/control/binding/control_value_resolver.dart';
+import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/control/binding/fx_binding_resolver.dart';
 
 /// Reads [looper]'s chains, targets and values into a [ControlRig]: every
@@ -35,4 +36,29 @@ ControlRig readControlRig(LooperRepository looper) {
     },
     masterGain: looper.masterGain,
   );
+}
+
+/// The rig facts read from the looper at the moment they are asked for:
+/// what `ControlCubit` checks while it writes, so a controller sweep reads
+/// back the value it just wrote. The control pages read [ControlRig] instead.
+final class LooperRigReads implements RigReads {
+  /// Reads the looper's rig as it is now.
+  const new(this._looper);
+
+  final LooperRepository _looper;
+
+  @override
+  List<TrackEffect>? chainEntriesAt(FxAddress address) =>
+      _looper.chainEntriesAt(address);
+
+  @override
+  bool hasMixControl(MixValueTarget target) =>
+      _looper.availableMixValueTargets().contains(target);
+
+  @override
+  double mixValue(MixValueTarget target) =>
+      mixValueIn(_looper.mixSettingsSnapshot, target);
+
+  @override
+  double get masterGain => _looper.masterGain;
 }

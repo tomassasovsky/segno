@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:segno/control/binding/control_rig.dart';
+import 'package:segno/control/binding/control_rig_reader.dart';
 import 'package:segno/control/binding/fx_binding_resolver.dart';
 import 'package:segno/control/binding/fx_binding_target.dart';
 
@@ -205,7 +207,10 @@ void main() {
           FxSlotTarget(address: _track5, slotId: 'a2'),
         ]);
         // A binding made to that chain before still resolves.
-        expect(looper.bindingResolves(const FxChainTarget(_track5)), isTrue);
+        expect(
+          LooperRigReads(looper).bindingResolves(const FxChainTarget(_track5)),
+          isTrue,
+        );
       });
 
       test("an effect's LED lights only while it sounds; pressing reads its "
@@ -272,7 +277,7 @@ void main() {
           'rack (R25)', () {
         trackChains[5] = [_fx('b1', rack: second)];
         expect(looper.bindingEnabled(firstRack), isNull);
-        expect(looper.bindingResolves(firstRack), isFalse);
+        expect(LooperRigReads(looper).bindingResolves(firstRack), isFalse);
         expect(looper.setBindingEnabled(firstRack, enabled: false), isFalse);
         verifyNever(
           () => looper.setRackEnabled(
@@ -333,7 +338,7 @@ void main() {
       test('a CONFIGURED but empty chain still resolves — its flag is real '
           'and stompable', () {
         expect(
-          looper.bindingResolves(
+          LooperRigReads(looper).bindingResolves(
             const FxChainTarget(FxAddress(stage: FxStage.track, index: 6)),
           ),
           isTrue,
@@ -397,7 +402,10 @@ void main() {
           FxAddress(stage: FxStage.loop, index: 3, lane: 0),
         ]) {
           expect(looper.bindingEnabled(FxChainTarget(address)), isNull);
-          expect(looper.bindingResolves(FxChainTarget(address)), isFalse);
+          expect(
+            LooperRigReads(looper).bindingResolves(FxChainTarget(address)),
+            isFalse,
+          );
         }
       });
 

@@ -6,6 +6,7 @@ import 'package:pedal_repository/pedal_repository.dart';
 import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/common/console_surface.dart';
+import 'package:segno/control/binding/control_rig.dart';
 import 'package:segno/control/binding/pedal_button_legend.dart';
 import 'package:segno/control/binding/pedal_switch_names.dart';
 import 'package:segno/control/control.dart';
