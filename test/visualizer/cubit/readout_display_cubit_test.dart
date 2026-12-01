@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:bloc_test/bloc_test.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:mocktail/mocktail.dart';
@@ -8,10 +9,12 @@ import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/looper/model/record_length.dart';
+import 'package:segno/visualizer/application/readout_commands.dart';
 import 'package:segno/visualizer/application/waveform_display_controller.dart';
 import 'package:segno/visualizer/cubit/readout_display_cubit.dart';
 import 'package:segno/visualizer/performance_readout.dart';
 import 'package:segno/visualizer/readout_command.dart';
+import 'package:segno/visualizer/readout_repository.dart';
 import 'package:segno/visualizer/waveform_window_service.dart';
 
 class _MockLooper extends Mock implements LooperRepository;
@@ -22,15 +25,26 @@ class _MockRecord extends Mock implements RecordSettings;
 
 class _MockTiming extends Mock implements RecordTimingSettings;
 
-/// A Track display whose window never opens.
+/// A Track display whose window never opens, and which records what it was
+/// told to say.
 class _UnopenableWindow extends NoopWaveformWindowService {
   int opens = 0;
+  bool failClose = false;
+  final refusals = <ReadoutRefusal>[];
 
   @override
   Future<bool> open() async {
     opens++;
     return false;
   }
+
+  @override
+  Future<void> close() async {
+    if (failClose) throw StateError('window enumeration failed');
+  }
+
+  @override
+  void showRefusal(ReadoutRefusal refusal) => refusals.add(refusal);
 }
 
 const _context = WaveformDisplayContext(
@@ -56,11 +70,13 @@ void main() {
   late _MockLooper looper;
   late _UnopenableWindow window;
   late _MockRecord record;
+  late _MockTempo tempo;
 
   setUp(() {
     looper = _MockLooper();
     window = _UnopenableWindow();
     record = _MockRecord();
+    tempo = _MockTempo();
     when(() => record.setDefaultLengthBars(any())).thenAnswer(
       (_) async => const RecordLengthOutcome(RecordLengthStatus.applied),
     );
@@ -73,10 +89,10 @@ void main() {
 
   ReadoutDisplayCubit build() => ReadoutDisplayCubit(
     repository: looper,
-    tempo: _MockTempo(),
+    tempo: tempo,
     record: record,
     timing: _MockTiming(),
-    window: window,
+    readout: ReadoutRepository(link: window),
     displayContext: _context,
   );
 
@@ -98,6 +114,50 @@ void main() {
     test('close releases the readout commands', () async {
       await build().close();
       expect(window.onReadoutCommand, isNull);
+    });
+
+    test('drops a command inside the waking touch, not after it', () {
+      fakeAsync((async) {
+        final cubit = build()..woke();
+        async.elapse(
+          ReadoutCommands.wakeGesture - const Duration(milliseconds: 1),
+        );
+        window.onReadoutCommand!(const LengthSet(8));
+        verifyNever(() => record.setDefaultLengthBars(any()));
+        async.elapse(const Duration(milliseconds: 1));
+        window.onReadoutCommand!(const LengthSet(8));
+        verify(() => record.setDefaultLengthBars(8)).called(1);
+        unawaited(cubit.close());
+        async.flushMicrotasks();
+      });
+    });
+
+    test('says a refused Clear tempo back to the readout', () async {
+      when(() => tempo.clearTempo())
+          .thenAnswer((_) async => EngineResult.notReady);
+      final cubit = build();
+      window.onReadoutCommand!(const TempoClear());
+      await pumpEventQueue();
+      expect(window.refusals, [ReadoutRefusal.tempoClearLocked]);
+      await cubit.close();
+    });
+
+    test('a display that fails to close still closes the cubit', () async {
+      window.failClose = true;
+      final cubit = build();
+      await cubit.close();
+      expect(cubit.isClosed, isTrue);
+    });
+
+    test('reports each touch on the readout', () async {
+      final cubit = build();
+      final touches = <void>[];
+      final subscription = cubit.activity.listen(touches.add);
+      window.onWindowActivity!();
+      expect(touches, hasLength(1));
+      await subscription.cancel();
+      expect(window.onWindowActivity, isNull);
+      await cubit.close();
     });
 
     blocTest<ReadoutDisplayCubit, ReadoutDisplayState>(

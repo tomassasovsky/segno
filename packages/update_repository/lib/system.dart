@@ -2,7 +2,7 @@
 ///
 /// Kept apart from `update_repository.dart`, so the app constructs the
 /// appliance client in one place. `kApplianceHelperPath` is here too: the
-/// app's `isAppliance()` checks for the helper it names.
+/// composition root checks for the helper it names.
 library;
 
 export 'package:appliance_client/appliance_client.dart'

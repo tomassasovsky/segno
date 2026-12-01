@@ -27,10 +27,10 @@ import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/app/view/encoder_navigation.dart';
 import 'package:segno/app/view/offscreen_pass_warmup.dart';
 import 'package:segno/app/view/standing_notices.dart';
+import 'package:segno/appliance/appliance_host.dart';
 import 'package:segno/appliance/cubit/display_brightness_cubit.dart';
 import 'package:segno/appliance/cubit/idle_dim_cubit.dart';
 import 'package:segno/appliance/idle_dim_host.dart';
-import 'package:segno/appliance/is_appliance.dart';
 import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
 import 'package:segno/appliance/power_off/cubit/power_inputs_cubit.dart';
 import 'package:segno/appliance/power_off/power_goodbye.dart';
@@ -80,8 +80,8 @@ import 'package:wifi_repository/wifi_repository.dart';
 class App extends StatefulWidget {
   /// Creates an [App] driven by the injected repositories.
   ///
-  /// The repositories and [waveformWindow] are injected so tests can supply
-  /// fakes / a no-op window service instead of the native device and the
+  /// The repositories are injected so tests can supply fakes instead of the
+  /// native device, and [readout] over a no-op window service instead of the
   /// link to the Track display.
   const new({
     required this.repository,
@@ -89,7 +89,7 @@ class App extends StatefulWidget {
     required this.midiDeviceRepository,
     required this.settings,
     required this.mixSettings,
-    required this.waveformWindow,
+    required this.readout,
     required this.sessionRepository,
     required this.performanceRepository,
     required this.guards,
@@ -108,6 +108,7 @@ class App extends StatefulWidget {
     this.instrumentRepository,
     this.audioRecoveryConfig,
     this.powerKeySource,
+    this.appliance = false,
     super.key,
   });
 
@@ -141,9 +142,13 @@ class App extends StatefulWidget {
   /// lease and wait for leases taken after the save.
   final StorageRepository storage;
 
-  /// Injected power-button source. Null starts an evdev listener on Linux
-  /// when `segno-update-ctl` exists, and nothing elsewhere.
+  /// The rear power button, which the composition root opens on the
+  /// console; null where there is none. Closed with this app.
   final PowerKeySource? powerKeySource;
+
+  /// Whether this is the console, as the composition root decided it.
+  /// Settings shows Power only there.
+  final bool appliance;
 
   /// Halt. The composition root passes the appliance helper's poweroff.
   final Future<void> Function() powerOff;
@@ -183,8 +188,8 @@ class App extends StatefulWidget {
   /// The shared mix transaction owner created before audio bootstrap.
   final MixSettingsCoordinator mixSettings;
 
-  /// Manages the secondary output-waveform window.
-  final WaveformWindowService waveformWindow;
+  /// The Track display: the secondary output-waveform window.
+  final ReadoutRepository readout;
 
   /// The shared session repository (save/load + export), sharing the engine.
   final SessionRepository sessionRepository;
@@ -285,9 +290,7 @@ class _AppState extends State<App> {
         AppLog.error('settings startup failed', error: error, stack: stack);
       }),
     );
-    _powerKeySource =
-        widget.powerKeySource ??
-        openAppliancePowerKeySource(onAppliance: isAppliance());
+    _powerKeySource = widget.powerKeySource;
   }
 
   @override
@@ -585,7 +588,10 @@ class _AppState extends State<App> {
         RepositoryProvider.value(value: widget.brightness),
         RepositoryProvider.value(value: widget.displayOutputs),
         RepositoryProvider.value(value: widget.touchCalibration),
-        RepositoryProvider.value(value: widget.waveformWindow),
+        RepositoryProvider.value(value: widget.readout),
+        RepositoryProvider.value(
+          value: ApplianceHost(isConsole: widget.appliance),
+        ),
         RepositoryProvider.value(value: widget.consoleFacts),
         RepositoryProvider.value(value: widget.cpuLoad),
         RepositoryProvider.value(value: _storage),
@@ -593,8 +599,6 @@ class _AppState extends State<App> {
         // Library's exports and backups enter transfer guards on what
         // they read, and touch calibration holds its own guard.
         RepositoryProvider<GuardRegistry>.value(value: widget.guards),
-        if (_powerKeySource != null)
-          RepositoryProvider<PowerKeySource>.value(value: _powerKeySource!),
       ],
       child: MultiBlocProvider(
         providers: [
@@ -759,12 +763,16 @@ class _AppState extends State<App> {
             },
           ),
           BlocProvider<StorageCubit>.value(value: _runtime.storage),
-          // The USB-C power-cycle notice asks for power from _AppView, above
-          // the looper's PowerHost. That press reads this cubit. The host
-          // keeps its own for pedal presses; both read the same storage.
+          // The looper's PowerHost answers the rear power button's and the
+          // pedals' presses through this cubit, and the USB-C power-cycle
+          // notice, which asks for power from _AppView above it, reads its
+          // transfer flag.
           BlocProvider(
-            create: (context) =>
-                PowerInputsCubit(storage: context.read<StorageRepository>()),
+            create: (context) => PowerInputsCubit(
+              storage: context.read<StorageRepository>(),
+              pedal: context.read<PedalRepository>(),
+              powerKey: _powerKeySource?.presses,
+            ),
           ),
           BlocProvider<RecordTimingCubit>.value(value: _timingView),
           BlocProvider<TempoCubit>.value(value: _tempoView),
@@ -907,7 +915,7 @@ class _AppState extends State<App> {
               tempo: context.read<TempoSettings>(),
               record: context.read<RecordSettings>(),
               timing: context.read<RecordTimingSettings>(),
-              window: widget.waveformWindow,
+              readout: context.read<ReadoutRepository>(),
               displayContext: _readoutDisplayContext(context),
             ),
           ),
@@ -918,7 +926,7 @@ class _AppState extends State<App> {
             ),
           ),
         ],
-        child: _AppView(waveformWindow: widget.waveformWindow),
+        child: const _AppView(),
       ),
     );
   }
@@ -927,9 +935,7 @@ class _AppState extends State<App> {
 /// Builds the themed [MaterialApp], wires the macOS system menu, and opens /
 /// closes the secondary waveform window for tracks mode.
 class _AppView extends StatefulWidget {
-  const new({required this.waveformWindow});
-
-  final WaveformWindowService waveformWindow;
+  const new();
 
   @override
   State<_AppView> createState() => _AppViewState();
@@ -939,6 +945,7 @@ class _AppViewState extends State<_AppView> {
   /// The length and record timing owners' publications, which the readout's
   /// Loop panel shows (#1654).
   late final List<StreamSubscription<void>> _loopSettingsSubs;
+  late final StreamSubscription<void> _readoutActivity;
   bool _restoreNoticeScheduled = false;
 
   /// "Not now" on the power-cycle message holds until the next boot.
@@ -991,12 +998,12 @@ class _AppViewState extends State<_AppView> {
     final readout = context.read<ReadoutDisplayCubit>();
     // A touch on the Track display wakes an idle-dimmed console, and the
     // touch that wakes it presses nothing on the readout.
-    widget.waveformWindow.onWindowActivity = () {
+    _readoutActivity = readout.activity.listen((_) {
       if (!mounted) return;
       final idle = context.read<IdleDimCubit>();
       if (idle.state.dimmed) readout.woke();
       idle.activity();
-    };
+    });
     _loopSettingsSubs = [
       context.read<RecordSettings>().stream.listen(
         (_) => _updateDisplayContext(),
@@ -1124,7 +1131,7 @@ class _AppViewState extends State<_AppView> {
 
   @override
   void dispose() {
-    widget.waveformWindow.onWindowActivity = null;
+    unawaited(_readoutActivity.cancel());
     for (final subscription in _loopSettingsSubs) {
       unawaited(subscription.cancel());
     }

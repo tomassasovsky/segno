@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/app/console_audio_devices.dart';
-import 'package:segno/appliance/systemd_notify.dart';
 import 'package:segno/logging/app_log.dart';
 
 /// The audio side of the boot health heartbeat, as `segno-mark-good` reads it.
@@ -82,7 +81,8 @@ class BootReadiness {
     this.interval = const Duration(seconds: 5),
   });
 
-  final SystemdNotify _notify;
+  /// Sends one notification to systemd and says whether it went.
+  final bool Function(String state) _notify;
   final Future<void> _firstFrame;
   final BootAudio Function() _audio;
   final int Function() _audioFrames;

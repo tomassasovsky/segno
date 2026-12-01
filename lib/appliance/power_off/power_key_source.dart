@@ -16,7 +16,8 @@ abstract interface class PowerKeySource {
   Future<void> close();
 }
 
-/// Opens an [EvdevPowerKeySource] when [onAppliance] (see `isAppliance()`).
+/// Opens an [EvdevPowerKeySource] when [onAppliance], the composition root's
+/// word on whether this is the console.
 ///
 /// Returns null everywhere else — desktop, a Linux image without the helper,
 /// tests. Missing `pwr_button` is a silent no-op inside the source, not a

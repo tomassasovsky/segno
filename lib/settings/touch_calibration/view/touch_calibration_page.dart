@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
@@ -59,6 +57,7 @@ class TouchCalibrationPage extends StatelessWidget {
         screen: screen,
         captureTargets: readout ? captureTargets : MainCalibrationArea.toScreen,
         testTargets: readout ? testTargets : MainCalibrationArea.testToScreen,
+        readout: readout ? context.read<ReadoutRepository>() : null,
       )..start(),
       child: TouchCalibrationView(screen: screen),
     );
@@ -118,37 +117,15 @@ class TouchCalibrationView extends StatefulWidget {
 }
 
 class _TouchCalibrationViewState extends State<TouchCalibrationView> {
-  late final WaveformWindowService _link = context
-      .read<WaveformWindowService>();
-
   bool get _readout => widget.screen == TouchScreen.readout;
 
-  @override
-  void initState() {
-    super.initState();
-    if (_readout) {
-      _link.onCalibrationTap = context.read<TouchCalibrationCubit>().tap;
-    }
-  }
-
-  @override
-  void dispose() {
-    if (_readout) {
-      _link.onCalibrationTap = null;
-      unawaited(_link.showCalibrationTarget(null));
-    }
-    super.dispose();
-  }
-
-  /// Mirrors the cubit's target onto the Track display. Unreachable means
-  /// the panel went away: nothing can be measured, so the calibration ends.
-  Future<void> _mirror(TouchCalibrationState state) async {
+  /// Mirrors the cubit's target onto the Track display.
+  void _mirror(TouchCalibrationState state) {
     final target = state.target;
-    final shown = await _link.showCalibrationTarget(
+    context.read<TouchCalibrationCubit>().mirror(
       target,
       label: target == null ? '' : _stepLabel(context.l10n, state),
     );
-    if (!shown && mounted) context.read<TouchCalibrationCubit>().cancel();
   }
 
   void _cancel() => context.read<TouchCalibrationCubit>().cancel();
@@ -167,7 +144,7 @@ class _TouchCalibrationViewState extends State<TouchCalibrationView> {
           case .kept || .reverted:
             Navigator.maybePop(context);
           case .capture || .test:
-            if (_readout) unawaited(_mirror(state));
+            if (_readout) _mirror(state);
           // The 7" keeps its last target while a calibration is applied,
           // stored or reverted, rather than blanking for a moment.
           case .loading ||

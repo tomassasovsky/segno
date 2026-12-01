@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/app/segno_navigator.dart';
+import 'package:segno/appliance/appliance_host.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_fade.dart';
 import 'package:segno/control/view/pedal_setup/pedal_hardware_face.dart';
@@ -152,6 +153,10 @@ void main() {
             BlocProvider<ControlCubit>.value(value: control),
             BlocProvider<LooperBloc>.value(value: looper),
             BlocProvider<TracksCubit>.value(value: tracks),
+            // Not the console: Settings shows no Power.
+            RepositoryProvider.value(
+              value: const ApplianceHost(isConsole: false),
+            ),
           ],
           child: MaterialApp(
             navigatorKey: segnoNavigatorKey,

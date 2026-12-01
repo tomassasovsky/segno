@@ -8,7 +8,7 @@ import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/model/capture_count.dart';
 import 'package:segno/looper/model/loop_bars_scaling.dart';
 import 'package:segno/visualizer/performance_readout.dart';
-import 'package:segno/visualizer/waveform_window_service.dart';
+import 'package:segno/visualizer/readout_repository.dart';
 
 /// Presentation facts supplied by the main screen, independent of its Cubits.
 class WaveformDisplayContext extends Equatable {
@@ -88,19 +88,20 @@ enum WaveformDisplayFailure {
 /// [_frame]; a trailing gate sends the latest change. Readout retries use a
 /// timer without resampling playheads.
 class WaveformDisplayController {
-  /// Connects the live repository to its exclusively owned window channel.
-  /// Await [close] before handing the injected service to another controller.
+  /// Connects the live repository to the Track display in [_window].
+  /// Await [close] before handing [_window] to another controller.
   new({
     required this._repository,
     required this._window,
     required this._context,
   }) {
-    _window.onWindowReady = _onWindowReady;
+    _windowReady = _window.windowReady.listen((_) => _onWindowReady());
   }
 
   static const _frame = Duration(milliseconds: 33);
   final LooperRepository _repository;
-  final WaveformWindowService _window;
+  final ReadoutRepository _window;
+  late final StreamSubscription<void> _windowReady;
   final _failures = StreamController<WaveformDisplayFailure>.broadcast();
   WaveformDisplayContext _context;
   StreamSubscription<LooperState>? _states;
@@ -326,7 +327,7 @@ class WaveformDisplayController {
   Future<void> _close() async {
     _closed = true;
     _stopDelivery();
-    _window.onWindowReady = null;
+    unawaited(_windowReady.cancel());
     try {
       await _transition;
     } finally {
