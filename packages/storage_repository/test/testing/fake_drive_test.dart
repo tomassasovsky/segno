@@ -63,6 +63,44 @@ void main() {
     );
   });
 
+  test('keep both names a copy as the repository does: a dot in the '
+      'directory or a leading dot is no extension', () async {
+    await drive.close();
+    Directory('${temp.path}/usb.v2').createSync();
+    drive = FakeDrive('${temp.path}/usb.v2');
+
+    await copy('notes', ConflictPolicy.keepBoth);
+    expect(
+      await copy('notes', ConflictPolicy.keepBoth),
+      '${drive.mount}/notes (2)',
+    );
+    await copy('.hidden', ConflictPolicy.keepBoth);
+    expect(
+      await copy('.hidden', ConflictPolicy.keepBoth),
+      '${drive.mount}/.hidden (2)',
+    );
+  });
+
+  test('a path outside the drive is refused', () async {
+    await expectLater(
+      copy('../escape.wav', ConflictPolicy.replace),
+      throwsArgumentError,
+    );
+    await expectLater(copy('', ConflictPolicy.replace), throwsArgumentError);
+    expect(drive.files, isEmpty);
+  });
+
+  // Unlike the repository, the fake does not refuse a copy to a read-only
+  // or a lost drive; its lease refuses another generation, and
+  // leaseRefusal stands in for the guard table.
+  test(
+    'copies to a read-only drive, which the repository would refuse',
+    () async {
+      drive.status = RemovableVolumeStatus.readOnly;
+      expect(await copy('a.wav', ConflictPolicy.ask), '${drive.mount}/a.wav');
+    },
+  );
+
   test('replace overwrites', () async {
     await copy('a.wav', ConflictPolicy.replace);
     expect(await copy('a.wav', ConflictPolicy.replace), '${drive.mount}/a.wav');

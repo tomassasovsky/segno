@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
+import 'package:storage_repository/src/copy_names.dart';
 import 'package:storage_repository/src/drive_export.dart';
 import 'package:storage_repository/storage_repository.dart';
 
@@ -15,11 +16,14 @@ typedef DriveCopy = ({
 /// A [StorageRepository] with one drive mounted at a real temporary
 /// directory, so an export's files land where a test can read them.
 ///
-/// `copyFile` follows the repository's contract (`ask` throws [NameConflict]
-/// before writing, `keepBoth` suffixes ` (2)`, `replace` overwrites), and
-/// records every call. [failOnCopy] makes the copy with that 1-based number
-/// throw [failure] instead, before it writes anything, as the repository's
-/// part protocol does.
+/// `copyFile` follows the repository's contract (a path must stay inside the
+/// drive, `ask` throws [NameConflict] before writing, `keepBoth` names the
+/// copy as the repository does, `replace` overwrites), and records every
+/// call. [failOnCopy] makes the copy with that 1-based number throw
+/// [failure] instead, before it writes anything, as the repository's part
+/// protocol does. It does not refuse a copy to a read-only or a lost drive:
+/// [withWriteLease] refuses another generation, and [leaseRefusal] stands in
+/// for the guard table.
 class FakeDrive implements StorageRepository {
   /// Creates a drive of [generation] mounted at [mount].
   new(
@@ -138,20 +142,21 @@ class FakeDrive implements StorageRepository {
     beforeCopy?.call(copies.length);
     if (hold case final hold?) await hold.future;
     if (failOnCopy == copies.length) throw failure;
+    segmentsInsideRoot(relativePath);
     var target = '$mount/$relativePath';
-    if (File(target).existsSync()) {
+    bool taken(String path) =>
+        FileSystemEntity.typeSync(path) != FileSystemEntityType.notFound;
+    if (taken(target)) {
       switch (onConflict) {
         case ConflictPolicy.ask:
           throw NameConflict(target);
         case ConflictPolicy.keepBoth:
-          final dot = target.lastIndexOf('.');
-          final stem = dot < 0 ? target : target.substring(0, dot);
-          final ext = dot < 0 ? '' : target.substring(dot);
+          final wanted = target;
           var n = 2;
-          while (File('$stem ($n)$ext').existsSync()) {
+          while (taken(keepBothName(wanted, n))) {
             n++;
           }
-          target = '$stem ($n)$ext';
+          target = keepBothName(wanted, n);
         case ConflictPolicy.replace:
           break;
       }

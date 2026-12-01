@@ -7,6 +7,7 @@ import 'package:operation_guards/operation_guards.dart';
 import 'package:segno_engine/segno_engine.dart'
     as engine
     show RenameOutcome, StorageIo;
+import 'package:storage_repository/src/copy_names.dart';
 import 'package:storage_repository/src/drive_export.dart';
 import 'package:storage_repository/src/models/conflict_policy.dart';
 import 'package:storage_repository/src/models/eject_outcome.dart';
@@ -677,7 +678,7 @@ class StorageRepository implements ActiveOperationSource {
     String relativePath, {
     required ConflictPolicy onConflict,
   }) async {
-    final segments = _insideRoot(relativePath);
+    final segments = segmentsInsideRoot(relativePath);
     final held = acquire(destination, WritePurpose.copy);
     try {
       checkFileSizes(destination, [_lengthOf(sourcePath)]);
@@ -749,20 +750,6 @@ class StorageRepository implements ActiveOperationSource {
     } finally {
       held.release();
     }
-  }
-
-  /// [relativePath]'s segments, or an [ArgumentError] when it is empty,
-  /// absolute, or has an empty, `.` or `..` segment.
-  static List<String> _insideRoot(String relativePath) {
-    final segments = relativePath.split('/');
-    if (segments.any((s) => s.isEmpty || s == '.' || s == '..')) {
-      throw ArgumentError.value(
-        relativePath,
-        'relativePath',
-        'must be a relative path inside the destination',
-      );
-    }
-    return segments;
   }
 
   /// The prefix of every hidden entry an [exportToDrive] keeps in a folder:
@@ -977,14 +964,8 @@ class StorageRepository implements ActiveOperationSource {
         }
         return wanted;
       case ConflictPolicy.keepBoth:
-        final slash = wanted.lastIndexOf('/');
-        final dot = wanted.lastIndexOf('.');
-        // `.hidden` and `name` have no extension; `take.wav` does.
-        final split = dot > slash + 1 ? dot : wanted.length;
-        final stem = wanted.substring(0, split);
-        final extension = wanted.substring(split);
         for (var n = 1; ; n++) {
-          final candidate = n == 1 ? wanted : '$stem ($n)$extension';
+          final candidate = keepBothName(wanted, n);
           if (_publishWithoutReplacing(part, candidate)) return candidate;
         }
     }
