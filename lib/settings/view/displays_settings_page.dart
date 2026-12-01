@@ -9,7 +9,7 @@ import 'package:segno/appliance/cubit/display_brightness_cubit.dart';
 import 'package:segno/appliance/cubit/display_presence_cubit.dart';
 import 'package:segno/appliance/cubit/idle_dim_cubit.dart';
 import 'package:segno/appliance/display_brightness_edit.dart';
-import 'package:segno/appliance/software_brightness.dart';
+import 'package:segno/appliance/display_brightness_levels.dart';
 import 'package:segno/console_leds/view/console_leds_page.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/high_contrast_cubit.dart';

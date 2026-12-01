@@ -203,7 +203,7 @@ class _StateLine extends StatelessWidget {
       LooperMeterState.muted => surface.textSecondary,
       LooperMeterState.empty => surface.textMuted,
     };
-    final length = track?.lengthText(l10n);
+    final length = track == null ? null : readoutTrackLength(l10n, track);
     return Row(
       crossAxisAlignment: CrossAxisAlignment.baseline,
       textBaseline: TextBaseline.alphabetic,
