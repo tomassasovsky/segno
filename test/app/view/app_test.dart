@@ -728,6 +728,8 @@ class _PowerKey implements PowerKeySource {
 
   void press() => _presses.add(null);
 
+  bool get closed => _presses.isClosed;
+
   @override
   Future<void> close() => _presses.close();
 }
@@ -3988,6 +3990,19 @@ void main() {
     testWidgets('no update toast on an unsupported platform', (tester) async {
       await pumpApp(tester, NoopMainScreenLink());
       expect(noticeSaid(AppNoticeId.update), isFalse);
+    });
+
+    testWidgets('closing the app closes the power button reader', (
+      tester,
+    ) async {
+      final key = _PowerKey();
+      await pumpApp(tester, NoopMainScreenLink(), powerKeySource: key);
+      expect(key.closed, isFalse);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+
+      expect(key.closed, isTrue);
     });
 
     testWidgets('renders the looper as the home page in tracks', (

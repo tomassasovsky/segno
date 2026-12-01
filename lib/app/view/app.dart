@@ -291,6 +291,8 @@ class _AppState extends State<App> {
   @override
   void dispose() {
     unawaited(_powerNoticeSubscription?.cancel());
+    // Releases the power button's grab and stops its reader.
+    unawaited(widget.console.close());
     unawaited(_settingsRecoverySubscription?.cancel());
     unawaited(_looperNoticeSubscription?.cancel());
     unawaited(_externalFeedback.close());

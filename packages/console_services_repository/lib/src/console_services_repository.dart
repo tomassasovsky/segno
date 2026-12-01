@@ -20,9 +20,9 @@ typedef SaveScreenCapture = Future<String> Function({
 /// leaves out what a screen does not have: the readout has no power button
 /// and sends no notifications, and the macOS dev host has neither.
 ///
-/// It lives for the process, as the other repositories the composition root
-/// builds do: the power button's reader is opened once at boot and nothing
-/// closes it, and the kernel releases its grab when the process exits.
+/// It lives as long as the app that the composition root gives it to: the
+/// power button's reader is opened once at boot, and [close], which the
+/// app's teardown calls, releases its grab and stops its reader.
 class ConsoleServicesRepository {
   /// Creates a [ConsoleServicesRepository] over the clients the composition
   /// root opened. [_powerKey] is null without a power button, and [_notify]
@@ -65,4 +65,8 @@ class ConsoleServicesRepository {
     required DateTime at,
     required List<int> png,
   }) => _saveCapture(screen: screen, at: at, png: png, kept: capturesKept);
+
+  /// Closes the power button's reader, which releases its grab on the device
+  /// and stops its isolate. Nothing to do without a power button.
+  Future<void> close() async => await _powerKey?.close();
 }

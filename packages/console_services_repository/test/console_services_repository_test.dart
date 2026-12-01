@@ -12,6 +12,8 @@ class _PowerKey implements PowerKeySource {
   @override
   Stream<void> get presses => _presses.stream;
 
+  bool get closed => _presses.isClosed;
+
   @override
   Future<void> close() => _presses.close();
 }
@@ -72,6 +74,25 @@ void main() {
       );
       expect(repository.underSystemd, isFalse);
       expect(repository.notifySystemd('READY=1'), isFalse);
+    });
+
+    test('close closes the power button it was given', () async {
+      final key = _PowerKey();
+      final repository = ConsoleServicesRepository(
+        captureRequests: const Stream<void>.empty(),
+        saveCapture: _noSave,
+        powerKey: key,
+      );
+      await repository.close();
+      expect(key.closed, isTrue);
+    });
+
+    test('close does nothing without a power button', () async {
+      final repository = ConsoleServicesRepository(
+        captureRequests: const Stream<void>.empty(),
+        saveCapture: _noSave,
+      );
+      await expectLater(repository.close(), completes);
     });
 
     test('passes capture requests and writes through', () async {
