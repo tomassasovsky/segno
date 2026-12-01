@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:segno/app/application/owned_value_port.dart';
 import 'package:segno/backing/model/backing_mix.dart';
 import 'package:segno/control/binding/binding_labels.dart';
+import 'package:segno/control/binding/control_availability.dart';
 import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/control/binding/expression_catalogue.dart';
 import 'package:segno/control/binding/mix_value_scale.dart';
@@ -152,7 +153,12 @@ void main() {
         l10n.routingPanLeftAmount(100),
       );
       expect(
-        valueTargetLabel(l10n, const [], f.looper, const ClickPanTarget()),
+        valueTargetLabel(
+          l10n,
+          const [],
+          ControlAvailability(looper: f.looper),
+          const ClickPanTarget(),
+        ),
         l10n.mixerClickPan,
       );
     });
@@ -164,8 +170,7 @@ void main() {
         for (final d in expressionDestinations(
           l10n,
           const [],
-          f.looper,
-          owned: owned,
+          ControlAvailability(looper: f.looper, owned: owned),
         ))
           if (d.id == id)
             for (final g in d.groups)

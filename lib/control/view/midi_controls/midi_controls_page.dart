@@ -134,8 +134,7 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
         : switch (_view) {
             _MidiView.list || _MidiView.editor => null,
             _MidiView.destinations => ExpressionDestinationPicker(
-              destinations: controlDestinations(
-                context,
+              destinations: expressionDestinations(
                 l10n,
                 context.watch<TracksCubit>().state.names,
                 availability,
@@ -925,17 +924,17 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
             ? l10n.midiUnavailableAction
             : controlActionLabel(l10n, names, action);
       case MidiParameterControl(:final key):
-        final control = context.read<ControlCubit>();
+        final rig = context.read<ControlCubit>().readAvailability();
         final target = ControlValueTarget.tryParse(key);
         if (target != null) {
-          final name = control.valueTargetName(l10n, names, target);
+          final name = expressionTargetName(l10n, names, rig, target);
           return '${name.destination} · '
-              '${control.valueRowName(l10n, names, target)}';
+              '${expressionRowName(l10n, names, rig, target)}';
         }
         final activation = FxBindingTarget.tryParse(key);
         if (activation != null) {
           return '${fxStageLabel(l10n, names, activation.address)} · '
-              '${control.activationName(l10n, activation)}';
+              '${expressionActivationName(l10n, rig, activation)}';
         }
         return l10n.midiMissingControl;
     }

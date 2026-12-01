@@ -7,7 +7,7 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/external_feedback_notices.dart';
-import 'package:segno/control/binding/expression_catalogue.dart';
+import 'package:segno/control/binding/control_availability.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/external_feedback.dart';
 import 'package:segno/l10n/l10n.dart';
@@ -36,17 +36,11 @@ void main() {
       final feedback = StreamController<ExternalFeedback>();
       final notices = NoticesCubit();
       final log = NoticeLog(notices);
-      final looper = _MockLooperRepository();
       final presenter = ExternalFeedbackNotices(
         feedback: feedback.stream,
         notices: notices,
         trackNames: () => const ['Drums'],
-        activationName: (l10n, target) =>
-            expressionActivationName(l10n, looper, target),
-        valueTargetName: (l10n, names, target) =>
-            expressionTargetName(l10n, names, looper, target),
-        valueRowName: (l10n, names, target) =>
-            expressionRowName(l10n, names, looper, target),
+        rig: ControlAvailability(looper: _MockLooperRepository()),
       );
       body(clock, feedback, notices, log);
       unawaited(presenter.close());

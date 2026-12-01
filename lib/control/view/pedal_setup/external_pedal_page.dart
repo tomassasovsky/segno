@@ -13,7 +13,7 @@ import 'package:segno/control/binding/external_controls.dart';
 import 'package:segno/control/binding/external_expression.dart';
 import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/binding/fx_binding_target.dart';
-import 'package:segno/control/binding/pedal_button_legend.dart';
+import 'package:segno/control/binding/pedal_switch_names.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
 import 'package:segno/control/view/control_availability_view.dart';
 import 'package:segno/control/view/pedal_setup/expression_calibration_panel.dart';
@@ -537,8 +537,7 @@ class _ExternalPedalPageState extends State<ExternalPedalPage> {
 
   List<ExpressionDestination> _destinations(BuildContext context) {
     final availability = controlAvailability(context, watch: true);
-    return controlDestinations(
-      context,
+    return expressionDestinations(
       context.l10n,
       context.watch<TracksCubit>().state.names,
       availability,
@@ -1117,10 +1116,13 @@ class _ExpressionWorkspace extends StatelessWidget {
       for (final mapping in expression.mappings)
         ExpressionRow(
           mapping: mapping,
-          destination: control
-              .valueTargetName(l10n, names, mapping.target)
-              .destination,
-          control: control.valueRowName(l10n, names, mapping.target),
+          destination: expressionTargetName(
+            l10n,
+            names,
+            availability,
+            mapping.target,
+          ).destination,
+          control: expressionRowName(l10n, names, availability, mapping.target),
           available: control.resolvesTarget(
             mapping.target,
             owned: availability.owned,
@@ -1129,7 +1131,7 @@ class _ExpressionWorkspace extends StatelessWidget {
             l10n,
             availability.blockedBy(mapping.target),
           ),
-          art: control.targetArt(mapping.target),
+          art: expressionTargetArt(availability, mapping.target),
         ),
     ];
   }
@@ -1543,20 +1545,23 @@ class _ControlsPanel extends StatelessWidget {
         ExternalControlRow.activation(
           activation: activation,
           destination: fxStageLabel(l10n, names, activation.target.address),
-          name: control.activationName(l10n, activation.target),
+          name: expressionActivationName(l10n, availability, activation.target),
           available: control.resolvesTarget(
             activation.target,
             owned: availability.owned,
           ),
-          art: control.targetArt(activation.target),
+          art: expressionTargetArt(availability, activation.target),
         ),
       for (final parameter in controls.parameters)
         ExternalControlRow.parameter(
           parameter: parameter,
-          destination: control
-              .valueTargetName(l10n, names, parameter.target)
-              .destination,
-          name: control.valueRowName(l10n, names, parameter.target),
+          destination: expressionTargetName(
+            l10n,
+            names,
+            availability,
+            parameter.target,
+          ).destination,
+          name: expressionRowName(l10n, names, availability, parameter.target),
           available: control.resolvesTarget(
             parameter.target,
             owned: availability.owned,
@@ -1565,7 +1570,7 @@ class _ControlsPanel extends StatelessWidget {
             l10n,
             availability.blockedBy(parameter.target),
           ),
-          art: control.targetArt(parameter.target),
+          art: expressionTargetArt(availability, parameter.target),
         ),
     ];
     final open = rows.any((row) => row.target == this.open)
@@ -1785,8 +1790,7 @@ class _ButtonPicker extends StatelessWidget {
                     },
                   )
                 : ExpressionDestinationPicker(
-                    destinations: controlDestinations(
-                      context,
+                    destinations: expressionDestinations(
                       l10n,
                       context.watch<TracksCubit>().state.names,
                       availability,
