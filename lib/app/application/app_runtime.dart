@@ -10,6 +10,7 @@ import 'package:pedal_repository/pedal_repository.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/application/owned_value_port.dart';
 import 'package:segno/app/application/performance_names.dart';
+import 'package:segno/app/cubit/settings_recovery_cubit.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/app/settings_mix_persistence.dart';
@@ -121,6 +122,7 @@ class AppRuntime {
       updateInstalling: updates.installInProgress,
     );
     looperNotices = LooperNoticesCubit(repository: repository);
+    settingsRecovery = SettingsRecoveryCubit(owners: owners, mix: mix);
     looper = LooperBloc(
       repository: repository,
       settings: settings,
@@ -258,6 +260,10 @@ class AppRuntime {
 
   /// The looper's refusals and warnings, for the shell's notices.
   late final LooperNoticesCubit looperNotices;
+
+  /// The settings owners' and the mix's failures and recoveries, for the
+  /// shell's notices.
+  late final SettingsRecoveryCubit settingsRecovery;
   late final ControlCubit control;
   late final SessionCubit session;
 
@@ -372,6 +378,7 @@ class AppRuntime {
       control.close,
       looper.close,
       looperNotices.close,
+      settingsRecovery.close,
       tracks.close,
       inputs.close,
       storage.close,

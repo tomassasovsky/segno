@@ -20,6 +20,7 @@ import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/application/app_runtime.dart';
 import 'package:segno/app/cubit/bluetooth_retired_cubit.dart';
+import 'package:segno/app/cubit/settings_recovery_cubit.dart';
 import 'package:segno/app/external_feedback_notices.dart';
 import 'package:segno/app/foot_session_catalogue.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
@@ -49,11 +50,12 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
-import 'package:segno/looper/application/settings_owner.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/looper/cubit/looper_notices_cubit.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/model/owned_setting.dart';
+import 'package:segno/looper/model/record_options_view_state.dart';
+import 'package:segno/looper/model/record_timing.dart';
 import 'package:segno/looper/model/stored_track_name.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/pedal/cubit/encoder_cubit.dart';
@@ -209,12 +211,11 @@ class _AppState extends State<App> {
   late final StorageRepository _storage;
   late final AppRuntime _runtime;
   late final RecordOptionsCubit _recordView;
-  StreamSubscription<MixSettingsOutcome>? _mixFailureSubscription;
+  StreamSubscription<SettingsRecoveryState>? _settingsRecoverySubscription;
 
   /// The app's one notice centre (#1562), held while the Power screen is up.
   late final NoticesCubit _notices;
   late final TempoCubit _tempoView;
-  final _ownerSubscriptions = <StreamSubscription<void>>[];
   StreamSubscription<LooperNotice?>? _looperNoticeSubscription;
   late final ExternalFeedbackNotices _externalFeedback;
   late final PlaybackOptionsCubit _playbackView;
@@ -244,17 +245,10 @@ class _AppState extends State<App> {
     _powerNoticeSubscription = _runtime.power.stream.listen(
       (state) => _notices.setHeld(held: state.isUiUp),
     );
-    _mixFailureSubscription = _runtime.mix.failures.listen(_showMixFailure);
+    _settingsRecoverySubscription = _runtime.settingsRecovery.stream.listen(
+      (state) => _showSettingsRecovery(state.notice),
+    );
     _tempoView = TempoCubit(settings: _runtime.tempo);
-    for (final owner in _runtime.owners.all) {
-      _ownerSubscriptions.addAll([
-        owner.failures.listen((outcome) => _showOwnedFailure(owner, outcome)),
-        // A restart replay can resolve an owed value without Retry.
-        owner.recovered.listen(
-          (_) => _notices.clear(_ownedNotice(owner.key).id),
-        ),
-      ]);
-    }
     // Refusals and warnings from any surface, so a press that did nothing is
     // never silent: a take that recorded its input's Post effects into
     // itself (#1713) and a length Undo or Redo that did nothing (#1168) are
@@ -283,10 +277,7 @@ class _AppState extends State<App> {
   @override
   void dispose() {
     unawaited(_powerNoticeSubscription?.cancel());
-    unawaited(_mixFailureSubscription?.cancel());
-    for (final subscription in _ownerSubscriptions) {
-      unawaited(subscription.cancel());
-    }
+    unawaited(_settingsRecoverySubscription?.cancel());
     unawaited(_looperNoticeSubscription?.cancel());
     unawaited(_externalFeedback.close());
     unawaited(_notices.close());
@@ -310,40 +301,70 @@ class _AppState extends State<App> {
     ]);
   }
 
-  /// A settings owner's failure (#1562): a value it owes is a must-act
-  /// message with Retry until the owner is ready again; a change it refused
-  /// passes by, and is dropped while that recovery stands (one cause, one
-  /// notice).
-  void _showOwnedFailure(
-    SettingsOwner<Object, Object?> owner,
-    SettingOutcome outcome,
-  ) {
-    if (!mounted || outcome.status == SettingStatus.superseded) return;
-    final notice = _ownedNotice(owner.key);
-    AppLog.error(
-      '${owner.key.name}: ${outcome.status.name} ${outcome.error ?? ''}',
-    );
-    if (outcome.status == SettingStatus.recoveryRequired) {
-      _notices.raise(
-        Notice(
-          id: notice.id,
-          tone: NoticeTone.warning,
-          title: notice.recovery,
-          action: retryNoticeAction(
-            _notices,
-            notice.id,
-            () async => (await owner.recover()).isOk && owner.ready,
+  /// What a settings owner or the mix owner reported (#1562): a value it
+  /// owes is a must-act message with Retry until the owner is ready again;
+  /// a change it refused passes by, and is dropped while that recovery
+  /// stands (one cause, one notice).
+  void _showSettingsRecovery(SettingsRecoveryNotice? notice) {
+    if (!mounted) return;
+    final recovery = _runtime.settingsRecovery;
+    switch (notice) {
+      case null:
+        return;
+      case OwnedRecoveryRequired(:final setting):
+        final owned = _ownedNotice(setting);
+        _notices.raise(
+          Notice(
+            id: owned.id,
+            tone: NoticeTone.warning,
+            title: owned.recovery,
+            action: _retryAction(owned.id, () => recovery.retryOwned(setting)),
           ),
-        ),
-      );
-      return;
+        );
+      case OwnedRefused(:final setting, :final ready):
+        final owned = _ownedNotice(setting);
+        // A recovery resolved without its Retry no longer stands.
+        if (ready) _notices.clear(owned.id);
+        _notices.show(
+          Notice(id: owned.id, tone: NoticeTone.warning, title: owned.refused),
+        );
+      case OwnedRecovered(:final setting):
+        _notices.clear(_ownedNotice(setting).id);
+      case MixRecoveryRequired(:final stopped):
+        // Critical when audio was stopped to protect the settings.
+        _notices.raise(
+          Notice(
+            id: AppNoticeId.mixSettings,
+            tone: stopped ? NoticeTone.critical : NoticeTone.warning,
+            title: (l10n) => l10n.mixSettingsRecoveryTitle,
+            body: stopped ? (l10n) => l10n.mixSettingsStoppedBody : null,
+            action: _retryAction(AppNoticeId.mixSettings, recovery.retryMix),
+          ),
+        );
+      case MixRefused(:final notSaved, :final recoveryRequired):
+        if (!recoveryRequired) _notices.clear(AppNoticeId.mixSettings);
+        _notices.show(
+          Notice(
+            id: AppNoticeId.mixSettings,
+            tone: NoticeTone.warning,
+            title: (l10n) => notSaved
+                ? l10n.mixSettingsNotSaved
+                : l10n.mixSettingsNotApplied,
+          ),
+        );
+      case MixRecovered():
+        _notices.clear(AppNoticeId.mixSettings);
     }
-    // A recovery resolved without its Retry no longer stands.
-    if (owner.ready) _notices.clear(notice.id);
-    _notices.show(
-      Notice(id: notice.id, tone: NoticeTone.warning, title: notice.refused),
-    );
   }
+
+  /// Retry on the must-act recovery [id]: [retry] runs it, and a recovery
+  /// the owner reports as over ends the message.
+  static NoticeAction _retryAction(String id, void Function() retry) =>
+      NoticeAction(
+        id: '${id}_${AppNoticeId.retry}',
+        label: (l10n) => l10n.powerRetry,
+        onPressed: retry,
+      );
 
   static ({String id, NoticeText recovery, NoticeText refused}) _ownedNotice(
     OwnedSetting key,
@@ -509,41 +530,6 @@ class _AppState extends State<App> {
     title: (l10n) => l10n.lengthHistoryRefused,
     body: (l10n) => l10n.lengthHistoryRefusedBody,
   );
-
-  /// The mix owner's failure: a recovery is must-act (critical when audio
-  /// was stopped to protect the settings), a refused change passes by.
-  void _showMixFailure(MixSettingsOutcome outcome) {
-    if (!mounted || outcome.status == MixSettingsStatus.superseded) return;
-    AppLog.error('Mix settings: ${outcome.status.name} ${outcome.error ?? ''}');
-    final mix = _runtime.mix;
-    if (outcome.status == MixSettingsStatus.recoveryRequired) {
-      final stopped = mix.stoppedForRecovery;
-      _notices.raise(
-        Notice(
-          id: AppNoticeId.mixSettings,
-          tone: stopped ? NoticeTone.critical : NoticeTone.warning,
-          title: (l10n) => l10n.mixSettingsRecoveryTitle,
-          body: stopped ? (l10n) => l10n.mixSettingsStoppedBody : null,
-          action: retryNoticeAction(
-            _notices,
-            AppNoticeId.mixSettings,
-            () async => (await mix.recover()).isOk && !mix.recoveryRequired,
-          ),
-        ),
-      );
-      return;
-    }
-    if (!mix.recoveryRequired) _notices.clear(AppNoticeId.mixSettings);
-    final notSaved = outcome.status == MixSettingsStatus.storageFailed;
-    _notices.show(
-      Notice(
-        id: AppNoticeId.mixSettings,
-        tone: NoticeTone.warning,
-        title: (l10n) =>
-            notSaved ? l10n.mixSettingsNotSaved : l10n.mixSettingsNotApplied,
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -931,7 +917,6 @@ class _AppView extends StatefulWidget {
 class _AppViewState extends State<_AppView> {
   /// The length and record timing owners' publications, which the readout's
   /// Loop panel shows (#1654).
-  late final List<StreamSubscription<void>> _loopSettingsSubs;
   bool _restoreNoticeScheduled = false;
 
   /// "Not now" on the power-cycle message holds until the next boot.
@@ -981,14 +966,6 @@ class _AppViewState extends State<_AppView> {
   void initState() {
     super.initState();
     _reconcileRestoreNotices();
-    _loopSettingsSubs = [
-      context.read<RecordSettings>().stream.listen(
-        (_) => _updateDisplayContext(),
-      ),
-      context.read<RecordTimingSettings>().stream.listen(
-        (_) => _updateDisplayContext(),
-      ),
-    ];
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(_bootstrapWindow());
@@ -1108,9 +1085,6 @@ class _AppViewState extends State<_AppView> {
 
   @override
   void dispose() {
-    for (final subscription in _loopSettingsSubs) {
-      unawaited(subscription.cancel());
-    }
     super.dispose();
   }
 
@@ -1550,6 +1524,16 @@ class _AppViewState extends State<_AppView> {
         BlocListener<TracksCubit, TracksState>(
           listener: (_, _) => _updateDisplayContext(),
         ),
+        // The length and record timing the readout's Loop panel shows
+        // (#1654).
+        BlocListener<RecordOptionsCubit, RecordOptionsViewState>(
+          listenWhen: (previous, current) =>
+              previous.options != current.options,
+          listener: (_, _) => _updateDisplayContext(),
+        ),
+        BlocListener<RecordTimingCubit, RecordTimingState>(
+          listener: (_, _) => _updateDisplayContext(),
+        ),
         BlocListener<PowerCubit, PowerState>(
           listener: (_, _) => _updateDisplayContext(),
         ),
@@ -1697,8 +1681,8 @@ WaveformDisplayContext _readoutDisplayContext(BuildContext context) {
 /// The length and record timing the readout's Loop panel shows: the
 /// defaults it edits, and the selected track's own values, which it names.
 ReadoutLoopSettings _readoutLoop(BuildContext context, int cursor) {
-  final record = context.read<RecordSettings>().state;
-  final timing = context.read<RecordTimingSettings>().state;
+  final record = context.read<RecordOptionsCubit>().state.options;
+  final timing = context.read<RecordTimingCubit>().state;
   return ReadoutLoopSettings(
     lengthBars: record.defaultLengthBars,
     // Multi shares the default: a track's own length does not apply there.
