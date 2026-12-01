@@ -1,4 +1,5 @@
 import 'package:audio_values/audio_values.dart';
+import 'package:performance_repository/src/models/capture_readings.dart';
 import 'package:performance_repository/src/models/perf_stop_reason.dart';
 import 'package:segno_engine/segno_engine.dart' as engine;
 
@@ -39,29 +40,30 @@ extension PerfStopReasonFromEngine on engine.PerfStopReason {
 /// The capture volume's space for an engine reading.
 extension VolumeSpaceFromEngine on engine.VolumeSpace {
   /// The performance value.
-  ({int totalBytes, int freeBytes}) get toRepo =>
+  CaptureVolumeSpace get toRepo =>
       (totalBytes: totalBytes, freeBytes: freeBytes);
 }
 
 /// The offline render's progress for an engine poll.
 extension RenderProgressFromEngine on engine.PerformanceRenderProgress {
   /// The performance value.
-  ({bool done, int progressPercent, bool failed}) get toRepo =>
+  StemRenderProgress get toRepo =>
       (done: done, progressPercent: progressPercent, failed: failed);
 }
 
 /// One track's render outcome for an engine one.
 extension RenderTrackStatusFromEngine on engine.PerformanceRenderTrackStatus {
   /// The performance value.
-  ({int channel, bool succeeded}) get toRepo =>
-      (channel: channel, succeeded: succeeded);
+  StemRenderStatus get toRepo => (channel: channel, succeeded: succeeded);
 }
 
 /// A manifest chain's effect entries (a JSON list, or null for none), each
-/// checked by the engine's reader and written back in the engine's canonical
-/// form, the form every chain in a performance manifest takes. Throws a
+/// checked by the engine's reader and kept in the engine's canonical form,
+/// the form every chain in a performance manifest takes. Throws a
 /// [FormatException] for an entry the engine rejects.
-List<Map<String, dynamic>> effectsFromJson(Object? json) => [
+List<EffectSnapshot> effectsFromJson(Object? json) => [
   for (final e in (json as List<dynamic>? ?? const []))
-    engine.TrackEffect.fromJson(e as Map<String, dynamic>).toJson(),
+    EffectSnapshot(
+      engine.TrackEffect.fromJson(e as Map<String, dynamic>).toJson(),
+    ),
 ];

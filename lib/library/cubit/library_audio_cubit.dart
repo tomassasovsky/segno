@@ -7,13 +7,13 @@ import 'package:operation_guards/operation_guards.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/library/application/audio_export.dart';
 import 'package:segno/library/model/library_listen_refusal.dart';
-import 'package:segno/performance/application/daw_project_export.dart';
 import 'package:session_repository/session_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
 
 part 'library_audio_state.dart';
 
-/// Writes a recording's DAW project into its bundle ([writeDawProject]).
+/// Writes a recording's DAW project into its bundle
+/// ([PerformanceRepository.writeDawProject]).
 typedef DawProjectWriter = Future<Object?> Function(String dir);
 
 /// Owns Library > Audio (#1178 Part 7): the `Performances` folder (finished
@@ -53,8 +53,7 @@ class LibraryAudioCubit({
   final StorageRepository _storage = storage;
   final AudioExporter _exporter = AudioExporter(storage);
   final DawProjectWriter _dawProject =
-      dawProject ??
-      ((dir) => writeDawProject(dir, write: _performance.writeTakeFile));
+      dawProject ?? _performance.writeDawProject;
 
   int _selectRequest = 0;
   int _previewRequest = 0;

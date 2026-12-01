@@ -2,7 +2,7 @@ name: audio_values
 description: >-
   The values the audio repositories share: engine results, track states,
   looper modes, record timing, click and pitch modes, tempo sources, backing
-  end modes, auditions and track histories. Each repository maps them to and
+  end modes, auditions, track histories and performance effect snapshots. Each repository maps them to and
   from the engine where it calls the engine. Pure Dart.
 version: 0.1.0
 publish_to: none

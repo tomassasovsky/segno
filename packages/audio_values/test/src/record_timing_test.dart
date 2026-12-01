@@ -4,7 +4,17 @@ import 'package:test/test.dart';
 void main() {
   group(GridDivision, () {
     test('codes are the persisted integers', () {
-      expect([for (final d in GridDivision.values) d.code], [0, 1, 2, 3, 4, 5]);
+      expect(
+        {for (final d in GridDivision.values) d.name: d.code},
+        {
+          'off': 0,
+          'bar': 1,
+          'half': 2,
+          'quarter': 3,
+          'eighth': 4,
+          'sixteenth': 5,
+        },
+      );
     });
 
     test('every code reads back as its division', () {
@@ -20,12 +30,19 @@ void main() {
   });
 
   group(RecordTiming, () {
-    test('codes are the declaration order', () {
+    test('codes are the persisted integers', () {
       expect(
-        [for (final t in RecordTiming.values) t.code],
-        [0, 1, 2, 3, 4, 5, 6],
+        {for (final t in RecordTiming.values) t.name: t.code},
+        {
+          'immediately': 0,
+          'loopStart': 1,
+          'bar': 2,
+          'half': 3,
+          'quarter': 4,
+          'eighth': 5,
+          'sixteenth': 6,
+        },
       );
-      expect(RecordTiming.immediately.code, 0);
     });
 
     test('every code reads back as its timing', () {

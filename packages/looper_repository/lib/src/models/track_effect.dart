@@ -1,3 +1,4 @@
+import 'package:audio_values/audio_values.dart' show EffectSnapshot;
 import 'package:equatable/equatable.dart';
 import 'package:looper_repository/src/models/fx_module_build.dart';
 import 'package:looper_repository/src/models/plugin_descriptor.dart';
@@ -1071,16 +1072,17 @@ FxRack? _rackFromEngine(engine.FxRack? rack) => rack == null
 
 /// An ordered chain as a performance snapshot records it
 /// (`performance_repository`'s `PerformanceChains`): each entry mapped to the
-/// engine model ([trackEffectsToEngine]) and written as its wire JSON map, the
-/// canonical record the arm snapshot embeds. Callers never name the engine
-/// types, and must not re-derive this mapping themselves, or the domain and
-/// engine models would silently drift.
-List<Map<String, dynamic>> trackEffectsSnapshotJson(
-  List<TrackEffect> effects,
-) => [for (final effect in trackEffectsToEngine(effects)) effect.toJson()];
+/// engine model ([trackEffectsToEngine]) and held as its canonical wire map,
+/// the record the arm snapshot embeds. Callers never name the engine types,
+/// and must not re-derive this mapping themselves, or the domain and engine
+/// models would silently drift.
+List<EffectSnapshot> trackEffectsSnapshot(List<TrackEffect> effects) => [
+  for (final effect in trackEffectsToEngine(effects))
+    EffectSnapshot(effect.toJson()),
+];
 
 /// Maps an ordered domain chain to its engine counterpart, as a performance
-/// snapshot records it ([trackEffectsSnapshotJson]). Package-internal, like
+/// snapshot records it ([trackEffectsSnapshot]). Package-internal, like
 /// every other domain↔engine conversion behind [encodeTrackEffects] /
 /// [decodeTrackEffects].
 ///

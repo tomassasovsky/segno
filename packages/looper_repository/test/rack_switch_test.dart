@@ -195,6 +195,19 @@ void main() {
     ]);
   });
 
+  test("the arm snapshot's effect entries are the engine's wire maps", () {
+    final chain = [
+      _module('a1', _reverb.copyWith(bypassed: true)),
+      _module('b1', _chords),
+    ];
+
+    expect(
+      [for (final entry in trackEffectsSnapshot(chain)) entry.toJson()],
+      [for (final fx in trackEffectsToEngine(chain)) fx.toJson()],
+    );
+    expect(trackEffectsSnapshot(chain).first.toJson()['enabled'], isFalse);
+  });
+
   test('the fingerprint folds what the engine holds, not the own bit', () {
     final on = [_module('a1', _reverb)];
     final bypassed = [_module('a1', _reverb.copyWith(bypassed: true))];

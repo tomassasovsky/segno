@@ -765,7 +765,7 @@ void main() {
           .effects;
 
       final effect =
-          le.TrackEffect.fromJson(effects.single) as le.BuiltInEffect;
+          le.TrackEffect.fromJson(effects.single.toJson()) as le.BuiltInEffect;
       expect(effect.type, le.TrackEffectType.octaver);
       expect(effect.params.take(2), [7, 0.5]);
     });
@@ -793,7 +793,8 @@ void main() {
           .single
           .effects;
 
-      final effect = le.TrackEffect.fromJson(effects.single) as le.PluginEffect;
+      final effect =
+          le.TrackEffect.fromJson(effects.single.toJson()) as le.PluginEffect;
       expect(effect.ref.format, le.PluginFormat.vst3);
       expect(effect.ref.id, 'com.example.chorus');
       expect(effect.ref.version, 0x00020100);
@@ -823,7 +824,7 @@ void main() {
       expect(monitor.muted, isTrue);
       expect(
         (le.TrackEffect.fromJson(
-          monitor.effects.single,
+          monitor.effects.single.toJson(),
         ) as le.BuiltInEffect).type,
         le.TrackEffectType.reverb,
       );
@@ -877,7 +878,7 @@ void main() {
       expect(chains.trackChains.single.chainEnabled, isFalse);
       expect(
         (le.TrackEffect.fromJson(
-          chains.trackChains.single.effects.single,
+          chains.trackChains.single.effects.single.toJson(),
         ) as le.BuiltInEffect).type,
         le.TrackEffectType.reverb,
       );

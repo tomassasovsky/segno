@@ -7,7 +7,6 @@ import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:performance_repository/performance_repository.dart';
-import 'package:segno/performance/application/daw_project_export.dart';
 import 'package:segno/performance/cubit/performance_recorder_cubit.dart';
 import 'package:segno_engine/segno_engine.dart'
     show
@@ -1313,7 +1312,7 @@ void main() {
       File('$dir/stems/stems.json')
         ..createSync(recursive: true)
         ..writeAsStringSync('{"lanes":[]}');
-      await writeDawProject(dir, write: performance.writeTakeFile);
+      await performance.writeDawProject(dir);
 
       expect(tempoOf(dir), 96);
     });

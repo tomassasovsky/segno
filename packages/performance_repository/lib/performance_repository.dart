@@ -5,9 +5,15 @@
 library;
 
 export 'package:audio_values/audio_values.dart'
-    show AuditionStart, EngineResult, TrackState, kAuditionMaxSeconds;
+    show
+        AuditionStart,
+        EffectSnapshot,
+        EngineResult,
+        TrackState,
+        kAuditionMaxSeconds;
 
 export 'src/models/arm_refusal.dart';
+export 'src/models/capture_readings.dart';
 export 'src/models/capture_summary.dart';
 export 'src/models/perf_stop_reason.dart';
 export 'src/models/performance_chains.dart';

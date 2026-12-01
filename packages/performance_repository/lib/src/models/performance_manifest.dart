@@ -126,7 +126,7 @@ class PerformanceLaneSnapshot {
   /// bit). Only ever populated on an arm-time snapshot ("chain at t=0" — the
   /// ER diagram's `FX_ENTRY`); a disarm-time snapshot leaves this empty since
   /// chain changes are already logged (D-LOG), not re-snapshotted.
-  final List<Map<String, dynamic>> effects;
+  final List<EffectSnapshot> effects;
 
   /// Whether the lane's chain was engaged as a whole at arm time (R15/R3).
   /// Written only when disabled, so an enabled chain leaves the manifest
@@ -181,7 +181,7 @@ class PerformanceLaneSnapshot {
     'pan': pan,
     'muted': muted,
     'outputMask': outputMask,
-    if (effects.isNotEmpty) 'effects': effects,
+    if (effects.isNotEmpty) 'effects': [for (final e in effects) e.toJson()],
   };
 }
 
@@ -423,7 +423,7 @@ class PerformanceArmSnapshot {
     required int outputEnabledMask,
     required double outputLevel,
     required bool outputMuted,
-    required List<Map<String, dynamic>> outputEffects,
+    required List<EffectSnapshot> outputEffects,
     required bool outputChainEnabled,
   }) => PerformanceArmSnapshot(
     masterGain: masterGain,
@@ -530,7 +530,7 @@ class PerformanceArmSnapshot {
   final List<PerformanceOutputChain> outputChains;
 
   /// The captured destination's output chain, frozen at arm, in order.
-  final List<Map<String, dynamic>> outputEffects;
+  final List<EffectSnapshot> outputEffects;
 
   /// Whether that chain was engaged at arm time.
   final bool outputChainEnabled;
@@ -576,7 +576,8 @@ class PerformanceArmSnapshot {
         'trackChains': [for (final c in trackChains) c.toJson()],
       if (outputChains.isNotEmpty)
         'outputChains': [for (final c in outputChains) c.toJson()],
-      if (outputEffects.isNotEmpty) 'outputEffects': outputEffects,
+      if (outputEffects.isNotEmpty)
+        'outputEffects': [for (final e in outputEffects) e.toJson()],
       if (!outputChainEnabled) 'outputChainEnabled': false,
     };
   }

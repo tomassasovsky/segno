@@ -3,27 +3,35 @@ import 'dart:io';
 
 import 'package:daw_export/daw_export.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:segno/performance/application/daw_project_export.dart';
+import 'package:operation_guards/operation_guards.dart';
+import 'package:performance_repository/performance_repository.dart';
 
+import 'helpers/fake_performance_engine.dart';
+import 'helpers/fake_storage_io.dart';
+
+/// A finished take's DAW project and sidecar, read and written through the
+/// repository.
 void main() {
   late Directory dir;
-  late List<String> written;
+  late PerformanceRepository repo;
 
   setUp(() {
     dir = Directory.systemTemp.createTempSync('segno_daw_project');
-    written = [];
+    FakeStorageIo.synced.clear();
+    repo = PerformanceRepository(
+      engine: FakePerformanceEngine(),
+      exportsRoot: () async => dir.parent.path,
+      guards: GuardRegistry(),
+      storageIo: fakeStorageIo,
+      bootId: () => '',
+    );
   });
-  tearDown(() => dir.deleteSync(recursive: true));
+  tearDown(() {
+    repo.dispose();
+    dir.deleteSync(recursive: true);
+  });
 
-  /// Stands in for `PerformanceRepository.writeTakeFile`, which is tested
-  /// there: records each file it is given and writes it in place.
-  Future<void> write(String take, String name, List<int> bytes) async {
-    written.add(name);
-    await File('$take/$name').writeAsBytes(bytes);
-  }
-
-  Future<List<DawTrack>> writeProject() =>
-      writeDawProject(dir.path, write: write);
+  Future<List<DawTrack>> writeProject() => repo.writeDawProject(dir.path);
 
   /// A finalized take's sidecar; [withTrack] gives it one channel whose
   /// lane points at a rendered stem.
@@ -99,7 +107,13 @@ void main() {
 
     await writeProject();
 
-    expect(written, ['project.als', 'fx-chains.txt']);
+    expect(FakeStorageIo.synced, [
+      '${dir.path}/project.als',
+      dir.path,
+      '${dir.path}/fx-chains.txt',
+      dir.path,
+    ]);
+    expect(File('${dir.path}/project.als.tmp').existsSync(), isFalse);
   });
 
   test('writes no project.als for a take with no tracks, since Live cannot '
@@ -176,5 +190,26 @@ void main() {
     await expectLater(writeProject(), throwsA(isA<FileSystemException>()));
 
     expect(File('${dir.path}/project.als').readAsBytesSync(), [1, 2, 3]);
+  });
+
+  group('readManifest', () {
+    test("reads the take's sidecar", () {
+      writeManifest();
+      final manifest = repo.readManifest(dir.path)!;
+      expect(manifest.slug, 'perf-20261006-201500');
+      expect(manifest.finalized, isTrue);
+      expect(manifest.captureFrames, 4800);
+    });
+
+    test('is null for a take with no sidecar', () {
+      expect(repo.readManifest(dir.path), isNull);
+    });
+
+    test('is null for a sidecar that does not read', () {
+      File('${dir.path}/performance.json').writeAsStringSync('{');
+      expect(repo.readManifest(dir.path), isNull);
+      File('${dir.path}/performance.json').writeAsStringSync('[]');
+      expect(repo.readManifest(dir.path), isNull);
+    });
   });
 }
