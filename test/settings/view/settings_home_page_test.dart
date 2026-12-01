@@ -4,7 +4,6 @@ import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:fx_catalogue/fx_catalogue.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
@@ -12,12 +11,14 @@ import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
 import 'package:segno/appliance/power_off/power_host.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/settings/settings.dart';
 import 'package:segno/theme/theme.dart';
 
+import '../../helpers/helpers.dart';
 import 'destination_harness.dart';
 
 class _MockPowerCubit extends MockCubit<PowerState> implements PowerCubit;
@@ -57,8 +58,6 @@ void main() {
 
   setUp(resetSegnoNavigatorForTest);
 
-  tearDown(() => setSegnoFxCatalogueForTest(null));
-
   Future<void> pumpHome(
     WidgetTester tester, {
     List<NavigatorObserver> observers = const [],
@@ -78,7 +77,12 @@ void main() {
       supportedLocales: AppLocalizations.supportedLocales,
       home: SettingsHomePage(powerAvailable: powerAvailable),
     );
-    await tester.pumpWidget(wrap?.call(app) ?? app);
+    // The catalogue the Effects route waits for.
+    final withCatalogue = BlocProvider(
+      create: (_) => FxCatalogueCubit(repository: TestFxCatalogue()),
+      child: app,
+    );
+    await tester.pumpWidget(wrap?.call(withCatalogue) ?? withCatalogue);
     await tester.pumpAndSettle();
   }
 
@@ -166,9 +170,6 @@ void main() {
     });
 
     testWidgets('each opens its own destination', (tester) async {
-      // Set inside the test body: a future completed outside the test's fake
-      // async zone never resumes an `await` inside it.
-      setSegnoFxCatalogueForTest(FxCatalogue.empty);
       final observer = _DroppingObserver();
       await pumpHome(tester, observers: [observer]);
 

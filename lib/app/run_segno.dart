@@ -13,7 +13,9 @@ import 'package:console_services_repository/system.dart';
 import 'package:controller_repository/controller_repository.dart';
 import 'package:cpu_load_repository/cpu_load_repository.dart';
 import 'package:cpu_load_repository/system.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/widgets.dart';
+import 'package:fx_catalogue/fx_catalogue.dart';
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:looper_repository/system.dart';
@@ -27,6 +29,7 @@ import 'package:readout_repository/readout_repository.dart';
 import 'package:readout_repository/system.dart';
 import 'package:segno/app/audio_bootstrap.dart';
 import 'package:segno/app/font_licenses.dart';
+import 'package:segno/app/fx_catalogue_bundle.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/app/monitor_migration.dart';
 import 'package:segno/app/settings_mix_persistence.dart';
@@ -366,6 +369,10 @@ Future<void> runSegno(
         storage: storage,
         appliance: appliance,
         console: console,
+        // The factory effects catalogue, through the app's asset bundle.
+        fxCatalogue: FxCatalogueRepository(
+          source: AssetBundleFxCatalogueSource(rootBundle),
+        ),
       ),
     ),
   );

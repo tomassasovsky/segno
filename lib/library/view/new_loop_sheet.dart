@@ -1,4 +1,5 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:fx_catalogue/fx_catalogue.dart' show FxCatalogueRepository;
 import 'package:looper_repository/looper_repository.dart' show LooperRepository;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -24,18 +25,14 @@ typedef NewLoopConfirmation = ({NewLoopTemplate? template});
 Future<void> startNewLoop(BuildContext context) async {
   final session = context.read<SessionCubit>();
   final library = context.read<LibraryCubit>();
-  final assets = DefaultAssetBundle.of(context);
   final confirmed = await showDialog<NewLoopConfirmation>(
     context: context,
     barrierColor: context.surface.scrim,
     builder: (_) => BlocProvider(
-      create: (_) {
-        final looper = context.read<LooperRepository>();
-        return NewLoopCubit(
-          loadEdsSetup: () => loadEdsSetup(assets),
-          fits: (template) => newLoopTemplateFits(looper, template),
-        );
-      },
+      create: (_) => NewLoopCubit(
+        catalogue: context.read<FxCatalogueRepository>(),
+        looper: context.read<LooperRepository>(),
+      ),
       child: NewLoopSheet(
         currentName: session.state.currentSessionName,
         channels: [
