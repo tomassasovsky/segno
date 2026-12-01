@@ -18,14 +18,13 @@ class _FailingWriteClient implements ConsoleFactsClient {
   bool get isSupported => true;
 
   @override
-  Future<StorageUsage> storage() => _inner.storage();
+  Future<StorageReading> storage() => _inner.storage();
 
   @override
-  Future<ConsoleFacts> facts() => _inner.facts();
+  Future<ConsoleFactsReading> facts() => _inner.facts();
 
   @override
-  Future<int> deleteCapturesOlderThan(int days) async =>
-      throw StateError('read-only');
+  Future<int> removeCaptures(int days) async => throw StateError('read-only');
 }
 
 /// A client that throws every read.
@@ -37,14 +36,13 @@ class _FailingClient implements ConsoleFactsClient {
   bool get isSupported => true;
 
   @override
-  Future<StorageUsage> storage() async => throw StateError('no disk');
+  Future<StorageReading> storage() async => throw StateError('no disk');
 
   @override
-  Future<ConsoleFacts> facts() async => throw StateError('no disk');
+  Future<ConsoleFactsReading> facts() async => throw StateError('no disk');
 
   @override
-  Future<int> deleteCapturesOlderThan(int days) async =>
-      throw StateError('no disk');
+  Future<int> removeCaptures(int days) async => throw StateError('no disk');
 }
 
 void main() {

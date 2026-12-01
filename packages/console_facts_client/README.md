@@ -5,8 +5,8 @@ how the disk is used (sessions, captures, plugins, system, free space), what
 the console is (serial number, system image build, display panel names, the
 firmware last flashed onto the console board), and how many Bluetooth
 pairings an earlier build left on the data volume. It is pure Dart with no
-Flutter dependency. The app creates it in `lib/app/run_segno.dart`; the
-System Storage and About pages and the startup notices read it.
+Flutter dependency. The app creates it in `lib/app/run_segno.dart` and reads it through
+`console_facts_repository`.
 
 ## Usage
 
@@ -38,17 +38,19 @@ Future<void> printFacts({
   built with `--dart-define=SEGNO_FAKE_RADIOS=true`,
   `LocalConsoleFactsClient` on Linux and macOS, and
   `UnsupportedConsoleFactsClient` everywhere else.
-- Missing values are explicit, not zero: `StorageUsage.known` is false when
-  the disk cannot be read, and every `ConsoleFacts` string is empty when its
-  source file is missing. Callers hide the row instead of drawing a default.
+- Missing values are explicit, not zero: a storage reading's `known` is
+  false when the disk cannot be read, and every identity string is empty
+  when its source file is missing. The repository turns those readings into
+  `StorageUsage` and `ConsoleFacts`.
 - `LocalConsoleFactsClient` only reads files (the device tree serial number,
   `/etc/segno/build-version`, the panel names under `/sys/class/drm`, the
   console board flash record under `/data/segno`) and never starts a
   process. Volume capacity comes from the caller's `diskSpace` function; the
   app passes the engine's `statvfs` reading.
-- Parts of the real client are not implemented yet: `deleteCapturesOlderThan`
-  deletes nothing and returns 0, and `StorageUsage.pluginBytes` is always 0
-  (plugin data is counted in `systemBytes`).
+- `removeCaptures` deletes nothing and returns 0. The repository's
+  `deleteCapturesOlderThan` is the retention policy the app calls. Plugin
+  bytes in a local reading are always 0 (plugin data is counted in
+  `systemBytes`).
 
 ## Testing
 

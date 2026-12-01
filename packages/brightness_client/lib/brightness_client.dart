@@ -11,5 +11,6 @@ export 'src/display_outputs.dart'
         UnknownDisplayOutputs,
         createDisplayOutputs,
         parseHomescreenScreenConnectors;
+export 'src/run_helper.dart' show RunHelper;
 export 'src/system_brightness_client.dart'
     show SystemBrightnessClient, createBrightnessClient;

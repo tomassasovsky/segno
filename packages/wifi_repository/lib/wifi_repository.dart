@@ -4,6 +4,9 @@ library;
 export 'package:wifi_client/wifi_client.dart'
     show
         FakeWifiClient,
+        RunHelper,
+        RunningHelper,
+        StartHelper,
         SystemWifiClient,
         UnsupportedWifiClient,
         WifiClient,

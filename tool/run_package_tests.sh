@@ -48,6 +48,8 @@ instrument_repository flutter 100
 pedal_repository      flutter 96
 fx_catalogue          flutter 100
 brightness_client     dart    80
+console_facts_repository dart 100
+touch_calibration_repository dart 100
 operation_guards      flutter 100
 brightness_repository dart    100
 console_facts_repository dart 100

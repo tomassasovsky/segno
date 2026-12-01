@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:console_facts_client/console_facts_client.dart';
+import 'package:console_facts_repository/console_facts_repository.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -29,7 +30,18 @@ class _FactsClient extends UnsupportedConsoleFactsClient {
   bool get isSupported => true;
 
   @override
-  Future<ConsoleFacts> facts() async => _facts;
+  Future<ConsoleFactsReading> facts() async => (
+    name: _facts.name,
+    serial: _facts.serial,
+    systemImage: _facts.systemImage,
+    panels: _facts.panels,
+    lastFlashed: _facts.lastFlashed == null
+        ? null
+        : (
+            firmware: _facts.lastFlashed!.firmware,
+            protocol: _facts.lastFlashed!.protocol,
+          ),
+  );
 }
 
 void main() {

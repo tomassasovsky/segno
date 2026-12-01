@@ -6,33 +6,14 @@ import 'package:fake_async/fake_async.dart';
 import 'package:test/test.dart';
 
 void main() {
-  group('StorageUsage', () {
-    test('a known reading is known', () {
-      const usage = StorageUsage(
-        sessionBytes: 1,
-        captureBytes: 2,
-        pluginBytes: 3,
-        systemBytes: 4,
-        freeBytes: 5,
-      );
-      expect(usage.known, isTrue);
-    });
-
-    test('the unknown reading is not known, and its zeroes are not facts', () {
-      const usage = StorageUsage.unknown();
-      expect(usage.known, isFalse);
-      expect(usage.freeBytes, 0);
-    });
-  });
-
   group('UnsupportedConsoleFactsClient', () {
     const client = UnsupportedConsoleFactsClient();
 
     test('answers "I do not know" to everything', () async {
       expect(client.isSupported, isFalse);
       expect((await client.storage()).known, isFalse);
-      expect(await client.facts(), ConsoleFacts.unknown);
-      expect(await client.deleteCapturesOlderThan(30), 0);
+      expect(await client.facts(), unknownFacts);
+      expect(await client.removeCaptures(30), 0);
       expect(await client.retiredBluetoothPairings(), 0);
     });
   });
@@ -79,7 +60,7 @@ void main() {
         final client = FakeConsoleFactsClient(latency: Duration.zero);
         final before = await client.storage();
 
-        final removed = await client.deleteCapturesOlderThan(30);
+        final removed = await client.removeCaptures(30);
         expect(removed, greaterThan(0));
 
         final after = await client.storage();
@@ -90,8 +71,8 @@ void main() {
 
     test('a second delete has nothing left to take', () async {
       final client = FakeConsoleFactsClient(latency: Duration.zero);
-      await client.deleteCapturesOlderThan(30);
-      expect(await client.deleteCapturesOlderThan(30), 0);
+      await client.removeCaptures(30);
+      expect(await client.removeCaptures(30), 0);
     });
 
     test('it answers with the rig the mockups draw', () async {
@@ -234,7 +215,7 @@ void main() {
     test('retention stays unanswered', () async {
       final client = build();
       expect(client.isSupported, isTrue);
-      expect(await client.deleteCapturesOlderThan(30), 0);
+      expect(await client.removeCaptures(30), 0);
     });
   });
 
@@ -261,29 +242,27 @@ void main() {
       }
     }
 
-    test('reads the serial, the image, both panels and the flash record', () {
-      write(kSerialNumberPath, '10000000abcd1234\x00');
-      write(kBuildVersionPath, '1.2.3\n');
-      // Written in reverse connector order, read back in connector order.
-      write('$kDrmPath/card1-HDMI-A-2/edid', edidNamed('Segno 7'));
-      write('$kDrmPath/card1-HDMI-A-1/edid', edidNamed('LG ULTRAFINE'));
-      // A connector with nothing plugged in has an empty EDID.
-      write('$kDrmPath/card1-DSI-1/edid', <int>[]);
-      write('$kDrmPath/card1/dev', '226:1');
-      write(kConsoleBoardRecordPath, 'firmware=1.4 protocol=3\n');
+    test(
+      'reads the serial, the image, both panels and the flash record',
+      () async {
+        write(kSerialNumberPath, '10000000abcd1234\x00');
+        write(kBuildVersionPath, '1.2.3\n');
+        // Written in reverse connector order, read back in connector order.
+        write('$kDrmPath/card1-HDMI-A-2/edid', edidNamed('Segno 7'));
+        write('$kDrmPath/card1-HDMI-A-1/edid', edidNamed('LG ULTRAFINE'));
+        // A connector with nothing plugged in has an empty EDID.
+        write('$kDrmPath/card1-DSI-1/edid', <int>[]);
+        write('$kDrmPath/card1/dev', '226:1');
+        write(kConsoleBoardRecordPath, 'firmware=1.4 protocol=3\n');
 
-      expect(
-        build().facts(),
-        completion(
-          const ConsoleFacts(
-            serial: '10000000abcd1234',
-            systemImage: '1.2.3',
-            panels: ['LG ULTRAFINE', 'Segno 7'],
-            lastFlashed: ConsoleBoardFlash(firmware: '1.4', protocol: 3),
-          ),
-        ),
-      );
-    });
+        final facts = await build().facts();
+        expect(facts.name, isEmpty);
+        expect(facts.serial, '10000000abcd1234');
+        expect(facts.systemImage, '1.2.3');
+        expect(facts.panels, ['LG ULTRAFINE', 'Segno 7']);
+        expect(facts.lastFlashed, (firmware: '1.4', protocol: 3));
+      },
+    );
 
     test('a missing file leaves its fact out', () async {
       write(kBuildVersionPath, '1.2.3');
@@ -295,7 +274,7 @@ void main() {
     });
 
     test('nothing readable is the unknown console', () {
-      expect(build().facts(), completion(ConsoleFacts.unknown));
+      expect(build().facts(), completion(unknownFacts));
     });
 
     test('a record without both fields is no record', () async {

@@ -4,12 +4,13 @@ library;
 import 'dart:io';
 
 import 'package:brightness_client/brightness_client.dart';
+import 'package:spawn_process/spawn_process.dart';
 import 'package:test/test.dart';
 
 void main() {
   test('default helperPath is the appliance segno-brightness-ctl', () {
     expect(
-      const SystemBrightnessClient().helperPath,
+      const SystemBrightnessClient(run: runProcess).helperPath,
       '/usr/bin/segno-brightness-ctl',
     );
   });
@@ -29,7 +30,7 @@ void main() {
           'echo \'{"supported":true}\'\n',
         );
       Process.runSync('chmod', ['+x', helper.path]);
-      client = SystemBrightnessClient(helperPath: helper.path);
+      client = SystemBrightnessClient(run: runProcess, helperPath: helper.path);
     });
 
     tearDown(() => dir.deleteSync(recursive: true));

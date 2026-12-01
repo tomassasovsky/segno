@@ -1,5 +1,5 @@
 import 'package:console_facts_client/src/console_facts_client.dart';
-import 'package:console_facts_client/src/console_facts_models.dart';
+import 'package:console_facts_client/src/console_facts_reading.dart';
 
 /// What a build that is not the appliance answers: nothing, honestly.
 ///
@@ -14,13 +14,13 @@ class UnsupportedConsoleFactsClient implements ConsoleFactsClient {
   bool get isSupported => false;
 
   @override
-  Future<StorageUsage> storage() async => const StorageUsage.unknown();
+  Future<StorageReading> storage() async => unknownStorage;
 
   @override
-  Future<ConsoleFacts> facts() async => ConsoleFacts.unknown;
+  Future<ConsoleFactsReading> facts() async => unknownFacts;
 
   @override
-  Future<int> deleteCapturesOlderThan(int days) async => 0;
+  Future<int> removeCaptures(int days) async => 0;
 
   @override
   Future<int> retiredBluetoothPairings() async => 0;

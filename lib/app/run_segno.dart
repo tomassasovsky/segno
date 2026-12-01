@@ -43,6 +43,7 @@ import 'package:segno_engine/segno_engine.dart'
         NativeStorageIo;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
+import 'package:spawn_process/spawn_process.dart';
 import 'package:storage_repository/storage_repository.dart';
 import 'package:touch_calibration_client/touch_calibration_client.dart';
 import 'package:update_repository/update_repository.dart';
@@ -213,8 +214,10 @@ Future<void> runSegno(
   // In-app updates. The backend is inert until the appliance/desktop backends
   // are wired, so the update UI stays hidden on unsupported builds.
   final updates = UpdateRepository(backend: createPlatformUpdateBackend());
-  final wifi = WifiRepository(client: createWifiClient());
-  final brightness = createBrightnessClient();
+  final wifi = WifiRepository(
+    client: createWifiClient(run: runProcess, start: startWifiHelper),
+  );
+  final brightness = createBrightnessClient(run: runProcess);
   // The same directory resolvers the session and performance repositories are
   // wired with, so the real client's disk accounting measures the app's own
   // data volume (`/data` on the appliance) by construction (#656).
@@ -303,7 +306,7 @@ Future<void> runSegno(
         wifi: wifi,
         brightness: brightness,
         displayOutputs: displayOutputs,
-        touchCalibration: createTouchCalibrationClient(),
+        touchCalibration: createTouchCalibrationClient(run: runProcess),
         consoleFacts: consoleFacts,
         cpuLoad: systemCpuLoad(),
         guards: registry,
@@ -378,3 +381,12 @@ Future<String?> _digestBackingFile(String path) => Isolate.run(
     _ => null,
   },
 );
+
+/// Starts a Wi-Fi helper with posix_spawn and hands its pipes to the client.
+Future<RunningHelper> startWifiHelper(
+  String executable,
+  List<String> arguments,
+) async {
+  final process = await startProcess(executable, arguments);
+  return (stdout: process.stdout, stderr: process.stderr, kill: process.kill);
+}

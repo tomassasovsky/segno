@@ -239,6 +239,15 @@ class _Rig {
 Future<void> _pump([Duration duration = Duration.zero]) =>
     Future<void>.delayed(duration);
 
+/// The arm writes its directory before it calls the engine. A fixed pause
+/// loses that race when the sync is slow.
+Future<void> _untilPerfArmed(_Rig rig) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 2));
+  while (rig.engine.perfArmCalls == 0 && DateTime.now().isBefore(deadline)) {
+    await _pump(const Duration(milliseconds: 20));
+  }
+}
+
 const _future = UnavailableAction('future:thing');
 const _undoFirst = TrackOperationAction(
   operation: TrackOperation.undo,
@@ -690,7 +699,7 @@ void main() {
       try {
         rig.engine.perfArmResult = EngineResult.invalid;
         await rig.stomp(PedalButton.stop);
-        await _pump(const Duration(milliseconds: 30));
+        await _untilPerfArmed(rig);
         expect(rig.engine.perfArmCalls, 1);
         expect(rig.refused, [perform]);
         expect(rig.control.state.assignedActionLowDisk, isFalse);
@@ -720,7 +729,7 @@ void main() {
 
         rig.engine.renderProgress = PerformanceRenderProgress.empty;
         await rig.stomp(PedalButton.stop);
-        await _pump(const Duration(milliseconds: 30));
+        await _untilPerfArmed(rig);
         expect(rig.engine.perfArmCalls, 1);
         expect(rig.performance.armedDirectory, isNotNull);
         expect(refusals, hasLength(1));
@@ -744,7 +753,7 @@ void main() {
         // Room again: it arms, and says nothing.
         rig.freeBytes = null;
         await rig.stomp(PedalButton.stop);
-        await _pump(const Duration(milliseconds: 30));
+        await _untilPerfArmed(rig);
         expect(rig.engine.perfArmCalls, 1);
         expect(rig.refused, [perform]);
       } finally {

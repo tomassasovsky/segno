@@ -3,8 +3,13 @@
 library;
 
 export 'src/console_facts_client.dart' show ConsoleFactsClient;
-export 'src/console_facts_models.dart'
-    show ConsoleBoardFlash, ConsoleFacts, StorageUsage;
+export 'src/console_facts_reading.dart'
+    show
+        BoardFlashReading,
+        ConsoleFactsReading,
+        StorageReading,
+        unknownFacts,
+        unknownStorage;
 export 'src/create_console_facts_client.dart'
     show createConsoleFactsClient, kFakeConsoleFacts;
 export 'src/directory_size.dart' show directorySizeBytes;

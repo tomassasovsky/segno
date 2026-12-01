@@ -2,6 +2,7 @@
 library;
 
 export 'src/fake_wifi_client.dart' show FakeWifiClient;
+export 'src/run_helper.dart' show RunHelper, RunningHelper, StartHelper;
 export 'src/system_wifi_client.dart'
     show SystemWifiClient, createWifiClient, kFakeRadios;
 export 'src/unsupported_wifi_client.dart' show UnsupportedWifiClient;
