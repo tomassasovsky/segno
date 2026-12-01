@@ -396,27 +396,22 @@ ConsoleServicesRepository consoleServicesFor(
   @visibleForTesting PowerKeySource? Function()? openPowerKey,
   @visibleForTesting SystemdNotify? Function()? notify,
 }) {
-  final captureRequests = screenCaptureRequests(appliance: appliance);
-  return switch (screen) {
-    SegnoScreen.readout => ConsoleServicesRepository(
-      captureRequests: captureRequests,
-      saveCapture: saveScreenCapture,
-    ),
-    SegnoScreen.main => ConsoleServicesRepository(
-      captureRequests: captureRequests,
-      saveCapture: saveScreenCapture,
-      powerKey: openPowerKey != null
-          ? openPowerKey()
-          : openPowerKeySource(
-              appliance: appliance,
-              warn: AppLog.warn,
-              error: AppLog.error,
-            ),
-      notify: notify != null
-          ? notify()
-          : systemdNotifyFromEnvironment(Platform.environment),
-    ),
-  };
+  final openKey =
+      openPowerKey ??
+      () => openPowerKeySource(
+        appliance: appliance,
+        warn: AppLog.warn,
+        error: AppLog.error,
+      );
+  final openNotify =
+      notify ?? () => systemdNotifyFromEnvironment(Platform.environment);
+  final main = screen == SegnoScreen.main;
+  return ConsoleServicesRepository(
+    captureRequests: screenCaptureRequests(appliance: appliance),
+    saveCapture: saveScreenCapture,
+    powerKey: main ? openKey() : null,
+    notify: main ? openNotify() : null,
+  );
 }
 
 /// This machine's CPU load: `/proc/stat` and `/proc/uptime` under [proc]
