@@ -17,6 +17,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "14.7.0"
+  appliance_client:
+    dependency: transitive
+    description:
+      path: "packages/appliance_client"
+      relative: true
+    source: path
+    version: "0.1.0"
   archive:
     dependency: transitive
     description:

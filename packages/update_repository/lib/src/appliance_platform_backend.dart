@@ -1,7 +1,11 @@
 import 'dart:convert';
 
-import 'package:segno/update/appliance/appliance_env.dart';
-import 'package:update_repository/update_repository.dart';
+import 'package:appliance_client/appliance_client.dart';
+import 'package:pub_semver/pub_semver.dart';
+import 'package:update_repository/src/platform_update_backend.dart';
+import 'package:update_repository/src/update_channel.dart';
+import 'package:update_repository/src/update_manifest.dart';
+import 'package:update_repository/src/update_recovery.dart';
 
 /// The Raspberry Pi appliance update backend. Reads the running semantic
 /// version and channel from marker files, fetches the channel manifest over
@@ -148,4 +152,7 @@ class AppliancePlatformBackend implements PlatformUpdateBackend {
 
   @override
   Stream<double> installPackage(String path) => _env.stageFile(path);
+
+  @override
+  void discardPackage(String path) => _env.deleteFileSync(path);
 }

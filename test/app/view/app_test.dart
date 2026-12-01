@@ -165,6 +165,9 @@ class _FakeUpdateBackend implements PlatformUpdateBackend {
 
   @override
   Stream<double> installPackage(String path) => Stream.fromIterable(const [1]);
+
+  @override
+  void discardPackage(String path) {}
 }
 
 /// Same as [_FakeUpdateBackend], but [fetchManifest] waits until [complete] so

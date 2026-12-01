@@ -13,8 +13,9 @@ enum UpdatePackageRefusal {
   outsideStaging,
 }
 
-/// Thrown by `UpdateRepository.installPackage` when the helper refuses the
-/// package. Nothing was changed.
+/// Thrown by `ApplianceEnv.stageFile` (and so by
+/// `UpdateRepository.installPackage`) when the helper refuses the package.
+/// Nothing was changed.
 class UpdatePackageRefused implements Exception {
   /// Creates an [UpdatePackageRefused].
   const new(this.refusal, {this.version});

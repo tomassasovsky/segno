@@ -26,7 +26,7 @@ RAUC_CONF="$layer/recipes-core/rauc/rauc-conf.bbappend"
 BOOT_MOUNT="$layer/recipes-segno/segno-bundle/files/boot.mount"
 BUNDLE="$layer/recipes-segno/segno-bundle/segno-bundle.bb"
 CTL="$layer/recipes-segno/segno-bundle/files/segno-update-ctl"
-APP_ENV="$root/lib/update/appliance/appliance_env.dart"
+APP_ENV="$root/packages/appliance_client/lib/src/appliance_env.dart"
 
 pass=0
 fail=0

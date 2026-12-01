@@ -37,20 +37,8 @@ void main() {
         backend.installPackage('/staging/segno.raucb'),
         emitsError(isA<UnsupportedError>()),
       );
-    });
-
-    test('a package refusal names itself', () {
-      expect(
-        const UpdatePackageRefused(UpdatePackageRefusal.unverified).toString(),
-        'UpdatePackageRefused(unverified)',
-      );
-      expect(
-        UpdatePackageRefused(
-          UpdatePackageRefusal.notNewer,
-          version: Version(0, 9, 0),
-        ).toString(),
-        'UpdatePackageRefused(notNewer, 0.9.0)',
-      );
+      // Nothing was copied, so there is nothing to discard.
+      backend.discardPackage('/staging/segno.raucb');
     });
   });
 }

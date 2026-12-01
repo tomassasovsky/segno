@@ -89,6 +89,11 @@ class _FakeBackend implements PlatformUpdateBackend {
     yield 0.25;
     yield 1;
   }
+
+  String? discardedArg;
+
+  @override
+  void discardPackage(String path) => discardedArg = path;
 }
 
 /// Builds a manifest with minor component [minor] (e.g. `_manifest(2)` ==
@@ -262,6 +267,12 @@ void main() {
 
       expect(progress, [0.25, 1.0]);
       expect(backend.packageArg, '/staging/segno.raucb');
+    });
+
+    test('discardPackage forwards the path', () {
+      final backend = _FakeBackend();
+      UpdateRepository(backend: backend).discardPackage('/staging/x.raucb');
+      expect(backend.discardedArg, '/staging/x.raucb');
     });
 
     test(

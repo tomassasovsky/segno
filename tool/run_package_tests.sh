@@ -31,6 +31,9 @@
 #     provoke the fcntl, cfsetspeed and driver refusals: 86.5% on Linux,
 #     counted from a macOS run plus the lines the Linux-only termios tests
 #     reach (pseudo-terminals and stty). On macOS it is far lower.
+#   update_repository: the manifest's and the recovery's toString and
+#     hashCode, and setChannel's forwarding; 93.8% on Linux, where the
+#     appliance branch of createPlatformUpdateBackend runs (92.5% on macOS).
 # The native-backed suites (fuzz-tagged) run here too: segno_engine's build
 # hook builds the engine for each package's test run (#1783).
 set -euo pipefail
@@ -53,6 +56,8 @@ storage_repository    flutter 100
 instrument_repository flutter 100
 pedal_repository      flutter 96
 uart_client           dart    86
+update_repository     flutter 93
+appliance_client      dart    100
 fx_catalogue          flutter 100
 brightness_client     dart    80
 console_facts_repository dart 100

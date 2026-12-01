@@ -84,4 +84,9 @@ abstract interface class PlatformUpdateBackend {
   /// unverified, not newer, or outside staging; nothing is changed then. The
   /// copy is removed however it ends.
   Stream<double> installPackage(String path);
+
+  /// Deletes the package copied to [path] that [installPackage] will not
+  /// see. Never throws: a copy that cannot be deleted is left for [recover]'s
+  /// sweep.
+  void discardPackage(String path);
 }

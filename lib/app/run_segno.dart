@@ -27,6 +27,7 @@ import 'package:segno/app/shared_preferences_key_value_store.dart';
 import 'package:segno/app/vendored_licenses.dart';
 import 'package:segno/app/view/app.dart';
 import 'package:segno/appliance/boot_readiness.dart';
+import 'package:segno/appliance/is_appliance.dart';
 import 'package:segno/appliance/screen_capture.dart';
 import 'package:segno/appliance/systemd_notify.dart';
 import 'package:segno/bootstrap.dart';
@@ -34,9 +35,6 @@ import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/view/fx/stomp/fx_stomp_textures.dart';
 import 'package:segno/pedal/console_ctrl_source.dart';
 import 'package:segno/session_directory.dart';
-import 'package:segno/update/appliance/appliance_env.dart';
-import 'package:segno/update/appliance/system_appliance_env.dart';
-import 'package:segno/update/update_backend.dart';
 import 'package:segno/visualizer/visualizer.dart';
 import 'package:segno_engine/segno_engine.dart'
     show
@@ -50,6 +48,7 @@ import 'package:settings_repository/settings_repository.dart';
 import 'package:spawn_process/spawn_process.dart';
 import 'package:storage_repository/storage_repository.dart';
 import 'package:touch_calibration_repository/touch_calibration_repository.dart';
+import 'package:update_repository/system.dart';
 import 'package:update_repository/update_repository.dart';
 import 'package:wifi_repository/wifi_repository.dart';
 

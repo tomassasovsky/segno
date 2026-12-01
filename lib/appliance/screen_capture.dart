@@ -6,8 +6,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
+import 'package:segno/appliance/is_appliance.dart';
 import 'package:segno/logging/app_log.dart';
-import 'package:segno/update/appliance/appliance_env.dart';
 import 'package:segno/visualizer/screen_link.dart';
 
 /// Where the console's screen captures land (#1555).

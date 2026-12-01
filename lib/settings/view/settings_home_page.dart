@@ -2,13 +2,13 @@ import 'dart:async';
 
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/appliance/is_appliance.dart';
 import 'package:segno/appliance/power_off/power_host.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_frame.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/settings/settings_destination.dart';
 import 'package:segno/theme/theme.dart';
-import 'package:segno/update/appliance/appliance_env.dart';
 
 /// Settings: the ten places it leads, each a tile with its Segno menu
 /// picture, drawn as pen `05 Loop setup / 01 Settings` (`v7Ekz`) draws them.
