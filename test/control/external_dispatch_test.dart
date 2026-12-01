@@ -15,7 +15,6 @@ import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/application/owned_value_port.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
-import 'package:segno/app/session_control_link.dart';
 import 'package:segno/app/settings_mix_persistence.dart';
 import 'package:segno/audio_setup/cubit/monitor_cubit.dart';
 import 'package:segno/control/binding/control_rig_reader.dart';
@@ -31,6 +30,7 @@ import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno_engine/segno_engine.dart'
     show FxOwner, FxRecipe, NativeStorageIo, PumpedNativeEngine;
 import 'package:segno_engine/segno_engine.dart' as le;
+import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
@@ -230,13 +230,11 @@ class _Rig {
         fade: ownedFade,
       ),
       tunerSettings: TunerSettings(settings: settings),
-      sessions: SessionControlLink()
-        ..followSession(
-          newLoop: () => newLoops++,
-          save: () => saves++,
-          open: (_) {},
-          refresh: () {},
-        ),
+      sessions: SessionControls()
+        ..commands.listen((command) {
+          if (command is NewSessionCommand) newLoops++;
+          if (command is SaveSessionCommand) saves++;
+        }),
     );
     link.hello();
     unawaited(cubit.load());

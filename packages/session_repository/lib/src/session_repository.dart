@@ -30,6 +30,7 @@ import 'package:session_repository/src/models/session.dart';
 import 'package:session_repository/src/models/session_mixdown.dart';
 import 'package:session_repository/src/models/session_preview.dart';
 import 'package:session_repository/src/models/session_summary.dart';
+import 'package:session_repository/src/session_controls.dart';
 import 'package:session_repository/src/session_exception.dart';
 import 'package:session_repository/src/session_id.dart';
 import 'package:session_repository/src/session_migration.dart';
@@ -385,6 +386,10 @@ class SessionRepository {
   }) : _directorySync = syncDirectory;
 
   final AudioEngine _engine;
+
+  /// What the console's controls and its sessions share: the pedal bindings
+  /// in force, a loaded session's own, and the session commands.
+  final SessionControls controls = SessionControls();
 
   /// Directory durability for this repository. Saves and recovery run through
   /// static methods, so each call carries this function. A later repository

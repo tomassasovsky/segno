@@ -53,6 +53,8 @@ void main() {
       engine: FakeAudioEngine(),
       exportsRoot: () async => '.',
     );
+    final sessions = _Sessions();
+    when(() => sessions.controls).thenReturn(SessionControls());
     final runtime = AppRuntime(
       guards: guards,
       repository: looper,
@@ -62,7 +64,7 @@ void main() {
       midiDevices: midi,
       pedal: pedal,
       performance: performance,
-      sessions: _Sessions(),
+      sessions: sessions,
       storage: StorageRepository(
         guards: guards,
         client: const UnsupportedUsbStorageClient(),

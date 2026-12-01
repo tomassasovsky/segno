@@ -13,7 +13,6 @@ import 'package:segno/app/application/performance_names.dart';
 import 'package:segno/app/cubit/settings_recovery_cubit.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
-import 'package:segno/app/session_control_link.dart';
 import 'package:segno/app/settings_mix_persistence.dart';
 import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
@@ -184,7 +183,7 @@ class AppRuntime {
       inputLocked: () => _closing || fxPersistence.sessionTransitionActive,
       // The session commands a control can be assigned, the Sessions face,
       // and the pedal bindings a session saves and restores.
-      sessions: sessionControls,
+      sessions: sessions.controls,
       // A pedal or MIDI arm records the same rig and names as the toolbar's.
       currentChains: currentChains,
       currentNames: currentNames,
@@ -220,7 +219,7 @@ class AppRuntime {
           settings: backingSettings,
         ),
       ),
-      controls: sessionControls,
+      controls: sessions.controls,
       renameTracks: (names) async {
         // Every name is tried, so one failed write does not leave the rest
         // unwritten; the first failure is reported.
@@ -285,10 +284,6 @@ class AppRuntime {
   /// The settings owners' and the mix's failures and recoveries, for the
   /// shell's notices.
   late final SettingsRecoveryCubit settingsRecovery;
-
-  /// What the controls and the sessions hand each other: neither cubit
-  /// calls the other.
-  final sessionControls = SessionControlLink();
 
   late final ControlCubit control;
   late final SessionCubit session;

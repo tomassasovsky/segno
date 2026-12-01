@@ -11,7 +11,6 @@ import 'package:pedal_repository/pedal_repository.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
-import 'package:segno/app/session_control_link.dart';
 import 'package:segno/app/track_mute.dart';
 import 'package:segno/control/binding/binding_scope.dart';
 import 'package:segno/control/binding/control_action.dart';
@@ -52,6 +51,13 @@ import 'package:segno/logging/log_sink.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
+import 'package:session_repository/session_repository.dart'
+    show
+        NewSessionCommand,
+        OpenSessionCommand,
+        RefreshSessionsCommand,
+        SaveSessionCommand,
+        SessionControls;
 import 'package:settings_repository/settings_repository.dart';
 
 part 'control_foot_fade.dart';
@@ -343,7 +349,7 @@ class ControlCubit({
   /// during Session transitions and disposal. The power-off route does not
   /// hold them: it blocks only takes, through [_takeLocked].
   final bool Function() _inputLocked = _neverLocked,
-  final SessionControlLink? _sessions,
+  final SessionControls? _sessions,
   Future<int?> Function(String path)? freeSpaceBytes,
 }) extends Cubit<ControlState> {
   /// Creates a [ControlCubit] over the shared repositories.
@@ -379,11 +385,11 @@ class ControlCubit({
   /// route leaves them running until its flush suspends input.
   ///
   /// [_sessions] carries the session commands a control can be assigned
-  /// (#1229, #1910) and the Sessions face's Open and re-list to
-  /// `SessionCubit`, and brings back a loaded session's pedal bindings and
+  /// (#1229, #1910) and the Sessions face's Open and re-list to the
+  /// session layer, and brings back a loaded session's pedal bindings and
   /// the release of held momentaries; this cubit keeps the bindings in force
-  /// published there for a session save. Without it, the session commands
-  /// do nothing. The session's own notices say how it went, and the
+  /// set there for a session save. Without it, the session commands do
+  /// nothing. The session's own notices say how it went, and the
   /// catalogue comes back through [setSessionCatalogue].
   this : super(const ControlState()) {
     _fxPersistence.onOrdinaryWrite = _onOrdinaryFxWrite;
@@ -419,14 +425,19 @@ class ControlCubit({
       emit(state.copyWith(tunerPreferences: _tunerSettings.live));
     }
     _refreshRig();
-    _sessions
-      ?..followControl(
-        bindings: (encoded) =>
-            applySessionBindings(PedalBindingSet.decode(encoded)),
-        release: releaseAllMomentary,
-      )
-      ..inForce = state.bindings.encode();
+    if (_sessions case final sessions?) {
+      _sessionSubs = [
+        sessions.loadedBindings.listen(
+          (encoded) => applySessionBindings(PedalBindingSet.decode(encoded)),
+        ),
+        sessions.releases.listen((_) => releaseAllMomentary()),
+      ];
+      sessions.bindingsInForce = state.bindings.encode();
+    }
   }
+
+  // A loaded session's bindings and the release of held momentaries.
+  List<StreamSubscription<Object?>> _sessionSubs = const [];
 
   final MidiDeviceRepository? _midiDevices = midiDevices;
 
@@ -3751,11 +3762,11 @@ class ControlCubit({
       // it is handed over, so the two never give two notices for one press.
       case ControlCommand.newLoop:
         if (_takeLocked()) return false;
-        _sessions?.newLoop();
+        _sessions?.command(const NewSessionCommand());
         return true;
       case ControlCommand.saveSession:
         if (_takeLocked()) return false;
-        _sessions?.save();
+        _sessions?.command(const SaveSessionCommand());
         return true;
     }
   }
@@ -5001,7 +5012,7 @@ class ControlCubit({
         !identical(state.sessionBindings, this.state.sessionBindings);
     super.emit(state);
     // A session save captures the bindings in force as they are now.
-    if (bindingsChanged) _sessions?.inForce = state.bindings.encode();
+    if (bindingsChanged) _sessions?.bindingsInForce = state.bindings.encode();
     // What the controls can turn on is what the effects budget reserves room
     // for (#1723), so the repository hears every change to it.
     if (reachChanged) _looper.setFxReach(fxReachOf(state));
@@ -5029,7 +5040,9 @@ class ControlCubit({
 
   Future<void> _close() async {
     // A closing cubit follows no more session loads or releases.
-    _sessions?.unfollowControl();
+    for (final sub in _sessionSubs) {
+      unawaited(sub.cancel());
+    }
     // Never leave the detector armed, or an input muted, for a mode that is
     // gone.
     if (state.mode == InteractionMode.tuner) _leaveTuner();
