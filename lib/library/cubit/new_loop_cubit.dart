@@ -1,6 +1,6 @@
 import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
-import 'package:segno/session/session.dart';
+import 'package:segno/session/new_loop_template.dart';
 
 part 'new_loop_state.dart';
 

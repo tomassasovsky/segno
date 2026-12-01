@@ -120,7 +120,8 @@ class PerformanceRecorderCubit({
   /// A warning only. The take itself stops in the engine, at the last whole
   /// frame every stream can hold above the destination's reserve (#1198), so
   /// nothing here races the disk: the engine counts every byte it writes.
-  static const int lowDiskThresholdBytes = 500 * 1024 * 1024;
+  static const int lowDiskThresholdBytes =
+      PerformanceRepository.lowDiskThresholdBytes;
 
   /// Armed ticks between free-space samples for the warning: at 20 the
   /// volume is read every ~5 s, far finer than a disk fills.

@@ -5,9 +5,12 @@ import 'package:equatable/equatable.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/library/application/audio_export.dart';
+import 'package:segno/library/model/library_listen_refusal.dart';
 import 'package:segno/logging/app_log.dart';
 import 'package:session_repository/session_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
+
+export 'package:segno/library/model/library_listen_refusal.dart';
 
 part 'library_state.dart';
 

@@ -53,7 +53,6 @@ import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/model/fx_art.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
-import 'package:segno/performance/cubit/performance_recorder_cubit.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:settings_repository/settings_repository.dart';
 
@@ -3555,8 +3554,7 @@ class ControlCubit({
     try {
       final root = await _performance.exportsRoot();
       final free = await _freeSpaceBytes(root);
-      return free != null &&
-          free < PerformanceRecorderCubit.lowDiskThresholdBytes;
+      return free != null && free < PerformanceRepository.lowDiskThresholdBytes;
     } on Object {
       return false; // Not this gate's call to block.
     }
