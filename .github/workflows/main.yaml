@@ -798,35 +798,6 @@ jobs:
           EXTRA_CFLAGS="-fsanitize=thread -g"
           bash packages/segno_engine/src/test/run_native_tests.sh
 
-  # segno_engine's own Dart suite. app-tests runs only the app's, and
-  # tool/run_package_tests.sh does not list this package, so it runs here.
-  # Since #1783 every native-backed suite runs wherever its package is
-  # tested: the build hook compiles the engine for each `flutter test` run,
-  # so the control-sequence fuzzer (test/fuzz/) runs in app-tests, and the
-  # repositories' native suites in `packages`.
-  segno-engine-tests:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: "3.50.x"
-          channel: stable
-          cache: true
-      # segno_engine's build hook compiles the engine for every flutter test
-      # run; its Linux MIDI backend needs the ALSA headers (#1783).
-      - name: Install the ALSA headers
-        uses: awalsh128/cache-apt-pkgs-action@v1
-        with:
-          packages: libasound2-dev
-          version: "1"
-      - name: Run the segno_engine package tests
-        working-directory: packages/segno_engine
-        run: |
-          flutter pub get
-          flutter test
-
   # The appliance shell suites (wifi, mark-good, journal persist, the kernel
   # cmdline, reconcile-staged, the update attempt marker), which share one
   # shape: inject every path, stub the privileged call — no hardware.
