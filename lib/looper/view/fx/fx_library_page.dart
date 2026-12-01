@@ -1,9 +1,13 @@
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:fx_catalogue/fx_catalogue.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/cubit/fx_cubit.dart';
+import 'package:segno/looper/cubit/fx_presets_cubit.dart';
 import 'package:segno/looper/model/fx_labels.dart';
 import 'package:segno/looper/model/fx_library_choice.dart';
+import 'package:segno/looper/view/fx/fx_library_additions.dart';
 import 'package:segno/looper/view/fx/fx_saved_list.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_frame.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
@@ -22,8 +26,8 @@ class FxLibraryPage extends StatefulWidget {
     required this.catalogue,
     required this.destinationLabel,
     required this.onStage,
-    required this.roomNs,
-    required this.costOf,
+    required this.address,
+    required this.chain,
     this.freeSlots = kTrackEffectMax,
     super.key,
   });
@@ -42,23 +46,27 @@ class FxLibraryPage extends StatefulWidget {
   /// more than this is offered but explains itself rather than half-landing.
   final int freeSlots;
 
-  /// How much processing is left ([LooperRepository.fxRoomNs]), in
-  /// nanoseconds per frame. A choice that would need more is offered but
-  /// explains itself, as one that needs more slots does.
-  final int roomNs;
+  /// The chain a choice is added to, and its entries now: what `FxCubit`
+  /// weighs each addition against ([FxState.fitsRoom]). A choice that would
+  /// need more processing than is left is offered but explains itself, as
+  /// one that needs more slots does. The opener weighs them before it opens
+  /// the library; a saved sound that arrives later is weighed here.
+  final FxAddress address;
 
-  /// What adding entries would cost ([LooperRepository.fxGrowthNs]),
-  /// weighed against [roomNs].
-  final int Function(List<TrackEffect>) costOf;
+  /// See [address].
+  final List<TrackEffect> chain;
 
   @override
   State<FxLibraryPage> createState() => _FxLibraryPageState();
 }
 
 class _FxLibraryPageState extends State<FxLibraryPage> {
-  /// Whether [entries] fit the processing left at the destination.
-  bool _fitsRoom(List<TrackEffect> entries) =>
-      widget.costOf(entries) <= widget.roomNs;
+  void _weigh(List<FxUserPreset> saved) =>
+      context.read<FxCubit>().weighAdditions(
+        widget.address,
+        widget.chain,
+        fxLibraryAdditions(widget.catalogue, saved),
+      );
 
   /// The family being browsed, or null for the grid.
   ///
@@ -92,90 +100,93 @@ class _FxLibraryPageState extends State<FxLibraryPage> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final family = _family;
-    return Material(
-      type: MaterialType.transparency,
-      child: LoopSettingsFrame(
-        crumb: l10n.fxAddCrumb(widget.destinationLabel),
-        title: switch ((family, _single, _saved)) {
-          (final FxFamily f, _, _) => f.name,
-          (_, true, _) => l10n.fxLibrarySingle,
-          (_, _, true) => l10n.fxMyPresetsTitle,
-          _ => l10n.fxAddTitle,
-        },
-        onBack: _back,
-        onStage: widget.onStage,
-        children: [
-          if (family != null)
-            Positioned(
-              left: 0,
-              top: 86,
-              child: AppText(
-                l10n.fxPresetCount(family.presets.length),
-                key: const Key('fx_library_subtitle'),
-                style: TextStyle(
-                  color: context.surface.textSecondary,
-                  fontSize: 22,
+    final fits = context.select<FxCubit, Map<String, bool>>(
+      (cubit) => cubit.state.fitsRoom,
+    );
+    return BlocListener<FxPresetsCubit, List<FxUserPreset>>(
+      listener: (_, saved) => _weigh(saved),
+      child: Material(
+        type: MaterialType.transparency,
+        child: LoopSettingsFrame(
+          crumb: l10n.fxAddCrumb(widget.destinationLabel),
+          title: switch ((family, _single, _saved)) {
+            (final FxFamily f, _, _) => f.name,
+            (_, true, _) => l10n.fxLibrarySingle,
+            (_, _, true) => l10n.fxMyPresetsTitle,
+            _ => l10n.fxAddTitle,
+          },
+          onBack: _back,
+          onStage: widget.onStage,
+          children: [
+            if (family != null)
+              Positioned(
+                left: 0,
+                top: 86,
+                child: AppText(
+                  l10n.fxPresetCount(family.presets.length),
+                  key: const Key('fx_library_subtitle'),
+                  style: TextStyle(
+                    color: context.surface.textSecondary,
+                    fontSize: 22,
+                  ),
                 ),
               ),
-            ),
-          // Import and Export all are drawn where the pen draws them and do
-          // nothing: moving presets on or off this console is the USB export
-          // domain's job, and that domain is not built.
-          if (_saved)
+            // Import and Export all are drawn where the pen draws them and do
+            // nothing: moving presets on or off this console is the USB export
+            // domain's job, and that domain is not built.
+            if (_saved)
+              Positioned(
+                left: 0,
+                top: 32,
+                right: 0,
+                height: 64,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    LoopOutlinedButton(
+                      key: const Key('fx_presets_import'),
+                      width: 204,
+                      label: l10n.fxImportPresets,
+                      onTap: null,
+                    ),
+                    const SizedBox(width: 14),
+                    LoopOutlinedButton(
+                      key: const Key('fx_presets_export_all'),
+                      width: 151,
+                      label: l10n.fxExportAllPresets,
+                      onTap: null,
+                    ),
+                  ],
+                ),
+              ),
             Positioned(
               left: 0,
-              top: 32,
+              top: family != null || _single || _saved ? 138 : 124,
               right: 0,
-              height: 64,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  LoopOutlinedButton(
-                    key: const Key('fx_presets_import'),
-                    width: 204,
-                    label: l10n.fxImportPresets,
-                    onTap: null,
-                  ),
-                  const SizedBox(width: 14),
-                  LoopOutlinedButton(
-                    key: const Key('fx_presets_export_all'),
-                    width: 151,
-                    label: l10n.fxExportAllPresets,
-                    onTap: null,
-                  ),
-                ],
-              ),
+              bottom: 24,
+              child: switch ((family, _single, _saved)) {
+                (final FxFamily f, _, _) => _PresetList(
+                  family: f,
+                  freeSlots: widget.freeSlots,
+                  fits: fits,
+                  onChoose: _choose,
+                ),
+                (_, true, _) => _SingleList(fits: fits, onChoose: _choose),
+                (_, _, true) => FxSavedList(
+                  freeSlots: widget.freeSlots,
+                  fits: fits,
+                  onChoose: _choose,
+                ),
+                _ => _LibraryGrid(
+                  catalogue: widget.catalogue,
+                  onFamily: (f) => setState(() => _family = f),
+                  onSingle: () => setState(() => _single = true),
+                  onSaved: () => setState(() => _saved = true),
+                ),
+              },
             ),
-          Positioned(
-            left: 0,
-            top: family != null || _single || _saved ? 138 : 124,
-            right: 0,
-            bottom: 24,
-            child: switch ((family, _single, _saved)) {
-              (final FxFamily f, _, _) => _PresetList(
-                family: f,
-                freeSlots: widget.freeSlots,
-                fitsRoom: _fitsRoom,
-                onChoose: _choose,
-              ),
-              (_, true, _) => _SingleList(
-                fitsRoom: _fitsRoom,
-                onChoose: _choose,
-              ),
-              (_, _, true) => FxSavedList(
-                freeSlots: widget.freeSlots,
-                fitsRoom: _fitsRoom,
-                onChoose: _choose,
-              ),
-              _ => _LibraryGrid(
-                catalogue: widget.catalogue,
-                onFamily: (f) => setState(() => _family = f),
-                onSingle: () => setState(() => _single = true),
-                onSaved: () => setState(() => _saved = true),
-              ),
-            },
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -345,13 +356,15 @@ class _PresetList extends StatelessWidget {
   const new({
     required this.family,
     required this.freeSlots,
-    required this.fitsRoom,
+    required this.fits,
     required this.onChoose,
   });
 
   final FxFamily family;
   final int freeSlots;
-  final bool Function(List<TrackEffect>) fitsRoom;
+
+  /// [FxState.fitsRoom].
+  final Map<String, bool> fits;
   final void Function(FxLibraryChoice) onChoose;
 
   @override
@@ -368,7 +381,8 @@ class _PresetList extends StatelessWidget {
         // Offered whatever the room, and explained when there is not enough:
         // a rack that half-landed would be a sound nobody chose.
         final slots = needed <= freeSlots;
-        final fits = slots && fitsRoom(entries);
+        final fits =
+            slots && (this.fits[fxRackPresetKey(family, preset)] ?? false);
         return _PresetRow(
           key: Key('fx_preset_${preset.id}'),
           name: preset.name,
@@ -387,27 +401,22 @@ class _PresetList extends StatelessWidget {
 
 /// The standalone effects this engine can build.
 class _SingleList extends StatelessWidget {
-  const new({required this.fitsRoom, required this.onChoose});
+  const new({required this.fits, required this.onChoose});
 
-  final bool Function(List<TrackEffect>) fitsRoom;
+  /// [FxState.fitsRoom].
+  final Map<String, bool> fits;
   final void Function(FxLibraryChoice) onChoose;
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final surface = context.surface;
-    // The seven built-ins, which is what a standalone effect can be here
-    // (#887: the singles library keeps them only). The Looper X kinds are
-    // rack modules and arrive through a rack or "Add an effect to a rack".
-    final types = [
-      for (final type in TrackEffectType.values)
-        if (type != TrackEffectType.none && !type.isRackKind) type,
-    ];
+    final types = fxSingleTypes;
     return ListView.separated(
       itemCount: types.length,
       separatorBuilder: (_, _) => const SizedBox(height: 12),
       itemBuilder: (context, i) {
-        final fits = fitsRoom([BuiltInEffect(type: types[i])]);
+        final fits = this.fits[fxSingleKey(types[i])] ?? false;
         final name = l10n.effectTypeLabel(types[i]);
         return _PresetRow(
           key: Key('fx_single_${types[i].name}'),

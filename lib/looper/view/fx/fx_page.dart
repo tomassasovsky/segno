@@ -32,6 +32,7 @@ import 'package:segno/looper/view/fx/fx_chain_power.dart';
 import 'package:segno/looper/view/fx/fx_chain_strip.dart';
 import 'package:segno/looper/view/fx/fx_editor_parts.dart';
 import 'package:segno/looper/view/fx/fx_effect_editor.dart';
+import 'package:segno/looper/view/fx/fx_library_additions.dart';
 import 'package:segno/looper/view/fx/fx_library_page.dart';
 import 'package:segno/looper/view/fx/fx_options_sheet.dart';
 import 'package:segno/looper/view/fx/fx_rack_editor.dart';
@@ -406,21 +407,31 @@ class _FxViewState extends State<FxView> {
     final chain = group.chain;
     final presets = context.read<FxPresetsCubit>();
     final fx = context.read<FxCubit>();
+    final catalogue = widget.catalogue ?? FxCatalogue.empty;
+    final entries = _entriesOf(context, address);
+    fx.weighAdditions(
+      address,
+      entries,
+      fxLibraryAdditions(catalogue, presets.state),
+    );
     final choice = await Navigator.push<FxLibraryChoice>(
       context,
       MaterialPageRoute(
         // My presets lives inside the library, and the library's route sits
-        // above the page's providers, so the saved list is carried in by
-        // value rather than looked up.
-        builder: (_) => BlocProvider<FxPresetsCubit>.value(
-          value: presets,
+        // above the page's providers, so the saved list and the weighing are
+        // carried in by value rather than looked up.
+        builder: (_) => MultiBlocProvider(
+          providers: [
+            BlocProvider<FxPresetsCubit>.value(value: presets),
+            BlocProvider<FxCubit>.value(value: fx),
+          ],
           child: FxLibraryPage(
             onStage: _stage,
-            catalogue: widget.catalogue ?? FxCatalogue.empty,
+            catalogue: catalogue,
             destinationLabel: rack.name,
             freeSlots: kTrackEffectMax - chain.length,
-            roomNs: fx.roomNs,
-            costOf: fx.growthCost(address, _entriesOf(context, address)),
+            address: address,
+            chain: entries,
           ),
         ),
       ),
@@ -629,20 +640,29 @@ class _FxViewState extends State<FxView> {
     final selection = context.read<FxCubit>();
     final entries = _entriesOf(context, address);
     final presets = context.read<FxPresetsCubit>();
+    final catalogue = widget.catalogue ?? FxCatalogue.empty;
+    selection.weighAdditions(
+      address,
+      entries,
+      fxLibraryAdditions(catalogue, presets.state),
+    );
     final choice = await Navigator.push<FxLibraryChoice>(
       context,
       MaterialPageRoute(
         // See the in-rack add: the library's route is above this page's
         // providers, and My presets lives inside it.
-        builder: (_) => BlocProvider<FxPresetsCubit>.value(
-          value: presets,
+        builder: (_) => MultiBlocProvider(
+          providers: [
+            BlocProvider<FxPresetsCubit>.value(value: presets),
+            BlocProvider<FxCubit>.value(value: selection),
+          ],
           child: FxLibraryPage(
             onStage: _stage,
-            catalogue: widget.catalogue ?? FxCatalogue.empty,
+            catalogue: catalogue,
             destinationLabel: _destinationLabel(destination),
             freeSlots: kTrackEffectMax - entries.length,
-            roomNs: selection.roomNs,
-            costOf: selection.growthCost(address, entries),
+            address: address,
+            chain: entries,
           ),
         ),
       ),
