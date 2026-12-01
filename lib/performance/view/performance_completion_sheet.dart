@@ -44,16 +44,14 @@ Future<void> showPerformanceCompletionSheet(BuildContext context) async {
   PerformanceCompletionSheet._open = true;
   try {
     final cubit = context.read<PerformanceRecorderCubit>();
-    final pedal = context.read<PedalRepository>();
+    // The app provides PedalRepository above the navigator, so the dialog
+    // route reads it where the page creates its cubit.
     await showDialog<void>(
       context: context,
       barrierColor: context.surface.scrim,
-      builder: (_) => RepositoryProvider<PedalRepository>.value(
-        value: pedal,
-        child: BlocProvider<PerformanceRecorderCubit>.value(
-          value: cubit,
-          child: const PerformanceCompletionPage(),
-        ),
+      builder: (_) => BlocProvider<PerformanceRecorderCubit>.value(
+        value: cubit,
+        child: const PerformanceCompletionPage(),
       ),
     );
   } finally {

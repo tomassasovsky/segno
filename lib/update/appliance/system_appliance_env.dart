@@ -5,24 +5,52 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import 'package:segno/update/appliance/appliance_env.dart';
-import 'package:spawn_process/spawn_process.dart';
 import 'package:update_repository/update_repository.dart';
+
+/// Runs the update helper to its end: the exit code, and stdout and stderr
+/// decoded as UTF-8.
+typedef RunUpdateHelper = Future<ProcessResult> Function(
+  String executable,
+  List<String> arguments,
+);
+
+/// A started update helper: its output, its exit, and a way to stop it.
+typedef RunningUpdateHelper = ({
+  Stream<List<int>> stdout,
+  Stream<List<int>> stderr,
+  Future<int> exitCode,
+  bool Function([ProcessSignal signal]) kill,
+});
+
+/// Starts the update helper and hands back its pipes.
+typedef StartUpdateHelper = Future<RunningUpdateHelper> Function(
+  String executable,
+  List<String> arguments,
+);
 
 /// The production [ApplianceEnv]: real files, HTTP, and the privileged helper.
 ///
 /// The helper (`segno-update-ctl`, shipped by the appliance image) does the
 /// RAUC work. On the single-purpose appliance the kiosk app runs as root, so
-/// the helper is invoked directly — no pkexec/polkit/setuid. It is started
-/// with `spawn_process` (posix_spawn), never `dart:io` `Process`, which forks
-/// the app and stalls the audio thread (#1367). This class is the
+/// the helper is invoked directly — no pkexec/polkit/setuid. The composition
+/// root passes runners that use posix_spawn, never `dart:io` `Process`, which
+/// forks the app and stalls the audio thread (#1367). This class is the
 /// I/O boundary and is excluded from coverage; the testable logic lives in
 /// `AppliancePlatformBackend` over a fake [ApplianceEnv].
 class SystemApplianceEnv implements ApplianceEnv {
-  /// Creates a [SystemApplianceEnv]. [helperPath] is the update helper.
-  const new({this.helperPath = kApplianceHelperPath});
+  /// Creates a [SystemApplianceEnv]. [helperPath] is the update helper;
+  /// `run` runs it to its end and `start` starts it for a streamed verb.
+  const new({
+    required this._run,
+    required this._start,
+    this.helperPath = kApplianceHelperPath,
+  });
 
   /// Path to the update helper (run directly; the appliance app is root).
   final String helperPath;
+
+  final RunUpdateHelper _run;
+  final StartUpdateHelper _start;
 
   @override
   String? readTextSync(String path) {
@@ -86,15 +114,15 @@ class SystemApplianceEnv implements ApplianceEnv {
   /// it has exited, so whatever the helper leaves behind on a kill is in
   /// place by the time the caller goes on. That holds for a cancel while the
   /// helper is still starting too: the helper can be running before
-  /// [startProcess] returns it (#1696).
+  /// [_start] returns it (#1696).
   Stream<double> _runHelper(List<String> args) {
-    late final Future<SpawnedProcess> starting;
+    late final Future<RunningUpdateHelper> starting;
     var cancelled = false;
     late final StreamController<double> controller;
 
     Future<void> run() async {
       try {
-        final started = await (starting = startProcess(helperPath, args));
+        final started = await (starting = _start(helperPath, args));
         // A cancel stops the helper itself, once it has the process.
         if (cancelled) return;
         final stderrLines = <String>[];
@@ -142,7 +170,7 @@ class SystemApplianceEnv implements ApplianceEnv {
       onListen: () => unawaited(run()),
       onCancel: () async {
         cancelled = true;
-        final SpawnedProcess running;
+        final RunningUpdateHelper running;
         try {
           running = await starting;
         } on Object {
@@ -168,7 +196,7 @@ class SystemApplianceEnv implements ApplianceEnv {
   @override
   Future<void> clearUpdateAttempt() async {
     try {
-      await runProcess(helperPath, const ['clear-attempt']);
+      await _run(helperPath, const ['clear-attempt']);
     } on Exception {
       // Helper missing / old image — there is no marker to clear.
     }
@@ -191,7 +219,7 @@ class SystemApplianceEnv implements ApplianceEnv {
   /// failure: an [UpdateInstallingException] when RAUC is installing, a
   /// [ProcessException] otherwise.
   Future<void> _runPowerVerb(String verb) async {
-    final result = await runProcess(helperPath, [verb]);
+    final result = await _run(helperPath, [verb]);
     if (result.exitCode == 0) return;
     if (result.exitCode == kUpdateInstallingExitCode) {
       throw UpdateInstallingException('${result.stderr}'.trim());
@@ -217,7 +245,7 @@ class SystemApplianceEnv implements ApplianceEnv {
   /// image without the verb).
   Future<Map<String, dynamic>?> _runJson(List<String> args) async {
     try {
-      final result = await runProcess(helperPath, args);
+      final result = await _run(helperPath, args);
       if (result.exitCode != 0) return null;
       final json = jsonDecode('${result.stdout}'.trim());
       return json is Map<String, dynamic> ? json : null;

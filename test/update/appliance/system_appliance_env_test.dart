@@ -3,11 +3,27 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:segno/update/appliance/appliance_env.dart';
 import 'package:segno/update/appliance/system_appliance_env.dart';
+import 'package:spawn_process/spawn_process.dart';
 import 'package:update_repository/update_repository.dart';
 
+/// Starts the helper with posix_spawn, as the composition root does.
+Future<RunningUpdateHelper> _startHelper(
+  String executable,
+  List<String> arguments,
+) async {
+  final process = await startProcess(executable, arguments);
+  return (
+    stdout: process.stdout,
+    stderr: process.stderr,
+    exitCode: process.exitCode,
+    kill: process.kill,
+  );
+}
+
 /// Tests for [SystemApplianceEnv]'s helper plumbing. The class is excluded
-/// from coverage as an I/O boundary, so these drive a REAL `Process.start` of
-/// a shell stub standing in for `segno-update-ctl`.
+/// from coverage as an I/O boundary, so these drive a REAL posix_spawn of a
+/// shell stub standing in for `segno-update-ctl`, through the runners the
+/// composition root passes.
 void main() {
   late Directory dir;
 
@@ -25,6 +41,8 @@ void main() {
     test('runs the helper poweroff verb', () async {
       final argsFile = '${dir.path}/args.txt';
       final env = SystemApplianceEnv(
+        run: runProcess,
+        start: _startHelper,
         helperPath: stub('#!/bin/sh\necho "\$1" > "$argsFile"\n'),
       );
       await env.powerOff();
@@ -39,6 +57,8 @@ void main() {
     ]) {
       test('$verb: exit 5 throws UpdateInstallingException', () async {
         final env = SystemApplianceEnv(
+          run: runProcess,
+          start: _startHelper,
           helperPath: stub(
             '#!/bin/sh\necho "RAUC is installing" >&2\nexit 5\n',
           ),
@@ -57,6 +77,8 @@ void main() {
 
       test('$verb: any other failure is a ProcessException', () async {
         final env = SystemApplianceEnv(
+          run: runProcess,
+          start: _startHelper,
           helperPath: stub('#!/bin/sh\necho "no systemd" >&2\nexit 1\n'),
         );
         await expectLater(
@@ -75,6 +97,8 @@ void main() {
     test('runs the install-state verb and reads its answer', () async {
       final argsFile = '${dir.path}/args.txt';
       final env = SystemApplianceEnv(
+        run: runProcess,
+        start: _startHelper,
         helperPath: stub(
           '#!/bin/sh\necho "\$@" > "$argsFile"\n'
           'echo \'{"installing":true}\'\n',
@@ -90,10 +114,18 @@ void main() {
         'exit 1',
         'echo "usage: segno-update-ctl"; exit 2',
       ]) {
-        final env = SystemApplianceEnv(helperPath: stub('#!/bin/sh\n$body\n'));
+        final env = SystemApplianceEnv(
+          run: runProcess,
+          start: _startHelper,
+          helperPath: stub('#!/bin/sh\n$body\n'),
+        );
         expect(await env.raucInstalling(), isFalse, reason: body);
       }
-      const missing = SystemApplianceEnv(helperPath: '/nonexistent/helper');
+      const missing = SystemApplianceEnv(
+        run: runProcess,
+        start: _startHelper,
+        helperPath: '/nonexistent/helper',
+      );
       expect(await missing.raucInstalling(), isFalse);
     });
   });
@@ -102,6 +134,8 @@ void main() {
     test('runs the helper install verb with the version', () async {
       final argsFile = '${dir.path}/args.txt';
       final env = SystemApplianceEnv(
+        run: runProcess,
+        start: _startHelper,
         helperPath: stub('#!/bin/sh\necho "\$@" > "$argsFile"\n'),
       );
       await env.stage('0.7.0').drain<void>();
@@ -110,6 +144,8 @@ void main() {
 
     test('republishes PROGRESS lines as [0, 1]', () async {
       final env = SystemApplianceEnv(
+        run: runProcess,
+        start: _startHelper,
         helperPath: stub('#!/bin/sh\necho "PROGRESS 0"\necho "PROGRESS 50"\n'),
       );
       expect(await env.stage('0.7.0').toList(), [0.0, 0.5, 1.0]);
@@ -123,6 +159,8 @@ void main() {
         // Traps TERM like the real helper, and takes a moment over its exit so
         // the test can tell a cancel that waited from one that did not.
         final env = SystemApplianceEnv(
+          run: runProcess,
+          start: _startHelper,
           helperPath: stub(
             '#!/bin/sh\n'
             'trap \'sleep 0.2; echo yes > "$terminated"; exit 143\' TERM\n'
@@ -149,6 +187,8 @@ void main() {
 
     test('throws with the helper stderr on a non-zero exit', () async {
       final env = SystemApplianceEnv(
+        run: runProcess,
+        start: _startHelper,
         helperPath: stub('#!/bin/sh\necho "boom" >&2\nexit 1\n'),
       );
       await expectLater(
@@ -163,6 +203,8 @@ void main() {
       'throws BootPartitionReadOnlyException on the read-only exit',
       () async {
         final env = SystemApplianceEnv(
+          run: runProcess,
+          start: _startHelper,
           helperPath: stub(
             '#!/bin/sh\necho "read-only" >&2\nexit $kBootReadOnlyExitCode\n',
           ),
@@ -184,6 +226,8 @@ void main() {
   group('updateAttempt', () {
     test('reads the version the helper prints', () async {
       final env = SystemApplianceEnv(
+        run: runProcess,
+        start: _startHelper,
         helperPath: stub(
           '#!/bin/sh\n[ "\$1" = attempt ] && echo \'{"version":"1.1.0"}\'\n',
         ),
@@ -193,19 +237,27 @@ void main() {
 
     test('is null for {}, a failure or an old helper', () async {
       expect(
-        await SystemApplianceEnv(helperPath: stub("#!/bin/sh\necho '{}'\n"))
-            .updateAttempt(),
+        await SystemApplianceEnv(
+          run: runProcess,
+          start: _startHelper,
+          helperPath: stub("#!/bin/sh\necho '{}'\n"),
+        ).updateAttempt(),
         isNull,
       );
       expect(
         await SystemApplianceEnv(
+          run: runProcess,
+          start: _startHelper,
           helperPath: stub('#!/bin/sh\necho "usage" >&2\nexit 2\n'),
         ).updateAttempt(),
         isNull,
       );
       expect(
-        await SystemApplianceEnv(helperPath: '${dir.path}/missing')
-            .updateAttempt(),
+        await SystemApplianceEnv(
+          run: runProcess,
+          start: _startHelper,
+          helperPath: '${dir.path}/missing',
+        ).updateAttempt(),
         isNull,
       );
     });
@@ -213,6 +265,8 @@ void main() {
     test('clearUpdateAttempt runs the clear-attempt verb', () async {
       final argsFile = '${dir.path}/args.txt';
       final env = SystemApplianceEnv(
+        run: runProcess,
+        start: _startHelper,
         helperPath: stub('#!/bin/sh\necho "\$1" > "$argsFile"\n'),
       );
       await env.clearUpdateAttempt();
@@ -223,6 +277,8 @@ void main() {
   group('reconcileStaged', () {
     test('returns the reason the helper cleared the marker for', () async {
       final env = SystemApplianceEnv(
+        run: runProcess,
+        start: _startHelper,
         helperPath: stub(
           '#!/bin/sh\n'
           'echo \'{"cleared":true,"reason":"tryboot-not-taken"}\'\n',
@@ -234,13 +290,18 @@ void main() {
     test('is null when the marker was kept or the helper is missing', () async {
       expect(
         await SystemApplianceEnv(
+          run: runProcess,
+          start: _startHelper,
           helperPath: stub('#!/bin/sh\necho \'{"cleared":false}\'\n'),
         ).reconcileStaged(),
         isNull,
       );
       expect(
-        await SystemApplianceEnv(helperPath: '${dir.path}/missing')
-            .reconcileStaged(),
+        await SystemApplianceEnv(
+          run: runProcess,
+          start: _startHelper,
+          helperPath: '${dir.path}/missing',
+        ).reconcileStaged(),
         isNull,
       );
     });

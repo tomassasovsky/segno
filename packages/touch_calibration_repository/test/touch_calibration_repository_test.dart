@@ -2,12 +2,15 @@ import 'package:test/test.dart';
 import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 
 class _Client implements TouchCalibrationClient {
+  new({this.supported = true});
+
+  final bool supported;
   TouchMatrix? stored;
   TouchMatrix? applied;
   bool restored = false;
 
   @override
-  Future<bool> isSupported() async => true;
+  Future<bool> isSupported() async => supported;
 
   @override
   Future<TouchMatrix?> read(TouchScreen screen) async => stored;
@@ -43,6 +46,18 @@ void main() {
     expect(client.stored, matrix);
     expect(client.restored, isTrue);
     expect(await repository.read(TouchScreen.readout), matrix);
+  });
+
+  test('isSupported is the client answer', () async {
+    expect(
+      await TouchCalibrationRepository(client: _Client()).isSupported(),
+      isTrue,
+    );
+    expect(
+      await TouchCalibrationRepository(client: _Client(supported: false))
+          .isSupported(),
+      isFalse,
+    );
   });
 
   test('fit is the client matrix fit', () {

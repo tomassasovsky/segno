@@ -2,10 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/common/encoder_intents.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/pedal/cubit/pedal_cubit.dart';
 
 /// Routes the console encoder: the one owner of what a turn or a press means.
 ///
@@ -35,32 +35,13 @@ class EncoderNavigation extends StatefulWidget {
 }
 
 class _EncoderNavigationState extends State<EncoderNavigation> {
-  StreamSubscription<PedalEvent>? _events;
-
-  @override
-  void initState() {
-    super.initState();
-    _events = context.read<PedalRepository>().events.listen(_onEvent);
-  }
-
-  @override
-  void dispose() {
-    unawaited(_events?.cancel());
-    super.dispose();
-  }
-
-  void _onEvent(PedalEvent event) {
+  void _onGesture(EncoderGesture gesture) {
     if (!mounted) return;
-    switch (event) {
-      case EncoderDelta(:final delta):
+    switch (gesture.delta) {
+      case final delta?:
         _turn(delta);
-      case EncoderPressed():
+      case null:
         _press();
-      case ButtonPressed() ||
-          ButtonReleased() ||
-          EncoderReleased() ||
-          CtrlChanged():
-        break;
     }
   }
 
@@ -104,5 +85,10 @@ class _EncoderNavigationState extends State<EncoderNavigation> {
   }
 
   @override
-  Widget build(BuildContext context) => widget.child;
+  Widget build(BuildContext context) => BlocListener<PedalCubit, PedalState>(
+    listenWhen: (previous, current) =>
+        current.encoder != null && previous.encoder != current.encoder,
+    listener: (context, state) => _onGesture(state.encoder!),
+    child: widget.child,
+  );
 }

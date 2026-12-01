@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:brightness_client/brightness_client.dart';
 import 'package:console_facts_client/console_facts_client.dart';
+import 'package:console_facts_repository/console_facts_repository.dart';
 import 'package:controller_repository/controller_repository.dart';
 import 'package:cpu_load_repository/cpu_load_repository.dart';
 import 'package:flutter/foundation.dart';
@@ -73,6 +74,7 @@ import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
 import 'package:touch_calibration_client/touch_calibration_client.dart';
+import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 import 'package:update_repository/update_repository.dart';
 import 'package:usb_storage_client/usb_storage_client.dart';
 import 'package:wifi_repository/wifi_repository.dart';
@@ -82,7 +84,9 @@ import '../../helpers/helpers.dart';
 const _unsupportedWifi = WifiRepository(client: UnsupportedWifiClient());
 const _unsupportedBrightness = UnsupportedBrightnessClient();
 const _unknownDisplays = UnknownDisplayOutputs();
-const _unsupportedTouch = UnsupportedTouchCalibrationClient();
+const TouchCalibrationRepository _unsupportedTouch = TouchCalibrationRepository(
+  client: UnsupportedTouchCalibrationClient(),
+);
 const _unsupportedCpuLoad = CpuLoadRepository.unsupported();
 
 /// The unsupported repositories and clients [App] used to construct when a
@@ -92,7 +96,7 @@ const _unsupportedCpuLoad = CpuLoadRepository.unsupported();
   GuardRegistry guards,
   StorageRepository storage,
   PedalRepository pedal,
-  ConsoleFactsClient consoleFacts,
+  ConsoleFactsRepository consoleFacts,
   UpdateRepository updates,
 })
 _passedClients(
@@ -127,7 +131,9 @@ _passedClients(
     guards: guards,
     storage: resolvedStorage,
     pedal: pedal ?? PedalRepository(NoopPedalLink()),
-    consoleFacts: consoleFacts ?? const UnsupportedConsoleFactsClient(),
+    consoleFacts: ConsoleFactsRepository(
+      client: consoleFacts ?? const UnsupportedConsoleFactsClient(),
+    ),
     updates:
         updates ??
         const UpdateRepository(backend: UnsupportedPlatformBackend()),
@@ -860,6 +866,7 @@ void main() {
       );
       await tester.pumpWidget(
         App(
+          reboot: () async {},
           storage: clients.storage,
           consoleFacts: clients.consoleFacts,
           guards: clients.guards,
@@ -879,7 +886,7 @@ void main() {
           sessionRepository: sessionRepository,
           performanceRepository: performanceRepository,
           backingRepository: testBackingRepository(),
-          powerOff: powerOff,
+          powerOff: powerOff ?? () async {},
           powerKeySource: powerKeySource,
         ),
       );
@@ -898,6 +905,8 @@ void main() {
       );
       await tester.pumpWidget(
         App(
+          powerOff: () async {},
+          reboot: () async {},
           guards: clients.guards,
           storage: clients.storage,
           pedalRepository: clients.pedal,
@@ -1000,6 +1009,8 @@ void main() {
         final clients = _passedClients(performance, own: addTearDown);
         await tester.pumpWidget(
           App(
+            powerOff: () async {},
+            reboot: () async {},
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -3788,6 +3799,8 @@ void main() {
         );
         await tester.pumpWidget(
           App(
+            powerOff: () async {},
+            reboot: () async {},
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -3996,6 +4009,8 @@ void main() {
       addTearDown(() => unawaited(secondClients.pedal.dispose()));
       var selected = firstClients;
       App buildApp() => App(
+        powerOff: () async {},
+        reboot: () async {},
         guards: selected.guards,
         storage: selected.storage,
         pedalRepository: selected.pedal,
@@ -4056,6 +4071,8 @@ void main() {
         );
         await tester.pumpWidget(
           App(
+            powerOff: () async {},
+            reboot: () async {},
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -4105,6 +4122,8 @@ void main() {
       final clients = _passedClients(performanceRepository, own: addTearDown);
       await tester.pumpWidget(
         App(
+          powerOff: () async {},
+          reboot: () async {},
           guards: clients.guards,
           storage: clients.storage,
           pedalRepository: clients.pedal,
@@ -4431,6 +4450,8 @@ void main() {
         final clients = _passedClients(performanceRepository, own: addTearDown);
         await tester.pumpWidget(
           App(
+            powerOff: () async {},
+            reboot: () async {},
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -4542,6 +4563,8 @@ void main() {
         final clients = _passedClients(performanceRepository, own: addTearDown);
         await tester.pumpWidget(
           App(
+            powerOff: () async {},
+            reboot: () async {},
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -4688,6 +4711,8 @@ void main() {
         final clients = _passedClients(performanceRepository, own: addTearDown);
         await tester.pumpWidget(
           App(
+            powerOff: () async {},
+            reboot: () async {},
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -4752,6 +4777,8 @@ void main() {
         final clients = _passedClients(performanceRepository, own: addTearDown);
         await tester.pumpWidget(
           App(
+            powerOff: () async {},
+            reboot: () async {},
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -4828,6 +4855,8 @@ void main() {
         final clients = _passedClients(performanceRepository, own: addTearDown);
         await tester.pumpWidget(
           App(
+            powerOff: () async {},
+            reboot: () async {},
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -4941,6 +4970,8 @@ void main() {
         final clients = _passedClients(performanceRepository, own: addTearDown);
         await tester.pumpWidget(
           App(
+            powerOff: () async {},
+            reboot: () async {},
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -5406,6 +5437,8 @@ void main() {
         final clients = _passedClients(performanceRepository, own: addTearDown);
         await tester.pumpWidget(
           App(
+            powerOff: () async {},
+            reboot: () async {},
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -5899,6 +5932,8 @@ void main() {
         final clients = _passedClients(performanceRepository, own: addTearDown);
         await tester.pumpWidget(
           App(
+            powerOff: () async {},
+            reboot: () async {},
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,

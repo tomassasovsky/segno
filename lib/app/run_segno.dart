@@ -5,6 +5,7 @@ import 'dart:isolate';
 import 'package:backing_repository/backing_repository.dart';
 import 'package:brightness_client/brightness_client.dart';
 import 'package:console_facts_client/console_facts_client.dart';
+import 'package:console_facts_repository/console_facts_repository.dart';
 import 'package:controller_repository/controller_repository.dart';
 import 'package:cpu_load_repository/cpu_load_repository.dart';
 import 'package:flutter/widgets.dart';
@@ -33,6 +34,7 @@ import 'package:segno/looper/view/fx/stomp/fx_stomp_textures.dart';
 import 'package:segno/pedal/console_ctrl_source.dart';
 import 'package:segno/session_directory.dart';
 import 'package:segno/update/appliance/appliance_env.dart';
+import 'package:segno/update/appliance/system_appliance_env.dart';
 import 'package:segno/update/update_backend.dart';
 import 'package:segno/visualizer/visualizer.dart';
 import 'package:segno_engine/segno_engine.dart'
@@ -47,6 +49,7 @@ import 'package:settings_repository/settings_repository.dart';
 import 'package:spawn_process/spawn_process.dart';
 import 'package:storage_repository/storage_repository.dart';
 import 'package:touch_calibration_client/touch_calibration_client.dart';
+import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 import 'package:update_repository/update_repository.dart';
 import 'package:usb_storage_client/usb_storage_client.dart';
 import 'package:wifi_repository/wifi_repository.dart';
@@ -215,7 +218,13 @@ Future<void> runSegno(
   );
   // In-app updates. The backend is inert until the appliance/desktop backends
   // are wired, so the update UI stays hidden on unsupported builds.
-  final updates = UpdateRepository(backend: createPlatformUpdateBackend());
+  const applianceEnv = SystemApplianceEnv(
+    run: runProcess,
+    start: startUpdateHelper,
+  );
+  final updates = UpdateRepository(
+    backend: createPlatformUpdateBackend(env: applianceEnv),
+  );
   final wifi = WifiRepository(
     client: createWifiClient(run: runProcess, start: startWifiHelper),
   );
@@ -315,11 +324,15 @@ Future<void> runSegno(
         wifi: wifi,
         brightness: brightness,
         displayOutputs: displayOutputs,
-        touchCalibration: createTouchCalibrationClient(run: runProcess),
-        consoleFacts: consoleFacts,
+        touchCalibration: TouchCalibrationRepository(
+          client: createTouchCalibrationClient(run: runProcess),
+        ),
+        consoleFacts: ConsoleFactsRepository(client: consoleFacts),
         cpuLoad: systemCpuLoad(),
         guards: registry,
         storage: storage,
+        powerOff: applianceEnv.powerOff,
+        reboot: applianceEnv.reboot,
       ),
     ),
   );
@@ -390,6 +403,20 @@ Future<String?> _digestBackingFile(String path) => Isolate.run(
     _ => null,
   },
 );
+
+/// Starts the update helper with posix_spawn and hands its pipes over.
+Future<RunningUpdateHelper> startUpdateHelper(
+  String executable,
+  List<String> arguments,
+) async {
+  final process = await startProcess(executable, arguments);
+  return (
+    stdout: process.stdout,
+    stderr: process.stderr,
+    exitCode: process.exitCode,
+    kill: process.kill,
+  );
+}
 
 /// Starts a Wi-Fi helper with posix_spawn and hands its pipes to the client.
 Future<RunningHelper> startWifiHelper(

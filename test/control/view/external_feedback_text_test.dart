@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:segno/control/binding/expression_catalogue.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/external_feedback.dart';
 import 'package:segno/control/view/external_feedback_text.dart';
@@ -16,8 +17,15 @@ void main() {
   const chain = FxChainTarget(FxAddress(stage: FxStage.track));
 
   ({String title, String? body, List<({String label, String value})> rows})
-  text(ExternalFeedback feedback) =>
-      externalFeedbackText(l10n, names, looper, feedback);
+  text(ExternalFeedback feedback) => externalFeedbackText(
+    l10n,
+    names,
+    feedback,
+    activationName: (target) => expressionActivationName(l10n, looper, target),
+    valuePlace: (target) =>
+        expressionTargetName(l10n, names, looper, target).destination,
+    valueRow: (target) => expressionRowName(l10n, names, looper, target),
+  );
 
   group('externalFeedbackText (SEG-116)', () {
     test('an action reads as its assignment does', () {

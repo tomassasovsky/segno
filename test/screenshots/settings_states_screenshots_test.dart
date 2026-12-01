@@ -46,7 +46,7 @@ import 'package:segno_engine/segno_engine.dart'
     show EngineResult, NativeStorageIo, TrackState;
 import 'package:settings_repository/settings_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
-import 'package:touch_calibration_client/touch_calibration_client.dart';
+import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 import 'package:update_repository/update_repository.dart';
 import 'package:usb_storage_client/usb_storage_client.dart';
 import 'package:wifi_repository/wifi_repository.dart';
@@ -686,8 +686,10 @@ void main() {
             ),
             // The console's panels take a calibration, so the Displays cards
             // offer Calibrate touch as they do on the console.
-            RepositoryProvider<TouchCalibrationClient>.value(
-              value: FakeTouchCalibrationClient(),
+            RepositoryProvider.value(
+              value: TouchCalibrationRepository(
+                client: FakeTouchCalibrationClient(),
+              ),
             ),
           ],
           child: MultiBlocProvider(

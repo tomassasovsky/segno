@@ -25,6 +25,7 @@ import 'package:segno_engine/segno_engine.dart'
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
+import 'package:update_repository/update_repository.dart';
 import 'package:usb_storage_client/usb_storage_client.dart';
 
 import '../../helpers/fake_key_value_store.dart';
@@ -169,8 +170,7 @@ void main() {
         backing: testBackingRepository(),
         powerOff: () async => halts++,
         reboot: () async => halts++,
-        updateInstalling: () async => false,
-        storageSettled: () async {},
+        updates: const UpdateRepository(backend: UnsupportedPlatformBackend()),
       );
       addTearDown(() async {
         store.refuse = false;

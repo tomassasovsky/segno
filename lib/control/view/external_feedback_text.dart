@@ -1,9 +1,7 @@
-import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/control/binding/binding_labels.dart';
 import 'package:segno/control/binding/control_action.dart';
 import 'package:segno/control/binding/control_action_labels.dart';
 import 'package:segno/control/binding/control_value_target.dart';
-import 'package:segno/control/binding/expression_catalogue.dart';
 import 'package:segno/control/binding/fx_binding_target.dart';
 import 'package:segno/control/model/external_feedback.dart';
 import 'package:segno/control/view/control_value_readout.dart';
@@ -17,9 +15,11 @@ import 'package:segno/l10n/l10n.dart';
 externalFeedbackText(
   AppLocalizations l10n,
   List<String> trackNames,
-  LooperRepository looper,
-  ExternalFeedback feedback,
-) {
+  ExternalFeedback feedback, {
+  required String Function(FxBindingTarget target) activationName,
+  required String Function(ControlValueTarget target) valuePlace,
+  required String Function(ControlValueTarget target) valueRow,
+}) {
   if (feedback.targetCount > 1) {
     final actions = feedback.actions
         .map(
@@ -35,14 +35,14 @@ externalFeedbackText(
       rows: [
         for (final entry in feedback.powers.entries)
           (
-            label: _powerName(l10n, trackNames, looper, entry.key),
+            label: _powerName(l10n, trackNames, activationName, entry.key),
             value: entry.value
                 ? l10n.externalConditionOn
                 : l10n.externalConditionOff,
           ),
         for (final entry in feedback.values.entries)
           (
-            label: _valueName(l10n, trackNames, looper, entry.key),
+            label: _valueName(l10n, valuePlace, valueRow, entry.key),
             value: controlValueReadout(l10n, entry.key, entry.value),
           ),
       ],
@@ -63,7 +63,7 @@ externalFeedbackText(
     :final value,
   )) {
     return (
-      title: _powerName(l10n, trackNames, looper, target),
+      title: _powerName(l10n, trackNames, activationName, target),
       body: value ? l10n.externalConditionOn : l10n.externalConditionOff,
       rows: const [],
     );
@@ -71,7 +71,7 @@ externalFeedbackText(
 
   final MapEntry(key: target, :value) = feedback.values.entries.first;
   return (
-    title: _valueName(l10n, trackNames, looper, target),
+    title: _valueName(l10n, valuePlace, valueRow, target),
     body: controlValueReadout(l10n, target, value),
     rows: const [],
   );
@@ -106,26 +106,21 @@ String _actionText(
 String _powerName(
   AppLocalizations l10n,
   List<String> trackNames,
-  LooperRepository looper,
+  String Function(FxBindingTarget target) activationName,
   FxBindingTarget target,
 ) => l10n.actionScoped(
   fxStageLabel(l10n, trackNames, target.address),
-  expressionActivationName(l10n, looper, target),
+  activationName(target),
 );
 
 /// A value, after the place it belongs to, as the Expression editor names it.
 String _valueName(
   AppLocalizations l10n,
-  List<String> trackNames,
-  LooperRepository looper,
+  String Function(ControlValueTarget target) valuePlace,
+  String Function(ControlValueTarget target) valueRow,
   ControlValueTarget target,
 ) {
-  final place = expressionTargetName(
-    l10n,
-    trackNames,
-    looper,
-    target,
-  ).destination;
-  final row = expressionRowName(l10n, trackNames, looper, target);
+  final place = valuePlace(target);
+  final row = valueRow(target);
   return row == place ? row : l10n.actionScoped(place, row);
 }

@@ -294,83 +294,89 @@ void main() {
     List<NavigatorObserver> navigatorObservers = const [],
     bool standing = false,
   }) => tester.pumpWidget(
-    BlocProvider<NoticesCubit>.value(
-      value: notices,
-      child: MaterialApp(
-        // The root key, so Settings and its destinations push over the stage.
-        navigatorKey: segnoNavigatorKey,
-        navigatorObservers: navigatorObservers,
-        theme: AppTheme.neon,
-        locale: locale,
-        localizationsDelegates: appLocalizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: MultiRepositoryProvider(
-          providers: [
-            RepositoryProvider<LooperRepository>.value(value: repository),
-            RepositoryProvider<PerformanceRepository>.value(value: performance),
-            RepositoryProvider<CpuLoadRepository>.value(value: cpuLoad),
-            RepositoryProvider<SettingsRepository>.value(value: settings),
-            RepositoryProvider<PedalRepository>.value(value: pedalRepo),
-          ],
-          child: MultiBlocProvider(
+    // The app provides the pedal above the navigator, where the capture
+    // dialog's route reads it.
+    RepositoryProvider<PedalRepository>.value(
+      value: pedalRepo,
+      child: BlocProvider<NoticesCubit>.value(
+        value: notices,
+        child: MaterialApp(
+          // The root key, so Settings and its destinations push over the stage.
+          navigatorKey: segnoNavigatorKey,
+          navigatorObservers: navigatorObservers,
+          theme: AppTheme.neon,
+          locale: locale,
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: MultiRepositoryProvider(
             providers: [
-              BlocProvider<DisplayBrightnessCubit>(
-                create: (_) => DisplayBrightnessCubit(settings: settings),
+              RepositoryProvider<LooperRepository>.value(value: repository),
+              RepositoryProvider<PerformanceRepository>.value(
+                value: performance,
               ),
-              BlocProvider<LooperBloc>.value(value: bloc),
-              BlocProvider<TransportClockCubit>.value(value: transportClock),
-              BlocProvider<OutputLevelCubit>.value(value: outputLevel),
-              BlocProvider<TracksCubit>.value(value: tracks),
-              BlocProvider<ControlCubit>.value(value: control),
-              BlocProvider<SessionCubit>.value(value: session),
-              BlocProvider<PerformanceRecorderCubit>.value(
-                value: performanceRecorder,
-              ),
-              // The foot Tuner face reads the same cubits the app provides.
-              BlocProvider<TunerCubit>(
-                create: (_) => TunerCubit(
-                  repository: repository,
-                  settings: TunerSettings(settings: settings),
-                ),
-              ),
-              BlocProvider<InputsCubit>(
-                create: (_) =>
-                    InputsCubit(settings: settings, repository: repository),
-              ),
-              BlocProvider<OutputsCubit>(
-                create: (_) =>
-                    OutputsCubit(settings: settings, repository: repository),
-              ),
-              BlocProvider<MonitorCubit>(
-                create: (_) => MonitorCubit(
-                  fxPersistence: fxPersistence,
-                  mixSettings: mixSettings,
-                  repository: repository,
-                  settings: settings,
-                ),
-              ),
-              // The device-lost banner and the not-running gate read the
-              // audio setup cubit (#453).
-              BlocProvider<AudioSetupCubit>.value(value: audioSetup),
-              BlocProvider<TunerCubit>(
-                create: (_) => TunerCubit(
-                  repository: repository,
-                  settings: TunerSettings(settings: settings),
-                ),
-              ),
+              RepositoryProvider<CpuLoadRepository>.value(value: cpuLoad),
+              RepositoryProvider<SettingsRepository>.value(value: settings),
             ],
-            child: switch ((
-              onAncestorKey,
-              standing
-                  ? const StandingNotices(child: TracksView())
-                  : const TracksView(),
-            )) {
-              (null, final stage) => stage,
-              (final onKey?, final stage) => Focus(
-                onKeyEvent: onKey,
-                child: stage,
-              ),
-            },
+            child: MultiBlocProvider(
+              providers: [
+                BlocProvider<DisplayBrightnessCubit>(
+                  create: (_) => DisplayBrightnessCubit(settings: settings),
+                ),
+                BlocProvider<LooperBloc>.value(value: bloc),
+                BlocProvider<TransportClockCubit>.value(value: transportClock),
+                BlocProvider<OutputLevelCubit>.value(value: outputLevel),
+                BlocProvider<TracksCubit>.value(value: tracks),
+                BlocProvider<ControlCubit>.value(value: control),
+                BlocProvider<SessionCubit>.value(value: session),
+                BlocProvider<PerformanceRecorderCubit>.value(
+                  value: performanceRecorder,
+                ),
+                // The foot Tuner face reads the same cubits the app provides.
+                BlocProvider<TunerCubit>(
+                  create: (_) => TunerCubit(
+                    repository: repository,
+                    settings: TunerSettings(settings: settings),
+                  ),
+                ),
+                BlocProvider<InputsCubit>(
+                  create: (_) =>
+                      InputsCubit(settings: settings, repository: repository),
+                ),
+                BlocProvider<OutputsCubit>(
+                  create: (_) =>
+                      OutputsCubit(settings: settings, repository: repository),
+                ),
+                BlocProvider<MonitorCubit>(
+                  create: (_) => MonitorCubit(
+                    fxPersistence: fxPersistence,
+                    mixSettings: mixSettings,
+                    repository: repository,
+                    settings: settings,
+                  ),
+                ),
+                // The device-lost banner and the not-running gate read the
+                // audio setup cubit (#453).
+                BlocProvider<AudioSetupCubit>.value(value: audioSetup),
+                BlocProvider<TunerCubit>(
+                  create: (_) => TunerCubit(
+                    repository: repository,
+                    settings: TunerSettings(settings: settings),
+                  ),
+                ),
+              ],
+              child: switch ((
+                onAncestorKey,
+                standing
+                    ? const StandingNotices(child: TracksView())
+                    : const TracksView(),
+              )) {
+                (null, final stage) => stage,
+                (final onKey?, final stage) => Focus(
+                  onKeyEvent: onKey,
+                  child: stage,
+                ),
+              },
+            ),
           ),
         ),
       ),
