@@ -11,7 +11,7 @@ import 'package:segno/appliance/cubit/display_brightness_cubit.dart';
 import 'package:segno/appliance/cubit/idle_dim_cubit.dart';
 import 'package:segno/appliance/cubit/idle_dim_hardware_cubit.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
-import 'package:segno/looper/bloc/looper_bloc.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/performance/performance.dart';
 
 /// Whether the music keeps both panels awake: a track playing or recording,

@@ -11,7 +11,7 @@ import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/backing/model/backing_state.dart';
 import 'package:segno/common/console_rename_sheet.dart';
 import 'package:segno/l10n/l10n.dart';
-import 'package:segno/looper/bloc/looper_bloc.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/performance/cubit/performance_recorder_cubit.dart';
 import 'package:segno/session/cubit/session_cubit.dart';
 import 'package:segno/update/cubit/update_cubit.dart';

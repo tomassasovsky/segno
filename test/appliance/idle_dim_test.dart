@@ -16,7 +16,7 @@ import 'package:segno/appliance/cubit/idle_dim_cubit.dart';
 import 'package:segno/appliance/idle_dim_host.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/backing/model/backing_state.dart';
-import 'package:segno/looper/bloc/looper_bloc.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:settings_repository/settings_repository.dart';
 
