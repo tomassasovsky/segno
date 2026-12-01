@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:segno/logging/log_sink.dart';
 import 'package:segno/wifi/cubit/wifi_cubit.dart';
 import 'package:wifi_client/wifi_client.dart';
 import 'package:wifi_repository/wifi_repository.dart';
@@ -352,6 +353,22 @@ void main() {
         expect(cubit.state.errorMessage, isNotNull);
       },
     );
+
+    test("a refused join logs the helper's words", () async {
+      final log = RecordingLog();
+      final cubit = WifiCubit(
+        log: log.sink,
+        repository: _repo(_FakeWifiClient(connectFails: true)),
+      );
+      addTearDown(cubit.close);
+      await cubit.load();
+      await cubit.connect('Studio 5G', psk: 'nope');
+
+      expect(log.lines, [
+        'W wifi: segno-wifi-ctl: join failed: wrong-password',
+      ]);
+      expect(log.lines.single, 'W wifi: ${cubit.state.errorMessage}');
+    });
 
     blocTest<WifiCubit, WifiState>(
       'the next attempt clears both together',
@@ -1185,11 +1202,12 @@ void main() {
     /// Runs [body] in fake time with a started cubit over [client].
     void open(
       _FakeWifiClient client,
-      void Function(FakeAsync async, WifiCubit cubit) body,
-    ) {
+      void Function(FakeAsync async, WifiCubit cubit) body, {
+      LogSink log = silentLog,
+    }) {
       fakeAsync((async) {
         final cubit = WifiCubit(
-          log: silentLog,
+          log: log,
           repository: _repo(client),
           clock: async.getClock(DateTime(2026, 11, 17)).now,
         );
@@ -1469,10 +1487,11 @@ void main() {
 
     test('a monitor that keeps ending is started again less often', () {
       final client = _FakeWifiClient(status: studio);
+      final log = RecordingLog();
       fakeAsync((async) {
         var listens = 0;
         final repository = _EndingMonitorRepository(client, () => listens++);
-        final cubit = WifiCubit(log: silentLog, repository: repository);
+        final cubit = WifiCubit(log: log.sink, repository: repository);
         unawaited(cubit.start());
         async.flushMicrotasks();
         expect(listens, 1);
@@ -1480,6 +1499,14 @@ void main() {
         // 5, 10, 20, 40 s, then a minute apart: 5 more in three minutes,
         // not 36.
         expect(listens, inInclusiveRange(5, 7));
+        // Each restart says when, at the wait it then keeps to.
+        String restart(Duration wait) =>
+            'W wifi: monitor ended; starting it again in $wait';
+        expect(log.lines.take(3), [
+          restart(WifiCubit.monitorRestart),
+          restart(WifiCubit.monitorRestart * 2),
+          restart(WifiCubit.monitorRestart * 4),
+        ]);
         unawaited(cubit.close());
         async.flushMicrotasks();
       });
@@ -1505,6 +1532,17 @@ void main() {
           ..elapse(WifiCubit.changeSettle);
         expect(client.monitors, 2);
         expect(cubit.state.status.connected, isFalse);
+      });
+    });
+
+    test('a monitor error is logged, and the monitor keeps running', () {
+      final client = _FakeWifiClient(status: studio);
+      final log = RecordingLog();
+      open(client, log: log.sink, (async, cubit) {
+        client.monitor.addError(StateError('monitor read failed'));
+        async.flushMicrotasks();
+        expect(log.lines, ['W wifi: monitor: Bad state: monitor read failed']);
+        expect(client.monitor.hasListener, isTrue);
       });
     });
 
