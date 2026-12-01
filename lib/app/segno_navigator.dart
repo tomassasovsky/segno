@@ -84,15 +84,19 @@ final Set<String> _openRoutes = {};
 ///
 /// The first open reads the factory catalogue before the page appears, so
 /// Add effects never offers a catalogue still loading; later opens find it
-/// read.
+/// read. A catalogue that fails to load opens nothing, and releases the
+/// route for the next open.
 Future<void> openFx({FxDestination? destination, VoidCallback? onStage}) =>
     _pushOnce(segnoFxRouteName, () async {
       final context = segnoNavigatorKey.currentContext;
       if (context != null) {
         final catalogue = context.read<FxCatalogueCubit>()..load();
-        if (catalogue.state == null) {
-          await catalogue.stream.firstWhere((loaded) => loaded != null);
-        }
+        final read = catalogue.state.status == FxCatalogueStatus.loading
+            ? await catalogue.stream.firstWhere(
+                (state) => state.status != FxCatalogueStatus.loading,
+              )
+            : catalogue.state;
+        if (read.status != FxCatalogueStatus.loaded) return null;
       }
       return (_) => FxPage(initial: destination, onStage: onStage);
     });
@@ -100,17 +104,18 @@ Future<void> openFx({FxDestination? destination, VoidCallback? onStage}) =>
 /// Pushes the page [page] builds onto the root navigator under [name], once:
 /// a second call while that route is on the stack does nothing, so rapid
 /// triggers (a tap, a key and a menu item in one frame) cannot stack
-/// duplicates. [page] may load what the page needs first; the guard is held
-/// from the call, so a load in flight also counts as open.
+/// duplicates. [page] may load what the page needs first, and answers null
+/// when that fails and nothing opens; the guard is held from the call, so a
+/// load in flight also counts as open.
 Future<void> _pushOnce(
   String name,
-  FutureOr<WidgetBuilder> Function() page,
+  FutureOr<WidgetBuilder?> Function() page,
 ) async {
   final navigator = segnoNavigatorKey.currentState;
   if (navigator == null || !_openRoutes.add(name)) return;
   try {
     final builder = await page();
-    if (segnoNavigatorKey.currentState == null) return;
+    if (builder == null || segnoNavigatorKey.currentState == null) return;
     await navigator.push(
       desktopPageRoute<void>(builder, settings: RouteSettings(name: name)),
     );

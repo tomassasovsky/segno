@@ -403,7 +403,7 @@ class _FxViewState extends State<FxView> {
     final fx = context.read<FxCubit>();
     // Read before the page opened (openFx waits for it).
     final catalogue =
-        context.read<FxCatalogueCubit>().state ?? FxCatalogue.empty;
+        context.read<FxCatalogueCubit>().state.catalogue ?? FxCatalogue.empty;
     final entries = _entriesOf(context, address);
     fx.weighAdditions(
       address,
@@ -638,7 +638,7 @@ class _FxViewState extends State<FxView> {
     final presets = context.read<FxPresetsCubit>();
     // Read before the page opened (openFx waits for it).
     final catalogue =
-        context.read<FxCatalogueCubit>().state ?? FxCatalogue.empty;
+        context.read<FxCatalogueCubit>().state.catalogue ?? FxCatalogue.empty;
     selection.weighAdditions(
       address,
       entries,
