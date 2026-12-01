@@ -77,12 +77,6 @@ class WaveformDisplayContext extends Equatable {
   ];
 }
 
-/// An opening problem to present in the existing display settings/notice UI.
-enum WaveformDisplayFailure {
-  /// The readout did not announce itself.
-  openFailed,
-}
-
 /// Owns second-window lifecycle and delivery, independently of widget rebuilds.
 /// Waveform frames follow the looper state and the playheads, at most one per
 /// [_frame]; a trailing gate sends the latest change. Readout retries use a
@@ -102,7 +96,7 @@ class WaveformDisplayController {
   final LooperRepository _repository;
   final ReadoutRepository _window;
   late final StreamSubscription<void> _windowReady;
-  final _failures = StreamController<WaveformDisplayFailure>.broadcast();
+  final _openFailures = StreamController<void>.broadcast();
   WaveformDisplayContext _context;
   StreamSubscription<LooperState>? _states;
   StreamSubscription<Playhead>? _playheads;
@@ -135,7 +129,7 @@ class WaveformDisplayController {
   Future<void>? _closing;
 
   /// Opening failures; the controller never presents UI itself.
-  Stream<WaveformDisplayFailure> get failures => _failures.stream;
+  Stream<void> get openFailures => _openFailures.stream;
 
   /// Begins after the persisted preference has been read.
   void start({required bool enabled}) {
@@ -187,7 +181,7 @@ class WaveformDisplayController {
           if (_closed || intent != _intent) {
             await _window.close();
           } else if (!opened) {
-            _failures.add(WaveformDisplayFailure.openFailed);
+            _openFailures.add(null);
           } else {
             _startDelivery();
           }
@@ -334,7 +328,7 @@ class WaveformDisplayController {
       try {
         await _window.close();
       } finally {
-        await _failures.close();
+        await _openFailures.close();
       }
     }
   }

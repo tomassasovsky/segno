@@ -70,27 +70,22 @@ class ReadoutDisplayCubit extends Cubit<ReadoutDisplayState> {
         ),
       ),
     );
-    _failures = _display.failures.listen(_onFailure);
+    _openFailures = _display.openFailures.listen(
+      (_) => emit(
+        ReadoutDisplayState(
+          openFailures: state.openFailures + 1,
+          touches: state.touches,
+        ),
+      ),
+    );
   }
 
   final WaveformDisplayController _display;
   late final ReadoutCommands _commands;
   late final StreamSubscription<ReadoutCommand> _commandSubscription;
   late final StreamSubscription<void> _activitySubscription;
-  late final StreamSubscription<WaveformDisplayFailure> _failures;
+  late final StreamSubscription<void> _openFailures;
   WaveformDisplayContext _context;
-
-  void _onFailure(WaveformDisplayFailure failure) {
-    switch (failure) {
-      case WaveformDisplayFailure.openFailed:
-        emit(
-          ReadoutDisplayState(
-            openFailures: state.openFailures + 1,
-            touches: state.touches,
-          ),
-        );
-    }
-  }
 
   /// Replaces the facts the readout draws.
   void updateContext(WaveformDisplayContext context) {
@@ -112,7 +107,7 @@ class ReadoutDisplayCubit extends Cubit<ReadoutDisplayState> {
   Future<void> close() async {
     unawaited(_commandSubscription.cancel());
     unawaited(_activitySubscription.cancel());
-    await _failures.cancel();
+    await _openFailures.cancel();
     try {
       await _display.close();
     } on Object catch (error, stack) {

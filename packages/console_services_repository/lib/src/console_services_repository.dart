@@ -3,12 +3,11 @@ import 'package:systemd_notify_client/systemd_notify_client.dart';
 
 /// Writes [png] as [screen]'s capture taken at [at], and returns where it
 /// landed.
-typedef SaveScreenCapture =
-    Future<String> Function({
-      required String screen,
-      required DateTime at,
-      required List<int> png,
-    });
+typedef SaveScreenCapture = Future<String> Function({
+  required String screen,
+  required DateTime at,
+  required List<int> png,
+});
 
 /// The console's services from its operating system, as the app uses them:
 /// presses of the rear power button, the service notifications that tell
@@ -24,13 +23,12 @@ class ConsoleServicesRepository {
   /// root opened. [_powerKey] is null without a power button, and [_notify]
   /// is null when systemd is not listening.
   new({
-    required this._captureRequests,
+    required this.captureRequests,
     required this._saveCapture,
     this._powerKey,
     this._notify,
   });
 
-  final Stream<void> _captureRequests;
   final SaveScreenCapture _saveCapture;
   final PowerKeySource? _powerKey;
   final SystemdNotify? _notify;
@@ -48,7 +46,7 @@ class ConsoleServicesRepository {
   bool notifySystemd(String state) => _notify?.call(state) ?? false;
 
   /// Each request for a capture of the screens.
-  Stream<void> get captureRequests => _captureRequests;
+  final Stream<void> captureRequests;
 
   /// Writes [png] as [screen]'s capture taken at [at], keeping that screen's
   /// newest few, and returns where it landed. Callers write one capture of a

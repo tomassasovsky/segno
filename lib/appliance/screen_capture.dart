@@ -96,10 +96,9 @@ class _ScreenCaptureBoundaryState extends State<ScreenCaptureBoundary> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      BlocListener<ScreenCaptureCubit, int>(
-        // One render at a time, in the order they were asked for.
-        listener: (context, _) => _pending = _pending.then((_) => _capture()),
-        child: RepaintBoundary(key: _boundary, child: widget.child),
-      );
+  Widget build(BuildContext context) => BlocListener<ScreenCaptureCubit, int>(
+    // One render at a time, in the order they were asked for.
+    listener: (context, _) => _pending = _pending.then((_) => _capture()),
+    child: RepaintBoundary(key: _boundary, child: widget.child),
+  );
 }

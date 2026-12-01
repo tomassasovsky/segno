@@ -46,33 +46,25 @@ void main() {
         TrackState.values,
         (v) => v.toRepo,
       );
+      expectSameNames(
+        engine.LooperMode.values,
+        LooperMode.values,
+        (v) => v.toRepo,
+      );
+      expectSameNames(
+        engine.TempoSource.values,
+        TempoSource.values,
+        (v) => v.toRepo,
+      );
     });
 
     test('values that go both ways come back as themselves', () {
-      expectRoundTrip(
-        LooperMode.values,
-        engine.LooperMode.values,
-        (v) => v.toEngine,
-        (v) => v.toRepo,
-      );
-      expectRoundTrip(
-        TempoSource.values,
-        engine.TempoSource.values,
-        (v) => v.toEngine,
-        (v) => v.toRepo,
-      );
       expectRoundTrip(
         HistoryKind.values,
         engine.HistoryKind.values,
         (v) => v.toEngine,
         (v) => v.toRepo,
       );
-    });
-
-    test('persisted looper mode codes are the engine codes', () {
-      for (final value in LooperMode.values) {
-        expect(value.code, value.toEngine.code);
-      }
     });
 
     test('an audition start crosses with every field', () {

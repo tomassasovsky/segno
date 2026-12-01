@@ -32,22 +32,10 @@ extension TrackStateFromEngine on engine.TrackState {
   TrackState get toRepo => TrackState.values.byName(name);
 }
 
-/// The engine's looper mode for this value.
-extension LooperModeEngine on LooperMode {
-  /// The engine value.
-  engine.LooperMode get toEngine => engine.LooperMode.values.byName(name);
-}
-
 /// The looper mode for an engine mode.
 extension LooperModeFromEngine on engine.LooperMode {
   /// The shared value.
   LooperMode get toRepo => LooperMode.values.byName(name);
-}
-
-/// The engine's tempo source for this value.
-extension TempoSourceEngine on TempoSource {
-  /// The engine value.
-  engine.TempoSource get toEngine => engine.TempoSource.values.byName(name);
 }
 
 /// The tempo source for an engine source.

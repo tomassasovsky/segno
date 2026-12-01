@@ -159,3 +159,15 @@ extension SelectedRenderPlanFromEngine on engine.RenderPlan {
     );
   }
 }
+
+/// The engine's looper mode for this value.
+extension LooperModeEngine on LooperMode {
+  /// The engine value.
+  engine.LooperMode get toEngine => engine.LooperMode.values.byName(name);
+}
+
+/// The engine's tempo source for this value.
+extension TempoSourceEngine on TempoSource {
+  /// The engine value.
+  engine.TempoSource get toEngine => engine.TempoSource.values.byName(name);
+}

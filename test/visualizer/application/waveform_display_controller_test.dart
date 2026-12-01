@@ -229,7 +229,10 @@ void main() {
             ..closeFailures = failures;
           final display = build()..start(enabled: true);
           var streamClosed = false;
-          display.failures.listen((_) {}, onDone: () => streamClosed = true);
+          display.openFailures.listen(
+            (_) {},
+            onDone: () => streamClosed = true,
+          );
           clock.flushMicrotasks();
           final first = display.close();
           final second = display.close();

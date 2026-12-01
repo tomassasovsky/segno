@@ -60,6 +60,18 @@ void main() {
         (v) => v.toEngine,
         (v) => v.toRepo,
       );
+      expectRoundTrip(
+        LooperMode.values,
+        engine.LooperMode.values,
+        (v) => v.toEngine,
+        (v) => v.toRepo,
+      );
+      expectRoundTrip(
+        TempoSource.values,
+        engine.TempoSource.values,
+        (v) => v.toEngine,
+        (v) => v.toRepo,
+      );
     });
 
     test('values read from the engine keep their names', () {
@@ -116,6 +128,9 @@ void main() {
         expect(value.code, value.toEngine.code);
       }
       for (final value in RecordTiming.values) {
+        expect(value.code, value.toEngine.code);
+      }
+      for (final value in LooperMode.values) {
         expect(value.code, value.toEngine.code);
       }
     });
