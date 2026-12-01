@@ -65,25 +65,23 @@ void main() {
 
   setUp(() => io = _FakeIo());
 
-  test('is the console board line by default', () {
+  test('is the console board line', () {
     final port = UartPort(io: io);
-    expect(port.device, kConsoleBoardUart);
     expect(port.device, '/dev/ttyAMA3');
-    expect(port.baud, kConsoleBoardBaud);
     expect(port.baud, 115200);
   });
 
   test('asks whether its device node is present', () {
-    final port = UartPort(io: io, device: '/dev/ttyX', baud: 9600);
+    final port = UartPort(io: io);
     expect(port.present, isTrue);
     io.present = false;
     expect(port.present, isFalse);
-    expect(io.calls, ['exists /dev/ttyX', 'exists /dev/ttyX']);
+    expect(io.calls, ['exists /dev/ttyAMA3', 'exists /dev/ttyAMA3']);
   });
 
   test('configures its line at its rate', () async {
-    await UartPort(io: io, device: '/dev/ttyX', baud: 9600).configure();
-    expect(io.calls, ['configure /dev/ttyX 9600']);
+    await UartPort(io: io).configure();
+    expect(io.calls, ['configure /dev/ttyAMA3 115200']);
   });
 
   test('gives up on a configure that does not return in 5 seconds', () {
