@@ -46,6 +46,32 @@ void main() {
         expect(client.enumerate().single.name, 'a' * 254);
       });
 
+      test('returns an empty list when the native call fails', () {
+        final client = MidiClient(
+          bindings: FakeMidiBindings(
+            devices: const [(id: 'uid-1', name: 'Pedal', isDefault: false)],
+            enumerateResult: 3,
+          ),
+        );
+        addTearDown(client.dispose);
+        expect(client.enumerate(), isEmpty);
+      });
+
+      test('reports at most 64 ports', () {
+        final client = MidiClient(
+          bindings: FakeMidiBindings(
+            devices: [
+              for (var i = 0; i < 65; i++)
+                (id: 'uid-$i', name: 'Port $i', isDefault: false),
+            ],
+          ),
+        );
+        addTearDown(client.dispose);
+        final ports = client.enumerate();
+        expect(ports, hasLength(64));
+        expect(ports.last.id, 'uid-63');
+      });
+
       test('returns an empty list when there are no ports', () {
         final client = MidiClient(bindings: FakeMidiBindings());
         addTearDown(client.dispose);
@@ -166,6 +192,12 @@ void main() {
       expect(bindings.calls, ['create', 'close']);
     });
 
+    test('close returns the native code', () {
+      final client = MidiClient(bindings: FakeMidiBindings(closeResult: 2));
+      addTearDown(client.dispose);
+      expect(client.close(), 2);
+    });
+
     test('dispose is idempotent', () {
       final bindings = FakeMidiBindings();
       MidiClient(bindings: bindings)
@@ -178,6 +210,10 @@ void main() {
       final client = MidiClient(bindings: FakeMidiBindings())..dispose();
       expect(client.enumerate, throwsA(isA<MidiException>()));
       expect(client.close, throwsA(isA<MidiException>()));
+      expect(
+        () => client.open('uid-1', (_, _, _, _) {}),
+        throwsA(isA<MidiException>()),
+      );
     });
   });
 

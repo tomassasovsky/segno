@@ -18,6 +18,8 @@ class FakeMidiBindings implements MidiBindings {
     List<MidiInputPort> devices = const [],
     this.createReturnsNull = false,
     this.openResult = 0,
+    this.enumerateResult = 0,
+    this.closeResult = 0,
   }) : devices = List.of(devices);
 
   /// The devices [le_midi_enumerate] reports.
@@ -28,6 +30,14 @@ class FakeMidiBindings implements MidiBindings {
 
   /// The result code [le_midi_open] returns.
   int openResult;
+
+  /// The result code [le_midi_enumerate] returns. It fills the ports and the
+  /// count whatever the code, so a caller that reads them on a failure is
+  /// seen to.
+  int enumerateResult;
+
+  /// The result code [le_midi_close] returns.
+  int closeResult;
 
   /// Ordered log of MIDI calls, e.g. `create`, `open`, `close`, `destroy`.
   final List<String> calls = [];
@@ -70,7 +80,7 @@ class FakeMidiBindings implements MidiBindings {
       (out + i).ref.is_default = device.isDefault ? 1 : 0;
     }
     count.value = n;
-    return 0;
+    return enumerateResult;
   }
 
   @override
@@ -84,6 +94,6 @@ class FakeMidiBindings implements MidiBindings {
   @override
   int le_midi_close(Pointer<le_midi> m) {
     calls.add('close');
-    return 0;
+    return closeResult;
   }
 }
