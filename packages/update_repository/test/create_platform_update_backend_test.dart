@@ -47,6 +47,29 @@ void main() {
       }
     });
 
+    test(
+      'an inert backend still powers off and restarts through the env',
+      () async {
+        final verbs = <String>[];
+        final env = SystemApplianceEnv(
+          helperPath: '/no/helper',
+          run: (executable, arguments) async {
+            verbs.add(arguments.single);
+            return ProcessResult(1, 0, '', '');
+          },
+          start: (executable, arguments) =>
+              throw StateError('$executable started'),
+        );
+        final backend = createPlatformUpdateBackend(env: env);
+
+        await backend.powerOff();
+        await backend.reboot();
+
+        expect(backend.isSupported, isFalse);
+        expect(verbs, ['poweroff', 'reboot']);
+      },
+    );
+
     test('is inert where the helper is missing', () {
       final backend = createPlatformUpdateBackend(
         env: _MarkerEnv({'/etc/segno/build-version'}),

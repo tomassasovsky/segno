@@ -103,8 +103,6 @@ class App extends StatefulWidget {
     required this.cpuLoad,
     required this.storage,
     required this.pedalRepository,
-    required this.powerOff,
-    required this.reboot,
     this.instrumentRepository,
     this.audioRecoveryConfig,
     this.powerKeySource,
@@ -144,13 +142,6 @@ class App extends StatefulWidget {
   /// Injected power-button source. Null starts an evdev listener on Linux
   /// when `segno-update-ctl` exists, and nothing elsewhere.
   final PowerKeySource? powerKeySource;
-
-  /// Halt. The composition root passes the appliance helper's poweroff.
-  final Future<void> Function() powerOff;
-
-  /// Reboot. The composition root passes the appliance helper's reboot,
-  /// which boots a staged update slot when one is staged.
-  final Future<void> Function() reboot;
 
   /// The app's one guard table (accepted behaviour 6.12), shared with the
   /// session and performance repositories it was built with. Required: an
@@ -244,8 +235,6 @@ class _AppState extends State<App> {
       backing: widget.backingRepository,
       instruments: widget.instrumentRepository,
       updates: widget.updates,
-      powerOff: widget.powerOff,
-      reboot: widget.reboot,
       guards: widget.guards,
     );
     _powerNoticeSubscription = _runtime.power.stream.listen(

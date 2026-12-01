@@ -8,8 +8,7 @@ library;
 
 export 'package:appliance_client/appliance_client.dart'
     show RunningUpdateHelper, SystemApplianceEnv, kApplianceHelperPath;
-export 'package:spawn_process/spawn_process.dart'
-    show runProcess, startProcess;
+export 'package:spawn_process/spawn_process.dart' show runProcess, startProcess;
 
 export 'src/create_platform_update_backend.dart'
     show createPlatformUpdateBackend;

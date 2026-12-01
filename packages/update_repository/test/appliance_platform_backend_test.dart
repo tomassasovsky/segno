@@ -338,6 +338,16 @@ void main() {
     });
   });
 
+  test('powers off and restarts through the helper', () async {
+    final env = _FakeEnv();
+    final b = backend(env);
+
+    await b.powerOff();
+    expect((env.powerOffCalls, env.rebootCalls), (1, 0));
+    await b.reboot();
+    expect((env.powerOffCalls, env.rebootCalls), (1, 1));
+  });
+
   group('a package from a USB drive (#1270 Part 8)', () {
     test(
       "installs through the helper's install-file, with its progress",

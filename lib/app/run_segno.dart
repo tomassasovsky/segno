@@ -335,8 +335,6 @@ Future<void> runSegno(
         cpuLoad: systemCpuLoad(),
         guards: registry,
         storage: storage,
-        powerOff: applianceEnv.powerOff,
-        reboot: applianceEnv.reboot,
       ),
     ),
   );

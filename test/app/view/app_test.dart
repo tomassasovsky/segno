@@ -92,6 +92,7 @@ _passedClients(
   PedalRepository? pedal,
   ConsoleFactsClient? consoleFacts,
   UpdateRepository? updates,
+  Future<void> Function()? powerOff,
   void Function(void Function() callback)? own,
 }) {
   final guards = GuardRegistry();
@@ -116,7 +117,12 @@ _passedClients(
     ),
     updates:
         updates ??
-        const UpdateRepository(backend: UnsupportedPlatformBackend()),
+        UpdateRepository(
+          backend: UnsupportedPlatformBackend(
+            powerOff: powerOff ?? () async {},
+            reboot: () async {},
+          ),
+        ),
   );
 }
 
@@ -167,6 +173,12 @@ class _FakeUpdateBackend implements PlatformUpdateBackend {
 
   @override
   void discardPackage(String path) {}
+
+  @override
+  Future<void> powerOff() async {}
+
+  @override
+  Future<void> reboot() async {}
 }
 
 /// Same as [_FakeUpdateBackend], but [fetchManifest] waits until [complete] so
@@ -846,11 +858,11 @@ void main() {
         performanceRepository,
         storage: storage,
         consoleFacts: consoleFacts,
+        powerOff: powerOff,
         own: addTearDown,
       );
       await tester.pumpWidget(
         App(
-          reboot: () async {},
           storage: clients.storage,
           consoleFacts: clients.consoleFacts,
           guards: clients.guards,
@@ -870,7 +882,6 @@ void main() {
           sessionRepository: sessionRepository,
           performanceRepository: performanceRepository,
           backingRepository: testBackingRepository(),
-          powerOff: powerOff ?? () async {},
           powerKeySource: powerKeySource,
         ),
       );
@@ -889,8 +900,6 @@ void main() {
       );
       await tester.pumpWidget(
         App(
-          powerOff: () async {},
-          reboot: () async {},
           guards: clients.guards,
           storage: clients.storage,
           pedalRepository: clients.pedal,
@@ -994,8 +1003,6 @@ void main() {
         final clients = _passedClients(performance, own: addTearDown);
         await tester.pumpWidget(
           App(
-            powerOff: () async {},
-            reboot: () async {},
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -3784,8 +3791,6 @@ void main() {
         );
         await tester.pumpWidget(
           App(
-            powerOff: () async {},
-            reboot: () async {},
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -3994,8 +3999,6 @@ void main() {
       addTearDown(() => unawaited(secondClients.pedal.dispose()));
       var selected = firstClients;
       App buildApp() => App(
-        powerOff: () async {},
-        reboot: () async {},
         guards: selected.guards,
         storage: selected.storage,
         pedalRepository: selected.pedal,
@@ -4056,8 +4059,6 @@ void main() {
         );
         await tester.pumpWidget(
           App(
-            powerOff: () async {},
-            reboot: () async {},
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -4107,8 +4108,6 @@ void main() {
       final clients = _passedClients(performanceRepository, own: addTearDown);
       await tester.pumpWidget(
         App(
-          powerOff: () async {},
-          reboot: () async {},
           guards: clients.guards,
           storage: clients.storage,
           pedalRepository: clients.pedal,
@@ -4435,8 +4434,6 @@ void main() {
         final clients = _passedClients(performanceRepository, own: addTearDown);
         await tester.pumpWidget(
           App(
-            powerOff: () async {},
-            reboot: () async {},
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -4548,8 +4545,6 @@ void main() {
         final clients = _passedClients(performanceRepository, own: addTearDown);
         await tester.pumpWidget(
           App(
-            powerOff: () async {},
-            reboot: () async {},
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -4696,8 +4691,6 @@ void main() {
         final clients = _passedClients(performanceRepository, own: addTearDown);
         await tester.pumpWidget(
           App(
-            powerOff: () async {},
-            reboot: () async {},
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -4762,8 +4755,6 @@ void main() {
         final clients = _passedClients(performanceRepository, own: addTearDown);
         await tester.pumpWidget(
           App(
-            powerOff: () async {},
-            reboot: () async {},
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -4840,8 +4831,6 @@ void main() {
         final clients = _passedClients(performanceRepository, own: addTearDown);
         await tester.pumpWidget(
           App(
-            powerOff: () async {},
-            reboot: () async {},
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -4955,8 +4944,6 @@ void main() {
         final clients = _passedClients(performanceRepository, own: addTearDown);
         await tester.pumpWidget(
           App(
-            powerOff: () async {},
-            reboot: () async {},
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -5422,8 +5409,6 @@ void main() {
         final clients = _passedClients(performanceRepository, own: addTearDown);
         await tester.pumpWidget(
           App(
-            powerOff: () async {},
-            reboot: () async {},
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -5917,8 +5902,6 @@ void main() {
         final clients = _passedClients(performanceRepository, own: addTearDown);
         await tester.pumpWidget(
           App(
-            powerOff: () async {},
-            reboot: () async {},
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,

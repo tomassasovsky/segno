@@ -173,9 +173,12 @@ void main() {
         storageIo: const NativeStorageIo(),
       ),
       backing: backing = _CountingBacking(),
-      powerOff: () async => halts++,
-      reboot: () async => halts++,
-      updates: const UpdateRepository(backend: UnsupportedPlatformBackend()),
+      updates: UpdateRepository(
+        backend: UnsupportedPlatformBackend(
+          powerOff: () async => halts++,
+          reboot: () async => halts++,
+        ),
+      ),
     );
     addTearDown(() async {
       if (closeFailureExpected) {
