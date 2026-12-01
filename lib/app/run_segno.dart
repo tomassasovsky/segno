@@ -53,10 +53,10 @@ import 'package:wifi_repository/wifi_repository.dart';
 /// otherwise wires the repositories, auto-starts the engine (from the saved
 /// config or a first-run default), and runs the [App] straight on the looper.
 ///
-/// Native flavors call this with no overrides and get the native audio engine
-/// (constructed behind [createNativeAudioEngine]). The mock flavor injects
-/// both repositories (sharing one mock engine) plus the [startConfig] to open
-/// straight into the looper; injecting one repository requires the other.
+/// Native flavors call this with no overrides and get the native audio engine.
+/// The mock flavor injects both repositories (sharing one mock engine) plus
+/// the [startConfig] to open straight into the looper; injecting one
+/// repository requires the other.
 Future<void> runSegno(
   List<String> args, {
   LooperRepository? repository,
