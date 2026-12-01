@@ -309,6 +309,7 @@ class ControlCubit({
   required OwnedValueControl ownedValues,
   required FadeSettings fadeSettings,
   required final TunerSettings _tunerSettings,
+  required final SessionControls _sessions,
   ControllerRepository? controller,
   MidiDeviceRepository? midiDevices,
   final Duration Function()? _midiClock,
@@ -321,7 +322,6 @@ class ControlCubit({
   /// during Session transitions and disposal. The power-off route does not
   /// hold them: it blocks only takes, through [_takeLocked].
   final bool Function() _inputLocked = _neverLocked,
-  final SessionControls? _sessions,
   Future<int?> Function(String path)? freeSpaceBytes,
 }) extends Cubit<ControlState> {
   /// Creates a [ControlCubit] over the shared repositories.
@@ -360,9 +360,8 @@ class ControlCubit({
   /// (#1229, #1910) and the Sessions face's Open and re-list to the
   /// session layer, and brings back a loaded session's pedal bindings and
   /// the release of held momentaries; this cubit keeps the bindings in force
-  /// set there for a session save. Without it, the session commands do
-  /// nothing. The session's own notices say how it went, and the
-  /// catalogue comes back through [setSessionCatalogue].
+  /// set there for a session save. The session's own notices say how it
+  /// went, and the catalogue comes back through [setSessionCatalogue].
   this : super(const ControlState()) {
     _fxPersistence.onOrdinaryWrite = _onOrdinaryFxWrite;
     _mixSettings.onOrdinaryValues = _onOrdinaryMixValues;
@@ -397,19 +396,17 @@ class ControlCubit({
       emit(state.copyWith(tunerPreferences: _tunerSettings.live));
     }
     _refreshRig();
-    if (_sessions case final sessions?) {
-      _sessionSubs = [
-        sessions.loadedBindings.listen(
-          (encoded) => applySessionBindings(PedalBindingSet.decode(encoded)),
-        ),
-        sessions.releases.listen((_) => releaseAllMomentary()),
-      ];
-      sessions.bindingsInForce = state.bindings.encode();
-    }
+    _sessionSubs = [
+      _sessions.loadedBindings.listen(
+        (encoded) => applySessionBindings(PedalBindingSet.decode(encoded)),
+      ),
+      _sessions.releases.listen((_) => releaseAllMomentary()),
+    ];
+    _sessions.setBindingsInForce(state.bindings.encode());
   }
 
   // A loaded session's bindings and the release of held momentaries.
-  List<StreamSubscription<Object?>> _sessionSubs = const [];
+  late final List<StreamSubscription<Object?>> _sessionSubs;
 
   final MidiDeviceRepository? _midiDevices = midiDevices;
 
@@ -3734,11 +3731,11 @@ class ControlCubit({
       // it is handed over, so the two never give two notices for one press.
       case ControlCommand.newLoop:
         if (_takeLocked()) return false;
-        _sessions?.command(const NewSessionCommand());
+        _sessions.command(const NewSessionCommand());
         return true;
       case ControlCommand.saveSession:
         if (_takeLocked()) return false;
-        _sessions?.command(const SaveSessionCommand());
+        _sessions.command(const SaveSessionCommand());
         return true;
     }
   }
@@ -4984,7 +4981,7 @@ class ControlCubit({
         !identical(state.sessionBindings, this.state.sessionBindings);
     super.emit(state);
     // A session save captures the bindings in force as they are now.
-    if (bindingsChanged) _sessions?.bindingsInForce = state.bindings.encode();
+    if (bindingsChanged) _sessions.setBindingsInForce(state.bindings.encode());
     // What the controls can turn on is what the effects budget reserves room
     // for (#1723), so the repository hears every change to it.
     if (reachChanged) _looper.setFxReach(fxReachOf(state));

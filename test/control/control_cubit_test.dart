@@ -23,6 +23,7 @@ import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_fx.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
+import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
@@ -443,6 +444,7 @@ void main() {
       final ownedFade = testFadeSettings();
       recordedLog = RecordingLog();
       cubit = ControlCubit(
+        sessions: SessionControls(),
         log: recordedLog.sink,
         fxPersistence: FxChainPersistence(looper: looper),
         looper: looper,
@@ -788,6 +790,48 @@ void main() {
           added!.parameters.single.active,
           owned.read(const ClickVolumeTarget()),
         );
+      });
+
+      test('a replacing target takes the row over with its values, its '
+          'own now unread', () {
+        final controls = ExternalControls().withParameter(
+          ExternalParameter(
+            target: const MasterGainTarget(),
+            active: 0.1,
+            inactive: 0.9,
+          ),
+        );
+        ExternalControls? added;
+        cubit.addExternalParameter(
+          controls,
+          const ClickVolumeTarget(),
+          owned: const OwnedValueSnapshots(clickVolume: 0.25),
+          replacing: const MasterGainTarget(),
+          onAdded: (next) => added = next,
+        );
+        final parameter = added!.parameters.single;
+        expect(parameter.target, const ClickVolumeTarget());
+        expect(parameter.active, 0.1);
+        expect(parameter.inactive, 0.9);
+      });
+
+      test('a replacing target that holds no value leaves the row', () {
+        final controls = ExternalControls().withParameter(
+          ExternalParameter(
+            target: const MasterGainTarget(),
+            active: 0.1,
+            inactive: 0.9,
+          ),
+        );
+        var called = false;
+        cubit.addExternalParameter(
+          controls,
+          const FxParamTarget(address: address, slotId: 'gone', param: 0),
+          owned: const OwnedValueSnapshots(),
+          replacing: const MasterGainTarget(),
+          onAdded: (_) => called = true,
+        );
+        expect(called, isFalse);
       });
 
       test('stops listening for the rig when closed', () async {
@@ -3174,6 +3218,7 @@ void main() {
       test('takeLocked suppresses recPlay', () {
         final ownedFade = testFadeSettings();
         final locked = ControlCubit(
+          sessions: SessionControls(),
           log: silentLog,
           fxPersistence: FxChainPersistence(looper: looper),
           looper: looper,
@@ -3204,6 +3249,7 @@ void main() {
       test('takeLocked suppresses rec-mode trackPressed', () {
         final ownedFade = testFadeSettings();
         final locked = ControlCubit(
+          sessions: SessionControls(),
           log: silentLog,
           fxPersistence: FxChainPersistence(looper: looper),
           looper: looper,
@@ -3234,6 +3280,7 @@ void main() {
       test('takeLocked suppresses togglePerformanceRecord', () async {
         final ownedFade = testFadeSettings();
         final locked = ControlCubit(
+          sessions: SessionControls(),
           log: silentLog,
           fxPersistence: FxChainPersistence(looper: looper),
           looper: looper,
@@ -3270,6 +3317,7 @@ void main() {
         addTearDown(lockedPedal.dispose);
         final ownedFade = testFadeSettings();
         final locked = ControlCubit(
+          sessions: SessionControls(),
           log: silentLog,
           fxPersistence: FxChainPersistence(looper: looper),
           looper: looper,
@@ -4694,6 +4742,7 @@ void main() {
           addTearDown(recordingPerformance.dispose);
           final ownedFade = testFadeSettings();
           final armedCubit = ControlCubit(
+            sessions: SessionControls(),
             log: silentLog,
             fxPersistence: FxChainPersistence(looper: looper),
             looper: looper,
@@ -4751,6 +4800,7 @@ void main() {
         addTearDown(unarmedPerformance.dispose);
         final ownedFade = testFadeSettings();
         final unarmedCubit = ControlCubit(
+          sessions: SessionControls(),
           log: silentLog,
           fxPersistence: FxChainPersistence(looper: looper),
           looper: looper,
@@ -4795,6 +4845,7 @@ void main() {
           addTearDown(recordingPerformance.dispose);
           final ownedFade = testFadeSettings();
           final armedCubit = ControlCubit(
+            sessions: SessionControls(),
             log: silentLog,
             fxPersistence: FxChainPersistence(looper: looper),
             looper: looper,
@@ -4945,6 +4996,7 @@ void main() {
         final midi = _Midi(settings);
         final fade = testFadeSettings();
         final midiCubit = ControlCubit(
+          sessions: SessionControls(),
           log: silentLog,
           fxPersistence: FxChainPersistence(looper: looper),
           looper: looper,
@@ -5040,6 +5092,7 @@ void main() {
           // capture documented no FX at all.
           final ownedFade = testFadeSettings();
           final wired = ControlCubit(
+            sessions: SessionControls(),
             log: silentLog,
             fxPersistence: FxChainPersistence(looper: looper),
             looper: looper,
@@ -6390,6 +6443,7 @@ void main() {
 
         final ownedFade = testFadeSettings();
         final reloaded = ControlCubit(
+          sessions: SessionControls(),
           log: silentLog,
           fxPersistence: FxChainPersistence(looper: looper),
           looper: looper,
@@ -6562,6 +6616,7 @@ void main() {
           addTearDown(idlePedal.dispose);
           final ownedFade = testFadeSettings();
           final idle = ControlCubit(
+            sessions: SessionControls(),
             log: silentLog,
             fxPersistence: FxChainPersistence(looper: looper),
             looper: looper,

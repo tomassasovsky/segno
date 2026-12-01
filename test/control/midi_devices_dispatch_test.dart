@@ -23,6 +23,7 @@ import 'package:segno/looper/model/overdub_decay.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno_engine/segno_engine.dart'
     show EngineSnapshot, NativeStorageIo, TrackSnapshot;
+import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/fake_audio_engine.dart';
@@ -83,6 +84,7 @@ class _Rig {
     );
     final ownedFade = testFadeSettings();
     cubit = ControlCubit(
+      sessions: SessionControls(),
       log: silentLog,
       looper: looper,
       pedal: pedal,

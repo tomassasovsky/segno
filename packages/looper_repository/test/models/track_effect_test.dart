@@ -605,6 +605,10 @@ void main() {
         drive.copyWith(enabled: false),
         drive.copyWith(slotId: 'b'),
         drive.copyWith(placement: FxPlacement.pre),
+        drive.copyWith(channels: drive.channels.copyWith(level: 0.5)),
+        drive.copyWith(
+          rack: const FxRack(id: 'r', name: 'Rack'),
+        ),
         drive.copyWith(module: 'Drive'),
         drive.copyWith(presetId: 'p'),
         drive.copyWith(variant: 'v'),
@@ -622,10 +626,22 @@ void main() {
       expect(swept, isNot(plugin));
       expect(swept.shape, plugin.shape);
       for (final changed in [
+        plugin.copyWith(
+          ref: const PluginRef(format: PluginFormat.clap, id: 'other'),
+        ),
         plugin.copyWith(name: 'Fx'),
-        plugin.copyWith(enabled: false),
-        plugin.copyWith(loading: true),
         plugin.copyWith(unavailable: true),
+        plugin.copyWith(unsupported: true),
+        plugin.copyWith(versionChanged: true),
+        plugin.copyWith(loading: true),
+        plugin.copyWith(enabled: false),
+        plugin.copyWith(slotId: 'b'),
+        plugin.copyWith(placement: FxPlacement.pre),
+        plugin.copyWith(channels: plugin.channels.copyWith(level: 0.5)),
+        plugin.copyWith(
+          rack: const FxRack(id: 'r', name: 'Rack'),
+        ),
+        plugin.copyWith(module: 'Fx'),
       ]) {
         expect(changed.shape, isNot(plugin.shape), reason: '$changed');
       }

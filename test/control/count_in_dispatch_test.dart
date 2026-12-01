@@ -24,6 +24,7 @@ import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno_engine/segno_engine.dart'
     show AudioEngine, NativeStorageIo, PumpedNativeEngine, TrackSnapshot;
 import 'package:segno_engine/segno_engine.dart' as le;
+import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/fake_audio_engine.dart';
@@ -147,6 +148,7 @@ class _Rig {
     );
     final ownedFade = testFadeSettings();
     cubit = ControlCubit(
+      sessions: SessionControls(),
       log: silentLog,
       looper: looper,
       pedal: pedal,

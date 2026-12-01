@@ -139,6 +139,7 @@ void main() {
         exportsRoot: () async => directory.path,
       );
       session = SessionCubit(
+        controls: SessionControls(),
         log: silentLog,
         guards: GuardRegistry(),
         settings: settings,

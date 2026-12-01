@@ -6,7 +6,7 @@ void main() {
     test('holds the bindings in force, empty until set', () {
       final controls = SessionControls();
       expect(controls.bindingsInForce, isEmpty);
-      controls.bindingsInForce = 'remap';
+      controls.setBindingsInForce('remap');
       expect(controls.bindingsInForce, 'remap');
     });
 
@@ -41,11 +41,23 @@ void main() {
       ]);
     });
 
-    test('a send with no follower does nothing', () {
-      SessionControls()
-        ..releaseHeld()
-        ..loadBindings('remap')
-        ..command(const SaveSessionCommand());
+    test('a send with no follower does nothing, and is not kept for a '
+        'later one', () async {
+      final controls = SessionControls();
+      expect(
+        () => controls
+          ..releaseHeld()
+          ..loadBindings('remap')
+          ..command(const SaveSessionCommand()),
+        returnsNormally,
+      );
+      final heard = <Object?>[];
+      controls
+        ..releases.listen(heard.add)
+        ..loadedBindings.listen(heard.add)
+        ..commands.listen(heard.add);
+      await pumpEventQueue();
+      expect(heard, isEmpty);
     });
 
     test('a cancelled follower hears nothing more', () async {
