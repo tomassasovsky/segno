@@ -359,7 +359,7 @@ void main() {
     final rig = _Rig();
     try {
       await rig.tuner.load();
-    await rig.control.load();
+      await rig.control.load();
       rig
         ..watchNotices()
         ..engine.refuseTunerMute = le.EngineResult.invalid;

@@ -15,6 +15,7 @@ import 'package:segno/control/binding/control_availability.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/view/control_availability_view.dart';
 import 'package:segno/looper/application/fade_settings.dart';
+import 'package:segno/looper/cubit/fade_durations_cubit.dart';
 import 'package:segno/looper/cubit/playback_options_cubit.dart';
 import 'package:segno/looper/cubit/record_options_cubit.dart';
 import 'package:segno/looper/cubit/record_timing_cubit.dart';
@@ -120,6 +121,9 @@ void main() {
         child: MultiBlocProvider(
           providers: [
             BlocProvider<ControlCubit>.value(value: control),
+            BlocProvider<FadeDurationsCubit>(
+              create: (_) => FadeDurationsCubit(settings: fade),
+            ),
             BlocProvider<TempoCubit>.value(value: tempo),
             BlocProvider<PlaybackOptionsCubit>.value(value: playback),
             BlocProvider<RecordOptionsCubit>.value(value: record),

@@ -115,6 +115,9 @@ void main() {
         child: MultiBlocProvider(
           providers: [
             BlocProvider<ControlCubit>.value(value: control),
+            BlocProvider<FadeDurationsCubit>(
+              create: (_) => FadeDurationsCubit(settings: settings),
+            ),
             BlocProvider<LooperBloc>.value(value: looper),
             BlocProvider<TracksCubit>.value(value: tracks),
           ],
@@ -151,6 +154,9 @@ void main() {
         child: MultiBlocProvider(
           providers: [
             BlocProvider<ControlCubit>.value(value: control),
+            BlocProvider<FadeDurationsCubit>(
+              create: (_) => FadeDurationsCubit(settings: settings),
+            ),
             BlocProvider<LooperBloc>.value(value: looper),
             BlocProvider<TracksCubit>.value(value: tracks),
             // Not the console: Settings shows no Power.

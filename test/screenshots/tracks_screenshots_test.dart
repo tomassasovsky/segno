@@ -332,6 +332,9 @@ void main() {
               BlocProvider<LooperBloc>.value(value: bloc),
               BlocProvider<TracksCubit>.value(value: tracks),
               BlocProvider<ControlCubit>.value(value: control),
+              BlocProvider<FadeDurationsCubit>(
+                create: (_) => FadeDurationsCubit(settings: fade),
+              ),
               BlocProvider<SessionCubit>.value(value: session),
               BlocProvider<PerformanceRecorderCubit>.value(
                 value: performanceRecorder,

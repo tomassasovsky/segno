@@ -135,6 +135,7 @@ void main() {
     addTearDown(() => notices.clear(AppNoticeId.undoClearAll));
     settings = SettingsRepository(store: FakeKeyValueStore());
     bloc = _MockLooperBloc();
+    when(() => bloc.hasMixGeneration(any())).thenReturn(true);
     audioSetup = _MockAudioSetupCubit();
     whenListen(
       audioSetup,
@@ -3207,7 +3208,8 @@ void main() {
       await showMixer(tester);
       await tester.tap(find.byKey(const Key('stage_reset_mixer')));
       await tester.pump();
-      when(() => repository.mixGeneration).thenReturn(1);
+      // The session was replaced while the dialog was up.
+      when(() => bloc.hasMixGeneration(any())).thenReturn(false);
       await tester.tap(find.byKey(const Key('console_confirm_confirm')));
       await tester.pumpAndSettle();
       verifyNever(() => bloc.add(const LooperMixerReset()));

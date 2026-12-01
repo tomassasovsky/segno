@@ -220,6 +220,7 @@ class _AppState extends State<App> {
   late final ExternalFeedbackNotices _externalFeedback;
   late final PlaybackOptionsCubit _playbackView;
   late final RecordTimingCubit _timingView;
+  late final FadeDurationsCubit _fadeView;
 
   @override
   void initState() {
@@ -274,6 +275,7 @@ class _AppState extends State<App> {
     _playbackView = PlaybackOptionsCubit(settings: _runtime.playback);
     _recordView = RecordOptionsCubit(settings: _runtime.record);
     _timingView = RecordTimingCubit(settings: _runtime.timing);
+    _fadeView = FadeDurationsCubit(settings: _runtime.fade);
     unawaited(
       _runtime.start().catchError((Object error, StackTrace stack) {
         AppLog.error('settings startup failed', error: error, stack: stack);
@@ -306,6 +308,7 @@ class _AppState extends State<App> {
     final closed = _runtime.close();
     await Future.wait([
       _timingView.close(),
+      _fadeView.close(),
       _recordView.close(),
       _playbackView.close(),
       _tempoView.close(),
@@ -764,6 +767,7 @@ class _AppState extends State<App> {
             ),
           ),
           BlocProvider<RecordTimingCubit>.value(value: _timingView),
+          BlocProvider<FadeDurationsCubit>.value(value: _fadeView),
           BlocProvider<TempoCubit>.value(value: _tempoView),
           BlocProvider<PlaybackOptionsCubit>.value(value: _playbackView),
           BlocProvider(
