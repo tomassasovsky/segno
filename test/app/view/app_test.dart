@@ -2330,8 +2330,8 @@ void main() {
           final tempo = tester
               .element(find.byType(TracksView))
               .read<TempoSettings>();
-          // The playback owners are the App's own; their view forwards
-          // to them.
+          // The playback owners are the App's own. Their view forwards to
+          // them, and its state carries each one's readiness.
           final playback = tester
               .element(find.byType(TracksView))
               .read<PlaybackOptionsCubit>();
@@ -2341,30 +2341,41 @@ void main() {
           final timing = tester
               .element(find.byType(TracksView))
               .read<RecordTimingSettings>();
-          final (toast, owner) = switch (key) {
+          final (toast, ready) = switch (key) {
             OwnedSetting.clickVolume => (
               AppNoticeId.clickSettings,
-              tempo.clickVolumeOwner,
+              () => tempo.clickVolumeOwner.ready,
             ),
             OwnedSetting.hearClick => (
               AppNoticeId.clickModeSettings,
-              tempo.clickModeOwner,
+              () => tempo.clickModeOwner.ready,
             ),
             OwnedSetting.recordStart => (
               AppNoticeId.recordStartSettings,
-              tempo.recordStartOwner,
+              () => tempo.recordStartOwner.ready,
             ),
-            OwnedSetting.oneShot => (AppNoticeId.oneShotSettings, null),
+            OwnedSetting.oneShot => (
+              AppNoticeId.oneShotSettings,
+              () => playback.state.oneShotReady,
+            ),
             OwnedSetting.recordLength => (
               AppNoticeId.recordLengthSettings,
-              record.owner,
+              () => record.owner.ready,
             ),
             OwnedSetting.recordTiming => (
               AppNoticeId.recordTimingSettings,
-              timing.owner,
+              () => timing.owner.ready,
             ),
-            OwnedSetting.followTempo => (AppNoticeId.followTempoSettings, null),
-            OwnedSetting.pitchMode => (AppNoticeId.pitchModeSettings, null),
+            // Follow tempo and Pitch read as null until their owner is
+            // ready.
+            OwnedSetting.followTempo => (
+              AppNoticeId.followTempoSettings,
+              () => playback.state.followTempo != null,
+            ),
+            OwnedSetting.pitchMode => (
+              AppNoticeId.pitchModeSettings,
+              () => playback.state.pitchMode != null,
+            ),
             OwnedSetting.decay ||
             OwnedSetting.fade ||
             OwnedSetting.backingMix ||
@@ -2412,6 +2423,7 @@ void main() {
           await tester.pump(const Duration(milliseconds: 600));
           await tester.pump();
           expect(noticeUp(tester, toast), isTrue);
+          expect(ready(), isFalse);
           repository.stopEngine();
           engine
             ..publishClickCommands = true
@@ -2422,8 +2434,7 @@ void main() {
           repository.startEngine(const EngineConfig());
           await tester.pump(const Duration(milliseconds: 50));
           await tester.pumpAndSettle();
-          // A playback owner's readiness shows as its notice clearing.
-          if (owner != null) expect(owner.ready, isTrue);
+          expect(ready(), isTrue);
           expect(noticeUp(tester, toast), isFalse);
           await tester.pumpWidget(const SizedBox.shrink());
           await tester.pump(const Duration(milliseconds: 600));
