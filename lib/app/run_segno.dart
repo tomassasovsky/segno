@@ -30,6 +30,7 @@ import 'package:readout_repository/system.dart';
 import 'package:segno/app/audio_bootstrap.dart';
 import 'package:segno/app/font_licenses.dart';
 import 'package:segno/app/fx_catalogue_bundle.dart';
+import 'package:segno/app/isolate_name_server_directory.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/app/monitor_migration.dart';
 import 'package:segno/app/settings_mix_persistence.dart';
@@ -103,9 +104,12 @@ Future<void> runSegno(
   // (the macOS dev host) this is the main screen, with no Track display.
   final screen = segnoScreenFrom(args);
   if (screen == SegnoScreen.readout) {
-    await runReadoutScreen(
-      // The readout's end of the screen link.
-      readout: ReadoutScreenRepository(link: ReadoutScreenLink()),
+    // The readout's end of the screen link, announced to the main screen.
+    final readout = ReadoutScreenRepository(
+      link: ReadoutScreenLink(directory: const IsolateNameServerDirectory()),
+    )..start();
+    runReadoutScreen(
+      readout: readout,
       console: consoleServicesFor(
         SegnoScreen.readout,
         captureRequests: captureRequests,
@@ -116,6 +120,13 @@ Future<void> runSegno(
           error: AppLog.error,
         ),
         notify: () => systemdNotifyFromEnvironment(Platform.environment),
+      ),
+    );
+    // Pings are answered from the first raster on: an answer then says the
+    // 7" draws, which is what the boot health gate needs to know (#976).
+    unawaited(
+      WidgetsBinding.instance.waitUntilFirstFrameRasterized.then(
+        (_) => readout.markRastered(),
       ),
     );
     return;
@@ -320,7 +331,9 @@ Future<void> runSegno(
   // The 7" readout's end of the screen link, on the appliance; the macOS dev
   // host has no readout.
   final readout = ReadoutRepository(
-    link: screen == null ? NoopMainScreenLink() : ScreenLinkMain(),
+    link: screen == null
+        ? NoopMainScreenLink()
+        : ScreenLinkMain(directory: const IsolateNameServerDirectory()),
   );
   final displayOutputs = DisplayOutputsRepository(
     client: createDisplayOutputs(),

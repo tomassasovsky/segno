@@ -19,7 +19,7 @@ import 'package:screen_link_client/src/screen_link.dart';
 class ScreenLinkMain implements MainScreenLink {
   /// Creates a [ScreenLinkMain].
   new({
-    this._directory = const IsolateNameServerDirectory(),
+    required this._directory,
     this.readyTimeout = const Duration(seconds: 10),
     this.ackTimeout = const Duration(seconds: 2),
   });

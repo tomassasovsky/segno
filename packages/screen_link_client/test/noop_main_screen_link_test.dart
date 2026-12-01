@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
-import 'package:flutter_test/flutter_test.dart';
 import 'package:screen_link_client/screen_link_client.dart';
+import 'package:test/test.dart';
 
 void main() {
   test(

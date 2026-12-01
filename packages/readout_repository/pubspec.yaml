@@ -9,7 +9,6 @@ publish_to: none
 
 environment:
   sdk: ^3.14.0
-  flutter: ^3.50.0
 
 dependencies:
   audio_values:
@@ -19,6 +18,5 @@ dependencies:
     path: ../screen_link_client
 
 dev_dependencies:
-  flutter_test:
-    sdk: flutter
+  test: ^1.25.0
   very_good_analysis: ^11.0.0

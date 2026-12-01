@@ -2,9 +2,9 @@
 /// engines.
 ///
 /// `ScreenLinkMain` is the main screen's end (`MainScreenLink`), and
-/// `ReadoutScreenLink` the readout's. They find each other through
-/// `dart:ui`'s isolate name registry (`IsolateNameServerDirectory`) and
-/// exchange the wire's plain maps.
+/// `ReadoutScreenLink` the readout's. They find each other through a
+/// `PortDirectory`, which the app gives over `dart:ui`'s isolate name
+/// registry, and exchange the wire's plain maps.
 library;
 
 export 'src/main_screen_link.dart' show MainScreenLink, NoopMainScreenLink;

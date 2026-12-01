@@ -55,9 +55,10 @@
 #     refusal mid-load, and the play after a reload; 97.2% on macOS.
 #   pedal_repository: the CTRL and power value classes' toString and props
 #     and the board-less link's override; 97.9% on macOS.
-#   screen_link_client: the unlinked readout's StateError; 99.5% on macOS.
+#   screen_link_client: the unlinked readout's StateError; 99.5% on macOS
+#     and on Linux (dart:3.14.0).
 #   readout_repository: two command classes' equality overrides; 99.3% on
-#     macOS.
+#     macOS and on Linux (dart:3.14.0).
 #   console_facts_client: the fake factory behind kFakeConsoleFacts, the
 #     fake's retired-pairings answer, and the FileSystemException catches of
 #     the size and capture walks; 92.5% on macOS and in dart:3.14.0 on Linux.
@@ -116,8 +117,8 @@ audio_values_engine   flutter 100
 screen_capture_client dart    96
 power_key_client      dart    77
 console_services_repository dart 100
-screen_link_client    flutter 99
-readout_repository    flutter 99
+screen_link_client    dart    99
+readout_repository    dart    99
 systemd_notify_client dart    100
 brightness_repository dart    100
 console_facts_client  dart    92

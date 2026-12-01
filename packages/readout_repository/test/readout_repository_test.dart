@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:flutter_test/flutter_test.dart';
 import 'package:readout_repository/readout_repository.dart';
 import 'package:screen_link_client/screen_link_client.dart';
+import 'package:test/test.dart';
 
 /// A Track display link that records every call made on it.
 class _Link implements MainScreenLink {

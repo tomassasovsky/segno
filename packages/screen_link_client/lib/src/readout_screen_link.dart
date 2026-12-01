@@ -15,7 +15,7 @@ typedef ReadoutCalibration = ({({double x, double y}) target, String label});
 /// main screen is told it landed.
 class ReadoutScreenLink {
   /// Creates a [ReadoutScreenLink]; nothing is published until [start].
-  new({this._directory = const IsolateNameServerDirectory()});
+  new({required this._directory});
 
   final PortDirectory _directory;
   ReceivePort? _inbox;

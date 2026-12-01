@@ -1,6 +1,6 @@
 import 'package:audio_values/audio_values.dart';
-import 'package:flutter_test/flutter_test.dart';
 import 'package:readout_repository/readout_repository.dart';
+import 'package:test/test.dart';
 
 void main() {
   group(ReadoutCommand, () {

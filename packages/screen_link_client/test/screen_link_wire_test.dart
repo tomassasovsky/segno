@@ -1,12 +1,10 @@
 import 'dart:isolate';
 import 'dart:typed_data';
 
-import 'package:flutter_test/flutter_test.dart';
 import 'package:screen_link_client/src/screen_link.dart';
+import 'package:test/test.dart';
 
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
-
   group(sendableCopy, () {
     test('rebuilds nested maps and lists as plain literals', () {
       final copy = sendableCopy({
@@ -63,23 +61,5 @@ void main() {
     expect(unpackSamples(packSamples(samples)), samples);
     expect(unpackSamples([0.1, 0.2]), isNull);
     expect(unpackSamples(null), isNull);
-  });
-
-  group(IsolateNameServerDirectory, () {
-    const name = 'segno.test.directory';
-    const directory = IsolateNameServerDirectory();
-
-    test('publishing replaces a stale port under the same name', () {
-      final stale = ReceivePort();
-      final fresh = ReceivePort();
-      addTearDown(stale.close);
-      addTearDown(fresh.close);
-
-      directory
-        ..publish(name, stale.sendPort)
-        ..publish(name, fresh.sendPort);
-
-      expect(directory.lookup(name), fresh.sendPort);
-    });
   });
 }

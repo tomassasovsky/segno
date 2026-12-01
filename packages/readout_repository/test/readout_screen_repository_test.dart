@@ -1,10 +1,10 @@
 import 'dart:isolate';
 import 'dart:typed_data';
 
-import 'package:flutter_test/flutter_test.dart';
 import 'package:readout_repository/readout_repository.dart';
 import 'package:screen_link_client/screen_link_client.dart'
     hide ReadoutCalibration;
+import 'package:test/test.dart';
 
 /// A port directory of its own, so a test plays the main screen's end.
 class _Directory implements PortDirectory {

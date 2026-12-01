@@ -15,27 +15,19 @@ import 'package:segno/visualizer/waveform_window.dart';
 /// the 7"'s output.
 ///
 /// It owns no audio engine: it draws what the main screen sends over the
-/// screen link in [readout], and reports a touch on it back as activity, or
-/// as a calibration tap while the main screen is calibrating its touch.
-/// [console] asks for captures of the readout and writes them.
-Future<void> runReadoutScreen({
+/// screen link in [readout], which the composition root has started, and
+/// reports a touch on it back as activity, or as a calibration tap while the
+/// main screen is calibrating its touch. [console] asks for captures of the
+/// readout and writes them.
+void runReadoutScreen({
   required ReadoutScreenRepository readout,
   required ConsoleServicesRepository console,
-}) async {
-  WidgetsFlutterBinding.ensureInitialized();
-  readout.start();
+}) {
   runApp(
     ScreenCapture(
       screen: SegnoScreen.readout,
       repository: console,
       child: ReadoutScreen(repository: readout),
-    ),
-  );
-  // Pings are answered from the first raster on: an answer then says the 7"
-  // draws, which is what the boot health gate needs to know (#976).
-  unawaited(
-    WidgetsBinding.instance.waitUntilFirstFrameRasterized.then(
-      (_) => readout.markRastered(),
     ),
   );
 }
