@@ -2,6 +2,7 @@ import 'package:equatable/equatable.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/control/binding/binding_labels.dart';
 import 'package:segno/control/binding/control_availability.dart';
+import 'package:segno/control/binding/control_rig.dart';
 import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/control/binding/fx_binding_resolver.dart';
 import 'package:segno/control/binding/fx_binding_target.dart';
@@ -141,7 +142,7 @@ class ExpressionDestination extends Equatable {
 ({String destination, String group, String control}) expressionTargetName(
   AppLocalizations l10n,
   List<String> trackNames,
-  ControlAvailability rig,
+  ControlRig rig,
   ControlValueTarget target,
 ) => switch (target) {
   TrackVolumeTarget(:final channel) => (
@@ -293,7 +294,7 @@ class ExpressionDestination extends Equatable {
 String expressionRowName(
   AppLocalizations l10n,
   List<String> trackNames,
-  ControlAvailability rig,
+  ControlRig rig,
   ControlValueTarget target,
 ) {
   final name = expressionTargetName(l10n, trackNames, rig, target);
@@ -321,7 +322,7 @@ String expressionRowName(
 List<ExpressionDestination> expressionDestinations(
   AppLocalizations l10n,
   List<String> trackNames,
-  ControlAvailability rig, {
+  ControlAvailability availability, {
   bool withActivations = false,
 }) {
   final drafts = <String, _Draft>{};
@@ -332,7 +333,7 @@ List<ExpressionDestination> expressionDestinations(
     FxSlotTarget(:final address, :final slotId) => (address, slotId),
     FxRackTarget(:final address, :final rackId) => (address, #rack, rackId),
     _ => target,
-  }, () => expressionTargetArt(rig, target));
+  }, () => expressionTargetArt(availability.rig, target));
   _Draft draftFor(
     ({String id, ExpressionDestinationKind kind, int order}) place,
     String label,
@@ -346,10 +347,15 @@ List<ExpressionDestination> expressionDestinations(
     ),
   );
 
-  for (final target in rig.targets) {
+  for (final target in availability.targets) {
     final place = _placeOf(target);
     if (place == null) continue;
-    final names = expressionTargetName(l10n, trackNames, rig, target);
+    final names = expressionTargetName(
+      l10n,
+      trackNames,
+      availability.rig,
+      target,
+    );
     draftFor(place, names.destination).groups
         .putIfAbsent(names.group, () => [])
         .add(
@@ -357,12 +363,15 @@ List<ExpressionDestination> expressionDestinations(
             target: target,
             label: names.control,
             art: artOf(target),
-            disabledReason: controlEditBlockLabel(l10n, rig.blockedBy(target)),
+            disabledReason: controlEditBlockLabel(
+              l10n,
+              availability.blockedBy(target),
+            ),
           ),
         );
   }
   if (withActivations) {
-    for (final target in rig.availableBindingTargets()) {
+    for (final target in availability.rig.bindingTargets) {
       final place = _placeOfAddress(target.address);
       if (place == null) continue;
       draftFor(
@@ -371,7 +380,7 @@ List<ExpressionDestination> expressionDestinations(
       ).activations.add(
         ExpressionActivation(
           target: target,
-          label: expressionActivationName(l10n, rig, target),
+          label: expressionActivationName(l10n, availability.rig, target),
           art: artOf(target),
         ),
       );
@@ -407,7 +416,7 @@ List<ExpressionDestination> expressionDestinations(
 ///
 /// A target the rig no longer has draws nothing: there is no entry left to
 /// ask what it was.
-FxArt? expressionTargetArt(ControlAvailability rig, Object target) {
+FxArt? expressionTargetArt(ControlRig rig, Object target) {
   FxArt? entryArt(FxAddress address, String slotId) {
     for (final fx in rig.chainEntriesAt(address) ?? const <TrackEffect>[]) {
       // Not live: these rows do not rebuild when a setting changes.
@@ -447,7 +456,7 @@ FxArt? expressionTargetArt(ControlAvailability rig, Object target) {
 /// rack; the row itself shows the binding as missing (R25).
 String expressionActivationName(
   AppLocalizations l10n,
-  ControlAvailability rig,
+  ControlRig rig,
   FxBindingTarget target,
 ) => switch (target) {
   FxChainTarget() => l10n.externalActivationChain,

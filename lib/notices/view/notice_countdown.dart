@@ -1,8 +1,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:segno/notices/cubit/notices_cubit.dart';
-import 'package:segno/notices/model/notice.dart';
+import 'package:segno/notices/notice_types.dart';
 
 /// The shrinking share of a notice's countdown, from 1 to 0.
 ///

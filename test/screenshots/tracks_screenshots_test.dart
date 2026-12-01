@@ -171,6 +171,14 @@ void main() {
     when(() => repository.mixGeneration).thenReturn(0);
     when(() => repository.looperState)
         .thenAnswer((_) => const Stream<LooperState>.empty());
+    when(() => repository.rigReplaced).thenAnswer((_) => const Stream.empty());
+    when(() => repository.allLaneChains()).thenReturn(const {});
+    when(() => repository.allTrackChains()).thenReturn(const {});
+    when(() => repository.allTracksEffects).thenReturn(const []);
+    when(() => repository.outputEffects(any())).thenReturn(const []);
+    when(() => repository.mixSettingsSnapshot)
+        .thenReturn(MixSettingsSnapshot());
+    when(() => repository.masterGain).thenReturn(1);
     when(() => repository.mixSettingsFailures)
         .thenAnswer((_) => const Stream.empty());
     fade = FadeSettings(
@@ -189,6 +197,14 @@ void main() {
     when(() => repository.monitorEffects(any())).thenReturn(const []);
     when(() => repository.looperState)
         .thenAnswer((_) => const Stream<LooperState>.empty());
+    when(() => repository.rigReplaced).thenAnswer((_) => const Stream.empty());
+    when(() => repository.allLaneChains()).thenReturn(const {});
+    when(() => repository.allTrackChains()).thenReturn(const {});
+    when(() => repository.allTracksEffects).thenReturn(const []);
+    when(() => repository.outputEffects(any())).thenReturn(const []);
+    when(() => repository.mixSettingsSnapshot)
+        .thenReturn(MixSettingsSnapshot());
+    when(() => repository.masterGain).thenReturn(1);
     when(() => repository.mixSettingsFailures)
         .thenAnswer((_) => const Stream.empty());
     final pedalRepo = PedalRepository(NoopPedalLink());
@@ -1830,7 +1846,7 @@ void main() {
         feedback: events.stream,
         notices: notices,
         trackNames: () => tracks.state.names,
-        rig: control.readAvailability(),
+        rig: () => control.state.rig,
       );
       addTearDown(() async {
         await presenter.close();

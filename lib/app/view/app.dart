@@ -264,7 +264,7 @@ class _AppState extends State<App> {
       feedback: _runtime.control.externalFeedback,
       notices: _notices,
       trackNames: () => _runtime.tracks.state.names,
-      rig: _runtime.control.readAvailability(),
+      rig: () => _runtime.control.state.rig,
     );
     _playbackView = PlaybackOptionsCubit(settings: _runtime.playback);
     _recordView = RecordOptionsCubit(settings: _runtime.record);
@@ -480,7 +480,7 @@ class _AppState extends State<App> {
     _notices.showOnTrack(channel, notice);
   }
 
-  static final _recordRefused = Notice(
+  static final Notice _recordRefused = Notice(
     id: AppNoticeId.recordRefused,
     tone: NoticeTone.warning,
     overline: (l10n) => l10n.noticeRecRefused,
@@ -488,21 +488,21 @@ class _AppState extends State<App> {
     body: (l10n) => l10n.recordRefusedBody,
   );
 
-  static final _overdubRefused = Notice(
+  static final Notice _overdubRefused = Notice(
     id: AppNoticeId.overdubRefused,
     tone: NoticeTone.warning,
     overline: (l10n) => l10n.noticeOverdubRefused,
     title: (l10n) => l10n.footReverseOverdubRefused,
   );
 
-  static final _fxTakePrinted = Notice(
+  static final Notice _fxTakePrinted = Notice(
     id: AppNoticeId.fxTakePrinted,
     overline: (l10n) => l10n.noticeEffectsRecorded,
     title: (l10n) => l10n.fxTakePrintedTitle,
     body: (l10n) => l10n.fxTakePrintedBody,
   );
 
-  static final _lengthHistoryRefused = Notice(
+  static final Notice _lengthHistoryRefused = Notice(
     id: AppNoticeId.lengthHistoryRefused,
     tone: NoticeTone.warning,
     overline: (l10n) => l10n.noticeLengthUnchanged,

@@ -1,5 +1,4 @@
 import 'package:meta/meta.dart';
-import 'package:segno/l10n/l10n.dart';
 
 /// How much a notice matters (#1562).
 ///
@@ -22,17 +21,21 @@ enum NoticeIcon {
 }
 
 /// A notice's words, resolved where it is drawn so it follows the locale.
-typedef NoticeText = String Function(AppLocalizations l10n);
+///
+/// [L] is the app's localizations, which the notice views pass in. The model
+/// and the notice centre never read the words, so they do not name the
+/// localizations type: `notice_types.dart` binds it for the app.
+typedef NoticeTextOf<L> = String Function(L l10n);
 
 /// A notice's one action: the fix for a must-act message, or a shortcut
 /// (Undo) on one that goes by itself. Never the only way to do it.
 @immutable
-class NoticeAction {
-  /// Creates a [NoticeAction].
+class NoticeActionOf<L> {
+  /// Creates a [NoticeActionOf].
   const new({required this.label, required this.onPressed, this.icon, this.id});
 
   /// The button's label.
-  final NoticeText label;
+  final NoticeTextOf<L> label;
 
   /// What the button does.
   final void Function() onPressed;
@@ -46,15 +49,15 @@ class NoticeAction {
 
 /// One label and resulting value in a brief notice's detail card.
 @immutable
-class NoticeDetailRow {
-  /// Creates a [NoticeDetailRow].
+class NoticeDetailRowOf<L> {
+  /// Creates a [NoticeDetailRowOf].
   const new({required this.label, required this.value});
 
   /// The changed target.
-  final NoticeText label;
+  final NoticeTextOf<L> label;
 
   /// The result for that target.
-  final NoticeText value;
+  final NoticeTextOf<L> value;
 }
 
 /// One message: what the top bar, a track's card or the readout says.
@@ -63,8 +66,8 @@ class NoticeDetailRow {
 /// a standing must-act message is dropped, and raising a must-act message
 /// takes the place of a passing one with its id.
 @immutable
-class Notice {
-  /// Creates a [Notice].
+class NoticeOf<L> {
+  /// Creates a [NoticeOf].
   const new({
     required this.id,
     required this.title,
@@ -87,24 +90,24 @@ class Notice {
   final NoticeTone tone;
 
   /// The message.
-  final NoticeText title;
+  final NoticeTextOf<L> title;
 
   /// A second part: the consequence or what to do.
-  final NoticeText? body;
+  final NoticeTextOf<L>? body;
 
   /// A track's message: the short cause over it.
-  final NoticeText? overline;
+  final NoticeTextOf<L>? overline;
 
   /// An icon in place of the tone's own.
   final NoticeIcon? icon;
 
   /// The one action.
-  final NoticeAction? action;
+  final NoticeActionOf<L>? action;
 
   /// A must-act message's way to put it off ("Not now"), beside [action].
   /// Only where the condition can wait (#1352's power-cycle prompt, the
   /// effects held off).
-  final NoticeAction? secondary;
+  final NoticeActionOf<L>? secondary;
 
   /// A one-time explanation, which stays the longest.
   final bool explains;
@@ -121,7 +124,7 @@ class Notice {
   ///
   /// The top bar and secondary readout still use [title] and [body] as a
   /// concise summary.
-  final List<NoticeDetailRow>? detailRows;
+  final List<NoticeDetailRowOf<L>>? detailRows;
 
   /// How long a brief confirmation waits, after its last change, before its
   /// countdown starts. Every other message starts at once.

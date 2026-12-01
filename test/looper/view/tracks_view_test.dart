@@ -174,6 +174,14 @@ void main() {
         .thenAnswer((_) => const Stream<int>.empty());
     when(() => repository.looperState)
         .thenAnswer((_) => const Stream<LooperState>.empty());
+    when(() => repository.rigReplaced).thenAnswer((_) => const Stream.empty());
+    when(() => repository.allLaneChains()).thenReturn(const {});
+    when(() => repository.allTrackChains()).thenReturn(const {});
+    when(() => repository.allTracksEffects).thenReturn(const []);
+    when(() => repository.outputEffects(any())).thenReturn(const []);
+    when(() => repository.mixSettingsSnapshot)
+        .thenReturn(MixSettingsSnapshot());
+    when(() => repository.masterGain).thenReturn(1);
     when(() => repository.mixSettingsFailures)
         .thenAnswer((_) => const Stream.empty());
     for (final stub in [

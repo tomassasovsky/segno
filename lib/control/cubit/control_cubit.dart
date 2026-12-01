@@ -14,7 +14,8 @@ import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/app/track_mute.dart';
 import 'package:segno/control/binding/binding_scope.dart';
 import 'package:segno/control/binding/control_action.dart';
-import 'package:segno/control/binding/control_availability.dart';
+import 'package:segno/control/binding/control_rig.dart';
+import 'package:segno/control/binding/control_rig_reader.dart';
 import 'package:segno/control/binding/control_value_resolver.dart';
 import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/control/binding/external_control_writer.dart';
@@ -52,7 +53,6 @@ import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:settings_repository/settings_repository.dart';
 
-part 'control_catalogue.dart';
 part 'control_foot_fade.dart';
 part 'control_foot_length.dart';
 part 'control_foot_mixer.dart';
@@ -326,6 +326,13 @@ class ControlCubit({
     _midiSession = _looper.sessionRevision;
     _midiCaptures = midiDevices?.sessions ?? const {};
     _looperSub = _looper.looperState.listen(_onLooperState);
+    // The input chains are not in a LooperState, and a session load replaces
+    // the rig without saying which inputs changed.
+    _rigSubs = [
+      _looper.monitorChanges.listen((_) => _refreshRig()),
+      _looper.monitorParamChanges.listen((_) => _refreshRig()),
+      _looper.rigReplaced.listen((_) => _refreshRig()),
+    ];
     _eventsSub = _pedal.events.listen(_handleEvent);
     _statusSub = _pedal.statusChanges.listen(_onLinkStatus);
     _perfStatusSub = _performance.captureStatus.listen(_onPerformanceStatus);
@@ -337,6 +344,7 @@ class ControlCubit({
     if (_tunerSettings.live != state.tunerPreferences) {
       emit(state.copyWith(tunerPreferences: _tunerSettings.live));
     }
+    _refreshRig();
   }
 
   final MidiDeviceRepository? _midiDevices = midiDevices;
@@ -1142,6 +1150,7 @@ class ControlCubit({
               case MasterGainTarget():
                 if (_looper.setMasterGain(entry.value).isOk) {
                   _masterGain = entry.value;
+                  _refreshRig();
                   applied = true;
                   landed.add(entry.key);
                   recordParameter(entry.key);
@@ -1287,6 +1296,7 @@ class ControlCubit({
   }
 
   late final StreamSubscription<LooperState> _looperSub;
+  late final List<StreamSubscription<void>> _rigSubs;
   late final StreamSubscription<PedalEvent> _eventsSub;
   late final StreamSubscription<PedalLinkStatus> _statusSub;
   late final StreamSubscription<PerformanceCaptureStatus> _perfStatusSub;
@@ -3148,6 +3158,7 @@ class ControlCubit({
     if (_looper.setMasterGain(value).isOk) {
       _masterGain = value;
       _onOrdinaryFxWrite(const MasterGainTarget(), value);
+      _refreshRig();
     }
     // Push a fresh frame so the pedal ring reflects the new gain (the volume
     // meter is driven by the frame value, not a local echo).
@@ -4637,7 +4648,16 @@ class ControlCubit({
     _reduce(looperState, wasParked: wasParked);
     _syncTuner();
     _pendingRestore.toList().forEach(_tryRestoreBinding);
+    _refreshRig();
     _pushProjected();
+  }
+
+  /// Re-reads [ControlState.rig] from the looper and publishes it when it
+  /// changed.
+  void _refreshRig() {
+    if (isClosed) return;
+    final rig = readControlRig(_looper);
+    if (rig != state.rig) super.emit(state.copyWith(rig: rig));
   }
 
   void _onLinkStatus(PedalLinkStatus status) {
@@ -4922,6 +4942,9 @@ class ControlCubit({
     _openFillTicker?.cancel();
     _openFillTicker = null;
     await _looperSub.cancel();
+    for (final sub in _rigSubs) {
+      await sub.cancel();
+    }
     await _eventsSub.cancel();
     await _statusSub.cancel();
     await _perfStatusSub.cancel();

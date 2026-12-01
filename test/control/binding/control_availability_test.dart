@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
-import 'package:mocktail/mocktail.dart';
 import 'package:segno/control/binding/control_availability.dart';
+import 'package:segno/control/binding/control_rig.dart';
 import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/control/binding/owned_value_control.dart';
 import 'package:segno/looper/model/click_mode.dart';
@@ -9,21 +9,15 @@ import 'package:segno/looper/model/record_length.dart';
 import 'package:segno/looper/model/record_start.dart';
 import 'package:segno/looper/model/record_timing.dart';
 
-class _Looper extends Mock implements LooperRepository;
-
 void main() {
-  late _Looper looper;
-  setUp(() => looper = _Looper());
-
   test('missing and temporarily locked click retain distinct meanings', () {
     const target = ClickModeValueTarget();
-    final missing = ControlAvailability(looper: looper);
+    const missing = ControlAvailability();
     expect(missing.resolves(target), isFalse);
     expect(missing.canAssign(target), isFalse);
     expect(missing.blockedBy(target), isNull);
-    final locked = ControlAvailability(
-      looper: looper,
-      owned: const OwnedValueSnapshots(
+    const locked = ControlAvailability(
+      owned: OwnedValueSnapshots(
         clickModeSnapshot: ClickModeSnapshot(
           mode: ClickMode.rec,
           captureLocked: true,
@@ -37,11 +31,10 @@ void main() {
 
   test('Count-in missing differs from a capture-locked confirmed Off', () {
     const target = CountInValueTarget();
-    final missing = ControlAvailability(looper: looper);
+    const missing = ControlAvailability();
     expect(missing.resolves(target), isFalse);
     expect(missing.blockedBy(target), isNull);
     final locked = ControlAvailability(
-      looper: looper,
       owned: OwnedValueSnapshots(
         recordStartSnapshot: RecordStartSnapshot(
           settings: RecordStartSettings(countInBars: 0, soundStart: true),
@@ -57,7 +50,6 @@ void main() {
 
   test('Multi length locks track override but keeps defaults assignable', () {
     final available = ControlAvailability(
-      looper: looper,
       owned: OwnedValueSnapshots(
         recordLengthSnapshot: RecordLengthSnapshot(
           defaultBars: 4,
@@ -79,7 +71,6 @@ void main() {
     'capture blocks length and timing without making saved targets missing',
     () {
       final available = ControlAvailability(
-        looper: looper,
         owned: OwnedValueSnapshots(
           recordLengthSnapshot: RecordLengthSnapshot(
             defaultBars: 4,
@@ -108,12 +99,15 @@ void main() {
   test(
     'removed effect and malformed saved key never retarget another slot',
     () {
-      when(() => looper.allTrackChains())
-          .thenReturn({0: const FxChainEnvelope()});
-      when(() => looper.trackEffects(0)).thenReturn([
-        BuiltInEffect(type: TrackEffectType.drive, slotId: 'new-slot'),
-      ]);
-      final available = ControlAvailability(looper: looper);
+      final available = ControlAvailability(
+        rig: ControlRig(
+          chains: {
+            const FxAddress(stage: FxStage.track): [
+              BuiltInEffect(type: TrackEffectType.drive, slotId: 'new-slot'),
+            ],
+          },
+        ),
+      );
       const old = FxParamTarget(
         address: FxAddress(stage: FxStage.track),
         slotId: 'old-slot',

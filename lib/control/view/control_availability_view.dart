@@ -38,8 +38,9 @@ ControlAvailability controlAvailability(
   } on ProviderNotFoundException {
     backing = null;
   }
-  return context.read<ControlCubit>().readAvailability(
-    OwnedValueSnapshots(
+  return ControlAvailability(
+    rig: context.read<ControlCubit>().state.rig,
+    owned: OwnedValueSnapshots(
       fadeDurations: fade.needsRecovery ? null : fade.live,
       clickVolume: tempo.state.confirmedClickVolume,
       clickModeSnapshot: tempo.state.clickModeSnapshot,
