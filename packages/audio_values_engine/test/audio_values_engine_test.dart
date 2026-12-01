@@ -74,7 +74,6 @@ void main() {
         rate: 48000,
         sourceRate: 44100,
         truncated: true,
-        cancelled: true,
       );
       expect(
         start.toRepo,
@@ -84,8 +83,18 @@ void main() {
           rate: 48000,
           sourceRate: 44100,
           truncated: true,
-          cancelled: true,
         ),
+      );
+    });
+
+    test('an audition start keeps cancelled apart from truncated', () {
+      const start = engine.AuditionStart(
+        result: engine.EngineResult.ok,
+        cancelled: true,
+      );
+      expect(
+        start.toRepo,
+        const AuditionStart(result: EngineResult.ok, cancelled: true),
       );
     });
 

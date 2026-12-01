@@ -59,7 +59,8 @@ import 'package:wifi_repository/wifi_repository.dart';
 /// Native flavors call this with no overrides and get the native audio engine.
 /// The mock flavor injects both repositories (sharing one mock engine) plus
 /// the [startConfig] to open straight into the looper; injecting one
-/// repository requires the other.
+/// repository requires the other. It also passes that engine's [volumeSpace]
+/// reading, which the Storage page and the console facts read.
 Future<void> runSegno(
   List<String> args, {
   LooperRepository? repository,
@@ -68,15 +69,17 @@ Future<void> runSegno(
   GuardRegistry? guards,
   BackingRepository? backingRepository,
   InstrumentRepository? instrumentRepository,
+  StorageVolume? Function(String path)? volumeSpace,
   EngineConfig? startConfig,
 }) async {
   assert(
     (repository == null) == (sessionRepository == null) &&
         (repository == null) == (performanceRepository == null) &&
         (repository == null) == (guards == null) &&
-        (repository == null) == (backingRepository == null),
-    'inject all four repositories and the guard table they share together, '
-    'or none',
+        (repository == null) == (backingRepository == null) &&
+        (repository == null) == (volumeSpace == null),
+    'inject all four repositories, the guard table they share and their '
+    "engine's volume reading together, or none",
   );
   WidgetsFlutterBinding.ensureInitialized();
   // The engine's vendored native code (Signalsmith Stretch, miniaudio, VST3,
@@ -136,6 +139,8 @@ Future<void> runSegno(
   final registry = guards ?? GuardRegistry();
   final BackingRepository backing;
   InstrumentRepository? instruments;
+  // The engine's volume reading, for the Storage page and the console facts.
+  final StorageVolume? Function(String path) volumes;
   if (repository == null ||
       sessionRepository == null ||
       performanceRepository == null ||
@@ -146,6 +151,7 @@ Future<void> runSegno(
     // core 3, and core 0 keeps the interrupts and the UI. Elsewhere the
     // callback runs every chain.
     if (appliance) engine.setFxWorkers(count: 2, cores: const [3, 1, 2]);
+    volumes = engineVolumeSpace(engine);
     // Instruments read the engine through the looper's poll (#1197).
     final engineSnapshots = StreamController<EngineSnapshot>.broadcast(
       sync: true,
@@ -182,6 +188,7 @@ Future<void> runSegno(
     performance = performanceRepository;
     backing = backingRepository;
     instruments = instrumentRepository;
+    volumes = volumeSpace!;
   }
 
   // One native MIDI capture per plugged-in device; null when no MIDI backend
@@ -248,13 +255,13 @@ Future<void> runSegno(
   // The same directory resolvers the session and performance repositories are
   // wired with, so the real client's disk accounting measures the app's own
   // data volume (`/data` on the appliance) by construction (#656).
-  // Capacity comes from the engine's statvfs through the performance
-  // repository, never from a `df` subprocess (#806); the client's type is the
-  // same record, so the reading passes straight through (#1177).
+  // Capacity comes from the engine's statvfs, never from a `df` subprocess
+  // (#806); the client's type is the same record, so the reading passes
+  // straight through (#1177).
   final consoleFacts = createConsoleFactsClient(
     sessionsRoot: defaultSessionsRoot,
     capturesRoot: defaultExportDirectory,
-    diskSpace: (path) async => performance.volumeSpace(path),
+    diskSpace: (path) async => volumes(path),
   );
   // Where a write may go (#1177): Internal and the USB volumes the image's
   // helper mounts and describes. Capacity is the same engine statvfs; the
@@ -263,8 +270,8 @@ Future<void> runSegno(
   // eject whichever registry the entrypoint passed (#1177).
   final storage = StorageRepository(
     client: createUsbStorageClient(),
-    exportsRoot: performance.exportsRoot,
-    volumeSpace: performance.volumeSpace,
+    exportsRoot: defaultExportDirectory,
+    volumeSpace: volumes,
     guards: registry,
     storageIo: const NativeStorageIo(),
   );

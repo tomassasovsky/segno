@@ -59,6 +59,7 @@ Future<void> main(List<String> args) async {
       engine: engine,
       snapshots: engineSnapshots.stream,
     ),
+    volumeSpace: engineVolumeSpace(engine),
     startConfig: mockStartConfig(engine),
   );
 }
