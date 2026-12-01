@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/l10n/l10n.dart';
@@ -35,7 +36,7 @@ void main() {
       rig = StorageRig();
       destination = RecordingDestinationCubit(
         repository: rig.repository,
-        sampleRate: () => 48000,
+        looper: _looperAt(() => 48000),
       );
       recorder = _MockRecorder();
       when(() => recorder.state).thenReturn(recording);
@@ -111,4 +112,14 @@ void main() {
       expect(find.byKey(const Key('save_to_connect_usb')), findsNothing);
     });
   });
+}
+
+class _MockLooper extends Mock implements LooperRepository;
+
+/// A looper whose engine runs at the rate [rate] reads.
+LooperRepository _looperAt(int Function() rate) {
+  final looper = _MockLooper();
+  when(() => looper.state)
+      .thenAnswer((_) => LooperState(status: EngineStatus(sampleRate: rate())));
+  return looper;
 }

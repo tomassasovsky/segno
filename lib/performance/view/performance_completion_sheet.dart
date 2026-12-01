@@ -11,7 +11,6 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/performance/cubit/performance_completion_cubit.dart';
 import 'package:segno/performance/cubit/performance_recorder_cubit.dart';
 import 'package:segno/theme/theme.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 /// Shows the capture dialog for the live [PerformanceRecorderCubit] (read
 /// from [context]) — the rendering face while the offline render runs, the
@@ -228,8 +227,6 @@ class _Face extends StatelessWidget {
     return '${d.inMinutes}:$s';
   }
 
-  Future<void> _reveal(String path) => launchUrl(Uri.directory(path));
-
   @override
   Widget build(BuildContext context) {
     final state = this.state;
@@ -341,7 +338,8 @@ class _Face extends StatelessWidget {
               ConsoleDialogButton(
                 key: const Key('perfCompletion_reveal'),
                 label: _revealLabel(l10n),
-                onPressed: () => unawaited(_reveal(path)),
+                onPressed: () =>
+                    context.read<PerformanceRecorderCubit>().revealTake(path),
               ),
               ConsoleDialogButton(
                 key: const Key('perfCompletion_rename'),

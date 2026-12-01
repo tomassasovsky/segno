@@ -333,7 +333,7 @@ class _AppState extends State<App> {
             id: owned.id,
             tone: NoticeTone.warning,
             title: owned.recovery,
-            action: _retryAction(owned.id, () => recovery.retryOwned(setting)),
+            action: retryAction(owned.id, () => recovery.retryOwned(setting)),
           ),
         );
       case OwnedRefused(:final setting, :final ready):
@@ -353,7 +353,7 @@ class _AppState extends State<App> {
             tone: stopped ? NoticeTone.critical : NoticeTone.warning,
             title: (l10n) => l10n.mixSettingsRecoveryTitle,
             body: stopped ? (l10n) => l10n.mixSettingsStoppedBody : null,
-            action: _retryAction(AppNoticeId.mixSettings, recovery.retryMix),
+            action: retryAction(AppNoticeId.mixSettings, recovery.retryMix),
           ),
         );
       case MixRefused(:final notSaved, :final recoveryRequired):
@@ -371,15 +371,6 @@ class _AppState extends State<App> {
         _notices.clear(AppNoticeId.mixSettings);
     }
   }
-
-  /// Retry on the must-act recovery [id]: [retry] runs it, and a recovery
-  /// the owner reports as over ends the message.
-  static NoticeAction _retryAction(String id, void Function() retry) =>
-      NoticeAction(
-        id: '${id}_${AppNoticeId.retry}',
-        label: (l10n) => l10n.powerRetry,
-        onPressed: retry,
-      );
 
   static ({String id, NoticeText recovery, NoticeText refused}) _ownedNotice(
     OwnedSetting key,
@@ -881,7 +872,7 @@ class _AppState extends State<App> {
           BlocProvider(
             create: (_) => RecordingDestinationCubit(
               repository: _storage,
-              sampleRate: () => widget.repository.state.status.sampleRate,
+              looper: widget.repository,
             ),
           ),
           BlocProvider(
@@ -938,8 +929,6 @@ class _AppView extends StatefulWidget {
 }
 
 class _AppViewState extends State<_AppView> {
-  /// The length and record timing owners' publications, which the readout's
-  /// Loop panel shows (#1654).
   bool _restoreNoticeScheduled = false;
 
   /// "Not now" on the power-cycle message holds until the next boot.
@@ -1104,11 +1093,6 @@ class _AppViewState extends State<_AppView> {
   void _syncWindow() => context.read<ReadoutDisplayCubit>().setEnabled(
     enabled: context.read<WaveformWindowCubit>().state.enabled,
   );
-
-  @override
-  void dispose() {
-    super.dispose();
-  }
 
   /// The pinned audio interface came back: a confirmation.
   ///

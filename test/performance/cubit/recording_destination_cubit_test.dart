@@ -1,4 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:looper_repository/looper_repository.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:segno/performance/cubit/recording_destination_cubit.dart';
 import 'package:storage_repository/storage_repository.dart';
 import 'package:usb_storage_client/usb_storage_client.dart';
@@ -26,7 +28,7 @@ void main() {
       await pumpEventQueue();
       cubit = RecordingDestinationCubit(
         repository: rig.repository,
-        sampleRate: () => rate,
+        looper: _looperAt(() => rate),
       );
       await pumpEventQueue();
       return cubit;
@@ -175,4 +177,14 @@ void main() {
       expect(cubit.state.destination, internal);
     });
   });
+}
+
+class _MockLooper extends Mock implements LooperRepository;
+
+/// A looper whose engine runs at the rate [rate] reads.
+LooperRepository _looperAt(int Function() rate) {
+  final looper = _MockLooper();
+  when(() => looper.state)
+      .thenAnswer((_) => LooperState(status: EngineStatus(sampleRate: rate())));
+  return looper;
 }

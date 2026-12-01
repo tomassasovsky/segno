@@ -67,8 +67,9 @@ class PerformanceRepository {
   /// trusts a take's files. The composition root supplies it. An empty id
   /// trusts only the checkpoint. [_log] receives one line for each
   /// finalize or salvage that does not finish, saying why (#1842), and for
-  /// each arm snapshot a start puts back (#1853).
-
+  /// each arm snapshot a start puts back (#1853). [_revealFolder] opens a
+  /// take's folder in the host's file manager; the composition root passes
+  /// the platform's, and without one [revealTake] does nothing.
   new({
     required this._engine,
     required this._exportsRoot,
@@ -81,6 +82,7 @@ class PerformanceRepository {
     this._reserveBytes,
     this._partBytes = RecordedPartWriter.defaultPartBytes,
     this._log,
+    this._revealFolder,
   });
 
   final AudioEngine _engine;
@@ -93,6 +95,13 @@ class PerformanceRepository {
   final int _partBytes;
   final String Function() _bootId;
   final void Function(String message)? _log;
+  final Future<void> Function(String path)? _revealFolder;
+
+  /// Opens the take folder at [path] in the host's file manager: Finder on
+  /// macOS, the desktop's file manager elsewhere.
+  Future<void> revealTake(String path) async {
+    await _revealFolder?.call(path);
+  }
 
   /// How long a take runs with nothing happening (no press, no transport
   /// change, no edit, no input above the playing level) before it stops on

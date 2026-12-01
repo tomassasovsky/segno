@@ -52,6 +52,7 @@ import 'package:touch_calibration_repository/system.dart';
 import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 import 'package:update_repository/system.dart';
 import 'package:update_repository/update_repository.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:wifi_repository/system.dart';
 import 'package:wifi_repository/wifi_repository.dart';
 
@@ -59,30 +60,19 @@ import 'package:wifi_repository/wifi_repository.dart';
 /// otherwise wires the repositories, auto-starts the engine (from the saved
 /// config or a first-run default), and runs the [App] straight on the looper.
 ///
-/// Native flavors call this with no overrides and get the native audio engine.
-/// The mock flavor injects both repositories (sharing one mock engine) plus
-/// the [startConfig] to open straight into the looper; injecting one
-/// repository requires the other. It also passes that engine's [volumeSpace]
-/// reading, which the Storage page and the console facts read.
+/// Native flavors call this with no overrides and get the native audio engine
+/// and decoder. The mock flavor passes its [engine] and [decoder], which every
+/// audio repository is wired over in their place, and the [startConfig] to
+/// open straight into the looper.
 Future<void> runSegno(
   List<String> args, {
-  LooperRepository? repository,
-  SessionRepository? sessionRepository,
-  PerformanceRepository? performanceRepository,
-  GuardRegistry? guards,
-  BackingRepository? backingRepository,
-  InstrumentRepository? instrumentRepository,
-  StorageVolume? Function(String path)? volumeSpace,
+  AudioEngine? engine,
+  AudioDecoder? decoder,
   EngineConfig? startConfig,
 }) async {
   assert(
-    (repository == null) == (sessionRepository == null) &&
-        (repository == null) == (performanceRepository == null) &&
-        (repository == null) == (guards == null) &&
-        (repository == null) == (backingRepository == null) &&
-        (repository == null) == (volumeSpace == null),
-    'inject all four repositories, the guard table they share and their '
-    "engine's volume reading together, or none",
+    (engine == null) == (decoder == null),
+    'inject the engine and its decoder together, or neither',
   );
   WidgetsFlutterBinding.ensureInitialized();
   // The engine's vendored native code (Signalsmith Stretch, miniaudio, VST3,
@@ -96,8 +86,6 @@ Future<void> runSegno(
   // FX workers' cores, the pedal link, the power key, screen captures) is
   // gated on it.
   final appliance = Platform.isLinux && File(kApplianceHelperPath).existsSync();
-  // segno-capture's SIGUSR1 on the console; nothing elsewhere (#1555).
-  final captureRequests = screenCaptureRequests(appliance: appliance);
 
   // On the appliance ivi-homescreen runs one engine per screen and names each
   // one's role in its Dart arguments (homescreen.toml). With no screen named
@@ -110,17 +98,7 @@ Future<void> runSegno(
     )..start();
     runReadoutScreen(
       readout: readout,
-      console: consoleServicesFor(
-        SegnoScreen.readout,
-        captureRequests: captureRequests,
-        saveCapture: saveScreenCapture,
-        openPowerKey: () => openPowerKeySource(
-          appliance: appliance,
-          warn: AppLog.warn,
-          error: AppLog.error,
-        ),
-        notify: () => systemdNotifyFromEnvironment(Platform.environment),
-      ),
+      console: consoleServicesFor(SegnoScreen.readout, appliance: appliance),
     );
     // Pings are answered from the first raster on: an answer then says the
     // 7" draws, which is what the boot health gate needs to know (#976).
@@ -148,68 +126,55 @@ Future<void> runSegno(
   unawaited(FxStompTextures.instance.load());
 
   // One engine instance, shared by the looper (which owns its lifecycle) and
-  // the session repository (which only reads/writes its loop PCM). This
-  // composition root builds the native engine; feature code reaches it only
-  // through the repositories.
-  final LooperRepository looper;
-  final SessionRepository session;
-  final PerformanceRepository performance;
+  // the other audio repositories. This composition root builds the native
+  // engine unless the mock flavor passed its own; feature code reaches it
+  // only through the repositories.
+  final audio = engine ?? NativeAudioEngine();
+  // Effects on more than one core (#1515): on the console two workers run
+  // the live inputs' chains on cores 1 and 2 beside the audio callback on
+  // core 3, and core 0 keeps the interrupts and the UI. Elsewhere the
+  // callback runs every chain.
+  if (appliance) audio.setFxWorkers(count: 2, cores: const [3, 1, 2]);
+  // The engine's volume reading, for the Storage page and the console facts.
+  final volumes = engineVolumeSpace(audio);
   // One guard table for the whole app (accepted behaviour 6.12): the
   // repositories and the runtime's owners all check it at their commits.
-  final registry = guards ?? GuardRegistry();
-  final BackingRepository backing;
-  InstrumentRepository? instruments;
-  // The engine's volume reading, for the Storage page and the console facts.
-  final StorageVolume? Function(String path) volumes;
-  if (repository == null ||
-      sessionRepository == null ||
-      performanceRepository == null ||
-      backingRepository == null) {
-    final engine = NativeAudioEngine();
-    // Effects on more than one core (#1515): on the console two workers run
-    // the live inputs' chains on cores 1 and 2 beside the audio callback on
-    // core 3, and core 0 keeps the interrupts and the UI. Elsewhere the
-    // callback runs every chain.
-    if (appliance) engine.setFxWorkers(count: 2, cores: const [3, 1, 2]);
-    volumes = engineVolumeSpace(engine);
-    // Instruments read the engine through the looper's poll (#1197).
-    final engineSnapshots = StreamController<EngineSnapshot>.broadcast(
-      sync: true,
-    );
-    looper = LooperRepository(engine: engine, engineSnapshots: engineSnapshots);
-    session = SessionRepository(
-      engine: engine,
-      sessionsRoot: defaultSessionsRoot,
-      guards: registry,
-      syncDirectory: syncSessionDirectory,
-    );
-    performance = PerformanceRepository(
-      engine: engine,
-      exportsRoot: defaultExportDirectory,
-      guards: registry,
-      reserveBytes: StorageRepository.internalReserveBytes,
-      log: AppLog.warn,
-      storageIo: NativeStorageIo.new,
-      bootId: readKernelBootId,
-    );
-    final decoder = NativeAudioDecoder();
-    backing = BackingRepository.forEngine(
-      engine,
-      decoder: decoder,
-      store: backingStoreFor(decoder),
-    );
-    instruments = InstrumentRepository(
-      engine: engine,
-      snapshots: engineSnapshots.stream,
-    );
-  } else {
-    looper = repository;
-    session = sessionRepository;
-    performance = performanceRepository;
-    backing = backingRepository;
-    instruments = instrumentRepository;
-    volumes = volumeSpace!;
-  }
+  final registry = GuardRegistry();
+  // Instruments read the engine through the looper's poll (#1197).
+  final engineSnapshots = StreamController<EngineSnapshot>.broadcast(
+    sync: true,
+  );
+  final looper = LooperRepository(
+    engine: audio,
+    engineSnapshots: engineSnapshots,
+  );
+  final session = SessionRepository(
+    engine: audio,
+    sessionsRoot: defaultSessionsRoot,
+    guards: registry,
+    syncDirectory: syncSessionDirectory,
+  );
+  final performance = PerformanceRepository(
+    engine: audio,
+    exportsRoot: defaultExportDirectory,
+    guards: registry,
+    reserveBytes: StorageRepository.internalReserveBytes,
+    log: AppLog.warn,
+    storageIo: NativeStorageIo.new,
+    bootId: readKernelBootId,
+    // The completion sheet's Show in Finder: the host's file manager.
+    revealFolder: (path) => launchUrl(Uri.directory(path)),
+  );
+  final backingDecoder = decoder ?? NativeAudioDecoder();
+  final backing = BackingRepository.forEngine(
+    audio,
+    decoder: backingDecoder,
+    store: backingStoreFor(backingDecoder),
+  );
+  final instruments = InstrumentRepository(
+    engine: audio,
+    snapshots: engineSnapshots.stream,
+  );
 
   // One native MIDI capture per plugged-in device; null when no MIDI backend
   // is available (e.g. the mock flavor), in which case the looper runs
@@ -341,17 +306,7 @@ Future<void> runSegno(
   // The console's services on the main screen: the rear power button, read
   // here only, and systemd's notifications (segno.service is Type=notify)
   // besides the captures.
-  final console = consoleServicesFor(
-    SegnoScreen.main,
-    captureRequests: captureRequests,
-    saveCapture: saveScreenCapture,
-    openPowerKey: () => openPowerKeySource(
-      appliance: appliance,
-      warn: AppLog.warn,
-      error: AppLog.error,
-    ),
-    notify: () => systemdNotifyFromEnvironment(Platform.environment),
-  );
+  final console = consoleServicesFor(SegnoScreen.main, appliance: appliance);
   await bootstrap(
     () => ScreenCapture(
       screen: SegnoScreen.main,
@@ -420,29 +375,42 @@ Future<void> runSegno(
   }
 }
 
-/// The console's services [screen] gets: both screens' captures, and for the
-/// main screen alone the rear power button, which [openPowerKey] opens, and
-/// systemd's notifier, which [notify] gives. The readout is a second engine
-/// in this process; the power button and the service's readiness are the
-/// main screen's.
+/// The console's services [screen] gets: both screens' captures, which
+/// segno-capture's SIGUSR1 requests on the [appliance] and nothing does
+/// elsewhere (#1555), and for the main screen alone the rear power button and
+/// systemd's notifier. The readout is a second engine in this process; the
+/// power button and the service's readiness are the main screen's.
+///
+/// [openPowerKey] and [notify] replace the real power key and notifier in
+/// tests.
 ConsoleServicesRepository consoleServicesFor(
   SegnoScreen screen, {
-  required Stream<void> captureRequests,
-  required SaveScreenCapture saveCapture,
-  required PowerKeySource? Function() openPowerKey,
-  required SystemdNotify? Function() notify,
-}) => switch (screen) {
-  SegnoScreen.readout => ConsoleServicesRepository(
-    captureRequests: captureRequests,
-    saveCapture: saveCapture,
-  ),
-  SegnoScreen.main => ConsoleServicesRepository(
-    captureRequests: captureRequests,
-    saveCapture: saveCapture,
-    powerKey: openPowerKey(),
-    notify: notify(),
-  ),
-};
+  required bool appliance,
+  @visibleForTesting PowerKeySource? Function()? openPowerKey,
+  @visibleForTesting SystemdNotify? Function()? notify,
+}) {
+  final captureRequests = screenCaptureRequests(appliance: appliance);
+  return switch (screen) {
+    SegnoScreen.readout => ConsoleServicesRepository(
+      captureRequests: captureRequests,
+      saveCapture: saveScreenCapture,
+    ),
+    SegnoScreen.main => ConsoleServicesRepository(
+      captureRequests: captureRequests,
+      saveCapture: saveScreenCapture,
+      powerKey: openPowerKey != null
+          ? openPowerKey()
+          : openPowerKeySource(
+              appliance: appliance,
+              warn: AppLog.warn,
+              error: AppLog.error,
+            ),
+      notify: notify != null
+          ? notify()
+          : systemdNotifyFromEnvironment(Platform.environment),
+    ),
+  };
+}
 
 /// This machine's CPU load: `/proc/stat` and `/proc/uptime` under [proc]
 /// where the kernel has them, [CpuLoadRepository.unsupported] where it does

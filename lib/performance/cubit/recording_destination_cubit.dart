@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
+import 'package:looper_repository/looper_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
 
 part 'recording_destination_state.dart';
@@ -15,9 +16,9 @@ part 'recording_destination_state.dart';
 /// take already recording on it is ended by the recorder's lease, not here.
 class RecordingDestinationCubit({
   required StorageRepository repository,
-  required final int Function() _sampleRate,
+  required final LooperRepository _looper,
 }) extends Cubit<RecordingDestinationState> {
-  /// Creates a [RecordingDestinationCubit]. [_sampleRate] reads the applied
+  /// Creates a [RecordingDestinationCubit]. [_looper] holds the applied
   /// engine rate the remaining-time estimate is made at.
   this : super(RecordingDestinationState(volumes: repository.current)) {
     _volumes = repository.volumes.listen(_onVolumes);
@@ -70,7 +71,8 @@ class RecordingDestinationCubit({
 
   /// The write rate a drive must have measured to be chosen; 0 while the
   /// engine has no rate (then any measured drive will do).
-  int get _requiredBytesPerSecond => _sampleRate() * bytesPerFrame * headroom;
+  int get _requiredBytesPerSecond =>
+      _looper.state.status.sampleRate * bytesPerFrame * headroom;
 
   /// Whether the drive [generation] can take a recording: mounted
   /// read-write, and its write probe has landed at or above the
@@ -125,7 +127,7 @@ class RecordingDestinationCubit({
   /// Re-reads how long a take fits on the chosen destination.
   Future<void> refresh() async {
     final destination = state.destination;
-    final bytesPerSecond = _sampleRate() * bytesPerFrame;
+    final bytesPerSecond = _looper.state.status.sampleRate * bytesPerFrame;
     final remaining = bytesPerSecond > 0
         ? await _repository.recordingTimeRemaining(destination, bytesPerSecond)
         : null;
