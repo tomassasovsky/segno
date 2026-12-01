@@ -556,28 +556,26 @@ void main() {
       // follows the apply.
       String loaded() =>
           runtime.session.state.outcome == SessionOutcome.loaded ? 'yes' : 'no';
-      // Subscribed after the control cubit, so each runs right after the
+      // Following after the control cubit, so each runs right after the
       // control's own follower, inside the session cubit's send.
-      final followers = [
-        sessions.controls.releases.listen((_) {
-          final restored = repository.bindingEnabled(allTracks) == false;
-          final rig = repository.sessionRevision == outgoing
-              ? 'outgoing'
-              : 'new';
-          events.add(
-            'release: restored $restored on the $rig rig, loaded ${loaded()}',
-          );
-        }),
-        sessions.controls.loadedBindings.listen((_) {
-          final applied = runtime.control.state.sessionBindings == remap;
-          events.add('bindings: applied $applied, loaded ${loaded()}');
-        }),
-      ];
-      addTearDown(() async {
-        for (final follower in followers) {
-          await follower.cancel();
-        }
-      });
+      addTearDown(
+        sessions.controls.follow(
+          release: () {
+            final restored = repository.bindingEnabled(allTracks) == false;
+            final rig = repository.sessionRevision == outgoing
+                ? 'outgoing'
+                : 'new';
+            events.add(
+              'release: restored $restored on the $rig rig, '
+              'loaded ${loaded()}',
+            );
+          },
+          loadedBindings: (_) {
+            final applied = runtime.control.state.sessionBindings == remap;
+            events.add('bindings: applied $applied, loaded ${loaded()}');
+          },
+        ),
+      );
 
       await runtime.session.open('Incoming');
 

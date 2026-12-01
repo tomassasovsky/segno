@@ -46,6 +46,7 @@ class _MockPerformanceRepository extends Mock implements PerformanceRepository;
 class _WriteThenThrowPersistence implements MixSettingsPersistence {
   String? durable = 'previous mix';
   bool refuseRestore = false;
+  bool failWrite = true;
   int restores = 0;
 
   @override
@@ -54,7 +55,9 @@ class _WriteThenThrowPersistence implements MixSettingsPersistence {
   @override
   Future<void> write(String device, MixSettingsSnapshot candidate) async {
     durable = 'incoming mix';
-    throw StateError('write reported failure after reaching disk');
+    if (failWrite) {
+      throw StateError('write reported failure after reaching disk');
+    }
   }
 
   @override
@@ -334,8 +337,8 @@ void main() {
         .thenAnswer((_) async => EngineResult.ok);
   });
 
-  SessionCubit build() => SessionCubit(
-    controls: SessionControls(),
+  SessionCubit build({SessionControls? controls}) => SessionCubit(
+    controls: controls ?? SessionControls(),
     log: silentLog,
     guards: GuardRegistry(),
     captureSettings: captureSettings,
@@ -3771,6 +3774,80 @@ void main() {
       },
     );
 
+    void stubOpenX() {
+      when(() => repository.bundlePathOf(any()))
+          .thenAnswer((_) async => '/b/X');
+      when(
+        () => repository.open(any(), liveSettings: any(named: 'liveSettings')),
+      ).thenAnswer(
+        _opened(
+          (_) async => (
+            session: const Session(
+              sampleRate: 48000,
+              channels: 1,
+              baseLengthFrames: 0,
+              tracks: [],
+              pedalBindings: '[{"button":"stop","target":"t"}]',
+            ),
+            heardStems: const <(int, int), List<Float32List>>{},
+            laneStems: <(int, int), List<Float32List>>{},
+          ),
+        ),
+      );
+      when(() => looper.applySession(any())).thenAnswer((_) async {});
+      when(repository.listSessions).thenAnswer((_) async => const []);
+    }
+
+    test(
+      'a release that throws rolls the mix back and applies nothing',
+      () async {
+        stubOpenX();
+        final persistence = _WriteThenThrowPersistence()..failWrite = false;
+        mixPersistence = persistence;
+        mixSettings = MixSettingsCoordinator(
+          log: silentLog,
+          repository: looper,
+          persistence: persistence,
+          device: () => looper.state.status.deviceName,
+        );
+        addTearDown(mixSettings.close);
+        captureSettings = buildCapture();
+        final cubit = build(
+          controls: _controls(release: () => throw StateError('release')),
+        );
+        addTearDown(cubit.close);
+
+        await cubit.open('X');
+
+        expect(cubit.state.status, SessionStatus.failure);
+        expect(cubit.state.errorMessage, contains('release'));
+        expect(persistence.restores, 1);
+        expect(persistence.durable, 'previous mix');
+        verifyNever(() => looper.applySession(any()));
+      },
+    );
+
+    test(
+      'a binding load that throws at boot takes the boot-failed path',
+      () async {
+        stubOpenX();
+        final cubit = build(
+          controls: _controls(bindings: (_) => throw StateError('bindings')),
+        );
+        addTearDown(cubit.close);
+
+        await cubit.open('X');
+
+        expect(cubit.state.status, SessionStatus.failure);
+        expect(cubit.state.error, SessionError.bootPersistence);
+        expect(cubit.state.bootRecoveryRequired, isTrue);
+        expect(cubit.state.errorMessage, contains('bindings'));
+        expect(cubit.state.outcome, isNot(SessionOutcome.loaded));
+        verify(() => looper.applySession(any())).called(1);
+        verify(looper.stopEngine).called(1);
+      },
+    );
+
     test('saves the remap IN FORCE, so a session can acquire one', () async {
       when(() => repository.bundlePathOf(any()))
           .thenAnswer((_) async => '/b/X');
@@ -3832,8 +3909,7 @@ SessionControls _controls({
   void Function(String encoded)? bindings,
   void Function()? release,
 }) {
-  final controls = SessionControls()..setBindingsInForce(inForce);
-  if (bindings != null) controls.loadedBindings.listen(bindings);
-  if (release != null) controls.releases.listen((_) => release());
-  return controls;
+  return SessionControls()
+    ..setBindingsInForce(inForce)
+    ..follow(loadedBindings: bindings ?? (_) {}, release: release ?? () {});
 }

@@ -38,20 +38,22 @@ final class RefreshSessionsCommand extends SessionCommand {
 ///
 /// - The encoded pedal bindings in force ([bindingsInForce]), which the
 ///   control layer keeps current and a session save captures.
-/// - A loaded session's own bindings ([loadedBindings]) and the release of
-///   every held momentary before a session transition ([releases]), which
-///   the session layer sends and the control layer follows.
+/// - A loaded session's own bindings ([loadBindings]) and the release of
+///   every held momentary before a session transition ([releaseHeld]),
+///   which the session layer sends and the control layer follows ([follow]).
 /// - The session commands a control sends ([commands]), which the session
 ///   layer follows.
 ///
-/// The bindings cross as their encoded string. Every stream is synchronous:
-/// a follower runs inside the send, so a load's bindings are applied before
-/// the session says it loaded, and a release happens before the session
-/// moves on. A send with no follower does nothing. A follower stops by
-/// cancelling its subscription.
+/// The bindings cross as their encoded string. A load's bindings and a
+/// release are direct calls into the followers: they run inside the send,
+/// so a load's bindings are applied before the session says it loaded, a
+/// release happens before the session moves on, and a follower's throw
+/// reaches the session, which rolls back or fails the boot on it. The
+/// commands are a synchronous stream: the session runs each one on its
+/// own, and the control does not wait on how it went. A send with no
+/// follower does nothing.
 class SessionControls {
-  final _loaded = StreamController<String>.broadcast(sync: true);
-  final _releases = StreamController<void>.broadcast(sync: true);
+  final _followers = <_Follower>[];
   final _commands = StreamController<SessionCommand>.broadcast(sync: true);
 
   String _bindingsInForce = '';
@@ -65,20 +67,33 @@ class SessionControls {
   // ignore: use_setters_to_change_properties
   void setBindingsInForce(String encoded) => _bindingsInForce = encoded;
 
-  /// Each loaded session's own encoded pedal bindings.
-  Stream<String> get loadedBindings => _loaded.stream;
-
-  /// Hands a loaded session's encoded pedal bindings to the controls.
-  void loadBindings(String encoded) {
-    _loaded.add(encoded);
+  /// Follows each loaded session's encoded pedal bindings with
+  /// [loadedBindings] and each release of held momentaries with [release].
+  /// The control layer follows from its constructor and calls the returned
+  /// function when it closes, which stops following.
+  void Function() follow({
+    required void Function(String encoded) loadedBindings,
+    required void Function() release,
+  }) {
+    final follower = _Follower(loadedBindings, release);
+    _followers.add(follower);
+    return () => _followers.remove(follower);
   }
 
-  /// Each request to restore every held momentary.
-  Stream<void> get releases => _releases.stream;
+  /// Hands a loaded session's encoded pedal bindings to the followers. A
+  /// follower's throw reaches the caller.
+  void loadBindings(String encoded) {
+    for (final follower in [..._followers]) {
+      follower.loadedBindings(encoded);
+    }
+  }
 
-  /// Asks the controls to restore every held momentary.
+  /// Asks the followers to restore every held momentary. A follower's throw
+  /// reaches the caller.
   void releaseHeld() {
-    _releases.add(null);
+    for (final follower in [..._followers]) {
+      follower.release();
+    }
   }
 
   /// The session commands the controls send.
@@ -88,4 +103,12 @@ class SessionControls {
   void command(SessionCommand command) {
     _commands.add(command);
   }
+}
+
+/// One follower of the loaded bindings and the releases.
+final class _Follower {
+  new(this.loadedBindings, this.release);
+
+  final void Function(String encoded) loadedBindings;
+  final void Function() release;
 }
