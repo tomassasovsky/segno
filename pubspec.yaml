@@ -52,10 +52,10 @@ dependencies:
   path_provider: ^2.1.6
   pedal_repository:
     path: packages/pedal_repository
-  readout_repository:
-    path: packages/readout_repository
   performance_repository:
     path: packages/performance_repository
+  readout_repository:
+    path: packages/readout_repository
   routing_graph:
     path: packages/routing_graph
   # The composition root constructs the native engine, decoder and storage
