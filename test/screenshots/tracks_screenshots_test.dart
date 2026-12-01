@@ -109,6 +109,10 @@ void main() {
   late TracksCubit tracks;
   late ControlCubit control;
   late LooperRepository repository;
+
+  /// Announces a whole new rig to the cubits that read it, as a session load
+  /// does.
+  late StreamController<void> rigReplaced;
   late SettingsRepository settings;
   late SessionCubit session;
   late SessionRepository sessionRepository;
@@ -172,7 +176,6 @@ void main() {
     when(() => repository.mixGeneration).thenReturn(0);
     when(() => repository.looperState)
         .thenAnswer((_) => const Stream<LooperState>.empty());
-    when(() => repository.rigReplaced).thenAnswer((_) => const Stream.empty());
     when(() => repository.allLaneChains()).thenReturn(const {});
     when(() => repository.allTrackChains()).thenReturn(const {});
     when(() => repository.allTracksEffects).thenReturn(const []);
@@ -198,7 +201,8 @@ void main() {
     when(() => repository.monitorEffects(any())).thenReturn(const []);
     when(() => repository.looperState)
         .thenAnswer((_) => const Stream<LooperState>.empty());
-    when(() => repository.rigReplaced).thenAnswer((_) => const Stream.empty());
+    rigReplaced = StreamController<void>.broadcast(sync: true);
+    when(() => repository.rigReplaced).thenAnswer((_) => rigReplaced.stream);
     when(() => repository.allLaneChains()).thenReturn(const {});
     when(() => repository.allTrackChains()).thenReturn(const {});
     when(() => repository.allTracksEffects).thenReturn(const []);
@@ -266,10 +270,12 @@ void main() {
   void levels(MeterLevels levels) =>
       when(() => repository.meters).thenReturn(levels);
 
+  /// Makes [state] and the chains stubbed so far the engine's truth.
   void seed(LooperState state) {
     when(() => bloc.state).thenReturn(state);
     when(() => repository.state).thenReturn(state);
     whenListen(bloc, const Stream<LooperState>.empty(), initialState: state);
+    rigReplaced.add(null);
   }
 
   Future<void> pump(WidgetTester tester, {Locale? locale}) async {
