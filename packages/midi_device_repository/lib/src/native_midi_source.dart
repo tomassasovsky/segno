@@ -1,7 +1,7 @@
 import 'dart:async';
 
-import 'package:midi_client/midi_client.dart';
 import 'package:midi_device_repository/src/midi_controller_source.dart';
+import 'package:segno_engine/segno_engine.dart' show MidiClient;
 
 /// The factory `MidiDeviceRepository` opens one native capture per device
 /// with, kept deliberately separate from audio bootstrap so the MIDI

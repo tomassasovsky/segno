@@ -1,5 +1,5 @@
-import 'package:midi_client/midi_client.dart';
-import 'package:test/test.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:midi_device_repository/midi_device_repository.dart';
 
 void main() {
   group('MidiDevice', () {

@@ -1,8 +1,8 @@
 import 'package:controller_source/controller_source.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:midi_client/midi_client.dart';
-import 'package:midi_client/testing.dart';
 import 'package:midi_device_repository/midi_device_repository.dart';
+import 'package:segno_engine/segno_engine.dart' show MidiClient, MidiInputPort;
+import 'package:segno_engine/testing.dart';
 
 /// MIDI status bytes (channel 0) used across the cases.
 const int _noteOn = 0x90;
@@ -15,7 +15,7 @@ void main() {
     late MidiControllerSource source;
 
     MidiControllerSource build({
-      List<MidiDevice> devices = const [],
+      List<MidiInputPort> devices = const [],
       int openResult = 0,
     }) {
       bindings = FakeMidiBindings(devices: devices, openResult: openResult);
@@ -212,9 +212,7 @@ void main() {
 
     group('device control', () {
       test('enumerate delegates to the client', () {
-        build(
-          devices: const [MidiDevice(id: 'uid-1', name: 'Pedal')],
-        );
+        build(devices: const [(id: 'uid-1', name: 'Pedal', isDefault: false)]);
         expect(source.enumerate(), const [
           MidiDevice(id: 'uid-1', name: 'Pedal'),
         ]);
@@ -277,20 +275,49 @@ void main() {
         expect(bindings.calls.where((c) => c == 'destroy').length, 1);
       });
 
-      test('a message after dispose emits nothing', () async {
+      test('a message queued before dispose is never delivered', () async {
         build();
         final received = <RawControllerInput>[];
-        // Subscribe before dispose; the stream then closes.
+        final sub = source.inputs.listen(received.add);
+
+        bindings.lastOpenedCallback!(_cc, 80, 127, 1);
+        await source.dispose();
+        await pumpEventQueue();
+
+        expect(received, isEmpty);
+        await sub.cancel();
+      });
+
+      test('a push after dispose is a safe no-op', () async {
+        build();
+        final received = <RawControllerInput>[];
         final sub = source.inputs.listen(received.add);
         await source.dispose();
 
-        // Pushing post-dispose must be a safe no-op (no add to a closed sink).
         source.pushForTest(_cc, 80, 127);
         await pumpEventQueue();
 
         expect(received, isEmpty);
         await sub.cancel();
       });
+
+      test('open after dispose throws', () async {
+        build();
+        await source.dispose();
+        expect(() => source.open('uid-1'), throwsStateError);
+      });
+    });
+
+    test('a failed open leaves no session and releases its callback', () {
+      build(openResult: 3);
+
+      expect(source.session, isNull);
+      // The source closes the client after the failed open, which releases
+      // the callback the open registered.
+      expect(bindings.calls.sublist(bindings.calls.lastIndexOf('open')), [
+        'open',
+        'close',
+      ]);
     });
   });
 }

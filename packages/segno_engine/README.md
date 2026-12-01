@@ -6,10 +6,9 @@ whole real-time signal path on the device callback thread, and publishes its
 state for Dart to read. In the layered architecture it is a data client:
 `looper_repository` owns the engine, and `session_repository`,
 `performance_repository`, `storage_repository`, `backing_repository` and
-`instrument_repository` use the same `AudioEngine` interface. `midi_client`
-declares its own `le_midi_*` calls against the same native library, and
-`test/midi_bindings_copy_test.dart` checks its `le_midi_info` and callback
-type against the generated bindings.
+`instrument_repository` use the same `AudioEngine` interface.
+`midi_device_repository` captures MIDI input through `MidiClient`, which wraps
+the library's `le_midi_*` calls.
 
 ## What the engine does
 

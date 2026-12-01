@@ -1,6 +1,6 @@
-import 'package:midi_client/midi_client.dart';
-import 'package:midi_client/testing.dart';
-import 'package:test/test.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:segno_engine/segno_engine.dart';
+import 'package:segno_engine/testing.dart';
 
 void _ignore(int status, int data1, int data2, int timestampMicros) {}
 
@@ -22,20 +22,28 @@ void main() {
     });
 
     group('enumerate', () {
-      test('projects native ports into MidiDevices', () {
-        final bindings = FakeMidiBindings(
-          devices: const [
-            MidiDevice(id: 'uid-1', name: 'Foot Controller', isDefault: true),
-            MidiDevice(id: 'uid-2', name: 'Keystep'),
-          ],
-        );
-        final client = MidiClient(bindings: bindings);
+      test('projects native ports into MidiInputPorts', () {
+        const ports = <MidiInputPort>[
+          (id: 'uid-1', name: 'Foot Controller', isDefault: true),
+          (id: 'uid-2', name: 'Keystep ♪', isDefault: false),
+        ];
+        final client = MidiClient(bindings: FakeMidiBindings(devices: ports));
         addTearDown(client.dispose);
 
-        expect(client.enumerate(), const [
-          MidiDevice(id: 'uid-1', name: 'Foot Controller', isDefault: true),
-          MidiDevice(id: 'uid-2', name: 'Keystep'),
-        ]);
+        expect(client.enumerate(), ports);
+      });
+
+      test('reads a name cut at the field without splitting a character', () {
+        // 254 one-byte characters, then a three-byte one: only 255 bytes fit
+        // before the NUL, so the whole note is dropped, not split.
+        final client = MidiClient(
+          bindings: FakeMidiBindings(
+            devices: [(id: 'uid', name: '${'a' * 254}♪', isDefault: false)],
+          ),
+        );
+        addTearDown(client.dispose);
+
+        expect(client.enumerate().single.name, 'a' * 254);
       });
 
       test('returns an empty list when there are no ports', () {
@@ -112,6 +120,40 @@ void main() {
         addTearDown(client.dispose);
 
         expect(client.open('missing', _ignore), 3);
+      });
+
+      test(
+        'after a failed open, a close still drops what was queued',
+        () async {
+          final bindings = FakeMidiBindings(openResult: 3);
+          final client = MidiClient(bindings: bindings);
+          addTearDown(client.dispose);
+          final received = <int>[];
+
+          expect(
+            client.open('busy', (_, data1, _, _) => received.add(data1)),
+            3,
+          );
+          bindings.lastOpenedCallback!(0x90, 60, 100, 1);
+          client.close();
+          await pumpEventQueue();
+
+          expect(received, isEmpty);
+        },
+      );
+
+      test('a dispose with the port open drops what was queued', () async {
+        final bindings = FakeMidiBindings();
+        final client = MidiClient(bindings: bindings);
+        final received = <int>[];
+
+        client.open('uid-1', (_, data1, _, _) => received.add(data1));
+        bindings.lastOpenedCallback!(0x90, 60, 100, 1);
+        client.dispose();
+        await pumpEventQueue();
+
+        expect(received, isEmpty);
+        expect(bindings.calls, ['create', 'open', 'destroy']);
       });
     });
 

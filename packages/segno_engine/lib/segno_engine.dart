@@ -111,6 +111,13 @@ export 'src/interface_inputs.dart'
         PhantomSwitchInfo;
 export 'src/lane_cache.dart' show LaneCacheState;
 export 'src/loopback_info.dart' show LoopbackInfo, LoopbackKind;
+export 'src/midi_client.dart'
+    show
+        MidiBindings,
+        MidiClient,
+        MidiException,
+        MidiInputPort,
+        openNativeMidiClient;
 export 'src/mix_settings.dart'
     show
         EngineMixSettings,

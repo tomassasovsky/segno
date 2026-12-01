@@ -2,7 +2,8 @@ import 'dart:async';
 
 import 'package:controller_source/controller_source.dart';
 import 'package:meta/meta.dart';
-import 'package:midi_client/midi_client.dart';
+import 'package:midi_device_repository/src/models/midi_device.dart';
+import 'package:segno_engine/segno_engine.dart' show MidiClient;
 
 /// Native musical MIDI capture of one device, owned and disposed by
 /// `MidiDeviceRepository`, which keeps one per plugged-in device.
@@ -11,7 +12,7 @@ import 'package:midi_client/midi_client.dart';
 /// halves of high-resolution controls. Each opened callback captures its own
 /// device lifetime, so queued callbacks from a closed port cannot be relabeled.
 ///
-/// This is the `ControllerSource` adapter. `midi_client` only captures ports.
+/// This is the `ControllerSource` adapter. `MidiClient` only captures ports.
 class MidiControllerSource implements ControllerSource {
   /// Creates native capture over [client]. The caller constructs the client.
   // The parameter stays `client`. An initializing formal would name it
@@ -36,7 +37,10 @@ class MidiControllerSource implements ControllerSource {
   Stream<MidiInputMessage> get messages => _messages.stream;
 
   /// Lists available host MIDI inputs.
-  List<MidiDevice> enumerate() => _client.enumerate();
+  List<MidiDevice> enumerate() => [
+    for (final port in _client.enumerate())
+      MidiDevice(id: port.id, name: port.name, isDefault: port.isDefault),
+  ];
 
   /// Opens a fresh lifetime, invalidating the previous callback synchronously.
   int open(String id) {
@@ -67,7 +71,8 @@ class MidiControllerSource implements ControllerSource {
     int data2,
     int timestampMicros,
   ) {
-    if (_disposed || _session != capture) return;
+    // A closed or disposed capture has no session, so its callback stops here.
+    if (_session != capture) return;
     final input = _parse(status, data1, data2);
     if (input == null) return;
     _inputs.add(input);

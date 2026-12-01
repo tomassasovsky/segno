@@ -1,8 +1,8 @@
 import 'package:meta/meta.dart';
 
-/// A MIDI input port discovered by `MidiClient.enumerate`.
+/// A MIDI input port, as the MIDI page lists it.
 ///
-/// The pure-Dart projection of the native `le_midi_info` struct. [id] is the
+/// The repository's projection of the engine's `MidiInputPort`. [id] is the
 /// per-OS stable token used to re-select the same device across replug (the
 /// CoreMIDI unique id on macOS, the port name on ALSA/WinMM); [name] is the
 /// human-readable label shown in the picker. Mirrors `AudioDevice` from

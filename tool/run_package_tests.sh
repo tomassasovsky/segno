@@ -67,8 +67,7 @@ audio_values          dart    100
 brightness_repository dart    100
 console_facts_client  dart    90
 local_storage_client  flutter 98
-midi_client           dart    97
-midi_device_repository flutter 92
+midi_device_repository flutter 95
 routing_graph         flutter 97
 segno_engine          flutter 76
 settings_repository   flutter 86
