@@ -118,35 +118,7 @@ final class _RigInputs extends Equatable {
   /// What a chain's entries are and whether each is on, without their
   /// settings: a controller sweeping a parameter changes none of it.
   static List<Object?> _shape(List<TrackEffect> entries) => [
-    for (final entry in entries)
-      switch (entry) {
-        BuiltInEffect() => [
-          entry.type,
-          entry.enabled,
-          entry.slotId,
-          entry.placement,
-          entry.channels,
-          entry.rack,
-          entry.module,
-          entry.presetId,
-          entry.variant,
-          entry.source,
-        ],
-        PluginEffect() => [
-          entry.ref,
-          entry.name,
-          entry.unavailable,
-          entry.unsupported,
-          entry.versionChanged,
-          entry.loading,
-          entry.enabled,
-          entry.slotId,
-          entry.placement,
-          entry.channels,
-          entry.rack,
-          entry.module,
-        ],
-      },
+    for (final entry in entries) entry.shape,
   ];
 }
 

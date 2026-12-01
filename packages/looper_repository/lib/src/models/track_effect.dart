@@ -597,6 +597,12 @@ sealed class TrackEffect extends Equatable {
   /// chose: a pedal this build cannot process becomes a passthrough entry, and
   /// without its own name it would be indistinguishable from every other one.
   String? get module;
+
+  /// Every field but the settings a controller sweeps: what the entry is,
+  /// where it sits and whether it is on. A parameter write leaves it equal,
+  /// so a reader of the rig's structure can skip that write. Equality is
+  /// this plus the settings, so a new field joins one or the other here.
+  List<Object?> get shape;
 }
 
 /// A built-in DSP effect: a [type] with its normalized [params].
@@ -728,9 +734,8 @@ class BuiltInEffect extends TrackEffect {
         );
 
   @override
-  List<Object?> get props => [
+  List<Object?> get shape => [
     type,
-    params,
     enabled,
     slotId,
     placement,
@@ -741,6 +746,9 @@ class BuiltInEffect extends TrackEffect {
     variant,
     source,
   ];
+
+  @override
+  List<Object?> get props => [...shape, params];
 }
 
 /// A hosted VST3/CLAP plugin in a chain entry, identified by its [ref]. Carries
@@ -877,12 +885,9 @@ class PluginEffect extends TrackEffect {
   );
 
   @override
-  List<Object?> get props => [
+  List<Object?> get shape => [
     ref,
-    paramValues,
-    params,
     name,
-    state,
     unavailable,
     unsupported,
     versionChanged,
@@ -894,6 +899,9 @@ class PluginEffect extends TrackEffect {
     rack,
     module,
   ];
+
+  @override
+  List<Object?> get props => [...shape, paramValues, params, state];
 }
 
 /// Maps an engine parameter unit to its domain mirror.
