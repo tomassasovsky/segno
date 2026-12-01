@@ -12,6 +12,7 @@ import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/application/owned_value_port.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
+import 'package:segno/app/session_control_link.dart';
 import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/external_feedback.dart';
@@ -138,10 +139,15 @@ class _Rig {
       controller: controller,
       midiDevices: midi,
       takeLocked: () => powerOffUp,
-      startNewLoop: () => newLoops++,
-      saveSession: () => saves++,
       freeSpaceBytes: (_) async => freeBytes,
       tunerSettings: TunerSettings(settings: settings),
+      sessions: SessionControlLink()
+        ..followSession(
+          newLoop: () => newLoops++,
+          save: () => saves++,
+          open: (_) {},
+          refresh: () {},
+        ),
     );
     link.hello();
   }

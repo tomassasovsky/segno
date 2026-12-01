@@ -267,6 +267,37 @@ void main() {
     await performance.disarm();
   });
 
+  test('a session captures the pedal bindings in force, and a loaded '
+      "session's own come back to the control", () async {
+    final binding = PedalBinding(
+      key: const PedalBindingKey(button: PedalButton.track1, bank: 0),
+      target: const FxChainTarget(FxAddress(stage: FxStage.track))
+          .canonicalString(),
+    );
+    await runtime.control.setGlobalBindings(
+      PedalBindingSet([binding]),
+      promote: true,
+    );
+    final inForce = runtime.control.state.bindings.encode();
+    expect(runtime.sessionControls.inForce, inForce);
+
+    await runtime.start();
+    final captured = verify(
+      () => sessions.fingerprint(
+        settings: any(named: 'settings'),
+        chains: any(named: 'chains'),
+        pedalBindings: captureAny(named: 'pedalBindings'),
+      ),
+    ).captured;
+    expect(captured.last, inForce);
+
+    final remap = PedalBindingSet([
+      binding.copyWith(behavior: BindingBehavior.momentary),
+    ]);
+    runtime.sessionControls.loadBindings(remap.encode());
+    expect(runtime.control.state.sessionBindings, remap);
+  });
+
   test('a control assigned Save session or New session reaches the session '
       'cubit: Save saves, New session starts a new session (#1910)', () async {
     await runtime.start();

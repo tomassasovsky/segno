@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -78,34 +76,36 @@ class _LoopModePageState extends State<LoopModePage> {
             LoopModePage._gateSignature(after),
         listener: (context, _) =>
             context.read<RecordOptionsCubit>().measureLooperModes(),
-        child: Row(
-          children: [
-            for (final (i, mode) in LooperMode.values.indexed) ...[
-              if (i > 0) const SizedBox(width: 24),
-              Expanded(
-                child: _ModeCard(
-                  key: Key('loop_mode_${mode.name}'),
-                  mode: mode,
-                  selected: mode == current,
-                  reason: _reason(
-                    l10n,
-                    mode,
-                    mode == current
-                        ? LooperModeGate.open
-                        : gates[mode] ?? LooperModeGate.open,
-                    primary,
-                  ),
-                  onTap: () => unawaited(
-                    requestLooperModeChange(
-                      context,
-                      current: current,
-                      next: mode,
+        child: LooperModeRequests(
+          child: Row(
+            children: [
+              for (final (i, mode) in LooperMode.values.indexed) ...[
+                if (i > 0) const SizedBox(width: 24),
+                Expanded(
+                  child: _ModeCard(
+                    key: Key('loop_mode_${mode.name}'),
+                    mode: mode,
+                    selected: mode == current,
+                    reason: _reason(
+                      l10n,
+                      mode,
+                      mode == current
+                          ? LooperModeGate.open
+                          : gates[mode] ?? LooperModeGate.open,
+                      primary,
                     ),
+                    onTap: () {
+                      if (mode != current) {
+                        context.read<RecordOptionsCubit>().requestLooperMode(
+                          mode,
+                        );
+                      }
+                    },
                   ),
                 ),
-              ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );

@@ -15,6 +15,7 @@ import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/application/owned_value_port.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
+import 'package:segno/app/session_control_link.dart';
 import 'package:segno/app/settings_mix_persistence.dart';
 import 'package:segno/audio_setup/cubit/monitor_cubit.dart';
 import 'package:segno/control/binding/control_rig_reader.dart';
@@ -213,8 +214,6 @@ class _Rig {
       midiClock: () => clock.elapsed,
       controller: controller,
       takeLocked: () => powerOffUp,
-      startNewLoop: () => newLoops++,
-      saveSession: () => saves++,
       fadeSettings: ownedFade,
       ownedValues: OwnedValuePort(
         looper: looper,
@@ -228,6 +227,13 @@ class _Rig {
         fade: ownedFade,
       ),
       tunerSettings: TunerSettings(settings: settings),
+      sessions: SessionControlLink()
+        ..followSession(
+          newLoop: () => newLoops++,
+          save: () => saves++,
+          open: (_) {},
+          refresh: () {},
+        ),
     );
     link.hello();
     unawaited(cubit.load());

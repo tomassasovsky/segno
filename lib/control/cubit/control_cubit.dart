@@ -11,6 +11,7 @@ import 'package:pedal_repository/pedal_repository.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
+import 'package:segno/app/session_control_link.dart';
 import 'package:segno/app/track_mute.dart';
 import 'package:segno/control/binding/binding_scope.dart';
 import 'package:segno/control/binding/control_action.dart';
@@ -70,12 +71,13 @@ typedef _ControlOrigins = ({
   Map<OwnedValueTarget, Object> owned,
 });
 
-/// The parts of a [LooperState] the rig is read from: each track's and
-/// lane's chain, the take state that moves a lane's chain provenance, the
-/// output and All tracks chains, and which tracks, lanes, inputs, pairs and
-/// buses there are, with the engine lifetime. Levels, pans and balances are
-/// not: the rig holds no values. The input chains are not in a LooperState;
-/// their own announces re-read the rig.
+/// The parts of a [LooperState] the rig is read from: the shape of each
+/// track's, lane's, output's and the All tracks chain ([_shape]), the take
+/// state that moves a lane's chain provenance, and which tracks, lanes,
+/// inputs, pairs and buses there are, with the engine lifetime. Levels, pans,
+/// balances and effect settings are not: the rig's readers name, place,
+/// resolve and power targets, and read no values. The input chains are not
+/// in a LooperState; their own announces re-read the rig.
 final class _RigInputs extends Equatable {
   new(LooperState state)
     : props = [
@@ -83,12 +85,19 @@ final class _RigInputs extends Equatable {
           [
             track.channel,
             track.state,
-            track.effects,
+            _shape(track.effects),
             track.chainEnabled,
-            for (final lane in track.lanes) [lane.effects, lane.chainEnabled],
+            for (final lane in track.lanes)
+              [_shape(lane.effects), lane.chainEnabled],
           ],
-        state.outputChains,
-        state.allTracksChain,
+        {
+          for (final MapEntry(:key, :value) in state.outputChains.entries)
+            key: [_shape(value.entries), value.chainEnabled],
+        },
+        [
+          _shape(state.allTracksChain.entries),
+          state.allTracksChain.chainEnabled,
+        ],
         state.outputBusCount,
         state.inputSetup.pairs.keys.toSet(),
         state.laneCounts,
@@ -99,6 +108,40 @@ final class _RigInputs extends Equatable {
 
   @override
   final List<Object?> props;
+
+  /// What a chain's entries are and whether each is on, without their
+  /// settings: a controller sweeping a parameter changes none of it.
+  static List<Object?> _shape(List<TrackEffect> entries) => [
+    for (final entry in entries)
+      switch (entry) {
+        BuiltInEffect() => [
+          entry.type,
+          entry.enabled,
+          entry.slotId,
+          entry.placement,
+          entry.channels,
+          entry.rack,
+          entry.module,
+          entry.presetId,
+          entry.variant,
+          entry.source,
+        ],
+        PluginEffect() => [
+          entry.ref,
+          entry.name,
+          entry.unavailable,
+          entry.unsupported,
+          entry.versionChanged,
+          entry.loading,
+          entry.enabled,
+          entry.slotId,
+          entry.placement,
+          entry.channels,
+          entry.rack,
+          entry.module,
+        ],
+      },
+  ];
 }
 
 final class _ExternalFeedbackBatch {
@@ -299,10 +342,7 @@ class ControlCubit({
   /// during Session transitions and disposal. The power-off route does not
   /// hold them: it blocks only takes, through [_takeLocked].
   final bool Function() _inputLocked = _neverLocked,
-  final void Function() _startNewLoop = _noSessionCommand,
-  final void Function() _saveSession = _noSessionCommand,
-  final void Function(String id) _openSession = _noSessionOpen,
-  final void Function() _refreshSessions = _noSessionCommand,
+  final SessionControlLink? _sessions,
   Future<int?> Function(String path)? freeSpaceBytes,
 }) extends Cubit<ControlState> {
   /// Creates a [ControlCubit] over the shared repositories.
@@ -337,12 +377,13 @@ class ControlCubit({
   /// values) during Session transitions and disposal only; the power-off
   /// route leaves them running until its flush suspends input.
   ///
-  /// [_startNewLoop] and [_saveSession] run the session commands a control
-  /// can be assigned (#1229, #1910), and [_openSession] and
-  /// [_refreshSessions] serve the Sessions face. They are injected because
-  /// the session belongs to `SessionCubit` and a cubit never calls a cubit;
-  /// each defaults to doing nothing. The session's own notices say how it
-  /// went, and the catalogue comes back through [setSessionCatalogue].
+  /// [_sessions] carries the session commands a control can be assigned
+  /// (#1229, #1910) and the Sessions face's Open and re-list to
+  /// `SessionCubit`, and brings back a loaded session's pedal bindings and
+  /// the release of held momentaries; this cubit keeps the bindings in force
+  /// published there for a session save. Without it, the session commands
+  /// do nothing. The session's own notices say how it went, and the
+  /// catalogue comes back through [setSessionCatalogue].
   this : super(const ControlState()) {
     _fxPersistence.onOrdinaryWrite = _onOrdinaryFxWrite;
     _mixSettings.onOrdinaryValues = _onOrdinaryMixValues;
@@ -357,11 +398,12 @@ class ControlCubit({
     _midiSession = _looper.sessionRevision;
     _midiCaptures = midiDevices?.sessions ?? const {};
     _looperSub = _looper.looperState.listen(_onLooperState);
-    // The input chains are not in a LooperState, and a session load replaces
-    // the rig without saying which inputs changed.
+    // The input chains are not in a LooperState: every structural write to
+    // one (the chain, its power, an entry's power, a relink) is announced,
+    // and a session load replaces the rig without saying which inputs
+    // changed. A parameter write changes nothing the rig's readers use.
     _rigSubs = [
       _looper.monitorChanges.listen((_) => _refreshRig()),
-      _looper.monitorParamChanges.listen((_) => _refreshRig()),
       _looper.rigReplaced.listen((_) => _refreshRig()),
     ];
     _eventsSub = _pedal.events.listen(_handleEvent);
@@ -376,6 +418,13 @@ class ControlCubit({
       emit(state.copyWith(tunerPreferences: _tunerSettings.live));
     }
     _refreshRig();
+    _sessions
+      ?..followControl(
+        bindings: (encoded) =>
+            applySessionBindings(PedalBindingSet.decode(encoded)),
+        release: releaseAllMomentary,
+      )
+      ..inForce = state.bindings.encode();
   }
 
   final MidiDeviceRepository? _midiDevices = midiDevices;
@@ -1308,12 +1357,6 @@ class ControlCubit({
   static PerformanceNames _noNames() => const PerformanceNames();
 
   static bool _neverLocked() => false;
-
-  /// The default session command: no session layer to reach.
-  static void _noSessionCommand() {}
-
-  /// The default session Open: no session layer to reach.
-  static void _noSessionOpen(String _) {}
 
   final LooperRepository _looper = looper;
 
@@ -3707,11 +3750,11 @@ class ControlCubit({
       // it is handed over, so the two never give two notices for one press.
       case ControlCommand.newLoop:
         if (_takeLocked()) return false;
-        _startNewLoop();
+        _sessions?.newLoop();
         return true;
       case ControlCommand.saveSession:
         if (_takeLocked()) return false;
-        _saveSession();
+        _sessions?.save();
         return true;
     }
   }
@@ -4687,15 +4730,29 @@ class ControlCubit({
     _pushProjected();
   }
 
-  /// Reads what [target] (an effect parameter, a Mixer control or the master
-  /// gain) holds now into [ControlState.valueReading], so a page can start a
-  /// new mapping where the control already is.
-  void readTargetValue(ControlValueTarget target) {
+  /// Adds [target] to an External button's [controls] with both its values
+  /// at what it holds now, so adding the mapping invents no sound change, or
+  /// points [replacing] at it instead, and hands the result to [onAdded].
+  /// Nothing happens when [target] holds no value now. An owned value is
+  /// read from [owned], the read models the page shows.
+  void addExternalParameter(
+    ExternalControls controls,
+    ControlValueTarget target, {
+    required OwnedValueSnapshots owned,
+    required void Function(ExternalControls next) onAdded,
+    ControlValueTarget? replacing,
+  }) {
     if (isClosed) return;
-    super.emit(
-      state.copyWith(
-        valueReading: (target: target, value: _live.value(target)),
-      ),
+    final now = target is OwnedValueTarget
+        ? owned.read(target)
+        : _live.value(target);
+    if (now == null) return;
+    onAdded(
+      replacing != null
+          ? controls.repointParameter(replacing, target)
+          : controls.withParameter(
+              ExternalParameter(target: target, active: now, inactive: now),
+            ),
     );
   }
 
@@ -4938,7 +4995,12 @@ class ControlCubit({
         // A press's logical state is in the setup too, and reaches nothing.
         !identical(external, this.state.pedalSetup.external) &&
             !external.sameConfigurationAs(this.state.pedalSetup.external);
+    final bindingsChanged =
+        !identical(state.globalBindings, this.state.globalBindings) ||
+        !identical(state.sessionBindings, this.state.sessionBindings);
     super.emit(state);
+    // A session save captures the bindings in force as they are now.
+    if (bindingsChanged) _sessions?.inForce = state.bindings.encode();
     // What the controls can turn on is what the effects budget reserves room
     // for (#1723), so the repository hears every change to it.
     if (reachChanged) _looper.setFxReach(fxReachOf(state));
@@ -4965,6 +5027,8 @@ class ControlCubit({
   Future<void> close() => _closeFuture ??= _close().then((_) => super.close());
 
   Future<void> _close() async {
+    // A closing cubit follows no more session loads or releases.
+    _sessions?.unfollowControl();
     // Never leave the detector armed, or an input muted, for a mode that is
     // gone.
     if (state.mode == InteractionMode.tuner) _leaveTuner();

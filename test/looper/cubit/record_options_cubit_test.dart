@@ -89,6 +89,55 @@ void main() {
       );
     });
 
+    group('a looper mode request', () {
+      late LooperModeGate gate;
+
+      setUp(() {
+        registerFallbackValue(LooperMode.multi);
+        gate = LooperModeGate.open;
+        when(() => owner.looperModeGate(any())).thenAnswer((_) => gate);
+        when(() => owner.setLooperMode(any())).thenAnswer(
+          (_) async => const RecordLengthOutcome(RecordLengthStatus.applied),
+        );
+      });
+
+      test('switches at once over a stopped rig', () {
+        cubit.requestLooperMode(LooperMode.free);
+        expect(cubit.state.modeRequest?.outcome, LooperModeOutcome.switched);
+        expect(cubit.state.modeRequest?.mode, LooperMode.free);
+        verify(() => owner.setLooperMode(LooperMode.free)).called(1);
+      });
+
+      test('over playing loops asks first, and switches once confirmed', () {
+        gate = LooperModeGate.playing;
+        cubit.requestLooperMode(LooperMode.free);
+        expect(cubit.state.modeRequest?.outcome, LooperModeOutcome.confirm);
+        verifyNever(() => owner.setLooperMode(any()));
+        cubit.requestLooperMode(LooperMode.free, confirmed: true);
+        expect(cubit.state.modeRequest?.outcome, LooperModeOutcome.switched);
+        verify(() => owner.setLooperMode(LooperMode.free)).called(1);
+      });
+
+      test('is refused by a capture, even once confirmed', () {
+        gate = LooperModeGate.capturing;
+        cubit.requestLooperMode(LooperMode.free, confirmed: true);
+        expect(cubit.state.modeRequest?.outcome, LooperModeOutcome.refused);
+        expect(cubit.state.modeRequest?.gate, LooperModeGate.capturing);
+        verifyNever(() => owner.setLooperMode(any()));
+      });
+
+      test('says each request apart, and nothing once closed', () async {
+        cubit.requestLooperMode(LooperMode.free);
+        final first = cubit.state.modeRequest!;
+        cubit.requestLooperMode(LooperMode.free);
+        expect(cubit.state.modeRequest, isNot(first));
+        await cubit.close();
+        cubit.requestLooperMode(LooperMode.band);
+        verify(() => owner.setLooperMode(LooperMode.free)).called(2);
+        verifyNever(() => owner.setLooperMode(LooperMode.band));
+      });
+    });
+
     blocTest<RecordOptionsCubit, RecordOptionsViewState>(
       'refused candidate remains distinct from the accepted length',
       build: () => cubit,
