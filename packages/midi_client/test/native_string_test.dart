@@ -3,6 +3,7 @@ import 'dart:ffi';
 
 import 'package:ffi/ffi.dart';
 import 'package:midi_client/midi_client.dart';
+import 'package:midi_client/src/midi_types.dart';
 import 'package:midi_client/src/native_string.dart';
 import 'package:midi_client/testing.dart';
 import 'package:test/test.dart';

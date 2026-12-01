@@ -1,8 +1,11 @@
 name: midi_client
 description: >-
   MIDI client for Segno: enumerates and opens the operating system's MIDI
-  input and output ports. The native calls are the engine library's MIDI
-  symbols, resolved through the same code asset, with no Flutter plugin.
+  input ports and delivers their messages to a Dart callback. The native calls
+  are the MIDI symbols of the segno_engine native library, bound to its code
+  asset `package:segno_engine/segno_engine`. This package does not depend on
+  segno_engine: the asset comes from the segno_engine package the app depends
+  on, so a program that uses NativeMidiBindings must depend on segno_engine.
 version: 0.1.0
 publish_to: none
 

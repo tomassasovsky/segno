@@ -36,29 +36,4 @@ class NativeMidiBindings implements MidiBindings {
 
   @override
   int le_midi_close(Pointer<le_midi> m) => native.le_midi_close(m);
-
-  @override
-  Pointer<le_midi_out> le_midi_out_create() => native.le_midi_out_create();
-
-  @override
-  void le_midi_out_destroy(Pointer<le_midi_out> m) =>
-      native.le_midi_out_destroy(m);
-
-  @override
-  int le_midi_out_enumerate(
-    Pointer<le_midi_info> out,
-    int max,
-    Pointer<Int32> count,
-  ) => native.le_midi_out_enumerate(out, max, count);
-
-  @override
-  int le_midi_out_open(Pointer<le_midi_out> m, Pointer<Char> id) =>
-      native.le_midi_out_open(m, id);
-
-  @override
-  int le_midi_out_close(Pointer<le_midi_out> m) => native.le_midi_out_close(m);
-
-  @override
-  int le_midi_out_send(Pointer<le_midi_out> m, Pointer<Uint8> data, int len) =>
-      native.le_midi_out_send(m, data, len);
 }

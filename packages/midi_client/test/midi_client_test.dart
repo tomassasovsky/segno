@@ -1,12 +1,8 @@
-import 'dart:ffi';
-
 import 'package:midi_client/midi_client.dart';
 import 'package:midi_client/testing.dart';
 import 'package:test/test.dart';
 
-/// A dummy native callback pointer; the fake records it but never invokes it.
-final le_midi_event_cb _dummyCb =
-    Pointer<NativeFunction<le_midi_event_cbFunction>>.fromAddress(0xABCD);
+void _ignore(int status, int data1, int data2, int timestampMicros) {}
 
 void main() {
   group('MidiClient', () {
@@ -50,17 +46,64 @@ void main() {
     });
 
     group('open', () {
-      test('passes the id and callback through and returns the code', () {
+      test('passes the id through and returns the code', () {
         final bindings = FakeMidiBindings();
         final client = MidiClient(bindings: bindings);
         addTearDown(client.dispose);
 
-        final result = client.open('uid-2', _dummyCb);
+        final result = client.open('uid-2', _ignore);
 
         expect(result, 0);
         expect(bindings.lastOpenedId, 'uid-2');
-        expect(bindings.lastOpenedCb, _dummyCb);
         expect(bindings.calls, ['create', 'open']);
+      });
+
+      test('delivers what the native callback receives', () async {
+        final bindings = FakeMidiBindings();
+        final client = MidiClient(bindings: bindings);
+        addTearDown(client.dispose);
+        final received = <List<int>>[];
+
+        client.open(
+          'uid-2',
+          (status, data1, data2, timestampMicros) =>
+              received.add([status, data1, data2, timestampMicros]),
+        );
+        bindings.lastOpenedCallback!(0x93, 60, 100, 4242);
+        await pumpEventQueue();
+
+        expect(received, [
+          [0x93, 60, 100, 4242],
+        ]);
+      });
+
+      test('drops messages queued before a close', () async {
+        final bindings = FakeMidiBindings();
+        final client = MidiClient(bindings: bindings);
+        addTearDown(client.dispose);
+        final received = <int>[];
+
+        client.open('uid-2', (status, data1, data2, _) => received.add(data1));
+        bindings.lastOpenedCallback!(0x90, 60, 100, 1);
+        client.close();
+        await pumpEventQueue();
+
+        expect(received, isEmpty);
+      });
+
+      test('a re-open drops what the previous port queued', () async {
+        final bindings = FakeMidiBindings();
+        final client = MidiClient(bindings: bindings);
+        addTearDown(client.dispose);
+        final received = <String>[];
+
+        client.open('uid-1', (_, data1, _, _) => received.add('uid-1 $data1'));
+        bindings.lastOpenedCallback!(0x90, 60, 100, 1);
+        client.open('uid-2', (_, data1, _, _) => received.add('uid-2 $data1'));
+        bindings.lastOpenedCallback!(0x90, 62, 100, 2);
+        await pumpEventQueue();
+
+        expect(received, ['uid-2 62']);
       });
 
       test('surfaces a non-zero failure code (e.g. device in use)', () {
@@ -68,7 +111,7 @@ void main() {
         final client = MidiClient(bindings: bindings);
         addTearDown(client.dispose);
 
-        expect(client.open('missing', _dummyCb), 3);
+        expect(client.open('missing', _ignore), 3);
       });
     });
 

@@ -25,8 +25,9 @@ class MidiException implements Exception {
 /// surface: the composition root passes the native bindings, and tests pass
 /// a fake.
 ///
-/// This is a low-level seam: callers pass a native `le_midi_event_cb` to [open]
-/// and are responsible for its lifetime.
+/// [open] takes a Dart callback and owns the native callable that carries the
+/// messages to it, from the open to the [close] or [dispose] that ends the
+/// capture.
 class MidiClient {
   /// Creates a [MidiClient], allocating the native MIDI handle.
   ///
@@ -45,6 +46,7 @@ class MidiClient {
 
   final MidiBindings _bindings;
   late final Pointer<le_midi> _handle;
+  NativeCallable<le_midi_event_cbFunction>? _callback;
   bool _disposed = false;
 
   void _checkAlive() {
@@ -80,27 +82,51 @@ class MidiClient {
     }
   }
 
-  /// Opens the input port whose id is [id], delivering messages to [cb].
+  /// Opens the input port whose id is [id], delivering each message to
+  /// [onMessage] on this isolate's event loop: `status` carries the message
+  /// type in its high nibble and the channel in its low nibble, `data1` and
+  /// `data2` are the two data bytes, and `timestampMicros` is the operating
+  /// system's monotonic capture time.
   ///
-  /// Re-opening switches the device (the previous port is closed first).
-  /// Returns the native result code: `0` (LE_OK) on success, non-zero on
-  /// failure (e.g. the port was not found or is in use).
-  int open(String id, le_midi_event_cb cb) {
+  /// Re-opening switches the device: the native side closes the previous
+  /// port first, and the previous callback is released. Returns the native
+  /// result code: `0` (LE_OK) on success, non-zero on failure (e.g. the port
+  /// was not found or is in use).
+  int open(
+    String id,
+    void Function(int status, int data1, int data2, int timestampMicros)
+    onMessage,
+  ) {
     _checkAlive();
+    final previous = _callback;
+    final callback = NativeCallable<le_midi_event_cbFunction>.listener(
+      onMessage,
+    );
+    _callback = callback;
     final idPtr = id.toNativeUtf8();
     try {
-      return _bindings.le_midi_open(_handle, idPtr.cast<Char>(), cb);
+      return _bindings.le_midi_open(
+        _handle,
+        idPtr.cast<Char>(),
+        callback.nativeFunction,
+      );
     } finally {
       calloc.free(idPtr);
+      previous?.close();
     }
   }
 
   /// Stops capture and closes the open port. Idempotent (a no-op when nothing
-  /// is open). After it returns the callback passed to [open] is guaranteed not
-  /// to be invoked again. Returns the native result code.
+  /// is open). After it returns the callback passed to [open] is not invoked
+  /// again, not even for messages already queued for this isolate. Returns
+  /// the native result code.
   int close() {
     _checkAlive();
-    return _bindings.le_midi_close(_handle);
+    final result = _bindings.le_midi_close(_handle);
+    // Native close joins the producer. Closing the listener closes its
+    // receive port, dropping callbacks already queued for Dart delivery.
+    _releaseCallback();
+    return result;
   }
 
   /// Closes any open port and frees the native handle. Idempotent.
@@ -108,6 +134,12 @@ class MidiClient {
     if (_disposed) return;
     _disposed = true;
     _bindings.le_midi_destroy(_handle);
+    _releaseCallback();
+  }
+
+  void _releaseCallback() {
+    _callback?.close();
+    _callback = null;
   }
 
   /// Whether [dispose] has been called.

@@ -25,7 +25,7 @@ typedef le_midi_event_cbFunction = ffi.Void Function(
   ffi.Uint64 ts_us,
 );
 
-/// A MIDI input or output port discovered by the enumerate calls.
+/// A MIDI input port discovered by `le_midi_enumerate`.
 ///
 /// `id` is a per-OS stable token for re-selecting the same device across
 /// replug: the CoreMIDI unique id on macOS, or the port name on ALSA and
@@ -44,6 +44,3 @@ final class le_midi_info extends ffi.Struct {
   @ffi.Int32()
   external int is_default;
 }
-
-/// Opaque MIDI output handle (one open output port at a time).
-final class le_midi_out extends ffi.Opaque;
