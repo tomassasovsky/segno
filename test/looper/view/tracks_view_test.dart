@@ -254,6 +254,7 @@ void main() {
         recordTiming: FakeRecordTimingControl(),
         fade: ownedFade,
       ),
+      tunerSettings: TunerSettings(settings: settings),
     );
     addTearDown(control.close);
     session = _MockSessionCubit();

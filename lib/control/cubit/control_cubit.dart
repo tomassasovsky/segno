@@ -289,7 +289,7 @@ class ControlCubit({
   required final FxChainPersistence _fxPersistence,
   required OwnedValueControl ownedValues,
   required FadeSettings fadeSettings,
-  TunerSettings? tunerSettings,
+  required final TunerSettings _tunerSettings,
   ControllerRepository? controller,
   MidiDeviceRepository? midiDevices,
   final Duration Function()? _midiClock,
@@ -1364,11 +1364,6 @@ class ControlCubit({
   );
   final FootPeelActions _footPeelActions = FootPeelActions(repository: looper);
 
-  // The tuner preferences, shared with the reading (`TunerCubit`) when the
-  // app supplies them; a cubit built without them owns a private copy.
-  final TunerSettings _tunerSettings =
-      tunerSettings ?? TunerSettings(settings: settings);
-  final bool _ownsTunerSettings = tunerSettings == null;
   late final FootTunerActions _footTunerActions = FootTunerActions(
     repository: _looper,
     settings: _tunerSettings,
@@ -1545,7 +1540,6 @@ class ControlCubit({
   Future<void> load() => _loadFuture ??= _restore();
 
   Future<void> _restore() async {
-    if (_ownsTunerSettings) await _tunerSettings.load();
     var fxStopNoticeShown = await _settings.loadFxStopChangeNoticeShown();
     _longPress = Duration(milliseconds: await _settings.loadPedalLongPressMs());
     final encodedBindings = await _settings.loadPedalBindings();
@@ -5001,7 +4995,6 @@ class ControlCubit({
     await _externalTail;
     await _ownedOrdinarySub.cancel();
     await _tunerSub.cancel();
-    if (_ownsTunerSettings) await _tunerSettings.close();
     await Future.wait(_bindingDecisions.values.toList());
     await _restoreWait;
     _heldRestore.clear();

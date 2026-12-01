@@ -20,6 +20,7 @@ import 'package:segno/control/binding/fx_assignments.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_fx.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
+import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
@@ -456,6 +457,7 @@ void main() {
           recordTiming: FakeRecordTimingControl(),
           fade: ownedFade,
         ),
+        tunerSettings: TunerSettings(settings: settings),
       );
       setEngine(_emptyTracks());
     });
@@ -2963,6 +2965,7 @@ void main() {
             recordTiming: FakeRecordTimingControl(),
             fade: ownedFade,
           ),
+          tunerSettings: TunerSettings(settings: settings),
         );
         addTearDown(locked.close);
         locked.recPlay();
@@ -2991,6 +2994,7 @@ void main() {
             recordTiming: FakeRecordTimingControl(),
             fade: ownedFade,
           ),
+          tunerSettings: TunerSettings(settings: settings),
         );
         addTearDown(locked.close);
         locked.trackPressed(2);
@@ -3019,6 +3023,7 @@ void main() {
             recordTiming: FakeRecordTimingControl(),
             fade: ownedFade,
           ),
+          tunerSettings: TunerSettings(settings: settings),
         );
         addTearDown(locked.close);
         locked.togglePerformanceRecord();
@@ -3053,6 +3058,7 @@ void main() {
             recordTiming: FakeRecordTimingControl(),
             fade: ownedFade,
           ),
+          tunerSettings: TunerSettings(settings: settings),
         );
         addTearDown(locked.close);
         setEngine(
@@ -4474,6 +4480,7 @@ void main() {
               recordTiming: FakeRecordTimingControl(),
               fade: ownedFade,
             ),
+            tunerSettings: TunerSettings(settings: settings),
           );
           addTearDown(armedCubit.close);
 
@@ -4529,6 +4536,7 @@ void main() {
             recordTiming: FakeRecordTimingControl(),
             fade: ownedFade,
           ),
+          tunerSettings: TunerSettings(settings: settings),
         );
         addTearDown(unarmedCubit.close);
 
@@ -4571,6 +4579,7 @@ void main() {
               recordTiming: FakeRecordTimingControl(),
               fade: ownedFade,
             ),
+            tunerSettings: TunerSettings(settings: settings),
           );
           addTearDown(armedCubit.close);
 
@@ -4721,6 +4730,7 @@ void main() {
             fade: fade,
           ),
           midiDevices: midi,
+          tunerSettings: TunerSettings(settings: settings),
         );
         try {
           await midiCubit.load();
@@ -4826,6 +4836,7 @@ void main() {
               recordTiming: FakeRecordTimingControl(),
               fade: ownedFade,
             ),
+            tunerSettings: TunerSettings(settings: settings),
           );
           addTearDown(wired.close);
 
@@ -6160,6 +6171,7 @@ void main() {
             recordTiming: FakeRecordTimingControl(),
             fade: ownedFade,
           ),
+          tunerSettings: TunerSettings(settings: settings),
         );
         addTearDown(reloaded.close);
         await reloaded.load();
@@ -6313,6 +6325,7 @@ void main() {
               recordTiming: FakeRecordTimingControl(),
               fade: ownedFade,
             ),
+            tunerSettings: TunerSettings(settings: settings),
           );
           addTearDown(idle.close);
           expect(idleLink.lastFrame, isNull, reason: 'nothing before load()');

@@ -33,6 +33,7 @@ import 'package:segno/notices/notices.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/theme/theme.dart';
+import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno/tuner/cubit/tuner_cubit.dart';
 import 'package:segno/tuner/pitch.dart';
 import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
@@ -233,6 +234,7 @@ void main() {
         recordTiming: FakeRecordTimingControl(),
         fade: fade,
       ),
+      tunerSettings: TunerSettings(settings: settings),
     );
     addTearDown(control.close);
     session = _MockSessionCubit();

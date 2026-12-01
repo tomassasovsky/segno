@@ -459,6 +459,7 @@ void main() {
         recordTiming: FakeRecordTimingControl(),
         fade: ownedFade,
       ),
+      tunerSettings: TunerSettings(settings: settings),
     );
     final midi = MidiSetupCubit(repository: devices);
     // The Loop settings providers. A mock bloc rather than a real one over

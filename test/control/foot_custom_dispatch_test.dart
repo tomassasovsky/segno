@@ -18,6 +18,7 @@ import 'package:segno/control/model/external_feedback.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/pedal/console_ctrl_source.dart';
+import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno_engine/segno_engine.dart'
     show NativeStorageIo, PerformanceRenderProgress, TrackSnapshot;
 import 'package:segno_engine/segno_engine.dart' as le;
@@ -141,6 +142,7 @@ class _Rig {
       startNewLoop: () => newLoops++,
       saveSession: () => saves++,
       freeSpaceBytes: (_) async => freeBytes,
+      tunerSettings: TunerSettings(settings: settings),
     );
     link.hello();
   }

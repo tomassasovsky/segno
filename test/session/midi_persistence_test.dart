@@ -25,6 +25,7 @@ import 'package:segno/pedal/console_ctrl_source.dart';
 import 'package:segno/session/application/session_settings_coordinator.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/session/session_mapping.dart';
+import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno_engine/segno_engine.dart'
     show NativeStorageIo, PumpedNativeEngine;
 import 'package:session_repository/session_repository.dart';
@@ -226,6 +227,7 @@ void main() {
             recordTiming: timing,
             fade: ownedFade,
           ),
+          tunerSettings: TunerSettings(settings: settings),
         );
         link.hello();
         await control.load();
