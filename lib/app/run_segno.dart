@@ -4,14 +4,16 @@ import 'dart:isolate';
 
 import 'package:backing_repository/backing_repository.dart';
 import 'package:brightness_repository/brightness_repository.dart';
+import 'package:brightness_repository/system.dart';
 import 'package:console_facts_repository/console_facts_repository.dart';
+import 'package:console_facts_repository/system.dart';
 import 'package:controller_repository/controller_repository.dart';
 import 'package:cpu_load_repository/cpu_load_repository.dart';
 import 'package:flutter/widgets.dart';
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:midi_device_repository/midi_device_repository.dart';
-import 'package:midi_device_repository/native.dart';
+import 'package:midi_device_repository/system.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:performance_repository/performance_repository.dart';
@@ -22,7 +24,6 @@ import 'package:segno/app/font_licenses.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/app/monitor_migration.dart';
 import 'package:segno/app/settings_mix_persistence.dart';
-import 'package:segno/app/shared_preferences_key_value_store.dart';
 import 'package:segno/app/vendored_licenses.dart';
 import 'package:segno/app/view/app.dart';
 import 'package:segno/appliance/boot_readiness.dart';
@@ -46,10 +47,14 @@ import 'package:segno_engine/segno_engine.dart'
         NativeStorageIo;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
+import 'package:settings_repository/system.dart';
 import 'package:spawn_process/spawn_process.dart';
 import 'package:storage_repository/storage_repository.dart';
+import 'package:storage_repository/system.dart';
+import 'package:touch_calibration_repository/system.dart';
 import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 import 'package:update_repository/update_repository.dart';
+import 'package:wifi_repository/system.dart';
 import 'package:wifi_repository/wifi_repository.dart';
 
 /// Shared entrypoint for every flavor: routes the secondary waveform window,
@@ -320,8 +325,8 @@ Future<void> runSegno(
         instrumentRepository: instruments,
         updates: updates,
         wifi: wifi,
-        brightness: brightness,
-        displayOutputs: displayOutputs,
+        brightness: BrightnessRepository(client: brightness),
+        displayOutputs: DisplayOutputsRepository(client: displayOutputs),
         touchCalibration: TouchCalibrationRepository(
           client: createTouchCalibrationClient(run: runProcess),
         ),

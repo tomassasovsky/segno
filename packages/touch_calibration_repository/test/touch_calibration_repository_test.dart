@@ -1,4 +1,5 @@
 import 'package:test/test.dart';
+import 'package:touch_calibration_client/touch_calibration_client.dart';
 import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 
 class _Client implements TouchCalibrationClient {

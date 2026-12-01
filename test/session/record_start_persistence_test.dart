@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:local_storage_client/testing.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:performance_repository/performance_repository.dart';
@@ -23,8 +24,6 @@ import 'package:segno_engine/segno_engine.dart'
 import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
-
-import '../helpers/fake_key_value_store.dart';
 
 class _RecordStartSaveStore extends FakeKeyValueStore {
   Completer<void>? pendingWrite;

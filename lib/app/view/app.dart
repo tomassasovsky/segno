@@ -117,12 +117,12 @@ class App extends StatefulWidget {
   /// Appliance WiFi repository (Control Center).
   final WifiRepository wifi;
 
-  /// Appliance brightness client (per-panel DDC/CI).
-  final BrightnessClient brightness;
+  /// Appliance brightness (per-panel DDC/CI).
+  final BrightnessRepository brightness;
 
   /// Which connector each window is shown on and whether a panel is plugged
   /// in.
-  final DisplayOutputs displayOutputs;
+  final DisplayOutputsRepository displayOutputs;
 
   /// Reads and sets each panel's touch calibration.
   final TouchCalibrationRepository touchCalibration;
@@ -620,12 +620,8 @@ class _AppState extends State<App> {
             create: (context) {
               final cubit = DisplayBrightnessCubit(
                 settings: context.read<SettingsRepository>(),
-                brightness: BrightnessRepository(
-                  client: context.read<BrightnessClient>(),
-                ),
-                outputs: DisplayOutputsRepository(
-                  client: context.read<DisplayOutputs>(),
-                ),
+                brightness: context.read<BrightnessRepository>(),
+                outputs: context.read<DisplayOutputsRepository>(),
               );
               unawaited(cubit.load());
               return cubit;

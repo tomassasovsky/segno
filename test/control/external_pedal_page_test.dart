@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:local_storage_client/testing.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
@@ -33,7 +34,7 @@ import 'package:settings_repository/settings_repository.dart';
 import '../helpers/fake_audio_engine.dart';
 import '../helpers/fake_click_mode_control.dart';
 import '../helpers/fake_click_volume_control.dart';
-import '../helpers/fake_key_value_store.dart';
+
 import '../helpers/fake_record_start_control.dart';
 import '../helpers/mock_click_tempo_settings.dart';
 import '../helpers/mock_decay_playback_settings.dart';

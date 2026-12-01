@@ -1,9 +1,9 @@
-/// Local key-value persistence for Segno.
+/// Local key-value persistence for Segno, backed by shared_preferences.
 ///
-/// `KeyValueStore` is the store a repository depends on. `FakeKeyValueStore`
-/// is the in-memory implementation. The shared_preferences implementation
-/// lives in the app and is constructed from `lib/app/run_segno.dart`.
+/// `KeyValueStore` is the store a repository depends on.
+/// `SharedPreferencesKeyValueStore` implements it; the composition root
+/// constructs it. Tests use `FakeKeyValueStore` from `testing.dart`.
 library;
 
-export 'src/fake_key_value_store.dart';
 export 'src/key_value_store.dart';
+export 'src/shared_preferences_key_value_store.dart';

@@ -62,8 +62,8 @@ class DisplayBrightnessState extends Equatable {
 /// channel).
 class DisplayBrightnessCubit({
   required final SettingsRepository _settings,
-  final BrightnessRepository _brightness = const BrightnessRepository(),
-  final DisplayOutputsRepository _outputs = const DisplayOutputsRepository(),
+  required final BrightnessRepository _brightness,
+  required final DisplayOutputsRepository _outputs,
 }) extends Cubit<DisplayBrightnessState> {
   /// Creates a [DisplayBrightnessCubit].
   this : super(const DisplayBrightnessState());

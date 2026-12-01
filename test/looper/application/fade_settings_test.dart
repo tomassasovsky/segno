@@ -2,13 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:local_storage_client/testing.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/model/owned_setting.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/fake_audio_engine.dart';
-import '../../helpers/fake_key_value_store.dart';
 
 class _Store extends FakeKeyValueStore {
   bool throwAfterWrite = false;

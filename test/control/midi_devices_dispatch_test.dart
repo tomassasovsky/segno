@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:controller_repository/controller_repository.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:local_storage_client/testing.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:midi_device_repository/midi_device_repository.dart';
 import 'package:midi_device_repository/testing.dart';
@@ -26,7 +27,7 @@ import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/fake_audio_engine.dart';
 import '../helpers/fake_click_mode_control.dart';
-import '../helpers/fake_key_value_store.dart';
+
 import '../helpers/fake_record_length_control.dart';
 import '../helpers/fake_record_start_control.dart';
 import '../helpers/fake_record_timing_control.dart';

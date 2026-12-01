@@ -1,8 +1,10 @@
+export 'package:local_storage_client/testing.dart';
+
 export 'fake_audio_engine.dart';
 export 'fake_click_mode_control.dart';
 export 'fake_click_volume_control.dart';
 export 'fake_decay_control.dart';
-export 'fake_key_value_store.dart';
+
 export 'fake_one_shot_control.dart';
 export 'fake_record_length_control.dart';
 export 'fake_record_start_control.dart';

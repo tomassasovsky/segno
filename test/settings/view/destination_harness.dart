@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:bloc_test/bloc_test.dart';
 import 'package:brightness_client/brightness_client.dart';
+import 'package:brightness_repository/brightness_repository.dart';
 import 'package:console_facts_client/console_facts_client.dart';
 import 'package:console_facts_repository/console_facts_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -35,6 +36,7 @@ import 'package:segno/visualizer/visualizer.dart';
 import 'package:settings_repository/settings_repository.dart';
 import 'package:touch_calibration_client/touch_calibration_client.dart';
 import 'package:touch_calibration_repository/touch_calibration_repository.dart';
+import 'package:wifi_client/wifi_client.dart';
 import 'package:wifi_repository/wifi_repository.dart';
 
 import '../../helpers/helpers.dart';
@@ -219,7 +221,11 @@ class DestinationHarness {
     whenListen(contrast, const Stream<bool>.empty(), initialState: false);
     refresh = MockRefreshRateCubit();
     whenListen(refresh, const Stream<int>.empty(), initialState: 60);
-    brightness = DisplayBrightnessCubit(settings: settings);
+    brightness = DisplayBrightnessCubit(
+      settings: settings,
+      brightness: const BrightnessRepository(),
+      outputs: const DisplayOutputsRepository(),
+    );
     idle = IdleDimCubit(settings: settings);
     final tracks = TracksCubit(settings: settings);
     final pedalRepository = PedalRepository(pedalLink ?? NoopPedalLink());

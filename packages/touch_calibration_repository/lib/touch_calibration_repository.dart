@@ -2,12 +2,7 @@
 library;
 
 export 'package:touch_calibration_client/touch_calibration_client.dart'
-    show
-        TouchCalibrationClient,
-        TouchMatrix,
-        TouchPoint,
-        TouchScreen,
-        createTouchCalibrationClient;
+    show TouchMatrix, TouchPoint, TouchScreen;
 
 export 'src/fit_touch_matrix.dart' show fitTouchMatrix;
 export 'src/touch_calibration_repository.dart';

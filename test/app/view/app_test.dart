@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:brightness_client/brightness_client.dart';
+import 'package:brightness_repository/brightness_repository.dart';
 import 'package:console_facts_client/console_facts_client.dart';
 import 'package:console_facts_repository/console_facts_repository.dart';
 import 'package:controller_repository/controller_repository.dart';
@@ -58,13 +59,18 @@ import 'package:touch_calibration_client/touch_calibration_client.dart';
 import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 import 'package:update_repository/update_repository.dart';
 import 'package:usb_storage_client/usb_storage_client.dart';
+import 'package:wifi_client/wifi_client.dart';
 import 'package:wifi_repository/wifi_repository.dart';
 
 import '../../helpers/helpers.dart';
 
 const _unsupportedWifi = WifiRepository(client: UnsupportedWifiClient());
-const _unsupportedBrightness = UnsupportedBrightnessClient();
-const _unknownDisplays = UnknownDisplayOutputs();
+const _unsupportedBrightness = BrightnessRepository(
+  client: UnsupportedBrightnessClient(),
+);
+const _unknownDisplays = DisplayOutputsRepository(
+  client: UnknownDisplayOutputs(),
+);
 const TouchCalibrationRepository _unsupportedTouch = TouchCalibrationRepository(
   client: UnsupportedTouchCalibrationClient(),
 );

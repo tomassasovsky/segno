@@ -1,4 +1,5 @@
 import 'package:test/test.dart';
+import 'package:wifi_client/wifi_client.dart';
 import 'package:wifi_repository/wifi_repository.dart';
 
 class _FakeClient implements WifiClient {

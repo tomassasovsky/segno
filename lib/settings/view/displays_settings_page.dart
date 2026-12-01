@@ -72,9 +72,7 @@ class _DisplaysSettingsPageState extends State<DisplaysSettingsPage> {
       providers: [
         BlocProvider(
           create: (context) => DisplayPresenceCubit(
-            outputs: DisplayOutputsRepository(
-              client: context.read<DisplayOutputs>(),
-            ),
+            outputs: context.read<DisplayOutputsRepository>(),
           )..watch(),
         ),
         BlocProvider(

@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:backing_repository/backing_repository.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:local_storage_client/testing.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
@@ -34,7 +35,6 @@ import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/backing_fixture.dart';
-import '../../helpers/fake_key_value_store.dart';
 
 class _MockSessionRepository extends Mock implements SessionRepository;
 

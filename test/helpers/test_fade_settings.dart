@@ -1,9 +1,9 @@
+import 'package:local_storage_client/testing.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import 'fake_audio_engine.dart';
-import 'fake_key_value_store.dart';
 
 /// A Fade duration owner over its own fake store. Unloaded by default, so
 /// Fade gestures refuse until a test calls `load()`. Without a [repository],

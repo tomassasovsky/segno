@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:bloc_test/bloc_test.dart';
+import 'package:brightness_client/brightness_client.dart';
 import 'package:brightness_repository/brightness_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:segno/appliance/cubit/display_brightness_cubit.dart';
@@ -238,6 +239,8 @@ void main() {
       'a save that fails still shows the new level, and says so',
       build: () => DisplayBrightnessCubit(
         settings: SettingsRepository(store: _RefusingStore()),
+        brightness: const BrightnessRepository(),
+        outputs: const DisplayOutputsRepository(),
       ),
       act: (cubit) => cubit.setBrightness(DisplayRole.main, 0.5),
       errors: () => [isA<StateError>()],

@@ -1,5 +1,5 @@
-import 'package:local_storage_client/local_storage_client.dart';
-import 'package:test/test.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:local_storage_client/testing.dart';
 
 void main() {
   test('stores each type and removes it', () async {

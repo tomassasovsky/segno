@@ -62,7 +62,6 @@ dependencies:
     path: packages/session_repository
   settings_repository:
     path: packages/settings_repository
-  shared_preferences: ^2.3.2
   # The composition root's posix_spawn runner, passed to the helper clients
   # and the update helper. `run_segno.dart` is its only importer in `lib/`.
   spawn_process:
@@ -108,7 +107,6 @@ dev_dependencies:
     sdk: flutter
   mocktail: ^1.0.5
   path: ^1.9.1
-  shared_preferences_platform_interface: ^2.4.0
   very_good_analysis: ^11.0.0
 
 flutter:

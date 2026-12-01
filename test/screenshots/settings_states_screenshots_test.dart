@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:bloc_test/bloc_test.dart';
 import 'package:brightness_client/brightness_client.dart';
+import 'package:brightness_repository/brightness_repository.dart';
 import 'package:console_facts_client/console_facts_client.dart';
 import 'package:console_facts_repository/console_facts_repository.dart';
 import 'package:flutter/foundation.dart';
@@ -48,6 +49,7 @@ import 'package:storage_repository/storage_repository.dart';
 import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 import 'package:update_repository/update_repository.dart';
 import 'package:usb_storage_client/usb_storage_client.dart';
+import 'package:wifi_client/wifi_client.dart';
 import 'package:wifi_repository/wifi_repository.dart';
 
 import '../helpers/helpers.dart';
@@ -610,7 +612,11 @@ void main() {
     addTearDown(() => unawaited(storage.close()));
     addTearDown(() => unawaited(storageRepository.dispose()));
     addTearDown(() => unawaited(pedal.close()));
-    final brightness = DisplayBrightnessCubit(settings: settings);
+    final brightness = DisplayBrightnessCubit(
+      settings: settings,
+      brightness: const BrightnessRepository(),
+      outputs: const DisplayOutputsRepository(),
+    );
     addTearDown(() => unawaited(brightness.close()));
     final idle = IdleDimCubit(settings: settings);
     addTearDown(() => unawaited(idle.close()));

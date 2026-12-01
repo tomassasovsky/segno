@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:controller_repository/controller_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:local_storage_client/testing.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:midi_device_repository/midi_device_repository.dart';
 import 'package:operation_guards/operation_guards.dart';
@@ -29,7 +30,6 @@ import 'package:storage_repository/storage_repository.dart';
 import 'package:update_repository/update_repository.dart';
 import 'package:usb_storage_client/usb_storage_client.dart';
 
-import '../../helpers/fake_key_value_store.dart';
 import '../../helpers/test_backing.dart';
 import '../../helpers/test_mix_settings.dart';
 
