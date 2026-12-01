@@ -5,12 +5,14 @@ import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fx_catalogue/fx_catalogue.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
+import 'package:segno/app/fx_catalogue_bundle.dart';
 import 'package:segno/common/console_surface.dart'
     show ConsoleBanner, ConsoleBannerTone;
 import 'package:segno/l10n/gen/app_localizations.dart';
@@ -211,6 +213,11 @@ void main() {
           RepositoryProvider<PedalRepository>.value(value: pedal),
           RepositoryProvider<LooperRepository>.value(value: looperRepository),
           RepositoryProvider<GuardRegistry>.value(value: GuardRegistry()),
+          RepositoryProvider<FxCatalogueRepository>.value(
+            value: FxCatalogueRepository(
+              source: AssetBundleFxCatalogueSource(assets ?? TestAssetBundle()),
+            ),
+          ),
           RepositoryProvider<StorageRepository>.value(
             value: volumes ?? NoDrive(),
           ),
