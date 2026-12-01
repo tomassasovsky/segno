@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -34,5 +36,15 @@ void main() {
       act: (cubit) => cubit.load(),
       expect: () => [false],
     );
+
+    test('an answer after close is dropped', () async {
+      final answer = Completer<bool>();
+      when(calibration.isSupported).thenAnswer((_) => answer.future);
+      final cubit = build()..load();
+      await cubit.close();
+      answer.complete(true);
+      await pumpEventQueue();
+      expect(cubit.state, isFalse);
+    });
   });
 }

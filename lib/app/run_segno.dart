@@ -18,7 +18,6 @@ import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/audio_bootstrap.dart';
-import 'package:segno/app/boot_id.dart';
 import 'package:segno/app/directory_sync.dart';
 import 'package:segno/app/font_licenses.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';

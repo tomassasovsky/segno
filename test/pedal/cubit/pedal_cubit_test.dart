@@ -42,37 +42,6 @@ void main() {
       await cubit.close();
     });
 
-    test('numbers encoder turns and presses as gestures', () async {
-      final cubit = PedalCubit(pedal: pedal);
-      link
-        ..hello()
-        ..turn(2)
-        ..turn(2)
-        ..pressEncoder(down: true)
-        ..pressEncoder(down: false);
-      await pumpEventQueue();
-      expect(cubit.state.encoder, const EncoderGesture(serial: 3));
-      await cubit.close();
-    });
-
-    test('a zero turn is no gesture', () async {
-      final cubit = PedalCubit(pedal: pedal);
-      final gestures = <EncoderGesture?>[];
-      final sub = cubit.stream.listen((state) => gestures.add(state.encoder));
-      link
-        ..hello()
-        ..turn(0)
-        ..turn(-1)
-        ..turn(-1);
-      await pumpEventQueue();
-      expect(gestures.whereType<EncoderGesture>(), const [
-        EncoderGesture(serial: 1, delta: -1),
-        EncoderGesture(serial: 2, delta: -1),
-      ]);
-      await sub.cancel();
-      await cubit.close();
-    });
-
     test('mirrors the canonical frame before and after subscription', () async {
       final before = PedalStateFrame.blank().copyWith(activeButtonMask: 1);
       pedal.pushState(before);

@@ -54,32 +54,7 @@ class PedalCubit({required PedalRepository pedal}) extends Cubit<PedalState> {
   }
 
   void _onEvent(PedalEvent event) {
-    if (_inactive) return;
-    switch (event) {
-      case EncoderDelta(:final delta) when delta != 0:
-        _onEncoder(delta);
-      case EncoderPressed():
-        _onEncoder(null);
-      case CtrlChanged():
-        _onCtrl(event);
-      case EncoderDelta() ||
-          ButtonPressed() ||
-          ButtonReleased() ||
-          EncoderReleased():
-        break;
-    }
-  }
-
-  void _onEncoder(int? delta) => emit(
-    state.copyWith(
-      encoder: EncoderGesture(
-        serial: (state.encoder?.serial ?? 0) + 1,
-        delta: delta,
-      ),
-    ),
-  );
-
-  void _onCtrl(CtrlChanged event) {
+    if (_inactive || event is! CtrlChanged) return;
     final ctrl = {...state.ctrl};
     if (event.kind == PedalCtrlKind.none) {
       ctrl.removeWhere((input, _) => input.jack == event.jack);

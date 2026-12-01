@@ -55,6 +55,7 @@ import 'package:segno/looper/cubit/looper_notices_cubit.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/model/owned_setting.dart';
 import 'package:segno/notices/notices.dart';
+import 'package:segno/pedal/cubit/encoder_cubit.dart';
 import 'package:segno/pedal/pedal.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:segno/session/session.dart';
@@ -449,6 +450,8 @@ class _AppState extends State<App> {
     }
   }
 
+  /// An Undo or Redo the recovery path refused: a warning when it happens,
+  /// telling the player what to change first.
   void _showRecoveryRefusal(RecoveryRefusal refusal) {
     if (!mounted) return;
     final pending = refusal.result == EngineResult.notReady;
@@ -822,6 +825,10 @@ class _AppState extends State<App> {
             create: (context) =>
                 PedalCubit(pedal: context.read<PedalRepository>()),
           ),
+          BlocProvider(
+            create: (context) =>
+                EncoderCubit(pedal: context.read<PedalRepository>()),
+          ),
           // The console LEDs' brightness (#1564), Manual or following the
           // light sensor. Eager: it sends the board its level from launch.
           BlocProvider(
@@ -904,8 +911,6 @@ class _AppState extends State<App> {
               timing: context.read<RecordTimingSettings>(),
               window: widget.waveformWindow,
               displayContext: _readoutDisplayContext(context),
-              dimmed: () =>
-                  context.mounted && context.read<IdleDimCubit>().state.dimmed,
             ),
           ),
           BlocProvider(
@@ -1103,10 +1108,9 @@ class _AppViewState extends State<_AppView> {
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
-  WaveformDisplayContext _displayContext() => _readoutDisplayContext(context);
-
-  void _updateDisplayContext() =>
-      context.read<ReadoutDisplayCubit>().updateContext(_displayContext());
+  void _updateDisplayContext() => context
+      .read<ReadoutDisplayCubit>()
+      .updateContext(_readoutDisplayContext(context));
 
   Future<void> _bootstrapWindow() async {
     await context.read<WaveformWindowCubit>().load();
@@ -1123,15 +1127,12 @@ class _AppViewState extends State<_AppView> {
   @override
   void dispose() {
     widget.waveformWindow.onWindowActivity = null;
-    widget.waveformWindow.onReadoutCommand = null;
     for (final subscription in _loopSettingsSubs) {
       unawaited(subscription.cancel());
     }
     super.dispose();
   }
 
-  /// An Undo or Redo the recovery path refused: a warning when it happens,
-  /// telling the player what to change first.
   /// The pinned audio interface came back: a confirmation.
   ///
   /// The loss itself is a must-act message (`StandingNotices`). A return
@@ -1637,7 +1638,7 @@ class _AppViewState extends State<_AppView> {
             _showWeakCharger(state.powerSupply);
           },
         ),
-        BlocListener<ReadoutDisplayCubit, int>(
+        BlocListener<ReadoutDisplayCubit, ReadoutDisplayState>(
           listener: (context, _) {
             context.read<WaveformWindowCubit>().reportOpenFailed();
             _showWaveformWindowFailed();

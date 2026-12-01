@@ -686,8 +686,10 @@ void main() {
                   wifi ?? const WifiRepository(client: UnsupportedWifiClient()),
             ),
             RepositoryProvider<LooperRepository>.value(value: rig.looper),
-            RepositoryProvider<DisplayOutputs>.value(
-              value: const UnknownDisplayOutputs(),
+            RepositoryProvider.value(
+              value: const DisplayOutputsRepository(
+                client: UnknownDisplayOutputs(),
+              ),
             ),
             // The console's panels take a calibration, so the Displays cards
             // offer Calibrate touch as they do on the console.

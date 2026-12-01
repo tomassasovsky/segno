@@ -250,7 +250,9 @@ class DestinationHarness {
       MultiRepositoryProvider(
         providers: [
           RepositoryProvider.value(value: WifiRepository(client: wifi)),
-          RepositoryProvider<DisplayOutputs>.value(value: outputs),
+          RepositoryProvider.value(
+            value: DisplayOutputsRepository(client: outputs),
+          ),
           RepositoryProvider.value(
             value: TouchCalibrationRepository(client: touch),
           ),

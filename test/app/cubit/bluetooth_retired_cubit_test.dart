@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bloc_test/bloc_test.dart';
 import 'package:console_facts_repository/console_facts_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -56,6 +58,17 @@ void main() {
       act: (cubit) => cubit.load(),
       expect: () => <BluetoothRetiredState>[],
     );
+
+    test('a load still reading when the cubit closes says nothing', () async {
+      final pairings = Completer<int>();
+      when(facts.retiredBluetoothPairings).thenAnswer((_) => pairings.future);
+      final cubit = build()..load();
+      await pumpEventQueue();
+      await cubit.close();
+      pairings.complete(2);
+      await pumpEventQueue();
+      expect(cubit.state, const BluetoothRetiredState());
+    });
 
     blocTest<BluetoothRetiredCubit, BluetoothRetiredState>(
       'markShown records the notice',

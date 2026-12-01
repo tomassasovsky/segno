@@ -2,6 +2,7 @@
 /// itself: what its disk holds, what the box is, and where it can export to.
 library;
 
+export 'src/boot_id.dart' show readKernelBootId;
 export 'src/console_facts_client.dart' show ConsoleFactsClient;
 export 'src/console_facts_reading.dart'
     show

@@ -5,7 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/common/encoder_intents.dart';
 import 'package:segno/control/control.dart';
-import 'package:segno/pedal/cubit/pedal_cubit.dart';
+import 'package:segno/pedal/cubit/encoder_cubit.dart';
 
 /// Routes the console encoder: the one owner of what a turn or a press means.
 ///
@@ -85,10 +85,11 @@ class _EncoderNavigationState extends State<EncoderNavigation> {
   }
 
   @override
-  Widget build(BuildContext context) => BlocListener<PedalCubit, PedalState>(
-    listenWhen: (previous, current) =>
-        current.encoder != null && previous.encoder != current.encoder,
-    listener: (context, state) => _onGesture(state.encoder!),
-    child: widget.child,
-  );
+  Widget build(BuildContext context) =>
+      BlocListener<EncoderCubit, EncoderGesture?>(
+        listener: (context, gesture) {
+          if (gesture != null) _onGesture(gesture);
+        },
+        child: widget.child,
+      );
 }

@@ -65,6 +65,31 @@ void main() {
       ],
     );
 
+    blocTest<LooperNoticesCubit, LooperNotice?>(
+      'numbers notices across every stream',
+      build: build,
+      act: (_) async {
+        recoveries.add(refusal);
+        await pumpEventQueue();
+        tracks[TrackNoticeKind.recordRefused]!.add(1);
+        await pumpEventQueue();
+        tracks[TrackNoticeKind.recordRefused]!.add(1);
+      },
+      expect: () => const [
+        RecoveryRefusedNotice(serial: 1, refusal: refusal),
+        TrackLooperNotice(
+          serial: 2,
+          kind: TrackNoticeKind.recordRefused,
+          channel: 1,
+        ),
+        TrackLooperNotice(
+          serial: 3,
+          kind: TrackNoticeKind.recordRefused,
+          channel: 1,
+        ),
+      ],
+    );
+
     for (final kind in TrackNoticeKind.values) {
       blocTest<LooperNoticesCubit, LooperNotice?>(
         'says ${kind.name} on its track',
