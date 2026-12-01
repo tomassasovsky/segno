@@ -218,10 +218,7 @@ class DestinationHarness {
     whenListen(contrast, const Stream<bool>.empty(), initialState: false);
     refresh = MockRefreshRateCubit();
     whenListen(refresh, const Stream<int>.empty(), initialState: 60);
-    brightness = DisplayBrightnessCubit(
-      settings: settings,
-      client: const UnsupportedBrightnessClient(),
-    );
+    brightness = DisplayBrightnessCubit(settings: settings);
     idle = IdleDimCubit(settings: settings);
     final tracks = TracksCubit(settings: settings);
     final pedalRepository = PedalRepository(pedalLink ?? NoopPedalLink());

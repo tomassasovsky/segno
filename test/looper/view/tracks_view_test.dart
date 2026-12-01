@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:bloc_test/bloc_test.dart';
-import 'package:brightness_client/brightness_client.dart';
 import 'package:cpu_load_repository/cpu_load_repository.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
@@ -305,10 +304,7 @@ void main() {
           child: MultiBlocProvider(
             providers: [
               BlocProvider<DisplayBrightnessCubit>(
-                create: (_) => DisplayBrightnessCubit(
-                  settings: settings,
-                  client: const UnsupportedBrightnessClient(),
-                ),
+                create: (_) => DisplayBrightnessCubit(settings: settings),
               ),
               BlocProvider<LooperBloc>.value(value: bloc),
               BlocProvider<TransportClockCubit>.value(value: transportClock),

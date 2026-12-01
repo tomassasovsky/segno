@@ -607,10 +607,7 @@ void main() {
     addTearDown(() => unawaited(storage.close()));
     addTearDown(() => unawaited(storageRepository.dispose()));
     addTearDown(() => unawaited(pedal.close()));
-    final brightness = DisplayBrightnessCubit(
-      settings: settings,
-      client: const UnsupportedBrightnessClient(),
-    );
+    final brightness = DisplayBrightnessCubit(settings: settings);
     addTearDown(() => unawaited(brightness.close()));
     final idle = IdleDimCubit(settings: settings);
     addTearDown(() => unawaited(idle.close()));
