@@ -137,8 +137,6 @@ Future<void> runSegno(
   if (runsFxWorkers(appliance: appliance, nativeEngine: engine == null)) {
     audio.setFxWorkers(count: 2, cores: const [3, 1, 2]);
   }
-  // The engine's volume reading, for the Storage page and the console facts.
-  final volumes = engineVolumeSpace(audio);
   // One guard table for the whole app (accepted behaviour 6.12): the
   // repositories and the runtime's owners all check it at their commits.
   final registry = GuardRegistry();
@@ -167,6 +165,8 @@ Future<void> runSegno(
     // The completion sheet's Show in Finder: the host's file manager.
     revealFolder: (path) => launchUrl(Uri.directory(path)),
   );
+  // The engine's volume reading, for the Storage page and the console facts.
+  final volumes = performance.volumeSpace;
   final backingDecoder = decoder ?? NativeAudioDecoder();
   final backing = BackingRepository.forEngine(
     audio,
