@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -125,6 +126,7 @@ void main() {
     final second = h.source('master-002.wav', 3000);
     final third = h.source('master-003.wav', 3000);
     var copies = 0;
+    final aborted = Completer<void>();
     repo = h.build(
       initial: [h.record(1)],
       copyBytes: (from, part, shouldAbort) async {
@@ -135,7 +137,10 @@ void main() {
           h.client.detach(1);
           await pumpEventQueue();
         }
-        if (shouldAbort()) throw const FileSystemException('aborted');
+        if (shouldAbort()) {
+          if (copies == 2) aborted.complete();
+          throw const FileSystemException('aborted');
+        }
         await part.writeAsBytes(bytes, flush: true);
       },
     );
@@ -155,9 +160,10 @@ void main() {
       ),
       throwsA(const StorageFailure.volumeLost(1)),
     );
-    // Let the body the lease left running reach its own failure.
+    // The body the lease left running reaches its own failure once the
+    // second copy has aborted.
+    await aborted.future;
     await pumpEventQueue();
-    await Future<void>.delayed(const Duration(milliseconds: 50));
 
     expect(copies, 2, reason: 'no copy starts on a drive that is gone');
     expect(hidden(), isEmpty);
