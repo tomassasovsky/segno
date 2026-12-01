@@ -6,7 +6,6 @@
 /// client factory.
 library;
 
-export 'package:spawn_process/spawn_process.dart'
-    show runProcess, startProcess;
+export 'package:spawn_process/spawn_process.dart' show runProcess, startProcess;
 export 'package:wifi_client/wifi_client.dart'
     show RunningHelper, createWifiClient;

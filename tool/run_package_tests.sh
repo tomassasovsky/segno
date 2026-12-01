@@ -74,7 +74,7 @@ segno_engine          flutter 76
 settings_repository   flutter 86
 wav_codec             dart    97
 wifi_client           dart    78
-wifi_repository       dart    64
+wifi_repository       dart    100
 "
 
 CPUS="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)"
