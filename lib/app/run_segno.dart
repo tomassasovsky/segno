@@ -47,7 +47,6 @@ import 'package:segno_engine/segno_engine.dart'
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 import 'package:settings_repository/system.dart';
-import 'package:spawn_process/spawn_process.dart';
 import 'package:storage_repository/storage_repository.dart';
 import 'package:storage_repository/system.dart';
 import 'package:touch_calibration_repository/system.dart';

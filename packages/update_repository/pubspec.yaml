@@ -15,6 +15,10 @@ dependencies:
     path: ../appliance_client
   meta: ^1.16.0
   pub_semver: ^2.2.0
+  # Only for system.dart, which hands the composition root its posix_spawn
+  # runners.
+  spawn_process:
+    path: ../spawn_process
 
 dev_dependencies:
   flutter_test:

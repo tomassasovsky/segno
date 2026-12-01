@@ -963,7 +963,7 @@ packages:
     source: hosted
     version: "1.10.2"
   spawn_process:
-    dependency: "direct main"
+    dependency: transitive
     description:
       path: "packages/spawn_process"
       relative: true
