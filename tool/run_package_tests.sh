@@ -34,6 +34,9 @@
 #     lower.
 #   screen_capture_client: the delete that finds its file already gone,
 #     which no test can time; 96.8%.
+#   power_key_client: the reader's by-path and name scan of /dev/input,
+#     which needs the console's node, and an isolate that fails to start;
+#     77.9% on macOS, where the tests point the reader at a file.
 #   systemd_notify_client: measured on macOS, where the socket tests skip
 #     (the notifier is Linux only) and only the factory's null branches
 #     run: 6.3%. Linux runs the rest.
@@ -72,6 +75,8 @@ operation_guards      flutter 100
 audio_values          dart    100
 audio_values_engine   flutter 100
 screen_capture_client dart    96
+power_key_client      dart    77
+console_services_repository dart 100
 systemd_notify_client dart    6
 brightness_repository dart    100
 console_facts_client  dart    90

@@ -22,7 +22,6 @@ import 'package:storage_repository/storage_repository.dart';
 /// passes.
 Future<void> main(List<String> args) async {
   final engine = MockAudioEngine();
-  final defaults = engine.defaultConfig;
   final guards = GuardRegistry();
   final decoder = MockAudioDecoder();
   final engineSnapshots = StreamController<EngineSnapshot>.broadcast(
@@ -59,13 +58,20 @@ Future<void> main(List<String> args) async {
       engine: engine,
       snapshots: engineSnapshots.stream,
     ),
-    startConfig: EngineConfig(
-      sampleRate: defaults.sampleRate,
-      bufferFrames: defaults.bufferFrames,
-      inputChannels: defaults.inputChannels,
-      outputChannels: defaults.outputChannels,
-      playbackDeviceId: defaults.playbackDeviceId,
-      captureDeviceId: defaults.captureDeviceId,
-    ),
+    startConfig: mockStartConfig(engine),
+  );
+}
+
+/// The config the mock flavor opens [engine] on: the mock's own defaults,
+/// one interface for playback and capture.
+EngineConfig mockStartConfig(MockAudioEngine engine) {
+  final defaults = engine.defaultConfig;
+  return EngineConfig(
+    sampleRate: defaults.sampleRate,
+    bufferFrames: defaults.bufferFrames,
+    inputChannels: defaults.inputChannels,
+    outputChannels: defaults.outputChannels,
+    playbackDeviceId: defaults.playbackDeviceId,
+    captureDeviceId: defaults.captureDeviceId,
   );
 }

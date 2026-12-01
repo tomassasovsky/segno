@@ -40,6 +40,45 @@ void main() {
     );
 
     blocTest<BluetoothRetiredCubit, BluetoothRetiredState>(
+      'a settings read that fails says nothing, and nothing escapes',
+      setUp: () =>
+          when(settings.loadBluetoothRetiredNoticeShown)
+              .thenAnswer((_) async => throw StateError('store gone')),
+      build: build,
+      act: (cubit) async {
+        cubit.load();
+        await pumpEventQueue();
+      },
+      expect: () => <BluetoothRetiredState>[],
+      verify: (cubit) {
+        expect(cubit.state, const BluetoothRetiredState());
+        verifyNever(facts.retiredBluetoothPairings);
+      },
+    );
+
+    blocTest<BluetoothRetiredCubit, BluetoothRetiredState>(
+      'a pairings count that fails says nothing, and nothing escapes',
+      setUp: () =>
+          when(facts.retiredBluetoothPairings)
+              .thenAnswer((_) async => throw StateError('no /data')),
+      build: build,
+      act: (cubit) async {
+        cubit.load();
+        await pumpEventQueue();
+      },
+      expect: () => <BluetoothRetiredState>[],
+    );
+
+    test('a record of the notice that fails does not escape', () async {
+      when(settings.saveBluetoothRetiredNoticeShown)
+          .thenAnswer((_) async => throw StateError('store gone'));
+      final cubit = build()..markShown();
+      await pumpEventQueue();
+      verify(settings.saveBluetoothRetiredNoticeShown).called(1);
+      await cubit.close();
+    });
+
+    blocTest<BluetoothRetiredCubit, BluetoothRetiredState>(
       'load stays quiet once the notice was shown',
       setUp: () =>
           when(settings.loadBluetoothRetiredNoticeShown)

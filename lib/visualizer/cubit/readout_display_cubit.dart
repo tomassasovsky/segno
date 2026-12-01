@@ -15,14 +15,18 @@ import 'package:segno/visualizer/readout_repository.dart';
 /// What the Track display reported that the shell says.
 class ReadoutDisplayState extends Equatable {
   /// Creates a [ReadoutDisplayState].
-  const new({this.openFailures = 0});
+  const new({this.openFailures = 0, this.touches = 0});
 
   /// How many times the Track display window failed to open. Each failure
   /// is a new state, so the shell says each one.
   final int openFailures;
 
+  /// How many times a player touched the readout. Each touch is a new
+  /// state, so the shell wakes an idle-dimmed console on each one.
+  final int touches;
+
   @override
-  List<Object?> get props => [openFailures];
+  List<Object?> get props => [openFailures, touches];
 }
 
 /// Runs the Track display: its window, the facts it draws, and the commands
@@ -42,8 +46,7 @@ class ReadoutDisplayCubit extends Cubit<ReadoutDisplayState> {
     required RecordTimingSettings timing,
     required ReadoutRepository readout,
     required WaveformDisplayContext displayContext,
-  }) : _readout = readout,
-       _context = displayContext,
+  }) : _context = displayContext,
        _display = WaveformDisplayController(
          repository: repository,
          window: readout,
@@ -59,20 +62,33 @@ class ReadoutDisplayCubit extends Cubit<ReadoutDisplayState> {
       onRefused: readout.showRefusal,
     );
     _commandSubscription = readout.commands.listen(_commands.handle);
+    _activitySubscription = readout.activity.listen(
+      (_) => emit(
+        ReadoutDisplayState(
+          openFailures: state.openFailures,
+          touches: state.touches + 1,
+        ),
+      ),
+    );
     _failures = _display.failures.listen(_onFailure);
   }
 
-  final ReadoutRepository _readout;
   final WaveformDisplayController _display;
   late final ReadoutCommands _commands;
   late final StreamSubscription<ReadoutCommand> _commandSubscription;
+  late final StreamSubscription<void> _activitySubscription;
   late final StreamSubscription<WaveformDisplayFailure> _failures;
   WaveformDisplayContext _context;
 
   void _onFailure(WaveformDisplayFailure failure) {
     switch (failure) {
       case WaveformDisplayFailure.openFailed:
-        emit(ReadoutDisplayState(openFailures: state.openFailures + 1));
+        emit(
+          ReadoutDisplayState(
+            openFailures: state.openFailures + 1,
+            touches: state.touches,
+          ),
+        );
     }
   }
 
@@ -92,14 +108,10 @@ class ReadoutDisplayCubit extends Cubit<ReadoutDisplayState> {
   /// A touch on the readout woke the dimmed console.
   void woke() => _commands.woke();
 
-  /// Each touch on the readout, for the shell to wake an idle-dimmed
-  /// console with. A stream, not state: nothing on screen rebuilds from it.
-  // ignore: prefer_void_public_cubit_methods
-  Stream<void> get activity => _readout.activity;
-
   @override
   Future<void> close() async {
     unawaited(_commandSubscription.cancel());
+    unawaited(_activitySubscription.cancel());
     await _failures.cancel();
     try {
       await _display.close();

@@ -142,7 +142,7 @@ void main() {
                 create: (_) => PowerInputsCubit(
                   storage: storage,
                   pedal: pedal,
-                  powerKey: keys.presses,
+                  console: testConsoleServices(powerKey: keys),
                 ),
               ),
               if (update != null)

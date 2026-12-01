@@ -37,6 +37,20 @@ void main() {
       expect: () => [false],
     );
 
+    blocTest<TouchCalibrationSupportCubit, bool>(
+      'a question that fails reads as not calibratable, and nothing escapes',
+      setUp: () =>
+          when(calibration.isSupported)
+              .thenAnswer((_) async => throw StateError('no helper')),
+      build: build,
+      act: (cubit) async {
+        cubit.load();
+        await pumpEventQueue();
+      },
+      expect: () => <bool>[],
+      verify: (cubit) => expect(cubit.state, isFalse),
+    );
+
     test('an answer after close is dropped', () async {
       final answer = Completer<bool>();
       when(calibration.isSupported).thenAnswer((_) => answer.future);

@@ -149,15 +149,21 @@ void main() {
       expect(cubit.isClosed, isTrue);
     });
 
-    test('reports each touch on the readout', () async {
-      final cubit = build();
-      final touches = <void>[];
-      final subscription = cubit.activity.listen(touches.add);
-      window.onWindowActivity!();
-      expect(touches, hasLength(1));
-      await subscription.cancel();
+    blocTest<ReadoutDisplayCubit, ReadoutDisplayState>(
+      'counts each touch on the readout, two in a row included',
+      build: build,
+      act: (_) => window
+        ..onWindowActivity!()
+        ..onWindowActivity!(),
+      expect: () => const [
+        ReadoutDisplayState(touches: 1),
+        ReadoutDisplayState(touches: 2),
+      ],
+    );
+
+    test('close stops counting touches', () async {
+      await build().close();
       expect(window.onWindowActivity, isNull);
-      await cubit.close();
     });
 
     blocTest<ReadoutDisplayCubit, ReadoutDisplayState>(

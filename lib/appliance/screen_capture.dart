@@ -1,32 +1,26 @@
-import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:console_services_repository/console_services_repository.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:segno/appliance/cubit/screen_capture_cubit.dart';
 import 'package:segno/logging/app_log.dart';
-import 'package:segno/visualizer/screen_link.dart';
+import 'package:segno/visualizer/segno_screen.dart';
 
-/// Writes [png] as [screen]'s capture taken at [at], and returns where it
-/// landed. The composition root passes the screen capture client's writer.
-typedef SaveScreenCapture = Future<String> Function({
-  required String screen,
-  required DateTime at,
-  required List<int> png,
-});
-
-/// Draws [child] inside a repaint boundary and, on each of [requests], saves
-/// what the boundary last painted as [screen]'s PNG through [save].
+/// Draws [child] inside a repaint boundary and, on each request for a
+/// capture that [repository] reports, renders what the boundary last painted
+/// as [screen]'s PNG and hands it to the [ScreenCaptureCubit] that writes it.
 ///
 /// The capture is the frame Flutter rendered through the engine's active
 /// renderer (Impeller or Skia), at the view's device pixel ratio, so it shows
 /// renderer faults such as missing glyphs. It is not the display's scanout.
-class ScreenCapture extends StatefulWidget {
+class ScreenCapture extends StatelessWidget {
   /// Creates a [ScreenCapture] around [child].
   const new({
     required this.screen,
-    required this.requests,
-    required this.save,
+    required this.repository,
     required this.child,
     super.key,
   });
@@ -34,52 +28,38 @@ class ScreenCapture extends StatefulWidget {
   /// The screen this engine draws, which names its captures.
   final SegnoScreen screen;
 
-  /// Each event asks for one capture.
-  final Stream<void> requests;
-
-  /// Writes each capture.
-  final SaveScreenCapture save;
+  /// The console's services, which ask for captures and write them.
+  final ConsoleServicesRepository repository;
 
   /// The screen's root widget.
   final Widget child;
 
   @override
-  State<ScreenCapture> createState() => _ScreenCaptureState();
+  Widget build(BuildContext context) => BlocProvider(
+    create: (_) => ScreenCaptureCubit(repository: repository, screen: screen),
+    child: ScreenCaptureBoundary(screen: screen, child: child),
+  );
 }
 
-class _ScreenCaptureState extends State<ScreenCapture> {
+/// The repaint boundary [ScreenCapture] renders from, under its
+/// [ScreenCaptureCubit].
+class ScreenCaptureBoundary extends StatefulWidget {
+  /// Creates a [ScreenCaptureBoundary] around [child].
+  const new({required this.screen, required this.child, super.key});
+
+  /// The screen this engine draws.
+  final SegnoScreen screen;
+
+  /// The screen's root widget.
+  final Widget child;
+
+  @override
+  State<ScreenCaptureBoundary> createState() => _ScreenCaptureBoundaryState();
+}
+
+class _ScreenCaptureBoundaryState extends State<ScreenCaptureBoundary> {
   final GlobalKey _boundary = GlobalKey();
-  StreamSubscription<void>? _requests;
   Future<void> _pending = Future<void>.value();
-
-  @override
-  void initState() {
-    super.initState();
-    _listen();
-  }
-
-  @override
-  void didUpdateWidget(ScreenCapture oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.requests != widget.requests) {
-      unawaited(_requests?.cancel());
-      _listen();
-    }
-  }
-
-  @override
-  void dispose() {
-    unawaited(_requests?.cancel());
-    super.dispose();
-  }
-
-  void _listen() {
-    // One capture at a time: the writer deletes the screen's leftover
-    // `.part` files, which must not include one still being written.
-    _requests = widget.requests.listen((_) {
-      _pending = _pending.then((_) => _capture());
-    });
-  }
 
   Future<void> _capture() async {
     if (!mounted) return;
@@ -89,7 +69,7 @@ class _ScreenCaptureState extends State<ScreenCapture> {
       AppLog.warn('capture: ${screen.name} has no painted screen to capture');
       return;
     }
-    final save = widget.save;
+    final captures = context.read<ScreenCaptureCubit>();
     final pixelRatio = View.of(context).devicePixelRatio;
     final at = DateTime.now();
     try {
@@ -101,12 +81,11 @@ class _ScreenCaptureState extends State<ScreenCapture> {
         image.dispose();
       }
       if (png == null) throw StateError('the PNG encoder returned nothing');
-      final path = await save(
-        screen: screen.name,
+      if (captures.isClosed) return;
+      captures.save(
         at: at,
         png: png.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes),
       );
-      AppLog.info('capture: ${screen.name} wrote $path');
     } on Object catch (error, stack) {
       AppLog.error(
         'capture: ${screen.name} failed',
@@ -118,5 +97,9 @@ class _ScreenCaptureState extends State<ScreenCapture> {
 
   @override
   Widget build(BuildContext context) =>
-      RepaintBoundary(key: _boundary, child: widget.child);
+      BlocListener<ScreenCaptureCubit, int>(
+        // One render at a time, in the order they were asked for.
+        listener: (context, _) => _pending = _pending.then((_) => _capture()),
+        child: RepaintBoundary(key: _boundary, child: widget.child),
+      );
 }

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:isolate';
 import 'dart:typed_data';
 
+import 'package:console_services_repository/console_services_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/appliance/screen_capture.dart';
 import 'package:segno/settings/touch_calibration/view/calibration_target.dart';
@@ -9,6 +10,7 @@ import 'package:segno/theme/theme.dart';
 import 'package:segno/visualizer/performance_readout.dart';
 import 'package:segno/visualizer/readout_command.dart';
 import 'package:segno/visualizer/screen_link.dart';
+import 'package:segno/visualizer/segno_screen.dart';
 import 'package:segno/visualizer/waveform_window.dart';
 
 /// Entrypoint for the readout, which ivi-homescreen runs as its own engine on
@@ -18,11 +20,9 @@ import 'package:segno/visualizer/waveform_window.dart';
 /// sends over the screen link, and reports a touch on it back as activity, or
 /// as a calibration tap while the main screen is calibrating its touch.
 ///
-/// [captureRequests] each ask for a capture of the readout, which
-/// [saveCapture] writes.
+/// [console] asks for captures of the readout and writes them.
 Future<void> runReadoutScreen({
-  required Stream<void> captureRequests,
-  required SaveScreenCapture saveCapture,
+  required ConsoleServicesRepository console,
   PortDirectory directory = const IsolateNameServerDirectory(),
 }) async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -30,8 +30,7 @@ Future<void> runReadoutScreen({
   runApp(
     ScreenCapture(
       screen: SegnoScreen.readout,
-      requests: captureRequests,
-      save: saveCapture,
+      repository: console,
       child: ReadoutScreen(link: link),
     ),
   );

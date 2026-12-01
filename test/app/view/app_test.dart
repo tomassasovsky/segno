@@ -21,6 +21,7 @@ import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:pedal_repository/testing.dart';
 import 'package:performance_repository/performance_repository.dart';
+import 'package:power_key_client/power_key_client.dart';
 import 'package:segno/app/app.dart';
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
@@ -29,7 +30,6 @@ import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/appliance/cubit/idle_dim_cubit.dart';
 import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
 import 'package:segno/appliance/power_off/power_gate.dart';
-import 'package:segno/appliance/power_off/power_key_source.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/audio_setup/view/device_page.dart';
 import 'package:segno/control/control.dart';
@@ -882,7 +882,7 @@ void main() {
           sessionRepository: sessionRepository,
           performanceRepository: performanceRepository,
           backingRepository: testBackingRepository(),
-          powerKeySource: powerKeySource,
+          console: testConsoleServices(powerKey: powerKeySource),
         ),
       );
       watchNotices(tester);
@@ -900,6 +900,7 @@ void main() {
       );
       await tester.pumpWidget(
         App(
+          console: testConsoleServices(),
           guards: clients.guards,
           storage: clients.storage,
           pedalRepository: clients.pedal,
@@ -1003,6 +1004,7 @@ void main() {
         final clients = _passedClients(performance, own: addTearDown);
         await tester.pumpWidget(
           App(
+            console: testConsoleServices(),
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -3791,6 +3793,7 @@ void main() {
         );
         await tester.pumpWidget(
           App(
+            console: testConsoleServices(),
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -3999,6 +4002,7 @@ void main() {
       addTearDown(() => unawaited(secondClients.pedal.dispose()));
       var selected = firstClients;
       App buildApp() => App(
+        console: testConsoleServices(),
         guards: selected.guards,
         storage: selected.storage,
         pedalRepository: selected.pedal,
@@ -4059,6 +4063,7 @@ void main() {
         );
         await tester.pumpWidget(
           App(
+            console: testConsoleServices(),
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -4108,6 +4113,7 @@ void main() {
       final clients = _passedClients(performanceRepository, own: addTearDown);
       await tester.pumpWidget(
         App(
+          console: testConsoleServices(),
           guards: clients.guards,
           storage: clients.storage,
           pedalRepository: clients.pedal,
@@ -4434,6 +4440,7 @@ void main() {
         final clients = _passedClients(performanceRepository, own: addTearDown);
         await tester.pumpWidget(
           App(
+            console: testConsoleServices(),
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -4545,6 +4552,7 @@ void main() {
         final clients = _passedClients(performanceRepository, own: addTearDown);
         await tester.pumpWidget(
           App(
+            console: testConsoleServices(),
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -4691,6 +4699,7 @@ void main() {
         final clients = _passedClients(performanceRepository, own: addTearDown);
         await tester.pumpWidget(
           App(
+            console: testConsoleServices(),
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -4755,6 +4764,7 @@ void main() {
         final clients = _passedClients(performanceRepository, own: addTearDown);
         await tester.pumpWidget(
           App(
+            console: testConsoleServices(),
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -4831,6 +4841,7 @@ void main() {
         final clients = _passedClients(performanceRepository, own: addTearDown);
         await tester.pumpWidget(
           App(
+            console: testConsoleServices(),
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -4944,6 +4955,7 @@ void main() {
         final clients = _passedClients(performanceRepository, own: addTearDown);
         await tester.pumpWidget(
           App(
+            console: testConsoleServices(),
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -5409,6 +5421,7 @@ void main() {
         final clients = _passedClients(performanceRepository, own: addTearDown);
         await tester.pumpWidget(
           App(
+            console: testConsoleServices(),
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -5902,6 +5915,7 @@ void main() {
         final clients = _passedClients(performanceRepository, own: addTearDown);
         await tester.pumpWidget(
           App(
+            console: testConsoleServices(),
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,

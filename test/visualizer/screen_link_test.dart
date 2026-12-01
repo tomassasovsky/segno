@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:segno/visualizer/screen_link.dart';
+import 'package:segno/visualizer/segno_screen.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

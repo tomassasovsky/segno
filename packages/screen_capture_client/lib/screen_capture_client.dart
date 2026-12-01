@@ -5,10 +5,4 @@
 /// a PNG into `/data/capture` and keeps the newest few of that screen.
 library;
 
-export 'src/screen_capture.dart'
-    show
-        saveScreenCapture,
-        screenCaptureDirectory,
-        screenCaptureName,
-        screenCaptureRequests,
-        screenCapturesKept;
+export 'src/screen_capture.dart' show saveScreenCapture, screenCaptureRequests;
