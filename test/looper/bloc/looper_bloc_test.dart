@@ -736,7 +736,8 @@ void main() {
   );
 
   blocTest<LooperBloc, LooperState>(
-    'LooperMixerReset resets the mixer and puts every saved track pan back '
+    'a confirmed Reset mixer resets the mixer and puts every saved track pan '
+    'back '
     'to centre',
     build: () {
       when(() => repository.state)
@@ -747,7 +748,9 @@ void main() {
       await trackSettings.seedTrackPan(0, -1);
       await trackSettings.seedTrackPan(1, 0.5);
       currentMix = MixSettingsSnapshot(trackPans: const {0: -1, 1: 0.5});
-      bloc.add(const LooperMixerReset());
+      bloc
+        ..add(const LooperMixerResetAsked())
+        ..add(const LooperMixerResetAnswered(confirmed: true));
     },
     verify: (_) async {
       expect(currentMix.trackPans, isEmpty);
@@ -760,6 +763,34 @@ void main() {
         0,
       );
     },
+  );
+
+  blocTest<LooperBloc, LooperState>(
+    'a cancelled Reset mixer leaves the mix',
+    build: buildBlocWithSettings,
+    act: (bloc) async {
+      currentMix = MixSettingsSnapshot(trackPans: const {0: -1});
+      bloc
+        ..add(const LooperMixerResetAsked())
+        ..add(const LooperMixerResetAnswered(confirmed: false));
+    },
+    verify: (_) => expect(currentMix.trackPans, {0: -1}),
+  );
+
+  blocTest<LooperBloc, LooperState>(
+    'a Reset mixer confirmed after a session replacement leaves the new mix',
+    build: buildBlocWithSettings,
+    act: (bloc) async {
+      currentMix = MixSettingsSnapshot(trackPans: const {0: -1});
+      var generation = 0;
+      when(() => repository.mixGeneration).thenAnswer((_) => generation);
+      bloc.add(const LooperMixerResetAsked());
+      await pumpEventQueue();
+      // A new engine life while the question was up.
+      generation = 1;
+      bloc.add(const LooperMixerResetAnswered(confirmed: true));
+    },
+    verify: (_) => expect(currentMix.trackPans, {0: -1}),
   );
 
   group('the input setup (slice 3)', () {

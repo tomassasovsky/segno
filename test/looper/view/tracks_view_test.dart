@@ -135,7 +135,6 @@ void main() {
     addTearDown(() => notices.clear(AppNoticeId.undoClearAll));
     settings = SettingsRepository(store: FakeKeyValueStore());
     bloc = _MockLooperBloc();
-    when(() => bloc.hasMixGeneration(any())).thenReturn(true);
     audioSetup = _MockAudioSetupCubit();
     whenListen(
       audioSetup,
@@ -3192,27 +3191,16 @@ void main() {
       expect(find.text(l10n.mixerReset), findsNWidgets(2));
       await tester.tap(find.byKey(const Key('console_confirm_cancel')));
       await tester.pumpAndSettle();
-      verifyNever(() => bloc.add(const LooperMixerReset()));
+      verify(() => bloc.add(const LooperMixerResetAsked())).called(1);
+      verify(() => bloc.add(const LooperMixerResetAnswered(confirmed: false)))
+          .called(1);
       await tester.tap(find.byKey(const Key('stage_reset_mixer')));
       await tester.pump();
       await tester.tap(find.byKey(const Key('console_confirm_confirm')));
       await tester.pumpAndSettle();
-      verify(() => bloc.add(const LooperMixerReset())).called(1);
-    });
-
-    testWidgets('Reset confirmation cannot apply to a replaced session', (
-      tester,
-    ) async {
-      seed(const LooperState(tracks: [Track()]));
-      await pump(tester);
-      await showMixer(tester);
-      await tester.tap(find.byKey(const Key('stage_reset_mixer')));
-      await tester.pump();
-      // The session was replaced while the dialog was up.
-      when(() => bloc.hasMixGeneration(any())).thenReturn(false);
-      await tester.tap(find.byKey(const Key('console_confirm_confirm')));
-      await tester.pumpAndSettle();
-      verifyNever(() => bloc.add(const LooperMixerReset()));
+      verify(() => bloc.add(const LooperMixerResetAsked())).called(1);
+      verify(() => bloc.add(const LooperMixerResetAnswered(confirmed: true)))
+          .called(1);
     });
 
     testWidgets('the footer reads tempo, elapsed time, output and mode', (

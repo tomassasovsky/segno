@@ -274,17 +274,14 @@ class _ResetMixerButton extends StatelessWidget {
 
   Future<void> _confirmReset(BuildContext context) async {
     final l10n = context.l10n;
-    final bloc = context.read<LooperBloc>();
-    final generation = bloc.state.mixGeneration;
+    final bloc = context.read<LooperBloc>()..add(const LooperMixerResetAsked());
     final confirmed = await showConsoleConfirmDialog(
       context,
       title: l10n.mixerReset,
       body: l10n.mixerResetConfirmBody,
       confirmLabel: l10n.mixerReset,
     );
-    if (confirmed && context.mounted && bloc.hasMixGeneration(generation)) {
-      bloc.add(const LooperMixerReset());
-    }
+    bloc.add(LooperMixerResetAnswered(confirmed: confirmed && context.mounted));
   }
 
   @override
