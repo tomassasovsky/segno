@@ -12,8 +12,6 @@ environment:
 dependencies:
   audio_values:
     path: ../audio_values
-  flutter:
-    sdk: flutter
   meta: ^1.16.0
   operation_guards:
     path: ../operation_guards
