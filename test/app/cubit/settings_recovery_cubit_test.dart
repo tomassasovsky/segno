@@ -195,6 +195,35 @@ void main() {
       ],
     );
 
+    blocTest<SettingsRecoveryCubit, SettingsRecoveryState>(
+      'an owner Retry that fails reports nothing, though the owner reads ready',
+      build: build,
+      setUp: () {
+        when(() => owner.ready).thenReturn(true);
+        when(
+          () => owner.recover(),
+        ).thenAnswer((_) async => const SettingOutcome(SettingStatus.rejected));
+      },
+      act: (cubit) async {
+        cubit.retryOwned(OwnedSetting.clickVolume);
+        await pumpEventQueue();
+      },
+      expect: () => <SettingsRecoveryState>[],
+    );
+
+    blocTest<SettingsRecoveryCubit, SettingsRecoveryState>(
+      'a mix Retry that fails reports nothing, though no recovery stands',
+      build: build,
+      setUp: () => when(() => mix.recover()).thenAnswer(
+        (_) async => const MixSettingsOutcome(MixSettingsStatus.storageFailed),
+      ),
+      act: (cubit) async {
+        cubit.retryMix();
+        await pumpEventQueue();
+      },
+      expect: () => <SettingsRecoveryState>[],
+    );
+
     test('close stops following the owners and the mix', () async {
       await build().close();
       expect(ownerFailures.hasListener, isFalse);

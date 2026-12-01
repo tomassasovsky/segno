@@ -160,6 +160,34 @@ void main() {
       ],
     );
 
+    blocTest<ReadoutDisplayCubit, ReadoutDisplayState>(
+      'a touch and a failed open each keep the other count',
+      build: build,
+      act: (cubit) async {
+        cubit.start(enabled: true);
+        await pumpEventQueue();
+        window.onWindowActivity!();
+      },
+      expect: () => const [
+        ReadoutDisplayState(openFailures: 1),
+        ReadoutDisplayState(openFailures: 1, touches: 1),
+      ],
+    );
+
+    blocTest<ReadoutDisplayCubit, ReadoutDisplayState>(
+      'a failed open after a touch keeps the touch',
+      build: build,
+      act: (cubit) async {
+        window.onWindowActivity!();
+        cubit.start(enabled: true);
+        await pumpEventQueue();
+      },
+      expect: () => const [
+        ReadoutDisplayState(touches: 1),
+        ReadoutDisplayState(openFailures: 1, touches: 1),
+      ],
+    );
+
     test('close stops counting touches', () async {
       await build().close();
       expect(window.onWindowActivity, isNull);
