@@ -22,13 +22,8 @@ import 'package:wifi_repository/wifi_repository.dart';
 /// and scanned, and the internet checked, only while the page is on screen
 /// (#1817).
 class NetworkSettingsPage extends StatelessWidget {
-  /// Creates a [NetworkSettingsPage].
-  ///
-  /// [repository] overrides the provided [WifiRepository], for tests.
-  const new({this.repository, super.key});
-
-  /// Optional repository override.
-  final WifiRepository? repository;
+  /// Creates a [NetworkSettingsPage] over the provided [WifiRepository].
+  const new({super.key});
 
   /// The content's inset in the frame's content box: its full width,
   /// under the title row.
@@ -36,10 +31,8 @@ class NetworkSettingsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => BlocProvider(
-    create: (context) => WifiCubit(
-      log: AppLog.sink,
-      repository: repository ?? context.read<WifiRepository>(),
-    ),
+    create: (context) =>
+        WifiCubit(log: AppLog.sink, repository: context.read<WifiRepository>()),
     child: const _NetworkView(),
   );
 }
