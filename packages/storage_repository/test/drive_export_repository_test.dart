@@ -1,0 +1,167 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:storage_repository/storage_repository.dart';
+
+import 'helpers/harness.dart';
+
+/// `exportToDrive` on the real [StorageRepository], not the FakeDrive the
+/// rest of its tests use: the export lease that fails with `volumeLost` the
+/// moment the drive goes while the export keeps running, and each copy's own
+/// `copy` lease and `.part` file.
+void main() {
+  late Harness h;
+  late StorageRepository repo;
+
+  const folder = 'Segno/Performances';
+
+  setUp(() => h = Harness());
+  tearDown(() async {
+    await repo.dispose();
+    h.dispose();
+  });
+
+  String mount() => h.mountPoint(1);
+
+  /// The hidden staging and aside entries an export keeps in [folder].
+  List<String> hidden() {
+    final directory = Directory('${mount()}/$folder');
+    if (!directory.existsSync()) return const [];
+    return [
+      for (final entity in directory.listSync())
+        if (entity.uri.pathSegments
+            .where((s) => s.isNotEmpty)
+            .last
+            .startsWith(DriveExport.stagingPrefix))
+          entity.path,
+    ];
+  }
+
+  Future<String> export(DriveExportPlan plan) => repo.exportToDrive(
+    plan,
+    generation: 1,
+    policy: ConflictPolicy.ask,
+    purpose: WritePurpose.export,
+  );
+
+  test("puts a loose set in place through the repository's copies, under "
+      'an export lease and a copy lease per file, and leaves nothing '
+      'hidden', () async {
+    final first = h.source('master-001.wav', 3000);
+    final second = h.source('master-002.wav', 5000);
+    final leases = <String>[];
+    repo = h.build(
+      initial: [h.record(1)],
+      copyBytes: (from, part, shouldAbort) async {
+        leases.add(repo.leases.map((l) => l.purpose.name).join(' '));
+        expect(part.path, contains('.part'));
+        await part.writeAsBytes(await from.readAsBytes(), flush: true);
+      },
+    );
+    await pumpEventQueue();
+
+    final at = await export(
+      DriveExportPlan(
+        name: 'Evening loop',
+        folder: folder,
+        files: [
+          DriveExportFile(first.path, '{name} · Part 001.wav'),
+          DriveExportFile(second.path, '{name} · Part 002.wav'),
+        ],
+      ),
+    );
+
+    expect(at, '$folder/Evening loop · Part 001.wav');
+    expect(h.filesUnder(mount()), [
+      '$folder/Evening loop · Part 001.wav',
+      '$folder/Evening loop · Part 002.wav',
+    ]);
+    expect(
+      File('${mount()}/$folder/Evening loop · Part 002.wav').lengthSync(),
+      5000,
+    );
+    expect(leases, ['export copy', 'export copy']);
+    expect(repo.leases, isEmpty);
+    expect(hidden(), isEmpty);
+    expect(h.volumeSyncs, isNotEmpty);
+  });
+
+  test('puts a package in place as one directory, with its empty '
+      'folders', () async {
+    final master = h.source('master-001.wav', 3000);
+    final project = h.source('project.als', 200);
+    repo = h.build(initial: [h.record(1)]);
+    await pumpEventQueue();
+
+    final at = await export(
+      DriveExportPlan(
+        name: 'Evening loop',
+        folder: folder,
+        package: true,
+        files: [
+          DriveExportFile(master.path, 'master-001.wav'),
+          DriveExportFile(project.path, 'project.als'),
+        ],
+        folders: const ['Ableton Project Info'],
+      ),
+    );
+
+    expect(at, '$folder/Evening loop');
+    expect(h.filesUnder(mount()), [
+      '$folder/Evening loop/master-001.wav',
+      '$folder/Evening loop/project.als',
+    ]);
+    expect(
+      Directory('${mount()}/$folder/Evening loop/Ableton Project Info')
+          .existsSync(),
+      isTrue,
+    );
+    expect(hidden(), isEmpty);
+  });
+
+  test('a drive pulled mid-export fails it volumeLost, and the export left '
+      'running recreates no staging or aside', () async {
+    final first = h.source('master-001.wav', 3000);
+    final second = h.source('master-002.wav', 3000);
+    final third = h.source('master-003.wav', 3000);
+    var copies = 0;
+    repo = h.build(
+      initial: [h.record(1)],
+      copyBytes: (from, part, shouldAbort) async {
+        copies++;
+        final bytes = await from.readAsBytes();
+        await part.writeAsBytes(bytes.sublist(0, 100), flush: true);
+        if (copies == 2) {
+          h.client.detach(1);
+          await pumpEventQueue();
+        }
+        if (shouldAbort()) throw const FileSystemException('aborted');
+        await part.writeAsBytes(bytes, flush: true);
+      },
+    );
+    await pumpEventQueue();
+
+    await expectLater(
+      export(
+        DriveExportPlan(
+          name: 'Evening loop',
+          folder: folder,
+          files: [
+            DriveExportFile(first.path, '{name} · Part 001.wav'),
+            DriveExportFile(second.path, '{name} · Part 002.wav'),
+            DriveExportFile(third.path, '{name} · Part 003.wav'),
+          ],
+        ),
+      ),
+      throwsA(const StorageFailure.volumeLost(1)),
+    );
+    // Let the body the lease left running reach its own failure.
+    await pumpEventQueue();
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+
+    expect(copies, 2, reason: 'no copy starts on a drive that is gone');
+    expect(hidden(), isEmpty);
+    expect(h.filesUnder(mount()), isEmpty);
+    expect(repo.leases, isEmpty);
+  });
+}
