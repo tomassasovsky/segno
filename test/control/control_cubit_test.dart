@@ -205,6 +205,9 @@ void main() {
   group('ControlCubit', () {
     late _MockLooperRepository looper;
     late StreamController<LooperState> looperStates;
+    late StreamController<int> monitorChanges;
+    late StreamController<int> monitorParamChanges;
+    late StreamController<void> rigReplaced;
     late SettingsRepository settings;
     late _PedalSetupStore setupStore;
     late FakePedalLink transport;
@@ -311,10 +314,14 @@ void main() {
       transport.hello();
       await pumpEventQueue();
       when(() => looper.looperState).thenAnswer((_) => looperStates.stream);
-      when(() => looper.monitorChanges).thenAnswer((_) => const Stream.empty());
+      monitorChanges = StreamController<int>.broadcast();
+      monitorParamChanges = StreamController<int>.broadcast();
+      rigReplaced = StreamController<void>.broadcast();
+      when(() => looper.monitorChanges)
+          .thenAnswer((_) => monitorChanges.stream);
       when(() => looper.monitorParamChanges)
-          .thenAnswer((_) => const Stream.empty());
-      when(() => looper.rigReplaced).thenAnswer((_) => const Stream.empty());
+          .thenAnswer((_) => monitorParamChanges.stream);
+      when(() => looper.rigReplaced).thenAnswer((_) => rigReplaced.stream);
       when(() => looper.allMonitors()).thenReturn(const {});
       when(() => looper.allLaneChains()).thenReturn(const {});
       when(() => looper.allTracksEffects).thenReturn(const []);
@@ -457,18 +464,33 @@ void main() {
       if (!cubit.isClosed) await cubit.close();
       await pedal.dispose();
       await looperStates.close();
+      await monitorChanges.close();
+      await monitorParamChanges.close();
+      await rigReplaced.close();
       performance.dispose();
       tempDir.deleteSync(recursive: true);
     });
 
     group('the rig in its state', () {
       const address = FxAddress(stage: FxStage.track);
+      const input = FxAddress(stage: FxStage.input);
+      final drive = BuiltInEffect(type: TrackEffectType.drive, slotId: 'd-1');
+
+      /// Gives input 0 a monitor whose chain is [effects], unannounced.
+      void monitorWith(List<TrackEffect> effects) {
+        when(() => looper.allMonitors())
+            .thenReturn({0: const InputMonitor(input: 0)});
+        when(() => looper.monitorEffects(0)).thenReturn(effects);
+      }
 
       test('follows a chain the looper announces', () {
         expect(cubit.state.rig.chainEntriesAt(address), isNull);
-        final drive = BuiltInEffect(type: TrackEffectType.drive, slotId: 'd-1');
         trackChains[0] = [drive];
-        setEngine(_emptyTracks());
+        setEngine(
+          _tracksWith([
+            Track(effects: [drive]),
+          ]),
+        );
         expect(cubit.state.rig.chainEntriesAt(address), [drive]);
         expect(
           cubit.state.rig.bindingTargets,
@@ -482,11 +504,68 @@ void main() {
         );
       });
 
-      test('reads the master gain the looper holds', () {
-        when(() => looper.masterGain).thenReturn(0.5);
+      test('a LooperState that changes nothing the rig reads leaves it', () {
+        final before = cubit.state.rig;
+        trackChains[0] = [drive];
         setEngine(_emptyTracks());
-        expect(cubit.state.rig.masterGain, 0.5);
-        expect(cubit.state.rig.value(const MasterGainTarget()), 0.5);
+        expect(cubit.state.rig, same(before));
+      });
+
+      test('follows an input chain the looper announces', () async {
+        monitorWith([drive]);
+        monitorChanges.add(0);
+        await pumpEventQueue();
+        expect(cubit.state.rig.chainEntriesAt(input), [drive]);
+      });
+
+      test("follows an input parameter's announce", () async {
+        monitorWith([drive]);
+        monitorChanges.add(0);
+        await pumpEventQueue();
+        final turned = drive.copyWith(params: const [0.9, 0.5, 0.5, 0.5]);
+        monitorWith([turned]);
+        monitorParamChanges.add(0);
+        await pumpEventQueue();
+        expect(
+          cubit.state.rig.value(
+            const FxParamTarget(address: input, slotId: 'd-1', param: 0),
+          ),
+          closeTo(0.9, 1e-9),
+        );
+      });
+
+      test('follows a rig replacement', () async {
+        monitorWith([drive]);
+        rigReplaced.add(null);
+        await pumpEventQueue();
+        expect(cubit.state.rig.chainEntriesAt(input), [drive]);
+      });
+
+      test('reads the master gain an encoder turn wrote', () async {
+        var gain = 1.0;
+        when(() => looper.masterGain).thenAnswer((_) => gain);
+        when(() => looper.setMasterGain(any())).thenAnswer((call) {
+          gain = call.positionalArguments.first as double;
+          return EngineResult.ok;
+        });
+        // -8 detents at step 1/64.
+        cubit.encoderTurned(-8);
+        await pumpEventQueue();
+        expect(cubit.state.rig.masterGain, closeTo(0.875, 1e-9));
+        expect(
+          cubit.state.rig.value(const MasterGainTarget()),
+          closeTo(0.875, 1e-9),
+        );
+      });
+
+      test('stops listening for the rig when closed', () async {
+        expect(monitorChanges.hasListener, isTrue);
+        expect(monitorParamChanges.hasListener, isTrue);
+        expect(rigReplaced.hasListener, isTrue);
+        await cubit.close();
+        expect(monitorChanges.hasListener, isFalse);
+        expect(monitorParamChanges.hasListener, isFalse);
+        expect(rigReplaced.hasListener, isFalse);
       });
     });
 

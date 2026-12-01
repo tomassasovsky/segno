@@ -70,6 +70,40 @@ typedef _ControlOrigins = ({
   Map<OwnedValueTarget, Object> owned,
 });
 
+/// The parts of a [LooperState] the rig is read from: each track's and
+/// lane's chain and Mixer values, the take state that moves a lane's chain
+/// provenance, the output and All tracks chains, the inputs, pairs, buses and
+/// lane counts, and the engine lifetime. The input chains and the master gain
+/// are not in a LooperState; their own announces re-read the rig.
+final class _RigInputs extends Equatable {
+  new(LooperState state)
+    : props = [
+        for (final track in state.tracks)
+          [
+            track.channel,
+            track.state,
+            track.effects,
+            track.chainEnabled,
+            track.volume,
+            track.pan,
+            for (final lane in track.lanes)
+              [lane.effects, lane.chainEnabled, lane.volume],
+          ],
+        state.outputChains,
+        state.allTracksChain,
+        state.outputBusCount,
+        state.inputSetup,
+        state.outputSetup,
+        state.laneCounts,
+        state.status.inputChannels,
+        state.status.excludedInputMask,
+        state.mixGeneration,
+      ];
+
+  @override
+  final List<Object?> props;
+}
+
 final class _ExternalFeedbackBatch {
   new(this._report);
 
@@ -1300,6 +1334,9 @@ class ControlCubit({
 
   late final StreamSubscription<LooperState> _looperSub;
   late final List<StreamSubscription<void>> _rigSubs;
+
+  /// What the last LooperState that re-read the rig said about it.
+  _RigInputs? _rigInputs;
   late final StreamSubscription<PedalEvent> _eventsSub;
   late final StreamSubscription<PedalLinkStatus> _statusSub;
   late final StreamSubscription<PerformanceCaptureStatus> _perfStatusSub;
@@ -4651,7 +4688,13 @@ class ControlCubit({
     _reduce(looperState, wasParked: wasParked);
     _syncTuner();
     _pendingRestore.toList().forEach(_tryRestoreBinding);
-    _refreshRig();
+    // Most LooperStates are a beat, a take's length or the tuner moving on:
+    // the rig is read again only when what it is read from changed.
+    final rigInputs = _RigInputs(looperState);
+    if (rigInputs != _rigInputs) {
+      _rigInputs = rigInputs;
+      _refreshRig();
+    }
     _pushProjected();
   }
 
