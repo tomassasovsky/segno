@@ -132,9 +132,11 @@ Future<void> runSegno(
   final audio = engine ?? NativeAudioEngine();
   // Effects on more than one core (#1515): on the console two workers run
   // the live inputs' chains on cores 1 and 2 beside the audio callback on
-  // core 3, and core 0 keeps the interrupts and the UI. Elsewhere the
-  // callback runs every chain.
-  if (appliance) audio.setFxWorkers(count: 2, cores: const [3, 1, 2]);
+  // core 3, and core 0 keeps the interrupts and the UI. Elsewhere, and on
+  // the mock flavor's engine, the callback runs every chain.
+  if (engine == null && appliance) {
+    audio.setFxWorkers(count: 2, cores: const [3, 1, 2]);
+  }
   // The engine's volume reading, for the Storage page and the console facts.
   final volumes = engineVolumeSpace(audio);
   // One guard table for the whole app (accepted behaviour 6.12): the
