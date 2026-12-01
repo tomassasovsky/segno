@@ -16,10 +16,18 @@ import 'package:settings_repository/settings_repository.dart';
 /// when you record into the input, so what you monitor is what the take stores.
 class MonitorState extends Equatable {
   /// Creates a [MonitorState] from a map of input index to its [InputMonitor].
-  const new({this.inputs = const {}, this.restoreFailed = false});
+  const new({
+    this.inputs = const {},
+    this.restoreFailed = false,
+    this.sessionTransitionActive = false,
+  });
 
   /// Saved monitoring has not been fully restored; an explicit retry is needed.
   final bool restoreFailed;
+
+  /// A session replacement is excluding ordinary FX storage writes, so a
+  /// failed restore is the session's to report, not the monitors'.
+  final bool sessionTransitionActive;
 
   /// The configured monitors, keyed by hardware input index. Inputs absent from
   /// the map are not monitored (a default, disabled [InputMonitor]).
@@ -38,10 +46,11 @@ class MonitorState extends Equatable {
   MonitorState withInput(InputMonitor monitor) => MonitorState(
     inputs: {...inputs, monitor.input: monitor},
     restoreFailed: restoreFailed,
+    sessionTransitionActive: sessionTransitionActive,
   );
 
   @override
-  List<Object?> get props => [inputs, restoreFailed];
+  List<Object?> get props => [inputs, restoreFailed, sessionTransitionActive];
 }
 
 /// Owns the per-input live monitors: applies them to the [LooperRepository] and
@@ -55,7 +64,12 @@ class MonitorCubit({
 }) extends Cubit<MonitorState> {
   /// Creates a [MonitorCubit] driving [_repository], persisted through
   /// [_settings].
-  this : super(const MonitorState()) {
+  this
+    : super(
+        MonitorState(
+          sessionTransitionActive: _fxPersistence.sessionTransitionActive,
+        ),
+      ) {
     // Subscribed at construction, not in [load]: this cubit is a cache of
     // state another writer can change from the first frame, and a session
     // applied before the restore finished would already have gone past it.
@@ -63,7 +77,19 @@ class MonitorCubit({
     // [_readMonitor].
     _monitorWatch = _repository.monitorChanges.listen(_readMonitor);
     _paramWatch = _repository.monitorParamChanges.listen(_readMonitorParams);
+    _transitionWatch = _fxPersistence.sessionTransitions.listen(
+      (active) => emit(
+        MonitorState(
+          inputs: state.inputs,
+          restoreFailed: state.restoreFailed,
+          sessionTransitionActive: active,
+        ),
+      ),
+    );
   }
+
+  /// Follows whether a session replacement holds the FX storage boundary.
+  late final StreamSubscription<bool> _transitionWatch;
 
   Future<void>? _loadFuture;
 
@@ -121,7 +147,13 @@ class MonitorCubit({
   Future<void> load() {
     if (isClosed || _restored) return Future<void>.value();
     if (_fxPersistence.sessionTransitionActive) {
-      emit(MonitorState(inputs: state.inputs, restoreFailed: true));
+      emit(
+        MonitorState(
+          inputs: state.inputs,
+          restoreFailed: true,
+          sessionTransitionActive: state.sessionTransitionActive,
+        ),
+      );
       return Future<void>.value();
     }
     final pending = _loadFuture;
@@ -145,7 +177,13 @@ class MonitorCubit({
         .catchError((Object error, StackTrace stack) {
           if (!stillOwned()) return;
           addError(error, stack);
-          emit(MonitorState(inputs: state.inputs, restoreFailed: true));
+          emit(
+            MonitorState(
+              inputs: state.inputs,
+              restoreFailed: true,
+              sessionTransitionActive: state.sessionTransitionActive,
+            ),
+          );
         })
         .whenComplete(() {
           if (!identical(_loadFuture, attempt)) return;
@@ -155,7 +193,13 @@ class MonitorCubit({
           if (!isClosed &&
               !_restored &&
               _repository.sessionRevision == session) {
-            emit(MonitorState(inputs: state.inputs, restoreFailed: true));
+            emit(
+              MonitorState(
+                inputs: state.inputs,
+                restoreFailed: true,
+                sessionTransitionActive: state.sessionTransitionActive,
+              ),
+            );
           }
         });
     return _loadFuture = attempt;
@@ -203,7 +247,13 @@ class MonitorCubit({
     final settledFx = await _repository.settleFxRecipes();
     if (!stillOwned()) return;
     if (!settledFx.isOk) throw StateError('saved monitor FX was refused');
-    emit(MonitorState(inputs: restored, restoreFailed: state.restoreFailed));
+    emit(
+      MonitorState(
+        inputs: restored,
+        restoreFailed: state.restoreFailed,
+        sessionTransitionActive: state.sessionTransitionActive,
+      ),
+    );
     // Read the APPLIED chains back into state. What was decoded from settings
     // says nothing about whether a plugin actually loaded: `unavailable`,
     // `loading` and the enumerated params are the repository's answer, made
@@ -220,7 +270,14 @@ class MonitorCubit({
     // failed state BEFORE persisting minted ids, or the input write gate
     // (mirrored into FxChainPersistence) would skip that one-time save.
     if (!stillOwned()) return;
-    if (state.restoreFailed) emit(MonitorState(inputs: state.inputs));
+    if (state.restoreFailed) {
+      emit(
+        MonitorState(
+          inputs: state.inputs,
+          sessionTransitionActive: state.sessionTransitionActive,
+        ),
+      );
+    }
     for (final monitor in restored.values) {
       if (!stillOwned()) return;
       final applied = _repository.monitorEffects(monitor.input);
@@ -244,7 +301,12 @@ class MonitorCubit({
     _catalogWatch ??= _repository.pluginCatalog.progressStream.listen(
       (_) => unawaited(_readAfterScan()),
     );
-    emit(MonitorState(inputs: state.inputs));
+    emit(
+      MonitorState(
+        inputs: state.inputs,
+        sessionTransitionActive: state.sessionTransitionActive,
+      ),
+    );
     _followRepository();
   }
 
@@ -443,7 +505,12 @@ class MonitorCubit({
     state.inputs.keys.forEach(_cancelEditorTimers);
     _heldReads.clear();
     _restored = true;
-    emit(MonitorState(inputs: _repository.allMonitors()));
+    emit(
+      MonitorState(
+        inputs: _repository.allMonitors(),
+        sessionTransitionActive: state.sessionTransitionActive,
+      ),
+    );
   }
 
   Future<void> _persistMonitor(InputMonitor monitor) =>
@@ -894,6 +961,7 @@ class MonitorCubit({
     unawaited(_catalogWatch?.cancel());
     unawaited(_monitorWatch.cancel());
     unawaited(_paramWatch.cancel());
+    unawaited(_transitionWatch.cancel());
     return super.close();
   }
 
