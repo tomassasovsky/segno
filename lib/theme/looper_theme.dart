@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/model/meter_scale.dart';
 import 'package:segno/theme/surface_theme.dart';
-import 'package:segno_engine/segno_engine.dart' show TrackState;
 
 export 'package:segno/looper/model/meter_scale.dart'
     show kClipPeak, kMeterFloorDb, meterPeak;

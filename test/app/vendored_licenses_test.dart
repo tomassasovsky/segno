@@ -8,7 +8,6 @@ import 'package:segno/app/font_licenses.dart';
 import 'package:segno/app/run_segno.dart';
 import 'package:segno/app/vendored_licenses.dart';
 import 'package:segno/visualizer/screen_link.dart';
-import 'package:segno_engine/segno_engine.dart' show registerVendoredLicenses;
 
 /// The vendored native code's license files, as the engine registers them,
 /// relative to the repository root (where `flutter test` runs).

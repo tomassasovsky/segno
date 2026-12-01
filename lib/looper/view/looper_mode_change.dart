@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/l10n/l10n.dart';
@@ -9,7 +8,6 @@ import 'package:segno/looper/cubit/record_options_cubit.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/theme/theme.dart';
-
 import 'package:segno_engine/segno_engine.dart' show LooperMode, LooperModeGate;
 
 /// The five looper modes, each with the one-liner that makes it choosable.
