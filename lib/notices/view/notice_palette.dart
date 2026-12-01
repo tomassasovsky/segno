@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:segno/notices/model/notice.dart';
+import 'package:segno/notices/notice_types.dart';
 import 'package:segno/theme/theme.dart';
 
 /// The colours a notice of one [NoticeTone] is drawn in, all from

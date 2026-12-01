@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/l10n/l10n.dart';
-import 'package:segno/notices/cubit/notices_cubit.dart';
 import 'package:segno/notices/model/notice.dart';
+import 'package:segno/notices/notice_types.dart';
 import 'package:segno/notices/view/notice_countdown.dart';
 import 'package:segno/notices/view/notice_palette.dart';
 import 'package:segno/notices/view/select_notices.dart';
