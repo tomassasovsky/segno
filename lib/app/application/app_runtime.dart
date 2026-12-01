@@ -29,6 +29,7 @@ import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/application/settings_owners.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/looper/bloc/looper_bloc.dart';
+import 'package:segno/looper/cubit/looper_notices_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/session/application/session_settings_coordinator.dart';
 import 'package:segno/session/session.dart';
@@ -38,6 +39,7 @@ import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
+import 'package:update_repository/update_repository.dart';
 
 /// Owns the running rig's transaction actors and their disposal order.
 ///
@@ -56,10 +58,9 @@ class AppRuntime {
     required SessionRepository sessions,
     required StorageRepository storage,
     required BackingRepository backing,
+    required UpdateRepository updates,
     required Future<void> Function() powerOff,
     required Future<void> Function() reboot,
-    required Future<bool> Function() updateInstalling,
-    required Future<void> Function() storageSettled,
     required GuardRegistry guards,
     InstrumentRepository? instruments,
   }) : _looper = repository {
@@ -113,13 +114,15 @@ class AppRuntime {
         }
       },
       flush: prepareShutdown,
-      storageSettled: storageSettled,
+      storageSettled: storage.settled,
       guards: guards,
       pedalGoodbye: pedal.goodbye,
       powerOff: powerOff,
       reboot: reboot,
-      updateInstalling: updateInstalling,
+      // RAUC's own state, asked again before the goodbye face (#1498).
+      updateInstalling: updates.installInProgress,
     );
+    looperNotices = LooperNoticesCubit(repository: repository);
     looper = LooperBloc(
       repository: repository,
       settings: settings,
@@ -254,6 +257,9 @@ class AppRuntime {
 
   /// Single transport, controller, session and shutdown actors.
   late final LooperBloc looper;
+
+  /// The looper's refusals and warnings, for the shell's notices.
+  late final LooperNoticesCubit looperNotices;
   late final ControlCubit control;
   late final SessionCubit session;
 
@@ -367,6 +373,7 @@ class AppRuntime {
       () => sessionClosed,
       control.close,
       looper.close,
+      looperNotices.close,
       tracks.close,
       inputs.close,
       storage.close,

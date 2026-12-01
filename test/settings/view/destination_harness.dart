@@ -34,6 +34,7 @@ import 'package:segno/update/cubit/update_cubit.dart';
 import 'package:segno/visualizer/visualizer.dart';
 import 'package:settings_repository/settings_repository.dart';
 import 'package:touch_calibration_client/touch_calibration_client.dart';
+import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 import 'package:wifi_repository/wifi_repository.dart';
 
 import '../../helpers/helpers.dart';
@@ -244,7 +245,9 @@ class DestinationHarness {
         providers: [
           RepositoryProvider.value(value: WifiRepository(client: wifi)),
           RepositoryProvider<DisplayOutputs>.value(value: outputs),
-          RepositoryProvider<TouchCalibrationClient>.value(value: touch),
+          RepositoryProvider.value(
+            value: TouchCalibrationRepository(client: touch),
+          ),
           RepositoryProvider<GuardRegistry>.value(value: guards),
           RepositoryProvider<WaveformWindowService>.value(value: link),
         ],

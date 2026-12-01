@@ -9,6 +9,9 @@ class TouchCalibrationRepository {
 
   final TouchCalibrationClient _client;
 
+  /// Whether this device can calibrate touch at all.
+  Future<bool> isSupported() => _client.isSupported();
+
   /// The calibration in force on [screen]; `null` when none is set.
   Future<TouchMatrix?> read(TouchScreen screen) => _client.read(screen);
 

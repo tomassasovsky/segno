@@ -38,6 +38,7 @@ import 'package:segno_engine/segno_engine.dart'
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
+import 'package:update_repository/update_repository.dart';
 import 'package:usb_storage_client/usb_storage_client.dart';
 
 import '../../helpers/helpers.dart';
@@ -183,8 +184,7 @@ void main() {
       backing: backing = _CountingBacking(),
       powerOff: () async => halts++,
       reboot: () async => halts++,
-      updateInstalling: () async => false,
-      storageSettled: () async {},
+      updates: const UpdateRepository(backend: UnsupportedPlatformBackend()),
     );
     addTearDown(() async {
       if (closeFailureExpected) {

@@ -20,11 +20,12 @@ import 'package:segno/looper/view/loop_settings/loop_settings_frame.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/looper/view/shortcuts_help_sheet.dart';
 import 'package:segno/notices/notices.dart';
+import 'package:segno/settings/touch_calibration/cubit/touch_calibration_support_cubit.dart';
 import 'package:segno/settings/touch_calibration/view/touch_calibration_page.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/visualizer/cubit/waveform_window_cubit.dart';
 import 'package:settings_repository/settings_repository.dart';
-import 'package:touch_calibration_client/touch_calibration_client.dart';
+import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 
 /// Settings > Displays (pen 30): a card per panel, Track display first, each
 /// with its own brightness; Dim while idle under them; and the screen
@@ -67,12 +68,21 @@ class _DisplaysSettingsPageState extends State<DisplaysSettingsPage> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    return BlocProvider(
-      create: (context) => DisplayPresenceCubit(
-        outputs: DisplayOutputsRepository(
-          client: context.read<DisplayOutputs>(),
+    return MultiBlocProvider(
+      providers: [
+        BlocProvider(
+          create: (context) => DisplayPresenceCubit(
+            outputs: DisplayOutputsRepository(
+              client: context.read<DisplayOutputs>(),
+            ),
+          )..watch(),
         ),
-      )..watch(),
+        BlocProvider(
+          create: (context) => TouchCalibrationSupportCubit(
+            calibration: context.read<TouchCalibrationRepository>(),
+          )..load(),
+        ),
+      ],
       child: LoopEditScope(
         coordinator: _edits,
         child: CallbackShortcuts(
@@ -130,10 +140,6 @@ class _DisplayCards extends StatefulWidget {
 }
 
 class _DisplayCardsState extends State<_DisplayCards> {
-  late final TouchCalibrationClient _touch = context
-      .read<TouchCalibrationClient>();
-  late final Future<bool> _calibratable = _touch.isSupported();
-
   void _calibrate(TouchScreen screen) =>
       Navigator.push(context, TouchCalibrationPage.route(screen));
 
@@ -141,39 +147,32 @@ class _DisplayCardsState extends State<_DisplayCards> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final unplugged = context.watch<DisplayPresenceCubit>().state;
-    return FutureBuilder<bool>(
-      future: _calibratable,
-      builder: (context, snapshot) {
-        final calibratable = snapshot.data ?? false;
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            DisplayCard(
-              key: const Key('displays_card_track'),
-              role: DisplayRole.track,
-              title: l10n.displaysTrackDisplay,
-              roleLabel: l10n.displaysTrackRole,
-              panelLabel: l10n.displaysTrackPanel,
-              connected: !unplugged.contains(DisplayRole.track),
-              onCalibrate: calibratable
-                  ? () => _calibrate(TouchScreen.readout)
-                  : null,
-            ),
-            SizedBox(width: context.spacing.xl),
-            DisplayCard(
-              key: const Key('displays_card_main'),
-              role: DisplayRole.main,
-              title: l10n.displaysMainDisplay,
-              roleLabel: l10n.displaysMainRole,
-              panelLabel: l10n.displaysMainPanel,
-              connected: !unplugged.contains(DisplayRole.main),
-              onCalibrate: calibratable
-                  ? () => _calibrate(TouchScreen.main)
-                  : null,
-            ),
-          ],
-        );
-      },
+    final calibratable = context.watch<TouchCalibrationSupportCubit>().state;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        DisplayCard(
+          key: const Key('displays_card_track'),
+          role: DisplayRole.track,
+          title: l10n.displaysTrackDisplay,
+          roleLabel: l10n.displaysTrackRole,
+          panelLabel: l10n.displaysTrackPanel,
+          connected: !unplugged.contains(DisplayRole.track),
+          onCalibrate: calibratable
+              ? () => _calibrate(TouchScreen.readout)
+              : null,
+        ),
+        SizedBox(width: context.spacing.xl),
+        DisplayCard(
+          key: const Key('displays_card_main'),
+          role: DisplayRole.main,
+          title: l10n.displaysMainDisplay,
+          roleLabel: l10n.displaysMainRole,
+          panelLabel: l10n.displaysMainPanel,
+          connected: !unplugged.contains(DisplayRole.main),
+          onCalibrate: calibratable ? () => _calibrate(TouchScreen.main) : null,
+        ),
+      ],
     );
   }
 }

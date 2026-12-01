@@ -10,9 +10,9 @@ import 'package:update_repository/update_repository.dart';
 /// startup banner) light up. Everywhere else — desktop (Sparkle/WinSparkle
 /// land later) or a generic Linux dev build without the appliance markers —
 /// it is the inert [UnsupportedPlatformBackend]; the update UI stays hidden.
-PlatformUpdateBackend createPlatformUpdateBackend() {
+PlatformUpdateBackend createPlatformUpdateBackend({required ApplianceEnv env}) {
   if (isAppliance()) {
-    final appliance = AppliancePlatformBackend();
+    final appliance = AppliancePlatformBackend(env: env);
     if (appliance.isSupported) return appliance;
   }
   return const UnsupportedPlatformBackend();

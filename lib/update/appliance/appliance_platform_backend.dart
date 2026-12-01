@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:segno/update/appliance/appliance_env.dart';
-import 'package:segno/update/appliance/system_appliance_env.dart';
 import 'package:update_repository/update_repository.dart';
 
 /// The Raspberry Pi appliance update backend. Reads the running semantic
@@ -20,16 +19,17 @@ import 'package:update_repository/update_repository.dart';
 /// stage that would fail.
 class AppliancePlatformBackend implements PlatformUpdateBackend {
   /// Creates an [AppliancePlatformBackend]. All paths and the base URL are
-  /// overridable for tests; [env] defaults to the real [SystemApplianceEnv].
+  /// overridable for tests. `env` is the appliance boundary the composition
+  /// root builds.
   new({
-    ApplianceEnv? env,
+    required this._env,
     this.baseUrl = 'https://segno.aquiles.dev/updates/appliance',
     this.versionFile = '/etc/segno/build-version',
     this.channelFile = '/etc/segno/update-channel',
     this.channelOverrideFile = '/data/segno/update-channel',
     this.stagedFile = '/data/.ota-staged-version',
     this.helperPath = kApplianceHelperPath,
-  }) : _env = env ?? const SystemApplianceEnv();
+  });
 
   final ApplianceEnv _env;
 

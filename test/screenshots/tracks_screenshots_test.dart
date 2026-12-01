@@ -1837,7 +1837,9 @@ void main() {
         feedback: events.stream,
         notices: notices,
         trackNames: () => tracks.state.names,
-        looper: repository,
+        activationName: control.activationName,
+        valueTargetName: control.valueTargetName,
+        valueRowName: control.valueRowName,
       );
       addTearDown(() async {
         await presenter.close();

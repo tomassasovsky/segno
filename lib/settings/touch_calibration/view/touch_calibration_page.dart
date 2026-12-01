@@ -54,9 +54,7 @@ class TouchCalibrationPage extends StatelessWidget {
     final readout = screen == TouchScreen.readout;
     return BlocProvider(
       create: (context) => TouchCalibrationCubit(
-        calibration: TouchCalibrationRepository(
-          client: context.read<TouchCalibrationClient>(),
-        ),
+        calibration: context.read<TouchCalibrationRepository>(),
         guards: context.read<GuardRegistry>(),
         screen: screen,
         captureTargets: readout ? captureTargets : MainCalibrationArea.toScreen,

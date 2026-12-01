@@ -24,11 +24,13 @@ extension PumpApp on WidgetTester {
   /// push new state keep their element tree.
   ///
   /// Pass [notices] to drive the notice centre every route reads, as the
-  /// app's root provides it.
+  /// app's root provides it. [repositories] sit above the navigator too, so
+  /// a dialog route reads them as it does under the app's root.
   Future<void> pumpApp(
     Widget widget, {
     ThemeData? theme,
     NoticesCubit? notices,
+    List<RepositoryProvider<Object>> repositories = const [],
   }) async {
     final next = theme ?? AppTheme.neon;
     final mounted = _mountedTheme();
@@ -43,10 +45,13 @@ extension PumpApp on WidgetTester {
         localizationsDelegates: appLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         builder: (context, child) {
-          final app = AppTextDefaults(child: child ?? const SizedBox.shrink());
-          return notices == null
+          Widget app = AppTextDefaults(child: child ?? const SizedBox.shrink());
+          if (notices != null) {
+            app = BlocProvider.value(value: notices, child: app);
+          }
+          return repositories.isEmpty
               ? app
-              : BlocProvider.value(value: notices, child: app);
+              : MultiRepositoryProvider(providers: repositories, child: app);
         },
         home: widget,
       ),

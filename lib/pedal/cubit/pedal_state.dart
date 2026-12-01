@@ -9,6 +9,7 @@ class PedalState extends Equatable {
     this.frame,
     this.ctrl = const {},
     this.powerSupply,
+    this.encoder,
   });
   final PedalLinkStatus status;
   final String? firmwareVersion;
@@ -20,6 +21,10 @@ class PedalState extends Equatable {
 
   /// What the console's USB-C supply negotiated, while the board reports it.
   final PedalPowerSupply? powerSupply;
+
+  /// The console encoder's latest turn or press, for focus navigation.
+  final EncoderGesture? encoder;
+
   PedalState copyWith({
     PedalLinkStatus? status,
     PedalStateFrame? frame,
@@ -27,6 +32,7 @@ class PedalState extends Equatable {
     int? Function()? protocolVersion,
     Map<PedalCtrlInput, PedalCtrlReading>? ctrl,
     PedalPowerSupply? Function()? powerSupply,
+    EncoderGesture? encoder,
   }) => PedalState(
     status: status ?? this.status,
     frame: frame ?? this.frame,
@@ -38,6 +44,7 @@ class PedalState extends Equatable {
         : this.protocolVersion,
     ctrl: ctrl ?? this.ctrl,
     powerSupply: powerSupply != null ? powerSupply() : this.powerSupply,
+    encoder: encoder ?? this.encoder,
   );
   @override
   List<Object?> get props => [
@@ -47,7 +54,25 @@ class PedalState extends Equatable {
     frame,
     ctrl,
     powerSupply,
+    encoder,
   ];
+}
+
+/// One turn or press of the console encoder.
+///
+/// [serial] counts gestures, so two equal turns in a row are two states.
+class EncoderGesture extends Equatable {
+  /// Creates an [EncoderGesture]. A null [delta] is a press.
+  const new({required this.serial, this.delta});
+
+  /// This gesture's place in the run since the cubit started.
+  final int serial;
+
+  /// Detents turned, positive clockwise, or null for a press.
+  final int? delta;
+
+  @override
+  List<Object?> get props => [serial, delta];
 }
 
 /// What a CTRL control last reported.
