@@ -15,6 +15,7 @@ import 'package:segno/audio_setup/cubit/monitor_cubit.dart';
 import 'package:segno/audio_setup/cubit/outputs_cubit.dart';
 import 'package:segno/common/console_rename_sheet.dart';
 import 'package:segno/common/console_surface.dart';
+import 'package:segno/control/binding/fx_assignment_names.dart';
 import 'package:segno/control/binding/fx_assignments.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
 import 'package:segno/l10n/l10n.dart';

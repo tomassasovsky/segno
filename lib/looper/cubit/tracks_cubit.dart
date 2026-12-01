@@ -1,6 +1,6 @@
 import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
-import 'package:segno/l10n/localized.dart';
+import 'package:segno/looper/model/stored_track_name.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 part 'tracks_state.dart';

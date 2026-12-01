@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/segno_navigator.dart';
@@ -69,8 +68,8 @@ class _TracksViewState extends State<TracksView> {
         id: AppNoticeId.undoClearAll,
         title: (l10n) => l10n.undoClearAllToast,
         action: NoticeAction(
-          key: const Key(AppNoticeId.undoClearAllAction),
-          icon: LucideIcons.undo2,
+          id: AppNoticeId.undoClearAllAction,
+          icon: NoticeIcon.undo,
           label: (l10n) => l10n.undoClearAllAction,
           onPressed: () {
             // The message is in every screen's top bar, so Undo works with

@@ -491,7 +491,7 @@ Notice? sessionOutcomeNotice(SessionState state) {
           loadFailed,
           body: (l10n) => l10n.sessionLoadSampleRate,
           action: NoticeAction(
-            key: const Key(AppNoticeId.sessionOpenSetup),
+            id: AppNoticeId.sessionOpenSetup,
             label: (l10n) => l10n.deviceLostBannerAction,
             onPressed: () => unawaited(openDeviceSettings()),
           ),

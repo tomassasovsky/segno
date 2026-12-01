@@ -1,5 +1,7 @@
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/view/capture_count_words.dart';
+import 'package:segno/visualizer/performance_readout.dart';
 
 /// What each [RecordTiming] is called on the readout (#1654): short enough
 /// for a 72 px button and the footer strip. The note values are written as
@@ -21,6 +23,14 @@ String readoutTimingButtonLabel(AppLocalizations l10n, RecordTiming timing) =>
     timing == RecordTiming.loopStart
     ? l10n.readoutButtonLoopTop
     : readoutTimingLabel(l10n, timing);
+
+/// What the readout writes for [track]'s length: the take's count while it
+/// records, else its whole bars; null with neither.
+String? readoutTrackLength(AppLocalizations l10n, ReadoutTrack track) {
+  final count = track.captureCount;
+  if (count != null) return captureCountText(l10n, count);
+  return track.bars > 0 ? l10n.stageBarsFigure(track.bars) : null;
+}
 
 /// A length as the readout names it: Auto, or the bars.
 String readoutLengthLabel(AppLocalizations l10n, int bars) =>

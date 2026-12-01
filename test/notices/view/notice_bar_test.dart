@@ -70,7 +70,7 @@ Notice _lost({VoidCallback? onFix}) => Notice(
   tone: NoticeTone.critical,
   title: (_) => 'Scarlett 4i4 disconnected. Nothing is heard.',
   action: NoticeAction(
-    key: const Key('fix'),
+    id: 'fix',
     label: (_) => 'Open setup',
     onPressed: onFix ?? () {},
   ),
@@ -259,8 +259,8 @@ void main() {
           id: 'cleared',
           title: (_) => 'Cleared all tracks',
           action: NoticeAction(
-            key: const Key('undo'),
-            icon: Icons.undo,
+            id: 'undo',
+            icon: NoticeIcon.undo,
             label: (_) => 'Undo',
             onPressed: () {},
           ),
@@ -421,7 +421,7 @@ void main() {
           id: 'undo',
           title: (_) => 'Cleared all tracks',
           action: NoticeAction(
-            key: const Key('undo'),
+            id: 'undo',
             label: (_) => 'Undo',
             onPressed: () => undone++,
           ),

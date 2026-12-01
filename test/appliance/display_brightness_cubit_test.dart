@@ -5,7 +5,7 @@ import 'package:brightness_client/brightness_client.dart';
 import 'package:brightness_repository/brightness_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:segno/appliance/cubit/display_brightness_cubit.dart';
-import 'package:segno/appliance/software_brightness.dart';
+import 'package:segno/appliance/display_brightness_levels.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';

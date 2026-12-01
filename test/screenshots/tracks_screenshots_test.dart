@@ -10,7 +10,6 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
@@ -1830,9 +1829,7 @@ void main() {
         feedback: events.stream,
         notices: notices,
         trackNames: () => tracks.state.names,
-        activationName: control.activationName,
-        valueTargetName: control.valueTargetName,
-        valueRowName: control.valueRowName,
+        rig: control.readAvailability(),
       );
       addTearDown(() async {
         await presenter.close();
@@ -1900,7 +1897,7 @@ void main() {
           id: 'undo',
           title: (l10n) => l10n.undoClearAllToast,
           action: NoticeAction(
-            icon: LucideIcons.undo2,
+            icon: NoticeIcon.undo,
             label: (l10n) => l10n.undoClearAllAction,
             onPressed: () {},
           ),

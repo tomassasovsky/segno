@@ -11,7 +11,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:midi_device_repository/midi_device_repository.dart';
 import 'package:operation_guards/operation_guards.dart';
@@ -54,6 +53,7 @@ import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/looper/cubit/looper_notices_cubit.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/model/owned_setting.dart';
+import 'package:segno/looper/model/stored_track_name.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/pedal/cubit/encoder_cubit.dart';
 import 'package:segno/pedal/pedal.dart';
@@ -275,9 +275,7 @@ class _AppState extends State<App> {
       feedback: _runtime.control.externalFeedback,
       notices: _notices,
       trackNames: () => _runtime.tracks.state.names,
-      activationName: _runtime.control.activationName,
-      valueTargetName: _runtime.control.valueTargetName,
-      valueRowName: _runtime.control.valueRowName,
+      rig: _runtime.control.readAvailability(),
     );
     _playbackView = PlaybackOptionsCubit(settings: _runtime.playback);
     _recordView = RecordOptionsCubit(settings: _runtime.record);
@@ -1025,7 +1023,7 @@ class _AppViewState extends State<_AppView> {
       Notice(
         id: AppNoticeId.bluetoothRetired,
         explains: true,
-        icon: LucideIcons.bluetoothOff,
+        icon: NoticeIcon.bluetoothOff,
         title: (l10n) => l10n.bluetoothRetiredTitle,
         body: (l10n) => l10n.bluetoothRetiredNotice(count),
       ),
@@ -1301,17 +1299,17 @@ class _AppViewState extends State<_AppView> {
       Notice(
         id: AppNoticeId.powerCycle,
         tone: NoticeTone.warning,
-        icon: LucideIcons.plugZap,
+        icon: NoticeIcon.plugZap,
         title: (l10n) => l10n.powerCycleBannerTitle(offered),
         action: NoticeAction(
-          key: const Key(AppNoticeId.powerCyclePowerOff),
+          id: AppNoticeId.powerCyclePowerOff,
           label: (l10n) => l10n.powerCycleBannerPowerOff,
           onPressed: () {
             if (mounted) requestPower(context);
           },
         ),
         secondary: NoticeAction(
-          key: const Key(AppNoticeId.powerCycleDismiss),
+          id: AppNoticeId.powerCycleDismiss,
           label: (l10n) => l10n.powerCycleBannerDismiss,
           onPressed: () {
             _powerCycleDismissed = true;
@@ -1356,10 +1354,10 @@ class _AppViewState extends State<_AppView> {
     _notices.show(
       Notice(
         id: AppNoticeId.update,
-        icon: LucideIcons.download,
+        icon: NoticeIcon.download,
         title: (l10n) => l10n.updateBannerTitle(version),
         action: NoticeAction(
-          key: const Key(AppNoticeId.updateAction),
+          id: AppNoticeId.updateAction,
           label: (l10n) => l10n.updateBannerUpdateAction,
           onPressed: () {
             _notices.clear(AppNoticeId.update);
@@ -1367,7 +1365,7 @@ class _AppViewState extends State<_AppView> {
           },
         ),
         secondary: NoticeAction(
-          key: const Key(AppNoticeId.updateNotNow),
+          id: AppNoticeId.updateNotNow,
           label: (l10n) => l10n.updateBannerNotNow,
           onPressed: () => unawaited(updates.dismiss(manifest.version)),
         ),
@@ -1395,7 +1393,7 @@ class _AppViewState extends State<_AppView> {
       Notice(
         id: AppNoticeId.fxStopChanged,
         explains: true,
-        icon: LucideIcons.info,
+        icon: NoticeIcon.info,
         title: (l10n) => l10n.footFxStopChanged,
         body: (l10n) => l10n.footFxModeChanged,
       ),
@@ -1423,7 +1421,7 @@ class _AppViewState extends State<_AppView> {
       Notice(
         id: AppNoticeId.bootModeRetired,
         explains: true,
-        icon: LucideIcons.info,
+        icon: NoticeIcon.info,
         title: (l10n) => l10n.bootModeRetiredNotice,
         body: (l10n) => l10n.bootModeRetiredBody,
       ),

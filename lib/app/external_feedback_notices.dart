@@ -1,9 +1,7 @@
 import 'dart:async';
 
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:segno/app/app_notices.dart';
-import 'package:segno/control/binding/control_value_target.dart';
-import 'package:segno/control/binding/fx_binding_target.dart';
+import 'package:segno/control/binding/control_availability.dart';
 import 'package:segno/control/model/external_feedback.dart';
 import 'package:segno/control/view/external_feedback_text.dart';
 import 'package:segno/l10n/l10n.dart';
@@ -22,15 +20,13 @@ import 'package:segno/notices/notices.dart';
 class ExternalFeedbackNotices {
   /// Starts saying what [feedback] reports, in the notice centre.
   ///
-  /// The track names are read when a message goes up. The name callbacks
-  /// resolve an effect the way the control catalogue does.
+  /// The track names are read when a message goes up. `rig` names an effect
+  /// or a value the way the control catalogue does.
   new({
     required Stream<ExternalFeedback> feedback,
     required this._notices,
     required this._trackNames,
-    required this._activationName,
-    required this._valueTargetName,
-    required this._valueRowName,
+    required this._rig,
     this.interval = const Duration(milliseconds: 100),
   }) {
     _subscription = feedback.listen(_onFeedback);
@@ -41,20 +37,7 @@ class ExternalFeedbackNotices {
 
   final NoticesCubit _notices;
   final List<String> Function() _trackNames;
-  final String Function(AppLocalizations l10n, FxBindingTarget target)
-  _activationName;
-  final ({String destination, String group, String control}) Function(
-    AppLocalizations l10n,
-    List<String> trackNames,
-    ControlValueTarget target,
-  )
-  _valueTargetName;
-  final String Function(
-    AppLocalizations l10n,
-    List<String> trackNames,
-    ControlValueTarget target,
-  )
-  _valueRowName;
+  final ControlAvailability _rig;
   late final StreamSubscription<ExternalFeedback> _subscription;
   Timer? _timer;
   ExternalFeedback? _pending;
@@ -80,14 +63,8 @@ class ExternalFeedbackNotices {
     final multiTarget = feedback.targetCount > 1;
     final hasBody = feedback.actions.isEmpty && !multiTarget;
     ({String title, String? body, List<({String label, String value})> rows})
-    text(AppLocalizations l10n) => externalFeedbackText(
-      l10n,
-      names,
-      feedback,
-      activationName: (target) => _activationName(l10n, target),
-      valuePlace: (target) => _valueTargetName(l10n, names, target).destination,
-      valueRow: (target) => _valueRowName(l10n, names, target),
-    );
+    text(AppLocalizations l10n) =>
+        externalFeedbackText(l10n, names, _rig, feedback);
     final detailRows = multiTarget
         ? [
             for (var index = 0; index < feedback.targetCount; index++)
@@ -104,7 +81,7 @@ class ExternalFeedbackNotices {
         brief: true,
         title: (l10n) => text(l10n).title,
         body: hasBody ? (l10n) => text(l10n).body! : null,
-        icon: multiTarget ? LucideIcons.layers2 : null,
+        icon: multiTarget ? NoticeIcon.layers : null,
         detailRows: detailRows,
       ),
     );

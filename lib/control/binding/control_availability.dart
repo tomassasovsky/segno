@@ -16,20 +16,37 @@ enum ControlEditBlock {
 
 /// Ephemeral read projection shared by MIDI, external controls and catalogues.
 /// Create it for each render or intent; it owns no saved or mutable state.
+///
+/// Its reads go to the live rig each time. The naming helpers take it in
+/// place of the looper, so a view names a target without the repository.
 class ControlAvailability {
-  const new({required this.looper, this.owned = const OwnedValueSnapshots()});
+  const new({required this._looper, this.owned = const OwnedValueSnapshots()});
 
-  final LooperRepository looper;
+  final LooperRepository _looper;
 
   /// The owned families' read models; a null field leaves that family out.
   final OwnedValueSnapshots owned;
 
   List<ControlValueTarget> get targets =>
-      looper.availableValueTargets(owned: owned);
+      _looper.availableValueTargets(owned: owned);
+
+  /// Every binding target the live rig can offer, in signal order.
+  List<FxBindingTarget> availableBindingTargets() =>
+      _looper.availableBindingTargets();
+
+  /// The entries of the chain at [address], or `null` when the rig has no
+  /// such chain.
+  List<TrackEffect>? chainEntriesAt(FxAddress address) =>
+      _looper.chainEntriesAt(address);
+
+  /// The rack [rackId] in the chain at [address], or `null` when the chain or
+  /// the rack is gone.
+  FxChainGroup? rackGroupAt(FxAddress address, String rackId) =>
+      _looper.rackGroupAt(address, rackId);
 
   bool resolves(Object? target) => switch (target) {
-    ControlValueTarget() => looper.valueTargetResolves(target, owned: owned),
-    FxBindingTarget() => looper.bindingResolves(target),
+    ControlValueTarget() => _looper.valueTargetResolves(target, owned: owned),
+    FxBindingTarget() => _looper.bindingResolves(target),
     _ => false,
   };
 
@@ -57,5 +74,5 @@ class ControlAvailability {
       resolves(target) && blockedBy(target) == null;
 
   double? value(ControlValueTarget target) =>
-      looper.readValueTarget(target, owned: owned);
+      _looper.readValueTarget(target, owned: owned);
 }

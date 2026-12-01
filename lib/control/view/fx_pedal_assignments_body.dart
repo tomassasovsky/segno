@@ -7,6 +7,7 @@ import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/common/console_surface.dart';
 import 'package:segno/control/binding/pedal_button_legend.dart';
+import 'package:segno/control/binding/pedal_switch_names.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
@@ -236,7 +237,12 @@ class _TrackRow extends StatelessWidget {
       value: switch ((binding, resolves)) {
         (null, _) => l10n.controlUnassigned,
         (_, false) => l10n.controlTargetMissing,
-        _ => control.boundTargetLabel(l10n, trackNames, target!),
+        _ => boundTargetLabel(
+          l10n,
+          trackNames,
+          control.readAvailability(),
+          target!,
+        ),
       },
       // A binding whose target is gone takes the warning tone. Drawing it in
       // the muted grey of "unassigned" would state a different and wrong fact:
@@ -417,11 +423,12 @@ class _TargetRow extends StatelessWidget {
         // Named by its own effect rather than by repeating the chain above
         // it, which the row already says at its trailing edge.
         final FxSlotTarget slot =>
-          control.slotName(l10n, slot) ??
+          fxSlotName(l10n, control.readAvailability(), slot) ??
               bindingTargetLabel(l10n, trackNames, slot),
         // A rack is named by its own name, as on the Effects page.
         final FxRackTarget rack =>
-          control.rackName(rack) ?? bindingTargetLabel(l10n, trackNames, rack),
+          fxRackName(control.readAvailability(), rack) ??
+              bindingTargetLabel(l10n, trackNames, rack),
       },
       titleColor: target is FxSlotTarget ? surface.textSecondary : null,
       state: switch (target) {
@@ -472,7 +479,12 @@ class _SwitchCard extends StatelessWidget {
     final label = switch ((binding, resolves)) {
       (null, _) => l10n.controlUnassigned,
       (_, false) => l10n.controlTargetMissing,
-      _ => control.boundTargetLabel(l10n, trackNames, target!),
+      _ => boundTargetLabel(
+        l10n,
+        trackNames,
+        control.readAvailability(),
+        target!,
+      ),
     };
 
     return FocusableTapTarget(

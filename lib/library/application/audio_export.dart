@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:meta/meta.dart';
 import 'package:storage_repository/storage_repository.dart';
 
 /// Where the Library's audio exports land on a drive (plan section 4.3).

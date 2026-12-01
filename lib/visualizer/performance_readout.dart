@@ -1,7 +1,6 @@
 import 'package:equatable/equatable.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/appliance/power_off/power_step.dart';
-import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/model/capture_count.dart';
 
 /// The selected track as the 7" display shows it (the accepted design): its
@@ -83,14 +82,6 @@ class ReadoutTrack extends Equatable {
           approxBars: captureApproxBars,
         )
       : null;
-
-  /// What the readout writes for the track's length: the take's count while
-  /// it records, else its whole bars; null with neither.
-  String? lengthText(AppLocalizations l10n) {
-    final count = captureCount;
-    if (count != null) return captureCountText(l10n, count);
-    return bars > 0 ? l10n.stageBarsFigure(bars) : null;
-  }
 
   /// Channel-encodable form.
   Map<String, Object?> toMap() => {

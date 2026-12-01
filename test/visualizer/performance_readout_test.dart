@@ -4,6 +4,7 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/appliance/power_off/power_step.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/visualizer/performance_readout.dart';
+import 'package:segno/visualizer/readout_panel/readout_labels.dart';
 
 void main() {
   const readout = PerformanceReadout(
@@ -196,7 +197,7 @@ void main() {
     });
   });
 
-  group('ReadoutTrack.lengthText (#1936)', () {
+  group('readoutTrackLength (#1936)', () {
     final l10n = lookupAppLocalizations(const Locale('en'));
 
     test('a recording take reads its count', () {
@@ -207,14 +208,14 @@ void main() {
         captureBar: 2,
         captureOfBars: 4,
       );
-      expect(toward.lengthText(l10n), '2 / 4 bars');
+      expect(readoutTrackLength(l10n, toward), '2 / 4 bars');
       const free = ReadoutTrack(
         channel: 0,
         name: '',
         state: 'recording',
         captureSeconds: 7,
       );
-      expect(free.lengthText(l10n), '0:07');
+      expect(readoutTrackLength(l10n, free), '0:07');
     });
 
     test('a finished take reads its bars, and none without them', () {
@@ -225,10 +226,10 @@ void main() {
         bars: 4,
         captureBar: 9,
       );
-      expect(playing.lengthText(l10n), '4 bars');
+      expect(readoutTrackLength(l10n, playing), '4 bars');
       expect(playing.captureCount, isNull);
       const empty = ReadoutTrack(channel: 0, name: '', state: 'empty');
-      expect(empty.lengthText(l10n), isNull);
+      expect(readoutTrackLength(l10n, empty), isNull);
     });
   });
 }

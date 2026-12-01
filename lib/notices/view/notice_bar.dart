@@ -393,7 +393,10 @@ class _ActionButton extends StatelessWidget {
     final icon = action.icon;
     final labelColor = quiet ? surface.textSecondary : surface.textPrimary;
     return FocusableTapTarget(
-      key: action.key,
+      key: switch (action.id) {
+        final id? => Key(id),
+        null => null,
+      },
       semanticLabel: label,
       borderRadius: theme.barActionRadius,
       onTap: action.onPressed,
@@ -409,7 +412,11 @@ class _ActionButton extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (icon != null) ...[
-              Icon(icon, size: theme.barAction.fontSize, color: labelColor),
+              Icon(
+                noticeIconData(icon),
+                size: theme.barAction.fontSize,
+                color: labelColor,
+              ),
               SizedBox(width: spacing.sm),
             ],
             AppText(

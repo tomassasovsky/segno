@@ -1,9 +1,9 @@
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/notices/cubit/notices_cubit.dart';
 import 'package:segno/notices/model/notice.dart';
 import 'package:segno/notices/view/notice_countdown.dart';
+import 'package:segno/notices/view/notice_palette.dart';
 import 'package:segno/notices/view/select_notices.dart';
 import 'package:segno/theme/theme.dart';
 
@@ -61,7 +61,9 @@ class NoticeDetailCard extends StatelessWidget {
                             Row(
                               children: [
                                 Icon(
-                                  notice.icon ?? LucideIcons.layers2,
+                                  noticeIconData(
+                                    notice.icon ?? NoticeIcon.layers,
+                                  ),
                                   color: surface.textSecondary,
                                   size: 32,
                                 ),

@@ -2,10 +2,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/control/binding/control_availability.dart';
-import 'package:segno/control/binding/expression_catalogue.dart';
 import 'package:segno/control/binding/owned_value_control.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
-import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/cubit/playback_options_cubit.dart';
 import 'package:segno/looper/cubit/record_options_cubit.dart';
@@ -57,16 +55,3 @@ ControlAvailability controlAvailability(
     ),
   );
 }
-
-List<ExpressionDestination> controlDestinations(
-  BuildContext context,
-  AppLocalizations l10n,
-  List<String> names,
-  ControlAvailability availability, {
-  bool withActivations = false,
-}) => context.read<ControlCubit>().catalogueDestinations(
-  l10n,
-  names,
-  withActivations: withActivations,
-  owned: availability.owned,
-);
