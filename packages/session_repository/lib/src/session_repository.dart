@@ -1366,6 +1366,27 @@ class SessionRepository {
     }
   }
 
+  /// A new, empty directory to [exportMixdown] or [exportStems] into before
+  /// the files are copied to a drive. The caller deletes it with
+  /// [deleteExportScratch] however the export ends.
+  String createExportScratch() =>
+      Directory.systemTemp.createTempSync('segno_export').path;
+
+  /// The names of the files directly in [directory], sorted: the stems
+  /// [exportStems] wrote into an export scratch directory.
+  List<String> exportedFiles(String directory) => [
+    for (final entity in Directory(directory).listSync())
+      if (entity is File)
+        entity.path.split('/').where((s) => s.isNotEmpty).last,
+  ]..sort();
+
+  /// Deletes an export scratch [directory] and everything in it; nothing when
+  /// it is gone already.
+  void deleteExportScratch(String directory) {
+    final scratch = Directory(directory);
+    if (scratch.existsSync()) scratch.deleteSync(recursive: true);
+  }
+
   /// Copies the saved bundle [id]'s `mixdown.wav` to [destinationPath]
   /// (creating its parent). Reads the saved bundle, never the live engine.
   /// Throws [StateError] when the bundle or its mixdown is missing (an empty

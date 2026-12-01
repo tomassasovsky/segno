@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:bloc/bloc.dart';
 import 'package:daw_export/daw_export.dart' show liveProjectInfoFolder;
@@ -379,7 +378,7 @@ class LibraryAudioCubit({
       ),
     );
     final scratch = pending.item is LibraryMixdown
-        ? Directory.systemTemp.createTempSync('segno_export')
+        ? _sessions.createExportScratch()
         : null;
     OperationGuard? reading;
     try {
@@ -458,9 +457,7 @@ class LibraryAudioCubit({
       }
     } finally {
       reading?.release();
-      if (scratch != null && scratch.existsSync()) {
-        scratch.deleteSync(recursive: true);
-      }
+      if (scratch != null) _sessions.deleteExportScratch(scratch);
       final selected = isClosed ? null : state.selected;
       if (selected != null) {
         final blocker = _deleteBlocker(selected);
@@ -489,7 +486,7 @@ class LibraryAudioCubit({
   Future<AudioExportPlan> _planFor(
     LibraryAudioItem item,
     LibraryAudioExportKind kind,
-    Directory? scratch, {
+    String? scratch, {
     required void Function(double fraction) onProgress,
   }) async {
     switch (item) {
@@ -547,21 +544,18 @@ class LibraryAudioCubit({
         final name = driveSafeName(session.name);
         final dir = scratch!;
         if (kind == LibraryAudioExportKind.stems) {
-          await _sessions.exportStems(session.id, dir.path);
-          final stems = [
-            for (final e in dir.listSync())
-              if (e is File) _lastSegment(e.path),
-          ]..sort();
+          await _sessions.exportStems(session.id, dir);
           return AudioExportPlan(
             name: '$name stems',
             folder: AudioExportFolders.sessions,
             package: true,
             files: [
-              for (final f in stems) AudioExportFile('${dir.path}/$f', f),
+              for (final f in _sessions.exportedFiles(dir))
+                AudioExportFile('$dir/$f', f),
             ],
           );
         }
-        final mixdown = '${dir.path}/mixdown.wav';
+        final mixdown = '$dir/mixdown.wav';
         await _sessions.exportMixdown(session.id, mixdown);
         return AudioExportPlan(
           name: name,

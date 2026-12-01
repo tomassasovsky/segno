@@ -73,6 +73,23 @@ void main() {
         .thenAnswer((_) async => Float32List.fromList([0.25]));
     when(() => sessions.stopAudition()).thenReturn(EngineResult.ok);
     when(() => sessions.auditionState()).thenReturn(const AuditionState());
+    // A session export's scratch directory stays real, so the files the
+    // export stubs write land in it and a test can see it deleted.
+    when(() => sessions.createExportScratch())
+        .thenAnswer((_) => temp.createTempSync('scratch').path);
+    when(() => sessions.exportedFiles(any())).thenAnswer(
+      (call) => [
+        for (final entity in Directory(
+          call.positionalArguments.single as String,
+        ).listSync())
+          if (entity is File) entity.uri.pathSegments.last,
+      ]..sort(),
+    );
+    when(() => sessions.deleteExportScratch(any())).thenAnswer(
+      (call) =>
+          Directory(call.positionalArguments.single as String)
+              .deleteSync(recursive: true),
+    );
   });
 
   tearDown(() async {

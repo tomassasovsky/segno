@@ -1801,6 +1801,26 @@ void main() {
     },
   );
 
+  test('an export scratch directory starts empty, lists the files written '
+      'into it sorted, and is deleted with them', () {
+    final repository = rooted(FakeSessionEngine());
+    final scratch = repository.createExportScratch();
+    expect(Directory(scratch).listSync(), isEmpty);
+    File('$scratch/track1_lane0_L0.wav').writeAsBytesSync([1]);
+    File('$scratch/track0_lane0_L0.wav').writeAsBytesSync([0]);
+    Directory('$scratch/not-a-stem').createSync();
+
+    expect(repository.exportedFiles(scratch), [
+      'track0_lane0_L0.wav',
+      'track1_lane0_L0.wav',
+    ]);
+
+    repository.deleteExportScratch(scratch);
+    expect(Directory(scratch).existsSync(), isFalse);
+    // Deleting it again is nothing.
+    repository.deleteExportScratch(scratch);
+  });
+
   test('exportStems refuses a missing bundle', () async {
     await expectLater(
       rooted(FakeSessionEngine()).exportStems('ghost', '${tempDir.path}/s'),

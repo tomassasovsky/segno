@@ -113,6 +113,15 @@ void main() {
     when(() => sessions.stopAudition()).thenReturn(EngineResult.ok);
     when(() => sessions.auditionState())
         .thenReturn(const AuditionState(frames: 480000, position: 96000));
+    // A mixdown export's scratch directory stays real, so the export stub
+    // below has somewhere to write.
+    when(() => sessions.createExportScratch())
+        .thenAnswer((_) => temp.createTempSync('scratch').path);
+    when(() => sessions.deleteExportScratch(any())).thenAnswer(
+      (call) =>
+          Directory(call.positionalArguments.single as String)
+              .deleteSync(recursive: true),
+    );
     performance = _MockPerformance();
     when(() => performance.rendering).thenReturn(false);
     when(() => performance.listCaptures())
