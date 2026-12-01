@@ -18,6 +18,10 @@ typedef SaveScreenCapture = Future<String> Function({
 /// does. The composition root passes the clients that speak to each, and
 /// leaves out what a screen does not have: the readout has no power button
 /// and sends no notifications, and the macOS dev host has neither.
+///
+/// It lives for the process, as the other repositories the composition root
+/// builds do: the power button's reader is opened once at boot and nothing
+/// closes it, and the kernel releases its grab when the process exits.
 class ConsoleServicesRepository {
   /// Creates a [ConsoleServicesRepository] over the clients the composition
   /// root opened. [_powerKey] is null without a power button, and [_notify]

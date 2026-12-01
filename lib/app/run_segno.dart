@@ -11,6 +11,7 @@ import 'package:console_services_repository/console_services_repository.dart';
 import 'package:console_services_repository/system.dart';
 import 'package:controller_repository/controller_repository.dart';
 import 'package:cpu_load_repository/cpu_load_repository.dart';
+import 'package:cpu_load_repository/system.dart';
 import 'package:flutter/widgets.dart';
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
@@ -130,9 +131,9 @@ Future<void> runSegno(
   unawaited(FxStompTextures.instance.load());
 
   // One engine instance, shared by the looper (which owns its lifecycle) and
-  // the session repository (which only reads/writes its loop PCM). On the
-  // native path the engine is held by its [AudioEngine] interface — its
-  // concrete type is never named here, keeping segno_engine transitive.
+  // the session repository (which only reads/writes its loop PCM). This
+  // composition root builds the native engine; feature code reaches it only
+  // through the repositories.
   final LooperRepository looper;
   final SessionRepository session;
   final PerformanceRepository performance;
@@ -393,13 +394,9 @@ Future<void> runSegno(
 /// The core count is the cores online, which are the ones whose idle time
 /// the kernel advances.
 CpuLoadRepository systemCpuLoad({String proc = '/proc'}) {
-  if (!File('$proc/stat').existsSync() || !File('$proc/uptime').existsSync()) {
-    return const CpuLoadRepository.unsupported();
-  }
-  return CpuLoadRepository(
-    read: (name) => File('$proc/$name').readAsString(),
-    cores: Platform.numberOfProcessors,
-  );
+  final read = openCpuLoadReader(proc: proc);
+  if (read == null) return const CpuLoadRepository.unsupported();
+  return CpuLoadRepository(read: read, cores: Platform.numberOfProcessors);
 }
 
 /// Flushes the directory [path]'s own entries to disk, so a rename inside it
