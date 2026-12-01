@@ -5,13 +5,12 @@ import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/control/binding/fx_binding_resolver.dart';
 import 'package:segno/control/binding/fx_binding_target.dart';
 
-/// The rig facts the control rules read: the chains, the Mixer controls and
-/// their values, and the master gain.
+/// The rig facts the control rules read: the chains and the Mixer controls.
 ///
 /// [ControlRig] holds them as data for the control pages. `LooperRigReads`
 /// reads them from the looper at the moment `ControlCubit` writes, so a
-/// controller sweep reads back what it just wrote. Both answer through the
-/// same rules ([RigRules]).
+/// controller sweep resolves against what it just wrote. Both answer through
+/// the same rules ([RigRules]).
 abstract interface class RigReads {
   /// The entries of the chain at [address], or `null` when the rig has no
   /// such chain.
@@ -20,13 +19,6 @@ abstract interface class RigReads {
   /// Whether the Mixer control [target] exists in the rig: its track, lane,
   /// input, pair or output bus is there.
   bool hasMixControl(MixValueTarget target);
-
-  /// The value the existing Mixer control [target] holds, normalized `0..1`
-  /// as a mapping reads it.
-  double mixValue(MixValueTarget target);
-
-  /// The master output gain (`0..1`).
-  double get masterGain;
 }
 
 /// The one set of rules for whether a control target names something the
@@ -56,26 +48,10 @@ extension RigRules on RigReads {
     MasterGainTarget() => true,
     OwnedValueTarget() => false,
   };
-
-  /// The value [target] holds (normalized `0..1`, for an effect parameter a
-  /// setting of the range the rack shows), or `null` when it does not
-  /// resolve or is an owned value.
-  double? value(ControlValueTarget target) => switch (target) {
-    FxParamTarget(:final param) => switch (fxParamSlotIn(
-      chainEntriesAt(target.address),
-      target,
-    )) {
-      final slot? => fxEntryShownSetting(slot.effect, param),
-      null => null,
-    },
-    MixValueTarget() => hasMixControl(target) ? mixValue(target) : null,
-    MasterGainTarget() => masterGain,
-    OwnedValueTarget() => null,
-  };
 }
 
 /// What the live rig offers the control surfaces: its effects chains, the
-/// targets a binding or a mapping can point at, and the values those hold.
+/// targets a binding or a mapping can point at.
 ///
 /// Plain data. `ControlCubit` reads it from the looper whenever the rig can
 /// have changed and keeps it in its state, so a view and the naming helpers
@@ -86,8 +62,7 @@ final class ControlRig extends Equatable implements RigReads {
     this.chains = const {},
     this.bindingTargets = const [],
     this.paramTargets = const [],
-    this.mixValues = const {},
-    this.masterGain = 1,
+    this.mixTargets = const [],
   });
 
   /// Every chain the rig has, by address, with its entries in processing
@@ -100,11 +75,8 @@ final class ControlRig extends Equatable implements RigReads {
   /// Every effect parameter the rig can offer, in signal order.
   final List<FxParamTarget> paramTargets;
 
-  /// Each Mixer control the rig has, in signal order, with the value it holds.
-  final Map<MixValueTarget, double> mixValues;
-
-  @override
-  final double masterGain;
+  /// Every Mixer control the rig has, in signal order.
+  final List<MixValueTarget> mixTargets;
 
   /// Answers as `LooperRepository.chainEntriesAt` does: a Loop address needs
   /// its lane, and any other stage ignores one.
@@ -117,17 +89,8 @@ final class ControlRig extends Equatable implements RigReads {
   }
 
   @override
-  bool hasMixControl(MixValueTarget target) => mixValues.containsKey(target);
+  bool hasMixControl(MixValueTarget target) => mixTargets.contains(target);
 
   @override
-  double mixValue(MixValueTarget target) => mixValues[target]!;
-
-  @override
-  List<Object?> get props => [
-    chains,
-    bindingTargets,
-    paramTargets,
-    mixValues,
-    masterGain,
-  ];
+  List<Object?> get props => [chains, bindingTargets, paramTargets, mixTargets];
 }

@@ -66,6 +66,29 @@ void main() {
       await states.close();
     });
 
+    test('measures each looper mode, and keeps it through a new option', () {
+      registerFallbackValue(LooperMode.multi);
+      when(() => owner.looperModeGate(any())).thenAnswer(
+        (call) => call.positionalArguments.first == LooperMode.free
+            ? LooperModeGate.playing
+            : LooperModeGate.open,
+      );
+      expect(cubit.state.looperModeGates, isEmpty);
+      cubit.measureLooperModes();
+      expect(cubit.state.looperModeGates, {
+        for (final mode in LooperMode.values)
+          mode: mode == LooperMode.free
+              ? LooperModeGate.playing
+              : LooperModeGate.open,
+      });
+      states.add(const RecordOptions(recDub: true));
+      expect(cubit.state.options.recDub, isTrue);
+      expect(
+        cubit.state.looperModeGates[LooperMode.free],
+        LooperModeGate.playing,
+      );
+    });
+
     blocTest<RecordOptionsCubit, RecordOptionsViewState>(
       'refused candidate remains distinct from the accepted length',
       build: () => cubit,

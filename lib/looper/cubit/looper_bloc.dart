@@ -613,8 +613,15 @@ class LooperBloc({
     on<LooperSoloCleared>((_, _) {
       unawaited(_mixSettings.clearSolo());
     });
-    on<LooperMixerReset>((_, _) {
-      unawaited(_mixSettings.resetMixer());
+    on<LooperMixerResetAsked>((_, _) {
+      _resetAskedIn = _repository.mixGeneration;
+    });
+    on<LooperMixerResetAnswered>((event, _) {
+      final askedIn = _resetAskedIn;
+      _resetAskedIn = null;
+      if (event.confirmed && askedIn == _repository.mixGeneration) {
+        unawaited(_mixSettings.resetMixer());
+      }
     });
     on<LooperInputTrimChanged>((event, _) {
       unawaited(_mixSettings.setInputTrimDb(input: event.input, db: event.db));
@@ -712,6 +719,9 @@ class LooperBloc({
 
   static bool _neverLocked() => false;
   late final StreamSubscription<LooperState> _subscription;
+
+  /// The engine life the open Reset mixer question was asked in.
+  int? _resetAskedIn;
 
   /// The inbound editor-sync poll cadence (D-SYNC: ≤10 Hz).
   static const Duration _editorPollInterval = Duration(milliseconds: 100);

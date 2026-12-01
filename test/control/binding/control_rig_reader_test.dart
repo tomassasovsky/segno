@@ -140,8 +140,8 @@ void main() {
         live.valueResolves(target),
         reason: '$target',
       );
-      expect(rig.value(target), live.value(target), reason: '$target');
     }
+    expect(rig.mixTargets, looper.availableMixValueTargets());
     for (final target in [
       ...looper.availableBindingTargets(),
       const FxChainTarget(FxAddress(stage: FxStage.output, index: 2)),
@@ -175,18 +175,32 @@ void main() {
       expect(rig.valueResolves(const LaneVolumeTarget(1, 2)), isFalse);
       expect(rig.valueResolves(const OutputLevelTarget(1)), isTrue);
       expect(rig.valueResolves(const OutputLevelTarget(2)), isFalse);
-      expect(rig.value(const MasterGainTarget()), 0.6);
     },
   );
 
-  test("a rack variant's parameter reads in the rack's range", () {
-    final rig = readControlRig(looper);
+  test("the live reads give a parameter in its rack's range, a Mixer value "
+      'and the master gain', () {
+    final live = LooperRigReads(looper);
     const shift = FxParamTarget(
       address: FxAddress(stage: FxStage.track),
       slotId: 'pitch',
       param: 0,
     );
-    expect(rig.value(shift), closeTo(0.75, 1e-9));
+    expect(live.value(shift), closeTo(0.75, 1e-9));
+    expect(
+      live.value(
+        const FxParamTarget(
+          address: FxAddress(stage: FxStage.track),
+          slotId: 'pitch',
+          param: 99,
+        ),
+      ),
+      isNull,
+    );
+    expect(live.value(const MasterGainTarget()), 0.6);
+    expect(live.value(const TrackVolumeTarget(0)), isNotNull);
+    expect(live.value(const TrackVolumeTarget(8)), isNull);
+    expect(live.value(const ClickVolumeTarget()), isNull);
     expect(
       (looper.trackEffects(0).single as BuiltInEffect).params[0],
       closeTo(0.625, 1e-9),

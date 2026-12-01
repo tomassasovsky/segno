@@ -4,7 +4,7 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/appliance/cubit/wifi_reconnect_hold_cubit.dart';
 import 'package:segno/appliance/idle_dim_host.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
-import 'package:segno/looper/bloc/looper_bloc.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:wifi_repository/wifi_repository.dart';
 

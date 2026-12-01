@@ -64,14 +64,15 @@ Future<bool> requestLooperModeChange(
 }) async {
   if (next == current) return false;
   final l10n = context.l10n;
-  final record = context.read<RecordOptionsCubit>();
-  var gate = record.looperModeGate(next);
+  final record = context.read<RecordOptionsCubit>()..measureLooperModes();
+  var gate = record.state.looperModeGates[next]!;
   if (gate == LooperModeGate.playing) {
     final confirmed = await showLooperModeStopDialog(context, next: next);
     if (!confirmed || !context.mounted) return false;
-    // Asked again: a pedal may have armed a take while the dialog was up,
+    // Measured again: a pedal may have armed a take while the dialog was up,
     // and a refusal then must be named, not swallowed.
-    gate = record.looperModeGate(next);
+    record.measureLooperModes();
+    gate = record.state.looperModeGates[next]!;
   }
   if (looperModeRefusal(l10n, gate) != null) {
     _showRefusal(context, gate);

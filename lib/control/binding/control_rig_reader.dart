@@ -6,10 +6,9 @@ import 'package:segno/control/binding/fx_binding_resolver.dart';
 
 /// Reads [looper]'s chains, targets and values into a [ControlRig]: every
 /// chain `chainEntriesAt` answers for, the binding and parameter targets it
-/// offers, each Mixer control's value and the master gain.
+/// offers, and its Mixer controls.
 ControlRig readControlRig(LooperRepository looper) {
   final buses = looper.state.outputBusCount;
-  final mix = looper.mixSettingsSnapshot;
   final chains = <FxAddress, List<TrackEffect>>{
     for (final input in looper.allMonitors().keys)
       FxAddress(stage: FxStage.input, index: input): looper.monitorEffects(
@@ -30,17 +29,14 @@ ControlRig readControlRig(LooperRepository looper) {
     chains: chains,
     bindingTargets: looper.availableBindingTargets(),
     paramTargets: looper.availableFxParamTargets(),
-    mixValues: {
-      for (final target in looper.availableMixValueTargets())
-        target: mixValueIn(mix, target),
-    },
-    masterGain: looper.masterGain,
+    mixTargets: looper.availableMixValueTargets(),
   );
 }
 
 /// The rig facts read from the looper at the moment they are asked for:
 /// what `ControlCubit` checks while it writes, so a controller sweep reads
-/// back the value it just wrote. The control pages read [ControlRig] instead.
+/// back the value it just wrote. The control pages read [ControlRig], which
+/// holds no values.
 final class LooperRigReads implements RigReads {
   /// Reads the looper's rig as it is now.
   const new(this._looper);
@@ -55,10 +51,22 @@ final class LooperRigReads implements RigReads {
   bool hasMixControl(MixValueTarget target) =>
       _looper.availableMixValueTargets().contains(target);
 
-  @override
-  double mixValue(MixValueTarget target) =>
-      mixValueIn(_looper.mixSettingsSnapshot, target);
-
-  @override
-  double get masterGain => _looper.masterGain;
+  /// The value [target] holds now (normalized `0..1`, for an effect
+  /// parameter a setting of the range the rack shows), or `null` when it does
+  /// not resolve or is an owned value.
+  double? value(ControlValueTarget target) => switch (target) {
+    FxParamTarget(:final param) => switch (fxParamSlotIn(
+      chainEntriesAt(target.address),
+      target,
+    )) {
+      final slot? => fxEntryShownSetting(slot.effect, param),
+      null => null,
+    },
+    MixValueTarget() =>
+      hasMixControl(target)
+          ? mixValueIn(_looper.mixSettingsSnapshot, target)
+          : null,
+    MasterGainTarget() => _looper.masterGain,
+    OwnedValueTarget() => null,
+  };
 }

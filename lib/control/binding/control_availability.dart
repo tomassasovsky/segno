@@ -32,7 +32,7 @@ class ControlAvailability {
   /// master gain.
   List<ControlValueTarget> get targets => [
     ...rig.paramTargets,
-    ...rig.mixValues.keys,
+    ...rig.mixTargets,
     ...ownedValueTargets.where(owned.resolves),
     const MasterGainTarget(),
   ];
@@ -66,9 +66,4 @@ class ControlAvailability {
 
   bool canAssign(Object target) =>
       resolves(target) && blockedBy(target) == null;
-
-  double? value(ControlValueTarget target) => switch (target) {
-    OwnedValueTarget() => owned.read(target),
-    _ => rig.value(target),
-  };
 }

@@ -43,6 +43,7 @@ class ControlState extends Equatable {
     this.footFxRefusal = FootFxRefusal.unavailable,
     this.fxSwitches = const <PedalButton, FxSwitchReading>{},
     this.rig = const ControlRig(),
+    this.valueReading,
     this.fxStopChangeNotice = false,
     this.footLengthFailure = 0,
     this.footLengthRefusal = FootLengthRefusal.failed,
@@ -235,6 +236,11 @@ class ControlState extends Equatable {
   /// without the repository.
   final ControlRig rig;
 
+  /// What a target held when a page last asked for it
+  /// ([ControlCubit.readTargetValue]), with a null value when it did not
+  /// resolve: where a new mapping starts.
+  final ({ControlValueTarget target, double? value})? valueReading;
+
   /// Set once, at the first FX-mode entry on an install that has not been
   /// told, so the app can say that Stop no longer switches every track's
   /// effects off in FX mode (#1229). Never cleared.
@@ -386,6 +392,7 @@ class ControlState extends Equatable {
     FootFxRefusal? footFxRefusal,
     Map<PedalButton, FxSwitchReading>? fxSwitches,
     ControlRig? rig,
+    ({ControlValueTarget target, double? value})? valueReading,
     bool? fxStopChangeNotice,
     int? footLengthFailure,
     FootLengthRefusal? footLengthRefusal,
@@ -444,6 +451,7 @@ class ControlState extends Equatable {
     footFxRefusal: footFxRefusal ?? this.footFxRefusal,
     fxSwitches: fxSwitches ?? this.fxSwitches,
     rig: rig ?? this.rig,
+    valueReading: valueReading ?? this.valueReading,
     fxStopChangeNotice: fxStopChangeNotice ?? this.fxStopChangeNotice,
     footLengthFailure: footLengthFailure ?? this.footLengthFailure,
     footLengthRefusal: footLengthRefusal ?? this.footLengthRefusal,
@@ -503,6 +511,7 @@ class ControlState extends Equatable {
     footFxRefusal,
     fxSwitches,
     rig,
+    valueReading,
     fxStopChangeNotice,
     footLengthFailure,
     footLengthRefusal,

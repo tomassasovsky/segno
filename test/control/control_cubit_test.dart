@@ -513,6 +513,12 @@ void main() {
         expect(cubit.state.rig, same(before));
       });
 
+      test('a fader move leaves the rig', () {
+        final before = cubit.state.rig;
+        setEngine(_tracksWith(const [Track(volume: 0.3, pan: -0.5)]));
+        expect(cubit.state.rig, same(before));
+      });
+
       test('follows an input chain the looper announces', () async {
         monitorWith([drive]);
         monitorChanges.add(0);
@@ -528,12 +534,7 @@ void main() {
         monitorWith([turned]);
         monitorParamChanges.add(0);
         await pumpEventQueue();
-        expect(
-          cubit.state.rig.value(
-            const FxParamTarget(address: input, slotId: 'd-1', param: 0),
-          ),
-          closeTo(0.9, 1e-9),
-        );
+        expect(cubit.state.rig.chainEntriesAt(input), [turned]);
       });
 
       test('follows a rig replacement', () async {
@@ -543,7 +544,7 @@ void main() {
         expect(cubit.state.rig.chainEntriesAt(input), [drive]);
       });
 
-      test('reads the master gain an encoder turn wrote', () async {
+      test('reads back the master gain an encoder turn wrote', () async {
         var gain = 1.0;
         when(() => looper.masterGain).thenAnswer((_) => gain);
         when(() => looper.setMasterGain(any())).thenAnswer((call) {
@@ -553,10 +554,14 @@ void main() {
         // -8 detents at step 1/64.
         cubit.encoderTurned(-8);
         await pumpEventQueue();
-        expect(cubit.state.rig.masterGain, closeTo(0.875, 1e-9));
+        final rig = cubit.state.rig;
+        cubit.readTargetValue(const MasterGainTarget());
+        expect(cubit.state.valueReading?.target, const MasterGainTarget());
+        expect(cubit.state.valueReading?.value, closeTo(0.875, 1e-9));
         expect(
-          cubit.state.rig.value(const MasterGainTarget()),
-          closeTo(0.875, 1e-9),
+          cubit.state.rig,
+          same(rig),
+          reason: 'the rig holds no values, so a gain write leaves it',
         );
       });
 

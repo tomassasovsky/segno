@@ -132,6 +132,18 @@ void main() {
     addTearDown(cubit.close);
   });
 
+  test('weighs each addition against the processing left', () {
+    const address = FxAddress(stage: FxStage.track);
+    final small = [_effect('small')];
+    final large = [_effect('a'), _effect('b'), _effect('c')];
+    room = fxChainCostNs([...chain, ...small]);
+    cubit.weighAdditions(address, chain, {'small': small, 'large': large});
+    expect(cubit.state.fitsRoom, {'small': true, 'large': false});
+    room = fxChainCostNs([...chain, ...large]);
+    cubit.weighAdditions(address, chain, {'small': small, 'large': large});
+    expect(cubit.state.fitsRoom, {'small': true, 'large': true});
+  });
+
   test(
     'an added single effect is on, saved only after its native receipt',
     () async {

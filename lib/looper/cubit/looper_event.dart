@@ -112,11 +112,26 @@ final class LooperSoloCleared extends LooperEvent {
   const new();
 }
 
-/// The Mixer's Reset mixer: every track's level back to unity and pan to
-/// centre; mute, Solo, effects and audio stay as they are.
-final class LooperMixerReset extends LooperEvent {
-  /// Creates a [LooperMixerReset].
+/// The Mixer's Reset mixer is asking the player to confirm. The bloc notes
+/// the engine life it asks in, so an answer cannot reset a mix that a
+/// session replacement brought in while the question was up.
+final class LooperMixerResetAsked extends LooperEvent {
+  /// Creates a [LooperMixerResetAsked].
   const new();
+}
+
+/// The player's answer to [LooperMixerResetAsked]. Confirmed in the same
+/// engine life, every track's level goes back to unity and pan to centre;
+/// mute, Solo, effects and audio stay as they are.
+final class LooperMixerResetAnswered extends LooperEvent {
+  /// Creates a [LooperMixerResetAnswered].
+  const new({required this.confirmed});
+
+  /// Whether the player confirmed the reset.
+  final bool confirmed;
+
+  @override
+  List<Object?> get props => [confirmed];
 }
 
 /// Base for events targeting a single hardware [input]'s capture setup

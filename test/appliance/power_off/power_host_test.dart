@@ -15,7 +15,7 @@ import 'package:segno/appliance/power_off/power_gate.dart';
 import 'package:segno/appliance/power_off/power_host.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/backing/model/backing_state.dart';
-import 'package:segno/looper/bloc/looper_bloc.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/performance/cubit/performance_recorder_cubit.dart';
 import 'package:segno/session/cubit/session_cubit.dart';
 import 'package:segno/update/cubit/update_cubit.dart';

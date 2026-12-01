@@ -43,7 +43,7 @@ void main() {
       ),
     );
     expect(locked.resolves(target), isTrue);
-    expect(locked.value(target), 0);
+    expect(locked.owned.read(target), 0);
     expect(locked.blockedBy(target), ControlEditBlock.recordStartCapture);
     expect(locked.canAssign(target), isFalse);
   });
