@@ -792,6 +792,48 @@ void main() {
         );
       });
 
+      test('a replacing target takes the row over with its values, its '
+          'own now unread', () {
+        final controls = ExternalControls().withParameter(
+          ExternalParameter(
+            target: const MasterGainTarget(),
+            active: 0.1,
+            inactive: 0.9,
+          ),
+        );
+        ExternalControls? added;
+        cubit.addExternalParameter(
+          controls,
+          const ClickVolumeTarget(),
+          owned: const OwnedValueSnapshots(clickVolume: 0.25),
+          replacing: const MasterGainTarget(),
+          onAdded: (next) => added = next,
+        );
+        final parameter = added!.parameters.single;
+        expect(parameter.target, const ClickVolumeTarget());
+        expect(parameter.active, 0.1);
+        expect(parameter.inactive, 0.9);
+      });
+
+      test('a replacing target that holds no value leaves the row', () {
+        final controls = ExternalControls().withParameter(
+          ExternalParameter(
+            target: const MasterGainTarget(),
+            active: 0.1,
+            inactive: 0.9,
+          ),
+        );
+        var called = false;
+        cubit.addExternalParameter(
+          controls,
+          const FxParamTarget(address: address, slotId: 'gone', param: 0),
+          owned: const OwnedValueSnapshots(),
+          replacing: const MasterGainTarget(),
+          onAdded: (_) => called = true,
+        );
+        expect(called, isFalse);
+      });
+
       test('stops listening for the rig when closed', () async {
         expect(monitorChanges.hasListener, isTrue);
         expect(rigReplaced.hasListener, isTrue);
