@@ -60,8 +60,9 @@ class UartPort {
 
   /// What arrives on the line, from the reader [open] started: chunks, read
   /// errors, and done when the reader stops on its own. Only valid between
-  /// [open] and [close].
-  Stream<Uint8List> get bytes => _reader!.bytes;
+  /// [open] and [close]; throws a [StateError] otherwise.
+  Stream<Uint8List> get bytes =>
+      (_reader ?? (throw StateError('the port is not open'))).bytes;
 
   /// Writes [data] and returns how many bytes the line accepted.
   int write(Uint8List data) => _io.write(_writeFd, data);

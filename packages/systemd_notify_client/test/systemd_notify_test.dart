@@ -34,6 +34,15 @@ sys.stdout.flush()
   return output.toString().substring('bound\n'.length);
 }
 
+/// Whether python3, which plays systemd's end of the socket, is on the PATH.
+final bool _hasPython3 = (Platform.environment['PATH'] ?? '')
+    .split(':')
+    .any((dir) => dir.isNotEmpty && File('$dir/python3').existsSync());
+
+/// The skip for a test that needs [_receiveOne]: null, not false, so the
+/// group's Linux-only skip still holds.
+final String? _needsPython3 = _hasPython3 ? null : 'python3 is not on the PATH';
+
 void main() {
   group('systemdNotifyFromEnvironment', () {
     test('nothing to notify without NOTIFY_SOCKET', () {
@@ -68,7 +77,7 @@ void main() {
       );
       expect(sent, isTrue);
       expect(received, 'READY=1\nSTATUS=alive 0 readout none audio ok');
-    });
+    }, skip: _needsPython3);
 
     test('sends to a socket in the abstract namespace', () async {
       final name = '@segno-notify-test-$pid';
@@ -79,7 +88,7 @@ void main() {
       );
       expect(sent, isTrue);
       expect(received, 'STATUS=alive 1');
-    });
+    }, skip: _needsPython3);
 
     test('reports a socket nobody listens on as not sent', () {
       expect(
@@ -97,6 +106,6 @@ void main() {
       final notify = systemdNotifyFromEnvironment({'NOTIFY_SOCKET': path})!;
       final received = await _receiveOne(path, () => notify('READY=1'));
       expect(received, 'READY=1');
-    });
+    }, skip: _needsPython3);
   }, skip: Platform.isLinux ? false : 'the notify socket is Linux only');
 }

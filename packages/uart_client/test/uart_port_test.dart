@@ -42,9 +42,13 @@ class _FakeIo implements UartPedalIo {
   @override
   void close(int fd) => calls.add('close $fd');
 
+  /// How many readers were started.
+  int readers = 0;
+
   @override
   Future<UartPedalReader> startReader(int fd) async {
     calls.add('reader $fd');
+    readers++;
     return reader;
   }
 }
@@ -126,6 +130,29 @@ void main() {
 
     expect(io.reader.stops, 1);
     expect(io.calls, ['close 4', 'close 3']);
+  });
+
+  test('opens again after a close, with fresh descriptors and a second '
+      'reader', () async {
+    final port = UartPort(io: io);
+    await port.open();
+    await port.close();
+    io
+      ..writeFd = 5
+      ..readFd = 6
+      ..calls.clear();
+
+    await port.open();
+
+    expect(io.calls, ['open write', 'open read', 'reader 6']);
+    expect(port.writable, isTrue);
+    expect(io.readers, 2);
+    port.write(Uint8List.fromList([1]));
+    expect(io.calls.last, 'write 5 1');
+  });
+
+  test('has no bytes before it is opened', () {
+    expect(() => UartPort(io: io).bytes, throwsStateError);
   });
 
   test('close with nothing open does nothing', () async {
