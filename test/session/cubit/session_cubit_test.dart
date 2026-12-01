@@ -236,6 +236,7 @@ void main() {
   late LooperRepository looper;
   late PerformanceRepository performance;
   late MixSettingsCoordinator mixSettings;
+  late RecordingLog log;
   late FxChainPersistence fxPersistence;
   late SessionSettingsCoordinator captureSettings;
   late MixSettingsPersistence mixPersistence;
@@ -337,19 +338,20 @@ void main() {
         .thenAnswer((_) async => EngineResult.ok);
   });
 
-  SessionCubit build({SessionControls? controls}) => SessionCubit(
-    controls: controls ?? SessionControls(),
-    log: silentLog,
-    guards: GuardRegistry(),
-    captureSettings: captureSettings,
-    fxPersistence: fxPersistence,
-    settings: settings,
-    repository: repository,
-    looper: looper,
-    performance: performance,
-    mixSettings: mixSettings,
-    mixPersistence: mixPersistence,
-  );
+  SessionCubit build({SessionControls? controls, RecordingLog? log}) =>
+      SessionCubit(
+        controls: controls ?? SessionControls(),
+        log: log?.sink ?? silentLog,
+        guards: GuardRegistry(),
+        captureSettings: captureSettings,
+        fxPersistence: fxPersistence,
+        settings: settings,
+        repository: repository,
+        looper: looper,
+        performance: performance,
+        mixSettings: mixSettings,
+        mixPersistence: mixPersistence,
+      );
 
   for (final accepted in [true, false]) {
     test('Save waits for a pending length receipt, and writes the requested '
@@ -798,6 +800,7 @@ void main() {
       'a failed apply brings audio back, warm, on the config that ran '
       '(SEG-108)',
       setUp: () {
+        log = RecordingLog();
         stubCatalog();
         when(
           () =>
@@ -816,11 +819,15 @@ void main() {
         when(() => looper.startEngine(_engineConfig, warmUp: true))
             .thenReturn(EngineResult.ok);
       },
-      build: build,
+      build: () => build(log: log),
       act: (cubit) => cubit.open('A'),
       verify: (cubit) {
         expect(cubit.state.status, SessionStatus.failure);
         expect(cubit.state.errorMessage, contains('refused'));
+        expect(_errorLines(log), ['E session: apply failed']);
+        expect(log.errors, [
+          isA<StateError>().having((e) => e.message, 'message', 'refused'),
+        ]);
         verifyInOrder([
           () => looper.applySession(any()),
           looper.stopEngine,
@@ -1282,6 +1289,7 @@ void main() {
       'a failed write-back reports saveFailed and leaves the open session '
       'and catalog as they were (19/05)',
       setUp: () {
+        log = RecordingLog();
         stubCatalog();
         when(
           () => repository.save(
@@ -1299,7 +1307,7 @@ void main() {
         currentSessionName: 'A',
         sessions: summaries,
       ),
-      build: build,
+      build: () => build(log: log),
       act: (cubit) => cubit.save(),
       skip: 1,
       expect: () => [
@@ -1309,6 +1317,16 @@ void main() {
             .having((s) => s.currentSessionId, 'id', 'A')
             .having((s) => s.sessions, 'sessions', summaries),
       ],
+      verify: (_) {
+        expect(_errorLines(log), ['E session: save failed']);
+        expect(log.errors, [
+          isA<FileSystemException>().having(
+            (e) => e.message,
+            'message',
+            'disk full',
+          ),
+        ]);
+      },
     );
 
     blocTest<SessionCubit, SessionState>(
@@ -1483,11 +1501,12 @@ void main() {
         'that cannot be written back still loads, and says the original is '
         'unchanged',
         setUp: () {
+          log = RecordingLog();
           stubConvertedOpen();
           when(() => repository.commitConversion(any(), any()))
               .thenThrow(const FileSystemException('read-only'));
         },
-        build: build,
+        build: () => build(log: log),
         act: (cubit) => cubit.open('A'),
         skip: 2,
         expect: () => [
@@ -1496,6 +1515,12 @@ void main() {
               .having((s) => s.outcome, 'outcome', SessionOutcome.loaded)
               .having((s) => s.conversion?.written, 'written', isFalse),
         ],
+        verify: (_) {
+          const line =
+              'W session conversion not written back: /root/A: '
+              "FileSystemException: read-only, path = ''";
+          expect(log.lines.where((line) => line.startsWith('W ')), [line]);
+        },
       );
 
       blocTest<SessionCubit, SessionState>(
@@ -3913,3 +3938,9 @@ SessionControls _controls({
     ..setBindingsInForce(inForce)
     ..follow(loadedBindings: bindings ?? (_) {}, release: release ?? () {});
 }
+
+/// The error lines [log] holds.
+List<String> _errorLines(RecordingLog log) => [
+  for (final line in log.lines)
+    if (line.startsWith('E ')) line,
+];
