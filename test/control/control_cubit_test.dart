@@ -526,15 +526,198 @@ void main() {
         expect(cubit.state.rig.chainEntriesAt(input), [drive]);
       });
 
-      test("follows an input parameter's announce", () async {
-        monitorWith([drive]);
-        monitorChanges.add(0);
-        await pumpEventQueue();
-        final turned = drive.copyWith(params: const [0.9, 0.5, 0.5, 0.5]);
-        monitorWith([turned]);
-        monitorParamChanges.add(0);
-        await pumpEventQueue();
-        expect(cubit.state.rig.chainEntriesAt(input), [turned]);
+      test('does not listen for input parameter writes', () {
+        expect(monitorParamChanges.hasListener, isFalse);
+      });
+
+      group('re-reads on a change to what it is read from', () {
+        const silent = FxAddress(stage: FxStage.track, index: 5);
+
+        /// A LooperState carrying only the parts the rig is read from.
+        LooperState rigState({
+          List<Track>? tracks,
+          Map<int, FxChainEnvelope> outputChains = const {},
+          FxChainEnvelope allTracksChain = const FxChainEnvelope(),
+          int outputBusCount = 1,
+          InputSetup inputSetup = const InputSetup.empty(),
+          Map<int, int> laneCounts = const {},
+          int inputChannels = 2,
+          int excludedInputMask = 0,
+          int mixGeneration = 0,
+        }) => LooperState(
+          transport: const TransportState(deviceRunning: true),
+          tracks: tracks ?? _emptyTracks(),
+          outputChains: outputChains,
+          allTracksChain: allTracksChain,
+          outputBusCount: outputBusCount,
+          inputSetup: inputSetup,
+          laneCounts: laneCounts,
+          status: EngineStatus(
+            sampleRate: 48000,
+            inputChannels: inputChannels,
+            excludedInputMask: excludedInputMask,
+          ),
+          mixGeneration: mixGeneration,
+        );
+
+        void publish(LooperState state) {
+          when(() => looper.state).thenReturn(state);
+          looperStates.add(state);
+        }
+
+        /// Publishes [changed] after a chain the looper did not announce:
+        /// the rig shows that chain only when [changed] re-read it.
+        bool rereads(LooperState changed, {LooperState? from}) {
+          publish(from ?? rigState());
+          trackChains[5] = [drive];
+          publish(changed);
+          return cubit.state.rig.chainEntriesAt(silent) != null;
+        }
+
+        test('the tracks there are', () {
+          expect(rereads(rigState(tracks: _emptyTracks(7))), isTrue);
+        });
+
+        test("a track's take state", () {
+          expect(
+            rereads(
+              rigState(
+                tracks: _tracksWith(const [Track(state: TrackState.playing)]),
+              ),
+            ),
+            isTrue,
+          );
+        });
+
+        test("a track's chain", () {
+          expect(
+            rereads(
+              rigState(
+                tracks: _tracksWith([
+                  Track(effects: [drive]),
+                ]),
+              ),
+            ),
+            isTrue,
+          );
+        });
+
+        test("a track's chain power", () {
+          expect(
+            rereads(
+              rigState(tracks: _tracksWith(const [Track(chainEnabled: false)])),
+            ),
+            isTrue,
+          );
+        });
+
+        test("a lane's chain", () {
+          expect(
+            rereads(
+              rigState(
+                tracks: _tracksWith([
+                  Track(
+                    lanes: [
+                      Lane(effects: [drive]),
+                    ],
+                  ),
+                ]),
+              ),
+              from: rigState(
+                tracks: _tracksWith(const [
+                  Track(lanes: [Lane()]),
+                ]),
+              ),
+            ),
+            isTrue,
+          );
+        });
+
+        test("a lane's chain power", () {
+          expect(
+            rereads(
+              rigState(
+                tracks: _tracksWith(const [
+                  Track(lanes: [Lane(chainEnabled: false)]),
+                ]),
+              ),
+              from: rigState(
+                tracks: _tracksWith(const [
+                  Track(lanes: [Lane()]),
+                ]),
+              ),
+            ),
+            isTrue,
+          );
+        });
+
+        test('an output chain', () {
+          expect(
+            rereads(
+              rigState(
+                outputChains: {
+                  0: FxChainEnvelope(entries: [drive]),
+                },
+              ),
+            ),
+            isTrue,
+          );
+        });
+
+        test('the All tracks chain', () {
+          expect(
+            rereads(
+              rigState(allTracksChain: FxChainEnvelope(entries: [drive])),
+            ),
+            isTrue,
+          );
+        });
+
+        test('the output buses there are', () {
+          expect(rereads(rigState(outputBusCount: 2)), isTrue);
+        });
+
+        test('the input pairs', () {
+          expect(
+            rereads(rigState(inputSetup: InputSetup(pairs: const {0: 0}))),
+            isTrue,
+          );
+        });
+
+        test('the lane counts', () {
+          expect(rereads(rigState(laneCounts: const {0: 2})), isTrue);
+        });
+
+        test('the inputs there are', () {
+          expect(rereads(rigState(inputChannels: 4)), isTrue);
+        });
+
+        test('the excluded inputs', () {
+          expect(rereads(rigState(excludedInputMask: 1)), isTrue);
+        });
+
+        test('the engine lifetime', () {
+          expect(rereads(rigState(mixGeneration: 1)), isTrue);
+        });
+
+        test('but not an effect setting', () {
+          final turned = drive.copyWith(params: const [0.9, 0.5, 0.5, 0.5]);
+          expect(
+            rereads(
+              rigState(
+                tracks: _tracksWith([
+                  Track(effects: [turned]),
+                ]),
+              ),
+              from: rigState(
+                tracks: _tracksWith([
+                  Track(effects: [drive]),
+                ]),
+              ),
+            ),
+            isFalse,
+          );
+        });
       });
 
       test('follows a rig replacement', () async {
@@ -567,11 +750,9 @@ void main() {
 
       test('stops listening for the rig when closed', () async {
         expect(monitorChanges.hasListener, isTrue);
-        expect(monitorParamChanges.hasListener, isTrue);
         expect(rigReplaced.hasListener, isTrue);
         await cubit.close();
         expect(monitorChanges.hasListener, isFalse);
-        expect(monitorParamChanges.hasListener, isFalse);
         expect(rigReplaced.hasListener, isFalse);
       });
     });

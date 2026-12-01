@@ -67,6 +67,11 @@ final class ControlRig extends Equatable implements RigReads {
 
   /// Every chain the rig has, by address, with its entries in processing
   /// order. A Loop address carries its lane; every other address has none.
+  ///
+  /// The entries are read again when a chain's shape or power changes, not
+  /// when a setting moves, so their parameter values are as of the last such
+  /// change. Nothing reads them from here: names, pictures, placement and
+  /// resolution use only what the entries are.
   final Map<FxAddress, List<TrackEffect>> chains;
 
   /// Every binding target the rig can offer, in signal order.

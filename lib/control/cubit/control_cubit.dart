@@ -70,12 +70,13 @@ typedef _ControlOrigins = ({
   Map<OwnedValueTarget, Object> owned,
 });
 
-/// The parts of a [LooperState] the rig is read from: each track's and
-/// lane's chain, the take state that moves a lane's chain provenance, the
-/// output and All tracks chains, and which tracks, lanes, inputs, pairs and
-/// buses there are, with the engine lifetime. Levels, pans and balances are
-/// not: the rig holds no values. The input chains are not in a LooperState;
-/// their own announces re-read the rig.
+/// The parts of a [LooperState] the rig is read from: the shape of each
+/// track's, lane's, output's and the All tracks chain ([_shape]), the take
+/// state that moves a lane's chain provenance, and which tracks, lanes,
+/// inputs, pairs and buses there are, with the engine lifetime. Levels, pans,
+/// balances and effect settings are not: the rig's readers name, place,
+/// resolve and power targets, and read no values. The input chains are not
+/// in a LooperState; their own announces re-read the rig.
 final class _RigInputs extends Equatable {
   new(LooperState state)
     : props = [
@@ -83,12 +84,19 @@ final class _RigInputs extends Equatable {
           [
             track.channel,
             track.state,
-            track.effects,
+            _shape(track.effects),
             track.chainEnabled,
-            for (final lane in track.lanes) [lane.effects, lane.chainEnabled],
+            for (final lane in track.lanes)
+              [_shape(lane.effects), lane.chainEnabled],
           ],
-        state.outputChains,
-        state.allTracksChain,
+        {
+          for (final MapEntry(:key, :value) in state.outputChains.entries)
+            key: [_shape(value.entries), value.chainEnabled],
+        },
+        [
+          _shape(state.allTracksChain.entries),
+          state.allTracksChain.chainEnabled,
+        ],
         state.outputBusCount,
         state.inputSetup.pairs.keys.toSet(),
         state.laneCounts,
@@ -99,6 +107,40 @@ final class _RigInputs extends Equatable {
 
   @override
   final List<Object?> props;
+
+  /// What a chain's entries are and whether each is on, without their
+  /// settings: a controller sweeping a parameter changes none of it.
+  static List<Object?> _shape(List<TrackEffect> entries) => [
+    for (final entry in entries)
+      switch (entry) {
+        BuiltInEffect() => [
+          entry.type,
+          entry.enabled,
+          entry.slotId,
+          entry.placement,
+          entry.channels,
+          entry.rack,
+          entry.module,
+          entry.presetId,
+          entry.variant,
+          entry.source,
+        ],
+        PluginEffect() => [
+          entry.ref,
+          entry.name,
+          entry.unavailable,
+          entry.unsupported,
+          entry.versionChanged,
+          entry.loading,
+          entry.enabled,
+          entry.slotId,
+          entry.placement,
+          entry.channels,
+          entry.rack,
+          entry.module,
+        ],
+      },
+  ];
 }
 
 final class _ExternalFeedbackBatch {
@@ -357,11 +399,12 @@ class ControlCubit({
     _midiSession = _looper.sessionRevision;
     _midiCaptures = midiDevices?.sessions ?? const {};
     _looperSub = _looper.looperState.listen(_onLooperState);
-    // The input chains are not in a LooperState, and a session load replaces
-    // the rig without saying which inputs changed.
+    // The input chains are not in a LooperState: every structural write to
+    // one (the chain, its power, an entry's power, a relink) is announced,
+    // and a session load replaces the rig without saying which inputs
+    // changed. A parameter write changes nothing the rig's readers use.
     _rigSubs = [
       _looper.monitorChanges.listen((_) => _refreshRig()),
-      _looper.monitorParamChanges.listen((_) => _refreshRig()),
       _looper.rigReplaced.listen((_) => _refreshRig()),
     ];
     _eventsSub = _pedal.events.listen(_handleEvent);
