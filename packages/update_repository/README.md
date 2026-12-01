@@ -16,8 +16,8 @@ import 'package:update_repository/system.dart';
 import 'package:update_repository/update_repository.dart';
 
 // The composition root builds the client with posix_spawn runners
-// (lib/app/run_segno.dart passes its startUpdateHelper).
-final env = SystemApplianceEnv(run: runProcess, start: startUpdateHelper);
+// (lib/app/run_segno.dart passes its startHelper).
+final env = SystemApplianceEnv(run: runProcess, start: startHelper);
 final updates = UpdateRepository(
   backend: createPlatformUpdateBackend(env: env),
 );

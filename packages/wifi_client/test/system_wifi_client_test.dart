@@ -9,7 +9,12 @@ import 'package:wifi_client/wifi_client.dart';
 
 Future<RunningHelper> _start(String executable, List<String> arguments) async {
   final process = await startProcess(executable, arguments);
-  return (stdout: process.stdout, stderr: process.stderr, kill: process.kill);
+  return (
+    stdout: process.stdout,
+    stderr: process.stderr,
+    exitCode: process.exitCode,
+    kill: process.kill,
+  );
 }
 
 SystemWifiClient _client({

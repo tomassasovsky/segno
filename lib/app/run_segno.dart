@@ -235,15 +235,12 @@ Future<void> runSegno(
   );
   // In-app updates. The backend is inert until the appliance/desktop backends
   // are wired, so the update UI stays hidden on unsupported builds.
-  const applianceEnv = SystemApplianceEnv(
-    run: runProcess,
-    start: startUpdateHelper,
-  );
+  const applianceEnv = SystemApplianceEnv(run: runProcess, start: startHelper);
   final updates = UpdateRepository(
     backend: createPlatformUpdateBackend(env: applianceEnv),
   );
   final wifi = WifiRepository(
-    client: createWifiClient(run: runProcess, start: startWifiHelper),
+    client: createWifiClient(run: runProcess, start: startHelper),
   );
   final brightness = createBrightnessClient(run: runProcess);
   // The same directory resolvers the session and performance repositories are
@@ -430,8 +427,10 @@ Future<String?> _digestBackingFile(String path) => Isolate.run(
   },
 );
 
-/// Starts the update helper with posix_spawn and hands its pipes over.
-Future<RunningUpdateHelper> startUpdateHelper(
+/// Starts a helper with posix_spawn and hands its pipes, its exit status and
+/// its kill to the client that asked: the update and Wi-Fi clients take the
+/// same shape.
+Future<RunningUpdateHelper> startHelper(
   String executable,
   List<String> arguments,
 ) async {
@@ -442,13 +441,4 @@ Future<RunningUpdateHelper> startUpdateHelper(
     exitCode: process.exitCode,
     kill: process.kill,
   );
-}
-
-/// Starts a Wi-Fi helper with posix_spawn and hands its pipes to the client.
-Future<RunningHelper> startWifiHelper(
-  String executable,
-  List<String> arguments,
-) async {
-  final process = await startProcess(executable, arguments);
-  return (stdout: process.stdout, stderr: process.stderr, kill: process.kill);
 }
