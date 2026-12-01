@@ -33,8 +33,7 @@ void main() {
       track: [drive, pitch],
       lane: const [],
     },
-    mixValues: {const TrackVolumeTarget(0): 0.4},
-    masterGain: 0.7,
+    mixTargets: const [TrackVolumeTarget(0)],
   );
 
   group('ControlRig', () {
@@ -83,21 +82,33 @@ void main() {
       expect(rig.rackGroupAt(track, 'gone'), isNull);
     });
 
-    test('reads a parameter, a Mixer control and the master gain', () {
-      const param = FxParamTarget(address: track, slotId: 'd-1', param: 0);
-      expect(rig.valueResolves(param), isTrue);
-      expect(rig.value(param), closeTo(0.3, 1e-9));
-      const shift = FxParamTarget(address: track, slotId: 'pitch', param: 0);
-      expect(pitch.params[0], closeTo(0.625, 1e-9));
-      expect(rig.value(shift), closeTo(0.75, 1e-9));
-      const past = FxParamTarget(address: track, slotId: 'd-1', param: 99);
-      expect(rig.valueResolves(past), isFalse);
-      expect(rig.value(past), isNull);
-      expect(rig.value(const TrackVolumeTarget(0)), 0.4);
+    test('resolves a parameter, a Mixer control and the master gain', () {
+      expect(
+        rig.valueResolves(
+          const FxParamTarget(address: track, slotId: 'd-1', param: 0),
+        ),
+        isTrue,
+      );
+      expect(
+        rig.valueResolves(
+          const FxParamTarget(address: track, slotId: 'pitch', param: 0),
+        ),
+        isTrue,
+      );
+      expect(
+        rig.valueResolves(
+          const FxParamTarget(address: track, slotId: 'd-1', param: 99),
+        ),
+        isFalse,
+      );
+      expect(rig.valueResolves(const TrackVolumeTarget(0)), isTrue);
       expect(rig.valueResolves(const TrackVolumeTarget(1)), isFalse);
-      expect(rig.value(const MasterGainTarget()), 0.7);
-      expect(rig.valueResolves(const ClickVolumeTarget()), isFalse);
-      expect(rig.value(const ClickVolumeTarget()), isNull);
+      expect(rig.valueResolves(const MasterGainTarget()), isTrue);
+      expect(
+        rig.valueResolves(const ClickVolumeTarget()),
+        isFalse,
+        reason: "an owned value is its owner's to answer",
+      );
     });
   });
 }

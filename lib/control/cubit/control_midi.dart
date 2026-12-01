@@ -913,7 +913,6 @@ extension MidiControlEditing on ControlCubit {
             case MasterGainTarget():
               if (_looper.setMasterGain(value).isOk) {
                 _masterGain = value;
-                _refreshRig();
                 accepted.add(entry.key);
               }
           }

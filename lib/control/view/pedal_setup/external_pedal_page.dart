@@ -1757,8 +1757,17 @@ class _ButtonPicker extends StatelessWidget {
                       // Both values start at what the parameter holds NOW, so
                       // adding the mapping invents no sound change.
                       final available = controlAvailability(context);
-                      if (!available.canAssign(control.target)) return;
-                      final now = available.value(control.target);
+                      final target = control.target;
+                      if (!available.canAssign(target)) return;
+                      final double? now;
+                      if (target is OwnedValueTarget) {
+                        now = available.owned.read(target);
+                      } else {
+                        final rig = context.read<ControlCubit>()
+                          ..readTargetValue(target);
+                        final reading = rig.state.valueReading;
+                        now = reading?.target == target ? reading?.value : null;
+                      }
                       if (now == null) return;
                       onAdd(
                         replacing is ControlValueTarget

@@ -71,10 +71,11 @@ typedef _ControlOrigins = ({
 });
 
 /// The parts of a [LooperState] the rig is read from: each track's and
-/// lane's chain and Mixer values, the take state that moves a lane's chain
-/// provenance, the output and All tracks chains, the inputs, pairs, buses and
-/// lane counts, and the engine lifetime. The input chains and the master gain
-/// are not in a LooperState; their own announces re-read the rig.
+/// lane's chain, the take state that moves a lane's chain provenance, the
+/// output and All tracks chains, and which tracks, lanes, inputs, pairs and
+/// buses there are, with the engine lifetime. Levels, pans and balances are
+/// not: the rig holds no values. The input chains are not in a LooperState;
+/// their own announces re-read the rig.
 final class _RigInputs extends Equatable {
   new(LooperState state)
     : props = [
@@ -84,16 +85,12 @@ final class _RigInputs extends Equatable {
             track.state,
             track.effects,
             track.chainEnabled,
-            track.volume,
-            track.pan,
-            for (final lane in track.lanes)
-              [lane.effects, lane.chainEnabled, lane.volume],
+            for (final lane in track.lanes) [lane.effects, lane.chainEnabled],
           ],
         state.outputChains,
         state.allTracksChain,
         state.outputBusCount,
-        state.inputSetup,
-        state.outputSetup,
+        state.inputSetup.pairs.keys.toSet(),
         state.laneCounts,
         state.status.inputChannels,
         state.status.excludedInputMask,
@@ -1184,7 +1181,6 @@ class ControlCubit({
               case MasterGainTarget():
                 if (_looper.setMasterGain(entry.value).isOk) {
                   _masterGain = entry.value;
-                  _refreshRig();
                   applied = true;
                   landed.add(entry.key);
                   recordParameter(entry.key);
@@ -3192,7 +3188,6 @@ class ControlCubit({
     if (_looper.setMasterGain(value).isOk) {
       _masterGain = value;
       _onOrdinaryFxWrite(const MasterGainTarget(), value);
-      _refreshRig();
     }
     // Push a fresh frame so the pedal ring reflects the new gain (the volume
     // meter is driven by the frame value, not a local echo).
@@ -4690,6 +4685,18 @@ class ControlCubit({
       _refreshRig();
     }
     _pushProjected();
+  }
+
+  /// Reads what [target] (an effect parameter, a Mixer control or the master
+  /// gain) holds now into [ControlState.valueReading], so a page can start a
+  /// new mapping where the control already is.
+  void readTargetValue(ControlValueTarget target) {
+    if (isClosed) return;
+    super.emit(
+      state.copyWith(
+        valueReading: (target: target, value: _live.value(target)),
+      ),
+    );
   }
 
   /// Re-reads [ControlState.rig] from the looper and publishes it when it
