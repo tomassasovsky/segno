@@ -65,8 +65,16 @@ touch_calibration_repository dart 100
 operation_guards      flutter 100
 audio_values          dart    100
 brightness_repository dart    100
-console_facts_repository dart 100
-touch_calibration_repository dart 100
+console_facts_client  dart    90
+local_storage_client  flutter 98
+midi_client           dart    97
+midi_device_repository flutter 92
+routing_graph         flutter 97
+segno_engine          flutter 76
+settings_repository   flutter 86
+wav_codec             dart    97
+wifi_client           dart    78
+wifi_repository       dart    64
 "
 
 CPUS="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)"
