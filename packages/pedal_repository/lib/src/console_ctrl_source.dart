@@ -1,11 +1,17 @@
 import 'dart:async';
 
-import 'package:controller_repository/controller_repository.dart';
-import 'package:pedal_repository/pedal_repository.dart';
+import 'package:controller_source/controller_source.dart';
+import 'package:pedal_repository/src/pedal_ctrl.dart';
+import 'package:pedal_repository/src/pedal_event.dart';
+import 'package:pedal_repository/src/pedal_repository.dart';
 
-/// Translates the current UART CTRL coordinates without losing raw precision.
-/// Configuration and action dispatch belong to ControlCubit.
+/// The console board's CTRL jacks as a [ControllerSource]: each reading the
+/// board reports, translated to the controller contract without losing raw
+/// precision, and every input on a jack unavailable when the board's link
+/// drops or the jack empties. Configuration and action dispatch belong to
+/// whoever consumes the source.
 class ConsoleCtrlSource implements ControllerSource {
+  /// Follows [pedal]'s CTRL readings and link status.
   new(PedalRepository pedal) {
     _sub = pedal.events.listen(_onEvent);
     _statusSub = pedal.statusChanges.listen((status) {
@@ -14,7 +20,11 @@ class ConsoleCtrlSource implements ControllerSource {
     });
   }
 
+  /// What a ring contact's id adds to its jack's: the tips are 0 and 1, the
+  /// rings 2 and 3.
   static const ringIdOffset = 2;
+
+  /// The controller id of [input].
   static int idFor(PedalCtrlInput input) =>
       input.jack.index +
       (input.contact == PedalCtrlContact.ring ? ringIdOffset : 0);

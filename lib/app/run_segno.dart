@@ -37,7 +37,6 @@ import 'package:segno/appliance/screen_capture.dart';
 import 'package:segno/bootstrap.dart';
 import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/view/fx/stomp/fx_stomp_textures.dart';
-import 'package:segno/pedal/console_ctrl_source.dart';
 import 'package:segno/session_directory.dart';
 import 'package:segno/visualizer/visualizer.dart';
 import 'package:session_repository/session_repository.dart';
