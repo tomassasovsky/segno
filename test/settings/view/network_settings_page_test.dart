@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/l10n/l10n.dart';
@@ -166,17 +167,20 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     final wifi = client ?? _PageWifiClient();
     await tester.pumpWidget(
-      MaterialApp(
-        theme: _theme(),
-        localizationsDelegates: appLocalizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        // The progress bar sweeps while a join runs; held still, a settled
-        // pump means the page is idle rather than mid-animation.
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context).copyWith(disableAnimations: true),
-          child: child!,
+      RepositoryProvider<WifiRepository>.value(
+        value: WifiRepository(client: wifi),
+        child: MaterialApp(
+          theme: _theme(),
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          // The progress bar sweeps while a join runs; held still, a settled
+          // pump means the page is idle rather than mid-animation.
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(disableAnimations: true),
+            child: child!,
+          ),
+          home: const NetworkSettingsPage(),
         ),
-        home: NetworkSettingsPage(repository: WifiRepository(client: wifi)),
       ),
     );
     await tester.pumpAndSettle();
