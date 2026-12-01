@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:ui' show IsolateNameServer;
 
 import 'package:backing_repository/backing_repository.dart';
 import 'package:backing_repository/system.dart';
@@ -30,7 +31,6 @@ import 'package:readout_repository/system.dart';
 import 'package:segno/app/audio_bootstrap.dart';
 import 'package:segno/app/font_licenses.dart';
 import 'package:segno/app/fx_catalogue_bundle.dart';
-import 'package:segno/app/isolate_name_server_directory.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/app/monitor_migration.dart';
 import 'package:segno/app/settings_mix_persistence.dart';
@@ -471,4 +471,22 @@ Future<RunningUpdateHelper> startHelper(
     exitCode: process.exitCode,
     kill: process.kill,
   );
+}
+
+/// [PortDirectory] over `dart:ui`'s [IsolateNameServer], which is one registry
+/// per Dart VM and therefore shared by every engine in the process.
+class IsolateNameServerDirectory implements PortDirectory {
+  /// Creates an [IsolateNameServerDirectory].
+  const new();
+
+  @override
+  SendPort? lookup(String name) => IsolateNameServer.lookupPortByName(name);
+
+  @override
+  void publish(String name, SendPort port) {
+    // Registering refuses a taken name, and a name outlives the isolate that
+    // took it, so a stale mapping has to be removed first.
+    IsolateNameServer.removePortNameMapping(name);
+    IsolateNameServer.registerPortWithName(port, name);
+  }
 }
