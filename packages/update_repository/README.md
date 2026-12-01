@@ -49,7 +49,7 @@ if (updates.isSupported) {
   belongs to the app's power flow.
 - `package:update_repository/system.dart` is for the composition root: it
   exports `SystemApplianceEnv`, `createPlatformUpdateBackend` and the
-  helper's path, which the app's `isAppliance()` checks. The helper's
+  helper's path, which the composition root checks. The helper's
   refusals (`BootPartitionReadOnlyException`, `UpdatePackageRefused`,
   `UpdateInstallingException`) come from `appliance_client` and are
   re-exported by the main library.

@@ -97,6 +97,26 @@ class _ReadGateStore extends FakeKeyValueStore {
 
 const _named = PowerSnapshot(currentSessionName: 'set');
 
+/// An installer that reports an install in progress while [installing].
+class _Installer extends UnsupportedPlatformBackend {
+  new({required this._halt});
+
+  final Future<void> Function() _halt;
+  bool installing = false;
+
+  @override
+  Future<void> powerOff() => _halt();
+
+  @override
+  Future<void> reboot() => _halt();
+
+  @override
+  bool get isSupported => true;
+
+  @override
+  Future<bool> installInProgress() async => installing;
+}
+
 void main() {
   late AppRuntime runtime;
   late FakeAudioEngine engine;
@@ -108,6 +128,8 @@ void main() {
   late PerformanceRepository performance;
   late String exportsDirectory;
   late _CountingBacking backing;
+  late StorageRepository storage;
+  late _Installer installer;
   var closeFailureExpected = false;
   var halts = 0;
 
@@ -165,7 +187,7 @@ void main() {
       pedal: pedal,
       performance: performance,
       sessions: sessions,
-      storage: StorageRepository(
+      storage: storage = StorageRepository(
         guards: GuardRegistry(),
         client: const UnsupportedUsbStorageClient(),
         exportsRoot: () async => '.',
@@ -174,10 +196,7 @@ void main() {
       ),
       backing: backing = _CountingBacking(),
       updates: UpdateRepository(
-        backend: UnsupportedPlatformBackend(
-          powerOff: () async => halts++,
-          reboot: () async => halts++,
-        ),
+        backend: installer = _Installer(halt: () async => halts++),
       ),
     );
     addTearDown(() async {
@@ -740,6 +759,39 @@ void main() {
       expect(runtime.control.isClosed, isTrue);
     },
   );
+
+  group('power', () {
+    test('an install the installer reports refuses the shutdown once the '
+        'session is saved', () async {
+      await runtime.start();
+      installer.installing = true;
+      runtime.power
+        ..press(_named)
+        ..shutDown(_named, save: () async {});
+      await pumpEventQueue();
+      expect(runtime.power.state.phase, PowerPhase.refuse);
+      expect(runtime.power.state.refusal, PowerRefusal.update);
+      expect(halts, 0);
+    });
+
+    test('a storage write held after the save holds the shutdown until it '
+        'is released', () async {
+      await runtime.start();
+      final lease = storage.acquire(
+        const InternalDestination(),
+        WritePurpose.copy,
+      );
+      runtime.power
+        ..press(_named)
+        ..shutDown(_named, save: () async {});
+      await pumpEventQueue();
+      expect(runtime.power.state.phase, PowerPhase.saving);
+      expect(runtime.power.state.step, PowerStep.finishOnDisk);
+      lease.release();
+      await pumpEventQueue();
+      expect(runtime.power.state.phase, PowerPhase.goodbye);
+    });
+  });
 
   test(
     'close cancels a pending halt before waiting for session storage',

@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/appliance/power_off/power_gate.dart';
+import 'package:segno/appliance/power_off/power_host.dart';
 import 'package:segno/backing/model/backing_state.dart';
 import 'package:segno/performance/cubit/performance_recorder_cubit.dart';
 import 'package:segno/session/cubit/session_cubit.dart';

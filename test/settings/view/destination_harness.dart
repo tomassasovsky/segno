@@ -13,6 +13,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/app/segno_navigator.dart';
+import 'package:segno/appliance/appliance_host.dart';
 import 'package:segno/appliance/cubit/display_brightness_cubit.dart';
 import 'package:segno/appliance/cubit/idle_dim_cubit.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
@@ -257,7 +258,11 @@ class DestinationHarness {
             value: TouchCalibrationRepository(client: touch),
           ),
           RepositoryProvider<GuardRegistry>.value(value: guards),
-          RepositoryProvider<WaveformWindowService>.value(value: link),
+          RepositoryProvider.value(value: ReadoutRepository(link: link)),
+          // Not the console: Settings shows no Power.
+          RepositoryProvider.value(
+            value: const ApplianceHost(isConsole: false),
+          ),
         ],
         child: MultiBlocProvider(
           providers: [

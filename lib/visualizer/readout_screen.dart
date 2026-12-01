@@ -17,16 +17,21 @@ import 'package:segno/visualizer/waveform_window.dart';
 /// It owns no audio engine and no repositories: it draws what the main screen
 /// sends over the screen link, and reports a touch on it back as activity, or
 /// as a calibration tap while the main screen is calibrating its touch.
+///
+/// [captureRequests] each ask for a capture of the readout, which
+/// [saveCapture] writes.
 Future<void> runReadoutScreen({
+  required Stream<void> captureRequests,
+  required SaveScreenCapture saveCapture,
   PortDirectory directory = const IsolateNameServerDirectory(),
 }) async {
   WidgetsFlutterBinding.ensureInitialized();
   final link = ReadoutScreenLink(directory: directory)..start();
   runApp(
     ScreenCapture(
-      // segno-capture's SIGUSR1 on the console; nothing elsewhere (#1555).
       screen: SegnoScreen.readout,
-      requests: screenCaptureRequests(),
+      requests: captureRequests,
+      save: saveCapture,
       child: ReadoutScreen(link: link),
     ),
   );

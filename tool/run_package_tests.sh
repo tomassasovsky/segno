@@ -32,6 +32,11 @@
 #     UartPort, counted from a macOS run plus the lines the Linux-only
 #     termios tests reach (pseudo-terminals and stty). On macOS it is far
 #     lower.
+#   screen_capture_client: the delete that finds its file already gone,
+#     which no test can time; 96.8%.
+#   systemd_notify_client: measured on macOS, where the socket tests skip
+#     (the notifier is Linux only) and only the factory's null branches
+#     run: 6.3%. Linux runs the rest.
 #   update_repository: the manifest's and the recovery's toString and
 #     hashCode, and setChannel's forwarding; 93.8% on Linux, where the
 #     appliance branch of createPlatformUpdateBackend runs (92.5% on macOS).
@@ -65,6 +70,8 @@ console_facts_repository dart 100
 touch_calibration_repository dart 100
 operation_guards      flutter 100
 audio_values          dart    100
+screen_capture_client dart    96
+systemd_notify_client dart    6
 brightness_repository dart    100
 console_facts_client  dart    90
 local_storage_client  flutter 98

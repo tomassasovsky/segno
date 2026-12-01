@@ -1,12 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter_test/flutter_test.dart';
-import 'package:segno/appliance/systemd_notify.dart';
+import 'package:systemd_notify_client/systemd_notify_client.dart';
+import 'package:test/test.dart';
 
 /// Binds an AF_UNIX datagram socket at [address] (a path, or `@name` in the
 /// abstract namespace) with python3, and returns its first datagram. Python
-/// stands in for systemd's end; the app's side is what is under test.
+/// stands in for systemd's end; this package's side is what is under test.
 Future<String> _receiveOne(String address, void Function() send) async {
   const script = r'''
 import socket, sys

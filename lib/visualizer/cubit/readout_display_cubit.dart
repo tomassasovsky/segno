@@ -9,7 +9,8 @@ import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/visualizer/application/readout_commands.dart';
 import 'package:segno/visualizer/application/waveform_display_controller.dart';
-import 'package:segno/visualizer/waveform_window_service.dart';
+import 'package:segno/visualizer/readout_command.dart';
+import 'package:segno/visualizer/readout_repository.dart';
 
 /// What the Track display reported that the shell says.
 class ReadoutDisplayState extends Equatable {
@@ -27,7 +28,7 @@ class ReadoutDisplayState extends Equatable {
 /// Runs the Track display: its window, the facts it draws, and the commands
 /// its Loop panel sends back.
 class ReadoutDisplayCubit extends Cubit<ReadoutDisplayState> {
-  /// Connects the Track display in [window] to [repository], drawing
+  /// Connects the Track display in [readout] to [repository], drawing
   /// [displayContext] until [updateContext] replaces it.
   ///
   /// The readout's Loop panel changes the tempo, the length and the record
@@ -39,13 +40,13 @@ class ReadoutDisplayCubit extends Cubit<ReadoutDisplayState> {
     required TempoSettings tempo,
     required RecordSettings record,
     required RecordTimingSettings timing,
-    required WaveformWindowService window,
+    required ReadoutRepository readout,
     required WaveformDisplayContext displayContext,
-  }) : _window = window,
+  }) : _readout = readout,
        _context = displayContext,
        _display = WaveformDisplayController(
          repository: repository,
-         window: window,
+         window: readout,
          context: displayContext,
        ),
        super(const ReadoutDisplayState()) {
@@ -55,15 +56,16 @@ class ReadoutDisplayCubit extends Cubit<ReadoutDisplayState> {
       record: record,
       timing: timing,
       dimmed: () => _context.dimmed,
-      onRefused: window.showRefusal,
+      onRefused: readout.showRefusal,
     );
-    window.onReadoutCommand = _commands.handle;
+    _commandSubscription = readout.commands.listen(_commands.handle);
     _failures = _display.failures.listen(_onFailure);
   }
 
-  final WaveformWindowService _window;
+  final ReadoutRepository _readout;
   final WaveformDisplayController _display;
   late final ReadoutCommands _commands;
+  late final StreamSubscription<ReadoutCommand> _commandSubscription;
   late final StreamSubscription<WaveformDisplayFailure> _failures;
   WaveformDisplayContext _context;
 
@@ -90,9 +92,14 @@ class ReadoutDisplayCubit extends Cubit<ReadoutDisplayState> {
   /// A touch on the readout woke the dimmed console.
   void woke() => _commands.woke();
 
+  /// Each touch on the readout, for the shell to wake an idle-dimmed
+  /// console with. A stream, not state: nothing on screen rebuilds from it.
+  // ignore: prefer_void_public_cubit_methods
+  Stream<void> get activity => _readout.activity;
+
   @override
   Future<void> close() async {
-    _window.onReadoutCommand = null;
+    unawaited(_commandSubscription.cancel());
     await _failures.cancel();
     try {
       await _display.close();

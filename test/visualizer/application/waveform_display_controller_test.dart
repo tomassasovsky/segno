@@ -8,6 +8,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:segno/visualizer/application/waveform_display_controller.dart';
 import 'package:segno/visualizer/performance_readout.dart';
 import 'package:segno/visualizer/readout_command.dart';
+import 'package:segno/visualizer/readout_repository.dart';
 import 'package:segno/visualizer/waveform_window_service.dart';
 
 class _Looper extends Mock implements LooperRepository;
@@ -111,7 +112,7 @@ void main() {
 
   WaveformDisplayController build() => WaveformDisplayController(
     repository: repository,
-    window: window,
+    window: ReadoutRepository(link: window),
     context: _context(0),
   );
 

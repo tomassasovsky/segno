@@ -824,6 +824,13 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  screen_capture_client:
+    dependency: transitive
+    description:
+      path: "packages/screen_capture_client"
+      relative: true
+    source: path
+    version: "0.1.0"
   segno_engine:
     dependency: "direct main"
     description:
@@ -1008,6 +1015,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.3.1"
+  systemd_notify_client:
+    dependency: transitive
+    description:
+      path: "packages/systemd_notify_client"
+      relative: true
+    source: path
+    version: "0.1.0"
   term_glyph:
     dependency: transitive
     description:

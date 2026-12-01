@@ -19,7 +19,6 @@ import 'package:pedal_repository/pedal_repository.dart';
 import 'package:pedal_repository/system.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/audio_bootstrap.dart';
-import 'package:segno/app/directory_sync.dart';
 import 'package:segno/app/font_licenses.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/app/monitor_migration.dart';
@@ -27,9 +26,8 @@ import 'package:segno/app/settings_mix_persistence.dart';
 import 'package:segno/app/vendored_licenses.dart';
 import 'package:segno/app/view/app.dart';
 import 'package:segno/appliance/boot_readiness.dart';
-import 'package:segno/appliance/is_appliance.dart';
+import 'package:segno/appliance/power_off/power_key_source.dart';
 import 'package:segno/appliance/screen_capture.dart';
-import 'package:segno/appliance/systemd_notify.dart';
 import 'package:segno/bootstrap.dart';
 import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/view/fx/stomp/fx_stomp_textures.dart';
@@ -89,12 +87,23 @@ Future<void> runSegno(
   // And the typefaces bundled with the app.
   registerFontLicenses();
 
+  // Whether this is the console: Linux, with the appliance image's update
+  // helper installed. Decided once, here: every appliance-only source (the
+  // FX workers' cores, the pedal link, the power key, screen captures) is
+  // gated on it.
+  final appliance = Platform.isLinux && File(kApplianceHelperPath).existsSync();
+  // segno-capture's SIGUSR1 on the console; nothing elsewhere (#1555).
+  final captureRequests = screenCaptureRequests(appliance: appliance);
+
   // On the appliance ivi-homescreen runs one engine per screen and names each
   // one's role in its Dart arguments (homescreen.toml). With no screen named
   // (the macOS dev host) this is the main screen, with no Track display.
   final screen = segnoScreenFrom(args);
   if (screen == SegnoScreen.readout) {
-    await runReadoutScreen();
+    await runReadoutScreen(
+      captureRequests: captureRequests,
+      saveCapture: saveScreenCapture,
+    );
     return;
   }
 
@@ -134,15 +143,12 @@ Future<void> runSegno(
     // the live inputs' chains on cores 1 and 2 beside the audio callback on
     // core 3, and core 0 keeps the interrupts and the UI. Elsewhere the
     // callback runs every chain.
-    if (isAppliance()) engine.setFxWorkers(count: 2, cores: const [3, 1, 2]);
+    if (appliance) engine.setFxWorkers(count: 2, cores: const [3, 1, 2]);
     // Instruments read the engine through the looper's poll (#1197).
     final engineSnapshots = StreamController<EngineSnapshot>.broadcast(
       sync: true,
     );
-    looper = LooperRepository(
-      engine: engine,
-      engineSnapshots: engineSnapshots,
-    );
+    looper = LooperRepository(engine: engine, engineSnapshots: engineSnapshots);
     session = SessionRepository(
       engine: engine,
       sessionsRoot: defaultSessionsRoot,
@@ -197,7 +203,7 @@ Future<void> runSegno(
   // the appliance (the link owns the device node, retries until the overlay
   // lands, and reports every state change to the log), or a board-less link
   // everywhere else — a Linux desktop included, which has no board to find.
-  final pedalLink = isAppliance()
+  final pedalLink = appliance
       ? UartPedalLink(
           port: UartPort(io: const NativeUartPedalIo()),
           log: AppLog.info,
@@ -308,9 +314,9 @@ Future<void> runSegno(
   final displayOutputs = createDisplayOutputs();
   await bootstrap(
     () => ScreenCapture(
-      // segno-capture's SIGUSR1 on the console; nothing elsewhere (#1555).
       screen: SegnoScreen.main,
-      requests: screenCaptureRequests(),
+      requests: captureRequests,
+      save: saveScreenCapture,
       child: App(
         repository: looper,
         controllerRepository: controllerRepository,
@@ -319,7 +325,9 @@ Future<void> runSegno(
         audioRecoveryConfig: audioRecoveryConfig,
         settings: settings,
         mixSettings: mixSettings,
-        waveformWindow: readoutLink ?? NoopWaveformWindowService(),
+        readout: ReadoutRepository(
+          link: readoutLink ?? NoopWaveformWindowService(),
+        ),
         sessionRepository: session,
         performanceRepository: performance,
         backingRepository: backing,
@@ -335,6 +343,9 @@ Future<void> runSegno(
         cpuLoad: systemCpuLoad(),
         guards: registry,
         storage: storage,
+        appliance: appliance,
+        // The rear power button, read on the main screen only.
+        powerKeySource: openAppliancePowerKeySource(onAppliance: appliance),
       ),
     ),
   );
@@ -384,6 +395,19 @@ CpuLoadRepository systemCpuLoad({String proc = '/proc'}) {
     read: (name) => File('$proc/$name').readAsString(),
     cores: Platform.numberOfProcessors,
   );
+}
+
+/// Flushes the directory [path]'s own entries to disk, so a rename inside it
+/// is durable when this returns, not only once the filesystem next commits.
+///
+/// Best effort, as a session save wants it: when the sync fails the rename is
+/// still atomic, and only its durability waits for the filesystem.
+void syncSessionDirectory(String path) {
+  try {
+    const NativeStorageIo().syncDirectory(path);
+  } on FileSystemException {
+    // The rename stands; the filesystem commits it on its own.
+  }
 }
 
 /// The backing player's managed `Backing tracks` store under the exports

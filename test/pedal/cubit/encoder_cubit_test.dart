@@ -39,17 +39,43 @@ void main() {
     );
 
     blocTest<EncoderCubit, EncoderGesture?>(
-      'a zero turn and a release are no gesture',
+      'a zero turn, a release, a footswitch and a CTRL jack are no gesture',
       build: () => EncoderCubit(pedal: pedal),
       act: (_) async {
+        final events = <PedalEvent>[];
+        final subscription = pedal.events.listen(events.add);
         link
           ..hello()
           ..turn(0)
           ..pressEncoder(down: false)
+          ..press(PedalButton.recPlay, down: true)
+          ..press(PedalButton.recPlay, down: false)
+          ..emit(
+            const CtrlMessage(
+              jack: PedalCtrlJack.ctrl1,
+              kind: PedalCtrlKind.expression,
+              value: 40,
+            ),
+          )
           ..turn(-1);
         await pumpEventQueue();
+        await subscription.cancel();
+        // The pedal did report them; the cubit made nothing of them.
+        expect(events.whereType<ButtonPressed>(), hasLength(1));
+        expect(events.whereType<CtrlChanged>(), hasLength(1));
       },
       expect: () => const [EncoderGesture(serial: 1, delta: -1)],
     );
+
+    test('stops following the pedal once closed', () async {
+      final cubit = EncoderCubit(pedal: pedal);
+      await cubit.close();
+      link
+        ..hello()
+        ..turn(1)
+        ..pressEncoder(down: true);
+      await pumpEventQueue();
+      expect(cubit.state, isNull);
+    });
   });
 }

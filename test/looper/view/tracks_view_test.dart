@@ -24,6 +24,7 @@ import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/app/view/standing_notices.dart';
+import 'package:segno/appliance/appliance_host.dart';
 import 'package:segno/appliance/cubit/display_brightness_cubit.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/common/console_surface.dart';
@@ -298,8 +299,12 @@ void main() {
   }) => tester.pumpWidget(
     // The app provides the pedal above the navigator, where the capture
     // dialog's route reads it.
-    RepositoryProvider<PedalRepository>.value(
-      value: pedalRepo,
+    MultiRepositoryProvider(
+      providers: [
+        RepositoryProvider<PedalRepository>.value(value: pedalRepo),
+        // Not the console: Settings shows no Power.
+        RepositoryProvider.value(value: const ApplianceHost(isConsole: false)),
+      ],
       child: BlocProvider<NoticesCubit>.value(
         value: notices,
         child: MaterialApp(
