@@ -11,7 +11,11 @@ void main() {
     final client = openNativeMidiClient();
     addTearDown(client.dispose);
 
-    expect(client.enumerate(), isA<List<MidiInputPort>>());
+    // The host's ports read the same twice in a row, and none of them is
+    // the id opened below.
+    final ports = client.enumerate();
+    expect(client.enumerate(), ports);
+    expect(ports.map((p) => p.id), isNot(contains('segno-no-such-port')));
     expect(
       client.open('segno-no-such-port', (_, _, _, _) {}),
       isNot(0),
