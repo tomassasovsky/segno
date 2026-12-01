@@ -32,5 +32,5 @@ export 'src/models/storage_failure.dart'
         StorageVolumeLost;
 export 'src/models/storage_volume.dart' show StorageVolume;
 export 'src/storage_repository.dart'
-    show CopyBytes, SourceReadFailure, StorageRepository;
+    show CopyBytes, SourceReadFailure, StorageRepository, UpdatePackageFile;
 export 'src/write_lease.dart' show HeldLease, WriteLease, WritePurpose;
