@@ -63,6 +63,7 @@ import 'package:wifi_client/wifi_client.dart';
 import 'package:wifi_repository/wifi_repository.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/link_streams.dart';
 
 const _unsupportedWifi = WifiRepository(client: UnsupportedWifiClient());
 const _unsupportedBrightness = BrightnessRepository(
@@ -202,7 +203,7 @@ class _DeferredUpdateBackend extends _FakeUpdateBackend {
   Future<UpdateManifest?> fetchManifest() => _manifest.future;
 }
 
-class _RecordingWindowService implements MainScreenLink {
+class _RecordingWindowService with LinkStreams implements MainScreenLink {
   new({this.openResult = true});
 
   /// What [open] reports — `false` simulates a window that never readies.
@@ -226,18 +227,6 @@ class _RecordingWindowService implements MainScreenLink {
 
   @override
   Future<bool> ping() async => false;
-
-  @override
-  void Function()? onWindowReady;
-
-  @override
-  void Function()? onWindowActivity;
-
-  @override
-  void Function(({double x, double y}) tap)? onCalibrationTap;
-
-  @override
-  void Function(Map<Object?, Object?> command)? onReadoutCommand;
 
   /// Every refusal the app sent back to the readout.
   final refusals = <ReadoutRefusal>[];
@@ -726,6 +715,8 @@ class _PowerKey implements PowerKeySource {
 
   void press() => _presses.add(null);
 
+  bool get closed => _presses.isClosed;
+
   @override
   Future<void> close() => _presses.close();
 }
@@ -953,7 +944,7 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
         await pumpEventQueue();
         expect(window.closeCalls, 1);
-        expect(window.onWindowReady, isNull);
+        expect(window.ready.hasListener, isFalse);
         expect(control.isClosed, isTrue);
         expect(looper.isClosed, isTrue);
         expect(tester.takeException(), isNull);
@@ -3990,6 +3981,19 @@ void main() {
       expect(noticeSaid(AppNoticeId.update), isFalse);
     });
 
+    testWidgets('closing the app closes the power button reader', (
+      tester,
+    ) async {
+      final key = _PowerKey();
+      await pumpApp(tester, NoopMainScreenLink(), powerKeySource: key);
+      expect(key.closed, isFalse);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+
+      expect(key.closed, isTrue);
+    });
+
     testWidgets('renders the looper as the home page in tracks', (
       tester,
     ) async {
@@ -5164,11 +5168,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 40));
       expect(windowService.readouts.last.loop.ready, isTrue);
 
-      windowService.onReadoutCommand!(const LengthSet(8).toMap());
-      windowService.onReadoutCommand!(
-        const TimingSet(RecordTiming.half).toMap(),
-      );
-      windowService.onReadoutCommand!(const SignatureSet(6, 8).toMap());
+      windowService.commands.add(const LengthSet(8).toMap());
+      windowService.commands.add(const TimingSet(RecordTiming.half).toMap());
+      windowService.commands.add(const SignatureSet(6, 8).toMap());
       await tester.pump(const Duration(milliseconds: 40));
       await tester.pump(const Duration(milliseconds: 40));
 
@@ -5195,7 +5197,7 @@ void main() {
 
       // This harness never starts the audio engine, so the clear is
       // refused as the main screen's is: the interface is stopped.
-      windowService.onReadoutCommand!(const TempoClear().toMap());
+      windowService.commands.add(const TempoClear().toMap());
       await tester.pump(const Duration(milliseconds: 40));
 
       expect(windowService.refusals, [ReadoutRefusal.tempoClearStopped]);
@@ -5218,15 +5220,15 @@ void main() {
       await tester.pump(const Duration(seconds: 121));
 
       // Touch down wakes the console; the release then sends the length.
-      windowService.onWindowActivity!();
-      windowService.onReadoutCommand!(LengthSet(before == 8 ? 4 : 8).toMap());
+      windowService.activity.add(null);
+      windowService.commands.add(LengthSet(before == 8 ? 4 : 8).toMap());
       await tester.pump(const Duration(milliseconds: 40));
       expect(record.state.defaultLengthBars, before);
 
       // A touch after the waking one acts.
       await tester.pump(const Duration(seconds: 1));
-      windowService.onWindowActivity!();
-      windowService.onReadoutCommand!(LengthSet(before == 8 ? 4 : 8).toMap());
+      windowService.activity.add(null);
+      windowService.commands.add(LengthSet(before == 8 ? 4 : 8).toMap());
       await tester.pump(const Duration(milliseconds: 40));
       expect(record.state.defaultLengthBars, before == 8 ? 4 : 8);
     });
@@ -5245,7 +5247,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 40));
       expect(windowService.readouts.last.dimmed, isTrue);
 
-      windowService.onWindowActivity!();
+      windowService.activity.add(null);
       await tester.pump(const Duration(milliseconds: 40));
       expect(windowService.readouts.last.dimmed, isFalse);
     });
@@ -5894,7 +5896,7 @@ void main() {
         final frames = rig.window.pushCalls;
         final readouts = rig.window.readouts.length;
 
-        rig.window.onWindowReady!();
+        rig.window.ready.add(null);
         await tester.pump(const Duration(milliseconds: 100));
 
         expect(

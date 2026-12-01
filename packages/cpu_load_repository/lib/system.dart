@@ -6,5 +6,5 @@
 /// client factory.
 library;
 
-export 'package:console_facts_client/console_facts_client.dart'
+export 'package:kernel_facts_client/kernel_facts_client.dart'
     show openCpuLoadReader;

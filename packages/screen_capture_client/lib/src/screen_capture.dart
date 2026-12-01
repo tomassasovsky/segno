@@ -5,10 +5,6 @@ import 'dart:math' show max;
 /// Where the console's screen captures land (#1555).
 const _captureDirectory = '/data/capture';
 
-/// How many captures of each screen are kept. Older ones are deleted as a new
-/// one lands, so repeated captures cannot fill `/data`.
-const _capturesKept = 5;
-
 /// What asks for a capture: SIGUSR1 on the console ([appliance]), which
 /// `segno-capture` sends, and nothing anywhere else.
 ///
@@ -33,7 +29,8 @@ String screenCaptureName(String screen, DateTime at) {
 }
 
 /// Writes [png] as [screen]'s capture taken at [at] into [directory], creating
-/// it, and keeps it and the newest [kept] - 1 other captures of that screen.
+/// it, and keeps it and the newest [kept] - 1 other captures of that screen;
+/// the older ones are deleted.
 ///
 /// The PNG is written under a `.part` name and renamed, so a reader that
 /// waits for `<screen>-*.png` never sees a half-written file. A `.part` left
@@ -43,8 +40,8 @@ Future<String> saveScreenCapture({
   required String screen,
   required DateTime at,
   required List<int> png,
+  required int kept,
   String directory = _captureDirectory,
-  int kept = _capturesKept,
 }) async {
   final dir = await Directory(directory).create(recursive: true);
   final path = '${dir.path}/${screenCaptureName(screen, at)}';

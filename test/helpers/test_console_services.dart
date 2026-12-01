@@ -13,7 +13,8 @@ ConsoleServicesRepository testConsoleServices({
 }) => ConsoleServicesRepository(
   captureRequests: captureRequests,
   saveCapture:
-      saveCapture ?? ({required screen, required at, required png}) async => '',
+      saveCapture ??
+      ({required screen, required at, required png, required kept}) async => '',
   powerKey: powerKey,
   notify: notify,
 );

@@ -15,7 +15,10 @@ void main() {
       expect(await link.showCalibrationTarget((x: 0.5, y: 0.5)), isFalse);
       expect(await link.ping(), isFalse);
       await link.close();
-      expect(link.onWindowReady, isNull);
+      expect(await link.windowReady.isEmpty, isTrue);
+      expect(await link.windowActivity.isEmpty, isTrue);
+      expect(await link.calibrationTaps.isEmpty, isTrue);
+      expect(await link.readoutCommands.isEmpty, isTrue);
     },
   );
 }

@@ -159,8 +159,10 @@ void main() {
     final peaks = Float32List.fromList([0.2, 0.4]);
     final seeded = Completer<void>();
     // What App does: re-seed the readout the moment it announces itself.
-    service.onWindowReady = () =>
-        seeded.complete(service.pushWaveform(peaks, 0.5, 'Seed'));
+    final ready = service.windowReady.listen(
+      (_) => seeded.complete(service.pushWaveform(peaks, 0.5, 'Seed')),
+    );
+    addTearDown(ready.cancel);
     final opening = service.open();
     await settle();
     final readout = startReadout();
@@ -241,7 +243,8 @@ void main() {
     test('a readout that re-announces itself is re-seeded', () async {
       final readout = startReadout();
       var announcements = 0;
-      service.onWindowReady = () => announcements++;
+      final ready = service.windowReady.listen((_) => announcements++);
+      addTearDown(ready.cancel);
       await service.open();
       await settle();
       final peaks = Float32List.fromList([0.3, 0.6]);
@@ -300,7 +303,8 @@ void main() {
   test('a touch on the readout reaches the main screen', () async {
     final link = startReadout();
     var touches = 0;
-    service.onWindowActivity = () => touches++;
+    final activity = service.windowActivity.listen((_) => touches++);
+    addTearDown(activity.cancel);
     await service.open();
     await settle();
 
@@ -313,7 +317,8 @@ void main() {
   test('a command on the readout reaches the main screen (#1654)', () async {
     final link = startReadout();
     final commands = <Map<Object?, Object?>>[];
-    service.onReadoutCommand = commands.add;
+    final heard = service.readoutCommands.listen(commands.add);
+    addTearDown(heard.cancel);
     await service.open();
     await settle();
 
@@ -331,7 +336,8 @@ void main() {
   test('a command that is not a map is dropped', () async {
     startReadout();
     final commands = <Map<Object?, Object?>>[];
-    service.onReadoutCommand = commands.add;
+    final heard = service.readoutCommands.listen(commands.add);
+    addTearDown(heard.cancel);
     await service.open();
     await settle();
 
@@ -369,7 +375,8 @@ void main() {
     test('draws a target on the readout and brings its taps back', () async {
       final link = startReadout();
       final taps = <({double x, double y})>[];
-      service.onCalibrationTap = taps.add;
+      final heard = service.calibrationTaps.listen(taps.add);
+      addTearDown(heard.cancel);
       await service.open();
       await settle();
 

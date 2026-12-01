@@ -58,17 +58,26 @@ class ScreenLinkMain implements MainScreenLink {
   Map<String, Object?>? _lastReadout;
   var _readoutRevision = 0;
 
-  @override
-  void Function()? onWindowActivity;
+  final _windowReady = StreamController<void>.broadcast(sync: true);
+  final _windowActivity = StreamController<void>.broadcast(sync: true);
+  final _calibrationTaps = StreamController<({double x, double y})>.broadcast(
+    sync: true,
+  );
+  final _readoutCommands = StreamController<Map<Object?, Object?>>.broadcast(
+    sync: true,
+  );
 
   @override
-  void Function(({double x, double y}) tap)? onCalibrationTap;
+  Stream<void> get windowReady => _windowReady.stream;
 
   @override
-  void Function(Map<Object?, Object?> command)? onReadoutCommand;
+  Stream<void> get windowActivity => _windowActivity.stream;
 
   @override
-  void Function()? onWindowReady;
+  Stream<({double x, double y})> get calibrationTaps => _calibrationTaps.stream;
+
+  @override
+  Stream<Map<Object?, Object?>> get readoutCommands => _readoutCommands.stream;
 
   /// Whether the readout is currently shown.
   @visibleForTesting
@@ -100,7 +109,7 @@ class ScreenLinkMain implements MainScreenLink {
         // never get one.
         _forgetScreenState();
         // The link is open BEFORE anyone hears of the announcement: the caller
-        // re-seeds the readout from [onWindowReady], and a push made while
+        // re-seeds the readout from [windowReady], and a push made while
         // still closed would be dropped without the error that makes the
         // caller retry it — on a quiet rig, a blank waveform for good.
         if (_opening) {
@@ -111,7 +120,7 @@ class ScreenLinkMain implements MainScreenLink {
         // scratch anyway.
         if (_open) {
           port.send({'op': ScreenLinkOp.show});
-          onWindowReady?.call();
+          _windowReady.add(null);
         } else {
           // Say so: a readout left showing by an earlier main screen would
           // otherwise hold its last picture.
@@ -124,15 +133,15 @@ class ScreenLinkMain implements MainScreenLink {
         final seq = message['seq'];
         if (seq is int) _acks.remove(seq)?.complete();
       case ScreenLinkOp.activity:
-        onWindowActivity?.call();
+        _windowActivity.add(null);
       case ScreenLinkOp.command:
         final command = message['command'];
-        if (command is Map<Object?, Object?>) onReadoutCommand?.call(command);
+        if (command is Map<Object?, Object?>) _readoutCommands.add(command);
       case ScreenLinkOp.calibrationTap:
         final x = message['x'];
         final y = message['y'];
         if (x is num && y is num) {
-          onCalibrationTap?.call((x: x.toDouble(), y: y.toDouble()));
+          _calibrationTaps.add((x: x.toDouble(), y: y.toDouble()));
         }
     }
   }

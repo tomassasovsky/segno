@@ -10,11 +10,12 @@ import 'package:segno/settings/touch_calibration/view/touch_calibration_page.dar
 import 'package:segno/theme/theme.dart';
 import 'package:touch_calibration_client/touch_calibration_client.dart';
 
+import '../../../helpers/link_streams.dart';
 import '../../view/destination_harness.dart';
 import '../fake_touch_calibration_client.dart';
 
 /// A Track display link that records what calibration drew on it.
-class _RecordingLink extends NoopMainScreenLink {
+class _RecordingLink extends NoopMainScreenLink with LinkStreams {
   bool linked = true;
   final shown = <({TouchPoint? target, String label})>[];
 
@@ -233,7 +234,7 @@ void main() {
       expect(text(tester, 'touch_calibration_step'), '1 of 5');
 
       for (final point in TouchCalibrationPage.captureTargets) {
-        link.onCalibrationTap!(point);
+        link.taps.add(point);
         await tester.pumpAndSettle();
       }
       expect(client.calls, ['read readout', 'apply readout']);
@@ -246,7 +247,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(TouchCalibrationPage), findsNothing);
       expect(link.shown.last.target, isNull);
-      expect(link.onCalibrationTap, isNull);
+      expect(link.taps.hasListener, isFalse);
     });
 
     testWidgets('an unreachable Track display ends the calibration', (

@@ -12,6 +12,8 @@ class _PowerKey implements PowerKeySource {
   @override
   Stream<void> get presses => _presses.stream;
 
+  bool get closed => _presses.isClosed;
+
   @override
   Future<void> close() => _presses.close();
 }
@@ -20,6 +22,7 @@ Future<String> _noSave({
   required String screen,
   required DateTime at,
   required List<int> png,
+  required int kept,
 }) async => '';
 
 void main() {
@@ -73,15 +76,40 @@ void main() {
       expect(repository.notifySystemd('READY=1'), isFalse);
     });
 
+    test('close closes the power button it was given', () async {
+      final key = _PowerKey();
+      final repository = ConsoleServicesRepository(
+        captureRequests: const Stream<void>.empty(),
+        saveCapture: _noSave,
+        powerKey: key,
+      );
+      await repository.close();
+      expect(key.closed, isTrue);
+    });
+
+    test('close does nothing without a power button', () async {
+      final repository = ConsoleServicesRepository(
+        captureRequests: const Stream<void>.empty(),
+        saveCapture: _noSave,
+      );
+      await expectLater(repository.close(), completes);
+    });
+
     test('passes capture requests and writes through', () async {
       final requests = StreamController<void>();
-      final writes = <(String, DateTime, List<int>)>[];
+      final writes = <(String, DateTime, List<int>, int)>[];
       final repository = ConsoleServicesRepository(
         captureRequests: requests.stream,
-        saveCapture: ({required screen, required at, required png}) async {
-          writes.add((screen, at, png));
-          return '/data/capture/$screen.png';
-        },
+        saveCapture:
+            ({
+              required screen,
+              required at,
+              required png,
+              required kept,
+            }) async {
+              writes.add((screen, at, png, kept));
+              return '/data/capture/$screen.png';
+            },
       );
       final asked = repository.captureRequests.first;
       requests.add(null);
@@ -96,6 +124,8 @@ void main() {
       expect(writes.single.$1, 'main');
       expect(writes.single.$2, at);
       expect(writes.single.$3, [1, 2]);
+      expect(writes.single.$4, ConsoleServicesRepository.capturesKept);
+      expect(ConsoleServicesRepository.capturesKept, 5);
     });
   });
 }

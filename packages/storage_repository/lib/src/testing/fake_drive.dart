@@ -26,10 +26,10 @@ typedef DriveCopy = ({
 /// for the guard table.
 class FakeDrive implements StorageRepository {
   /// Creates a drive of [generation] mounted at [mount], whose export makes
-  /// its directory calls through [storageIo].
+  /// its directory calls through `storageIo`.
   new(
     this.mount, {
-    required this.storageIo,
+    required this._storageIo,
     this.generation = 3,
     this.status = RemovableVolumeStatus.mounted,
     this.fsType = 'exfat',
@@ -38,8 +38,7 @@ class FakeDrive implements StorageRepository {
   /// Where the drive is mounted.
   final String mount;
 
-  /// The storage client [exportToDrive] makes its directory calls through.
-  final engine.StorageIo storageIo;
+  final engine.StorageIo _storageIo;
 
   /// The attach counter it was given.
   final int generation;
@@ -201,8 +200,8 @@ class FakeDrive implements StorageRepository {
   /// Reports a change to listeners.
   void announce() => _changes.add(current);
 
-  /// The repository's own export, over this drive's calls and [storageIo]'s
-  /// directory calls; the drive answers the copies and syncs itself.
+  /// The repository's own export, over this drive's calls and its storage
+  /// client's directory calls; the drive answers the copies and syncs itself.
   @override
   Future<String> exportToDrive(
     DriveExportPlan plan, {
@@ -212,7 +211,7 @@ class FakeDrive implements StorageRepository {
     void Function(double fraction)? onProgress,
     bool Function()? cancelled,
     void Function(String step)? onSwapStep,
-  }) => DriveExport(this, storageIo).run(
+  }) => DriveExport(this, _storageIo).run(
     plan,
     generation: generation,
     policy: policy,

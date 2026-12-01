@@ -7,7 +7,9 @@ import 'dart:typed_data';
 /// has no Track display, uses [NoopMainScreenLink].
 ///
 /// Everything crosses as the wire's plain maps. What they mean belongs to
-/// the readout repository, which encodes and decodes them.
+/// the readout repository, which encodes and decodes them. What the readout
+/// sends back arrives on broadcast streams that deliver synchronously, while
+/// the message is being handled.
 abstract interface class MainScreenLink {
   /// Shows the readout (idempotent).
   ///
@@ -52,7 +54,7 @@ abstract interface class MainScreenLink {
   /// second screen holds stale facts for the rest of the set.
   Future<void> pushReadout(Map<String, Object?> readout);
 
-  /// Fired when the readout announces it is up — and therefore that it is
+  /// Each time the readout announces it is up — and therefore that it is
   /// holding NOTHING.
   ///
   /// Both send diffs (here and in any gate the caller keeps in front of
@@ -60,7 +62,7 @@ abstract interface class MainScreenLink {
   /// readout that comes back without this side closing it invalidates them.
   /// The link drops its own; this is how the caller hears about it and
   /// drops the one the link cannot reach.
-  abstract void Function()? onWindowReady;
+  Stream<void> get windowReady;
 
   /// Shows a touch calibration [target] on the Track display, a point in its
   /// normalized coordinates, with [label] saying which step it is; a `null`
@@ -71,16 +73,16 @@ abstract interface class MainScreenLink {
     String label = '',
   });
 
-  /// Fired with each tap on the Track display while it shows a calibration
-  /// target, as a point in its normalized coordinates.
-  abstract void Function(({double x, double y}) tap)? onCalibrationTap;
+  /// Each tap on the Track display while it shows a calibration target, as a
+  /// point in its normalized coordinates.
+  Stream<({double x, double y})> get calibrationTaps;
 
-  /// Fired when a player touches the readout.
-  abstract void Function()? onWindowActivity;
+  /// Each time a player touches the readout.
+  Stream<void> get windowActivity;
 
-  /// Fired with each change a player asks for on the readout, as the map
-  /// the readout sent. The caller decodes and applies it.
-  abstract void Function(Map<Object?, Object?> command)? onReadoutCommand;
+  /// Each change a player asks for on the readout, as the map the readout
+  /// sent. The caller decodes and applies it.
+  Stream<Map<Object?, Object?>> get readoutCommands;
 
   /// Tells the readout the main screen refused a command it sent, by the
   /// refusal's wire name. Dropped when the readout is not linked: the panel
@@ -96,16 +98,16 @@ abstract interface class MainScreenLink {
 /// display.
 class NoopMainScreenLink implements MainScreenLink {
   @override
-  void Function()? onWindowReady;
+  Stream<void> get windowReady => const Stream.empty();
 
   @override
-  void Function()? onWindowActivity;
+  Stream<void> get windowActivity => const Stream.empty();
 
   @override
-  void Function(({double x, double y}) tap)? onCalibrationTap;
+  Stream<({double x, double y})> get calibrationTaps => const Stream.empty();
 
   @override
-  void Function(Map<Object?, Object?> command)? onReadoutCommand;
+  Stream<Map<Object?, Object?>> get readoutCommands => const Stream.empty();
 
   @override
   Future<bool> open() async => true;

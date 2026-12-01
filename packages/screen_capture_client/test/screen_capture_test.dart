@@ -47,6 +47,7 @@ void main() {
         screen: 'main',
         at: DateTime.utc(2026, 11, 3),
         png: [1, 2, 3],
+        kept: 5,
       );
       expect(path, '$target/main-20261103T000000.000Z.png');
       expect(File(path).readAsBytesSync(), [1, 2, 3]);
@@ -99,6 +100,7 @@ void main() {
         screen: 'main',
         at: DateTime.utc(2026, 11, 3),
         png: [1],
+        kept: 5,
       );
       expect(_names(dir), [
         'main-20261103T000000.000Z.png',
@@ -117,6 +119,7 @@ void main() {
           screen: 'main',
           at: DateTime.utc(2026, 11, 3),
           png: [1],
+          kept: 5,
         ),
         throwsA(isA<FileSystemException>()),
       );

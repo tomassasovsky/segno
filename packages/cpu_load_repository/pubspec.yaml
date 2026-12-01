@@ -10,8 +10,8 @@ environment:
 
 dependencies:
   # Re-exported from lib/system.dart for the composition root only.
-  console_facts_client:
-    path: ../console_facts_client
+  kernel_facts_client:
+    path: ../kernel_facts_client
   meta: ^1.16.0
 
 dev_dependencies:
