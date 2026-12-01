@@ -33,8 +33,6 @@ dependencies:
   flutter_bloc: ^9.1.1
   flutter_localizations:
     sdk: flutter
-  fx_catalogue:
-    path: packages/fx_catalogue
   fx_catalogue_repository:
     path: packages/fx_catalogue_repository
   instrument_repository:
@@ -95,6 +93,10 @@ dev_dependencies:
   fake_async: ^1.3.1
   flutter_test:
     sdk: flutter
+  # Test-only: tests build catalogues and read the module table. The app
+  # reaches the catalogue through fx_catalogue_repository.
+  fx_catalogue:
+    path: packages/fx_catalogue
   integration_test:
     sdk: flutter
   local_storage_client:

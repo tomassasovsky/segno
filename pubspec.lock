@@ -371,7 +371,7 @@ packages:
     source: sdk
     version: "0.0.0"
   fx_catalogue:
-    dependency: "direct main"
+    dependency: "direct dev"
     description:
       path: "packages/fx_catalogue"
       relative: true

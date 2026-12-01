@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:fx_catalogue/fx_catalogue.dart';
 import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
 import 'package:test/test.dart';
 
