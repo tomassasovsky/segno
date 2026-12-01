@@ -83,21 +83,13 @@ dev_dependencies:
   bloc_lint: ^0.4.1
   bloc_test: ^10.0.0
   bloc_tools: ^0.1.0-dev.26
-  # Data packages used directly by the test suite only (fakes + integration
-  # tests import them); production code reaches them through the
-  # repositories, so they are dev-only here.
+  # The data clients below are test-only (fakes and integration tests import
+  # them); production code reaches them through the repositories, and
+  # `run_segno.dart` builds them through each repository's `system.dart`.
   brightness_client:
     path: packages/brightness_client
   console_facts_client:
     path: packages/console_facts_client
-  local_storage_client:
-    path: packages/local_storage_client
-  touch_calibration_client:
-    path: packages/touch_calibration_client
-  usb_storage_client:
-    path: packages/usb_storage_client
-  wifi_client:
-    path: packages/wifi_client
   # The control-sequence fuzzer (test/fuzz/) runs under controlled time; the
   # package resolves via flutter_test anyway, declared explicitly for
   # depend_on_referenced_packages.
@@ -106,9 +98,17 @@ dev_dependencies:
     sdk: flutter
   integration_test:
     sdk: flutter
+  local_storage_client:
+    path: packages/local_storage_client
   mocktail: ^1.0.5
   path: ^1.9.1
+  touch_calibration_client:
+    path: packages/touch_calibration_client
+  usb_storage_client:
+    path: packages/usb_storage_client
   very_good_analysis: ^11.0.0
+  wifi_client:
+    path: packages/wifi_client
 
 flutter:
   generate: true
