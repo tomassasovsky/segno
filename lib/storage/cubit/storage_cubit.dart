@@ -84,7 +84,7 @@ class StorageCubit({
             rate * recordingChannels * recordingBytesPerSample,
           )
         : null;
-    final spaces = <int, VolumeSpace>{};
+    final spaces = <int, StorageVolume>{};
     final holders = <int, Set<WritePurpose>>{};
     for (final volume in state.volumes) {
       final destination = StorageDestination.removable(volume.generation);

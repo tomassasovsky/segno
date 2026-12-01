@@ -50,7 +50,8 @@ class PerformanceRepository {
   /// one. [_partBytes] is the size of the parts a
   /// take from before #1198 is converted into (tests pass small sizes).
   /// [_bootId] reads this boot's kernel id, which decides how far recovery
-  /// trusts a take's files ([readBootId]). [_log] receives one line for each
+  /// trusts a take's files. The composition root supplies it. An empty id
+  /// trusts only the checkpoint. [_log] receives one line for each
   /// finalize or salvage that does not finish, saying why (#1842), and for
   /// each arm snapshot a start puts back (#1853).
 
@@ -64,7 +65,7 @@ class PerformanceRepository {
     this._bootRecoveryRenderTimeout = defaultBootRecoveryRenderTimeout,
     this._reserveBytes,
     this._partBytes = RecordedPartWriter.defaultPartBytes,
-    this._bootId = readBootId,
+    this._bootId = _unknownBootId,
     this._log,
   });
 
@@ -77,6 +78,8 @@ class PerformanceRepository {
   late final StorageIo _io = _storageIo();
   final int _partBytes;
   final String Function() _bootId;
+
+  static String _unknownBootId() => '';
   final void Function(String message)? _log;
 
   /// How long a take runs with nothing happening (no press, no transport

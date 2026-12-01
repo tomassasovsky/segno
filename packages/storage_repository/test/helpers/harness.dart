@@ -17,7 +17,7 @@ class Harness {
   new() : root = Directory.systemTemp.createTempSync('storage_repository');
 
   final Directory root;
-  final spaces = <String, VolumeSpace?>{};
+  final spaces = <String, StorageVolume?>{};
 
   /// The engine's storage primitives, over the real filesystem.
   final io = FakeStorageIo();

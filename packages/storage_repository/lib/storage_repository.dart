@@ -7,8 +7,6 @@
 /// helper or measures a filesystem itself.
 library;
 
-export 'package:segno_engine/segno_engine.dart' show VolumeSpace;
-
 export 'src/models/conflict_policy.dart' show ConflictPolicy, NameConflict;
 export 'src/models/eject_outcome.dart'
     show
@@ -32,6 +30,7 @@ export 'src/models/storage_failure.dart'
         StorageReadOnly,
         StorageUnsupported,
         StorageVolumeLost;
+export 'src/models/storage_volume.dart' show StorageVolume;
 export 'src/storage_repository.dart'
     show CopyBytes, SourceReadFailure, StorageRepository;
 export 'src/write_lease.dart' show HeldLease, WriteLease, WritePurpose;

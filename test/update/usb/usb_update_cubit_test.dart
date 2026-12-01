@@ -56,7 +56,7 @@ void main() {
     when(() => storage.volumes).thenAnswer((_) => volumes.stream);
     when(() => storage.current).thenReturn(const []);
     when(() => storage.space(const StorageDestination.internal())).thenAnswer(
-      (_) async => const VolumeSpace(totalBytes: 1 << 34, freeBytes: 1 << 33),
+      (_) async => const StorageVolume(totalBytes: 1 << 34, freeBytes: 1 << 33),
     );
     when(() => updates.stagingDirectory).thenReturn('${root.path}/staging');
     when(() => updates.currentVersion())
@@ -289,7 +289,7 @@ void main() {
         'written', () async {
       final cubit = await ready();
       when(() => storage.space(const StorageDestination.internal())).thenAnswer(
-        (_) async => const VolumeSpace(totalBytes: 1 << 34, freeBytes: 1000),
+        (_) async => const StorageVolume(totalBytes: 1 << 34, freeBytes: 1000),
       );
       cubit.choose(package);
       await pumpEventQueue();

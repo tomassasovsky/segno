@@ -44,7 +44,7 @@ class FakeDrive extends Fake implements StorageRepository {
   bool present = true;
 
   /// What [space] answers; null is unknown.
-  VolumeSpace? spaceAnswer;
+  StorageVolume? spaceAnswer;
 
   /// The copy (1-based) that fails, and with what.
   int? failOnCopy;
@@ -89,7 +89,7 @@ class FakeDrive extends Fake implements StorageRepository {
   List<RemovableVolume> get current => present ? [volume] : const [];
 
   @override
-  Future<VolumeSpace?> space(StorageDestination destination) async =>
+  Future<StorageVolume?> space(StorageDestination destination) async =>
       spaceAnswer;
 
   /// Follows the repository: a file larger than [fsType] holds refuses the

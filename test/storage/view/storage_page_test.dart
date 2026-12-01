@@ -36,7 +36,7 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       rig = StorageRig(volumes: volumes, guards: guards);
       for (final record in volumes) {
-        rig.spaces[mountPoint(record.generation)] = const VolumeSpace(
+        rig.spaces[mountPoint(record.generation)] = const StorageVolume(
           totalBytes: usbTotal,
           freeBytes: usbFree,
         );

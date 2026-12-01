@@ -444,7 +444,7 @@ void main() {
   });
 
   testWidgets('a full drive is reported on the card (20/11)', (tester) async {
-    drive.spaceAnswer = const VolumeSpace(totalBytes: 10, freeBytes: 0);
+    drive.spaceAnswer = const StorageVolume(totalBytes: 10, freeBytes: 0);
     await openAudio(tester);
     await openPerformances(tester);
     await tester.tap(row(single.path));

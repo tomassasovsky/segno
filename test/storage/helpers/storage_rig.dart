@@ -41,8 +41,8 @@ class StorageRig {
 
   /// The engine's answers, by path. The exports root does not exist on the
   /// test machine, so Internal is read at the nearest existing parent: `/`.
-  final spaces = <String, VolumeSpace?>{
-    '/': const VolumeSpace(totalBytes: internalTotal, freeBytes: internalFree),
+  final spaces = <String, StorageVolume?>{
+    '/': const StorageVolume(totalBytes: internalTotal, freeBytes: internalFree),
   };
 
   /// How many statvfs reads have been made.
@@ -50,7 +50,7 @@ class StorageRig {
 
   /// Sets Internal's free space.
   void internal({int? free, int total = internalTotal}) => spaces['/'] =
-      free == null ? null : VolumeSpace(totalBytes: total, freeBytes: free);
+      free == null ? null : StorageVolume(totalBytes: total, freeBytes: free);
 
   Future<void> dispose() async {
     await repository.dispose();

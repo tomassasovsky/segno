@@ -16,6 +16,7 @@ import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/audio_bootstrap.dart';
+import 'package:segno/app/boot_id.dart';
 import 'package:segno/app/directory_sync.dart';
 import 'package:segno/app/font_licenses.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
@@ -143,6 +144,7 @@ Future<void> runSegno(
       reserveBytes: StorageRepository.internalReserveBytes,
       log: AppLog.warn,
       storageIo: NativeStorageIo.new,
+      bootId: readKernelBootId,
     );
     final decoder = NativeAudioDecoder();
     backing = BackingRepository.forEngine(
@@ -244,7 +246,14 @@ Future<void> runSegno(
   final storage = StorageRepository(
     client: createUsbStorageClient(),
     exportsRoot: performance.exportsRoot,
-    volumeSpace: performance.volumeSpace,
+    volumeSpace: (path) {
+      final measured = performance.volumeSpace(path);
+      if (measured == null) return null;
+      return StorageVolume(
+        totalBytes: measured.totalBytes,
+        freeBytes: measured.freeBytes,
+      );
+    },
     guards: registry,
     storageIo: const NativeStorageIo(),
   );

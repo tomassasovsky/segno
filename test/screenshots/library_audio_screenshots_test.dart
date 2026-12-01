@@ -247,7 +247,7 @@ void main() {
   }, skip: !rendersScreenshots);
 
   testWidgets('20/11 not enough space', (tester) async {
-    drive.spaceAnswer = const VolumeSpace(totalBytes: 1, freeBytes: 0);
+    drive.spaceAnswer = const StorageVolume(totalBytes: 1, freeBytes: 0);
     await pump(tester);
     await exportFirst(tester);
     await tester.tap(find.byKey(const Key('library_export_choose_recording')));

@@ -154,18 +154,22 @@ void main() {
     () async {
       await savedOldThenEdited();
       final seen = <String>[];
+      final synced = <String>[];
       SessionRepository.debugOnDirectorySync = (path) =>
           seen.add('$path: ${rootEntries().join(', ')}');
 
-      await repo().save(
-        bundle(),
-        settings: const SessionSettings(),
-        name: 'New',
-      );
+      await SessionRepository(
+        guards: GuardRegistry(),
+        engine: engine,
+        sessionsRoot: () async => root.path,
+        syncDirectory: synced.add,
+      ).save(bundle(), settings: const SessionSettings(), name: 'New');
 
       // The fsync of the root ran with the new bundle in place and the
-      // previous one still beside it: retiring it comes after.
+      // previous one still beside it: retiring it comes after. The injected
+      // sync is what makes that durable; the debug hook only observes it.
       expect(seen, ['${root.path}: s-a, s-a.old']);
+      expect(synced, [root.path]);
       expect(rootEntries(), ['s-a']);
     },
   );

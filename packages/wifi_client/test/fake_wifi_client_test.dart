@@ -138,7 +138,7 @@ void main() {
       await expectLater(
         FakeWifiClient().changePassword('Cafe Free', 'whatever1'),
         throwsA(
-          isA<StateError>().having(
+          isA<WifiHelperException>().having(
             (e) => e.message,
             'message',
             'segno-wifi-ctl: no saved network named Cafe Free',

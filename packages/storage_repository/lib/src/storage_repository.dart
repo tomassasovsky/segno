@@ -4,7 +4,6 @@ import 'dart:math';
 
 import 'package:meta/meta.dart';
 import 'package:operation_guards/operation_guards.dart';
-import 'package:segno_engine/segno_engine.dart' show VolumeSpace;
 import 'package:segno_engine/segno_engine.dart'
     as engine
     show RenameOutcome, StorageIo;
@@ -13,6 +12,7 @@ import 'package:storage_repository/src/models/eject_outcome.dart';
 import 'package:storage_repository/src/models/removable_volume.dart';
 import 'package:storage_repository/src/models/storage_destination.dart';
 import 'package:storage_repository/src/models/storage_failure.dart';
+import 'package:storage_repository/src/models/storage_volume.dart';
 import 'package:storage_repository/src/write_lease.dart';
 import 'package:usb_storage_client/usb_storage_client.dart';
 
@@ -114,7 +114,7 @@ class StorageRepository implements ActiveOperationSource {
 
   final UsbStorageClient _client;
   final Future<String> Function() _exportsRoot;
-  final VolumeSpace? Function(String path) _volumeSpace;
+  final StorageVolume? Function(String path) _volumeSpace;
   final engine.StorageIo _storageIo;
   final GuardRegistry _guards;
   final CopyBytes _copyBytes;
@@ -536,7 +536,7 @@ class StorageRepository implements ActiveOperationSource {
   /// `freeBytes` is the filesystem's available figure, with NO reserve taken
   /// off: the Internal reserve ([internalReserveBytes]) applies only to
   /// [recordingTimeRemaining] and [lowInternalSpace].
-  Future<VolumeSpace?> space(StorageDestination destination) async {
+  Future<StorageVolume?> space(StorageDestination destination) async {
     final path = switch (destination) {
       InternalDestination() => _nearestExisting(await _exportsRoot()),
       RemovableDestination(:final generation) => _mountedPath(generation),
@@ -578,7 +578,7 @@ class StorageRepository implements ActiveOperationSource {
   /// The rule [lowInternalSpace] applies, for a reading of Internal a caller
   /// already holds (the Storage page reads it every few seconds and must not
   /// measure twice, or keep its own copy of the rule).
-  static bool isLowInternalSpace(VolumeSpace? internal) =>
+  static bool isLowInternalSpace(StorageVolume? internal) =>
       internal != null && internal.freeBytes < internalReserveBytes;
 
   /// Refuses a write to [destination] of files of [fileBytes] when one is
