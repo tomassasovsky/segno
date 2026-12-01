@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
+import 'package:segno/appliance/power_off/cubit/power_inputs_cubit.dart';
 import 'package:segno/appliance/power_off/power_dialog.dart';
 import 'package:segno/appliance/power_off/power_gate.dart';
 import 'package:segno/appliance/power_off/power_key_source.dart';
@@ -24,10 +25,10 @@ PowerSnapshot currentPowerSnapshot(BuildContext context) => powerSnapshotOf(
   recorder: context.read<PerformanceRecorderCubit>().state,
   session: context.read<SessionCubit>().state,
   backing: _maybeRead<BackingCubit>(context)?.state.backing,
-  // Asked of the repository at the press: a lease can be taken between two
-  // of the Storage page's reads.
+  // Asked at the press: a lease can be taken between two of the Storage
+  // page's reads. [PowerInputsCubit] holds the repository and reads it then.
   transferInFlight:
-      _maybeRead<StorageRepository>(context)?.transferInFlight ?? false,
+      _maybeRead<PowerInputsCubit>(context)?.transferInFlight ?? false,
   updateInFlight:
       _maybeRead<UpdateCubit>(context)?.state.installInFlight ?? false,
 );
@@ -75,7 +76,7 @@ String? _stagedUpdate(BuildContext context) {
 /// Mounted under LooperPage so it can read SessionCubit and the app-wide
 /// [LooperBloc]. [PowerCubit] itself is provided app-wide. Silent when
 /// either is missing (widget tests that pump the page without the cubit).
-class PowerHost extends StatefulWidget {
+class PowerHost extends StatelessWidget {
   /// Creates a [PowerHost] wrapping [child].
   const new({required this.child, super.key});
 
@@ -83,12 +84,22 @@ class PowerHost extends StatefulWidget {
   final Widget child;
 
   @override
-  State<PowerHost> createState() => _PowerHostState();
+  Widget build(BuildContext context) =>
+      PowerInputsProvider(listenToPedal: true, child: _PowerHost(child: child));
 }
 
-class _PowerHostState extends State<PowerHost> {
+class _PowerHost extends StatefulWidget {
+  const new({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_PowerHost> createState() => _PowerHostState();
+}
+
+class _PowerHostState extends State<_PowerHost> {
   StreamSubscription<void>? _keySub;
-  StreamSubscription<PedalEvent>? _pedalSub;
+  StreamSubscription<void>? _pedalSub;
   bool _dialogOpen = false;
   bool _saveAsOpen = false;
 
@@ -115,10 +126,10 @@ class _PowerHostState extends State<PowerHost> {
         cubit.press(_snapshot());
       });
     }
-    final pedal = _maybeRead<PedalRepository>(context);
+    final pedal = _maybeRead<PowerInputsCubit>(context);
     if (pedal != null) {
-      _pedalSub = pedal.events.listen((event) {
-        if (!mounted || event is! ButtonPressed) return;
+      _pedalSub = pedal.pedalPresses.listen((_) {
+        if (!mounted) return;
         cubit.dismiss();
       });
     }
@@ -259,6 +270,28 @@ class _PowerHostState extends State<PowerHost> {
       _saveAsOpen = false;
     }
   }
+}
+
+/// Provides [PowerInputsCubit] for [child]. [listenToPedal] reports button
+/// presses; a settings page leaves it off and only reads the transfer flag.
+class PowerInputsProvider extends StatelessWidget {
+  /// Creates a [PowerInputsProvider] around [child].
+  const new({required this.child, this.listenToPedal = false, super.key});
+
+  /// The subtree that reads the power gate's repository answers.
+  final Widget child;
+
+  /// Whether pedal button presses are reported.
+  final bool listenToPedal;
+
+  @override
+  Widget build(BuildContext context) => BlocProvider(
+    create: (context) => PowerInputsCubit(
+      storage: _maybeRead<StorageRepository>(context),
+      pedal: listenToPedal ? _maybeRead<PedalRepository>(context) : null,
+    ),
+    child: child,
+  );
 }
 
 T? _maybeRead<T>(BuildContext context) {

@@ -1,10 +1,8 @@
 import 'dart:async';
 
 import 'package:backing_repository/backing_repository.dart';
-import 'package:brightness_client/brightness_client.dart';
 import 'package:brightness_repository/brightness_repository.dart';
 import 'package:clock/clock.dart';
-import 'package:console_facts_client/console_facts_client.dart';
 import 'package:console_facts_repository/console_facts_repository.dart';
 import 'package:controller_repository/controller_repository.dart';
 import 'package:cpu_load_repository/cpu_load_repository.dart';
@@ -33,6 +31,7 @@ import 'package:segno/appliance/cubit/display_brightness_cubit.dart';
 import 'package:segno/appliance/cubit/idle_dim_cubit.dart';
 import 'package:segno/appliance/idle_dim_host.dart';
 import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
+import 'package:segno/appliance/power_off/cubit/power_inputs_cubit.dart';
 import 'package:segno/appliance/power_off/power_goodbye.dart';
 import 'package:segno/appliance/power_off/power_host.dart';
 import 'package:segno/appliance/power_off/power_key_source.dart';
@@ -744,6 +743,13 @@ class _AppState extends State<App> {
             },
           ),
           BlocProvider<StorageCubit>.value(value: _runtime.storage),
+          // The USB-C power-cycle notice asks for power from _AppView, above
+          // the looper's PowerHost. That press reads this cubit. The host
+          // keeps its own for pedal presses; both read the same storage.
+          BlocProvider(
+            create: (context) =>
+                PowerInputsCubit(storage: context.read<StorageRepository>()),
+          ),
           BlocProvider<RecordTimingCubit>.value(value: _timingView),
           BlocProvider<TempoCubit>.value(value: _tempoView),
           BlocProvider<PlaybackOptionsCubit>.value(value: _playbackView),

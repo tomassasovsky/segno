@@ -15,6 +15,7 @@ import 'package:segno/settings/view/settings_fact_panel.dart';
 import 'package:segno/settings/view/updates_usb_panel.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
+import 'package:segno/update/usb/cubit/take_running.dart';
 import 'package:segno/update/usb/cubit/usb_update_cubit.dart';
 import 'package:storage_repository/storage_repository.dart';
 import 'package:update_repository/update_repository.dart';
@@ -265,48 +266,40 @@ class _UpdatesSettingsPageState extends State<UpdatesSettingsPage> {
       ],
     );
 
-    return BlocProvider(
-      create: (context) => UsbUpdateCubit(
-        storage: context.read<StorageRepository>(),
-        updates: context.read<UpdateRepository>(),
-        takeRunning: () => _takeRunning(context.read<LooperRepository>()),
-        onlineBusy: () =>
-            cubit.state.phase == UpdatePhase.downloading ||
-            cubit.state.raucInstalling,
-        onWorking: cubit.setUsbInstalling,
-        onStaged: cubit.showStaged,
-      ),
-      child: BlocListener<UpdateCubit, UpdateState>(
-        listenWhen: (previous, current) =>
-            previous.phase != current.phase ||
-            previous.failure != current.failure ||
-            previous.raucInstalling != current.raucInstalling,
-        listener: (_, _) => _focusNext(),
-        child: Scaffold(
-          body: LoopSettingsFrame(
-            crumb: l10n.settingsCrumb(l10n.settingsUpdatesTitle),
-            title: l10n.settingsUpdatesTitle,
-            onBack: () => Navigator.maybePop(context),
-            onStage: () =>
-                Navigator.popUntil(context, (route) => route.isFirst),
-            children: [
-              Positioned(left: 0, top: AboutSettingsPage.top, child: left),
-              Positioned(right: 0, top: AboutSettingsPage.top, child: right),
-            ],
+    return PowerInputsProvider(
+      child: BlocProvider(
+        create: (context) => UsbUpdateCubit(
+          storage: context.read<StorageRepository>(),
+          updates: context.read<UpdateRepository>(),
+          takeRunning: TakeRunning(context.read<LooperRepository>()).call,
+          onlineBusy: () =>
+              cubit.state.phase == UpdatePhase.downloading ||
+              cubit.state.raucInstalling,
+          onWorking: cubit.setUsbInstalling,
+          onStaged: cubit.showStaged,
+        ),
+        child: BlocListener<UpdateCubit, UpdateState>(
+          listenWhen: (previous, current) =>
+              previous.phase != current.phase ||
+              previous.failure != current.failure ||
+              previous.raucInstalling != current.raucInstalling,
+          listener: (_, _) => _focusNext(),
+          child: Scaffold(
+            body: LoopSettingsFrame(
+              crumb: l10n.settingsCrumb(l10n.settingsUpdatesTitle),
+              title: l10n.settingsUpdatesTitle,
+              onBack: () => Navigator.maybePop(context),
+              onStage: () =>
+                  Navigator.popUntil(context, (route) => route.isFirst),
+              children: [
+                Positioned(left: 0, top: AboutSettingsPage.top, child: left),
+                Positioned(right: 0, top: AboutSettingsPage.top, child: right),
+              ],
+            ),
           ),
         ),
       ),
     );
-  }
-
-  /// Whether a take is recording, overdubbing, waiting to start or counting
-  /// in (D3): a package is not copied over one.
-  static bool _takeRunning(LooperRepository looper) {
-    final state = looper.state;
-    return state.transport.countingIn ||
-        state.tracks.any(
-          (t) => t.isCapturing || t.pending || t.pendingLaunch != null,
-        );
   }
 }
 
