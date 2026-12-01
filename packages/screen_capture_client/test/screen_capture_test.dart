@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:screen_capture_client/screen_capture_client.dart';
+import 'package:screen_capture_client/src/screen_capture.dart'
+    show screenCaptureDirectory, screenCaptureName, screenCapturesKept;
 import 'package:test/test.dart';
 
 List<String> _names(Directory dir) =>

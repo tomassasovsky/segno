@@ -5,7 +5,6 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
-import 'package:segno/logging/app_log.dart';
 
 /// A stream of short-presses of the rear power button.
 abstract interface class PowerKeySource {
@@ -16,14 +15,28 @@ abstract interface class PowerKeySource {
   Future<void> close();
 }
 
-/// Opens an [EvdevPowerKeySource] when [onAppliance], the composition root's
-/// word on whether this is the console.
+/// Writes a warning the source wants on the record.
+typedef PowerKeyWarn = void Function(String message);
+
+/// Writes an error the source wants on the record, with its [error] and
+/// [stack].
+typedef PowerKeyError = void Function(
+  String message, {
+  Object? error,
+  StackTrace? stack,
+});
+
+/// Opens an [EvdevPowerKeySource] when [appliance], the composition root's
+/// word on whether this is the console, logging through [warn] and [error].
 ///
 /// Returns null everywhere else — desktop, a Linux image without the helper,
 /// tests. Missing `pwr_button` is a silent no-op inside the source, not a
 /// null here.
-PowerKeySource? openAppliancePowerKeySource({required bool onAppliance}) =>
-    onAppliance ? EvdevPowerKeySource() : null;
+PowerKeySource? openPowerKeySource({
+  required bool appliance,
+  required PowerKeyWarn warn,
+  required PowerKeyError error,
+}) => appliance ? EvdevPowerKeySource(warn: warn, error: error) : null;
 
 /// Blocking evdev reader for the Pi 5 `pwr_button` node, on a background
 /// isolate in the **main** Flutter engine. The waveform window must never
@@ -32,8 +45,9 @@ final class EvdevPowerKeySource implements PowerKeySource {
   /// Creates an [EvdevPowerKeySource] and starts the reader isolate.
   ///
   /// [devicePath] overrides the by-path / name scan — tests that point at a
-  /// fake node pass it; production leaves it null.
-  new({this.devicePath}) {
+  /// fake node pass it; production leaves it null. What the reader cannot
+  /// do goes to `warn`, and a reader that cannot start to `error`.
+  new({required this._warn, required this._error, this.devicePath}) {
     _port = ReceivePort();
     _subscription = _port.listen(_onIsolateMessage);
     unawaited(_start());
@@ -46,16 +60,15 @@ final class EvdevPowerKeySource implements PowerKeySource {
         _IsolateArgs(_port.sendPort, devicePath),
       );
     } on Object catch (error, stack) {
-      AppLog.error(
-        'power-key isolate failed to start',
-        error: error,
-        stack: stack,
-      );
+      _error('power-key isolate failed to start', error: error, stack: stack);
     }
   }
 
   /// Override for tests that point at a fake node. Null → by-path / name scan.
   final String? devicePath;
+
+  final PowerKeyWarn _warn;
+  final PowerKeyError _error;
 
   late final ReceivePort _port;
   late final StreamSubscription<dynamic> _subscription;
@@ -71,7 +84,7 @@ final class EvdevPowerKeySource implements PowerKeySource {
       return;
     }
     if (message is String) {
-      AppLog.warn(message);
+      _warn(message);
     }
   }
 

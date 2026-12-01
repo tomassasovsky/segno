@@ -1,0 +1,24 @@
+name: console_services_repository
+description: >-
+  The console's services from its operating system, as the app uses them:
+  the rear power button's presses, the systemd service notifications, and
+  segno-capture's screen capture requests and writes, over
+  power_key_client, systemd_notify_client and screen_capture_client. Pure
+  Dart.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  power_key_client:
+    path: ../power_key_client
+  screen_capture_client:
+    path: ../screen_capture_client
+  systemd_notify_client:
+    path: ../systemd_notify_client
+
+dev_dependencies:
+  test: ^1.25.0
+  very_good_analysis: ^11.0.0

@@ -20,6 +20,8 @@ dependencies:
   clock: ^1.1.2
   console_facts_repository:
     path: packages/console_facts_repository
+  console_services_repository:
+    path: packages/console_services_repository
   controller_repository:
     path: packages/controller_repository
   cpu_load_repository:
@@ -28,7 +30,6 @@ dependencies:
   daw_export:
     path: packages/daw_export
   equatable: ^3.0.0
-  ffi: ^2.1.3
   flutter:
     sdk: flutter
   flutter_bloc: ^9.1.1
@@ -98,6 +99,8 @@ dev_dependencies:
     path: packages/local_storage_client
   mocktail: ^1.0.5
   path: ^1.9.1
+  power_key_client:
+    path: packages/power_key_client
   touch_calibration_client:
     path: packages/touch_calibration_client
   usb_storage_client:

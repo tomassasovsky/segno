@@ -4,6 +4,7 @@ import 'package:backing_repository/backing_repository.dart';
 import 'package:brightness_repository/brightness_repository.dart';
 import 'package:clock/clock.dart';
 import 'package:console_facts_repository/console_facts_repository.dart';
+import 'package:console_services_repository/console_services_repository.dart';
 import 'package:controller_repository/controller_repository.dart';
 import 'package:cpu_load_repository/cpu_load_repository.dart';
 import 'package:flutter/foundation.dart';
@@ -35,7 +36,6 @@ import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
 import 'package:segno/appliance/power_off/cubit/power_inputs_cubit.dart';
 import 'package:segno/appliance/power_off/power_goodbye.dart';
 import 'package:segno/appliance/power_off/power_host.dart';
-import 'package:segno/appliance/power_off/power_key_source.dart';
 import 'package:segno/appliance/software_brightness.dart';
 import 'package:segno/appliance/wifi_reconnect_hold_host.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
@@ -103,9 +103,9 @@ class App extends StatefulWidget {
     required this.cpuLoad,
     required this.storage,
     required this.pedalRepository,
+    required this.console,
     this.instrumentRepository,
     this.audioRecoveryConfig,
-    this.powerKeySource,
     this.appliance = false,
     super.key,
   });
@@ -140,9 +140,9 @@ class App extends StatefulWidget {
   /// lease and wait for leases taken after the save.
   final StorageRepository storage;
 
-  /// The rear power button, which the composition root opens on the
-  /// console; null where there is none. Closed with this app.
-  final PowerKeySource? powerKeySource;
+  /// The console's services: the rear power button's presses, among
+  /// others the composition root wires outside the app.
+  final ConsoleServicesRepository console;
 
   /// Whether this is the console, as the composition root decided it.
   /// Settings shows Power only there.
@@ -210,7 +210,6 @@ class _AppState extends State<App> {
   late final AppRuntime _runtime;
   late final RecordOptionsCubit _recordView;
   StreamSubscription<MixSettingsOutcome>? _mixFailureSubscription;
-  PowerKeySource? _powerKeySource;
 
   /// The app's one notice centre (#1562), held while the Power screen is up.
   late final NoticesCubit _notices;
@@ -279,13 +278,11 @@ class _AppState extends State<App> {
         AppLog.error('settings startup failed', error: error, stack: stack);
       }),
     );
-    _powerKeySource = widget.powerKeySource;
   }
 
   @override
   void dispose() {
     unawaited(_powerNoticeSubscription?.cancel());
-    unawaited(_powerKeySource?.close());
     unawaited(_mixFailureSubscription?.cancel());
     for (final subscription in _ownerSubscriptions) {
       unawaited(subscription.cancel());
@@ -578,6 +575,7 @@ class _AppState extends State<App> {
         RepositoryProvider.value(value: widget.displayOutputs),
         RepositoryProvider.value(value: widget.touchCalibration),
         RepositoryProvider.value(value: widget.readout),
+        RepositoryProvider.value(value: widget.console),
         RepositoryProvider.value(
           value: ApplianceHost(isConsole: widget.appliance),
         ),
@@ -760,7 +758,7 @@ class _AppState extends State<App> {
             create: (context) => PowerInputsCubit(
               storage: context.read<StorageRepository>(),
               pedal: context.read<PedalRepository>(),
-              powerKey: _powerKeySource?.presses,
+              console: context.read<ConsoleServicesRepository>(),
             ),
           ),
           BlocProvider<RecordTimingCubit>.value(value: _timingView),
@@ -934,7 +932,6 @@ class _AppViewState extends State<_AppView> {
   /// The length and record timing owners' publications, which the readout's
   /// Loop panel shows (#1654).
   late final List<StreamSubscription<void>> _loopSettingsSubs;
-  late final StreamSubscription<void> _readoutActivity;
   bool _restoreNoticeScheduled = false;
 
   /// "Not now" on the power-cycle message holds until the next boot.
@@ -984,15 +981,6 @@ class _AppViewState extends State<_AppView> {
   void initState() {
     super.initState();
     _reconcileRestoreNotices();
-    final readout = context.read<ReadoutDisplayCubit>();
-    // A touch on the Track display wakes an idle-dimmed console, and the
-    // touch that wakes it presses nothing on the readout.
-    _readoutActivity = readout.activity.listen((_) {
-      if (!mounted) return;
-      final idle = context.read<IdleDimCubit>();
-      if (idle.state.dimmed) readout.woke();
-      idle.activity();
-    });
     _loopSettingsSubs = [
       context.read<RecordSettings>().stream.listen(
         (_) => _updateDisplayContext(),
@@ -1120,7 +1108,6 @@ class _AppViewState extends State<_AppView> {
 
   @override
   void dispose() {
-    unawaited(_readoutActivity.cancel());
     for (final subscription in _loopSettingsSubs) {
       unawaited(subscription.cancel());
     }
@@ -1633,9 +1620,22 @@ class _AppViewState extends State<_AppView> {
           },
         ),
         BlocListener<ReadoutDisplayCubit, ReadoutDisplayState>(
+          listenWhen: (previous, current) =>
+              previous.openFailures != current.openFailures,
           listener: (context, _) {
             context.read<WaveformWindowCubit>().reportOpenFailed();
             _showWaveformWindowFailed();
+          },
+        ),
+        // A touch on the Track display wakes an idle-dimmed console, and the
+        // touch that wakes it presses nothing on the readout.
+        BlocListener<ReadoutDisplayCubit, ReadoutDisplayState>(
+          listenWhen: (previous, current) =>
+              previous.touches != current.touches,
+          listener: (context, _) {
+            final idle = context.read<IdleDimCubit>();
+            if (idle.state.dimmed) context.read<ReadoutDisplayCubit>().woke();
+            idle.activity();
           },
         ),
         BlocListener<BluetoothRetiredCubit, BluetoothRetiredState>(

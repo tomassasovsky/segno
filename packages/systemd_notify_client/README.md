@@ -6,8 +6,9 @@ sends the heartbeat `segno-mark-good` judges an update by (#976).
 `systemdNotifyFromEnvironment` returns a `SystemdNotify` that sends one
 datagram to the socket `NOTIFY_SOCKET` names, or null where systemd is not
 listening. The app constructs it in `lib/app/run_segno.dart` through
-`package:console_facts_repository/system.dart` and passes it to the app's
-`BootReadiness`, which decides what to send and when.
+`package:console_services_repository/system.dart` and passes it to
+`ConsoleServicesRepository`, which the app's `BootReadiness` sends through.
+`BootReadiness` decides what to send and when.
 
 ## Usage
 

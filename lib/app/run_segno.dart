@@ -7,6 +7,8 @@ import 'package:brightness_repository/brightness_repository.dart';
 import 'package:brightness_repository/system.dart';
 import 'package:console_facts_repository/console_facts_repository.dart';
 import 'package:console_facts_repository/system.dart';
+import 'package:console_services_repository/console_services_repository.dart';
+import 'package:console_services_repository/system.dart';
 import 'package:controller_repository/controller_repository.dart';
 import 'package:cpu_load_repository/cpu_load_repository.dart';
 import 'package:flutter/widgets.dart';
@@ -26,7 +28,6 @@ import 'package:segno/app/settings_mix_persistence.dart';
 import 'package:segno/app/vendored_licenses.dart';
 import 'package:segno/app/view/app.dart';
 import 'package:segno/appliance/boot_readiness.dart';
-import 'package:segno/appliance/power_off/power_key_source.dart';
 import 'package:segno/appliance/screen_capture.dart';
 import 'package:segno/bootstrap.dart';
 import 'package:segno/logging/app_log.dart';
@@ -101,8 +102,10 @@ Future<void> runSegno(
   final screen = segnoScreenFrom(args);
   if (screen == SegnoScreen.readout) {
     await runReadoutScreen(
-      captureRequests: captureRequests,
-      saveCapture: saveScreenCapture,
+      console: ConsoleServicesRepository(
+        captureRequests: captureRequests,
+        saveCapture: saveScreenCapture,
+      ),
     );
     return;
   }
@@ -312,11 +315,23 @@ Future<void> runSegno(
   // host has no readout.
   final readoutLink = screen == null ? null : ScreenLinkWaveformService();
   final displayOutputs = createDisplayOutputs();
+  // The console's services on the main screen: the rear power button, read
+  // here only, and systemd's notifications (segno.service is Type=notify)
+  // besides the captures.
+  final console = ConsoleServicesRepository(
+    captureRequests: captureRequests,
+    saveCapture: saveScreenCapture,
+    powerKey: openPowerKeySource(
+      appliance: appliance,
+      warn: AppLog.warn,
+      error: AppLog.error,
+    ),
+    notify: systemdNotifyFromEnvironment(Platform.environment),
+  );
   await bootstrap(
     () => ScreenCapture(
       screen: SegnoScreen.main,
-      requests: captureRequests,
-      save: saveScreenCapture,
+      repository: console,
       child: App(
         repository: looper,
         controllerRepository: controllerRepository,
@@ -344,23 +359,21 @@ Future<void> runSegno(
         guards: registry,
         storage: storage,
         appliance: appliance,
-        // The rear power button, read on the main screen only.
-        powerKeySource: openAppliancePowerKeySource(onAppliance: appliance),
+        console: console,
       ),
     ),
   );
 
-  // Under systemd (segno.service is Type=notify): READY=1 once the main
-  // screen draws, then the heartbeat segno-mark-good judges an update by
-  // (#976). Nothing is sent anywhere else.
-  final notify = systemdNotifyFromEnvironment(Platform.environment);
-  if (notify != null) {
+  // Under systemd: READY=1 once the main screen draws, then the heartbeat
+  // segno-mark-good judges an update by (#976). Nothing is sent anywhere
+  // else.
+  if (console.underSystemd) {
     final readoutConnector = readoutLink == null
         ? null
         : (await displayOutputs.screenConnectors())[SegnoScreen.readout.name];
     unawaited(
       BootReadiness(
-        notify: notify,
+        console: console,
         firstFrame: WidgetsBinding.instance.waitUntilFirstFrameRasterized,
         audio: () {
           final status = looper.state.status;

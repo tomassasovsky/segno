@@ -186,6 +186,13 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  console_services_repository:
+    dependency: "direct main"
+    description:
+      path: "packages/console_services_repository"
+      relative: true
+    source: path
+    version: "0.1.0"
   controller_repository:
     dependency: "direct main"
     description:
@@ -287,7 +294,7 @@ packages:
     source: hosted
     version: "1.3.3"
   ffi:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: ffi
       sha256: "6d7fd89431262d8f3125e81b50d3847a091d846eafcd4fdb88dd06f36d705a45"
@@ -769,6 +776,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "6.5.4"
+  power_key_client:
+    dependency: "direct dev"
+    description:
+      path: "packages/power_key_client"
+      relative: true
+    source: path
+    version: "0.1.0"
   process:
     dependency: transitive
     description:

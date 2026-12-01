@@ -5,8 +5,9 @@ the app SIGUSR1, and each of the console's two screens answers with a PNG of
 what it last drew, written into `/data/capture`. `screenCaptureRequests` is
 the signal, watched only on the console, and `saveScreenCapture` is the
 write. The app constructs both in `lib/app/run_segno.dart` through
-`package:console_facts_repository/system.dart` and hands them to its
-`ScreenCapture` widget, which renders the PNG.
+`package:console_services_repository/system.dart` and passes them to
+`ConsoleServicesRepository`, which the app's screen capture cubit writes
+through; its `ScreenCapture` widget renders the PNG.
 
 ## Usage
 

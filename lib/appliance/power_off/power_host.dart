@@ -127,56 +127,40 @@ class PowerHost extends StatefulWidget {
 }
 
 class _PowerHostState extends State<PowerHost> {
-  StreamSubscription<void>? _keySub;
-  StreamSubscription<void>? _pedalSub;
   bool _dialogOpen = false;
   bool _saveAsOpen = false;
 
   /// Counts the dialogs opened and the host's own pops of them, so a dialog
   /// the host closed does not read its closing as Cancel.
   int _dialogTicket = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _bind();
-    });
-  }
-
-  void _bind() {
-    final cubit = _maybeRead<PowerCubit>(context);
-    if (cubit == null) return;
-    final inputs = _maybeRead<PowerInputsCubit>(context);
-    if (inputs == null) return;
-    _keySub = inputs.powerKeyPresses.listen((_) {
-      if (!mounted) return;
-      cubit.press(_snapshot());
-    });
-    _pedalSub = inputs.pedalPresses.listen((_) {
-      if (!mounted) return;
-      cubit.dismiss();
-    });
-  }
-
   PowerSnapshot _snapshot() => currentPowerSnapshot(context);
-
-  @override
-  void dispose() {
-    unawaited(_keySub?.cancel());
-    unawaited(_pedalSub?.cancel());
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
     final cubit = _maybeRead<PowerCubit>(context);
     if (cubit == null) return widget.child;
-    return BlocListener<PowerCubit, PowerState>(
+    final power = BlocListener<PowerCubit, PowerState>(
       listenWhen: (previous, current) => previous.phase != current.phase,
       listener: _onPhase,
       child: widget.child,
+    );
+    if (_maybeRead<PowerInputsCubit>(context) == null) return power;
+    return MultiBlocListener(
+      listeners: [
+        // A short press of the rear power button opens Power options.
+        BlocListener<PowerInputsCubit, PowerInputsState>(
+          listenWhen: (previous, current) =>
+              previous.powerKeyPresses != current.powerKeyPresses,
+          listener: (context, _) => cubit.press(_snapshot()),
+        ),
+        // A pedal press dismisses them.
+        BlocListener<PowerInputsCubit, PowerInputsState>(
+          listenWhen: (previous, current) =>
+              previous.pedalPresses != current.pedalPresses,
+          listener: (context, _) => cubit.dismiss(),
+        ),
+      ],
+      child: power,
     );
   }
 

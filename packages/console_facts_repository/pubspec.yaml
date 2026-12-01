@@ -12,11 +12,6 @@ dependencies:
   console_facts_client:
     path: ../console_facts_client
   equatable: ^3.0.0
-  # Re-exported from lib/system.dart for the composition root only.
-  screen_capture_client:
-    path: ../screen_capture_client
-  systemd_notify_client:
-    path: ../systemd_notify_client
 
 dev_dependencies:
   test: ^1.25.0

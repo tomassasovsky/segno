@@ -4,7 +4,9 @@ import 'dart:typed_data';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:segno/appliance/screen_capture.dart';
-import 'package:segno/visualizer/screen_link.dart';
+import 'package:segno/visualizer/segno_screen.dart';
+
+import '../helpers/helpers.dart';
 
 /// The width and height a PNG's IHDR chunk declares.
 ({int width, int height}) _pngSize(List<int> png) {
@@ -23,11 +25,13 @@ void main() {
       await tester.pumpWidget(
         ScreenCapture(
           screen: SegnoScreen.readout,
-          requests: requests.stream,
-          save: ({required screen, required at, required png}) async {
-            saved.add((screen: screen, png: png));
-            return '/capture/$screen.png';
-          },
+          repository: testConsoleServices(
+            captureRequests: requests.stream,
+            saveCapture: ({required screen, required at, required png}) async {
+              saved.add((screen: screen, png: png));
+              return '/capture/$screen.png';
+            },
+          ),
           child: const ColoredBox(color: Color(0xFF00FF00)),
         ),
       );
@@ -60,8 +64,7 @@ void main() {
       await tester.pumpWidget(
         ScreenCapture(
           screen: SegnoScreen.main,
-          requests: requests.stream,
-          save: ({required screen, required at, required png}) async => '',
+          repository: testConsoleServices(captureRequests: requests.stream),
           child: const SizedBox(),
         ),
       );
