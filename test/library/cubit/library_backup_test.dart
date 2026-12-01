@@ -5,7 +5,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
-import 'package:segno/library/application/audio_export.dart';
 import 'package:segno/library/cubit/library_cubit.dart';
 import 'package:session_repository/session_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
@@ -115,7 +114,7 @@ void main() {
       expect(drive.copies.map((c) => (c.relativePath, c.policy)), [
         for (final f in files)
           (
-            'Segno/Sessions/${AudioExporter.stagingPrefix}$id/$id/$f',
+            'Segno/Sessions/${DriveExport.stagingPrefix}$id/$id/$f',
             ConflictPolicy.replace,
           ),
       ]);

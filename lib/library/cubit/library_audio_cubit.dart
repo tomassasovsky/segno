@@ -23,7 +23,7 @@ typedef DawProjectWriter = Future<Object?> Function(String dir);
 /// recording's Delete.
 ///
 /// Every export is all or nothing on the drive and only reads internal
-/// storage ([AudioExporter]). It asks before a name already on the drive is
+/// storage ([DriveExport]). It asks before a name already on the drive is
 /// touched: the conflict is held until the player picks `Keep both` or
 /// `Replace` ([resolveConflict]) or cancels.
 ///
@@ -51,7 +51,6 @@ class LibraryAudioCubit({
   this : super(const LibraryAudioState());
 
   final StorageRepository _storage = storage;
-  final AudioExporter _exporter = AudioExporter(storage);
   final DawProjectWriter _dawProject =
       dawProject ??
       ((dir) => writeDawProject(dir, write: _performance.writeTakeFile));
@@ -409,7 +408,7 @@ class LibraryAudioCubit({
         scratch,
         onProgress: progress,
       );
-      final at = await _exporter.run(
+      final at = await _storage.exportToDrive(
         plan,
         generation: drive.generation,
         policy: policy,
@@ -436,7 +435,7 @@ class LibraryAudioCubit({
       if (!isClosed) {
         emit(state.copyWith(export: const LibraryExportNeedsDrive()));
       }
-    } on AudioExportCancelled {
+    } on DriveExportCancelled {
       _pending = null;
       if (!isClosed) emit(state.copyWith(clearExport: true));
     } on Object catch (e) {
@@ -483,7 +482,7 @@ class LibraryAudioCubit({
   /// The files [kind] of [item] writes. A session export stages them in
   /// [scratch], which the caller creates and always deletes. A render the
   /// plan needs first tells [onProgress].
-  Future<AudioExportPlan> _planFor(
+  Future<DriveExportPlan> _planFor(
     LibraryAudioItem item,
     LibraryAudioExportKind kind,
     String? scratch, {
@@ -500,19 +499,19 @@ class LibraryAudioCubit({
             cancelled: () => _cancelRequested,
             onProgress: onProgress,
           )) {
-            if (_cancelRequested) throw const AudioExportCancelled();
+            if (_cancelRequested) throw const DriveExportCancelled();
             throw StemsNotRendered(capture.path);
           }
           // Written afresh, not reused: a set an earlier version wrote may
           // be one Live refuses (#1791), and writing one reads no audio.
           await _dawProject(capture.path);
           final files = _performance.dawPackageFiles(capture);
-          return AudioExportPlan(
+          return DriveExportPlan(
             name: name,
             folder: AudioExportFolders.performances,
             package: true,
             files: [
-              for (final f in files) AudioExportFile('${capture.path}/$f', f),
+              for (final f in files) DriveExportFile('${capture.path}/$f', f),
             ],
             // A set lands as a Live Project, which Live saves in place
             // (#1837).
@@ -523,12 +522,12 @@ class LibraryAudioCubit({
           );
         }
         final parts = capture.masterParts;
-        return AudioExportPlan(
+        return DriveExportPlan(
           name: name,
           folder: AudioExportFolders.performances,
           files: [
             for (final p in parts)
-              AudioExportFile(
+              DriveExportFile(
                 '${capture.path}/${p.file}',
                 parts.length == 1
                     ? '{name}.wav'
@@ -545,22 +544,22 @@ class LibraryAudioCubit({
         final dir = scratch!;
         if (kind == LibraryAudioExportKind.stems) {
           await _sessions.exportStems(session.id, dir);
-          return AudioExportPlan(
+          return DriveExportPlan(
             name: '$name stems',
             folder: AudioExportFolders.sessions,
             package: true,
             files: [
               for (final f in _sessions.exportedFiles(dir))
-                AudioExportFile('$dir/$f', f),
+                DriveExportFile('$dir/$f', f),
             ],
           );
         }
         final mixdown = '$dir/mixdown.wav';
         await _sessions.exportMixdown(session.id, mixdown);
-        return AudioExportPlan(
+        return DriveExportPlan(
           name: name,
           folder: AudioExportFolders.sessions,
-          files: [AudioExportFile(mixdown, '{name}.wav')],
+          files: [DriveExportFile(mixdown, '{name}.wav')],
         );
     }
   }
