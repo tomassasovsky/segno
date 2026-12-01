@@ -1,4 +1,5 @@
 import 'package:operation_guards/operation_guards.dart';
+import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
 import 'package:storage_repository/storage_repository.dart';
 import 'package:usb_storage_client/usb_storage_client.dart';
 
@@ -27,6 +28,7 @@ class StorageRig {
       ejectServedTimeout: ejectServedTimeout,
       guards: guards ?? GuardRegistry(),
       exportsRoot: () async => exportsRoot,
+      storageIo: const NativeStorageIo(),
       volumeSpace: (path) {
         reads++;
         return spaces[path];

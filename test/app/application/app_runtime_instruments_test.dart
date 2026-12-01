@@ -10,7 +10,8 @@ import 'package:pedal_repository/testing.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/application/app_runtime.dart';
 import 'package:segno/looper/model/owned_setting.dart';
-import 'package:segno_engine/segno_engine.dart' show MockAudioEngine;
+import 'package:segno_engine/segno_engine.dart'
+    show MockAudioEngine, NativeStorageIo;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
@@ -64,6 +65,7 @@ void main() {
         client: const UnsupportedUsbStorageClient(),
         exportsRoot: () async => '.',
         volumeSpace: performance.volumeSpace,
+        storageIo: const NativeStorageIo(),
       ),
       backing: testBackingRepository(),
       powerOff: () async {},

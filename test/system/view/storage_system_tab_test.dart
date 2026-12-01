@@ -11,6 +11,7 @@ import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:segno/system/cubit/console_facts_cubit.dart';
 import 'package:segno/system/view/storage_system_tab.dart';
 import 'package:segno/theme/theme.dart';
+import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
 import 'package:settings_repository/settings_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
 import 'package:usb_storage_client/usb_storage_client.dart';
@@ -117,6 +118,7 @@ void main() {
       client: FakeUsbStorageClient(),
       exportsRoot: () async => '/data/exports',
       volumeSpace: (_) => null,
+      storageIo: const NativeStorageIo(),
     );
     storage = StorageCubit(
       repository: storageRepository,

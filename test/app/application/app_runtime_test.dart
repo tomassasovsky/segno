@@ -29,6 +29,7 @@ import 'package:segno_engine/segno_engine.dart'
         LaneSnapshot,
         MockAudioDecoder,
         MockAudioEngine,
+        NativeStorageIo,
         TrackSnapshot,
         TrackState;
 import 'package:session_repository/session_repository.dart';
@@ -166,6 +167,7 @@ void main() {
         client: const UnsupportedUsbStorageClient(),
         exportsRoot: () async => '.',
         volumeSpace: performance.volumeSpace,
+        storageIo: const NativeStorageIo(),
       ),
       backing: backing = _CountingBacking(),
       powerOff: () async => halts++,

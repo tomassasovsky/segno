@@ -42,6 +42,7 @@ import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno/tuner/cubit/tuner_cubit.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
 import 'package:segno/visualizer/cubit/waveform_window_cubit.dart';
+import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
 import 'package:settings_repository/settings_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
 import 'package:touch_calibration_client/touch_calibration_client.dart';
@@ -589,6 +590,7 @@ void main() {
         ),
         _ => null,
       },
+      storageIo: const NativeStorageIo(),
     );
     final storage = StorageCubit(
       repository: storageRepository,
