@@ -101,6 +101,7 @@ _passedClients(
         exportsRoot: performance.exportsRoot,
         volumeSpace: performance.volumeSpace,
         guards: guards,
+        storageIo: const le.NativeStorageIo(),
       );
   if (storage == null) {
     own?.call(() => unawaited(resolvedStorage.dispose()));
