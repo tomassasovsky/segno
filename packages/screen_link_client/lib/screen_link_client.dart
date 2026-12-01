@@ -8,8 +8,7 @@
 library;
 
 export 'src/main_screen_link.dart' show MainScreenLink, NoopMainScreenLink;
-export 'src/readout_screen_link.dart'
-    show ReadoutCalibration, ReadoutScreenLink;
+export 'src/readout_screen_link.dart' show ReadoutScreenLink;
 export 'src/screen_link.dart'
     show
         PortDirectory,

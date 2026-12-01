@@ -44,4 +44,40 @@ void main() {
     expect(() => io.readLines(missing), throwsA(isA<FileSystemException>()));
     expect(() => io.fileLength(missing), throwsA(isA<FileSystemException>()));
   });
+
+  test('a rename replaces a file already at the new name', () {
+    final from = '${dir.path}/from';
+    final to = '${dir.path}/to';
+    io
+      ..writeText(from, 'new')
+      ..writeText(to, 'old')
+      ..renameEntry(from, to);
+    expect(io.readLines(to), ['new']);
+    expect(io.typeOf(from), FileSystemEntityType.notFound);
+  });
+
+  test('a link that leads nowhere is not found, followed', () {
+    final link = Link('${dir.path}/dangling')
+      ..createSync('${dir.path}/nowhere');
+    expect(io.typeOf(link.path), FileSystemEntityType.notFound);
+  }, skip: Platform.isWindows ? 'links need privileges on Windows' : null);
+
+  test('a call the filesystem refuses throws a FileSystemException', () {
+    final file = '${dir.path}/file';
+    io.writeText(file, 'x');
+    // A directory under a file, a file in a missing directory, and a rename
+    // of nothing.
+    expect(
+      () => io.createDirectory('$file/below'),
+      throwsA(isA<FileSystemException>()),
+    );
+    expect(
+      () => io.writeText('${dir.path}/missing/file', 'x'),
+      throwsA(isA<FileSystemException>()),
+    );
+    expect(
+      () => io.renameEntry('${dir.path}/missing', '${dir.path}/to'),
+      throwsA(isA<FileSystemException>()),
+    );
+  });
 }

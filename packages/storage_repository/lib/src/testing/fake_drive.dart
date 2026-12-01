@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
+import 'package:segno_engine/segno_engine.dart' as engine show StorageIo;
 import 'package:storage_repository/src/copy_names.dart';
 import 'package:storage_repository/src/drive_export.dart';
 import 'package:storage_repository/storage_repository.dart';
@@ -25,9 +25,11 @@ typedef DriveCopy = ({
 /// [withWriteLease] refuses another generation, and [leaseRefusal] stands in
 /// for the guard table.
 class FakeDrive implements StorageRepository {
-  /// Creates a drive of [generation] mounted at [mount].
+  /// Creates a drive of [generation] mounted at [mount], whose export makes
+  /// its directory calls through [storageIo].
   new(
     this.mount, {
+    required this.storageIo,
     this.generation = 3,
     this.status = RemovableVolumeStatus.mounted,
     this.fsType = 'exfat',
@@ -35,6 +37,9 @@ class FakeDrive implements StorageRepository {
 
   /// Where the drive is mounted.
   final String mount;
+
+  /// The storage client [exportToDrive] makes its directory calls through.
+  final engine.StorageIo storageIo;
 
   /// The attach counter it was given.
   final int generation;
@@ -196,9 +201,8 @@ class FakeDrive implements StorageRepository {
   /// Reports a change to listeners.
   void announce() => _changes.add(current);
 
-  /// The repository's own export, over this drive's calls. Its directory
-  /// calls are `NativeStorageIo`'s, which are plain `dart:io` on the real
-  /// temporary directory; the drive answers the copies and syncs itself.
+  /// The repository's own export, over this drive's calls and [storageIo]'s
+  /// directory calls; the drive answers the copies and syncs itself.
   @override
   Future<String> exportToDrive(
     DriveExportPlan plan, {
@@ -208,7 +212,7 @@ class FakeDrive implements StorageRepository {
     void Function(double fraction)? onProgress,
     bool Function()? cancelled,
     void Function(String step)? onSwapStep,
-  }) => DriveExport(this, const NativeStorageIo()).run(
+  }) => DriveExport(this, storageIo).run(
     plan,
     generation: generation,
     policy: policy,

@@ -15,37 +15,61 @@ import 'package:screen_link_client/screen_link_client.dart'
 /// names [ReadoutRefusal]s, and a hide drops what the readout held, so the
 /// next show starts blank and is re-seeded rather than flashing what the rig
 /// showed before it was hidden. Each stream delivers synchronously, while
-/// the link handles the message.
+/// the link handles the message, and the repository keeps the latest of each
+/// ([visible], [frame], [readout], [calibration]), so a listener that comes
+/// later starts from what was last sent.
 class ReadoutScreenRepository {
   /// Creates a [ReadoutScreenRepository] over [_link]; nothing is published
   /// until [start].
   new({required this._link}) {
     _subscriptions.addAll([
       _link.visibility.listen((visible) {
+        _visible = visible;
         _visibility.add(visible);
         if (visible) return;
         _frame = emptyWaveformFrame;
         _frames.add(_frame);
-        _readouts.add(const PerformanceReadout());
+        _readout = const PerformanceReadout();
+        _readouts.add(_readout);
       }),
       _link.waveforms.listen((payload) {
         _frame = waveformFrameFrom(payload, _frame);
         _frames.add(_frame);
       }),
-      _link.readouts.listen(
-        (map) => _readouts.add(PerformanceReadout.fromMap(map)),
-      ),
+      _link.readouts.listen((map) {
+        _readout = PerformanceReadout.fromMap(map);
+        _readouts.add(_readout);
+      }),
       _link.refusals.listen((name) {
         final refusal = ReadoutRefusal.fromName(name);
         if (refusal != null) _refusals.add(refusal);
       }),
-      _link.calibrations.listen(_calibrations.add),
+      _link.calibrations.listen((step) {
+        _calibration = step;
+        _calibrations.add(step);
+      }),
     ]);
   }
 
   final ReadoutScreenLink _link;
   final _subscriptions = <StreamSubscription<void>>[];
+  bool _visible = false;
   WaveformFrame _frame = emptyWaveformFrame;
+  PerformanceReadout _readout = const PerformanceReadout();
+  ReadoutCalibration? _calibration;
+
+  /// Whether the main screen last asked for the readout to be drawn; false
+  /// until it says so.
+  bool get visible => _visible;
+
+  /// The latest waveform frame, merged onto the ones before.
+  WaveformFrame get frame => _frame;
+
+  /// The latest performance readout.
+  PerformanceReadout get readout => _readout;
+
+  /// The calibration step on screen, or `null` when none is.
+  ReadoutCalibration? get calibration => _calibration;
 
   final _visibility = StreamController<bool>.broadcast(sync: true);
   final _frames = StreamController<WaveformFrame>.broadcast(sync: true);

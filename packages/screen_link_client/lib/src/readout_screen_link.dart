@@ -3,10 +3,6 @@ import 'dart:isolate';
 
 import 'package:screen_link_client/src/screen_link.dart';
 
-/// A touch calibration step on the readout: the `target` to tap, in the
-/// readout's normalized coordinates, and the `label` saying which step it is.
-typedef ReadoutCalibration = ({({double x, double y}) target, String label});
-
 /// The readout's end of the screen link: what the main screen pushes, as
 /// the wire's plain maps, and the way back for a touch on the readout.
 ///
@@ -30,9 +26,10 @@ class ReadoutScreenLink {
     sync: true,
   );
   final _refusals = StreamController<Object?>.broadcast(sync: true);
-  final _calibrations = StreamController<ReadoutCalibration?>.broadcast(
-    sync: true,
-  );
+  final _calibrations =
+      StreamController<
+        ({({double x, double y}) target, String label})?
+      >.broadcast(sync: true);
 
   /// `true` each time the main screen wants the readout drawn, `false` each
   /// time it wants nothing drawn.
@@ -48,8 +45,12 @@ class ReadoutScreenLink {
   /// The wire name of each command the main screen refused.
   Stream<Object?> get refusals => _refusals.stream;
 
-  /// Each calibration step to show, or `null` when calibration ends.
-  Stream<ReadoutCalibration?> get calibrations => _calibrations.stream;
+  /// Each calibration step to show, or `null` when calibration ends: the
+  /// `target` to tap, in the readout's normalized coordinates, and the
+  /// `label` saying which step it is. A plain record; `readout_repository`
+  /// names the type.
+  Stream<({({double x, double y}) target, String label})?> get calibrations =>
+      _calibrations.stream;
 
   /// Publishes this end's inbox and announces it to the main screen, if the
   /// main screen is already up. If it is not, its greeting prompts the

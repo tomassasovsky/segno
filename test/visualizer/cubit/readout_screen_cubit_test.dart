@@ -35,6 +35,10 @@ void main() {
     when(() => repository.readouts).thenAnswer((_) => readouts.stream);
     when(() => repository.calibrations).thenAnswer((_) => calibrations.stream);
     when(() => repository.refusals).thenAnswer((_) => refusals.stream);
+    when(() => repository.visible).thenReturn(false);
+    when(() => repository.frame).thenReturn(emptyWaveformFrame);
+    when(() => repository.readout).thenReturn(const PerformanceReadout());
+    when(() => repository.calibration).thenReturn(null);
   });
 
   ReadoutScreenCubit build() => ReadoutScreenCubit(repository: repository);
@@ -54,6 +58,29 @@ void main() {
       progress: 0.25,
       selectedTrack: 'Drums',
     );
+
+    test('starts from a show, readout, frame and calibration the main screen '
+        'sent before it subscribed', () async {
+      when(() => repository.visible).thenReturn(true);
+      when(() => repository.frame).thenReturn(frame);
+      when(() => repository.readout)
+          .thenReturn(const PerformanceReadout(tsNum: 7));
+      when(() => repository.calibration)
+          .thenReturn((target: (x: 0.5, y: 0.5), label: '1 of 5'));
+
+      final cubit = build();
+
+      expect(
+        cubit.state,
+        ReadoutScreenState(
+          visible: true,
+          frame: frame,
+          readout: const PerformanceReadout(tsNum: 7),
+          calibration: (target: (x: 0.5, y: 0.5), label: '1 of 5'),
+        ),
+      );
+      await cubit.close();
+    });
 
     blocTest<ReadoutScreenCubit, ReadoutScreenState>(
       'follows what the main screen sends',

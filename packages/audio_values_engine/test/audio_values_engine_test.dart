@@ -125,6 +125,8 @@ void main() {
       ], undoCount: 1);
       expect(clean.malformation, isNull);
       expect(clean.lengthMalformation([8, 16, 8]), isNull);
+      // A list one length short is malformed, in the engine's words.
+      expect(clean.lengthMalformation([8, 16]), isNotNull);
       expect(
         clean.lengthMalformation([8, 16]),
         clean.toEngine.lengthMalformation([8, 16]),

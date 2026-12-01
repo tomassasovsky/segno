@@ -57,7 +57,7 @@ void main() {
     temp = Directory.systemTemp.createTempSync('segno_audio_cubit');
     exports = '${temp.path}/exports';
     Directory('${temp.path}/usb').createSync();
-    drive = FakeDrive('${temp.path}/usb');
+    drive = FakeDrive('${temp.path}/usb', storageIo: FakeStorageIo());
     performance = _MockPerformance();
     guards = GuardRegistry();
     when(() => performance.rendering).thenReturn(false);
@@ -710,7 +710,11 @@ void main() {
     test('a file of 4 GiB for a FAT32 drive is refused before anything is '
         'written, and says so (#1794)', () async {
       await drive.close();
-      drive = FakeDrive('${temp.path}/usb', fsType: 'vfat');
+      drive = FakeDrive(
+        '${temp.path}/usb',
+        storageIo: FakeStorageIo(),
+        fsType: 'vfat',
+      );
       final capture = take('Evening loop');
       // Sparse: 4 GiB long, nothing written.
       final stem = File('${capture.path}/stems/wet/master.wav')

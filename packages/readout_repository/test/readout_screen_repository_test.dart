@@ -2,8 +2,7 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:readout_repository/readout_repository.dart';
-import 'package:screen_link_client/screen_link_client.dart'
-    hide ReadoutCalibration;
+import 'package:screen_link_client/screen_link_client.dart';
 import 'package:test/test.dart';
 
 /// A port directory of its own, so a test plays the main screen's end.
@@ -120,6 +119,45 @@ void main() {
     });
     await send({'op': ScreenLinkOp.calibrate, 'target': 'middle'});
     expect(steps, [(target: (x: 0.25, y: 0.5), label: '2 of 5'), null]);
+  });
+
+  test('keeps the last show, readout, frame and calibration for a listener '
+      'that comes later', () async {
+    expect(repository.visible, isFalse);
+    expect(repository.calibration, isNull);
+    await send({'op': ScreenLinkOp.show});
+    await send({
+      'op': ScreenLinkOp.readout,
+      'seq': 1,
+      'readout': const PerformanceReadout(tsNum: 7).toMap(),
+    });
+    await send({
+      'op': ScreenLinkOp.waveform,
+      'seq': 2,
+      'progress': 0.25,
+      'selectedTrack': 'Drums',
+      'samples': packSamples(Float32List.fromList([0.5, 1])),
+    });
+    await send({
+      'op': ScreenLinkOp.calibrate,
+      'target': [0.25, 0.5],
+      'label': '2 of 5',
+    });
+
+    expect(repository.visible, isTrue);
+    expect(repository.readout, const PerformanceReadout(tsNum: 7));
+    expect(repository.frame.samples, [0.5, 1]);
+    expect(repository.calibration, (
+      target: (x: 0.25, y: 0.5),
+      label: '2 of 5',
+    ));
+
+    await send({'op': ScreenLinkOp.calibrate, 'target': 'middle'});
+    await send({'op': ScreenLinkOp.hide});
+    expect(repository.visible, isFalse);
+    expect(repository.calibration, isNull);
+    expect(repository.readout, const PerformanceReadout());
+    expect(repository.frame.samples, isEmpty);
   });
 
   test('touches, commands and taps go back to the main screen', () async {

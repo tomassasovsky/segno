@@ -62,7 +62,7 @@ void main() {
         ..writeAsBytesSync([1]);
     }
     Directory('${temp.path}/usb').createSync();
-    drive = FakeDrive('${temp.path}/usb');
+    drive = FakeDrive('${temp.path}/usb', storageIo: FakeStorageIo());
     sessionStates = StreamController<SessionState>.broadcast();
     session = _MockSessionCubit();
     whenListen(
