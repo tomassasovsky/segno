@@ -127,6 +127,57 @@ void main() {
         verifyNever(() => owner.setLooperMode(any()));
       });
 
+      // Every gate, asked and confirmed: what the request answers.
+      const outcomes = {
+        LooperModeGate.open: (
+          asked: LooperModeOutcome.switched,
+          confirmed: LooperModeOutcome.switched,
+        ),
+        LooperModeGate.playing: (
+          asked: LooperModeOutcome.confirm,
+          confirmed: LooperModeOutcome.switched,
+        ),
+        LooperModeGate.capturing: (
+          asked: LooperModeOutcome.refused,
+          confirmed: LooperModeOutcome.refused,
+        ),
+        LooperModeGate.queued: (
+          asked: LooperModeOutcome.refused,
+          confirmed: LooperModeOutcome.refused,
+        ),
+        LooperModeGate.spans: (
+          asked: LooperModeOutcome.refused,
+          confirmed: LooperModeOutcome.refused,
+        ),
+      };
+
+      test('covers every gate', () {
+        expect(outcomes.keys, unorderedEquals(LooperModeGate.values));
+      });
+
+      for (final MapEntry(key: measured, value: expected) in outcomes.entries) {
+        for (final confirmed in [false, true]) {
+          final outcome = confirmed ? expected.confirmed : expected.asked;
+          test('${measured.name}, ${confirmed ? 'confirmed' : 'asked'}: '
+              '${outcome.name}', () {
+            gate = measured;
+            cubit.requestLooperMode(LooperMode.band, confirmed: confirmed);
+            expect(
+              cubit.state.modeRequest,
+              isA<LooperModeRequest>()
+                  .having((r) => r.mode, 'mode', LooperMode.band)
+                  .having((r) => r.gate, 'gate', measured)
+                  .having((r) => r.outcome, 'outcome', outcome),
+            );
+            if (outcome == LooperModeOutcome.switched) {
+              verify(() => owner.setLooperMode(LooperMode.band)).called(1);
+            } else {
+              verifyNever(() => owner.setLooperMode(any()));
+            }
+          });
+        }
+      }
+
       test('says each request apart, and nothing once closed', () async {
         cubit.requestLooperMode(LooperMode.free);
         final first = cubit.state.modeRequest!;

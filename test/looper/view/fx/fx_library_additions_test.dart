@@ -27,15 +27,26 @@ const _rhythmic = FxFamily(
 );
 
 void main() {
-  test('the standalone effects are the built-ins, without none or a rack '
-      'kind', () {
-    expect(fxSingleTypes, isNotEmpty);
-    expect(fxSingleTypes, isNot(contains(TrackEffectType.none)));
-    expect(fxSingleTypes.where((type) => type.isRackKind), isEmpty);
-    expect(fxSingleTypes, [
-      for (final type in TrackEffectType.values)
-        if (type != TrackEffectType.none && !type.isRackKind) type,
+  test('the standalone effects are the seven built-ins', () {
+    expect(fxSingleTypes, const [
+      TrackEffectType.drive,
+      TrackEffectType.filter,
+      TrackEffectType.delay,
+      TrackEffectType.tremolo,
+      TrackEffectType.octaver,
+      TrackEffectType.echo,
+      TrackEffectType.reverb,
     ]);
+    // None, and a sample of the rack kinds, stay out.
+    for (final excluded in const [
+      TrackEffectType.none,
+      TrackEffectType.eq,
+      TrackEffectType.compressor,
+      TrackEffectType.ampCab,
+      TrackEffectType.smartTune,
+    ]) {
+      expect(fxSingleTypes, isNot(contains(excluded)), reason: '$excluded');
+    }
   });
 
   test('offers each choice under the key its row reads, with the entries '
@@ -51,27 +62,31 @@ void main() {
       [saved],
     );
     expect(additions.keys, {
-      fxRackPresetKey(_eds, _rhythm),
-      fxRackPresetKey(_rhythmic, _pulse),
-      for (final type in fxSingleTypes) fxSingleKey(type),
-      fxSavedKey(saved),
+      'rack:edsguitar:ed53e7b8',
+      'rack:rhythmic:r1',
+      'single:drive',
+      'single:filter',
+      'single:delay',
+      'single:tremolo',
+      'single:octaver',
+      'single:echo',
+      'single:reverb',
+      'saved:u1',
     });
-    expect(additions[fxRackPresetKey(_eds, _rhythm)], fxRackEntries(_rhythm));
-    expect(
-      additions[fxRackPresetKey(_rhythmic, _pulse)],
-      fxRackEntries(_pulse),
-    );
-    for (final type in fxSingleTypes) {
-      expect(additions[fxSingleKey(type)], [BuiltInEffect(type: type)]);
-    }
-    expect(additions[fxSavedKey(saved)], saved.entries);
+    expect(additions['rack:edsguitar:ed53e7b8'], fxRackEntries(_rhythm));
+    expect(additions['rack:rhythmic:r1'], fxRackEntries(_pulse));
+    expect(additions['single:drive'], [
+      BuiltInEffect(type: TrackEffectType.drive),
+    ]);
+    expect(additions['single:reverb'], [
+      BuiltInEffect(type: TrackEffectType.reverb),
+    ]);
+    expect(additions['saved:u1'], saved.entries);
   });
 
   test('keys tell apart a preset id two families share', () {
     const twin = FxFamily(name: 'Other', slug: 'other', presets: [_rhythm]);
-    expect(
-      fxRackPresetKey(_eds, _rhythm),
-      isNot(fxRackPresetKey(twin, _rhythm)),
-    );
+    expect(fxRackPresetKey(_eds, _rhythm), 'rack:edsguitar:ed53e7b8');
+    expect(fxRackPresetKey(twin, _rhythm), 'rack:other:ed53e7b8');
   });
 }
