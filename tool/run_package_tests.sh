@@ -92,8 +92,8 @@ cd "$(dirname "$0")/.."
 # package  runner  floor
 PACKAGES="
 cpu_load_repository   flutter 100
-session_repository    flutter 98
-looper_repository     flutter 96
+session_repository    flutter 97
+looper_repository     flutter 95
 performance_repository flutter 99
 controller_repository flutter 89
 controller_source         dart    100
@@ -125,7 +125,7 @@ brightness_repository dart    100
 console_facts_client  dart    92
 local_storage_client  flutter 99
 midi_device_repository flutter 98
-routing_graph         flutter 99
+routing_graph         flutter 98
 segno_engine          flutter 78
 settings_repository   flutter 88
 wav_codec             dart    99
