@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:screen_capture_client/screen_capture_client.dart';
 import 'package:screen_capture_client/src/screen_capture.dart'
-    show screenCaptureDirectory, screenCaptureName, screenCapturesKept;
+    show screenCaptureName;
 import 'package:test/test.dart';
 
 List<String> _names(Directory dir) =>
@@ -40,11 +40,6 @@ void main() {
   });
 
   group('saveScreenCapture', () {
-    test('writes into /data/capture unless told otherwise', () {
-      expect(screenCaptureDirectory, '/data/capture');
-      expect(screenCapturesKept, 5);
-    });
-
     test('creates the directory and writes the PNG', () async {
       final target = '${dir.path}/capture';
       final path = await saveScreenCapture(

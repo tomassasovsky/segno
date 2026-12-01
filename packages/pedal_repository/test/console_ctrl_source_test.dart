@@ -1,8 +1,7 @@
-import 'package:controller_repository/controller_repository.dart';
+import 'package:controller_source/controller_source.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:pedal_repository/testing.dart';
-import 'package:segno/pedal/console_ctrl_source.dart';
 
 void main() {
   group('ConsoleCtrlSource', () {

@@ -266,11 +266,16 @@ void main() {
         bundle: 'segno-appliance-1.1.0.raucb',
       );
       late StreamController<double> download;
+      late StreamController<UsbInstallReport> usbReports;
       late UpdateCubit update;
 
       setUp(() async {
         download = StreamController<double>();
         final updates = _MockUpdateRepository();
+        usbReports = StreamController<UsbInstallReport>.broadcast(sync: true);
+        addTearDown(usbReports.close);
+        when(() => updates.usbInstallReports)
+            .thenAnswer((_) => usbReports.stream);
         when(() => updates.isSupported).thenReturn(true);
         when(() => updates.channel).thenReturn('production');
         when(updates.currentVersion)
@@ -366,7 +371,7 @@ void main() {
         named();
         await pumpHost(tester, update: update);
         await tester.pump();
-        update.setUsbInstalling(working: true);
+        usbReports.add(UsbInstallReport.started);
         final context = tester.element(
           find.byKey(const Key('power_host_child')),
         );
@@ -380,7 +385,7 @@ void main() {
 
         await tester.tap(find.byKey(const Key('power_keep_playing')));
         await settle(tester);
-        update.setUsbInstalling(working: false);
+        usbReports.add(UsbInstallReport.ended);
         requestRestart(context);
         await settle(tester);
         expect(log, ['stop', 'flush', 'pedal', 'reboot']);

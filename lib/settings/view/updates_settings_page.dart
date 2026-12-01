@@ -271,11 +271,6 @@ class _UpdatesSettingsPageState extends State<UpdatesSettingsPage> {
         storage: context.read<StorageRepository>(),
         updates: context.read<UpdateRepository>(),
         takeRunning: TakeRunning(context.read<LooperRepository>()).call,
-        onlineBusy: () =>
-            cubit.state.phase == UpdatePhase.downloading ||
-            cubit.state.raucInstalling,
-        onWorking: cubit.setUsbInstalling,
-        onStaged: cubit.showStaged,
       ),
       child: BlocListener<UpdateCubit, UpdateState>(
         listenWhen: (previous, current) =>

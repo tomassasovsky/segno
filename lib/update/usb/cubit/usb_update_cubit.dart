@@ -23,16 +23,13 @@ class UsbUpdateCubit({
   required final StorageRepository _storage,
   required final UpdateRepository _updates,
   required final bool Function() _takeRunning,
-  required final bool Function() _onlineBusy,
-  required final void Function({required bool working}) _onWorking,
-  required final void Function() _onStaged,
 }) extends Cubit<UsbUpdateState> {
   /// Creates a [UsbUpdateCubit]. [_takeRunning] says whether a take is
-  /// recording, overdubbing, waiting or counting in; [_onlineBusy] whether an
-  /// online update is downloading, or another install is still running;
-  /// [_onWorking] hears when a copy or an install starts and ends, so the
-  /// online flow and restart hold off; and [_onStaged] runs once a package is
-  /// staged, even if this cubit has closed.
+  /// recording, overdubbing, waiting or counting in. [_updates] says whether
+  /// an online update is downloading, or another install is still running,
+  /// and hears when a copy or an install starts and ends, so the online flow
+  /// and restart hold off, and when a package is staged, even if this cubit
+  /// has closed.
   this : super(const UsbUpdateState());
 
   /// Set from the press until the run ends, so a second press cannot start
@@ -72,11 +69,11 @@ class UsbUpdateCubit({
   void choose(UsbUpdatePackage package) {
     if (state.phase != UsbUpdatePhase.list || _running) return;
     _running = true;
-    _onWorking(working: true);
+    _updates.reportUsbInstall(UsbInstallReport.started);
     unawaited(
       _run(package).whenComplete(() {
         _running = false;
-        _onWorking(working: false);
+        _updates.reportUsbInstall(UsbInstallReport.ended);
         // A cancelled run went back to reading: list the drives as they are
         // now.
         if (!isClosed && state.phase == UsbUpdatePhase.reading) {
@@ -133,7 +130,7 @@ class UsbUpdateCubit({
     if (_takeRunning()) {
       return _fail(UsbUpdateError.busy, busyKind: 'capture');
     }
-    if (_onlineBusy()) {
+    if (_updates.onlineInstallBusy) {
       return _fail(UsbUpdateError.busy, busyKind: 'other');
     }
     final needed = package.sizeBytes + kUsbUpdateSpareBytes;
@@ -199,7 +196,7 @@ class UsbUpdateCubit({
     }
     // Staged is the app's to know whether this page is still open: Ready to
     // install and the power dialog's staged line read it.
-    _onStaged();
+    _updates.reportUsbInstall(UsbInstallReport.staged);
     if (isClosed) return;
     unawaited(_volumes?.cancel());
     _volumes = null;

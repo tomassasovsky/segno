@@ -158,18 +158,6 @@ void main() {
       );
     });
 
-    test('carries no transfer: the power flow reads the leases itself', () {
-      expect(
-        powerSnapshotOf(
-          looper: const LooperState(),
-          recorder: const PerformanceRecorderIdle(),
-          session: const SessionState(),
-          backing: const BackingState(),
-        ).transferInFlight,
-        isFalse,
-      );
-    });
-
     test('carries the update flag it is given, and none by default', () {
       PowerSnapshot read({bool? update}) => update == null
           ? powerSnapshotOf(

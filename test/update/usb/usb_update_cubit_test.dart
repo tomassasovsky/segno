@@ -48,7 +48,10 @@ void main() {
     (generation: generation, path: '${root.path}/$path', sizeBytes: bytes),
   );
 
-  setUpAll(() => registerFallbackValue(const <RemovableVolume>[]));
+  setUpAll(() {
+    registerFallbackValue(const <RemovableVolume>[]);
+    registerFallbackValue(UsbInstallReport.started);
+  });
 
   setUp(() {
     root = Directory.systemTemp.createTempSync('usb_update');
@@ -59,6 +62,18 @@ void main() {
     onlineBusy = false;
     workingLog = [];
     staged = 0;
+    // What the cubit tells the online flow, and what it reads of it.
+    when(() => updates.onlineInstallBusy).thenAnswer((_) => onlineBusy);
+    when(() => updates.reportUsbInstall(any())).thenAnswer((invocation) {
+      switch (invocation.positionalArguments.single as UsbInstallReport) {
+        case UsbInstallReport.started:
+          workingLog.add(true);
+        case UsbInstallReport.ended:
+          workingLog.add(false);
+        case UsbInstallReport.staged:
+          staged++;
+      }
+    });
     onDrive = [];
     when(() => storage.listUpdatePackages(any()))
         .thenAnswer((_) async => List.of(onDrive));
@@ -82,9 +97,6 @@ void main() {
       storage: storage,
       updates: updates,
       takeRunning: () => takeRunning,
-      onlineBusy: () => onlineBusy,
-      onWorking: ({required working}) => workingLog.add(working),
-      onStaged: () => staged++,
     );
     addTearDown(cubit.close);
     return cubit;

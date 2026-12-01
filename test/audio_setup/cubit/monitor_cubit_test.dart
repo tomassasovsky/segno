@@ -766,6 +766,22 @@ void main() {
     fxPersistDebounce: Duration.zero,
   );
 
+  test('follows whether a session replacement holds the FX storage', () async {
+    final fx = FxChainPersistence(looper: repository);
+    final cubit = MonitorCubit(
+      fxPersistence: fx,
+      mixSettings: testMixSettings(repository, settings: settings),
+      repository: repository,
+      settings: settings,
+    );
+    addTearDown(cubit.close);
+    expect(cubit.state.sessionTransitionActive, isFalse);
+    fx.reserveSessionLoad();
+    expect(cubit.state.sessionTransitionActive, isTrue);
+    fx.cancelSessionLoad();
+    expect(cubit.state.sessionTransitionActive, isFalse);
+  });
+
   test('after a failed restore, envelope edits are refused and saved '
       'settings stay intact', () async {
     final store = FakeKeyValueStore();

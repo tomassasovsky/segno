@@ -26,7 +26,6 @@ import 'package:segno/control/model/external_feedback.dart';
 import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/looper/cubit/fx_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
-import 'package:segno/pedal/console_ctrl_source.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno_engine/segno_engine.dart'
     show FxOwner, FxRecipe, NativeStorageIo, PumpedNativeEngine;

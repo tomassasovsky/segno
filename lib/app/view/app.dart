@@ -1018,7 +1018,6 @@ class _AppViewState extends State<_AppView> {
       final monitor = context.read<MonitorCubit>();
       if (monitor.isClosed) return;
       final session = context.read<SessionCubit>();
-      final persistence = context.read<FxChainPersistence>();
       bool needsSessionRecovery() =>
           !session.isClosed && session.state.bootRecoveryRequired;
       if (!needsSessionRecovery()) {
@@ -1046,7 +1045,7 @@ class _AppViewState extends State<_AppView> {
       bool needsMonitorRecovery() =>
           !monitor.isClosed &&
           monitor.state.restoreFailed &&
-          !persistence.sessionTransitionActive &&
+          !monitor.state.sessionTransitionActive &&
           !session.state.bootRecoveryRequired;
       if (!needsMonitorRecovery()) {
         _notices.clear(AppNoticeId.monitorRestore);

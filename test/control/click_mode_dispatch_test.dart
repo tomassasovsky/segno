@@ -20,7 +20,6 @@ import 'package:segno/control/binding/external_expression.dart';
 import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
-import 'package:segno/pedal/console_ctrl_source.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno_engine/segno_engine.dart'
     show AudioEngine, NativeStorageIo, PumpedNativeEngine, TrackSnapshot;

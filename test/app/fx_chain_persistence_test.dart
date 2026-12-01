@@ -126,6 +126,20 @@ void main() {
     },
   );
 
+  test('announces each change of the session transition, once', () async {
+    final changes = <bool>[];
+    final subscription = projection.sessionTransitions.listen(changes.add);
+    addTearDown(subscription.cancel);
+    projection.reserveSessionLoad();
+    await projection.beginSessionLoad();
+    expect(changes, [true]);
+    projection.cancelSessionLoad();
+    expect(changes, [true, false]);
+    // A cancel with nothing reserved changes nothing.
+    projection.cancelSessionLoad();
+    expect(changes, [true, false]);
+  });
+
   test('mutated boot write retains the exact image for retry', () async {
     stubLoadedRig(withTrackFx: true);
     final store = _BootStore()..failAfterTrackWrite = true;
