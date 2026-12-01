@@ -44,7 +44,7 @@ class SessionCubit({
   /// is refused while one of those (or a shutdown) is in flight.
   required final LogSink _log,
   required final GuardRegistry _guards,
-  final SessionControls? _controls,
+  required final SessionControls _controls,
   final Future<void> Function(Map<int, String> names) _renameTracks = _noRename,
 
   /// How long an Open or New session waits for a take it ended to finish: the
@@ -63,14 +63,14 @@ class SessionCubit({
   /// repository rather than a `ControlCubit` dependency for the usual
   /// reason: a cubit never calls a cubit, and the binding model belongs to
   /// the control layer. Its streams are synchronous, so the controls have
-  /// applied a load's bindings before this cubit says it loaded. Without it,
-  /// a save has no session remap (the global set applies, A12) and a loaded
-  /// blob is dropped, which is exactly the pre-6b behavior.
+  /// applied a load's bindings before this cubit says it loaded. With no
+  /// bindings in force set there, a save has no session remap (the global
+  /// set applies, A12).
   ///
   /// [_renameTracks] writes a loop template's track names (#1513), which are
   /// global settings outside the session; it defaults to a no-op.
   this : super(const SessionState()) {
-    _commandSub = _controls?.commands.listen(
+    _commandSub = _controls.commands.listen(
       (command) => unawaited(switch (command) {
         NewSessionCommand() => newLoop(announceKept: true),
         SaveSessionCommand() => save(),
@@ -81,7 +81,7 @@ class SessionCubit({
   }
 
   // The session commands the controls send.
-  StreamSubscription<SessionCommand>? _commandSub;
+  late final StreamSubscription<SessionCommand> _commandSub;
 
   /// The default `renameTracks`: no track names to write.
   static Future<void> _noRename(Map<int, String> _) async {}
@@ -305,7 +305,7 @@ class SessionCubit({
     return _repository.fingerprint(
       settings: captured.settings,
       chains: captured.chains,
-      pedalBindings: _controls?.bindingsInForce ?? '',
+      pedalBindings: _controls.bindingsInForce,
     );
   }
 
@@ -469,7 +469,7 @@ class SessionCubit({
       throw StateError('session changed before save');
     }
     final captured = await _captureSettings.capture(stillOwned: stillOwned);
-    final pedalBindings = _controls?.bindingsInForce ?? '';
+    final pedalBindings = _controls.bindingsInForce;
     final fingerprint = _repository.fingerprint(
       settings: captured.settings,
       chains: captured.chains,
@@ -604,7 +604,7 @@ class SessionCubit({
         }
         // A held momentary belongs to the outgoing rig, not to the chains
         // the new session keeps.
-        _controls?.releaseHeld();
+        _controls.releaseHeld();
         final revision = _looper.sessionRevision;
         final generation = _looper.mixGeneration;
         final device = _looper.state.status.deviceName;
@@ -618,7 +618,7 @@ class SessionCubit({
         final live = _repository.liveSession(
           settings: captured.settings,
           chains: captured.chains,
-          pedalBindings: _controls?.bindingsInForce ?? '',
+          pedalBindings: _controls.bindingsInForce,
         );
         final name = await _repository.nextAutomaticName(automaticNamePrefix);
         final id = reserved = await _repository.newSessionId();
@@ -781,7 +781,7 @@ class SessionCubit({
         // old session's values onto the chains the new one just installed,
         // bringing a freshly loaded session up bypassed.
         try {
-          _controls?.releaseHeld();
+          _controls.releaseHeld();
         } on Object {
           final rollback = await _mixSettings.rollbackExclusive(
             device: device,
@@ -841,7 +841,7 @@ class SessionCubit({
         await _fxPersistence.persistLoadedSession(_settings);
         await _captureSettings.installFade(fade);
         await _installBacking(backing);
-        _controls?.loadBindings(pedalBindings);
+        _controls.loadBindings(pedalBindings);
         _fxPersistence.completeSessionBoot();
         _looper.clearSessionBootStartBlock();
         _pendingLoadedId = null;
@@ -950,7 +950,7 @@ class SessionCubit({
         await _fxPersistence.retrySessionBoot();
         await _captureSettings.installFade(fade);
         await _installBacking(backing);
-        _controls?.loadBindings(bindings);
+        _controls.loadBindings(bindings);
         _fxPersistence.completeSessionBoot();
         _looper.clearSessionBootStartBlock();
         _pendingLoadedId = null;
@@ -1259,7 +1259,7 @@ class SessionCubit({
     final closing = _closingFuture;
     if (closing != null) return closing;
     _closing = true;
-    unawaited(_commandSub?.cancel());
+    unawaited(_commandSub.cancel());
     return _closingFuture = () async {
       await Future.wait(_activeOperations.toList());
       await super.close();

@@ -32,6 +32,7 @@ import 'package:segno_engine/segno_engine.dart'
         TrackEffect,
         TrackEffectType,
         TrackState;
+import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/fake_click_mode_control.dart';
@@ -1009,6 +1010,7 @@ class _Harness {
     );
     final ownedFade = testFadeSettings();
     control = ControlCubit(
+      sessions: SessionControls(),
       log: silentLog,
       fxPersistence: fxPersistence,
       looper: repo,

@@ -335,6 +335,7 @@ void main() {
   });
 
   SessionCubit build() => SessionCubit(
+    controls: SessionControls(),
     log: silentLog,
     guards: GuardRegistry(),
     captureSettings: captureSettings,
@@ -851,6 +852,7 @@ void main() {
           purpose: 'audio apply',
         );
       final cubit = SessionCubit(
+        controls: SessionControls(),
         log: silentLog,
         captureSettings: captureSettings,
         fxPersistence: fxPersistence,
@@ -909,6 +911,7 @@ void main() {
         );
       });
       final cubit = SessionCubit(
+        controls: SessionControls(),
         log: silentLog,
         captureSettings: captureSettings,
         fxPersistence: fxPersistence,
@@ -1928,6 +1931,7 @@ void main() {
           when(() => looper.cancelArm(channel: any(named: 'channel')))
               .thenReturn(EngineResult.ok);
           final cubit = SessionCubit(
+            controls: SessionControls(),
             log: silentLog,
             captureSettings: captureSettings,
             fxPersistence: fxPersistence,
@@ -1958,6 +1962,7 @@ void main() {
           when(() => looper.stopRecordControl(channel: any(named: 'channel')))
               .thenReturn(EngineResult.ok);
           final cubit = SessionCubit(
+            controls: SessionControls(),
             log: silentLog,
             captureSettings: captureSettings,
             fxPersistence: fxPersistence,
@@ -3622,6 +3627,7 @@ void main() {
       when(repository.listSessions).thenAnswer((_) async => const []);
       final coordinator = withBacking();
       final cubit = SessionCubit(
+        controls: SessionControls(),
         log: silentLog,
         captureSettings: coordinator,
         fxPersistence: fxPersistence,

@@ -222,6 +222,7 @@ void main() {
     mixSettings = testMixSettings(repository, settings: settings);
     addTearDown(() => unawaited(mixSettings.close()));
     control = ControlCubit(
+      sessions: SessionControls(),
       log: silentLog,
       fxPersistence: fxPersistence,
       looper: repository,

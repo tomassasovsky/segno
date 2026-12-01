@@ -120,6 +120,7 @@ void main() {
       await fade.load();
       addTearDown(fade.close);
       final cubit = SessionCubit(
+        controls: SessionControls(),
         log: silentLog,
         guards: GuardRegistry(),
         settings: settings,
@@ -224,6 +225,7 @@ void main() {
         controller = ControllerRepository(sources: [ConsoleCtrlSource(pedal)]);
         final ownedFade = testFadeSettings();
         control = ControlCubit(
+          sessions: SessionControls(),
           log: silentLog,
           looper: looper,
           pedal: pedal,

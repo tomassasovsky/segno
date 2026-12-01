@@ -18,6 +18,7 @@ import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno_engine/segno_engine.dart'
     show NativeStorageIo, TrackSnapshot;
 import 'package:segno_engine/segno_engine.dart' as le;
+import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
@@ -66,6 +67,7 @@ class _Rig {
       sessionBlocked: () => false,
     );
     control = ControlCubit(
+      sessions: SessionControls(),
       log: silentLog,
       looper: looper,
       pedal: pedal,

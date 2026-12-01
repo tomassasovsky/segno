@@ -21,6 +21,7 @@ import 'package:segno/looper/cubit/fx_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno_engine/segno_engine.dart' show FxOwner, NativeStorageIo;
+import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
@@ -75,6 +76,7 @@ class _Rig {
       sessionBlocked: () => false,
     );
     control = ControlCubit(
+      sessions: SessionControls(),
       log: silentLog,
       looper: looper,
       pedal: pedal,

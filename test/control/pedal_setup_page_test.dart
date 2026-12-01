@@ -26,6 +26,7 @@ import 'package:segno/pedal/cubit/pedal_cubit.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
+import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/fake_audio_engine.dart';
@@ -149,6 +150,7 @@ void main() {
     addTearDown(() => unawaited(pedalCubit.close()));
     final ownedFade = testFadeSettings();
     control = ControlCubit(
+      sessions: SessionControls(),
       log: silentLog,
       fxPersistence: FxChainPersistence(looper: looper),
       looper: looper,

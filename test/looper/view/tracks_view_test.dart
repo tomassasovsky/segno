@@ -52,6 +52,7 @@ import 'package:segno/tuner/cubit/tuner_cubit.dart';
 import 'package:segno/visualizer/widgets/waveform_view.dart';
 import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
+import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
@@ -236,6 +237,7 @@ void main() {
     addTearDown(() => unawaited(mixSettings.close()));
     final ownedFade = testFadeSettings();
     control = ControlCubit(
+      sessions: SessionControls(),
       log: silentLog,
       fxPersistence: fxPersistence,
       looper: repository,
