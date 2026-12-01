@@ -22,9 +22,9 @@ typedef DawProjectWriter = Future<Object?> Function(String dir);
 /// recording's Delete.
 ///
 /// Every export is all or nothing on the drive and only reads internal
-/// storage ([DriveExport]). It asks before a name already on the drive is
-/// touched: the conflict is held until the player picks `Keep both` or
-/// `Replace` ([resolveConflict]) or cancels.
+/// storage ([StorageRepository.exportToDrive]). It asks before a name
+/// already on the drive is touched: the conflict is held until the player
+/// picks `Keep both` or `Replace` ([resolveConflict]) or cancels.
 ///
 /// A recording's export holds a `transfer` guard on the take for the whole
 /// copy, so its Delete (a `sessionWrite` on the same item) is refused until

@@ -2,10 +2,13 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:storage_repository/src/drive_export.dart';
 import 'package:storage_repository/storage_repository.dart';
 import 'package:storage_repository/testing.dart';
 
 void main() {
+  /// What the next export calls at each step of its swap.
+  void Function(String step)? onSwapStep;
   late Directory temp;
   late String internal;
   late FakeDrive drive;
@@ -20,7 +23,7 @@ void main() {
   });
 
   tearDown(() async {
-    DriveExport.debugOnSwap = null;
+    onSwapStep = null;
     await drive.close();
     temp.deleteSync(recursive: true);
   });
@@ -88,6 +91,7 @@ void main() {
     purpose: WritePurpose.export,
     cancelled: cancelled,
     onProgress: onProgress,
+    onSwapStep: onSwapStep,
   );
 
   /// Every internal file and its bytes, to prove an export only read them.
@@ -96,7 +100,7 @@ void main() {
       if (e is File) e.path: e.readAsBytesSync(),
   };
 
-  const staging = '$perf/${DriveExport.stagingPrefix}Evening loop';
+  const staging = '$perf/${StorageRepository.exportStagingPrefix}Evening loop';
   const aside = '$staging.old';
 
   group('loose files', () {
@@ -137,7 +141,7 @@ void main() {
       ]);
       expect(
         Directory('${drive.mount}/$perf').listSync().map((e) => e.path),
-        isNot(contains(contains(DriveExport.stagingPrefix))),
+        isNot(contains(contains(StorageRepository.exportStagingPrefix))),
       );
       // ...but the export is not done until the sync is.
       expect(reported, isFalse);
@@ -264,7 +268,7 @@ void main() {
           onDrive('$perf/Evening loop · Part 00$i.wav', fill: i);
         }
         final before = driveBytes();
-        DriveExport.debugOnSwap = (step) {
+        onSwapStep = (step) {
           if (step == 'placed Evening loop · Part 001.wav') {
             throw const FileSystemException('unplugged');
           }
@@ -284,7 +288,7 @@ void main() {
       'the earlier one put back', () async {
     onDrive('$perf/Evening loop/old.wav', fill: 7);
     final before = driveBytes();
-    DriveExport.debugOnSwap = (step) {
+    onSwapStep = (step) {
       if (step == 'placed Evening loop') {
         throw const FileSystemException('unplugged');
       }
@@ -302,7 +306,7 @@ void main() {
       'the earlier one back', () async {
     onDrive('$perf/Evening loop · Part 001.wav', fill: 3);
     final before = driveBytes();
-    DriveExport.debugOnSwap = (step) {
+    onSwapStep = (step) {
       if (step == 'aside') {
         File('${drive.mount}/$staging/Evening loop · Part 001.wav')
             .deleteSync();
@@ -352,7 +356,7 @@ void main() {
       onDrive('$perf/Evening loop · Part 00$i.wav', fill: i);
     }
     final before = driveBytes();
-    DriveExport.debugOnSwap = (step) {
+    onSwapStep = (step) {
       if (step == 'aside Evening loop · Part 002.wav') {
         throw const FileSystemException('unplugged');
       }
@@ -369,7 +373,7 @@ void main() {
   test('a cut after the commit point keeps the new export: the next export '
       'only clears what is left aside', () async {
     onDrive('$perf/Evening loop/old.wav', fill: 7);
-    DriveExport.debugOnSwap = (step) {
+    onSwapStep = (step) {
       if (step == 'committed') throw const _Cut();
     };
 
@@ -377,7 +381,7 @@ void main() {
       run(package(fill: 5), policy: ConflictPolicy.replace),
       throwsA(isA<_Cut>()),
     );
-    DriveExport.debugOnSwap = null;
+    onSwapStep = null;
     DriveExport.recoverFolder(Directory('${drive.mount}/$perf'));
 
     expect(driveBytes(), {
@@ -543,7 +547,9 @@ void main() {
         '$perf/Evening loop/stems/wet/track0.wav',
       ]);
       expect(
-        drive.files.where((f) => f.contains(DriveExport.stagingPrefix)),
+        drive.files.where(
+          (f) => f.contains(StorageRepository.exportStagingPrefix),
+        ),
         isEmpty,
       );
     });
@@ -588,7 +594,7 @@ void main() {
         'at once', () async {
       onDrive('$perf/Evening loop/old.wav', fill: 7);
       final before = driveBytes();
-      DriveExport.debugOnSwap = (step) {
+      onSwapStep = (step) {
         if (step == 'aside') throw const FileSystemException('unplugged');
       };
 
@@ -679,7 +685,7 @@ void main() {
     void cutMidSwap() {
       onDrive('$aside/Evening loop/old.wav', fill: 7);
       File(
-        '${drive.mount}/$perf/${DriveExport.stagingPrefix}Evening loop.old/'
+        '${drive.mount}/$perf/${StorageRepository.exportStagingPrefix}Evening loop.old/'
         '${DriveExport.targetsName}',
       ).writeAsStringSync('Evening loop');
       onDrive('$staging/Evening loop/new.wav', fill: 8);
@@ -708,14 +714,16 @@ void main() {
     test('a cut after a swap was committed only loses its aside, and a '
         'loose rename that was half done is undone', () async {
       // Committed: no target list left in the aside.
-      onDrive('$perf/${DriveExport.stagingPrefix}Done.old/Done/old.wav');
+      onDrive(
+        '$perf/${StorageRepository.exportStagingPrefix}Done.old/Done/old.wav',
+      );
       onDrive('$perf/Done/new.wav', fill: 3);
       // Half done: Part 001 placed, Part 002 still staged, both old aside.
       for (var i = 1; i <= 2; i++) {
         onDrive('$aside/Evening loop · Part 00$i.wav', fill: i);
       }
       File(
-        '${drive.mount}/$perf/${DriveExport.stagingPrefix}Evening loop.old/'
+        '${drive.mount}/$perf/${StorageRepository.exportStagingPrefix}Evening loop.old/'
         '${DriveExport.targetsName}',
       ).writeAsStringSync(
         'Evening loop · Part 001.wav\nEvening loop · Part 002.wav',

@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:meta/meta.dart';
 import 'package:storage_repository/src/models/conflict_policy.dart';
 import 'package:storage_repository/src/models/storage_destination.dart';
 import 'package:storage_repository/src/models/storage_failure.dart';
@@ -97,13 +96,19 @@ class DriveExportCancelled implements Exception {
 /// free `<name> (n)` for every file at once, so a multi-part recording keeps
 /// one name across its parts. Internal storage is only ever read.
 ///
-/// It is an extension so that it runs on the repository's own calls
-/// (`withWriteLease`, `copyFile`, `checkFileSizes`, `space`, `syncVolume`),
-/// whichever implementation of [StorageRepository] answers them.
-extension DriveExport on StorageRepository {
+/// It runs on the repository's own calls (`withWriteLease`, `copyFile`,
+/// `checkFileSizes`, `space`, `syncVolume`), so `StorageRepository` and the
+/// testing `FakeDrive` both answer `exportToDrive` with it. The package's
+/// main library does not export it.
+class DriveExport {
+  /// An export through [_storage]'s calls.
+  const new(this._storage);
+
+  final StorageRepository _storage;
+
   /// The prefix of every hidden entry an export keeps in a folder: its
   /// staging directory `<prefix><name>` and its aside `<prefix><name>.old`.
-  static const String stagingPrefix = '.segno-export-';
+  static const String stagingPrefix = StorageRepository.exportStagingPrefix;
 
   /// The list of an aside's targets, whose presence marks a swap that has
   /// not reached its commit point.
@@ -116,33 +121,19 @@ extension DriveExport on StorageRepository {
   /// export both write `Segno/Sessions`) would delete the other's work.
   static final Map<String, Future<void>> _folderTurns = {};
 
-  /// Called at each step of a swap (`aside <entry>` before each move aside,
-  /// `aside` once they are all aside, `placed <entry>` per entry, then
-  /// `committed`), so a test can fail one or see the disk at that moment.
-  @visibleForTesting
-  static void Function(String step)? debugOnSwap;
-
-  /// Exports [plan] to the drive [generation] under [policy], under a lease
-  /// whose [purpose] the Storage page names beside a disabled Eject.
-  /// [onProgress] gets the share of bytes copied after every file;
-  /// [cancelled] is asked before every file and before the swap. Returns the
-  /// export's path on the drive, relative to its root: the package
-  /// directory, or the first file.
-  ///
-  /// Throws [NameConflict] (only under [ConflictPolicy.ask]), a
-  /// [StorageFailure], or [DriveExportCancelled]. A file larger than the
-  /// drive's filesystem holds is refused ([StorageFileTooLarge]) before
-  /// anything on the drive is touched.
-  Future<String> exportToDrive(
+  /// Runs `StorageRepository.exportToDrive`; see there. [onSwapStep] is
+  /// called at each step of the swap.
+  Future<String> run(
     DriveExportPlan plan, {
     required int generation,
     required ConflictPolicy policy,
     required WritePurpose purpose,
     void Function(double fraction)? onProgress,
     bool Function()? cancelled,
+    void Function(String step)? onSwapStep,
   }) {
     final destination = StorageDestination.removable(generation);
-    return withWriteLease(
+    return _storage.withWriteLease(
       destination,
       purpose,
       (mount) => _inTurn(
@@ -154,6 +145,7 @@ extension DriveExport on StorageRepository {
           policy: policy,
           onProgress: onProgress,
           cancelled: cancelled,
+          onSwapStep: onSwapStep,
         ),
       ),
     );
@@ -175,7 +167,7 @@ extension DriveExport on StorageRepository {
     }
   }
 
-  /// [exportToDrive]'s work, in its folder's turn, under the lease on [mount].
+  /// [run]'s work, in its folder's turn, under the lease on [mount].
   Future<String> _export(
     DriveExportPlan plan, {
     required StorageDestination destination,
@@ -183,15 +175,16 @@ extension DriveExport on StorageRepository {
     required ConflictPolicy policy,
     void Function(double fraction)? onProgress,
     bool Function()? cancelled,
+    void Function(String step)? onSwapStep,
   }) async {
     final sizes = [for (final f in plan.files) _sizeOf(f.source)];
     // Before anything touches the drive: a file its filesystem cannot hold
     // (4 GiB or more on FAT32) refuses the whole export (#1794).
-    checkFileSizes(destination, sizes);
+    _storage.checkFileSizes(destination, sizes);
     final folder = Directory('$mount/${plan.folder}');
     _guardIo(() => recoverFolder(folder));
     final total = sizes.fold<int>(0, (a, b) => a + b);
-    final room = await space(destination);
+    final room = await _storage.space(destination);
     if (room != null && room.freeBytes < total) {
       throw const StorageFailure.full();
     }
@@ -207,7 +200,7 @@ extension DriveExport on StorageRepository {
       for (var i = 0; i < plan.files.length; i++) {
         if (cancelled?.call() ?? false) throw const DriveExportCancelled();
         final target = plan.files[i].target.replaceAll('{name}', name);
-        await copyFile(
+        await _storage.copyFile(
           plan.files[i].source,
           destination,
           plan.package ? '$staging/$name/$target' : '$staging/$target',
@@ -227,13 +220,14 @@ extension DriveExport on StorageRepository {
         name: name,
         entries: entries,
         earlier: policy == ConflictPolicy.replace ? plan.earlier : null,
+        onStep: onSwapStep,
       );
       // The swap's renames and its clean-up are plain filesystem calls:
       // the volume is synced before the export is reported, as each copy
       // syncs it after its own rename. A directory sync would not do: on
       // vfat a renamed file's new entry reads size 0 until its inode is
       // written back, and a stick pulled before that keeps the 0 (#1797).
-      await syncVolume(destination);
+      await _storage.syncVolume(destination);
     } on FileSystemException catch (e) {
       _bestEffort(() => stagingDir.deleteSync(recursive: true));
       throw StorageFailure.io(e.osError?.message ?? e.message);
@@ -244,15 +238,6 @@ extension DriveExport on StorageRepository {
     return '${plan.folder}/${entries.first}';
   }
 
-  /// The paths [plan] takes on the drive under [name], relative to its root.
-  static List<String> targetsOf(DriveExportPlan plan, String name) =>
-      plan.package
-      ? ['${plan.folder}/$name']
-      : [
-          for (final f in plan.files)
-            '${plan.folder}/${f.target.replaceAll('{name}', name)}',
-        ];
-
   /// The name the export takes: its own under `ask` (refused with
   /// [NameConflict] when taken) and `replace`, and the first free
   /// `<name> (n)` across every target under `keepBoth`.
@@ -262,7 +247,7 @@ extension DriveExport on StorageRepository {
     ConflictPolicy policy,
   ) {
     String? takenAt(String name) {
-      for (final target in targetsOf(plan, name)) {
+      for (final target in StorageRepository.targetsOf(plan, name)) {
         if (FileSystemEntity.typeSync('$mount/$target') !=
             FileSystemEntityType.notFound) {
           return '$mount/$target';
@@ -297,6 +282,7 @@ extension DriveExport on StorageRepository {
     required String name,
     required List<String> entries,
     RegExp? earlier,
+    void Function(String step)? onStep,
   }) {
     final staging = Directory('${folder.path}/$stagingPrefix$name');
     final aside = Directory('${folder.path}/$stagingPrefix$name.old');
@@ -314,14 +300,14 @@ extension DriveExport on StorageRepository {
       for (final entry in moving) {
         final path = '${folder.path}/$entry';
         if (FileSystemEntity.typeSync(path) != FileSystemEntityType.notFound) {
-          debugOnSwap?.call('aside $entry');
+          onStep?.call('aside $entry');
           _renameEntity(path, '${aside.path}/$entry');
         }
       }
-      debugOnSwap?.call('aside');
+      onStep?.call('aside');
       for (final entry in entries) {
         _renameEntity('${staging.path}/$entry', '${folder.path}/$entry');
-        debugOnSwap?.call('placed $entry');
+        onStep?.call('placed $entry');
       }
     } on Object {
       _rollBack(folder: folder, staging: staging, aside: aside);
@@ -329,7 +315,7 @@ extension DriveExport on StorageRepository {
     }
     // The commit point: from here the new export stands, whatever happens.
     File('${aside.path}/$targetsName').deleteSync();
-    debugOnSwap?.call('committed');
+    onStep?.call('committed');
     _bestEffort(() => aside.deleteSync(recursive: true));
     _bestEffort(() => staging.deleteSync(recursive: true));
   }

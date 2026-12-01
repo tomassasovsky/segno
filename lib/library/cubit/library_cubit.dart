@@ -27,8 +27,8 @@ part 'library_state.dart';
 /// as the preview no longer playing.
 ///
 /// It runs Sessions > USB (pen section 34, plan Part 8): `Back up to USB`
-/// copies the selected bundle to the drive as one directory through the
-/// [StorageRepository] ([DriveExport]'s package protocol: every file under
+/// copies the selected bundle to the drive as one directory through
+/// [StorageRepository.exportToDrive]'s package protocol (every file under
 /// a write lease into a hidden staging directory, then one rename, `Replace`
 /// keeping the old backup until the new one is in place), under a
 /// `transfer` guard; the USB location lists the drive's backups; `Restore
