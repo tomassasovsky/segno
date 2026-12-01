@@ -15,7 +15,7 @@ import 'package:cpu_load_repository/cpu_load_repository.dart';
 import 'package:cpu_load_repository/system.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/widgets.dart';
-import 'package:fx_catalogue/fx_catalogue.dart';
+import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:looper_repository/system.dart';

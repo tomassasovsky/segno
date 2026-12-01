@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:bloc/bloc.dart';
 import 'package:fx_catalogue/fx_catalogue.dart';
+import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
 
 /// The factory catalogue the Effects surfaces offer: null until [load] has
 /// read it, then the catalogue, which the repository keeps for the process.

@@ -1,0 +1,17 @@
+name: fx_catalogue_repository
+description: >-
+  The factory effects catalogue as the app reads it: the whole catalogue,
+  loaded once and kept, and the presets read alone, over fx_catalogue.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  fx_catalogue:
+    path: ../fx_catalogue
+
+dev_dependencies:
+  test: ^1.25.0
+  very_good_analysis: ^11.0.0

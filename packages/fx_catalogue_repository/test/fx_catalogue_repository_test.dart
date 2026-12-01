@@ -1,7 +1,8 @@
 import 'dart:io';
 
-import 'package:flutter_test/flutter_test.dart';
 import 'package:fx_catalogue/fx_catalogue.dart';
+import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
+import 'package:test/test.dart';
 
 /// The bundled files on disk, counting what is read.
 class _CountingSource implements FxCatalogueSource {
@@ -36,8 +37,29 @@ class _Unlistable implements FxCatalogueSource {
   Future<String> loadString(String key) => Future.error(StateError(key));
 }
 
+/// A source holding [texts] by key, whose reads after the listing fail
+/// when [failReads] is set.
+class _Texts implements FxCatalogueSource {
+  new(this.texts, {this.failReads = false});
+
+  final Map<String, String> texts;
+  final bool failReads;
+  int reads = 0;
+
+  @override
+  Future<Set<String>> listKeys() async => texts.keys.toSet();
+
+  @override
+  Future<String> loadString(String key) async {
+    reads++;
+    if (failReads) throw StateError('unreadable $key');
+    return texts[key]!;
+  }
+}
+
 void main() {
-  final root = Directory.current;
+  // The bundled files are fx_catalogue's own, beside this package.
+  final root = Directory('${Directory.current.parent.path}/fx_catalogue');
   final assets = Directory('${root.path}/assets');
   const prefix = 'packages/fx_catalogue/assets/';
   final onDisk = {
@@ -70,6 +92,27 @@ void main() {
         source: _CountingSource(root, onDisk),
       ).presets("Ed's Rack", const ['Boom Dry', 'Not A Preset']);
       expect(presets, isNull);
+    });
+
+    test('a preset whose text does not parse is none of them', () async {
+      final key = FxCatalogueLoader.assetKey(
+        "assets/presets/Ed's Rack/Boom Dry.fxpreset",
+      );
+      final presets = await FxCatalogueRepository(
+        source: _Texts({key: 'not a preset'}),
+      ).presets("Ed's Rack", const ['Boom Dry']);
+      expect(presets, isNull);
+    });
+
+    test('a catalogue read that fails is kept, and answers the same error '
+        'again', () async {
+      final source = _Texts({
+        FxCatalogueLoader.assetKey('assets/manifest.json'): '[]',
+      }, failReads: true);
+      final repository = FxCatalogueRepository(source: source);
+      await expectLater(repository.catalogue(), throwsStateError);
+      await expectLater(repository.catalogue(), throwsStateError);
+      expect(source.reads, 1);
     });
 
     test('a source it cannot list holds none', () async {

@@ -1,4 +1,5 @@
 import 'package:fx_catalogue/fx_catalogue.dart';
+import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
 
 /// A factory catalogue held in memory: [loaded] for the whole catalogue, and
 /// [presets] by family and name for the presets read alone.
