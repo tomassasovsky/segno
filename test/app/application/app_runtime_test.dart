@@ -761,6 +761,18 @@ void main() {
   );
 
   group('power', () {
+    test('a storage write held at the press refuses it', () async {
+      await runtime.start();
+      final lease = storage.acquire(
+        const InternalDestination(),
+        WritePurpose.copy,
+      );
+      addTearDown(lease.release);
+      runtime.power.press(_named);
+      expect(runtime.power.state.phase, PowerPhase.refuse);
+      expect(runtime.power.state.refusal, PowerRefusal.transfer);
+    });
+
     test('an install the installer reports refuses the shutdown once the '
         'session is saved', () async {
       await runtime.start();
@@ -777,17 +789,21 @@ void main() {
     test('a storage write held after the save holds the shutdown until it '
         'is released', () async {
       await runtime.start();
-      final lease = storage.acquire(
-        const InternalDestination(),
-        WritePurpose.copy,
-      );
+      HeldLease? lease;
       runtime.power
         ..press(_named)
-        ..shutDown(_named, save: () async {});
+        // The copy starts while the session is being written.
+        ..shutDown(
+          _named,
+          save: () async => lease = storage.acquire(
+            const InternalDestination(),
+            WritePurpose.copy,
+          ),
+        );
       await pumpEventQueue();
       expect(runtime.power.state.phase, PowerPhase.saving);
       expect(runtime.power.state.step, PowerStep.finishOnDisk);
-      lease.release();
+      lease!.release();
       await pumpEventQueue();
       expect(runtime.power.state.phase, PowerPhase.goodbye);
     });

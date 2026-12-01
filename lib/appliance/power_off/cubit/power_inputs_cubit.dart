@@ -4,7 +4,6 @@ import 'package:bloc/bloc.dart';
 import 'package:console_services_repository/console_services_repository.dart';
 import 'package:equatable/equatable.dart';
 import 'package:pedal_repository/pedal_repository.dart';
-import 'package:storage_repository/storage_repository.dart';
 
 /// The presses the power host answers, counted so each one is a new state.
 class PowerInputsState extends Equatable {
@@ -21,22 +20,17 @@ class PowerInputsState extends Equatable {
   List<Object?> get props => [powerKeyPresses, pedalPresses];
 }
 
-/// What the power gate asks of repositories at the moment of a press, and
-/// the presses the power host answers.
+/// The presses the power host answers.
 ///
-/// The transfer flag is read from the repository when it is asked, not
-/// cached: a lease can be taken between two of the Storage page's reads.
 /// Pedal presses, when a pedal repository is given, and presses of the rear
 /// power button, when the console's services are given, are counted in the
 /// state for the host.
 class PowerInputsCubit({
-  final StorageRepository? _storage,
   PedalRepository? pedal,
   ConsoleServicesRepository? console,
 }) extends Cubit<PowerInputsState> {
-  /// Creates a [PowerInputsCubit]. [_storage] may be missing in a test that
-  /// does not mount it; the transfer flag is then false. [pedal] and
-  /// [console] are omitted where nothing answers a press.
+  /// Creates a [PowerInputsCubit]. [pedal] and [console] are omitted where
+  /// nothing answers a press.
   this : super(const PowerInputsState()) {
     _pedal = pedal?.events.listen((event) {
       if (event is! ButtonPressed) return;
@@ -59,10 +53,6 @@ class PowerInputsCubit({
 
   StreamSubscription<PedalEvent>? _pedal;
   StreamSubscription<void>? _powerKey;
-
-  /// Whether a storage write or a USB eject holds a lease right now.
-  // ignore: prefer_void_public_cubit_methods
-  bool get transferInFlight => _storage?.transferInFlight ?? false;
 
   @override
   Future<void> close() async {

@@ -51,7 +51,7 @@ void main() {
   PowerCubit cubit() => PowerCubit(
     stopTransport: () {},
     flush: ({required retry}) {},
-    storageSettled: () async {},
+    storage: PowerStorage(),
     guards: GuardRegistry(),
     pedalGoodbye: () {},
     powerOff: () async {},

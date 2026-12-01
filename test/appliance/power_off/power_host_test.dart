@@ -19,12 +19,9 @@ import 'package:segno/looper/bloc/looper_bloc.dart';
 import 'package:segno/performance/cubit/performance_recorder_cubit.dart';
 import 'package:segno/session/cubit/session_cubit.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
-import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
-import 'package:storage_repository/storage_repository.dart';
 import 'package:update_repository/update_repository.dart';
-import 'package:usb_storage_client/usb_storage_client.dart';
 
 import '../../helpers/helpers.dart';
 import 'fake_power_key_source.dart';
@@ -63,6 +60,7 @@ void main() {
     late _MockPedalRepository pedal;
     late StreamController<PedalEvent> pedalEvents;
     late List<String> log;
+    late PowerStorage storage;
 
     setUpAll(() {
       registerFallbackValue(const LooperCutSoundPressed());
@@ -71,6 +69,7 @@ void main() {
     setUp(() {
       log = <String>[];
       keys = FakePowerKeySource();
+      storage = PowerStorage();
       stopFails = false;
       cubit = PowerCubit(
         stopTransport: () {
@@ -78,7 +77,7 @@ void main() {
           if (stopFails) throw StateError('transport stuck');
         },
         flush: ({required retry}) => log.add('flush'),
-        storageSettled: () async {},
+        storage: storage,
         guards: GuardRegistry(),
         pedalGoodbye: () => log.add('pedal'),
         powerOff: () async => log.add('powerOff'),
@@ -121,7 +120,6 @@ void main() {
     Future<void> pumpHost(
       WidgetTester tester, {
       UpdateCubit? update,
-      StorageRepository? storage,
       BackingCubit? backing,
     }) async {
       tester.view.physicalSize = const Size(1920, 1080);
@@ -130,17 +128,12 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       await tester.pumpApp(
         MultiRepositoryProvider(
-          providers: [
-            RepositoryProvider<PedalRepository>.value(value: pedal),
-            if (storage != null)
-              RepositoryProvider<StorageRepository>.value(value: storage),
-          ],
+          providers: [RepositoryProvider<PedalRepository>.value(value: pedal)],
           child: MultiBlocProvider(
             providers: [
               BlocProvider<PowerCubit>.value(value: cubit),
               BlocProvider(
                 create: (_) => PowerInputsCubit(
-                  storage: storage,
                   pedal: pedal,
                   console: testConsoleServices(powerKey: keys),
                 ),
@@ -243,22 +236,11 @@ void main() {
 
     testWidgets('press while a copy holds a drive refuses with the transfer '
         'words, and halts nothing', (tester) async {
-      final repository = StorageRepository(
-        guards: GuardRegistry(),
-        client: FakeUsbStorageClient(),
-        exportsRoot: () async => '/data/exports',
-        volumeSpace: (_) => null,
-        storageIo: const NativeStorageIo(),
-      );
-      addTearDown(() => unawaited(repository.dispose()));
-      // No Storage page has read since the lease was taken: the host must
-      // ask at the press, not trust a page's last state.
-      final lease = repository.acquire(
-        const StorageDestination.internal(),
-        WritePurpose.backup,
-      );
+      // No Storage page has read since the lease was taken: the power flow
+      // must ask at the press, not trust a page's last state.
+      storage.transfer = true;
 
-      await pumpHost(tester, storage: repository);
+      await pumpHost(tester);
       await tester.pump();
       keys.emitPress();
       await settle(tester);
@@ -272,7 +254,7 @@ void main() {
       // Once the copy is done, the same press opens Power options.
       await tester.tap(find.byKey(const Key('power_keep_playing')));
       await settle(tester);
-      lease.release();
+      storage.transfer = false;
       keys.emitPress();
       await settle(tester);
       expect(cubit.state.phase, PowerPhase.options);

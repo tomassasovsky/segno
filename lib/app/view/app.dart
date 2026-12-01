@@ -743,12 +743,9 @@ class _AppState extends State<App> {
           ),
           BlocProvider<StorageCubit>.value(value: _runtime.storage),
           // The looper's PowerHost answers the rear power button's and the
-          // pedals' presses through this cubit, and the USB-C power-cycle
-          // notice, which asks for power from _AppView above it, reads its
-          // transfer flag.
+          // pedals' presses through this cubit.
           BlocProvider(
             create: (context) => PowerInputsCubit(
-              storage: context.read<StorageRepository>(),
               pedal: context.read<PedalRepository>(),
               console: context.read<ConsoleServicesRepository>(),
             ),
