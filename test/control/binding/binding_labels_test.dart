@@ -130,6 +130,49 @@ void main() {
     });
   });
 
+  group('boundTargetLabel', () {
+    const address = FxAddress(stage: FxStage.track, index: 3);
+    const rack = FxRackTarget(address: address, rackId: 'rack-1');
+
+    test('names a rack the rig still has by its own name', () {
+      trackChains[3] = [
+        BuiltInEffect(
+          type: TrackEffectType.drive,
+          slotId: 'r-a',
+          rack: const FxRack(id: 'rack-1', name: 'Clean Rhythm', art: 'guitar'),
+        ),
+      ];
+      expect(
+        boundTargetLabel(l10n, names, rig(), rack),
+        '${fxStageLabel(l10n, names, address)} · Clean Rhythm',
+      );
+    });
+
+    test('names a rack that is gone as the bare label does', () {
+      expect(
+        boundTargetLabel(l10n, names, rig(), rack),
+        bindingTargetLabel(l10n, names, rack),
+      );
+      expect(
+        boundTargetLabel(l10n, names, rig(), rack),
+        endsWith(l10n.externalActivationRack),
+      );
+    });
+
+    test('names a chain or an effect as the bare label does', () {
+      const chain = FxChainTarget(address);
+      const slot = FxSlotTarget(address: address, slotId: 't-1');
+      expect(
+        boundTargetLabel(l10n, names, rig(), chain),
+        bindingTargetLabel(l10n, names, chain),
+      );
+      expect(
+        boundTargetLabel(l10n, names, rig(), slot),
+        bindingTargetLabel(l10n, names, slot),
+      );
+    });
+  });
+
   group('valueTargetLabel', () {
     test('names the rig-level controls', () {
       expect(
