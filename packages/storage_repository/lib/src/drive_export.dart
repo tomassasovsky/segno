@@ -8,10 +8,6 @@ import 'package:storage_repository/src/models/storage_failure.dart';
 import 'package:storage_repository/src/storage_repository.dart';
 import 'package:storage_repository/src/write_lease.dart';
 
-/// The storage client an export makes its directory calls through: the
-/// repository's own, or the one a test's `FakeDrive` is given.
-typedef DriveExportIo = engine.StorageIo;
-
 /// One file of an export: the internal [source] and its path inside the
 /// export, where `{name}` stands for the export's name (which `Keep both`
 /// suffixes).

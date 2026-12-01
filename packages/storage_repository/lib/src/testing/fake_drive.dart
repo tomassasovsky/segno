@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:segno_engine/segno_engine.dart' as engine show StorageIo;
 import 'package:storage_repository/src/copy_names.dart';
 import 'package:storage_repository/src/drive_export.dart';
 import 'package:storage_repository/storage_repository.dart';
@@ -38,7 +39,7 @@ class FakeDrive implements StorageRepository {
   final String mount;
 
   /// The storage client [exportToDrive] makes its directory calls through.
-  final DriveExportIo storageIo;
+  final engine.StorageIo storageIo;
 
   /// The attach counter it was given.
   final int generation;
