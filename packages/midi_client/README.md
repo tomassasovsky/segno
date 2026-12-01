@@ -37,8 +37,6 @@ void openFirstInput() {
 - Device ids are stable per platform (the CoreMIDI unique id on macOS, the
   port name on ALSA and WinMM). Output ids are not interchangeable with input
   ids.
-- `captureHandle` is the native `le_midi*` an engine attaches. The engine's
-  own handle class is a separate Dart type around that address.
 
 ## Testing
 

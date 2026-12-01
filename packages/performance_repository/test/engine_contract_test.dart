@@ -44,6 +44,7 @@ void main() {
         rate: 48000,
         sourceRate: 44100,
         truncated: true,
+        cancelled: true,
       );
       expect(
         start.toRepo,
@@ -53,6 +54,7 @@ void main() {
           rate: 48000,
           sourceRate: 44100,
           truncated: true,
+          cancelled: true,
         ),
       );
     });

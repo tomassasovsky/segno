@@ -155,9 +155,7 @@ class FakeWifiClient implements WifiClient {
   Future<void> setAutoConnect(String ssid, {required bool enabled}) async {
     await Future<void>.delayed(_actionDelay);
     if (!_autoConnect.containsKey(ssid)) {
-      throw WifiHelperException(
-        'segno-wifi-ctl: no saved network named $ssid',
-      );
+      throw WifiHelperException('segno-wifi-ctl: no saved network named $ssid');
     }
     _autoConnect[ssid] = enabled;
   }
@@ -166,9 +164,7 @@ class FakeWifiClient implements WifiClient {
   Future<void> changePassword(String ssid, String psk) async {
     await Future<void>.delayed(_actionDelay);
     if (!_autoConnect.containsKey(ssid)) {
-      throw WifiHelperException(
-        'segno-wifi-ctl: no saved network named $ssid',
-      );
+      throw WifiHelperException('segno-wifi-ctl: no saved network named $ssid');
     }
   }
 

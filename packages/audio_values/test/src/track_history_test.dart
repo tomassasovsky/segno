@@ -2,12 +2,6 @@ import 'package:audio_values/audio_values.dart';
 import 'package:test/test.dart';
 
 void main() {
-  group(HistoryKind, () {
-    test('codes are the wire values, with 3 unallocated', () {
-      expect([for (final k in HistoryKind.values) k.code], [0, 1, 2, 4, 5]);
-    });
-  });
-
   group(HistoryEntry, () {
     test('compares by value and prints its fields', () {
       const entry = HistoryEntry(HistoryKind.length, start: 12);

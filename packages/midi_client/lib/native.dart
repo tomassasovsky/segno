@@ -6,7 +6,6 @@
 library;
 
 import 'package:midi_client/src/midi_client_base.dart';
-import 'package:midi_client/src/midi_out_client.dart';
 import 'package:midi_client/src/native_midi_bindings.dart';
 
 export 'src/native_midi_bindings.dart' show NativeMidiBindings;
@@ -14,7 +13,3 @@ export 'src/native_midi_bindings.dart' show NativeMidiBindings;
 /// A [MidiClient] bound to the engine's native MIDI library.
 MidiClient openNativeMidiClient() =>
     MidiClient(bindings: const NativeMidiBindings());
-
-/// A [MidiOutClient] bound to the engine's native MIDI library.
-MidiOutClient openNativeMidiOutClient() =>
-    MidiOutClient(bindings: const NativeMidiBindings());

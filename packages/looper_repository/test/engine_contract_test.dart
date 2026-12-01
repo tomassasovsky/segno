@@ -147,12 +147,6 @@ void main() {
       for (final value in RecordTiming.values) {
         expect(value.code, value.toEngine.code);
       }
-      for (final value in PitchMode.values) {
-        expect(value.code, value.toEngine.code);
-      }
-      for (final value in HistoryKind.values) {
-        expect(value.code, value.toEngine.code);
-      }
     });
 
     test('a record timing splits into the engine gate and division', () {

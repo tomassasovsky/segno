@@ -3,7 +3,6 @@ import 'dart:ffi';
 import 'package:ffi/ffi.dart';
 import 'package:meta/meta.dart';
 import 'package:midi_client/src/midi_bindings.dart';
-import 'package:midi_client/src/midi_capture_handle.dart';
 import 'package:midi_client/src/midi_device.dart';
 import 'package:midi_client/src/midi_types.dart';
 import 'package:midi_client/src/native_string.dart';
@@ -94,15 +93,6 @@ class MidiClient {
     } finally {
       calloc.free(idPtr);
     }
-  }
-
-  /// The handle an engine reads this capture through
-  /// (`MidiInputSink.attachMidiInput`), so its messages reach the audio
-  /// thread without passing through Dart. Valid until [dispose]; [close],
-  /// [open] (which closes first) and [dispose] detach it from the engine.
-  MidiCaptureHandle get captureHandle {
-    _checkAlive();
-    return MidiCaptureHandle(_handle);
   }
 
   /// Stops capture and closes the open port. Idempotent (a no-op when nothing

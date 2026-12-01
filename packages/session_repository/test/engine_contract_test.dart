@@ -42,10 +42,9 @@ void main() {
       );
     });
 
-    test('history kinds go both ways with their wire codes', () {
+    test('history kinds go both ways', () {
       for (final kind in HistoryKind.values) {
         expect(kind.toEngine.toRepo, kind);
-        expect(kind.toEngine.code, kind.code);
       }
     });
 

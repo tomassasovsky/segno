@@ -71,71 +71,29 @@ extension TrackHistoryFromEngine on engine.TrackHistory {
 /// The session engine result for an engine value.
 extension EngineResultFromEngine on engine.EngineResult {
   /// The session value.
-  EngineResult get toRepo => switch (this) {
-    engine.EngineResult.ok => EngineResult.ok,
-    engine.EngineResult.invalid => EngineResult.invalid,
-    engine.EngineResult.alreadyRunning => EngineResult.alreadyRunning,
-    engine.EngineResult.notRunning => EngineResult.notRunning,
-    engine.EngineResult.device => EngineResult.device,
-    engine.EngineResult.unsupported => EngineResult.unsupported,
-    engine.EngineResult.capacity => EngineResult.capacity,
-    engine.EngineResult.modeMismatch => EngineResult.modeMismatch,
-    engine.EngineResult.notReady => EngineResult.notReady,
-    engine.EngineResult.reversed => EngineResult.reversed,
-    engine.EngineResult.transformed => EngineResult.transformed,
-    engine.EngineResult.tooLong => EngineResult.tooLong,
-    engine.EngineResult.noCommonCycle => EngineResult.noCommonCycle,
-    engine.EngineResult.tracksChanged => EngineResult.tracksChanged,
-    engine.EngineResult.noInstrument => EngineResult.noInstrument,
-    engine.EngineResult.unknownPatch => EngineResult.unknownPatch,
-    engine.EngineResult.wouldClear => EngineResult.wouldClear,
-  };
+  EngineResult get toRepo => EngineResult.values.byName(name);
 }
 
 /// The session looper mode for an engine value.
 extension LooperModeFromEngine on engine.LooperMode {
   /// The session value.
-  LooperMode get toRepo => switch (this) {
-    engine.LooperMode.multi => LooperMode.multi,
-    engine.LooperMode.sync => LooperMode.sync,
-    engine.LooperMode.song => LooperMode.song,
-    engine.LooperMode.band => LooperMode.band,
-    engine.LooperMode.free => LooperMode.free,
-  };
+  LooperMode get toRepo => LooperMode.values.byName(name);
 }
 
 /// The session tempo source for an engine value.
 extension TempoSourceFromEngine on engine.TempoSource {
   /// The session value.
-  TempoSource get toRepo => switch (this) {
-    engine.TempoSource.none => TempoSource.none,
-    engine.TempoSource.manual => TempoSource.manual,
-    engine.TempoSource.tapped => TempoSource.tapped,
-    engine.TempoSource.derived => TempoSource.derived,
-    engine.TempoSource.external => TempoSource.external,
-  };
+  TempoSource get toRepo => TempoSource.values.byName(name);
 }
 
 /// The engine's history kind for this value.
 extension HistoryKindEngine on HistoryKind {
   /// The engine value.
-  engine.HistoryKind get toEngine => switch (this) {
-    HistoryKind.layer => engine.HistoryKind.layer,
-    HistoryKind.clear => engine.HistoryKind.clear,
-    HistoryKind.peel => engine.HistoryKind.peel,
-    HistoryKind.length => engine.HistoryKind.length,
-    HistoryKind.bounce => engine.HistoryKind.bounce,
-  };
+  engine.HistoryKind get toEngine => engine.HistoryKind.values.byName(name);
 }
 
 /// The session history kind for an engine value.
 extension HistoryKindFromEngine on engine.HistoryKind {
   /// The session value.
-  HistoryKind get toRepo => switch (this) {
-    engine.HistoryKind.layer => HistoryKind.layer,
-    engine.HistoryKind.clear => HistoryKind.clear,
-    engine.HistoryKind.peel => HistoryKind.peel,
-    engine.HistoryKind.length => HistoryKind.length,
-    engine.HistoryKind.bounce => HistoryKind.bounce,
-  };
+  HistoryKind get toRepo => HistoryKind.values.byName(name);
 }

@@ -91,6 +91,9 @@ import 'package:segno_engine/segno_engine.dart'
         kMaxTracks,
         kMinInputTrimDb,
         kTrackEffectMax;
+import 'package:segno_engine/segno_engine.dart'
+    as engine
+    show EngineResult, TrackState;
 
 /// The history action the player requested.
 enum RecoveryAction {
@@ -273,7 +276,7 @@ class LooperRepository {
   /// the take records it is the share of the take's target, `0` with none
   /// (#1936): the write head is no position to play against.
   static double _progressOf(TrackSnapshot track) {
-    if (track.state.toRepo == TrackState.recording) {
+    if (track.state == engine.TrackState.recording) {
       return _captureOf(track).progress;
     }
     return track.lengthFrames > 0
@@ -283,7 +286,7 @@ class LooperRepository {
 
   /// [track]'s take in flight ([Playhead.captures]).
   static TakeCapture _captureOf(TrackSnapshot track) =>
-      track.state.toRepo == TrackState.recording
+      track.state == engine.TrackState.recording
       ? TakeCapture(
           frames: track.captureFrames,
           targetFrames: track.captureTargetFrames,
@@ -706,8 +709,8 @@ class LooperRepository {
       _intendRunning &&
       _engine.snapshot().tracks.any(
         (track) =>
-            track.state.toRepo == TrackState.recording ||
-            track.state.toRepo == TrackState.overdubbing,
+            track.state == engine.TrackState.recording ||
+            track.state == engine.TrackState.overdubbing,
       );
 
   /// Capture locks Record length; see [captureLocked].
@@ -1810,8 +1813,8 @@ class LooperRepository {
                 .every((c) => c < priorBars.length && bars[c] == priorBars[c]);
         final capturing = snapshot.tracks.any(
           (t) =>
-              t.state.toRepo == TrackState.recording ||
-              t.state.toRepo == TrackState.overdubbing,
+              t.state == engine.TrackState.recording ||
+              t.state == engine.TrackState.overdubbing,
         );
         if (matches(bars, intent.mode) && !(unchanged && capturing)) {
           return (verdict: ReceiptVerdict.accepted, result: EngineResult.ok);
@@ -2960,8 +2963,8 @@ class LooperRepository {
       ..._pendingImages.keys,
       for (var ch = 0; ch < s.tracks.length; ch++)
         if (s.tracks[ch].pending ||
-            s.tracks[ch].state.toRepo == TrackState.recording ||
-            s.tracks[ch].state.toRepo == TrackState.overdubbing)
+            s.tracks[ch].state == engine.TrackState.recording ||
+            s.tracks[ch].state == engine.TrackState.overdubbing)
           ch,
     }),
     speed: s.speed.toRepo,
@@ -3112,7 +3115,7 @@ class LooperRepository {
     );
     _lastOpenedRate = reopened.openedRate;
     // Refused before anything was settled: the loops are as they were.
-    if (reopened.result.toRepo == EngineResult.wouldClear) {
+    if (reopened.result == engine.EngineResult.wouldClear) {
       return reopened.result.toRepo;
     }
     if (!reopened.result.isOk) {
@@ -3977,7 +3980,7 @@ class LooperRepository {
     // be finished by the plain record below, and a Count-in it started would
     // be cancelled by the branch after. Superseded, quietly.
     if (_retryingRecord &&
-        (state?.toRepo != TrackState.empty ||
+        (state != engine.TrackState.empty ||
             snapshot.tracks[channel].pendingLaunch != null ||
             snapshot.tracks[channel].countInCancelGrace)) {
       _retrySuperseded = true;
@@ -3990,9 +3993,9 @@ class LooperRepository {
       return _engine.cancelArm(channel: channel).toRepo;
     }
     if (snapshot.tracks[channel].pending ||
-        (state?.toRepo != TrackState.empty &&
-            state?.toRepo != TrackState.playing &&
-            state?.toRepo != TrackState.stopped)) {
+        (state != engine.TrackState.empty &&
+            state != engine.TrackState.playing &&
+            state != engine.TrackState.stopped)) {
       return _engine.record(channel: channel).toRepo;
     }
     // Fresh acquisition must not capture or prepare plugin state while timing
@@ -4008,7 +4011,7 @@ class LooperRepository {
     if (!_mix.settled || _mix.recoveryRequired) {
       return _mixFailure(EngineResult.notReady);
     }
-    if (_recordStart.live.soundStart && state?.toRepo == TrackState.empty) {
+    if (_recordStart.live.soundStart && state == engine.TrackState.empty) {
       if (!_engine.commandsSettled) return EngineResult.notReady;
       final applied = _engine.snapshot();
       final usable = applied.tracks[channel].lanes.any(
@@ -4050,7 +4053,7 @@ class LooperRepository {
     final source = <int, StereoMix>{};
     for (var lane = 0; lane < laneCount(channel); lane++) {
       final key = (channel, lane);
-      if (state?.toRepo != TrackState.empty && _laneBasePan.containsKey(key)) {
+      if (state != engine.TrackState.empty && _laneBasePan.containsKey(key)) {
         continue;
       }
       final input = _laneInput[key] ?? lane;
@@ -4071,7 +4074,7 @@ class LooperRepository {
     final detached = <PluginSlotHandle>[];
     EngineResult? preparationFailure;
     final printed = <int>{};
-    if (state?.toRepo == TrackState.empty) {
+    if (state == engine.TrackState.empty) {
       // The Post entries this press's lanes would run live, lane by lane.
       final pressCharges = <FxAddress, List<TrackEffect>>{};
       try {
@@ -4201,7 +4204,7 @@ class LooperRepository {
     // own, records through the input's effects into an image made from the
     // take's clean signal. A take with a chain of its own keeps playing
     // through it, and its overdub records clean, as before.
-    if (state?.toRepo != TrackState.empty) {
+    if (state != engine.TrackState.empty) {
       for (var lane = 0; lane < laneCount(channel); lane++) {
         final key = (channel, lane);
         // The lane has no chain, so the image holds the input's whole chain,
@@ -4215,7 +4218,7 @@ class LooperRepository {
         // Without the image the overdub would play back dry: while the
         // engine cannot attach one yet the press is refused, as while a
         // recipe is in flight. A lane with no take has nothing to attach to.
-        if (attached.toRepo == EngineResult.notReady) {
+        if (attached == engine.EngineResult.notReady) {
           // Owed one retry, as a fresh capture's refusal is; a retry that
           // is still refused says so on the track.
           if (!_retryingRecord) _recordRetry = _RecordRetry(channel);
@@ -4248,7 +4251,7 @@ class LooperRepository {
         inherited,
         inheritedInputs,
         inheritedHandles,
-        clearOnCommit: state?.toRepo == TrackState.empty,
+        clearOnCommit: state == engine.TrackState.empty,
         printed: printed,
       );
       _reproject();
@@ -4256,8 +4259,8 @@ class LooperRepository {
       detached.forEach(_engine.discardPreparedPlugin);
       // The engine's own fresh-capture refusal (#1146): the callback may
       // still hold this track's buffers for one block. Owed one retry.
-      if (result.toRepo == EngineResult.notReady &&
-          state?.toRepo == TrackState.empty &&
+      if (result == engine.EngineResult.notReady &&
+          state == engine.TrackState.empty &&
           !_retryingRecord) {
         _recordRetry = _RecordRetry(channel);
       }
@@ -4659,8 +4662,8 @@ class LooperRepository {
     // counts with the empty tracks: a take there later is newer.
     empty: {
       for (var channel = 0; channel < s.tracks.length; channel++)
-        if (s.tracks[channel].state.toRepo == TrackState.empty ||
-            s.tracks[channel].state.toRepo == TrackState.recording)
+        if (s.tracks[channel].state == engine.TrackState.empty ||
+            s.tracks[channel].state == engine.TrackState.recording)
           channel,
     },
     refused: refused,
@@ -4683,7 +4686,7 @@ class LooperRepository {
             !_clearGroupPending.contains(channel) &&
             (s.tracks[channel].historySeq > mark.seq ||
                 (mark.empty.contains(channel) &&
-                    s.tracks[channel].state.toRepo != TrackState.empty) ||
+                    s.tracks[channel].state != engine.TrackState.empty) ||
                 mark.refused.contains(channel)))
           channel,
     };
@@ -5012,7 +5015,7 @@ class LooperRepository {
     final wasEmpty =
         channel >= 0 &&
         channel < snapshot.tracks.length &&
-        snapshot.tracks[channel].state.toRepo == TrackState.empty;
+        snapshot.tracks[channel].state == engine.TrackState.empty;
     final result = _reportRecoveryResult(
       _engine.redo(channel: channel).toRepo,
       redo: true,
@@ -5882,7 +5885,7 @@ class LooperRepository {
             );
             for (
               var attempt = 0;
-              staged.toRepo == EngineResult.notReady && attempt < importRetries;
+              staged == engine.EngineResult.notReady && attempt < importRetries;
               attempt++
             ) {
               await Future<void>.delayed(interval);
@@ -6015,7 +6018,7 @@ class LooperRepository {
                 if (track.channel >= snapshot.tracks.length) return false;
                 final actual = snapshot.tracks[track.channel];
                 final primary = track.lanes.first;
-                return actual.state.toRepo == TrackState.stopped &&
+                return actual.state == engine.TrackState.stopped &&
                     actual.reversed == track.reversed &&
                     actual.lengthFrames == primary.livePcm.length &&
                     actual.undoDepth == primary.undoCount &&
@@ -6083,7 +6086,7 @@ class LooperRepository {
       snapshot.masterLengthFrames == 0 &&
       snapshot.tracks.every(
         (track) =>
-            track.state.toRepo == TrackState.empty &&
+            track.state == engine.TrackState.empty &&
             track.lengthFrames == 0 &&
             track.undoDepth == 0 &&
             track.redoDepth == 0 &&
@@ -6265,8 +6268,8 @@ class LooperRepository {
     if (channel >= tracks.length) return false;
     final track = tracks[channel];
     return track.pending ||
-        track.state.toRepo == TrackState.recording ||
-        track.state.toRepo == TrackState.overdubbing;
+        track.state == engine.TrackState.recording ||
+        track.state == engine.TrackState.overdubbing;
   }
 
   bool _sourceAvailable(int input) {
@@ -6421,8 +6424,8 @@ class LooperRepository {
     for (var channel = 0; channel < snapshot.tracks.length; channel++) {
       final track = snapshot.tracks[channel];
       if (!track.pending &&
-          track.state.toRepo != TrackState.recording &&
-          track.state.toRepo != TrackState.overdubbing) {
+          track.state != engine.TrackState.recording &&
+          track.state != engine.TrackState.overdubbing) {
         continue;
       }
       for (var lane = 0; lane < laneCount(channel); lane++) {
@@ -10186,9 +10189,9 @@ class LooperRepository {
         ? snapshot.tracks[retry.channel]
         : null;
     if (track == null ||
-        (track.state.toRepo != TrackState.empty &&
-            track.state.toRepo != TrackState.playing &&
-            track.state.toRepo != TrackState.stopped) ||
+        (track.state != engine.TrackState.empty &&
+            track.state != engine.TrackState.playing &&
+            track.state != engine.TrackState.stopped) ||
         track.pending ||
         track.pendingLaunch != null ||
         track.countInCancelGrace) {
@@ -10875,8 +10878,8 @@ int resolvedPrimaryTrack(int designation, List<TrackSnapshot> tracks) {
   bool completed(int channel) {
     if (channel < 0 || channel >= tracks.length) return false;
     final state = tracks[channel].state;
-    return state.toRepo != TrackState.empty &&
-        state.toRepo != TrackState.recording;
+    return state != engine.TrackState.empty &&
+        state != engine.TrackState.recording;
   }
 
   if (completed(designation)) return designation;

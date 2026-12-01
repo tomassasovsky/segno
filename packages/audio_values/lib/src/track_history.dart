@@ -3,30 +3,23 @@ import 'package:meta/meta.dart';
 /// What one entry of a track's audio history represents.
 enum HistoryKind {
   /// A retired overdub pass: the image from before the pass.
-  layer(0),
+  layer,
 
   /// A Clear restore point. Captured only as the deepest Redo entry, where
   /// Redo re-clears the track.
-  clear(1),
+  clear,
 
   /// A Peel. On the Undo side it holds the image the Peel removed; on the
   /// Redo side it is a marker without an image that re-peels.
-  peel(2),
+  peel,
 
   /// A length edit: the image to put back at its own length, with the
   /// playhead map ([HistoryEntry.start]) applied when it swaps in.
-  length(4),
+  length,
 
   /// A Bounce: the whole track on the other side of a bounce. It is never
   /// saved, so a Session that carries one is malformed.
-  bounce(5);
-
-  /// Creates a kind with its wire [code].
-  new(this.code);
-
-  /// The wire value. Explicit so the numbering, not declaration order, is
-  /// the wire: `3` stays unallocated.
-  final int code;
+  bounce,
 }
 
 /// One entry of a track's audio history.

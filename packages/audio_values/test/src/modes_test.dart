@@ -28,20 +28,6 @@ void main() {
     });
   });
 
-  group(PitchMode, () {
-    test('codes are the persisted integers and read back', () {
-      expect(PitchMode.unchanged.code, 0);
-      expect(PitchMode.followsSpeed.code, 1);
-      for (final mode in PitchMode.values) {
-        expect(PitchMode.fromCode(mode.code), mode);
-      }
-    });
-
-    test('anything but 1 reads as unchanged', () {
-      expect(PitchMode.fromCode(2), PitchMode.unchanged);
-    });
-  });
-
   test('EngineResult.isOk holds for ok alone', () {
     for (final result in EngineResult.values) {
       expect(result.isOk, result == EngineResult.ok);

@@ -81,15 +81,6 @@ void main() {
       expect(bindings.calls, ['create', 'close']);
     });
 
-    test('exposes the native handle for an engine to attach', () {
-      final client = MidiClient(bindings: FakeMidiBindings());
-      addTearDown(client.dispose);
-      expect(
-        client.captureHandle,
-        MidiCaptureHandle(Pointer<le_midi>.fromAddress(0x4D)),
-      );
-    });
-
     test('dispose is idempotent', () {
       final bindings = FakeMidiBindings();
       MidiClient(bindings: bindings)
@@ -102,7 +93,6 @@ void main() {
       final client = MidiClient(bindings: FakeMidiBindings())..dispose();
       expect(client.enumerate, throwsA(isA<MidiException>()));
       expect(client.close, throwsA(isA<MidiException>()));
-      expect(() => client.captureHandle, throwsA(isA<MidiException>()));
     });
   });
 

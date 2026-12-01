@@ -27,6 +27,35 @@ void main() {
       return source;
     }
 
+    test('a message the native callback delivers reaches the stream', () async {
+      build();
+      final received = <MidiInputMessage>[];
+      final sub = source.messages.listen(received.add);
+
+      bindings.lastOpenedCb!.asFunction<void Function(int, int, int, int)>()(
+        0xB3,
+        80,
+        127,
+        4242,
+      );
+      await pumpEventQueue();
+
+      final message = received.single;
+      expect(
+        message.input,
+        const RawControllerInput(
+          kind: ControllerSourceKind.midiCc,
+          id: 80,
+          value: 127,
+          midiChannel: 3,
+        ),
+      );
+      expect(message.timestampMicros, 4242);
+      expect(message.session, source.session);
+      expect(message.session.device, 'test-device');
+      await sub.cancel();
+    });
+
     group('parsing', () {
       test('Control Change -> midiCc with value', () async {
         build();

@@ -11,209 +11,110 @@ EngineResult engineResultOfCode(int code) =>
 /// The looper's track phase for an engine phase.
 extension TrackStateFromEngine on engine.TrackState {
   /// The looper phase.
-  TrackState get toRepo => switch (this) {
-    engine.TrackState.empty => TrackState.empty,
-    engine.TrackState.recording => TrackState.recording,
-    engine.TrackState.overdubbing => TrackState.overdubbing,
-    engine.TrackState.playing => TrackState.playing,
-    engine.TrackState.stopped => TrackState.stopped,
-  };
+  TrackState get toRepo => TrackState.values.byName(name);
 }
 
 /// The engine's tempo source for this value.
 extension TempoSourceEngine on TempoSource {
   /// The engine source.
-  engine.TempoSource get toEngine => switch (this) {
-    TempoSource.none => engine.TempoSource.none,
-    TempoSource.manual => engine.TempoSource.manual,
-    TempoSource.tapped => engine.TempoSource.tapped,
-    TempoSource.derived => engine.TempoSource.derived,
-    TempoSource.external => engine.TempoSource.external,
-  };
+  engine.TempoSource get toEngine => engine.TempoSource.values.byName(name);
 }
 
 /// The looper's tempo source for an engine source.
 extension TempoSourceFromEngine on engine.TempoSource {
   /// The looper source.
-  TempoSource get toRepo => switch (this) {
-    engine.TempoSource.none => TempoSource.none,
-    engine.TempoSource.manual => TempoSource.manual,
-    engine.TempoSource.tapped => TempoSource.tapped,
-    engine.TempoSource.derived => TempoSource.derived,
-    engine.TempoSource.external => TempoSource.external,
-  };
+  TempoSource get toRepo => TempoSource.values.byName(name);
 }
 
 /// The engine's grid division for this value.
 extension GridDivisionEngine on GridDivision {
   /// The engine division.
-  engine.GridDivision get toEngine => switch (this) {
-    GridDivision.off => engine.GridDivision.off,
-    GridDivision.bar => engine.GridDivision.bar,
-    GridDivision.half => engine.GridDivision.half,
-    GridDivision.quarter => engine.GridDivision.quarter,
-    GridDivision.eighth => engine.GridDivision.eighth,
-    GridDivision.sixteenth => engine.GridDivision.sixteenth,
-  };
+  engine.GridDivision get toEngine => engine.GridDivision.values.byName(name);
 }
 
 /// The looper's grid division for an engine division.
 extension GridDivisionFromEngine on engine.GridDivision {
   /// The looper division.
-  GridDivision get toRepo => switch (this) {
-    engine.GridDivision.off => GridDivision.off,
-    engine.GridDivision.bar => GridDivision.bar,
-    engine.GridDivision.half => GridDivision.half,
-    engine.GridDivision.quarter => GridDivision.quarter,
-    engine.GridDivision.eighth => GridDivision.eighth,
-    engine.GridDivision.sixteenth => GridDivision.sixteenth,
-  };
+  GridDivision get toRepo => GridDivision.values.byName(name);
 }
 
 /// The engine's record timing for this value.
 extension RecordTimingEngine on RecordTiming {
   /// The engine timing.
-  engine.RecordTiming get toEngine => switch (this) {
-    RecordTiming.immediately => engine.RecordTiming.immediately,
-    RecordTiming.loopStart => engine.RecordTiming.loopStart,
-    RecordTiming.bar => engine.RecordTiming.bar,
-    RecordTiming.half => engine.RecordTiming.half,
-    RecordTiming.quarter => engine.RecordTiming.quarter,
-    RecordTiming.eighth => engine.RecordTiming.eighth,
-    RecordTiming.sixteenth => engine.RecordTiming.sixteenth,
-  };
+  engine.RecordTiming get toEngine => engine.RecordTiming.values.byName(name);
 }
 
 /// The engine's recording-start edit for this value.
 extension RecordStartEditKindEngine on RecordStartEditKind {
   /// The engine edit kind.
-  engine.RecordStartEditKind get toEngine => switch (this) {
-    RecordStartEditKind.countIn => engine.RecordStartEditKind.countIn,
-    RecordStartEditKind.sound => engine.RecordStartEditKind.sound,
-    RecordStartEditKind.restore => engine.RecordStartEditKind.restore,
-  };
+  engine.RecordStartEditKind get toEngine =>
+      engine.RecordStartEditKind.values.byName(name);
 }
 
 /// The engine's click mode for this value.
 extension ClickModeEngine on ClickMode {
   /// The engine mode.
-  engine.ClickMode get toEngine => switch (this) {
-    ClickMode.off => engine.ClickMode.off,
-    ClickMode.rec => engine.ClickMode.rec,
-    ClickMode.recFirst => engine.ClickMode.recFirst,
-    ClickMode.playRec => engine.ClickMode.playRec,
-  };
+  engine.ClickMode get toEngine => engine.ClickMode.values.byName(name);
 }
 
 /// The looper's click mode for an engine mode.
 extension ClickModeFromEngine on engine.ClickMode {
   /// The looper mode.
-  ClickMode get toRepo => switch (this) {
-    engine.ClickMode.off => ClickMode.off,
-    engine.ClickMode.rec => ClickMode.rec,
-    engine.ClickMode.recFirst => ClickMode.recFirst,
-    engine.ClickMode.playRec => ClickMode.playRec,
-  };
+  ClickMode get toRepo => ClickMode.values.byName(name);
 }
 
 /// The engine's looper mode for this value.
 extension LooperModeEngine on LooperMode {
   /// The engine mode.
-  engine.LooperMode get toEngine => switch (this) {
-    LooperMode.multi => engine.LooperMode.multi,
-    LooperMode.sync => engine.LooperMode.sync,
-    LooperMode.song => engine.LooperMode.song,
-    LooperMode.band => engine.LooperMode.band,
-    LooperMode.free => engine.LooperMode.free,
-  };
+  engine.LooperMode get toEngine => engine.LooperMode.values.byName(name);
 }
 
 /// The looper's mode for an engine mode.
 extension LooperModeFromEngine on engine.LooperMode {
   /// The looper mode.
-  LooperMode get toRepo => switch (this) {
-    engine.LooperMode.multi => LooperMode.multi,
-    engine.LooperMode.sync => LooperMode.sync,
-    engine.LooperMode.song => LooperMode.song,
-    engine.LooperMode.band => LooperMode.band,
-    engine.LooperMode.free => LooperMode.free,
-  };
+  LooperMode get toRepo => LooperMode.values.byName(name);
 }
 
 /// The engine's speed for this value.
 extension SpeedFactorEngine on SpeedFactor {
   /// The engine factor.
-  engine.SpeedFactor get toEngine => switch (this) {
-    SpeedFactor.half => engine.SpeedFactor.half,
-    SpeedFactor.normal => engine.SpeedFactor.normal,
-    SpeedFactor.twice => engine.SpeedFactor.twice,
-    SpeedFactor.fourfold => engine.SpeedFactor.fourfold,
-    SpeedFactor.eightfold => engine.SpeedFactor.eightfold,
-  };
+  engine.SpeedFactor get toEngine => engine.SpeedFactor.values.byName(name);
 }
 
 /// The looper's speed for an engine factor.
 extension SpeedFactorFromEngine on engine.SpeedFactor {
   /// The looper factor.
-  SpeedFactor get toRepo => switch (this) {
-    engine.SpeedFactor.half => SpeedFactor.half,
-    engine.SpeedFactor.normal => SpeedFactor.normal,
-    engine.SpeedFactor.twice => SpeedFactor.twice,
-    engine.SpeedFactor.fourfold => SpeedFactor.fourfold,
-    engine.SpeedFactor.eightfold => SpeedFactor.eightfold,
-  };
+  SpeedFactor get toRepo => SpeedFactor.values.byName(name);
 }
 
 /// The looper's tempo-follow state for an engine state.
 extension TempoFollowStateFromEngine on engine.TempoFollowState {
   /// The looper state.
-  TempoFollowState get toRepo => switch (this) {
-    engine.TempoFollowState.free => TempoFollowState.free,
-    engine.TempoFollowState.retimes => TempoFollowState.retimes,
-    engine.TempoFollowState.noGrid => TempoFollowState.noGrid,
-    engine.TempoFollowState.noFollower => TempoFollowState.noFollower,
-    engine.TempoFollowState.busy => TempoFollowState.busy,
-  };
+  TempoFollowState get toRepo => TempoFollowState.values.byName(name);
 }
 
 /// The engine's pitch mode for this value.
 extension PitchModeEngine on PitchMode {
   /// The engine mode.
-  engine.PitchMode get toEngine => switch (this) {
-    PitchMode.unchanged => engine.PitchMode.unchanged,
-    PitchMode.followsSpeed => engine.PitchMode.followsSpeed,
-  };
+  engine.PitchMode get toEngine => engine.PitchMode.values.byName(name);
 }
 
 /// The looper's pitch mode for an engine mode.
 extension PitchModeFromEngine on engine.PitchMode {
   /// The looper mode.
-  PitchMode get toRepo => switch (this) {
-    engine.PitchMode.unchanged => PitchMode.unchanged,
-    engine.PitchMode.followsSpeed => PitchMode.followsSpeed,
-  };
+  PitchMode get toRepo => PitchMode.values.byName(name);
 }
 
 /// The looper's mode gate for an engine gate.
 extension LooperModeGateFromEngine on engine.LooperModeGate {
   /// The looper gate.
-  LooperModeGate get toRepo => switch (this) {
-    engine.LooperModeGate.open => LooperModeGate.open,
-    engine.LooperModeGate.capturing => LooperModeGate.capturing,
-    engine.LooperModeGate.queued => LooperModeGate.queued,
-    engine.LooperModeGate.spans => LooperModeGate.spans,
-    engine.LooperModeGate.playing => LooperModeGate.playing,
-  };
+  LooperModeGate get toRepo => LooperModeGate.values.byName(name);
 }
 
 /// The looper's pending launch for an engine action.
 extension PendingLaunchActionFromEngine on engine.PendingLaunchAction {
   /// The looper action.
-  PendingLaunchAction get toRepo => switch (this) {
-    engine.PendingLaunchAction.record => PendingLaunchAction.record,
-    engine.PendingLaunchAction.play => PendingLaunchAction.play,
-    engine.PendingLaunchAction.overdub => PendingLaunchAction.overdub,
-  };
+  PendingLaunchAction get toRepo => PendingLaunchAction.values.byName(name);
 }
 
 /// The engine's fade image for this value.
@@ -243,70 +144,31 @@ extension FadeImageFromEngine on engine.FadeImage {
 /// The looper's command result for an engine result.
 extension EngineResultFromEngine on engine.EngineResult {
   /// The looper result.
-  EngineResult get toRepo => switch (this) {
-    engine.EngineResult.ok => EngineResult.ok,
-    engine.EngineResult.invalid => EngineResult.invalid,
-    engine.EngineResult.alreadyRunning => EngineResult.alreadyRunning,
-    engine.EngineResult.notRunning => EngineResult.notRunning,
-    engine.EngineResult.device => EngineResult.device,
-    engine.EngineResult.unsupported => EngineResult.unsupported,
-    engine.EngineResult.capacity => EngineResult.capacity,
-    engine.EngineResult.modeMismatch => EngineResult.modeMismatch,
-    engine.EngineResult.notReady => EngineResult.notReady,
-    engine.EngineResult.reversed => EngineResult.reversed,
-    engine.EngineResult.transformed => EngineResult.transformed,
-    engine.EngineResult.tooLong => EngineResult.tooLong,
-    engine.EngineResult.noCommonCycle => EngineResult.noCommonCycle,
-    engine.EngineResult.tracksChanged => EngineResult.tracksChanged,
-    engine.EngineResult.noInstrument => EngineResult.noInstrument,
-    engine.EngineResult.unknownPatch => EngineResult.unknownPatch,
-    engine.EngineResult.wouldClear => EngineResult.wouldClear,
-  };
+  EngineResult get toRepo => EngineResult.values.byName(name);
 }
 
 /// The engine's length edit for this value.
 extension LengthEditEngine on LengthEdit {
   /// The engine edit.
-  engine.LengthEdit get toEngine => switch (this) {
-    LengthEdit.doubled => engine.LengthEdit.doubled,
-    LengthEdit.firstHalf => engine.LengthEdit.firstHalf,
-    LengthEdit.lastHalf => engine.LengthEdit.lastHalf,
-  };
+  engine.LengthEdit get toEngine => engine.LengthEdit.values.byName(name);
 }
 
 /// The looper's reopen outcome for an engine outcome.
 extension ReopenOutcomeFromEngine on engine.ReopenOutcome {
   /// The looper outcome.
-  ReopenOutcome get toRepo => switch (this) {
-    engine.ReopenOutcome.retained => ReopenOutcome.retained,
-    engine.ReopenOutcome.clearedRate => ReopenOutcome.clearedRate,
-    engine.ReopenOutcome.clearedCap => ReopenOutcome.clearedCap,
-    engine.ReopenOutcome.retainedPartial => ReopenOutcome.retainedPartial,
-  };
+  ReopenOutcome get toRepo => ReopenOutcome.values.byName(name);
 }
 
 /// The looper's cache state for an engine state.
 extension LaneCacheStateFromEngine on engine.LaneCacheState {
   /// The looper state.
-  LaneCacheState get toRepo => switch (this) {
-    engine.LaneCacheState.live => LaneCacheState.live,
-    engine.LaneCacheState.rendering => LaneCacheState.rendering,
-    engine.LaneCacheState.cached => LaneCacheState.cached,
-    engine.LaneCacheState.failedRetrying => LaneCacheState.failedRetrying,
-    engine.LaneCacheState.gaveUp => LaneCacheState.gaveUp,
-  };
+  LaneCacheState get toRepo => LaneCacheState.values.byName(name);
 }
 
 /// The engine's history kind for this value.
 extension HistoryKindEngine on HistoryKind {
   /// The engine kind.
-  engine.HistoryKind get toEngine => switch (this) {
-    HistoryKind.layer => engine.HistoryKind.layer,
-    HistoryKind.clear => engine.HistoryKind.clear,
-    HistoryKind.peel => engine.HistoryKind.peel,
-    HistoryKind.length => engine.HistoryKind.length,
-    HistoryKind.bounce => engine.HistoryKind.bounce,
-  };
+  engine.HistoryKind get toEngine => engine.HistoryKind.values.byName(name);
 }
 
 /// The engine's history entry for this value.

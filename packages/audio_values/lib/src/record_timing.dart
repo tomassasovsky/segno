@@ -112,12 +112,4 @@ enum RecordTiming {
       code != null && code >= 0 && code < RecordTiming.values.length
       ? RecordTiming.values[code]
       : null;
-
-  /// The timing for a persisted [name]; `null` for an unknown or absent one.
-  static RecordTiming? fromName(String? name) {
-    for (final value in RecordTiming.values) {
-      if (value.name == name) return value;
-    }
-    return null;
-  }
 }

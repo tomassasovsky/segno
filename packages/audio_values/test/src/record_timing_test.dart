@@ -28,19 +28,16 @@ void main() {
       expect(RecordTiming.immediately.code, 0);
     });
 
-    test('every code and name reads back as its timing', () {
+    test('every code reads back as its timing', () {
       for (final timing in RecordTiming.values) {
         expect(RecordTiming.fromCode(timing.code), timing);
-        expect(RecordTiming.fromName(timing.name), timing);
       }
     });
 
-    test('an unknown or absent code or name reads as null', () {
+    test('an unknown or absent code reads as null', () {
       expect(RecordTiming.fromCode(null), isNull);
       expect(RecordTiming.fromCode(-1), isNull);
       expect(RecordTiming.fromCode(7), isNull);
-      expect(RecordTiming.fromName(null), isNull);
-      expect(RecordTiming.fromName('later'), isNull);
     });
 
     test('the gate off is immediately, whatever the division', () {
