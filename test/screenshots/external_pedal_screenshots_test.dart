@@ -77,6 +77,11 @@ void main() {
     when(() => looper.mixSettingsSnapshot).thenReturn(MixSettingsSnapshot());
     looperStates = StreamController<LooperState>.broadcast();
     when(() => looper.looperState).thenAnswer((_) => looperStates.stream);
+    when(() => looper.monitorChanges).thenAnswer((_) => const Stream.empty());
+    when(() => looper.monitorParamChanges)
+        .thenAnswer((_) => const Stream.empty());
+    when(() => looper.rigReplaced).thenAnswer((_) => const Stream.empty());
+    when(() => looper.masterGain).thenReturn(1);
     when(() => looper.mixSettingsFailures)
         .thenAnswer((_) => const Stream.empty());
     when(() => looper.state).thenReturn(

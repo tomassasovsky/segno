@@ -332,6 +332,9 @@ void main() {
     when(() => looper.monitorParamChanges)
         .thenAnswer((_) => const Stream<int>.empty());
     when(() => looper.looperState).thenAnswer((_) => looperStates.stream);
+    when(() => looper.rigReplaced).thenAnswer((_) => const Stream.empty());
+    when(() => looper.mixSettingsSnapshot).thenReturn(MixSettingsSnapshot());
+    when(() => looper.masterGain).thenReturn(1);
     when(() => looper.mixSettingsFailures)
         .thenAnswer((_) => const Stream.empty());
     when(() => looper.mixGeneration).thenReturn(0);
