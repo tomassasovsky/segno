@@ -13,7 +13,6 @@ import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/bloc/looper_bloc.dart';
 import 'package:segno/looper/cubit/cpu_load_cubit.dart';
-import 'package:segno/looper/cubit/looper_reads_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/backing_click_dialog.dart';
@@ -275,16 +274,16 @@ class _ResetMixerButton extends StatelessWidget {
 
   Future<void> _confirmReset(BuildContext context) async {
     final l10n = context.l10n;
-    final reads = context.read<LooperReadsCubit>();
-    final generation = reads.mixGeneration;
+    final bloc = context.read<LooperBloc>();
+    final generation = bloc.state.mixGeneration;
     final confirmed = await showConsoleConfirmDialog(
       context,
       title: l10n.mixerReset,
       body: l10n.mixerResetConfirmBody,
       confirmLabel: l10n.mixerReset,
     );
-    if (confirmed && context.mounted && reads.mixGeneration == generation) {
-      context.read<LooperBloc>().add(const LooperMixerReset());
+    if (confirmed && context.mounted && bloc.hasMixGeneration(generation)) {
+      bloc.add(const LooperMixerReset());
     }
   }
 

@@ -70,6 +70,40 @@ typedef _ControlOrigins = ({
   Map<OwnedValueTarget, Object> owned,
 });
 
+/// The parts of a [LooperState] the rig is read from: each track's and
+/// lane's chain and Mixer values, the take state that moves a lane's chain
+/// provenance, the output and All tracks chains, the inputs, pairs, buses and
+/// lane counts, and the engine lifetime. The input chains and the master gain
+/// are not in a LooperState; their own announces re-read the rig.
+final class _RigInputs extends Equatable {
+  new(LooperState state)
+    : props = [
+        for (final track in state.tracks)
+          [
+            track.channel,
+            track.state,
+            track.effects,
+            track.chainEnabled,
+            track.volume,
+            track.pan,
+            for (final lane in track.lanes)
+              [lane.effects, lane.chainEnabled, lane.volume],
+          ],
+        state.outputChains,
+        state.allTracksChain,
+        state.outputBusCount,
+        state.inputSetup,
+        state.outputSetup,
+        state.laneCounts,
+        state.status.inputChannels,
+        state.status.excludedInputMask,
+        state.mixGeneration,
+      ];
+
+  @override
+  final List<Object?> props;
+}
+
 final class _ExternalFeedbackBatch {
   new(this._report);
 
@@ -255,7 +289,7 @@ class ControlCubit({
   required final FxChainPersistence _fxPersistence,
   required OwnedValueControl ownedValues,
   required FadeSettings fadeSettings,
-  TunerSettings? tunerSettings,
+  required final TunerSettings _tunerSettings,
   ControllerRepository? controller,
   MidiDeviceRepository? midiDevices,
   final Duration Function()? _midiClock,
@@ -942,7 +976,7 @@ class ControlCubit({
                 !_originCurrent(target, origins),
           );
           activations.removeWhere(
-            (target, _) => !_looper.bindingResolves(target),
+            (target, _) => !_live.bindingResolves(target),
           );
           final fx = <FxParamTarget, double>{
             for (final e in parameters.entries)
@@ -1286,6 +1320,9 @@ class ControlCubit({
   static void _noSessionOpen(String _) {}
 
   final LooperRepository _looper = looper;
+
+  /// The rig as it is at each write, so a sweep reads back what it wrote.
+  late final _live = LooperRigReads(_looper);
   final SettingsRepository _settings = settings;
   final PerformanceRepository _performance = performance;
   bool _haltInputSuspended = false;
@@ -1297,6 +1334,9 @@ class ControlCubit({
 
   late final StreamSubscription<LooperState> _looperSub;
   late final List<StreamSubscription<void>> _rigSubs;
+
+  /// What the last LooperState that re-read the rig said about it.
+  _RigInputs? _rigInputs;
   late final StreamSubscription<PedalEvent> _eventsSub;
   late final StreamSubscription<PedalLinkStatus> _statusSub;
   late final StreamSubscription<PerformanceCaptureStatus> _perfStatusSub;
@@ -1324,11 +1364,6 @@ class ControlCubit({
   );
   final FootPeelActions _footPeelActions = FootPeelActions(repository: looper);
 
-  // The tuner preferences, shared with the reading (`TunerCubit`) when the
-  // app supplies them; a cubit built without them owns a private copy.
-  final TunerSettings _tunerSettings =
-      tunerSettings ?? TunerSettings(settings: settings);
-  final bool _ownsTunerSettings = tunerSettings == null;
   late final FootTunerActions _footTunerActions = FootTunerActions(
     repository: _looper,
     settings: _tunerSettings,
@@ -1505,7 +1540,6 @@ class ControlCubit({
   Future<void> load() => _loadFuture ??= _restore();
 
   Future<void> _restore() async {
-    if (_ownsTunerSettings) await _tunerSettings.load();
     var fxStopNoticeShown = await _settings.loadFxStopChangeNoticeShown();
     _longPress = Duration(milliseconds: await _settings.loadPedalLongPressMs());
     final encodedBindings = await _settings.loadPedalBindings();
@@ -4648,7 +4682,13 @@ class ControlCubit({
     _reduce(looperState, wasParked: wasParked);
     _syncTuner();
     _pendingRestore.toList().forEach(_tryRestoreBinding);
-    _refreshRig();
+    // Most LooperStates are a beat, a take's length or the tuner moving on:
+    // the rig is read again only when what it is read from changed.
+    final rigInputs = _RigInputs(looperState);
+    if (rigInputs != _rigInputs) {
+      _rigInputs = rigInputs;
+      _refreshRig();
+    }
     _pushProjected();
   }
 
@@ -4955,7 +4995,6 @@ class ControlCubit({
     await _externalTail;
     await _ownedOrdinarySub.cancel();
     await _tunerSub.cancel();
-    if (_ownsTunerSettings) await _tunerSettings.close();
     await Future.wait(_bindingDecisions.values.toList());
     await _restoreWait;
     _heldRestore.clear();

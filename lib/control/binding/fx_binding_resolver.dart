@@ -95,14 +95,9 @@ extension FxBindingResolver on LooperRepository {
         if (index == null) return null;
         return chainEntriesAt(address)![index].enabled;
       case FxRackTarget(:final address, :final rackId):
-        return rackGroupAt(address, rackId)?.isOn;
+        return fxRackGroupIn(chainEntriesAt(address), rackId)?.isOn;
     }
   }
-
-  /// The rack [rackId] in the chain at [address], or `null` when the chain or
-  /// the rack is gone.
-  FxChainGroup? rackGroupAt(FxAddress address, String rackId) =>
-      fxRackGroupIn(chainEntriesAt(address), rackId);
 
   /// Whether a pedal's LED for [target] is lit, or `null` when [target] does
   /// not resolve: what the Effects page shows for it.
@@ -125,10 +120,6 @@ extension FxBindingResolver on LooperRepository {
             !fxChainHeld(address),
     };
   }
-
-  /// Whether [target] names something that exists in the live rig.
-  bool bindingResolves(FxBindingTarget target) =>
-      bindingEnabled(target) != null;
 
   /// Writes [enabled] to [target]. A no-op when the target does not resolve,
   /// or when it already holds that value.

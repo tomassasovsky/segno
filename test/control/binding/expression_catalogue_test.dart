@@ -640,7 +640,9 @@ void main() {
       verifyNever(() => looper.allLaneChains());
       verifyNever(() => looper.allTrackChains());
       expect(
-        looper.availableValueTargets().whereType<MixValueTarget>().toList(),
+        ControlAvailability(rig: rig()).targets
+            .whereType<MixValueTarget>()
+            .toList(),
         mix,
       );
     });

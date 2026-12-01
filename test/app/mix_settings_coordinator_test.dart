@@ -4,7 +4,8 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
-import 'package:segno/control/binding/control_value_resolver.dart';
+import 'package:segno/control/binding/control_rig.dart';
+import 'package:segno/control/binding/control_rig_reader.dart';
 import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno_engine/segno_engine.dart'
     show EngineMixSettings, EngineSnapshot, TrackSnapshot;
@@ -268,7 +269,7 @@ void main() {
       ];
       for (final target in targets) {
         expect(
-          repository.valueTargetResolves(target),
+          LooperRigReads(repository).valueResolves(target),
           isTrue,
           reason: target.toString(),
         );

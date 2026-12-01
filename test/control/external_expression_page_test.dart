@@ -23,6 +23,7 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
+import 'package:segno/looper/cubit/fade_durations_cubit.dart';
 import 'package:segno/looper/cubit/playback_options_cubit.dart';
 import 'package:segno/looper/cubit/record_options_cubit.dart';
 import 'package:segno/looper/cubit/record_timing_cubit.dart';
@@ -35,6 +36,7 @@ import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/pedal/console_ctrl_source.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
 import 'package:segno/theme/theme.dart';
+import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
 import 'package:settings_repository/settings_repository.dart';
 
@@ -304,6 +306,7 @@ void main() {
         recordTiming: timingOwner,
         fade: fade,
       ),
+      tunerSettings: TunerSettings(settings: settings),
     );
     tracks = TracksCubit(settings: settings);
     // unawaited: awaiting a cubit close inside a testWidgets body deadlocks
@@ -343,6 +346,9 @@ void main() {
               BlocProvider.value(value: control),
               BlocProvider.value(value: tracks),
               BlocProvider.value(value: pedalCubit),
+              BlocProvider<FadeDurationsCubit>(
+                create: (_) => FadeDurationsCubit(settings: fade),
+              ),
               BlocProvider<TempoCubit>(
                 create: (_) => TempoCubit(settings: tempo),
               ),

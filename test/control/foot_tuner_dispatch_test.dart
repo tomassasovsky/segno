@@ -14,6 +14,7 @@ import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_tuner.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
+import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
 import 'package:settings_repository/settings_repository.dart';
@@ -80,6 +81,7 @@ class _Rig {
         fade: fade,
       ),
       takeLocked: () => powerOffUp,
+      tunerSettings: tuner = TunerSettings(settings: settings),
     );
     link.hello();
   }
@@ -95,6 +97,7 @@ class _Rig {
   late final PedalRepository pedal;
   late final PerformanceRepository performance;
   late final FadeSettings fade;
+  late final TunerSettings tuner;
   late final ControlCubit control;
 
   bool powerOffUp = false;
@@ -133,6 +136,7 @@ class _Rig {
   Future<void> close() async {
     unawaited(_notices?.cancel());
     await control.close();
+    await tuner.close();
     await fade.close();
     await persistence.close();
     await mix.close();
@@ -150,6 +154,7 @@ void main() {
   Future<_Rig> enter({int inputs = 4, InputSetup? setup, int? input}) async {
     final rig = _Rig(inputs: inputs);
     if (input != null) rig.store.values['tuner.input'] = input;
+    await rig.tuner.load();
     await rig.control.load();
     await _pump();
     if (setup != null) rig.looper.setInputSetup(setup);
@@ -236,6 +241,7 @@ void main() {
     final limit = _Rig();
     try {
       limit.store.values['tuner.reference_hz'] = 460;
+      await limit.tuner.load();
       await limit.control.load();
       for (var i = 0; i < 5; i++) {
         await _pump();
@@ -352,6 +358,7 @@ void main() {
   test('a refused mute says so and reads the input as audible', () async {
     final rig = _Rig();
     try {
+      await rig.tuner.load();
       await rig.control.load();
       rig
         ..watchNotices()

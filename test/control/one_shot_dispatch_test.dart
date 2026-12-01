@@ -21,6 +21,7 @@ import 'package:segno/control/control.dart';
 import 'package:segno/looper/application/playback_settings.dart';
 import 'package:segno/looper/model/one_shot.dart';
 import 'package:segno/pedal/console_ctrl_source.dart';
+import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno_engine/segno_engine.dart'
     show EngineSnapshot, NativeStorageIo, TrackSnapshot;
 import 'package:segno_engine/segno_engine.dart' as le;
@@ -152,6 +153,7 @@ class _Rig {
         recordTiming: FakeRecordTimingControl(),
         fade: ownedFade,
       ),
+      tunerSettings: TunerSettings(settings: settings),
     );
     link.hello();
     unawaited(cubit.load());

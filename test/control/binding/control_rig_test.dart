@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fx_catalogue/fx_catalogue.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/control/binding/control_rig.dart';
 import 'package:segno/control/binding/control_value_target.dart';
@@ -12,10 +13,24 @@ void main() {
     type: TrackEffectType.drive,
     slotId: 'd-1',
     rack: rack,
+    params: const [0.3, 0.5, 0.5, 0.5],
   );
+  // A Studio Rack Pitch Shift: the octaver's -24..+24 semitones, shown as
+  // the rack's -12..+12 (#1442). The preset's +6 is 0.75 of the rack's range
+  // and 0.625 of the kind's.
+  final pitch = fxModuleEntry(
+    kFxModules.firstWhere((module) => module.name == 'Pitch shift'),
+    const FxPreset(
+      family: 'Studio Rack',
+      name: 'p',
+      id: 'p',
+      type: 0,
+      params: {'Pitch': 1, 'Pitch Shift': 0.75, 'Pitch Mix': 1},
+    ),
+  ).copyWith(slotId: 'pitch');
   final rig = ControlRig(
     chains: {
-      track: [drive],
+      track: [drive, pitch],
       lane: const [],
     },
     mixValues: {const TrackVolumeTarget(0): 0.4},
@@ -24,10 +39,10 @@ void main() {
 
   group('ControlRig', () {
     test('answers a chain address as the looper does', () {
-      expect(rig.chainEntriesAt(track), [drive]);
+      expect(rig.chainEntriesAt(track), [drive, pitch]);
       expect(
         rig.chainEntriesAt(const FxAddress(stage: FxStage.track, lane: 2)),
-        [drive],
+        [drive, pitch],
         reason: 'a stage other than Loop ignores a lane',
       );
       expect(rig.chainEntriesAt(lane), isEmpty);
@@ -71,7 +86,10 @@ void main() {
     test('reads a parameter, a Mixer control and the master gain', () {
       const param = FxParamTarget(address: track, slotId: 'd-1', param: 0);
       expect(rig.valueResolves(param), isTrue);
-      expect(rig.value(param), isNotNull);
+      expect(rig.value(param), closeTo(0.3, 1e-9));
+      const shift = FxParamTarget(address: track, slotId: 'pitch', param: 0);
+      expect(pitch.params[0], closeTo(0.625, 1e-9));
+      expect(rig.value(shift), closeTo(0.75, 1e-9));
       const past = FxParamTarget(address: track, slotId: 'd-1', param: 99);
       expect(rig.valueResolves(past), isFalse);
       expect(rig.value(past), isNull);

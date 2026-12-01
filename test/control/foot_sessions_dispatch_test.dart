@@ -14,6 +14,7 @@ import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_sessions.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
+import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
 import 'package:settings_repository/settings_repository.dart';
 
@@ -64,6 +65,7 @@ class _Rig {
       saveSession: () => asked.add('save'),
       openSession: (id) => asked.add('open $id'),
       refreshSessions: () => asked.add('refresh'),
+      tunerSettings: TunerSettings(settings: settings),
     );
     link.hello();
   }

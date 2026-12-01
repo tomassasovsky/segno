@@ -15,6 +15,7 @@ import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_fade.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
+import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno_engine/segno_engine.dart'
     show NativeStorageIo, RequestAdmission, TrackSnapshot;
 import 'package:segno_engine/segno_engine.dart' as le;
@@ -133,6 +134,7 @@ class _Rig {
         recordTiming: FakeRecordTimingControl(),
         fade: fade,
       ),
+      tunerSettings: TunerSettings(settings: settings),
     );
     link.hello();
   }

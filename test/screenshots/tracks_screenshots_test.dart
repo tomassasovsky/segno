@@ -33,6 +33,7 @@ import 'package:segno/notices/notices.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/theme/theme.dart';
+import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno/tuner/cubit/tuner_cubit.dart';
 import 'package:segno/tuner/pitch.dart';
 import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
@@ -108,6 +109,10 @@ void main() {
   late TracksCubit tracks;
   late ControlCubit control;
   late LooperRepository repository;
+
+  /// Announces a whole new rig to the cubits that read it, as a session load
+  /// does.
+  late StreamController<void> rigReplaced;
   late SettingsRepository settings;
   late SessionCubit session;
   late SessionRepository sessionRepository;
@@ -171,7 +176,6 @@ void main() {
     when(() => repository.mixGeneration).thenReturn(0);
     when(() => repository.looperState)
         .thenAnswer((_) => const Stream<LooperState>.empty());
-    when(() => repository.rigReplaced).thenAnswer((_) => const Stream.empty());
     when(() => repository.allLaneChains()).thenReturn(const {});
     when(() => repository.allTrackChains()).thenReturn(const {});
     when(() => repository.allTracksEffects).thenReturn(const []);
@@ -197,7 +201,8 @@ void main() {
     when(() => repository.monitorEffects(any())).thenReturn(const []);
     when(() => repository.looperState)
         .thenAnswer((_) => const Stream<LooperState>.empty());
-    when(() => repository.rigReplaced).thenAnswer((_) => const Stream.empty());
+    rigReplaced = StreamController<void>.broadcast(sync: true);
+    when(() => repository.rigReplaced).thenAnswer((_) => rigReplaced.stream);
     when(() => repository.allLaneChains()).thenReturn(const {});
     when(() => repository.allTrackChains()).thenReturn(const {});
     when(() => repository.allTracksEffects).thenReturn(const []);
@@ -233,6 +238,7 @@ void main() {
         recordTiming: FakeRecordTimingControl(),
         fade: fade,
       ),
+      tunerSettings: TunerSettings(settings: settings),
     );
     addTearDown(control.close);
     session = _MockSessionCubit();
@@ -264,10 +270,12 @@ void main() {
   void levels(MeterLevels levels) =>
       when(() => repository.meters).thenReturn(levels);
 
+  /// Makes [state] and the chains stubbed so far the engine's truth.
   void seed(LooperState state) {
     when(() => bloc.state).thenReturn(state);
     when(() => repository.state).thenReturn(state);
     whenListen(bloc, const Stream<LooperState>.empty(), initialState: state);
+    rigReplaced.add(null);
   }
 
   Future<void> pump(WidgetTester tester, {Locale? locale}) async {
@@ -330,6 +338,9 @@ void main() {
               BlocProvider<LooperBloc>.value(value: bloc),
               BlocProvider<TracksCubit>.value(value: tracks),
               BlocProvider<ControlCubit>.value(value: control),
+              BlocProvider<FadeDurationsCubit>(
+                create: (_) => FadeDurationsCubit(settings: fade),
+              ),
               BlocProvider<SessionCubit>.value(value: session),
               BlocProvider<PerformanceRecorderCubit>.value(
                 value: performanceRecorder,

@@ -10,7 +10,6 @@ import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_fx.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/bloc/looper_bloc.dart';
-import 'package:segno/looper/cubit/looper_reads_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/foot_custom_view.dart';
@@ -94,14 +93,7 @@ class _TracksViewState extends State<TracksView> {
 
   @override
   Widget build(BuildContext context) {
-    return BlocProvider(
-      create: (context) =>
-          LooperReadsCubit(repository: context.read<LooperRepository>()),
-      child: _TracksBody(
-        onRefused: _refused,
-        onUndoClearAll: _showUndoClearAll,
-      ),
-    );
+    return _TracksBody(onRefused: _refused, onUndoClearAll: _showUndoClearAll);
   }
 }
 

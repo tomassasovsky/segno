@@ -17,6 +17,8 @@ import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/app/settings_mix_persistence.dart';
 import 'package:segno/audio_setup/cubit/monitor_cubit.dart';
+import 'package:segno/control/binding/control_rig.dart';
+import 'package:segno/control/binding/control_rig_reader.dart';
 import 'package:segno/control/binding/external_controls.dart';
 import 'package:segno/control/binding/external_expression.dart';
 import 'package:segno/control/binding/external_pedal.dart';
@@ -26,6 +28,7 @@ import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/looper/cubit/fx_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/pedal/console_ctrl_source.dart';
+import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno_engine/segno_engine.dart'
     show FxOwner, FxRecipe, NativeStorageIo, PumpedNativeEngine;
 import 'package:segno_engine/segno_engine.dart' as le;
@@ -226,6 +229,7 @@ class _Rig {
         recordTiming: FakeRecordTimingControl(),
         fade: ownedFade,
       ),
+      tunerSettings: TunerSettings(settings: settings),
     );
     link.hello();
     unawaited(cubit.load());
@@ -2200,7 +2204,7 @@ void main() {
     ExternalJackSetup.empty,
     (r) {
       looper.setMasterGain(.37);
-      expect(looper.readValueTarget(const MasterGainTarget()), .37);
+      expect(LooperRigReads(looper).value(const MasterGainTarget()), .37);
     },
   );
 

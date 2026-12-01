@@ -319,11 +319,10 @@ class MixSettingsCoordinator {
           session != _repository.sessionRevision) {
         return const MixSettingsOutcome(MixSettingsStatus.superseded);
       }
+      final present = _repository.availableMixValueTargets();
       if (normalized.isEmpty ||
           normalized.entries.any(
-            (entry) =>
-                !entry.value.isFinite ||
-                !_repository.valueTargetResolves(entry.key),
+            (entry) => !entry.value.isFinite || !present.contains(entry.key),
           ) ||
           lows.entries.any(
             (entry) =>

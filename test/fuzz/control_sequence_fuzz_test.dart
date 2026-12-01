@@ -18,6 +18,7 @@ import 'package:segno/control/control.dart';
 import 'package:segno/looper/bloc/looper_bloc.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
+import 'package:segno/tuner/application/tuner_settings.dart';
 // The effect models come from the looper_repository barrel (the domain types
 // setLaneEffects expects); hide the engine-package originals to disambiguate.
 import 'package:segno_engine/segno_engine.dart'
@@ -1025,6 +1026,7 @@ class _Harness {
         recordTiming: FakeRecordTimingControl(),
         fade: ownedFade,
       ),
+      tunerSettings: TunerSettings(settings: settings),
     );
     cubit = PedalCubit(pedal: pedalRepo); // LED frames round-trip the codec
     settle(fa);
