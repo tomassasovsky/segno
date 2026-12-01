@@ -37,12 +37,6 @@ void main() {
   group('engine contract', () {
     test('values that go both ways come back as themselves', () {
       expectRoundTrip(
-        TempoSource.values,
-        engine.TempoSource.values,
-        (v) => v.toEngine,
-        (v) => v.toRepo,
-      );
-      expectRoundTrip(
         GridDivision.values,
         engine.GridDivision.values,
         (v) => v.toEngine,
@@ -51,12 +45,6 @@ void main() {
       expectRoundTrip(
         ClickMode.values,
         engine.ClickMode.values,
-        (v) => v.toEngine,
-        (v) => v.toRepo,
-      );
-      expectRoundTrip(
-        LooperMode.values,
-        engine.LooperMode.values,
         (v) => v.toEngine,
         (v) => v.toRepo,
       );
@@ -76,11 +64,6 @@ void main() {
 
     test('values read from the engine keep their names', () {
       expectSameNames(
-        engine.TrackState.values,
-        TrackState.values,
-        (v) => v.toRepo,
-      );
-      expectSameNames(
         engine.TempoFollowState.values,
         TempoFollowState.values,
         (v) => v.toRepo,
@@ -93,11 +76,6 @@ void main() {
       expectSameNames(
         engine.PendingLaunchAction.values,
         PendingLaunchAction.values,
-        (v) => v.toRepo,
-      );
-      expectSameNames(
-        engine.EngineResult.values,
-        EngineResult.values,
         (v) => v.toRepo,
       );
       expectSameNames(
@@ -128,10 +106,6 @@ void main() {
         expect(value.toEngine.name, value.name);
       }
       expect(LengthEdit.values.length, engine.LengthEdit.values.length);
-      for (final value in HistoryKind.values) {
-        expect(value.toEngine.name, value.name);
-      }
-      expect(HistoryKind.values.length, engine.HistoryKind.values.length);
     });
 
     test('persisted codes are the engine codes', () {
@@ -139,9 +113,6 @@ void main() {
         expect(value.code, value.toEngine.code);
       }
       for (final value in GridDivision.values) {
-        expect(value.code, value.toEngine.code);
-      }
-      for (final value in LooperMode.values) {
         expect(value.code, value.toEngine.code);
       }
       for (final value in RecordTiming.values) {
@@ -182,24 +153,6 @@ void main() {
         ),
       );
       expect(image.toEngine.toRepo, image);
-    });
-
-    test('a history crosses with every entry and its split', () {
-      const history = TrackHistory([
-        HistoryEntry(HistoryKind.layer),
-        HistoryEntry(HistoryKind.length, start: 128),
-        HistoryEntry(HistoryKind.peel, skipped: 1),
-      ], undoCount: 2);
-      expect(
-        history.toEngine,
-        const engine.TrackHistory([
-          engine.HistoryEntry(engine.HistoryKind.layer),
-          engine.HistoryEntry(engine.HistoryKind.length, start: 128),
-          engine.HistoryEntry(engine.HistoryKind.peel, skipped: 1),
-        ], undoCount: 2),
-      );
-      expect(history.toEngine.imageCount, history.imageCount);
-      expect(engine.TrackHistory.maxImages, TrackHistory.maxImages);
     });
 
     test('the limits are the engine limits', () {

@@ -12,6 +12,8 @@ environment:
 dependencies:
   audio_values:
     path: ../audio_values
+  audio_values_engine:
+    path: ../audio_values_engine
   equatable: ^3.0.0
   fx_catalogue:
     path: ../fx_catalogue

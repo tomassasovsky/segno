@@ -99,7 +99,7 @@ class LibraryListen extends Equatable {
   /// Frames of it played.
   final int position;
 
-  /// Whether only the first [kAuditionMaxSeconds] of a longer preview play.
+  /// Whether only the first two minutes of a longer preview play.
   final bool truncated;
 
   /// The engine's rate, which [frames] and [position] count at (the decoder

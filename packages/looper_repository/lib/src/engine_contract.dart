@@ -1,31 +1,17 @@
 import 'package:audio_values/audio_values.dart';
+import 'package:audio_values_engine/audio_values_engine.dart';
 import 'package:looper_repository/src/models/looper_values.dart';
 import 'package:looper_repository/src/models/selected_render.dart';
 import 'package:segno_engine/segno_engine.dart' as engine;
+
+// The mappers more than one audio repository shares.
+export 'package:audio_values_engine/audio_values_engine.dart';
 
 // Maps the looper's values to the engine's and back. Not exported.
 
 /// The result a native `le_result` [code] stands for.
 EngineResult engineResultOfCode(int code) =>
     engine.EngineResult.fromCode(code).toRepo;
-
-/// The looper's track phase for an engine phase.
-extension TrackStateFromEngine on engine.TrackState {
-  /// The looper phase.
-  TrackState get toRepo => TrackState.values.byName(name);
-}
-
-/// The engine's tempo source for this value.
-extension TempoSourceEngine on TempoSource {
-  /// The engine source.
-  engine.TempoSource get toEngine => engine.TempoSource.values.byName(name);
-}
-
-/// The looper's tempo source for an engine source.
-extension TempoSourceFromEngine on engine.TempoSource {
-  /// The looper source.
-  TempoSource get toRepo => TempoSource.values.byName(name);
-}
 
 /// The engine's grid division for this value.
 extension GridDivisionEngine on GridDivision {
@@ -62,18 +48,6 @@ extension ClickModeEngine on ClickMode {
 extension ClickModeFromEngine on engine.ClickMode {
   /// The looper mode.
   ClickMode get toRepo => ClickMode.values.byName(name);
-}
-
-/// The engine's looper mode for this value.
-extension LooperModeEngine on LooperMode {
-  /// The engine mode.
-  engine.LooperMode get toEngine => engine.LooperMode.values.byName(name);
-}
-
-/// The looper's mode for an engine mode.
-extension LooperModeFromEngine on engine.LooperMode {
-  /// The looper mode.
-  LooperMode get toRepo => LooperMode.values.byName(name);
 }
 
 /// The engine's speed for this value.
@@ -142,12 +116,6 @@ extension FadeImageFromEngine on engine.FadeImage {
   );
 }
 
-/// The looper's command result for an engine result.
-extension EngineResultFromEngine on engine.EngineResult {
-  /// The looper result.
-  EngineResult get toRepo => EngineResult.values.byName(name);
-}
-
 /// The engine's length edit for this value.
 extension LengthEditEngine on LengthEdit {
   /// The engine edit.
@@ -164,27 +132,6 @@ extension ReopenOutcomeFromEngine on engine.ReopenOutcome {
 extension LaneCacheStateFromEngine on engine.LaneCacheState {
   /// The looper state.
   LaneCacheState get toRepo => LaneCacheState.values.byName(name);
-}
-
-/// The engine's history kind for this value.
-extension HistoryKindEngine on HistoryKind {
-  /// The engine kind.
-  engine.HistoryKind get toEngine => engine.HistoryKind.values.byName(name);
-}
-
-/// The engine's history entry for this value.
-extension HistoryEntryEngine on HistoryEntry {
-  /// The engine entry.
-  engine.HistoryEntry get toEngine =>
-      engine.HistoryEntry(kind.toEngine, skipped: skipped, start: start);
-}
-
-/// The engine's track history for this value.
-extension TrackHistoryEngine on TrackHistory {
-  /// The engine history.
-  engine.TrackHistory get toEngine => engine.TrackHistory([
-    for (final entry in entries) entry.toEngine,
-  ], undoCount: undoCount);
 }
 
 /// The looper's readout of an engine render plan.

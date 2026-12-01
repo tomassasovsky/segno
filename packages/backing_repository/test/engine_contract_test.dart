@@ -21,11 +21,6 @@ void main() {
   group('engine contract', () {
     test('values read from the engine keep their names', () {
       expectSameNames(
-        engine.EngineResult.values,
-        EngineResult.values,
-        (v) => v.toRepo,
-      );
-      expectSameNames(
         engine.BackingTransport.values,
         BackingTransport.values,
         (v) => v.toRepo,

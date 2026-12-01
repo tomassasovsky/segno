@@ -70,6 +70,7 @@ console_facts_repository dart 100
 touch_calibration_repository dart 100
 operation_guards      flutter 100
 audio_values          dart    100
+audio_values_engine   flutter 100
 screen_capture_client dart    96
 systemd_notify_client dart    6
 brightness_repository dart    100

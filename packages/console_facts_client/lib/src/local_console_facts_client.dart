@@ -3,29 +3,19 @@ import 'dart:io';
 import 'package:console_facts_client/src/console_facts_client.dart';
 import 'package:console_facts_client/src/console_facts_reading.dart';
 import 'package:console_facts_client/src/directory_size.dart';
-import 'package:meta/meta.dart';
 
 /// A filesystem's total and free capacity, in bytes.
 ///
 /// The two numbers [LocalConsoleFactsClient] cannot derive from a directory
-/// walk: how big the volume is, and how much of it is still empty. Read by the
+/// walk: how big the volume is (`totalBytes`), and how much of it is still
+/// empty (`freeBytes`, the filesystem's *available* figure, not
+/// total-minus-used: those disagree by the filesystem's reserved blocks, and
+/// the number a person can actually fill is the available one). Read by the
 /// composition root through the engine's `statvfs` (no subprocess: a `df`
 /// fork from the app stalls the real-time audio thread, #806), faked directly
-/// in tests. This package keeps its own two-field type so it depends on no
-/// engine; the root adapts the engine's reading into it.
-@immutable
-class DiskSpace {
-  /// Creates a [DiskSpace].
-  const new({required this.totalBytes, required this.freeBytes});
-
-  /// The volume's total size.
-  final int totalBytes;
-
-  /// What is still free on it — the filesystem's *available* figure, not
-  /// total-minus-used: those disagree by the filesystem's reserved blocks, and
-  /// the number a person can actually fill is the available one.
-  final int freeBytes;
-}
+/// in tests. A plain record, so this package depends on no engine and the
+/// root passes the performance repository's reading straight in.
+typedef DiskSpace = ({int totalBytes, int freeBytes});
 
 /// The real storage accounting for a build that runs on the box (Linux) or a
 /// developer's desktop (macOS) — the honest replacement for the
