@@ -32,12 +32,20 @@ class _Family implements SettingsFamily<int, int?> {
   @override
   bool validate(int value) => true;
 
-  @override
-  Future<int?> readCheckpoint(Object? address) async => stored;
+  /// Reading the stored value throws until a write replaces it.
+  bool unreadable = false;
 
   @override
-  Future<void> writeCheckpoint(Object? address, int? checkpoint) async =>
-      stored = checkpoint;
+  Future<int?> readCheckpoint(Object? address) async {
+    if (unreadable) throw const FormatException('stored value unreadable');
+    return stored;
+  }
+
+  @override
+  Future<void> writeCheckpoint(Object? address, int? checkpoint) async {
+    unreadable = false;
+    stored = checkpoint;
+  }
 
   @override
   int? checkpointOf(int durable, Object? address, int? stored) => durable;
@@ -104,11 +112,13 @@ void main() {
   late _Family family;
   late SettingsOwner<int, int?> owner;
   late List<SettingOutcome> reported;
+  late RecordingLog log;
 
   setUp(() async {
     looper = LooperRepository(engine: FakeAudioEngine());
     family = _Family();
-    owner = SettingsOwner(log: silentLog, repository: looper, family: family);
+    log = RecordingLog();
+    owner = SettingsOwner(log: log.sink, repository: looper, family: family);
     reported = [];
     final subscription = owner.failures.listen(reported.add);
     addTearDown(() async {
@@ -133,6 +143,8 @@ void main() {
     expect(family.stored, 1);
     expect(reported.single.error, isA<TypeError>());
     expect(owner.ready, isTrue);
+    expect(log.lines, ['E clickVolume: write threw']);
+    expect(log.errors.single, isA<TypeError>());
 
     // A request that keeps throwing never leaves anything owed.
     expect((await answer(owner.set(6))).status, SettingStatus.rejected);
@@ -155,6 +167,8 @@ void main() {
     expect(outcome.error, isA<StateError>());
     expect(family.stored, 1);
     expect(owner.ready, isTrue);
+    expect(log.lines, ['E clickVolume: write threw']);
+    expect(log.errors.single, isA<StateError>());
 
     family.throwOnReceipt = false;
     expect((await answer(owner.set(6))).isOk, isTrue);
@@ -172,6 +186,8 @@ void main() {
     expect(outcome.error, isA<StateError>());
     expect(family.stored, 1);
     expect(reported.single.status, SettingStatus.rejected);
+    expect(log.lines, ['E clickVolume: write failed']);
+    expect(log.errors.single, isA<StateError>());
 
     family.throwOnSettle = false;
     expect((await answer(owner.set(6))).isOk, isTrue);
@@ -188,6 +204,8 @@ void main() {
     expect(family.stored, 1);
     expect(reported.first.error, isA<StateError>());
     expect(owner.initialized, isFalse);
+    expect(log.lines, ['E clickVolume: load threw']);
+    expect(log.errors.single, isA<StateError>());
 
     // A Retry that throws again leaves the load owed.
     expect(
@@ -203,6 +221,24 @@ void main() {
     expect((await answer(owner.set(6))).isOk, isTrue);
     expect(family.stored, 6);
   });
+
+  test(
+    'an unreadable stored value is replaced on Retry, and says so',
+    () async {
+      family.unreadable = true;
+      await owner.load();
+      expect(log.lines, isEmpty);
+
+      expect((await answer(owner.recover())).isOk, isTrue);
+
+      expect(family.stored, 1);
+      expect(
+        log.lines.single,
+        'W clickVolume: replaced unreadable stored value: '
+        'FormatException: stored value unreadable',
+      );
+    },
+  );
 
   test('a recalled Session clears a load that threw', () async {
     family.throwOnSettle = true;
