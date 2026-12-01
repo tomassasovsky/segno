@@ -6,15 +6,17 @@ import 'package:meta/meta.dart';
 import 'package:midi_client/src/midi_bindings.dart';
 import 'package:midi_client/src/midi_client_base.dart' show MidiException;
 import 'package:midi_client/src/midi_device.dart';
-import 'package:segno_engine/segno_engine_ffi.dart';
+import 'package:midi_client/src/midi_types.dart';
+import 'package:midi_client/src/native_string.dart';
 
 /// A thin, typed wrapper over the native `le_midi_out_*` output seam.
 ///
 /// The send-side counterpart of `MidiClient`: owns a single native MIDI output
 /// handle (`le_midi_out`) and pushes raw bytes (short messages or complete
 /// SysEx) to one open destination. It has no callback and no ring — [send]
-/// hands the bytes straight to the OS. `bindings` may be injected (a fake
-/// [MidiBindings]); the default calls the engine library.
+/// hands the bytes straight to the OS. `bindings` is the `le_midi_out_*`
+/// surface: the composition root passes the native bindings, and tests pass
+/// a fake.
 ///
 /// The pedal used to ride on this (its LED frames went out as SysEx); the
 /// console board now talks over its own UART, so this is for DIN MIDI OUT.
@@ -23,7 +25,7 @@ class MidiOutClient {
   ///
   /// Throws a [MidiException] when the platform has no MIDI backend or the
   /// handle cannot be allocated.
-  new({this._bindings = const MidiBindings()}) {
+  new({required this._bindings}) {
     _handle = _bindings.le_midi_out_create();
     if (_handle == nullptr) {
       throw const MidiException('failed to allocate native MIDI output handle');

@@ -11,7 +11,10 @@ environment:
   flutter: ^3.50.0
 
 dependencies:
+  controller_source:
+    path: ../controller_source
   equatable: ^3.0.0
+  meta: ^1.16.0
   midi_client:
     path: ../midi_client
 

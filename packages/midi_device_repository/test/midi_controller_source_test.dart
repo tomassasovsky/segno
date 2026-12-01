@@ -1,9 +1,10 @@
 import 'dart:ffi';
 
+import 'package:controller_source/controller_source.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:midi_client/midi_client.dart';
-
-import 'helpers/fake_midi_bindings.dart';
+import 'package:midi_client/testing.dart';
+import 'package:midi_device_repository/midi_device_repository.dart';
 
 /// MIDI status bytes (channel 0) used across the cases.
 const int _noteOn = 0x90;

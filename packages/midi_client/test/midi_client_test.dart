@@ -1,11 +1,8 @@
 import 'dart:ffi';
 
-import 'package:flutter_test/flutter_test.dart';
 import 'package:midi_client/midi_client.dart';
-import 'package:segno_engine/segno_engine.dart' show MidiCaptureHandle;
-import 'package:segno_engine/segno_engine_ffi.dart';
-
-import 'helpers/fake_midi_bindings.dart';
+import 'package:midi_client/testing.dart';
+import 'package:test/test.dart';
 
 /// A dummy native callback pointer; the fake records it but never invokes it.
 final le_midi_event_cb _dummyCb =

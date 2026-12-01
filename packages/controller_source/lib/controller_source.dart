@@ -1,8 +1,8 @@
-/// Controller-source contract shared by the MIDI client and the controller
-/// repository.
+/// Controller-source contract shared by the MIDI device repository and the
+/// controller repository.
 ///
-/// A data client implements `ControllerSource`. Mapping policy stays in
-/// `controller_repository`, which depends on this package rather than the
+/// `MidiControllerSource` implements `ControllerSource`. Mapping policy stays
+/// in `controller_repository`, which depends on this package rather than the
 /// other way around.
 library;
 

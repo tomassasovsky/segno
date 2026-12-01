@@ -1,20 +1,13 @@
 name: local_storage_client
 description: >-
-  Local key-value persistence for Segno, backed by shared_preferences.
+  Local key-value persistence for Segno: the store interface and an in-memory
+  fake. The shared_preferences implementation is constructed by the app.
 version: 0.1.0
 publish_to: none
 
 environment:
   sdk: ^3.14.0
-  flutter: ^3.50.0
-
-dependencies:
-  flutter:
-    sdk: flutter
-  shared_preferences: ^2.3.2
 
 dev_dependencies:
-  flutter_test:
-    sdk: flutter
-  shared_preferences_platform_interface: ^2.4.0
+  test: ^1.25.0
   very_good_analysis: ^11.0.0

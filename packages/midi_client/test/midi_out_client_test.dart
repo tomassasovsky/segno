@@ -1,9 +1,8 @@
 import 'dart:typed_data';
 
-import 'package:flutter_test/flutter_test.dart';
 import 'package:midi_client/midi_client.dart';
-
-import 'helpers/fake_midi_bindings.dart';
+import 'package:midi_client/testing.dart';
+import 'package:test/test.dart';
 
 void main() {
   group('MidiOutClient', () {

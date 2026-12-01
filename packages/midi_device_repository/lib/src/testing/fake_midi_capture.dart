@@ -1,8 +1,8 @@
 import 'dart:async';
 
 import 'package:controller_source/controller_source.dart';
-import 'package:midi_client/src/midi_controller_source.dart';
-import 'package:midi_client/src/midi_device.dart';
+import 'package:midi_client/midi_client.dart';
+import 'package:midi_device_repository/src/midi_controller_source.dart';
 
 /// A [MidiControllerSource] with no native code behind it.
 ///

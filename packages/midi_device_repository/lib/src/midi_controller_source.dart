@@ -3,9 +3,7 @@ import 'dart:ffi';
 
 import 'package:controller_source/controller_source.dart';
 import 'package:meta/meta.dart';
-import 'package:midi_client/src/midi_client_base.dart';
-import 'package:midi_client/src/midi_device.dart';
-import 'package:segno_engine/segno_engine_ffi.dart';
+import 'package:midi_client/midi_client.dart';
 
 /// Native musical MIDI capture of one device, owned and disposed by
 /// `MidiDeviceRepository`, which keeps one per plugged-in device.
@@ -13,6 +11,8 @@ import 'package:segno_engine/segno_engine_ffi.dart';
 /// Complete messages are never debounced: doing so loses rapid releases and
 /// halves of high-resolution controls. Each opened callback captures its own
 /// device lifetime, so queued callbacks from a closed port cannot be relabeled.
+///
+/// This is the `ControllerSource` adapter. `midi_client` only captures ports.
 class MidiControllerSource implements ControllerSource {
   /// Creates native capture over [client]. The caller constructs the client.
   // The parameter stays `client`. An initializing formal would name it

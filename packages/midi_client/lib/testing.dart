@@ -1,5 +1,5 @@
-/// Test support for `midi_client`: a `FakeMidiCapture` that stands in for a
-/// native `MidiControllerSource` in any test in the monorepo.
+/// Test support for `midi_client`: a `FakeMidiBindings` that stands in for
+/// the native `le_midi_*` calls.
 library;
 
-export 'src/testing/fake_midi_capture.dart';
+export 'src/testing/fake_midi_bindings.dart';

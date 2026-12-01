@@ -6,13 +6,12 @@ import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 import 'package:midi_client/midi_client.dart';
-import 'package:midi_client/src/midi_bindings.dart';
-import 'package:segno_engine/segno_engine_ffi.dart';
 
 /// A hardware-free stand-in for [MidiBindings], the `le_midi_*` surface that
 /// [MidiClient] and [MidiOutClient] use. Records call order in [calls] so
 /// dispose-ordering is testable.
 class FakeMidiBindings implements MidiBindings {
+  /// Creates bindings that report [devices] and [outDevices].
   new({
     List<MidiDevice> devices = const [],
     this.createReturnsNull = false,

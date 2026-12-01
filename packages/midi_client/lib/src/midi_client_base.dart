@@ -3,9 +3,10 @@ import 'dart:ffi';
 import 'package:ffi/ffi.dart';
 import 'package:meta/meta.dart';
 import 'package:midi_client/src/midi_bindings.dart';
+import 'package:midi_client/src/midi_capture_handle.dart';
 import 'package:midi_client/src/midi_device.dart';
-import 'package:segno_engine/segno_engine.dart' show MidiCaptureHandle;
-import 'package:segno_engine/segno_engine_ffi.dart';
+import 'package:midi_client/src/midi_types.dart';
+import 'package:midi_client/src/native_string.dart';
 
 /// Thrown when the native MIDI handle cannot be allocated.
 class MidiException implements Exception {
@@ -21,18 +22,18 @@ class MidiException implements Exception {
 
 /// A thin, typed wrapper over the native `le_midi_*` capture seam.
 ///
-/// Owns a single native MIDI handle (`le_midi`). `bindings` may be injected for
-/// tests (a fake [MidiBindings]); the default calls the engine library.
+/// Owns a single native MIDI handle (`le_midi`). `bindings` is the `le_midi_*`
+/// surface: the composition root passes the native bindings, and tests pass
+/// a fake.
 ///
 /// This is a low-level seam: callers pass a native `le_midi_event_cb` to [open]
-/// and are responsible for its lifetime. `MidiControllerSource` is the
-/// higher-level adapter that owns the `NativeCallable` and the streams.
+/// and are responsible for its lifetime.
 class MidiClient {
   /// Creates a [MidiClient], allocating the native MIDI handle.
   ///
   /// Throws a [MidiException] when the platform has no MIDI backend or the
   /// handle cannot be allocated.
-  new({this._bindings = const MidiBindings()}) {
+  new({required this._bindings}) {
     _handle = _bindings.le_midi_create();
     if (_handle == nullptr) {
       throw const MidiException('failed to allocate native MIDI handle');

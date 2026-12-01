@@ -2,8 +2,8 @@ import 'package:controller_source/src/controller_input.dart';
 
 /// A source of raw controller inputs (a data-layer client).
 ///
-/// The MIDI client (`midi_client`) implements this so the repository can
-/// combine sources behind one abstraction.
+/// `MidiControllerSource` implements this so a repository can combine sources
+/// behind one abstraction.
 abstract interface class ControllerSource {
   /// A broadcast stream of raw inputs from this source.
   Stream<ControllerSourceEvent> get inputs;
