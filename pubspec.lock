@@ -270,7 +270,7 @@ packages:
     source: hosted
     version: "3.1.14"
   daw_export:
-    dependency: "direct main"
+    dependency: "direct dev"
     description:
       path: "packages/daw_export"
       relative: true
@@ -853,7 +853,7 @@ packages:
     source: path
     version: "0.1.0"
   segno_engine:
-    dependency: "direct main"
+    dependency: "direct dev"
     description:
       path: "packages/segno_engine"
       relative: true

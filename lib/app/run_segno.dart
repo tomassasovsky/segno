@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:backing_repository/backing_repository.dart';
+import 'package:backing_repository/system.dart';
 import 'package:brightness_repository/brightness_repository.dart';
 import 'package:brightness_repository/system.dart';
 import 'package:console_facts_repository/console_facts_repository.dart';
@@ -14,6 +15,7 @@ import 'package:cpu_load_repository/cpu_load_repository.dart';
 import 'package:flutter/widgets.dart';
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:looper_repository/system.dart';
 import 'package:midi_device_repository/midi_device_repository.dart';
 import 'package:midi_device_repository/system.dart';
 import 'package:operation_guards/operation_guards.dart';
@@ -35,14 +37,6 @@ import 'package:segno/looper/view/fx/stomp/fx_stomp_textures.dart';
 import 'package:segno/pedal/console_ctrl_source.dart';
 import 'package:segno/session_directory.dart';
 import 'package:segno/visualizer/visualizer.dart';
-import 'package:segno_engine/segno_engine.dart'
-    show
-        AudioDecoder,
-        EngineSnapshot,
-        FileDigested,
-        NativeAudioDecoder,
-        NativeAudioEngine,
-        NativeStorageIo;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 import 'package:settings_repository/system.dart';
