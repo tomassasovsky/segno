@@ -9,6 +9,7 @@ import 'package:screen_link_client/screen_link_client.dart';
 import 'package:segno/settings/touch_calibration/cubit/touch_calibration_cubit.dart';
 import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 
+import '../../../helpers/link_streams.dart';
 import '../fake_touch_calibration_client.dart';
 
 const _capture = <TouchPoint>[
@@ -22,7 +23,7 @@ const _test = <TouchPoint>[(x: 0.3, y: 0.3), (x: 0.7, y: 0.7)];
 
 /// A Track display link that records the targets drawn on it, and answers
 /// whether it is reachable.
-class _Link extends NoopMainScreenLink {
+class _Link extends NoopMainScreenLink with LinkStreams {
   bool linked = true;
   final shown = <({TouchPoint? target, String label})>[];
 
@@ -576,7 +577,7 @@ void main() {
       act: (c) async {
         c.start();
         await pumpEventQueue();
-        link.onCalibrationTap!(_capture.first);
+        link.taps.add(_capture.first);
       },
       skip: 1,
       expect: () => [
@@ -619,9 +620,9 @@ void main() {
 
     test('close clears the target there and stops taking its taps', () async {
       final c = onTrackDisplay();
-      expect(link.onCalibrationTap, isNotNull);
+      expect(link.taps.hasListener, isTrue);
       await c.close();
-      expect(link.onCalibrationTap, isNull);
+      expect(link.taps.hasListener, isFalse);
       expect(link.shown.last, (target: null, label: ''));
     });
 
@@ -630,7 +631,7 @@ void main() {
       await pumpEventQueue();
       await c.close();
       expect(link.shown, isEmpty);
-      expect(link.onCalibrationTap, isNull);
+      expect(link.taps.hasListener, isFalse);
     });
   });
 }

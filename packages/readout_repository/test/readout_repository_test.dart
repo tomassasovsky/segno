@@ -15,17 +15,24 @@ class _Link implements MainScreenLink {
     return true;
   }
 
-  @override
-  void Function()? onWindowReady;
+  final ready = StreamController<void>.broadcast(sync: true);
+  final activity = StreamController<void>.broadcast(sync: true);
+  final taps = StreamController<({double x, double y})>.broadcast(sync: true);
+  final commands = StreamController<Map<Object?, Object?>>.broadcast(
+    sync: true,
+  );
 
   @override
-  void Function()? onWindowActivity;
+  Stream<void> get windowReady => ready.stream;
 
   @override
-  void Function(({double x, double y}) tap)? onCalibrationTap;
+  Stream<void> get windowActivity => activity.stream;
 
   @override
-  void Function(Map<Object?, Object?> command)? onReadoutCommand;
+  Stream<({double x, double y})> get calibrationTaps => taps.stream;
+
+  @override
+  Stream<Map<Object?, Object?>> get readoutCommands => commands.stream;
 
   @override
   Future<bool> open() async {
@@ -69,53 +76,54 @@ void main() {
     repository = ReadoutRepository(link: link);
   });
 
-  /// One stream of the repository, the link callback behind it, and how the
-  /// link calls that callback.
+  /// One stream of the repository, whether the link's stream behind it has a
+  /// listener, and how the link sends on it.
   final streams =
       <
         ({
           String name,
           Stream<Object?> Function(ReadoutRepository) stream,
-          Object? Function(_Link) callback,
-          Object? Function(_Link) fire,
+          bool Function(_Link) listened,
+          void Function(_Link) fire,
         })
       >[
         (
           name: 'windowReady',
           stream: (r) => r.windowReady,
-          callback: (l) => l.onWindowReady,
-          fire: (l) => l.onWindowReady!(),
+          listened: (l) => l.ready.hasListener,
+          fire: (l) => l.ready.add(null),
         ),
         (
           name: 'activity',
           stream: (r) => r.activity,
-          callback: (l) => l.onWindowActivity,
-          fire: (l) => l.onWindowActivity!(),
+          listened: (l) => l.activity.hasListener,
+          fire: (l) => l.activity.add(null),
         ),
         (
           name: 'calibrationTaps',
           stream: (r) => r.calibrationTaps,
-          callback: (l) => l.onCalibrationTap,
-          fire: (l) => l.onCalibrationTap!((x: .25, y: .75)),
+          listened: (l) => l.taps.hasListener,
+          fire: (l) => l.taps.add((x: .25, y: .75)),
         ),
         (
           name: 'commands',
           stream: (r) => r.commands,
-          callback: (l) => l.onReadoutCommand,
-          fire: (l) => l.onReadoutCommand!(const LengthSet(8).toMap()),
+          listened: (l) => l.commands.hasListener,
+          fire: (l) => l.commands.add(const LengthSet(8).toMap()),
         ),
       ];
 
   for (final s in streams) {
     group(s.name, () {
-      test('sets the link callback when first listened to', () async {
-        expect(s.callback(link), isNull);
+      test('listens to the link while it is listened to', () async {
+        expect(s.listened(link), isFalse);
         final subscription = s.stream(repository).listen((_) {});
-        expect(s.callback(link), isNotNull);
+        expect(s.listened(link), isTrue);
         await subscription.cancel();
+        expect(s.listened(link), isFalse);
       });
 
-      test('delivers while the link is calling back, before it returns', () {
+      test('delivers while the link is sending, before it returns', () {
         final heard = <Object?>[];
         final subscription = s.stream(repository).listen(heard.add);
         addTearDown(subscription.cancel);
@@ -123,8 +131,8 @@ void main() {
         expect(heard, hasLength(1));
       });
 
-      test('a second listener hears the same event, and the callback stays '
-          'until the last one cancels', () async {
+      test('a second listener hears the same event, and the link stays '
+          'listened to until the last one cancels', () async {
         final first = <Object?>[];
         final second = <Object?>[];
         final a = s.stream(repository).listen(first.add);
@@ -133,14 +141,14 @@ void main() {
         expect(first, hasLength(1));
         expect(second, hasLength(1));
         await a.cancel();
-        expect(s.callback(link), isNotNull);
+        expect(s.listened(link), isTrue);
         await b.cancel();
-        expect(s.callback(link), isNull);
+        expect(s.listened(link), isFalse);
       });
 
-      test('a listen after the last cancel sets the callback again', () async {
+      test('a listen after the last cancel hears the link again', () async {
         await s.stream(repository).listen((_) {}).cancel();
-        expect(s.callback(link), isNull);
+        expect(s.listened(link), isFalse);
         final heard = <Object?>[];
         final subscription = s.stream(repository).listen(heard.add);
         addTearDown(subscription.cancel);
@@ -155,9 +163,8 @@ void main() {
     final commands = <ReadoutCommand>[];
     final tapSubscription = repository.calibrationTaps.listen(taps.add);
     final commandSubscription = repository.commands.listen(commands.add);
-    link
-      ..onCalibrationTap!((x: .25, y: .75))
-      ..onReadoutCommand!(const LengthSet(8).toMap());
+    link.taps.add((x: .25, y: .75));
+    link.commands.add(const LengthSet(8).toMap());
     expect(taps, [(x: .25, y: .75)]);
     expect(commands, [const LengthSet(8)]);
     await tapSubscription.cancel();
@@ -167,9 +174,9 @@ void main() {
   test('drops a command map it cannot read', () async {
     final commands = <ReadoutCommand>[];
     final subscription = repository.commands.listen(commands.add);
-    link
-      ..onReadoutCommand!({'kind': 'length.set', 'bars': 'eight'})
-      ..onReadoutCommand!({'kind': 'nothing.we.know'});
+    link.commands
+      ..add({'kind': 'length.set', 'bars': 'eight'})
+      ..add({'kind': 'nothing.we.know'});
     expect(commands, isEmpty);
     await subscription.cancel();
   });

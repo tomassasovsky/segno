@@ -15,44 +15,13 @@ import 'package:screen_link_client/screen_link_client.dart';
 /// and a command map comes back as a [ReadoutCommand], a garbled one
 /// dropped.
 ///
-/// Each of the link's single callbacks is a stream here. The link's callback
-/// is set while the stream has a listener and cleared when the last one
-/// cancels, and each stream delivers synchronously, so a listener hears the
-/// link exactly when the callback would have.
+/// The link's streams deliver synchronously, and so do the ones here, which
+/// only decode them.
 class ReadoutRepository {
   /// Creates a [ReadoutRepository] over [_link].
   new({required this._link});
 
   final MainScreenLink _link;
-
-  late final StreamController<void> _ready = StreamController.broadcast(
-    sync: true,
-    onListen: () => _link.onWindowReady = () => _ready.add(null),
-    onCancel: () => _link.onWindowReady = null,
-  );
-
-  late final StreamController<void> _activity = StreamController.broadcast(
-    sync: true,
-    onListen: () => _link.onWindowActivity = () => _activity.add(null),
-    onCancel: () => _link.onWindowActivity = null,
-  );
-
-  late final StreamController<({double x, double y})> _calibrationTaps =
-      StreamController.broadcast(
-        sync: true,
-        onListen: () => _link.onCalibrationTap = _calibrationTaps.add,
-        onCancel: () => _link.onCalibrationTap = null,
-      );
-
-  late final StreamController<ReadoutCommand> _commands =
-      StreamController.broadcast(
-        sync: true,
-        onListen: () => _link.onReadoutCommand = (map) {
-          final command = ReadoutCommand.fromMap(map);
-          if (command != null) _commands.add(command);
-        },
-        onCancel: () => _link.onReadoutCommand = null,
-      );
 
   /// Opens the Track display; see [MainScreenLink.open].
   Future<bool> open() => _link.open();
@@ -87,15 +56,17 @@ class ReadoutRepository {
   }) => _link.showCalibrationTarget(target, label: label);
 
   /// Each time the readout announces it is up, and so holds nothing.
-  Stream<void> get windowReady => _ready.stream;
+  Stream<void> get windowReady => _link.windowReady;
 
   /// Each touch on the readout.
-  Stream<void> get activity => _activity.stream;
+  Stream<void> get activity => _link.windowActivity;
 
   /// Each tap on the Track display while it shows a calibration target, in
   /// its normalized coordinates.
-  Stream<({double x, double y})> get calibrationTaps => _calibrationTaps.stream;
+  Stream<({double x, double y})> get calibrationTaps => _link.calibrationTaps;
 
   /// Each change a player asks for on the readout's Loop panel.
-  Stream<ReadoutCommand> get commands => _commands.stream;
+  /// A garbled one is dropped.
+  Stream<ReadoutCommand> get commands =>
+      _link.readoutCommands.expand((map) => [?ReadoutCommand.fromMap(map)]);
 }

@@ -10,11 +10,12 @@ import 'package:screen_link_client/screen_link_client.dart';
 import 'package:segno/appliance/power_off/power_step.dart';
 import 'package:segno/visualizer/application/waveform_display_controller.dart';
 
+import '../../helpers/link_streams.dart';
 import '../../helpers/test_log.dart';
 
 class _Looper extends Mock implements LooperRepository;
 
-class _Window implements MainScreenLink {
+class _Window with LinkStreams implements MainScreenLink {
   Completer<bool>? opening;
   Completer<void>? failingFrame;
   int opens = 0;
@@ -29,18 +30,6 @@ class _Window implements MainScreenLink {
 
   @override
   Future<bool> ping() async => false;
-
-  @override
-  void Function()? onWindowReady;
-
-  @override
-  void Function()? onWindowActivity;
-
-  @override
-  void Function(({double x, double y}) tap)? onCalibrationTap;
-
-  @override
-  void Function(Map<Object?, Object?> command)? onReadoutCommand;
 
   @override
   void showRefusal(String refusal) {}
@@ -217,7 +206,7 @@ void main() {
             clock.flushMicrotasks();
             expect(window.closes, 3);
             expect(window.isOpen, isFalse);
-            expect(window.onWindowReady, isNull);
+            expect(window.ready.hasListener, isFalse);
           }, (error, _) => errors.add(error));
           expect(errors, isEmpty);
         });
@@ -263,7 +252,7 @@ void main() {
           expect(completed, failures == 1 ? 2 : 0);
           expect(closeErrors, hasLength(failures == 1 ? 0 : 2));
           expect(errors, isEmpty);
-          expect(window.onWindowReady, isNull);
+          expect(window.ready.hasListener, isFalse);
           expect(states.hasListener, isFalse);
           expect(window.frames, isEmpty);
           expect(window.readouts, isEmpty);

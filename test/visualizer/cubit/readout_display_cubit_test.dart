@@ -16,6 +16,7 @@ import 'package:segno/visualizer/application/readout_commands.dart';
 import 'package:segno/visualizer/application/waveform_display_controller.dart';
 import 'package:segno/visualizer/cubit/readout_display_cubit.dart';
 
+import '../../helpers/link_streams.dart';
 import '../../helpers/test_log.dart';
 
 class _MockLooper extends Mock implements LooperRepository;
@@ -28,7 +29,7 @@ class _MockTiming extends Mock implements RecordTimingSettings;
 
 /// A Track display whose window never opens, and which records what it was
 /// told to say.
-class _UnopenableWindow extends NoopMainScreenLink {
+class _UnopenableWindow extends NoopMainScreenLink with LinkStreams {
   int opens = 0;
   bool failClose = false;
   final refusals = <ReadoutRefusal>[];
@@ -102,21 +103,21 @@ void main() {
   group('ReadoutDisplayCubit', () {
     test('applies a command the readout sends', () async {
       final cubit = build();
-      window.onReadoutCommand!(const LengthSet(8).toMap());
+      window.commands.add(const LengthSet(8).toMap());
       verify(() => record.setDefaultLengthBars(8)).called(1);
       await cubit.close();
     });
 
     test('drops a command while the context says the console is dimmed', () {
       final cubit = build()..updateContext(_dimmedContext);
-      window.onReadoutCommand!(const LengthSet(8).toMap());
+      window.commands.add(const LengthSet(8).toMap());
       verifyNever(() => record.setDefaultLengthBars(any()));
       return cubit.close();
     });
 
     test('close releases the readout commands', () async {
       await build().close();
-      expect(window.onReadoutCommand, isNull);
+      expect(window.commands.hasListener, isFalse);
     });
 
     test('drops a command inside the waking touch, not after it', () {
@@ -125,10 +126,10 @@ void main() {
         async.elapse(
           ReadoutCommands.wakeGesture - const Duration(milliseconds: 1),
         );
-        window.onReadoutCommand!(const LengthSet(8).toMap());
+        window.commands.add(const LengthSet(8).toMap());
         verifyNever(() => record.setDefaultLengthBars(any()));
         async.elapse(const Duration(milliseconds: 1));
-        window.onReadoutCommand!(const LengthSet(8).toMap());
+        window.commands.add(const LengthSet(8).toMap());
         verify(() => record.setDefaultLengthBars(8)).called(1);
         unawaited(cubit.close());
         async.flushMicrotasks();
@@ -139,7 +140,7 @@ void main() {
       when(() => tempo.clearTempo())
           .thenAnswer((_) async => EngineResult.notReady);
       final cubit = build();
-      window.onReadoutCommand!(const TempoClear().toMap());
+      window.commands.add(const TempoClear().toMap());
       await pumpEventQueue();
       expect(window.refusals, [ReadoutRefusal.tempoClearLocked]);
       await cubit.close();
@@ -158,8 +159,8 @@ void main() {
       'counts each touch on the readout, two in a row included',
       build: build,
       act: (_) => window
-        ..onWindowActivity!()
-        ..onWindowActivity!(),
+        ..activity.add(null)
+        ..activity.add(null),
       expect: () => const [
         ReadoutDisplayState(touches: 1),
         ReadoutDisplayState(touches: 2),
@@ -172,7 +173,7 @@ void main() {
       act: (cubit) async {
         cubit.start(enabled: true);
         await pumpEventQueue();
-        window.onWindowActivity!();
+        window.activity.add(null);
       },
       expect: () => const [
         ReadoutDisplayState(openFailures: 1),
@@ -184,7 +185,7 @@ void main() {
       'a failed open after a touch keeps the touch',
       build: build,
       act: (cubit) async {
-        window.onWindowActivity!();
+        window.activity.add(null);
         cubit.start(enabled: true);
         await pumpEventQueue();
       },
@@ -196,7 +197,7 @@ void main() {
 
     test('close stops counting touches', () async {
       await build().close();
-      expect(window.onWindowActivity, isNull);
+      expect(window.activity.hasListener, isFalse);
     });
 
     blocTest<ReadoutDisplayCubit, ReadoutDisplayState>(
