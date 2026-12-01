@@ -98,7 +98,7 @@ NoticeAction retryNoticeAction(
   String id,
   Future<bool> Function() recover,
 ) => NoticeAction(
-  key: Key('${id}_${AppNoticeId.retry}'),
+  id: '${id}_${AppNoticeId.retry}',
   label: (l10n) => l10n.powerRetry,
   onPressed: () => unawaited(
     recover().then((recovered) {

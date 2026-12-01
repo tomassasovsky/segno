@@ -69,6 +69,19 @@ IconData? noticeToneIcon(NoticeTone tone) => switch (tone) {
   NoticeTone.neutral || NoticeTone.critical => null,
 };
 
+/// What [icon] draws.
+IconData noticeIconData(NoticeIcon icon) => switch (icon) {
+  NoticeIcon.bluetoothOff => LucideIcons.bluetoothOff,
+  NoticeIcon.download => LucideIcons.download,
+  NoticeIcon.hourglass => LucideIcons.hourglass,
+  NoticeIcon.info => LucideIcons.info,
+  NoticeIcon.layers => LucideIcons.layers2,
+  NoticeIcon.plugZap => LucideIcons.plugZap,
+  NoticeIcon.undo => LucideIcons.undo2,
+};
+
 /// The icon [notice] shows: its own, else its tone's.
-IconData? noticeIcon(Notice notice) =>
-    notice.icon ?? noticeToneIcon(notice.tone);
+IconData? noticeIcon(Notice notice) => switch (notice.icon) {
+  final icon? => noticeIconData(icon),
+  null => noticeToneIcon(notice.tone),
+};

@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/control/binding/control_availability.dart';
 import 'package:segno/control/model/external_feedback.dart';
@@ -82,7 +81,7 @@ class ExternalFeedbackNotices {
         brief: true,
         title: (l10n) => text(l10n).title,
         body: hasBody ? (l10n) => text(l10n).body! : null,
-        icon: multiTarget ? LucideIcons.layers2 : null,
+        icon: multiTarget ? NoticeIcon.layers : null,
         detailRows: detailRows,
       ),
     );

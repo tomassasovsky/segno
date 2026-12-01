@@ -43,6 +43,7 @@ dependencies:
     path: packages/looper_repository
   lucide_icons_flutter: ^4.0.1
   material_ui: ^1.11.1
+  meta: ^1.16.0
   midi_device_repository:
     path: packages/midi_device_repository
   operation_guards:

@@ -1,4 +1,4 @@
-import 'package:flutter/widgets.dart';
+import 'package:meta/meta.dart';
 import 'package:segno/l10n/l10n.dart';
 
 /// How much a notice matters (#1562).
@@ -10,6 +10,17 @@ import 'package:segno/l10n/l10n.dart';
 ///   a must-act message is critical; a message that goes by itself never is.
 enum NoticeTone { neutral, success, warning, critical }
 
+/// The icon a notice or its action names, which the notice views draw.
+enum NoticeIcon {
+  bluetoothOff,
+  download,
+  hourglass,
+  info,
+  layers,
+  plugZap,
+  undo,
+}
+
 /// A notice's words, resolved where it is drawn so it follows the locale.
 typedef NoticeText = String Function(AppLocalizations l10n);
 
@@ -18,24 +29,19 @@ typedef NoticeText = String Function(AppLocalizations l10n);
 @immutable
 class NoticeAction {
   /// Creates a [NoticeAction].
-  const new({
-    required this.label,
-    required this.onPressed,
-    this.icon,
-    this.key,
-  });
+  const new({required this.label, required this.onPressed, this.icon, this.id});
 
   /// The button's label.
   final NoticeText label;
 
   /// What the button does.
-  final VoidCallback onPressed;
+  final void Function() onPressed;
 
   /// An icon before the label.
-  final IconData? icon;
+  final NoticeIcon? icon;
 
-  /// The button's key, for tests and the encoder.
-  final Key? key;
+  /// The button's widget key, for tests and the encoder.
+  final String? id;
 }
 
 /// One label and resulting value in a brief notice's detail card.
@@ -90,7 +96,7 @@ class Notice {
   final NoticeText? overline;
 
   /// An icon in place of the tone's own.
-  final IconData? icon;
+  final NoticeIcon? icon;
 
   /// The one action.
   final NoticeAction? action;
