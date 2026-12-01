@@ -59,7 +59,7 @@ void main() {
     WidgetsApp.debugAllowBannerOverride = false;
     temp = Directory.systemTemp.createTempSync('segno_audio_shots');
     Directory('${temp.path}/usb').createSync();
-    drive = FakeDrive('${temp.path}/usb');
+    drive = FakeDrive('${temp.path}/usb', storageIo: FakeStorageIo());
   });
 
   tearDown(() async {
@@ -255,7 +255,11 @@ void main() {
 
   testWidgets('20/11 a file a FAT32 drive cannot hold (#1794)', (tester) async {
     await drive.close();
-    drive = FakeDrive('${temp.path}/usb', fsType: 'vfat');
+    drive = FakeDrive(
+      '${temp.path}/usb',
+      storageIo: FakeStorageIo(),
+      fsType: 'vfat',
+    );
     await pump(tester);
     // Sparse: 4 GiB long, nothing written.
     File('${temp.path}/exports/Evening loop - Take 1/master-001.wav')

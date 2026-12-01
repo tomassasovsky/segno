@@ -10,6 +10,7 @@ import 'package:session_repository/session_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
 import 'package:storage_repository/testing.dart';
 
+import '../../helpers/fake_storage_io.dart';
 import '../../helpers/test_log.dart';
 
 class _MockPedalRepository extends Mock implements PedalRepository;
@@ -43,7 +44,7 @@ void main() {
         ..writeAsBytesSync([i, i]);
     }
     Directory('${temp.path}/usb').createSync();
-    drive = FakeDrive('${temp.path}/usb');
+    drive = FakeDrive('${temp.path}/usb', storageIo: FakeStorageIo());
     guards = GuardRegistry();
     sessions = _MockSessionRepository();
     when(() => sessions.readPreview(any())).thenAnswer(
@@ -329,7 +330,11 @@ void main() {
     test('a file of 4 GiB for a FAT32 drive is refused before any copy, and '
         'says so (#1794)', () async {
       await drive.close();
-      drive = FakeDrive('${temp.path}/usb', fsType: 'vfat');
+      drive = FakeDrive(
+        '${temp.path}/usb',
+        storageIo: FakeStorageIo(),
+        fsType: 'vfat',
+      );
       // Sparse: 4 GiB long, nothing written.
       File('$bundle/${files.last}').openSync(mode: FileMode.write)
         ..truncateSync(1 << 32)

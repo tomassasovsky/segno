@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:storage_repository/storage_repository.dart';
 import 'package:storage_repository/testing.dart';
 
+import '../helpers/harness.dart';
+
 /// The shared [FakeDrive] follows the repository's `copyFile` contract, so
 /// the tests that drive exports through it see what the repository does.
 void main() {
@@ -13,7 +15,7 @@ void main() {
   setUp(() {
     temp = Directory.systemTemp.createTempSync('fake_drive');
     Directory('${temp.path}/usb').createSync();
-    drive = FakeDrive('${temp.path}/usb');
+    drive = FakeDrive('${temp.path}/usb', storageIo: FakeStorageIo());
   });
   tearDown(() async {
     await drive.close();
@@ -67,7 +69,7 @@ void main() {
       'directory or a leading dot is no extension', () async {
     await drive.close();
     Directory('${temp.path}/usb.v2').createSync();
-    drive = FakeDrive('${temp.path}/usb.v2');
+    drive = FakeDrive('${temp.path}/usb.v2', storageIo: FakeStorageIo());
 
     await copy('notes', ConflictPolicy.keepBoth);
     expect(

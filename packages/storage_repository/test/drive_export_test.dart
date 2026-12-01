@@ -21,7 +21,7 @@ void main() {
     temp = Directory.systemTemp.createTempSync('segno_audio_export');
     internal = '${temp.path}/internal';
     Directory('${temp.path}/usb').createSync();
-    drive = FakeDrive('${temp.path}/usb');
+    drive = FakeDrive('${temp.path}/usb', storageIo: FakeStorageIo());
   });
 
   tearDown(() async {
@@ -425,7 +425,11 @@ void main() {
 
     Future<void> driveOf(String fsType) async {
       await drive.close();
-      drive = FakeDrive('${temp.path}/usb', fsType: fsType);
+      drive = FakeDrive(
+        '${temp.path}/usb',
+        storageIo: FakeStorageIo(),
+        fsType: fsType,
+      );
     }
 
     DriveExportPlan withLongStem(int bytes) => DriveExportPlan(

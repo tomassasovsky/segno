@@ -86,7 +86,7 @@ void main() {
   setUp(() {
     temp = Directory.systemTemp.createTempSync('segno_audio_tab');
     Directory('${temp.path}/usb').createSync();
-    drive = FakeDrive('${temp.path}/usb');
+    drive = FakeDrive('${temp.path}/usb', storageIo: FakeStorageIo());
     recovered = take('Night set', parts: 3, recovered: true);
     single = take('Evening loop');
     session = _MockSessionCubit();
@@ -468,7 +468,11 @@ void main() {
   testWidgets('a file a FAT32 drive cannot hold is reported on the card, '
       'with nothing written (#1794)', (tester) async {
     await drive.close();
-    drive = FakeDrive('${temp.path}/usb', fsType: 'vfat');
+    drive = FakeDrive(
+      '${temp.path}/usb',
+      storageIo: FakeStorageIo(),
+      fsType: 'vfat',
+    );
     // Sparse: 4 GiB long, nothing written.
     File('${single.path}/master-001.wav').openSync(mode: FileMode.write)
       ..truncateSync(1 << 32)
