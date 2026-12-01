@@ -5,12 +5,11 @@
 library;
 
 export 'package:audio_values/audio_values.dart'
-    show
-        AuditionStart,
-        EffectSnapshot,
-        EngineResult,
-        TrackState,
-        kAuditionMaxSeconds;
+    show AuditionStart, EffectSnapshot, EngineResult, TrackState;
+// The DAW project's tracks, as [PerformanceRepository.writeDawProject]
+// returns them.
+export 'package:daw_export/daw_export.dart'
+    show DawGroup, DawTrack, DawTrackKind;
 
 export 'src/models/arm_refusal.dart';
 export 'src/models/capture_readings.dart';

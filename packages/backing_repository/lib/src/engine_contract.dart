@@ -2,14 +2,11 @@ import 'package:audio_values/audio_values.dart';
 import 'package:backing_repository/src/models/backing_transport.dart';
 import 'package:segno_engine/segno_engine.dart' as engine;
 
+// The mappers more than one audio repository shares.
+export 'package:audio_values_engine/audio_values_engine.dart';
+
 // Maps the backing repository's values to the engine's and back. Not
 // exported.
-
-/// The backing engine result for an engine value.
-extension EngineResultFromEngine on engine.EngineResult {
-  /// The backing value.
-  EngineResult get toRepo => EngineResult.values.byName(name);
-}
 
 /// The engine's backing end for this value.
 extension BackingEndEngine on BackingEnd {

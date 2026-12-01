@@ -55,6 +55,13 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  audio_values_engine:
+    dependency: transitive
+    description:
+      path: "packages/audio_values_engine"
+      relative: true
+    source: path
+    version: "0.1.0"
   backing_repository:
     dependency: "direct main"
     description:

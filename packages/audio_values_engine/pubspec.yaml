@@ -1,0 +1,24 @@
+name: audio_values_engine
+description: >-
+  The one mapping between audio_values and segno_engine for the values more
+  than one audio repository maps: engine results, track states, looper modes,
+  tempo sources, track histories and audition starts. Only the audio
+  repositories depend on it; it is not a repository, and the app never
+  imports it.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+  flutter: ^3.50.0
+
+dependencies:
+  audio_values:
+    path: ../audio_values
+  segno_engine:
+    path: ../segno_engine
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  very_good_analysis: ^11.0.0

@@ -9,7 +9,7 @@ The values Segno's audio repositories share, so the app reads one
 - the looper's modes: `LooperMode`, `RecordTiming`, `GridDivision`,
   `ClickMode`, `PitchMode` and `TempoSource`;
 - `BackingEnd`, what the backing player does at the end of its file;
-- `AuditionStart` and `kAuditionMaxSeconds`, a session audition's start.
+- `AuditionStart`, a session audition's start.
 
 The persisted codes (`ClickMode.code`, `LooperMode.code`, `RecordTiming.code`,
 `GridDivision.code`) are part of the values, because settings store them.
@@ -30,17 +30,20 @@ its own API uses, from its main library:
 ## Mapping to the engine
 
 The package does not depend on `segno_engine`, and the engine's own enums of
-the same names stay inside the repositories. Each repository that calls the
-engine maps these values to the engine's and back in its own
+the same names stay inside the repositories. The values more than one audio
+repository maps (`EngineResult`, `TrackState`, `LooperMode`, `TempoSource`,
+`AuditionStart` and the track history) are mapped once, in
+`audio_values_engine`, which only the audio repositories depend on. A value
+only one repository maps is mapped in that repository's
 `lib/src/engine_contract.dart` (`looper_repository`, `session_repository`,
 `performance_repository` and `backing_repository`), which it does not export.
-Each of those has an `engine_contract_test.dart` that checks every engine
+Each of those packages has an engine contract test that checks every engine
 value maps to the value of the same name, and that the mapping reaches every
 value here. `instrument_repository` answers with `EngineResult` values of its
 own and maps none.
 
-A value added here is added to the engine's enum and to each repository's
-mapping in the same change; the contract tests fail until it is.
+A value added here is added to the engine's enum and to its mapping in the
+same change; the contract tests fail until it is.
 
 ## Testing
 

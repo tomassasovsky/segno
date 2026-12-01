@@ -124,8 +124,7 @@ void main() {
       sessionsRoot: () async => sessionsDir,
       capturesRoot: () async => capturesDir,
       diskSpace:
-          diskSpace ??
-          (_) async => const DiskSpace(totalBytes: 1 << 40, freeBytes: 1 << 39),
+          diskSpace ?? (_) async => (totalBytes: 1 << 40, freeBytes: 1 << 39),
     );
 
     void seed(String dir, int bytes) {
@@ -137,8 +136,7 @@ void main() {
       seed(sessionsDir, 4000);
       seed(capturesDir, 9000);
       final client = build(
-        diskSpace: (_) async =>
-            const DiskSpace(totalBytes: 1000000, freeBytes: 700000),
+        diskSpace: (_) async => (totalBytes: 1000000, freeBytes: 700000),
       );
 
       final usage = await client.storage();
@@ -160,7 +158,7 @@ void main() {
         final client = build(
           diskSpace: (path) async {
             measured = path;
-            return const DiskSpace(totalBytes: 10, freeBytes: 5);
+            return (totalBytes: 10, freeBytes: 5);
           },
         );
 
@@ -179,7 +177,7 @@ void main() {
       final usage = await build(
         diskSpace: (path) async {
           measured = path;
-          return const DiskSpace(totalBytes: 500, freeBytes: 500);
+          return (totalBytes: 500, freeBytes: 500);
         },
       ).storage();
 
@@ -197,8 +195,7 @@ void main() {
       seed(sessionsDir, 8000);
       seed(capturesDir, 8000);
       final usage = await build(
-        diskSpace: (_) async =>
-            const DiskSpace(totalBytes: 20000, freeBytes: 19000),
+        diskSpace: (_) async => (totalBytes: 20000, freeBytes: 19000),
       ).storage();
 
       expect(usage.systemBytes, 0);

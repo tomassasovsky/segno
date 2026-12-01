@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:bloc/bloc.dart';
-import 'package:daw_export/daw_export.dart';
 import 'package:equatable/equatable.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:performance_repository/performance_repository.dart';
@@ -22,8 +21,8 @@ part 'performance_recorder_state.dart';
 /// (`recoverCapture` has no live session to disarm) — deliberately: it runs
 /// silently in the repository's background, emitting no state at all.
 ///
-/// The manifest → [DawProject] mapping stays inside `daw_export`
-/// ([DawManifestReader]), and the repository writes the project
+/// The manifest → `DawProject` mapping stays inside `daw_export`
+/// (`DawManifestReader`), and the repository writes the project
 /// ([PerformanceRepository.writeDawProject]); this cubit only decides *when*
 /// to call it.
 class PerformanceRecorderCubit({
@@ -796,8 +795,7 @@ class PerformanceRecorderCubit({
 
   bool _isShortEmptyCapture(String dir, Duration elapsed) {
     if (elapsed >= const Duration(seconds: 2)) return false;
-    final entries = EventLogReader.readAll(dir);
-    return entries == null || entries.isEmpty;
+    return !_performance.captureHasEvents(dir);
   }
 
   Future<void> _runRenderPipeline(String dir) async {

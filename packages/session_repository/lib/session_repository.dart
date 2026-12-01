@@ -16,8 +16,7 @@ export 'package:audio_values/audio_values.dart'
         PitchMode,
         RecordTiming,
         TempoSource,
-        TrackHistory,
-        kAuditionMaxSeconds;
+        TrackHistory;
 
 export 'src/models/audition_state.dart';
 export 'src/models/session.dart';

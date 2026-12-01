@@ -1,11 +1,6 @@
 import 'package:audio_values/src/engine_result.dart';
 import 'package:meta/meta.dart';
 
-/// The longest preview the audition voice plays, in seconds of source audio:
-/// a longer file plays its first [kAuditionMaxSeconds] and says so
-/// ([AuditionStart.truncated]).
-const int kAuditionMaxSeconds = 120;
-
 /// What starting a preview did.
 @immutable
 class AuditionStart {
@@ -37,8 +32,8 @@ class AuditionStart {
   /// The file's own sample rate (the decoder converts it); 0 when unread.
   final int sourceRate;
 
-  /// Whether the file is longer than [kAuditionMaxSeconds] and only its
-  /// first [kAuditionMaxSeconds] play.
+  /// Whether the file is longer than the audition voice plays (two minutes
+  /// of source audio) and only its first two minutes play.
   final bool truncated;
 
   /// Whether the caller withdrew the start while it decoded, so it never

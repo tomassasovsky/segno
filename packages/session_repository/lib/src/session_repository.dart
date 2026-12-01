@@ -22,8 +22,7 @@ import 'package:segno_engine/segno_engine.dart'
         RecordTiming,
         TempoSource,
         TrackHistory,
-        TrackState,
-        kAuditionMaxSeconds;
+        TrackState;
 import 'package:segno_engine/segno_engine.dart' as engine show TrackState;
 import 'package:session_repository/src/engine_contract.dart';
 import 'package:session_repository/src/models/audition_state.dart';
@@ -815,7 +814,7 @@ class SessionRepository {
   /// Starts the Library's preview of the saved session [id] (plan D10): its
   /// `mixdown.wav` through the engine's audition voice on every enabled output,
   /// decoded off the UI isolate by the engine's one decoder, at most
-  /// [kAuditionMaxSeconds] of it ([AuditionStart.truncated] says when the
+  /// two minutes of it ([AuditionStart.truncated] says when the
   /// file is longer). A session with no mixdown is refused with
   /// [EngineResult.invalid] and nothing reaches the engine. Never loads the
   /// session. [stillWanted] is handed to the engine: a start the caller

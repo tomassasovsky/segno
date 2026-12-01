@@ -250,19 +250,12 @@ Future<void> runSegno(
   // wired with, so the real client's disk accounting measures the app's own
   // data volume (`/data` on the appliance) by construction (#656).
   // Capacity comes from the engine's statvfs through the performance
-  // repository, never from a `df` subprocess (#806); the client's own type is
-  // filled from the engine's reading so the client stays engine-free (#1177).
+  // repository, never from a `df` subprocess (#806); the client's type is the
+  // same record, so the reading passes straight through (#1177).
   final consoleFacts = createConsoleFactsClient(
     sessionsRoot: defaultSessionsRoot,
     capturesRoot: defaultExportDirectory,
-    diskSpace: (path) async {
-      final space = performance.volumeSpace(path);
-      if (space == null) return null;
-      return DiskSpace(
-        totalBytes: space.totalBytes,
-        freeBytes: space.freeBytes,
-      );
-    },
+    diskSpace: (path) async => performance.volumeSpace(path),
   );
   // Where a write may go (#1177): Internal and the USB volumes the image's
   // helper mounts and describes. Capacity is the same engine statvfs; the

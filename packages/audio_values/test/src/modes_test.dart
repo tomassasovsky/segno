@@ -30,6 +30,57 @@ void main() {
 
   // These map to the engine's values by name, so a renamed value would no
   // longer reach the engine.
+  // Settings and the session manifest save these by name.
+  test('ClickMode names are the persisted ones', () {
+    expect(
+      [for (final v in ClickMode.values) v.name],
+      ['off', 'rec', 'recFirst', 'playRec'],
+    );
+  });
+
+  test('LooperMode names are the persisted ones', () {
+    expect(
+      [for (final v in LooperMode.values) v.name],
+      ['multi', 'sync', 'song', 'band', 'free'],
+    );
+  });
+
+  test('GridDivision names are the persisted ones', () {
+    expect(
+      [for (final v in GridDivision.values) v.name],
+      ['off', 'bar', 'half', 'quarter', 'eighth', 'sixteenth'],
+    );
+  });
+
+  test('RecordTiming names are the persisted ones', () {
+    expect(
+      [for (final v in RecordTiming.values) v.name],
+      [
+        'immediately',
+        'loopStart',
+        'bar',
+        'half',
+        'quarter',
+        'eighth',
+        'sixteenth',
+      ],
+    );
+  });
+
+  test('PitchMode names are the persisted ones', () {
+    expect(
+      [for (final v in PitchMode.values) v.name],
+      ['unchanged', 'followsSpeed'],
+    );
+  });
+
+  test('HistoryKind names are the persisted ones', () {
+    expect(
+      [for (final v in HistoryKind.values) v.name],
+      ['layer', 'clear', 'peel', 'length', 'bounce'],
+    );
+  });
+
   test('TempoSource names are the ones the engine shares', () {
     expect(
       [for (final v in TempoSource.values) v.name],

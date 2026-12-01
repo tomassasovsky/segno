@@ -10,6 +10,7 @@ import 'package:daw_export/daw_export.dart'
     show
         DawManifestReader,
         DawTrack,
+        EventLogReader,
         FxChainsWriter,
         buildAls,
         liveProjectInfoFolder;
@@ -31,12 +32,7 @@ import 'package:performance_repository/src/performance_exception.dart';
 import 'package:performance_repository/src/performance_slug.dart';
 import 'package:performance_repository/src/take_recovery.dart';
 import 'package:segno_engine/segno_engine.dart'
-    hide
-        AuditionStart,
-        EngineResult,
-        PerfStopReason,
-        TrackState,
-        kAuditionMaxSeconds;
+    hide AuditionStart, EngineResult, PerfStopReason, TrackState;
 import 'package:segno_engine/segno_engine.dart' as engine show TrackState;
 import 'package:wav_codec/wav_codec.dart';
 
@@ -1424,6 +1420,13 @@ class PerformanceRepository {
   /// answer `false` rather than throwing (a sidecar written by a crashing
   /// process can be malformed in ways that raise [Error]s from the decode
   /// casts, not just [FormatException]). Shared by [findUnfinalized] and
+  /// Whether the take in [dir] logged any event: its `events.log` reads and
+  /// holds at least one entry. A missing or unreadable log has none.
+  bool captureHasEvents(String dir) {
+    final entries = EventLogReader.readAll(dir);
+    return entries != null && entries.isNotEmpty;
+  }
+
   /// The sidecar ([manifestName]) of the take in [dir], or `null` when it is
   /// missing, unreadable, or well-formed JSON of the wrong shape. The durable
   /// record of what the drain thread actually wrote: unlike the engine's live

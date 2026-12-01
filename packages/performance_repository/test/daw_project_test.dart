@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
-import 'package:daw_export/daw_export.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:performance_repository/performance_repository.dart';
@@ -210,6 +210,37 @@ void main() {
       expect(repo.readManifest(dir.path), isNull);
       File('${dir.path}/performance.json').writeAsStringSync('[]');
       expect(repo.readManifest(dir.path), isNull);
+    });
+  });
+
+  group('captureHasEvents', () {
+    /// An `events.log` with the engine's header and [entries] zeroed
+    /// 28-byte entries.
+    void writeLog(int entries) {
+      final header = ByteData(12)
+        ..setUint8(0, 0x50) // P
+        ..setUint8(1, 0x4C) // L
+        ..setUint8(2, 0x45) // E
+        ..setUint8(3, 0x56) // V
+        ..setInt32(8, 48000, Endian.little);
+      File('${dir.path}/events.log').writeAsBytesSync([
+        ...header.buffer.asUint8List(),
+        ...Uint8List(28 * entries),
+      ]);
+    }
+
+    test('is false for a take with no log', () {
+      expect(repo.captureHasEvents(dir.path), isFalse);
+    });
+
+    test('is false for a log with no entry', () {
+      writeLog(0);
+      expect(repo.captureHasEvents(dir.path), isFalse);
+    });
+
+    test('is true for a log with an entry', () {
+      writeLog(1);
+      expect(repo.captureHasEvents(dir.path), isTrue);
     });
   });
 }

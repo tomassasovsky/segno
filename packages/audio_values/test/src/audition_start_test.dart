@@ -84,9 +84,5 @@ void main() {
         expect(start, isNot(variant));
       }
     });
-
-    test('caps a preview at two minutes', () {
-      expect(kAuditionMaxSeconds, 120);
-    });
   });
 }
