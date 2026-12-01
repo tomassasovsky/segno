@@ -622,7 +622,22 @@ void main() {
       const plugin = PluginEffect(
         ref: PluginRef(format: PluginFormat.clap, id: 'fx'),
       );
-      final swept = plugin.copyWith(paramValues: const {0: 0.5}, state: 'AQ==');
+      final swept = plugin.copyWith(
+        paramValues: const {0: 0.5},
+        params: const [
+          PluginParamInfo(
+            id: 0,
+            name: 'Gain',
+            unit: 'dB',
+            min: -12,
+            max: 12,
+            def: 0,
+            stepCount: 0,
+            flags: 0,
+          ),
+        ],
+        state: 'AQ==',
+      );
       expect(swept, isNot(plugin));
       expect(swept.shape, plugin.shape);
       for (final changed in [

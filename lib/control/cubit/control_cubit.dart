@@ -396,17 +396,17 @@ class ControlCubit({
       emit(state.copyWith(tunerPreferences: _tunerSettings.live));
     }
     _refreshRig();
-    _sessionSubs = [
-      _sessions.loadedBindings.listen(
-        (encoded) => applySessionBindings(PedalBindingSet.decode(encoded)),
-      ),
-      _sessions.releases.listen((_) => releaseAllMomentary()),
-    ];
+    _unfollowSessions = _sessions.follow(
+      loadedBindings: (encoded) =>
+          applySessionBindings(PedalBindingSet.decode(encoded)),
+      release: releaseAllMomentary,
+    );
     _sessions.setBindingsInForce(state.bindings.encode());
   }
 
-  // A loaded session's bindings and the release of held momentaries.
-  late final List<StreamSubscription<Object?>> _sessionSubs;
+  // Stops following a loaded session's bindings and the release of held
+  // momentaries.
+  late final void Function() _unfollowSessions;
 
   final MidiDeviceRepository? _midiDevices = midiDevices;
 
@@ -5009,9 +5009,7 @@ class ControlCubit({
 
   Future<void> _close() async {
     // A closing cubit follows no more session loads or releases.
-    for (final sub in _sessionSubs) {
-      unawaited(sub.cancel());
-    }
+    _unfollowSessions();
     // Never leave the detector armed, or an input muted, for a mode that is
     // gone.
     if (state.mode == InteractionMode.tuner) _leaveTuner();

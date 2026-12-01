@@ -37,12 +37,12 @@ class SessionCubit({
   required final SettingsRepository _settings,
   required final MixSettingsPersistence _mixPersistence,
   required final SessionSettingsCoordinator _captureSettings,
+  required final LogSink _log,
 
   /// The app's one guard table (accepted behaviour 6.12). Applying a session
   /// holds a `sessionApply` guard from its commit to the end of its boot, so
   /// a take, a device change or a calibration cannot start under it, and it
   /// is refused while one of those (or a shutdown) is in flight.
-  required final LogSink _log,
   required final GuardRegistry _guards,
   required final SessionControls _controls,
   final Future<void> Function(Map<int, String> names) _renameTracks = _noRename,

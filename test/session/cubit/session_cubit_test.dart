@@ -46,6 +46,7 @@ class _MockPerformanceRepository extends Mock implements PerformanceRepository;
 class _WriteThenThrowPersistence implements MixSettingsPersistence {
   String? durable = 'previous mix';
   bool refuseRestore = false;
+  bool failWrite = true;
   int restores = 0;
 
   @override
@@ -54,7 +55,9 @@ class _WriteThenThrowPersistence implements MixSettingsPersistence {
   @override
   Future<void> write(String device, MixSettingsSnapshot candidate) async {
     durable = 'incoming mix';
-    throw StateError('write reported failure after reaching disk');
+    if (failWrite) {
+      throw StateError('write reported failure after reaching disk');
+    }
   }
 
   @override
@@ -233,6 +236,7 @@ void main() {
   late LooperRepository looper;
   late PerformanceRepository performance;
   late MixSettingsCoordinator mixSettings;
+  late RecordingLog log;
   late FxChainPersistence fxPersistence;
   late SessionSettingsCoordinator captureSettings;
   late MixSettingsPersistence mixPersistence;
@@ -334,19 +338,20 @@ void main() {
         .thenAnswer((_) async => EngineResult.ok);
   });
 
-  SessionCubit build() => SessionCubit(
-    controls: SessionControls(),
-    log: silentLog,
-    guards: GuardRegistry(),
-    captureSettings: captureSettings,
-    fxPersistence: fxPersistence,
-    settings: settings,
-    repository: repository,
-    looper: looper,
-    performance: performance,
-    mixSettings: mixSettings,
-    mixPersistence: mixPersistence,
-  );
+  SessionCubit build({SessionControls? controls, RecordingLog? log}) =>
+      SessionCubit(
+        controls: controls ?? SessionControls(),
+        log: log?.sink ?? silentLog,
+        guards: GuardRegistry(),
+        captureSettings: captureSettings,
+        fxPersistence: fxPersistence,
+        settings: settings,
+        repository: repository,
+        looper: looper,
+        performance: performance,
+        mixSettings: mixSettings,
+        mixPersistence: mixPersistence,
+      );
 
   for (final accepted in [true, false]) {
     test('Save waits for a pending length receipt, and writes the requested '
@@ -795,6 +800,7 @@ void main() {
       'a failed apply brings audio back, warm, on the config that ran '
       '(SEG-108)',
       setUp: () {
+        log = RecordingLog();
         stubCatalog();
         when(
           () =>
@@ -813,11 +819,15 @@ void main() {
         when(() => looper.startEngine(_engineConfig, warmUp: true))
             .thenReturn(EngineResult.ok);
       },
-      build: build,
+      build: () => build(log: log),
       act: (cubit) => cubit.open('A'),
       verify: (cubit) {
         expect(cubit.state.status, SessionStatus.failure);
         expect(cubit.state.errorMessage, contains('refused'));
+        expect(_errorLines(log), ['E session: apply failed']);
+        expect(log.errors, [
+          isA<StateError>().having((e) => e.message, 'message', 'refused'),
+        ]);
         verifyInOrder([
           () => looper.applySession(any()),
           looper.stopEngine,
@@ -1279,6 +1289,7 @@ void main() {
       'a failed write-back reports saveFailed and leaves the open session '
       'and catalog as they were (19/05)',
       setUp: () {
+        log = RecordingLog();
         stubCatalog();
         when(
           () => repository.save(
@@ -1296,7 +1307,7 @@ void main() {
         currentSessionName: 'A',
         sessions: summaries,
       ),
-      build: build,
+      build: () => build(log: log),
       act: (cubit) => cubit.save(),
       skip: 1,
       expect: () => [
@@ -1306,6 +1317,16 @@ void main() {
             .having((s) => s.currentSessionId, 'id', 'A')
             .having((s) => s.sessions, 'sessions', summaries),
       ],
+      verify: (_) {
+        expect(_errorLines(log), ['E session: save failed']);
+        expect(log.errors, [
+          isA<FileSystemException>().having(
+            (e) => e.message,
+            'message',
+            'disk full',
+          ),
+        ]);
+      },
     );
 
     blocTest<SessionCubit, SessionState>(
@@ -1480,11 +1501,12 @@ void main() {
         'that cannot be written back still loads, and says the original is '
         'unchanged',
         setUp: () {
+          log = RecordingLog();
           stubConvertedOpen();
           when(() => repository.commitConversion(any(), any()))
               .thenThrow(const FileSystemException('read-only'));
         },
-        build: build,
+        build: () => build(log: log),
         act: (cubit) => cubit.open('A'),
         skip: 2,
         expect: () => [
@@ -1493,6 +1515,12 @@ void main() {
               .having((s) => s.outcome, 'outcome', SessionOutcome.loaded)
               .having((s) => s.conversion?.written, 'written', isFalse),
         ],
+        verify: (_) {
+          const line =
+              'W session conversion not written back: /root/A: '
+              "FileSystemException: read-only, path = ''";
+          expect(log.lines.where((line) => line.startsWith('W ')), [line]);
+        },
       );
 
       blocTest<SessionCubit, SessionState>(
@@ -3771,6 +3799,80 @@ void main() {
       },
     );
 
+    void stubOpenX() {
+      when(() => repository.bundlePathOf(any()))
+          .thenAnswer((_) async => '/b/X');
+      when(
+        () => repository.open(any(), liveSettings: any(named: 'liveSettings')),
+      ).thenAnswer(
+        _opened(
+          (_) async => (
+            session: const Session(
+              sampleRate: 48000,
+              channels: 1,
+              baseLengthFrames: 0,
+              tracks: [],
+              pedalBindings: '[{"button":"stop","target":"t"}]',
+            ),
+            heardStems: const <(int, int), List<Float32List>>{},
+            laneStems: <(int, int), List<Float32List>>{},
+          ),
+        ),
+      );
+      when(() => looper.applySession(any())).thenAnswer((_) async {});
+      when(repository.listSessions).thenAnswer((_) async => const []);
+    }
+
+    test(
+      'a release that throws rolls the mix back and applies nothing',
+      () async {
+        stubOpenX();
+        final persistence = _WriteThenThrowPersistence()..failWrite = false;
+        mixPersistence = persistence;
+        mixSettings = MixSettingsCoordinator(
+          log: silentLog,
+          repository: looper,
+          persistence: persistence,
+          device: () => looper.state.status.deviceName,
+        );
+        addTearDown(mixSettings.close);
+        captureSettings = buildCapture();
+        final cubit = build(
+          controls: _controls(release: () => throw StateError('release')),
+        );
+        addTearDown(cubit.close);
+
+        await cubit.open('X');
+
+        expect(cubit.state.status, SessionStatus.failure);
+        expect(cubit.state.errorMessage, contains('release'));
+        expect(persistence.restores, 1);
+        expect(persistence.durable, 'previous mix');
+        verifyNever(() => looper.applySession(any()));
+      },
+    );
+
+    test(
+      'a binding load that throws at boot takes the boot-failed path',
+      () async {
+        stubOpenX();
+        final cubit = build(
+          controls: _controls(bindings: (_) => throw StateError('bindings')),
+        );
+        addTearDown(cubit.close);
+
+        await cubit.open('X');
+
+        expect(cubit.state.status, SessionStatus.failure);
+        expect(cubit.state.error, SessionError.bootPersistence);
+        expect(cubit.state.bootRecoveryRequired, isTrue);
+        expect(cubit.state.errorMessage, contains('bindings'));
+        expect(cubit.state.outcome, isNot(SessionOutcome.loaded));
+        verify(() => looper.applySession(any())).called(1);
+        verify(looper.stopEngine).called(1);
+      },
+    );
+
     test('saves the remap IN FORCE, so a session can acquire one', () async {
       when(() => repository.bundlePathOf(any()))
           .thenAnswer((_) async => '/b/X');
@@ -3832,8 +3934,13 @@ SessionControls _controls({
   void Function(String encoded)? bindings,
   void Function()? release,
 }) {
-  final controls = SessionControls()..setBindingsInForce(inForce);
-  if (bindings != null) controls.loadedBindings.listen(bindings);
-  if (release != null) controls.releases.listen((_) => release());
-  return controls;
+  return SessionControls()
+    ..setBindingsInForce(inForce)
+    ..follow(loadedBindings: bindings ?? (_) {}, release: release ?? () {});
 }
+
+/// The error lines [log] holds.
+List<String> _errorLines(RecordingLog log) => [
+  for (final line in log.lines)
+    if (line.startsWith('E ')) line,
+];

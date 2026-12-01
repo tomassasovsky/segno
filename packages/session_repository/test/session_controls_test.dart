@@ -14,8 +14,10 @@ void main() {
       final controls = SessionControls();
       final heard = <String>[];
       controls
-        ..releases.listen((_) => heard.add('release'))
-        ..loadedBindings.listen((encoded) => heard.add('bindings $encoded'))
+        ..follow(
+          loadedBindings: (encoded) => heard.add('bindings $encoded'),
+          release: () => heard.add('release'),
+        )
         ..commands.listen(
           (command) => heard.add(switch (command) {
             NewSessionCommand() => 'new',
@@ -53,21 +55,45 @@ void main() {
       );
       final heard = <Object?>[];
       controls
-        ..releases.listen(heard.add)
-        ..loadedBindings.listen(heard.add)
+        ..follow(loadedBindings: heard.add, release: () => heard.add(null))
         ..commands.listen(heard.add);
       await pumpEventQueue();
       expect(heard, isEmpty);
     });
 
-    test('a cancelled follower hears nothing more', () async {
+    test('a follower that stopped hears nothing more', () {
       final controls = SessionControls();
       final heard = <String>[];
-      final subscription = controls.loadedBindings.listen(heard.add);
+      final unfollow = controls.follow(
+        loadedBindings: heard.add,
+        release: () => heard.add('release'),
+      );
       controls.loadBindings('first');
-      await subscription.cancel();
-      controls.loadBindings('second');
+      unfollow();
+      controls
+        ..loadBindings('second')
+        ..releaseHeld();
       expect(heard, ['first']);
+    });
+
+    test("a follower's throw reaches the sender", () {
+      final controls = SessionControls()
+        ..follow(
+          loadedBindings: (_) => throw StateError('bindings'),
+          release: () => throw StateError('release'),
+        );
+      expect(
+        () => controls.loadBindings('remap'),
+        throwsA(
+          isA<StateError>().having((e) => e.message, 'message', 'bindings'),
+        ),
+      );
+      expect(
+        controls.releaseHeld,
+        throwsA(
+          isA<StateError>().having((e) => e.message, 'message', 'release'),
+        ),
+      );
     });
   });
 }
