@@ -27,8 +27,6 @@ dependencies:
   cpu_load_repository:
     path: packages/cpu_load_repository
   cupertino_icons: ^2.0.0
-  daw_export:
-    path: packages/daw_export
   equatable: ^3.0.0
   flutter:
     sdk: flutter
@@ -58,8 +56,6 @@ dependencies:
     path: packages/routing_graph
   # The composition root constructs the native engine, decoder and storage
   # IO. Feature code reaches the engine through the repositories.
-  segno_engine:
-    path: packages/segno_engine
   session_repository:
     path: packages/session_repository
   settings_repository:
@@ -87,6 +83,10 @@ dev_dependencies:
     path: packages/brightness_client
   console_facts_client:
     path: packages/console_facts_client
+  # Test-only: a test checks daw_export's effect names against the console's.
+  # The app reaches daw_export through performance_repository.
+  daw_export:
+    path: packages/daw_export
   # The control-sequence fuzzer (test/fuzz/) runs under controlled time; the
   # package resolves via flutter_test anyway, declared explicitly for
   # depend_on_referenced_packages.
@@ -101,6 +101,11 @@ dev_dependencies:
   path: ^1.9.1
   power_key_client:
     path: packages/power_key_client
+  # Test-only: the fake engines and the tests' engine fixtures import it. The
+  # app reaches the engine through the repositories, and the composition root
+  # through each audio repository's `system.dart`.
+  segno_engine:
+    path: packages/segno_engine
   touch_calibration_client:
     path: packages/touch_calibration_client
   usb_storage_client:
