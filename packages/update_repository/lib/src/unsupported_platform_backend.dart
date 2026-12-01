@@ -54,4 +54,8 @@ class UnsupportedPlatformBackend implements PlatformUpdateBackend {
   Stream<double> installPackage(String path) => Stream<double>.error(
     UnsupportedError('in-app updates are not supported on this platform'),
   );
+
+  /// Nothing is ever copied here, since [stagingDirectory] is empty.
+  @override
+  void discardPackage(String path) {}
 }

@@ -1,5 +1,3 @@
-import 'dart:io';
-
 /// Where the appliance image installs its privileged helper. Its presence is
 /// how the app knows it is running on the console rather than a desktop.
 const kApplianceHelperPath = '/usr/bin/segno-update-ctl';
@@ -21,12 +19,6 @@ const kUpdateInstallingExitCode = 5;
 /// Where a package from a USB drive is copied for `install-file`; the helper
 /// refuses any other path.
 const kUpdateStagingDirectory = '/data/segno/update-staging';
-
-/// Whether this process runs on the console: Linux, with the appliance
-/// image's helper installed. The one predicate every appliance-only source
-/// (the pedal link, the power key) is gated on.
-bool isAppliance() =>
-    Platform.isLinux && File(kApplianceHelperPath).existsSync();
 
 /// The operating-system boundary the appliance update backend depends on,
 /// injected so the backend is fully testable without real files, network, or a
@@ -65,6 +57,10 @@ abstract interface class ApplianceEnv {
   /// Deletes everything inside [path], which stays; nothing when it is not
   /// there.
   void clearDirectorySync(String path);
+
+  /// Deletes the file at [path]; nothing when it is gone already or cannot be
+  /// deleted (the next start's sweep of its directory takes it then).
+  void deleteFileSync(String path);
 
   /// The version of an install the helper recorded and never finished (cut
   /// off by a power loss, a stopped service or a cancel), or `null`. When

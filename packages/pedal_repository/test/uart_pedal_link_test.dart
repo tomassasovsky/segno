@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pedal_repository/pedal_repository.dart';
-import 'package:pedal_repository/src/uart_pedal_io.dart';
+import 'package:uart_client/uart_client.dart';
 
 void main() {
   group(UartPedalLink, () {

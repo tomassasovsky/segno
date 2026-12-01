@@ -387,5 +387,28 @@ void main() {
       expect(cubit.state.phase, UsbUpdatePhase.list);
       verifyNever(() => updates.installPackage(any()));
     });
+
+    test('a copy that lands just as Cancel comes is discarded, not '
+        'installed', () async {
+      final cubit = await ready();
+      final copy = Completer<String>();
+      when(
+        () => storage.copyUpdatePackage(
+          generation: any(named: 'generation'),
+          sourcePath: any(named: 'sourcePath'),
+          stagingDirectory: any(named: 'stagingDirectory'),
+          cancelled: any(named: 'cancelled'),
+        ),
+      ).thenAnswer((_) => copy.future);
+      cubit.choose(package);
+      await pumpEventQueue();
+      cubit.cancel();
+      when(() => storage.current).thenReturn([volume()]);
+      copy.complete('/staging/segno.raucb');
+      await read(cubit);
+      expect(cubit.state.phase, UsbUpdatePhase.list);
+      verify(() => updates.discardPackage('/staging/segno.raucb')).called(1);
+      verifyNever(() => updates.installPackage(any()));
+    });
   });
 }

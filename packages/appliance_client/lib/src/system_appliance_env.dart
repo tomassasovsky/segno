@@ -2,10 +2,12 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
-
-import 'package:segno/update/appliance/appliance_env.dart';
-import 'package:update_repository/update_repository.dart';
+import 'package:appliance_client/src/appliance_env.dart';
+import 'package:appliance_client/src/boot_partition_read_only_exception.dart';
+import 'package:appliance_client/src/update_installing_exception.dart';
+import 'package:appliance_client/src/update_package_refused.dart';
+import 'package:meta/meta.dart';
+import 'package:pub_semver/pub_semver.dart';
 
 /// Runs the update helper to its end: the exit code, and stdout and stderr
 /// decoded as UTF-8.
@@ -34,9 +36,9 @@ typedef StartUpdateHelper = Future<RunningUpdateHelper> Function(
 /// RAUC work. On the single-purpose appliance the kiosk app runs as root, so
 /// the helper is invoked directly — no pkexec/polkit/setuid. The composition
 /// root passes runners that use posix_spawn, never `dart:io` `Process`, which
-/// forks the app and stalls the audio thread (#1367). This class is the
-/// I/O boundary and is excluded from coverage; the testable logic lives in
-/// `AppliancePlatformBackend` over a fake [ApplianceEnv].
+/// forks the app and stalls the audio thread (#1367). The policy over it
+/// (channels, versions, the manifest) is `update_repository`'s
+/// `AppliancePlatformBackend`.
 class SystemApplianceEnv implements ApplianceEnv {
   /// Creates a [SystemApplianceEnv]. [helperPath] is the update helper;
   /// `run` runs it to its end and `start` starts it for a streamed verb.
@@ -102,6 +104,15 @@ class SystemApplianceEnv implements ApplianceEnv {
       } on FileSystemException {
         // Left for the next start: a sweep must not stop the boot.
       }
+    }
+  }
+
+  @override
+  void deleteFileSync(String path) {
+    try {
+      File(path).deleteSync();
+    } on FileSystemException {
+      // Gone already, or the next start's sweep takes it.
     }
   }
 

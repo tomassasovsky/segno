@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import 'package:pedal_repository/src/pedal_link.dart';
 import 'package:pedal_repository/src/pedal_link_codec.dart';
 import 'package:pedal_repository/src/pedal_link_message.dart';
-import 'package:pedal_repository/src/uart_pedal_io.dart';
+import 'package:uart_client/uart_client.dart';
 
 /// The Pi 5's uart3 (GPIO8/9) reaches the console board's Pico 2 UART0.
 const _device = '/dev/ttyAMA3';

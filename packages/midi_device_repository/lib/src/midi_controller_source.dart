@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ffi';
 
 import 'package:controller_source/controller_source.dart';
 import 'package:meta/meta.dart';
@@ -23,7 +22,6 @@ class MidiControllerSource implements ControllerSource {
   final MidiClient _client;
   final _inputs = StreamController<RawControllerInput>.broadcast();
   final _messages = StreamController<MidiInputMessage>.broadcast();
-  NativeCallable<le_midi_event_cbFunction>? _callback;
   MidiInputSession? _session;
   var _epoch = 0;
   var _disposed = false;
@@ -48,26 +46,21 @@ class MidiControllerSource implements ControllerSource {
     if (_disposed) throw StateError('MIDI source is disposed');
     close();
     final capture = MidiInputSession(id, ++_epoch);
-    final callback = NativeCallable<le_midi_event_cbFunction>.listener(
-      (int status, int data1, int data2, int timestamp) =>
-          _receive(capture, status, data1, data2, timestamp),
-    );
-    _callback = callback;
     _session = capture;
-    final result = _client.open(id, callback.nativeFunction);
+    final result = _client.open(
+      id,
+      (status, data1, data2, timestampMicros) =>
+          _receive(capture, status, data1, data2, timestampMicros),
+    );
     if (result != 0) close();
     return result;
   }
 
-  /// Invalidates queued input before closing native capture.
+  /// Invalidates queued input before closing native capture. The client's
+  /// close also drops callbacks already queued for Dart delivery.
   int close() {
     _session = null;
-    final result = _client.close();
-    // Native close joins/disposes the producer. Listener.close closes its
-    // RawReceivePort, dropping callbacks already queued for Dart delivery.
-    _callback?.close();
-    _callback = null;
-    return result;
+    return _client.close();
   }
 
   void _receive(
@@ -123,8 +116,6 @@ class MidiControllerSource implements ControllerSource {
     _client
       ..close()
       ..dispose();
-    _callback?.close();
-    _callback = null;
     await _inputs.close();
     await _messages.close();
   }

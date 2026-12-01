@@ -14,8 +14,6 @@ dependencies:
   audio_values:
     path: ../audio_values
   equatable: ^3.0.0
-  flutter:
-    sdk: flutter
   segno_engine:
     path: ../segno_engine
 

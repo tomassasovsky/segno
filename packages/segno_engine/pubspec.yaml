@@ -20,6 +20,10 @@ dev_dependencies:
   ffigen: ^23.0.0
   flutter_test:
     sdk: flutter
+  # Only for test/midi_bindings_copy_test.dart, which checks midi_client's
+  # copy of the MIDI bindings against the generated ones.
+  midi_client:
+    path: ../midi_client
   very_good_analysis: ^11.0.0
 
 flutter:

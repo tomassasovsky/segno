@@ -1,5 +1,3 @@
-import 'dart:ffi';
-
 import 'package:controller_source/controller_source.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:midi_client/midi_client.dart';
@@ -32,12 +30,7 @@ void main() {
       final received = <MidiInputMessage>[];
       final sub = source.messages.listen(received.add);
 
-      bindings.lastOpenedCb!.asFunction<void Function(int, int, int, int)>()(
-        0xB3,
-        80,
-        127,
-        4242,
-      );
+      bindings.lastOpenedCallback!(0xB3, 80, 127, 4242);
       await pumpEventQueue();
 
       final message = received.single;
@@ -198,8 +191,7 @@ void main() {
       () async {
         build();
         final oldSession = source.session;
-        final oldCallback = bindings.lastOpenedCb!
-            .asFunction<void Function(int, int, int, int)>();
+        final oldCallback = bindings.lastOpenedCallback!;
         final received = <MidiInputMessage>[];
         final sub = source.messages.listen(received.add);
         oldCallback(0x90, 60, 127, 1);
@@ -234,7 +226,7 @@ void main() {
 
         expect(result, 0);
         expect(bindings.lastOpenedId, 'uid-1');
-        expect(bindings.lastOpenedCb, isNotNull);
+        expect(bindings.lastOpenedCallback, isNotNull);
         expect(bindings.calls, contains('open'));
       });
 
@@ -262,7 +254,8 @@ void main() {
 
           expect(source.isDisposed, isTrue);
           // le_midi_close must precede le_midi_destroy so the native side can
-          // never call a freed callback (the NativeCallable is closed last).
+          // never call a freed callback; the client releases its callable
+          // after the native close.
           final closeIndex = bindings.calls.indexOf('close');
           final destroyIndex = bindings.calls.indexOf('destroy');
           expect(closeIndex, greaterThanOrEqualTo(0));

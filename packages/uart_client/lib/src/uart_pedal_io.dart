@@ -5,7 +5,7 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
-import 'package:pedal_repository/src/uart_termios.dart';
+import 'package:uart_client/src/uart_termios.dart';
 
 /// Operating-system operations used by the UART connection lifecycle.
 abstract interface class UartPedalIo {

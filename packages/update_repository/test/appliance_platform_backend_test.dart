@@ -1,7 +1,6 @@
+import 'package:appliance_client/appliance_client.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:segno/update/appliance/appliance_env.dart';
-import 'package:segno/update/appliance/appliance_platform_backend.dart';
-import 'package:segno/update/appliance/system_appliance_env.dart';
+import 'package:update_repository/src/appliance_platform_backend.dart';
 import 'package:update_repository/update_repository.dart';
 
 class _FakeEnv implements ApplianceEnv {
@@ -57,6 +56,11 @@ class _FakeEnv implements ApplianceEnv {
 
   @override
   void clearDirectorySync(String path) => cleared.add(path);
+
+  final deleted = <String>[];
+
+  @override
+  void deleteFileSync(String path) => deleted.add(path);
 
   @override
   Future<void> reboot() async {
@@ -355,26 +359,10 @@ void main() {
       expect(env.cleared, [kUpdateStagingDirectory]);
     });
 
-    test("the helper's refusal lines read as their refusal", () {
-      expect(
-        packageRefusal('{"error":"not-newer","version":"0.9.0"}'),
-        isA<UpdatePackageRefused>()
-            .having((r) => r.refusal, 'refusal', UpdatePackageRefusal.notNewer)
-            .having((r) => r.version, 'version', Version(0, 9, 0)),
-      );
-      expect(
-        packageRefusal('{"error":"unverified"}').refusal,
-        UpdatePackageRefusal.unverified,
-      );
-      expect(
-        packageRefusal('{"error":"outside-staging"}').refusal,
-        UpdatePackageRefusal.outsideStaging,
-      );
-      // A line the helper would not vouch for is not a verified package.
-      expect(
-        packageRefusal('garbage').refusal,
-        UpdatePackageRefusal.unverified,
-      );
+    test('a copy the helper will not see is deleted', () {
+      final env = _FakeEnv();
+      backend(env).discardPackage('$kUpdateStagingDirectory/segno.raucb');
+      expect(env.deleted, ['$kUpdateStagingDirectory/segno.raucb']);
     });
   });
 }

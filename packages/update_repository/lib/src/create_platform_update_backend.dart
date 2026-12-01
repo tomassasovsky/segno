@@ -1,0 +1,23 @@
+import 'dart:io';
+
+import 'package:appliance_client/appliance_client.dart';
+import 'package:update_repository/src/appliance_platform_backend.dart';
+import 'package:update_repository/src/platform_update_backend.dart';
+import 'package:update_repository/src/unsupported_platform_backend.dart';
+
+/// Builds the update backend appropriate to this build.
+///
+/// On the Raspberry Pi appliance (Linux, with the baked-in marker files and
+/// the `segno-update-ctl` helper present) this is the
+/// [AppliancePlatformBackend] over [env], so the update surfaces (Settings
+/// section + startup banner) light up. Everywhere else — desktop
+/// (Sparkle/WinSparkle land later) or a generic Linux dev build without the
+/// appliance markers — it is the inert [UnsupportedPlatformBackend]; the
+/// update UI stays hidden.
+PlatformUpdateBackend createPlatformUpdateBackend({required ApplianceEnv env}) {
+  if (Platform.isLinux) {
+    final appliance = AppliancePlatformBackend(env: env);
+    if (appliance.isSupported) return appliance;
+  }
+  return const UnsupportedPlatformBackend();
+}

@@ -3,8 +3,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
-import 'package:flutter_test/flutter_test.dart';
-import 'package:pedal_repository/src/uart_pedal_io.dart';
+import 'package:test/test.dart';
+import 'package:uart_client/src/uart_pedal_io.dart';
 
 void main() {
   group(NativeUartPedalIo, () {

@@ -76,4 +76,8 @@ class UpdateRepository {
   /// Verifies and stages the package copied to [path]; see
   /// [PlatformUpdateBackend.installPackage].
   Stream<double> installPackage(String path) => _backend.installPackage(path);
+
+  /// Deletes a package copied to [path] that [installPackage] will not see;
+  /// see [PlatformUpdateBackend.discardPackage].
+  void discardPackage(String path) => _backend.discardPackage(path);
 }

@@ -12,6 +12,7 @@ encoder, the CTRL inputs, hellos) into `PedalEvent`s, and sends the board
 
 ```dart
 import 'package:pedal_repository/pedal_repository.dart';
+import 'package:pedal_repository/system.dart';
 
 final link = isAppliance
     ? UartPedalLink(io: const NativeUartPedalIo(), log: print)
@@ -38,8 +39,10 @@ pedal.pushState(frame);
 ## Notes
 
 - `UartPedalLink` opens `/dev/ttyAMA3` (the Pi 5's uart3) at 115200 baud,
-  raw 8N1, through `termios` over FFI with no helper process. It retries
-  while the device cannot be opened. It is Linux only.
+  raw 8N1, and retries while the device cannot be opened. The serial calls
+  are `uart_client`'s `UartPedalIo` (`termios` and libc over FFI, no helper
+  process, Linux only). The composition root constructs `NativeUartPedalIo`
+  through `package:pedal_repository/system.dart`.
 - Link status comes from traffic: the board sends a hello every second, and
   the link reads as disconnected after three missed hellos. Each hello is
   answered with the last frame.

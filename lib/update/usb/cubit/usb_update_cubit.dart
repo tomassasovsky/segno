@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
@@ -168,7 +167,7 @@ class UsbUpdateCubit({
     if (_cancelled) {
       // Copied just as Cancel (or a closed page) came: the helper never sees
       // it, and the copy goes rather than waiting for the next start.
-      _discard(staged);
+      _updates.discardPackage(staged);
       if (!isClosed) _relist();
       return;
     }
@@ -207,14 +206,6 @@ class UsbUpdateCubit({
   /// Back to the list, read again once the run has ended: the drives may
   /// have changed meanwhile.
   void _relist() => emit(state.copyWith(phase: UsbUpdatePhase.reading));
-
-  static void _discard(String path) {
-    try {
-      File(path).deleteSync();
-    } on FileSystemException {
-      // Gone already, or the next start's sweep takes it.
-    }
-  }
 
   void _fail(
     UsbUpdateError error, {

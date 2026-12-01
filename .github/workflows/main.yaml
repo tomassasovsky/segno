@@ -66,13 +66,13 @@ jobs:
               - 'firmware/**'
             # The appliance shell suites also build the console and ring
             # firmware's link code, read the engine's real-time priorities,
-            # and compare exit codes with the app's appliance_env.dart.
+            # and compare exit codes with appliance_client's appliance_env.dart.
             deploy:
               - '.github/workflows/main.yaml'
               - 'deploy/**'
               - 'firmware/**'
               - 'packages/segno_engine/src/**'
-              - 'lib/update/appliance/**'
+              - 'packages/appliance_client/lib/src/appliance_env.dart'
 
   semantic-pull-request:
     uses: VeryGoodOpenSource/very_good_workflows/.github/workflows/semantic_pull_request.yml@v2
@@ -181,7 +181,7 @@ jobs:
       - name: Run the app's tests against the coverage floor
         run: >
           very_good test -j 4 --optimization --coverage --min-coverage 90
-          --exclude-coverage "**/waveform_window*.dart **/run_segno.dart **/bootstrap.dart **/session_directory.dart **/system_appliance_env.dart"
+          --exclude-coverage "**/waveform_window*.dart **/run_segno.dart **/bootstrap.dart **/session_directory.dart"
           --report-on lib --show-uncovered
           --test-randomize-ordering-seed random
 
