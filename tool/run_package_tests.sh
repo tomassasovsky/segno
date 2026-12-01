@@ -28,9 +28,10 @@
 #   uart_client: moved out of pedal_repository, whose 96 counted it with the
 #     coverage:ignore comments honored. The Dart runner counts those lines
 #     (the device open, a failed read, a spawn failure), and no test can
-#     provoke the fcntl, cfsetspeed and driver refusals: 86.5% on Linux,
-#     counted from a macOS run plus the lines the Linux-only termios tests
-#     reach (pseudo-terminals and stty). On macOS it is far lower.
+#     provoke the fcntl, cfsetspeed and driver refusals: 88.5% on Linux with
+#     UartPort, counted from a macOS run plus the lines the Linux-only
+#     termios tests reach (pseudo-terminals and stty). On macOS it is far
+#     lower.
 #   update_repository: the manifest's and the recovery's toString and
 #     hashCode, and setChannel's forwarding; 93.8% on Linux, where the
 #     appliance branch of createPlatformUpdateBackend runs (92.5% on macOS).
@@ -55,7 +56,7 @@ backing_repository    flutter 95
 storage_repository    flutter 100
 instrument_repository flutter 100
 pedal_repository      flutter 96
-uart_client           dart    86
+uart_client           dart    88
 update_repository     flutter 97
 appliance_client      dart    100
 fx_catalogue          flutter 100

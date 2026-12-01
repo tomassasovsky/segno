@@ -199,7 +199,10 @@ Future<void> runSegno(
   // lands, and reports every state change to the log), or a board-less link
   // everywhere else — a Linux desktop included, which has no board to find.
   final pedalLink = isAppliance()
-      ? UartPedalLink(io: const NativeUartPedalIo(), log: AppLog.info)
+      ? UartPedalLink(
+          port: UartPort(io: const NativeUartPedalIo()),
+          log: AppLog.info,
+        )
       : NoopPedalLink();
   final pedalRepository = PedalRepository(pedalLink, log: AppLog.info);
   // The repository owns the console source and forwards exact console
