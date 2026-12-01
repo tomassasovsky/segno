@@ -33,6 +33,7 @@ import 'package:segno/theme/theme.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/test_log.dart';
 import '../looper/view/fx/stomp/factory_pedals.dart';
 
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
@@ -476,6 +477,7 @@ void main() {
                 lazy: false,
                 create: (_) => FxCatalogueCubit(
                   repository: TestFxCatalogue(loaded: catalogue),
+                  log: silentLog,
                 )..load(),
               ),
             ],

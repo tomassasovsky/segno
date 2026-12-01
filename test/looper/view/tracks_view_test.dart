@@ -309,7 +309,8 @@ void main() {
         RepositoryProvider.value(value: const ApplianceHost(isConsole: false)),
         // The catalogue the Effects route waits for.
         BlocProvider(
-          create: (_) => FxCatalogueCubit(repository: TestFxCatalogue()),
+          create: (_) =>
+              FxCatalogueCubit(repository: TestFxCatalogue(), log: silentLog),
         ),
       ],
       child: BlocProvider<NoticesCubit>.value(

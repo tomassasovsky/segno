@@ -642,6 +642,7 @@ class _AppState extends State<App> {
           BlocProvider(
             create: (context) => FxCatalogueCubit(
               repository: context.read<FxCatalogueRepository>(),
+              log: AppLog.sink,
             ),
           ),
           BlocProvider(
