@@ -134,7 +134,7 @@ Future<void> runSegno(
   // the live inputs' chains on cores 1 and 2 beside the audio callback on
   // core 3, and core 0 keeps the interrupts and the UI. Elsewhere, and on
   // the mock flavor's engine, the callback runs every chain.
-  if (engine == null && appliance) {
+  if (runsFxWorkers(appliance: appliance, nativeEngine: engine == null)) {
     audio.setFxWorkers(count: 2, cores: const [3, 1, 2]);
   }
   // The engine's volume reading, for the Storage page and the console facts.
@@ -376,6 +376,11 @@ Future<void> runSegno(
     );
   }
 }
+
+/// Whether the engine runs its effects on worker cores (#1515): only the
+/// native engine, and only on the [appliance].
+bool runsFxWorkers({required bool appliance, required bool nativeEngine}) =>
+    appliance && nativeEngine;
 
 /// The console's services [screen] gets: both screens' captures, which
 /// segno-capture's SIGUSR1 requests on the [appliance] and nothing does
