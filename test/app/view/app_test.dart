@@ -39,12 +39,10 @@ import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/library/cubit/library_cubit.dart';
 import 'package:segno/logging/app_log.dart';
-import 'package:segno/looper/application/playback_settings.dart';
 import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/looper/looper.dart';
-import 'package:segno/looper/model/audio_tempo.dart';
 import 'package:segno/looper/model/owned_setting.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/performance/cubit/recording_destination_cubit.dart';
@@ -2332,47 +2330,51 @@ void main() {
           final tempo = tester
               .element(find.byType(TracksView))
               .read<TempoSettings>();
+          // The playback owners are the App's own. Their view forwards to
+          // them, and its state carries each one's readiness.
           final playback = tester
               .element(find.byType(TracksView))
-              .read<PlaybackSettings>();
+              .read<PlaybackOptionsCubit>();
           final record = tester
               .element(find.byType(TracksView))
               .read<RecordSettings>();
           final timing = tester
               .element(find.byType(TracksView))
               .read<RecordTimingSettings>();
-          final (toast, owner) = switch (key) {
+          final (toast, ready) = switch (key) {
             OwnedSetting.clickVolume => (
               AppNoticeId.clickSettings,
-              tempo.clickVolumeOwner,
+              () => tempo.clickVolumeOwner.ready,
             ),
             OwnedSetting.hearClick => (
               AppNoticeId.clickModeSettings,
-              tempo.clickModeOwner,
+              () => tempo.clickModeOwner.ready,
             ),
             OwnedSetting.recordStart => (
               AppNoticeId.recordStartSettings,
-              tempo.recordStartOwner,
+              () => tempo.recordStartOwner.ready,
             ),
             OwnedSetting.oneShot => (
               AppNoticeId.oneShotSettings,
-              playback.oneShotOwner,
+              () => playback.state.oneShotReady,
             ),
             OwnedSetting.recordLength => (
               AppNoticeId.recordLengthSettings,
-              record.owner,
+              () => record.owner.ready,
             ),
             OwnedSetting.recordTiming => (
               AppNoticeId.recordTimingSettings,
-              timing.owner,
+              () => timing.owner.ready,
             ),
+            // Follow tempo and Pitch read as null until their owner is
+            // ready.
             OwnedSetting.followTempo => (
               AppNoticeId.followTempoSettings,
-              playback.followTempoOwner,
+              () => playback.state.followTempo != null,
             ),
             OwnedSetting.pitchMode => (
               AppNoticeId.pitchModeSettings,
-              playback.pitchModeOwner,
+              () => playback.state.pitchMode != null,
             ),
             OwnedSetting.decay ||
             OwnedSetting.fade ||
@@ -2398,22 +2400,19 @@ void main() {
             OwnedSetting.recordStart => tempo.recordStartControl.setCountInBars(
               2,
             ),
-            OwnedSetting.oneShot => playback.oneShotControl.setTrackOneShot(
+            OwnedSetting.oneShot => playback.setTrackOneShot(
               channel: 2,
               oneShot: true,
             ),
             OwnedSetting.recordLength => record.setDefaultLengthBars(4),
             OwnedSetting.recordTiming => timing.setTiming(RecordTiming.quarter),
-            OwnedSetting.followTempo => playback.followTempoOwner.update(
-              (live) => live.withValue(const AudioTempoAddress.track(2), false),
-              address: const AudioTempoAddress.track(2),
+            OwnedSetting.followTempo => playback.setFollowTempo(
+              follow: false,
+              channel: 2,
             ),
-            OwnedSetting.pitchMode => playback.pitchModeOwner.update(
-              (live) => live.withValue(
-                const AudioTempoAddress.track(2),
-                PitchMode.followsSpeed,
-              ),
-              address: const AudioTempoAddress.track(2),
+            OwnedSetting.pitchMode => playback.setPitchMode(
+              mode: PitchMode.followsSpeed,
+              channel: 2,
             ),
             OwnedSetting.decay ||
             OwnedSetting.fade ||
@@ -2424,6 +2423,7 @@ void main() {
           await tester.pump(const Duration(milliseconds: 600));
           await tester.pump();
           expect(noticeUp(tester, toast), isTrue);
+          expect(ready(), isFalse);
           repository.stopEngine();
           engine
             ..publishClickCommands = true
@@ -2434,7 +2434,7 @@ void main() {
           repository.startEngine(const EngineConfig());
           await tester.pump(const Duration(milliseconds: 50));
           await tester.pumpAndSettle();
-          expect(owner.ready, isTrue);
+          expect(ready(), isTrue);
           expect(noticeUp(tester, toast), isFalse);
           await tester.pumpWidget(const SizedBox.shrink());
           await tester.pump(const Duration(milliseconds: 600));

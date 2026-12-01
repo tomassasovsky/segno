@@ -134,11 +134,9 @@ Future<void> runSegno(
   // the live inputs' chains on cores 1 and 2 beside the audio callback on
   // core 3, and core 0 keeps the interrupts and the UI. Elsewhere, and on
   // the mock flavor's engine, the callback runs every chain.
-  if (engine == null && appliance) {
+  if (runsFxWorkers(appliance: appliance, nativeEngine: engine == null)) {
     audio.setFxWorkers(count: 2, cores: const [3, 1, 2]);
   }
-  // The engine's volume reading, for the Storage page and the console facts.
-  final volumes = engineVolumeSpace(audio);
   // One guard table for the whole app (accepted behaviour 6.12): the
   // repositories and the runtime's owners all check it at their commits.
   final registry = GuardRegistry();
@@ -167,6 +165,8 @@ Future<void> runSegno(
     // The completion sheet's Show in Finder: the host's file manager.
     revealFolder: (path) => launchUrl(Uri.directory(path)),
   );
+  // The engine's volume reading, for the Storage page and the console facts.
+  final volumes = performance.volumeSpace;
   final backingDecoder = decoder ?? NativeAudioDecoder();
   final backing = BackingRepository.forEngine(
     audio,
@@ -377,6 +377,11 @@ Future<void> runSegno(
   }
 }
 
+/// Whether the engine runs its effects on worker cores (#1515): only the
+/// native engine, and only on the [appliance].
+bool runsFxWorkers({required bool appliance, required bool nativeEngine}) =>
+    appliance && nativeEngine;
+
 /// The console's services [screen] gets: both screens' captures, which
 /// segno-capture's SIGUSR1 requests on the [appliance] and nothing does
 /// elsewhere (#1555), and for the main screen alone the rear power button and
@@ -391,27 +396,22 @@ ConsoleServicesRepository consoleServicesFor(
   @visibleForTesting PowerKeySource? Function()? openPowerKey,
   @visibleForTesting SystemdNotify? Function()? notify,
 }) {
-  final captureRequests = screenCaptureRequests(appliance: appliance);
-  return switch (screen) {
-    SegnoScreen.readout => ConsoleServicesRepository(
-      captureRequests: captureRequests,
-      saveCapture: saveScreenCapture,
-    ),
-    SegnoScreen.main => ConsoleServicesRepository(
-      captureRequests: captureRequests,
-      saveCapture: saveScreenCapture,
-      powerKey: openPowerKey != null
-          ? openPowerKey()
-          : openPowerKeySource(
-              appliance: appliance,
-              warn: AppLog.warn,
-              error: AppLog.error,
-            ),
-      notify: notify != null
-          ? notify()
-          : systemdNotifyFromEnvironment(Platform.environment),
-    ),
-  };
+  final openKey =
+      openPowerKey ??
+      () => openPowerKeySource(
+        appliance: appliance,
+        warn: AppLog.warn,
+        error: AppLog.error,
+      );
+  final openNotify =
+      notify ?? () => systemdNotifyFromEnvironment(Platform.environment);
+  final main = screen == SegnoScreen.main;
+  return ConsoleServicesRepository(
+    captureRequests: screenCaptureRequests(appliance: appliance),
+    saveCapture: saveScreenCapture,
+    powerKey: main ? openKey() : null,
+    notify: main ? openNotify() : null,
+  );
 }
 
 /// This machine's CPU load: `/proc/stat` and `/proc/uptime` under [proc]

@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:fx_catalogue/fx_catalogue.dart';
+import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -403,7 +403,7 @@ class _FxViewState extends State<FxView> {
     final fx = context.read<FxCubit>();
     // Read before the page opened (openFx waits for it).
     final catalogue =
-        context.read<FxCatalogueCubit>().state ?? FxCatalogue.empty;
+        context.read<FxCatalogueCubit>().state.catalogue ?? FxCatalogue.empty;
     final entries = _entriesOf(context, address);
     fx.weighAdditions(
       address,
@@ -638,7 +638,7 @@ class _FxViewState extends State<FxView> {
     final presets = context.read<FxPresetsCubit>();
     // Read before the page opened (openFx waits for it).
     final catalogue =
-        context.read<FxCatalogueCubit>().state ?? FxCatalogue.empty;
+        context.read<FxCatalogueCubit>().state.catalogue ?? FxCatalogue.empty;
     selection.weighAdditions(
       address,
       entries,
