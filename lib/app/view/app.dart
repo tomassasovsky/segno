@@ -10,7 +10,7 @@ import 'package:cpu_load_repository/cpu_load_repository.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:fx_catalogue/fx_catalogue.dart';
+import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
@@ -642,6 +642,7 @@ class _AppState extends State<App> {
           BlocProvider(
             create: (context) => FxCatalogueCubit(
               repository: context.read<FxCatalogueRepository>(),
+              log: AppLog.sink,
             ),
           ),
           BlocProvider(

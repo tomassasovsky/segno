@@ -1,6 +1,6 @@
 import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
-import 'package:fx_catalogue/fx_catalogue.dart';
+import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/library/application/eds_setup.dart';
 import 'package:segno/session/new_loop_template.dart';

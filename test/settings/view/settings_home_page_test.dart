@@ -19,6 +19,7 @@ import 'package:segno/settings/settings.dart';
 import 'package:segno/theme/theme.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/test_log.dart';
 import 'destination_harness.dart';
 
 class _MockPowerCubit extends MockCubit<PowerState> implements PowerCubit;
@@ -79,7 +80,8 @@ void main() {
     );
     // The catalogue the Effects route waits for.
     final withCatalogue = BlocProvider(
-      create: (_) => FxCatalogueCubit(repository: TestFxCatalogue()),
+      create: (_) =>
+          FxCatalogueCubit(repository: TestFxCatalogue(), log: silentLog),
       child: app,
     );
     await tester.pumpWidget(wrap?.call(withCatalogue) ?? withCatalogue);

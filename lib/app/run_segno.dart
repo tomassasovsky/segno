@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:ui' show IsolateNameServer;
 
 import 'package:backing_repository/backing_repository.dart';
 import 'package:backing_repository/system.dart';
@@ -15,7 +16,7 @@ import 'package:cpu_load_repository/cpu_load_repository.dart';
 import 'package:cpu_load_repository/system.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/widgets.dart';
-import 'package:fx_catalogue/fx_catalogue.dart';
+import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:looper_repository/system.dart';
@@ -30,7 +31,6 @@ import 'package:readout_repository/system.dart';
 import 'package:segno/app/audio_bootstrap.dart';
 import 'package:segno/app/font_licenses.dart';
 import 'package:segno/app/fx_catalogue_bundle.dart';
-import 'package:segno/app/isolate_name_server_directory.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/app/monitor_migration.dart';
 import 'package:segno/app/settings_mix_persistence.dart';
@@ -132,9 +132,11 @@ Future<void> runSegno(
   final audio = engine ?? NativeAudioEngine();
   // Effects on more than one core (#1515): on the console two workers run
   // the live inputs' chains on cores 1 and 2 beside the audio callback on
-  // core 3, and core 0 keeps the interrupts and the UI. Elsewhere the
-  // callback runs every chain.
-  if (appliance) audio.setFxWorkers(count: 2, cores: const [3, 1, 2]);
+  // core 3, and core 0 keeps the interrupts and the UI. Elsewhere, and on
+  // the mock flavor's engine, the callback runs every chain.
+  if (engine == null && appliance) {
+    audio.setFxWorkers(count: 2, cores: const [3, 1, 2]);
+  }
   // The engine's volume reading, for the Storage page and the console facts.
   final volumes = engineVolumeSpace(audio);
   // One guard table for the whole app (accepted behaviour 6.12): the
@@ -471,4 +473,22 @@ Future<RunningUpdateHelper> startHelper(
     exitCode: process.exitCode,
     kill: process.kill,
   );
+}
+
+/// [PortDirectory] over `dart:ui`'s [IsolateNameServer], which is one registry
+/// per Dart VM and therefore shared by every engine in the process.
+class IsolateNameServerDirectory implements PortDirectory {
+  /// Creates an [IsolateNameServerDirectory].
+  const new();
+
+  @override
+  SendPort? lookup(String name) => IsolateNameServer.lookupPortByName(name);
+
+  @override
+  void publish(String name, SendPort port) {
+    // Registering refuses a taken name, and a name outlives the isolate that
+    // took it, so a stale mapping has to be removed first.
+    IsolateNameServer.removePortNameMapping(name);
+    IsolateNameServer.registerPortWithName(port, name);
+  }
 }

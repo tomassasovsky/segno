@@ -377,6 +377,13 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  fx_catalogue_repository:
+    dependency: "direct main"
+    description:
+      path: "packages/fx_catalogue_repository"
+      relative: true
+    source: path
+    version: "0.1.0"
   glob:
     dependency: transitive
     description:

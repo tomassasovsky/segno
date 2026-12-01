@@ -1,5 +1,4 @@
-import 'package:fx_catalogue/src/fx_catalogue_loader.dart';
-import 'package:fx_catalogue/src/fx_preset.dart';
+import 'package:fx_catalogue/fx_catalogue.dart';
 
 /// The factory catalogue as the app reads it, over the [FxCatalogueSource]
 /// the composition root gives it.
@@ -11,7 +10,8 @@ class FxCatalogueRepository {
   Future<FxCatalogue>? _catalogue;
 
   /// The whole catalogue, read on the first call and kept for the life of
-  /// the process.
+  /// the process. A read that fails is kept too: every later call answers
+  /// the same error.
   ///
   /// Read lazily, not at startup: it is 6 MB of assets that only the Effects
   /// surfaces want, and a rig that never opens them should not pay for it on

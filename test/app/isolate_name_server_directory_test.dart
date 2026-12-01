@@ -1,7 +1,7 @@
 import 'dart:isolate';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:segno/app/isolate_name_server_directory.dart';
+import 'package:segno/app/run_segno.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
