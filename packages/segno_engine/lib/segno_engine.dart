@@ -160,6 +160,7 @@ export 'src/simulated_instruments.dart'
     show SimulatedInstruments, SimulatedVoice;
 export 'src/storage_io.dart'
     show
+        DartIoEntries,
         FileDigest,
         FileDigested,
         FileMissing,

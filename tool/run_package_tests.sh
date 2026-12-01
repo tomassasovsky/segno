@@ -19,12 +19,15 @@
 # never rounded up (a blind 100 blocks every later part) and never silently
 # lowered (raise-only). Notes on the floors that are below 100:
 #   touch_calibration_client: the factory's return of the real helper, which
-#     only the appliance has installed.
+#     only the appliance has installed; 97.1% on macOS, 100% in dart:3.14.0
+#     on Linux.
 #   brightness_client: the two factories, which pick the real client only on
-#     the appliance.
+#     the appliance; 82.8% on macOS and in dart:3.14.0 on Linux.
 #   spawn_process: its macOS branches and the libc failures a test cannot
-#     provoke; the tests force the EPIPE and ECHILD paths (#1457), so the
-#     figure is 89.3% on every run.
+#     provoke; the tests force the EPIPE and ECHILD paths (#1457). 88.1% on
+#     macOS; the dart:3.14.0 image runs it under amd64 emulation, where
+#     posix_spawn reports a missing program differently, so it gives no
+#     Linux figure.
 #   uart_client: moved out of pedal_repository, whose 96 counted it with the
 #     coverage:ignore comments honored. The Dart runner counts those lines
 #     (the device open, a failed read, a spawn failure), and no test can
@@ -61,8 +64,7 @@
 #   console_facts_client: the fake factory behind kFakeConsoleFacts, the
 #     fake's retired-pairings answer, and the FileSystemException catches of
 #     the size and capture walks; 92.5% on macOS and in dart:3.14.0 on Linux.
-#   local_storage_client: nothing on macOS (100%); 98 is the figure the
-#     package had when its job was added.
+#   local_storage_client: nothing on macOS (100%).
 #   midi_device_repository: MidiConnection.hasSelection and the testing
 #     FakeMidiCapture's defaults and its send-while-closed error; 98.3% on
 #     macOS.
@@ -90,24 +92,24 @@ cd "$(dirname "$0")/.."
 # package  runner  floor
 PACKAGES="
 cpu_load_repository   flutter 100
-session_repository    flutter 89
-looper_repository     flutter 95
+session_repository    flutter 98
+looper_repository     flutter 96
 performance_repository flutter 99
-controller_repository flutter 82
+controller_repository flutter 89
 controller_source         dart    100
 spawn_process         dart    88
 daw_export            dart    100
 usb_storage_client    dart    100
-touch_calibration_client dart 98
-backing_repository    flutter 95
+touch_calibration_client dart 99
+backing_repository    flutter 97
 storage_repository    flutter 100
 instrument_repository flutter 100
-pedal_repository      flutter 96
+pedal_repository      flutter 97
 uart_client           dart    91
-update_repository     flutter 97
+update_repository     flutter 98
 appliance_client      dart    100
 fx_catalogue          flutter 100
-brightness_client     dart    80
+brightness_client     dart    82
 console_facts_repository dart 100
 touch_calibration_repository dart 100
 operation_guards      flutter 100
@@ -121,11 +123,11 @@ readout_repository    flutter 99
 systemd_notify_client dart    100
 brightness_repository dart    100
 console_facts_client  dart    92
-local_storage_client  flutter 98
+local_storage_client  flutter 99
 midi_device_repository flutter 98
-routing_graph         flutter 97
-segno_engine          flutter 76
-settings_repository   flutter 86
+routing_graph         flutter 99
+segno_engine          flutter 78
+settings_repository   flutter 88
 wav_codec             dart    99
 wifi_client           dart    81
 wifi_repository       dart    100

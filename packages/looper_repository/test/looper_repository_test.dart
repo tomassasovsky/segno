@@ -2271,10 +2271,7 @@ void main() {
     });
 
     test('telemetry defaults to nothing measured', () {
-      expect(CallbackWindowStats.empty.latePeriods, 0);
-      expect(CallbackWindowStats.empty.gapEvents, 0);
-      expect(CallbackWindowStats.empty.xrunTotal, 0);
-      expect(buildRepo().readCallbackTelemetry(), CallbackWindowStats.empty);
+      expect(buildRepo().readCallbackTelemetry(), const CallbackWindowStats());
     });
 
     test('reads the frames processed fresh from the engine', () {
