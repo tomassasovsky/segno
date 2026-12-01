@@ -14,6 +14,7 @@ import 'package:midi_device_repository/midi_device_repository.dart';
 import 'package:midi_device_repository/native.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
+import 'package:pedal_repository/system.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/audio_bootstrap.dart';
 import 'package:segno/app/boot_id.dart';

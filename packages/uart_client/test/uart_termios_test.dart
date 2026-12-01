@@ -6,9 +6,9 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
-import 'package:flutter_test/flutter_test.dart';
-import 'package:pedal_repository/src/uart_pedal_io.dart';
-import 'package:pedal_repository/src/uart_termios.dart';
+import 'package:test/test.dart';
+import 'package:uart_client/src/uart_pedal_io.dart';
+import 'package:uart_client/src/uart_termios.dart';
 
 /// Drives [configureRawUart] on pseudo-terminals, which keep every termios
 /// setting a serial driver would, and compares the result with what `stty`
