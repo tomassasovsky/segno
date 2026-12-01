@@ -27,7 +27,8 @@ import 'package:segno/looper/cubit/fx_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/pedal/console_ctrl_source.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show EngineResult, FxOwner, FxRecipe, NativeStorageIo, PumpedNativeEngine;
+    show FxOwner, FxRecipe, NativeStorageIo, PumpedNativeEngine;
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
@@ -74,7 +75,7 @@ double _pitchSemitones(LooperRepository looper) {
 class _RefusingEngine extends PumpedNativeEngine {
   int taps = 0;
   @override
-  EngineResult tapTempo() {
+  le.EngineResult tapTempo() {
     taps++;
     return super.tapTempo();
   }
@@ -83,7 +84,7 @@ class _RefusingEngine extends PumpedNativeEngine {
   int refused = 0;
 
   @override
-  EngineResult setFxRecipe({
+  le.EngineResult setFxRecipe({
     required FxOwner owner,
     required FxRecipe recipe,
     required int revision,
@@ -92,7 +93,7 @@ class _RefusingEngine extends PumpedNativeEngine {
   }) {
     if (refuseRecipes) {
       refused++;
-      return EngineResult.notReady;
+      return le.EngineResult.notReady;
     }
     return super.setFxRecipe(
       owner: owner,

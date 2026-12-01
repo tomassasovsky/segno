@@ -1,9 +1,10 @@
 import 'dart:convert';
 
+import 'package:backing_repository/backing_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:segno/backing/model/backing_mix.dart';
 import 'package:segno/looper/model/owned_setting.dart';
-import 'package:segno_engine/segno_engine.dart' show BackingEnd;
+import 'package:segno_engine/segno_engine.dart' as le;
 
 import '../../helpers/backing_fixture.dart';
 
@@ -33,7 +34,7 @@ void main() {
       expect(engine.level, 0.5);
       expect(engine.pan, -0.25);
       expect(engine.outputMask, 0xC);
-      expect(engine.endMode, BackingEnd.repeat);
+      expect(engine.endMode, le.BackingEnd.repeat);
       expect(engine.clickPan, 0.75);
       expect(jsonDecode(f.settingsStore.values['backing.mix']! as String), {
         'level': 0.5,
@@ -123,7 +124,7 @@ void main() {
       );
       expect(f.settings.mix, mix);
       expect(f.settings.clickPan, -1);
-      expect(f.engine.backingState().endMode, BackingEnd.next);
+      expect(f.engine.backingState().endMode, le.BackingEnd.next);
       expect(f.engine.backingState().clickPan, -1);
     });
 

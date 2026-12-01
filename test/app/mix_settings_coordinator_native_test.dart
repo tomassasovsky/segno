@@ -7,8 +7,8 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
-import 'package:segno_engine/segno_engine.dart'
-    show EngineResult, PumpedNativeEngine;
+import 'package:segno_engine/segno_engine.dart' show PumpedNativeEngine;
+import 'package:segno_engine/segno_engine.dart' as le;
 
 class _Persistence implements MixSettingsPersistence {
   String? value;
@@ -120,9 +120,9 @@ void main() {
         ..pump(frames: 0);
       expect(
         engine.importTrack(0, Float32List.fromList(List.filled(64, .25))),
-        EngineResult.ok,
+        le.EngineResult.ok,
       );
-      expect(engine.commitSession(64, loopBeats: 0), EngineResult.ok);
+      expect(engine.commitSession(64, loopBeats: 0), le.EngineResult.ok);
       engine
         ..pump(frames: 0)
         ..play()

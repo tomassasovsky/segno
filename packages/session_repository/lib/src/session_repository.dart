@@ -4,9 +4,29 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:audio_values/audio_values.dart';
 import 'package:meta/meta.dart';
 import 'package:operation_guards/operation_guards.dart';
-import 'package:segno_engine/segno_engine.dart';
+import 'package:segno_engine/segno_engine.dart'
+    hide
+        AuditionStart,
+        AuditionState,
+        BackingEnd,
+        ClickMode,
+        EngineResult,
+        GridDivision,
+        HistoryEntry,
+        HistoryKind,
+        LooperMode,
+        PitchMode,
+        RecordTiming,
+        TempoSource,
+        TrackHistory,
+        TrackState,
+        kAuditionMaxSeconds;
+import 'package:segno_engine/segno_engine.dart' as engine show TrackState;
+import 'package:session_repository/src/engine_contract.dart';
+import 'package:session_repository/src/models/audition_state.dart';
 import 'package:session_repository/src/models/session.dart';
 import 'package:session_repository/src/models/session_mixdown.dart';
 import 'package:session_repository/src/models/session_preview.dart';
@@ -814,16 +834,19 @@ class SessionRepository {
     if (!File(mixdown).existsSync()) {
       return const AuditionStart(result: EngineResult.invalid);
     }
-    return await _engine.auditionStartFile(mixdown, stillWanted: stillWanted);
+    return (await _engine.auditionStartFile(
+      mixdown,
+      stillWanted: stillWanted,
+    )).toRepo;
   }
 
   /// Silences the Library's preview at the next block.
-  EngineResult stopAudition() => _engine.auditionStop();
+  EngineResult stopAudition() => _engine.auditionStop().toRepo;
 
   /// The preview as the engine last reported it; a length of 0 means none
   /// plays (it ended, was stopped, or a device reopen or a performance arm
   /// ended it).
-  AuditionState auditionState() => _engine.auditionState();
+  AuditionState auditionState() => _engine.auditionState().toRepo;
 
   /// [buckets] absolute peaks over [track]'s lane-0 live layer in the saved
   /// session [id], streamed off the UI isolate through the app's one decoder,
@@ -1897,17 +1920,17 @@ class SessionRepository {
     final tracks = <SessionTrack>[];
     for (var i = 0; i < snapshot.tracks.length; i++) {
       final track = snapshot.tracks[i];
-      if (track.state == TrackState.empty) continue;
+      if (track.state == engine.TrackState.empty) continue;
       // A take in progress is content the next save may hold, so a
       // capturing track reads as changed. Playing and stopped are transport,
       // which a save does not write: a rig that was only played is
       // unchanged.
       final capturing =
-          track.state == TrackState.recording ||
-          track.state == TrackState.overdubbing;
+          track.state == engine.TrackState.recording ||
+          track.state == engine.TrackState.overdubbing;
       final content =
           'rev${_engine.trackAudioRev(i)}${capturing ? ':capturing' : ''}';
-      final history = _engine.exportHistory(i);
+      final history = _engine.exportHistory(i).toRepo;
       tracks.add(
         SessionTrack(
           channel: i,
@@ -2289,8 +2312,8 @@ class SessionRepository {
       final track = snapshot.tracks[i];
       // Only export settled tracks: a recording/overdubbing track's buffer is
       // being written by the audio thread, so exporting it would race.
-      if (track.state != TrackState.playing &&
-          track.state != TrackState.stopped) {
+      if (track.state != engine.TrackState.playing &&
+          track.state != engine.TrackState.stopped) {
         continue;
       }
       if (track.lengthFrames <= 0) continue;
@@ -2298,7 +2321,7 @@ class SessionRepository {
       _checkLength('track $i length', track.lengthFrames, cap);
       // The kinds name the images (#1164): a redo-side Peel marker holds
       // none, so the image count is not simply undo + 1 + redo.
-      final history = _engine.exportHistory(i);
+      final history = _engine.exportHistory(i).toRepo;
       final undoCount = history.undoCount;
       final total = history.imageCount;
       final lanes = <SessionLane>[];
@@ -2475,7 +2498,7 @@ class SessionRepository {
       // Stopped saves retain the app's intended settings instead.
       tempoBpm: snapshot.isRunning ? snapshot.tempoBpm : settings.tempoBpm,
       tempoSource: snapshot.isRunning
-          ? snapshot.tempoSource
+          ? snapshot.tempoSource.toRepo
           : settings.tempoSource,
       tsNum: snapshot.isRunning ? snapshot.tsNum : settings.tsNum,
       tsDen: snapshot.isRunning ? snapshot.tsDen : settings.tsDen,
@@ -2523,7 +2546,7 @@ class SessionRepository {
       autoRecord: settings.autoRecord,
       defaultMultiple: settings.defaultMultiple,
       looperMode: snapshot.isRunning
-          ? snapshot.looperMode
+          ? snapshot.looperMode.toRepo
           : settings.looperMode,
       primaryTrack: snapshot.isRunning
           ? snapshot.primaryTrack

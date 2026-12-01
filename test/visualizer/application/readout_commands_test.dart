@@ -11,9 +11,6 @@ import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/visualizer/application/readout_commands.dart';
 import 'package:segno/visualizer/readout_command.dart';
 
-import 'package:segno_engine/segno_engine.dart'
-    show EngineResult, RecordTiming, TempoFollowState, TempoSource;
-
 class _Looper extends Mock implements LooperRepository;
 
 class _Tempo extends Mock implements TempoSettings;

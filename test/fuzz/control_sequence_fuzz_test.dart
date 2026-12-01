@@ -23,9 +23,13 @@ import 'package:segno_engine/segno_engine.dart'
     hide
         BuiltInEffect,
         EngineConfig,
+        EngineResult,
         PluginEffect,
+        RecordStartEditKind,
+        RecordTiming,
         TrackEffect,
-        TrackEffectType;
+        TrackEffectType,
+        TrackState;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/fake_click_mode_control.dart';

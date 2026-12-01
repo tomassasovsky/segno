@@ -21,7 +21,8 @@ import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/looper/model/owned_setting.dart';
 import 'package:segno/pedal/console_ctrl_source.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show EngineResult, NativeStorageIo, PumpedNativeEngine;
+    show NativeStorageIo, PumpedNativeEngine;
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
@@ -32,9 +33,11 @@ class _Engine extends PumpedNativeEngine {
   bool refuseClick = false;
   int clickWrites = 0;
   @override
-  EngineResult setClickVolume(double volume) {
+  le.EngineResult setClickVolume(double volume) {
     clickWrites++;
-    return refuseClick ? EngineResult.notReady : super.setClickVolume(volume);
+    return refuseClick
+        ? le.EngineResult.notReady
+        : super.setClickVolume(volume);
   }
 }
 

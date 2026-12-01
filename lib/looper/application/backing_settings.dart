@@ -4,7 +4,6 @@ import 'package:segno/backing/model/backing_mix.dart';
 import 'package:segno/looper/application/settings_families.dart';
 import 'package:segno/looper/application/settings_owner.dart';
 import 'package:segno/looper/model/owned_setting.dart';
-import 'package:segno_engine/segno_engine.dart' show BackingEnd;
 import 'package:settings_repository/settings_repository.dart';
 
 /// The backing mix (level, pan, outputs, End) and the click pan as #1159

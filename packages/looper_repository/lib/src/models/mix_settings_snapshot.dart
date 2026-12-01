@@ -1,8 +1,8 @@
 import 'package:equatable/equatable.dart';
 import 'package:looper_repository/src/models/input_setup.dart';
+import 'package:looper_repository/src/models/looper_values.dart';
 import 'package:looper_repository/src/models/output_setup.dart';
 import 'package:looper_repository/src/models/session_rig.dart';
-import 'package:segno_engine/segno_engine.dart' show kMaxChannels, kMaxLanes;
 
 /// Detached live controls. Recorded source images are deliberately separate.
 class MixSettingsSnapshot extends Equatable {

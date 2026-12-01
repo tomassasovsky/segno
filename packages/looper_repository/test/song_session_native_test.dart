@@ -6,8 +6,8 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
-import 'package:segno_engine/segno_engine.dart'
-    show EngineResult, LooperMode, PumpedNativeEngine, TempoSource, TrackState;
+import 'package:segno_engine/segno_engine.dart' show PumpedNativeEngine;
+import 'package:segno_engine/segno_engine.dart' as le;
 
 /// A saved Free or Song session opens on the actual native engine (SEG-108):
 /// each track keeps its own length, and no shared loop is established.
@@ -113,9 +113,9 @@ void main() {
 
     final snapshot = engine.snapshot();
     expect(snapshot.masterLengthFrames, 0);
-    expect(snapshot.tracks[0].state, TrackState.stopped);
+    expect(snapshot.tracks[0].state, le.TrackState.stopped);
     expect(snapshot.tracks[0].lengthFrames, 453);
-    expect(snapshot.tracks[1].state, TrackState.stopped);
+    expect(snapshot.tracks[1].state, le.TrackState.stopped);
     expect(snapshot.tracks[1].lengthFrames, 435);
     expect(snapshot.tempoBpm, closeTo(137.93, 1e-3));
   });
@@ -127,21 +127,21 @@ void main() {
 
       final snapshot = engine.snapshot();
       expect(snapshot.masterLengthFrames, 0);
-      expect(snapshot.tracks[0].state, TrackState.stopped);
+      expect(snapshot.tracks[0].state, le.TrackState.stopped);
       expect(snapshot.tracks[0].lengthFrames, 144);
-      expect(snapshot.tracks[1].state, TrackState.stopped);
+      expect(snapshot.tracks[1].state, le.TrackState.stopped);
       expect(snapshot.tracks[1].lengthFrames, 313);
       expect(engine.exportTrackLane(1, 1), take(313, .75));
       expect(repository.sessionTransport.looperMode, mode);
 
       // The opened take plays on its own clock: it laps at its own length.
-      expect(engine.play(), EngineResult.ok);
+      expect(engine.play(), le.EngineResult.ok);
       engine
         ..pump(frames: 0)
         ..pump(frames: 200);
       final playing = engine.snapshot();
       expect(playing.masterLengthFrames, 0);
-      expect(playing.tracks[0].state, TrackState.playing);
+      expect(playing.tracks[0].state, le.TrackState.playing);
       // The 200th frame played sits at index 199 of the take, once lapped.
       expect(playing.tracks[0].positionFrames, 199 - 144);
     });

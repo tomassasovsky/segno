@@ -14,19 +14,23 @@ import 'package:segno_engine/segno_engine.dart'
     hide
         AudioDevice,
         BuiltInEffect,
+        ClickMode,
         EngineConfig,
+        EngineResult,
+        GridDivision,
         LatencyState,
         LoopbackInfo,
         LoopbackKind,
+        LooperMode,
+        PitchMode,
         PluginEffect,
         PluginRef,
+        RecordTiming,
         TrackEffect,
         TrackEffectType,
         decodeTrackEffects,
         encodeTrackEffects;
-import 'package:segno_engine/segno_engine.dart'
-    as le
-    show AudioDevice, EngineConfig, LatencyState, LoopbackInfo, LoopbackKind;
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
@@ -45,12 +49,12 @@ const _emptyTrackSlots = <TrackSnapshot>[
 
 class _MuteBootEngine extends FakeAudioEngine {
   @override
-  EngineResult setLaneMute({
+  le.EngineResult setLaneMute({
     required bool muted,
     int channel = 0,
     int lane = 0,
   }) => muted
-      ? EngineResult.invalid
+      ? le.EngineResult.invalid
       : super.setLaneMute(muted: muted, channel: channel, lane: lane);
 }
 
@@ -60,17 +64,17 @@ class _DecayBootEngine extends FakeAudioEngine {
   bool refuseDefault = false;
 
   @override
-  EngineResult setOverdubFeedback(double feedback) {
+  le.EngineResult setOverdubFeedback(double feedback) {
     defaultFeedback = feedback;
-    return refuseDefault ? EngineResult.invalid : EngineResult.ok;
+    return refuseDefault ? le.EngineResult.invalid : le.EngineResult.ok;
   }
 
   @override
-  EngineResult setTrackOverdubFeedback({
+  le.EngineResult setTrackOverdubFeedback({
     required int channel,
     required double? feedback,
   }) => channel == refuseTrack
-      ? EngineResult.invalid
+      ? le.EngineResult.invalid
       : super.setTrackOverdubFeedback(channel: channel, feedback: feedback);
 }
 
@@ -147,22 +151,22 @@ class _ClickModeBootEngine extends FakeAudioEngine {
   bool refuseMode = false;
 
   @override
-  EngineResult setClickMode(ClickMode mode) =>
-      refuseMode ? EngineResult.invalid : super.setClickMode(mode);
+  le.EngineResult setClickMode(le.ClickMode mode) =>
+      refuseMode ? le.EngineResult.invalid : super.setClickMode(mode);
 }
 
 /// Consumes every Record timing command without applying it: the receipt
 /// arrives and the vector does not match.
 class _TimingDropEngine extends FakeAudioEngine {
   @override
-  EngineResult setRecordTimingSettings({
-    required RecordTiming defaultTiming,
-    required GridDivision rememberedDivision,
-    required Map<int, RecordTiming> trackOverrides,
+  le.EngineResult setRecordTimingSettings({
+    required le.RecordTiming defaultTiming,
+    required le.GridDivision rememberedDivision,
+    required Map<int, le.RecordTiming> trackOverrides,
     required int editMask,
   }) {
     recordTimingRevision = (recordTimingRevision + 2) & 0xffffffff;
-    return EngineResult.ok;
+    return le.EngineResult.ok;
   }
 }
 
@@ -173,9 +177,12 @@ class _OnceBootEngine extends FakeAudioEngine {
   bool dropOnce = false;
 
   @override
-  EngineResult setOneShotMask({required int channels, required bool oneShot}) {
-    if (refuseOnce) return EngineResult.invalid;
-    if (dropOnce) return EngineResult.ok;
+  le.EngineResult setOneShotMask({
+    required int channels,
+    required bool oneShot,
+  }) {
+    if (refuseOnce) return le.EngineResult.invalid;
+    if (dropOnce) return le.EngineResult.ok;
     return super.setOneShotMask(channels: channels, oneShot: oneShot);
   }
 }
@@ -348,8 +355,8 @@ void main() {
             }
             engine
               ..recordStartResult = refused
-                  ? EngineResult.invalid
-                  : EngineResult.ok
+                  ? le.EngineResult.invalid
+                  : le.EngineResult.ok
               ..publishRecordStartCommands = false;
             store.values['tempo.count_in_bars'] = 4;
             store.values['looper.auto_record'] = false;
@@ -475,7 +482,7 @@ void main() {
             expect(engine.startCalls, 1);
             expect(engine.stopCalls, 0);
             expect(store.values['tempo.click_mode'], malformed);
-            expect(engine.clickModeRequests, [ClickMode.off]);
+            expect(engine.clickModeRequests, [le.ClickMode.off]);
             expect(repository.sessionTransport.clickMode, ClickMode.off);
           },
         );
@@ -495,7 +502,7 @@ void main() {
         expect(engine.clickModeRequests, isEmpty);
         delayed.release.complete();
         expect((await starting).started, isTrue);
-        expect(engine.snapshot().clickMode, ClickMode.off);
+        expect(engine.snapshot().clickMode, le.ClickMode.off);
       });
 
       test('a refused Hear click replay admission blocks startup', () async {
@@ -616,7 +623,7 @@ void main() {
             7: RecordTiming.eighth,
           });
           expect(engine.snapshot().quantize, isFalse);
-          expect(engine.snapshot().quantizeDiv, GridDivision.quarter);
+          expect(engine.snapshot().quantizeDiv, le.GridDivision.quarter);
         });
       }
 
@@ -1015,9 +1022,9 @@ void main() {
               ),
             ]
             ..startResults = [
-              EngineResult.device,
-              EngineResult.device,
-              EngineResult.ok,
+              le.EngineResult.device,
+              le.EngineResult.device,
+              le.EngineResult.ok,
             ];
 
           final result = await tryAutoStartEngine(
@@ -1055,7 +1062,7 @@ void main() {
               isInput: true,
             ),
           ]
-          ..startResults = [EngineResult.device, EngineResult.ok];
+          ..startResults = [le.EngineResult.device, le.EngineResult.ok];
 
         final result = await tryAutoStartEngine(
           mixSettings: testMixSettings(repository, settings: settings),
@@ -1080,7 +1087,7 @@ void main() {
       test('macOS/Linux retries the system default at its own rate and '
           'period when it refuses 48 kHz / 32 (#1529)', () async {
         debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
-        engine.startResults = [EngineResult.device, EngineResult.ok];
+        engine.startResults = [le.EngineResult.device, le.EngineResult.ok];
 
         final result = await tryAutoStartEngine(
           mixSettings: testMixSettings(repository, settings: settings),
@@ -1095,7 +1102,7 @@ void main() {
 
       test('macOS/Linux lands stopped when the default open fails', () async {
         debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
-        engine.startResult = EngineResult.device;
+        engine.startResult = le.EngineResult.device;
 
         final result = await tryAutoStartEngine(
           mixSettings: testMixSettings(repository, settings: settings),
@@ -1164,7 +1171,7 @@ void main() {
               isInput: true,
             ),
           ]
-          ..startResults = [EngineResult.device, EngineResult.ok];
+          ..startResults = [le.EngineResult.device, le.EngineResult.ok];
         await settings.saveAudioConfig(
           const StoredAudioConfig(sampleRate: 48000, bufferFrames: 128),
         );
@@ -1389,7 +1396,7 @@ void main() {
       expect(repository.sessionTransport.looperMode, LooperMode.free);
       expect(repository.sessionTransport.defaultLengthPresetBars, 4);
       expect(repository.trackLengthPresetOverrides, {0: 0, 7: 8});
-      expect(engine.lastModeWithPresets?.$1, LooperMode.free);
+      expect(engine.lastModeWithPresets?.$1, le.LooperMode.free);
       expect(engine.lastModeWithPresets?.$2, [0, 4, 4, 4, 4, 4, 4, 8]);
     });
 
@@ -1429,7 +1436,7 @@ void main() {
       expect(repository.state.tracks[0].lengthPresetOverride, 0);
       expect(engine.trackLengthPreset[1], 4);
       expect(engine.trackLengthPreset[0], 4);
-      expect(engine.lastModeWithPresets?.$1, LooperMode.multi);
+      expect(engine.lastModeWithPresets?.$1, le.LooperMode.multi);
       expect(engine.lastModeWithPresets?.$2, [4, 4, 4, 4, 4, 4, 4, 4]);
       repository.setLooperMode(LooperMode.song);
       expect((await repository.settleLengthSettings()).isOk, isTrue);
@@ -1445,7 +1452,7 @@ void main() {
         );
         await settings.saveDefaultLengthPreset(4);
         engine
-          ..modeWithPresetsResult = EngineResult.invalid
+          ..modeWithPresetsResult = le.EngineResult.invalid
           ..nextSnapshot = const EngineSnapshot(
             isRunning: true,
             sampleRate: 48000,
@@ -2058,7 +2065,7 @@ void main() {
     );
 
     test('returns false when the engine fails to start', () async {
-      engine.startResult = EngineResult.device;
+      engine.startResult = le.EngineResult.device;
       await settings.saveAudioConfig(
         const StoredAudioConfig(sampleRate: 48000, bufferFrames: 128),
       );
@@ -2074,7 +2081,7 @@ void main() {
     });
 
     test('arms recovery when a pinned device fails to start', () async {
-      engine.startResult = EngineResult.device;
+      engine.startResult = le.EngineResult.device;
       await settings.saveAudioConfig(
         const StoredAudioConfig(
           sampleRate: 48000,

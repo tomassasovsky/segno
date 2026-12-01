@@ -7,13 +7,10 @@ import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/control/binding/control_value_resolver.dart';
 import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show
-        EngineMixSettings,
-        EngineResult,
-        EngineSnapshot,
-        TrackSnapshot,
-        TrackState;
-import 'package:segno_engine/segno_engine.dart' as engine show LatencyState;
+    show EngineMixSettings, EngineSnapshot, TrackSnapshot;
+import 'package:segno_engine/segno_engine.dart'
+    as engine
+    show EngineResult, LatencyState, TrackState;
 
 import '../../packages/looper_repository/test/helpers/fake_audio_engine.dart';
 
@@ -65,7 +62,7 @@ EngineSnapshot _rig({int trackCount = 8}) => EngineSnapshot(
   tracks: [
     for (var channel = 0; channel < trackCount; channel++)
       const TrackSnapshot(
-        state: TrackState.empty,
+        state: engine.TrackState.empty,
         volume: 1,
         muted: false,
         lengthFrames: 0,
@@ -82,7 +79,7 @@ class _LifecycleAudio extends FakeAudioEngine {
   void Function()? afterMix;
 
   @override
-  EngineResult setMix(EngineMixSettings value) {
+  engine.EngineResult setMix(EngineMixSettings value) {
     final result = super.setMix(value);
     final action = afterMix;
     afterMix = null;
@@ -675,7 +672,7 @@ void main() {
   );
 
   test('output native refusal restores prior durable checkpoint', () async {
-    audio.mixResult = EngineResult.notReady;
+    audio.mixResult = engine.EngineResult.notReady;
     final result = await coordinator.setOutputMono(bus: 0, mono: true);
     expect(result.status, MixSettingsStatus.rejected);
     expect(repository.outputSetup, const OutputSetup());
@@ -687,7 +684,7 @@ void main() {
     'output native refusal restores a genuinely absent checkpoint',
     () async {
       persistence.durable = null;
-      audio.mixResult = EngineResult.notReady;
+      audio.mixResult = engine.EngineResult.notReady;
       final result = await coordinator.setOutputMute(bus: 0, muted: true);
       expect(result.status, MixSettingsStatus.rejected);
       expect(repository.outputSetup, const OutputSetup());
@@ -797,7 +794,7 @@ void main() {
 
   test('failed output rollback stops audio until recovery succeeds', () async {
     persistence.refuseRestore = true;
-    audio.mixResult = EngineResult.notReady;
+    audio.mixResult = engine.EngineResult.notReady;
     final result = await coordinator.setOutputBalance(bus: 0, balance: .7);
     expect(result.status, MixSettingsStatus.recoveryRequired);
     expect(repository.outputSetup, const OutputSetup());
@@ -806,7 +803,7 @@ void main() {
     persistence.refuseRestore = false;
     expect((await coordinator.recover()).isOk, isTrue);
     expect(persistence.durable, 'exact prior durable value');
-    audio.mixResult = EngineResult.ok;
+    audio.mixResult = engine.EngineResult.ok;
     expect(repository.startEngine(const EngineConfig()), EngineResult.ok);
   });
 
@@ -872,7 +869,7 @@ void main() {
   test(
     'native admission refusal restores the exact previous durable value',
     () async {
-      audio.mixResult = EngineResult.notReady;
+      audio.mixResult = engine.EngineResult.notReady;
       final result = await coordinator.setInputPan(input: 0, pan: .8);
       expect(result.status, MixSettingsStatus.rejected);
       expect(persistence.restores, 1);
@@ -903,7 +900,7 @@ void main() {
 
   test('rollback failure reports recovery and stops audio', () async {
     persistence.refuseRestore = true;
-    audio.mixResult = EngineResult.notReady;
+    audio.mixResult = engine.EngineResult.notReady;
     final errors = <MixSettingsOutcome>[];
     final watch = coordinator.failures.listen(errors.add);
     addTearDown(watch.cancel);
@@ -1126,7 +1123,7 @@ void main() {
           persistence.throwAfterWrite = true;
         }
         if (refusal == 'native admission') {
-          audio.mixResult = EngineResult.notReady;
+          audio.mixResult = engine.EngineResult.notReady;
         }
         if (refusal == 'callback') {
           audio

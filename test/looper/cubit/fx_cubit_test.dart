@@ -8,7 +8,6 @@ import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/looper/cubit/fx_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/fx_library_choice.dart';
-import 'package:segno_engine/segno_engine.dart' show EngineResult;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';

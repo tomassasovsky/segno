@@ -6,8 +6,9 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
-import 'package:segno_engine/segno_engine.dart'
-    show EngineResult, FadeImage, PumpedNativeEngine, TrackState;
+import 'package:looper_repository/src/engine_contract.dart';
+import 'package:segno_engine/segno_engine.dart' as le;
+import 'package:segno_engine/segno_engine.dart' show PumpedNativeEngine;
 
 import 'helpers/output_peak.dart';
 
@@ -33,10 +34,10 @@ void main() {
     engine.pump(frames: 0);
     expect(
       engine.importTrack(0, Float32List.fromList(List.filled(128, .5))),
-      EngineResult.ok,
+      le.EngineResult.ok,
     );
-    expect(engine.commitSession(128, loopBeats: 0), EngineResult.ok);
-    expect(engine.play(), EngineResult.ok);
+    expect(engine.commitSession(128, loopBeats: 0), le.EngineResult.ok);
+    expect(engine.play(), le.EngineResult.ok);
     engine.pump(frames: 0);
   });
   tearDown(() async {
@@ -56,12 +57,12 @@ void main() {
             channel,
             Float32List.fromList(List.filled(128, .5)),
           ),
-          EngineResult.ok,
+          le.EngineResult.ok,
         );
       }
-      expect(engine.commitSession(128, loopBeats: 0), EngineResult.ok);
-      expect(engine.play(), EngineResult.ok);
-      expect(engine.play(channel: 2), EngineResult.ok);
+      expect(engine.commitSession(128, loopBeats: 0), le.EngineResult.ok);
+      expect(engine.play(), le.EngineResult.ok);
+      expect(engine.play(channel: 2), le.EngineResult.ok);
       engine.pump(frames: 0);
       for (final entry in {0: .25, 1: .6, 2: .5}.entries) {
         final identity = engine.snapshot().tracks[entry.key].fade;
@@ -82,7 +83,7 @@ void main() {
         repository.setLaneMute(muted: true, channel: 1, lane: 0),
         EngineResult.ok,
       );
-      expect(engine.record(channel: 2), EngineResult.ok);
+      expect(engine.record(channel: 2), le.EngineResult.ok);
       engine.pump(frames: 64);
       expect(repository.clearAll([0, 1, 2, 3]), EngineResult.ok);
       engine.pump(frames: 0);
@@ -91,10 +92,10 @@ void main() {
       ticks.add(null); // existing poll admits the waiting grouped audio Undo
       final peak = pumpOutputPeak(engine, frames: 1);
       final tracks = engine.snapshot().tracks;
-      expect(tracks[0].state, TrackState.playing);
-      expect(tracks[1].state, TrackState.stopped);
-      expect(tracks[2].state, TrackState.stopped);
-      expect(tracks[3].state, TrackState.empty);
+      expect(tracks[0].state, le.TrackState.playing);
+      expect(tracks[1].state, le.TrackState.stopped);
+      expect(tracks[2].state, le.TrackState.stopped);
+      expect(tracks[3].state, le.TrackState.empty);
       for (final entry in {0: .25, 1: .6, 2: .5}.entries) {
         final image = tracks[entry.key].fade;
         expect(image.amount, closeTo(entry.value, 1e-6));
@@ -154,7 +155,7 @@ void main() {
       expect(image.amount, 1);
       expect(image.target, 1);
       expect(image.fullTravelSeconds, 2);
-      expect(repository.state.tracks[0].fade, image);
+      expect(repository.state.tracks[0].fade, image.toRepo);
       final installed = repository.installFade(
         channel: 0,
         image: FadeImage(

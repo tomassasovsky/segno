@@ -13,6 +13,8 @@ environment:
   flutter: ^3.50.0
 
 dependencies:
+  audio_values:
+    path: ../audio_values
   flutter:
     sdk: flutter
   meta: ^1.16.0

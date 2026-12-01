@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:segno_engine/segno_engine.dart' show EngineResult;
+import 'package:audio_values/audio_values.dart';
 
 /// How the engine answered one admitted settings command.
 enum ReceiptVerdict {

@@ -18,12 +18,8 @@ import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/pedal/console_ctrl_source.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show
-        EngineResult,
-        NativeStorageIo,
-        RequestAdmission,
-        TrackSnapshot,
-        TrackState;
+    show NativeStorageIo, RequestAdmission, TrackSnapshot;
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
@@ -40,12 +36,12 @@ class _Engine extends FakeAudioEngine {
   final pendingTracks = <int>{};
   final toggles = <int>[];
   final records = <int>[];
-  final _results = <int, EngineResult>{};
+  final _results = <int, le.EngineResult>{};
   var _request = 0;
   bool refuse = false;
 
   /// What the callback's receipt reports for an admitted toggle.
-  EngineResult receipt = EngineResult.ok;
+  le.EngineResult receipt = le.EngineResult.ok;
 
   /// While set, no receipt is published yet: the toggle stays pending.
   bool holdReceipts = false;
@@ -56,8 +52,8 @@ class _Engine extends FakeAudioEngine {
         if (recorded.contains(channel))
           TrackSnapshot(
             state: overdubbing.contains(channel)
-                ? TrackState.overdubbing
-                : TrackState.playing,
+                ? le.TrackState.overdubbing
+                : le.TrackState.playing,
             pending: pendingTracks.contains(channel),
             volume: 1,
             muted: false,
@@ -74,25 +70,25 @@ class _Engine extends FakeAudioEngine {
 
   @override
   RequestAdmission toggleReverse({required int channel}) {
-    if (refuse) return (result: EngineResult.invalid, request: 0);
+    if (refuse) return (result: le.EngineResult.invalid, request: 0);
     toggles.add(channel);
     if (!reversedTracks.remove(channel)) reversedTracks.add(channel);
     publish();
     final request = ++_request;
     _results[request] = receipt;
-    return (result: EngineResult.ok, request: request);
+    return (result: le.EngineResult.ok, request: request);
   }
 
   @override
-  EngineResult? readRequestResult(int request) => holdReceipts
+  le.EngineResult? readRequestResult(int request) => holdReceipts
       ? null
       : _results.remove(request) ?? super.readRequestResult(request);
 
   /// A punch-in on a reversed track is refused, as the engine refuses it.
   @override
-  EngineResult record({int channel = 0}) {
+  le.EngineResult record({int channel = 0}) {
     records.add(channel);
-    if (reversedTracks.contains(channel)) return EngineResult.reversed;
+    if (reversedTracks.contains(channel)) return le.EngineResult.reversed;
     return super.record(channel: channel);
   }
 }
@@ -631,7 +627,7 @@ void main() {
         );
         rig.control.setMode(InteractionMode.custom);
         rig.engine
-          ..receipt = EngineResult.invalid
+          ..receipt = le.EngineResult.invalid
           ..holdReceipts = true;
         Future<void> stomp() async {
           rig.link.press(PedalButton.undo, down: true);

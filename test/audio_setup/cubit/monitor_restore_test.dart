@@ -7,7 +7,7 @@ import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/app/monitor_mute.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
-import 'package:segno_engine/segno_engine.dart' show EngineResult;
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
@@ -17,9 +17,12 @@ class _RestoreEngine extends FakeAudioEngine {
   int muteRequests = 0;
 
   @override
-  EngineResult setMonitorInputMute({required int input, required bool muted}) {
+  le.EngineResult setMonitorInputMute({
+    required int input,
+    required bool muted,
+  }) {
     muteRequests++;
-    if (refuseMute) return EngineResult.invalid;
+    if (refuseMute) return le.EngineResult.invalid;
     return super.setMonitorInputMute(input: input, muted: muted);
   }
 }

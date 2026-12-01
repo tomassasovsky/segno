@@ -4,8 +4,6 @@ import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
 import 'package:looper_repository/looper_repository.dart';
 
-import 'package:segno_engine/segno_engine.dart' show TrackState;
-
 part 'transport_clock_state.dart';
 
 /// The stage's wall-clock transport timer — the honest source behind the

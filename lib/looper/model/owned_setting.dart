@@ -1,4 +1,4 @@
-import 'package:segno_engine/segno_engine.dart' show EngineResult;
+import 'package:looper_repository/looper_repository.dart';
 
 /// The owned setting families, in the registry's fixed order.
 enum OwnedSetting {

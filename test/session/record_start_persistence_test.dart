@@ -19,7 +19,8 @@ import 'package:segno/looper/model/record_start.dart';
 import 'package:segno/session/application/session_settings_coordinator.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show EngineResult, NativeStorageIo, PumpedNativeEngine, TrackState;
+    show NativeStorageIo, PumpedNativeEngine;
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
@@ -162,7 +163,7 @@ void main() {
       engine.pump(frames: 256, input: .5);
       expect(looper.record(), EngineResult.ok);
       engine.pump();
-      expect(engine.snapshot().tracks.first.state, TrackState.playing);
+      expect(engine.snapshot().tracks.first.state, le.TrackState.playing);
     });
 
     tearDown(() async {
@@ -369,12 +370,12 @@ void main() {
         json[bad.field] = bad.value;
         await manifest.writeAsString(jsonEncode(json));
         final before = engine.snapshot().tracks.first;
-        expect(before.state, TrackState.playing);
+        expect(before.state, le.TrackState.playing);
         await session.open(await idOf('Bad'));
         expect(session.state.status, isNot(SessionStatus.success));
         // The live take is untouched: the decode refused the file.
         final after = engine.snapshot().tracks.first;
-        expect(after.state, TrackState.playing);
+        expect(after.state, le.TrackState.playing);
         expect(after.lengthFrames, before.lengthFrames);
       });
     }

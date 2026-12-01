@@ -51,6 +51,7 @@ brightness_client     dart    80
 console_facts_repository dart 100
 touch_calibration_repository dart 100
 operation_guards      flutter 100
+audio_values          flutter 100
 brightness_repository dart    100
 console_facts_repository dart 100
 touch_calibration_repository dart 100

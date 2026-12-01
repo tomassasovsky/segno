@@ -42,7 +42,10 @@ class StorageRig {
   /// The engine's answers, by path. The exports root does not exist on the
   /// test machine, so Internal is read at the nearest existing parent: `/`.
   final spaces = <String, StorageVolume?>{
-    '/': const StorageVolume(totalBytes: internalTotal, freeBytes: internalFree),
+    '/': const StorageVolume(
+      totalBytes: internalTotal,
+      freeBytes: internalFree,
+    ),
   };
 
   /// How many statvfs reads have been made.

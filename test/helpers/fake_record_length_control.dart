@@ -1,5 +1,5 @@
+import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/looper/model/record_length.dart';
-import 'package:segno_engine/segno_engine.dart' show LooperMode;
 
 /// An unavailable record-length owner for tests of unrelated controls.
 class FakeRecordLengthControl implements RecordLengthControl {

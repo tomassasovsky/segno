@@ -10,7 +10,9 @@ import 'package:looper_repository/looper_repository.dart'
         FxAddress,
         FxStage,
         LooperState,
+        ReopenOutcome,
         Track,
+        TrackState,
         UndoableClear;
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
@@ -22,7 +24,6 @@ import 'package:segno/looper/bloc/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/notices/notices.dart';
-import 'package:segno_engine/segno_engine.dart' show ReopenOutcome, TrackState;
 
 import '../../helpers/helpers.dart';
 import '../../helpers/text_fit.dart';

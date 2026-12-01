@@ -4,6 +4,8 @@
 /// engine reset.
 library;
 
+export 'package:audio_values/audio_values.dart' show EngineResult;
+
 export 'src/instrument_repository.dart';
 export 'src/models/instrument.dart';
 export 'src/models/instruments_state.dart';

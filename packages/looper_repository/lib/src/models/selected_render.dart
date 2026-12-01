@@ -1,6 +1,6 @@
+import 'package:audio_values/audio_values.dart';
 import 'package:meta/meta.dart';
-import 'package:segno_engine/segno_engine.dart'
-    show EngineResult, RenderMethod, RenderPlan;
+import 'package:segno_engine/segno_engine.dart' show RenderMethod, RenderPlan;
 
 /// How a render treats effect tails at its window edge.
 enum RenderTailRule {

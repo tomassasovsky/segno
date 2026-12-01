@@ -1,10 +1,10 @@
+import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/view/audio_routing/input_setup_tab.dart'
     show routingPlacementLabel;
 import 'package:segno/looper/view/signal_graph/signal_style.dart';
 import 'package:segno/looper/view/tempo_labels.dart';
-import 'package:segno_engine/segno_engine.dart' show ClickMode, RecordTiming;
 
 /// The unit a saved normalized endpoint represents on its actual control.
 /// The same text is used by MIDI and External rows and endpoint editors.

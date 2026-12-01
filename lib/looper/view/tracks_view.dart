@@ -36,8 +36,6 @@ import 'package:segno/session/session.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/tuner/view/foot_tuner_view.dart';
 
-import 'package:segno_engine/segno_engine.dart' show GridDivision;
-
 /// The main display's Tracks view (the accepted stage): the top bar, then
 /// the active bank's four tracks — tall level columns between the shared dBFS
 /// scales, or one waveform row each in the Wave view — and the session strip

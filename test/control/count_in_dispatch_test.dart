@@ -21,15 +21,8 @@ import 'package:segno/control/control.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/pedal/console_ctrl_source.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show
-        AudioEngine,
-        EngineResult,
-        LooperMode,
-        NativeStorageIo,
-        PumpedNativeEngine,
-        RecordStartEditKind,
-        TrackSnapshot,
-        TrackState;
+    show AudioEngine, NativeStorageIo, PumpedNativeEngine, TrackSnapshot;
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/fake_audio_engine.dart';
@@ -46,12 +39,12 @@ const _countIn = CountInValueTarget();
 class _Engine extends FakeAudioEngine {
   bool refuse = false;
   @override
-  EngineResult setRecordStartSettings({
+  le.EngineResult setRecordStartSettings({
     required int countInBars,
     required bool soundStart,
-    required RecordStartEditKind editKind,
+    required le.RecordStartEditKind editKind,
   }) => refuse
-      ? EngineResult.notReady
+      ? le.EngineResult.notReady
       : super.setRecordStartSettings(
           countInBars: countInBars,
           soundStart: soundStart,
@@ -302,9 +295,9 @@ class _Rig {
     pump();
   }
 
-  void capture(TrackState state) {
+  void capture(le.TrackState state) {
     fakeEngine.nextSnapshot = fakeEngine.nextSnapshot.copyWith(
-      looperMode: LooperMode.free,
+      looperMode: le.LooperMode.free,
       tracks: [
         TrackSnapshot(
           state: state,
@@ -458,12 +451,12 @@ void main() {
         if (edited) r.ordinary(4);
         r
           ..bind()
-          ..capture(TrackState.recording);
+          ..capture(le.TrackState.recording);
         final before = r.live;
         expect(before, (edited ? 4 : 1, false));
         press(r, high: true);
         expect(r.live, before);
-        r.capture(TrackState.empty);
+        r.capture(le.TrackState.empty);
         // No retry of the refused Held occurs on eligibility change.
         expect(r.live, before);
         press(r, high: false);
@@ -477,7 +470,7 @@ void main() {
     check('$name release during capture remains owed until eligible', (r) {
       r.bind();
       press(r, high: true);
-      r.capture(TrackState.overdubbing);
+      r.capture(le.TrackState.overdubbing);
       press(r, high: false);
       expect(r.live, (2, false));
       expect(r.fakeEngine.stopCalls, 0);
@@ -491,7 +484,7 @@ void main() {
       );
       r.pump();
       expect(failure, isA<ControlCleanupPending>());
-      r.capture(TrackState.empty);
+      r.capture(le.TrackState.empty);
       var done = false;
       unawaited(
         r.cubit

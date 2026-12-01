@@ -18,7 +18,7 @@ import 'package:segno/looper/model/one_shot.dart';
 import 'package:segno/session/application/session_settings_coordinator.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show EngineResult, NativeStorageIo, PumpedNativeEngine;
+    show NativeStorageIo, PumpedNativeEngine;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 

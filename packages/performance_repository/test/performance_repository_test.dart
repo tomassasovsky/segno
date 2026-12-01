@@ -7,7 +7,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:performance_repository/src/legacy_capture.dart';
-import 'package:segno_engine/segno_engine.dart';
+import 'package:segno_engine/segno_engine.dart' as le;
+import 'package:segno_engine/segno_engine.dart'
+    hide EngineResult, PerfStopReason, TrackState;
 import 'package:wav_codec/wav_codec.dart';
 
 import 'helpers/fake_performance_engine.dart';
@@ -98,7 +100,7 @@ class _ThrowAfterArmEngine extends FakePerformanceEngine {
   }
 
   @override
-  EngineResult perfDisarm() {
+  le.EngineResult perfDisarm() {
     if (throwDisarmOnce) {
       throwDisarmOnce = false;
       perfDisarmCalls++;
@@ -370,14 +372,14 @@ void main() {
         isFalse,
       );
 
-      engine.perfDisarmResult = EngineResult.device;
+      engine.perfDisarmResult = le.EngineResult.device;
       expect(await repo.disarm(), EngineResult.device);
       expect(repo.armedDirectory, engine.lastPerfCaptureDir);
       expect(engine.perfArmed, isTrue);
       expect(await repo.arm(), EngineResult.ok);
       expect(engine.perfArmCalls, 1);
 
-      engine.perfDisarmResult = EngineResult.ok;
+      engine.perfDisarmResult = le.EngineResult.ok;
       expect(await repo.disarm(), EngineResult.ok);
       expect(engine.perfArmed, isFalse);
     });
@@ -443,7 +445,7 @@ void main() {
         'refused, then disarms without inventing an arm snapshot', () async {
       final broken = _ThrowAfterArmEngine()
         ..throwOutputFx = true
-        ..perfDisarmResult = EngineResult.device;
+        ..perfDisarmResult = le.EngineResult.device;
       final localRepo = PerformanceRepository(
         storageIo: fakeStorageIo,
         guards: GuardRegistry(),
@@ -460,7 +462,7 @@ void main() {
       expect(File('$dir/arm-snapshot.json').existsSync(), isFalse);
       writeNativeSidecar(dir);
 
-      broken.perfDisarmResult = EngineResult.ok;
+      broken.perfDisarmResult = le.EngineResult.ok;
       expect(await localRepo.disarmAndFinalize(), EngineResult.ok);
       final manifest = jsonDecode(
         File('$dir/performance.json').readAsStringSync(),
@@ -649,7 +651,7 @@ void main() {
           0,
           0,
           Float32List(0),
-          trackState: TrackState.empty,
+          trackState: le.TrackState.empty,
           volume: 0.6,
           laneVolume: 0.4,
           lanePan: -0.5,
@@ -895,7 +897,7 @@ void main() {
 
     test('also defers a track mid-first-pass (TrackState.recording), not just '
         'mid-overdub', () async {
-      engine.markCapturing(0, state: TrackState.recording);
+      engine.markCapturing(0, state: le.TrackState.recording);
 
       await repo.arm();
       final dir = repo.armedDirectory!;
@@ -1114,7 +1116,7 @@ void main() {
     test(
       'cleans up the created directory when the engine refuses to arm',
       () async {
-        engine.perfArmResult = EngineResult.device;
+        engine.perfArmResult = le.EngineResult.device;
         final result = await repo.arm();
         expect(result, EngineResult.device);
         expect(repo.armedDirectory, isNull);
@@ -1823,7 +1825,7 @@ void main() {
         'disarm', () async {
       await armAndSeedNative(engine, repo);
       final dir = repo.armedDirectory!;
-      engine.perfDisarmResult = EngineResult.device;
+      engine.perfDisarmResult = le.EngineResult.device;
 
       final result = await repo.disarm();
       expect(result, EngineResult.device);
@@ -1895,7 +1897,7 @@ void main() {
         '(e.g. a render already in flight)', () async {
       await armAndSeedNative(engine, repo);
       final dir = repo.armedDirectory!;
-      engine.renderBeginResult = EngineResult.alreadyRunning;
+      engine.renderBeginResult = le.EngineResult.alreadyRunning;
 
       await repo.disarm();
 
@@ -4067,7 +4069,7 @@ void main() {
     });
 
     test('a busy render slot renders nothing', () async {
-      engine.renderBeginResult = EngineResult.alreadyRunning;
+      engine.renderBeginResult = le.EngineResult.alreadyRunning;
       expect(await repo.renderStems(dir), isFalse);
     });
 
@@ -4116,7 +4118,7 @@ void main() {
     test('carries why the engine stopped the take (#1198)', () {
       engine
         ..perfStopped = true
-        ..perfStopReason = PerfStopReason.slowStorage;
+        ..perfStopReason = le.PerfStopReason.slowStorage;
 
       final progress = repo.captureProgress;
       expect(progress.selfStopped, isTrue);
@@ -4332,11 +4334,11 @@ void main() {
         PerformanceRepository.capturePurpose,
       );
 
-      engine.perfDisarmResult = EngineResult.device;
+      engine.perfDisarmResult = le.EngineResult.device;
       expect(await guarded.disarmAndFinalize(), EngineResult.device);
       expect(blockingDeviceChange(), [GuardKind.capture]);
 
-      engine.perfDisarmResult = EngineResult.ok;
+      engine.perfDisarmResult = le.EngineResult.ok;
       expect(await guarded.disarmAndFinalize(), EngineResult.ok);
       expect(blockingDeviceChange(), isEmpty);
     });
@@ -4363,7 +4365,7 @@ void main() {
     });
 
     test('an arm the engine refuses releases the guard', () async {
-      engine.perfArmResult = EngineResult.device;
+      engine.perfArmResult = le.EngineResult.device;
       expect(await guarded.arm(), EngineResult.device);
       expect(guards.active, isEmpty);
     });

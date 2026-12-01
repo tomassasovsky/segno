@@ -19,30 +19,8 @@ import 'package:segno/session/session_mapping.dart';
 // (the manifest embeds them as canonical JSON), so the assertions on them name
 // the engine types under an `le` prefix — everything else here is domain.
 import 'package:segno_engine/segno_engine.dart'
-    as le
-    show
-        BuiltInEffect,
-        LatencyState,
-        PluginEffect,
-        PluginFormat,
-        TrackEffectType;
-import 'package:segno_engine/segno_engine.dart'
-    show
-        ClickMode,
-        EngineResult,
-        EngineSnapshot,
-        GridDivision,
-        HistoryEntry,
-        HistoryKind,
-        LaneSnapshot,
-        LooperMode,
-        PitchMode,
-        RecordStartEditKind,
-        RecordTiming,
-        TempoSource,
-        TrackHistory,
-        TrackSnapshot,
-        TrackState;
+    show EngineSnapshot, LaneSnapshot, TrackSnapshot;
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
@@ -104,7 +82,7 @@ void main() {
         masterLengthFrames: 4,
         tracks: [
           const TrackSnapshot(
-            state: TrackState.playing,
+            state: le.TrackState.playing,
             volume: 0.5,
             muted: false,
             lengthFrames: 4,

@@ -1,8 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 
-import 'package:segno_engine/segno_engine.dart' show LooperMode, TrackState;
-
 void main() {
   group('LooperState', () {
     test('isPlaying reads the tracks, not the open device', () {

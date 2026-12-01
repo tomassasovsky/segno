@@ -8,8 +8,6 @@ import 'package:segno/control/binding/fx_binding_resolver.dart';
 import 'package:segno/control/binding/fx_binding_target.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/fx_library_choice.dart';
-import 'package:segno_engine/segno_engine.dart'
-    show EngineResult, kTrackEffectMax;
 import 'package:settings_repository/settings_repository.dart';
 
 part 'fx_state.dart';

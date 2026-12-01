@@ -5,8 +5,7 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/model/owned_setting.dart';
 import 'package:segno/looper/model/record_timing.dart';
-import 'package:segno_engine/segno_engine.dart'
-    show EngineResult, GridDivision, RecordTiming;
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
@@ -36,13 +35,13 @@ class _FaultStore extends FakeKeyValueStore {
 class _RefusingEngine extends FakeAudioEngine {
   bool refuse = false;
   @override
-  EngineResult setRecordTimingSettings({
-    required RecordTiming defaultTiming,
-    required GridDivision rememberedDivision,
-    required Map<int, RecordTiming> trackOverrides,
+  le.EngineResult setRecordTimingSettings({
+    required le.RecordTiming defaultTiming,
+    required le.GridDivision rememberedDivision,
+    required Map<int, le.RecordTiming> trackOverrides,
     required int editMask,
   }) => refuse
-      ? EngineResult.invalid
+      ? le.EngineResult.invalid
       : super.setRecordTimingSettings(
           defaultTiming: defaultTiming,
           rememberedDivision: rememberedDivision,

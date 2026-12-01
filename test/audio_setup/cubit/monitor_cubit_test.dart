@@ -9,7 +9,8 @@ import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/app/monitor_mute.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
-import 'package:segno_engine/segno_engine.dart' show EngineResult, FxOwner;
+import 'package:segno_engine/segno_engine.dart' as le;
+import 'package:segno_engine/segno_engine.dart' show FxOwner;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
@@ -63,7 +64,7 @@ class _RefusingMuteEngine extends FakeAudioEngine {
   bool refuseMute = false;
   final monitorSteps = <({bool enabled, bool muted, int output})>[];
 
-  EngineResult _sampleMonitor(int input, EngineResult result) {
+  le.EngineResult _sampleMonitor(int input, le.EngineResult result) {
     if (result.isOk) {
       monitorSteps.add((
         enabled: monitorInputEnabled[input] ?? false,
@@ -75,8 +76,11 @@ class _RefusingMuteEngine extends FakeAudioEngine {
   }
 
   @override
-  EngineResult setMonitorInputMute({required int input, required bool muted}) {
-    if (refuseMute) return EngineResult.invalid;
+  le.EngineResult setMonitorInputMute({
+    required int input,
+    required bool muted,
+  }) {
+    if (refuseMute) return le.EngineResult.invalid;
     return _sampleMonitor(
       input,
       super.setMonitorInputMute(input: input, muted: muted),
@@ -84,7 +88,7 @@ class _RefusingMuteEngine extends FakeAudioEngine {
   }
 
   @override
-  EngineResult setMonitorInputEnabled({
+  le.EngineResult setMonitorInputEnabled({
     required int input,
     required bool enabled,
   }) => _sampleMonitor(
@@ -93,11 +97,13 @@ class _RefusingMuteEngine extends FakeAudioEngine {
   );
 
   @override
-  EngineResult setMonitorInputOutput({required int input, required int mask}) =>
-      _sampleMonitor(
-        input,
-        super.setMonitorInputOutput(input: input, mask: mask),
-      );
+  le.EngineResult setMonitorInputOutput({
+    required int input,
+    required int mask,
+  }) => _sampleMonitor(
+    input,
+    super.setMonitorInputOutput(input: input, mask: mask),
+  );
 }
 
 class _FailingMuteStore extends FakeKeyValueStore {

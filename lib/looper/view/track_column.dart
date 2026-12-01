@@ -19,8 +19,6 @@ import 'package:segno/looper/view/track_meters.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/theme/theme.dart';
 
-import 'package:segno_engine/segno_engine.dart' show GridDivision, TrackState;
-
 /// The boundary a queued (pending) action waits for, as the accepted stage
 /// names it inside the track: the engine's quantize grid, or the Sound start
 /// that arms a take on the chosen input's signal.

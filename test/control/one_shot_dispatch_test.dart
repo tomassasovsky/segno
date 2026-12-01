@@ -21,7 +21,8 @@ import 'package:segno/looper/application/playback_settings.dart';
 import 'package:segno/looper/model/one_shot.dart';
 import 'package:segno/pedal/console_ctrl_source.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show EngineResult, EngineSnapshot, NativeStorageIo, TrackSnapshot;
+    show EngineSnapshot, NativeStorageIo, TrackSnapshot;
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/fake_audio_engine.dart';
@@ -39,10 +40,13 @@ class _Engine extends FakeAudioEngine {
   bool refuse = false;
   int onceWrites = 0;
   @override
-  EngineResult setOneShotMask({required int channels, required bool oneShot}) {
+  le.EngineResult setOneShotMask({
+    required int channels,
+    required bool oneShot,
+  }) {
     onceWrites++;
     return refuse
-        ? EngineResult.notReady
+        ? le.EngineResult.notReady
         : super.setOneShotMask(channels: channels, oneShot: oneShot);
   }
 }

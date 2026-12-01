@@ -4,8 +4,10 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show EngineResult, EngineSnapshot, ReopenOutcome, TrackSnapshot, TrackState;
-import 'package:segno_engine/segno_engine.dart' as le show LatencyState;
+    show EngineSnapshot, TrackSnapshot;
+import 'package:segno_engine/segno_engine.dart'
+    as le
+    show EngineResult, LatencyState, ReopenOutcome, TrackState;
 
 import 'helpers/fake_audio_engine.dart';
 
@@ -172,7 +174,7 @@ void main() {
 
     test('a refused request completes refused', () async {
       final repo = running();
-      engine.measureLatencyResult = EngineResult.invalid;
+      engine.measureLatencyResult = le.EngineResult.invalid;
       expect(
         await repo.measureLatency(output: 9, input: 0),
         const LatencyResult.refused(EngineResult.invalid),
@@ -187,7 +189,7 @@ void main() {
       engine.nextSnapshot = engine.nextSnapshot.copyWith(
         tracks: const [
           TrackSnapshot(
-            state: TrackState.playing,
+            state: le.TrackState.playing,
             volume: 1,
             muted: false,
             lengthFrames: 48000,
@@ -200,8 +202,8 @@ void main() {
       ticker.add(null);
       expect(repo.state.hasContent, isTrue);
       engine.reopenResult = (
-        result: EngineResult.wouldClear,
-        outcome: ReopenOutcome.clearedRate,
+        result: le.EngineResult.wouldClear,
+        outcome: le.ReopenOutcome.clearedRate,
         droppedTracks: 0,
         openedRate: 44100,
       );
@@ -213,8 +215,8 @@ void main() {
           reopens = calls;
           keepFlags.add(engine.lastConfig!.keepMaterial);
           engine.reopenResult = (
-            result: EngineResult.ok,
-            outcome: ReopenOutcome.retained,
+            result: le.EngineResult.ok,
+            outcome: le.ReopenOutcome.retained,
             droppedTracks: 0,
             openedRate: 48000,
           );

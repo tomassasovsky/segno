@@ -19,8 +19,6 @@ import 'package:segno/notices/notices.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/visualizer/widgets/waveform_view.dart';
 
-import 'package:segno_engine/segno_engine.dart' show TrackState;
-
 /// One row of the Wave view: the track's number, crown and name with its
 /// bar/layer/FX facts at the leading edge, and the track's own recorded
 /// waveform — a continuous sample-derived shape with the bar ruler under it

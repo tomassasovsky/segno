@@ -3,6 +3,23 @@
 /// bundle.
 library;
 
+export 'package:audio_values/audio_values.dart'
+    show
+        AuditionStart,
+        BackingEnd,
+        ClickMode,
+        EngineResult,
+        GridDivision,
+        HistoryEntry,
+        HistoryKind,
+        LooperMode,
+        PitchMode,
+        RecordTiming,
+        TempoSource,
+        TrackHistory,
+        kAuditionMaxSeconds;
+
+export 'src/models/audition_state.dart';
 export 'src/models/session.dart';
 export 'src/models/session_mixdown.dart';
 export 'src/models/session_preview.dart';

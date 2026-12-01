@@ -6,8 +6,10 @@ import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/model/owned_setting.dart';
 import 'package:segno/looper/model/record_length.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show EngineResult, EngineSnapshot, LooperMode, TrackSnapshot, TrackState;
-import 'package:segno_engine/segno_engine.dart' as native show EngineConfig;
+    show EngineSnapshot, TrackSnapshot;
+import 'package:segno_engine/segno_engine.dart'
+    as native
+    show EngineConfig, EngineResult, LooperMode, TrackState;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/fake_audio_engine.dart';
@@ -17,27 +19,27 @@ class _Engine extends FakeAudioEngine {
   bool corruptLength = false;
   bool captureAtEnqueue = false;
   @override
-  EngineResult start(native.EngineConfig config) {
+  native.EngineResult start(native.EngineConfig config) {
     final result = super.start(config);
     if (result.isOk) nextSnapshot = nextSnapshot.copyWith(isRunning: true);
     return result;
   }
 
   @override
-  EngineResult stop() {
+  native.EngineResult stop() {
     final result = super.stop();
     nextSnapshot = nextSnapshot.copyWith(isRunning: false);
     return result;
   }
 
   @override
-  EngineResult setTrackLengthPresets(List<int> bars) {
+  native.EngineResult setTrackLengthPresets(List<int> bars) {
     if (captureAtEnqueue) {
       nextSnapshot = nextSnapshot.copyWith(
-        looperMode: LooperMode.free,
+        looperMode: native.LooperMode.free,
         tracks: [
           const TrackSnapshot(
-            state: TrackState.recording,
+            state: native.TrackState.recording,
             volume: 1,
             muted: false,
             lengthFrames: 0,
@@ -48,7 +50,7 @@ class _Engine extends FakeAudioEngine {
           for (var c = 1; c < 8; c++) const TrackSnapshot.empty(),
         ],
       );
-      return EngineResult.ok;
+      return native.EngineResult.ok;
     }
     final result = super.setTrackLengthPresets(bars);
     if (corruptLength) publishedLengths[0] = 37;
@@ -125,10 +127,10 @@ void main() {
           ),
           releasedBars: released,
         );
-    void capture(TrackState state) {
+    void capture(native.TrackState state) {
       engine.nextSnapshot = const EngineSnapshot.initial().copyWith(
         isRunning: true,
-        looperMode: LooperMode.free,
+        looperMode: native.LooperMode.free,
         tracks: [
           TrackSnapshot(
             state: state,
@@ -265,15 +267,15 @@ void main() {
       'capture before or during storage refuses without stopping or claiming',
       () async {
         await start();
-        capture(TrackState.recording);
+        capture(native.TrackState.recording);
         expect((await hold()).status, RecordLengthStatus.rejected);
         expect(store.values.containsKey('tempo.length_preset.0'), isFalse);
-        capture(TrackState.empty);
+        capture(native.TrackState.empty);
         store.writeGate = Completer<void>();
         final writing = hold();
         await Future<void>.delayed(Duration.zero);
         expect(store.writeEntered, isTrue);
-        capture(TrackState.overdubbing);
+        capture(native.TrackState.overdubbing);
         store.writeGate!.complete();
         expect((await writing).status, RecordLengthStatus.rejected);
         expect(repository.state.status.isConnected, isTrue);
@@ -344,7 +346,7 @@ void main() {
       () async {
         await start();
         await hold();
-        engine.modeWithPresetsResult = EngineResult.invalid;
+        engine.modeWithPresetsResult = native.EngineResult.invalid;
         expect((await owner.setLooperMode(LooperMode.multi)).isOk, isFalse);
         expect(owner.recordLengthSnapshot!.trackOverrides, {0: 16});
         expect(
@@ -368,7 +370,7 @@ void main() {
     test('Save can project Released while capture keeps live Held', () async {
       await start();
       await hold();
-      capture(TrackState.recording);
+      capture(native.TrackState.recording);
       expect(
         (await owner.setControllerRecordLength(
           const RecordLengthAddress.track(0),

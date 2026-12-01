@@ -1,9 +1,6 @@
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/looper/model/tempo_state.dart';
 
-import 'package:segno_engine/segno_engine.dart'
-    show LooperMode, TempoSource, TrackState;
-
 /// Whether the loop can read as half or twice its bars now (#1936, D4):
 /// the same checks the engine makes before it applies the change, so the
 /// controls are only live when a press would do something.

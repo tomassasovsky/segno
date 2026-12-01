@@ -15,7 +15,8 @@ import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show NativeStorageIo, TrackSnapshot, TrackState;
+    show NativeStorageIo, TrackSnapshot;
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
@@ -29,7 +30,7 @@ class _Rig {
         for (var channel = 0; channel < 8; channel++)
           if (channel < 2)
             const TrackSnapshot(
-              state: TrackState.playing,
+              state: le.TrackState.playing,
               volume: 1,
               muted: false,
               lengthFrames: 48000,

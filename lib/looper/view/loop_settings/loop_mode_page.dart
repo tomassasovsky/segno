@@ -12,8 +12,6 @@ import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/looper/view/looper_mode_change.dart';
 import 'package:segno/theme/theme.dart';
 
-import 'package:segno_engine/segno_engine.dart' show LooperMode, LooperModeGate;
-
 /// The Loop mode page: the five mode cards with their diagrams (the pen's
 /// `mode-choices`, 420 high, under the tabs). A card that the
 /// engine refuses right now shows its reason in place of its description;

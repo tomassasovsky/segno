@@ -3,7 +3,6 @@ import 'package:equatable/equatable.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/audio_setup/application/port_aliases.dart';
 import 'package:segno/audio_setup/cubit/alias_rename_result.dart';
-import 'package:segno_engine/segno_engine.dart' show kMaxOutputBuses;
 import 'package:settings_repository/settings_repository.dart';
 
 part 'outputs_state.dart';

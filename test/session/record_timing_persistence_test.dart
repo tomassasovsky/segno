@@ -18,13 +18,8 @@ import 'package:segno/looper/model/record_timing.dart';
 import 'package:segno/session/application/session_settings_coordinator.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show
-        EngineResult,
-        GridDivision,
-        LooperMode,
-        NativeStorageIo,
-        PumpedNativeEngine,
-        RecordTiming;
+    show NativeStorageIo, PumpedNativeEngine;
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
@@ -245,10 +240,10 @@ void main() {
           expect(timing.state.defaultTiming, RecordTiming.sixteenth);
           expect(timing.state.trackOverrides, {7: RecordTiming.eighth});
           expect(engine.snapshot().quantize, isTrue);
-          expect(engine.snapshot().quantizeDiv, GridDivision.sixteenth);
+          expect(engine.snapshot().quantizeDiv, le.GridDivision.sixteenth);
           expect(
             engine.snapshot().tracks[7].quantizeDivOverride,
-            GridDivision.eighth,
+            le.GridDivision.eighth,
           );
         }
       },

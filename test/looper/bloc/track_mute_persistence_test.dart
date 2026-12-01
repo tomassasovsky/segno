@@ -10,7 +10,6 @@ import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/track_mute.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno_engine/segno_engine.dart' as le;
-import 'package:segno_engine/segno_engine.dart' show EngineResult, kMaxLanes;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
@@ -20,12 +19,12 @@ class _MuteEngine extends FakeAudioEngine {
   int? refuseLane;
 
   @override
-  EngineResult setLaneMute({
+  le.EngineResult setLaneMute({
     required bool muted,
     int channel = 0,
     int lane = 0,
   }) => lane == refuseLane
-      ? EngineResult.invalid
+      ? le.EngineResult.invalid
       : super.setLaneMute(muted: muted, channel: channel, lane: lane);
 }
 
@@ -97,7 +96,7 @@ class _RecordedMuteEngine extends FakeAudioEngine {
   }
 
   @override
-  EngineResult setLaneMute({
+  le.EngineResult setLaneMute({
     required bool muted,
     int channel = 0,
     int lane = 0,
@@ -198,7 +197,7 @@ void main() {
 
     test('mute after failed startup preserves unrestored lane FX', () async {
       repository.stopEngine();
-      engine.startResult = EngineResult.invalid;
+      engine.startResult = le.EngineResult.invalid;
       final encoded = encodeFxChain(
         FxChainEnvelope(
           entries: [

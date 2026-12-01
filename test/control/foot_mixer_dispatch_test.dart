@@ -18,7 +18,8 @@ import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show EngineResult, NativeStorageIo, TrackSnapshot, TrackState;
+    show NativeStorageIo, TrackSnapshot;
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
@@ -32,15 +33,17 @@ class _Engine extends FakeAudioEngine {
   bool refuseMute = false;
   final recordedChannels = <int>[];
   @override
-  EngineResult record({int channel = 0}) {
+  le.EngineResult record({int channel = 0}) {
     recordedChannels.add(channel);
     return super.record(channel: channel);
   }
 
   @override
-  EngineResult setMonitorInputMute({required int input, required bool muted}) =>
-      refuseMute
-      ? EngineResult.notReady
+  le.EngineResult setMonitorInputMute({
+    required int input,
+    required bool muted,
+  }) => refuseMute
+      ? le.EngineResult.notReady
       : super.setMonitorInputMute(input: input, muted: muted);
 }
 
@@ -66,7 +69,7 @@ class _Rig {
         for (var channel = 0; channel < 8; channel++)
           if (recorded.contains(channel))
             const TrackSnapshot(
-              state: TrackState.playing,
+              state: le.TrackState.playing,
               volume: 1,
               muted: false,
               lengthFrames: 48000,
@@ -292,7 +295,7 @@ void main() {
             r.engine.nextSnapshot = r.engine.nextSnapshot.copyWith(
               tracks: [
                 const TrackSnapshot(
-                  state: TrackState.playing,
+                  state: le.TrackState.playing,
                   volume: .4,
                   muted: false,
                   lengthFrames: 96000,
