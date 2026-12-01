@@ -12,6 +12,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
+import 'package:readout_repository/readout_repository.dart';
+import 'package:screen_link_client/screen_link_client.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/appliance/appliance_host.dart';
 import 'package:segno/appliance/cubit/display_brightness_cubit.dart';
@@ -148,7 +150,7 @@ class DestinationHarness {
   final GuardRegistry guards = GuardRegistry();
 
   /// The Track display link calibration draws its targets through.
-  WaveformWindowService link = NoopWaveformWindowService();
+  MainScreenLink link = NoopMainScreenLink();
 
   /// The waveform window preference the Displays page shows.
   late MockWaveformWindowCubit waveform;

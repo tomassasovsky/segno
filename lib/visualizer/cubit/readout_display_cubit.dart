@@ -3,14 +3,13 @@ import 'dart:async';
 import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:readout_repository/readout_repository.dart';
 import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/visualizer/application/readout_commands.dart';
 import 'package:segno/visualizer/application/waveform_display_controller.dart';
-import 'package:segno/visualizer/readout_command.dart';
-import 'package:segno/visualizer/readout_repository.dart';
 
 /// What the Track display reported that the shell says.
 class ReadoutDisplayState extends Equatable {

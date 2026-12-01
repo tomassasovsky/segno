@@ -830,6 +830,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.2.0"
+  readout_repository:
+    dependency: "direct main"
+    description:
+      path: "packages/readout_repository"
+      relative: true
+    source: path
+    version: "0.1.0"
   record_use:
     dependency: transitive
     description:
@@ -849,6 +856,13 @@ packages:
     dependency: transitive
     description:
       path: "packages/screen_capture_client"
+      relative: true
+    source: path
+    version: "0.1.0"
+  screen_link_client:
+    dependency: "direct dev"
+    description:
+      path: "packages/screen_link_client"
       relative: true
     source: path
     version: "0.1.0"

@@ -5,6 +5,8 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:readout_repository/readout_repository.dart';
+import 'package:screen_link_client/screen_link_client.dart';
 import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
@@ -12,10 +14,6 @@ import 'package:segno/looper/model/record_length.dart';
 import 'package:segno/visualizer/application/readout_commands.dart';
 import 'package:segno/visualizer/application/waveform_display_controller.dart';
 import 'package:segno/visualizer/cubit/readout_display_cubit.dart';
-import 'package:segno/visualizer/performance_readout.dart';
-import 'package:segno/visualizer/readout_command.dart';
-import 'package:segno/visualizer/readout_repository.dart';
-import 'package:segno/visualizer/waveform_window_service.dart';
 
 class _MockLooper extends Mock implements LooperRepository;
 
@@ -27,7 +25,7 @@ class _MockTiming extends Mock implements RecordTimingSettings;
 
 /// A Track display whose window never opens, and which records what it was
 /// told to say.
-class _UnopenableWindow extends NoopWaveformWindowService {
+class _UnopenableWindow extends NoopMainScreenLink {
   int opens = 0;
   bool failClose = false;
   final refusals = <ReadoutRefusal>[];
@@ -44,7 +42,8 @@ class _UnopenableWindow extends NoopWaveformWindowService {
   }
 
   @override
-  void showRefusal(ReadoutRefusal refusal) => refusals.add(refusal);
+  void showRefusal(String refusal) =>
+      refusals.add(ReadoutRefusal.fromName(refusal)!);
 }
 
 const _context = WaveformDisplayContext(
@@ -99,14 +98,14 @@ void main() {
   group('ReadoutDisplayCubit', () {
     test('applies a command the readout sends', () async {
       final cubit = build();
-      window.onReadoutCommand!(const LengthSet(8));
+      window.onReadoutCommand!(const LengthSet(8).toMap());
       verify(() => record.setDefaultLengthBars(8)).called(1);
       await cubit.close();
     });
 
     test('drops a command while the context says the console is dimmed', () {
       final cubit = build()..updateContext(_dimmedContext);
-      window.onReadoutCommand!(const LengthSet(8));
+      window.onReadoutCommand!(const LengthSet(8).toMap());
       verifyNever(() => record.setDefaultLengthBars(any()));
       return cubit.close();
     });
@@ -122,10 +121,10 @@ void main() {
         async.elapse(
           ReadoutCommands.wakeGesture - const Duration(milliseconds: 1),
         );
-        window.onReadoutCommand!(const LengthSet(8));
+        window.onReadoutCommand!(const LengthSet(8).toMap());
         verifyNever(() => record.setDefaultLengthBars(any()));
         async.elapse(const Duration(milliseconds: 1));
-        window.onReadoutCommand!(const LengthSet(8));
+        window.onReadoutCommand!(const LengthSet(8).toMap());
         verify(() => record.setDefaultLengthBars(8)).called(1);
         unawaited(cubit.close());
         async.flushMicrotasks();
@@ -136,7 +135,7 @@ void main() {
       when(() => tempo.clearTempo())
           .thenAnswer((_) async => EngineResult.notReady);
       final cubit = build();
-      window.onReadoutCommand!(const TempoClear());
+      window.onReadoutCommand!(const TempoClear().toMap());
       await pumpEventQueue();
       expect(window.refusals, [ReadoutRefusal.tempoClearLocked]);
       await cubit.close();

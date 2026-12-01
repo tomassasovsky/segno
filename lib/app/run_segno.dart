@@ -20,6 +20,8 @@ import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:pedal_repository/system.dart';
 import 'package:performance_repository/performance_repository.dart';
+import 'package:readout_repository/readout_repository.dart';
+import 'package:readout_repository/system.dart';
 import 'package:segno/app/audio_bootstrap.dart';
 import 'package:segno/app/font_licenses.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
@@ -102,6 +104,8 @@ Future<void> runSegno(
   final screen = segnoScreenFrom(args);
   if (screen == SegnoScreen.readout) {
     await runReadoutScreen(
+      // The readout's end of the screen link.
+      readout: ReadoutScreenRepository(link: ReadoutScreenLink()),
       console: ConsoleServicesRepository(
         captureRequests: captureRequests,
         saveCapture: saveScreenCapture,
@@ -303,7 +307,7 @@ Future<void> runSegno(
 
   // The 7" readout's end of the screen link, on the appliance; the macOS dev
   // host has no readout.
-  final readoutLink = screen == null ? null : ScreenLinkWaveformService();
+  final readoutLink = screen == null ? null : ScreenLinkMain();
   final displayOutputs = createDisplayOutputs();
   // The console's services on the main screen: the rear power button, read
   // here only, and systemd's notifications (segno.service is Type=notify)
@@ -330,9 +334,7 @@ Future<void> runSegno(
         audioRecoveryConfig: audioRecoveryConfig,
         settings: settings,
         mixSettings: mixSettings,
-        readout: ReadoutRepository(
-          link: readoutLink ?? NoopWaveformWindowService(),
-        ),
+        readout: ReadoutRepository(link: readoutLink ?? NoopMainScreenLink()),
         sessionRepository: session,
         performanceRepository: performance,
         backingRepository: backing,

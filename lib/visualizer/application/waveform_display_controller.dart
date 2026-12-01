@@ -3,12 +3,11 @@ import 'dart:typed_data';
 
 import 'package:equatable/equatable.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:readout_repository/readout_repository.dart';
 import 'package:segno/appliance/power_off/power_step.dart';
 import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/model/capture_count.dart';
 import 'package:segno/looper/model/loop_bars_scaling.dart';
-import 'package:segno/visualizer/performance_readout.dart';
-import 'package:segno/visualizer/readout_repository.dart';
 
 /// Presentation facts supplied by the main screen, independent of its Cubits.
 class WaveformDisplayContext extends Equatable {
@@ -417,10 +416,14 @@ class WaveformDisplayController {
       mode: _context.mode,
       activeBank: _context.bank,
       goodbye: _context.goodbye,
-      savingStep: _context.savingStep,
+      // The wire carries each by its name.
+      savingStep: switch (_context.savingStep) {
+        null => null,
+        final step => ReadoutSavingStep.values.byName(step.name),
+      },
       savingProgress: _context.savingProgress,
       brightness: _context.brightness,
-      tempoFollow: looper.tempoFollow,
+      tempoFollow: ReadoutTempoFollow.values.byName(looper.tempoFollow.name),
       clockOwnsTempo: transport.tempoSource == TempoSource.external,
       loop: _context.loop,
       dimmed: _context.dimmed,

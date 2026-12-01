@@ -1,10 +1,6 @@
-import 'package:flutter/widgets.dart' show Locale;
+import 'package:audio_values/audio_values.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:looper_repository/looper_repository.dart';
-import 'package:segno/appliance/power_off/power_step.dart';
-import 'package:segno/l10n/l10n.dart';
-import 'package:segno/visualizer/performance_readout.dart';
-import 'package:segno/visualizer/readout_panel/readout_labels.dart';
+import 'package:readout_repository/readout_repository.dart';
 
 void main() {
   const readout = PerformanceReadout(
@@ -91,7 +87,7 @@ void main() {
     test('the save step and its progress cross the channel', () {
       const saving = PerformanceReadout(
         goodbye: ReadoutGoodbye.saving,
-        savingStep: PowerStep.writeSession,
+        savingStep: ReadoutSavingStep.writeSession,
         savingProgress: 0.5,
       );
       final decoded = PerformanceReadout.fromMap(saving.toMap());
@@ -130,7 +126,7 @@ void main() {
 
     test('the Loop panel facts cross the channel (#1654)', () {
       const panel = PerformanceReadout(
-        tempoFollow: TempoFollowState.retimes,
+        tempoFollow: ReadoutTempoFollow.retimes,
         clockOwnsTempo: true,
         loop: ReadoutLoopSettings(
           lengthBars: 4,
@@ -144,7 +140,7 @@ void main() {
       );
       expect(PerformanceReadout.fromMap(panel.toMap()), panel);
       final none = PerformanceReadout.fromMap(const {});
-      expect(none.tempoFollow, TempoFollowState.free);
+      expect(none.tempoFollow, ReadoutTempoFollow.free);
       expect(none.clockOwnsTempo, isFalse);
       expect(none.loop, const ReadoutLoopSettings());
       expect(none.loop.editable, isFalse);
@@ -154,7 +150,7 @@ void main() {
     test('an unknown tempo follow reads as locked, never as free', () {
       expect(
         PerformanceReadout.fromMap(const {'tempoFollow': 'later'}).tempoFollow,
-        TempoFollowState.busy,
+        ReadoutTempoFollow.busy,
       );
     });
 
@@ -194,42 +190,6 @@ void main() {
         const ReadoutLoopSettings(ready: true, captureLocked: true).editable,
         isFalse,
       );
-    });
-  });
-
-  group('readoutTrackLength (#1936)', () {
-    final l10n = lookupAppLocalizations(const Locale('en'));
-
-    test('a recording take reads its count', () {
-      const toward = ReadoutTrack(
-        channel: 0,
-        name: '',
-        state: 'recording',
-        captureBar: 2,
-        captureOfBars: 4,
-      );
-      expect(readoutTrackLength(l10n, toward), '2 / 4 bars');
-      const free = ReadoutTrack(
-        channel: 0,
-        name: '',
-        state: 'recording',
-        captureSeconds: 7,
-      );
-      expect(readoutTrackLength(l10n, free), '0:07');
-    });
-
-    test('a finished take reads its bars, and none without them', () {
-      const playing = ReadoutTrack(
-        channel: 0,
-        name: '',
-        state: 'playing',
-        bars: 4,
-        captureBar: 9,
-      );
-      expect(readoutTrackLength(l10n, playing), '4 bars');
-      expect(playing.captureCount, isNull);
-      const empty = ReadoutTrack(channel: 0, name: '', state: 'empty');
-      expect(readoutTrackLength(l10n, empty), isNull);
     });
   });
 }

@@ -5,9 +5,8 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:readout_repository/readout_repository.dart';
 import 'package:segno/l10n/l10n.dart';
-import 'package:segno/visualizer/performance_readout.dart';
-import 'package:segno/visualizer/readout_command.dart';
 import 'package:segno/visualizer/readout_panel/readout_button.dart';
 import 'package:segno/visualizer/readout_panel/readout_controls.dart';
 import 'package:segno/visualizer/readout_panel/readout_loop_panel.dart';
@@ -27,7 +26,7 @@ void main() {
   );
 
   PerformanceReadout readoutOf({
-    TempoFollowState follow = TempoFollowState.free,
+    ReadoutTempoFollow follow = ReadoutTempoFollow.free,
     ReadoutLoopSettings loop = ready,
     bool clock = false,
     bool dimmed = false,
@@ -255,7 +254,7 @@ void main() {
       await tester.pump(ReadoutPressButton.repeatDelay);
       await tester.pump(ReadoutPressButton.repeatEvery);
       final before = sent.length;
-      pushed.value = readoutOf(follow: TempoFollowState.busy);
+      pushed.value = readoutOf(follow: ReadoutTempoFollow.busy);
       await tester.pump();
       await tester.pump(ReadoutPressButton.repeatEvery * 5);
       expect(sent, hasLength(before));
@@ -631,7 +630,7 @@ void main() {
     testWidgets('a locked tempo opens no keypad, and a lock closes it', (
       tester,
     ) async {
-      await pump(tester, readoutOf(follow: TempoFollowState.noFollower));
+      await pump(tester, readoutOf(follow: ReadoutTempoFollow.noFollower));
       await open(tester);
       await tapKey(tester, 'readout_panel_bpm_button');
       expect(keypad, findsNothing);
@@ -640,7 +639,7 @@ void main() {
       await tester.pump();
       await tapKey(tester, 'readout_panel_bpm_button');
       expect(keypad, findsOneWidget);
-      pushed.value = readoutOf(follow: TempoFollowState.busy);
+      pushed.value = readoutOf(follow: ReadoutTempoFollow.busy);
       await tester.pump();
       expect(keypad, findsNothing);
     });
@@ -707,7 +706,7 @@ void main() {
 
     testWidgets('stays available under the tempo lock: as on the main '
         'screen, the engine decides', (tester) async {
-      await pump(tester, readoutOf(follow: TempoFollowState.busy));
+      await pump(tester, readoutOf(follow: ReadoutTempoFollow.busy));
       await open(tester);
       expect(enabled(tester, 'readout_panel_tap'), isFalse);
       expect(enabled(tester, 'readout_panel_clear_tempo'), isTrue);
@@ -781,7 +780,7 @@ void main() {
         (
           'recording',
           readoutOf(
-            follow: TempoFollowState.busy,
+            follow: ReadoutTempoFollow.busy,
             state: 'recording',
             loop: const ReadoutLoopSettings(
               lengthBars: 4,
@@ -850,7 +849,7 @@ void main() {
 
     testWidgets('loops that follow: the tempo says it retimes them, the '
         'signature waits for a clear', (tester) async {
-      await pump(tester, readoutOf(follow: TempoFollowState.retimes));
+      await pump(tester, readoutOf(follow: ReadoutTempoFollow.retimes));
       await open(tester);
       for (final key in [...tempoKeys, ...loopKeys]) {
         expect(enabled(tester, key), isTrue, reason: key);
@@ -865,9 +864,9 @@ void main() {
     });
 
     for (final (follow, reason) in const [
-      (TempoFollowState.noGrid, 'Locked: the loops have no bar grid.'),
-      (TempoFollowState.noFollower, 'Locked: no track follows the tempo.'),
-      (TempoFollowState.busy, 'Locked while a take is armed or recording.'),
+      (ReadoutTempoFollow.noGrid, 'Locked: the loops have no bar grid.'),
+      (ReadoutTempoFollow.noFollower, 'Locked: no track follows the tempo.'),
+      (ReadoutTempoFollow.busy, 'Locked while a take is armed or recording.'),
     ]) {
       testWidgets('${follow.name}: the tempo is locked and says why', (
         tester,
@@ -896,7 +895,7 @@ void main() {
       await pump(
         tester,
         readoutOf(
-          follow: TempoFollowState.busy,
+          follow: ReadoutTempoFollow.busy,
           state: 'recording',
           loop: const ReadoutLoopSettings(
             lengthBars: 4,
@@ -923,7 +922,7 @@ void main() {
       await pump(
         tester,
         readoutOf(
-          follow: TempoFollowState.retimes,
+          follow: ReadoutTempoFollow.retimes,
           loop: const ReadoutLoopSettings(
             lengthBars: 4,
             timing: RecordTiming.bar,
@@ -994,7 +993,7 @@ void main() {
         (
           'own values',
           readoutOf(
-            follow: TempoFollowState.retimes,
+            follow: ReadoutTempoFollow.retimes,
             loop: const ReadoutLoopSettings(
               lengthBars: 64,
               trackLengthBars: 64,
@@ -1009,7 +1008,7 @@ void main() {
         (
           'recording',
           readoutOf(
-            follow: TempoFollowState.busy,
+            follow: ReadoutTempoFollow.busy,
             state: 'overdubbing',
             loop: const ReadoutLoopSettings(
               lengthBars: 64,
@@ -1019,10 +1018,10 @@ void main() {
             ),
           ),
         ),
-        ('locked', readoutOf(follow: TempoFollowState.noFollower)),
+        ('locked', readoutOf(follow: ReadoutTempoFollow.noFollower)),
         (
           'locked at 15/8',
-          readoutOf(follow: TempoFollowState.noGrid, tsNum: 15, tsDen: 8),
+          readoutOf(follow: ReadoutTempoFollow.noGrid, tsNum: 15, tsDen: 8),
         ),
       ]) {
         testWidgets('$name: every text in full and every target 48 px '

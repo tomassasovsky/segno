@@ -2,13 +2,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:operation_guards/operation_guards.dart';
+import 'package:readout_repository/readout_repository.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_frame.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/settings/touch_calibration/cubit/touch_calibration_cubit.dart';
 import 'package:segno/settings/touch_calibration/view/calibration_target.dart';
 import 'package:segno/theme/theme.dart';
-import 'package:segno/visualizer/visualizer.dart';
 import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 
 /// Settings > Displays > Touch calibration (pen 30): five targets to tap,

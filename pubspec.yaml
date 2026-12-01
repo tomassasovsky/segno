@@ -52,6 +52,8 @@ dependencies:
   path_provider: ^2.1.6
   pedal_repository:
     path: packages/pedal_repository
+  readout_repository:
+    path: packages/readout_repository
   performance_repository:
     path: packages/performance_repository
   routing_graph:
@@ -101,6 +103,8 @@ dev_dependencies:
   path: ^1.9.1
   power_key_client:
     path: packages/power_key_client
+  screen_link_client:
+    path: packages/screen_link_client
   touch_calibration_client:
     path: packages/touch_calibration_client
   usb_storage_client:

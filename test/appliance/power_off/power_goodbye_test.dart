@@ -1,11 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:readout_repository/readout_repository.dart';
 import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
 import 'package:segno/appliance/power_off/power_gate.dart';
 import 'package:segno/appliance/power_off/power_goodbye.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/theme/theme.dart';
-import 'package:segno/visualizer/performance_readout.dart';
 
 import '../../helpers/helpers.dart';
 
@@ -263,7 +263,7 @@ void main() {
         tester,
         const PerformanceReadout(
           goodbye: ReadoutGoodbye.saving,
-          savingStep: PowerStep.writeSession,
+          savingStep: ReadoutSavingStep.writeSession,
           savingProgress: 0.5,
         ),
       );

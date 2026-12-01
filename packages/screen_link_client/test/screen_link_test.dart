@@ -3,12 +3,7 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:looper_repository/looper_repository.dart';
-import 'package:segno/visualizer/performance_readout.dart';
-import 'package:segno/visualizer/readout_command.dart';
-import 'package:segno/visualizer/readout_screen.dart';
-import 'package:segno/visualizer/screen_link.dart';
-import 'package:segno/visualizer/screen_link_waveform_service.dart';
+import 'package:screen_link_client/screen_link_client.dart';
 
 /// An in-memory [PortDirectory]: both ends run in the test isolate, so the
 /// link is exercised over real ports without the VM-wide registry.
@@ -22,6 +17,48 @@ class _Directory implements PortDirectory {
   void publish(String name, SendPort port) => ports[name] = port;
 }
 
+/// The readout's end, with what it last received held the way the readout
+/// screen holds it: a frame without peaks keeps the peaks before it, and a
+/// hide drops everything.
+class _Readout {
+  new(this.link) {
+    link
+      ..visibility.listen((shown) {
+        visible = shown;
+        if (shown) return;
+        frame = (samples: Float32List(0), progress: 0, selectedTrack: '');
+        readout = const {};
+      })
+      ..waveforms.listen((payload) {
+        final samples = payload['samples'];
+        frame = (
+          samples: samples is Float32List ? samples : frame.samples,
+          progress: (payload['progress']! as num).toDouble(),
+          selectedTrack: payload['selectedTrack']! as String,
+        );
+      })
+      ..readouts.listen((map) => readout = map)
+      ..calibrations.listen((step) => calibration = step);
+  }
+
+  final ReadoutScreenLink link;
+  bool visible = false;
+  ({Float32List samples, double progress, String selectedTrack}) frame = (
+    samples: Float32List(0),
+    progress: 0,
+    selectedTrack: '',
+  );
+  Map<Object?, Object?> readout = const {};
+  ReadoutCalibration? calibration;
+
+  Stream<Object?> get refusals => link.refusals;
+  void markRastered() => link.markRastered();
+  void sendActivity() => link.sendActivity();
+  void sendCommand(Map<String, Object?> command) => link.sendCommand(command);
+  void sendCalibrationTap(({double x, double y}) tap) =>
+      link.sendCalibrationTap(tap);
+}
+
 /// Lets queued port messages (and their replies) be delivered.
 Future<void> settle() async {
   for (var i = 0; i < 5; i++) {
@@ -33,17 +70,17 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late _Directory directory;
-  late ScreenLinkWaveformService service;
+  late ScreenLinkMain service;
 
-  ReadoutScreenLink startReadout() {
+  _Readout startReadout() {
     final link = ReadoutScreenLink(directory: directory)..start();
     addTearDown(link.dispose);
-    return link;
+    return _Readout(link);
   }
 
   setUp(() {
     directory = _Directory();
-    service = ScreenLinkWaveformService(
+    service = ScreenLinkMain(
       directory: directory,
       readyTimeout: const Duration(milliseconds: 200),
       ackTimeout: const Duration(milliseconds: 200),
@@ -59,7 +96,7 @@ void main() {
       expect(await opening, isTrue);
       await settle();
       expect(service.isOpen, isTrue);
-      expect(readout.visible.value, isTrue);
+      expect(readout.visible, isTrue);
     });
 
     test('finds a readout that started first, through the greeting', () async {
@@ -68,7 +105,7 @@ void main() {
 
       expect(await service.open(), isTrue);
       await settle();
-      expect(readout.visible.value, isTrue);
+      expect(readout.visible, isTrue);
     });
 
     test('reports failure when no readout ever announces itself', () async {
@@ -79,7 +116,7 @@ void main() {
     test('a readout stays blank until the main screen opens it', () async {
       final readout = startReadout();
       await settle();
-      expect(readout.visible.value, isFalse);
+      expect(readout.visible, isFalse);
     });
   });
 
@@ -92,7 +129,7 @@ void main() {
     expect(await opening, isTrue, reason: 'the readout is reachable');
     await settle();
     expect(service.isOpen, isFalse);
-    expect(readout.visible.value, isFalse);
+    expect(readout.visible, isFalse);
   });
 
   test('a newer open survives an older one timing out', () async {
@@ -107,17 +144,17 @@ void main() {
     expect(await second, isTrue);
     await settle();
     expect(service.isOpen, isTrue);
-    expect(readout.visible.value, isTrue);
+    expect(readout.visible, isTrue);
   });
 
   test('a readout announcing to a closed link is told to stay blank', () async {
-    final readout = startReadout();
-    readout.visible.value = true; // left showing by an earlier main screen
+    // Left showing by an earlier main screen.
+    final readout = startReadout()..visible = true;
 
     await service.close();
     await settle();
 
-    expect(readout.visible.value, isFalse);
+    expect(readout.visible, isFalse);
   });
 
   test('the re-seed pushed on the first announcement lands', () async {
@@ -132,8 +169,8 @@ void main() {
 
     expect(await opening, isTrue);
     await seeded.future;
-    expect(readout.frame.value.samples, peaks);
-    expect(readout.frame.value.selectedTrack, 'Seed');
+    expect(readout.frame.samples, peaks);
+    expect(readout.frame.selectedTrack, 'Seed');
   });
 
   test('hiding drops what the readout held', () async {
@@ -143,13 +180,13 @@ void main() {
 
     await service.close();
     await settle();
-    expect(readout.frame.value.samples, isEmpty);
-    expect(readout.frame.value.selectedTrack, isEmpty);
+    expect(readout.frame.samples, isEmpty);
+    expect(readout.frame.selectedTrack, isEmpty);
 
     // Reopened, the next frame carries the peaks again.
     await service.open();
     await service.pushWaveform(Float32List.fromList([1]), 0.6, 'T');
-    expect(readout.frame.value.samples, [1.0]);
+    expect(readout.frame.samples, [1.0]);
   });
 
   test('close blanks the readout and stops pushes', () async {
@@ -159,12 +196,12 @@ void main() {
 
     await service.close();
     await settle();
-    expect(readout.visible.value, isFalse);
+    expect(readout.visible, isFalse);
     expect(service.isOpen, isFalse);
 
     await service.pushWaveform(Float32List.fromList([1]), 0.5, 'T1');
     await settle();
-    expect(readout.frame.value.samples, isEmpty);
+    expect(readout.frame.samples, isEmpty);
   });
 
   group('pushWaveform', () {
@@ -174,14 +211,14 @@ void main() {
       final peaks = Float32List.fromList([0.1, 0.5, 0.9]);
 
       await service.pushWaveform(peaks, 0.25, 'Track 1');
-      expect(readout.frame.value.samples, peaks);
-      expect(readout.frame.value.progress, 0.25);
-      expect(readout.frame.value.selectedTrack, 'Track 1');
+      expect(readout.frame.samples, peaks);
+      expect(readout.frame.progress, 0.25);
+      expect(readout.frame.selectedTrack, 'Track 1');
 
       // Same peaks: a progress-only frame, which must not blank the waveform.
       await service.pushWaveform(peaks, 0.75, 'Track 1');
-      expect(readout.frame.value.samples, peaks);
-      expect(readout.frame.value.progress, 0.75);
+      expect(readout.frame.samples, peaks);
+      expect(readout.frame.progress, 0.75);
     });
 
     test('fails when the readout never acknowledges', () async {
@@ -214,35 +251,51 @@ void main() {
 
       // The readout restarts: a fresh link, holding nothing, publishes over the
       // old one and announces itself again.
-      expect(readout.frame.value.samples, peaks);
+      expect(readout.frame.samples, peaks);
       final restarted = startReadout();
       await settle();
       expect(announcements, 2);
-      expect(restarted.visible.value, isTrue);
+      expect(restarted.visible, isTrue);
 
       // The same peaks are sent again, because the new readout has none.
       await service.pushWaveform(peaks, 0.2, 'T');
-      expect(restarted.frame.value.samples, peaks);
+      expect(restarted.frame.samples, peaks);
     });
   });
 
   group('pushReadout', () {
-    const readout = PerformanceReadout(
-      selected: ReadoutTrack(channel: 1, name: 'Loop', state: 'playing'),
-      tempoBpm: 96,
-    );
+    Map<String, Object?> readout() => {
+      'selected': {'channel': 1, 'name': 'Loop', 'state': 'playing'},
+      'tempoBpm': 96.0,
+      'tracks': [1, 2],
+    };
 
-    test('delivers a readout and skips an identical one', () async {
+    test('delivers a readout and skips an equal one', () async {
       final link = startReadout();
       await service.open();
 
-      await service.pushReadout(readout);
-      expect(link.readout.value, readout);
+      await service.pushReadout(readout());
+      expect(link.readout, readout());
 
-      link.readout.value = const PerformanceReadout();
-      await service.pushReadout(readout);
+      // An equal map, built anew, is the same readout.
+      link.readout = const {};
+      await service.pushReadout(readout());
       await settle();
-      expect(link.readout.value, const PerformanceReadout());
+      expect(link.readout, isEmpty);
+
+      // One that differs anywhere, however deep, is sent.
+      await service.pushReadout({
+        ...readout(),
+        'tracks': [1, 3],
+      });
+      expect(link.readout['tracks'], [1, 3]);
+      await service.pushReadout({
+        ...readout(),
+        'selected': {'channel': 2, 'name': 'Loop', 'state': 'playing'},
+      });
+      expect((link.readout['selected']! as Map)['channel'], 2);
+      await service.pushReadout({...readout(), 'extra': true});
+      expect(link.readout['extra'], isTrue);
     });
   });
 
@@ -261,29 +314,32 @@ void main() {
 
   test('a command on the readout reaches the main screen (#1654)', () async {
     final link = startReadout();
-    final commands = <ReadoutCommand>[];
+    final commands = <Map<Object?, Object?>>[];
     service.onReadoutCommand = commands.add;
     await service.open();
     await settle();
 
     link
-      ..sendCommand(const TempoNudge(0.1))
-      ..sendCommand(const TimingSet(RecordTiming.half));
+      ..sendCommand({'kind': 'tempo.nudge', 'delta': 0.1})
+      ..sendCommand({'kind': 'timing.set', 'timing': 'half'});
     await settle();
 
-    expect(commands, const [TempoNudge(0.1), TimingSet(RecordTiming.half)]);
+    expect(commands, [
+      {'kind': 'tempo.nudge', 'delta': 0.1},
+      {'kind': 'timing.set', 'timing': 'half'},
+    ]);
   });
 
-  test('a garbled command is dropped', () async {
+  test('a command that is not a map is dropped', () async {
     startReadout();
-    final commands = <ReadoutCommand>[];
+    final commands = <Map<Object?, Object?>>[];
     service.onReadoutCommand = commands.add;
     await service.open();
     await settle();
 
     directory.ports[screenLinkMainPort]!.send({
       'op': ScreenLinkOp.command,
-      'command': {'kind': 'tempo.set', 'bpm': 'fast'},
+      'command': 'tempo.set fast',
     });
     await settle();
 
@@ -292,28 +348,21 @@ void main() {
 
   test("a refusal reaches the readout's Loop panel (#1654)", () async {
     final link = startReadout();
-    final refusals = <ReadoutRefusal>[];
+    final refusals = <Object?>[];
     final sub = link.refusals.listen(refusals.add);
     addTearDown(sub.cancel);
     await service.open();
     await settle();
 
     service
-      ..showRefusal(ReadoutRefusal.tempoClearLocked)
-      ..showRefusal(ReadoutRefusal.tempoClearStopped);
+      ..showRefusal('tempoClearLocked')
+      ..showRefusal('tempoClearStopped');
     await settle();
-    expect(refusals, const [
-      ReadoutRefusal.tempoClearLocked,
-      ReadoutRefusal.tempoClearStopped,
-    ]);
+    expect(refusals, const ['tempoClearLocked', 'tempoClearStopped']);
 
-    // A garbled one is dropped, and a closed readout hears none.
-    directory.ports[screenLinkReadoutPort]!.send({
-      'op': ScreenLinkOp.refused,
-      'refusal': 'later',
-    });
+    // A closed readout hears none.
     await service.close();
-    service.showRefusal(ReadoutRefusal.tempoClearOther);
+    service.showRefusal('tempoClearOther');
     await settle();
     expect(refusals, hasLength(2));
   });
@@ -334,10 +383,7 @@ void main() {
         isTrue,
       );
       await settle();
-      expect(link.calibration.value, (
-        target: (x: 0.12, y: 0.16),
-        label: '1 of 5',
-      ));
+      expect(link.calibration, (target: (x: 0.12, y: 0.16), label: '1 of 5'));
 
       link.sendCalibrationTap((x: 0.13, y: 0.15));
       await settle();
@@ -345,7 +391,7 @@ void main() {
 
       expect(await service.showCalibrationTarget(null), isTrue);
       await settle();
-      expect(link.calibration.value, isNull);
+      expect(link.calibration, isNull);
     });
 
     test('reports an unreachable readout', () async {
@@ -371,7 +417,7 @@ void main() {
                 0.5,
                 'Track',
               )
-            : service.pushReadout(PerformanceReadout(tsNum: value));
+            : service.pushReadout({'tsNum': value});
 
         bool carriesData(Map<Object?, Object?> delivery) => waveform
             ? delivery.containsKey('samples')
@@ -502,7 +548,7 @@ void main() {
       await settle();
       expect(await service.ping(), isTrue);
       await settle();
-      expect(readout.visible.value, isFalse);
+      expect(readout.visible, isFalse);
       expect(service.isOpen, isFalse);
     });
   });
