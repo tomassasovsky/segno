@@ -1,4 +1,5 @@
 import 'package:equatable/equatable.dart';
+import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/looper/model/record_options.dart';
 
 /// Presentation acknowledgement for the most recent length edit.
@@ -23,12 +24,21 @@ final class LengthEditAttempt extends Equatable {
   List<Object?> get props => [id, channel, bars, phase, capacityFailure];
 }
 
-/// Accepted owner projection plus presentation-only edit acknowledgement.
+/// Accepted owner projection plus presentation-only edit acknowledgement,
+/// and what switching to each looper mode would do when last measured.
 final class RecordOptionsViewState extends Equatable {
-  const new({required this.options, this.lengthAttempt});
+  const new({
+    required this.options,
+    this.lengthAttempt,
+    this.looperModeGates = const {},
+  });
   final RecordOptions options;
   final LengthEditAttempt? lengthAttempt;
 
+  /// What switching to each mode would do, as the engine measured it at the
+  /// last `RecordOptionsCubit.measureLooperModes`.
+  final Map<LooperMode, LooperModeGate> looperModeGates;
+
   @override
-  List<Object?> get props => [options, lengthAttempt];
+  List<Object?> get props => [options, lengthAttempt, looperModeGates];
 }

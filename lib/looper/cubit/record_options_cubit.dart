@@ -27,6 +27,7 @@ class RecordOptionsCubit({required RecordSettings settings})
         lengthAttempt: _attemptLifetime == _settings.recordLengthLifetime
             ? state.lengthAttempt
             : null,
+        looperModeGates: state.looperModeGates,
       ),
     );
   }
@@ -37,10 +38,21 @@ class RecordOptionsCubit({required RecordSettings settings})
       _settings.setDefaultMultiple(multiple);
   Future<void> setDefaultLengthBars(int bars) => _setLength(null, bars);
 
-  /// What switching to [mode] would do right now.
-  // ignore: prefer_void_public_cubit_methods
-  LooperModeGate looperModeGate(LooperMode mode) =>
-      _settings.looperModeGate(mode);
+  /// Measures what switching to each looper mode would do right now, into
+  /// [RecordOptionsViewState.looperModeGates].
+  void measureLooperModes() {
+    if (isClosed) return;
+    emit(
+      RecordOptionsViewState(
+        options: state.options,
+        lengthAttempt: state.lengthAttempt,
+        looperModeGates: {
+          for (final mode in LooperMode.values)
+            mode: _settings.looperModeGate(mode),
+        },
+      ),
+    );
+  }
 
   /// Switches the looper mode through the Record length owner.
   Future<void> setLooperMode(LooperMode mode) async {
@@ -66,6 +78,7 @@ class RecordOptionsCubit({required RecordSettings settings})
           bars: bars,
           phase: LengthEditPhase.pending,
         ),
+        looperModeGates: state.looperModeGates,
       ),
     );
     final outcome = channel == null
@@ -74,7 +87,12 @@ class RecordOptionsCubit({required RecordSettings settings})
     if (isClosed || state.lengthAttempt?.id != id) return;
     if (lifetime != _settings.recordLengthLifetime ||
         outcome.status == RecordLengthStatus.superseded) {
-      emit(RecordOptionsViewState(options: state.options));
+      emit(
+        RecordOptionsViewState(
+          options: state.options,
+          looperModeGates: state.looperModeGates,
+        ),
+      );
       return;
     }
     emit(
@@ -89,6 +107,7 @@ class RecordOptionsCubit({required RecordSettings settings})
               : LengthEditPhase.refused,
           capacityFailure: outcome.engineResult == EngineResult.capacity,
         ),
+        looperModeGates: state.looperModeGates,
       ),
     );
   }
