@@ -12,11 +12,15 @@ class _MockCalibration extends Mock implements TouchCalibrationRepository;
 
 void main() {
   late _MockCalibration calibration;
+  late RecordingLog log;
 
-  setUp(() => calibration = _MockCalibration());
+  setUp(() {
+    calibration = _MockCalibration();
+    log = RecordingLog();
+  });
 
   TouchCalibrationSupportCubit build() =>
-      TouchCalibrationSupportCubit(log: silentLog, calibration: calibration);
+      TouchCalibrationSupportCubit(log: log.sink, calibration: calibration);
 
   group('TouchCalibrationSupportCubit', () {
     test('is not calibratable before it asks', () {
@@ -50,7 +54,11 @@ void main() {
         await pumpEventQueue();
       },
       expect: () => <bool>[],
-      verify: (cubit) => expect(cubit.state, isFalse),
+      verify: (cubit) {
+        expect(cubit.state, isFalse);
+        expect(log.lines, ['E touch calibration support check failed']);
+        expect(log.errors.single, isA<StateError>());
+      },
     );
 
     test('an answer after close is dropped', () async {

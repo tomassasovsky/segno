@@ -227,6 +227,9 @@ class _RecordingWindowService implements MainScreenLink {
   Duration readoutFailDelay = Duration.zero;
 
   @override
+  Future<bool> ping() async => false;
+
+  @override
   void Function()? onWindowReady;
 
   @override
@@ -886,6 +889,7 @@ void main() {
           performanceRepository: performanceRepository,
           backingRepository: testBackingRepository(),
           console: testConsoleServices(powerKey: powerKeySource),
+          fxCatalogue: TestFxCatalogue(),
         ),
       );
       watchNotices(tester);
@@ -904,6 +908,7 @@ void main() {
       await tester.pumpWidget(
         App(
           console: testConsoleServices(),
+          fxCatalogue: TestFxCatalogue(),
           guards: clients.guards,
           storage: clients.storage,
           pedalRepository: clients.pedal,
@@ -1008,6 +1013,7 @@ void main() {
         await tester.pumpWidget(
           App(
             console: testConsoleServices(),
+            fxCatalogue: TestFxCatalogue(),
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -3797,6 +3803,7 @@ void main() {
         await tester.pumpWidget(
           App(
             console: testConsoleServices(),
+            fxCatalogue: TestFxCatalogue(),
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -4006,6 +4013,7 @@ void main() {
       var selected = firstClients;
       App buildApp() => App(
         console: testConsoleServices(),
+        fxCatalogue: TestFxCatalogue(),
         guards: selected.guards,
         storage: selected.storage,
         pedalRepository: selected.pedal,
@@ -4067,6 +4075,7 @@ void main() {
         await tester.pumpWidget(
           App(
             console: testConsoleServices(),
+            fxCatalogue: TestFxCatalogue(),
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -4117,6 +4126,7 @@ void main() {
       await tester.pumpWidget(
         App(
           console: testConsoleServices(),
+          fxCatalogue: TestFxCatalogue(),
           guards: clients.guards,
           storage: clients.storage,
           pedalRepository: clients.pedal,
@@ -4444,6 +4454,7 @@ void main() {
         await tester.pumpWidget(
           App(
             console: testConsoleServices(),
+            fxCatalogue: TestFxCatalogue(),
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -4556,6 +4567,7 @@ void main() {
         await tester.pumpWidget(
           App(
             console: testConsoleServices(),
+            fxCatalogue: TestFxCatalogue(),
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -4703,6 +4715,7 @@ void main() {
         await tester.pumpWidget(
           App(
             console: testConsoleServices(),
+            fxCatalogue: TestFxCatalogue(),
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -4768,6 +4781,7 @@ void main() {
         await tester.pumpWidget(
           App(
             console: testConsoleServices(),
+            fxCatalogue: TestFxCatalogue(),
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -4845,6 +4859,7 @@ void main() {
         await tester.pumpWidget(
           App(
             console: testConsoleServices(),
+            fxCatalogue: TestFxCatalogue(),
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -4959,6 +4974,7 @@ void main() {
         await tester.pumpWidget(
           App(
             console: testConsoleServices(),
+            fxCatalogue: TestFxCatalogue(),
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -5430,6 +5446,7 @@ void main() {
         await tester.pumpWidget(
           App(
             console: testConsoleServices(),
+            fxCatalogue: TestFxCatalogue(),
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -5924,6 +5941,7 @@ void main() {
         await tester.pumpWidget(
           App(
             console: testConsoleServices(),
+            fxCatalogue: TestFxCatalogue(),
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,

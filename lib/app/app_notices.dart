@@ -89,6 +89,14 @@ abstract final class AppNoticeId {
   static const consoleLedsSave = 'consoleLedsSave';
 }
 
+/// Retry on the must-act recovery [id]: [retry] runs it, and the owner ends
+/// the message when it reports the recovery over.
+NoticeAction retryAction(String id, void Function() retry) => NoticeAction(
+  id: '${id}_${AppNoticeId.retry}',
+  label: (l10n) => l10n.powerRetry,
+  onPressed: retry,
+);
+
 /// Retry on a must-act recovery: runs [recover] and ends the message [id]
 /// in [notices] when it says the condition is over. [recover] reads the
 /// owner's state after its attempt, so a failure raised while it ran keeps
@@ -97,10 +105,9 @@ NoticeAction retryNoticeAction(
   NoticesCubit notices,
   String id,
   Future<bool> Function() recover,
-) => NoticeAction(
-  id: '${id}_${AppNoticeId.retry}',
-  label: (l10n) => l10n.powerRetry,
-  onPressed: () => unawaited(
+) => retryAction(
+  id,
+  () => unawaited(
     recover().then((recovered) {
       if (recovered && !notices.isClosed) notices.clear(id);
     }),

@@ -19,6 +19,7 @@ import 'package:segno/control/binding/fx_assignment_names.dart';
 import 'package:segno/control/binding/fx_assignments.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/cubit/fx_cubit.dart';
 import 'package:segno/looper/cubit/fx_presets_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
@@ -53,14 +54,10 @@ import 'package:settings_repository/settings_repository.dart';
 /// a whole track, All tracks and an output all arrive at the same editor.
 class FxPage extends StatelessWidget {
   /// Creates an [FxPage] opened on [initial].
-  const new({this.initial, this.catalogue, this.onStage, super.key});
+  const new({this.initial, this.onStage, super.key});
 
   /// Where the page opens, or the first live input when absent.
   final FxDestination? initial;
-
-  /// The catalogue Add effects offers. Injected so a test and a screenshot
-  /// need no asset bundle, and so the app loads it once rather than per open.
-  final FxCatalogue? catalogue;
 
   /// Runs when Stage is chosen, after the route's navigation ends.
   final VoidCallback? onStage;
@@ -73,7 +70,7 @@ class FxPage extends StatelessWidget {
       persistence: context.read<FxChainPersistence>(),
       initial: initial,
     ),
-    child: FxView(catalogue: catalogue, onStage: onStage),
+    child: FxView(onStage: onStage),
   );
 }
 
@@ -81,10 +78,7 @@ class FxPage extends StatelessWidget {
 @visibleForTesting
 class FxView extends StatefulWidget {
   /// Creates an [FxView].
-  const new({this.catalogue, this.onStage, super.key});
-
-  /// The catalogue Add effects offers, or the bundled one when absent.
-  final FxCatalogue? catalogue;
+  const new({this.onStage, super.key});
 
   /// Clears the tray when this route is left for Stage.
   final VoidCallback? onStage;
@@ -407,7 +401,9 @@ class _FxViewState extends State<FxView> {
     final chain = group.chain;
     final presets = context.read<FxPresetsCubit>();
     final fx = context.read<FxCubit>();
-    final catalogue = widget.catalogue ?? FxCatalogue.empty;
+    // Read before the page opened (openFx waits for it).
+    final catalogue =
+        context.read<FxCatalogueCubit>().state ?? FxCatalogue.empty;
     final entries = _entriesOf(context, address);
     fx.weighAdditions(
       address,
@@ -640,7 +636,9 @@ class _FxViewState extends State<FxView> {
     final selection = context.read<FxCubit>();
     final entries = _entriesOf(context, address);
     final presets = context.read<FxPresetsCubit>();
-    final catalogue = widget.catalogue ?? FxCatalogue.empty;
+    // Read before the page opened (openFx waits for it).
+    final catalogue =
+        context.read<FxCatalogueCubit>().state ?? FxCatalogue.empty;
     selection.weighAdditions(
       address,
       entries,

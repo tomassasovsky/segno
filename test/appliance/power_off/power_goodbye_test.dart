@@ -275,6 +275,23 @@ void main() {
       expect(bar.value, 0.5);
     });
 
+    testWidgets('every save step on the wire shows the step of its name', (
+      tester,
+    ) async {
+      for (final step in ReadoutSavingStep.values) {
+        await pumpFace(
+          tester,
+          PerformanceReadout(goodbye: ReadoutGoodbye.saving, savingStep: step),
+        );
+        final l10n = tester
+            .element(find.byKey(const Key('readout_goodbye_saving')))
+            .l10n;
+        final named = PowerStep.values.where((p) => p.name == step.name);
+        expect(named, hasLength(1), reason: step.name);
+        expect(find.text(powerStepLabel(l10n, named.single)), findsOneWidget);
+      }
+    });
+
     testWidgets('Safe to switch off: the check ring, no logo', (tester) async {
       await pumpFace(
         tester,

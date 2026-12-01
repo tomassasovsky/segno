@@ -72,6 +72,10 @@ class ReadoutRepository {
   Future<void> pushReadout(PerformanceReadout readout) =>
       _link.pushReadout(readout.toMap());
 
+  /// Asks the readout whether it draws: `true` once it has rasterized its
+  /// first frame and answered (the boot health gate's readout check, #976).
+  Future<bool> ping() => _link.ping();
+
   /// Tells the readout the main screen refused a command it sent.
   void showRefusal(ReadoutRefusal refusal) => _link.showRefusal(refusal.name);
 

@@ -4,8 +4,9 @@ Data client for the screen link between the Segno console's two Flutter
 engines. ivi-homescreen runs the main screen and the 7" readout on the Track
 display as two engines in one process: two isolate groups in one Dart VM.
 They share no objects, but they share the VM's isolate name registry, so each
-end publishes a `SendPort` under a fixed name (`dart:ui`'s
-`IsolateNameServer`, behind `PortDirectory`) and looks the other's up.
+end publishes a `SendPort` under a fixed name in a `PortDirectory` and looks
+the other's up. The app gives both ends its directory over `dart:ui`'s
+`IsolateNameServer`, so this package stays pure Dart.
 
 - `ScreenLinkMain` is the main screen's end (`MainScreenLink`): it shows and
   hides the readout, pushes waveform frames and readout maps that the readout
@@ -26,14 +27,16 @@ through `package:readout_repository/system.dart`.
 ```dart
 import 'package:screen_link_client/screen_link_client.dart';
 
-Future<void> showReadout() async {
-  final link = ScreenLinkMain();
+// `directory` is where both ends publish their inboxes: the app's is over
+// dart:ui's IsolateNameServer.
+Future<void> showReadout(PortDirectory directory) async {
+  final link = ScreenLinkMain(directory: directory);
   if (!await link.open()) return;
   await link.pushReadout({'tempoBpm': 120.0, 'tsNum': 4, 'tsDen': 4});
 }
 
-void runReadoutEnd() {
-  final link = ReadoutScreenLink()..start();
+void runReadoutEnd(PortDirectory directory) {
+  final link = ReadoutScreenLink(directory: directory)..start();
   link.readouts.listen((readout) => print(readout['tempoBpm']));
 }
 ```
@@ -50,12 +53,13 @@ void runReadoutEnd() {
   fails.
 - A push that is never acknowledged completes with an error, so the caller
   sends it again.
-- Flutter SDK package only for `dart:ui`'s `IsolateNameServer`.
 
 ## Testing
 
+Pure Dart package:
+
 ```sh
-flutter test
+dart test
 ```
 
 The tests run both ends in the test isolate over real ports, with a port

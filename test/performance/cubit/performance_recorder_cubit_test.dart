@@ -1431,6 +1431,28 @@ void main() {
     });
   });
 
+  group('revealTake', () {
+    test("opens the take's folder through the repository", () async {
+      final revealed = <String>[];
+      final repository = PerformanceRepository(
+        bootId: () => '',
+        storageIo: fakeStorageIo,
+        guards: GuardRegistry(),
+        engine: engine,
+        exportsRoot: () async => '${tempDir.path}/exports',
+        revealFolder: (path) async => revealed.add(path),
+      );
+      addTearDown(repository.dispose);
+      final cubit = PerformanceRecorderCubit(performance: repository);
+      addTearDown(cubit.close);
+
+      cubit.revealTake('/exports/set-1');
+      await pumpEventQueue();
+
+      expect(revealed, ['/exports/set-1']);
+    });
+  });
+
   group('renameCompletedCapture', () {
     test('renames via the repository and updates the result path', () async {
       final cubit = await completedCubit();

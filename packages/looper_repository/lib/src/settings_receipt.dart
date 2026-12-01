@@ -111,7 +111,7 @@ final class SettingsReceipt<T extends Object> {
     int attempts = 50,
   }) {
     final pending = _pending;
-    if (pending == null) return Future.value(_lastResult);
+    if (pending == null) return Future.syncValue(_lastResult);
     return pending.observation.wait(
       pollInterval: pollInterval,
       attempts: attempts,

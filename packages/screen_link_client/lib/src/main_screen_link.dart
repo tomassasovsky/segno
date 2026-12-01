@@ -86,6 +86,10 @@ abstract interface class MainScreenLink {
   /// refusal's wire name. Dropped when the readout is not linked: the panel
   /// that sent the command is gone with it.
   void showRefusal(String refusal);
+
+  /// Asks the readout whether it draws, for the boot health gate (#976):
+  /// `true` once it has rasterized its first frame and answered.
+  Future<bool> ping();
 }
 
 /// A link to no readout: tests, and the macOS dev host, which has no Track
@@ -120,6 +124,9 @@ class NoopMainScreenLink implements MainScreenLink {
 
   @override
   void showRefusal(String refusal) {}
+
+  @override
+  Future<bool> ping() async => false;
 
   @override
   Future<void> pushWaveform(

@@ -9,7 +9,6 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:fx_catalogue/fx_catalogue.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
@@ -31,6 +30,7 @@ import 'package:segno/common/console_surface.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/view/foot_mixer_view.dart';
@@ -307,6 +307,10 @@ void main() {
         RepositoryProvider<PedalRepository>.value(value: pedalRepo),
         // Not the console: Settings shows no Power.
         RepositoryProvider.value(value: const ApplianceHost(isConsole: false)),
+        // The catalogue the Effects route waits for.
+        BlocProvider(
+          create: (_) => FxCatalogueCubit(repository: TestFxCatalogue()),
+        ),
       ],
       child: BlocProvider<NoticesCubit>.value(
         value: notices,
@@ -1288,8 +1292,6 @@ void main() {
   });
 
   testWidgets('G reaches the Effects route', (tester) async {
-    setSegnoFxCatalogueForTest(FxCatalogue.empty);
-    addTearDown(() => setSegnoFxCatalogueForTest(null));
     seed(const LooperState(tracks: [Track()]));
     final pushed = <Route<dynamic>>[];
     await pump(tester, navigatorObservers: [_PushObserver(pushed.add)]);
@@ -2682,8 +2684,6 @@ void main() {
     });
 
     testWidgets('FX opens the Effects editor at that track', (tester) async {
-      setSegnoFxCatalogueForTest(FxCatalogue.empty);
-      addTearDown(() => setSegnoFxCatalogueForTest(null));
       seed(
         const LooperState(
           tracks: [

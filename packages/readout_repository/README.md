@@ -27,8 +27,10 @@ which nothing else imports.
 import 'package:readout_repository/readout_repository.dart';
 import 'package:readout_repository/system.dart';
 
-Future<void> drawOnTheTrackDisplay() async {
-  final readout = ReadoutRepository(link: ScreenLinkMain());
+Future<void> drawOnTheTrackDisplay(PortDirectory directory) async {
+  final readout = ReadoutRepository(
+    link: ScreenLinkMain(directory: directory),
+  );
   final commands = readout.commands.listen(print);
   if (await readout.open()) {
     await readout.pushReadout(const PerformanceReadout(tempoBpm: 120));
@@ -47,8 +49,10 @@ Future<void> drawOnTheTrackDisplay() async {
 
 ## Testing
 
+Pure Dart package:
+
 ```sh
-flutter test
+dart test
 ```
 
 ## License

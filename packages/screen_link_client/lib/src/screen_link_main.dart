@@ -19,7 +19,7 @@ import 'package:screen_link_client/src/screen_link.dart';
 class ScreenLinkMain implements MainScreenLink {
   /// Creates a [ScreenLinkMain].
   new({
-    this._directory = const IsolateNameServerDirectory(),
+    required this._directory,
     this.readyTimeout = const Duration(seconds: 10),
     this.ackTimeout = const Duration(seconds: 2),
   });
@@ -250,6 +250,7 @@ class ScreenLinkMain implements MainScreenLink {
   /// (the boot health gate's readout check, #976). `false` when it did not, or
   /// has not announced itself: a readout that came up first is greeted by this
   /// call and answers the next one.
+  @override
   Future<bool> ping() async {
     _listen();
     if (_screen == null) return false;

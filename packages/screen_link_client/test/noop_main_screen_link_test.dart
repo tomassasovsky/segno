@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
-import 'package:flutter_test/flutter_test.dart';
 import 'package:screen_link_client/screen_link_client.dart';
+import 'package:test/test.dart';
 
 void main() {
   test(
@@ -13,6 +13,7 @@ void main() {
       await link.pushReadout(const {'tsNum': 3});
       link.showRefusal('tempoClearLocked');
       expect(await link.showCalibrationTarget((x: 0.5, y: 0.5)), isFalse);
+      expect(await link.ping(), isFalse);
       await link.close();
       expect(link.onWindowReady, isNull);
     },

@@ -33,12 +33,6 @@ void main() {
     });
     tearDown(() => key.close());
 
-    Future<String> save({
-      required String screen,
-      required DateTime at,
-      required List<int> png,
-    }) async => '';
-
     PowerKeySource open() {
       opened++;
       return key;
@@ -52,8 +46,7 @@ void main() {
     test('the readout opens no power button and tells systemd nothing', () {
       final services = consoleServicesFor(
         SegnoScreen.readout,
-        captureRequests: const Stream<void>.empty(),
-        saveCapture: save,
+        appliance: false,
         openPowerKey: open,
         notify: notify,
       );
@@ -69,8 +62,7 @@ void main() {
     test('the main screen opens the power button and answers its presses', () {
       final services = consoleServicesFor(
         SegnoScreen.main,
-        captureRequests: const Stream<void>.empty(),
-        saveCapture: save,
+        appliance: false,
         openPowerKey: open,
         notify: notify,
       );

@@ -2,22 +2,18 @@ name: screen_link_client
 description: >-
   Data client for the screen link between the Segno console's two Flutter
   engines: the main screen's end and the 7" readout's end, which find each
-  other through dart:ui's isolate name registry and exchange plain maps over
-  send ports. It carries the readout's wire format and knows nothing of what
-  the maps mean.
+  other through the port directory the app gives them and exchange plain
+  maps over send ports. It carries the readout's wire format and knows
+  nothing of what the maps mean. Pure Dart.
 version: 0.1.0
 publish_to: none
 
 environment:
   sdk: ^3.14.0
-  flutter: ^3.50.0
 
 dependencies:
-  flutter:
-    sdk: flutter
   meta: ^1.16.0
 
 dev_dependencies:
-  flutter_test:
-    sdk: flutter
+  test: ^1.25.0
   very_good_analysis: ^11.0.0

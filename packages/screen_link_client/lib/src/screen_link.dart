@@ -1,37 +1,19 @@
 import 'dart:isolate';
 import 'dart:typed_data';
-import 'dart:ui' show IsolateNameServer;
 
 /// Where each end of the screen link publishes its inbox.
 ///
 /// The two screens are two Flutter engines in one process, and therefore two
 /// isolate groups in one Dart VM. They cannot share objects, but they share the
 /// VM's isolate name registry, so each end publishes a [SendPort] under a fixed
-/// name and looks the other end's up.
+/// name and looks the other end's up. The app's is over `dart:ui`'s isolate
+/// name registry, which this package does not import.
 abstract interface class PortDirectory {
   /// The port published under [name], or `null` when none is.
   SendPort? lookup(String name);
 
   /// Publishes [port] under [name], replacing anything published there before.
   void publish(String name, SendPort port);
-}
-
-/// [PortDirectory] over `dart:ui`'s [IsolateNameServer], which is one registry
-/// per Dart VM and therefore shared by every engine in the process.
-class IsolateNameServerDirectory implements PortDirectory {
-  /// Creates an [IsolateNameServerDirectory].
-  const new();
-
-  @override
-  SendPort? lookup(String name) => IsolateNameServer.lookupPortByName(name);
-
-  @override
-  void publish(String name, SendPort port) {
-    // Registering refuses a taken name, and a name outlives the isolate that
-    // took it, so a stale mapping has to be removed first.
-    IsolateNameServer.removePortNameMapping(name);
-    IsolateNameServer.registerPortWithName(port, name);
-  }
 }
 
 /// The name the main screen publishes its inbox under.

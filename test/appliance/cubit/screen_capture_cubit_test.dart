@@ -50,9 +50,10 @@ void main() {
 
     test('a write that fails leaves the next one to write', () async {
       final written = <List<int>>[];
+      final log = RecordingLog();
       final cubit =
           ScreenCaptureCubit(
-              log: silentLog,
+              log: log.sink,
               repository: testConsoleServices(
                 saveCapture:
                     ({required screen, required at, required png}) async {
@@ -69,6 +70,11 @@ void main() {
       expect(written, [
         [2],
       ]);
+      expect(log.lines, [
+        'E capture: main failed',
+        'I capture: main wrote /data/capture/x.png',
+      ]);
+      expect(log.errors.single, isA<StateError>());
       await cubit.close();
     });
 

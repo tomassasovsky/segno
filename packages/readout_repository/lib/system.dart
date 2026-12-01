@@ -7,4 +7,4 @@
 library;
 
 export 'package:screen_link_client/screen_link_client.dart'
-    show NoopMainScreenLink, ReadoutScreenLink, ScreenLinkMain;
+    show NoopMainScreenLink, PortDirectory, ReadoutScreenLink, ScreenLinkMain;

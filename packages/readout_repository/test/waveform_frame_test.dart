@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
-import 'package:flutter_test/flutter_test.dart';
 import 'package:readout_repository/readout_repository.dart';
+import 'package:test/test.dart';
 
 void main() {
   group('waveformFrameFrom', () {

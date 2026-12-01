@@ -285,6 +285,10 @@ class PerformanceRecorderCubit({
     });
   }
 
+  /// Opens the take folder at [path] in the host's file manager: the
+  /// completion sheet's Show in Finder.
+  void revealTake(String path) => unawaited(_performance.revealTake(path));
+
   /// Renames the just-delivered capture to [to] (D-NAME) — the completion
   /// sheet's rename action. A no-op when not currently
   /// [PerformanceRecorderCompleted] with a delivered result. Rethrows

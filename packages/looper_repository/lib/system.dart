@@ -8,4 +8,4 @@
 library;
 
 export 'package:segno_engine/segno_engine.dart'
-    show EngineSnapshot, MockAudioEngine, NativeAudioEngine;
+    show AudioEngine, EngineSnapshot, MockAudioEngine, NativeAudioEngine;

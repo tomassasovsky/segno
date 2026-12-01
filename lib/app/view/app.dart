@@ -10,6 +10,7 @@ import 'package:cpu_load_repository/cpu_load_repository.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:fx_catalogue/fx_catalogue.dart';
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
@@ -52,6 +53,7 @@ import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
+import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/cubit/looper_notices_cubit.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/model/owned_setting.dart';
@@ -107,6 +109,7 @@ class App extends StatefulWidget {
     required this.storage,
     required this.pedalRepository,
     required this.console,
+    required this.fxCatalogue,
     this.instrumentRepository,
     this.audioRecoveryConfig,
     this.appliance = false,
@@ -146,6 +149,10 @@ class App extends StatefulWidget {
   /// The console's services: the rear power button's presses, among
   /// others the composition root wires outside the app.
   final ConsoleServicesRepository console;
+
+  /// The factory effects catalogue, read the first time an Effects surface
+  /// asks for it and kept.
+  final FxCatalogueRepository fxCatalogue;
 
   /// Whether this is the console, as the composition root decided it.
   /// Settings shows Power only there.
@@ -326,7 +333,7 @@ class _AppState extends State<App> {
             id: owned.id,
             tone: NoticeTone.warning,
             title: owned.recovery,
-            action: _retryAction(owned.id, () => recovery.retryOwned(setting)),
+            action: retryAction(owned.id, () => recovery.retryOwned(setting)),
           ),
         );
       case OwnedRefused(:final setting, :final ready):
@@ -346,7 +353,7 @@ class _AppState extends State<App> {
             tone: stopped ? NoticeTone.critical : NoticeTone.warning,
             title: (l10n) => l10n.mixSettingsRecoveryTitle,
             body: stopped ? (l10n) => l10n.mixSettingsStoppedBody : null,
-            action: _retryAction(AppNoticeId.mixSettings, recovery.retryMix),
+            action: retryAction(AppNoticeId.mixSettings, recovery.retryMix),
           ),
         );
       case MixRefused(:final notSaved, :final recoveryRequired):
@@ -364,15 +371,6 @@ class _AppState extends State<App> {
         _notices.clear(AppNoticeId.mixSettings);
     }
   }
-
-  /// Retry on the must-act recovery [id]: [retry] runs it, and a recovery
-  /// the owner reports as over ends the message.
-  static NoticeAction _retryAction(String id, void Function() retry) =>
-      NoticeAction(
-        id: '${id}_${AppNoticeId.retry}',
-        label: (l10n) => l10n.powerRetry,
-        onPressed: retry,
-      );
 
   static ({String id, NoticeText recovery, NoticeText refused}) _ownedNotice(
     OwnedSetting key,
@@ -570,6 +568,7 @@ class _AppState extends State<App> {
         RepositoryProvider.value(value: widget.touchCalibration),
         RepositoryProvider.value(value: widget.readout),
         RepositoryProvider.value(value: widget.console),
+        RepositoryProvider.value(value: widget.fxCatalogue),
         RepositoryProvider.value(value: _applianceHost),
         RepositoryProvider.value(value: widget.consoleFacts),
         RepositoryProvider.value(value: widget.cpuLoad),
@@ -638,6 +637,13 @@ class _AppState extends State<App> {
           // the two editors save into it, the library recalls from it, and My
           // presets renames and deletes in it — so it is owned once, here,
           // rather than per page.
+          // The factory catalogue Add effects offers, read on the first
+          // Effects open (openFx asks for it) and kept for the process.
+          BlocProvider(
+            create: (context) => FxCatalogueCubit(
+              repository: context.read<FxCatalogueRepository>(),
+            ),
+          ),
           BlocProvider(
             create: (context) {
               final cubit = FxPresetsCubit(
@@ -866,7 +872,7 @@ class _AppState extends State<App> {
           BlocProvider(
             create: (_) => RecordingDestinationCubit(
               repository: _storage,
-              sampleRate: () => widget.repository.state.status.sampleRate,
+              looper: widget.repository,
             ),
           ),
           BlocProvider(
@@ -923,8 +929,6 @@ class _AppView extends StatefulWidget {
 }
 
 class _AppViewState extends State<_AppView> {
-  /// The length and record timing owners' publications, which the readout's
-  /// Loop panel shows (#1654).
   bool _restoreNoticeScheduled = false;
 
   /// "Not now" on the power-cycle message holds until the next boot.
@@ -1089,11 +1093,6 @@ class _AppViewState extends State<_AppView> {
   void _syncWindow() => context.read<ReadoutDisplayCubit>().setEnabled(
     enabled: context.read<WaveformWindowCubit>().state.enabled,
   );
-
-  @override
-  void dispose() {
-    super.dispose();
-  }
 
   /// The pinned audio interface came back: a confirmation.
   ///

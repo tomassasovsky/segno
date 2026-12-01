@@ -16,6 +16,7 @@ import 'package:segno/audio_setup/cubit/monitor_cubit.dart';
 import 'package:segno/audio_setup/cubit/outputs_cubit.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/cubit/fx_presets_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
@@ -653,6 +654,13 @@ void main() {
               BlocProvider.value(value: tracks),
               BlocProvider.value(value: presets),
               BlocProvider<ControlCubit>.value(value: control),
+              // Read before the page opens, as openFx waits for it.
+              BlocProvider(
+                lazy: false,
+                create: (_) => FxCatalogueCubit(
+                  repository: TestFxCatalogue(loaded: catalogue ?? _catalogue),
+                )..load(),
+              ),
             ],
             child: MaterialApp(
               navigatorKey: segnoNavigatorKey,
@@ -667,10 +675,7 @@ void main() {
                   NoticeTheme.standard,
                 ],
               ),
-              home: FxPage(
-                initial: destination,
-                catalogue: catalogue ?? _catalogue,
-              ),
+              home: FxPage(initial: destination),
             ),
           ),
         ),

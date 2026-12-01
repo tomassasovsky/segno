@@ -2,8 +2,8 @@ import 'dart:async';
 import 'dart:isolate';
 import 'dart:typed_data';
 
-import 'package:flutter_test/flutter_test.dart';
 import 'package:screen_link_client/screen_link_client.dart';
+import 'package:test/test.dart';
 
 /// An in-memory [PortDirectory]: both ends run in the test isolate, so the
 /// link is exercised over real ports without the VM-wide registry.
@@ -67,8 +67,6 @@ Future<void> settle() async {
 }
 
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
-
   late _Directory directory;
   late ScreenLinkMain service;
 
