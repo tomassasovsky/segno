@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/model/fx_labels.dart';
 
 /// The value text of every built-in parameter at setting 0, its default and 1,
 /// as `type.key: [at 0, at default, at 1]`.

@@ -10,6 +10,7 @@ import 'dart:math' as math;
 
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/model/fx_labels.dart';
 import 'package:segno/looper/view/fx/fx_editor_parts.dart';
 import 'package:segno_engine/segno_engine.dart' show kFxLevelMax;
 

@@ -7,3 +7,4 @@ library;
 
 export 'package:brightness_client/brightness_client.dart'
     show createBrightnessClient, createDisplayOutputs;
+export 'package:spawn_process/spawn_process.dart' show runProcess;

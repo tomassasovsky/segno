@@ -211,6 +211,9 @@ class _AppState extends State<App> {
   late final StorageRepository _storage;
   late final AppRuntime _runtime;
   late final RecordOptionsCubit _recordView;
+
+  /// Whether this is the console, as the composition root decided it.
+  late final ApplianceHost _applianceHost;
   StreamSubscription<SettingsRecoveryState>? _settingsRecoverySubscription;
 
   /// The app's one notice centre (#1562), held while the Power screen is up.
@@ -225,6 +228,7 @@ class _AppState extends State<App> {
   void initState() {
     super.initState();
     _notices = NoticesCubit(stopwatch: Stopwatch.new);
+    _applianceHost = ApplianceHost(isConsole: widget.appliance);
     _pedal = widget.pedalRepository;
     _storage = widget.storage;
     _runtime = AppRuntime(
@@ -562,9 +566,7 @@ class _AppState extends State<App> {
         RepositoryProvider.value(value: widget.touchCalibration),
         RepositoryProvider.value(value: widget.readout),
         RepositoryProvider.value(value: widget.console),
-        RepositoryProvider.value(
-          value: ApplianceHost(isConsole: widget.appliance),
-        ),
+        RepositoryProvider.value(value: _applianceHost),
         RepositoryProvider.value(value: widget.consoleFacts),
         RepositoryProvider.value(value: widget.cpuLoad),
         RepositoryProvider.value(value: _storage),

@@ -5,5 +5,6 @@
 /// client factory.
 library;
 
+export 'package:spawn_process/spawn_process.dart' show runProcess;
 export 'package:touch_calibration_client/touch_calibration_client.dart'
     show createTouchCalibrationClient;
