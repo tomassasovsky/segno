@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:storage_repository/src/drive_export.dart';
 import 'package:storage_repository/storage_repository.dart';
 
 /// One `copyFile` call a [FakeDrive] received.
@@ -188,6 +189,26 @@ class FakeDrive implements StorageRepository {
 
   /// Reports a change to listeners.
   void announce() => _changes.add(current);
+
+  /// The repository's own export, over this drive's calls.
+  @override
+  Future<String> exportToDrive(
+    DriveExportPlan plan, {
+    required int generation,
+    required ConflictPolicy policy,
+    required WritePurpose purpose,
+    void Function(double fraction)? onProgress,
+    bool Function()? cancelled,
+    void Function(String step)? onSwapStep,
+  }) => DriveExport(this).run(
+    plan,
+    generation: generation,
+    policy: policy,
+    purpose: purpose,
+    onProgress: onProgress,
+    cancelled: cancelled,
+    onSwapStep: onSwapStep,
+  );
 
   /// Closes the change stream.
   Future<void> close() => _changes.close();

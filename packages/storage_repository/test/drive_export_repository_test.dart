@@ -32,7 +32,7 @@ void main() {
         if (entity.uri.pathSegments
             .where((s) => s.isNotEmpty)
             .last
-            .startsWith(DriveExport.stagingPrefix))
+            .startsWith(StorageRepository.exportStagingPrefix))
           entity.path,
     ];
   }

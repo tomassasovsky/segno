@@ -39,6 +39,49 @@
 #     file.
 #   update_repository: the appliance branch of createPlatformUpdateBackend,
 #     which only a Linux host takes; 98.7% on macOS.
+#   session_repository: the typed exceptions' messages, the lane-map JSON
+#     writer, and the parse and filesystem failures of listing, duplicating
+#     and migrating a bundle that the tests do not provoke; 98.0% on macOS.
+#   looper_repository: the engine refusals the fake engine never returns
+#     (chain, plugin and retime calls), the poll timer's teardown, and the
+#     plugin and track-effect value classes' equality; 96.3% on macOS.
+#   performance_repository: the arm failures the fake engine does not
+#     return, filesystem failures while recovering, moving and converting a
+#     take, and the take-being-recorded guards; 99.2% on macOS.
+#   controller_repository: the mapping model's JSON round trip for action
+#     and parameter controls, copyWith, and the enum name lookups; 89.6% on
+#     macOS.
+#   backing_repository: the forEngine factory and store getter, a decoder
+#     refusal mid-load, and the play after a reload; 97.2% on macOS.
+#   pedal_repository: the CTRL and power value classes' toString and props
+#     and the board-less link's override; 97.9% on macOS.
+#   screen_link_client: the unlinked readout's StateError; 99.5% on macOS.
+#   readout_repository: two command classes' equality overrides; 99.3% on
+#     macOS.
+#   console_facts_client: the fake factory behind kFakeConsoleFacts, the
+#     fake's retired-pairings answer, and the FileSystemException catches of
+#     the size and capture walks; 92.5% on macOS and in dart:3.14.0 on Linux.
+#   local_storage_client: nothing on macOS (100%); 98 is the figure the
+#     package had when its job was added.
+#   midi_device_repository: MidiConnection.hasSelection and the testing
+#     FakeMidiCapture's defaults and its send-while-closed error; 98.3% on
+#     macOS.
+#   routing_graph: one focus wrapper branch, a straight edge's line, and a
+#     geometry constructor; 99.0% on macOS.
+#   segno_engine: NativeAudioEngine's device, plugin and render calls that
+#     need an audio interface or a plugin, MockAudioEngine (the app's mock
+#     flavor and suite drive it), and the snapshot and value classes'
+#     equality; 78.6% on macOS.
+#   settings_repository: the save failures' messages, the value classes'
+#     hashCode, the checkpoint-not-restored throws, and load and save pairs
+#     no test reads back (pedal bindings, recent plugins, lane volumes);
+#     88.9% on macOS.
+#   wav_codec: the close of a part whose write failed; 99.5% on macOS and in
+#     dart:3.14.0 on Linux.
+#   wifi_client: SystemWifiClient's status, scan, disconnect and radio
+#     verbs and the monitor's error and late-kill paths, the unsupported
+#     client, and WifiNetwork.fromJson; 80.6% on macOS, 81.5% in dart:3.14.0
+#     on Linux, which this floor follows.
 # The native-backed suites (fuzz-tagged) run here too: segno_engine's build
 # hook builds the engine for each package's test run (#1783).
 set -euo pipefail
@@ -77,14 +120,14 @@ screen_link_client    flutter 99
 readout_repository    flutter 99
 systemd_notify_client dart    100
 brightness_repository dart    100
-console_facts_client  dart    90
+console_facts_client  dart    92
 local_storage_client  flutter 98
-midi_device_repository flutter 95
+midi_device_repository flutter 98
 routing_graph         flutter 97
 segno_engine          flutter 76
 settings_repository   flutter 86
-wav_codec             dart    97
-wifi_client           dart    78
+wav_codec             dart    99
+wifi_client           dart    81
 wifi_repository       dart    100
 "
 

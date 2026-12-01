@@ -14,9 +14,9 @@ name: ci-caches
 # The keys must be the ones the PR jobs compute: subosito/flutter-action's
 # defaults (every Flutter job in main.yaml), the console firmware job's
 # Arduino key, and the two apt package sets: the native jobs' and the ALSA
-# headers alone (the app-tests, packages, design and segno-engine-tests
-# jobs). Nothing reads the Very Good workflows' SDK key since main.yaml's
-# app checks run in jobs of its own (#1771), so it is not saved: it carried
+# headers alone (the app-tests, packages and design jobs). Nothing reads
+# the Very Good workflows' SDK key since main.yaml's app checks run in jobs
+# of its own (#1771), so it is not saved: it carried
 # the hash of every pubspec.lock, and each lock change saved another 1.6 GB.
 #
 # This is the only workflow that saves caches for the PR checks: main.yaml

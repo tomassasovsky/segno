@@ -7,6 +7,7 @@ import 'package:operation_guards/operation_guards.dart';
 import 'package:segno_engine/segno_engine.dart'
     as engine
     show RenameOutcome, StorageIo;
+import 'package:storage_repository/src/drive_export.dart';
 import 'package:storage_repository/src/models/conflict_policy.dart';
 import 'package:storage_repository/src/models/eject_outcome.dart';
 import 'package:storage_repository/src/models/removable_volume.dart';
@@ -763,6 +764,54 @@ class StorageRepository implements ActiveOperationSource {
     }
     return segments;
   }
+
+  /// The prefix of every hidden entry an [exportToDrive] keeps in a folder:
+  /// its staging directory `<prefix><name>` and its aside
+  /// `<prefix><name>.old`.
+  static const String exportStagingPrefix = '.segno-export-';
+
+  /// Exports [plan] to the drive [generation] under [policy], all or nothing
+  /// ([DriveExport]), under a lease whose [purpose] the Storage page names
+  /// beside a disabled Eject. [onProgress] gets the share of bytes copied
+  /// after every file; [cancelled] is asked before every file and before the
+  /// swap. Returns the export's path on the drive, relative to its root: the
+  /// package directory, or the first file.
+  ///
+  /// Throws [NameConflict] (only under [ConflictPolicy.ask]), a
+  /// [StorageFailure], or [DriveExportCancelled]. A file larger than the
+  /// drive's filesystem holds is refused ([StorageFileTooLarge]) before
+  /// anything on the drive is touched.
+  ///
+  /// [onSwapStep] is called at each step of the swap (`aside <entry>` before
+  /// each move aside, `aside` once they are all aside, `placed <entry>` per
+  /// entry, then `committed`), so a test can fail one or see the disk then.
+  Future<String> exportToDrive(
+    DriveExportPlan plan, {
+    required int generation,
+    required ConflictPolicy policy,
+    required WritePurpose purpose,
+    void Function(double fraction)? onProgress,
+    bool Function()? cancelled,
+    @visibleForTesting void Function(String step)? onSwapStep,
+  }) => DriveExport(this).run(
+    plan,
+    generation: generation,
+    policy: policy,
+    purpose: purpose,
+    onProgress: onProgress,
+    cancelled: cancelled,
+    onSwapStep: onSwapStep,
+  );
+
+  /// The paths [plan] takes on a drive under [name], relative to its root:
+  /// the package directory, or each file.
+  static List<String> targetsOf(DriveExportPlan plan, String name) =>
+      plan.package
+      ? ['${plan.folder}/$name']
+      : [
+          for (final f in plan.files)
+            '${plan.folder}/${f.target.replaceAll('{name}', name)}',
+        ];
 
   /// Where on a drive [listUpdatePackages] looks for update packages, besides
   /// its root.

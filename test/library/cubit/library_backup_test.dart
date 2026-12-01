@@ -113,7 +113,7 @@ void main() {
       expect(drive.copies.map((c) => (c.relativePath, c.policy)), [
         for (final f in files)
           (
-            'Segno/Sessions/${DriveExport.stagingPrefix}$id/$id/$f',
+            'Segno/Sessions/${StorageRepository.exportStagingPrefix}$id/$id/$f',
             ConflictPolicy.replace,
           ),
       ]);
