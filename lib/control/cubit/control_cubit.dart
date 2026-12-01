@@ -402,7 +402,7 @@ class ControlCubit({
       ),
       _sessions.releases.listen((_) => releaseAllMomentary()),
     ];
-    _sessions.bindingsInForce = state.bindings.encode();
+    _sessions.setBindingsInForce(state.bindings.encode());
   }
 
   // A loaded session's bindings and the release of held momentaries.
@@ -4981,7 +4981,7 @@ class ControlCubit({
         !identical(state.sessionBindings, this.state.sessionBindings);
     super.emit(state);
     // A session save captures the bindings in force as they are now.
-    if (bindingsChanged) _sessions.bindingsInForce = state.bindings.encode();
+    if (bindingsChanged) _sessions.setBindingsInForce(state.bindings.encode());
     // What the controls can turn on is what the effects budget reserves room
     // for (#1723), so the repository hears every change to it.
     if (reachChanged) _looper.setFxReach(fxReachOf(state));

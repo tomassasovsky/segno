@@ -6,7 +6,7 @@ void main() {
     test('holds the bindings in force, empty until set', () {
       final controls = SessionControls();
       expect(controls.bindingsInForce, isEmpty);
-      controls.bindingsInForce = 'remap';
+      controls.setBindingsInForce('remap');
       expect(controls.bindingsInForce, 'remap');
     });
 

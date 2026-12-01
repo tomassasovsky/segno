@@ -3832,7 +3832,7 @@ SessionControls _controls({
   void Function(String encoded)? bindings,
   void Function()? release,
 }) {
-  final controls = SessionControls()..bindingsInForce = inForce;
+  final controls = SessionControls()..setBindingsInForce(inForce);
   if (bindings != null) controls.loadedBindings.listen(bindings);
   if (release != null) controls.releases.listen((_) => release());
   return controls;

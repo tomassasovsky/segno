@@ -54,9 +54,16 @@ class SessionControls {
   final _releases = StreamController<void>.broadcast(sync: true);
   final _commands = StreamController<SessionCommand>.broadcast(sync: true);
 
-  /// The encoded pedal bindings in force; empty before any were set. The
-  /// control layer sets it whenever its bindings change.
-  String bindingsInForce = '';
+  String _bindingsInForce = '';
+
+  /// The encoded pedal bindings in force; empty before any were set.
+  String get bindingsInForce => _bindingsInForce;
+
+  /// Sets the encoded pedal bindings in force. The control layer is the one
+  /// writer: it calls this whenever its bindings change.
+  // A method rather than a setter, so the one write reads as that act.
+  // ignore: use_setters_to_change_properties
+  void setBindingsInForce(String encoded) => _bindingsInForce = encoded;
 
   /// Each loaded session's own encoded pedal bindings.
   Stream<String> get loadedBindings => _loaded.stream;
