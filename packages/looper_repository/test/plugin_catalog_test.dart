@@ -4,8 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno_engine/segno_engine.dart' as engine;
 
-import 'package:segno_engine/segno_engine.dart'
-    show EngineResult, PluginScanProgress;
+import 'package:segno_engine/segno_engine.dart' show PluginScanProgress;
 
 import 'helpers/fake_audio_engine.dart';
 
@@ -149,7 +148,7 @@ void main() {
       await catalog.scan();
       expect(catalog.descriptors, hasLength(2));
 
-      fake.scanBeginResult = EngineResult.alreadyRunning;
+      fake.scanBeginResult = engine.EngineResult.alreadyRunning;
       final result = await catalog.scan();
 
       expect(result, hasLength(2)); // kept the prior results, did not throw

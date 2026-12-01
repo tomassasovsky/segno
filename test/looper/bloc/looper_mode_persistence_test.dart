@@ -6,12 +6,11 @@ import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno_engine/segno_engine.dart' as le;
-import 'package:segno_engine/segno_engine.dart' show EngineResult, LooperMode;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
 
-le.EngineSnapshot _stopped(LooperMode mode) => le.EngineSnapshot(
+le.EngineSnapshot _stopped(le.LooperMode mode) => le.EngineSnapshot(
   isRunning: true,
   sampleRate: 48000,
   bufferFrames: 128,
@@ -44,7 +43,7 @@ void main() {
   }
 
   setUp(() async {
-    engine = FakeAudioEngine()..nextSnapshot = _stopped(LooperMode.multi);
+    engine = FakeAudioEngine()..nextSnapshot = _stopped(le.LooperMode.multi);
     ticker = StreamController<void>.broadcast();
     repository = LooperRepository(engine: engine, ticker: ticker.stream);
     settings = SettingsRepository(store: FakeKeyValueStore());
@@ -111,7 +110,7 @@ void main() {
       expect(repository.settledLooperMode, isNull);
       expect(record.durableRecordLengthSnapshot.mode, LooperMode.multi);
       engine
-        ..nextSnapshot = _stopped(LooperMode.free)
+        ..nextSnapshot = _stopped(le.LooperMode.free)
         ..commandsAreSettled = true;
       await poll();
       await record.owner.flush();
@@ -136,7 +135,7 @@ void main() {
       repository
         ..stopEngine()
         ..startEngine(const EngineConfig());
-      expect(engine.lastLooperMode, LooperMode.free);
+      expect(engine.lastLooperMode, le.LooperMode.free);
     },
   );
 
@@ -147,11 +146,11 @@ void main() {
     await pumpEventQueue();
     expect(await settings.loadLooperMode(), LooperMode.band.code);
     engine
-      ..nextSnapshot = _stopped(LooperMode.multi)
+      ..nextSnapshot = _stopped(le.LooperMode.multi)
       ..commandsAreSettled = false
       ..publishModeCommands = false;
     expect(repository.startEngine(const EngineConfig()), EngineResult.ok);
-    expect(engine.lastLooperMode, LooperMode.band);
+    expect(engine.lastLooperMode, le.LooperMode.band);
     await poll(2);
     expect(repository.settledLooperMode, isNull);
     expect(await settings.loadLooperMode(), LooperMode.band.code);
@@ -172,7 +171,7 @@ void main() {
     expect(repository.lengthRecoveryRequired, isFalse);
     await poll();
     expect(repository.sessionTransport.deviceRunning, isTrue);
-    expect(engine.lastLooperMode, LooperMode.band);
+    expect(engine.lastLooperMode, le.LooperMode.band);
     expect(bloc.state.transport.looperMode, LooperMode.band);
     expect(await settings.loadLooperMode(), LooperMode.band.code);
   });

@@ -6,7 +6,8 @@ import 'package:instrument_repository/instrument_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/instruments/application/instrument_settings.dart';
 import 'package:segno/looper/model/owned_setting.dart';
-import 'package:segno_engine/segno_engine.dart';
+import 'package:segno_engine/segno_engine.dart' as le;
+import 'package:segno_engine/segno_engine.dart' hide TrackState;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/fake_audio_engine.dart';
@@ -202,7 +203,7 @@ void main() {
   group('remove', () {
     EngineSnapshot routed({
       required int input,
-      TrackState state = TrackState.playing,
+      le.TrackState state = le.TrackState.playing,
       int length = 4,
     }) => looperEngine.nextSnapshot.copyWith(
       tracks: [
@@ -234,7 +235,7 @@ void main() {
       await settings.add(soundId: 'pad', name: 'Pad');
       looperEngine.nextSnapshot = routed(
         input: 32,
-        state: TrackState.recording,
+        state: le.TrackState.recording,
       );
       final result = await settings.remove('id0');
       expect(result.refusal, RemoveRefusal.capturing);

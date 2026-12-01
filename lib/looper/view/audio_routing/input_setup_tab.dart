@@ -15,9 +15,6 @@ import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/theme/theme.dart';
 
-import 'package:segno_engine/segno_engine.dart'
-    show kInputTrimStepDb, kMaxInputTrimDb, kMinInputTrimDb;
-
 /// What the Input setup tab draws, read in one `select` so a meter tick does
 /// not rebuild the page unless a value it draws moved.
 typedef _SetupValues = ({

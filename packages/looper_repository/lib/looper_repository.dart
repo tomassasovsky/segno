@@ -2,6 +2,20 @@
 /// its snapshots into looper domain models.
 library;
 
+export 'package:audio_values/audio_values.dart'
+    show
+        ClickMode,
+        EngineResult,
+        GridDivision,
+        HistoryEntry,
+        HistoryKind,
+        LooperMode,
+        PitchMode,
+        RecordTiming,
+        TempoSource,
+        TrackHistory,
+        TrackState;
+
 // Domain audio-config models replace the engine's raw config/device types in
 // the UI. The engine-typed boundary mappers stay package-internal (not shown).
 export 'src/fx_chain_lookup.dart';
@@ -15,6 +29,7 @@ export 'src/models/audio_config.dart'
         LoopbackInfo,
         LoopbackKind,
         kWarmUpBufferFrames;
+export 'src/models/callback_window.dart';
 export 'src/models/engine_reopened.dart';
 export 'src/models/engine_status.dart';
 // The stage-addressed FX model (FX v3 part 3a): the four-stage address + its
@@ -47,6 +62,7 @@ export 'src/models/interface_inputs.dart' hide interfaceInputsFromEngine;
 export 'src/models/lane.dart';
 export 'src/models/latency_result.dart';
 export 'src/models/looper_state.dart';
+export 'src/models/looper_values.dart';
 export 'src/models/meter_levels.dart';
 export 'src/models/mix_settings_snapshot.dart';
 export 'src/models/output_setup.dart';

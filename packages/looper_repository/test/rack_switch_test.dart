@@ -2,8 +2,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno_engine/segno_engine.dart' as engine;
 
-import 'package:segno_engine/segno_engine.dart' show EngineResult;
-
 import 'helpers/fake_audio_engine.dart';
 
 const _reverb = FxRack(id: 'rack-a', name: 'Reverb + Delay');
@@ -31,12 +29,12 @@ class _RefusingEngine extends FakeAudioEngine {
   int? refuseIndex;
 
   @override
-  EngineResult setTrackFxEnabled({
+  engine.EngineResult setTrackFxEnabled({
     required int channel,
     required int index,
     required bool enabled,
   }) => index == refuseIndex
-      ? EngineResult.invalid
+      ? engine.EngineResult.invalid
       : super.setTrackFxEnabled(
           channel: channel,
           index: index,

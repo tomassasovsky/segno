@@ -8,9 +8,6 @@ import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/visualizer/readout_command.dart';
 
-import 'package:segno_engine/segno_engine.dart'
-    show EngineResult, TempoFollowState, TempoSource;
-
 /// Applies the changes a player asks for on the readout's Loop panel (#1654)
 /// through the settings classes the Loop settings pages use, so a change
 /// from the readout is persisted, recalled and refused exactly as one from

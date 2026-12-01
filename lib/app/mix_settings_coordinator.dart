@@ -5,15 +5,6 @@ import 'package:segno/control/binding/control_value_resolver.dart';
 import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/logging/app_log.dart';
 
-import 'package:segno_engine/segno_engine.dart'
-    show
-        EngineResult,
-        kMaxChannels,
-        kMaxInputTrimDb,
-        kMaxLanes,
-        kMaxOutputBuses,
-        kMinInputTrimDb;
-
 /// One atomic durable mix value, with exact rollback of the previous value.
 abstract interface class MixSettingsPersistence {
   /// Reads the opaque previous durable value, including absence.

@@ -1,5 +1,5 @@
 import 'package:equatable/equatable.dart';
-import 'package:segno_engine/segno_engine.dart' show EngineResult;
+import 'package:looper_repository/looper_repository.dart';
 
 /// Supported count-in lengths in bars; zero is Off.
 const List<int> kCountInBarOptions = [0, 1, 2, 4];

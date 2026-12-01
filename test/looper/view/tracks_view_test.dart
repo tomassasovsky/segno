@@ -48,16 +48,8 @@ import 'package:segno/theme/theme.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno/tuner/cubit/tuner_cubit.dart';
 import 'package:segno/visualizer/widgets/waveform_view.dart';
-import 'package:segno_engine/segno_engine.dart'
-    show
-        EngineResult,
-        FadeImage,
-        GridDivision,
-        LengthEdit,
-        LooperMode,
-        NativeStorageIo,
-        TempoSource,
-        TrackState;
+import 'package:segno_engine/segno_engine.dart' as le;
+import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
@@ -1033,7 +1025,7 @@ void main() {
       if (lowDisk) {
         freeBytes = 1;
       } else {
-        performanceEngine.perfArmResult = EngineResult.invalid;
+        performanceEngine.perfArmResult = le.EngineResult.invalid;
       }
       pedalLink.hello();
       await tester.runAsync(

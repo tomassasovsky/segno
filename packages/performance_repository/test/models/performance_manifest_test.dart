@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:performance_repository/performance_repository.dart';
-import 'package:segno_engine/segno_engine.dart';
+import 'package:segno_engine/segno_engine.dart' hide TrackState;
 
 void main() {
   test('capture facts survive alongside the configured destination map', () {

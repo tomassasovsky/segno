@@ -30,8 +30,6 @@ import 'package:segno/looper/view/tracks_commands.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/theme/theme.dart';
 
-import 'package:segno_engine/segno_engine.dart' show FadeImage, TrackState;
-
 /// One track's Mixer strip (accepted design, the Mixer view): its name and
 /// meta, Mute, Solo and the FX pair, its pan, and a stereo meter with the
 /// level's own marker riding on it.

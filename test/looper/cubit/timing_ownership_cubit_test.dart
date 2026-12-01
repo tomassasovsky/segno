@@ -15,8 +15,6 @@ import 'package:segno/looper/model/playback_options.dart';
 import 'package:segno/looper/model/record_options.dart';
 import 'package:segno/looper/model/record_timing.dart';
 import 'package:segno/looper/model/tempo_state.dart';
-import 'package:segno_engine/segno_engine.dart'
-    show ClickMode, GridDivision, PitchMode, RecordTiming, TempoSource;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';

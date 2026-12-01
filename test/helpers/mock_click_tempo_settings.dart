@@ -1,12 +1,12 @@
 import 'dart:async';
 
+import 'package:looper_repository/looper_repository.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/looper/model/click_mode.dart';
 import 'package:segno/looper/model/click_volume.dart';
 import 'package:segno/looper/model/record_start.dart';
 import 'package:segno/looper/model/tempo_state.dart';
-import 'package:segno_engine/segno_engine.dart' show ClickMode;
 
 /// A coherent accepted owner used by controller and presentation fixtures; it
 /// also serves as both Click ports, as the owners' adapters do in production.

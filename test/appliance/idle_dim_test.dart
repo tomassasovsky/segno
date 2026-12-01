@@ -17,8 +17,6 @@ import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/backing/model/backing_state.dart';
 import 'package:segno/looper/bloc/looper_bloc.dart';
 import 'package:segno/performance/performance.dart';
-import 'package:segno_engine/segno_engine.dart'
-    show BackingTransport, TrackState;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';

@@ -3,10 +3,8 @@ import 'dart:async';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:looper_repository/src/engine_contract.dart';
 import 'package:segno_engine/segno_engine.dart' as le;
-
-import 'package:segno_engine/segno_engine.dart'
-    show ClickMode, EngineResult, RecordStartEditKind;
 
 import 'helpers/fake_audio_engine.dart';
 
@@ -94,14 +92,14 @@ final _hearClick = _Family<ClickMode>(
     final snapshot = engine.nextSnapshot;
     engine
       ..nextSnapshot = snapshot.copyWith(
-        clickMode: value,
+        clickMode: value.toEngine,
         clickModeRevision: (snapshot.clickModeRevision + 1) & 0xffffffff,
         clickModeResult: 0,
       )
       ..publishClickModeCommands = true
       ..commandsAreSettled = true;
   },
-  audible: (engine) => engine.nextSnapshot.clickMode,
+  audible: (engine) => engine.nextSnapshot.clickMode.toRepo,
 );
 
 final _recordStart = _Family<({int countInBars, bool soundStart})>(
@@ -334,7 +332,7 @@ void main() {
       (clock, engine, repository) {
         engine.commandsAreSettled = false;
         expect(repository.setClickMode(ClickMode.playRec), EngineResult.ok);
-        expect(engine.nextSnapshot.clickMode, ClickMode.playRec);
+        expect(engine.nextSnapshot.clickMode, le.ClickMode.playRec);
         expect(repository.sessionTransport.clickMode, ClickMode.off);
         expect(repository.state.transport.clickMode, ClickMode.off);
         EngineResult? result;
@@ -407,7 +405,7 @@ void main() {
       unawaited(repository.settleClickMode());
       clock.flushMicrotasks();
       expect(repository.sessionTransport.clickMode, ClickMode.recFirst);
-      expect(engine.nextSnapshot.clickMode, ClickMode.recFirst);
+      expect(engine.nextSnapshot.clickMode, le.ClickMode.recFirst);
     });
   });
 

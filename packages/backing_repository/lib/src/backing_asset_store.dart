@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:backing_repository/src/engine_contract.dart';
 import 'package:backing_repository/src/models/backing_asset.dart';
 import 'package:backing_repository/src/models/backing_failure.dart';
 import 'package:segno_engine/segno_engine.dart';
@@ -198,7 +199,7 @@ class BackingAssetStore {
       return await _decoder.probe(path); // 512 peaks, the decoder's default
     } on EngineException catch (e) {
       throw BackingFailure(
-        BackingFailureReason.fromEngine(e.result),
+        BackingFailureReason.fromEngine(e.result.toRepo),
         name: name,
         digest: digest,
       );

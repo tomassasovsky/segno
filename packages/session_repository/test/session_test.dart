@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:segno_engine/segno_engine.dart';
 import 'package:session_repository/session_repository.dart';
 
 void main() {

@@ -19,12 +19,8 @@ import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/pedal/console_ctrl_source.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show
-        EngineResult,
-        NativeStorageIo,
-        PendingLaunchAction,
-        TrackSnapshot,
-        TrackState;
+    show NativeStorageIo, TrackSnapshot;
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
@@ -48,7 +44,7 @@ class _Engine extends FakeAudioEngine {
   final launching = <int>{};
 
   /// A refusal the engine returns instead of peeling.
-  EngineResult? refuse;
+  le.EngineResult? refuse;
 
   void publish() => nextSnapshot = nextSnapshot.copyWith(
     tracks: [
@@ -56,8 +52,8 @@ class _Engine extends FakeAudioEngine {
         if (layers.containsKey(channel))
           TrackSnapshot(
             state: overdubbing.contains(channel)
-                ? TrackState.overdubbing
-                : TrackState.playing,
+                ? le.TrackState.overdubbing
+                : le.TrackState.playing,
             volume: 1,
             muted: false,
             lengthFrames: 48000,
@@ -65,7 +61,7 @@ class _Engine extends FakeAudioEngine {
             peelDepth: layers[channel]!,
             layerInFlight: draining.contains(channel),
             pendingLaunch: launching.contains(channel)
-                ? PendingLaunchAction.play
+                ? le.PendingLaunchAction.play
                 : null,
             rms: 0,
             peak: 0,
@@ -76,17 +72,17 @@ class _Engine extends FakeAudioEngine {
   );
 
   @override
-  EngineResult peel({int channel = 0}) {
+  le.EngineResult peel({int channel = 0}) {
     final refused = refuse;
     if (refused != null) return refused;
     peels.add(channel);
     layers[channel] = layers[channel]! - 1;
     publish();
-    return EngineResult.ok;
+    return le.EngineResult.ok;
   }
 
   @override
-  EngineResult record({int channel = 0}) {
+  le.EngineResult record({int channel = 0}) {
     records.add(channel);
     return super.record(channel: channel);
   }
@@ -486,9 +482,9 @@ void main() {
       final rig = await enter();
       try {
         for (final result in [
-          EngineResult.notReady,
-          EngineResult.invalid,
-          EngineResult.notRunning,
+          le.EngineResult.notReady,
+          le.EngineResult.invalid,
+          le.EngineResult.notRunning,
         ]) {
           rig.engine.refuse = result;
           await tap(rig, PedalButton.track1);

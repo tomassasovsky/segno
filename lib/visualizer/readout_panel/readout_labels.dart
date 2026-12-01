@@ -1,5 +1,5 @@
+import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/l10n/l10n.dart';
-import 'package:segno_engine/segno_engine.dart' show RecordTiming;
 
 /// What each [RecordTiming] is called on the readout (#1654): short enough
 /// for a 72 px button and the footer strip. The note values are written as

@@ -1,8 +1,15 @@
+import 'package:audio_values/audio_values.dart';
 import 'package:meta/meta.dart';
 import 'package:performance_repository/src/models/performance_chains.dart';
 import 'package:performance_repository/src/models/performance_names.dart';
 import 'package:performance_repository/src/models/recording_format.dart';
-import 'package:segno_engine/segno_engine.dart';
+import 'package:segno_engine/segno_engine.dart'
+    hide
+        AuditionStart,
+        EngineResult,
+        PerfStopReason,
+        TrackState,
+        kAuditionMaxSeconds;
 
 bool _requiredCapturePolicy(Object? value) {
   if (value is! bool) throw const FormatException('invalid capture policy');

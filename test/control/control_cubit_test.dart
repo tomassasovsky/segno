@@ -19,8 +19,6 @@ import 'package:segno/control/binding/fx_assignments.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_fx.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
-import 'package:segno_engine/segno_engine.dart'
-    show EngineResult, LooperMode, TrackState;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';

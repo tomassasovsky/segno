@@ -3,8 +3,6 @@ import 'dart:async';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/control/binding/fx_binding_target.dart';
-import 'package:segno_engine/segno_engine.dart'
-    show kMaxChannels, kMaxLanes, kMaxOutputBuses;
 import 'package:settings_repository/settings_repository.dart';
 
 /// Application-owned FX saves and Released-value projection.

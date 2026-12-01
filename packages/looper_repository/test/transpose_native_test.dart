@@ -7,8 +7,8 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
-import 'package:segno_engine/segno_engine.dart'
-    show EngineResult, PumpedNativeEngine, TrackState;
+import 'package:segno_engine/segno_engine.dart' show PumpedNativeEngine;
+import 'package:segno_engine/segno_engine.dart' as le;
 
 void main() {
   late PumpedNativeEngine engine;
@@ -41,10 +41,10 @@ void main() {
           ),
         ),
       ),
-      EngineResult.ok,
+      le.EngineResult.ok,
     );
-    expect(engine.commitSession(4800, loopBeats: 0), EngineResult.ok);
-    expect(engine.play(), EngineResult.ok);
+    expect(engine.commitSession(4800, loopBeats: 0), le.EngineResult.ok);
+    expect(engine.play(), le.EngineResult.ok);
     engine.pump(frames: 0);
   });
   tearDown(() async {
@@ -92,7 +92,7 @@ void main() {
     // Stored at once; dry until the worker's render lands (100 ms settle).
     expect(repository.state.tracks[0].transpose, (stored: 1, effective: 0));
     expect(repository.record(), EngineResult.transformed);
-    expect(engine.snapshot().tracks[0].state, TrackState.playing);
+    expect(engine.snapshot().tracks[0].state, le.TrackState.playing);
     expect(await soundsAt(1), isTrue);
     expect(repository.state.tracks[0].transpose, (stored: 1, effective: 1));
     // An empty track has nothing to transpose.
@@ -133,6 +133,6 @@ void main() {
     );
     expect(repository.record(), EngineResult.ok);
     engine.pump(frames: 1);
-    expect(engine.snapshot().tracks[0].state, TrackState.overdubbing);
+    expect(engine.snapshot().tracks[0].state, le.TrackState.overdubbing);
   });
 }

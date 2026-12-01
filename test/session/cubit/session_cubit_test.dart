@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:backing_repository/backing_repository.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
@@ -28,19 +29,7 @@ import 'package:segno/looper/model/record_start.dart';
 import 'package:segno/looper/model/record_timing.dart';
 import 'package:segno/session/application/session_settings_coordinator.dart';
 import 'package:segno/session/session.dart';
-import 'package:segno_engine/segno_engine.dart'
-    show
-        BackingEnd,
-        BackingTransport,
-        ClickMode,
-        EngineResult,
-        LooperMode,
-        PendingLaunchAction,
-        PitchMode,
-        RecordTiming,
-        TempoSource,
-        TrackHistory,
-        TrackState;
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
@@ -3643,7 +3632,7 @@ void main() {
       expect(backing.repository.state.position, 0);
       expect(backing.settings.mix.level, 0.4);
       expect(backing.settings.clickPan, -0.5);
-      expect(backing.engine.backingState().endMode, BackingEnd.repeat);
+      expect(backing.engine.backingState().endMode, le.BackingEnd.repeat);
       final current = coordinator.current();
       expect(current.backing, saved);
       expect(current.clickPan, -0.5);

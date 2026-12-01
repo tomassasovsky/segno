@@ -4,8 +4,7 @@ import 'package:backing_repository/backing_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:segno/backing/application/backing_player.dart';
 import 'package:segno/backing/model/backing_state.dart';
-import 'package:segno_engine/segno_engine.dart'
-    show BackingEnd, BackingEndEvent, BackingTransport, EngineConfig;
+import 'package:segno_engine/segno_engine.dart' show EngineConfig;
 import 'package:session_repository/session_repository.dart';
 
 import '../../helpers/backing_fixture.dart';

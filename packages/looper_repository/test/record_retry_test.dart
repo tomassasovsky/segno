@@ -3,15 +3,17 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show EngineResult, EngineSnapshot, LaneSnapshot, TrackSnapshot, TrackState;
-import 'package:segno_engine/segno_engine.dart' as le show LatencyState;
+    show EngineSnapshot, LaneSnapshot, TrackSnapshot;
+import 'package:segno_engine/segno_engine.dart'
+    as le
+    show EngineResult, LatencyState, TrackState;
 
 import 'helpers/fake_audio_engine.dart';
 
 /// A fixed-eight-track rig with [count] tracks in the authored state.
 EngineSnapshot _rig(
   int count, {
-  TrackState state = TrackState.empty,
+  le.TrackState state = le.TrackState.empty,
   int framesProcessed = 0,
   bool countInCancelGrace = false,
 }) => EngineSnapshot(
@@ -35,7 +37,7 @@ EngineSnapshot _rig(
         countInCancelGrace: countInCancelGrace,
         volume: 1,
         muted: false,
-        lengthFrames: state == TrackState.empty ? 0 : 48000,
+        lengthFrames: state == le.TrackState.empty ? 0 : 48000,
         undoDepth: 0,
         rms: 0,
         peak: 0,
@@ -96,7 +98,7 @@ void main() {
       'is retried once after the next published block and lands quietly',
       () async {
         final repo = start();
-        engine.recordResult = EngineResult.notReady;
+        engine.recordResult = le.EngineResult.notReady;
 
         expect(repo.record(), EngineResult.notReady);
         expect(recordCalls(), 1);
@@ -112,7 +114,7 @@ void main() {
         // Everything posted before the press has published: the one retry
         // lands.
         engine
-          ..recordResult = EngineResult.ok
+          ..recordResult = le.EngineResult.ok
           ..commandsAreSettled = true
           ..nextSnapshot = _rig(2, framesProcessed: 128);
         await poll();
@@ -130,7 +132,7 @@ void main() {
       'refused twice reports the lost press and starts no capture',
       () async {
         final repo = start();
-        engine.recordResult = EngineResult.notReady;
+        engine.recordResult = le.EngineResult.notReady;
 
         expect(repo.record(), EngineResult.notReady);
         engine.nextSnapshot = _rig(2, framesProcessed: 128);
@@ -152,7 +154,7 @@ void main() {
       () async {
         final repo = start();
         engine
-          ..recordResult = EngineResult.notReady
+          ..recordResult = le.EngineResult.notReady
           ..commandsAreSettled = false;
 
         expect(repo.record(), EngineResult.notReady);
@@ -170,13 +172,13 @@ void main() {
       'is superseded quietly when the track is no longer a fresh target',
       () async {
         final repo = start();
-        engine.recordResult = EngineResult.notReady;
+        engine.recordResult = le.EngineResult.notReady;
 
         expect(repo.record(), EngineResult.notReady);
         // A later press landed (or a redo): the track records already.
         engine.nextSnapshot = _rig(
           2,
-          state: TrackState.recording,
+          state: le.TrackState.recording,
           framesProcessed: 128,
         );
         await poll();
@@ -191,7 +193,7 @@ void main() {
         'than the poll waits for the ring to settle', () async {
       final repo = start();
       engine
-        ..recordResult = EngineResult.notReady
+        ..recordResult = le.EngineResult.notReady
         ..commandsAreSettled = false;
 
       expect(repo.record(), EngineResult.notReady);
@@ -203,7 +205,7 @@ void main() {
         expect(recordCalls(), 1, reason: 'not published yet');
       }
       engine
-        ..recordResult = EngineResult.ok
+        ..recordResult = le.EngineResult.ok
         ..commandsAreSettled = true;
       await poll();
       expect(recordCalls(), 2);
@@ -216,7 +218,7 @@ void main() {
         engine = FakeAudioEngine()..nextSnapshot = _rig(2);
         refusals = [];
         final repo = start();
-        engine.recordResult = EngineResult.notReady;
+        engine.recordResult = le.EngineResult.notReady;
 
         expect(repo.record(), EngineResult.notReady);
         expect(repo.recordRetryPending(0), isTrue);
@@ -227,7 +229,7 @@ void main() {
         expect(repo.recordRetryPending(0), isFalse);
 
         engine
-          ..recordResult = EngineResult.ok
+          ..recordResult = le.EngineResult.ok
           ..nextSnapshot = _rig(2, framesProcessed: 128);
         await poll();
         await poll();
@@ -244,19 +246,19 @@ void main() {
       'never finishes a take that started between the poll and the retry',
       () async {
         final repo = start();
-        engine.recordResult = EngineResult.notReady;
+        engine.recordResult = le.EngineResult.notReady;
 
         expect(repo.record(), EngineResult.notReady);
         // The poll's own snapshot still reads EMPTY; the callback applies the
         // player's second press before record() takes its snapshot.
         final before = engine.snapshotCalls;
         engine
-          ..recordResult = EngineResult.ok
+          ..recordResult = le.EngineResult.ok
           ..afterSnapshot = () {
             if (engine.snapshotCalls == before + 1) {
               engine.nextSnapshot = _rig(
                 2,
-                state: TrackState.recording,
+                state: le.TrackState.recording,
                 framesProcessed: 128,
               );
             }
@@ -273,14 +275,14 @@ void main() {
     test('never cancels a Count-in the player started between the poll and the '
         'retry', () async {
       final repo = start();
-      engine.recordResult = EngineResult.notReady;
+      engine.recordResult = le.EngineResult.notReady;
 
       expect(repo.record(), EngineResult.notReady);
       // The player's own second press was deferred into a count-in by the
       // callback after the poll's snapshot and before record()'s.
       final before = engine.snapshotCalls;
       engine
-        ..recordResult = EngineResult.ok
+        ..recordResult = le.EngineResult.ok
         ..afterSnapshot = () {
           if (engine.snapshotCalls == before + 1) {
             engine.nextSnapshot = _rig(
@@ -301,15 +303,15 @@ void main() {
 
     test('a refusal that is not a fresh capture is neither retried nor '
         'reported', () async {
-      engine.nextSnapshot = _rig(2, state: TrackState.playing);
+      engine.nextSnapshot = _rig(2, state: le.TrackState.playing);
       final repo = start();
-      engine.recordResult = EngineResult.notReady;
+      engine.recordResult = le.EngineResult.notReady;
 
       expect(repo.record(), EngineResult.notReady);
       expect(repo.recordRetryPending(0), isFalse);
       engine.nextSnapshot = _rig(
         2,
-        state: TrackState.playing,
+        state: le.TrackState.playing,
         framesProcessed: 128,
       );
       await poll();
@@ -321,13 +323,13 @@ void main() {
 
   test('a punch-in refused on a reversed track is reported as an overdub '
       'refusal, not retried', () async {
-    engine.nextSnapshot = _rig(2, state: TrackState.playing);
+    engine.nextSnapshot = _rig(2, state: le.TrackState.playing);
     final repo = start();
     final overdubs = <int>[];
     final sub = repo.overdubRefusals.listen(overdubs.add);
     addTearDown(sub.cancel);
     final noticed = repo.refusalNotices;
-    engine.recordResult = EngineResult.reversed;
+    engine.recordResult = le.EngineResult.reversed;
     expect(repo.record(channel: 1), EngineResult.reversed);
     // Counted at once, so a caller can tell the refusal was announced.
     expect(repo.refusalNotices, noticed + 1);
@@ -336,7 +338,7 @@ void main() {
     expect(refusals, isEmpty);
     expect(repo.recordRetryPending(1), isFalse);
     // Any other refusal is not an overdub refusal, and announces nothing.
-    engine.recordResult = EngineResult.invalid;
+    engine.recordResult = le.EngineResult.invalid;
     repo.record(channel: 1);
     await poll();
     expect(overdubs, [1]);

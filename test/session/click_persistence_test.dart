@@ -17,12 +17,8 @@ import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/session/application/session_settings_coordinator.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show
-        ClickMode,
-        EngineResult,
-        NativeStorageIo,
-        PumpedNativeEngine,
-        TrackState;
+    show NativeStorageIo, PumpedNativeEngine;
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
@@ -162,7 +158,7 @@ void main() {
       engine.pump(frames: 256, input: .5);
       expect(looper.record(), EngineResult.ok);
       engine.pump();
-      expect(engine.snapshot().tracks.first.state, TrackState.playing);
+      expect(engine.snapshot().tracks.first.state, le.TrackState.playing);
     });
 
     tearDown(() async {
@@ -250,7 +246,7 @@ void main() {
         await sessions.bundlePathOf(await idOf('Held mode')),
       );
       expect(bundle.session.clickMode, ClickMode.off);
-      expect(engine.snapshot().clickMode, ClickMode.playRec);
+      expect(engine.snapshot().clickMode, le.ClickMode.playRec);
       expect(tempo.clickModeControl.clickModeSnapshot?.mode, ClickMode.playRec);
       expect(bundle.session.clickVolume, closeTo(.4, 1e-6));
       expect((await tempo.clickVolumeOwner.set(.7)).isOk, isTrue);
@@ -261,7 +257,7 @@ void main() {
       );
       expect(bundle.session.clickVolume, closeTo(.7, 1e-6));
       expect(bundle.session.clickMode, ClickMode.off);
-      expect(engine.snapshot().clickMode, ClickMode.playRec);
+      expect(engine.snapshot().clickMode, le.ClickMode.playRec);
       expect(await settings.readClickModeCheckpoint(), 0);
     });
 
@@ -289,7 +285,7 @@ void main() {
           await sessions.bundlePathOf(await idOf('Pending mode')),
         );
         expect(bundle.session.clickMode, ClickMode.rec);
-        expect(engine.snapshot().clickMode, ClickMode.rec);
+        expect(engine.snapshot().clickMode, le.ClickMode.rec);
       },
     );
 
@@ -309,7 +305,7 @@ void main() {
         expect(session.state.status, SessionStatus.success);
         expect(tempo.clickModeControl.clickModeSnapshot?.mode, ClickMode.off);
         expect(tempo.clickModeOwner.durable, ClickMode.off);
-        expect(engine.snapshot().clickMode, ClickMode.off);
+        expect(engine.snapshot().clickMode, le.ClickMode.off);
         expect(await settings.readClickModeCheckpoint(), 3);
       },
     );

@@ -3,12 +3,12 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/visualizer/performance_readout.dart';
 import 'package:segno/visualizer/readout_command.dart';
 import 'package:segno/visualizer/readout_screen.dart';
 import 'package:segno/visualizer/screen_link.dart';
 import 'package:segno/visualizer/screen_link_waveform_service.dart';
-import 'package:segno_engine/segno_engine.dart' show RecordTiming;
 
 /// An in-memory [PortDirectory]: both ends run in the test isolate, so the
 /// link is exercised over real ports without the VM-wide registry.

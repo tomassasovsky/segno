@@ -17,15 +17,6 @@ import 'package:segno/looper/model/record_length.dart';
 import 'package:segno/looper/model/record_start.dart';
 import 'package:segno/looper/model/record_timing.dart';
 import 'package:segno_engine/segno_engine.dart' as le;
-import 'package:segno_engine/segno_engine.dart'
-    show
-        ClickMode,
-        EngineResult,
-        GridDivision,
-        LooperMode,
-        RecordStartEditKind,
-        RecordTiming,
-        TrackState;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
@@ -46,17 +37,18 @@ class _Engine extends FakeAudioEngine {
   final clickWrites = <double>[];
 
   @override
-  EngineResult setTrackLengthPresets(List<int> bars) =>
-      refuseLength ? EngineResult.notReady : super.setTrackLengthPresets(bars);
+  le.EngineResult setTrackLengthPresets(List<int> bars) => refuseLength
+      ? le.EngineResult.notReady
+      : super.setTrackLengthPresets(bars);
 
   @override
-  EngineResult setRecordTimingSettings({
-    required RecordTiming defaultTiming,
-    required GridDivision rememberedDivision,
-    required Map<int, RecordTiming> trackOverrides,
+  le.EngineResult setRecordTimingSettings({
+    required le.RecordTiming defaultTiming,
+    required le.GridDivision rememberedDivision,
+    required Map<int, le.RecordTiming> trackOverrides,
     required int editMask,
   }) => refuseTiming
-      ? EngineResult.invalid
+      ? le.EngineResult.invalid
       : super.setRecordTimingSettings(
           defaultTiming: defaultTiming,
           rememberedDivision: rememberedDivision,
@@ -77,14 +69,16 @@ class _Engine extends FakeAudioEngine {
   }
 
   @override
-  EngineResult setClickVolume(double volume) {
+  le.EngineResult setClickVolume(double volume) {
     clickWrites.add(volume);
-    return refuseClick ? EngineResult.notReady : super.setClickVolume(volume);
+    return refuseClick
+        ? le.EngineResult.notReady
+        : super.setClickVolume(volume);
   }
 
   @override
-  EngineResult setClickMode(ClickMode mode) =>
-      refuseMode ? EngineResult.notReady : super.setClickMode(mode);
+  le.EngineResult setClickMode(le.ClickMode mode) =>
+      refuseMode ? le.EngineResult.notReady : super.setClickMode(mode);
 
   /// The default Decay feedback the engine holds; null before any write.
   double? decayFeedback;
@@ -92,26 +86,28 @@ class _Engine extends FakeAudioEngine {
   int? refuseDecayTrack;
 
   @override
-  EngineResult setOverdubFeedback(double feedback) {
-    if (refuseDecayDefault) return EngineResult.invalid;
+  le.EngineResult setOverdubFeedback(double feedback) {
+    if (refuseDecayDefault) return le.EngineResult.invalid;
     decayFeedback = feedback;
-    return EngineResult.ok;
+    return le.EngineResult.ok;
   }
 
   @override
-  EngineResult setTrackOverdubFeedback({
+  le.EngineResult setTrackOverdubFeedback({
     required int channel,
     required double? feedback,
   }) => channel == refuseDecayTrack
-      ? EngineResult.invalid
+      ? le.EngineResult.invalid
       : super.setTrackOverdubFeedback(channel: channel, feedback: feedback);
 
   /// Once replays after both Click families, so refusing it fails a start
   /// after their replays were admitted.
   @override
-  EngineResult setOneShotMask({required int channels, required bool oneShot}) =>
-      refuseOnce
-      ? EngineResult.invalid
+  le.EngineResult setOneShotMask({
+    required int channels,
+    required bool oneShot,
+  }) => refuseOnce
+      ? le.EngineResult.invalid
       : super.setOneShotMask(channels: channels, oneShot: oneShot);
 }
 
@@ -273,7 +269,8 @@ final _hearClick = _Case<ClickMode>(
   deliver: (engine) => engine
     ..publishClickModeCommands = true
     ..commandsAreSettled = true,
-  audible: (engine) => engine.nextSnapshot.clickMode,
+  audible: (engine) =>
+      ClickMode.values.byName(engine.nextSnapshot.clickMode.name),
   restart: (repository) => repository.clickModeRestartIntent,
   invalid: {'tempo.click_mode': 9},
   repaired: ClickMode.off.code,
@@ -418,7 +415,7 @@ RecordLengthVector _audibleLength(_Engine engine) {
       for (var c = 0; c < 8; c++)
         if (bars[c] != base) c: bars[c],
     },
-    mode: engine.snapshot().looperMode,
+    mode: LooperMode.values.byName(engine.snapshot().looperMode.name),
   );
 }
 
@@ -474,7 +471,9 @@ _Case<RecordLengthVector> _length(RecordLengthAddress address) {
 
 /// The engine's Record timing as a vector.
 RecordTimingVector _audibleTiming(_Engine engine) {
-  final division = engine.lastQuantizeDiv ?? GridDivision.off;
+  final division = GridDivision.values.byName(
+    (engine.lastQuantizeDiv ?? le.GridDivision.off).name,
+  );
   return RecordTimingVector(
     defaultTiming: RecordTiming.of(
       quantize: engine.lastQuantize ?? false,
@@ -486,7 +485,9 @@ RecordTimingVector _audibleTiming(_Engine engine) {
         if (engine.trackQuantize[c] case final quantize?)
           c: RecordTiming.of(
             quantize: quantize,
-            division: engine.trackQuantizeDiv[c] ?? GridDivision.off,
+            division: GridDivision.values.byName(
+              (engine.trackQuantizeDiv[c] ?? le.GridDivision.off).name,
+            ),
           ),
     },
   );
@@ -772,7 +773,7 @@ void main() {
           ..refuseOnce = true
           ..refuseLength = true
           ..refuseTiming = true
-          ..recordStartResult = EngineResult.invalid;
+          ..recordStartResult = le.EngineResult.invalid;
         expect(r.run(c.put(owner, c.next))?.status, SettingStatus.rejected);
         expect(c.read(r.store), c.stored);
         expect(r.run(owner.flush())?.status, SettingStatus.applied);
@@ -1317,10 +1318,10 @@ void main() {
         RecordStartSettings(countInBars: 2, soundStart: false),
       );
       expect(r.engine.recordStartRequests.skip(before).map((v) => v.editKind), [
-        RecordStartEditKind.sound,
-        RecordStartEditKind.countIn,
-        RecordStartEditKind.countIn,
-        RecordStartEditKind.sound,
+        le.RecordStartEditKind.sound,
+        le.RecordStartEditKind.countIn,
+        le.RecordStartEditKind.countIn,
+        le.RecordStartEditKind.sound,
       ]);
       expect(
         run(control.setCountInBars(-1))?.status,
@@ -1370,9 +1371,9 @@ void main() {
             .reversed
             .map((v) => v.editKind),
         [
-          RecordStartEditKind.sound,
-          RecordStartEditKind.countIn,
-          RecordStartEditKind.sound,
+          le.RecordStartEditKind.sound,
+          le.RecordStartEditKind.countIn,
+          le.RecordStartEditKind.sound,
         ],
       );
       expect(r.store.values['tempo.count_in_bars'], 4);
@@ -1450,7 +1451,7 @@ void main() {
       r.engine.nextSnapshot = r.engine.nextSnapshot.copyWith(
         tracks: [
           const le.TrackSnapshot(
-            state: TrackState.recording,
+            state: le.TrackState.recording,
             volume: 1,
             muted: false,
             lengthFrames: 0,
@@ -1572,7 +1573,7 @@ void main() {
       r.engine.nextSnapshot = r.engine.nextSnapshot.copyWith(
         tracks: [
           const le.TrackSnapshot(
-            state: TrackState.recording,
+            state: le.TrackState.recording,
             volume: 1,
             muted: false,
             lengthFrames: 0,

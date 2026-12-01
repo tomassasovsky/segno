@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:looper_repository/looper_repository.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/l10n/l10n.dart';
@@ -16,8 +17,6 @@ import 'package:segno/visualizer/readout_panel/readout_labels.dart';
 import 'package:segno/visualizer/readout_panel/readout_tempo_keypad.dart';
 import 'package:segno/visualizer/waveform_window.dart';
 import 'package:segno/visualizer/widgets/waveform_view.dart';
-import 'package:segno_engine/segno_engine.dart'
-    show RecordTiming, TempoFollowState;
 
 /// The signatures the panel offers in one touch; More shows all 17.
 const List<(int, int)> kReadoutQuickSignatures = [(3, 4), (4, 4), (6, 8)];

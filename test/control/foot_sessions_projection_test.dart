@@ -3,8 +3,6 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/control/model/foot_sessions.dart';
 
-import 'package:segno_engine/segno_engine.dart' show LooperMode, TrackState;
-
 FootSessionEntry _session(String name, {String? id}) =>
     FootSessionEntry(id: id ?? name, name: name);
 

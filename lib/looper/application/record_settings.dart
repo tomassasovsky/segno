@@ -6,7 +6,6 @@ import 'package:segno/looper/application/settings_owner.dart';
 import 'package:segno/looper/model/owned_setting.dart';
 import 'package:segno/looper/model/record_length.dart';
 import 'package:segno/looper/model/record_options.dart';
-import 'package:segno_engine/segno_engine.dart' show LooperMode, LooperModeGate;
 import 'package:settings_repository/settings_repository.dart';
 
 /// Owns the global record-behavior options and presents the Record length

@@ -21,15 +21,8 @@ import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/model/record_timing.dart';
 import 'package:segno/pedal/console_ctrl_source.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show
-        EngineResult,
-        EngineSnapshot,
-        GridDivision,
-        LooperMode,
-        NativeStorageIo,
-        RecordTiming,
-        TrackSnapshot,
-        TrackState;
+    show EngineSnapshot, NativeStorageIo, TrackSnapshot;
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/fake_audio_engine.dart';
@@ -47,13 +40,13 @@ const _timing = TrackRecordTimingTarget(0);
 class _Engine extends FakeAudioEngine {
   bool refuse = false;
   @override
-  EngineResult setRecordTimingSettings({
-    required RecordTiming defaultTiming,
-    required GridDivision rememberedDivision,
-    required Map<int, RecordTiming> trackOverrides,
+  le.EngineResult setRecordTimingSettings({
+    required le.RecordTiming defaultTiming,
+    required le.GridDivision rememberedDivision,
+    required Map<int, le.RecordTiming> trackOverrides,
     required int editMask,
   }) => refuse
-      ? EngineResult.notReady
+      ? le.EngineResult.notReady
       : super.setRecordTimingSettings(
           defaultTiming: defaultTiming,
           rememberedDivision: rememberedDivision,
@@ -276,9 +269,9 @@ class _Rig {
     pump();
   }
 
-  void capture(TrackState state) {
+  void capture(le.TrackState state) {
     engine.nextSnapshot = const EngineSnapshot.initial().copyWith(
-      looperMode: LooperMode.free,
+      looperMode: le.LooperMode.free,
       tracks: [
         TrackSnapshot(
           state: state,
@@ -447,7 +440,7 @@ void main() {
         } else {
           r.note(127);
         }
-        r.capture(TrackState.recording);
+        r.capture(le.TrackState.recording);
         if (external) {
           r.external(high: false);
         } else {
@@ -456,7 +449,7 @@ void main() {
         expect(r.live, external ? 6 : 4);
         expect(r.durable, external ? 1 : 0);
         expect(r.engine.stopCalls, 0);
-        r.capture(TrackState.empty);
+        r.capture(le.TrackState.empty);
         expect(r.live, external ? 1 : 0);
         expect(r.engine.stopCalls, 0);
       });
@@ -523,14 +516,14 @@ void main() {
             if (edited) r.ordinary(value: 2);
             r.bind();
             final before = (r.live, r.durable);
-            r.capture(TrackState.recording);
+            r.capture(le.TrackState.recording);
             if (external) {
               r.external(high: true);
             } else {
               r.note(127);
             }
             expect((r.live, r.durable), before);
-            r.capture(TrackState.empty);
+            r.capture(le.TrackState.empty);
             if (external) {
               r.external(high: false);
             } else {

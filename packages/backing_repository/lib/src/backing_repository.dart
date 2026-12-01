@@ -1,9 +1,13 @@
 import 'dart:async';
 
+import 'package:audio_values/audio_values.dart';
 import 'package:backing_repository/src/backing_asset_store.dart';
+import 'package:backing_repository/src/engine_contract.dart';
 import 'package:backing_repository/src/models/backing_failure.dart';
 import 'package:backing_repository/src/models/backing_player_state.dart';
-import 'package:segno_engine/segno_engine.dart';
+import 'package:backing_repository/src/models/backing_transport.dart';
+import 'package:segno_engine/segno_engine.dart'
+    hide BackingEnd, BackingEndEvent, BackingTransport, EngineResult;
 
 /// Drives the engine's backing voice (#1200 plan, Part 4): loads, staging,
 /// transport, mix and End, across engine restarts, without leaking a decoded
@@ -134,7 +138,8 @@ class BackingRepository {
       digest,
       name,
       () => generation == _loadGeneration,
-      (audio, token) => _engine.backingLoad(audio, item: token, play: play),
+      (audio, token) =>
+          _engine.backingLoad(audio, item: token, play: play).toRepo,
     );
     // The engine's answer and the end of the load in one state: a state
     // with neither the file loaded nor loading would read as "nothing
@@ -156,7 +161,7 @@ class BackingRepository {
       digest,
       name,
       () => generation == _stageGeneration,
-      (audio, token) => _engine.backingStageNext(audio, item: token),
+      (audio, token) => _engine.backingStageNext(audio, item: token).toRepo,
     );
     refresh();
     return ok;
@@ -241,7 +246,7 @@ class BackingRepository {
       if (current()) {
         _failures.add(
           BackingFailure(
-            BackingFailureReason.fromEngine(e.result),
+            BackingFailureReason.fromEngine(e.result.toRepo),
             name: label,
             digest: digest,
           ),
@@ -323,7 +328,7 @@ class BackingRepository {
   /// The End setting.
   void setEnd(BackingEnd mode) {
     _end = mode;
-    _engine.setBackingEnd(mode);
+    _engine.setBackingEnd(mode.toEngine);
     refresh();
   }
 
@@ -376,15 +381,15 @@ class BackingRepository {
         clearLoaded: !_tokens.containsKey(s.item),
         staged: _tokens[s.nextItem],
         clearStaged: !_tokens.containsKey(s.nextItem),
-        transport: s.transport,
+        transport: s.transport.toRepo,
         position: s.position,
         frames: s.frames,
         sampleRate: _rate,
-        endMode: s.endMode,
+        endMode: s.endMode.toRepo,
         level: s.level,
         pan: s.pan,
         outputMask: s.outputMask,
-        lastEnd: s.lastEnd,
+        lastEnd: s.lastEnd.toRepo,
         endCount: s.endCount,
       ),
     );
@@ -408,7 +413,7 @@ class BackingRepository {
     final loaded = _state.loaded;
     final staged = _state.staged;
     _engine
-      ..setBackingEnd(_end)
+      ..setBackingEnd(_end.toEngine)
       ..setBackingLevel(_level)
       ..setBackingPan(_pan)
       ..setBackingOutput(_output)

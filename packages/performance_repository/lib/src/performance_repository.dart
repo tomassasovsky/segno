@@ -5,11 +5,14 @@ import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:audio_values/audio_values.dart';
 import 'package:meta/meta.dart';
 import 'package:operation_guards/operation_guards.dart';
+import 'package:performance_repository/src/engine_contract.dart';
 import 'package:performance_repository/src/legacy_capture.dart';
 import 'package:performance_repository/src/models/arm_refusal.dart';
 import 'package:performance_repository/src/models/capture_summary.dart';
+import 'package:performance_repository/src/models/perf_stop_reason.dart';
 import 'package:performance_repository/src/models/performance_chains.dart';
 import 'package:performance_repository/src/models/performance_manifest.dart';
 import 'package:performance_repository/src/models/performance_names.dart';
@@ -19,7 +22,14 @@ import 'package:performance_repository/src/performance_capture_status.dart';
 import 'package:performance_repository/src/performance_exception.dart';
 import 'package:performance_repository/src/performance_slug.dart';
 import 'package:performance_repository/src/take_recovery.dart';
-import 'package:segno_engine/segno_engine.dart';
+import 'package:segno_engine/segno_engine.dart'
+    hide
+        AuditionStart,
+        EngineResult,
+        PerfStopReason,
+        TrackState,
+        kAuditionMaxSeconds;
+import 'package:segno_engine/segno_engine.dart' as engine show TrackState;
 import 'package:wav_codec/wav_codec.dart';
 
 /// Owns the performance-recording capture lifecycle end-to-end.
@@ -403,7 +413,7 @@ class PerformanceRepository {
       selfStopped: snapshot.perfStopped,
       // Why it stopped (#1198): a failed write, the reserve, or the storage
       // falling behind. Set before the engine publishes the stop.
-      stopReason: snapshot.perfStopReason,
+      stopReason: snapshot.perfStopReason.toRepo,
     );
   }
 
@@ -419,7 +429,7 @@ class PerformanceRepository {
   /// hardware master gain and limiter remain outside either capture. A
   /// running take keeps the policy it was armed with.
   EngineResult setFollowOutput({required bool follow}) =>
-      _engine.setPerfFollowOutput(follow: follow);
+      _engine.setPerfFollowOutput(follow: follow).toRepo;
 
   /// Arms performance-recording capture: resolves a new collision-free
   /// `{exportsRoot}/perf-YYYYMMDD-HHMMSS/` bundle directory, takes the
@@ -581,15 +591,17 @@ class PerformanceRepository {
     final takeId = _mintTakeId();
     // The reserve is Internal's (#1198); a removable volume keeps none
     // (#1177), so a take there stops only when its writes fail.
-    final result = _engine.perfArm(
-      PerfTarget(
-        captureDir: dir,
-        takeId: takeId,
-        reserveBytes: root == null ? _reserveBytes : null,
-        idleStopSeconds: idleStopAfter.inSeconds,
-        maxSeconds: longestTake.inSeconds,
-      ),
-    );
+    final result = _engine
+        .perfArm(
+          PerfTarget(
+            captureDir: dir,
+            takeId: takeId,
+            reserveBytes: root == null ? _reserveBytes : null,
+            idleStopSeconds: idleStopAfter.inSeconds,
+            maxSeconds: longestTake.inSeconds,
+          ),
+        )
+        .toRepo;
     if (!result.isOk) {
       _releaseCaptureGuard();
       final created = Directory(dir);
@@ -700,7 +712,7 @@ class PerformanceRepository {
   EngineResult _cancelFailedArm(EngineResult reason) {
     EngineResult stopped;
     try {
-      stopped = _engine.perfDisarm();
+      stopped = _engine.perfDisarm().toRepo;
     } catch (_) {
       _armedAt = null;
       _setStatus(PerformanceCaptureStatus.armed);
@@ -821,7 +833,7 @@ class PerformanceRepository {
     final EngineResult result;
     try {
       disarmSnapshot = _disarmSnapshot(dir);
-      result = _engine.perfDisarm();
+      result = _engine.perfDisarm().toRepo;
     } on Object {
       // The lanes could not be exported, or the engine's disarm threw:
       // nothing has stopped and the take keeps its owner. Saying so keeps no
@@ -1698,7 +1710,10 @@ class PerformanceRepository {
     if (path == null || !File(path).existsSync()) {
       return const AuditionStart(result: EngineResult.invalid);
     }
-    return await _engine.auditionStartFile(path, stillWanted: stillWanted);
+    return (await _engine.auditionStartFile(
+      path,
+      stillWanted: stillWanted,
+    )).toRepo;
   }
 
   /// Whether a take's stems may still be being written: the engine's one
@@ -1953,8 +1968,8 @@ class PerformanceRepository {
     for (var channel = 0; channel < snapshot.tracks.length; channel++) {
       final track = snapshot.tracks[channel];
       final capturing =
-          track.state == TrackState.recording ||
-          track.state == TrackState.overdubbing;
+          track.state == engine.TrackState.recording ||
+          track.state == engine.TrackState.overdubbing;
       final lanes = <PerformanceLaneSnapshot>[];
       for (var laneIndex = 0; laneIndex < track.lanes.length; laneIndex++) {
         final lane = track.lanes[laneIndex];
@@ -2044,7 +2059,7 @@ class PerformanceRepository {
       tracks.add(
         PerformanceTrackSnapshot(
           channel: channel,
-          state: track.state,
+          state: track.state.toRepo,
           volume: track.volume,
           muted: track.muted,
           solo: track.solo,

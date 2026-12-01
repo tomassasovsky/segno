@@ -1,6 +1,6 @@
+import 'package:audio_values/audio_values.dart';
 import 'package:equatable/equatable.dart';
 import 'package:looper_repository/src/models/engine_reopened.dart';
-import 'package:segno_engine/segno_engine.dart' show EngineResult;
 
 /// How [AudioApplyResult] ended.
 enum AudioApplyStatus {

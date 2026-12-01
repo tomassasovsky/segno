@@ -12,6 +12,8 @@ environment:
   flutter: ^3.50.0
 
 dependencies:
+  audio_values:
+    path: ../audio_values
   equatable: ^3.0.0
   flutter:
     sdk: flutter

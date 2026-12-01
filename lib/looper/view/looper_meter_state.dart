@@ -1,5 +1,5 @@
+import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/theme/looper_theme.dart' show LooperMeterState;
-import 'package:segno_engine/segno_engine.dart' show TrackState;
 
 /// The meter appearance for a track in [state] that may be [muted]. Muted
 /// wins over the underlying state.

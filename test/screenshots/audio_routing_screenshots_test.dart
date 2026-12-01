@@ -20,7 +20,6 @@ import 'package:segno/looper/cubit/tempo_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/view/audio_routing/audio_routing_page.dart';
 import 'package:segno/theme/theme.dart';
-import 'package:segno_engine/segno_engine.dart' show EngineResult, TrackState;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';

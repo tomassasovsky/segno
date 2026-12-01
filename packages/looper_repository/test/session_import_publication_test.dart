@@ -6,21 +6,11 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:segno_engine/segno_engine.dart'
-    show
-        EngineResult,
-        EngineSnapshot,
-        FadeImage,
-        PumpedNativeEngine,
-        RecordStartEditKind,
-        RequestAdmission,
-        TempoSource,
-        TrackHistory,
-        TrackSnapshot,
-        TrackState;
+    show EngineSnapshot, PumpedNativeEngine, RequestAdmission, TrackSnapshot;
 
 import 'helpers/fake_audio_engine.dart';
-
 import 'helpers/output_peak.dart';
 
 class _ImportEngine extends PumpedNativeEngine {
@@ -44,9 +34,9 @@ class _ImportEngine extends PumpedNativeEngine {
   bool installForward = false;
 
   @override
-  EngineResult finalizeHistory(
+  le.EngineResult finalizeHistory(
     int channel,
-    TrackHistory history, {
+    le.TrackHistory history, {
     required List<int> imageLengths,
   }) {
     final result = super.finalizeHistory(
@@ -61,10 +51,10 @@ class _ImportEngine extends PumpedNativeEngine {
   @override
   RequestAdmission installFade({
     required int channel,
-    required FadeImage image,
+    required le.FadeImage image,
   }) {
     if (channel == refusedFadeChannel) {
-      return (result: EngineResult.notReady, request: 0);
+      return (result: le.EngineResult.notReady, request: 0);
     }
     final result = super.installFade(channel: channel, image: image);
     if (result.result.isOk) fadePosted = true;
@@ -77,7 +67,7 @@ class _ImportEngine extends PumpedNativeEngine {
     required bool reversed,
   }) {
     if (channel == refusedReverseChannel) {
-      return (result: EngineResult.notReady, request: 0);
+      return (result: le.EngineResult.notReady, request: 0);
     }
     final result = super.installReverse(
       channel: channel,
@@ -105,10 +95,10 @@ class _ImportEngine extends PumpedNativeEngine {
       (!holdReverse || !reversePosted);
 
   @override
-  EngineResult setRecordStartSettings({
+  le.EngineResult setRecordStartSettings({
     required int countInBars,
     required bool soundStart,
-    required RecordStartEditKind editKind,
+    required le.RecordStartEditKind editKind,
   }) {
     final result = super.setRecordStartSettings(
       countInBars: countInBars,
@@ -120,34 +110,34 @@ class _ImportEngine extends PumpedNativeEngine {
   }
 
   @override
-  EngineResult importLayer(
+  le.EngineResult importLayer(
     int channel,
     int lane,
     int ordinal,
     Float32List pcm,
   ) {
-    if (channel == failedChannel) return EngineResult.invalid;
+    if (channel == failedChannel) return le.EngineResult.invalid;
     final result = super.importLayer(channel, lane, ordinal, pcm);
     if (result.isOk) staged = true;
     return result;
   }
 
   @override
-  EngineResult commitSession(int baseFrames, {required int loopBeats}) {
-    if (dropCommit) return EngineResult.ok;
+  le.EngineResult commitSession(int baseFrames, {required int loopBeats}) {
+    if (dropCommit) return le.EngineResult.ok;
     final result = super.commitSession(baseFrames, loopBeats: loopBeats);
     if (result.isOk) committed = true;
     return result;
   }
 
   @override
-  EngineResult clear({int channel = 0}) {
-    if (staged && refuseCleanup) return EngineResult.notReady;
+  le.EngineResult clear({int channel = 0}) {
+    if (staged && refuseCleanup) return le.EngineResult.notReady;
     return super.clear(channel: channel);
   }
 
   @override
-  EngineResult stop() {
+  le.EngineResult stop() {
     stops++;
     return super.stop();
   }
@@ -239,7 +229,7 @@ void main() {
       engine.nextSnapshot = engine.nextSnapshot.copyWith(
         tracks: const [
           TrackSnapshot(
-            state: TrackState.empty,
+            state: le.TrackState.empty,
             volume: 1,
             muted: false,
             lengthFrames: 0,
@@ -249,7 +239,7 @@ void main() {
             peak: 0,
           ),
           TrackSnapshot(
-            state: TrackState.empty,
+            state: le.TrackState.empty,
             volume: 1,
             muted: false,
             lengthFrames: 256,
@@ -624,7 +614,7 @@ void main() {
       await _until(() => engine.committed);
       expect(engine.commandsSettled, isFalse);
       expect(engine.snapshot().tracks[0].lengthFrames, 256);
-      expect(engine.snapshot().tracks[0].state, TrackState.empty);
+      expect(engine.snapshot().tracks[0].state, le.TrackState.empty);
       await Future<void>.delayed(const Duration(milliseconds: 20));
       _coherent(repository.state);
       states.forEach(_coherent);

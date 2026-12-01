@@ -6,14 +6,8 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show
-        EngineResult,
-        EngineSnapshot,
-        PendingLaunchAction,
-        PumpedNativeEngine,
-        RecordImage,
-        RecordStartEditKind,
-        TrackState;
+    show EngineSnapshot, PumpedNativeEngine, RecordImage;
+import 'package:segno_engine/segno_engine.dart' as le;
 
 class _ImageCountingEngine extends PumpedNativeEngine {
   int imagesPrepared = 0;
@@ -29,7 +23,7 @@ class _ImageCountingEngine extends PumpedNativeEngine {
   }
 
   @override
-  EngineResult recordWithImage(RecordImage image, {int channel = 0}) {
+  le.EngineResult recordWithImage(RecordImage image, {int channel = 0}) {
     imagesPrepared++;
     return super.recordWithImage(image, channel: channel);
   }
@@ -63,13 +57,13 @@ void main() {
             );
             engine.pump(frames: 0);
             expect(await repository.settleMixSettings(), EngineResult.ok);
-            expect(engine.setTempo(120), EngineResult.ok);
+            expect(engine.setTempo(120), le.EngineResult.ok);
             engine.pump(frames: 0);
-            expect(engine.record(channel: 6), EngineResult.ok);
+            expect(engine.record(channel: 6), le.EngineResult.ok);
             engine.pump(frames: 800, input: .3);
-            expect(engine.stopTrack(channel: 6), EngineResult.ok);
+            expect(engine.stopTrack(channel: 6), le.EngineResult.ok);
             engine.pump(frames: 256);
-            expect(engine.snapshot().tracks[6].state, TrackState.stopped);
+            expect(engine.snapshot().tracks[6].state, le.TrackState.stopped);
             final originalLength = engine.snapshot().tracks[6].lengthFrames;
             expect(originalLength, greaterThan(0));
             expect(
@@ -88,16 +82,16 @@ void main() {
             // A stopped Play counts in only by joining a take's count-in:
             // a take on an empty track starts it, the Play joins, and the
             // take withdraws, leaving the Play the count-in's one member.
-            expect(engine.record(channel: 2), EngineResult.ok);
+            expect(engine.record(channel: 2), le.EngineResult.ok);
             engine.pump(frames: 0);
             expect(repository.play(channel: 6), EngineResult.ok);
             engine.pump(frames: 0);
-            expect(engine.record(channel: 2), EngineResult.ok);
+            expect(engine.record(channel: 2), le.EngineResult.ok);
             engine.pump(frames: 0);
             expect(engine.snapshot().tracks[2].pendingLaunch, isNull);
             expect(
               engine.snapshot().tracks[6].pendingLaunch,
-              PendingLaunchAction.play,
+              le.PendingLaunchAction.play,
             );
             if (interleaved) {
               // Return the real pending snapshot, then commit and expire the
@@ -109,7 +103,7 @@ void main() {
               };
             } else {
               engine.pump(frames: 16000);
-              expect(engine.snapshot().tracks[6].state, TrackState.playing);
+              expect(engine.snapshot().tracks[6].state, le.TrackState.playing);
               expect(engine.snapshot().tracks[6].pendingLaunch, isNull);
               if (expired) engine.pump(frames: 0);
               expect(
@@ -136,7 +130,9 @@ void main() {
             );
             expect(
               engine.snapshot().tracks[6].state,
-              expired || interleaved ? TrackState.playing : TrackState.stopped,
+              expired || interleaved
+                  ? le.TrackState.playing
+                  : le.TrackState.stopped,
             );
             expect(engine.snapshot().tracks[6].lengthFrames, originalLength);
           } finally {

@@ -21,15 +21,8 @@ import 'package:segno/control/control.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/pedal/console_ctrl_source.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show
-        AudioEngine,
-        ClickMode,
-        EngineResult,
-        LooperMode,
-        NativeStorageIo,
-        PumpedNativeEngine,
-        TrackSnapshot,
-        TrackState;
+    show AudioEngine, NativeStorageIo, PumpedNativeEngine, TrackSnapshot;
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/fake_audio_engine.dart';
@@ -46,8 +39,8 @@ const _mode = ClickModeValueTarget();
 class _Engine extends FakeAudioEngine {
   bool refuse = false;
   @override
-  EngineResult setClickMode(ClickMode mode) =>
-      refuse ? EngineResult.notReady : super.setClickMode(mode);
+  le.EngineResult setClickMode(le.ClickMode mode) =>
+      refuse ? le.EngineResult.notReady : super.setClickMode(mode);
 }
 
 class _Midi extends MidiDeviceRepository {
@@ -242,9 +235,9 @@ class _Rig {
     pump();
   }
 
-  void capture(TrackState state) {
+  void capture(le.TrackState state) {
     fakeEngine.nextSnapshot = fakeEngine.nextSnapshot.copyWith(
-      looperMode: LooperMode.free,
+      looperMode: le.LooperMode.free,
       tracks: [
         TrackSnapshot(
           state: state,
@@ -400,7 +393,7 @@ void main() {
             );
             r.pump();
             expect(engine.commandsSettled, isTrue);
-            expect(engine.snapshot().clickMode, sample.$2);
+            expect(engine.snapshot().clickMode.name, sample.$2.name);
             expect(engine.snapshot().clickModeRevision, greaterThan(revision));
             revision = engine.snapshot().clickModeRevision;
             expect(r.owner.clickModeControl.clickModeSnapshot?.mode, sample.$2);
@@ -483,14 +476,14 @@ void main() {
         if (edited) r.ordinary(ClickMode.rec);
         r.bind();
         final before = (r.live, r.durable);
-        r.capture(TrackState.recording);
+        r.capture(le.TrackState.recording);
         if (external) {
           r.external(high: true);
         } else {
           r.note(127);
         }
         expect((r.live, r.durable), before);
-        r.capture(TrackState.empty);
+        r.capture(le.TrackState.empty);
         if (external) {
           r.external(high: false);
         } else {

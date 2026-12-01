@@ -1,5 +1,5 @@
 import 'package:equatable/equatable.dart';
-import 'package:segno_engine/segno_engine.dart' show ReopenOutcome;
+import 'package:looper_repository/src/models/looper_values.dart';
 
 /// What the most recent device reopen did with the recorded loops (#1140).
 ///

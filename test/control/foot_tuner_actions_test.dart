@@ -4,7 +4,6 @@ import 'package:mocktail/mocktail.dart';
 import 'package:segno/control/foot_tuner_actions.dart';
 import 'package:segno/control/model/foot_tuner.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
-import 'package:segno_engine/segno_engine.dart' show EngineResult;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';

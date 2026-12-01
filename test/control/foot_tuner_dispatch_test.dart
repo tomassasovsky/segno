@@ -14,8 +14,8 @@ import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_tuner.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
-import 'package:segno_engine/segno_engine.dart'
-    show EngineResult, NativeStorageIo;
+import 'package:segno_engine/segno_engine.dart' as le;
+import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
@@ -354,7 +354,7 @@ void main() {
       await rig.control.load();
       rig
         ..watchNotices()
-        ..engine.refuseTunerMute = EngineResult.invalid;
+        ..engine.refuseTunerMute = le.EngineResult.invalid;
       rig.control.setMode(InteractionMode.tuner);
       await _pump();
       expect(rig.refusals, [FootTunerRefusal.armFailed]);

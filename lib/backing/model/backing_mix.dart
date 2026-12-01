@@ -1,5 +1,5 @@
+import 'package:backing_repository/backing_repository.dart';
 import 'package:equatable/equatable.dart';
-import 'package:segno_engine/segno_engine.dart' show BackingEnd;
 
 /// One field of [BackingMix]: the address an edit writes, so a level edit
 /// never supersedes a pan controller (#1200 Part 5).

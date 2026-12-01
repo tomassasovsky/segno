@@ -21,7 +21,8 @@ import 'package:segno/control/control.dart';
 import 'package:segno/pedal/console_ctrl_source.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show EngineResult, NativeStorageIo, PumpedNativeEngine, TrackState;
+    show NativeStorageIo, PumpedNativeEngine;
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
@@ -193,7 +194,7 @@ void main() {
       engine.pump(frames: 256, input: .5);
       expect(looper.record(), EngineResult.ok);
       engine.pump();
-      expect(engine.snapshot().tracks.first.state, TrackState.playing);
+      expect(engine.snapshot().tracks.first.state, le.TrackState.playing);
       expect(
         (await runtime.tempo.recordStartControl.setSoundStart(enabled: true))
             .isOk,

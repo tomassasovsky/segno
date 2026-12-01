@@ -6,7 +6,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show EngineResult, LaneSource, PumpedNativeEngine;
+    show LaneSource, PumpedNativeEngine;
 
 /// A take recorded through the input's effects plays what was heard, on the
 /// native engine (#1713): the repository arms it heard, the engine captures

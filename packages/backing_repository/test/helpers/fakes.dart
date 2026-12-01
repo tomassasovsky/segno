@@ -2,7 +2,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:backing_repository/backing_repository.dart';
-import 'package:segno_engine/segno_engine.dart';
+import 'package:segno_engine/segno_engine.dart' hide BackingEnd, EngineResult;
+import 'package:segno_engine/segno_engine.dart' as le;
 
 /// A stand-in digest for tests: 64 hex digits from eight 32-bit FNV-1a runs
 /// with different seeds over the file's bytes. Not SHA-256, but equal bytes
@@ -45,7 +46,7 @@ class ContentDecoder implements AudioDecoder {
     };
     final fail = fields['fail'];
     mock.files[path] = fail != null
-        ? MockAudioFile.refused(EngineResult.values.byName(fail))
+        ? MockAudioFile.refused(le.EngineResult.values.byName(fail))
         : MockAudioFile(
             sourceRate: int.parse(fields['rate'] ?? '48000'),
             sourceFrames: int.parse(fields['frames'] ?? '100'),
@@ -126,7 +127,7 @@ class NotReadyEngine implements BackingControl {
   int notReadyCount = 0;
 
   /// What to answer instead of NOT_READY, when set: any refusal.
-  EngineResult? refuseWith;
+  le.EngineResult? refuseWith;
 
   int _handoffs = 0;
 
@@ -140,66 +141,66 @@ class NotReadyEngine implements BackingControl {
   /// loaded file, without a real device.
   int extraEpoch = 0;
 
-  EngineResult _gate(EngineResult Function() go) {
+  le.EngineResult _gate(le.EngineResult Function() go) {
     _handoffs++;
     final refusal = refuseWith;
     if (refusal != null) return refusal;
     if (notReadyCount > 0) {
       notReadyCount--;
-      return EngineResult.notReady;
+      return le.EngineResult.notReady;
     }
     return go();
   }
 
   @override
-  EngineResult backingLoad(
+  le.EngineResult backingLoad(
     DecodedAudio audio, {
     required int item,
     required bool play,
   }) => _gate(() => inner.backingLoad(audio, item: item, play: play));
 
   @override
-  EngineResult backingStageNext(DecodedAudio? audio, {required int item}) =>
+  le.EngineResult backingStageNext(DecodedAudio? audio, {required int item}) =>
       audio == null
       ? inner.backingStageNext(null, item: item)
       : _gate(() => inner.backingStageNext(audio, item: item));
 
   @override
-  EngineResult backingClear() => inner.backingClear();
+  le.EngineResult backingClear() => inner.backingClear();
 
   @override
-  EngineResult backingTransport(BackingTransportOp op) =>
+  le.EngineResult backingTransport(BackingTransportOp op) =>
       inner.backingTransport(op);
 
   @override
-  EngineResult backingSeek(int frame) => inner.backingSeek(frame);
+  le.EngineResult backingSeek(int frame) => inner.backingSeek(frame);
 
   @override
-  EngineResult setBackingEnd(BackingEnd mode) {
+  le.EngineResult setBackingEnd(le.BackingEnd mode) {
     settings.add('end ${mode.name}');
     return inner.setBackingEnd(mode);
   }
 
   @override
-  EngineResult setBackingOutput(int mask) {
+  le.EngineResult setBackingOutput(int mask) {
     settings.add('output $mask');
     return inner.setBackingOutput(mask);
   }
 
   @override
-  EngineResult setBackingLevel(double gain) {
+  le.EngineResult setBackingLevel(double gain) {
     settings.add('level $gain');
     return inner.setBackingLevel(gain);
   }
 
   @override
-  EngineResult setBackingPan(double pan) {
+  le.EngineResult setBackingPan(double pan) {
     settings.add('pan $pan');
     return inner.setBackingPan(pan);
   }
 
   @override
-  EngineResult setClickPan(double pan) {
+  le.EngineResult setClickPan(double pan) {
     settings.add('click pan $pan');
     return inner.setClickPan(pan);
   }

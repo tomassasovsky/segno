@@ -1,10 +1,11 @@
 import 'dart:async';
 
+import 'package:audio_values/audio_values.dart';
 import 'package:instrument_repository/src/models/instruments_state.dart';
 import 'package:instrument_repository/src/models/working_copy.dart';
 import 'package:instrument_repository/src/note_dispatcher.dart';
 import 'package:instrument_repository/src/route_compiler.dart';
-import 'package:segno_engine/segno_engine.dart';
+import 'package:segno_engine/segno_engine.dart' hide EngineResult;
 
 /// What one engine slot was last given (patch index or null, and params).
 typedef _SlotImage = ({int? patch, List<double> params});

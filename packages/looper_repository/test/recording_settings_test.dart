@@ -4,15 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno_engine/segno_engine.dart' as engine;
 
-import 'package:segno_engine/segno_engine.dart'
-    show
-        EngineResult,
-        GridDivision,
-        LooperMode,
-        RecordStartEditKind,
-        RecordTiming,
-        TempoSource;
-
 import 'helpers/fake_audio_engine.dart';
 import 'helpers/one_shot_edits.dart';
 
@@ -40,33 +31,36 @@ class RejectingEngine extends FakeAudioEngine {
   bool dropMode = false;
 
   @override
-  EngineResult setTrackLengthPresets(List<int> bars) =>
-      rejectLengths ? EngineResult.invalid : super.setTrackLengthPresets(bars);
+  engine.EngineResult setTrackLengthPresets(List<int> bars) => rejectLengths
+      ? engine.EngineResult.invalid
+      : super.setTrackLengthPresets(bars);
 
   @override
-  EngineResult setTrackLengthPreset({
+  engine.EngineResult setTrackLengthPreset({
     required int channel,
     required int bars,
   }) => rejectLengths
-      ? EngineResult.invalid
+      ? engine.EngineResult.invalid
       : super.setTrackLengthPreset(channel: channel, bars: bars);
 
   @override
-  EngineResult setLooperModeWithPresets(LooperMode mode, List<int> bars) =>
-      rejectLengths
-      ? EngineResult.invalid
+  engine.EngineResult setLooperModeWithPresets(
+    engine.LooperMode mode,
+    List<int> bars,
+  ) => rejectLengths
+      ? engine.EngineResult.invalid
       : dropMode
-      ? EngineResult.ok
+      ? engine.EngineResult.ok
       : super.setLooperModeWithPresets(mode, bars);
 
   @override
-  EngineResult setRecordTimingSettings({
-    required RecordTiming defaultTiming,
-    required GridDivision rememberedDivision,
-    required Map<int, RecordTiming> trackOverrides,
+  engine.EngineResult setRecordTimingSettings({
+    required engine.RecordTiming defaultTiming,
+    required engine.GridDivision rememberedDivision,
+    required Map<int, engine.RecordTiming> trackOverrides,
     required int editMask,
   }) => rejectDivision
-      ? EngineResult.invalid
+      ? engine.EngineResult.invalid
       : super.setRecordTimingSettings(
           defaultTiming: defaultTiming,
           rememberedDivision: rememberedDivision,
@@ -75,9 +69,11 @@ class RejectingEngine extends FakeAudioEngine {
         );
 
   @override
-  EngineResult setOneShotMask({required int channels, required bool oneShot}) =>
-      rejectOnce
-      ? EngineResult.invalid
+  engine.EngineResult setOneShotMask({
+    required int channels,
+    required bool oneShot,
+  }) => rejectOnce
+      ? engine.EngineResult.invalid
       : super.setOneShotMask(channels: channels, oneShot: oneShot);
 }
 
@@ -584,7 +580,10 @@ void main() {
       ),
       clearPollInterval: Duration.zero,
     );
-    expect(audio.tempoRestores.last, (bpm: 97.5, source: TempoSource.tapped));
+    expect(audio.tempoRestores.last, (
+      bpm: 97.5,
+      source: engine.TempoSource.tapped,
+    ));
     expect(
       audio.calls.indexOf('restoreTempo'),
       lessThan(audio.calls.indexOf('setLooperMode')),
@@ -596,7 +595,10 @@ void main() {
       const SessionRig(),
       clearPollInterval: Duration.zero,
     );
-    expect(audio.tempoRestores.last, (bpm: 0.0, source: TempoSource.none));
+    expect(audio.tempoRestores.last, (
+      bpm: 0.0,
+      source: engine.TempoSource.none,
+    ));
     expect(repository.sessionTransport.tempoBpm, 0);
     expect(repository.sessionTransport.tempoSource, TempoSource.none);
     expect(repository.sessionTransport.countInBars, 0);
@@ -659,13 +661,13 @@ void main() {
       );
       expect(repository.defaultRecordTiming, RecordTiming.immediately);
       expect(repository.sessionTransport.quantizeDiv, GridDivision.quarter);
-      if (running) expect(audio.lastQuantizeDiv, GridDivision.quarter);
+      if (running) expect(audio.lastQuantizeDiv, engine.GridDivision.quarter);
       if (running) repository.stopEngine();
       audio.lastQuantizeDiv = null;
       repository.startEngine(const EngineConfig());
       expect(repository.defaultRecordTiming, RecordTiming.immediately);
       expect(repository.sessionTransport.quantizeDiv, GridDivision.quarter);
-      expect(audio.lastQuantizeDiv, GridDivision.quarter);
+      expect(audio.lastQuantizeDiv, engine.GridDivision.quarter);
       repository.setRecordTiming(
         RecordTiming.of(
           quantize: true,
@@ -778,7 +780,7 @@ void main() {
     expect(audio.trackLengthPreset, isEmpty);
     audio.nextSnapshot = emptyTracks();
     repository.startEngine(const EngineConfig());
-    expect(audio.trackQuantizeDiv[7], GridDivision.bar);
+    expect(audio.trackQuantizeDiv[7], engine.GridDivision.bar);
     expect(audio.trackOverdubFeedback[7], 0);
     expect(audio.trackOneShot[0], isFalse);
     expect(audio.trackOneShot[7], isTrue);

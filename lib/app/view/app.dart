@@ -68,7 +68,6 @@ import 'package:segno/update/cubit/update_cubit.dart';
 import 'package:segno/visualizer/application/readout_commands.dart';
 import 'package:segno/visualizer/application/waveform_display_controller.dart';
 import 'package:segno/visualizer/visualizer.dart';
-import 'package:segno_engine/segno_engine.dart' show EngineResult, LooperMode;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 import 'package:storage_repository/storage_repository.dart';

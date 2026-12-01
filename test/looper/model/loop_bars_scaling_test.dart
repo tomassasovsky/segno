@@ -2,9 +2,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/looper/model/loop_bars_scaling.dart';
 
-import 'package:segno_engine/segno_engine.dart'
-    show LooperMode, TempoSource, TrackState;
-
 void main() {
   group('loopBarsScaling (#1936)', () {
     LooperState state({

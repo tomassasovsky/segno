@@ -18,12 +18,8 @@ import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/session/application/session_settings_coordinator.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show
-        EngineResult,
-        NativeStorageIo,
-        PumpedNativeEngine,
-        RecordTiming,
-        TrackState;
+    show NativeStorageIo, PumpedNativeEngine;
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
@@ -243,7 +239,7 @@ void main() {
       engine
         ..pump(frames: 256, input: .25)
         ..pump();
-      expect(engine.snapshot().tracks[1].state, TrackState.recording);
+      expect(engine.snapshot().tracks[1].state, le.TrackState.recording);
 
       await session.open(await idOf('Target'));
 
@@ -283,7 +279,7 @@ void main() {
       expect(session.state.status, SessionStatus.success);
       final armed = engine.snapshot().tracks[1];
       expect(armed.pending, isFalse);
-      expect(armed.state, isNot(TrackState.recording));
+      expect(armed.state, isNot(le.TrackState.recording));
       final saved = await sessions.read(
         await sessions.bundlePathOf(await idOf('Armed')),
       );
@@ -301,7 +297,7 @@ void main() {
         engine
           ..pump(frames: 128, input: .25)
           ..pump();
-        expect(engine.snapshot().tracks[0].state, TrackState.overdubbing);
+        expect(engine.snapshot().tracks[0].state, le.TrackState.overdubbing);
 
         await session.open(await idOf('Target'));
 
@@ -338,7 +334,7 @@ void main() {
         isEmpty,
       );
       for (final track in engine.snapshot().tracks) {
-        expect(track.state, TrackState.empty);
+        expect(track.state, le.TrackState.empty);
       }
     });
 
@@ -356,7 +352,7 @@ void main() {
         await sessions.bundlePathOf(await idOf('Recording')),
       );
       expect(saved.session.tracks.map((t) => t.channel), [0, 1]);
-      expect(engine.snapshot().tracks[1].state, TrackState.empty);
+      expect(engine.snapshot().tracks[1].state, le.TrackState.empty);
     });
   });
 }

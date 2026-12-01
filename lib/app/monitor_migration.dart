@@ -1,6 +1,5 @@
 import 'package:looper_repository/looper_repository.dart'
-    show MonitorMode, decodeFxChain;
-import 'package:segno_engine/segno_engine.dart' show kMaxChannels, kMaxLanes;
+    show MonitorMode, decodeFxChain, kMaxChannels, kMaxLanes;
 import 'package:settings_repository/settings_repository.dart';
 
 /// One-time courtesy + structural migrations of the persisted monitor settings,

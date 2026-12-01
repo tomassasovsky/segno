@@ -4,7 +4,9 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:operation_guards/operation_guards.dart';
-import 'package:segno_engine/segno_engine.dart';
+import 'package:segno_engine/segno_engine.dart' as le;
+import 'package:segno_engine/segno_engine.dart'
+    hide AuditionStart, AuditionState, EngineResult, LooperMode, TempoSource;
 import 'package:session_repository/session_repository.dart';
 import 'package:wav_codec/wav_codec.dart';
 
@@ -876,7 +878,7 @@ void main() {
       // 48 kHz, 120 BPM, 4/4: one bar is 96000 frames.
       final engine = FakeSessionEngine()
         ..tempoBpm = 120
-        ..tempoSource = TempoSource.manual
+        ..tempoSource = le.TempoSource.manual
         ..seedLayers(0, [
           Float32List(96000),
           Float32List(96000),
@@ -927,8 +929,8 @@ void main() {
       // Nothing recorded: the session is a setup.
       final engine = FakeSessionEngine()
         ..tempoBpm = 120
-        ..tempoSource = TempoSource.manual
-        ..looperMode = LooperMode.song;
+        ..tempoSource = le.TempoSource.manual
+        ..looperMode = le.LooperMode.song;
       final dir = await repo().bundlePathOf('s-a');
       await repo(engine: engine).save(
         dir,
@@ -1065,8 +1067,8 @@ void main() {
     test("hands the bundle's mixdown to the audition voice and reports what "
         'it said', () async {
       final engine = FakeSessionEngine()
-        ..auditionAnswer = const AuditionStart(
-          result: EngineResult.ok,
+        ..auditionAnswer = const le.AuditionStart(
+          result: le.EngineResult.ok,
           frames: 5760000,
           sourceRate: 44100,
           truncated: true,
@@ -1122,7 +1124,7 @@ void main() {
 
     test('stop and state go straight to the engine', () {
       final engine = FakeSessionEngine()
-        ..auditionNow = const AuditionState(
+        ..auditionNow = const le.AuditionState(
           frames: 100,
           position: 40,
           outputs: 0x3,

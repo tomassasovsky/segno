@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:audio_values/audio_values.dart';
+import 'package:looper_repository/src/engine_contract.dart';
 import 'package:looper_repository/src/models/selected_render.dart';
-import 'package:segno_engine/segno_engine.dart';
+import 'package:segno_engine/segno_engine.dart' hide EngineResult;
 
 /// One running shared-recipe render (#1202).
 ///
@@ -109,7 +111,7 @@ class RenderJob {
       case RenderJobState.failed:
         _engine.cancelRender(id);
         _released = true;
-        _finish(RenderOutcome(result: status.failure));
+        _finish(RenderOutcome(result: status.failure.toRepo));
       case RenderJobState.freezing:
         final waited = _freezing ??= Stopwatch()..start();
         if (waited.elapsed > _freezeTimeout) {

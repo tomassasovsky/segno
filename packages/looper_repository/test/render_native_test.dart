@@ -7,8 +7,8 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
-import 'package:segno_engine/segno_engine.dart'
-    show EngineResult, PumpedNativeEngine;
+import 'package:segno_engine/segno_engine.dart' show PumpedNativeEngine;
+import 'package:segno_engine/segno_engine.dart' as le;
 
 /// Save selected audio's path through the real engine: two literal loops
 /// rendered to a file by the repository decode to their literal sum.
@@ -37,16 +37,16 @@ void main() {
         0,
         Float32List.fromList([for (var i = 0; i < 16; i++) i + 1.0]),
       ),
-      EngineResult.ok,
+      le.EngineResult.ok,
     );
     expect(
       engine.importTrack(
         1,
         Float32List.fromList([for (var i = 0; i < 24; i++) 100.0 * (i + 1)]),
       ),
-      EngineResult.ok,
+      le.EngineResult.ok,
     );
-    expect(engine.commitSession(8, loopBeats: 0), EngineResult.ok);
+    expect(engine.commitSession(8, loopBeats: 0), le.EngineResult.ok);
     engine.pump(frames: 0);
 
     const render = SelectedRender(sources: {0, 1}, tails: RenderTailRule.cut);

@@ -1,8 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:equatable/equatable.dart';
-import 'package:segno_engine/segno_engine.dart'
-    show kMaxInputTrimDb, kMinInputTrimDb;
+import 'package:looper_repository/src/models/looper_values.dart';
 
 /// The per-input capture setup the accepted Audio routing pages edit
 /// (Mono input · Pan & trim, Stereo pair · Balance & trim): appliance-wide

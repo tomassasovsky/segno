@@ -49,26 +49,7 @@ import 'package:segno/settings/settings.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
 import 'package:segno/visualizer/visualizer.dart';
-import 'package:segno_engine/segno_engine.dart'
-    as le
-    show
-        AudioDevice,
-        EngineSnapshot,
-        LaneSnapshot,
-        LatencyState,
-        NativeStorageIo,
-        TrackSnapshot,
-        TrackState;
-import 'package:segno_engine/segno_engine.dart'
-    show
-        ClickMode,
-        EngineResult,
-        GridDivision,
-        LooperMode,
-        PitchMode,
-        RecordTiming,
-        ReopenOutcome,
-        TempoSource;
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
@@ -541,15 +522,15 @@ class _ClickModeStore extends FakeKeyValueStore {
 /// Refuses every punch-in as the engine refuses one on a reversed track.
 class _ReversedEngine extends FakeAudioEngine {
   @override
-  EngineResult record({int channel = 0}) => EngineResult.reversed;
+  le.EngineResult record({int channel = 0}) => le.EngineResult.reversed;
 }
 
 class _RefusingClickModeEngine extends FakeAudioEngine {
   bool refuseMode = false;
 
   @override
-  EngineResult setClickMode(ClickMode mode) =>
-      refuseMode ? EngineResult.invalid : super.setClickMode(mode);
+  le.EngineResult setClickMode(le.ClickMode mode) =>
+      refuseMode ? le.EngineResult.invalid : super.setClickMode(mode);
 }
 
 class _DecayStore extends FakeKeyValueStore {
@@ -765,13 +746,13 @@ class _RefusingTimingEngine extends FakeAudioEngine {
   bool refuseTiming = false;
 
   @override
-  EngineResult setRecordTimingSettings({
-    required RecordTiming defaultTiming,
-    required GridDivision rememberedDivision,
-    required Map<int, RecordTiming> trackOverrides,
+  le.EngineResult setRecordTimingSettings({
+    required le.RecordTiming defaultTiming,
+    required le.GridDivision rememberedDivision,
+    required Map<int, le.RecordTiming> trackOverrides,
     required int editMask,
   }) => refuseTiming
-      ? EngineResult.notReady
+      ? le.EngineResult.notReady
       : super.setRecordTimingSettings(
           defaultTiming: defaultTiming,
           rememberedDivision: rememberedDivision,
@@ -2145,7 +2126,7 @@ void main() {
       final context = tester.element(find.byType(TracksView));
       final tempo = context.read<TempoCubit>();
       final power = context.read<PowerCubit>();
-      engine.recordStartResult = EngineResult.invalid;
+      engine.recordStartResult = le.EngineResult.invalid;
       bool? accepted;
       unawaited(
         context
@@ -2373,8 +2354,8 @@ void main() {
             // The Audio & tempo vectors settle on request results (#1179).
             ..settingResult =
                 key == OwnedSetting.followTempo || key == OwnedSetting.pitchMode
-                ? EngineResult.invalid
-                : EngineResult.ok
+                ? le.EngineResult.invalid
+                : le.EngineResult.ok
             ..commandsAreSettled = false;
           unawaited(switch (key) {
             OwnedSetting.clickVolume => tempo.clickVolumeOwner.set(1.5),
@@ -2415,7 +2396,7 @@ void main() {
             ..publishClickCommands = true
             ..publishClickModeCommands = true
             ..publishRecordStartCommands = true
-            ..settingResult = EngineResult.ok
+            ..settingResult = le.EngineResult.ok
             ..commandsAreSettled = true;
           repository.startEngine(const EngineConfig());
           await tester.pump(const Duration(milliseconds: 50));
@@ -3434,7 +3415,7 @@ void main() {
         // Only the engine seam is simulated. The live repository, owner,
         // controller, Bloc, power-key host, gate and dialog are production.
         engine.nextSnapshot = engine.snapshot().copyWith(
-          looperMode: LooperMode.multi,
+          looperMode: le.LooperMode.multi,
           tracks: [
             const le.TrackSnapshot(
               state: le.TrackState.recording,
@@ -3574,7 +3555,7 @@ void main() {
         // Only the engine seam is simulated. The live repository, owner,
         // controller, Bloc, power-key host, gate and dialog are production.
         engine.nextSnapshot = engine.snapshot().copyWith(
-          looperMode: LooperMode.free,
+          looperMode: le.LooperMode.free,
           tracks: [
             const le.TrackSnapshot(
               state: le.TrackState.recording,
@@ -3719,7 +3700,7 @@ void main() {
       testWidgets('explains a refused ${redo ? 'redo' : 'undo'} without '
           'leaving Tracks', (tester) async {
         await pumpApp(tester, NoopWaveformWindowService());
-        engine.nextHistoryModeGate = EngineResult.modeMismatch;
+        engine.nextHistoryModeGate = le.EngineResult.modeMismatch;
         final result = redo ? repository.redo() : repository.undo();
         expect(result, EngineResult.modeMismatch);
         await tester.pump();
@@ -3746,7 +3727,7 @@ void main() {
       tester,
     ) async {
       await pumpApp(tester, NoopWaveformWindowService());
-      engine.nextHistoryModeGate = EngineResult.notReady;
+      engine.nextHistoryModeGate = le.EngineResult.notReady;
       expect(repository.redo(), EngineResult.notReady);
       await tester.pump();
       await tester.pump();
@@ -3758,7 +3739,7 @@ void main() {
         'Let the current change finish, then try again',
       );
       // A different refusal replaces the message instead of stacking it.
-      engine.nextHistoryModeGate = EngineResult.modeMismatch;
+      engine.nextHistoryModeGate = le.EngineResult.modeMismatch;
       repository.undo();
       await tester.pump();
       await tester.pump();
@@ -4587,8 +4568,8 @@ void main() {
             ),
           ]
           ..reopenResult = (
-            result: EngineResult.ok,
-            outcome: ReopenOutcome.retainedPartial,
+            result: le.EngineResult.ok,
+            outcome: le.ReopenOutcome.retainedPartial,
             droppedTracks: 1 << 2,
             openedRate: 0,
           );
@@ -5341,7 +5322,7 @@ void main() {
         int masterLengthFrames = 96000,
         int loopBars = 0,
         double tempoBpm = 0,
-        TempoSource tempoSource = TempoSource.none,
+        le.TempoSource tempoSource = le.TempoSource.none,
         int tsNum = 4,
         List<le.TrackSnapshot>? tracks,
       }) => le.EngineSnapshot(
@@ -5673,7 +5654,7 @@ void main() {
           double bpm = 120,
           int numerator = 4,
           int sampleRate = 48000,
-          TempoSource source = TempoSource.manual,
+          le.TempoSource source = le.TempoSource.manual,
         }) => playing(
           position: 0,
           peak: 0.1,
@@ -5701,7 +5682,7 @@ void main() {
             bpm: 240,
             numerator: 2,
             sampleRate: 96000,
-            source: TempoSource.none,
+            source: le.TempoSource.none,
           ),
           0,
         );

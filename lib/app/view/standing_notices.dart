@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart'
-    show EngineReopened, FxAddress, FxStage, LooperState;
+    show EngineReopened, FxAddress, FxStage, LooperState, ReopenOutcome;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/segno_navigator.dart';
@@ -16,7 +16,6 @@ import 'package:segno/looper/bloc/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/notices/notices.dart';
-import 'package:segno_engine/segno_engine.dart' show ReopenOutcome;
 
 /// Raises the console's standing conditions as must-act messages, and clears
 /// each the moment it is over (#1562). The top bar of whatever screen is up

@@ -10,8 +10,6 @@ import 'package:segno/looper/application/playback_settings.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/model/record_length.dart';
 import 'package:segno/looper/model/record_timing.dart';
-import 'package:segno_engine/segno_engine.dart'
-    show ClickMode, EngineResult, LooperMode, TrackState, kTrackEffectMax;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';

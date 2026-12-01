@@ -1,7 +1,5 @@
 import 'package:looper_repository/looper_repository.dart';
 
-import 'package:segno_engine/segno_engine.dart' show EngineResult;
-
 /// Single-address Loop/Once edits for repository tests, built on the one
 /// whole-vector request the repository offers.
 extension OneShotEdits on LooperRepository {

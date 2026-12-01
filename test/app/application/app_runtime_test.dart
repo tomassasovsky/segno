@@ -25,16 +25,13 @@ import 'package:segno/looper/model/owned_setting.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno_engine/segno_engine.dart'
     show
-        ClickMode,
-        EngineResult,
         FxOwner,
         LaneSnapshot,
         MockAudioDecoder,
         MockAudioEngine,
         NativeStorageIo,
-        TrackHistory,
-        TrackSnapshot,
-        TrackState;
+        TrackSnapshot;
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
@@ -209,7 +206,7 @@ void main() {
     engine.nextSnapshot = engine.nextSnapshot.copyWith(
       tracks: [
         const TrackSnapshot(
-          state: TrackState.stopped,
+          state: le.TrackState.stopped,
           volume: 1,
           muted: false,
           lengthFrames: 0,
@@ -957,7 +954,7 @@ void main() {
       engine.nextSnapshot = idle.copyWith(
         tracks: [
           const TrackSnapshot(
-            state: TrackState.recording,
+            state: le.TrackState.recording,
             volume: 1,
             muted: false,
             lengthFrames: 0,

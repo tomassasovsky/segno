@@ -21,7 +21,7 @@ import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/looper/model/overdub_decay.dart';
 import 'package:segno/pedal/console_ctrl_source.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show EngineResult, EngineSnapshot, NativeStorageIo, TrackSnapshot;
+    show EngineSnapshot, NativeStorageIo, TrackSnapshot;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/fake_audio_engine.dart';

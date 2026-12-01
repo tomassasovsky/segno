@@ -2,7 +2,8 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:instrument_repository/instrument_repository.dart';
-import 'package:segno_engine/segno_engine.dart';
+import 'package:segno_engine/segno_engine.dart' hide EngineResult;
+import 'package:segno_engine/segno_engine.dart' as le;
 
 /// A mock engine that refuses the next few patch changes and route tables,
 /// as a full event ring and an unacknowledged table do.
@@ -11,23 +12,23 @@ class _RefusingEngine extends MockAudioEngine {
   int refuseRoutes = 0;
 
   @override
-  EngineResult setInstrument({
+  le.EngineResult setInstrument({
     required int slot,
     required int? patch,
     List<double>? params,
   }) {
     if (refusePatches > 0) {
       refusePatches--;
-      return EngineResult.capacity;
+      return le.EngineResult.capacity;
     }
     return super.setInstrument(slot: slot, patch: patch, params: params);
   }
 
   @override
-  EngineResult setInstrumentRoutes(List<InstrumentRoute> routes) {
+  le.EngineResult setInstrumentRoutes(List<InstrumentRoute> routes) {
     if (refuseRoutes > 0) {
       refuseRoutes--;
-      return EngineResult.notReady;
+      return le.EngineResult.notReady;
     }
     return super.setInstrumentRoutes(routes);
   }
@@ -412,10 +413,10 @@ class _FullReleaseLane extends MockAudioEngine {
   int refuse = 0;
 
   @override
-  EngineResult instrumentRelease(int origin) {
+  le.EngineResult instrumentRelease(int origin) {
     if (refuse > 0) {
       refuse--;
-      return EngineResult.capacity;
+      return le.EngineResult.capacity;
     }
     return super.instrumentRelease(origin);
   }

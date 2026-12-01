@@ -1,5 +1,5 @@
 import 'package:equatable/equatable.dart';
-import 'package:segno_engine/segno_engine.dart' show EngineResult, LooperMode;
+import 'package:looper_repository/looper_repository.dart';
 
 /// A future-recording preset for the default or one fixed track.
 final class RecordLengthAddress extends Equatable {

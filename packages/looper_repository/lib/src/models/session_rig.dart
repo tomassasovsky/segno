@@ -1,20 +1,12 @@
 import 'dart:typed_data';
 
+import 'package:audio_values/audio_values.dart';
 import 'package:looper_repository/src/models/fx_chain_envelope.dart';
 import 'package:looper_repository/src/models/input_monitor.dart';
 import 'package:looper_repository/src/models/input_setup.dart';
 import 'package:looper_repository/src/models/output_setup.dart';
 import 'package:looper_repository/src/models/track_effect.dart';
 import 'package:meta/meta.dart';
-import 'package:segno_engine/segno_engine.dart'
-    show
-        ClickMode,
-        GridDivision,
-        LooperMode,
-        PitchMode,
-        RecordTiming,
-        TempoSource,
-        TrackHistory;
 
 /// One lane's restored audio, routing, and mix inside a [SessionRigTrack].
 ///

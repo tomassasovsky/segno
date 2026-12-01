@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
-import 'package:segno_engine/segno_engine.dart' show EngineResult, kMaxLanes;
 import 'package:settings_repository/settings_repository.dart';
 
 /// Admits ordinary track/lane mute and saves actual accepted lane intent.
