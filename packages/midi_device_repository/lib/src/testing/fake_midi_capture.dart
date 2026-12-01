@@ -1,23 +1,25 @@
 import 'dart:async';
 
 import 'package:controller_source/controller_source.dart';
-import 'package:midi_client/midi_client.dart';
 import 'package:midi_device_repository/src/midi_controller_source.dart';
+import 'package:midi_device_repository/src/models/midi_device.dart';
 
 /// A [MidiControllerSource] with no native code behind it.
 ///
 /// [enumerate] lists what the `devices` callback returns, so several
 /// captures built by one factory share one host. [open] succeeds unless
 /// [openResult] says otherwise, and each successful open starts a new
-/// [MidiInputSession] epoch, as the native capture does.
+/// [MidiInputSession] epoch, as the native capture does. Like the native
+/// source, its streams deliver asynchronously and [open] throws once it is
+/// disposed.
 class FakeMidiCapture implements MidiControllerSource {
   /// Creates a capture over the host inputs [devices] lists.
   new({List<MidiDevice> Function()? devices})
     : _devices = devices ?? (() => const []);
 
   final List<MidiDevice> Function() _devices;
-  final _inputs = StreamController<RawControllerInput>.broadcast(sync: true);
-  final _messages = StreamController<MidiInputMessage>.broadcast(sync: true);
+  final _inputs = StreamController<RawControllerInput>.broadcast();
+  final _messages = StreamController<MidiInputMessage>.broadcast();
   var _epoch = 0;
   var _disposed = false;
 
@@ -45,6 +47,7 @@ class FakeMidiCapture implements MidiControllerSource {
 
   @override
   int open(String id) {
+    if (_disposed) throw StateError('MIDI source is disposed');
     close();
     opened.add(id);
     final result = openResult(id);

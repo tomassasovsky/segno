@@ -16,6 +16,10 @@ import 'package:storage_repository/src/models/storage_volume.dart';
 import 'package:storage_repository/src/write_lease.dart';
 import 'package:usb_storage_client/usb_storage_client.dart';
 
+/// An update package file [StorageRepository.listUpdatePackages] found: the
+/// drive it is on, where it is, and its size.
+typedef UpdatePackageFile = ({int generation, String path, int sizeBytes});
+
 /// Copies [source] into [part] (created or truncated) and fsyncs it, so the
 /// bytes are on the device before the rename publishes the file. Polls
 /// [shouldAbort] before every write and throws a [FileSystemException] when it
@@ -758,6 +762,44 @@ class StorageRepository implements ActiveOperationSource {
       );
     }
     return segments;
+  }
+
+  /// Where on a drive [listUpdatePackages] looks for update packages, besides
+  /// its root.
+  static const updatePackageFolder = 'segno-updates';
+
+  /// The update packages on [volumes] that can be read (#1270 Part 8): every
+  /// `*.raucb` file at a drive's root and in its [updatePackageFolder],
+  /// sorted by file name. A volume that is not readable, or a folder that
+  /// cannot be read, lists nothing.
+  Future<List<UpdatePackageFile>> listUpdatePackages(
+    List<RemovableVolume> volumes,
+  ) async {
+    final found = <UpdatePackageFile>[];
+    for (final volume in volumes) {
+      final mount = volume.mountPoint;
+      if (!volume.readable || mount == null) continue;
+      for (final folder in [mount, '$mount/$updatePackageFolder']) {
+        final directory = Directory(folder);
+        try {
+          if (!directory.existsSync()) continue;
+          await for (final entity in directory.list(followLinks: false)) {
+            if (entity is! File || !entity.path.endsWith('.raucb')) continue;
+            found.add((
+              generation: volume.generation,
+              path: entity.path,
+              sizeBytes: await entity.length(),
+            ));
+          }
+        } on FileSystemException {
+          continue;
+        }
+      }
+    }
+    String name(UpdatePackageFile file) =>
+        file.path.substring(file.path.lastIndexOf('/') + 1);
+    found.sort((a, b) => name(a).compareTo(name(b)));
+    return found;
   }
 
   /// Copies the update package at [sourcePath], on removable volume

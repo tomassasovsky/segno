@@ -1,11 +1,22 @@
+// The bindings' methods keep the C names of the calls they make.
+// ignore_for_file: non_constant_identifier_names
+
 import 'dart:ffi';
 
 import 'package:ffi/ffi.dart';
 import 'package:meta/meta.dart';
-import 'package:midi_client/src/midi_bindings.dart';
-import 'package:midi_client/src/midi_device.dart';
-import 'package:midi_client/src/midi_types.dart';
-import 'package:midi_client/src/native_string.dart';
+import 'package:segno_engine/src/ffi_strings.dart';
+import 'package:segno_engine/src/generated/segno_engine_bindings.dart'
+    as native;
+import 'package:segno_engine/src/generated/segno_engine_bindings.dart'
+    show le_midi, le_midi_event_cb, le_midi_event_cbFunction, le_midi_info;
+
+/// A MIDI input port `MidiClient.enumerate` reports. `id` is the per-OS
+/// stable token that re-selects the same device across replug (the CoreMIDI
+/// unique id on macOS, the port name on ALSA and WinMM); `name` is the
+/// human-readable label; `isDefault` marks a system-preferred input where the
+/// OS exposes one (never on ALSA or WinMM).
+typedef MidiInputPort = ({String id, String name, bool isDefault});
 
 /// Thrown when the native MIDI handle cannot be allocated.
 class MidiException implements Exception {
@@ -18,6 +29,62 @@ class MidiException implements Exception {
   @override
   String toString() => 'MidiException: $message';
 }
+
+/// The `le_midi_*` calls `MidiClient` makes, as one object a test can
+/// replace.
+///
+/// [NativeMidiBindings] forwards these to the engine library.
+abstract interface class MidiBindings {
+  /// `le_midi_create`.
+  Pointer<le_midi> le_midi_create();
+
+  /// `le_midi_destroy`.
+  void le_midi_destroy(Pointer<le_midi> m);
+
+  /// `le_midi_enumerate`.
+  int le_midi_enumerate(
+    Pointer<le_midi_info> out,
+    int max,
+    Pointer<Int32> count,
+  );
+
+  /// `le_midi_open`.
+  int le_midi_open(Pointer<le_midi> m, Pointer<Char> id, le_midi_event_cb cb);
+
+  /// `le_midi_close`.
+  int le_midi_close(Pointer<le_midi> m);
+}
+
+/// The [MidiBindings] that call the engine library's generated `le_midi_*`
+/// bindings.
+class NativeMidiBindings implements MidiBindings {
+  /// Creates the bindings that call the engine's MIDI symbols.
+  const new();
+
+  @override
+  Pointer<le_midi> le_midi_create() => native.le_midi_create();
+
+  @override
+  void le_midi_destroy(Pointer<le_midi> m) => native.le_midi_destroy(m);
+
+  @override
+  int le_midi_enumerate(
+    Pointer<le_midi_info> out,
+    int max,
+    Pointer<Int32> count,
+  ) => native.le_midi_enumerate(out, max, count);
+
+  @override
+  int le_midi_open(Pointer<le_midi> m, Pointer<Char> id, le_midi_event_cb cb) =>
+      native.le_midi_open(m, id, cb);
+
+  @override
+  int le_midi_close(Pointer<le_midi> m) => native.le_midi_close(m);
+}
+
+/// A [MidiClient] bound to the engine library's MIDI capture.
+MidiClient openNativeMidiClient() =>
+    MidiClient(bindings: const NativeMidiBindings());
 
 /// A thin, typed wrapper over the native `le_midi_*` capture seam.
 ///
@@ -59,7 +126,7 @@ class MidiClient {
   ///
   /// Returns an empty list when the platform has no backend or no ports. Safe
   /// to call while a device is open (the native side uses a transient handle).
-  List<MidiDevice> enumerate() {
+  List<MidiInputPort> enumerate() {
     _checkAlive();
     final outPtr = calloc<le_midi_info>(_maxDevices);
     final countPtr = calloc<Int32>();
@@ -69,7 +136,7 @@ class MidiClient {
       final count = countPtr.value;
       return [
         for (var i = 0; i < count; i++)
-          MidiDevice(
+          (
             id: readNativeString((outPtr + i).ref.id),
             name: readNativeString((outPtr + i).ref.name),
             isDefault: (outPtr + i).ref.is_default != 0,

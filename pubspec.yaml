@@ -63,10 +63,6 @@ dependencies:
     path: packages/session_repository
   settings_repository:
     path: packages/settings_repository
-  # The composition root's posix_spawn runner, passed to the helper clients
-  # and the update helper. `run_segno.dart` is its only importer in `lib/`.
-  spawn_process:
-    path: packages/spawn_process
   storage_repository:
     path: packages/storage_repository
   touch_calibration_repository:

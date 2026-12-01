@@ -51,6 +51,14 @@ final outcome = await storage.eject(3);
   so a session apply, a take or a shutdown sees its leases and ejects.
 - Internal keeps a 1 GB reserve: `recordingTimeRemaining` and
   `lowInternalSpace` subtract it; `space` reports the raw figure.
+- `exportToDrive` (the `DriveExport` extension) writes a `DriveExportPlan`
+  to a drive all or nothing: the files are copied into a hidden staging
+  directory, then swapped into place, and an export cut before its commit
+  point is put back by the next export into that folder. The Library's
+  exports and backups use it.
+- `listUpdatePackages` lists the `*.raucb` update packages at a drive's root
+  and in its `segno-updates` folder; `copyUpdatePackage` copies one into the
+  update staging directory.
 
 ## Testing
 

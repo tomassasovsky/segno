@@ -15,8 +15,8 @@ cubit and the idle dimming host read it.
 ## Usage
 
 ```dart
-import 'package:midi_client/native.dart';
 import 'package:midi_device_repository/midi_device_repository.dart';
+import 'package:midi_device_repository/system.dart';
 
 Future<void> showFirstDevice({
   required Future<({String id, String name})?> Function() loadSavedDevice,

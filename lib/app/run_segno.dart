@@ -47,7 +47,6 @@ import 'package:segno_engine/segno_engine.dart'
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 import 'package:settings_repository/system.dart';
-import 'package:spawn_process/spawn_process.dart';
 import 'package:storage_repository/storage_repository.dart';
 import 'package:storage_repository/system.dart';
 import 'package:touch_calibration_repository/system.dart';
@@ -199,7 +198,10 @@ Future<void> runSegno(
   // lands, and reports every state change to the log), or a board-less link
   // everywhere else — a Linux desktop included, which has no board to find.
   final pedalLink = isAppliance()
-      ? UartPedalLink(io: const NativeUartPedalIo(), log: AppLog.info)
+      ? UartPedalLink(
+          port: UartPort(io: const NativeUartPedalIo()),
+          log: AppLog.info,
+        )
       : NoopPedalLink();
   final pedalRepository = PedalRepository(pedalLink, log: AppLog.info);
   // The repository owns the console source and forwards exact console
@@ -333,8 +335,6 @@ Future<void> runSegno(
         cpuLoad: systemCpuLoad(),
         guards: registry,
         storage: storage,
-        powerOff: applianceEnv.powerOff,
-        reboot: applianceEnv.reboot,
       ),
     ),
   );

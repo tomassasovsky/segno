@@ -40,9 +40,15 @@ void main() {
     );
   }
 
-  File file(String path, {int bytes = 2048}) => File('${root.path}/$path')
-    ..createSync(recursive: true)
-    ..writeAsBytesSync(List<int>.filled(bytes, 1));
+  /// The package files the drive listing returns.
+  late List<UpdatePackageFile> onDrive;
+
+  /// Puts a package at [path] under the test root on drive [generation].
+  void file(String path, {int bytes = 2048, int generation = 1}) => onDrive.add(
+    (generation: generation, path: '${root.path}/$path', sizeBytes: bytes),
+  );
+
+  setUpAll(() => registerFallbackValue(const <RemovableVolume>[]));
 
   setUp(() {
     root = Directory.systemTemp.createTempSync('usb_update');
@@ -53,6 +59,9 @@ void main() {
     onlineBusy = false;
     workingLog = [];
     staged = 0;
+    onDrive = [];
+    when(() => storage.listUpdatePackages(any()))
+        .thenAnswer((_) async => List.of(onDrive));
     when(() => storage.volumes).thenAnswer((_) => volumes.stream);
     when(() => storage.current).thenReturn(const []);
     when(
@@ -104,20 +113,35 @@ void main() {
       expect(cubit.state.phase, UsbUpdatePhase.noDrive);
     });
 
-    test('finds packages at the root and in segno-updates, and nothing '
-        'else', () async {
+    test('lists the packages the drive has, with the version a name '
+        'carries', () async {
       final usb = volume();
-      file('usb1/a-1.1.0.raucb');
+      file('usb1/a-1.1.0.raucb', bytes: 4096);
       file('usb1/segno-updates/b.raucb');
-      file('usb1/c.txt');
       final cubit = await listed([usb]);
       expect(cubit.state.phase, UsbUpdatePhase.list);
-      expect(cubit.state.packages.map((p) => p.name), [
-        'a-1.1.0.raucb',
-        'b.raucb',
+      expect(cubit.state.packages, [
+        UsbUpdatePackage(
+          generation: 1,
+          path: '${root.path}/usb1/a-1.1.0.raucb',
+          sizeBytes: 4096,
+          version: Version(1, 1, 0),
+        ),
+        UsbUpdatePackage(
+          generation: 1,
+          path: '${root.path}/usb1/segno-updates/b.raucb',
+          sizeBytes: 2048,
+        ),
       ]);
-      expect(cubit.state.packages.first.version, Version(1, 1, 0));
-      expect(cubit.state.packages.first.sizeBytes, 2048);
+      expect(cubit.state.packages.first.name, 'a-1.1.0.raucb');
+      verify(() => storage.listUpdatePackages([usb])).called(1);
+    });
+
+    test('a name with no version, or a malformed one, carries none', () async {
+      file('usb1/segno-1.2.raucb');
+      file('usb1/segno-1.2.3-a..b.raucb');
+      final cubit = await listed([volume()]);
+      expect(cubit.state.packages.map((p) => p.version), [null, null]);
     });
 
     test('a drive with no package says so, naming it', () async {
@@ -131,6 +155,7 @@ void main() {
       file('usb1/a.raucb');
       final cubit = await listed([usb]);
       expect(cubit.state.packages, hasLength(1));
+      verify(() => storage.listUpdatePackages([usb])).called(1);
     });
   });
 

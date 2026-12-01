@@ -28,7 +28,7 @@ part 'library_state.dart';
 ///
 /// It runs Sessions > USB (pen section 34, plan Part 8): `Back up to USB`
 /// copies the selected bundle to the drive as one directory through the
-/// [StorageRepository] ([AudioExporter]'s package protocol: every file under
+/// [StorageRepository] ([DriveExport]'s package protocol: every file under
 /// a write lease into a hidden staging directory, then one rename, `Replace`
 /// keeping the old backup until the new one is in place), under a
 /// `transfer` guard; the USB location lists the drive's backups; `Restore
@@ -55,7 +55,6 @@ class LibraryCubit({
   }
 
   final StorageRepository _storage = storage;
-  final AudioExporter _exporter = AudioExporter(storage);
 
   /// The policy the last backup ran under, which `Retry` repeats.
   ConflictPolicy _backupPolicy = ConflictPolicy.ask;
@@ -466,12 +465,12 @@ class LibraryCubit({
         purpose: _backupPurpose,
       );
       final files = await _sessions.bundleFiles(id);
-      await _exporter.run(
-        AudioExportPlan(
+      await _storage.exportToDrive(
+        DriveExportPlan(
           name: id,
           folder: AudioExportFolders.sessions,
           package: true,
-          files: [for (final f in files) AudioExportFile('$bundle/$f', f)],
+          files: [for (final f in files) DriveExportFile('$bundle/$f', f)],
         ),
         generation: drive.generation,
         policy: policy,
@@ -505,7 +504,7 @@ class LibraryCubit({
           ),
         );
       }
-    } on AudioExportCancelled {
+    } on DriveExportCancelled {
       if (!isClosed) emit(state.copyWith(clearBackup: true));
     } on GuardRefused catch (e) {
       if (!isClosed) {

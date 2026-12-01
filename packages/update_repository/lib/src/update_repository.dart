@@ -80,4 +80,12 @@ class UpdateRepository {
   /// Deletes a package copied to [path] that [installPackage] will not see;
   /// see [PlatformUpdateBackend.discardPackage].
   void discardPackage(String path) => _backend.discardPackage(path);
+
+  /// Halts the console; see [PlatformUpdateBackend.powerOff]. Only the power
+  /// flow calls it, after the save.
+  Future<void> powerOff() => _backend.powerOff();
+
+  /// Restarts the console, into a staged update when one is staged; see
+  /// [PlatformUpdateBackend.reboot]. Only the power flow calls it.
+  Future<void> reboot() => _backend.reboot();
 }

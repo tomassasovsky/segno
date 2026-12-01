@@ -163,9 +163,12 @@ void main() {
           storageIo: const NativeStorageIo(),
         ),
         backing: testBackingRepository(),
-        powerOff: () async => halts++,
-        reboot: () async => halts++,
-        updates: const UpdateRepository(backend: UnsupportedPlatformBackend()),
+        updates: UpdateRepository(
+          backend: UnsupportedPlatformBackend(
+            powerOff: () async => halts++,
+            reboot: () async => halts++,
+          ),
+        ),
       );
       addTearDown(() async {
         store.refuse = false;

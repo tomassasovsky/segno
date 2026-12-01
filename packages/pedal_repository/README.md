@@ -15,7 +15,7 @@ import 'package:pedal_repository/pedal_repository.dart';
 import 'package:pedal_repository/system.dart';
 
 final link = isAppliance
-    ? UartPedalLink(io: const NativeUartPedalIo(), log: print)
+    ? UartPedalLink(port: UartPort(io: const NativeUartPedalIo()), log: print)
     : NoopPedalLink();
 final pedal = PedalRepository(link, log: print);
 
@@ -38,11 +38,12 @@ pedal.pushState(frame);
 
 ## Notes
 
-- `UartPedalLink` opens `/dev/ttyAMA3` (the Pi 5's uart3) at 115200 baud,
-  raw 8N1, and retries while the device cannot be opened. The serial calls
-  are `uart_client`'s `UartPedalIo` (`termios` and libc over FFI, no helper
-  process, Linux only). The composition root constructs `NativeUartPedalIo`
-  through `package:pedal_repository/system.dart`.
+- `UartPedalLink` runs on a `UartPort` from `uart_client`, which holds the
+  line (`/dev/ttyAMA3`, the Pi 5's uart3, at 115200 baud, raw 8N1 through
+  `termios`, no helper process, Linux only). The link keeps the frame codec,
+  retries with a growing delay while the line cannot be opened, and logs.
+  The composition root builds the port through
+  `package:pedal_repository/system.dart`.
 - Link status comes from traffic: the board sends a hello every second, and
   the link reads as disconnected after three missed hellos. Each hello is
   answered with the last frame.

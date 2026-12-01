@@ -8,6 +8,10 @@ environment:
   sdk: ^3.14.0
 
 dependencies:
+  # Only for system.dart, which hands the composition root its posix_spawn
+  # runners.
+  spawn_process:
+    path: ../spawn_process
   wifi_client:
     path: ../wifi_client
 

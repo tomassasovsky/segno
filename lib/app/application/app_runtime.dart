@@ -59,8 +59,6 @@ class AppRuntime {
     required StorageRepository storage,
     required BackingRepository backing,
     required UpdateRepository updates,
-    required Future<void> Function() powerOff,
-    required Future<void> Function() reboot,
     required GuardRegistry guards,
     InstrumentRepository? instruments,
   }) : _looper = repository {
@@ -117,8 +115,8 @@ class AppRuntime {
       storageSettled: storage.settled,
       guards: guards,
       pedalGoodbye: pedal.goodbye,
-      powerOff: powerOff,
-      reboot: reboot,
+      powerOff: updates.powerOff,
+      reboot: updates.reboot,
       // RAUC's own state, asked again before the goodbye face (#1498).
       updateInstalling: updates.installInProgress,
     );

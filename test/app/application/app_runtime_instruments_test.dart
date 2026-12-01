@@ -71,9 +71,12 @@ void main() {
         storageIo: const NativeStorageIo(),
       ),
       backing: testBackingRepository(),
-      powerOff: () async {},
-      reboot: () async {},
-      updates: const UpdateRepository(backend: UnsupportedPlatformBackend()),
+      updates: UpdateRepository(
+        backend: UnsupportedPlatformBackend(
+          powerOff: () async {},
+          reboot: () async {},
+        ),
+      ),
       instruments: repository,
     );
     return (

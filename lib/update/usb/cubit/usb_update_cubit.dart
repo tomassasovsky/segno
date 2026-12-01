@@ -113,7 +113,10 @@ class UsbUpdateCubit({
     if (state.phase == UsbUpdatePhase.noDrive) {
       emit(UsbUpdateState(phase: UsbUpdatePhase.reading, driveLabel: label));
     }
-    final packages = await listUsbUpdatePackages(readable);
+    final packages = [
+      for (final file in await _storage.listUpdatePackages(readable))
+        UsbUpdatePackage.fromFile(file),
+    ];
     if (isClosed || _working || state.phase == UsbUpdatePhase.closed) return;
     if (listing != _listing) return;
     if (state.phase == UsbUpdatePhase.failed) return;

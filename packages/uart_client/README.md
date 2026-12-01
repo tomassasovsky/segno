@@ -1,30 +1,31 @@
 # uart_client
 
 Data client for the serial line between the Segno appliance and its console
-board: the Pi's uart3 (`/dev/ttyAMA3`) to the board's Pico 2. `UartPedalIo`
-is the operating-system boundary `pedal_repository`'s `UartPedalLink` runs
-on: whether the device node is there, a raw 8N1 setup, and descriptors that
-are opened, written, read and closed. `NativeUartPedalIo` implements it with
-libc calls over `dart:ffi`. The app constructs it in `lib/app/run_segno.dart`
-through `package:pedal_repository/system.dart` and passes it to the link.
+board: the Pi's uart3 (`/dev/ttyAMA3`) to the board's Pico 2. `UartPort` is
+that line: its device node and rate (`/dev/ttyAMA3` at 115200 baud by
+default), whether the node is there, a raw 8N1 setup, a descriptor for
+writing and one for reading, the reader, and their close. It runs on
+`UartPedalIo`, whose `NativeUartPedalIo` makes the libc calls over
+`dart:ffi`. The app builds the port in `lib/app/run_segno.dart` through
+`package:pedal_repository/system.dart` and passes it to `UartPedalLink`,
+which keeps the frame codec, the retry schedule and the log lines.
 
 ## Usage
 
 ```dart
+import 'dart:typed_data';
+
 import 'package:uart_client/uart_client.dart';
 
 Future<void> readBoard() async {
-  const io = NativeUartPedalIo();
-  const device = '/dev/ttyAMA3';
-  if (!io.exists(device)) return;
-  await io.configure(device, 115200);
-  final fd = io.open(device, forWriting: false);
-  if (fd < 0) return;
-  final reader = await io.startReader(fd);
-  reader.bytes.listen((chunk) => print(chunk));
-  // Later: stop the reader before closing the descriptor it borrows.
-  await reader.stop();
-  io.close(fd);
+  final port = UartPort(io: const NativeUartPedalIo());
+  if (!port.present) return;
+  await port.configure();
+  await port.open();
+  port.bytes.listen(print);
+  port.write(Uint8List.fromList([0x55]));
+  // Later: close() stops the reader, then closes both descriptors.
+  await port.close();
 }
 ```
 

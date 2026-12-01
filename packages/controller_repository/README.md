@@ -1,16 +1,16 @@
 # controller_repository
 
 Repository for Segno's control inputs. `ControllerRepository` owns every
-`ControllerSource` (the MIDI capture from `midi_client` and the console's CTRL
-jacks from `pedal_repository`) and forwards console CTRL samples on
-`bindingEvents`. The package also holds the MIDI mapping model:
+`ControllerSource` (the MIDI capture from `midi_device_repository` and the
+console's CTRL jacks from `pedal_repository`) and forwards console CTRL
+samples on `bindingEvents`. The package also holds the MIDI mapping model:
 `MidiDecoder` reads raw messages in an explicit `MidiProtocol` (standard,
 14-bit CC, NRPN, bank and program, relative), and `MidiMappingEngine` turns
 complete readings into operations on opaque target keys. The app's
 `ControlCubit` uses all of it. The source contract (`ControllerSource`,
 `RawControllerInput`, `MidiInputMessage`) lives in `controller_source`, which
-this package re-exports. `midi_client` implements that contract and does not
-depend on this package.
+this package re-exports. `midi_device_repository`'s `MidiControllerSource`
+implements that contract and does not depend on this package.
 
 ## Usage
 

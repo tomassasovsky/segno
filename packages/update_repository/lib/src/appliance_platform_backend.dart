@@ -155,4 +155,10 @@ class AppliancePlatformBackend implements PlatformUpdateBackend {
 
   @override
   void discardPackage(String path) => _env.deleteFileSync(path);
+
+  @override
+  Future<void> powerOff() => _env.powerOff();
+
+  @override
+  Future<void> reboot() => _env.reboot();
 }

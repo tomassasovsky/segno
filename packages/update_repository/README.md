@@ -55,6 +55,10 @@ if (updates.isSupported) {
   re-exported by the main library.
 - `discardPackage` deletes a USB package copy the helper will not see (a
   copy that finished just as the user cancelled).
+- `powerOff` and `reboot` halt and restart the console through the
+  backend; the app's power flow calls them after the save. A console that
+  offers no updates still has them: `createPlatformUpdateBackend` gives the
+  inert backend the env's helper calls.
 
 ## Testing
 
