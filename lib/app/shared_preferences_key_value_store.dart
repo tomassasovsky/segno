@@ -1,4 +1,4 @@
-import 'package:local_storage_client/local_storage_client.dart';
+import 'package:settings_repository/settings_repository.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// A [KeyValueStore] backed by `shared_preferences` (the async, uncached API),

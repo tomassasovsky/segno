@@ -7,6 +7,9 @@
 /// helper or measures a filesystem itself.
 library;
 
+export 'package:usb_storage_client/usb_storage_client.dart'
+    show createUsbStorageClient;
+
 export 'src/models/conflict_policy.dart' show ConflictPolicy, NameConflict;
 export 'src/models/eject_outcome.dart'
     show

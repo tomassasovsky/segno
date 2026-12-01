@@ -89,7 +89,7 @@ packages:
     source: hosted
     version: "2.1.2"
   brightness_client:
-    dependency: "direct main"
+    dependency: "direct dev"
     description:
       path: "packages/brightness_client"
       relative: true
@@ -159,7 +159,7 @@ packages:
     source: hosted
     version: "1.19.1"
   console_facts_client:
-    dependency: "direct main"
+    dependency: "direct dev"
     description:
       path: "packages/console_facts_client"
       relative: true
@@ -490,7 +490,7 @@ packages:
     source: hosted
     version: "1.0.1"
   local_storage_client:
-    dependency: "direct main"
+    dependency: "direct dev"
     description:
       path: "packages/local_storage_client"
       relative: true
@@ -576,7 +576,7 @@ packages:
     source: hosted
     version: "1.19.0"
   midi_client:
-    dependency: "direct main"
+    dependency: transitive
     description:
       path: "packages/midi_client"
       relative: true
@@ -1042,7 +1042,7 @@ packages:
     source: hosted
     version: "0.18.0"
   touch_calibration_client:
-    dependency: "direct main"
+    dependency: "direct dev"
     description:
       path: "packages/touch_calibration_client"
       relative: true
@@ -1135,7 +1135,7 @@ packages:
     source: hosted
     version: "3.1.6"
   usb_storage_client:
-    dependency: "direct main"
+    dependency: "direct dev"
     description:
       path: "packages/usb_storage_client"
       relative: true

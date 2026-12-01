@@ -12,16 +12,12 @@ dependencies:
   backing_repository:
     path: packages/backing_repository
   bloc: ^9.2.1
-  brightness_client:
-    path: packages/brightness_client
   brightness_repository:
     path: packages/brightness_repository
   # Already resolved (transitive); declared direct so the volume overlay's
   # double-tap detector reads time through the fake-clock seam widget tests
   # drive (test pointer events carry no usable timestamps).
   clock: ^1.1.2
-  console_facts_client:
-    path: packages/console_facts_client
   console_facts_repository:
     path: packages/console_facts_repository
   controller_repository:
@@ -43,15 +39,10 @@ dependencies:
   instrument_repository:
     path: packages/instrument_repository
   intl: ^0.20.2
-  local_storage_client:
-    path: packages/local_storage_client
   looper_repository:
     path: packages/looper_repository
   lucide_icons_flutter: ^4.0.1
   material_ui: ^1.11.1
-  # `run_segno.dart` constructs the client and passes it to the repository.
-  midi_client:
-    path: packages/midi_client
   midi_device_repository:
     path: packages/midi_device_repository
   operation_guards:
@@ -72,19 +63,17 @@ dependencies:
   settings_repository:
     path: packages/settings_repository
   shared_preferences: ^2.3.2
+  # The composition root's posix_spawn runner, passed to the helper clients
+  # and the update helper. `run_segno.dart` is its only importer in `lib/`.
   spawn_process:
     path: packages/spawn_process
   storage_repository:
     path: packages/storage_repository
-  touch_calibration_client:
-    path: packages/touch_calibration_client
   touch_calibration_repository:
     path: packages/touch_calibration_repository
   update_repository:
     path: packages/update_repository
   url_launcher: ^6.3.3
-  usb_storage_client:
-    path: packages/usb_storage_client
   wifi_repository:
     path: packages/wifi_repository
 
@@ -95,8 +84,20 @@ dev_dependencies:
   bloc_test: ^10.0.0
   bloc_tools: ^0.1.0-dev.26
   # Data packages used directly by the test suite only (fakes + integration
-  # tests import them); production code reaches them transitively via the
+  # tests import them); production code reaches them through the
   # repositories, so they are dev-only here.
+  brightness_client:
+    path: packages/brightness_client
+  console_facts_client:
+    path: packages/console_facts_client
+  local_storage_client:
+    path: packages/local_storage_client
+  touch_calibration_client:
+    path: packages/touch_calibration_client
+  usb_storage_client:
+    path: packages/usb_storage_client
+  wifi_client:
+    path: packages/wifi_client
   # The control-sequence fuzzer (test/fuzz/) runs under controlled time; the
   # package resolves via flutter_test anyway, declared explicitly for
   # depend_on_referenced_packages.
@@ -109,8 +110,6 @@ dev_dependencies:
   path: ^1.9.1
   shared_preferences_platform_interface: ^2.4.0
   very_good_analysis: ^11.0.0
-  wifi_client:
-    path: packages/wifi_client
 
 flutter:
   generate: true

@@ -2,6 +2,10 @@
 library;
 
 export 'package:brightness_client/brightness_client.dart'
-    show BrightnessClient, DisplayOutputs;
+    show
+        BrightnessClient,
+        DisplayOutputs,
+        createBrightnessClient,
+        createDisplayOutputs;
 
 export 'src/brightness_repository.dart';

@@ -3,16 +3,15 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:backing_repository/backing_repository.dart';
-import 'package:brightness_client/brightness_client.dart';
-import 'package:console_facts_client/console_facts_client.dart';
+import 'package:brightness_repository/brightness_repository.dart';
 import 'package:console_facts_repository/console_facts_repository.dart';
 import 'package:controller_repository/controller_repository.dart';
 import 'package:cpu_load_repository/cpu_load_repository.dart';
 import 'package:flutter/widgets.dart';
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
-import 'package:midi_client/native.dart';
 import 'package:midi_device_repository/midi_device_repository.dart';
+import 'package:midi_device_repository/native.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:performance_repository/performance_repository.dart';
@@ -49,10 +48,8 @@ import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 import 'package:spawn_process/spawn_process.dart';
 import 'package:storage_repository/storage_repository.dart';
-import 'package:touch_calibration_client/touch_calibration_client.dart';
 import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 import 'package:update_repository/update_repository.dart';
-import 'package:usb_storage_client/usb_storage_client.dart';
 import 'package:wifi_repository/wifi_repository.dart';
 
 /// Shared entrypoint for every flavor: routes the secondary waveform window,
