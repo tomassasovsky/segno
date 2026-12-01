@@ -1,6 +1,7 @@
 import 'package:controller_source/controller_source.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:midi_device_repository/midi_device_repository.dart';
+import 'package:midi_device_repository/system.dart';
 import 'package:segno_engine/segno_engine.dart' show MidiClient, MidiInputPort;
 import 'package:segno_engine/testing.dart';
 
