@@ -5,8 +5,5 @@
 /// client factory.
 library;
 
-// runProcess too, so the composition root builds this repository's client
-// through this library rather than another repository's.
-export 'package:spawn_process/spawn_process.dart' show runProcess;
 export 'package:touch_calibration_client/touch_calibration_client.dart'
     show createTouchCalibrationClient;

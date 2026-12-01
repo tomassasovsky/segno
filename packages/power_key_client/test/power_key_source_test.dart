@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:power_key_client/power_key_client.dart';
+import 'package:power_key_client/src/power_key_source.dart';
 import 'package:test/test.dart';
 
 /// One `struct input_event` as the kernel writes it on a 64-bit host: a

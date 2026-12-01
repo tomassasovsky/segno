@@ -10,9 +10,6 @@ class _Link implements MainScreenLink {
   final calls = <String>[];
 
   @override
-  bool isOpen = false;
-
-  @override
   void Function()? onWindowReady;
 
   @override
@@ -172,8 +169,6 @@ void main() {
   });
 
   test('forwards every call to the link, with its answer', () async {
-    link.isOpen = true;
-    expect(repository.isOpen, isTrue);
     expect(await repository.open(), isTrue);
     await repository.pushWaveform(Float32List(2), .5, 'Track 1');
     await repository.pushReadout(const PerformanceReadout(tsNum: 7));

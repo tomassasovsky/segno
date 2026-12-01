@@ -5,9 +5,4 @@
 library;
 
 export 'src/power_key_source.dart'
-    show
-        EvdevPowerKeySource,
-        PowerKeyError,
-        PowerKeySource,
-        PowerKeyWarn,
-        openPowerKeySource;
+    show PowerKeyError, PowerKeySource, PowerKeyWarn, openPowerKeySource;

@@ -265,7 +265,6 @@ class _RecordingWindowService implements MainScreenLink {
     deliveredReadouts.add(readout);
   }
 
-  @override
   bool get isOpen => _open;
 
   @override

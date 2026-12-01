@@ -9,7 +9,6 @@ void main() {
     () async {
       final link = NoopMainScreenLink();
       expect(await link.open(), isTrue);
-      expect(link.isOpen, isFalse);
       await link.pushWaveform(Float32List(1), 0.5, 'Track');
       await link.pushReadout(const {'tsNum': 3});
       link.showRefusal('tempoClearLocked');

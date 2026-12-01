@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:screen_link_client/screen_link_client.dart';
+import 'package:screen_link_client/src/main_screen_link.dart';
 
 void main() {
   group('waveform frame diff', () {

@@ -95,7 +95,9 @@ class ReadoutScreenRepository {
   void sendCalibrationTap(({double x, double y}) tap) =>
       _link.sendCalibrationTap(tap);
 
-  /// Closes the link and the streams.
+  /// Closes the link and the streams. The readout screen keeps this for
+  /// its process's life; tests close it so its port does not keep the
+  /// isolate alive.
   Future<void> dispose() async {
     for (final subscription in _subscriptions) {
       await subscription.cancel();

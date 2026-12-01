@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:systemd_notify_client/systemd_notify_client.dart';
+import 'package:systemd_notify_client/src/systemd_notify.dart';
 import 'package:test/test.dart';
 
 /// Binds an AF_UNIX datagram socket at [address] (a path, or `@name` in the

@@ -11,8 +11,6 @@ environment:
 
 dependencies:
   # Re-exported from lib/system.dart for the composition root's runner.
-  spawn_process:
-    path: ../spawn_process
   touch_calibration_client:
     path: ../touch_calibration_client
 

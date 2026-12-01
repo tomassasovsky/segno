@@ -54,9 +54,6 @@ class ReadoutRepository {
         onCancel: () => _link.onReadoutCommand = null,
       );
 
-  /// Whether the Track display is open.
-  bool get isOpen => _link.isOpen;
-
   /// Opens the Track display; see [MainScreenLink.open].
   Future<bool> open() => _link.open();
 

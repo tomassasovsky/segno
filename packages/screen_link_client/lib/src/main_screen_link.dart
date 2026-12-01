@@ -9,9 +9,6 @@ import 'dart:typed_data';
 /// Everything crosses as the wire's plain maps. What they mean belongs to
 /// the readout repository, which encodes and decodes them.
 abstract interface class MainScreenLink {
-  /// Whether the readout is currently shown.
-  bool get isOpen;
-
   /// Shows the readout (idempotent).
   ///
   /// Returns `true` once the readout is reachable, or `false` if it did not
@@ -94,9 +91,6 @@ abstract interface class MainScreenLink {
 /// A link to no readout: tests, and the macOS dev host, which has no Track
 /// display.
 class NoopMainScreenLink implements MainScreenLink {
-  @override
-  bool get isOpen => false;
-
   @override
   void Function()? onWindowReady;
 

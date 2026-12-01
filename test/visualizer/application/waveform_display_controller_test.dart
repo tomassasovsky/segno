@@ -22,7 +22,6 @@ class _Window implements MainScreenLink {
   final progresses = <double>[];
   final readouts = <PerformanceReadout>[];
 
-  @override
   bool isOpen = false;
 
   @override

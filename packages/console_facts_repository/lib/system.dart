@@ -7,4 +7,4 @@
 library;
 
 export 'package:console_facts_client/console_facts_client.dart'
-    show DiskSpace, createConsoleFactsClient, readKernelBootId;
+    show createConsoleFactsClient, readKernelBootId;

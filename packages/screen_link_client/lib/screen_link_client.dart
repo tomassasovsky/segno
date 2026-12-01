@@ -7,18 +7,14 @@
 /// exchange the wire's plain maps.
 library;
 
-export 'src/main_screen_link.dart'
-    show MainScreenLink, NoopMainScreenLink, waveformFramePayload;
+export 'src/main_screen_link.dart' show MainScreenLink, NoopMainScreenLink;
 export 'src/readout_screen_link.dart'
     show ReadoutCalibration, ReadoutScreenLink;
 export 'src/screen_link.dart'
     show
-        IsolateNameServerDirectory,
         PortDirectory,
         ScreenLinkOp,
         packSamples,
         screenLinkMainPort,
-        screenLinkReadoutPort,
-        sendableCopy,
-        unpackSamples;
+        screenLinkReadoutPort;
 export 'src/screen_link_main.dart' show ScreenLinkMain;

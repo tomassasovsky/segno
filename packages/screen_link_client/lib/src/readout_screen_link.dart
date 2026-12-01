@@ -89,7 +89,9 @@ class ReadoutScreenLink {
     });
   }
 
-  /// Closes the inbox and the streams.
+  /// Closes the inbox and the streams. The readout screen keeps the link
+  /// for its process's life; tests close it so its port does not keep the
+  /// isolate alive.
   void dispose() {
     _inbox?.close();
     unawaited(_visibility.close());

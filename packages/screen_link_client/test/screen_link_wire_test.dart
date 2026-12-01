@@ -2,7 +2,7 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:screen_link_client/screen_link_client.dart';
+import 'package:screen_link_client/src/screen_link.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

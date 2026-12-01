@@ -7,4 +7,4 @@
 library;
 
 export 'src/systemd_notify.dart'
-    show SystemdNotify, UnixDatagramNotifier, systemdNotifyFromEnvironment;
+    show SystemdNotify, systemdNotifyFromEnvironment;

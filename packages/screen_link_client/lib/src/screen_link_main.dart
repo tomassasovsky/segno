@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:isolate';
 import 'dart:typed_data';
 
+import 'package:meta/meta.dart';
+
 import 'package:screen_link_client/src/main_screen_link.dart';
 import 'package:screen_link_client/src/screen_link.dart';
 
@@ -68,7 +70,8 @@ class ScreenLinkMain implements MainScreenLink {
   @override
   void Function()? onWindowReady;
 
-  @override
+  /// Whether the readout is currently shown.
+  @visibleForTesting
   bool get isOpen => _open;
 
   /// Publishes this end's inbox and greets a readout that came up first.
