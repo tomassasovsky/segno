@@ -37,8 +37,6 @@ class FakeMidiCapture implements MidiControllerSource {
   Stream<RawControllerInput> get inputs => _inputs.stream;
 
   @override
-  Stream<RawControllerInput> get activity => _inputs.stream;
-
   @override
   Stream<MidiInputMessage> get messages => _messages.stream;
 

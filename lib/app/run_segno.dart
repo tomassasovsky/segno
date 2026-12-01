@@ -264,14 +264,7 @@ Future<void> runSegno(
   final storage = StorageRepository(
     client: createUsbStorageClient(),
     exportsRoot: performance.exportsRoot,
-    volumeSpace: (path) {
-      final measured = performance.volumeSpace(path);
-      if (measured == null) return null;
-      return StorageVolume(
-        totalBytes: measured.totalBytes,
-        freeBytes: measured.freeBytes,
-      );
-    },
+    volumeSpace: performance.volumeSpace,
     guards: registry,
     storageIo: const NativeStorageIo(),
   );

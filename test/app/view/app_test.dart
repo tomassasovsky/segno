@@ -100,14 +100,7 @@ _passedClients(
       StorageRepository(
         client: const UnsupportedUsbStorageClient(),
         exportsRoot: performance.exportsRoot,
-        volumeSpace: (path) {
-          final measured = performance.volumeSpace(path);
-          if (measured == null) return null;
-          return StorageVolume(
-            totalBytes: measured.totalBytes,
-            freeBytes: measured.freeBytes,
-          );
-        },
+        volumeSpace: performance.volumeSpace,
         guards: guards,
         storageIo: const le.NativeStorageIo(),
       );

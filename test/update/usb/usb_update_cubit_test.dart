@@ -55,9 +55,9 @@ void main() {
     staged = 0;
     when(() => storage.volumes).thenAnswer((_) => volumes.stream);
     when(() => storage.current).thenReturn(const []);
-    when(() => storage.space(const StorageDestination.internal())).thenAnswer(
-      (_) async => const StorageVolume(totalBytes: 1 << 34, freeBytes: 1 << 33),
-    );
+    when(
+      () => storage.space(const StorageDestination.internal()),
+    ).thenAnswer((_) async => const (totalBytes: 1 << 34, freeBytes: 1 << 33));
     when(() => updates.stagingDirectory).thenReturn('${root.path}/staging');
     when(() => updates.currentVersion())
         .thenAnswer((_) async => Version(1, 0, 0));
@@ -288,9 +288,9 @@ void main() {
     test('too little room is refused with what it needs, before a byte is '
         'written', () async {
       final cubit = await ready();
-      when(() => storage.space(const StorageDestination.internal())).thenAnswer(
-        (_) async => const StorageVolume(totalBytes: 1 << 34, freeBytes: 1000),
-      );
+      when(
+        () => storage.space(const StorageDestination.internal()),
+      ).thenAnswer((_) async => const (totalBytes: 1 << 34, freeBytes: 1000));
       cubit.choose(package);
       await pumpEventQueue();
       expect(cubit.state.error, UsbUpdateError.noSpace);

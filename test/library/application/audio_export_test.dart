@@ -329,7 +329,7 @@ void main() {
     test(
       'an export larger than the free space is refused before any copy',
       () async {
-        drive.spaceAnswer = const StorageVolume(totalBytes: 100, freeBytes: 11);
+        drive.spaceAnswer = const (totalBytes: 100, freeBytes: 11);
 
         await expectLater(run(parts(3)), throwsA(isA<StorageFull>()));
         expect(drive.copies, isEmpty);
@@ -337,7 +337,7 @@ void main() {
     );
 
     test('one that fits, or an unknown free space, goes ahead', () async {
-      drive.spaceAnswer = const StorageVolume(totalBytes: 100, freeBytes: 12);
+      drive.spaceAnswer = const (totalBytes: 100, freeBytes: 12);
       await run(parts(3));
       expect(drive.copies, hasLength(3));
     });

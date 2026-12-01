@@ -185,6 +185,8 @@ void main() {
 
       expect(repo.isSupported, isTrue);
       expect(repo.channel, 'production');
+      await repo.setChannel('experimental');
+      expect(repo.channel, 'experimental');
       expect(await repo.currentVersion(), Version(0, 5, 0));
       expect(await repo.stagedVersion(), Version(0, 6, 0));
     });

@@ -18,7 +18,7 @@ void main() {
       List<RemovableVolumeRecord> volumes = const [],
     }) async {
       rig = StorageRig(volumes: volumes);
-      rig.spaces[mountPoint(1)] = const StorageVolume(
+      rig.spaces[mountPoint(1)] = const (
         totalBytes: usbTotal,
         freeBytes: usbFree,
       );

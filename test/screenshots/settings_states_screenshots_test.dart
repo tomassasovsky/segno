@@ -584,11 +584,8 @@ void main() {
       // Absent on purpose: Internal is measured at the nearest parent, `/`.
       exportsRoot: () async => '/segno-preview-absent/exports',
       volumeSpace: (path) => switch (path) {
-        '/' => const StorageVolume(
-          totalBytes: 128000000000,
-          freeBytes: 64000000000,
-        ),
-        '/run/media/segno/1-SEGNO_USB' => const StorageVolume(
+        '/' => const (totalBytes: 128000000000, freeBytes: 64000000000),
+        '/run/media/segno/1-SEGNO_USB' => const (
           totalBytes: 32000000000,
           freeBytes: 24200000000,
         ),

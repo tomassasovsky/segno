@@ -271,7 +271,7 @@ class MidiDeviceRepository {
     _sources[id] = source;
     _subscriptions
       ..add(source.messages.listen(_messages.add))
-      ..add(source.activity.listen((_) => _activity.add(null)));
+      ..add(source.inputs.listen((_) => _activity.add(null)));
     return source;
   }
 

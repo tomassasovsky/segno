@@ -1,8 +1,7 @@
-import 'package:meta/meta.dart';
+import 'package:equatable/equatable.dart';
 
 /// The audio callback's trouble counters over the whole device session.
-@immutable
-class CallbackWindowStats {
+class CallbackWindowStats extends Equatable {
   /// Creates a [CallbackWindowStats].
   const new({this.latePeriods = 0, this.gapEvents = 0, this.xrunTotal = 0});
 
@@ -19,17 +18,5 @@ class CallbackWindowStats {
   final int xrunTotal;
 
   @override
-  bool operator ==(Object other) =>
-      other is CallbackWindowStats &&
-      other.latePeriods == latePeriods &&
-      other.gapEvents == gapEvents &&
-      other.xrunTotal == xrunTotal;
-
-  @override
-  int get hashCode => Object.hash(latePeriods, gapEvents, xrunTotal);
-
-  @override
-  String toString() =>
-      'CallbackWindowStats(late: $latePeriods, gaps: $gapEvents, '
-      'xruns: $xrunTotal)';
+  List<Object?> get props => [latePeriods, gapEvents, xrunTotal];
 }

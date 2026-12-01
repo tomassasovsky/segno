@@ -32,9 +32,6 @@ class MidiControllerSource implements ControllerSource {
   @override
   Stream<RawControllerInput> get inputs => _inputs.stream;
 
-  /// Every recognized message, independent of remote assignment enable/Learn.
-  Stream<RawControllerInput> get activity => _inputs.stream;
-
   /// Complete messages with their capture-time device lifetime.
   Stream<MidiInputMessage> get messages => _messages.stream;
 

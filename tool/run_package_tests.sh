@@ -56,7 +56,7 @@ storage_repository    flutter 100
 instrument_repository flutter 100
 pedal_repository      flutter 96
 uart_client           dart    86
-update_repository     flutter 93
+update_repository     flutter 97
 appliance_client      dart    100
 fx_catalogue          flutter 100
 brightness_client     dart    80

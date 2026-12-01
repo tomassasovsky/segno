@@ -1,4 +1,4 @@
-import 'package:meta/meta.dart';
+import 'package:equatable/equatable.dart';
 import 'package:segno_engine/segno_engine.dart' as engine;
 
 /// Which recording-start edit was requested.
@@ -83,8 +83,7 @@ enum PendingLaunchAction {
 }
 
 /// One coherent Fade envelope and its material identity.
-@immutable
-class FadeImage {
+class FadeImage extends Equatable {
   /// Creates one coherent envelope image.
   const new({
     this.amount = 1,
@@ -113,17 +112,13 @@ class FadeImage {
   bool get attenuated => amount < 1 || amount != target;
 
   @override
-  bool operator ==(Object other) =>
-      other is FadeImage &&
-      amount == other.amount &&
-      target == other.target &&
-      fullTravelSeconds == other.fullTravelSeconds &&
-      lifetime == other.lifetime &&
-      generation == other.generation;
-
-  @override
-  int get hashCode =>
-      Object.hash(amount, target, fullTravelSeconds, lifetime, generation);
+  List<Object?> get props => [
+    amount,
+    target,
+    fullTravelSeconds,
+    lifetime,
+    generation,
+  ];
 }
 
 /// One length edit of a track.

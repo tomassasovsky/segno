@@ -149,7 +149,7 @@ void main() {
         final received = <RawControllerInput>[];
         final activity = <RawControllerInput>[];
         final inputSub = source.inputs.listen(received.add);
-        final activitySub = source.activity.listen(activity.add);
+        final activitySub = source.inputs.listen(activity.add);
 
         source
           ..pushForTest(0xF0, 0, 0) // SysEx start
@@ -267,7 +267,7 @@ void main() {
         build();
         await source.dispose();
         await expectLater(source.inputs, emitsDone);
-        await expectLater(source.activity, emitsDone);
+        await expectLater(source.inputs, emitsDone);
       });
 
       test('is idempotent', () async {

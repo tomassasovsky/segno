@@ -67,14 +67,7 @@ void main() {
         guards: guards,
         client: const UnsupportedUsbStorageClient(),
         exportsRoot: () async => '.',
-        volumeSpace: (path) {
-          final measured = performance.volumeSpace(path);
-          if (measured == null) return null;
-          return StorageVolume(
-            totalBytes: measured.totalBytes,
-            freeBytes: measured.freeBytes,
-          );
-        },
+        volumeSpace: performance.volumeSpace,
         storageIo: const NativeStorageIo(),
       ),
       backing: testBackingRepository(),
