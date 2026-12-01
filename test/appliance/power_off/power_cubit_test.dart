@@ -11,6 +11,8 @@ import 'package:segno/appliance/power_off/power_gate.dart';
 import 'package:segno/logging/app_log.dart';
 import 'package:update_repository/update_repository.dart';
 
+import '../../helpers/helpers.dart';
+
 void main() {
   const named = PowerSnapshot(currentSessionName: 'set');
   const unnamed = PowerSnapshot();
@@ -38,6 +40,7 @@ void main() {
     PowerCubit build({
       FutureOr<void> Function({required bool retry})? flush,
       Future<void> Function()? storageSettled,
+      PowerStorage? storage,
       Future<void> Function()? powerOff,
       Future<void> Function()? reboot,
       Future<bool> Function()? updateInstalling,
@@ -46,11 +49,15 @@ void main() {
       return PowerCubit(
         stopTransport: () => log.add('stop'),
         flush: flush ?? ({required retry}) => log.add('flush'),
-        storageSettled:
-            storageSettled ??
-            () async {
-              log.add('storage');
-            },
+        storage:
+            storage ??
+            PowerStorage(
+              settled:
+                  storageSettled ??
+                  () async {
+                    log.add('storage');
+                  },
+            ),
         guards: guards,
         pedalGoodbye: () => log.add('pedal'),
         powerOff:
@@ -104,6 +111,31 @@ void main() {
         expect: () => const [
           PowerState(phase: PowerPhase.refuse, refusal: PowerRefusal.transfer),
         ],
+      );
+
+      test(
+        'refuses while a storage lease is held, read at each press',
+        () async {
+          final storage = PowerStorage(transfer: true);
+          final cubit = build(storage: storage)..press(named);
+          expect(
+            cubit.state,
+            const PowerState(
+              phase: PowerPhase.refuse,
+              refusal: PowerRefusal.transfer,
+            ),
+          );
+          cubit.dismiss();
+          storage.transfer = false;
+          cubit.press(named);
+          expect(cubit.state.phase, PowerPhase.options);
+          // A lease taken while Power options are up refuses the commit.
+          storage.transfer = true;
+          cubit.shutDown(named, save: save);
+          expect(cubit.state.refusal, PowerRefusal.transfer);
+          expect(log, isEmpty);
+          await cubit.close();
+        },
       );
 
       blocTest<PowerCubit, PowerState>(

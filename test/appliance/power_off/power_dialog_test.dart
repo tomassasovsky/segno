@@ -16,7 +16,7 @@ const _named = PowerSnapshot(currentSessionName: 'friday-set');
 PowerCubit _cubit({List<String>? log}) => PowerCubit(
   stopTransport: () {},
   flush: ({required retry}) {},
-  storageSettled: () async {},
+  storage: PowerStorage(),
   guards: GuardRegistry(),
   pedalGoodbye: () {},
   powerOff: () async => log?.add('powerOff'),

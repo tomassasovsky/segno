@@ -1,7 +1,7 @@
 import 'package:looper_repository/looper_repository.dart';
+import 'package:readout_repository/readout_repository.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/view/capture_count_words.dart';
-import 'package:segno/visualizer/performance_readout.dart';
 
 /// What each [RecordTiming] is called on the readout (#1654): short enough
 /// for a 72 px button and the footer strip. The note values are written as

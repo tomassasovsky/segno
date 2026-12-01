@@ -12,6 +12,7 @@ export 'fake_record_timing_control.dart';
 export 'fake_storage_io.dart';
 export 'fixed_cpu_load.dart';
 export 'notice_log.dart';
+export 'power_storage.dart';
 export 'pump_app.dart';
 export 'screenshot_fonts.dart';
 export 'segno_design.dart';

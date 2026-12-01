@@ -1,7 +1,51 @@
+import 'package:audio_values/audio_values.dart';
 import 'package:equatable/equatable.dart';
-import 'package:looper_repository/looper_repository.dart';
-import 'package:segno/appliance/power_off/power_step.dart';
-import 'package:segno/looper/model/capture_count.dart';
+
+/// What a recording take's count shows (#1936), as the readout draws it: the
+/// bar being recorded and the bars the take will have, or the whole seconds
+/// a take with no bar grid has run, with the whole bars the beat analysis
+/// estimates so far (`approxBars`, 0 with no estimate).
+typedef ReadoutCaptureCount = ({
+  int bar,
+  int ofBars,
+  int seconds,
+  int approxBars,
+});
+
+/// The step of the save before a restart or shutdown that the readout's
+/// Saving face shows, in the order the save runs them.
+enum ReadoutSavingStep {
+  /// The transport stops.
+  stopPlayback,
+
+  /// The settings flush.
+  saveSettings,
+
+  /// The session file is written.
+  writeSession,
+
+  /// Storage writes and ejects settle, and the installer is asked once more.
+  finishOnDisk,
+}
+
+/// What a song-tempo change does to recorded tracks, as the readout's tempo
+/// and signature controls follow it.
+enum ReadoutTempoFollow {
+  /// No recorded material: the tempo changes freely.
+  free,
+
+  /// A change retimes the recorded tracks that follow the tempo.
+  retimes,
+
+  /// Locked: the loop has no bar grid to follow.
+  noGrid,
+
+  /// Locked: no track follows the tempo.
+  noFollower,
+
+  /// Locked while a track records, overdubs, is armed, or a count-in runs.
+  busy,
+}
 
 /// The selected track as the 7" display shows it (the accepted design): its
 /// number, name, crown, state and the facts under the name.
@@ -59,7 +103,8 @@ class ReadoutTrack extends Equatable {
   /// Whole bars across the track, `0` when nothing counts them.
   final int bars;
 
-  /// While the track records, its take's count (#1936; see `CaptureCount`):
+  /// While the track records, its take's count (#1936; see
+  /// [ReadoutCaptureCount]):
   /// the bar being recorded, the bars toward the target, or the seconds a
   /// take with no bar grid has run. All `0` otherwise.
   final int captureBar;
@@ -74,7 +119,7 @@ class ReadoutTrack extends Equatable {
   final int captureApproxBars;
 
   /// The take's count while the track records (#1936), else null.
-  CaptureCount? get captureCount => state == TrackState.recording.name
+  ReadoutCaptureCount? get captureCount => state == TrackState.recording.name
       ? (
           bar: captureBar,
           ofBars: captureOfBars,
@@ -214,7 +259,7 @@ enum ReadoutGoodbye {
 /// Everything the 7" screen shows besides the waveform.
 ///
 /// A value type on purpose: the main window pushes this only when it *changes*
-/// (see `WaveformWindowService.pushReadout`), rather than riding the waveform's
+/// (see `ReadoutRepository.pushReadout`), rather than riding the waveform's
 /// per-frame timer, so `==` is what keeps the channel quiet while a loop plays
 /// unchanged.
 ///
@@ -237,7 +282,7 @@ class PerformanceReadout extends Equatable {
     this.savingStep,
     this.savingProgress = 0,
     this.brightness = 1,
-    this.tempoFollow = TempoFollowState.free,
+    this.tempoFollow = ReadoutTempoFollow.free,
     this.clockOwnsTempo = false,
     this.loop = const ReadoutLoopSettings(),
     this.dimmed = false,
@@ -268,9 +313,10 @@ class PerformanceReadout extends Equatable {
       // An unknown token reads as busy, locked, as the engine's own
       // projection does: never claim a change is free when it may not be.
       tempoFollow: switch (map['tempoFollow']) {
-        null => TempoFollowState.free,
+        null => ReadoutTempoFollow.free,
         final Object token =>
-          TempoFollowState.values.asNameMap()[token] ?? TempoFollowState.busy,
+          ReadoutTempoFollow.values.asNameMap()[token] ??
+              ReadoutTempoFollow.busy,
       },
       clockOwnsTempo: map['clockOwnsTempo'] == true,
       loop: ReadoutLoopSettings.fromMap(map['loop']),
@@ -315,7 +361,7 @@ class PerformanceReadout extends Equatable {
   final ReadoutGoodbye goodbye;
 
   /// The save's current step under [ReadoutGoodbye.saving]; null otherwise.
-  final PowerStep? savingStep;
+  final ReadoutSavingStep? savingStep;
 
   /// The share of the save's steps finished, `0..1`, under
   /// [ReadoutGoodbye.saving].
@@ -328,7 +374,7 @@ class PerformanceReadout extends Equatable {
   /// What a tempo change does now (`LooperState.tempoFollow`): whether the
   /// readout's tempo and signature controls are free, retime the loops, or
   /// are locked and why.
-  final TempoFollowState tempoFollow;
+  final ReadoutTempoFollow tempoFollow;
 
   /// An external MIDI clock sets the tempo, so the readout cannot.
   final bool clockOwnsTempo;
@@ -386,4 +432,5 @@ class PerformanceReadout extends Equatable {
 ReadoutGoodbye _goodbyeOf(Object? raw) =>
     ReadoutGoodbye.values.asNameMap()[raw] ?? ReadoutGoodbye.none;
 
-PowerStep? _stepOf(Object? raw) => PowerStep.values.asNameMap()[raw];
+ReadoutSavingStep? _stepOf(Object? raw) =>
+    ReadoutSavingStep.values.asNameMap()[raw];

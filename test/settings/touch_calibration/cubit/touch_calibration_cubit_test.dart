@@ -4,9 +4,9 @@ import 'package:bloc_test/bloc_test.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:operation_guards/operation_guards.dart';
+import 'package:readout_repository/readout_repository.dart';
+import 'package:screen_link_client/screen_link_client.dart';
 import 'package:segno/settings/touch_calibration/cubit/touch_calibration_cubit.dart';
-import 'package:segno/visualizer/readout_repository.dart';
-import 'package:segno/visualizer/waveform_window_service.dart';
 import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 
 import '../fake_touch_calibration_client.dart';
@@ -22,7 +22,7 @@ const _test = <TouchPoint>[(x: 0.3, y: 0.3), (x: 0.7, y: 0.7)];
 
 /// A Track display link that records the targets drawn on it, and answers
 /// whether it is reachable.
-class _Link extends NoopWaveformWindowService {
+class _Link extends NoopMainScreenLink {
   bool linked = true;
   final shown = <({TouchPoint? target, String label})>[];
 

@@ -1,19 +1,19 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:segno/visualizer/performance_readout.dart';
-import 'package:segno/visualizer/readout_command.dart';
-import 'package:segno/visualizer/waveform_window_service.dart';
+import 'package:readout_repository/src/models/performance_readout.dart';
+import 'package:readout_repository/src/models/readout_command.dart';
+import 'package:screen_link_client/screen_link_client.dart';
 
 /// The Track display (the 7" readout) as the main screen's cubits use it:
 /// what to draw there, and what a player did on it.
 ///
-/// It wraps the [WaveformWindowService] the composition root builds: the
-/// screen link on the appliance, the no-op elsewhere. That link stays in the
-/// app, not in a data package, because it is the main screen's end of a
-/// protocol between the app's two Flutter engines: it finds the readout
-/// through `dart:ui`'s isolate name registry, and it carries the app's own
-/// readout and command models, which the readout's end decodes.
+/// It wraps the main screen's end of the screen link the composition root
+/// builds ([MainScreenLink]: the screen link on the appliance, the no-op
+/// elsewhere), and encodes and decodes the maps that cross it: a
+/// [PerformanceReadout] goes out as its map, a [ReadoutRefusal] as its name,
+/// and a command map comes back as a [ReadoutCommand], a garbled one
+/// dropped.
 ///
 /// Each of the link's single callbacks is a stream here. The link's callback
 /// is set while the stream has a listener and cleared when the last one
@@ -23,7 +23,7 @@ class ReadoutRepository {
   /// Creates a [ReadoutRepository] over [_link].
   new({required this._link});
 
-  final WaveformWindowService _link;
+  final MainScreenLink _link;
 
   late final StreamController<void> _ready = StreamController.broadcast(
     sync: true,
@@ -47,20 +47,23 @@ class ReadoutRepository {
   late final StreamController<ReadoutCommand> _commands =
       StreamController.broadcast(
         sync: true,
-        onListen: () => _link.onReadoutCommand = _commands.add,
+        onListen: () => _link.onReadoutCommand = (map) {
+          final command = ReadoutCommand.fromMap(map);
+          if (command != null) _commands.add(command);
+        },
         onCancel: () => _link.onReadoutCommand = null,
       );
 
   /// Whether the Track display is open.
   bool get isOpen => _link.isOpen;
 
-  /// Opens the Track display; see [WaveformWindowService.open].
+  /// Opens the Track display; see [MainScreenLink.open].
   Future<bool> open() => _link.open();
 
-  /// Closes the Track display; see [WaveformWindowService.close].
+  /// Closes the Track display; see [MainScreenLink.close].
   Future<void> close() => _link.close();
 
-  /// Sends a waveform frame; see [WaveformWindowService.pushWaveform].
+  /// Sends a waveform frame; see [MainScreenLink.pushWaveform].
   Future<void> pushWaveform(
     Float32List samples,
     double progress,
@@ -68,15 +71,15 @@ class ReadoutRepository {
   ) => _link.pushWaveform(samples, progress, selectedTrack);
 
   /// Sends the performance readout when it changed; see
-  /// [WaveformWindowService.pushReadout].
+  /// [MainScreenLink.pushReadout].
   Future<void> pushReadout(PerformanceReadout readout) =>
-      _link.pushReadout(readout);
+      _link.pushReadout(readout.toMap());
 
   /// Tells the readout the main screen refused a command it sent.
-  void showRefusal(ReadoutRefusal refusal) => _link.showRefusal(refusal);
+  void showRefusal(ReadoutRefusal refusal) => _link.showRefusal(refusal.name);
 
   /// Shows a touch calibration [target] on the Track display; see
-  /// [WaveformWindowService.showCalibrationTarget].
+  /// [MainScreenLink.showCalibrationTarget].
   Future<bool> showCalibrationTarget(
     ({double x, double y})? target, {
     String label = '',

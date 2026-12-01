@@ -4,7 +4,7 @@ import 'dart:math' as math;
 import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
 import 'package:operation_guards/operation_guards.dart';
-import 'package:segno/visualizer/readout_repository.dart';
+import 'package:readout_repository/readout_repository.dart';
 import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 
 /// Where a touch calibration is (pen 30).

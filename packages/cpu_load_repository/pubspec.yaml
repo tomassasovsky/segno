@@ -9,6 +9,9 @@ environment:
   sdk: ^3.14.0
 
 dependencies:
+  # Re-exported from lib/system.dart for the composition root only.
+  console_facts_client:
+    path: ../console_facts_client
   meta: ^1.16.0
 
 dev_dependencies:

@@ -12,6 +12,7 @@ import 'package:console_services_repository/console_services_repository.dart';
 import 'package:console_services_repository/system.dart';
 import 'package:controller_repository/controller_repository.dart';
 import 'package:cpu_load_repository/cpu_load_repository.dart';
+import 'package:cpu_load_repository/system.dart';
 import 'package:flutter/widgets.dart';
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
@@ -22,6 +23,8 @@ import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:pedal_repository/system.dart';
 import 'package:performance_repository/performance_repository.dart';
+import 'package:readout_repository/readout_repository.dart';
+import 'package:readout_repository/system.dart';
 import 'package:segno/app/audio_bootstrap.dart';
 import 'package:segno/app/font_licenses.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
@@ -96,6 +99,8 @@ Future<void> runSegno(
   final screen = segnoScreenFrom(args);
   if (screen == SegnoScreen.readout) {
     await runReadoutScreen(
+      // The readout's end of the screen link.
+      readout: ReadoutScreenRepository(link: ReadoutScreenLink()),
       console: ConsoleServicesRepository(
         captureRequests: captureRequests,
         saveCapture: saveScreenCapture,
@@ -120,9 +125,9 @@ Future<void> runSegno(
   unawaited(FxStompTextures.instance.load());
 
   // One engine instance, shared by the looper (which owns its lifecycle) and
-  // the session repository (which only reads/writes its loop PCM). On the
-  // native path the engine is held by its [AudioEngine] interface — its
-  // concrete type is never named here, keeping segno_engine transitive.
+  // the session repository (which only reads/writes its loop PCM). This
+  // composition root builds the native engine; feature code reaches it only
+  // through the repositories.
   final LooperRepository looper;
   final SessionRepository session;
   final PerformanceRepository performance;
@@ -297,7 +302,7 @@ Future<void> runSegno(
 
   // The 7" readout's end of the screen link, on the appliance; the macOS dev
   // host has no readout.
-  final readoutLink = screen == null ? null : ScreenLinkWaveformService();
+  final readoutLink = screen == null ? null : ScreenLinkMain();
   final displayOutputs = createDisplayOutputs();
   // The console's services on the main screen: the rear power button, read
   // here only, and systemd's notifications (segno.service is Type=notify)
@@ -324,9 +329,7 @@ Future<void> runSegno(
         audioRecoveryConfig: audioRecoveryConfig,
         settings: settings,
         mixSettings: mixSettings,
-        readout: ReadoutRepository(
-          link: readoutLink ?? NoopWaveformWindowService(),
-        ),
+        readout: ReadoutRepository(link: readoutLink ?? NoopMainScreenLink()),
         sessionRepository: session,
         performanceRepository: performance,
         backingRepository: backing,
@@ -385,13 +388,9 @@ Future<void> runSegno(
 /// The core count is the cores online, which are the ones whose idle time
 /// the kernel advances.
 CpuLoadRepository systemCpuLoad({String proc = '/proc'}) {
-  if (!File('$proc/stat').existsSync() || !File('$proc/uptime').existsSync()) {
-    return const CpuLoadRepository.unsupported();
-  }
-  return CpuLoadRepository(
-    read: (name) => File('$proc/$name').readAsString(),
-    cores: Platform.numberOfProcessors,
-  );
+  final read = openCpuLoadReader(proc: proc);
+  if (read == null) return const CpuLoadRepository.unsupported();
+  return CpuLoadRepository(read: read, cores: Platform.numberOfProcessors);
 }
 
 /// Flushes the directory [path]'s own entries to disk, so a rename inside it

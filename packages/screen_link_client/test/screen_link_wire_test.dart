@@ -2,34 +2,10 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:segno/visualizer/screen_link.dart';
-import 'package:segno/visualizer/segno_screen.dart';
+import 'package:screen_link_client/screen_link_client.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-
-  group(segnoScreenFrom, () {
-    test('names the screen the embedder passed', () {
-      expect(segnoScreenFrom(['--segno-screen=main']), SegnoScreen.main);
-      expect(
-        segnoScreenFrom(['--ihs-view=readout', '--segno-screen=readout']),
-        SegnoScreen.readout,
-      );
-    });
-
-    test('is null when no embedder named a screen', () {
-      expect(segnoScreenFrom([]), isNull);
-      expect(segnoScreenFrom(['--ihs-view=main']), isNull);
-    });
-
-    test('throws for an unknown screen rather than starting a main one', () {
-      expect(
-        () => segnoScreenFrom(['--segno-screen=Main']),
-        throwsArgumentError,
-      );
-      expect(() => segnoScreenFrom(['--segno-screen=']), throwsArgumentError);
-    });
-  });
 
   group(sendableCopy, () {
     test('rebuilds nested maps and lists as plain literals', () {

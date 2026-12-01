@@ -16,19 +16,15 @@ import 'package:segno/performance/cubit/performance_recorder_cubit.dart';
 import 'package:segno/session/cubit/session_cubit.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
 import 'package:session_repository/session_repository.dart';
-import 'package:storage_repository/storage_repository.dart';
 
 /// What the power gate needs to know about the rig right now, read from the
-/// app-wide owners above [context].
+/// app-wide owners above [context]. A transfer in flight is not here:
+/// [PowerCubit] reads the storage leases itself, at the press.
 PowerSnapshot currentPowerSnapshot(BuildContext context) => powerSnapshotOf(
   looper: context.read<LooperBloc>().state,
   recorder: context.read<PerformanceRecorderCubit>().state,
   session: context.read<SessionCubit>().state,
   backing: _maybeRead<BackingCubit>(context)?.state.backing,
-  // Asked at the press: a lease can be taken between two of the Storage
-  // page's reads. [PowerInputsCubit] holds the repository and reads it then.
-  transferInFlight:
-      _maybeRead<PowerInputsCubit>(context)?.transferInFlight ?? false,
   updateInFlight:
       _maybeRead<UpdateCubit>(context)?.state.installInFlight ?? false,
 );
@@ -45,7 +41,6 @@ PowerSnapshot powerSnapshotOf({
   required PerformanceRecorderState recorder,
   required SessionState session,
   required BackingState? backing,
-  bool transferInFlight = false,
   bool updateInFlight = false,
 }) {
   return PowerSnapshot(
@@ -58,7 +53,6 @@ PowerSnapshot powerSnapshotOf({
         recorder is PerformanceRecorderFinalizing ||
         recorder is PerformanceRecorderRendering ||
         (recorder is PerformanceRecorderIdle && recorder.recovering),
-    transferInFlight: transferInFlight,
     updateInFlight: updateInFlight,
     currentSessionName: session.currentSessionName,
     // An unknown backing (no player mounted) counts as content: the save
@@ -279,23 +273,6 @@ class _PowerHostState extends State<PowerHost> {
       _saveAsOpen = false;
     }
   }
-}
-
-/// Provides a [PowerInputsCubit] for [child] that only reads the transfer
-/// flag, for a settings page's Power press.
-class PowerInputsProvider extends StatelessWidget {
-  /// Creates a [PowerInputsProvider] around [child].
-  const new({required this.child, super.key});
-
-  /// The subtree that reads the power gate's repository answers.
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => BlocProvider(
-    create: (context) =>
-        PowerInputsCubit(storage: _maybeRead<StorageRepository>(context)),
-    child: child,
-  );
 }
 
 T? _maybeRead<T>(BuildContext context) {

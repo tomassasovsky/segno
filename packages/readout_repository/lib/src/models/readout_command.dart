@@ -1,5 +1,5 @@
+import 'package:audio_values/audio_values.dart';
 import 'package:equatable/equatable.dart';
-import 'package:looper_repository/looper_repository.dart';
 
 /// A change the player asks for on the 7" readout (#1654). The readout sends
 /// it over the screen link and the main screen applies it through the same

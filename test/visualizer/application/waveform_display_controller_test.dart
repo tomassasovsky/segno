@@ -5,15 +5,13 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:readout_repository/readout_repository.dart';
+import 'package:screen_link_client/screen_link_client.dart';
 import 'package:segno/visualizer/application/waveform_display_controller.dart';
-import 'package:segno/visualizer/performance_readout.dart';
-import 'package:segno/visualizer/readout_command.dart';
-import 'package:segno/visualizer/readout_repository.dart';
-import 'package:segno/visualizer/waveform_window_service.dart';
 
 class _Looper extends Mock implements LooperRepository;
 
-class _Window implements WaveformWindowService {
+class _Window implements MainScreenLink {
   Completer<bool>? opening;
   Completer<void>? failingFrame;
   int opens = 0;
@@ -37,10 +35,10 @@ class _Window implements WaveformWindowService {
   void Function(({double x, double y}) tap)? onCalibrationTap;
 
   @override
-  void Function(ReadoutCommand command)? onReadoutCommand;
+  void Function(Map<Object?, Object?> command)? onReadoutCommand;
 
   @override
-  void showRefusal(ReadoutRefusal refusal) {}
+  void showRefusal(String refusal) {}
 
   @override
   Future<bool> showCalibrationTarget(
@@ -66,8 +64,8 @@ class _Window implements WaveformWindowService {
   }
 
   @override
-  Future<void> pushReadout(PerformanceReadout value) async {
-    readouts.add(value);
+  Future<void> pushReadout(Map<String, Object?> value) async {
+    readouts.add(PerformanceReadout.fromMap(value));
   }
 
   @override
@@ -396,7 +394,7 @@ void main() {
       clock
         ..flushMicrotasks()
         ..elapse(const Duration(milliseconds: 40));
-      expect(window.readouts.last.tempoFollow, TempoFollowState.free);
+      expect(window.readouts.last.tempoFollow, ReadoutTempoFollow.free);
       final pushes = window.readouts.length;
 
       // Only the follow state moves: the tracks, tempo and grid stand still.
@@ -408,7 +406,7 @@ void main() {
       );
       clock.elapse(const Duration(milliseconds: 40));
       expect(window.readouts, hasLength(pushes + 1));
-      expect(window.readouts.last.tempoFollow, TempoFollowState.retimes);
+      expect(window.readouts.last.tempoFollow, ReadoutTempoFollow.retimes);
       unawaited(display.close());
       clock.flushMicrotasks();
     });

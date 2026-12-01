@@ -44,38 +44,36 @@ class SettingsHomePage extends StatelessWidget {
     final tileWidth =
         (LoopSettingsFrame.contentWidthOf(context) - (columns - 1) * gap) /
         columns;
-    return PowerInputsProvider(
-      child: Scaffold(
-        body: LoopSettingsFrame(
-          crumb: l10n.loopSettingsCrumb,
-          title: l10n.stageSettings,
-          onBack: () => Navigator.maybePop(context),
-          onStage: () => Navigator.popUntil(context, (route) => route.isFirst),
-          actions: power
-              ? Builder(
-                  builder: (context) => LoopOutlinedButton(
-                    key: const Key('settings_power'),
-                    width: 64,
-                    borderColor: context.surface.menuPowerLine,
-                    icon: LucideIcons.power,
-                    semanticLabel: l10n.settingsPower,
-                    onTap: () => requestPower(context),
-                  ),
-                )
-              : null,
-          children: [
-            for (final destination in SettingsDestination.values)
-              Positioned(
-                left: (destination.index % columns) * (tileWidth + gap),
-                top: rows[destination.index ~/ columns],
-                width: tileWidth,
-                child: SettingsTile(
-                  destination: destination,
-                  autofocus: destination.index == 0,
+    return Scaffold(
+      body: LoopSettingsFrame(
+        crumb: l10n.loopSettingsCrumb,
+        title: l10n.stageSettings,
+        onBack: () => Navigator.maybePop(context),
+        onStage: () => Navigator.popUntil(context, (route) => route.isFirst),
+        actions: power
+            ? Builder(
+                builder: (context) => LoopOutlinedButton(
+                  key: const Key('settings_power'),
+                  width: 64,
+                  borderColor: context.surface.menuPowerLine,
+                  icon: LucideIcons.power,
+                  semanticLabel: l10n.settingsPower,
+                  onTap: () => requestPower(context),
                 ),
+              )
+            : null,
+        children: [
+          for (final destination in SettingsDestination.values)
+            Positioned(
+              left: (destination.index % columns) * (tileWidth + gap),
+              top: rows[destination.index ~/ columns],
+              width: tileWidth,
+              child: SettingsTile(
+                destination: destination,
+                autofocus: destination.index == 0,
               ),
-          ],
-        ),
+            ),
+        ],
       ),
     );
   }

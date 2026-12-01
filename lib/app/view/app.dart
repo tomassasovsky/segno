@@ -17,6 +17,7 @@ import 'package:midi_device_repository/midi_device_repository.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:performance_repository/performance_repository.dart';
+import 'package:readout_repository/readout_repository.dart';
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/application/app_runtime.dart';
 import 'package:segno/app/cubit/bluetooth_retired_cubit.dart';
@@ -742,12 +743,9 @@ class _AppState extends State<App> {
           ),
           BlocProvider<StorageCubit>.value(value: _runtime.storage),
           // The looper's PowerHost answers the rear power button's and the
-          // pedals' presses through this cubit, and the USB-C power-cycle
-          // notice, which asks for power from _AppView above it, reads its
-          // transfer flag.
+          // pedals' presses through this cubit.
           BlocProvider(
             create: (context) => PowerInputsCubit(
-              storage: context.read<StorageRepository>(),
               pedal: context.read<PedalRepository>(),
               console: context.read<ConsoleServicesRepository>(),
             ),

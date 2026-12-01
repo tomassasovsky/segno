@@ -113,7 +113,7 @@ class AppRuntime {
         }
       },
       flush: prepareShutdown,
-      storageSettled: storage.settled,
+      storage: storage,
       guards: guards,
       pedalGoodbye: pedal.goodbye,
       powerOff: updates.powerOff,

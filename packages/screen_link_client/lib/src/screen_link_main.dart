@@ -2,22 +2,20 @@ import 'dart:async';
 import 'dart:isolate';
 import 'dart:typed_data';
 
-import 'package:segno/visualizer/performance_readout.dart';
-import 'package:segno/visualizer/readout_command.dart';
-import 'package:segno/visualizer/screen_link.dart';
-import 'package:segno/visualizer/waveform_window_service.dart';
+import 'package:screen_link_client/src/main_screen_link.dart';
+import 'package:screen_link_client/src/screen_link.dart';
 
-/// [WaveformWindowService] for an embedder that runs the readout as its own
-/// engine on its own output (ivi-homescreen on the appliance).
+/// [MainScreenLink] for an embedder that runs the readout as its own engine
+/// on its own output (ivi-homescreen on the appliance).
 ///
 /// The embedder, not the app, creates the readout screen, and it exists from
 /// boot. So "open" here means "the readout engine has announced itself, and is
 /// told to draw", and "close" means "told to draw nothing". Frames and readouts
 /// travel over the screen link (see `screen_link.dart`) and are acknowledged
-/// by the readout, which keeps this service's contract: a push that never
-/// lands completes with an error, so the caller re-queues it.
-class ScreenLinkWaveformService implements WaveformWindowService {
-  /// Creates a [ScreenLinkWaveformService].
+/// by the readout, which keeps this link's contract: a push that never lands
+/// completes with an error, so the caller re-queues it.
+class ScreenLinkMain implements MainScreenLink {
+  /// Creates a [ScreenLinkMain].
   new({
     this._directory = const IsolateNameServerDirectory(),
     this.readyTimeout = const Duration(seconds: 10),
@@ -55,7 +53,7 @@ class ScreenLinkWaveformService implements WaveformWindowService {
   /// empty, so the next push carries everything again.
   Float32List? _lastSamples;
   var _sampleRevision = 0;
-  PerformanceReadout? _lastReadout;
+  Map<String, Object?>? _lastReadout;
   var _readoutRevision = 0;
 
   @override
@@ -65,7 +63,7 @@ class ScreenLinkWaveformService implements WaveformWindowService {
   void Function(({double x, double y}) tap)? onCalibrationTap;
 
   @override
-  void Function(ReadoutCommand command)? onReadoutCommand;
+  void Function(Map<Object?, Object?> command)? onReadoutCommand;
 
   @override
   void Function()? onWindowReady;
@@ -125,8 +123,8 @@ class ScreenLinkWaveformService implements WaveformWindowService {
       case ScreenLinkOp.activity:
         onWindowActivity?.call();
       case ScreenLinkOp.command:
-        final command = ReadoutCommand.fromMap(message['command']);
-        if (command != null) onReadoutCommand?.call(command);
+        final command = message['command'];
+        if (command is Map<Object?, Object?>) onReadoutCommand?.call(command);
       case ScreenLinkOp.calibrationTap:
         final x = message['x'];
         final y = message['y'];
@@ -225,22 +223,23 @@ class ScreenLinkWaveformService implements WaveformWindowService {
   }
 
   @override
-  Future<void> pushReadout(PerformanceReadout readout) async {
+  Future<void> pushReadout(Map<String, Object?> readout) async {
     if (!_open) return;
-    if (readout == _lastReadout) return;
+    final last = _lastReadout;
+    if (last != null && _sameValue(readout, last)) return;
     final revision = ++_readoutRevision;
     _lastReadout = null;
     await _request({
       'op': ScreenLinkOp.readout,
-      'readout': sendableCopy(readout.toMap()),
+      'readout': sendableCopy(readout),
     });
     if (revision == _readoutRevision) _lastReadout = readout;
   }
 
   @override
-  void showRefusal(ReadoutRefusal refusal) {
+  void showRefusal(String refusal) {
     if (!_open) return;
-    _screen?.send({'op': ScreenLinkOp.refused, 'refusal': refusal.name});
+    _screen?.send({'op': ScreenLinkOp.refused, 'refusal': refusal});
   }
 
   /// Asks the readout whether it draws: `true` when it answered within
@@ -277,3 +276,18 @@ class ScreenLinkWaveformService implements WaveformWindowService {
     }
   }
 }
+
+/// Whether [a] and [b] are the same wire value: equal scalars, or maps and
+/// lists whose entries are, in the same order for a list.
+bool _sameValue(Object? a, Object? b) => switch ((a, b)) {
+  (final Map<Object?, Object?> a, final Map<Object?, Object?> b) =>
+    a.length == b.length &&
+        a.entries.every(
+          (entry) =>
+              b.containsKey(entry.key) && _sameValue(entry.value, b[entry.key]),
+        ),
+  (final List<Object?> a, final List<Object?> b) =>
+    a.length == b.length &&
+        Iterable<int>.generate(a.length).every((i) => _sameValue(a[i], b[i])),
+  _ => a == b,
+};

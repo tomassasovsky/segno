@@ -3,6 +3,7 @@ import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:readout_repository/readout_repository.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/visualizer/visualizer.dart';
 

@@ -73,6 +73,8 @@ audio_values_engine   flutter 100
 screen_capture_client dart    96
 power_key_client      dart    77
 console_services_repository dart 100
+screen_link_client    flutter 99
+readout_repository    flutter 99
 systemd_notify_client dart    100
 brightness_repository dart    100
 console_facts_client  dart    90

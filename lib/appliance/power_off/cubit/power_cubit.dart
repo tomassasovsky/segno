@@ -7,6 +7,7 @@ import 'package:operation_guards/operation_guards.dart';
 import 'package:segno/appliance/power_off/power_gate.dart';
 import 'package:segno/appliance/power_off/power_step.dart';
 import 'package:segno/logging/app_log.dart';
+import 'package:storage_repository/storage_repository.dart';
 import 'package:update_repository/update_repository.dart';
 
 export 'package:segno/appliance/power_off/power_step.dart';
@@ -33,14 +34,16 @@ part 'power_state.dart';
 /// instead of showing Restarting or Safe to switch off. The helper asks it
 /// once more at the reset itself, and its refusal reads the same way.
 ///
-/// Never calls another cubit. Every step is an injected closure, and the
-/// save is handed in at each commit by the host that owns the session.
+/// Never calls another cubit. A transfer in flight and the storage settle
+/// are read from the [StorageRepository]; every other step is an injected
+/// closure, and the save is handed in at each commit by the host that owns
+/// the session.
 /// Take-start is suppressed via [PowerState.isUiUp] — ControlCubit reads
 /// that flag; there is no shared latch.
 class PowerCubit({
   required final void Function() _stopTransport,
   required final FutureOr<void> Function({required bool retry}) _flush,
-  required final Future<void> Function() _storageSettled,
+  required final StorageRepository _storage,
   required final GuardRegistry _guards,
   required final void Function() _pedalGoodbye,
   required final Future<void> Function() _powerOff,
@@ -179,7 +182,18 @@ class PowerCubit({
   static Future<void> _nothingToSave() async {}
 
   bool _refused(PowerSnapshot snapshot) {
-    final refusal = powerRefusal(snapshot);
+    // The leases are read now, at the press, not cached: one can be taken
+    // between two of the Storage page's reads.
+    final refusal = powerRefusal(
+      PowerSnapshot(
+        takeInFlight: snapshot.takeInFlight,
+        transferInFlight:
+            snapshot.transferInFlight || _storage.transferInFlight,
+        updateInFlight: snapshot.updateInFlight,
+        currentSessionName: snapshot.currentSessionName,
+        sessionHasContent: snapshot.sessionHasContent,
+      ),
+    );
     if (refusal == null) return false;
     _save = null;
     _session = null;
@@ -243,7 +257,7 @@ class PowerCubit({
     // Bounded: a lease that is never released must not hold the
     // non-dismissible Saving face forever. Segno stays on instead.
     try {
-      await _storageSettled().timeout(storageSettleLimit);
+      await _storage.settled().timeout(storageSettleLimit);
     } on TimeoutException {
       AppLog.warn('power: storage still busy after $storageSettleLimit');
       _guard?.release();

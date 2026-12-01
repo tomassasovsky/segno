@@ -52,6 +52,8 @@ dependencies:
     path: packages/pedal_repository
   performance_repository:
     path: packages/performance_repository
+  readout_repository:
+    path: packages/readout_repository
   routing_graph:
     path: packages/routing_graph
   # The composition root constructs the native engine, decoder and storage
@@ -101,6 +103,8 @@ dev_dependencies:
   path: ^1.9.1
   power_key_client:
     path: packages/power_key_client
+  screen_link_client:
+    path: packages/screen_link_client
   # Test-only: the fake engines and the tests' engine fixtures import it. The
   # app reaches the engine through the repositories, and the composition root
   # through each audio repository's `system.dart`.

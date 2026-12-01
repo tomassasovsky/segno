@@ -266,36 +266,34 @@ class _UpdatesSettingsPageState extends State<UpdatesSettingsPage> {
       ],
     );
 
-    return PowerInputsProvider(
-      child: BlocProvider(
-        create: (context) => UsbUpdateCubit(
-          storage: context.read<StorageRepository>(),
-          updates: context.read<UpdateRepository>(),
-          takeRunning: TakeRunning(context.read<LooperRepository>()).call,
-          onlineBusy: () =>
-              cubit.state.phase == UpdatePhase.downloading ||
-              cubit.state.raucInstalling,
-          onWorking: cubit.setUsbInstalling,
-          onStaged: cubit.showStaged,
-        ),
-        child: BlocListener<UpdateCubit, UpdateState>(
-          listenWhen: (previous, current) =>
-              previous.phase != current.phase ||
-              previous.failure != current.failure ||
-              previous.raucInstalling != current.raucInstalling,
-          listener: (_, _) => _focusNext(),
-          child: Scaffold(
-            body: LoopSettingsFrame(
-              crumb: l10n.settingsCrumb(l10n.settingsUpdatesTitle),
-              title: l10n.settingsUpdatesTitle,
-              onBack: () => Navigator.maybePop(context),
-              onStage: () =>
-                  Navigator.popUntil(context, (route) => route.isFirst),
-              children: [
-                Positioned(left: 0, top: AboutSettingsPage.top, child: left),
-                Positioned(right: 0, top: AboutSettingsPage.top, child: right),
-              ],
-            ),
+    return BlocProvider(
+      create: (context) => UsbUpdateCubit(
+        storage: context.read<StorageRepository>(),
+        updates: context.read<UpdateRepository>(),
+        takeRunning: TakeRunning(context.read<LooperRepository>()).call,
+        onlineBusy: () =>
+            cubit.state.phase == UpdatePhase.downloading ||
+            cubit.state.raucInstalling,
+        onWorking: cubit.setUsbInstalling,
+        onStaged: cubit.showStaged,
+      ),
+      child: BlocListener<UpdateCubit, UpdateState>(
+        listenWhen: (previous, current) =>
+            previous.phase != current.phase ||
+            previous.failure != current.failure ||
+            previous.raucInstalling != current.raucInstalling,
+        listener: (_, _) => _focusNext(),
+        child: Scaffold(
+          body: LoopSettingsFrame(
+            crumb: l10n.settingsCrumb(l10n.settingsUpdatesTitle),
+            title: l10n.settingsUpdatesTitle,
+            onBack: () => Navigator.maybePop(context),
+            onStage: () =>
+                Navigator.popUntil(context, (route) => route.isFirst),
+            children: [
+              Positioned(left: 0, top: AboutSettingsPage.top, child: left),
+              Positioned(right: 0, top: AboutSettingsPage.top, child: right),
+            ],
           ),
         ),
       ),
