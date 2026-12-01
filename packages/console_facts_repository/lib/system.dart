@@ -7,4 +7,6 @@
 library;
 
 export 'package:console_facts_client/console_facts_client.dart'
-    show createConsoleFactsClient, readKernelBootId;
+    show createConsoleFactsClient;
+export 'package:kernel_facts_client/kernel_facts_client.dart'
+    show readKernelBootId;

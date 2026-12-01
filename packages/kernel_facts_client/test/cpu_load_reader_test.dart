@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:console_facts_client/console_facts_client.dart';
+import 'package:kernel_facts_client/kernel_facts_client.dart';
 import 'package:test/test.dart';
 
 void main() {

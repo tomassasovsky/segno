@@ -12,6 +12,10 @@ dependencies:
   console_facts_client:
     path: ../console_facts_client
   equatable: ^3.0.0
+  # Only for system.dart, which hands the composition root the boot id
+  # reader.
+  kernel_facts_client:
+    path: ../kernel_facts_client
 
 dev_dependencies:
   test: ^1.25.0

@@ -64,7 +64,7 @@
 #     macOS and on Linux (dart:3.14.0).
 #   console_facts_client: the fake factory behind kFakeConsoleFacts, the
 #     fake's retired-pairings answer, and the FileSystemException catches of
-#     the size and capture walks; 92.5% on macOS and in dart:3.14.0 on Linux.
+#     the size and capture walks; 92.2% on macOS and in dart:3.14.0 on Linux.
 #   local_storage_client: nothing on macOS (100%).
 #   midi_device_repository: MidiConnection.hasSelection and the testing
 #     FakeMidiCapture's defaults and its send-while-closed error; 98.3% on
@@ -125,6 +125,7 @@ readout_repository    dart    99
 systemd_notify_client dart    100
 brightness_repository dart    100
 console_facts_client  dart    92
+kernel_facts_client   dart    100
 local_storage_client  flutter 99
 midi_device_repository flutter 98
 routing_graph         flutter 98
