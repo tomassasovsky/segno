@@ -69,10 +69,18 @@ class ReadoutScreenState extends Equatable {
 /// sends it to draw, and the touches, commands and calibration taps a
 /// player makes on it, which go back to the main screen.
 class ReadoutScreenCubit extends Cubit<ReadoutScreenState> {
-  /// Follows [repository], the readout screen's end of the screen link.
+  /// Follows [repository], the readout screen's end of the screen link,
+  /// starting from what it last received.
   new({required ReadoutScreenRepository repository})
     : _repository = repository,
-      super(ReadoutScreenState(frame: emptyWaveformFrame)) {
+      super(
+        ReadoutScreenState(
+          visible: repository.visible,
+          frame: repository.frame,
+          readout: repository.readout,
+          calibration: repository.calibration,
+        ),
+      ) {
     _subscriptions.addAll([
       repository.visibility.listen((v) => emit(state.copyWith(visible: v))),
       repository.frames.listen((f) => emit(state.copyWith(frame: f))),

@@ -49,7 +49,7 @@ class _Readout {
     selectedTrack: '',
   );
   Map<Object?, Object?> readout = const {};
-  ReadoutCalibration? calibration;
+  ({({double x, double y}) target, String label})? calibration;
 
   Stream<Object?> get refusals => link.refusals;
   void markRastered() => link.markRastered();
