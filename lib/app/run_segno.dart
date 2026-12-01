@@ -142,7 +142,7 @@ Future<void> runSegno(
     );
     looper = LooperRepository(
       engine: engine,
-      onEngineSnapshot: engineSnapshots.add,
+      engineSnapshots: engineSnapshots,
     );
     session = SessionRepository(
       engine: engine,

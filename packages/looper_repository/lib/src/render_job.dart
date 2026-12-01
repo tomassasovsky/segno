@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:audio_values/audio_values.dart';
 import 'package:looper_repository/src/engine_contract.dart';
 import 'package:looper_repository/src/models/selected_render.dart';
+import 'package:meta/meta.dart';
 import 'package:segno_engine/segno_engine.dart' hide EngineResult;
 
 /// One running shared-recipe render (#1202).
@@ -18,7 +19,8 @@ class RenderJob {
   /// Starts polling engine job [id]. A job still waiting for the audio
   /// callback to freeze its sources after [_freezeTimeout] (the device is
   /// present but not calling back) is cancelled and ends with
-  /// [EngineResult.device].
+  /// [EngineResult.device]. Only the looper repository starts one.
+  @internal
   new({
     required this._engine,
     required this.id,

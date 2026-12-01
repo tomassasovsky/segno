@@ -390,15 +390,18 @@ void main() {
   LooperRepository buildRepo() =>
       LooperRepository(engine: engine, ticker: ticker.stream);
 
-  test('hands every polled snapshot to onEngineSnapshot, read once', () async {
+  test('hands every polled snapshot to engineSnapshots, read once, and '
+      'closes it on dispose', () async {
     engine.nextSnapshot = _playingSnapshot;
     final seen = <EngineSnapshot>[];
+    final snapshots = StreamController<EngineSnapshot>(sync: true);
+    var closed = false;
+    snapshots.stream.listen(seen.add, onDone: () => closed = true);
     final repo = LooperRepository(
       engine: engine,
       ticker: ticker.stream,
-      onEngineSnapshot: seen.add,
+      engineSnapshots: snapshots,
     );
-    addTearDown(repo.dispose);
     final sub = repo.looperState.listen((_) {});
     addTearDown(sub.cancel);
     await Future<void>.delayed(Duration.zero);
@@ -407,6 +410,9 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(seen, hasLength(2));
     expect(engine.snapshotCalls, calls + 1, reason: 'no second engine read');
+    await sub.cancel();
+    await repo.dispose();
+    expect(closed, isTrue);
   });
 
   group('lastState (the cached projection)', () {

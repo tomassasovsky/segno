@@ -157,14 +157,15 @@ class LooperRepository {
   ///
   /// [_ticker] drives snapshot polling; when omitted a periodic stream at
   /// [_pollInterval] (~60 Hz) is used. Injecting a ticker makes tests
-  /// deterministic. [_onEngineSnapshot] receives every snapshot the poll
+  /// deterministic. [_engineSnapshots] receives every snapshot the poll
   /// reads, for the owners of other engine state (the instruments, #1197), so
-  /// the engine is read once per poll; the composition root wires it. It is
-  /// called only while [looperState] is listened to, as the poll runs then.
+  /// the engine is read once per poll; the composition root wires it, and
+  /// [dispose] closes it. It receives snapshots only while [looperState] is
+  /// listened to, as the poll runs then.
   new({
     required this._engine,
     this._ticker,
-    this._onEngineSnapshot,
+    this._engineSnapshots,
     this._pollInterval = const Duration(milliseconds: 16),
     this._reconnectTicker,
     this._reconnectInterval = const Duration(seconds: 1),
@@ -186,7 +187,7 @@ class LooperRepository {
   /// The shared-recipe render this repository started last (#1202).
   RenderJob? _renderJob;
 
-  final void Function(EngineSnapshot snapshot)? _onEngineSnapshot;
+  final StreamSink<EngineSnapshot>? _engineSnapshots;
 
   final _meterLevels = StreamController<MeterLevels>.broadcast();
   MeterLevels _meters = const MeterLevels();
@@ -2606,7 +2607,7 @@ class LooperRepository {
     final receiptsSettled = _observeSettingsReceipts();
     _drainHistoryFx();
     final snapshot = _snapshotAndSettleImages();
-    _onEngineSnapshot?.call(snapshot);
+    _engineSnapshots?.add(snapshot);
     _publishMeters(snapshot);
     _retryRefusedRecord(snapshot);
     _refreshCacheTelemetry();
@@ -10813,6 +10814,8 @@ class LooperRepository {
     }
     _paramAnnounceWindows.clear();
     _paramAnnounceDirty.clear();
+    // Not awaited: a sink with no listener may never report done.
+    unawaited(_engineSnapshots?.close());
     await _meterLevels.close();
     await _playheads.close();
     await _monitorChanges.close();

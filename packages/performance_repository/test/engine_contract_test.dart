@@ -96,7 +96,12 @@ void main() {
         enabled: false,
         slotId: 'ab-1',
       ).toJson();
-      expect(effectsFromJson([entry]), [entry]);
+      expect(
+        [
+          for (final e in effectsFromJson([entry])) e.toJson(),
+        ],
+        [entry],
+      );
       expect(effectsFromJson(null), isEmpty);
       expect(
         () => effectsFromJson([

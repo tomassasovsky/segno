@@ -668,7 +668,7 @@ void main() {
                 PerformanceLaneChain(
                   channel: 0,
                   lane: 0,
-                  effects: [effect.toJson()],
+                  effects: [EffectSnapshot(effect.toJson())],
                   chainEnabled: false,
                 ),
               ],
@@ -696,7 +696,7 @@ void main() {
         expect(lane.muted, isTrue);
         expect(lane.outputMask, 3);
         expect(
-          TrackEffect.fromJson(lane.effects.single).typeCode,
+          TrackEffect.fromJson(lane.effects.single.toJson()).typeCode,
           TrackEffectType.drive.code,
         );
         expect(lane.chainEnabled, isFalse);
@@ -929,7 +929,7 @@ void main() {
               PerformanceLaneChain(
                 channel: 0,
                 lane: 0,
-                effects: [chain.toJson()],
+                effects: [EffectSnapshot(chain.toJson())],
               ),
             ],
             monitors: [
@@ -939,7 +939,11 @@ void main() {
                 outputMask: 0x3,
                 volume: 0.75,
                 muted: false,
-                effects: [BuiltInEffect(type: TrackEffectType.reverb).toJson()],
+                effects: [
+                  EffectSnapshot(
+                    BuiltInEffect(type: TrackEffectType.reverb).toJson(),
+                  ),
+                ],
               ),
             ],
             limiterEnabled: true,
@@ -954,7 +958,7 @@ void main() {
         final lane = armSnapshot.tracks.single.lanes.single;
         expect(lane.effects, hasLength(1));
         expect(
-          TrackEffect.fromJson(lane.effects.single).typeCode,
+          TrackEffect.fromJson(lane.effects.single.toJson()).typeCode,
           TrackEffectType.delay.code,
         );
 
@@ -993,7 +997,11 @@ void main() {
               channel: 0,
               lane: 0,
               chainEnabled: false,
-              effects: [BuiltInEffect(type: TrackEffectType.delay).toJson()],
+              effects: [
+                EffectSnapshot(
+                  BuiltInEffect(type: TrackEffectType.delay).toJson(),
+                ),
+              ],
             ),
           ],
           monitors: [
@@ -1004,14 +1012,22 @@ void main() {
               volume: 1,
               muted: false,
               chainEnabled: false,
-              effects: [BuiltInEffect(type: TrackEffectType.reverb).toJson()],
+              effects: [
+                EffectSnapshot(
+                  BuiltInEffect(type: TrackEffectType.reverb).toJson(),
+                ),
+              ],
             ),
           ],
           trackChains: [
             PerformanceTrackChain(
               channel: 0,
               chainEnabled: false,
-              effects: [BuiltInEffect(type: TrackEffectType.drive).toJson()],
+              effects: [
+                EffectSnapshot(
+                  BuiltInEffect(type: TrackEffectType.drive).toJson(),
+                ),
+              ],
             ),
           ],
         ),
@@ -1038,13 +1054,15 @@ void main() {
       expect(armSnapshot.trackChains.single.channel, 0);
       expect(armSnapshot.trackChains.single.chainEnabled, isFalse);
       expect(
-        TrackEffect.fromJson(armSnapshot.trackChains.single.effects.single)
-            .typeCode,
+        TrackEffect.fromJson(
+          armSnapshot.trackChains.single.effects.single.toJson(),
+        ).typeCode,
         TrackEffectType.drive.code,
       );
       // The actual captured output destination.
       expect(
-        TrackEffect.fromJson(armSnapshot.outputEffects.single).typeCode,
+        TrackEffect.fromJson(armSnapshot.outputEffects.single.toJson())
+            .typeCode,
         TrackEffectType.filter.code,
       );
       expect(armSnapshot.outputChainEnabled, isFalse);
@@ -1094,7 +1112,11 @@ void main() {
               channel: 1,
               lane: 0,
               chainEnabled: false,
-              effects: [BuiltInEffect(type: TrackEffectType.delay).toJson()],
+              effects: [
+                EffectSnapshot(
+                  BuiltInEffect(type: TrackEffectType.delay).toJson(),
+                ),
+              ],
             ),
           ],
         ),

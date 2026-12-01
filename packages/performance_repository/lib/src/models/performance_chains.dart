@@ -1,3 +1,4 @@
+import 'package:audio_values/audio_values.dart';
 import 'package:meta/meta.dart';
 import 'package:performance_repository/src/engine_contract.dart';
 
@@ -14,8 +15,8 @@ import 'package:performance_repository/src/engine_contract.dart';
 /// each entry its own `enabled` bit, so a replay can seed arm-time bypass
 /// state instead of guessing (R3).
 ///
-/// Each chain's entries are the JSON maps the manifest records, in the
-/// engine's wire form, with each entry's `enabled` bit as the engine holds it
+/// Each chain's entries are [EffectSnapshot]s: the engine's wire form the
+/// manifest records, with each entry's `enabled` bit as the engine holds it
 /// (its rack's switch applied); the looper repository builds them.
 @immutable
 class PerformanceChains {
@@ -83,7 +84,7 @@ class PerformanceTrackChain {
   final int channel;
 
   /// The chain's entries, in order.
-  final List<Map<String, dynamic>> effects;
+  final List<EffectSnapshot> effects;
 
   /// Whether the chain is engaged as a whole (R15).
   final bool chainEnabled;
@@ -93,7 +94,7 @@ class PerformanceTrackChain {
   Map<String, dynamic> toJson() => {
     'channel': channel,
     if (!chainEnabled) 'chainEnabled': false,
-    if (effects.isNotEmpty) 'effects': effects,
+    if (effects.isNotEmpty) 'effects': [for (final e in effects) e.toJson()],
   };
 }
 
@@ -120,7 +121,7 @@ class PerformanceOutputChain {
   final int bus;
 
   /// The chain's entries, in order.
-  final List<Map<String, dynamic>> effects;
+  final List<EffectSnapshot> effects;
 
   /// Whether the chain is engaged as a whole (R15).
   final bool chainEnabled;
@@ -130,7 +131,7 @@ class PerformanceOutputChain {
   Map<String, dynamic> toJson() => {
     'bus': bus,
     if (!chainEnabled) 'chainEnabled': false,
-    if (effects.isNotEmpty) 'effects': effects,
+    if (effects.isNotEmpty) 'effects': [for (final e in effects) e.toJson()],
   };
 }
 
@@ -157,7 +158,7 @@ class PerformanceLaneChain {
   final int lane;
 
   /// The chain's entries, in order (each carrying its own `enabled` bit).
-  final List<Map<String, dynamic>> effects;
+  final List<EffectSnapshot> effects;
 
   /// Whether the chain is engaged as a whole (R15).
   final bool chainEnabled;
@@ -196,7 +197,7 @@ class PerformanceMonitorState {
 
   /// The monitor chain's entries, in order (each carrying its own `enabled`
   /// bit).
-  final List<Map<String, dynamic>> effects;
+  final List<EffectSnapshot> effects;
 
   /// Whether the monitor's chain is engaged as a whole (R15).
   final bool chainEnabled;

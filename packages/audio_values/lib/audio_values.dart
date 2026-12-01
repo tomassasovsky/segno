@@ -5,6 +5,7 @@ library;
 export 'src/audition_start.dart';
 export 'src/backing_end.dart';
 export 'src/click_mode.dart';
+export 'src/effect_snapshot.dart';
 export 'src/engine_result.dart';
 export 'src/looper_mode.dart';
 export 'src/pitch_mode.dart';

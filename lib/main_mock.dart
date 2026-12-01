@@ -31,7 +31,7 @@ Future<void> main(List<String> args) async {
   );
   final looper = LooperRepository(
     engine: engine,
-    onEngineSnapshot: engineSnapshots.add,
+    engineSnapshots: engineSnapshots,
   );
   await runSegno(
     args,

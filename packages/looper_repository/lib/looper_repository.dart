@@ -74,8 +74,8 @@ export 'src/models/session_rig.dart';
 export 'src/models/track.dart';
 // Domain effect models replace the engine's raw effect types in the UI. The
 // engine-typed boundary mappers stay package-internal; a chain handed to the
-// performance repository's arm snapshot crosses as plain JSON
-// (`trackEffectsSnapshotJson`).
+// performance repository's arm snapshot crosses as `EffectSnapshot`s
+// (`trackEffectsSnapshot`).
 export 'src/models/track_effect.dart'
     show
         BuiltInEffect,
@@ -97,7 +97,7 @@ export 'src/models/track_effect.dart'
         fxChainFingerprint,
         fxPreCount,
         partitionByPlacement,
-        trackEffectsSnapshotJson;
+        trackEffectsSnapshot;
 export 'src/models/transport_state.dart';
 export 'src/models/tuner_reading.dart';
 // Plugin discovery: the async scan driver + its cache. PluginDescriptor itself
