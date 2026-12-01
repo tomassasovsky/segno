@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:bloc/bloc.dart';
 import 'package:console_facts_repository/console_facts_repository.dart';
 import 'package:equatable/equatable.dart';
+import 'package:segno/logging/app_log.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 /// Whether this console should be told its Bluetooth pairings will not
@@ -30,17 +31,36 @@ class BluetoothRetiredCubit extends Cubit<BluetoothRetiredState> {
   final ConsoleFactsRepository _facts;
 
   /// Emits the paired-device count when the notice has never been shown and
-  /// a pairing remains.
+  /// a pairing remains. A question that fails says nothing; the next start
+  /// asks again.
   void load() => unawaited(_load());
 
   Future<void> _load() async {
-    if (await _settings.loadBluetoothRetiredNoticeShown()) return;
-    final count = await _facts.retiredBluetoothPairings();
+    final int count;
+    try {
+      if (await _settings.loadBluetoothRetiredNoticeShown()) return;
+      count = await _facts.retiredBluetoothPairings();
+    } on Object catch (error, stack) {
+      AppLog.error(
+        'retired Bluetooth check failed',
+        error: error,
+        stack: stack,
+      );
+      return;
+    }
     if (count == 0 || isClosed) return;
     emit(BluetoothRetiredState(count: count));
   }
 
   /// Records that the notice reached the screen, so the next start stays
-  /// quiet.
-  void markShown() => unawaited(_settings.saveBluetoothRetiredNoticeShown());
+  /// quiet. A record that fails says it again at the next start.
+  void markShown() => unawaited(
+    _settings.saveBluetoothRetiredNoticeShown().catchError(
+      (Object error, StackTrace stack) => AppLog.error(
+        'retired Bluetooth notice not recorded',
+        error: error,
+        stack: stack,
+      ),
+    ),
+  );
 }
