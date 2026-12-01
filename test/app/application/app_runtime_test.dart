@@ -148,6 +148,7 @@ void main() {
     when(() => sessions.releaseSessionId(any())).thenAnswer((_) async {});
     exportsDirectory = '.';
     performance = PerformanceRepository(
+      bootId: () => '',
       storageIo: NativeStorageIo.new,
       guards: GuardRegistry(),
       engine: engine,

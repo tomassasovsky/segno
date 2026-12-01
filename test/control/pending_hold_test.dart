@@ -50,6 +50,7 @@ class _Rig {
     persistence = FxChainPersistence(looper: looper);
     pedal = PedalRepository(link);
     performance = PerformanceRepository(
+      bootId: () => '',
       storageIo: NativeStorageIo.new,
       guards: GuardRegistry(),
       engine: engine,

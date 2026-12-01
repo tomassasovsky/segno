@@ -107,19 +107,32 @@ void main() {
       expect(kAuditionMaxSeconds, engine.kAuditionMaxSeconds);
     });
 
-    test('an audition state crosses with every field', () {
+    test('a playing audition state crosses with every field', () {
       const state = engine.AuditionState(
         epoch: 2,
         frames: 100,
         position: 40,
         outputs: 0x5,
       );
-      expect(
-        state.toRepo,
-        const AuditionState(epoch: 2, frames: 100, position: 40, outputs: 0x5),
-      );
-      expect(state.toRepo.pairs, state.pairs);
-      expect(state.toRepo.playing, state.playing);
+      final repo = state.toRepo;
+      expect(repo.frames, 100);
+      expect(repo.position, 40);
+      expect(repo.outputs, 0x5);
+      expect(repo.pairs, state.pairs);
+      expect(repo.playing, isTrue);
+      expect(repo.playing, state.playing);
+    });
+
+    test('a stopped audition state crosses as nothing playing', () {
+      const state = engine.AuditionState(epoch: 3);
+      final repo = state.toRepo;
+      expect(repo.frames, 0);
+      expect(repo.position, 0);
+      expect(repo.outputs, 0);
+      expect(repo.pairs, isEmpty);
+      expect(repo.pairs, state.pairs);
+      expect(repo.playing, isFalse);
+      expect(repo.playing, state.playing);
     });
   });
 }

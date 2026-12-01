@@ -129,6 +129,7 @@ void main() {
     engine = FakeAudioEngine();
     clock = DateTime(2026, 7, 6, 14, 30, 15);
     performance = PerformanceRepository(
+      bootId: () => '',
       storageIo: fakeStorageIo,
       guards: GuardRegistry(),
       engine: engine,
@@ -359,6 +360,7 @@ void main() {
       writeManifest(dir.path, finalized: false);
       var rootCalls = 0;
       final blowingRepo = PerformanceRepository(
+        bootId: () => '',
         storageIo: fakeStorageIo,
         guards: GuardRegistry(),
         engine: engine,
@@ -677,6 +679,7 @@ void main() {
         '(#1639)', () async {
       final broken = _DisarmThrowsOnce();
       final repo = PerformanceRepository(
+        bootId: () => '',
         storageIo: fakeStorageIo,
         guards: GuardRegistry(),
         engine: broken,
@@ -759,6 +762,7 @@ void main() {
         'take was not finished, and Capture arms again (#1639)', () async {
       final broken = _RenderStatusThrows();
       final repo = PerformanceRepository(
+        bootId: () => '',
         storageIo: fakeStorageIo,
         guards: GuardRegistry(),
         engine: broken,
@@ -1600,6 +1604,7 @@ void main() {
     test('the arm minimum is the reserve, the allowance and ten seconds of '
         'every captured stream with a header each', () {
       final reserved = PerformanceRepository(
+        bootId: () => '',
         storageIo: fakeStorageIo,
         engine: engine,
         exportsRoot: () async => '${tempDir.path}/exports',
@@ -2045,6 +2050,7 @@ void main() {
     setUp(() {
       guards = GuardRegistry();
       guarded = PerformanceRepository(
+        bootId: () => '',
         storageIo: fakeStorageIo,
         engine: engine,
         exportsRoot: () async => '${tempDir.path}/exports',
@@ -2367,6 +2373,7 @@ void main() {
         'drive goes', () async {
       engine = _SnapshotBlockingEngine();
       final blocked = PerformanceRepository(
+        bootId: () => '',
         storageIo: fakeStorageIo,
         guards: GuardRegistry(),
         engine: engine,
@@ -2417,6 +2424,7 @@ void main() {
     test('an arm refused at its commit gives the drive back', () async {
       final guards = GuardRegistry();
       final guarded = PerformanceRepository(
+        bootId: () => '',
         storageIo: fakeStorageIo,
         engine: engine,
         exportsRoot: () async => '${tempDir.path}/exports',

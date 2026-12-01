@@ -9,6 +9,14 @@ void main() {
       expect(entry, same);
       expect(entry.hashCode, same.hashCode);
       expect(entry, isNot(const HistoryEntry(HistoryKind.length)));
+      expect(
+        const HistoryEntry(HistoryKind.peel, skipped: 1),
+        isNot(const HistoryEntry(HistoryKind.peel)),
+      );
+      expect(
+        const HistoryEntry(HistoryKind.peel, skipped: 1),
+        isNot(const HistoryEntry(HistoryKind.layer, skipped: 1)),
+      );
       expect(entry.toString(), 'HistoryEntry(length, skipped: 0, start: 12)');
     });
   });

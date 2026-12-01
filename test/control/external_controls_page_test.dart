@@ -203,6 +203,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     final performance = PerformanceRepository(
+      bootId: () => '',
       storageIo: NativeStorageIo.new,
       guards: GuardRegistry(),
       engine: FakeAudioEngine(),

@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:instrument_repository/instrument_repository.dart';
+import 'package:instrument_repository/src/note_dispatcher.dart';
 import 'package:segno_engine/segno_engine.dart' hide EngineResult;
 import 'package:segno_engine/segno_engine.dart' as le;
 

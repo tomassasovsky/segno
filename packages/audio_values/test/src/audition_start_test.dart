@@ -12,13 +12,14 @@ void main() {
       expect(start.cancelled, isFalse);
     });
 
-    test('compares by value', () {
+    test('compares by value, every field', () {
       const start = AuditionStart(
         result: EngineResult.ok,
         frames: 48000,
         rate: 48000,
         sourceRate: 44100,
         truncated: true,
+        cancelled: true,
       );
       const same = AuditionStart(
         result: EngineResult.ok,
@@ -26,10 +27,62 @@ void main() {
         rate: 48000,
         sourceRate: 44100,
         truncated: true,
+        cancelled: true,
       );
       expect(start, same);
       expect(start.hashCode, same.hashCode);
-      expect(start, isNot(const AuditionStart(result: EngineResult.ok)));
+      // Each differs from start in one field alone.
+      const variants = [
+        AuditionStart(
+          result: EngineResult.invalid,
+          frames: 48000,
+          rate: 48000,
+          sourceRate: 44100,
+          truncated: true,
+          cancelled: true,
+        ),
+        AuditionStart(
+          result: EngineResult.ok,
+          frames: 1,
+          rate: 48000,
+          sourceRate: 44100,
+          truncated: true,
+          cancelled: true,
+        ),
+        AuditionStart(
+          result: EngineResult.ok,
+          frames: 48000,
+          rate: 44100,
+          sourceRate: 44100,
+          truncated: true,
+          cancelled: true,
+        ),
+        AuditionStart(
+          result: EngineResult.ok,
+          frames: 48000,
+          rate: 48000,
+          sourceRate: 48000,
+          truncated: true,
+          cancelled: true,
+        ),
+        AuditionStart(
+          result: EngineResult.ok,
+          frames: 48000,
+          rate: 48000,
+          sourceRate: 44100,
+          cancelled: true,
+        ),
+        AuditionStart(
+          result: EngineResult.ok,
+          frames: 48000,
+          rate: 48000,
+          sourceRate: 44100,
+          truncated: true,
+        ),
+      ];
+      for (final variant in variants) {
+        expect(start, isNot(variant));
+      }
     });
 
     test('caps a preview at two minutes', () {

@@ -21,12 +21,8 @@ extension AuditionStartFromEngine on engine.AuditionStart {
 /// The session's audition state for an engine one.
 extension AuditionStateFromEngine on engine.AuditionState {
   /// The session value.
-  AuditionState get toRepo => AuditionState(
-    epoch: epoch,
-    frames: frames,
-    position: position,
-    outputs: outputs,
-  );
+  AuditionState get toRepo =>
+      AuditionState(frames: frames, position: position, outputs: outputs);
 }
 
 /// The engine's history entry for this value.

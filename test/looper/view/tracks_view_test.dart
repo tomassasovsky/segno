@@ -198,6 +198,7 @@ void main() {
     performanceEngine = FakeAudioEngine();
     freeBytes = null;
     performance = PerformanceRepository(
+      bootId: () => '',
       storageIo: NativeStorageIo.new,
       guards: GuardRegistry(),
       engine: performanceEngine,

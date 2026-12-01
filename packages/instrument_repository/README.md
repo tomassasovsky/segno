@@ -5,7 +5,7 @@ Repository for Segno's instruments. It holds the instrument definitions
 slot, a sound, three parameters, MIDI input and computer key settings) and
 keeps the engine's synth slots, voice limit and MIDI routing table matching
 them. It also handles sound auditions, unsaved parameter drafts, notes played
-from Dart (`NoteDispatcher`), and sending everything again after an engine
+from Dart (`notes`), and sending everything again after an engine
 reset. It depends on `segno_engine`. The app creates it in
 `lib/app/run_segno.dart` over the looper's engine snapshots, and the
 instruments feature reads it.
@@ -18,13 +18,14 @@ import 'package:segno_engine/segno_engine.dart' show AudioEngine, EngineSnapshot
 
 void addPiano(AudioEngine engine, Stream<EngineSnapshot> snapshots) {
   final instruments = InstrumentRepository(engine: engine, snapshots: snapshots);
-  final sound = instruments.catalogue.patches.first;
+  final defaults = instruments.soundDefaults('piano');
+  if (defaults == null) return; // the engine has no such sound
 
   final added = instruments.workingCopy.add(
     id: 'piano-1',
     name: 'Piano',
-    soundId: sound.id,
-    params: sound.defaults,
+    soundId: 'piano',
+    params: defaults,
   );
   final copy = added.copy;
   if (copy == null) return; // added.refusal says why
@@ -49,8 +50,8 @@ void addPiano(AudioEngine engine, Stream<EngineSnapshot> snapshots) {
 - While an instrument is sounding, a new late audio period lowers the voice
   limit to three quarters (never below 8) and emits the new limit on
   `polyphonyReductions`. `restoreVoiceLimit` puts it back.
-- `compileRoutes` reports what the engine's table cannot hold as
-  `RouteProblem`s instead of dropping it silently.
+- The routing table compiler reports what the engine's table cannot hold as
+  `RouteProblem`s in `state.problems` instead of dropping it silently.
 
 ## Testing
 

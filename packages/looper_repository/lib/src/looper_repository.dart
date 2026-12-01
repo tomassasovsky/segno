@@ -138,29 +138,6 @@ class _LengthIntent {
       _LengthIntent(defaultBars, overrides, next);
 }
 
-/// Builds a deterministic mock [AudioEngine] for the mock flavor, plus the
-/// domain [EngineConfig] mirroring the mock's defaults so the caller can
-/// auto-start straight into the looper.
-///
-/// The mock's own engine-typed default config is read field-by-field and mapped
-/// to the domain [EngineConfig] here, so neither the caller nor this signature
-/// ever names the engine's config type.
-({AudioEngine engine, EngineConfig startConfig}) createMockEngine() {
-  final engine = MockAudioEngine();
-  final defaults = engine.defaultConfig;
-  return (
-    engine: engine,
-    startConfig: EngineConfig(
-      sampleRate: defaults.sampleRate,
-      bufferFrames: defaults.bufferFrames,
-      inputChannels: defaults.inputChannels,
-      outputChannels: defaults.outputChannels,
-      playbackDeviceId: defaults.playbackDeviceId,
-      captureDeviceId: defaults.captureDeviceId,
-    ),
-  );
-}
-
 /// The Click stage's linear gain ceiling; unity is half of its travel.
 const double kMaxClickGain = 2;
 
@@ -180,10 +157,14 @@ class LooperRepository {
   ///
   /// [_ticker] drives snapshot polling; when omitted a periodic stream at
   /// [_pollInterval] (~60 Hz) is used. Injecting a ticker makes tests
-  /// deterministic.
+  /// deterministic. [_onEngineSnapshot] receives every snapshot the poll
+  /// reads, for the owners of other engine state (the instruments, #1197), so
+  /// the engine is read once per poll; the composition root wires it. It is
+  /// called only while [looperState] is listened to, as the poll runs then.
   new({
     required this._engine,
     this._ticker,
+    this._onEngineSnapshot,
     this._pollInterval = const Duration(milliseconds: 16),
     this._reconnectTicker,
     this._reconnectInterval = const Duration(seconds: 1),
@@ -205,14 +186,7 @@ class LooperRepository {
   /// The shared-recipe render this repository started last (#1202).
   RenderJob? _renderJob;
 
-  final _engineSnapshots = StreamController<EngineSnapshot>.broadcast(
-    sync: true,
-  );
-
-  /// Every snapshot the poll reads, for owners of other engine state (the
-  /// instruments, #1197) so the engine is read once per poll. Emits only
-  /// while [looperState] is listened to, as the poll runs then.
-  Stream<EngineSnapshot> get engineSnapshots => _engineSnapshots.stream;
+  final void Function(EngineSnapshot snapshot)? _onEngineSnapshot;
 
   final _meterLevels = StreamController<MeterLevels>.broadcast();
   MeterLevels _meters = const MeterLevels();
@@ -2632,7 +2606,7 @@ class LooperRepository {
     final receiptsSettled = _observeSettingsReceipts();
     _drainHistoryFx();
     final snapshot = _snapshotAndSettleImages();
-    _engineSnapshots.add(snapshot);
+    _onEngineSnapshot?.call(snapshot);
     _publishMeters(snapshot);
     _retryRefusedRecord(snapshot);
     _refreshCacheTelemetry();
@@ -5070,8 +5044,7 @@ class LooperRepository {
     final snapshot = _engine.snapshot();
     return (
       result: EngineResult.ok,
-      plan: SelectedRenderPlan.fromEngine(
-        plan,
+      plan: plan.toRepo(
         sampleRate: snapshot.sampleRate,
         beatsPerBar: snapshot.tsNum,
       ),
@@ -10840,7 +10813,6 @@ class LooperRepository {
     }
     _paramAnnounceWindows.clear();
     _paramAnnounceDirty.clear();
-    await _engineSnapshots.close();
     await _meterLevels.close();
     await _playheads.close();
     await _monitorChanges.close();

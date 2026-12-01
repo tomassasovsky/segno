@@ -4,15 +4,7 @@ import 'package:meta/meta.dart';
 @immutable
 class AuditionState {
   /// Creates an [AuditionState].
-  const new({
-    this.epoch = 0,
-    this.frames = 0,
-    this.position = 0,
-    this.outputs = 0,
-  });
-
-  /// Bumps at every configure and reopen, which end a preview.
-  final int epoch;
+  const new({this.frames = 0, this.position = 0, this.outputs = 0});
 
   /// The playing preview's length in frames; 0 when none plays (it ended, was
   /// stopped, or a configure, reopen, performance arm or Cut sound ended it).
@@ -33,15 +25,4 @@ class AuditionState {
 
   /// Whether a preview is playing.
   bool get playing => frames > 0;
-
-  @override
-  bool operator ==(Object other) =>
-      other is AuditionState &&
-      other.epoch == epoch &&
-      other.frames == frames &&
-      other.position == position &&
-      other.outputs == outputs;
-
-  @override
-  int get hashCode => Object.hash(epoch, frames, position, outputs);
 }

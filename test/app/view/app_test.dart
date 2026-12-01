@@ -815,6 +815,7 @@ void main() {
         syncDirectory: (_) {},
       );
       performanceRepository = PerformanceRepository(
+        bootId: () => '',
         storageIo: le.NativeStorageIo.new,
         guards: GuardRegistry(),
         engine: FakeAudioEngine(),
@@ -978,6 +979,7 @@ void main() {
           saveSavedDevice: settings.saveMidiDevice,
         );
         final performance = PerformanceRepository(
+          bootId: () => '',
           storageIo: le.NativeStorageIo.new,
           guards: GuardRegistry(),
           engine: engine,

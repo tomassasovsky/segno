@@ -1,6 +1,5 @@
 import 'package:audio_values/audio_values.dart';
 import 'package:meta/meta.dart';
-import 'package:segno_engine/segno_engine.dart' show RenderMethod, RenderPlan;
 
 /// How a render treats effect tails at its window edge.
 enum RenderTailRule {
@@ -107,30 +106,6 @@ class SelectedRenderPlan {
     this.pendingTracks = const {},
     this.onceCutTracks = const {},
   });
-
-  /// Builds the readout from the engine's [plan] at [sampleRate] with
-  /// [beatsPerBar] beats to the bar. Without a time signature
-  /// ([beatsPerBar] below 1) a bar is four beats, the engine's own default
-  /// for a chosen length, so the readout and the rendered length agree.
-  factory fromEngine(
-    RenderPlan plan, {
-    required int sampleRate,
-    required int beatsPerBar,
-  }) {
-    final beats = plan.tempoSet ? plan.beatsMilli / 1000 : null;
-    final perBar = beatsPerBar > 0 ? beatsPerBar : 4;
-    return SelectedRenderPlan(
-      frames: plan.frames,
-      seconds: sampleRate > 0 ? plan.frames / sampleRate : 0,
-      commonCycle: plan.method == RenderMethod.commonCycle,
-      beats: beats,
-      bars: beats != null ? beats / perBar : null,
-      pluginTracks: plan.pluginTracks,
-      fadedTracks: plan.fadedTracks,
-      pendingTracks: plan.pendingTracks,
-      onceCutTracks: plan.onceCutTracks,
-    );
-  }
 
   /// The window, in frames.
   final int frames;

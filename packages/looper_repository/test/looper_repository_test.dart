@@ -7,6 +7,8 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:looper_repository/src/engine_contract.dart';
+import 'package:looper_repository/src/looper_repository.dart'
+    show resolvedPrimaryTrack;
 // The audio-config + effect types are domain types here (from the barrel); the
 // engine-typed fixtures fed to the fake engine use the `le` prefix.
 import 'package:segno_engine/segno_engine.dart'
@@ -388,13 +390,15 @@ void main() {
   LooperRepository buildRepo() =>
       LooperRepository(engine: engine, ticker: ticker.stream);
 
-  test('hands every polled snapshot to engineSnapshots, read once', () async {
+  test('hands every polled snapshot to onEngineSnapshot, read once', () async {
     engine.nextSnapshot = _playingSnapshot;
-    final repo = buildRepo();
-    addTearDown(repo.dispose);
     final seen = <EngineSnapshot>[];
-    final snaps = repo.engineSnapshots.listen(seen.add);
-    addTearDown(snaps.cancel);
+    final repo = LooperRepository(
+      engine: engine,
+      ticker: ticker.stream,
+      onEngineSnapshot: seen.add,
+    );
+    addTearDown(repo.dispose);
     final sub = repo.looperState.listen((_) {});
     addTearDown(sub.cancel);
     await Future<void>.delayed(Duration.zero);
@@ -4832,7 +4836,7 @@ void main() {
       engine
         ..nextSlotHandle =
             null // load fails (cold cache)
-        ..scanProgressOverride = const PluginScanProgress(
+        ..scanProgressOverride = const le.PluginScanProgress(
           done: false, // the boot scan does not complete yet
           found: 0,
           scanned: 0,
@@ -4857,7 +4861,7 @@ void main() {
       expect(fx.unavailable, isFalse);
 
       // Let the scan complete with the plugin still absent -> unavailable.
-      engine.scanProgressOverride = const PluginScanProgress(
+      engine.scanProgressOverride = const le.PluginScanProgress(
         done: true,
         found: 0,
         scanned: 1,
@@ -4878,7 +4882,7 @@ void main() {
       // monitor-only regression is caught.
       engine
         ..nextSlotHandle = null
-        ..scanProgressOverride = const PluginScanProgress(
+        ..scanProgressOverride = const le.PluginScanProgress(
           done: false,
           found: 0,
           scanned: 0,
@@ -8989,33 +8993,6 @@ void main() {
       expect(catalog, isA<PluginCatalog>());
       // Lazy + cached: the same instance every read.
       expect(repo.pluginCatalog, same(catalog));
-    });
-  });
-
-  group('engine factories', () {
-    test('createMockEngine builds a mock + its deterministic start config', () {
-      final mock = createMockEngine();
-
-      // The start config mirrors the mock's defaults (and value-equality
-      // exercises the domain EngineConfig props).
-      expect(
-        mock.startConfig,
-        const EngineConfig(
-          sampleRate: 48000,
-          bufferFrames: 128,
-          inputChannels: 18,
-          outputChannels: 20,
-          playbackDeviceId: 'mock-interface',
-          captureDeviceId: 'mock-interface',
-        ),
-      );
-      // The engine drives a repository that comes up on the mock config.
-      final repo = LooperRepository(
-        engine: mock.engine,
-        ticker: const Stream<void>.empty(),
-      );
-      addTearDown(repo.dispose);
-      expect(repo.startEngine(mock.startConfig).isOk, isTrue);
     });
   });
 

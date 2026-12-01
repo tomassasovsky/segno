@@ -57,6 +57,63 @@ void main() {
           cancelled: true,
         ),
       );
+      expect(kAuditionMaxSeconds, engine.kAuditionMaxSeconds);
+    });
+
+    test('a volume reading crosses with both sizes', () {
+      expect(
+        const engine.VolumeSpace(totalBytes: 65536, freeBytes: 4096).toRepo,
+        (totalBytes: 65536, freeBytes: 4096),
+      );
+    });
+
+    test('render progress crosses with every field', () {
+      expect(
+        const engine.PerformanceRenderProgress(
+          done: false,
+          progressPercent: 40,
+        ).toRepo,
+        (done: false, progressPercent: 40, failed: false),
+      );
+      expect(
+        const engine.PerformanceRenderProgress(
+          done: true,
+          progressPercent: 100,
+          failed: true,
+        ).toRepo,
+        (done: true, progressPercent: 100, failed: true),
+      );
+      expect(engine.PerformanceRenderProgress.empty.toRepo, (
+        done: true,
+        progressPercent: 100,
+        failed: false,
+      ));
+    });
+
+    test("a manifest chain's entries take the engine's canonical form", () {
+      final entry = engine.BuiltInEffect(
+        type: engine.TrackEffectType.delay,
+        enabled: false,
+        slotId: 'ab-1',
+      ).toJson();
+      expect(effectsFromJson([entry]), [entry]);
+      expect(effectsFromJson(null), isEmpty);
+      expect(
+        () => effectsFromJson([
+          {...entry, 'placement': null},
+        ]),
+        throwsFormatException,
+      );
+    });
+
+    test("a track's render outcome crosses with its channel", () {
+      expect(
+        const engine.PerformanceRenderTrackStatus(
+          channel: 3,
+          succeeded: false,
+        ).toRepo,
+        (channel: 3, succeeded: false),
+      );
     });
   });
 }

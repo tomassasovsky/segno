@@ -998,6 +998,7 @@ class _Harness {
       (_) => sim.hello(),
     );
     performance = PerformanceRepository(
+      bootId: () => '',
       storageIo: NativeStorageIo.new,
       guards: GuardRegistry(),
       engine: engine,

@@ -26,6 +26,7 @@ void main() {
     engine = FakePerformanceEngine();
     guards = GuardRegistry();
     repo = PerformanceRepository(
+      bootId: () => '',
       storageIo: fakeStorageIo,
       guards: guards,
       engine: engine,
