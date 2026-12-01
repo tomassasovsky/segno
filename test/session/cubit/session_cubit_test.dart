@@ -12,7 +12,6 @@ import 'package:operation_guards/operation_guards.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
-import 'package:segno/app/session_control_link.dart';
 import 'package:segno/app/settings_mix_persistence.dart';
 import 'package:segno/backing/application/session_backing.dart';
 import 'package:segno/looper/application/fade_settings.dart';
@@ -2068,12 +2067,11 @@ void main() {
         performance: performance,
         mixSettings: mixSettings,
         mixPersistence: mixPersistence,
-        controls: SessionControlLink()
-          ..inForce = 'remap'
-          ..followControl(
-            bindings: onPedalBindings,
-            release: () => events.add('release'),
-          ),
+        controls: _controls(
+          inForce: 'remap',
+          bindings: onPedalBindings,
+          release: () => events.add('release'),
+        ),
       );
 
       test('applies the empty rig with the live settings, then saves it as '
@@ -2556,12 +2554,11 @@ void main() {
               },
           // A remap is only installed back when there is one; the save stub
           // takes none.
-          controls: SessionControlLink()
-            ..inForce = onPedalBindings == null ? '' : 'remap'
-            ..followControl(
-              bindings: onPedalBindings ?? (_) {},
-              release: () => events.add('release'),
-            ),
+          controls: _controls(
+            inForce: onPedalBindings == null ? '' : 'remap',
+            bindings: onPedalBindings,
+            release: () => events.add('release'),
+          ),
         );
 
         test('puts its chains on its tracks, drops their lane chains, keeps '
@@ -3699,11 +3696,10 @@ void main() {
           performance: performance,
           mixSettings: mixSettings,
           mixPersistence: mixPersistence,
-          controls: SessionControlLink()
-            ..followControl(
-              bindings: (_) => order.add('onPedalBindings'),
-              release: () => order.add('releaseHeldBindings'),
-            ),
+          controls: _controls(
+            bindings: (_) => order.add('onPedalBindings'),
+            release: () => order.add('releaseHeldBindings'),
+          ),
         );
         addTearDown(cubit.close);
 
@@ -3757,8 +3753,7 @@ void main() {
           performance: performance,
           mixSettings: mixSettings,
           mixPersistence: mixPersistence,
-          controls: SessionControlLink()
-            ..followControl(bindings: (_) => committed = true, release: () {}),
+          controls: _controls(bindings: (_) => committed = true),
         );
         addTearDown(cubit.close);
 
@@ -3797,7 +3792,7 @@ void main() {
         performance: performance,
         mixSettings: mixSettings,
         mixPersistence: mixPersistence,
-        controls: SessionControlLink()..inForce = 'the-remap-in-force',
+        controls: _controls(inForce: 'the-remap-in-force'),
       );
       addTearDown(cubit.close);
 
@@ -3823,3 +3818,16 @@ Future<OpenedSession> Function(Invocation) _opened(
   FutureOr<SessionBundle> Function(Invocation) answer,
 ) =>
     (invocation) async => (bundle: await answer(invocation), conversion: null);
+
+/// Session controls with [inForce] set, following a load's bindings with
+/// [bindings] and a release with [release], as the control cubit does.
+SessionControls _controls({
+  String inForce = '',
+  void Function(String encoded)? bindings,
+  void Function()? release,
+}) {
+  final controls = SessionControls()..bindingsInForce = inForce;
+  if (bindings != null) controls.loadedBindings.listen(bindings);
+  if (release != null) controls.releases.listen((_) => release());
+  return controls;
+}

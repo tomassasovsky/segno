@@ -154,6 +154,7 @@ void main() {
     link.hello();
     await pumpEventQueue();
     sessions = _Sessions();
+    when(() => sessions.controls).thenReturn(SessionControls());
     when(() => sessions.bundlePathOf(any())).thenAnswer((_) async => '/test');
     when(sessions.listSessions).thenAnswer((_) async => []);
     when(sessions.newSessionId).thenAnswer((_) async => 'new');
@@ -279,7 +280,7 @@ void main() {
       promote: true,
     );
     final inForce = runtime.control.state.bindings.encode();
-    expect(runtime.sessionControls.inForce, inForce);
+    expect(sessions.controls.bindingsInForce, inForce);
 
     await runtime.start();
     final captured = verify(
@@ -294,7 +295,7 @@ void main() {
     final remap = PedalBindingSet([
       binding.copyWith(behavior: BindingBehavior.momentary),
     ]);
-    runtime.sessionControls.loadBindings(remap.encode());
+    sessions.controls.loadBindings(remap.encode());
     expect(runtime.control.state.sessionBindings, remap);
   });
 
@@ -454,6 +455,197 @@ void main() {
     heardStems: const <(int, int), List<Float32List>>{},
     laneStems: <(int, int), List<Float32List>>{},
   ));
+
+  group('the control and the session share the session controls', () {
+    const allTracks = FxChainTarget(FxAddress(stage: FxStage.allTracks));
+    const key = PedalBindingKey(button: PedalButton.track1, bank: 0);
+
+    void stubSave() {
+      when(() => sessions.nextAutomaticName(any()))
+          .thenAnswer((_) async => 'New session 1');
+      when(
+        () => sessions.save(
+          any(),
+          chains: any(named: 'chains'),
+          settings: any(named: 'settings'),
+          pedalBindings: any(named: 'pedalBindings'),
+          name: any(named: 'name'),
+          captureStillValid: any(named: 'captureStillValid'),
+        ),
+      ).thenAnswer(
+        (_) async => const Session(
+          sampleRate: 48000,
+          channels: 1,
+          baseLengthFrames: 0,
+          tracks: [],
+        ),
+      );
+    }
+
+    test('a bindings change reaches what a save captures', () async {
+      await runtime.start();
+      stubSave();
+      final first = PedalBinding(key: key, target: allTracks.canonicalString());
+      await runtime.control.setGlobalBindings(
+        PedalBindingSet([first]),
+        promote: true,
+      );
+      final changed = PedalBindingSet([
+        first.copyWith(behavior: BindingBehavior.momentary),
+      ]);
+      await runtime.control.setGlobalBindings(changed, promote: true);
+
+      await runtime.session.save();
+
+      final captured = verify(
+        () => sessions.save(
+          any(),
+          chains: any(named: 'chains'),
+          settings: any(named: 'settings'),
+          pedalBindings: captureAny(named: 'pedalBindings'),
+          name: any(named: 'name'),
+          captureStillValid: any(named: 'captureStillValid'),
+        ),
+      ).captured;
+      expect(captured.single, changed.encode());
+    });
+
+    test("a load's bindings and the release of a held momentary reach the "
+        'control before the session reports it loaded', () async {
+      await runtime.start();
+      await runtime.control.setGlobalBindings(
+        PedalBindingSet([
+          PedalBinding(
+            key: key,
+            target: allTracks.canonicalString(),
+            behavior: BindingBehavior.momentary,
+          ),
+        ]),
+        promote: true,
+      );
+      runtime.control.setMode(InteractionMode.fx);
+      // A momentary turns its target on while held, so it starts off.
+      repository.setAllTracksChainEnabled(enabled: false);
+      link.press(PedalButton.track1, down: true);
+      await pumpEventQueue();
+      expect(runtime.control.state.heldMomentary, {key});
+      expect(repository.bindingEnabled(allTracks), isTrue);
+
+      final remap = PedalBindingSet([
+        PedalBinding(key: key, target: allTracks.canonicalString()),
+      ]);
+      when(() => sessions.open(any(), liveSettings: any(named: 'liveSettings')))
+          .thenAnswer(
+            _opened(
+              (_) async => (
+                session: Session(
+                  sampleRate: 48000,
+                  channels: 1,
+                  baseLengthFrames: 0,
+                  tracks: const [],
+                  pedalBindings: remap.encode(),
+                ),
+                heardStems: const <(int, int), List<Float32List>>{},
+                laneStems: <(int, int), List<Float32List>>{},
+              ),
+            ),
+          );
+      final events = <String>[];
+      final outgoing = repository.sessionRevision;
+      // The session reports a load with its outcome, after the boot that
+      // follows the apply.
+      String loaded() =>
+          runtime.session.state.outcome == SessionOutcome.loaded ? 'yes' : 'no';
+      // Subscribed after the control cubit, so each runs right after the
+      // control's own follower, inside the session cubit's send.
+      final followers = [
+        sessions.controls.releases.listen((_) {
+          final restored = repository.bindingEnabled(allTracks) == false;
+          final rig = repository.sessionRevision == outgoing
+              ? 'outgoing'
+              : 'new';
+          events.add(
+            'release: restored $restored on the $rig rig, loaded ${loaded()}',
+          );
+        }),
+        sessions.controls.loadedBindings.listen((_) {
+          final applied = runtime.control.state.sessionBindings == remap;
+          events.add('bindings: applied $applied, loaded ${loaded()}');
+        }),
+      ];
+      addTearDown(() async {
+        for (final follower in followers) {
+          await follower.cancel();
+        }
+      });
+
+      await runtime.session.open('Incoming');
+
+      expect(events, [
+        'release: restored true on the outgoing rig, loaded no',
+        'bindings: applied true, loaded no',
+      ]);
+      expect(runtime.session.state.outcome, SessionOutcome.loaded);
+      expect(runtime.control.state.sessionBindings, remap);
+    });
+
+    test('the four session commands reach the session cubit', () async {
+      await runtime.start();
+      stubSave();
+      final controls = sessions.controls;
+      clearInteractions(sessions);
+
+      controls.command(const RefreshSessionsCommand());
+      await pumpEventQueue();
+      verify(sessions.listSessions).called(1);
+
+      controls.command(const SaveSessionCommand());
+      await pumpEventQueue();
+      verify(() => sessions.nextAutomaticName(any())).called(1);
+      verifyNever(sessions.stopAudition);
+
+      // A New session's first step ends a Library preview.
+      controls.command(const NewSessionCommand());
+      await pumpEventQueue();
+      verify(sessions.stopAudition).called(1);
+
+      // An Open's first step reads the target's bundle.
+      controls.command(const OpenSessionCommand('b'));
+      await pumpEventQueue();
+      verify(() => sessions.bundlePathOf('b')).called(1);
+    });
+
+    test('closing both cubits stops them following', () async {
+      await runtime.start();
+      stubSave();
+      final controls = sessions.controls;
+      final before = runtime.control.state.sessionBindings;
+      await runtime.control.close();
+      await runtime.session.close();
+      clearInteractions(sessions);
+
+      // A closed cubit that still followed would throw on emit, or start
+      // the command's first step.
+      controls
+        ..loadBindings(
+          PedalBindingSet([
+            PedalBinding(key: key, target: allTracks.canonicalString()),
+          ]).encode(),
+        )
+        ..releaseHeld()
+        ..command(const RefreshSessionsCommand())
+        ..command(const SaveSessionCommand())
+        ..command(const NewSessionCommand())
+        ..command(const OpenSessionCommand('b'));
+      await pumpEventQueue();
+
+      expect(runtime.control.state.sessionBindings, before);
+      verifyNever(sessions.listSessions);
+      verifyNever(() => sessions.nextAutomaticName(any()));
+      verifyNever(sessions.stopAudition);
+      verifyNever(() => sessions.bundlePathOf(any()));
+    });
+  });
 
   group('Fade duration Session composition', () {
     test(

@@ -592,4 +592,43 @@ void main() {
       expect(fxChainFingerprint(a), isNot(fxChainFingerprint(builtIn)));
     });
   });
+
+  group('shape', () {
+    test('a built-in effect keeps its shape over a settings change, which '
+        'equality still sees', () {
+      final drive = BuiltInEffect(type: TrackEffectType.drive, slotId: 'a');
+      final swept = drive.copyWith(params: [0.9, 0.1, 0.2, 0.3]);
+      expect(swept, isNot(drive));
+      expect(swept.shape, drive.shape);
+      for (final changed in [
+        drive.copyWith(type: TrackEffectType.reverb),
+        drive.copyWith(enabled: false),
+        drive.copyWith(slotId: 'b'),
+        drive.copyWith(placement: FxPlacement.pre),
+        drive.copyWith(module: 'Drive'),
+        drive.copyWith(presetId: 'p'),
+        drive.copyWith(variant: 'v'),
+        drive.copyWith(source: const {'Drive': 0.5}),
+      ]) {
+        expect(changed.shape, isNot(drive.shape), reason: '$changed');
+      }
+    });
+
+    test('a plugin keeps its shape over its values, metadata and state', () {
+      const plugin = PluginEffect(
+        ref: PluginRef(format: PluginFormat.clap, id: 'fx'),
+      );
+      final swept = plugin.copyWith(paramValues: const {0: 0.5}, state: 'AQ==');
+      expect(swept, isNot(plugin));
+      expect(swept.shape, plugin.shape);
+      for (final changed in [
+        plugin.copyWith(name: 'Fx'),
+        plugin.copyWith(enabled: false),
+        plugin.copyWith(loading: true),
+        plugin.copyWith(unavailable: true),
+      ]) {
+        expect(changed.shape, isNot(plugin.shape), reason: '$changed');
+      }
+    });
+  });
 }

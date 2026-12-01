@@ -1478,6 +1478,61 @@ void main() {
       await tester.pumpAndSettle();
       expect(confirmedMode, LooperMode.multi);
     });
+
+    testWidgets('a take that starts after an open gate measures again and '
+        'shows the capturing reason', (tester) async {
+      await pump(tester);
+      final l10n = l10nOf(tester);
+      expect(find.text(l10n.modeChangeBlockedCapturing), findsNothing);
+
+      when(() => repository.looperModeGate(any()))
+          .thenReturn(LooperModeGate.capturing);
+      states.add(
+        LooperState(
+          tracks: [
+            const Track(state: TrackState.recording, lengthFrames: 96000),
+            ..._rig.tracks.skip(1),
+          ],
+          transport: _rig.transport,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Every card but the current mode's names the take.
+      expect(
+        find.text(l10n.modeChangeBlockedCapturing),
+        findsNWidgets(LooperMode.values.length - 1),
+      );
+    });
+
+    testWidgets('a change the gate does not read measures nothing', (
+      tester,
+    ) async {
+      await pump(tester);
+      await tester.pumpAndSettle();
+      clearInteractions(repository);
+
+      // Only a volume and the tempo move.
+      states.add(
+        const LooperState(
+          tracks: [
+            Track(state: TrackState.playing, lengthFrames: 96000, volume: 0.5),
+            Track(channel: 1, state: TrackState.playing, lengthFrames: 96000),
+            Track(channel: 2),
+          ],
+          transport: TransportState(
+            deviceRunning: true,
+            tempoBpm: 90,
+            tempoSource: TempoSource.manual,
+            masterLengthFrames: 96000,
+            looperMode: LooperMode.song,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      verifyNever(() => repository.looperModeGate(any()));
+    });
   });
 
   group('Recording', () {

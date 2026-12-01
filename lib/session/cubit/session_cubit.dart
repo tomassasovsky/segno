@@ -7,7 +7,6 @@ import 'package:operation_guards/operation_guards.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
-import 'package:segno/app/session_control_link.dart';
 import 'package:segno/logging/log_sink.dart';
 import 'package:segno/session/application/session_settings_coordinator.dart';
 import 'package:segno/session/new_loop_template.dart';
@@ -45,7 +44,7 @@ class SessionCubit({
   /// is refused while one of those (or a shutdown) is in flight.
   required final LogSink _log,
   required final GuardRegistry _guards,
-  final SessionControlLink? _controls,
+  final SessionControls? _controls,
   final Future<void> Function(Map<int, String> names) _renameTracks = _noRename,
 
   /// How long an Open or New session waits for a take it ended to finish: the
@@ -60,22 +59,29 @@ class SessionCubit({
   /// hands its own back. Through it this cubit also releases any held
   /// momentary BEFORE a load applies its rig (see [open] for why the two
   /// halves sit on opposite sides of the apply), and follows the session
-  /// commands a control can be assigned. It is a link rather than a
-  /// `ControlCubit` dependency for the usual reason: a cubit never calls a
-  /// cubit, and the binding model belongs to the control layer. Without it,
+  /// commands a control can be assigned. It is shared through the session
+  /// repository rather than a `ControlCubit` dependency for the usual
+  /// reason: a cubit never calls a cubit, and the binding model belongs to
+  /// the control layer. Its streams are synchronous, so the controls have
+  /// applied a load's bindings before this cubit says it loaded. Without it,
   /// a save has no session remap (the global set applies, A12) and a loaded
   /// blob is dropped, which is exactly the pre-6b behavior.
   ///
   /// [_renameTracks] writes a loop template's track names (#1513), which are
   /// global settings outside the session; it defaults to a no-op.
   this : super(const SessionState()) {
-    _controls?.followSession(
-      newLoop: () => unawaited(newLoop(announceKept: true)),
-      save: () => unawaited(save()),
-      open: (id) => unawaited(open(id)),
-      refresh: () => unawaited(refreshSessions()),
+    _commandSub = _controls?.commands.listen(
+      (command) => unawaited(switch (command) {
+        NewSessionCommand() => newLoop(announceKept: true),
+        SaveSessionCommand() => save(),
+        OpenSessionCommand(:final id) => open(id),
+        RefreshSessionsCommand() => refreshSessions(),
+      }),
     );
   }
+
+  // The session commands the controls send.
+  StreamSubscription<SessionCommand>? _commandSub;
 
   /// The default `renameTracks`: no track names to write.
   static Future<void> _noRename(Map<int, String> _) async {}
@@ -299,7 +305,7 @@ class SessionCubit({
     return _repository.fingerprint(
       settings: captured.settings,
       chains: captured.chains,
-      pedalBindings: _controls?.inForce ?? '',
+      pedalBindings: _controls?.bindingsInForce ?? '',
     );
   }
 
@@ -463,7 +469,7 @@ class SessionCubit({
       throw StateError('session changed before save');
     }
     final captured = await _captureSettings.capture(stillOwned: stillOwned);
-    final pedalBindings = _controls?.inForce ?? '';
+    final pedalBindings = _controls?.bindingsInForce ?? '';
     final fingerprint = _repository.fingerprint(
       settings: captured.settings,
       chains: captured.chains,
@@ -612,7 +618,7 @@ class SessionCubit({
         final live = _repository.liveSession(
           settings: captured.settings,
           chains: captured.chains,
-          pedalBindings: _controls?.inForce ?? '',
+          pedalBindings: _controls?.bindingsInForce ?? '',
         );
         final name = await _repository.nextAutomaticName(automaticNamePrefix);
         final id = reserved = await _repository.newSessionId();
@@ -1253,7 +1259,7 @@ class SessionCubit({
     final closing = _closingFuture;
     if (closing != null) return closing;
     _closing = true;
-    _controls?.unfollowSession();
+    unawaited(_commandSub?.cancel());
     return _closingFuture = () async {
       await Future.wait(_activeOperations.toList());
       await super.close();

@@ -10,13 +10,13 @@ import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/application/owned_value_port.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
-import 'package:segno/app/session_control_link.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_sessions.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
+import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
@@ -66,12 +66,14 @@ class _Rig {
       ),
       takeLocked: () => locked,
       tunerSettings: TunerSettings(settings: settings),
-      sessions: SessionControlLink()
-        ..followSession(
-          newLoop: () => asked.add('new session'),
-          save: () => asked.add('save'),
-          open: (id) => asked.add('open $id'),
-          refresh: () => asked.add('refresh'),
+      sessions: SessionControls()
+        ..commands.listen(
+          (command) => asked.add(switch (command) {
+            NewSessionCommand() => 'new session',
+            SaveSessionCommand() => 'save',
+            OpenSessionCommand(:final id) => 'open $id',
+            RefreshSessionsCommand() => 'refresh',
+          }),
         ),
     );
     link.hello();
