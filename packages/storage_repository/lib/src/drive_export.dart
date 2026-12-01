@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:segno_engine/segno_engine.dart' as engine show StorageIo;
 import 'package:storage_repository/src/models/conflict_policy.dart';
 import 'package:storage_repository/src/models/storage_destination.dart';
 import 'package:storage_repository/src/models/storage_failure.dart';
@@ -98,13 +99,15 @@ class DriveExportCancelled implements Exception {
 ///
 /// It runs on the repository's own calls (`withWriteLease`, `copyFile`,
 /// `checkFileSizes`, `space`, `syncVolume`), so `StorageRepository` and the
-/// testing `FakeDrive` both answer `exportToDrive` with it. The package's
-/// main library does not export it.
+/// testing `FakeDrive` both answer `exportToDrive` with it. Its directory
+/// work (staging, swap, roll-back, recovery) goes through [_io], the storage
+/// client. The package's main library does not export it.
 class DriveExport {
-  /// An export through [_storage]'s calls.
-  const new(this._storage);
+  /// An export through [_storage]'s calls and [_io]'s directory calls.
+  const new(this._storage, this._io);
 
   final StorageRepository _storage;
+  final engine.StorageIo _io;
 
   /// The prefix of every hidden entry an export keeps in a folder: its
   /// staging directory `<prefix><name>` and its aside `<prefix><name>.old`.
@@ -181,7 +184,7 @@ class DriveExport {
     // Before anything touches the drive: a file its filesystem cannot hold
     // (4 GiB or more on FAT32) refuses the whole export (#1794).
     _storage.checkFileSizes(destination, sizes);
-    final folder = Directory('$mount/${plan.folder}');
+    final folder = '$mount/${plan.folder}';
     _guardIo(() => recoverFolder(folder));
     final total = sizes.fold<int>(0, (a, b) => a + b);
     final room = await _storage.space(destination);
@@ -193,10 +196,10 @@ class DriveExport {
         ? [name]
         : [for (final f in plan.files) f.target.replaceAll('{name}', name)];
     final staging = '${plan.folder}/$stagingPrefix$name';
-    final stagingDir = Directory('$mount/$staging');
+    final stagingDir = '$mount/$staging';
     var done = 0;
     try {
-      if (stagingDir.existsSync()) stagingDir.deleteSync(recursive: true);
+      if (_isDirectory(stagingDir)) _io.deleteEntry(stagingDir);
       for (var i = 0; i < plan.files.length; i++) {
         if (cancelled?.call() ?? false) throw const DriveExportCancelled();
         final target = plan.files[i].target.replaceAll('{name}', name);
@@ -211,7 +214,7 @@ class DriveExport {
       }
       if (plan.package) {
         for (final f in plan.folders) {
-          Directory('$mount/$staging/$name/$f').createSync(recursive: true);
+          _io.createDirectory('$mount/$staging/$name/$f');
         }
       }
       if (cancelled?.call() ?? false) throw const DriveExportCancelled();
@@ -229,10 +232,10 @@ class DriveExport {
       // written back, and a stick pulled before that keeps the 0 (#1797).
       await _storage.syncVolume(destination);
     } on FileSystemException catch (e) {
-      _bestEffort(() => stagingDir.deleteSync(recursive: true));
+      _bestEffort(() => _io.deleteEntry(stagingDir));
       throw StorageFailure.io(e.osError?.message ?? e.message);
     } on Object {
-      _bestEffort(() => stagingDir.deleteSync(recursive: true));
+      _bestEffort(() => _io.deleteEntry(stagingDir));
       rethrow;
     }
     return '${plan.folder}/${entries.first}';
@@ -241,15 +244,10 @@ class DriveExport {
   /// The name the export takes: its own under `ask` (refused with
   /// [NameConflict] when taken) and `replace`, and the first free
   /// `<name> (n)` across every target under `keepBoth`.
-  static String _nameFor(
-    DriveExportPlan plan,
-    String mount,
-    ConflictPolicy policy,
-  ) {
+  String _nameFor(DriveExportPlan plan, String mount, ConflictPolicy policy) {
     String? takenAt(String name) {
       for (final target in StorageRepository.targetsOf(plan, name)) {
-        if (FileSystemEntity.typeSync('$mount/$target') !=
-            FileSystemEntityType.notFound) {
+        if (_io.typeOf('$mount/$target') != FileSystemEntityType.notFound) {
           return '$mount/$target';
         }
       }
@@ -277,36 +275,36 @@ class DriveExport {
   /// What they replace, and the entries [earlier] matches, move aside first
   /// and are deleted only after the commit point. Any failure before it
   /// puts everything back and rethrows.
-  static void _swap({
-    required Directory folder,
+  void _swap({
+    required String folder,
     required String name,
     required List<String> entries,
     RegExp? earlier,
     void Function(String step)? onStep,
   }) {
-    final staging = Directory('${folder.path}/$stagingPrefix$name');
-    final aside = Directory('${folder.path}/$stagingPrefix$name.old');
+    final staging = '$folder/$stagingPrefix$name';
+    final aside = '$folder/$stagingPrefix$name.old';
     final moving = {
       ...entries,
       if (earlier != null)
-        for (final e in folder.listSync())
-          if (earlier.hasMatch(_lastSegment(e.path))) _lastSegment(e.path),
+        for (final path in _io.listDirectory(folder))
+          if (earlier.hasMatch(_lastSegment(path))) _lastSegment(path),
     };
     try {
-      if (aside.existsSync()) aside.deleteSync(recursive: true);
-      aside.createSync(recursive: true);
-      File('${aside.path}/$targetsName')
-          .writeAsStringSync(entries.join('\n'), flush: true);
+      if (_isDirectory(aside)) _io.deleteEntry(aside);
+      _io
+        ..createDirectory(aside)
+        ..writeText('$aside/$targetsName', entries.join('\n'));
       for (final entry in moving) {
-        final path = '${folder.path}/$entry';
-        if (FileSystemEntity.typeSync(path) != FileSystemEntityType.notFound) {
+        final path = '$folder/$entry';
+        if (_io.typeOf(path) != FileSystemEntityType.notFound) {
           onStep?.call('aside $entry');
-          _renameEntity(path, '${aside.path}/$entry');
+          _renameEntity(path, '$aside/$entry');
         }
       }
       onStep?.call('aside');
       for (final entry in entries) {
-        _renameEntity('${staging.path}/$entry', '${folder.path}/$entry');
+        _renameEntity('$staging/$entry', '$folder/$entry');
         onStep?.call('placed $entry');
       }
     } on Object {
@@ -314,46 +312,46 @@ class DriveExport {
       rethrow;
     }
     // The commit point: from here the new export stands, whatever happens.
-    File('${aside.path}/$targetsName').deleteSync();
+    _io.deleteEntry('$aside/$targetsName');
     onStep?.call('committed');
-    _bestEffort(() => aside.deleteSync(recursive: true));
-    _bestEffort(() => staging.deleteSync(recursive: true));
+    _bestEffort(() => _io.deleteEntry(aside));
+    _bestEffort(() => _io.deleteEntry(staging));
   }
 
   /// Returns [folder] to what it held before an export that never reached
   /// its commit point: its placed targets removed, everything set aside
   /// put back, its staging gone.
-  static void _rollBack({
-    required Directory folder,
-    required Directory staging,
-    required Directory aside,
+  void _rollBack({
+    required String folder,
+    required String staging,
+    required String aside,
   }) {
-    final list = File('${aside.path}/$targetsName');
-    final targets = list.existsSync()
-        ? list.readAsLinesSync().where((l) => l.isNotEmpty).toList()
+    final list = '$aside/$targetsName';
+    final targets = _io.typeOf(list) == FileSystemEntityType.file
+        ? _io.readLines(list).where((l) => l.isNotEmpty).toList()
         : const <String>[];
     for (final target in targets) {
-      final placed = '${folder.path}/$target';
-      final staged = '${staging.path}/$target';
+      final placed = '$folder/$target';
+      final staged = '$staging/$target';
       // Still staged: never placed, so what sits in the folder (if any) is
       // the original, not yet moved aside.
-      if (FileSystemEntity.typeSync(staged) != FileSystemEntityType.notFound) {
+      if (_io.typeOf(staged) != FileSystemEntityType.notFound) {
         continue;
       }
       _deleteEntity(placed);
     }
-    if (aside.existsSync()) {
-      for (final e in aside.listSync()) {
-        final entry = _lastSegment(e.path);
+    if (_isDirectory(aside)) {
+      for (final path in _io.listDirectory(aside)) {
+        final entry = _lastSegment(path);
         if (entry == targetsName) continue;
-        final back = '${folder.path}/$entry';
-        if (FileSystemEntity.typeSync(back) == FileSystemEntityType.notFound) {
-          _renameEntity(e.path, back);
+        final back = '$folder/$entry';
+        if (_io.typeOf(back) == FileSystemEntityType.notFound) {
+          _renameEntity(path, back);
         }
       }
-      aside.deleteSync(recursive: true);
+      _io.deleteEntry(aside);
     }
-    if (staging.existsSync()) staging.deleteSync(recursive: true);
+    if (_isDirectory(staging)) _io.deleteEntry(staging);
   }
 
   /// Finishes what an earlier export into [folder] left: a swap cut before
@@ -361,59 +359,49 @@ class DriveExport {
   /// loses its aside, and a staging directory with no swap is removed.
   /// Runs before every export; an export of this build's predecessor named
   /// its staging `.segno-export`, which goes too.
-  static void recoverFolder(Directory folder) {
-    if (!folder.existsSync()) return;
-    final entries = folder.listSync();
-    for (final e in entries) {
-      final entry = _lastSegment(e.path);
-      if (e is! Directory || !entry.startsWith(stagingPrefix)) continue;
+  void recoverFolder(String folder) {
+    if (!_isDirectory(folder)) return;
+    for (final path in _io.listDirectory(folder)) {
+      final entry = _lastSegment(path);
+      if (!_isDirectory(path) || !entry.startsWith(stagingPrefix)) continue;
       if (!entry.endsWith('.old')) continue;
-      final staging = Directory(
-        '${folder.path}/${entry.substring(0, entry.length - 4)}',
-      );
-      if (File('${e.path}/$targetsName').existsSync()) {
-        _rollBack(folder: folder, staging: staging, aside: e);
+      final staging = '$folder/${entry.substring(0, entry.length - 4)}';
+      if (_io.typeOf('$path/$targetsName') == FileSystemEntityType.file) {
+        _rollBack(folder: folder, staging: staging, aside: path);
       } else {
-        e.deleteSync(recursive: true);
+        _io.deleteEntry(path);
       }
     }
-    for (final e in folder.listSync()) {
-      final entry = _lastSegment(e.path);
-      if (e is Directory &&
+    for (final path in _io.listDirectory(folder)) {
+      final entry = _lastSegment(path);
+      if (_isDirectory(path) &&
           (entry.startsWith(stagingPrefix) || entry == '.segno-export')) {
-        e.deleteSync(recursive: true);
+        _io.deleteEntry(path);
       }
     }
   }
 
-  static void _renameEntity(String from, String to) {
-    final type = FileSystemEntity.typeSync(from);
-    if (type == FileSystemEntityType.notFound) {
+  bool _isDirectory(String path) =>
+      _io.typeOf(path) == FileSystemEntityType.directory;
+
+  void _renameEntity(String from, String to) {
+    if (_io.typeOf(from) == FileSystemEntityType.notFound) {
       throw FileSystemException('nothing to move', from);
     }
-    if (type == FileSystemEntityType.directory) {
-      Directory(from).renameSync(to);
-    } else {
-      File(from).renameSync(to);
-    }
+    _io.renameEntry(from, to);
   }
 
-  static void _deleteEntity(String path) {
-    final type = FileSystemEntity.typeSync(path);
-    if (type == FileSystemEntityType.notFound) return;
-    if (type == FileSystemEntityType.directory) {
-      Directory(path).deleteSync(recursive: true);
-    } else {
-      File(path).deleteSync();
-    }
+  void _deleteEntity(String path) {
+    if (_io.typeOf(path) == FileSystemEntityType.notFound) return;
+    _io.deleteEntry(path);
   }
 
   static String _lastSegment(String path) =>
       path.split('/').where((s) => s.isNotEmpty).last;
 
-  static int _sizeOf(String path) {
+  int _sizeOf(String path) {
     try {
-      return File(path).lengthSync();
+      return _io.fileLength(path);
     } on FileSystemException {
       return 0;
     }

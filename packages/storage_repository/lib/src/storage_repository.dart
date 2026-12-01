@@ -793,7 +793,7 @@ class StorageRepository implements ActiveOperationSource {
     void Function(double fraction)? onProgress,
     bool Function()? cancelled,
     @visibleForTesting void Function(String step)? onSwapStep,
-  }) => DriveExport(this).run(
+  }) => DriveExport(this, _storageIo).run(
     plan,
     generation: generation,
     policy: policy,

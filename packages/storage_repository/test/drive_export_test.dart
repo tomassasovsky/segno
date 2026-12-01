@@ -6,6 +6,8 @@ import 'package:storage_repository/src/drive_export.dart';
 import 'package:storage_repository/storage_repository.dart';
 import 'package:storage_repository/testing.dart';
 
+import 'helpers/harness.dart';
+
 void main() {
   /// What the next export calls at each step of its swap.
   void Function(String step)? onSwapStep;
@@ -382,7 +384,7 @@ void main() {
       throwsA(isA<_Cut>()),
     );
     onSwapStep = null;
-    DriveExport.recoverFolder(Directory('${drive.mount}/$perf'));
+    DriveExport(drive, FakeStorageIo()).recoverFolder('${drive.mount}/$perf');
 
     expect(driveBytes(), {
       '$perf/Evening loop/master-001.wav': [5, 5, 5, 5],
@@ -733,7 +735,7 @@ void main() {
       // An older build's staging.
       onDrive('$perf/.segno-export/stale.wav');
 
-      DriveExport.recoverFolder(Directory('${drive.mount}/$perf'));
+      DriveExport(drive, FakeStorageIo()).recoverFolder('${drive.mount}/$perf');
 
       expect(driveBytes(), {
         '$perf/Done/new.wav': [3],
