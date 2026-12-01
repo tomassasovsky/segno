@@ -227,6 +227,9 @@ class _RecordingWindowService implements MainScreenLink {
   Duration readoutFailDelay = Duration.zero;
 
   @override
+  Future<bool> ping() async => false;
+
+  @override
   void Function()? onWindowReady;
 
   @override

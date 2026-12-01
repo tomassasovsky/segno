@@ -27,6 +27,9 @@ class _Window implements MainScreenLink {
   bool isOpen = false;
 
   @override
+  Future<bool> ping() async => false;
+
+  @override
   void Function()? onWindowReady;
 
   @override

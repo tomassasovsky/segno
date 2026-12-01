@@ -316,8 +316,12 @@ Future<void> runSegno(
 
   // The 7" readout's end of the screen link, on the appliance; the macOS dev
   // host has no readout.
-  final readoutLink = screen == null ? null : ScreenLinkMain();
-  final displayOutputs = createDisplayOutputs();
+  final readout = ReadoutRepository(
+    link: screen == null ? NoopMainScreenLink() : ScreenLinkMain(),
+  );
+  final displayOutputs = DisplayOutputsRepository(
+    client: createDisplayOutputs(),
+  );
   // The console's services on the main screen: the rear power button, read
   // here only, and systemd's notifications (segno.service is Type=notify)
   // besides the captures.
@@ -344,7 +348,7 @@ Future<void> runSegno(
         audioRecoveryConfig: audioRecoveryConfig,
         settings: settings,
         mixSettings: mixSettings,
-        readout: ReadoutRepository(link: readoutLink ?? NoopMainScreenLink()),
+        readout: readout,
         sessionRepository: session,
         performanceRepository: performance,
         backingRepository: backing,
@@ -352,7 +356,7 @@ Future<void> runSegno(
         updates: updates,
         wifi: wifi,
         brightness: BrightnessRepository(client: brightness),
-        displayOutputs: DisplayOutputsRepository(client: displayOutputs),
+        displayOutputs: displayOutputs,
         touchCalibration: TouchCalibrationRepository(
           client: createTouchCalibrationClient(run: runProcess),
         ),
@@ -370,7 +374,7 @@ Future<void> runSegno(
   // segno-mark-good judges an update by (#976). Nothing is sent anywhere
   // else.
   if (console.underSystemd) {
-    final readoutConnector = readoutLink == null
+    final readoutConnector = screen == null
         ? null
         : (await displayOutputs.screenConnectors())[SegnoScreen.readout.name];
     unawaited(
@@ -390,7 +394,7 @@ Future<void> runSegno(
         readoutConnected: () async =>
             readoutConnector != null &&
             (await displayOutputs.isConnected(readoutConnector) ?? false),
-        pingReadout: () async => await readoutLink?.ping() ?? false,
+        pingReadout: readout.ping,
       ).start(),
     );
   }

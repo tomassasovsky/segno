@@ -10,6 +10,12 @@ class _Link implements MainScreenLink {
   final calls = <String>[];
 
   @override
+  Future<bool> ping() async {
+    calls.add('ping');
+    return true;
+  }
+
+  @override
   void Function()? onWindowReady;
 
   @override
@@ -178,6 +184,7 @@ void main() {
       isTrue,
     );
     expect(await repository.showCalibrationTarget(null), isFalse);
+    expect(await repository.ping(), isTrue);
     await repository.close();
     expect(link.calls, [
       'open',
@@ -186,6 +193,7 @@ void main() {
       'tempoClearLocked',
       'target (x: 0.5, y: 0.5) 1 of 5',
       'target null ',
+      'ping',
       'close',
     ]);
   });

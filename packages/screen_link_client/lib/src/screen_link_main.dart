@@ -250,6 +250,7 @@ class ScreenLinkMain implements MainScreenLink {
   /// (the boot health gate's readout check, #976). `false` when it did not, or
   /// has not announced itself: a readout that came up first is greeted by this
   /// call and answers the next one.
+  @override
   Future<bool> ping() async {
     _listen();
     if (_screen == null) return false;
