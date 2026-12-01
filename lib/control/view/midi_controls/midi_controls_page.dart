@@ -374,12 +374,7 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
                                 MidiActionControl(:final key) =>
                                   ControlAction.tryParse(key) != null,
                                 MidiParameterControl(:final key) =>
-                                  context
-                                      .read<ControlCubit>()
-                                      .resolvesControlKey(
-                                        key,
-                                        owned: availability.owned,
-                                      ),
+                                  availability.resolvesKey(key),
                               },
                               disabledReason: control is MidiParameterControl
                                   ? controlEditBlockLabel(
@@ -447,13 +442,9 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
   ) {
     final l10n = context.l10n;
     final availability = controlAvailability(context, watch: true);
-    final rig = context.read<ControlCubit>();
     final missing = mapping.controls.any(
       (control) => switch (control) {
-        MidiParameterControl(:final key) => !rig.resolvesControlKey(
-          key,
-          owned: availability.owned,
-        ),
+        MidiParameterControl(:final key) => !availability.resolvesKey(key),
         MidiActionControl(:final key) => ControlAction.tryParse(key) == null,
       },
     );
@@ -744,9 +735,8 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
         )) {
       return;
     }
-    final owned = controlAvailability(context).owned;
-    final rig = context.read<ControlCubit>();
-    if (!rig.canAssignTarget(target, owned: owned)) return;
+    final available = controlAvailability(context);
+    if (!available.canAssign(target)) return;
     final key = switch (target) {
       ControlValueTarget() => target.canonicalString(),
       FxBindingTarget() => target.canonicalString(),
@@ -755,8 +745,7 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
     final replacing = _replacing;
     // A repair is only kept by Save; the editor says so, since a card that
     // looks whole again reads as already done.
-    final repaired =
-        replacing != null && !rig.resolvesControlKey(replacing, owned: owned);
+    final repaired = replacing != null && !available.resolvesKey(replacing);
     final l10n = context.l10n;
     setState(() {
       _draft = replacing == null
@@ -924,7 +913,7 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
             ? l10n.midiUnavailableAction
             : controlActionLabel(l10n, names, action);
       case MidiParameterControl(:final key):
-        final rig = context.read<ControlCubit>().readAvailability();
+        final rig = context.read<ControlCubit>().state.rig;
         final target = ControlValueTarget.tryParse(key);
         if (target != null) {
           final name = expressionTargetName(l10n, names, rig, target);

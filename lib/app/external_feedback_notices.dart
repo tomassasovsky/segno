@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:segno/app/app_notices.dart';
-import 'package:segno/control/binding/control_availability.dart';
+import 'package:segno/control/binding/control_rig.dart';
 import 'package:segno/control/model/external_feedback.dart';
 import 'package:segno/control/view/external_feedback_text.dart';
 import 'package:segno/l10n/l10n.dart';
@@ -20,8 +20,9 @@ import 'package:segno/notices/notices.dart';
 class ExternalFeedbackNotices {
   /// Starts saying what [feedback] reports, in the notice centre.
   ///
-  /// The track names are read when a message goes up. `rig` names an effect
-  /// or a value the way the control catalogue does.
+  /// The track names are read when a message goes up. `rig` is read each
+  /// time the message is drawn, and names an effect or a value the way the
+  /// control catalogue does.
   new({
     required Stream<ExternalFeedback> feedback,
     required this._notices,
@@ -37,7 +38,7 @@ class ExternalFeedbackNotices {
 
   final NoticesCubit _notices;
   final List<String> Function() _trackNames;
-  final ControlAvailability _rig;
+  final ControlRig Function() _rig;
   late final StreamSubscription<ExternalFeedback> _subscription;
   Timer? _timer;
   ExternalFeedback? _pending;
@@ -64,7 +65,7 @@ class ExternalFeedbackNotices {
     final hasBody = feedback.actions.isEmpty && !multiTarget;
     ({String title, String? body, List<({String label, String value})> rows})
     text(AppLocalizations l10n) =>
-        externalFeedbackText(l10n, names, _rig, feedback);
+        externalFeedbackText(l10n, names, _rig(), feedback);
     final detailRows = multiTarget
         ? [
             for (var index = 0; index < feedback.targetCount; index++)

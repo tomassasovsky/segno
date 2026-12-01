@@ -1,18 +1,15 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
-import 'package:mocktail/mocktail.dart';
-import 'package:segno/control/binding/control_availability.dart';
+import 'package:segno/control/binding/control_rig.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/external_feedback.dart';
 import 'package:segno/control/view/external_feedback_text.dart';
 import 'package:segno/l10n/l10n.dart';
 
-class _MockLooperRepository extends Mock implements LooperRepository;
-
 void main() {
   final l10n = lookupAppLocalizations(const Locale('en'));
-  final rig = ControlAvailability(looper: _MockLooperRepository());
+  const rig = ControlRig();
   const names = ['Drums', 'Bass'];
   const chain = FxChainTarget(FxAddress(stage: FxStage.track));
 

@@ -101,13 +101,8 @@ extension FxBindingResolver on LooperRepository {
 
   /// The rack [rackId] in the chain at [address], or `null` when the chain or
   /// the rack is gone.
-  FxChainGroup? rackGroupAt(FxAddress address, String rackId) {
-    final entries = chainEntriesAt(address);
-    if (entries == null) return null;
-    return fxChainGroups(entries)
-        .where((group) => group.rack?.id == rackId)
-        .firstOrNull;
-  }
+  FxChainGroup? rackGroupAt(FxAddress address, String rackId) =>
+      fxRackGroupIn(chainEntriesAt(address), rackId);
 
   /// Whether a pedal's LED for [target] is lit, or `null` when [target] does
   /// not resolve: what the Effects page shows for it.
@@ -241,12 +236,25 @@ extension FxBindingResolver on LooperRepository {
   /// The CURRENT position of [slotId] within [address]'s chain, or `null` when
   /// no entry carries that id — the indirection that makes a binding survive
   /// inserts and reorders (A9).
-  int? _slotIndex(FxAddress address, String slotId) {
-    final entries = chainEntriesAt(address);
-    if (entries == null) return null;
-    for (var i = 0; i < entries.length; i++) {
-      if (entries[i].slotId == slotId) return i;
-    }
-    return null;
+  int? _slotIndex(FxAddress address, String slotId) =>
+      fxSlotIndexIn(chainEntriesAt(address), slotId);
+}
+
+/// The position of the entry [slotId] in the chain [entries], or `null` when
+/// the chain (null) or the slot is gone.
+int? fxSlotIndexIn(List<TrackEffect>? entries, String slotId) {
+  if (entries == null) return null;
+  for (var i = 0; i < entries.length; i++) {
+    if (entries[i].slotId == slotId) return i;
   }
+  return null;
+}
+
+/// The rack [rackId] in the chain [entries], or `null` when the chain (null)
+/// or the rack is gone.
+FxChainGroup? fxRackGroupIn(List<TrackEffect>? entries, String rackId) {
+  if (entries == null) return null;
+  return fxChainGroups(entries)
+      .where((group) => group.rack?.id == rackId)
+      .firstOrNull;
 }

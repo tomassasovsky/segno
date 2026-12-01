@@ -42,6 +42,7 @@ class ControlState extends Equatable {
     this.footFxFailure = 0,
     this.footFxRefusal = FootFxRefusal.unavailable,
     this.fxSwitches = const <PedalButton, FxSwitchReading>{},
+    this.rig = const ControlRig(),
     this.fxStopChangeNotice = false,
     this.footLengthFailure = 0,
     this.footLengthRefusal = FootLengthRefusal.failed,
@@ -228,6 +229,12 @@ class ControlState extends Equatable {
   /// projection, never edited; it rides here only so a surface can render it.
   final Map<PedalButton, FxSwitchReading> fxSwitches;
 
+  /// The live rig's chains, targets and values, which the control pages name
+  /// and offer. Derived by the cubit from the looper whenever the rig can
+  /// have changed, never edited; it rides here so a surface reads the rig
+  /// without the repository.
+  final ControlRig rig;
+
   /// Set once, at the first FX-mode entry on an install that has not been
   /// told, so the app can say that Stop no longer switches every track's
   /// effects off in FX mode (#1229). Never cleared.
@@ -378,6 +385,7 @@ class ControlState extends Equatable {
     int? footFxFailure,
     FootFxRefusal? footFxRefusal,
     Map<PedalButton, FxSwitchReading>? fxSwitches,
+    ControlRig? rig,
     bool? fxStopChangeNotice,
     int? footLengthFailure,
     FootLengthRefusal? footLengthRefusal,
@@ -435,6 +443,7 @@ class ControlState extends Equatable {
     footFxFailure: footFxFailure ?? this.footFxFailure,
     footFxRefusal: footFxRefusal ?? this.footFxRefusal,
     fxSwitches: fxSwitches ?? this.fxSwitches,
+    rig: rig ?? this.rig,
     fxStopChangeNotice: fxStopChangeNotice ?? this.fxStopChangeNotice,
     footLengthFailure: footLengthFailure ?? this.footLengthFailure,
     footLengthRefusal: footLengthRefusal ?? this.footLengthRefusal,
@@ -493,6 +502,7 @@ class ControlState extends Equatable {
     footFxFailure,
     footFxRefusal,
     fxSwitches,
+    rig,
     fxStopChangeNotice,
     footLengthFailure,
     footLengthRefusal,

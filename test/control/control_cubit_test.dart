@@ -310,6 +310,15 @@ void main() {
       transport.hello();
       await pumpEventQueue();
       when(() => looper.looperState).thenAnswer((_) => looperStates.stream);
+      when(() => looper.monitorChanges).thenAnswer((_) => const Stream.empty());
+      when(() => looper.monitorParamChanges)
+          .thenAnswer((_) => const Stream.empty());
+      when(() => looper.rigReplaced).thenAnswer((_) => const Stream.empty());
+      when(() => looper.allMonitors()).thenReturn(const {});
+      when(() => looper.allLaneChains()).thenReturn(const {});
+      when(() => looper.allTracksEffects).thenReturn(const []);
+      when(() => looper.outputEffects(any())).thenReturn(const []);
+      when(() => looper.masterGain).thenReturn(1);
       when(() => looper.clearAll(any())).thenReturn(EngineResult.ok);
       when(() => looper.undoClearAll()).thenReturn(EngineResult.ok);
       when(() => looper.cancelCountIn()).thenReturn(EngineResult.ok);
@@ -449,6 +458,35 @@ void main() {
       await looperStates.close();
       performance.dispose();
       tempDir.deleteSync(recursive: true);
+    });
+
+    group('the rig in its state', () {
+      const address = FxAddress(stage: FxStage.track);
+
+      test('follows a chain the looper announces', () {
+        expect(cubit.state.rig.chainEntriesAt(address), isNull);
+        final drive = BuiltInEffect(type: TrackEffectType.drive, slotId: 'd-1');
+        trackChains[0] = [drive];
+        setEngine(_emptyTracks());
+        expect(cubit.state.rig.chainEntriesAt(address), [drive]);
+        expect(
+          cubit.state.rig.bindingTargets,
+          contains(const FxSlotTarget(address: address, slotId: 'd-1')),
+        );
+        expect(
+          cubit.state.rig.bindingResolves(
+            const FxSlotTarget(address: address, slotId: 'd-1'),
+          ),
+          isTrue,
+        );
+      });
+
+      test('reads the master gain the looper holds', () {
+        when(() => looper.masterGain).thenReturn(0.5);
+        setEngine(_emptyTracks());
+        expect(cubit.state.rig.masterGain, 0.5);
+        expect(cubit.state.rig.value(const MasterGainTarget()), 0.5);
+      });
     });
 
     group('removeFxAssignments', () {

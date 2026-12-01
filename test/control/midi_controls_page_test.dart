@@ -122,6 +122,11 @@ void main() {
     confirmedTiming = RecordTiming.immediately;
     rememberedDivision = GridDivision.off;
     when(() => looper.looperState).thenAnswer((_) => looperStates.stream);
+    when(() => looper.monitorChanges).thenAnswer((_) => const Stream.empty());
+    when(() => looper.monitorParamChanges)
+        .thenAnswer((_) => const Stream.empty());
+    when(() => looper.rigReplaced).thenAnswer((_) => const Stream.empty());
+    when(() => looper.masterGain).thenReturn(1);
     when(() => looper.state).thenReturn(
       LooperState(
         tracks: [for (var i = 0; i < 8; i++) Track(channel: i)],

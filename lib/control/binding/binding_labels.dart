@@ -1,5 +1,6 @@
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/control/binding/control_availability.dart';
+import 'package:segno/control/binding/control_rig.dart';
 import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/control/binding/fx_binding_target.dart';
 import 'package:segno/l10n/l10n.dart';
@@ -71,7 +72,7 @@ String bindingTargetLabel(
 String boundTargetLabel(
   AppLocalizations l10n,
   List<String> trackNames,
-  ControlAvailability rig,
+  ControlRig rig,
   FxBindingTarget target,
 ) => switch (target) {
   final FxRackTarget rack => switch (fxRackName(rig, rack)) {
@@ -90,7 +91,7 @@ String boundTargetLabel(
 String valueTargetLabel(
   AppLocalizations l10n,
   List<String> trackNames,
-  ControlAvailability rig,
+  ControlRig rig,
   ControlValueTarget target,
 ) => switch (target) {
   TrackVolumeTarget(:final channel) => l10n.midiLearnTargetVolume(
@@ -172,11 +173,7 @@ String _laneVolumeLabel(
 /// The effect's own name, not its slot id: a list of `slot-7f2a` rows names
 /// nothing a performer recognises. The id stays the binding's identity — it is
 /// what survives a reorder — and this is only what the row says.
-String? fxSlotName(
-  AppLocalizations l10n,
-  ControlAvailability rig,
-  FxSlotTarget target,
-) {
+String? fxSlotName(AppLocalizations l10n, ControlRig rig, FxSlotTarget target) {
   final entries = rig.chainEntriesAt(target.address);
   if (entries == null) return null;
   for (final fx in entries) {
@@ -189,7 +186,7 @@ String? fxSlotName(
 ///
 /// The rack's own name, which the player may have changed, never its id: the
 /// id is the binding's identity, and this is what the row says.
-String? fxRackName(ControlAvailability rig, FxRackTarget target) {
+String? fxRackName(ControlRig rig, FxRackTarget target) {
   for (final fx
       in rig.chainEntriesAt(target.address) ?? const <TrackEffect>[]) {
     if (fx.rack case final rack? when rack.id == target.rackId) {
@@ -211,7 +208,7 @@ String? fxRackName(ControlAvailability rig, FxRackTarget target) {
 /// there (A9).
 String? fxParamName(
   AppLocalizations l10n,
-  ControlAvailability rig,
+  ControlRig rig,
   FxParamTarget target,
 ) {
   final entries = rig.chainEntriesAt(target.address);

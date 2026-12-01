@@ -275,7 +275,7 @@ class _AppState extends State<App> {
       feedback: _runtime.control.externalFeedback,
       notices: _notices,
       trackNames: () => _runtime.tracks.state.names,
-      rig: _runtime.control.readAvailability(),
+      rig: () => _runtime.control.state.rig,
     );
     _playbackView = PlaybackOptionsCubit(settings: _runtime.playback);
     _recordView = RecordOptionsCubit(settings: _runtime.record);

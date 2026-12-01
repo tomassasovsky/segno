@@ -1830,7 +1830,7 @@ void main() {
         feedback: events.stream,
         notices: notices,
         trackNames: () => tracks.state.names,
-        rig: control.readAvailability(),
+        rig: () => control.state.rig,
       );
       addTearDown(() async {
         await presenter.close();

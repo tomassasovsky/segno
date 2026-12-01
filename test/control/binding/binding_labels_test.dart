@@ -3,7 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/control/binding/binding_labels.dart';
-import 'package:segno/control/binding/control_availability.dart';
+import 'package:segno/control/binding/control_rig.dart';
+import 'package:segno/control/binding/control_rig_reader.dart';
 import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/control/binding/fx_binding_target.dart';
 import 'package:segno/l10n/l10n.dart';
@@ -21,7 +22,9 @@ void main() {
 
   late AppLocalizations l10n;
   late _MockLooperRepository looper;
-  late ControlAvailability rig;
+
+  /// The rig as ControlCubit reads it from [looper] now.
+  ControlRig rig() => readControlRig(looper);
   late Map<int, List<TrackEffect>> trackChains;
   late Map<(int, int), List<TrackEffect>> laneChains;
 
@@ -31,7 +34,10 @@ void main() {
 
   setUp(() {
     looper = _MockLooperRepository();
-    rig = ControlAvailability(looper: looper);
+    when(() => looper.mixSettingsSnapshot).thenReturn(MixSettingsSnapshot());
+    when(() => looper.masterGain).thenReturn(1);
+    when(() => looper.inputSetup).thenReturn(const InputSetup.empty());
+    when(() => looper.laneCount(any())).thenReturn(1);
     trackChains = {
       3: [
         _drive('t-1'),
@@ -127,41 +133,41 @@ void main() {
   group('valueTargetLabel', () {
     test('names the rig-level controls', () {
       expect(
-        valueTargetLabel(l10n, names, rig, const TrackVolumeTarget(2)),
+        valueTargetLabel(l10n, names, rig(), const TrackVolumeTarget(2)),
         l10n.midiLearnTargetVolume('rhythm'),
       );
       expect(
-        valueTargetLabel(l10n, names, rig, const MasterGainTarget()),
+        valueTargetLabel(l10n, names, rig(), const MasterGainTarget()),
         l10n.midiLearnTargetMaster,
       );
       expect(
-        valueTargetLabel(l10n, names, rig, const ClickVolumeTarget()),
+        valueTargetLabel(l10n, names, rig(), const ClickVolumeTarget()),
         l10n.clickVolumeLabel,
       );
       expect(
-        valueTargetLabel(l10n, names, rig, const ClickModeValueTarget()),
+        valueTargetLabel(l10n, names, rig(), const ClickModeValueTarget()),
         '${l10n.expressionDestinationLoopDefaults} · '
         '${l10n.loopTempoHearClick}',
       );
       expect(
-        valueTargetLabel(l10n, names, rig, const CountInValueTarget()),
+        valueTargetLabel(l10n, names, rig(), const CountInValueTarget()),
         '${l10n.expressionDestinationLoopDefaults} · '
         '${l10n.loopTempoCountIn}',
       );
       expect(
-        valueTargetLabel(l10n, names, rig, const DefaultOneShotTarget()),
+        valueTargetLabel(l10n, names, rig(), const DefaultOneShotTarget()),
         '${l10n.expressionDestinationLoopDefaults} · ${l10n.loopPlaybackLabel}',
       );
       expect(
-        valueTargetLabel(l10n, names, rig, const TrackOneShotTarget(1)),
+        valueTargetLabel(l10n, names, rig(), const TrackOneShotTarget(1)),
         '${l10n.trackName(names, 1)} · ${l10n.loopPlaybackLabel}',
       );
       expect(
-        valueTargetLabel(l10n, names, rig, const DefaultRecordTimingTarget()),
+        valueTargetLabel(l10n, names, rig(), const DefaultRecordTimingTarget()),
         '${l10n.expressionDestinationLoopDefaults} · ${l10n.loopTimingLabel}',
       );
       expect(
-        valueTargetLabel(l10n, names, rig, const TrackRecordTimingTarget(1)),
+        valueTargetLabel(l10n, names, rig(), const TrackRecordTimingTarget(1)),
         '${l10n.trackName(names, 1)} · ${l10n.loopTimingLabel}',
       );
     });
@@ -179,7 +185,7 @@ void main() {
       ];
       final labels = [
         for (final target in targets)
-          valueTargetLabel(l10n, names, rig, target),
+          valueTargetLabel(l10n, names, rig(), target),
       ];
 
       expect(labels, everyElement(isNotEmpty));
@@ -198,7 +204,7 @@ void main() {
       );
 
       expect(
-        valueTargetLabel(l10n, names, rig, target),
+        valueTargetLabel(l10n, names, rig(), target),
         l10n.midiLearnTargetParam(
           l10n.pedalAssignStageTrack('TRACK 4'),
           't-1',
@@ -216,7 +222,7 @@ void main() {
         param: 2,
       );
 
-      expect(valueTargetLabel(l10n, names, rig, target), contains('#2'));
+      expect(valueTargetLabel(l10n, names, rig(), target), contains('#2'));
     });
 
     test('falls back for a plugin slot and an out-of-range param', () {
@@ -231,8 +237,8 @@ void main() {
         param: 99,
       );
 
-      expect(valueTargetLabel(l10n, names, rig, plugin), contains('#0'));
-      expect(valueTargetLabel(l10n, names, rig, past), contains('#99'));
+      expect(valueTargetLabel(l10n, names, rig(), plugin), contains('#0'));
+      expect(valueTargetLabel(l10n, names, rig(), past), contains('#99'));
     });
 
     test('a lane-less Loop address names no parameter, like the resolver', () {
@@ -244,7 +250,7 @@ void main() {
         param: 0,
       );
 
-      expect(valueTargetLabel(l10n, names, rig, laneless), contains('#0'));
+      expect(valueTargetLabel(l10n, names, rig(), laneless), contains('#0'));
     });
   });
 
@@ -269,7 +275,7 @@ void main() {
       expect(
         fxSlotName(
           l10n,
-          rig,
+          rig(),
           const FxSlotTarget(address: address, slotId: 'lofi-1'),
         ),
         'Distortion',
@@ -277,7 +283,7 @@ void main() {
       expect(
         fxSlotName(
           l10n,
-          rig,
+          rig(),
           const FxSlotTarget(address: address, slotId: 't-1'),
         ),
         l10n.effectTypeLabel(TrackEffectType.drive),
@@ -286,7 +292,7 @@ void main() {
       expect(
         fxSlotName(
           l10n,
-          rig,
+          rig(),
           const FxSlotTarget(address: address, slotId: 'plug-1'),
         ),
         'p',

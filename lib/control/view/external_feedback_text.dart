@@ -1,7 +1,7 @@
 import 'package:segno/control/binding/binding_labels.dart';
 import 'package:segno/control/binding/control_action.dart';
 import 'package:segno/control/binding/control_action_labels.dart';
-import 'package:segno/control/binding/control_availability.dart';
+import 'package:segno/control/binding/control_rig.dart';
 import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/control/binding/expression_catalogue.dart';
 import 'package:segno/control/binding/fx_binding_target.dart';
@@ -19,7 +19,7 @@ import 'package:segno/l10n/l10n.dart';
 externalFeedbackText(
   AppLocalizations l10n,
   List<String> trackNames,
-  ControlAvailability rig,
+  ControlRig rig,
   ExternalFeedback feedback,
 ) {
   if (feedback.targetCount > 1) {
@@ -108,7 +108,7 @@ String _actionText(
 String _powerName(
   AppLocalizations l10n,
   List<String> trackNames,
-  ControlAvailability rig,
+  ControlRig rig,
   FxBindingTarget target,
 ) => l10n.actionScoped(
   fxStageLabel(l10n, trackNames, target.address),
@@ -119,7 +119,7 @@ String _powerName(
 String _valueName(
   AppLocalizations l10n,
   List<String> trackNames,
-  ControlAvailability rig,
+  ControlRig rig,
   ControlValueTarget target,
 ) {
   final place = expressionTargetName(l10n, trackNames, rig, target).destination;

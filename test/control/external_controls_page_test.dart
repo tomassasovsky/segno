@@ -54,6 +54,7 @@ class _MockLooperRepository extends Mock implements LooperRepository;
 void main() {
   late _MockLooperRepository looper;
   late StreamController<LooperState> looperStates;
+  late StreamController<void> rigReplaced;
   late SettingsRepository settings;
   late ControlCubit control;
   late RecordSettings record;
@@ -85,6 +86,12 @@ void main() {
     when(() => looper.inputSetup).thenReturn(const InputSetup.empty());
     looperStates = StreamController<LooperState>.broadcast();
     when(() => looper.looperState).thenAnswer((_) => looperStates.stream);
+    when(() => looper.monitorChanges).thenAnswer((_) => const Stream.empty());
+    when(() => looper.monitorParamChanges)
+        .thenAnswer((_) => const Stream.empty());
+    rigReplaced = StreamController<void>.broadcast();
+    when(() => looper.rigReplaced).thenAnswer((_) => rigReplaced.stream);
+    when(() => looper.masterGain).thenReturn(1);
     when(() => looper.state).thenReturn(
       const LooperState(
         tracks: [Track(volume: 0.4), Track(channel: 1)],
@@ -180,6 +187,7 @@ void main() {
 
   tearDown(() async {
     await looperStates.close();
+    await rigReplaced.close();
   });
 
   Future<void> pump(
@@ -385,6 +393,9 @@ void main() {
     await pump(tester);
     await openPicker(tester);
     when(() => looper.trackEffects(0)).thenReturn(const []);
+    // The repository announces the edit, and the page reads it from there.
+    rigReplaced.add(null);
+    await tester.pump();
     await tap(tester, 'external_pick_${externalControlKey(drive)}');
     expect(find.byKey(const Key('external_condition_on')), findsNothing);
     expect(saved().activations, isEmpty);

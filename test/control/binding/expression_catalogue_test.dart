@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/control/binding/control_availability.dart';
+import 'package:segno/control/binding/control_rig.dart';
+import 'package:segno/control/binding/control_rig_reader.dart';
 import 'package:segno/control/binding/control_value_resolver.dart';
 import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/control/binding/expression_catalogue.dart';
@@ -27,7 +29,9 @@ void main() {
 
   late AppLocalizations l10n;
   late _MockLooperRepository looper;
-  late ControlAvailability rig;
+
+  /// The rig as ControlCubit reads it from [looper] now.
+  ControlRig rig() => readControlRig(looper);
   late Map<int, List<TrackEffect>> monitorChains;
   late Map<(int, int), List<TrackEffect>> laneChains;
   late Map<int, List<TrackEffect>> trackChains;
@@ -40,7 +44,8 @@ void main() {
 
   setUp(() {
     looper = _MockLooperRepository();
-    rig = ControlAvailability(looper: looper);
+    when(() => looper.mixSettingsSnapshot).thenReturn(MixSettingsSnapshot());
+    when(() => looper.masterGain).thenReturn(1);
     monitorChains = {};
     laneChains = {};
     trackChains = {};
@@ -87,20 +92,20 @@ void main() {
   });
 
   List<ExpressionDestination> build() =>
-      expressionDestinations(l10n, names, rig);
+      expressionDestinations(l10n, names, ControlAvailability(rig: rig()));
 
   group('naming a target', () {
     test('a track fader is named by the track, not by a chain', () {
       final name = expressionTargetName(
         l10n,
         names,
-        rig,
+        rig(),
         const TrackVolumeTarget(1),
       );
       expect(name.destination, 'bass');
       expect(name.control, 'Volume');
       expect(
-        expressionRowName(l10n, names, rig, const TrackVolumeTarget(1)),
+        expressionRowName(l10n, names, rig(), const TrackVolumeTarget(1)),
         'Volume',
         reason: 'a row under "bass" does not repeat the track',
       );
@@ -115,12 +120,12 @@ void main() {
         slotId: 't-1',
         param: 0,
       );
-      final name = expressionTargetName(l10n, names, rig, target);
+      final name = expressionTargetName(l10n, names, rig(), target);
       expect(name.destination, 'drums');
       expect(name.group, TrackEffectType.drive.label);
       expect(name.control, isNotEmpty);
       expect(
-        expressionRowName(l10n, names, rig, target),
+        expressionRowName(l10n, names, rig(), target),
         '${name.group} · ${name.control}',
       );
     });
@@ -133,7 +138,7 @@ void main() {
         slotId: 'vanished',
         param: 3,
       );
-      final name = expressionTargetName(l10n, names, rig, target);
+      final name = expressionTargetName(l10n, names, rig(), target);
       expect(name.destination, 'drums');
       expect(name.group, 'vanished');
       expect(name.control, '#3');
@@ -161,14 +166,14 @@ void main() {
       expect(stomp, isNotNull);
       expect(
         expressionTargetArt(
-          rig,
+          rig(),
           const FxParamTarget(address: address, slotId: 'd-1', param: 0),
         ),
         stomp,
       );
       expect(
         expressionTargetArt(
-          rig,
+          rig(),
           const FxSlotTarget(address: address, slotId: 'd-1'),
         ),
         stomp,
@@ -180,7 +185,7 @@ void main() {
         0: [pedal('d-1', 'Overdrive'), pedal('r-1', 'Reverb')],
       };
       expect(
-        expressionTargetArt(rig, const FxChainTarget(address)),
+        expressionTargetArt(rig(), const FxChainTarget(address)),
         const FxRackPicture('guitar'),
       );
     });
@@ -197,11 +202,11 @@ void main() {
           ),
         ],
       };
-      expect(expressionTargetArt(rig, const FxChainTarget(address)), isNull);
+      expect(expressionTargetArt(rig(), const FxChainTarget(address)), isNull);
       trackChains = {
         0: [pedal('d-1', 'Overdrive'), pedal('r-1', 'Reverb', on: null)],
       };
-      expect(expressionTargetArt(rig, const FxChainTarget(address)), isNull);
+      expect(expressionTargetArt(rig(), const FxChainTarget(address)), isNull);
     });
 
     test('a fader and a gone effect draw nothing; a module-less built-in '
@@ -209,17 +214,17 @@ void main() {
       trackChains = {
         0: [pedal('d-1', null)],
       };
-      expect(expressionTargetArt(rig, const TrackVolumeTarget(0)), isNull);
+      expect(expressionTargetArt(rig(), const TrackVolumeTarget(0)), isNull);
       expect(
         expressionTargetArt(
-          rig,
+          rig(),
           const FxSlotTarget(address: address, slotId: 'd-1'),
         ),
         fxEntryArt(trackChains[0]!.first, live: false),
       );
       expect(
         expressionTargetArt(
-          rig,
+          rig(),
           const FxSlotTarget(address: address, slotId: 'gone'),
         ),
         isNull,
@@ -233,7 +238,7 @@ void main() {
       final track = expressionDestinations(
         l10n,
         names,
-        rig,
+        ControlAvailability(rig: rig()),
         withActivations: true,
       ).firstWhere((d) => d.id == 'track:0');
       expect(track.activations.first.art, const FxRackPicture('guitar'));
@@ -258,7 +263,7 @@ void main() {
     List<ExpressionActivation> activations() => expressionDestinations(
       l10n,
       names,
-      rig,
+      ControlAvailability(rig: rig()),
       withActivations: true,
     ).firstWhere((d) => d.id == 'input:0').activations;
 
@@ -297,7 +302,7 @@ void main() {
       expect(rows.where((row) => row.target is FxChainTarget), isEmpty);
       // A whole-chain binding made before is still every effect.
       expect(
-        expressionActivationName(l10n, rig, const FxChainTarget(address)),
+        expressionActivationName(l10n, rig(), const FxChainTarget(address)),
         'Every effect',
       );
     });
@@ -307,22 +312,26 @@ void main() {
         0: [module('c', chords)],
       };
       const gone = FxRackTarget(address: address, rackId: 'r-1');
-      expect(expressionActivationName(l10n, rig, gone), 'Rack');
-      expect(expressionTargetArt(rig, gone), isNull);
+      expect(expressionActivationName(l10n, rig(), gone), 'Rack');
+      expect(expressionTargetArt(rig(), gone), isNull);
     });
   });
 
   group('the catalogue', () {
     test('Click is a separate Outputs destination even with no output bus', () {
       when(() => looper.state).thenAnswer((_) => const LooperState());
-      final absent = expressionDestinations(l10n, names, rig);
+      final absent = expressionDestinations(
+        l10n,
+        names,
+        ControlAvailability(rig: rig()),
+      );
       expect(absent.where((destination) => destination.id == 'click'), isEmpty);
 
       final present = expressionDestinations(
         l10n,
         names,
         ControlAvailability(
-          looper: looper,
+          rig: rig(),
           owned: const OwnedValueSnapshots(clickVolume: 0),
         ),
       );
@@ -346,7 +355,7 @@ void main() {
         captureLocked: true,
       );
       expect(
-        expressionDestinations(l10n, names, rig)
+        expressionDestinations(l10n, names, ControlAvailability(rig: rig()))
             .expand((place) => place.controls)
             .where((control) => control.target is ClickModeValueTarget),
         isEmpty,
@@ -355,7 +364,7 @@ void main() {
         l10n,
         names,
         ControlAvailability(
-          looper: looper,
+          rig: rig(),
           owned: const OwnedValueSnapshots(clickModeSnapshot: ready),
         ),
       );
@@ -364,14 +373,14 @@ void main() {
       expect(loop.controls.single.target, const ClickModeValueTarget());
       expect(loop.controls.single.disabledReason, isNull);
       expect(
-        expressionRowName(l10n, names, rig, const ClickModeValueTarget()),
+        expressionRowName(l10n, names, rig(), const ClickModeValueTarget()),
         l10n.loopTempoHearClick,
       );
       final lockedLoop = expressionDestinations(
         l10n,
         names,
         ControlAvailability(
-          looper: looper,
+          rig: rig(),
           owned: const OwnedValueSnapshots(clickModeSnapshot: locked),
         ),
       ).singleWhere((place) => place.id == 'loop:defaults');
@@ -392,7 +401,7 @@ void main() {
         captureLocked: true,
       );
       expect(
-        expressionDestinations(l10n, names, rig)
+        expressionDestinations(l10n, names, ControlAvailability(rig: rig()))
             .expand((place) => place.controls)
             .where((control) => control.target is CountInValueTarget),
         isEmpty,
@@ -401,7 +410,7 @@ void main() {
         l10n,
         names,
         ControlAvailability(
-          looper: looper,
+          rig: rig(),
           owned: OwnedValueSnapshots(recordStartSnapshot: off),
         ),
       ).singleWhere((place) => place.id == 'loop:defaults');
@@ -409,14 +418,14 @@ void main() {
       expect(ready.controls.single.target, const CountInValueTarget());
       expect(ready.controls.single.disabledReason, isNull);
       expect(
-        expressionRowName(l10n, names, rig, const CountInValueTarget()),
+        expressionRowName(l10n, names, rig(), const CountInValueTarget()),
         l10n.loopTempoCountIn,
       );
       final lockedRow = expressionDestinations(
         l10n,
         names,
         ControlAvailability(
-          looper: looper,
+          rig: rig(),
           owned: OwnedValueSnapshots(recordStartSnapshot: locked),
         ),
       ).singleWhere((place) => place.id == 'loop:defaults');
@@ -438,7 +447,7 @@ void main() {
           l10n,
           names,
           ControlAvailability(
-            looper: looper,
+            rig: rig(),
             owned: OwnedValueSnapshots(decaySnapshot: snapshot),
           ),
         );
@@ -464,7 +473,7 @@ void main() {
           expressionDestinations(
             l10n,
             names,
-            rig,
+            ControlAvailability(rig: rig()),
           ).where((d) => d.id == 'loop:defaults'),
           isEmpty,
         );
@@ -476,7 +485,7 @@ void main() {
         l10n,
         names,
         ControlAvailability(
-          looper: looper,
+          rig: rig(),
           owned: const OwnedValueSnapshots(
             fadeDurations: FadeDurations.defaults,
           ),
@@ -492,7 +501,7 @@ void main() {
         );
         expect(row.label, l10n.fadeDurationLabel);
         expect(
-          expressionRowName(l10n, names, rig, row.target),
+          expressionRowName(l10n, names, rig(), row.target),
           l10n.fadeDurationLabel,
         );
       }
@@ -500,7 +509,7 @@ void main() {
         expressionDestinations(
           l10n,
           names,
-          rig,
+          ControlAvailability(rig: rig()),
         ).expand((d) => d.controls).map((c) => c.target),
         isNot(contains(isA<FadeValueTarget>())),
       );
@@ -511,7 +520,7 @@ void main() {
         l10n,
         names,
         ControlAvailability(
-          looper: looper,
+          rig: rig(),
           owned: OwnedValueSnapshots(
             decaySnapshot: DecaySnapshot(
               defaultPercent: 75,
@@ -555,7 +564,7 @@ void main() {
         l10n,
         names,
         ControlAvailability(
-          looper: looper,
+          rig: rig(),
           owned: OwnedValueSnapshots(recordTimingSnapshot: ready),
         ),
       );
@@ -570,7 +579,12 @@ void main() {
       );
       expect(defaults.groups.single.label, l10n.loopTimingLabel);
       expect(
-        expressionRowName(l10n, names, rig, const DefaultRecordTimingTarget()),
+        expressionRowName(
+          l10n,
+          names,
+          rig(),
+          const DefaultRecordTimingTarget(),
+        ),
         l10n.loopTimingLabel,
       );
       expect(
@@ -590,7 +604,7 @@ void main() {
         l10n,
         names,
         ControlAvailability(
-          looper: looper,
+          rig: rig(),
           owned: OwnedValueSnapshots(
             recordTimingSnapshot: RecordTimingSnapshot(
               defaultTiming: RecordTiming.bar,

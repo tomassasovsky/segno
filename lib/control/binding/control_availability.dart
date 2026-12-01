@@ -1,7 +1,5 @@
-import 'package:looper_repository/looper_repository.dart';
-import 'package:segno/control/binding/control_value_resolver.dart';
+import 'package:segno/control/binding/control_rig.dart';
 import 'package:segno/control/binding/control_value_target.dart';
-import 'package:segno/control/binding/fx_binding_resolver.dart';
 import 'package:segno/control/binding/fx_binding_target.dart';
 import 'package:segno/control/binding/owned_value_control.dart';
 
@@ -14,39 +12,35 @@ enum ControlEditBlock {
   recordStartCapture,
 }
 
-/// Ephemeral read projection shared by MIDI, external controls and catalogues.
-/// Create it for each render or intent; it owns no saved or mutable state.
-///
-/// Its reads go to the live rig each time. The naming helpers take it in
-/// place of the looper, so a view names a target without the repository.
+/// What a control surface may point at: the live rig's facts and the owned
+/// families' read models, shared by MIDI, external controls and catalogues.
+/// Create it for each render or intent; it holds only data.
 class ControlAvailability {
-  const new({required this._looper, this.owned = const OwnedValueSnapshots()});
+  const new({
+    this.rig = const ControlRig(),
+    this.owned = const OwnedValueSnapshots(),
+  });
 
-  final LooperRepository _looper;
+  /// The rig's chains, targets and values, as `ControlCubit` last read them.
+  final ControlRig rig;
 
   /// The owned families' read models; a null field leaves that family out.
   final OwnedValueSnapshots owned;
 
-  List<ControlValueTarget> get targets =>
-      _looper.availableValueTargets(owned: owned);
-
-  /// Every binding target the live rig can offer, in signal order.
-  List<FxBindingTarget> availableBindingTargets() =>
-      _looper.availableBindingTargets();
-
-  /// The entries of the chain at [address], or `null` when the rig has no
-  /// such chain.
-  List<TrackEffect>? chainEntriesAt(FxAddress address) =>
-      _looper.chainEntriesAt(address);
-
-  /// The rack [rackId] in the chain at [address], or `null` when the chain or
-  /// the rack is gone.
-  FxChainGroup? rackGroupAt(FxAddress address, String rackId) =>
-      _looper.rackGroupAt(address, rackId);
+  /// Every value target on offer, in signal order: the effect parameters,
+  /// the Mixer controls, the owned values whose owners are ready, then the
+  /// master gain.
+  List<ControlValueTarget> get targets => [
+    ...rig.paramTargets,
+    ...rig.mixValues.keys,
+    ...ownedValueTargets.where(owned.resolves),
+    const MasterGainTarget(),
+  ];
 
   bool resolves(Object? target) => switch (target) {
-    ControlValueTarget() => _looper.valueTargetResolves(target, owned: owned),
-    FxBindingTarget() => _looper.bindingResolves(target),
+    OwnedValueTarget() => owned.resolves(target),
+    ControlValueTarget() => rig.valueResolves(target),
+    FxBindingTarget() => rig.bindingResolves(target),
     _ => false,
   };
 
@@ -73,6 +67,8 @@ class ControlAvailability {
   bool canAssign(Object target) =>
       resolves(target) && blockedBy(target) == null;
 
-  double? value(ControlValueTarget target) =>
-      _looper.readValueTarget(target, owned: owned);
+  double? value(ControlValueTarget target) => switch (target) {
+    OwnedValueTarget() => owned.read(target),
+    _ => rig.value(target),
+  };
 }

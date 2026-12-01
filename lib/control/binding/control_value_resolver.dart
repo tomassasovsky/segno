@@ -32,7 +32,23 @@ extension ControlValueResolver on LooperRepository {
   /// and have no setter at every stage, so v1 leaves them to the on-screen
   /// controls.
   List<ControlValueTarget> availableValueTargets({OwnedValueReadout? owned}) {
-    final targets = <ControlValueTarget>[];
+    final targets = <ControlValueTarget>[
+      ...availableFxParamTargets(),
+      ...availableMixValueTargets(),
+    ];
+    if (owned != null) {
+      targets.addAll(ownedValueTargets.where(owned.resolves));
+    }
+    // The master output always exists, so it is always offerable.
+    targets.add(const MasterGainTarget());
+    return targets;
+  }
+
+  /// The effect parameters alone, in the same signal order as the full
+  /// catalogue: each configured chain's built-in effects, one entry per
+  /// parameter.
+  List<FxParamTarget> availableFxParamTargets() {
+    final targets = <FxParamTarget>[];
     void add(FxAddress address, List<TrackEffect> entries) {
       for (final fx in entries) {
         final slotId = fx.slotId;
@@ -72,12 +88,6 @@ extension ControlValueResolver on LooperRepository {
     for (var bus = 0; bus < state.outputBusCount; bus++) {
       add(FxAddress(stage: FxStage.output, index: bus), outputEffects(bus));
     }
-    targets.addAll(availableMixValueTargets());
-    if (owned != null) {
-      targets.addAll(ownedValueTargets.where(owned.resolves));
-    }
-    // The master output always exists, so it is always offerable.
-    targets.add(const MasterGainTarget());
     return targets;
   }
 
@@ -169,19 +179,7 @@ extension ControlValueResolver on LooperRepository {
 
   double? _readMixValue(MixValueTarget target) {
     if (!valueTargetResolves(target)) return null;
-    final mix = mixSettingsSnapshot;
-    final value = switch (target) {
-      TrackVolumeTarget(:final channel) => mix.trackLevels[channel] ?? 1,
-      LaneVolumeTarget(:final channel, :final lane) =>
-        mix.laneLevels[(channel, lane)] ?? 1,
-      MonitorVolumeTarget(:final input) => mix.monitorLevels[input] ?? 1,
-      TrackPanTarget(:final channel) => mix.trackPans[channel] ?? 0,
-      InputPanTarget(:final input) => mix.inputSetup.panOf(input),
-      PairBalanceTarget(:final input) => mix.inputSetup.balanceOf(input),
-      OutputLevelTarget(:final bus) => mix.outputSetup.of(bus).level,
-      OutputBalanceTarget(:final bus) => mix.outputSetup.of(bus).balance,
-    };
-    return target.fromDomain(value);
+    return mixValueIn(mixSettingsSnapshot, target);
   }
 
   /// A binding's value for [target], a setting of the parameter's shown range
@@ -202,18 +200,42 @@ extension ControlValueResolver on LooperRepository {
 
   /// The CURRENT position and entry [target] names, or `null` when the chain,
   /// the slot, or the parameter index is gone (A9).
-  ({int index, BuiltInEffect effect})? _paramSlot(FxParamTarget target) {
-    final entries = chainEntriesAt(target.address);
-    if (entries == null) return null;
-    for (var i = 0; i < entries.length; i++) {
-      final fx = entries[i];
-      if (fx.slotId != target.slotId) continue;
-      if (fx is! BuiltInEffect) return null;
-      if (target.param < 0 || target.param >= fx.type.params.length) {
-        return null;
-      }
-      return (index: i, effect: fx);
+  ({int index, BuiltInEffect effect})? _paramSlot(FxParamTarget target) =>
+      fxParamSlotIn(chainEntriesAt(target.address), target);
+}
+
+/// The position and entry [target] names in the chain [entries], or `null`
+/// when the chain (null), the slot, or the parameter index is gone (A9).
+({int index, BuiltInEffect effect})? fxParamSlotIn(
+  List<TrackEffect>? entries,
+  FxParamTarget target,
+) {
+  if (entries == null) return null;
+  for (var i = 0; i < entries.length; i++) {
+    final fx = entries[i];
+    if (fx.slotId != target.slotId) continue;
+    if (fx is! BuiltInEffect) return null;
+    if (target.param < 0 || target.param >= fx.type.params.length) {
+      return null;
     }
-    return null;
+    return (index: i, effect: fx);
   }
+  return null;
+}
+
+/// The value the Mixer control [target] holds in [mix], normalized `0..1`
+/// as a mapping reads it. The caller has resolved [target].
+double mixValueIn(MixSettingsSnapshot mix, MixValueTarget target) {
+  final value = switch (target) {
+    TrackVolumeTarget(:final channel) => mix.trackLevels[channel] ?? 1,
+    LaneVolumeTarget(:final channel, :final lane) =>
+      mix.laneLevels[(channel, lane)] ?? 1,
+    MonitorVolumeTarget(:final input) => mix.monitorLevels[input] ?? 1,
+    TrackPanTarget(:final channel) => mix.trackPans[channel] ?? 0,
+    InputPanTarget(:final input) => mix.inputSetup.panOf(input),
+    PairBalanceTarget(:final input) => mix.inputSetup.balanceOf(input),
+    OutputLevelTarget(:final bus) => mix.outputSetup.of(bus).level,
+    OutputBalanceTarget(:final bus) => mix.outputSetup.of(bus).balance,
+  };
+  return target.fromDomain(value);
 }
