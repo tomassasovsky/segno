@@ -62,8 +62,11 @@ class SessionCubit({
   /// commands a control can be assigned. It is shared through the session
   /// repository rather than a `ControlCubit` dependency for the usual
   /// reason: a cubit never calls a cubit, and the binding model belongs to
-  /// the control layer. Its streams are synchronous, so the controls have
-  /// applied a load's bindings before this cubit says it loaded. With no
+  /// the control layer. A load's bindings and a release are direct calls
+  /// into the controls: they have applied a load's bindings before this
+  /// cubit says it loaded, and a throw there reaches this cubit, which rolls
+  /// back or fails the boot on it. The commands arrive as a synchronous
+  /// stream, each run on its own. With no
   /// bindings in force set there, a save has no session remap (the global
   /// set applies, A12).
   ///
