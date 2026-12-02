@@ -38,6 +38,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 | Issue | Thread | Stage | Gate | Branch |
 |-------|--------|-------|----------|--------|
+| SEG-121 | The Guitar, Drum and Dub delays match the Looper X (one delay, three racks' settings) | in-review | needs-merge | `feat/fx-delay-looperx-match` |
 | SEG-119 | Pin ivi-homescreen to upstream v3.1.0 (`090a134`) | in-review | needs-hardware | `chore/pin-ivi-homescreen-v310` |
 | SEG-61 | NVMe drive drops off the bus mid-recording: the Pi 5 cmdline turns off APST and PCIe ASPM on every link | in-review | needs-hardware | `claude/nvme-power-1795` |
 | SEG-62 | A finished export to a FAT stick is on the device: copies and the export end with a volume sync | in-review | needs-hardware | `claude/usb-export-durable-1797` |
@@ -64,6 +65,24 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-123 | The Pumper, Slicer and LPF match the Looper X: the engine's render scores -115.7, -116.0 and -112.6 dB against the pedal's captures | in-review | needs-merge | `feat/fx-rhythmic-looperx-match` |
 
 ---
+
+## December 2026 The Guitar, Drum and Dub delays match the Looper X (SEG-121)
+
+- The Mode delay (`LE_FX_MODE_DELAY`) is a new delay that matches the
+  Looper X's (`core/engine_fx_lx_delay.c`, tables in
+  `engine_fx_lx_delay_tables.inc`), in place of the one fitted to the
+  captures. Its twelve modes, the Drum Rack's delay and the Dub Rack's are
+  the one delay at each rack's settings (`le_lx_delay_rack`). The line is
+  1 s, as on the Looper X: a longer note value halves until it fits. It
+  runs in blocks of 32 frames; a setting or the tempo moves it at a
+  block's start.
+- Against the #891 captures: the Guitar Delay -114.3 dB mean over the 23
+  captures that start from silence, the Drum Delay -108.7 dB mean (-82 to
+  -139) and the Dub Delay -106.8 dB (-82 to -137). The one Guitar capture
+  that begins mid-oscillation scores -21.5 dB, since the render cannot
+  start from the ringing the capture began with. The fitted kernel scored
+  -24.0, -8.4 and -4.3 dB mean.
+- The Dub Rack's Reso defaults to 50 %, the Looper X's.
 
 ## November 2026 ivi-homescreen v3.1.0 (SEG-119)
 

@@ -347,14 +347,10 @@ static void le_render_fail(le_render_job* j, int32_t result) {
 
 /* ---- begin ---- */
 
-/* [c]'s entries in units of one stereo 1 s ring (fx_delay_frames x 2):
- * two for a Mode delay, whose mono line holds 4 s. */
+/* [c]'s entries in units of one stereo 1 s ring (fx_delay_frames x 2), the
+ * Mode delay's line included. */
 static int64_t le_render_ring_entries(const le_fx_frozen_chain* c) {
-  int64_t n = 0;
-  for (int32_t s = 0; s < c->count && s < LE_FX_MAX; ++s) {
-    n += c->type[s] == LE_FX_MODE_DELAY ? 2 : 1;
-  }
-  return n;
+  return c->count <= 0 ? 0 : c->count < LE_FX_MAX ? c->count : LE_FX_MAX;
 }
 
 /* The octaver-kind entries of chain [c], each holding a kernel's buffers

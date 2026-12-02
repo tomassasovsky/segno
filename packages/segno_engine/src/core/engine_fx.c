@@ -29,6 +29,7 @@
 #include "engine_fx_lx_vf.h" /* le_lx_vf (the Looper X's LPF) */
 #include "engine_prof.h" /* LE_PROF_OCT, measuring builds only (#1914) */
 #include "engine_fx_simd.h" /* le_f4, le_u4 (#1755) */
+#include "engine_fx_lx_delay.h" /* the Mode delay's class (SEG-121) */
 #include "engine_hot.h"      /* LE_AUDIO_HOT_AT (#1718) */
 #include "engine_internal.h" /* le_psola_detect_band prototype (below) */
 #include "fft.h" /* le_rfft_plan, le_rfft_fwd / le_rfft_inv, le_hann_init */
@@ -2325,7 +2326,6 @@ static int le_fx_ring_readable(const le_fx_state* fx, int slot, int c,
 /* The Mode delay's line (defined with its kernel). */
 static void le_mdly_reset(struct le_fx_line* line);
 static void le_mdly_clear(struct le_fx_line* line);
-static int32_t le_mdly_frames(const struct le_fx_line* line);
 /* The Amp+Cab's instance (defined with its kernel). */
 static void le_amp_reset(struct le_fx_amp* a);
 
@@ -3381,334 +3381,67 @@ static void fx_slicer_process(le_fx_state* fx, int slot, int sr, int cap,
   }
 }
 
-
-/* ---- Mode delay (LE_FX_MODE_DELAY, #887 part 10) ----
+/* ---- Mode delay (LE_FX_MODE_DELAY, SEG-121) ----
  *
- * The Looper X's delay, fit to the #891 captures (s4/4, 10-15 at 1/8D,
- * Feedback 50 %, Mix 30 %; gC passes at Feedback 0 %; s3/8 at 2/4, 29 %,
- * 9 %), measured on the deconvolved sweep:
- * - the time is the note value at the song tempo (1/8D at 120 BPM is
- *   375 ms); the line holds 4 s, so a longer time holds at 4 s (#1372
- *   Architecture 7), and a new time crossfades from the old over 20 ms;
- * - the dry stays whole and the wet is (2 Mix)^2 (0.36 at 30 %, 0.0324 at
- *   9 %: both within 0.2 dB); above 50 % the wet holds at 1 and the dry
- *   falls as 1 - (2 Mix - 1)^2, the Dub Rack's measured law (assumed here:
- *   no capture above 30 %);
- * - each repeat is Feedback of the one before (-6.0 dB at 50 %);
- * - the input is summed to mono (the captures fed both sides alike);
- * - the voicings, on every echo and again in the loop (rms fit error
- *   0.02-0.27 dB to 8 kHz): DIGI flat; DAMPED a one-pole at 13.2 kHz;
- *   RESO LO a +6.1 dB peak at 981 Hz (Q 0.80) and RESO HI +6.1 dB at
- *   2425 Hz (Q 0.85), whose loops also lose 4.9 and 4.8 dB; every echo
- *   passes a 32 Hz high-pass and a 10.9 kHz one-pole, the loop a 14.8 kHz
- *   one-pole;
- * - the timings: the plain modes put the echo on both sides; L/R the right
- *   one half the time early (0.881) with the left on time at
- *   0.219 + 0.666 Feedback, each with 0.126 / 0.143 of the other side's;
- *   GRV the right at 251/300 of the time (0.881) and the left on time at
- *   0.753 + 0.129 Feedback, each carrying 0.143 of the other side's
- *   (s17grv: the early tap 15060 frames of 18000 at 1/8D, 20080 of 24000
- *   at 1/4, 10040 at 1/8; RES HI GRV within 0.1 dB at Feedback 0, 29 and
- *   50 %). The timings were measured on DIGI and RES HI, and are the same
- *   on both; the DAMPED and RESO LO ones, composed from them, match their
- *   own captures (s6v 9-16) within 0.3 dB through the fourth repeat.
- * Two limits, fit to DIGI passes (s6v 17-18, with s4/4): the echo
- * saturates from 0.55 toward 0.60 (at Feedback 0 % a 0 dBFS tone's echo
- * comes back 3.1 dB down on the capture and 2.95 dB here, a -3 dBFS one
- * 0.2 dB and 0.7 dB down), and what feeds back from 0.20 toward 0.40,
- * which holds DIGI at 100 % Feedback to the Looper X's level under a sweep
- * (within 0.4 dB a second over 9 s, but for the second the sweep ends in).
- * Its loop alone loses nothing per repeat; above the knee the limit
- * always gives back less than it takes, so a hot loop decays toward the
- * knee, and past the 9 s the capture covers that is unmeasured. The
- * echo's limit sits after the voicing and before the L/R and GRV side
- * gains (s7dly: RESO LO's echo saturates from -6 dBFS in, 3 dB earlier
- * than DIGI's, and DIGI L/R's left echo, at 0.219, saturates at 0 dBFS as
- * if at full level; the kernel within 0.5 dB on every ladder step). A
- * 5 Hz DC blocker sits in the loop. Its tempo is the live song's, which a print would not keep,
- * so a lane holding one is never printed. */
+ * The delay that matches the Looper X's (engine_fx_lx_delay.c, against the
+ * #891 captures). Positions 0-11 of its mode are the twelve Del Modes of
+ * the seven racks, 12 the Drum Rack's delay and 13 the Dub Rack's: the one
+ * delay at each rack's settings (le_lx_delay_rack). It runs in blocks of
+ * LE_LX_DELAY_BLOCK frames, which the slot
+ * counts from its reset; a setting or the tempo moves it at a block's start.
+ * Its time is the note value at the live song's tempo, which a print would
+ * not keep, so a lane holding one is never printed. */
 
-static const double LE_MDLY_QUARTERS[20] = {
-    0.125, 1.0 / 6.0, 0.1875, 0.25, 1.0 / 3.0, 0.375, 0.5, 2.0 / 3.0, 0.75, 1.0,
-    4.0 / 3.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 5.0, 6.0, 8.0};
-#define LE_MDLY_XFADE_S 0.020 /* a new time crossfades over 20 ms */
-#define LE_MDLY_GLIDE_S 0.010 /* feedback and mix glide over 10 ms */
-#define LE_MDLY_HP_HZ 32.1
-#define LE_MDLY_OUT_LP_HZ 10917.0
-#define LE_MDLY_LOOP_LP_HZ 14832.0
-#define LE_MDLY_DAMP_HZ 13203.0
-#define LE_MDLY_GRV (251.0 / 300.0) /* GRV's early tap (s17grv) */
-#define LE_MDLY_DC_HZ 5.0  /* the loop's DC blocker */
-#define LE_MDLY_ECHO_KNEE 0.55f /* the voiced echo's limit: knee, ceiling */
-#define LE_MDLY_ECHO_CEIL 0.60f
-#define LE_MDLY_FB_KNEE 0.20f /* what feeds back: knee, ceiling */
-#define LE_MDLY_FB_CEIL 0.40f
-#define LE_MDLY_LINE_S 4 /* the line holds 4 s (#1372 Architecture 7) */
-
-/* A voicing: a peak (gain dB 0 for none) or a damping one-pole, and the
- * loop's own loss. */
-static const struct {
-  double peak_hz, peak_db, peak_q, damp_hz, loop_db;
-} LE_MDLY_VOICE[4] = {
-    {0.0, 0.0, 1.0, 0.0, 0.0},             /* DIGI */
-    {0.0, 0.0, 1.0, LE_MDLY_DAMP_HZ, 0.0}, /* DAMPED */
-    {981.0, 6.12, 0.801, 0.0, -4.92},      /* RESO LO */
-    {2425.0, 6.08, 0.853, 0.0, -4.81},     /* RESO HI */
-};
-
-/* A one-pole high-pass, bilinear: y = b0 (x - x1) - a1 y1. */
-typedef struct le_mdly_pole {
-  float b0, a1, x1, y1;
-} le_mdly_pole;
-
-static void le_mdly_pole_set(le_mdly_pole* f, double hz, int sr, int high) {
-  const double k = le_prewarp(hz, sr);
-  f->b0 = (float)(high ? 1.0 / (1.0 + k) : k / (1.0 + k));
-  f->a1 = (float)((k - 1.0) / (k + 1.0));
-}
-
-static inline float le_mdly_pole_hp(le_mdly_pole* f, float x) {
-  const float y = f->b0 * (x - f->x1) - f->a1 * f->y1;
-  f->x1 = x;
-  f->y1 = y;
-  return y;
-}
-
-/* [x] past [knee] bends toward [ceil] (tanh), the sign kept. */
-static inline float le_mdly_limit(float x, float knee, float ceil) {
-  const float ab = fabsf(x);
-  if (ab <= knee) return x;
-  return copysignf(knee + (ceil - knee) * tanhf((ab - knee) / (ceil - knee)),
-                   x);
-}
-
-/* A biquad, transposed direct form II. */
-typedef struct le_mdly_bq {
-  float b0, b1, b2, a1, a2, z1[LE_RS_PH], z2[LE_RS_PH]; /* per phase (le_rs_phases) */
-} le_mdly_bq;
-
-static inline float le_mdly_bq_run(le_mdly_bq* f, float x, int ph) {
-  const float y = f->b0 * x + f->z1[ph];
-  f->z1[ph] = f->b1 * x - f->a1 * y + f->z2[ph];
-  f->z2[ph] = f->b2 * x - f->a2 * y;
-  return y;
-}
-
-/* The voicing [v] as a biquad at [sr]: an RBJ peak, a one-pole low-pass, or
- * the identity. */
-static void le_mdly_bq_rbj(le_mdly_bq* f, int kind, double hz, double q,
-                           double db, int sr);
-static void le_mdly_voice_set(le_mdly_bq* f, int v, int sr) {
-  if (LE_MDLY_VOICE[v].peak_db != 0.0) {
-    le_mdly_bq_rbj(f, 0, LE_MDLY_VOICE[v].peak_hz, LE_MDLY_VOICE[v].peak_q,
-                   LE_MDLY_VOICE[v].peak_db, sr);
-  } else if (LE_MDLY_VOICE[v].damp_hz > 0.0) {
-    le_mdly_bq_rbj(f, 3, LE_MDLY_VOICE[v].damp_hz, 0.707, 0.0, sr);
-  } else {
-    le_mdly_bq_rbj(f, 5, 0.0, 1.0, 0.0, sr);
-  }
-}
-
-/* A section at [rate] into [f]: an RBJ peak of [db] at [hz], Q [q] (kind
- * 0); a low-pass (1) or high-pass (2) at [hz], Q [q]; a bilinear one-pole
- * low-pass (3) or high-pass (4) at [hz]; or the identity (5), each with its
- * 48 kHz response (le_rate_design). The state is kept. */
-static void le_rate_design(int kind, double hz, double db, double q, int sr,
-                           double c[5]);
-/* le_rate_design's kinds past le_eq_design's: the bilinear one-poles, as
- * biquads. */
-enum { LE_RS_LP1 = LE_EQ_HIGHCUT + 1, LE_RS_HP1 };
-static void le_mdly_bq_rbj(le_mdly_bq* f, int kind, double hz, double q,
-                           double db, int sr) {
-  static const int as_rate[5] = {LE_EQ_LOMID, LE_EQ_HIGHCUT, LE_EQ_LOWCUT,
-                                 LE_RS_LP1, LE_RS_HP1};
-  double c[5] = {1.0, 0.0, 0.0, 0.0, 0.0};
-  if (kind >= 0 && kind < 5) le_rate_design(as_rate[kind], hz, db, q, sr, c);
-  f->b0 = (float)c[0]; f->b1 = (float)c[1]; f->b2 = (float)c[2];
-  f->a1 = (float)c[3]; f->a2 = (float)c[4];
-}
-
-/* The Drum Rack's delay (#891 s6rev 22-27, #1473): a one-pole low-pass at
- * 3.3 kHz and a bell of +2.25 dB, Q 1, at Del Freq on every echo and again
- * in the loop, which loses 1.83 dB more; the echoes alone also pass a
- * one-pole high-pass at 19 Hz, at 0.964. Fit within 0.6 dB rms, 40 Hz to
- * 12 kHz, at Freq 0, 25, 50, 75 and 100 %; the bell's centre runs
- * 98 Hz to 10.6 kHz there, within 6 % of the control's 100 Hz to 10 kHz,
- * which the kernel uses. */
-#define LE_MDLY_DRUM_LP_HZ 3307.0
-#define LE_MDLY_DRUM_BELL_DB 2.25
-#define LE_MDLY_DRUM_BELL_Q 1.0
-#define LE_MDLY_DRUM_HP_HZ 19.4
-#define LE_MDLY_DRUM_LEVEL 0.964f
-#define LE_MDLY_DRUM_LOOP_DB (-1.83)
-
-/* The Dub Rack's delay (#891 s6rev 28-37, #1473): a low-pass that Damp
- * sets (a table: its corner and Q at 0, 35 and 100 %) and a peak of
- * 11.0 dB x Reso^2.72 at Res-Freq (6.0 dB at the default 80 %), Q
- * 0.69 + 0.05 Reso, on every echo and
- * again in the loop, which loses 4.45 dB more; the echoes alone also pass
- * a 14 Hz high-pass (Q 0.2). Fit within 0.6 dB rms (0.9 at Damp 100 %),
- * 40 Hz to 12 kHz. L/R Ratio puts the right echo at 1 - Ratio / 2 of the
- * time, each side with 0.143 of the other's, at side gains measured at
- * Ratio 0, 50 and 100 % (Feedback 50 % only: the Mode delay's L/R left
- * gain moves with Feedback, the Dub's was not captured at others).
- *
- * The damping table is fitted at 48 kHz, and its default's corner sits at
- * the 0.45-of-the-rate clamp: the section is mostly the bilinear warp. At
- * other rates le_rate_design gives it that 48 kHz response, as it does
- * every section here. */
-#define LE_MDLY_DUB_PEAK_DB 11.02
-#define LE_MDLY_DUB_PEAK_POW 2.72 /* 6.0 dB at Reso 80 %, 11.0 at 100 % */
-#define LE_MDLY_DUB_PEAK_Q0 0.69
-#define LE_MDLY_DUB_PEAK_Q1 0.05
-#define LE_MDLY_DUB_HP_HZ 14.06
-#define LE_MDLY_DUB_HP_Q 0.20
-#define LE_MDLY_DUB_LOOP_DB (-4.45)
-#define LE_MDLY_DUB_CROSS 0.143f
-static const double LE_MDLY_DUB_DAMP[3][3] = {
-    {0.0, 11866.0, 1.015}, {0.35, 21600.0, 0.141}, {1.0, 10788.0, 0.100}};
-static const float LE_MDLY_DUB_SIDES[3][3] = {
-    {0.0f, 0.751f, 0.750f}, {0.5f, 0.659f, 0.754f}, {1.0f, 0.533f, 0.852f}};
-
-/* The Drum's or Dub's voicing [v] (4, 5) at the settings [s] (freq, damp,
- * ratio, reso, res-freq) into [line] at [sr]; [fresh] also sets the
- * sections no setting moves. */
-static void le_mdly_own_voice_set(struct le_fx_line* line, int v,
-                                  const float* s, int sr, int fresh);
-static float le_fx_smooth_k(int sr);
-static inline void le_fx_step_toward(float* cur, float tgt, float k);
-
-/* A slot's Mode delay: its runtime, then its mono line. */
+/* A slot's Mode delay: the delay, the settings and tempo it last took, then
+ * its ring (2 x frames floats, a second at the rate it was made for). */
 typedef struct le_fx_line {
-  int32_t cap;  /* the line's frames */
-  int32_t pos;  /* where the next frame is written */
-  int32_t fill; /* frames written since it was cleared (nothing older is read) */
-  int32_t primed;
-  int32_t sr, mode;     /* what the filters are set for */
-  int32_t tap, tap_old; /* the time, frames, and the one fading out */
-  int32_t xf;           /* frames of that crossfade left */
-  float fb, mix;        /* gliding */
-  le_mdly_bq voice[2];  /* on the on-time tap and the early one */
-  le_mdly_bq voice2[2]; /* the Drum's and Dub's second section (else 1) */
-  le_mdly_bq out_hp[2]; /* the Drum's and Dub's high-pass, echoes only */
-  float out_g;          /* the Drum's level on its echoes (else 1) */
-  float cur[5];   /* freq, damp, ratio, reso, res-freq: gliding, set for */
-  float k;        /* le_fx_smooth_k at [sr] */
-  int32_t tick;   /* frames to the next glide step */
-  int32_t ramp;   /* frames of the voicing's coefficient ramp left */
-  float ramp_d[4][5]; /* per frame: voice[0], voice[1], voice2[0], voice2[1] */
-  le_mdly_bq ramp_to[4]; /* where it lands */
-  int32_t etap, etap_old; /* the early tap, frames, and the one fading out */
-  le_mdly_pole hp[2], dc;
-  le_mdly_bq lp_out[2], lp_loop; /* one-poles, as biquads (le_rate_design) */
-  int32_t timing; /* the last frame's: plain, L/R or GRV */
-  int32_t ph, nph; /* the sections' phase this frame (le_rs_phases) */
-  float loop_g;
-  /* What the rate and the tempo give, kept until they change: the glide's
-   * step, the crossfade's frames, and the time in frames for note value
-   * want_div at want_qpf quarters a frame (0: none yet). */
-  float glide;
-  int32_t xf_n;
-  float want_qpf;
-  int32_t want_div, want_frames;
+  int32_t frames; /* the ring's */
+  int32_t sr;     /* the rate the class was prepared at, 0 for none yet */
+  int32_t at;     /* frames into the block */
+  double spb;     /* samples a beat */
+  float q[LE_LX_DLY_PARAMS];
+  le_lx_delay d;
   float ring[];
 } le_fx_line;
 
-/* Resets [line]'s runtime, keeping its ring (fill 0: nothing is read) and
- * its length, which is never rewritten. */
+/* The class starts again at the slot's next frame: nothing it held, and
+ * nothing in the ring, is heard again (no zeroing of the ring here). A clear
+ * is the same. */
 static void le_mdly_reset(le_fx_line* line) {
-  memset(&line->pos, 0, offsetof(le_fx_line, ring) - offsetof(le_fx_line, pos));
-  line->mode = -1;
+  line->sr = 0;
+  line->at = 0;
 }
 
-static float le_mdly_clamp01(float v) {
-  return v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
-}
+static void le_mdly_clear(le_fx_line* line) { le_mdly_reset(line); }
 
-/* Section [f]'s coefficients onto [to], whose state stays its own. */
-static void le_mdly_bq_copy(le_mdly_bq* to, const le_mdly_bq* f) {
-  to->b0 = f->b0;
-  to->b1 = f->b1;
-  to->b2 = f->b2;
-  to->a1 = f->a1;
-  to->a2 = f->a2;
-}
+static float le_fx_clamp01(float v);
 
-/* Both sides run the same sections: each is designed once, on the left,
- * and copied to the right. */
-static void le_mdly_own_voice_set(le_fx_line* line, int v, const float* s,
-                                  int sr, int fresh) {
-  if (v == 4) { /* Drum */
-    const double hz = 100.0 * pow(100.0, (double)le_mdly_clamp01(s[0]));
-    if (fresh) {
-      le_mdly_bq_rbj(&line->voice[0], 3, LE_MDLY_DRUM_LP_HZ, 0.707, 0.0, sr);
-      le_mdly_bq_rbj(&line->out_hp[0], 4, LE_MDLY_DRUM_HP_HZ, 0.707, 0.0, sr);
-      le_mdly_bq_copy(&line->voice[1], &line->voice[0]);
-      le_mdly_bq_copy(&line->out_hp[1], &line->out_hp[0]);
-    }
-    le_mdly_bq_rbj(&line->voice2[0], 0, hz, LE_MDLY_DRUM_BELL_Q,
-                   LE_MDLY_DRUM_BELL_DB, sr);
-    le_mdly_bq_copy(&line->voice2[1], &line->voice2[0]);
-    line->out_g = LE_MDLY_DRUM_LEVEL;
-    line->loop_g = (float)pow(10.0, LE_MDLY_DRUM_LOOP_DB / 20.0);
-    return;
-  }
-  /* Dub: the damping table, its corner and Q between points in octaves. */
-  const double d = (double)le_mdly_clamp01(s[1]);
-  const int i = d <= LE_MDLY_DUB_DAMP[1][0] ? 0 : 1;
-  const double t = (d - LE_MDLY_DUB_DAMP[i][0]) /
-                   (LE_MDLY_DUB_DAMP[i + 1][0] - LE_MDLY_DUB_DAMP[i][0]);
-  const double lp_hz = LE_MDLY_DUB_DAMP[i][1] *
-                       pow(LE_MDLY_DUB_DAMP[i + 1][1] / LE_MDLY_DUB_DAMP[i][1], t);
-  const double lp_q = LE_MDLY_DUB_DAMP[i][2] *
-                      pow(LE_MDLY_DUB_DAMP[i + 1][2] / LE_MDLY_DUB_DAMP[i][2], t);
-  const double reso = (double)le_mdly_clamp01(s[3]);
-  const double rf = 100.0 * pow(100.0, (double)le_mdly_clamp01(s[4]));
-  le_mdly_bq_rbj(&line->voice[0], 1, lp_hz, lp_q, 0.0, sr);
-  le_mdly_bq_rbj(&line->voice2[0], 0, rf,
-                 LE_MDLY_DUB_PEAK_Q0 + LE_MDLY_DUB_PEAK_Q1 * reso,
-                 LE_MDLY_DUB_PEAK_DB * pow(reso, LE_MDLY_DUB_PEAK_POW), sr);
-  le_mdly_bq_copy(&line->voice[1], &line->voice[0]);
-  le_mdly_bq_copy(&line->voice2[1], &line->voice2[0]);
-  if (fresh) {
-    le_mdly_bq_rbj(&line->out_hp[0], 2, LE_MDLY_DUB_HP_HZ, LE_MDLY_DUB_HP_Q,
-                   0.0, sr);
-    le_mdly_bq_copy(&line->out_hp[1], &line->out_hp[0]);
-  }
-  line->out_g = 1.0f;
-  line->loop_g = (float)pow(10.0, LE_MDLY_DUB_LOOP_DB / 20.0);
+/* The samples a beat at [qpf] quarters a frame (or 120 BPM at [rate] without
+ * one). The Looper X has them from its tempo in double; the engine's float
+ * qpf brings back a whole number only to within its precision (1 / qpf at
+ * 90 BPM is 31999.998), and the time made from them is truncated, so a
+ * reading that close to a whole number is that number. */
+static double le_mdly_spb(float qpf, int32_t rate) {
+  if (!(qpf > 0.0f) || !isfinite(qpf)) return 0.5 * (double)rate;
+  const double spb = 1.0 / (double)qpf;
+  const double whole = floor(spb + 0.5);
+  return fabs(spb - whole) < spb * 2.5e-7 ? whole : spb;
 }
 
 static int32_t fx_mode_delay_prepare(le_fx_state* fx, int slot, int cap) {
   if (atomic_load_explicit(&fx->line[slot], memory_order_relaxed) != NULL) {
     return LE_OK;
   }
-  /* LE_MDLY_LINE_S seconds ([cap] is the chain's one-second ring), and a
-   * little. */
-  const int32_t frames = LE_MDLY_LINE_S * (cap > 0 ? cap : 48000) + 4;
+  /* [cap] is the chain's one-second ring, the Looper X's line. */
+  const int32_t frames = cap > 0 ? cap : 48000;
   le_fx_line* line = (le_fx_line*)le_rt_alloc_prefaulted(
-      sizeof(le_fx_line) + (size_t)frames * sizeof(float));
+      sizeof(le_fx_line) + 2u * (size_t)frames * sizeof(float));
   if (line == NULL) return LE_ERR_INVALID;
-  line->cap = frames;
+  line->frames = frames;
   le_mdly_reset(line);
   /* Published whole: an audio-thread reset of the slot may see it. */
   atomic_store_explicit(&fx->line[slot], line, memory_order_release);
   return LE_OK;
-}
-
-/* A clear is a reset of the line: the ring's old frames are never read
- * again, and nothing the filters hold feeds back into it. */
-static void le_mdly_clear(le_fx_line* line) { le_mdly_reset(line); }
-
-static int32_t le_mdly_frames(const le_fx_line* line) { return line->cap; }
-
-/* The line [back] frames behind the next write, or silence past what it
- * has been written since it was cleared. */
-static inline float le_mdly_read(const le_fx_line* line, int back) {
-  if (back < 1 || back > line->fill) return 0.0f;
-  int at = line->pos - back;
-  if (at < 0) at += line->cap;
-  return line->ring[at];
 }
 
 static void fx_mode_delay_process(le_fx_state* fx, int slot, int sr, int cap,
@@ -3717,232 +3450,41 @@ static void fx_mode_delay_process(le_fx_state* fx, int slot, int sr, int cap,
   le_fx_line* line =
       atomic_load_explicit(&fx->line[slot], memory_order_acquire);
   if (line == NULL) return;
-  const int32_t rate = sr > 0 ? sr : 48000;
-  int mode = (int)(p[3] * 13.0f + 0.5f);
-  mode = mode < 0 ? 0 : mode > 13 ? 13 : mode;
-  /* DIGI, DAMPED, RESO LO, RESO HI, then the Drum's and the Dub's own */
-  const int voice = mode < 12 ? mode / 3 : mode - 8;
-  /* plain, L/R, GRV, or the Dub's L/R Ratio */
-  const int timing = mode < 12 ? mode % 3 : mode == 13 ? 3 : 0;
-  const int own = voice >= 4;
-  /* The Drum's and Dub's settings glide (LE_FX_SMOOTH_S), their filters
-   * redesigned every LE_FX_UPDATE_FRAMES frames while they move; a new
-   * voicing or rate lands on them at once. */
-  const int fresh = line->sr != rate || line->mode != voice;
-  int moved = 0;
-  if (own && !fresh && --line->tick <= 0) {
-    line->tick = LE_FX_UPDATE_FRAMES;
-    for (int k = 0; k < 5; ++k) {
-      const float to = le_mdly_clamp01(p[4 + k]);
-      if (line->cur[k] != to) {
-        le_fx_step_toward(&line->cur[k], to, line->k);
-        moved = 1;
-      }
-    }
-  }
-  if (fresh || moved) {
-    if (fresh) line->ramp = 0; /* a new voicing or rate lands at once */
+  if (line->at == 0) {
+    const int32_t rate = sr > 0 ? sr : 48000;
+    float qpf;
+    int32_t num, den;
+    (void)le_fx_beat_now(fx, rate, &qpf, &num, &den);
+    const double spb = le_mdly_spb(qpf, rate);
+    const int mode = (int)(le_fx_clamp01(p[3]) * 13.0f + 0.5f);
+    float q[LE_LX_DLY_PARAMS];
+    le_lx_delay_rack(mode, p[0], p[1], p[2], p[4], p[5], p[6], p[7], p[8],
+                      q);
     if (line->sr != rate) {
-      line->k = le_fx_smooth_k(rate);
-      line->nph = le_rs_phases(rate);
-      line->ph = 0;
-      le_mdly_bq* sec[9] = {&line->voice[0],  &line->voice[1],  &line->voice2[0],
-                            &line->voice2[1], &line->out_hp[0], &line->out_hp[1],
-                            &line->lp_out[0], &line->lp_out[1], &line->lp_loop};
-      for (int i = 0; i < 9; ++i) {
-        memset(sec[i]->z1, 0, sizeof(sec[i]->z1));
-        memset(sec[i]->z2, 0, sizeof(sec[i]->z2));
-      }
-      line->glide = (float)(1.0 / (LE_MDLY_GLIDE_S * (double)rate));
-      line->xf_n = (int32_t)(LE_MDLY_XFADE_S * (double)rate);
-      le_mdly_bq_rbj(&line->lp_loop, 3, LE_MDLY_LOOP_LP_HZ, 0.707, 0.0, rate);
-      le_mdly_pole_set(&line->dc, LE_MDLY_DC_HZ, rate, 1);
-      for (int c = 0; c < 2; ++c) {
-        le_mdly_pole_set(&line->hp[c], LE_MDLY_HP_HZ, rate, 1);
-        le_mdly_bq_rbj(&line->lp_out[c], 3, LE_MDLY_OUT_LP_HZ, 0.707, 0.0, rate);
-      }
-    }
-    if (own) {
-      le_mdly_bq* swept[4] = {&line->voice[0], &line->voice[1],
-                              &line->voice2[0], &line->voice2[1]};
-      le_mdly_bq was[4];
-      for (int j = 0; j < 4; ++j) was[j] = *swept[j];
-      if (fresh) {
-        for (int k = 0; k < 5; ++k) line->cur[k] = le_mdly_clamp01(p[4 + k]);
-        line->tick = LE_FX_UPDATE_FRAMES;
-      }
-      le_mdly_own_voice_set(line, voice, line->cur, rate, fresh);
-      /* A glide step ramps the coefficients there over the frames to the
-       * next one, so the filters never jump. */
-      if (!fresh) {
-        line->ramp = LE_FX_UPDATE_FRAMES;
-        const float per = 1.0f / (float)LE_FX_UPDATE_FRAMES;
-        for (int j = 0; j < 4; ++j) {
-          const le_mdly_bq* to = swept[j];
-          le_mdly_bq* f = &was[j];
-          line->ramp_d[j][0] = (to->b0 - f->b0) * per;
-          line->ramp_d[j][1] = (to->b1 - f->b1) * per;
-          line->ramp_d[j][2] = (to->b2 - f->b2) * per;
-          line->ramp_d[j][3] = (to->a1 - f->a1) * per;
-          line->ramp_d[j][4] = (to->a2 - f->a2) * per;
-          line->ramp_to[j] = *to;
-          *swept[j] = *f;
+      le_lx_delay_prepare(&line->d, q, line->ring, line->frames, (float)rate,
+                          spb);
+      memcpy(line->q, q, sizeof line->q);
+      line->spb = spb;
+      line->sr = rate;
+    } else {
+      for (int k = 0; k < LE_LX_DLY_PARAMS; ++k) {
+        if (q[k] != line->q[k]) {
+          line->q[k] = q[k];
+          le_lx_delay_set(&line->d, k, q[k]);
         }
       }
-    } else {
-      for (int c = 0; c < 2; ++c) {
-        le_mdly_voice_set(&line->voice[c], voice, rate);
-        le_mdly_bq_rbj(&line->voice2[c], 5, 0.0, 1.0, 0.0, rate);
-        le_mdly_bq_rbj(&line->out_hp[c], 5, 0.0, 1.0, 0.0, rate);
-      }
-      line->out_g = 1.0f;
-      line->loop_g = (float)pow(10.0, LE_MDLY_VOICE[voice].loop_db / 20.0);
-    }
-    line->sr = rate;
-    line->mode = voice;
-  }
-  if (line->ramp > 0) {
-    le_mdly_bq* swept[4] = {&line->voice[0], &line->voice[1],
-                            &line->voice2[0], &line->voice2[1]};
-    for (int j = 0; j < 4; ++j) {
-      swept[j]->b0 += line->ramp_d[j][0];
-      swept[j]->b1 += line->ramp_d[j][1];
-      swept[j]->b2 += line->ramp_d[j][2];
-      swept[j]->a1 += line->ramp_d[j][3];
-      swept[j]->a2 += line->ramp_d[j][4];
-      if (line->ramp == 1) { /* land on the design itself */
-        swept[j]->b0 = line->ramp_to[j].b0;
-        swept[j]->b1 = line->ramp_to[j].b1;
-        swept[j]->b2 = line->ramp_to[j].b2;
-        swept[j]->a1 = line->ramp_to[j].a1;
-        swept[j]->a2 = line->ramp_to[j].a2;
+      if (spb != line->spb) {
+        line->spb = spb;
+        le_lx_delay_tempo(&line->d, spb);
       }
     }
-    --line->ramp;
+    le_lx_delay_begin(&line->d);
   }
-  const float fb_to = p[1] < 0.0f ? 0.0f : p[1] > 1.0f ? 1.0f : p[1];
-  const float mix_to = p[2] < 0.0f ? 0.0f : p[2] > 1.0f ? 1.0f : p[2];
-  int div = (int)(p[0] * 19.0f + 0.5f);
-  div = div < 0 ? 0 : div > 19 ? 19 : div;
-  float qpf;
-  int32_t num, den;
-  (void)le_fx_beat_now(fx, rate, &qpf, &num, &den);
-  int32_t want = line->tap;
-  if (qpf > 0.0f && isfinite(qpf)) {
-    if (qpf != line->want_qpf || div != line->want_div) {
-      const double frames = LE_MDLY_QUARTERS[div] / (double)qpf;
-      const double most = (double)(line->cap - 2);
-      line->want_frames =
-          (int32_t)(frames < 1.0 ? 1.0 : frames > most ? most : frames + 0.5);
-      line->want_qpf = qpf;
-      line->want_div = div;
-    }
-    want = line->want_frames;
+  le_lx_delay_frame(&line->d, l, r);
+  if (++line->at == LE_LX_DELAY_BLOCK) {
+    line->at = 0;
+    le_lx_delay_end(&line->d);
   }
-  if (!line->primed) {
-    line->primed = 1;
-    line->fb = fb_to;
-    line->mix = mix_to;
-    line->tap = want > 0 ? want : 1;
-  }
-  /* The early tap: L/R half the time, GRV 251/300 of it, the Dub's
-   * 1 - Ratio / 2. */
-  const double early = timing == 1   ? 0.5
-                       : timing == 2 ? LE_MDLY_GRV
-                                     : 1.0 - 0.5 * (double)le_mdly_clamp01(p[6]);
-  const int32_t want_e = (int32_t)(want * early + 0.5);
-  /* It starts clean, at its place, when it comes into use. */
-  if (timing != 0 && line->timing == 0) {
-    memset(line->voice[1].z1, 0, sizeof(line->voice[1].z1));
-    memset(line->voice[1].z2, 0, sizeof(line->voice[1].z2));
-    memset(line->voice2[1].z1, 0, sizeof(line->voice2[1].z1));
-    memset(line->voice2[1].z2, 0, sizeof(line->voice2[1].z2));
-    line->etap = line->etap_old = (int32_t)(line->tap * early + 0.5);
-  }
-  line->timing = timing;
-  const float glide = line->glide;
-  line->fb += (fb_to - line->fb) * glide;
-  line->mix += (mix_to - line->mix) * glide;
-  const int32_t xf_n = line->xf_n;
-  if (line->xf == 0 &&
-      (want != line->tap || (timing != 0 && want_e != line->etap))) {
-    line->tap_old = line->tap;
-    line->tap = want;
-    line->etap_old = line->etap;
-    line->etap = want_e;
-    line->xf = xf_n;
-  }
-
-  /* The taps, on time and early, crossfading from the old times to the
-   * new (a new Time, or a new Ratio). */
-  const float t_new = line->xf > 0 ? 1.0f - (float)line->xf / (float)xf_n : 1.0f;
-  const int ph = line->ph;
-  if (++line->ph >= line->nph) line->ph = 0;
-  float tp = le_mdly_read(line, line->tap);
-  float te = 0.0f;
-  if (timing != 0) te = le_mdly_read(line, line->etap);
-  if (line->xf > 0) {
-    tp = t_new * tp + (1.0f - t_new) * le_mdly_read(line, line->tap_old);
-    if (timing != 0) {
-      te = t_new * te + (1.0f - t_new) * le_mdly_read(line, line->etap_old);
-    }
-    --line->xf;
-  }
-  const float vp = le_mdly_limit(
-      le_mdly_bq_run(&line->voice2[0], le_mdly_bq_run(&line->voice[0], tp, ph), ph),
-      LE_MDLY_ECHO_KNEE, LE_MDLY_ECHO_CEIL);
-  const float ve =
-      timing != 0
-          ? le_mdly_limit(le_mdly_bq_run(&line->voice2[1],
-                                         le_mdly_bq_run(&line->voice[1], te, ph),
-                                         ph),
-                          LE_MDLY_ECHO_KNEE, LE_MDLY_ECHO_CEIL)
-          : 0.0f;
-
-  /* The loop: the on-time echo, voiced and limited, fed back at Feedback
-   * through a DC blocker far under the band (5 Hz: 0.04 dB at 50 Hz), and
-   * limited again; the input goes in as it is. */
-  const float back = le_mdly_limit(
-      line->fb * line->loop_g *
-          le_mdly_bq_run(&line->lp_loop, le_mdly_pole_hp(&line->dc, vp), ph),
-      LE_MDLY_FB_KNEE, LE_MDLY_FB_CEIL);
-  line->ring[line->pos] = 0.5f * (*l + *r) + back;
-  line->pos = line->pos + 1 >= line->cap ? 0 : line->pos + 1;
-  if (line->fill < line->cap) ++line->fill;
-
-  float wl, wr;
-  const float fb = line->fb;
-  if (timing == 0) {
-    wl = wr = vp;
-  } else if (timing == 1) { /* L/R */
-    const float gl = 0.219f + 0.666f * fb;
-    wl = gl * (vp + 0.143f * ve);
-    wr = 0.881f * ve + 0.126f * vp;
-  } else if (timing == 2) { /* GRV: each side carries 0.143 of the other */
-    wl = (0.753f + 0.129f * fb) * (vp + 0.143f * ve);
-    wr = 0.881f * (ve + 0.143f * vp);
-  } else { /* the Dub's L/R Ratio, its side gains gliding */
-    const float ra = line->cur[2];
-    const int i = ra <= 0.5f ? 0 : 1;
-    const float t = (ra - LE_MDLY_DUB_SIDES[i][0]) * 2.0f;
-    const float gl = LE_MDLY_DUB_SIDES[i][1] +
-                     t * (LE_MDLY_DUB_SIDES[i + 1][1] - LE_MDLY_DUB_SIDES[i][1]);
-    const float gr = LE_MDLY_DUB_SIDES[i][2] +
-                     t * (LE_MDLY_DUB_SIDES[i + 1][2] - LE_MDLY_DUB_SIDES[i][2]);
-    wl = gl * (vp + LE_MDLY_DUB_CROSS * ve);
-    wr = gr * (ve + LE_MDLY_DUB_CROSS * vp);
-  }
-  if (own) {
-    wl = line->out_g * le_mdly_bq_run(&line->out_hp[0], wl, ph);
-    wr = line->out_g * le_mdly_bq_run(&line->out_hp[1], wr, ph);
-  }
-  wl = le_mdly_bq_run(&line->lp_out[0], le_mdly_pole_hp(&line->hp[0], wl), ph);
-  wr = le_mdly_bq_run(&line->lp_out[1], le_mdly_pole_hp(&line->hp[1], wr), ph);
-  const float m = line->mix;
-  const float wet = m <= 0.5f ? 4.0f * m * m : 1.0f;
-  const float dry = m <= 0.5f ? 1.0f : 1.0f - (2.0f * m - 1.0f) * (2.0f * m - 1.0f);
-  *l = *l * dry + wl * wet;
-  *r = *r * dry + wr * wet;
 }
 
 /* Octaver's added latency, adapted to the vtable's (fx, slot) signature. */
@@ -4203,9 +3745,8 @@ static const le_fx_param_desc LE_FX_SLICER_PARAMS[] = {
      0},
     {"mix", LE_FX_UNIT_PERCENT, 0, 0.0f, 100.0f, LE_FX_CURVE_LINEAR, 1.0f, 0},
 };
-/* The Looper X's delay (#891): the time a note value (in
- * LE_MDLY_QUARTERS's order), feedback, mix and mode (LE_MDLY_VOICE's
- * voicings, each plain, L/R and GRV). */
+/* The Looper X's delay (SEG-121): the time a note value (in
+ * LE_LX_DLY_NOTE8's order), feedback, mix and mode (le_lx_delay_rack). */
 static const le_fx_param_desc LE_FX_MODE_DELAY_PARAMS[] = {
     {"delay_time", LE_FX_UNIT_CHOICE, 20, 0.0f, 1.0f, LE_FX_CURVE_LINEAR,
      8.0f / 19.0f, 0},
@@ -4217,14 +3758,15 @@ static const le_fx_param_desc LE_FX_MODE_DELAY_PARAMS[] = {
      * racks' twelve), then the Drum Rack's and the Dub Rack's own delays */
     {"delay_mode", LE_FX_UNIT_CHOICE, 14, 0.0f, 1.0f, LE_FX_CURVE_LINEAR, 0.0f,
      0},
-    /* the Drum Rack's Del Freq: its bell's centre */
+    /* the Drum Rack's Del Freq: its peak's centre */
     {"delay_freq", LE_FX_UNIT_HZ, 0, 100.0f, 10000.0f, LE_FX_CURVE_EXPONENTIAL,
      0.25f, 0},
-    /* the Dub Rack's Del Damp, Del L/R Ratio, Del Reso and Del Res-Freq */
+    /* the Dub Rack's Del Damp, Del L/R Ratio, Del Reso and Del Res-Freq, at
+     * the Looper X's defaults (Reso 50 %, Res-Freq 501 Hz) */
     {"damp", LE_FX_UNIT_PERCENT, 0, 0.0f, 100.0f, LE_FX_CURVE_LINEAR, 0.35f, 0},
     {"lr_ratio", LE_FX_UNIT_PERCENT, 0, 0.0f, 100.0f, LE_FX_CURVE_LINEAR, 0.0f,
      0},
-    {"reso", LE_FX_UNIT_PERCENT, 0, 0.0f, 100.0f, LE_FX_CURVE_LINEAR, 0.8f, 0},
+    {"reso", LE_FX_UNIT_PERCENT, 0, 0.0f, 100.0f, LE_FX_CURVE_LINEAR, 0.5f, 0},
     {"res_freq", LE_FX_UNIT_HZ, 0, 100.0f, 10000.0f, LE_FX_CURVE_EXPONENTIAL,
      0.35f, 0},
 };
@@ -4316,6 +3858,11 @@ static float le_fx_smooth_k(int sr) {
 static inline void le_fx_step_toward(float* cur, float tgt, float k) {
   const float d = tgt - *cur;
   *cur = k >= 1.0f || fabsf(d) < 1e-4f ? tgt : *cur + k * d;
+}
+
+/* [v] held to 0..1, NaN to 0. */
+static float le_fx_clamp01(float v) {
+  return !(v > 0.0f) ? 0.0f : v > 1.0f ? 1.0f : v;
 }
 
 /* What every Looper X kind's update starts with: whether it has anything to
@@ -4662,8 +4209,10 @@ static void le_eq_rate_correct(int shape, double hz, double db, double q,
  * exact, where a corrected biquad comes only within a dB or two of a
  * one-pole's 48 kHz response. At 48 kHz, and at other rates, it is the
  * plain design. */
+/* le_rate_design's kinds past le_eq_design's: the bilinear one-poles, as
+ * biquads. */
+enum { LE_RS_LP1 = LE_EQ_HIGHCUT + 1, LE_RS_HP1 };
 #include "engine_fx_rate.inc"
-
 
 static const le_eq_rate_table* le_rf_table(int kind, int sr) {
   if (sr == 44100) {
@@ -10065,8 +9614,8 @@ static int le_st_in(unsigned mask, int k) {
 static float le_st_want(le_octaver_state* o, float pf, const float* p) {
   const le_fx_param_desc* d = LE_FX_SMART_TUNE_PARAMS;
   const double ref = le_fx_desc_value(&d[3], p[3]);
-  const int root = (int)(le_mdly_clamp01(p[1]) * 11.0f + 0.5f);
-  const int type = (int)(le_mdly_clamp01(p[2]) * 13.0f + 0.5f);
+  const int root = (int)(le_fx_clamp01(p[1]) * 11.0f + 0.5f);
+  const int type = (int)(le_fx_clamp01(p[2]) * 13.0f + 0.5f);
   const unsigned mask = LE_ST_SCALES[type];
   /* Semitones above the root (A is 9 above C). */
   const double x =
@@ -11218,23 +10767,14 @@ static inline void fx_section_merge(le_fx_state* fx, const fx_section* sec,
   *xr = out[1];
 }
 
-/* The frames slot [s] of [ty] has to stay quiet before its tail is gone. A
- * quiet gap shorter than the whole delay memory says nothing about a pending
- * sparse echo, so this is a complete ring horizon (at least
- * LE_FX_DRAIN_QUIET_MS), with no arbitrary lifetime cutoff for audible
- * feedback tails; the Mode delay remembers its own line's length. */
-static int32_t le_fx_slot_quiet_frames(const le_fx_state* fx, int s,
-                                       int32_t ty, int sr, int cap) {
+/* The frames a slot has to stay quiet before its tail is gone. A quiet gap
+ * shorter than the whole delay memory says nothing about a pending sparse
+ * echo, so this is a complete ring horizon (at least LE_FX_DRAIN_QUIET_MS),
+ * with no arbitrary lifetime cutoff for audible feedback tails. The Mode
+ * delay's line is the one-second ring too. */
+static int32_t le_fx_slot_quiet_frames(int sr, int cap) {
   const int32_t minimum = sr > 0 ? (sr * LE_FX_DRAIN_QUIET_MS) / 1000 : 1;
-  int32_t quiet_n = cap > minimum ? cap : minimum;
-  const struct le_fx_line* line =
-      ty == LE_FX_MODE_DELAY
-          ? atomic_load_explicit(&fx->line[s], memory_order_acquire)
-          : NULL;
-  if (line != NULL && le_mdly_frames(line) > quiet_n) {
-    quiet_n = le_mdly_frames(line);
-  }
-  return quiet_n;
+  return cap > minimum ? cap : minimum;
 }
 
 int32_t le_fx_chain_quiet_frames(const le_fx_state* fx, int count,
@@ -11244,7 +10784,7 @@ int32_t le_fx_chain_quiet_frames(const le_fx_state* fx, int count,
   for (int s = 0; s < count; ++s) {
     if (types[s] == LE_FX_PLUGIN) return -1;
     if (le_fx_holds_tail(fx, s, types[s])) {
-      n += le_fx_slot_quiet_frames(fx, s, types[s], sr, cap);
+      n += le_fx_slot_quiet_frames(sr, cap);
     }
   }
   return n > INT32_MAX ? INT32_MAX : (int32_t)n;
@@ -11427,8 +10967,7 @@ LE_AUDIO_HOT_AT(4) void fx_apply_chain_with_gain(le_fx_state* fx, int sr, int ca
           } else {
             fx->enable_quiet[s] = 0;
           }
-          if (fx->enable_quiet[s] >= le_fx_slot_quiet_frames(fx, s, ty, sr,
-                                                             cap)) {
+          if (fx->enable_quiet[s] >= le_fx_slot_quiet_frames(sr, cap)) {
             LE_FX_DRAIN_STORE(fx, s, 0);
           }
         }
