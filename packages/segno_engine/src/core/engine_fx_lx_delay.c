@@ -41,8 +41,9 @@
 #define LE_LX_DLY_NOTES 19    /* the last note value's index */
 #define LE_LX_DLY_SNAP 9.99999997e-07f /* a glide lands below this step */
 
+/* [v] held to 0..1, NaN to 0. */
 static float le_lx_clamp01(float v) {
-  return v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
+  return !(v > 0.0f) ? 0.0f : v > 1.0f ? 1.0f : v;
 }
 
 void le_lx_delay_strip(int mode, float time, float feedback, float mix,
@@ -144,17 +145,19 @@ static void le_lx_levels(le_lx_delay* d) {
 
 /* FUN_002cdc40: the taps' offsets from Time, Sync, Ratio and the tempo. */
 static void le_lx_set_time(le_lx_delay* d) {
-  float t = d->p[LE_LX_DLY_TIME];
+  float t = le_lx_clamp01(d->p[LE_LX_DLY_TIME]);
   if (!d->sync) {
     t = d->sr * 0.000500000024f * (1.0f + 3999.0f * (t * t));
   } else {
     int i = (int)((double)((float)LE_LX_DLY_NOTES * t) + 0.5);
     if (i > LE_LX_DLY_NOTES) i = LE_LX_DLY_NOTES;
-    if (i < 0) i = 0;
     t = (float)d->spb * 0.5f * LE_LX_DLY_NOTE8[i];
-    if (d->wrap != 0) {
-      while (d->wrap < (int)t * 2) t = t * 0.5f;
-    }
+  }
+  /* Longer than the ring, it halves until it fits. The firmware does this
+   * for a synced time only; a free one (up to 4 s, which no strip uses)
+   * would read past its 1 s ring, so here it halves too. */
+  if (d->wrap != 0) {
+    while (d->wrap < (int)t * 2) t = t * 0.5f;
   }
   /* The ratio stretched around 0.5; between 0.495 and 0.505 it is 0.5. */
   const float v = d->p[LE_LX_DLY_RATIO];

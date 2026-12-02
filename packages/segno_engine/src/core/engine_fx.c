@@ -4165,9 +4165,9 @@ static inline void le_fx_step_toward(float* cur, float tgt, float k) {
   *cur = k >= 1.0f || fabsf(d) < 1e-4f ? tgt : *cur + k * d;
 }
 
-/* [v] held to 0..1. */
+/* [v] held to 0..1, NaN to 0. */
 static float le_fx_clamp01(float v) {
-  return v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
+  return !(v > 0.0f) ? 0.0f : v > 1.0f ? 1.0f : v;
 }
 
 /* What every Looper X kind's update starts with: whether it has anything to
