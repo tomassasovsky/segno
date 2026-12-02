@@ -361,6 +361,22 @@ static void test_operator_velocity_route(void) {
   }
 }
 
+/* A source drives a destination once: velocity's second connection to
+ * Volume, the destination its first already drives, changes nothing. */
+static void test_operator_route_once(void) {
+  printf("test_operator_route_once\n");
+  enum { N = 4800 };
+  static float l[N], r[N];
+  opr_reference(&g_opr);
+  opr_set(&g_opr, LE_OPERATOR_ROUTE, 20.0f); /* velocity, route 0: Volume */
+  opr_set(&g_opr, LE_OPERATOR_ROUTE + 1, -50.0f);
+  opr_set(&g_opr, LE_OPERATOR_ROUTE + 2, 20.0f); /* route 1: Volume again */
+  opr_set(&g_opr, LE_OPERATOR_ROUTE + 3, -100.0f);
+  CHECK(le_operator_note_on(&g_opr, 1, 60, 127, 0) == 0);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(fabsf(opr_peak(l + N / 2, N / 2) - 0.5f) < 0.01f);
+}
+
 /* A user wave of the second harmonic alone plays an octave up, and is
  * rebuilt when its harmonics change. */
 static void test_operator_user_wave(void) {
@@ -816,6 +832,7 @@ static void run_operator_tests(void) {
   test_operator_voices();
   test_operator_block_size_invariant();
   test_operator_velocity_route();
+  test_operator_route_once();
   test_operator_user_wave();
   test_operator_filter_and_shaper();
   test_operator_circuits_bounded();

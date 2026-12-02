@@ -1080,6 +1080,9 @@ static int32_t mod_inputs(const le_operator* d, const le_operator_voice* v, int3
     for (int32_t j = 0; j < 2; ++j) {
       const int32_t p = LE_OPERATOR_ROUTE + k * 4 + j * 2;
       if (vi(d, p) != dst) continue;
+      /* a source drives a destination once: its second connection to a
+       * destination its first already drives does nothing */
+      if (j == 1 && vi(d, LE_OPERATOR_ROUTE + k * 4) == dst) continue;
       val[n] = v->src[k];
       amt[n] = vf(d, p + 1) / 100.0f;
       bip[n++] = kSrcBipolar[k];
