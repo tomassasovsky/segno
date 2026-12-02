@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pedal_repository/pedal_repository.dart';
-import 'package:pedal_repository/src/uart_pedal_io.dart';
+import 'package:uart_client/uart_client.dart';
 
 void main() {
   group(UartPedalLink, () {
@@ -26,7 +26,10 @@ void main() {
 
     test('configures the UART and exchanges framed messages', () {
       fakeAsync((time) {
-        final link = UartPedalLink(io: io, log: logs.add);
+        final link = UartPedalLink(
+          port: UartPort(io: io),
+          log: logs.add,
+        );
         final messages = <PedalLinkMessage>[];
         link.inbound.listen(messages.add);
         const message = EncoderMessage(-2);
@@ -53,7 +56,10 @@ void main() {
     test('backs off an absent device to 30 seconds and logs absence once', () {
       fakeAsync((time) {
         io.present = false;
-        final link = UartPedalLink(io: io, log: logs.add);
+        final link = UartPedalLink(
+          port: UartPort(io: io),
+          log: logs.add,
+        );
         time.flushMicrotasks();
         expect(io.existsCalls, 1);
         for (final seconds in [2, 4, 8, 16, 30, 30]) {
@@ -83,7 +89,10 @@ void main() {
       test('cleans up and retries after $failure fails', () {
         fakeAsync((time) {
           io.failure = failure;
-          final link = UartPedalLink(io: io, log: logs.add);
+          final link = UartPedalLink(
+            port: UartPort(io: io),
+            log: logs.add,
+          );
           time.flushMicrotasks();
           expect(io.openDescriptors, isEmpty);
           expect(logs.last, contains('opening /dev/ttyAMA3 failed'));
@@ -99,7 +108,10 @@ void main() {
     test('times out configuration and retries without opening descriptors', () {
       fakeAsync((time) {
         io.configureGate = Completer<void>();
-        final link = UartPedalLink(io: io, log: logs.add);
+        final link = UartPedalLink(
+          port: UartPort(io: io),
+          log: logs.add,
+        );
         time.elapse(const Duration(seconds: 5));
         expect(logs.last, contains('TimeoutException'));
         expect(io.openDescriptors, isEmpty);
@@ -112,7 +124,10 @@ void main() {
 
     test('recovers from read errors and forgets an incomplete old frame', () {
       fakeAsync((time) {
-        final link = UartPedalLink(io: io, log: logs.add);
+        final link = UartPedalLink(
+          port: UartPort(io: io),
+          log: logs.add,
+        );
         final messages = <PedalLinkMessage>[];
         link.inbound.listen(messages.add);
         time.flushMicrotasks();
@@ -135,7 +150,10 @@ void main() {
 
     test('recovers when the reader exits without a read error', () {
       fakeAsync((time) {
-        final link = UartPedalLink(io: io, log: logs.add);
+        final link = UartPedalLink(
+          port: UartPort(io: io),
+          log: logs.add,
+        );
         time.flushMicrotasks();
         io.readers.single.exit();
         time.flushMicrotasks();
@@ -150,7 +168,7 @@ void main() {
     for (final throws in [false, true]) {
       test('recovers after a ${throws ? 'throwing' : 'short'} write', () {
         fakeAsync((time) {
-          final link = UartPedalLink(io: io);
+          final link = UartPedalLink(port: UartPort(io: io));
           time.flushMicrotasks();
           io
             ..shortWrite = !throws
@@ -175,7 +193,7 @@ void main() {
     test('resets retry delay after a successful connection', () {
       fakeAsync((time) {
         io.present = false;
-        final link = UartPedalLink(io: io);
+        final link = UartPedalLink(port: UartPort(io: io));
         time.elapse(const Duration(seconds: 6)); // Next attempt is in 8 s.
         io.present = true;
         time.elapse(const Duration(seconds: 8));
@@ -190,7 +208,10 @@ void main() {
 
     test('logs noisy-line edges without logging every corrupt frame', () {
       fakeAsync((time) {
-        final link = UartPedalLink(io: io, log: logs.add);
+        final link = UartPedalLink(
+          port: UartPort(io: io),
+          log: logs.add,
+        );
         time.flushMicrotasks();
         final valid = PedalLinkCodec.encode(const EncoderMessage(1));
         final corrupt = Uint8List.fromList(valid)..[valid.length - 1] ^= 1;
@@ -215,7 +236,7 @@ void main() {
         fakeAsync((time) {
           final gate = Completer<void>();
           io.configureGate = gate;
-          final link = UartPedalLink(io: io);
+          final link = UartPedalLink(port: UartPort(io: io));
           var disposed = false;
           unawaited(link.dispose().then((_) => disposed = true));
           time.flushMicrotasks();
@@ -235,7 +256,7 @@ void main() {
         fakeAsync((time) {
           final gate = Completer<void>();
           io.readerGate = gate;
-          final link = UartPedalLink(io: io);
+          final link = UartPedalLink(port: UartPort(io: io));
           time.flushMicrotasks();
           var disposed = false;
           unawaited(link.dispose().then((_) => disposed = true));
@@ -255,7 +276,7 @@ void main() {
       'overlapping failures and disposal share termination and never reopen',
       () {
         fakeAsync((time) {
-          final link = UartPedalLink(io: io);
+          final link = UartPedalLink(port: UartPort(io: io));
           time.flushMicrotasks();
           final reader = io.readers.single;
           final stop = Completer<void>();

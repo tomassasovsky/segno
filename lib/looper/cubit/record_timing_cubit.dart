@@ -6,15 +6,14 @@ import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/model/record_timing.dart';
 
 /// Presents the application-owned recording timing settings.
-class RecordTimingCubit extends Cubit<RecordTimingState> {
+class RecordTimingCubit({required RecordTimingSettings settings})
+    extends Cubit<RecordTimingState> {
   /// Borrows [settings]; closing this projection does not close its owner.
-  new({required RecordTimingSettings settings})
-    : _settings = settings,
-      super(settings.state) {
+  this : super(settings.state) {
     _subscription = settings.stream.listen(emit);
   }
 
-  final RecordTimingSettings _settings;
+  final RecordTimingSettings _settings = settings;
   late final StreamSubscription<RecordTimingState> _subscription;
 
   /// Changes the ordinary default recording timing.

@@ -1,7 +1,7 @@
-import 'package:controller_repository/src/controller_input.dart';
 import 'package:controller_repository/src/midi_mapping.dart';
 import 'package:controller_repository/src/midi_mapping_engine.dart';
 import 'package:controller_repository/src/midi_protocol.dart';
+import 'package:controller_source/controller_source.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

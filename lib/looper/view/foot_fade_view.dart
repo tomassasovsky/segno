@@ -4,8 +4,8 @@ import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_fade.dart';
 import 'package:segno/l10n/l10n.dart';
-import 'package:segno/looper/application/fade_settings.dart';
-import 'package:segno/looper/bloc/looper_bloc.dart';
+import 'package:segno/looper/cubit/fade_durations_cubit.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/foot_pedal_rows.dart';
@@ -22,15 +22,8 @@ class FootFadeView extends StatelessWidget {
   const new({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final settings = context.read<FadeSettings>();
-    return StreamBuilder<void>(
-      stream: settings.changes,
-      builder: (context, _) => _FootFadeContent(
-        durations: settings.needsRecovery ? null : settings.live,
-      ),
-    );
-  }
+  Widget build(BuildContext context) =>
+      _FootFadeContent(durations: context.watch<FadeDurationsCubit>().state);
 }
 
 /// Reads one track's envelope as a short state word.

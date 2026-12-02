@@ -9,15 +9,14 @@ import 'package:segno/looper/model/overdub_decay.dart';
 import 'package:segno/looper/model/playback_options.dart';
 
 /// Presents application-owned playback preferences and forwards UI choices.
-class PlaybackOptionsCubit extends Cubit<PlaybackOptions> {
+class PlaybackOptionsCubit({required PlaybackSettings settings})
+    extends Cubit<PlaybackOptions> {
   /// Borrows [settings]; closing this adapter leaves its owner available.
-  new({required PlaybackSettings settings})
-    : _settings = settings,
-      super(settings.state) {
+  this : super(settings.state) {
     _subscription = settings.stream.listen(emit);
   }
 
-  final PlaybackSettings _settings;
+  final PlaybackSettings _settings = settings;
   late final StreamSubscription<PlaybackOptions> _subscription;
 
   Future<void> setOverdubDecay(int percent) async {

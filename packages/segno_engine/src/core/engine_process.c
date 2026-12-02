@@ -505,11 +505,32 @@ static void le_tempo_latch(le_engine* e) {
           ? load_f32(&e->a_tempo_bpm_bits)
           : 0.0f;
   e->rec_bpm = bpm;
+  e->cleared_bpm = 0.0f; /* a new reference: no cleared tempo to restore */
   e->rec_master_len = bpm > 0.0f ? e->clock.length : 0;
   store_i32(&e->a_rec_master_len, e->rec_master_len);
   e->retime_len = 0; /* a new reference: no retime of it yet */
   store_i32(&e->a_retime_len, 0);
   store_f32(&e->a_recorded_tempo_bits, bpm);
+}
+
+/* SEG-117: a tempo derived from a loop goes with it. When every track is
+ * empty, a DERIVED tempo returns to none, so the next free take derives its
+ * own (and its beat is analysed, #1936). A manual or tapped tempo was set on
+ * purpose and survives (D6). The value is kept for a Clear Undo, which puts
+ * the takes back on the tempo they were laid down at
+ * (le_restore_track_clock). Not perf-logged, like Clear tempo.
+ * A count-in or a waiting Record on another track has committed to the
+ * tempo (le_tempo_locked, le_transport_edit_blocked): a clear does not end
+ * either, so the tempo stays for the take they start. */
+static void le_forget_derived_tempo(le_engine* e) {
+  if (load_i32(&e->a_tempo_source) != LE_TEMPO_SOURCE_DERIVED) return;
+  if (e->count_in_total > 0) return;
+  for (int32_t t = 0; t < e->track_count; ++t) {
+    if (e->tracks[t].pending_record) return;
+  }
+  e->cleared_bpm = load_f32(&e->a_tempo_bpm_bits);
+  store_f32(&e->a_tempo_bpm_bits, 0.0f);
+  store_i32(&e->a_tempo_source, LE_TEMPO_SOURCE_NONE);
 }
 
 /* Direction dies with the material (#1162): forward, origin parked, no turn
@@ -875,7 +896,7 @@ static void le_apply_mode_switch(le_engine* e, int32_t m, uint64_t frame) {
     store_i32(&e->a_master_pos, 0);
     /* The grid dies with the master it measured: a shared bar count means
      * nothing once every take runs its own clock. The TEMPO and its source
-     * survive, exactly as at handle_clear's all-empty reset (D6). */
+     * survive: any recorded takes were laid down at it. */
     le_set_loop_grid(e, 0);
     store_i32(&e->a_current_beat, 0);
     e->grid_prev_beat = -1;
@@ -2090,6 +2111,14 @@ static void le_restore_track_clock(le_engine* e, le_track* t, int32_t len,
     le_loop_clock_set_length(&e->clock, base);
     e->loop_iteration = 0;
     store_i32(&e->a_master_len, base);
+    /* The derived tempo the clear took away comes back with its takes
+     * (SEG-117), unless a tempo has been set since. */
+    if (e->cleared_bpm > 0.0f &&
+        load_i32(&e->a_tempo_source) == LE_TEMPO_SOURCE_NONE) {
+      store_f32(&e->a_tempo_bpm_bits, e->cleared_bpm);
+      store_i32(&e->a_tempo_source, LE_TEMPO_SOURCE_DERIVED);
+    }
+    e->cleared_bpm = 0.0f;
     sync_grid_to_loop(e, base);
   }
   le_loop_clock_reset(&t->free_clock);
@@ -2780,8 +2809,8 @@ void le_engine_reopen_settle(le_engine* e, uint32_t drop_mask) {
   /* A drop that leaves every track EMPTY resets the master so a new loop can
    * be defined — exactly handle_clear's rule (a rig that was already all
    * EMPTY, e.g. undone to empty with its redo pending, keeps its master: no
-   * drop happened, nothing changed). The loop-derived grid dies with it; the
-   * tempo value and source survive (D6). */
+   * drop happened, nothing changed). The loop-derived grid dies with it, and
+   * so does a derived tempo (SEG-117); a manual or tapped one survives (D6). */
   if (dropped_any) {
     int all_empty = 1;
     for (int32_t ch = 0; ch < e->track_count; ++ch) {
@@ -2791,6 +2820,7 @@ void le_engine_reopen_settle(le_engine* e, uint32_t drop_mask) {
       le_loop_clock_reset(&e->clock);
       store_i32(&e->a_master_len, 0);
       le_set_loop_grid(e, 0);
+      le_forget_derived_tempo(e);
       le_speed_reset_if_empty(e, 0);
     }
   }
@@ -4146,11 +4176,12 @@ static void handle_clear(le_engine* e, int32_t ch, int freeze, uint64_t frame) {
     e->loop_iteration = 0;
     store_i32(&e->a_master_len, 0);
     store_i32(&e->a_master_pos, 0);
-    /* The grid dies with its loop — but ONLY the loop-derived part. The tempo
-     * value and its source survive (D6 dead-tempo survival: the next defining
-     * loop rounds to the surviving tempo instead of re-deriving), and this
-     * all-empty reset is also exactly what releases the D6 tempo lock. */
+    /* The grid dies with its loop, and so does a tempo derived from it
+     * (SEG-117): the next free take derives its own. A manual or tapped tempo
+     * survives (D6), and the next defining loop rounds to it. This all-empty
+     * reset is also exactly what releases the D6 tempo lock. */
     le_set_loop_grid(e, 0);
+    le_forget_derived_tempo(e);
     store_i32(&e->a_current_beat, 0);
     e->grid_prev_beat = -1;
     /* The tap pair dies with the lock: a tap latched before the D6 lock
@@ -6711,39 +6742,39 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
     case LE_CMD_COMMIT_SESSION: {
       const int32_t base = cmd->session.base_frames;
       const int32_t beats = cmd->session.loop_beats;
-      if (base <= 0 || beats < 0 || beats > INT32_MAX / 15) break;
-      /* KNOWN GAP (B2b; B4 extends the same guard to SONG), guarded
-       * (adversarial-review BUG 2 fix): this command establishes ONE shared
-       * `base` length for every imported track via a whole-loop multiple —
-       * correct for Multi/Sync/Band, but Free AND Song mode have no single
-       * shared loop to import onto (song-mode-spec §2: Song's transport is
-       * "structurally identical" to Free's — independent per-track lengths,
-       * no shared grid). The control-thread wrapper (le_engine_commit_
-       * session, engine_session.c) already rejects this outright when
-       * a_looper_mode is FREE or SONG, so this command should never reach
-       * here in either mode from the normal session-import path — but
-       * le_engine_post_command is a raw FFI escape hatch that can post ANY
-       * command directly, bypassing that wrapper. Without this second
-       * guard, a raw post here would set e->clock / a_master_len to a
-       * nonzero value while FREE/SONG — the exact invariant ("the shared
-       * master clock stays permanently dormant in this mode") every other
-       * Free/Song-mode code path in this file depends on staying true
-       * (advance_transport_frame's shared-clock tick and mix_tracks_frame's
-       * Multi-mode defaults would otherwise spuriously activate alongside
-       * the per-track Free/Song-mode paths). It would ALSO, independently,
-       * leave imported tracks marked PLAYING with no established free_clock
-       * of their own — reproducing the exact "playback stuck reading
-       * position 0 forever" bug class this PR already found and fixed once
-       * in mix_tracks_frame. Free/Song-mode session import (restoring each
-       * track's own free_clock from the manifest, per D12's phase-marked
-       * freeLengthFrames field) is out of B2b/B4's engine-only scope — the
-       * part-2 plan has no B2b/B4 manifest/session task (that lands with
-       * A7/B5c) — so this simply declines the whole commit rather than
-       * corrupting state or silently mishandling it. */
-      {
-        const int32_t mode = load_i32(&e->a_looper_mode);
-        if (mode == LE_LOOPER_MODE_FREE || mode == LE_LOOPER_MODE_SONG) break;
+      const int32_t mode = load_i32(&e->a_looper_mode);
+      if (mode == LE_LOOPER_MODE_FREE || mode == LE_LOOPER_MODE_SONG) {
+        /* Free and Song (SEG-108): no shared loop. The master clock stays
+         * dormant, the invariant every Free/Song path relies on, so a base
+         * posted raw (le_engine_post_command) is refused here as the control
+         * wrapper refuses it. Each imported take is parked STOPPED on its own
+         * clock at its own length, as a mode switch into Free re-clocks a
+         * recorded one (le_apply_mode_switch): one lap, no division, no
+         * span, and on lap 0, since there is no shared lap to keep. */
+        if (base != 0 || beats != 0) break;
+        le_tempo_latch(e); /* no shared clock: nothing recorded against one */
+        for (int32_t t = 0; t < e->track_count; ++t) {
+          le_track* tr = &e->tracks[t];
+          if (load_i32(&tr->a_state) != LE_TRACK_EMPTY) continue;
+          const int32_t len = load_i32(&tr->lanes[0].a_len);
+          if (len <= 0) continue;
+          store_i32(&tr->a_import_span, 0);
+          store_i32(&tr->a_import_anchor, 0);
+          le_span_set(tr, 0);
+          le_reset_track_playback(tr);
+          le_loop_clock_set_length(&tr->free_clock, len);
+          tr->free_iteration = 0;
+          store_i32(&tr->a_multiple, 1);
+          store_i32(&tr->a_sync_divisor, 0);
+          le_track_anchor_set(tr, 0);
+          le_head_follow(e, tr, frame, 0);
+          le_track_park_head_logged(e, tr, frame);
+          store_i32(&tr->a_state, LE_TRACK_STOPPED);
+        }
+        le_primary_reconcile(e);
+        break;
       }
+      if (base <= 0 || beats < 0 || beats > INT32_MAX / 15) break;
       /* Establish the master loop and park every imported track (EMPTY with a
        * loaded length) at its whole-loop multiple. The PCM and per-track length
        * were written by le_engine_import_track before this command was posted,
@@ -12108,22 +12139,26 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
   const uint32_t total_out = frames * (uint32_t)ch_out;
   store_f32(&e->a_in_rms_bits,
             total_in ? sqrtf(in_sumsq / (float)total_in) : 0.0f);
-  store_f32(&e->a_in_peak_bits, in_peak);
+  /* The meters (SEG-114): each block peak held against the meter's fall, so
+   * a poll between blocks sees the loudest recent peak and a falling level
+   * moves smoothly (le_meter_publish). */
+  const float meter_fall = le_meter_fall_gain(frames, sr);
+  le_meter_publish(&e->a_in_peak_bits, in_peak, meter_fall);
   /* Per-channel meters (slice 3): the channels the device has; configure
    * zeroed every entry, so nothing stale survives a smaller device. */
   for (int c = 0; c < ch_in && c < LE_MAX_CHANNELS; ++c) {
-    store_f32(&e->a_in_peak_ch_bits[c], in_peak_ch[c]);
-    store_f32(&e->monitors[c].a_peak_bits, mon_peak[c]);
+    le_meter_publish(&e->a_in_peak_ch_bits[c], in_peak_ch[c], meter_fall);
+    le_meter_publish(&e->monitors[c].a_peak_bits, mon_peak[c], meter_fall);
   }
   for (int c = LE_INSTRUMENT_SOURCE_BASE; c < LE_MAX_SOURCES; ++c) {
-    store_f32(&e->monitors[c].a_peak_bits, mon_peak[c]);
+    le_meter_publish(&e->monitors[c].a_peak_bits, mon_peak[c], meter_fall);
   }
   for (int c = 0; c < ch_out && c < LE_MAX_CHANNELS; ++c) {
-    store_f32(&e->a_out_peak_ch_bits[c], out_peak_ch[c]);
+    le_meter_publish(&e->a_out_peak_ch_bits[c], out_peak_ch[c], meter_fall);
   }
   store_f32(&e->a_out_rms_bits,
             total_out ? sqrtf(out_sumsq / (float)total_out) : 0.0f);
-  store_f32(&e->a_out_peak_bits, out_peak);
+  le_meter_publish(&e->a_out_peak_bits, out_peak, meter_fall);
   tuner_tap_block(e, in, frames, ch_in, sr);
   for (int t = 0; t < tc; ++t) {
     /* Lane buffers are mono: one loop sample accumulated per frame. The shared
@@ -12155,14 +12190,16 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
     }
     store_f32(&e->tracks[t].a_trk_rms_bits,
               frames ? sqrtf(trk_sumsq[t] / (float)frames) : 0.0f);
-    store_f32(&e->tracks[t].a_trk_peak_bits, trk_peak[t]);
+    le_meter_publish(&e->tracks[t].a_trk_peak_bits, trk_peak[t], meter_fall);
     if (!e->tracks[t].pending_record &&
         !(e->launch_action[t] != 0)) {
       e->tracks[t].pending_image.revision = 0;
       e->tracks[t].pending_capture_shadow = 0;
     }
-    store_f32(&e->tracks[t].a_trk_peak_l_bits, trk_lpeak[t]);
-    store_f32(&e->tracks[t].a_trk_peak_r_bits, trk_rpeak[t]);
+    le_meter_publish(&e->tracks[t].a_trk_peak_l_bits, trk_lpeak[t],
+                     meter_fall);
+    le_meter_publish(&e->tracks[t].a_trk_peak_r_bits, trk_rpeak[t],
+                     meter_fall);
     /* The track's own playhead: the write head while its take is still being
      * defined (no length to play against yet), the mixer's read index
      * otherwise — see le_track_snapshot.position_frames. */

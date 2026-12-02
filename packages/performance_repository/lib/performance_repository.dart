@@ -4,10 +4,17 @@
 /// `{documents}/exports/<slug>/` bundle.
 library;
 
-export 'package:segno_engine/segno_engine.dart' show PerfStopReason;
+export 'package:audio_values/audio_values.dart'
+    show AuditionStart, EffectSnapshot, EngineResult, TrackState;
+// The DAW project's tracks, as [PerformanceRepository.writeDawProject]
+// returns them, and the Live Project folder it makes in a take.
+export 'package:daw_export/daw_export.dart'
+    show DawGroup, DawTrack, DawTrackKind, liveProjectInfoFolder;
 
 export 'src/models/arm_refusal.dart';
+export 'src/models/capture_readings.dart';
 export 'src/models/capture_summary.dart';
+export 'src/models/perf_stop_reason.dart';
 export 'src/models/performance_chains.dart';
 export 'src/models/performance_manifest.dart';
 export 'src/models/performance_names.dart';
@@ -17,4 +24,3 @@ export 'src/performance_capture_status.dart';
 export 'src/performance_exception.dart';
 export 'src/performance_repository.dart';
 export 'src/performance_slug.dart';
-export 'src/take_recovery.dart' show readBootId;

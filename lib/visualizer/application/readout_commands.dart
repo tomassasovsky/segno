@@ -2,11 +2,11 @@ import 'dart:async';
 
 import 'package:clock/clock.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:readout_repository/readout_repository.dart';
 import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/looper/model/tempo_state.dart';
-import 'package:segno/visualizer/readout_command.dart';
 
 /// Applies the changes a player asks for on the readout's Loop panel (#1654)
 /// through the settings classes the Loop settings pages use, so a change

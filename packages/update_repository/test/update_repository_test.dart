@@ -89,6 +89,19 @@ class _FakeBackend implements PlatformUpdateBackend {
     yield 0.25;
     yield 1;
   }
+
+  String? discardedArg;
+
+  @override
+  void discardPackage(String path) => discardedArg = path;
+
+  final powerCalls = <String>[];
+
+  @override
+  Future<void> powerOff() async => powerCalls.add('powerOff');
+
+  @override
+  Future<void> reboot() async => powerCalls.add('reboot');
 }
 
 /// Builds a manifest with minor component [minor] (e.g. `_manifest(2)` ==
@@ -180,6 +193,8 @@ void main() {
 
       expect(repo.isSupported, isTrue);
       expect(repo.channel, 'production');
+      await repo.setChannel('experimental');
+      expect(repo.channel, 'experimental');
       expect(await repo.currentVersion(), Version(0, 5, 0));
       expect(await repo.stagedVersion(), Version(0, 6, 0));
     });
@@ -262,6 +277,22 @@ void main() {
 
       expect(progress, [0.25, 1.0]);
       expect(backend.packageArg, '/staging/segno.raucb');
+    });
+
+    test('powerOff and reboot go to the backend', () async {
+      final backend = _FakeBackend();
+      final repo = UpdateRepository(backend: backend);
+
+      await repo.powerOff();
+      await repo.reboot();
+
+      expect(backend.powerCalls, ['powerOff', 'reboot']);
+    });
+
+    test('discardPackage forwards the path', () {
+      final backend = _FakeBackend();
+      UpdateRepository(backend: backend).discardPackage('/staging/x.raucb');
+      expect(backend.discardedArg, '/staging/x.raucb');
     });
 
     test(

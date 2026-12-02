@@ -5,7 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/app/app_notices.dart';
-import 'package:segno/appliance/idle_dim_cubit.dart';
+import 'package:segno/appliance/cubit/idle_dim_cubit.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/performance/performance.dart';

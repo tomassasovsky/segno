@@ -4,38 +4,32 @@ import 'dart:typed_data';
 import 'package:pedal_repository/src/pedal_link.dart';
 import 'package:pedal_repository/src/pedal_link_codec.dart';
 import 'package:pedal_repository/src/pedal_link_message.dart';
-import 'package:pedal_repository/src/uart_pedal_io.dart';
+import 'package:uart_client/uart_client.dart';
 
-/// The Pi 5's uart3 (GPIO8/9) reaches the console board's Pico 2 UART0.
-const _device = '/dev/ttyAMA3';
-const _baud = 115200;
 const _retryFloor = Duration(seconds: 2);
 const _retryCeiling = Duration(seconds: 30);
 
 /// Owns the console board's UART link, retrying when it cannot be opened or
-/// when a reader or write fails. Byte parsing and connection lifecycle run
-/// here; [UartPedalIo] contains the operating-system boundary.
+/// when a reader or write fails. Byte parsing, the retry schedule and the
+/// log lines live here; the [UartPort] holds the line itself.
 ///
 /// Disposal waits for any pending open and for the reader to exit before
 /// releasing its descriptors. Concurrent failures share one recovery, so a
 /// late close cannot tear down a replacement connection.
 class UartPedalLink implements PedalLink {
-  /// Starts opening the appliance UART. [io] allows device-free lifecycle
-  /// tests; production uses the native UART implementation.
-  new({UartPedalIo? io, this._log}) : _io = io ?? const NativeUartPedalIo() {
+  /// Starts opening [_port], the console board's serial line. The app passes
+  /// a [UartPort] over `NativeUartPedalIo`; tests pass one over a fake.
+  new({required this._port, this._log}) {
     _startOpen();
   }
 
-  final UartPedalIo _io;
+  final UartPort _port;
   final void Function(String message)? _log;
   final PedalLinkParser _parser = PedalLinkParser();
   final StreamController<PedalLinkMessage> _inbound =
       StreamController<PedalLinkMessage>.broadcast();
 
-  UartPedalReader? _reader;
   StreamSubscription<Uint8List>? _readerSub;
-  int _readFd = -1;
-  int _writeFd = -1;
   Future<void>? _opening;
   Future<void>? _closing;
   Future<void>? _recovering;
@@ -52,14 +46,14 @@ class UartPedalLink implements PedalLink {
 
   @override
   void send(PedalLinkMessage message) {
-    if (_disposed || _recovering != null || _writeFd < 0) return;
+    if (_disposed || _recovering != null || !_port.writable) return;
     final bytes = PedalLinkCodec.encode(message);
     try {
-      final written = _io.write(_writeFd, bytes);
+      final written = _port.write(bytes);
       if (written == bytes.length) return;
-      _say('write to $_device returned $written of ${bytes.length}');
+      _say('write to ${_port.device} returned $written of ${bytes.length}');
     } on Object catch (error) {
-      _say('write to $_device failed: $error');
+      _say('write to ${_port.device} failed: $error');
     }
     _reopen();
   }
@@ -83,21 +77,17 @@ class UartPedalLink implements PedalLink {
 
   Future<void> _open() async {
     try {
-      if (!_io.exists(_device)) {
+      if (!_port.present) {
         _say(
-          '$_device is not present; is dtoverlay=uart3-pi5 applied? '
+          '${_port.device} is not present; is dtoverlay=uart3-pi5 applied? '
           'Retrying, backing off to ${_retryCeiling.inSeconds} s.',
         );
         _scheduleRetry();
         return;
       }
-      await _io.configure(_device, _baud).timeout(const Duration(seconds: 5));
+      await _port.configure();
       if (_disposed) return;
-      _writeFd = _io.open(_device, forWriting: true);
-      if (_writeFd < 0) throw StateError('opening for writing failed');
-      _readFd = _io.open(_device, forWriting: false);
-      if (_readFd < 0) throw StateError('opening for reading failed');
-      _reader = await _io.startReader(_readFd);
+      await _port.open();
       // A pending spawn must settle before disposal can release descriptors.
       // The disposer owns cleanup when it was requested during this await.
       if (_disposed) return;
@@ -106,10 +96,10 @@ class UartPedalLink implements PedalLink {
         ..reset();
       _droppedSeen = 0;
       _noisy = false;
-      _readerSub = _reader!.bytes.listen(
+      _readerSub = _port.bytes.listen(
         _onBytes,
         onError: (Object error) {
-          _say('read from $_device failed: $error');
+          _say('read from ${_port.device} failed: $error');
           _reopen();
         },
         onDone: () {
@@ -118,9 +108,9 @@ class UartPedalLink implements PedalLink {
         },
       );
       _retry = _retryFloor;
-      _say('open on $_device at $_baud');
+      _say('open on ${_port.device} at ${_port.baud}');
     } on Object catch (error) {
-      _say('opening $_device failed: $error');
+      _say('opening ${_port.device} failed: $error');
       await _close();
       _scheduleRetry();
     }
@@ -145,13 +135,19 @@ class UartPedalLink implements PedalLink {
       _droppedSeen = dropped;
       if (!_noisy) {
         _noisy = true;
-        _say('dropping frames on $_device; the total follows when it settles');
+        _say(
+          'dropping frames on ${_port.device}; '
+          'the total follows when it settles',
+        );
       }
       return;
     }
     if (_noisy && messages > 0) {
       _noisy = false;
-      _say('$dropped frame(s) dropped on $_device in all; frames are arriving');
+      _say(
+        '$dropped frame(s) dropped on ${_port.device} in all; '
+        'frames are arriving',
+      );
     }
   }
 
@@ -170,18 +166,13 @@ class UartPedalLink implements PedalLink {
       _closing ??= _closeResources().whenComplete(() => _closing = null);
 
   Future<void> _closeResources() async {
-    final reader = _reader;
-    final readFd = _readFd;
-    final writeFd = _writeFd;
-    _reader = null;
-    _readFd = -1;
-    _writeFd = -1;
+    // The port stops being writable before close() returns its future, so
+    // no send goes out while the reader stops. No chunk is delivered between
+    // its kill request and this cancel: nothing awaits in between.
+    final closing = _port.close();
     await _readerSub?.cancel();
     _readerSub = null;
-    // stop() confirms actual isolate exit, not merely a kill request.
-    await reader?.stop();
-    if (readFd >= 0) _io.close(readFd);
-    if (writeFd >= 0) _io.close(writeFd);
+    await closing;
   }
 
   void _scheduleRetry() {

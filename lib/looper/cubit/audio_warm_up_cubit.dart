@@ -4,7 +4,7 @@ import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:operation_guards/operation_guards.dart';
-import 'package:segno/logging/app_log.dart';
+import 'package:segno/logging/log_sink.dart';
 
 part 'audio_warm_up_state.dart';
 
@@ -30,33 +30,26 @@ part 'audio_warm_up_state.dart';
 /// which the audio setup settles (#1541) before anything is heard. It runs
 /// under the device-change guard, like an Apply; an operation that holds the
 /// device defers it to the next tick.
-class AudioWarmUpCubit extends Cubit<AudioWarmUpState> {
+class AudioWarmUpCubit({
+  required final LooperRepository _looper,
+  required final LogSink _log,
+  required final GuardRegistry _guards,
+  final Future<void> Function()? _ready,
+  final Stream<void>? _ticker,
+  final Duration _interval = const Duration(milliseconds: 500),
+  Duration quiet = const Duration(seconds: 3),
+  Duration cap = const Duration(seconds: 20),
+}) extends Cubit<AudioWarmUpState> {
   /// Creates an [AudioWarmUpCubit].
   ///
   /// [_ready] completes when the startup work is done (the app passes the
   /// first rasterized frame). [_ticker] drives the checks (a periodic timer of
-  /// [interval] when omitted). The console has settled after [quiet] with no
+  /// [_interval] when omitted). The console has settled after [quiet] with no
   /// new fault, and the switch happens anyway [cap] after watching began.
-  new({
-    required this._looper,
-    required this._guards,
-    this._ready,
-    this._ticker,
-    Duration interval = const Duration(milliseconds: 500),
-    Duration quiet = const Duration(seconds: 3),
-    Duration cap = const Duration(seconds: 20),
-  }) : _interval = interval,
-       _quietTicks = _ticksIn(quiet, interval),
-       _capTicks = _ticksIn(cap, interval),
-       super(const AudioWarmUpState());
+  this : super(const AudioWarmUpState());
 
-  final LooperRepository _looper;
-  final GuardRegistry _guards;
-  final Future<void> Function()? _ready;
-  final Stream<void>? _ticker;
-  final Duration _interval;
-  final int _quietTicks;
-  final int _capTicks;
+  final int _quietTicks = _ticksIn(quiet, _interval);
+  final int _capTicks = _ticksIn(cap, _interval);
 
   StreamSubscription<LooperState>? _stateSubscription;
   StreamSubscription<void>? _tickSubscription;
@@ -125,9 +118,7 @@ class AudioWarmUpCubit extends Cubit<AudioWarmUpState> {
       return;
     }
     _ticks++;
-    final faults = _isReady
-        ? _faultsOf(_looper.readCallbackTelemetry().session)
-        : null;
+    final faults = _isReady ? _faultsOf(_looper.readCallbackTelemetry()) : null;
     if (faults != null && faults == _faults) {
       _quiet++;
     } else {
@@ -166,7 +157,7 @@ class AudioWarmUpCubit extends Cubit<AudioWarmUpState> {
       _logDeferred('a start fence');
       return;
     }
-    AppLog.info(
+    _log.info(
       'audio warm-up: ${settled ? 'settled' : 'cap reached'} after '
       '$_ticks ticks; switch to rate=${target.sampleRate} '
       'buffer=${target.bufferFrames}: ${outcome.status.name} '
@@ -179,7 +170,7 @@ class AudioWarmUpCubit extends Cubit<AudioWarmUpState> {
   void _logDeferred(String by) {
     if (_deferred) return;
     _deferred = true;
-    AppLog.info('audio warm-up: switch deferred by $by');
+    _log.info('audio warm-up: switch deferred by $by');
   }
 
   void _restart() {

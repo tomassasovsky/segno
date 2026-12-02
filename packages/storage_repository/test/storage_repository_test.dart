@@ -606,15 +606,15 @@ void main() {
     test('Internal is measured at the exports root, or its nearest existing '
         'parent before the first capture', () async {
       repo = h.build(createExports: false);
-      h.spaces[h.root.path] = const VolumeSpace(
+      h.spaces[h.root.path] = const (
         totalBytes: 128 * gib,
         freeBytes: 64 * gib,
       );
 
-      expect(
-        await repo.space(internal),
-        const VolumeSpace(totalBytes: 128 * gib, freeBytes: 64 * gib),
-      );
+      expect(await repo.space(internal), const (
+        totalBytes: 128 * gib,
+        freeBytes: 64 * gib,
+      ));
     });
 
     test('a removable volume is measured at its mount point only while it is '
@@ -633,10 +633,7 @@ void main() {
       );
       await pumpEventQueue();
       for (final g in [1, 2, 3]) {
-        h.spaces[h.mountPoint(g)] = VolumeSpace(
-          totalBytes: 32 * gib,
-          freeBytes: g * gib,
-        );
+        h.spaces[h.mountPoint(g)] = (totalBytes: 32 * gib, freeBytes: g * gib);
       }
 
       expect((await repo.space(usb1))?.freeBytes, 1 * gib);
@@ -654,7 +651,7 @@ void main() {
     test('recording time on Internal keeps the 1 GB reserve back: the '
         "pen's 64.0 GB free at 48 kHz 24-bit stereo is 60 hr 45 min", () async {
       repo = h.build();
-      h.spaces[h.exports] = const VolumeSpace(
+      h.spaces[h.exports] = const (
         totalBytes: 128000000000,
         freeBytes: 64000000000,
       );
@@ -675,7 +672,7 @@ void main() {
       );
       await pumpEventQueue();
       for (final g in [1, 2]) {
-        h.spaces[h.mountPoint(g)] = const VolumeSpace(
+        h.spaces[h.mountPoint(g)] = const (
           totalBytes: 32 * gib,
           freeBytes: 24 * gib,
         );
@@ -698,7 +695,7 @@ void main() {
     test('recording time on a removable volume applies no reserve', () async {
       repo = h.build(initial: [h.record(1)]);
       await pumpEventQueue();
-      h.spaces[h.mountPoint(1)] = const VolumeSpace(
+      h.spaces[h.mountPoint(1)] = const (
         totalBytes: 32 * gib,
         freeBytes: 24 * gib,
       );
@@ -714,7 +711,7 @@ void main() {
       repo = h.build();
       expect(await repo.recordingTimeRemaining(internal, 288000), isNull);
 
-      h.spaces[h.exports] = const VolumeSpace(
+      h.spaces[h.exports] = const (
         totalBytes: 128 * gib,
         freeBytes: StorageRepository.internalReserveBytes ~/ 2,
       );
@@ -733,13 +730,13 @@ void main() {
       repo = h.build();
       expect(await repo.lowInternalSpace(), isFalse);
 
-      h.spaces[h.exports] = const VolumeSpace(
+      h.spaces[h.exports] = const (
         totalBytes: 128 * gib,
         freeBytes: StorageRepository.internalReserveBytes - 1,
       );
       expect(await repo.lowInternalSpace(), isTrue);
 
-      h.spaces[h.exports] = const VolumeSpace(
+      h.spaces[h.exports] = const (
         totalBytes: 128 * gib,
         freeBytes: StorageRepository.internalReserveBytes,
       );

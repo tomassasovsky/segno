@@ -1,7 +1,8 @@
 import 'dart:math' as math;
 
+import 'package:audio_values/audio_values.dart';
 import 'package:meta/meta.dart';
-import 'package:segno_engine/segno_engine.dart';
+import 'package:session_repository/src/engine_contract.dart';
 import 'package:session_repository/src/session_exception.dart';
 
 /// One captured audio buffer within a [SessionLane]: a single overdub layer,
@@ -58,7 +59,7 @@ class SessionLayer {
 /// oldest→newest: one per undo entry, the live buffer at `layers[liveIndex]`
 /// (== [undoCount]), then one per redo entry except a Peel marker, which
 /// holds no image ([TrackHistory.imageCount]). A length edit's images differ
-/// in length from the live one ([TrackHistory.lengthMalformation]).
+/// in length from the live one (`TrackHistory.lengthMalformation`).
 @immutable
 class SessionLane {
   /// Creates a [SessionLane].
@@ -1692,7 +1693,7 @@ List<HistoryEntry> _readHistory(Object? raw) {
 
 /// Rejects a lane whose history the engine could not rebuild (#1164): a
 /// stored redo count that disagrees with the entries, any
-/// [TrackHistory.malformation] (the same rules as the engine's
+/// `TrackHistory.malformation` (the same rules as the engine's
 /// `le_engine_finalize_history`), or an image list that is not exactly one
 /// image per image-bearing entry plus the live buffer.
 void _checkHistory(

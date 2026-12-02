@@ -20,7 +20,7 @@ import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/view/standing_notices.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/common/top_bar_layout.dart';
-import 'package:segno/looper/bloc/looper_bloc.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/notices/notices.dart';

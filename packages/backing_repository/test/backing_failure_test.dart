@@ -1,6 +1,5 @@
 import 'package:backing_repository/backing_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:segno_engine/segno_engine.dart';
 
 void main() {
   group(BackingFailureReason, () {

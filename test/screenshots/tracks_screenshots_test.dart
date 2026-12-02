@@ -10,17 +10,19 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/application/owned_value_port.dart';
+import 'package:segno/app/external_feedback_notices.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
+import 'package:segno/control/binding/mix_value_scale.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/control/model/external_feedback.dart';
 import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/control/model/foot_sessions.dart';
 import 'package:segno/l10n/l10n.dart';
@@ -31,12 +33,15 @@ import 'package:segno/notices/notices.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/theme/theme.dart';
+import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno/tuner/cubit/tuner_cubit.dart';
 import 'package:segno/tuner/pitch.dart';
+import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/test_log.dart';
 
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
     implements LooperBloc;
@@ -64,6 +69,8 @@ class _ScenePerformance extends PerformanceRepository {
         guards: GuardRegistry(),
         engine: FakeAudioEngine(),
         exportsRoot: () async => '.',
+        storageIo: NativeStorageIo.new,
+        bootId: () => '',
       );
 
   final status = StreamController<PerformanceCaptureStatus>.broadcast();
@@ -103,6 +110,10 @@ void main() {
   late TracksCubit tracks;
   late ControlCubit control;
   late LooperRepository repository;
+
+  /// Announces a whole new rig to the cubits that read it, as a session load
+  /// does.
+  late StreamController<void> rigReplaced;
   late SettingsRepository settings;
   late SessionCubit session;
   late SessionRepository sessionRepository;
@@ -166,9 +177,17 @@ void main() {
     when(() => repository.mixGeneration).thenReturn(0);
     when(() => repository.looperState)
         .thenAnswer((_) => const Stream<LooperState>.empty());
+    when(() => repository.allLaneChains()).thenReturn(const {});
+    when(() => repository.allTrackChains()).thenReturn(const {});
+    when(() => repository.allTracksEffects).thenReturn(const []);
+    when(() => repository.outputEffects(any())).thenReturn(const []);
+    when(() => repository.mixSettingsSnapshot)
+        .thenReturn(MixSettingsSnapshot());
+    when(() => repository.masterGain).thenReturn(1);
     when(() => repository.mixSettingsFailures)
         .thenAnswer((_) => const Stream.empty());
     fade = FadeSettings(
+      log: silentLog,
       repository: repository,
       settings: settings,
       blocked: () => false,
@@ -184,6 +203,15 @@ void main() {
     when(() => repository.monitorEffects(any())).thenReturn(const []);
     when(() => repository.looperState)
         .thenAnswer((_) => const Stream<LooperState>.empty());
+    rigReplaced = StreamController<void>.broadcast(sync: true);
+    when(() => repository.rigReplaced).thenAnswer((_) => rigReplaced.stream);
+    when(() => repository.allLaneChains()).thenReturn(const {});
+    when(() => repository.allTrackChains()).thenReturn(const {});
+    when(() => repository.allTracksEffects).thenReturn(const []);
+    when(() => repository.outputEffects(any())).thenReturn(const []);
+    when(() => repository.mixSettingsSnapshot)
+        .thenReturn(MixSettingsSnapshot());
+    when(() => repository.masterGain).thenReturn(1);
     when(() => repository.mixSettingsFailures)
         .thenAnswer((_) => const Stream.empty());
     final pedalRepo = PedalRepository(NoopPedalLink());
@@ -194,6 +222,8 @@ void main() {
     mixSettings = testMixSettings(repository, settings: settings);
     addTearDown(() => unawaited(mixSettings.close()));
     control = ControlCubit(
+      sessions: SessionControls(),
+      log: silentLog,
       fxPersistence: fxPersistence,
       looper: repository,
       mixSettings: mixSettings,
@@ -212,6 +242,7 @@ void main() {
         recordTiming: FakeRecordTimingControl(),
         fade: fade,
       ),
+      tunerSettings: TunerSettings(settings: settings),
     );
     addTearDown(control.close);
     session = _MockSessionCubit();
@@ -243,10 +274,12 @@ void main() {
   void levels(MeterLevels levels) =>
       when(() => repository.meters).thenReturn(levels);
 
+  /// Makes [state] and the chains stubbed so far the engine's truth.
   void seed(LooperState state) {
     when(() => bloc.state).thenReturn(state);
     when(() => repository.state).thenReturn(state);
     whenListen(bloc, const Stream<LooperState>.empty(), initialState: state);
+    rigReplaced.add(null);
   }
 
   Future<void> pump(WidgetTester tester, {Locale? locale}) async {
@@ -309,6 +342,9 @@ void main() {
               BlocProvider<LooperBloc>.value(value: bloc),
               BlocProvider<TracksCubit>.value(value: tracks),
               BlocProvider<ControlCubit>.value(value: control),
+              BlocProvider<FadeDurationsCubit>(
+                create: (_) => FadeDurationsCubit(settings: fade),
+              ),
               BlocProvider<SessionCubit>.value(value: session),
               BlocProvider<PerformanceRecorderCubit>.value(
                 value: performanceRecorder,
@@ -1816,6 +1852,76 @@ void main() {
       await shoot(tester, 'confirm');
     }, skip: !rendersScreenshots);
 
+    // SEG-116: what a CTRL-jack pedal or a MIDI control did, said by the
+    // app's own presenter, as the Penpot frame "External pedal
+    // confirmation" draws it.
+    Future<void> confirm(WidgetTester tester, ExternalFeedback feedback) async {
+      final events = StreamController<ExternalFeedback>();
+      final presenter = ExternalFeedbackNotices(
+        feedback: events.stream,
+        notices: notices,
+        trackNames: () => tracks.state.names,
+        rig: () => control.state.rig,
+      );
+      addTearDown(() async {
+        await presenter.close();
+        await events.close();
+      });
+      events.add(feedback);
+      await tester.pump();
+    }
+
+    testWidgets('an external pedal press in the top bar', (tester) async {
+      await stage(tester);
+      await confirm(
+        tester,
+        ExternalFeedback(
+          actions: const [
+            ExternalActionResult(
+              TrackOperationAction(
+                operation: TrackOperation.mute,
+                scope: SelectedTrackScope(),
+              ),
+              [1],
+            ),
+          ],
+        ),
+      );
+      await shoot(tester, 'external_press');
+    }, skip: !rendersScreenshots);
+
+    testWidgets('an expression pedal value in the top bar', (tester) async {
+      await stage(tester);
+      await confirm(
+        tester,
+        ExternalFeedback(
+          values: {const TrackVolumeTarget(1): mixerTravelFor(0.5)},
+        ),
+      );
+      await shoot(tester, 'external_value');
+    }, skip: !rendersScreenshots);
+
+    testWidgets('a multi-target pedal event in the bottom card', (
+      tester,
+    ) async {
+      await stage(tester);
+      await confirm(
+        tester,
+        ExternalFeedback(
+          actions: const [
+            ExternalActionResult(CommandAction(ControlCommand.newLoop), []),
+          ],
+          powers: {const FxChainTarget(FxAddress(stage: FxStage.track)): true},
+          values: {
+            const TrackVolumeTarget(0): mixerTravelFor(0.5),
+            const TrackPanTarget(0): 0.25,
+            const TrackPanTarget(1): 0.75,
+          },
+        ),
+      );
+      await shoot(tester, 'external_multi_target');
+    }, skip: !rendersScreenshots);
+
     testWidgets('undo in the top bar', (tester) async {
       await stage(tester);
       notices.show(
@@ -1823,7 +1929,7 @@ void main() {
           id: 'undo',
           title: (l10n) => l10n.undoClearAllToast,
           action: NoticeAction(
-            icon: LucideIcons.undo2,
+            icon: NoticeIcon.undo,
             label: (l10n) => l10n.undoClearAllAction,
             onPressed: () {},
           ),

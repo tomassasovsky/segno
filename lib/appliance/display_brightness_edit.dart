@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:segno/app/app_notices.dart';
-import 'package:segno/appliance/display_brightness_cubit.dart';
+import 'package:segno/appliance/cubit/display_brightness_cubit.dart';
 import 'package:segno/appliance/display_role.dart';
 import 'package:segno/notices/notices.dart';
 

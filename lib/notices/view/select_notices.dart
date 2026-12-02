@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:segno/notices/cubit/notices_cubit.dart';
+import 'package:segno/notices/notice_types.dart';
 
 /// How every notice surface reads the notice centre (#1562).
 extension SelectNotices on BuildContext {

@@ -2,11 +2,12 @@
 /// four) over the looper repository, with a keyboard-driven Tracks view.
 library;
 
-export 'bloc/looper_bloc.dart';
 export 'cubit/audio_recovery_cubit.dart';
 export 'cubit/audio_warm_up_cubit.dart';
+export 'cubit/fade_durations_cubit.dart';
 export 'cubit/fx_presets_cubit.dart';
 export 'cubit/high_contrast_cubit.dart';
+export 'cubit/looper_bloc.dart';
 export 'cubit/output_level_cubit.dart';
 export 'cubit/playback_options_cubit.dart';
 export 'cubit/record_options_cubit.dart';

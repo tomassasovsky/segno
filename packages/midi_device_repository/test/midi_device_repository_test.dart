@@ -1,71 +1,44 @@
 import 'dart:async';
 
-import 'package:controller_repository/controller_repository.dart';
+import 'package:controller_source/controller_source.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:midi_client/testing.dart';
 import 'package:midi_device_repository/midi_device_repository.dart';
-import 'package:settings_repository/settings_repository.dart';
+import 'package:midi_device_repository/testing.dart';
 
-class _InMemoryStore implements KeyValueStore {
-  final Map<String, Object> values = {};
-  String? refusedRemoval;
-  String? refusedWrite;
-  String? refusedRead;
-  String? failAfterWrite;
-  String? failAfterRemoval;
-  String? dropWrite;
-  Completer<void>? removalGate;
+/// The saved page selection, with the failure modes the repository reports.
+class _SavedSelection {
+  ({String id, String name})? value;
+  Object? loadError;
+  Object? saveError;
+  bool writeBeforeThrow = false;
+  bool dropWrite = false;
 
-  @override
-  Future<int?> getInt(String key) async => values[key] as int?;
-
-  @override
-  Future<void> setInt(String key, int value) async => values[key] = value;
-
-  @override
-  Future<String?> getString(String key) async {
-    if (key == refusedRead) throw StateError('storage read refused $key');
-    return values[key] as String?;
+  Future<({String id, String name})?> load() async {
+    final error = loadError;
+    if (error != null) _throw(error);
+    return value;
   }
 
-  @override
-  Future<void> setString(String key, String value) async {
-    if (key == refusedWrite) throw StateError('storage write refused $key');
-    if (key == dropWrite) return;
-    values[key] = value;
-    if (key == failAfterWrite) {
-      failAfterWrite = null;
-      throw StateError('storage failed after writing $key');
+  Future<void> save({required String id, required String name}) async {
+    if (dropWrite) {
+      throw StateError('Saved MIDI input device was not confirmed');
     }
-  }
-
-  @override
-  Future<bool?> getBool(String key) async => values[key] as bool?;
-
-  @override
-  Future<void> setBool(String key, {required bool value}) async =>
-      values[key] = value;
-
-  @override
-  Future<double?> getDouble(String key) async => values[key] as double?;
-
-  @override
-  Future<void> setDouble(String key, double value) async => values[key] = value;
-
-  @override
-  Future<void> remove(String key) async {
-    await removalGate?.future;
-    if (key == refusedRemoval) throw StateError('storage refused $key');
-    values.remove(key);
-    if (key == failAfterRemoval) {
-      failAfterRemoval = null;
-      throw StateError('storage failed after removing $key');
+    if (writeBeforeThrow) {
+      value = (id: id, name: name);
+      writeBeforeThrow = false;
+      throw StateError('storage failed after writing');
     }
+    final error = saveError;
+    if (error != null) _throw(error);
+    value = (id: id, name: name);
   }
 
-  @override
-  Future<void> clear() async => values.clear();
+  static Never _throw(Object error) {
+    if (error is Error) throw error;
+    if (error is Exception) throw error;
+    throw StateError('$error');
+  }
 }
 
 void main() {
@@ -77,15 +50,13 @@ void main() {
     value: 127,
   );
 
-  late _InMemoryStore store;
-  late SettingsRepository settings;
+  late _SavedSelection saved;
   late List<MidiDevice> enumerated;
   late List<FakeMidiCapture> created;
   late int Function(String id) openResult;
 
   setUp(() {
-    store = _InMemoryStore();
-    settings = SettingsRepository(store: store);
+    saved = _SavedSelection();
     enumerated = const [];
     created = [];
     openResult = (_) => 0;
@@ -106,7 +77,8 @@ void main() {
   // [refresh]).
   MidiDeviceRepository build() => MidiDeviceRepository(
     captures: capture,
-    settings: settings,
+    loadSavedDevice: saved.load,
+    saveSavedDevice: saved.save,
     pollInterval: Duration.zero,
   );
 
@@ -221,7 +193,8 @@ void main() {
     test('a null factory degrades gracefully (no devices, no crash)', () async {
       final repository = MidiDeviceRepository(
         captures: null,
-        settings: settings,
+        loadSavedDevice: saved.load,
+        saveSavedDevice: saved.save,
         pollInterval: Duration.zero,
       );
       addTearDown(repository.dispose);
@@ -332,7 +305,8 @@ void main() {
       fakeAsync((async) {
         final repository = MidiDeviceRepository(
           captures: capture,
-          settings: settings,
+          loadSavedDevice: saved.load,
+          saveSavedDevice: saved.save,
           pollInterval: const Duration(milliseconds: 500),
         );
         async.flushMicrotasks(); // launch hydrate
@@ -359,7 +333,7 @@ void main() {
       expect(repository.connection.selectedId, 'id-2');
       expect(repository.connection.selectedName, 'SoftStep');
       expect(repository.connection.status, MidiConnectionStatus.connected);
-      expect(await settings.loadMidiDevice(), (id: 'id-2', name: 'SoftStep'));
+      expect(saved.value, (id: 'id-2', name: 'SoftStep'));
       expect(captureOf('id-2').opened, ['id-2']);
       expect(repository.connection.open, {'id-1', 'id-2'});
     });
@@ -369,29 +343,29 @@ void main() {
       final repository = await hydrated();
       addTearDown(repository.dispose);
       await repository.select('id-1');
-      store.refusedWrite = 'midi.input_device';
+      saved.saveError = StateError('storage write refused');
 
       await expectLater(repository.select('id-2'), throwsStateError);
 
       expect(repository.connection.selectedId, 'id-2');
       expect(repository.connection.pinUncertain, isTrue);
       expect(repository.connection.errorDetail, contains('refused'));
-      expect((await settings.loadMidiDevice())?.id, 'id-1');
+      expect(saved.value?.id, 'id-1');
       // Capture is unaffected.
       expect(repository.connection.open, {'id-1', 'id-2'});
 
-      store.refusedWrite = null;
+      saved.saveError = null;
       await repository.select('id-2');
       expect(repository.connection.pinUncertain, isFalse);
       expect(repository.connection.errorDetail, isNull);
-      expect((await settings.loadMidiDevice())?.id, 'id-2');
+      expect(saved.value?.id, 'id-2');
     });
 
     test('write-then-throw keeps a coherent pair on relaunch', () async {
       enumerated = const [dev1, dev2];
       final repository = await hydrated();
       addTearDown(repository.dispose);
-      store.failAfterWrite = 'midi.input_device';
+      saved.writeBeforeThrow = true;
 
       await expectLater(repository.select('id-2'), throwsStateError);
       expect(repository.connection.pinUncertain, isTrue);
@@ -407,11 +381,11 @@ void main() {
       final repository = await hydrated();
       addTearDown(repository.dispose);
       await repository.select('id-1');
-      store.dropWrite = 'midi.input_device';
+      saved.dropWrite = true;
 
       await expectLater(repository.select('id-2'), throwsStateError);
       expect(repository.connection.pinUncertain, isTrue);
-      expect(await settings.loadMidiDevice(), (id: 'id-1', name: 'FCB1010'));
+      expect(saved.value, (id: 'id-1', name: 'FCB1010'));
     });
 
     test('rapid A then B saves only the latest request', () async {
@@ -422,7 +396,7 @@ void main() {
       await Future.wait([repository.select('id-1'), repository.select('id-2')]);
 
       expect(repository.connection.selectedId, 'id-2');
-      expect((await settings.loadMidiDevice())?.id, 'id-2');
+      expect(saved.value?.id, 'id-2');
     });
 
     test('re-selecting the shown device writes nothing', () async {
@@ -430,7 +404,7 @@ void main() {
       final repository = await hydrated();
       addTearDown(repository.dispose);
       await repository.select('id-1');
-      store.refusedWrite = 'midi.input_device';
+      saved.saveError = StateError('storage write refused');
 
       await repository.select('id-1');
 
@@ -440,7 +414,7 @@ void main() {
 
   group('launch', () {
     test('restores a saved device that is present', () async {
-      await settings.saveMidiDevice(id: 'id-1', name: 'FCB1010');
+      await saved.save(id: 'id-1', name: 'FCB1010');
       enumerated = const [dev1];
 
       final repository = await hydrated();
@@ -451,7 +425,7 @@ void main() {
     });
 
     test('keeps a saved device that is absent as deviceGone', () async {
-      await settings.saveMidiDevice(id: 'id-9', name: 'Ghost');
+      await saved.save(id: 'id-9', name: 'Ghost');
       enumerated = const [dev1];
 
       final repository = await hydrated();
@@ -464,7 +438,7 @@ void main() {
     });
 
     test('a failed read reports uncertainty and still captures', () async {
-      store.refusedRead = 'midi.input_device';
+      saved.loadError = StateError('storage read refused');
       enumerated = const [dev1];
       final repository = await hydrated();
       addTearDown(repository.dispose);
@@ -476,16 +450,18 @@ void main() {
 
     test('a malformed saved pair selects nothing', () async {
       enumerated = const [dev1];
-      store.values['midi.input_device'] = '{"id":"id-1"}';
+      saved.loadError = const FormatException(
+        'Invalid saved MIDI input device',
+      );
       final repository = await hydrated();
       addTearDown(repository.dispose);
 
       expect(repository.connection.pinUncertain, isTrue);
       expect(repository.connection.selectedId, isEmpty);
-      store.refusedRead = null;
+      saved.loadError = null;
       await repository.select('id-1');
       expect(repository.connection.pinUncertain, isFalse);
-      expect(await settings.loadMidiDevice(), (id: 'id-1', name: 'FCB1010'));
+      expect(saved.value, (id: 'id-1', name: 'FCB1010'));
     });
   });
 
@@ -520,7 +496,7 @@ void main() {
 
       await repository.select('id-1');
 
-      expect(store.values, isEmpty);
+      expect(saved.value, isNull);
     });
   });
 

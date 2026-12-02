@@ -1,8 +1,9 @@
+import 'package:audio_values/audio_values.dart';
 import 'package:equatable/equatable.dart';
 import 'package:looper_repository/src/models/lane.dart';
+import 'package:looper_repository/src/models/looper_values.dart';
 import 'package:looper_repository/src/models/track_effect.dart';
 import 'package:looper_repository/src/models/transport_state.dart';
-import 'package:segno_engine/segno_engine.dart' hide TrackEffect;
 
 /// What a pending arm waits for — the engine's own account of the boundary,
 /// so the stage names it instead of guessing from the settings.

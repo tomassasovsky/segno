@@ -38,12 +38,12 @@ class WaveformWindowState extends Equatable {
 
 /// Whether the secondary output-waveform window should open in tracks
 /// mode. Persisted via [SettingsRepository]; defaults to enabled.
-class WaveformWindowCubit extends Cubit<WaveformWindowState> {
+class WaveformWindowCubit({required final SettingsRepository _settings})
+    extends Cubit<WaveformWindowState> {
   /// Creates a [WaveformWindowCubit], enabled until [load] restores the saved
   /// preference.
-  new({required this._settings}) : super(const WaveformWindowState());
+  this : super(const WaveformWindowState());
 
-  final SettingsRepository _settings;
   Future<void>? _loadFuture;
 
   /// Restores the persisted preference.

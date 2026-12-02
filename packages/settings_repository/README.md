@@ -1,7 +1,8 @@
 # settings_repository
 
 Repository that stores Segno's persistent settings in a key-value store
-(`KeyValueStore` from `local_storage_client`, backed by `shared_preferences`).
+(`KeyValueStore` from `local_storage_client`). The app passes the
+`shared_preferences` implementation.
 It covers the audio device configuration, latency calibration per device
 profile, monitor settings, tempo and recording choices, pedal setup and
 bindings, MIDI configuration, display settings, and one-time notices. The
@@ -13,7 +14,8 @@ app's cubits and `midi_device_repository` read and write through it.
 import 'package:settings_repository/settings_repository.dart';
 
 final settings = SettingsRepository(
-  store: SharedPreferencesKeyValueStore(),
+  // The app passes its shared_preferences KeyValueStore.
+  store: store,
   alsaPeriods: SettingsRepository.alsaPeriodsFromEnvironment(
     Platform.environment['SEGNO_ALSA_PERIODS'],
   ),

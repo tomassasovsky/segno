@@ -2085,6 +2085,7 @@ class _LengthSnapshot extends EngineSnapshot {
          devicePresent: source.devicePresent,
          inputChannels: source.inputChannels,
          outputChannels: source.outputChannels,
+         outputBusCount: source.outputBusCount,
          excludedInputMask: source.excludedInputMask,
          inputClipMask: source.inputClipMask,
          masterLengthFrames: source.masterLengthFrames,

@@ -1,9 +1,10 @@
+import 'package:audio_values/audio_values.dart';
 import 'package:meta/meta.dart';
-import 'package:segno_engine/segno_engine.dart';
+import 'package:performance_repository/src/engine_contract.dart';
 
 /// The state a performance-capture arm/disarm snapshot needs that the engine
 /// snapshot alone cannot supply: every FX stage's effect chains, and the master
-/// limiter (mirrors [AudioEngine]'s write-only surface for both — the
+/// limiter (mirrors `AudioEngine`'s write-only surface for both — the
 /// repository that owns the live chain/limiter cache hands them in, the same
 /// way `session_repository`'s `SessionChains` works for session saves).
 ///
@@ -13,6 +14,10 @@ import 'package:segno_engine/segno_engine.dart';
 /// Every stage also carries its chain-enabled flag, and
 /// each entry its own `enabled` bit, so a replay can seed arm-time bypass
 /// state instead of guessing (R3).
+///
+/// Each chain's entries are [EffectSnapshot]s: the engine's wire form the
+/// manifest records, with each entry's `enabled` bit as the engine holds it
+/// (its rack's switch applied); the looper repository builds them.
 @immutable
 class PerformanceChains {
   /// Creates a [PerformanceChains].
@@ -72,17 +77,14 @@ class PerformanceTrackChain {
   factory fromJson(Map<String, dynamic> json) => PerformanceTrackChain(
     channel: (json['channel'] as num).toInt(),
     chainEnabled: json['chainEnabled'] as bool? ?? true,
-    effects: [
-      for (final e in (json['effects'] as List<dynamic>? ?? const []))
-        TrackEffect.fromJson(e as Map<String, dynamic>),
-    ],
+    effects: effectsFromJson(json['effects']),
   );
 
   /// Track channel whose stereo bus this chain sits on.
   final int channel;
 
   /// The chain's entries, in order.
-  final List<TrackEffect> effects;
+  final List<EffectSnapshot> effects;
 
   /// Whether the chain is engaged as a whole (R15).
   final bool chainEnabled;
@@ -112,17 +114,14 @@ class PerformanceOutputChain {
   factory fromJson(Map<String, dynamic> json) => PerformanceOutputChain(
     bus: (json['bus'] as num).toInt(),
     chainEnabled: json['chainEnabled'] as bool? ?? true,
-    effects: [
-      for (final e in (json['effects'] as List<dynamic>? ?? const []))
-        TrackEffect.fromJson(e as Map<String, dynamic>),
-    ],
+    effects: effectsFromJson(json['effects']),
   );
 
   /// The output destination this chain sits after.
   final int bus;
 
   /// The chain's entries, in order.
-  final List<TrackEffect> effects;
+  final List<EffectSnapshot> effects;
 
   /// Whether the chain is engaged as a whole (R15).
   final bool chainEnabled;
@@ -141,7 +140,7 @@ class PerformanceOutputChain {
 /// Stored structured (not an opaque encoded string, unlike
 /// `session_repository`'s `SessionLaneChain`): the manifest's FX entries are a
 /// canonical machine-readable record `daw_export` reads directly as plain
-/// JSON, so each [TrackEffect.toJson] map is embedded as-is.
+/// JSON, so each entry's wire map is embedded as-is.
 @immutable
 class PerformanceLaneChain {
   /// Creates a [PerformanceLaneChain].
@@ -159,7 +158,7 @@ class PerformanceLaneChain {
   final int lane;
 
   /// The chain's entries, in order (each carrying its own `enabled` bit).
-  final List<TrackEffect> effects;
+  final List<EffectSnapshot> effects;
 
   /// Whether the chain is engaged as a whole (R15).
   final bool chainEnabled;
@@ -198,7 +197,7 @@ class PerformanceMonitorState {
 
   /// The monitor chain's entries, in order (each carrying its own `enabled`
   /// bit).
-  final List<TrackEffect> effects;
+  final List<EffectSnapshot> effects;
 
   /// Whether the monitor's chain is engaged as a whole (R15).
   final bool chainEnabled;

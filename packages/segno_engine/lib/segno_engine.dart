@@ -111,6 +111,13 @@ export 'src/interface_inputs.dart'
         PhantomSwitchInfo;
 export 'src/lane_cache.dart' show LaneCacheState;
 export 'src/loopback_info.dart' show LoopbackInfo, LoopbackKind;
+export 'src/midi_client.dart'
+    show
+        MidiBindings,
+        MidiClient,
+        MidiException,
+        MidiInputPort,
+        openNativeMidiClient;
 export 'src/mix_settings.dart'
     show
         EngineMixSettings,
@@ -153,6 +160,7 @@ export 'src/simulated_instruments.dart'
     show SimulatedInstruments, SimulatedVoice;
 export 'src/storage_io.dart'
     show
+        DartIoEntries,
         FileDigest,
         FileDigested,
         FileMissing,
@@ -195,5 +203,4 @@ export 'src/track_effect.dart'
         kPluginFxCode,
         kTrackEffectMax,
         kTrackEffectParams;
-export 'src/vendored_licenses.dart' show registerVendoredLicenses;
 export 'src/volume_space.dart' show VolumeSpace;

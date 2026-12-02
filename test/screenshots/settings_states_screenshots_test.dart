@@ -5,7 +5,9 @@ import 'dart:async';
 
 import 'package:bloc_test/bloc_test.dart';
 import 'package:brightness_client/brightness_client.dart';
+import 'package:brightness_repository/brightness_repository.dart';
 import 'package:console_facts_client/console_facts_client.dart';
+import 'package:console_facts_repository/console_facts_repository.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,11 +18,10 @@ import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:performance_repository/performance_repository.dart';
-import 'package:routing_graph/routing_graph.dart';
 import 'package:segno/app/application/owned_value_port.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
-import 'package:segno/appliance/display_brightness_cubit.dart';
-import 'package:segno/appliance/idle_dim_cubit.dart';
+import 'package:segno/appliance/cubit/display_brightness_cubit.dart';
+import 'package:segno/appliance/cubit/idle_dim_cubit.dart';
 import 'package:segno/audio_setup/cubit/audio_setup_cubit.dart';
 import 'package:segno/audio_setup/cubit/inputs_cubit.dart';
 import 'package:segno/audio_setup/cubit/midi_setup_cubit.dart';
@@ -42,14 +43,18 @@ import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno/tuner/cubit/tuner_cubit.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
 import 'package:segno/visualizer/cubit/waveform_window_cubit.dart';
+import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
+import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
-import 'package:touch_calibration_client/touch_calibration_client.dart';
+import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 import 'package:update_repository/update_repository.dart';
 import 'package:usb_storage_client/usb_storage_client.dart';
+import 'package:wifi_client/wifi_client.dart';
 import 'package:wifi_repository/wifi_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/test_log.dart';
 import '../settings/touch_calibration/fake_touch_calibration_client.dart';
 import 'screenshot_settings.dart';
 
@@ -329,6 +334,9 @@ void main() {
     when(() => looper.monitorParamChanges)
         .thenAnswer((_) => const Stream<int>.empty());
     when(() => looper.looperState).thenAnswer((_) => looperStates.stream);
+    when(() => looper.rigReplaced).thenAnswer((_) => const Stream.empty());
+    when(() => looper.mixSettingsSnapshot).thenReturn(MixSettingsSnapshot());
+    when(() => looper.masterGain).thenReturn(1);
     when(() => looper.mixSettingsFailures)
         .thenAnswer((_) => const Stream.empty());
     when(() => looper.mixGeneration).thenReturn(0);
@@ -420,6 +428,8 @@ void main() {
 
     final settings = SettingsRepository(store: FakeKeyValueStore());
     final performance = PerformanceRepository(
+      bootId: () => '',
+      storageIo: NativeStorageIo.new,
       guards: GuardRegistry(),
       engine: FakeAudioEngine(),
       exportsRoot: () async => '.',
@@ -433,6 +443,8 @@ void main() {
     addTearDown(() => unawaited(mixSettings.close()));
     final ownedFade = testFadeSettings();
     final control = ControlCubit(
+      sessions: SessionControls(),
+      log: silentLog,
       fxPersistence: fxPersistence,
       looper: looper,
       mixSettings: mixSettings,
@@ -451,6 +463,7 @@ void main() {
         recordTiming: FakeRecordTimingControl(),
         fade: ownedFade,
       ),
+      tunerSettings: TunerSettings(settings: settings),
     );
     final midi = MidiSetupCubit(repository: devices);
     // The Loop settings providers. A mock bloc rather than a real one over
@@ -463,15 +476,24 @@ void main() {
       initialState: looperState,
     );
     when(() => bloc.state).thenReturn(looperState);
-    tempoOwner = TempoSettings(repository: looper, settings: settings);
+    tempoOwner = TempoSettings(
+      log: silentLog,
+      repository: looper,
+      settings: settings,
+    );
     final closeTempoOwner = tempoOwner.close;
     addTearDown(() => unawaited(closeTempoOwner()));
     unawaited(tempoOwner.recordStartOwner.load());
     final tempo = TempoCubit(settings: tempoOwner);
-    final options = RecordSettings(repository: looper, settings: settings);
+    final options = RecordSettings(
+      log: silentLog,
+      repository: looper,
+      settings: settings,
+    );
     final tracks = TracksCubit(settings: settings);
     final inputs = InputsCubit(settings: settings, repository: looper);
     final quantizeOwner = RecordTimingSettings(
+      log: silentLog,
       repository: looper,
       settings: settings,
     );
@@ -485,6 +507,7 @@ void main() {
       settings: settings,
     );
     final audio = AudioSetupCubit(
+      log: silentLog,
       repository: looper,
       settings: settings,
       guards: GuardRegistry(),
@@ -549,7 +572,9 @@ void main() {
     final contrast = HighContrastCubit(settings: settings);
     final refresh = RefreshRateCubit(repository: looper, settings: settings);
     final facts = ConsoleFactsCubit(
-      client: client ?? FakeConsoleFactsClient(latency: Duration.zero),
+      facts: ConsoleFactsRepository(
+        client: client ?? FakeConsoleFactsClient(latency: Duration.zero),
+      ),
       settings: settings,
     );
     final pedal = PedalCubit(pedal: PedalRepository(NoopPedalLink()));
@@ -577,16 +602,14 @@ void main() {
       // Absent on purpose: Internal is measured at the nearest parent, `/`.
       exportsRoot: () async => '/segno-preview-absent/exports',
       volumeSpace: (path) => switch (path) {
-        '/' => const VolumeSpace(
-          totalBytes: 128000000000,
-          freeBytes: 64000000000,
-        ),
-        '/run/media/segno/1-SEGNO_USB' => const VolumeSpace(
+        '/' => const (totalBytes: 128000000000, freeBytes: 64000000000),
+        '/run/media/segno/1-SEGNO_USB' => const (
           totalBytes: 32000000000,
           freeBytes: 24200000000,
         ),
         _ => null,
       },
+      storageIo: const NativeStorageIo(),
     );
     final storage = StorageCubit(
       repository: storageRepository,
@@ -605,7 +628,11 @@ void main() {
     addTearDown(() => unawaited(storage.close()));
     addTearDown(() => unawaited(storageRepository.dispose()));
     addTearDown(() => unawaited(pedal.close()));
-    final brightness = DisplayBrightnessCubit(settings: settings);
+    final brightness = DisplayBrightnessCubit(
+      settings: settings,
+      brightness: const BrightnessRepository(),
+      outputs: const DisplayOutputsRepository(),
+    );
     addTearDown(() => unawaited(brightness.close()));
     final idle = IdleDimCubit(settings: settings);
     addTearDown(() => unawaited(idle.close()));
@@ -675,13 +702,17 @@ void main() {
                   wifi ?? const WifiRepository(client: UnsupportedWifiClient()),
             ),
             RepositoryProvider<LooperRepository>.value(value: rig.looper),
-            RepositoryProvider<DisplayOutputs>.value(
-              value: const UnknownDisplayOutputs(),
+            RepositoryProvider.value(
+              value: const DisplayOutputsRepository(
+                client: UnknownDisplayOutputs(),
+              ),
             ),
             // The console's panels take a calibration, so the Displays cards
             // offer Calibrate touch as they do on the console.
-            RepositoryProvider<TouchCalibrationClient>.value(
-              value: FakeTouchCalibrationClient(),
+            RepositoryProvider.value(
+              value: TouchCalibrationRepository(
+                client: FakeTouchCalibrationClient(),
+              ),
             ),
           ],
           child: MultiBlocProvider(

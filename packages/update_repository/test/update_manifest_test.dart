@@ -107,4 +107,34 @@ void main() {
       expect(make(), isNot(other));
     });
   });
+
+  test('UpdateManifest prints its version, bundle, channel and size', () {
+    final manifest = UpdateManifest(
+      version: Version(0, 7, 0),
+      bundle: 'segno-0.7.0.raucb',
+      channel: 'production',
+      size: 42,
+    );
+    expect(
+      manifest.toString(),
+      'UpdateManifest(version: 0.7.0, bundle: segno-0.7.0.raucb, '
+      'channel: production, size: 42)',
+    );
+  });
+
+  group('UpdateRecovery equality', () {
+    test('compares both versions and prints them', () {
+      final recovery = UpdateRecovery(rolledBack: Version(0, 6, 0));
+      expect(recovery, UpdateRecovery(rolledBack: Version(0, 6, 0)));
+      expect(
+        recovery.hashCode,
+        UpdateRecovery(rolledBack: Version(0, 6, 0)).hashCode,
+      );
+      expect(recovery, isNot(UpdateRecovery(interrupted: Version(0, 6, 0))));
+      expect(
+        recovery.toString(),
+        'UpdateRecovery(rolledBack: 0.6.0, interrupted: null)',
+      );
+    });
+  });
 }

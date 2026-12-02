@@ -70,7 +70,7 @@ Notice _lost({VoidCallback? onFix}) => Notice(
   tone: NoticeTone.critical,
   title: (_) => 'Scarlett 4i4 disconnected. Nothing is heard.',
   action: NoticeAction(
-    key: const Key('fix'),
+    id: 'fix',
     label: (_) => 'Open setup',
     onPressed: onFix ?? () {},
   ),
@@ -259,8 +259,8 @@ void main() {
           id: 'cleared',
           title: (_) => 'Cleared all tracks',
           action: NoticeAction(
-            key: const Key('undo'),
-            icon: Icons.undo,
+            id: 'undo',
+            icon: NoticeIcon.undo,
             label: (_) => 'Undo',
             onPressed: () {},
           ),
@@ -316,6 +316,51 @@ void main() {
       expect(line.width, moreOrLessEquals(row.width));
       // Not cross-faded: one message on screen, never two.
       expect(find.byKey(const Key('notice_bar_saved')), findsOneWidget);
+      await tester.pumpAndSettle(const Duration(seconds: 5));
+    });
+
+    testWidgets('a brief confirmation holds its line until the value settles, '
+        'and a further change holds it again', (tester) async {
+      tester.view
+        ..physicalSize = const Size(1600, 900)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await pumpBar(tester);
+      Notice pedal(String value) => Notice(
+        id: 'pedal',
+        tone: NoticeTone.success,
+        brief: true,
+        title: (_) => 'Drums · Volume',
+        body: (_) => value,
+      );
+      notices.show(pedal('−18.0 dB'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      final full = NoticeTheme.standard.confirmationLineWidth;
+      final bar = tester.getRect(find.byKey(const Key('bar')));
+      var line = tester.getRect(find.byKey(const Key('notice_bar_time_left')));
+      var title = tester.getRect(
+        find.byKey(const Key('notice_sentence_title')),
+      );
+      expect(line.width, moreOrLessEquals(full, epsilon: 0.5));
+      expect(line.center.dx, moreOrLessEquals(bar.center.dx, epsilon: 0.5));
+      final titleLeft = title.left;
+
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(seconds: 1));
+      line = tester.getRect(find.byKey(const Key('notice_bar_time_left')));
+      expect(line.width, moreOrLessEquals(full * 0.75, epsilon: 1));
+
+      notices.show(pedal('−∞'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      line = tester.getRect(find.byKey(const Key('notice_bar_time_left')));
+      title = tester.getRect(find.byKey(const Key('notice_sentence_title')));
+      expect(line.width, moreOrLessEquals(full, epsilon: 0.5));
+      expect(line.center.dx, moreOrLessEquals(bar.center.dx, epsilon: 0.5));
+      expect(title.left, moreOrLessEquals(titleLeft, epsilon: 0.5));
+      expect(find.text('−∞'), findsOneWidget);
       await tester.pumpAndSettle(const Duration(seconds: 5));
     });
 
@@ -376,7 +421,7 @@ void main() {
           id: 'undo',
           title: (_) => 'Cleared all tracks',
           action: NoticeAction(
-            key: const Key('undo'),
+            id: 'undo',
             label: (_) => 'Undo',
             onPressed: () => undone++,
           ),

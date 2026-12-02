@@ -28,11 +28,11 @@ class StorageState extends Equatable {
   final List<RemovableVolume> volumes;
 
   /// Internal's capacity, or null while unknown.
-  final VolumeSpace? internalSpace;
+  final StorageVolume? internalSpace;
 
   /// Each mounted volume's capacity by generation; a volume missing here has
   /// not been measured (or cannot be).
-  final Map<int, VolumeSpace> volumeSpace;
+  final Map<int, StorageVolume> volumeSpace;
 
   /// The applied sample rate, in Hz, the recording estimate is made at; 0
   /// while the engine has none.
@@ -74,8 +74,8 @@ class StorageState extends Equatable {
   StorageState copyWith({
     bool? removableSupported,
     List<RemovableVolume>? volumes,
-    VolumeSpace? Function()? internalSpace,
-    Map<int, VolumeSpace>? volumeSpace,
+    StorageVolume? Function()? internalSpace,
+    Map<int, StorageVolume>? volumeSpace,
     int? sampleRate,
     Duration? Function()? recordingTime,
     bool? lowInternalSpace,

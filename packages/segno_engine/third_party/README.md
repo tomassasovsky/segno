@@ -110,8 +110,8 @@ above.
 Flutter's license collector only reads Dart packages' `LICENSE` files, so none
 of the code above reaches the app's open source notices on its own. The
 engine package declares each license file as an asset (`pubspec.yaml`) and
-`registerVendoredLicenses` (`lib/src/vendored_licenses.dart`) adds them to
-`LicenseRegistry`; `runSegno` calls it once at startup. Vendoring a new
+the app's `registerVendoredLicenses` (`lib/app/vendored_licenses.dart`) adds
+them to `LicenseRegistry`; `runSegno` calls it once at startup. Vendoring a new
 library means adding its license file to both lists; the app test
 `test/app/vendored_licenses_test.dart` compares every registered entry with
 the file on disk.

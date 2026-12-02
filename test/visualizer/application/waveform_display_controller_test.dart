@@ -5,14 +5,17 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:readout_repository/readout_repository.dart';
+import 'package:screen_link_client/screen_link_client.dart';
+import 'package:segno/appliance/power_off/power_step.dart';
 import 'package:segno/visualizer/application/waveform_display_controller.dart';
-import 'package:segno/visualizer/performance_readout.dart';
-import 'package:segno/visualizer/readout_command.dart';
-import 'package:segno/visualizer/waveform_window_service.dart';
+
+import '../../helpers/link_streams.dart';
+import '../../helpers/test_log.dart';
 
 class _Looper extends Mock implements LooperRepository;
 
-class _Window implements WaveformWindowService {
+class _Window with LinkStreams implements MainScreenLink {
   Completer<bool>? opening;
   Completer<void>? failingFrame;
   int opens = 0;
@@ -23,23 +26,13 @@ class _Window implements WaveformWindowService {
   final progresses = <double>[];
   final readouts = <PerformanceReadout>[];
 
-  @override
   bool isOpen = false;
 
   @override
-  void Function()? onWindowReady;
+  Future<bool> ping() async => false;
 
   @override
-  void Function()? onWindowActivity;
-
-  @override
-  void Function(({double x, double y}) tap)? onCalibrationTap;
-
-  @override
-  void Function(ReadoutCommand command)? onReadoutCommand;
-
-  @override
-  void showRefusal(ReadoutRefusal refusal) {}
+  void showRefusal(String refusal) {}
 
   @override
   Future<bool> showCalibrationTarget(
@@ -65,8 +58,8 @@ class _Window implements WaveformWindowService {
   }
 
   @override
-  Future<void> pushReadout(PerformanceReadout value) async {
-    readouts.add(value);
+  Future<void> pushReadout(Map<String, Object?> value) async {
+    readouts.add(PerformanceReadout.fromMap(value));
   }
 
   @override
@@ -110,8 +103,9 @@ void main() {
   });
 
   WaveformDisplayController build() => WaveformDisplayController(
+    log: silentLog,
     repository: repository,
-    window: window,
+    window: ReadoutRepository(link: window),
     context: _context(0),
   );
 
@@ -212,7 +206,7 @@ void main() {
             clock.flushMicrotasks();
             expect(window.closes, 3);
             expect(window.isOpen, isFalse);
-            expect(window.onWindowReady, isNull);
+            expect(window.ready.hasListener, isFalse);
           }, (error, _) => errors.add(error));
           expect(errors, isEmpty);
         });
@@ -228,7 +222,10 @@ void main() {
             ..closeFailures = failures;
           final display = build()..start(enabled: true);
           var streamClosed = false;
-          display.failures.listen((_) {}, onDone: () => streamClosed = true);
+          display.openFailures.listen(
+            (_) {},
+            onDone: () => streamClosed = true,
+          );
           clock.flushMicrotasks();
           final first = display.close();
           final second = display.close();
@@ -255,7 +252,7 @@ void main() {
           expect(completed, failures == 1 ? 2 : 0);
           expect(closeErrors, hasLength(failures == 1 ? 0 : 2));
           expect(errors, isEmpty);
-          expect(window.onWindowReady, isNull);
+          expect(window.ready.hasListener, isFalse);
           expect(states.hasListener, isFalse);
           expect(window.frames, isEmpty);
           expect(window.readouts, isEmpty);
@@ -392,7 +389,7 @@ void main() {
       clock
         ..flushMicrotasks()
         ..elapse(const Duration(milliseconds: 40));
-      expect(window.readouts.last.tempoFollow, TempoFollowState.free);
+      expect(window.readouts.last.tempoFollow, ReadoutTempoFollow.free);
       final pushes = window.readouts.length;
 
       // Only the follow state moves: the tracks, tempo and grid stand still.
@@ -404,7 +401,50 @@ void main() {
       );
       clock.elapse(const Duration(milliseconds: 40));
       expect(window.readouts, hasLength(pushes + 1));
-      expect(window.readouts.last.tempoFollow, TempoFollowState.retimes);
+      expect(window.readouts.last.tempoFollow, ReadoutTempoFollow.retimes);
+      unawaited(display.close());
+      clock.flushMicrotasks();
+    });
+  });
+
+  test('every tempo follow state reaches the readout by its own name', () {
+    fakeAsync((clock) {
+      final display = build()..start(enabled: true);
+      clock.flushMicrotasks();
+      for (final follow in TempoFollowState.values) {
+        when(() => repository.lastState).thenReturn(
+          LooperState(
+            tracks: const [Track(), Track(channel: 1)],
+            tempoFollow: follow,
+          ),
+        );
+        clock.elapse(const Duration(milliseconds: 40));
+        expect(window.readouts.last.tempoFollow.name, follow.name);
+      }
+      unawaited(display.close());
+      clock.flushMicrotasks();
+    });
+  });
+
+  test('every save step reaches the readout by its own name', () {
+    fakeAsync((clock) {
+      final display = build()..start(enabled: true);
+      clock.flushMicrotasks();
+      for (final step in PowerStep.values) {
+        display.updateContext(
+          WaveformDisplayContext(
+            cursor: 0,
+            name: 'Track 1',
+            defaultName: true,
+            mode: 'record',
+            bank: 0,
+            goodbye: ReadoutGoodbye.saving,
+            savingStep: step,
+          ),
+        );
+        clock.elapse(const Duration(milliseconds: 40));
+        expect(window.readouts.last.savingStep?.name, step.name);
+      }
       unawaited(display.close());
       clock.flushMicrotasks();
     });

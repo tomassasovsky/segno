@@ -38,6 +38,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 | Issue | Thread | Stage | Gate | Branch |
 |-------|--------|-------|----------|--------|
+| SEG-119 | Pin ivi-homescreen to upstream v3.1.0 (`090a134`) | in-review | needs-hardware | `chore/pin-ivi-homescreen-v310` |
 | SEG-61 | NVMe drive drops off the bus mid-recording: the Pi 5 cmdline turns off APST and PCIe ASPM on every link | in-review | needs-hardware | `claude/nvme-power-1795` |
 | SEG-62 | A finished export to a FAT stick is on the device: copies and the export end with a volume sync | in-review | needs-hardware | `claude/usb-export-durable-1797` |
 | SEG-8 | Start helper programs with posix_spawn, never fork the app | in-review | needs-merge | `claude/no-fork-1367` |
@@ -59,7 +60,6 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-90 | The app's audio callback runs late on screen changes and take starts: it waits on memory (Ed's Racks overflow the caches). Parts 1-4 and 6 merged (#1925, #1926, #1932, #1933, #1935); part 5 in review (Mesa keeps a page transition's render target, made at startup). Steady playback and take starts are clean on the console; the rare xruns were the bench's own reads of the app's memory | in-review | needs-plan-approval | `claude/cb-overhead-1914-p5` |
 | SEG-48 | Effects budget from the app's measured headroom: 10-minute untraced in-app ladder at 48 kHz / 32 (build 279); track job 200 → 300 ns, chains on the callback charged 2.5× (`kFxSerialFactor`); 4 inputs + 7 tracks or + 1 output rack fit | in-review | agent-merges | `claude/fx-headroom-1724-p3` |
 | SEG-22 | Effects on more than one core: plan merged (#1517); part 1 merged (#1521); effects that do not fit switch off at record and when the rig comes up (owner's R1, R2) in review; part 2 (track and lane chains) is #1729 | build | needs-plan-approval | `claude/fx-multicore-1515-p1b` |
-| SEG-107 | Save As failed with Out of Memory: the mixdown asked for the LCM of two Song-mode tracks (24.7 GB); it now spans the longest lane past 600 s, and the save refuses a length no loop can hold | in-review | needs-hardware | `claude/save-oom-SEG-107` |
 | SEG-63 | Console WiFi against an ASUS RT-AX89X with 802.11ax on: firmware already matches Pi OS; brcmfmac options aligned with Pi OS and a troubleshooting note; failure not reproduced, issue stays open until it recurs | in-review | agent-merges | `claude/wifi-firmware-1816` |
 | SEG-109 | Ableton Live device presets on the pedal, Drift first: presets read from the user's own copy; Drift's behavior learned with rea + Ghidra from Live 12.2.7 and reimplemented, no Ableton code or presets in the repo. Plan approved 2026-11-25 (P1-P6); P1 stereo buses, P2 preset reader and P3 the Drift device in review | in-review | needs-merge | `claude/ableton-devices-SEG-109` |
 
@@ -116,6 +116,83 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 - Known limit: re-running effects from the clean take (an edit, SEG-50's
   replay) starts from the mono sum, so it loses an instrument's own stereo
   spread. The heard image, which plays by default, keeps it.
+
+## November 2026 ivi-homescreen v3.1.0 (SEG-119)
+
+- The image pins
+  [ivi-homescreen v3.1.0](https://github.com/toyota-connected/ivi-homescreen/releases/tag/v3.1.0)
+  (`090a134`). On drm-kms-egl each scanout buffer keeps its framebuffer
+  (#914) instead of having it removed on every flip, which held a
+  GL-composited Pi 5 at 30 fps after a GPU overload. `homescreen.toml` is
+  unchanged, including `msaa_samples = 4`.
+
+## November 2026 The readout restart face spins, and it no longer paints notices
+
+- The second screen's Restarting face used the same restart icon as the
+  power dialog. It now shows a progress ring in the accent colour, on the
+  surface line, in the same 96-unit slot. The ring's stroke is that
+  diameter over 28, the same proportion as the check ring.
+- The notice band across the readout's top margin is gone, and the main
+  window no longer sends a notice with the readout. The main screen's top
+  bar still says it.
+
+## November 2026 A pedal confirmation waits for the value to settle (SEG-116)
+
+- On the console, sweeping an expression pedal restarted the confirmation's
+  countdown on every change, so the bar never read as time running out. A
+  brief confirmation now holds its bar full until the value has been still
+  for 500 ms, then counts down for four seconds. Another change during that
+  countdown holds the bar full again. The line is 480 px, centred on the
+  message, and the value keeps a slot so a shorter reading does not move
+  the title.
+- The multi-target card sits 184 px above the bottom of the stage, clear of
+  the footer. The Penpot file records that lift, the 480 px line, and the
+  hold-then-countdown. The snapshot is segno-design#38.
+
+## November 2026 A cleared rig forgets the tempo its first take derived (SEG-117)
+
+- On the console (build 298), a free first take derived a tempo, and
+  clearing every track kept it. Each later first take then followed that
+  tempo, so the beat analysis (#1936) never ran again until Clear tempo was
+  pressed: it only analyses a take recorded with no tempo.
+- The engine's all-empty reset (`handle_clear` and the drop path) now
+  returns a DERIVED tempo to none (`le_forget_derived_tempo`), so the next
+  free take derives its own tempo and is analysed. A manual or tapped tempo
+  survives, as before.
+- The cleared value is kept in `cleared_bpm`. An undo of the clear
+  (`le_restore_track_clock`) puts it back with its source, unless a tempo
+  was set since; any new tempo reference (`le_tempo_latch`) forgets it.
+- A count-in on a first take after a clear now needs a tempo set after the
+  clear; the derived one no longer carries over.
+- D6 in `docs/plan/2026-07-22-feat-tempo-aware-looper-modes-plan.md` is
+  revised to match. The Clear All tempo-reset offer it described was never
+  built, and is no longer needed.
+
+## November 2026 A saved Free or Song session opens (SEG-108)
+
+- On the console (build 295), opening a Song-mode session with two tracks
+  of different lengths failed, and the failed Open left audio stopped
+  until `segno.service` restarted. A session with tracks saved in Free or
+  Song had never opened: the engine's session commit only knew a shared
+  loop. "New session 5" saved no base, so its takes were never committed
+  ("session import commit was refused"); "t" kept the tempo pair from
+  before its switch into Song, so the recall asked for a shared loop of
+  453,792 frames, which Song refuses ("failed to commit the session:
+  invalid").
+- `le_engine_commit_session` takes base 0 and no grid in Free and Song and
+  parks each imported take stopped on its own clock at its own length (one
+  lap, no span, lap 0); the master stays dormant. A base or a grid is
+  still refused there. A Free or Song rig keeps each take's own length, so
+  a recorded pair left from another mode is not applied.
+- `SessionCubit._applyRig` logs the apply's own error and stack
+  (`session: apply failed`) before the mix rollback, and a boot failure's
+  (`session: boot failed`). After a failed apply rolls back, audio comes
+  back on the emptied rig with a warm start on the last config, as at
+  boot; a refused start leaves the stage's "Audio engine stopped" notice.
+- `packages/looper_repository/test/song_session_native_test.dart` opens
+  both bundles' shapes on the native engine; both console bundles also
+  opened through `SessionRepository.open` in a local check. On the console
+  (build 296), both sessions opened and audio stayed up.
 
 ## November 2026 A save of loops with unrelated lengths no longer runs out of memory (SEG-107)
 
@@ -1196,12 +1273,14 @@ a take's chains, where it used to hold each effect as it stood at arm.
   built on. The embedder API only gained members between 3.47 and 3.50
   (Vulkan external textures, frozen-struct notes), and
   `MakeRenderTargetFromBackingStoreImpeller` is unchanged, so ivi-homescreen
-  needed no change for it. ivi-homescreen is now pinned at upstream v3.0
-  `9eeee89`, which has the pixel-ratio and shutdown fixes (#1834); the MSAA
-  framebuffer (#1687) is the one patch left. Since 2026-11-23 it is pinned at
-  `35e04ad`, the merge of toyota-connected/ivi-homescreen#861, which carries
-  the MSAA framebuffer upstream. Upstream leaves it off on drm-kms-egl, so
-  `homescreen.toml` sets `msaa_samples = 4`, and no patches are left.
+  needed no change for it. ivi-homescreen is pinned at upstream
+  [v3.1.0](https://github.com/toyota-connected/ivi-homescreen/releases/tag/v3.1.0)
+  (`090a134`, the tip of the v3.0 branch). That release carries the
+  pixel-ratio and shutdown fixes (#1834) and the MSAA framebuffer (#861).
+  Upstream leaves MSAA off on drm-kms-egl, so `homescreen.toml` sets
+  `msaa_samples = 4`, and no patches are left. v3.1.0 also keeps one DRM
+  framebuffer per scanout buffer (#914): removing one per frame could hold
+  a GL-composited Pi 5 session at 30 fps after a GPU overload.
 - 3.50 adds `--impeller-use-sdfs`: rects, rounded rects, circles, ovals and
   lines drawn from signed distance fields and anti-aliased in the shader.
   Flutter's GTK, macOS and Windows embedders always pass it; the embedder API
@@ -2039,7 +2118,9 @@ a take's chains, where it used to hold each effect as it stood at arm.
 - The owner's decision on #1562: direction 1 (the top bar's centre says a
   passing message in place of the session name; a must-act message turns the
   whole bar into a banner) plus direction 3's per-track messages on the track
-  cards, and the same message as a band across the readout's top margin.
+  cards. The same message also crossed the readout as a band; that band,
+  and the notice on the readout payload, were removed later (see the
+  readout restart note above).
 - One cubit, `NoticesCubit` (`lib/notices/`), provided at the app root:
   `show` (top bar, goes by itself), `showOnTrack` (that track's card),
   `raise` / `clear` (must-act, until the condition clears) and `setHeld`
@@ -2051,8 +2132,8 @@ a take's chains, where it used to hold each effect as it stood at arm.
   the performance views' `FootTopBar`, the settings frame), laid out by the
   shared `TopBarLayout`, so the side controls never move and the message sits
   on the session name's baseline at its size; `TrackNotice` in the Track and
-  Wave cards (a Mixer strip is all controls: it rings and the bar says it);
-  the readout's band (`ReadoutNotice` over the screen link).
+  Wave cards (a Mixer strip is all controls: it rings and the bar says it).
+  The readout no longer carries a band.
 - Sizes and type ramp in the `NoticeTheme` extension, gaps from the new
   `SpacingTheme` scale, colours from `SurfaceTheme` (new `warningTint`,
   `warningLine`). Screenshots: `notice_*` in the tracks and notices suites.

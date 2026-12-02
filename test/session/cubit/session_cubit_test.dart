@@ -2,10 +2,10 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:backing_repository/backing_repository.dart'
-    show BackingEnd, BackingTransport;
+import 'package:backing_repository/backing_repository.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:local_storage_client/testing.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
@@ -30,11 +30,12 @@ import 'package:segno/looper/model/record_start.dart';
 import 'package:segno/looper/model/record_timing.dart';
 import 'package:segno/session/application/session_settings_coordinator.dart';
 import 'package:segno/session/session.dart';
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/backing_fixture.dart';
-import '../../helpers/fake_key_value_store.dart';
+import '../../helpers/test_log.dart';
 
 class _MockSessionRepository extends Mock implements SessionRepository;
 
@@ -45,6 +46,7 @@ class _MockPerformanceRepository extends Mock implements PerformanceRepository;
 class _WriteThenThrowPersistence implements MixSettingsPersistence {
   String? durable = 'previous mix';
   bool refuseRestore = false;
+  bool failWrite = true;
   int restores = 0;
 
   @override
@@ -53,7 +55,9 @@ class _WriteThenThrowPersistence implements MixSettingsPersistence {
   @override
   Future<void> write(String device, MixSettingsSnapshot candidate) async {
     durable = 'incoming mix';
-    throw StateError('write reported failure after reaching disk');
+    if (failWrite) {
+      throw StateError('write reported failure after reaching disk');
+    }
   }
 
   @override
@@ -87,6 +91,9 @@ const _conversion = SessionConversion(
   notes: ['monitors[0].volume: 1.5 lowered to the live-input ceiling of 1'],
   changes: {SessionConversionChange.monitorLevelLowered},
 );
+
+/// The config the console's audio ran on before an Open.
+const _engineConfig = EngineConfig(sampleRate: 48000, bufferFrames: 128);
 
 const _session = Session(
   sampleRate: 48000,
@@ -229,6 +236,7 @@ void main() {
   late LooperRepository looper;
   late PerformanceRepository performance;
   late MixSettingsCoordinator mixSettings;
+  late RecordingLog log;
   late FxChainPersistence fxPersistence;
   late SessionSettingsCoordinator captureSettings;
   late MixSettingsPersistence mixPersistence;
@@ -279,6 +287,7 @@ void main() {
     addTearDown(looperStates.close);
     settings = SettingsRepository(store: FakeKeyValueStore());
     fade = FadeSettings(
+      log: silentLog,
       repository: looper,
       settings: settings,
       blocked: () => false,
@@ -315,6 +324,7 @@ void main() {
     when(() => looper.trackLengthPresetOverrides).thenReturn(const {});
     when(() => looper.state).thenReturn(const LooperState());
     mixSettings = MixSettingsCoordinator(
+      log: silentLog,
       repository: looper,
       persistence: mixPersistence,
       device: () => looper.state.status.deviceName,
@@ -328,17 +338,20 @@ void main() {
         .thenAnswer((_) async => EngineResult.ok);
   });
 
-  SessionCubit build() => SessionCubit(
-    guards: GuardRegistry(),
-    captureSettings: captureSettings,
-    fxPersistence: fxPersistence,
-    settings: settings,
-    repository: repository,
-    looper: looper,
-    performance: performance,
-    mixSettings: mixSettings,
-    mixPersistence: mixPersistence,
-  );
+  SessionCubit build({SessionControls? controls, RecordingLog? log}) =>
+      SessionCubit(
+        controls: controls ?? SessionControls(),
+        log: log?.sink ?? silentLog,
+        guards: GuardRegistry(),
+        captureSettings: captureSettings,
+        fxPersistence: fxPersistence,
+        settings: settings,
+        repository: repository,
+        looper: looper,
+        performance: performance,
+        mixSettings: mixSettings,
+        mixPersistence: mixPersistence,
+      );
 
   for (final accepted in [true, false]) {
     test('Save waits for a pending length receipt, and writes the requested '
@@ -783,6 +796,48 @@ void main() {
       },
     );
 
+    blocTest<SessionCubit, SessionState>(
+      'a failed apply brings audio back, warm, on the config that ran '
+      '(SEG-108)',
+      setUp: () {
+        log = RecordingLog();
+        stubCatalog();
+        when(
+          () =>
+              repository.open(any(), liveSettings: any(named: 'liveSettings')),
+        ).thenAnswer(
+          _opened(
+            (_) async => (
+              session: _session,
+              heardStems: const <(int, int), List<Float32List>>{},
+              laneStems: <(int, int), List<Float32List>>{},
+            ),
+          ),
+        );
+        when(() => looper.applySession(any())).thenThrow(StateError('refused'));
+        when(() => looper.lastEngineConfig).thenReturn(_engineConfig);
+        when(() => looper.startEngine(_engineConfig, warmUp: true))
+            .thenReturn(EngineResult.ok);
+      },
+      build: () => build(log: log),
+      act: (cubit) => cubit.open('A'),
+      verify: (cubit) {
+        expect(cubit.state.status, SessionStatus.failure);
+        expect(cubit.state.errorMessage, contains('refused'));
+        expect(_errorLines(log), ['E session: apply failed']);
+        expect(log.errors, [
+          isA<StateError>().having((e) => e.message, 'message', 'refused'),
+        ]);
+        verifyInOrder([
+          () => looper.applySession(any()),
+          looper.stopEngine,
+          looper.clearSessionBootStartBlock,
+          () => looper.startEngine(_engineConfig, warmUp: true),
+        ]);
+        expect(fxPersistence.sessionTransitionActive, isFalse);
+      },
+    );
+
     test('an open is refused at its commit while an audio change is in '
         'flight, before anything changes (#1198)', () async {
       stubCatalog();
@@ -807,6 +862,8 @@ void main() {
           purpose: 'audio apply',
         );
       final cubit = SessionCubit(
+        controls: SessionControls(),
+        log: silentLog,
         captureSettings: captureSettings,
         fxPersistence: fxPersistence,
         settings: settings,
@@ -864,6 +921,8 @@ void main() {
         );
       });
       final cubit = SessionCubit(
+        controls: SessionControls(),
+        log: silentLog,
         captureSettings: captureSettings,
         fxPersistence: fxPersistence,
         settings: settings,
@@ -1036,6 +1095,7 @@ void main() {
           ..refuseRestore = refuseRestore;
         mixPersistence = failing;
         mixSettings = MixSettingsCoordinator(
+          log: silentLog,
           repository: looper,
           persistence: failing,
           device: () => looper.state.status.deviceName,
@@ -1229,6 +1289,7 @@ void main() {
       'a failed write-back reports saveFailed and leaves the open session '
       'and catalog as they were (19/05)',
       setUp: () {
+        log = RecordingLog();
         stubCatalog();
         when(
           () => repository.save(
@@ -1246,7 +1307,7 @@ void main() {
         currentSessionName: 'A',
         sessions: summaries,
       ),
-      build: build,
+      build: () => build(log: log),
       act: (cubit) => cubit.save(),
       skip: 1,
       expect: () => [
@@ -1256,6 +1317,16 @@ void main() {
             .having((s) => s.currentSessionId, 'id', 'A')
             .having((s) => s.sessions, 'sessions', summaries),
       ],
+      verify: (_) {
+        expect(_errorLines(log), ['E session: save failed']);
+        expect(log.errors, [
+          isA<FileSystemException>().having(
+            (e) => e.message,
+            'message',
+            'disk full',
+          ),
+        ]);
+      },
     );
 
     blocTest<SessionCubit, SessionState>(
@@ -1430,11 +1501,12 @@ void main() {
         'that cannot be written back still loads, and says the original is '
         'unchanged',
         setUp: () {
+          log = RecordingLog();
           stubConvertedOpen();
           when(() => repository.commitConversion(any(), any()))
               .thenThrow(const FileSystemException('read-only'));
         },
-        build: build,
+        build: () => build(log: log),
         act: (cubit) => cubit.open('A'),
         skip: 2,
         expect: () => [
@@ -1443,6 +1515,12 @@ void main() {
               .having((s) => s.outcome, 'outcome', SessionOutcome.loaded)
               .having((s) => s.conversion?.written, 'written', isFalse),
         ],
+        verify: (_) {
+          const line =
+              'W session conversion not written back: /root/A: '
+              "FileSystemException: read-only, path = ''";
+          expect(log.lines.where((line) => line.startsWith('W ')), [line]);
+        },
       );
 
       blocTest<SessionCubit, SessionState>(
@@ -1881,6 +1959,8 @@ void main() {
           when(() => looper.cancelArm(channel: any(named: 'channel')))
               .thenReturn(EngineResult.ok);
           final cubit = SessionCubit(
+            controls: SessionControls(),
+            log: silentLog,
             captureSettings: captureSettings,
             fxPersistence: fxPersistence,
             settings: settings,
@@ -1910,6 +1990,8 @@ void main() {
           when(() => looper.stopRecordControl(channel: any(named: 'channel')))
               .thenReturn(EngineResult.ok);
           final cubit = SessionCubit(
+            controls: SessionControls(),
+            log: silentLog,
             captureSettings: captureSettings,
             fxPersistence: fxPersistence,
             settings: settings,
@@ -2008,6 +2090,7 @@ void main() {
       SessionCubit buildWithPedals({
         required void Function(String) onPedalBindings,
       }) => SessionCubit(
+        log: silentLog,
         guards: GuardRegistry(),
         captureSettings: captureSettings,
         fxPersistence: fxPersistence,
@@ -2017,9 +2100,11 @@ void main() {
         performance: performance,
         mixSettings: mixSettings,
         mixPersistence: mixPersistence,
-        currentPedalBindings: () => 'remap',
-        onPedalBindings: onPedalBindings,
-        releaseHeldBindings: () => events.add('release'),
+        controls: _controls(
+          inForce: 'remap',
+          bindings: onPedalBindings,
+          release: () => events.add('release'),
+        ),
       );
 
       test('applies the empty rig with the live settings, then saves it as '
@@ -2484,6 +2569,7 @@ void main() {
           Future<void> Function(Map<int, String>)? renameTracks,
           void Function(String)? onPedalBindings,
         }) => SessionCubit(
+          log: silentLog,
           guards: GuardRegistry(),
           captureSettings: captureSettings,
           fxPersistence: fxPersistence,
@@ -2493,19 +2579,19 @@ void main() {
           performance: performance,
           mixSettings: mixSettings,
           mixPersistence: mixPersistence,
-          // A remap is only installed back when there is one; the save stub
-          // takes none.
-          currentPedalBindings: onPedalBindings == null
-              ? () => ''
-              : () => 'remap',
-          onPedalBindings: onPedalBindings ?? (_) {},
-          releaseHeldBindings: () => events.add('release'),
           renameTracks:
               renameTracks ??
               (names) async {
                 events.add('rename');
                 renamed.add(names);
               },
+          // A remap is only installed back when there is one; the save stub
+          // takes none.
+          controls: _controls(
+            inForce: onPedalBindings == null ? '' : 'remap',
+            bindings: onPedalBindings,
+            release: () => events.add('release'),
+          ),
         );
 
         test('puts its chains on its tracks, drops their lane chains, keeps '
@@ -3569,6 +3655,8 @@ void main() {
       when(repository.listSessions).thenAnswer((_) async => const []);
       final coordinator = withBacking();
       final cubit = SessionCubit(
+        controls: SessionControls(),
+        log: silentLog,
         captureSettings: coordinator,
         fxPersistence: fxPersistence,
         settings: settings,
@@ -3592,7 +3680,7 @@ void main() {
       expect(backing.repository.state.position, 0);
       expect(backing.settings.mix.level, 0.4);
       expect(backing.settings.clickPan, -0.5);
-      expect(backing.engine.backingState().endMode, BackingEnd.repeat);
+      expect(backing.engine.backingState().endMode, le.BackingEnd.repeat);
       final current = coordinator.current();
       expect(current.backing, saved);
       expect(current.clickPan, -0.5);
@@ -3632,6 +3720,7 @@ void main() {
         when(repository.listSessions).thenAnswer((_) async => const []);
 
         final cubit = SessionCubit(
+          log: silentLog,
           guards: GuardRegistry(),
           captureSettings: captureSettings,
           fxPersistence: fxPersistence,
@@ -3641,8 +3730,10 @@ void main() {
           performance: performance,
           mixSettings: mixSettings,
           mixPersistence: mixPersistence,
-          onPedalBindings: (_) => order.add('onPedalBindings'),
-          releaseHeldBindings: () => order.add('releaseHeldBindings'),
+          controls: _controls(
+            bindings: (_) => order.add('onPedalBindings'),
+            release: () => order.add('releaseHeldBindings'),
+          ),
         );
         addTearDown(cubit.close);
 
@@ -3686,6 +3777,7 @@ void main() {
         when(repository.listSessions).thenAnswer((_) async => const []);
 
         final cubit = SessionCubit(
+          log: silentLog,
           guards: GuardRegistry(),
           captureSettings: captureSettings,
           fxPersistence: fxPersistence,
@@ -3695,7 +3787,7 @@ void main() {
           performance: performance,
           mixSettings: mixSettings,
           mixPersistence: mixPersistence,
-          onPedalBindings: (_) => committed = true,
+          controls: _controls(bindings: (_) => committed = true),
         );
         addTearDown(cubit.close);
 
@@ -3703,6 +3795,80 @@ void main() {
 
         expect(cubit.state.status, SessionStatus.failure);
         expect(committed, isFalse);
+        verify(looper.stopEngine).called(1);
+      },
+    );
+
+    void stubOpenX() {
+      when(() => repository.bundlePathOf(any()))
+          .thenAnswer((_) async => '/b/X');
+      when(
+        () => repository.open(any(), liveSettings: any(named: 'liveSettings')),
+      ).thenAnswer(
+        _opened(
+          (_) async => (
+            session: const Session(
+              sampleRate: 48000,
+              channels: 1,
+              baseLengthFrames: 0,
+              tracks: [],
+              pedalBindings: '[{"button":"stop","target":"t"}]',
+            ),
+            heardStems: const <(int, int), List<Float32List>>{},
+            laneStems: <(int, int), List<Float32List>>{},
+          ),
+        ),
+      );
+      when(() => looper.applySession(any())).thenAnswer((_) async {});
+      when(repository.listSessions).thenAnswer((_) async => const []);
+    }
+
+    test(
+      'a release that throws rolls the mix back and applies nothing',
+      () async {
+        stubOpenX();
+        final persistence = _WriteThenThrowPersistence()..failWrite = false;
+        mixPersistence = persistence;
+        mixSettings = MixSettingsCoordinator(
+          log: silentLog,
+          repository: looper,
+          persistence: persistence,
+          device: () => looper.state.status.deviceName,
+        );
+        addTearDown(mixSettings.close);
+        captureSettings = buildCapture();
+        final cubit = build(
+          controls: _controls(release: () => throw StateError('release')),
+        );
+        addTearDown(cubit.close);
+
+        await cubit.open('X');
+
+        expect(cubit.state.status, SessionStatus.failure);
+        expect(cubit.state.errorMessage, contains('release'));
+        expect(persistence.restores, 1);
+        expect(persistence.durable, 'previous mix');
+        verifyNever(() => looper.applySession(any()));
+      },
+    );
+
+    test(
+      'a binding load that throws at boot takes the boot-failed path',
+      () async {
+        stubOpenX();
+        final cubit = build(
+          controls: _controls(bindings: (_) => throw StateError('bindings')),
+        );
+        addTearDown(cubit.close);
+
+        await cubit.open('X');
+
+        expect(cubit.state.status, SessionStatus.failure);
+        expect(cubit.state.error, SessionError.bootPersistence);
+        expect(cubit.state.bootRecoveryRequired, isTrue);
+        expect(cubit.state.errorMessage, contains('bindings'));
+        expect(cubit.state.outcome, isNot(SessionOutcome.loaded));
+        verify(() => looper.applySession(any())).called(1);
         verify(looper.stopEngine).called(1);
       },
     );
@@ -3724,6 +3890,7 @@ void main() {
       ).thenAnswer((_) async => _session);
 
       final cubit = SessionCubit(
+        log: silentLog,
         guards: GuardRegistry(),
         captureSettings: captureSettings,
         fxPersistence: fxPersistence,
@@ -3733,7 +3900,7 @@ void main() {
         performance: performance,
         mixSettings: mixSettings,
         mixPersistence: mixPersistence,
-        currentPedalBindings: () => 'the-remap-in-force',
+        controls: _controls(inForce: 'the-remap-in-force'),
       );
       addTearDown(cubit.close);
 
@@ -3759,3 +3926,21 @@ Future<OpenedSession> Function(Invocation) _opened(
   FutureOr<SessionBundle> Function(Invocation) answer,
 ) =>
     (invocation) async => (bundle: await answer(invocation), conversion: null);
+
+/// Session controls with [inForce] set, following a load's bindings with
+/// [bindings] and a release with [release], as the control cubit does.
+SessionControls _controls({
+  String inForce = '',
+  void Function(String encoded)? bindings,
+  void Function()? release,
+}) {
+  return SessionControls()
+    ..setBindingsInForce(inForce)
+    ..follow(loadedBindings: bindings ?? (_) {}, release: release ?? () {});
+}
+
+/// The error lines [log] holds.
+List<String> _errorLines(RecordingLog log) => [
+  for (final line in log.lines)
+    if (line.startsWith('E ')) line,
+];

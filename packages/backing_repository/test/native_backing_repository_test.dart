@@ -2,6 +2,7 @@
 library;
 
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:backing_repository/backing_repository.dart';
@@ -62,6 +63,13 @@ void main() {
             ..parent.createSync(recursive: true);
           return File(source).copySync(target.path).path;
         },
+        digester: (path) => Isolate.run(
+          () => switch (const NativeStorageIo().digestFile(path)) {
+            FileDigested(:final sha256) => sha256,
+            _ => null,
+          },
+        ),
+        syncDirectory: const NativeStorageIo().syncDirectory,
       );
       final source = writeWav('Evening lights.wav', 1000);
       final asset = await store.import(source);

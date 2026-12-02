@@ -1,13 +1,9 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:io';
 
 import 'package:bloc/bloc.dart';
-import 'package:daw_export/daw_export.dart';
 import 'package:equatable/equatable.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:performance_repository/performance_repository.dart';
-import 'package:segno/performance/application/daw_project_export.dart';
 import 'package:storage_repository/storage_repository.dart';
 
 part 'performance_recorder_state.dart';
@@ -25,11 +21,29 @@ part 'performance_recorder_state.dart';
 /// (`recoverCapture` has no live session to disarm) — deliberately: it runs
 /// silently in the repository's background, emitting no state at all.
 ///
-/// The manifest → [DawProject] mapping stays inside `daw_export`
-/// ([DawManifestReader]) — this cubit only decides *when* to call it and
-/// writes the resulting bytes to disk, keeping `daw_export` itself free of
-/// write-side I/O.
-class PerformanceRecorderCubit extends Cubit<PerformanceRecorderState> {
+/// The manifest → `DawProject` mapping stays inside `daw_export`
+/// (`DawManifestReader`), and the repository writes the project
+/// ([PerformanceRepository.writeDawProject]); this cubit only decides *when*
+/// to call it.
+class PerformanceRecorderCubit({
+  required PerformanceRepository performance,
+
+  /// How often [PerformanceRecorderArmed.elapsed] refreshes while armed.
+  final Duration _armedTickInterval = const Duration(milliseconds: 250),
+
+  /// How often [PerformanceRepository.renderProgress] is polled after
+  /// disarm.
+  final Duration _renderPollInterval = const Duration(milliseconds: 200),
+  final DateTime Function() _now = DateTime.now,
+  // The editor's bloc parser reads this nullable parameter as a method.
+  // ignore: prefer_void_public_cubit_methods
+  Future<int?> Function(String path)? freeSpaceBytes,
+  final PerformanceChains Function() _currentChains = _noChains,
+  final PerformanceNames Function() _currentNames = _noNames,
+  final bool Function() _takeLocked = _neverLocked,
+  final StorageRepository? _storage,
+  final StorageDestination Function() _destination = _internal,
+}) extends Cubit<PerformanceRecorderState> {
   /// Creates a [PerformanceRecorderCubit] driving [performance].
   ///
   /// [_armedTickInterval] paces the [PerformanceRecorderArmed] elapsed-time
@@ -77,22 +91,7 @@ class PerformanceRecorderCubit extends Cubit<PerformanceRecorderState> {
   /// (the drive pulled) ends the take as [PerformanceStopReason.volumeLost].
   /// Without [_storage] every take goes to Internal. A pedal arm reaches the
   /// repository directly and records to Internal.
-  new({
-    required PerformanceRepository performance,
-    this._armedTickInterval = const Duration(milliseconds: 250),
-    this._renderPollInterval = const Duration(milliseconds: 200),
-    this._now = DateTime.now,
-    Future<int?> Function(String path)? freeSpaceBytes,
-    this._currentChains = _noChains,
-    this._currentNames = _noNames,
-    this._takeLocked = _neverLocked,
-    this._storage,
-    this._destination = _internal,
-  }) : _performance = performance,
-       _freeSpaceBytes =
-           freeSpaceBytes ??
-           ((path) async => performance.volumeSpace(path)?.freeBytes),
-       super(const PerformanceRecorderIdle()) {
+  this : super(const PerformanceRecorderIdle()) {
     _statusSubscription = _performance.captureStatus.listen(_onStatus);
     _refusalSubscription = _performance.armRefusals.listen(_onArmRefused);
   }
@@ -117,32 +116,22 @@ class PerformanceRecorderCubit extends Cubit<PerformanceRecorderState> {
   /// A warning only. The take itself stops in the engine, at the last whole
   /// frame every stream can hold above the destination's reserve (#1198), so
   /// nothing here races the disk: the engine counts every byte it writes.
-  static const int lowDiskThresholdBytes = 500 * 1024 * 1024;
+  static const int lowDiskThresholdBytes =
+      PerformanceRepository.lowDiskThresholdBytes;
 
   /// Armed ticks between free-space samples for the warning: at 20 the
   /// volume is read every ~5 s, far finer than a disk fills.
   static const int _diskCheckEveryTicks = 20;
 
-  final PerformanceRepository _performance;
-  final DateTime Function() _now;
-  final Future<int?> Function(String path) _freeSpaceBytes;
-  final PerformanceChains Function() _currentChains;
-  final PerformanceNames Function() _currentNames;
-  final bool Function() _takeLocked;
-  final StorageRepository? _storage;
-  final StorageDestination Function() _destination;
+  final PerformanceRepository _performance = performance;
+  final Future<int?> Function(String path) _freeSpaceBytes =
+      freeSpaceBytes ??
+      ((path) async => performance.volumeSpace(path)?.freeBytes);
 
   /// The `recording` lease a take on a USB drive holds, and that drive's
   /// label for the armed readout.
   HeldLease? _lease;
   String? _leaseLabel;
-
-  /// How often [PerformanceRecorderArmed.elapsed] refreshes while armed.
-  final Duration _armedTickInterval;
-
-  /// How often [PerformanceRepository.renderProgress] is polled after
-  /// disarm.
-  final Duration _renderPollInterval;
 
   late final StreamSubscription<PerformanceCaptureStatus> _statusSubscription;
   late final StreamSubscription<PerformanceArmRefusal> _refusalSubscription;
@@ -295,6 +284,10 @@ class PerformanceRecorderCubit extends Cubit<PerformanceRecorderState> {
       _emit(settled);
     });
   }
+
+  /// Opens the take folder at [path] in the host's file manager: the
+  /// completion sheet's Show in Finder.
+  void revealTake(String path) => unawaited(_performance.revealTake(path));
 
   /// Renames the just-delivered capture to [to] (D-NAME) — the completion
   /// sheet's rename action. A no-op when not currently
@@ -806,8 +799,7 @@ class PerformanceRecorderCubit extends Cubit<PerformanceRecorderState> {
 
   bool _isShortEmptyCapture(String dir, Duration elapsed) {
     if (elapsed >= const Duration(seconds: 2)) return false;
-    final entries = EventLogReader.readAll(dir);
-    return entries == null || entries.isEmpty;
+    return !_performance.captureHasEvents(dir);
   }
 
   Future<void> _runRenderPipeline(String dir) async {
@@ -880,10 +872,10 @@ class PerformanceRecorderCubit extends Cubit<PerformanceRecorderState> {
     // manifest before the render started. The DAW project is the only
     // casualty, and Library > Audio's `DAW project` writes it again from the
     // finished bundle — which is why the catch lives here and not inside
-    // [writeDawProject], whose throwing is how the Library reports it.
+    // `writeDawProject`, whose throwing is how the Library reports it.
     List<DawTrack> tracks;
     try {
-      tracks = await writeDawProject(dir, write: _performance.writeTakeFile);
+      tracks = await _performance.writeDawProject(dir);
     } on Object {
       // Any failure, not only a full disk: a malformed manifest throws a
       // cast error, and the take must still complete (#1639).
@@ -893,7 +885,7 @@ class PerformanceRecorderCubit extends Cubit<PerformanceRecorderState> {
     final anyFailed =
         renderFailed ||
         _performance.renderTrackStatuses.any((s) => !s.succeeded);
-    final manifest = _readManifest(dir);
+    final manifest = _performance.readManifest(dir);
     final stoppedEarly = _stopReason ?? _stopReasonOf(manifest);
     _stopReason = null;
     // Belt to the `done`-time snapshot read's braces (#710). The engine's
@@ -926,22 +918,6 @@ class PerformanceRecorderCubit extends Cubit<PerformanceRecorderState> {
         endedBySessionChange: _endedBySessionChange,
       ),
     );
-  }
-
-  /// The finalized capture's own sidecar, or `null` when it is missing or
-  /// unparseable. The durable record of what the drain thread actually did —
-  /// unlike the engine's live counters, it survives a reconfigure.
-  PerformanceManifest? _readManifest(String dir) {
-    final manifestFile = File('$dir/${PerformanceRepository.manifestName}');
-    if (!manifestFile.existsSync()) return null;
-    try {
-      return PerformanceManifest.fromJson(
-        jsonDecode(manifestFile.readAsStringSync()) as Map<String, dynamic>,
-      );
-    } on Object {
-      // Unreadable, or well-formed JSON of the wrong shape (a cast error).
-      return null;
-    }
   }
 
   PerformanceStopReason? _stopReasonOf(PerformanceManifest? manifest) =>

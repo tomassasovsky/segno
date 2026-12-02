@@ -4,12 +4,13 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_frame.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/theme/theme.dart';
+import 'package:segno/wifi/cubit/wifi_cubit.dart';
 import 'package:segno/wifi/view/network_dialogs.dart';
 import 'package:segno/wifi/view/network_password_sheet.dart';
-import 'package:segno/wifi/wifi_cubit.dart';
 import 'package:segno/wifi/wifi_error_message.dart';
 import 'package:segno/wifi/wifi_network_visibility.dart';
 import 'package:wifi_repository/wifi_repository.dart';
@@ -21,13 +22,8 @@ import 'package:wifi_repository/wifi_repository.dart';
 /// and scanned, and the internet checked, only while the page is on screen
 /// (#1817).
 class NetworkSettingsPage extends StatelessWidget {
-  /// Creates a [NetworkSettingsPage].
-  ///
-  /// [repository] overrides the provided [WifiRepository], for tests.
-  const new({this.repository, super.key});
-
-  /// Optional repository override.
-  final WifiRepository? repository;
+  /// Creates a [NetworkSettingsPage] over the provided [WifiRepository].
+  const new({super.key});
 
   /// The content's inset in the frame's content box: its full width,
   /// under the title row.
@@ -36,7 +32,7 @@ class NetworkSettingsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => BlocProvider(
     create: (context) =>
-        WifiCubit(repository: repository ?? context.read<WifiRepository>()),
+        WifiCubit(log: AppLog.sink, repository: context.read<WifiRepository>()),
     child: const _NetworkView(),
   );
 }

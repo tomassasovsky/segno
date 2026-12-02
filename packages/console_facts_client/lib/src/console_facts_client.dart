@@ -1,30 +1,26 @@
-import 'package:console_facts_client/src/console_facts_models.dart';
+import 'package:console_facts_client/src/console_facts_reading.dart';
 
 /// The questions the System domain's Storage and About faces, and the app's
 /// start-up notices, ask that nothing else in the app can answer.
 ///
 /// Narrow on purpose. It is not "the appliance": it is exactly what two faces
 /// need, so a desktop build can answer *"I do not know"* to all of it in one
-/// small class rather than by disabling two tabs. The faces key off the
-/// absence — [StorageUsage.known] and the empty strings on [ConsoleFacts] —
-/// so what they draw when the answer is missing is a decision they make, not
-/// a default they inherit.
+/// small class rather than by disabling two tabs. The readings are the
+/// source's own numbers. Which of them the app treats as a known disk, and
+/// which captures are old enough to delete, is the repository's decision.
 abstract interface class ConsoleFactsClient {
   /// Whether this build can answer any of the below.
   bool get isSupported;
 
-  /// What the disk holds, or [StorageUsage.unknown].
-  Future<StorageUsage> storage();
+  /// The disk figures this source can read, or [unknownStorage].
+  Future<StorageReading> storage();
 
-  /// What this console is, or [ConsoleFacts.unknown].
-  Future<ConsoleFacts> facts();
+  /// The identity files this source can read, or [unknownFacts].
+  Future<ConsoleFactsReading> facts();
 
-  /// Deletes captures older than [days], returning how many went.
-  ///
-  /// The only write on this interface. It does **not** return the new usage:
-  /// the caller re-reads [storage] afterwards, so what the face shows is
-  /// measured rather than a model of what the delete should have done.
-  Future<int> deleteCapturesOlderThan(int days);
+  /// Drops captures the source has kept longer than [days], returning how
+  /// many it removed. A source with no retention store returns 0.
+  Future<int> removeCaptures(int days);
 
   /// How many devices an earlier build paired over Bluetooth, from the
   /// pairings it kept on the data volume, or 0 when there are none or the

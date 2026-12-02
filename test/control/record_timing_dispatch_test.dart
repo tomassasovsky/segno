@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:controller_repository/controller_repository.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:local_storage_client/testing.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:midi_device_repository/midi_device_repository.dart';
 import 'package:operation_guards/operation_guards.dart';
@@ -19,33 +20,36 @@ import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/model/record_timing.dart';
-import 'package:segno/pedal/console_ctrl_source.dart';
+import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show EngineSnapshot, TrackSnapshot;
+    show EngineSnapshot, NativeStorageIo, TrackSnapshot;
+import 'package:segno_engine/segno_engine.dart' as le;
+import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/fake_audio_engine.dart';
 import '../helpers/fake_click_mode_control.dart';
 import '../helpers/fake_click_volume_control.dart';
 import '../helpers/fake_decay_control.dart';
-import '../helpers/fake_key_value_store.dart';
+
 import '../helpers/fake_one_shot_control.dart';
 import '../helpers/fake_record_length_control.dart';
 import '../helpers/fake_record_start_control.dart';
 import '../helpers/test_fade_settings.dart';
+import '../helpers/test_log.dart';
 
 const _timing = TrackRecordTimingTarget(0);
 
 class _Engine extends FakeAudioEngine {
   bool refuse = false;
   @override
-  EngineResult setRecordTimingSettings({
-    required RecordTiming defaultTiming,
-    required GridDivision rememberedDivision,
-    required Map<int, RecordTiming> trackOverrides,
+  le.EngineResult setRecordTimingSettings({
+    required le.RecordTiming defaultTiming,
+    required le.GridDivision rememberedDivision,
+    required Map<int, le.RecordTiming> trackOverrides,
     required int editMask,
   }) => refuse
-      ? EngineResult.notReady
+      ? le.EngineResult.notReady
       : super.setRecordTimingSettings(
           defaultTiming: defaultTiming,
           rememberedDivision: rememberedDivision,
@@ -75,7 +79,12 @@ class _Store extends FakeKeyValueStore {
 
 class _Midi extends MidiDeviceRepository {
   new(SettingsRepository settings)
-    : super(captures: null, settings: settings, pollInterval: Duration.zero);
+    : super(
+        captures: null,
+        loadSavedDevice: settings.loadMidiDevice,
+        saveSavedDevice: settings.saveMidiDevice,
+        pollInterval: Duration.zero,
+      );
   final inputs = StreamController<MidiInputMessage>.broadcast();
   MidiInputSession get session => const MidiInputSession('timing-test', 1);
   @override
@@ -125,11 +134,16 @@ class _Rig {
         .encode();
     store.values['looper.mode'] = LooperMode.free.code;
     settings = SettingsRepository(store: store);
-    owner = RecordTimingSettings(repository: looper, settings: settings);
+    owner = RecordTimingSettings(
+      log: silentLog,
+      repository: looper,
+      settings: settings,
+    );
     unawaited(owner.load());
     pump();
     midi = _Midi(settings);
     mix = MixSettingsCoordinator(
+      log: silentLog,
       repository: looper,
       persistence: SettingsMixPersistence(settings),
       device: () => 'click rig',
@@ -137,12 +151,16 @@ class _Rig {
     pedal = PedalRepository(link, clock: () => clock.elapsed);
     controller = ControllerRepository(sources: [ConsoleCtrlSource(pedal)]);
     performance = PerformanceRepository(
+      bootId: () => '',
+      storageIo: NativeStorageIo.new,
       guards: GuardRegistry(),
       engine: engine,
       exportsRoot: () async => Directory.systemTemp.path,
     );
     final ownedFade = testFadeSettings();
     cubit = ControlCubit(
+      sessions: SessionControls(),
+      log: silentLog,
       looper: looper,
       pedal: pedal,
       settings: settings,
@@ -165,6 +183,7 @@ class _Rig {
         recordTiming: owner,
         fade: ownedFade,
       ),
+      tunerSettings: TunerSettings(settings: settings),
     );
     link.hello();
     unawaited(cubit.load());
@@ -262,9 +281,9 @@ class _Rig {
     pump();
   }
 
-  void capture(TrackState state) {
+  void capture(le.TrackState state) {
     engine.nextSnapshot = const EngineSnapshot.initial().copyWith(
-      looperMode: LooperMode.free,
+      looperMode: le.LooperMode.free,
       tracks: [
         TrackSnapshot(
           state: state,
@@ -433,7 +452,7 @@ void main() {
         } else {
           r.note(127);
         }
-        r.capture(TrackState.recording);
+        r.capture(le.TrackState.recording);
         if (external) {
           r.external(high: false);
         } else {
@@ -442,7 +461,7 @@ void main() {
         expect(r.live, external ? 6 : 4);
         expect(r.durable, external ? 1 : 0);
         expect(r.engine.stopCalls, 0);
-        r.capture(TrackState.empty);
+        r.capture(le.TrackState.empty);
         expect(r.live, external ? 1 : 0);
         expect(r.engine.stopCalls, 0);
       });
@@ -509,14 +528,14 @@ void main() {
             if (edited) r.ordinary(value: 2);
             r.bind();
             final before = (r.live, r.durable);
-            r.capture(TrackState.recording);
+            r.capture(le.TrackState.recording);
             if (external) {
               r.external(high: true);
             } else {
               r.note(127);
             }
             expect((r.live, r.durable), before);
-            r.capture(TrackState.empty);
+            r.capture(le.TrackState.empty);
             if (external) {
               r.external(high: false);
             } else {

@@ -1,7 +1,7 @@
 /// A minimal asynchronous key-value persistence boundary.
 ///
-/// Repositories depend on this interface and inject a fake in tests; the
-/// production implementation is `SharedPreferencesKeyValueStore`.
+/// Repositories depend on this interface and inject `FakeKeyValueStore` in
+/// tests. The app constructs the shared_preferences implementation.
 abstract interface class KeyValueStore {
   /// Reads the integer stored at [key], or `null` if absent.
   Future<int?> getInt(String key);

@@ -99,7 +99,7 @@ class LibraryListen extends Equatable {
   /// Frames of it played.
   final int position;
 
-  /// Whether only the first [kAuditionMaxSeconds] of a longer preview play.
+  /// Whether only the first two minutes of a longer preview play.
   final bool truncated;
 
   /// The engine's rate, which [frames] and [position] count at (the decoder
@@ -119,21 +119,6 @@ class LibraryListen extends Equatable {
     sampleRate,
     starting,
   ];
-}
-
-/// Why Listen did not start.
-enum LibraryListenRefusal {
-  /// The session has no preview, or it does not decode.
-  unplayable,
-
-  /// No audio device is running.
-  noDevice,
-
-  /// A performance capture is armed.
-  performanceArmed,
-
-  /// The preview before last is still being handed back.
-  busy,
 }
 
 /// Why a backup stopped or could not start (pen 34 `Retry an interrupted

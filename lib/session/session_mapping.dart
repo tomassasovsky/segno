@@ -225,9 +225,9 @@ String _encodedAllTracksChain(
 /// engine snapshot cannot read back. The rig — not settings — is the truth
 /// being captured, exactly as in [chainsFromLooper]; the manifest keeps effects
 /// structured (canonical JSON `daw_export` reads directly) rather than encoded,
-/// so the chains cross the boundary as engine models — with each stage's
-/// chain-enabled flag alongside, since a bypassed chain must replay bypassed
-/// (R3).
+/// so the chains cross the boundary as effect snapshots of that JSON — with
+/// each stage's chain-enabled flag alongside, since a bypassed chain must
+/// replay bypassed (R3).
 PerformanceChains performanceChainsFromLooper(LooperRepository looper) {
   return PerformanceChains(
     laneChains: [
@@ -235,7 +235,7 @@ PerformanceChains performanceChainsFromLooper(LooperRepository looper) {
         PerformanceLaneChain(
           channel: entry.key.$1,
           lane: entry.key.$2,
-          effects: trackEffectsToEngine(entry.value.entries),
+          effects: trackEffectsSnapshot(entry.value.entries),
           chainEnabled: entry.value.chainEnabled,
         ),
     ],
@@ -250,7 +250,7 @@ PerformanceChains performanceChainsFromLooper(LooperRepository looper) {
           outputMask: monitor.outputMask,
           volume: monitor.volume,
           muted: monitor.muted,
-          effects: trackEffectsToEngine(monitor.effects),
+          effects: trackEffectsSnapshot(monitor.effects),
           chainEnabled: monitor.chainEnabled,
         ),
     ],
@@ -258,7 +258,7 @@ PerformanceChains performanceChainsFromLooper(LooperRepository looper) {
       for (final entry in looper.allTrackChains().entries)
         PerformanceTrackChain(
           channel: entry.key,
-          effects: trackEffectsToEngine(entry.value.entries),
+          effects: trackEffectsSnapshot(entry.value.entries),
           chainEnabled: entry.value.chainEnabled,
         ),
     ],
@@ -269,7 +269,7 @@ PerformanceChains performanceChainsFromLooper(LooperRepository looper) {
       for (final entry in looper.allOutputChains().entries)
         PerformanceOutputChain(
           bus: entry.key,
-          effects: trackEffectsToEngine(entry.value.entries),
+          effects: trackEffectsSnapshot(entry.value.entries),
           chainEnabled: entry.value.chainEnabled,
         ),
     ],

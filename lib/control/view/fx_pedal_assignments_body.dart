@@ -1,13 +1,14 @@
 import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/common/console_surface.dart';
+import 'package:segno/control/binding/control_rig.dart';
 import 'package:segno/control/binding/pedal_button_legend.dart';
+import 'package:segno/control/binding/pedal_switch_names.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
@@ -227,17 +228,17 @@ class _TrackRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final surface = context.surface;
-    final looper = context.read<LooperRepository>();
+    final rig = context.read<ControlCubit>().state.rig;
     final trackNames = context.watch<TracksCubit>().state.names;
     final target = binding?.decodeTarget();
-    final resolves = target != null && looper.bindingResolves(target);
+    final resolves = target != null && rig.bindingResolves(target);
 
     return ConsoleRow(
       title: pedalSwitchLabel(l10n, button, bank),
       value: switch ((binding, resolves)) {
         (null, _) => l10n.controlUnassigned,
         (_, false) => l10n.controlTargetMissing,
-        _ => _boundLabel(l10n, trackNames, looper, target!),
+        _ => boundTargetLabel(l10n, trackNames, rig, target!),
       },
       // A binding whose target is gone takes the warning tone. Drawing it in
       // the muted grey of "unassigned" would state a different and wrong fact:
@@ -284,7 +285,6 @@ class _AssignSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final cubit = context.read<ControlCubit>();
-    final looper = context.read<LooperRepository>();
     final key = PedalBindingKey.unbindable.contains(button)
         ? null
         : PedalBindingKey(
@@ -326,7 +326,7 @@ class _AssignSection extends StatelessWidget {
     // In signal order: each chain, then its racks (#1711), each rack's own
     // effects under it once the list is asked for them.
     final listed = [
-      for (final target in looper.availableBindingTargets())
+      for (final target in cubit.state.rig.bindingTargets)
         if (showEffects || target is! FxSlotTarget) target,
     ];
 
@@ -385,22 +385,6 @@ class _AssignSection extends StatelessWidget {
   }
 }
 
-/// What a switch's row or card says it is bound to: the rack by its own name
-/// when the binding names a rack, which the pure [bindingTargetLabel] cannot
-/// read from the rig.
-String _boundLabel(
-  AppLocalizations l10n,
-  List<String> trackNames,
-  LooperRepository looper,
-  FxBindingTarget target,
-) => switch (target) {
-  final FxRackTarget rack => switch (fxRackName(looper, rack)) {
-    final name? => '${fxStageLabel(l10n, trackNames, rack.address)} · $name',
-    null => bindingTargetLabel(l10n, trackNames, rack),
-  },
-  _ => bindingTargetLabel(l10n, trackNames, target),
-};
-
 /// One target in the assign list, checked when the switch holds it.
 class _TargetRow extends StatelessWidget {
   const new({
@@ -426,7 +410,7 @@ class _TargetRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final surface = context.surface;
-    final looper = context.read<LooperRepository>();
+    final rig = context.read<ControlCubit>().state.rig;
     final trackNames = context.watch<TracksCubit>().state.names;
     final stage = fxStageLabel(l10n, trackNames, target.address);
     return ConsoleRow(
@@ -435,12 +419,11 @@ class _TargetRow extends StatelessWidget {
         // Named by its own effect rather than by repeating the chain above
         // it, which the row already says at its trailing edge.
         final FxSlotTarget slot =>
-          fxSlotName(l10n, looper, slot) ??
+          fxSlotName(l10n, rig, slot) ??
               bindingTargetLabel(l10n, trackNames, slot),
         // A rack is named by its own name, as on the Effects page.
         final FxRackTarget rack =>
-          fxRackName(looper, rack) ??
-              bindingTargetLabel(l10n, trackNames, rack),
+          fxRackName(rig, rack) ?? bindingTargetLabel(l10n, trackNames, rack),
       },
       titleColor: target is FxSlotTarget ? surface.textSecondary : null,
       state: switch (target) {
@@ -481,17 +464,17 @@ class _SwitchCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final surface = context.surface;
-    final looper = context.read<LooperRepository>();
+    final rig = context.read<ControlCubit>().state.rig;
     final trackNames = context.watch<TracksCubit>().state.names;
     final target = binding?.decodeTarget();
-    final resolves = target != null && looper.bindingResolves(target);
+    final resolves = target != null && rig.bindingResolves(target);
     // Transport switches only — a track switch is a row, and its name depends
     // on the bank a card has no business knowing about.
     final legend = pedalButtonLegend(button);
     final label = switch ((binding, resolves)) {
       (null, _) => l10n.controlUnassigned,
       (_, false) => l10n.controlTargetMissing,
-      _ => _boundLabel(l10n, trackNames, looper, target!),
+      _ => boundTargetLabel(l10n, trackNames, rig, target!),
     };
 
     return FocusableTapTarget(

@@ -8,6 +8,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno_engine/segno_engine.dart' show PumpedNativeEngine;
+import 'package:segno_engine/segno_engine.dart' as le;
 
 /// One 4/4 bar at 120 BPM at 8 kHz; 21333 frames at 90 BPM.
 const _rate = 8000;
@@ -44,14 +45,14 @@ void main() {
           ),
         ),
       ),
-      EngineResult.ok,
+      le.EngineResult.ok,
     );
-    expect(engine.commitSession(_bar, loopBeats: 4), EngineResult.ok);
+    expect(engine.commitSession(_bar, loopBeats: 4), le.EngineResult.ok);
     expect(
-      engine.restoreTempo(bpm: 120, source: TempoSource.manual),
-      EngineResult.ok,
+      engine.restoreTempo(bpm: 120, source: le.TempoSource.manual),
+      le.EngineResult.ok,
     );
-    expect(engine.play(), EngineResult.ok);
+    expect(engine.play(), le.EngineResult.ok);
     engine.pump(frames: 0);
   });
   tearDown(() async {
@@ -106,7 +107,7 @@ void main() {
       expect(engine.snapshot().followTempo, isTrue);
       expect(
         engine.snapshot().tracks[0].pitchModeOverride,
-        PitchMode.followsSpeed,
+        le.PitchMode.followsSpeed,
       );
       expect(repository.setTempo(90), EngineResult.ok);
       await step();
@@ -194,7 +195,7 @@ void main() {
     // retime gave them, so turning Follow on reads each at its ratio.
     expect(recalled.followTempo, isFalse);
     expect(repository.defaultFollowTempo, isFalse);
-    expect(recalled.tracks[1].pitchModeOverride, PitchMode.followsSpeed);
+    expect(recalled.tracks[1].pitchModeOverride, le.PitchMode.followsSpeed);
     expect(
       repository.setFollowTempoSettings(
         defaultFollow: true,

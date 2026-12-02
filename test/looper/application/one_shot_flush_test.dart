@@ -6,6 +6,7 @@ import 'package:segno/looper/application/playback_settings.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/test_log.dart';
 
 class _GatedOneShotStore extends FakeKeyValueStore {
   final entered = Completer<void>();
@@ -30,7 +31,11 @@ void main() {
     );
     final store = _GatedOneShotStore();
     final settings = SettingsRepository(store: store);
-    final owner = PlaybackSettings(repository: repository, settings: settings);
+    final owner = PlaybackSettings(
+      log: silentLog,
+      repository: repository,
+      settings: settings,
+    );
     await owner.load();
     addTearDown(() async {
       if (!store.release.isCompleted) store.release.complete();

@@ -1,5 +1,5 @@
+import 'package:audio_values/audio_values.dart';
 import 'package:equatable/equatable.dart';
-import 'package:segno_engine/segno_engine.dart';
 
 /// Why a backing file could not be imported, loaded or staged.
 enum BackingFailureReason {

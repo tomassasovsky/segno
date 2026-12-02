@@ -17,16 +17,16 @@ part 'console_leds_state.dart';
 /// board shows anyway, so a console without the setting or the sensor looks
 /// as it always has. Automatic with no sensor known holds the manual
 /// brightness; over a gap in the link it holds what it last knew.
-class ConsoleLedsCubit extends Cubit<ConsoleLedsState> {
+class ConsoleLedsCubit({
+  required final SettingsRepository _settings,
+  required PedalRepository pedal,
+}) extends Cubit<ConsoleLedsState> {
   /// Creates a [ConsoleLedsCubit].
-  new({required this._settings, required PedalRepository pedal})
-    : _pedal = pedal,
-      super(const ConsoleLedsState().withLight(pedal.ambientLight)) {
+  this : super(const ConsoleLedsState().withLight(pedal.ambientLight)) {
     _lightSub = pedal.ambientLightChanges.listen(_onLight);
   }
 
-  final SettingsRepository _settings;
-  final PedalRepository _pedal;
+  final PedalRepository _pedal = pedal;
   late final StreamSubscription<PedalAmbientLight?> _lightSub;
 
   /// Restores the saved settings and the last reading a previous run saw.

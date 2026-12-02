@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:local_storage_client/testing.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:performance_repository/performance_repository.dart';
@@ -17,11 +18,13 @@ import 'package:segno/looper/application/settings_owners.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/session/application/session_settings_coordinator.dart';
 import 'package:segno/session/session.dart';
-import 'package:segno_engine/segno_engine.dart' show PumpedNativeEngine;
+import 'package:segno_engine/segno_engine.dart'
+    show NativeStorageIo, PumpedNativeEngine;
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
-import '../helpers/fake_key_value_store.dart';
+import '../helpers/test_log.dart';
 
 /// Open's preservation (plan D7, D8) through a real [SessionCubit] on the
 /// real engine, with the real fingerprint: nothing stubbed between the
@@ -76,16 +79,33 @@ void main() {
       );
       directory = Directory.systemTemp.createTempSync('segno-open-engine-');
       final settings = SettingsRepository(store: FakeKeyValueStore());
-      tempo = TempoSettings(repository: looper, settings: settings);
+      tempo = TempoSettings(
+        log: silentLog,
+        repository: looper,
+        settings: settings,
+      );
       await tempo.load();
       expect((await tempo.recordStartControl.setCountInBars(0)).isOk, isTrue);
-      playback = PlaybackSettings(repository: looper, settings: settings);
+      playback = PlaybackSettings(
+        log: silentLog,
+        repository: looper,
+        settings: settings,
+      );
       await playback.load();
-      record = RecordSettings(repository: looper, settings: settings);
+      record = RecordSettings(
+        log: silentLog,
+        repository: looper,
+        settings: settings,
+      );
       await record.load();
-      timing = RecordTimingSettings(repository: looper, settings: settings);
+      timing = RecordTimingSettings(
+        log: silentLog,
+        repository: looper,
+        settings: settings,
+      );
       await timing.load();
       final fade = FadeSettings(
+        log: silentLog,
         repository: looper,
         settings: settings,
         blocked: () => false,
@@ -95,6 +115,7 @@ void main() {
       addTearDown(fade.close);
       projection = FxChainPersistence(looper: looper);
       mix = MixSettingsCoordinator(
+        log: silentLog,
         repository: looper,
         persistence: SettingsMixPersistence(settings),
         device: () => looper.state.status.deviceName,
@@ -103,13 +124,18 @@ void main() {
         guards: guards,
         engine: engine,
         sessionsRoot: () async => directory.path,
+        syncDirectory: (_) {},
       );
       performance = PerformanceRepository(
+        bootId: () => '',
+        storageIo: NativeStorageIo.new,
         guards: guards,
         engine: engine,
         exportsRoot: () async => directory.path,
       );
       session = SessionCubit(
+        controls: SessionControls(),
+        log: silentLog,
         guards: guards,
         settings: settings,
         repository: sessions,
@@ -235,7 +261,7 @@ void main() {
       engine
         ..pump(frames: 256, input: .25)
         ..pump();
-      expect(engine.snapshot().tracks[1].state, TrackState.recording);
+      expect(engine.snapshot().tracks[1].state, le.TrackState.recording);
 
       await session.open(await idOf('Target'));
 
@@ -275,7 +301,7 @@ void main() {
       expect(session.state.status, SessionStatus.success);
       final armed = engine.snapshot().tracks[1];
       expect(armed.pending, isFalse);
-      expect(armed.state, isNot(TrackState.recording));
+      expect(armed.state, isNot(le.TrackState.recording));
       final saved = await sessions.read(
         await sessions.bundlePathOf(await idOf('Armed')),
       );
@@ -293,7 +319,7 @@ void main() {
         engine
           ..pump(frames: 128, input: .25)
           ..pump();
-        expect(engine.snapshot().tracks[0].state, TrackState.overdubbing);
+        expect(engine.snapshot().tracks[0].state, le.TrackState.overdubbing);
 
         await session.open(await idOf('Target'));
 
@@ -330,7 +356,7 @@ void main() {
         isEmpty,
       );
       for (final track in engine.snapshot().tracks) {
-        expect(track.state, TrackState.empty);
+        expect(track.state, le.TrackState.empty);
       }
     });
 
@@ -348,7 +374,7 @@ void main() {
         await sessions.bundlePathOf(await idOf('Recording')),
       );
       expect(saved.session.tracks.map((t) => t.channel), [0, 1]);
-      expect(engine.snapshot().tracks[1].state, TrackState.empty);
+      expect(engine.snapshot().tracks[1].state, le.TrackState.empty);
     });
   });
 }

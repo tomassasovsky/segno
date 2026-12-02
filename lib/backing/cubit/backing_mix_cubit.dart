@@ -11,18 +11,17 @@ part 'backing_mix_state.dart';
 /// Presents the backing mix (level, pan, outputs, End) and the click pan
 /// owners (#1200 Part 6) to Audio routing and the Mixer's `Backing & click`
 /// dialog. It borrows the owners; closing it never closes them.
-class BackingMixCubit extends Cubit<BackingMixState> {
+class BackingMixCubit({required BackingSettings settings})
+    extends Cubit<BackingMixState> {
   /// Follows [settings].
-  new({required BackingSettings settings})
-    : _settings = settings,
-      super(_read(settings)) {
+  this : super(_read(settings)) {
     _subscriptions = [
       settings.mixOwner.changes.listen((_) => _sync()),
       settings.clickPanOwner.changes.listen((_) => _sync()),
     ];
   }
 
-  final BackingSettings _settings;
+  final BackingSettings _settings = settings;
   late final List<StreamSubscription<void>> _subscriptions;
 
   static BackingMixState _read(BackingSettings settings) => BackingMixState(

@@ -3,7 +3,9 @@ import 'dart:io';
 
 import 'package:backing_repository/backing_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:segno_engine/segno_engine.dart';
+import 'package:segno_engine/segno_engine.dart' as le;
+import 'package:segno_engine/segno_engine.dart'
+    hide BackingEnd, BackingEndEvent, BackingTransport, EngineResult;
 
 import 'helpers/fakes.dart';
 
@@ -168,16 +170,16 @@ void main() {
 
   test('an engine refusal is reported and frees the decode', () async {
     final a = await asset('a.wav');
-    engine.refuseWith = EngineResult.capacity;
+    engine.refuseWith = le.EngineResult.capacity;
     expect(await repo.load(a.digest), isFalse);
     expect(failures.single.reason, BackingFailureReason.noMemory);
     expect(decoder.mock.live, 0);
-    engine.refuseWith = EngineResult.notRunning;
+    engine.refuseWith = le.EngineResult.notRunning;
     expect(await repo.stageNext(a.digest), isFalse);
     expect(failures.last.reason, BackingFailureReason.notRunning);
     // A hand-over refused for another reason at the engine's own rate (a
     // full command ring) is not about the file (review of P4, L2).
-    engine.refuseWith = EngineResult.invalid;
+    engine.refuseWith = le.EngineResult.invalid;
     expect(await repo.load(a.digest), isFalse);
     expect(failures.last.reason, BackingFailureReason.busy);
   });
@@ -222,7 +224,7 @@ void main() {
   test('a decoder refusal is reported by its reason', () async {
     final a = await asset('a.wav');
     decoder.beforeDecode = () async => decoder.mock.files[a.path] =
-        const MockAudioFile.refused(EngineResult.tooLong);
+        const MockAudioFile.refused(le.EngineResult.tooLong);
     // ContentDecoder registers from the file before the hook runs, so the
     // hook's refusal is what the decode meets.
     expect(await repo.load(a.digest), isFalse);

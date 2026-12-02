@@ -1,10 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:readout_repository/readout_repository.dart';
 import 'package:segno/l10n/l10n.dart';
-import 'package:segno/notices/notices.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/visualizer/console_readout_view.dart';
-import 'package:segno/visualizer/performance_readout.dart';
 
 import '../helpers/text_fit.dart';
 
@@ -65,12 +64,6 @@ void main() {
             // Custom is the longest function name in both languages.
             mode: 'custom',
             activeBank: 3,
-            // The longest must-act line the band carries.
-            notice: ReadoutNotice(
-              title: lookupAppLocalizations(locale)
-                  .deviceLostNamedBanner('Scarlett 18i20 4th Gen'),
-              tone: NoticeTone.critical,
-            ),
           ),
         );
         expect(tester.takeException(), isNull);

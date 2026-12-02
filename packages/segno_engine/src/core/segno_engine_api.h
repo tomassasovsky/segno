@@ -114,9 +114,10 @@ typedef enum le_track_state {
  * when a defining loop finalizes with sync on and the source was NONE (a set
  * tempo is never re-derived); EXTERNAL is reserved for the Phase E MIDI-clock
  * follower (#1228): written once per beat while an external clock source is
- * selected and the tempo is not locked. A DERIVED tempo survives clearing the loop that
- * produced it (the "dead tempo" lesson): only an explicit reset returns the
- * source to NONE. */
+ * selected and the tempo is not locked. A DERIVED tempo goes with the loop
+ * that produced it (SEG-117): when every track is empty again the source
+ * returns to NONE, and an undo of that clear brings it back. A MANUAL or
+ * TAPPED tempo survives the clear (D6). */
 typedef enum le_tempo_source {
   LE_TEMPO_SOURCE_NONE = 0,     /* no tempo set; tempo_bpm reads 0 */
   LE_TEMPO_SOURCE_MANUAL = 1,   /* LE_CMD_SET_TEMPO */
@@ -1249,7 +1250,8 @@ typedef struct le_track_snapshot {
                           * do something" on a track whose undo_depth is 0. */
   int32_t redo_depth;    /* available redo steps */
   float rms;             /* lane 0 RMS, 0..1 */
-  float peak;            /* lane 0 peak, 0..1 */
+  float peak;            /* the track's meter peak, 0..1 (SEG-114: held
+                          * and falling, see output_peak) */
   uint32_t input_mask;   /* lane 0 input as a bitmask (1 << input_channel, or 0
                           * when lane 0 records no input) */
   uint32_t output_mask;  /* lane 0 output mask */
@@ -1314,7 +1316,8 @@ typedef struct le_track_snapshot {
   /* Absolute stereo peaks AFTER volume, pan and track FX, BEFORE output
    * routing/downmix and the master bus. Values may exceed unity (clipping
    * headroom); never clamped to 1. A mono destination folds the pair later
-   * and need not equal either meter. 0 when no enabled route is audible. */
+   * and need not equal either meter. Meter peaks (SEG-114, see
+   * output_peak): once no enabled route is audible they fall to 0. */
   float peak_l;
   float peak_r;
   uint32_t image_revision; /* last image applied at capture start */
@@ -1806,11 +1809,17 @@ typedef struct le_snapshot {
    * LE_CLIP_HOLD_MS of processed audio. Detected on the RAW device buffer,
    * so the flag reflects the ADC. Loopback-excluded inputs never flag. */
   uint32_t input_clip_mask;
-  /* Trailing (accepted design, slice 1): the master bus's absolute peak over
-   * the most recent block, 0..1 (1.0 = full scale), read AFTER the master
-   * gain and limiter — what actually reaches the outputs. Sums can clip when
-   * no single track does, so the stage footer meters this rather than the
-   * per-track peaks. Sibling of output_rms above. */
+  /* Trailing (accepted design, slice 1): the master bus's absolute meter
+   * peak, 0..1 (1.0 = full scale), read AFTER the master gain and limiter —
+   * what actually reaches the outputs. Sums can clip when no single track
+   * does, so the stage footer meters this rather than the per-track peaks.
+   * Sibling of output_rms above.
+   * Every meter peak here (input_peak, output_peak, input_peaks,
+   * monitor_peaks, output_peaks and a track's peak, peak_l and peak_r) is
+   * a peak meter (SEG-114): it takes a block's peak at once and otherwise
+   * falls 11.8 dB/s (LE_METER_FALL_DB_PER_S, 20 dB in 1.7 s), reading 0
+   * under -120 dBFS. Lane peaks, instrument_peaks and the instrument
+   * sources' input_peaks are still the last block's. */
   float output_peak;
   /* ---- record start settings (accepted design, slice 2b; trailing).
    * Quantize is the control-side gate; auto_record and count_in_bars are
@@ -1820,7 +1829,8 @@ typedef struct le_snapshot {
   int32_t auto_record; /* 0/1: sound-activated record start */
   float overdub_feedback; /* the global coefficient, 0..1 (default 1) */
   /* ---- per-channel meters and capture trim (accepted design, slice 3;
-   * trailing). Absolute block peaks may exceed unity; they are not clamped.
+   * trailing). Absolute meter peaks (see output_peak) may exceed unity;
+   * they are not clamped.
    * input_peaks[c] is input c's RAW device level (before the trim, like
    * input_clip_mask, so a hot ADC reads hot however the trim is
    * set); monitor_peaks[c] is its post-chain/gain/pan stereo peak BEFORE
@@ -4692,7 +4702,11 @@ LE_EXPORT int32_t le_engine_import_anchor(le_engine* engine, int32_t channel,
  * change audio length. Requires base_frames > 0 and loop_beats in
  * 0..INT32_MAX/15, and every staged track a whole multiple of base_frames
  * or exactly base/2 or base/4 (LE_ERR_INVALID otherwise, before anything is
- * posted). Posts one command; returns LE_OK or an le_result error.
+ * posted). Free and Song have no shared loop (SEG-108): there the commit
+ * takes base_frames 0 and loop_beats 0 (LE_ERR_INVALID for any other pair),
+ * leaves the master dormant and parks every imported track STOPPED on its
+ * own clock at its own length, one lap, without span or anchor. Posts one
+ * command; returns LE_OK or an le_result error.
  */
 LE_EXPORT int32_t le_engine_commit_session(le_engine* engine,
                                            int32_t base_frames,

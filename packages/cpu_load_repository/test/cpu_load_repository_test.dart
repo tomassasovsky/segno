@@ -144,50 +144,5 @@ void main() {
       expect(repository.isSupported, isFalse);
       expect(await repository.watch().toList(), isEmpty);
     });
-
-    group('system', () {
-      late Directory proc;
-
-      setUp(() {
-        proc = Directory.systemTemp.createTempSync('cpu_load');
-        addTearDown(() => proc.deleteSync(recursive: true));
-      });
-
-      test('is unsupported without /proc/stat', () {
-        File('${proc.path}/uptime').writeAsStringSync(uptime(0));
-        expect(CpuLoadRepository.system(proc: proc.path).isSupported, isFalse);
-      });
-
-      test('is unsupported without /proc/uptime', () {
-        File('${proc.path}/stat').writeAsStringSync(stat(0));
-        expect(CpuLoadRepository.system(proc: proc.path).isSupported, isFalse);
-      });
-
-      test('reads the directory it is given, over the online cores', () {
-        File('${proc.path}/stat').writeAsStringSync(stat(0));
-        File('${proc.path}/uptime').writeAsStringSync(uptime(0));
-        final repository = CpuLoadRepository.system(proc: proc.path);
-        expect(repository.isSupported, isTrue);
-        expect(repository.cores, Platform.numberOfProcessors);
-        expect(repository.interval, const Duration(seconds: 1));
-      });
-
-      test(
-        'samples both files from the directory as soon as it is watched',
-        () async {
-          File('${proc.path}/stat').writeAsStringSync(stat(0));
-          File('${proc.path}/uptime').writeAsStringSync(uptime(0));
-          final subscription = CpuLoadRepository.system(proc: proc.path)
-              .watch()
-              .listen((_) {});
-          // The first sample reads at once; take both files away so a later
-          // read would throw and be skipped rather than pass by luck.
-          await Future<void>.delayed(const Duration(milliseconds: 100));
-          File('${proc.path}/stat').deleteSync();
-          File('${proc.path}/uptime').deleteSync();
-          await subscription.cancel();
-        },
-      );
-    });
   });
 }

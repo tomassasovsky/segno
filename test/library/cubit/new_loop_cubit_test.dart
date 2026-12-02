@@ -2,29 +2,65 @@ import 'dart:async';
 
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
+import 'package:looper_repository/looper_repository.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:segno/app/fx_catalogue_bundle.dart';
 import 'package:segno/library/cubit/new_loop_cubit.dart';
-import 'package:segno/session/session.dart';
 
-const _template = NewLoopTemplate(trackChains: {}, names: {0: 'Guitar'});
+import '../../helpers/helpers.dart';
+
+class _MockLooper extends Mock implements LooperRepository;
+
+/// The bundled presets, counting each listing, and holding or failing a
+/// listing when a test says so.
+class _Source implements FxCatalogueSource {
+  new(this._bundle);
+
+  final FxCatalogueSource _bundle;
+  int listings = 0;
+  Completer<void>? hold;
+  int failFirst = 0;
+  bool missing = false;
+
+  @override
+  Future<Set<String>> listKeys() async {
+    listings++;
+    await hold?.future;
+    if (failFirst > 0) {
+      failFirst--;
+      throw StateError('read failed');
+    }
+    final keys = await _bundle.listKeys();
+    return missing ? {} : keys;
+  }
+
+  @override
+  Future<String> loadString(String key) => _bundle.loadString(key);
+}
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   group(NewLoopCubit, () {
-    late int loads;
-    late bool fits;
-    late Completer<NewLoopTemplate?>? pending;
+    late _Source source;
+    late _MockLooper looper;
+    late int growth;
+
+    setUpAll(() => registerFallbackValue(<FxAddress, List<TrackEffect>>{}));
 
     setUp(() {
-      loads = 0;
-      fits = true;
-      pending = null;
+      source = _Source(AssetBundleFxCatalogueSource(TestAssetBundle()));
+      looper = _MockLooper();
+      growth = 0;
+      when(() => looper.allLaneChains()).thenReturn(const {});
+      when(() => looper.fxGrowthNs(any())).thenAnswer((_) => growth);
+      when(() => looper.fxRoomNs).thenReturn(100);
     });
 
-    NewLoopCubit build({NewLoopTemplate? loaded = _template}) => NewLoopCubit(
-      loadEdsSetup: () {
-        loads++;
-        return pending?.future ?? Future.value(loaded);
-      },
-      fits: (_) => fits,
+    NewLoopCubit build() => NewLoopCubit(
+      catalogue: FxCatalogueRepository(source: source),
+      looper: looper,
     );
 
     test('starts on Empty tracks, which can start with no template', () {
@@ -40,38 +76,47 @@ void main() {
       "Ed's setup loads its sounds, then is ready when they fit",
       build: build,
       act: (cubit) => cubit.choose(NewLoopStart.edsSetup),
-      expect: () => const [
-        NewLoopState(start: NewLoopStart.edsSetup),
-        NewLoopState(start: NewLoopStart.edsSetup, eds: EdsSetupStatus.loading),
-        NewLoopState(
+      expect: () => [
+        const NewLoopState(start: NewLoopStart.edsSetup),
+        const NewLoopState(
           start: NewLoopStart.edsSetup,
-          eds: EdsSetupStatus.ready,
-          template: _template,
+          eds: EdsSetupStatus.loading,
         ),
+        isA<NewLoopState>()
+            .having((s) => s.eds, 'eds', EdsSetupStatus.ready)
+            .having((s) => s.template?.names, 'names', {
+              0: 'Guitar',
+              1: 'Boom',
+              2: 'RC20',
+              3: 'Vox',
+            }),
       ],
       verify: (cubit) {
         expect(cubit.state.canStart, isTrue);
-        expect(cubit.state.chosenTemplate, _template);
+        expect(cubit.state.chosenTemplate, cubit.state.template);
       },
     );
 
     blocTest<NewLoopCubit, NewLoopState>(
       'cannot start while loading',
       build: () {
-        pending = Completer();
+        source.hold = Completer();
         return build();
       },
       act: (cubit) => unawaited(cubit.choose(NewLoopStart.edsSetup)),
       verify: (cubit) {
         expect(cubit.state.eds, EdsSetupStatus.loading);
         expect(cubit.state.canStart, isFalse);
-        pending!.complete(_template);
+        source.hold!.complete();
       },
     );
 
     blocTest<NewLoopCubit, NewLoopState>(
       'a missing sound leaves it refused',
-      build: () => build(loaded: null),
+      build: () {
+        source.missing = true;
+        return build();
+      },
       act: (cubit) => cubit.choose(NewLoopStart.edsSetup),
       verify: (cubit) {
         expect(cubit.state.eds, EdsSetupStatus.missing);
@@ -82,21 +127,17 @@ void main() {
 
     blocTest<NewLoopCubit, NewLoopState>(
       'a read that fails leaves it refused, and choosing it again retries',
-      build: () => NewLoopCubit(
-        loadEdsSetup: () async {
-          loads++;
-          if (loads == 1) throw StateError('read failed');
-          return _template;
-        },
-        fits: (_) => fits,
-      ),
+      build: () {
+        source.failFirst = 1;
+        return build();
+      },
       act: (cubit) async {
         await cubit.choose(NewLoopStart.edsSetup);
         expect(cubit.state.eds, EdsSetupStatus.missing);
         await cubit.choose(NewLoopStart.edsSetup);
       },
       verify: (cubit) {
-        expect(loads, 2);
+        expect(source.listings, 2);
         expect(cubit.state.eds, EdsSetupStatus.ready);
       },
     );
@@ -104,7 +145,7 @@ void main() {
     blocTest<NewLoopCubit, NewLoopState>(
       'sounds over the budget leave it refused',
       build: () {
-        fits = false;
+        growth = 101;
         return build();
       },
       act: (cubit) => cubit.choose(NewLoopStart.edsSetup),
@@ -118,7 +159,7 @@ void main() {
     blocTest<NewLoopCubit, NewLoopState>(
       'going back to Empty tracks can start again, without the template',
       build: () {
-        fits = false;
+        growth = 101;
         return build();
       },
       act: (cubit) async {
@@ -137,11 +178,11 @@ void main() {
       act: (cubit) async {
         await cubit.choose(NewLoopStart.edsSetup);
         await cubit.choose(NewLoopStart.emptyTracks);
-        fits = false;
+        growth = 101;
         await cubit.choose(NewLoopStart.edsSetup);
       },
       verify: (cubit) {
-        expect(loads, 1);
+        expect(source.listings, 1);
         expect(cubit.state.eds, EdsSetupStatus.overBudget);
       },
     );

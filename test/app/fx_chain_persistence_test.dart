@@ -2,14 +2,13 @@ import 'dart:async';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:local_storage_client/testing.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/control/binding/fx_binding_target.dart';
 import 'package:settings_repository/settings_repository.dart';
-
-import '../helpers/fake_key_value_store.dart';
 
 class _Looper extends Mock implements LooperRepository;
 
@@ -126,6 +125,20 @@ void main() {
       expect(projection.sessionTransitionActive, isFalse);
     },
   );
+
+  test('announces each change of the session transition, once', () async {
+    final changes = <bool>[];
+    final subscription = projection.sessionTransitions.listen(changes.add);
+    addTearDown(subscription.cancel);
+    projection.reserveSessionLoad();
+    await projection.beginSessionLoad();
+    expect(changes, [true]);
+    projection.cancelSessionLoad();
+    expect(changes, [true, false]);
+    // A cancel with nothing reserved changes nothing.
+    projection.cancelSessionLoad();
+    expect(changes, [true, false]);
+  });
 
   test('mutated boot write retains the exact image for retry', () async {
     stubLoadedRig(withTrackFx: true);

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:segno_engine/segno_engine.dart' as le;
 
 import 'helpers/fake_audio_engine.dart';
 
@@ -12,7 +13,7 @@ void main() {
     late StreamController<void> ticks;
 
     setUp(() {
-      engine = FakeAudioEngine()..editAdmission = EngineResult.ok;
+      engine = FakeAudioEngine()..editAdmission = le.EngineResult.ok;
       ticks = StreamController<void>.broadcast(sync: true);
       repository = LooperRepository(engine: engine, ticker: ticks.stream)
         ..startEngine(const EngineConfig());
@@ -36,7 +37,7 @@ void main() {
     test(
       'toggleReverse returns the callback refusal, not the admission',
       () async {
-        engine.editResult = EngineResult.invalid; // an empty track, say
+        engine.editResult = le.EngineResult.invalid; // an empty track, say
         expect(
           await repository.toggleReverse(channel: 1),
           EngineResult.invalid,
@@ -56,20 +57,20 @@ void main() {
           await repository.editLength(channel: 0, edit: LengthEdit.doubled),
           EngineResult.ok,
         );
-        engine.editResult = EngineResult.capacity;
+        engine.editResult = le.EngineResult.capacity;
         expect(
           await repository.editLength(channel: 0, edit: LengthEdit.lastHalf),
           EngineResult.capacity,
         );
         expect(engine.editCalls.map((c) => c.value), [
-          LengthEdit.doubled,
-          LengthEdit.lastHalf,
+          le.LengthEdit.doubled,
+          le.LengthEdit.lastHalf,
         ]);
       },
     );
 
     test('an admission refusal completes at once and posts nothing', () async {
-      engine.editAdmission = EngineResult.modeMismatch;
+      engine.editAdmission = le.EngineResult.modeMismatch;
       expect(
         await repository.editLength(channel: 0, edit: LengthEdit.firstHalf),
         EngineResult.modeMismatch,

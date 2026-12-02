@@ -1,15 +1,15 @@
+import 'package:audio_values/audio_values.dart';
 import 'package:equatable/equatable.dart';
 import 'package:looper_repository/src/models/engine_status.dart';
 import 'package:looper_repository/src/models/fx_address.dart';
 import 'package:looper_repository/src/models/fx_chain_envelope.dart';
 import 'package:looper_repository/src/models/input_setup.dart';
+import 'package:looper_repository/src/models/looper_values.dart';
 import 'package:looper_repository/src/models/output_setup.dart';
 import 'package:looper_repository/src/models/track.dart';
 import 'package:looper_repository/src/models/track_effect.dart';
 import 'package:looper_repository/src/models/transport_state.dart';
 import 'package:looper_repository/src/models/tuner_reading.dart';
-import 'package:segno_engine/segno_engine.dart'
-    show LooperMode, PitchMode, SpeedFactor, TempoFollowState, TrackState;
 
 /// The last clear that can still be undone as one edit (#1634, #1707).
 enum UndoableClear {

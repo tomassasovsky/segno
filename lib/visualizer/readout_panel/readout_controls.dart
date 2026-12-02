@@ -2,11 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:readout_repository/readout_repository.dart';
 import 'package:segno/visualizer/console_readout_view.dart';
-import 'package:segno/visualizer/performance_readout.dart';
-import 'package:segno/visualizer/readout_command.dart';
 import 'package:segno/visualizer/readout_panel/readout_loop_panel.dart';
-import 'package:segno/visualizer/waveform_window.dart';
 
 /// The readout with its Loop panel (#1654, layout B): the readout as it has
 /// always been until its footer strip is touched, then the panel until Done

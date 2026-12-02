@@ -1,12 +1,12 @@
+import 'package:audio_values/audio_values.dart';
 import 'package:equatable/equatable.dart';
-import 'package:segno_engine/segno_engine.dart';
 
 /// The master loop transport plus the tempo grid, click, and count-in state
 /// (plan A1/A2; `2026-07-22-feat-tempo-aware-looper-modes-plan.md`).
 ///
 /// With the grid at every default (no tempo ever set, click off, count-in
 /// off) this mirrors the tempo-free transport exactly — the fields are
-/// additive, direct projections of [EngineSnapshot]'s tempo-grid fields.
+/// additive, direct projections of the engine snapshot's tempo-grid fields.
 class TransportState extends Equatable {
   /// Creates a [TransportState].
   const new({
@@ -120,19 +120,19 @@ class TransportState extends Equatable {
   ///
   /// The first completed recording is crowned; a later, lower-numbered take
   /// or a selection never moves it, an explicit handoff does. Resolved from
-  /// the engine's designation ([EngineSnapshot.primaryTrack]) so it always
+  /// the engine's designation (`primaryTrack`) so it always
   /// names a track that holds a completed take — see
   /// `resolvedPrimaryTrack`.
   final int primaryTrack;
 
-  /// The engine's own primary designation ([EngineSnapshot.primaryTrack]),
+  /// The engine's own primary designation (`primaryTrack`),
   /// or `-1`. Unlike [primaryTrack] it can name an empty track: the
   /// designation survives the primary's clear while a sibling holds audio,
   /// and the engine then treats no track as a Band section (#1323).
   final int primaryDesignation;
 
   /// The Song or Band section waiting for the sounding section's end
-  /// (#1077, #1323), or `-1` with none ([EngineSnapshot.songQueuedTrack]).
+  /// (#1077, #1323), or `-1` with none (`songQueuedTrack`).
   final int songQueuedTrack;
 
   /// How much of that wait has played, `0`..`1`, straight from the audio
@@ -140,11 +140,11 @@ class TransportState extends Equatable {
   final double songQueueProgress;
 
   /// The Song section that sounded most recently, or `-1`
-  /// ([EngineSnapshot.songLastSection]). Song's Play All starts it again.
+  /// (`songLastSection`). Song's Play All starts it again.
   final int songLastSection;
 
   /// Whether the waiting request is a Record rather than a Play (#1323,
-  /// [EngineSnapshot.songQueueRecord]).
+  /// `songQueueRecord`).
   final bool songQueueRecord;
 
   /// The rec/dub second-press setting the repository holds and re-applies to

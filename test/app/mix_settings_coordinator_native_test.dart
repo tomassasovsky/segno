@@ -8,6 +8,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno_engine/segno_engine.dart' show PumpedNativeEngine;
+import 'package:segno_engine/segno_engine.dart' as le;
+
+import '../helpers/test_log.dart';
 
 class _Persistence implements MixSettingsPersistence {
   String? value;
@@ -43,6 +46,25 @@ Future<MixSettingsOutcome> _drive(
   return await operation;
 }
 
+/// One more block at [input], and the absolute peak of each of its two output
+/// channels, read from the audio it played: the snapshot's output peaks are
+/// meters that fall instead of dropping (SEG-114).
+({double left, double right}) _playedPeaks(
+  PumpedNativeEngine engine, {
+  required double input,
+}) {
+  const frames = 64;
+  final out = Float32List(2 * frames);
+  engine.pump(frames: frames, input: input, output: out);
+  var left = 0.0;
+  var right = 0.0;
+  for (var i = 0; i < frames; i++) {
+    if (out[2 * i].abs() > left) left = out[2 * i].abs();
+    if (out[2 * i + 1].abs() > right) right = out[2 * i + 1].abs();
+  }
+  return (left: left, right: right);
+}
+
 void main() {
   test(
     'settings coordinator pan reaches live monitor and track output',
@@ -75,6 +97,7 @@ void main() {
         EngineResult.ok,
       );
       coordinator = MixSettingsCoordinator(
+        log: silentLog,
         repository: repository,
         persistence: persistence,
         device: () => 'native-test-device',
@@ -91,17 +114,18 @@ void main() {
         input: .25,
       );
       expect(inputPan.isOk, isTrue);
-      expect(engine.snapshot().outputPeaks[0], greaterThan(.2));
-      expect(engine.snapshot().outputPeaks[1], 0);
+      final monitor = _playedPeaks(engine, input: .25);
+      expect(monitor.left, greaterThan(.2));
+      expect(monitor.right, 0);
 
       engine
         ..setMonitorInputEnabled(input: 0, enabled: false)
         ..pump(frames: 0);
       expect(
         engine.importTrack(0, Float32List.fromList(List.filled(64, .25))),
-        EngineResult.ok,
+        le.EngineResult.ok,
       );
-      expect(engine.commitSession(64, loopBeats: 0), EngineResult.ok);
+      expect(engine.commitSession(64, loopBeats: 0), le.EngineResult.ok);
       engine
         ..pump(frames: 0)
         ..play()
@@ -113,8 +137,9 @@ void main() {
         input: 0,
       );
       expect(trackPan.isOk, isTrue);
-      expect(engine.snapshot().outputPeaks[0], 0);
-      expect(engine.snapshot().outputPeaks[1], greaterThan(.2));
+      final track = _playedPeaks(engine, input: 0);
+      expect(track.left, 0);
+      expect(track.right, greaterThan(.2));
     },
   );
 }

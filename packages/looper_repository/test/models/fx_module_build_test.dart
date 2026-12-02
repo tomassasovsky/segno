@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fx_catalogue/fx_catalogue.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:looper_repository/src/models/track_effect.dart';
 
 /// One real preset's worth of parameters, as the catalogue files carry them:
 /// Ed's Rack / Acoustic Rhythm 1, trimmed to the modules under test.

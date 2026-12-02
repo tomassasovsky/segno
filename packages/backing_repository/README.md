@@ -11,14 +11,15 @@ backing and looper features read it.
 
 ```dart
 import 'package:backing_repository/backing_repository.dart';
-import 'package:segno_engine/segno_engine.dart' show AudioEngine;
+import 'package:segno_engine/segno_engine.dart'
+    show AudioEngine, FileDigested, NativeAudioDecoder, NativeStorageIo;
 
 Future<void> playBacking(
   AudioEngine engine,
   Future<String> Function() exportsRoot,
   String sourcePath,
 ) async {
-  final decoder = createNativeAudioDecoder();
+  final decoder = NativeAudioDecoder();
   final backing = BackingRepository.forEngine(
     engine,
     decoder: decoder,
@@ -26,6 +27,13 @@ Future<void> playBacking(
       root: exportsRoot,
       decoder: decoder,
       copier: internalBackingCopier(exportsRoot),
+      digester: (path) async => switch (const NativeStorageIo().digestFile(
+        path,
+      )) {
+        FileDigested(:final sha256) => sha256,
+        _ => null,
+      },
+      syncDirectory: const NativeStorageIo().syncDirectory,
     ),
   );
   backing.failures.listen((failure) => print(failure.reason));

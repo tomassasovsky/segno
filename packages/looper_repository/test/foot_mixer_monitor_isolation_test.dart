@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno_engine/segno_engine.dart' show PumpedNativeEngine;
+import 'package:segno_engine/segno_engine.dart' as le;
 
 void main() {
   group('$LooperRepository Foot Mixer native isolation', () {
@@ -36,10 +37,10 @@ void main() {
       // the real repository; no fake fabricates its audio or transport.
       expect(
         engine.importTrack(1, Float32List(4096)..fillRange(0, 4096, .125)),
-        EngineResult.ok,
+        le.EngineResult.ok,
       );
-      expect(engine.commitSession(4096, loopBeats: 0), EngineResult.ok);
-      expect(engine.play(channel: 1), EngineResult.ok);
+      expect(engine.commitSession(4096, loopBeats: 0), le.EngineResult.ok);
+      expect(engine.play(channel: 1), le.EngineResult.ok);
       engine.pump(frames: 0);
       expect(
         repository.setLaneOutput(channel: 1, lane: 0, mask: 2),
@@ -72,7 +73,7 @@ void main() {
       await settleMix();
       expect(repository.setClickOutput(0), EngineResult.ok);
       expect(repository.setMasterGain(1), EngineResult.ok);
-      expect(engine.setLimiter(enabled: false), EngineResult.ok);
+      expect(engine.setLimiter(enabled: false), le.EngineResult.ok);
       expect(
         repository.setMonitorInputMode(input: 0, mode: MonitorMode.on),
         EngineResult.ok,

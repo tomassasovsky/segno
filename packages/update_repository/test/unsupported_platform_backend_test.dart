@@ -37,20 +37,26 @@ void main() {
         backend.installPackage('/staging/segno.raucb'),
         emitsError(isA<UnsupportedError>()),
       );
+      // Nothing was copied, so there is nothing to discard.
+      backend.discardPackage('/staging/segno.raucb');
     });
 
-    test('a package refusal names itself', () {
-      expect(
-        const UpdatePackageRefused(UpdatePackageRefusal.unverified).toString(),
-        'UpdatePackageRefused(unverified)',
+    test('cannot power off or restart without the calls to do it', () {
+      expect(backend.powerOff(), throwsA(isA<UnsupportedError>()));
+      expect(backend.reboot(), throwsA(isA<UnsupportedError>()));
+    });
+
+    test('powers off and restarts with the calls it was given', () async {
+      final calls = <String>[];
+      final powered = UnsupportedPlatformBackend(
+        powerOff: () async => calls.add('powerOff'),
+        reboot: () async => calls.add('reboot'),
       );
-      expect(
-        UpdatePackageRefused(
-          UpdatePackageRefusal.notNewer,
-          version: Version(0, 9, 0),
-        ).toString(),
-        'UpdatePackageRefused(notNewer, 0.9.0)',
-      );
+
+      await powered.powerOff();
+      await powered.reboot();
+
+      expect(calls, ['powerOff', 'reboot']);
     });
   });
 }
