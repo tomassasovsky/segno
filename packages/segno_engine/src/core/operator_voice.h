@@ -4,9 +4,9 @@
  * envelope, with stereo output (SEG-109).
  *
  * The behavior is specified in docs/brainstorm/2026-11-24-ableton-devices-
- * brainstorm-doc.md ("Operator: behavior"), which describes Live 12.2.7's
- * Operator; this code is written from that description, in the same operation order and precision, so a render nulls
- * against Live's.
+ * brainstorm-doc.md ("Operator: behavior"); this code is written from that
+ * description, in a fixed operation order and precision, and its renders
+ * null against Live 12.2.7's renders of the same presets.
  *
  * One le_operator per instrument slot that plays the device. Pure and
  * real-time safe like drift_voice.c: no engine types, no allocation, no
@@ -14,7 +14,7 @@
  * (the first one also builds the shared tables). A user wave's tables are
  * rebuilt on the audio thread when its harmonics change, one operator per
  * render call. Everything runs per sample; modulation moves on a 16-sample
- * grid (LE_OPERATOR_TICK), as Live's modulation resolution does.
+ * grid (LE_OPERATOR_TICK), Operator's modulation resolution.
  *
  * Notes follow le_synth's rules: a note belongs to an origin, a repeated
  * strike from the same origin replaces its held note, a note-off releases
@@ -44,7 +44,7 @@ extern "C" {
 #define LE_OPERATOR_HELD_MAX 16
 #define LE_OPERATOR_TABLE 4096
 /* A wave's tables: the full one, then band-limited copies keeping 2048,
- * 1024 .. 1 harmonics, each a full 4096-sample table with a guard sample */
+ * 1024.. 1 harmonics, each a full 4096-sample table with a guard sample */
 #define LE_OPERATOR_LEVELS 13
 #define LE_OPERATOR_WAVE_FLOATS (LE_OPERATOR_LEVELS * (LE_OPERATOR_TABLE + 1))
 
@@ -59,7 +59,7 @@ typedef struct le_operator_wave {
   int32_t white;   /* Noise White: stepped one table sample per sample */
 } le_operator_wave;
 
-/* One envelope: Live's shared ADSR engine. The linear and one-pole segments
+/* One envelope: the shared ADSR engine. The linear and one-pole segments
  * run as y <- a + b y each sample (the operators', the LFO's); the curved
  * one (the pitch and filter envelopes) reads a shape table. */
 typedef struct le_operator_env {
@@ -80,7 +80,7 @@ typedef struct le_operator_env {
   float res;       /* samples a step: 1, or the modulation tick for an event envelope */
 } le_operator_env;
 
-/* One operator in a voice: Live's synthesis kernel's state for it. */
+/* One operator in a voice: the synthesis kernel's state for it. */
 typedef struct le_operator_osc {
   float inc;               /* table indices per engine sample */
   float base;              /* inc per Hz: freq_mult x 4096 / engine rate */
@@ -95,6 +95,97 @@ typedef struct le_operator_osc {
   const float* table;
   int32_t on;
 } le_operator_osc;
+
+/* The filter's analog circuits (operator_voice.c, "the filter's circuits"):
+ * each section's components, the per-sample coefficients and the states. */
+typedef struct {
+  /* components */
+  double gi, inject_c, inject_1, inject_2, fb_scale, pi, vs;
+  /* derived */
+  double g_cin, g_c1, g_c2, g_cout, a_in, b_in, a_out, b_out, kappa, g_ota, inv_gi, inv_fs;
+  double buf_lo, buf_hi;
+  /* per-sample coefficients */
+  double kg, g, kfb;
+  /* states: capacitor histories, last solution */
+  double s_in, s_1, s_2, s_out;
+  double vin, b1, nb1, b2, nb2, wo, xd, v1;
+} le_op_ms2;
+
+typedef struct {
+  double gi, fb_scale, pi, vs;
+  double g_c1, g_c2, g_cout, a_out, b_out, kappa, g_ota, inv_gi, inv_fs, buf_lo, buf_hi;
+  double kg, g, kfb;
+  double s_1, s_2, s_out;
+  double b1, nb1, b2, nb2, wo, xd;
+} le_op_ms2hp;
+
+typedef struct {
+  double gi, damp, peak_scale, pi, vs;
+  double g_cin, g_c1, g_c2, ig_c1, ig_c2, a_in, b_in, kappa, g_ota, inv_gi, inv_fs, buf_lo, buf_hi;
+  double dc_g, dc_g2, dc_a, dc_b;     /* the output coupling's trapezoid */
+  double w_bp, w_hp, w_lp;            /* output mix */
+  double kg, g, k;
+  double s_in, s_1, s_2, s_dc;
+  double v, b1, nb1, b2;
+} le_op_osr;
+
+typedef struct {
+  double gi, fb_scale, pi, vs, peak_scale;
+  double g_cin, g_c1, g_c2, a_in, b_in, kappa, g_ota, inv_gi, inv_fs, buf_lo, buf_hi;
+  double dc_g, dc_g2, dc_a, dc_b;
+  double w_bp, w_hp, w_lp;
+  double kg, g, kfb;
+  double s_in, s_1, s_2, s_dc;
+  double n0, b1, n1, b2, n2, xd;
+} le_op_smp;
+
+typedef struct {
+  double gi, fb_scale, pi, vs;
+  double g_cin, g_c1, g_c2, ig_c1, a_in, b_in, kappa, g_ota, inv_gi, inv_fs, buf_lo, buf_hi;
+  double dc_g, dc_g2, dc_a, dc_b;
+  double kg, g, kfb;
+  double s_in, s_1, s_2, s_dc;
+  double n0, b1, n1, b2, n2, xd;
+} le_op_smphp;
+
+typedef struct {
+  double in_scale, vbias, vt_k, kappa, kappa_o, gm_o, sat, out_scale, g_ota, pi, inv_fs;
+  double g_cin, g_cfb, g_c[4];
+  double in_a, in_b, in_c, in_d, in_e, in_f;       /* the input coupling network */
+  double fb_a, fb_b, fb_c, fb_d, fb_e, fb_f;       /* the feedback coupling network */
+  double fb_scale, fb_bias, sat_lo, sat_hi, out_k, out_gain;
+  double dc_g, dc_g2, dc_a, dc_b;
+  double w[5];
+  double kg, g, k4, kk, den, gnorm;
+  double s_in, s_fb, s[4], s_dc;
+  double ein, efb, n[4];
+} le_op_prd;
+
+typedef struct {
+  double in_k, pre, kk_scale, in_bias, vs, pi, inv_fs;
+  double g_cin, g_c[4], g_cout, a_in, b_in, a_out, b_out, kappa, g_ota, gd_k, gd_k2, out_k, b_lo, b_hi, g_lim;
+  double dc_g, dc_g2, dc_a, dc_b;
+  double w[2];
+  double g, k4, kk, cur_k, cur_g;
+  double s_in, s[4], s_out, s_dc;
+  double b[4], vd;
+} le_op_prdhp;
+
+typedef struct le_op_circuit {
+  int32_t type, circuit, slope, rest;
+  double inv_fs, qa, qb, qc, rmax;
+  double fc, dfc, r, dr, gin, dgin, gout;
+  double wm[3], dwm[3];
+  union {
+    le_op_ms2 ms2[2];
+    le_op_ms2hp ms2hp[2];
+    le_op_osr osr[2];
+    le_op_smp smp[2];
+    le_op_smphp smphp[2];
+    le_op_prd prd;
+    le_op_prdhp prdhp;
+  } u;
+} le_op_circuit;
 
 typedef struct le_operator_voice {
   int32_t state; /* LE_OPERATOR_VOICE_* (operator_voice.c) */
@@ -139,14 +230,16 @@ typedef struct le_operator_voice {
   float f_g2, f_k2, f_g2_step, f_k2_step; /* Clean's second 24 dB section */
   float f_w[3], f_w_step[3];
   float f_s[2][3]; /* Clean: band, low, previous input, per section */
-  float f_an[16];
-  int32_t f_kind;
+  le_op_circuit f_circ; /* OSR, MS2, SMP or PRD */
+  int32_t f_key;        /* the circuit, type and slope f_circ is set up for */
   int32_t f_started;
   float sh_up[4][2], sh_dn[4][2], sh_last; /* the shaper's 2x: sections' (x, y), the late input */
   /* Antialias: the operators' 2x decimator */
   float dec[12];
   /* the output gains, ramped per sample */
   float gl, gr, gl_step, gr_step;
+  float gl_to, gr_to; /* the tick's targets */
+  int32_t out_fade;   /* the end's output fade has started */
   /* the modulation destinations: each one's output, and a smoothed one's
    * own value and glide (steps so far, -1 none); the sources' values
    * (velocity, key, aftertouch, bend, mod wheel, the LFO, the envelope) */
