@@ -1,194 +1,583 @@
-/* The chains' musical time and the beat-locked kinds (#887 part 10).
- * Included by test_engine_core.c after the rack-path tests. */
+/* The chains' musical time and the beat-locked kinds: the Looper X's
+ * Pumper, Slicer and LPF, which match the pedal's (SEG-123). Included by
+ * test_engine_core.c after the rack-path tests and the lo-fi tests, whose
+ * helpers (dyn_state, dyn_free, fxd_state) it reuses.
+ *
+ * The RH_REF_* tables are reference renders of the three, made outside the
+ * repo from processing that scores -110 to -117 dB against the pedal's
+ * captures, with the transport these tests give the kinds: 48 kHz, beat 0 at frame 0, every
+ * RH_REF_STRIDE-th frame from frame RH_REF_STRIDE - 1. */
 
 #define RH_SR 48000
+#define RH_REF_N 128
+#define RH_REF_STRIDE 557
 
-/* A 120 BPM, 4/4 tempo with beat 0 at clock 0. */
-static le_fx_tempo rh_tempo(double bpm) {
+/* [bpm] in 4/4 with beat 0 at clock 0. */
+static le_fx_tempo rh_tempo_at(double bpm, int sr) {
   le_fx_tempo t;
   memset(&t, 0, sizeof(t));
-  t.qpf = (float)(bpm / 60.0 / (double)RH_SR);
+  t.qpf = (float)(bpm / 60.0 / (double)sr);
   t.num = 4;
   t.den = 4;
   return t;
 }
 
-/* A one-slot Pumper state on [tempo], its depth settled. */
-static le_fx_state* rh_pumper(const le_fx_tempo* tempo, const float* p) {
-  le_fx_state* fx = (le_fx_state*)calloc(1, sizeof(le_fx_state));
-  CHECK(fx != NULL);
-  for (int s = 0; s < LE_FX_MAX; ++s) le_fx_enable_seed_settled(fx, s);
-  le_fx_entry_reset(fx, 0, LE_FX_PUMPER);
+static le_fx_tempo rh_tempo(double bpm) { return rh_tempo_at(bpm, RH_SR); }
+
+/* The references' noise: uniform, [amp] peak to peak, from [*s]. */
+static float rh_noise(uint32_t* s, float amp) {
+  *s = *s * 1664525u + 1013904223u;
+  return ((float)(*s >> 8) / 16777216.0f - 0.5f) * amp;
+}
+
+/* A one-slot [type] state at [sr] on [tempo], clocked as a render is. */
+static le_fx_state* rh_state(int32_t type, const le_fx_tempo* tempo, int sr) {
+  le_fx_state* fx = fxd_state(type, sr);
   fx->tempo = tempo;
   fx->clocked = 1;
-  le_fx_pumper_seed_settled(fx, 0, p, RH_SR);
   return fx;
 }
 
-/* The Pumper's gain on a constant 1 for [n] frames from clock 0. */
-static void rh_pump_run(le_fx_state* fx, const float* p4, float* gain, int n) {
+/* A one-slot Pumper state on [tempo] (p, the settings, is unused: a fresh
+ * Pumper sets itself up on its first frame). */
+static le_fx_state* rh_pumper(const le_fx_tempo* tempo, const float* p) {
+  (void)p;
+  return rh_state(LE_FX_PUMPER, tempo, RH_SR);
+}
+
+/* Runs [n] frames of [in] (NULL: a constant 1; both channels, the right
+ * inverted) through slot 0 of [fx] as [type] at [p] and [sr], from clock
+ * [from]; the left output into [out]. Checks the right is the left
+ * inverted. */
+static void rh_run_at(le_fx_state* fx, int32_t type, const float* p, int sr,
+                      const float* in, float* out, int n, uint32_t from) {
   static int32_t types[LE_FX_MAX];
   static float params[LE_FX_MAX][LE_FX_PARAMS];
   for (int s = 0; s < LE_FX_MAX; ++s) types[s] = LE_FX_NONE;
-  types[0] = LE_FX_PUMPER;
-  for (int q = 0; q < LE_FX_PARAMS; ++q) params[0][q] = p4[q];
+  types[0] = type;
+  memset(params[0], 0, sizeof(params[0]));
+  memcpy(params[0], p, sizeof(float) * (size_t)le_fx_param_count(type));
   for (int i = 0; i < n; ++i) {
-    fx->clock = (uint32_t)i;
-    float l = 1.0f;
-    float r = 1.0f;
-    fx_apply_chain(fx, RH_SR, RH_SR, &l, &r, 1, types, params, NULL);
-    gain[i] = l;
+    fx->clock = from + (uint32_t)i;
+    float l = in != NULL ? in[i] : 1.0f;
+    float r = -l;
+    fx_apply_chain(fx, sr, sr, &l, &r, 1, types, params, NULL);
+    CHECK(r == -l);
+    out[i] = l;
   }
 }
 
-/* The capture's recovery (#891 s17rhy, the median over Bar to 1/8 and 50 to
- * 100 %), every 1/40 of the period from the beat, past the attack. */
-static const float RH_PUMP_REC[31] = {
-    1.0f,    0.9998f, 0.9969f, 0.9934f, 0.9890f, 0.9835f, 0.9769f, 0.9688f,
-    0.9590f, 0.9472f, 0.9331f, 0.9165f, 0.8968f, 0.8739f, 0.8473f, 0.8167f,
-    0.7819f, 0.7425f, 0.6985f, 0.6497f, 0.5963f, 0.5385f, 0.4769f, 0.4121f,
-    0.3450f, 0.2772f, 0.2103f, 0.1464f, 0.0890f, 0.0403f, 0.0074f};
+/* The Pumper's gain on a constant 1 for [n] frames from clock 0. */
+static void rh_pump_run(le_fx_state* fx, const float* p, float* gain, int n) {
+  rh_run_at(fx, LE_FX_PUMPER, p, RH_SR, NULL, gain, n, 0);
+}
 
 /* The setting of rate position [pos] (of 11). */
 static float rh_rate(int pos) { return (float)pos / 10.0f; }
 
-/* The Pumper's gain in dB [ms] after the beat at frame [beat]. */
-static float rh_pump_db_at(const float* g, int beat, double ms) {
-  return 20.0f * log10f(g[beat + (int)lround(ms * RH_SR / 1000.0)]);
+/* The residual of [y] against reference [ref], in dB under the reference,
+ * at the frames the references sample. */
+static double rh_ref_db(const float* y, const float* ref) {
+  double e = 0.0;
+  double s = 0.0;
+  for (int k = 0; k < RH_REF_N; ++k) {
+    const double d = (double)y[(k + 1) * RH_REF_STRIDE - 1] - (double)ref[k];
+    e += d * d;
+    s += (double)ref[k] * ref[k];
+  }
+  return e > 0.0 ? 10.0 * log10(e / s) : -300.0;
 }
 
-/* The measured duck (#891 s17rhy, a steady 1 kHz tone): at 1/4, 120 BPM
- * and 100 % it falls from the beat straight in dB, 3.64 dB a millisecond,
- * to -40 dB at 11 ms (0.022 of the period); at 70 % it recovers as the
- * capture does at every 1/40 of the period, and is 1 from 0.76 on. */
-static void test_pumper_matches_the_capture(void) {
-  printf("test_pumper_matches_the_capture\n");
-  const le_fx_tempo t = rh_tempo(120.0);
-  const int n = RH_SR; /* two periods */
-  const int period = RH_SR / 2;
+/* rate position, depth, BPM: 1/8 70 % 120; Bar 100 % 97 (the gain on a constant 1) */
+static const float RH_REF_PUMP_A[128] = {
+    1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1,
+    1, 1, 1, 0.101024941, 0.103960797, 0.111524433,
+    0.122601554, 0.138484135, 0.160757869, 0.191259414, 0.231981635, 0.28488028,
+    0.351544917, 0.432803214, 0.528108835, 0.634865046, 0.747653961, 0.857394218,
+    0.950039864, 1, 1, 1, 1, 1,
+    1, 0.100951515, 0.107044637, 0.116068557, 0.12915951, 0.147743806,
+    0.173529088, 0.208440304, 0.254484296, 0.313497454, 0.386781871, 0.474622428,
+    0.575623691, 0.686001062, 0.798783183, 0.902855992, 0.980832934, 1,
+    1, 1, 1, 1, 0.115917198, 0.103427611,
+    0.110734344, 0.121455193, 0.136856392, 0.158497408, 0.188195795, 0.227937043,
+    0.279690892, 0.345098406, 0.425071865, 0.519212186, 0.625130534, 0.737692595,
+    0.848180056, 0.943074226, 0.999035597, 1, 1, 1,
+    1, 1, 0.100524724, 0.106405467, 0.115130566, 0.127810895,
+    0.145846754, 0.170923099, 0.204949707, 0.249936819, 0.307748079, 0.379747719,
+    0.466333389, 0.566287398, 0.676067233, 0.789016366, 0.89443326, 0.975680709,
+    1, 1, 1, 1, 1, 0.150925606,
+    0.102913663, 0.109971151, 0.120344847, 0.135275513, 0.156297132, 0.185209185,
+    0.223987103, 0.274612188, 0.338767231, 0.417450458, 0.510405183, 0.615448236,
+    0.727717996, 0.838846803, 0.935819626, 0.996910334, 1, 1,
+    1, 1};
+static const float RH_REF_PUMP_B[128] = {
+    1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1,
+    1, 1};
+/* pattern, step, mix, BPM on noise (rh_noise from 12345): AABB 1/16 100 % 120; <<<< 1/8 75 % 120; ABcccc 1/16T 50 % 132 */
+static const float RH_REF_SLICE_A[128] = {
+    0, -0, 0, -0, 0, -0.0475157499,
+    -0.106338926, -0.0886594504, 0.0470707417, 0.0745623782, -0.0701566637, 0.174340338,
+    0.0770369098, -0.0222663581, -0.164580762, -0.120780371, 0.082423836, 0.00477297604,
+    0.198080361, 0.0151510313, -0.114042662, -0.162085503, -0.0683733225, -0.17418015,
+    -0.10711804, -0.0271885097, -0.208747655, -0.0810871273, 0.0642608404, -0.126987427,
+    0.175653934, 0.0207793564, -0.0810719728, 0.137043625, 0.177737519, 0.205378056,
+    0.159675241, 0.0907173529, 0.0422814488, 0.231758207, -0.0895443261, -0.0864909515,
+    -0.000476337969, 0.00365766883, -0.0861293972, 0.0256512836, 0.019644931, -0.096785374,
+    0.0126614273, 0.0184888169, 0.0369210169, 0.0491551161, -0.150043041, 0.0998054445,
+    -0.16509831, -0.0440264791, 0.148927748, 0.0392626598, -0.0545059294, -0.090743117,
+    -0.190356225, 0.159188837, -0.0848718807, 0.0993515328, -0.0741682574, 0.130630508,
+    -0.111236803, -0.0117858797, 0.00367426127, 0.168271244, 0.146311134, -0.0161251798,
+    0.0277119949, -0.124935493, 0.0990172476, 0.116844222, 0.203903377, -0.00306072086,
+    -0.179181278, -0.0270731002, -0.10403055, 0.0782295763, 0.0723932385, -0.0214743987,
+    -0.092940107, -0.111745156, -0.11054121, -0.0920700356, -0.202445522, -0.0914315209,
+    0.132558078, 0.0618142486, -0.0462956354, 0.0756784827, 0.00959852338, -0.0654259101,
+    0.145772919, 0.0752167627, -0.0805513337, -0.0524607301, -0.0954015031, -0.146896258,
+    0.185772955, 0.0242240876, 0.100808956, -0.164270386, 0.0696711838, -0.022099629,
+    -0.0263624713, -0.0608511791, 0.133814305, 0.00380074978, -0.108369961, -0.0343773365,
+    0.220988303, -0.130966842, -0.165125728, -0.135033011, 0.102947854, -0.226664931,
+    0.022040315, -0.0935085267, -0.0961166173, 0.0757855326, -0.0745533332, -0.0995720103,
+    0.027273789, -0.0188447684};
+static const float RH_REF_SLICE_B[128] = {
+    -0.0228793751, -0.0999377742, 0.0961581171, -0.0355994105, 0.0244780406, -0.0552806333,
+    -0.0724855214, -0.0840481669, 0.0146338698, 0.0488029048, 0.00113406405, -0.01453715,
+    -0.0901630446, 0.0382766761, 0.0270440727, 0.0790715963, 0.0674628615, -0.049074091,
+    0.0971871465, -0.0344227105, 0.0500399843, -0.116212443, 0.101611748, -0.209878683,
+    -0.094260931, 0.121293366, -0.215910524, 0.0363467261, -0.107355759, -0.201513872,
+    0.22715345, 0.00334230345, 0.185784727, 0.254087031, -0.201026455, -0.192440122,
+    -0.0100743547, 0.208747849, -0.125206426, -0.12290597, -0.261778742, 0.0731018037,
+    -0.0495083816, 0.0453504473, -0.0140397996, -0.110821024, -0.0422406271, -0.095801428,
+    0.135048747, 0.114139766, 0.0382232442, -0.127908826, 0.0310724452, -0.0322669595,
+    0.0699759945, 0.0821308345, -0.0931028202, -0.143664002, -0.0173355229, 0.117913984,
+    0.0572364293, -0.0295491554, 0.103342429, -0.149164364, 0.0787187889, 0.0831025317,
+    0.0502086841, 0.180568695, 0.136987001, 0.145341322, 0.0509439223, -0.107106797,
+    0.166801736, 0.119080432, 0.225632757, -0.125229537, 0.0393957272, 0.102753945,
+    0.131668702, 0.0884390473, -0.149486527, -0.0772869959, 0.0201324821, 0.00251871347,
+    0.201568991, -0.151042148, 0.0670673996, -0.159938812, -0.0609725825, -0.0487882458,
+    0.156601429, -0.0204909593, 0.0383985974, 0.183306187, -0.0177029707, 0.0154486001,
+    0.215979248, 0.0953352451, -0.0160564892, -0.0682832599, 0.0878521428, -0.0489263609,
+    -0.132425591, 0.240755439, -0.0784604624, 0.0304321833, 0.253180325, -0.0139651392,
+    -0.145662233, 0.193959028, -0.0564680025, -0.0557336807, -0.0645816177, -0.0435641482,
+    0.0933363065, -0.0728894919, -0.194533706, -0.141880274, -0.0108028501, 0.0761087388,
+    -0.0818008333, 0.0679049566, -0.078802973, 0.0288150404, 0.0327157006, -0.142743915,
+    -0.215038836, 0.0517996177};
+static const float RH_REF_SLICE_C[128] = {
+    -0.039221786, -0.171321899, 0.164842486, -0.0610275641, 0.0419623554, -0.0947668031,
+    -0.204015076, -0.21057716, 0.0603896901, 0.139583915, -0.0295363851, -0.0485336483,
+    -0.259674042, 0.0798100084, 0.118969075, 0.244801298, 0.238007471, -0.116856039,
+    0.332544267, -0.0281784721, 0.067860879, -0.114692405, -0.0263196118, 0.0491655469,
+    -0.122722253, -0.178372532, -0.0843726546, -0.178607196, -0.139093339, -0.296375155,
+    0.225485533, -0.0965045989, 0.27918005, 0.0952951312, -0.126323462, -0.0757962242,
+    -0.299281359, 0.186592102, -0.167066187, -0.061857909, -0.188433617, 0.343443274,
+    -0.175132796, -0.0143736005, -0.200760037, 0.021256445, 0.0255286731, -0.195452213,
+    0.0248288512, 0.0806285143, 0.0904296637, 0.0921673626, -0.209892243, 0.297376037,
+    0.000748543069, 0.0479136966, -0.263641864, 0.0548333488, -0.0776100606, -0.023639828,
+    -0.052759707, -0.219204247, 0.00606447458, 0.197323769, 0.0332144201, 0.0437995344,
+    -0.152933955, 0.154639915, -0.0789221674, 0.0869336724, 0.193799496, -0.0642057583,
+    0.118485831, 0.0392567888, -0.0646005943, -0.102850541, 0.0345134512, 0.0992529616,
+    0.0973692089, 0.0774510354, 0.179946512, 0.245627224, -0.183545619, -0.231681034,
+    0.0865641758, -0.0166018456, -0.166289255, -0.184651151, -0.306181669, -0.216397181,
+    0.18128711, 0.134259179, -0.0744221285, 0.145252943, 0.0429690108, -0.0655451715,
+    0.242926478, -0.104456253, -0.221423566, -0.0731883794, -0.119259253, -0.0208548848,
+    -0.113524258, 0.147608817, -0.089318186, 0.0459460989, 0.15686661, 0.158244073,
+    -0.0971897393, -0.0298131388, 0.027889207, -0.00532304496, -0.0611787364, -0.0545811206,
+    0.168879643, -0.03508389, -0.133130327, -0.256595492, 0.354708552, 0.243790135,
+    0.0339371525, 0.144319028, -0.173702776, -0.0836112797, -0.0787447318, 0.0830270723,
+    -0.130206138, 0.237105742};
+/* cutoff, resonance, LFO depth, LFO rate position, BPM on noise (rh_noise from 777): 0.5033 0.502 0.5 6 120; 0.3 0.95 0 9 120, 0.1 s of noise then silence; 0.7 0.2 1 15 140 */
+static const float RH_REF_LPF_A[128] = {
+    0.00444586016, -0.0316948667, -0.0311891176, -0.0198646486, 0.0494841039, 0.0851104483,
+    -0.0818034038, -0.0576102547, -0.0266749598, 0.0287739206, 0.140123665, 0.0476000123,
+    -0.0134770684, 0.0575097129, -0.00434107333, -0.0479230396, -0.0459907763, -0.0183671694,
+    0.0861636326, 0.0469058119, 0.0366376638, -0.0363342464, -0.0918131769, 0.0792723894,
+    0.0189982895, 0.0590571873, 0.0417355187, -0.021007508, 0.0822005197, -0.0604128987,
+    0.0561264642, -0.0214722771, 0.0100712413, -0.000385167077, 0.031926468, 0.00774132274,
+    0.0399791747, -0.0293412618, -0.0142002534, -0.0414856821, 0.0107845394, 0.00404850394,
+    -0.00347583485, 0.0138617028, 0.030646041, 0.00602138415, -0.0587559119, 0.0229107067,
+    -0.0179329589, -0.0195839405, -0.0110979918, 0.00103063881, -0.0303622577, 0.000216175802,
+    0.00769436359, -0.0142487716, -0.004982193, 0.00946348719, 0.0290121753, -0.00482500624,
+    -0.0327504873, -0.00302875228, 0.00772873871, -0.0134828463, -0.0174072031, 0.0167376716,
+    0.0220788997, -0.00940649211, -0.0020566117, -0.00402198359, -0.0405024588, -0.000735653564,
+    -0.00636801124, -0.0199083462, -0.0135548059, -0.0207444914, -0.0119435471, 0.00638233684,
+    0.010223845, 0.0170107652, 0.00752519164, 0.0290476233, 0.00625534542, 0.015038874,
+    -0.0160368439, 0.0101521881, 0.0396560431, 0.0763478354, -0.0374748074, 0.0232548658,
+    -0.0308017544, 0.0611885712, 0.0299814381, 0.0114208031, 0.0527446195, -0.0282951221,
+    -0.0530398265, -0.109203838, 0.0073472131, -0.0309473425, -0.0265533477, 0.0524264909,
+    0.0260584392, -0.0850075185, -0.0271275472, 0.0322782993, 0.027002465, -0.102799326,
+    0.021395389, -0.0122766588, 0.0363297649, 0.0101415915, 0.0172265507, 0.0149560962,
+    0.0670816004, 0.031609986, -0.178233728, -0.00551873725, 0.0816383511, -0.0343320929,
+    -0.00701516494, -0.0154116843, 0.122422561, 0.000529349549, 0.00810976513, 0.0191415958,
+    0.0193832256, -0.0341746919};
+static const float RH_REF_LPF_B[128] = {
+    -0.063595593, 0.00107507035, -0.0166624933, -0.0258950628, -0.00301193818, 0.00371666253,
+    0.0163194537, -0.0104253059, -0.0224642046, -0.0205519162, -0.00865899213, 0.00972170383,
+    0.019950347, 0.0131510263, -0.0055103777, -0.0201382805, -0.0174625572, 0.000662465347,
+    0.0186898094, 0.02106959, 0.00513891922, -0.0160758812, -0.0238998551, -0.0108107962,
+    0.0120715089, 0.0250841137, 0.0167562217, -0.00668032654, -0.0252600368, -0.0220392663,
+    0.000700735487, 0.0233366936, 0.0264082681, 0.00653305277, -0.0200743936, -0.0298808385,
+    -0.0134238228, 0.0151285371, 0.0312077347, 0.020728875, -0.00848386437, -0.0314799435,
+    -0.0271254573, 0.00129710417, 0.0290715359, 0.032401152, 0.00753854029, -0.0252206586,
+    -0.0366853438, -0.0157112814, 0.0193367898, 0.0382540487, 0.0245592799, -0.0114513878,
+    -0.0388392694, -0.0321679451, 0.00310503598, 0.0360465609, 0.0385406278, 0.00738014374,
+    -0.0318671204, -0.0438412279, -0.0167713426, 0.0251956675, 0.0458689183, 0.0272988938,
+    -0.0163290258, -0.0471356288, -0.03612829, 0.00703286938, 0.0442269444, 0.0438576937,
+    0.00493507273, -0.0402504653, -0.0503751487, -0.0153248226, 0.0331141651, 0.053251408,
+    0.0275752563, -0.0238626655, -0.0556877293, -0.0375014693, 0.0139706535, 0.0531373173,
+    0.046916455, -0.0009901952, -0.050142955, -0.0547629334, -0.0100579998, 0.0430222787,
+    0.0590699837, 0.023897849, -0.034318015, -0.0631456301, -0.0346678123, 0.0242562462,
+    0.0616454408, 0.0460857898, -0.0110880928, -0.060487058, -0.0552032292, -0.000258707441,
+    0.0540083572, 0.0616466589, 0.0152471401, -0.0469700247, -0.0676194653, -0.0265550092,
+    0.0371961296, 0.0680486858, 0.0400815532, -0.0249763597, -0.0693788379, -0.0502388999,
+    0.0136388773, 0.0643419027, 0.0594412014, 0.00163634401, -0.0599969476, -0.0672430322,
+    -0.0132215004, 0.051068671, 0.0705385059, 0.0284977946, -0.0410568267, -0.0745868236,
+    -0.039391607, 0.030040184};
+static const float RH_REF_LPF_C[128] = {
+    -0.147289306, -0.209767759, -0.00852975994, -0.178005382, -0.000341335312, 0.0181090944,
+    -0.00905373506, 0.00420644507, -0.0349806845, 0.136348173, -0.247299001, -0.0589731671,
+    0.0170174353, 0.0221943408, -0.0095891105, 0.00394751132, -0.00399552193, 0.00787482783,
+    -0.0256438777, -0.0536520146, -0.234581038, -0.0899604857, 0.0829071924, 0.00262756366,
+    -0.011830776, 0.00706338882, -0.0138503537, 0.0451458544, -0.124015786, -0.197265849,
+    0.197850078, 0.0506072976, -0.043873664, -0.00466506556, 0.0073648924, -0.00201188028,
+    0.0105568618, -0.00113537535, 0.00761381863, -0.267739266, 0.00741242245, 0.0149092916,
+    -0.00515639782, 0.00638295757, 0.0025269324, 0.019380141, -0.237150788, -0.0241172239,
+    0.00339771481, 0.124402151, 0.0225850977, 0.00197332911, 0.0102056991, -0.00839069672,
+    0.00811692514, 0.10699825, -0.139960453, -0.0377665646, 0.0142224655, -0.00904196315,
+    -0.0216757394, -0.0103732832, 0.00149547216, 0.000967305154, -0.073709406, -0.245468393,
+    0.253432512, 0.144141003, -0.0117819505, 0.00679558981, 0.021211708, -0.00873972848,
+    -0.0130196251, 0.0303552561, -0.123790771, 0.075224787, 0.0591950864, -0.0219292194,
+    -0.010673671, 0.00193416886, -0.00818618946, 0.0056624189, -0.006018457, -0.148592919,
+    -0.0470744707, 0.0797547325, -0.119006693, 0.0639595017, -0.00569424499, 0.00486870296,
+    -0.00634813868, 0.00278912298, -0.0439708345, -0.141224623, 0.0250132792, 0.140370637,
+    -0.0424566902, -0.0078210216, 0.0134298038, 0.0012860056, -0.0173450671, -0.0117644202,
+    0.137461066, 0.177787229, -0.190366283, 0.0173575208, 0.00246084528, -0.00709112035,
+    -0.000721971504, -0.00590568408, -0.0205761287, -0.0655631572, -0.0999957994, -0.132392079,
+    0.0127062043, 0.0148908738, 0.000279566273, 0.000464150682, -0.000432972796, 0.0170762092,
+    -0.144612774, -0.101127416, -0.0942408592, -0.0968260989, 0.00837849267, -0.00931898039,
+    0.0037388131, -0.00189302489};
+
+/* ---- The reference renders ---- */
+
+/* The Pumper matches the Looper X's: its gain on a constant 1 is the
+ * reference's to the float floor (1/8 at 70 % and 120 BPM; Bar at 100 % and
+ * 97 BPM), on both channels. */
+static void test_pumper_matches_the_reference(void) {
+  printf("test_pumper_matches_the_reference\n");
+  static const struct {
+    int pos;
+    float depth;
+    double bpm;
+    const float* ref;
+  } c[2] = {{5, 0.7f, 120.0, RH_REF_PUMP_A}, {0, 1.0f, 97.0, RH_REF_PUMP_B}};
+  const int n = RH_REF_N * RH_REF_STRIDE;
   float* g = (float*)malloc(sizeof(float) * (size_t)n);
-  {
-    const float p[LE_FX_PARAMS] = {rh_rate(3), 1.0f};
-    le_fx_state* fx = rh_pumper(&t, p);
+  for (int k = 0; k < 2; ++k) {
+    const le_fx_tempo t = rh_tempo(c[k].bpm);
+    const float p[2] = {rh_rate(c[k].pos), c[k].depth};
+    le_fx_state* fx = rh_state(LE_FX_PUMPER, &t, RH_SR);
     rh_pump_run(fx, p, g, n);
-    static const double ms[5] = {1.0, 3.0, 5.0, 7.0, 9.0};
-    for (int k = 0; k < 5; ++k) {
-      const float db = rh_pump_db_at(g, period, ms[k]);
-      printf("  100 %%, %.0f ms after the beat: %.2f dB (capture %.2f)\n",
-             ms[k], (double)db, -3.64 * ms[k]);
-      CHECK(fabsf(db - (float)(-3.64 * ms[k])) < 0.3f);
-    }
-    CHECK(fabsf(rh_pump_db_at(g, period, 12.0) - -40.0f) < 0.3f);
-    le_fx_state_free_buffers(fx);
-    free(fx);
+    const double db = rh_ref_db(g, c[k].ref);
+    printf("  rate %d, depth %.0f %%, %.0f BPM: %.1f dB off the reference\n",
+           c[k].pos, 100.0 * c[k].depth, c[k].bpm, db);
+    CHECK(db <= -90.0);
+    dyn_free(fx);
   }
-  const float p[LE_FX_PARAMS] = {rh_rate(3), 0.7f};
-  le_fx_state* fx = rh_pumper(&t, p);
-  rh_pump_run(fx, p, g, n);
-  const float a = 0.99f * 0.7f * 1.3f;
-  for (int k = 1; k < 31; ++k) {
-    const int at = period + k * period / 40;
-    CHECK(fabsf(g[at] - (1.0f - a * RH_PUMP_REC[k])) < 2e-3f);
-  }
-  CHECK(fabsf(g[period + period * 4 / 5] - 1.0f) < 1e-6f);
-  /* No sample steps by more than 1.5 times the attack's steepest, on the
-   * beat or anywhere. */
-  const float most = 1.5f * 4.6052f / 0.022f / (float)period;
-  for (int i = 1; i < n; ++i) CHECK(fabsf(g[i] - g[i - 1]) <= most);
   free(g);
-  le_fx_state_free_buffers(fx);
-  free(fx);
 }
 
-/* Each rate is its note value at the tempo (#891: Bar 2000 ms, 1/2 1000,
- * 1/4 500, 1/8 250, 1/16 125 at 120 BPM), the triplets two thirds of
- * theirs, with the whole shape, attack and all, in proportion (s17rhy: the
- * same at Bar to 1/16 to 0.001); the dips at 30, 50, 70, 85 and 100 %
- * are the capture's. */
-static void test_pumper_rates_and_depths(void) {
-  printf("test_pumper_rates_and_depths\n");
+/* The Slicer matches the Looper X's: on noise its output is the
+ * reference's to the float floor (AABB at 1/16 and 100 %, 120 BPM; <<<< at 1/8 and
+ * 75 %, 120 BPM; ABcccc at 1/16T and 50 %, 132 BPM), on both channels. */
+static void test_slicer_matches_the_reference(void) {
+  printf("test_slicer_matches_the_reference\n");
+  static const struct {
+    int patt, step;
+    float mix;
+    double bpm;
+    const float* ref;
+  } c[3] = {{0, 4, 1.0f, 120.0, RH_REF_SLICE_A},
+            {16, 2, 0.75f, 120.0, RH_REF_SLICE_B},
+            {7, 5, 0.5f, 132.0, RH_REF_SLICE_C}};
+  const int n = RH_REF_N * RH_REF_STRIDE;
+  float* in = (float*)malloc(sizeof(float) * (size_t)n);
+  float* y = (float*)malloc(sizeof(float) * (size_t)n);
+  for (int k = 0; k < 3; ++k) {
+    uint32_t s = 12345u;
+    for (int i = 0; i < n; ++i) in[i] = rh_noise(&s, 0.5f);
+    const le_fx_tempo t = rh_tempo(c[k].bpm);
+    const float p[3] = {(float)c[k].patt / 16.0f, (float)c[k].step / 8.0f,
+                        c[k].mix};
+    le_fx_state* fx = rh_state(LE_FX_SLICER, &t, RH_SR);
+    rh_run_at(fx, LE_FX_SLICER, p, RH_SR, in, y, n, 0);
+    const double db = rh_ref_db(y, c[k].ref);
+    printf("  pattern %d, step %d, mix %.0f %%, %.0f BPM: %.1f dB off the "
+           "reference\n",
+           c[k].patt, c[k].step, 100.0 * c[k].mix, c[k].bpm, db);
+    CHECK(db <= -90.0);
+    dyn_free(fx);
+  }
+  free(in);
+  free(y);
+}
+
+/* The LPF matches the Looper X's: on noise its output is the reference's
+ * to the float floor, its LFO swept at a half note (the
+ * cutoff and resonance the pedal's s17rhy captures were made at), ringing
+ * on after a burst at 95 % resonance, and swept at a sixteenth at 140 BPM.
+ * Both channels alike. */
+static void test_lpf_matches_the_reference(void) {
+  printf("test_lpf_matches_the_reference\n");
+  static const struct {
+    float cutoff, res, depth;
+    int rate;
+    double bpm;
+    int burst;
+    const float* ref;
+  } c[3] = {{0.5033f, 0.502f, 0.5f, 6, 120.0, 0, RH_REF_LPF_A},
+            {0.3f, 0.95f, 0.0f, 9, 120.0, 1, RH_REF_LPF_B},
+            {0.7f, 0.2f, 1.0f, 15, 140.0, 0, RH_REF_LPF_C}};
+  const int n = RH_REF_N * RH_REF_STRIDE;
+  float* in = (float*)malloc(sizeof(float) * (size_t)n);
+  float* y = (float*)malloc(sizeof(float) * (size_t)n);
+  float* yr = (float*)malloc(sizeof(float) * (size_t)n);
+  for (int k = 0; k < 3; ++k) {
+    uint32_t s = 777u;
+    for (int i = 0; i < n; ++i) {
+      in[i] = c[k].burst && i >= RH_SR / 10 ? 0.0f : rh_noise(&s, 0.5f);
+    }
+    le_fx_tempo t = rh_tempo(c[k].bpm);
+    const float p[4] = {c[k].cutoff, c[k].res, c[k].depth,
+                        (float)c[k].rate / 15.0f};
+    le_fx_state* fx = rh_state(LE_FX_LPF, &t, RH_SR);
+    uint32_t clock = 0;
+    dyn_run(fx, LE_FX_LPF, p, RH_SR, in, y, yr, n, &clock);
+    const double db = rh_ref_db(y, c[k].ref);
+    printf("  cutoff %.3f, resonance %.0f %%, LFO %.0f %% at %d, %.0f BPM: "
+           "%.1f dB off the reference\n",
+           (double)c[k].cutoff, 100.0 * c[k].res, 100.0 * c[k].depth,
+           c[k].rate, c[k].bpm, db);
+    CHECK(db <= -90.0);
+    CHECK(memcmp(y, yr, sizeof(float) * (size_t)n) == 0);
+    dyn_free(fx);
+  }
+  free(in);
+  free(y);
+  free(yr);
+}
+
+/* ---- At each rate ---- */
+
+/* The RMS of [y] over frames [a, b). */
+static double rh_rms(const float* y, int a, int b) {
+  double e = 0.0;
+  for (int i = a; i < b; ++i) e += (double)y[i] * y[i];
+  return sqrt(e / (double)(b - a));
+}
+
+/* At 44.1, 48 and 96 kHz: none of the three adds latency; the Pumper ducks
+ * on the grid (1/8 at 120 BPM: from a quarter second, every quarter
+ * second; a fresh one skips the grid point it starts on) to -40 dB at
+ * 100 % (its attack's floor, 0.9^43.7); the Slicer's AABB at 1/16 replays its first two steps a sixteenth
+ * (an eighth of a second) late, through the Looper X's quarter-frame read
+ * (0.75 of one frame and 0.25 of the next: 2 dB under noise's level); and
+ * the LPF's output on a 400 Hz tone, still and swept, is finite and at the
+ * level it has at 48 kHz. */
+static void test_rhythmic_kinds_at_each_rate(void) {
+  printf("test_rhythmic_kinds_at_each_rate\n");
+  static const int rates[3] = {44100, 48000, 96000};
+  double lpf_rms[3][2];
+  for (int ri = 0; ri < 3; ++ri) {
+    const int sr = rates[ri];
+    const le_fx_tempo t = rh_tempo_at(120.0, sr);
+    const int n = 2 * sr;
+    float* in = (float*)malloc(sizeof(float) * (size_t)n);
+    float* y = (float*)malloc(sizeof(float) * (size_t)n);
+    static const int32_t kinds[3] = {LE_FX_PUMPER, LE_FX_SLICER, LE_FX_LPF};
+    for (int k = 0; k < 3; ++k) {
+      le_fx_state* fx = rh_state(kinds[k], &t, sr);
+      CHECK(le_fx_added_latency(fx, 0, kinds[k], sr) == 0);
+      dyn_free(fx);
+    }
+    /* The Pumper: where each duck starts. */
+    {
+      le_fx_state* fx = rh_state(LE_FX_PUMPER, &t, sr);
+      const float p[2] = {rh_rate(5), 1.0f};
+      rh_run_at(fx, LE_FX_PUMPER, p, sr, NULL, y, n, 0);
+      int ducks = 0;
+      float low = 1.0f;
+      for (int i = 1; i < n; ++i) {
+        CHECK(isfinite(y[i]));
+        if (y[i] < 1.0f && y[i - 1] == 1.0f) { /* the frame after a trigger */
+          ++ducks;
+          const int want = ducks * sr / 4 + 1;
+          if (abs(i - want) > 1) {
+            printf("  %d Hz: duck %d at frame %d, the grid's %d\n", sr, ducks,
+                   i, want);
+          }
+          CHECK(abs(i - want) <= 1);
+        }
+        low = fminf(low, y[i]);
+      }
+      printf("  %d Hz: the Pumper ducks %d times, to %.4f\n", sr, ducks,
+             (double)low);
+      CHECK(ducks == 7);
+      CHECK(fabsf(low - 0.01f) < 0.0005f);
+      dyn_free(fx);
+    }
+    /* The Slicer: steps 2 and 3 of each cycle (a beat of eight 1/32s) are
+     * steps 0 and 1 again, a quarter beat late. */
+    {
+      uint32_t s = 99u;
+      for (int i = 0; i < n; ++i) in[i] = rh_noise(&s, 0.5f);
+      le_fx_state* fx = rh_state(LE_FX_SLICER, &t, sr);
+      const float p[3] = {0.0f, 0.5f, 1.0f};
+      rh_run_at(fx, LE_FX_SLICER, p, sr, in, y, n, 0);
+      const int beat = sr / 2;
+      const int lag = beat / 4; /* 44.1 kHz: 5512.5 frames, read at 5513 */
+      double corr = 0.0;
+      double level = 0.0;
+      for (int d = 0; d < 2; ++d) {
+        double xy = 0.0, xx = 0.0, yy = 0.0;
+        for (int c = 1; c < 4; ++c) {
+          for (int i = c * beat + lag + sr / 100;
+               i < c * beat + 2 * lag - sr / 100; ++i) {
+            CHECK(isfinite(y[i]));
+            xy += (double)y[i] * in[i - lag - d];
+            xx += (double)in[i - lag - d] * in[i - lag - d];
+            yy += (double)y[i] * y[i];
+          }
+        }
+        if (xy / sqrt(xx * yy) > corr) {
+          corr = xy / sqrt(xx * yy);
+          level = 10.0 * log10(yy / xx);
+        }
+      }
+      printf("  %d Hz: the Slicer's replay against the input a 1/16 back: "
+             "%.3f, %.2f dB\n",
+             sr, corr, level);
+      CHECK(corr > 0.9);
+      CHECK(fabs(level - 10.0 * log10(0.625)) < 0.3);
+      dyn_free(fx);
+    }
+    /* The LPF, still and swept. */
+    for (int sw = 0; sw < 2; ++sw) {
+      for (int i = 0; i < n; ++i) {
+        in[i] = 0.25f * (float)sin(2.0 * M_PI * 400.0 * i / sr);
+      }
+      le_fx_state* fx = rh_state(LE_FX_LPF, &t, sr);
+      const float p[4] = {0.5f, 0.5f, sw ? 0.75f : 0.0f, 6.0f / 15.0f};
+      uint32_t clock = 0;
+      dyn_run(fx, LE_FX_LPF, p, sr, in, y, NULL, n, &clock);
+      for (int i = 0; i < n; ++i) CHECK(isfinite(y[i]));
+      lpf_rms[ri][sw] = rh_rms(y, sr / 2, n);
+      dyn_free(fx);
+    }
+    free(in);
+    free(y);
+  }
+  for (int ri = 0; ri < 3; ++ri) {
+    for (int sw = 0; sw < 2; ++sw) {
+      const double d = 20.0 * log10(lpf_rms[ri][sw] / lpf_rms[1][sw]);
+      printf("  %d Hz: the LPF %s %.2f dB from 48 kHz\n", rates[ri],
+             sw ? "swept" : "still", d);
+      CHECK(fabs(d) < 1.0);
+    }
+  }
+}
+
+/* A slice from further back than the ring holds (AABB at 1/4, 40 BPM:
+ * steps of 0.75 s, a replay 1.5 s back) passes the input, as the
+ * Looper X's does. */
+static void test_slicer_past_the_ring_passes(void) {
+  printf("test_slicer_past_the_ring_passes\n");
+  const le_fx_tempo t = rh_tempo(40.0);
+  const int step = 3 * RH_SR / 4;
+  const int n = 4 * step;
+  float* in = (float*)malloc(sizeof(float) * (size_t)n);
+  float* y = (float*)malloc(sizeof(float) * (size_t)n);
+  uint32_t s = 3u;
+  for (int i = 0; i < n; ++i) in[i] = rh_noise(&s, 0.5f);
+  le_fx_state* fx = rh_state(LE_FX_SLICER, &t, RH_SR);
+  const float p[3] = {0.0f, 0.0f, 1.0f};
+  rh_run_at(fx, LE_FX_SLICER, p, RH_SR, in, y, n, 0);
+  int same = 0;
+  for (int i = 2 * step + 64; i < 3 * step; ++i) same += y[i] == in[i];
+  printf("  %d of %d frames of the replay pass the input\n", same,
+         step - 64);
+  CHECK(same > (step - 64) * 9 / 10);
+  free(in);
+  free(y);
+  dyn_free(fx);
+}
+
+/* The LPF's resonance: from about 93 % it rings on after a click (and its
+ * lane stays live), below 90 % it dies away (and prints). */
+static void test_lpf_rings(void) {
+  printf("test_lpf_rings\n");
   const le_fx_tempo t = rh_tempo(120.0);
-  const double quarter = (double)RH_SR / 2.0;
-  static const double quarters[11] = {4.0,       2.0,  4.0 / 3.0, 1.0,
-                                      2.0 / 3.0, 0.5,  1.0 / 3.0, 0.25,
-                                      1.0 / 6.0, 0.125, 1.0 / 12.0};
-  const int n = 4 * RH_SR + 16;
-  float* g = (float*)malloc(sizeof(float) * (size_t)n);
-  for (int pos = 0; pos < 11; ++pos) {
-    const float p[LE_FX_PARAMS] = {rh_rate(pos), 1.0f};
-    le_fx_state* fx = rh_pumper(&t, p);
-    rh_pump_run(fx, p, g, n);
-    const double frames = quarters[pos] * quarter;
-    /* Half way through the attack the duck is -20 dB (100 %), and a tenth
-     * of the period in it is the capture's recovery there... */
-    const float mid = 20.0f * log10f(g[(int)lround(frames * 1.011)]);
-    printf("  rate %d: %.2f dB half way through the attack\n", pos,
-           (double)mid);
-    CHECK(fabsf(mid - -20.0f) < 0.3f);
-    const int at = (int)lround(frames * 1.1);
-    CHECK(fabsf(g[at] - (1.0f - 0.99f * RH_PUMP_REC[4])) < 2e-3f);
-    /* ...and it has recovered at 80 % of the first. */
-    CHECK(g[(int)(frames * 0.8)] > 0.999f);
-    le_fx_state_free_buffers(fx);
-    free(fx);
+  const int n = 3 * RH_SR;
+  float* in = (float*)calloc((size_t)n, sizeof(float));
+  float* y = (float*)malloc(sizeof(float) * (size_t)n);
+  in[0] = 0.5f;
+  static const float res[3] = {0.85f, 0.95f, 1.0f};
+  for (int k = 0; k < 3; ++k) {
+    le_fx_state* fx = rh_state(LE_FX_LPF, &t, RH_SR);
+    const float p[4] = {0.5f, res[k], 0.0f, 0.4f};
+    uint32_t clock = 0;
+    dyn_run(fx, LE_FX_LPF, p, RH_SR, in, y, NULL, n, &clock);
+    const double tail = rh_rms(y, 2 * RH_SR, n);
+    printf("  resonance %.0f %%: %.1f dB RMS two seconds on\n",
+           100.0 * res[k], 20.0 * log10(tail + 1e-30));
+    CHECK(k == 0 ? tail < 1e-5 : tail > 0.05);
+    CHECK(le_fx_entry_free_running(LE_FX_LPF, p, RH_SR) == (k > 0));
+    dyn_free(fx);
   }
-  static const float depth[5] = {0.303f, 0.5f, 0.7f, 0.85f, 1.0f};
-  static const float want_db[5] = {-6.20f, -11.89f, -20.09f, -29.93f, -40.09f};
-  for (int d = 0; d < 5; ++d) {
-    const float p[LE_FX_PARAMS] = {rh_rate(3), depth[d]};
-    le_fx_state* fx = rh_pumper(&t, p);
-    rh_pump_run(fx, p, g, RH_SR / 10);
-    float lo = 1.0f;
-    for (int i = 0; i < RH_SR / 10; ++i) lo = fminf(lo, g[i]);
-    const float db = 20.0f * log10f(lo);
-    printf("  depth %.1f %%: dip %.2f dB (capture %.2f)\n", 100.0 * depth[d],
-           (double)db, (double)want_db[d]);
-    CHECK(fabsf(db - want_db[d]) < 0.3f);
-    le_fx_state_free_buffers(fx);
-    free(fx);
-  }
-  free(g);
+  free(in);
+  free(y);
 }
 
-/* An anchor that moves the phase at the fastest rate (1/32T at 200 BPM, a
- * 1200-frame period) glides the duck over at least 0.25 ms rather than
- * stepping (#813): a jump from the end of the attack (full duck) to 0.8 of
- * the period (none) moves no frame more than 1/12. */
-static void test_pumper_anchor_jump_glides(void) {
-  printf("test_pumper_anchor_jump_glides\n");
-  le_fx_tempo t = rh_tempo(200.0);
-  const float p[LE_FX_PARAMS] = {rh_rate(10), 1.0f};
-  le_fx_state* fx = rh_pumper(&t, p);
-  static int32_t types[LE_FX_MAX];
-  static float params[LE_FX_MAX][LE_FX_PARAMS];
-  for (int s = 0; s < LE_FX_MAX; ++s) types[s] = LE_FX_NONE;
-  types[0] = LE_FX_PUMPER;
-  for (int q = 0; q < LE_FX_PARAMS; ++q) params[0][q] = p[q];
-  /* 1/32T is 1/12 of a quarter: 1200 frames. The attack ends at 0.022 of
-   * it (27 frames); jump there from a beat 4 periods in. */
-  const int jump = 4 * 1200 + 40;
-  float worst = 0.0f, prev = 1.0f, before = 1.0f, after = 0.0f;
-  for (int i = 0; i < 6000; ++i) {
-    if (i == jump) {
-      before = prev;
-      t.anchor_clock = (uint32_t)i;
-      t.anchor_beat = 0.8 / 12.0; /* past the recovery: no duck */
-    }
-    fx->clock = (uint32_t)i;
-    float l = 1.0f, r = 1.0f;
-    fx_apply_chain(fx, RH_SR, RH_SR, &l, &r, 1, types, params, NULL);
-    if (i >= jump && i < jump + 40) worst = fmaxf(worst, fabsf(l - prev));
-    if (i == jump + 40) after = l;
-    prev = l;
-  }
-  printf("  from %.3f: largest step across the jump %.4f\n", (double)before,
-         (double)worst);
-  CHECK(before < 0.05f); /* it jumped from a full duck */
-  CHECK(worst <= 1.0f / (0.00025f * (float)RH_SR) + 1e-4f);
-  CHECK(after > 0.99f); /* and got there */
-  le_fx_state_free_buffers(fx);
-  free(fx);
+/* At the top of the cutoff's range the LPF is off, as the rack shows it:
+ * the identity. */
+static void test_lpf_off_at_the_top(void) {
+  printf("test_lpf_off_at_the_top\n");
+  float p[LE_FX_PARAMS] = {0};
+  CHECK(fxd_get(LE_FX_LPF, 0).flags & LE_FX_PARAM_OFF_AT_MAX);
+  le_fx_defaults(LE_FX_LPF, p);
+  CHECK(p[0] == 1.0f);
+  CHECK(!le_fx_entry_free_running(LE_FX_LPF, p, RH_SR));
+  const le_fx_tempo t = rh_tempo(120.0);
+  const int n = 4096;
+  float in[4096];
+  float out[4096];
+  for (int i = 0; i < n; ++i) in[i] = 0.4f * sinf(0.3f * (float)i);
+  le_fx_state* fx = rh_state(LE_FX_LPF, &t, RH_SR);
+  uint32_t clock = 0;
+  dyn_run(fx, LE_FX_LPF, p, RH_SR, in, out, NULL, n, &clock);
+  dyn_free(fx);
+  for (int i = 0; i < n; ++i) CHECK(out[i] == in[i]);
 }
+
+/* ---- The beat line ---- */
 
 /* A live input's Pumper ducks once a beat at the song tempo, and at 120 BPM
  * while no tempo is set. */
@@ -458,710 +847,7 @@ static void test_fx_beat_follows_the_loop(void) {
   le_engine_destroy(e);
 }
 
-/* A Bar is the time signature's: three quarters in 3/4. */
-static void test_pumper_bar_follows_the_signature(void) {
-  printf("test_pumper_bar_follows_the_signature\n");
-  le_fx_tempo t = rh_tempo(120.0);
-  t.num = 3;
-  const float p[LE_FX_PARAMS] = {rh_rate(0), 1.0f};
-  le_fx_state* fx = rh_pumper(&t, p);
-  const int n = 2 * RH_SR;
-  float* g = (float*)malloc(sizeof(float) * (size_t)n);
-  rh_pump_run(fx, p, g, n);
-  const int bar = 3 * RH_SR / 2; /* three quarters at 120 BPM */
-  CHECK(g[bar * 4 / 5] > 0.999f);
-  /* Full depth at the end of the bar's attack (0.022 of it, 33 ms). */
-  CHECK(20.0f * log10f(g[bar + bar * 22 / 1000 + RH_SR / 1000]) < -39.0f);
-  free(g);
-  le_fx_state_free_buffers(fx);
-  free(fx);
-}
-
-/* ---- Slicer ---- */
-
-/* The stored value of pattern [i] (of 17) and step position [k] (of 9). */
-static float rh_patt(int i) { return (float)i / 16.0f; }
-static float rh_step(int k) { return (float)k / 8.0f; }
-
-
-/* The Slicer's output on [in] (both channels, the right inverted) for [n]
- * frames from clock 0 at [sr], on the tempo [t]: at frame [at], the beat
- * moves by [jump] and the tempo becomes [bpm]. */
-static void rh_slice_run_at(le_fx_state* fx, int sr, const float* p3,
-                            const float* in, float* out, int n,
-                            le_fx_tempo* t, int at, double jump, float bpm) {
-  static int32_t types[LE_FX_MAX];
-  static float params[LE_FX_MAX][LE_FX_PARAMS];
-  for (int s = 0; s < LE_FX_MAX; ++s) types[s] = LE_FX_NONE;
-  types[0] = LE_FX_SLICER;
-  for (int q = 0; q < LE_FX_PARAMS; ++q) params[0][q] = p3[q];
-  for (int i = 0; i < n; ++i) {
-    if (i == at && t != NULL) {
-      /* From here: the beat moved by [jump], at [bpm]. */
-      const double beat =
-          t->anchor_beat + (double)(uint32_t)(i - (int)t->anchor_clock) * t->qpf;
-      t->anchor_clock = (uint32_t)i;
-      t->anchor_beat = beat + jump;
-      t->qpf = (float)(bpm / 60.0 / (double)sr);
-    }
-    fx->clock = (uint32_t)i;
-    float l = in[i];
-    float r = -l;
-    fx_apply_chain(fx, sr, sr, &l, &r, 1, types, params, NULL);
-    CHECK(r == -l);
-    out[i] = l;
-  }
-}
-
-/* A one-slot Slicer at [sr] on [tempo], its rings ready. */
-static le_fx_state* rh_slicer_at(const le_fx_tempo* tempo, int sr) {
-  le_fx_state* fx = (le_fx_state*)calloc(1, sizeof(le_fx_state));
-  CHECK(fx != NULL);
-  for (int s = 0; s < LE_FX_MAX; ++s) le_fx_enable_seed_settled(fx, s);
-  CHECK(le_fx_prepare(fx, 0, LE_FX_SLICER, sr) == LE_OK);
-  le_fx_entry_reset(fx, 0, LE_FX_SLICER);
-  fx->tempo = tempo;
-  fx->clocked = 1;
-  return fx;
-}
-
-/* The Slicer's output on a ramp (frame i is i / RH_SR, so a frame's value
- * names it) for [n] frames at [bpm]. */
-static float* rh_slice_bpm(int patt, int step, float mix, int n, double bpm) {
-  le_fx_tempo t = rh_tempo(bpm);
-  const float p[LE_FX_PARAMS] = {rh_patt(patt), rh_step(step), mix};
-  le_fx_state* fx = rh_slicer_at(&t, RH_SR);
-  float* in = (float*)malloc(sizeof(float) * (size_t)n);
-  for (int i = 0; i < n; ++i) in[i] = (float)i / (float)RH_SR;
-  float* out = (float*)malloc(sizeof(float) * (size_t)n);
-  rh_slice_run_at(fx, RH_SR, p, in, out, n, NULL, -1, 0.0, 0.0f);
-  le_fx_state_free_buffers(fx);
-  free(fx);
-  free(in);
-  return out;
-}
-
-/* Whether [v] is the ramp's frame [i], within [slack] frames. */
-static int rh_is_frame(float v, double i, double slack) {
-  return fabs((double)v * RH_SR - i) <= slack;
-}
-
-static float* rh_slice(int patt, int step, float mix, int n) {
-  return rh_slice_bpm(patt, step, mix, n, 120.0);
-}
-
-/* AABB at 1/16 and 120 BPM (#891, seg21): a 125 ms step; A's first slice
- * plays live and its second replays it from its start, one step back. */
-static void test_slicer_replays_a_repeat(void) {
-  printf("test_slicer_replays_a_repeat\n");
-  const int step = RH_SR / 8; /* a 1/16 at 120 BPM */
-  const int n = 8 * step;     /* two cycles */
-  float* o = rh_slice(0, 4, 1.0f, n);
-  for (int c = 0; c < 2; ++c) {
-    const int at = c * 4 * step;
-    for (int k = 0; k < 4; ++k) {
-      const int mid = at + k * step + step / 2;
-      const int back = (k % 2) ? step : 0; /* A A B B */
-      CHECK(rh_is_frame(o[mid], mid - back, 0.5));
-    }
-  }
-  free(o);
-  /* At 1/8 the step (and so the replay) is twice as long. */
-  o = rh_slice(0, 2, 1.0f, 4 * step);
-  CHECK(rh_is_frame(o[3 * step], 3 * step - 2 * step, 0.5));
-  free(o);
-}
-
-/* ABcccc (seg24): lower case is half a step; c plays live once, then each
- * later c replays it from its start. */
-static void test_slicer_half_steps(void) {
-  printf("test_slicer_half_steps\n");
-  const int half = RH_SR / 16;
-  float* o = rh_slice(7, 4, 1.0f, 8 * half);
-  CHECK(rh_is_frame(o[4 * half + half / 2], 4 * half + half / 2, 0.5));
-  for (int k = 5; k < 8; ++k) {
-    const int mid = k * half + half / 2;
-    CHECK(rh_is_frame(o[mid], mid - (k - 4) * half, 0.5));
-  }
-  free(o);
-}
-
-/* A_C_ (s4/23): a rest is silent. A slice plays whole to its end, then
- * fades out over 4 ms past it; the slice after a rest fades in over the
- * 4 ms from its start. */
-static void test_slicer_rests_and_fades(void) {
-  printf("test_slicer_rests_and_fades\n");
-  const int step = RH_SR / 8;
-  const int fade = 4 * RH_SR / 1000;
-  float* o = rh_slice(4, 4, 1.0f, 4 * step);
-  CHECK(rh_is_frame(o[step - 1], step - 1, 0.5)); /* whole to its end */
-  const float g = o[step + fade / 2] / ((float)(step + fade / 2) / RH_SR);
-  CHECK(fabsf(g - 0.5f) < 0.02f); /* half way down, past the end */
-  CHECK(o[step + fade + 1] == 0.0f);
-  CHECK(o[step + step / 2] == 0.0f);
-  /* C fades in (a frame of slack: the beat's float rate may land a
-   * boundary a frame late). */
-  const int up = 2 * step + fade / 2;
-  const float in = o[up] / ((float)up / RH_SR);
-  CHECK(fabsf(in - 0.5f) < 0.02f);
-  CHECK(rh_is_frame(o[2 * step + fade + 2], 2 * step + fade + 2, 0.5));
-  free(o);
-}
-
-/* AABB (s4/21): from one slice to the next the output crossfades over the
- * 4 ms from the boundary, the slice before playing on past its end: half
- * way, half the live A and half its replay a step back. */
-static void test_slicer_crossfades_from_the_boundary(void) {
-  printf("test_slicer_crossfades_from_the_boundary\n");
-  const int step = RH_SR / 8;
-  const int fade = 4 * RH_SR / 1000;
-  float* o = rh_slice(0, 4, 1.0f, 3 * step);
-  const int i = step + fade / 2;
-  const float live = (float)i / RH_SR;
-  const float replay = (float)(i - step) / RH_SR;
-  printf("  half way: %.5f (want %.5f)\n", (double)o[i],
-         (double)(0.5f * (live + replay)));
-  CHECK(fabsf(o[i] - 0.5f * (live + replay)) < 0.02f * live);
-  CHECK(rh_is_frame(o[step - 1], step - 1, 0.5));            /* A whole */
-  CHECK(rh_is_frame(o[step + fade + 2], fade + 2, 0.5));      /* the replay */
-  free(o);
-}
-
-/* <<<< (the factory Reverse): each step plays the step before backwards. */
-static void test_slicer_reverses(void) {
-  printf("test_slicer_reverses\n");
-  const int step = RH_SR / 8;
-  float* o = rh_slice(16, 4, 1.0f, 3 * step);
-  for (int k = 210; k < step - 400; k += 997) { /* past the fade in */
-    CHECK(rh_is_frame(o[2 * step + k], 2 * step - k, 1.5));
-  }
-  free(o);
-}
-
-/* Mix (#891 s17rhy and s4/22, noise in A's replay): the slices at
- * m (2 - m) and the dry at 1 - m^2, a crossfade the same both ways: 0.44
- * and 0.94 at 25 %, 0.75 and 0.75 at 50 %. */
-static void test_slicer_mix_law(void) {
-  printf("test_slicer_mix_law\n");
-  const int step = RH_SR / 8;
-  const int mid = step + step / 2; /* A's replay, one step back */
-  const float x = (float)mid / RH_SR;
-  const float w = (float)(mid - step) / RH_SR;
-  /* mix, then the capture's dry and slice gains */
-  static const float mix[4][3] = {{0.254f, 0.935f, 0.439f},
-                                  {0.502f, 0.747f, 0.742f},
-                                  {0.748f, 0.436f, 0.925f},
-                                  {0.898f, 0.190f, 0.976f}};
-  for (int m = 0; m < 4; ++m) {
-    float* o = rh_slice(0, 4, mix[m][0], 2 * step);
-    /* Each gain within 0.015: the dry and the slice are 0.125 apart. */
-    CHECK(fabsf(o[mid] - (x * mix[m][1] + w * mix[m][2])) < 0.015f * (x + w));
-    free(o);
-  }
-}
-
-/* The list stops at <<<<, and a value past it plays <<<<. A heard Slicer
- * is locked to the beat, so its lane is never printed. */
-static void test_slicer_list_ends_and_is_not_printed(void) {
-  printf("test_slicer_list_ends_and_is_not_printed\n");
-  CHECK(le_fx_param_count(LE_FX_SLICER) == 3);
-  le_fx_param_desc d;
-  CHECK(le_fx_param_info(LE_FX_SLICER, 0, &d) == LE_OK && d.steps == 17);
-  const int step = RH_SR / 8;
-  float* last = rh_slice(16, 4, 1.0f, 2 * step);
-  float* past = rh_slice(20, 4, 1.0f, 2 * step); /* a stored 1.25 */
-  for (int k = 0; k < 2 * step; ++k) CHECK(last[k] == past[k]);
-  free(last);
-  free(past);
-  CHECK(le_fx_type_free_running(LE_FX_SLICER));
-  const float on[LE_FX_PARAMS] = {rh_patt(0), 0.5f, 1.0f};
-  const float off[LE_FX_PARAMS] = {rh_patt(0), 0.5f, 0.0f};
-  CHECK(le_fx_entry_free_running(LE_FX_SLICER, on, RH_SR));
-  CHECK(!le_fx_entry_free_running(LE_FX_SLICER, off, RH_SR));
-}
-
-/* Every pattern, half step by half step, at 1/16 (#891's semantics on the
- * Looper X's table): 0 plays live, b replays from b half steps back, R
- * rests, V plays the step before backwards. */
-static void test_slicer_patterns(void) {
-  printf("test_slicer_patterns\n");
-  enum { R = -1, V = -2 };
-  static const struct {
-    int patt, n;
-    int half[16];
-  } want[] = {
-      {0, 8, {0, 0, 2, 2, 0, 0, 2, 2}},
-      {1, 8, {0, 0, 0, 0, 0, 0, 2, 2}},
-      {2, 8, {0, 0, 2, 2, 0, 0, 0, 0}},
-      {3, 8, {0, 0, 0, 0, 0, 0, R, R}},
-      {4, 8, {0, 0, R, R, 0, 0, R, R}},
-      {5, 8, {0, 0, R, R, 0, 0, 2, 2}},
-      {6, 16, {0, 0, R, R, R, R, R, R, 0, 0, R, R, R, R, R, R}},
-      {7, 8, {0, 0, 0, 0, 0, 1, 2, 3}},
-      {8, 8, {0, 0, 2, 2, 0, 1, 0, 1}},
-      /* AB__dd and AA__dd: each _ half a step beside the half-step d
-       * (#891 s6v 21-24: one step of rest, a 4-step cycle). */
-      {9, 8, {0, 0, 0, 0, R, R, 0, 1}},
-      {10, 8, {0, 0, 2, 2, R, R, 0, 1}},
-      {11, 8, {0, 0, 0, 0, 0, 0, V, V}},
-      {12, 8, {0, 0, 0, 0, R, R, V, V}},
-      {13, 8, {0, 0, 2, 2, R, R, V, V}},
-      {14, 12, {0, 0, R, R, 0, 0, R, R, 0, 0, V, V}},
-      {15, 8, {0, 0, 0, 0, V, V, V, V}},
-      {16, 8, {V, V, V, V, V, V, V, V}},
-  };
-  const int half = RH_SR / 16; /* 1/32 at 120 BPM */
-  for (size_t w = 0; w < sizeof(want) / sizeof(want[0]); ++w) {
-    const int cycle = want[w].n * half;
-    float* o = rh_slice(want[w].patt, 4, 1.0f, 2 * cycle);
-    for (int k = 0; k < want[w].n; ++k) {
-      const int mid = cycle + k * half + half / 2;
-      const int h = want[w].half[k];
-      if (h == R) {
-        CHECK(o[mid] == 0.0f);
-      } else if (h == V) {
-        const int ts = cycle + (k & ~1) * half; /* the step's start */
-        CHECK(rh_is_frame(o[mid], ts - (mid - ts), 1.5));
-      } else {
-        CHECK(rh_is_frame(o[mid], mid - h * half, 0.5));
-      }
-    }
-    free(o);
-  }
-}
-
-/* Each step position's length (A_C_'s first rest starts one step in):
- * 1/4, 1/4T, 1/8, 1/8T, 1/16, 1/16T, 1/32, 1/32T, 1/64 at 120 BPM. */
-static void test_slicer_step_lengths(void) {
-  printf("test_slicer_step_lengths\n");
-  static const int frames[9] = {24000, 16000, 12000, 8000, 6000,
-                                4000,  3000,  2000,  1500};
-  for (int k = 0; k < 9; ++k) {
-    const int st = frames[k];
-    float* o = rh_slice(4, k, 1.0f, 2 * st);
-    CHECK(rh_is_frame(o[st - st / 4], st - st / 4, 0.5)); /* A, live */
-    /* the rest, once A's 4 ms (or half-slice) fade past its end is out */
-    CHECK(o[st + 200] == 0.0f && o[st + st / 2] == 0.0f);
-    free(o);
-  }
-}
-
-/* A replay whose source is not within the 1 s ring is silent: at 1/4 a
- * one-step replay is exactly the ring at 60 BPM, and plays above it. */
-static void test_slicer_ring_limit(void) {
-  printf("test_slicer_ring_limit\n");
-  const double bpms[2] = {60.0, 61.0};
-  for (int b = 0; b < 2; ++b) {
-    const int step = (int)(RH_SR * 60.0 / bpms[b]);
-    float* o = rh_slice_bpm(0, 0, 1.0f, 2 * step, bpms[b]);
-    const int mid = step + step / 2; /* A's replay */
-    if (b == 0) {
-      CHECK(o[mid] == 0.0f);
-    } else {
-      CHECK(rh_is_frame(o[mid], mid - step, 1.0));
-    }
-    free(o);
-  }
-}
-
-/* A slice fixes where it reads when it starts: a tempo change under a
- * replay leaves it reading on, frame by frame. A slice cut short (the beat
- * jumping into a rest) fades out over 4 ms instead of stopping. */
-static void test_slicer_tempo_change_and_cut(void) {
-  printf("test_slicer_tempo_change_and_cut\n");
-  const int step = RH_SR / 8;
-  const int n = 4 * step;
-  float* in = (float*)malloc(sizeof(float) * (size_t)n);
-  float* o = (float*)malloc(sizeof(float) * (size_t)n);
-  for (int i = 0; i < n; ++i) in[i] = (float)i / (float)RH_SR;
-  {
-    le_fx_tempo t = rh_tempo(120.0);
-    const float p[LE_FX_PARAMS] = {rh_patt(0), rh_step(4), 1.0f};
-    le_fx_state* fx = rh_slicer_at(&t, RH_SR);
-    const int at = step + step / 3; /* inside A's replay */
-    rh_slice_run_at(fx, RH_SR, p, in, o, n, &t, at, 0.0, 121.0f);
-    for (int i = at - 10; i < at + 10; ++i) {
-      CHECK(rh_is_frame(o[i], i - step, 0.5)); /* still one step back */
-    }
-    le_fx_state_free_buffers(fx);
-    free(fx);
-  }
-  {
-    le_fx_tempo t = rh_tempo(120.0);
-    const float p[LE_FX_PARAMS] = {rh_patt(4), rh_step(4), 1.0f};
-    le_fx_state* fx = rh_slicer_at(&t, RH_SR);
-    const int at = step / 2; /* inside A; jump half a step on, into _ */
-    rh_slice_run_at(fx, RH_SR, p, in, o, n, &t, at, 0.125, 120.0f);
-    const int fade = 4 * RH_SR / 1000;
-    const float x = (float)at / (float)RH_SR;
-    CHECK(fabsf(o[at] - x) < 0.01f * x);             /* still sounding */
-    CHECK(fabsf(o[at + fade / 2] / ((float)(at + fade / 2) / RH_SR) - 0.5f) <
-          0.02f);                                     /* half way down */
-    CHECK(o[at + fade + 1] == 0.0f);                  /* then the rest */
-    le_fx_state_free_buffers(fx);
-    free(fx);
-  }
-  free(in);
-  free(o);
-}
-
-/* The same at 96 kHz: AABB's replay one step (12000 frames) back. */
-static void test_slicer_at_96k(void) {
-  printf("test_slicer_at_96k\n");
-  const int sr = 96000;
-  le_fx_tempo t = rh_tempo(120.0);
-  t.qpf = (float)(120.0 / 60.0 / (double)sr);
-  const float p[LE_FX_PARAMS] = {rh_patt(0), rh_step(4), 1.0f};
-  le_fx_state* fx = rh_slicer_at(&t, sr);
-  const int step = sr / 8;
-  const int n = 2 * step;
-  float* in = (float*)malloc(sizeof(float) * (size_t)n);
-  float* o = (float*)malloc(sizeof(float) * (size_t)n);
-  for (int i = 0; i < n; ++i) in[i] = (float)i / (float)sr;
-  rh_slice_run_at(fx, sr, p, in, o, n, NULL, -1, 0.0, 0.0f);
-  const int mid = step + step / 2;
-  CHECK(fabsf(o[mid] - (float)(mid - step) / (float)sr) < 0.6f / (float)sr);
-  const int fade = 4 * sr / 1000; /* the replay, past its fade in */
-  CHECK(fabsf(o[step + fade + 1] - (float)(fade + 1) / (float)sr) <
-        0.6f / (float)sr);
-  le_fx_state_free_buffers(fx);
-  free(fx);
-  free(in);
-  free(o);
-}
-
-/* The Slicer at 120 BPM on [in], its settings [a] until frame [at] and [b]
- * from there (and, from frame [back], its beat back at 0). */
-static void rh_slice_sched(const float* a, const float* b, int at, int back,
-                           const float* in, float* out, int n) {
-  le_fx_tempo t = rh_tempo(120.0);
-  le_fx_state* fx = rh_slicer_at(&t, RH_SR);
-  static int32_t types[LE_FX_MAX];
-  static float params[LE_FX_MAX][LE_FX_PARAMS];
-  for (int k = 0; k < LE_FX_MAX; ++k) types[k] = LE_FX_NONE;
-  types[0] = LE_FX_SLICER;
-  for (int i = 0; i < n; ++i) {
-    for (int q = 0; q < LE_FX_PARAMS; ++q) params[0][q] = i < at ? a[q] : b[q];
-    if (i == back) {
-      t.anchor_clock = (uint32_t)i;
-      t.anchor_beat = 0.0;
-    }
-    fx->clock = (uint32_t)i;
-    float l = in[i];
-    float r = in[i];
-    fx_apply_chain(fx, RH_SR, RH_SR, &l, &r, 1, types, params, NULL);
-    out[i] = l;
-  }
-  le_fx_state_free_buffers(fx);
-  free(fx);
-}
-
-/* A beat that jumps from one live slice into another (a loop top back to
- * A from B) fades the old out as the new one fades in: never louder than
- * the input. */
-static void test_slicer_cut_never_doubles(void) {
-  printf("test_slicer_cut_never_doubles\n");
-  const int step = RH_SR / 8;
-  const int n = 4 * step;
-  float* in = (float*)malloc(sizeof(float) * (size_t)n);
-  float* o = (float*)malloc(sizeof(float) * (size_t)n);
-  for (int i = 0; i < n; ++i) in[i] = 0.5f;
-  const float p[LE_FX_PARAMS] = {rh_patt(0), rh_step(4), 1.0f};
-  rh_slice_sched(p, p, n, 2 * step + step / 2, in, o, n); /* B, then A */
-  float peak = 0.0f;
-  for (int i = 2 * step; i < 3 * step; ++i) peak = fmaxf(peak, fabsf(o[i]));
-  printf("  peak across the jump %.4f (input 0.5)\n", (double)peak);
-  CHECK(peak <= 0.5f + 1e-4f);
-  free(in);
-  free(o);
-}
-
-/* A new pattern waits for the slice playing to end: AABB turned to A_C_
- * half way through A plays A out, then A_C_'s rest. A moving mix
- * glides. */
-static void test_slicer_settings_wait_for_the_slice(void) {
-  printf("test_slicer_settings_wait_for_the_slice\n");
-  const int step = RH_SR / 8;
-  const int n = 3 * step;
-  float* in = (float*)malloc(sizeof(float) * (size_t)n);
-  float* o = (float*)malloc(sizeof(float) * (size_t)n);
-  for (int i = 0; i < n; ++i) in[i] = (float)i / (float)RH_SR;
-  const float aabb[LE_FX_PARAMS] = {rh_patt(0), rh_step(4), 1.0f};
-  const float acac[LE_FX_PARAMS] = {rh_patt(4), rh_step(4), 1.0f};
-  rh_slice_sched(aabb, acac, step / 2, -1, in, o, n);
-  CHECK(rh_is_frame(o[step - step / 4], step - step / 4, 0.5)); /* A on */
-  CHECK(o[step + step / 2] == 0.0f); /* A_C_'s rest, not AABB's replay */
-  const float dry[LE_FX_PARAMS] = {rh_patt(0), rh_step(4), 0.0f};
-  /* In A's replay, where the slice (one step back) and the dry differ by
-   * 0.125: unglided, that is the step. */
-  rh_slice_sched(aabb, dry, step + step / 2, -1, in, o, n);
-  float worst = 0.0f;
-  for (int i = step + step / 2; i < step + step / 2 + RH_SR / 50; ++i) {
-    worst = fmaxf(worst, fabsf(o[i] - o[i - 1]));
-  }
-  printf("  mix 100 %% to 0 %%: largest step %.5f\n", (double)worst);
-  CHECK(worst < 0.001f);
-  free(in);
-  free(o);
-}
-
-/* A pattern changed during a replay waits for it: AABB turned to A_C_
- * half way through A's replay plays the replay out (A_C_ would rest
- * there). */
-static void test_slicer_change_waits_for_a_replay(void) {
-  printf("test_slicer_change_waits_for_a_replay\n");
-  const int step = RH_SR / 8;
-  const int n = 3 * step;
-  float* in = (float*)malloc(sizeof(float) * (size_t)n);
-  float* o = (float*)malloc(sizeof(float) * (size_t)n);
-  for (int i = 0; i < n; ++i) in[i] = (float)i / (float)RH_SR;
-  const float aabb[LE_FX_PARAMS] = {rh_patt(0), rh_step(4), 1.0f};
-  const float acac[LE_FX_PARAMS] = {rh_patt(4), rh_step(4), 1.0f};
-  rh_slice_sched(aabb, acac, step + step / 2, -1, in, o, n);
-  const int at = step + 3 * step / 4;
-  CHECK(rh_is_frame(o[at], at - step, 0.5)); /* still A's replay */
-  CHECK(rh_is_frame(o[2 * step + step / 2], 2 * step + step / 2, 0.5));
-  free(in);
-  free(o);
-}
-
-/* A beat that jumps back during a boundary's crossfade (A fading out past
- * its end, its replay fading in) still never goes above the input, and
- * nothing steps; nor do two cuts 2 ms apart, whose fading voices both carry
- * on. */
-static void test_slicer_cuts_stay_under_the_input(void) {
-  printf("test_slicer_cuts_stay_under_the_input\n");
-  const int step = RH_SR / 8;
-  const int n = 3 * step;
-  float* in = (float*)malloc(sizeof(float) * (size_t)n);
-  float* o = (float*)malloc(sizeof(float) * (size_t)n);
-  for (int i = 0; i < n; ++i) in[i] = 0.5f;
-  const float aabb0[LE_FX_PARAMS] = {rh_patt(0), rh_step(4), 1.0f};
-  /* back to A, 2 ms into the A-to-replay crossfade */
-  rh_slice_sched(aabb0, aabb0, n, step + RH_SR / 500, in, o, n);
-  float peak = 0.0f;
-  for (int i = step - 200; i < step + 500; ++i) peak = fmaxf(peak, fabsf(o[i]));
-  printf("  a cut in a crossfade: peak %.4f (input 0.5)\n", (double)peak);
-  CHECK(peak <= 0.5f + 1e-4f);
-  for (int i = 0; i < n; ++i) in[i] = (float)i / (float)RH_SR;
-  rh_slice_sched(aabb0, aabb0, n, step + RH_SR / 500, in, o, n);
-  float bend = 0.0f;
-  for (int i = step + 1; i < step + 600; ++i) {
-    bend = fmaxf(bend, fabsf(o[i] - o[i - 1]));
-  }
-  printf("  a cut in a crossfade: largest step %.5f\n", (double)bend);
-  CHECK(bend < 0.005f);
-  /* Two cuts: from live B back into A's replay, then on into B again. */
-  le_fx_tempo t = rh_tempo(120.0);
-  le_fx_state* fx = rh_slicer_at(&t, RH_SR);
-  static int32_t types[LE_FX_MAX];
-  static float params[LE_FX_MAX][LE_FX_PARAMS];
-  for (int k = 0; k < LE_FX_MAX; ++k) types[k] = LE_FX_NONE;
-  types[0] = LE_FX_SLICER;
-  const float aabb[LE_FX_PARAMS] = {rh_patt(0), rh_step(4), 1.0f};
-  for (int q = 0; q < LE_FX_PARAMS; ++q) params[0][q] = aabb[q];
-  const int j1 = 2 * step + step / 2;
-  const int j2 = j1 + RH_SR / 500;
-  for (int i = 0; i < n; ++i) {
-    if (i == j1 || i == j2) {
-      t.anchor_clock = (uint32_t)i;
-      t.anchor_beat = i == j1 ? 0.3 : 0.55; /* A's replay, then B */
-    }
-    fx->clock = (uint32_t)i;
-    float l = in[i];
-    float r = l;
-    fx_apply_chain(fx, RH_SR, RH_SR, &l, &r, 1, types, params, NULL);
-    o[i] = l;
-  }
-  le_fx_state_free_buffers(fx);
-  free(fx);
-  float worst = 0.0f;
-  for (int i = j1 + 1; i < j2 + 400; ++i) {
-    worst = fmaxf(worst, fabsf(o[i] - o[i - 1]));
-  }
-  printf("  two cuts 2 ms apart: largest step %.5f\n", (double)worst);
-  CHECK(worst < 0.005f);
-  free(in);
-  free(o);
-}
-
-/* A reversed slice ends where its latched source does: with the tempo
- * halved under it, it plays backwards to the end of the step before and
- * then fades, rather than turning round. */
-static void test_slicer_reverse_ends_with_its_source(void) {
-  printf("test_slicer_reverse_ends_with_its_source\n");
-  const int step = RH_SR / 8;
-  const int n = 6 * step;
-  le_fx_tempo t = rh_tempo(120.0);
-  const float p[LE_FX_PARAMS] = {rh_patt(16), rh_step(4), 1.0f};
-  le_fx_state* fx = rh_slicer_at(&t, RH_SR);
-  float* in = (float*)malloc(sizeof(float) * (size_t)n);
-  float* o = (float*)malloc(sizeof(float) * (size_t)n);
-  for (int i = 0; i < n; ++i) in[i] = (float)i / (float)RH_SR;
-  const int ts = 2 * step;
-  rh_slice_run_at(fx, RH_SR, p, in, o, n, &t, ts + 100, 0.0, 60.0f);
-  CHECK(rh_is_frame(o[ts + step / 2], ts - step / 2, 1.5)); /* backwards */
-  CHECK(o[ts + step + 300] == 0.0f); /* then done, not turning round */
-  le_fx_state_free_buffers(fx);
-  free(fx);
-  free(in);
-  free(o);
-  /* Six times slower at 1/8: the slice outlasts the 1 s ring, and stays
-   * silent past it rather than starting again on the newer audio. */
-  {
-    const int st8 = RH_SR / 4; /* 1/8 at 120 BPM */
-    const int m = 2 * st8 + 3 * RH_SR / 2;
-    le_fx_tempo t2 = rh_tempo(120.0);
-    const float p8[LE_FX_PARAMS] = {rh_patt(16), rh_step(2), 1.0f};
-    le_fx_state* fx2 = rh_slicer_at(&t2, RH_SR);
-    float* in2 = (float*)malloc(sizeof(float) * (size_t)m);
-    float* o2 = (float*)malloc(sizeof(float) * (size_t)m);
-    for (int i = 0; i < m; ++i) in2[i] = 0.5f;
-    rh_slice_run_at(fx2, RH_SR, p8, in2, o2, m, &t2, st8 + 10, 0.0, 20.0f);
-    float late = 0.0f;
-    for (int i = st8 + RH_SR / 2; i < m; ++i) late = fmaxf(late, fabsf(o2[i]));
-    CHECK(o2[st8 + st8 / 2] != 0.0f); /* the slice played */
-    CHECK(late == 0.0f);               /* and never came back */
-    le_fx_state_free_buffers(fx2);
-    free(fx2);
-    free(in2);
-    free(o2);
-  }
-}
-
-/* A reversed step whose own reads just fit the ring still plays: AB<< at
- * 1/4 and 120.5 BPM, each step 23900 frames, read back up to 47800 of the
- * 1 s ring. Its fade past the end is cut to what the ring has left: it
- * reaches nothing by the end of the source it latched (23999 frames, about
- * 99 past the step), reading on backwards and never turning round. The input
- * stops after B, so the second < (reading the first's frames) is silent
- * and the first's tail is heard alone. */
-static void test_slicer_reverse_at_the_ring_edge(void) {
-  printf("test_slicer_reverse_at_the_ring_edge\n");
-  const int n = 4 * RH_SR;
-  const double st = RH_SR * 60.0 / 120.5;
-  const int b_end = (int)ceil(2.0 * st); /* the first < starts here */
-  le_fx_tempo t = rh_tempo(120.5);
-  const float p[LE_FX_PARAMS] = {rh_patt(15), rh_step(0), 1.0f};
-  le_fx_state* fx = rh_slicer_at(&t, RH_SR);
-  float* in = (float*)malloc(sizeof(float) * (size_t)n);
-  float* o = (float*)malloc(sizeof(float) * (size_t)n);
-  for (int i = 0; i < n; ++i) in[i] = i < b_end ? (float)i / RH_SR : 0.0f;
-  rh_slice_run_at(fx, RH_SR, p, in, o, n, NULL, -1, 0.0, 0.0f);
-  const int mid = b_end + (int)(st / 2);
-  CHECK(rh_is_frame(o[mid], b_end - (mid - b_end), 2.0)); /* B backwards */
-  const int end = (int)ceil(3.0 * st);
-  for (int k = 0; k < 90; ++k) { /* fading, still reading backwards */
-    const double g = (98.0 - k) / 192.0;
-    const double want = g * (double)(b_end - (end + k - b_end)) / RH_SR;
-    CHECK(fabs(o[end + k] - want) < 130.0 / RH_SR);
-  }
-  for (int k = 99; k < 400; ++k) CHECK(o[end + k] == 0.0f); /* then done */
-  le_fx_state_free_buffers(fx);
-  free(fx);
-  free(in);
-  free(o);
-}
-
-/* ---- The Rhythmic LPF's LFO ---- */
-
-/* The capture's level of a -12 dBFS 1 kHz sine through the Rhythmic LPF at
- * 647 Hz shown and 50.2 % resonance (gD's screenshots; #1628), its LFO
- * at rate 2 (a half note, 1 s at 120 BPM), at every 1/40 of the LFO's
- * period from its start (#891, gD passes 3 and 4: Depth 50 % and 100 %),
- * in dB against the input. */
-static const float RH_LFO_50[40] = {
-    -12.0f, -6.7f,  -2.3f,  1.1f,   3.1f,   3.9f,   4.1f,   3.9f,
-    3.7f,   3.5f,   3.4f,   3.5f,   3.7f,   3.9f,   4.1f,   3.9f,
-    3.2f,   1.3f,   -2.1f,  -6.6f,  -11.8f, -17.2f, -22.2f, -26.7f,
-    -30.8f, -34.3f, -37.2f, -39.5f, -41.2f, -42.2f, -42.5f, -42.2f,
-    -41.2f, -39.6f, -37.3f, -34.4f, -30.9f, -26.9f, -22.4f, -17.4f};
-static const float RH_LFO_100[40] = {
-    -12.0f, 3.8f,  1.4f,   0.4f,   0.1f,   0.0f,   0.0f,   0.0f,
-    0.0f,   0.0f,  0.0f,   0.0f,   0.0f,   0.0f,   0.0f,   0.0f,
-    0.1f,   0.4f,  1.4f,   3.8f,   -11.2f, -33.8f, -56.2f, -74.1f,
-    -84.0f, -90.0f, -94.9f, -99.1f, -86.2f, -75.3f, -93.8f, -82.0f,
-    -98.9f, -87.1f, -90.0f, -89.3f, -87.7f, -76.1f, -57.0f, -34.6f};
-
-/* The LPF's level of that sine (647 Hz, 50.2 % resonance) at each 1/40 of
- * the LFO's period, at Depth [depth] and rate position [rate] (of 16),
- * whose period is [period] frames at 120 BPM. The beat runs from clock 0,
- * so a period starts at frame 0; read over the period from frame 2 s, as
- * the capture's +-4 ms bins. */
-static void rh_lfo_levels(float depth, int rate, int period, float* db) {
-  const int sr = RH_SR;
-  const int n = 2 * sr + period;
-  float* in = (float*)malloc(sizeof(float) * (size_t)n);
-  float* out = (float*)malloc(sizeof(float) * (size_t)n);
-  for (int i = 0; i < n; ++i) {
-    in[i] = 0.2512f * sinf(2.0f * 3.14159265f * 1000.0f * (float)i / sr);
-  }
-  float p[LE_FX_PARAMS] = {0};
-  p[0] = dyn_setting(LE_FX_LPF, 0, 647.0);
-  p[1] = 0.502f;
-  p[2] = depth;
-  p[3] = (float)rate / 15.0f;
-  le_fx_state* fx = dyn_state(LE_FX_LPF, sr);
-  uint32_t clock = 0;
-  dyn_run(fx, LE_FX_LPF, p, sr, in, out, NULL, n, &clock);
-  dyn_free(fx);
-  const int w = sr / 250;
-  for (int k = 0; k < 40; ++k) {
-    const int at = 2 * sr + k * period / 40;
-    double e = 0.0;
-    int m = 0;
-    for (int i = at - w; i < at + w; ++i) {
-      const int j = i < 2 * sr ? i + period : i; /* within the period */
-      e += (double)out[j] * out[j];
-      ++m;
-    }
-    db[k] = (float)(10.0 * log10(2.0 * e / m + 1e-30) - 20.0 * log10(0.2512));
-  }
-  free(in);
-  free(out);
-}
-
-/* The LFO sweeps the cutoff as the capture's does: a sine in log
- * frequency rising from the start of each period, over the whole cycle
- * within 2.5 dB at Depth 50 % and 1.75 dB at 100 % (where the capture is
- * above -50 dB; below it, the model is too). Until #1628 this ran at
- * 632 Hz and 50 %, which gD's labels said; its screenshots show 647 Hz and
- * 50.2 %, where the kernel before #1628 was 2.41 and 1.84 dB off. */
-static void test_lpf_lfo_matches_the_capture(void) {
-  printf("test_lpf_lfo_matches_the_capture\n");
-  float db[40];
-  rh_lfo_levels(0.5f, 6, RH_SR, db); /* 2: a half note, 1 s */
-  double worst = 0.0;
-  for (int k = 0; k < 40; ++k) {
-    const double d = fabs((double)db[k] - RH_LFO_50[k]);
-    if (d > worst) worst = d;
-  }
-  printf("  depth 50 %%: worst %.2f dB off the capture\n", worst);
-  CHECK(worst < 2.5);
-  rh_lfo_levels(1.0f, 6, RH_SR, db);
-  worst = 0.0;
-  for (int k = 0; k < 40; ++k) {
-    if (RH_LFO_100[k] < -50.0f) {
-      CHECK(db[k] < -50.0f);
-      continue;
-    }
-    const double d = fabs((double)db[k] - RH_LFO_100[k]);
-    if (d > worst) worst = d;
-  }
-  printf("  depth 100 %%: worst %.2f dB off the capture above -50 dB\n", worst);
-  CHECK(worst < 1.75);
-}
-
-/* The rate is a note value: at 4 (a quarter, 500 ms at 120 BPM) the same
- * cycle runs in half the time. */
-static void test_lpf_lfo_rate(void) {
-  printf("test_lpf_lfo_rate\n");
-  float db[40];
-  rh_lfo_levels(0.5f, 9, RH_SR / 2, db);
-  CHECK(db[10] > 2.0f);   /* the cutoff at its top: the resonance's lift */
-  CHECK(db[30] < -35.0f); /* at its bottom */
-  CHECK(fabsf(db[10] - db[30]) > 35.0f);
-}
+/* ---- The LPF on the beat ---- */
 
 /* A swept filter is locked to the beat, so its lane is never printed; one
  * with its LFO at 0, or switched off at the top of the cutoff, still is. */
@@ -1203,59 +889,6 @@ static void rh_lfo_run_p(le_fx_tempo* t, int at, double to, float* out, int n,
   dyn_free(fx);
 }
 
-static void rh_lfo_run(le_fx_tempo* t, int at, double to, float* out, int n) {
-  const float p[4] = {0.6415f, 0.254f, 0.44f, 10.0f / 15.0f};
-  rh_lfo_run_p(t, at, to, out, n, p, 0);
-}
-
-/* The fastest sweep (1/16 at 240 BPM, Depth 100 %) moves the corner sample
- * by sample, not in steps at the update cadence: the output's curvature
- * stays under twice the sine's own at a +3 dB lift (stepping the corner
- * every 32 frames bends it about three times as hard). */
-static void test_lpf_lfo_fast_sweep_is_smooth(void) {
-  printf("test_lpf_lfo_fast_sweep_is_smooth\n");
-  const int n = RH_SR / 2;
-  float* y = (float*)malloc(sizeof(float) * (size_t)n);
-  le_fx_tempo t = rh_tempo(240.0);
-  const float p[4] = {0.6415f, 0.254f, 1.0f, 1.0f};
-  rh_lfo_run_p(&t, -1, 0.0, y, n, p, 0);
-  float bend = 0.0f;
-  for (int i = RH_SR / 10; i < n; ++i) {
-    bend = fmaxf(bend, fabsf(y[i] - 2.0f * y[i - 1] + y[i - 2]));
-  }
-  const float w = 2.0f * 3.14159265f / 64.0f;
-  printf("  sharpest bend %.5f, the sine's own at +3 dB %.5f\n", (double)bend,
-         (double)(0.5f * 1.41f * w * w));
-  CHECK(bend < 2.0f * 0.5f * 1.41f * w * w);
-  free(y);
-}
-
-/* A loop top that is not a whole number of LFO periods (a one-bar loop at
- * 1/8D: the phase goes from 1/3 back to 0, about an octave of the corner)
- * moves the corner over a millisecond or so, not in one sample: the
- * output's curvature (its second difference, which a step in the corner
- * would spike) stays within the swept filter's own. */
-static void test_lpf_lfo_reanchor_is_smooth(void) {
-  printf("test_lpf_lfo_reanchor_is_smooth\n");
-  const int bar = 2 * RH_SR; /* 4/4 at 120 BPM */
-  const int n = bar + RH_SR / 4;
-  float* y = (float*)malloc(sizeof(float) * (size_t)n);
-  le_fx_tempo t = rh_tempo(120.0);
-  rh_lfo_run(&t, bar, 0.0, y, n);
-  float steady = 0.0f;
-  for (int i = RH_SR / 2; i < bar; ++i) {
-    steady = fmaxf(steady, fabsf(y[i] - 2.0f * y[i - 1] + y[i - 2]));
-  }
-  float jump = 0.0f;
-  for (int i = bar; i < bar + RH_SR / 100; ++i) {
-    jump = fmaxf(jump, fabsf(y[i] - 2.0f * y[i - 1] + y[i - 2]));
-  }
-  printf("  sharpest bend: %.5f across the loop top, %.5f before\n",
-         (double)jump, (double)steady);
-  CHECK(jump < 1.5f * steady);
-  free(y);
-}
-
 /* The LFO reads the beat from the tempo, not from its state's clock: the
  * same anchors on a clock 32 x 1000 frames later (the same update phase)
  * give the same output, sample for sample. */
@@ -1276,65 +909,6 @@ static void test_lpf_lfo_follows_the_tempo_not_the_clock(void) {
   for (int i = 0; i < n; ++i) CHECK(a[i] == b[i]);
   free(a);
   free(b);
-}
-
-/* A jump across the whole swing (Depth 100 %, from the top of the cycle to
- * the bottom: about 14 octaves of corner) takes milliseconds, at the slew
- * limit, not the 32 frames of one update: a 1 kHz tone takes over 2 ms to
- * fall 20 dB (about 4; half a millisecond without the limit). */
-static void test_lpf_lfo_jump_is_slewed(void) {
-  printf("test_lpf_lfo_jump_is_slewed\n");
-  const int n = 2 * RH_SR;
-  const int at = RH_SR + RH_SR / 4; /* phase 0.25 of the 1 s period */
-  le_fx_state* fx = dyn_state(LE_FX_LPF, RH_SR);
-  le_fx_tempo t = rh_tempo(120.0);
-  fx->tempo = &t;
-  fx->clocked = 1;
-  static int32_t types[LE_FX_MAX];
-  static float params[LE_FX_MAX][LE_FX_PARAMS];
-  for (int k = 0; k < LE_FX_MAX; ++k) types[k] = LE_FX_NONE;
-  types[0] = LE_FX_LPF;
-  params[0][0] = dyn_setting(LE_FX_LPF, 0, 632.0);
-  params[0][1] = 0.5f;
-  params[0][2] = 1.0f;
-  params[0][3] = 6.0f / 15.0f;
-  float* y = (float*)malloc(sizeof(float) * (size_t)n);
-  for (int i = 0; i < n; ++i) {
-    if (i == at) {
-      t.anchor_clock = (uint32_t)i;
-      t.anchor_beat = 1.5; /* phase 0.75 */
-    }
-    fx->clock = (uint32_t)i;
-    float l = 0.2512f * sinf(2.0f * 3.14159265f * 1000.0f * (float)i / RH_SR);
-    float r = l;
-    fx_apply_chain(fx, RH_SR, RH_SR, &l, &r, 1, types, params, NULL);
-    y[i] = l;
-  }
-  dyn_free(fx);
-  /* The tone's own level over each cycle (its in-phase and quadrature
-   * parts), so what the sweep leaves ringing at the corner does not count. */
-  const int w = RH_SR / 1000;
-  double before = 0.0;
-  int fell = -1;
-  for (int i = at - w; i + w < n && fell < 0; ++i) {
-    double c = 0.0;
-    double q = 0.0;
-    for (int k = i; k < i + w; ++k) {
-      const double ph = 2.0 * 3.14159265358979 * 1000.0 * k / RH_SR;
-      c += y[k] * cos(ph);
-      q += y[k] * sin(ph);
-    }
-    const double e = c * c + q * q;
-    if (i == at - w) {
-      before = e;
-    } else if (i >= at && 10.0 * log10(e / before + 1e-30) < -20.0) {
-      fell = i - at;
-    }
-  }
-  printf("  20 dB down %.2f ms after the jump\n", 1000.0 * fell / RH_SR);
-  CHECK(fell > 2 * RH_SR / 1000);
-  CHECK(fell < 10 * RH_SR / 1000);
-  free(y);
 }
 
 /* A lane holding a swept LPF stays live (it is locked to the beat, not the
@@ -1365,39 +939,19 @@ static void test_lpf_lfo_lane_stays_live(void) {
 }
 
 static void run_rhythmic_tests(void) {
-  test_pumper_matches_the_capture();
-  test_pumper_rates_and_depths();
-  test_pumper_anchor_jump_glides();
+  test_pumper_matches_the_reference();
+  test_slicer_matches_the_reference();
+  test_lpf_matches_the_reference();
+  test_rhythmic_kinds_at_each_rate();
+  test_slicer_past_the_ring_passes();
+  test_lpf_rings();
+  test_lpf_off_at_the_top();
   test_pumper_follows_the_song_tempo();
   test_fx_tempo_log_reproduces_the_beat();
   test_pumper_lane_is_not_printed();
   test_pumper_renders_from_the_logged_anchors();
   test_fx_beat_follows_the_loop();
-  test_pumper_bar_follows_the_signature();
-  test_slicer_replays_a_repeat();
-  test_slicer_half_steps();
-  test_slicer_rests_and_fades();
-  test_slicer_crossfades_from_the_boundary();
-  test_slicer_reverses();
-  test_slicer_mix_law();
-  test_slicer_list_ends_and_is_not_printed();
-  test_slicer_patterns();
-  test_slicer_step_lengths();
-  test_slicer_ring_limit();
-  test_slicer_tempo_change_and_cut();
-  test_slicer_at_96k();
-  test_slicer_cut_never_doubles();
-  test_slicer_settings_wait_for_the_slice();
-  test_slicer_change_waits_for_a_replay();
-  test_slicer_cuts_stay_under_the_input();
-  test_slicer_reverse_ends_with_its_source();
-  test_slicer_reverse_at_the_ring_edge();
-  test_lpf_lfo_matches_the_capture();
-  test_lpf_lfo_rate();
   test_lpf_lfo_is_not_printed();
-  test_lpf_lfo_reanchor_is_smooth();
-  test_lpf_lfo_fast_sweep_is_smooth();
   test_lpf_lfo_follows_the_tempo_not_the_clock();
-  test_lpf_lfo_jump_is_slewed();
   test_lpf_lfo_lane_stays_live();
 }
