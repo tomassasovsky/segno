@@ -91,7 +91,7 @@ static void test_operator_sine_level(void) {
 
 /* Every waveform and every algorithm, all four operators on, renders
  * finite, audible and bounded, antialiased or not. */
-/* Live's arithmetic: a sine's first sample is one increment in
+/* The arithmetic: a sine's first sample is one increment in
  * (sin(2 pi f / fs) at Phase 0), and a modulator reaches its carrier a
  * sample late, so a two-operator stack's first sample is the carrier
  * alone. */
@@ -205,8 +205,8 @@ static void test_operator_tone_route_accumulates(void) {
 
 /* Noise Looped plays one fixed table: the generator's low 23 bits from the
  * seed 0x275B6ACF, read at the phase after its first step, so every
- * instance starts a C3 at the same values (Live's round 1 wave-20
- * starts 0.3752467, 0.3621948 ... 0.3230393). */
+ * instance starts a C3 at the same values (op-05; Live's round 1 wave-20
+ * starts 0.3752467, 0.3621948... 0.3230393). */
 static void test_operator_noise_looped_table(void) {
   printf("test_operator_noise_looped_table\n");
   static float l[64], r[64];
@@ -366,6 +366,22 @@ static void test_operator_velocity_route(void) {
   }
 }
 
+/* A source drives a destination once: velocity's second connection to
+ * Volume, the destination its first already drives, changes nothing. */
+static void test_operator_route_once(void) {
+  printf("test_operator_route_once\n");
+  enum { N = 4800 };
+  static float l[N], r[N];
+  opr_reference(&g_opr);
+  opr_set(&g_opr, LE_OPERATOR_ROUTE, 20.0f); /* velocity, route 0: Volume */
+  opr_set(&g_opr, LE_OPERATOR_ROUTE + 1, -50.0f);
+  opr_set(&g_opr, LE_OPERATOR_ROUTE + 2, 20.0f); /* route 1: Volume again */
+  opr_set(&g_opr, LE_OPERATOR_ROUTE + 3, -100.0f);
+  CHECK(le_operator_note_on(&g_opr, 1, 60, 127, 0) == 0);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(fabsf(opr_peak(l + N / 2, N / 2) - 0.5f) < 0.01f);
+}
+
 /* A user wave of the second harmonic alone plays an octave up, and is
  * rebuilt when its harmonics change. */
 static void test_operator_user_wave(void) {
@@ -445,6 +461,63 @@ static void test_operator_circuits_bounded(void) {
       }
     }
   }
+}
+
+/* The analog circuits' output, held fixed: a saw through each circuit at
+ * resonance 1 and 6 dB of drive, its energy over 0.1 s, so any change to a
+ * circuit's arithmetic shows. */
+static void test_operator_circuit_digests(void) {
+  printf("test_operator_circuit_digests\n");
+  enum { N = 4800 };
+  static float l[N], r[N];
+  static const struct { int32_t circuit, type, slope; double energy; } want[] = {
+      {1, 0, 0, 7047.6318575281784}, {1, 2, 1, 440.36812016285154},
+      {2, 0, 0, 6212.2772693949673}, {2, 1, 1, 1812.9004848046868},
+      {3, 0, 1, 7402.9308195721369}, {3, 1, 0, 3290.8223628903829},
+      {4, 0, 1, 6799.1463478867663}, {4, 1, 0, 5087.3043923349924},
+  };
+  for (size_t c = 0; c < sizeof(want) / sizeof(want[0]); ++c) {
+    opr_reference(&g_opr);
+    opr_op(&g_opr, 0, LE_OPERATOR_OP_WAVE, 9.0f);
+    opr_set(&g_opr, LE_OPERATOR_FILTER_ON, 1.0f);
+    opr_set(&g_opr, LE_OPERATOR_FILTER_TYPE, (float)want[c].type);
+    opr_set(&g_opr, LE_OPERATOR_FILTER_CIRCUIT_LPHP, (float)want[c].circuit);
+    opr_set(&g_opr, LE_OPERATOR_FILTER_CIRCUIT_BPNOMO, want[c].circuit == 1 ? 1.0f : 0.0f);
+    opr_set(&g_opr, LE_OPERATOR_FILTER_SLOPE, (float)want[c].slope);
+    opr_set(&g_opr, LE_OPERATOR_FILTER_FREQ, 700.0f);
+    opr_set(&g_opr, LE_OPERATOR_FILTER_RES, 1.0f);
+    opr_set(&g_opr, LE_OPERATOR_FILTER_DRIVE, 6.0f);
+    CHECK(le_operator_note_on(&g_opr, 1, 48, 127, 0) == 0);
+    le_operator_render(&g_opr, l, r, N);
+    double e = 0.0;
+    for (int32_t i = 0; i < N; ++i) e += (double)l[i] * l[i];
+    CHECK(fabs(e - want[c].energy) <= 1e-6 * want[c].energy);
+  }
+}
+
+/* A new voice that glides (Glide on, several voices) sounds at pitch 0
+ * until the glide's first step, 32 samples on, which starts from the last
+ * note. */
+static void test_operator_glide_new_voice(void) {
+  printf("test_operator_glide_new_voice\n");
+  enum { N = 4800 };
+  static float l[N], r[N];
+  opr_reference(&g_opr);
+  opr_set(&g_opr, LE_OPERATOR_GLIDE_ON, 1.0f);
+  opr_set(&g_opr, LE_OPERATOR_GLIDE_TIME, 300.0f);
+  CHECK(le_operator_note_on(&g_opr, 1, 48, 127, 0) == 0);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(le_operator_note_on(&g_opr, 2, 60, 127, 0) == 0);
+  le_operator_voice* v = NULL;
+  for (int32_t i = 0; i < LE_OPERATOR_VOICE_SLOTS; ++i) {
+    if (g_opr.voices[i].state == 1 && g_opr.voices[i].note == 60) v = &g_opr.voices[i];
+  }
+  CHECK(v != NULL);
+  if (v == NULL) return;
+  le_operator_render(&g_opr, l, r, 32);
+  CHECK(v->pitch == 0.0f);
+  le_operator_render(&g_opr, l, r, 1);
+  CHECK(v->pitch > 48.0f && v->pitch < 48.1f);
 }
 
 /* Controller routes at rest: aftertouch at 0 through +100 % to Volume
@@ -764,9 +837,12 @@ static void run_operator_tests(void) {
   test_operator_voices();
   test_operator_block_size_invariant();
   test_operator_velocity_route();
+  test_operator_route_once();
   test_operator_user_wave();
   test_operator_filter_and_shaper();
   test_operator_circuits_bounded();
+  test_operator_circuit_digests();
+  test_operator_glide_new_voice();
   test_operator_controllers_rest();
   test_operator_voice_bookkeeping();
   test_operator_steal_waits();
