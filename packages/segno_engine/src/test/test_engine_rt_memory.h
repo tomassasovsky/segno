@@ -362,7 +362,7 @@ static void* rt_audio_main(void* arg) {
       const long got = rt_thread_faults() - before;
       rtp_disable(&perf);
       rtp_drain(&perf, got > 0, a->blocks_run);
-      if (got > 0) {
+      if (got > 0 && g_rtps->keep_run == g_rtp_run) {
         printf("rtprobe: run %d block %ld: %ld faults (rusage)\n", g_rtp_run,
                a->blocks_run, got);
       }
@@ -464,11 +464,11 @@ static long rt_run_performance_on(int fork_first, int shielded, long* worst,
    * what the engine's memory was before #900. The control case. */
   if (!shielded) le_rt_set_fork_shield_failure_for_test(1);
   ++g_rtp_run;
+  if (workers) g_rtps->keep_run = g_rtp_run;
   g_rtp_run_name[g_rtp_run & 15] =
       workers ? "track jobs" : fork_first ? (shielded ? "forks" : "forks, control")
                                           : "plain";
   printf("rtprobe: run %d is %s\n", g_rtp_run, g_rtp_run_name[g_rtp_run & 15]);
-  if (workers) rtp_env();
   le_engine* e = le_engine_create();
   const int loop_blocks = 48000 / 2 / RT_BLOCK; /* a 0.5 s loop */
   CHECK(le_engine_configure(e, 48000, 2, 2, 48000 * 10) == LE_OK);
@@ -1204,6 +1204,7 @@ static void test_engine_counts_forks(void) {
 static void run_rt_memory_tests(void) {
   test_rt_alloc_contract();
 #if LE_RT_FAULT_TESTS
+  rtp_init();
   rtp_env();
   if (rtp_flag("RTPROBE_ONLY_JOBS")) {
     test_audio_thread_takes_no_page_faults_with_track_jobs();

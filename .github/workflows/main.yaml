@@ -11,42 +11,74 @@ concurrency:
 
 jobs:
   rt-probe:
+    name: rt-probe (${{ matrix.tree }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        tree: [probe, p3, master]
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Use the tree under test
+        run: |
+          case "${{ matrix.tree }}" in
+            p3) git checkout origin/claude/ableton-devices-SEG-109-p3 -- packages/segno_engine ;;
+            master) git checkout origin/master -- packages/segno_engine ;;
+          esac
+          git log -1 --format=%H
       - name: Install the ALSA headers and libpulse0
         uses: awalsh128/cache-apt-pkgs-action@v1
         with:
           packages: libasound2-dev libpulse0
           version: "1"
       - name: Allow perf sampling of the test's own threads
-        run: |
-          cat /proc/sys/kernel/perf_event_paranoid
-          sudo sysctl -w kernel.perf_event_paranoid=-1
-      - name: Build the core suite and run shard 6 as CI does
+        run: sudo sysctl -w kernel.perf_event_paranoid=-1
+      - name: Build the core suite and run shard 6 alone
         continue-on-error: true
         env:
           NATIVE_TESTS_ONLY: core
           SEGNO_CORE_PART: 6/16
-        run: TMPDIR="$RUNNER_TEMP" bash packages/segno_engine/src/test/run_native_tests.sh
-      - name: Run the rt memory tests alone, in variants
+        run: |
+          TMPDIR="$RUNNER_TEMP" bash packages/segno_engine/src/test/run_native_tests.sh 2>&1 \
+            | grep -E "rtprobe|test_audio_thread_takes_no_page_faults|faults on the audio|FAIL|mlock|passed"
+      - name: Where the counter sits
+        run: |
+          exe="$RUNNER_TEMP/segno_core_tests.exe"
+          readelf -lW "$exe" | grep -E "LOAD|RELRO"
+          readelf -SW "$exe" | grep -E " \.data | \.bss "
+          nm -n "$exe" | grep -n -B4 -A4 le_test_trk_jobs_blocks
+      - name: The rt memory tests alone, in variants
         if: always()
         run: |
           set +e
           exe="$RUNNER_TEMP/segno_core_tests.exe"
-          ls -l "$exe"
           run() {
             echo "::group::variant: $*"
             mkdir -p "$RUNNER_TEMP/v" && cd "$RUNNER_TEMP/v"
             env "$@" SEGNO_TEST_TOTAL_SHARDS=16 SEGNO_TEST_SHARD_INDEX=6 \
               SEGNO_RT_MEMORY_TESTS_ONLY=1 "$exe" 2>&1 \
-              | grep -E "rtprobe|^test_audio_thread|faults|FAIL|mlock|locked" | grep -v "meminfo\|swaps"
+              | grep -E "rtprobe|^test_audio_thread|faults on the audio|FAIL" | grep -v "meminfo\|swaps"
             echo "exit ${PIPESTATUS[0]}"
             echo "::endgroup::"
           }
-          for i in 1 2; do run RTPROBE_DEFAULT=1; done
-          for i in 1 2; do run RTPROBE_POPULATE_BSS=1; done
-          for i in 1 2; do run RTPROBE_JOBS_FIRST=1; done
-          for i in 1 2; do run RTPROBE_NO_FORKS=1; done
-          for i in 1 2; do run RTPROBE_ONLY_JOBS=1; done
+          if [ "${{ matrix.tree }}" = probe ]; then
+            run RTPROBE_DEFAULT=1
+            run RTPROBE_DEFAULT=1
+            run RTPROBE_ONLY_JOBS=1
+            run RTPROBE_NO_FORKS=1
+            run RTPROBE_POPULATE_BSS=1
+          else
+            run RTPROBE_DEFAULT=1
+            run RTPROBE_DEFAULT=1
+          fi
+      - name: The whole core suite, 16 shards side by side as CI runs it
+        if: matrix.tree == 'p3'
+        continue-on-error: true
+        env:
+          NATIVE_TESTS_ONLY: core
+        run: |
+          TMPDIR="$RUNNER_TEMP" bash packages/segno_engine/src/test/run_native_tests.sh 2>&1 \
+            | grep -E "test_audio_thread_takes_no_page_faults|faults on the audio|FAIL|passed"

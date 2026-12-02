@@ -30,10 +30,27 @@ typedef struct rtp_sample {
   uint64_t chain[RTP_CHAIN];
 } rtp_sample;
 
-static rtp_sample g_rtp[RTP_MAX];
-static int g_rtp_n = 0;
-static int g_rtp_run = 0;
-static const char* g_rtp_run_name[16];
+/* All probe state lives in one mapping of its own, so the probe adds no
+ * .bss the control thread writes between runs (one pointer, set before the
+ * first fork). */
+typedef struct rtp_state {
+  rtp_sample s[RTP_MAX];
+  int n;
+  int run;
+  int keep_run; /* only this run's samples are kept (0: none) */
+  const char* run_name[16];
+} rtp_state;
+static rtp_state* g_rtps = NULL;
+#define g_rtp (g_rtps->s)
+#define g_rtp_n (g_rtps->n)
+#define g_rtp_run (g_rtps->run)
+#define g_rtp_run_name (g_rtps->run_name)
+static void rtp_init(void) {
+  if (g_rtps != NULL) return;
+  g_rtps = (rtp_state*)mmap(NULL, sizeof(rtp_state), PROT_READ | PROT_WRITE,
+                            MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  memset(g_rtps, 0, sizeof(*g_rtps));
+}
 
 typedef struct rtp_perf {
   int fd;
@@ -101,7 +118,8 @@ static void rtp_drain(rtp_perf* p, int keep, long block) {
     for (size_t i = 0; i < sizeof(h); ++i)
       ((unsigned char*)&h)[i] = data[(tail + i) % size];
     if (h.size == 0) break;
-    if (keep && h.type == PERF_RECORD_SAMPLE && g_rtp_n < RTP_MAX) {
+    if (keep && g_rtps->keep_run == g_rtp_run && h.type == PERF_RECORD_SAMPLE &&
+        g_rtp_n < RTP_MAX) {
       uint64_t w[3 + 1 + RTP_CHAIN + 64];
       const size_t words = (h.size - sizeof(h)) / 8;
       const size_t n = words < sizeof(w) / 8 ? words : sizeof(w) / 8;
