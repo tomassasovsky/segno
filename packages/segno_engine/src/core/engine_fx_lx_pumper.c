@@ -1,12 +1,13 @@
 /* The Looper X's Pumper (SEG-123): its setup, its knobs and its frame, the
- * float operations in the Looper X's order. */
+ * float operations in a fixed order. */
 #include "engine_fx_lx_pumper.h"
 
 #include <math.h>
 #include <string.h>
 
-/* No fused multiply-adds: the Looper X rounds every product, and a
- * contracted build drifts off it by an ulp at a time. */
+/* No fused multiply-adds: the kernel rounds every product, in a fixed
+ * operation order, and a contracted build drifts off it an ulp at a
+ * time. */
 #if defined(__clang__)
 #pragma STDC FP_CONTRACT OFF
 #elif defined(__GNUC__)
@@ -22,11 +23,42 @@ static const float LE_LX_PUMP_DEFAULTS[LE_LX_PUMP_KNOBS] = {
     0.8f, 0.1f, 0.0f, 0.6f, 0.1f, 0.5f, 0.3f};
 
 /* The rate list's quantizer: round((N - 1) v), capped. */
-static float le_lx_pump_rate(float v) {
+int le_lx_pumper_rate_index(float v) {
   int i = (int)((double)((float)(LE_LX_PUMP_RATE_N - 1) * v) + 0.5);
   if (i > LE_LX_PUMP_RATE_N - 1) i = LE_LX_PUMP_RATE_N - 1;
   if (i < 0) i = 0;
-  return LE_LX_PUMP_RATES[i];
+  return i;
+}
+
+static float le_lx_pump_rate(float v) {
+  return LE_LX_PUMP_RATES[le_lx_pumper_rate_index(v)];
+}
+
+/* The frames from frame [i] of the block at beat [pos] to the grid's next
+ * point (and the trigger offset). */
+static int32_t le_lx_pump_to_grid(const le_lx_pumper* p, double pos,
+                                  double len, double bps, int i) {
+  float fpos = (float)pos + (float)((double)i * bps);
+  if (fpos < 0.0f) {
+    /* Up a loop at a time; far below 0, where that would take long (or
+     * stall, once a loop is under the float's step), straight there. */
+    if (fpos < -4096.0f * (float)len) fpos = fmodf(fpos, (float)len);
+    while (fpos < 0.0f) fpos = fpos + (float)len;
+  }
+  float rem = 0.0f;
+  if (fpos >= 9.999999974752427e-07f) {
+    const float grid = 1.0f / p->rate;
+    const float fm = fmodf(fpos, grid);
+    rem = grid - fm;
+  }
+  const int32_t n = (int32_t)(p->offset_ms * p->sr * 0.001f) +
+                    (int32_t)(rem * p->spb);
+  return n < 1 ? 1 : n;
+}
+
+void le_lx_pumper_resync(le_lx_pumper* p, double pos, double len, double bps,
+                         int i) {
+  p->count = le_lx_pump_to_grid(p, pos, len, bps, i);
 }
 
 void le_lx_pumper_tempo(le_lx_pumper* p, double bpm) {
@@ -57,15 +89,19 @@ void le_lx_pumper_set(le_lx_pumper* p, int k, float v) {
        * stays at 0.5, which is 0 ms. */
       return;
     case LE_LX_PUMP_RATE:
-      p->rate = le_lx_pump_rate(v);
-      p->period = 1.0f / p->rate;
-      le_lx_pumper_set(p, LE_LX_PUMP_ATTACK, p->knob[LE_LX_PUMP_ATTACK]);
-      le_lx_pumper_set(p, LE_LX_PUMP_HOLD, p->knob[LE_LX_PUMP_HOLD]);
-      le_lx_pumper_set(p, LE_LX_PUMP_RELEASE, p->knob[LE_LX_PUMP_RELEASE]);
+      le_lx_pumper_set_rate(p, le_lx_pump_rate(v));
       return;
     default:
       return;
   }
+}
+
+void le_lx_pumper_set_rate(le_lx_pumper* p, float rate) {
+  p->rate = rate;
+  p->period = 1.0f / p->rate;
+  le_lx_pumper_set(p, LE_LX_PUMP_ATTACK, p->knob[LE_LX_PUMP_ATTACK]);
+  le_lx_pumper_set(p, LE_LX_PUMP_HOLD, p->knob[LE_LX_PUMP_HOLD]);
+  le_lx_pumper_set(p, LE_LX_PUMP_RELEASE, p->knob[LE_LX_PUMP_RELEASE]);
 }
 
 void le_lx_pumper_init(le_lx_pumper* p, float sr, double bpm) {
@@ -140,23 +176,9 @@ float le_lx_pumper_gain(le_lx_pumper* p, double pos, double len, double bps,
   int attack = 0;
   if (p->count == 0) {
     /* Look at the grid: the frames to its next point. */
-    float fpos = (float)pos + (float)((double)i * bps);
-    if (fpos < 0.0f) {
-      do fpos = fpos + (float)len;
-      while (fpos < 0.0f);
-    }
-    const float rate = p->rate;
-    float rem = 0.0f;
-    if (fpos >= 9.999999974752427e-07f) {
-      const float grid = 1.0f / rate;
-      const float fm = fmodf(fpos, grid);
-      rem = grid - fm;
-    }
     const double dsince = (double)p->since * bps;
-    const double dlim = (double)(0.1f / rate);
-    p->count = (int32_t)(p->offset_ms * p->sr * 0.001f) +
-               (int32_t)(rem * p->spb);
-    if (p->count < 1) p->count = 1;
+    const double dlim = (double)(0.1f / p->rate);
+    p->count = le_lx_pump_to_grid(p, pos, len, bps, i);
     if (dsince > dlim) {
       /* A trigger: the duck starts from the gain now. */
       const float cur = p->gain;

@@ -2,9 +2,9 @@
  *
  * A gain envelope that ducks on a beat grid: at each grid point (Rate
  * triggers a beat) it falls towards (1 - Depth)^2, holds, and recovers along
- * a curve. The Looper X runs it on blocks of frames and reads the beat once
- * a block; le_lx_pumper_gain takes that block's beat and the frame's index
- * in it, so a per-frame caller computes what the pedal's blocks do. */
+ * a curve. It runs on blocks of frames and reads the beat once a block;
+ * le_lx_pumper_gain takes that block's beat and the frame's index in it, so
+ * a caller can run it a frame at a time. */
 #ifndef SEGNO_ENGINE_FX_LX_PUMPER_H
 #define SEGNO_ENGINE_FX_LX_PUMPER_H
 
@@ -53,15 +53,26 @@ typedef struct le_lx_pumper {
   int32_t since;    /* frames since the last trigger */
 } le_lx_pumper;
 
-/* A fresh Pumper with the Looper X's defaults at [sr] and [bpm]. Unlike the
- * Looper X's, whose first look at the grid comes 22050 frames after it is
- * made (one duck off the grid, which the pedal never shows: its rack runs
- * from boot), it looks at the grid on its first frame and ducks first on
- * the grid point after it. */
+/* A fresh Pumper with the Looper X's defaults at [sr] and [bpm]. It looks
+ * at the grid on its first frame and ducks first on the grid point after
+ * it (le_fx_pumper_seed_settled starts one mid-line instead). */
 void le_lx_pumper_init(le_lx_pumper* p, float sr, double bpm);
 
 /* Sets knob [k] to [v]. */
 void le_lx_pumper_set(le_lx_pumper* p, int k, float v);
+
+/* The rate list's position for the Rate knob at [v] (0 is Bar). */
+int le_lx_pumper_rate_index(float v);
+
+/* Sets the rate to [rate] triggers a beat, as the Rate knob does for its
+ * positions (Bar's 0.25 is a 4/4 bar). */
+void le_lx_pumper_set_rate(le_lx_pumper* p, float rate);
+
+/* Counts the frames to the next grid point again, from frame [i] of the
+ * block at beat [pos] (as le_lx_pumper_gain takes them), without a trigger:
+ * the beat left its line, so the count no longer lands on the grid. */
+void le_lx_pumper_resync(le_lx_pumper* p, double pos, double len, double bps,
+                         int i);
 
 /* The tempo moved to [bpm]. */
 void le_lx_pumper_tempo(le_lx_pumper* p, double bpm);

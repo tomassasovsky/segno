@@ -1231,8 +1231,9 @@ enum TrackEffectType {
         defaultValue: 0.2,
       ),
     ],
-    // The Rhythmic Rack's Pumper, matching the Looper X's (SEG-123): the rate a note value (Bar, 1/2, 1/2T, 1/4, 1/4T, 1/8, 1/8T,
-    // 1/16, 1/16T, 1/32, 1/32T), the depth.
+    // The Rhythmic Rack's Pumper, matching the Looper X's (SEG-123): the
+    // rate a note value (Bar, the time signature's; 1/2, 1/2T, 1/4, 1/4T,
+    // 1/8, 1/8T, 1/16, 1/16T, 1/32, 1/32T), the depth.
     TrackEffectType.pumper => const [
       FxParamInfo(
         key: 'pumper_rate',
@@ -1251,9 +1252,8 @@ enum TrackEffectType {
       ),
     ],
     // The Rhythmic Rack's Slicer, matching the Looper X's (SEG-123): the
-    // pattern (AABB, ABCC, AACD,
-    // ABC_, A_C_, A_CC, A___C___, ABcccc, AAccdd, AB__dd, AA__dd, ABC<, AB_<,
-    // AA_<, A_B_C<, AB<<, <<<<), the step (1/4,
+    // pattern (AABB, ABCC, AACD, ABC_, A_C_, A_CC, A___C___, ABcccc, AAccdd,
+    // AB__dd, AA__dd, ABC<, AB_<, AA_<, A_B_C<, AB<<, <<<<), the step (1/4,
     // 1/4T, 1/8, 1/8T, 1/16, 1/16T, 1/32, 1/32T, 1/64), the mix.
     // The Looper X's delay (SEG-121): the time a note value (1/32, 1/16T,
     // 1/32D, 1/16, 1/8T, 1/16D, 1/8, 1/4T, 1/8D, 1/4, 2/4T, 1/4D, 2/4, 5/8,

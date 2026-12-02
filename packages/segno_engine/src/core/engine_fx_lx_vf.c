@@ -1,5 +1,5 @@
 /* The Looper X's LPF (SEG-123): its setup, its knobs and its frame. The
- * float operations run in the Looper X's order, so the output matches the
+ * float operations run in a fixed order, and the output matches the
  * pedal's to the float floor. The frame's arithmetic keeps one temporary
  * (tNN) per intermediate value in that order; lad[] holds the ladder's
  * states and post[] the sections' and the DC blockers'. */
@@ -8,8 +8,9 @@
 #include <math.h>
 #include <string.h>
 
-/* No fused multiply-adds: the Looper X rounds every product, and a
- * contracted build drifts off it by an ulp at a time. */
+/* No fused multiply-adds: the kernel rounds every product, in a fixed
+ * operation order, and a contracted build drifts off it an ulp at a
+ * time. */
 #if defined(__clang__)
 #pragma STDC FP_CONTRACT OFF
 #elif defined(__GNUC__)

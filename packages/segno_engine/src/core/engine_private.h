@@ -717,9 +717,10 @@ typedef struct le_fx_round_tm {
 } le_fx_round_tm;
 
 /* Where one of the Looper X's beat-locked kinds is (engine_fx.c, the
- * Looper X's block): whether it is set up, the rate and tempo it was set up
- * at, and the Looper X block it is in with the beat at that block's first
- * frame. */
+ * block): whether it is set up, the rate and tempo it was set up at, the
+ * block it is in with the beat at that block's first frame, the beat the
+ * next block starts on if the beat keeps its line, and how far it left it
+ * entering this one. */
 typedef struct le_fx_lx_beat {
   int32_t primed;
   int32_t sr;
@@ -727,16 +728,18 @@ typedef struct le_fx_lx_beat {
   int32_t started;
   uint32_t block;
   double beat;
+  double next;
+  double jump; /* how far the beat left its line entering this block */
 } le_fx_lx_beat;
 
 /* A slot's Pumper or Slicer runtime (fx_pumper_process, fx_slicer_process):
- * the Looper X's state, where it is, the settings it last saw and (the
- * Slicer) whether its block left the ring. Zeroed when a kind lands on the
- * slot, so the kind sets itself up on its first frame. */
+ * the kind's state, where it is, the settings it last saw and (the Pumper)
+ * the time signature its Bar is for. Zeroed when a kind lands on the slot,
+ * so the kind sets itself up on its first frame. */
 typedef struct le_fx_rhythm {
   le_fx_lx_beat at;
   float knob[3];
-  int32_t cut;
+  int32_t sig;
   union {
     le_lx_pumper pump;
     le_lx_slicer slice;

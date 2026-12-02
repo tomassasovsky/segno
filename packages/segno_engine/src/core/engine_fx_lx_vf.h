@@ -7,8 +7,7 @@
  * exp(Env Depth (ln env + 9.21) + 16 Depth^2 p (1 - |p|)), p the LFO's phase
  * in [-1, 1), and ramps to it. The LFO runs on the beat: once a block its
  * phase is pulled toward the beat's. le_lx_vf_block starts a block and
- * le_lx_vf_tick runs a frame, so a per-frame caller computes what the
- * pedal's blocks do.
+ * le_lx_vf_tick runs a frame.
  *
  * What the Looper X's filter has and this one leaves at the Rhythmic
  * Rack's values: Mode LP24 (the rack never changes it; there is no mode

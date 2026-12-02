@@ -1,13 +1,14 @@
 /* The Looper X's Slicer (SEG-123): its setup, its knobs and its frame, the
- * float operations in the Looper X's order. The pedal's is mono; both
- * channels here read their own rings at the same heads. */
+ * float operations in a fixed order. Both channels read their own rings
+ * at the same heads. */
 #include "engine_fx_lx_slicer.h"
 
 #include <math.h>
 #include <string.h>
 
-/* No fused multiply-adds: the Looper X rounds every product, and a
- * contracted build drifts off it by an ulp at a time. */
+/* No fused multiply-adds: the kernel rounds every product, in a fixed
+ * operation order, and a contracted build drifts off it an ulp at a
+ * time. */
 #if defined(__clang__)
 #pragma STDC FP_CONTRACT OFF
 #elif defined(__GNUC__)
@@ -61,6 +62,8 @@ void le_lx_slicer_init(le_lx_slicer* s, float sr, double bps, int32_t top,
   s->wet = s->wet_set;
   s->dry = s->dry_set;
 }
+
+void le_lx_slicer_resync(le_lx_slicer* s) { s->left = 0.0f; }
 
 void le_lx_slicer_block(le_lx_slicer* s) {
   float dw = (s->wet_set - s->wet) * s->glide;
@@ -136,8 +139,8 @@ int le_lx_slicer_tick(le_lx_slicer* s, float* ring_l, float* ring_r,
     const float fm2 = fmodf(fpos, cyc + cyc);
     const float stepf = (fm1 / cyc) * fsteps;
     int step = (int)stepf;
-    /* The Looper X's second-cycle index: cyc * steps * fm2, not fm2 / cyc
-     * * steps. It only picks the gain's half. */
+    /* The second-cycle index is cyc * steps * fm2, not fm2 / cyc * steps,
+     * as the pedal's output requires. It only picks the gain's half. */
     int half = (int)((cyc * fsteps) * fm2);
     const float frac = fmodf(stepf, 1.0f);
     float s0, s14;

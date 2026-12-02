@@ -3,10 +3,9 @@
  * The input goes into a ring a second long. Each step of the pattern's cycle
  * reads a slice back from it: the step its pattern names (so AABB plays the
  * first step twice), forwards, or backwards for a "<", at the pattern's gain,
- * fading from the head before over min(4 ms, 0.8 of a step). The Looper X
- * runs on blocks and reads the beat once a block: le_lx_slicer_block starts
- * one, and le_lx_slicer_tick runs frame [i] of it, so a per-frame caller
- * computes what the pedal's blocks do. */
+ * fading from the head before over min(4 ms, 0.8 of a step). It runs on
+ * blocks and reads the beat once a block: le_lx_slicer_block starts one,
+ * and le_lx_slicer_tick runs frame [i] of it. */
 #ifndef SEGNO_ENGINE_FX_LX_SLICER_H
 #define SEGNO_ENGINE_FX_LX_SLICER_H
 
@@ -53,8 +52,8 @@ typedef struct le_lx_slicer {
   int32_t step;             /* the step playing */
 } le_lx_slicer;
 
-/* A fresh Slicer at [sr] and [bps] beats a frame over a ring whose last
- * frame is [top] (the Looper X's: sr; it needs top + 1 + LE_LX_SLICE_GUARD
+/* A fresh Slicer at [sr] and [bps] beats a frame over a ring whose last frame
+ * is [top] (sr for a second's reach; it needs top + 1 + LE_LX_SLICE_GUARD
  * frames, zeroed), with the knobs at [pattern], [step] and [mix]. */
 void le_lx_slicer_init(le_lx_slicer* s, float sr, double bps, int32_t top,
                        float pattern, float step, float mix);
@@ -66,14 +65,17 @@ void le_lx_slicer_set(le_lx_slicer* s, int k, float v);
 /* The tempo moved: [bps] beats a frame. */
 void le_lx_slicer_tempo(le_lx_slicer* s, double bps);
 
+/* Ends the step playing on the next frame, which starts the one the beat
+ * is in: the beat left its line, so the step no longer ends on the grid. */
+void le_lx_slicer_resync(le_lx_slicer* s);
+
 /* Starts a block: the mix's glide for its frames. */
 void le_lx_slicer_block(le_lx_slicer* s);
 
 /* Frame [i] of a block whose first frame is at beat [pos] at [bps] beats a
  * frame: writes the input [*l], [*r] into the rings [ring_l], [ring_r] and
- * replaces it with the output. Returns 0 when a head left the ring, where
- * the Looper X stops the block: the frame keeps its input, and so do the
- * rest of the block's, which the ring does not take. */
+ * replaces it with the output. Returns 0 when a head reaches past the ring:
+ * the frame keeps its input. */
 int le_lx_slicer_tick(le_lx_slicer* s, float* ring_l, float* ring_r,
                       double pos, double bps, int i, float* l, float* r);
 

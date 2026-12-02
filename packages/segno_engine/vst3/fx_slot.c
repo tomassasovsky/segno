@@ -38,13 +38,16 @@ void segno_fx_slot_set_channels(segno_fx_slot* s, int32_t input, int32_t output,
                     c->gr != 1.0f || c->level != 1.0f;
 }
 
-/* le_pr_arm_slot: the slot's buffers, its reset, and an octaver settled at
- * its settings. */
+/* le_pr_arm_slot: the slot's buffers, its reset, and a Pumper or an
+ * octaver settled at its settings. */
 static int arm_slot(segno_fx_slot* s) {
   const int at = s->at;
   const int32_t type = s->types[at];
   if (le_fx_prepare(s->fx, at, type, s->sr) != LE_OK) return 0;
   le_fx_entry_reset(s->fx, at, type);
+  if (type == LE_FX_PUMPER) {
+    le_fx_pumper_seed_settled(s->fx, at, s->params[at], s->sr);
+  }
   if (le_fx_type_hops(type)) {
     float q[LE_FX_PARAMS];
     le_fx_octaver_settings(type, s->params[at], q);

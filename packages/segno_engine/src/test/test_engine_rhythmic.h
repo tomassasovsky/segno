@@ -38,11 +38,11 @@ static le_fx_state* rh_state(int32_t type, const le_fx_tempo* tempo, int sr) {
   return fx;
 }
 
-/* A one-slot Pumper state on [tempo] (p, the settings, is unused: a fresh
- * Pumper sets itself up on its first frame). */
+/* A one-slot Pumper state on [tempo], seeded at [p] as a render's is. */
 static le_fx_state* rh_pumper(const le_fx_tempo* tempo, const float* p) {
-  (void)p;
-  return rh_state(LE_FX_PUMPER, tempo, RH_SR);
+  le_fx_state* fx = rh_state(LE_FX_PUMPER, tempo, RH_SR);
+  le_fx_pumper_seed_settled(fx, 0, p, RH_SR);
+  return fx;
 }
 
 /* Runs [n] frames of [in] (NULL: a constant 1; both channels, the right
@@ -88,7 +88,8 @@ static double rh_ref_db(const float* y, const float* ref) {
   return e > 0.0 ? 10.0 * log10(e / s) : -300.0;
 }
 
-/* rate position, depth, BPM: 1/8 70 % 120; Bar 100 % 97 (the gain on a constant 1) */
+/* rate position, depth, BPM: 1/8 70 % 120; Bar 100 % 97 (the gain on a constant
+ * 1) */
 static const float RH_REF_PUMP_A[128] = {
     1, 1, 1, 1, 1, 1,
     1, 1, 1, 1, 1, 1,
@@ -135,7 +136,8 @@ static const float RH_REF_PUMP_B[128] = {
     1, 1, 1, 1, 1, 1,
     1, 1, 1, 1, 1, 1,
     1, 1};
-/* pattern, step, mix, BPM on noise (rh_noise from 12345): AABB 1/16 100 % 120; <<<< 1/8 75 % 120; ABcccc 1/16T 50 % 132 */
+/* pattern, step, mix, BPM on noise (rh_noise from 12345): AABB 1/16 100 % 120;
+ * <<<< 1/8 75 % 120; ABcccc 1/16T 50 % 132 */
 static const float RH_REF_SLICE_A[128] = {
     0, -0, 0, -0, 0, -0.0475157499,
     -0.106338926, -0.0886594504, 0.0470707417, 0.0745623782, -0.0701566637, 0.174340338,
@@ -205,7 +207,9 @@ static const float RH_REF_SLICE_C[128] = {
     0.168879643, -0.03508389, -0.133130327, -0.256595492, 0.354708552, 0.243790135,
     0.0339371525, 0.144319028, -0.173702776, -0.0836112797, -0.0787447318, 0.0830270723,
     -0.130206138, 0.237105742};
-/* cutoff, resonance, LFO depth, LFO rate position, BPM on noise (rh_noise from 777): 0.5033 0.502 0.5 6 120; 0.3 0.95 0 9 120, 0.1 s of noise then silence; 0.7 0.2 1 15 140 */
+/* cutoff, resonance, LFO depth, LFO rate position, BPM on noise (rh_noise from
+ * 777): 0.5033 0.502 0.5 6 120; 0.3 0.95 0 9 120, 0.1 s of noise then silence;
+ * 0.7 0.2 1 15 140 */
 static const float RH_REF_LPF_A[128] = {
     0.00444586016, -0.0316948667, -0.0311891176, -0.0198646486, 0.0494841039, 0.0851104483,
     -0.0818034038, -0.0576102547, -0.0266749598, 0.0287739206, 0.140123665, 0.0476000123,
@@ -305,9 +309,9 @@ static void test_pumper_matches_the_reference(void) {
   free(g);
 }
 
-/* The Slicer matches the Looper X's: on noise its output is the
- * reference's to the float floor (AABB at 1/16 and 100 %, 120 BPM; <<<< at 1/8 and
- * 75 %, 120 BPM; ABcccc at 1/16T and 50 %, 132 BPM), on both channels. */
+/* The Slicer matches the Looper X's: on noise its output is the reference's to
+ * the float floor (AABB at 1/16 and 100 %, 120 BPM; <<<< at 1/8 and 75 %, 120
+ * BPM; ABcccc at 1/16T and 50 %, 132 BPM), on both channels. */
 static void test_slicer_matches_the_reference(void) {
   printf("test_slicer_matches_the_reference\n");
   static const struct {
@@ -394,12 +398,12 @@ static double rh_rms(const float* y, int a, int b) {
   return sqrt(e / (double)(b - a));
 }
 
-/* At 44.1, 48 and 96 kHz: none of the three adds latency; the Pumper ducks
- * on the grid (1/8 at 120 BPM: from a quarter second, every quarter
- * second; a fresh one skips the grid point it starts on) to -40 dB at
- * 100 % (its attack's floor, 0.9^43.7); the Slicer's AABB at 1/16 replays its first two steps a sixteenth
- * (an eighth of a second) late, through the Looper X's quarter-frame read
- * (0.75 of one frame and 0.25 of the next: 2 dB under noise's level); and
+/* At 44.1, 48 and 96 kHz: none of the three adds latency; the Pumper ducks on
+ * the grid (1/8 at 120 BPM: from a quarter second, every quarter second; a
+ * fresh one skips the grid point it starts on) to -40 dB at 100 % (its attack's
+ * floor, 0.9^43.7); the Slicer's AABB at 1/16 replays its first two steps a
+ * sixteenth (an eighth of a second) late, through the kernel's quarter-frame
+ * read (0.75 of one frame and 0.25 of the next: 2 dB under noise's level); and
  * the LPF's output on a 400 Hz tone, still and swept, is finite and at the
  * level it has at 48 kHz. */
 static void test_rhythmic_kinds_at_each_rate(void) {
@@ -507,13 +511,14 @@ static void test_rhythmic_kinds_at_each_rate(void) {
 }
 
 /* A slice from further back than the ring holds (AABB at 1/4, 40 BPM:
- * steps of 0.75 s, a replay 1.5 s back) passes the input, as the
- * Looper X's does. */
+ * steps of 0.75 s, the replays 1.5 s back) passes the input, frame by
+ * frame, while the ring and the steps run on: the live steps after it
+ * start on time and play the slice, two cycles on. */
 static void test_slicer_past_the_ring_passes(void) {
   printf("test_slicer_past_the_ring_passes\n");
   const le_fx_tempo t = rh_tempo(40.0);
   const int step = 3 * RH_SR / 4;
-  const int n = 4 * step;
+  const int n = 12 * step;
   float* in = (float*)malloc(sizeof(float) * (size_t)n);
   float* y = (float*)malloc(sizeof(float) * (size_t)n);
   uint32_t s = 3u;
@@ -521,13 +526,157 @@ static void test_slicer_past_the_ring_passes(void) {
   le_fx_state* fx = rh_state(LE_FX_SLICER, &t, RH_SR);
   const float p[3] = {0.0f, 0.0f, 1.0f};
   rh_run_at(fx, LE_FX_SLICER, p, RH_SR, in, y, n, 0);
-  int same = 0;
-  for (int i = 2 * step + 64; i < 3 * step; ++i) same += y[i] == in[i];
-  printf("  %d of %d frames of the replay pass the input\n", same,
-         step - 64);
-  CHECK(same > (step - 64) * 9 / 10);
+  /* The cycle is AABB in eight steps: 0, 1, 0, 1, 4, 5, 4, 5. */
+  static const int replay[4] = {2, 3, 10, 11};
+  static const int live[4] = {4, 5, 8, 9};
+  const int edge = RH_SR / 100; /* clear of the step's fade */
+  for (int k = 0; k < 4; ++k) {
+    int passed = 0;
+    int same = 0;
+    for (int i = replay[k] * step + edge; i < (replay[k] + 1) * step; ++i) {
+      passed += y[i] == in[i];
+    }
+    for (int i = live[k] * step + edge; i < (live[k] + 1) * step; ++i) {
+      same += y[i] == in[i];
+    }
+    printf("  step %d passes %d of %d frames; step %d %d\n", replay[k],
+           passed, step - edge, live[k], same);
+    CHECK(passed == step - edge);
+    CHECK(same < (step - edge) / 100);
+  }
   free(in);
   free(y);
+  dyn_free(fx);
+}
+
+/* Where the Pumper's ducks start (the frame after each trigger) in [g],
+ * [n] frames: their count, the first [max] in [at]. */
+static int rh_ducks(const float* g, int n, int* at, int max) {
+  int k = 0;
+  for (int i = 1; i < n; ++i) {
+    if (g[i] < 1.0f && g[i - 1] == 1.0f) {
+      if (k < max) at[k] = i;
+      ++k;
+    }
+  }
+  return k;
+}
+
+/* The beat leaving its line (a loop top that is not a whole number of
+ * periods: here from beat 1.6 to 0.3 at 1/4 and 120 BPM) or a tempo change
+ * moves the Pumper's next duck onto the new grid at once, not a period
+ * later: on the jump's line the next grid point is beat 1, 0.7 beats on;
+ * after a change to 90 BPM, the beat after it at the new tempo. */
+static void test_pumper_keeps_the_grid_through_a_jump(void) {
+  printf("test_pumper_keeps_the_grid_through_a_jump\n");
+  const float p[2] = {rh_rate(3), 1.0f};
+  const int n = 2 * RH_SR;
+  float* g = (float*)malloc(sizeof(float) * (size_t)n);
+  for (int c = 0; c < 2; ++c) {
+    le_fx_tempo t = rh_tempo(120.0);
+    le_fx_state* fx = rh_state(LE_FX_PUMPER, &t, RH_SR);
+    static int32_t types[LE_FX_MAX];
+    static float params[LE_FX_MAX][LE_FX_PARAMS];
+    for (int k = 0; k < LE_FX_MAX; ++k) types[k] = LE_FX_NONE;
+    types[0] = LE_FX_PUMPER;
+    memcpy(params[0], p, sizeof(p));
+    const int at = 19200; /* beat 1.6, a block's first frame */
+    int want;
+    for (int i = 0; i < n; ++i) {
+      if (i == at) {
+        t.anchor_clock = (uint32_t)i;
+        if (c == 0) {
+          t.anchor_beat = 0.3;
+        } else {
+          t.anchor_beat = 1.6;
+          t.qpf = (float)(90.0 / 60.0 / (double)RH_SR);
+        }
+      }
+      fx->clock = (uint32_t)i;
+      float l = 1.0f;
+      float r = 1.0f;
+      fx_apply_chain(fx, RH_SR, RH_SR, &l, &r, 1, types, params, NULL);
+      g[i] = l;
+    }
+    want = c == 0 ? at + (int)lround(0.7 * RH_SR / 2.0)
+                  : at + (int)lround(0.4 / (double)t.qpf);
+    int ducks[8];
+    const int k = rh_ducks(g, n, ducks, 8);
+    int first = -1;
+    for (int d = 0; d < k && d < 8; ++d) {
+      if (ducks[d] > at) {
+        first = ducks[d];
+        break;
+      }
+    }
+    printf("  %s: the first duck after it at frame %d, the grid's %d\n",
+           c == 0 ? "a jump" : "a tempo change", first, want + 1);
+    CHECK(abs(first - (want + 1)) <= 1);
+    dyn_free(fx);
+  }
+  free(g);
+}
+
+/* A render's Pumper starts where the live one is (le_fx_pumper_seed_
+ * settled): seeded at beat 0 at Bar, 100 %, it ducks on the downbeat, and
+ * seeded 5.3 beats into a line it plays what a Pumper that ran the whole
+ * line plays, frame for frame. */
+static void test_pumper_seed_matches_a_running_one(void) {
+  printf("test_pumper_seed_matches_a_running_one\n");
+  const float bar[2] = {rh_rate(0), 1.0f};
+  le_fx_tempo t = rh_tempo(120.0);
+  le_fx_state* fx = rh_state(LE_FX_PUMPER, &t, RH_SR);
+  le_fx_pumper_seed_settled(fx, 0, bar, RH_SR);
+  float g[RH_SR / 10];
+  rh_pump_run(fx, bar, g, RH_SR / 10);
+  printf("  seeded at beat 0: gain %.4f 50 ms in\n", (double)g[RH_SR / 20]);
+  CHECK(g[RH_SR / 20] < 0.1f);
+  dyn_free(fx);
+
+  const float p[2] = {rh_rate(5), 0.8f};
+  const int from = 5 * RH_SR / 2 + 1777; /* past beat 5, mid-block */
+  const int n = RH_SR;
+  float* a = (float*)malloc(sizeof(float) * (size_t)(from + n));
+  float* b = (float*)malloc(sizeof(float) * (size_t)n);
+  le_fx_tempo ta = rh_tempo(120.0);
+  ta.anchor_beat = -3.0;
+  le_fx_state* run = rh_state(LE_FX_PUMPER, &ta, RH_SR);
+  rh_run_at(run, LE_FX_PUMPER, p, RH_SR, NULL, a, from + n, 0);
+  le_fx_tempo tb = ta;
+  le_fx_state* seed = rh_state(LE_FX_PUMPER, &tb, RH_SR);
+  seed->clock = (uint32_t)from;
+  le_fx_pumper_seed_settled(seed, 0, p, RH_SR);
+  rh_run_at(seed, LE_FX_PUMPER, p, RH_SR, NULL, b, n, (uint32_t)from);
+  int diff = 0;
+  for (int i = 0; i < n; ++i) diff += a[from + i] != b[i];
+  printf("  seeded mid-line: %d of %d frames off the running one\n", diff, n);
+  CHECK(diff == 0);
+  free(a);
+  free(b);
+  dyn_free(run);
+  dyn_free(seed);
+}
+
+/* A Bar is the time signature's: three quarters in 3/4 (in 4/4 the Looper
+ * X's four). */
+static void test_pumper_bar_follows_the_signature(void) {
+  printf("test_pumper_bar_follows_the_signature\n");
+  le_fx_tempo t = rh_tempo(120.0);
+  t.num = 3;
+  const float p[2] = {rh_rate(0), 1.0f};
+  le_fx_state* fx = rh_state(LE_FX_PUMPER, &t, RH_SR);
+  const int n = 4 * RH_SR;
+  float* g = (float*)malloc(sizeof(float) * (size_t)n);
+  rh_pump_run(fx, p, g, n);
+  int at[4];
+  const int k = rh_ducks(g, n, at, 4);
+  const int bar = 3 * RH_SR / 2;
+  printf("  %d ducks, the first at %d and %d (bars at %d)\n", k, at[0], at[1],
+         bar);
+  CHECK(k == 2);
+  CHECK(abs(at[0] - (bar + 1)) <= 1);
+  CHECK(abs(at[1] - (2 * bar + 1)) <= 1);
+  free(g);
   dyn_free(fx);
 }
 
@@ -945,6 +1094,9 @@ static void run_rhythmic_tests(void) {
   test_lpf_matches_the_reference();
   test_rhythmic_kinds_at_each_rate();
   test_slicer_past_the_ring_passes();
+  test_pumper_keeps_the_grid_through_a_jump();
+  test_pumper_seed_matches_a_running_one();
+  test_pumper_bar_follows_the_signature();
   test_lpf_rings();
   test_lpf_off_at_the_top();
   test_pumper_follows_the_song_tempo();

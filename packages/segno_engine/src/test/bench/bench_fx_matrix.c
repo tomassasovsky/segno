@@ -260,12 +260,12 @@ static const mx_known k_known[] = {
      * console's rate; 48 and 96 kHz read -62.7 dB. */
     {"overdrive", MX_ALIAS, 44100, -58.9},
     /* The Slicer and LPF that match the Looper X (SEG-123) at 96 kHz: 2.71
-     * and 2.82 dB off their 48 kHz response in the 16 kHz band. The Looper
-     * X runs at 48 kHz, and both have a stage whose coefficients do not
-     * follow the rate: the Slicer reads 0.75 of one frame and 0.25 of the
-     * next, a gentle low-pass that sits an octave higher at 96 kHz, and the
-     * LPF's two sections after its twice-run ladder are fixed. Kept as the
-     * Looper X computes them. */
+     * and 2.82 dB off their 48 kHz response in the 16 kHz band. Both have
+     * a stage whose coefficients do not follow the rate: the Slicer reads
+     * 0.75 of one frame and 0.25 of the next, a gentle low-pass that sits
+     * an octave higher at 96 kHz, and the LPF's two sections after its
+     * twice-run ladder are fixed. They match the pedal at 48 kHz, its
+     * rate. */
     {"slicer", MX_RESPONSE, 96000, 3.8},
     {"lpf", MX_RESPONSE, 96000, 3.9},
     {NULL, 0, 0, 0.0},
