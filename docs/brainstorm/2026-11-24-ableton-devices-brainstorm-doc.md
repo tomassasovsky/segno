@@ -1,12 +1,11 @@
 # Ableton Live device presets on the pedal — brainstorm
 
-<!-- cspell:words adv adg Lfo Vec Wavetable wavetables ADSR BLEP BLAMP wavefolder crossfading prewarp Modwheel detuned -->
+<!-- cspell:words unmodulated powf Gaussians Horner ulp Cytomic diodeshaper buffershaper fmaf mt19937 Simper polyBLEP polyBLAMP adv adg Lfo Vec gpr Wavetable wavetables ADSR BLEP BLAMP wavefolder crossfading prewarp Modwheel detuned unnormalised Clob Sallen linearised transconductance retriggered isolations Bellatine Keystrike Numan uncentred dfit Grimer Floot Halfstep restruck Cardano baselined prewarped urandom automatable -->
 
 **Date:** 2026-11-24
 **Issue:** SEG-109 (related: SEG-57, Segno's own instrument voices)
 **Status:** decisions locked with the owner (2026-11-24); Drift's behavior
-described from the analysis (2026-11-25), with the open items listed;
-ready for `/plan`.
+described (2026-11-25), with the open items listed; ready for `/plan`.
 
 ## Problem / motivation
 
@@ -77,184 +76,251 @@ cites the description.
 
 ## Drift: behavior
 
-Described 2026-11-25 for Live 12.2.7's Drift. Tags: **[inferred]** deduced
-from structure, ranges or presets, **[open]** to settle by rendering Live
-with known settings and comparing (section "Open items"). This is a
-description of behavior in Segno's words; the implementation is written
-from it.
+Described 2026-12-02 and checked against every fit and held-out render of
+Live 12.2.7's Drift. Tags: **[data]** a table or constant set with no rule
+behind it, kept as data, which reproduces Live's device; **[host]** a
+property of how Live's renders were made, not of the device. Segno's code
+(`drift_voice.c`) follows this description in a fixed operation order and
+precision: a step that is one fused multiply-add is `fmaf`, every other
+operation is separate, the f64 steps run in f64, and contraction is off for
+the file.
 
 ### Rates and structure
 
-- 32 voices, rendered four at a time (one SIMD lane per voice), one sample
-  per call.
-- The host buffer is cut into chunks of at most 32 samples. Parameter
-  values are applied once per chunk; every change ramps linearly from its
-  current value over the event's ramp length. MIDI notes start and stop at
-  their exact sample.
-- Inside a voice, modulation sources, envelopes, the LFO, the matrix,
-  oscillators and filters (including the filter coefficients) all run every
-  sample.
-- HiQuality (on in every factory preset) runs all voices at 2× the host
-  rate and decimates with a polyphase allpass halfband. Off: host rate, no
-  decimator. Segno uses its own halfband (`halfband.c`).
-- Stored preset values are in the parameter's display unit (Hz, seconds,
-  linear gain, octaves, semitones, −1..1 amounts, enum indices) and reach
-  the DSP through a fixed linear map per parameter, two Global parameters
-  through a power curve. The shape is known; the constants **[open]**.
+- 32 voices in 8 blocks of 4 lanes; one call of the voice tick renders one
+  sample of a block's four lanes. The tick has one variant for each
+  combination of oscillator 1's type, oscillator 2's type, the filter and
+  three switches: Envelope 2 cycling, the cycling envelope in Ratio mode and
+  the LFO in Ratio mode.
+- A host buffer is cut into chunks of at most 32 samples; parameter events
+  are applied at their sample (ramps linear in f64), MIDI at its sample,
+  then one output sample. Segno applies changed values at each 32-sample
+  chunk counted from init.
+- A block whose lanes are all free (Env 1 at most 0.001, stage 0, gate off)
+  does not tick: only its LFO phases advance. An active block ticks all four
+  lanes, free ones included (their whole chain runs).
+- HiQuality: the device would tick twice per sample below 50 kHz and
+  decimate with a halfband, but the flag that turns the decimator on is set
+  only when the new rate exceeds the rate in force, and Live's renders run
+  at the host rate with HiQuality on (no halfband delay; they null at the
+  host rate). Segno runs at the host rate and stores HiQuality without
+  effect.
 
-### Voice signal path, per sample
+### Shared approximations
 
-1. Pitch: note frequency (equal temperament, A4 = 440 Hz) → glide →
-   per-key tuning → per-oscillator ratio (transpose, detune) → pitch
-   modulation.
-2. Oscillator 1, oscillator 2 and noise.
-3. Mixer: each source × its gain (× its gain modulation), 0 when its switch
-   is off.
-4. Routing: each source goes into the filter sum or around the filters, by
-   its own switch (stored `Through = true` means filtered **[inferred from
-   presets]**).
-5. Filter sum: hard clip at ±1.6, × 0.25 → low-pass (type I or II) → −10 dB
-   → high-pass.
-6. The bypassed sum × about −17.8 dB (roughly the filter path's pass-band
-   gain, so a routing switch keeps the level) is added after the high-pass;
-   the sum is clipped at a fixed limit **[open: its value]**.
-7. Amplitude: × Envelope 1 × (1 − VolVel + VolVel · velocity) × Main
-   Volume gain (matrix target 11) × note gain × voice-mode gain and pan.
+- exp2: x + 127 clamped to 0..255, integer part to the exponent, a
+  fourth-order Horner polynomial of fused steps for the fraction
+  (0x3c5cfc5e, 0x3d55b4ee, 0x3e771411, 0x3f316bbb, 1); exact at integers.
+  Used for every pitch, gain and modulation factor.
+- log2: exponent plus a rational form of the mantissa (m (m (m a + b) + c))
+  / (m + d) with a = 0xbd1d6217, b = 0x3ec6d2bb, c = 0x4007a7e2, d =
+  0x3fbc1962.
+- A one-pole coefficient 1 - 0.001^(1 / (rate T)): x = (ln 0.001 / (rate T))
+  log2 e, then 1 - 2^x with 2^x rounded to the nearest integer and a cubic
+  for the rest, in f32 (glide, the 1 ms fade), and the same in f64 with its
+  own cubic for decay and release.
+- Sine: an odd seventh-order polynomial on [-pi/2, pi/2] (0xb93fba43,
+  0x3c0810f6, 0xbe2aa62a, 0x3f7fffe4), for the LFO, the noise, the
+  pulse's bumps and the pan law.
+- The two-word xorshift (shifts 10, 13, 10), its output's top 23 bits a
+  uniform in [-1, 1).
+
+### Parameters
+
+A preset stores each parameter in its display unit. Live turns it into a
+position 0..1 on the parameter's curve, in f32, through the parameter's
+converter; the device receives that position unchanged and maps it back in
+f32. The saved values are the converters' own output: Live writes 19999.9961
+for Frequency at its top, which is exp2f(a + b) with a = log2f(20), b =
+log2f(20000) - a. Each position is clamped to 0..1 (`t < 0 ? 0 : min(t,
+1)`). Segno runs both halves in this order:
+
+- linear: `v = (x - min) / (max - min)`; back `fma(v, max - min, min)`.
+- power: `v = powf((x - min) / (max - min), 1 / k)`; back `fma(powf(v, k),
+  max - min, min)` (Attack, Decay, Release k = 5, Time k = 3.45, Glide k =
+  4, Volume k = 1).
+- bipolar power (the amounts k = 3.33, Osc 2 Detune k = 3 over -7..7): with
+  h = range x 0.5, c = min + h, s = 2 / range, for x < c `v = fma(powf((c -
+  x) s, 1/k), -0.5, 0.5)`, else `v = powf((x - c) s, 1/k) x 0.5 + 0.5`
+  (multiply, then add); back `fma(powf(2 (v - 0.5), k), h, c)` or `c -
+  powf(fma(v, -2, 1), k) h`.
+- two power segments joined at position q: below mid `v = fma(1 - t, 0, q
+  t)` with `t = powf((x - min) / (mid - min), 1/k1)`, else `v = fma(1 - t,
+  q, t)` with `t = powf((x - mid) / (max - mid), 1/k2)`; back `t = v / q` or
+  `(v - q) / (1 - q)`, `t = fma(1 - t, 0, t)`, `fma(powf(t, k), …)`. The LFO
+  and cycling rates: 0.17..20..1700 Hz, q = 0.5, k = 3 and 3.5. The mixer
+  gains: 0..0.0079432823 (-42 dB)..1.995268 (+6 dB), q = 0.1, k = 1 and 2.
+- exp2: `v = (log2f(x) - a) / b`; back `exp2(fma(v, b, a))` through the exp2
+  above.
+
+The divisions are f32 divisions, `1 / k` included; log2f and powf are the
+platform's. Live's renders come from macOS, whose log2f and powf are not
+correctly rounded, so on Linux a rare value can land an ulp away. Integers
+round, switches are `v >= 0.5`. The non-automatable ones (Voice Mode, Voice
+Count, Pitch Bend Range, Serial Number, HiQuality) change at buffer starts.
+
+### Pitch
+
+- A note's frequency: exp2((n - 69) / 12) x 440 through the exp2 above.
+- Drift Depth's per-key tuning: for notes 24..83 the frequency blends toward
+  a target per key, r = ((1 - w) f + w T[n]) / f with w = depth x 1.7241380
+  (no clamp); T is **[data]**, 60 floats. The target enters the glide's Hz
+  and semitone targets, not the note gain or the Key source.
+- Drift Depth's per-voice offsets: an mt19937 seeded with the Serial Number,
+  restarted at every change of the serial or the depth; per block three
+  draws of four lanes (two outputs make a double in [0, 1), low word first,
+  rounded to f32, then 2 (x - 0.5)); osc 1 2^(r1 x 0.0192 depth), osc 2 that
+  times 2^(r2 x 0.0012 depth), the cutoff 2^(r3 x 0.0192 depth). This
+  replaces the measured per-voice tables: serials 0, 2217915 and 8388607
+  come out at the values measured from Live's renders (round 17, 20).
+- Glide: a one-pole in Hz and one in semitones, coefficient 1 - 0.001^(1 /
+  (rate T)), T = Glide's seconds; on only in Mono while a second key is
+  held.
+- The oscillators' step: Transpose ratio x (bend x (glided Hz / rate)),
+  times the pitch modulation; osc 1 x its octave ratio x (Unison detune x
+  drift 1); osc 2 x ((its octave x detune ratio) x (detune x drift 2)) x the
+  matrix's Osc 2 Detune factor, each clamped to +-0.49999988.
+- Pitch bend: 2^(bend x PBR / 12) for every voice.
 
 ### Oscillators
 
-- Stored type order (the UI's) differs from the DSP's; the reader maps by
-  name. Osc 1: Sine, Triangle, Shark Tooth, Saturated, Saw, Pulse,
-  Rectangle. Osc 2: Sine, Triangle, Saturated, Saw, Rectangle, each its
-  Shape = 0 form.
-- Phase accumulator per oscillator, increment f / fs clamped below Nyquist;
-  a phase-offset input moves the read point. Jumps are band-limited with
-  2-sample polyBLEP, slope corners with polyBLAMP. No wavetables.
-  What drives the phase offset is **[open]**.
-- What Shape (0..1, plus shape modulation) does per type:
-  - Sine: a parabolic sine through a wavefolder, gain 1 + 4·shape.
-  - Triangle: gain 1 + 7·shape, then an asymmetric fold (different
-    thresholds above and below zero, so even harmonics appear).
-  - Shark Tooth: a falling ramp with a triangular dip whose width runs from
-    10 % of the cycle (shape 0) to the whole cycle (shape 1, a triangle).
-  - Saturated: a scaled, clipped triangle through a parabola; asymmetric, so
-    it carries a DC offset (about −0.33 at shape 0). Not band-limited.
-  - Saw: hard sync, slave ratio 1 + 10·shape; the master-reset edge is not
-    band-limited.
-  - Pulse: a pulse whose duty runs 20 %..99 %, crossfading with shape into a
-    train of half-sine bumps that decay to the floor across the cycle.
-  - Rectangle: pulse width 50 %..99 %; negative shape modulation narrows it.
-- Transpose: whole octaves (Osc 1 −2..+3, Osc 2 −3..+2). Osc 2 Detune:
-  semitones, −7..+7, fractional. **[inferred from ranges and labels]**
-- Noise: Gaussian white, per voice (xorshift + Box–Muller), clipped at
-  ±10, no colouring.
+Phase accumulators with a shared phase offset (the pitch slots in phase
+mode, clamped to +-0.99999988); the waveform reads the phase from before the
+step plus the last offset; band-limiting uses the unclamped effective step:
 
-### Filters
+- Saw: hard-synced, slave ratio 1 + 10 shape, polyBLEP at the slave's
+  jump with the width scaled by the ratio.
+- Shark Tooth: w = s + 0.1 (1 - s); a falling ramp inside a window of
+  width w centred on 0.75, the triangle outside, polyBLAMP corners, a
+  polyBLEP at the window's end.
+- Triangle: polyBLAMP corners, gain 1 + 7 shape, six asymmetric folds
+  (4.22, -5.75, 2.31, -2.73, 1, -1).
+- Rectangle: width 0.5 + 0.49 shape (shape not clamped, so below 0 it
+  narrows), two polyBLEPs.
+- Pulse: slave ratio 1 + 10 s, duty 0.2 + 0.79 s, a band-limited pulse
+  crossfading into half-sine bumps, windowed (1 - (x - 1)/(k - 1))^2.
+- Sine: a parabolic sine through a fold, gain 1 + 4 shape.
+- Saturated: clamp((shape + 0.25) tri, +-0.25) through a parabola, x 0.65
+  (shape not clamped).
+- Osc 2 runs the same code with shape 0.
+- Noise: two xorshift steps per sample, Box-Muller (radius
+  sqrt(-2 ln u) through log2, angle sin(pi/2 u)), clamped to +-10.
 
-- Low-pass cutoff = Frequency × key tracking × 2^(10 · S), clamped to
-  10 Hz..20 kHz, where S = Σ (filter mod source × amount) + matrix slots
-  targeting LP Frequency: 10 octaves per unit. Resonance = stored 0..1.01 +
-  matrix slots targeting LP Resonance, clamped to 0..1.3.
-- Key tracking uses the voice's key value (note − 69)/120; the
-  formula with `Filter_Tracking` is **[open]**.
-- Type I: a two-pole zero-delay filter with two unequal one-pole
-  integrators (capacitor ratio 3.3, so a 12 dB/oct slope with a soft knee),
-  trapezoidal prewarp, a cubic soft clip in the feedback solved in closed
-  form each sample, resonance pulled back above resonance 1 at high
-  cutoffs, and a tiny injected noise that lets self-oscillation start from
-  silence. Input gain about 1.67.
-- Type II: two nonlinear sections in series with a diode-style shaper in
-  each feedback path, two fixed iterations per sample, input gain × 3,
-  resonance curve q = 4r/(3r + 1) + 4·max(r − 1, 0)² with a limiter at high
-  cutoffs. The limiter constants, the per-section scales and the
-  slope (Live's manual says 24 dB/oct) are **[open]**; the shaper is
-  designed fresh for Segno and fitted to Live's output.
-- High-pass: a linear 2-pole state-variable filter, Q about 1.47 (a small
-  bump at the corner), 20 Hz..20 kHz, modulated by matrix slots targeting
-  HP Frequency at 10 octaves per unit.
+### Mixer and filters
+
+- Each oscillator x (On ? its gain modulation : 0) x its gain.
+- The noise x (On ? its gain modulation : 1) x g, with g = sqrt(rate /
+  48000) x 0.25667 x max(On ? level : 0, 1e-4). So the noise is never off:
+  switched off, or at level 0, it plays at -80 dB below full level,
+  unmodulated. Routed sources sum into the filter path, clamped to
+  -1.6..+0.8 and x 0.25; the bypass is (all - routed) x 0.12821534.
+- Filter I: two trapezoidal one-poles at g/sqrt(3.3) and g sqrt(3.3), each G
+  = g/(1 + g) clamped to 1e-5..0.998; feedback k = max(r', 0.001)(1 +
+  1/3.3), r' held back above resonance 1 and 0.075 of the rate; the
+  zero-delay loop solved in closed form (Cardano, an exp2/log2 cube root and
+  one Newton step), the feedback through v - 2(0.55032 v)^3, output 1.5 x
+  the same curve of the clamped node; input x 2.5 / 1.5; three Gaussians of
+  injected noise per sample (2e-5 at the output node, a rumble 0.6 fc / (fc +
+  10)^2 at the input, a tenth of that at the second); x 0.31622776 into the
+  high-pass.
+- Filter II: two sections of an MS-20 style Sallen-Key model built from its
+  components (2.2 nF, 10 uF / 10 kOhm couplings, 300 K, 5.1 V), two
+  linearised passes per sample, the second section's feedback (0.7 r + 0.5
+  (1 - r)) of the first's, input x 3, output x 2/9; the diode and buffer
+  curves are cubic splines, **[data]** 32 x 4 floats (domain -3..3) and 24 x
+  4 (-6.8..9), each with its header. A filter at rest starts from its
+  zero-input operating point (eight passes).
+- Cutoff = Frequency x (drift C x key tracking) x 2^(10 x modulation),
+  clamped to 10..20000 Hz; resonance + the matrix's sum, clamped to 0..1.3.
+  Key tracking 1 + (F / 440 - 1) x Tracking, F the note's target Hz.
+- High-pass: a linear trapezoidal state-variable filter, damping 0.6802721,
+  20..20000 Hz.
+- Resets: an idle block's first note starts its low-passes at rest (filter I
+  1e-4 in both states) and keeps the high-pass; a stored resonance above
+  0.99 kicks them with an impulse; Reset Oscillator Phase on a silent lane
+  resets that lane's oscillators, low-pass and high-pass.
+
+### Output
+
+- Each lane: (bypass + high-pass) clamped to +-L, L falling from 0.34 to
+  0.27 as the louder oscillator's gain goes from -1.5 to 3, x the amplitude
+  (Env 1 x (1 - VV + VV vel) x Main Volume's gain), x the note gain, x
+  3.1622686.
+- Note gain: 1 % of the ISO 226:2003 40-phon contour relative to 20 Hz,
+  interpolated at tenth-decade points; Segno computes the contour from the
+  standard, rounded to hundredths, which gives Live's 29 values bit for bit.
+- Modes: Poly sums the lanes; Stereo sends even and odd lanes to mid and
+  side (side x Spread); Unison weights the lanes (gain -6.5 dB,
+  constant-power pan at -1, -0.5, 0.5, 1, detunes **[data]** 0x3f83249b,
+  0x3f818fda, 0x3f7ce9f0, 0x3f79dd5b, both blended by Strength); Mono runs
+  block 0 at 0, -12, -12, -24 semitones with Thickness gains (-1 dB). The
+  sum x Volume (linear).
 
 ### Modulation
 
-- Sources 0..7: Env 1, Env 2 / Cyc, LFO, Key, Velocity, Modwheel (one
-  value per device), Pressure, Slide (MPE, per voice).
-  Destinations read them raw, bipolar (velocity centred at 64) or unipolar
-  (LFO mapped to 0..1, Key clamped at 0).
-- Matrix: three slots (source, target, amount −1..1). Targets 0..11: None,
-  Osc 1 Gain, Osc 1 Shape, Osc 2 Gain, Osc 2 Detune (±1 octave), Noise Gain,
-  LP Frequency, LP Resonance, HP Frequency, LFO Rate (±4 octaves), Cyc Env
-  Rate (±4 octaves), Main Volume. Gain targets use
-  g = (1 − |a|) + |a| · (u, or 1 − u for negative a), and slots on the same
-  gain multiply.
-- Pitch modulation (two fixed slots): pitch × 2^(source · amount · range);
-  range ±4 octaves for Env 1, Env 2 and Velocity, ±2 for LFO, Modwheel,
-  Pressure and Slide, 10 octaves per unit of Key (amount 1 tracks the
-  keyboard 1:1).
-- Envelopes 1 and 2: attack rises linearly from the current level to 1;
-  decay approaches Sustain and release approaches 0 exponentially; a voice
-  ends below 0.001. Time → coefficient mapping **[open]**.
-  `Envelope2Mode` 1 makes Envelope 2 the cycling envelope. **[inferred]**
-- Cycling envelope: a phase per voice; a triangle whose peak moves with
-  MidPoint over the middle 60 % of the knob, crossfading over the outer 20 %
-  into a fourth-power spike; Hold multiplies it by 1/(1 − 0.95·Hold) and
-  clips at 1, flattening the top. Rate by Mode: Hz, ratio to the note,
-  time per cycle, or tempo sync. The curve is known; the Mode order
-  **[inferred]**.
-- LFO: a phase per voice (Retrigger resets it on a note), increment clamped
-  below Nyquist, rate modes as the cycling envelope. Shapes 0..8: Sine,
-  Triangle, two saws (rising and falling; which one is "Saw Up" is
-  **[open]**), Square, Sample & Hold (two steps per cycle), Wander (smoothed
-  random), Linear Env and Exponential Env (one-shot, 0..1). Output × Amount
-  × the gain from its own mod source.
-- Note gain: a pitch-dependent gain from 1 % of the ISO 226 40-phon
-  equal-loudness contour, at most about −0.64 dB. Segno computes it from
-  the standard.
+- Envelopes: stage 0 is release and idle, 1 attack (linear from the level it
+  starts at, N = rate x Attack samples), 2 decay and sustain, -1 the 1 ms
+  fade a waiting note gets; y = clamp(y + ((T - y) k + i)).
+- Cycling envelope: a triangle peaking at MidPoint over the middle 60 %
+  of the knob, crossfading into a quartic spike, Hold scaling 1/(0.05 h
+  + 1 - h); its phase restarts at every note.
+- LFO: shapes 0..8; start phases 0.25, 0.25, 0.5, 0.5, then 0; Sample & Hold
+  and Wander step their generator every tick; Amount x its mod source's
+  gain; the step clamped to +-0.49999988.
+- Sources: Env 1, Env 2 or the cycling envelope, LFO, Key
+  (log2(f / 440) / 10), velocity, mod wheel, pressure, slide (the last
+  three and velocity through 20 ms ramps); bipolar and unipolar views.
+- The matrix's eleven targets with the gain form (1 - |a|) + |a| u (or
+  1 - u); pitch ranges 4, 4, 2, 10, 4, 2, 2, 2 octaves; the LFO in Ratio
+  mode on a pitch slot (and the cycling envelope cycling in Ratio mode)
+  moves the oscillators' phase instead.
 
 ### Voices
 
-- Poly allocation: a repeated note reuses its voice; otherwise the next
-  free voice round-robin among the first n; with none free, the oldest is
-  stolen.
-- With ResetOscillatorPhase on, a note on a sounding voice waits for a fast
-  fade-out, then starts with reset phases; with it off, the note starts at
-  once and the envelope continues from its level.
-- Modes (0..3):
-  - Poly: one voice per note. PolyVoiceDepth has no effect.
-  - Mono: four voices on one note at 0, −12, −12 and −24 semitones; Thickness
-    fades the three lower voices in one after another across the knob's
-    thirds; mode gain about −1 dB.
-  - Stereo: two voices per note (16 notes at most); Spread's law is
-    **[open]**.
-  - Unison: four voices per note (8 notes at most), panned −1, −0.5, +0.5,
-    +1 and detuned +42, +21, −21, −42 cents at full Strength, both scaled
-    linearly by Strength; mode gain about −6.5 dB. The pan law is
-    **[open]**.
-- Voice counts (0..4) → the voice limit; the table is **[open]** (Live's UI
-  offers 8, 12, 16, 24 and 32 as far as known).
-- Per-key tuning: notes C1..B5 are blended toward a fixed table of small
-  per-key deviations (rms about 4 cents, −5 to +14 cents), with a weight up
-  to 1.72; the weight's parameter is most likely DriftDepth **[inferred]**.
-  Segno builds its own table with a similar spread; Live's table is not
-  copied.
-- SerialNumber: a random number per instance, saved in the preset,
-  probably the seed for per-instance randomness. **[inferred]**
-- Glide (0..2 s), Legato, Pitch Bend Range, Note Pitch Bend and Transpose:
-  stored and passed on; their exact use in the voice is **[open]**.
+- Busy: Env 1 above 0.001, or a stage, or the gate. Allocation (Poly,
+  Stereo, Unison slots of 1, 2, 4 lanes): the same note on a busy slot
+  reuses it; else the first free slot from the one allocated last, round
+  robin over the first n; else the oldest stamp. Voice counts 4, 8, 16, 24,
+  32 lanes.
+- Reset Oscillator Phase: a note on a busy lane waits for the 1 ms fade.
+- A note start sets the gate, velocity (ramped if the lane sounded), Key,
+  note gain, per-key tuning, the LFO's retrigger (lane 0's two draws),
+  Legato's envelope restart and the cycling phase.
+- A voice mode change resets every block and the allocator.
+- Segno's engine semantics stay on top: origins, sustain contributors,
+  Cut (Live's 1 ms fade), the engine's voice limit.
 
-### Open items
+### What cannot null, and why
 
-Settle by rendering Live (Live 12 Suite is on the owner's Mac) with one
-parameter changed at a time against a reference patch, and fitting:
-
-1. Envelope time → coefficient (decay, release; attack in samples).
-2. Filter key tracking; type II's slope, limiter and shaper.
-3. Stereo Spread and the Unison pan law; Volume and Glide curves; glide and
-   legato behavior.
-4. The voice count table; LFO shapes 2 and 3; the SyncedRate division table
-   (from Live's UI).
-5. The output clip limit; DriftDepth's role; the phase-offset source.
-
-Rendering through Live uses Live's own UI (computer use or the owner) to
-set a parameter and export audio.
+- The noise source, filter I's injected noise, Sample & Hold and Wander are
+  seeded per instance from the operating system (`/dev/urandom`, eight words
+  per generator and block), so two of Live's own renders of a patch differ.
+  Segno seeds its own generators.
+- Because the noise never switches off (Mixer above), every Drift
+  render carries that OS-seeded noise at least at the 1e-4 floor: about
+  -92 dB of white noise into the mixer, shaped by the low-pass. That is
+  the floor of every render, filter II included: Live's residual has
+  the noise path's spectrum 89 dB down even with Noise off, and on
+  every filter II render it matches the difference between two of
+  Segno's own draws within 0.5 dB, so no deterministic error is left
+  that the renders can show. Filter I adds its own injected noise on
+  top (its floor is about -75 dB).
+- Chaotic patches amplify that floor: held-out `v-rogue` (filter II at
+  resonance 0.82 in Mono, with glide) nulls to -107 dB for 4.1 s, then
+  in the release the difference grows by about 17 dB every 500 samples,
+  from 1e-6 to the signal's size; two of Segno's draws part the same
+  way.
+- **[host]** Live's renders start 5120 samples after the device's reset (ten
+  512-sample buffers), which free-running LFOs show (Segno's check runs that
+  long first).
+- **[host]** In longer note sequences (`dk-*`, `dv-poly-hi2`, `free-tie-*`)
+  Live starts some notes exactly one sample late, and the render is exactly
+  0 on the sample before, so the note reached the device a sample later; in
+  `dk-*` notes 2, 4, 7, 9, 12, 14, 17 and 19 of every 20 (0.34, 1.02, 2.04,
+  2.72 … beats). No rounding of the beat times (floor, ceil or nearest of
+  beat x 24000, in f64 or f32, absolute or relative to any buffer size and
+  phase up to 4096) gives that set, so the rule is in Live's sequencer and
+  is not known; Segno's check places notes at the nearest sample.
 
 ## Decisions
 
