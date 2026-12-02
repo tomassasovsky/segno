@@ -1097,9 +1097,9 @@ enum TrackEffectType {
         defaultValue: 1,
       ),
     ],
-    // The Lo-Fi and Rhythmic racks' LPF, matching the Looper X's (SEG-123). The cutoff is off at the top of its
-    // range (a fresh filter is transparent, though the Looper X's default
-    // resonance is 100 %).
+    // The Lo-Fi and Rhythmic racks' LPF, matching the Looper X's (SEG-123).
+    // The cutoff is off at the top of its range (a fresh filter is
+    // transparent, though the Looper X's default resonance is 100 %).
     TrackEffectType.lpf => const [
       FxParamInfo(
         key: 'cutoff',
