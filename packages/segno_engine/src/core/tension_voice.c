@@ -71,7 +71,7 @@ static float clampf(float x, float lo, float hi) { return x > hi ? hi : x < lo ?
 static float round6(float x) {
   if (x == 0.0f || x != x || isinf(x)) return x;
   const double ax = fabs((double)x);
-  int32_t k = (int32_t)floor(log10(ax));
+  int32_t k = (int32_t)floor(le_log10(ax));
   /* the decimal exponent, settled exactly */
   if (ax < le_exp10((double)k)) k -= 1;
   else if (ax >= le_exp10((double)(k + 1))) k += 1;
@@ -771,10 +771,10 @@ static void string_run(le_tension_string* s, const le_tension_string_par* p, dou
       const float fc = p->cutoff.v * tv_exp2(0.0f);
       const float fkc = tv_exp2((float)((double)p->cutoff_kbd_sign * (double)(p->cutoff_kbd.v * in.key)));
       const double w = (((double)fc * 6.2832) * (double)fkc) / sr;
-      const double at1 = atan(w0 / w);
+      const double at1 = le_atan(w0 / w);
       double sn, cs;
       le_sincos(w0, &sn, &cs);
-      const double at2 = atan((sn * a) / fma(cs, a, 1.0));
+      const double at2 = le_atan((sn * a) / fma(cs, a, 1.0));
       s->tune = at1 / w0 + (2.5 + (at2 * -2.0) / w0);
       const int damp_par = p->damper_on, term_par = p->term_on;
       const float pk = p3 > in.key ? p3 : in.key;
@@ -2421,7 +2421,7 @@ static void amp_run(le_tension_amp* a, int32_t n, const float* x, float in8, flo
       ramp_tick(&a->lvl);
       float v = fmaxf(a->lvl.cur * G0, 0.0f);
       v = fmaf(0.0f * 0.0f, v, v);
-      const float kx = (float)exp((double)(0.0f * -0.0f));
+      const float kx = (float)le_exp((double)(0.0f * -0.0f));
       const float G = v * kx;
       const float pp = 0.5f;
       const float m = fmaf(0.0f, 0.0f, 0.0f * 0.0f) + fminf(fmaxf(0.0f * 0.0f, -1.0f), 1.0f);
@@ -3392,7 +3392,7 @@ static void send(le_tension* d, int32_t i, float v) {
     }
     case 20: p->glide_on = clampi(v, 1); break;
     case 21:
-      p->glide_t = (float)(exp((double)m * 0.08) * 0.001);
+      p->glide_t = (float)(le_exp((double)m * 0.08) * 0.001);
       glide_all(d);
       break;
     case 22: {

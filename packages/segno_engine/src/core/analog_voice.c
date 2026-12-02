@@ -297,8 +297,8 @@ static void blit_init(float* tab) {
       continue;
     }
     const double xd = (double)x, a = xd * 3.141592653589793;
-    const double w = fma(cos(xd * 0.23271056693257725), 0.5, 0.5);
-    tab[i] = (float)((w * sin(a)) / a);
+    const double w = fma(le_cos(xd * 0.23271056693257725), 0.5, 0.5);
+    tab[i] = (float)((w * le_sin(a)) / a);
   }
 }
 
@@ -1877,7 +1877,7 @@ static void amp_run(le_analog_amp* a, int32_t n, const float* x, const float* ke
       ramp_tick(&a->pn);
       float v = fmaxf(a->lvl.cur * G0, 0.0f);
       v = fmaf(lfo[j] * 1.0f, v, v);
-      const float kx = (float)exp((double)(key[j] * k));
+      const float kx = (float)le_exp((double)(key[j] * k));
       const float G = v * kx;
       float pp = in10 + a->pn.cur;
       pp = pp < 0.0f ? 0.0f : pp > 1.0f ? 1.0f : pp;
@@ -2454,7 +2454,7 @@ static void send(le_analog* d, int32_t i, float v) {
     case 19: p->vib_wheel = c_exp(curve(0.0002f, 0.1666667f), m), p->vib_wheel_m = m; break;
     case 20: p->glide_on = clampi(v, 1); break;
     case 21:
-      p->glide_t = (float)(exp((double)m * 0.08) * 0.001);
+      p->glide_t = (float)(le_exp((double)m * 0.08) * 0.001);
       glide_all(d);
       break;
     case 22: {

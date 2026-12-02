@@ -117,7 +117,7 @@ void le_meld_osc_tables(void) {
   if (g_tables_built) return;
   for (int i = 0; i <= MO_FOLD_DC_N; ++i) {
     const double k = 1.0 + 4.0 * (double)i / MO_FOLD_DC_N;
-    g_fold_dc[i] = (float)(sin(1.01 * MO_PI / 2.0) * mo_j0(MO_PI * k / 2.0));
+    g_fold_dc[i] = (float)(le_sin(1.01 * MO_PI / 2.0) * mo_j0(MO_PI * k / 2.0));
   }
   g_tables_built = 1;
 }

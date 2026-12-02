@@ -1231,8 +1231,8 @@ static float op_level(const le_operator* d, const le_operator_voice* v, int32_t 
 
 /* Tone's cutoff in Hz: 30 Hz to 22 kHz on a log scale. */
 static float tone_hz(float tone) {
-  const double lo = log10(30.0);
-  const double span = 1.0 / log10(22000.0 / 30.0);
+  const double lo = le_log10(30.0);
+  const double span = 1.0 / le_log10(22000.0 / 30.0);
   const double hz = le_exp10(lo + (double)tone / ((1.0 - 0.0) * span));
   const double c = hz <= 22000.0 ? hz : 22000.0;
   return (float)(30.0 <= hz ? c : 30.0);
@@ -2280,7 +2280,7 @@ static void prd_setup(le_op_prd* s, double fs, int slope) {
   const double ivt = 1.0 / (vt * vt_n);
   const double g_ra = 1.0 / fmax(r_in, r_min), g_rb = 1.0 / fmax(r_b, r_min);
   const double g_rc = 1.0 / fmax(r_c, r_min), g_rd = 1.0 / fmax(r_d, r_min);
-  s->sat_hi = vt * (sat_n * (log(0.1 / i_s + 1.0) * 0.225));
+  s->sat_hi = vt * (sat_n * (le_log(0.1 / i_s + 1.0) * 0.225));
   s->sat_lo = -s->sat_hi;
   s->kappa = ivt * 0.5;
   s->kappa_o = ivt * 0.25;
@@ -3071,8 +3071,8 @@ static void voice_gains(const le_operator* d, le_operator_voice* v, float* gl, f
   float q = v->mod[DST_PAN] + v->pan;
   q = q < -1.0f ? -1.0f : fminf(q, 1.0f);
   const double th = fma((double)q, 0.7853981633974483, 0.7853981633974483);
-  double l = cos(th) * 1.4142135623730951;
-  double r = cos(1.5707963267948966 - th) * 1.4142135623730951;
+  double l = le_cos(th) * 1.4142135623730951;
+  double r = le_cos(1.5707963267948966 - th) * 1.4142135623730951;
   l = fmax(l, 1e-05);
   r = fmax(r, 1e-05);
   const float vol = vf(d, LE_OPERATOR_VOLUME);

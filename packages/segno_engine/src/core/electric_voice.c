@@ -183,12 +183,12 @@ static float ev_loaded(int kind, float lo, float hi, int whole, float m, float c
 
 /* The key-scaling curve of the mallet's stiffness: (4^(m/64) - 1) / 3. */
 static float ev_stiff_amount(float m) {
-  return (float)fma(exp((double)m * 0x1.62e42feef3d1cp-6), 0x1.55555554c2bb5p-2, -0x1.55555554c2bb5p-2);
+  return (float)fma(le_exp((double)m * 0x1.62e42feef3d1cp-6), 0x1.55555554c2bb5p-2, -0x1.55555554c2bb5p-2);
 }
 /* The decay curves: 1024 e^(x k) halvings a second, k = -1/14 for the tone
  * bar and the tines (x their offset step), 1/14 for the noise (x minus
  * half its step). */
-static float ev_decay(float x, double k) { return (float)(exp((double)x * k) * 1024.0); }
+static float ev_decay(float x, double k) { return (float)(le_exp((double)x * k) * 1024.0); }
 
 /* A one-mode string's angular frequency over the rate: sqrt(T / rho) pi /
  * L, through the modal design's mass and stiffness. */
@@ -277,7 +277,7 @@ static void stage(le_electric* d, int load) {
   p->force_exp = 2.0f; /* the patch's force multiplier, never sent */
   p->log2_sr = (float)((double)le_logf(sr) * 0x1.71547652b82fep+0);
   /* the damper */
-  p->d_tone = (float)exp(fma((double)M(LE_ELECTRIC_DAMPER_TONE), 0x1.b4ca13b13b13cp-5, 0x1.62e43p+1)) * 0.25f;
+  p->d_tone = (float)le_exp(fma((double)M(LE_ELECTRIC_DAMPER_TONE), 0x1.b4ca13b13b13cp-5, 0x1.62e43p+1)) * 0.25f;
   p->d_amount = le_exp10f(fmaf(M(LE_ELECTRIC_DAMPER_AMOUNT), 0x1.cccccep-7f, -1.5f));
   STEPPED(d_balance, m_balance, LE_ELECTRIC_DAMPER_BALANCE, 0, 0.0f, 1.0f, ev_lin_i(0.0f, 1.0f, m_), 0.795276f);
   /* the fork; Live's Tine < Key sets the tines' balance, Tine Color their

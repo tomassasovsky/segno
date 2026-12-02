@@ -422,8 +422,8 @@ static void build_loudness(void) {
   const double ln = 40.0;
   for (int i = 0; i < 29; ++i) {
     const double a = 4.47e-3 * (le_exp10(0.025 * ln) - 1.15) +
-                     pow(0.4 * le_exp10((tf[i] + lu[i]) / 10.0 - 9.0), af[i]);
-    const double lp = 10.0 / af[i] * log10(a) - lu[i] + 94.0;
+                     le_pow(0.4 * le_exp10((tf[i] + lu[i]) / 10.0 - 9.0), af[i]);
+    const double lp = 10.0 / af[i] * le_log10(a) - lu[i] + 94.0;
     g_loudness[i] = (float)(round(lp * 100.0) / 100.0);
   }
 }

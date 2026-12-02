@@ -469,7 +469,7 @@ static float beam_root(int32_t k) {
   for (int32_t it = 0; it < 40; ++it) {
     double s, c;
     le_sincos(b, &s, &c);
-    b -= (c * cosh(b) - 1.0) / (c * sinh(b) - s * cosh(b));
+    b -= (c * le_cosh(b) - 1.0) / (c * le_sinh(b) - s * le_cosh(b));
   }
   return (float)(round(b * 1000.0) / 1000.0);
 }
@@ -481,7 +481,7 @@ static float marimba_root(int32_t k) {
   static const float ratio[5] = {1.0f, 3.96f, 10.67f, 19.17f, 27.0f};
   if (k >= 5) return (float)((double)fmaf((float)k, 0x1.6a0902p+0f, 0x1.0f86c2p+1f) * CL_PI_D);
   const double b = 4.73 * sqrt((double)ratio[k]);
-  const double scale = le_exp10(3.0 - floor(log10(b)));
+  const double scale = le_exp10(3.0 - floor(le_log10(b)));
   return (float)(round(b * scale) / scale);
 }
 
@@ -549,9 +549,9 @@ static void grid_2d(le_collision_table* t, int32_t count, float a, int plate) {
   for (int32_t k = 0; k < count; ++k) {
     t->ratio[k] = ratio[k];
     for (int32_t i = 0; i < g; ++i) {
-      const double sx = sin((double)i * CL_PI_D * (double)mi[k] * (1.0 / span));
+      const double sx = le_sin((double)i * CL_PI_D * (double)mi[k] * (1.0 / span));
       for (int32_t j = 0; j < g; ++j) {
-        const double sy = sin((double)j * CL_PI_D * (double)ni[k] * (1.0 / span));
+        const double sy = le_sin((double)j * CL_PI_D * (double)ni[k] * (1.0 / span));
         t->grid[k * g * g + i * g + j] = (float)(sy * sx);
       }
     }

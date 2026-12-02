@@ -43,9 +43,23 @@ float le_atan2f(float y, float x);
 float le_powf(float x, float y);
 
 /* ---- double ---- */
+double le_exp(double x);
 double le_exp10(double x); /* 10^x */
+double le_log(double x);
+double le_log2(double x);
+double le_log10(double x);
+double le_cbrt(double x);
+double le_sin(double x);
+double le_cos(double x);
 /* the sine and the cosine of x from one call */
 void le_sincos(double x, double* s, double* c);
+double le_tan(double x);
+double le_atan(double x);
+double le_acos(double x);
+double le_sinh(double x);
+double le_cosh(double x);
+double le_tanh(double x);
+double le_pow(double x, double y);
 
 #ifdef __cplusplus
 }
