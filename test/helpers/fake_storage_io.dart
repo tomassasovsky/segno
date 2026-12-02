@@ -6,7 +6,7 @@ import 'package:segno_engine/segno_engine.dart';
 /// that finalizes takes in a test: every file reads as the same stand-in
 /// digest and a directory, file or volume sync does nothing. The real calls
 /// are the engine's, tested there.
-class FakeStorageIo implements StorageIo {
+class FakeStorageIo with DartIoEntries implements StorageIo {
   /// The stand-in digest every read returns.
   static final String digest = '0' * 64;
 

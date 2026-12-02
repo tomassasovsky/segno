@@ -1,6 +1,7 @@
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
@@ -13,7 +14,6 @@ import 'package:segno/looper/cubit/tempo_cubit.dart';
 import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/looper/view/backing_click_dialog.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
-import 'package:segno_engine/segno_engine.dart' show ClickMode;
 
 import '../../helpers/helpers.dart';
 

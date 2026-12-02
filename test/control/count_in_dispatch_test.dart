@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:controller_repository/controller_repository.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:local_storage_client/testing.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:midi_device_repository/midi_device_repository.dart';
 import 'package:operation_guards/operation_guards.dart';
@@ -19,39 +20,34 @@ import 'package:segno/control/binding/external_expression.dart';
 import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
-import 'package:segno/pedal/console_ctrl_source.dart';
+import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show
-        AudioEngine,
-        EngineResult,
-        LooperMode,
-        NativeStorageIo,
-        PumpedNativeEngine,
-        RecordStartEditKind,
-        TrackSnapshot,
-        TrackState;
+    show AudioEngine, NativeStorageIo, PumpedNativeEngine, TrackSnapshot;
+import 'package:segno_engine/segno_engine.dart' as le;
+import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/fake_audio_engine.dart';
 import '../helpers/fake_click_volume_control.dart';
 import '../helpers/fake_decay_control.dart';
-import '../helpers/fake_key_value_store.dart';
+
 import '../helpers/fake_one_shot_control.dart';
 import '../helpers/fake_record_length_control.dart';
 import '../helpers/fake_record_timing_control.dart';
 import '../helpers/test_fade_settings.dart';
+import '../helpers/test_log.dart';
 
 const _countIn = CountInValueTarget();
 
 class _Engine extends FakeAudioEngine {
   bool refuse = false;
   @override
-  EngineResult setRecordStartSettings({
+  le.EngineResult setRecordStartSettings({
     required int countInBars,
     required bool soundStart,
-    required RecordStartEditKind editKind,
+    required le.RecordStartEditKind editKind,
   }) => refuse
-      ? EngineResult.notReady
+      ? le.EngineResult.notReady
       : super.setRecordStartSettings(
           countInBars: countInBars,
           soundStart: soundStart,
@@ -127,11 +123,16 @@ class _Rig {
         .encode();
     store.values['looper.mode'] = LooperMode.free.code;
     settings = SettingsRepository(store: store);
-    owner = TempoSettings(repository: looper, settings: settings);
+    owner = TempoSettings(
+      log: silentLog,
+      repository: looper,
+      settings: settings,
+    );
     unawaited(owner.load());
     pump();
     midi = _Midi(settings);
     mix = MixSettingsCoordinator(
+      log: silentLog,
       repository: looper,
       persistence: SettingsMixPersistence(settings),
       device: () => 'count-in rig',
@@ -139,6 +140,7 @@ class _Rig {
     pedal = PedalRepository(link, clock: () => clock.elapsed);
     controller = ControllerRepository(sources: [ConsoleCtrlSource(pedal)]);
     performance = PerformanceRepository(
+      bootId: () => '',
       storageIo: NativeStorageIo.new,
       guards: GuardRegistry(),
       engine: engine,
@@ -146,6 +148,8 @@ class _Rig {
     );
     final ownedFade = testFadeSettings();
     cubit = ControlCubit(
+      sessions: SessionControls(),
+      log: silentLog,
       looper: looper,
       pedal: pedal,
       settings: settings,
@@ -168,6 +172,7 @@ class _Rig {
         recordTiming: FakeRecordTimingControl(),
         fade: ownedFade,
       ),
+      tunerSettings: TunerSettings(settings: settings),
     );
     link.hello();
     unawaited(cubit.load());
@@ -302,9 +307,9 @@ class _Rig {
     pump();
   }
 
-  void capture(TrackState state) {
+  void capture(le.TrackState state) {
     fakeEngine.nextSnapshot = fakeEngine.nextSnapshot.copyWith(
-      looperMode: LooperMode.free,
+      looperMode: le.LooperMode.free,
       tracks: [
         TrackSnapshot(
           state: state,
@@ -458,12 +463,12 @@ void main() {
         if (edited) r.ordinary(4);
         r
           ..bind()
-          ..capture(TrackState.recording);
+          ..capture(le.TrackState.recording);
         final before = r.live;
         expect(before, (edited ? 4 : 1, false));
         press(r, high: true);
         expect(r.live, before);
-        r.capture(TrackState.empty);
+        r.capture(le.TrackState.empty);
         // No retry of the refused Held occurs on eligibility change.
         expect(r.live, before);
         press(r, high: false);
@@ -477,7 +482,7 @@ void main() {
     check('$name release during capture remains owed until eligible', (r) {
       r.bind();
       press(r, high: true);
-      r.capture(TrackState.overdubbing);
+      r.capture(le.TrackState.overdubbing);
       press(r, high: false);
       expect(r.live, (2, false));
       expect(r.fakeEngine.stopCalls, 0);
@@ -491,7 +496,7 @@ void main() {
       );
       r.pump();
       expect(failure, isA<ControlCleanupPending>());
-      r.capture(TrackState.empty);
+      r.capture(le.TrackState.empty);
       var done = false;
       unawaited(
         r.cubit

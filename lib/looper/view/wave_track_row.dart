@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
 import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';
-import 'package:segno/looper/bloc/looper_bloc.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/track_waveform_cubit.dart';
 import 'package:segno/looper/model/capture_count.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
@@ -18,8 +18,6 @@ import 'package:segno/looper/view/track_column.dart'
 import 'package:segno/notices/notices.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/visualizer/widgets/waveform_view.dart';
-
-import 'package:segno_engine/segno_engine.dart' show TrackState;
 
 /// One row of the Wave view: the track's number, crown and name with its
 /// bar/layer/FX facts at the leading edge, and the track's own recorded

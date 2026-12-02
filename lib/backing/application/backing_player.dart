@@ -4,8 +4,6 @@ import 'package:backing_repository/backing_repository.dart';
 import 'package:segno/backing/model/backing_mix.dart';
 import 'package:segno/backing/model/backing_state.dart';
 import 'package:segno/looper/application/backing_settings.dart';
-import 'package:segno_engine/segno_engine.dart'
-    show BackingEnd, BackingEndEvent;
 import 'package:session_repository/session_repository.dart';
 
 /// What `Use as backing` did.

@@ -1,5 +1,5 @@
+import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/looper/model/click_mode.dart';
-import 'package:segno_engine/segno_engine.dart' show ClickMode;
 
 /// An unavailable Hear click owner for unrelated control tests.
 /// Click behavior tests use the real owner instead.

@@ -123,14 +123,15 @@ MOUNTS_FILE="${SEGNO_MOUNTS_FILE:-/proc/mounts}"
 BOOT_MOUNT="${SEGNO_BOOT_MOUNT:-/boot}"
 # The install's exit status when /boot is read-only. The app maps it to its own
 # message, so keep it in step with kBootReadOnlyExitCode in
-# lib/update/appliance/appliance_env.dart.
+# packages/appliance_client/lib/src/appliance_env.dart.
 EXIT_BOOT_READ_ONLY=3
 # A USB bundle refused before anything was written; the JSON line on stdout
 # says why. Keep in step with kInstallFileRefusedExitCode in
-# lib/update/appliance/appliance_env.dart.
+# packages/appliance_client/lib/src/appliance_env.dart.
 EXIT_REFUSED=4
 # `reboot` or `poweroff` refused because RAUC is installing. Keep in step with
-# kUpdateInstallingExitCode in lib/update/appliance/appliance_env.dart.
+# kUpdateInstallingExitCode in
+# packages/appliance_client/lib/src/appliance_env.dart.
 EXIT_INSTALLING=5
 # Where the app copies a bundle from a USB drive before `install-file`.
 STAGING_DIR="${SEGNO_UPDATE_STAGING_DIR:-/data/segno/update-staging}"

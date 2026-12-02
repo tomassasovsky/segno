@@ -200,7 +200,7 @@ class LibraryAudioPreview extends Equatable {
   /// Frames played.
   final int position;
 
-  /// Whether only the first [kAuditionMaxSeconds] play.
+  /// Whether only the first two minutes play.
   final bool truncated;
 
   /// Whether the file is still decoding; pressing again withdraws it.

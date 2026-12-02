@@ -3,17 +3,24 @@
 Repository for software updates. `UpdateRepository` decides whether a
 published update is newer than what is running or already staged, and passes
 everything else to a `PlatformUpdateBackend`. The app's `UpdateCubit` drives
-it. The app supplies the backend: `AppliancePlatformBackend` (in
-`lib/update/appliance/`) on the Raspberry Pi appliance, and
-`UnsupportedPlatformBackend` from this package everywhere else.
+it. `createPlatformUpdateBackend` picks the backend: the
+`AppliancePlatformBackend` on the Raspberry Pi appliance, over the
+`ApplianceEnv` data client from `appliance_client`, and the inert
+`UnsupportedPlatformBackend` everywhere else.
 
 ## Usage
 
 ```dart
+import 'package:spawn_process/spawn_process.dart';
+import 'package:update_repository/system.dart';
 import 'package:update_repository/update_repository.dart';
 
-// createPlatformUpdateBackend() is the app's factory (lib/update/).
-final updates = UpdateRepository(backend: createPlatformUpdateBackend());
+// The composition root builds the client with posix_spawn runners
+// (lib/app/run_segno.dart passes its startHelper).
+final env = SystemApplianceEnv(run: runProcess, start: startHelper);
+final updates = UpdateRepository(
+  backend: createPlatformUpdateBackend(env: env),
+);
 
 if (updates.isSupported) {
   final recovery = await updates.recover(); // once, at startup
@@ -40,6 +47,18 @@ if (updates.isSupported) {
 - On the appliance, the backend stages the signed RAUC bundle to the inactive
   slot through the `segno-update-ctl` helper. The reboot that applies it
   belongs to the app's power flow.
+- `package:update_repository/system.dart` is for the composition root: it
+  exports `SystemApplianceEnv`, `createPlatformUpdateBackend` and the
+  helper's path, which the composition root checks. The helper's
+  refusals (`BootPartitionReadOnlyException`, `UpdatePackageRefused`,
+  `UpdateInstallingException`) come from `appliance_client` and are
+  re-exported by the main library.
+- `discardPackage` deletes a USB package copy the helper will not see (a
+  copy that finished just as the user cancelled).
+- `powerOff` and `reboot` halt and restart the console through the
+  backend; the app's power flow calls them after the save. A console that
+  offers no updates still has them: `createPlatformUpdateBackend` gives the
+  inert backend the env's helper calls.
 
 ## Testing
 

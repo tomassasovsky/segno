@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
 import 'package:operation_guards/operation_guards.dart';
+import 'package:readout_repository/readout_repository.dart';
 import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 
 /// Where a touch calibration is (pen 30).
@@ -107,12 +108,20 @@ class TouchCalibrationState extends Equatable {
 /// install may still start during a calibration (the guard table lets a
 /// restart cancel one): what was only tried is gone after the reboot. One
 /// that the guard table refuses starts nothing and says what is running.
+///
+/// The Track display's targets are drawn on the Track display itself,
+/// through [_readout], because only a tap on that panel can measure it; its
+/// taps come back the same way. [_readout] is given only when the Track
+/// display is the panel being calibrated.
 class TouchCalibrationCubit({
   required final TouchCalibrationRepository _calibration,
   required final GuardRegistry _guards,
   required final TouchScreen _screen,
   required List<TouchPoint> captureTargets,
   required List<TouchPoint> testTargets,
+
+  /// The Track display, when it is the panel being calibrated.
+  final ReadoutRepository? _readout,
 
   /// How long the player has to keep a new calibration.
   final Duration _testDuration = const Duration(seconds: 30),
@@ -124,7 +133,11 @@ class TouchCalibrationCubit({
   this
     : assert(captureTargets.length >= 3, 'a fit needs three points'),
       assert(testTargets.isNotEmpty, 'the test needs a target'),
-      super(const TouchCalibrationState());
+      super(const TouchCalibrationState()) {
+    _readoutTaps = _readout?.calibrationTaps.listen(tap);
+  }
+
+  StreamSubscription<TouchPoint>? _readoutTaps;
 
   final List<TouchPoint> _captureTargets = captureTargets;
   final List<TouchPoint> _testTargets = testTargets;
@@ -385,9 +398,26 @@ class TouchCalibrationCubit({
     });
   }
 
+  /// Shows [target] on the Track display, with [label] saying which step it
+  /// is; `null` clears it. A Track display that cannot be reached went away:
+  /// nothing can be measured, so the calibration ends.
+  void mirror(TouchPoint? target, {required String label}) {
+    final readout = _readout;
+    if (readout == null) return;
+    unawaited(
+      readout.showCalibrationTarget(target, label: label).then((shown) {
+        if (!shown && !isClosed) cancel();
+      }),
+    );
+  }
+
   @override
   Future<void> close() async {
     _closing = true;
+    // The Track display stops answering taps and drops its target as the
+    // page leaves.
+    unawaited(_readoutTaps?.cancel());
+    unawaited(_readout?.showCalibrationTarget(null));
     _countdown?.cancel();
     // A revert or an apply already running finishes first: a Cancel's revert
     // has cleared [_applied] before it lands, and puts it back if it fails.

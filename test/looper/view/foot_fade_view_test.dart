@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/app/segno_navigator.dart';
+import 'package:segno/appliance/appliance_host.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_fade.dart';
 import 'package:segno/control/view/pedal_setup/pedal_hardware_face.dart';
@@ -15,10 +16,10 @@ import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/view/foot_fade_view.dart';
 import 'package:segno/settings/settings.dart';
 import 'package:segno/theme/theme.dart';
-import 'package:segno_engine/segno_engine.dart' show FadeImage, TrackState;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/test_log.dart';
 
 class _Control extends MockCubit<ControlState> implements ControlCubit;
 
@@ -86,6 +87,7 @@ void main() {
           FadeDurations(overrides: const {1: 8000}),
         );
         settings = FadeSettings(
+          log: silentLog,
           repository: LooperRepository(
             engine: FakeAudioEngine(),
             ticker: const Stream.empty(),
@@ -115,6 +117,9 @@ void main() {
         child: MultiBlocProvider(
           providers: [
             BlocProvider<ControlCubit>.value(value: control),
+            BlocProvider<FadeDurationsCubit>(
+              create: (_) => FadeDurationsCubit(settings: settings),
+            ),
             BlocProvider<LooperBloc>.value(value: looper),
             BlocProvider<TracksCubit>.value(value: tracks),
           ],
@@ -151,8 +156,15 @@ void main() {
         child: MultiBlocProvider(
           providers: [
             BlocProvider<ControlCubit>.value(value: control),
+            BlocProvider<FadeDurationsCubit>(
+              create: (_) => FadeDurationsCubit(settings: settings),
+            ),
             BlocProvider<LooperBloc>.value(value: looper),
             BlocProvider<TracksCubit>.value(value: tracks),
+            // Not the console: Settings shows no Power.
+            RepositoryProvider.value(
+              value: const ApplianceHost(isConsole: false),
+            ),
           ],
           child: MaterialApp(
             navigatorKey: segnoNavigatorKey,

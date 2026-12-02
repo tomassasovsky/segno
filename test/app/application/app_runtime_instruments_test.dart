@@ -15,6 +15,7 @@ import 'package:segno_engine/segno_engine.dart'
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
+import 'package:update_repository/update_repository.dart';
 import 'package:usb_storage_client/usb_storage_client.dart';
 
 import '../../helpers/helpers.dart';
@@ -46,11 +47,14 @@ void main() {
         : null;
     final guards = GuardRegistry();
     final performance = PerformanceRepository(
+      bootId: () => '',
       storageIo: NativeStorageIo.new,
       guards: guards,
       engine: FakeAudioEngine(),
       exportsRoot: () async => '.',
     );
+    final sessions = _Sessions();
+    when(() => sessions.controls).thenReturn(SessionControls());
     final runtime = AppRuntime(
       guards: guards,
       repository: looper,
@@ -60,7 +64,7 @@ void main() {
       midiDevices: midi,
       pedal: pedal,
       performance: performance,
-      sessions: _Sessions(),
+      sessions: sessions,
       storage: StorageRepository(
         guards: guards,
         client: const UnsupportedUsbStorageClient(),
@@ -69,10 +73,12 @@ void main() {
         storageIo: const NativeStorageIo(),
       ),
       backing: testBackingRepository(),
-      powerOff: () async {},
-      reboot: () async {},
-      updateInstalling: () async => false,
-      storageSettled: () async {},
+      updates: UpdateRepository(
+        backend: UnsupportedPlatformBackend(
+          powerOff: () async {},
+          reboot: () async {},
+        ),
+      ),
       instruments: repository,
     );
     return (

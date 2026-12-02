@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:backing_repository/backing_repository.dart';
+import 'package:local_storage_client/testing.dart';
 import 'package:looper_repository/looper_repository.dart' show LooperRepository;
 import 'package:segno/backing/application/backing_player.dart';
 import 'package:segno/looper/application/backing_settings.dart';
@@ -9,7 +10,7 @@ import 'package:segno_engine/segno_engine.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import 'fake_audio_engine.dart';
-import 'fake_key_value_store.dart';
+import 'test_log.dart';
 
 /// A test digest: 64 hex digits from eight 32-bit FNV-1a runs. Not SHA-256,
 /// but equal bytes give equal digests, which is all the store relies on.
@@ -106,6 +107,7 @@ class BackingFixture {
     );
     settingsStore = FakeKeyValueStore();
     settings = BackingSettings(
+      log: silentLog,
       repository: looper,
       settings: SettingsRepository(store: settingsStore),
       backing: repository,

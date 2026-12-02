@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/looper/model/audio_tempo.dart';
-import 'package:segno_engine/segno_engine.dart' show PitchMode;
 
 void main() {
   group('InheritSnapshot (#1179)', () {

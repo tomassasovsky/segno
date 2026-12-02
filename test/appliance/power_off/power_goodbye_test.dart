@@ -1,11 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:readout_repository/readout_repository.dart';
 import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
 import 'package:segno/appliance/power_off/power_gate.dart';
 import 'package:segno/appliance/power_off/power_goodbye.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/theme/theme.dart';
-import 'package:segno/visualizer/performance_readout.dart';
 
 import '../../helpers/helpers.dart';
 
@@ -263,7 +263,7 @@ void main() {
         tester,
         const PerformanceReadout(
           goodbye: ReadoutGoodbye.saving,
-          savingStep: PowerStep.writeSession,
+          savingStep: ReadoutSavingStep.writeSession,
           savingProgress: 0.5,
         ),
       );
@@ -273,6 +273,23 @@ void main() {
         find.byKey(const Key('power_progress')),
       );
       expect(bar.value, 0.5);
+    });
+
+    testWidgets('every save step on the wire shows the step of its name', (
+      tester,
+    ) async {
+      for (final step in ReadoutSavingStep.values) {
+        await pumpFace(
+          tester,
+          PerformanceReadout(goodbye: ReadoutGoodbye.saving, savingStep: step),
+        );
+        final l10n = tester
+            .element(find.byKey(const Key('readout_goodbye_saving')))
+            .l10n;
+        final named = PowerStep.values.where((p) => p.name == step.name);
+        expect(named, hasLength(1), reason: step.name);
+        expect(find.text(powerStepLabel(l10n, named.single)), findsOneWidget);
+      }
     });
 
     testWidgets('Safe to switch off: the check ring, no logo', (tester) async {

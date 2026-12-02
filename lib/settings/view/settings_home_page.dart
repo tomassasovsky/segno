@@ -1,14 +1,15 @@
 import 'dart:async';
 
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/appliance/appliance_host.dart';
 import 'package:segno/appliance/power_off/power_host.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_frame.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/settings/settings_destination.dart';
 import 'package:segno/theme/theme.dart';
-import 'package:segno/update/appliance/appliance_env.dart';
 
 /// Settings: the ten places it leads, each a tile with its Segno menu
 /// picture, drawn as pen `05 Loop setup / 01 Settings` (`v7Ekz`) draws them.
@@ -23,7 +24,8 @@ class SettingsHomePage extends StatelessWidget {
   /// actually halt anything.
   const new({this.powerAvailable, super.key});
 
-  /// Whether Power is shown; null asks the platform.
+  /// Whether Power is shown; null reads the [ApplianceHost] the app
+  /// provides.
   final bool? powerAvailable;
 
   /// The tiles in a row; the ten destinations take two rows.
@@ -36,44 +38,42 @@ class SettingsHomePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final power = powerAvailable ?? isAppliance();
+    final power = powerAvailable ?? context.read<ApplianceHost>().isConsole;
     // The row of five fills the content width (#1590), an xl gap apart.
     final gap = context.spacing.xl;
     final tileWidth =
         (LoopSettingsFrame.contentWidthOf(context) - (columns - 1) * gap) /
         columns;
-    return PowerInputsProvider(
-      child: Scaffold(
-        body: LoopSettingsFrame(
-          crumb: l10n.loopSettingsCrumb,
-          title: l10n.stageSettings,
-          onBack: () => Navigator.maybePop(context),
-          onStage: () => Navigator.popUntil(context, (route) => route.isFirst),
-          actions: power
-              ? Builder(
-                  builder: (context) => LoopOutlinedButton(
-                    key: const Key('settings_power'),
-                    width: 64,
-                    borderColor: context.surface.menuPowerLine,
-                    icon: LucideIcons.power,
-                    semanticLabel: l10n.settingsPower,
-                    onTap: () => requestPower(context),
-                  ),
-                )
-              : null,
-          children: [
-            for (final destination in SettingsDestination.values)
-              Positioned(
-                left: (destination.index % columns) * (tileWidth + gap),
-                top: rows[destination.index ~/ columns],
-                width: tileWidth,
-                child: SettingsTile(
-                  destination: destination,
-                  autofocus: destination.index == 0,
+    return Scaffold(
+      body: LoopSettingsFrame(
+        crumb: l10n.loopSettingsCrumb,
+        title: l10n.stageSettings,
+        onBack: () => Navigator.maybePop(context),
+        onStage: () => Navigator.popUntil(context, (route) => route.isFirst),
+        actions: power
+            ? Builder(
+                builder: (context) => LoopOutlinedButton(
+                  key: const Key('settings_power'),
+                  width: 64,
+                  borderColor: context.surface.menuPowerLine,
+                  icon: LucideIcons.power,
+                  semanticLabel: l10n.settingsPower,
+                  onTap: () => requestPower(context),
                 ),
+              )
+            : null,
+        children: [
+          for (final destination in SettingsDestination.values)
+            Positioned(
+              left: (destination.index % columns) * (tileWidth + gap),
+              top: rows[destination.index ~/ columns],
+              width: tileWidth,
+              child: SettingsTile(
+                destination: destination,
+                autofocus: destination.index == 0,
               ),
-          ],
-        ),
+            ),
+        ],
       ),
     );
   }

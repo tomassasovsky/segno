@@ -1,9 +1,9 @@
 import 'package:flutter/services.dart';
-import 'package:fx_catalogue/fx_catalogue.dart';
+import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
 
 /// Reads the factory catalogue through a Flutter [AssetBundle].
 ///
-/// `fx_catalogue` stays plain Dart. This is the bundle the app reads: the
+/// The catalogue stays plain Dart. This is the bundle the app reads: the
 /// asset manifest's keys, then each file's text.
 class AssetBundleFxCatalogueSource implements FxCatalogueSource {
   /// Creates a source that reads [bundle].

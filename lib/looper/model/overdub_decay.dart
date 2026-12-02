@@ -1,5 +1,5 @@
 import 'package:equatable/equatable.dart';
-import 'package:segno_engine/segno_engine.dart' show EngineResult;
+import 'package:looper_repository/looper_repository.dart';
 
 /// The shared default or one fixed track's overdub decay.
 final class DecayAddress extends Equatable {

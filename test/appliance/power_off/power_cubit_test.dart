@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:bloc_test/bloc_test.dart';
 import 'package:clock/clock.dart';
@@ -8,8 +7,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
 import 'package:segno/appliance/power_off/power_gate.dart';
-import 'package:segno/logging/app_log.dart';
+import 'package:segno/logging/log_sink.dart';
 import 'package:update_repository/update_repository.dart';
+
+import '../../helpers/helpers.dart';
+import '../../helpers/test_log.dart';
 
 void main() {
   const named = PowerSnapshot(currentSessionName: 'set');
@@ -38,19 +40,26 @@ void main() {
     PowerCubit build({
       FutureOr<void> Function({required bool retry})? flush,
       Future<void> Function()? storageSettled,
+      PowerStorage? storage,
       Future<void> Function()? powerOff,
       Future<void> Function()? reboot,
       Future<bool> Function()? updateInstalling,
       Duration markHold = Duration.zero,
+      LogSink logSink = silentLog,
     }) {
       return PowerCubit(
+        log: logSink,
         stopTransport: () => log.add('stop'),
         flush: flush ?? ({required retry}) => log.add('flush'),
-        storageSettled:
-            storageSettled ??
-            () async {
-              log.add('storage');
-            },
+        storage:
+            storage ??
+            PowerStorage(
+              settled:
+                  storageSettled ??
+                  () async {
+                    log.add('storage');
+                  },
+            ),
         guards: guards,
         pedalGoodbye: () => log.add('pedal'),
         powerOff:
@@ -104,6 +113,31 @@ void main() {
         expect: () => const [
           PowerState(phase: PowerPhase.refuse, refusal: PowerRefusal.transfer),
         ],
+      );
+
+      test(
+        'refuses while a storage lease is held, read at each press',
+        () async {
+          final storage = PowerStorage(transfer: true);
+          final cubit = build(storage: storage)..press(named);
+          expect(
+            cubit.state,
+            const PowerState(
+              phase: PowerPhase.refuse,
+              refusal: PowerRefusal.transfer,
+            ),
+          );
+          cubit.dismiss();
+          storage.transfer = false;
+          cubit.press(named);
+          expect(cubit.state.phase, PowerPhase.options);
+          // A lease taken while Power options are up refuses the commit.
+          storage.transfer = true;
+          cubit.shutDown(named, save: save);
+          expect(cubit.state.refusal, PowerRefusal.transfer);
+          expect(log, isEmpty);
+          await cubit.close();
+        },
       );
 
       blocTest<PowerCubit, PowerState>(
@@ -490,20 +524,16 @@ void main() {
       });
 
       test('logs how long the save took', () async {
-        final dir = await Directory.systemTemp.createTemp('segno-power-log-');
-        AppLog.close();
-        await AppLog.init(directory: dir);
-        addTearDown(() async {
-          AppLog.close();
-          await dir.delete(recursive: true);
-        });
-        final cubit = build()
+        final recorded = RecordingLog();
+        final cubit = build(logSink: recorded.sink)
           ..press(named)
           ..shutDown(named, save: save);
         await pumpEventQueue();
         expect(cubit.state.phase, PowerPhase.goodbye);
-        final text = File('${dir.path}/${AppLog.fileName}').readAsStringSync();
-        expect(text, matches(RegExp(r' I power: saved in \d+ ms')));
+        expect(
+          recorded.lines,
+          contains(matches(RegExp(r'^I power: saved in \d+ ms$'))),
+        );
         await cubit.close();
       });
     });

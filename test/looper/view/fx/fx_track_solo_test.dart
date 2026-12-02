@@ -3,11 +3,9 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:segno/looper/bloc/looper_bloc.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/view/fx/fx_editor_parts.dart';
-
-import 'package:segno_engine/segno_engine.dart' show TrackState;
 
 import '../../../helpers/helpers.dart';
 

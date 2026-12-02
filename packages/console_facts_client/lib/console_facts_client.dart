@@ -1,5 +1,6 @@
 /// Data client for the facts only the Segno appliance image knows about
 /// itself: what its disk holds, what the box is, and where it can export to.
+/// The kernel's boot id and CPU load files are `kernel_facts_client`'s.
 library;
 
 export 'src/console_facts_client.dart' show ConsoleFactsClient;

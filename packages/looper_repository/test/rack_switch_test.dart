@@ -1,8 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:looper_repository/src/models/track_effect.dart';
 import 'package:segno_engine/segno_engine.dart' as engine;
-
-import 'package:segno_engine/segno_engine.dart' show EngineResult;
 
 import 'helpers/fake_audio_engine.dart';
 
@@ -31,12 +30,12 @@ class _RefusingEngine extends FakeAudioEngine {
   int? refuseIndex;
 
   @override
-  EngineResult setTrackFxEnabled({
+  engine.EngineResult setTrackFxEnabled({
     required int channel,
     required int index,
     required bool enabled,
   }) => index == refuseIndex
-      ? EngineResult.invalid
+      ? engine.EngineResult.invalid
       : super.setTrackFxEnabled(
           channel: channel,
           index: index,
@@ -194,6 +193,19 @@ void main() {
       false,
       true,
     ]);
+  });
+
+  test("the arm snapshot's effect entries are the engine's wire maps", () {
+    final chain = [
+      _module('a1', _reverb.copyWith(bypassed: true)),
+      _module('b1', _chords),
+    ];
+
+    expect(
+      [for (final entry in trackEffectsSnapshot(chain)) entry.toJson()],
+      [for (final fx in trackEffectsToEngine(chain)) fx.toJson()],
+    );
+    expect(trackEffectsSnapshot(chain).first.toJson()['enabled'], isFalse);
   });
 
   test('the fingerprint folds what the engine holds, not the own bit', () {

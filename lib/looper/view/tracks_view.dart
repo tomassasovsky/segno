@@ -3,15 +3,13 @@ import 'dart:async';
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_fx.dart';
 import 'package:segno/l10n/l10n.dart';
-import 'package:segno/looper/bloc/looper_bloc.dart';
-import 'package:segno/looper/cubit/looper_reads_cubit.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/foot_custom_view.dart';
@@ -35,8 +33,6 @@ import 'package:segno/performance/performance.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/tuner/view/foot_tuner_view.dart';
-
-import 'package:segno_engine/segno_engine.dart' show GridDivision;
 
 /// The main display's Tracks view (the accepted stage): the top bar, then
 /// the active bank's four tracks — tall level columns between the shared dBFS
@@ -71,8 +67,8 @@ class _TracksViewState extends State<TracksView> {
         id: AppNoticeId.undoClearAll,
         title: (l10n) => l10n.undoClearAllToast,
         action: NoticeAction(
-          key: const Key(AppNoticeId.undoClearAllAction),
-          icon: LucideIcons.undo2,
+          id: AppNoticeId.undoClearAllAction,
+          icon: NoticeIcon.undo,
           label: (l10n) => l10n.undoClearAllAction,
           onPressed: () {
             // The message is in every screen's top bar, so Undo works with
@@ -97,14 +93,7 @@ class _TracksViewState extends State<TracksView> {
 
   @override
   Widget build(BuildContext context) {
-    return BlocProvider(
-      create: (context) =>
-          LooperReadsCubit(repository: context.read<LooperRepository>()),
-      child: _TracksBody(
-        onRefused: _refused,
-        onUndoClearAll: _showUndoClearAll,
-      ),
-    );
+    return _TracksBody(onRefused: _refused, onUndoClearAll: _showUndoClearAll);
   }
 }
 

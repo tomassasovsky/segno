@@ -1,12 +1,12 @@
 import 'dart:async';
 
 import 'package:bloc/bloc.dart';
+import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/looper/application/playback_settings.dart';
 import 'package:segno/looper/model/audio_tempo.dart';
 import 'package:segno/looper/model/one_shot.dart';
 import 'package:segno/looper/model/overdub_decay.dart';
 import 'package:segno/looper/model/playback_options.dart';
-import 'package:segno_engine/segno_engine.dart' show PitchMode;
 
 /// Presents application-owned playback preferences and forwards UI choices.
 class PlaybackOptionsCubit({required PlaybackSettings settings})

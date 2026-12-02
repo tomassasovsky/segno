@@ -13,16 +13,14 @@ import 'package:pedal_repository/pedal_repository.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/l10n/gen/app_localizations.dart';
 import 'package:segno/library/view/library_page.dart';
-import 'package:segno/looper/bloc/looper_bloc.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/session/session.dart';
-import 'package:segno_engine/segno_engine.dart'
-    show AuditionStart, AuditionState, EngineResult, TrackState;
 import 'package:session_repository/session_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
+import 'package:storage_repository/testing.dart';
 
 import '../../helpers/helpers.dart';
-import '../helpers/fake_drive.dart';
 
 class _MockSessionCubit extends MockCubit<SessionState> implements SessionCubit;
 
@@ -88,7 +86,7 @@ void main() {
   setUp(() {
     temp = Directory.systemTemp.createTempSync('segno_audio_tab');
     Directory('${temp.path}/usb').createSync();
-    drive = FakeDrive('${temp.path}/usb');
+    drive = FakeDrive('${temp.path}/usb', storageIo: FakeStorageIo());
     recovered = take('Night set', parts: 3, recovered: true);
     single = take('Evening loop');
     session = _MockSessionCubit();
@@ -115,6 +113,15 @@ void main() {
     when(() => sessions.stopAudition()).thenReturn(EngineResult.ok);
     when(() => sessions.auditionState())
         .thenReturn(const AuditionState(frames: 480000, position: 96000));
+    // A mixdown export's scratch directory stays real, so the export stub
+    // below has somewhere to write.
+    when(() => sessions.createExportScratch())
+        .thenAnswer((_) => temp.createTempSync('scratch').path);
+    when(() => sessions.deleteExportScratch(any())).thenAnswer(
+      (call) =>
+          Directory(call.positionalArguments.single as String)
+              .deleteSync(recursive: true),
+    );
     performance = _MockPerformance();
     when(() => performance.rendering).thenReturn(false);
     when(() => performance.listCaptures())
@@ -444,7 +451,7 @@ void main() {
   });
 
   testWidgets('a full drive is reported on the card (20/11)', (tester) async {
-    drive.spaceAnswer = const VolumeSpace(totalBytes: 10, freeBytes: 0);
+    drive.spaceAnswer = const (totalBytes: 10, freeBytes: 0);
     await openAudio(tester);
     await openPerformances(tester);
     await tester.tap(row(single.path));
@@ -461,7 +468,11 @@ void main() {
   testWidgets('a file a FAT32 drive cannot hold is reported on the card, '
       'with nothing written (#1794)', (tester) async {
     await drive.close();
-    drive = FakeDrive('${temp.path}/usb', fsType: 'vfat');
+    drive = FakeDrive(
+      '${temp.path}/usb',
+      storageIo: FakeStorageIo(),
+      fsType: 'vfat',
+    );
     // Sparse: 4 GiB long, nothing written.
     File('${single.path}/master-001.wav').openSync(mode: FileMode.write)
       ..truncateSync(1 << 32)

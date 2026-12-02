@@ -3,15 +3,14 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart' hide LatencyState;
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:segno_engine/segno_engine.dart'
     show
-        EngineResult,
         EngineSnapshot,
         FxOwner,
         LatencyState,
         MockPluginSlotHandle,
-        TrackSnapshot,
-        TrackState;
+        TrackSnapshot;
 
 import 'helpers/fake_audio_engine.dart';
 
@@ -28,7 +27,7 @@ const _playingTrack = EngineSnapshot(
   measuredLatencyMs: -1,
   tracks: [
     TrackSnapshot(
-      state: TrackState.playing,
+      state: le.TrackState.playing,
       volume: 1,
       muted: false,
       lengthFrames: 128,
@@ -69,7 +68,7 @@ void main() {
       );
       final before = repo.laneEffects(0, 0);
       final audible = engine.recipes[(FxOwner.lane, 0, 0)];
-      engine.nextRecipeResult = EngineResult.notReady;
+      engine.nextRecipeResult = le.EngineResult.notReady;
 
       expect(
         repo.setLaneEffects(
@@ -508,7 +507,7 @@ void main() {
     final before = repo.laneEffects(0, 0);
     var notices = 0;
     repo.onLaneChainChanged = (_, _) => notices++;
-    engine.nextClearUndoableResult = EngineResult.notReady;
+    engine.nextClearUndoableResult = le.EngineResult.notReady;
     expect(repo.clear(), EngineResult.notReady);
     expect(repo.laneEffects(0, 0), before);
     expect(repo.laneChainEnabled(0, 0), isFalse);
@@ -541,7 +540,7 @@ void main() {
       );
       var changed = 0;
       repo.onLaneChainChanged = (_, _) => changed++;
-      engine.recordResult = EngineResult.invalid;
+      engine.recordResult = le.EngineResult.invalid;
       expect(repo.record(), EngineResult.invalid);
       expect(
         engine.lastRecordImage!.laneFx[0]!.slots.single.type.name,
@@ -552,7 +551,7 @@ void main() {
       expect(engine.recipes.containsKey((FxOwner.lane, 0, 0)), isFalse);
 
       engine
-        ..recordResult = EngineResult.ok
+        ..recordResult = le.EngineResult.ok
         ..publishRecordImages = false
         ..commandsAreSettled = false;
       expect(repo.record(), EngineResult.ok);

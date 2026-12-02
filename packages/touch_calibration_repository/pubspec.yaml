@@ -10,6 +10,7 @@ environment:
   sdk: ^3.14.0
 
 dependencies:
+  # Re-exported from lib/system.dart for the composition root's runner.
   touch_calibration_client:
     path: ../touch_calibration_client
 

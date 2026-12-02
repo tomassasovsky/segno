@@ -2,9 +2,10 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:looper_repository/src/engine_contract.dart';
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:segno_engine/segno_engine.dart'
     show
-        EngineResult,
         RenderJobState,
         RenderJobStatus,
         RenderMethod,
@@ -38,7 +39,7 @@ void main() {
 
     test('measures through a memory request and reads the plan in bars', () {
       engine.measureRenderAnswer = (
-        result: EngineResult.ok,
+        result: le.EngineResult.ok,
         plan: const RenderPlan(
           frames: 144000,
           method: RenderMethod.chosenLength,
@@ -87,7 +88,7 @@ void main() {
 
     test('passes refusals through without a plan', () {
       engine.measureRenderAnswer = (
-        result: EngineResult.noCommonCycle,
+        result: le.EngineResult.noCommonCycle,
         plan: null,
       );
       final measured = repository.measureRender(render);
@@ -128,7 +129,7 @@ void main() {
     test('a memory render keeps its result until released', () async {
       engine
         ..renderSamples = Float32List.fromList([1, 2, 3, 4])
-        ..beginRenderAnswer = (result: EngineResult.ok, job: 7);
+        ..beginRenderAnswer = (result: le.EngineResult.ok, job: 7);
       final job = repository.renderToMemory(render, maxFrames: 1440000).job!;
       expect(await job.outcome, const RenderOutcome(result: EngineResult.ok));
       expect(engine.renderRequests.single.maxFrames, 1440000);
@@ -143,7 +144,7 @@ void main() {
         RenderJobStatus(
           state: RenderJobState.failed,
           permille: 120,
-          failure: EngineResult.tracksChanged,
+          failure: le.EngineResult.tracksChanged,
         ),
       ];
       final job = repository.renderToFile(render, '/tmp/a.wav').job!;
@@ -179,7 +180,7 @@ void main() {
     test('reads bars as four beats without a time signature', () {
       engine.nextSnapshot = engine.nextSnapshot.copyWith(tsNum: 0);
       engine.measureRenderAnswer = (
-        result: EngineResult.ok,
+        result: le.EngineResult.ok,
         plan: const RenderPlan(
           frames: 192000,
           method: RenderMethod.chosenLength,
@@ -194,7 +195,7 @@ void main() {
 
     test('names Once tracks a chosen length cuts', () {
       engine.measureRenderAnswer = (
-        result: EngineResult.ok,
+        result: le.EngineResult.ok,
         plan: const RenderPlan(
           frames: 38400,
           method: RenderMethod.chosenLength,
@@ -264,7 +265,10 @@ void main() {
     });
 
     test('begin refusals return no job', () {
-      engine.beginRenderAnswer = (result: EngineResult.alreadyRunning, job: 0);
+      engine.beginRenderAnswer = (
+        result: le.EngineResult.alreadyRunning,
+        job: 0,
+      );
       final begun = repository.renderToMemory(render, maxFrames: 10);
       expect(begun.result, EngineResult.alreadyRunning);
       expect(begun.job, isNull);
@@ -388,16 +392,12 @@ void main() {
     });
 
     test('SelectedRenderPlan reads a zero sample rate as zero seconds', () {
-      final plan = SelectedRenderPlan.fromEngine(
-        const RenderPlan(
-          frames: 480,
-          method: RenderMethod.commonCycle,
-          beatsMilli: 0,
-          tempoSet: false,
-        ),
-        sampleRate: 0,
-        beatsPerBar: 4,
-      );
+      final plan = const RenderPlan(
+        frames: 480,
+        method: RenderMethod.commonCycle,
+        beatsMilli: 0,
+        tempoSet: false,
+      ).toRepo(sampleRate: 0, beatsPerBar: 4);
       expect(plan.seconds, 0);
       expect(plan.tempoSet, isFalse);
     });

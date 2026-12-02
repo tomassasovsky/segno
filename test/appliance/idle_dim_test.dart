@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:backing_repository/backing_repository.dart';
 import 'package:bloc_test/bloc_test.dart';
+import 'package:brightness_repository/brightness_repository.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,10 +16,8 @@ import 'package:segno/appliance/cubit/idle_dim_cubit.dart';
 import 'package:segno/appliance/idle_dim_host.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/backing/model/backing_state.dart';
-import 'package:segno/looper/bloc/looper_bloc.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/performance/performance.dart';
-import 'package:segno_engine/segno_engine.dart'
-    show BackingTransport, TrackState;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
@@ -241,7 +240,11 @@ void main() {
 
     Future<void> pump(WidgetTester tester) async {
       idle = IdleDimCubit(settings: settings);
-      brightness = DisplayBrightnessCubit(settings: settings);
+      brightness = DisplayBrightnessCubit(
+        settings: settings,
+        brightness: const BrightnessRepository(),
+        outputs: const DisplayOutputsRepository(),
+      );
       looper = _MockLooperBloc();
       looperStates = StreamController<LooperState>.broadcast();
       whenListen(

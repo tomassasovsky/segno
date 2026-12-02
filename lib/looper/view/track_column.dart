@@ -7,7 +7,7 @@ import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
 import 'package:segno/common/pen_icons.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';
-import 'package:segno/looper/bloc/looper_bloc.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/loop_count_words.dart';
@@ -18,8 +18,6 @@ import 'package:segno/looper/view/track_capture_count.dart';
 import 'package:segno/looper/view/track_meters.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/theme/theme.dart';
-
-import 'package:segno_engine/segno_engine.dart' show GridDivision, TrackState;
 
 /// The boundary a queued (pending) action waits for, as the accepted stage
 /// names it inside the track: the engine's quantize grid, or the Sound start

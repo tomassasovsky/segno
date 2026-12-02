@@ -5,8 +5,7 @@ import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_fx.dart';
 import 'package:segno/l10n/l10n.dart';
-import 'package:segno/looper/bloc/looper_bloc.dart';
-import 'package:segno/looper/cubit/looper_reads_cubit.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/fx_names.dart';
 import 'package:segno/looper/view/foot_pedal_rows.dart';
@@ -24,20 +23,8 @@ class FootFxView extends StatelessWidget {
   const new({super.key});
 
   @override
-  Widget build(BuildContext context) => BlocProvider(
-    create: (context) =>
-        LooperReadsCubit(repository: context.read<LooperRepository>()),
-    child: const _FootFxBody(),
-  );
-}
-
-class _FootFxBody extends StatelessWidget {
-  const new();
-
-  @override
   Widget build(BuildContext context) {
     final control = context.read<ControlCubit>();
-    final chains = context.read<LooperReadsCubit>();
     final controlState = context.watch<ControlCubit>().state;
     // An Equatable projection, so meter and playhead ticks do not redraw the
     // ten pedals (the stage's #638 budget).
@@ -45,7 +32,7 @@ class _FootFxBody extends StatelessWidget {
       (bloc) => projectFootFx(
         controlState,
         bloc.state,
-        chainAt: chains.chainEntriesAt,
+        chainAt: controlState.rig.chainEntriesAt,
       ),
     );
     final l10n = context.l10n;

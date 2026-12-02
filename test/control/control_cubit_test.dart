@@ -13,17 +13,21 @@ import 'package:pedal_repository/testing.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/application/owned_value_port.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
+import 'package:segno/control/binding/control_rig.dart';
+import 'package:segno/control/binding/external_controls.dart';
 import 'package:segno/control/binding/external_expression.dart';
 import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/binding/fx_assignments.dart';
+import 'package:segno/control/binding/owned_value_control.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_fx.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
-import 'package:segno_engine/segno_engine.dart'
-    show EngineResult, LooperMode, TrackState;
+import 'package:segno/tuner/application/tuner_settings.dart';
+import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/test_log.dart';
 
 class _MockLooperRepository extends Mock implements LooperRepository;
 
@@ -71,7 +75,11 @@ class _PedalSetupStore extends FakeKeyValueStore {
 /// repository itself is not mock-friendly (real disk access).
 class _RecordingPerformanceRepository extends PerformanceRepository {
   new({required this.log, required super.engine, required super.exportsRoot})
-    : super(guards: GuardRegistry(), storageIo: fakeStorageIo);
+    : super(
+        guards: GuardRegistry(),
+        storageIo: fakeStorageIo,
+        bootId: () => '',
+      );
 
   final List<String> log;
 
@@ -202,12 +210,16 @@ void main() {
   group('ControlCubit', () {
     late _MockLooperRepository looper;
     late StreamController<LooperState> looperStates;
+    late StreamController<int> monitorChanges;
+    late StreamController<int> monitorParamChanges;
+    late StreamController<void> rigReplaced;
     late SettingsRepository settings;
     late _PedalSetupStore setupStore;
     late FakePedalLink transport;
     late PedalRepository pedal;
     late PerformanceRepository performance;
     late ControlCubit cubit;
+    late RecordingLog recordedLog;
     late bool takeIsLocked;
     late Directory tempDir;
     late DateTime clock;
@@ -308,6 +320,19 @@ void main() {
       transport.hello();
       await pumpEventQueue();
       when(() => looper.looperState).thenAnswer((_) => looperStates.stream);
+      monitorChanges = StreamController<int>.broadcast();
+      monitorParamChanges = StreamController<int>.broadcast();
+      rigReplaced = StreamController<void>.broadcast();
+      when(() => looper.monitorChanges)
+          .thenAnswer((_) => monitorChanges.stream);
+      when(() => looper.monitorParamChanges)
+          .thenAnswer((_) => monitorParamChanges.stream);
+      when(() => looper.rigReplaced).thenAnswer((_) => rigReplaced.stream);
+      when(() => looper.allMonitors()).thenReturn(const {});
+      when(() => looper.allLaneChains()).thenReturn(const {});
+      when(() => looper.allTracksEffects).thenReturn(const []);
+      when(() => looper.outputEffects(any())).thenReturn(const []);
+      when(() => looper.masterGain).thenReturn(1);
       when(() => looper.clearAll(any())).thenReturn(EngineResult.ok);
       when(() => looper.undoClearAll()).thenReturn(EngineResult.ok);
       when(() => looper.cancelCountIn()).thenReturn(EngineResult.ok);
@@ -406,6 +431,7 @@ void main() {
       tempDir = Directory.systemTemp.createTempSync('segno_control_cubit');
       clock = DateTime(2026, 7, 6, 14, 30, 15);
       performance = PerformanceRepository(
+        bootId: () => '',
         guards: GuardRegistry(),
         engine: FakeAudioEngine(),
         exportsRoot: () async => tempDir.path,
@@ -416,7 +442,10 @@ void main() {
       // snapshot has to exist before the first one; setEngine() re-stubs it.
       when(() => looper.state).thenReturn(_stateWith(_emptyTracks()));
       final ownedFade = testFadeSettings();
+      recordedLog = RecordingLog();
       cubit = ControlCubit(
+        sessions: SessionControls(),
+        log: recordedLog.sink,
         fxPersistence: FxChainPersistence(looper: looper),
         looper: looper,
         mixSettings: testMixSettings(looper),
@@ -436,6 +465,7 @@ void main() {
           recordTiming: FakeRecordTimingControl(),
           fade: ownedFade,
         ),
+        tunerSettings: TunerSettings(settings: settings),
       );
       setEngine(_emptyTracks());
     });
@@ -444,8 +474,373 @@ void main() {
       if (!cubit.isClosed) await cubit.close();
       await pedal.dispose();
       await looperStates.close();
+      await monitorChanges.close();
+      await monitorParamChanges.close();
+      await rigReplaced.close();
       performance.dispose();
       tempDir.deleteSync(recursive: true);
+    });
+
+    group('the rig in its state', () {
+      const address = FxAddress(stage: FxStage.track);
+      const input = FxAddress(stage: FxStage.input);
+      final drive = BuiltInEffect(type: TrackEffectType.drive, slotId: 'd-1');
+
+      /// Gives input 0 a monitor whose chain is [effects], unannounced.
+      void monitorWith(List<TrackEffect> effects) {
+        when(() => looper.allMonitors())
+            .thenReturn({0: const InputMonitor(input: 0)});
+        when(() => looper.monitorEffects(0)).thenReturn(effects);
+      }
+
+      test('follows a chain the looper announces', () {
+        expect(cubit.state.rig.chainEntriesAt(address), isNull);
+        trackChains[0] = [drive];
+        setEngine(
+          _tracksWith([
+            Track(effects: [drive]),
+          ]),
+        );
+        expect(cubit.state.rig.chainEntriesAt(address), [drive]);
+        expect(
+          cubit.state.rig.bindingTargets,
+          contains(const FxSlotTarget(address: address, slotId: 'd-1')),
+        );
+        expect(
+          cubit.state.rig.bindingResolves(
+            const FxSlotTarget(address: address, slotId: 'd-1'),
+          ),
+          isTrue,
+        );
+      });
+
+      test('a LooperState that changes nothing the rig reads leaves it', () {
+        final before = cubit.state.rig;
+        trackChains[0] = [drive];
+        setEngine(_emptyTracks());
+        expect(cubit.state.rig, same(before));
+      });
+
+      test('a fader move leaves the rig', () {
+        final before = cubit.state.rig;
+        setEngine(_tracksWith(const [Track(volume: 0.3, pan: -0.5)]));
+        expect(cubit.state.rig, same(before));
+      });
+
+      test('follows an input chain the looper announces', () async {
+        monitorWith([drive]);
+        monitorChanges.add(0);
+        await pumpEventQueue();
+        expect(cubit.state.rig.chainEntriesAt(input), [drive]);
+      });
+
+      test('does not listen for input parameter writes', () {
+        expect(monitorParamChanges.hasListener, isFalse);
+      });
+
+      group('re-reads on a change to what it is read from', () {
+        const silent = FxAddress(stage: FxStage.track, index: 5);
+
+        /// A LooperState carrying only the parts the rig is read from.
+        LooperState rigState({
+          List<Track>? tracks,
+          Map<int, FxChainEnvelope> outputChains = const {},
+          FxChainEnvelope allTracksChain = const FxChainEnvelope(),
+          int outputBusCount = 1,
+          InputSetup inputSetup = const InputSetup.empty(),
+          Map<int, int> laneCounts = const {},
+          int inputChannels = 2,
+          int excludedInputMask = 0,
+          int mixGeneration = 0,
+        }) => LooperState(
+          transport: const TransportState(deviceRunning: true),
+          tracks: tracks ?? _emptyTracks(),
+          outputChains: outputChains,
+          allTracksChain: allTracksChain,
+          outputBusCount: outputBusCount,
+          inputSetup: inputSetup,
+          laneCounts: laneCounts,
+          status: EngineStatus(
+            sampleRate: 48000,
+            inputChannels: inputChannels,
+            excludedInputMask: excludedInputMask,
+          ),
+          mixGeneration: mixGeneration,
+        );
+
+        void publish(LooperState state) {
+          when(() => looper.state).thenReturn(state);
+          looperStates.add(state);
+        }
+
+        /// Publishes [changed] after a chain the looper did not announce:
+        /// the rig shows that chain only when [changed] re-read it.
+        bool rereads(LooperState changed, {LooperState? from}) {
+          publish(from ?? rigState());
+          trackChains[5] = [drive];
+          publish(changed);
+          return cubit.state.rig.chainEntriesAt(silent) != null;
+        }
+
+        test('the tracks there are', () {
+          expect(rereads(rigState(tracks: _emptyTracks(7))), isTrue);
+        });
+
+        test("a track's take state", () {
+          expect(
+            rereads(
+              rigState(
+                tracks: _tracksWith(const [Track(state: TrackState.playing)]),
+              ),
+            ),
+            isTrue,
+          );
+        });
+
+        test("a track's chain", () {
+          expect(
+            rereads(
+              rigState(
+                tracks: _tracksWith([
+                  Track(effects: [drive]),
+                ]),
+              ),
+            ),
+            isTrue,
+          );
+        });
+
+        test("a track's chain power", () {
+          expect(
+            rereads(
+              rigState(tracks: _tracksWith(const [Track(chainEnabled: false)])),
+            ),
+            isTrue,
+          );
+        });
+
+        test("a lane's chain", () {
+          expect(
+            rereads(
+              rigState(
+                tracks: _tracksWith([
+                  Track(
+                    lanes: [
+                      Lane(effects: [drive]),
+                    ],
+                  ),
+                ]),
+              ),
+              from: rigState(
+                tracks: _tracksWith(const [
+                  Track(lanes: [Lane()]),
+                ]),
+              ),
+            ),
+            isTrue,
+          );
+        });
+
+        test("a lane's chain power", () {
+          expect(
+            rereads(
+              rigState(
+                tracks: _tracksWith(const [
+                  Track(lanes: [Lane(chainEnabled: false)]),
+                ]),
+              ),
+              from: rigState(
+                tracks: _tracksWith(const [
+                  Track(lanes: [Lane()]),
+                ]),
+              ),
+            ),
+            isTrue,
+          );
+        });
+
+        test('an output chain', () {
+          expect(
+            rereads(
+              rigState(
+                outputChains: {
+                  0: FxChainEnvelope(entries: [drive]),
+                },
+              ),
+            ),
+            isTrue,
+          );
+        });
+
+        test('the All tracks chain', () {
+          expect(
+            rereads(
+              rigState(allTracksChain: FxChainEnvelope(entries: [drive])),
+            ),
+            isTrue,
+          );
+        });
+
+        test('the output buses there are', () {
+          expect(rereads(rigState(outputBusCount: 2)), isTrue);
+        });
+
+        test('the input pairs', () {
+          expect(
+            rereads(rigState(inputSetup: InputSetup(pairs: const {0: 0}))),
+            isTrue,
+          );
+        });
+
+        test('the lane counts', () {
+          expect(rereads(rigState(laneCounts: const {0: 2})), isTrue);
+        });
+
+        test('the inputs there are', () {
+          expect(rereads(rigState(inputChannels: 4)), isTrue);
+        });
+
+        test('the excluded inputs', () {
+          expect(rereads(rigState(excludedInputMask: 1)), isTrue);
+        });
+
+        test('the engine lifetime', () {
+          expect(rereads(rigState(mixGeneration: 1)), isTrue);
+        });
+
+        test('but not an effect setting', () {
+          final turned = drive.copyWith(params: const [0.9, 0.5, 0.5, 0.5]);
+          expect(
+            rereads(
+              rigState(
+                tracks: _tracksWith([
+                  Track(effects: [turned]),
+                ]),
+              ),
+              from: rigState(
+                tracks: _tracksWith([
+                  Track(effects: [drive]),
+                ]),
+              ),
+            ),
+            isFalse,
+          );
+        });
+      });
+
+      test('follows a rig replacement', () async {
+        monitorWith([drive]);
+        rigReplaced.add(null);
+        await pumpEventQueue();
+        expect(cubit.state.rig.chainEntriesAt(input), [drive]);
+      });
+
+      test('starts a new External parameter at the master gain an encoder '
+          'turn wrote', () async {
+        var gain = 1.0;
+        when(() => looper.masterGain).thenAnswer((_) => gain);
+        when(() => looper.setMasterGain(any())).thenAnswer((call) {
+          gain = call.positionalArguments.first as double;
+          return EngineResult.ok;
+        });
+        // -8 detents at step 1/64.
+        cubit.encoderTurned(-8);
+        await pumpEventQueue();
+        final rig = cubit.state.rig;
+        ExternalControls? added;
+        cubit.addExternalParameter(
+          ExternalControls(),
+          const MasterGainTarget(),
+          owned: const OwnedValueSnapshots(),
+          onAdded: (next) => added = next,
+        );
+        final parameter = added!.parameters.single;
+        expect(parameter.target, const MasterGainTarget());
+        expect(parameter.active, closeTo(0.875, 1e-9));
+        expect(parameter.inactive, closeTo(0.875, 1e-9));
+        expect(
+          cubit.state.rig,
+          same(rig),
+          reason: 'the rig holds no values, so a gain write leaves it',
+        );
+      });
+
+      test('a new External parameter whose target holds no value is not '
+          'added', () {
+        var called = false;
+        cubit.addExternalParameter(
+          ExternalControls(),
+          const FxParamTarget(address: address, slotId: 'gone', param: 0),
+          owned: const OwnedValueSnapshots(),
+          onAdded: (_) => called = true,
+        );
+        expect(called, isFalse);
+      });
+
+      test('an owned value starts where the page shows it', () {
+        const owned = OwnedValueSnapshots(clickVolume: 0.25);
+        ExternalControls? added;
+        cubit.addExternalParameter(
+          ExternalControls(),
+          const ClickVolumeTarget(),
+          owned: owned,
+          onAdded: (next) => added = next,
+        );
+        expect(
+          added!.parameters.single.active,
+          owned.read(const ClickVolumeTarget()),
+        );
+      });
+
+      test('a replacing target takes the row over with its values, its '
+          'own now unread', () {
+        final controls = ExternalControls().withParameter(
+          ExternalParameter(
+            target: const MasterGainTarget(),
+            active: 0.1,
+            inactive: 0.9,
+          ),
+        );
+        ExternalControls? added;
+        cubit.addExternalParameter(
+          controls,
+          const ClickVolumeTarget(),
+          owned: const OwnedValueSnapshots(clickVolume: 0.25),
+          replacing: const MasterGainTarget(),
+          onAdded: (next) => added = next,
+        );
+        final parameter = added!.parameters.single;
+        expect(parameter.target, const ClickVolumeTarget());
+        expect(parameter.active, 0.1);
+        expect(parameter.inactive, 0.9);
+      });
+
+      test('a replacing target that holds no value leaves the row', () {
+        final controls = ExternalControls().withParameter(
+          ExternalParameter(
+            target: const MasterGainTarget(),
+            active: 0.1,
+            inactive: 0.9,
+          ),
+        );
+        var called = false;
+        cubit.addExternalParameter(
+          controls,
+          const FxParamTarget(address: address, slotId: 'gone', param: 0),
+          owned: const OwnedValueSnapshots(),
+          replacing: const MasterGainTarget(),
+          onAdded: (_) => called = true,
+        );
+        expect(called, isFalse);
+      });
+
+      test('stops listening for the rig when closed', () async {
+        expect(monitorChanges.hasListener, isTrue);
+        expect(rigReplaced.hasListener, isTrue);
+        await cubit.close();
+        expect(monitorChanges.hasListener, isFalse);
+        expect(rigReplaced.hasListener, isFalse);
+      });
     });
 
     group('removeFxAssignments', () {
@@ -2823,6 +3218,8 @@ void main() {
       test('takeLocked suppresses recPlay', () {
         final ownedFade = testFadeSettings();
         final locked = ControlCubit(
+          sessions: SessionControls(),
+          log: silentLog,
           fxPersistence: FxChainPersistence(looper: looper),
           looper: looper,
           mixSettings: testMixSettings(looper),
@@ -2842,6 +3239,7 @@ void main() {
             recordTiming: FakeRecordTimingControl(),
             fade: ownedFade,
           ),
+          tunerSettings: TunerSettings(settings: settings),
         );
         addTearDown(locked.close);
         locked.recPlay();
@@ -2851,6 +3249,8 @@ void main() {
       test('takeLocked suppresses rec-mode trackPressed', () {
         final ownedFade = testFadeSettings();
         final locked = ControlCubit(
+          sessions: SessionControls(),
+          log: silentLog,
           fxPersistence: FxChainPersistence(looper: looper),
           looper: looper,
           mixSettings: testMixSettings(looper),
@@ -2870,6 +3270,7 @@ void main() {
             recordTiming: FakeRecordTimingControl(),
             fade: ownedFade,
           ),
+          tunerSettings: TunerSettings(settings: settings),
         );
         addTearDown(locked.close);
         locked.trackPressed(2);
@@ -2879,6 +3280,8 @@ void main() {
       test('takeLocked suppresses togglePerformanceRecord', () async {
         final ownedFade = testFadeSettings();
         final locked = ControlCubit(
+          sessions: SessionControls(),
+          log: silentLog,
           fxPersistence: FxChainPersistence(looper: looper),
           looper: looper,
           mixSettings: testMixSettings(looper),
@@ -2898,6 +3301,7 @@ void main() {
             recordTiming: FakeRecordTimingControl(),
             fade: ownedFade,
           ),
+          tunerSettings: TunerSettings(settings: settings),
         );
         addTearDown(locked.close);
         locked.togglePerformanceRecord();
@@ -2913,6 +3317,8 @@ void main() {
         addTearDown(lockedPedal.dispose);
         final ownedFade = testFadeSettings();
         final locked = ControlCubit(
+          sessions: SessionControls(),
+          log: silentLog,
           fxPersistence: FxChainPersistence(looper: looper),
           looper: looper,
           mixSettings: testMixSettings(looper),
@@ -2932,6 +3338,7 @@ void main() {
             recordTiming: FakeRecordTimingControl(),
             fade: ownedFade,
           ),
+          tunerSettings: TunerSettings(settings: settings),
         );
         addTearDown(locked.close);
         setEngine(
@@ -4335,6 +4742,8 @@ void main() {
           addTearDown(recordingPerformance.dispose);
           final ownedFade = testFadeSettings();
           final armedCubit = ControlCubit(
+            sessions: SessionControls(),
+            log: silentLog,
             fxPersistence: FxChainPersistence(looper: looper),
             looper: looper,
             mixSettings: testMixSettings(looper),
@@ -4353,6 +4762,7 @@ void main() {
               recordTiming: FakeRecordTimingControl(),
               fade: ownedFade,
             ),
+            tunerSettings: TunerSettings(settings: settings),
           );
           addTearDown(armedCubit.close);
 
@@ -4390,6 +4800,8 @@ void main() {
         addTearDown(unarmedPerformance.dispose);
         final ownedFade = testFadeSettings();
         final unarmedCubit = ControlCubit(
+          sessions: SessionControls(),
+          log: silentLog,
           fxPersistence: FxChainPersistence(looper: looper),
           looper: looper,
           mixSettings: testMixSettings(looper),
@@ -4408,6 +4820,7 @@ void main() {
             recordTiming: FakeRecordTimingControl(),
             fade: ownedFade,
           ),
+          tunerSettings: TunerSettings(settings: settings),
         );
         addTearDown(unarmedCubit.close);
 
@@ -4432,6 +4845,8 @@ void main() {
           addTearDown(recordingPerformance.dispose);
           final ownedFade = testFadeSettings();
           final armedCubit = ControlCubit(
+            sessions: SessionControls(),
+            log: silentLog,
             fxPersistence: FxChainPersistence(looper: looper),
             looper: looper,
             mixSettings: testMixSettings(looper),
@@ -4450,6 +4865,7 @@ void main() {
               recordTiming: FakeRecordTimingControl(),
               fade: ownedFade,
             ),
+            tunerSettings: TunerSettings(settings: settings),
           );
           addTearDown(armedCubit.close);
 
@@ -4580,6 +4996,8 @@ void main() {
         final midi = _Midi(settings);
         final fade = testFadeSettings();
         final midiCubit = ControlCubit(
+          sessions: SessionControls(),
+          log: silentLog,
           fxPersistence: FxChainPersistence(looper: looper),
           looper: looper,
           mixSettings: testMixSettings(looper),
@@ -4600,6 +5018,7 @@ void main() {
             fade: fade,
           ),
           midiDevices: midi,
+          tunerSettings: TunerSettings(settings: settings),
         );
         try {
           await midiCubit.load();
@@ -4673,6 +5092,8 @@ void main() {
           // capture documented no FX at all.
           final ownedFade = testFadeSettings();
           final wired = ControlCubit(
+            sessions: SessionControls(),
+            log: silentLog,
             fxPersistence: FxChainPersistence(looper: looper),
             looper: looper,
             mixSettings: testMixSettings(looper),
@@ -4705,6 +5126,7 @@ void main() {
               recordTiming: FakeRecordTimingControl(),
               fade: ownedFade,
             ),
+            tunerSettings: TunerSettings(settings: settings),
           );
           addTearDown(wired.close);
 
@@ -6021,6 +6443,8 @@ void main() {
 
         final ownedFade = testFadeSettings();
         final reloaded = ControlCubit(
+          sessions: SessionControls(),
+          log: silentLog,
           fxPersistence: FxChainPersistence(looper: looper),
           looper: looper,
           mixSettings: testMixSettings(looper),
@@ -6039,6 +6463,7 @@ void main() {
             recordTiming: FakeRecordTimingControl(),
             fade: ownedFade,
           ),
+          tunerSettings: TunerSettings(settings: settings),
         );
         addTearDown(reloaded.close);
         await reloaded.load();
@@ -6130,6 +6555,23 @@ void main() {
         expect(frame.trackLeds[1], PedalTrackLed.off);
       });
 
+      test('logs a control press, and not an encoder turn', () async {
+        setEngine(_tracksWith(const [Track()]));
+        await pumpEventQueue();
+        recordedLog.lines.clear();
+        cubit.encoderTurned(-8);
+        transport
+          ..press(PedalButton.track1, down: true)
+          ..press(PedalButton.track1, down: false);
+        await pumpEventQueue();
+        expect(recordedLog.lines, everyElement(startsWith('I control: ')));
+        expect(recordedLog.lines, isNotEmpty);
+        expect(
+          recordedLog.lines.where((line) => line.contains('encoder')),
+          isEmpty,
+        );
+      });
+
       test('an encoder turn pushes the new master gain in the frame', () async {
         setEngine(_tracksWith(const [Track()]));
         await pumpEventQueue();
@@ -6174,6 +6616,8 @@ void main() {
           addTearDown(idlePedal.dispose);
           final ownedFade = testFadeSettings();
           final idle = ControlCubit(
+            sessions: SessionControls(),
+            log: silentLog,
             fxPersistence: FxChainPersistence(looper: looper),
             looper: looper,
             mixSettings: testMixSettings(looper),
@@ -6192,6 +6636,7 @@ void main() {
               recordTiming: FakeRecordTimingControl(),
               fade: ownedFade,
             ),
+            tunerSettings: TunerSettings(settings: settings),
           );
           addTearDown(idle.close);
           expect(idleLink.lastFrame, isNull, reason: 'nothing before load()');

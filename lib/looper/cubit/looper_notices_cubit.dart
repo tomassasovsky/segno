@@ -1,0 +1,105 @@
+import 'dart:async';
+
+import 'package:bloc/bloc.dart';
+import 'package:equatable/equatable.dart';
+import 'package:looper_repository/looper_repository.dart';
+
+/// What the looper refused or warned about, from any control surface.
+///
+/// [serial] counts notices, so the same notice twice in a row is two
+/// states and the shell says it twice.
+sealed class LooperNotice extends Equatable {
+  const new({required this.serial});
+
+  /// This notice's place in the run since the cubit started.
+  final int serial;
+}
+
+/// The looper refused an undo or a redo.
+final class RecoveryRefusedNotice extends LooperNotice {
+  /// Creates a [RecoveryRefusedNotice] for [refusal].
+  const new({required super.serial, required this.refusal});
+
+  /// What was asked and why it was refused.
+  final RecoveryRefusal refusal;
+
+  @override
+  List<Object?> get props => [serial, refusal.action, refusal.result];
+}
+
+/// Why a track's press was lost.
+enum TrackNoticeKind {
+  /// A Record press on a track with no recording input.
+  inputRequired,
+
+  /// A fresh capture refused twice (#1146).
+  recordRefused,
+
+  /// An overdub on a reversed track.
+  overdubRefused,
+
+  /// A take recorded its input's Post effects into itself (#1713).
+  fxTakePrinted,
+
+  /// A length Undo or Redo that did nothing (#1168).
+  lengthHistoryRefused,
+}
+
+/// A notice said on one track.
+final class TrackLooperNotice extends LooperNotice {
+  /// Creates a [TrackLooperNotice] of [kind] on [channel].
+  const new({required super.serial, required this.kind, required this.channel});
+
+  /// What happened.
+  final TrackNoticeKind kind;
+
+  /// The track it happened on.
+  final int channel;
+
+  @override
+  List<Object?> get props => [serial, kind, channel];
+}
+
+/// Follows the looper's refusals and warnings for the shell to say.
+///
+/// Null until the first one.
+class LooperNoticesCubit extends Cubit<LooperNotice?> {
+  /// Follows [repository]'s refusal and warning streams.
+  new({required LooperRepository repository}) : super(null) {
+    void onTrack(TrackNoticeKind kind, int channel) =>
+        emit(TrackLooperNotice(serial: _next, kind: kind, channel: channel));
+    _subscriptions = [
+      repository.recoveryRefusals.listen(
+        (refusal) =>
+            emit(RecoveryRefusedNotice(serial: _next, refusal: refusal)),
+      ),
+      repository.recordingInputRequired.listen(
+        (channel) => onTrack(TrackNoticeKind.inputRequired, channel),
+      ),
+      repository.recordRefusals.listen(
+        (channel) => onTrack(TrackNoticeKind.recordRefused, channel),
+      ),
+      repository.overdubRefusals.listen(
+        (channel) => onTrack(TrackNoticeKind.overdubRefused, channel),
+      ),
+      repository.fxTakePrinted.listen(
+        (channel) => onTrack(TrackNoticeKind.fxTakePrinted, channel),
+      ),
+      repository.lengthHistoryRefusals.listen(
+        (channel) => onTrack(TrackNoticeKind.lengthHistoryRefused, channel),
+      ),
+    ];
+  }
+
+  late final List<StreamSubscription<Object>> _subscriptions;
+
+  int get _next => (state?.serial ?? 0) + 1;
+
+  @override
+  Future<void> close() async {
+    for (final subscription in _subscriptions) {
+      await subscription.cancel();
+    }
+    return await super.close();
+  }
+}

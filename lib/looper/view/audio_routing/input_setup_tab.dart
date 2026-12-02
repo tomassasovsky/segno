@@ -5,7 +5,7 @@ import 'package:segno/app/app_notices.dart';
 import 'package:segno/audio_setup/cubit/inputs_cubit.dart';
 import 'package:segno/audio_setup/cubit/interface_inputs_cubit.dart';
 import 'package:segno/l10n/l10n.dart';
-import 'package:segno/looper/bloc/looper_bloc.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/view/audio_routing/audio_routing_widgets.dart';
 import 'package:segno/looper/view/audio_routing/interface_switches_row.dart';
 import 'package:segno/looper/view/audio_routing/routing_facts.dart';
@@ -14,9 +14,6 @@ import 'package:segno/looper/view/loop_settings/loop_settings_frame.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/theme/theme.dart';
-
-import 'package:segno_engine/segno_engine.dart'
-    show kInputTrimStepDb, kMaxInputTrimDb, kMinInputTrimDb;
 
 /// What the Input setup tab draws, read in one `select` so a meter tick does
 /// not rebuild the page unless a value it draws moved.

@@ -11,6 +11,7 @@ import 'package:segno/looper/cubit/fx_presets_cubit.dart';
 import 'package:segno/looper/model/fx_art.dart';
 import 'package:segno/looper/model/fx_library_choice.dart';
 import 'package:segno/looper/view/fx/fx_chain_strip.dart';
+import 'package:segno/looper/view/fx/fx_library_additions.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/theme/theme.dart';
 
@@ -24,7 +25,7 @@ class FxSavedList extends StatelessWidget {
   /// Creates an [FxSavedList].
   const new({
     required this.freeSlots,
-    required this.fitsRoom,
+    required this.fits,
     required this.onChoose,
     super.key,
   });
@@ -32,8 +33,9 @@ class FxSavedList extends StatelessWidget {
   /// How many chain entries the destination can still take.
   final int freeSlots;
 
-  /// Whether entries fit the processing left at the destination.
-  final bool Function(List<TrackEffect>) fitsRoom;
+  /// Whether each addition fits the processing left at the destination
+  /// (`FxState.fitsRoom`).
+  final Map<String, bool> fits;
 
   /// Reports the preset chosen.
   final ValueChanged<FxLibraryChoice> onChoose;
@@ -70,7 +72,7 @@ class FxSavedList extends StatelessWidget {
                 // A saved sound that would not fit is still listed and still
                 // says why, rather than half-landing or quietly vanishing.
                 fits: preset.entries.length <= freeSlots,
-                roomy: fitsRoom(preset.entries),
+                roomy: fits[fxSavedKey(preset)] ?? false,
                 freeSlots: freeSlots,
                 onChoose: () => onChoose(FxSavedChoice(preset)),
               ),

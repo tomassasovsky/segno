@@ -1,10 +1,8 @@
 import 'dart:async';
 
 import 'package:looper_repository/looper_repository.dart';
-import 'package:segno/logging/app_log.dart';
+import 'package:segno/logging/log_sink.dart';
 import 'package:segno/looper/model/owned_setting.dart';
-
-import 'package:segno_engine/segno_engine.dart' show EngineResult;
 
 /// What one owned setting contributes to the shared transaction: its storage
 /// checkpoints, its native command and its receipt. Everything else is
@@ -116,6 +114,7 @@ class SettingsOwner<V extends Object, C> {
   new({
     required LooperRepository repository,
     required SettingsFamily<V, C> family,
+    required this._log,
   }) : _repository = repository,
        _family = family {
     _lifetime = lifetime;
@@ -125,6 +124,7 @@ class SettingsOwner<V extends Object, C> {
 
   final LooperRepository _repository;
   final SettingsFamily<V, C> _family;
+  final LogSink _log;
   late final StreamSubscription<LooperState> _stateSubscription;
   late final StreamSubscription<EngineResult> _failureSubscription;
   final _ordinary =
@@ -466,7 +466,7 @@ class SettingsOwner<V extends Object, C> {
       if (identical(_waiting, slot)) _waiting = null;
       final done = slot.write.done;
       if (done.isCompleted) return;
-      AppLog.error(
+      _log.error(
         '${_family.key.name}: write failed',
         error: error,
         stack: stack,
@@ -586,7 +586,7 @@ class SettingsOwner<V extends Object, C> {
         final admission = _family.request(value, durable, write.edit);
         result = admission.isOk ? await _family.settle() : admission;
       } on Object catch (error, stack) {
-        AppLog.error(
+        _log.error(
           '${_family.key.name}: write threw',
           error: error,
           stack: stack,
@@ -675,7 +675,7 @@ class SettingsOwner<V extends Object, C> {
         await _family.readCheckpoint(address);
       } on Object catch (error) {
         await _family.writeCheckpoint(address, _family.repair(address));
-        AppLog.warn(
+        _log.warn(
           '${_family.key.name}: replaced unreadable stored value: '
           '$error',
         );
@@ -741,7 +741,7 @@ class SettingsOwner<V extends Object, C> {
         } on Object catch (error, stack) {
           // A replay that throws leaves the family unavailable, not the load
           // failed for good: Retry runs it again (#1614).
-          AppLog.error(
+          _log.error(
             '${_family.key.name}: load threw',
             error: error,
             stack: stack,

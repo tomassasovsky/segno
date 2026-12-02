@@ -1,14 +1,9 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:io';
 
 import 'package:bloc/bloc.dart';
-import 'package:daw_export/daw_export.dart';
 import 'package:equatable/equatable.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:performance_repository/performance_repository.dart';
-import 'package:segno/performance/application/daw_project_export.dart';
-import 'package:segno_engine/segno_engine.dart' show PerfStopReason;
 import 'package:storage_repository/storage_repository.dart';
 
 part 'performance_recorder_state.dart';
@@ -26,10 +21,10 @@ part 'performance_recorder_state.dart';
 /// (`recoverCapture` has no live session to disarm) — deliberately: it runs
 /// silently in the repository's background, emitting no state at all.
 ///
-/// The manifest → [DawProject] mapping stays inside `daw_export`
-/// ([DawManifestReader]) — this cubit only decides *when* to call it and
-/// writes the resulting bytes to disk, keeping `daw_export` itself free of
-/// write-side I/O.
+/// The manifest → `DawProject` mapping stays inside `daw_export`
+/// (`DawManifestReader`), and the repository writes the project
+/// ([PerformanceRepository.writeDawProject]); this cubit only decides *when*
+/// to call it.
 class PerformanceRecorderCubit({
   required PerformanceRepository performance,
 
@@ -289,6 +284,10 @@ class PerformanceRecorderCubit({
       _emit(settled);
     });
   }
+
+  /// Opens the take folder at [path] in the host's file manager: the
+  /// completion sheet's Show in Finder.
+  void revealTake(String path) => unawaited(_performance.revealTake(path));
 
   /// Renames the just-delivered capture to [to] (D-NAME) — the completion
   /// sheet's rename action. A no-op when not currently
@@ -800,8 +799,7 @@ class PerformanceRecorderCubit({
 
   bool _isShortEmptyCapture(String dir, Duration elapsed) {
     if (elapsed >= const Duration(seconds: 2)) return false;
-    final entries = EventLogReader.readAll(dir);
-    return entries == null || entries.isEmpty;
+    return !_performance.captureHasEvents(dir);
   }
 
   Future<void> _runRenderPipeline(String dir) async {
@@ -874,10 +872,10 @@ class PerformanceRecorderCubit({
     // manifest before the render started. The DAW project is the only
     // casualty, and Library > Audio's `DAW project` writes it again from the
     // finished bundle — which is why the catch lives here and not inside
-    // [writeDawProject], whose throwing is how the Library reports it.
+    // `writeDawProject`, whose throwing is how the Library reports it.
     List<DawTrack> tracks;
     try {
-      tracks = await writeDawProject(dir, write: _performance.writeTakeFile);
+      tracks = await _performance.writeDawProject(dir);
     } on Object {
       // Any failure, not only a full disk: a malformed manifest throws a
       // cast error, and the take must still complete (#1639).
@@ -887,7 +885,7 @@ class PerformanceRecorderCubit({
     final anyFailed =
         renderFailed ||
         _performance.renderTrackStatuses.any((s) => !s.succeeded);
-    final manifest = _readManifest(dir);
+    final manifest = _performance.readManifest(dir);
     final stoppedEarly = _stopReason ?? _stopReasonOf(manifest);
     _stopReason = null;
     // Belt to the `done`-time snapshot read's braces (#710). The engine's
@@ -920,22 +918,6 @@ class PerformanceRecorderCubit({
         endedBySessionChange: _endedBySessionChange,
       ),
     );
-  }
-
-  /// The finalized capture's own sidecar, or `null` when it is missing or
-  /// unparseable. The durable record of what the drain thread actually did —
-  /// unlike the engine's live counters, it survives a reconfigure.
-  PerformanceManifest? _readManifest(String dir) {
-    final manifestFile = File('$dir/${PerformanceRepository.manifestName}');
-    if (!manifestFile.existsSync()) return null;
-    try {
-      return PerformanceManifest.fromJson(
-        jsonDecode(manifestFile.readAsStringSync()) as Map<String, dynamic>,
-      );
-    } on Object {
-      // Unreadable, or well-formed JSON of the wrong shape (a cast error).
-      return null;
-    }
   }
 
   PerformanceStopReason? _stopReasonOf(PerformanceManifest? manifest) =>

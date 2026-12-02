@@ -55,10 +55,10 @@ void main() {
       build();
       await cubit.refresh();
 
-      expect(
-        cubit.state.internalSpace,
-        const VolumeSpace(totalBytes: internalTotal, freeBytes: internalFree),
-      );
+      expect(cubit.state.internalSpace, const (
+        totalBytes: internalTotal,
+        freeBytes: internalFree,
+      ));
       expect(cubit.state.sampleRate, 48000);
       expect(
         cubit.state.recordingTime,
@@ -95,7 +95,7 @@ void main() {
     test('each mounted volume is measured, and its lease holders are '
         'named, each purpose once', () async {
       build(volumes: [usbRecord(1), usbRecord(2)]);
-      rig.spaces[mountPoint(1)] = const VolumeSpace(
+      rig.spaces[mountPoint(1)] = const (
         totalBytes: usbTotal,
         freeBytes: usbFree,
       );
@@ -108,7 +108,7 @@ void main() {
 
       expect(cubit.state.volumes.map((v) => v.generation), [1, 2]);
       expect(cubit.state.volumeSpace, {
-        1: const VolumeSpace(totalBytes: usbTotal, freeBytes: usbFree),
+        1: const (totalBytes: usbTotal, freeBytes: usbFree),
       });
       expect(cubit.state.holders, {
         2: {WritePurpose.copy, WritePurpose.export},

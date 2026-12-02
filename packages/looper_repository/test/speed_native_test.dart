@@ -6,8 +6,8 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
-import 'package:segno_engine/segno_engine.dart'
-    show EngineResult, PumpedNativeEngine, SpeedFactor, TrackState;
+import 'package:segno_engine/segno_engine.dart' as le;
+import 'package:segno_engine/segno_engine.dart' show PumpedNativeEngine;
 
 import 'helpers/output_peak.dart';
 
@@ -37,10 +37,10 @@ void main() {
         0,
         Float32List.fromList(List.generate(128, (i) => i / 128)),
       ),
-      EngineResult.ok,
+      le.EngineResult.ok,
     );
-    expect(engine.commitSession(128, loopBeats: 0), EngineResult.ok);
-    expect(engine.play(), EngineResult.ok);
+    expect(engine.commitSession(128, loopBeats: 0), le.EngineResult.ok);
+    expect(engine.play(), le.EngineResult.ok);
     engine.pump(frames: 0);
   });
   tearDown(() async {
@@ -72,7 +72,7 @@ void main() {
     expect(engine.snapshot().tracks[0].headRate, 0.5);
     expect(repository.record(), EngineResult.transformed);
     expect(repository.record(channel: 1), EngineResult.transformed);
-    expect(engine.snapshot().tracks[0].state, TrackState.playing);
+    expect(engine.snapshot().tracks[0].state, le.TrackState.playing);
     final normal = repository.setSpeed(SpeedFactor.normal);
     engine.pump(frames: 1);
     expect(await normal, EngineResult.ok);
@@ -80,7 +80,7 @@ void main() {
     expect(repository.state.speed, SpeedFactor.normal);
     expect(repository.record(), EngineResult.ok);
     engine.pump(frames: 1);
-    expect(engine.snapshot().tracks[0].state, TrackState.overdubbing);
+    expect(engine.snapshot().tracks[0].state, le.TrackState.overdubbing);
     // A change during capture is refused at admission.
     expect(await repository.setSpeed(SpeedFactor.twice), EngineResult.notReady);
   });
@@ -122,9 +122,9 @@ void main() {
       // record-timing and mix settings to settle (notReady); what matters
       // here is that Speed does not refuse the take.
       expect(emptyRepository.record(), isNot(EngineResult.transformed));
-      expect(empty.record(), EngineResult.ok);
+      expect(empty.record(), le.EngineResult.ok);
       empty.pump(frames: 1);
-      expect(empty.snapshot().tracks[0].state, TrackState.recording);
+      expect(empty.snapshot().tracks[0].state, le.TrackState.recording);
     },
   );
 }

@@ -11,6 +11,7 @@ import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/app/view/encoder_navigation.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
+import 'package:segno/pedal/cubit/encoder_cubit.dart';
 import 'package:segno/theme/theme.dart';
 
 class _MockControl extends MockCubit<ControlState> implements ControlCubit;
@@ -34,8 +35,8 @@ void main() {
     link.hello();
     await tester.pump();
     await tester.pumpWidget(
-      RepositoryProvider.value(
-        value: pedal,
+      BlocProvider(
+        create: (_) => EncoderCubit(pedal: pedal),
         child: BlocProvider<ControlCubit>.value(
           value: control,
           child: MaterialApp(

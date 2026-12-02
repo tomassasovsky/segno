@@ -10,7 +10,6 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:segno/storage/view/storage_page.dart';
 import 'package:segno/theme/theme.dart';
-import 'package:storage_repository/storage_repository.dart';
 import 'package:usb_storage_client/usb_storage_client.dart';
 
 import '../helpers/helpers.dart';
@@ -41,7 +40,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     rig = StorageRig(volumes: volumes)..internal(free: internalFree);
     for (final record in volumes) {
-      rig.spaces[mountPoint(record.generation)] = const VolumeSpace(
+      rig.spaces[mountPoint(record.generation)] = const (
         totalBytes: usbTotal,
         freeBytes: usbFree,
       );

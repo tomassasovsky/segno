@@ -5,8 +5,6 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/control/binding/mix_value_scale.dart';
 
-import 'package:segno_engine/segno_engine.dart' show ClickMode, RecordTiming;
-
 void main() {
   group('ControlValueTarget canonical strings', () {
     test('an FX param round-trips and extends the part 3a address form', () {

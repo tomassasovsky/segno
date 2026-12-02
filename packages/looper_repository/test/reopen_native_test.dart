@@ -8,10 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno_engine/segno_engine.dart'
     as le
-    show AudioDevice, PumpedNativeEngine;
-
-import 'package:segno_engine/segno_engine.dart'
-    show EngineResult, FadeImage, ReopenOutcome, TrackState;
+    show AudioDevice, EngineResult, PumpedNativeEngine, TrackState;
 
 /// The reconnect supervisor against the REAL native engine (#1140): a pinned
 /// device is lost, reappears in enumeration, and the repository reopens it
@@ -40,11 +37,11 @@ void main() {
 
   /// Records a 64-frame loop of [value] on [channel] and lets it play.
   void recordLoop(int channel, double value) {
-    expect(engine.record(channel: channel), EngineResult.ok);
+    expect(engine.record(channel: channel), le.EngineResult.ok);
     engine.pump(frames: 64, input: value);
-    expect(engine.record(channel: channel), EngineResult.ok);
+    expect(engine.record(channel: channel), le.EngineResult.ok);
     engine.pump(frames: 0);
-    expect(engine.snapshot().tracks[channel].state, TrackState.playing);
+    expect(engine.snapshot().tracks[channel].state, le.TrackState.playing);
   }
 
   /// One repository poll on the current native snapshot.
@@ -108,9 +105,9 @@ void main() {
 
         recordLoop(0, .5);
         // One overdub pass: a committed layer the reopen must keep peelable.
-        expect(engine.record(), EngineResult.ok);
+        expect(engine.record(), le.EngineResult.ok);
         engine.pump(frames: 64, input: .25);
-        expect(engine.record(), EngineResult.ok);
+        expect(engine.record(), le.EngineResult.ok);
         engine
           ..pump(frames: 0)
           ..pump(frames: 1)
@@ -273,7 +270,7 @@ void main() {
       expect(repository.state.mixGeneration, mixGeneration);
       expect(repository.state.status.devicePresent, isFalse);
       expect(repository.state.status.reopen, isNull);
-      expect(engine.snapshot().tracks[0].state, TrackState.playing);
+      expect(engine.snapshot().tracks[0].state, le.TrackState.playing);
     });
   });
 }

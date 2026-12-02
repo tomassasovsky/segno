@@ -1,4 +1,5 @@
 import 'package:instrument_repository/src/models/instrument.dart';
+import 'package:meta/meta.dart';
 import 'package:segno_engine/segno_engine.dart';
 
 /// A release the engine could not take yet: retried until accepted.
@@ -11,7 +12,8 @@ typedef _Owed = ({int token, int? sustainSlot});
 /// and its release is then a harmless no-op.
 class NoteDispatcher {
   /// Creates a [NoteDispatcher] over [_engine]; [_instruments] reads the
-  /// current definitions.
+  /// current definitions. Only the instrument repository makes one.
+  @internal
   new({required this._engine, required this._instruments});
 
   final InstrumentHost _engine;

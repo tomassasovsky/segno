@@ -1,8 +1,8 @@
 name: update_repository
 description: >-
   Software-update domain: the update manifest, a pluggable platform backend
-  (the app supplies the appliance RAUC backend), and the check/stage/apply
-  orchestration the app's UpdateCubit drives.
+  (the appliance RAUC backend over appliance_client), and the
+  check/stage/apply orchestration the app's UpdateCubit drives.
 version: 0.1.0
 publish_to: none
 
@@ -11,8 +11,14 @@ environment:
   flutter: ^3.50.0
 
 dependencies:
+  appliance_client:
+    path: ../appliance_client
   meta: ^1.16.0
   pub_semver: ^2.2.0
+  # Only for system.dart, which hands the composition root its posix_spawn
+  # runners.
+  spawn_process:
+    path: ../spawn_process
 
 dev_dependencies:
   flutter_test:

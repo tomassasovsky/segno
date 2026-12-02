@@ -8,8 +8,6 @@ import 'package:segno/control/binding/fx_binding_resolver.dart';
 import 'package:segno/control/binding/fx_binding_target.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/fx_library_choice.dart';
-import 'package:segno_engine/segno_engine.dart'
-    show EngineResult, kTrackEffectMax;
 import 'package:settings_repository/settings_repository.dart';
 
 part 'fx_state.dart';
@@ -713,20 +711,29 @@ class FxCubit({
     }
   }
 
-  /// How much processing is left ([LooperRepository.fxRoomNs]).
-  // ignore: prefer_void_public_cubit_methods
-  int get roomNs => _repository.fxRoomNs;
-
-  /// What adding entries to [chain] at [address] would cost
-  /// ([LooperRepository.fxGrowthNs]).
-  // ignore: prefer_void_public_cubit_methods
-  int Function(List<TrackEffect>) growthCost(
+  /// Weighs what appending each of [additions] to [chain], the entries at
+  /// [address] now, would cost ([LooperRepository.fxGrowthNs]) against the
+  /// processing left ([LooperRepository.fxRoomNs]), into
+  /// [FxState.fitsRoom] by each addition's key.
+  void weighAdditions(
     FxAddress address,
     List<TrackEffect> chain,
-  ) =>
-      (added) => _repository.fxGrowthNs({
-        address: [...chain, ...added],
-      });
+    Map<String, List<TrackEffect>> additions,
+  ) {
+    final room = _repository.fxRoomNs;
+    emit(
+      state.copyWith(
+        fitsRoom: {
+          for (final MapEntry(:key, value: added) in additions.entries)
+            key:
+                _repository.fxGrowthNs({
+                  address: [...chain, ...added],
+                }) <=
+                room,
+        },
+      ),
+    );
+  }
 
   /// Moves to [kind], landing on the source that kind was left on.
   void showKind(FxDestinationKind kind) {

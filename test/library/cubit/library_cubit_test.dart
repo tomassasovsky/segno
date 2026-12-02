@@ -8,10 +8,10 @@ import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/library/cubit/library_cubit.dart';
-import 'package:segno_engine/segno_engine.dart'
-    show AuditionStart, AuditionState, EngineResult;
 import 'package:session_repository/session_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
+
+import '../../helpers/test_log.dart';
 
 class _MockPedalRepository extends Mock implements PedalRepository;
 
@@ -71,6 +71,7 @@ void main() {
     });
 
     LibraryCubit build() => LibraryCubit(
+      log: silentLog,
       sessions: sessions,
       storage: volumes,
       pedal: pedal,
@@ -309,6 +310,7 @@ void main() {
       });
 
       LibraryCubit fast() => LibraryCubit(
+        log: silentLog,
         sessions: sessions,
         storage: volumes,
         pedal: pedal,

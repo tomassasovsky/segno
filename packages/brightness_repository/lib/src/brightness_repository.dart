@@ -13,7 +13,7 @@ class BrightnessRepository {
   /// Whether the panel on [connector] takes brightness over DDC/CI.
   Future<bool> isSupported(String connector) {
     final client = _client;
-    if (client == null) return Future<bool>.value(false);
+    if (client == null) return Future<bool>.syncValue(false);
     return client.isSupported(connector);
   }
 
@@ -39,7 +39,7 @@ class DisplayOutputsRepository {
   /// The connector each screen is drawn on (`main -> HDMI-A-1`).
   Future<Map<String, String>> screenConnectors() {
     final client = _client;
-    if (client == null) return Future.value(const {});
+    if (client == null) return Future.syncValue(const {});
     return client.screenConnectors();
   }
 

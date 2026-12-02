@@ -10,7 +10,6 @@ environment:
   sdk: ^3.14.0
 
 dependencies:
-  meta: ^1.16.0
   toml: ^0.18.0
 
 dev_dependencies:

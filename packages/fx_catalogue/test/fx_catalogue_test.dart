@@ -20,7 +20,7 @@ class _DiskSource implements FxCatalogueSource {
   final String? manifest;
 
   @override
-  Future<Set<String>> listKeys() => Future.value(keys.toSet());
+  Future<Set<String>> listKeys() => Future.syncValue(keys.toSet());
 
   @override
   Future<String> loadString(String key) async {

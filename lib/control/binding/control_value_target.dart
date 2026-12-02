@@ -10,8 +10,6 @@ import 'package:segno/looper/model/record_length.dart';
 import 'package:segno/looper/model/record_start.dart';
 import 'package:segno/looper/model/record_timing.dart';
 
-import 'package:segno_engine/segno_engine.dart' show ClickMode, RecordTiming;
-
 /// What a continuous binding sweeps: an FX parameter, Mixer control, or
 /// master gain.
 ///

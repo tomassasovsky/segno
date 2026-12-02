@@ -4,8 +4,20 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:operation_guards/operation_guards.dart';
-import 'package:segno_engine/segno_engine.dart';
+import 'package:segno_engine/segno_engine.dart' as le;
+import 'package:segno_engine/segno_engine.dart'
+    hide
+        ClickMode,
+        GridDivision,
+        HistoryEntry,
+        HistoryKind,
+        LooperMode,
+        PitchMode,
+        RecordTiming,
+        TempoSource,
+        TrackHistory;
 import 'package:session_repository/session_repository.dart';
+import 'package:session_repository/src/engine_contract.dart';
 import 'package:wav_codec/wav_codec.dart';
 
 import 'helpers/fake_session_engine.dart';
@@ -203,7 +215,7 @@ void main() {
       final engine = _CommandSettlementEngine()
         ..pendingCommands = true
         ..tempoBpm = 90
-        ..tempoSource = TempoSource.manual
+        ..tempoSource = le.TempoSource.manual
         ..reportedLoopBars = 2
         ..seedTrack(0, Float32List.fromList([1, 2, 3, 4]));
       final dir = '${tempDir.path}/queued';
@@ -225,11 +237,11 @@ void main() {
       // A callback has now applied the queued command and published its report.
       engine
         ..tempoBpm = 156
-        ..tempoSource = TempoSource.tapped
+        ..tempoSource = le.TempoSource.tapped
         ..reportedLoopBars = 7
         ..tsNum = 7
         ..tsDen = 8
-        ..looperMode = LooperMode.sync
+        ..looperMode = le.LooperMode.sync
         ..primaryTrack = 0
         ..pendingCommands = false;
       final saved = await pending;
@@ -303,7 +315,7 @@ void main() {
         ..reportsRunning = false
         ..pendingCommands = true
         ..tempoBpm = 90
-        ..tempoSource = TempoSource.tapped
+        ..tempoSource = le.TempoSource.tapped
         ..reportedLoopBars = 7;
       final dir = '${tempDir.path}/offline';
       final saved = await repoFor(engine).save(
@@ -477,7 +489,7 @@ void main() {
     () async {
       final source = _CommandSettlementEngine()
         ..tempoBpm = 96
-        ..tempoSource = TempoSource.tapped
+        ..tempoSource = le.TempoSource.tapped
         ..reportedLoopBars = 5
         ..tsNum = 7
         ..tsDen = 8
@@ -626,7 +638,7 @@ void main() {
       // -trip through a save exactly as the live engine reports it.
       final engine = FakeSessionEngine()
         ..tempoBpm = 140.0
-        ..tempoSource = TempoSource.derived;
+        ..tempoSource = le.TempoSource.derived;
       final dir = '${tempDir.path}/dead-tempo';
 
       final session = await repoFor(engine).save(
@@ -736,7 +748,7 @@ void main() {
         ..seedTrack(1, Float32List.fromList([2, 2, 2, 2, 2, 2]))
         ..seedTrack(2, Float32List.fromList([3, 3, 3, 3, 3, 3, 3, 3]))
         ..tempoBpm = 80
-        ..tempoSource = TempoSource.manual
+        ..tempoSource = le.TempoSource.manual
         ..recordedTempoBpm = 120
         ..recordedLengthFrames = 4
         // The master is 6 at 80 BPM; track 0 was laid down at 120 (span 4),
@@ -771,7 +783,7 @@ void main() {
       final source = FakeSessionEngine()
         ..seedTrack(0, Float32List.fromList([1, 1, 1, 1]))
         ..tempoBpm = 120
-        ..tempoSource = TempoSource.manual
+        ..tempoSource = le.TempoSource.manual
         ..recordedTempoBpm = 120
         ..recordedLengthFrames = 4;
       final dir = '${tempDir.path}/s';
@@ -822,7 +834,7 @@ void main() {
     // point: "four un-synced, independently playing, free-form tracks",
     // extended to segno's 8).
     const lengths = [5, 7, 9, 11, 13, 17, 19, 23];
-    final source = FakeSessionEngine()..looperMode = LooperMode.free;
+    final source = FakeSessionEngine()..looperMode = le.LooperMode.free;
     for (final (channel, length) in lengths.indexed) {
       source.seedTrack(
         channel,
@@ -855,7 +867,7 @@ void main() {
     'save preserves mode, crown, and playback choices for every track',
     () async {
       final source = FakeSessionEngine()
-        ..looperMode = LooperMode.sync
+        ..looperMode = le.LooperMode.sync
         ..primaryTrack = 1
         ..seedTrack(0, Float32List.fromList([1, 1, 1, 1]))
         ..seedTrack(1, Float32List.fromList([2, 2, 2, 2]));
@@ -887,7 +899,7 @@ void main() {
     () async {
       final engine = FakeSessionEngine()
         ..tempoBpm = 120
-        ..tempoSource = TempoSource.manual
+        ..tempoSource = le.TempoSource.manual
         ..seedTrack(0, Float32List.fromList([1, 1, 1, 1]));
       final dir = '${tempDir.path}/no-musical-grid';
       await repoFor(engine).save(
@@ -1074,7 +1086,7 @@ void main() {
         [original, middle, live],
         undoDepth: 2,
         redoDepth: 1,
-        history: history,
+        history: [for (final entry in history) entry.toEngine],
       );
     final dir = '${tempDir.path}/peel_history';
     await repoFor(source).save(dir, settings: const SessionSettings());
@@ -1113,7 +1125,7 @@ void main() {
         undoDepth: 2,
         redoDepth: 1,
         publishedUndoDepth: 0,
-        history: history,
+        history: [for (final entry in history) entry.toEngine],
       );
     final dir = '${tempDir.path}/gated_depth';
     final saved = await repoFor(source)
@@ -1140,8 +1152,8 @@ void main() {
         undoDepth: 1,
         redoDepth: 1,
         history: const [
-          HistoryEntry(HistoryKind.layer),
-          HistoryEntry(HistoryKind.peel),
+          le.HistoryEntry(le.HistoryKind.layer),
+          le.HistoryEntry(le.HistoryKind.peel),
         ],
       );
     final dir = '${tempDir.path}/corrupt_history';
@@ -1177,7 +1189,7 @@ void main() {
         [original, doubled, half],
         undoDepth: 1,
         redoDepth: 1,
-        history: history,
+        history: [for (final entry in history) entry.toEngine],
       );
 
     test('save then read keeps every image at its own length and each '
@@ -1216,8 +1228,8 @@ void main() {
           undoDepth: 1,
           redoDepth: 1,
           history: const [
-            HistoryEntry(HistoryKind.layer),
-            HistoryEntry(HistoryKind.length, start: 4),
+            le.HistoryEntry(le.HistoryKind.layer),
+            le.HistoryEntry(le.HistoryKind.length, start: 4),
           ],
         );
       final dir = '${tempDir.path}/length_lineage';
@@ -1277,7 +1289,7 @@ void main() {
       final free = FakeSessionEngine()
         ..seedTrack(1, frames(6))
         ..seedTrack(0, frames(4))
-        ..looperMode = LooperMode.free;
+        ..looperMode = le.LooperMode.free;
       final dir = '${tempDir.path}/live_free';
       await repoFor(free).save(dir, settings: const SessionSettings());
       expect(
@@ -1788,6 +1800,26 @@ void main() {
       expect(File('$out/track0_lane0_L0_heard.wav').existsSync(), isFalse);
     },
   );
+
+  test('an export scratch directory starts empty, lists the files written '
+      'into it sorted, and is deleted with them', () {
+    final repository = rooted(FakeSessionEngine());
+    final scratch = repository.createExportScratch();
+    expect(Directory(scratch).listSync(), isEmpty);
+    File('$scratch/track1_lane0_L0.wav').writeAsBytesSync([1]);
+    File('$scratch/track0_lane0_L0.wav').writeAsBytesSync([0]);
+    Directory('$scratch/not-a-stem').createSync();
+
+    expect(repository.exportedFiles(scratch), [
+      'track0_lane0_L0.wav',
+      'track1_lane0_L0.wav',
+    ]);
+
+    repository.deleteExportScratch(scratch);
+    expect(Directory(scratch).existsSync(), isFalse);
+    // Deleting it again is nothing.
+    repository.deleteExportScratch(scratch);
+  });
 
   test('exportStems refuses a missing bundle', () async {
     await expectLater(

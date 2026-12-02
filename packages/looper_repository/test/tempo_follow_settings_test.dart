@@ -2,14 +2,8 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
-import 'package:segno_engine/segno_engine.dart'
-    show
-        EngineResult,
-        PitchMode,
-        TempoFollowState,
-        TempoSource,
-        TrackSnapshot,
-        TrackState;
+import 'package:segno_engine/segno_engine.dart' as le;
+import 'package:segno_engine/segno_engine.dart' show TrackSnapshot;
 
 import 'helpers/fake_audio_engine.dart';
 
@@ -91,8 +85,8 @@ void main() {
         EngineResult.ok,
       );
       expect(engine.settingCalls, [
-        (kind: 'pitch', channel: null, value: PitchMode.followsSpeed),
-        (kind: 'pitch', channel: 1, value: PitchMode.unchanged),
+        (kind: 'pitch', channel: null, value: le.PitchMode.followsSpeed),
+        (kind: 'pitch', channel: 1, value: le.PitchMode.unchanged),
       ]);
       expect(await repository.settlePitchMode(), EngineResult.ok);
       expect(repository.state.defaultPitchMode, PitchMode.followsSpeed);
@@ -102,7 +96,7 @@ void main() {
     test('an admission refusal sends nothing more; a failed receipt leaves '
         'the vector owed until Retry', () async {
       repository.startEngine(const EngineConfig());
-      engine.settingAdmission = EngineResult.invalid;
+      engine.settingAdmission = le.EngineResult.invalid;
       expect(
         repository.setFollowTempoSettings(
           defaultFollow: true,
@@ -113,8 +107,8 @@ void main() {
       expect(repository.followTempoRecoveryRequired, isFalse);
       expect(repository.defaultFollowTempo, isFalse);
       engine
-        ..settingAdmission = EngineResult.ok
-        ..settingResult = EngineResult.notReady;
+        ..settingAdmission = le.EngineResult.ok
+        ..settingResult = le.EngineResult.notReady;
       final failures = <EngineResult>[];
       final sub = repository.followTempoFailures.listen(failures.add);
       addTearDown(sub.cancel);
@@ -136,7 +130,7 @@ void main() {
         ),
         EngineResult.notReady, // owed: Retry first
       );
-      engine.settingResult = EngineResult.ok;
+      engine.settingResult = le.EngineResult.ok;
       expect(repository.recoverFollowTempoSettings(), EngineResult.ok);
       expect(await repository.settleFollowTempo(), EngineResult.ok);
       expect(repository.followTempoRecoveryRequired, isFalse);
@@ -169,8 +163,8 @@ void main() {
       });
       expect(repository.startEngine(const EngineConfig()), EngineResult.ok);
       expect(engine.settingCalls, [
-        (kind: 'pitch', channel: null, value: PitchMode.followsSpeed),
-        (kind: 'pitch', channel: 3, value: PitchMode.unchanged),
+        (kind: 'pitch', channel: null, value: le.PitchMode.followsSpeed),
+        (kind: 'pitch', channel: 3, value: le.PitchMode.unchanged),
       ]);
     });
 
@@ -181,10 +175,10 @@ void main() {
       expect(repository.state.tempoFollow, TempoFollowState.free);
       engine.nextSnapshot = engine.nextSnapshot.copyWith(
         recordedTempoBpm: 120,
-        tempoFollow: TempoFollowState.noFollower,
+        tempoFollow: le.TempoFollowState.noFollower,
         tracks: [
           const TrackSnapshot(
-            state: TrackState.playing,
+            state: le.TrackState.playing,
             volume: 1,
             muted: false,
             lengthFrames: 8000,

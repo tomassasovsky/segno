@@ -1,0 +1,95 @@
+import 'package:bloc_test/bloc_test.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:local_storage_client/testing.dart';
+import 'package:segno/looper/application/fade_settings.dart';
+import 'package:segno/looper/cubit/fade_durations_cubit.dart';
+import 'package:settings_repository/settings_repository.dart';
+
+import '../../helpers/test_fade_settings.dart';
+
+/// A store whose writes land and then throw, and whose repair is refused
+/// while [refuse] holds: the owner then owes the value.
+class _FailingStore extends FakeKeyValueStore {
+  bool refuse = false;
+
+  @override
+  Future<void> setString(String key, String value) async {
+    await super.setString(key, value);
+    if (refuse) throw StateError('wrote before reporting failure');
+  }
+
+  @override
+  Future<void> remove(String key) async {
+    if (refuse) throw StateError('remove refused');
+    await super.remove(key);
+  }
+}
+
+/// The durations at [defaultMs].
+Matcher _durations(int defaultMs) =>
+    isA<FadeDurations>().having((d) => d.defaultMs, 'defaultMs', defaultMs);
+
+void main() {
+  late FadeSettings settings;
+
+  setUp(() => settings = testFadeSettings());
+  tearDown(() => settings.close());
+
+  blocTest<FadeDurationsCubit, FadeDurations?>(
+    'is empty while the saved durations need recovery',
+    build: () => FadeDurationsCubit(settings: settings),
+    expect: () => <FadeDurations?>[],
+    verify: (cubit) {
+      expect(settings.needsRecovery, isTrue);
+      expect(cubit.state, isNull);
+    },
+  );
+
+  blocTest<FadeDurationsCubit, FadeDurations?>(
+    'holds the live durations once loaded, and follows a change',
+    build: () => FadeDurationsCubit(settings: settings),
+    act: (cubit) async {
+      await settings.load();
+      await settings.setDefault(2500);
+    },
+    expect: () => [_durations(4000), _durations(2500)],
+    verify: (cubit) => expect(cubit.state, same(settings.live)),
+  );
+
+  group('an owner that needs recovery again', () {
+    late _FailingStore store;
+    late FadeSettings owing;
+
+    setUp(() {
+      store = _FailingStore();
+      owing = testFadeSettings(settings: SettingsRepository(store: store));
+    });
+    tearDown(() => owing.close());
+
+    blocTest<FadeDurationsCubit, FadeDurations?>(
+      'goes back to empty, and comes back once it recovers',
+      build: () => FadeDurationsCubit(settings: owing),
+      act: (cubit) async {
+        await owing.load();
+        store.refuse = true;
+        await expectLater(owing.setDefault(8000), throwsStateError);
+        expect(owing.needsRecovery, isTrue);
+        store.refuse = false;
+        expect(await owing.recover(), isTrue);
+      },
+      expect: () => [_durations(4000), isNull, _durations(4000)],
+      verify: (cubit) => expect(cubit.state, same(owing.live)),
+    );
+  });
+
+  blocTest<FadeDurationsCubit, FadeDurations?>(
+    'stops following the owner when closed',
+    build: () => FadeDurationsCubit(settings: settings),
+    act: (cubit) async {
+      await cubit.close();
+      await settings.load();
+    },
+    expect: () => <FadeDurations?>[],
+    verify: (cubit) => expect(cubit.state, isNull),
+  );
+}

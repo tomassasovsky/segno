@@ -2,7 +2,7 @@
 
 Repository for the MIDI inputs Segno listens to. `MidiDeviceRepository` lists
 the host's MIDI inputs and captures every plugged-in one at once, one
-`midi_client` `MidiControllerSource` per device, so any connected controller
+`MidiControllerSource` per device, so any connected controller
 can feed the mappings learned from it. Each message on `messages` carries its
 device's capture lifetime (`MidiInputSession`). The repository checks for
 unplug and replug, saves which controller the MIDI page shows through the
@@ -15,8 +15,8 @@ cubit and the idle dimming host read it.
 ## Usage
 
 ```dart
-import 'package:midi_client/midi_client.dart';
 import 'package:midi_device_repository/midi_device_repository.dart';
+import 'package:midi_device_repository/system.dart';
 
 Future<void> showFirstDevice({
   required Future<({String id, String name})?> Function() loadSavedDevice,
@@ -24,7 +24,7 @@ Future<void> showFirstDevice({
   saveSavedDevice,
 }) async {
   final midi = MidiDeviceRepository(
-    captures: nativeMidiCaptures(client: MidiClient.new),
+    captures: nativeMidiCaptures(client: openNativeMidiClient),
     loadSavedDevice: loadSavedDevice,
     saveSavedDevice: saveSavedDevice,
   );

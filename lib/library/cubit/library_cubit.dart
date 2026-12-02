@@ -6,9 +6,7 @@ import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/library/application/audio_export.dart';
 import 'package:segno/library/model/library_listen_refusal.dart';
-import 'package:segno/logging/app_log.dart';
-import 'package:segno_engine/segno_engine.dart'
-    show AuditionStart, EngineResult, kAuditionMaxSeconds;
+import 'package:segno/logging/log_sink.dart';
 import 'package:session_repository/session_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
 
@@ -29,8 +27,8 @@ part 'library_state.dart';
 /// as the preview no longer playing.
 ///
 /// It runs Sessions > USB (pen section 34, plan Part 8): `Back up to USB`
-/// copies the selected bundle to the drive as one directory through the
-/// [StorageRepository] ([AudioExporter]'s package protocol: every file under
+/// copies the selected bundle to the drive as one directory through
+/// [StorageRepository.exportToDrive]'s package protocol (every file under
 /// a write lease into a hidden staging directory, then one rename, `Replace`
 /// keeping the old backup until the new one is in place), under a
 /// `transfer` guard; the USB location lists the drive's backups; `Restore
@@ -45,6 +43,7 @@ class LibraryCubit({
   required final SessionRepository _sessions,
   required StorageRepository storage,
   required PedalRepository pedal,
+  required final LogSink _log,
   required final GuardRegistry _guards,
 
   /// How often a playing preview's progress is read.
@@ -57,7 +56,6 @@ class LibraryCubit({
   }
 
   final StorageRepository _storage = storage;
-  final AudioExporter _exporter = AudioExporter(storage);
 
   /// The policy the last backup ran under, which `Retry` repeats.
   ConflictPolicy _backupPolicy = ConflictPolicy.ask;
@@ -176,7 +174,7 @@ class LibraryCubit({
     }
     // LISTEN_DIAG (#1305): what the engine said to the start, so an
     // appliance log shows a refusal, a rate conversion or a cancel.
-    AppLog.info(
+    _log.info(
       'LISTEN_DIAG start result=${started.result.name} '
       'frames=${started.frames} rate=${started.rate} '
       'sourceRate=${started.sourceRate} truncated=${started.truncated} '
@@ -227,7 +225,7 @@ class LibraryCubit({
     if (now.playing) {
       if (!_listenSeenPlaying) {
         // LISTEN_DIAG (#1305): the output pairs the preview sounds on.
-        AppLog.info(
+        _log.info(
           'LISTEN_DIAG playing pairs=${now.pairs} '
           'outputs=0x${now.outputs.toRadixString(16)} '
           'position=${now.position} frames=${now.frames}',
@@ -244,7 +242,7 @@ class LibraryCubit({
     // A start that never reported playing may still sit in the engine's
     // queue: withdraw it, so it cannot sound later with no Stop on screen.
     if (!_listenSeenPlaying) {
-      AppLog.info('LISTEN_DIAG never reported playing');
+      _log.info('LISTEN_DIAG never reported playing');
       _sessions.stopAudition();
     }
     _endListen();
@@ -468,12 +466,12 @@ class LibraryCubit({
         purpose: _backupPurpose,
       );
       final files = await _sessions.bundleFiles(id);
-      await _exporter.run(
-        AudioExportPlan(
+      await _storage.exportToDrive(
+        DriveExportPlan(
           name: id,
           folder: AudioExportFolders.sessions,
           package: true,
-          files: [for (final f in files) AudioExportFile('$bundle/$f', f)],
+          files: [for (final f in files) DriveExportFile('$bundle/$f', f)],
         ),
         generation: drive.generation,
         policy: policy,
@@ -507,7 +505,7 @@ class LibraryCubit({
           ),
         );
       }
-    } on AudioExportCancelled {
+    } on DriveExportCancelled {
       if (!isClosed) emit(state.copyWith(clearBackup: true));
     } on GuardRefused catch (e) {
       if (!isClosed) {

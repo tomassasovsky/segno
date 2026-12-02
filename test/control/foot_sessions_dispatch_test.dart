@@ -14,10 +14,13 @@ import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_sessions.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
+import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
+import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/test_log.dart';
 
 class _Rig {
   new() {
@@ -28,18 +31,21 @@ class _Rig {
     persistence = FxChainPersistence(looper: looper);
     pedal = PedalRepository(link);
     performance = PerformanceRepository(
+      bootId: () => '',
       storageIo: NativeStorageIo.new,
       guards: GuardRegistry(),
       engine: engine,
       exportsRoot: () async => Directory.systemTemp.path,
     );
     fade = FadeSettings(
+      log: silentLog,
       repository: looper,
       settings: settings,
       blocked: () => false,
       sessionBlocked: () => false,
     );
     control = ControlCubit(
+      log: silentLog,
       looper: looper,
       pedal: pedal,
       settings: settings,
@@ -59,10 +65,16 @@ class _Rig {
         fade: fade,
       ),
       takeLocked: () => locked,
-      startNewLoop: () => asked.add('new session'),
-      saveSession: () => asked.add('save'),
-      openSession: (id) => asked.add('open $id'),
-      refreshSessions: () => asked.add('refresh'),
+      tunerSettings: TunerSettings(settings: settings),
+      sessions: SessionControls()
+        ..commands.listen(
+          (command) => asked.add(switch (command) {
+            NewSessionCommand() => 'new session',
+            SaveSessionCommand() => 'save',
+            OpenSessionCommand(:final id) => 'open $id',
+            RefreshSessionsCommand() => 'refresh',
+          }),
+        ),
     );
     link.hello();
   }

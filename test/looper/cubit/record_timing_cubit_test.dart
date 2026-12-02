@@ -6,10 +6,10 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/cubit/record_timing_cubit.dart';
 import 'package:segno/looper/model/record_timing.dart';
-import 'package:segno_engine/segno_engine.dart' show GridDivision, RecordTiming;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/test_log.dart';
 
 class _Store extends FakeKeyValueStore {
   Completer<void>? gate;
@@ -30,6 +30,7 @@ void main() {
     store = _Store();
     repository = LooperRepository(engine: FakeAudioEngine());
     owner = RecordTimingSettings(
+      log: silentLog,
       repository: repository,
       settings: SettingsRepository(store: store),
     );

@@ -17,11 +17,15 @@ import 'package:segno/audio_setup/cubit/monitor_cubit.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
+import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show EngineResult, NativeStorageIo, TrackSnapshot, TrackState;
+    show NativeStorageIo, TrackSnapshot;
+import 'package:segno_engine/segno_engine.dart' as le;
+import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/test_log.dart';
 
 class _Clock {
   Future<void> pump([Duration duration = Duration.zero]) =>
@@ -32,15 +36,17 @@ class _Engine extends FakeAudioEngine {
   bool refuseMute = false;
   final recordedChannels = <int>[];
   @override
-  EngineResult record({int channel = 0}) {
+  le.EngineResult record({int channel = 0}) {
     recordedChannels.add(channel);
     return super.record(channel: channel);
   }
 
   @override
-  EngineResult setMonitorInputMute({required int input, required bool muted}) =>
-      refuseMute
-      ? EngineResult.notReady
+  le.EngineResult setMonitorInputMute({
+    required int input,
+    required bool muted,
+  }) => refuseMute
+      ? le.EngineResult.notReady
       : super.setMonitorInputMute(input: input, muted: muted);
 }
 
@@ -66,7 +72,7 @@ class _Rig {
         for (var channel = 0; channel < 8; channel++)
           if (recorded.contains(channel))
             const TrackSnapshot(
-              state: TrackState.playing,
+              state: le.TrackState.playing,
               volume: 1,
               muted: false,
               lengthFrames: 48000,
@@ -85,6 +91,7 @@ class _Rig {
     persistence = FxChainPersistence(looper: looper);
     pedal = PedalRepository(link);
     performance = PerformanceRepository(
+      bootId: () => '',
       storageIo: NativeStorageIo.new,
       guards: GuardRegistry(),
       engine: engine,
@@ -92,6 +99,8 @@ class _Rig {
     );
     final ownedFade = testFadeSettings();
     control = ControlCubit(
+      sessions: SessionControls(),
+      log: silentLog,
       looper: looper,
       pedal: pedal,
       settings: settings,
@@ -110,6 +119,7 @@ class _Rig {
         recordTiming: FakeRecordTimingControl(),
         fade: ownedFade,
       ),
+      tunerSettings: TunerSettings(settings: settings),
     );
     link.hello();
   }
@@ -292,7 +302,7 @@ void main() {
             r.engine.nextSnapshot = r.engine.nextSnapshot.copyWith(
               tracks: [
                 const TrackSnapshot(
-                  state: TrackState.playing,
+                  state: le.TrackState.playing,
                   volume: .4,
                   muted: false,
                   lengthFrames: 96000,

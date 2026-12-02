@@ -1,11 +1,11 @@
 import 'dart:async';
 
 import 'package:looper_repository/looper_repository.dart';
+import 'package:segno/logging/log_sink.dart';
 import 'package:segno/looper/application/settings_families.dart';
 import 'package:segno/looper/application/settings_owner.dart';
 import 'package:segno/looper/model/record_start.dart';
 import 'package:segno/looper/model/tempo_state.dart';
-import 'package:segno_engine/segno_engine.dart' show ClickMode, EngineResult;
 import 'package:settings_repository/settings_repository.dart';
 
 /// Owns the tempo grid settings (plan A5), and presents the Click volume,
@@ -24,17 +24,21 @@ class TempoSettings {
   new({
     required LooperRepository repository,
     required SettingsRepository settings,
+    required LogSink log,
   }) : _repository = repository,
        _settings = settings,
        clickVolumeOwner = SettingsOwner(
+         log: log,
          repository: repository,
          family: ClickVolumeFamily(repository: repository, settings: settings),
        ),
        clickModeOwner = SettingsOwner(
+         log: log,
          repository: repository,
          family: HearClickFamily(repository: repository, settings: settings),
        ),
        recordStartOwner = SettingsOwner(
+         log: log,
          repository: repository,
          family: RecordStartFamily(repository: repository, settings: settings),
        ) {

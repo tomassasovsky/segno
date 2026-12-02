@@ -15,7 +15,7 @@ import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/backing/model/backing_mix.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
-import 'package:segno/looper/bloc/looper_bloc.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tempo_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/view/audio_routing/audio_routing_page.dart';
@@ -24,11 +24,10 @@ import 'package:segno/looper/view/audio_routing/input_setup_tab.dart';
 import 'package:segno/looper/view/audio_routing/output_routing_tab.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/theme/theme.dart';
-import 'package:segno_engine/segno_engine.dart'
-    show EngineResult, TrackState, kInputTrimStepDb, kMaxLanes, kMinInputTrimDb;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../../helpers/helpers.dart';
+import '../../../helpers/test_log.dart';
 
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
     implements LooperBloc;
@@ -182,7 +181,11 @@ void main() {
       mixSettings: testMixSettings(repository, settings: settings),
     );
     addTearDown(() => unawaited(monitors.close()));
-    tempoOwner = TempoSettings(repository: repository, settings: settings);
+    tempoOwner = TempoSettings(
+      log: silentLog,
+      repository: repository,
+      settings: settings,
+    );
     final closeTempoOwner = tempoOwner.close;
     addTearDown(() => unawaited(closeTempoOwner()));
     tempo = TempoCubit(settings: tempoOwner);

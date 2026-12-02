@@ -15,11 +15,10 @@ import 'package:segno/looper/model/playback_options.dart';
 import 'package:segno/looper/model/record_options.dart';
 import 'package:segno/looper/model/record_timing.dart';
 import 'package:segno/looper/model/tempo_state.dart';
-import 'package:segno_engine/segno_engine.dart'
-    show ClickMode, GridDivision, PitchMode, RecordTiming, TempoSource;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/test_log.dart';
 
 class _DelayedSettingsRepository extends SettingsRepository {
   new({required super.store});
@@ -92,15 +91,25 @@ void main() {
     () async {
       final delayed = await delayedSettings();
       final playback = PlaybackSettings(
+        log: silentLog,
         repository: repository,
         settings: delayed,
       );
       final quantize = RecordTimingSettings(
+        log: silentLog,
         repository: repository,
         settings: delayed,
       );
-      final record = RecordSettings(repository: repository, settings: delayed);
-      final tempo = TempoSettings(repository: repository, settings: delayed);
+      final record = RecordSettings(
+        log: silentLog,
+        repository: repository,
+        settings: delayed,
+      );
+      final tempo = TempoSettings(
+        log: silentLog,
+        repository: repository,
+        settings: delayed,
+      );
       addTearDown(playback.close);
       addTearDown(quantize.close);
       addTearDown(record.close);
@@ -186,15 +195,25 @@ void main() {
     () async {
       final delayed = await delayedSettings();
       final playback = PlaybackSettings(
+        log: silentLog,
         repository: repository,
         settings: delayed,
       );
       final quantize = RecordTimingSettings(
+        log: silentLog,
         repository: repository,
         settings: delayed,
       );
-      final record = RecordSettings(repository: repository, settings: delayed);
-      final tempo = TempoSettings(repository: repository, settings: delayed);
+      final record = RecordSettings(
+        log: silentLog,
+        repository: repository,
+        settings: delayed,
+      );
+      final tempo = TempoSettings(
+        log: silentLog,
+        repository: repository,
+        settings: delayed,
+      );
       addTearDown(playback.close);
       addTearDown(quantize.close);
       addTearDown(record.close);
@@ -257,7 +276,11 @@ void main() {
     'a Hear click edit preserves independent pending Tempo preferences',
     () async {
       final delayed = await delayedSettings();
-      final tempo = TempoSettings(repository: repository, settings: delayed);
+      final tempo = TempoSettings(
+        log: silentLog,
+        repository: repository,
+        settings: delayed,
+      );
       addTearDown(tempo.close);
       addTearDown(() {
         if (!delayed.ready.isCompleted) delayed.ready.complete();
@@ -298,8 +321,16 @@ void main() {
     'a Sound start edit preserves independent delayed Tempo preferences',
     () async {
       final delayed = await delayedSettings();
-      final record = RecordSettings(repository: repository, settings: delayed);
-      final tempo = TempoSettings(repository: repository, settings: delayed);
+      final record = RecordSettings(
+        log: silentLog,
+        repository: repository,
+        settings: delayed,
+      );
+      final tempo = TempoSettings(
+        log: silentLog,
+        repository: repository,
+        settings: delayed,
+      );
       addTearDown(record.close);
       addTearDown(tempo.close);
       final loading = tempo.load();
@@ -321,8 +352,16 @@ void main() {
 
   test('only Tempo restores the coupled startup start methods', () async {
     await settings.saveRecordStartSettings(countInBars: 2, soundStart: false);
-    final record = RecordSettings(repository: repository, settings: settings);
-    final tempo = TempoSettings(repository: repository, settings: settings);
+    final record = RecordSettings(
+      log: silentLog,
+      repository: repository,
+      settings: settings,
+    );
+    final tempo = TempoSettings(
+      log: silentLog,
+      repository: repository,
+      settings: settings,
+    );
     addTearDown(record.close);
     addTearDown(tempo.close);
     await Future.wait([record.load(), tempo.load()]);
@@ -341,8 +380,16 @@ void main() {
         ..values['tempo.count_in_bars'] = 2
         ..values['looper.auto_record'] = true;
       final invalid = SettingsRepository(store: store);
-      final record = RecordSettings(repository: repository, settings: invalid);
-      final tempo = TempoSettings(repository: repository, settings: invalid);
+      final record = RecordSettings(
+        log: silentLog,
+        repository: repository,
+        settings: invalid,
+      );
+      final tempo = TempoSettings(
+        log: silentLog,
+        repository: repository,
+        settings: invalid,
+      );
       addTearDown(record.close);
       addTearDown(tempo.close);
       await Future.wait([record.load(), tempo.load()]);
@@ -357,8 +404,11 @@ void main() {
   test(
     'offline playback defaults survive polling, recall and explicit reset',
     () async {
-      final owner = (() =>
-          PlaybackSettings(repository: repository, settings: settings))();
+      final owner = (() => PlaybackSettings(
+        log: silentLog,
+        repository: repository,
+        settings: settings,
+      ))();
       addTearDown(owner.close);
       await ((PlaybackSettings cubit) async {
         await cubit.load();
@@ -428,6 +478,7 @@ void main() {
     'offline quantize follows recalled timing and toggles from that value',
     build: () {
       timingOwner = RecordTimingSettings(
+        log: silentLog,
         repository: repository,
         settings: settings,
       );
@@ -457,8 +508,11 @@ void main() {
   test(
     'offline count-in and Sound edits use the same confirmed owner',
     () async {
-      final owner = (() =>
-          TempoSettings(repository: repository, settings: settings))();
+      final owner = (() => TempoSettings(
+        log: silentLog,
+        repository: repository,
+        settings: settings,
+      ))();
       addTearDown(owner.close);
       await ((TempoSettings cubit) async {
         await cubit.load();
@@ -499,8 +553,11 @@ void main() {
   );
 
   test('offline musical settings follow full recall and reset', () async {
-    final owner = (() =>
-        TempoSettings(repository: repository, settings: settings))();
+    final owner = (() => TempoSettings(
+      log: silentLog,
+      repository: repository,
+      settings: settings,
+    ))();
     addTearDown(owner.close);
     await ((TempoSettings cubit) async {
       await cubit.load();
@@ -564,8 +621,11 @@ void main() {
   test(
     'rapid start-method edits persist the last choice in both directions',
     () async {
-      final owner = (() =>
-          TempoSettings(repository: repository, settings: settings))();
+      final owner = (() => TempoSettings(
+        log: silentLog,
+        repository: repository,
+        settings: settings,
+      ))();
       addTearDown(owner.close);
       await ((TempoSettings cubit) async {
         await cubit.load();

@@ -1,8 +1,7 @@
 import 'dart:async';
 
-import 'package:looper_repository/looper_repository.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:segno/app/app_notices.dart';
+import 'package:segno/control/binding/control_rig.dart';
 import 'package:segno/control/model/external_feedback.dart';
 import 'package:segno/control/view/external_feedback_text.dart';
 import 'package:segno/l10n/l10n.dart';
@@ -21,13 +20,14 @@ import 'package:segno/notices/notices.dart';
 class ExternalFeedbackNotices {
   /// Starts saying what [feedback] reports, in the notice centre.
   ///
-  /// The track names are read when a message goes up; the looper names an
-  /// effect's parameters.
+  /// The track names are read when a message goes up. `rig` is read each
+  /// time the message is drawn, and names an effect or a value the way the
+  /// control catalogue does.
   new({
     required Stream<ExternalFeedback> feedback,
     required this._notices,
     required this._trackNames,
-    required this._looper,
+    required this._rig,
     this.interval = const Duration(milliseconds: 100),
   }) {
     _subscription = feedback.listen(_onFeedback);
@@ -38,7 +38,7 @@ class ExternalFeedbackNotices {
 
   final NoticesCubit _notices;
   final List<String> Function() _trackNames;
-  final LooperRepository _looper;
+  final ControlRig Function() _rig;
   late final StreamSubscription<ExternalFeedback> _subscription;
   Timer? _timer;
   ExternalFeedback? _pending;
@@ -65,7 +65,7 @@ class ExternalFeedbackNotices {
     final hasBody = feedback.actions.isEmpty && !multiTarget;
     ({String title, String? body, List<({String label, String value})> rows})
     text(AppLocalizations l10n) =>
-        externalFeedbackText(l10n, names, _looper, feedback);
+        externalFeedbackText(l10n, names, _rig(), feedback);
     final detailRows = multiTarget
         ? [
             for (var index = 0; index < feedback.targetCount; index++)
@@ -82,7 +82,7 @@ class ExternalFeedbackNotices {
         brief: true,
         title: (l10n) => text(l10n).title,
         body: hasBody ? (l10n) => text(l10n).body! : null,
-        icon: multiTarget ? LucideIcons.layers2 : null,
+        icon: multiTarget ? NoticeIcon.layers : null,
         detailRows: detailRows,
       ),
     );

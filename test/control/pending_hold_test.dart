@@ -14,11 +14,15 @@ import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
+import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show NativeStorageIo, TrackSnapshot, TrackState;
+    show NativeStorageIo, TrackSnapshot;
+import 'package:segno_engine/segno_engine.dart' as le;
+import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/test_log.dart';
 
 /// The Pending Hold cue's state (#1229 Part 1): which pedals have a hold
 /// armed and not yet settled, published by the one gesture interpreter.
@@ -29,7 +33,7 @@ class _Rig {
         for (var channel = 0; channel < 8; channel++)
           if (channel < 2)
             const TrackSnapshot(
-              state: TrackState.playing,
+              state: le.TrackState.playing,
               volume: 1,
               muted: false,
               lengthFrames: 48000,
@@ -49,18 +53,22 @@ class _Rig {
     persistence = FxChainPersistence(looper: looper);
     pedal = PedalRepository(link);
     performance = PerformanceRepository(
+      bootId: () => '',
       storageIo: NativeStorageIo.new,
       guards: GuardRegistry(),
       engine: engine,
       exportsRoot: () async => Directory.systemTemp.path,
     );
     fade = FadeSettings(
+      log: silentLog,
       repository: looper,
       settings: settings,
       blocked: () => false,
       sessionBlocked: () => false,
     );
     control = ControlCubit(
+      sessions: SessionControls(),
+      log: silentLog,
       looper: looper,
       pedal: pedal,
       settings: settings,
@@ -79,6 +87,7 @@ class _Rig {
         recordTiming: FakeRecordTimingControl(),
         fade: fade,
       ),
+      tunerSettings: TunerSettings(settings: settings),
     );
     link.hello();
   }

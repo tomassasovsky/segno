@@ -2,8 +2,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno_engine/segno_engine.dart' as engine;
 
-import 'package:segno_engine/segno_engine.dart' show EngineResult;
-
 import 'helpers/fake_audio_engine.dart';
 
 void main() {
@@ -65,7 +63,7 @@ void main() {
     final chain = [BuiltInEffect(type: TrackEffectType.drive)];
     repo.setOutputEffects(bus: 1, effects: chain, chainEnabled: false);
     final before = repo.allOutputChains();
-    audio.nextRecipeResult = EngineResult.invalid;
+    audio.nextRecipeResult = engine.EngineResult.invalid;
     expect(
       repo.setOutputEffects(bus: 1, effects: const [], chainEnabled: true),
       EngineResult.invalid,

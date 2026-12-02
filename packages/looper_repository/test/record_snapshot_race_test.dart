@@ -10,15 +10,8 @@ import 'package:looper_repository/looper_repository.dart';
 // package — every other name is the domain type from the looper_repository
 // barrel.
 import 'package:segno_engine/segno_engine.dart'
-    show
-        EngineResult,
-        EngineSnapshot,
-        FxFingerprint,
-        PendingLaunchAction,
-        PumpedNativeEngine,
-        RecordImage,
-        RecordStartEditKind,
-        TrackState;
+    show EngineSnapshot, FxFingerprint, PumpedNativeEngine, RecordImage;
+import 'package:segno_engine/segno_engine.dart' as le;
 
 class _CaptureImageEngine extends PumpedNativeEngine {
   RecordImage? lastImage;
@@ -36,7 +29,7 @@ class _CaptureImageEngine extends PumpedNativeEngine {
   }
 
   @override
-  EngineResult recordWithImage(RecordImage image, {int channel = 0}) {
+  le.EngineResult recordWithImage(RecordImage image, {int channel = 0}) {
     lastImage = image;
     imageChannels.add(channel);
     final result = super.recordWithImage(image, channel: channel);
@@ -99,7 +92,7 @@ void main() {
       test('shared Count-in joins prepare their own images and cancellation '
           'retains the surviving image until its original deadline '
           '(interleaved=$interleaved)', () async {
-        expect(engine.setTempo(120), EngineResult.ok);
+        expect(engine.setTempo(120), le.EngineResult.ok);
         engine.pump(frames: 0);
         expect(
           repo.setRecordStartSettings(
@@ -128,11 +121,11 @@ void main() {
         expect(engine.imageChannels, [6, 1]);
         expect(
           engine.snapshot().tracks[6].pendingLaunch,
-          PendingLaunchAction.record,
+          le.PendingLaunchAction.record,
         );
         expect(
           engine.snapshot().tracks[1].pendingLaunch,
-          PendingLaunchAction.record,
+          le.PendingLaunchAction.record,
         );
         expect(repo.record(channel: 6), EngineResult.ok);
         engine.pump(frames: 0);
@@ -140,12 +133,12 @@ void main() {
         await Future<void>.delayed(Duration.zero);
         expect(engine.imageChannels, [6, 1]); // cancel prepares nothing
         engine.pump(frames: 59999);
-        expect(engine.snapshot().tracks[1].state, TrackState.empty);
+        expect(engine.snapshot().tracks[1].state, le.TrackState.empty);
         engine.pump(frames: 1);
         ticker.add(null);
         await Future<void>.delayed(Duration.zero);
-        expect(engine.snapshot().tracks[1].state, TrackState.recording);
-        expect(engine.snapshot().tracks[6].state, TrackState.empty);
+        expect(engine.snapshot().tracks[1].state, le.TrackState.recording);
+        expect(engine.snapshot().tracks[6].state, le.TrackState.empty);
         expect(
           engine.snapshot().tracks[1].imageRevision,
           engine.lastImage!.revision,

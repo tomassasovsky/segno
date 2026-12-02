@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:brightness_client/brightness_client.dart';
+import 'package:brightness_repository/brightness_repository.dart';
 import 'package:console_facts_client/console_facts_client.dart';
+import 'package:console_facts_repository/console_facts_repository.dart';
 import 'package:controller_repository/controller_repository.dart';
 import 'package:cpu_load_repository/cpu_load_repository.dart';
 import 'package:flutter/foundation.dart';
@@ -13,12 +15,15 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:midi_client/testing.dart';
 import 'package:midi_device_repository/midi_device_repository.dart';
+import 'package:midi_device_repository/testing.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:pedal_repository/testing.dart';
 import 'package:performance_repository/performance_repository.dart';
+import 'package:power_key_client/power_key_client.dart';
+import 'package:readout_repository/readout_repository.dart';
+import 'package:screen_link_client/screen_link_client.dart';
 import 'package:segno/app/app.dart';
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
@@ -27,7 +32,6 @@ import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/appliance/cubit/idle_dim_cubit.dart';
 import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
 import 'package:segno/appliance/power_off/power_gate.dart';
-import 'package:segno/appliance/power_off/power_key_source.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/audio_setup/view/device_page.dart';
 import 'package:segno/control/control.dart';
@@ -35,12 +39,10 @@ import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/library/cubit/library_cubit.dart';
 import 'package:segno/logging/app_log.dart';
-import 'package:segno/looper/application/playback_settings.dart';
 import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/looper/looper.dart';
-import 'package:segno/looper/model/audio_tempo.dart';
 import 'package:segno/looper/model/owned_setting.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/performance/cubit/recording_destination_cubit.dart';
@@ -49,40 +51,30 @@ import 'package:segno/settings/settings.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
 import 'package:segno/visualizer/visualizer.dart';
-import 'package:segno_engine/segno_engine.dart'
-    as le
-    show
-        AudioDevice,
-        EngineSnapshot,
-        LaneSnapshot,
-        LatencyState,
-        NativeStorageIo,
-        TrackSnapshot,
-        TrackState;
-import 'package:segno_engine/segno_engine.dart'
-    show
-        ClickMode,
-        EngineResult,
-        GridDivision,
-        LooperMode,
-        PitchMode,
-        RecordTiming,
-        ReopenOutcome,
-        TempoSource;
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
 import 'package:touch_calibration_client/touch_calibration_client.dart';
+import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 import 'package:update_repository/update_repository.dart';
 import 'package:usb_storage_client/usb_storage_client.dart';
+import 'package:wifi_client/wifi_client.dart';
 import 'package:wifi_repository/wifi_repository.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/link_streams.dart';
 
 const _unsupportedWifi = WifiRepository(client: UnsupportedWifiClient());
-const _unsupportedBrightness = UnsupportedBrightnessClient();
-const _unknownDisplays = UnknownDisplayOutputs();
-const _unsupportedTouch = UnsupportedTouchCalibrationClient();
+const _unsupportedBrightness = BrightnessRepository(
+  client: UnsupportedBrightnessClient(),
+);
+const _unknownDisplays = DisplayOutputsRepository(
+  client: UnknownDisplayOutputs(),
+);
+const TouchCalibrationRepository _unsupportedTouch = TouchCalibrationRepository(
+  client: UnsupportedTouchCalibrationClient(),
+);
 const _unsupportedCpuLoad = CpuLoadRepository.unsupported();
 
 /// The unsupported repositories and clients [App] used to construct when a
@@ -92,7 +84,7 @@ const _unsupportedCpuLoad = CpuLoadRepository.unsupported();
   GuardRegistry guards,
   StorageRepository storage,
   PedalRepository pedal,
-  ConsoleFactsClient consoleFacts,
+  ConsoleFactsRepository consoleFacts,
   UpdateRepository updates,
 })
 _passedClients(
@@ -101,6 +93,7 @@ _passedClients(
   PedalRepository? pedal,
   ConsoleFactsClient? consoleFacts,
   UpdateRepository? updates,
+  Future<void> Function()? powerOff,
   void Function(void Function() callback)? own,
 }) {
   final guards = GuardRegistry();
@@ -120,10 +113,17 @@ _passedClients(
     guards: guards,
     storage: resolvedStorage,
     pedal: pedal ?? PedalRepository(NoopPedalLink()),
-    consoleFacts: consoleFacts ?? const UnsupportedConsoleFactsClient(),
+    consoleFacts: ConsoleFactsRepository(
+      client: consoleFacts ?? const UnsupportedConsoleFactsClient(),
+    ),
     updates:
         updates ??
-        const UpdateRepository(backend: UnsupportedPlatformBackend()),
+        UpdateRepository(
+          backend: UnsupportedPlatformBackend(
+            powerOff: powerOff ?? () async {},
+            reboot: () async {},
+          ),
+        ),
   );
 }
 
@@ -171,6 +171,15 @@ class _FakeUpdateBackend implements PlatformUpdateBackend {
 
   @override
   Stream<double> installPackage(String path) => Stream.fromIterable(const [1]);
+
+  @override
+  void discardPackage(String path) {}
+
+  @override
+  Future<void> powerOff() async {}
+
+  @override
+  Future<void> reboot() async {}
 }
 
 /// Same as [_FakeUpdateBackend], but [fetchManifest] waits until [complete] so
@@ -194,7 +203,7 @@ class _DeferredUpdateBackend extends _FakeUpdateBackend {
   Future<UpdateManifest?> fetchManifest() => _manifest.future;
 }
 
-class _RecordingWindowService implements WaveformWindowService {
+class _RecordingWindowService with LinkStreams implements MainScreenLink {
   new({this.openResult = true});
 
   /// What [open] reports — `false` simulates a window that never readies.
@@ -217,22 +226,14 @@ class _RecordingWindowService implements WaveformWindowService {
   Duration readoutFailDelay = Duration.zero;
 
   @override
-  void Function()? onWindowReady;
-
-  @override
-  void Function()? onWindowActivity;
-
-  @override
-  void Function(({double x, double y}) tap)? onCalibrationTap;
-
-  @override
-  void Function(ReadoutCommand command)? onReadoutCommand;
+  Future<bool> ping() async => false;
 
   /// Every refusal the app sent back to the readout.
   final refusals = <ReadoutRefusal>[];
 
   @override
-  void showRefusal(ReadoutRefusal refusal) => refusals.add(refusal);
+  void showRefusal(String refusal) =>
+      refusals.add(ReadoutRefusal.fromName(refusal)!);
 
   @override
   Future<bool> showCalibrationTarget(
@@ -241,7 +242,8 @@ class _RecordingWindowService implements WaveformWindowService {
   }) async => false;
 
   @override
-  Future<void> pushReadout(PerformanceReadout readout) async {
+  Future<void> pushReadout(Map<String, Object?> map) async {
+    final readout = PerformanceReadout.fromMap(map);
     readouts.add(readout);
     if (failNextReadoutPushes > 0) {
       failNextReadoutPushes--;
@@ -253,7 +255,6 @@ class _RecordingWindowService implements WaveformWindowService {
     deliveredReadouts.add(readout);
   }
 
-  @override
   bool get isOpen => _open;
 
   @override
@@ -534,15 +535,15 @@ class _ClickModeStore extends FakeKeyValueStore {
 /// Refuses every punch-in as the engine refuses one on a reversed track.
 class _ReversedEngine extends FakeAudioEngine {
   @override
-  EngineResult record({int channel = 0}) => EngineResult.reversed;
+  le.EngineResult record({int channel = 0}) => le.EngineResult.reversed;
 }
 
 class _RefusingClickModeEngine extends FakeAudioEngine {
   bool refuseMode = false;
 
   @override
-  EngineResult setClickMode(ClickMode mode) =>
-      refuseMode ? EngineResult.invalid : super.setClickMode(mode);
+  le.EngineResult setClickMode(le.ClickMode mode) =>
+      refuseMode ? le.EngineResult.invalid : super.setClickMode(mode);
 }
 
 class _DecayStore extends FakeKeyValueStore {
@@ -714,6 +715,8 @@ class _PowerKey implements PowerKeySource {
 
   void press() => _presses.add(null);
 
+  bool get closed => _presses.isClosed;
+
   @override
   Future<void> close() => _presses.close();
 }
@@ -758,13 +761,13 @@ class _RefusingTimingEngine extends FakeAudioEngine {
   bool refuseTiming = false;
 
   @override
-  EngineResult setRecordTimingSettings({
-    required RecordTiming defaultTiming,
-    required GridDivision rememberedDivision,
-    required Map<int, RecordTiming> trackOverrides,
+  le.EngineResult setRecordTimingSettings({
+    required le.RecordTiming defaultTiming,
+    required le.GridDivision rememberedDivision,
+    required Map<int, le.RecordTiming> trackOverrides,
     required int editMask,
   }) => refuseTiming
-      ? EngineResult.notReady
+      ? le.EngineResult.notReady
       : super.setRecordTimingSettings(
           defaultTiming: defaultTiming,
           rememberedDivision: rememberedDivision,
@@ -821,6 +824,7 @@ void main() {
         syncDirectory: (_) {},
       );
       performanceRepository = PerformanceRepository(
+        bootId: () => '',
         storageIo: le.NativeStorageIo.new,
         guards: GuardRegistry(),
         engine: FakeAudioEngine(),
@@ -839,7 +843,7 @@ void main() {
 
     Future<void> pumpApp(
       WidgetTester tester,
-      WaveformWindowService windowService, {
+      MainScreenLink windowService, {
       Future<void> Function()? powerOff,
       PowerKeySource? powerKeySource,
       ConsoleFactsClient? consoleFacts,
@@ -849,6 +853,7 @@ void main() {
         performanceRepository,
         storage: storage,
         consoleFacts: consoleFacts,
+        powerOff: powerOff,
         own: addTearDown,
       );
       await tester.pumpWidget(
@@ -868,12 +873,12 @@ void main() {
           controllerRepository: controllerRepository,
           midiDeviceRepository: midiDeviceRepository,
           settings: settings,
-          waveformWindow: windowService,
+          readout: ReadoutRepository(link: windowService),
           sessionRepository: sessionRepository,
           performanceRepository: performanceRepository,
           backingRepository: testBackingRepository(),
-          powerOff: powerOff,
-          powerKeySource: powerKeySource,
+          console: testConsoleServices(powerKey: powerKeySource),
+          fxCatalogue: TestFxCatalogue(),
         ),
       );
       watchNotices(tester);
@@ -891,6 +896,8 @@ void main() {
       );
       await tester.pumpWidget(
         App(
+          console: testConsoleServices(),
+          fxCatalogue: TestFxCatalogue(),
           guards: clients.guards,
           storage: clients.storage,
           pedalRepository: clients.pedal,
@@ -906,7 +913,7 @@ void main() {
           controllerRepository: controllerRepository,
           midiDeviceRepository: midiDeviceRepository,
           settings: settings,
-          waveformWindow: NoopWaveformWindowService(),
+          readout: ReadoutRepository(link: NoopMainScreenLink()),
           sessionRepository: sessionRepository,
           performanceRepository: performanceRepository,
           backingRepository: testBackingRepository(),
@@ -937,7 +944,7 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
         await pumpEventQueue();
         expect(window.closeCalls, 1);
-        expect(window.onWindowReady, isNull);
+        expect(window.ready.hasListener, isFalse);
         expect(control.isClosed, isTrue);
         expect(looper.isClosed, isTrue);
         expect(tester.takeException(), isNull);
@@ -981,6 +988,7 @@ void main() {
           saveSavedDevice: settings.saveMidiDevice,
         );
         final performance = PerformanceRepository(
+          bootId: () => '',
           storageIo: le.NativeStorageIo.new,
           guards: GuardRegistry(),
           engine: engine,
@@ -993,6 +1001,8 @@ void main() {
         final clients = _passedClients(performance, own: addTearDown);
         await tester.pumpWidget(
           App(
+            console: testConsoleServices(),
+            fxCatalogue: TestFxCatalogue(),
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -1008,7 +1018,7 @@ void main() {
             controllerRepository: controllers,
             midiDeviceRepository: midi,
             settings: settings,
-            waveformWindow: NoopWaveformWindowService(),
+            readout: ReadoutRepository(link: NoopMainScreenLink()),
             sessionRepository: SessionRepository(
               guards: GuardRegistry(),
               engine: engine,
@@ -1078,7 +1088,7 @@ void main() {
       String? savedAtHalt;
       await pumpApp(
         tester,
-        NoopWaveformWindowService(),
+        NoopMainScreenLink(),
         powerOff: () async {
           savedAtHalt = await settings.loadTrackFxChain(0);
         },
@@ -1145,7 +1155,7 @@ void main() {
         var halted = false;
         await pumpApp(
           tester,
-          NoopWaveformWindowService(),
+          NoopMainScreenLink(),
           powerOff: () async => halted = true,
         );
         expect(noticeTitles(tester), contains('Fade duration needs recovery'));
@@ -1223,7 +1233,7 @@ void main() {
       var halted = false;
       await pumpApp(
         tester,
-        NoopWaveformWindowService(),
+        NoopMainScreenLink(),
         powerOff: () async => halted = true,
       );
       final context = tester.element(find.byType(TracksView));
@@ -1262,7 +1272,7 @@ void main() {
       var haltCalls = 0;
       await pumpApp(
         tester,
-        NoopWaveformWindowService(),
+        NoopMainScreenLink(),
         powerOff: () async => haltCalls++,
       );
       final context = tester.element(find.byType(TracksView));
@@ -1339,7 +1349,7 @@ void main() {
         );
         engine.nextSnapshot = engine.nextSnapshot.copyWith(inputChannels: 2);
         repository.startEngine(const EngineConfig());
-        await pumpApp(tester, NoopWaveformWindowService());
+        await pumpApp(tester, NoopMainScreenLink());
         final context = tester.element(find.byType(TracksView));
         final monitor = context.read<MonitorCubit>();
         final control = context.read<ControlCubit>()
@@ -1395,7 +1405,7 @@ void main() {
         settings = SettingsRepository(store: _MonitorRestoreStore());
         engine.nextSnapshot = engine.nextSnapshot.copyWith(inputChannels: 2);
         repository.startEngine(const EngineConfig());
-        await pumpApp(tester, NoopWaveformWindowService());
+        await pumpApp(tester, NoopMainScreenLink());
         final context = tester.element(find.byType(TracksView));
         final monitor = context.read<MonitorCubit>();
         context.read<ControlCubit>()
@@ -1448,7 +1458,7 @@ void main() {
             }
           });
           repository.startEngine(const EngineConfig());
-          await pumpApp(tester, NoopWaveformWindowService());
+          await pumpApp(tester, NoopMainScreenLink());
           final context = tester.element(find.byType(TracksView));
           final monitor = context.read<MonitorCubit>();
           final session = context.read<SessionCubit>();
@@ -1500,7 +1510,7 @@ void main() {
       bundles.readRelease.complete();
       sessionRepository = bundles;
       repository.startEngine(const EngineConfig());
-      await pumpApp(tester, NoopWaveformWindowService());
+      await pumpApp(tester, NoopMainScreenLink());
       final context = tester.element(find.byType(TracksView));
       final monitor = context.read<MonitorCubit>();
       final session = context.read<SessionCubit>();
@@ -1567,7 +1577,7 @@ void main() {
       await settings.saveMonitorOutput(0, 8);
       await settings.saveMonitorVolume(0, .35);
       await settings.saveMonitorMute(0, muted: true);
-      await pumpApp(tester, NoopWaveformWindowService());
+      await pumpApp(tester, NoopMainScreenLink());
       final monitor = tester
           .element(find.byType(TracksView))
           .read<MonitorCubit>();
@@ -1598,7 +1608,7 @@ void main() {
           final gate = Completer<void>();
           final store = _MonitorRestoreStore()..readGate = gate;
           settings = SettingsRepository(store: store);
-          await pumpApp(tester, NoopWaveformWindowService());
+          await pumpApp(tester, NoopMainScreenLink());
           final monitor = tester
               .element(find.byType(TracksView))
               .read<MonitorCubit>();
@@ -1629,7 +1639,7 @@ void main() {
       (tester) async {
         final store = _MonitorRestoreStore();
         settings = SettingsRepository(store: store);
-        await pumpApp(tester, NoopWaveformWindowService());
+        await pumpApp(tester, NoopMainScreenLink());
         final monitor = tester
             .element(find.byType(TracksView))
             .read<MonitorCubit>();
@@ -1665,7 +1675,7 @@ void main() {
           });
           final before = Map<String, Object>.of(store.values);
           settings = SettingsRepository(store: store);
-          await pumpApp(tester, NoopWaveformWindowService());
+          await pumpApp(tester, NoopMainScreenLink());
           final context = tester.element(find.byType(TracksView));
           final length = context.read<RecordOptionsCubit>();
           expect(length.state.options.recordLengthReady, isFalse);
@@ -1722,7 +1732,7 @@ void main() {
           });
           final before = Map<String, Object>.of(store.values);
           settings = SettingsRepository(store: store);
-          await pumpApp(tester, NoopWaveformWindowService());
+          await pumpApp(tester, NoopMainScreenLink());
           final context = tester.element(find.byType(TracksView));
           final timing = context.read<RecordTimingCubit>();
           expect(timing.state.recordTimingReady, isFalse);
@@ -1774,7 +1784,7 @@ void main() {
         store.values['looper.auto_record'] = false;
         final before = Map<String, Object>.of(store.values);
         settings = SettingsRepository(store: store);
-        await pumpApp(tester, NoopWaveformWindowService());
+        await pumpApp(tester, NoopMainScreenLink());
         final tempo = tester
             .element(find.byType(TracksView))
             .read<TempoCubit>();
@@ -1820,7 +1830,7 @@ void main() {
       store.values['tempo.click_mode'] = 4;
       store.values['tempo.count_in_bars'] = 3;
       settings = SettingsRepository(store: store);
-      await pumpApp(tester, NoopWaveformWindowService());
+      await pumpApp(tester, NoopMainScreenLink());
       final tempo = tester.element(find.byType(TracksView)).read<TempoCubit>();
       expect(noticeSaid(AppNoticeId.clickModeSettings), isTrue);
       expect(noticeSaid(AppNoticeId.recordStartSettings), isTrue);
@@ -1849,7 +1859,7 @@ void main() {
           store.values['tempo.count_in_bars'] = 0;
           store.values['looper.auto_record'] = true;
           settings = SettingsRepository(store: store);
-          await pumpApp(tester, NoopWaveformWindowService());
+          await pumpApp(tester, NoopMainScreenLink());
           final context = tester.element(find.byType(TracksView));
           if (customName) {
             unawaited(context.read<TracksCubit>().rename(3, 'Harmony'));
@@ -1883,7 +1893,7 @@ void main() {
         ticker: const Stream<void>.empty(),
       );
       addTearDown(repository.dispose);
-      await pumpApp(tester, NoopWaveformWindowService());
+      await pumpApp(tester, NoopMainScreenLink());
       repository.startEngine(const EngineConfig());
       final rack = [
         for (final type in [
@@ -1922,7 +1932,7 @@ void main() {
       bundles.readRelease.complete();
       sessionRepository = bundles;
       repository.startEngine(const EngineConfig());
-      await pumpApp(tester, NoopWaveformWindowService());
+      await pumpApp(tester, NoopMainScreenLink());
       final context = tester.element(find.byType(TracksView));
       final control = context.read<ControlCubit>();
       expect(control.state.sessionCatalogue.sessions, isEmpty);
@@ -1962,7 +1972,7 @@ void main() {
         ticker: const Stream<void>.empty(),
       );
       addTearDown(repository.dispose);
-      await pumpApp(tester, NoopWaveformWindowService());
+      await pumpApp(tester, NoopMainScreenLink());
       expect(repository.record(), EngineResult.reversed);
       await tester.pumpAndSettle();
       expect(noticeTracks(AppNoticeId.overdubRefused), [0]);
@@ -1998,7 +2008,7 @@ void main() {
       engine.nextSnapshot = rig(0);
       repository = LooperRepository(engine: engine, ticker: ticks.stream);
       addTearDown(repository.dispose);
-      await pumpApp(tester, NoopWaveformWindowService());
+      await pumpApp(tester, NoopMainScreenLink());
       ticks.add(null);
       await tester.pump();
       expect(noticeUp(tester, AppNoticeId.lengthHistoryRefused), isFalse);
@@ -2024,7 +2034,7 @@ void main() {
         var haltCalls = 0;
         await pumpApp(
           tester,
-          NoopWaveformWindowService(),
+          NoopMainScreenLink(),
           powerOff: () async => haltCalls++,
         );
         final context = tester.element(find.byType(TracksView));
@@ -2070,7 +2080,7 @@ void main() {
         var haltCalls = 0;
         await pumpApp(
           tester,
-          NoopWaveformWindowService(),
+          NoopMainScreenLink(),
           powerOff: () async => haltCalls++,
         );
         final context = tester.element(find.byType(TracksView));
@@ -2130,7 +2140,7 @@ void main() {
       var haltCalls = 0;
       await pumpApp(
         tester,
-        NoopWaveformWindowService(),
+        NoopMainScreenLink(),
         powerOff: () async => haltCalls++,
       );
       repository.startEngine(const EngineConfig());
@@ -2138,7 +2148,7 @@ void main() {
       final context = tester.element(find.byType(TracksView));
       final tempo = context.read<TempoCubit>();
       final power = context.read<PowerCubit>();
-      engine.recordStartResult = EngineResult.invalid;
+      engine.recordStartResult = le.EngineResult.invalid;
       bool? accepted;
       unawaited(
         context
@@ -2170,7 +2180,7 @@ void main() {
           store.values['tempo.click_mode'] = malformed ? 4 : 0;
           final before = Map<String, Object>.of(store.values);
           settings = SettingsRepository(store: store);
-          await pumpApp(tester, NoopWaveformWindowService());
+          await pumpApp(tester, NoopMainScreenLink());
           final tempo = tester
               .element(find.byType(TracksView))
               .read<TempoCubit>();
@@ -2206,7 +2216,7 @@ void main() {
       var haltCalls = 0;
       await pumpApp(
         tester,
-        NoopWaveformWindowService(),
+        NoopMainScreenLink(),
         powerOff: () async => haltCalls++,
       );
       final context = tester.element(find.byType(TracksView));
@@ -2244,7 +2254,7 @@ void main() {
         var haltCalls = 0;
         await pumpApp(
           tester,
-          NoopWaveformWindowService(),
+          NoopMainScreenLink(),
           powerOff: () async => haltCalls++,
         );
         final context = tester.element(find.byType(TracksView));
@@ -2304,54 +2314,58 @@ void main() {
         '${key.name}',
         (tester) async {
           settings = SettingsRepository(store: FakeKeyValueStore());
-          await pumpApp(tester, NoopWaveformWindowService());
+          await pumpApp(tester, NoopMainScreenLink());
           repository.startEngine(const EngineConfig());
           await tester.pump(const Duration(milliseconds: 50));
           await tester.pumpAndSettle();
           final tempo = tester
               .element(find.byType(TracksView))
               .read<TempoSettings>();
+          // The playback owners are the App's own. Their view forwards to
+          // them, and its state carries each one's readiness.
           final playback = tester
               .element(find.byType(TracksView))
-              .read<PlaybackSettings>();
+              .read<PlaybackOptionsCubit>();
           final record = tester
               .element(find.byType(TracksView))
               .read<RecordSettings>();
           final timing = tester
               .element(find.byType(TracksView))
               .read<RecordTimingSettings>();
-          final (toast, owner) = switch (key) {
+          final (toast, ready) = switch (key) {
             OwnedSetting.clickVolume => (
               AppNoticeId.clickSettings,
-              tempo.clickVolumeOwner,
+              () => tempo.clickVolumeOwner.ready,
             ),
             OwnedSetting.hearClick => (
               AppNoticeId.clickModeSettings,
-              tempo.clickModeOwner,
+              () => tempo.clickModeOwner.ready,
             ),
             OwnedSetting.recordStart => (
               AppNoticeId.recordStartSettings,
-              tempo.recordStartOwner,
+              () => tempo.recordStartOwner.ready,
             ),
             OwnedSetting.oneShot => (
               AppNoticeId.oneShotSettings,
-              playback.oneShotOwner,
+              () => playback.state.oneShotReady,
             ),
             OwnedSetting.recordLength => (
               AppNoticeId.recordLengthSettings,
-              record.owner,
+              () => record.owner.ready,
             ),
             OwnedSetting.recordTiming => (
               AppNoticeId.recordTimingSettings,
-              timing.owner,
+              () => timing.owner.ready,
             ),
+            // Follow tempo and Pitch read as null until their owner is
+            // ready.
             OwnedSetting.followTempo => (
               AppNoticeId.followTempoSettings,
-              playback.followTempoOwner,
+              () => playback.state.followTempo != null,
             ),
             OwnedSetting.pitchMode => (
               AppNoticeId.pitchModeSettings,
-              playback.pitchModeOwner,
+              () => playback.state.pitchMode != null,
             ),
             OwnedSetting.decay ||
             OwnedSetting.fade ||
@@ -2366,8 +2380,8 @@ void main() {
             // The Audio & tempo vectors settle on request results (#1179).
             ..settingResult =
                 key == OwnedSetting.followTempo || key == OwnedSetting.pitchMode
-                ? EngineResult.invalid
-                : EngineResult.ok
+                ? le.EngineResult.invalid
+                : le.EngineResult.ok
             ..commandsAreSettled = false;
           unawaited(switch (key) {
             OwnedSetting.clickVolume => tempo.clickVolumeOwner.set(1.5),
@@ -2377,22 +2391,19 @@ void main() {
             OwnedSetting.recordStart => tempo.recordStartControl.setCountInBars(
               2,
             ),
-            OwnedSetting.oneShot => playback.oneShotControl.setTrackOneShot(
+            OwnedSetting.oneShot => playback.setTrackOneShot(
               channel: 2,
               oneShot: true,
             ),
             OwnedSetting.recordLength => record.setDefaultLengthBars(4),
             OwnedSetting.recordTiming => timing.setTiming(RecordTiming.quarter),
-            OwnedSetting.followTempo => playback.followTempoOwner.update(
-              (live) => live.withValue(const AudioTempoAddress.track(2), false),
-              address: const AudioTempoAddress.track(2),
+            OwnedSetting.followTempo => playback.setFollowTempo(
+              follow: false,
+              channel: 2,
             ),
-            OwnedSetting.pitchMode => playback.pitchModeOwner.update(
-              (live) => live.withValue(
-                const AudioTempoAddress.track(2),
-                PitchMode.followsSpeed,
-              ),
-              address: const AudioTempoAddress.track(2),
+            OwnedSetting.pitchMode => playback.setPitchMode(
+              mode: PitchMode.followsSpeed,
+              channel: 2,
             ),
             OwnedSetting.decay ||
             OwnedSetting.fade ||
@@ -2403,17 +2414,18 @@ void main() {
           await tester.pump(const Duration(milliseconds: 600));
           await tester.pump();
           expect(noticeUp(tester, toast), isTrue);
+          expect(ready(), isFalse);
           repository.stopEngine();
           engine
             ..publishClickCommands = true
             ..publishClickModeCommands = true
             ..publishRecordStartCommands = true
-            ..settingResult = EngineResult.ok
+            ..settingResult = le.EngineResult.ok
             ..commandsAreSettled = true;
           repository.startEngine(const EngineConfig());
           await tester.pump(const Duration(milliseconds: 50));
           await tester.pumpAndSettle();
-          expect(owner.ready, isTrue);
+          expect(ready(), isTrue);
           expect(noticeUp(tester, toast), isFalse);
           await tester.pumpWidget(const SizedBox.shrink());
           await tester.pump(const Duration(milliseconds: 600));
@@ -2435,7 +2447,7 @@ void main() {
       var haltCalls = 0;
       await pumpApp(
         tester,
-        NoopWaveformWindowService(),
+        NoopMainScreenLink(),
         powerOff: () async => haltCalls++,
       );
       repository.startEngine(const EngineConfig());
@@ -2484,7 +2496,7 @@ void main() {
           var haltCalls = 0;
           await pumpApp(
             tester,
-            NoopWaveformWindowService(),
+            NoopMainScreenLink(),
             powerOff: () async => haltCalls++,
           );
           repository.startEngine(const EngineConfig());
@@ -2578,7 +2590,7 @@ void main() {
         var halted = false;
         await pumpApp(
           tester,
-          NoopWaveformWindowService(),
+          NoopMainScreenLink(),
           powerOff: () async => halted = true,
         );
         final context = tester.element(find.byType(TracksView));
@@ -2625,7 +2637,7 @@ void main() {
         var halted = false;
         await pumpApp(
           tester,
-          NoopWaveformWindowService(),
+          NoopMainScreenLink(),
           powerOff: () async => halted = true,
         );
         final context = tester.element(find.byType(TracksView));
@@ -2687,7 +2699,7 @@ void main() {
         var halted = false;
         await pumpApp(
           tester,
-          NoopWaveformWindowService(),
+          NoopMainScreenLink(),
           powerOff: () async => halted = true,
         );
         final context = tester.element(find.byType(TracksView));
@@ -2727,7 +2739,7 @@ void main() {
         var halted = false;
         await pumpApp(
           tester,
-          NoopWaveformWindowService(),
+          NoopMainScreenLink(),
           powerOff: () async => halted = true,
         );
         final context = tester.element(find.byType(TracksView));
@@ -2785,7 +2797,7 @@ void main() {
         var halted = false;
         await pumpApp(
           tester,
-          NoopWaveformWindowService(),
+          NoopMainScreenLink(),
           powerOff: () async => halted = true,
         );
         final context = tester.element(find.byType(TracksView));
@@ -2828,7 +2840,7 @@ void main() {
       var haltCalls = 0;
       await pumpApp(
         tester,
-        NoopWaveformWindowService(),
+        NoopMainScreenLink(),
         powerOff: () async => haltCalls++,
       );
       final context = tester.element(find.byType(TracksView));
@@ -2904,7 +2916,7 @@ void main() {
         var halted = false;
         await pumpApp(
           tester,
-          NoopWaveformWindowService(),
+          NoopMainScreenLink(),
           powerOff: () async => halted = true,
         );
         final context = tester.element(find.byType(TracksView));
@@ -2944,7 +2956,7 @@ void main() {
         var halted = false;
         await pumpApp(
           tester,
-          NoopWaveformWindowService(),
+          NoopMainScreenLink(),
           powerOff: () async => halted = true,
         );
         final context = tester.element(find.byType(TracksView));
@@ -3002,7 +3014,7 @@ void main() {
       var haltCalls = 0;
       await pumpApp(
         tester,
-        NoopWaveformWindowService(),
+        NoopMainScreenLink(),
         powerOff: () async => haltCalls++,
       );
       final context = tester.element(find.byType(TracksView));
@@ -3079,7 +3091,7 @@ void main() {
         var halted = false;
         await pumpApp(
           tester,
-          NoopWaveformWindowService(),
+          NoopMainScreenLink(),
           powerOff: () async => halted = true,
         );
         final context = tester.element(find.byType(TracksView));
@@ -3120,7 +3132,7 @@ void main() {
           var halted = false;
           await pumpApp(
             tester,
-            NoopWaveformWindowService(),
+            NoopMainScreenLink(),
             powerOff: () async => halted = true,
           );
           final context = tester.element(find.byType(TracksView));
@@ -3179,7 +3191,7 @@ void main() {
       var halted = false;
       await pumpApp(
         tester,
-        NoopWaveformWindowService(),
+        NoopMainScreenLink(),
         powerOff: () async => halted = true,
       );
       final context = tester.element(find.byType(TracksView));
@@ -3214,7 +3226,7 @@ void main() {
       var haltCalls = 0;
       await pumpApp(
         tester,
-        NoopWaveformWindowService(),
+        NoopMainScreenLink(),
         powerOff: () async => haltCalls++,
       );
       repository.startEngine(const EngineConfig());
@@ -3265,7 +3277,7 @@ void main() {
         var haltCalls = 0;
         await pumpApp(
           tester,
-          NoopWaveformWindowService(),
+          NoopMainScreenLink(),
           powerOff: () async => haltCalls++,
         );
         repository.startEngine(const EngineConfig());
@@ -3365,7 +3377,7 @@ void main() {
         var halted = false;
         await pumpApp(
           tester,
-          NoopWaveformWindowService(),
+          NoopMainScreenLink(),
           powerKeySource: key,
           powerOff: () async => halted = true,
         );
@@ -3427,7 +3439,7 @@ void main() {
         // Only the engine seam is simulated. The live repository, owner,
         // controller, Bloc, power-key host, gate and dialog are production.
         engine.nextSnapshot = engine.snapshot().copyWith(
-          looperMode: LooperMode.multi,
+          looperMode: le.LooperMode.multi,
           tracks: [
             const le.TrackSnapshot(
               state: le.TrackState.recording,
@@ -3512,7 +3524,7 @@ void main() {
         var halted = false;
         await pumpApp(
           tester,
-          NoopWaveformWindowService(),
+          NoopMainScreenLink(),
           powerKeySource: key,
           powerOff: () async => halted = true,
         );
@@ -3567,7 +3579,7 @@ void main() {
         // Only the engine seam is simulated. The live repository, owner,
         // controller, Bloc, power-key host, gate and dialog are production.
         engine.nextSnapshot = engine.snapshot().copyWith(
-          looperMode: LooperMode.free,
+          looperMode: le.LooperMode.free,
           tracks: [
             const le.TrackSnapshot(
               state: le.TrackState.recording,
@@ -3640,7 +3652,7 @@ void main() {
         var haltCalls = 0;
         await pumpApp(
           tester,
-          NoopWaveformWindowService(),
+          NoopMainScreenLink(),
           powerOff: () async => haltCalls++,
         );
         final context = tester.element(find.byType(TracksView));
@@ -3711,8 +3723,8 @@ void main() {
     for (final redo in [false, true]) {
       testWidgets('explains a refused ${redo ? 'redo' : 'undo'} without '
           'leaving Tracks', (tester) async {
-        await pumpApp(tester, NoopWaveformWindowService());
-        engine.nextHistoryModeGate = EngineResult.modeMismatch;
+        await pumpApp(tester, NoopMainScreenLink());
+        engine.nextHistoryModeGate = le.EngineResult.modeMismatch;
         final result = redo ? repository.redo() : repository.undo();
         expect(result, EngineResult.modeMismatch);
         await tester.pump();
@@ -3738,8 +3750,8 @@ void main() {
     testWidgets('a pending edit asks for a retry, not a different mode', (
       tester,
     ) async {
-      await pumpApp(tester, NoopWaveformWindowService());
-      engine.nextHistoryModeGate = EngineResult.notReady;
+      await pumpApp(tester, NoopMainScreenLink());
+      engine.nextHistoryModeGate = le.EngineResult.notReady;
       expect(repository.redo(), EngineResult.notReady);
       await tester.pump();
       await tester.pump();
@@ -3751,7 +3763,7 @@ void main() {
         'Let the current change finish, then try again',
       );
       // A different refusal replaces the message instead of stacking it.
-      engine.nextHistoryModeGate = EngineResult.modeMismatch;
+      engine.nextHistoryModeGate = le.EngineResult.modeMismatch;
       repository.undo();
       await tester.pump();
       await tester.pump();
@@ -3781,6 +3793,8 @@ void main() {
         );
         await tester.pumpWidget(
           App(
+            console: testConsoleServices(),
+            fxCatalogue: TestFxCatalogue(),
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -3796,7 +3810,7 @@ void main() {
             controllerRepository: controllerRepository,
             midiDeviceRepository: midiDeviceRepository,
             settings: settings,
-            waveformWindow: NoopWaveformWindowService(),
+            readout: ReadoutRepository(link: NoopMainScreenLink()),
             sessionRepository: sessionRepository,
             performanceRepository: performanceRepository,
             backingRepository: testBackingRepository(),
@@ -3963,14 +3977,27 @@ void main() {
     });
 
     testWidgets('no update toast on an unsupported platform', (tester) async {
-      await pumpApp(tester, NoopWaveformWindowService());
+      await pumpApp(tester, NoopMainScreenLink());
       expect(noticeSaid(AppNoticeId.update), isFalse);
+    });
+
+    testWidgets('closing the app closes the power button reader', (
+      tester,
+    ) async {
+      final key = _PowerKey();
+      await pumpApp(tester, NoopMainScreenLink(), powerKeySource: key);
+      expect(key.closed, isFalse);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+
+      expect(key.closed, isTrue);
     });
 
     testWidgets('renders the looper as the home page in tracks', (
       tester,
     ) async {
-      await pumpApp(tester, NoopWaveformWindowService());
+      await pumpApp(tester, NoopMainScreenLink());
       expect(find.byType(LooperPage), findsOneWidget);
       expect(find.byType(TracksView), findsOneWidget);
     });
@@ -3989,6 +4016,8 @@ void main() {
       addTearDown(() => unawaited(secondClients.pedal.dispose()));
       var selected = firstClients;
       App buildApp() => App(
+        console: testConsoleServices(),
+        fxCatalogue: TestFxCatalogue(),
         guards: selected.guards,
         storage: selected.storage,
         pedalRepository: selected.pedal,
@@ -4004,7 +4033,7 @@ void main() {
         controllerRepository: controllerRepository,
         midiDeviceRepository: midiDeviceRepository,
         settings: settings,
-        waveformWindow: NoopWaveformWindowService(),
+        readout: ReadoutRepository(link: NoopMainScreenLink()),
         sessionRepository: sessionRepository,
         performanceRepository: performanceRepository,
         backingRepository: testBackingRepository(),
@@ -4049,6 +4078,8 @@ void main() {
         );
         await tester.pumpWidget(
           App(
+            console: testConsoleServices(),
+            fxCatalogue: TestFxCatalogue(),
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -4064,7 +4095,7 @@ void main() {
             controllerRepository: controllerRepository,
             midiDeviceRepository: midiDeviceRepository,
             settings: settings,
-            waveformWindow: NoopWaveformWindowService(),
+            readout: ReadoutRepository(link: NoopMainScreenLink()),
             sessionRepository: sessionRepository,
             performanceRepository: performanceRepository,
             backingRepository: testBackingRepository(),
@@ -4098,6 +4129,8 @@ void main() {
       final clients = _passedClients(performanceRepository, own: addTearDown);
       await tester.pumpWidget(
         App(
+          console: testConsoleServices(),
+          fxCatalogue: TestFxCatalogue(),
           guards: clients.guards,
           storage: clients.storage,
           pedalRepository: clients.pedal,
@@ -4113,7 +4146,7 @@ void main() {
           controllerRepository: controllerRepository,
           midiDeviceRepository: midiDeviceRepository,
           settings: settings,
-          waveformWindow: NoopWaveformWindowService(),
+          readout: ReadoutRepository(link: NoopMainScreenLink()),
           sessionRepository: sessionRepository,
           performanceRepository: performanceRepository,
           backingRepository: testBackingRepository(),
@@ -4207,7 +4240,7 @@ void main() {
         storageIo: const le.NativeStorageIo(),
       );
       addTearDown(() => unawaited(storage.dispose()));
-      await pumpApp(tester, NoopWaveformWindowService(), storage: storage);
+      await pumpApp(tester, NoopMainScreenLink(), storage: storage);
       final destination = tester
           .element(find.byType(TracksView))
           .read<RecordingDestinationCubit>();
@@ -4268,7 +4301,7 @@ void main() {
         unawaited(storage.dispose());
         unawaited(usb.dispose());
       });
-      await pumpApp(tester, NoopWaveformWindowService(), storage: storage);
+      await pumpApp(tester, NoopMainScreenLink(), storage: storage);
 
       await tester.tap(find.byKey(const Key('stage_library')));
       await tester.pumpAndSettle();
@@ -4288,7 +4321,7 @@ void main() {
       final store = FakeKeyValueStore();
       await store.setString('looper.default_mode', 'mute');
       settings = SettingsRepository(store: store);
-      await pumpApp(tester, NoopWaveformWindowService());
+      await pumpApp(tester, NoopMainScreenLink());
       final control = tester
           .element(find.byType(TracksView))
           .read<ControlCubit>();
@@ -4299,7 +4332,7 @@ void main() {
       noticesOf(tester).clear(AppNoticeId.bootModeRetired);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
-      await pumpApp(tester, NoopWaveformWindowService());
+      await pumpApp(tester, NoopMainScreenLink());
       expect(noticeUp(tester, AppNoticeId.bootModeRetired), isFalse);
     });
 
@@ -4309,7 +4342,7 @@ void main() {
     ) async {
       final store = FakeKeyValueStore();
       settings = SettingsRepository(store: store);
-      await pumpApp(tester, NoopWaveformWindowService());
+      await pumpApp(tester, NoopMainScreenLink());
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
       await tester.pumpAndSettle();
       final control = tester
@@ -4329,7 +4362,7 @@ void main() {
       final store = FakeKeyValueStore();
       await store.setString('looper.default_mode', 'record');
       settings = SettingsRepository(store: store);
-      await pumpApp(tester, NoopWaveformWindowService());
+      await pumpApp(tester, NoopMainScreenLink());
       expect(noticeUp(tester, AppNoticeId.bootModeRetired), isFalse);
     });
 
@@ -4340,7 +4373,7 @@ void main() {
         latency: Duration.zero,
         bluetoothPairings: 2,
       );
-      await pumpApp(tester, NoopWaveformWindowService(), consoleFacts: facts);
+      await pumpApp(tester, NoopMainScreenLink(), consoleFacts: facts);
       expect(noticeSaid(AppNoticeId.bluetoothRetired), isTrue);
       expect(await settings.loadBluetoothRetiredNoticeShown(), isTrue);
 
@@ -4349,7 +4382,7 @@ void main() {
       noticesOf(tester).clear(AppNoticeId.bluetoothRetired);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
-      await pumpApp(tester, NoopWaveformWindowService(), consoleFacts: facts);
+      await pumpApp(tester, NoopMainScreenLink(), consoleFacts: facts);
       expect(noticeUp(tester, AppNoticeId.bluetoothRetired), isFalse);
     });
 
@@ -4358,7 +4391,7 @@ void main() {
     ) async {
       await pumpApp(
         tester,
-        NoopWaveformWindowService(),
+        NoopMainScreenLink(),
         consoleFacts: FakeConsoleFactsClient(latency: Duration.zero),
       );
       expect(noticeUp(tester, AppNoticeId.bluetoothRetired), isFalse);
@@ -4366,7 +4399,7 @@ void main() {
     });
 
     testWidgets('the S key opens Settings', (tester) async {
-      await pumpApp(tester, NoopWaveformWindowService());
+      await pumpApp(tester, NoopMainScreenLink());
 
       await tester.sendKeyEvent(LogicalKeyboardKey.keyS);
       await tester.pumpAndSettle();
@@ -4424,6 +4457,8 @@ void main() {
         final clients = _passedClients(performanceRepository, own: addTearDown);
         await tester.pumpWidget(
           App(
+            console: testConsoleServices(),
+            fxCatalogue: TestFxCatalogue(),
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -4439,7 +4474,7 @@ void main() {
             controllerRepository: controllerRepository,
             midiDeviceRepository: midiDeviceRepository,
             settings: settings,
-            waveformWindow: windowService,
+            readout: ReadoutRepository(link: windowService),
             sessionRepository: sessionRepository,
             performanceRepository: performanceRepository,
             backingRepository: testBackingRepository(),
@@ -4535,6 +4570,8 @@ void main() {
         final clients = _passedClients(performanceRepository, own: addTearDown);
         await tester.pumpWidget(
           App(
+            console: testConsoleServices(),
+            fxCatalogue: TestFxCatalogue(),
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -4550,7 +4587,7 @@ void main() {
             controllerRepository: controllerRepository,
             midiDeviceRepository: midiDeviceRepository,
             settings: settings,
-            waveformWindow: NoopWaveformWindowService(),
+            readout: ReadoutRepository(link: NoopMainScreenLink()),
             sessionRepository: sessionRepository,
             performanceRepository: performanceRepository,
             backingRepository: testBackingRepository(),
@@ -4580,8 +4617,8 @@ void main() {
             ),
           ]
           ..reopenResult = (
-            result: EngineResult.ok,
-            outcome: ReopenOutcome.retainedPartial,
+            result: le.EngineResult.ok,
+            outcome: le.ReopenOutcome.retainedPartial,
             droppedTracks: 1 << 2,
             openedRate: 0,
           );
@@ -4681,6 +4718,8 @@ void main() {
         final clients = _passedClients(performanceRepository, own: addTearDown);
         await tester.pumpWidget(
           App(
+            console: testConsoleServices(),
+            fxCatalogue: TestFxCatalogue(),
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -4696,7 +4735,7 @@ void main() {
             controllerRepository: controllerRepository,
             midiDeviceRepository: midi,
             settings: settings,
-            waveformWindow: _RecordingWindowService(),
+            readout: ReadoutRepository(link: _RecordingWindowService()),
             sessionRepository: sessionRepository,
             performanceRepository: performanceRepository,
             backingRepository: testBackingRepository(),
@@ -4745,6 +4784,8 @@ void main() {
         final clients = _passedClients(performanceRepository, own: addTearDown);
         await tester.pumpWidget(
           App(
+            console: testConsoleServices(),
+            fxCatalogue: TestFxCatalogue(),
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -4760,7 +4801,7 @@ void main() {
             controllerRepository: controllerRepository,
             midiDeviceRepository: midi,
             settings: settings,
-            waveformWindow: _RecordingWindowService(),
+            readout: ReadoutRepository(link: _RecordingWindowService()),
             sessionRepository: sessionRepository,
             performanceRepository: performanceRepository,
             backingRepository: testBackingRepository(),
@@ -4821,6 +4862,8 @@ void main() {
         final clients = _passedClients(performanceRepository, own: addTearDown);
         await tester.pumpWidget(
           App(
+            console: testConsoleServices(),
+            fxCatalogue: TestFxCatalogue(),
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -4836,7 +4879,7 @@ void main() {
             controllerRepository: controllerRepository,
             midiDeviceRepository: midi,
             settings: settings,
-            waveformWindow: windowService,
+            readout: ReadoutRepository(link: windowService),
             sessionRepository: sessionRepository,
             performanceRepository: performanceRepository,
             backingRepository: testBackingRepository(),
@@ -4934,6 +4977,8 @@ void main() {
         final clients = _passedClients(performanceRepository, own: addTearDown);
         await tester.pumpWidget(
           App(
+            console: testConsoleServices(),
+            fxCatalogue: TestFxCatalogue(),
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -4949,7 +4994,7 @@ void main() {
             controllerRepository: controllerRepository,
             midiDeviceRepository: midi,
             settings: settings,
-            waveformWindow: _RecordingWindowService(),
+            readout: ReadoutRepository(link: _RecordingWindowService()),
             sessionRepository: sessionRepository,
             performanceRepository: performanceRepository,
             backingRepository: testBackingRepository(),
@@ -5123,9 +5168,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 40));
       expect(windowService.readouts.last.loop.ready, isTrue);
 
-      windowService.onReadoutCommand!(const LengthSet(8));
-      windowService.onReadoutCommand!(const TimingSet(RecordTiming.half));
-      windowService.onReadoutCommand!(const SignatureSet(6, 8));
+      windowService.commands.add(const LengthSet(8).toMap());
+      windowService.commands.add(const TimingSet(RecordTiming.half).toMap());
+      windowService.commands.add(const SignatureSet(6, 8).toMap());
       await tester.pump(const Duration(milliseconds: 40));
       await tester.pump(const Duration(milliseconds: 40));
 
@@ -5152,7 +5197,7 @@ void main() {
 
       // This harness never starts the audio engine, so the clear is
       // refused as the main screen's is: the interface is stopped.
-      windowService.onReadoutCommand!(const TempoClear());
+      windowService.commands.add(const TempoClear().toMap());
       await tester.pump(const Duration(milliseconds: 40));
 
       expect(windowService.refusals, [ReadoutRefusal.tempoClearStopped]);
@@ -5175,15 +5220,15 @@ void main() {
       await tester.pump(const Duration(seconds: 121));
 
       // Touch down wakes the console; the release then sends the length.
-      windowService.onWindowActivity!();
-      windowService.onReadoutCommand!(LengthSet(before == 8 ? 4 : 8));
+      windowService.activity.add(null);
+      windowService.commands.add(LengthSet(before == 8 ? 4 : 8).toMap());
       await tester.pump(const Duration(milliseconds: 40));
       expect(record.state.defaultLengthBars, before);
 
       // A touch after the waking one acts.
       await tester.pump(const Duration(seconds: 1));
-      windowService.onWindowActivity!();
-      windowService.onReadoutCommand!(LengthSet(before == 8 ? 4 : 8));
+      windowService.activity.add(null);
+      windowService.commands.add(LengthSet(before == 8 ? 4 : 8).toMap());
       await tester.pump(const Duration(milliseconds: 40));
       expect(record.state.defaultLengthBars, before == 8 ? 4 : 8);
     });
@@ -5202,7 +5247,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 40));
       expect(windowService.readouts.last.dimmed, isTrue);
 
-      windowService.onWindowActivity!();
+      windowService.activity.add(null);
       await tester.pump(const Duration(milliseconds: 40));
       expect(windowService.readouts.last.dimmed, isFalse);
     });
@@ -5235,7 +5280,10 @@ void main() {
       await tester.pump(PowerCubit.slowSave);
       expect(power.state.slow, isTrue);
       expect(windowService.readouts.last.goodbye, ReadoutGoodbye.saving);
-      expect(windowService.readouts.last.savingStep, PowerStep.writeSession);
+      expect(
+        windowService.readouts.last.savingStep,
+        ReadoutSavingStep.writeSession,
+      );
       expect(windowService.readouts.last.savingProgress, 0.5);
 
       written.complete();
@@ -5334,7 +5382,7 @@ void main() {
         int masterLengthFrames = 96000,
         int loopBars = 0,
         double tempoBpm = 0,
-        TempoSource tempoSource = TempoSource.none,
+        le.TempoSource tempoSource = le.TempoSource.none,
         int tsNum = 4,
         List<le.TrackSnapshot>? tracks,
       }) => le.EngineSnapshot(
@@ -5399,6 +5447,8 @@ void main() {
         final clients = _passedClients(performanceRepository, own: addTearDown);
         await tester.pumpWidget(
           App(
+            console: testConsoleServices(),
+            fxCatalogue: TestFxCatalogue(),
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -5414,7 +5464,7 @@ void main() {
             controllerRepository: controllerRepository,
             midiDeviceRepository: midiDeviceRepository,
             settings: settings,
-            waveformWindow: window,
+            readout: ReadoutRepository(link: window),
             sessionRepository: sessionRepository,
             performanceRepository: performanceRepository,
             backingRepository: testBackingRepository(),
@@ -5666,7 +5716,7 @@ void main() {
           double bpm = 120,
           int numerator = 4,
           int sampleRate = 48000,
-          TempoSource source = TempoSource.manual,
+          le.TempoSource source = le.TempoSource.manual,
         }) => playing(
           position: 0,
           peak: 0.1,
@@ -5694,7 +5744,7 @@ void main() {
             bpm: 240,
             numerator: 2,
             sampleRate: 96000,
-            source: TempoSource.none,
+            source: le.TempoSource.none,
           ),
           0,
         );
@@ -5846,7 +5896,7 @@ void main() {
         final frames = rig.window.pushCalls;
         final readouts = rig.window.readouts.length;
 
-        rig.window.onWindowReady!();
+        rig.window.ready.add(null);
         await tester.pump(const Duration(milliseconds: 100));
 
         expect(
@@ -5892,6 +5942,8 @@ void main() {
         final clients = _passedClients(performanceRepository, own: addTearDown);
         await tester.pumpWidget(
           App(
+            console: testConsoleServices(),
+            fxCatalogue: TestFxCatalogue(),
             guards: clients.guards,
             storage: clients.storage,
             pedalRepository: clients.pedal,
@@ -5907,7 +5959,7 @@ void main() {
             controllerRepository: controllerRepository,
             midiDeviceRepository: midiDeviceRepository,
             settings: settings,
-            waveformWindow: NoopWaveformWindowService(),
+            readout: ReadoutRepository(link: NoopMainScreenLink()),
             sessionRepository: sessionRepository,
             performanceRepository: performanceRepository,
             backingRepository: testBackingRepository(),
@@ -5951,7 +6003,7 @@ void main() {
           );
 
       try {
-        await pumpApp(tester, NoopWaveformWindowService());
+        await pumpApp(tester, NoopMainScreenLink());
 
         expect(find.byKey(const Key('segno_platform_menu')), findsOneWidget);
 
@@ -6034,8 +6086,8 @@ List<Notice> _retries(WidgetTester tester) {
     );
   return [
     for (final shown in ranked)
-      if (shown.notice.action?.key case ValueKey<String>(:final value)
-          when value.endsWith('_${AppNoticeId.retry}'))
+      if (shown.notice.action?.id case final id?
+          when id.endsWith('_${AppNoticeId.retry}'))
         shown.notice,
   ];
 }

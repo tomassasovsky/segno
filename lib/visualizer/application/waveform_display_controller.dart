@@ -3,14 +3,11 @@ import 'dart:typed_data';
 
 import 'package:equatable/equatable.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:readout_repository/readout_repository.dart';
 import 'package:segno/appliance/power_off/power_step.dart';
-import 'package:segno/logging/app_log.dart';
+import 'package:segno/logging/log_sink.dart';
 import 'package:segno/looper/model/capture_count.dart';
 import 'package:segno/looper/model/loop_bars_scaling.dart';
-import 'package:segno/visualizer/performance_readout.dart';
-import 'package:segno/visualizer/waveform_window_service.dart';
-
-import 'package:segno_engine/segno_engine.dart' show TempoSource, TrackState;
 
 /// Presentation facts supplied by the main screen, independent of its Cubits.
 class WaveformDisplayContext extends Equatable {
@@ -79,31 +76,28 @@ class WaveformDisplayContext extends Equatable {
   ];
 }
 
-/// An opening problem to present in the existing display settings/notice UI.
-enum WaveformDisplayFailure {
-  /// The readout did not announce itself.
-  openFailed,
-}
-
 /// Owns second-window lifecycle and delivery, independently of widget rebuilds.
 /// Waveform frames follow the looper state and the playheads, at most one per
 /// [_frame]; a trailing gate sends the latest change. Readout retries use a
 /// timer without resampling playheads.
 class WaveformDisplayController {
-  /// Connects the live repository to its exclusively owned window channel.
-  /// Await [close] before handing the injected service to another controller.
+  /// Connects the live repository to the Track display in [_window].
+  /// Await [close] before handing [_window] to another controller.
   new({
     required this._repository,
     required this._window,
     required this._context,
+    required this._log,
   }) {
-    _window.onWindowReady = _onWindowReady;
+    _windowReady = _window.windowReady.listen((_) => _onWindowReady());
   }
 
   static const _frame = Duration(milliseconds: 33);
   final LooperRepository _repository;
-  final WaveformWindowService _window;
-  final _failures = StreamController<WaveformDisplayFailure>.broadcast();
+  final ReadoutRepository _window;
+  final LogSink _log;
+  late final StreamSubscription<void> _windowReady;
+  final _openFailures = StreamController<void>.broadcast();
   WaveformDisplayContext _context;
   StreamSubscription<LooperState>? _states;
   StreamSubscription<Playhead>? _playheads;
@@ -136,7 +130,7 @@ class WaveformDisplayController {
   Future<void>? _closing;
 
   /// Opening failures; the controller never presents UI itself.
-  Stream<WaveformDisplayFailure> get failures => _failures.stream;
+  Stream<void> get openFailures => _openFailures.stream;
 
   /// Begins after the persisted preference has been read.
   void start({required bool enabled}) {
@@ -160,7 +154,7 @@ class WaveformDisplayController {
     if (_transition != null || _closed) return;
     _transition = _syncWindow()
         .catchError((Object error, StackTrace stack) {
-          AppLog.error(
+          _log.error(
             'waveform window transition failed',
             error: error,
             stack: stack,
@@ -188,7 +182,7 @@ class WaveformDisplayController {
           if (_closed || intent != _intent) {
             await _window.close();
           } else if (!opened) {
-            _failures.add(WaveformDisplayFailure.openFailed);
+            _openFailures.add(null);
           } else {
             _startDelivery();
           }
@@ -328,14 +322,14 @@ class WaveformDisplayController {
   Future<void> _close() async {
     _closed = true;
     _stopDelivery();
-    _window.onWindowReady = null;
+    unawaited(_windowReady.cancel());
     try {
       await _transition;
     } finally {
       try {
         await _window.close();
       } finally {
-        await _failures.close();
+        await _openFailures.close();
       }
     }
   }
@@ -424,10 +418,14 @@ class WaveformDisplayController {
       mode: _context.mode,
       activeBank: _context.bank,
       goodbye: _context.goodbye,
-      savingStep: _context.savingStep,
+      // The wire carries each by its name.
+      savingStep: switch (_context.savingStep) {
+        null => null,
+        final step => ReadoutSavingStep.values.byName(step.name),
+      },
       savingProgress: _context.savingProgress,
       brightness: _context.brightness,
-      tempoFollow: looper.tempoFollow,
+      tempoFollow: ReadoutTempoFollow.values.byName(looper.tempoFollow.name),
       clockOwnsTempo: transport.tempoSource == TempoSource.external,
       loop: _context.loop,
       dimmed: _context.dimmed,

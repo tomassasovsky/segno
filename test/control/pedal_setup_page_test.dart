@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:local_storage_client/testing.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
@@ -23,20 +24,21 @@ import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
 import 'package:segno/theme/theme.dart';
-import 'package:segno_engine/segno_engine.dart'
-    show EngineResult, NativeStorageIo;
+import 'package:segno/tuner/application/tuner_settings.dart';
+import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
+import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/fake_audio_engine.dart';
 import '../helpers/fake_click_mode_control.dart';
 import '../helpers/fake_click_volume_control.dart';
 import '../helpers/fake_decay_control.dart';
-import '../helpers/fake_key_value_store.dart';
 import '../helpers/fake_one_shot_control.dart';
 import '../helpers/fake_record_length_control.dart';
 import '../helpers/fake_record_start_control.dart';
 import '../helpers/fake_record_timing_control.dart';
 import '../helpers/test_fade_settings.dart';
+import '../helpers/test_log.dart';
 import '../helpers/test_mix_settings.dart';
 
 class _MockLooperRepository extends Mock implements LooperRepository;
@@ -92,6 +94,16 @@ void main() {
     looperStates = StreamController<LooperState>.broadcast();
     store = _ControlledStore();
     when(() => looper.looperState).thenAnswer((_) => looperStates.stream);
+    when(() => looper.monitorChanges).thenAnswer((_) => const Stream.empty());
+    when(() => looper.monitorParamChanges)
+        .thenAnswer((_) => const Stream.empty());
+    when(() => looper.rigReplaced).thenAnswer((_) => const Stream.empty());
+    when(() => looper.allMonitors()).thenReturn(const {});
+    when(() => looper.allLaneChains()).thenReturn(const {});
+    when(() => looper.allTracksEffects).thenReturn(const []);
+    when(() => looper.outputEffects(any())).thenReturn(const []);
+    when(() => looper.mixSettingsSnapshot).thenReturn(MixSettingsSnapshot());
+    when(() => looper.masterGain).thenReturn(1);
     when(() => looper.mixSettingsFailures)
         .thenAnswer((_) => const Stream.empty());
     when(() => looper.state).thenReturn(
@@ -124,6 +136,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     final performance = PerformanceRepository(
+      bootId: () => '',
       storageIo: NativeStorageIo.new,
       guards: GuardRegistry(),
       engine: FakeAudioEngine(),
@@ -137,6 +150,8 @@ void main() {
     addTearDown(() => unawaited(pedalCubit.close()));
     final ownedFade = testFadeSettings();
     control = ControlCubit(
+      sessions: SessionControls(),
+      log: silentLog,
       fxPersistence: FxChainPersistence(looper: looper),
       looper: looper,
       mixSettings: mixSettings,
@@ -155,6 +170,7 @@ void main() {
         recordTiming: FakeRecordTimingControl(),
         fade: ownedFade,
       ),
+      tunerSettings: TunerSettings(settings: settings),
     );
     tracks = TracksCubit(settings: settings);
     // unawaited: awaiting a cubit close inside a testWidgets body deadlocks

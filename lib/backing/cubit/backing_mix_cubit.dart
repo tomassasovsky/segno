@@ -1,10 +1,10 @@
 import 'dart:async';
 
+import 'package:backing_repository/backing_repository.dart';
 import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
 import 'package:segno/backing/model/backing_mix.dart';
 import 'package:segno/looper/application/backing_settings.dart';
-import 'package:segno_engine/segno_engine.dart' show BackingEnd;
 
 part 'backing_mix_state.dart';
 

@@ -1,0 +1,15 @@
+/// The values the audio repositories share. Each repository maps them to and
+/// from the engine where it calls the engine, and re-exports them.
+library;
+
+export 'src/audition_start.dart';
+export 'src/backing_end.dart';
+export 'src/click_mode.dart';
+export 'src/effect_snapshot.dart';
+export 'src/engine_result.dart';
+export 'src/looper_mode.dart';
+export 'src/pitch_mode.dart';
+export 'src/record_timing.dart';
+export 'src/tempo_source.dart';
+export 'src/track_history.dart';
+export 'src/track_state.dart';

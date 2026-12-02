@@ -8,7 +8,6 @@ import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/looper/cubit/fx_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/fx_library_choice.dart';
-import 'package:segno_engine/segno_engine.dart' show EngineResult;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
@@ -131,6 +130,18 @@ void main() {
       initial: const FxDestination.recordedTrack(0),
     );
     addTearDown(cubit.close);
+  });
+
+  test('weighs each addition against the processing left', () {
+    const address = FxAddress(stage: FxStage.track);
+    final small = [_effect('small')];
+    final large = [_effect('a'), _effect('b'), _effect('c')];
+    room = fxChainCostNs([...chain, ...small]);
+    cubit.weighAdditions(address, chain, {'small': small, 'large': large});
+    expect(cubit.state.fitsRoom, {'small': true, 'large': false});
+    room = fxChainCostNs([...chain, ...large]);
+    cubit.weighAdditions(address, chain, {'small': small, 'large': large});
+    expect(cubit.state.fitsRoom, {'small': true, 'large': true});
   });
 
   test(

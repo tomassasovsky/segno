@@ -4,17 +4,23 @@ import 'dart:math';
 
 import 'package:meta/meta.dart';
 import 'package:operation_guards/operation_guards.dart';
-import 'package:segno_engine/segno_engine.dart' show VolumeSpace;
 import 'package:segno_engine/segno_engine.dart'
     as engine
     show RenameOutcome, StorageIo;
+import 'package:storage_repository/src/copy_names.dart';
+import 'package:storage_repository/src/drive_export.dart';
 import 'package:storage_repository/src/models/conflict_policy.dart';
 import 'package:storage_repository/src/models/eject_outcome.dart';
 import 'package:storage_repository/src/models/removable_volume.dart';
 import 'package:storage_repository/src/models/storage_destination.dart';
 import 'package:storage_repository/src/models/storage_failure.dart';
+import 'package:storage_repository/src/models/storage_volume.dart';
 import 'package:storage_repository/src/write_lease.dart';
 import 'package:usb_storage_client/usb_storage_client.dart';
+
+/// An update package file [StorageRepository.listUpdatePackages] found: the
+/// drive it is on, where it is, and its size.
+typedef UpdatePackageFile = ({int generation, String path, int sizeBytes});
 
 /// Copies [source] into [part] (created or truncated) and fsyncs it, so the
 /// bytes are on the device before the rename publishes the file. Polls
@@ -114,7 +120,7 @@ class StorageRepository implements ActiveOperationSource {
 
   final UsbStorageClient _client;
   final Future<String> Function() _exportsRoot;
-  final VolumeSpace? Function(String path) _volumeSpace;
+  final StorageVolume? Function(String path) _volumeSpace;
   final engine.StorageIo _storageIo;
   final GuardRegistry _guards;
   final CopyBytes _copyBytes;
@@ -536,7 +542,7 @@ class StorageRepository implements ActiveOperationSource {
   /// `freeBytes` is the filesystem's available figure, with NO reserve taken
   /// off: the Internal reserve ([internalReserveBytes]) applies only to
   /// [recordingTimeRemaining] and [lowInternalSpace].
-  Future<VolumeSpace?> space(StorageDestination destination) async {
+  Future<StorageVolume?> space(StorageDestination destination) async {
     final path = switch (destination) {
       InternalDestination() => _nearestExisting(await _exportsRoot()),
       RemovableDestination(:final generation) => _mountedPath(generation),
@@ -578,7 +584,7 @@ class StorageRepository implements ActiveOperationSource {
   /// The rule [lowInternalSpace] applies, for a reading of Internal a caller
   /// already holds (the Storage page reads it every few seconds and must not
   /// measure twice, or keep its own copy of the rule).
-  static bool isLowInternalSpace(VolumeSpace? internal) =>
+  static bool isLowInternalSpace(StorageVolume? internal) =>
       internal != null && internal.freeBytes < internalReserveBytes;
 
   /// Refuses a write to [destination] of files of [fileBytes] when one is
@@ -672,7 +678,7 @@ class StorageRepository implements ActiveOperationSource {
     String relativePath, {
     required ConflictPolicy onConflict,
   }) async {
-    final segments = _insideRoot(relativePath);
+    final segments = segmentsInsideRoot(relativePath);
     final held = acquire(destination, WritePurpose.copy);
     try {
       checkFileSizes(destination, [_lengthOf(sourcePath)]);
@@ -746,18 +752,90 @@ class StorageRepository implements ActiveOperationSource {
     }
   }
 
-  /// [relativePath]'s segments, or an [ArgumentError] when it is empty,
-  /// absolute, or has an empty, `.` or `..` segment.
-  static List<String> _insideRoot(String relativePath) {
-    final segments = relativePath.split('/');
-    if (segments.any((s) => s.isEmpty || s == '.' || s == '..')) {
-      throw ArgumentError.value(
-        relativePath,
-        'relativePath',
-        'must be a relative path inside the destination',
-      );
+  /// The prefix of every hidden entry an [exportToDrive] keeps in a folder:
+  /// its staging directory `<prefix><name>` and its aside
+  /// `<prefix><name>.old`.
+  static const String exportStagingPrefix = '.segno-export-';
+
+  /// Exports [plan] to the drive [generation] under [policy], all or nothing
+  /// ([DriveExport]), under a lease whose [purpose] the Storage page names
+  /// beside a disabled Eject. [onProgress] gets the share of bytes copied
+  /// after every file; [cancelled] is asked before every file and before the
+  /// swap. Returns the export's path on the drive, relative to its root: the
+  /// package directory, or the first file.
+  ///
+  /// Throws [NameConflict] (only under [ConflictPolicy.ask]), a
+  /// [StorageFailure], or [DriveExportCancelled]. A file larger than the
+  /// drive's filesystem holds is refused ([StorageFileTooLarge]) before
+  /// anything on the drive is touched.
+  ///
+  /// [onSwapStep] is called at each step of the swap (`aside <entry>` before
+  /// each move aside, `aside` once they are all aside, `placed <entry>` per
+  /// entry, then `committed`), so a test can fail one or see the disk then.
+  Future<String> exportToDrive(
+    DriveExportPlan plan, {
+    required int generation,
+    required ConflictPolicy policy,
+    required WritePurpose purpose,
+    void Function(double fraction)? onProgress,
+    bool Function()? cancelled,
+    @visibleForTesting void Function(String step)? onSwapStep,
+  }) => DriveExport(this, _storageIo).run(
+    plan,
+    generation: generation,
+    policy: policy,
+    purpose: purpose,
+    onProgress: onProgress,
+    cancelled: cancelled,
+    onSwapStep: onSwapStep,
+  );
+
+  /// The paths [plan] takes on a drive under [name], relative to its root:
+  /// the package directory, or each file.
+  static List<String> targetsOf(DriveExportPlan plan, String name) =>
+      plan.package
+      ? ['${plan.folder}/$name']
+      : [
+          for (final f in plan.files)
+            '${plan.folder}/${f.target.replaceAll('{name}', name)}',
+        ];
+
+  /// Where on a drive [listUpdatePackages] looks for update packages, besides
+  /// its root.
+  static const updatePackageFolder = 'segno-updates';
+
+  /// The update packages on [volumes] that can be read (#1270 Part 8): every
+  /// `*.raucb` file at a drive's root and in its [updatePackageFolder],
+  /// sorted by file name. A volume that is not readable, or a folder that
+  /// cannot be read, lists nothing.
+  Future<List<UpdatePackageFile>> listUpdatePackages(
+    List<RemovableVolume> volumes,
+  ) async {
+    final found = <UpdatePackageFile>[];
+    for (final volume in volumes) {
+      final mount = volume.mountPoint;
+      if (!volume.readable || mount == null) continue;
+      for (final folder in [mount, '$mount/$updatePackageFolder']) {
+        final directory = Directory(folder);
+        try {
+          if (!directory.existsSync()) continue;
+          await for (final entity in directory.list(followLinks: false)) {
+            if (entity is! File || !entity.path.endsWith('.raucb')) continue;
+            found.add((
+              generation: volume.generation,
+              path: entity.path,
+              sizeBytes: await entity.length(),
+            ));
+          }
+        } on FileSystemException {
+          continue;
+        }
+      }
     }
-    return segments;
+    String name(UpdatePackageFile file) =>
+        file.path.substring(file.path.lastIndexOf('/') + 1);
+    found.sort((a, b) => name(a).compareTo(name(b)));
+    return found;
   }
 
   /// Copies the update package at [sourcePath], on removable volume
@@ -886,14 +964,8 @@ class StorageRepository implements ActiveOperationSource {
         }
         return wanted;
       case ConflictPolicy.keepBoth:
-        final slash = wanted.lastIndexOf('/');
-        final dot = wanted.lastIndexOf('.');
-        // `.hidden` and `name` have no extension; `take.wav` does.
-        final split = dot > slash + 1 ? dot : wanted.length;
-        final stem = wanted.substring(0, split);
-        final extension = wanted.substring(split);
         for (var n = 1; ; n++) {
-          final candidate = n == 1 ? wanted : '$stem ($n)$extension';
+          final candidate = keepBothName(wanted, n);
           if (_publishWithoutReplacing(part, candidate)) return candidate;
         }
     }

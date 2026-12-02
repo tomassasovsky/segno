@@ -2,19 +2,17 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
-
-import 'package:segno_engine/segno_engine.dart'
-    show EngineResult, GridDivision, RecordTiming;
+import 'package:segno_engine/segno_engine.dart' as le;
 
 import 'helpers/fake_audio_engine.dart';
 
 class _Engine extends FakeAudioEngine {
   bool corrupt = false;
   @override
-  EngineResult setRecordTimingSettings({
-    required RecordTiming defaultTiming,
-    required GridDivision rememberedDivision,
-    required Map<int, RecordTiming> trackOverrides,
+  le.EngineResult setRecordTimingSettings({
+    required le.RecordTiming defaultTiming,
+    required le.GridDivision rememberedDivision,
+    required Map<int, le.RecordTiming> trackOverrides,
     required int editMask,
   }) {
     final result = super.setRecordTimingSettings(
@@ -23,7 +21,7 @@ class _Engine extends FakeAudioEngine {
       trackOverrides: trackOverrides,
       editMask: editMask,
     );
-    if (corrupt) lastQuantizeDiv = GridDivision.sixteenth;
+    if (corrupt) lastQuantizeDiv = le.GridDivision.sixteenth;
     return result;
   }
 }
@@ -194,7 +192,7 @@ void main() {
         for (var c = 0; c < 7; c++) c: null,
         7: false,
       });
-      expect(engine.trackQuantizeDiv[7], GridDivision.off);
+      expect(engine.trackQuantizeDiv[7], le.GridDivision.off);
     },
   );
 }

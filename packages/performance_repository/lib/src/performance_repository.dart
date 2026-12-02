@@ -5,11 +5,23 @@ import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:audio_values/audio_values.dart';
+import 'package:daw_export/daw_export.dart'
+    show
+        DawManifestReader,
+        DawTrack,
+        EventLogReader,
+        FxChainsWriter,
+        buildAls,
+        liveProjectInfoFolder;
 import 'package:meta/meta.dart';
 import 'package:operation_guards/operation_guards.dart';
+import 'package:performance_repository/src/engine_contract.dart';
 import 'package:performance_repository/src/legacy_capture.dart';
 import 'package:performance_repository/src/models/arm_refusal.dart';
+import 'package:performance_repository/src/models/capture_readings.dart';
 import 'package:performance_repository/src/models/capture_summary.dart';
+import 'package:performance_repository/src/models/perf_stop_reason.dart';
 import 'package:performance_repository/src/models/performance_chains.dart';
 import 'package:performance_repository/src/models/performance_manifest.dart';
 import 'package:performance_repository/src/models/performance_names.dart';
@@ -19,7 +31,9 @@ import 'package:performance_repository/src/performance_capture_status.dart';
 import 'package:performance_repository/src/performance_exception.dart';
 import 'package:performance_repository/src/performance_slug.dart';
 import 'package:performance_repository/src/take_recovery.dart';
-import 'package:segno_engine/segno_engine.dart';
+import 'package:segno_engine/segno_engine.dart'
+    hide AuditionStart, EngineResult, PerfStopReason, TrackState;
+import 'package:segno_engine/segno_engine.dart' as engine show TrackState;
 import 'package:wav_codec/wav_codec.dart';
 
 /// Owns the performance-recording capture lifecycle end-to-end.
@@ -50,22 +64,25 @@ class PerformanceRepository {
   /// one. [_partBytes] is the size of the parts a
   /// take from before #1198 is converted into (tests pass small sizes).
   /// [_bootId] reads this boot's kernel id, which decides how far recovery
-  /// trusts a take's files ([readBootId]). [_log] receives one line for each
+  /// trusts a take's files. The composition root supplies it. An empty id
+  /// trusts only the checkpoint. [_log] receives one line for each
   /// finalize or salvage that does not finish, saying why (#1842), and for
-  /// each arm snapshot a start puts back (#1853).
-
+  /// each arm snapshot a start puts back (#1853). [_revealFolder] opens a
+  /// take's folder in the host's file manager; the composition root passes
+  /// the platform's, and without one [revealTake] does nothing.
   new({
     required this._engine,
     required this._exportsRoot,
     required this._guards,
     required this._storageIo,
+    required this._bootId,
     this._now = DateTime.now,
     this._bootRecoveryPollInterval = const Duration(milliseconds: 200),
     this._bootRecoveryRenderTimeout = defaultBootRecoveryRenderTimeout,
     this._reserveBytes,
     this._partBytes = RecordedPartWriter.defaultPartBytes,
-    this._bootId = readBootId,
     this._log,
+    this._revealFolder,
   });
 
   final AudioEngine _engine;
@@ -78,6 +95,13 @@ class PerformanceRepository {
   final int _partBytes;
   final String Function() _bootId;
   final void Function(String message)? _log;
+  final Future<void> Function(String path)? _revealFolder;
+
+  /// Opens the take folder at [path] in the host's file manager: Finder on
+  /// macOS, the desktop's file manager elsewhere.
+  Future<void> revealTake(String path) async {
+    await _revealFolder?.call(path);
+  }
 
   /// How long a take runs with nothing happening (no press, no transport
   /// change, no edit, no input above the playing level) before it stops on
@@ -338,7 +362,8 @@ class PerformanceRepository {
   /// real-time audio thread asleep behind it (#806). The engine answers the
   /// same question with a `statvfs` and no child process. The Storage page
   /// reads Internal capacity through this same call (#1177).
-  VolumeSpace? volumeSpace(String path) => _engine.volumeSpace(path);
+  CaptureVolumeSpace? volumeSpace(String path) =>
+      _engine.volumeSpace(path)?.toRepo;
 
   /// The repository-owned capture phase, replaying the current value to a new
   /// listener before live updates (mirrors `LooperRepository.looperState`).
@@ -354,19 +379,20 @@ class PerformanceRepository {
   /// (FX-applied) stems, and the reconstructed master bus (both part 8) all
   /// run within the same render session, so one progress value covers all of
   /// them. A pure passthrough poll, the same on-demand convention
-  /// `EngineSnapshot`'s own perf fields use. `PerformanceRenderProgress.empty`
+  /// `EngineSnapshot`'s own perf fields use. Done at 100 percent, not failed,
   /// when no render has ever been started (or the most recent one already
   /// finished and nothing new has started since).
-  PerformanceRenderProgress get renderProgress => _engine.renderPoll();
+  StemRenderProgress get renderProgress => _engine.renderPoll().toRepo;
 
   /// Every track's render outcome discovered so far: all of them once the
   /// stems are written, which the tracks finish together (#1747). `succeeded`
   /// reflects both that track's dry AND wet
   /// stem (either failing marks the track failed). A per-track failure does
   /// not mean the render as a whole failed (partial success); check
-  /// [PerformanceRenderTrackStatus.succeeded] per entry.
-  List<PerformanceRenderTrackStatus> get renderTrackStatuses =>
-      _engine.renderTrackStatuses();
+  /// `succeeded` per entry.
+  List<StemRenderStatus> get renderTrackStatuses => [
+    for (final status in _engine.renderTrackStatuses()) status.toRepo,
+  ];
 
   /// The in-progress capture's elapsed time and overrun flag, read from the
   /// engine snapshot's own `perfFrames`/`perfOverruns`/
@@ -400,7 +426,7 @@ class PerformanceRepository {
       selfStopped: snapshot.perfStopped,
       // Why it stopped (#1198): a failed write, the reserve, or the storage
       // falling behind. Set before the engine publishes the stop.
-      stopReason: snapshot.perfStopReason,
+      stopReason: snapshot.perfStopReason.toRepo,
     );
   }
 
@@ -416,7 +442,7 @@ class PerformanceRepository {
   /// hardware master gain and limiter remain outside either capture. A
   /// running take keeps the policy it was armed with.
   EngineResult setFollowOutput({required bool follow}) =>
-      _engine.setPerfFollowOutput(follow: follow);
+      _engine.setPerfFollowOutput(follow: follow).toRepo;
 
   /// Arms performance-recording capture: resolves a new collision-free
   /// `{exportsRoot}/perf-YYYYMMDD-HHMMSS/` bundle directory, takes the
@@ -578,15 +604,17 @@ class PerformanceRepository {
     final takeId = _mintTakeId();
     // The reserve is Internal's (#1198); a removable volume keeps none
     // (#1177), so a take there stops only when its writes fail.
-    final result = _engine.perfArm(
-      PerfTarget(
-        captureDir: dir,
-        takeId: takeId,
-        reserveBytes: root == null ? _reserveBytes : null,
-        idleStopSeconds: idleStopAfter.inSeconds,
-        maxSeconds: longestTake.inSeconds,
-      ),
-    );
+    final result = _engine
+        .perfArm(
+          PerfTarget(
+            captureDir: dir,
+            takeId: takeId,
+            reserveBytes: root == null ? _reserveBytes : null,
+            idleStopSeconds: idleStopAfter.inSeconds,
+            maxSeconds: longestTake.inSeconds,
+          ),
+        )
+        .toRepo;
     if (!result.isOk) {
       _releaseCaptureGuard();
       final created = Directory(dir);
@@ -641,10 +669,12 @@ class PerformanceRepository {
         outputMuted: armed.perfOutputMuted,
         outputEffects: [
           for (final effect in outputChain.effects)
-            BuiltInEffect(
-              type: TrackEffectType.fromCode(effect.type),
-              params: effect.params,
-              enabled: effect.enabled,
+            EffectSnapshot(
+              BuiltInEffect(
+                type: TrackEffectType.fromCode(effect.type),
+                params: effect.params,
+                enabled: effect.enabled,
+              ).toJson(),
             ),
         ],
         outputChainEnabled: outputChain.chainEnabled,
@@ -697,7 +727,7 @@ class PerformanceRepository {
   EngineResult _cancelFailedArm(EngineResult reason) {
     EngineResult stopped;
     try {
-      stopped = _engine.perfDisarm();
+      stopped = _engine.perfDisarm().toRepo;
     } catch (_) {
       _armedAt = null;
       _setStatus(PerformanceCaptureStatus.armed);
@@ -818,7 +848,7 @@ class PerformanceRepository {
     final EngineResult result;
     try {
       disarmSnapshot = _disarmSnapshot(dir);
-      result = _engine.perfDisarm();
+      result = _engine.perfDisarm().toRepo;
     } on Object {
       // The lanes could not be exported, or the engine's disarm threw:
       // nothing has stopped and the take keeps its owner. Saying so keeps no
@@ -1399,6 +1429,29 @@ class PerformanceRepository {
   /// answer `false` rather than throwing (a sidecar written by a crashing
   /// process can be malformed in ways that raise [Error]s from the decode
   /// casts, not just [FormatException]). Shared by [findUnfinalized] and
+  /// Whether the take in [dir] logged any event: its `events.log` reads and
+  /// holds at least one entry. A missing or unreadable log has none.
+  bool captureHasEvents(String dir) {
+    final entries = EventLogReader.readAll(dir);
+    return entries != null && entries.isNotEmpty;
+  }
+
+  /// The sidecar ([manifestName]) of the take in [dir], or `null` when it is
+  /// missing, unreadable, or well-formed JSON of the wrong shape. The durable
+  /// record of what the drain thread actually wrote: unlike the engine's live
+  /// counters, it survives a reconfigure.
+  PerformanceManifest? readManifest(String dir) {
+    try {
+      final manifestFile = File('$dir/$manifestName');
+      if (!manifestFile.existsSync()) return null;
+      return PerformanceManifest.fromJson(
+        jsonDecode(manifestFile.readAsStringSync()) as Map<String, dynamic>,
+      );
+    } on Object {
+      return null;
+    }
+  }
+
   /// [runBootRecovery]'s move-only-what-recovered check.
   bool _sidecarFinalized(String dir) {
     try {
@@ -1490,16 +1543,8 @@ class PerformanceRepository {
   }
 
   CaptureSummary? _readCapture(String dir, {required bool recovered}) {
-    final PerformanceManifest manifest;
-    try {
-      manifest = PerformanceManifest.fromJson(
-        jsonDecode(File('$dir/$manifestName').readAsStringSync())
-            as Map<String, dynamic>,
-      );
-    } on Object {
-      return null;
-    }
-    if (!manifest.finalized) return null;
+    final manifest = readManifest(dir);
+    if (manifest == null || !manifest.finalized) return null;
     final parts = _partsOf(dir, manifest);
     final listed = [
       for (final part in parts)
@@ -1695,7 +1740,10 @@ class PerformanceRepository {
     if (path == null || !File(path).existsSync()) {
       return const AuditionStart(result: EngineResult.invalid);
     }
-    return await _engine.auditionStartFile(path, stillWanted: stillWanted);
+    return (await _engine.auditionStartFile(
+      path,
+      stillWanted: stillWanted,
+    )).toRepo;
   }
 
   /// Whether a take's stems may still be being written: the engine's one
@@ -1950,8 +1998,8 @@ class PerformanceRepository {
     for (var channel = 0; channel < snapshot.tracks.length; channel++) {
       final track = snapshot.tracks[channel];
       final capturing =
-          track.state == TrackState.recording ||
-          track.state == TrackState.overdubbing;
+          track.state == engine.TrackState.recording ||
+          track.state == engine.TrackState.overdubbing;
       final lanes = <PerformanceLaneSnapshot>[];
       for (var laneIndex = 0; laneIndex < track.lanes.length; laneIndex++) {
         final lane = track.lanes[laneIndex];
@@ -2041,7 +2089,7 @@ class PerformanceRepository {
       tracks.add(
         PerformanceTrackSnapshot(
           channel: channel,
-          state: track.state,
+          state: track.state.toRepo,
           volume: track.volume,
           muted: track.muted,
           solo: track.solo,
@@ -2432,6 +2480,58 @@ class PerformanceRepository {
     _io
       ..syncFile(path)
       ..syncDirectory(dir);
+  }
+
+  /// Writes a finished take's DAW project into its bundle at [dir]:
+  /// `project.als` (the Ableton Live Set over the rendered stems), the empty
+  /// [liveProjectInfoFolder] that makes the bundle a Live Project, so Live
+  /// saves the set in place (#1837), and `fx-chains.txt`, all read from the
+  /// bundle's own [manifestName]. No engine, no render and no audio writes.
+  ///
+  /// The one writer of these files (plan D13, #1178 Part 7): the capture
+  /// pipeline calls it when a take's render finishes, and the Library's
+  /// `DAW project` action and the DAW package export call it for a finished
+  /// take. Returns the Live Set's tracks (empty when the manifest does not
+  /// read). Throws what the write throws, so each caller decides what a
+  /// failure means: a full volume must not take a finished take's completion
+  /// down with it, while the Library reports it.
+  ///
+  /// The tempo comes from the manifest (#281): the capture's own disarm-time
+  /// tempo (arm-time for a crash salvage), or 120 BPM for a bundle with none.
+  ///
+  /// The set reads the take's stems through their index (#1824). A take with
+  /// no index (its render failed, or it was rendered before the lanes had
+  /// stems of their own) would get a set with no stems, so when the bundle
+  /// already holds a project this throws [StemsNotRendered] and leaves that
+  /// project as it is: the caller renders the stems first.
+  ///
+  /// Both files go through [writeTakeFile]: a write cut short leaves the
+  /// previous file or none, and a take on a USB stick keeps the whole file,
+  /// and the info folder made before it, when the stick is pulled once this
+  /// returns (#1801).
+  Future<List<DawTrack>> writeDawProject(String dir) async {
+    if (!File('$dir/stems/stems.json').existsSync() &&
+        File('$dir/project.als').existsSync()) {
+      throw StemsNotRendered(dir);
+    }
+    final project = DawManifestReader.read(dir);
+    // Live cannot open a set with no tracks, so a take with nothing recorded
+    // gets no project, and one an earlier version wrote for it is removed.
+    final info = Directory('$dir/$liveProjectInfoFolder');
+    if (project != null && project.tracks.isNotEmpty) {
+      // The folder first: a create that fails leaves the project as it was.
+      await info.create();
+      await writeTakeFile(dir, 'project.als', buildAls(project));
+    } else if (project != null) {
+      final stale = File('$dir/project.als');
+      if (stale.existsSync()) await stale.delete();
+      if (info.existsSync()) await info.delete(recursive: true);
+    }
+    final chains = FxChainsWriter.render(dir);
+    if (chains != null) {
+      await writeTakeFile(dir, 'fx-chains.txt', utf8.encode(chains));
+    }
+    return project?.tracks ?? const [];
   }
 
   /// Writes [path] through a temporary file, [path] with [suffix], that

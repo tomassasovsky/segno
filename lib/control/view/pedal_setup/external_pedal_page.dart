@@ -13,7 +13,7 @@ import 'package:segno/control/binding/external_controls.dart';
 import 'package:segno/control/binding/external_expression.dart';
 import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/binding/fx_binding_target.dart';
-import 'package:segno/control/binding/pedal_button_legend.dart';
+import 'package:segno/control/binding/pedal_switch_names.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
 import 'package:segno/control/view/control_availability_view.dart';
 import 'package:segno/control/view/pedal_setup/expression_calibration_panel.dart';
@@ -537,8 +537,7 @@ class _ExternalPedalPageState extends State<ExternalPedalPage> {
 
   List<ExpressionDestination> _destinations(BuildContext context) {
     final availability = controlAvailability(context, watch: true);
-    return controlDestinations(
-      context,
+    return expressionDestinations(
       context.l10n,
       context.watch<TracksCubit>().state.names,
       availability,
@@ -593,10 +592,7 @@ class _ExternalPedalPageState extends State<ExternalPedalPage> {
     ExternalJackSetup jack,
     ControlValueTarget target,
   ) {
-    final owned = controlAvailability(context).owned;
-    if (!context.read<ControlCubit>().canAssignTarget(target, owned: owned)) {
-      return;
-    }
+    if (!controlAvailability(context).canAssign(target)) return;
     final replacing = _replacing;
     final expression = jack.expression;
     if (target == replacing) {
@@ -801,10 +797,7 @@ class _ExternalPedalPageState extends State<ExternalPedalPage> {
     ExternalControls next,
     Object target,
   ) {
-    final owned = controlAvailability(context).owned;
-    if (!context.read<ControlCubit>().canAssignTarget(target, owned: owned)) {
-      return;
-    }
+    if (!controlAvailability(context).canAssign(target)) return;
     setState(() {
       _buttonPick = null;
       _replacingButtonControl = null;
@@ -1110,26 +1103,30 @@ class _ExpressionWorkspace extends StatelessWidget {
 
   List<ExpressionRow> _rows(BuildContext context) {
     final l10n = context.l10n;
-    final control = context.read<ControlCubit>();
     final availability = controlAvailability(context, watch: true);
     final names = context.watch<TracksCubit>().state.names;
     return [
       for (final mapping in expression.mappings)
         ExpressionRow(
           mapping: mapping,
-          destination: control
-              .valueTargetName(l10n, names, mapping.target)
-              .destination,
-          control: control.valueRowName(l10n, names, mapping.target),
-          available: control.resolvesTarget(
+          destination: expressionTargetName(
+            l10n,
+            names,
+            availability.rig,
             mapping.target,
-            owned: availability.owned,
+          ).destination,
+          control: expressionRowName(
+            l10n,
+            names,
+            availability.rig,
+            mapping.target,
           ),
+          available: availability.resolves(mapping.target),
           disabledReason: controlEditBlockLabel(
             l10n,
             availability.blockedBy(mapping.target),
           ),
-          art: control.targetArt(mapping.target),
+          art: expressionTargetArt(availability.rig, mapping.target),
         ),
     ];
   }
@@ -1534,7 +1531,6 @@ class _ControlsPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final control = context.read<ControlCubit>();
     final availability = controlAvailability(context, watch: true);
     final names = context.watch<TracksCubit>().state.names;
     final controls = button.controls;
@@ -1543,29 +1539,35 @@ class _ControlsPanel extends StatelessWidget {
         ExternalControlRow.activation(
           activation: activation,
           destination: fxStageLabel(l10n, names, activation.target.address),
-          name: control.activationName(l10n, activation.target),
-          available: control.resolvesTarget(
+          name: expressionActivationName(
+            l10n,
+            availability.rig,
             activation.target,
-            owned: availability.owned,
           ),
-          art: control.targetArt(activation.target),
+          available: availability.resolves(activation.target),
+          art: expressionTargetArt(availability.rig, activation.target),
         ),
       for (final parameter in controls.parameters)
         ExternalControlRow.parameter(
           parameter: parameter,
-          destination: control
-              .valueTargetName(l10n, names, parameter.target)
-              .destination,
-          name: control.valueRowName(l10n, names, parameter.target),
-          available: control.resolvesTarget(
+          destination: expressionTargetName(
+            l10n,
+            names,
+            availability.rig,
             parameter.target,
-            owned: availability.owned,
+          ).destination,
+          name: expressionRowName(
+            l10n,
+            names,
+            availability.rig,
+            parameter.target,
           ),
+          available: availability.resolves(parameter.target),
           disabledReason: controlEditBlockLabel(
             l10n,
             availability.blockedBy(parameter.target),
           ),
-          art: control.targetArt(parameter.target),
+          art: expressionTargetArt(availability.rig, parameter.target),
         ),
     ];
     final open = rows.any((row) => row.target == this.open)
@@ -1752,41 +1754,22 @@ class _ButtonPicker extends StatelessWidget {
                       activation.target,
                     ),
                     onParameter: (control) {
-                      // Both values start at what the parameter holds NOW, so
-                      // adding the mapping invents no sound change.
                       final available = controlAvailability(context);
-                      final rig = context.read<ControlCubit>();
-                      if (!rig.canAssignTarget(
-                        control.target,
+                      final target = control.target;
+                      if (!available.canAssign(target)) return;
+                      context.read<ControlCubit>().addExternalParameter(
+                        controls,
+                        target,
                         owned: available.owned,
-                      )) {
-                        return;
-                      }
-                      final now = rig.targetValue(
-                        control.target,
-                        owned: available.owned,
-                      );
-                      if (now == null) return;
-                      onAdd(
-                        replacing is ControlValueTarget
-                            ? controls.repointParameter(
-                                replacing,
-                                control.target,
-                              )
-                            : controls.withParameter(
-                                ExternalParameter(
-                                  target: control.target,
-                                  active: now,
-                                  inactive: now,
-                                ),
-                              ),
-                        control.target,
+                        replacing: replacing is ControlValueTarget
+                            ? replacing
+                            : null,
+                        onAdded: (next) => onAdd(next, target),
                       );
                     },
                   )
                 : ExpressionDestinationPicker(
-                    destinations: controlDestinations(
-                      context,
+                    destinations: expressionDestinations(
                       l10n,
                       context.watch<TracksCubit>().state.names,
                       availability,

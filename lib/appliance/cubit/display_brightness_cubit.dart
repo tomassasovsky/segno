@@ -1,8 +1,8 @@
 import 'package:bloc/bloc.dart';
 import 'package:brightness_repository/brightness_repository.dart';
 import 'package:equatable/equatable.dart';
+import 'package:segno/appliance/display_brightness_levels.dart';
 import 'package:segno/appliance/display_role.dart';
-import 'package:segno/appliance/software_brightness.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 /// What each panel is set to and shows.
@@ -62,8 +62,8 @@ class DisplayBrightnessState extends Equatable {
 /// channel).
 class DisplayBrightnessCubit({
   required final SettingsRepository _settings,
-  final BrightnessRepository _brightness = const BrightnessRepository(),
-  final DisplayOutputsRepository _outputs = const DisplayOutputsRepository(),
+  required final BrightnessRepository _brightness,
+  required final DisplayOutputsRepository _outputs,
 }) extends Cubit<DisplayBrightnessState> {
   /// Creates a [DisplayBrightnessCubit].
   this : super(const DisplayBrightnessState());

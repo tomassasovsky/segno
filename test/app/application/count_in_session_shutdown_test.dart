@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:controller_repository/controller_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:local_storage_client/testing.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:midi_device_repository/midi_device_repository.dart';
 import 'package:operation_guards/operation_guards.dart';
@@ -18,16 +19,16 @@ import 'package:segno/appliance/power_off/power_gate.dart';
 import 'package:segno/control/binding/external_controls.dart';
 import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/control.dart';
-import 'package:segno/pedal/console_ctrl_source.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show EngineResult, NativeStorageIo, PumpedNativeEngine, TrackState;
+    show NativeStorageIo, PumpedNativeEngine;
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
+import 'package:update_repository/update_repository.dart';
 import 'package:usb_storage_client/usb_storage_client.dart';
 
-import '../../helpers/fake_key_value_store.dart';
 import '../../helpers/test_backing.dart';
 import '../../helpers/test_mix_settings.dart';
 
@@ -137,6 +138,7 @@ void main() {
         syncDirectory: (_) {},
       );
       final performance = PerformanceRepository(
+        bootId: () => '',
         storageIo: NativeStorageIo.new,
         guards: GuardRegistry(),
         engine: engine,
@@ -160,10 +162,12 @@ void main() {
           storageIo: const NativeStorageIo(),
         ),
         backing: testBackingRepository(),
-        powerOff: () async => halts++,
-        reboot: () async => halts++,
-        updateInstalling: () async => false,
-        storageSettled: () async {},
+        updates: UpdateRepository(
+          backend: UnsupportedPlatformBackend(
+            powerOff: () async => halts++,
+            reboot: () async => halts++,
+          ),
+        ),
       );
       addTearDown(() async {
         store.refuse = false;
@@ -186,7 +190,7 @@ void main() {
       engine.pump(frames: 256, input: .5);
       expect(looper.record(), EngineResult.ok);
       engine.pump();
-      expect(engine.snapshot().tracks.first.state, TrackState.playing);
+      expect(engine.snapshot().tracks.first.state, le.TrackState.playing);
       expect(
         (await runtime.tempo.recordStartControl.setSoundStart(enabled: true))
             .isOk,

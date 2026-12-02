@@ -1,5 +1,5 @@
 import 'package:equatable/equatable.dart';
-import 'package:midi_client/midi_client.dart';
+import 'package:midi_device_repository/src/models/midi_device.dart';
 
 /// Where one MIDI input stands.
 enum MidiConnectionStatus {

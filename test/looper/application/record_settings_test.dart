@@ -5,10 +5,10 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/model/record_options.dart';
-import 'package:segno_engine/segno_engine.dart' show EngineResult, LooperMode;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/test_log.dart';
 
 class _MockLooperRepository extends Mock implements LooperRepository;
 
@@ -69,14 +69,18 @@ void main() {
 
   tearDown(() => looperStates.close());
 
-  RecordSettings build() =>
-      RecordSettings(repository: repository, settings: settings);
+  RecordSettings build() => RecordSettings(
+    log: silentLog,
+    repository: repository,
+    settings: settings,
+  );
 
   test(
     'failed ordinary startup still permits complete owner disposal',
     () async {
       final store = FakeKeyValueStore()..values['looper.rec_dub'] = 'broken';
       final owner = RecordSettings(
+        log: silentLog,
         repository: repository,
         settings: SettingsRepository(store: store),
       );

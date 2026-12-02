@@ -1,4 +1,4 @@
-import 'package:segno_engine/segno_engine.dart' show EngineResult;
+import 'package:looper_repository/looper_repository.dart';
 
 /// The session and device that own a captured Click intent.
 typedef ClickVolumeLifetime = ({int sessionRevision, int mixGeneration});

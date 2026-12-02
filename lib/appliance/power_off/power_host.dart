@@ -1,37 +1,69 @@
 import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
 import 'package:segno/appliance/power_off/cubit/power_inputs_cubit.dart';
 import 'package:segno/appliance/power_off/power_dialog.dart';
 import 'package:segno/appliance/power_off/power_gate.dart';
-import 'package:segno/appliance/power_off/power_key_source.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
+import 'package:segno/backing/model/backing_state.dart';
 import 'package:segno/common/console_rename_sheet.dart';
 import 'package:segno/l10n/l10n.dart';
-import 'package:segno/looper/bloc/looper_bloc.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/performance/cubit/performance_recorder_cubit.dart';
 import 'package:segno/session/cubit/session_cubit.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
 import 'package:session_repository/session_repository.dart';
-import 'package:storage_repository/storage_repository.dart';
 
 /// What the power gate needs to know about the rig right now, read from the
-/// app-wide owners above [context].
+/// app-wide owners above [context]. A transfer in flight is not here:
+/// [PowerCubit] reads the storage leases itself, at the press.
 PowerSnapshot currentPowerSnapshot(BuildContext context) => powerSnapshotOf(
   looper: context.read<LooperBloc>().state,
   recorder: context.read<PerformanceRecorderCubit>().state,
   session: context.read<SessionCubit>().state,
   backing: _maybeRead<BackingCubit>(context)?.state.backing,
-  // Asked at the press: a lease can be taken between two of the Storage
-  // page's reads. [PowerInputsCubit] holds the repository and reads it then.
-  transferInFlight:
-      _maybeRead<PowerInputsCubit>(context)?.transferInFlight ?? false,
   updateInFlight:
       _maybeRead<UpdateCubit>(context)?.state.installInFlight ?? false,
 );
+
+/// Projects live feature state onto a [PowerSnapshot].
+///
+/// [backing] is null when no backing player is mounted; the session then
+/// counts as having content.
+///
+/// Count-in is the looper transport's own flag, not TransportClockState
+/// running — that flag is also true while loops play, which is not in-flight.
+PowerSnapshot powerSnapshotOf({
+  required LooperState looper,
+  required PerformanceRecorderState recorder,
+  required SessionState session,
+  required BackingState? backing,
+  bool updateInFlight = false,
+}) {
+  return PowerSnapshot(
+    takeInFlight:
+        looper.tracks.any(
+          (track) => track.isCapturing || track.pending || track.layerInFlight,
+        ) ||
+        looper.transport.countingIn ||
+        recorder is PerformanceRecorderArmed ||
+        recorder is PerformanceRecorderFinalizing ||
+        recorder is PerformanceRecorderRendering ||
+        (recorder is PerformanceRecorderIdle && recorder.recovering),
+    updateInFlight: updateInFlight,
+    currentSessionName: session.currentSessionName,
+    // An unknown backing (no player mounted) counts as content: the save
+    // is kept rather than a setup dropped unseen.
+    sessionHasContent:
+        looper.hasContent ||
+        backing == null ||
+        backing.prepared.isNotEmpty ||
+        backing.loaded != null,
+  );
+}
 
 /// Saves the open named session through [SessionCubit], throwing when the
 /// save did not land so the power flow stays on.
@@ -74,9 +106,10 @@ String? _stagedUpdate(BuildContext context) {
 /// Listens for the rear power button, shows Power options, and runs Save As.
 ///
 /// Mounted under LooperPage so it can read SessionCubit and the app-wide
-/// [LooperBloc]. [PowerCubit] itself is provided app-wide. Silent when
-/// either is missing (widget tests that pump the page without the cubit).
-class PowerHost extends StatelessWidget {
+/// [LooperBloc]. [PowerCubit] and [PowerInputsCubit], whose presses it
+/// answers, are provided app-wide. Silent when [PowerCubit] is missing
+/// (widget tests that pump the page without the cubit).
+class PowerHost extends StatefulWidget {
   /// Creates a [PowerHost] wrapping [child].
   const new({required this.child, super.key});
 
@@ -84,74 +117,44 @@ class PowerHost extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) =>
-      PowerInputsProvider(listenToPedal: true, child: _PowerHost(child: child));
+  State<PowerHost> createState() => _PowerHostState();
 }
 
-class _PowerHost extends StatefulWidget {
-  const new({required this.child});
-
-  final Widget child;
-
-  @override
-  State<_PowerHost> createState() => _PowerHostState();
-}
-
-class _PowerHostState extends State<_PowerHost> {
-  StreamSubscription<void>? _keySub;
-  StreamSubscription<void>? _pedalSub;
+class _PowerHostState extends State<PowerHost> {
   bool _dialogOpen = false;
   bool _saveAsOpen = false;
 
   /// Counts the dialogs opened and the host's own pops of them, so a dialog
   /// the host closed does not read its closing as Cancel.
   int _dialogTicket = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _bind();
-    });
-  }
-
-  void _bind() {
-    final cubit = _maybeRead<PowerCubit>(context);
-    if (cubit == null) return;
-    final source = _maybeRead<PowerKeySource>(context);
-    if (source != null) {
-      _keySub = source.presses.listen((_) {
-        if (!mounted) return;
-        cubit.press(_snapshot());
-      });
-    }
-    final pedal = _maybeRead<PowerInputsCubit>(context);
-    if (pedal != null) {
-      _pedalSub = pedal.pedalPresses.listen((_) {
-        if (!mounted) return;
-        cubit.dismiss();
-      });
-    }
-  }
-
   PowerSnapshot _snapshot() => currentPowerSnapshot(context);
-
-  @override
-  void dispose() {
-    unawaited(_keySub?.cancel());
-    unawaited(_pedalSub?.cancel());
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
     final cubit = _maybeRead<PowerCubit>(context);
     if (cubit == null) return widget.child;
-    return BlocListener<PowerCubit, PowerState>(
+    final power = BlocListener<PowerCubit, PowerState>(
       listenWhen: (previous, current) => previous.phase != current.phase,
       listener: _onPhase,
       child: widget.child,
+    );
+    if (_maybeRead<PowerInputsCubit>(context) == null) return power;
+    return MultiBlocListener(
+      listeners: [
+        // A short press of the rear power button opens Power options.
+        BlocListener<PowerInputsCubit, PowerInputsState>(
+          listenWhen: (previous, current) =>
+              previous.powerKeyPresses != current.powerKeyPresses,
+          listener: (context, _) => cubit.press(_snapshot()),
+        ),
+        // A pedal press dismisses them.
+        BlocListener<PowerInputsCubit, PowerInputsState>(
+          listenWhen: (previous, current) =>
+              previous.pedalPresses != current.pedalPresses,
+          listener: (context, _) => cubit.dismiss(),
+        ),
+      ],
+      child: power,
     );
   }
 
@@ -270,28 +273,6 @@ class _PowerHostState extends State<_PowerHost> {
       _saveAsOpen = false;
     }
   }
-}
-
-/// Provides [PowerInputsCubit] for [child]. [listenToPedal] reports button
-/// presses; a settings page leaves it off and only reads the transfer flag.
-class PowerInputsProvider extends StatelessWidget {
-  /// Creates a [PowerInputsProvider] around [child].
-  const new({required this.child, this.listenToPedal = false, super.key});
-
-  /// The subtree that reads the power gate's repository answers.
-  final Widget child;
-
-  /// Whether pedal button presses are reported.
-  final bool listenToPedal;
-
-  @override
-  Widget build(BuildContext context) => BlocProvider(
-    create: (context) => PowerInputsCubit(
-      storage: _maybeRead<StorageRepository>(context),
-      pedal: listenToPedal ? _maybeRead<PedalRepository>(context) : null,
-    ),
-    child: child,
-  );
 }
 
 T? _maybeRead<T>(BuildContext context) {

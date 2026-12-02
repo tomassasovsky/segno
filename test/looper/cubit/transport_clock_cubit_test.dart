@@ -7,8 +7,6 @@ import 'package:mocktail/mocktail.dart';
 import 'package:segno/looper/cubit/transport_clock_cubit.dart';
 import 'package:segno_engine/segno_engine.dart' as engine;
 
-import 'package:segno_engine/segno_engine.dart' show TrackState;
-
 import '../../helpers/helpers.dart';
 
 class _MockLooperRepository extends Mock implements LooperRepository;
@@ -326,7 +324,7 @@ void main() {
           masterPositionFrames: 24000,
           tracks: [
             engine.TrackSnapshot(
-              state: TrackState.playing,
+              state: engine.TrackState.playing,
               volume: 1,
               muted: false,
               lengthFrames: 96000,

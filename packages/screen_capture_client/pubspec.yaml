@@ -1,0 +1,15 @@
+name: screen_capture_client
+description: >-
+  Data client for segno-capture's side of the console: SIGUSR1 asks each
+  screen for a capture, and each capture is written as a PNG into
+  /data/capture, the newest few of each screen kept. dart:io only; no Flutter
+  dependency.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+
+dev_dependencies:
+  test: ^1.25.0
+  very_good_analysis: ^11.0.0

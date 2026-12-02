@@ -1085,14 +1085,14 @@ extension MidiControlEditing on ControlCubit {
   }
 
   double? _readControlValue(ControlValueTarget target) =>
-      _looper.readValueTarget(target, owned: _owned);
+      target is OwnedValueTarget ? _owned.read(target) : _live.value(target);
 
   bool _controlValueResolves(
     ControlValueTarget target, {
     bool cleanup = false,
   }) => target is OwnedValueTarget
       ? _owned.resolves(target, cleanup: cleanup)
-      : _looper.valueTargetResolves(target);
+      : _live.valueResolves(target);
 
   _ControlOrigins _controlOrigins(Iterable<ControlValueTarget> targets) => (
     mix: _mixSettings.controllerOrigins(targets.whereType<MixValueTarget>()),

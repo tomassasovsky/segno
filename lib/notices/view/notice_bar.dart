@@ -3,8 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
-import 'package:segno/notices/cubit/notices_cubit.dart';
 import 'package:segno/notices/model/notice.dart';
+import 'package:segno/notices/notice_types.dart';
 import 'package:segno/notices/view/notice_countdown.dart';
 import 'package:segno/notices/view/notice_palette.dart';
 import 'package:segno/notices/view/notice_sentence.dart';
@@ -393,7 +393,10 @@ class _ActionButton extends StatelessWidget {
     final icon = action.icon;
     final labelColor = quiet ? surface.textSecondary : surface.textPrimary;
     return FocusableTapTarget(
-      key: action.key,
+      key: switch (action.id) {
+        final id? => Key(id),
+        null => null,
+      },
       semanticLabel: label,
       borderRadius: theme.barActionRadius,
       onTap: action.onPressed,
@@ -409,7 +412,11 @@ class _ActionButton extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (icon != null) ...[
-              Icon(icon, size: theme.barAction.fontSize, color: labelColor),
+              Icon(
+                noticeIconData(icon),
+                size: theme.barAction.fontSize,
+                color: labelColor,
+              ),
               SizedBox(width: spacing.sm),
             ],
             AppText(

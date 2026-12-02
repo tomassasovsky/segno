@@ -1,8 +1,6 @@
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/control/binding/fx_binding_target.dart';
 
-import 'package:segno_engine/segno_engine.dart' show EngineResult;
-
 /// Resolves a typed [FxBindingTarget] against the live rig — the app-side
 /// half of the binding model (VGV).
 ///
@@ -97,18 +95,8 @@ extension FxBindingResolver on LooperRepository {
         if (index == null) return null;
         return chainEntriesAt(address)![index].enabled;
       case FxRackTarget(:final address, :final rackId):
-        return rackGroupAt(address, rackId)?.isOn;
+        return fxRackGroupIn(chainEntriesAt(address), rackId)?.isOn;
     }
-  }
-
-  /// The rack [rackId] in the chain at [address], or `null` when the chain or
-  /// the rack is gone.
-  FxChainGroup? rackGroupAt(FxAddress address, String rackId) {
-    final entries = chainEntriesAt(address);
-    if (entries == null) return null;
-    return fxChainGroups(entries)
-        .where((group) => group.rack?.id == rackId)
-        .firstOrNull;
   }
 
   /// Whether a pedal's LED for [target] is lit, or `null` when [target] does
@@ -132,10 +120,6 @@ extension FxBindingResolver on LooperRepository {
             !fxChainHeld(address),
     };
   }
-
-  /// Whether [target] names something that exists in the live rig.
-  bool bindingResolves(FxBindingTarget target) =>
-      bindingEnabled(target) != null;
 
   /// Writes [enabled] to [target]. A no-op when the target does not resolve,
   /// or when it already holds that value.
@@ -243,12 +227,25 @@ extension FxBindingResolver on LooperRepository {
   /// The CURRENT position of [slotId] within [address]'s chain, or `null` when
   /// no entry carries that id — the indirection that makes a binding survive
   /// inserts and reorders (A9).
-  int? _slotIndex(FxAddress address, String slotId) {
-    final entries = chainEntriesAt(address);
-    if (entries == null) return null;
-    for (var i = 0; i < entries.length; i++) {
-      if (entries[i].slotId == slotId) return i;
-    }
-    return null;
+  int? _slotIndex(FxAddress address, String slotId) =>
+      fxSlotIndexIn(chainEntriesAt(address), slotId);
+}
+
+/// The position of the entry [slotId] in the chain [entries], or `null` when
+/// the chain (null) or the slot is gone.
+int? fxSlotIndexIn(List<TrackEffect>? entries, String slotId) {
+  if (entries == null) return null;
+  for (var i = 0; i < entries.length; i++) {
+    if (entries[i].slotId == slotId) return i;
   }
+  return null;
+}
+
+/// The rack [rackId] in the chain [entries], or `null` when the chain (null)
+/// or the rack is gone.
+FxChainGroup? fxRackGroupIn(List<TrackEffect>? entries, String rackId) {
+  if (entries == null) return null;
+  return fxChainGroups(entries)
+      .where((group) => group.rack?.id == rackId)
+      .firstOrNull;
 }

@@ -12,7 +12,7 @@ import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/control/binding/mix_value_scale.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';
-import 'package:segno/looper/bloc/looper_bloc.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
@@ -29,8 +29,6 @@ import 'package:segno/looper/view/track_meters.dart';
 import 'package:segno/looper/view/tracks_commands.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/theme/theme.dart';
-
-import 'package:segno_engine/segno_engine.dart' show FadeImage, TrackState;
 
 /// One track's Mixer strip (accepted design, the Mixer view): its name and
 /// meta, Mute, Solo and the FX pair, its pan, and a stereo meter with the

@@ -21,16 +21,17 @@ import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/application/settings_owners.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
-import 'package:segno/pedal/console_ctrl_source.dart';
 import 'package:segno/session/application/session_settings_coordinator.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/session/session_mapping.dart';
+import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show EngineResult, NativeStorageIo, PumpedNativeEngine;
+    show NativeStorageIo, PumpedNativeEngine;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/test_log.dart';
 
 class _NamedEngine extends PumpedNativeEngine {
   @override
@@ -63,6 +64,7 @@ void main() {
       );
       final settings = SettingsRepository(store: FakeKeyValueStore());
       final mix = MixSettingsCoordinator(
+        log: silentLog,
         repository: looper,
         persistence: SettingsMixPersistence(settings),
         device: () => 'session test rig',
@@ -77,24 +79,39 @@ void main() {
       Future<SessionId> idOf(String name) async =>
           (await sessions.listSessions()).singleWhere((s) => s.name == name).id;
       final performance = PerformanceRepository(
+        bootId: () => '',
         storageIo: NativeStorageIo.new,
         guards: GuardRegistry(),
         engine: engine,
         exportsRoot: () async => directory.path,
       );
-      final tempo = TempoSettings(repository: looper, settings: settings);
+      final tempo = TempoSettings(
+        log: silentLog,
+        repository: looper,
+        settings: settings,
+      );
       await tempo.load();
       expect((await tempo.recordStartControl.setCountInBars(0)).isOk, isTrue);
-      final playback = PlaybackSettings(repository: looper, settings: settings);
+      final playback = PlaybackSettings(
+        log: silentLog,
+        repository: looper,
+        settings: settings,
+      );
       await playback.load();
-      final record = RecordSettings(repository: looper, settings: settings);
+      final record = RecordSettings(
+        log: silentLog,
+        repository: looper,
+        settings: settings,
+      );
       await record.load();
       final timing = RecordTimingSettings(
+        log: silentLog,
         repository: looper,
         settings: settings,
       );
       await timing.load();
       final fade = FadeSettings(
+        log: silentLog,
         repository: looper,
         settings: settings,
         blocked: () => false,
@@ -103,6 +120,8 @@ void main() {
       await fade.load();
       addTearDown(fade.close);
       final cubit = SessionCubit(
+        controls: SessionControls(),
+        log: silentLog,
         guards: GuardRegistry(),
         settings: settings,
         captureSettings: SessionSettingsCoordinator(
@@ -206,6 +225,8 @@ void main() {
         controller = ControllerRepository(sources: [ConsoleCtrlSource(pedal)]);
         final ownedFade = testFadeSettings();
         control = ControlCubit(
+          sessions: SessionControls(),
+          log: silentLog,
           looper: looper,
           pedal: pedal,
           settings: settings,
@@ -225,6 +246,7 @@ void main() {
             recordTiming: timing,
             fade: ownedFade,
           ),
+          tunerSettings: TunerSettings(settings: settings),
         );
         link.hello();
         await control.load();

@@ -1,14 +1,15 @@
 import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/record_options_cubit.dart';
+import 'package:segno/looper/model/record_options_view_state.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/theme/theme.dart';
-import 'package:segno_engine/segno_engine.dart' show LooperMode, LooperModeGate;
 
 /// The five looper modes, each with the one-liner that makes it choosable.
 ///
@@ -41,44 +42,51 @@ Map<LooperMode, ({String label, String sub})> looperModeLabels(
   ),
 };
 
-/// Switches the looper to [next] under the accepted mode-change contract.
+/// Follows the looper mode requests [RecordOptionsCubit.requestLooperMode]
+/// answers, under the accepted mode-change contract.
 ///
-/// **The one implementation of it.** The engine measures what a change
-/// would do (`LooperRepository.looperModeGate`): a stopped, fitting rig
-/// switches directly; playing loops ask **Stop loops and switch** first in
-/// the pen's dialog (Cancel keeps everything); a capture, a queued action or
-/// unfit spans refuse with their reason. No audio is cleared, trimmed or
-/// stretched to make a mode fit. The Loop mode page is its caller; any
-/// other surface that switches the mode goes through here too, so the
-/// surfaces cannot drift.
-///
-/// Resolves **true** when the change was dispatched, so a caller can shut its
-/// chooser on the way through and leave it open when the confirm was declined
-/// or the change was refused.
-///
-/// Needs [RecordOptionsCubit] on [context].
-Future<bool> requestLooperModeChange(
-  BuildContext context, {
-  required LooperMode current,
-  required LooperMode next,
-}) async {
-  if (next == current) return false;
-  final l10n = context.l10n;
-  final record = context.read<RecordOptionsCubit>();
-  var gate = record.looperModeGate(next);
-  if (gate == LooperModeGate.playing) {
-    final confirmed = await showLooperModeStopDialog(context, next: next);
-    if (!confirmed || !context.mounted) return false;
-    // Asked again: a pedal may have armed a take while the dialog was up,
-    // and a refusal then must be named, not swallowed.
-    gate = record.looperModeGate(next);
+/// **The one place a request's answer is acted on.** Playing loops ask
+/// **Stop loops and switch** in the pen's dialog (Keep it changes nothing)
+/// and, confirmed, ask the cubit again; a refusal is named in a notice. Any
+/// surface that switches the mode puts this above itself and asks the
+/// cubit, so the surfaces cannot drift.
+class LooperModeRequests extends StatelessWidget {
+  /// Follows the requests for [child]'s surface.
+  const new({required this.child, super.key});
+
+  /// The surface that asks.
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      BlocListener<RecordOptionsCubit, RecordOptionsViewState>(
+        listenWhen: (before, after) =>
+            after.modeRequest != null &&
+            after.modeRequest != before.modeRequest,
+        listener: (context, state) => _follow(context, state.modeRequest!),
+        child: child,
+      );
+
+  static Future<void> _follow(
+    BuildContext context,
+    LooperModeRequest request,
+  ) async {
+    switch (request.outcome) {
+      case LooperModeOutcome.confirm:
+        final record = context.read<RecordOptionsCubit>();
+        final confirmed = await showLooperModeStopDialog(
+          context,
+          next: request.mode,
+        );
+        if (confirmed && context.mounted) {
+          record.requestLooperMode(request.mode, confirmed: true);
+        }
+      case LooperModeOutcome.refused:
+        _showRefusal(context, request.gate);
+      case LooperModeOutcome.switched:
+        break;
+    }
   }
-  if (looperModeRefusal(l10n, gate) != null) {
-    _showRefusal(context, gate);
-    return false;
-  }
-  unawaited(record.setLooperMode(next));
-  return true;
 }
 
 /// The pen's "Switch to …?" dialog (Loop mode transitions): 960 x 267 at

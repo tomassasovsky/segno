@@ -1,9 +1,6 @@
 import 'package:looper_repository/looper_repository.dart';
 import 'package:mocktail/mocktail.dart';
 
-import 'package:segno_engine/segno_engine.dart'
-    show EngineResult, GridDivision, RecordStartEditKind, RecordTiming;
-
 /// Gives static screenshots a confirmed timing/start tuple behind real owners.
 /// Setters update the readback; readiness still comes from each owner's load.
 void stubScreenshotSettings(LooperRepository repository) {

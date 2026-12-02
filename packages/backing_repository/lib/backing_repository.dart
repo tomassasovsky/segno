@@ -2,7 +2,8 @@
 /// store and the player that drives the engine's backing voice.
 library;
 
-export 'src/audio_decoders.dart' show createMockAudioDecoder;
+export 'package:audio_values/audio_values.dart' show BackingEnd, EngineResult;
+
 export 'src/backing_asset_store.dart'
     show BackingAssetStore, BackingCopier, BackingDigester, BackingDirSync;
 export 'src/backing_repository.dart' show BackingRepository;
@@ -12,3 +13,5 @@ export 'src/models/backing_failure.dart'
     show BackingFailure, BackingFailureReason;
 export 'src/models/backing_player_state.dart'
     show BackingNotice, BackingPlayerState;
+export 'src/models/backing_transport.dart'
+    show BackingEndEvent, BackingTransport;

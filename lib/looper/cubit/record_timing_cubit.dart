@@ -1,9 +1,9 @@
 import 'dart:async';
 
 import 'package:bloc/bloc.dart';
+import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/model/record_timing.dart';
-import 'package:segno_engine/segno_engine.dart' show RecordTiming;
 
 /// Presents the application-owned recording timing settings.
 class RecordTimingCubit({required RecordTimingSettings settings})

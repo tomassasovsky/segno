@@ -7,6 +7,7 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:pedal_repository/pedal_repository.dart';
+import 'package:segno/control/binding/control_rig_reader.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_fx.dart';
 import 'package:segno/control/view/pedal_setup/pedal_hardware_face.dart';
@@ -14,8 +15,6 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/view/foot_fx_view.dart';
 import 'package:segno/looper/view/performance_pedal.dart';
-
-import 'package:segno_engine/segno_engine.dart' show TrackState;
 
 import '../../helpers/helpers.dart';
 
@@ -82,6 +81,11 @@ void main() {
         .thenReturn(const LooperState(outputBusCount: 1));
     when(() => repository.outputEffects(0))
         .thenReturn([BuiltInEffect(type: TrackEffectType.delay)]);
+    when(() => repository.allTracksEffects).thenReturn(const []);
+    when(() => repository.inputSetup).thenReturn(const InputSetup.empty());
+    when(() => repository.mixSettingsSnapshot)
+        .thenReturn(MixSettingsSnapshot());
+    when(() => repository.masterGain).thenReturn(1);
     whenListen(
       looper,
       const Stream<LooperState>.empty(),
@@ -106,10 +110,12 @@ void main() {
     );
   });
 
+  /// [state], with the rig ControlCubit reads from [repository] as it is
+  /// stubbed now.
   void given(ControlState state) => whenListen(
     control,
     const Stream<ControlState>.empty(),
-    initialState: state,
+    initialState: state.copyWith(rig: readControlRig(repository)),
   );
 
   Future<void> pump(WidgetTester tester) async {
@@ -118,16 +124,13 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpApp(
-      RepositoryProvider<LooperRepository>.value(
-        value: repository,
-        child: MultiBlocProvider(
-          providers: [
-            BlocProvider<ControlCubit>.value(value: control),
-            BlocProvider<LooperBloc>.value(value: looper),
-            BlocProvider<TracksCubit>.value(value: tracks),
-          ],
-          child: const Scaffold(body: FootFxView()),
-        ),
+      MultiBlocProvider(
+        providers: [
+          BlocProvider<ControlCubit>.value(value: control),
+          BlocProvider<LooperBloc>.value(value: looper),
+          BlocProvider<TracksCubit>.value(value: tracks),
+        ],
+        child: const Scaffold(body: FootFxView()),
       ),
     );
   }

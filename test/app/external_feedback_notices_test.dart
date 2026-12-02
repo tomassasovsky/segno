@@ -4,17 +4,15 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
-import 'package:mocktail/mocktail.dart';
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/external_feedback_notices.dart';
+import 'package:segno/control/binding/control_rig.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/external_feedback.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/notices/notices.dart';
 
 import '../helpers/notice_log.dart';
-
-class _MockLooperRepository extends Mock implements LooperRepository;
 
 ExternalFeedback _volume(double value) =>
     ExternalFeedback(values: {const TrackVolumeTarget(0): value});
@@ -39,7 +37,7 @@ void main() {
         feedback: feedback.stream,
         notices: notices,
         trackNames: () => const ['Drums'],
-        looper: _MockLooperRepository(),
+        rig: () => const ControlRig(),
       );
       body(clock, feedback, notices, log);
       unawaited(presenter.close());

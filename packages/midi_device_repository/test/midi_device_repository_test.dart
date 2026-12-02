@@ -1,10 +1,10 @@
 import 'dart:async';
 
+import 'package:controller_source/controller_source.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:midi_client/midi_client.dart';
-import 'package:midi_client/testing.dart';
 import 'package:midi_device_repository/midi_device_repository.dart';
+import 'package:midi_device_repository/testing.dart';
 
 /// The saved page selection, with the failure modes the repository reports.
 class _SavedSelection {

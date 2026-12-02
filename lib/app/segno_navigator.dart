@@ -1,14 +1,13 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
-import 'package:fx_catalogue/fx_catalogue.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:segno/app/fx_catalogue_bundle.dart';
 import 'package:segno/audio_setup/view/device_page.dart';
 import 'package:segno/control/view/midi_controls/midi_controls_page.dart';
 import 'package:segno/control/view/pedal_setup/external_pedal_page.dart';
 import 'package:segno/control/view/pedal_setup/pedal_setup_page.dart';
 import 'package:segno/library/view/library_page.dart';
+import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/view/audio_routing/audio_routing_page.dart';
 import 'package:segno/looper/view/fx/fx_page.dart';
@@ -80,48 +79,43 @@ const String segnoControllerFirmwareRouteName =
 /// The names of the routes [_pushOnce] currently has on the stack.
 final Set<String> _openRoutes = {};
 
-Future<FxCatalogue>? _fxCatalogue;
-
-/// The factory catalogue, loaded once and kept.
-///
-/// Read lazily on the first open rather than at startup: it is 6 MB of assets
-/// that only the Effects surfaces want, and a rig that never opens them should
-/// not pay for it on the way to the stage. Read through [rootBundle], not a
-/// widget's bundle: the catalogue is kept for the whole process, and a test
-/// supplies its own with [setSegnoFxCatalogueForTest].
-Future<FxCatalogue> segnoFxCatalogue() => _fxCatalogue ??= FxCatalogueLoader(
-  source: AssetBundleFxCatalogueSource(rootBundle),
-).load();
-
-/// Replaces the loaded catalogue, for a test or a screenshot that supplies its
-/// own instead of an asset bundle.
-@visibleForTesting
-void setSegnoFxCatalogueForTest(FxCatalogue? catalogue) =>
-    _fxCatalogue = catalogue == null ? null : Future.value(catalogue);
-
 /// Pushes the Effects route onto the root navigator, pointed at
 /// [destination]; guarded against stacking duplicates like the routes below.
+///
+/// The first open reads the factory catalogue before the page appears, so
+/// Add effects never offers a catalogue still loading; later opens find it
+/// read. A catalogue that fails to load opens nothing, and releases the
+/// route for the next open.
 Future<void> openFx({FxDestination? destination, VoidCallback? onStage}) =>
     _pushOnce(segnoFxRouteName, () async {
-      final catalogue = await segnoFxCatalogue();
-      return (_) =>
-          FxPage(initial: destination, catalogue: catalogue, onStage: onStage);
+      final context = segnoNavigatorKey.currentContext;
+      if (context != null) {
+        final catalogue = context.read<FxCatalogueCubit>()..load();
+        final read = catalogue.state.status == FxCatalogueStatus.loading
+            ? await catalogue.stream.firstWhere(
+                (state) => state.status != FxCatalogueStatus.loading,
+              )
+            : catalogue.state;
+        if (read.status != FxCatalogueStatus.loaded) return null;
+      }
+      return (_) => FxPage(initial: destination, onStage: onStage);
     });
 
 /// Pushes the page [page] builds onto the root navigator under [name], once:
 /// a second call while that route is on the stack does nothing, so rapid
 /// triggers (a tap, a key and a menu item in one frame) cannot stack
-/// duplicates. [page] may load what the page needs first; the guard is held
-/// from the call, so a load in flight also counts as open.
+/// duplicates. [page] may load what the page needs first, and answers null
+/// when that fails and nothing opens; the guard is held from the call, so a
+/// load in flight also counts as open.
 Future<void> _pushOnce(
   String name,
-  FutureOr<WidgetBuilder> Function() page,
+  FutureOr<WidgetBuilder?> Function() page,
 ) async {
   final navigator = segnoNavigatorKey.currentState;
   if (navigator == null || !_openRoutes.add(name)) return;
   try {
     final builder = await page();
-    if (segnoNavigatorKey.currentState == null) return;
+    if (builder == null || segnoNavigatorKey.currentState == null) return;
     await navigator.push(
       desktopPageRoute<void>(builder, settings: RouteSettings(name: name)),
     );
@@ -273,7 +267,6 @@ Future<void> showUpdateSettings() async {
 @visibleForTesting
 void resetSegnoNavigatorForTest() {
   _openRoutes.clear();
-  _fxCatalogue = null;
   _loopSettingsTab = LoopSettingsTab.mode;
 }
 

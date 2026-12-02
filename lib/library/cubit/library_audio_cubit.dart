@@ -1,22 +1,18 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:bloc/bloc.dart';
-import 'package:daw_export/daw_export.dart' show liveProjectInfoFolder;
 import 'package:equatable/equatable.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/library/application/audio_export.dart';
 import 'package:segno/library/model/library_listen_refusal.dart';
-import 'package:segno/performance/application/daw_project_export.dart';
-import 'package:segno_engine/segno_engine.dart'
-    show AuditionStart, EngineResult, kAuditionMaxSeconds;
 import 'package:session_repository/session_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
 
 part 'library_audio_state.dart';
 
-/// Writes a recording's DAW project into its bundle ([writeDawProject]).
+/// Writes a recording's DAW project into its bundle
+/// ([PerformanceRepository.writeDawProject]).
 typedef DawProjectWriter = Future<Object?> Function(String dir);
 
 /// Owns Library > Audio (#1178 Part 7): the `Performances` folder (finished
@@ -26,9 +22,9 @@ typedef DawProjectWriter = Future<Object?> Function(String dir);
 /// recording's Delete.
 ///
 /// Every export is all or nothing on the drive and only reads internal
-/// storage ([AudioExporter]). It asks before a name already on the drive is
-/// touched: the conflict is held until the player picks `Keep both` or
-/// `Replace` ([resolveConflict]) or cancels.
+/// storage ([StorageRepository.exportToDrive]). It asks before a name
+/// already on the drive is touched: the conflict is held until the player
+/// picks `Keep both` or `Replace` ([resolveConflict]) or cancels.
 ///
 /// A recording's export holds a `transfer` guard on the take for the whole
 /// copy, so its Delete (a `sessionWrite` on the same item) is refused until
@@ -54,10 +50,8 @@ class LibraryAudioCubit({
   this : super(const LibraryAudioState());
 
   final StorageRepository _storage = storage;
-  final AudioExporter _exporter = AudioExporter(storage);
   final DawProjectWriter _dawProject =
-      dawProject ??
-      ((dir) => writeDawProject(dir, write: _performance.writeTakeFile));
+      dawProject ?? _performance.writeDawProject;
 
   int _selectRequest = 0;
   int _previewRequest = 0;
@@ -381,7 +375,7 @@ class LibraryAudioCubit({
       ),
     );
     final scratch = pending.item is LibraryMixdown
-        ? Directory.systemTemp.createTempSync('segno_export')
+        ? _sessions.createExportScratch()
         : null;
     OperationGuard? reading;
     try {
@@ -412,7 +406,7 @@ class LibraryAudioCubit({
         scratch,
         onProgress: progress,
       );
-      final at = await _exporter.run(
+      final at = await _storage.exportToDrive(
         plan,
         generation: drive.generation,
         policy: policy,
@@ -439,7 +433,7 @@ class LibraryAudioCubit({
       if (!isClosed) {
         emit(state.copyWith(export: const LibraryExportNeedsDrive()));
       }
-    } on AudioExportCancelled {
+    } on DriveExportCancelled {
       _pending = null;
       if (!isClosed) emit(state.copyWith(clearExport: true));
     } on Object catch (e) {
@@ -460,9 +454,7 @@ class LibraryAudioCubit({
       }
     } finally {
       reading?.release();
-      if (scratch != null && scratch.existsSync()) {
-        scratch.deleteSync(recursive: true);
-      }
+      if (scratch != null) _sessions.deleteExportScratch(scratch);
       final selected = isClosed ? null : state.selected;
       if (selected != null) {
         final blocker = _deleteBlocker(selected);
@@ -488,10 +480,10 @@ class LibraryAudioCubit({
   /// The files [kind] of [item] writes. A session export stages them in
   /// [scratch], which the caller creates and always deletes. A render the
   /// plan needs first tells [onProgress].
-  Future<AudioExportPlan> _planFor(
+  Future<DriveExportPlan> _planFor(
     LibraryAudioItem item,
     LibraryAudioExportKind kind,
-    Directory? scratch, {
+    String? scratch, {
     required void Function(double fraction) onProgress,
   }) async {
     switch (item) {
@@ -505,19 +497,19 @@ class LibraryAudioCubit({
             cancelled: () => _cancelRequested,
             onProgress: onProgress,
           )) {
-            if (_cancelRequested) throw const AudioExportCancelled();
+            if (_cancelRequested) throw const DriveExportCancelled();
             throw StemsNotRendered(capture.path);
           }
           // Written afresh, not reused: a set an earlier version wrote may
           // be one Live refuses (#1791), and writing one reads no audio.
           await _dawProject(capture.path);
           final files = _performance.dawPackageFiles(capture);
-          return AudioExportPlan(
+          return DriveExportPlan(
             name: name,
             folder: AudioExportFolders.performances,
             package: true,
             files: [
-              for (final f in files) AudioExportFile('${capture.path}/$f', f),
+              for (final f in files) DriveExportFile('${capture.path}/$f', f),
             ],
             // A set lands as a Live Project, which Live saves in place
             // (#1837).
@@ -528,12 +520,12 @@ class LibraryAudioCubit({
           );
         }
         final parts = capture.masterParts;
-        return AudioExportPlan(
+        return DriveExportPlan(
           name: name,
           folder: AudioExportFolders.performances,
           files: [
             for (final p in parts)
-              AudioExportFile(
+              DriveExportFile(
                 '${capture.path}/${p.file}',
                 parts.length == 1
                     ? '{name}.wav'
@@ -549,26 +541,23 @@ class LibraryAudioCubit({
         final name = driveSafeName(session.name);
         final dir = scratch!;
         if (kind == LibraryAudioExportKind.stems) {
-          await _sessions.exportStems(session.id, dir.path);
-          final stems = [
-            for (final e in dir.listSync())
-              if (e is File) _lastSegment(e.path),
-          ]..sort();
-          return AudioExportPlan(
+          await _sessions.exportStems(session.id, dir);
+          return DriveExportPlan(
             name: '$name stems',
             folder: AudioExportFolders.sessions,
             package: true,
             files: [
-              for (final f in stems) AudioExportFile('${dir.path}/$f', f),
+              for (final f in _sessions.exportedFiles(dir))
+                DriveExportFile('$dir/$f', f),
             ],
           );
         }
-        final mixdown = '${dir.path}/mixdown.wav';
+        final mixdown = '$dir/mixdown.wav';
         await _sessions.exportMixdown(session.id, mixdown);
-        return AudioExportPlan(
+        return DriveExportPlan(
           name: name,
           folder: AudioExportFolders.sessions,
-          files: [AudioExportFile(mixdown, '{name}.wav')],
+          files: [DriveExportFile(mixdown, '{name}.wav')],
         );
     }
   }

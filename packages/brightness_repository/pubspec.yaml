@@ -12,6 +12,7 @@ environment:
 dependencies:
   brightness_client:
     path: ../brightness_client
+  # Re-exported from lib/system.dart for the composition root's runner.
 
 dev_dependencies:
   test: ^1.25.0

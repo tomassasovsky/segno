@@ -5,18 +5,16 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart'
-    show EngineReopened, FxAddress, FxStage, LooperState;
-import 'package:lucide_icons_flutter/lucide_icons.dart';
+    show EngineReopened, FxAddress, FxStage, LooperState, ReopenOutcome;
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/logging/app_log.dart';
-import 'package:segno/looper/bloc/looper_bloc.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/notices/notices.dart';
-import 'package:segno_engine/segno_engine.dart' show ReopenOutcome;
 
 /// Raises the console's standing conditions as must-act messages, and clears
 /// each the moment it is over (#1562). The top bar of whatever screen is up
@@ -87,7 +85,7 @@ class _StandingNoticesState extends State<StandingNotices> {
           : null,
       () => Notice(
         id: AppNoticeId.audioStarting,
-        icon: LucideIcons.hourglass,
+        icon: NoticeIcon.hourglass,
         title: (l10n) => l10n.audioStartingBanner,
       ),
     );
@@ -127,7 +125,7 @@ class _StandingNoticesState extends State<StandingNotices> {
           waiting.length,
         ),
         secondary: NoticeAction(
-          key: const Key(AppNoticeId.outputFxWaitingDismiss),
+          id: AppNoticeId.outputFxWaitingDismiss,
           label: (l10n) => l10n.dismiss,
           onPressed: () => context.read<LooperBloc>().add(
             const LooperOutputFxWaitingDismissed(),
@@ -177,7 +175,7 @@ class _StandingNoticesState extends State<StandingNotices> {
                 reopen?.previousSampleRate ?? 0,
               ),
         action: NoticeAction(
-          key: const Key('${AppNoticeId.deviceMaterialCleared}_library'),
+          id: '${AppNoticeId.deviceMaterialCleared}_library',
           label: (l10n) => l10n.stageLibrary,
           onPressed: () {
             context.read<AudioSetupCubit>().dismissReopenNotice();
@@ -229,14 +227,14 @@ class _StandingNoticesState extends State<StandingNotices> {
         },
         // The fix: the Effects page at the first chain that is off.
         action: NoticeAction(
-          key: const Key(AppNoticeId.fxHeldOpen),
+          id: AppNoticeId.fxHeldOpen,
           label: (l10n) => l10n.fxHeldOpen,
           onPressed: () =>
               unawaited(openFx(destination: fxDestinationOf(held.first))),
         ),
         // The chains stay off; only the message goes.
         secondary: NoticeAction(
-          key: const Key(AppNoticeId.fxHeldDismiss),
+          id: AppNoticeId.fxHeldDismiss,
           label: (l10n) => l10n.dismiss,
           onPressed: () => context.read<LooperBloc>().add(
             const LooperFxHoldNoticeDismissed(),
@@ -247,7 +245,7 @@ class _StandingNoticesState extends State<StandingNotices> {
   }
 
   NoticeAction _openSetup(String id) => NoticeAction(
-    key: Key('${id}_setup'),
+    id: '${id}_setup',
     label: (l10n) => l10n.deviceLostBannerAction,
     onPressed: () => unawaited(openDeviceSettings()),
   );

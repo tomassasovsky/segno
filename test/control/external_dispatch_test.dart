@@ -17,6 +17,7 @@ import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/app/settings_mix_persistence.dart';
 import 'package:segno/audio_setup/cubit/monitor_cubit.dart';
+import 'package:segno/control/binding/control_rig_reader.dart';
 import 'package:segno/control/binding/external_controls.dart';
 import 'package:segno/control/binding/external_expression.dart';
 import 'package:segno/control/binding/external_pedal.dart';
@@ -25,12 +26,15 @@ import 'package:segno/control/model/external_feedback.dart';
 import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/looper/cubit/fx_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
-import 'package:segno/pedal/console_ctrl_source.dart';
+import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show EngineResult, FxOwner, FxRecipe, NativeStorageIo, PumpedNativeEngine;
+    show FxOwner, FxRecipe, NativeStorageIo, PumpedNativeEngine;
+import 'package:segno_engine/segno_engine.dart' as le;
+import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/test_log.dart';
 
 const _chain = FxChainTarget(FxAddress(stage: FxStage.track));
 const _slot = FxSlotTarget(
@@ -74,7 +78,7 @@ double _pitchSemitones(LooperRepository looper) {
 class _RefusingEngine extends PumpedNativeEngine {
   int taps = 0;
   @override
-  EngineResult tapTempo() {
+  le.EngineResult tapTempo() {
     taps++;
     return super.tapTempo();
   }
@@ -83,7 +87,7 @@ class _RefusingEngine extends PumpedNativeEngine {
   int refused = 0;
 
   @override
-  EngineResult setFxRecipe({
+  le.EngineResult setFxRecipe({
     required FxOwner owner,
     required FxRecipe recipe,
     required int revision,
@@ -92,7 +96,7 @@ class _RefusingEngine extends PumpedNativeEngine {
   }) {
     if (refuseRecipes) {
       refused++;
-      return EngineResult.notReady;
+      return le.EngineResult.notReady;
     }
     return super.setFxRecipe(
       owner: owner,
@@ -185,6 +189,7 @@ class _Rig {
     settings = SettingsRepository(store: store);
     midi = _Midi(settings);
     mix = MixSettingsCoordinator(
+      log: silentLog,
       repository: looper,
       persistence: SettingsMixPersistence(settings),
       device: () => 'dispatch test rig',
@@ -192,6 +197,7 @@ class _Rig {
     pedal = PedalRepository(link, clock: () => clock.elapsed);
     controller = ControllerRepository(sources: [ConsoleCtrlSource(pedal)]);
     performance = PerformanceRepository(
+      bootId: () => '',
       storageIo: NativeStorageIo.new,
       guards: GuardRegistry(),
       engine: engine,
@@ -200,6 +206,7 @@ class _Rig {
     fx = FxChainPersistence(looper: looper);
     final ownedFade = testFadeSettings();
     cubit = ControlCubit(
+      log: silentLog,
       looper: looper,
       pedal: pedal,
       settings: settings,
@@ -210,8 +217,6 @@ class _Rig {
       midiClock: () => clock.elapsed,
       controller: controller,
       takeLocked: () => powerOffUp,
-      startNewLoop: () => newLoops++,
-      saveSession: () => saves++,
       fadeSettings: ownedFade,
       ownedValues: OwnedValuePort(
         looper: looper,
@@ -224,6 +229,12 @@ class _Rig {
         recordTiming: FakeRecordTimingControl(),
         fade: ownedFade,
       ),
+      tunerSettings: TunerSettings(settings: settings),
+      sessions: SessionControls()
+        ..commands.listen((command) {
+          if (command is NewSessionCommand) newLoops++;
+          if (command is SaveSessionCommand) saves++;
+        }),
     );
     link.hello();
     unawaited(cubit.load());
@@ -2198,7 +2209,7 @@ void main() {
     ExternalJackSetup.empty,
     (r) {
       looper.setMasterGain(.37);
-      expect(looper.readValueTarget(const MasterGainTarget()), .37);
+      expect(LooperRigReads(looper).value(const MasterGainTarget()), .37);
     },
   );
 

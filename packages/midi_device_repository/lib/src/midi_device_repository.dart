@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:midi_client/midi_client.dart';
+import 'package:controller_source/controller_source.dart';
+import 'package:midi_device_repository/src/midi_controller_source.dart';
 import 'package:midi_device_repository/src/models/midi_connection.dart';
 
 /// Owns the MIDI input devices and is the single source of MIDI-device truth
@@ -270,7 +271,7 @@ class MidiDeviceRepository {
     _sources[id] = source;
     _subscriptions
       ..add(source.messages.listen(_messages.add))
-      ..add(source.activity.listen((_) => _activity.add(null)));
+      ..add(source.inputs.listen((_) => _activity.add(null)));
     return source;
   }
 

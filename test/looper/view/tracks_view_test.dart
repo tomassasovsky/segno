@@ -2,13 +2,13 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:bloc_test/bloc_test.dart';
+import 'package:brightness_repository/brightness_repository.dart';
 import 'package:cpu_load_repository/cpu_load_repository.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:fx_catalogue/fx_catalogue.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
@@ -23,12 +23,14 @@ import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/app/view/standing_notices.dart';
+import 'package:segno/appliance/appliance_host.dart';
 import 'package:segno/appliance/cubit/display_brightness_cubit.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/common/console_surface.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/view/foot_mixer_view.dart';
@@ -48,19 +50,13 @@ import 'package:segno/theme/theme.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno/tuner/cubit/tuner_cubit.dart';
 import 'package:segno/visualizer/widgets/waveform_view.dart';
-import 'package:segno_engine/segno_engine.dart'
-    show
-        EngineResult,
-        FadeImage,
-        GridDivision,
-        LengthEdit,
-        LooperMode,
-        NativeStorageIo,
-        TempoSource,
-        TrackState;
+import 'package:segno_engine/segno_engine.dart' as le;
+import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
+import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/test_log.dart';
 
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
     implements LooperBloc;
@@ -181,6 +177,14 @@ void main() {
         .thenAnswer((_) => const Stream<int>.empty());
     when(() => repository.looperState)
         .thenAnswer((_) => const Stream<LooperState>.empty());
+    when(() => repository.rigReplaced).thenAnswer((_) => const Stream.empty());
+    when(() => repository.allLaneChains()).thenReturn(const {});
+    when(() => repository.allTrackChains()).thenReturn(const {});
+    when(() => repository.allTracksEffects).thenReturn(const []);
+    when(() => repository.outputEffects(any())).thenReturn(const []);
+    when(() => repository.mixSettingsSnapshot)
+        .thenReturn(MixSettingsSnapshot());
+    when(() => repository.masterGain).thenReturn(1);
     when(() => repository.mixSettingsFailures)
         .thenAnswer((_) => const Stream.empty());
     for (final stub in [
@@ -206,6 +210,7 @@ void main() {
     performanceEngine = FakeAudioEngine();
     freeBytes = null;
     performance = PerformanceRepository(
+      bootId: () => '',
       storageIo: NativeStorageIo.new,
       guards: GuardRegistry(),
       engine: performanceEngine,
@@ -232,6 +237,8 @@ void main() {
     addTearDown(() => unawaited(mixSettings.close()));
     final ownedFade = testFadeSettings();
     control = ControlCubit(
+      sessions: SessionControls(),
+      log: silentLog,
       fxPersistence: fxPersistence,
       looper: repository,
       mixSettings: mixSettings,
@@ -251,6 +258,7 @@ void main() {
         recordTiming: FakeRecordTimingControl(),
         fade: ownedFade,
       ),
+      tunerSettings: TunerSettings(settings: settings),
     );
     addTearDown(control.close);
     session = _MockSessionCubit();
@@ -294,83 +302,102 @@ void main() {
     List<NavigatorObserver> navigatorObservers = const [],
     bool standing = false,
   }) => tester.pumpWidget(
-    BlocProvider<NoticesCubit>.value(
-      value: notices,
-      child: MaterialApp(
-        // The root key, so Settings and its destinations push over the stage.
-        navigatorKey: segnoNavigatorKey,
-        navigatorObservers: navigatorObservers,
-        theme: AppTheme.neon,
-        locale: locale,
-        localizationsDelegates: appLocalizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: MultiRepositoryProvider(
-          providers: [
-            RepositoryProvider<LooperRepository>.value(value: repository),
-            RepositoryProvider<PerformanceRepository>.value(value: performance),
-            RepositoryProvider<CpuLoadRepository>.value(value: cpuLoad),
-            RepositoryProvider<SettingsRepository>.value(value: settings),
-            RepositoryProvider<PedalRepository>.value(value: pedalRepo),
-          ],
-          child: MultiBlocProvider(
+    // The app provides the pedal above the navigator, where the capture
+    // dialog's route reads it.
+    MultiRepositoryProvider(
+      providers: [
+        RepositoryProvider<PedalRepository>.value(value: pedalRepo),
+        // Not the console: Settings shows no Power.
+        RepositoryProvider.value(value: const ApplianceHost(isConsole: false)),
+        // The catalogue the Effects route waits for.
+        BlocProvider(
+          create: (_) =>
+              FxCatalogueCubit(repository: TestFxCatalogue(), log: silentLog),
+        ),
+      ],
+      child: BlocProvider<NoticesCubit>.value(
+        value: notices,
+        child: MaterialApp(
+          // The root key, so Settings and its destinations push over the stage.
+          navigatorKey: segnoNavigatorKey,
+          navigatorObservers: navigatorObservers,
+          theme: AppTheme.neon,
+          locale: locale,
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: MultiRepositoryProvider(
             providers: [
-              BlocProvider<DisplayBrightnessCubit>(
-                create: (_) => DisplayBrightnessCubit(settings: settings),
+              RepositoryProvider<LooperRepository>.value(value: repository),
+              RepositoryProvider<PerformanceRepository>.value(
+                value: performance,
               ),
-              BlocProvider<LooperBloc>.value(value: bloc),
-              BlocProvider<TransportClockCubit>.value(value: transportClock),
-              BlocProvider<OutputLevelCubit>.value(value: outputLevel),
-              BlocProvider<TracksCubit>.value(value: tracks),
-              BlocProvider<ControlCubit>.value(value: control),
-              BlocProvider<SessionCubit>.value(value: session),
-              BlocProvider<PerformanceRecorderCubit>.value(
-                value: performanceRecorder,
-              ),
-              // The foot Tuner face reads the same cubits the app provides.
-              BlocProvider<TunerCubit>(
-                create: (_) => TunerCubit(
-                  repository: repository,
-                  settings: TunerSettings(settings: settings),
-                ),
-              ),
-              BlocProvider<InputsCubit>(
-                create: (_) =>
-                    InputsCubit(settings: settings, repository: repository),
-              ),
-              BlocProvider<OutputsCubit>(
-                create: (_) =>
-                    OutputsCubit(settings: settings, repository: repository),
-              ),
-              BlocProvider<MonitorCubit>(
-                create: (_) => MonitorCubit(
-                  fxPersistence: fxPersistence,
-                  mixSettings: mixSettings,
-                  repository: repository,
-                  settings: settings,
-                ),
-              ),
-              // The device-lost banner and the not-running gate read the
-              // audio setup cubit (#453).
-              BlocProvider<AudioSetupCubit>.value(value: audioSetup),
-              BlocProvider<TunerCubit>(
-                create: (_) => TunerCubit(
-                  repository: repository,
-                  settings: TunerSettings(settings: settings),
-                ),
-              ),
+              RepositoryProvider<CpuLoadRepository>.value(value: cpuLoad),
+              RepositoryProvider<SettingsRepository>.value(value: settings),
             ],
-            child: switch ((
-              onAncestorKey,
-              standing
-                  ? const StandingNotices(child: TracksView())
-                  : const TracksView(),
-            )) {
-              (null, final stage) => stage,
-              (final onKey?, final stage) => Focus(
-                onKeyEvent: onKey,
-                child: stage,
-              ),
-            },
+            child: MultiBlocProvider(
+              providers: [
+                BlocProvider<DisplayBrightnessCubit>(
+                  create: (_) => DisplayBrightnessCubit(
+                    settings: settings,
+                    brightness: const BrightnessRepository(),
+                    outputs: const DisplayOutputsRepository(),
+                  ),
+                ),
+                BlocProvider<LooperBloc>.value(value: bloc),
+                BlocProvider<TransportClockCubit>.value(value: transportClock),
+                BlocProvider<OutputLevelCubit>.value(value: outputLevel),
+                BlocProvider<TracksCubit>.value(value: tracks),
+                BlocProvider<ControlCubit>.value(value: control),
+                BlocProvider<SessionCubit>.value(value: session),
+                BlocProvider<PerformanceRecorderCubit>.value(
+                  value: performanceRecorder,
+                ),
+                // The foot Tuner face reads the same cubits the app provides.
+                BlocProvider<TunerCubit>(
+                  create: (_) => TunerCubit(
+                    repository: repository,
+                    settings: TunerSettings(settings: settings),
+                  ),
+                ),
+                BlocProvider<InputsCubit>(
+                  create: (_) =>
+                      InputsCubit(settings: settings, repository: repository),
+                ),
+                BlocProvider<OutputsCubit>(
+                  create: (_) =>
+                      OutputsCubit(settings: settings, repository: repository),
+                ),
+                BlocProvider<MonitorCubit>(
+                  create: (_) => MonitorCubit(
+                    fxPersistence: fxPersistence,
+                    mixSettings: mixSettings,
+                    repository: repository,
+                    settings: settings,
+                  ),
+                ),
+                // The device-lost banner and the not-running gate read the
+                // audio setup cubit (#453).
+                BlocProvider<AudioSetupCubit>.value(value: audioSetup),
+                BlocProvider<TunerCubit>(
+                  create: (_) => TunerCubit(
+                    repository: repository,
+                    settings: TunerSettings(settings: settings),
+                  ),
+                ),
+              ],
+              child: switch ((
+                onAncestorKey,
+                standing
+                    ? const StandingNotices(child: TracksView())
+                    : const TracksView(),
+              )) {
+                (null, final stage) => stage,
+                (final onKey?, final stage) => Focus(
+                  onKeyEvent: onKey,
+                  child: stage,
+                ),
+              },
+            ),
           ),
         ),
       ),
@@ -1033,7 +1060,7 @@ void main() {
       if (lowDisk) {
         freeBytes = 1;
       } else {
-        performanceEngine.perfArmResult = EngineResult.invalid;
+        performanceEngine.perfArmResult = le.EngineResult.invalid;
       }
       pedalLink.hello();
       await tester.runAsync(
@@ -1268,8 +1295,6 @@ void main() {
   });
 
   testWidgets('G reaches the Effects route', (tester) async {
-    setSegnoFxCatalogueForTest(FxCatalogue.empty);
-    addTearDown(() => setSegnoFxCatalogueForTest(null));
     seed(const LooperState(tracks: [Track()]));
     final pushed = <Route<dynamic>>[];
     await pump(tester, navigatorObservers: [_PushObserver(pushed.add)]);
@@ -2662,8 +2687,6 @@ void main() {
     });
 
     testWidgets('FX opens the Effects editor at that track', (tester) async {
-      setSegnoFxCatalogueForTest(FxCatalogue.empty);
-      addTearDown(() => setSegnoFxCatalogueForTest(null));
       seed(
         const LooperState(
           tracks: [
@@ -3173,26 +3196,16 @@ void main() {
       expect(find.text(l10n.mixerReset), findsNWidgets(2));
       await tester.tap(find.byKey(const Key('console_confirm_cancel')));
       await tester.pumpAndSettle();
-      verifyNever(() => bloc.add(const LooperMixerReset()));
+      verify(() => bloc.add(const LooperMixerResetAsked())).called(1);
+      verify(() => bloc.add(const LooperMixerResetAnswered(confirmed: false)))
+          .called(1);
       await tester.tap(find.byKey(const Key('stage_reset_mixer')));
       await tester.pump();
       await tester.tap(find.byKey(const Key('console_confirm_confirm')));
       await tester.pumpAndSettle();
-      verify(() => bloc.add(const LooperMixerReset())).called(1);
-    });
-
-    testWidgets('Reset confirmation cannot apply to a replaced session', (
-      tester,
-    ) async {
-      seed(const LooperState(tracks: [Track()]));
-      await pump(tester);
-      await showMixer(tester);
-      await tester.tap(find.byKey(const Key('stage_reset_mixer')));
-      await tester.pump();
-      when(() => repository.mixGeneration).thenReturn(1);
-      await tester.tap(find.byKey(const Key('console_confirm_confirm')));
-      await tester.pumpAndSettle();
-      verifyNever(() => bloc.add(const LooperMixerReset()));
+      verify(() => bloc.add(const LooperMixerResetAsked())).called(1);
+      verify(() => bloc.add(const LooperMixerResetAnswered(confirmed: true)))
+          .called(1);
     });
 
     testWidgets('the footer reads tempo, elapsed time, output and mode', (

@@ -1,8 +1,9 @@
 name: controller_source
 description: >-
-  The controller-source contract shared by Segno's MIDI client and controller
-  repository: raw inputs, capture sessions, and the source interface a data
-  client implements. Mapping policy stays in controller_repository.
+  The controller-source contract shared by Segno's MIDI device repository and
+  controller repository: raw inputs, capture sessions, and the source
+  interface a capture adapter implements. Mapping policy stays in
+  controller_repository.
 version: 0.1.0
 publish_to: none
 

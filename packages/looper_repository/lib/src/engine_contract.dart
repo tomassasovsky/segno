@@ -1,99 +1,173 @@
+import 'package:audio_values/audio_values.dart';
+import 'package:audio_values_engine/audio_values_engine.dart';
+import 'package:looper_repository/src/models/looper_values.dart';
+import 'package:looper_repository/src/models/selected_render.dart';
 import 'package:segno_engine/segno_engine.dart' as engine;
 
-/// Engine values the looper repository reads and writes.
-///
-/// Not exported. A typedef is a different declaration from the engine type:
-/// it cannot be constructed, and it clashes wherever a library also imports
-/// `segno_engine`. Callers import `segno_engine` and name that type. The
-/// alias is the engine type, so a value read from a snapshot is the value
-/// the repository returns.
+// The mappers more than one audio repository shares.
+export 'package:audio_values_engine/audio_values_engine.dart';
 
-/// Audibility of the click.
-typedef ClickMode = engine.ClickMode;
+// Maps the looper's values to the engine's and back. Not exported.
 
-/// The engine's answer to a command.
-typedef EngineResult = engine.EngineResult;
+/// The result a native `le_result` [code] stands for.
+EngineResult engineResultOfCode(int code) =>
+    engine.EngineResult.fromCode(code).toRepo;
 
-/// Musical grid division.
-typedef GridDivision = engine.GridDivision;
+/// The engine's grid division for this value.
+extension GridDivisionEngine on GridDivision {
+  /// The engine division.
+  engine.GridDivision get toEngine => engine.GridDivision.values.byName(name);
+}
 
-/// What one history entry represents.
-typedef HistoryKind = engine.HistoryKind;
+/// The looper's grid division for an engine division.
+extension GridDivisionFromEngine on engine.GridDivision {
+  /// The looper division.
+  GridDivision get toRepo => GridDivision.values.byName(name);
+}
 
-/// A lane's offline-render cache state.
-typedef LaneCacheState = engine.LaneCacheState;
+/// The engine's record timing for this value.
+extension RecordTimingEngine on RecordTiming {
+  /// The engine timing.
+  engine.RecordTiming get toEngine => engine.RecordTiming.values.byName(name);
+}
 
-/// One length edit of a track.
-typedef LengthEdit = engine.LengthEdit;
+/// The engine's recording-start edit for this value.
+extension RecordStartEditKindEngine on RecordStartEditKind {
+  /// The engine edit kind.
+  engine.RecordStartEditKind get toEngine =>
+      engine.RecordStartEditKind.values.byName(name);
+}
 
-/// The five looper modes.
-typedef LooperMode = engine.LooperMode;
+/// The engine's click mode for this value.
+extension ClickModeEngine on ClickMode {
+  /// The engine mode.
+  engine.ClickMode get toEngine => engine.ClickMode.values.byName(name);
+}
 
-/// Whether a looper-mode change can apply now.
-typedef LooperModeGate = engine.LooperModeGate;
+/// The looper's click mode for an engine mode.
+extension ClickModeFromEngine on engine.ClickMode {
+  /// The looper mode.
+  ClickMode get toRepo => ClickMode.values.byName(name);
+}
 
-/// An action waiting for the shared count-in.
-typedef PendingLaunchAction = engine.PendingLaunchAction;
+/// The engine's speed for this value.
+extension SpeedFactorEngine on SpeedFactor {
+  /// The engine factor.
+  engine.SpeedFactor get toEngine => engine.SpeedFactor.values.byName(name);
+}
 
-/// What a tempo change does to pitch.
-typedef PitchMode = engine.PitchMode;
+/// The looper's speed for an engine factor.
+extension SpeedFactorFromEngine on engine.SpeedFactor {
+  /// The looper factor.
+  SpeedFactor get toRepo => SpeedFactor.values.byName(name);
+}
 
-/// Which recording-start edit was requested.
-typedef RecordStartEditKind = engine.RecordStartEditKind;
+/// The looper's tempo-follow state for an engine state.
+extension TempoFollowStateFromEngine on engine.TempoFollowState {
+  /// The looper state.
+  TempoFollowState get toRepo => TempoFollowState.values.byName(name);
+}
 
-/// When a record or overdub press takes effect.
-typedef RecordTiming = engine.RecordTiming;
+/// The engine's pitch mode for this value.
+extension PitchModeEngine on PitchMode {
+  /// The engine mode.
+  engine.PitchMode get toEngine => engine.PitchMode.values.byName(name);
+}
 
-/// What a device reopen did with recorded material.
-typedef ReopenOutcome = engine.ReopenOutcome;
+/// The looper's pitch mode for an engine mode.
+extension PitchModeFromEngine on engine.PitchMode {
+  /// The looper mode.
+  PitchMode get toRepo => PitchMode.values.byName(name);
+}
 
-/// The global playback speed.
-typedef SpeedFactor = engine.SpeedFactor;
+/// The looper's mode gate for an engine gate.
+extension LooperModeGateFromEngine on engine.LooperModeGate {
+  /// The looper gate.
+  LooperModeGate get toRepo => LooperModeGate.values.byName(name);
+}
 
-/// What a song-tempo change does to recorded tracks.
-typedef TempoFollowState = engine.TempoFollowState;
+/// The looper's pending launch for an engine action.
+extension PendingLaunchActionFromEngine on engine.PendingLaunchAction {
+  /// The looper action.
+  PendingLaunchAction get toRepo => PendingLaunchAction.values.byName(name);
+}
 
-/// Where the current tempo came from.
-typedef TempoSource = engine.TempoSource;
+/// The engine's fade image for this value.
+extension FadeImageEngine on FadeImage {
+  /// The engine image.
+  engine.FadeImage get toEngine => engine.FadeImage(
+    amount: amount,
+    target: target,
+    fullTravelSeconds: fullTravelSeconds,
+    lifetime: lifetime,
+    generation: generation,
+  );
+}
 
-/// A track's transport phase.
-typedef TrackState = engine.TrackState;
+/// The looper's fade image for an engine image.
+extension FadeImageFromEngine on engine.FadeImage {
+  /// The looper image.
+  FadeImage get toRepo => FadeImage(
+    amount: amount,
+    target: target,
+    fullTravelSeconds: fullTravelSeconds,
+    lifetime: lifetime,
+    generation: generation,
+  );
+}
 
-/// One track's undo images and the live buffer.
-typedef TrackHistory = engine.TrackHistory;
+/// The engine's length edit for this value.
+extension LengthEditEngine on LengthEdit {
+  /// The engine edit.
+  engine.LengthEdit get toEngine => engine.LengthEdit.values.byName(name);
+}
 
-/// A track's stored and sounding transpose, in semitones.
-typedef TransposePitch = engine.TransposePitch;
+/// The looper's reopen outcome for an engine outcome.
+extension ReopenOutcomeFromEngine on engine.ReopenOutcome {
+  /// The looper outcome.
+  ReopenOutcome get toRepo => ReopenOutcome.values.byName(name);
+}
 
-/// The linear gain of an input trim of [db].
-double inputTrimGainOfDb(double db) => engine.inputTrimGainOfDb(db);
+/// The looper's cache state for an engine state.
+extension LaneCacheStateFromEngine on engine.LaneCacheState {
+  /// The looper state.
+  LaneCacheState get toRepo => LaneCacheState.values.byName(name);
+}
 
-/// The input-trim step, in dB.
-const double kInputTrimStepDb = engine.kInputTrimStepDb;
+/// The looper's readout of an engine render plan.
+extension SelectedRenderPlanFromEngine on engine.RenderPlan {
+  /// The readout of this plan at [sampleRate] with [beatsPerBar] beats to the
+  /// bar. Without a time signature ([beatsPerBar] below 1) a bar is four
+  /// beats, the engine's own default for a chosen length, so the readout and
+  /// the rendered length agree.
+  SelectedRenderPlan toRepo({
+    required int sampleRate,
+    required int beatsPerBar,
+  }) {
+    final beats = tempoSet ? beatsMilli / 1000 : null;
+    final perBar = beatsPerBar > 0 ? beatsPerBar : 4;
+    return SelectedRenderPlan(
+      frames: frames,
+      seconds: sampleRate > 0 ? frames / sampleRate : 0,
+      commonCycle: method == engine.RenderMethod.commonCycle,
+      beats: beats,
+      bars: beats != null ? beats / perBar : null,
+      pluginTracks: pluginTracks,
+      fadedTracks: fadedTracks,
+      pendingTracks: pendingTracks,
+      onceCutTracks: onceCutTracks,
+    );
+  }
+}
 
-/// The highest input trim, in dB.
-const double kMaxInputTrimDb = engine.kMaxInputTrimDb;
+/// The engine's looper mode for this value.
+extension LooperModeEngine on LooperMode {
+  /// The engine value.
+  engine.LooperMode get toEngine => engine.LooperMode.values.byName(name);
+}
 
-/// The lowest input trim, in dB.
-const double kMinInputTrimDb = engine.kMinInputTrimDb;
-
-/// Hardware channels the engine can open per direction.
-const int kMaxChannels = engine.kMaxChannels;
-
-/// Lanes one track can hold.
-const int kMaxLanes = engine.kMaxLanes;
-
-/// Inputs that can be monitored at once.
-const int kMaxMonitoredInputs = engine.kMaxMonitoredInputs;
-
-/// Output buses the engine can sum to.
-const int kMaxOutputBuses = engine.kMaxOutputBuses;
-
-/// Tracks the engine can hold.
-const int kMaxTracks = engine.kMaxTracks;
-
-/// Effect entries one chain can hold.
-const int kTrackEffectMax = engine.kTrackEffectMax;
-
-/// Parameter cells one effect entry can hold.
-const int kTrackEffectParams = engine.kTrackEffectParams;
+/// The engine's tempo source for this value.
+extension TempoSourceEngine on TempoSource {
+  /// The engine value.
+  engine.TempoSource get toEngine => engine.TempoSource.values.byName(name);
+}

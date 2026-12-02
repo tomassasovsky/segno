@@ -1,7 +1,5 @@
-import 'package:looper_repository/looper_repository.dart';
-import 'package:segno/control/binding/control_value_resolver.dart';
+import 'package:segno/control/binding/control_rig.dart';
 import 'package:segno/control/binding/control_value_target.dart';
-import 'package:segno/control/binding/fx_binding_resolver.dart';
 import 'package:segno/control/binding/fx_binding_target.dart';
 import 'package:segno/control/binding/owned_value_control.dart';
 
@@ -14,22 +12,35 @@ enum ControlEditBlock {
   recordStartCapture,
 }
 
-/// Ephemeral read projection shared by MIDI, external controls and catalogues.
-/// Create it for each render or intent; it owns no saved or mutable state.
+/// What a control surface may point at: the live rig's facts and the owned
+/// families' read models, shared by MIDI, external controls and catalogues.
+/// Create it for each render or intent; it holds only data.
 class ControlAvailability {
-  const new({required this.looper, this.owned = const OwnedValueSnapshots()});
+  const new({
+    this.rig = const ControlRig(),
+    this.owned = const OwnedValueSnapshots(),
+  });
 
-  final LooperRepository looper;
+  /// The rig's chains, targets and values, as `ControlCubit` last read them.
+  final ControlRig rig;
 
   /// The owned families' read models; a null field leaves that family out.
   final OwnedValueSnapshots owned;
 
-  List<ControlValueTarget> get targets =>
-      looper.availableValueTargets(owned: owned);
+  /// Every value target on offer, in signal order: the effect parameters,
+  /// the Mixer controls, the owned values whose owners are ready, then the
+  /// master gain.
+  List<ControlValueTarget> get targets => [
+    ...rig.paramTargets,
+    ...rig.mixTargets,
+    ...ownedValueTargets.where(owned.resolves),
+    const MasterGainTarget(),
+  ];
 
   bool resolves(Object? target) => switch (target) {
-    ControlValueTarget() => looper.valueTargetResolves(target, owned: owned),
-    FxBindingTarget() => looper.bindingResolves(target),
+    OwnedValueTarget() => owned.resolves(target),
+    ControlValueTarget() => rig.valueResolves(target),
+    FxBindingTarget() => rig.bindingResolves(target),
     _ => false,
   };
 
@@ -55,7 +66,4 @@ class ControlAvailability {
 
   bool canAssign(Object target) =>
       resolves(target) && blockedBy(target) == null;
-
-  double? value(ControlValueTarget target) =>
-      looper.readValueTarget(target, owned: owned);
 }

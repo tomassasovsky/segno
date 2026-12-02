@@ -1,10 +1,10 @@
 import 'package:backing_repository/backing_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/backing/model/backing_mix.dart';
+import 'package:segno/logging/log_sink.dart';
 import 'package:segno/looper/application/settings_families.dart';
 import 'package:segno/looper/application/settings_owner.dart';
 import 'package:segno/looper/model/owned_setting.dart';
-import 'package:segno_engine/segno_engine.dart' show BackingEnd;
 import 'package:settings_repository/settings_repository.dart';
 
 /// The backing mix (level, pan, outputs, End) and the click pan as #1159
@@ -16,12 +16,15 @@ class BackingSettings {
   new({
     required LooperRepository repository,
     required SettingsRepository settings,
+    required LogSink log,
     required BackingRepository backing,
   }) : mixOwner = SettingsOwner(
+         log: log,
          repository: repository,
          family: BackingMixFamily(settings: settings, backing: backing),
        ),
        clickPanOwner = SettingsOwner(
+         log: log,
          repository: repository,
          family: ClickPanFamily(settings: settings, backing: backing),
        );

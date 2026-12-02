@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
-
-import 'package:segno_engine/segno_engine.dart' show EngineResult;
+import 'package:segno_engine/segno_engine.dart' as le;
 
 import 'helpers/fake_audio_engine.dart';
 import 'helpers/one_shot_edits.dart';
@@ -10,9 +9,12 @@ class _Engine extends FakeAudioEngine {
   final choices = <({int mask, bool once})>[];
   bool refuseTrue = false;
   @override
-  EngineResult setOneShotMask({required int channels, required bool oneShot}) {
+  le.EngineResult setOneShotMask({
+    required int channels,
+    required bool oneShot,
+  }) {
     choices.add((mask: channels, once: oneShot));
-    if (refuseTrue && oneShot) return EngineResult.invalid;
+    if (refuseTrue && oneShot) return le.EngineResult.invalid;
     return super.setOneShotMask(channels: channels, oneShot: oneShot);
   }
 }

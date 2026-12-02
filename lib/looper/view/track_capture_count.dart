@@ -1,8 +1,9 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/l10n/l10n.dart';
-import 'package:segno/looper/bloc/looper_bloc.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/model/capture_count.dart';
+import 'package:segno/looper/view/capture_count_words.dart';
 import 'package:segno/looper/view/live_playhead.dart';
 import 'package:segno/looper/view/track_column.dart' show SlotFigure;
 

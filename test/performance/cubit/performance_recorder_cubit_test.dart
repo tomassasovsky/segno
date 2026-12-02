@@ -7,22 +7,18 @@ import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:performance_repository/performance_repository.dart';
-import 'package:segno/performance/application/daw_project_export.dart';
 import 'package:segno/performance/cubit/performance_recorder_cubit.dart';
 import 'package:segno_engine/segno_engine.dart'
     show
-        EngineResult,
         EngineSnapshot,
         LaneSnapshot,
         LatencyState,
         NativeStorageIo,
-        PerfStopReason,
         PerfTarget,
         PerformanceRenderProgress,
         PerformanceRenderTrackStatus,
-        TrackSnapshot,
-        TrackState;
-
+        TrackSnapshot;
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:storage_repository/storage_repository.dart';
 import 'package:usb_storage_client/usb_storage_client.dart';
 
@@ -99,7 +95,7 @@ const _settledLaneSnapshot = EngineSnapshot(
   measuredLatencyMs: -1,
   tracks: [
     TrackSnapshot(
-      state: TrackState.stopped,
+      state: le.TrackState.stopped,
       volume: 1,
       muted: false,
       lengthFrames: 4800,
@@ -132,6 +128,7 @@ void main() {
     engine = FakeAudioEngine();
     clock = DateTime(2026, 7, 6, 14, 30, 15);
     performance = PerformanceRepository(
+      bootId: () => '',
       storageIo: fakeStorageIo,
       guards: GuardRegistry(),
       engine: engine,
@@ -362,6 +359,7 @@ void main() {
       writeManifest(dir.path, finalized: false);
       var rootCalls = 0;
       final blowingRepo = PerformanceRepository(
+        bootId: () => '',
         storageIo: fakeStorageIo,
         guards: GuardRegistry(),
         engine: engine,
@@ -680,6 +678,7 @@ void main() {
         '(#1639)', () async {
       final broken = _DisarmThrowsOnce();
       final repo = PerformanceRepository(
+        bootId: () => '',
         storageIo: fakeStorageIo,
         guards: GuardRegistry(),
         engine: broken,
@@ -762,6 +761,7 @@ void main() {
         'take was not finished, and Capture arms again (#1639)', () async {
       final broken = _RenderStatusThrows();
       final repo = PerformanceRepository(
+        bootId: () => '',
         storageIo: fakeStorageIo,
         guards: GuardRegistry(),
         engine: broken,
@@ -1312,7 +1312,7 @@ void main() {
       File('$dir/stems/stems.json')
         ..createSync(recursive: true)
         ..writeAsStringSync('{"lanes":[]}');
-      await writeDawProject(dir, write: performance.writeTakeFile);
+      await performance.writeDawProject(dir);
 
       expect(tempoOf(dir), 96);
     });
@@ -1428,6 +1428,28 @@ void main() {
       final completed = await waitForCompleted(cubit);
       expect(completed.discarded, isFalse);
       expect(completed.result, isNotNull);
+    });
+  });
+
+  group('revealTake', () {
+    test("opens the take's folder through the repository", () async {
+      final revealed = <String>[];
+      final repository = PerformanceRepository(
+        bootId: () => '',
+        storageIo: fakeStorageIo,
+        guards: GuardRegistry(),
+        engine: engine,
+        exportsRoot: () async => '${tempDir.path}/exports',
+        revealFolder: (path) async => revealed.add(path),
+      );
+      addTearDown(repository.dispose);
+      final cubit = PerformanceRecorderCubit(performance: repository);
+      addTearDown(cubit.close);
+
+      cubit.revealTake('/exports/set-1');
+      await pumpEventQueue();
+
+      expect(revealed, ['/exports/set-1']);
     });
   });
 
@@ -1603,6 +1625,7 @@ void main() {
     test('the arm minimum is the reserve, the allowance and ten seconds of '
         'every captured stream with a header each', () {
       final reserved = PerformanceRepository(
+        bootId: () => '',
         storageIo: fakeStorageIo,
         engine: engine,
         exportsRoot: () async => '${tempDir.path}/exports',
@@ -1696,11 +1719,11 @@ void main() {
     });
 
     for (final (engineReason, reason) in const [
-      (PerfStopReason.reserveReached, PerformanceStopReason.reserveReached),
-      (PerfStopReason.slowStorage, PerformanceStopReason.slowStorage),
-      (PerfStopReason.writeFailed, PerformanceStopReason.diskFull),
-      (PerfStopReason.idle, PerformanceStopReason.idle),
-      (PerfStopReason.lengthLimit, PerformanceStopReason.lengthLimit),
+      (le.PerfStopReason.reserveReached, PerformanceStopReason.reserveReached),
+      (le.PerfStopReason.slowStorage, PerformanceStopReason.slowStorage),
+      (le.PerfStopReason.writeFailed, PerformanceStopReason.diskFull),
+      (le.PerfStopReason.idle, PerformanceStopReason.idle),
+      (le.PerfStopReason.lengthLimit, PerformanceStopReason.lengthLimit),
     ]) {
       test('a take the engine stopped for $engineReason finalizes as '
           'stopped early for $reason (#1198)', () async {
@@ -1727,8 +1750,8 @@ void main() {
     }
 
     for (final engineReason in const [
-      PerfStopReason.idle,
-      PerfStopReason.lengthLimit,
+      le.PerfStopReason.idle,
+      le.PerfStopReason.lengthLimit,
     ]) {
       test('a take that stopped on its own ($engineReason) renders without '
           'the dialog, and a stem that fails is the news (#1767)', () async {
@@ -1824,7 +1847,7 @@ void main() {
         await cubit.toggleArm();
         await pumpEventQueue();
         engine
-          ..perfStopReason = PerfStopReason.reserveReached
+          ..perfStopReason = le.PerfStopReason.reserveReached
           ..perfStopped = true;
         await Future<void>.delayed(const Duration(milliseconds: 400));
         await pumpEventQueue();
@@ -1869,7 +1892,7 @@ void main() {
       expect(cubit.state, isA<PerformanceRecorderArmed>());
 
       engine
-        ..perfStopReason = PerfStopReason.writeFailed
+        ..perfStopReason = le.PerfStopReason.writeFailed
         ..perfStopped = true;
       final completed = await waitForCompleted(cubit);
 
@@ -2048,6 +2071,7 @@ void main() {
     setUp(() {
       guards = GuardRegistry();
       guarded = PerformanceRepository(
+        bootId: () => '',
         storageIo: fakeStorageIo,
         engine: engine,
         exportsRoot: () async => '${tempDir.path}/exports',
@@ -2370,6 +2394,7 @@ void main() {
         'drive goes', () async {
       engine = _SnapshotBlockingEngine();
       final blocked = PerformanceRepository(
+        bootId: () => '',
         storageIo: fakeStorageIo,
         guards: GuardRegistry(),
         engine: engine,
@@ -2420,6 +2445,7 @@ void main() {
     test('an arm refused at its commit gives the drive back', () async {
       final guards = GuardRegistry();
       final guarded = PerformanceRepository(
+        bootId: () => '',
         storageIo: fakeStorageIo,
         engine: engine,
         exportsRoot: () async => '${tempDir.path}/exports',
@@ -2453,7 +2479,7 @@ void main() {
 /// stands where its pending file must be written.
 class _SnapshotBlockingEngine extends FakeAudioEngine {
   @override
-  EngineResult perfArm(PerfTarget target) {
+  le.EngineResult perfArm(PerfTarget target) {
     Directory('${target.captureDir}/arm-snapshot.json.pending').createSync();
     return super.perfArm(target);
   }
@@ -2503,7 +2529,7 @@ class _DisarmThrowsOnce extends FakeAudioEngine {
   bool throwDisarm = false;
 
   @override
-  EngineResult perfDisarm() {
+  le.EngineResult perfDisarm() {
     if (throwDisarm) throw StateError('native cleanup unavailable');
     return super.perfDisarm();
   }

@@ -2,11 +2,9 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/control/binding/control_availability.dart';
-import 'package:segno/control/binding/expression_catalogue.dart';
 import 'package:segno/control/binding/owned_value_control.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
-import 'package:segno/l10n/l10n.dart';
-import 'package:segno/looper/application/fade_settings.dart';
+import 'package:segno/looper/cubit/fade_durations_cubit.dart';
 import 'package:segno/looper/cubit/playback_options_cubit.dart';
 import 'package:segno/looper/cubit/record_options_cubit.dart';
 import 'package:segno/looper/cubit/record_timing_cubit.dart';
@@ -29,8 +27,8 @@ ControlAvailability controlAvailability(
   final timing = watch
       ? context.watch<RecordTimingCubit>()
       : context.read<RecordTimingCubit>();
-  // Not a Bloc: its durations are read when the page builds or acts.
-  final fade = context.read<FadeSettings>();
+  // Read, not watched: the durations are read when the page builds or acts.
+  final fade = context.read<FadeDurationsCubit>().state;
   // The backing's owners (#1200), where the host provides them.
   BackingMixState? backing;
   try {
@@ -40,9 +38,10 @@ ControlAvailability controlAvailability(
   } on ProviderNotFoundException {
     backing = null;
   }
-  return context.read<ControlCubit>().readAvailability(
-    OwnedValueSnapshots(
-      fadeDurations: fade.needsRecovery ? null : fade.live,
+  return ControlAvailability(
+    rig: context.read<ControlCubit>().state.rig,
+    owned: OwnedValueSnapshots(
+      fadeDurations: fade,
       clickVolume: tempo.state.confirmedClickVolume,
       clickModeSnapshot: tempo.state.clickModeSnapshot,
       recordStartSnapshot: tempo.state.recordStartSnapshot,
@@ -57,16 +56,3 @@ ControlAvailability controlAvailability(
     ),
   );
 }
-
-List<ExpressionDestination> controlDestinations(
-  BuildContext context,
-  AppLocalizations l10n,
-  List<String> names,
-  ControlAvailability availability, {
-  bool withActivations = false,
-}) => context.read<ControlCubit>().catalogueDestinations(
-  l10n,
-  names,
-  withActivations: withActivations,
-  owned: availability.owned,
-);

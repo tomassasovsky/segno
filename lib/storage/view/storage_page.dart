@@ -103,7 +103,7 @@ class _StoragePageState extends State<StoragePage> {
 class _Capacity extends StatelessWidget {
   const new({required this.space, this.low = false});
 
-  final VolumeSpace? space;
+  final StorageVolume? space;
   final bool low;
 
   @override
@@ -206,7 +206,7 @@ class _UsbCard extends StatelessWidget {
   });
 
   final RemovableVolume volume;
-  final VolumeSpace? space;
+  final StorageVolume? space;
   final Set<WritePurpose> holders;
 
   /// The helper has the eject; Cancel can no longer stop it.

@@ -3,23 +3,26 @@ import 'dart:async';
 import 'package:backing_repository/backing_repository.dart';
 import 'package:brightness_repository/brightness_repository.dart';
 import 'package:clock/clock.dart';
-import 'package:console_facts_client/console_facts_client.dart';
 import 'package:console_facts_repository/console_facts_repository.dart';
+import 'package:console_services_repository/console_services_repository.dart';
 import 'package:controller_repository/controller_repository.dart';
 import 'package:cpu_load_repository/cpu_load_repository.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:midi_device_repository/midi_device_repository.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:performance_repository/performance_repository.dart';
+import 'package:readout_repository/readout_repository.dart';
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/application/app_runtime.dart';
+import 'package:segno/app/cubit/bluetooth_retired_cubit.dart';
+import 'package:segno/app/cubit/settings_recovery_cubit.dart';
 import 'package:segno/app/external_feedback_notices.dart';
 import 'package:segno/app/foot_session_catalogue.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
@@ -28,6 +31,7 @@ import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/app/view/encoder_navigation.dart';
 import 'package:segno/app/view/offscreen_pass_warmup.dart';
 import 'package:segno/app/view/standing_notices.dart';
+import 'package:segno/appliance/appliance_host.dart';
 import 'package:segno/appliance/cubit/display_brightness_cubit.dart';
 import 'package:segno/appliance/cubit/idle_dim_cubit.dart';
 import 'package:segno/appliance/idle_dim_host.dart';
@@ -35,7 +39,6 @@ import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
 import 'package:segno/appliance/power_off/cubit/power_inputs_cubit.dart';
 import 'package:segno/appliance/power_off/power_goodbye.dart';
 import 'package:segno/appliance/power_off/power_host.dart';
-import 'package:segno/appliance/power_off/power_key_source.dart';
 import 'package:segno/appliance/software_brightness.dart';
 import 'package:segno/appliance/wifi_reconnect_hold_host.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
@@ -49,11 +52,16 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
-import 'package:segno/looper/application/settings_owner.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
+import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
+import 'package:segno/looper/cubit/looper_notices_cubit.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/model/owned_setting.dart';
+import 'package:segno/looper/model/record_options_view_state.dart';
+import 'package:segno/looper/model/record_timing.dart';
+import 'package:segno/looper/model/stored_track_name.dart';
 import 'package:segno/notices/notices.dart';
+import 'package:segno/pedal/cubit/encoder_cubit.dart';
 import 'package:segno/pedal/pedal.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:segno/session/session.dart';
@@ -62,17 +70,14 @@ import 'package:segno/system/cubit/console_facts_cubit.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno/tuner/cubit/tuner_cubit.dart';
-import 'package:segno/update/appliance/appliance_env.dart';
-import 'package:segno/update/appliance/system_appliance_env.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
-import 'package:segno/visualizer/application/readout_commands.dart';
 import 'package:segno/visualizer/application/waveform_display_controller.dart';
+import 'package:segno/visualizer/cubit/readout_display_cubit.dart';
 import 'package:segno/visualizer/visualizer.dart';
-import 'package:segno_engine/segno_engine.dart' show EngineResult, LooperMode;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
-import 'package:touch_calibration_client/touch_calibration_client.dart';
+import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 import 'package:update_repository/update_repository.dart';
 import 'package:wifi_repository/wifi_repository.dart';
 
@@ -80,8 +85,8 @@ import 'package:wifi_repository/wifi_repository.dart';
 class App extends StatefulWidget {
   /// Creates an [App] driven by the injected repositories.
   ///
-  /// The repositories and [waveformWindow] are injected so tests can supply
-  /// fakes / a no-op window service instead of the native device and the
+  /// The repositories are injected so tests can supply fakes instead of the
+  /// native device, and [readout] over a no-op window service instead of the
   /// link to the Track display.
   const new({
     required this.repository,
@@ -89,7 +94,7 @@ class App extends StatefulWidget {
     required this.midiDeviceRepository,
     required this.settings,
     required this.mixSettings,
-    required this.waveformWindow,
+    required this.readout,
     required this.sessionRepository,
     required this.performanceRepository,
     required this.guards,
@@ -103,11 +108,11 @@ class App extends StatefulWidget {
     required this.cpuLoad,
     required this.storage,
     required this.pedalRepository,
+    required this.console,
+    required this.fxCatalogue,
     this.instrumentRepository,
     this.audioRecoveryConfig,
-    this.powerKeySource,
-    this.powerOff,
-    this.reboot,
+    this.appliance = false,
     super.key,
   });
 
@@ -118,19 +123,19 @@ class App extends StatefulWidget {
   /// Appliance WiFi repository (Control Center).
   final WifiRepository wifi;
 
-  /// Appliance brightness client (per-panel DDC/CI).
-  final BrightnessClient brightness;
+  /// Appliance brightness (per-panel DDC/CI).
+  final BrightnessRepository brightness;
 
   /// Which connector each window is shown on and whether a panel is plugged
   /// in.
-  final DisplayOutputs displayOutputs;
+  final DisplayOutputsRepository displayOutputs;
 
   /// Reads and sets each panel's touch calibration.
-  final TouchCalibrationClient touchCalibration;
+  final TouchCalibrationRepository touchCalibration;
 
   /// Reads what the appliance knows about itself — the disk, the box, and
   /// where it can export to.
-  final ConsoleFactsClient consoleFacts;
+  final ConsoleFactsRepository consoleFacts;
 
   /// The console's CPU load for the stage top bar (#1307). The entrypoint
   /// injects the `/proc` repository; an unsupported one hides the readout.
@@ -141,16 +146,17 @@ class App extends StatefulWidget {
   /// lease and wait for leases taken after the save.
   final StorageRepository storage;
 
-  /// Injected power-button source. Null (the default) starts an evdev
-  /// listener on Linux when `segno-update-ctl` exists, and nothing elsewhere.
-  final PowerKeySource? powerKeySource;
+  /// The console's services: the rear power button's presses, among
+  /// others the composition root wires outside the app.
+  final ConsoleServicesRepository console;
 
-  /// Injected halt. Null (the default) runs `segno-update-ctl poweroff`.
-  final Future<void> Function()? powerOff;
+  /// The factory effects catalogue, read the first time an Effects surface
+  /// asks for it and kept.
+  final FxCatalogueRepository fxCatalogue;
 
-  /// Injected reboot. Null (the default) runs `segno-update-ctl reboot`,
-  /// which boots a staged update slot when one is staged.
-  final Future<void> Function()? reboot;
+  /// Whether this is the console, as the composition root decided it.
+  /// Settings shows Power only there.
+  final bool appliance;
 
   /// The app's one guard table (accepted behaviour 6.12), shared with the
   /// session and performance repositories it was built with. Required: an
@@ -183,8 +189,8 @@ class App extends StatefulWidget {
   /// The shared mix transaction owner created before audio bootstrap.
   final MixSettingsCoordinator mixSettings;
 
-  /// Manages the secondary output-waveform window.
-  final WaveformWindowService waveformWindow;
+  /// The Track display: the secondary output-waveform window.
+  final ReadoutRepository readout;
 
   /// The shared session repository (save/load + export), sharing the engine.
   final SessionRepository sessionRepository;
@@ -213,26 +219,25 @@ class _AppState extends State<App> {
   late final StorageRepository _storage;
   late final AppRuntime _runtime;
   late final RecordOptionsCubit _recordView;
-  StreamSubscription<MixSettingsOutcome>? _mixFailureSubscription;
-  PowerKeySource? _powerKeySource;
+
+  /// Whether this is the console, as the composition root decided it.
+  late final ApplianceHost _applianceHost;
+  StreamSubscription<SettingsRecoveryState>? _settingsRecoverySubscription;
 
   /// The app's one notice centre (#1562), held while the Power screen is up.
   late final NoticesCubit _notices;
   late final TempoCubit _tempoView;
-  final _ownerSubscriptions = <StreamSubscription<void>>[];
-  StreamSubscription<int>? _recordingInputRequiredSubscription;
-  StreamSubscription<int>? _recordRefusedSubscription;
-  StreamSubscription<int>? _overdubRefusedSubscription;
-  StreamSubscription<int>? _fxTakePrintedSubscription;
-  StreamSubscription<int>? _lengthHistoryRefusedSubscription;
+  StreamSubscription<LooperNotice?>? _looperNoticeSubscription;
   late final ExternalFeedbackNotices _externalFeedback;
   late final PlaybackOptionsCubit _playbackView;
   late final RecordTimingCubit _timingView;
+  late final FadeDurationsCubit _fadeView;
 
   @override
   void initState() {
     super.initState();
     _notices = NoticesCubit(stopwatch: Stopwatch.new);
+    _applianceHost = ApplianceHost(isConsole: widget.appliance);
     _pedal = widget.pedalRepository;
     _storage = widget.storage;
     _runtime = AppRuntime(
@@ -247,82 +252,49 @@ class _AppState extends State<App> {
       storage: _storage,
       backing: widget.backingRepository,
       instruments: widget.instrumentRepository,
-      powerOff: widget.powerOff ?? const SystemApplianceEnv().powerOff,
-      reboot: widget.reboot ?? const SystemApplianceEnv().reboot,
-      // RAUC's own state, asked again before the goodbye face (#1498).
-      updateInstalling: widget.updates.installInProgress,
-      storageSettled: _storage.settled,
+      updates: widget.updates,
       guards: widget.guards,
     );
     _powerNoticeSubscription = _runtime.power.stream.listen(
       (state) => _notices.setHeld(held: state.isUiUp),
     );
-    _mixFailureSubscription = _runtime.mix.failures.listen(_showMixFailure);
+    _settingsRecoverySubscription = _runtime.settingsRecovery.stream.listen(
+      (state) => _showSettingsRecovery(state.notice),
+    );
     _tempoView = TempoCubit(settings: _runtime.tempo);
-    for (final owner in _runtime.owners.all) {
-      _ownerSubscriptions.addAll([
-        owner.failures.listen((outcome) => _showOwnedFailure(owner, outcome)),
-        // A restart replay can resolve an owed value without Retry.
-        owner.recovered.listen(
-          (_) => _notices.clear(_ownedNotice(owner.key).id),
-        ),
-      ]);
-    }
-    _recordingInputRequiredSubscription = widget
-        .repository
-        .recordingInputRequired
-        .listen(_showRecordingInputRequired);
-    _recordRefusedSubscription = widget.repository.recordRefusals.listen(
-      (channel) => _showTrackRefused(channel, _recordRefused),
+    // Refusals and warnings from any surface, so a press that did nothing is
+    // never silent: a take that recorded its input's Post effects into
+    // itself (#1713) and a length Undo or Redo that did nothing (#1168) are
+    // said on their track too.
+    _looperNoticeSubscription = _runtime.looperNotices.stream.listen(
+      _showLooperNotice,
     );
-    _overdubRefusedSubscription = widget.repository.overdubRefusals.listen(
-      (channel) => _showTrackRefused(channel, _overdubRefused),
-    );
-    // A take that recorded its input's Post effects into itself, since there
-    // was no room to run them live (#1713): it sounds as heard, but they stop
-    // with it on Stop, so its track says so.
-    _fxTakePrintedSubscription = widget.repository.fxTakePrinted.listen(
-      (channel) => _showTrackRefused(channel, _fxTakePrinted),
-    );
-    // An Undo or Redo of a length edit that did nothing (#1168): refused at
-    // the tap or after it was posted, or queued taps that stopped at the
-    // edit. From any surface, so a tap that did nothing is never silent.
-    _lengthHistoryRefusedSubscription = widget.repository.lengthHistoryRefusals
-        .listen((channel) => _showTrackRefused(channel, _lengthHistoryRefused));
     // What a CTRL-jack pedal or a MIDI control just did (SEG-116): they have
     // no LEDs and no face, so the top bar confirms it.
     _externalFeedback = ExternalFeedbackNotices(
       feedback: _runtime.control.externalFeedback,
       notices: _notices,
       trackNames: () => _runtime.tracks.state.names,
-      looper: widget.repository,
+      rig: () => _runtime.control.state.rig,
     );
     _playbackView = PlaybackOptionsCubit(settings: _runtime.playback);
     _recordView = RecordOptionsCubit(settings: _runtime.record);
     _timingView = RecordTimingCubit(settings: _runtime.timing);
+    _fadeView = FadeDurationsCubit(settings: _runtime.fade);
     unawaited(
       _runtime.start().catchError((Object error, StackTrace stack) {
         AppLog.error('settings startup failed', error: error, stack: stack);
       }),
     );
-    _powerKeySource =
-        widget.powerKeySource ??
-        openAppliancePowerKeySource(onAppliance: isAppliance());
   }
 
   @override
   void dispose() {
     unawaited(_powerNoticeSubscription?.cancel());
-    unawaited(_powerKeySource?.close());
-    unawaited(_mixFailureSubscription?.cancel());
-    for (final subscription in _ownerSubscriptions) {
-      unawaited(subscription.cancel());
-    }
-    unawaited(_recordingInputRequiredSubscription?.cancel());
-    unawaited(_recordRefusedSubscription?.cancel());
-    unawaited(_overdubRefusedSubscription?.cancel());
-    unawaited(_fxTakePrintedSubscription?.cancel());
-    unawaited(_lengthHistoryRefusedSubscription?.cancel());
+    // Releases the power button's grab and stops its reader.
+    unawaited(widget.console.close());
+    unawaited(_settingsRecoverySubscription?.cancel());
+    unawaited(_looperNoticeSubscription?.cancel());
     unawaited(_externalFeedback.close());
     unawaited(_notices.close());
     unawaited(
@@ -338,6 +310,7 @@ class _AppState extends State<App> {
     final closed = _runtime.close();
     await Future.wait([
       _timingView.close(),
+      _fadeView.close(),
       _recordView.close(),
       _playbackView.close(),
       _tempoView.close(),
@@ -345,39 +318,60 @@ class _AppState extends State<App> {
     ]);
   }
 
-  /// A settings owner's failure (#1562): a value it owes is a must-act
-  /// message with Retry until the owner is ready again; a change it refused
-  /// passes by, and is dropped while that recovery stands (one cause, one
-  /// notice).
-  void _showOwnedFailure(
-    SettingsOwner<Object, Object?> owner,
-    SettingOutcome outcome,
-  ) {
-    if (!mounted || outcome.status == SettingStatus.superseded) return;
-    final notice = _ownedNotice(owner.key);
-    AppLog.error(
-      '${owner.key.name}: ${outcome.status.name} ${outcome.error ?? ''}',
-    );
-    if (outcome.status == SettingStatus.recoveryRequired) {
-      _notices.raise(
-        Notice(
-          id: notice.id,
-          tone: NoticeTone.warning,
-          title: notice.recovery,
-          action: retryNoticeAction(
-            _notices,
-            notice.id,
-            () async => (await owner.recover()).isOk && owner.ready,
+  /// What a settings owner or the mix owner reported (#1562): a value it
+  /// owes is a must-act message with Retry until the owner is ready again;
+  /// a change it refused passes by, and is dropped while that recovery
+  /// stands (one cause, one notice).
+  void _showSettingsRecovery(SettingsRecoveryNotice? notice) {
+    if (!mounted) return;
+    final recovery = _runtime.settingsRecovery;
+    switch (notice) {
+      case null:
+        return;
+      case OwnedRecoveryRequired(:final setting):
+        final owned = _ownedNotice(setting);
+        _notices.raise(
+          Notice(
+            id: owned.id,
+            tone: NoticeTone.warning,
+            title: owned.recovery,
+            action: retryAction(owned.id, () => recovery.retryOwned(setting)),
           ),
-        ),
-      );
-      return;
+        );
+      case OwnedRefused(:final setting, :final ready):
+        final owned = _ownedNotice(setting);
+        // A recovery resolved without its Retry no longer stands.
+        if (ready) _notices.clear(owned.id);
+        _notices.show(
+          Notice(id: owned.id, tone: NoticeTone.warning, title: owned.refused),
+        );
+      case OwnedRecovered(:final setting):
+        _notices.clear(_ownedNotice(setting).id);
+      case MixRecoveryRequired(:final stopped):
+        // Critical when audio was stopped to protect the settings.
+        _notices.raise(
+          Notice(
+            id: AppNoticeId.mixSettings,
+            tone: stopped ? NoticeTone.critical : NoticeTone.warning,
+            title: (l10n) => l10n.mixSettingsRecoveryTitle,
+            body: stopped ? (l10n) => l10n.mixSettingsStoppedBody : null,
+            action: retryAction(AppNoticeId.mixSettings, recovery.retryMix),
+          ),
+        );
+      case MixRefused(:final notSaved, :final recoveryRequired):
+        if (!recoveryRequired) _notices.clear(AppNoticeId.mixSettings);
+        _notices.show(
+          Notice(
+            id: AppNoticeId.mixSettings,
+            tone: NoticeTone.warning,
+            title: (l10n) => notSaved
+                ? l10n.mixSettingsNotSaved
+                : l10n.mixSettingsNotApplied,
+          ),
+        );
+      case MixRecovered():
+        _notices.clear(AppNoticeId.mixSettings);
     }
-    // A recovery resolved without its Retry no longer stands.
-    if (owner.ready) _notices.clear(notice.id);
-    _notices.show(
-      Notice(id: notice.id, tone: NoticeTone.warning, title: notice.refused),
-    );
   }
 
   static ({String id, NoticeText recovery, NoticeText refused}) _ownedNotice(
@@ -450,6 +444,49 @@ class _AppState extends State<App> {
     ),
   };
 
+  void _showLooperNotice(LooperNotice? notice) {
+    switch (notice) {
+      case null:
+        return;
+      case RecoveryRefusedNotice(:final refusal):
+        _showRecoveryRefusal(refusal);
+      case TrackLooperNotice(:final kind, :final channel):
+        switch (kind) {
+          case TrackNoticeKind.inputRequired:
+            _showRecordingInputRequired(channel);
+          case TrackNoticeKind.recordRefused:
+            _showTrackRefused(channel, _recordRefused);
+          case TrackNoticeKind.overdubRefused:
+            _showTrackRefused(channel, _overdubRefused);
+          case TrackNoticeKind.fxTakePrinted:
+            _showTrackRefused(channel, _fxTakePrinted);
+          case TrackNoticeKind.lengthHistoryRefused:
+            _showTrackRefused(channel, _lengthHistoryRefused);
+        }
+    }
+  }
+
+  /// An Undo or Redo the recovery path refused: a warning when it happens,
+  /// telling the player what to change first.
+  void _showRecoveryRefusal(RecoveryRefusal refusal) {
+    if (!mounted) return;
+    final pending = refusal.result == EngineResult.notReady;
+    _notices.show(
+      Notice(
+        id: AppNoticeId.recoveryRefused,
+        tone: NoticeTone.warning,
+        title: (l10n) =>
+            pending ? l10n.recoveryWaitTitle : l10n.recoveryModeTitle,
+        body: (l10n) => pending
+            ? l10n.recoveryWaitBody
+            : switch (refusal.action) {
+                RecoveryAction.undo => l10n.recoveryModeUndoBody,
+                RecoveryAction.redo => l10n.recoveryModeRedoBody,
+              },
+      ),
+    );
+  }
+
   /// A Record press on a track with no recording input: said on its track.
   void _showRecordingInputRequired(int channel) {
     if (!mounted) return;
@@ -472,7 +509,7 @@ class _AppState extends State<App> {
     _notices.showOnTrack(channel, notice);
   }
 
-  static final _recordRefused = Notice(
+  static final Notice _recordRefused = Notice(
     id: AppNoticeId.recordRefused,
     tone: NoticeTone.warning,
     overline: (l10n) => l10n.noticeRecRefused,
@@ -480,21 +517,21 @@ class _AppState extends State<App> {
     body: (l10n) => l10n.recordRefusedBody,
   );
 
-  static final _overdubRefused = Notice(
+  static final Notice _overdubRefused = Notice(
     id: AppNoticeId.overdubRefused,
     tone: NoticeTone.warning,
     overline: (l10n) => l10n.noticeOverdubRefused,
     title: (l10n) => l10n.footReverseOverdubRefused,
   );
 
-  static final _fxTakePrinted = Notice(
+  static final Notice _fxTakePrinted = Notice(
     id: AppNoticeId.fxTakePrinted,
     overline: (l10n) => l10n.noticeEffectsRecorded,
     title: (l10n) => l10n.fxTakePrintedTitle,
     body: (l10n) => l10n.fxTakePrintedBody,
   );
 
-  static final _lengthHistoryRefused = Notice(
+  static final Notice _lengthHistoryRefused = Notice(
     id: AppNoticeId.lengthHistoryRefused,
     tone: NoticeTone.warning,
     overline: (l10n) => l10n.noticeLengthUnchanged,
@@ -502,48 +539,12 @@ class _AppState extends State<App> {
     body: (l10n) => l10n.lengthHistoryRefusedBody,
   );
 
-  /// The mix owner's failure: a recovery is must-act (critical when audio
-  /// was stopped to protect the settings), a refused change passes by.
-  void _showMixFailure(MixSettingsOutcome outcome) {
-    if (!mounted || outcome.status == MixSettingsStatus.superseded) return;
-    AppLog.error('Mix settings: ${outcome.status.name} ${outcome.error ?? ''}');
-    final mix = _runtime.mix;
-    if (outcome.status == MixSettingsStatus.recoveryRequired) {
-      final stopped = mix.stoppedForRecovery;
-      _notices.raise(
-        Notice(
-          id: AppNoticeId.mixSettings,
-          tone: stopped ? NoticeTone.critical : NoticeTone.warning,
-          title: (l10n) => l10n.mixSettingsRecoveryTitle,
-          body: stopped ? (l10n) => l10n.mixSettingsStoppedBody : null,
-          action: retryNoticeAction(
-            _notices,
-            AppNoticeId.mixSettings,
-            () async => (await mix.recover()).isOk && !mix.recoveryRequired,
-          ),
-        ),
-      );
-      return;
-    }
-    if (!mix.recoveryRequired) _notices.clear(AppNoticeId.mixSettings);
-    final notSaved = outcome.status == MixSettingsStatus.storageFailed;
-    _notices.show(
-      Notice(
-        id: AppNoticeId.mixSettings,
-        tone: NoticeTone.warning,
-        title: (l10n) =>
-            notSaved ? l10n.mixSettingsNotSaved : l10n.mixSettingsNotApplied,
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return MultiRepositoryProvider(
       providers: [
         RepositoryProvider.value(value: widget.repository),
         RepositoryProvider.value(value: _runtime.timing),
-        RepositoryProvider.value(value: _runtime.fade),
         RepositoryProvider.value(value: _runtime.tuner),
         RepositoryProvider.value(value: _runtime.record),
         RepositoryProvider.value(value: widget.controllerRepository),
@@ -552,12 +553,6 @@ class _AppState extends State<App> {
         RepositoryProvider.value(value: _runtime.mix),
         RepositoryProvider.value(value: _runtime.fxPersistence),
         RepositoryProvider.value(value: _runtime.tempo),
-        RepositoryProvider.value(value: _runtime.playback),
-        RepositoryProvider.value(value: _runtime.backingSettings),
-        RepositoryProvider.value(value: _runtime.backingPlayer),
-        RepositoryProvider<MixSettingsPersistence>.value(
-          value: _runtime.mixPersistence,
-        ),
         RepositoryProvider.value(value: widget.sessionRepository),
         RepositoryProvider.value(value: widget.performanceRepository),
         RepositoryProvider.value(value: _pedal),
@@ -566,7 +561,10 @@ class _AppState extends State<App> {
         RepositoryProvider.value(value: widget.brightness),
         RepositoryProvider.value(value: widget.displayOutputs),
         RepositoryProvider.value(value: widget.touchCalibration),
-        RepositoryProvider.value(value: widget.waveformWindow),
+        RepositoryProvider.value(value: widget.readout),
+        RepositoryProvider.value(value: widget.console),
+        RepositoryProvider.value(value: widget.fxCatalogue),
+        RepositoryProvider.value(value: _applianceHost),
         RepositoryProvider.value(value: widget.consoleFacts),
         RepositoryProvider.value(value: widget.cpuLoad),
         RepositoryProvider.value(value: _storage),
@@ -574,8 +572,6 @@ class _AppState extends State<App> {
         // Library's exports and backups enter transfer guards on what
         // they read, and touch calibration holds its own guard.
         RepositoryProvider<GuardRegistry>.value(value: widget.guards),
-        if (_powerKeySource != null)
-          RepositoryProvider<PowerKeySource>.value(value: _powerKeySource!),
       ],
       child: MultiBlocProvider(
         providers: [
@@ -602,12 +598,8 @@ class _AppState extends State<App> {
             create: (context) {
               final cubit = DisplayBrightnessCubit(
                 settings: context.read<SettingsRepository>(),
-                brightness: BrightnessRepository(
-                  client: context.read<BrightnessClient>(),
-                ),
-                outputs: DisplayOutputsRepository(
-                  client: context.read<DisplayOutputs>(),
-                ),
+                brightness: context.read<BrightnessRepository>(),
+                outputs: context.read<DisplayOutputsRepository>(),
               );
               unawaited(cubit.load());
               return cubit;
@@ -640,6 +632,14 @@ class _AppState extends State<App> {
           // the two editors save into it, the library recalls from it, and My
           // presets renames and deletes in it — so it is owned once, here,
           // rather than per page.
+          // The factory catalogue Add effects offers, read on the first
+          // Effects open (openFx asks for it) and kept for the process.
+          BlocProvider(
+            create: (context) => FxCatalogueCubit(
+              repository: context.read<FxCatalogueRepository>(),
+              log: AppLog.sink,
+            ),
+          ),
           BlocProvider(
             create: (context) {
               final cubit = FxPresetsCubit(
@@ -717,9 +717,7 @@ class _AppState extends State<App> {
             lazy: false,
             create: (context) {
               final cubit = ConsoleFactsCubit(
-                facts: ConsoleFactsRepository(
-                  client: context.read<ConsoleFactsClient>(),
-                ),
+                facts: context.read<ConsoleFactsRepository>(),
                 settings: context.read<SettingsRepository>(),
               );
               unawaited(cubit.load());
@@ -746,14 +744,16 @@ class _AppState extends State<App> {
             },
           ),
           BlocProvider<StorageCubit>.value(value: _runtime.storage),
-          // The USB-C power-cycle notice asks for power from _AppView, above
-          // the looper's PowerHost. That press reads this cubit. The host
-          // keeps its own for pedal presses; both read the same storage.
+          // The looper's PowerHost answers the rear power button's and the
+          // pedals' presses through this cubit.
           BlocProvider(
-            create: (context) =>
-                PowerInputsCubit(storage: context.read<StorageRepository>()),
+            create: (context) => PowerInputsCubit(
+              pedal: context.read<PedalRepository>(),
+              console: context.read<ConsoleServicesRepository>(),
+            ),
           ),
           BlocProvider<RecordTimingCubit>.value(value: _timingView),
+          BlocProvider<FadeDurationsCubit>.value(value: _fadeView),
           BlocProvider<TempoCubit>.value(value: _tempoView),
           BlocProvider<PlaybackOptionsCubit>.value(value: _playbackView),
           BlocProvider(
@@ -782,6 +782,7 @@ class _AppState extends State<App> {
           BlocProvider(
             lazy: false,
             create: (context) => AudioSetupCubit(
+              log: AppLog.sink,
               repository: context.read<LooperRepository>(),
               settings: context.read<SettingsRepository>(),
               guards: widget.guards,
@@ -809,6 +810,10 @@ class _AppState extends State<App> {
             lazy: false,
             create: (context) =>
                 PedalCubit(pedal: context.read<PedalRepository>()),
+          ),
+          BlocProvider(
+            create: (context) =>
+                EncoderCubit(pedal: context.read<PedalRepository>()),
           ),
           // The console LEDs' brightness (#1564), Manual or following the
           // light sensor. Eager: it sends the board its level from launch.
@@ -845,6 +850,7 @@ class _AppState extends State<App> {
             lazy: false,
             create: (context) {
               final cubit = AudioWarmUpCubit(
+                log: AppLog.sink,
                 looper: context.read<LooperRepository>(),
                 guards: widget.guards,
                 ready: () =>
@@ -862,7 +868,7 @@ class _AppState extends State<App> {
           BlocProvider(
             create: (_) => RecordingDestinationCubit(
               repository: _storage,
-              sampleRate: () => widget.repository.state.status.sampleRate,
+              looper: widget.repository,
             ),
           ),
           BlocProvider(
@@ -884,8 +890,26 @@ class _AppState extends State<App> {
               return cubit;
             },
           ),
+          BlocProvider(
+            create: (context) => ReadoutDisplayCubit(
+              log: AppLog.sink,
+              repository: context.read<LooperRepository>(),
+              tempo: context.read<TempoSettings>(),
+              record: context.read<RecordSettings>(),
+              timing: context.read<RecordTimingSettings>(),
+              readout: context.read<ReadoutRepository>(),
+              displayContext: _readoutDisplayContext(context),
+            ),
+          ),
+          BlocProvider(
+            create: (context) => BluetoothRetiredCubit(
+              log: AppLog.sink,
+              settings: context.read<SettingsRepository>(),
+              facts: context.read<ConsoleFactsRepository>(),
+            ),
+          ),
         ],
-        child: _AppView(waveformWindow: widget.waveformWindow),
+        child: const _AppView(),
       ),
     );
   }
@@ -894,22 +918,13 @@ class _AppState extends State<App> {
 /// Builds the themed [MaterialApp], wires the macOS system menu, and opens /
 /// closes the secondary waveform window for tracks mode.
 class _AppView extends StatefulWidget {
-  const new({required this.waveformWindow});
-
-  final WaveformWindowService waveformWindow;
+  const new();
 
   @override
   State<_AppView> createState() => _AppViewState();
 }
 
 class _AppViewState extends State<_AppView> {
-  late final WaveformDisplayController _display;
-  StreamSubscription<WaveformDisplayFailure>? _displayFailures;
-
-  /// The length and record timing owners' publications, which the readout's
-  /// Loop panel shows (#1654).
-  late final List<StreamSubscription<void>> _loopSettingsSubs;
-  StreamSubscription<RecoveryRefusal>? _recoverySub;
   bool _restoreNoticeScheduled = false;
 
   /// "Not now" on the power-cycle message holds until the next boot.
@@ -959,52 +974,10 @@ class _AppViewState extends State<_AppView> {
   void initState() {
     super.initState();
     _reconcileRestoreNotices();
-    _recoverySub = context.read<LooperRepository>().recoveryRefusals.listen(
-      _showRecoveryRefusal,
-    );
-    // The readout's Loop panel changes the tempo, the length and the record
-    // timing through the owners the Loop settings pages use (#1654).
-    final readoutCommands = ReadoutCommands(
-      repository: context.read<LooperRepository>(),
-      tempo: context.read<TempoSettings>(),
-      record: context.read<RecordSettings>(),
-      timing: context.read<RecordTimingSettings>(),
-      dimmed: () => mounted && context.read<IdleDimCubit>().state.dimmed,
-      onRefused: widget.waveformWindow.showRefusal,
-    );
-    widget.waveformWindow.onReadoutCommand = readoutCommands.handle;
-    // A touch on the Track display wakes an idle-dimmed console, and the
-    // touch that wakes it presses nothing on the readout.
-    widget.waveformWindow.onWindowActivity = () {
-      if (!mounted) return;
-      final idle = context.read<IdleDimCubit>();
-      if (idle.state.dimmed) readoutCommands.woke();
-      idle.activity();
-    };
-    _display = WaveformDisplayController(
-      repository: context.read<LooperRepository>(),
-      window: widget.waveformWindow,
-      context: _displayContext(),
-    );
-    _loopSettingsSubs = [
-      context.read<RecordSettings>().stream.listen(
-        (_) => _updateDisplayContext(),
-      ),
-      context.read<RecordTimingSettings>().stream.listen(
-        (_) => _updateDisplayContext(),
-      ),
-    ];
-    _displayFailures = _display.failures.listen((failure) {
-      if (!mounted) return;
-      switch (failure) {
-        case WaveformDisplayFailure.openFailed:
-          context.read<WaveformWindowCubit>().reportOpenFailed();
-          _showWaveformWindowFailed();
-      }
-    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(_bootstrapWindow());
-      if (mounted) unawaited(_noticeRetiredBluetooth());
+      if (!mounted) return;
+      unawaited(_bootstrapWindow());
+      context.read<BluetoothRetiredCubit>().load();
     });
   }
 
@@ -1012,17 +985,14 @@ class _AppViewState extends State<_AppView> {
   /// not reconnect: Bluetooth is retired and the image no longer runs BlueZ.
   /// The pairings themselves stay on the data volume, so a fallback to the
   /// previous system still has them.
-  Future<void> _noticeRetiredBluetooth() async {
-    final settings = context.read<SettingsRepository>();
-    final facts = context.read<ConsoleFactsClient>();
-    if (await settings.loadBluetoothRetiredNoticeShown()) return;
-    final count = await facts.retiredBluetoothPairings();
-    if (count == 0 || !mounted) return;
+  Future<void> _noticeRetiredBluetooth(int count) async {
+    if (!mounted) return;
+    final retired = context.read<BluetoothRetiredCubit>();
     _notices.show(
       Notice(
         id: AppNoticeId.bluetoothRetired,
         explains: true,
-        icon: LucideIcons.bluetoothOff,
+        icon: NoticeIcon.bluetoothOff,
         title: (l10n) => l10n.bluetoothRetiredTitle,
         body: (l10n) => l10n.bluetoothRetiredNotice(count),
       ),
@@ -1040,7 +1010,7 @@ class _AppViewState extends State<_AppView> {
         )) {
       return;
     }
-    await settings.saveBluetoothRetiredNoticeShown();
+    retired.markShown();
   }
 
   void _reconcileRestoreNotices() {
@@ -1052,7 +1022,6 @@ class _AppViewState extends State<_AppView> {
       final monitor = context.read<MonitorCubit>();
       if (monitor.isClosed) return;
       final session = context.read<SessionCubit>();
-      final persistence = context.read<FxChainPersistence>();
       bool needsSessionRecovery() =>
           !session.isClosed && session.state.bootRecoveryRequired;
       if (!needsSessionRecovery()) {
@@ -1080,7 +1049,7 @@ class _AppViewState extends State<_AppView> {
       bool needsMonitorRecovery() =>
           !monitor.isClosed &&
           monitor.state.restoreFailed &&
-          !persistence.sessionTransitionActive &&
+          !monitor.state.sessionTransitionActive &&
           !session.state.bootRecoveryRequired;
       if (!needsMonitorRecovery()) {
         _notices.clear(AppNoticeId.monitorRestore);
@@ -1105,108 +1074,21 @@ class _AppViewState extends State<_AppView> {
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
-  WaveformDisplayContext _displayContext() {
-    final control = context.read<ControlCubit>().state;
-    final power = context.read<PowerCubit>().state;
-    final name = context.read<TracksCubit>().state.nameOf(control.cursor);
-    return WaveformDisplayContext(
-      cursor: control.cursor,
-      name: name,
-      defaultName: name == storedDefaultTrackName(control.cursor),
-      mode: control.mode.token,
-      // The Sessions face pages its own list, so the readout shows its page.
-      bank: control.mode == InteractionMode.sessions
-          ? projectFootSessions(
-              control.sessionCatalogue,
-              control.footSessions,
-            ).page
-          : control.activeBank,
-      goodbye: readoutGoodbyeOf(
-        power,
-        installsUpdate:
-            stagedUpdateVersion(context.read<UpdateCubit>().state) != null,
-      ),
-      savingStep: power.step,
-      savingProgress: power.progress,
-      brightness: context.read<DisplayBrightnessCubit>().state.softwareOf(
-        DisplayRole.track,
-      ),
-      loop: _readoutLoop(control.cursor),
-      dimmed: context.read<IdleDimCubit>().state.dimmed,
-    );
-  }
-
-  /// The length and record timing the readout's Loop panel shows: the
-  /// defaults it edits, and the selected track's own values, which it names.
-  ReadoutLoopSettings _readoutLoop(int cursor) {
-    final record = context.read<RecordSettings>().state;
-    final timing = context.read<RecordTimingSettings>().state;
-    return ReadoutLoopSettings(
-      lengthBars: record.defaultLengthBars,
-      // Multi shares the default: a track's own length does not apply there.
-      trackLengthBars: record.recordLengthMode == LooperMode.multi
-          ? null
-          : record.trackLengthPresetOverrides[cursor],
-      timing: timing.defaultTiming,
-      trackTiming: timing.trackOverrides[cursor],
-      captureLocked: record.recordLengthCaptureLocked || timing.captureLocked,
-      ready: record.recordLengthReady && timing.recordTimingReady,
-    );
-  }
-
-  void _updateDisplayContext() => _display.updateContext(_displayContext());
+  void _updateDisplayContext() => context
+      .read<ReadoutDisplayCubit>()
+      .updateContext(_readoutDisplayContext(context));
 
   Future<void> _bootstrapWindow() async {
     await context.read<WaveformWindowCubit>().load();
     if (!mounted) return;
-    _display.start(enabled: context.read<WaveformWindowCubit>().state.enabled);
+    context.read<ReadoutDisplayCubit>().start(
+      enabled: context.read<WaveformWindowCubit>().state.enabled,
+    );
   }
 
-  void _syncWindow() => _display.setEnabled(
+  void _syncWindow() => context.read<ReadoutDisplayCubit>().setEnabled(
     enabled: context.read<WaveformWindowCubit>().state.enabled,
   );
-
-  @override
-  void dispose() {
-    widget.waveformWindow.onWindowActivity = null;
-    widget.waveformWindow.onReadoutCommand = null;
-    for (final subscription in _loopSettingsSubs) {
-      unawaited(subscription.cancel());
-    }
-    unawaited(_displayFailures?.cancel());
-    unawaited(
-      _display.close().catchError((Object error, StackTrace stack) {
-        AppLog.error(
-          'waveform display teardown failed',
-          error: error,
-          stack: stack,
-        );
-      }),
-    );
-    unawaited(_recoverySub?.cancel());
-    super.dispose();
-  }
-
-  /// An Undo or Redo the recovery path refused: a warning when it happens,
-  /// telling the player what to change first.
-  void _showRecoveryRefusal(RecoveryRefusal refusal) {
-    if (!mounted) return;
-    final pending = refusal.result == EngineResult.notReady;
-    _notices.show(
-      Notice(
-        id: AppNoticeId.recoveryRefused,
-        tone: NoticeTone.warning,
-        title: (l10n) =>
-            pending ? l10n.recoveryWaitTitle : l10n.recoveryModeTitle,
-        body: (l10n) => pending
-            ? l10n.recoveryWaitBody
-            : switch (refusal.action) {
-                RecoveryAction.undo => l10n.recoveryModeUndoBody,
-                RecoveryAction.redo => l10n.recoveryModeRedoBody,
-              },
-      ),
-    );
-  }
 
   /// The pinned audio interface came back: a confirmation.
   ///
@@ -1376,17 +1258,17 @@ class _AppViewState extends State<_AppView> {
       Notice(
         id: AppNoticeId.powerCycle,
         tone: NoticeTone.warning,
-        icon: LucideIcons.plugZap,
+        icon: NoticeIcon.plugZap,
         title: (l10n) => l10n.powerCycleBannerTitle(offered),
         action: NoticeAction(
-          key: const Key(AppNoticeId.powerCyclePowerOff),
+          id: AppNoticeId.powerCyclePowerOff,
           label: (l10n) => l10n.powerCycleBannerPowerOff,
           onPressed: () {
             if (mounted) requestPower(context);
           },
         ),
         secondary: NoticeAction(
-          key: const Key(AppNoticeId.powerCycleDismiss),
+          id: AppNoticeId.powerCycleDismiss,
           label: (l10n) => l10n.powerCycleBannerDismiss,
           onPressed: () {
             _powerCycleDismissed = true;
@@ -1431,10 +1313,10 @@ class _AppViewState extends State<_AppView> {
     _notices.show(
       Notice(
         id: AppNoticeId.update,
-        icon: LucideIcons.download,
+        icon: NoticeIcon.download,
         title: (l10n) => l10n.updateBannerTitle(version),
         action: NoticeAction(
-          key: const Key(AppNoticeId.updateAction),
+          id: AppNoticeId.updateAction,
           label: (l10n) => l10n.updateBannerUpdateAction,
           onPressed: () {
             _notices.clear(AppNoticeId.update);
@@ -1442,7 +1324,7 @@ class _AppViewState extends State<_AppView> {
           },
         ),
         secondary: NoticeAction(
-          key: const Key(AppNoticeId.updateNotNow),
+          id: AppNoticeId.updateNotNow,
           label: (l10n) => l10n.updateBannerNotNow,
           onPressed: () => unawaited(updates.dismiss(manifest.version)),
         ),
@@ -1470,7 +1352,7 @@ class _AppViewState extends State<_AppView> {
       Notice(
         id: AppNoticeId.fxStopChanged,
         explains: true,
-        icon: LucideIcons.info,
+        icon: NoticeIcon.info,
         title: (l10n) => l10n.footFxStopChanged,
         body: (l10n) => l10n.footFxModeChanged,
       ),
@@ -1498,7 +1380,7 @@ class _AppViewState extends State<_AppView> {
       Notice(
         id: AppNoticeId.bootModeRetired,
         explains: true,
-        icon: LucideIcons.info,
+        icon: NoticeIcon.info,
         title: (l10n) => l10n.bootModeRetiredNotice,
         body: (l10n) => l10n.bootModeRetiredBody,
       ),
@@ -1644,6 +1526,16 @@ class _AppViewState extends State<_AppView> {
         BlocListener<TracksCubit, TracksState>(
           listener: (_, _) => _updateDisplayContext(),
         ),
+        // The length and record timing the readout's Loop panel shows
+        // (#1654).
+        BlocListener<RecordOptionsCubit, RecordOptionsViewState>(
+          listenWhen: (previous, current) =>
+              previous.options != current.options,
+          listener: (_, _) => _updateDisplayContext(),
+        ),
+        BlocListener<RecordTimingCubit, RecordTimingState>(
+          listener: (_, _) => _updateDisplayContext(),
+        ),
         BlocListener<PowerCubit, PowerState>(
           listener: (_, _) => _updateDisplayContext(),
         ),
@@ -1713,6 +1605,31 @@ class _AppViewState extends State<_AppView> {
             _showWeakCharger(state.powerSupply);
           },
         ),
+        BlocListener<ReadoutDisplayCubit, ReadoutDisplayState>(
+          listenWhen: (previous, current) =>
+              previous.openFailures != current.openFailures,
+          listener: (context, _) {
+            context.read<WaveformWindowCubit>().reportOpenFailed();
+            _showWaveformWindowFailed();
+          },
+        ),
+        // A touch on the Track display wakes an idle-dimmed console, and the
+        // touch that wakes it presses nothing on the readout.
+        BlocListener<ReadoutDisplayCubit, ReadoutDisplayState>(
+          listenWhen: (previous, current) =>
+              previous.touches != current.touches,
+          listener: (context, _) {
+            final idle = context.read<IdleDimCubit>();
+            if (idle.state.dimmed) context.read<ReadoutDisplayCubit>().woke();
+            idle.activity();
+          },
+        ),
+        BlocListener<BluetoothRetiredCubit, BluetoothRetiredState>(
+          listenWhen: (previous, current) =>
+              current.count != null && previous.count != current.count,
+          listener: (context, state) =>
+              unawaited(_noticeRetiredBluetooth(state.count!)),
+        ),
         BlocListener<UpdateCubit, UpdateState>(
           listenWhen: (previous, current) =>
               previous.shouldNotify != current.shouldNotify ||
@@ -1729,4 +1646,54 @@ class _AppViewState extends State<_AppView> {
       child: StandingNotices(child: rooted),
     );
   }
+}
+
+/// The facts the Track display draws, read from the shell's cubits.
+WaveformDisplayContext _readoutDisplayContext(BuildContext context) {
+  final control = context.read<ControlCubit>().state;
+  final power = context.read<PowerCubit>().state;
+  final name = context.read<TracksCubit>().state.nameOf(control.cursor);
+  return WaveformDisplayContext(
+    cursor: control.cursor,
+    name: name,
+    defaultName: name == storedDefaultTrackName(control.cursor),
+    mode: control.mode.token,
+    // The Sessions face pages its own list, so the readout shows its page.
+    bank: control.mode == InteractionMode.sessions
+        ? projectFootSessions(
+            control.sessionCatalogue,
+            control.footSessions,
+          ).page
+        : control.activeBank,
+    goodbye: readoutGoodbyeOf(
+      power,
+      installsUpdate:
+          stagedUpdateVersion(context.read<UpdateCubit>().state) != null,
+    ),
+    savingStep: power.step,
+    savingProgress: power.progress,
+    brightness: context.read<DisplayBrightnessCubit>().state.softwareOf(
+      DisplayRole.track,
+    ),
+    loop: _readoutLoop(context, control.cursor),
+    dimmed: context.read<IdleDimCubit>().state.dimmed,
+  );
+}
+
+/// The length and record timing the readout's Loop panel shows: the
+/// defaults it edits, and the selected track's own values, which it names.
+ReadoutLoopSettings _readoutLoop(BuildContext context, int cursor) {
+  final record = context.read<RecordOptionsCubit>().state.options;
+  final timing = context.read<RecordTimingCubit>().state;
+  return ReadoutLoopSettings(
+    lengthBars: record.defaultLengthBars,
+    // Multi shares the default: a track's own length does not apply there.
+    trackLengthBars: record.recordLengthMode == LooperMode.multi
+        ? null
+        : record.trackLengthPresetOverrides[cursor],
+    timing: timing.defaultTiming,
+    trackTiming: timing.trackOverrides[cursor],
+    captureLocked: record.recordLengthCaptureLocked || timing.captureLocked,
+    ready: record.recordLengthReady && timing.recordTimingReady,
+  );
 }

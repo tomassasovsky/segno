@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:looper_repository/looper_repository.dart';
+import 'package:segno/logging/log_sink.dart';
 import 'package:segno/looper/application/audio_tempo_families.dart';
 import 'package:segno/looper/application/settings_families.dart';
 import 'package:segno/looper/application/settings_owner.dart';
@@ -8,7 +9,6 @@ import 'package:segno/looper/model/audio_tempo.dart';
 import 'package:segno/looper/model/one_shot.dart';
 import 'package:segno/looper/model/overdub_decay.dart';
 import 'package:segno/looper/model/playback_options.dart';
-import 'package:segno_engine/segno_engine.dart' show PitchMode;
 import 'package:settings_repository/settings_repository.dart';
 
 /// Presents the Decay, Loop/Once, Follow tempo and Pitch owners in one
@@ -19,19 +19,24 @@ class PlaybackSettings {
   new({
     required LooperRepository repository,
     required SettingsRepository settings,
+    required LogSink log,
   }) : decayOwner = SettingsOwner(
+         log: log,
          repository: repository,
          family: DecayFamily(repository: repository, settings: settings),
        ),
        oneShotOwner = SettingsOwner(
+         log: log,
          repository: repository,
          family: OneShotFamily(repository: repository, settings: settings),
        ),
        followTempoOwner = SettingsOwner(
+         log: log,
          repository: repository,
          family: FollowTempoFamily(repository: repository, settings: settings),
        ),
        pitchModeOwner = SettingsOwner(
+         log: log,
          repository: repository,
          family: PitchModeFamily(repository: repository, settings: settings),
        ) {

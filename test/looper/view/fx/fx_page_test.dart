@@ -16,8 +16,9 @@ import 'package:segno/audio_setup/cubit/monitor_cubit.dart';
 import 'package:segno/audio_setup/cubit/outputs_cubit.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';
-import 'package:segno/looper/bloc/looper_bloc.dart';
+import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/cubit/fx_presets_cubit.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/view/audio_routing/audio_routing_widgets.dart';
@@ -33,11 +34,10 @@ import 'package:segno/looper/view/fx/stomp/fx_stomp_spec.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/theme/theme.dart';
-import 'package:segno_engine/segno_engine.dart'
-    show EngineResult, TrackState, kTrackEffectMax;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../../helpers/helpers.dart';
+import '../../../helpers/test_log.dart';
 
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
     implements LooperBloc;
@@ -655,6 +655,14 @@ void main() {
               BlocProvider.value(value: tracks),
               BlocProvider.value(value: presets),
               BlocProvider<ControlCubit>.value(value: control),
+              // Read before the page opens, as openFx waits for it.
+              BlocProvider(
+                lazy: false,
+                create: (_) => FxCatalogueCubit(
+                  repository: TestFxCatalogue(loaded: catalogue ?? _catalogue),
+                  log: silentLog,
+                )..load(),
+              ),
             ],
             child: MaterialApp(
               navigatorKey: segnoNavigatorKey,
@@ -669,10 +677,7 @@ void main() {
                   NoticeTheme.standard,
                 ],
               ),
-              home: FxPage(
-                initial: destination,
-                catalogue: catalogue ?? _catalogue,
-              ),
+              home: FxPage(initial: destination),
             ),
           ),
         ),

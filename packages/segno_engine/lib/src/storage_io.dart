@@ -121,6 +121,78 @@ abstract interface class StorageIo {
   /// refuse a replacement and nothing moved (the caller falls back). Throws a
   /// [FileSystemException] carrying the OS error for any other failure.
   RenameOutcome renameWithoutReplacing(String from, String to);
+
+  /// What is at [path], following links: a file, a directory, a link that
+  /// leads nowhere, or [FileSystemEntityType.notFound].
+  FileSystemEntityType typeOf(String path);
+
+  /// The paths of the entries directly in the directory at [path]. Throws a
+  /// [FileSystemException] when it cannot be listed.
+  List<String> listDirectory(String path);
+
+  /// Creates the directory at [path] and any missing parents. Throws a
+  /// [FileSystemException] on failure.
+  void createDirectory(String path);
+
+  /// Deletes whatever is at [path], a directory with everything in it.
+  /// Throws a [FileSystemException] when nothing is there or it cannot be
+  /// deleted.
+  void deleteEntry(String path);
+
+  /// Renames the file or directory at [from] to [to], replacing a file at
+  /// [to]. Throws a [FileSystemException] on failure.
+  void renameEntry(String from, String to);
+
+  /// Writes [text] to the file at [path] and flushes it to the device.
+  /// Throws a [FileSystemException] on failure.
+  void writeText(String path, String text);
+
+  /// The lines of the file at [path]. Throws a [FileSystemException] when it
+  /// cannot be read.
+  List<String> readLines(String path);
+
+  /// The size in bytes of the file at [path]. Throws a [FileSystemException]
+  /// when it cannot be read.
+  int fileLength(String path);
+}
+
+/// [StorageIo]'s directory and small-file calls, made with `dart:io`: they
+/// need no native code. [NativeStorageIo] uses them, and so can a test's
+/// own [StorageIo].
+mixin DartIoEntries implements StorageIo {
+  @override
+  FileSystemEntityType typeOf(String path) => FileSystemEntity.typeSync(path);
+
+  @override
+  List<String> listDirectory(String path) => [
+    for (final entity in Directory(path).listSync()) entity.path,
+  ];
+
+  @override
+  void createDirectory(String path) =>
+      Directory(path).createSync(recursive: true);
+
+  @override
+  void deleteEntry(String path) => Directory(path).deleteSync(recursive: true);
+
+  @override
+  void renameEntry(String from, String to) {
+    if (FileSystemEntity.isDirectorySync(from)) {
+      Directory(from).renameSync(to);
+    } else {
+      File(from).renameSync(to);
+    }
+  }
+
+  @override
+  void writeText(String path, String text) =>
+      File(path).writeAsStringSync(text, flush: true);
+
+  @override
+  List<String> readLines(String path) => File(path).readAsLinesSync();
+
+  @override
+  int fileLength(String path) => File(path).lengthSync();
 }
 
 /// What [StorageIo.renameWithoutReplacing] did.
@@ -135,8 +207,9 @@ enum RenameOutcome {
   unsupported,
 }
 
-/// The [StorageIo] backed by the native engine library.
-class NativeStorageIo implements StorageIo {
+/// The [StorageIo] backed by the native engine library. Its directory and
+/// small-file calls are `dart:io`'s ([DartIoEntries]).
+class NativeStorageIo with DartIoEntries implements StorageIo {
   /// Creates a [NativeStorageIo]. It works in any isolate: the calls bind to
   /// the package's code asset.
   const new();

@@ -1,12 +1,12 @@
 import 'dart:async';
 
 import 'package:looper_repository/looper_repository.dart';
+import 'package:segno/logging/log_sink.dart';
 import 'package:segno/looper/application/settings_families.dart';
 import 'package:segno/looper/application/settings_owner.dart';
 import 'package:segno/looper/model/owned_setting.dart';
 import 'package:segno/looper/model/record_length.dart';
 import 'package:segno/looper/model/record_options.dart';
-import 'package:segno_engine/segno_engine.dart' show LooperMode, LooperModeGate;
 import 'package:settings_repository/settings_repository.dart';
 
 /// Owns the global record-behavior options and presents the Record length
@@ -18,9 +18,11 @@ class RecordSettings implements RecordLengthControl {
   new({
     required LooperRepository repository,
     required SettingsRepository settings,
+    required LogSink log,
   }) : _repository = repository,
        _settings = settings,
        owner = SettingsOwner(
+         log: log,
          repository: repository,
          family: RecordLengthFamily(repository: repository, settings: settings),
        ) {

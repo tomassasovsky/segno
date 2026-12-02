@@ -1,23 +1,20 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:looper_repository/looper_repository.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:readout_repository/readout_repository.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/looper/view/track_column.dart' show PrimaryCrown;
 import 'package:segno/notices/view/notice_sentence.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/visualizer/console_readout_view.dart';
-import 'package:segno/visualizer/performance_readout.dart';
-import 'package:segno/visualizer/readout_command.dart';
 import 'package:segno/visualizer/readout_panel/readout_button.dart';
 import 'package:segno/visualizer/readout_panel/readout_labels.dart';
 import 'package:segno/visualizer/readout_panel/readout_tempo_keypad.dart';
-import 'package:segno/visualizer/waveform_window.dart';
 import 'package:segno/visualizer/widgets/waveform_view.dart';
-import 'package:segno_engine/segno_engine.dart'
-    show RecordTiming, TempoFollowState;
 
 /// The signatures the panel offers in one touch; More shows all 17.
 const List<(int, int)> kReadoutQuickSignatures = [(3, 4), (4, 4), (6, 8)];
@@ -216,13 +213,14 @@ bool readoutTempoEditable(PerformanceReadout readout) =>
     // A take holds the tempo as well; the owners can say so a push before
     // the engine does.
     !readout.loop.captureLocked &&
-    (readout.tempoFollow == TempoFollowState.free ||
-        readout.tempoFollow == TempoFollowState.retimes);
+    (readout.tempoFollow == ReadoutTempoFollow.free ||
+        readout.tempoFollow == ReadoutTempoFollow.retimes);
 
 /// Whether the time signature takes a change now: only before the first
 /// take, as on the RC-600.
 bool readoutSignatureEditable(PerformanceReadout readout) =>
-    !readout.loop.captureLocked && readout.tempoFollow == TempoFollowState.free;
+    !readout.loop.captureLocked &&
+    readout.tempoFollow == ReadoutTempoFollow.free;
 
 /// `1 ♛ GUITAR`, then the state, the bars, a small waveform and Done.
 class _PanelHeader extends StatelessWidget {
@@ -262,7 +260,7 @@ class _PanelHeader extends StatelessWidget {
       LooperMeterState.muted => surface.textSecondary,
       LooperMeterState.empty => surface.textMuted,
     };
-    final length = track?.lengthText(l10n);
+    final length = track == null ? null : readoutTrackLength(l10n, track);
     final spacing = context.spacing;
     return SizedBox(
       height: kReadoutMinTarget,
@@ -715,11 +713,11 @@ class _TempoCard extends StatelessWidget {
     // The band above says why everything is locked.
     if (recordingBand) return (null, false);
     return switch (readout.tempoFollow) {
-      TempoFollowState.free => (l10n.readoutPanelTypeHint, false),
-      TempoFollowState.retimes => (l10n.readoutPanelRetimes, true),
-      TempoFollowState.noGrid => (l10n.readoutPanelNoGrid, false),
-      TempoFollowState.noFollower => (l10n.readoutPanelNoFollower, false),
-      TempoFollowState.busy => (l10n.readoutPanelBusy, false),
+      ReadoutTempoFollow.free => (l10n.readoutPanelTypeHint, false),
+      ReadoutTempoFollow.retimes => (l10n.readoutPanelRetimes, true),
+      ReadoutTempoFollow.noGrid => (l10n.readoutPanelNoGrid, false),
+      ReadoutTempoFollow.noFollower => (l10n.readoutPanelNoFollower, false),
+      ReadoutTempoFollow.busy => (l10n.readoutPanelBusy, false),
     };
   }
 }
@@ -817,7 +815,7 @@ class _Choices extends StatelessWidget {
           label: _SectionLabel(
             title: l10n.loopTempoSignature,
             locked: !signatureEditable,
-            note: readout.tempoFollow == TempoFollowState.retimes
+            note: readout.tempoFollow == ReadoutTempoFollow.retimes
                 ? l10n.readoutPanelSignatureLocked
                 : null,
             noteKey: const Key('readout_panel_signature_note'),

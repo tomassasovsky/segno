@@ -17,16 +17,10 @@ import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/theme/theme.dart';
-import 'package:segno_engine/segno_engine.dart'
-    show
-        EngineResult,
-        GridDivision,
-        RecordStartEditKind,
-        RecordTiming,
-        TrackState;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/test_log.dart';
 
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
     implements LooperBloc;
@@ -266,6 +260,7 @@ void main() {
 
     settings = SettingsRepository(store: FakeKeyValueStore());
     audio = AudioSetupCubit(
+      log: silentLog,
       repository: repository,
       settings: settings,
       guards: GuardRegistry(),
@@ -276,14 +271,23 @@ void main() {
     );
     inputs = InputsCubit(settings: settings, repository: repository);
     final quantizeOwner = RecordTimingSettings(
+      log: silentLog,
       repository: repository,
       settings: settings,
     );
     addTearDown(() => unawaited(quantizeOwner.close()));
     quantize = RecordTimingCubit(settings: quantizeOwner);
     await quantizeOwner.load();
-    options = RecordSettings(repository: repository, settings: settings);
-    tempoOwner = TempoSettings(repository: repository, settings: settings);
+    options = RecordSettings(
+      log: silentLog,
+      repository: repository,
+      settings: settings,
+    );
+    tempoOwner = TempoSettings(
+      log: silentLog,
+      repository: repository,
+      settings: settings,
+    );
     final closeTempoOwner = tempoOwner.close;
     addTearDown(() => unawaited(closeTempoOwner()));
     tempo = TempoCubit(settings: tempoOwner);

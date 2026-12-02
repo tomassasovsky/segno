@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fx_catalogue/fx_catalogue.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:looper_repository/src/models/fx_chain_group.dart';
 import 'package:segno_engine/segno_engine.dart' show FxRackEdge;
 
 /// One module of the rack [rackId], or a standalone effect when [rackId] is

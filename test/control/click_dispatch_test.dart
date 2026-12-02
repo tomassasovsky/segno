@@ -19,12 +19,15 @@ import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/looper/model/owned_setting.dart';
-import 'package:segno/pedal/console_ctrl_source.dart';
+import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show EngineResult, NativeStorageIo, PumpedNativeEngine;
+    show NativeStorageIo, PumpedNativeEngine;
+import 'package:segno_engine/segno_engine.dart' as le;
+import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/test_log.dart';
 
 const _click = ClickVolumeTarget();
 
@@ -32,9 +35,11 @@ class _Engine extends PumpedNativeEngine {
   bool refuseClick = false;
   int clickWrites = 0;
   @override
-  EngineResult setClickVolume(double volume) {
+  le.EngineResult setClickVolume(double volume) {
     clickWrites++;
-    return refuseClick ? EngineResult.notReady : super.setClickVolume(volume);
+    return refuseClick
+        ? le.EngineResult.notReady
+        : super.setClickVolume(volume);
   }
 }
 
@@ -107,11 +112,16 @@ class _Rig {
         )
         .encode();
     settings = SettingsRepository(store: store);
-    tempo = TempoSettings(repository: looper, settings: settings);
+    tempo = TempoSettings(
+      log: silentLog,
+      repository: looper,
+      settings: settings,
+    );
     unawaited(tempo.load());
     pump();
     midi = _Midi(settings);
     mix = MixSettingsCoordinator(
+      log: silentLog,
       repository: looper,
       persistence: SettingsMixPersistence(settings),
       device: () => 'click rig',
@@ -119,6 +129,7 @@ class _Rig {
     pedal = PedalRepository(link, clock: () => clock.elapsed);
     controller = ControllerRepository(sources: [ConsoleCtrlSource(pedal)]);
     performance = PerformanceRepository(
+      bootId: () => '',
       storageIo: NativeStorageIo.new,
       guards: GuardRegistry(),
       engine: engine,
@@ -126,6 +137,8 @@ class _Rig {
     );
     final ownedFade = testFadeSettings();
     cubit = ControlCubit(
+      sessions: SessionControls(),
+      log: silentLog,
       looper: looper,
       pedal: pedal,
       settings: settings,
@@ -148,6 +161,7 @@ class _Rig {
         recordTiming: FakeRecordTimingControl(),
         fade: ownedFade,
       ),
+      tunerSettings: TunerSettings(settings: settings),
     );
     link.hello();
     unawaited(cubit.load());

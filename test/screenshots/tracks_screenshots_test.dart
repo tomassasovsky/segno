@@ -10,7 +10,6 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
@@ -34,20 +33,15 @@ import 'package:segno/notices/notices.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/theme/theme.dart';
+import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno/tuner/cubit/tuner_cubit.dart';
 import 'package:segno/tuner/pitch.dart';
-import 'package:segno_engine/segno_engine.dart'
-    show
-        EngineResult,
-        FadeImage,
-        LooperMode,
-        NativeStorageIo,
-        TempoSource,
-        TrackState;
+import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/test_log.dart';
 
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
     implements LooperBloc;
@@ -76,6 +70,7 @@ class _ScenePerformance extends PerformanceRepository {
         engine: FakeAudioEngine(),
         exportsRoot: () async => '.',
         storageIo: NativeStorageIo.new,
+        bootId: () => '',
       );
 
   final status = StreamController<PerformanceCaptureStatus>.broadcast();
@@ -115,6 +110,10 @@ void main() {
   late TracksCubit tracks;
   late ControlCubit control;
   late LooperRepository repository;
+
+  /// Announces a whole new rig to the cubits that read it, as a session load
+  /// does.
+  late StreamController<void> rigReplaced;
   late SettingsRepository settings;
   late SessionCubit session;
   late SessionRepository sessionRepository;
@@ -178,9 +177,17 @@ void main() {
     when(() => repository.mixGeneration).thenReturn(0);
     when(() => repository.looperState)
         .thenAnswer((_) => const Stream<LooperState>.empty());
+    when(() => repository.allLaneChains()).thenReturn(const {});
+    when(() => repository.allTrackChains()).thenReturn(const {});
+    when(() => repository.allTracksEffects).thenReturn(const []);
+    when(() => repository.outputEffects(any())).thenReturn(const []);
+    when(() => repository.mixSettingsSnapshot)
+        .thenReturn(MixSettingsSnapshot());
+    when(() => repository.masterGain).thenReturn(1);
     when(() => repository.mixSettingsFailures)
         .thenAnswer((_) => const Stream.empty());
     fade = FadeSettings(
+      log: silentLog,
       repository: repository,
       settings: settings,
       blocked: () => false,
@@ -196,6 +203,15 @@ void main() {
     when(() => repository.monitorEffects(any())).thenReturn(const []);
     when(() => repository.looperState)
         .thenAnswer((_) => const Stream<LooperState>.empty());
+    rigReplaced = StreamController<void>.broadcast(sync: true);
+    when(() => repository.rigReplaced).thenAnswer((_) => rigReplaced.stream);
+    when(() => repository.allLaneChains()).thenReturn(const {});
+    when(() => repository.allTrackChains()).thenReturn(const {});
+    when(() => repository.allTracksEffects).thenReturn(const []);
+    when(() => repository.outputEffects(any())).thenReturn(const []);
+    when(() => repository.mixSettingsSnapshot)
+        .thenReturn(MixSettingsSnapshot());
+    when(() => repository.masterGain).thenReturn(1);
     when(() => repository.mixSettingsFailures)
         .thenAnswer((_) => const Stream.empty());
     final pedalRepo = PedalRepository(NoopPedalLink());
@@ -206,6 +222,8 @@ void main() {
     mixSettings = testMixSettings(repository, settings: settings);
     addTearDown(() => unawaited(mixSettings.close()));
     control = ControlCubit(
+      sessions: SessionControls(),
+      log: silentLog,
       fxPersistence: fxPersistence,
       looper: repository,
       mixSettings: mixSettings,
@@ -224,6 +242,7 @@ void main() {
         recordTiming: FakeRecordTimingControl(),
         fade: fade,
       ),
+      tunerSettings: TunerSettings(settings: settings),
     );
     addTearDown(control.close);
     session = _MockSessionCubit();
@@ -255,10 +274,12 @@ void main() {
   void levels(MeterLevels levels) =>
       when(() => repository.meters).thenReturn(levels);
 
+  /// Makes [state] and the chains stubbed so far the engine's truth.
   void seed(LooperState state) {
     when(() => bloc.state).thenReturn(state);
     when(() => repository.state).thenReturn(state);
     whenListen(bloc, const Stream<LooperState>.empty(), initialState: state);
+    rigReplaced.add(null);
   }
 
   Future<void> pump(WidgetTester tester, {Locale? locale}) async {
@@ -321,6 +342,9 @@ void main() {
               BlocProvider<LooperBloc>.value(value: bloc),
               BlocProvider<TracksCubit>.value(value: tracks),
               BlocProvider<ControlCubit>.value(value: control),
+              BlocProvider<FadeDurationsCubit>(
+                create: (_) => FadeDurationsCubit(settings: fade),
+              ),
               BlocProvider<SessionCubit>.value(value: session),
               BlocProvider<PerformanceRecorderCubit>.value(
                 value: performanceRecorder,
@@ -1837,7 +1861,7 @@ void main() {
         feedback: events.stream,
         notices: notices,
         trackNames: () => tracks.state.names,
-        looper: repository,
+        rig: () => control.state.rig,
       );
       addTearDown(() async {
         await presenter.close();
@@ -1905,7 +1929,7 @@ void main() {
           id: 'undo',
           title: (l10n) => l10n.undoClearAllToast,
           action: NoticeAction(
-            icon: LucideIcons.undo2,
+            icon: NoticeIcon.undo,
             label: (l10n) => l10n.undoClearAllAction,
             onPressed: () {},
           ),

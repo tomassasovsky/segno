@@ -1,15 +1,17 @@
+import 'package:backing_repository/backing_repository.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:segno/app/application/owned_value_port.dart';
 import 'package:segno/backing/model/backing_mix.dart';
 import 'package:segno/control/binding/binding_labels.dart';
+import 'package:segno/control/binding/control_availability.dart';
+import 'package:segno/control/binding/control_rig_reader.dart';
 import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/control/binding/expression_catalogue.dart';
 import 'package:segno/control/binding/mix_value_scale.dart';
 import 'package:segno/control/binding/owned_value_control.dart';
 import 'package:segno/control/view/control_value_readout.dart';
 import 'package:segno/l10n/l10n.dart';
-import 'package:segno_engine/segno_engine.dart' show BackingEnd;
 
 import '../../helpers/backing_fixture.dart';
 import '../../helpers/helpers.dart';
@@ -152,7 +154,12 @@ void main() {
         l10n.routingPanLeftAmount(100),
       );
       expect(
-        valueTargetLabel(l10n, const [], f.looper, const ClickPanTarget()),
+        valueTargetLabel(
+          l10n,
+          const [],
+          readControlRig(f.looper),
+          const ClickPanTarget(),
+        ),
         l10n.mixerClickPan,
       );
     });
@@ -164,8 +171,7 @@ void main() {
         for (final d in expressionDestinations(
           l10n,
           const [],
-          f.looper,
-          owned: owned,
+          ControlAvailability(rig: readControlRig(f.looper), owned: owned),
         ))
           if (d.id == id)
             for (final g in d.groups)

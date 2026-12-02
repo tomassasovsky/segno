@@ -3,13 +3,10 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show
-        EngineResult,
-        EngineSnapshot,
-        LengthEdit,
-        ReopenOutcome,
-        latencyLoopbackInput;
-import 'package:segno_engine/segno_engine.dart' as le show AudioDevice;
+    show EngineSnapshot, latencyLoopbackInput;
+import 'package:segno_engine/segno_engine.dart'
+    as le
+    show AudioDevice, EngineResult, ReopenOutcome;
 
 import 'helpers/fake_audio_engine.dart';
 
@@ -227,8 +224,8 @@ void main() {
       final repo = build()..setMasterGain(0.8);
       expect(repo.startEngine(player, warmUp: true), EngineResult.ok);
       engine.reopenResult = (
-        result: EngineResult.device,
-        outcome: ReopenOutcome.retained,
+        result: le.EngineResult.device,
+        outcome: le.ReopenOutcome.retained,
         droppedTracks: 0,
         openedRate: 0,
       );
@@ -237,8 +234,8 @@ void main() {
         if (count('reopen') > reopens) {
           reopens = count('reopen');
           engine.reopenResult = (
-            result: EngineResult.ok,
-            outcome: ReopenOutcome.retained,
+            result: le.EngineResult.ok,
+            outcome: le.ReopenOutcome.retained,
             droppedTracks: 0,
             openedRate: 0,
           );
@@ -263,8 +260,8 @@ void main() {
     test('a switch that lost loops says so on the status', () {
       final repo = warm();
       engine.reopenResult = (
-        result: EngineResult.ok,
-        outcome: ReopenOutcome.retainedPartial,
+        result: le.EngineResult.ok,
+        outcome: le.ReopenOutcome.retainedPartial,
         droppedTracks: 1 << 2,
         openedRate: 0,
       );
@@ -353,8 +350,8 @@ void main() {
     test("after a refused switch retries the player's config", () async {
       final repo = warm();
       engine.reopenResult = (
-        result: EngineResult.device,
-        outcome: ReopenOutcome.retained,
+        result: le.EngineResult.device,
+        outcome: le.ReopenOutcome.retained,
         droppedTracks: 0,
         openedRate: 0,
       );
@@ -363,8 +360,8 @@ void main() {
         if (count('reopen') > reopens) {
           reopens = count('reopen');
           engine.reopenResult = (
-            result: EngineResult.ok,
-            outcome: ReopenOutcome.retained,
+            result: le.EngineResult.ok,
+            outcome: le.ReopenOutcome.retained,
             droppedTracks: 0,
             openedRate: 0,
           );
@@ -478,8 +475,8 @@ void main() {
     test('follows a refused config, the previous one put back', () {
       final repo = playing();
       engine.reopenResult = (
-        result: EngineResult.device,
-        outcome: ReopenOutcome.retained,
+        result: le.EngineResult.device,
+        outcome: le.ReopenOutcome.retained,
         droppedTracks: 0,
         openedRate: 0,
       );
@@ -488,8 +485,8 @@ void main() {
         if (count('reopen') > reopens) {
           reopens = count('reopen');
           engine.reopenResult = (
-            result: EngineResult.ok,
-            outcome: ReopenOutcome.retained,
+            result: le.EngineResult.ok,
+            outcome: le.ReopenOutcome.retained,
             droppedTracks: 0,
             openedRate: 0,
           );

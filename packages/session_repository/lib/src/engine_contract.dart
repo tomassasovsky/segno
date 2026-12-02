@@ -1,16 +1,15 @@
 import 'package:segno_engine/segno_engine.dart' as engine;
+import 'package:session_repository/src/models/audition_state.dart';
 
-// Not exported. Callers import segno_engine for these values. A typedef
-// cannot be constructed and clashes with the engine declaration.
+// The mappers more than one audio repository shares.
+export 'package:audio_values_engine/audio_values_engine.dart';
 
-/// The engine's answer to starting or stopping a preview.
-typedef EngineResult = engine.EngineResult;
+// Maps the session repository's values to the engine's and back. Not
+// exported.
 
-/// How a preview start finished.
-typedef AuditionStart = engine.AuditionStart;
-
-/// Where a preview is, and whether it is sounding.
-typedef AuditionState = engine.AuditionState;
-
-/// The longest preview, in seconds of source audio.
-const int kAuditionMaxSeconds = engine.kAuditionMaxSeconds;
+/// The session's audition state for an engine one.
+extension AuditionStateFromEngine on engine.AuditionState {
+  /// The session value.
+  AuditionState get toRepo =>
+      AuditionState(frames: frames, position: position, outputs: outputs);
+}

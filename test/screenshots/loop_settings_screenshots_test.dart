@@ -19,22 +19,11 @@ import 'package:segno/looper/model/one_shot.dart';
 import 'package:segno/looper/model/overdub_decay.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
 import 'package:segno/theme/theme.dart';
-import 'package:segno_engine/segno_engine.dart'
-    show
-        ClickMode,
-        EngineResult,
-        GridDivision,
-        LooperMode,
-        LooperModeGate,
-        PitchMode,
-        RecordStartEditKind,
-        RecordTiming,
-        TempoSource,
-        TrackState;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
 import '../helpers/mock_decay_playback_settings.dart';
+import '../helpers/test_log.dart';
 
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
     implements LooperBloc;
@@ -313,11 +302,19 @@ void main() {
       ..values['tempo.length_preset.1'] = 8
       ..values['track_record_timing.1'] = RecordTiming.quarter.index;
     settings = SettingsRepository(store: store);
-    tempoOwner = TempoSettings(repository: repository, settings: settings);
+    tempoOwner = TempoSettings(
+      log: silentLog,
+      repository: repository,
+      settings: settings,
+    );
     final closeTempoOwner = tempoOwner.close;
     addTearDown(() => unawaited(closeTempoOwner()));
     final tempo = TempoCubit(settings: tempoOwner);
-    final options = RecordSettings(repository: repository, settings: settings);
+    final options = RecordSettings(
+      log: silentLog,
+      repository: repository,
+      settings: settings,
+    );
     final playback = MockDecayPlaybackSettings(
       snapshot: DecaySnapshot(defaultPercent: 0, trackOverrides: const {1: 25}),
       oneShot: OneShotSnapshot(
@@ -336,6 +333,7 @@ void main() {
     );
     addTearDown(playback.close);
     final timingOwner = RecordTimingSettings(
+      log: silentLog,
       repository: repository,
       settings: settings,
     );

@@ -1,6 +1,5 @@
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/control/binding/pedal_binding.dart';
-import 'package:segno/l10n/l10n.dart';
 
 /// The legend on [button]'s cap — the one place the app names a footswitch.
 ///
@@ -13,8 +12,8 @@ import 'package:segno/l10n/l10n.dart';
 /// return: a track cap prints the CHANNEL it currently drives on its face, so
 /// the same four caps read `1 2 3 4` in bank A and `5 6 7 8` in bank B. Naming
 /// them `TRACK 1`-`TRACK 4` in both banks names four tracks that already
-/// exist and are not the ones the switch reaches. Use [pedalSwitchLabel] or
-/// [pedalSwitchLegend], which take the bank; the assert is here so the next
+/// exist and are not the ones the switch reaches. Use `pedalSwitchLabel` or
+/// `pedalSwitchLegend`, which take the bank; the assert is here so the next
 /// caller cannot make that mistake quietly.
 String pedalButtonLegend(PedalButton button) {
   assert(
@@ -49,28 +48,6 @@ int? pedalTrackChannel(PedalButton button, int bank) {
   return bank * kTrackSwitches.length + index;
 }
 
-/// What a list row calls [button] in [bank] — `REC / PLAY`, or `Track 5`.
-///
-/// Sentence case for the track switches: a column of list items shouting in
-/// upper case reads as four headings rather than four rows.
-String pedalSwitchLabel(AppLocalizations l10n, PedalButton button, int bank) {
-  final channel = pedalTrackChannel(button, bank);
-  if (channel == null) return pedalButtonLegend(button);
-  return l10n.controlTrackSwitchName(channel + 1);
-}
-
-/// What a caption calls [button] in [bank] — the upper-case form of
-/// [pedalSwitchLabel], since it sits among other upper-case captions.
-///
-/// A second string rather than `toUpperCase()` on the first: a locale where a
-/// caption is not upper-cased has to be able to say so, and casing a
-/// translated string in code takes that away.
-String pedalSwitchLegend(AppLocalizations l10n, PedalButton button, int bank) {
-  final channel = pedalTrackChannel(button, bank);
-  if (channel == null) return pedalButtonLegend(button);
-  return l10n.controlTrackSwitchLegend(channel + 1);
-}
-
 /// The four transport switches, in plate order.
 ///
 /// MODE and Bank are absent by rule, not by oversight: neither can ever hold a
@@ -91,11 +68,3 @@ const List<PedalButton> kTrackSwitches = [
   PedalButton.track3,
   PedalButton.track4,
 ];
-
-/// What the console calls the CTRL [jack]: `CTRL 1`, on the External pedals
-/// page and wherever an assignment names it.
-String externalJackName(AppLocalizations l10n, PedalCtrlJack jack) =>
-    switch (jack) {
-      PedalCtrlJack.ctrl1 => l10n.externalJackCtrl1,
-      PedalCtrlJack.ctrl2 => l10n.externalJackCtrl2,
-    };

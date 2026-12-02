@@ -1,3 +1,4 @@
+import 'package:brightness_client/brightness_client.dart';
 import 'package:brightness_repository/brightness_repository.dart';
 import 'package:test/test.dart';
 

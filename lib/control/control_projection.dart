@@ -23,8 +23,6 @@ import 'package:segno/control/model/foot_peel.dart';
 import 'package:segno/control/model/foot_reverse.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 
-import 'package:segno_engine/segno_engine.dart' show LooperMode, TrackState;
-
 /// Whether the play transport is PARKED: content exists but none of it is
 /// running. State-based and mute-ignored — keyboard-muting every track does
 /// NOT park (mute silences; only Stop freezes playheads).

@@ -3,14 +3,18 @@
 Data client for local key-value storage in Segno. `KeyValueStore` is a small
 asynchronous interface for reading and writing integers, strings, booleans
 and doubles by key, and `SharedPreferencesKeyValueStore` implements it with
-`shared_preferences`. `settings_repository` depends on the interface and
-re-exports both types; the app passes a `SharedPreferencesKeyValueStore` to
-`SettingsRepository` in `lib/app/run_segno.dart`.
+`shared_preferences`. `settings_repository` depends on the interface; the
+composition root (`lib/app/run_segno.dart`) constructs the store through
+`package:settings_repository/system.dart` and passes it to
+`SettingsRepository`. Tests use `FakeKeyValueStore` from
+`package:local_storage_client/testing.dart`.
 
 ## Usage
 
 ```dart
 import 'package:local_storage_client/local_storage_client.dart';
+
+final KeyValueStore store = SharedPreferencesKeyValueStore();
 
 Future<void> rememberBufferSize(KeyValueStore store) async {
   await store.setInt('buffer_frames', 128);
@@ -18,19 +22,18 @@ Future<void> rememberBufferSize(KeyValueStore store) async {
   await store.setBool('metronome_on', value: true);
   await store.remove('buffer_frames');
 }
-
-final KeyValueStore store = SharedPreferencesKeyValueStore();
 ```
 
 ## Notes
 
+- Reads return `null` for a key that has no value. `clear` removes every key.
 - `SharedPreferencesKeyValueStore` uses `SharedPreferencesAsync`, the
   uncached API: every read goes to the platform store. Pass a
   `SharedPreferencesAsync` instance to the constructor to substitute one in
   tests.
-- Reads return `null` for a key that has no value. `clear` removes every key.
-- Repositories should depend on `KeyValueStore`, not on `shared_preferences`,
-  so their tests can use an in-memory fake.
+- Repositories depend on `KeyValueStore`, not on `shared_preferences`.
+- `FakeKeyValueStore` keeps values in a map. Reading a value as a different
+  type throws.
 
 ## Testing
 

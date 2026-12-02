@@ -17,25 +17,23 @@ import 'package:segno/control/control.dart';
 import 'package:segno/control/model/external_feedback.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
-import 'package:segno/pedal/console_ctrl_source.dart';
+import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show
-        EngineResult,
-        NativeStorageIo,
-        PerformanceRenderProgress,
-        TrackSnapshot,
-        TrackState;
+    show NativeStorageIo, PerformanceRenderProgress, TrackSnapshot;
+import 'package:segno_engine/segno_engine.dart' as le;
+import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/test_log.dart';
 
 /// Tracks 1 and 2 are recorded; the rest are empty.
 class _Engine extends FakeAudioEngine {
   /// A result [record] returns instead of recording.
-  EngineResult? recordResult;
+  le.EngineResult? recordResult;
 
   @override
-  EngineResult record({int channel = 0}) =>
+  le.EngineResult record({int channel = 0}) =>
       recordResult ?? super.record(channel: channel);
 
   void publish() => nextSnapshot = nextSnapshot.copyWith(
@@ -43,7 +41,7 @@ class _Engine extends FakeAudioEngine {
       for (var channel = 0; channel < 8; channel++)
         if (channel < 2)
           const TrackSnapshot(
-            state: TrackState.playing,
+            state: le.TrackState.playing,
             volume: 1,
             muted: false,
             lengthFrames: 48000,
@@ -108,18 +106,21 @@ class _Rig {
     midi = _Midi(settings);
     controller = ControllerRepository(sources: [ConsoleCtrlSource(pedal)]);
     performance = PerformanceRepository(
+      bootId: () => '',
       storageIo: NativeStorageIo.new,
       guards: GuardRegistry(),
       engine: engine,
       exportsRoot: () async => Directory.systemTemp.path,
     );
     fade = FadeSettings(
+      log: silentLog,
       repository: looper,
       settings: settings,
       blocked: () => false,
       sessionBlocked: () => false,
     );
     control = ControlCubit(
+      log: silentLog,
       looper: looper,
       pedal: pedal,
       settings: settings,
@@ -141,9 +142,13 @@ class _Rig {
       controller: controller,
       midiDevices: midi,
       takeLocked: () => powerOffUp,
-      startNewLoop: () => newLoops++,
-      saveSession: () => saves++,
       freeSpaceBytes: (_) async => freeBytes,
+      tunerSettings: TunerSettings(settings: settings),
+      sessions: SessionControls()
+        ..commands.listen((command) {
+          if (command is NewSessionCommand) newLoops++;
+          if (command is SaveSessionCommand) saves++;
+        }),
     );
     link.hello();
   }
@@ -551,7 +556,7 @@ void main() {
         await rig.stomp(PedalButton.undo);
         expect(rig.engine.undoCalls, 1);
         expect(rig.refused, isEmpty, reason: 'an accepted action is quiet');
-        rig.engine.nextUndoResult = EngineResult.invalid;
+        rig.engine.nextUndoResult = le.EngineResult.invalid;
         await rig.stomp(PedalButton.undo);
         expect(rig.engine.undoCalls, 2);
         expect(rig.refused, [_undoFirst]);
@@ -697,7 +702,7 @@ void main() {
     test('a performance arm the engine refuses says so once', () async {
       final rig = await enter(performOnStop);
       try {
-        rig.engine.perfArmResult = EngineResult.invalid;
+        rig.engine.perfArmResult = le.EngineResult.invalid;
         await rig.stomp(PedalButton.stop);
         await _untilPerfArmed(rig);
         expect(rig.engine.perfArmCalls, 1);
@@ -776,13 +781,13 @@ void main() {
       try {
         // Track 1 plays reversed: an overdub is refused, and the looper says
         // so itself.
-        rig.engine.recordResult = EngineResult.reversed;
+        rig.engine.recordResult = le.EngineResult.reversed;
         await rig.stomp(PedalButton.undo);
         await _pump(const Duration(milliseconds: 30));
         expect(announced, [0]);
         expect(rig.refused, isEmpty);
         // A refusal the looper does not announce still gets the generic one.
-        rig.engine.recordResult = EngineResult.invalid;
+        rig.engine.recordResult = le.EngineResult.invalid;
         await rig.stomp(PedalButton.undo);
         await _pump(const Duration(milliseconds: 30));
         expect(rig.refused, [recordPlay]);
@@ -808,7 +813,7 @@ void main() {
           await rig.control.load();
           await rig.poll();
           rig
-            ..engine.nextUndoResult = EngineResult.invalid
+            ..engine.nextUndoResult = le.EngineResult.invalid
             ..watchNotices();
           for (final value in [0, 255]) {
             rig.link.emit(
@@ -836,7 +841,7 @@ void main() {
         try {
           await rig.control.load();
           await rig.poll();
-          rig.engine.nextUndoResult = EngineResult.invalid;
+          rig.engine.nextUndoResult = le.EngineResult.invalid;
           final owner = Object();
           rig.control.beginMidiEdit(device: 'test-midi', owner: owner);
           final saved = await rig.control.saveMidiMapping(

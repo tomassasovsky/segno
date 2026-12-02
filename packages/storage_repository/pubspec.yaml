@@ -14,8 +14,6 @@ environment:
 
 dependencies:
   equatable: ^3.0.0
-  flutter:
-    sdk: flutter
   meta: ^1.16.0
   operation_guards:
     path: ../operation_guards

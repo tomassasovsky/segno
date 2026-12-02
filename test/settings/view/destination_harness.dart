@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:bloc_test/bloc_test.dart';
 import 'package:brightness_client/brightness_client.dart';
+import 'package:brightness_repository/brightness_repository.dart';
 import 'package:console_facts_client/console_facts_client.dart';
 import 'package:console_facts_repository/console_facts_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -11,14 +12,17 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
+import 'package:readout_repository/readout_repository.dart';
+import 'package:screen_link_client/screen_link_client.dart';
 import 'package:segno/app/segno_navigator.dart';
+import 'package:segno/appliance/appliance_host.dart';
 import 'package:segno/appliance/cubit/display_brightness_cubit.dart';
 import 'package:segno/appliance/cubit/idle_dim_cubit.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/console_leds/cubit/console_leds_cubit.dart';
 import 'package:segno/l10n/l10n.dart';
-import 'package:segno/looper/bloc/looper_bloc.dart';
 import 'package:segno/looper/cubit/high_contrast_cubit.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/record_options_cubit.dart';
 import 'package:segno/looper/cubit/refresh_rate_cubit.dart';
 import 'package:segno/looper/cubit/tempo_cubit.dart';
@@ -34,6 +38,8 @@ import 'package:segno/update/cubit/update_cubit.dart';
 import 'package:segno/visualizer/visualizer.dart';
 import 'package:settings_repository/settings_repository.dart';
 import 'package:touch_calibration_client/touch_calibration_client.dart';
+import 'package:touch_calibration_repository/touch_calibration_repository.dart';
+import 'package:wifi_client/wifi_client.dart';
 import 'package:wifi_repository/wifi_repository.dart';
 
 import '../../helpers/helpers.dart';
@@ -144,7 +150,7 @@ class DestinationHarness {
   final GuardRegistry guards = GuardRegistry();
 
   /// The Track display link calibration draws its targets through.
-  WaveformWindowService link = NoopWaveformWindowService();
+  MainScreenLink link = NoopMainScreenLink();
 
   /// The waveform window preference the Displays page shows.
   late MockWaveformWindowCubit waveform;
@@ -218,7 +224,11 @@ class DestinationHarness {
     whenListen(contrast, const Stream<bool>.empty(), initialState: false);
     refresh = MockRefreshRateCubit();
     whenListen(refresh, const Stream<int>.empty(), initialState: 60);
-    brightness = DisplayBrightnessCubit(settings: settings);
+    brightness = DisplayBrightnessCubit(
+      settings: settings,
+      brightness: const BrightnessRepository(),
+      outputs: const DisplayOutputsRepository(),
+    );
     idle = IdleDimCubit(settings: settings);
     final tracks = TracksCubit(settings: settings);
     final pedalRepository = PedalRepository(pedalLink ?? NoopPedalLink());
@@ -243,10 +253,18 @@ class DestinationHarness {
       MultiRepositoryProvider(
         providers: [
           RepositoryProvider.value(value: WifiRepository(client: wifi)),
-          RepositoryProvider<DisplayOutputs>.value(value: outputs),
-          RepositoryProvider<TouchCalibrationClient>.value(value: touch),
+          RepositoryProvider.value(
+            value: DisplayOutputsRepository(client: outputs),
+          ),
+          RepositoryProvider.value(
+            value: TouchCalibrationRepository(client: touch),
+          ),
           RepositoryProvider<GuardRegistry>.value(value: guards),
-          RepositoryProvider<WaveformWindowService>.value(value: link),
+          RepositoryProvider.value(value: ReadoutRepository(link: link)),
+          // Not the console: Settings shows no Power.
+          RepositoryProvider.value(
+            value: const ApplianceHost(isConsole: false),
+          ),
         ],
         child: MultiBlocProvider(
           providers: [

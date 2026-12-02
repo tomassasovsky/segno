@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
@@ -24,16 +23,13 @@ class UsbUpdateCubit({
   required final StorageRepository _storage,
   required final UpdateRepository _updates,
   required final bool Function() _takeRunning,
-  required final bool Function() _onlineBusy,
-  required final void Function({required bool working}) _onWorking,
-  required final void Function() _onStaged,
 }) extends Cubit<UsbUpdateState> {
   /// Creates a [UsbUpdateCubit]. [_takeRunning] says whether a take is
-  /// recording, overdubbing, waiting or counting in; [_onlineBusy] whether an
-  /// online update is downloading, or another install is still running;
-  /// [_onWorking] hears when a copy or an install starts and ends, so the
-  /// online flow and restart hold off; and [_onStaged] runs once a package is
-  /// staged, even if this cubit has closed.
+  /// recording, overdubbing, waiting or counting in. [_updates] says whether
+  /// an online update is downloading, or another install is still running,
+  /// and hears when a copy or an install starts and ends, so the online flow
+  /// and restart hold off, and when a package is staged, even if this cubit
+  /// has closed.
   this : super(const UsbUpdateState());
 
   /// Set from the press until the run ends, so a second press cannot start
@@ -73,11 +69,11 @@ class UsbUpdateCubit({
   void choose(UsbUpdatePackage package) {
     if (state.phase != UsbUpdatePhase.list || _running) return;
     _running = true;
-    _onWorking(working: true);
+    _updates.reportUsbInstall(UsbInstallReport.started);
     unawaited(
       _run(package).whenComplete(() {
         _running = false;
-        _onWorking(working: false);
+        _updates.reportUsbInstall(UsbInstallReport.ended);
         // A cancelled run went back to reading: list the drives as they are
         // now.
         if (!isClosed && state.phase == UsbUpdatePhase.reading) {
@@ -114,7 +110,10 @@ class UsbUpdateCubit({
     if (state.phase == UsbUpdatePhase.noDrive) {
       emit(UsbUpdateState(phase: UsbUpdatePhase.reading, driveLabel: label));
     }
-    final packages = await listUsbUpdatePackages(readable);
+    final packages = [
+      for (final file in await _storage.listUpdatePackages(readable))
+        UsbUpdatePackage.fromFile(file),
+    ];
     if (isClosed || _working || state.phase == UsbUpdatePhase.closed) return;
     if (listing != _listing) return;
     if (state.phase == UsbUpdatePhase.failed) return;
@@ -131,7 +130,7 @@ class UsbUpdateCubit({
     if (_takeRunning()) {
       return _fail(UsbUpdateError.busy, busyKind: 'capture');
     }
-    if (_onlineBusy()) {
+    if (_updates.onlineInstallBusy) {
       return _fail(UsbUpdateError.busy, busyKind: 'other');
     }
     final needed = package.sizeBytes + kUsbUpdateSpareBytes;
@@ -168,7 +167,7 @@ class UsbUpdateCubit({
     if (_cancelled) {
       // Copied just as Cancel (or a closed page) came: the helper never sees
       // it, and the copy goes rather than waiting for the next start.
-      _discard(staged);
+      _updates.discardPackage(staged);
       if (!isClosed) _relist();
       return;
     }
@@ -197,7 +196,7 @@ class UsbUpdateCubit({
     }
     // Staged is the app's to know whether this page is still open: Ready to
     // install and the power dialog's staged line read it.
-    _onStaged();
+    _updates.reportUsbInstall(UsbInstallReport.staged);
     if (isClosed) return;
     unawaited(_volumes?.cancel());
     _volumes = null;
@@ -207,14 +206,6 @@ class UsbUpdateCubit({
   /// Back to the list, read again once the run has ended: the drives may
   /// have changed meanwhile.
   void _relist() => emit(state.copyWith(phase: UsbUpdatePhase.reading));
-
-  static void _discard(String path) {
-    try {
-      File(path).deleteSync();
-    } on FileSystemException {
-      // Gone already, or the next start's sweep takes it.
-    }
-  }
 
   void _fail(
     UsbUpdateError error, {

@@ -6,7 +6,9 @@ import 'package:pedal_repository/pedal_repository.dart';
 import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/common/console_surface.dart';
+import 'package:segno/control/binding/control_rig.dart';
 import 'package:segno/control/binding/pedal_button_legend.dart';
+import 'package:segno/control/binding/pedal_switch_names.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
@@ -226,17 +228,17 @@ class _TrackRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final surface = context.surface;
-    final control = context.read<ControlCubit>();
+    final rig = context.read<ControlCubit>().state.rig;
     final trackNames = context.watch<TracksCubit>().state.names;
     final target = binding?.decodeTarget();
-    final resolves = target != null && control.bindingResolves(target);
+    final resolves = target != null && rig.bindingResolves(target);
 
     return ConsoleRow(
       title: pedalSwitchLabel(l10n, button, bank),
       value: switch ((binding, resolves)) {
         (null, _) => l10n.controlUnassigned,
         (_, false) => l10n.controlTargetMissing,
-        _ => control.boundTargetLabel(l10n, trackNames, target!),
+        _ => boundTargetLabel(l10n, trackNames, rig, target!),
       },
       // A binding whose target is gone takes the warning tone. Drawing it in
       // the muted grey of "unassigned" would state a different and wrong fact:
@@ -324,7 +326,7 @@ class _AssignSection extends StatelessWidget {
     // In signal order: each chain, then its racks (#1711), each rack's own
     // effects under it once the list is asked for them.
     final listed = [
-      for (final target in cubit.availableBindingTargets())
+      for (final target in cubit.state.rig.bindingTargets)
         if (showEffects || target is! FxSlotTarget) target,
     ];
 
@@ -408,7 +410,7 @@ class _TargetRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final surface = context.surface;
-    final control = context.read<ControlCubit>();
+    final rig = context.read<ControlCubit>().state.rig;
     final trackNames = context.watch<TracksCubit>().state.names;
     final stage = fxStageLabel(l10n, trackNames, target.address);
     return ConsoleRow(
@@ -417,11 +419,11 @@ class _TargetRow extends StatelessWidget {
         // Named by its own effect rather than by repeating the chain above
         // it, which the row already says at its trailing edge.
         final FxSlotTarget slot =>
-          control.slotName(l10n, slot) ??
+          fxSlotName(l10n, rig, slot) ??
               bindingTargetLabel(l10n, trackNames, slot),
         // A rack is named by its own name, as on the Effects page.
         final FxRackTarget rack =>
-          control.rackName(rack) ?? bindingTargetLabel(l10n, trackNames, rack),
+          fxRackName(rig, rack) ?? bindingTargetLabel(l10n, trackNames, rack),
       },
       titleColor: target is FxSlotTarget ? surface.textSecondary : null,
       state: switch (target) {
@@ -462,17 +464,17 @@ class _SwitchCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final surface = context.surface;
-    final control = context.read<ControlCubit>();
+    final rig = context.read<ControlCubit>().state.rig;
     final trackNames = context.watch<TracksCubit>().state.names;
     final target = binding?.decodeTarget();
-    final resolves = target != null && control.bindingResolves(target);
+    final resolves = target != null && rig.bindingResolves(target);
     // Transport switches only — a track switch is a row, and its name depends
     // on the bank a card has no business knowing about.
     final legend = pedalButtonLegend(button);
     final label = switch ((binding, resolves)) {
       (null, _) => l10n.controlUnassigned,
       (_, false) => l10n.controlTargetMissing,
-      _ => control.boundTargetLabel(l10n, trackNames, target!),
+      _ => boundTargetLabel(l10n, trackNames, rig, target!),
     };
 
     return FocusableTapTarget(

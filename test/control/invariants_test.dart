@@ -4,8 +4,6 @@ import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 
-import 'package:segno_engine/segno_engine.dart' show LooperMode, TrackState;
-
 /// Direct unit tests for the control-surface invariant spec: each rule is
 /// exercised with a satisfied and a violated synthetic context. The sequence
 /// fuzzer (test/fuzz/) checks the same predicates against the real engine;

@@ -10,6 +10,7 @@ import 'package:pedal_repository/pedal_repository.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/application/owned_value_port.dart';
 import 'package:segno/app/application/performance_names.dart';
+import 'package:segno/app/cubit/settings_recovery_cubit.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/app/settings_mix_persistence.dart';
@@ -21,6 +22,7 @@ import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/instruments/application/instrument_settings.dart';
+import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/application/backing_settings.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/application/playback_settings.dart';
@@ -28,7 +30,8 @@ import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/application/settings_owners.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
-import 'package:segno/looper/bloc/looper_bloc.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
+import 'package:segno/looper/cubit/looper_notices_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/session/application/session_settings_coordinator.dart';
 import 'package:segno/session/session.dart';
@@ -38,6 +41,7 @@ import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
+import 'package:update_repository/update_repository.dart';
 
 /// Owns the running rig's transaction actors and their disposal order.
 ///
@@ -56,27 +60,42 @@ class AppRuntime {
     required SessionRepository sessions,
     required StorageRepository storage,
     required BackingRepository backing,
-    required Future<void> Function() powerOff,
-    required Future<void> Function() reboot,
-    required Future<bool> Function() updateInstalling,
-    required Future<void> Function() storageSettled,
+    required UpdateRepository updates,
     required GuardRegistry guards,
     InstrumentRepository? instruments,
   }) : _looper = repository {
     fxPersistence = FxChainPersistence(looper: repository);
     mixPersistence = SettingsMixPersistence(settings);
-    tempo = TempoSettings(repository: repository, settings: settings);
-    playback = PlaybackSettings(repository: repository, settings: settings);
-    record = RecordSettings(repository: repository, settings: settings);
+    tempo = TempoSettings(
+      log: AppLog.sink,
+      repository: repository,
+      settings: settings,
+    );
+    playback = PlaybackSettings(
+      log: AppLog.sink,
+      repository: repository,
+      settings: settings,
+    );
+    record = RecordSettings(
+      log: AppLog.sink,
+      repository: repository,
+      settings: settings,
+    );
     fade = FadeSettings(
+      log: AppLog.sink,
       repository: repository,
       settings: settings,
       blocked: () => takeLocked,
       sessionBlocked: () => fxPersistence.sessionTransitionActive,
     );
-    timing = RecordTimingSettings(repository: repository, settings: settings);
+    timing = RecordTimingSettings(
+      log: AppLog.sink,
+      repository: repository,
+      settings: settings,
+    );
     tuner = TunerSettings(settings: settings);
     backingSettings = BackingSettings(
+      log: AppLog.sink,
       repository: repository,
       settings: settings,
       backing: backing,
@@ -88,6 +107,7 @@ class AppRuntime {
     this.instruments = instruments == null
         ? null
         : InstrumentSettings(
+            log: AppLog.sink,
             looper: repository,
             instruments: instruments,
             settings: settings,
@@ -107,18 +127,26 @@ class AppRuntime {
       sampleRate: () => repository.state.status.sampleRate,
     );
     power = PowerCubit(
+      log: AppLog.sink,
       stopTransport: () {
         for (final track in repository.state.tracks) {
           repository.stopTrack(channel: track.channel);
         }
       },
       flush: prepareShutdown,
-      storageSettled: storageSettled,
+      storage: storage,
       guards: guards,
       pedalGoodbye: pedal.goodbye,
-      powerOff: powerOff,
-      reboot: reboot,
-      updateInstalling: updateInstalling,
+      powerOff: updates.powerOff,
+      reboot: updates.reboot,
+      // RAUC's own state, asked again before the goodbye face (#1498).
+      updateInstalling: updates.installInProgress,
+    );
+    looperNotices = LooperNoticesCubit(repository: repository);
+    settingsRecovery = SettingsRecoveryCubit(
+      log: AppLog.sink,
+      owners: owners,
+      mix: mix,
     );
     looper = LooperBloc(
       repository: repository,
@@ -128,6 +156,7 @@ class AppRuntime {
       takeLocked: () => takeLocked,
     );
     control = ControlCubit(
+      log: AppLog.sink,
       looper: repository,
       settings: settings,
       mixSettings: mix,
@@ -152,13 +181,9 @@ class AppRuntime {
       midiDevices: midiDevices,
       takeLocked: () => takeLocked,
       inputLocked: () => _closing || fxPersistence.sessionTransitionActive,
-      // The session commands a control can be assigned: the methods the
-      // Library and Ctrl/Cmd+S call. `session` is read when a press arrives.
-      startNewLoop: () => unawaited(session.newLoop(announceKept: true)),
-      saveSession: () => unawaited(session.save()),
-      // The Sessions face: the Library's Open, and its re-list.
-      openSession: (id) => unawaited(session.open(id)),
-      refreshSessions: () => unawaited(session.refreshSessions()),
+      // The session commands a control can be assigned, the Sessions face,
+      // and the pedal bindings a session saves and restores.
+      sessions: sessions.controls,
       // A pedal or MIDI arm records the same rig and names as the toolbar's.
       currentChains: currentChains,
       currentNames: currentNames,
@@ -171,6 +196,7 @@ class AppRuntime {
     // boot device (the names key off the open device).
     inputs = InputsCubit(settings: settings, repository: repository);
     session = SessionCubit(
+      log: AppLog.sink,
       repository: sessions,
       looper: repository,
       performance: performance,
@@ -193,10 +219,7 @@ class AppRuntime {
           settings: backingSettings,
         ),
       ),
-      currentPedalBindings: () => control.state.bindings.encode(),
-      onPedalBindings: (encoded) =>
-          control.applySessionBindings(PedalBindingSet.decode(encoded)),
-      releaseHeldBindings: control.releaseAllMomentary,
+      controls: sessions.controls,
       renameTracks: (names) async {
         // Every name is tried, so one failed write does not leave the rest
         // unwritten; the first failure is reported.
@@ -254,6 +277,14 @@ class AppRuntime {
 
   /// Single transport, controller, session and shutdown actors.
   late final LooperBloc looper;
+
+  /// The looper's refusals and warnings, for the shell's notices.
+  late final LooperNoticesCubit looperNotices;
+
+  /// The settings owners' and the mix's failures and recoveries, for the
+  /// shell's notices.
+  late final SettingsRecoveryCubit settingsRecovery;
+
   late final ControlCubit control;
   late final SessionCubit session;
 
@@ -367,6 +398,8 @@ class AppRuntime {
       () => sessionClosed,
       control.close,
       looper.close,
+      looperNotices.close,
+      settingsRecovery.close,
       tracks.close,
       inputs.close,
       storage.close,

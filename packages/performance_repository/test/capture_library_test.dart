@@ -5,7 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:performance_repository/performance_repository.dart';
-import 'package:segno_engine/segno_engine.dart';
+import 'package:segno_engine/segno_engine.dart' hide EngineResult;
 
 import 'helpers/fake_performance_engine.dart';
 import 'helpers/fake_storage_io.dart';
@@ -26,6 +26,7 @@ void main() {
     engine = FakePerformanceEngine();
     guards = GuardRegistry();
     repo = PerformanceRepository(
+      bootId: () => '',
       storageIo: fakeStorageIo,
       guards: guards,
       engine: engine,
