@@ -188,6 +188,8 @@ if [ "$WANT_RACES" = 1 ]; then
     "$OBJ/e0/$(engine_object_name src/core/engine_fx.c)" \
     "$OBJ/e0/$(engine_object_name src/core/engine_fx_lx_delay.c)" \
     "$OBJ/e0/$(engine_object_name src/core/engine_fx_lx_mod.c)" \
+    "$OBJ/e0/$(engine_object_name src/core/engine_fx_lx_reverb.c)" \
+    "$OBJ/e0/$(engine_object_name src/core/engine_fx_lx_spring.c)" \
     "$OBJ/e0/$(engine_object_name src/core/rt_alloc.c)" -lpthread -lm
   # Two threads prepare the process's first octaver at once (#1410). Its own
   # binary, since the tables are built once per process.
@@ -195,6 +197,8 @@ if [ "$WANT_RACES" = 1 ]; then
     "$OBJ/e0/$(engine_object_name src/core/engine_fx.c)" \
     "$OBJ/e0/$(engine_object_name src/core/engine_fx_lx_delay.c)" \
     "$OBJ/e0/$(engine_object_name src/core/engine_fx_lx_mod.c)" \
+    "$OBJ/e0/$(engine_object_name src/core/engine_fx_lx_reverb.c)" \
+    "$OBJ/e0/$(engine_object_name src/core/engine_fx_lx_spring.c)" \
     "$OBJ/e0/$(engine_object_name src/core/rt_alloc.c)" -lpthread -lm
   # Real engine admission, callback publication and retirement with a
   # deterministic plugin host, so the test hooks build without the disabled
@@ -395,6 +399,10 @@ if [ "$(uname -s)" = "Darwin" ] && [ "$WANT_REST" = 1 ]; then
     -c src/core/engine_fx_lx_delay.c -o "$P3/engine_fx_lx_delay.o"
   clang -std=gnu11 -DSEGNO_ENABLE_PLUGINS $CENGINE_INC \
     -c src/core/engine_fx_lx_mod.c -o "$P3/engine_fx_lx_mod.o"
+  clang -std=gnu11 -DSEGNO_ENABLE_PLUGINS $CENGINE_INC \
+    -c src/core/engine_fx_lx_reverb.c -o "$P3/engine_fx_lx_reverb.o"
+  clang -std=gnu11 -DSEGNO_ENABLE_PLUGINS $CENGINE_INC \
+    -c src/core/engine_fx_lx_spring.c -o "$P3/engine_fx_lx_spring.o"
   clang -std=gnu11 -DSEGNO_ENABLE_PLUGINS $CENGINE_INC \
     -c src/core/rt_alloc.c -o "$P3/rt_alloc.o"
   clang -std=gnu11 -DSEGNO_ENABLE_PLUGINS $CENGINE_INC \

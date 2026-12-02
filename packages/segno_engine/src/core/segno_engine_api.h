@@ -740,10 +740,10 @@ typedef enum le_fx_type {
   /* LPF: p0 cutoff (20 to 20000 Hz), p1 resonance. A resonant
    * 12 dB/octave low-pass. */
   LE_FX_LPF = 20,
-  /* SPRING: p0 time (the Looper X's 1 to 10 s: about the decay to -60 dB at
-   * short settings, shorter at long ones), p1 mix. One
-   * recirculating, dispersive spring, band-limited to 200 Hz - 4 kHz; fit to
-   * the Guitar Rack's Spring (#891). Drains its tail on bypass. */
+  /* SPRING: p0 time (the Looper X's 1 to 10 s, in whole seconds), p1 mix.
+   * The Guitar Rack's Spring, matched to the Looper X's captures (SEG-122),
+   * with the rack's Low Cut and Width. Its lines are the slot's
+   * two rings. Drains its tail on bypass. */
   LE_FX_SPRING = 21,
   /* DUB_VERB: p0 decay (the Looper X's 0.45 to 144 s display), p1 volume (a
    * partial crossfade: the dry falls to 0.66 as the wet rises). A bright,
@@ -822,14 +822,13 @@ typedef enum le_fx_type {
    * Rack's ER rooms BOOTH, CLUB, ROOM, SMALL CHAMBER, Med CHAMBER,
    * LARGE CHAMBER, SMALL STUDIO, LARGE STUDIO, SCORING STAGE, PHILHARMONIC,
    * CONCERT HALL, CHURCH; its last three, which the Looper X's screen
-   * cannot reach, are not measured), p3 bright, p4 lo/hi, p5 tail/ER,
-   * p6 density. The Looper X's Reverb, fit to the #891 captures: one
-   * network at each room's size behind its pre-delay, the room's early
-   * taps, and a low-pass the tone sets. The four modes read Bright; the ER
-   * rooms read Lo/Hi (which also moves a low cut, 65 Hz at 100 % down to
-   * an 8 Hz floor), Tail/ER and Density. Mix is equal-power, over a half
-   * turn on the modes and a quarter on the ER rooms (their dry is 0.707 at
-   * 100 %). Drains its tail on bypass. */
+   * cannot reach, are left out), p3 bright, p4 lo/hi, p5 tail/ER,
+   * p6 density. The Looper X's Reverb, matched to its captures (SEG-122),
+   * with each rack's knob mapping: the four modes load the racks' Rev Mode
+   * table and read Bright (the High Cut); the ER rooms read Lo/Hi (the low
+   * and high cuts and the decay corners), Tail/ER and Density, their Mix
+   * over half the reverb's (its dry is 0.706 at 100 %). Its lines are the
+   * slot's two rings. Drains its tail on bypass. */
   LE_FX_ROOM_VERB = 31,
   /* SMART_TUNE: p0 speed (1 to 1000 ms), p1 scale root (a choice of 12, C
    * to B), p2 scale type (a choice of 14: Major, Minor, Harm Min, Melo Min,

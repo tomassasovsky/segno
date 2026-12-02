@@ -58,7 +58,7 @@ esac
 # fuse a sinf and a cosf into Apple's sincos in one library and not the
 # other (the pitch kinds' rebuild under ASan, #1764).
 STD="-std=gnu11 -DNDEBUG -fPIC -fmath-errno"
-ISLAND="core/engine_fx.c core/engine_fx_lx_delay.c core/engine_fx_lx_mod.c core/rt_alloc.c core/plugin_disabled.c"
+ISLAND="core/engine_fx.c core/engine_fx_lx_delay.c core/engine_fx_lx_mod.c core/engine_fx_lx_reverb.c core/engine_fx_lx_spring.c core/rt_alloc.c core/plugin_disabled.c"
 
 # Both libraries render with the console's tanhf and powf
 # (fx_console_libm.h), so the reference is what the console renders on any

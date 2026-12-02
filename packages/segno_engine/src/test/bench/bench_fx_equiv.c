@@ -140,6 +140,10 @@ static const eqv_kind k_kinds[] = {
 static const char* const k_reordered[] = {
     /* the cabinet's 64 direct taps summed in four vector sums */
     "ampcab",
+    /* SEG-122: the Room reverb no longer runs the Dub-Verb's network
+     * (le_vb_network), and GCC on arm64 fuses that code's multiply-adds
+     * differently with one caller left (-138.5 dBFS, Big Clouds 1) */
+    "dubverb",
     NULL,
 };
 
@@ -156,6 +160,10 @@ static const char* const k_moved[] = {
     "modedelay",
     /* SEG-124: the Mod's modes match the Looper X. */
     "mod",
+    /* SEG-122: the Room reverb and the Spring matched to the Looper X's
+     * captures. */
+    "roomverb",
+    "spring",
     NULL,
 };
 
