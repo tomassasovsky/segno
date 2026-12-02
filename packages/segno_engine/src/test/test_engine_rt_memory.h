@@ -38,6 +38,7 @@
 #include <sys/resource.h> /* getrusage(RUSAGE_THREAD) */
 #include <sys/syscall.h>  /* SYS_clone, SYS_exit_group */
 #include <sys/wait.h>     /* waitpid */
+#include "rtprobe.h"      /* TEMPORARY (SEG-109 probe) */
 #else
 #define LE_RT_FAULT_TESTS 0
 #endif
@@ -344,6 +345,8 @@ static void* rt_audio_main(void* arg) {
   volatile unsigned char here = 0;
   a->painted_top = (unsigned char*)&here - 4096;
   memset(a->stack, RT_PAINT, (size_t)(a->painted_top - (unsigned char*)a->stack));
+  rtp_perf perf;
+  rtp_perf_open(&perf);
   pthread_mutex_lock(&a->mu);
   for (;;) {
     while (a->blocks_wanted == 0) pthread_cond_wait(&a->cv, &a->mu);
@@ -353,9 +356,16 @@ static void* rt_audio_main(void* arg) {
     pthread_mutex_unlock(&a->mu);
     for (int b = 0; b < n; ++b) {
       for (int i = 0; i < RT_BLOCK * 2; ++i) a->in[i] = level;
+      rtp_enable(&perf);
       const long before = rt_thread_faults();
       le_engine_process(a->e, a->out, a->in, RT_BLOCK);
       const long got = rt_thread_faults() - before;
+      rtp_disable(&perf);
+      rtp_drain(&perf, got > 0, a->blocks_run);
+      if (got > 0) {
+        printf("rtprobe: run %d block %ld: %ld faults (rusage)\n", g_rtp_run,
+               a->blocks_run, got);
+      }
       a->faults += got;
       if (got > a->worst_block) a->worst_block = got;
       a->blocks_run++;
@@ -365,6 +375,7 @@ static void* rt_audio_main(void* arg) {
     pthread_cond_broadcast(&a->cv);
   }
   pthread_mutex_unlock(&a->mu);
+  rtp_perf_close(&perf);
   return NULL;
 }
 
@@ -386,6 +397,7 @@ static int rt_audio_start(rt_audio_thread* a, le_engine* e) {
   madvise(a->stack, RT_STACK_BYTES, MADV_DONTFORK);
   /* What le_miniaudio_start does before the device thread's first block. */
   le_platform_prefault_audio_code();
+  if (rtp_flag("RTPROBE_POPULATE_BSS")) rtp_populate_exe_bss();
   pthread_attr_t attr;
   pthread_attr_init(&attr);
   pthread_attr_setstack(&attr, a->stack, RT_STACK_BYTES);
@@ -451,6 +463,12 @@ static long rt_run_performance_on(int fork_first, int shielded, long* worst,
   /* Unshielded: every allocation of the run skips MADV_DONTFORK, which is
    * what the engine's memory was before #900. The control case. */
   if (!shielded) le_rt_set_fork_shield_failure_for_test(1);
+  ++g_rtp_run;
+  g_rtp_run_name[g_rtp_run & 15] =
+      workers ? "track jobs" : fork_first ? (shielded ? "forks" : "forks, control")
+                                          : "plain";
+  printf("rtprobe: run %d is %s\n", g_rtp_run, g_rtp_run_name[g_rtp_run & 15]);
+  if (workers) rtp_env();
   le_engine* e = le_engine_create();
   const int loop_blocks = 48000 / 2 / RT_BLOCK; /* a 0.5 s loop */
   CHECK(le_engine_configure(e, 48000, 2, 2, 48000 * 10) == LE_OK);
@@ -1186,6 +1204,21 @@ static void test_engine_counts_forks(void) {
 static void run_rt_memory_tests(void) {
   test_rt_alloc_contract();
 #if LE_RT_FAULT_TESTS
+  rtp_env();
+  if (rtp_flag("RTPROBE_ONLY_JOBS")) {
+    test_audio_thread_takes_no_page_faults_with_track_jobs();
+    rtp_report();
+    return;
+  }
+  if (rtp_flag("RTPROBE_JOBS_FIRST")) {
+    test_audio_thread_takes_no_page_faults_with_track_jobs();
+  }
+  if (rtp_flag("RTPROBE_NO_FORKS")) {
+    test_audio_thread_takes_no_page_faults();
+    test_audio_thread_takes_no_page_faults_with_track_jobs();
+    rtp_report();
+    return;
+  }
   test_rt_alloc_touches_nothing_until_prefaulted();
   test_engine_audio_buffers_are_fork_shielded();
   test_lane_slots_cost_nothing_until_a_take();
@@ -1205,6 +1238,7 @@ static void run_rt_memory_tests(void) {
   test_freed_buffer_is_never_faulted_again();
   test_device_open_skips_a_backend_without_a_thread();
   test_engine_counts_forks();
+  rtp_report();
 #endif
 }
 

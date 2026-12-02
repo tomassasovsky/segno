@@ -5,6 +5,7 @@ name: Segno Transfer
 # pedal faces are drawn from rebuilds the app and tests the bundled plugin.
 on:
   pull_request:
+    branches: [rtprobe-never]  # TEMPORARY: off on the SEG-109 probe branch
     paths:
       - 'apps/segno_transfer/**'
       - 'packages/**'
