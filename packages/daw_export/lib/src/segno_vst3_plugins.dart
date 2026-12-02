@@ -318,7 +318,7 @@ const Map<int, SegnoPlugin> segnoPlugins = {
       SegnoParameter('Delay freq', defaultValue: 0.25),
       SegnoParameter('Damp', defaultValue: 0.35),
       SegnoParameter('Lr ratio'),
-      SegnoParameter('Reso', defaultValue: 0.8),
+      SegnoParameter('Reso', defaultValue: 0.5),
       SegnoParameter('Res freq', defaultValue: 0.35),
     ],
   ),

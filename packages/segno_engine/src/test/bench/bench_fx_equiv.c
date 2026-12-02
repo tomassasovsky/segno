@@ -150,6 +150,8 @@ static const char* const k_moved[] = {
     /* SEG-98: PSOLA's grain/dry crossfade ramps, so a note from silence
      * does not click. */
     "smarttune",
+    /* SEG-121: the delay that matches the Looper X's. */
+    "modedelay",
     /* SEG-120: the Overdrive and the amp match the Looper X's. */
     "overdrive",
     "ampcab",

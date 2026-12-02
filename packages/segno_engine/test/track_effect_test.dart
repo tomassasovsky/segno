@@ -540,7 +540,7 @@ void main() {
           0.25,
           0.35,
           0.0,
-          0.8,
+          0.5,
           0.35,
         ],
         // Ed's Rack's Dual Octaver: down, Octave 1 at 100 %, all wet.

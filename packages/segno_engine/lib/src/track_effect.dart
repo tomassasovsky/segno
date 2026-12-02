@@ -1254,7 +1254,7 @@ enum TrackEffectType {
     // ABC_, A_C_, A_CC, A___C___, ABcccc, AAccdd, AB__dd, AA__dd, ABC<, AB_<,
     // AA_<, A_B_C<, AB<<, <<<<), the step (1/4,
     // 1/4T, 1/8, 1/8T, 1/16, 1/16T, 1/32, 1/32T, 1/64), the mix.
-    // The Looper X's delay (#891): the time a note value (1/32, 1/16T,
+    // The Looper X's delay (SEG-121): the time a note value (1/32, 1/16T,
     // 1/32D, 1/16, 1/8T, 1/16D, 1/8, 1/4T, 1/8D, 1/4, 2/4T, 1/4D, 2/4, 5/8,
     // 3/4, 7/8, 4/4, 5/4, 6/4, 8/4), feedback, mix, and the mode (DIGI,
     // DIGI L/R, DIGI GRV, DAMPED, DAMPED L/R, DAMPED GRV, RESO LO, RES LO
@@ -1292,7 +1292,7 @@ enum TrackEffectType {
         atMax: 1,
         defaultValue: 0,
       ),
-      // The Drum Rack's Del Freq, its bell's centre.
+      // The Drum Rack's Del Freq, its peak's centre.
       FxParamInfo(
         key: 'delay_freq',
         unit: FxParamUnit.hz,
@@ -1301,7 +1301,8 @@ enum TrackEffectType {
         curve: FxParamCurve.exponential,
         defaultValue: 0.25,
       ),
-      // The Dub Rack's Del Damp, L/R Ratio, Reso and Res-Freq.
+      // The Dub Rack's Del Damp, L/R Ratio, Reso and Res-Freq, at the
+      // Looper X's defaults.
       FxParamInfo(
         key: 'damp',
         unit: FxParamUnit.percent,
@@ -1321,7 +1322,7 @@ enum TrackEffectType {
         unit: FxParamUnit.percent,
         atMin: 0,
         atMax: 100,
-        defaultValue: 0.8,
+        defaultValue: 0.5,
       ),
       FxParamInfo(
         key: 'res_freq',
