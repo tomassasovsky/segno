@@ -152,6 +152,8 @@ static const char* const k_moved[] = {
     /* SEG-98: PSOLA's grain/dry crossfade ramps, so a note from silence
      * does not click. */
     "smarttune",
+    /* SEG-124: the Mod is the Looper X firmware's classes, ported. */
+    "mod",
     NULL,
 };
 

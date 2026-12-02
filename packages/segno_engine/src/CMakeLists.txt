@@ -18,6 +18,7 @@ add_library(segno_engine SHARED
   core/engine.c              # residual control-thread core + shared helpers
   core/engine_digest.c       # SHA-256, file digests, directory fsync (engine-free)
   core/engine_fx.c           # the effects DSP (the FX chain kernels)
+  core/engine_fx_lx_mod.c    # the Looper X Mod pedal's classes, ported (SEG-124)
   core/rt_alloc.c            # the audio-thread allocator (rt_alloc.h)
   core/engine_session.c      # session export / import / commit
   core/engine_devices.c      # device discovery, loopback, id resolution, backend

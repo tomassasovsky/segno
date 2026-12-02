@@ -31,15 +31,16 @@ add_compile_definitions(
   "$<$<NOT:$<CONFIG:Debug>>:RELEASE=1>")
 
 # --- the effects island ------------------------------------------------------
-# engine_fx.c and what it links against, as bench_fx_equiv.sh builds it. It
-# renders with the console's tanhf and powf (fx_console_libm.h), so on this
-# Mac a plugin computes what the console's engine computes; macOS's own
-# differ by an ulp here and there, which the drives' filters turn into a
-# residual near -90 dBFS. -fmath-errno keeps Clang from fusing a sinf and a
-# cosf into Apple's sincos, as on Linux.
+# engine_fx.c, its ports and what they link against, as bench_fx_equiv.sh
+# builds them. It renders with the console's tanhf and powf
+# (fx_console_libm.h), so on this Mac a plugin computes what the console's
+# engine computes; macOS's own differ by an ulp here and there, which the
+# drives' filters turn into a residual near -90 dBFS. -fmath-errno keeps
+# Clang from fusing a sinf and a cosf into Apple's sincos, as on Linux.
 add_library(segno_fx_island STATIC
   fx_slot.c
   "${ENGINE_SRC}/core/engine_fx.c"
+  "${ENGINE_SRC}/core/engine_fx_lx_mod.c"
   "${ENGINE_SRC}/core/rt_alloc.c"
   "${ENGINE_SRC}/core/plugin_disabled.c")
 set_target_properties(segno_fx_island PROPERTIES
