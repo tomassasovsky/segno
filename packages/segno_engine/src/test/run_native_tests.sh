@@ -180,17 +180,23 @@ echo "== linking =="
 L=()
 lnk() { local exe=$1; shift; L+=("$(printf '%q ' $CC "$@" -o "$OUT/$exe")"); }
 if [ "$WANT_RACES" = 1 ]; then
+  # The firmware ports engine_fx.c calls (engine_fx_lx_*.c), for the links of
+  # the effects island alone.
+  FX_LX_E0=""
+  for src in src/core/engine_fx_lx_*.c; do
+    FX_LX_E0="$FX_LX_E0 $OBJ/e0/$(engine_object_name "$src")"
+  done
   # The telemetry race tests (#739) build from the header-only telemetry alone.
   lnk segno_race_tests.exe $F0 "$OBJ/test_engine_races.o" -lpthread -lm
   # Real installer and DSP, with a minimal fake host.
   lnk segno_plugin_runtime_race_tests.exe $F0 "$OBJ/test_plugin_runtime_races.o" \
     "$OBJ/e0/$(engine_object_name src/core/engine_plugin.c)" \
-    "$OBJ/e0/$(engine_object_name src/core/engine_fx.c)" \
+    "$OBJ/e0/$(engine_object_name src/core/engine_fx.c)" $FX_LX_E0 \
     "$OBJ/e0/$(engine_object_name src/core/rt_alloc.c)" -lpthread -lm
   # Two threads prepare the process's first octaver at once (#1410). Its own
   # binary, since the tables are built once per process.
   lnk segno_fx_tables_race_tests.exe $F0 "$OBJ/test_fx_tables_races.o" \
-    "$OBJ/e0/$(engine_object_name src/core/engine_fx.c)" \
+    "$OBJ/e0/$(engine_object_name src/core/engine_fx.c)" $FX_LX_E0 \
     "$OBJ/e0/$(engine_object_name src/core/rt_alloc.c)" -lpthread -lm
   # Real engine admission, callback publication and retirement with a
   # deterministic plugin host, so the test hooks build without the disabled
@@ -387,6 +393,10 @@ if [ "$(uname -s)" = "Darwin" ] && [ "$WANT_REST" = 1 ]; then
     -c src/test/test_plugin_slot.c -o "$P3/test.o"
   clang -std=gnu11 -DSEGNO_ENABLE_PLUGINS $CENGINE_INC \
     -c src/core/engine_fx.c -o "$P3/engine_fx.o"
+  for src in src/core/engine_fx_lx_*.c; do
+    clang -std=gnu11 -DSEGNO_ENABLE_PLUGINS $CENGINE_INC \
+      -c "$src" -o "$P3/$(basename "$src" .c).o"
+  done
   clang -std=gnu11 -DSEGNO_ENABLE_PLUGINS $CENGINE_INC \
     -c src/core/rt_alloc.c -o "$P3/rt_alloc.o"
   clang -std=gnu11 -DSEGNO_ENABLE_PLUGINS $CENGINE_INC \

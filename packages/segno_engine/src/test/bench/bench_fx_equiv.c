@@ -147,8 +147,10 @@ static const char* const k_reordered[] = {
 static const char* const k_moved[] = {
     /* #1616: the second voice takes the low band's share by owner. */
     "dualoct",
-    /* #1628: the ladder's level fit to the Looper X; #1888: its corner. */
+    /* SEG-123: the Looper X firmware's VintageFilter, Pumper and Slicer. */
     "lpf",
+    "pumper",
+    "slicer",
     /* SEG-98: PSOLA's grain/dry crossfade ramps, so a note from silence
      * does not click. */
     "smarttune",

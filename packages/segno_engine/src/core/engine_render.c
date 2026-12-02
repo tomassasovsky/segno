@@ -151,17 +151,6 @@ static float le_render_tempo(le_engine* e) {
       atomic_load_explicit(&e->a_tempo_bpm_bits, memory_order_acquire));
 }
 
-/* Seeds [fx]'s Pumpers settled at its tempo and clock, as a running chain
- * is (le_fx_pumper_seed_settled). */
-static void le_render_seed_pumpers(le_fx_state* fx, const le_fx_frozen_chain* c,
-                                   int32_t sr) {
-  for (int32_t s = 0; s < c->count && s < LE_FX_MAX; ++s) {
-    if (c->type[s] == LE_FX_PUMPER) {
-      le_fx_pumper_seed_settled(fx, s, c->params[s], sr);
-    }
-  }
-}
-
 static int le_render_engine_ok(le_engine* e) {
   return e != NULL &&
          atomic_load_explicit(&e->a_configured, memory_order_acquire);
@@ -985,7 +974,6 @@ static void le_render_setup_unit(le_render_job* j) {
         return;
       }
       ln->fx->tempo = &j->tempo;
-      le_render_seed_pumpers(ln->fx, &ln->chain, j->sample_rate);
     }
     if (s->track_has) {
       s->tfx = (le_fx_state*)calloc(1, sizeof(le_fx_state));
@@ -997,7 +985,6 @@ static void le_render_setup_unit(le_render_job* j) {
         return;
       }
       s->tfx->tempo = &j->tempo;
-      le_render_seed_pumpers(s->tfx, &s->track, j->sample_rate);
     }
   }
   if (j->mix_on) {
@@ -1009,7 +996,6 @@ static void le_render_setup_unit(le_render_job* j) {
       return;
     }
     j->mixfx->tempo = &j->tempo;
-    le_render_seed_pumpers(j->mixfx, &j->mix, j->sample_rate);
   }
   const size_t out_frames = j->req.target == LE_RENDER_TARGET_MEMORY
                                 ? (size_t)j->frames
