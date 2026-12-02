@@ -128,7 +128,8 @@ unsigned le_platform_fork_count(void);
 /* Called on the control thread before each device start (Linux; no-op
  * elsewhere), through le_platform_after_device_open. Maps in, and locks on
  * fault (mlock2 MLOCK_ONFAULT), the code and data of the objects the callback
- * executes: the engine itself, libc, libm and libasound. The first execution
+ * executes: the engine itself, libc, libm and libasound, their .bss included
+ * (an anonymous mapping, found through dl_iterate_phdr). The first execution
  * of a code page the process has not run yet is a page fault even when the
  * page is in the page cache; without this, the first octaver or echo a user
  * enables would cost the callback one. The process as a whole is never locked
