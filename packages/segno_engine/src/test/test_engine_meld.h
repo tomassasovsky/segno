@@ -159,6 +159,12 @@ static void test_meld_envelopes(void) {
   meld_eng(&g_meld, 1, LE_MELD_E_AMP_RELEASE, 0.05f);
   CHECK(le_meld_note_on(&g_meld, 1, 60, 127, 0) == 0);
   le_meld_render(&g_meld, l, r, 24000);
+  /* Trigger plays through without the key, but the held key keeps the
+   * voice; released, it ends at once (its envelopes are idle) */
+  CHECK(le_meld_active(&g_meld) == 1);
+  CHECK(opr_peak(l + 12000, 12000) < 1e-6f);
+  le_meld_note_off(&g_meld, 1);
+  le_meld_render(&g_meld, l, r, 960);
   CHECK(le_meld_active(&g_meld) == 0);
 }
 
@@ -191,13 +197,16 @@ static void test_meld_voices(void) {
   printf("test_meld_voices\n");
   enum { N = 4800 };
   static float l[N], r[N];
-  /* Poly at 2 voices: a third note steals the oldest */
+  /* Poly at 2 voices: a third note steals the oldest and waits for its
+   * 1 ms fade */
   meld_reference(&g_meld);
   meld_set(&g_meld, LE_MELD_POLY_VOICES, 0.0f);
   for (uint32_t o = 1; o <= 3; ++o) CHECK(le_meld_note_on(&g_meld, o, 60 + (int)o, 100, 0) == 0);
-  CHECK(le_meld_active(&g_meld) == 2);
+  CHECK(le_meld_active(&g_meld) == 1);
   CHECK(le_meld_fading(&g_meld) == 1);
   CHECK(g_meld.stolen == 1);
+  le_meld_render(&g_meld, l, r, 100);
+  CHECK(le_meld_active(&g_meld) == 2 && le_meld_fading(&g_meld) == 0);
   /* Mono legato: one voice moves from key to key and back */
   meld_reference(&g_meld);
   meld_set(&g_meld, LE_MELD_MONO_POLY, 0.0f);
@@ -231,21 +240,23 @@ static void test_meld_voices(void) {
   le_meld_set_voice_limit(&g_meld, 3);
   CHECK(le_meld_note_on(&g_meld, 1, 48, 100, 0) == 0);
   CHECK(le_meld_note_on(&g_meld, 2, 60, 100, 0) == 0);
-  CHECK(g_meld.stolen == 1 && le_meld_active(&g_meld) == 3);
+  CHECK(g_meld.stolen == 1 && le_meld_fading(&g_meld) == 3);
+  le_meld_render(&g_meld, l, r, 100);
+  CHECK(le_meld_active(&g_meld) == 3 && le_meld_fading(&g_meld) == 0);
   /* a chord's notes start at their own pitch, without glide */
   meld_reference(&g_meld);
   meld_eng(&g_meld, 0, LE_MELD_E_GLIDE_TIME, 0.2f);
   CHECK(le_meld_note_on(&g_meld, 7, 60, 100, 0) == 0);
   CHECK(le_meld_note_on(&g_meld, 7, 64, 100, 1) == 0);
   for (int32_t i = 0; i < LE_MELD_VOICE_SLOTS; ++i) {
-    if (g_meld.voices[i].state == 1) CHECK(g_meld.voices[i].c[0].e[0].glide_left == 0);
+    if (le_meld_voice_state(&g_meld, i) == 1) CHECK(g_meld.voices[i].c[0].e[0].glide_left == 0);
   }
   /* sustain holds a released note; Cut fades everything */
   meld_reference(&g_meld);
   CHECK(le_meld_sustain(&g_meld, 9, 1) == 0);
   CHECK(le_meld_note_on(&g_meld, 1, 60, 100, 0) == 0);
   le_meld_note_off(&g_meld, 1);
-  CHECK(g_meld.voices[0].state == 3);
+  CHECK(le_meld_voice_state(&g_meld, 0) == 3);
   CHECK(le_meld_held(&g_meld, 1) == 0);
   le_meld_cut(&g_meld);
   le_meld_render(&g_meld, l, r, N);
@@ -375,10 +386,10 @@ static void test_engine_meld_midi(void) {
   ins_send(&cap, 0xB0, 64, 127);
   ins_send(&cap, 0x80, 60, 0);
   drift_run(e, 64, 64, 2, NULL, NULL);
-  CHECK(eng_meld(e, 2)->voices[0].state == 3); /* sustained */
+  CHECK(le_meld_voice_state(eng_meld(e, 2), 0) == 3); /* sustained */
   ins_send(&cap, 0xB0, 64, 0);
   drift_run(e, 64, 64, 2, NULL, NULL);
-  CHECK(eng_meld(e, 2)->voices[0].state == 2 || eng_meld(e, 2)->voices[0].state == 0);
+  CHECK(le_meld_voice_state(eng_meld(e, 2), 0) == 2 || le_meld_voice_state(eng_meld(e, 2), 0) == 0);
   CHECK(le_engine_cut_sound(e) == LE_OK);
   drift_run(e, 4800, 64, 2, NULL, NULL);
   CHECK(le_meld_active(eng_meld(e, 2)) == 0 && le_meld_fading(eng_meld(e, 2)) == 0);
@@ -449,7 +460,7 @@ static void test_meld_fits(void) {
   le_meld_render(&g_meld, l, r, 4800);
   int sounding = 0, note = -1;
   for (int32_t i = 0; i < LE_MELD_VOICE_SLOTS; ++i) {
-    if (g_meld.voices[i].state != 0) sounding++, note = g_meld.voices[i].note;
+    if (le_meld_voice_state(&g_meld, i) != 0) sounding++, note = g_meld.voices[i].note;
   }
   CHECK(sounding == 1 && note == 64);
   CHECK(fabs(opr_component(l + 2400, 2400, opr_note_hz(64)) - 0.3536) < 0.01);
@@ -486,7 +497,8 @@ static void test_meld_measured(void) {
   enum { N = 24000 };
   static float l[N], r[N];
   /* Pulsate at 4 Hz, every chance taken, pulses a fifth of a cycle: the
-   * first quarter's pulse +0.971, the second's -0.462 (pul-c100) */
+   * first quarter's pulse +0.974, the second's -0.462 (pul-c100, which
+   * nulls against Live's render with Live's generator and seed) */
   meld_reference(&g_meld);
   meld_eng(&g_meld, 0, LE_MELD_E_LFO1_TYPE, 5.0f);
   meld_eng(&g_meld, 0, LE_MELD_E_LFO1_MACRO1, 1.0f);
@@ -500,17 +512,17 @@ static void test_meld_measured(void) {
   CHECK(le_meld_note_on(&g_meld, 1, 60, 127, 0) == 0);
   le_meld_voice* v = NULL;
   for (int32_t i = 0; i < LE_MELD_VOICE_SLOTS; ++i) {
-    if (g_meld.voices[i].state != 0) v = &g_meld.voices[i];
+    if (le_meld_voice_state(&g_meld, i) != 0) v = &g_meld.voices[i];
   }
   CHECK(v != NULL);
   const le_meld_engine* en = &v->c[0].e[0];
   le_meld_render(&g_meld, l, r, 1440); /* 30 ms */
-  CHECK(fabsf(en->lfo1.gen - 0.971f) < 1e-3f);
-  CHECK(fabsf(en->lfo2_sh - 0.152f) < 1e-3f); /* S&H's first step (sh-8hz) */
+  CHECK(fabsf(en->lfo1.gen - 0.974f) < 1e-3f);
+  CHECK(fabsf(en->lfo2.held - 0.152f) < 1e-3f); /* S&H's first step (sh-8hz) */
   le_meld_render(&g_meld, l, r, 3000); /* 92.5 ms */
   CHECK(fabsf(en->lfo1.gen + 0.462f) < 1e-3f);
   le_meld_render(&g_meld, l, r, 4800); /* 192.5 ms: S&H's second step */
-  CHECK(fabsf(en->lfo2_sh + 0.600f) < 1e-3f);
+  CHECK(fabsf(en->lfo2.held + 0.600f) < 1e-3f);
   /* Wander as plain random steps (Morph 0.5, Step 1): the first cycle
    * holds -0.998, the second +0.974 (wander-step) */
   meld_reference(&g_meld);
@@ -522,7 +534,7 @@ static void test_meld_measured(void) {
   meld_eng(&g_meld, 0, LE_MELD_E_LFO1_RATE, 4.0f);
   CHECK(le_meld_note_on(&g_meld, 1, 60, 127, 0) == 0);
   for (int32_t i = 0; i < LE_MELD_VOICE_SLOTS; ++i) {
-    if (g_meld.voices[i].state != 0) v = &g_meld.voices[i];
+    if (le_meld_voice_state(&g_meld, i) != 0) v = &g_meld.voices[i];
   }
   en = &v->c[0].e[0];
   le_meld_render(&g_meld, l, r, 6000);
@@ -545,10 +557,10 @@ static void test_meld_measured(void) {
   CHECK(le_meld_note_on(&g_meld, 2, 60, 127, 0) == 0);
   v = NULL;
   for (int32_t i = 0; i < LE_MELD_VOICE_SLOTS; ++i) {
-    if (g_meld.voices[i].state != 0) v = &g_meld.voices[i];
+    if (le_meld_voice_state(&g_meld, i) != 0) v = &g_meld.voices[i];
   }
   CHECK(v != NULL);
-  CHECK(fabs(v->c[0].e[0].lfo2_ph - 0.5) < 1e-3);
+  CHECK(fabs(v->c[0].e[0].lfo2.acc - 0.5) < 1e-3);
   /* Fold FM at Macro 1 squared = 3/7, on 7 semitones alone: a line at G4
    * (1.498 f0), none at 1.26 f0 where the neighbouring 4 semitones would
    * sit */
@@ -574,10 +586,10 @@ static void test_meld_measured(void) {
     le_meld_render(&g_meld, l, r, 4800);
     le_meld_note_off(&g_meld, 1);
     const le_meld_voice* w = &g_meld.voices[0];
-    for (int32_t k = 0; k < N && w->state != 0; k += run == 0 ? 1 : 7) {
+    for (int32_t k = 0; k < N && le_meld_voice_state(&g_meld, 0) != 0; k += run == 0 ? 1 : 7) {
       le_meld_render(&g_meld, l, r, run == 0 ? 1 : 7);
     }
-    CHECK(w->state == 0);
+    CHECK(le_meld_voice_state(&g_meld, 0) == 0);
     ends[run] = w->since;
   }
   CHECK(ends[0] == ends[1]);
@@ -590,11 +602,11 @@ static void test_meld_measured(void) {
   le_meld_render(&g_meld, l, r, 1000);
   le_meld_note_off(&g_meld, 1);
   le_meld_render(&g_meld, l, r, 100);
-  const double ph = g_meld.voices[0].c[0].e[0].osc.s.basic.ph[0];
+  const double ph = g_meld.voices[0].c[0].e[0].osc.s.basic.ph;
   CHECK(ph > 0.01);
   CHECK(le_meld_note_on(&g_meld, 2, 67, 127, 0) == 0);
-  CHECK(g_meld.voices[0].state == 1);
-  CHECK(g_meld.voices[0].c[0].e[0].osc.s.basic.ph[0] == ph);
+  CHECK(le_meld_voice_state(&g_meld, 0) == 1);
+  CHECK(g_meld.voices[0].c[0].e[0].osc.s.basic.ph == ph);
   /* Sub at A6: its f/2 sine rescaled to unit length every 16 samples
    * steps in amplitude, a line at |3 x 880 - 3000| = 360 Hz about 40 dB
    * under the 880 Hz sine (the Sub's model; the sub-m*-n93 renders) */
