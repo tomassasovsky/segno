@@ -11,7 +11,7 @@ environment:
 dependencies:
   backing_repository:
     path: packages/backing_repository
-  bloc: ^9.2.1
+  bloc: ^9.2.2
   brightness_repository:
     path: packages/brightness_repository
   # Already resolved (transitive); declared direct so the volume overlay's
