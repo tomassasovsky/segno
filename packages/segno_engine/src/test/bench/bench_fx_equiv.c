@@ -152,6 +152,10 @@ static const char* const k_moved[] = {
     /* SEG-98: PSOLA's grain/dry crossfade ramps, so a note from silence
      * does not click. */
     "smarttune",
+    /* SEG-122: the Room reverb and the Spring are the Looper X's
+     * StereoReverb and SpringReverb, ported from its firmware. */
+    "roomverb",
+    "spring",
     NULL,
 };
 

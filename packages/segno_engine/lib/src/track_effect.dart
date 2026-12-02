@@ -456,8 +456,8 @@ enum TrackEffectType {
   /// The Looper X's low-pass filter (#887 part 7): resonant, 12 dB/octave.
   lpf(20, 'LPF'),
 
-  /// The Looper X's spring reverb (#887 part 8): one recirculating,
-  /// dispersive spring; fit to the Guitar Rack's Spring.
+  /// The Looper X's spring reverb (#887 part 8): its firmware's
+  /// SpringReverb, ported (SEG-122), as the Guitar Rack runs it.
   spring(21, 'Spring reverb'),
 
   /// The Looper X's Dub-Verb (#1430): a bright, slowly thickening reverb with
@@ -501,9 +501,9 @@ enum TrackEffectType {
   /// chorus, a phaser, a flanger and a square tremolo, one at a time.
   mod(30, 'Modulation'),
 
-  /// The Looper X's Reverb (#1476), fit to the captures: four modes (HALL,
-  /// STADIUM, ROOM, BOX) with Bright, and the Drum Rack's twelve ER rooms
-  /// with Lo/Hi, Tail/ER and Density, on one network at each room's size.
+  /// The Looper X's Reverb (#1476): its firmware's StereoReverb, ported
+  /// (SEG-122), with four modes (HALL, STADIUM, ROOM, BOX) and Bright, and
+  /// the Drum Rack's twelve ER rooms with Lo/Hi, Tail/ER and Density.
   roomVerb(31, 'Room reverb'),
 
   /// The Looper X's Smart Tune (#1480), fit to the captures: a voice
