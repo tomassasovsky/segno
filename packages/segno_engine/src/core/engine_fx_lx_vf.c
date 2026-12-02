@@ -136,6 +136,11 @@ void le_lx_vf_init(le_lx_vf* q, float sr, double bps, const float* knob) {
   q->xf = 0.0f;
 }
 
+void le_lx_vf_lock(le_lx_vf* q, double pos) {
+  const double d = fmod(1.0 + fabs(pos) * (double)q->lfo_rate2, 2.0);
+  q->phase = (float)d - 1.0f;
+}
+
 void le_lx_vf_block(le_lx_vf* q, double pos) {
   float incr = q->lfo_inc;
   /* The LFO's phase pulled toward the beat's. */

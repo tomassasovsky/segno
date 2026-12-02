@@ -53,7 +53,11 @@ void le_lx_slicer_init(le_lx_slicer* s, float sr, double bps, int32_t top,
   s->w = 0;
   s->env = 1.0f;
   s->env_step = 0.0f;
-  s->env_rate = 0.0f;
+  /* The first step fades in over 4 ms from the head before (the input,
+   * read at 0 back), as every later one does. A fade rate of 0 left the
+   * first step silent: the pedal's Slicer, made once at boot, never shows
+   * it, but one that lands on a live slot would drop out for a step. */
+  s->env_rate = 1.0f / (sr * 0.004f);
   s->gain_new = 1.0f;
   s->gain_old = 1.0f;
   le_lx_slicer_set(s, LE_LX_SLICE_PATTERN, pattern);
@@ -131,8 +135,16 @@ int le_lx_slicer_tick(le_lx_slicer* s, float* ring_l, float* ring_r,
     s->rate_old = s->rate_new;
     s->gain_old = s->gain_new;
     s->acc_old = acc0;
+    /* The beat read in float, as the pedal reads it (its captures match
+     * only so); the position stays exact, so past 2048 beats the steps
+     * jitter by the float's 6 to 12 frames and never drift. Below beat 0
+     * the pattern carries on by whole double cycles. */
     float fpos = (float)pos;
     fpos = fpos + (float)bps * (float)i;
+    if (fpos < 0.0f) {
+      fpos = fmodf(fpos, cyc + cyc);
+      if (fpos < 0.0f) fpos = fpos + (cyc + cyc);
+    }
     const float fsteps = (float)steps;
     const float step_frames = cyc_frames / fsteps;
     const float fm1 = fmodf(fpos, cyc);

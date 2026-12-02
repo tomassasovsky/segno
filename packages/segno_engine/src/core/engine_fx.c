@@ -3240,36 +3240,45 @@ static inline double le_fx_beat_now(const le_fx_state* fx, int sr, float* qpf,
  * the FX clock's LE_LX_BLOCK-frame block, the same for every chain that
  * runs at that frame, and the beat at its first frame (one the kind did not
  * run, after a skip, is read back along the tempo). The beat is the song's
- * (le_fx_beat_now). The kinds that count frames to their next beat point
- * (the Pumper's grid, the Slicer's steps) count again from the new beat
- * where the count no longer lands on one: the beat left its line by other
- * than a whole number of their periods (a loop top, a re-anchor), the
- * tempo changed, or the kind missed frames. */
+ * (le_fx_beat_now). Each frame checks the beat against its block's line,
+ * so a jump mid-block (a loop top, a re-anchor) is seen on its frame. The
+ * kinds that count frames to their next beat point (the Pumper's grid, the
+ * Slicer's steps) count again from the new beat where the count no longer
+ * lands on one: the beat left its line by other than a whole number of
+ * their periods, the tempo changed, or the kind missed frames. */
 #define LE_LX_BLOCK 64
 
 /* le_lx_block_enter's verdict: a new block started; the kind skipped a
- * block on the way to it; the beat left its line (by [st->jump]). */
+ * block on the way to it; the beat left its line (by [st->jump]) here. */
 #define LE_LX_NEW_BLOCK 1
 #define LE_LX_SKIPPED 2
 #define LE_LX_JUMPED 4
 
 /* Puts slot state [st] on the block holding [clock] if it is not on it
  * yet, the block's first frame at [beat] less the frames before [clock] at
- * [qpf]. Returns LE_LX_* bits, and [clock]'s index in its block in [*i]. */
+ * [qpf]; within a block, where [beat] has left the block's line, the line
+ * moves to it. Returns LE_LX_* bits, and [clock]'s index in its block in
+ * [*i]. */
 static int le_lx_block_enter(le_fx_lx_beat* st, uint32_t clock, double beat,
                              float qpf, int* i) {
   const uint32_t block = clock / LE_LX_BLOCK;
   *i = (int)(clock % LE_LX_BLOCK);
-  if (st->started && block == st->block) return 0;
   const double first = beat - (double)*i * (double)qpf;
-  int f = LE_LX_NEW_BLOCK;
-  if (st->started && block != st->block + 1u) f |= LE_LX_SKIPPED;
-  st->jump = st->started ? first - st->next : 0.0;
+  int f = 0;
+  if (!st->started || block != st->block) {
+    f |= LE_LX_NEW_BLOCK;
+    if (st->started && block != st->block + 1u) f |= LE_LX_SKIPPED;
+    st->jump = st->started ? first - st->next : 0.0;
+  } else {
+    st->jump = first - st->beat;
+  }
   if (st->started && fabs(st->jump) > 0.5 * (double)qpf) f |= LE_LX_JUMPED;
-  st->started = 1;
-  st->block = block;
-  st->beat = first;
-  st->next = first + (double)LE_LX_BLOCK * (double)qpf;
+  if (f) {
+    st->started = 1;
+    st->block = block;
+    st->beat = first;
+    st->next = first + (double)LE_LX_BLOCK * (double)qpf;
+  }
   return f;
 }
 
@@ -3299,6 +3308,17 @@ static double le_pump_bar(int32_t num, int32_t den) {
   return (double)num * 4.0 / (double)den;
 }
 
+/* The beats [q]'s grid carries on by below beat 0: the bar, or the fewest
+ * whole grid periods that hold it (2/3 of a 3/4 bar is not a whole number
+ * of 1/2s), so the grid before 0 is the grid after it. */
+static double le_pump_wrap(const le_lx_pumper* q, int32_t num, int32_t den) {
+  const double bar = le_pump_bar(num, den);
+  const double period = (double)q->period;
+  if (!(period > 0.0)) return bar;
+  const double k = ceil(bar / period - 1e-9);
+  return (k < 1.0 ? 1.0 : k) * period;
+}
+
 /* Sets [st]'s Pumper to the settings [p] where they moved, the bar at
  * [num]/[den] (or all of them, [all]). */
 static void le_pump_settings(le_fx_rhythm* st, const float* p, int32_t num,
@@ -3308,7 +3328,7 @@ static void le_pump_settings(le_fx_rhythm* st, const float* p, int32_t num,
     st->knob[1] = p[1];
     le_lx_pumper_set(q, LE_LX_PUMP_DEPTH, p[1]);
   }
-  const int32_t sig = num * 64 + den;
+  const int32_t sig = num * 256 + den;
   if (all || p[0] != st->knob[0] || sig != st->sig) {
     st->knob[0] = p[0];
     st->sig = sig;
@@ -3355,18 +3375,14 @@ static void fx_pumper_process(le_fx_state* fx, int slot, int sr, int cap,
   }
   int i;
   const int f = le_lx_block_enter(&st->at, le_fx_now(fx), beat, qpf, &i);
-  const double bar = le_pump_bar(num, den);
+  const double wrap = le_pump_wrap(q, num, den);
   if (moved || le_lx_recount(&st->at, f, (double)q->period, qpf)) {
-    le_lx_pumper_resync(q, st->at.beat, bar, (double)qpf, i);
+    le_lx_pumper_resync(q, st->at.beat, wrap, (double)qpf, i);
   }
-  const float g = le_lx_pumper_gain(q, st->at.beat, bar, (double)qpf, i);
+  const float g = le_lx_pumper_gain(q, st->at.beat, wrap, (double)qpf, i);
   *l *= g;
   *r *= g;
 }
-
-/* The most frames le_fx_pumper_seed_settled runs: two bars of 16/4 at
- * 30 BPM, at 96 kHz. */
-#define LE_PUMP_SEED_MAX (1u << 23)
 
 void le_fx_pumper_seed_settled(le_fx_state* fx, int slot, const float* params,
                                int sr) {
@@ -3379,25 +3395,11 @@ void le_fx_pumper_seed_settled(le_fx_state* fx, int slot, const float* params,
   le_fx_rhythm* st = &fx->rhythm[slot];
   memset(st, 0, sizeof(*st));
   le_pump_setup(st, rate, qpf, params, num, den);
-  le_lx_pumper* q = &st->kind.pump;
-  /* The frames of two of its periods before this one, on the beat's line
-   * back from here: the duck the live slot is in, and the one before. */
-  const double bar = le_pump_bar(num, den);
-  double frames = 2.0 * (double)q->period / (double)qpf + LE_LX_BLOCK;
-  if (frames > (double)LE_PUMP_SEED_MAX) frames = (double)LE_PUMP_SEED_MAX;
-  const uint32_t now = le_fx_now(fx);
-  const uint32_t n = (uint32_t)frames;
-  for (uint32_t k = n; k > 0; --k) {
-    const uint32_t c = now - k;
-    const int i = (int)(c % LE_LX_BLOCK);
-    if (i == 0 || k == n) {
-      st->at.started = 1;
-      st->at.block = c / LE_LX_BLOCK;
-      st->at.beat = beat - (double)(k + (uint32_t)i) * (double)qpf;
-      st->at.next = st->at.beat + (double)LE_LX_BLOCK * (double)qpf;
-    }
-    (void)le_lx_pumper_gain(q, st->at.beat, bar, (double)qpf, i);
-  }
+  /* On the block this frame is in, its line through this frame's beat. */
+  int i;
+  (void)le_lx_block_enter(&st->at, le_fx_now(fx), beat, qpf, &i);
+  le_lx_pumper_seed(&st->kind.pump, beat, le_pump_wrap(&st->kind.pump, num, den),
+                    (double)qpf);
 }
 
 /* ---- Slicer (LE_FX_SLICER) ----
@@ -8197,6 +8199,7 @@ typedef struct le_fx_lpf {
   uint32_t clock;
   float set_qpf;      /* the tempo the filter has */
   int32_t cleared;    /* off, its state set up afresh */
+  int32_t lock;       /* set up afresh: its LFO takes the beat's phase */
   le_fx_glide amount; /* 1 filtering, 0 off (the cutoff at the top) */
 } le_fx_lpf;
 
@@ -8208,6 +8211,7 @@ static void le_lpf_setup(le_fx_lpf* q, int sr, const float* p) {
   le_lx_vf_init(&q->vf, (float)sr, (double)q->qpf, knob);
   q->set_qpf = q->qpf;
   q->at.started = 0;
+  q->lock = 1;
 }
 
 static void fx_lpf_update(void* ks, le_fx_dyn_head* h, const float* p, int sr,
@@ -8260,7 +8264,13 @@ static void fx_lpf_kprocess(void* ks, float* l, float* r) {
   }
   q->cleared = 0;
   int i;
-  if (le_lx_block_enter(&q->at, q->clock, q->beat, q->qpf, &i)) {
+  if (le_lx_block_enter(&q->at, q->clock, q->beat, q->qpf, &i) &
+      LE_LX_NEW_BLOCK) {
+    /* A filter set up afresh (a reset, a new rate, the cutoff back from the
+     * top) starts its LFO where the beat has it, as a running one is, not
+     * at 0 to be pulled there over a quarter second. */
+    if (q->lock) le_lx_vf_lock(&q->vf, q->at.beat);
+    q->lock = 0;
     le_lx_vf_block(&q->vf, q->at.beat);
   }
   float y[2] = {io[0], io[1]};

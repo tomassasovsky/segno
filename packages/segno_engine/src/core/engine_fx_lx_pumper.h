@@ -69,10 +69,17 @@ int le_lx_pumper_rate_index(float v);
 void le_lx_pumper_set_rate(le_lx_pumper* p, float rate);
 
 /* Counts the frames to the next grid point again, from frame [i] of the
- * block at beat [pos] (as le_lx_pumper_gain takes them), without a trigger:
- * the beat left its line, so the count no longer lands on the grid. */
+ * block at beat [pos] (as le_lx_pumper_gain takes them): the beat left its
+ * line, so the count no longer lands on the grid. On a grid point (to a
+ * frame) it looks at the grid on this frame, so the duck there plays. */
 void le_lx_pumper_resync(le_lx_pumper* p, double pos, double len, double bps,
                          int i);
+
+/* Puts a set-up Pumper where one that has run on the beat's line is at
+ * beat [pos], at [bps] beats a frame, in closed form: the duck since the
+ * last grid point (the one before it too, where they overlap), and the
+ * count to the next. */
+void le_lx_pumper_seed(le_lx_pumper* p, double pos, double len, double bps);
 
 /* The tempo moved to [bpm]. */
 void le_lx_pumper_tempo(le_lx_pumper* p, double bpm);

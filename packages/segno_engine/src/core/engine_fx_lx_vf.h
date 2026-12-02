@@ -82,6 +82,10 @@ void le_lx_vf_set(le_lx_vf* q, int k, float v);
 /* The tempo moved: [bps] beats a frame. */
 void le_lx_vf_tempo(le_lx_vf* q, double bps);
 
+/* Puts the LFO's phase where the beat at [pos] has it, the point each block
+ * pulls it toward. */
+void le_lx_vf_lock(le_lx_vf* q, double pos);
+
 /* Starts a block whose first frame is at beat [pos] (quarter notes). */
 void le_lx_vf_block(le_lx_vf* q, double pos);
 
