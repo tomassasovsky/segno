@@ -6717,7 +6717,11 @@ static void fx_overdrive_kprocess(void* ks, float* l, float* r) {
  * LE_LX_AMP_BLOCK frames (the Looper X's racks run 64-frame blocks), and
  * its bias by a glide every frame from its power-on 0.1, so a new instance
  * is the Looper X's amp just after it was made. Both glides stop short in
- * float rounding where the Looper X's do. No latency. */
+ * float rounding where the Looper X's do. Re-enabled, the amp starts again
+ * from that power-on state (the engine resets a kind on the enable edge),
+ * as the Looper X's does: its racks reset an effect once its fade into
+ * bypass ends, and the amp's reset sets the bias back to 0.1. No
+ * latency. */
 #define LE_LX_AMP_BLOCK 64
 
 typedef struct le_fx_amp_cab {
