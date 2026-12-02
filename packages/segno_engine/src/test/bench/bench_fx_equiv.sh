@@ -5,7 +5,7 @@
 # its --ci subset; the full run is by hand.
 #
 # Builds two shared libraries from fx_equiv_shim.c and the effects island
-# (engine_fx.c, rt_alloc.c, plugin_disabled.c): the reference from REF's
+# (engine_fx.c and its kernel files, rt_alloc.c, plugin_disabled.c): the reference from REF's
 # packages/segno_engine/src (git archive), and the working tree's. REF is
 # the commit the optimisations started from, a commit on master so it stays
 # reachable. A PR that changes how a kind sounds on purpose lists the
@@ -58,7 +58,7 @@ esac
 # fuse a sinf and a cosf into Apple's sincos in one library and not the
 # other (the pitch kinds' rebuild under ASan, #1764).
 STD="-std=gnu11 -DNDEBUG -fPIC -fmath-errno"
-ISLAND="core/engine_fx.c core/engine_fx_lx_delay.c core/rt_alloc.c core/plugin_disabled.c"
+ISLAND="core/engine_fx.c core/engine_fx_lx_delay.c core/engine_fx_lx_mod.c core/rt_alloc.c core/plugin_disabled.c"
 
 # Both libraries render with the console's tanhf and powf
 # (fx_console_libm.h), so the reference is what the console renders on any
