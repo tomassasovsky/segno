@@ -66,9 +66,8 @@ class SessionCubit({
   /// into the controls: they have applied a load's bindings before this
   /// cubit says it loaded, and a throw there reaches this cubit, which rolls
   /// back or fails the boot on it. The commands arrive as a synchronous
-  /// stream, each run on its own. With no
-  /// bindings in force set there, a save has no session remap (the global
-  /// set applies, A12).
+  /// stream, each run on its own. With no bindings in force set there, a
+  /// save has no session remap (the global set applies, A12).
   ///
   /// [_renameTracks] writes a loop template's track names (#1513), which are
   /// global settings outside the session; it defaults to a no-op.
