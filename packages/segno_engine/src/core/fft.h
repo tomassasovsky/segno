@@ -49,7 +49,13 @@
 #include <math.h>
 #include <stdint.h>
 
-#include "le_math.h" /* le_sincos */
+/* The sine and the cosine of a twiddle angle a, into s and c. The effects
+ * take the C library's. Operator builds its partial tables from these
+ * twiddles and must have the Mac's values on every platform, so it defines
+ * this as le_sincos (le_math.h) before it includes the header. */
+#ifndef LE_FFT_SINCOS
+#define LE_FFT_SINCOS(a, s, c) ((s) = sin(a), (c) = cos(a))
+#endif
 
 #if defined(__aarch64__) && defined(__clang__)
 #include <arm_neon.h>
@@ -94,11 +100,9 @@ typedef struct le_rfft_plan {
 
 /* Builds [p] for real length [n] (a power of two, 4 .. LE_FFT_MAX_N). A no-op
  * when [p] already holds n. Returns 1 when [p] holds a plan for n, 0 for a bad
- * n. Each twiddle's cosine and sine come from one le_sincos call, so the
- * tables hold the same floats on every platform (Operator's partial tables
- * are built from them). Not real-time safe (double-precision trig), and not
- * synchronised: a plan shared between threads must be built once before any
- * of them reads it (engine_fx.c builds its plan under pthread_once). */
+ * n. Not real-time safe (double-precision trig), and not synchronised: a plan
+ * shared between threads must be built once before any of them reads it
+ * (engine_fx.c builds its plan under pthread_once). */
 static int le_rfft_plan_init(le_rfft_plan* p, int n) {
   if (n < 4 || n > LE_FFT_MAX_N || (n & (n - 1)) != 0) return 0;
   if (p->n == n) return 1;
@@ -108,7 +112,7 @@ static int le_rfft_plan_init(le_rfft_plan* p, int n) {
     for (int k = 0; k < h; ++k) {
       const double a = -pi * (double)k / (double)h;
       double s, c;
-      le_sincos(a, &s, &c);
+      LE_FFT_SINCOS(a, s, c);
       p->st_re[h - 1 + k] = (float)c;
       p->st_im[h - 1 + k] = (float)s;
       p->st_imn[h - 1 + k] = -p->st_im[h - 1 + k];
@@ -117,7 +121,7 @@ static int le_rfft_plan_init(le_rfft_plan* p, int n) {
   for (int k = 0; k <= m; ++k) {
     const double a = -2.0 * pi * (double)k / (double)n;
     double s, c;
-    le_sincos(a, &s, &c);
+    LE_FFT_SINCOS(a, s, c);
     p->sp_re[k] = (float)c;
     p->sp_im[k] = (float)s;
   }

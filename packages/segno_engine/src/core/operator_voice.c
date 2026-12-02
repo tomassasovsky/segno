@@ -15,8 +15,10 @@
 #include <pthread.h>
 #include <string.h>
 
-#include "fft.h"
 #include "le_math.h"
+/* fft.h's twiddles from le_sincos: the Mac's values on every platform */
+#define LE_FFT_SINCOS(a, s, c) le_sincos((a), &(s), &(c))
+#include "fft.h"
 #include "synth_voice.h" /* LE_SYNTH_BEND, LE_SYNTH_MOD, LE_SYNTH_PRESSURE */
 
 #define N_TABLE LE_OPERATOR_TABLE

@@ -171,7 +171,7 @@ static const double kLogfTab[129][2] = {
     {0x1.0101010101010p-1, -0x1.0080559588b35p-8},
     {0x1.0000000000000p-1, 0x0.0p+0},
 };
-/* log2f: reciprocals r_i near 1/(1 + i/64), and -log2 r_i, less 1 from i = 32, rounded to double */
+/* log2f: reciprocals r_i near 1/(1 + i/64) (no rule: kept as data), and -log2 r_i, less 1 from i = 32, rounded to double */
 static const double kLog2fTab[65][2] = {
     {0x1.0000000000000p+0, 0x0.0p+0},
     {0x1.f81f81f8271f1p-1, 0x1.6e79685ac8265p-6},
@@ -239,7 +239,7 @@ static const double kLog2fTab[65][2] = {
     {0x1.0204081026480p-1, -0x1.72c7ba2547e55p-7},
     {0x1.0000000000000p-1, 0x0.0p+0},
 };
-/* log10f: reciprocals r_i near 1/(1 + i/64), and -log10 r_i, less log10 2 from i = 32, rounded to double */
+/* log10f: reciprocals r_i near 1/(1 + i/64) (no rule: kept as data), and -log10 r_i, less log10 2 from i = 32, rounded to double */
 static const double kLog10fTab[65][2] = {
     {0x1.0000000000000p+0, 0x0.0p+0},
     {0x1.f81f81f81a3e5p-1, 0x1.b9476a50f6475p-8},
@@ -874,7 +874,7 @@ static const struct lm_log_ent kLogdTab[129] = {
     {0x1.0101000000000p-1, -0x1.007f500000000p-8, -0x1.65620cd5f950ep-30},
     {0x1.0000000000000p-1, 0x0p+0, 0x0p+0},
 };
-/* r_i, a value near 1/(1 + i/128) (data); -log2 r_i (less 1 from i = 64 on), rounded */
+/* r_i, a value near 1/(1 + i/128) (no rule: kept as data); -log2 r_i (less 1 from i = 64 on), rounded */
 static const struct lm_hilo kLog2dTab[129] = {
     {0x1.0000000000000p+0, 0x0p+0},
     {0x1.fc07f01fbf2f8p-1, 0x1.6fe50b6f6a796p-7},
@@ -1006,7 +1006,7 @@ static const struct lm_hilo kLog2dTab[129] = {
     {0x1.01010100f7d9fp-1, -0x1.720d9bf98115bp-8},
     {0x1.0000000000000p-1, 0x0p+0},
 };
-/* r_i, a value near 1/(1 + i/128) (data); -log10 r_i (less log10 2 from i = 64 on), rounded */
+/* r_i, a value near 1/(1 + i/128) (no rule: kept as data); -log10 r_i (less log10 2 from i = 64 on), rounded */
 static const struct lm_hilo kLog10dTab[129] = {
     {0x1.0000000000000p+0, 0x0p+0},
     {0x1.fc07f01fb38d4p-1, 0x1.bafd4727c9364p-9},
