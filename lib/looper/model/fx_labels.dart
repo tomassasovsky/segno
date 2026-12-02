@@ -105,9 +105,9 @@ extension FxLabels on AppLocalizations {
   /// The name of position [position] of choice parameter [p]: the octaver's
   /// mode or formants, the EQ's layout, the Whammy's range, the Pumper's
   /// rate, the Slicer's pattern or step, the LPF's LFO rate, the Mode
-  /// delay's time or mode, the Dual Octaver's high mode, the Amp's cabinet,
-  /// the Mod's mode, the Room reverb's room, or Smart Tune's scale root or
-  /// type. Any other reads as its 1-based number.
+  /// delay's time or mode, the Dual Octaver's high mode, the Amp's cabinet
+  /// or voicing, the Mod's mode, the Room reverb's room, or Smart Tune's
+  /// scale root or type. Any other reads as its 1-based number.
   String _choiceName(FxParamInfo p, int position) =>
       switch ((p.key, position)) {
         ('mode', 0) => octaverModePhaseVocoder,
@@ -124,6 +124,8 @@ extension FxLabels on AppLocalizations {
         ('delay_time', final i) => _delayTimes[i],
         ('delay_mode', final i) => _delayModes[i],
         ('cabinet', final i) => _cabinets[i],
+        ('voicing', 0) => 'Amp',
+        ('voicing', _) => 'Studio Dist',
         ('mod_mode', final i) => _modModes[i],
         ('room' || 'room_mode', final i) => _rooms[i],
         ('er_room', final i) => _rooms[4 + i],

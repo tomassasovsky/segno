@@ -341,6 +341,7 @@ const Map<int, SegnoPlugin> segnoPlugins = {
       SegnoParameter('Treble', defaultValue: 0.5),
       SegnoParameter('Modern', defaultValue: 0.5),
       SegnoParameter('Cabinet', steps: 11, defaultValue: 0.636364),
+      SegnoParameter('Voicing', steps: 1),
     ],
   ),
   30: SegnoPlugin(

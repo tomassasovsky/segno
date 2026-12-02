@@ -16,9 +16,6 @@
 /* #1718: this unit's chain driver goes to the hot section (engine_hot.h). */
 #define LE_AUDIO_TU 1
 
-#if defined(__aarch64__)
-#include <arm_neon.h> /* vsqrtq_f32 */
-#endif
 #include <math.h>
 #include <pthread.h>
 #include <stddef.h>
@@ -26,6 +23,8 @@
 #include <string.h>
 
 #include "engine_fx.h"
+#include "engine_fx_lx_amp.h" /* the Amp+Cab (SEG-120) */
+#include "engine_fx_lx_od.h"  /* the Overdrive (SEG-120) */
 #include "engine_prof.h" /* LE_PROF_OCT, measuring builds only (#1914) */
 #include "engine_fx_simd.h" /* le_f4, le_u4 (#1755) */
 #include "engine_hot.h"      /* LE_AUDIO_HOT_AT (#1718) */
@@ -2325,8 +2324,6 @@ static int le_fx_ring_readable(const le_fx_state* fx, int slot, int c,
 static void le_mdly_reset(struct le_fx_line* line);
 static void le_mdly_clear(struct le_fx_line* line);
 static int32_t le_mdly_frames(const struct le_fx_line* line);
-/* The Amp+Cab's instance (defined with its kernel). */
-static void le_amp_reset(struct le_fx_amp* a);
 
 void le_fx_entry_reset(le_fx_state* fx, int slot, int32_t type) {
   /* The octaver family's runtime lives in its heap buffers, which the
@@ -2357,9 +2354,6 @@ void le_fx_entry_reset(le_fx_state* fx, int slot, int32_t type) {
   struct le_fx_line* line =
       atomic_load_explicit(&fx->line[slot], memory_order_acquire);
   if (line != NULL) le_mdly_reset(line);
-  struct le_fx_amp* amp =
-      atomic_load_explicit(&fx->amp[slot], memory_order_acquire);
-  if (amp != NULL) le_amp_reset(amp);
   fx->lfo_frame[slot] = 0;
   fx->lfo_rate[slot] = 0.0;
   for (int chan = 0; chan < 2; ++chan) {
@@ -2555,8 +2549,6 @@ void le_fx_free_delay(le_fx_state* fx, int slot) {
   fx->ring_known[slot] = 0;
   le_rt_free(atomic_load_explicit(&fx->line[slot], memory_order_relaxed));
   atomic_store_explicit(&fx->line[slot], NULL, memory_order_relaxed);
-  le_rt_free(atomic_load_explicit(&fx->amp[slot], memory_order_relaxed));
-  atomic_store_explicit(&fx->amp[slot], NULL, memory_order_relaxed);
 }
 
 void le_fx_free_slot(le_fx_state* fx, int slot) {
@@ -4532,8 +4524,9 @@ static const le_fx_param_desc LE_FX_MODE_DELAY_PARAMS[] = {
     {"res_freq", LE_FX_UNIT_HZ, 0, 100.0f, 10000.0f, LE_FX_CURVE_EXPONENTIAL,
      0.35f, 0},
 };
-/* The Amp+Cab's controls. Drive, Bass, Treble and Modern were captured at
- * 0, 25, 50, 75 and 100 % and interpolate between (#1468). */
+/* The Amp+Cab's controls: the Looper X amp's Drive, Bass, Treble, Modern and
+ * cabinet as the Guitar Rack shows them, and the rack whose mapping runs
+ * it (SEG-120). */
 static const le_fx_param_desc LE_FX_AMP_CAB_PARAMS[] = {
     {"drive", LE_FX_UNIT_PERCENT, 0, 0.0f, 100.0f, LE_FX_CURVE_LINEAR, 0.5f, 0},
     {"bass", LE_FX_UNIT_PERCENT, 0, 0.0f, 100.0f, LE_FX_CURVE_LINEAR, 0.5f, 0},
@@ -4545,6 +4538,9 @@ static const le_fx_param_desc LE_FX_AMP_CAB_PARAMS[] = {
      * 4x10", RADIO; 4x12" by default */
     {"cabinet", LE_FX_UNIT_CHOICE, 12, 0.0f, 1.0f, LE_FX_CURVE_LINEAR,
      7.0f / 11.0f, 0},
+    /* AMP (the Guitar and Ed's racks' mapping) or STUDIO (the Studio Rack's
+     * Dist: the drive into the amp's Drive and Soft Clip, Modern unread) */
+    {"voicing", LE_FX_UNIT_CHOICE, 2, 0.0f, 1.0f, LE_FX_CURVE_LINEAR, 0.0f, 0},
 };
 static const le_fx_param_desc LE_FX_ECHO_PARAMS[] = {
     {"time", LE_FX_UNIT_MS, 0, 0.0f, 1000.0f, LE_FX_CURVE_LINEAR, 0.45f, 0},
@@ -6669,12 +6665,6 @@ static void le_os_design(le_os* o, int sr, int stages) {
   for (int s = 0; s < stages; ++s) o->n[s] = le_os_coefs(sr, s, o->c[s]);
 }
 
-/* Empties [o]'s state, keeping its design. */
-static void le_os_clear(le_os* o) {
-  memset(o->up, 0, sizeof(o->up));
-  memset(o->down, 0, sizeof(o->down));
-}
-
 /* The frames the up and down pair delays a signal at low frequencies,
  * rounded: each stage's half-band delays by the mean of its two paths
  * (a section (c + z^-2) / (1 + c z^-2) by 2 (1 - c) / (1 + c) samples of
@@ -7033,70 +7023,8 @@ static void le_hb4_design(le_hb4* h, int sr) {
   }
 }
 
-/* Each lane's square root, correctly rounded as sqrtf is. */
-static inline le_f4 le_f4_sqrt(le_f4 x) {
-#if defined(__aarch64__)
-  return (le_f4)vsqrtq_f32((float32x4_t)x);
-#elif defined(__SSE__)
-  return (le_f4)_mm_sqrt_ps((__m128)x);
-#else
-  return (le_f4){sqrtf(x[0]), sqrtf(x[1]), sqrtf(x[2]), sqrtf(x[3])};
-#endif
-}
-
-/* tanhf on four lanes (#1755), for the Overdrive's curve: the console's own
- * tanhf, glibc 2.41's correctly rounded one (CORE-MATH's tanhf, revision
- * b1ecd83, by Alexei Sibidanov, MIT licence: a rational approximation in
- * double, evaluated as it is), two lanes of double at a time. Being
- * correctly rounded, it gives the one right float for every input, so it
- * is bit-identical to the console's tanhf: checked over every finite float
- * on the console, with denormals flushed as the engine runs (#1755). Only
- * the special cases differ in form: glibc's shortcuts below 2^-12 give what
- * the rational does, and from 9.0109... (0x41102cb3), where tanh rounds to
- * 1, this returns +-1 as glibc does, and a NaN as a NaN. Its error is
- * below half an ulp everywhere, where platforms' own tanhf (macOS, glibc
- * before 2.41) are up to 0.8 and 2.2 ulps off. */
+/* Two floats in a vector, a le_d2 rounded to float. */
 typedef float le_f2 __attribute__((vector_size(8)));
-
-static inline le_d2 le_tanh_rational(le_d2 z) {
-  const le_d2 z2 = z * z, z4 = z2 * z2, z8 = z4 * z4;
-  le_d2 n0 = 0x1p+0 + z2 * 0x1.30877b8b72d33p-3;
-  const le_d2 n2 = 0x1.694aa09ae9e5ep-8 + z2 * 0x1.4101377abb729p-14;
-  le_d2 n4 = 0x1.e0392b1db0018p-22 + z2 * 0x1.2533756e546f7p-30;
-  const le_d2 n6 = 0x1.d62e5abe6ae8ap-41 + z2 * 0x1.b06be534182dep-54;
-  n0 += z4 * n2;
-  n4 += z4 * n6;
-  n0 += z8 * n4;
-  le_d2 d0 = 0x1p+0 + z2 * 0x1.ed99131b0ebeap-2;
-  const le_d2 d2 = 0x1.0d27ed6c95a69p-5 + z2 * 0x1.7cbdaca0e9fccp-11;
-  le_d2 d4 = 0x1.b4e60b892578ep-18 + z2 * 0x1.a6f707c5c71abp-26;
-  const le_d2 d6 = 0x1.35a8b6e2cd94cp-35 + z2 * 0x1.ca8230677aa01p-47;
-  d0 += z4 * d2;
-  d4 += z4 * d6;
-  d0 += z8 * d4;
-  return z * n0 / d0;
-}
-
-static inline le_f4 le_tanh4(le_f4 x) {
-  const le_u4 ux = (le_u4)x;
-  /* past 0x41102cb3 and not NaN (x != x), which goes through as tanhf's */
-  const le_i4 one = (le_i4)((ux << 1) > (0x41102cb3u << 1)) & (x == x);
-  const le_d2 lo = __builtin_convertvector(__builtin_shufflevector(x, x, 0, 1), le_d2);
-  const le_d2 hi = __builtin_convertvector(__builtin_shufflevector(x, x, 2, 3), le_d2);
-  const le_f4 t = __builtin_shufflevector(
-      __builtin_convertvector(le_tanh_rational(lo), le_f2),
-      __builtin_convertvector(le_tanh_rational(hi), le_f2), 0, 1, 2, 3);
-  const le_f4 sign_one = (le_f4)((ux & 0x80000000u) | 0x3f800000u);
-  /* The engine runs with denormals flushed (le_flush_denormals), where the
-   * console's tanhf returns +0 for a subnormal x (it reads as 0) and a zero
-   * of x's sign at +-2^-126 (x - x^2 is under the smallest normal before
-   * rounding, and flushes). */
-  const le_u4 ax = ux & 0x7fffffffu;
-  const le_i4 sub = (le_i4)(ax - 1u < 0x007fffffu);
-  const le_i4 edge = (le_i4)(ax == 0x00800000u);
-  const le_f4 r = le_f4_sel(one, sign_one, t);
-  return le_f4_sel(sub | edge, (le_f4)(ux & 0x80000000u & (le_u4)edge), r);
-}
 
 /* As le_hb_tick on both channels, in place. */
 static inline void le_hb4_tick(le_hb4* h, int ph, float* l, float* r) {
@@ -7113,38 +7041,18 @@ static inline void le_hb4_tick(le_hb4* h, int ph, float* l, float* r) {
  * smallest factor at which every factory setting keeps its aliasing at
  * least 61 dB under its output, a dB inside the effects matrix's 60
  * (#1547: -12 dBFS sines at E4, E5 and E6), so platform rounding cannot
- * push it past the limit. The worst setting's aliasing at 1x, 2x, 4x and 8x, at
+ * push it past the limit. The worst setting's aliasing at 1x, 2x and 4x, at
  * 44.1 / 48 / 96 kHz:
  *
- *   Overdrive   -34.9 -42.3 -50.3 -62.3 / -35.7 -43.0 -51.4 -64.8 /
- *               -42.9 -51.3 -64.7 -88.4
- *   Amp+Cab     -24.9 -40.4 -58.5 -76.5 / -26.8 -41.9 -59.9 -78.6 /
- *               -42.4 -60.2 -72.5
  *   Vinyl       -44.5 -58.2 -70.4 / -45.9 -59.8 -72.0 / -59.9 -72.4
  *   Distortion  -53.8 -77.2 / -55.7 -80.5 / -80.3
  *
- * The Overdrive's clipped part (G / c up to 1090 times the input into a
- * tanh) is close to a square wave, so each doubling lowers its aliasing by
- * only 8 dB. The table predates the clipped part's small-signal refit
- * (#1663), which raised that gain up to 1.6 times at high drive: its worst
- * setting now reads -59.9 dB at 8x and 44.1 kHz (listed as a known failure
- * in the effects matrix; 16x cleared it in a trial, at twice the kind's
- * cost there), -62.7 dB at 8x and 48 kHz, and -62.7 dB at 4x and 96 kHz.
- * Likewise the Amp+Cab's row predates its Drive-by-Modern table (#1664),
- * which drives its clipper up to 9.4 dB harder: its worst setting now reads
- * -63.6, -63.7 and -63.8 dB at 44.1, 48 and 96 kHz.
- * First-order antiderivative anti-aliasing on that tanh (its antiderivative
- * log cosh) reaches -69 dB at 2x and 44.1 kHz, but its exp and log1p in
- * double on every sample cost more than 8x plain: about 280 against 233 ns
- * a frame at 48 kHz on an M4 Pro. The curves stay where they are:
- * oversampling only takes away what folded back. A rate past 96 kHz runs
- * the 96 kHz factor. */
+ * A rate past 96 kHz runs the 96 kHz factor. The Overdrive and the Amp+Cab
+ * do not use it: they match the Looper X, which runs its Overdrive at twice
+ * the rate and its amp at the rate, so they alias as it does (SEG-120). */
 static int le_os_stages(int32_t type, int sr) {
   const int low = sr < 88200; /* 44.1 and 48 kHz */
   switch (type) {
-    case LE_FX_OVERDRIVE:
-    case LE_FX_AMP_CAB:
-      return low ? 3 : 2; /* 8x, 4x */
     case LE_FX_VINYL:
       return low ? 2 : 1; /* 4x, 2x */
     case LE_FX_DISTORTION:
@@ -7154,118 +7062,17 @@ static int le_os_stages(int32_t type, int sr) {
   }
 }
 
-static int le_cab_pre(int sr);
-
 /* The latency of a kind that oversamples, for the effect table: the
- * oversampler's; at 96 kHz the half-band its curve's output passes on the
- * way to the 48 kHz sections (le_hb; the Vinyl has none, the Amp+Cab two,
- * one after each curve); and the frames
- * the Amp+Cab's resampled cabinet starts late (le_cab_pre). */
+ * oversampler's, and at 96 kHz the half-band its curve's output passes on
+ * the way to the 48 kHz sections (le_hb; the Vinyl has none). */
 static int fx_os_latency_vt(const le_fx_state* fx, int slot, int32_t type,
                             int sr) {
   (void)fx;
   (void)slot;
   int lat = le_os_latency(sr, le_os_stages(type, sr));
   if (type != LE_FX_VINYL) lat += le_hb_latency(sr);
-  if (type == LE_FX_AMP_CAB) lat += le_hb_latency(sr); /* its first curve's */
-  if (type == LE_FX_AMP_CAB) lat += le_cab_pre(sr);
   return lat;
 }
-
-/* ---- Overdrive (LE_FX_OVERDRIVE, #887 part 7) ----
- *
- * Fit to the Phase 0 captures of the Guitar Rack's OvDrive (#891, session
- * fxlive: Drive 10.7, 50 and 90 % at Tone 50 %, 1 kHz ladders from -48 to
- * 0 dBFS and a -12 dBFS sweep). What the captures show:
- * - the output is a clean part plus a clipped part, as in a diode-feedback
- *   overdrive: above -24 dBFS in the three drives give the same output
- *   (the clipped part has saturated and only the clean part still grows),
- *   while below it the drive sets the gain (+13.5, +17.6 and +20.2 dB at
- *   -48 dBFS); the third, fifth and seventh harmonics of the clipped part
- *   stay at the same level from -24 to -12 dBFS;
- * - a second, softer stage compresses the top, slightly asymmetrically
- *   (the second harmonic reaches -20 dBc at 0 dBFS);
- * - a tone filter after both: a +1.5 dB rise about 680 Hz and a roll-off
- *   from 1.6 kHz (fitted within 0.24 dB rms from 30 Hz to 18 kHz);
- * - the polarity is the input's: the onset of a +0.5 impulse comes out
- *   positive, 2 samples late as the dry path is, then rings to its largest
- *   swing, negative, 23 to 30 samples later, which Phase 0 read as an
- *   inverted output; below the knee the pedal's phase sits 180 degrees from
- *   an inverted one's (#1743, sessions s20pol and s19lofi).
- * The model, u = K x + LP(c tanh(G x_d / c)), then (tanh(a (u + b)) -
- * tanh(a b)) / a, then the tone filter, matches the fundamental within
- * 0.9 dB and the third harmonic within 3 dB at every level and drive
- * (scratch fit, not committed).
- *
- * Small signal (#1663, session s18idle: white noise at -90 dBFS, 1 kHz
- * from -70 to -40 dBFS, Drive 0, 11.3, 50.3, 90 and 100 % at Tone 50.2 %,
- * Tone 0, 25.4, 75 and 100 % at Drive 50.3 %): below the clipped part's
- * knee the Looper X's pedal is a band-pass, rising 6 dB an octave to a peak
- * near 800 Hz (+12.5 dB at Drive 0, +30.7 dB at 100 %), so it lifts 50 Hz hum
- * 15 to 19 dB less than a flat gain would. The clipped part's input x_d is
- * the input through a 434 Hz high-pass, and its output passes a low-pass
- * whose corner falls as the drive rises, fg = 176.6 kHz / G, a fixed
- * gain-bandwidth (a Tube Screamer's feedback network does both: a capacitor
- * in series with its gain leg, one across its diodes); both run at the
- * curve's rate. The low-pass sits after the curve because the captures
- * put it there: before it, noise at -55 dBFS came out 2 to 3 dB louder than
- * the Looper X's at Drive 90 % and up; after it, within 1.1 dB. G, the
- * clipped part's small-signal gain, is e^(1.542 + 1.357 v + 0.792 v^2),
- * 4.7 at Drive 0 and 40.1 at 100 %. The clean part stays flat. With the
- * existing curve and filters, this fits the twelve captured settings'
- * responses from 30 Hz to 16 kHz within 1.1 dB rms (worst: 3.7 dB at
- * 16 kHz, 1.8 dB at 31 Hz), the 1 kHz ladders within 1.7 dB and the
- * Phase 0 levels within 0.9 dB.
- *
- * The tone filter is post-curve (a tone setting moves the 1 kHz ladder by
- * the same dB at every level): the 1.63 kHz corner the 50 % fit has, then
- * a high shelf at 1419 Hz (q 0.463) and a bell at 1271 Hz (Q 0.274) whose
- * gains were fitted at Tone 0, 25, 75 and 100 % (within 0.8 dB of the
- * captured change from 50 %, 40 Hz to 16 kHz) and are flat at 50 %, which
- * leaves the Phase 0 fit as it was. Between those the gains interpolate
- * linearly, as the Amp+Cab's settings do.
- *
- * The level is a gain after all of it, 0 to +12 dB, 0 dB by default (the
- * OvDrive's).
- * The Lo-Fi Rack's Distort is this pedal at +4.08 dB, a gain of 1.6
- * (#1737, session s19lofi: at Drive 0, 53.5 and 100 % and Tone 0, 50 and
- * 100 % it is the Guitar Rack's OvDrive times 1.600 to a residual of -73
- * dB, -149 dB at Drive 0). */
-static const le_fx_param_desc LE_FX_OVERDRIVE_PARAMS[] = {
-    {"drive", LE_FX_UNIT_PERCENT, 0, 0.0f, 100.0f, LE_FX_CURVE_LINEAR, 0.09f,
-     0},
-    {"tone", LE_FX_UNIT_PERCENT, 0, 0.0f, 100.0f, LE_FX_CURVE_LINEAR, 0.5f,
-     0},
-    /* 0 dB at setting 0, so a setting nobody wrote leaves the pedal as fit */
-    {"level", LE_FX_UNIT_DB, 0, 0.0f, 12.0f, LE_FX_CURVE_LINEAR, 0.0f, 0},
-};
-#define LE_OD_K 0.5166f      /* the clean part */
-#define LE_OD_C 0.0367f      /* the clipped part's ceiling */
-#define LE_OD_A 2.8826f      /* the second stage */
-#define LE_OD_B 0.0772f      /* ... and its asymmetry */
-#define LE_OD_OFF 0.21893453f /* tanh(LE_OD_A LE_OD_B): its rest point */
-#define LE_OD_P 0.9752f      /* output, with the tone filter at 1 kHz */
-#define LE_OD_LNG0 1.5423    /* ln G = LNG0 + LNG1 v + LNG2 v^2 */
-#define LE_OD_LNG1 1.3574
-#define LE_OD_LNG2 0.7915
-#define LE_OD_DHP_HZ 434.24  /* the clipped part's high-pass */
-#define LE_OD_GBW_HZ 176638.0 /* its low-pass: fg = GBW / G */
-#define LE_OD_HP_HZ 17.32
-#define LE_OD_PEAK_HZ 682.2
-#define LE_OD_PEAK_DB 1.552
-#define LE_OD_PEAK_Q 0.566
-#define LE_OD_TONE_HZ 1630.2 /* the tone corner */
-#define LE_OD_LP2_HZ 11110.0
-#define LE_OD_TONE_1K 0.98544 /* |tone filter| at 1 kHz, 50 %: the fit's unit */
-#define LE_OD_SH_HZ 1418.7    /* the tone's shelf */
-#define LE_OD_SH_Q 0.4626
-#define LE_OD_BL_HZ 1271.1    /* the tone's bell */
-#define LE_OD_BL_Q 0.2742
-#define LE_OD_TONE_PTS 5      /* Tone 0, 25, 50, 75 and 100 % */
-static const float LE_OD_SH_DB[LE_OD_TONE_PTS] = {-1.535f, 0.481f, 0.0f, 1.555f,
-                                                  13.70f};
-static const float LE_OD_BL_DB[LE_OD_TONE_PTS] = {-4.647f, -2.324f, 0.0f,
-                                                  1.489f, -0.19f};
 
 /* A one-pole filter in trapezoidal form: g = tan(pi fc / sr). */
 static inline float le_onepole_lp(float* s, float g1, float x) {
@@ -7280,507 +7087,14 @@ static float le_onepole_g1(double hz, int sr) {
   return (float)(g / (1.0 + g));
 }
 
-typedef struct le_fx_overdrive {
-  le_fx_glide g;    /* the clipped part's gain over its ceiling, G / c */
-  le_fx_glide level; /* the gain after the tone filter */
-  float g_tgt;      /* where g is headed */
-  float dlp_g;      /* the glide point dlp_g1 was designed for, -1 for none */
-  float tone;       /* the tone setting now, 0..1 */
-  float tone_tgt;
-  float level_tgt;  /* where level is headed, a gain */
-  float hp_g1;
-  float dhp_g1, dlp_g1; /* the clipped part's input high-pass and output
-                         * low-pass, one-poles at the curve's rate */
-  float s_dhp[2], s_dlp[2];
-  float pk[5];      /* the 680 Hz rise, RBJ, a0-normalized */
-  float tone_lp[5], sh[5], bl[5]; /* the tone: its corner, shelf and bell */
-  float lp2[5];     /* the 11 kHz pole */
-  float s_hp[2];
-  float z_pk[2][LE_RS_PH][2], z_tone[2][LE_RS_PH][2], z_sh[2][LE_RS_PH][2];
-  float z_bl[2][LE_RS_PH][2], z_lp2[2][LE_RS_PH][2];
-  int32_t ph, nph; /* the sections' phase this frame (le_rs_phases) */
-  le_os4 os; /* the curve's oversampling, both channels in lanes */
-  le_hb4 hb; /* at 96 kHz, the curve's output under 24 kHz */
-} le_fx_overdrive;
-
-/* The tone's shelf or bell gain at setting [t], dB: [tab] read at Tone 0,
- * 25, 50, 75 and 100 %, linear between. */
-static float le_od_tone_db(const float* tab, float t) {
-  const float x = (t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t) *
-                  (float)(LE_OD_TONE_PTS - 1);
-  int i = (int)x;
-  if (i > LE_OD_TONE_PTS - 2) i = LE_OD_TONE_PTS - 2;
-  const float w = x - (float)i;
-  return tab[i] + w * (tab[i + 1] - tab[i]);
-}
-
-static void le_od_coefs(float* dst, int kind, double hz, double db, double q,
-                        int sr) {
-  double c[5];
-  le_rate_design(kind, hz, db, q, sr, c);
-  for (int i = 0; i < 5; ++i) dst[i] = (float)c[i];
-}
-
-static void fx_overdrive_update(void* ks, le_fx_dyn_head* h, const float* p,
-                                int sr, int f) {
-  le_fx_overdrive* o = (le_fx_overdrive*)ks;
-  const int settle = (f & LE_FX_DYN_SETTLE) != 0;
-  if (!f) return;
-  const int rate = sr > 0 ? sr : 48000;
-  if (f & LE_FX_DYN_NEW_RATE) {
-    le_os4_design(&o->os, sr, le_os_stages(LE_FX_OVERDRIVE, sr));
-    le_hb4_design(&o->hb, sr);
-    o->nph = le_rs_phases(sr);
-    memset(o->s_dhp, 0, sizeof(o->s_dhp));
-    memset(o->s_dlp, 0, sizeof(o->s_dlp));
-    memset(o->z_pk, 0, sizeof(o->z_pk));
-    memset(o->z_tone, 0, sizeof(o->z_tone));
-    memset(o->z_sh, 0, sizeof(o->z_sh));
-    memset(o->z_bl, 0, sizeof(o->z_bl));
-    memset(o->z_lp2, 0, sizeof(o->z_lp2));
-    o->ph = 0;
-    o->dlp_g = -1.0f; /* none designed at this rate yet */
-    o->hp_g1 = le_onepole_g1(LE_OD_HP_HZ, sr);
-    o->dhp_g1 = le_onepole_g1(LE_OD_DHP_HZ, rate << o->os.stages);
-    le_od_coefs(o->lp2, LE_RS_LP1, LE_OD_LP2_HZ, 0.0, 0.0, rate);
-    le_od_coefs(o->pk, LE_EQ_LOMID, LE_OD_PEAK_HZ, LE_OD_PEAK_DB, LE_OD_PEAK_Q,
-                rate);
-    le_od_coefs(o->tone_lp, LE_RS_LP1, LE_OD_TONE_HZ, 0.0, 0.0, rate);
-  }
-  const float d = p[0] < 0.0f ? 0.0f : p[0] > 1.0f ? 1.0f : p[0];
-  const float t = p[1] < 0.0f ? 0.0f : p[1] > 1.0f ? 1.0f : p[1];
-  if (f & LE_FX_DYN_CHANGED) {
-    o->tone_tgt = t;
-    o->g_tgt = (float)(exp(LE_OD_LNG0 + d * (LE_OD_LNG1 + d * LE_OD_LNG2)) /
-                       LE_OD_C);
-    /* 0 dB is a gain of exactly 1, so the default leaves the output as it
-     * was. */
-    o->level_tgt = le_gain_of_db(
-        (float)le_fx_desc_value(&LE_FX_OVERDRIVE_PARAMS[2], p[2]));
-  }
-  const float k = settle ? 1.0f : h->k;
-  int moving = le_fx_glide_step(&o->g, o->g_tgt, k);
-  moving |= le_fx_glide_step(&o->level, o->level_tgt, k);
-  if (o->dlp_g != o->g.g) {
-    /* the low-pass follows the gain the glide is headed for this step */
-    o->dlp_g = o->g.g;
-    const double gain = (double)o->g.g * LE_OD_C;
-    o->dlp_g1 = le_onepole_g1(LE_OD_GBW_HZ / gain, rate << o->os.stages);
-  }
-  if (o->tone != o->tone_tgt || (f & LE_FX_DYN_NEW_RATE)) {
-    le_fx_step_toward(&o->tone, o->tone_tgt, k);
-    le_od_coefs(o->sh, LE_EQ_HIGH, LE_OD_SH_HZ,
-                le_od_tone_db(LE_OD_SH_DB, o->tone), LE_OD_SH_Q, rate);
-    le_od_coefs(o->bl, LE_EQ_LOMID, LE_OD_BL_HZ,
-                le_od_tone_db(LE_OD_BL_DB, o->tone), LE_OD_BL_Q, rate);
-  }
-  moving |= o->tone != o->tone_tgt;
-  h->moving = moving;
-}
-
-/* The kernel takes both channels together (#1755): the oversampler in lanes
- * (le_os4), then the curve a step at a time across all sixteen samples (8x,
- * two channels): the high-passes, every first tanh, the low-passes, every
- * second tanh. The one-poles stay in time order per channel, and the tanhs
- * run four at a time (le_tanh4, the console's tanhf exactly). Per sample
- * the arithmetic is what it was, so on the console the output is
- * bit-identical. */
-static void fx_overdrive_kprocess(void* ks, float* l, float* r) {
-  le_fx_overdrive* o = (le_fx_overdrive*)ks;
-  const float g = le_fx_glide_next(&o->g);
-  const float level = le_fx_glide_next(&o->level);
-  le_f4 p[1 << (LE_OS_MAX_STAGES - 1)];
-  le_f4 t[1 << (LE_OS_MAX_STAGES - 1)];
-  const int m = le_os4_up(&o->os, fx_sanitize(*l), fx_sanitize(*r), p);
-  /* The clipped part: the 434 Hz high-pass before the curve, the drive's
-   * low-pass after it, at the curve's rate. Lane 2 ch + k of pair i is
-   * channel ch's sample 2 i + k. */
-  for (int i = 0; i < m; ++i) {
-    for (int k = 0; k < 2; ++k) {
-      for (int ch = 0; ch < 2; ++ch) {
-        const float x = p[i][2 * ch + k];
-        t[i][2 * ch + k] =
-            g * (x - le_onepole_lp(&o->s_dhp[ch], o->dhp_g1, x));
-      }
-    }
-  }
-  for (int i = 0; i < m; ++i) t[i] = le_tanh4(t[i]);
-  for (int i = 0; i < m; ++i) {
-    for (int k = 0; k < 2; ++k) {
-      for (int ch = 0; ch < 2; ++ch) {
-        const float u = LE_OD_K * p[i][2 * ch + k] +
-                        le_onepole_lp(&o->s_dlp[ch], o->dlp_g1,
-                                      LE_OD_C * t[i][2 * ch + k]);
-        t[i][2 * ch + k] = LE_OD_A * (u + LE_OD_B);
-      }
-    }
-  }
-  for (int i = 0; i < m; ++i) {
-    p[i] = (le_tanh4(t[i]) - LE_OD_OFF) * (1.0f / LE_OD_A);
-  }
-  float io[2];
-  le_os4_down(&o->os, p, &io[0], &io[1]);
-  le_hb4_tick(&o->hb, o->ph, &io[0], &io[1]);
-  for (int ch = 0; ch < 2; ++ch) {
-    float v = io[ch];
-    /* The tone filter: the 17 Hz high-pass, the 680 Hz rise, the tone
-     * corner, shelf and bell, and the 11 kHz pole. */
-    v = v - le_onepole_lp(&o->s_hp[ch], o->hp_g1, v);
-    v = le_biquad_tick(o->pk, o->z_pk[ch][o->ph], v);
-    v = le_biquad_tick(o->tone_lp, o->z_tone[ch][o->ph], v);
-    v = le_biquad_tick(o->sh, o->z_sh[ch][o->ph], v);
-    v = le_biquad_tick(o->bl, o->z_bl[ch][o->ph], v);
-    v = le_biquad_tick(o->lp2, o->z_lp2[ch][o->ph], v);
-    io[ch] = ((LE_OD_P / (float)LE_OD_TONE_1K) * v) * level;
-  }
-  if (++o->ph >= o->nph) o->ph = 0;
-  *l = io[0];
-  *r = io[1];
-}
-
-/* ---- Amp+Cab (LE_FX_AMP_CAB, #887 part 12) ----
- *
- * The Looper X's Amp pedal (Ed's and Guitar racks; the Studio Rack's Dist on
- * the D.I., #1743), fit to the #891 rig
- * captures (s3/1-3, s4/16-20, and s6: drive, tone and every cabinet). Mono:
- * the Looper X's amp is (its outputs are identical), so the pair's average
- * goes in and the result goes to both sides.
- *
- *   input voicing  an 81 Hz high-pass, +6.4 dB at 4.5 kHz and +1 dB at
- *                  415 Hz (the small-signal response at drive 0)
- *   drive, first   a gain, then a square-law term: the even harmonic every
- *                  pass shows below clipping, sized by Modern
- *   Modern         a low shelf, a broad rise near 5 kHz, a high shelf and a
- *                  level before the clipper (Modern mostly moves how hard it
- *                  is driven), and a smaller level after it (0 to -3 dB)
- *   drive, second  a gain with the drive's own treble loss (a 9 kHz shelf,
- *                  0 to -13 dB from 0 to 100 %), into a clipper whose two
- *                  sides limit at different levels
- *   tone           Bass and Treble shelves after the clipper (a saturated
- *                  sweep shows them in full)
- *   output         a 10.1 kHz low-pass, a gentle one at 22 kHz, and the
- *                  output level
- *   cabinet        one of eleven measured responses, or none (D.I.), as
- *                  zero-latency partitioned convolution
- *
- * Drive, Bass, Treble and Modern were captured at 0, 25, 50, 75 and 100 %
- * (s6); between those the settings interpolate linearly (gains in dB,
- * corners in octaves), the plainest reading of five points. Drive and
- * Modern do not act apart: the level into the clipper also reads a
- * Drive-by-Modern table (LE_AMP_DM_DB, s18amp, #1664). */
-
-#include "engine_fx_cabs.inc"
-
-#define LE_AMP_PARAMS_N 5
-#define LE_CAB_B 64               /* partition length, frames */
-#define LE_CAB_NB (LE_CAB_B + 1)  /* half-spectrum bins of a 2B transform */
-#define LE_CAB_MAX_PARTS 64       /* 4160 taps: the 4096 a cabinet needs at 96 kHz */
-#define LE_CAB_XF_FRAMES 1024     /* a cabinet change crossfades this long */
-
-/* The cabinets at one sample rate, built off the audio thread and read-only
- * after: each row's first B taps (run directly) and the spectra of the
- * partitions after them. */
-typedef struct le_cab_bank {
-  int32_t parts;
-  int32_t pre; /* le_cab_pre at the bank's rate: the D.I. waits as long */
-  float head[LE_CAB_ROWS][LE_CAB_B]; /* last tap first (le_cab_head) */
-  float re[LE_CAB_ROWS][LE_CAB_MAX_PARTS][LE_CAB_NB];
-  float im[LE_CAB_ROWS][LE_CAB_MAX_PARTS][LE_CAB_NB];
-} le_cab_bank;
-
-static le_rate_tables le_cab_banks = {.mu = PTHREAD_MUTEX_INITIALIZER};
-static le_rfft_plan le_cab_fft; /* built under le_cab_banks' lock */
-
-/* The bank for [sr], or NULL when none was built. Any thread. */
-static const le_cab_bank* le_cab_bank_find(int32_t sr) {
-  return (const le_cab_bank*)le_rate_tables_find(&le_cab_banks, sr);
-}
-
-#define LE_CAB_SINC_HW 32    /* resampling kernel half-width, 48 kHz taps */
-#define LE_CAB_SINC_HZ 21000.0 /* its cutoff, under 44.1 kHz's Nyquist */
-#define LE_CAB_SINC_BETA 8.0  /* its Kaiser window */
-
-/* The samples a resampled cabinet starts late at [sr] (le_cab_bank_make):
- * about 0.09 ms, none at 48 and 96 kHz. */
-static int le_cab_pre(int sr) {
-  return sr == 48000 || sr == 96000 ? 0 : (int)(4.0 * sr / 48000.0 + 0.5);
-}
-
-/* Builds the bank for [sr] (le_rate_tables_get). At 48 kHz each row is the
- * captured response itself. At 96 kHz the 48 kHz response runs on every
- * other sample (taps at the even positions, le_rs_phases), which is that
- * response exactly below 24 kHz. Other rates resample the 48 kHz response
- * with a Kaiser-windowed sinc cut at 21 kHz, scaled by 48000 / sr so the
- * cabinet's gain does not change with the rate. The kernel rings before the
- * response's sharp onset, so the resampled response starts le_cab_pre
- * samples late, keeping that ringing rather than dropping it, which left the
- * deep 10-16 kHz region up to 2 dB off at 44.1 kHz (#1547); the Amp+Cab
- * reports them as latency. Past 96 kHz the
- * response is cut at LE_CAB_MAX_PARTS partitions, with a fade over its last
- * quarter. */
-static void* le_cab_bank_make(int32_t sr) {
-  const int n48 = LE_CAB_TAPS48;
-  const int max_taps = LE_CAB_B * (LE_CAB_MAX_PARTS + 1);
-  const double r = 48000.0 / (double)sr; /* 48 kHz taps per output sample */
-  const int pre = le_cab_pre(sr);
-  int m = sr == 48000   ? n48
-          : sr == 96000 ? 2 * n48
-                        : pre + (int)ceil((n48 + LE_CAB_SINC_HW) / r);
-  const int cut = m > max_taps; /* past 96 kHz the tail is cut */
-  if (cut) m = max_taps;
-  le_cab_bank* b = (le_cab_bank*)calloc(1, sizeof(*b));
-  /* every row's response at the rate, row after row */
-  float* h = (float*)malloc(sizeof(float) * (size_t)m * LE_CAB_ROWS);
-  if (b == NULL || h == NULL || !le_rfft_plan_init(&le_cab_fft, 2 * LE_CAB_B)) {
-    free(b);
-    free(h);
-    return NULL;
-  }
-  b->pre = pre;
-  b->parts = (m - LE_CAB_B + LE_CAB_B - 1) / LE_CAB_B;
-  if (b->parts > LE_CAB_MAX_PARTS) b->parts = LE_CAB_MAX_PARTS;
-  if (sr == 48000) {
-    for (int row = 0; row < LE_CAB_ROWS; ++row) {
-      memcpy(h + (size_t)row * m, LE_CAB_IR48[row], sizeof(float) * (size_t)n48);
-    }
-  } else if (sr == 96000) {
-    for (int row = 0; row < LE_CAB_ROWS; ++row) {
-      float* hr = h + (size_t)row * m;
-      for (int t = 0; t < n48; ++t) {
-        hr[2 * t] = LE_CAB_IR48[row][t];
-        hr[2 * t + 1] = 0.0f;
-      }
-    }
-  } else {
-    /* Each output tap's kernel weights, worked out once for every row. */
-    const double fc = 2.0 * LE_CAB_SINC_HZ / 48000.0; /* of the 48 kHz rate */
-    const double i0b = le_bessel_i0(LE_CAB_SINC_BETA);
-    double kw[2 * LE_CAB_SINC_HW + 1];
-    for (int t = 0; t < m; ++t) {
-      const double x = (double)(t - pre) * r; /* in 48 kHz taps */
-      int n0 = (int)ceil(x - LE_CAB_SINC_HW);
-      int n1 = (int)floor(x + LE_CAB_SINC_HW);
-      if (n0 < 0) n0 = 0;
-      if (n1 > n48 - 1) n1 = n48 - 1;
-      for (int n = n0; n <= n1; ++n) {
-        const double d = x - (double)n, u = d / LE_CAB_SINC_HW;
-        const double a = 3.14159265358979323846 * fc * d;
-        const double sinc = a == 0.0 ? 1.0 : sin(a) / a;
-        const double w = le_bessel_i0(LE_CAB_SINC_BETA * sqrt(1.0 - u * u));
-        kw[n - n0] = fc * sinc * w / i0b * r;
-      }
-      for (int row = 0; row < LE_CAB_ROWS; ++row) {
-        const float* h48 = LE_CAB_IR48[row];
-        double acc = 0.0;
-        for (int n = n0; n <= n1; ++n) acc += (double)h48[n] * kw[n - n0];
-        h[(size_t)row * m + t] = (float)acc;
-      }
-    }
-  }
-  float frame[2 * LE_CAB_B];
-  for (int row = 0; row < LE_CAB_ROWS; ++row) {
-    float* hr = h + (size_t)row * m;
-    if (cut) {
-      const int q = m / 4;
-      for (int t = m - q; t < m; ++t) {
-        const double c = cos(1.5707963267948966 * (double)(t - (m - q)) / q);
-        hr[t] *= (float)(c * c);
-      }
-    }
-    for (int t = 0; t < LE_CAB_B; ++t) {
-      b->head[row][LE_CAB_B - 1 - t] = t < m ? hr[t] : 0.0f;
-    }
-    for (int p = 0; p < b->parts; ++p) {
-      for (int t = 0; t < 2 * LE_CAB_B; ++t) {
-        const int k = LE_CAB_B + p * LE_CAB_B + t;
-        frame[t] = t < LE_CAB_B && k < m ? hr[k] : 0.0f;
-      }
-      le_rfft_fwd(&le_cab_fft, frame, b->re[row][p], b->im[row][p]);
-    }
-  }
-  free(h);
-  return b;
-}
-
-/* The bank for [sr], built the first time (control thread). */
-static const le_cab_bank* le_cab_bank_get(int32_t sr) {
-  if (sr <= 0) sr = 48000;
-  return (const le_cab_bank*)le_rate_tables_get(&le_cab_banks, sr,
-                                                le_cab_bank_make);
-}
-
-/* ---- the amp's voicing, fit to the s6 captures (scratch analysis) ---- */
-/* The input voicing: a high-pass and two rises. */
-#define LE_AMP_HP_HZ 81.2
-#define LE_AMP_HP_Q 0.655
-#define LE_AMP_PK1_HZ 4542.0
-#define LE_AMP_PK1_DB 6.44
-#define LE_AMP_PK1_Q 0.80
-#define LE_AMP_PK2_HZ 415.0
-#define LE_AMP_PK2_DB 1.06
-#define LE_AMP_PK2_Q 0.64
-#define LE_AMP_DC_HZ 5.0        /* the coupling after the square-law stage */
-#define LE_AMP_POST_HP_HZ 1 /* the coupling after the clipper */
-#define LE_AMP_LP1_HZ 10099.0
-#define LE_AMP_LP1_Q 0.945
-#define LE_AMP_LP2_HZ 22083.0
-#define LE_AMP_LP2_Q 0.30
-#define LE_AMP_CLIP_POS 1.2071f  /* the clipper's two limits */
-#define LE_AMP_CLIP_NEG 0.52724f
-/* Interpolation points: settings 0, 25, 50, 75 and 100 %. */
-#define LE_AMP_PTS 5
-/* Drive: the gain into the square-law stage, the one into the clipper and
- * the output level, dB. */
-static const float LE_AMP_GA_DB[LE_AMP_PTS] = {3.119f, 12.62f, 9.896f, 11.61f, 21.15f};
-static const float LE_AMP_GB_DB[LE_AMP_PTS] = {-9.026f, -0.7326f, 9.114f, 14.53f, 17.76f};
-static const float LE_AMP_OUT_DB[LE_AMP_PTS] = {-2.482f, -17.02f, -18.34f, -19.3f, -18.89f};
-/* The drive's treble loss before the clipper (the quiet sweeps): a high
- * shelf per drive point, none at 0 %. */
-static const float LE_AMP_DRIVE_HS[LE_AMP_PTS][3] = {
-    {0.0f, 0.0f, 0.0f}, {9332.0f, -2.76f, 0.51f}, {9004.0f, -4.35f, 0.51f},
-    {8378.0f, -7.44f, 0.50f}, {9506.0f, -13.12f, 0.33f}};
-/* Modern: the square-law coefficient; the low shelf (34 Hz, Q 0.54), the
- * 5.3 kHz rise (Q 0.22) and the high shelf (2.55 kHz, Q 1.3), dB; its level
- * into the clipper and after it, dB. */
-#define LE_AMP_MLS_HZ 34.0
-#define LE_AMP_MLS_Q 0.54
-#define LE_AMP_MPK_HZ 5281.0
-#define LE_AMP_MPK_Q 0.22
-#define LE_AMP_MHS_HZ 2553.0
-#define LE_AMP_MHS_Q 1.30
-static const float LE_AMP_K[LE_AMP_PTS] = {0.3399f, 0.3853f, 0.1617f, 0.2122f, 0.1038f};
-static const float LE_AMP_MLS_DB[LE_AMP_PTS] = {-0.78f, 0.60f, 0.0f, 5.20f, 7.99f};
-static const float LE_AMP_MPK_DB[LE_AMP_PTS] = {-3.55f, -2.69f, 0.0f, 4.00f, 8.34f};
-static const float LE_AMP_MHS_DB[LE_AMP_PTS] = {-2.09f, -1.21f, 0.0f, 0.44f, 0.07f};
-static const float LE_AMP_MPRE_DB[LE_AMP_PTS] = {-1.763f, -0.4865f, 0.0f, 3.377f, 6.943f};
-static const float LE_AMP_MPOST_DB[LE_AMP_PTS] = {-3.187f, -1.593f, 0.0f, -1.137f, -2.273f};
-/* Drive and Modern together (#1664, session s18amp: white noise at
- * -90 dBFS, D.I., tone at 50 %): the level into the clipper the two tables
- * above miss, dB, on a Drive (rows) by Modern (columns) grid at 0, 25, 50,
- * 75 and 100 %, bilinear between. On the Looper X, the gain Modern adds
- * grows with the drive: from 25 to 75 % it moves the small-signal gain by
- * 6.6 dB at Drive 0, 14 dB at 75 % and 23 dB at 100 %, where the tables
- * gave 4 to 6 dB. Each entry is the capture's gain minus the tables', 200 Hz
- * to 2 kHz; the rest of the response already matched within 1 dB. */
-static const float LE_AMP_DM_DB[LE_AMP_PTS][LE_AMP_PTS] = {
-    {-0.23f, -0.25f, -0.34f, -0.39f, -0.36f},
-    {0.58f, 0.15f, -0.32f, -1.01f, -1.62f},
-    {1.04f, 0.40f, -0.55f, -1.92f, -2.18f},
-    {0.37f, -0.50f, -1.12f, 6.74f, 8.99f},
-    {-8.16f, -9.02f, -0.36f, 7.35f, 9.43f}};
-/* Bass and Treble: each setting's shelf (corner Hz, gain dB, Q). 50 % is
- * flat: between 25 and 75 % the gain goes to 0 dB on its neighbour's corner
- * and Q. */
-static const float LE_AMP_BASS[LE_AMP_PTS][3] = {
-    {74.0f, -22.60f, 0.410f}, {40.0f, -12.04f, 0.471f}, {0.0f, 0.0f, 0.0f},
-    {179.0f, 8.31f, 0.436f}, {263.0f, 12.88f, 0.441f}};
-static const float LE_AMP_TREBLE[LE_AMP_PTS][3] = {
-    {2608.0f, -8.90f, 0.869f}, {2809.0f, -6.28f, 0.846f}, {0.0f, 0.0f, 0.0f},
-    {4229.0f, 6.65f, 0.920f}, {5179.0f, 13.41f, 0.864f}};
-
-/* [t] (0..1) on a five-point table, linearly between the points. */
-static float le_amp_lerp(const float* tab, float t) {
-  const float x = (t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t) * (float)(LE_AMP_PTS - 1);
-  int i = (int)x;
-  if (i > LE_AMP_PTS - 2) i = LE_AMP_PTS - 2;
-  const float f = x - (float)i;
-  return tab[i] + f * (tab[i + 1] - tab[i]);
-}
-
-/* [d] and [m] (0..1) on a five-by-five table, bilinearly: each row read
- * at [m], then that column at [d]. */
-static float le_amp_lerp2(const float tab[LE_AMP_PTS][LE_AMP_PTS], float d,
-                          float m) {
-  float col[LE_AMP_PTS];
-  for (int i = 0; i < LE_AMP_PTS; ++i) col[i] = le_amp_lerp(tab[i], m);
-  return le_amp_lerp(col, d);
-}
-
-/* A shelf setting on a five-point table: log2 corner, gain, Q. The row
- * [flat] is no shelf: next to it the gain fades to 0 dB on the neighbouring
- * row's corner and Q. */
-static void le_amp_shelf(const float tab[LE_AMP_PTS][3], int flat, float t,
-                         float out[3]) {
-  const float x = (t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t) * (float)(LE_AMP_PTS - 1);
-  int i = (int)x;
-  if (i > LE_AMP_PTS - 2) i = LE_AMP_PTS - 2;
-  const float f = x - (float)i;
-  const float* r0 = tab[i == flat ? i + 1 : i];
-  const float* r1 = tab[i + 1 == flat ? i : i + 1];
-  const float g0 = i == flat ? 0.0f : r0[1];
-  const float g1 = i + 1 == flat ? 0.0f : r1[1];
-  out[0] = log2f(r0[0]) + f * (log2f(r1[0]) - log2f(r0[0]));
-  out[1] = g0 + f * (g1 - g0);
-  out[2] = r0[2] + f * (r1[2] - r0[2]);
-}
-
-/* The clipper's knee: z / (1 + z^4)^(1/4), limiting at +-1 (two square
- * roots, no powf). */
-static inline float le_amp_knee(float z) {
-  const float a = z * z;
-  return z / sqrtf(sqrtf(1.0f + a * a));
-}
-
-/* le_amp_knee on four lanes: square roots and division are correctly
- * rounded, in lanes as alone, so each lane is bit-identical to it. */
-static inline le_f4 le_amp_knee4(le_f4 z) {
-  const le_f4 a = z * z;
-  return z / le_f4_sqrt(le_f4_sqrt(1.0f + a * a));
-}
-
-/* One instance (mono). */
-typedef struct le_fx_amp {
-  int32_t sr;                 /* what the filters and the bank are for; 0: unset */
-  int32_t settle;             /* the next update lands every glide at once */
-  int32_t tick;               /* frames to the next update */
-  int32_t cab, cab_from;      /* the cabinet index heard, the one fading out */
-  int32_t xf;                 /* crossfade frames left */
-  int32_t moving;             /* a glide has not landed */
-  float last[LE_AMP_PARAMS_N];
-  float k;                    /* glide factor per update */
-  /* glides, in their own units (dB, octaves, a coefficient) */
-  float ga, gb, kq, mpre, mpost, mls, mpk, mhs;
-  float bass[3], treble[3], dhs[3]; /* log2 Hz, dB, Q */
-  float ga_lin, gb_lin, out_lin, mpre_lin;
-  /* filters, a0-normalized biquads and their states */
-  float pre_hp[5], pre_pk1[5], pre_pk2[5], dc_b0, dc_a1;
-  float m_ls[5], m_pk[5], m_hs[5], d_hs[5];
-  float post_hp_b0, post_hp_a1, t_bass[5], t_treb[5], lp1[5], lp2[5];
-  /* the sections' state per phase (le_rs_phases); the one-pole couplings
-   * run at the rate */
-  float z_pre[3][LE_RS_PH][2], z_dc[2], z_m[3][LE_RS_PH][2], z_dhs[LE_RS_PH][2],
-      z_post_hp[2], z_tone[2][LE_RS_PH][2], z_lp[2][LE_RS_PH][2];
-  int32_t ph, nph;
-  /* the cabinet: head history (doubled), the block being filled, the
-   * frequency-domain delay line, and the tail each running cabinet adds to
-   * the next block */
-  const le_cab_bank* bank;
-  int32_t hp, j, fpos;
-  float hist[2 * LE_CAB_B];
-  float frame[2 * LE_CAB_B];
-  float tail[2][LE_CAB_B];
-  float fre[LE_CAB_MAX_PARTS][LE_CAB_NB], fim[LE_CAB_MAX_PARTS][LE_CAB_NB];
-  float wr[LE_CAB_NB], wi[LE_CAB_NB], tmp[2 * LE_CAB_B];
-  le_os os; /* the clipper's oversampling (mono: channel 0) */
-  le_hb hbq; /* at 96 kHz, the first curve's output under 24 kHz */
-  le_hb hb;  /* and the clipper's */
-} le_fx_amp;
-
-static void le_amp_design(int kind, double hz, double db, double q, int sr,
-                          float c[5]) {
-  double d[5];
-  le_rate_design(kind, hz, db, q, sr, d);
-  for (int i = 0; i < 5; ++i) c[i] = (float)d[i];
-}
-
 /* A one-pole high-pass's coefficients (bilinear, prewarped). */
-static void le_amp_hp1(double hz, int sr, float* b0, float* a1) {
+static void le_hp1_design(double hz, int sr, float* b0, float* a1) {
   const double k = le_prewarp(hz, sr);
   *b0 = (float)(1.0 / (1.0 + k));
   *a1 = (float)((k - 1.0) / (k + 1.0));
 }
 
-static inline float le_amp_hp1_tick(float b0, float a1, float* z, float x) {
+static inline float le_hp1_tick(float b0, float a1, float* z, float x) {
   /* y[n] = b0 (x[n] - x[n-1]) - a1 y[n-1]; z = {x[n-1], y[n-1]} */
   const float y = b0 * (x - z[0]) - a1 * z[1];
   z[0] = x;
@@ -7788,294 +7102,115 @@ static inline float le_amp_hp1_tick(float b0, float a1, float* z, float x) {
   return y;
 }
 
-/* Clears what the instance plays from (filters, the cabinet's history),
- * keeping its rate and coefficients; the next update settles. */
-static void le_amp_reset(le_fx_amp* a) {
-  memset(a->z_pre, 0, sizeof(a->z_pre));
-  memset(a->z_dc, 0, sizeof(a->z_dc));
-  memset(a->z_m, 0, sizeof(a->z_m));
-  memset(a->z_dhs, 0, sizeof(a->z_dhs));
-  memset(a->z_post_hp, 0, sizeof(a->z_post_hp));
-  memset(a->z_tone, 0, sizeof(a->z_tone));
-  memset(a->z_lp, 0, sizeof(a->z_lp));
-  memset(a->hist, 0, sizeof(a->hist));
-  memset(a->frame, 0, sizeof(a->frame));
-  memset(a->tail, 0, sizeof(a->tail));
-  memset(a->fre, 0, sizeof(a->fre));
-  memset(a->fim, 0, sizeof(a->fim));
-  le_os_clear(&a->os);
-  memset(a->hbq.p, 0, sizeof(a->hbq.p));
-  memset(a->hbq.a1, 0, sizeof(a->hbq.a1));
-  memset(a->hb.p, 0, sizeof(a->hb.p));
-  memset(a->hb.a1, 0, sizeof(a->hb.a1));
-  a->hp = a->j = a->fpos = 0;
-  a->xf = 0;
-  a->cab_from = a->cab;
-  a->tick = 0;
-  a->settle = 1;
+/* ---- Overdrive (LE_FX_OVERDRIVE, SEG-120) ----
+ *
+ * The Looper X's Overdrive (engine_fx_lx_od.c): the Guitar and Ed's racks'
+ * OvDrive, and the Lo-Fi Rack's Distort, the same pedal at a level of 1.6
+ * (+4.08 dB). Drive and Tone are the pedal's knobs, Level a gain after it
+ * (0 dB on the OvDrive). Against the rig's captures (s19lofi, a residual
+ * over the level ladders and sweeps, knobs fitted to the rig's offsets) it
+ * leaves -92 to -94 dB on the OvDrive and -98.4 dB mean on the Distort.
+ * Each channel runs alone; a setting lands at once, as on the Looper X.
+ * No latency. */
+static const le_fx_param_desc LE_FX_OVERDRIVE_PARAMS[] = {
+    {"drive", LE_FX_UNIT_PERCENT, 0, 0.0f, 100.0f, LE_FX_CURVE_LINEAR, 0.09f,
+     0},
+    {"tone", LE_FX_UNIT_PERCENT, 0, 0.0f, 100.0f, LE_FX_CURVE_LINEAR, 0.5f,
+     0},
+    /* 0 dB at setting 0, so a setting nobody wrote leaves the pedal as fit */
+    {"level", LE_FX_UNIT_DB, 0, 0.0f, 12.0f, LE_FX_CURVE_LINEAR, 0.0f, 0},
+};
+
+typedef struct le_fx_overdrive {
+  le_lx_od_coefs c;
+  le_lx_od_ch ch[2];
+} le_fx_overdrive;
+
+static void fx_overdrive_update(void* ks, le_fx_dyn_head* h, const float* p,
+                                int sr, int f) {
+  le_fx_overdrive* o = (le_fx_overdrive*)ks;
+  h->moving = 0;
+  if (!f) return;
+  if (f & LE_FX_DYN_NEW_RATE) {
+    le_lx_od_rate(&o->c, sr);
+    memset(o->ch, 0, sizeof(o->ch));
+  }
+  if (f & LE_FX_DYN_CHANGED) {
+    const float d = p[0] < 0.0f ? 0.0f : p[0] > 1.0f ? 1.0f : p[0];
+    const float t = p[1] < 0.0f ? 0.0f : p[1] > 1.0f ? 1.0f : p[1];
+    /* 0 dB is a gain of exactly 1, the OvDrive's */
+    const float level = le_gain_of_db(
+        (float)le_fx_desc_value(&LE_FX_OVERDRIVE_PARAMS[2], p[2]));
+    le_lx_od_settings(&o->c, sr, d, t, level);
+  }
 }
 
-/* The settings' targets, glided at the update cadence; filters redesigned
- * when a setting they read moved. */
-static void le_amp_update(le_fx_amp* a, const float* p, int sr) {
-  const int new_rate = a->sr != sr;
-  /* Settled and unchanged: nothing to do. */
-  if (!new_rate && !a->settle && !a->moving &&
-      memcmp(a->last, p, sizeof(a->last)) == 0) {
-    return;
-  }
-  memcpy(a->last, p, sizeof(a->last));
-  if (new_rate) {
-    a->sr = sr;
-    a->k = le_fx_smooth_k(sr);
-    le_os_design(&a->os, sr, le_os_stages(LE_FX_AMP_CAB, sr));
-    le_hb_design(&a->hb, sr);
-    le_hb_design(&a->hbq, sr);
-    a->nph = le_rs_phases(sr);
-    memset(a->z_pre, 0, sizeof(a->z_pre));
-    memset(a->z_m, 0, sizeof(a->z_m));
-    memset(a->z_dhs, 0, sizeof(a->z_dhs));
-    memset(a->z_tone, 0, sizeof(a->z_tone));
-    memset(a->z_lp, 0, sizeof(a->z_lp));
-    a->ph = 0;
-    le_amp_design(LE_EQ_LOWCUT, LE_AMP_HP_HZ, 0.0, LE_AMP_HP_Q, sr, a->pre_hp);
-    le_amp_design(LE_EQ_LOMID, LE_AMP_PK1_HZ, LE_AMP_PK1_DB, LE_AMP_PK1_Q, sr,
-                  a->pre_pk1);
-    le_amp_design(LE_EQ_LOMID, LE_AMP_PK2_HZ, LE_AMP_PK2_DB, LE_AMP_PK2_Q, sr,
-                  a->pre_pk2);
-    le_amp_hp1(LE_AMP_DC_HZ, sr, &a->dc_b0, &a->dc_a1);
-    le_amp_hp1(LE_AMP_POST_HP_HZ, sr, &a->post_hp_b0, &a->post_hp_a1);
-    le_amp_design(LE_EQ_HIGHCUT, LE_AMP_LP1_HZ, 0.0, LE_AMP_LP1_Q, sr, a->lp1);
-    le_amp_design(LE_EQ_HIGHCUT, LE_AMP_LP2_HZ, 0.0, LE_AMP_LP2_Q, sr, a->lp2);
-    a->bank = le_cab_bank_find(sr);
-  }
-  const float k = a->settle ? 1.0f : a->k;
-  const float drive = p[0], bass = p[1], treble = p[2], modern = p[3];
-  int cab = (int)(p[4] * 11.0f + 0.5f);
-  cab = cab < 0 ? 0 : cab > 11 ? 11 : cab;
-  if (a->settle) {
-    a->cab = a->cab_from = cab;
-    a->xf = 0;
-  } else if (cab != a->cab && a->xf == 0) {
-    /* Fade the old one out over the next frames: it keeps its tail, and
-     * the new one's builds from the next block. */
-    memcpy(a->tail[1], a->tail[0], sizeof(a->tail[0]));
-    a->cab_from = a->cab;
-    a->cab = cab;
-    a->xf = LE_CAB_XF_FRAMES;
-  }
-  float tb[3], tt[3];
-  le_amp_shelf(LE_AMP_BASS, 2, bass, tb);
-  le_amp_shelf(LE_AMP_TREBLE, 2, treble, tt);
-  float td[3];
-  le_amp_shelf(LE_AMP_DRIVE_HS, 0, drive, td);
-  const float tgt[8] = {le_amp_lerp(LE_AMP_GA_DB, drive),
-                        le_amp_lerp(LE_AMP_GB_DB, drive),
-                        le_amp_lerp(LE_AMP_K, modern),
-                        le_amp_lerp(LE_AMP_MPRE_DB, modern) +
-                            le_amp_lerp2(LE_AMP_DM_DB, drive, modern),
-                        le_amp_lerp(LE_AMP_MPOST_DB, modern) +
-                            le_amp_lerp(LE_AMP_OUT_DB, drive),
-                        le_amp_lerp(LE_AMP_MLS_DB, modern),
-                        le_amp_lerp(LE_AMP_MPK_DB, modern),
-                        le_amp_lerp(LE_AMP_MHS_DB, modern)};
-  float* cur[8] = {&a->ga, &a->gb, &a->kq, &a->mpre, &a->mpost,
-                   &a->mls, &a->mpk, &a->mhs};
-  int moved_m = new_rate, moved_t = new_rate;
-  for (int i = 0; i < 8; ++i) {
-    const float before = *cur[i];
-    le_fx_step_toward(cur[i], tgt[i], k);
-    if (i >= 5 && *cur[i] != before) moved_m = 1;
-  }
-  int moved_d = new_rate;
-  for (int i = 0; i < 3; ++i) {
-    const float b0 = a->bass[i], t0 = a->treble[i], d0 = a->dhs[i];
-    le_fx_step_toward(&a->bass[i], tb[i], k);
-    le_fx_step_toward(&a->treble[i], tt[i], k);
-    le_fx_step_toward(&a->dhs[i], td[i], k);
-    if (a->bass[i] != b0 || a->treble[i] != t0) moved_t = 1;
-    if (a->dhs[i] != d0) moved_d = 1;
-  }
-  int moving = cab != a->cab; /* a change waiting for a fade to end */
-  for (int i = 0; i < 8; ++i) moving |= *cur[i] != tgt[i];
-  for (int i = 0; i < 3; ++i) {
-    moving |= a->bass[i] != tb[i] || a->treble[i] != tt[i] || a->dhs[i] != td[i];
-  }
-  a->moving = moving;
-  if (a->settle) moved_m = moved_t = moved_d = 1;
-  if (moved_d) {
-    le_amp_design(LE_EQ_HIGH, exp2((double)a->dhs[0]), a->dhs[1], a->dhs[2], sr,
-                  a->d_hs);
-  }
-  a->ga_lin = powf(10.0f, a->ga / 20.0f);
-  a->gb_lin = powf(10.0f, a->gb / 20.0f);
-  a->mpre_lin = powf(10.0f, a->mpre / 20.0f);
-  a->out_lin = powf(10.0f, a->mpost / 20.0f);
-  if (moved_m) {
-    le_amp_design(LE_EQ_LOW, LE_AMP_MLS_HZ, a->mls, LE_AMP_MLS_Q, sr, a->m_ls);
-    le_amp_design(LE_EQ_LOMID, LE_AMP_MPK_HZ, a->mpk, LE_AMP_MPK_Q, sr, a->m_pk);
-    le_amp_design(LE_EQ_HIGH, LE_AMP_MHS_HZ, a->mhs, LE_AMP_MHS_Q, sr, a->m_hs);
-  }
-  if (moved_t) {
-    le_amp_design(LE_EQ_LOW, exp2((double)a->bass[0]), a->bass[1], a->bass[2],
-                  sr, a->t_bass);
-    le_amp_design(LE_EQ_HIGH, exp2((double)a->treble[0]), a->treble[1],
-                  a->treble[2], sr, a->t_treb);
-  }
-  a->settle = 0;
+static void fx_overdrive_kprocess(void* ks, float* l, float* r) {
+  le_fx_overdrive* o = (le_fx_overdrive*)ks;
+  *l = le_lx_od_tick(&o->c, &o->ch[0], fx_sanitize(*l));
+  *r = le_lx_od_tick(&o->c, &o->ch[1], fx_sanitize(*r));
 }
 
-/* A cabinet's first LE_CAB_B taps on the last LE_CAB_B inputs: [h] is the
- * bank's row, last tap first, so it runs forward over the history from
- * hx[-(B - 1)] to hx[0]. Sixteen products at a time in four sums (#1755),
- * where one sum in time order kept each multiply-add waiting on the last;
- * the order of the additions changes only their rounding, at most a few
- * ulps of the output. */
-static inline float le_cab_head(const float* h, const float* hx) {
-  const float* x = hx - (LE_CAB_B - 1);
-  le_f4 s[4] = {le_f4_set1(0.0f), le_f4_set1(0.0f), le_f4_set1(0.0f),
-                le_f4_set1(0.0f)};
-  for (int t = 0; t < LE_CAB_B; t += 16) {
-    for (int k = 0; k < 4; ++k) {
-      s[k] += le_f4_load(h + t + 4 * k) * le_f4_load(x + t + 4 * k);
+/* ---- Amp+Cab (LE_FX_AMP_CAB, SEG-120) ----
+ *
+ * The Looper X's amp simulator (engine_fx_lx_amp.c): the Guitar and Ed's
+ * racks' Amp with the amp's own twelve cabinets, and the Studio Rack's
+ * Dist, the same amp on the D.I. through the Studio Rack's mapping (Voicing
+ * STUDIO). Mono: the pair's average in, both sides out. Against the rig's
+ * captures (a residual over the level ladders and sweeps, knobs fitted to
+ * the rig's offsets) it leaves -93.9 dB mean on the Amp (s6amp, 27
+ * captures) and -110.1 dB on the Studio Dist (s19std, 9).
+ *
+ * A setting moves the amp's gains by its own block glides, a block every
+ * LE_LX_AMP_BLOCK frames (the Looper X's racks run 64-frame blocks), and
+ * its bias by a glide every frame from its power-on 0.1, so a new instance
+ * is the Looper X's amp just after it was made. Both glides stop short in
+ * float rounding where the Looper X's do. No latency. */
+#define LE_LX_AMP_BLOCK 64
+
+typedef struct le_fx_amp_cab {
+  le_lx_amp amp;
+  int32_t block; /* frames left in the glide block */
+} le_fx_amp_cab;
+
+static void fx_amp_cab_update(void* ks, le_fx_dyn_head* h, const float* p,
+                              int sr, int f) {
+  le_fx_amp_cab* a = (le_fx_amp_cab*)ks;
+  h->moving = 0;
+  if (!f) return;
+  const int fresh = (f & (LE_FX_DYN_NEW_RATE | LE_FX_DYN_SETTLE)) != 0;
+  if (fresh) {
+    le_lx_amp_prepare(&a->amp, sr);
+    a->block = 0;
+  }
+  if (f & LE_FX_DYN_CHANGED) {
+    float q[4];
+    for (int i = 0; i < 4; ++i) {
+      q[i] = p[i] < 0.0f ? 0.0f : p[i] > 1.0f ? 1.0f : p[i];
     }
-  }
-  const le_f4 v = (s[0] + s[1]) + (s[2] + s[3]);
-  return (v[0] + v[1]) + (v[2] + v[3]);
-}
-
-/* One sample through the cabinet, both cabinets while one fades into the
- * other; at a block's end the partitions' spectra make the next block's
- * tails. */
-static float le_amp_cab(le_fx_amp* a, float x) {
-  const le_cab_bank* bk = a->bank;
-  const int rn = LE_CAB_ROW[a->cab];
-  const int ro = LE_CAB_ROW[a->cab_from];
-  if (bk == NULL) return x;
-  a->hist[a->hp] = x;
-  a->hist[a->hp + LE_CAB_B] = x;
-  const float* hx = a->hist + a->hp + LE_CAB_B; /* hx[-t]: t frames ago */
-  float yn = 0.0f, yo = 0.0f;
-  if (rn < 0) {
-    /* The D.I. waits the frames a resampled cabinet starts late, so every
-     * cabinet has the latency the table reports (none at 48 and 96 kHz). */
-    yn = hx[-bk->pre];
-  } else {
-    yn = le_cab_head(bk->head[rn], hx) + a->tail[0][a->j];
-  }
-  const int fading = a->xf > 0;
-  if (fading) {
-    if (ro < 0) {
-      yo = hx[-bk->pre];
+    /* UI cabinet i (a choice of 12) is the amp's Cab Model i / 11 */
+    int cab = (int)(p[4] * 11.0f + 0.5f);
+    cab = cab < 0 ? 0 : cab > 11 ? 11 : cab;
+    if (p[5] >= 0.5f) { /* STUDIO */
+      le_lx_amp_studio(&a->amp, q[0], q[1], q[2], (float)cab / 11.0f);
     } else {
-      yo = le_cab_head(bk->head[ro], hx) + a->tail[1][a->j];
+      le_lx_amp_guitar(&a->amp, q[0], q[1], q[2], q[3], (float)cab / 11.0f);
     }
   }
-  a->hp = (a->hp + 1) & (LE_CAB_B - 1);
-  a->frame[LE_CAB_B + a->j] = x;
-  if (++a->j == LE_CAB_B) {
-    a->j = 0;
-    const int parts = bk->parts;
-    a->fpos = a->fpos + 1 >= parts ? 0 : a->fpos + 1;
-    le_rfft_fwd(&le_cab_fft, a->frame, a->fre[a->fpos], a->fim[a->fpos]);
-    memmove(a->frame, a->frame + LE_CAB_B, sizeof(float) * LE_CAB_B);
-    for (int which = 0; which < 2; ++which) {
-      const int row = which == 0 ? rn : ro;
-      if (which == 1 && a->xf <= 1) break; /* the fade ends on this frame */
-      if (row < 0) {
-        memset(a->tail[which], 0, sizeof(a->tail[which]));
-        continue;
-      }
-      memset(a->wr, 0, sizeof(a->wr));
-      memset(a->wi, 0, sizeof(a->wi));
-      for (int pp = 0; pp < parts; ++pp) {
-        int s = a->fpos - pp;
-        if (s < 0) s += parts;
-        const float* xr = a->fre[s];
-        const float* xi = a->fim[s];
-        const float* hr = bk->re[row][pp];
-        const float* hi = bk->im[row][pp];
-        for (int q = 0; q < LE_CAB_NB; ++q) {
-          a->wr[q] += xr[q] * hr[q] - xi[q] * hi[q];
-          a->wi[q] += xr[q] * hi[q] + xi[q] * hr[q];
-        }
-      }
-      le_rfft_inv(&le_cab_fft, a->wr, a->wi, a->tmp);
-      memcpy(a->tail[which], a->tmp + LE_CAB_B, sizeof(float) * LE_CAB_B);
-    }
-  }
-  if (!fading) return yn;
-  const float w = (float)a->xf / (float)LE_CAB_XF_FRAMES; /* the old one's share */
-  if (--a->xf == 0) a->cab_from = a->cab;
-  return yn + w * (yo - yn);
+  if (fresh) le_lx_amp_settle(&a->amp);
 }
 
-static void fx_amp_cab_process(le_fx_state* fx, int slot, int sr, int cap,
-                               float* l, float* r, const float* p) {
-  (void)cap;
-  le_fx_amp* a = atomic_load_explicit(&fx->amp[slot], memory_order_acquire);
-  if (a == NULL) return;
-  const int rate = sr > 0 ? sr : 48000;
-  if (a->tick <= 0 || a->sr != rate) {
-    le_amp_update(a, p, rate);
-    a->tick = LE_FX_UPDATE_FRAMES;
+static void fx_amp_cab_kprocess(void* ks, float* l, float* r) {
+  le_fx_amp_cab* a = (le_fx_amp_cab*)ks;
+  if (a->block <= 0) {
+    le_lx_amp_block(&a->amp);
+    a->block = LE_LX_AMP_BLOCK;
   }
-  --a->tick;
-  const float x = 0.5f * (fx_sanitize(*l) + fx_sanitize(*r));
-  const int ph = a->ph;
-  if (++a->ph >= a->nph) a->ph = 0;
-  float u = le_biquad_tick(a->pre_hp, a->z_pre[0][ph], x);
-  u = le_biquad_tick(a->pre_pk1, a->z_pre[1][ph], u);
-  u = le_biquad_tick(a->pre_pk2, a->z_pre[2][ph], u);
-  u *= a->ga_lin;
-  float v = le_hb_tick(&a->hbq, 0, ph, u + a->kq * u * u);
-  v = le_amp_hp1_tick(a->dc_b0, a->dc_a1, a->z_dc, v);
-  v = le_biquad_tick(a->m_ls, a->z_m[0][ph], v);
-  v = le_biquad_tick(a->m_pk, a->z_m[1][ph], v);
-  v = le_biquad_tick(a->m_hs, a->z_m[2][ph], v);
-  v = le_biquad_tick(a->d_hs, a->z_dhs[ph], v);
-  /* The clipper, four samples at a time (#1755), the rest one by one. */
-  float os[1 << LE_OS_MAX_STAGES];
-  const int n = le_os_up(&a->os, 0, v * a->mpre_lin * a->gb_lin, os);
-  int i = 0;
-  for (; i + 4 <= n; i += 4) {
-    le_f4 w;
-    memcpy(&w, &os[i], sizeof(w));
-    const le_f4 c = le_f4_sel(
-        w >= 0.0f,
-        (le_f4){LE_AMP_CLIP_POS, LE_AMP_CLIP_POS, LE_AMP_CLIP_POS, LE_AMP_CLIP_POS},
-        (le_f4){LE_AMP_CLIP_NEG, LE_AMP_CLIP_NEG, LE_AMP_CLIP_NEG, LE_AMP_CLIP_NEG});
-    w = c * le_amp_knee4(w / c);
-    memcpy(&os[i], &w, sizeof(w));
-  }
-  for (; i < n; ++i) {
-    const float w = os[i];
-    os[i] = w >= 0.0f ? LE_AMP_CLIP_POS * le_amp_knee(w / LE_AMP_CLIP_POS)
-                      : LE_AMP_CLIP_NEG * le_amp_knee(w / LE_AMP_CLIP_NEG);
-  }
-  float y = le_hb_tick(&a->hb, 0, ph, le_os_down(&a->os, 0, os));
-  y = le_amp_hp1_tick(a->post_hp_b0, a->post_hp_a1, a->z_post_hp, y);
-  y = le_biquad_tick(a->t_bass, a->z_tone[0][ph], y);
-  y = le_biquad_tick(a->t_treb, a->z_tone[1][ph], y);
-  y = le_biquad_tick(a->lp1, a->z_lp[0][ph], y);
-  y = le_biquad_tick(a->lp2, a->z_lp[1][ph], y);
-  y = le_amp_cab(a, y * a->out_lin);
+  --a->block;
+  const float y =
+      le_lx_amp_tick(&a->amp, 0.5f * (fx_sanitize(*l) + fx_sanitize(*r)));
   *l = y;
   *r = y;
-}
-
-/* Control thread: the slot's instance, and the cabinets at this rate. */
-static int32_t fx_amp_cab_prepare(le_fx_state* fx, int slot, int cap) {
-  if (le_cab_bank_get(cap > 0 ? cap : 48000) == NULL) return LE_ERR_INVALID;
-  if (atomic_load_explicit(&fx->amp[slot], memory_order_relaxed) != NULL) {
-    return LE_OK;
-  }
-  le_fx_amp* a = (le_fx_amp*)le_rt_alloc_prefaulted(sizeof(le_fx_amp));
-  if (a == NULL) return LE_ERR_INVALID;
-  memset(a, 0, sizeof(*a));
-  le_amp_reset(a);
-  atomic_store_explicit(&fx->amp[slot], a, memory_order_release);
-  return LE_OK;
 }
 
 /* ---- Distortion (LE_FX_DISTORTION, #887 part 7) ----
@@ -8497,7 +7632,7 @@ static void fx_vinyl_update(void* ks, le_fx_dyn_head* h, const float* p, int sr,
     le_os4_design(&v->os, rate, le_os_stages(LE_FX_VINYL, rate));
     memset(v->dry_down, 0, sizeof(v->dry_down));
     memset(v->z_hp, 0, sizeof(v->z_hp));
-    le_amp_hp1(LE_VIN_DC_HZ, rate, &v->dc_b0, &v->dc_a1);
+    le_hp1_design(LE_VIN_DC_HZ, rate, &v->dc_b0, &v->dc_a1);
     double c[5];
     le_eq_design(LE_EQ_HIGHCUT, LE_VIN_RUMBLE_HZ, 0.0, 0.70710678, rate, c);
     for (int i = 0; i < 5; ++i) v->rumble[i] = (float)c[i];
@@ -8599,7 +7734,7 @@ static void fx_vinyl_kprocess(void* ks, float* l, float* r) {
      * the copy without it. */
     float d = through[ch] + copy[ch];
     float y = through[ch] +
-              le_amp_hp1_tick(v->dc_b0, v->dc_a1, v->z_dc[ch], copy[ch]);
+              le_hp1_tick(v->dc_b0, v->dc_a1, v->z_dc[ch], copy[ch]);
     if (n > 0.0f) {
       float bed = n * (shared + LE_VIN_OWN * v->hiss * le_noise(&v->rng[ch]));
       if (!v->tone_open) bed = le_biquad_tick(v->tone, v->z_tone[ch], bed);
@@ -11134,10 +10269,11 @@ static const le_fx_vtable LE_FX[] = {
                       fx_chorus_update, fx_chorus_kprocess},
     [LE_FX_WAH] = {NULL, NULL, NULL, LE_FX_WAH_PARAMS, 0, sizeof(le_fx_wah),
                    fx_wah_update, fx_wah_kprocess},
-    /* The waveshapers run oversampled, a fixed number of frames late. */
-    [LE_FX_OVERDRIVE] = {NULL, fx_os_latency_vt, NULL, LE_FX_OVERDRIVE_PARAMS, 0,
+    /* The Looper X's Overdrive, at twice the rate inside: no latency. */
+    [LE_FX_OVERDRIVE] = {NULL, NULL, NULL, LE_FX_OVERDRIVE_PARAMS, 0,
                          sizeof(le_fx_overdrive), fx_overdrive_update,
                          fx_overdrive_kprocess},
+    /* The waveshapers run oversampled, a fixed number of frames late. */
     [LE_FX_DISTORTION] = {NULL, fx_os_latency_vt, NULL, LE_FX_DISTORTION_PARAMS, 0,
                           sizeof(le_fx_distortion), fx_distortion_update,
                           fx_distortion_kprocess},
@@ -11173,9 +10309,10 @@ static const le_fx_vtable LE_FX[] = {
     [LE_FX_DUAL_OCTAVER] = {fx_dual_octaver_process, fx_octaver_latency_vt,
                             fx_dual_octaver_prepare, LE_FX_DUAL_OCTAVER_PARAMS,
                             LE_FX_F_FREE_RUNNING},
-    /* The amp and its cabinet, in its own per-slot instance (fx->amp). */
-    [LE_FX_AMP_CAB] = {fx_amp_cab_process, fx_os_latency_vt, fx_amp_cab_prepare,
-                       LE_FX_AMP_CAB_PARAMS},
+    /* The Looper X's amp and its cabinets: no latency. */
+    [LE_FX_AMP_CAB] = {NULL, NULL, NULL, LE_FX_AMP_CAB_PARAMS, 0,
+                       sizeof(le_fx_amp_cab), fx_amp_cab_update,
+                       fx_amp_cab_kprocess},
     /* Locked to the beat: a print could not stand for it lap after lap. */
     [LE_FX_PUMPER] = {fx_pumper_process, NULL, NULL, LE_FX_PUMPER_PARAMS,
                       LE_FX_F_FREE_RUNNING},

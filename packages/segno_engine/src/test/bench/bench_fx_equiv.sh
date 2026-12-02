@@ -70,6 +70,10 @@ CONSOLE_LIBM="-include src/test/bench/fx_console_libm.h"
 build_lib() { # build_lib SRC_DIR OUT
   local dir=$1 out=$2 files=""
   for f in $ISLAND; do files="$files $dir/$f"; done
+  # The Looper X kernels' own units (SEG-120), where the tree has them.
+  for f in "$dir"/core/engine_fx_lx_*.c; do
+    [ -e "$f" ] && files="$files $f"
+  done
   # shellcheck disable=SC2086
   $CC $STD $EXTRA_CFLAGS $OPT $CONSOLE_LIBM -I "$dir/core" -I "$dir/midi" \
     -I "$dir/miniaudio" $LIB_FLAGS \
