@@ -158,6 +158,8 @@ static const char* const k_moved[] = {
     "smarttune",
     /* SEG-121: the delay that matches the Looper X's. */
     "modedelay",
+    /* SEG-124: the Mod's modes match the Looper X. */
+    "mod",
     /* SEG-122: the Room reverb and the Spring matched to the Looper X's
      * captures. */
     "roomverb",
