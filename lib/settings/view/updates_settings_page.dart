@@ -15,7 +15,8 @@ import 'package:segno/settings/view/settings_fact_panel.dart';
 import 'package:segno/settings/view/updates_usb_panel.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
-import 'package:segno/update/usb/usb_update_cubit.dart';
+import 'package:segno/update/usb/cubit/take_running.dart';
+import 'package:segno/update/usb/cubit/usb_update_cubit.dart';
 import 'package:storage_repository/storage_repository.dart';
 import 'package:update_repository/update_repository.dart';
 
@@ -269,12 +270,7 @@ class _UpdatesSettingsPageState extends State<UpdatesSettingsPage> {
       create: (context) => UsbUpdateCubit(
         storage: context.read<StorageRepository>(),
         updates: context.read<UpdateRepository>(),
-        takeRunning: () => _takeRunning(context.read<LooperRepository>()),
-        onlineBusy: () =>
-            cubit.state.phase == UpdatePhase.downloading ||
-            cubit.state.raucInstalling,
-        onWorking: cubit.setUsbInstalling,
-        onStaged: cubit.showStaged,
+        takeRunning: TakeRunning(context.read<LooperRepository>()).call,
       ),
       child: BlocListener<UpdateCubit, UpdateState>(
         listenWhen: (previous, current) =>
@@ -297,16 +293,6 @@ class _UpdatesSettingsPageState extends State<UpdatesSettingsPage> {
         ),
       ),
     );
-  }
-
-  /// Whether a take is recording, overdubbing, waiting to start or counting
-  /// in (D3): a package is not copied over one.
-  static bool _takeRunning(LooperRepository looper) {
-    final state = looper.state;
-    return state.transport.countingIn ||
-        state.tracks.any(
-          (t) => t.isCapturing || t.pending || t.pendingLaunch != null,
-        );
   }
 }
 

@@ -1,4 +1,5 @@
 import 'package:operation_guards/operation_guards.dart';
+import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
 import 'package:storage_repository/storage_repository.dart';
 import 'package:usb_storage_client/usb_storage_client.dart';
 
@@ -27,6 +28,7 @@ class StorageRig {
       ejectServedTimeout: ejectServedTimeout,
       guards: guards ?? GuardRegistry(),
       exportsRoot: () async => exportsRoot,
+      storageIo: const NativeStorageIo(),
       volumeSpace: (path) {
         reads++;
         return spaces[path];
@@ -39,16 +41,16 @@ class StorageRig {
 
   /// The engine's answers, by path. The exports root does not exist on the
   /// test machine, so Internal is read at the nearest existing parent: `/`.
-  final spaces = <String, VolumeSpace?>{
-    '/': const VolumeSpace(totalBytes: internalTotal, freeBytes: internalFree),
+  final spaces = <String, StorageVolume?>{
+    '/': const (totalBytes: internalTotal, freeBytes: internalFree),
   };
 
   /// How many statvfs reads have been made.
   int reads = 0;
 
   /// Sets Internal's free space.
-  void internal({int? free, int total = internalTotal}) => spaces['/'] =
-      free == null ? null : VolumeSpace(totalBytes: total, freeBytes: free);
+  void internal({int? free, int total = internalTotal}) =>
+      spaces['/'] = free == null ? null : (totalBytes: total, freeBytes: free);
 
   Future<void> dispose() async {
     await repository.dispose();

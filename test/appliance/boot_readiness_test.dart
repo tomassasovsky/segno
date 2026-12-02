@@ -7,6 +7,8 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/appliance/boot_readiness.dart';
 import 'package:segno/logging/app_log.dart';
 
+import '../helpers/helpers.dart';
+
 const _scarlett = [
   AudioDevice(
     id: 'scarlett',
@@ -148,10 +150,12 @@ void main() {
     // Built inside each test's fakeAsync zone: a future made outside it would
     // complete on the real microtask queue, which flushMicrotasks never runs.
     BootReadiness readiness() => BootReadiness(
-      notify: (state) {
-        sent.add(state);
-        return notifyWorks;
-      },
+      console: testConsoleServices(
+        notify: (state) {
+          sent.add(state);
+          return notifyWorks;
+        },
+      ),
       firstFrame: (firstFrame = Completer<void>()).future,
       audio: () => audio,
       audioFrames: () => callbackRuns ? frames += 240000 : frames,
@@ -250,10 +254,12 @@ void main() {
     test('a readout connector that cannot be read reads none', () {
       fakeAsync((async) {
         final r = BootReadiness(
-          notify: (state) {
-            sent.add(state);
-            return true;
-          },
+          console: testConsoleServices(
+            notify: (state) {
+              sent.add(state);
+              return true;
+            },
+          ),
           firstFrame: (firstFrame = Completer<void>()).future,
           audio: () => audio,
           audioFrames: () => frames++,
@@ -359,10 +365,12 @@ void main() {
     test('a frame count that cannot be read reads refused', () {
       fakeAsync((async) {
         final r = BootReadiness(
-          notify: (state) {
-            sent.add(state);
-            return true;
-          },
+          console: testConsoleServices(
+            notify: (state) {
+              sent.add(state);
+              return true;
+            },
+          ),
           firstFrame: (firstFrame = Completer<void>()).future,
           audio: () => audio,
           audioFrames: () => throw StateError('ffi'),
@@ -395,10 +403,12 @@ void main() {
     test('a ping slower than the beat holds the next beat back', () {
       fakeAsync((async) {
         final r = BootReadiness(
-          notify: (state) {
-            sent.add(state);
-            return true;
-          },
+          console: testConsoleServices(
+            notify: (state) {
+              sent.add(state);
+              return true;
+            },
+          ),
           firstFrame: (firstFrame = Completer<void>()).future,
           audio: () => audio,
           audioFrames: () => frames++,
@@ -424,10 +434,12 @@ void main() {
       () {
         fakeAsync((async) {
           final r = BootReadiness(
-            notify: (state) {
-              sent.add(state);
-              return true;
-            },
+            console: testConsoleServices(
+              notify: (state) {
+                sent.add(state);
+                return true;
+              },
+            ),
             firstFrame: (firstFrame = Completer<void>()).future,
             audio: () => throw StateError('ffi'),
             audioFrames: () => fail('read frames of an unreadable engine'),

@@ -59,7 +59,7 @@ extension _FootLengthControl on ControlCubit {
       case FootLengthAction.undo:
         _undoLength(state.cursor);
       case FootLengthAction.redo:
-        _log('redo ch=${state.cursor}  (length surface)');
+        _trace('redo ch=${state.cursor}  (length surface)');
         redo(state.cursor);
       case FootLengthAction.stop:
         return _parkAllAccepted();
@@ -77,7 +77,7 @@ extension _FootLengthControl on ControlCubit {
 
   /// Undoes [channel]'s latest change, as the Tracks Undo tap does.
   void _undoLength(int channel) {
-    _log('undo ch=$channel  (length surface)');
+    _trace('undo ch=$channel  (length surface)');
     undo(channel);
   }
 

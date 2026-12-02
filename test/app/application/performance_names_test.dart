@@ -1,7 +1,7 @@
 import 'package:daw_export/daw_export.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:segno/app/application/performance_names.dart';
-import 'package:segno/l10n/localized.dart' show storedDefaultTrackName;
+import 'package:segno/looper/model/stored_track_name.dart';
 import 'package:segno_engine/segno_engine.dart' show TrackEffectType;
 
 void main() {

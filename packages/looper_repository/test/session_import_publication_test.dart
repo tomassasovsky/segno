@@ -6,10 +6,12 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:segno_engine/segno_engine.dart'
     show EngineSnapshot, PumpedNativeEngine, RequestAdmission, TrackSnapshot;
 
 import 'helpers/fake_audio_engine.dart';
+import 'helpers/output_peak.dart';
 
 class _ImportEngine extends PumpedNativeEngine {
   bool deviceAvailable = true;
@@ -32,9 +34,9 @@ class _ImportEngine extends PumpedNativeEngine {
   bool installForward = false;
 
   @override
-  EngineResult finalizeHistory(
+  le.EngineResult finalizeHistory(
     int channel,
-    TrackHistory history, {
+    le.TrackHistory history, {
     required List<int> imageLengths,
   }) {
     final result = super.finalizeHistory(
@@ -49,10 +51,10 @@ class _ImportEngine extends PumpedNativeEngine {
   @override
   RequestAdmission installFade({
     required int channel,
-    required FadeImage image,
+    required le.FadeImage image,
   }) {
     if (channel == refusedFadeChannel) {
-      return (result: EngineResult.notReady, request: 0);
+      return (result: le.EngineResult.notReady, request: 0);
     }
     final result = super.installFade(channel: channel, image: image);
     if (result.result.isOk) fadePosted = true;
@@ -65,7 +67,7 @@ class _ImportEngine extends PumpedNativeEngine {
     required bool reversed,
   }) {
     if (channel == refusedReverseChannel) {
-      return (result: EngineResult.notReady, request: 0);
+      return (result: le.EngineResult.notReady, request: 0);
     }
     final result = super.installReverse(
       channel: channel,
@@ -93,10 +95,10 @@ class _ImportEngine extends PumpedNativeEngine {
       (!holdReverse || !reversePosted);
 
   @override
-  EngineResult setRecordStartSettings({
+  le.EngineResult setRecordStartSettings({
     required int countInBars,
     required bool soundStart,
-    required RecordStartEditKind editKind,
+    required le.RecordStartEditKind editKind,
   }) {
     final result = super.setRecordStartSettings(
       countInBars: countInBars,
@@ -108,34 +110,34 @@ class _ImportEngine extends PumpedNativeEngine {
   }
 
   @override
-  EngineResult importLayer(
+  le.EngineResult importLayer(
     int channel,
     int lane,
     int ordinal,
     Float32List pcm,
   ) {
-    if (channel == failedChannel) return EngineResult.invalid;
+    if (channel == failedChannel) return le.EngineResult.invalid;
     final result = super.importLayer(channel, lane, ordinal, pcm);
     if (result.isOk) staged = true;
     return result;
   }
 
   @override
-  EngineResult commitSession(int baseFrames, {required int loopBeats}) {
-    if (dropCommit) return EngineResult.ok;
+  le.EngineResult commitSession(int baseFrames, {required int loopBeats}) {
+    if (dropCommit) return le.EngineResult.ok;
     final result = super.commitSession(baseFrames, loopBeats: loopBeats);
     if (result.isOk) committed = true;
     return result;
   }
 
   @override
-  EngineResult clear({int channel = 0}) {
-    if (staged && refuseCleanup) return EngineResult.notReady;
+  le.EngineResult clear({int channel = 0}) {
+    if (staged && refuseCleanup) return le.EngineResult.notReady;
     return super.clear(channel: channel);
   }
 
   @override
-  EngineResult stop() {
+  le.EngineResult stop() {
     stops++;
     return super.stop();
   }
@@ -227,7 +229,7 @@ void main() {
       engine.nextSnapshot = engine.nextSnapshot.copyWith(
         tracks: const [
           TrackSnapshot(
-            state: TrackState.empty,
+            state: le.TrackState.empty,
             volume: 1,
             muted: false,
             lengthFrames: 0,
@@ -237,7 +239,7 @@ void main() {
             peak: 0,
           ),
           TrackSnapshot(
-            state: TrackState.empty,
+            state: le.TrackState.empty,
             volume: 1,
             muted: false,
             lengthFrames: 256,
@@ -307,13 +309,11 @@ void main() {
         states.forEach(_coherent);
         expect(repository.state.tracks[0].fade.amount, .25);
         expect(repository.state.tracks[1].fade.amount, 0);
-        engine.pump(frames: 1);
-        expect(engine.snapshot().outputPeaks[0], 0);
+        expect(pumpOutputPeak(engine, frames: 1), 0);
         expect(repository.play(), EngineResult.ok);
         // The Play fades in over 480 frames (#1400), full on the last one.
-        engine.pump(frames: 480);
         // Only track 0 contributes: PCM .5 times coefficient .25.
-        expect(engine.snapshot().outputPeaks[0], closeTo(.125, 1e-6));
+        expect(pumpOutputPeak(engine, frames: 480), closeTo(.125, 1e-6));
         expect(repository.play(channel: 1), EngineResult.ok);
         engine.pump(frames: 1024);
         for (final channel in [0, 1]) {
@@ -614,7 +614,7 @@ void main() {
       await _until(() => engine.committed);
       expect(engine.commandsSettled, isFalse);
       expect(engine.snapshot().tracks[0].lengthFrames, 256);
-      expect(engine.snapshot().tracks[0].state, TrackState.empty);
+      expect(engine.snapshot().tracks[0].state, le.TrackState.empty);
       await Future<void>.delayed(const Duration(milliseconds: 20));
       _coherent(repository.state);
       states.forEach(_coherent);

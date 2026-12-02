@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:spawn_process/spawn_process.dart';
+import 'package:touch_calibration_client/src/run_helper.dart';
 import 'package:touch_calibration_client/src/touch_calibration_client.dart';
 import 'package:touch_calibration_client/src/touch_matrix.dart';
 
@@ -9,11 +9,18 @@ import 'package:touch_calibration_client/src/touch_matrix.dart';
 /// `/usr/bin/segno-touch-ctl`.
 class SystemTouchCalibrationClient implements TouchCalibrationClient {
   /// Creates a [SystemTouchCalibrationClient].
+  ///
+  /// [run] starts the helper. The composition root passes `runProcess`.
   const new({
+    required this.run,
     this.helperPath = '/usr/bin/segno-touch-ctl',
     this.readTimeout = const Duration(seconds: 20),
     this.changeTimeout = const Duration(seconds: 60),
   });
+
+  /// How a one-shot helper is started. The composition root passes
+  /// `runProcess`.
+  final RunHelper run;
 
   /// Path to the calibration helper.
   final String helperPath;
@@ -72,7 +79,7 @@ class SystemTouchCalibrationClient implements TouchCalibrationClient {
     required Duration timeout,
     bool killOnTimeout = true,
   }) async {
-    final result = await runProcess(
+    final result = await run(
       helperPath,
       args,
       timeout: timeout,
@@ -93,9 +100,12 @@ class SystemTouchCalibrationClient implements TouchCalibrationClient {
 }
 
 /// Factory: the real helper on Linux when present, else unsupported.
-TouchCalibrationClient createTouchCalibrationClient() {
+///
+/// [run] is how the real helper is started. It is ignored when this build
+/// has no helper to start.
+TouchCalibrationClient createTouchCalibrationClient({required RunHelper run}) {
   if (!Platform.isLinux) return const UnsupportedTouchCalibrationClient();
-  const system = SystemTouchCalibrationClient();
+  final system = SystemTouchCalibrationClient(run: run);
   if (!File(system.helperPath).existsSync()) {
     return const UnsupportedTouchCalibrationClient();
   }

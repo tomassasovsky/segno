@@ -8,7 +8,7 @@ import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/audio_setup/view/device_page.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/settings/settings.dart';
-import 'package:segno/wifi/wifi_cubit.dart';
+import 'package:segno/wifi/cubit/wifi_cubit.dart';
 
 import 'destination_harness.dart';
 

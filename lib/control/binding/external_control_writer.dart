@@ -1,5 +1,6 @@
 import 'package:looper_repository/looper_repository.dart';
-import 'package:segno/control/binding/control_value_resolver.dart';
+import 'package:segno/control/binding/control_rig.dart';
+import 'package:segno/control/binding/control_rig_reader.dart';
 import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/control/binding/fx_binding_resolver.dart';
 import 'package:segno/control/binding/fx_binding_target.dart';
@@ -11,11 +12,12 @@ extension ExternalControlWriter on LooperRepository {
     required Map<FxBindingTarget, bool> activations,
     required Map<FxParamTarget, double> parameters,
   }) {
+    final rig = LooperRigReads(this);
     final owners = <FxAddress>{
       for (final target in activations.keys)
-        if (bindingResolves(target)) target.address,
+        if (rig.bindingResolves(target)) target.address,
       for (final target in parameters.keys)
-        if (valueTargetResolves(target)) target.address,
+        if (rig.valueResolves(target)) target.address,
     };
     final press = <FxAddress, ({List<TrackEffect> entries, bool on})>{};
     for (final address in owners) {

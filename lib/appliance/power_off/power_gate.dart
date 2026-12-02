@@ -1,8 +1,4 @@
 import 'package:equatable/equatable.dart';
-import 'package:looper_repository/looper_repository.dart';
-import 'package:segno/backing/model/backing_state.dart';
-import 'package:segno/performance/cubit/performance_recorder_cubit.dart';
-import 'package:segno/session/cubit/session_cubit.dart';
 
 /// A point-in-time reading of what a restart or shutdown has to respect.
 ///
@@ -52,44 +48,6 @@ class PowerSnapshot extends Equatable {
     currentSessionName,
     sessionHasContent,
   ];
-}
-
-/// Projects live feature state onto a [PowerSnapshot].
-///
-/// [backing] is null when no backing player is mounted; the session then
-/// counts as having content.
-///
-/// Count-in is the looper transport's own flag, not TransportClockState
-/// running — that flag is also true while loops play, which is not in-flight.
-PowerSnapshot powerSnapshotOf({
-  required LooperState looper,
-  required PerformanceRecorderState recorder,
-  required SessionState session,
-  required BackingState? backing,
-  bool transferInFlight = false,
-  bool updateInFlight = false,
-}) {
-  return PowerSnapshot(
-    takeInFlight:
-        looper.tracks.any(
-          (track) => track.isCapturing || track.pending || track.layerInFlight,
-        ) ||
-        looper.transport.countingIn ||
-        recorder is PerformanceRecorderArmed ||
-        recorder is PerformanceRecorderFinalizing ||
-        recorder is PerformanceRecorderRendering ||
-        (recorder is PerformanceRecorderIdle && recorder.recovering),
-    transferInFlight: transferInFlight,
-    updateInFlight: updateInFlight,
-    currentSessionName: session.currentSessionName,
-    // An unknown backing (no player mounted) counts as content: the save
-    // is kept rather than a setup dropped unseen.
-    sessionHasContent:
-        looper.hasContent ||
-        backing == null ||
-        backing.prepared.isNotEmpty ||
-        backing.loaded != null,
-  );
 }
 
 /// Why a restart or shutdown is refused.

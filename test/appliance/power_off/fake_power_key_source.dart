@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:segno/appliance/power_off/power_key_source.dart';
+import 'package:power_key_client/power_key_client.dart';
 
 /// Test double: call [emitPress] to simulate a short press.
 final class FakePowerKeySource implements PowerKeySource {

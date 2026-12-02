@@ -139,6 +139,9 @@ packages/segno_engine/*.exe
 !.claude/settings.json
 !.claude/hooks/
 !.claude/skills/
+!.claude/rules/
+!.claude/rules/**
+.cursor/
 .portfolio-output/
 
 __pycache__/

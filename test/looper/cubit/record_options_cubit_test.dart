@@ -12,6 +12,7 @@ import 'package:segno/looper/model/record_options_view_state.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/test_log.dart';
 
 class _MockSettings extends Mock implements RecordSettings;
 
@@ -64,6 +65,129 @@ void main() {
     tearDown(() async {
       await cubit.close();
       await states.close();
+    });
+
+    test('measures each looper mode, and keeps it through a new option', () {
+      registerFallbackValue(LooperMode.multi);
+      when(() => owner.looperModeGate(any())).thenAnswer(
+        (call) => call.positionalArguments.first == LooperMode.free
+            ? LooperModeGate.playing
+            : LooperModeGate.open,
+      );
+      expect(cubit.state.looperModeGates, isEmpty);
+      cubit.measureLooperModes();
+      expect(cubit.state.looperModeGates, {
+        for (final mode in LooperMode.values)
+          mode: mode == LooperMode.free
+              ? LooperModeGate.playing
+              : LooperModeGate.open,
+      });
+      states.add(const RecordOptions(recDub: true));
+      expect(cubit.state.options.recDub, isTrue);
+      expect(
+        cubit.state.looperModeGates[LooperMode.free],
+        LooperModeGate.playing,
+      );
+    });
+
+    group('a looper mode request', () {
+      late LooperModeGate gate;
+
+      setUp(() {
+        registerFallbackValue(LooperMode.multi);
+        gate = LooperModeGate.open;
+        when(() => owner.looperModeGate(any())).thenAnswer((_) => gate);
+        when(() => owner.setLooperMode(any())).thenAnswer(
+          (_) async => const RecordLengthOutcome(RecordLengthStatus.applied),
+        );
+      });
+
+      test('switches at once over a stopped rig', () {
+        cubit.requestLooperMode(LooperMode.free);
+        expect(cubit.state.modeRequest?.outcome, LooperModeOutcome.switched);
+        expect(cubit.state.modeRequest?.mode, LooperMode.free);
+        verify(() => owner.setLooperMode(LooperMode.free)).called(1);
+      });
+
+      test('over playing loops asks first, and switches once confirmed', () {
+        gate = LooperModeGate.playing;
+        cubit.requestLooperMode(LooperMode.free);
+        expect(cubit.state.modeRequest?.outcome, LooperModeOutcome.confirm);
+        verifyNever(() => owner.setLooperMode(any()));
+        cubit.requestLooperMode(LooperMode.free, confirmed: true);
+        expect(cubit.state.modeRequest?.outcome, LooperModeOutcome.switched);
+        verify(() => owner.setLooperMode(LooperMode.free)).called(1);
+      });
+
+      test('is refused by a capture, even once confirmed', () {
+        gate = LooperModeGate.capturing;
+        cubit.requestLooperMode(LooperMode.free, confirmed: true);
+        expect(cubit.state.modeRequest?.outcome, LooperModeOutcome.refused);
+        expect(cubit.state.modeRequest?.gate, LooperModeGate.capturing);
+        verifyNever(() => owner.setLooperMode(any()));
+      });
+
+      // Every gate, asked and confirmed: what the request answers.
+      const outcomes = {
+        LooperModeGate.open: (
+          asked: LooperModeOutcome.switched,
+          confirmed: LooperModeOutcome.switched,
+        ),
+        LooperModeGate.playing: (
+          asked: LooperModeOutcome.confirm,
+          confirmed: LooperModeOutcome.switched,
+        ),
+        LooperModeGate.capturing: (
+          asked: LooperModeOutcome.refused,
+          confirmed: LooperModeOutcome.refused,
+        ),
+        LooperModeGate.queued: (
+          asked: LooperModeOutcome.refused,
+          confirmed: LooperModeOutcome.refused,
+        ),
+        LooperModeGate.spans: (
+          asked: LooperModeOutcome.refused,
+          confirmed: LooperModeOutcome.refused,
+        ),
+      };
+
+      test('covers every gate', () {
+        expect(outcomes.keys, unorderedEquals(LooperModeGate.values));
+      });
+
+      for (final MapEntry(key: measured, value: expected) in outcomes.entries) {
+        for (final confirmed in [false, true]) {
+          final outcome = confirmed ? expected.confirmed : expected.asked;
+          test('${measured.name}, ${confirmed ? 'confirmed' : 'asked'}: '
+              '${outcome.name}', () {
+            gate = measured;
+            cubit.requestLooperMode(LooperMode.band, confirmed: confirmed);
+            expect(
+              cubit.state.modeRequest,
+              isA<LooperModeRequest>()
+                  .having((r) => r.mode, 'mode', LooperMode.band)
+                  .having((r) => r.gate, 'gate', measured)
+                  .having((r) => r.outcome, 'outcome', outcome),
+            );
+            if (outcome == LooperModeOutcome.switched) {
+              verify(() => owner.setLooperMode(LooperMode.band)).called(1);
+            } else {
+              verifyNever(() => owner.setLooperMode(any()));
+            }
+          });
+        }
+      }
+
+      test('says each request apart, and nothing once closed', () async {
+        cubit.requestLooperMode(LooperMode.free);
+        final first = cubit.state.modeRequest!;
+        cubit.requestLooperMode(LooperMode.free);
+        expect(cubit.state.modeRequest, isNot(first));
+        await cubit.close();
+        cubit.requestLooperMode(LooperMode.band);
+        verify(() => owner.setLooperMode(LooperMode.free)).called(2);
+        verifyNever(() => owner.setLooperMode(LooperMode.band));
+      });
     });
 
     blocTest<RecordOptionsCubit, RecordOptionsViewState>(
@@ -140,6 +264,7 @@ void main() {
       store = _Store()..values['looper.mode'] = LooperMode.free.code;
       repository = LooperRepository(engine: FakeAudioEngine());
       owner = RecordSettings(
+        log: silentLog,
         repository: repository,
         settings: SettingsRepository(store: store),
       );

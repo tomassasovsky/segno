@@ -84,4 +84,18 @@ abstract interface class PlatformUpdateBackend {
   /// unverified, not newer, or outside staging; nothing is changed then. The
   /// copy is removed however it ends.
   Stream<double> installPackage(String path);
+
+  /// Deletes the package copied to [path] that [installPackage] will not
+  /// see. Never throws: a copy that cannot be deleted is left for [recover]'s
+  /// sweep.
+  void discardPackage(String path);
+
+  /// Halts the console. Returns once the halt is queued; throws on failure,
+  /// an `UpdateInstallingException` when the installer refused because an
+  /// install is in progress (#1498).
+  Future<void> powerOff();
+
+  /// Restarts the console, into a staged update when one is staged. Throws
+  /// as [powerOff] does.
+  Future<void> reboot();
 }

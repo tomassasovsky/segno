@@ -10,6 +10,7 @@ import 'package:segno/looper/model/playback_options.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/test_log.dart';
 
 class _Store extends FakeKeyValueStore {
   Completer<void>? onceWrite;
@@ -30,6 +31,7 @@ void main() {
     store = _Store();
     repository = LooperRepository(engine: FakeAudioEngine());
     owner = PlaybackSettings(
+      log: silentLog,
       repository: repository,
       settings: SettingsRepository(store: store),
     );

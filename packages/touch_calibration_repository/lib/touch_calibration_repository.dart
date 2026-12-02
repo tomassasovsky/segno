@@ -1,0 +1,8 @@
+/// One screen's touch calibration, and the fit that turns taps into a matrix.
+library;
+
+export 'package:touch_calibration_client/touch_calibration_client.dart'
+    show TouchMatrix, TouchPoint, TouchScreen;
+
+export 'src/fit_touch_matrix.dart' show fitTouchMatrix;
+export 'src/touch_calibration_repository.dart';

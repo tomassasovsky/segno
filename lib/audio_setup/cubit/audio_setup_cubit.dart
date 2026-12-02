@@ -5,7 +5,7 @@ import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:operation_guards/operation_guards.dart';
-import 'package:segno/logging/app_log.dart';
+import 'package:segno/logging/log_sink.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 part 'audio_setup_state.dart';
@@ -23,17 +23,26 @@ part 'audio_setup_state.dart';
 /// It also owns the record offset (#1541): the one saved for the running
 /// device, rate and buffer, or, when an open owes one that was never saved,
 /// one measured through the interface's own loopback and saved.
-class AudioSetupCubit extends Cubit<AudioSetupState> {
+class AudioSetupCubit({
+  required final LooperRepository _repository,
+  required final SettingsRepository _settings,
+  required final LogSink _log,
+  required final GuardRegistry _guards,
+  required final BackingRepository _backing,
+
+  /// Cadence of the gated re-enumeration poll (see [beginDeviceScan]).
+  ///
+  /// A non-positive interval means DO NOT re-enumerate periodically at all.
+  /// That is for a harness whose device list never changes: a widget test
+  /// verifies its invariants before any tearDown runs, so a periodic timer
+  /// left live for the length of the test body fails it however promptly the
+  /// cubit is closed afterwards.
+  final Duration _deviceRefreshInterval = const Duration(seconds: 1),
+}) extends Cubit<AudioSetupState> {
   /// Creates an [AudioSetupCubit] backed by [_repository], persisting the
   /// config through [_settings]. [_guards] is the app's operation table, and
   /// [_backing] the backing player an apply stops along with the tracks.
-  new({
-    required this._repository,
-    required this._settings,
-    required this._guards,
-    required this._backing,
-    this._deviceRefreshInterval = const Duration(seconds: 1),
-  }) : super(const AudioSetupState()) {
+  this : super(const AudioSetupState()) {
     _subscription = _repository.looperState.listen(_onLooperState);
 
     // Hydrate from the repository immediately — [looperState] is a broadcast
@@ -53,20 +62,7 @@ class AudioSetupCubit extends Cubit<AudioSetupState> {
     unawaited(_syncRecordOffset());
   }
 
-  final LooperRepository _repository;
-  final SettingsRepository _settings;
-  final GuardRegistry _guards;
-  final BackingRepository _backing;
   late final StreamSubscription<LooperState> _subscription;
-
-  /// Cadence of the gated re-enumeration poll (see [beginDeviceScan]).
-  ///
-  /// A non-positive interval means DO NOT re-enumerate periodically at all.
-  /// That is for a harness whose device list never changes: a widget test
-  /// verifies its invariants before any tearDown runs, so a periodic timer
-  /// left live for the length of the test body fails it however promptly the
-  /// cubit is closed afterwards.
-  final Duration _deviceRefreshInterval;
 
   Timer? _deviceRefreshTimer;
 
@@ -1063,7 +1059,7 @@ class AudioSetupCubit extends Cubit<AudioSetupState> {
     } on Object catch (error) {
       // Whatever went wrong, an owed offset must not leave the console
       // silent.
-      AppLog.error('record offset: not settled: $error');
+      _log.error('record offset: not settled: $error');
       if (owed && !isClosed) _repository.setRecordOffset(0);
     }
   }
@@ -1115,7 +1111,7 @@ class AudioSetupCubit extends Cubit<AudioSetupState> {
         frames: offset,
       );
     } on Object catch (error) {
-      AppLog.error('record offset: measured offset not saved: $error');
+      _log.error('record offset: measured offset not saved: $error');
     }
   }
 
@@ -1130,7 +1126,7 @@ class AudioSetupCubit extends Cubit<AudioSetupState> {
       );
       return saved != null && saved > 0 ? saved : null;
     } on Object catch (error) {
-      AppLog.error('record offset: saved offset unreadable: $error');
+      _log.error('record offset: saved offset unreadable: $error');
       return null;
     }
   }
@@ -1154,7 +1150,7 @@ class AudioSetupCubit extends Cubit<AudioSetupState> {
       final result = await _repository.measureLoopbackLatency();
       if (isClosed) return (offset: null, interrupted: true);
       if (result.outcome != LatencyOutcome.done || result.offsetFrames <= 0) {
-        AppLog.warn(
+        _log.warn(
           'record offset: loopback measurement of $profile failed: '
           '${result.outcome.name} (${result.engineResult.name})',
         );
@@ -1166,13 +1162,13 @@ class AudioSetupCubit extends Cubit<AudioSetupState> {
       offsets.add(result.offsetFrames);
     }
     if ((offsets[0] - offsets[1]).abs() > _loopbackTolerance) {
-      AppLog.warn(
+      _log.warn(
         'record offset: loopback measurements of $profile disagree: '
         '${offsets.join(' and ')} frames',
       );
       return (offset: null, interrupted: false);
     }
-    AppLog.info(
+    _log.info(
       'record offset: $profile measured through the loopback: '
       '${offsets[1]} frames',
     );

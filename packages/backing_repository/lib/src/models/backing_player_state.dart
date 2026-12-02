@@ -1,5 +1,6 @@
+import 'package:audio_values/audio_values.dart';
+import 'package:backing_repository/src/models/backing_transport.dart';
 import 'package:equatable/equatable.dart';
-import 'package:segno_engine/segno_engine.dart';
 
 /// The backing player as the repository presents it: the engine's voice
 /// mapped back to asset digests, plus what the repository is doing.

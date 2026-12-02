@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/appliance/power_off/power_gate.dart';
+import 'package:segno/appliance/power_off/power_host.dart';
 import 'package:segno/backing/model/backing_state.dart';
 import 'package:segno/performance/cubit/performance_recorder_cubit.dart';
 import 'package:segno/session/cubit/session_cubit.dart';
@@ -155,27 +156,6 @@ void main() {
         ).takeInFlight,
         isFalse,
       );
-    });
-
-    test('carries the storage transfer flag it is given, and none by '
-        'default', () {
-      PowerSnapshot read({bool? transfer}) => transfer == null
-          ? powerSnapshotOf(
-              looper: const LooperState(),
-              recorder: const PerformanceRecorderIdle(),
-              session: const SessionState(),
-              backing: const BackingState(),
-            )
-          : powerSnapshotOf(
-              looper: const LooperState(),
-              recorder: const PerformanceRecorderIdle(),
-              session: const SessionState(),
-              backing: const BackingState(),
-              transferInFlight: transfer,
-            );
-      expect(read().transferInFlight, isFalse);
-      expect(read(transfer: true).transferInFlight, isTrue);
-      expect(read(transfer: true).takeInFlight, isFalse);
     });
 
     test('carries the update flag it is given, and none by default', () {

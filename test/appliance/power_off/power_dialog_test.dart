@@ -4,19 +4,21 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:operation_guards/operation_guards.dart';
-import 'package:segno/appliance/power_off/power_cubit.dart';
+import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
 import 'package:segno/appliance/power_off/power_dialog.dart';
 import 'package:segno/appliance/power_off/power_gate.dart';
 import 'package:segno/theme/theme.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/test_log.dart';
 
 const _named = PowerSnapshot(currentSessionName: 'friday-set');
 
 PowerCubit _cubit({List<String>? log}) => PowerCubit(
+  log: silentLog,
   stopTransport: () {},
   flush: ({required retry}) {},
-  storageSettled: () async {},
+  storage: PowerStorage(),
   guards: GuardRegistry(),
   pedalGoodbye: () {},
   powerOff: () async => log?.add('powerOff'),

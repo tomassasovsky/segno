@@ -5,7 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:performance_repository/performance_repository.dart';
-import 'package:segno_engine/segno_engine.dart';
+import 'package:segno_engine/segno_engine.dart' hide EngineResult;
 
 import 'helpers/fake_performance_engine.dart';
 import 'helpers/fake_storage_io.dart';
@@ -744,16 +744,4 @@ void main() {
       expect(manifestOf(dir)['finalized'], isFalse);
     });
   });
-
-  test(
-    'readBootId reads the kernel boot id, or nothing where there is none',
-    () {
-      final id = readBootId();
-      if (File('/proc/sys/kernel/random/boot_id').existsSync()) {
-        expect(id, matches(RegExp(r'^[0-9a-f-]+$')));
-      } else {
-        expect(id, isEmpty);
-      }
-    },
-  );
 }

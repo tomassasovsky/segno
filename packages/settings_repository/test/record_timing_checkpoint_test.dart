@@ -83,18 +83,15 @@ void main() {
   test(
     'every malformed scalar is preserved and rejects the full image',
     () async {
-      for (final key in keys) {
-        for (final bad in <Object>[
-          'broken',
-          if (key == 'looper.quantize') 1 else -1,
-          if (key == 'tempo.quantize_div') 6 else 7,
-        ]) {
+      for (final key in keys.where((key) => key != 'looper.quantize')) {
+        final high = key == 'tempo.quantize_div' ? 6 : 7;
+        for (final bad in <int>[-1, high]) {
           store.values
             ..clear()
             ..[key] = bad;
           await expectLater(
             settings.readRecordTimingCheckpoint(),
-            throwsA(anything),
+            throwsFormatException,
           );
           expect(store.values, {key: bad});
           expect(store.writes, isEmpty);

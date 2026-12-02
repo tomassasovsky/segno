@@ -6,6 +6,7 @@ import 'package:segno/looper/application/record_settings.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/test_log.dart';
 
 class _GatedLengthStore extends FakeKeyValueStore {
   final entered = Completer<void>();
@@ -31,7 +32,11 @@ void main() {
     final store = _GatedLengthStore();
     final settings = SettingsRepository(store: store);
     await settings.saveLooperMode(LooperMode.free.code);
-    final owner = RecordSettings(repository: repository, settings: settings);
+    final owner = RecordSettings(
+      log: silentLog,
+      repository: repository,
+      settings: settings,
+    );
     await owner.load();
     addTearDown(() async {
       if (!store.release.isCompleted) store.release.complete();

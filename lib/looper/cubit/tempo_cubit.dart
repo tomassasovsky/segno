@@ -6,15 +6,13 @@ import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/looper/model/tempo_state.dart';
 
 /// Presents the application-owned tempo, Click, and recording-start settings.
-class TempoCubit extends Cubit<TempoState> {
+class TempoCubit({required TempoSettings settings}) extends Cubit<TempoState> {
   /// Borrows [settings]; closing the view never closes the transaction owner.
-  new({required TempoSettings settings})
-    : _settings = settings,
-      super(settings.state) {
+  this : super(settings.state) {
     _subscription = settings.stream.listen(emit);
   }
 
-  final TempoSettings _settings;
+  final TempoSettings _settings = settings;
   late final StreamSubscription<TempoState> _subscription;
 
   Future<void> setTempo(double bpm) => _settings.setTempo(bpm);

@@ -29,12 +29,12 @@ part 'inputs_state.dart';
 /// because an input is called what the player calls it on every surface that
 /// shows one — the Audio face's input chips, the Tracks routing summary and the
 /// per-track lane list all read the same names through `l10n.inputName`.
-class InputsCubit extends Cubit<InputsState> {
+class InputsCubit({
+  required SettingsRepository settings,
+  required LooperRepository repository,
+}) extends Cubit<InputsState> {
   /// Creates an [InputsCubit] that follows [repository]'s open device.
-  new({
-    required SettingsRepository settings,
-    required LooperRepository repository,
-  }) : super(const InputsState()) {
+  this : super(const InputsState()) {
     _aliases = PortAliases(
       settings: settings,
       repository: repository,

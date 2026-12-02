@@ -19,19 +19,17 @@ part 'interface_inputs_state.dart';
 ///
 /// Nothing here turns 48 V on by itself: [setPhantomPower] runs only when the
 /// player asks, after the page's confirmation.
-class InterfaceInputsCubit extends Cubit<InterfaceInputsState> {
+class InterfaceInputsCubit({
+  required final LooperRepository _repository,
+  final Duration _watchInterval = const Duration(milliseconds: 500),
+}) extends Cubit<InterfaceInputsState> {
   /// Creates an [InterfaceInputsCubit] that follows [_repository]'s open
   /// device.
-  new({
-    required this._repository,
-    this._watchInterval = const Duration(milliseconds: 500),
-  }) : super(const InterfaceInputsState()) {
+  this : super(const InterfaceInputsState()) {
     _subscription = _repository.looperState.listen(_followDevice);
     _followDevice(_repository.state);
   }
 
-  final LooperRepository _repository;
-  final Duration _watchInterval;
   late final StreamSubscription<LooperState> _subscription;
   Timer? _watch;
 

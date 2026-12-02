@@ -10,6 +10,7 @@ class FxState extends Equatable {
     this.track = 0,
     this.output = 0,
     this.part = FxTrackPart.whole,
+    this.fitsRoom = const {},
   });
 
   /// An [FxState] pointed at [destination], with the other strips at their
@@ -44,6 +45,11 @@ class FxState extends Equatable {
   /// Which part of [track] is selected.
   final FxTrackPart part;
 
+  /// Whether each addition the library last weighed fits the processing left
+  /// at its destination, by the library's key for it
+  /// ([FxCubit.weighAdditions]).
+  final Map<String, bool> fitsRoom;
+
   /// The selected source within the current kind.
   int get index => switch (kind) {
     FxDestinationKind.liveInput => input,
@@ -57,7 +63,12 @@ class FxState extends Equatable {
 
   /// A copy with the given fields replaced. [index] writes the current kind's
   /// own remembered source.
-  FxState copyWith({FxDestinationKind? kind, int? index, FxTrackPart? part}) {
+  FxState copyWith({
+    FxDestinationKind? kind,
+    int? index,
+    FxTrackPart? part,
+    Map<String, bool>? fitsRoom,
+  }) {
     final nextKind = kind ?? this.kind;
     return FxState(
       kind: nextKind,
@@ -71,9 +82,10 @@ class FxState extends Equatable {
           ? index
           : output,
       part: part ?? this.part,
+      fitsRoom: fitsRoom ?? this.fitsRoom,
     );
   }
 
   @override
-  List<Object?> get props => [kind, input, track, output, part];
+  List<Object?> get props => [kind, input, track, output, part, fitsRoom];
 }

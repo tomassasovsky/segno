@@ -1,6 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:segno/app/fx_catalogue_bundle.dart';
 import 'package:segno/library/application/eds_setup.dart';
 import 'package:segno/session/new_loop_template.dart';
 import 'package:segno_engine/segno_engine.dart' show MockAudioEngine;
@@ -20,6 +22,9 @@ class _WithoutBoomDry extends TestAssetBundle {
   }
 }
 
+FxCatalogueRepository _catalogue(AssetBundle bundle) =>
+    FxCatalogueRepository(source: AssetBundleFxCatalogueSource(bundle));
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -36,7 +41,7 @@ void main() {
 
     test('builds one rack per track from the shipped presets, with only '
         'the pedals each turns on, Post and the chain on', () async {
-      final template = await loadEdsSetup(TestAssetBundle());
+      final template = await loadEdsSetup(_catalogue(TestAssetBundle()));
 
       expect(template, isNotNull);
       expect(template!.names, {0: 'Guitar', 1: 'Boom', 2: 'RC20', 3: 'Vox'});
@@ -71,7 +76,7 @@ void main() {
     });
 
     test('the four racks fit the 96 kHz effects budget together', () async {
-      final template = (await loadEdsSetup(TestAssetBundle()))!;
+      final template = (await loadEdsSetup(_catalogue(TestAssetBundle())))!;
 
       final cost = template.trackChains.values.fold(
         0,
@@ -83,7 +88,7 @@ void main() {
 
     test('fits a 96 kHz rig through the admission every edit uses, and a '
         'template four times as heavy does not', () async {
-      final template = (await loadEdsSetup(TestAssetBundle()))!;
+      final template = (await loadEdsSetup(_catalogue(TestAssetBundle())))!;
       final engine = MockAudioEngine();
       final looper = LooperRepository(engine: engine)
         ..startEngine(const EngineConfig(sampleRate: 96000));
@@ -111,7 +116,7 @@ void main() {
     });
 
     test('a missing preset gives no template', () async {
-      expect(await loadEdsSetup(_WithoutBoomDry()), isNull);
+      expect(await loadEdsSetup(_catalogue(_WithoutBoomDry())), isNull);
     });
   });
 }

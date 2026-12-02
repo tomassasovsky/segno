@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:local_storage_client/testing.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
@@ -14,29 +15,36 @@ import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/application/owned_value_port.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/control/control.dart';
-import 'package:segno/looper/bloc/looper_bloc.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
+import 'package:segno/tuner/application/tuner_settings.dart';
 // The effect models come from the looper_repository barrel (the domain types
 // setLaneEffects expects); hide the engine-package originals to disambiguate.
 import 'package:segno_engine/segno_engine.dart'
     hide
         BuiltInEffect,
         EngineConfig,
+        EngineResult,
         PluginEffect,
+        RecordStartEditKind,
+        RecordTiming,
         TrackEffect,
-        TrackEffectType;
+        TrackEffectType,
+        TrackState;
+import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/fake_click_mode_control.dart';
 import '../helpers/fake_click_volume_control.dart';
 import '../helpers/fake_decay_control.dart';
-import '../helpers/fake_key_value_store.dart';
+
 import '../helpers/fake_one_shot_control.dart';
 import '../helpers/fake_record_length_control.dart';
 import '../helpers/fake_record_start_control.dart';
 import '../helpers/fake_record_timing_control.dart';
 import '../helpers/test_fade_settings.dart';
+import '../helpers/test_log.dart';
 import '../helpers/test_mix_settings.dart';
 
 /// The control-sequence fuzzer: the REAL native engine (device-free pump) +
@@ -994,12 +1002,16 @@ class _Harness {
       (_) => sim.hello(),
     );
     performance = PerformanceRepository(
+      bootId: () => '',
+      storageIo: NativeStorageIo.new,
       guards: GuardRegistry(),
       engine: engine,
       exportsRoot: () async => tempDir.path,
     );
     final ownedFade = testFadeSettings();
     control = ControlCubit(
+      sessions: SessionControls(),
+      log: silentLog,
       fxPersistence: fxPersistence,
       looper: repo,
       mixSettings: mixSettings,
@@ -1018,6 +1030,7 @@ class _Harness {
         recordTiming: FakeRecordTimingControl(),
         fade: ownedFade,
       ),
+      tunerSettings: TunerSettings(settings: settings),
     );
     cubit = PedalCubit(pedal: pedalRepo); // LED frames round-trip the codec
     settle(fa);

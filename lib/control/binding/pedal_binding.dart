@@ -8,6 +8,7 @@ import 'package:segno/control/binding/fx_binding_target.dart';
 /// `controller_repository`, where part 7 moved it so a discrete MIDI CC and a
 /// footswitch mean the SAME two things by the same names. Callers that import
 /// this library for `PedalBinding` keep getting it from here.
+
 export 'package:controller_repository/controller_repository.dart'
     show BindingBehavior;
 export 'package:segno/control/binding/binding_scope.dart' show BindingScope;

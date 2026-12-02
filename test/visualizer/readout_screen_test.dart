@@ -1,26 +1,89 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:readout_repository/readout_repository.dart';
+import 'package:segno/visualizer/cubit/readout_screen_cubit.dart';
 import 'package:segno/visualizer/readout_screen.dart';
 import 'package:segno/visualizer/waveform_window.dart';
 
-void main() {
-  group(ReadoutScreen, () {
-    testWidgets('is blank until the main screen shows it', (tester) async {
-      final link = ReadoutScreenLink();
-      addTearDown(link.dispose);
+class _MockCubit extends MockCubit<ReadoutScreenState>
+    implements ReadoutScreenCubit;
 
-      await tester.pumpWidget(ReadoutScreen(link: link));
+void main() {
+  group(ReadoutScreenView, () {
+    late _MockCubit cubit;
+    late StreamController<ReadoutScreenState> states;
+    final blank = ReadoutScreenState(frame: emptyWaveformFrame);
+
+    setUpAll(() => registerFallbackValue((x: 0.0, y: 0.0)));
+
+    setUp(() {
+      cubit = _MockCubit();
+      states = StreamController<ReadoutScreenState>.broadcast(sync: true);
+      whenListen(cubit, states.stream, initialState: blank);
+    });
+    tearDown(() => states.close());
+
+    Widget view() => BlocProvider<ReadoutScreenCubit>.value(
+      value: cubit,
+      child: const ReadoutScreenView(),
+    );
+
+    testWidgets('is blank until the main screen shows it', (tester) async {
+      await tester.pumpWidget(view());
       expect(find.byType(WaveformWindowApp), findsNothing);
 
-      link.visible.value = true;
+      states.add(blank.copyWith(visible: true));
       await tester.pump();
       expect(find.byType(WaveformWindowApp), findsOneWidget);
 
-      link.visible.value = false;
+      states.add(blank.copyWith(visible: false));
       await tester.pump();
       expect(find.byType(WaveformWindowApp), findsNothing);
       // Unmount before the harness checks timers: the chrome shell arms
       // cursor/chrome idle timers its dispose cancels.
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('hands each frame and readout to the readout it draws', (
+      tester,
+    ) async {
+      final shown = blank.copyWith(visible: true);
+      states.add(shown);
+      await tester.pumpWidget(view());
+      states.add(shown);
+      await tester.pump();
+      final frame = (
+        samples: Float32List.fromList([0.5]),
+        progress: 0.25,
+        selectedTrack: 'Drums',
+      );
+      states.add(
+        shown.copyWith(
+          frame: frame,
+          readout: const PerformanceReadout(tsNum: 7),
+        ),
+      );
+      await tester.pump();
+      final app = tester.widget<WaveformWindowApp>(
+        find.byType(WaveformWindowApp),
+      );
+      expect(app.frame.value, frame);
+      expect(app.readout.value.tsNum, 7);
+
+      final refused = <ReadoutRefusal>[];
+      final subscription = app.refusals.listen(refused.add);
+      addTearDown(subscription.cancel);
+      states.add(
+        shown.copyWith(refusals: 1, refusal: ReadoutRefusal.tempoClearLocked),
+      );
+      await tester.pump();
+      expect(refused, [ReadoutRefusal.tempoClearLocked]);
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
@@ -31,29 +94,27 @@ void main() {
         ..devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final link = ReadoutScreenLink();
-      addTearDown(link.dispose);
-      link.visible.value = true;
-
-      await tester.pumpWidget(ReadoutScreen(link: link));
+      when(() => cubit.calibrationTap(any())).thenReturn(null);
+      final shown = blank.copyWith(visible: true);
+      states.add(shown);
+      await tester.pumpWidget(view());
+      states.add(shown);
+      await tester.pump();
       expect(find.byType(WaveformWindowApp), findsOneWidget);
 
-      link.calibration.value = (target: (x: 0.25, y: 0.5), label: '2 of 5');
+      states.add(
+        shown.copyWith(
+          calibration: () => (target: (x: 0.25, y: 0.5), label: '2 of 5'),
+        ),
+      );
       await tester.pump();
       expect(find.byType(WaveformWindowApp), findsNothing);
       expect(find.text('2 of 5'), findsOneWidget);
       final target = find.byKey(const Key('touch_calibration_target'));
       expect(tester.getCenter(target), const Offset(256, 300));
 
-      final taps = <({double x, double y})>[];
-      await tester.pumpWidget(
-        ReadoutCalibrationFace(
-          calibration: link.calibration.value!,
-          onTap: taps.add,
-        ),
-      );
       await tester.tapAt(const Offset(512, 150));
-      expect(taps, [(x: 0.5, y: 0.25)]);
+      verify(() => cubit.calibrationTap((x: 0.5, y: 0.25))).called(1);
 
       await tester.pumpWidget(const SizedBox.shrink());
     });

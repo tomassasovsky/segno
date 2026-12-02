@@ -9,6 +9,7 @@ import 'package:segno/looper/model/tempo_state.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/test_log.dart';
 
 class _Store extends FakeKeyValueStore {
   Completer<void>? modeWrite;
@@ -29,6 +30,7 @@ void main() {
     store = _Store();
     repository = LooperRepository(engine: FakeAudioEngine());
     owner = TempoSettings(
+      log: silentLog,
       repository: repository,
       settings: SettingsRepository(store: store),
     );

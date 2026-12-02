@@ -1,10 +1,11 @@
 import 'dart:async';
 
+import 'package:audio_values/audio_values.dart';
 import 'package:instrument_repository/src/models/instruments_state.dart';
 import 'package:instrument_repository/src/models/working_copy.dart';
 import 'package:instrument_repository/src/note_dispatcher.dart';
 import 'package:instrument_repository/src/route_compiler.dart';
-import 'package:segno_engine/segno_engine.dart';
+import 'package:segno_engine/segno_engine.dart' hide EngineResult;
 
 /// What one engine slot was last given (patch index or null, and params).
 typedef _SlotImage = ({int? patch, List<double> params});
@@ -67,7 +68,12 @@ class InstrumentRepository {
   int _epoch = 0;
 
   /// The engine's sounds.
-  SynthCatalogue get catalogue => _catalogue ??= _engine.synthCatalogue();
+  SynthCatalogue get _sounds => _catalogue ??= _engine.synthCatalogue();
+
+  /// The default parameters of the engine's sound [soundId], or null when the
+  /// engine has no such sound.
+  List<double>? soundDefaults(String soundId) =>
+      _sounds.byId(soundId)?.defaults;
 
   /// The current state.
   InstrumentsState get state => _state;
@@ -104,7 +110,7 @@ class InstrumentRepository {
       workingCopy: next,
       unavailable: {
         for (final i in next.instruments)
-          if (catalogue.byId(i.soundId) == null) i.id,
+          if (_sounds.byId(i.soundId) == null) i.id,
       },
       auditions: {
         for (final e in _state.auditions.entries)
@@ -129,7 +135,7 @@ class InstrumentRepository {
   /// returns to the saved sound, and writing the definition commits it.
   /// [EngineResult.invalid] for an unknown instrument or sound.
   EngineResult listen(String id, String soundId) {
-    if (workingCopy.byId(id) == null || catalogue.byId(soundId) == null) {
+    if (workingCopy.byId(id) == null || _sounds.byId(soundId) == null) {
       return EngineResult.invalid;
     }
     _runtime(auditions: {..._state.auditions, id: soundId}, dropDraft: id);
@@ -197,11 +203,11 @@ class InstrumentRepository {
     if (instrument == null) return null;
     final audition = _state.auditions[id];
     if (audition != null) {
-      final patch = catalogue.byId(audition)!;
+      final patch = _sounds.byId(audition)!;
       return (patch: patch.index, params: _state.drafts[id] ?? patch.defaults);
     }
     return (
-      patch: catalogue.byId(instrument.soundId)?.index,
+      patch: _sounds.byId(instrument.soundId)?.index,
       params: _state.drafts[id] ?? instrument.params,
     );
   }

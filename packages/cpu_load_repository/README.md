@@ -4,18 +4,23 @@ Repository for the console's CPU load as a share of the whole machine, where
 all cores together are 100%. It reads the cores' idle time from the Linux
 kernel's `/proc/stat` and the clock from `/proc/uptime`, and reports a whole
 percent. It is pure Dart with no
-Flutter dependency. The app creates it with `CpuLoadRepository.system()` in
-`lib/app/run_segno.dart`, and `CpuLoadCubit` feeds the figure to the looper
-screen's top bar.
+Flutter dependency. The repository takes a reader; it does not open `/proc`.
+The app opens `/proc` in `systemCpuLoad` (`lib/app/run_segno.dart`) and passes
+that reader in, or passes `CpuLoadRepository.unsupported()` when `/proc` is
+absent. `CpuLoadCubit` feeds the figure to the looper screen's top bar.
 
 ## Usage
 
 ```dart
+import 'dart:io';
+
 import 'package:cpu_load_repository/cpu_load_repository.dart';
 
 void showLoad() {
-  final cpu = CpuLoadRepository.system();
-  if (!cpu.isSupported) return;
+  final cpu = CpuLoadRepository(
+    read: (name) => File('/proc/$name').readAsString(),
+    cores: Platform.numberOfProcessors,
+  );
   final subscription = cpu.watch().listen((percent) => print('CPU $percent%'));
   // Later: subscription.cancel() stops sampling.
 }
@@ -33,9 +38,10 @@ if (earlier != null && later != null) {
 
 ## Notes
 
-- `CpuLoadRepository.system()` returns `CpuLoadRepository.unsupported()` when
-  `/proc/stat` or `/proc/uptime` does not exist (the macOS desktop). Its
-  `watch()` stream is empty.
+- A machine without `/proc/stat` or `/proc/uptime` (the macOS desktop) is
+  given `CpuLoadRepository.unsupported()`. Its `watch()` stream is empty.
+  Opening those files is the caller's job. The app does it in
+  `systemCpuLoad`.
 - Load is the share of the elapsed time on every online core that was not
   idle: 1 - (idle + I/O wait) / (elapsed time x cores) between two reads.
   Idle and I/O wait come from the aggregate `cpu` line of `/proc/stat`,

@@ -2,12 +2,12 @@ part of 'notices_cubit.dart';
 
 /// A notice as it is on screen: the [notice] and the [serial] of the show,
 /// which is new each time it is shown, so a repeat restarts its time.
-class ShownNotice extends Equatable {
-  /// Creates a [ShownNotice].
+class ShownNoticeOf<L> extends Equatable {
+  /// Creates a [ShownNoticeOf].
   const new({required this.notice, required this.serial, required this.age});
 
   /// What it says.
-  final Notice notice;
+  final NoticeOf<L> notice;
 
   /// Which show this is: higher is newer.
   final int serial;
@@ -18,10 +18,13 @@ class ShownNotice extends Equatable {
   /// reaches a time server.
   final Stopwatch age;
 
-  /// The share of its [Notice.duration] still to go, from 1 to 0.
+  /// The share of its countdown still to go, from 1 to 0. A brief
+  /// confirmation stays at 1 until [NoticeOf.settle] has passed.
   double get left {
+    final elapsed = age.elapsedMicroseconds - notice.settle.inMicroseconds;
+    if (elapsed <= 0) return 1;
     final total = notice.duration.inMicroseconds;
-    return (1 - age.elapsedMicroseconds / total).clamp(0.0, 1.0);
+    return (1 - elapsed / total).clamp(0.0, 1.0);
   }
 
   @override
@@ -29,8 +32,8 @@ class ShownNotice extends Equatable {
 }
 
 /// Everything the notice surfaces draw (#1562).
-class NoticesState extends Equatable {
-  /// Creates a [NoticesState].
+class NoticesStateOf<L> extends Equatable {
+  /// Creates a [NoticesStateOf].
   const new({
     this.message,
     this.banners = const [],
@@ -39,13 +42,13 @@ class NoticesState extends Equatable {
   });
 
   /// The top bar's passing message, in place of the session name.
-  final ShownNotice? message;
+  final ShownNoticeOf<L>? message;
 
   /// The must-act messages that stand, oldest first.
-  final List<ShownNotice> banners;
+  final List<ShownNoticeOf<L>> banners;
 
   /// Each track's passing message, by channel.
-  final Map<int, ShownNotice> tracks;
+  final Map<int, ShownNoticeOf<L>> tracks;
 
   /// Whether the Power screen is up: nothing is shown while it is, and the
   /// must-act messages come back after it.
@@ -53,13 +56,13 @@ class NoticesState extends Equatable {
 
   /// The must-act message the top bar shows: critical before warning before
   /// the rest, then the newest. Null while [held].
-  ShownNotice? get banner {
+  ShownNoticeOf<L>? get banner {
     if (held || banners.isEmpty) return null;
     return banners.reduce((best, next) => _outranks(next, best) ? next : best);
   }
 
   /// [channel]'s passing message, null while [held].
-  ShownNotice? trackMessage(int channel) => held ? null : tracks[channel];
+  ShownNoticeOf<L>? trackMessage(int channel) => held ? null : tracks[channel];
 
   /// The passing message a top bar says: its own [message] or a track's,
   /// whichever is newer, with the track's channel when it is a track's.
@@ -67,16 +70,21 @@ class NoticesState extends Equatable {
   /// A track whose card is on the bar's screen ([onCard]) says its message
   /// on the card, so the bar leaves it out; with no [onCard] the screen has
   /// no track cards and the bar says every track's. Null while [held].
-  ({int? channel, ShownNotice shown})? passing({
+  ({int? channel, ShownNoticeOf<L> shown})? passing({
     bool Function(int channel)? onCard,
+    bool includeDetailCards = true,
   }) {
     if (held) return null;
-    ({int? channel, ShownNotice shown})? newest = switch (message) {
-      final message? => (channel: null, shown: message),
+    ({int? channel, ShownNoticeOf<L> shown})? newest = switch (message) {
+      final message?
+          when includeDetailCards || message.notice.detailRows == null =>
+        (channel: null, shown: message),
       null => null,
+      _ => null,
     };
     for (final MapEntry(key: channel, value: shown) in tracks.entries) {
       if (onCard?.call(channel) ?? false) continue;
+      if (!includeDetailCards && shown.notice.detailRows != null) continue;
       if (newest == null || shown.serial > newest.shown.serial) {
         newest = (channel: channel, shown: shown);
       }
@@ -86,7 +94,7 @@ class NoticesState extends Equatable {
 
   /// Critical first, then warning, then every other tone alike; the newest
   /// within a rank.
-  static (int, int) _rank(ShownNotice shown) => (
+  static (int, int) _rank(ShownNoticeOf<Object?> shown) => (
     switch (shown.notice.tone) {
       NoticeTone.critical => 2,
       NoticeTone.warning => 1,
@@ -95,18 +103,18 @@ class NoticesState extends Equatable {
     shown.serial,
   );
 
-  static bool _outranks(ShownNotice a, ShownNotice b) {
+  static bool _outranks(ShownNoticeOf<Object?> a, ShownNoticeOf<Object?> b) {
     final (rankA, serialA) = _rank(a);
     final (rankB, serialB) = _rank(b);
     return rankA != rankB ? rankA > rankB : serialA > serialB;
   }
 
-  NoticesState _copyWith({
-    ShownNotice? Function()? message,
-    List<ShownNotice>? banners,
-    Map<int, ShownNotice>? tracks,
+  NoticesStateOf<L> _copyWith({
+    ShownNoticeOf<L>? Function()? message,
+    List<ShownNoticeOf<L>>? banners,
+    Map<int, ShownNoticeOf<L>>? tracks,
     bool? held,
-  }) => NoticesState(
+  }) => NoticesStateOf(
     message: message == null ? this.message : message(),
     banners: banners ?? this.banners,
     tracks: tracks ?? this.tracks,

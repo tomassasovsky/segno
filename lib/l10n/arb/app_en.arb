@@ -6174,6 +6174,45 @@
     "@externalConditionOff": {
         "description": "Condition: while the button is off."
     },
+    "externalFeedbackMore": "+{count}",
+    "@externalFeedbackMore": {
+        "description": "Top bar, after the value an external control set: how many more targets it set (SEG-116).",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "externalFeedbackBatchTitle": "{count} targets changed",
+    "@externalFeedbackBatchTitle": {
+        "description": "Heading of the main-screen card summarizing a multi-target external control event (SEG-116).",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "externalFeedbackBatchWithAction": "{action} · {count} targets changed",
+    "@externalFeedbackBatchWithAction": {
+        "description": "Heading of the main-screen card when an external control event both runs an action and changes multiple targets (SEG-116).",
+        "placeholders": {
+            "action": {
+                "type": "String"
+            },
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "externalFeedbackMoreTargets": "+{count} more",
+    "@externalFeedbackMoreTargets": {
+        "description": "Compact overflow row in the multi-target external feedback card (SEG-116).",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
     "externalConditionHeld": "Held",
     "@externalConditionHeld": {
         "description": "Condition: while a foot is on the button."

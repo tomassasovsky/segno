@@ -9,6 +9,7 @@ import 'package:segno/looper/model/record_timing.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/test_log.dart';
 
 class _Store extends FakeKeyValueStore {
   Completer<void>? gate;
@@ -29,6 +30,7 @@ void main() {
     store = _Store();
     repository = LooperRepository(engine: FakeAudioEngine());
     owner = RecordTimingSettings(
+      log: silentLog,
       repository: repository,
       settings: SettingsRepository(store: store),
     );

@@ -1,31 +1,21 @@
 import 'dart:io';
 
 import 'package:console_facts_client/src/console_facts_client.dart';
-import 'package:console_facts_client/src/console_facts_models.dart';
+import 'package:console_facts_client/src/console_facts_reading.dart';
 import 'package:console_facts_client/src/directory_size.dart';
-import 'package:meta/meta.dart';
 
 /// A filesystem's total and free capacity, in bytes.
 ///
 /// The two numbers [LocalConsoleFactsClient] cannot derive from a directory
-/// walk: how big the volume is, and how much of it is still empty. Read by the
+/// walk: how big the volume is (`totalBytes`), and how much of it is still
+/// empty (`freeBytes`, the filesystem's *available* figure, not
+/// total-minus-used: those disagree by the filesystem's reserved blocks, and
+/// the number a person can actually fill is the available one). Read by the
 /// composition root through the engine's `statvfs` (no subprocess: a `df`
 /// fork from the app stalls the real-time audio thread, #806), faked directly
-/// in tests. This package keeps its own two-field type so it depends on no
-/// engine; the root adapts the engine's reading into it.
-@immutable
-class DiskSpace {
-  /// Creates a [DiskSpace].
-  const new({required this.totalBytes, required this.freeBytes});
-
-  /// The volume's total size.
-  final int totalBytes;
-
-  /// What is still free on it — the filesystem's *available* figure, not
-  /// total-minus-used: those disagree by the filesystem's reserved blocks, and
-  /// the number a person can actually fill is the available one.
-  final int freeBytes;
-}
+/// in tests. A plain record, so this package depends on no engine and the
+/// root passes the performance repository's reading straight in.
+typedef DiskSpace = ({int totalBytes, int freeBytes});
 
 /// The real storage accounting for a build that runs on the box (Linux) or a
 /// developer's desktop (macOS) — the honest replacement for the
@@ -78,7 +68,7 @@ class LocalConsoleFactsClient implements ConsoleFactsClient {
   bool get isSupported => true;
 
   @override
-  Future<StorageUsage> storage() async {
+  Future<StorageReading> storage() async {
     final sessionsDir = await _sessionsRoot();
     final capturesDir = await _capturesRoot();
     // The reading targets the captures directory, so the volume it reports is
@@ -89,7 +79,7 @@ class LocalConsoleFactsClient implements ConsoleFactsClient {
     // know.
     final target = _firstExistingAncestor(capturesDir);
     final space = target == null ? null : await _diskSpace(target);
-    if (space == null) return const StorageUsage.unknown();
+    if (space == null) return unknownStorage;
 
     final sessionBytes = directorySizeBytes(sessionsDir);
     final captureBytes = directorySizeBytes(capturesDir);
@@ -103,7 +93,8 @@ class LocalConsoleFactsClient implements ConsoleFactsClient {
     // system figure.
     final used = space.totalBytes - space.freeBytes;
     final otherBytes = used - sessionBytes - captureBytes;
-    return StorageUsage(
+    return (
+      known: true,
       sessionBytes: sessionBytes,
       captureBytes: captureBytes,
       // No plugin store on the data volume that this build tracks yet; folded
@@ -111,6 +102,7 @@ class LocalConsoleFactsClient implements ConsoleFactsClient {
       pluginBytes: 0,
       systemBytes: otherBytes < 0 ? 0 : otherBytes,
       freeBytes: space.freeBytes,
+      pluginCount: 0,
     );
   }
 
@@ -128,7 +120,8 @@ class LocalConsoleFactsClient implements ConsoleFactsClient {
   /// the face leaves its row out. Nothing here is guessed: there is no default
   /// name, because no file names the console.
   @override
-  Future<ConsoleFacts> facts() async => ConsoleFacts(
+  Future<ConsoleFactsReading> facts() async => (
+    name: '',
     serial: _readText(kSerialNumberPath),
     systemImage: _readText(kBuildVersionPath),
     panels: _panelNames(),
@@ -172,7 +165,7 @@ class LocalConsoleFactsClient implements ConsoleFactsClient {
     }
   }
 
-  ConsoleBoardFlash? _lastFlashed() {
+  BoardFlashReading? _lastFlashed() {
     final record = _readText(kConsoleBoardRecordPath);
     final firmware = _recordFirmware.firstMatch(record)?.group(1);
     // A damaged record is no record: it must not fail the whole facts load.
@@ -180,13 +173,13 @@ class LocalConsoleFactsClient implements ConsoleFactsClient {
       _recordProtocol.firstMatch(record)?.group(1) ?? '',
     );
     if (firmware == null || protocol == null) return null;
-    return ConsoleBoardFlash(firmware: firmware, protocol: protocol);
+    return (firmware: firmware, protocol: protocol);
   }
 
   /// Capture retention is unimplemented on the appliance side; nothing is
   /// removed and nothing is claimed to be.
   @override
-  Future<int> deleteCapturesOlderThan(int days) async => 0;
+  Future<int> removeCaptures(int days) async => 0;
 
   /// Counts the device records BlueZ kept under [kRetiredBluetoothState]:
   /// `<adapter address>/<device address>/info`. Anything else in the tree

@@ -1,20 +1,18 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:segno/appliance/cubit/wifi_reconnect_hold_cubit.dart';
 import 'package:segno/appliance/idle_dim_host.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
-import 'package:segno/looper/bloc/looper_bloc.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:wifi_repository/wifi_repository.dart';
 
 /// Holds the appliance's background WiFi reconnect while the music plays or
 /// records, by the measure that keeps the panels awake ([musicKeepsAwake]).
 ///
-/// A reconnect scans every channel, and a scan takes the radio off-channel;
-/// that must not happen mid-show. Released, the reconnect catches up (#1337).
-/// Only a change of the hold is written, and writes go out in order: a quick
-/// play-and-stop must not land its release before its hold.
-class WifiReconnectHoldHost extends StatefulWidget {
+/// Released, the reconnect catches up (#1337).
+class WifiReconnectHoldHost extends StatelessWidget {
   /// Creates a [WifiReconnectHoldHost] around [child].
   const new({required this.child, super.key});
 
@@ -22,42 +20,32 @@ class WifiReconnectHoldHost extends StatefulWidget {
   final Widget child;
 
   @override
-  State<WifiReconnectHoldHost> createState() => _WifiReconnectHoldHostState();
+  Widget build(BuildContext context) => BlocProvider(
+    create: (context) =>
+        WifiReconnectHoldCubit(wifi: context.read<WifiRepository>()),
+    child: _WifiReconnectHoldSync(child: child),
+  );
 }
 
-class _WifiReconnectHoldHostState extends State<WifiReconnectHoldHost> {
-  late final WifiRepository _wifi;
+class _WifiReconnectHoldSync extends StatefulWidget {
+  const new({required this.child});
 
-  /// Unknown until the first sync, which therefore always writes: a release
-  /// at startup clears a hold a previous run of the app left behind.
-  bool? _held;
-  Future<void> _writes = Future<void>.value();
+  final Widget child;
 
+  @override
+  State<_WifiReconnectHoldSync> createState() => _WifiReconnectHoldSyncState();
+}
+
+class _WifiReconnectHoldSyncState extends State<_WifiReconnectHoldSync> {
   @override
   void initState() {
     super.initState();
-    _wifi = context.read<WifiRepository>();
     _sync();
   }
 
-  @override
-  void dispose() {
-    if (_held ?? false) _write(hold: false);
-    super.dispose();
-  }
-
-  void _sync() {
-    final hold = musicKeepsAwake(context);
-    if (hold == _held) return;
-    _held = hold;
-    _write(hold: hold);
-  }
-
-  /// A write that fails must not stop the ones after it: a hold that is never
-  /// released would keep the console offline after the show.
-  void _write({required bool hold}) => _writes = _writes
-      .then((_) => _wifi.holdReconnects(hold: hold))
-      .catchError((Object _) {});
+  void _sync() => context.read<WifiReconnectHoldCubit>().sync(
+    hold: musicKeepsAwake(context),
+  );
 
   @override
   Widget build(BuildContext context) => MultiBlocListener(

@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno_engine/segno_engine.dart' show PumpedNativeEngine;
+import 'package:segno_engine/segno_engine.dart' as le;
 
 /// The accepted journey (accepted-behavior.md, verification journeys):
 /// Record, overdub passes, Divide, Peel, Undo and Redo, through the
@@ -43,15 +44,15 @@ void main() {
     engine.pump(frames: 0);
     expect(
       engine.importTrack(0, Float32List.fromList(List.filled(128, .5))),
-      EngineResult.ok,
+      le.EngineResult.ok,
     );
-    expect(engine.commitSession(128, loopBeats: 0), EngineResult.ok);
-    expect(engine.play(), EngineResult.ok);
+    expect(engine.commitSession(128, loopBeats: 0), le.EngineResult.ok);
+    expect(engine.play(), le.EngineResult.ok);
     engine.pump(frames: 0);
     for (var pass = 0; pass < 2; pass++) {
-      expect(engine.record(), EngineResult.ok); // punch in
+      expect(engine.record(), le.EngineResult.ok); // punch in
       engine.pump(frames: 128, input: .25); // one complete pass
-      expect(engine.record(), EngineResult.ok); // punch out
+      expect(engine.record(), le.EngineResult.ok); // punch out
       engine.pump(frames: 0);
       settleLayer();
     }

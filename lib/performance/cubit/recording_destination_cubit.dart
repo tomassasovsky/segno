@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
+import 'package:looper_repository/looper_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
 
 part 'recording_destination_state.dart';
@@ -13,12 +14,13 @@ part 'recording_destination_state.dart';
 /// that goes (pulled, ejected, remounted read-only) puts the choice back on
 /// Internal, so a take never arms onto a drive that is no longer there; a
 /// take already recording on it is ended by the recorder's lease, not here.
-class RecordingDestinationCubit extends Cubit<RecordingDestinationState> {
-  /// Creates a [RecordingDestinationCubit]. [_sampleRate] reads the applied
+class RecordingDestinationCubit({
+  required StorageRepository repository,
+  required final LooperRepository _looper,
+}) extends Cubit<RecordingDestinationState> {
+  /// Creates a [RecordingDestinationCubit]. [_looper] holds the applied
   /// engine rate the remaining-time estimate is made at.
-  new({required StorageRepository repository, required this._sampleRate})
-    : _repository = repository,
-      super(RecordingDestinationState(volumes: repository.current)) {
+  this : super(RecordingDestinationState(volumes: repository.current)) {
     _volumes = repository.volumes.listen(_onVolumes);
     unawaited(refresh());
   }
@@ -31,8 +33,7 @@ class RecordingDestinationCubit extends Cubit<RecordingDestinationState> {
   /// headroom for the drain's bursts.
   static const int headroom = 2;
 
-  final StorageRepository _repository;
-  final int Function() _sampleRate;
+  final StorageRepository _repository = repository;
   late final StreamSubscription<List<RemovableVolume>> _volumes;
 
   void _onVolumes(List<RemovableVolume> volumes) {
@@ -70,7 +71,8 @@ class RecordingDestinationCubit extends Cubit<RecordingDestinationState> {
 
   /// The write rate a drive must have measured to be chosen; 0 while the
   /// engine has no rate (then any measured drive will do).
-  int get _requiredBytesPerSecond => _sampleRate() * bytesPerFrame * headroom;
+  int get _requiredBytesPerSecond =>
+      _looper.state.status.sampleRate * bytesPerFrame * headroom;
 
   /// Whether the drive [generation] can take a recording: mounted
   /// read-write, and its write probe has landed at or above the
@@ -125,7 +127,7 @@ class RecordingDestinationCubit extends Cubit<RecordingDestinationState> {
   /// Re-reads how long a take fits on the chosen destination.
   Future<void> refresh() async {
     final destination = state.destination;
-    final bytesPerSecond = _sampleRate() * bytesPerFrame;
+    final bytesPerSecond = _looper.state.status.sampleRate * bytesPerFrame;
     final remaining = bytesPerSecond > 0
         ? await _repository.recordingTimeRemaining(destination, bytesPerSecond)
         : null;

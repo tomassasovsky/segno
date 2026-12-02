@@ -2,59 +2,24 @@
 /// its snapshots into looper domain models.
 library;
 
-// Engine wire-format constants + types that are not churn-prone shapes stay
-// re-exported (documented D2 keepers): the effect-chain serializers and the
-// effect/lane caps are stable native contracts, and `TrackState` is already
-// surfaced through the `Track` / `LooperState` domain models. `ClickMode` /
-// `GridDivision` / `TempoSource` are the same kind of keeper, now surfaced
-// through `TransportState` (A4b). `LooperMode` joins them (B2a), also
-// surfaced through `TransportState`. The audio-config cluster
-// (AudioDevice/EngineConfig/…) is wrapped in Part 2b.
-export 'package:segno_engine/segno_engine.dart'
+export 'package:audio_values/audio_values.dart'
     show
-        CallbackTelemetry,
-        CallbackWindowStats,
         ClickMode,
         EngineResult,
-        FadeImage,
         GridDivision,
         HistoryEntry,
         HistoryKind,
-        LaneCacheState,
-        LengthEdit,
         LooperMode,
-        LooperModeGate,
-        PendingLaunchAction,
         PitchMode,
-        PluginScanProgress,
-        RecordStartEditKind,
         RecordTiming,
-        ReopenOutcome,
-        SpeedFactor,
-        TempoFollowState,
         TempoSource,
         TrackHistory,
-        TrackState,
-        TransposePitch,
-        inputTrimGainOfDb,
-        kInputTrimStepDb,
-        kMaxChannels,
-        kMaxInputTrimDb,
-        kMaxLanes,
-        kMaxMonitoredInputs,
-        kMaxOutputBuses,
-        kMaxTracks,
-        kMinInputTrimDb,
-        kTrackEffectMax,
-        kTrackEffectParams,
-        // The engine ships vendored native code whose licences Flutter cannot
-        // see; the app registers them once at startup.
-        registerVendoredLicenses;
+        TrackState;
 
 // Domain audio-config models replace the engine's raw config/device types in
 // the UI. The engine-typed boundary mappers stay package-internal (not shown).
 export 'src/fx_chain_lookup.dart';
-export 'src/looper_repository.dart';
+export 'src/looper_repository.dart' hide resolvedPrimaryTrack;
 export 'src/models/audio_apply_result.dart';
 export 'src/models/audio_config.dart'
     show
@@ -64,6 +29,7 @@ export 'src/models/audio_config.dart'
         LoopbackInfo,
         LoopbackKind,
         kWarmUpBufferFrames;
+export 'src/models/callback_window.dart';
 export 'src/models/engine_reopened.dart';
 export 'src/models/engine_status.dart';
 // The stage-addressed FX model (FX v3 part 3a): the four-stage address + its
@@ -81,7 +47,7 @@ export 'src/models/fx_chain_envelope.dart'
 // This is the one place that turns the second into the first, plus the pure
 // transforms every rack surface (rename, reorder, remove, channels, Pre/Post)
 // applies before handing the chain back to a repository setter.
-export 'src/models/fx_chain_group.dart';
+export 'src/models/fx_chain_group.dart' hide fxRackEdges;
 export 'src/models/fx_cost.dart';
 export 'src/models/fx_module_build.dart';
 export 'src/models/fx_preset_additions.dart';
@@ -96,20 +62,20 @@ export 'src/models/interface_inputs.dart' hide interfaceInputsFromEngine;
 export 'src/models/lane.dart';
 export 'src/models/latency_result.dart';
 export 'src/models/looper_state.dart';
+export 'src/models/looper_values.dart';
 export 'src/models/meter_levels.dart';
 export 'src/models/mix_settings_snapshot.dart';
 export 'src/models/output_setup.dart';
 export 'src/models/playhead.dart';
 export 'src/models/plugin_descriptor.dart'
-    show PluginDescriptor, PluginFormat, PluginParamInfo;
+    show PluginDescriptor, PluginFormat, PluginParamInfo, PluginScanProgress;
 export 'src/models/selected_render.dart';
 export 'src/models/session_rig.dart';
 export 'src/models/track.dart';
 // Domain effect models replace the engine's raw effect types in the UI. The
-// engine-typed boundary mappers stay package-internal, with one exception:
-// `trackEffectsToEngine`, for callers handing a live chain to another
-// engine-facing repository (performance_repository's arm snapshot) instead of
-// persisting it — see its doc.
+// engine-typed boundary mappers stay package-internal; a chain handed to the
+// performance repository's arm snapshot crosses as `EffectSnapshot`s
+// (`trackEffectsSnapshot`).
 export 'src/models/track_effect.dart'
     show
         BuiltInEffect,
@@ -129,10 +95,9 @@ export 'src/models/track_effect.dart'
         decodeTrackEffects,
         encodeTrackEffects,
         fxChainFingerprint,
-        fxChannelsToEngine,
         fxPreCount,
         partitionByPlacement,
-        trackEffectsToEngine;
+        trackEffectsSnapshot;
 export 'src/models/transport_state.dart';
 export 'src/models/tuner_reading.dart';
 // Plugin discovery: the async scan driver + its cache. PluginDescriptor itself

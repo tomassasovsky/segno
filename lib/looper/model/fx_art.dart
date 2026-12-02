@@ -1,5 +1,5 @@
 import 'package:equatable/equatable.dart';
-import 'package:fx_catalogue/fx_catalogue.dart';
+import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
 
 /// The picture a surface draws for a rack or one of its pedals.

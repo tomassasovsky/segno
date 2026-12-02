@@ -242,7 +242,7 @@ teardown
 echo
 echo "the helper and the app agree on the installing exit status"
 work=$(mktemp -d "${TMPDIR:-/tmp}/update-ctl-reboot-test.XXXXXX")
-app_env="$here/../../../../../../lib/update/appliance/appliance_env.dart"
+app_env="$here/../../../../../../packages/appliance_client/lib/src/appliance_env.dart"
 helper_code=$(sed -n 's/^EXIT_INSTALLING=\([0-9]*\)$/\1/p' "$SCRIPT")
 app_code=$(sed -n 's/^const kUpdateInstallingExitCode = \([0-9]*\);$/\1/p' "$app_env")
 check "the helper defines it" 5 "$helper_code"

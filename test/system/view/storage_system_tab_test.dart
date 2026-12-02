@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:console_facts_client/console_facts_client.dart';
+import 'package:console_facts_repository/console_facts_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,6 +11,7 @@ import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:segno/system/cubit/console_facts_cubit.dart';
 import 'package:segno/system/view/storage_system_tab.dart';
 import 'package:segno/theme/theme.dart';
+import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
 import 'package:settings_repository/settings_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
 import 'package:usb_storage_client/usb_storage_client.dart';
@@ -27,14 +29,13 @@ class _FailingDeleteFactsClient implements ConsoleFactsClient {
   bool get isSupported => true;
 
   @override
-  Future<StorageUsage> storage() => _inner.storage();
+  Future<StorageReading> storage() => _inner.storage();
 
   @override
-  Future<ConsoleFacts> facts() => _inner.facts();
+  Future<ConsoleFactsReading> facts() => _inner.facts();
 
   @override
-  Future<int> deleteCapturesOlderThan(int days) async =>
-      throw StateError('read-only');
+  Future<int> removeCaptures(int days) async => throw StateError('read-only');
 }
 
 /// A client whose reads hang until [release] is called.
@@ -51,19 +52,19 @@ class _SlowFactsClient implements ConsoleFactsClient {
   bool get isSupported => true;
 
   @override
-  Future<StorageUsage> storage() async {
+  Future<StorageReading> storage() async {
     await _gate.future;
     return await _inner.storage();
   }
 
   @override
-  Future<ConsoleFacts> facts() async {
+  Future<ConsoleFactsReading> facts() async {
     await _gate.future;
     return await _inner.facts();
   }
 
   @override
-  Future<int> deleteCapturesOlderThan(int days) async => 0;
+  Future<int> removeCaptures(int days) async => 0;
 }
 
 /// A client that throws every read, for the "cannot read the disk" face.
@@ -75,13 +76,13 @@ class _FailingFactsClient implements ConsoleFactsClient {
   bool get isSupported => true;
 
   @override
-  Future<StorageUsage> storage() async => throw StateError('no disk');
+  Future<StorageReading> storage() async => throw StateError('no disk');
 
   @override
-  Future<ConsoleFacts> facts() async => throw StateError('no disk');
+  Future<ConsoleFactsReading> facts() async => throw StateError('no disk');
 
   @override
-  Future<int> deleteCapturesOlderThan(int days) async => 0;
+  Future<int> removeCaptures(int days) async => 0;
 }
 
 void main() {
@@ -106,7 +107,9 @@ void main() {
     facts = ConsoleFactsCubit(
       // Zero latency: even `Future.delayed(Duration.zero)` schedules a timer,
       // and a testWidgets body that awaits one without pumping waits forever.
-      client: client ?? FakeConsoleFactsClient(latency: Duration.zero),
+      facts: ConsoleFactsRepository(
+        client: client ?? FakeConsoleFactsClient(latency: Duration.zero),
+      ),
       settings: SettingsRepository(store: FakeKeyValueStore()),
     );
     final storageRepository = StorageRepository(
@@ -114,6 +117,7 @@ void main() {
       client: FakeUsbStorageClient(),
       exportsRoot: () async => '/data/exports',
       volumeSpace: (_) => null,
+      storageIo: const NativeStorageIo(),
     );
     storage = StorageCubit(
       repository: storageRepository,

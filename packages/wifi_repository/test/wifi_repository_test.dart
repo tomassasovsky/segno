@@ -1,4 +1,5 @@
 import 'package:test/test.dart';
+import 'package:wifi_client/wifi_client.dart';
 import 'package:wifi_repository/wifi_repository.dart';
 
 class _FakeClient implements WifiClient {
@@ -7,9 +8,12 @@ class _FakeClient implements WifiClient {
   final passwords = <String, String>{};
   bool internet = true;
   int connectivityChecks = 0;
+  bool supported = true;
+  List<WifiNetwork> networks = const [];
+  final calls = <String>[];
 
   @override
-  bool get isSupported => true;
+  bool get isSupported => supported;
 
   @override
   Future<WifiStatus> status() async => WifiStatus(
@@ -20,19 +24,20 @@ class _FakeClient implements WifiClient {
   );
 
   @override
-  Future<List<WifiNetwork>> scan() async => const [];
+  Future<List<WifiNetwork>> scan() async => networks;
 
   @override
   Stream<void> changes() => Stream.value(null);
 
   @override
-  Future<void> connect(String ssid, {String? psk}) async {}
+  Future<void> connect(String ssid, {String? psk}) async =>
+      calls.add('connect $ssid $psk');
 
   @override
-  Future<void> disconnect() async {}
+  Future<void> disconnect() async => calls.add('disconnect');
 
   @override
-  Future<void> forget(String ssid) async {}
+  Future<void> forget(String ssid) async => calls.add('forget $ssid');
 
   @override
   Future<void> setEnabled({required bool enabled}) async {
@@ -62,6 +67,37 @@ class _FakeClient implements WifiClient {
 }
 
 void main() {
+  test("isSupported is the client's", () {
+    final client = _FakeClient();
+    final repo = WifiRepository(client: client);
+    expect(repo.isSupported, isTrue);
+    client.supported = false;
+    expect(repo.isSupported, isFalse);
+  });
+
+  test('scan returns what the client found', () async {
+    const studio = WifiNetwork(ssid: 'The Studio', signal: -50, secured: true);
+    final client = _FakeClient()..networks = const [studio];
+    expect(await WifiRepository(client: client).scan(), [studio]);
+  });
+
+  test('connect, disconnect and forget delegate to client', () async {
+    final client = _FakeClient();
+    final repo = WifiRepository(client: client);
+
+    await repo.connect('The Studio', psk: 's3cret');
+    await repo.connect('Cafe Free');
+    await repo.disconnect();
+    await repo.forget('The Studio');
+
+    expect(client.calls, [
+      'connect The Studio s3cret',
+      'connect Cafe Free null',
+      'disconnect',
+      'forget The Studio',
+    ]);
+  });
+
   test('setEnabled delegates to client', () async {
     final client = _FakeClient();
     final repo = WifiRepository(client: client);

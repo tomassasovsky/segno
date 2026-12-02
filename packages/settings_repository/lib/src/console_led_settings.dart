@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:meta/meta.dart';
 
 /// How bright the console's LEDs (the pills and the ring) are, and how the
 /// automatic brightness reads the light sensor (#1564).

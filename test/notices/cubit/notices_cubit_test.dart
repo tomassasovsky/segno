@@ -60,6 +60,33 @@ void main() {
           Notice(id: 'a', title: (_) => 'a', detailed: true).duration,
           const Duration(seconds: 10),
         );
+        expect(
+          Notice(id: 'a', title: (_) => 'a', brief: true).duration,
+          const Duration(seconds: 4),
+        );
+        expect(
+          Notice(id: 'a', title: (_) => 'a', brief: true).onScreen,
+          const Duration(milliseconds: 4500),
+        );
+      });
+
+      test('a brief confirmation holds, then counts down from its last '
+          'change', () {
+        fakeAsync((async) {
+          final cubit = NoticesCubit()
+            ..show(Notice(id: 'pedal', title: (_) => 'Volume', brief: true));
+          async.elapse(const Duration(milliseconds: 500));
+          expect(cubit.state.message!.left, 1);
+          async.elapse(const Duration(seconds: 2));
+          expect(cubit.state.message!.left, closeTo(0.5, 0.02));
+          cubit.show(Notice(id: 'pedal', title: (_) => 'Volume', brief: true));
+          async.elapse(const Duration(seconds: 4));
+          expect(cubit.state.message, isNotNull);
+          expect(cubit.state.message!.left, closeTo(1 / 8, 0.02));
+          async.elapse(const Duration(milliseconds: 500));
+          expect(cubit.state.message, isNull);
+          unawaited(cubit.close());
+        });
       });
 
       test(

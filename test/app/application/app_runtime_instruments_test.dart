@@ -10,10 +10,12 @@ import 'package:pedal_repository/testing.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/application/app_runtime.dart';
 import 'package:segno/looper/model/owned_setting.dart';
-import 'package:segno_engine/segno_engine.dart' show MockAudioEngine;
+import 'package:segno_engine/segno_engine.dart'
+    show MockAudioEngine, NativeStorageIo;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
+import 'package:update_repository/update_repository.dart';
 import 'package:usb_storage_client/usb_storage_client.dart';
 
 import '../../helpers/helpers.dart';
@@ -33,7 +35,11 @@ void main() {
     final store = FakeKeyValueStore();
     final settings = SettingsRepository(store: store);
     final controllers = ControllerRepository(sources: const []);
-    final midi = MidiDeviceRepository(captures: null, settings: settings);
+    final midi = MidiDeviceRepository(
+      captures: null,
+      loadSavedDevice: settings.loadMidiDevice,
+      saveSavedDevice: settings.saveMidiDevice,
+    );
     final pedal = PedalRepository(FakePedalLink());
     final engine = MockAudioEngine()..start(MockAudioEngine().defaultConfig);
     final repository = instruments
@@ -41,10 +47,14 @@ void main() {
         : null;
     final guards = GuardRegistry();
     final performance = PerformanceRepository(
+      bootId: () => '',
+      storageIo: NativeStorageIo.new,
       guards: guards,
       engine: FakeAudioEngine(),
       exportsRoot: () async => '.',
     );
+    final sessions = _Sessions();
+    when(() => sessions.controls).thenReturn(SessionControls());
     final runtime = AppRuntime(
       guards: guards,
       repository: looper,
@@ -54,18 +64,21 @@ void main() {
       midiDevices: midi,
       pedal: pedal,
       performance: performance,
-      sessions: _Sessions(),
+      sessions: sessions,
       storage: StorageRepository(
         guards: guards,
         client: const UnsupportedUsbStorageClient(),
         exportsRoot: () async => '.',
         volumeSpace: performance.volumeSpace,
+        storageIo: const NativeStorageIo(),
       ),
       backing: testBackingRepository(),
-      powerOff: () async {},
-      reboot: () async {},
-      updateInstalling: () async => false,
-      storageSettled: () async {},
+      updates: UpdateRepository(
+        backend: UnsupportedPlatformBackend(
+          powerOff: () async {},
+          reboot: () async {},
+        ),
+      ),
       instruments: repository,
     );
     return (

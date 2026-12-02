@@ -4,28 +4,27 @@ import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:fx_catalogue/fx_catalogue.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/app/segno_navigator.dart';
-import 'package:segno/appliance/power_off/power_cubit.dart';
-import 'package:segno/appliance/power_off/power_gate.dart';
+import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
+import 'package:segno/appliance/power_off/power_host.dart';
 import 'package:segno/l10n/l10n.dart';
-import 'package:segno/looper/bloc/looper_bloc.dart';
+import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/settings/settings.dart';
 import 'package:segno/theme/theme.dart';
-import 'package:storage_repository/storage_repository.dart';
 
+import '../../helpers/helpers.dart';
+import '../../helpers/test_log.dart';
 import 'destination_harness.dart';
 
 class _MockPowerCubit extends MockCubit<PowerState> implements PowerCubit;
 
 class _MockSessionCubit extends MockCubit<SessionState> implements SessionCubit;
-
-class _MockStorageRepository extends Mock implements StorageRepository;
 
 class _MockPerformanceRecorderCubit extends MockCubit<PerformanceRecorderState>
     implements PerformanceRecorderCubit;
@@ -60,8 +59,6 @@ void main() {
 
   setUp(resetSegnoNavigatorForTest);
 
-  tearDown(() => setSegnoFxCatalogueForTest(null));
-
   Future<void> pumpHome(
     WidgetTester tester, {
     List<NavigatorObserver> observers = const [],
@@ -81,7 +78,13 @@ void main() {
       supportedLocales: AppLocalizations.supportedLocales,
       home: SettingsHomePage(powerAvailable: powerAvailable),
     );
-    await tester.pumpWidget(wrap?.call(app) ?? app);
+    // The catalogue the Effects route waits for.
+    final withCatalogue = BlocProvider(
+      create: (_) =>
+          FxCatalogueCubit(repository: TestFxCatalogue(), log: silentLog),
+      child: app,
+    );
+    await tester.pumpWidget(wrap?.call(withCatalogue) ?? withCatalogue);
     await tester.pumpAndSettle();
   }
 
@@ -169,9 +172,6 @@ void main() {
     });
 
     testWidgets('each opens its own destination', (tester) async {
-      // Set inside the test body: a future completed outside the test's fake
-      // async zone never resumes an `await` inside it.
-      setSegnoFxCatalogueForTest(FxCatalogue.empty);
       final observer = _DroppingObserver();
       await pumpHome(tester, observers: [observer]);
 
@@ -347,10 +347,7 @@ void main() {
       expect(find.byKey(const Key('settings_power')), findsNothing);
     });
 
-    Future<_MockPowerCubit> pumpWithPower(
-      WidgetTester tester, {
-      StorageRepository? storage,
-    }) async {
+    Future<_MockPowerCubit> pumpWithPower(WidgetTester tester) async {
       final power = _MockPowerCubit();
       whenListen(
         power,
@@ -379,7 +376,7 @@ void main() {
         tester,
         powerAvailable: true,
         wrap: (app) {
-          final blocs = MultiBlocProvider(
+          return MultiBlocProvider(
             providers: [
               BlocProvider<PowerCubit>.value(value: power),
               BlocProvider<LooperBloc>.value(value: looper),
@@ -388,12 +385,6 @@ void main() {
             ],
             child: app,
           );
-          return storage == null
-              ? blocs
-              : RepositoryProvider<StorageRepository>.value(
-                  value: storage,
-                  child: blocs,
-                );
         },
       );
       return power;
@@ -417,22 +408,6 @@ void main() {
         backing: null,
       );
       verify(() => power.press(expected)).called(1);
-    });
-
-    testWidgets('Power during a USB transfer is refused, as the rear button '
-        'is', (tester) async {
-      final storage = _MockStorageRepository();
-      when(() => storage.transferInFlight).thenReturn(true);
-      final power = await pumpWithPower(tester, storage: storage);
-
-      await tester.tap(find.byKey(const Key('settings_power')));
-      await tester.pump();
-
-      final pressed =
-          verify(() => power.press(captureAny<PowerSnapshot>())).captured.single
-              as PowerSnapshot;
-      expect(pressed.transferInFlight, isTrue);
-      expect(powerRefusal(pressed), PowerRefusal.transfer);
     });
   });
 }

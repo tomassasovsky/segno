@@ -4,7 +4,8 @@ import 'dart:math' as math;
 import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
 import 'package:operation_guards/operation_guards.dart';
-import 'package:touch_calibration_client/touch_calibration_client.dart';
+import 'package:readout_repository/readout_repository.dart';
+import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 
 /// Where a touch calibration is (pen 30).
 enum TouchCalibrationPhase {
@@ -107,33 +108,39 @@ class TouchCalibrationState extends Equatable {
 /// install may still start during a calibration (the guard table lets a
 /// restart cancel one): what was only tried is gone after the reboot. One
 /// that the guard table refuses starts nothing and says what is running.
-class TouchCalibrationCubit extends Cubit<TouchCalibrationState> {
-  /// Creates a [TouchCalibrationCubit] for [_screen].
-  new({
-    required this._client,
-    required this._guards,
-    required this._screen,
-    required List<TouchPoint> captureTargets,
-    required List<TouchPoint> testTargets,
-    this._testDuration = const Duration(seconds: 30),
-    this._hitTolerance = 0.04,
-  }) : assert(captureTargets.length >= 3, 'a fit needs three points'),
-       assert(testTargets.isNotEmpty, 'the test needs a target'),
-       _captureTargets = captureTargets,
-       _testTargets = testTargets,
-       super(const TouchCalibrationState());
+///
+/// The Track display's targets are drawn on the Track display itself,
+/// through [_readout], because only a tap on that panel can measure it; its
+/// taps come back the same way. [_readout] is given only when the Track
+/// display is the panel being calibrated.
+class TouchCalibrationCubit({
+  required final TouchCalibrationRepository _calibration,
+  required final GuardRegistry _guards,
+  required final TouchScreen _screen,
+  required List<TouchPoint> captureTargets,
+  required List<TouchPoint> testTargets,
 
-  final TouchCalibrationClient _client;
-  final GuardRegistry _guards;
-  final TouchScreen _screen;
-  final List<TouchPoint> _captureTargets;
-  final List<TouchPoint> _testTargets;
+  /// The Track display, when it is the panel being calibrated.
+  final ReadoutRepository? _readout,
 
   /// How long the player has to keep a new calibration.
-  final Duration _testDuration;
+  final Duration _testDuration = const Duration(seconds: 30),
 
   /// How close to a test target a tap has to land, in normalized units.
-  final double _hitTolerance;
+  final double _hitTolerance = 0.04,
+}) extends Cubit<TouchCalibrationState> {
+  /// Creates a [TouchCalibrationCubit] for [_screen].
+  this
+    : assert(captureTargets.length >= 3, 'a fit needs three points'),
+      assert(testTargets.isNotEmpty, 'the test needs a target'),
+      super(const TouchCalibrationState()) {
+    _readoutTaps = _readout?.calibrationTaps.listen(tap);
+  }
+
+  StreamSubscription<TouchPoint>? _readoutTaps;
+
+  final List<TouchPoint> _captureTargets = captureTargets;
+  final List<TouchPoint> _testTargets = testTargets;
 
   TouchMatrix? _previous;
   TouchMatrix? _tried;
@@ -184,7 +191,7 @@ class TouchCalibrationCubit extends Cubit<TouchCalibrationState> {
 
   Future<void> _start() async {
     try {
-      _previous = await _client.read(_screen);
+      _previous = await _calibration.read(_screen);
     } on Object {
       // Nothing was applied, so nothing needs the guard any more.
       if (isClosed || state.phase != .loading) return;
@@ -257,7 +264,7 @@ class TouchCalibrationCubit extends Cubit<TouchCalibrationState> {
       _hitTolerance;
 
   Future<void> _fitAndApply() async {
-    final fit = fitTouchMatrix(List.of(_observed), _captureTargets);
+    final fit = _calibration.fit(List.of(_observed), _captureTargets);
     if (fit == null) {
       // The taps were too far off one another to fix a matrix (all on a line,
       // say): start the capture over rather than store nonsense.
@@ -274,7 +281,7 @@ class TouchCalibrationCubit extends Cubit<TouchCalibrationState> {
     );
     _applied = true;
     try {
-      await _serial(() => _client.apply(_screen, matrix));
+      await _serial(() => _calibration.apply(_screen, matrix));
     } on Object {
       if (!isClosed && state.phase == .applying) {
         emit(const TouchCalibrationState(phase: .failed));
@@ -323,7 +330,7 @@ class TouchCalibrationCubit extends Cubit<TouchCalibrationState> {
 
   Future<void> _save(TouchMatrix matrix) async {
     try {
-      await _serial(() => _client.write(_screen, matrix));
+      await _serial(() => _calibration.write(_screen, matrix));
     } on Object {
       if (!isClosed) emit(const TouchCalibrationState(phase: .failed));
       return;
@@ -381,7 +388,7 @@ class TouchCalibrationCubit extends Cubit<TouchCalibrationState> {
     _applied = false;
     await _serial(() async {
       try {
-        await _client.restore(_screen);
+        await _calibration.restore(_screen);
       } on Object {
         // Still possibly in force: leaving the page tries again. Set inside
         // the helper call, so whatever waits on the queue sees it.
@@ -391,9 +398,26 @@ class TouchCalibrationCubit extends Cubit<TouchCalibrationState> {
     });
   }
 
+  /// Shows [target] on the Track display, with [label] saying which step it
+  /// is; `null` clears it. A Track display that cannot be reached went away:
+  /// nothing can be measured, so the calibration ends.
+  void mirror(TouchPoint? target, {required String label}) {
+    final readout = _readout;
+    if (readout == null) return;
+    unawaited(
+      readout.showCalibrationTarget(target, label: label).then((shown) {
+        if (!shown && !isClosed) cancel();
+      }),
+    );
+  }
+
   @override
   Future<void> close() async {
     _closing = true;
+    // The Track display stops answering taps and drops its target as the
+    // page leaves.
+    unawaited(_readoutTaps?.cancel());
+    unawaited(_readout?.showCalibrationTarget(null));
     _countdown?.cancel();
     // A revert or an apply already running finishes first: a Cancel's revert
     // has cleared [_applied] before it lands, and puts it back if it fails.

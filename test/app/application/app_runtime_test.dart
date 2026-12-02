@@ -15,11 +15,11 @@ import 'package:pedal_repository/testing.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/application/app_runtime.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
-import 'package:segno/appliance/power_off/power_cubit.dart';
+import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
 import 'package:segno/appliance/power_off/power_gate.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_sessions.dart';
-import 'package:segno/looper/bloc/looper_bloc.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/model/owned_setting.dart';
 import 'package:segno/session/session.dart';
@@ -29,11 +29,13 @@ import 'package:segno_engine/segno_engine.dart'
         LaneSnapshot,
         MockAudioDecoder,
         MockAudioEngine,
-        TrackSnapshot,
-        TrackState;
+        NativeStorageIo,
+        TrackSnapshot;
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
+import 'package:update_repository/update_repository.dart';
 import 'package:usb_storage_client/usb_storage_client.dart';
 
 import '../../helpers/helpers.dart';
@@ -95,6 +97,26 @@ class _ReadGateStore extends FakeKeyValueStore {
 
 const _named = PowerSnapshot(currentSessionName: 'set');
 
+/// An installer that reports an install in progress while [installing].
+class _Installer extends UnsupportedPlatformBackend {
+  new({required this._halt});
+
+  final Future<void> Function() _halt;
+  bool installing = false;
+
+  @override
+  Future<void> powerOff() => _halt();
+
+  @override
+  Future<void> reboot() => _halt();
+
+  @override
+  bool get isSupported => true;
+
+  @override
+  Future<bool> installInProgress() async => installing;
+}
+
 void main() {
   late AppRuntime runtime;
   late FakeAudioEngine engine;
@@ -106,6 +128,8 @@ void main() {
   late PerformanceRepository performance;
   late String exportsDirectory;
   late _CountingBacking backing;
+  late StorageRepository storage;
+  late _Installer installer;
   var closeFailureExpected = false;
   var halts = 0;
 
@@ -120,12 +144,17 @@ void main() {
     store = _ReadGateStore();
     settings = SettingsRepository(store: store);
     final controllers = ControllerRepository(sources: const []);
-    final midi = MidiDeviceRepository(captures: null, settings: settings);
+    final midi = MidiDeviceRepository(
+      captures: null,
+      loadSavedDevice: settings.loadMidiDevice,
+      saveSavedDevice: settings.saveMidiDevice,
+    );
     link = FakePedalLink();
     final pedal = PedalRepository(link);
     link.hello();
     await pumpEventQueue();
     sessions = _Sessions();
+    when(() => sessions.controls).thenReturn(SessionControls());
     when(() => sessions.bundlePathOf(any())).thenAnswer((_) async => '/test');
     when(sessions.listSessions).thenAnswer((_) async => []);
     when(sessions.newSessionId).thenAnswer((_) async => 'new');
@@ -142,6 +171,8 @@ void main() {
     when(() => sessions.releaseSessionId(any())).thenAnswer((_) async {});
     exportsDirectory = '.';
     performance = PerformanceRepository(
+      bootId: () => '',
+      storageIo: NativeStorageIo.new,
       guards: GuardRegistry(),
       engine: engine,
       exportsRoot: () async => exportsDirectory,
@@ -157,17 +188,17 @@ void main() {
       pedal: pedal,
       performance: performance,
       sessions: sessions,
-      storage: StorageRepository(
+      storage: storage = StorageRepository(
         guards: GuardRegistry(),
         client: const UnsupportedUsbStorageClient(),
         exportsRoot: () async => '.',
         volumeSpace: performance.volumeSpace,
+        storageIo: const NativeStorageIo(),
       ),
       backing: backing = _CountingBacking(),
-      powerOff: () async => halts++,
-      reboot: () async => halts++,
-      updateInstalling: () async => false,
-      storageSettled: () async {},
+      updates: UpdateRepository(
+        backend: installer = _Installer(halt: () async => halts++),
+      ),
     );
     addTearDown(() async {
       if (closeFailureExpected) {
@@ -192,7 +223,7 @@ void main() {
     engine.nextSnapshot = engine.nextSnapshot.copyWith(
       tracks: [
         const TrackSnapshot(
-          state: TrackState.stopped,
+          state: le.TrackState.stopped,
           volume: 1,
           muted: false,
           lengthFrames: 0,
@@ -235,6 +266,37 @@ void main() {
     // Input names come from `runtime.inputs` the same way; they key off an
     // open device this harness never reports (performance_names_test).
     await performance.disarm();
+  });
+
+  test('a session captures the pedal bindings in force, and a loaded '
+      "session's own come back to the control", () async {
+    final binding = PedalBinding(
+      key: const PedalBindingKey(button: PedalButton.track1, bank: 0),
+      target: const FxChainTarget(FxAddress(stage: FxStage.track))
+          .canonicalString(),
+    );
+    await runtime.control.setGlobalBindings(
+      PedalBindingSet([binding]),
+      promote: true,
+    );
+    final inForce = runtime.control.state.bindings.encode();
+    expect(sessions.controls.bindingsInForce, inForce);
+
+    await runtime.start();
+    final captured = verify(
+      () => sessions.fingerprint(
+        settings: any(named: 'settings'),
+        chains: any(named: 'chains'),
+        pedalBindings: captureAny(named: 'pedalBindings'),
+      ),
+    ).captured;
+    expect(captured.last, inForce);
+
+    final remap = PedalBindingSet([
+      binding.copyWith(behavior: BindingBehavior.momentary),
+    ]);
+    sessions.controls.loadBindings(remap.encode());
+    expect(runtime.control.state.sessionBindings, remap);
   });
 
   test('a control assigned Save session or New session reaches the session '
@@ -393,6 +455,195 @@ void main() {
     heardStems: const <(int, int), List<Float32List>>{},
     laneStems: <(int, int), List<Float32List>>{},
   ));
+
+  group('the control and the session share the session controls', () {
+    const allTracks = FxChainTarget(FxAddress(stage: FxStage.allTracks));
+    const key = PedalBindingKey(button: PedalButton.track1, bank: 0);
+
+    void stubSave() {
+      when(() => sessions.nextAutomaticName(any()))
+          .thenAnswer((_) async => 'New session 1');
+      when(
+        () => sessions.save(
+          any(),
+          chains: any(named: 'chains'),
+          settings: any(named: 'settings'),
+          pedalBindings: any(named: 'pedalBindings'),
+          name: any(named: 'name'),
+          captureStillValid: any(named: 'captureStillValid'),
+        ),
+      ).thenAnswer(
+        (_) async => const Session(
+          sampleRate: 48000,
+          channels: 1,
+          baseLengthFrames: 0,
+          tracks: [],
+        ),
+      );
+    }
+
+    test('a bindings change reaches what a save captures', () async {
+      await runtime.start();
+      stubSave();
+      final first = PedalBinding(key: key, target: allTracks.canonicalString());
+      await runtime.control.setGlobalBindings(
+        PedalBindingSet([first]),
+        promote: true,
+      );
+      final changed = PedalBindingSet([
+        first.copyWith(behavior: BindingBehavior.momentary),
+      ]);
+      await runtime.control.setGlobalBindings(changed, promote: true);
+
+      await runtime.session.save();
+
+      final captured = verify(
+        () => sessions.save(
+          any(),
+          chains: any(named: 'chains'),
+          settings: any(named: 'settings'),
+          pedalBindings: captureAny(named: 'pedalBindings'),
+          name: any(named: 'name'),
+          captureStillValid: any(named: 'captureStillValid'),
+        ),
+      ).captured;
+      expect(captured.single, changed.encode());
+    });
+
+    test("a load's bindings and the release of a held momentary reach the "
+        'control before the session reports it loaded', () async {
+      await runtime.start();
+      await runtime.control.setGlobalBindings(
+        PedalBindingSet([
+          PedalBinding(
+            key: key,
+            target: allTracks.canonicalString(),
+            behavior: BindingBehavior.momentary,
+          ),
+        ]),
+        promote: true,
+      );
+      runtime.control.setMode(InteractionMode.fx);
+      // A momentary turns its target on while held, so it starts off.
+      repository.setAllTracksChainEnabled(enabled: false);
+      link.press(PedalButton.track1, down: true);
+      await pumpEventQueue();
+      expect(runtime.control.state.heldMomentary, {key});
+      expect(repository.bindingEnabled(allTracks), isTrue);
+
+      final remap = PedalBindingSet([
+        PedalBinding(key: key, target: allTracks.canonicalString()),
+      ]);
+      when(() => sessions.open(any(), liveSettings: any(named: 'liveSettings')))
+          .thenAnswer(
+            _opened(
+              (_) async => (
+                session: Session(
+                  sampleRate: 48000,
+                  channels: 1,
+                  baseLengthFrames: 0,
+                  tracks: const [],
+                  pedalBindings: remap.encode(),
+                ),
+                heardStems: const <(int, int), List<Float32List>>{},
+                laneStems: <(int, int), List<Float32List>>{},
+              ),
+            ),
+          );
+      final events = <String>[];
+      final outgoing = repository.sessionRevision;
+      // The session reports a load with its outcome, after the boot that
+      // follows the apply.
+      String loaded() =>
+          runtime.session.state.outcome == SessionOutcome.loaded ? 'yes' : 'no';
+      // Following after the control cubit, so each runs right after the
+      // control's own follower, inside the session cubit's send.
+      addTearDown(
+        sessions.controls.follow(
+          release: () {
+            final restored = repository.bindingEnabled(allTracks) == false;
+            final rig = repository.sessionRevision == outgoing
+                ? 'outgoing'
+                : 'new';
+            events.add(
+              'release: restored $restored on the $rig rig, '
+              'loaded ${loaded()}',
+            );
+          },
+          loadedBindings: (_) {
+            final applied = runtime.control.state.sessionBindings == remap;
+            events.add('bindings: applied $applied, loaded ${loaded()}');
+          },
+        ),
+      );
+
+      await runtime.session.open('Incoming');
+
+      expect(events, [
+        'release: restored true on the outgoing rig, loaded no',
+        'bindings: applied true, loaded no',
+      ]);
+      expect(runtime.session.state.outcome, SessionOutcome.loaded);
+      expect(runtime.control.state.sessionBindings, remap);
+    });
+
+    test('the four session commands reach the session cubit', () async {
+      await runtime.start();
+      stubSave();
+      final controls = sessions.controls;
+      clearInteractions(sessions);
+
+      controls.command(const RefreshSessionsCommand());
+      await pumpEventQueue();
+      verify(sessions.listSessions).called(1);
+
+      controls.command(const SaveSessionCommand());
+      await pumpEventQueue();
+      verify(() => sessions.nextAutomaticName(any())).called(1);
+      verifyNever(sessions.stopAudition);
+
+      // A New session's first step ends a Library preview.
+      controls.command(const NewSessionCommand());
+      await pumpEventQueue();
+      verify(sessions.stopAudition).called(1);
+
+      // An Open's first step reads the target's bundle.
+      controls.command(const OpenSessionCommand('b'));
+      await pumpEventQueue();
+      verify(() => sessions.bundlePathOf('b')).called(1);
+    });
+
+    test('closing both cubits stops them following', () async {
+      await runtime.start();
+      stubSave();
+      final controls = sessions.controls;
+      final before = runtime.control.state.sessionBindings;
+      await runtime.control.close();
+      await runtime.session.close();
+      clearInteractions(sessions);
+
+      // A closed cubit that still followed would throw on emit, or start
+      // the command's first step.
+      controls
+        ..loadBindings(
+          PedalBindingSet([
+            PedalBinding(key: key, target: allTracks.canonicalString()),
+          ]).encode(),
+        )
+        ..releaseHeld()
+        ..command(const RefreshSessionsCommand())
+        ..command(const SaveSessionCommand())
+        ..command(const NewSessionCommand())
+        ..command(const OpenSessionCommand('b'));
+      await pumpEventQueue();
+
+      expect(runtime.control.state.sessionBindings, before);
+      verifyNever(sessions.listSessions);
+      verifyNever(() => sessions.nextAutomaticName(any()));
+      verifyNever(sessions.stopAudition);
+      verifyNever(() => sessions.bundlePathOf(any()));
+    });
+  });
 
   group('Fade duration Session composition', () {
     test(
@@ -730,6 +981,55 @@ void main() {
     },
   );
 
+  group('power', () {
+    test('a storage write held at the press refuses it', () async {
+      await runtime.start();
+      final lease = storage.acquire(
+        const InternalDestination(),
+        WritePurpose.copy,
+      );
+      addTearDown(lease.release);
+      runtime.power.press(_named);
+      expect(runtime.power.state.phase, PowerPhase.refuse);
+      expect(runtime.power.state.refusal, PowerRefusal.transfer);
+    });
+
+    test('an install the installer reports refuses the shutdown once the '
+        'session is saved', () async {
+      await runtime.start();
+      installer.installing = true;
+      runtime.power
+        ..press(_named)
+        ..shutDown(_named, save: () async {});
+      await pumpEventQueue();
+      expect(runtime.power.state.phase, PowerPhase.refuse);
+      expect(runtime.power.state.refusal, PowerRefusal.update);
+      expect(halts, 0);
+    });
+
+    test('a storage write held after the save holds the shutdown until it '
+        'is released', () async {
+      await runtime.start();
+      HeldLease? lease;
+      runtime.power
+        ..press(_named)
+        // The copy starts while the session is being written.
+        ..shutDown(
+          _named,
+          save: () async => lease = storage.acquire(
+            const InternalDestination(),
+            WritePurpose.copy,
+          ),
+        );
+      await pumpEventQueue();
+      expect(runtime.power.state.phase, PowerPhase.saving);
+      expect(runtime.power.state.step, PowerStep.finishOnDisk);
+      lease!.release();
+      await pumpEventQueue();
+      expect(runtime.power.state.phase, PowerPhase.goodbye);
+    });
+  });
+
   test(
     'close cancels a pending halt before waiting for session storage',
     () async {
@@ -940,7 +1240,7 @@ void main() {
       engine.nextSnapshot = idle.copyWith(
         tracks: [
           const TrackSnapshot(
-            state: TrackState.recording,
+            state: le.TrackState.recording,
             volume: 1,
             muted: false,
             lengthFrames: 0,

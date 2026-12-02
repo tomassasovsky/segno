@@ -9,23 +9,22 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
-import 'package:segno/appliance/power_off/power_cubit.dart';
+import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
+import 'package:segno/appliance/power_off/cubit/power_inputs_cubit.dart';
 import 'package:segno/appliance/power_off/power_gate.dart';
 import 'package:segno/appliance/power_off/power_host.dart';
-import 'package:segno/appliance/power_off/power_key_source.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/backing/model/backing_state.dart';
-import 'package:segno/looper/bloc/looper_bloc.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/performance/cubit/performance_recorder_cubit.dart';
 import 'package:segno/session/cubit/session_cubit.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
-import 'package:storage_repository/storage_repository.dart';
 import 'package:update_repository/update_repository.dart';
-import 'package:usb_storage_client/usb_storage_client.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/test_log.dart';
 import 'fake_power_key_source.dart';
 
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
@@ -62,6 +61,7 @@ void main() {
     late _MockPedalRepository pedal;
     late StreamController<PedalEvent> pedalEvents;
     late List<String> log;
+    late PowerStorage storage;
 
     setUpAll(() {
       registerFallbackValue(const LooperCutSoundPressed());
@@ -70,14 +70,16 @@ void main() {
     setUp(() {
       log = <String>[];
       keys = FakePowerKeySource();
+      storage = PowerStorage();
       stopFails = false;
       cubit = PowerCubit(
+        log: silentLog,
         stopTransport: () {
           log.add('stop');
           if (stopFails) throw StateError('transport stuck');
         },
         flush: ({required retry}) => log.add('flush'),
-        storageSettled: () async {},
+        storage: storage,
         guards: GuardRegistry(),
         pedalGoodbye: () => log.add('pedal'),
         powerOff: () async => log.add('powerOff'),
@@ -120,7 +122,6 @@ void main() {
     Future<void> pumpHost(
       WidgetTester tester, {
       UpdateCubit? update,
-      StorageRepository? storage,
       BackingCubit? backing,
     }) async {
       tester.view.physicalSize = const Size(1920, 1080);
@@ -129,15 +130,16 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       await tester.pumpApp(
         MultiRepositoryProvider(
-          providers: [
-            RepositoryProvider<PowerKeySource>.value(value: keys),
-            RepositoryProvider<PedalRepository>.value(value: pedal),
-            if (storage != null)
-              RepositoryProvider<StorageRepository>.value(value: storage),
-          ],
+          providers: [RepositoryProvider<PedalRepository>.value(value: pedal)],
           child: MultiBlocProvider(
             providers: [
               BlocProvider<PowerCubit>.value(value: cubit),
+              BlocProvider(
+                create: (_) => PowerInputsCubit(
+                  pedal: pedal,
+                  console: testConsoleServices(powerKey: keys),
+                ),
+              ),
               if (update != null)
                 BlocProvider<UpdateCubit>.value(value: update),
               if (backing != null)
@@ -236,21 +238,11 @@ void main() {
 
     testWidgets('press while a copy holds a drive refuses with the transfer '
         'words, and halts nothing', (tester) async {
-      final repository = StorageRepository(
-        guards: GuardRegistry(),
-        client: FakeUsbStorageClient(),
-        exportsRoot: () async => '/data/exports',
-        volumeSpace: (_) => null,
-      );
-      addTearDown(() => unawaited(repository.dispose()));
-      // No Storage page has read since the lease was taken: the host must
-      // ask at the press, not trust a page's last state.
-      final lease = repository.acquire(
-        const StorageDestination.internal(),
-        WritePurpose.backup,
-      );
+      // No Storage page has read since the lease was taken: the power flow
+      // must ask at the press, not trust a page's last state.
+      storage.transfer = true;
 
-      await pumpHost(tester, storage: repository);
+      await pumpHost(tester);
       await tester.pump();
       keys.emitPress();
       await settle(tester);
@@ -264,7 +256,7 @@ void main() {
       // Once the copy is done, the same press opens Power options.
       await tester.tap(find.byKey(const Key('power_keep_playing')));
       await settle(tester);
-      lease.release();
+      storage.transfer = false;
       keys.emitPress();
       await settle(tester);
       expect(cubit.state.phase, PowerPhase.options);
@@ -276,11 +268,16 @@ void main() {
         bundle: 'segno-appliance-1.1.0.raucb',
       );
       late StreamController<double> download;
+      late StreamController<UsbInstallReport> usbReports;
       late UpdateCubit update;
 
       setUp(() async {
         download = StreamController<double>();
         final updates = _MockUpdateRepository();
+        usbReports = StreamController<UsbInstallReport>.broadcast(sync: true);
+        addTearDown(usbReports.close);
+        when(() => updates.usbInstallReports)
+            .thenAnswer((_) => usbReports.stream);
         when(() => updates.isSupported).thenReturn(true);
         when(() => updates.channel).thenReturn('production');
         when(updates.currentVersion)
@@ -376,7 +373,7 @@ void main() {
         named();
         await pumpHost(tester, update: update);
         await tester.pump();
-        update.setUsbInstalling(working: true);
+        usbReports.add(UsbInstallReport.started);
         final context = tester.element(
           find.byKey(const Key('power_host_child')),
         );
@@ -390,7 +387,7 @@ void main() {
 
         await tester.tap(find.byKey(const Key('power_keep_playing')));
         await settle(tester);
-        update.setUsbInstalling(working: false);
+        usbReports.add(UsbInstallReport.ended);
         requestRestart(context);
         await settle(tester);
         expect(log, ['stop', 'flush', 'pedal', 'reboot']);

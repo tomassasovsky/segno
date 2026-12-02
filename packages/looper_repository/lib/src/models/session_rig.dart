@@ -1,18 +1,12 @@
-import 'package:flutter/foundation.dart';
+import 'dart:typed_data';
+
+import 'package:audio_values/audio_values.dart';
 import 'package:looper_repository/src/models/fx_chain_envelope.dart';
 import 'package:looper_repository/src/models/input_monitor.dart';
 import 'package:looper_repository/src/models/input_setup.dart';
 import 'package:looper_repository/src/models/output_setup.dart';
 import 'package:looper_repository/src/models/track_effect.dart';
-import 'package:segno_engine/segno_engine.dart'
-    show
-        ClickMode,
-        GridDivision,
-        LooperMode,
-        PitchMode,
-        RecordTiming,
-        TempoSource,
-        TrackHistory;
+import 'package:meta/meta.dart';
 
 /// One lane's restored audio, routing, and mix inside a [SessionRigTrack].
 ///
@@ -262,9 +256,19 @@ class SessionRig {
   final Map<int, PitchMode> trackPitchModeOverrides;
 
   /// Whether the takes sit on a retimed master: the recall commits them at
-  /// the recorded pair and retimes to [tempoBpm].
+  /// the recorded pair and retimes to [tempoBpm]. Never in Free or Song,
+  /// which have no shared master to retime ([ownClocks]); a pair a take
+  /// left there from before a mode switch is not applied (SEG-108).
   bool get retimed =>
-      tracks.isNotEmpty && recordedLengthFrames > 0 && recordedTempoBpm > 0;
+      !ownClocks &&
+      tracks.isNotEmpty &&
+      recordedLengthFrames > 0 &&
+      recordedTempoBpm > 0;
+
+  /// Whether every take runs on its own clock (Free and Song): no shared
+  /// loop, so the recall commits each take at its own length (SEG-108).
+  bool get ownClocks =>
+      looperMode == LooperMode.free || looperMode == LooperMode.song;
 
   /// Whole-track gain intent, including tracks without recorded audio.
   final Map<int, double> trackLevels;

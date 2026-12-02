@@ -1,4 +1,4 @@
-import 'package:controller_repository/src/controller_input.dart';
+import 'package:controller_source/controller_source.dart';
 import 'package:equatable/equatable.dart';
 
 /// How a mapped control's MIDI messages are read.

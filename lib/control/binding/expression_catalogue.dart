@@ -2,10 +2,10 @@ import 'package:equatable/equatable.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/control/binding/binding_labels.dart';
 import 'package:segno/control/binding/control_availability.dart';
+import 'package:segno/control/binding/control_rig.dart';
 import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/control/binding/fx_binding_resolver.dart';
 import 'package:segno/control/binding/fx_binding_target.dart';
-import 'package:segno/control/binding/owned_value_control.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/model/fx_art.dart';
 
@@ -142,7 +142,7 @@ class ExpressionDestination extends Equatable {
 ({String destination, String group, String control}) expressionTargetName(
   AppLocalizations l10n,
   List<String> trackNames,
-  LooperRepository looper,
+  ControlRig rig,
   ControlValueTarget target,
 ) => switch (target) {
   TrackVolumeTarget(:final channel) => (
@@ -282,13 +282,9 @@ class ExpressionDestination extends Equatable {
   FxParamTarget(:final address, :final slotId, :final param) => (
     destination: fxStageLabel(l10n, trackNames, address),
     group:
-        fxSlotName(
-          l10n,
-          looper,
-          FxSlotTarget(address: address, slotId: slotId),
-        ) ??
+        fxSlotName(l10n, rig, FxSlotTarget(address: address, slotId: slotId)) ??
         slotId,
-    control: fxParamName(l10n, looper, target) ?? '#$param',
+    control: fxParamName(l10n, rig, target) ?? '#$param',
   ),
 };
 
@@ -298,10 +294,10 @@ class ExpressionDestination extends Equatable {
 String expressionRowName(
   AppLocalizations l10n,
   List<String> trackNames,
-  LooperRepository looper,
+  ControlRig rig,
   ControlValueTarget target,
 ) {
-  final name = expressionTargetName(l10n, trackNames, looper, target);
+  final name = expressionTargetName(l10n, trackNames, rig, target);
   return name.group == name.destination ||
           ((target is RecordTimingValueTarget ||
                   target is ClickModeValueTarget ||
@@ -326,9 +322,8 @@ String expressionRowName(
 List<ExpressionDestination> expressionDestinations(
   AppLocalizations l10n,
   List<String> trackNames,
-  LooperRepository looper, {
+  ControlAvailability availability, {
   bool withActivations = false,
-  OwnedValueSnapshots owned = const OwnedValueSnapshots(),
 }) {
   final drafts = <String, _Draft>{};
   // One picture per pedal, however many of its parameters are listed.
@@ -338,7 +333,7 @@ List<ExpressionDestination> expressionDestinations(
     FxSlotTarget(:final address, :final slotId) => (address, slotId),
     FxRackTarget(:final address, :final rackId) => (address, #rack, rackId),
     _ => target,
-  }, () => expressionTargetArt(looper, target));
+  }, () => expressionTargetArt(availability.rig, target));
   _Draft draftFor(
     ({String id, ExpressionDestinationKind kind, int order}) place,
     String label,
@@ -352,11 +347,15 @@ List<ExpressionDestination> expressionDestinations(
     ),
   );
 
-  final availability = ControlAvailability(looper: looper, owned: owned);
   for (final target in availability.targets) {
     final place = _placeOf(target);
     if (place == null) continue;
-    final names = expressionTargetName(l10n, trackNames, looper, target);
+    final names = expressionTargetName(
+      l10n,
+      trackNames,
+      availability.rig,
+      target,
+    );
     draftFor(place, names.destination).groups
         .putIfAbsent(names.group, () => [])
         .add(
@@ -372,7 +371,7 @@ List<ExpressionDestination> expressionDestinations(
         );
   }
   if (withActivations) {
-    for (final target in looper.availableBindingTargets()) {
+    for (final target in availability.rig.bindingTargets) {
       final place = _placeOfAddress(target.address);
       if (place == null) continue;
       draftFor(
@@ -381,7 +380,7 @@ List<ExpressionDestination> expressionDestinations(
       ).activations.add(
         ExpressionActivation(
           target: target,
-          label: expressionActivationName(l10n, looper, target),
+          label: expressionActivationName(l10n, availability.rig, target),
           art: artOf(target),
         ),
       );
@@ -417,9 +416,9 @@ List<ExpressionDestination> expressionDestinations(
 ///
 /// A target the rig no longer has draws nothing: there is no entry left to
 /// ask what it was.
-FxArt? expressionTargetArt(LooperRepository looper, Object target) {
+FxArt? expressionTargetArt(ControlRig rig, Object target) {
   FxArt? entryArt(FxAddress address, String slotId) {
-    for (final fx in looper.chainEntriesAt(address) ?? const <TrackEffect>[]) {
+    for (final fx in rig.chainEntriesAt(address) ?? const <TrackEffect>[]) {
       // Not live: these rows do not rebuild when a setting changes.
       if (fx.slotId == slotId) return fxEntryArt(fx, live: false);
     }
@@ -429,7 +428,7 @@ FxArt? expressionTargetArt(LooperRepository looper, Object target) {
   return switch (target) {
     FxParamTarget(:final address, :final slotId) => entryArt(address, slotId),
     FxSlotTarget(:final address, :final slotId) => entryArt(address, slotId),
-    FxRackTarget(:final address, :final rackId) => switch (looper
+    FxRackTarget(:final address, :final rackId) => switch (rig
         .rackGroupAt(address, rackId)
         ?.rack
         ?.art) {
@@ -439,7 +438,7 @@ FxArt? expressionTargetArt(LooperRepository looper, Object target) {
     // One rack, end to end: anything else is a chain the picture would
     // misname.
     FxChainTarget(:final address) => switch (fxSoleRack(
-      looper.chainEntriesAt(address) ?? const [],
+      rig.chainEntriesAt(address) ?? const [],
     )?.art) {
       final art? => FxRackPicture(art),
       null => null,
@@ -457,13 +456,13 @@ FxArt? expressionTargetArt(LooperRepository looper, Object target) {
 /// rack; the row itself shows the binding as missing (R25).
 String expressionActivationName(
   AppLocalizations l10n,
-  LooperRepository looper,
+  ControlRig rig,
   FxBindingTarget target,
 ) => switch (target) {
   FxChainTarget() => l10n.externalActivationChain,
   final FxRackTarget rack =>
-    fxRackName(looper, rack) ?? l10n.externalActivationRack,
-  final FxSlotTarget slot => fxSlotName(l10n, looper, slot) ?? slot.slotId,
+    fxRackName(rig, rack) ?? l10n.externalActivationRack,
+  final FxSlotTarget slot => fxSlotName(l10n, rig, slot) ?? slot.slotId,
 };
 
 /// The destination's label for [address], the way [expressionTargetName] names

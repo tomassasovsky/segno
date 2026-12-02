@@ -5,7 +5,8 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:instrument_repository/instrument_repository.dart';
-import 'package:segno_engine/segno_engine.dart';
+import 'package:segno_engine/segno_engine.dart' hide EngineResult;
+import 'package:segno_engine/segno_engine.dart' as le;
 
 /// The repository against the REAL engine through the device-free pump.
 void main() {
@@ -31,7 +32,7 @@ void main() {
             maxLoopFrames: 48000,
           ),
         ),
-        EngineResult.ok,
+        le.EngineResult.ok,
       );
       Future<void> tick() async {
         snapshots.add(engine.snapshot());

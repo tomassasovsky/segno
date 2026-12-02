@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:looper_repository/looper_repository.dart';
+import 'package:segno/logging/log_sink.dart';
 import 'package:segno/looper/application/settings_families.dart';
 import 'package:segno/looper/application/settings_owner.dart';
 import 'package:segno/looper/model/record_start.dart';
@@ -23,17 +24,21 @@ class TempoSettings {
   new({
     required LooperRepository repository,
     required SettingsRepository settings,
+    required LogSink log,
   }) : _repository = repository,
        _settings = settings,
        clickVolumeOwner = SettingsOwner(
+         log: log,
          repository: repository,
          family: ClickVolumeFamily(repository: repository, settings: settings),
        ),
        clickModeOwner = SettingsOwner(
+         log: log,
          repository: repository,
          family: HearClickFamily(repository: repository, settings: settings),
        ),
        recordStartOwner = SettingsOwner(
+         log: log,
          repository: repository,
          family: RecordStartFamily(repository: repository, settings: settings),
        ) {

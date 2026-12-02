@@ -99,8 +99,7 @@ class PluginCatalog {
   final Duration _pollInterval;
   final PluginFileStat? Function(String path) _statFile;
 
-  final _progressController =
-      StreamController<engine.PluginScanProgress>.broadcast();
+  final _progressController = StreamController<PluginScanProgress>.broadcast();
 
   Timer? _timer;
   Completer<List<PluginDescriptor>>? _scan;
@@ -110,7 +109,7 @@ class PluginCatalog {
     descriptors: [],
     keys: [],
   );
-  engine.PluginScanProgress _progress = engine.PluginScanProgress.empty;
+  PluginScanProgress _progress = PluginScanProgress.empty;
 
   /// The most recent scan results (cached in memory). Empty until the first
   /// scan completes.
@@ -121,11 +120,10 @@ class PluginCatalog {
       _descriptors.where((d) => d.isAvailable).toList();
 
   /// The latest scan progress.
-  engine.PluginScanProgress get progress => _progress;
+  PluginScanProgress get progress => _progress;
 
   /// A stream of scan-progress updates while a scan runs.
-  Stream<engine.PluginScanProgress> get progressStream =>
-      _progressController.stream;
+  Stream<PluginScanProgress> get progressStream => _progressController.stream;
 
   /// Whether a scan is currently in progress.
   bool get isScanning => _scan != null;
@@ -217,14 +215,12 @@ class PluginCatalog {
   }
 
   void _publish(engine.PluginScanProgress native, {bool forceDone = false}) {
-    _progress = forceDone && !native.done
-        ? engine.PluginScanProgress(
-            done: true,
-            found: native.found,
-            scanned: native.scanned,
-            total: native.total,
-          )
-        : native;
+    _progress = PluginScanProgress(
+      done: forceDone || native.done,
+      found: native.found,
+      scanned: native.scanned,
+      total: native.total,
+    );
     if (!_progressController.isClosed) _progressController.add(_progress);
   }
 
