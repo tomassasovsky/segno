@@ -1,4 +1,4 @@
-<!-- cspell:words heatsinks Omron lofi powf aubio BLEP BLAMP unnormalised Clob Sallen linearised transconductance unmodulated Bandpass Lowpass Metalic Wurli MKII Schroeder Fretless Perc halvings Inharmonicity travelled retrigger retriggers unsynced Quantizer autocorrelation tfz unmeasured retriggered isolations atan filt voicecut penv Unisono pul Geigerzaehler Bellatine Keystrike Numan uncentred dfit Grimer Tesseract Tesseract's auxenv fdrive fltkey keyscale lfofree minatt noteoff penvd rndpan Bassic Bitgrunge's Catchem Filther's Kaneda Werkstuecktraeger Whley Whley's filt nloop avel fleg unmodulated Basscycle spr ccg Clav restruck restrikes restrike prewarping prewarp Floot Halfstep Gametal Plucks Neurotimbre sqperc fenv scalings fmdrive oscvol unsmoothed relc colfm rand elwork circ nornd retunes Detuned Cardano baselined prewarped unnormalized nulled fmaf mt19937 Cytomic diodeshaper buffershaper sqrt -->
+<!-- cspell:words heatsinks Omron lofi powf aubio BLEP BLAMP unnormalised Clob Sallen linearised transconductance unmodulated Bandpass Lowpass Metalic Wurli MKII Schroeder Fretless Balafon Glockenspiel Perc halvings Inharmonicity travelled Inharmonics atan Freq bilinearly penv mvol retrigger retriggers unsynced Quantizer autocorrelation tfz unmeasured retriggered isolations filt voicecut Unisono pul Geigerzaehler Bellatine Keystrike Numan uncentred dfit Grimer Tesseract Tesseract's auxenv fdrive fltkey keyscale lfofree minatt noteoff penvd rndpan Bassic Bitgrunge's Catchem Filther's Kaneda Werkstuecktraeger Whley Whley's filt nloop avel fleg unmodulated retunes Basscycle rvol mnoise lr spr ccg Clav restruck restrikes restrike prewarping prewarp Floot Halfstep Gametal Plucks Neurotimbre sqperc unstepped fenv scalings fmdrive oscvol unsmoothed relc colfm rand elwork sidebands rescaling lphp circ nornd Detuned Cardano baselined prewarped unnormalized wavenumbers nulled fmaf mt19937 Cytomic diodeshaper buffershaper sqrt -->
 # Segno — Progress & Roadmap
 
 <!-- cspell:words hashlib manufacturability unassembled Axicom Mbps raucs multicore smarttune -->
@@ -61,9 +61,36 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-48 | Effects budget from the app's measured headroom: 10-minute untraced in-app ladder at 48 kHz / 32 (build 279); track job 200 → 300 ns, chains on the callback charged 2.5× (`kFxSerialFactor`); 4 inputs + 7 tracks or + 1 output rack fit | in-review | agent-merges | `claude/fx-headroom-1724-p3` |
 | SEG-22 | Effects on more than one core: plan merged (#1517); part 1 merged (#1521); effects that do not fit switch off at record and when the rig comes up (owner's R1, R2) in review; part 2 (track and lane chains) is #1729 | build | needs-plan-approval | `claude/fx-multicore-1515-p1b` |
 | SEG-63 | Console WiFi against an ASUS RT-AX89X with 802.11ax on: firmware already matches Pi OS; brcmfmac options aligned with Pi OS and a troubleshooting note; failure not reproduced, issue stays open until it recurs | in-review | agent-merges | `claude/wifi-firmware-1816` |
-| SEG-109 | Ableton Live device presets on the pedal, Drift first: presets read from the user's own copy; Drift rebuilt to match Live 12.2.7's device, Segno's own implementation with no Ableton code or presets in the repo: every filter II render reaches the floor of Live's own noise, which Live seeds per instance and never switches off, and filter I reaches its floor on 274 of 287. Plan approved 2026-11-25 (P1-P6); P1 stereo buses, P2 preset reader, P3 the Drift device and P4 its fit in review; the Operator (P7), Meld (P8), Analog (P9), Electric (P10) and Tension (P11) devices in review | in-review | needs-merge | `claude/ableton-devices-SEG-109`, `claude/ableton-operator-SEG-109-p7`, `claude/ableton-meld-SEG-109-p8`, `claude/ableton-analog-SEG-109-p9`, `claude/ableton-electric-SEG-109-p10`, `claude/ableton-tension-SEG-109-p11` |
+| SEG-109 | Ableton Live device presets on the pedal, Drift first: presets read from the user's own copy; Drift rebuilt to match Live 12.2.7's device, Segno's own implementation with no Ableton code or presets in the repo: every filter II render reaches the floor of Live's own noise, which Live seeds per instance and never switches off, and filter I reaches its floor on 274 of 287. Plan approved 2026-11-25 (P1-P6); P1 stereo buses, P2 preset reader, P3 the Drift device and P4 its fit in review; the Operator (P7), Meld (P8), Analog (P9), Electric (P10), Tension (P11) and Collision (P12) devices in review | in-review | needs-merge | `claude/ableton-devices-SEG-109`, `claude/ableton-operator-SEG-109-p7`, `claude/ableton-meld-SEG-109-p8`, `claude/ableton-analog-SEG-109-p9`, `claude/ableton-electric-SEG-109-p10`, `claude/ableton-tension-SEG-109-p11`, `claude/ableton-collision-SEG-109-p12` |
 
 ---
+
+## November 2026 The Collision device plays on an instrument slot (SEG-109 P12)
+
+- Live 12.2.7's Collision is described as "Collision: behavior" in the
+  Ableton devices brainstorm;
+  `collision_voice.c` is written from it. `LE_INST_DEVICE_COLLISION` takes
+  a Collision preset's 139 values (`le_collision_param`, each in its own
+  unit), one more entry in the device table.
+- Per voice a mallet and a noise source strike two resonators (beam,
+  marimba, string, membrane, plate as banks of up to 70 modes; pipe and
+  tube as waveguides) in series or parallel, with two LFOs and the
+  per-voice modulation matrix; 16 voices.
+- December 2026: rewritten with no fitting: the engine's 1 ms blocks and
+  their order, every module's arithmetic in its order and precision, the
+  mode tables rebuilt from their rules, the allocator and MIDI cleaner, and
+  the engine's `rand()` generator with its construction draws. Against
+  Live's renders, 122 of 454 fit renders null below -60 dB (4 before) and 2
+  of 157 held out (none before); the rest differ by Live's random draws,
+  which come from one clock-seeded stream shared across the Live Set and
+  cannot be reproduced. The fitted limiter is gone: Live
+  holds loud strikes to full scale in a stage outside the device, not found
+  yet. The marimba's first five wavenumbers are a stored table with no rule;
+  Segno rebuilds them from the bar's measured partial ratios at four
+  figures, which gives the same values.
+- A voice with two 70-mode resonators costs 1.8 to 6.4 us per
+  millisecond on the dev machine (the string the most), 16 of them 57 to
+  67; a device is 0.8 MB.
 
 ## November 2026 The Tension device plays on an instrument slot (SEG-109 P11)
 
