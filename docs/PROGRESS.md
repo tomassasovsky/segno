@@ -1,4 +1,4 @@
-<!-- cspell:words heatsinks Omron lofi powf aubio BLEP BLAMP unnormalised Clob Sallen linearised transconductance unmodulated Bandpass Lowpass Metalic Wurli MKII Perc halvings retrigger retriggers unsynced Quantizer autocorrelation tfz unmeasured retriggered isolations penv Unisono pul Geigerzaehler Bellatine Keystrike Numan uncentred dfit Grimer Tesseract Tesseract's auxenv fdrive fltkey keyscale lfofree minatt noteoff penvd rndpan Bassic Bitgrunge's Catchem Filther's Kaneda Werkstuecktraeger Whley Whley's filt nloop avel fleg unmodulated Basscycle spr prewarping prewarp Floot Halfstep Gametal Plucks Neurotimbre sqperc fenv restruck fmdrive oscvol unsmoothed colfm rand elwork circ nornd retunes Detuned Cardano baselined prewarped unnormalized nulled fmaf mt19937 Cytomic diodeshaper buffershaper sqrt -->
+<!-- cspell:words heatsinks Omron lofi powf aubio BLEP BLAMP unnormalised Clob Sallen linearised transconductance unmodulated Bandpass Lowpass Metalic Wurli MKII Schroeder Fretless Perc halvings Inharmonicity travelled retrigger retriggers unsynced Quantizer autocorrelation tfz unmeasured retriggered isolations atan filt voicecut penv Unisono pul Geigerzaehler Bellatine Keystrike Numan uncentred dfit Grimer Tesseract Tesseract's auxenv fdrive fltkey keyscale lfofree minatt noteoff penvd rndpan Bassic Bitgrunge's Catchem Filther's Kaneda Werkstuecktraeger Whley Whley's filt nloop avel fleg unmodulated Basscycle spr ccg Clav restruck restrikes restrike prewarping prewarp Floot Halfstep Gametal Plucks Neurotimbre sqperc fenv scalings fmdrive oscvol unsmoothed relc colfm rand elwork circ nornd retunes Detuned Cardano baselined prewarped unnormalized nulled fmaf mt19937 Cytomic diodeshaper buffershaper sqrt -->
 # Segno — Progress & Roadmap
 
 <!-- cspell:words hashlib manufacturability unassembled Axicom Mbps raucs multicore smarttune -->
@@ -61,9 +61,37 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-48 | Effects budget from the app's measured headroom: 10-minute untraced in-app ladder at 48 kHz / 32 (build 279); track job 200 → 300 ns, chains on the callback charged 2.5× (`kFxSerialFactor`); 4 inputs + 7 tracks or + 1 output rack fit | in-review | agent-merges | `claude/fx-headroom-1724-p3` |
 | SEG-22 | Effects on more than one core: plan merged (#1517); part 1 merged (#1521); effects that do not fit switch off at record and when the rig comes up (owner's R1, R2) in review; part 2 (track and lane chains) is #1729 | build | needs-plan-approval | `claude/fx-multicore-1515-p1b` |
 | SEG-63 | Console WiFi against an ASUS RT-AX89X with 802.11ax on: firmware already matches Pi OS; brcmfmac options aligned with Pi OS and a troubleshooting note; failure not reproduced, issue stays open until it recurs | in-review | agent-merges | `claude/wifi-firmware-1816` |
-| SEG-109 | Ableton Live device presets on the pedal, Drift first: presets read from the user's own copy; Drift rebuilt to match Live 12.2.7's device, Segno's own implementation with no Ableton code or presets in the repo: every filter II render reaches the floor of Live's own noise, which Live seeds per instance and never switches off, and filter I reaches its floor on 274 of 287. Plan approved 2026-11-25 (P1-P6); P1 stereo buses, P2 preset reader, P3 the Drift device and P4 its fit in review; the Operator (P7), Meld (P8), Analog (P9) and Electric (P10) devices in review | in-review | needs-merge | `claude/ableton-devices-SEG-109`, `claude/ableton-operator-SEG-109-p7`, `claude/ableton-meld-SEG-109-p8`, `claude/ableton-analog-SEG-109-p9`, `claude/ableton-electric-SEG-109-p10` |
+| SEG-109 | Ableton Live device presets on the pedal, Drift first: presets read from the user's own copy; Drift rebuilt to match Live 12.2.7's device, Segno's own implementation with no Ableton code or presets in the repo: every filter II render reaches the floor of Live's own noise, which Live seeds per instance and never switches off, and filter I reaches its floor on 274 of 287. Plan approved 2026-11-25 (P1-P6); P1 stereo buses, P2 preset reader, P3 the Drift device and P4 its fit in review; the Operator (P7), Meld (P8), Analog (P9), Electric (P10) and Tension (P11) devices in review | in-review | needs-merge | `claude/ableton-devices-SEG-109`, `claude/ableton-operator-SEG-109-p7`, `claude/ableton-meld-SEG-109-p8`, `claude/ableton-analog-SEG-109-p9`, `claude/ableton-electric-SEG-109-p10`, `claude/ableton-tension-SEG-109-p11` |
 
 ---
+
+## November 2026 The Tension device plays on an instrument slot (SEG-109 P11)
+
+- `LE_INST_DEVICE_TENSION` takes a Tension preset's 107 values
+  (`le_tension_param`), one more entry in the device table. Per voice a
+  two-rail waveguide string struck by a hammer (or one that bounces),
+  plucked or bowed, with a damper, a finger on a fret, a pickup and a
+  pitch shifter for pitches above the strike; Analog's filter, envelope,
+  LFO and amp; the voices' sum through the body and its soundboard; 32
+  voices in 1 ms blocks as Live runs them.
+- 2026-12-02: rebuilt part by part to match Live 12.2.7's Tension
+  ("Tension: behavior" in the Ableton devices brainstorm), replacing the
+  model fitted from renders; the generic modules are Analog's, the same
+  code in both devices.
+  `aas_parts.h` goes.
+- Against Live's renders: 369 of 436 fit renders and 96 of 201 held out
+  below -90 dB (366 of 377 and 92 of 100 with no random source); the fitted
+  model nulled 61 and none. What stays
+  apart is Live's own random draws (Keyboard and Vibrato Error, the LFO's
+  random waves) and the history its instance carries into a render.
+- Details the fit had missed: the engine rebuilds itself at load
+  for any rate but 44.1 kHz and keeps a value on a whole step as its own
+  six-figure text; the filter's adapter keeps its own knobs; a voice ends
+  on a follower after its filter; the engine never stops, so the body runs
+  from load on; the soundboard's lengths and the formant vowels are Live's
+  data, with no rule behind them.
+- A voice costs about 1.3 to 1.6 us per millisecond on the dev machine,
+  the body 0.4 more, an idle device 0.45. A device is 3.3 MB.
 
 ## November 2026 The Electric device plays on an instrument slot (SEG-109 P10)
 

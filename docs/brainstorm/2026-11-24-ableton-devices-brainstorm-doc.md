@@ -1,6 +1,6 @@
 # Ableton Live device presets on the pedal — brainstorm
 
-<!-- cspell:words powf adv adg Lfo Vec Wavetable wavetables ADSR BLEP BLAMP wavefolder crossfading prewarp Modwheel detuned unnormalised Clob Sallen linearised transconductance kModBy kCarriers Celesta transconductances Bandpass Bitgrunge Csound Drivetime Extratone Filther Lofi Lowpass Megatripolis Minnaert Sawstyle Starchestra polyBLEP Metalic Formant formants Barney Asym quintic Wurli MKII Perc halvings retrigger retriggers unsynced Quantizer autocorrelation tfz unmeasured retriggered isolations penv Unisono pul Geigerzaehler Bellatine Keystrike Numan uncentred dfit Grimer Tesseract Tesseract's auxenv fdrive fltkey keyscale lfofree minatt noteoff penvd rndpan Bassic Bitgrunge's Catchem Filther's Kaneda Werkstuecktraeger Whley Whley's filt nloop avel fleg unmodulated Basscycle spr prewarping Floot Halfstep Gametal Plucks Neurotimbre sqperc unnormalized fenv restruck fmdrive oscvol unsmoothed colfm rand elwork circ nornd retunes Detuned Cardano baselined prewarped fitp multimode nulled nulls tanf ulp routings sincos sinf cosf modf ldexpf logf nepers sqrt retune fmaf multiply-adds decimates FIR Horner Cytomic diodeshaper buffershaper mt19937 Simper polyBLAMP Gaussians allpasses Portamento vDSP unipolar bipolar urandom automatable meldfit arm64 Calcs Calc Csound's HIIR unfused Padé Schroeder Fretless Balafon Glockenspiel Inharmonicity travelled Inharmonics atan Freq bilinearly mvol voicecut rvol mnoise lr ccg Clav restrikes restrike unstepped scalings relc sidebands rescaling lphp wavenumbers preroll Lagrange trunc macOS DSP's -->
+<!-- cspell:words adv adg Lfo Vec Wavetable wavetables ADSR BLEP BLAMP wavefolder crossfading prewarp Modwheel detuned unnormalised Clob Sallen linearised transconductance kModBy kCarriers Celesta transconductances Bandpass Bitgrunge Csound Drivetime Extratone Filther Lofi Lowpass Megatripolis Minnaert Sawstyle Starchestra polyBLEP Metalic Formant formants Barney Asym quintic Wurli MKII Schroeder Fretless Perc halvings Inharmonicity travelled retrigger retriggers unsynced Quantizer autocorrelation tfz unmeasured retriggered isolations atan filt voicecut penv Unisono pul Geigerzaehler Bellatine Keystrike Numan uncentred dfit Grimer Tesseract Tesseract's auxenv fdrive fltkey keyscale lfofree minatt noteoff penvd rndpan Bassic Bitgrunge's Catchem Filther's Kaneda Werkstuecktraeger Whley Whley's filt nloop avel fleg unmodulated Basscycle spr ccg Clav restruck restrikes restrike prewarping Floot Halfstep Gametal Plucks Neurotimbre sqperc unnormalized fenv scalings fmdrive oscvol unsmoothed relc colfm rand elwork circ nornd retunes Detuned Cardano baselined prewarped fitp multimode nulled nulls tanf ulp routings sincos sinf cosf modf ldexpf logf nepers sqrt retune fmaf multiply-adds decimates FIR powf Horner Cytomic diodeshaper buffershaper mt19937 Simper polyBLAMP Gaussians allpasses Portamento vDSP unipolar bipolar urandom automatable meldfit arm64 Calcs Calc Csound's HIIR unfused Padé Balafon Glockenspiel Inharmonics Freq bilinearly mvol rvol mnoise lr unstepped sidebands rescaling lphp wavenumbers preroll Lagrange trunc macOS DSP's -->
 
 **Date:** 2026-11-24
 **Issue:** SEG-109 (related: SEG-57, Segno's own instrument voices)
@@ -1664,6 +1664,186 @@ Live's renders show; **[Segno]** Segno's own choice.
   Live's timing, -29.5 dB fit with its 16-sample offset taken out.
 - No table without a rule: the two modal frequencies come from their
   string lengths by the modal design's formula; Segno computes them.
+
+
+## Tension: behavior
+
+Described 2026-12-02; this replaces the description fitted from renders in
+November. Segno's implementation is `tension_voice.c`, written from this
+description; its generic modules (the keys, keyboard, unison, glide,
+vibrato, LFO, envelope, filter, amp) are Analog's, which behave the same in
+both devices (see "Analog: behavior"). Tags: **[Segno]** Segno's own choice.
+
+### Structure and timing
+
+- 32 voices whatever the Voices setting, in blocks of `(long)(0.001 rate +
+  0.5)` samples rendered ahead of the host, events at the start of the next
+  block (the buffer adapter is Analog's). Per block: the transport clock and
+  the keys (cleaner, allocator, unison) for all, midi-to-CV for every voice,
+  then each active voice: the modulation matrix, keyboard, unison detune,
+  pitch handler, glide, vibrato, string, pitch shifter, the two crossfade
+  gains, their sum, the filter's LFO, envelope, filter and amp. Then the
+  voices' amps summed (`(a0 + 1e-22) + a1 + ... + a31`), the body (and its
+  soundboard), a quarter, the stereo out's soft clip above 0.7 and times 4.
+- A voice wakes when the allocator gives it a note (a 4000-sample hold) and
+  ends once its gate is low and its filter's output, followed as `y = fma(y,
+  0.95, x 0.05)`, has stayed under a threshold for 4000 samples: 0.005 with
+  the damper on, 1e-4 with the finger, else 1e-5. Its filter envelope then
+  resets; the follower is never reset.
+- After any parameter change every voice is owed 2048 samples: an idle
+  voice, when the round robin over the 32 reaches it (one a block), runs its
+  glide, vibrato, string, filter envelope, filter and amp for a block on
+  whatever its inputs hold, then its string's and amp's outputs are cleared.
+  This settles a never-played voice's amp gain before its first note.
+- The engine never reports that it can stop: an output-tail record that no
+  follower ever feeds keeps it busy, so Live calls it every buffer and the
+  body runs from load on. Segno reports its voices and a follower on its
+  output instead, so its host may stop calling it. **[Segno]**
+
+### Parameters and load
+
+- Live sends its 130 link values: each bipolar amount as a magnitude and a
+  sign (1 for negative), Voices as a table index and a poly flag (2, 4, 8,
+  12 .. 32; mono with the flag off), unison as 0 or its choice + 1 (1, 2 or
+  4 copies), octave and transpose offset to 0..6 and 0..24, the bend range
+  in octaves, the LFO division as 0 (free) or its step + 1, the filter type
+  as family k / 2 and slope k mod 2, the body as 0 (off) or its type + 1,
+  Body High Cut on link 117 and Low Cut on 118.
+- Knobs become the engine's step m (128 v up to 0.5, 126 v + 1 above); the
+  curves are Analog's. The string takes its steps truncated to an integer;
+  the soundboard truncates too (its high cut as 127 - m); the other modules
+  take m as a fraction. A set with the step already stored changes nothing,
+  so a value the engine's own patch put there stays until a different step
+  arrives: a key amount at 0 keeps the patch's 0.1, not 0.
+- Live sends the values before the sample rate. The engine is built at 44.1
+  kHz; for any other rate it saves itself as text (six significant figures),
+  rebuilds itself at the new rate, loads the text (each value set as a
+  value, its step recomputed) and is sent every value again. A value whose
+  step comes back the same keeps its six-figure form: every string value on
+  a whole step does (decay at step 64 is 3.24946, not 3.2494593), as do the
+  soundboard's and the body level's at a whole step.
+- The exciter type, when set, sends its three knobs again from what Live
+  last sent; at the very first send that is nothing (step 0), so the
+  hammer's mass takes the preset's step even where it equals the patch's.
+- The filter's cutoff and Q pass through an adapter with knobs of its own
+  (1000 Hz and Q 1 when built; read back from the filter's patch, 295.001 Hz
+  and Q 0.361116, at creation): a step its knob already holds leaves the
+  adapter's value, which is sent anyway.
+- Values Live never sends, as the patch leaves them: every filter envelope
+  segment straight, sustain time 1000, no loop or legato; the LFO restarting
+  at every note with pulse width 64 and phase 0; the filter with no drive;
+  the amp at level 1, centered (gain sin(pi/4) = 0.718635), no envelope or
+  LFO, its left output alone heard; the soundboard's diffusion -0.29126,
+  stereo width 0.
+- Vibrato's amount and wheel depth run to 0x3e2aaaab (1/6 in float), the
+  soundboard's mix to pi/2 in float.
+
+### The string
+
+- Two rails of 2048 doubles (A from the bridge to the nut, B back), a write
+  index advanced every sample. At the bridge, rail B is read at a fractional
+  point by a 5-tap Lagrange read (nodes -1.5 .. 2.5), passes a first-order
+  dispersion all-pass, a one-pole damping low-pass `lp = b (y + y1) - a lp1`
+  with `b = w/(w + 2)`, `a = (w - 2)/(w + 2)`, `w = 6.2832 f_c 2^(k
+  p)/rate`, and is written into A times -g. At the nut, A's L-sample-old
+  value goes into B times -g, or through the finger.
+- The all-pass coefficient once a block from the inharmonicity, `a = (1 -
+  d)/(1 + d)`, `d = max(i/2^key + 1, 1)`. At a strike: the tuning correction
+  `c = atan(w0/w)/w0 + 2.5 - 2 atan(a sin w0/(1 + a cos w0))/w0`, the length
+  `H = rate/(523.24 2^p) - c/2` (p the higher of the played and key pitch),
+  `L = (int)H` (at least 4), the rail-B fraction from the played pitch, the
+  exciter, damper and pickup taps, the loss `g = 10^(-0.03/(2 T 2^(key (1 +
+  s k))))` ramped over 1 ms (8 ms to the release's, times Decay Ratio R; R =
+  0 holds the loss at 1). While held, rail B's read follows the played pitch
+  every sample (glide, vibrato, bends down), never shorter than the
+  exciter's offset.
+- A strike rebuilds the string only when a damper or finger value changed or
+  the damper's taps moved; then the rails are filled with the rest state
+  (the string bent under the damper's weight, half of `m_d 9.81`, against
+  the reflections) and the finger and fret start at their rest compressions.
+  Otherwise the string keeps vibrating and the new strike adds to it.
+- Output: the pickup (both rails at its tap) or the bridge's wave, a
+  first-order high-pass at 62.8/rate (10 Hz), times 2.
+- Every key and velocity scaling is the engine's cubic 2^x of a float
+  exponent; the rails, contacts, damper, finger and filters run in double.
+
+### Exciters, damper, finger
+
+- Live's types map to the engine's 4 bow, 2 hammer, 3 bouncing hammer, 1
+  plectrum. At a strike the X, S, V scalings are `2^(s_v a_v vel + s_k a_k
+  pitch)`; X scales the mass, protrusion or force, S the stiffness or
+  friction, V the speed.
+- Contacts (hammer, plectrum, damper) solve `F = K d^2` by Newton's method
+  (to 0.01, at most 101 steps) with the string's admittance, the body's mass
+  and a felt of damping R in parallel with a fixed 80 N/m spring. The hammer
+  starts 0.1 mm behind the string at its speed under gravity away from it;
+  the bouncing hammer falls back while held. The plectrum moves at constant
+  speed and slips past once its overlap passes its protrusion. The bow's
+  junction velocity sticks to the bow speed inside a zone of the force and
+  friction, with release ramps (slope 10) beyond.
+- The damper (mass, stiffness, speed, damping with their key amounts) rests
+  on the string unless gated; gated, it is thrown off at a strike, parks
+  beyond 1 m while held and lands 10 um above the string after the release.
+- The finger (mass up to 100 under gravity, finger and fret stiffness times
+  2^key) is a 2-D Newton solve at a free nut end.
+
+### Pitch above the strike
+
+- A pitch handler holds the string at the pitch of the last trigger; above
+  it the rise goes to a pitch shifter, crossfaded linearly over `(int)(rate
+  0.1)` samples both ways. The shifter is two taps one period of the held
+  pitch apart, rotating by 2^shift a sample, read by 3-point Lagrange
+  weights at 64 phases (a rule, `x = 0.5 + j/64`), crossfaded by their
+  position. Each side goes through a gain `fma(w, x, 1e-22)`, then their sum
+  `(a + 1e-22) + b`.
+
+### Filter, envelope, LFO, amp
+
+- Analog's multimode filter on the mix, its key input the keyboard pitch
+  after unison detune (no glide or vibrato), its LFO inputs the raw LFO,
+  Live driving the filter's own LFO depths. The formant types use Analog's
+  vowel table (three ratio and three level arrays of 10 floats, data with no
+  rule, kept as data, which reproduces Live's device).
+- Analog's envelope (segments straight), LFO (one per voice, from the
+  transport's clock), amp. The LFO's sample-and-hold and smooth random waves
+  draw on a generator seeded by the module's memory address.
+
+### Body and soundboard
+
+- The body: the voices' sum times its level (Sq(0, 2), ramped over 4000
+  samples), through the soundboard when on.
+- The soundboard: four lines, each a Schroeder all-pass (coefficient
+  `sqrt(F)` times the diffusion) inside a delay, a one-pole low cut and an
+  absorbing low-pass with DC gain `10^(-3 L/(rate T))`, its pole from the
+  high-cut ratio; their sum mixed with the dry input at `cos(theta)` and
+  `0.35 sin(theta)`. Lengths: a per-type table of base lengths at 44.1 kHz
+  (data with no rule, kept as data, which reproduces Live's soundboard),
+  times the size factor 0.3, 0.7, 1, 1.3 or 2 and rate/44100, then the
+  largest prime at or below.
+
+### Randomness
+
+- The C library's `rand()`, seeded from the clock at every build of the
+  engine (then 128 draws for a table nothing reads), shared with all of
+  Live: one draw a trigger for Keyboard Error, one a note for Vibrato Error,
+  in voice order. Segno keeps one such stream per device, seeded and run the
+  same way. **[Segno]**
+
+### Checked against Live
+
+- Segno's check renders the values and notes through `tension_voice.c` as
+  Live's host calls the device: the values, then the rate, a 32-sample call
+  and nine of 512 before the render, 512-sample calls after it.
+- Segno against Live's renders (436 fit, 201 held out; the copies of the
+  held-out folders left out): 369 of 436 fit renders null below -90 dB (366
+  of the 377 with no random source), held out 96 of 201 (92 of 100). The
+  model this replaces:
+  61 fit renders below -90 dB, none held out. What stays apart is Live's:
+  its random draws (Keyboard and Vibrato Error, the LFO's random waves), and
+  history Live's instance carries into a render (the transport's clock under
+  a synced LFO, the vibrato's phase on a voice played before, a glide's
+  start, the order of simultaneous releases in a mono chord).
+
 
 ## Decisions
 
