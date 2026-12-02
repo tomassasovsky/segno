@@ -38,6 +38,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 | Issue | Thread | Stage | Gate | Branch |
 |-------|--------|-------|----------|--------|
+| SEG-121 | The Guitar, Drum and Dub delays are the Looper X firmware's FinalDelay, ported (one class, three strips' settings) | in-review | needs-merge | `feat/fx-delay-firmware-ports` |
 | SEG-119 | Pin ivi-homescreen to upstream v3.1.0 (`090a134`) | in-review | needs-hardware | `chore/pin-ivi-homescreen-v310` |
 | SEG-61 | NVMe drive drops off the bus mid-recording: the Pi 5 cmdline turns off APST and PCIe ASPM on every link | in-review | needs-hardware | `claude/nvme-power-1795` |
 | SEG-62 | A finished export to a FAT stick is on the device: copies and the export end with a volume sync | in-review | needs-hardware | `claude/usb-export-durable-1797` |
@@ -63,6 +64,26 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-63 | Console WiFi against an ASUS RT-AX89X with 802.11ax on: firmware already matches Pi OS; brcmfmac options aligned with Pi OS and a troubleshooting note; failure not reproduced, issue stays open until it recurs | in-review | agent-merges | `claude/wifi-firmware-1816` |
 
 ---
+
+## December 2026 The Looper X's delays from its firmware (SEG-121)
+
+- The Mode delay (`LE_FX_MODE_DELAY`) runs `Air::WZ::FinalDelay`, ported
+  from the Looper X 1.0.2 firmware (`core/engine_fx_lx_delay.c`, tables in
+  `engine_fx_lx_delay_tables.inc`), in place of the delay fitted to the
+  captures. Its twelve Guitar modes, the Drum Rack's delay and the Dub
+  Rack's are the one class at each strip's settings (`le_lx_delay_strip`).
+  The line is 1 s, as on the Looper X: a longer note value halves until it
+  fits. The class runs in blocks of 32 frames; a setting or the tempo
+  moves it at a block's start.
+- The engine's render matches the offline port to the bit at 44.1, 48 and
+  96 kHz, and so scores what the port scores against the rig's captures:
+  the Guitar Delay -114.3 dB mean over the 23 captures that start from
+  silence; the Drum Delay -108.7 dB mean (-82 to -139) and the Dub Delay
+  -106.8 dB (-82 to -137), at the knob values the port's scores used. The
+  one Guitar capture that begins mid-oscillation scores -21.5 dB, as the
+  port does unless its line is seeded from the capture. The fitted kernel
+  scored -24.0, -8.4 and -4.3 dB mean.
+- The Dub Rack's Reso defaults to 50 %, the Looper X's.
 
 ## November 2026 ivi-homescreen v3.1.0 (SEG-119)
 

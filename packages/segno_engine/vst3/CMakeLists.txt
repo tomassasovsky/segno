@@ -40,6 +40,7 @@ add_compile_definitions(
 add_library(segno_fx_island STATIC
   fx_slot.c
   "${ENGINE_SRC}/core/engine_fx.c"
+  "${ENGINE_SRC}/core/engine_fx_lx_delay.c"
   "${ENGINE_SRC}/core/rt_alloc.c"
   "${ENGINE_SRC}/core/plugin_disabled.c")
 set_target_properties(segno_fx_island PROPERTIES
