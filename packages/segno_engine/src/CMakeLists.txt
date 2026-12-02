@@ -58,6 +58,7 @@ add_library(segno_engine SHARED
   core/meld_voice.c          # the Meld device (meld_voice.h, SEG-109)
   core/meld_osc.c            # Meld's oscillators
   core/meld_filter.c         # Meld's filters
+  core/meld_mix.c            # Meld's output stage (tone, gains)
   # The miniaudio device backend (le_device_backend.h), compiled unconditionally
   # — the only device backend this build ships; another backend slots in behind
   # le_select_backend.
@@ -172,6 +173,12 @@ endif()
 # interpose them (or have its own copy interposed). Nothing outside the
 # engine calls le_stretch_*; the FFI surface is untouched.
 if(UNIX AND NOT APPLE)
+  # Meld's parts round as Live's do only without floating-point
+  # contraction: their fused multiply-adds are written out (fmaf), every
+  # other product and sum must round on its own (SEG-109).
+  set_source_files_properties(core/meld_voice.c core/meld_osc.c
+    core/meld_filter.c core/meld_mix.c
+    PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(stretch/le_stretch.cpp
     PROPERTIES COMPILE_OPTIONS "-fvisibility=hidden;-fvisibility-inlines-hidden")
 endif()

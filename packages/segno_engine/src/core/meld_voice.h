@@ -5,10 +5,10 @@
  * limiter, with stereo output (SEG-109).
  *
  * The behavior is specified in docs/brainstorm/2026-11-24-ableton-devices-
- * brainstorm-doc.md ("Meld: behavior"), which describes Live 12.2.7's
- * Meld; this code is written from that description. Values it leaves
- * open are fitted against Live renders and
- * marked "fit" in meld_voice.c.
+ * brainstorm-doc.md ("Meld: behavior"), the behavior of Live 12.2.7's Meld
+ * written in Segno's words; this code is written from that description.
+ * Values it leaves open are fitted against Live renders and marked "fit"
+ * in meld_voice.c.
  *
  * One le_meld per instrument slot that plays the device. Pure and real-time
  * safe like operator_voice.c: no engine types, no allocation, no locks, no
@@ -17,6 +17,11 @@
  * modulation (the Mod envelope, the LFOs, the matrix) runs once per 16
  * samples (LE_MELD_TICK), the oscillators, filters and Amp envelopes every
  * sample.
+ *
+ * The voices behave as Live's Meld does (meld_voice.c): 16 slots stolen
+ * oldest first with a 1 ms fade and a queue for the notes that
+ * wait for it, a slot's end after 10 ms of quiet, Mono and its legato,
+ * glide, the unison latch and Engine B's delay.
  *
  * Notes follow le_synth's rules: a note belongs to an origin, a repeated
  * strike from the same origin replaces its held note, a note-off releases
@@ -32,6 +37,7 @@
 #include <stdint.h>
 
 #include "meld_filter.h"
+#include "meld_mix.h"
 #include "meld_osc.h"
 #include "segno_engine_api.h" /* le_meld_param, LE_MELD_PARAMS */
 
@@ -46,91 +52,201 @@ extern "C" {
 #define LE_MELD_HELD_MAX 16
 #define LE_MELD_ROUTES (LE_MELD_MOD_TARGETS * LE_MELD_MOD_SOURCES)
 
-/* One envelope's run state: a segment ramps x from 0 to 1 and the output
- * follows its curve from y0 to y1. x is double: in float its 1/n steps
- * drift by a tenth of a sample over a release, which Live's does not (fit:
- * nloop-55-notes, Live's release over Segno's 1.0000 to the last sample in
- * double, rising to 1.0064 in float) */
+/* One envelope's run state: seven stages (delay, attack, decay,
+ * sustain, release, the loop's tail, idle), each a ramp of x from 0 to 1
+ * over a whole number of steps, the output start + delta x curve(x). */
 typedef struct le_meld_env {
-  int32_t state;
-  double x;
-  float y0, y1, y;
+  int32_t stage;
+  int32_t left;  /* steps left in the stage */
+  float x, step; /* position and its step */
+  float k, norm; /* the curve's exponent and 1 / (e^k - 1) */
+  float start, delta;
+  float y;       /* the output */
 } le_meld_env;
 
-/* LFO 1's transformer state. */
+/* LFO 1's generators. Live keeps one object per type, each with its own
+ * state, and switches between them. */
+typedef struct le_meld_lfo1_gen {
+  float alt[2];                    /* Alternate: the two levels */
+  int32_t bs_shape[2];             /* Basic Shapes: the two shapes mixed */
+  float bs_weight[2];              /* ... and their weights */
+  float bs_fold, bs_drive, bs_width;
+  float eu_fill;                   /* Euclid: Macro 2 (the pulses) */
+  int32_t eu_steps, eu_step, eu_rot;
+  float eu_frac, eu_last;
+  int32_t eu_pattern[16], eu_len, eu_dirty;
+  int32_t pu_sync;                 /* Pulsate: the draws still to catch up */
+  uint32_t pu_rng[2];
+  float pu_step, pu_height, pu_len, pu_last, pu_chance[3];
+  uint64_t pu_count;
+  float ra_peak, ra_exp;           /* Ramp */
+  int32_t ra_up;
+  uint32_t wa_rng[2];              /* Wander */
+  float wa_mix[3], wa_glide, wa_curve, wa_last, wa_from, wa_to, wa_walk;
+} le_meld_lfo1_gen;
+
+/* One of LFO 1's two transformer slots: each type's own state, as Live
+ * keeps one object per type and slot. */
 typedef struct le_meld_fx {
-  float hold;     /* S&H's held value */
-  int32_t cell;   /* S&H's last grid cell */
-  double ph;      /* Independent S&H's own phase */
-  float t;        /* seconds since the note (Gate, the fades) */
-  float slew;     /* the slews' value */
-  float trig;     /* Trig Env's value */
-  float last;     /* the last input (Trig Env's crossing) */
+  float gain;                      /* Attenuverter */
+  int32_t clip_hard;               /* Clipper */
+  float clip_level, clip_inv;
+  struct {
+    float ctl, len, macro, cur, target, step;
+    uint64_t left, total;
+  } fade[2];                       /* Fade In, Fade Out */
+  struct {
+    float ctl, hz, cycles;
+    int32_t open;
+    uint64_t limit, count;
+  } gate;
+  struct {
+    float ph, inc, rate, mult, held, last;
+  } ish;                           /* Independent S&H */
+  float offset;
+  float quant;                     /* Quantizer's levels */
+  struct {
+    float cells, held, last;
+  } sh;
+  float uni;                       /* Unipolarizer's Morph */
+  struct {
+    int32_t up;
+    float e;
+  } skew[2];                       /* Skew Bipolar, Skew Unipolar */
+  struct {
+    float ctl, hz, macro, lo, hi, v;
+  } slew[3];                       /* Slew Down, Up, Up & Down */
+  struct {
+    float time, ctl, last, env, coef;
+  } trig;
+  float threshold;                 /* Comparator */
+  int32_t perm[4];                 /* Scrambler */
 } le_meld_fx;
 
+/* What the rate update last took: it runs when one of these changes. */
+typedef struct le_meld_lfo_rate_in {
+  float rate, mod;
+  int32_t sync, synced, retrigger;
+} le_meld_lfo_rate_in;
+
+/* LFO 1 as Live 12.2.7's Meld runs it, on the engine control tick. The
+ * generator and transformer indices are in Live's own (alphabetical)
+ * order. */
 typedef struct le_meld_lfo1 {
-  double ph;
-  float gen, fx;  /* the generator's output, and after the transformers */
-  /* Wander */
-  float walk, from, to;
-  /* Euclid: the step counter; Pulsate: the pulse's height and cycles left */
-  int32_t step;
-  float pulse, pulse_left;
-  int32_t quarter;
+  float ctl;            /* the control rate */
+  float hz, off, acc, step;
+  int32_t type;         /* the generator */
+  float m1, m2;
+  float gen;            /* the generator's output: the "LFO 1" source */
+  int32_t fx_type[2];
+  float fx_macro[2];
+  float fx_out[2];      /* fx_out[1] is the "LFO1 FX" source */
+  le_meld_lfo1_gen g;
   le_meld_fx t[2];
-  int32_t draw; /* Wander's targets drawn since the phase restarted */
+  le_meld_lfo_rate_in in;
+  int32_t free_run;     /* Free and not retriggered: the phase follows the song */
 } le_meld_lfo1;
+
+/* LFO 2. */
+typedef struct le_meld_lfo2 {
+  float ctl;
+  float off, last, held, out, hz, acc, step;
+  int32_t wave;
+  uint32_t rng[2];
+  le_meld_lfo_rate_in in;
+  int32_t free_run;
+} le_meld_lfo2;
 
 typedef struct le_meld_engine {
   le_meld_osc osc;
   le_meld_filter filter;
   le_meld_env amp, mod;
   le_meld_lfo1 lfo1;
-  double lfo2_ph;
-  float lfo2, lfo2_sh;
-  int32_t lfo2_draw; /* Random S&H's steps since the phase restarted */
-  /* the note in semitones and its glide */
-  float pitch, glide_to, glide_step;
-  int32_t glide_left;
-  int32_t live; /* started: engine B waits out its delay */
-  /* the envelope rates the matrix last set, per sample (Amp) or tick (Mod) */
+  le_meld_lfo2 lfo2;
+  /* the pitch: the key (semitones) the last control tick played, and the
+   * glide's ramp, one step per control tick (meld_voice.c pitch_*) */
+  float pitch, glide_val, glide_to, glide_step;
+  uint64_t glide_left;
+  int32_t live; /* the slot has played: both engines run, B's start waits */
+  int32_t gate; /* the Amp envelope's gate */
+  /* the pitch object's modulation (meld_voice.c pitch_hz): the detune and
+   * Pitch ratios, Pitch's semitones, Pitch Quant's semitones, the bend */
+  float det_ratio, pm_st, pm_ratio, quant_st, bend;
+  /* the matrix's last results for the engine's targets, still to reach
+   * them when `pending` (queued like Live's parameter callbacks) */
+  float msum[LE_MELD_MOD_TARGETS], mprod[LE_MELD_MOD_TARGETS];
+  int32_t pending;
+  /* what the oscillator and the filter were last set to */
+  float osc_hz, osc_note, osc_ratio, osc_m1, osc_m2;
+  int32_t osc_set;
+  float flt_pos, flt_m1, flt_m2;
+  int32_t flt_set;
+  /* the envelope times (seconds) the matrix last set */
   float amp_dx[3], mod_dx[3];
+  /* each time's knob position as the voice last took it (the matrix's
+   * sum included) and the seconds it made: the voice recomputes a time
+   * only when that position changes (meld_voice.c env_time) */
+  float amp_tpos[3], mod_tpos[3], amp_tval[3], mod_tval[3];
   float amp_sustain, mod_sustain;
-  float mod_prev; /* the Mod envelope's value at the last tick (0 at the note) */
-  /* the tone filter: a low-pass and a high-pass one-pole */
-  float tone_lp, tone_hp, tone_glp, tone_ghp;
-  /* the output gains and the targets they follow */
-  float gl, gr, gl_to, gr_to;
+  /* the tone, volume (dB), pan and Volume gain the mixer last took; the
+   * mixer's setters run only when one changes, as Live's do */
+  float mix_tone, mix_volume, mix_pan, mix_vmod;
+  int32_t mix_set;
 } le_meld_engine;
+
+/* An event engine B plays once the copy's sample count reaches the Engine
+ * B delay past `at` (meld_voice.c b_*). */
+typedef struct le_meld_bev {
+  int32_t kind;
+  int32_t key, from; /* the key, and the glide's source when has_from */
+  int32_t has_from;
+  uint64_t at;
+} le_meld_bev;
+
+#define LE_MELD_BQ 32
 
 typedef struct le_meld_copy {
   le_meld_engine e[2];
+  le_meld_mix mix; /* the engines' tone, gains, their sum, drive and limiter */
   float random; /* the Random source, drawn at the note */
   float spread; /* the Spread source: the copy's position x Spread */
   float position;
-  float lim[2]; /* the limiter's gain, dB, per channel */
-  float lim_peak[2]; /* the peak envelope the limiter hears, per channel */
-  uint32_t rng;
+  uint32_t rx, ry; /* the Random source's generator */
+  /* the glide source the voice's start chose (a restart reuses it) */
+  int32_t glide_from, has_glide;
+  int32_t a_trigger; /* engine A starts at the copy's next sample */
+  int32_t a_start;   /* engine A's mixer start is still to come */
+  int32_t tick_left; /* samples to the next control tick */
+  uint64_t count;    /* samples since the note (engine B's events) */
+  le_meld_bev bq[LE_MELD_BQ];
+  int32_t bq_n;
 } le_meld_copy;
 
+/* One of the 16 voice slots: its unison
+ * copies, the steal fade and the quiet count that ends it. */
 typedef struct le_meld_voice {
-  int32_t state; /* LE_MELD_VOICE_* (meld_voice.c) */
-  int32_t note;
+  int32_t note;   /* the key it plays */
   uint32_t origin;
-  uint64_t serial;
   float velocity; /* 0..1 */
-  int32_t copies;
-  int32_t since;   /* samples since the note started (Engine B's delay) */
+  int32_t copies; /* latched at the voice's start */
+  float gain;     /* the copies' 1/sqrt(N) */
+  int32_t since;   /* samples since the note started */
   int32_t b_delay; /* samples */
-  int32_t tick_left;
-  int32_t quiet;   /* samples at or below the silence threshold */
-  int32_t wait;    /* samples until a note that stole a voice starts */
-  int32_t position_no; /* the lowest number no other held note had */
-  float fade;      /* stolen or cut: 1 -> 0 */
-  int32_t legato;  /* restarting in place for a legato key */
+  int32_t started; /* the note's first sample is still to come */
+  uint64_t quiet;  /* samples at or below the silence threshold (~0: none) */
+  uint64_t quiet_need, fade_len;
+  float fade, fade_to, fade_step; /* the steal fade's gain and ramp */
+  uint64_t fade_left;
   int64_t born;    /* d->now at the slot's first note, -1 before */
   le_meld_copy c[LE_MELD_COPIES];
 } le_meld_voice;
+
+/* A key as the allocator keeps it. */
+typedef struct le_meld_key {
+  int32_t key;
+  float velocity;
+  uint32_t origin;
+} le_meld_key;
 
 /* One non-zero matrix amount. */
 typedef struct le_meld_route {
@@ -140,7 +256,6 @@ typedef struct le_meld_route {
 
 typedef struct le_meld {
   int32_t sample_rate;
-  uint64_t serial;
   uint64_t now; /* samples rendered since the device was built */
   float bpm;
   float values[LE_MELD_PARAMS];
@@ -149,13 +264,33 @@ typedef struct le_meld {
   uint32_t sustain[LE_MELD_SUSTAIN_MAX];
   int32_t sustain_n;
   uint32_t sustain_refused;
-  /* held keys, newest last: mono legato's and glide's source */
-  int32_t held_n;
-  int32_t held_note[LE_MELD_HELD_MAX];
-  uint32_t held_origin[LE_MELD_HELD_MAX];
+  /* the keys le_meld_note_on started and no note-off has ended */
+  le_meld_key on[LE_MELD_HELD_MAX];
+  int32_t on_n;
   int32_t voice_limit;
   uint32_t stolen;
-  uint32_t rng;
+  /* the allocator (16 voices, the oldest stolen first): the
+   * voices playing, in start order; Mono's current voice; the notes that
+   * wait for a stolen voice's fade, newest first; Mono's held keys; the
+   * voices the pedal holds */
+  int32_t active[LE_MELD_VOICE_SLOTS];
+  int32_t active_n;
+  int32_t current;
+  le_meld_key queue[LE_MELD_HELD_MAX];
+  int32_t queue_n;
+  le_meld_key stack[LE_MELD_HELD_MAX];
+  int32_t stack_n;
+  int32_t sustained[LE_MELD_SUSTAIN_MAX];
+  int32_t sustained_n;
+  float last_velocity;
+  int32_t mono_poly, poly_voices; /* the voice count's settings */
+  /* the glide source tracker: keys held in arrival order, the chord size
+   * and its 15 ms timer; and the 16 slot numbers Spread fans notes by */
+  le_meld_key glide_keys[LE_MELD_HELD_MAX];
+  int32_t glide_n;
+  uint64_t chord, chord_timer;
+  int32_t number_key[LE_MELD_VOICE_SLOTS];
+  uint8_t number_on[LE_MELD_VOICE_SLOTS];
   le_meld_route routes[2][LE_MELD_ROUTES];
   int32_t route_n[2];
   le_meld_voice voices[LE_MELD_VOICE_SLOTS];
@@ -209,6 +344,16 @@ int32_t le_meld_fade_oldest(le_meld* d);
 
 /* The tempo the Tempo rates follow (beats per minute). */
 void le_meld_set_tempo(le_meld* d, float bpm);
+
+/* A slot's state, for tests and meters. */
+enum {
+  LE_MELD_VOICE_FREE = 0,
+  LE_MELD_VOICE_HELD,
+  LE_MELD_VOICE_RELEASED,
+  LE_MELD_VOICE_SUSTAINED,
+  LE_MELD_VOICE_FADING
+};
+int32_t le_meld_voice_state(const le_meld* d, int32_t slot);
 
 /* Renders `frames` into `left` and `right` (overwritten). */
 void le_meld_render(le_meld* d, float* left, float* right, int32_t frames);

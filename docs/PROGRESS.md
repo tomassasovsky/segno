@@ -67,9 +67,25 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 ## November 2026 The Meld device plays on an instrument slot (SEG-109 P8)
 
+- 2026-12-02: matched to Live 12.2.7's Meld part by part (no fitting) and
+  checked by nulling against Live's renders sample by sample with a
+  verification harness outside the repo:
+  envelopes, the parameters' knob mappings, every oscillator, every
+  filter, the output stage (new `meld_mix.c`: tone, gains, drive,
+  limiter), voices and allocation, both LFOs, the matrix and its targets
+  with Live's timing, setters that re-time a running envelope stage.
+  Renders below -60 / -90 / -120 dB: fit 30 / 20 / - -> 588 / 587 / 583
+  of 730, held-out factory presets 0 / 0 / 0 -> 43 / 42 / 25 of 316;
+  static patches null at -136 to -140 dB. Not nulling: the random
+  oscillators and the Random source (Live's own repeats of them differ),
+  Use Scale. The
+  values Live's Meld uses with no rule for them (the FM ratios, the Swarm
+  stacks, the filters' shaper tables) are kept bit for bit. Meld builds
+  with `-ffp-contract=off`. Details: "Matching Live's Meld sample by
+  sample" in the Ableton devices brainstorm.
 - Live 12.2.7's Meld is described as "Meld: behavior" in the Ableton
-  devices brainstorm;
-  `meld_voice.c`, `meld_osc.c` and `meld_filter.c` are written from it.
+  devices brainstorm; `meld_voice.c`, `meld_osc.c` and `meld_filter.c` are
+  written from it.
   `LE_INST_DEVICE_MELD` takes a Meld preset's 1082 values (`le_meld_param`:
   two engine blocks of 60, the device's own, then the 50 x 19 modulation
   matrix) through the same slot API as Drift and Operator.
@@ -78,13 +94,13 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
   and 19 transformers, LFO 2; the matrix's sums and gain products; unison
   up to three copies with Spread; Mono, legato and glide; the per-copy
   drive and limiter.
-- Shared with Operator: its OSR circuit, now `osr_section.h`, is Meld's
-  Bandpass (Operator's renders bit-identical). Meld's Lowpass is the
-  shared MS-20 section with its second integrator saturating too.
+- Meld's Bandpass, Lowpass and Highpass are its own code now (written
+  2026-12-02); `osr_section.h` is gone and `ms2_section.h` stays
+  Drift's and Operator's.
 - Fitted against 282 Live renders: the output chain, levels, pan, tone,
   drive, limiter, tuning, unison, envelopes, both LFOs and every matrix
   target within 0.1 dB rms; most oscillators within 0.6 and 13 of 17
-  filters within 0.5. Measured from the renders: the matrix
+  filters within 0.5. Measured from renders: the matrix
   targets' scales, the times' and rates' cubic knob positions, where the
   limiter listens, Sub's clip, the comb's loop length.
 - 21 factory presets, octave bands rms: 14 within 1 dB, Sugar Bass among
@@ -97,43 +113,46 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
   and 8): linked envelopes carry the matrix, Chord's tones start in phase,
   the Mod envelope's tick timing, Note into Tone, the free rate curve, the
   Quantizer, Tarp's sweep and the membrane's modes. Most of the rest is
-  random (Pulsate, Swarm, Rand, S&H). With the scoring's three seeds and the
-  random sources reaching LE_SEED: 309 of 385 renders and 16 of 21 presets
-  after a fourth round (the Bandpass's drive ends) and the held-out round's
-  lesson (stealing counts fading voices and drops a note with no victim): 13
-  of 84 held-out presets, from 8. A fifth round confirmed the stealing on
-  five fit renders and showed the LFOs' random draws repeat on every note
-  and instance. Measured from Live's renders (rounds 7 and 8): the Pulsate,
-  Wander and S&H sequences, Fold FM's eight intervals at position 7 M1^2,
-  the times' fourth-power law, the triad's octave doubling, a 4.8 ms gain
-  smoothing and the Mod envelope's legato restart: 484 of 559 fit renders
-  and 13 of 21 presets (from 333 of the same 559). Round 9 settled the
-  Filther's settled start and, with the training phrase, Mono's LFO
-  hand-over: 493 of 573 fit renders, 13 of 21 presets, 15 of 84 held-out (tf
-  mean 5.07 to 4.32 dB). Round 10 measured free LFOs running from their
-  voice's first note through silences, a silent voice's oscillator starting
-  as Reset does, and Bitgrunge's skips (now a table): 503 of 594 fit
+  random (Pulsate, Swarm, Rand, S&H). With the scoring's three seeds and
+  the random sources reaching LE_SEED: 309 of 385 renders and 16 of 21
+  presets after a fourth round (the Bandpass's drive ends) and the
+  held-out round's lesson (stealing counts fading voices and drops a note
+  with no victim): 13 of 84 held-out presets, from 8. A fifth round
+  confirmed the stealing on five fit renders and showed the LFOs' random
+  draws repeat on every note and instance. Measured from Live's renders
+  (rounds 7 and 8): the Pulsate, Wander and S&H
+  sequences, Fold FM's eight intervals at position 7 M1^2, the times'
+  fourth-power law, the triad's octave doubling, a 4.8 ms gain smoothing
+  and the Mod envelope's legato restart: 484 of 559 fit renders and 13 of
+  21 presets (from 333 of the same 559). Round 9 settled the Filther's
+  settled start and, with the training phrase, Mono's LFO hand-over: 493
+  of 573 fit renders, 13 of 21 presets, 15 of 84 held-out (tf mean 5.07
+  to 4.32 dB). Round 10 measured free LFOs running from their voice's
+  first note through silences, a silent voice's oscillator starting as
+  Reset does, and Bitgrunge's skips (now a table): 503 of 594 fit
   renders, 13 of 21 presets, 17 of 84 held-out (tf mean 4.2 dB). Live's
-  Noise Loop is a fixed noise sequence, not yet measured. With Live's spread
-  from five instances: 19 of 84 held-out. Round 11 measured the Vowel
-  filter's formants and resonance: 522 of 618 fit renders, 13 of 21 presets,
-  24 of 84 held-out (tf mean 4.05 dB). Noise Loop is now Live's generator:
-  528 of 618 fit renders, 27 of 84 held-out. The held-out failures sorted by
-  kind gave four details, each fixed on fit renders: the voice end measured
-  to the sample (every Noise Loop note after the first now matches Live's),
-  a legato restart lets the oscillator run on, a single copy's voice offset
-  follows its Spread source, Harmonic FM's modulators go by parity: 537 of
-  618 fit renders, 14 of 21 presets, 32 of 84 held-out (tf mean 3.88 dB).
-  Round 12 measured the voice end's level (it scales with Volume and holds
-  in unison) and Note into an Amp attack of 0 (the attack the matrix sets at
-  the first tick is played). Envelope positions are now double, and the
-  output gain is 0.5 again (the 0.4988 before was a measurement error). At
-  five seeds: 554 of 644 fit renders, 13 of 21 presets, 34 of 84 held-out
-  (from 33; tf mean 3.90 dB). Round 13 and the Sub: the Sub rebuilt (its A6
-  renders match to the sample), the limiter hearing a peak envelope, engine
-  B's first tick taking its own attack: 572 of 657 fit renders, 13 of 21
-  presets, 34 of 84 held-out. Round 14 (Gotta Catchem's looping Mod envelope
-  under a moved decay, its engines alone) is built.
+  Noise Loop is a fixed noise sequence, not yet measured. With Live's
+  spread from five instances: 19 of 84 held-out. Round 11 measured the
+  Vowel filter's formants and resonance: 522 of 618 fit renders, 13 of 21
+  presets, 24 of 84 held-out (tf mean 4.05 dB). Noise Loop is now Live's
+  generator: 528 of 618 fit
+  renders, 27 of 84 held-out. The held-out failures sorted by kind gave
+  four details, each fixed on fit renders: the voice end measured to the
+  sample (every Noise Loop note after the first now matches Live's), a
+  legato restart lets the oscillator run on, a single copy's voice
+  offset follows its Spread source, Harmonic FM's modulators go by
+  parity: 537 of 618 fit renders, 14 of 21 presets, 32 of 84 held-out
+  (tf mean 3.88 dB). Round 12 measured the voice end's level (it scales
+  with Volume and holds in unison) and Note into an Amp attack of 0 (the
+  attack the matrix sets at the first tick is played). Envelope positions
+  are now double, and the output gain is 0.5 again (the 0.4988 before was
+  a measurement error). At five seeds: 554 of 644 fit renders, 13 of 21
+  presets, 34 of 84 held-out (from 33; tf mean 3.90 dB). Round 13 and the
+  Sub: the Sub written to match Live's (its A6 renders match to the
+  sample), the limiter hearing a peak envelope, engine B's
+  first tick taking its own attack: 572 of 657 fit renders, 13 of 21
+  presets, 34 of 84 held-out. Round 14 (Gotta Catchem's looping Mod
+  envelope under a moved decay, its engines alone) is built.
 - A voice with both engines on a Basic Shapes saw and SVF 12 costs 1.8 us
   per millisecond on the dev machine; MS2 6.8, a Swarm 3.7, three unison
   copies 5.6.
