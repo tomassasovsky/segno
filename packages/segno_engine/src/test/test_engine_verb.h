@@ -185,15 +185,16 @@ static void test_spring_matches_the_port(void) {
   CHECK(port_residual(LE_FX_SPRING, a, NULL, SPR_PORT_REF[1]) <= -90.0);
 }
 
-/* At 44.1 kHz (the firmware's 244-tap kernel) and 96 kHz (its kernel every
- * sixth sample) the spring decays as at 48 on the same sound, at the level
+/* At 44.1 and 88.2 kHz (the firmware's 244-tap kernel, every third and
+ * every sixth sample) and 96 and 192 kHz (its 266-tap one, every sixth and
+ * every twelfth) the spring decays as at 48 on the same sound, at the level
  * and with the first echo where 48 kHz has them; at 0 % Mix it is the
  * identity. */
-static void test_spring_at_44k_and_96k(void) {
-  printf("test_spring_at_44k_and_96k\n");
-  const int rates[3] = {48000, 44100, 96000};
+static void test_spring_at_other_rates(void) {
+  printf("test_spring_at_other_rates\n");
+  const int rates[5] = {48000, 44100, 88200, 96000, 192000};
   double t48 = 0.0, e48 = 0.0, o48 = 0.0;
-  for (int k = 0; k < 3; ++k) {
+  for (int k = 0; k < 5; ++k) {
     const int sr = rates[k], n = 3 * sr;
     float* x = port_burst(sr, n);
     float* h = (float*)calloc((size_t)n, sizeof(float));
@@ -564,7 +565,7 @@ static void test_verb_on_a_lane(void) {
 
 static void run_verb_tests(void) {
   test_spring_matches_the_port();
-  test_spring_at_44k_and_96k();
+  test_spring_at_other_rates();
   test_spring_stable_at_ten_seconds();
   test_dub_verbs_match_the_captures();
   test_dub_verbs_volume();

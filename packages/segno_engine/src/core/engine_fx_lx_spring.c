@@ -174,17 +174,23 @@ void lx_spring_prepare(lx_spring* s, float sr, int cap,
   lx_spring_ap_design(&s->ap_in, s->inv_sr * 11000.0f);
   s->hist_at = 1;
   s->fir_count = 1;
+  /* Above 64 kHz the FIR runs at the rate halved until it is 128 kHz or
+   * under (96 kHz every sixth sample, 192 every twelfth), and the kernel is
+   * the one for that halved rate: 88.2 kHz takes the 44.1 kHz one. */
   s->fir_period = 3;
-  if (!(sr < 64000.0f)) {
+  float fr = sr;
+  if (sr > 64000.0f) {
     int k = 3;
-    float f = sr;
+    float f = sr, was;
     do {
       k <<= 1;
+      was = f;
       f = f * 0.5f;
-    } while (!(f < 128000.0f) && f != 128000.0f);
+    } while (was > 128000.0f);
     s->fir_period = k;
+    fr = f;
   }
-  s->fir_taps = sr > 46000.0f ? 266 : 244;
+  s->fir_taps = fr > 46000.0f ? 266 : 244;
   for (int i = 1; i < LX_SPRING_PARAMS; ++i) lx_spring_set(s, i, s->p[i]);
   s->dry = s->dry_tgt;
   s->lc_g = s->lc_g_tgt;

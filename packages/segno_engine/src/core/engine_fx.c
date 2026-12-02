@@ -10032,7 +10032,9 @@ static void fx_verb_rkprocess(void* ks, float* r0, float* r1, int cap, float* l,
  *   down to 0), Density the Density and Mix the Mix over 0 to 0.5, with
  *   Ambience at 0.
  * Every other parameter keeps its descriptor default. The lines live in the
- * slot's two one-second rings. */
+ * slot's two one-second rings. The firmware sizes them for 32 kHz at the
+ * least, which two one-second rings hold only from about 32.5 kHz: below,
+ * the kind passes its input through. */
 #define LE_RV_ROOMS 16
 
 static const le_fx_param_desc LE_FX_ROOM_VERB_PARAMS[] = {

@@ -62,7 +62,12 @@ const Map<TrackEffectType, int> kFxKindCostNs = {
   TrackEffectType.wah: 60,
   TrackEffectType.degrade: 103,
   TrackEffectType.lpf: 200,
-  TrackEffectType.spring: 116,
+  // SEG-122 made the Spring the firmware's SpringReverb, about 2.2 times the
+  // fitted one's work (601 against 279 ns a frame on an M4 Pro, one
+  // instance through the chain): its #1724 charge scaled by that until the
+  // console measures it (`bench_fx_cpu --kind spring`). The Room reverb's
+  // port is about half the fitted one's, so its charge stands.
+  TrackEffectType.spring: 250,
   TrackEffectType.dubVerb: 197,
   TrackEffectType.ambVerb: 225,
   TrackEffectType.pumper: 63,

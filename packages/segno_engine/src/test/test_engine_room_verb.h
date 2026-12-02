@@ -82,8 +82,7 @@ static void test_room_verb_matches_the_port(void) {
 
 /* At 44.1 and 96 kHz the firmware lays its lines out at the rate: on the
  * same sound each room decays as at 48 kHz, at its level, with its first
- * arrival at the same time; at 0 % Mix it is the identity. At 22.05 and
- * 32 kHz, where its lines keep their 32 kHz lengths, it stays finite. */
+ * arrival at the same time; at 0 % Mix it is the identity. */
 static void test_room_verb_at_44k_and_96k(void) {
   printf("test_room_verb_at_44k_and_96k\n");
   const int rooms[3] = {0, 3, 11};
@@ -144,18 +143,27 @@ static void test_room_verb_at_44k_and_96k(void) {
     free(x);
     free(l);
   }
-  const int low[2] = {22050, 32000};
+  /* At 32 kHz, the firmware's shortest lines, it runs; at 22.05 kHz those
+   * lines outgrow the one-second rings and it passes the input through. */
+  const int low[2] = {32000, 22050};
   for (int k = 0; k < 2; ++k) {
     for (int room = 0; room < 16; ++room) {
       float p[LE_FX_PARAMS];
       rv_params(p, 0.5f, 1.0f, room, 1.0f, 1.0f, 0.3f, 1.0f);
       verb_ir h = rv_run_at(p, low[k], low[k]);
       int finite = 1;
+      double wet = 0.0;
       for (int i = 0; i < h.n; ++i) {
         finite &= isfinite(h.l[i]) && fabsf(h.l[i]) < 4.0f;
         finite &= isfinite(h.r[i]) && fabsf(h.r[i]) < 4.0f;
+        if (i > 0) wet += (double)h.l[i] * h.l[i];
       }
       CHECK(finite);
+      if (k == 0) {
+        CHECK(wet > 1e-4);
+      } else {
+        CHECK(h.l[0] == 1.0f && wet == 0.0);
+      }
       verb_free(h);
     }
   }
