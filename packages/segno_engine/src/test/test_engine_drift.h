@@ -1062,7 +1062,7 @@ static void test_engine_drift_refusals(void) {
   CHECK(le_engine_set_instrument_device(e, LE_MAX_INSTRUMENTS, LE_INST_DEVICE_DRIFT, NULL) ==
         LE_ERR_INVALID);
   CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_NONE, NULL) == LE_ERR_INVALID);
-  CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_TENSION + 1, NULL) == LE_ERR_INVALID);
+  CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_COLLISION + 1, NULL) == LE_ERR_INVALID);
   float values[LE_DRIFT_PARAMS];
   for (int p = 0; p < LE_DRIFT_PARAMS; ++p) values[p] = le_drift_default(p);
   values[LE_DRIFT_GLIDE] = NAN;
@@ -1207,10 +1207,13 @@ static void test_engine_devices_configure_reinitialises_used(void) {
     CHECK(dv->active(le_instruments_device(e, dv->id, 2)) == 0);
     CHECK(cfg_all_fresh(e, INS_SR, save));
     /* an unused instance of every device renders silence (in place; the
-     * init after it leaves it fresh) */
+     * init after it leaves it fresh). Collision's voice sum carries its
+     * engine's 1e-22 offset against denormals, x4, as Live's does; the
+     * engine does not call an idle device at all. */
     for (int j = 0; j < LE_INST_DEVICE_COUNT; ++j) {
       le_inst_devices[j].render(le_instruments_device(e, le_inst_devices[j].id, 5), l, r, N);
-      CHECK(drift_peak(l, N) == 0.0f && drift_peak(r, N) == 0.0f);
+      const float quiet = le_inst_devices[j].id == LE_INST_DEVICE_COLLISION ? 1e-21f : 0.0f;
+      CHECK(drift_peak(l, N) <= quiet && drift_peak(r, N) <= quiet);
       cfg_fresh(e, j, 5, INS_SR, save);
     }
     /* the slot plays again after it */
