@@ -1,4 +1,4 @@
-<!-- cspell:words heatsinks Omron lofi powf aubio BLEP BLAMP unnormalised Clob Sallen linearised transconductance retriggered isolations Bellatine Keystrike Numan uncentred dfit Grimer Floot Halfstep restruck Cardano baselined prewarped fmaf mt19937 Cytomic diodeshaper buffershaper sqrt -->
+<!-- cspell:words fmaf heatsinks Omron lofi powf aubio BLEP BLAMP unnormalized Clob Sallen linearised transconductance unmodulated autocorrelation tfz unmeasured retriggered isolations Geigerzaehler Bellatine Keystrike Numan uncentred dfit Grimer Perc Tesseract Tesseract's auxenv fdrive fltkey keyscale lfofree minatt noteoff penv penvd rndpan Basscycle spr Floot Halfstep fenv restruck fmdrive oscvol unsmoothed circ nornd Cardano baselined prewarped unnormalised mt19937 Cytomic diodeshaper buffershaper sqrt -->
 # Segno — Progress & Roadmap
 
 <!-- cspell:words hashlib manufacturability unassembled Axicom Mbps raucs multicore smarttune -->
@@ -61,7 +61,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-48 | Effects budget from the app's measured headroom: 10-minute untraced in-app ladder at 48 kHz / 32 (build 279); track job 200 → 300 ns, chains on the callback charged 2.5× (`kFxSerialFactor`); 4 inputs + 7 tracks or + 1 output rack fit | in-review | agent-merges | `claude/fx-headroom-1724-p3` |
 | SEG-22 | Effects on more than one core: plan merged (#1517); part 1 merged (#1521); effects that do not fit switch off at record and when the rig comes up (owner's R1, R2) in review; part 2 (track and lane chains) is #1729 | build | needs-plan-approval | `claude/fx-multicore-1515-p1b` |
 | SEG-63 | Console WiFi against an ASUS RT-AX89X with 802.11ax on: firmware already matches Pi OS; brcmfmac options aligned with Pi OS and a troubleshooting note; failure not reproduced, issue stays open until it recurs | in-review | agent-merges | `claude/wifi-firmware-1816` |
-| SEG-109 | Ableton Live device presets on the pedal, Drift first: presets read from the user's own copy; Drift rebuilt to match Live 12.2.7's device, Segno's own implementation with no Ableton code or presets in the repo: every filter II render reaches the floor of Live's own noise, which Live seeds per instance and never switches off, and filter I reaches its floor on 274 of 287. Plan approved 2026-11-25 (P1-P6); P1 stereo buses, P2 preset reader and P3 the Drift device in review | in-review | needs-merge | `claude/ableton-devices-SEG-109` |
+| SEG-109 | Ableton Live device presets on the pedal, Drift first: presets read from the user's own copy; Drift rebuilt to match Live 12.2.7's device, Segno's own implementation with no Ableton code or presets in the repo: every filter II render reaches the floor of Live's own noise, which Live seeds per instance and never switches off, and filter I reaches its floor on 274 of 287. Plan approved 2026-11-25 (P1-P6); P1 stereo buses, P2 preset reader and P3 the Drift device in review; the Operator device (P7, the next instrument) in review | in-review | needs-merge | `claude/ableton-devices-SEG-109`, `claude/ableton-operator-SEG-109-p7` |
 
 ---
 
@@ -114,6 +114,94 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
   that floor (held-out `v-rogue` after 4.1 s); notes Live's host delivers
   a sample late in long sequences (`dk-*`, `dv-poly-hi2`, `free-tie-*`; no
   rounding of the beat times explains which).
+
+## November 2026 The Operator device plays on an instrument slot (SEG-109 P7)
+
+- `LE_INST_DEVICE_OPERATOR` takes an Operator preset's 507 values
+  (`le_operator_param`: four operator blocks of 98, then the device's own)
+  through the same slot API as Drift. Its behavior is written as "Operator:
+  behavior" in the Ableton devices brainstorm; `operator_voice.c` follows
+  it, and every part is checked by nulling Segno's renders against Live
+  12.2.7's renders of the same presets.
+- Four table-lookup operators in the eleven algorithms, 23 waveforms (User
+  waves rebuilt on the audio thread, one operator a render call),
+  Antialias at 2x with band-limited tables, Tone, feedback on the
+  unmodulated operators, the shared envelope engine with its loop modes and
+  time scaling, the LFO and pitch envelope, the modulation routes, Spread,
+  glide, Retrigger Mode and the voice table up to 48.
+- The filter: Clean, and the OSR, MS2, SMP and PRD circuits (low- and
+  high-pass, 12 and 24 dB; OSR also band-pass, notch and morph) as circuit
+  models solved per sample in double precision. A filtered voice's output
+  fades over 1 ms once its carriers begin their last fade. The shaper's
+  curves, sampled into tables, run at 2x.
+- 2026-12-02: null tests on 568 fit renders and 183 held-out ones: 307
+  below -60 dB, 281 below -90 and 260 below -100; the held-out set 18, 12
+  and 5 (from 272, 246, 219 and 15, 9, 3 before the circuits, the end fade
+  and the glide start). Waveforms, the 11 algorithms, feedback, envelopes,
+  loop modes, the LFO, the routes, the event envelopes, steals, Antialias,
+  the shaper, glide and every filter circuit null to -100..-150 dB where
+  nothing random is in play. Still open: the slow drift of dense FM
+  chains (-80 to -90 dB), OSR held in self-oscillation (-68 and -54 dB at
+  300 Hz and 1 kHz, where the resonance amplifies differences of one unit
+  in the last place), three presets that combine several features at once,
+  and everything random per instance (random pan and phases, S&H and noise
+  LFOs, Noise White).
+- Round 7 and the held-out round (scorer round 2): Sync on the song's
+  sixteenths, LFO Rate and the crossfades taking controllers as bipolar
+  (Analog Bouquet Brass now passes), the MS2 high-pass's damping, legato
+  keeping the first note's key scaling. 324 of 349 fit renders, 9 of 10
+  presets; held out 32 of 67 (from 29). Live's random pan and phases
+  differ between instances, so Segno draws its own. Round 8 (81 renders)
+  plays the failing held-out kinds with another phrase.
+- Round 8: the pitch envelope moves the LFO rate in ratio, the Volume
+  route scales the voice's output (not the modulators, after the
+  shaper), Res takes controllers as bipolar, a loop's restart runs a
+  minimal attack. 335 of 390 fit renders (round 8 13 of 41, from 9), 8 of
+  10 presets; held out 35 of 67 (from 32).
+- Round 9: the pitch envelope's one-pole keeps one shape whatever its
+  span, Res, Filter Drive and Aux Env are gain destinations, OSR's
+  self-oscillation refitted, envelope segments last whole samples. 363 of
+  419 fit renders (round 9 23 of 29), 8 of 10 presets; held out 36 of 67.
+- Held-out pass: Beat and Sync retrigger a whole period after their start,
+  a releasing envelope ends at 10^-3 and its voice a block later, a chord
+  joining a voice that took a sounding one's place does not glide. 365 of
+  419 fit renders, 8 of 10 presets; held out 38 of 67.
+- Round 10: each of Spread's two voices draws its own random pan (a fixed
+  pan scales them by one law). 371 of 427 fit renders, 8 of 10 presets;
+  held out 39 of 67 (five Live copies per random preset).
+- Round 11: OSR damped at resonance 1 (no self-oscillation there) and
+  without drive in Morph mode; Spread draws nothing per voice beyond its
+  pans, the truncated table read and the sample-and-hold LFO match Live.
+  387 of 452 fit renders, 8 of 10 presets; held out 39 of 67.
+- Held-out pass 2: a note that takes a sounding voice's place waits for
+  its 1 ms fade (Live's pending queue), and parameters apply per 16
+  samples (Nebulae Keys' audio-rate sample-and-hold), the voice end kept on
+  a 32-sample grid. 391 of 452 fit renders, 8 of 10 presets; held out 41
+  of 67 with three seeds; with the scorer's five, 399 of 452, 9 of 10
+  presets and held out 48 (seven random presets
+  had failed on three seeds drawing the first note's pan near the
+  sides). Round 12 (23 renders) asks
+  Live for each destination's control rate, the steal wait, the pitch
+  multiplier through zero and the first random pan.
+- Round 12 (17 renders and copies): gains, pan, FM Drive and the pitch
+  follow Live's 16-sample control rate to the dB, the steal wait matches
+  to the sample, the LFO's routes into Filter Freq and Tone pass smoothers
+  (the filter's own, and 200 Hz); the first random pan is not special.
+  Five seeds: 413 of 469 fit renders (the earlier rounds 399 of 452,
+  round 12 14 of 17), 9 of 10 presets; held out 48 of 67.
+- Round 12's open questions: Tone's low-pass acts on the modulator's
+  change and the phase accumulates it (an LFO on Tone needs no smoother),
+  the saw LFOs turn back over the last 1/256 of a cycle (the pitch through
+  zero is the plain 1 + L), and PRD's high-pass is a ladder of high-passes.
+  With the scorer's round 8: 419 of 469 fit renders (from 415
+  re-scored), 9 of 10 presets; held out 50 of 67 (from 49). Round 13 (26 renders) asks Live for the LFO shapes'
+  turns and smoother, Release Bass taken apart, OSR's even harmonics and
+  MS2's loud saw.
+- Noise Looped as Live's generator (a fixed
+  seed, so the same table in every instance), and every operator reads at
+  its advanced phase: 423 of 470 fit renders, held out 50 of 67.
+- A voice costs 2.7 us per period at 48 kHz on the dev machine, 4.5 with
+  Antialias (a Drift voice 7.1).
 
 ## November 2026 Drift against Live's strict score (SEG-109 P4, round 5)
 
@@ -289,7 +377,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 ## November 2026 Drift fitted against Live renders (SEG-109 P4, round 1)
 
 - Live 12.2.7 renders of controlled patches (one setting changed per render
-  from a plain saw or white noise, exported unnormalised) against Segno's
+  from a plain saw or white noise, exported unnormalized) against Segno's
   renders of the same patches settled most of P3's provisional values. The
   brainstorm's "Open items and the fits" lists each with its measurement.
   Fitted: the Volume curve (linear), the noise level and both filters'
