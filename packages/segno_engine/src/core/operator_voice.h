@@ -204,7 +204,7 @@ typedef struct le_operator_voice {
   int32_t tick;   /* samples to the next modulation tick */
   /* glide: the pitch in semitones, its step, the steps it takes, the
    * steps taken and the samples to the next */
-  float pitch, pitch_step;
+  float pitch, pitch_step, glide_from;
   int32_t glide_ticks, glide_count, glide_wait;
   float hz;
   le_operator_osc osc[LE_OPERATOR_OPS];

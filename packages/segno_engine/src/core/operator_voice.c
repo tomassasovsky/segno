@@ -3185,13 +3185,13 @@ static void glide_start(const le_operator* d, le_operator_voice* v, float from, 
   v->glide_ticks = (int32_t)n;
   v->glide_count = 0;
   v->glide_wait = 33; /* counted down from this sample: the first step comes 32 later */
-  v->pitch = from;
+  v->glide_from = from;
   v->pitch_step = (to - from) / n;
 }
 
 /* A glide's step, and the operators' increments at the new pitch. */
 static void glide_step(le_operator* d, le_operator_voice* v) {
-  v->pitch = v->pitch + v->pitch_step;
+  v->pitch = (v->glide_count == 0 ? v->glide_from : v->pitch) + v->pitch_step;
   if (v->glide_count < v->glide_ticks) {
     v->glide_wait = 32;
   } else {
@@ -3232,7 +3232,9 @@ static void start_voice(le_operator* d, le_operator_voice* v, uint32_t origin, i
   v->pan = ((vf(d, LE_OPERATOR_PAN_KEY) * 0.01f) * (((float)note + -60.0f) * 0.015625f) +
             vf(d, LE_OPERATOR_PAN)) +
            (vf(d, LE_OPERATOR_PAN_RANDOM) * 0.01f) * (pan_rnd + pan_rnd);
-  v->pitch = (float)note;
+  /* a new voice that glides sounds at pitch 0 until the glide's first step,
+   * which starts from the last note */
+  v->pitch = glide ? 0.0f : (float)note;
   if (glide) glide_start(d, v, d->last_pitch, (float)note);
   v->tick = LE_OPERATOR_TICK;
   if (v->wait > 0) return;

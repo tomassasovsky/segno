@@ -474,6 +474,31 @@ static void test_operator_circuit_digests(void) {
   }
 }
 
+/* A new voice that glides (Glide on, several voices) sounds at pitch 0
+ * until the glide's first step, 32 samples on, which starts from the last
+ * note. */
+static void test_operator_glide_new_voice(void) {
+  printf("test_operator_glide_new_voice\n");
+  enum { N = 4800 };
+  static float l[N], r[N];
+  opr_reference(&g_opr);
+  opr_set(&g_opr, LE_OPERATOR_GLIDE_ON, 1.0f);
+  opr_set(&g_opr, LE_OPERATOR_GLIDE_TIME, 300.0f);
+  CHECK(le_operator_note_on(&g_opr, 1, 48, 127, 0) == 0);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(le_operator_note_on(&g_opr, 2, 60, 127, 0) == 0);
+  le_operator_voice* v = NULL;
+  for (int32_t i = 0; i < LE_OPERATOR_VOICE_SLOTS; ++i) {
+    if (g_opr.voices[i].state == 1 && g_opr.voices[i].note == 60) v = &g_opr.voices[i];
+  }
+  CHECK(v != NULL);
+  if (v == NULL) return;
+  le_operator_render(&g_opr, l, r, 32);
+  CHECK(v->pitch == 0.0f);
+  le_operator_render(&g_opr, l, r, 1);
+  CHECK(v->pitch > 48.0f && v->pitch < 48.1f);
+}
+
 /* Controller routes at rest: aftertouch at 0 through +100 % to Volume
  * silences, through -100 % leaves full level, and moves no filter. */
 static void test_operator_controllers_rest(void) {
@@ -795,6 +820,7 @@ static void run_operator_tests(void) {
   test_operator_filter_and_shaper();
   test_operator_circuits_bounded();
   test_operator_circuit_digests();
+  test_operator_glide_new_voice();
   test_operator_controllers_rest();
   test_operator_voice_bookkeeping();
   test_operator_steal_waits();
