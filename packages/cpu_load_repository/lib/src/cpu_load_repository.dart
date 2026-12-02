@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:cpu_load_repository/src/cpu_sample.dart';
 
@@ -11,10 +10,12 @@ typedef ProcReader = Future<String> Function(String name);
 /// together is 100% (#1307).
 ///
 /// Each sample reads the idle time of every core from `/proc/stat` and the
-/// clock from `/proc/uptime`; the load is the share of the elapsed time,
-/// over [cores] cores, that was not idle between two reads [interval] apart
-/// (#1868, see [CpuSample]). A build without `/proc` (macOS desktop) is
-/// [isSupported] false and reports nothing.
+/// clock from `/proc/uptime` through the [ProcReader] the caller passes; the
+/// load is the share of the elapsed time, over [cores] cores, that was not
+/// idle between two reads [interval] apart (#1868, see [CpuSample]). A
+/// machine without `/proc` (the macOS desktop) is given
+/// [CpuLoadRepository.unsupported], which is [isSupported] false and reports
+/// nothing.
 class CpuLoadRepository {
   /// Creates a [CpuLoadRepository] reading through [_read] on a machine
   /// with [cores] cores.
@@ -30,23 +31,6 @@ class CpuLoadRepository {
       cores = 0,
       interval = const Duration(seconds: 1),
       isSupported = false;
-
-  /// The repository for this machine: `/proc/stat` and `/proc/uptime` under
-  /// [proc] where the kernel has them, [CpuLoadRepository.unsupported] where
-  /// it does not.
-  ///
-  /// [cores] is the cores online, which are the ones whose idle time the
-  /// kernel advances.
-  factory system({String proc = '/proc'}) {
-    if (!File('$proc/stat').existsSync() ||
-        !File('$proc/uptime').existsSync()) {
-      return const CpuLoadRepository.unsupported();
-    }
-    return CpuLoadRepository(
-      read: (name) => File('$proc/$name').readAsString(),
-      cores: Platform.numberOfProcessors,
-    );
-  }
 
   final ProcReader? _read;
 

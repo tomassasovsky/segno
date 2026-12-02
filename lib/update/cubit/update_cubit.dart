@@ -23,21 +23,38 @@ const kUpdateInstallStartsAt = 0.4;
 /// It also reports what the last run left behind instead of hiding it: an
 /// install cut off by a crash or a power loss ([UpdatePhase.interrupted]) and
 /// a staged build that did not start ([UpdateState.rollback]).
-class UpdateCubit extends Cubit<UpdateState> {
-  /// Creates an [UpdateCubit]. Off until [load] restores preferences and (when
-  /// auto-check is on) runs the first check.
-  new({
-    required this._updates,
-    required this._settings,
-    this._installPollInterval = const Duration(seconds: 2),
-  }) : super(const UpdateState());
-
-  final UpdateRepository _updates;
-  final SettingsRepository _settings;
+class UpdateCubit({
+  required final UpdateRepository _updates,
+  required final SettingsRepository _settings,
 
   /// How often RAUC is asked again while it reports an install that an
   /// earlier run started ([UpdateState.raucInstalling]).
-  final Duration _installPollInterval;
+  final Duration _installPollInterval = const Duration(seconds: 2),
+}) extends Cubit<UpdateState> {
+  /// Creates an [UpdateCubit]. Off until [load] restores preferences and (when
+  /// auto-check is on) runs the first check. Follows what a USB install
+  /// reports through [_updates] from the start.
+  this : super(const UpdateState()) {
+    _usbReports = _updates.usbInstallReports.listen(
+      (report) => switch (report) {
+        UsbInstallReport.started => _setUsbInstalling(working: true),
+        UsbInstallReport.ended => _setUsbInstalling(working: false),
+        UsbInstallReport.staged => unawaited(_showStaged()),
+      },
+    );
+  }
+
+  late final StreamSubscription<UsbInstallReport> _usbReports;
+
+  @override
+  void onChange(Change<UpdateState> change) {
+    super.onChange(change);
+    // What a USB install refuses on, kept where it can read it.
+    final next = change.nextState;
+    _updates.onlineInstallBusy =
+        next.phase == UpdatePhase.downloading || next.raucInstalling;
+  }
+
   Future<void>? _loadFuture;
 
   /// The download in flight, so [cancelDownload] can stop it.
@@ -325,7 +342,7 @@ class UpdateCubit extends Cubit<UpdateState> {
 
   /// Whether a package from a USB drive is being copied or installed
   /// (#1270 Part 8); the online flow holds off meanwhile.
-  void setUsbInstalling({required bool working}) {
+  void _setUsbInstalling({required bool working}) {
     if (isClosed || state.usbInstalling == working) return;
     emit(state.copyWith(usbInstalling: working));
     if (!working) unawaited(_recheckRaucInstall());
@@ -333,8 +350,6 @@ class UpdateCubit extends Cubit<UpdateState> {
 
   /// A package installed from a USB drive (#1270 Part 8) lands in Ready to
   /// install, as a download does.
-  void showStaged() => unawaited(_showStaged());
-
   Future<void> _showStaged() async {
     final current = await _updates.currentVersion();
     final staged = await _updates.stagedVersion();
@@ -419,6 +434,7 @@ class UpdateCubit extends Cubit<UpdateState> {
   Future<void> close() async {
     // Closing kills a download in flight rather than leaving the helper
     // running for a cubit that can no longer report it.
+    await _usbReports.cancel();
     await _download?.cancel();
     _endDownload();
     return await super.close();

@@ -125,7 +125,8 @@ class _PedalColorDialogState extends State<_PedalColorDialog> {
   /// What the sliders currently name, as the wire would carry it.
   PedalColor get _chosen => pedalColorFromHsv(_value);
 
-  static HSVColor _toHsv(PedalColor color) => HSVColor.fromColor(color.display);
+  static HSVColor _toHsv(PedalColor color) =>
+      HSVColor.fromColor(pedalColorDisplay(color.r, color.g, color.b));
 }
 
 /// The hue, the size it will never be on the hardware, and its hex.
@@ -152,7 +153,7 @@ class _ColorPreview extends StatelessWidget {
           width: _swatchSize,
           height: _swatchSize,
           decoration: BoxDecoration(
-            color: color.display,
+            color: pedalColorDisplay(color.r, color.g, color.b),
             shape: BoxShape.circle,
             border: Border.all(color: surface.borderStrong),
           ),

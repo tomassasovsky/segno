@@ -1,0 +1,22 @@
+name: console_facts_repository
+description: >-
+  What this console is and what its disk holds: the domain readings over
+  console_facts_client, including which captures are old enough to delete.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  console_facts_client:
+    path: ../console_facts_client
+  equatable: ^3.0.0
+  # Only for system.dart, which hands the composition root the boot id
+  # reader.
+  kernel_facts_client:
+    path: ../kernel_facts_client
+
+dev_dependencies:
+  test: ^1.25.0
+  very_good_analysis: ^11.0.0

@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:segno/app/app_notices.dart';
-import 'package:segno/appliance/idle_dim_cubit.dart';
+import 'package:segno/appliance/cubit/idle_dim_cubit.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/performance/cubit/performance_recorder_cubit.dart';
 import 'package:segno/performance/view/performance_completion_sheet.dart';

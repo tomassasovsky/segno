@@ -8,10 +8,9 @@ part 'pedal_state.dart';
 
 /// Read-only link, physical samples and the canonical published LED frame.
 /// External configuration and calibration belong to the ControlCubit setup.
-class PedalCubit extends Cubit<PedalState> {
-  new({required PedalRepository pedal})
-    : _pedal = pedal,
-      super(
+class PedalCubit({required PedalRepository pedal}) extends Cubit<PedalState> {
+  this
+    : super(
         PedalState(
           status: pedal.status,
           firmwareVersion: pedal.firmwareVersion,
@@ -25,7 +24,8 @@ class PedalCubit extends Cubit<PedalState> {
     _eventsSub = pedal.events.listen(_onEvent);
     _powerSub = pedal.powerSupplyChanges.listen(_onPowerSupply);
   }
-  final PedalRepository _pedal;
+
+  final PedalRepository _pedal = pedal;
   late final StreamSubscription<PedalLinkStatus> _statusSub;
   late final StreamSubscription<PedalEvent> _eventsSub;
   late final StreamSubscription<PedalStateFrame> _frameSub;

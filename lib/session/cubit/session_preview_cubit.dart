@@ -1,5 +1,5 @@
+import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
-import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:session_repository/session_repository.dart';
 
@@ -10,11 +10,10 @@ part 'session_preview_state.dart';
 ///
 /// The Sessions face asks it for the session under the player's foot.
 /// Nothing here reaches the engine, and nothing is opened.
-class SessionPreviewCubit extends Cubit<SessionPreviewState> {
+class SessionPreviewCubit(final SessionRepository _sessions)
+    extends Cubit<SessionPreviewState> {
   /// Creates a [SessionPreviewCubit] over [_sessions].
-  new(this._sessions) : super(const SessionPreviewState());
-
-  final SessionRepository _sessions;
+  this : super(const SessionPreviewState());
 
   /// Counts the requests, so a read that a later one superseded is dropped.
   int _request = 0;

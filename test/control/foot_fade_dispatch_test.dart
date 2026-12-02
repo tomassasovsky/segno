@@ -15,45 +15,50 @@ import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_fade.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
+import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show RequestAdmission, TrackSnapshot;
+    show NativeStorageIo, RequestAdmission, TrackSnapshot;
+import 'package:segno_engine/segno_engine.dart' as le;
+import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/test_log.dart';
 
 /// Accepts every toggle and records exactly what Control asked for.
 class _Engine extends FakeAudioEngine {
   final toggles = <(int, double)>[];
-  final _results = <int, EngineResult>{};
+  final _results = <int, le.EngineResult>{};
   var _request = 0;
   bool refuse = false;
 
   @override
   RequestAdmission toggleFade({required int channel, required double seconds}) {
-    if (refuse) return (result: EngineResult.invalid, request: 0);
+    if (refuse) return (result: le.EngineResult.invalid, request: 0);
     toggles.add((channel, seconds));
     final request = ++_request;
-    _results[request] = EngineResult.ok;
-    return (result: EngineResult.ok, request: request);
+    _results[request] = le.EngineResult.ok;
+    return (result: le.EngineResult.ok, request: request);
   }
 
   @override
-  EngineResult? readRequestResult(int request) =>
+  le.EngineResult? readRequestResult(int request) =>
       _results.remove(request) ?? super.readRequestResult(request);
 }
 
 const _holdThreshold = Duration(milliseconds: 820);
 
-TrackSnapshot _recorded({FadeImage fade = const FadeImage()}) => TrackSnapshot(
-  state: TrackState.playing,
-  volume: 1,
-  muted: false,
-  lengthFrames: 48000,
-  undoDepth: 0,
-  rms: 0,
-  peak: 0,
-  fade: fade,
-);
+TrackSnapshot _recorded({le.FadeImage fade = const le.FadeImage()}) =>
+    TrackSnapshot(
+      state: le.TrackState.playing,
+      volume: 1,
+      muted: false,
+      lengthFrames: 48000,
+      undoDepth: 0,
+      rms: 0,
+      peak: 0,
+      fade: fade,
+    );
 
 /// Publishes recorded tracks [recorded], with [faded] ones at zero.
 void _publish(
@@ -66,8 +71,8 @@ void _publish(
       if (recorded.contains(channel))
         _recorded(
           fade: faded.contains(channel)
-              ? const FadeImage(amount: 0, target: 0)
-              : const FadeImage(),
+              ? const le.FadeImage(amount: 0, target: 0)
+              : const le.FadeImage(),
         )
       else
         const TrackSnapshot.empty(),
@@ -81,7 +86,7 @@ class _Rig {
         for (var channel = 0; channel < 8; channel++)
           if (recorded.contains(channel))
             const TrackSnapshot(
-              state: TrackState.playing,
+              state: le.TrackState.playing,
               volume: 1,
               muted: false,
               lengthFrames: 48000,
@@ -100,17 +105,22 @@ class _Rig {
     persistence = FxChainPersistence(looper: looper);
     pedal = PedalRepository(link);
     performance = PerformanceRepository(
+      bootId: () => '',
+      storageIo: NativeStorageIo.new,
       guards: GuardRegistry(),
       engine: engine,
       exportsRoot: () async => Directory.systemTemp.path,
     );
     fade = FadeSettings(
+      log: silentLog,
       repository: looper,
       settings: settings,
       blocked: () => false,
       sessionBlocked: () => false,
     );
     control = ControlCubit(
+      sessions: SessionControls(),
+      log: silentLog,
       looper: looper,
       pedal: pedal,
       settings: settings,
@@ -129,6 +139,7 @@ class _Rig {
         recordTiming: FakeRecordTimingControl(),
         fade: fade,
       ),
+      tunerSettings: TunerSettings(settings: settings),
     );
     link.hello();
   }

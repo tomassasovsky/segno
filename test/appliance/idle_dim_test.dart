@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:backing_repository/backing_repository.dart';
 import 'package:bloc_test/bloc_test.dart';
+import 'package:brightness_repository/brightness_repository.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,12 +11,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:midi_device_repository/midi_device_repository.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:pedal_repository/testing.dart';
-import 'package:segno/appliance/display_brightness_cubit.dart';
-import 'package:segno/appliance/idle_dim_cubit.dart';
+import 'package:segno/appliance/cubit/display_brightness_cubit.dart';
+import 'package:segno/appliance/cubit/idle_dim_cubit.dart';
 import 'package:segno/appliance/idle_dim_host.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/backing/model/backing_state.dart';
-import 'package:segno/looper/bloc/looper_bloc.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:settings_repository/settings_repository.dart';
 
@@ -239,7 +240,11 @@ void main() {
 
     Future<void> pump(WidgetTester tester) async {
       idle = IdleDimCubit(settings: settings);
-      brightness = DisplayBrightnessCubit(settings: settings);
+      brightness = DisplayBrightnessCubit(
+        settings: settings,
+        brightness: const BrightnessRepository(),
+        outputs: const DisplayOutputsRepository(),
+      );
       looper = _MockLooperBloc();
       looperStates = StreamController<LooperState>.broadcast();
       whenListen(
@@ -269,7 +274,11 @@ void main() {
           providers: [
             RepositoryProvider.value(value: pedal),
             RepositoryProvider.value(
-              value: MidiDeviceRepository(captures: null, settings: settings),
+              value: MidiDeviceRepository(
+                captures: null,
+                loadSavedDevice: settings.loadMidiDevice,
+                saveSavedDevice: settings.saveMidiDevice,
+              ),
             ),
           ],
           child: MultiBlocProvider(

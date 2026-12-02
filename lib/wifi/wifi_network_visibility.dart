@@ -1,4 +1,4 @@
-import 'package:segno/wifi/wifi_cubit.dart';
+import 'package:segno/wifi/cubit/wifi_cubit.dart';
 import 'package:wifi_repository/wifi_repository.dart';
 
 /// Three bars, two or one, for a signal that is dBm on some paths and a

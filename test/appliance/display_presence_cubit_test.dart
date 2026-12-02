@@ -1,9 +1,10 @@
 import 'dart:async';
 
 import 'package:brightness_client/brightness_client.dart';
+import 'package:brightness_repository/brightness_repository.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:segno/appliance/display_presence_cubit.dart';
+import 'package:segno/appliance/cubit/display_presence_cubit.dart';
 import 'package:segno/appliance/display_role.dart';
 
 class _Outputs implements DisplayOutputs {
@@ -23,7 +24,9 @@ void main() {
   test('reads each panel on its pinned connector while watching', () {
     fakeAsync((async) {
       final outputs = _Outputs();
-      final cubit = DisplayPresenceCubit(outputs: outputs)..watch();
+      final cubit = DisplayPresenceCubit(
+        outputs: DisplayOutputsRepository(client: outputs),
+      )..watch();
       async.flushMicrotasks();
       expect(cubit.state, isEmpty);
 
@@ -40,14 +43,18 @@ void main() {
 
   test('a presence that cannot be read is not called unplugged', () async {
     final outputs = _Outputs()..status['HDMI-A-1'] = null;
-    final cubit = DisplayPresenceCubit(outputs: outputs);
+    final cubit = DisplayPresenceCubit(
+      outputs: DisplayOutputsRepository(client: outputs),
+    );
     await cubit.refresh();
     expect(cubit.state, isEmpty);
     await cubit.close();
   });
 
   test('a desktop knows no connectors and reports nothing unplugged', () async {
-    final cubit = DisplayPresenceCubit(outputs: const UnknownDisplayOutputs());
+    final cubit = DisplayPresenceCubit(
+      outputs: const DisplayOutputsRepository(client: UnknownDisplayOutputs()),
+    );
     await cubit.refresh();
     expect(cubit.state, isEmpty);
     await cubit.close();

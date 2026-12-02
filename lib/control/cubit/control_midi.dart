@@ -592,6 +592,18 @@ extension MidiControlEditing on ControlCubit {
     _ControlOrigins? dispatched,
   }) async {
     final session = _looper.sessionRevision;
+    final feedbackActions = <ExternalActionResult>[];
+    final feedbackPowers = <FxBindingTarget, bool>{};
+    final feedbackValues = <ControlValueTarget, double>{};
+    void reportFeedback() => _reportExternal(
+      ExternalFeedback(
+        actions: feedbackActions,
+        powers: feedbackPowers,
+        values: feedbackValues,
+      ),
+      session,
+    );
+
     for (final proposal in proposals) {
       final captured = _controlOrigins([
         for (final operation in proposal.operations)
@@ -635,6 +647,7 @@ extension MidiControlEditing on ControlCubit {
               final applied = await _runAction(action, channels);
               if (session != _looper.sessionRevision || isClosed) return;
               if (applied) {
+                feedbackActions.add(ExternalActionResult(action, channels));
                 accepted.add(op.controlIndex);
                 if (expectsEnd) {
                   _midiActions[row] = (action: action, channels: channels);
@@ -906,6 +919,23 @@ extension MidiControlEditing on ControlCubit {
         }
         if (cancelled()) return;
         recordAccepted();
+        // What the control set, as its editor reads it (SEG-116): the
+        // value it sent, before the target's own coercion.
+        final powersSet = <FxBindingTarget, bool>{};
+        final valuesSet = <ControlValueTarget, double>{};
+        for (final MapEntry(key: index, value: record) in rows.entries) {
+          if (!accepted.contains(index) || record.ending) continue;
+          switch (record.target) {
+            case final FxBindingTarget target:
+              if (powers[target] case final on?) powersSet[target] = on;
+            case final ControlValueTarget target:
+              if (record.value case final value?) {
+                valuesSet[target] = value.clamp(0.0, 1.0);
+              }
+          }
+        }
+        feedbackPowers.addAll(powersSet);
+        feedbackValues.addAll(valuesSet);
         _syncMidiDurableFx();
         _midiEngine.settle(proposal, accepted.difference(settledIndices));
         _midiRetryEligibility = _releaseEligibility;
@@ -913,15 +943,21 @@ extension MidiControlEditing on ControlCubit {
       } finally {
         if (pending != null) _fxPersistence.finishPending(pending);
       }
-      for (final address in appliedOwners) {
-        if (session != _looper.sessionRevision || isClosed) break;
-        await saveFxOwner(
-          settings: _settings,
-          projection: _fxPersistence,
-          address: address,
-        );
+      try {
+        for (final address in appliedOwners) {
+          if (session != _looper.sessionRevision || isClosed) break;
+          await saveFxOwner(
+            settings: _settings,
+            projection: _fxPersistence,
+            address: address,
+          );
+        }
+      } on Object catch (error, trace) {
+        reportFeedback();
+        Error.throwWithStackTrace(error, trace);
       }
     }
+    reportFeedback();
   }
 
   void _dropMidiHolder((String, int, int) row, Object target, Object? holder) {
@@ -1049,14 +1085,14 @@ extension MidiControlEditing on ControlCubit {
   }
 
   double? _readControlValue(ControlValueTarget target) =>
-      _looper.readValueTarget(target, owned: _owned);
+      target is OwnedValueTarget ? _owned.read(target) : _live.value(target);
 
   bool _controlValueResolves(
     ControlValueTarget target, {
     bool cleanup = false,
   }) => target is OwnedValueTarget
       ? _owned.resolves(target, cleanup: cleanup)
-      : _looper.valueTargetResolves(target);
+      : _live.valueResolves(target);
 
   _ControlOrigins _controlOrigins(Iterable<ControlValueTarget> targets) => (
     mix: _mixSettings.controllerOrigins(targets.whereType<MixValueTarget>()),

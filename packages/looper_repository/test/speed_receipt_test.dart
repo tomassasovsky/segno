@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:segno_engine/segno_engine.dart' as le;
 
 import 'helpers/fake_audio_engine.dart';
 
@@ -23,19 +24,19 @@ void main() {
     });
 
     test('admits the factor and completes with the callback receipt', () async {
-      engine.speedResult = EngineResult.notReady; // the callback's refusal
+      engine.speedResult = le.EngineResult.notReady; // the callback's refusal
       expect(
         await repository.setSpeed(SpeedFactor.fourfold),
         EngineResult.notReady,
       );
-      expect(engine.lastSpeed, SpeedFactor.fourfold);
-      engine.speedResult = EngineResult.ok;
+      expect(engine.lastSpeed, le.SpeedFactor.fourfold);
+      engine.speedResult = le.EngineResult.ok;
       expect(await repository.setSpeed(SpeedFactor.half), EngineResult.ok);
-      expect(engine.lastSpeed, SpeedFactor.half);
+      expect(engine.lastSpeed, le.SpeedFactor.half);
     });
 
     test('an admission refusal completes at once and posts nothing', () async {
-      engine.speedAdmission = EngineResult.notReady;
+      engine.speedAdmission = le.EngineResult.notReady;
       expect(
         await repository.setSpeed(SpeedFactor.twice),
         EngineResult.notReady,
@@ -48,7 +49,7 @@ void main() {
       addTearDown(subscription.cancel);
       expect(repository.state.speed, SpeedFactor.normal);
       engine.nextSnapshot = engine.nextSnapshot.copyWith(
-        speed: SpeedFactor.eightfold,
+        speed: le.SpeedFactor.eightfold,
       );
       ticks.add(null);
       expect(repository.state.speed, SpeedFactor.eightfold);

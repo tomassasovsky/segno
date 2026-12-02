@@ -6,7 +6,9 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:looper_repository/src/engine_contract.dart';
 import 'package:segno_engine/segno_engine.dart' show PumpedNativeEngine;
+import 'package:segno_engine/segno_engine.dart' as le;
 
 /// One actual-native length edit through the repository (#1168 Part 1): two
 /// imported 128-frame tracks (Multi, so neither re-clocks the rig), the
@@ -37,11 +39,11 @@ void main() {
     engine.pump(frames: 0);
     expect(
       engine.importTrack(0, Float32List.fromList(List.filled(128, .5))),
-      EngineResult.ok,
+      le.EngineResult.ok,
     );
-    expect(engine.importTrack(1, positional), EngineResult.ok);
-    expect(engine.commitSession(128, loopBeats: 0), EngineResult.ok);
-    expect(engine.play(), EngineResult.ok);
+    expect(engine.importTrack(1, positional), le.EngineResult.ok);
+    expect(engine.commitSession(128, loopBeats: 0), le.EngineResult.ok);
+    expect(engine.play(), le.EngineResult.ok);
     engine.pump(frames: 0);
     // The callback answers the receipt while the test awaits it.
     callback = Timer.periodic(
@@ -133,19 +135,17 @@ void main() {
     await settle(256);
 
     // Save: each image at its own length, each edit with its map.
-    final history = engine.exportHistory(1);
-    expect(
-      history,
-      const TrackHistory([
-        HistoryEntry(HistoryKind.length),
-        HistoryEntry(HistoryKind.length, start: 128),
-      ], undoCount: 1),
-    );
+    final exported = engine.exportHistory(1);
+    const history = TrackHistory([
+      HistoryEntry(HistoryKind.length),
+      HistoryEntry(HistoryKind.length, start: 128),
+    ], undoCount: 1);
+    expect(exported, history.toEngine);
     final layers = [
       for (var o = 0; o < history.imageCount; o++) engine.exportLayer(1, 0, o),
     ];
     expect([for (final l in layers) l.length], [128, 256, 128]);
-    expect(history.lengthMalformation([128, 256, 128]), isNull);
+    expect(exported.lengthMalformation([128, 256, 128]), isNull);
     final base = engine.exportTrack(0);
 
     SessionRigLane lane(List<Float32List> layers, TrackHistory history) =>
@@ -180,12 +180,12 @@ void main() {
       ),
     );
     var recalled = engine.snapshot().tracks[1];
-    expect(recalled.state, TrackState.stopped);
+    expect(recalled.state, le.TrackState.stopped);
     expect(recalled.lengthFrames, 256);
     expect(recalled.multiple, 2);
     expect(recalled.undoDepth, 1);
     expect(recalled.redoDepth, 1);
-    expect(engine.exportHistory(1), history);
+    expect(engine.exportHistory(1), exported);
     expect(engine.exportTrack(1), doubled);
 
     // Redo re-applies the Last half; two Undos walk back to the original.
@@ -217,9 +217,9 @@ void main() {
     );
     ticks.add(null);
     // One overdub pass on the doubled track, its layer still landing.
-    expect(engine.record(channel: 1), EngineResult.ok); // punch in
+    expect(engine.record(channel: 1), le.EngineResult.ok); // punch in
     engine.pump(frames: 3, input: .25);
-    expect(engine.record(channel: 1), EngineResult.ok); // punch out
+    expect(engine.record(channel: 1), le.EngineResult.ok); // punch out
     engine.pump(frames: 0);
     // The first tap removes the pass; the second reaches the Double, which
     // only an explicit tap undoes.

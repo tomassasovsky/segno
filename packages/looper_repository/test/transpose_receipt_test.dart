@@ -2,12 +2,13 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:segno_engine/segno_engine.dart' show TrackSnapshot;
 
 import 'helpers/fake_audio_engine.dart';
 
 TrackSnapshot _playing(TransposePitch transpose) => TrackSnapshot(
-  state: TrackState.playing,
+  state: le.TrackState.playing,
   volume: 1,
   muted: false,
   lengthFrames: 48000,
@@ -42,7 +43,7 @@ void main() {
           EngineResult.ok,
         );
         expect(engine.lastTransposeStep, (channel: 2, delta: -1));
-        engine.transposeResult = EngineResult.capacity; // at +-12
+        engine.transposeResult = le.EngineResult.capacity; // at +-12
         expect(
           await repository.transposeTrack(channel: 2, delta: 1),
           EngineResult.capacity,
@@ -59,7 +60,7 @@ void main() {
           EngineResult.ok,
         );
         expect(engine.lastTransposeInstall, (channel: 1, semitones: -7));
-        engine.transposeResult = EngineResult.notReady;
+        engine.transposeResult = le.EngineResult.notReady;
         expect(
           await repository.setTransposeBypass(bypassed: true),
           EngineResult.notReady,
@@ -69,7 +70,8 @@ void main() {
     );
 
     test('an admission refusal completes at once and posts nothing', () async {
-      engine.transposeAdmission = EngineResult.invalid; // e.g. an empty track
+      engine.transposeAdmission =
+          le.EngineResult.invalid; // e.g. an empty track
       expect(
         await repository.transposeTrack(channel: 0, delta: 1),
         EngineResult.invalid,

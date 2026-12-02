@@ -1,0 +1,13 @@
+import 'package:controller_source/src/controller_input.dart';
+
+/// A source of raw controller inputs (a data-layer client).
+///
+/// `MidiControllerSource` implements this so a repository can combine sources
+/// behind one abstraction.
+abstract interface class ControllerSource {
+  /// A broadcast stream of raw inputs from this source.
+  Stream<ControllerSourceEvent> get inputs;
+
+  /// Releases the source.
+  Future<void> dispose();
+}

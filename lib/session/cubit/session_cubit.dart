@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
 import 'package:looper_repository/looper_repository.dart';
@@ -5,7 +7,7 @@ import 'package:operation_guards/operation_guards.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
-import 'package:segno/logging/app_log.dart';
+import 'package:segno/logging/log_sink.dart';
 import 'package:segno/session/application/session_settings_coordinator.dart';
 import 'package:segno/session/new_loop_template.dart';
 import 'package:segno/session/session_mapping.dart';
@@ -26,79 +28,68 @@ part 'session_state.dart';
 /// and the performance repository is disarmed+finalized before a load applies
 /// (a session load while armed would otherwise pull the rug out from under an
 /// in-progress capture).
-class SessionCubit extends Cubit<SessionState> {
-  /// Creates a [SessionCubit] backed by [_repository], [_looper], and
-  /// [_performance].
-  ///
-  /// [_currentPedalBindings] / [_onPedalBindings] are the session's pedal remap
-  /// (part 6b) crossing this cubit as an opaque string — read fresh at each
-  /// save, handed back on each load. [_releaseHeldBindings] restores any held
-  /// momentary and runs BEFORE a load applies its rig (see [open] for why
-  /// the two halves sit on opposite sides of the apply). All three are narrow
-  /// injected functions rather than a `ControlCubit` dependency for the usual
-  /// reason: a cubit never calls a cubit, and the binding model belongs to the
-  /// control layer. Each defaults to a no-op, which is exactly the pre-6b
-  /// behavior.
-  ///
-  /// [_renameTracks] writes a loop template's track names (#1513), which are
-  /// global settings outside the session; it defaults to a no-op.
-  new({
-    required this._repository,
-    required this._looper,
-    required this._performance,
-    required this._mixSettings,
-    required this._fxPersistence,
-    required this._settings,
-    required this._mixPersistence,
-    required this._captureSettings,
-    required this._guards,
-    this._currentPedalBindings = _noBindings,
-    this._onPedalBindings = _ignoreBindings,
-    this._releaseHeldBindings = _noRelease,
-    this._renameTracks = _noRename,
-    this._captureEndTimeout = const Duration(seconds: 20),
-  }) : super(const SessionState());
-
-  /// The default `currentPedalBindings`: no session remap, so the global set
-  /// applies (A12).
-  static String _noBindings() => '';
-
-  /// The default `onPedalBindings`: a call site that does not own a control
-  /// surface simply drops the loaded blob.
-  static void _ignoreBindings(String _) {}
-
-  /// The default `releaseHeldBindings`: nothing to release without a control
-  /// surface.
-  static void _noRelease() {}
-
-  /// The default `renameTracks`: no track names to write.
-  static Future<void> _noRename(Map<int, String> _) async {}
-
-  final SessionRepository _repository;
-  final LooperRepository _looper;
-  final PerformanceRepository _performance;
-  final MixSettingsCoordinator _mixSettings;
-  final FxChainPersistence _fxPersistence;
-  final SettingsRepository _settings;
-  final MixSettingsPersistence _mixPersistence;
-  final SessionSettingsCoordinator _captureSettings;
-  final String Function() _currentPedalBindings;
-  final void Function(String encoded) _onPedalBindings;
-  final void Function() _releaseHeldBindings;
-  final Future<void> Function(Map<int, String> names) _renameTracks;
+class SessionCubit({
+  required final SessionRepository _repository,
+  required final LooperRepository _looper,
+  required final PerformanceRepository _performance,
+  required final MixSettingsCoordinator _mixSettings,
+  required final FxChainPersistence _fxPersistence,
+  required final SettingsRepository _settings,
+  required final MixSettingsPersistence _mixPersistence,
+  required final SessionSettingsCoordinator _captureSettings,
+  required final LogSink _log,
 
   /// The app's one guard table (accepted behaviour 6.12). Applying a session
   /// holds a `sessionApply` guard from its commit to the end of its boot, so
   /// a take, a device change or a calibration cannot start under it, and it
   /// is refused while one of those (or a shutdown) is in flight.
-  final GuardRegistry _guards;
-
-  /// What a refusal names a session apply by.
-  static const String applyPurpose = 'opening a session';
+  required final GuardRegistry _guards,
+  required final SessionControls _controls,
+  final Future<void> Function(Map<int, String> names) _renameTracks = _noRename,
 
   /// How long an Open or New session waits for a take it ended to finish: the
   /// take ends at its Record timing, which can be the next bar or loop top.
-  final Duration _captureEndTimeout;
+  final Duration _captureEndTimeout = const Duration(seconds: 20),
+}) extends Cubit<SessionState> {
+  /// Creates a [SessionCubit] backed by [_repository], [_looper], and
+  /// [_performance].
+  ///
+  /// [_controls] crosses the session's pedal remap (part 6b) as an opaque
+  /// string: the bindings in force are read fresh at each save, and a load
+  /// hands its own back. Through it this cubit also releases any held
+  /// momentary BEFORE a load applies its rig (see [open] for why the two
+  /// halves sit on opposite sides of the apply), and follows the session
+  /// commands a control can be assigned. It is shared through the session
+  /// repository rather than a `ControlCubit` dependency for the usual
+  /// reason: a cubit never calls a cubit, and the binding model belongs to
+  /// the control layer. A load's bindings and a release are direct calls
+  /// into the controls: they have applied a load's bindings before this
+  /// cubit says it loaded, and a throw there reaches this cubit, which rolls
+  /// back or fails the boot on it. The commands arrive as a synchronous
+  /// stream, each run on its own. With no bindings in force set there, a
+  /// save has no session remap (the global set applies, A12).
+  ///
+  /// [_renameTracks] writes a loop template's track names (#1513), which are
+  /// global settings outside the session; it defaults to a no-op.
+  this : super(const SessionState()) {
+    _commandSub = _controls.commands.listen(
+      (command) => unawaited(switch (command) {
+        NewSessionCommand() => newLoop(announceKept: true),
+        SaveSessionCommand() => save(),
+        OpenSessionCommand(:final id) => open(id),
+        RefreshSessionsCommand() => refreshSessions(),
+      }),
+    );
+  }
+
+  // The session commands the controls send.
+  late final StreamSubscription<SessionCommand> _commandSub;
+
+  /// The default `renameTracks`: no track names to write.
+  static Future<void> _noRename(Map<int, String> _) async {}
+
+  /// What a refusal names a session apply by.
+  static const String applyPurpose = 'opening a session';
   String? _pendingLoadedBindings;
   SessionId? _pendingLoadedId;
   String? _pendingLoadedName;
@@ -316,7 +307,7 @@ class SessionCubit extends Cubit<SessionState> {
     return _repository.fingerprint(
       settings: captured.settings,
       chains: captured.chains,
-      pedalBindings: _currentPedalBindings(),
+      pedalBindings: _controls.bindingsInForce,
     );
   }
 
@@ -446,7 +437,7 @@ class SessionCubit extends Cubit<SessionState> {
   /// "Could not save your current session. Nothing was changed."
   /// The write's own error and stack are logged first: the refusal keeps only
   /// the error, and the state only its text (SEG-107).
-  static Future<T> _asSaveFailure<T>(Future<T> Function() write) async {
+  Future<T> _asSaveFailure<T>(Future<T> Function() write) async {
     try {
       return await write();
     } on SessionException {
@@ -454,7 +445,7 @@ class SessionCubit extends Cubit<SessionState> {
     } on _SessionRefusal {
       rethrow;
     } on Object catch (error, stack) {
-      AppLog.error('session: save failed', error: error, stack: stack);
+      _log.error('session: save failed', error: error, stack: stack);
       throw _SessionRefusal(SessionError.saveFailed, error);
     }
   }
@@ -480,7 +471,7 @@ class SessionCubit extends Cubit<SessionState> {
       throw StateError('session changed before save');
     }
     final captured = await _captureSettings.capture(stillOwned: stillOwned);
-    final pedalBindings = _currentPedalBindings();
+    final pedalBindings = _controls.bindingsInForce;
     final fingerprint = _repository.fingerprint(
       settings: captured.settings,
       chains: captured.chains,
@@ -615,7 +606,7 @@ class SessionCubit extends Cubit<SessionState> {
         }
         // A held momentary belongs to the outgoing rig, not to the chains
         // the new session keeps.
-        _releaseHeldBindings();
+        _controls.releaseHeld();
         final revision = _looper.sessionRevision;
         final generation = _looper.mixGeneration;
         final device = _looper.state.status.deviceName;
@@ -629,7 +620,7 @@ class SessionCubit extends Cubit<SessionState> {
         final live = _repository.liveSession(
           settings: captured.settings,
           chains: captured.chains,
-          pedalBindings: _currentPedalBindings(),
+          pedalBindings: _controls.bindingsInForce,
         );
         final name = await _repository.nextAutomaticName(automaticNamePrefix);
         final id = reserved = await _repository.newSessionId();
@@ -650,7 +641,7 @@ class SessionCubit extends Cubit<SessionState> {
             await _renameTracks(template.names);
           } on Object catch (error) {
             // The loop is started; only the names are missing.
-            AppLog.warn('new session track names not saved: $error');
+            _log.warn('new session track names not saved: $error');
             namesSaved = false;
           }
         }
@@ -716,6 +707,10 @@ class SessionCubit extends Cubit<SessionState> {
     SessionConversion? conversion,
   }) async {
     var applied = false;
+    // The apply's own failure, logged where it is caught (SEG-108).
+    Object? applyFailure;
+    // Whether audio comes back after a failed apply rolled back (SEG-108).
+    var restartAudio = false;
     // Held from the commit point to the end of the boot (#1198 P11).
     OperationGuard? applying;
     try {
@@ -788,7 +783,7 @@ class SessionCubit extends Cubit<SessionState> {
         // old session's values onto the chains the new one just installed,
         // bringing a freshly loaded session up bypassed.
         try {
-          _releaseHeldBindings();
+          _controls.releaseHeld();
         } on Object {
           final rollback = await _mixSettings.rollbackExclusive(
             device: device,
@@ -804,7 +799,10 @@ class SessionCubit extends Cubit<SessionState> {
         _looper.blockStartForSessionBoot();
         try {
           await _looper.applySession(rig);
-        } on Object {
+        } on Object catch (error, stack) {
+          // Logged before the rollback, which can replace it (SEG-108).
+          applyFailure = error;
+          _log.error('session: apply failed', error: error, stack: stack);
           _looper
             ..stopEngine()
             ..clearSessionBootStartBlock();
@@ -815,6 +813,7 @@ class SessionCubit extends Cubit<SessionState> {
           if (rollback.status == MixSettingsStatus.recoveryRequired) {
             throw MixSettingsRecoveryException(rollback);
           }
+          restartAudio = true;
           rethrow;
         }
         applied = true;
@@ -844,7 +843,7 @@ class SessionCubit extends Cubit<SessionState> {
         await _fxPersistence.persistLoadedSession(_settings);
         await _captureSettings.installFade(fade);
         await _installBacking(backing);
-        _onPedalBindings(pedalBindings);
+        _controls.loadBindings(pedalBindings);
         _fxPersistence.completeSessionBoot();
         _looper.clearSessionBootStartBlock();
         _pendingLoadedId = null;
@@ -855,9 +854,17 @@ class SessionCubit extends Cubit<SessionState> {
         _pendingLoadedBacking = null;
         _pendingConversion = null;
         return (sessions: sessions, notice: notice);
-      } on Object catch (error) {
+      } on Object catch (error, stack) {
+        if (!identical(error, applyFailure)) {
+          _log.error(
+            applied ? 'session: boot failed' : 'session: load failed',
+            error: error,
+            stack: stack,
+          );
+        }
         if (!applied) {
           _fxPersistence.cancelSessionLoad();
+          if (restartAudio) _restartAudioAfterFailedApply();
           rethrow;
         }
         _looper.stopEngine();
@@ -867,6 +874,18 @@ class SessionCubit extends Cubit<SessionState> {
     } finally {
       applying?.release();
     }
+  }
+
+  /// Opens the audio device again after an apply that failed and rolled
+  /// back (SEG-108). The apply's failure stopped the engine so the
+  /// half-applied rig could not sound; the start brings audio back on the
+  /// emptied rig, warm, as at boot. A refused start leaves the engine
+  /// stopped, which the stage reports ("Audio engine stopped").
+  void _restartAudioAfterFailedApply() {
+    final config = _looper.lastEngineConfig;
+    if (config == null) return;
+    final result = _looper.startEngine(config, warmUp: true);
+    _log.info('session: audio restarted after a failed apply: ${result.name}');
   }
 
   /// Installs an Open's recalled backing setup and click pan (#1200 D9),
@@ -894,12 +913,12 @@ class SessionCubit extends Cubit<SessionState> {
     var written = false;
     try {
       written = await _repository.commitConversion(path, conversion);
-      AppLog.info(
+      _log.info(
         'session converted from schema ${conversion.fromVersion}: $path; '
         '${conversion.notes.join('; ')}',
       );
     } on Object catch (error) {
-      AppLog.warn('session conversion not written back: $path: $error');
+      _log.warn('session conversion not written back: $path: $error');
     }
     return SessionConversionNotice(
       fromVersion: conversion.fromVersion,
@@ -933,7 +952,7 @@ class SessionCubit extends Cubit<SessionState> {
         await _fxPersistence.retrySessionBoot();
         await _captureSettings.installFade(fade);
         await _installBacking(backing);
-        _onPedalBindings(bindings);
+        _controls.loadBindings(bindings);
         _fxPersistence.completeSessionBoot();
         _looper.clearSessionBootStartBlock();
         _pendingLoadedId = null;
@@ -1242,6 +1261,7 @@ class SessionCubit extends Cubit<SessionState> {
     final closing = _closingFuture;
     if (closing != null) return closing;
     _closing = true;
+    unawaited(_commandSub.cancel());
     return _closingFuture = () async {
       await Future.wait(_activeOperations.toList());
       await super.close();

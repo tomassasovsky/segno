@@ -8,11 +8,11 @@ import 'package:settings_repository/settings_repository.dart';
 /// toggle is the only way to reach the high-contrast palette on desktop. On
 /// iOS the OS flag still applies too, via `MaterialApp.highContrastTheme`.
 /// Defaults to off until [load] restores the saved preference.
-class HighContrastCubit extends Cubit<bool> {
+class HighContrastCubit({required final SettingsRepository _settings})
+    extends Cubit<bool> {
   /// Creates a [HighContrastCubit], off until [load] restores the saved value.
-  new({required this._settings}) : super(false);
+  this : super(false);
 
-  final SettingsRepository _settings;
   Future<void>? _loadFuture;
 
   /// Restores the persisted preference.

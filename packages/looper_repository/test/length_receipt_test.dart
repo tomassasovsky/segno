@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:segno_engine/segno_engine.dart' show TrackSnapshot;
 
 import 'helpers/fake_audio_engine.dart';
@@ -7,7 +8,7 @@ import 'helpers/fake_audio_engine.dart';
 class _Engine extends FakeAudioEngine {
   bool corrupt = false;
   @override
-  EngineResult setTrackLengthPresets(List<int> bars) {
+  le.EngineResult setTrackLengthPresets(List<int> bars) {
     final result = super.setTrackLengthPresets(bars);
     if (corrupt) publishedLengths[0] = 63;
     return result;
@@ -149,7 +150,7 @@ void main() {
       },
     );
     TrackSnapshot recording() => const TrackSnapshot(
-      state: TrackState.recording,
+      state: le.TrackState.recording,
       volume: 1,
       muted: false,
       lengthFrames: 0,
@@ -169,7 +170,7 @@ void main() {
         );
         // The vector has landed; a take begins before the receipt is read.
         engine.nextSnapshot = engine.nextSnapshot.copyWith(
-          looperMode: LooperMode.free,
+          looperMode: le.LooperMode.free,
           tracks: [recording(), ...engine.nextSnapshot.tracks.skip(1)],
         );
         engine.commandsAreSettled = true;
@@ -192,7 +193,7 @@ void main() {
       expect(repository.recordStartCaptureLocked, isTrue);
       repository.stopEngine();
       // The last snapshot still shows the take; the engine is stopped.
-      expect(engine.snapshot().tracks.first.state, TrackState.recording);
+      expect(engine.snapshot().tracks.first.state, le.TrackState.recording);
       expect(repository.captureLocked, isFalse);
       expect(repository.recordLengthCaptureLocked, isFalse);
       expect(repository.recordTimingCaptureLocked, isFalse);

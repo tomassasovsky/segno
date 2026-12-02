@@ -1,0 +1,19 @@
+name: touch_calibration_repository
+description: >-
+  Repository for Segno touch calibration. Reads and writes go through
+  touch_calibration_client; the fit that turns taps into a libinput matrix
+  lives here.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  # Re-exported from lib/system.dart for the composition root's runner.
+  touch_calibration_client:
+    path: ../touch_calibration_client
+
+dev_dependencies:
+  test: ^1.25.0
+  very_good_analysis: ^11.0.0

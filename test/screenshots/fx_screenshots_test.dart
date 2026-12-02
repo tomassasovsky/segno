@@ -11,7 +11,6 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:pedal_repository/pedal_repository.dart';
-import 'package:routing_graph/routing_graph.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/audio_setup/cubit/inputs_cubit.dart';
 import 'package:segno/audio_setup/cubit/monitor_cubit.dart';
@@ -20,8 +19,9 @@ import 'package:segno/control/binding/external_controls.dart';
 import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';
-import 'package:segno/looper/bloc/looper_bloc.dart';
+import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/cubit/fx_presets_cubit.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/view/fx/fx_effect_editor.dart';
@@ -33,6 +33,7 @@ import 'package:segno/theme/theme.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/test_log.dart';
 import '../looper/view/fx/stomp/factory_pedals.dart';
 
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
@@ -471,8 +472,16 @@ void main() {
               BlocProvider.value(value: tracks),
               BlocProvider.value(value: presets),
               BlocProvider<ControlCubit>.value(value: controlCubit),
+              // Read before the page opens, as openFx waits for it.
+              BlocProvider(
+                lazy: false,
+                create: (_) => FxCatalogueCubit(
+                  repository: TestFxCatalogue(loaded: catalogue),
+                  log: silentLog,
+                )..load(),
+              ),
             ],
-            child: FxPage(initial: destination, catalogue: catalogue),
+            child: FxPage(initial: destination),
           ),
         ),
       ),

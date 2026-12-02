@@ -1,4 +1,4 @@
-import 'package:segno/visualizer/screen_link.dart';
+import 'package:segno/visualizer/segno_screen.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 export 'package:settings_repository/settings_repository.dart' show DisplayRole;

@@ -32,6 +32,7 @@ void main() {
     engine: engine,
     sessionsRoot: () async => root,
     now: () => DateTime(2026, 10, 6, 12),
+    syncDirectory: (_) {},
   );
 
   /// A bundle at [parent]/[id] named [name], with [files] beside its

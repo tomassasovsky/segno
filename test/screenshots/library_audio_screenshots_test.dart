@@ -16,13 +16,13 @@ import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/library/view/library_page.dart';
-import 'package:segno/looper/bloc/looper_bloc.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/session/session.dart';
 import 'package:session_repository/session_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
+import 'package:storage_repository/testing.dart';
 
 import '../helpers/helpers.dart';
-import '../library/helpers/fake_drive.dart';
 
 class _MockSessionCubit extends MockCubit<SessionState> implements SessionCubit;
 
@@ -59,7 +59,7 @@ void main() {
     WidgetsApp.debugAllowBannerOverride = false;
     temp = Directory.systemTemp.createTempSync('segno_audio_shots');
     Directory('${temp.path}/usb').createSync();
-    drive = FakeDrive('${temp.path}/usb');
+    drive = FakeDrive('${temp.path}/usb', storageIo: FakeStorageIo());
   });
 
   tearDown(() async {
@@ -245,7 +245,7 @@ void main() {
   }, skip: !rendersScreenshots);
 
   testWidgets('20/11 not enough space', (tester) async {
-    drive.spaceAnswer = const VolumeSpace(totalBytes: 1, freeBytes: 0);
+    drive.spaceAnswer = const (totalBytes: 1, freeBytes: 0);
     await pump(tester);
     await exportFirst(tester);
     await tester.tap(find.byKey(const Key('library_export_choose_recording')));
@@ -255,7 +255,11 @@ void main() {
 
   testWidgets('20/11 a file a FAT32 drive cannot hold (#1794)', (tester) async {
     await drive.close();
-    drive = FakeDrive('${temp.path}/usb', fsType: 'vfat');
+    drive = FakeDrive(
+      '${temp.path}/usb',
+      storageIo: FakeStorageIo(),
+      fsType: 'vfat',
+    );
     await pump(tester);
     // Sparse: 4 GiB long, nothing written.
     File('${temp.path}/exports/Evening loop - Take 1/master-001.wav')

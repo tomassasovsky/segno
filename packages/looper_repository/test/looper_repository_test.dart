@@ -6,13 +6,19 @@ import 'dart:typed_data';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:looper_repository/src/engine_contract.dart';
+import 'package:looper_repository/src/looper_repository.dart'
+    show resolvedPrimaryTrack;
 // The audio-config + effect types are domain types here (from the barrel); the
 // engine-typed fixtures fed to the fake engine use the `le` prefix.
 import 'package:segno_engine/segno_engine.dart'
     hide
         AudioDevice,
         BuiltInEffect,
+        CallbackWindowStats,
+        ClickMode,
         EngineConfig,
+        EngineResult,
         FxChannelInput,
         FxChannelOutput,
         FxChannels,
@@ -21,28 +27,32 @@ import 'package:segno_engine/segno_engine.dart'
         FxParamUnit,
         FxPlacement,
         FxRack,
+        GridDivision,
+        HistoryEntry,
+        HistoryKind,
+        LaneCacheState,
         LatencyState,
         LoopbackInfo,
         LoopbackKind,
+        LooperMode,
+        LooperModeGate,
         PluginEffect,
         PluginFormat,
         PluginParamInfo,
         PluginRef,
+        RecordStartEditKind,
+        RecordTiming,
+        ReopenOutcome,
+        TempoSource,
         TrackEffect,
         TrackEffectType,
+        TrackHistory,
+        TrackState,
         encodeTrackEffects,
-        fxPreCount;
-import 'package:segno_engine/segno_engine.dart'
-    as le
-    show
-        AudioDevice,
-        FxChannelOutput,
-        LatencyState,
-        LoopbackInfo,
-        LoopbackKind,
-        PluginDescriptor,
-        PluginFormat,
-        PluginParamInfo;
+        fxPreCount,
+        kMaxLanes,
+        kTrackEffectMax;
+import 'package:segno_engine/segno_engine.dart' as le;
 
 import 'helpers/fake_audio_engine.dart';
 import 'helpers/one_shot_edits.dart';
@@ -93,7 +103,7 @@ EngineSnapshot _playingTracksSnapshot(
     for (var i = 0; i < n; i++)
       if (emptyRedoOnly.contains(i))
         const TrackSnapshot(
-          state: TrackState.empty,
+          state: le.TrackState.empty,
           volume: 0.8,
           muted: false,
           lengthFrames: 0,
@@ -104,7 +114,7 @@ EngineSnapshot _playingTracksSnapshot(
         )
       else if (clearRestore.contains(i))
         const TrackSnapshot(
-          state: TrackState.empty,
+          state: le.TrackState.empty,
           volume: 0.8,
           muted: false,
           lengthFrames: 0,
@@ -115,7 +125,7 @@ EngineSnapshot _playingTracksSnapshot(
         )
       else
         const TrackSnapshot(
-          state: TrackState.playing,
+          state: le.TrackState.playing,
           volume: 0.8,
           muted: false,
           lengthFrames: 96000,
@@ -146,7 +156,7 @@ EngineSnapshot _pendingSnapshot({
   measuredLatencyMs: -1,
   tracks: _nativeSlots([
     TrackSnapshot(
-      state: TrackState.empty,
+      state: le.TrackState.empty,
       volume: 0.8,
       muted: false,
       lengthFrames: 0,
@@ -165,7 +175,7 @@ EngineSnapshot _pendingSnapshot({
 EngineSnapshot _playingAt(
   int masterPositionFrames, {
   double peak = 0.5,
-  TrackState state = TrackState.playing,
+  le.TrackState state = le.TrackState.playing,
   int lengthFrames = 96000,
   int captureFrames = 0,
   int captureTargetFrames = 0,
@@ -222,7 +232,7 @@ final _laneSnapshot = EngineSnapshot(
   masterLengthFrames: 96000,
   tracks: _nativeSlots([
     const TrackSnapshot(
-      state: TrackState.playing,
+      state: le.TrackState.playing,
       volume: 1,
       muted: false,
       lengthFrames: 96000,
@@ -248,12 +258,12 @@ class _RefusingLaneMuteEngine extends FakeAudioEngine {
   bool refuseMute = false;
 
   @override
-  EngineResult setLaneMute({
+  le.EngineResult setLaneMute({
     required bool muted,
     int channel = 0,
     int lane = 0,
   }) => refuseMute && muted
-      ? EngineResult.invalid
+      ? le.EngineResult.invalid
       : super.setLaneMute(muted: muted, channel: channel, lane: lane);
 }
 
@@ -262,7 +272,7 @@ class _RefusingMonitorMuteEngine extends FakeAudioEngine {
   int muteCalls = 0;
   final monitorSteps = <({bool enabled, bool muted, int output})>[];
 
-  EngineResult _sampleMonitor(int input, EngineResult result) {
+  le.EngineResult _sampleMonitor(int input, le.EngineResult result) {
     if (result.isOk) {
       monitorSteps.add((
         enabled: monitorInputEnabled[input] ?? false,
@@ -274,9 +284,12 @@ class _RefusingMonitorMuteEngine extends FakeAudioEngine {
   }
 
   @override
-  EngineResult setMonitorInputMute({required int input, required bool muted}) {
+  le.EngineResult setMonitorInputMute({
+    required int input,
+    required bool muted,
+  }) {
     muteCalls++;
-    if (refuseMute) return EngineResult.invalid;
+    if (refuseMute) return le.EngineResult.invalid;
     return _sampleMonitor(
       input,
       super.setMonitorInputMute(input: input, muted: muted),
@@ -284,7 +297,7 @@ class _RefusingMonitorMuteEngine extends FakeAudioEngine {
   }
 
   @override
-  EngineResult setMonitorInputEnabled({
+  le.EngineResult setMonitorInputEnabled({
     required int input,
     required bool enabled,
   }) => _sampleMonitor(
@@ -293,11 +306,13 @@ class _RefusingMonitorMuteEngine extends FakeAudioEngine {
   );
 
   @override
-  EngineResult setMonitorInputOutput({required int input, required int mask}) =>
-      _sampleMonitor(
-        input,
-        super.setMonitorInputOutput(input: input, mask: mask),
-      );
+  le.EngineResult setMonitorInputOutput({
+    required int input,
+    required int mask,
+  }) => _sampleMonitor(
+    input,
+    super.setMonitorInputOutput(input: input, mask: mask),
+  );
 }
 
 void main() {
@@ -375,13 +390,18 @@ void main() {
   LooperRepository buildRepo() =>
       LooperRepository(engine: engine, ticker: ticker.stream);
 
-  test('hands every polled snapshot to engineSnapshots, read once', () async {
+  test('hands every polled snapshot to engineSnapshots, read once, and '
+      'closes it on dispose', () async {
     engine.nextSnapshot = _playingSnapshot;
-    final repo = buildRepo();
-    addTearDown(repo.dispose);
     final seen = <EngineSnapshot>[];
-    final snaps = repo.engineSnapshots.listen(seen.add);
-    addTearDown(snaps.cancel);
+    final snapshots = StreamController<EngineSnapshot>(sync: true);
+    var closed = false;
+    snapshots.stream.listen(seen.add, onDone: () => closed = true);
+    final repo = LooperRepository(
+      engine: engine,
+      ticker: ticker.stream,
+      engineSnapshots: snapshots,
+    );
     final sub = repo.looperState.listen((_) {});
     addTearDown(sub.cancel);
     await Future<void>.delayed(Duration.zero);
@@ -390,6 +410,9 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(seen, hasLength(2));
     expect(engine.snapshotCalls, calls + 1, reason: 'no second engine read');
+    await sub.cancel();
+    await repo.dispose();
+    expect(closed, isTrue);
   });
 
   group('lastState (the cached projection)', () {
@@ -514,7 +537,7 @@ void main() {
     test('turning it on republishes immediately with observed states', () {
       final repo = buildRepo();
       addTearDown(repo.dispose);
-      engine.seededLaneCacheStates[(0, 0)] = LaneCacheState.cached;
+      engine.seededLaneCacheStates[(0, 0)] = le.LaneCacheState.cached;
 
       repo.setCacheTelemetryEnabled(enabled: true);
 
@@ -671,12 +694,12 @@ void main() {
       /// facts a content change moves.
       EngineSnapshot at(
         int position, {
-        TrackState state = TrackState.playing,
+        le.TrackState state = le.TrackState.playing,
         int undoDepth = 1,
         int trackLength = 96000,
         int? trackPosition,
         int masterLength = 96000,
-        LooperMode mode = LooperMode.multi,
+        le.LooperMode mode = le.LooperMode.multi,
       }) => EngineSnapshot(
         isRunning: true,
         sampleRate: 48000,
@@ -773,7 +796,7 @@ void main() {
         final repo = buildRepo();
         engine.visual = Float32List.fromList([0.75]);
         repo.readTrackWaveform(0);
-        engine.nextSnapshot = at(24000, state: TrackState.stopped);
+        engine.nextSnapshot = at(24000, state: le.TrackState.stopped);
         expect(repo.readTrackWaveform(0), [0.75]);
         final stopped = reads();
         engine.visual = Float32List.fromList([0]);
@@ -783,11 +806,11 @@ void main() {
       });
 
       test('a capturing track is read on every call', () {
-        engine.nextSnapshot = at(1000, state: TrackState.overdubbing);
+        engine.nextSnapshot = at(1000, state: le.TrackState.overdubbing);
         final repo = buildRepo()..readTrackWaveform(0);
-        engine.nextSnapshot = at(2000, state: TrackState.overdubbing);
+        engine.nextSnapshot = at(2000, state: le.TrackState.overdubbing);
         repo.readTrackWaveform(0);
-        engine.nextSnapshot = at(3000, state: TrackState.overdubbing);
+        engine.nextSnapshot = at(3000, state: le.TrackState.overdubbing);
         repo.readTrackWaveform(0);
         expect(reads(), 3);
       });
@@ -879,7 +902,7 @@ void main() {
         engine.nextSnapshot = at(
           10000,
           trackLength: 24000,
-          mode: LooperMode.sync,
+          mode: le.LooperMode.sync,
         );
         final repo = buildRepo()..readTrackWaveform(0);
         for (final p in [20000, 26000, 36000]) {
@@ -887,7 +910,7 @@ void main() {
             p,
             trackLength: 24000,
             trackPosition: p % 24000,
-            mode: LooperMode.sync,
+            mode: le.LooperMode.sync,
           );
           repo.readTrackWaveform(0);
         }
@@ -897,7 +920,7 @@ void main() {
             44000,
             trackLength: 24000,
             trackPosition: 20000,
-            mode: LooperMode.sync,
+            mode: le.LooperMode.sync,
           )
           ..visual = Float32List.fromList([0.125]);
         repo.readTrackWaveform(0);
@@ -906,7 +929,7 @@ void main() {
           50000,
           trackLength: 24000,
           trackPosition: 2000,
-          mode: LooperMode.sync,
+          mode: le.LooperMode.sync,
         );
         expect(repo.readTrackWaveform(0), [0.125]);
         expect(reads(), swept + 1);
@@ -916,7 +939,7 @@ void main() {
         // No master loop at all: the transport's progress is 0 throughout,
         // and the track's own clock is what the tap follows.
         EngineSnapshot free(int p) =>
-            at(0, masterLength: 0, trackPosition: p, mode: LooperMode.free);
+            at(0, masterLength: 0, trackPosition: p, mode: le.LooperMode.free);
         engine.nextSnapshot = free(24000);
         final repo = buildRepo()..readTrackWaveform(0);
         for (final p in [60000, 90000, 8000]) {
@@ -942,24 +965,24 @@ void main() {
     group('looper mode (accepted design, slice 2)', () {
       test("the gate is the engine's answer while running, open otherwise", () {
         final repo = buildRepo();
-        engine.nextLooperModeGate = LooperModeGate.spans;
+        engine.nextLooperModeGate = le.LooperModeGate.spans;
         expect(repo.looperModeGate(LooperMode.multi), LooperModeGate.open);
-        engine.nextLooperModeGate = LooperModeGate.open;
+        engine.nextLooperModeGate = le.LooperModeGate.open;
         repo.startEngine(const EngineConfig());
-        engine.nextLooperModeGate = LooperModeGate.spans;
+        engine.nextLooperModeGate = le.LooperModeGate.spans;
         expect(repo.looperModeGate(LooperMode.multi), LooperModeGate.spans);
       });
 
       test('a refused change leaves the remembered mode alone', () {
         final repo = buildRepo()..startEngine(const EngineConfig());
-        engine.nextLooperModeGate = LooperModeGate.capturing;
+        engine.nextLooperModeGate = le.LooperModeGate.capturing;
         expect(repo.setLooperMode(LooperMode.free), EngineResult.invalid);
         // Re-applied on the next start: still the mode the engine accepted.
-        engine.nextLooperModeGate = LooperModeGate.open;
+        engine.nextLooperModeGate = le.LooperModeGate.open;
         repo
           ..stopEngine()
           ..startEngine(const EngineConfig());
-        expect(engine.lastLooperMode, LooperMode.multi);
+        expect(engine.lastLooperMode, le.LooperMode.multi);
       });
 
       test(
@@ -987,7 +1010,7 @@ void main() {
           repo
             ..stopEngine()
             ..startEngine(const EngineConfig());
-          expect(engine.lastLooperMode, LooperMode.multi);
+          expect(engine.lastLooperMode, le.LooperMode.multi);
         },
       );
 
@@ -1007,17 +1030,17 @@ void main() {
         repo
           ..stopEngine()
           ..startEngine(const EngineConfig());
-        expect(engine.lastLooperMode, LooperMode.band);
+        expect(engine.lastLooperMode, le.LooperMode.band);
       });
 
       test('an accepted change is remembered and re-applied', () {
         final repo = buildRepo()..startEngine(const EngineConfig());
-        engine.nextLooperModeGate = LooperModeGate.playing;
+        engine.nextLooperModeGate = le.LooperModeGate.playing;
         expect(repo.setLooperMode(LooperMode.band), EngineResult.ok);
         repo
           ..stopEngine()
           ..startEngine(const EngineConfig());
-        expect(engine.lastLooperMode, LooperMode.band);
+        expect(engine.lastLooperMode, le.LooperMode.band);
       });
     });
 
@@ -1044,9 +1067,9 @@ void main() {
         expect(repo.peel(channel: 2), EngineResult.ok);
         expect(calls('peel'), 1);
         expect(engine.lastChannel, 2);
-        engine.nextPeelResult = EngineResult.invalid;
+        engine.nextPeelResult = le.EngineResult.invalid;
         expect(repo.peel(channel: 1), EngineResult.invalid);
-        engine.nextPeelResult = EngineResult.notReady;
+        engine.nextPeelResult = le.EngineResult.notReady;
         expect(repo.peel(), EngineResult.notReady);
         expect(calls('peel'), 3);
         expect(calls('undo'), 0);
@@ -1185,7 +1208,7 @@ void main() {
           int undoDepth = 0,
           int redoDepth = 0,
           int historySeq = 0,
-          TrackState state = TrackState.playing,
+          le.TrackState state = le.TrackState.playing,
         }) => TrackSnapshot(
           state: state,
           volume: 0.8,
@@ -1198,7 +1221,7 @@ void main() {
           peak: 0.5,
         );
         const cleared = TrackSnapshot(
-          state: TrackState.empty,
+          state: le.TrackState.empty,
           volume: 0.8,
           muted: false,
           lengthFrames: 0,
@@ -1329,7 +1352,7 @@ void main() {
             ..nextSnapshot = rig([
               take(),
               take(),
-              take(state: TrackState.recording),
+              take(state: le.TrackState.recording),
             ]);
           final repo = buildRepo()
             ..startEngine(const EngineConfig())
@@ -1400,7 +1423,7 @@ void main() {
           engine.nextSnapshot = rig([
             take(),
             cleared,
-            take(state: TrackState.overdubbing),
+            take(state: le.TrackState.overdubbing),
           ]);
           repo.undo(channel: 2);
           expect(engine.lastChannel, 2);
@@ -1626,7 +1649,7 @@ void main() {
           )
           ..setLaneMute(channel: 1, lane: 0, muted: true)
           ..clearAll([2, 0, 1]);
-        engine.nextHistoryModeGate = EngineResult.modeMismatch;
+        engine.nextHistoryModeGate = le.EngineResult.modeMismatch;
         expect(repo.undo(channel: 2), EngineResult.modeMismatch);
         await Future<void>.delayed(Duration.zero);
         expect(calls('undo'), 0);
@@ -1636,7 +1659,7 @@ void main() {
         expect(notices.single.result, EngineResult.modeMismatch);
 
         // A mode change permits the same history operation; it was not spent.
-        engine.nextHistoryModeGate = EngineResult.ok;
+        engine.nextHistoryModeGate = le.EngineResult.ok;
         expect(repo.undo(channel: 1), EngineResult.ok);
         expect(calls('undo'), 3);
         expect(engine.lastChannel, 2);
@@ -1653,7 +1676,7 @@ void main() {
           engine
             ..undoRestoresClearChannels = {0, 2}
             ..clearRestorePendingChannels = {1}
-            ..nextHistoryModeGate = EngineResult.modeMismatch;
+            ..nextHistoryModeGate = le.EngineResult.modeMismatch;
           final repo = rigOfThree()
             ..clearAll([0, 1, 2])
             ..undo();
@@ -1665,7 +1688,7 @@ void main() {
           await pollHistory(repo);
           expect(engine.historyModeGateCalls, [(channels: 7, redo: false)]);
           expect(calls('undo'), 0);
-          engine.nextHistoryModeGate = EngineResult.ok;
+          engine.nextHistoryModeGate = le.EngineResult.ok;
           expect(repo.undo(), EngineResult.ok);
           expect(calls('undo'), 3);
         },
@@ -1684,12 +1707,12 @@ void main() {
           ..undo();
         engine
           ..redoReclearsChannels = {0, 1, 2}
-          ..nextHistoryModeGate = EngineResult.notReady;
+          ..nextHistoryModeGate = le.EngineResult.notReady;
         expect(repo.redo(channel: 1), EngineResult.notReady);
         expect(calls('redo'), 0);
         expect(engine.historyModeGateCalls.last, (channels: 7, redo: true));
         expect(repo.laneEffects(2, 0), hasLength(1));
-        engine.nextHistoryModeGate = EngineResult.ok;
+        engine.nextHistoryModeGate = le.EngineResult.ok;
         expect(repo.redo(channel: 2), EngineResult.ok);
         expect(calls('redo'), 3);
         expect(repo.laneEffects(2, 0), isEmpty);
@@ -1899,7 +1922,7 @@ void main() {
         masterLengthFrames: 48000,
         tracks: [
           TrackSnapshot(
-            state: TrackState.playing,
+            state: le.TrackState.playing,
             volume: 1,
             muted: false,
             lengthFrames: 48000,
@@ -1908,7 +1931,7 @@ void main() {
             peak: 0,
           ),
           TrackSnapshot(
-            state: TrackState.overdubbing,
+            state: le.TrackState.overdubbing,
             volume: 0.5,
             muted: true,
             lengthFrames: 48000,
@@ -1943,7 +1966,7 @@ void main() {
           masterLengthFrames: 48000,
           tracks: [
             TrackSnapshot(
-              state: TrackState.playing,
+              state: le.TrackState.playing,
               volume: 1,
               muted: false,
               lengthFrames: 48000,
@@ -1974,7 +1997,7 @@ void main() {
           ],
         )
         // Remembered lane-1 effects are attached to the projected lane.
-        ..startResult = EngineResult.ok;
+        ..startResult = le.EngineResult.ok;
       final repo = buildRepo()
         ..startEngine(const EngineConfig())
         ..setLaneEffects(
@@ -2012,7 +2035,7 @@ void main() {
         masterLengthFrames: 48000,
         tracks: [
           TrackSnapshot(
-            state: TrackState.playing,
+            state: le.TrackState.playing,
             volume: 1,
             muted: false,
             lengthFrames: 96000,
@@ -2045,7 +2068,7 @@ void main() {
         masterLengthFrames: 48000,
         tracks: [
           TrackSnapshot(
-            state: TrackState.playing,
+            state: le.TrackState.playing,
             volume: 1,
             muted: false,
             lengthFrames: 12000,
@@ -2140,7 +2163,7 @@ void main() {
       // legible.
       engine.nextCallbackTelemetry = const CallbackTelemetry(
         budgetUs: 666,
-        session: CallbackWindowStats(
+        session: le.CallbackWindowStats(
           calls: 360000,
           periods: 90000,
           latePeriods: 12,
@@ -2151,7 +2174,7 @@ void main() {
           buckets: [80000, 9000, 800, 100, 50, 30, 8, 12],
           xruns: [4, 1, 0, 0],
         ),
-        armed: CallbackWindowStats(
+        armed: le.CallbackWindowStats(
           calls: 120000,
           periods: 30000,
           latePeriods: 11,
@@ -2165,17 +2188,11 @@ void main() {
       );
       final telemetry = buildRepo().readCallbackTelemetry();
 
-      expect(telemetry.budgetUs, 666);
-      expect(telemetry.session.latePeriods, 12);
-      expect(telemetry.session.xrunsOf(XrunKind.playbackUnderrun), 4);
-      expect(telemetry.session.xrunsOf(XrunKind.captureOverrun), 1);
-      expect(telemetry.session.xrunTotal, 5);
-      expect(telemetry.armed.meanUs, 210);
-      expect(telemetry.armed.hasTrouble, isTrue);
-      // Armed vs unarmed: 11 of the 12 missed deadlines, and every dropout,
-      // happened inside the armed window.
-      expect(telemetry.session.latePeriods - telemetry.armed.latePeriods, 1);
-      expect(telemetry.session.xrunTotal - telemetry.armed.xrunTotal, 0);
+      // The session window, every dropout kind added up.
+      expect(
+        telemetry,
+        const CallbackWindowStats(latePeriods: 12, gapEvents: 4, xrunTotal: 5),
+      );
     });
 
     test('telemetry never reaches LooperState, so the dedupe still holds', () {
@@ -2247,19 +2264,14 @@ void main() {
       final repo = buildRepo();
       engine.nextCallbackTelemetry = const CallbackTelemetry(
         budgetUs: 666,
-        session: CallbackWindowStats(periods: 1000000, latePeriods: 99),
-        armed: CallbackWindowStats(periods: 999, latePeriods: 42),
+        session: le.CallbackWindowStats(periods: 1000000, latePeriods: 99),
+        armed: le.CallbackWindowStats(periods: 999, latePeriods: 42),
       );
-      expect(repo.readCallbackTelemetry().session.latePeriods, 99);
+      expect(repo.readCallbackTelemetry().latePeriods, 99);
     });
 
     test('telemetry defaults to nothing measured', () {
-      const telemetry = CallbackTelemetry.empty;
-      expect(telemetry.budgetUs, 0);
-      expect(telemetry.session, CallbackWindowStats.empty);
-      expect(telemetry.armed, CallbackWindowStats.empty);
-      expect(telemetry.session.hasTrouble, isFalse);
-      expect(buildRepo().readCallbackTelemetry(), CallbackTelemetry.empty);
+      expect(buildRepo().readCallbackTelemetry(), const CallbackWindowStats());
     });
 
     test('reads the frames processed fresh from the engine', () {
@@ -2335,7 +2347,7 @@ void main() {
         'first', () async {
       engine.nextSnapshot = _playingAt(
         4800,
-        state: TrackState.recording,
+        state: le.TrackState.recording,
         lengthFrames: 4800,
       );
       final repo = buildRepo();
@@ -2362,7 +2374,7 @@ void main() {
       // both position and length.
       engine.nextSnapshot = _playingAt(
         4800,
-        state: TrackState.recording,
+        state: le.TrackState.recording,
         lengthFrames: 4800,
       );
       final repo = buildRepo();
@@ -2380,7 +2392,7 @@ void main() {
         'its capture (#1936)', () async {
       engine.nextSnapshot = _playingAt(
         4800,
-        state: TrackState.recording,
+        state: le.TrackState.recording,
         lengthFrames: 4800,
         captureFrames: 2000,
         captureTargetFrames: 8000,
@@ -2413,7 +2425,7 @@ void main() {
           ..visual = Float32List.fromList(List.filled(512, 0.5))
           ..nextSnapshot = _playingAt(
             4800,
-            state: TrackState.recording,
+            state: le.TrackState.recording,
             lengthFrames: 4800,
             captureFrames: 4800,
             captureTargetFrames: target,
@@ -2547,7 +2559,7 @@ void main() {
         masterLengthFrames: 48000,
         tracks: [
           TrackSnapshot(
-            state: TrackState.playing,
+            state: le.TrackState.playing,
             volume: 1,
             muted: false,
             lengthFrames: 48000,
@@ -2645,12 +2657,12 @@ void main() {
       final notices = <RecoveryRefusal>[];
       final sub = repo.recoveryRefusals.listen(notices.add);
       addTearDown(sub.cancel);
-      engine.nextUndoResult = EngineResult.modeMismatch;
+      engine.nextUndoResult = le.EngineResult.modeMismatch;
       expect(repo.undo(), EngineResult.modeMismatch);
       await Future<void>.delayed(Duration.zero);
       expect(notices.single.action, RecoveryAction.undo);
       expect(repo.laneEffects(0, 0), isEmpty);
-      engine.nextUndoResult = EngineResult.ok;
+      engine.nextUndoResult = le.EngineResult.ok;
       expect(repo.undo(), EngineResult.ok);
       expect(repo.laneEffects(0, 0), hasLength(1));
     });
@@ -2660,13 +2672,13 @@ void main() {
       final repo = buildRepo()
         ..startEngine(const EngineConfig())
         ..setLaneMute(channel: 0, lane: 0, muted: true);
-      engine.nextRedoResult = EngineResult.modeMismatch;
+      engine.nextRedoResult = le.EngineResult.modeMismatch;
       expect(repo.redo(), EngineResult.modeMismatch);
       repo
         ..stopEngine()
         ..startEngine(const EngineConfig());
       expect(engine.laneMute[(0, 0)], isTrue);
-      engine.nextRedoResult = EngineResult.ok;
+      engine.nextRedoResult = le.EngineResult.ok;
       repo.redo();
       engine.laneMute.clear();
       repo
@@ -2682,13 +2694,13 @@ void main() {
         final notices = <RecoveryRefusal>[];
         final sub = repo.recoveryRefusals.listen(notices.add);
         addTearDown(sub.cancel);
-        engine.nextHistoryModeGate = EngineResult.notReady;
+        engine.nextHistoryModeGate = le.EngineResult.notReady;
         expect(repo.redo(), EngineResult.notReady);
         await Future<void>.delayed(Duration.zero);
         expect(notices.single.action, RecoveryAction.redo);
         expect(notices.single.result, EngineResult.notReady);
         expect(engine.calls, isNot(contains('redo')));
-        engine.nextHistoryModeGate = EngineResult.ok;
+        engine.nextHistoryModeGate = le.EngineResult.ok;
         expect(repo.redo(), EngineResult.ok);
         expect(engine.calls, contains('redo'));
       },
@@ -2775,7 +2787,7 @@ void main() {
     });
 
     test('startEngine does not store config when start fails', () {
-      engine.startResult = EngineResult.device;
+      engine.startResult = le.EngineResult.device;
       const config = EngineConfig(sampleRate: 96000);
       final repo = buildRepo();
 
@@ -2842,7 +2854,7 @@ void main() {
       expect(engine.finalizedTakes, [3]);
 
       // The defining-take refusal is a contract, not an error to swallow.
-      engine.finalizeTakeResult = EngineResult.invalid;
+      engine.finalizeTakeResult = le.EngineResult.invalid;
       expect(repo.finalizeTake(channel: 3), EngineResult.invalid);
       expect(engine.finalizedTakes, [3, 3]);
     });
@@ -2857,11 +2869,11 @@ void main() {
 
       repo.startEngine(const EngineConfig());
       expect(engine.trackQuantize[1], isTrue);
-      expect(engine.trackQuantizeDiv[1], GridDivision.quarter);
+      expect(engine.trackQuantizeDiv[1], le.GridDivision.quarter);
       expect(engine.trackQuantize[2], isFalse);
-      expect(engine.trackQuantizeDiv[2], GridDivision.off);
+      expect(engine.trackQuantizeDiv[2], le.GridDivision.off);
       expect(engine.trackQuantize[3], isTrue);
-      expect(engine.trackQuantizeDiv[3], GridDivision.off);
+      expect(engine.trackQuantizeDiv[3], le.GridDivision.off);
     });
 
     test(
@@ -2871,7 +2883,7 @@ void main() {
           ..startEngine(const EngineConfig())
           ..setTrackRecordTiming(channel: 1, timing: RecordTiming.bar);
         expect(engine.trackQuantize[1], isTrue);
-        expect(engine.trackQuantizeDiv[1], GridDivision.bar);
+        expect(engine.trackQuantizeDiv[1], le.GridDivision.bar);
 
         repo.setTrackRecordTiming(channel: 1, timing: null);
         expect(engine.trackQuantize[1], isNull);
@@ -2890,7 +2902,7 @@ void main() {
       final repo = buildRepo()..startEngine(const EngineConfig());
       engine.calls.clear();
       expect(repo.setRecordTiming(RecordTiming.eighth), EngineResult.ok);
-      expect(engine.lastQuantizeDiv, GridDivision.eighth);
+      expect(engine.lastQuantizeDiv, le.GridDivision.eighth);
       expect(engine.lastQuantize, isTrue);
       expect(
         engine.calls.where((c) => c == 'setRecordTimingSettings'),
@@ -2909,7 +2921,7 @@ void main() {
         ..stopEngine()
         ..startEngine(const EngineConfig());
       expect(engine.lastQuantize, isTrue);
-      expect(engine.lastQuantizeDiv, GridDivision.off);
+      expect(engine.lastQuantizeDiv, le.GridDivision.off);
     });
 
     test('overdub decay reaches the engine as feedback, per track and by '
@@ -2988,7 +3000,7 @@ void main() {
         tracks: [
           for (var i = 0; i < 8; i++)
             const TrackSnapshot(
-              state: TrackState.empty,
+              state: le.TrackState.empty,
               volume: 1,
               muted: false,
               lengthFrames: 0,
@@ -4827,7 +4839,7 @@ void main() {
       engine
         ..nextSlotHandle =
             null // load fails (cold cache)
-        ..scanProgressOverride = const PluginScanProgress(
+        ..scanProgressOverride = const le.PluginScanProgress(
           done: false, // the boot scan does not complete yet
           found: 0,
           scanned: 0,
@@ -4852,7 +4864,7 @@ void main() {
       expect(fx.unavailable, isFalse);
 
       // Let the scan complete with the plugin still absent -> unavailable.
-      engine.scanProgressOverride = const PluginScanProgress(
+      engine.scanProgressOverride = const le.PluginScanProgress(
         done: true,
         found: 0,
         scanned: 1,
@@ -4873,7 +4885,7 @@ void main() {
       // monitor-only regression is caught.
       engine
         ..nextSlotHandle = null
-        ..scanProgressOverride = const PluginScanProgress(
+        ..scanProgressOverride = const le.PluginScanProgress(
           done: false,
           found: 0,
           scanned: 0,
@@ -5875,7 +5887,7 @@ void main() {
         measuredLatencyMs: -1,
         tracks: [
           TrackSnapshot(
-            state: TrackState.playing,
+            state: le.TrackState.playing,
             volume: 1,
             muted: false,
             lengthFrames: 96000,
@@ -6261,7 +6273,9 @@ void main() {
       expect(engine.lastTempoBpm, isNull); // not running yet
 
       repo.startEngine(const EngineConfig());
-      expect(engine.tempoRestores, [(bpm: 140.0, source: TempoSource.manual)]);
+      expect(engine.tempoRestores, [
+        (bpm: 140.0, source: le.TempoSource.manual),
+      ]);
     });
 
     test('setTempo applies immediately while running', () {
@@ -6292,7 +6306,9 @@ void main() {
       repo
         ..stopEngine()
         ..startEngine(const EngineConfig());
-      expect(engine.tempoRestores, [(bpm: 128.0, source: TempoSource.manual)]);
+      expect(engine.tempoRestores, [
+        (bpm: 128.0, source: le.TempoSource.manual),
+      ]);
     });
 
     test('scaleLoopBars reaches the running engine (#1936)', () {
@@ -6310,7 +6326,7 @@ void main() {
       engine.nextSnapshot = _playingSnapshot.copyWith(
         tempoSettling: true,
         tempoBpm: 140,
-        tempoSource: TempoSource.derived,
+        tempoSource: le.TempoSource.derived,
         loopBars: 4,
         loopBeats: 16,
         tempoEstimateBpm: 92.5,
@@ -6337,7 +6353,9 @@ void main() {
       expect(repo.clearTempo(), EngineResult.notRunning);
       expect(engine.calls, isNot(contains('clearTempo')));
       repo.startEngine(const EngineConfig());
-      expect(engine.tempoRestores, [(bpm: 140.0, source: TempoSource.manual)]);
+      expect(engine.tempoRestores, [
+        (bpm: 140.0, source: le.TempoSource.manual),
+      ]);
     });
 
     test('a cleared tempo is not pushed again on restart', () {
@@ -6355,7 +6373,7 @@ void main() {
     });
 
     test('a refused clear keeps the tempo for restart', () {
-      engine.clearTempoResult = EngineResult.notReady;
+      engine.clearTempoResult = le.EngineResult.notReady;
       final repo = buildRepo()
         ..startEngine(const EngineConfig())
         ..setTempo(128);
@@ -6363,7 +6381,9 @@ void main() {
       repo
         ..stopEngine()
         ..startEngine(const EngineConfig());
-      expect(engine.tempoRestores, [(bpm: 128.0, source: TempoSource.manual)]);
+      expect(engine.tempoRestores, [
+        (bpm: 128.0, source: le.TempoSource.manual),
+      ]);
     });
 
     test('setTimeSignature is deferred until running, then re-applied', () {
@@ -6415,7 +6435,7 @@ void main() {
         expect(engine.lastQuantizeDiv, isNull); // not running yet
 
         repo.startEngine(const EngineConfig());
-        expect(engine.lastQuantizeDiv, GridDivision.eighth);
+        expect(engine.lastQuantizeDiv, le.GridDivision.eighth);
       },
     );
 
@@ -6424,7 +6444,7 @@ void main() {
       expect(engine.lastClickMode, isNull); // not running yet
 
       repo.startEngine(const EngineConfig());
-      expect(engine.lastClickMode, ClickMode.playRec);
+      expect(engine.lastClickMode, le.ClickMode.playRec);
     });
 
     test('setClickOutput is deferred until running, then re-applied', () {
@@ -6485,14 +6505,14 @@ void main() {
       expect(engine.lastLooperMode, isNull); // not running yet
 
       repo.startEngine(const EngineConfig());
-      expect(engine.lastLooperMode, LooperMode.sync);
+      expect(engine.lastLooperMode, le.LooperMode.sync);
     });
 
     test('setLooperMode applies immediately while running', () {
       buildRepo()
         ..startEngine(const EngineConfig())
         ..setLooperMode(LooperMode.band);
-      expect(engine.lastLooperMode, LooperMode.band);
+      expect(engine.lastLooperMode, le.LooperMode.band);
     });
 
     test('the grid-off defaults (signature 4/4, sync on, quantize div/click/ '
@@ -6500,12 +6520,12 @@ void main() {
       buildRepo().startEngine(const EngineConfig());
       expect(engine.lastTimeSignature, (4, 4));
       expect(engine.lastSyncTempo, isTrue);
-      expect(engine.lastQuantizeDiv, GridDivision.off);
-      expect(engine.lastClickMode, ClickMode.off);
+      expect(engine.lastQuantizeDiv, le.GridDivision.off);
+      expect(engine.lastClickMode, le.ClickMode.off);
       expect(engine.lastClickOutput, 0);
       expect(engine.lastClickVolume, 1.0);
       expect(engine.lastCountIn, 0);
-      expect(engine.lastLooperMode, LooperMode.multi);
+      expect(engine.lastLooperMode, le.LooperMode.multi);
     });
 
     test('signature, sync, quantize div, click mode/output/volume, count-in, '
@@ -6544,12 +6564,12 @@ void main() {
 
       expect(engine.lastTimeSignature, (3, 4));
       expect(engine.lastSyncTempo, isFalse);
-      expect(engine.lastQuantizeDiv, GridDivision.bar);
-      expect(engine.lastClickMode, ClickMode.rec);
+      expect(engine.lastQuantizeDiv, le.GridDivision.bar);
+      expect(engine.lastClickMode, le.ClickMode.rec);
       expect(engine.lastClickOutput, 0x1);
       expect(engine.lastClickVolume, 0.7);
       expect(engine.lastCountIn, 4);
-      expect(engine.lastLooperMode, LooperMode.free);
+      expect(engine.lastLooperMode, le.LooperMode.free);
     });
 
     test('setTrackLengthPreset is deferred until running, then re-applied', () {
@@ -6719,19 +6739,19 @@ void main() {
         latencyState: le.LatencyState.idle,
         measuredLatencyMs: -1,
         tempoBpm: 128,
-        tempoSource: TempoSource.manual,
+        tempoSource: le.TempoSource.manual,
         tsNum: 3,
         syncTempo: false,
-        quantizeDiv: GridDivision.quarter,
+        quantizeDiv: le.GridDivision.quarter,
         loopBars: 4,
         currentBeat: 2,
-        clickMode: ClickMode.playRec,
+        clickMode: le.ClickMode.playRec,
         clickMask: 0x3,
         clickVolume: 0.8,
         countInBars: 2,
         countingIn: true,
         countInBeatsLeft: 3,
-        looperMode: LooperMode.band,
+        looperMode: le.LooperMode.band,
         primaryTrack: 2,
         songQueuedTrack: 1,
         songQueueProgress: 0.375,
@@ -6745,7 +6765,7 @@ void main() {
           TrackSnapshot.empty(),
           TrackSnapshot.empty(),
           TrackSnapshot(
-            state: TrackState.playing,
+            state: le.TrackState.playing,
             volume: 1,
             muted: false,
             lengthFrames: 4,
@@ -6788,7 +6808,7 @@ void main() {
 
     group('resolvedPrimaryTrack', () {
       const playing = TrackSnapshot(
-        state: TrackState.playing,
+        state: le.TrackState.playing,
         volume: 1,
         muted: false,
         lengthFrames: 4,
@@ -6797,7 +6817,7 @@ void main() {
         peak: 0,
       );
       const recording = TrackSnapshot(
-        state: TrackState.recording,
+        state: le.TrackState.recording,
         volume: 1,
         muted: false,
         lengthFrames: 2,
@@ -6979,7 +6999,7 @@ void main() {
       expect(repo.state.tracks[0].reversed, isTrue);
       expect(repo.state.tracks[1].reversed, isFalse);
 
-      engine.installReverseResult = EngineResult.notReady;
+      engine.installReverseResult = le.EngineResult.notReady;
       await expectLater(
         repo.applySession(
           SessionRig(
@@ -7381,7 +7401,7 @@ void main() {
         clearPollInterval: Duration.zero,
       );
 
-      expect(engine.lastLooperMode, LooperMode.band);
+      expect(engine.lastLooperMode, le.LooperMode.band);
       expect(engine.lastCrownedChannel, 1);
     });
 
@@ -7937,7 +7957,7 @@ void main() {
     test('throws when a stem import is rejected', () async {
       engine
         ..nextSnapshot = clearedSnapshot()
-        ..importResult = EngineResult.invalid;
+        ..importResult = le.EngineResult.invalid;
       final repo = buildRepo()..startEngine(const EngineConfig());
       addTearDown(repo.dispose);
 
@@ -8058,7 +8078,7 @@ void main() {
         expect(engine.importedLayers[(0, 0, 2)], redo0);
         expect(engine.importedLayers.containsKey((0, 0, 3)), isFalse);
         // The reconstructed stacks are published with their kinds.
-        expect(engine.finalizedHistory[0], history);
+        expect(engine.finalizedHistory[0], history.toEngine);
       },
     );
 
@@ -8186,7 +8206,7 @@ void main() {
           clearPollInterval: Duration.zero,
         );
 
-        expect(engine.finalizedHistory[0], history);
+        expect(engine.finalizedHistory[0], history.toEngine);
         expect(engine.finalizedLengths[0], [4, 8, 4]);
       },
     );
@@ -8689,8 +8709,8 @@ void main() {
         engine
           ..devices = const [pinned]
           ..reopenResult = (
-            result: EngineResult.device,
-            outcome: ReopenOutcome.retained,
+            result: le.EngineResult.device,
+            outcome: le.ReopenOutcome.retained,
             droppedTracks: 0,
             openedRate: 0,
           );
@@ -8708,8 +8728,8 @@ void main() {
         // The list changes (a re-plug) → retry, and this time it succeeds.
         engine
           ..reopenResult = (
-            result: EngineResult.ok,
-            outcome: ReopenOutcome.retained,
+            result: le.EngineResult.ok,
+            outcome: le.ReopenOutcome.retained,
             droppedTracks: 0,
             openedRate: 0,
           )
@@ -8778,8 +8798,8 @@ void main() {
         engine
           ..devices = const [pinned]
           ..reopenResult = (
-            result: EngineResult.ok,
-            outcome: ReopenOutcome.retainedPartial,
+            result: le.EngineResult.ok,
+            outcome: le.ReopenOutcome.retainedPartial,
             droppedTracks: 1 << 1,
             openedRate: 0,
           );
@@ -8831,8 +8851,8 @@ void main() {
         engine
           ..devices = const [pinned]
           ..reopenResult = (
-            result: EngineResult.ok,
-            outcome: ReopenOutcome.retainedPartial,
+            result: le.EngineResult.ok,
+            outcome: le.ReopenOutcome.retainedPartial,
             droppedTracks: 1 << 2,
             openedRate: 0,
           );
@@ -8892,12 +8912,12 @@ void main() {
       engine
         ..devices = const [pinned]
         ..reopenResult = (
-          result: EngineResult.ok,
-          outcome: ReopenOutcome.clearedRate,
+          result: le.EngineResult.ok,
+          outcome: le.ReopenOutcome.clearedRate,
           droppedTracks: 0,
           openedRate: 0,
         )
-        ..mixResult = EngineResult.invalid;
+        ..mixResult = le.EngineResult.invalid;
       reconnectTicker.add(null);
       await Future<void>.delayed(Duration.zero);
       expect(reopenCount(), 1);
@@ -8906,7 +8926,7 @@ void main() {
 
       // The player re-applies: the start that opens the rig again still
       // carries what the reopen did to the loops...
-      engine.mixResult = EngineResult.ok;
+      engine.mixResult = le.EngineResult.ok;
       expect(
         repo.startEngine(const EngineConfig(playbackDeviceId: 'out-1')),
         EngineResult.ok,
@@ -8934,8 +8954,8 @@ void main() {
       engine
         ..devices = const [pinned]
         ..reopenResult = (
-          result: EngineResult.device,
-          outcome: ReopenOutcome.retained,
+          result: le.EngineResult.device,
+          outcome: le.ReopenOutcome.retained,
           droppedTracks: 0,
           openedRate: 0,
         );
@@ -8976,33 +8996,6 @@ void main() {
       expect(catalog, isA<PluginCatalog>());
       // Lazy + cached: the same instance every read.
       expect(repo.pluginCatalog, same(catalog));
-    });
-  });
-
-  group('engine factories', () {
-    test('createMockEngine builds a mock + its deterministic start config', () {
-      final mock = createMockEngine();
-
-      // The start config mirrors the mock's defaults (and value-equality
-      // exercises the domain EngineConfig props).
-      expect(
-        mock.startConfig,
-        const EngineConfig(
-          sampleRate: 48000,
-          bufferFrames: 128,
-          inputChannels: 18,
-          outputChannels: 20,
-          playbackDeviceId: 'mock-interface',
-          captureDeviceId: 'mock-interface',
-        ),
-      );
-      // The engine drives a repository that comes up on the mock config.
-      final repo = LooperRepository(
-        engine: mock.engine,
-        ticker: const Stream<void>.empty(),
-      );
-      addTearDown(repo.dispose);
-      expect(repo.startEngine(mock.startConfig).isOk, isTrue);
     });
   });
 
@@ -9188,7 +9181,7 @@ void main() {
         final monitorBefore = repo.monitorEffects(0).single;
         final nativeLane = engine.recipes[(FxOwner.lane, 0, 0)];
         final nativeMonitor = engine.recipes[(FxOwner.monitor, 0, 0)];
-        engine.nextRecipeResult = EngineResult.notReady;
+        engine.nextRecipeResult = le.EngineResult.notReady;
         expect(
           repo.setLaneEffectChannels(
             channel: 0,
@@ -11144,7 +11137,7 @@ void main() {
 
   group('monitor mode (tri-state)', () {
     EngineSnapshot snapshotWith({
-      required TrackState state,
+      required le.TrackState state,
       required bool pending,
       int laneInput = 0,
     }) => EngineSnapshot(
@@ -11188,7 +11181,7 @@ void main() {
 
     test('off and on ignore the arm state entirely', () async {
       engine.nextSnapshot = snapshotWith(
-        state: TrackState.recording,
+        state: le.TrackState.recording,
         pending: false,
       );
       final repo = buildRepo()..startEngine(const EngineConfig());
@@ -11206,7 +11199,7 @@ void main() {
 
     test('auto is closed while nothing is armed', () async {
       engine.nextSnapshot = snapshotWith(
-        state: TrackState.playing,
+        state: le.TrackState.playing,
         pending: false,
       );
       final repo = buildRepo()..startEngine(const EngineConfig());
@@ -11223,7 +11216,7 @@ void main() {
 
     test('auto opens while a track fed by the input is capturing', () async {
       engine.nextSnapshot = snapshotWith(
-        state: TrackState.recording,
+        state: le.TrackState.recording,
         pending: false,
       );
       final repo = buildRepo()..startEngine(const EngineConfig());
@@ -11239,7 +11232,7 @@ void main() {
 
     test('auto opens on a PENDING arm, not only once audio flows', () async {
       engine.nextSnapshot = snapshotWith(
-        state: TrackState.empty,
+        state: le.TrackState.empty,
         pending: true,
       );
       final repo = buildRepo()..startEngine(const EngineConfig());
@@ -11255,7 +11248,7 @@ void main() {
 
     test("auto is a fan-in: another input's arm does not open it", () async {
       engine.nextSnapshot = snapshotWith(
-        state: TrackState.recording,
+        state: le.TrackState.recording,
         pending: false,
       );
       final repo = buildRepo()..startEngine(const EngineConfig());
@@ -11272,7 +11265,7 @@ void main() {
 
     test('an arm that starts and stops opens then closes the gate', () async {
       engine.nextSnapshot = snapshotWith(
-        state: TrackState.playing,
+        state: le.TrackState.playing,
         pending: false,
       );
       final repo = buildRepo()..startEngine(const EngineConfig());
@@ -11286,7 +11279,7 @@ void main() {
       expect(repo.monitorResolved(0), isFalse);
 
       engine.nextSnapshot = snapshotWith(
-        state: TrackState.recording,
+        state: le.TrackState.recording,
         pending: false,
       );
       ticker.add(null);
@@ -11294,7 +11287,7 @@ void main() {
       expect(repo.monitorResolved(0), isTrue);
 
       engine.nextSnapshot = snapshotWith(
-        state: TrackState.playing,
+        state: le.TrackState.playing,
         pending: false,
       );
       ticker.add(null);
@@ -11304,7 +11297,7 @@ void main() {
 
     test('an idle auto input costs no engine writes per tick', () async {
       engine.nextSnapshot = snapshotWith(
-        state: TrackState.playing,
+        state: le.TrackState.playing,
         pending: false,
       );
       final repo = buildRepo()..startEngine(const EngineConfig());
@@ -11320,7 +11313,7 @@ void main() {
       // Several projections that do not move the arm state.
       for (var i = 0; i < 3; i++) {
         engine.nextSnapshot = snapshotWith(
-          state: TrackState.playing,
+          state: le.TrackState.playing,
           pending: false,
         );
         ticker.add(null);

@@ -12,30 +12,29 @@ dependencies:
   backing_repository:
     path: packages/backing_repository
   bloc: ^9.2.1
-  brightness_client:
-    path: packages/brightness_client
+  brightness_repository:
+    path: packages/brightness_repository
   # Already resolved (transitive); declared direct so the volume overlay's
   # double-tap detector reads time through the fake-clock seam widget tests
   # drive (test pointer events carry no usable timestamps).
   clock: ^1.1.2
-  console_facts_client:
-    path: packages/console_facts_client
+  console_facts_repository:
+    path: packages/console_facts_repository
+  console_services_repository:
+    path: packages/console_services_repository
   controller_repository:
     path: packages/controller_repository
   cpu_load_repository:
     path: packages/cpu_load_repository
   cupertino_icons: ^2.0.0
-  daw_export:
-    path: packages/daw_export
   equatable: ^3.0.0
-  ffi: ^2.1.3
   flutter:
     sdk: flutter
   flutter_bloc: ^9.1.1
   flutter_localizations:
     sdk: flutter
-  fx_catalogue:
-    path: packages/fx_catalogue
+  fx_catalogue_repository:
+    path: packages/fx_catalogue_repository
   instrument_repository:
     path: packages/instrument_repository
   intl: ^0.20.2
@@ -43,6 +42,7 @@ dependencies:
     path: packages/looper_repository
   lucide_icons_flutter: ^4.0.1
   material_ui: ^1.11.1
+  meta: ^1.16.0
   midi_device_repository:
     path: packages/midi_device_repository
   operation_guards:
@@ -52,23 +52,21 @@ dependencies:
     path: packages/pedal_repository
   performance_repository:
     path: packages/performance_repository
+  readout_repository:
+    path: packages/readout_repository
   routing_graph:
     path: packages/routing_graph
   session_repository:
     path: packages/session_repository
   settings_repository:
     path: packages/settings_repository
-  spawn_process:
-    path: packages/spawn_process
   storage_repository:
     path: packages/storage_repository
-  touch_calibration_client:
-    path: packages/touch_calibration_client
+  touch_calibration_repository:
+    path: packages/touch_calibration_repository
   update_repository:
     path: packages/update_repository
   url_launcher: ^6.3.3
-  usb_storage_client:
-    path: packages/usb_storage_client
   wifi_repository:
     path: packages/wifi_repository
 
@@ -77,24 +75,47 @@ dev_dependencies:
   analyzer: ^14.7.0
   bloc_lint: ^0.4.1
   bloc_test: ^10.0.0
-  bloc_tools: ^0.1.0-dev.25
-  # Data packages used directly by the test suite only (fakes + integration
-  # tests import them); production code reaches them transitively via the
-  # repositories, so they are dev-only here.
+  bloc_tools: ^0.1.0-dev.26
+  # The data clients below are test-only (fakes and integration tests import
+  # them); production code reaches them through the repositories, and
+  # `run_segno.dart` builds them through each repository's `system.dart`.
+  brightness_client:
+    path: packages/brightness_client
+  console_facts_client:
+    path: packages/console_facts_client
+  # Test-only: a test checks daw_export's effect names against the console's.
+  # The app reaches daw_export through performance_repository.
+  daw_export:
+    path: packages/daw_export
   # The control-sequence fuzzer (test/fuzz/) runs under controlled time; the
   # package resolves via flutter_test anyway, declared explicitly for
   # depend_on_referenced_packages.
   fake_async: ^1.3.1
   flutter_test:
     sdk: flutter
+  # Test-only: tests build catalogues and read the module table. The app
+  # reaches the catalogue through fx_catalogue_repository.
+  fx_catalogue:
+    path: packages/fx_catalogue
   integration_test:
     sdk: flutter
-  midi_client:
-    path: packages/midi_client
+  local_storage_client:
+    path: packages/local_storage_client
   mocktail: ^1.0.5
   path: ^1.9.1
+  power_key_client:
+    path: packages/power_key_client
+  screen_link_client:
+    path: packages/screen_link_client
+  # Test-only: the fake engines and the tests' engine fixtures import it. The
+  # app reaches the engine through the repositories, and the composition root
+  # through each audio repository's `system.dart`.
   segno_engine:
     path: packages/segno_engine
+  touch_calibration_client:
+    path: packages/touch_calibration_client
+  usb_storage_client:
+    path: packages/usb_storage_client
   very_good_analysis: ^11.0.0
   wifi_client:
     path: packages/wifi_client

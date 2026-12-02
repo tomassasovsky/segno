@@ -166,7 +166,7 @@ void main() {
 
     test('passes a refused write through', () async {
       open();
-      engineFake.interfaceInputResult = EngineResult.device;
+      engineFake.interfaceInputResult = engine.EngineResult.device;
       expect(
         await repository.setInterfaceInputPad(0, on: true),
         EngineResult.device,

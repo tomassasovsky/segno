@@ -1,6 +1,6 @@
 import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
-import 'package:segno/l10n/localized.dart';
+import 'package:segno/looper/model/stored_track_name.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 part 'tracks_state.dart';
@@ -12,16 +12,16 @@ part 'tracks_state.dart';
 /// owned (once, for every surface) by `ControlOverlayCubit`; the record/mute
 /// mode likewise. This cubit holds only what the tracks view persists about
 /// its own presentation.
-class TracksCubit extends Cubit<TracksState> {
+class TracksCubit({
+  required final SettingsRepository _settings,
+  int trackCount = TracksState.tracksPerBank * TracksState.bankCountMax,
+}) extends Cubit<TracksState> {
   /// Creates a [TracksCubit] for [trackCount] tracks.
-  new({
-    required this._settings,
-    int trackCount = TracksState.tracksPerBank * TracksState.bankCountMax,
-  }) : super(
-         TracksState(names: List.generate(trackCount, storedDefaultTrackName)),
-       );
+  this
+    : super(
+        TracksState(names: List.generate(trackCount, storedDefaultTrackName)),
+      );
 
-  final SettingsRepository _settings;
   Future<void>? _loadFuture;
   int _loadGeneration = 0;
 

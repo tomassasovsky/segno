@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:instrument_repository/instrument_repository.dart';
-import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/looper/application/settings_owner.dart';
 import 'package:segno/looper/model/owned_setting.dart';
 import 'package:settings_repository/settings_repository.dart';

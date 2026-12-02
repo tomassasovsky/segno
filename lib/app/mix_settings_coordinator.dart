@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/control/binding/control_value_resolver.dart';
 import 'package:segno/control/binding/control_value_target.dart';
-import 'package:segno/logging/app_log.dart';
+import 'package:segno/logging/log_sink.dart';
 
 /// One atomic durable mix value, with exact rollback of the previous value.
 abstract interface class MixSettingsPersistence {
@@ -169,6 +169,7 @@ class MixSettingsCoordinator {
     required LooperRepository repository,
     required this._persistence,
     required this._device,
+    required this._log,
   }) : _repository = repository {
     _syncControllerTopology();
     _topologySub = repository.looperState.listen((_) {
@@ -181,6 +182,7 @@ class MixSettingsCoordinator {
   }
 
   late final StreamSubscription<EngineResult> _owedSub;
+  final LogSink _log;
 
   /// Whether the current owed vector already has a notice. Cleared once the
   /// repository no longer owes one.
@@ -319,11 +321,10 @@ class MixSettingsCoordinator {
           session != _repository.sessionRevision) {
         return const MixSettingsOutcome(MixSettingsStatus.superseded);
       }
+      final present = _repository.availableMixValueTargets();
       if (normalized.isEmpty ||
           normalized.entries.any(
-            (entry) =>
-                !entry.value.isFinite ||
-                !_repository.valueTargetResolves(entry.key),
+            (entry) => !entry.value.isFinite || !present.contains(entry.key),
           ) ||
           lows.entries.any(
             (entry) =>
@@ -641,7 +642,7 @@ class MixSettingsCoordinator {
         };
       }
     }
-    AppLog.info(
+    _log.info(
       'PAN_DIAG outcome=${outcome.status.name} '
       'engine=${outcome.engineResult?.name ?? 'none'} '
       'trackPans=$trackPans inputPans=$inputPans '

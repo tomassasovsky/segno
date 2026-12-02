@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:developer' as developer;
 import 'dart:io';
 
+import 'package:segno/logging/log_sink.dart';
+
 /// Durable, size-rotated application logfile. On the appliance the directory
 /// is `$HOME/log` → `/data/log` (see `segno-kiosk-launch`). Mirrors every line
 /// to `developer.log` / stderr so `journalctl -u segno.service` still works.
@@ -74,6 +76,9 @@ class AppLog {
     }
     return Directory('${Directory.systemTemp.path}/segno-log');
   }
+
+  /// This log, for a unit that takes its logging through its constructor.
+  static const LogSink sink = LogSink(info: info, warn: warn, error: error);
 
   /// Informational breadcrumb.
   static void info(String message) => _write('I', message);

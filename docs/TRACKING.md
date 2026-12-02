@@ -64,8 +64,11 @@ brainstorm → plan → plan-review → build → in-review (PR: CI + code-revie
 | `stage-in-review`  | PR opened naming `SEG-N`       | PR + `gh pr checks`                |
 | (Done)             | PR merges                      | the agent moves the issue to Done  |
 
-**Rule:** a branch is named `<agent>/<topic>-SEG-N`, and the PR title ends with
-`(SEG-N)`. The PR body says `Closes SEG-N` for the PR that completes the issue,
+**Rule:** a branch is named `<type>/<description>` in Conventional Commits
+form (`fix/console-restart-spinner-notice-band`,
+`chore/pin-ivi-homescreen-v310`). No agent prefix: `cursor/`, `claude/`,
+and `codex/` are wrong. The issue key is not part of the branch name. The
+PR title ends with `(SEG-N)`. The PR body says `Closes SEG-N` for the PR that completes the issue,
 and `Refs SEG-N` for stacked parts that leave work behind. One issue never has
 two open PRs that both close it. Jira does not close issues from a PR, so the
 agent that merges (or sees the merge) moves the issue to Done.
@@ -116,7 +119,10 @@ How the review runs:
   then run it a second time at most. Two rounds is the cap.
 - **Correctness findings block the merge.** A correctness finding is wrong
   behaviour: a bug, a crash, data loss, a broken contract, or something wrong
-  on screen.
+  on screen. A layer-direction violation that this diff adds is one too.
+  The rules and the existing debt are in `AGENTS.md`. Copying a listed skip
+  into code this diff adds blocks the merge. A skip this diff does not
+  touch is a follow-up.
 - **Cleanup findings do not block.** Reuse, simplification, efficiency,
   altitude and style findings go into the PR body under "Follow-ups", or into
   a follow-up Jira issue when they are worth doing. The review mode reports

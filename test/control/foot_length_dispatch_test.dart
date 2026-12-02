@@ -17,12 +17,15 @@ import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_length.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
-import 'package:segno/pedal/console_ctrl_source.dart';
+import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show LengthEdit, RequestAdmission, TrackSnapshot;
+    show NativeStorageIo, RequestAdmission, TrackSnapshot;
+import 'package:segno_engine/segno_engine.dart' as le;
+import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/test_log.dart';
 
 /// Doubles and halves tracks and publishes the length like the callback.
 class _Engine extends FakeAudioEngine {
@@ -44,12 +47,12 @@ class _Engine extends FakeAudioEngine {
 
   /// Recorded tracks writing an overdub pass.
   final overdubbing = <int>{};
-  final edits = <(int, LengthEdit)>[];
-  final _results = <int, EngineResult>{};
+  final edits = <(int, le.LengthEdit)>[];
+  final _results = <int, le.EngineResult>{};
   var _request = 0;
 
   /// The verdict the next edits get, in order; empty accepts.
-  final verdicts = <EngineResult>[];
+  final verdicts = <le.EngineResult>[];
 
   void publish() => nextSnapshot = nextSnapshot.copyWith(
     tracks: [
@@ -57,8 +60,8 @@ class _Engine extends FakeAudioEngine {
         if (recorded.contains(channel))
           TrackSnapshot(
             state: overdubbing.contains(channel)
-                ? TrackState.overdubbing
-                : TrackState.playing,
+                ? le.TrackState.overdubbing
+                : le.TrackState.playing,
             volume: 1,
             muted: false,
             lengthFrames: lengths[channel] ?? 48000,
@@ -77,22 +80,24 @@ class _Engine extends FakeAudioEngine {
   @override
   RequestAdmission editLength({
     required int channel,
-    required LengthEdit edit,
+    required le.LengthEdit edit,
   }) {
     edits.add((channel, edit));
-    final verdict = verdicts.isEmpty ? EngineResult.ok : verdicts.removeAt(0);
-    if (verdict != EngineResult.ok) return (result: verdict, request: 0);
+    final verdict = verdicts.isEmpty
+        ? le.EngineResult.ok
+        : verdicts.removeAt(0);
+    if (verdict != le.EngineResult.ok) return (result: verdict, request: 0);
     final length = lengths[channel] ?? 48000;
-    lengths[channel] = edit == LengthEdit.doubled ? length * 2 : length ~/ 2;
+    lengths[channel] = edit == le.LengthEdit.doubled ? length * 2 : length ~/ 2;
     depths[channel] = (depths[channel] ?? 0) + 1;
     publish();
     final request = ++_request;
-    _results[request] = EngineResult.ok;
-    return (result: EngineResult.ok, request: request);
+    _results[request] = le.EngineResult.ok;
+    return (result: le.EngineResult.ok, request: request);
   }
 
   @override
-  EngineResult? readRequestResult(int request) =>
+  le.EngineResult? readRequestResult(int request) =>
       _results.remove(request) ?? super.readRequestResult(request);
 }
 
@@ -109,7 +114,12 @@ class _Looper extends LooperRepository {
 
 class _Midi extends MidiDeviceRepository {
   new(SettingsRepository settings)
-    : super(captures: null, settings: settings, pollInterval: Duration.zero);
+    : super(
+        captures: null,
+        loadSavedDevice: settings.loadMidiDevice,
+        saveSavedDevice: settings.saveMidiDevice,
+        pollInterval: Duration.zero,
+      );
   final inputs = StreamController<MidiInputMessage>.broadcast();
   MidiInputSession get session => const MidiInputSession('test-midi', 1);
   @override
@@ -157,17 +167,22 @@ class _Rig {
     midi = _Midi(settings);
     controller = ControllerRepository(sources: [ConsoleCtrlSource(pedal)]);
     performance = PerformanceRepository(
+      bootId: () => '',
+      storageIo: NativeStorageIo.new,
       guards: GuardRegistry(),
       engine: engine,
       exportsRoot: () async => Directory.systemTemp.path,
     );
     fade = FadeSettings(
+      log: silentLog,
       repository: looper,
       settings: settings,
       blocked: () => false,
       sessionBlocked: () => false,
     );
     control = ControlCubit(
+      sessions: SessionControls(),
+      log: silentLog,
       looper: looper,
       pedal: pedal,
       settings: settings,
@@ -189,6 +204,7 @@ class _Rig {
       controller: controller,
       midiDevices: midi,
       takeLocked: () => powerOffUp,
+      tunerSettings: TunerSettings(settings: settings),
     );
     link.hello();
   }
@@ -292,7 +308,7 @@ void main() {
       await tap(rig, PedalButton.clear);
       await rig.poll();
       expect(rig.looper.state.tracks[1].lengthFrames, 96000);
-      expect(rig.engine.edits, [(1, LengthEdit.doubled)]);
+      expect(rig.engine.edits, [(1, le.LengthEdit.doubled)]);
       // Clear never reaches the eraser here.
       expect(rig.engine.clearCalls, 0);
       expect(rig.engine.undoCalls, 0);
@@ -300,7 +316,7 @@ void main() {
       expect(rig.engine.undoCalls, 1, reason: 'Undo is the Tracks Undo');
       await tap(rig, PedalButton.recPlay);
       expect(rig.engine.recordCalls, 1, reason: 'Rec/Play records');
-      expect(rig.engine.edits, [(1, LengthEdit.doubled)]);
+      expect(rig.engine.edits, [(1, le.LengthEdit.doubled)]);
       expect(rig.control.state.footLengthFailure, 0);
     } finally {
       await rig.close();
@@ -319,8 +335,8 @@ void main() {
       await _pump();
       await tap(rig, PedalButton.clear);
       expect(rig.engine.edits, [
-        (1, LengthEdit.firstHalf),
-        (1, LengthEdit.lastHalf),
+        (1, le.LengthEdit.firstHalf),
+        (1, le.LengthEdit.lastHalf),
       ]);
       expect(rig.engine.undoCalls, 0);
       expect(rig.engine.clearCalls, 0);
@@ -446,7 +462,7 @@ void main() {
         rig.control.setMode(InteractionMode.divide);
         rig.control.activateFootLengthPedal(PedalButton.undo);
         await _pump(const Duration(milliseconds: 30));
-        expect(rig.engine.edits, [(0, LengthEdit.firstHalf)]);
+        expect(rig.engine.edits, [(0, le.LengthEdit.firstHalf)]);
         rig.control.holdFootLengthPedal(PedalButton.undo);
         expect(rig.engine.undoCalls, 2);
         expect(rig.engine.redoCalls, 1);
@@ -475,7 +491,7 @@ void main() {
       slow.release(PedalButton.undo);
       await _pump(const Duration(milliseconds: 30));
       expect(slow.engine.undoCalls, 0, reason: '900 ms is a tap at 1500');
-      expect(slow.engine.edits, [(0, LengthEdit.firstHalf)]);
+      expect(slow.engine.edits, [(0, le.LengthEdit.firstHalf)]);
     } finally {
       await slow.close();
     }
@@ -516,7 +532,7 @@ void main() {
         ),
       );
       // A refused edit leaves it.
-      rig.engine.verdicts.add(EngineResult.modeMismatch);
+      rig.engine.verdicts.add(le.EngineResult.modeMismatch);
       await tap(rig, PedalButton.clear);
       await _pump();
       expect(rig.control.state.footLengthOutcome.edit, LengthEdit.doubled);
@@ -537,7 +553,7 @@ void main() {
       // Slot 0 of bank B is track 5 (channel 4).
       expect(rig.control.state.cursor, 4);
       await tap(rig, PedalButton.clear);
-      expect(rig.engine.edits, [(4, LengthEdit.doubled)]);
+      expect(rig.engine.edits, [(4, le.LengthEdit.doubled)]);
     } finally {
       await rig.close();
     }
@@ -594,7 +610,7 @@ void main() {
       rig.engine.publish();
       await rig.poll();
       await tap(rig, PedalButton.clear);
-      expect(rig.engine.edits, [(0, LengthEdit.doubled)]);
+      expect(rig.engine.edits, [(0, le.LengthEdit.doubled)]);
       expect(rig.control.state.footLengthFailure, 1);
     } finally {
       await rig.close();
@@ -605,10 +621,10 @@ void main() {
     final rig = await enter();
     try {
       final expected = {
-        EngineResult.modeMismatch: FootLengthRefusal.incompatible,
-        EngineResult.capacity: FootLengthRefusal.capacity,
-        EngineResult.notReady: FootLengthRefusal.busy,
-        EngineResult.invalid: FootLengthRefusal.failed,
+        le.EngineResult.modeMismatch: FootLengthRefusal.incompatible,
+        le.EngineResult.capacity: FootLengthRefusal.capacity,
+        le.EngineResult.notReady: FootLengthRefusal.busy,
+        le.EngineResult.invalid: FootLengthRefusal.failed,
       };
       var failures = 0;
       for (final MapEntry(key: verdict, value: refusal) in expected.entries) {
@@ -630,7 +646,7 @@ void main() {
     try {
       // Each edit is fired from the pedal role and the flow changes before
       // its verdict lands.
-      rig.engine.verdicts.add(EngineResult.modeMismatch);
+      rig.engine.verdicts.add(le.EngineResult.modeMismatch);
       rig.control
         ..activateFootLengthPedal(PedalButton.clear)
         ..setMode(InteractionMode.record);
@@ -640,7 +656,7 @@ void main() {
       // Even when the player is back by the time it lands.
       rig.control.setMode(InteractionMode.multiply);
       await _pump();
-      rig.engine.verdicts.add(EngineResult.modeMismatch);
+      rig.engine.verdicts.add(le.EngineResult.modeMismatch);
       rig.control
         ..activateFootLengthPedal(PedalButton.clear)
         ..setMode(InteractionMode.record)
@@ -649,13 +665,13 @@ void main() {
       expect(rig.engine.edits, hasLength(2));
       expect(rig.control.state.footLengthFailure, 0);
       // A Session load that began meanwhile retires the report too.
-      rig.engine.verdicts.add(EngineResult.modeMismatch);
+      rig.engine.verdicts.add(le.EngineResult.modeMismatch);
       rig.control.activateFootLengthPedal(PedalButton.clear);
       rig.looper.revision = rig.looper.sessionRevision + 1;
       await _pump(const Duration(milliseconds: 30));
       expect(rig.engine.edits, hasLength(3));
       expect(rig.control.state.footLengthFailure, 0);
-      rig.engine.verdicts.add(EngineResult.modeMismatch);
+      rig.engine.verdicts.add(le.EngineResult.modeMismatch);
       rig.control.activateFootLengthPedal(PedalButton.clear);
       await _pump(const Duration(milliseconds: 30));
       expect(rig.control.state.footLengthFailure, 1);
@@ -702,7 +718,7 @@ void main() {
       rig.control.trackPressed(1);
       await _pump(const Duration(milliseconds: 30));
       expect(rig.control.state.mode, InteractionMode.multiply);
-      expect(rig.engine.edits, [(0, LengthEdit.doubled)]);
+      expect(rig.engine.edits, [(0, le.LengthEdit.doubled)]);
       rig.link.press(PedalButton.mode, down: true);
       await _pump();
       rig.link.press(PedalButton.mode, down: false);
@@ -827,8 +843,8 @@ void main() {
         await stomp(PedalButton.clear);
         await stomp(PedalButton.undo);
         expect(rig.engine.edits, [
-          (1, LengthEdit.doubled),
-          (4, LengthEdit.firstHalf),
+          (1, le.LengthEdit.doubled),
+          (4, le.LengthEdit.firstHalf),
         ]);
         expect(rig.control.state.footLengthFailure, 0);
         // Track 3 is empty: the assigned stomp says so.
@@ -836,7 +852,7 @@ void main() {
         expect(rig.engine.edits, hasLength(2));
         expect(rig.control.state.footLengthFailure, 1);
         expect(rig.control.state.footLengthRefusal, FootLengthRefusal.empty);
-        rig.engine.verdicts.add(EngineResult.capacity);
+        rig.engine.verdicts.add(le.EngineResult.capacity);
         await stomp(PedalButton.clear);
         expect(rig.control.state.footLengthFailure, 2);
         expect(rig.control.state.footLengthRefusal, FootLengthRefusal.capacity);
@@ -867,7 +883,7 @@ void main() {
           );
           await _pump(const Duration(milliseconds: 30));
         }
-        expect(rig.engine.edits, [(4, LengthEdit.firstHalf)]);
+        expect(rig.engine.edits, [(4, le.LengthEdit.firstHalf)]);
       } finally {
         await rig.close();
       }
@@ -899,7 +915,7 @@ void main() {
         rig.control.endMidiEdit(owner);
         rig.midi.push(21, 127);
         await _pump(const Duration(milliseconds: 30));
-        expect(rig.engine.edits, [(1, LengthEdit.doubled)]);
+        expect(rig.engine.edits, [(1, le.LengthEdit.doubled)]);
       } finally {
         await rig.close();
       }

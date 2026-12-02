@@ -56,6 +56,7 @@ void main() {
       engine: engine,
       guards: GuardRegistry(),
       sessionsRoot: () async => root.path,
+      syncDirectory: (_) {},
     );
     pumpDriver = Timer.periodic(
       const Duration(milliseconds: 1),

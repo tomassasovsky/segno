@@ -38,6 +38,19 @@ class FxChainPersistence {
   bool get sessionTransitionActive =>
       _sessionLoadRequested || _sessionBootBarrier != null;
 
+  final _sessionTransitions = StreamController<bool>.broadcast(sync: true);
+  bool _announcedTransition = false;
+
+  /// [sessionTransitionActive] each time it changes, while it changes.
+  Stream<bool> get sessionTransitions => _sessionTransitions.stream;
+
+  void _announceTransition() {
+    final active = sessionTransitionActive;
+    if (active == _announcedTransition || _sessionTransitions.isClosed) return;
+    _announcedTransition = active;
+    _sessionTransitions.add(active);
+  }
+
   /// Closes control admission synchronously, before a load's first await.
   void reserveSessionLoad() {
     if (_sessionLoadRequested ||
@@ -47,6 +60,7 @@ class FxChainPersistence {
     }
     _sessionLoadRequested = true;
     _sessionBootOutcome = Completer<void>();
+    _announceTransition();
   }
 
   /// Drains outgoing edits, then reserves the one FX/monitor storage boundary.
@@ -61,6 +75,7 @@ class FxChainPersistence {
       throw StateError('session boot settings still need recovery');
     }
     _sessionBootBarrier = Completer<void>();
+    _announceTransition();
   }
 
   /// Releases a reservation when the new rig was never accepted.
@@ -69,6 +84,7 @@ class FxChainPersistence {
     _sessionLoadRequested = false;
     _completeSessionBootOutcome();
     _releaseSessionBootBarrier();
+    _announceTransition();
   }
 
   /// Reports a post-apply failure to flush waiters without releasing writes.
@@ -115,6 +131,7 @@ class FxChainPersistence {
     _sessionLoadRequested = false;
     _completeSessionBootOutcome();
     _releaseSessionBootBarrier();
+    _announceTransition();
   }
 
   void _completeSessionBootOutcome() {
@@ -500,6 +517,8 @@ class FxChainPersistence {
     _sessionLoadRequested = false;
     _completeSessionBootOutcome();
     _releaseSessionBootBarrier();
+    _announceTransition();
+    unawaited(_sessionTransitions.close());
     _cancelScheduled();
     // Started controller saves keep their receipt/storage obligation. Failed
     // retries and ordinary queued edits still require the caller's flush.

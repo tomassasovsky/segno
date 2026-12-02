@@ -6,6 +6,7 @@ import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/control/binding/external_controls.dart';
 import 'package:segno/control/binding/external_expression.dart';
 import 'package:segno/control/binding/external_pedal.dart';
+import 'package:segno/control/binding/fx_assignment_names.dart';
 import 'package:segno/control/binding/fx_assignments.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';

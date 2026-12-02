@@ -6,7 +6,9 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:looper_repository/src/engine_contract.dart';
 import 'package:segno_engine/segno_engine.dart' show PumpedNativeEngine;
+import 'package:segno_engine/segno_engine.dart' as le;
 
 /// One actual-native Peel journey through the repository (#1164 Part 1):
 /// the fixture of fade_native_test plus one overdub pass, so the track holds
@@ -42,14 +44,14 @@ void main() {
     engine.pump(frames: 0);
     expect(
       engine.importTrack(0, Float32List.fromList(List.filled(128, .5))),
-      EngineResult.ok,
+      le.EngineResult.ok,
     );
-    expect(engine.commitSession(128, loopBeats: 0), EngineResult.ok);
-    expect(engine.play(), EngineResult.ok);
+    expect(engine.commitSession(128, loopBeats: 0), le.EngineResult.ok);
+    expect(engine.play(), le.EngineResult.ok);
     engine.pump(frames: 0);
-    expect(engine.record(), EngineResult.ok); // punch in
+    expect(engine.record(), le.EngineResult.ok); // punch in
     engine.pump(frames: 128, input: .25); // one complete pass
-    expect(engine.record(), EngineResult.ok); // punch out
+    expect(engine.record(), le.EngineResult.ok); // punch out
     engine.pump(frames: 0);
     settleLayer();
   });
@@ -116,14 +118,12 @@ void main() {
       final saved = engine.snapshot().tracks[0];
       expect(saved.undoDepth, 1);
       expect(saved.redoDepth, 1);
-      final history = engine.exportHistory(0);
-      expect(
-        history,
-        const TrackHistory([
-          HistoryEntry(HistoryKind.layer),
-          HistoryEntry(HistoryKind.peel),
-        ], undoCount: 1),
-      );
+      final exported = engine.exportHistory(0);
+      const history = TrackHistory([
+        HistoryEntry(HistoryKind.layer),
+        HistoryEntry(HistoryKind.peel),
+      ], undoCount: 1);
+      expect(exported, history.toEngine);
       final images = history.imageCount;
       expect(images, 2);
       final layers = [
@@ -170,11 +170,11 @@ void main() {
         callback.cancel();
       }
       var recalled = engine.snapshot().tracks[0];
-      expect(recalled.state, TrackState.stopped);
+      expect(recalled.state, le.TrackState.stopped);
       expect(recalled.undoDepth, 1);
       expect(recalled.redoDepth, 1);
       expect(recalled.peelDepth, 1);
-      expect(engine.exportHistory(0), history);
+      expect(engine.exportHistory(0), exported);
       expect(engine.exportTrack(0).first, layered.first);
       expect(engine.exportTrack(0), layered);
 
@@ -185,7 +185,7 @@ void main() {
       recalled = engine.snapshot().tracks[0];
       expect(recalled.peelDepth, 0);
       expect(recalled.redoDepth, 0);
-      expect(recalled.state, TrackState.stopped);
+      expect(recalled.state, le.TrackState.stopped);
       expect(repository.peel(), EngineResult.invalid);
 
       // Undo restores the peeled layer.
@@ -200,10 +200,10 @@ void main() {
 
   test('peel is refused while the track overdubs and while a Session is '
       'being applied', () async {
-    expect(engine.record(), EngineResult.ok); // punch in again
+    expect(engine.record(), le.EngineResult.ok); // punch in again
     engine.pump(frames: 4, input: .25);
     expect(repository.peel(), EngineResult.notReady);
-    expect(engine.record(), EngineResult.ok); // punch out
+    expect(engine.record(), le.EngineResult.ok); // punch out
     engine.pump(frames: 0);
     settleLayer();
     expect(engine.snapshot().tracks[0].peelDepth, 2);

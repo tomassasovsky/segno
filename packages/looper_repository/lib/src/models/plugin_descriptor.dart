@@ -60,6 +60,41 @@ class PluginDescriptor extends Equatable {
   List<Object?> get props => [id, name, vendor, path, format, version];
 }
 
+/// How far a plugin scan has got. Domain mirror of the engine's
+/// `PluginScanProgress`.
+class PluginScanProgress extends Equatable {
+  /// Creates a [PluginScanProgress].
+  const new({
+    required this.done,
+    required this.found,
+    required this.scanned,
+    required this.total,
+  });
+
+  /// A finished scan that found nothing.
+  static const PluginScanProgress empty = PluginScanProgress(
+    done: true,
+    found: 0,
+    scanned: 0,
+    total: 0,
+  );
+
+  /// Whether the scan thread has finished (or was cancelled).
+  final bool done;
+
+  /// The number of descriptors currently retrievable (includes failed entries).
+  final int found;
+
+  /// Candidate files processed so far.
+  final int scanned;
+
+  /// Candidate files discovered.
+  final int total;
+
+  @override
+  List<Object?> get props => [done, found, scanned, total];
+}
+
 /// One hosted-plugin parameter's metadata, unified across VST3 and CLAP into
 /// plain-valued fields. Domain mirror of the engine's `PluginParamInfo`.
 class PluginParamInfo extends Equatable {

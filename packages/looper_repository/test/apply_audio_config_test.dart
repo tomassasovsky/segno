@@ -2,9 +2,10 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:segno_engine/segno_engine.dart' show EngineSnapshot;
 import 'package:segno_engine/segno_engine.dart'
-    show EngineSnapshot, ReopenOutcome;
-import 'package:segno_engine/segno_engine.dart' as le show AudioDevice;
+    as le
+    show AudioDevice, EngineResult, ReopenOutcome;
 
 import 'helpers/fake_audio_engine.dart';
 
@@ -83,8 +84,8 @@ void main() {
     test('a reopen that cleared the loops is returned, not hidden', () {
       final repo = running();
       engine.reopenResult = (
-        result: EngineResult.ok,
-        outcome: ReopenOutcome.clearedRate,
+        result: le.EngineResult.ok,
+        outcome: le.ReopenOutcome.clearedRate,
         droppedTracks: 0,
         openedRate: 0,
       );
@@ -98,8 +99,8 @@ void main() {
     test('a partial retention is returned with its dropped tracks', () {
       final repo = running();
       engine.reopenResult = (
-        result: EngineResult.ok,
-        outcome: ReopenOutcome.retainedPartial,
+        result: le.EngineResult.ok,
+        outcome: le.ReopenOutcome.retainedPartial,
         droppedTracks: 1 << 2,
         openedRate: 0,
       );
@@ -113,8 +114,8 @@ void main() {
       final repo = running();
       var reopens = 0;
       engine.reopenResult = (
-        result: EngineResult.device,
-        outcome: ReopenOutcome.retained,
+        result: le.EngineResult.device,
+        outcome: le.ReopenOutcome.retained,
         droppedTracks: 0,
         openedRate: 0,
       );
@@ -123,8 +124,8 @@ void main() {
         if (count('reopen') > reopens) {
           reopens = count('reopen');
           engine.reopenResult = (
-            result: EngineResult.ok,
-            outcome: ReopenOutcome.retained,
+            result: le.EngineResult.ok,
+            outcome: le.ReopenOutcome.retained,
             droppedTracks: 0,
             openedRate: 0,
           );
@@ -148,8 +149,8 @@ void main() {
       // The new interface negotiated another rate (every loop cleared), then
       // would not start; the previous one reopens with nothing left to keep.
       engine.reopenResult = (
-        result: EngineResult.device,
-        outcome: ReopenOutcome.clearedRate,
+        result: le.EngineResult.device,
+        outcome: le.ReopenOutcome.clearedRate,
         droppedTracks: 0,
         openedRate: 0,
       );
@@ -158,8 +159,8 @@ void main() {
         if (count('reopen') > reopens) {
           reopens = count('reopen');
           engine.reopenResult = (
-            result: EngineResult.ok,
-            outcome: ReopenOutcome.retained,
+            result: le.EngineResult.ok,
+            outcome: le.ReopenOutcome.retained,
             droppedTracks: 0,
             openedRate: 0,
           );
@@ -179,7 +180,7 @@ void main() {
 
     test('a replay that rolls back fails without reopening anything else', () {
       final repo = running();
-      engine.mixResult = EngineResult.invalid;
+      engine.mixResult = le.EngineResult.invalid;
 
       final outcome = repo.applyAudioConfig(next);
 
@@ -188,7 +189,7 @@ void main() {
       expect(count('reopen'), 1);
       expect(repo.sessionTransport.deviceRunning, isFalse);
       // Told once, here, not again at the next start.
-      engine.mixResult = EngineResult.ok;
+      engine.mixResult = le.EngineResult.ok;
       expect(repo.startEngine(previous), EngineResult.ok);
       expect(repo.state.status.reopen, isNull);
     });
@@ -208,7 +209,7 @@ void main() {
     test('a cold engine that will not open fails', () {
       final repo = LooperRepository(engine: engine, ticker: ticker.stream);
       addTearDown(repo.dispose);
-      engine.startResult = EngineResult.device;
+      engine.startResult = le.EngineResult.device;
 
       final outcome = repo.applyAudioConfig(next);
 
@@ -240,8 +241,8 @@ void main() {
       engine
         ..devices = const [pinnedDevice]
         ..reopenResult = (
-          result: EngineResult.device,
-          outcome: ReopenOutcome.clearedRate,
+          result: le.EngineResult.device,
+          outcome: le.ReopenOutcome.clearedRate,
           droppedTracks: 0,
           openedRate: 0,
         );
@@ -250,8 +251,8 @@ void main() {
       engine
         ..devices = const [pinnedDevice, otherDevice]
         ..reopenResult = (
-          result: EngineResult.ok,
-          outcome: ReopenOutcome.retained,
+          result: le.EngineResult.ok,
+          outcome: le.ReopenOutcome.retained,
           droppedTracks: 0,
           openedRate: 0,
         );
@@ -276,8 +277,8 @@ void main() {
       engine
         ..calls.clear()
         ..reopenResult = (
-          result: EngineResult.device,
-          outcome: ReopenOutcome.retained,
+          result: le.EngineResult.device,
+          outcome: le.ReopenOutcome.retained,
           droppedTracks: 0,
           openedRate: 0,
         );
@@ -299,8 +300,8 @@ void main() {
       engine
         ..devices = const [pinnedDevice]
         ..reopenResult = (
-          result: EngineResult.ok,
-          outcome: ReopenOutcome.retained,
+          result: le.EngineResult.ok,
+          outcome: le.ReopenOutcome.retained,
           droppedTracks: 0,
           openedRate: 0,
         );
@@ -332,8 +333,8 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       // The player opens setup and applies; nothing opens.
       engine.reopenResult = (
-        result: EngineResult.device,
-        outcome: ReopenOutcome.retained,
+        result: le.EngineResult.device,
+        outcome: le.ReopenOutcome.retained,
         droppedTracks: 0,
         openedRate: 0,
       );
@@ -344,8 +345,8 @@ void main() {
       engine
         ..devices = const [pinnedDevice]
         ..reopenResult = (
-          result: EngineResult.ok,
-          outcome: ReopenOutcome.retained,
+          result: le.EngineResult.ok,
+          outcome: le.ReopenOutcome.retained,
           droppedTracks: 0,
           openedRate: 0,
         )
@@ -377,8 +378,8 @@ void main() {
         addTearDown(repo.dispose);
         expect(repo.startEngine(previous), EngineResult.ok);
         engine.reopenResult = (
-          result: EngineResult.device,
-          outcome: ReopenOutcome.clearedRate,
+          result: le.EngineResult.device,
+          outcome: le.ReopenOutcome.clearedRate,
           droppedTracks: 0,
           openedRate: 0,
         );
@@ -387,8 +388,8 @@ void main() {
         engine
           ..devices = const [pinnedDevice]
           ..reopenResult = (
-            result: EngineResult.ok,
-            outcome: ReopenOutcome.retained,
+            result: le.EngineResult.ok,
+            outcome: le.ReopenOutcome.retained,
             droppedTracks: 0,
             openedRate: 0,
           );
@@ -404,8 +405,8 @@ void main() {
       // The new config is refused; the previous one opens but its replay
       // rolls back.
       engine.reopenResult = (
-        result: EngineResult.device,
-        outcome: ReopenOutcome.retained,
+        result: le.EngineResult.device,
+        outcome: le.ReopenOutcome.retained,
         droppedTracks: 0,
         openedRate: 0,
       );
@@ -415,12 +416,12 @@ void main() {
           reopens = count('reopen');
           engine
             ..reopenResult = (
-              result: EngineResult.ok,
-              outcome: ReopenOutcome.retained,
+              result: le.EngineResult.ok,
+              outcome: le.ReopenOutcome.retained,
               droppedTracks: 0,
               openedRate: 0,
             )
-            ..mixResult = EngineResult.invalid;
+            ..mixResult = le.EngineResult.invalid;
         }
       };
 
@@ -436,8 +437,8 @@ void main() {
       addTearDown(repo.dispose);
       expect(repo.startEngine(unpinned), EngineResult.ok);
       engine.reopenResult = (
-        result: EngineResult.device,
-        outcome: ReopenOutcome.retained,
+        result: le.EngineResult.device,
+        outcome: le.ReopenOutcome.retained,
         droppedTracks: 0,
         openedRate: 0,
       );

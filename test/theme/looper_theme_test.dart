@@ -1,5 +1,4 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:looper_repository/looper_repository.dart' show TrackState;
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/theme/theme.dart';
@@ -41,6 +40,12 @@ void main() {
         LooperMeterState.muted: Color(0xFFFFFFFF),
       },
       muteMeterColors: {LooperMeterState.playing: Color(0xFF0000FF)},
+      stageMeterGradients: {
+        LooperMeterState.playing: (
+          top: Color(0xFF42E700),
+          bottom: Color(0xFF217500),
+        ),
+      },
       toolbarIconColor: Color(0xFFB0B3BC),
     );
 
@@ -91,12 +96,39 @@ void main() {
       expect(theme.waveformColor(LooperMeterState.muted), Colors.transparent);
     });
 
+    test('stageMeterGradient picks the gradient for the meter state', () {
+      expect(theme.stageMeterGradient(LooperMeterState.playing), (
+        top: const Color(0xFF42E700),
+        bottom: const Color(0xFF217500),
+      ));
+      // A state the table omits resolves to transparent, like the meter
+      // tables.
+      expect(theme.stageMeterGradient(LooperMeterState.muted), (
+        top: Colors.transparent,
+        bottom: Colors.transparent,
+      ));
+    });
+
+    test('lerp carries stageMeterGradients toward the other theme', () {
+      const white = Color(0xFFFFFFFF);
+      final other = theme.copyWith(
+        stageMeterGradients: const {
+          LooperMeterState.playing: (top: white, bottom: white),
+        },
+      );
+      expect(
+        theme.lerp(other, 1).stageMeterGradient(LooperMeterState.playing),
+        (top: white, bottom: white),
+      );
+    });
+
     test('copyWith overrides only the given fields', () {
       final updated = theme.copyWith(recordColor: const Color(0xFFABCDEF));
       expect(updated.recordColor, const Color(0xFFABCDEF));
       expect(updated.waveformColors, theme.waveformColors);
       expect(updated.recordMeterColors, theme.recordMeterColors);
       expect(updated.muteMeterColors, theme.muteMeterColors);
+      expect(updated.stageMeterGradients, theme.stageMeterGradients);
     });
 
     test('lerp interpolates toward the other theme', () {
@@ -136,42 +168,6 @@ void main() {
 
     test('lerp with a non-LooperTheme returns this', () {
       expect(theme.lerp(null, 0.5), same(theme));
-    });
-  });
-
-  group('LooperMeterState.of', () {
-    test('muted wins over the underlying track state', () {
-      expect(
-        LooperMeterState.of(TrackState.playing, muted: true),
-        LooperMeterState.muted,
-      );
-      expect(
-        LooperMeterState.of(TrackState.recording, muted: true),
-        LooperMeterState.muted,
-      );
-    });
-
-    test('maps each track state when not muted', () {
-      expect(
-        LooperMeterState.of(TrackState.empty, muted: false),
-        LooperMeterState.empty,
-      );
-      expect(
-        LooperMeterState.of(TrackState.recording, muted: false),
-        LooperMeterState.recording,
-      );
-      expect(
-        LooperMeterState.of(TrackState.overdubbing, muted: false),
-        LooperMeterState.overdubbing,
-      );
-      expect(
-        LooperMeterState.of(TrackState.playing, muted: false),
-        LooperMeterState.playing,
-      );
-      expect(
-        LooperMeterState.of(TrackState.stopped, muted: false),
-        LooperMeterState.stopped,
-      );
     });
   });
 

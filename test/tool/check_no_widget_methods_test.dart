@@ -18,6 +18,7 @@ final String _sdkPath = p.normalize(
 );
 
 const _imports = '''
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -280,7 +281,7 @@ void main() {
     test('reports the path, line and type', () {
       const path = 'test/tool/_fixture_report.dart';
       expect(_foundIn('report').map((method) => '$method'), [
-        '$path:5: rows returns List<Widget>',
+        '$path:6: rows returns List<Widget>',
       ]);
     });
 

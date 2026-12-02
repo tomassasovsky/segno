@@ -4,14 +4,33 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:audio_values/audio_values.dart';
 import 'package:meta/meta.dart';
 import 'package:operation_guards/operation_guards.dart';
-import 'package:segno_engine/segno_engine.dart';
-import 'package:session_repository/src/directory_sync.dart';
+import 'package:segno_engine/segno_engine.dart'
+    hide
+        AuditionStart,
+        AuditionState,
+        BackingEnd,
+        ClickMode,
+        EngineResult,
+        GridDivision,
+        HistoryEntry,
+        HistoryKind,
+        LooperMode,
+        PitchMode,
+        RecordTiming,
+        TempoSource,
+        TrackHistory,
+        TrackState;
+import 'package:segno_engine/segno_engine.dart' as engine show TrackState;
+import 'package:session_repository/src/engine_contract.dart';
+import 'package:session_repository/src/models/audition_state.dart';
 import 'package:session_repository/src/models/session.dart';
 import 'package:session_repository/src/models/session_mixdown.dart';
 import 'package:session_repository/src/models/session_preview.dart';
 import 'package:session_repository/src/models/session_summary.dart';
+import 'package:session_repository/src/session_controls.dart';
 import 'package:session_repository/src/session_exception.dart';
 import 'package:session_repository/src/session_id.dart';
 import 'package:session_repository/src/session_migration.dart';
@@ -354,17 +373,28 @@ class SessionRepository {
   /// [_clearPollInterval]/[_clearPollAttempts] bound how long a save/export waits
   /// for queued commands and in-flight overdub layers to settle before
   /// capturing. Tests can shrink
-  /// these.
+  /// these. [syncDirectory] flushes the parent directory after a swap, and
+  /// each repository keeps the function it was given.
   new({
     required this._engine,
     required this._guards,
+    required void Function(String path) syncDirectory,
     this._sessionsRoot,
     this._now = DateTime.now,
     this._clearPollInterval = const Duration(milliseconds: 8),
     this._clearPollAttempts = 64,
-  });
+  }) : _directorySync = syncDirectory;
 
   final AudioEngine _engine;
+
+  /// What the console's controls and its sessions share: the pedal bindings
+  /// in force, a loaded session's own, and the session commands.
+  final SessionControls controls = SessionControls();
+
+  /// Directory durability for this repository. Saves and recovery run through
+  /// static methods, so each call carries this function. A later repository
+  /// does not replace it.
+  final void Function(String path) _directorySync;
   final Future<String> Function()? _sessionsRoot;
   final DateTime Function() _now;
   final Duration _clearPollInterval;
@@ -398,7 +428,11 @@ class SessionRepository {
       throw StateError('SessionRepository has no sessionsRoot configured');
     }
     final root = await resolver();
-    _recoverInterruptedSwaps(Directory(root), inFlight: _staging);
+    _recoverInterruptedSwaps(
+      Directory(root),
+      inFlight: _staging,
+      sync: _directorySync,
+    );
     return root;
   }
 
@@ -785,7 +819,7 @@ class SessionRepository {
   /// Starts the Library's preview of the saved session [id] (plan D10): its
   /// `mixdown.wav` through the engine's audition voice on every enabled output,
   /// decoded off the UI isolate by the engine's one decoder, at most
-  /// [kAuditionMaxSeconds] of it ([AuditionStart.truncated] says when the
+  /// two minutes of it ([AuditionStart.truncated] says when the
   /// file is longer). A session with no mixdown is refused with
   /// [EngineResult.invalid] and nothing reaches the engine. Never loads the
   /// session. [stillWanted] is handed to the engine: a start the caller
@@ -804,16 +838,19 @@ class SessionRepository {
     if (!File(mixdown).existsSync()) {
       return const AuditionStart(result: EngineResult.invalid);
     }
-    return await _engine.auditionStartFile(mixdown, stillWanted: stillWanted);
+    return (await _engine.auditionStartFile(
+      mixdown,
+      stillWanted: stillWanted,
+    )).toRepo;
   }
 
   /// Silences the Library's preview at the next block.
-  EngineResult stopAudition() => _engine.auditionStop();
+  EngineResult stopAudition() => _engine.auditionStop().toRepo;
 
   /// The preview as the engine last reported it; a length of 0 means none
   /// plays (it ended, was stopped, or a device reopen or a performance arm
   /// ended it).
-  AuditionState auditionState() => _engine.auditionState();
+  AuditionState auditionState() => _engine.auditionState().toRepo;
 
   /// [buckets] absolute peaks over [track]'s lane-0 live layer in the saved
   /// session [id], streamed off the UI isolate through the app's one decoder,
@@ -1333,6 +1370,27 @@ class SessionRepository {
     }
   }
 
+  /// A new, empty directory to [exportMixdown] or [exportStems] into before
+  /// the files are copied to a drive. The caller deletes it with
+  /// [deleteExportScratch] however the export ends.
+  String createExportScratch() =>
+      Directory.systemTemp.createTempSync('segno_export').path;
+
+  /// The names of the files directly in [directory], sorted: the stems
+  /// [exportStems] wrote into an export scratch directory.
+  List<String> exportedFiles(String directory) => [
+    for (final entity in Directory(directory).listSync())
+      if (entity is File)
+        entity.path.split('/').where((s) => s.isNotEmpty).last,
+  ]..sort();
+
+  /// Deletes an export scratch [directory] and everything in it; nothing when
+  /// it is gone already.
+  void deleteExportScratch(String directory) {
+    final scratch = Directory(directory);
+    if (scratch.existsSync()) scratch.deleteSync(recursive: true);
+  }
+
   /// Copies the saved bundle [id]'s `mixdown.wav` to [destinationPath]
   /// (creating its parent). Reads the saved bundle, never the live engine.
   /// Throws [StateError] when the bundle or its mixdown is missing (an empty
@@ -1490,7 +1548,9 @@ class SessionRepository {
       rethrow;
     }
     try {
-      if (rewrite) _swapIn(staging: dest, target: target);
+      if (rewrite) {
+        _swapIn(staging: dest, target: target, sync: _directorySync);
+      }
     } on Object {
       // The previous save is back in place; the stage is not needed.
       if (dest.existsSync()) dest.deleteSync(recursive: true);
@@ -1528,9 +1588,9 @@ class SessionRepository {
   @visibleForTesting
   static void Function(String path)? debugOnDirectorySync;
 
-  static void _syncDirectory(String path) {
+  static void _syncDirectory(String path, void Function(String path) sync) {
     debugOnDirectorySync?.call(path);
-    syncDirectory(path);
+    sync(path);
   }
 
   /// Writes the layers, the manifest and the mixdown of [captured] into the
@@ -1664,7 +1724,11 @@ class SessionRepository {
   /// cut between the two leaves `<id>.old` and no `<id>`, which
   /// [_recoverInterruptedSwaps] puts back on the next catalog read: the
   /// previous save, whole.
-  static void _swapIn({required Directory staging, required Directory target}) {
+  static void _swapIn({
+    required Directory staging,
+    required Directory target,
+    required void Function(String path) sync,
+  }) {
     debugOnSaveWrite?.call(target.path);
     final retired = Directory('${target.path}$_retiredSuffix');
     if (retired.existsSync()) retired.deleteSync(recursive: true);
@@ -1675,12 +1739,12 @@ class SessionRepository {
       staging.renameSync(target.path);
     } on Object {
       retired.renameSync(target.path);
-      _syncDirectory(target.parent.path);
+      _syncDirectory(target.parent.path, sync);
       rethrow;
     }
     // The swap is durable before the save reports success, and before
     // the previous save is retired.
-    _syncDirectory(target.parent.path);
+    _syncDirectory(target.parent.path, sync);
     _retire(retired, live: target);
   }
 
@@ -1829,6 +1893,7 @@ class SessionRepository {
   static void _recoverInterruptedSwaps(
     Directory dir, {
     required Set<String> inFlight,
+    required void Function(String path) sync,
     bool folders = true,
   }) {
     if (!dir.existsSync()) return;
@@ -1842,7 +1907,7 @@ class SessionRepository {
             _retire(entity, live: Directory(live));
           } else {
             entity.renameSync(live);
-            _syncDirectory(dir.path);
+            _syncDirectory(dir.path, sync);
           }
         } else if (path.endsWith(_stagingSuffix)) {
           if (!inFlight.contains(path)) entity.deleteSync(recursive: true);
@@ -1850,6 +1915,7 @@ class SessionRepository {
           _recoverInterruptedSwaps(
             Directory(path),
             inFlight: inFlight,
+            sync: sync,
             folders: false,
           );
         }
@@ -1879,17 +1945,17 @@ class SessionRepository {
     final tracks = <SessionTrack>[];
     for (var i = 0; i < snapshot.tracks.length; i++) {
       final track = snapshot.tracks[i];
-      if (track.state == TrackState.empty) continue;
+      if (track.state == engine.TrackState.empty) continue;
       // A take in progress is content the next save may hold, so a
       // capturing track reads as changed. Playing and stopped are transport,
       // which a save does not write: a rig that was only played is
       // unchanged.
       final capturing =
-          track.state == TrackState.recording ||
-          track.state == TrackState.overdubbing;
+          track.state == engine.TrackState.recording ||
+          track.state == engine.TrackState.overdubbing;
       final content =
           'rev${_engine.trackAudioRev(i)}${capturing ? ':capturing' : ''}';
-      final history = _engine.exportHistory(i);
+      final history = _engine.exportHistory(i).toRepo;
       tracks.add(
         SessionTrack(
           channel: i,
@@ -2271,8 +2337,8 @@ class SessionRepository {
       final track = snapshot.tracks[i];
       // Only export settled tracks: a recording/overdubbing track's buffer is
       // being written by the audio thread, so exporting it would race.
-      if (track.state != TrackState.playing &&
-          track.state != TrackState.stopped) {
+      if (track.state != engine.TrackState.playing &&
+          track.state != engine.TrackState.stopped) {
         continue;
       }
       if (track.lengthFrames <= 0) continue;
@@ -2280,7 +2346,7 @@ class SessionRepository {
       _checkLength('track $i length', track.lengthFrames, cap);
       // The kinds name the images (#1164): a redo-side Peel marker holds
       // none, so the image count is not simply undo + 1 + redo.
-      final history = _engine.exportHistory(i);
+      final history = _engine.exportHistory(i).toRepo;
       final undoCount = history.undoCount;
       final total = history.imageCount;
       final lanes = <SessionLane>[];
@@ -2457,7 +2523,7 @@ class SessionRepository {
       // Stopped saves retain the app's intended settings instead.
       tempoBpm: snapshot.isRunning ? snapshot.tempoBpm : settings.tempoBpm,
       tempoSource: snapshot.isRunning
-          ? snapshot.tempoSource
+          ? snapshot.tempoSource.toRepo
           : settings.tempoSource,
       tsNum: snapshot.isRunning ? snapshot.tsNum : settings.tsNum,
       tsDen: snapshot.isRunning ? snapshot.tsDen : settings.tsDen,
@@ -2505,7 +2571,7 @@ class SessionRepository {
       autoRecord: settings.autoRecord,
       defaultMultiple: settings.defaultMultiple,
       looperMode: snapshot.isRunning
-          ? snapshot.looperMode
+          ? snapshot.looperMode.toRepo
           : settings.looperMode,
       primaryTrack: snapshot.isRunning
           ? snapshot.primaryTrack

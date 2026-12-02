@@ -1,5 +1,4 @@
-import 'package:flutter/widgets.dart';
-import 'package:segno/l10n/l10n.dart';
+import 'package:meta/meta.dart';
 
 /// How much a notice matters (#1562).
 ///
@@ -10,32 +9,55 @@ import 'package:segno/l10n/l10n.dart';
 ///   a must-act message is critical; a message that goes by itself never is.
 enum NoticeTone { neutral, success, warning, critical }
 
+/// The icon a notice or its action names, which the notice views draw.
+enum NoticeIcon {
+  bluetoothOff,
+  download,
+  hourglass,
+  info,
+  layers,
+  plugZap,
+  undo,
+}
+
 /// A notice's words, resolved where it is drawn so it follows the locale.
-typedef NoticeText = String Function(AppLocalizations l10n);
+///
+/// [L] is the app's localizations, which the notice views pass in. The model
+/// and the notice centre never read the words, so they do not name the
+/// localizations type: `notice_types.dart` binds it for the app.
+typedef NoticeTextOf<L> = String Function(L l10n);
 
 /// A notice's one action: the fix for a must-act message, or a shortcut
 /// (Undo) on one that goes by itself. Never the only way to do it.
 @immutable
-class NoticeAction {
-  /// Creates a [NoticeAction].
-  const new({
-    required this.label,
-    required this.onPressed,
-    this.icon,
-    this.key,
-  });
+class NoticeActionOf<L> {
+  /// Creates a [NoticeActionOf].
+  const new({required this.label, required this.onPressed, this.icon, this.id});
 
   /// The button's label.
-  final NoticeText label;
+  final NoticeTextOf<L> label;
 
   /// What the button does.
-  final VoidCallback onPressed;
+  final void Function() onPressed;
 
   /// An icon before the label.
-  final IconData? icon;
+  final NoticeIcon? icon;
 
-  /// The button's key, for tests and the encoder.
-  final Key? key;
+  /// The button's widget key, for tests and the encoder.
+  final String? id;
+}
+
+/// One label and resulting value in a brief notice's detail card.
+@immutable
+class NoticeDetailRowOf<L> {
+  /// Creates a [NoticeDetailRowOf].
+  const new({required this.label, required this.value});
+
+  /// The changed target.
+  final NoticeTextOf<L> label;
+
+  /// The result for that target.
+  final NoticeTextOf<L> value;
 }
 
 /// One message: what the top bar, a track's card or the readout says.
@@ -44,8 +66,8 @@ class NoticeAction {
 /// a standing must-act message is dropped, and raising a must-act message
 /// takes the place of a passing one with its id.
 @immutable
-class Notice {
-  /// Creates a [Notice].
+class NoticeOf<L> {
+  /// Creates a [NoticeOf].
   const new({
     required this.id,
     required this.title,
@@ -57,6 +79,8 @@ class Notice {
     this.secondary,
     this.explains = false,
     this.detailed = false,
+    this.brief = false,
+    this.detailRows,
   });
 
   /// The cause.
@@ -66,40 +90,63 @@ class Notice {
   final NoticeTone tone;
 
   /// The message.
-  final NoticeText title;
+  final NoticeTextOf<L> title;
 
   /// A second part: the consequence or what to do.
-  final NoticeText? body;
+  final NoticeTextOf<L>? body;
 
   /// A track's message: the short cause over it.
-  final NoticeText? overline;
+  final NoticeTextOf<L>? overline;
 
   /// An icon in place of the tone's own.
-  final IconData? icon;
+  final NoticeIcon? icon;
 
   /// The one action.
-  final NoticeAction? action;
+  final NoticeActionOf<L>? action;
 
   /// A must-act message's way to put it off ("Not now"), beside [action].
   /// Only where the condition can wait (#1352's power-cycle prompt, the
   /// effects held off).
-  final NoticeAction? secondary;
+  final NoticeActionOf<L>? secondary;
 
   /// A one-time explanation, which stays the longest.
   final bool explains;
 
   /// A message whose [body] is detail to read in full, however long: it
-  /// stays as long as an explanation, and where the top bar has no room for
-  /// the detail the readout's band says it whole (#1562).
+  /// stays as long as an explanation (#1562).
   final bool detailed;
 
-  /// How long a message that goes by itself stays: four seconds, six for a
-  /// warning, eight with an action, ten for a one-time explanation or a
-  /// detailed message.
+  /// A confirmation of a control's press or move (SEG-116): read at a
+  /// glance, mid-song, and said again with each move.
+  final bool brief;
+
+  /// Per-target results for a brief bottom card instead of the main top bar.
+  ///
+  /// The top bar and secondary readout still use [title] and [body] as a
+  /// concise summary.
+  final List<NoticeDetailRowOf<L>>? detailRows;
+
+  /// How long a brief confirmation waits, after its last change, before its
+  /// countdown starts. Every other message starts at once.
+  ///
+  /// A moving expression pedal refreshes the same notice many times a
+  /// second. The bar stays full through those refreshes and for this long
+  /// after the last one, then shrinks once.
+  Duration get settle =>
+      brief ? const Duration(milliseconds: 500) : Duration.zero;
+
+  /// How long the countdown runs once it has started: four seconds, six for
+  /// a warning, eight with an action, ten for a one-time explanation or a
+  /// detailed message. A brief confirmation runs for four seconds too,
+  /// after [settle].
   Duration get duration {
     if (explains || detailed) return const Duration(seconds: 10);
+    if (brief) return const Duration(seconds: 4);
     if (action != null) return const Duration(seconds: 8);
     if (tone == NoticeTone.warning) return const Duration(seconds: 6);
     return const Duration(seconds: 4);
   }
+
+  /// How long the message stays up: [settle], then [duration].
+  Duration get onScreen => settle + duration;
 }

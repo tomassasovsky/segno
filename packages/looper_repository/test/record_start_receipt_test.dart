@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:segno_engine/segno_engine.dart'
     show LaneSnapshot, TrackSnapshot;
 
@@ -154,7 +155,7 @@ void main() {
       inputChannels: 0,
       tracks: [
         const TrackSnapshot(
-          state: TrackState.empty,
+          state: le.TrackState.empty,
           volume: 1,
           muted: false,
           lengthFrames: 0,

@@ -1,8 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
-import 'package:segno_engine/segno_engine.dart'
-    as le
-    show EngineSnapshot, FxOwner, LatencyState, TrackSnapshot, TrackState;
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:segno_engine/segno_engine.dart' show LaneSource;
 
 import 'helpers/fake_audio_engine.dart';
@@ -546,12 +544,12 @@ void main() {
         'recorded dry', () {
       engine
         ..nextSnapshot = _playing
-        ..heardAttachResult = EngineResult.notReady;
+        ..heardAttachResult = le.EngineResult.notReady;
       repo.setMonitorEffects(input: 0, effects: _rack());
       engine.calls.clear();
       expect(repo.record(), EngineResult.notReady);
       expect(engine.calls, isNot(contains('record')));
-      engine.heardAttachResult = EngineResult.ok;
+      engine.heardAttachResult = le.EngineResult.ok;
       expect(repo.record(), EngineResult.ok);
       expect(engine.heardLanes, {(0, 0)});
     });

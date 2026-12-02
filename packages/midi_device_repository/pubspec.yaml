@@ -11,15 +11,12 @@ environment:
   flutter: ^3.50.0
 
 dependencies:
-  controller_repository:
-    path: ../controller_repository
+  controller_source:
+    path: ../controller_source
   equatable: ^3.0.0
-  flutter:
-    sdk: flutter
-  midi_client:
-    path: ../midi_client
-  settings_repository:
-    path: ../settings_repository
+  meta: ^1.16.0
+  segno_engine:
+    path: ../segno_engine
 
 dev_dependencies:
   fake_async: ^1.3.1

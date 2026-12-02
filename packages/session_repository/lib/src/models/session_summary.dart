@@ -1,5 +1,5 @@
+import 'package:audio_values/audio_values.dart';
 import 'package:meta/meta.dart';
-import 'package:segno_engine/segno_engine.dart';
 
 /// A session's identity: its bundle directory's name under the sessions root
 /// (or under one folder of it). Stable for the bundle's whole life; a rename

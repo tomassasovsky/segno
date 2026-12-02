@@ -29,11 +29,11 @@ FxUserPreset? fxPresetNamed(List<FxUserPreset> presets, String name) {
   return null;
 }
 
-class FxPresetsCubit extends Cubit<List<FxUserPreset>> {
+class FxPresetsCubit({required final SettingsRepository _settings})
+    extends Cubit<List<FxUserPreset>> {
   /// Creates an [FxPresetsCubit].
-  new({required this._settings}) : super(const []);
+  this : super(const []);
 
-  final SettingsRepository _settings;
   Future<void>? _loadFuture;
   Future<void> _writeTail = Future<void>.value();
 

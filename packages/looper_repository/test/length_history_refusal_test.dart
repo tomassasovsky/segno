@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:segno_engine/segno_engine.dart' show TrackSnapshot;
 
 import 'helpers/fake_audio_engine.dart';
@@ -18,7 +19,7 @@ void main() {
         tracks: [
           for (final count in counts)
             TrackSnapshot(
-              state: TrackState.playing,
+              state: le.TrackState.playing,
               volume: 1,
               muted: false,
               lengthFrames: 48000,

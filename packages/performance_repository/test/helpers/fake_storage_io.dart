@@ -6,7 +6,7 @@ import 'package:segno_engine/segno_engine.dart';
 /// A [StorageIo] without the native library: a stand-in digest (see
 /// [fakeDigest]) and directory and file syncs that record what they synced,
 /// in order. The real SHA-256 is the engine's, tested there.
-class FakeStorageIo implements StorageIo {
+class FakeStorageIo with DartIoEntries implements StorageIo {
   /// Every directory [syncDirectory] and every file [syncFile] synced, in
   /// order, on the isolate that asked.
   static final List<String> synced = [];

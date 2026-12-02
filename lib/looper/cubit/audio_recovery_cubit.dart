@@ -19,7 +19,14 @@ part 'audio_recovery_state.dart';
 /// It is deliberately scoped to the *never-connected* window: once audio
 /// connects even once, it permanently defers to the in-repo supervisor, so the
 /// two never race to restart on a transient mid-set loss.
-class AudioRecoveryCubit extends Cubit<AudioRecoveryState> {
+class AudioRecoveryCubit({
+  required final LooperRepository _looper,
+  // The editor's bloc parser reads this nullable parameter as a method.
+  // ignore: prefer_void_public_cubit_methods
+  EngineConfig? recoveryConfig,
+  final Stream<void>? _ticker,
+  final Duration _interval = const Duration(seconds: 2),
+}) extends Cubit<AudioRecoveryState> {
   /// Creates an [AudioRecoveryCubit].
   ///
   /// [recoveryConfig] is the pinned config a boot auto-start could not open
@@ -27,18 +34,9 @@ class AudioRecoveryCubit extends Cubit<AudioRecoveryState> {
   /// the cubit is inert when it is null or carries no pinned device.
   /// [_ticker] drives the enumeration polling (a periodic timer when
   /// omitted); [_interval] is that timer's period.
-  new({
-    required this._looper,
-    EngineConfig? recoveryConfig,
-    this._ticker,
-    this._interval = const Duration(seconds: 2),
-  }) : _config = recoveryConfig,
-       super(const AudioRecoveryState());
+  this : super(const AudioRecoveryState());
 
-  final LooperRepository _looper;
-  final EngineConfig? _config;
-  final Stream<void>? _ticker;
-  final Duration _interval;
+  final EngineConfig? _config = recoveryConfig;
 
   StreamSubscription<void>? _subscription;
   var _everConnected = false;

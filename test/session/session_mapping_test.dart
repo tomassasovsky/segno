@@ -19,15 +19,8 @@ import 'package:segno/session/session_mapping.dart';
 // (the manifest embeds them as canonical JSON), so the assertions on them name
 // the engine types under an `le` prefix — everything else here is domain.
 import 'package:segno_engine/segno_engine.dart'
-    as le
-    show
-        BuiltInEffect,
-        LatencyState,
-        PluginEffect,
-        PluginFormat,
-        TrackEffectType;
-import 'package:segno_engine/segno_engine.dart'
-    show EngineSnapshot, HistoryEntry, HistoryKind, LaneSnapshot, TrackSnapshot;
+    show EngineSnapshot, LaneSnapshot, TrackSnapshot;
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
@@ -89,7 +82,7 @@ void main() {
         masterLengthFrames: 4,
         tracks: [
           const TrackSnapshot(
-            state: TrackState.playing,
+            state: le.TrackState.playing,
             volume: 0.5,
             muted: false,
             lengthFrames: 4,
@@ -119,7 +112,11 @@ void main() {
       final live = looper.state.tracks.first.lanes.single;
       expect(live.volume, 1);
       expect(live.balance, closeTo(0.5, 1e-6));
-      final files = SessionRepository(guards: GuardRegistry(), engine: engine);
+      final files = SessionRepository(
+        guards: GuardRegistry(),
+        engine: engine,
+        syncDirectory: (_) {},
+      );
       await files.save(
         directory.path,
         chains: chainsFromLooper(
@@ -341,6 +338,7 @@ void main() {
         final repository = SessionRepository(
           guards: GuardRegistry(),
           engine: engine,
+          syncDirectory: (_) {},
         );
         await repository.save(directory.path, settings: settings);
         final rig = rigFromBundle(await repository.read(directory.path));
@@ -766,7 +764,8 @@ void main() {
           .single
           .effects;
 
-      final effect = effects.single as le.BuiltInEffect;
+      final effect =
+          le.TrackEffect.fromJson(effects.single.toJson()) as le.BuiltInEffect;
       expect(effect.type, le.TrackEffectType.octaver);
       expect(effect.params.take(2), [7, 0.5]);
     });
@@ -794,7 +793,8 @@ void main() {
           .single
           .effects;
 
-      final effect = effects.single as le.PluginEffect;
+      final effect =
+          le.TrackEffect.fromJson(effects.single.toJson()) as le.PluginEffect;
       expect(effect.ref.format, le.PluginFormat.vst3);
       expect(effect.ref.id, 'com.example.chorus');
       expect(effect.ref.version, 0x00020100);
@@ -823,7 +823,9 @@ void main() {
       expect(monitor.volume, 0.75);
       expect(monitor.muted, isTrue);
       expect(
-        (monitor.effects.single as le.BuiltInEffect).type,
+        (le.TrackEffect.fromJson(
+          monitor.effects.single.toJson(),
+        ) as le.BuiltInEffect).type,
         le.TrackEffectType.reverb,
       );
     });
@@ -875,7 +877,9 @@ void main() {
       expect(chains.trackChains.single.channel, 1);
       expect(chains.trackChains.single.chainEnabled, isFalse);
       expect(
-        (chains.trackChains.single.effects.single as le.BuiltInEffect).type,
+        (le.TrackEffect.fromJson(
+          chains.trackChains.single.effects.single.toJson(),
+        ) as le.BuiltInEffect).type,
         le.TrackEffectType.reverb,
       );
     });

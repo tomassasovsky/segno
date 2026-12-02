@@ -1,7 +1,6 @@
 import 'dart:async';
 
-import 'package:controller_repository/src/controller_input.dart';
-import 'package:controller_repository/src/controller_source.dart';
+import 'package:controller_source/controller_source.dart';
 
 /// A simple input source for controller fixtures.
 ///

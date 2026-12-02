@@ -1169,6 +1169,7 @@
     "syspath",
     "sysrq",
     "sólo",
+    "snackbars",
     "taladrado",
     "taladran",
     "taladrar",
@@ -1519,7 +1520,17 @@
     "coefs",
     "GLES",
     "multisampled",
-    "debugfs"
+    "debugfs",
+    "EVIOCGNAME",
+    "datagram",
+    "sendto",
+    "libsystemd",
+    "sockaddr",
+    "parenb",
+    "cstopb",
+    "crtscts",
+    "clocal",
+    "seekable"
   ],
   "overrides": [
     {

@@ -1,4 +1,4 @@
-import 'package:console_facts_client/console_facts_client.dart';
+import 'package:console_facts_repository/console_facts_repository.dart';
 import 'package:equatable/equatable.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';

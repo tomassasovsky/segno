@@ -13,16 +13,6 @@ const List<String> checkpointSlotNames = [
   'checkpoint-b.json',
 ];
 
-/// This boot's kernel id (`/proc/sys/kernel/random/boot_id`), or empty
-/// where the platform has none: recovery then trusts only the checkpoint.
-String readBootId() {
-  try {
-    return File('/proc/sys/kernel/random/boot_id').readAsStringSync().trim();
-  } on FileSystemException {
-    return '';
-  }
-}
-
 /// What [reconcileTake] made of a take's files.
 @immutable
 class ReconciledTake {

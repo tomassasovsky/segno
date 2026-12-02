@@ -27,10 +27,13 @@ import 'package:segno/pedal/pedal.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:segno/session/application/session_settings_coordinator.dart';
 import 'package:segno/session/session.dart';
+import 'package:segno/tuner/application/tuner_settings.dart';
+import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/test_log.dart';
 
 class _MockPedalCubit extends MockCubit<PedalState> implements PedalCubit;
 
@@ -50,8 +53,11 @@ void main() {
       final sessionRepository = SessionRepository(
         guards: GuardRegistry(),
         engine: FakeAudioEngine(),
+        syncDirectory: (_) {},
       );
       final performanceRepository = PerformanceRepository(
+        bootId: () => '',
+        storageIo: NativeStorageIo.new,
         guards: GuardRegistry(),
         engine: FakeAudioEngine(),
         exportsRoot: () async => '.',
@@ -60,27 +66,36 @@ void main() {
       final fxPersistence = FxChainPersistence(looper: repository);
       final mixSettings = testMixSettings(repository, settings: settings);
       final mixPersistence = SettingsMixPersistence(settings);
-      final tempo = TempoSettings(repository: repository, settings: settings);
+      final sessionControls = SessionControls();
+      final tempo = TempoSettings(
+        log: silentLog,
+        repository: repository,
+        settings: settings,
+      );
       await tempo.load();
       addTearDown(() => unawaited(tempo.close()));
       final playback = PlaybackSettings(
+        log: silentLog,
         repository: repository,
         settings: settings,
       );
       await playback.load();
       addTearDown(() => unawaited(playback.close()));
       final recordOptions = RecordSettings(
+        log: silentLog,
         repository: repository,
         settings: settings,
       );
       await recordOptions.load();
       addTearDown(() => unawaited(recordOptions.close()));
       final timing = RecordTimingSettings(
+        log: silentLog,
         repository: repository,
         settings: settings,
       );
       await timing.load();
       final fade = FadeSettings(
+        log: silentLog,
         repository: repository,
         settings: settings,
         blocked: () => false,
@@ -173,6 +188,7 @@ void main() {
                 create: (_) {
                   final ownedFade = testFadeSettings();
                   return ControlCubit(
+                    log: silentLog,
                     fxPersistence: fxPersistence,
                     looper: repository,
                     mixSettings: mixSettings,
@@ -191,11 +207,14 @@ void main() {
                       recordTiming: timing,
                       fade: ownedFade,
                     ),
+                    tunerSettings: TunerSettings(settings: settings),
+                    sessions: sessionControls,
                   );
                 },
               ),
               BlocProvider(
                 create: (context) => SessionCubit(
+                  log: silentLog,
                   guards: GuardRegistry(),
                   settings: context.read<SettingsRepository>(),
                   repository: sessionRepository,
@@ -221,13 +240,7 @@ void main() {
                     record: recordOptions,
                     timing: timing,
                   ),
-                  currentPedalBindings: () =>
-                      context.read<ControlCubit>().state.bindings.encode(),
-                  onPedalBindings: (encoded) => context
-                      .read<ControlCubit>()
-                      .applySessionBindings(PedalBindingSet.decode(encoded)),
-                  releaseHeldBindings: () =>
-                      context.read<ControlCubit>().releaseAllMomentary(),
+                  controls: sessionControls,
                 ),
               ),
               BlocProvider<PedalCubit>.value(value: pedal),
