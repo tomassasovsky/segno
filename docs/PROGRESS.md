@@ -139,7 +139,6 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
   copies 5.6.
 
 
-
 ---
 
 ## December 2026 Drift rebuilt part by part (SEG-109 P4)
@@ -194,64 +193,35 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 ## November 2026 The Operator device plays on an instrument slot (SEG-109 P7)
 
-- Live 12.2.7's Operator is described as "Operator: behavior" in the
-  Ableton devices brainstorm; `operator_voice.c`
-  is written from it. `LE_INST_DEVICE_OPERATOR` takes an Operator preset's
-  507 values (`le_operator_param`: four operator blocks of 98, then the
-  device's own) through the same slot API as Drift.
+- `LE_INST_DEVICE_OPERATOR` takes an Operator preset's 507 values
+  (`le_operator_param`: four operator blocks of 98, then the device's own)
+  through the same slot API as Drift. Its behavior is written as "Operator:
+  behavior" in the Ableton devices brainstorm; `operator_voice.c` follows
+  it, and every part is checked by nulling Segno's renders against Live
+  12.2.7's renders of the same presets.
 - Four table-lookup operators in the eleven algorithms, 23 waveforms (User
   waves rebuilt on the audio thread, one operator a render call),
   Antialias at 2x with band-limited tables, Tone, feedback on the
   unmodulated operators, the shared envelope engine with its loop modes and
   time scaling, the LFO and pitch envelope, the modulation routes, Spread,
   glide, Retrigger Mode and the voice table up to 48.
-- 2026-12-02: the core rewritten (Live's fused multiply-adds as `fmaf`)
-  and verified by null tests against Live's renders: 217
-  of 568 fit renders below -60 dB and 196 below -90 (from 5 and 0), the
-  held-out set 5 and 4 of 183 (from 0). Waveforms, the 11 algorithms (the
-  vector kernel's one-sample-late modulation), feedback, envelopes and
-  loop modes, the LFO, steals and Antialias null; the routes, the analog
-  circuits, the shaper, the filter envelope and glide do not yet.
-- 2026-12-02, second round: the modulation routes as Live's modulation
-  framework (each destination's base, combination, clamp and smoothing,
-  velocity and key as Live computes them, the LFO's and pitch envelope's
-  destination B), the filter envelope and the pitch envelope's copy as
-  event envelopes stepping once a tick, the filter's tick timing, the
-  shaper (curves sampled into tables, Live's half-band pair) and glide
-  (a step every 32 samples): 272 of 568 fit renders below -60 dB and 246
-  below -90, the held-out set 15 and 9. Still open: the MS2, OSR, SMP and
-  PRD circuits, a poly voice's glide start and the slow drift of dense FM
-  chains.
-- Earlier, fitted against 255 Live renders: waveforms, FM, feedback,
-  envelopes, LFO, glide, Spread, pan, Tone and the routes within 0.5 dB rms
-  each. Measured from the renders: an operator envelope's slopes other than
-  0 and 1 hold and jump (as Live renders them; the filter and pitch
-  envelopes curve), EnvTimeIncludeAttack changes nothing, the routes'
-  sources and units (gain destinations only attenuate).
-- The filters: Clean and Morph (Live's own noise through Segno's filter
-  within 0.5 dB), MS2 on the section Drift's filter II uses (now shared,
-  `ms2_section.h`; Drift renders bit-identical), and Segno's own models of
-  PRD (a four-stage ladder) and OSR (a state-variable loop with a diode
-  bounding its resonance), each fitted to Live's renders; SMP runs on
-  MS2's section with its own constants. MS2's and SMP's high-passes are
-  fitted shapes (damping fitted at resonance 0 to 1); PRD's is not
-  matched yet: Clean's high-pass stands in.
-- The routes, measured in a fifth and sixth round: sources bipolar or
-  resting at 0, gain destinations attenuating by 1 - a+ + a u, the LFO's
-  and pitch envelope's routes scaled by their own amounts, the pitch
-  envelope moving in ratio and its route in semitones.
-- Ten factory presets, octave bands rms: seven within 1.6 dB (Sub Sine Bass
-  0.0 to Bells Brushed Hits 1.6), Metallic FM 2.3, OP Bass 3.1 within
-  40 dB of its loudest, Celesta 4.2 (its partials match).
-- The strict score: 277 of 298 renders and 6 of 10 factory presets pass
-  (from 248 and 4): curved filter and pitch envelope slopes, the
-  one-poles measured in scaled levels (an operator's amplitude, the pitch
-  envelope's ratios), the envelope floor as silence, random white noise,
-  continuous LFO shapes, MIDI routes slowing the LFO rate, the filter
-  envelope's amount as a gain destination, Spread in whole percent, no
-  glide into a stolen voice, the MS2 and SMP high-passes, SMP's and PRD's
-  resonance. Celesta, Bells Brushed Hits and Metallic FM are held by
-  Live's random pan and phases; round 7 (52 renders) isolates the rest.
+- The filter: Clean, and the OSR, MS2, SMP and PRD circuits (low- and
+  high-pass, 12 and 24 dB; OSR also band-pass, notch and morph) as circuit
+  models solved per sample in double precision. A filtered voice's output
+  fades over 1 ms once its carriers begin their last fade. The shaper's
+  curves, sampled into tables, run at 2x.
+- 2026-12-02: null tests on 568 fit renders and 183 held-out ones: 307
+  below -60 dB, 281 below -90 and 260 below -100; the held-out set 18, 12
+  and 5 (from 272, 246, 219 and 15, 9, 3 before the circuits, the end fade
+  and the glide start). Waveforms, the 11 algorithms, feedback, envelopes,
+  loop modes, the LFO, the routes, the event envelopes, steals, Antialias,
+  the shaper, glide and every filter circuit null to -100..-150 dB where
+  nothing random is in play. Still open: the slow drift of dense FM
+  chains (-80 to -90 dB), OSR held in self-oscillation (-68 and -54 dB at
+  300 Hz and 1 kHz, where the resonance amplifies differences of one unit
+  in the last place), three presets that combine several features at once,
+  and everything random per instance (random pan and phases, S&H and noise
+  LFOs, Noise White).
 - Round 7 and the held-out round (scorer round 2): Sync on the song's
   sixteenths, LFO Rate and the crossfades taking controllers as bipolar
   (Analog Bouquet Brass now passes), the MS2 high-pass's damping, legato
