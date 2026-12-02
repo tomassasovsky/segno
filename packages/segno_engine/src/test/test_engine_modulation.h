@@ -174,7 +174,7 @@ static void test_mod_settings_glide(void) {
     }
     dyn_free(fx);
     printf("  mode %d: largest step %.4f\n", m, max_step);
-    CHECK(max_step < 0.02f); /* the 200 Hz sine's own: 0.0052 */
+    CHECK(max_step < 0.012f); /* the 200 Hz sine's own: 0.0052 */
   }
 }
 
@@ -330,12 +330,13 @@ static void test_mod_free_running_rule(void) {
   free(out);
 }
 
-/* Every mode runs at 44.1, 96 and 192 kHz at its extremes without a
- * non-finite sample or a runaway. */
+/* Every mode runs at 44.1, 96, 192 and 384 kHz at its extremes without a
+ * non-finite sample or a runaway (above 192 kHz the lines stop growing;
+ * ASan checks the taps stay on them). */
 static void test_mod_runs_at_every_rate(void) {
   printf("test_mod_runs_at_every_rate\n");
-  const int rates[3] = {44100, 96000, 192000};
-  for (int r = 0; r < 3; ++r) {
+  const int rates[4] = {44100, 96000, 192000, 384000};
+  for (int r = 0; r < 4; ++r) {
     for (int m = 0; m < 4; ++m) {
       const int n = rates[r] / 2;
       le_fx_state* fx = dyn_state(LE_FX_MOD, rates[r]);

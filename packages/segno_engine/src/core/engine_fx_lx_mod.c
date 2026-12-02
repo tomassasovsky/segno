@@ -139,7 +139,10 @@ void le_lx_chorus_tick(le_lx_chorus* c, float* l, float* r) {
   int32_t widx = c->widx;
   int32_t k = di + widx;
   widx = widx - 1;
-  if (k >= c->len) k -= c->len;
+  /* One wrap is the firmware's. Above LE_LX_MAX_RATE the line stops
+   * growing while the delay does not, so the wrap repeats there and the
+   * tap stays on the line. */
+  while (k >= c->len) k -= c->len;
   const float* q = buf + k + 1;
   const float d = q[2], cc = q[1], a = q[-1], b = q[0];
   const float a2 = a + a, bmc = b - cc;
@@ -461,7 +464,7 @@ void le_lx_flanger_tick(le_lx_flanger* c, float* l, float* r) {
   c->delay = d;
   int32_t idx = w1 + di * 2;
   const float fr = d - (float)di;
-  if (idx >= c->len) idx -= c->len;
+  while (idx >= c->len) idx -= c->len; /* as the chorus's, above the cap */
   const float* q = buf + idx;
   float a0 = q[0], a1 = q[1], a2 = q[2], a3 = q[3];
   c->widx = w2;
