@@ -6733,6 +6733,11 @@ static void fx_amp_cab_update(void* ks, le_fx_dyn_head* h, const float* p,
     le_lx_amp_prepare(&a->amp, sr);
     a->block = 0;
   }
+  /* Any change re-sends the whole mapping. A setting sent again at the
+   * value it has moves no target, so its glide steps snap at the next block
+   * and leave the amp as it was (the Cab Model's level lands where it
+   * already is); only what moved glides, as when the Looper X sends the one
+   * knob that moved. */
   if (f & LE_FX_DYN_CHANGED) {
     float q[4];
     for (int i = 0; i < 4; ++i) {

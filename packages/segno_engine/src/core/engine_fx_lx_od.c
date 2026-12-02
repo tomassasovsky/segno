@@ -118,6 +118,8 @@ void le_lx_od_rate(le_lx_od_coefs* c, int sr) {
     c->up = NULL;
     c->dn = NULL;
   } else if (sr >= 88200) {
+    /* 88.2 and 96 kHz: the Looper X keeps one up and one down table for
+     * both (the 88.2 <-> 176.4 kHz pair is the 96 <-> 192 kHz one) */
     c->phases = 2;
     c->taps = 6;
     c->up = &LE_LX_OD_UP96[0][0];
@@ -125,6 +127,8 @@ void le_lx_od_rate(le_lx_od_coefs* c, int sr) {
   } else {
     c->phases = 2;
     c->taps = 8;
+    /* 44.1 kHz has its own up taps; its down taps are 48 kHz's, the one
+     * table the Looper X keeps for both */
     c->up = sr == 44100 ? &LE_LX_OD_UP441[0][0] : &LE_LX_OD_UP48[0][0];
     c->dn = &LE_LX_OD_DN48[0][0];
   }

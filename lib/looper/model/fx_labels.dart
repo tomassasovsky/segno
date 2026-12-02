@@ -124,6 +124,8 @@ extension FxLabels on AppLocalizations {
         ('delay_time', final i) => _delayTimes[i],
         ('delay_mode', final i) => _delayModes[i],
         ('cabinet', final i) => _cabinets[i],
+        // The Looper X's rack modules, named as it names them, as the
+        // cabinets are.
         ('voicing', 0) => 'Amp',
         ('voicing', _) => 'Studio Dist',
         ('mod_mode', final i) => _modModes[i],
