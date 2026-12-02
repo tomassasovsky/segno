@@ -5,8 +5,8 @@
  *
  * The RH_REF_* tables are reference renders of the three, made outside the
  * repo from processing that scores -110 to -117 dB against the pedal's
- * captures, with the transport these tests give the kinds: 48 kHz, beat 0 at frame 0, every
- * RH_REF_STRIDE-th frame from frame RH_REF_STRIDE - 1. */
+ * captures, with the transport these tests give the kinds: 48 kHz, beat 0
+ * at frame 0, every RH_REF_STRIDE-th frame from frame RH_REF_STRIDE - 1. */
 
 #define RH_SR 48000
 #define RH_REF_N 128
@@ -366,7 +366,7 @@ static void test_lpf_matches_the_reference(void) {
       in[i] = c[k].burst && i >= RH_SR / 10 ? 0.0f : rh_noise(&s, 0.5f);
     }
     le_fx_tempo t = rh_tempo(c[k].bpm);
-    const float p[4] = {c[k].cutoff, c[k].res, c[k].depth,
+    const float p[LE_FX_PARAMS] = {c[k].cutoff, c[k].res, c[k].depth,
                         (float)c[k].rate / 15.0f};
     le_fx_state* fx = rh_state(LE_FX_LPF, &t, RH_SR);
     uint32_t clock = 0;
@@ -485,7 +485,8 @@ static void test_rhythmic_kinds_at_each_rate(void) {
         in[i] = 0.25f * (float)sin(2.0 * M_PI * 400.0 * i / sr);
       }
       le_fx_state* fx = rh_state(LE_FX_LPF, &t, sr);
-      const float p[4] = {0.5f, 0.5f, sw ? 0.75f : 0.0f, 6.0f / 15.0f};
+      const float p[LE_FX_PARAMS] = {0.5f, 0.5f, sw ? 0.75f : 0.0f,
+                                     6.0f / 15.0f};
       uint32_t clock = 0;
       dyn_run(fx, LE_FX_LPF, p, sr, in, y, NULL, n, &clock);
       for (int i = 0; i < n; ++i) CHECK(isfinite(y[i]));
@@ -542,7 +543,7 @@ static void test_lpf_rings(void) {
   static const float res[3] = {0.85f, 0.95f, 1.0f};
   for (int k = 0; k < 3; ++k) {
     le_fx_state* fx = rh_state(LE_FX_LPF, &t, RH_SR);
-    const float p[4] = {0.5f, res[k], 0.0f, 0.4f};
+    const float p[LE_FX_PARAMS] = {0.5f, res[k], 0.0f, 0.4f};
     uint32_t clock = 0;
     dyn_run(fx, LE_FX_LPF, p, RH_SR, in, y, NULL, n, &clock);
     const double tail = rh_rms(y, 2 * RH_SR, n);
