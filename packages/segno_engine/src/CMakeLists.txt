@@ -54,6 +54,7 @@ add_library(segno_engine SHARED
   core/synth_voice.c         # instrument voice pool (synth_voice.h)
   core/synth_patch.c         # the 19 patches + le_synth_patch_info & co.
   core/drift_voice.c         # the Drift device (drift_voice.h, SEG-109)
+  core/operator_voice.c      # the Operator device (operator_voice.h, SEG-109)
   # The miniaudio device backend (le_device_backend.h), compiled unconditionally
   # — the only device backend this build ships; another backend slots in behind
   # le_select_backend.
@@ -171,6 +172,12 @@ if(UNIX AND NOT APPLE)
   set_source_files_properties(stretch/le_stretch.cpp
     PROPERTIES COMPILE_OPTIONS "-fvisibility=hidden;-fvisibility-inlines-hidden")
 endif()
+
+# Operator matches Live's renders sample for sample (SEG-109): its arithmetic
+# fuses multiply-adds only where Live's does (fmaf), so the compiler must not
+# fuse any other.
+set_source_files_properties(core/operator_voice.c
+  PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 
 # --- VST3 + CLAP plugin hosting (vendored SDK include roots) ----------------
 #

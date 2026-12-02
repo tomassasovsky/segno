@@ -1,6 +1,6 @@
 # Ableton Live device presets on the pedal — brainstorm
 
-<!-- cspell:words unmodulated powf Gaussians Horner ulp Cytomic diodeshaper buffershaper fmaf mt19937 Simper polyBLEP polyBLAMP adv adg Lfo Vec gpr Wavetable wavetables ADSR BLEP BLAMP wavefolder crossfading prewarp Modwheel detuned unnormalised Clob Sallen linearised transconductance retriggered isolations Bellatine Keystrike Numan uncentred dfit Grimer Floot Halfstep restruck Cardano baselined prewarped urandom automatable -->
+<!-- cspell:words allpasses Portamento vDSP unipolar bipolar fmaf multiply-adds decimates FIR adv adg Lfo Vec gpr Wavetable wavetables ADSR BLEP BLAMP wavefolder crossfading prewarp Modwheel detuned unnormalized Clob Sallen linearised transconductance kModBy kCarriers Celesta transconductances autocorrelation tfz unmeasured retriggered isolations Geigerzaehler Bellatine Keystrike Numan uncentred dfit Grimer Perc Tesseract Tesseract's auxenv fdrive fltkey keyscale lfofree minatt noteoff penv penvd rndpan Basscycle spr Floot Halfstep fenv restruck fmdrive oscvol unsmoothed circ nornd Cardano baselined prewarped Horner ulp Cytomic diodeshaper buffershaper mt19937 Simper polyBLEP polyBLAMP unnormalised powf Gaussians urandom automatable unmodulated -->
 
 **Date:** 2026-11-24
 **Issue:** SEG-109 (related: SEG-57, Segno's own instrument voices)
@@ -321,6 +321,227 @@ step plus the last offset; band-limiting uses the unclamped effective step:
   beat x 24000, in f64 or f32, absolute or relative to any buffer size and
   phase up to 4096) gives that set, so the rule is in Live's sequencer and
   is not known; Segno's check places notes at the nearest sample.
+
+## Operator: behavior
+
+Described 2026-12-02 and verified by nulling Segno's renders against Live
+12.2.7's: a render that runs the same arithmetic cancels Live's to −100 dB
+or better. Tags: **[measured]** where a render settled it; **[open]** not
+settled. Segno's implementation is `operator_voice.c`, written from this
+description.
+
+### Precision and rates
+
+- Everything per voice runs in single precision; some multiply-adds are
+  fused, and there Segno calls `fmaf` and nowhere else (the file is built
+  with contraction off). The voices are summed in double.
+- Operator's resolution is one sample: envelope segments last whole samples,
+  rounded to nearest. Modulation moves on a 16-sample tick
+  (ModulationResolution 2): an operator's modulation level, the output gains
+  and the Clean filter's coefficients ramp linearly over a tick.
+
+### Shared tables
+
+- 2^x for x in −32..32 at 512 points a unit, `exp2f(i/512 − 32)`, read
+  cubically for pitch (`440 · 2^((p − 69)/12)`) and linearly for key and
+  level scaling, envelope time factors and pitch-envelope ratios. The cubic
+  is a four-point form with fused steps.
+- The Sync LFO's Hz back to a note: tables of `12 log2(f/440) + 69` over
+  1..22050 Hz (5512 points) and 0.001..10 Hz (2048 points).
+
+### Operators and the kernel
+
+- A wave is a 4096-sample table and a guard sample. Additive waves (Sine,
+  Saw N, Square N, Triangle, User) come from their harmonic series by
+  inverse FFT; Sine 4/8 Bit truncate to 2^(bits−1) steps a unit before the
+  table is peak-normalized, the peak kept as the wave's gain.
+- Saw D falls from 1 in 4095 steps of 2/4095, its last sample 1 again;
+  Square D is +1 for the first half.
+- Noise Looped: a fixed-seed table (seed 0x275B6ACF), frequency ×1/64. Noise
+  White reads its own fixed table (seed 0x1D3EC3F7) one sample per engine
+  sample and jumps to a random place every tick, from a per-voice generator.
+- An operator's increment is `(f_voice · ratio) · (multiplier · 4096 /
+  rate)`, in fixed mode `Hz · (multiplier · 4096 / rate)`.
+- Ratio: Coarse (0 means 0.5), plus `vc · (vel/127 · 16)` with
+  VelCoarseScale, rounded when quantized, kept within 0.5..48; then `r +
+  Fine/1000 · r` (fused). Fixed: Frequency × the decade ladder, the velocity
+  scaling through the exp2 table, rounded to whole multiples when quantized,
+  Spread's detune as a ratio.
+- The voice runs all four operators each sample, each reading the buses of
+  the previous sample (or its own last output), so every modulation path is
+  one sample late; outputs add to the buses A, B, C, D in that order. Per
+  operator: `y = (x0 b0 + b1 x1 + b2 x2) − a1 y`; `p = phase + (inc + y)`;
+  index `(int)p & 4095`; `phase = frac + index`; the sample (truncated, or
+  interpolated `t0 + (t1 − t0) frac`); `env = a + env · b`; `out = amp ·
+  (sample · env)`. **[measured: fm-b01 nulls at −124 dB with the late path,
+  −51 without]**
+- Routing per algorithm: the bus each operator reads and writes.
+- Tone sets the input filter of every operator that reads a bus: Tone's 0..1
+  maps to 30 Hz..22 kHz on a log scale (double precision), at most half the
+  engine rate; `t = tan(π fc / rate)`, `b0 = −8192/(1/t + 1)`, `b2 = −b0`,
+  `a1 = (1 − 1/t)/(1/t + 1)`. A feedback operator's filter is the FIR
+  `k·(0.75, −0.5, −0.25)`, `k = fb · 4096 · −2`, fb = (Feedback route ×
+  Feedback)/100 × 0.3333 (that constant, not a third).
+- Level: `gv · (gk · Volume)`, gv = `4 g²` with `g = vs (vel − 0.5) + 0.5`
+  (fused), gk from the exp2 table at `ks (key − 60)/12`. The operator's
+  envelope scale is `wave gain · level`, 0 when the operator is off.
+- Phase at the note: `(int)(Phase/100 · 4096)`, or a random draw with
+  Retrigger off; the input histories clear.
+- Antialias doubles the engine rate (increments and envelope times), picks
+  the richest band-limited copy whose limit × the whole increment stays
+  under 2048, and decimates through two first-order allpass pairs, the
+  second path a sample late, coefficients an order-4 half-band set
+  (0.079866424, 0.54535365 | 0.28382933, 0.8344119), kept as data, which
+  reproduces Live's device.
+
+### Envelopes
+
+- The shared ADSR: states attack, decay, loop return, sustain, release, fast
+  fade, off. It steps once a sample, or (an event envelope) once a
+  modulation tick of 16 samples. Each state's length in steps is `round(time
+  · rate/1000 / step · F_vel · F_glob · F_mod)`, at least the step's size
+  (so an event envelope's state lasts at least 16 ticks); sustain's settle
+  and the fast fade take 1 ms, at least 32 steps. At a state's end a timer
+  moves it on, on the tick grid.
+- An event envelope (the filter envelope, and the pitch envelope's copy that
+  drives destination B) starts at the note, passes its start on, and
+  computes its next value; each tick a state that has run its time moves on
+  first, then it passes on the value it computed the tick before and
+  computes the next. A note-off at a tick's own sample does not count that
+  tick.
+- Operator and LFO envelopes use the linear/one-pole generator: slope 0
+  steps `a = (target − y)/n, b = 1`; slope 1 runs `b = 1 − c, a = c ·
+  target`, `c = 1e−12 − ln(ε/max(2ε, |y − target|))/max(n, 10)`, ε = 10^−4.2
+  (fused); any other slope keeps the coefficients it had, so the value
+  holds.
+- Pitch and filter envelopes use the curved generator: a straight line
+  weighted 1 − |s| plus a shape weighted |s| read from 4096-point integer
+  tables of `e^−x` and `1 − e^(x − 4.2 ln 10)` over x in 0..3.95 ln 10,
+  normalized 1..0, with a 30-bit phase.
+- At the note the attack starts at the initial level, or the decay at the
+  peak when the attack is the minimal 0.1 ms; the decay starts at the peak;
+  sustain at the sustain level. Release and steal start from the current
+  value.
+- A carrier's envelope ends early: below −60 dB of its scale at note-off it
+  fades at once, and an exponential release ends where it crosses that
+  level; then a 1 ms linear fade, then off. The voice ends at the sample its
+  last carrier goes off.
+- Levels at the −70 dB floor reach the envelope as 0 (the parameter's
+  −inf). **[measured: the sine render's release, −74 dB with the floor
+  kept, −90 with it zeroed]**
+- Time factors: velocity `2^(−8 v (vel − 70)/127)`, EnvTime and key `2^(3 (E
+  − 2 K (key − 70)/127))`, both through the exp2 table.
+- Beat and Sync retrigger the attack from the current value every period
+  (Sync on the sixteenth grid) unless releasing.
+
+### LFO and pitch envelope
+
+- Rate as a note: `LfoRate − 104 (Low) + key scaling`, Sync's Hz turned back
+  to a note; × `2^(8 m)` for the rate route.
+- Shapes: 512-point tables (sine `sin(i · 2π/512)`, square, triangle, saw up
+  and down falling over 511 steps). The table reads with the operators'
+  interpolation; a bilinear one-pole at `max(16 f, 200)` Hz designed at 44.1
+  kHz whatever the rate; S&H steps twice a cycle; noise is ×4 white through
+  an octave band-pass at `max(f, 5)` Hz.
+- `L = shape · lfo_env`, the envelope's scale `4 (0.5 + s (vel − 0.5))²` ×
+  the LFO Amount route; destination A takes `L · 2 · Amount² · AmountA/100`,
+  added to the increment factor `1 + L_A` of each LFO-switched operator.
+- Retrigger off starts the shape at the free-running phase.
+- The pitch envelope's levels are ratios `2^(level · amount · A/100 / 12)`
+  through the exp2 table; the operators read the previous sample's ratio.
+
+### Voices and output
+
+- Pitch: `((note + detune) + Transpose) + bend · range`, within −127..256.
+- Glide: from the last note (in mono legato from the voice's current pitch),
+  a step every 32 samples, the first 32 after the note; `n = max(Time · rate
+  · 0.001 / 32, 1)` steps of `(to − from)/n`, then the target. A new voice's
+  glide in poly mode does not null yet (its start pitch). **[open]** Pan `(K
+  (key − 60)/64 + Panorama) + R · 2r`, clamped to ±1, then `√2 cos θ` and
+  `√2 cos(π/2 − θ)` in double, θ = `q · π/4 + π/4` (fused), floored at
+  10^−5, q the pan with its route; the gain `(Volume route × Volume) × pan`.
+- A stolen voice's envelopes fade 1 ms; the note that took it starts the
+  sample that voice ends (48 samples later at 48 kHz).
+- With the filter off the voice adds `x · g` per channel.
+
+### Filter and shaper
+
+- Clean: per section `g = tan(π min(fc, 0.48 fs)/fs)`, `k = 2 (1 − q)`, `q =
+  4r/(3r + 1)` for r within 0..0.9, the second 24 dB section at q/2; each
+  ramped over the tick. Per sample `h = g/(g (g + k) + 1)`, `e = (x + x1) −
+  2 l`, `b' = b + h e − (g + k) 2h b`, `l' = l + g h e + 2h b`; LP l', BP
+  b', HP `(x − k b') − l'`, Notch `l' + HP`, Morph `wL l' + wB b' + wH HP`.
+- Cutoff, once a tick: `Frequency · 2^(clamp((vel term + (key term + env ·
+  amount · 1.08 + LFO) + route)/12, ±31))`, 70 the reference key and
+  velocity; env the filter envelope's event output, amount its route's
+  value. The LFO's input (`24 L_A`) and the Filter Freq route each run
+  through a bilinear one-pole at the tick rate (3 kHz), at the LFO's
+  smoothing frequency: 200 Hz, for LFOs from 25 Hz `200 − 185 (f − 25)/35`,
+  at least 15 Hz. Both settle on their input at the note; the route's steps
+  only when its value moves. The filter takes a tick's cutoff from the next
+  sample, its coefficients ramped over the tick and stepped before each
+  sample's use.
+- The shaper: Soft is linear below 0.7079 and above it `sign(x) · (1.5589 b³
+  − 0.2274 b⁴ − 4.0289 b² + 4.6832 b − 1.0843)`, b = min(|x|, 2) (fused);
+  Hard `0.6797507 atan(10 x)`; Sine `sin(x π / 2)` within ±9, ±1 beyond;
+  4-Bit a triangle of period 4 rounded to eighths. Each is sampled at 4096 +
+  3 points over ±21.849 (4-Bit ±21) and read linearly. The input goes 2x
+  through two paths of two first-order allpasses (`y = x₁ + c (x − y₁)`,
+  fused), each sample is shaped `dry · u + wet · curve(pre · u)`, and two
+  more paths decimate, the second taking the last sample's second half; pre
+  `10^(drive/20)`, wet `mix · 10^((6 − (drive + 12)/2)/20)`, dry `1 − mix`.
+  The half-band pair is a second order-4 set (0.12073212, 0.66320205 |
+  0.39036217, 0.8907868), kept as data, which reproduces Live's device.
+- MS2, OSR, SMP and PRD are still the earlier models, not yet matched to the
+  arithmetic. **[open]**
+
+### Modulation routes
+
+- Every route destination is a generic modulation destination: it starts
+  from its base (its parameter where the parameter feeds it, else its reset
+  value) and combines its connected sources in turn. A sum adds `mul · (v ·
+  a + add)` per source (fused); a product multiplies by `(1 − |a|) + |a| ·
+  v` (`1 − v` for a negative amount, fused) and then takes `(add + it) ·
+  mul`; the result is clamped where both limits are set. A destination that
+  wants a unipolar source maps a bipolar one `(v + 1)/2`; one that wants a
+  bipolar source maps a unipolar one `(v − 0.5) · 2`. The amount is its
+  percentage / 100.
+- The destinations (reset, add, mul, limits, kind; ⊗ a product, U wants
+  unipolar, B bipolar, ~ smoothed): operator volumes 1, 0, 1, 0..1 ⊗U~;
+  crossfades 0, 0, 1, ±1 B~; Feedback 1, 0, 1, 0..1 ⊗U; Fixed Frequency 0,
+  0, 1, ±1 B~; FM Drive 1, 0, 1, 0..1 ⊗U~; Filter Freq 0, 0, 48; Filter Q 1,
+  0, 1, 0.3..10 ⊗U~; Res 1, 0, 1, 0..1.25 ⊗U~ on the parameter; Morph 0, 0,
+  1 ~ on the parameter; Drive 0, 0, 1, 0..24 ⊗U~ on the parameter; Envelope
+  Amount 1, 0, 1, ±100 ⊗U on the parameter; Shaper Drive 0, 0, 12, ±12 on
+  the parameter; LFO Rate 0, 0, 1 B; LFO Amount and the pitch envelope's
+  amount 1, 0, 1, 0..1 ⊗U; Volume 1, 0, 1 ⊗U~; Panorama 0, 0, 1, ±1 B~; Tone
+  1, 0, 1 ⊗U on the parameter; Time 0, 0, 100, ±100 on EnvTime.
+- Sources: velocity `2 (vel − 64)/127` and the key `2 (key − neutral)/127`
+  within ±1, bipolar; aftertouch and the mod wheel unipolar, pitch bend
+  bipolar, all three resting at 0; the LFO `L` within ±1 each tick, its
+  amount `(destination amount × LFO Amount)/100`; the pitch envelope's event
+  copy on its levels / 48, its amount `(destination amount × (Amount × its
+  amount route))/100`. The order a destination combines several sources in
+  is **[open]** (one source in every render).
+- A smoothed destination takes a value at once at the note and whenever a
+  moving source (the LFO, the envelope) drives it; otherwise a change glides
+  in four steps, one a tick.
+- What takes the values: an operator's level is `(volume route × FM Drive
+  for a modulator) × (1 − x_AC)` for A (`x + 1` for C, B/D alike); Fixed
+  Frequency multiplies a fixed operator's frequency by `2^(v/0.18897638)`;
+  Time adds to EnvTime before its factor; the others as above.
+
+### Where it stands
+
+Null against Live's renders: 272 of 568 fit renders below −60 dB, 246 below
+−90; the held-out set 15 and 9 of 183 (from 217/196 and 5/4 before the
+routes, event envelopes, shaper and glide were rewritten). The routes, the
+filter envelope, the shaper, glide and the LFO's destination B null to
+−100..−140 dB where nothing else is in play. What does not null: the MS2,
+OSR, SMP and PRD circuits, a poly voice's glide start, a dense FM chain's
+slow drift (about −85 dB; a sine table built with vDSP's inverse FFT did not
+close it), and everything random per instance (random pan, random phases,
+S&H, noise draws, Noise White).
 
 ## Decisions
 

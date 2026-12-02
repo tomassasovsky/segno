@@ -1,0 +1,2802 @@
+/*
+ * operator_voice.c — the Operator device (operator_voice.h).
+ *
+ * Written from the behavior description in docs/brainstorm/2026-11-24-
+ * ableton-devices-brainstorm-doc.md ("Operator: behavior"), which specifies
+ * the device so that it matches Live 12.2.7's Operator: the same
+ * arithmetic, in single precision where Live's is, in the same order, at
+ * the same rates.
+ */
+/* Live fuses multiply-adds only where this file says fmaf: no other may be
+ * fused (CMakeLists.txt also passes -ffp-contract=off). */
+#pragma STDC FP_CONTRACT OFF
+#define _GNU_SOURCE /* exp10f */
+#include "operator_voice.h"
+
+#include <math.h>
+#include <pthread.h>
+#include <string.h>
+
+#include "fft.h"
+#include "ms2_section.h"
+#include "synth_voice.h" /* LE_SYNTH_BEND, LE_SYNTH_MOD, LE_SYNTH_PRESSURE */
+
+/* 10^x as Live's libm computes it */
+#if defined(__APPLE__)
+#define op_exp10f __exp10f
+#define op_exp10 __exp10
+#else
+#define op_exp10f exp10f
+#define op_exp10 exp10
+#endif
+
+#define N_TABLE LE_OPERATOR_TABLE
+#define OP_PI 3.14159265358979323846
+
+enum {
+  LE_OPERATOR_VOICE_FREE = 0,
+  LE_OPERATOR_VOICE_HELD,
+  LE_OPERATOR_VOICE_RELEASED,
+  LE_OPERATOR_VOICE_SUSTAINED,
+  LE_OPERATOR_VOICE_FADING
+};
+
+enum { ENV_ATTACK = 0, ENV_DECAY, ENV_LOOP, ENV_SUSTAIN, ENV_RELEASE, ENV_FADE, ENV_OFF };
+enum { LOOP_NONE = 0, LOOP_LOOP, LOOP_BEAT, LOOP_SYNC, LOOP_TRIGGER };
+enum { SIDE_BOTH = 0, SIDE_LEFT, SIDE_RIGHT };
+enum {
+  DST_OFF = 0, DST_VOL_A, DST_VOL_B, DST_VOL_C, DST_VOL_D, DST_XFADE_AC,
+  DST_XFADE_BD, DST_FEEDBACK, DST_FIXED, DST_FM_DRIVE, DST_FILTER_FREQ,
+  DST_FILTER_Q, DST_FILTER_RES, DST_FILTER_MORPH, DST_FILTER_DRIVE,
+  DST_FILTER_ENV, DST_SHAPER_DRIVE, DST_LFO_RATE, DST_LFO_AMOUNT,
+  DST_PITCH_ENV, DST_VOLUME, DST_PAN, DST_TONE, DST_TIME
+};
+enum { SRC_VELOCITY = 0, SRC_KEY, SRC_PRESSURE, SRC_BEND, SRC_MOD };
+
+/* ---- parameters ---- */
+
+typedef struct op_param_def {
+  float def, lo, hi;
+  int step;
+} op_param_def;
+
+/* An envelope's field `f`; `levels` gives the level range and defaults. */
+static op_param_def env_field(int32_t f, int levels) {
+  /* levels: 0 an operator or LFO envelope, 1 the filter's, 2 the pitch's */
+  const float lo = levels == 2 ? -48.0f : 0.0f;
+  const float hi = levels == 2 ? 48.0f : 1.0f;
+  const float floor_level = levels == 0 ? 0.00031622799f : 0.0f;
+  switch (f) {
+    case LE_OPERATOR_ENV_ATTACK_TIME: return (op_param_def){0.1f, 0.1f, 20000.0f, 0};
+    case LE_OPERATOR_ENV_ATTACK_LEVEL: return (op_param_def){levels == 0 ? floor_level : 0.0f, lo, hi, 0};
+    case LE_OPERATOR_ENV_ATTACK_SLOPE: return (op_param_def){0.0f, -1.0f, 1.0f, 0};
+    case LE_OPERATOR_ENV_DECAY_TIME: return (op_param_def){600.0f, 1.0f, 60000.0f, 0};
+    case LE_OPERATOR_ENV_DECAY_LEVEL: return (op_param_def){levels == 2 ? 0.0f : 1.0f, lo, hi, 0};
+    case LE_OPERATOR_ENV_DECAY_SLOPE: return (op_param_def){1.0f, -1.0f, 1.0f, 0};
+    case LE_OPERATOR_ENV_SUSTAIN: return (op_param_def){levels == 2 ? 0.0f : 1.0f, lo, hi, 0};
+    case LE_OPERATOR_ENV_RELEASE_TIME: return (op_param_def){50.0f, 1.0f, 60000.0f, 0};
+    case LE_OPERATOR_ENV_RELEASE_LEVEL: return (op_param_def){floor_level, lo, hi, 0};
+    case LE_OPERATOR_ENV_RELEASE_SLOPE: return (op_param_def){1.0f, -1.0f, 1.0f, 0};
+    case LE_OPERATOR_ENV_LOOP_MODE: return (op_param_def){0.0f, 0.0f, 4.0f, 1};
+    case LE_OPERATOR_ENV_LOOP_TIME: return (op_param_def){100.0f, 0.2f, 20000.0f, 0};
+    case LE_OPERATOR_ENV_REPEAT: return (op_param_def){3.0f, 0.0f, 14.0f, 1};
+    default: return (op_param_def){0.0f, -100.0f, 100.0f, 0}; /* time vel */
+  }
+}
+
+static op_param_def op_field(int32_t op, int32_t f) {
+  if (f >= LE_OPERATOR_OP_ENV && f < LE_OPERATOR_OP_ENV + LE_OPERATOR_ENV_FIELDS) {
+    return env_field(f - LE_OPERATOR_OP_ENV, 0);
+  }
+  if (f >= LE_OPERATOR_OP_USER_HARMONIC) {
+    return (op_param_def){f == LE_OPERATOR_OP_USER_HARMONIC ? 1.0f : 0.0f, 0.0f, 1.0f, 0};
+  }
+  switch (f) {
+    case LE_OPERATOR_OP_ON: return (op_param_def){op == 0 ? 1.0f : 0.0f, 0.0f, 1.0f, 1};
+    case LE_OPERATOR_OP_WAVE: return (op_param_def){0.0f, 0.0f, 22.0f, 1};
+    case LE_OPERATOR_OP_VOLUME: return (op_param_def){1.0f, 0.0f, 1.0f, 0};
+    case LE_OPERATOR_OP_COARSE: return (op_param_def){1.0f, 0.0f, 48.0f, 1};
+    case LE_OPERATOR_OP_FINE: return (op_param_def){0.0f, 0.0f, 1000.0f, 0};
+    case LE_OPERATOR_OP_FIXED_ON: return (op_param_def){0.0f, 0.0f, 1.0f, 1};
+    case LE_OPERATOR_OP_FIXED_FREQ: return (op_param_def){100.0f, 1.0f, 1000.0f, 0};
+    case LE_OPERATOR_OP_FIXED_MULTI: return (op_param_def){4.0f, 0.0f, 5.0f, 1};
+    case LE_OPERATOR_OP_VEL_COARSE: return (op_param_def){0.0f, -100.0f, 100.0f, 0};
+    case LE_OPERATOR_OP_VEL_COARSE_QUANTIZED: return (op_param_def){1.0f, 0.0f, 1.0f, 1};
+    case LE_OPERATOR_OP_PHASE: return (op_param_def){0.0f, 0.0f, 100.0f, 0};
+    case LE_OPERATOR_OP_RETRIGGER: return (op_param_def){1.0f, 0.0f, 1.0f, 1};
+    case LE_OPERATOR_OP_LFO_ON: return (op_param_def){0.0f, 0.0f, 1.0f, 1};
+    case LE_OPERATOR_OP_PITCH_ENV_ON: return (op_param_def){0.0f, 0.0f, 1.0f, 1};
+    case LE_OPERATOR_OP_VEL_SCALE: return (op_param_def){0.0f, -100.0f, 100.0f, 0};
+    case LE_OPERATOR_OP_KEY_SCALE: return (op_param_def){0.0f, -100.0f, 100.0f, 0};
+    case LE_OPERATOR_OP_FEEDBACK: return (op_param_def){0.0f, 0.0f, 100.0f, 0};
+    case LE_OPERATOR_OP_USER_COUNT: return (op_param_def){0.0f, 0.0f, 2.0f, 1};
+    case LE_OPERATOR_OP_USER_EXPANSION: return (op_param_def){0.0f, 0.0f, 5.0f, 1};
+    default: return (op_param_def){1.0f, 0.0f, 1.0f, 1}; /* normalize */
+  }
+}
+
+static op_param_def param_def(int32_t p) {
+  if (p < LE_OPERATOR_ALGORITHM) {
+    return op_field(p / LE_OPERATOR_OP_FIELDS, p % LE_OPERATOR_OP_FIELDS);
+  }
+  if (p >= LE_OPERATOR_LFO_ENV && p < LE_OPERATOR_LFO_ENV + LE_OPERATOR_ENV_FIELDS) {
+    return env_field(p - LE_OPERATOR_LFO_ENV, 0);
+  }
+  if (p >= LE_OPERATOR_PITCH_ENV && p < LE_OPERATOR_PITCH_ENV + LE_OPERATOR_ENV_FIELDS) {
+    return env_field(p - LE_OPERATOR_PITCH_ENV, 2);
+  }
+  if (p >= LE_OPERATOR_FILTER_ENV && p < LE_OPERATOR_FILTER_ENV + LE_OPERATOR_ENV_FIELDS) {
+    return env_field(p - LE_OPERATOR_FILTER_ENV, 1);
+  }
+  if (p >= LE_OPERATOR_ROUTE) {
+    return ((p - LE_OPERATOR_ROUTE) & 1) == 0 ? (op_param_def){0.0f, 0.0f, 23.0f, 1}
+                                              : (op_param_def){0.0f, -100.0f, 100.0f, 0};
+  }
+  switch (p) {
+    case LE_OPERATOR_ALGORITHM: return (op_param_def){0.0f, 0.0f, 10.0f, 1};
+    case LE_OPERATOR_VOICES: return (op_param_def){5.0f, 0.0f, 15.0f, 1};
+    case LE_OPERATOR_RETRIGGER_MODE: return (op_param_def){1.0f, 0.0f, 1.0f, 1};
+    case LE_OPERATOR_INTERPOLATION: return (op_param_def){1.0f, 0.0f, 1.0f, 1};
+    case LE_OPERATOR_ANTIALIAS: return (op_param_def){1.0f, 0.0f, 1.0f, 1};
+    case LE_OPERATOR_TRANSPOSE: return (op_param_def){0.0f, -48.0f, 48.0f, 1};
+    case LE_OPERATOR_PITCH_BEND_RANGE: return (op_param_def){5.0f, 0.0f, 24.0f, 1};
+    case LE_OPERATOR_VOLUME: return (op_param_def){1.0f, 0.0f, 1.995f, 0};
+    case LE_OPERATOR_PAN: return (op_param_def){0.0f, -1.0f, 1.0f, 0};
+    case LE_OPERATOR_PAN_KEY: return (op_param_def){0.0f, 0.0f, 100.0f, 0};
+    case LE_OPERATOR_PAN_RANDOM: return (op_param_def){0.0f, 0.0f, 100.0f, 0};
+    case LE_OPERATOR_TONE: return (op_param_def){0.7f, 0.0f, 1.0f, 0};
+    case LE_OPERATOR_SPREAD: return (op_param_def){0.0f, 0.0f, 100.0f, 0};
+    case LE_OPERATOR_GLIDE_ON: return (op_param_def){0.0f, 0.0f, 1.0f, 1};
+    case LE_OPERATOR_GLIDE_TIME: return (op_param_def){50.0f, 0.1f, 10000.0f, 0};
+    case LE_OPERATOR_LFO_ON: return (op_param_def){0.0f, 0.0f, 1.0f, 1};
+    case LE_OPERATOR_LFO_TYPE: return (op_param_def){0.0f, 0.0f, 6.0f, 1};
+    case LE_OPERATOR_LFO_RANGE: return (op_param_def){0.0f, 0.0f, 2.0f, 1};
+    case LE_OPERATOR_LFO_RATE: return (op_param_def){100.0f, 0.0f, 127.0f, 0};
+    case LE_OPERATOR_LFO_SYNCED_RATE: return (op_param_def){3.0f, 0.0f, 14.0f, 1};
+    case LE_OPERATOR_LFO_RATE_KEY: return (op_param_def){0.0f, 0.0f, 1.0f, 0};
+    case LE_OPERATOR_LFO_RETRIGGER: return (op_param_def){1.0f, 0.0f, 1.0f, 1};
+    case LE_OPERATOR_LFO_AMOUNT: return (op_param_def){1.0f, 0.0f, 1.0f, 0};
+    case LE_OPERATOR_LFO_AMOUNT_A: return (op_param_def){100.0f, 0.0f, 100.0f, 0};
+    case LE_OPERATOR_LFO_AMOUNT_VEL: return (op_param_def){0.0f, -1.0f, 1.0f, 0};
+    case LE_OPERATOR_LFO_PITCH_ENV_ON: return (op_param_def){0.0f, 0.0f, 1.0f, 1};
+    case LE_OPERATOR_LFO_DEST: return (op_param_def){0.0f, 0.0f, 23.0f, 1};
+    case LE_OPERATOR_LFO_DEST_AMOUNT: return (op_param_def){100.0f, -100.0f, 100.0f, 0};
+    case LE_OPERATOR_PITCH_ENV_ON: return (op_param_def){0.0f, 0.0f, 1.0f, 1};
+    case LE_OPERATOR_PITCH_ENV_AMOUNT: return (op_param_def){1.0f, -1.0f, 1.0f, 0};
+    case LE_OPERATOR_PITCH_ENV_AMOUNT_A: return (op_param_def){100.0f, 0.0f, 100.0f, 0};
+    case LE_OPERATOR_PITCH_ENV_DEST: return (op_param_def){0.0f, 0.0f, 23.0f, 1};
+    case LE_OPERATOR_PITCH_ENV_DEST_AMOUNT: return (op_param_def){100.0f, -100.0f, 100.0f, 0};
+    case LE_OPERATOR_ENV_TIME: return (op_param_def){0.0f, -100.0f, 100.0f, 0};
+    case LE_OPERATOR_ENV_TIME_KEY: return (op_param_def){0.0f, -100.0f, 100.0f, 0};
+    case LE_OPERATOR_ENV_TIME_ATTACK: return (op_param_def){1.0f, 0.0f, 1.0f, 1};
+    case LE_OPERATOR_FILTER_ON: return (op_param_def){0.0f, 0.0f, 1.0f, 1};
+    case LE_OPERATOR_FILTER_TYPE: return (op_param_def){0.0f, 0.0f, 4.0f, 1};
+    case LE_OPERATOR_FILTER_CIRCUIT_LPHP: return (op_param_def){0.0f, 0.0f, 4.0f, 1};
+    case LE_OPERATOR_FILTER_CIRCUIT_BPNOMO: return (op_param_def){0.0f, 0.0f, 1.0f, 1};
+    case LE_OPERATOR_FILTER_SLOPE: return (op_param_def){0.0f, 0.0f, 1.0f, 1};
+    case LE_OPERATOR_FILTER_FREQ: return (op_param_def){18500.0f, 30.0f, 18500.0f, 0};
+    case LE_OPERATOR_FILTER_RES: return (op_param_def){0.0f, 0.0f, 1.25f, 0};
+    case LE_OPERATOR_FILTER_MORPH: return (op_param_def){0.0f, 0.0f, 1.0f, 0};
+    case LE_OPERATOR_FILTER_DRIVE: return (op_param_def){0.0f, 0.0f, 24.0f, 0};
+    case LE_OPERATOR_FILTER_VEL: return (op_param_def){0.0f, -100.0f, 100.0f, 0};
+    case LE_OPERATOR_FILTER_KEY: return (op_param_def){0.0f, -200.0f, 100.0f, 0};
+    case LE_OPERATOR_FILTER_ENV_AMOUNT: return (op_param_def){0.0f, -100.0f, 100.0f, 0};
+    case LE_OPERATOR_FILTER_LFO_ON: return (op_param_def){0.0f, 0.0f, 1.0f, 1};
+    case LE_OPERATOR_SHAPER_TYPE: return (op_param_def){0.0f, 0.0f, 4.0f, 1};
+    case LE_OPERATOR_SHAPER_DRY_WET: return (op_param_def){100.0f, 0.0f, 100.0f, 0};
+    case LE_OPERATOR_SHAPER_DRIVE: return (op_param_def){0.0f, -12.0f, 12.0f, 0};
+    case LE_OPERATOR_ROUTE_NEUTRAL_KEY: return (op_param_def){60.0f, 0.0f, 127.0f, 1};
+    default: return (op_param_def){0.0f, 0.0f, 1.0f, 0};
+  }
+}
+
+float le_operator_default(int32_t param) {
+  if (param < 0 || param >= LE_OPERATOR_PARAMS) return 0.0f;
+  return param_def(param).def;
+}
+
+float le_operator_clamp(int32_t param, float value) {
+  if (param < 0 || param >= LE_OPERATOR_PARAMS) return 0.0f;
+  const op_param_def p = param_def(param);
+  if (value != value) return p.def;
+  if (value < p.lo) value = p.lo;
+  if (value > p.hi) value = p.hi;
+  return p.step ? floorf(value + 0.5f) : value;
+}
+
+static float vf(const le_operator* d, int32_t p) { return d->values[p]; }
+static int32_t vi(const le_operator* d, int32_t p) { return (int32_t)d->values[p]; }
+static float opf(const le_operator* d, int32_t op, int32_t f) {
+  return d->values[LE_OPERATOR_OP(op, f)];
+}
+static int32_t opi(const le_operator* d, int32_t op, int32_t f) {
+  return (int32_t)d->values[LE_OPERATOR_OP(op, f)];
+}
+
+static float clampf(float x, float lo, float hi) {
+  return x < lo ? lo : x > hi ? hi : x;
+}
+
+/* Live's 32-bit linear congruential generator (1664525, 1013904223), its
+ * low 23 bits filled into a float's mantissa for [1, 2) and mapped to
+ * [-1, 1) by x 2 - 3. */
+static uint32_t lcg(uint32_t* s) {
+  *s = *s * 1664525u + 1013904223u;
+  return *s;
+}
+static float lcg_bipolar(uint32_t* s) {
+  union { uint32_t u; float f; } m;
+  m.u = (lcg(s) & 0x7fffffu) | 0x3f800000u;
+  return m.f * 2.0f + -3.0f;
+}
+/* the same draw mapped to [0, 1) */
+static float lcg_unit(uint32_t* s) { return (lcg_bipolar(s) + 1.0f) * 0.5f; }
+
+/* ---- shared tables ---- */
+
+/* 2^x for x in -32..32, 512 points a unit, with guard points. */
+#define EXP2_N 0x8003
+static float g_exp2[EXP2_N];
+/* note numbers of 1..22050 Hz (5512 points) and 0.001..10 Hz (2048 points):
+ * the Sync LFO's Hz back to a note */
+static float g_note_hi[5512 + 3], g_note_lo[2048 + 3];
+/* the LFO's shapes, 512 points and a guard */
+static float g_lfo_tables[5][513];
+/* the curved envelope's two shapes, 4096 points in 2^-30 units, and their
+ * slopes over 256 sub-steps */
+static int32_t g_curve_t0[2][4096], g_curve_t1[2][4096];
+static float g_env_eps;        /* 10^-4.2: the one-pole's reach */
+static float g_env_eps_log;    /* -ln of it */
+static float g_curve_k;        /* -ln 10^-3.95: the curve's span */
+
+/* The cubic between table points a, b, c, e at fraction f, with Live's
+ * fused multiply-adds. */
+static float cubic4(float a, float b, float c, float e, float f) {
+  const float q3 = (e + fmaf(b - c, 3.0f, -a)) * 0.5f;
+  const float q2 = fmaf(-fmaf(b, 5.0f, e), 0.5f, fmaf(c, 2.0f, a));
+  const float q1 = (c - a) * 0.5f;
+  return fmaf(fmaf(fmaf(q3, f, q2), f, q1), f, b);
+}
+
+/* 2^x through the table, cubic between points */
+static float exp2_cubic(float x) {
+  const float u = (x - -32.0f) * 512.0f;
+  const int32_t i = (int32_t)u;
+  const float f = u - (float)i;
+  const float* t = g_exp2 + i;
+  return cubic4(t[-1], t[0], t[1], t[2], f);
+}
+/* the same table read linearly */
+static float exp2_linear(float x) {
+  const float u = 512.0f * (x - -32.0f);
+  const int32_t i = (int32_t)u;
+  const float* t = g_exp2 + i;
+  return fmaf(u - (float)i, t[1] - t[0], t[0]);
+}
+static float note_hz(float note) { return exp2_cubic((note + -69.0f) / 12.0f) * 440.0f; }
+
+/* a note number for `hz`, cubic between points */
+static float hz_note(float hz) {
+  const float* tab;
+  float u;
+  if (hz >= 10.0f) {
+    tab = g_note_hi;
+    u = (hz - 1.0f) * ((float)5512 / 22049.0f);
+  } else {
+    tab = g_note_lo;
+    u = (hz - 0.001f) * 204.82049560546875f;
+  }
+  const int32_t i = (int32_t)u;
+  const float f = u - (float)i;
+  const float* t = tab + i;
+  return cubic4(t[-1], t[0], t[1], t[2], f);
+}
+
+static void shared_tables_build(void) {
+  for (int32_t i = 0; i < EXP2_N; ++i) {
+    g_exp2[i] = exp2f((float)i * 3.0517578e-05f * 64.0f + -32.0f);
+  }
+  for (int32_t i = 0; i < 5512 + 3; ++i) {
+    g_note_hi[i] = log2f((((float)i / 5512.0f) * 22049.0f + 1.0f) / 440.0f) * 12.0f + 69.0f;
+  }
+  for (int32_t i = 0; i < 2048 + 3; ++i) {
+    g_note_lo[i] = log2f(((float)i * 0.00048828125f * 9.999f + 0.001f) / 440.0f) * 12.0f + 69.0f;
+  }
+  /* the LFO: Sine, Square, Triangle, Saw Up, Saw Down */
+  for (int32_t i = 0; i < 512; ++i) {
+    g_lfo_tables[0][i] = sinf((float)i * 0.012271847f);
+    g_lfo_tables[1][i] = i < 256 ? 1.0f : -1.0f;
+    g_lfo_tables[2][i] = i < 256 ? -1.0f + (float)i * 0.0078125f
+                                 : 1.0f + (float)(i - 256) * -0.0078125f;
+    g_lfo_tables[3][i] = i < 511 ? -1.0f + (float)i * 0.0039138943f : -1.0f;
+    g_lfo_tables[4][i] = i < 511 ? 1.0f + (float)i * -0.0039138943f : 1.0f;
+  }
+  g_lfo_tables[0][512] = sinf(512.0f * 0.012271847f);
+  g_lfo_tables[1][512] = 1.0f;
+  g_lfo_tables[2][512] = -1.0f;
+  g_lfo_tables[3][512] = -1.0f;
+  g_lfo_tables[4][512] = 1.0f;
+  /* the envelopes' constants and curve shapes: e^-x and 1 - e^(x - k'),
+   * each over 0..k, moved to end at 0 and scaled to start at 1 */
+  g_env_eps = op_exp10f(-4.2f);
+  g_env_eps_log = -logf(g_env_eps);
+  g_curve_k = -logf(op_exp10f(-3.95f));
+  static float v[4096 + 3];
+  for (int32_t s = 0; s < 2; ++s) {
+    for (int32_t i = 0; i < 4096 + 3; ++i) {
+      const float x = g_curve_k * ((float)i * 0.000244140625f) + 0.0f;
+      v[i] = s == 0 ? expf(-x) : 1.0f - expf(x - g_env_eps_log);
+    }
+    float lo = 3.4028233e+38f;
+    for (int32_t i = 0; i < 4096; ++i) lo = v[i] <= lo ? v[i] : lo;
+    for (int32_t i = 0; i < 4096 + 3; ++i) v[i] = v[i] - lo;
+    float hi = 0.0f;
+    for (int32_t i = 0; i < 4096; ++i) hi = hi <= fabsf(v[i]) ? fabsf(v[i]) : hi;
+    if (hi != 0.0f) {
+      const float r = 1.0f / hi;
+      for (int32_t i = 0; i < 4096 + 3; ++i) v[i] = r * v[i];
+    }
+    for (int32_t i = 0; i < 4096; ++i) g_curve_t0[s][i] = (int32_t)(v[i] * 1073741824.0f);
+    for (int32_t i = 0; i < 4095; ++i) {
+      g_curve_t1[s][i] = (g_curve_t0[s][i + 1] - g_curve_t0[s][i]) / 256;
+    }
+    g_curve_t1[s][4095] = 0;
+  }
+}
+
+/* ---- wave tables ---- */
+
+/* Each wave is a 4096-sample table with a guard sample; its band-limited
+ * copies (for Antialias) are full-size tables too, keeping P, P/2 .. 1
+ * harmonics for P the power of two at or above the wave's top harmonic. */
+static le_rfft_plan g_plan;
+static float g_wave_store[22][LE_OPERATOR_WAVE_FLOATS];
+static le_operator_wave g_waves[22];
+static pthread_once_t g_tables_once = PTHREAD_ONCE_INIT;
+
+static int32_t pow2_ceil(int32_t h) {
+  int32_t p = 1;
+  while (p < h) p <<= 1;
+  return p;
+}
+
+/* Fills `w`'s copies (after the full table in `store`) from the full
+ * table's spectrum, for a wave whose highest harmonic is `h`. */
+static void build_copies(le_operator_wave* w, float* store, int32_t h) {
+  float re[N_TABLE / 2 + 1], im[N_TABLE / 2 + 1], bre[N_TABLE / 2 + 1], bim[N_TABLE / 2 + 1];
+  le_rfft_fwd(&g_plan, store, re, im);
+  w->levels = 1;
+  for (int32_t lim = pow2_ceil(h); lim >= 1 && w->levels < LE_OPERATOR_LEVELS; lim >>= 1) {
+    if (lim >= h) continue;
+    for (int32_t k = 0; k <= N_TABLE / 2; ++k) {
+      const int keep = k <= lim && k < N_TABLE / 2;
+      bre[k] = keep ? re[k] : 0.0f;
+      bim[k] = keep ? im[k] : 0.0f;
+    }
+    float* t = store + w->levels * (N_TABLE + 1);
+    le_rfft_inv(&g_plan, bre, bim, t);
+    t[N_TABLE] = t[0];
+    w->level[w->levels] = t;
+    w->limit[w->levels] = lim;
+    w->levels++;
+  }
+}
+
+/* The peak is kept as the wave's gain and the table is multiplied by its
+ * reciprocal. */
+static float normalise(float* t) {
+  float peak = 0.0f;
+  for (int32_t i = 0; i <= N_TABLE; ++i) peak = fmaxf(peak, fabsf(t[i]));
+  if (peak != 0.0f) {
+    const float r = 1.0f / peak;
+    for (int32_t i = 0; i < N_TABLE; ++i) t[i] *= r;
+    t[N_TABLE] = t[0];
+  }
+  return peak;
+}
+
+/* Builds `w` from sine amplitudes amp[1..h] by inverse transform; `bits`
+ * quantizes the samples to 2^(bits-1) steps a unit (Sine 4 and 8 Bit);
+ * peak-normalised when `normalise_it`, the peak kept as the gain when
+ * `keep_gain`. */
+static void build_additive(le_operator_wave* w, float* store, const float* amp, int32_t h,
+                           int32_t bits, int normalise_it, int keep_gain) {
+  float re[N_TABLE / 2 + 1], im[N_TABLE / 2 + 1];
+  for (int32_t k = 0; k <= N_TABLE / 2; ++k) {
+    re[k] = 0.0f;
+    im[k] = k >= 1 && k <= h && k < N_TABLE / 2 ? -amp[k] * (float)(N_TABLE / 2) : 0.0f;
+  }
+  le_rfft_inv(&g_plan, re, im, store);
+  if (bits > 0) {
+    const float q = ldexpf(1.0f, bits) * 0.5f;
+    for (int32_t i = 0; i < N_TABLE; ++i) store[i] = (float)(int32_t)(q * store[i]) / q;
+  }
+  store[N_TABLE] = store[0];
+  w->level[0] = store;
+  w->limit[0] = h;
+  w->freq_mult = 1.0f;
+  w->white = 0;
+  w->gain = 1.0f;
+  if (normalise_it) {
+    const float peak = normalise(store);
+    if (keep_gain && peak != 0.0f) w->gain = peak;
+  }
+  build_copies(w, store, h);
+}
+
+/* Saw D and Square D, drawn: the saw falls from 1 in 4095 steps of 2/4095
+ * and its last sample is 1 again. */
+static void build_drawn(le_operator_wave* w, float* store, int square) {
+  const int32_t q = N_TABLE - 1;
+  const float c = -2.0f / (float)q;
+  for (int32_t i = 0; i < N_TABLE; ++i) {
+    store[i] = square ? (i < N_TABLE / 2 ? 1.0f : -1.0f) : i >= q ? 1.0f : (float)i * c + 1.0f;
+  }
+  store[N_TABLE] = store[0];
+  w->level[0] = store;
+  w->limit[0] = N_TABLE / 2;
+  w->freq_mult = 1.0f;
+  w->white = 0;
+  w->gain = normalise(store);
+  build_copies(w, store, N_TABLE / 2);
+}
+
+/* The noises: the generator stepped before each sample, its low 23 bits as
+ * (s mod 2^23) / 2^22 - 1, from a fixed seed, once per process; no copies;
+ * peak-normalized with the peak kept as the gain. */
+static float lcg_low23(uint32_t* s) {
+  return (float)(lcg(s) & 0x7fffffu) / 4194304.0f - 1.0f;
+}
+static void build_noise(le_operator_wave* w, float* store, uint32_t seed, int white) {
+  uint32_t s = seed;
+  for (int32_t i = 0; i < N_TABLE; ++i) store[i] = lcg_low23(&s);
+  store[N_TABLE] = store[0];
+  w->level[0] = store;
+  w->limit[0] = N_TABLE / 2;
+  w->levels = 1;
+  w->gain = normalise(store);
+  w->freq_mult = 1.0f / 64.0f;
+  w->white = white;
+}
+
+static void shaper_tables_build(void);
+static void tables_build(void) {
+  shaper_tables_build();
+  shared_tables_build();
+  le_rfft_plan_init(&g_plan, N_TABLE);
+  static float amp[N_TABLE / 2];
+  /* 0..2: Sine, and Sine 4 and 8 Bit */
+  for (int32_t w = 0; w < 3; ++w) {
+    memset(amp, 0, sizeof(amp));
+    amp[1] = 1.0f;
+    build_additive(&g_waves[w], g_wave_store[w], amp, 1, w == 0 ? 0 : w == 1 ? 4 : 8, 1, 1);
+  }
+  static const int32_t counts[7] = {3, 4, 6, 8, 16, 32, 64};
+  for (int32_t c = 0; c < 7; ++c) {
+    /* 3..9: Saw N, the first N harmonics at 2/(pi k) */
+    memset(amp, 0, sizeof(amp));
+    for (int32_t k = 1; k <= counts[c]; ++k) amp[k] = (float)(2.0 / OP_PI / k);
+    build_additive(&g_waves[3 + c], g_wave_store[3 + c], amp, counts[c], 0, 1, 1);
+    /* 11..17: Square N, the first N odd harmonics at 4/(pi k) */
+    memset(amp, 0, sizeof(amp));
+    for (int32_t j = 0; j < counts[c]; ++j) amp[2 * j + 1] = (float)(4.0 / OP_PI / (2 * j + 1));
+    build_additive(&g_waves[11 + c], g_wave_store[11 + c], amp, 2 * counts[c] - 1, 0, 1, 1);
+  }
+  build_drawn(&g_waves[10], g_wave_store[10], 0);
+  build_drawn(&g_waves[18], g_wave_store[18], 1);
+  /* 19: Triangle, the first 8 odd harmonics, alternating */
+  memset(amp, 0, sizeof(amp));
+  for (int32_t j = 0; j < 8; ++j) {
+    const int32_t k = 2 * j + 1;
+    amp[k] = (float)((j % 2 ? -8.0 : 8.0) / (OP_PI * OP_PI * k * k));
+  }
+  build_additive(&g_waves[19], g_wave_store[19], amp, 15, 0, 1, 1);
+  build_noise(&g_waves[20], g_wave_store[20], 0x275B6ACFu, 0);
+  build_noise(&g_waves[21], g_wave_store[21], 0x1D3EC3F7u, 1);
+}
+
+static void tables_ensure(void) { (void)pthread_once(&g_tables_once, tables_build); }
+
+/* Operator op's user wave from its drawn harmonics. */
+static void build_user(le_operator* d, int32_t op) {
+  static const float rolloff[6] = {0.0f, 0.25f, 0.5f, 1.0f, 3.0f, 4.0f};
+  float amp[N_TABLE / 2];
+  float drawn[64];
+  const int32_t m = 16 << opi(d, op, LE_OPERATOR_OP_USER_COUNT);
+  for (int32_t k = 0; k < 64; ++k) {
+    const float v = opf(d, op, LE_OPERATOR_OP_USER_HARMONIC + k);
+    drawn[k] = v > 0.0f ? powf(10.0f, (48.0f * v - 48.0f) / 20.0f) : 0.0f;
+  }
+  const int32_t mode = opi(d, op, LE_OPERATOR_OP_USER_EXPANSION);
+  memset(amp, 0, sizeof(amp));
+  for (int32_t k = 1; k < N_TABLE / 2; ++k) {
+    if (mode == 0) {
+      if (k <= m) amp[k] = drawn[k - 1];
+    } else {
+      amp[k] = drawn[(k - 1) % m] / (1.0f + rolloff[mode] * (float)(k - 1));
+    }
+  }
+  build_additive(&d->user[op], d->user_tables[op], amp, N_TABLE / 2, 0,
+                 opi(d, op, LE_OPERATOR_OP_USER_NORMALIZE), 0);
+}
+
+static const le_operator_wave* op_wave(const le_operator* d, int32_t op) {
+  const int32_t w = opi(d, op, LE_OPERATOR_OP_WAVE);
+  return w == 22 ? &d->user[op] : &g_waves[w];
+}
+
+/* Antialias's table for increment `inc`: the richest whose limit times the
+ * whole increment stays below half the table. */
+static const float* pick_table(const le_operator_wave* w, float inc, int aa) {
+  if (!aa) return w->level[0];
+  const int32_t step = (int32_t)inc;
+  for (int32_t l = 0; l < w->levels; ++l) {
+    if (w->limit[l] * step < N_TABLE / 2) return w->level[l];
+  }
+  return w->level[w->levels - 1];
+}
+
+/* ---- envelopes ---- */
+
+/* One envelope's stored fields, starting at parameter `base`. The pitch
+ * envelope's levels arrive as frequency ratios (env_par_pitch). */
+typedef struct env_par {
+  float at, al, as, dt, dl, ds, sl, rt, rl, rs, lt, tvel;
+  int32_t loop, repeat;
+} env_par;
+
+static env_par env_par_at(const le_operator* d, int32_t base) {
+  const float* v = d->values + base;
+  env_par e;
+  e.at = v[LE_OPERATOR_ENV_ATTACK_TIME];
+  e.al = v[LE_OPERATOR_ENV_ATTACK_LEVEL];
+  e.as = v[LE_OPERATOR_ENV_ATTACK_SLOPE];
+  e.dt = v[LE_OPERATOR_ENV_DECAY_TIME];
+  e.dl = v[LE_OPERATOR_ENV_DECAY_LEVEL];
+  e.ds = v[LE_OPERATOR_ENV_DECAY_SLOPE];
+  e.sl = v[LE_OPERATOR_ENV_SUSTAIN];
+  e.rt = v[LE_OPERATOR_ENV_RELEASE_TIME];
+  e.rl = v[LE_OPERATOR_ENV_RELEASE_LEVEL];
+  e.rs = v[LE_OPERATOR_ENV_RELEASE_SLOPE];
+  e.loop = (int32_t)v[LE_OPERATOR_ENV_LOOP_MODE];
+  e.lt = v[LE_OPERATOR_ENV_LOOP_TIME];
+  e.repeat = (int32_t)v[LE_OPERATOR_ENV_REPEAT];
+  e.tvel = v[LE_OPERATOR_ENV_TIME_VEL];
+  /* an operator's or the LFO's level at its -70 dB floor is the
+   * parameter's -inf: the envelope receives 0 */
+  if (base < LE_OPERATOR_ALGORITHM || base == LE_OPERATOR_LFO_ENV) {
+    float* lv[4] = {&e.al, &e.dl, &e.sl, &e.rl};
+    for (int32_t i = 0; i < 4; ++i) {
+      if (*lv[i] <= 0.00031622799f) *lv[i] = 0.0f;
+    }
+  }
+  return e;
+}
+
+/* RepeatTime's note values, in beats. */
+static const double kRepeatBeats[15] = {1.0 / 12, 0.125, 1.0 / 6, 0.25, 1.0 / 3,
+                                        0.5, 2.0 / 3, 1.0, 4.0 / 3, 2.0,
+                                        4.0, 6.0, 8.0, 12.0, 16.0};
+
+/* A state's length in steps (samples, or ticks for an event envelope):
+ * its time x the rate / the step x the three time factors, rounded, at
+ * least the step's size in samples; sustain's and the fast fade's glide 1
+ * ms, at least 32. */
+static float env_length(const le_operator_env* e, const env_par* p, int32_t state, float rate_ms) {
+  const float r = e->res < 1.0f ? 1.0f : e->res;
+  const float lo = 1.0f / (e->res < 1.0f ? e->res : 1.0f);
+  float n;
+  if (state == ENV_SUSTAIN || state == ENV_FADE) {
+    n = (float)(int32_t)roundf(rate_ms / r);
+    if (r > n) n = r;
+    if (n < lo) n = lo;
+    const float m = r < 32.0f ? 32.0f : r;
+    return n < m ? m : n;
+  }
+  const float t = state == ENV_ATTACK ? p->at : state == ENV_DECAY ? p->dt
+                : state == ENV_LOOP ? p->lt : state == ENV_RELEASE ? p->rt : 1.0f;
+  n = (t * rate_ms) / r * (e->fvel * e->fglob * e->fmod);
+  n = (float)(int32_t)roundf(n);
+  if (r > n) n = r;
+  return n < lo ? lo : n;
+}
+
+/* A state's target (before the scale), its slope, and the level it jumps
+ * to when it starts afresh (< 0: it starts from the current value). */
+static float env_target(const env_par* p, int32_t state) {
+  switch (state) {
+    case ENV_ATTACK: return p->dl;
+    case ENV_DECAY:
+    case ENV_SUSTAIN: return p->sl;
+    case ENV_LOOP: return p->al;
+    default: return p->rl;
+  }
+}
+static float env_slope(const env_par* p, int32_t state) {
+  switch (state) {
+    case ENV_ATTACK: return p->as;
+    case ENV_DECAY: return p->ds;
+    case ENV_LOOP:
+    case ENV_FADE: return 0.0f;
+    case ENV_RELEASE: return p->rs;
+    default: return 1.0f;
+  }
+}
+
+/* The one-pole's coefficient: within 10^-4.2 of the target as its time
+ * runs out, for a span of at least twice that. */
+static float env_onepole(float span, float n) {
+  const float eps = fmaf(g_env_eps, 1.0f, 1e-12f);
+  const float two = eps + eps;
+  const float s = two <= fabsf(span) ? fabsf(span) : two;
+  if (n <= 10.0f) n = 10.0f;
+  return 1e-12f - logf(eps / s) / n;
+}
+
+/* The linear and one-pole generator aimed from the current value at
+ * `target` over `n` samples: slope 0 steps linearly, slope 1 runs the
+ * one-pole; any other slope keeps the coefficients it had. */
+static void env_aim(le_operator_env* e, float slope, float target, float n) {
+  if (slope == 1.0f) {
+    const float c = env_onepole(-(target - e->y), n);
+    e->b = 1.0f - c;
+    e->a = c * target;
+  } else if (slope == 0.0f) {
+    e->a = (target - e->y) / n;
+    e->b = 1.0f;
+  }
+}
+
+/* The curved generator from the current value to `target` over `n`
+ * samples: a straight line weighted 1 - |s| and the shape weighted |s|,
+ * the shape's position a 30-bit phase. */
+static void env_curve_aim(le_operator_env* e, float slope, float target, float n) {
+  const float span = e->y - target;
+  e->cscale = (double)(fabsf(slope) * span) * 9.313225746154785e-10;
+  e->cshape = slope <= 0.0f;
+  const float lin = 1.0f - fabsf(slope);
+  int32_t inc = (int32_t)n != 0 ? 0x40000000 / (int32_t)n : 0;
+  if (inc < 2) inc = 1;
+  e->cphase = 0;
+  e->cinc = inc;
+  e->cbase = (double)(lin * span + target);
+  e->cslope = (double)(-(lin * span) / n);
+}
+
+static void env_hold(le_operator_env* e) {
+  if (e->curved) {
+    e->cshape = 0;
+    e->cscale = 0.0;
+    e->cphase = 0;
+    e->cinc = 0;
+    e->cbase = (double)e->y;
+    e->cslope = 0.0;
+  } else {
+    e->b = 1.0f;
+    e->a = 0.0f;
+  }
+}
+
+/* One sample of the curved generator. */
+static float env_curve_tick(le_operator_env* e) {
+  const uint32_t i = e->cphase >> 18;
+  const int32_t f = (int32_t)((e->cphase >> 10) & 0xffu);
+  e->y = (float)(e->cbase + (double)(int32_t)(g_curve_t0[e->cshape][i] +
+                                              g_curve_t1[e->cshape][i] * f) * e->cscale);
+  e->cphase += (uint32_t)e->cinc;
+  e->cbase += e->cslope;
+  return e->y;
+}
+
+/* Starts `state`, from the level it starts at or (`from_current`) from the
+ * current value. */
+static void env_set(le_operator_env* e, const env_par* p, int32_t state, int from_current,
+                    float rate_ms) {
+  e->state = state;
+  float start = e->y;
+  if (!from_current) {
+    if (state == ENV_ATTACK) start = p->al * e->scale;
+    else if (state == ENV_DECAY) start = p->dl * e->scale;
+    else if (state == ENV_SUSTAIN) start = p->sl * e->scale;
+  }
+  const float target = env_target(p, state) * e->scale;
+  const float n = env_length(e, p, state, rate_ms);
+  const float slope = env_slope(p, state);
+  e->y = start;
+  if (e->curved) env_curve_aim(e, slope, target, n);
+  else env_aim(e, slope, target, n);
+  e->timer = (int32_t)n;
+  e->since = 0;
+}
+
+/* What follows a state that has run its time. Returns
+ * 1 when the envelope has just ended. */
+static int env_end(le_operator_env* e, const env_par* p, float rate_ms) {
+  switch (e->state) {
+    case ENV_ATTACK: env_set(e, p, ENV_DECAY, 0, rate_ms); break;
+    case ENV_DECAY:
+      env_set(e, p, p->loop == LOOP_TRIGGER ? ENV_RELEASE : p->loop == LOOP_LOOP ? ENV_LOOP : ENV_SUSTAIN,
+              0, rate_ms);
+      break;
+    case ENV_LOOP: env_set(e, p, ENV_ATTACK, 0, rate_ms); break;
+    case ENV_SUSTAIN:
+      env_hold(e);
+      e->timer = -1;
+      break;
+    case ENV_RELEASE:
+      if (e->early) {
+        env_set(e, p, ENV_FADE, 0, rate_ms);
+        e->repeat = -1.0;
+        break;
+      }
+      /* fall through */
+    case ENV_FADE:
+      e->state = ENV_OFF;
+      env_hold(e);
+      e->timer = -1;
+      e->since = 0;
+      return 1;
+    default: break;
+  }
+  e->since = 0;
+  return 0;
+}
+
+/* A new scale: a running segment is aimed afresh at its scaled target over
+ * the time it has left. Returns 1 when the
+ * envelope has just ended. */
+static int env_rescale(le_operator_env* e, const env_par* p, float scale, float rate_ms) {
+  if (e->scale == scale) return 0;
+  e->scale = scale;
+  if (e->state > ENV_RELEASE || e->state == ENV_LOOP) return 0;
+  const float n = env_length(e, p, e->state, rate_ms);
+  float left;
+  if (e->state == ENV_SUSTAIN) {
+    if (n <= 1.0f) return env_end(e, p, rate_ms);
+    left = n;
+  } else {
+    const float rest = n - (float)e->since;
+    left = rest <= n ? rest : n;
+    if (rest < 0.0f) left = 0.0f;
+    if (e->res * left <= (e->res < 1.0f ? 1.0f : e->res)) return env_end(e, p, rate_ms);
+  }
+  const float target = env_target(p, e->state) * e->scale;
+  if (e->curved) env_curve_aim(e, env_slope(p, e->state), target, left);
+  else env_aim(e, env_slope(p, e->state), target, left);
+  e->timer = (int32_t)left;
+  return 0;
+}
+
+/* Beat's and Sync's repeat, in samples from now: Beat counts its period
+ * from the note, Sync moves it on to the song's sixteenth grid. */
+static double env_repeat_start(const env_par* p, double clock, float bpm, int32_t rate) {
+  const double spb = 60.0 / (double)bpm * (double)rate;
+  const double period = kRepeatBeats[p->repeat] * spb;
+  if (p->loop != LOOP_SYNC) return period;
+  const double grid = 0.25 * spb;
+  const double at = clock + period;
+  return ceil(at / grid - 1e-6) * grid - clock;
+}
+
+/* The note's start: the attack from its initial level, or the decay from
+ * its peak when the attack is the minimal 0.1 ms. */
+static void env_note_on(le_operator_env* e, const env_par* p, float rate_ms, double clock,
+                        float bpm, int32_t rate) {
+  const int attack = fabsf(p->at + -0.1f) > 0.01f;
+  env_set(e, p, attack ? ENV_ATTACK : ENV_DECAY, 0, rate_ms);
+  e->repeat = (p->loop == LOOP_BEAT || p->loop == LOOP_SYNC)
+                  ? env_repeat_start(p, clock, bpm, rate) : -1.0;
+}
+
+/* The note's end: the release from the current value; Trigger ignores it.
+ * A carrier's envelope already below -60 dB of its scale fades at once,
+ * and its exponential release ends where it crosses that level. */
+static void env_note_off(le_operator_env* e, const env_par* p, float rate_ms) {
+  if (p->loop == LOOP_TRIGGER) return;
+  float db = e->scale <= 0.0f ? -200.0f : log10f(e->scale) * 20.0f + -60.0f;
+  if (db < -84.0f) db = -84.0f;
+  const float floor_level = op_exp10f(db * 0.05f);
+  e->repeat = -1.0;
+  if (e->early && e->y < floor_level) {
+    env_set(e, p, ENV_FADE, 1, rate_ms);
+    return;
+  }
+  env_set(e, p, ENV_RELEASE, 1, rate_ms);
+  if (e->early && p->rs == 1.0f && !e->curved) {
+    const float t = (logf(floor_level) - logf(e->y)) / (e->b + -1.0f);
+    const float n = 1.0f <= t * 1.0f ? t * 1.0f : 1.0f;
+    const int32_t at = (int32_t)n;
+    if (at <= e->timer) e->timer = at;
+  }
+}
+
+/* Steal: every state fades to the end level over 1 ms. */
+static void env_steal(le_operator_env* e, const env_par* p, float rate_ms) {
+  env_set(e, p, ENV_FADE, 1, rate_ms);
+  e->repeat = -1.0;
+}
+
+/* Before a sample: a state whose time has run out moves on, and Beat and
+ * Sync retrigger the attack from the current value when their period
+ * comes round, unless the envelope is releasing or off.
+ * Returns 1 when the envelope has just ended. */
+static int env_due(le_operator_env* e, const env_par* p, float rate_ms, float bpm, int32_t rate) {
+  int ended = 0;
+  if (e->repeat >= 0.0) {
+    e->repeat -= (double)e->res;
+    if (e->repeat < 0.0) {
+      e->repeat += kRepeatBeats[p->repeat] * 60.0 / (double)bpm * (double)rate;
+      if (e->state != ENV_RELEASE && e->state != ENV_OFF) env_set(e, p, ENV_ATTACK, 1, rate_ms);
+    }
+  }
+  if (e->timer == 0) ended = env_end(e, p, rate_ms);
+  return ended;
+}
+
+/* After a sample. */
+static void env_step(le_operator_env* e) {
+  if (e->timer > 0) e->timer--;
+  e->since++;
+}
+
+/* An event envelope's tick: a state that
+ * has run its time moves on, then it passes on the value it computed the
+ * tick before and computes the next. */
+static float env_event(le_operator_env* e, const env_par* p, float rate_ms, float bpm,
+                       int32_t rate) {
+  if (e->fresh) e->fresh = 0;
+  else env_step(e);
+  env_due(e, p, rate_ms, bpm, rate);
+  const float out = e->y;
+  if (e->state != ENV_OFF) env_curve_tick(e);
+  return out;
+}
+
+/* ---- algorithms ---- */
+
+/* Per algorithm and operator (A..D): the bus each operator reads (0..2, or
+ * 5: its own output, through the feedback filter) and the bus it adds to
+ * (0..2, or 3: the output). */
+static const uint8_t kIn[11][4] = {
+    {2, 1, 0, 5}, {0, 1, 5, 5}, {1, 0, 5, 5}, {1, 0, 0, 5}, {1, 1, 0, 5}, {5, 1, 0, 5},
+    {0, 5, 5, 5}, {0, 5, 1, 5}, {0, 0, 0, 5}, {5, 5, 0, 5}, {5, 5, 5, 5}};
+static const uint8_t kOut[11][4] = {
+    {3, 2, 1, 0}, {3, 0, 1, 1}, {3, 1, 0, 1}, {3, 1, 1, 0}, {3, 3, 1, 0}, {3, 3, 1, 0},
+    {3, 0, 0, 0}, {3, 0, 3, 1}, {3, 3, 3, 0}, {3, 3, 3, 0}, {3, 3, 3, 3}};
+#define FB_IN 5
+#define OUT_BUS 3
+
+static int is_carrier(int32_t alg, int32_t op) { return kOut[alg][op] == OUT_BUS; }
+
+/* ---- the operators: one engine sample ---- */
+
+/* What the kernel needs that holds for a whole sample. */
+typedef struct kernel_ctx {
+  int32_t alg, interp, lfo_kind, penv_on;
+  int32_t lfo_op[LE_OPERATOR_OPS], penv_op[LE_OPERATOR_OPS];
+  int32_t aa;
+} kernel_ctx;
+
+/* The four operators of one engine sample, side by side: each reads the
+ * buses of the previous sample (or its own last output, through the
+ * feedback filter), so every modulation path is a sample late, and the
+ * outputs add to the buses A first. `mul` is the LFO's and pitch envelope's
+ * factor on each increment, < 0 for none. Returns the output bus. */
+static float osc_tick(le_operator_voice* v, int32_t alg, int interp, const float* mul) {
+  float prev[4];
+  memcpy(prev, v->bus, sizeof(prev));
+  v->bus[0] = v->bus[1] = v->bus[2] = v->bus[3] = 0.0f;
+  for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) {
+    le_operator_osc* o = &v->osc[op];
+    const int32_t in = kIn[alg][op];
+    const float x = in == FB_IN ? o->out : prev[in];
+    o->x2 = o->x1;
+    o->x1 = o->x0;
+    o->x0 = x;
+    o->y = (o->x0 * o->b0 + o->b1 * o->x1 + o->b2 * o->x2) - o->a1 * o->y;
+  }
+  float s[LE_OPERATOR_OPS];
+  for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) {
+    le_operator_osc* o = &v->osc[op];
+    const float inc = mul[op] < 0.0f ? o->inc : o->inc * mul[op];
+    const float p = o->phase + (inc + o->y);
+    const int32_t ip = (int32_t)p;
+    const int32_t idx = (N_TABLE - 1) & ip;
+    const float frac = p - (float)ip;
+    o->phase = frac + (float)idx;
+    s[op] = o->table[idx];
+    if (interp) s[op] = s[op] + (o->table[idx + 1] - s[op]) * frac;
+  }
+  for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) {
+    le_operator_osc* o = &v->osc[op];
+    le_operator_env* e = &v->env[op];
+    e->y = e->a + e->y * e->b;
+    o->out = o->amp * (s[op] * e->y);
+    o->amp = o->amp + o->amp_step;
+  }
+  for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) {
+    v->bus[kOut[alg][op]] = v->osc[op].out + v->bus[kOut[alg][op]];
+  }
+  return v->bus[OUT_BUS];
+}
+
+/* The LFO's sample: its shape, smoothed, times its envelope's value before
+ * this sample's step. */
+static void lfo_tick(le_operator_voice* v, int interp) {
+  float s;
+  if (v->lfo_kind == 1) {
+    const float p = v->lfo_phase + v->lfo_inc;
+    const int32_t ip = (int32_t)p;
+    const int32_t idx = 511 & ip;
+    const float frac = p - (float)ip;
+    float t = v->lfo_table[idx];
+    if (interp) t = fmaf(frac, v->lfo_table[idx + 1] - t, t);
+    v->lfo_phase = frac + (float)idx;
+    const float x1 = v->lfo_x0;
+    v->lfo_x1 = x1;
+    v->lfo_x0 = t * v->lfo_pb;
+    v->lfo_y = fmaf(-v->lfo_pa, v->lfo_y, x1 + v->lfo_x0);
+    s = v->lfo_y;
+  } else if (v->lfo_kind == 2) {
+    float ph = v->sh_phase;
+    if (0.5f <= ph) {
+      ph = fmodf(ph, 0.5f);
+      v->sh_val = lcg_bipolar(&v->rng);
+    }
+    v->sh_phase = v->sh_inc + ph;
+    s = v->sh_val;
+  } else {
+    float* z = v->nz;
+    const float x = lcg_bipolar(&v->rng) * 4.0f;
+    const float y = fmaf(-z[4], z[8], fmaf(-z[3], z[7], fmaf(z[2], z[6], fmaf(z[0], x, z[1] * z[5]))));
+    z[6] = z[5];
+    z[5] = x;
+    z[8] = z[7];
+    z[7] = y;
+    s = y;
+  }
+  v->lfo = s * v->lenv.y;
+  v->lenv.y = fmaf(v->lenv.y, v->lenv.b, v->lenv.a);
+  v->lfo_a = v->lfo * v->lfo_amount_a;
+}
+
+/* The operators' factor on the increment: the pitch envelope's last ratio
+ * (or 1) plus the LFO (or 0), for the kernels that take one. */
+static float osc_mul(const le_operator_voice* v, const kernel_ctx* k, int32_t op) {
+  if (!k->penv_on && k->lfo_kind == 0) return -1.0f;
+  const float p = k->penv_on && k->penv_op[op] ? v->pmul_prev : 1.0f;
+  const float l = k->lfo_kind != 0 && k->lfo_op[op] ? v->lfo_a : 0.0f;
+  return k->penv_on ? p + l : (k->lfo_kind != 0 ? l + 1.0f : p);
+}
+
+/* The two-path half-band the 2x operators decimate through: two
+ * first-order allpasses a path, the second path a sample late. The
+ * coefficients are an order-4 half-band set, stored as data; they
+ * reproduce Live's Operator. */
+static const float kDecA[2] = {0.079866424f, 0.54535365f};
+static const float kDecB[2] = {0.28382933f, 0.8344119f};
+static float decimate(float* z, float s0, float s1) {
+  /* z: A's x, y1, y2 and B's x, y1, y2, then B's delayed input */
+  const float xa = z[0];
+  z[0] = s0;
+  const float ya1 = z[1];
+  const float a1 = xa + kDecA[0] * (s0 - ya1);
+  z[1] = a1;
+  const float a2 = ya1 + kDecA[1] * (a1 - z[2]);
+  z[2] = a2;
+  const float xb = z[3];
+  const float in_b = z[6];
+  const float yb1 = z[4];
+  const float b1 = xb + kDecB[0] * (in_b - yb1);
+  z[3] = in_b;
+  z[4] = b1;
+  const float b2 = yb1 + kDecB[1] * (b1 - z[5]);
+  z[5] = b2;
+  z[6] = s1;
+  return (a2 + b2) * 0.5f;
+}
+/* ---- modulation routes ---- */
+
+/* The modulation routes, as Live's Operator combines them. A
+ * destination starts from its base (its parameter, or its reset value) and
+ * combines its connected sources one after another. A sum adds mul x
+ * (value x amount + add) per source; a product multiplies by (1 - |a|) +
+ * |a| x value (1 - value for a negative amount), then takes (add + it) x
+ * mul. The result is clamped to lo..hi where both are given. A source is
+ * bipolar (-1..1) or unipolar (0..1); a destination that wants the other
+ * kind maps it first: (v + 1) / 2 into a unipolar one, (v - 0.5) x 2 into
+ * a bipolar one. An amount is its percentage / 100. */
+#define MOD_NONE 3.4028235e38f
+typedef struct mod_dst_def {
+  float reset, add, mul, lo, hi;
+  int8_t product;  /* the sources multiply */
+  int8_t norm;     /* 0 as they come, 1 unipolar, 2 bipolar */
+  int8_t smoothed; /* a change after the note's start glides over 4 ticks */
+} mod_dst_def;
+
+/* The destinations: the operators' volumes, the filter's, the LFO's, the
+ * pitch envelope's, the voice's, volume and pan, and Time. */
+static const mod_dst_def kModDst[LE_OPERATOR_DESTS] = {
+  [DST_OFF] = {0.0f, 0.0f, 1.0f, MOD_NONE, MOD_NONE, 0, 0, 0},
+  [DST_VOL_A] = {1.0f, 0.0f, 1.0f, 0.0f, 1.0f, 1, 1, 1},
+  [DST_VOL_B] = {1.0f, 0.0f, 1.0f, 0.0f, 1.0f, 1, 1, 1},
+  [DST_VOL_C] = {1.0f, 0.0f, 1.0f, 0.0f, 1.0f, 1, 1, 1},
+  [DST_VOL_D] = {1.0f, 0.0f, 1.0f, 0.0f, 1.0f, 1, 1, 1},
+  [DST_XFADE_AC] = {0.0f, 0.0f, 1.0f, -1.0f, 1.0f, 0, 2, 1},
+  [DST_XFADE_BD] = {0.0f, 0.0f, 1.0f, -1.0f, 1.0f, 0, 2, 1},
+  [DST_FEEDBACK] = {1.0f, 0.0f, 1.0f, 0.0f, 1.0f, 1, 1, 0},
+  [DST_FIXED] = {0.0f, 0.0f, 1.0f, -1.0f, 1.0f, 0, 2, 1},
+  [DST_FM_DRIVE] = {1.0f, 0.0f, 1.0f, 0.0f, 1.0f, 1, 1, 1},
+  [DST_FILTER_FREQ] = {0.0f, 0.0f, 48.0f, MOD_NONE, MOD_NONE, 0, 0, 0},
+  [DST_FILTER_Q] = {1.0f, 0.0f, 1.0f, 0.3f, 10.0f, 1, 1, 1},
+  [DST_FILTER_RES] = {1.0f, 0.0f, 1.0f, 0.0f, 1.25f, 1, 1, 1},
+  [DST_FILTER_MORPH] = {0.0f, 0.0f, 1.0f, MOD_NONE, MOD_NONE, 0, 0, 1},
+  [DST_FILTER_DRIVE] = {0.0f, 0.0f, 1.0f, 0.0f, 24.0f, 1, 1, 1},
+  [DST_FILTER_ENV] = {1.0f, 0.0f, 1.0f, -100.0f, 100.0f, 1, 1, 0},
+  [DST_SHAPER_DRIVE] = {0.0f, 0.0f, 12.0f, -12.0f, 12.0f, 0, 0, 0},
+  [DST_LFO_RATE] = {0.0f, 0.0f, 1.0f, MOD_NONE, MOD_NONE, 0, 2, 0},
+  [DST_LFO_AMOUNT] = {1.0f, 0.0f, 1.0f, 0.0f, 1.0f, 1, 1, 0},
+  [DST_PITCH_ENV] = {1.0f, 0.0f, 1.0f, 0.0f, 1.0f, 1, 1, 0},
+  [DST_VOLUME] = {1.0f, 0.0f, 1.0f, MOD_NONE, MOD_NONE, 1, 1, 1},
+  [DST_PAN] = {0.0f, 0.0f, 1.0f, -1.0f, 1.0f, 0, 2, 1},
+  [DST_TONE] = {1.0f, 0.0f, 1.0f, MOD_NONE, MOD_NONE, 1, 1, 0},
+  [DST_TIME] = {0.0f, 0.0f, 100.0f, -100.0f, 100.0f, 0, 0, 0},
+};
+
+/* The sources, in the order a destination combines them: the MIDI ones,
+ * then the LFO and the pitch envelope (their destination B). Velocity, the
+ * key, pitch bend, the LFO and the envelope are bipolar; aftertouch and the
+ * mod wheel unipolar. */
+enum { MSRC_LFO = LE_OPERATOR_ROUTE_SOURCES, MSRC_ENV, MSRC_N };
+static const int8_t kSrcBipolar[MSRC_N] = {1, 1, 0, 1, 0, 1, 1};
+
+/* A parameter that is a destination's base (its Value input), or -1: the
+ * destination starts from its reset value. */
+static int32_t mod_base_param(int32_t dst) {
+  switch (dst) {
+    case DST_FILTER_RES: return LE_OPERATOR_FILTER_RES;
+    case DST_FILTER_MORPH: return LE_OPERATOR_FILTER_MORPH;
+    case DST_FILTER_DRIVE: return LE_OPERATOR_FILTER_DRIVE;
+    case DST_FILTER_ENV: return LE_OPERATOR_FILTER_ENV_AMOUNT;
+    case DST_SHAPER_DRIVE: return LE_OPERATOR_SHAPER_DRIVE;
+    case DST_TONE: return LE_OPERATOR_TONE;
+    case DST_TIME: return LE_OPERATOR_ENV_TIME;
+    default: return -1;
+  }
+}
+
+/* One source's value as a destination of kind `norm` takes it. */
+static float mod_norm(float v, int bipolar, int norm) {
+  if (bipolar && norm == 1) return (v + 1.0f) * 0.5f;
+  if (!bipolar && norm == 2) return (v + -0.5f) * 2.0f;
+  return v;
+}
+
+/* The connections to `dst`: each source's value and amount. Returns how
+ * many. */
+static int32_t mod_inputs(const le_operator* d, const le_operator_voice* v, int32_t dst,
+                          float* val, float* amt, int8_t* bip) {
+  int32_t n = 0;
+  if (dst == DST_OFF) return 0;
+  for (int32_t k = 0; k < LE_OPERATOR_ROUTE_SOURCES; ++k) {
+    for (int32_t j = 0; j < 2; ++j) {
+      const int32_t p = LE_OPERATOR_ROUTE + k * 4 + j * 2;
+      if (vi(d, p) != dst) continue;
+      val[n] = v->src[k];
+      amt[n] = vf(d, p + 1) / 100.0f;
+      bip[n++] = kSrcBipolar[k];
+    }
+  }
+  /* the LFO's and the envelope's amounts are their destination amount x
+   * their own amount */
+  if (v->lfo_kind != 0 && vi(d, LE_OPERATOR_LFO_DEST) == dst) {
+    val[n] = v->src[MSRC_LFO];
+    amt[n] = (vf(d, LE_OPERATOR_LFO_DEST_AMOUNT) * vf(d, LE_OPERATOR_LFO_AMOUNT)) / 100.0f;
+    bip[n++] = 1;
+  }
+  if (vi(d, LE_OPERATOR_PITCH_ENV_ON) && vi(d, LE_OPERATOR_PITCH_ENV_DEST) == dst) {
+    const float g = vf(d, LE_OPERATOR_PITCH_ENV_AMOUNT) * v->mod[DST_PITCH_ENV];
+    val[n] = v->src[MSRC_ENV];
+    amt[n] = (vf(d, LE_OPERATOR_PITCH_ENV_DEST_AMOUNT) * g) / 100.0f;
+    bip[n++] = 1;
+  }
+  return n;
+}
+
+/* The destination's value from its base and connections. */
+static float mod_eval(const le_operator* d, const le_operator_voice* v, int32_t dst) {
+  const mod_dst_def* m = &kModDst[dst];
+  const int32_t bp = mod_base_param(dst);
+  float acc = bp >= 0 ? vf(d, bp) : m->reset;
+  float val[MSRC_N + LE_OPERATOR_ROUTE_SOURCES], amt[MSRC_N + LE_OPERATOR_ROUTE_SOURCES];
+  int8_t bip[MSRC_N + LE_OPERATOR_ROUTE_SOURCES];
+  const int32_t n = mod_inputs(d, v, dst, val, amt, bip);
+  if (m->product) {
+    for (int32_t i = 0; i < n; ++i) {
+      const float x = mod_norm(val[i], bip[i], m->norm);
+      const float w = fabsf(amt[i]);
+      const float g = fmaf(amt[i] < 0.0f ? 1.0f - x : x, w, 1.0f - w);
+      acc = g * acc;
+    }
+    acc = (m->add + acc) * m->mul;
+  } else {
+    for (int32_t i = 0; i < n; ++i) {
+      const float x = mod_norm(val[i], bip[i], m->norm);
+      float t = x * amt[i];
+      if (m->norm == 1 && 0.0f <= m->lo && amt[i] < 0.0f) t = fmaf(-(m->hi - m->lo), amt[i], t);
+      acc = fmaf(m->mul, t + m->add, acc);
+    }
+  }
+  if (m->lo != MOD_NONE && m->hi != MOD_NONE) {
+    acc = acc > m->hi ? m->hi : acc;
+    acc = m->lo > acc ? m->lo : acc;
+  }
+  return acc;
+}
+
+/* Whether a destination follows a source that moves every tick. */
+static int mod_moving(const le_operator* d, const le_operator_voice* v, int32_t dst) {
+  if (v->lfo_kind != 0 && vi(d, LE_OPERATOR_LFO_DEST) == dst) return 1;
+  return vi(d, LE_OPERATOR_PITCH_ENV_ON) && vi(d, LE_OPERATOR_PITCH_ENV_DEST) == dst;
+}
+
+/* A destination's new value. At the note's start (`now`), or for one that
+ * is not smoothed, it applies at once; later a smoothed one glides there in four
+ * steps, one a tick, each tick passing on the value before its step. */
+static void mod_set(le_operator_voice* v, int32_t dst, float x, int first) {
+  if (first || !kModDst[dst].smoothed) {
+    v->mod[dst] = v->mod_cur[dst] = x;
+    v->mod_n[dst] = -1;
+    return;
+  }
+  v->mod_step[dst] = (x - v->mod_cur[dst]) / 4.0f;
+  v->mod_n[dst] = 0;
+}
+
+/* A smoothed destination's tick. */
+static void mod_glide(le_operator_voice* v, int32_t dst) {
+  const int8_t n = v->mod_n[dst];
+  if (n < 0) return;
+  if (n > 4) {
+    v->mod_n[dst] = -1;
+    return;
+  }
+  const float out = v->mod_cur[dst];
+  if (n < 4) v->mod_cur[dst] = v->mod_cur[dst] + v->mod_step[dst];
+  v->mod[dst] = out;
+  v->mod_n[dst] = (int8_t)(n + 1);
+}
+
+
+/* ---- a voice's controls ---- */
+
+static int32_t aa_on(const le_operator* d) { return vi(d, LE_OPERATOR_ANTIALIAS) != 0; }
+static float engine_rate(const le_operator* d) {
+  return (float)d->sample_rate * (aa_on(d) ? 2.0f : 1.0f);
+}
+static float env_rate_ms(const le_operator* d, int op_env) {
+  const int32_t r = op_env ? (int32_t)engine_rate(d) : d->sample_rate;
+  return (float)r / 1000.0f;
+}
+
+/* The voice's pitch in semitones: the note (or the glide), Spread's
+ * detune, Transpose and the bend. */
+static float voice_pitch(const le_operator* d, const le_operator_voice* v) {
+  float p = v->pitch + v->detune + vf(d, LE_OPERATOR_TRANSPOSE);
+  p = fmaf(d->bend, vf(d, LE_OPERATOR_PITCH_BEND_RANGE), p) + 0.0f;
+  return p < -127.0f ? -127.0f : fminf(p, 256.0f);
+}
+
+static const float kFixedMulti[6] = {0.0f, 0.001f, 0.01f, 0.1f, 1.0f, 10.0f};
+
+/* An operator's frequency ratio, or in fixed mode its frequency in Hz. */
+static float op_ratio(const le_operator* d, const le_operator_voice* v, int32_t op) {
+  const float vc = opf(d, op, LE_OPERATOR_OP_VEL_COARSE) * 0.01f;
+  const float vel = v->velocity * 0.007874016f;
+  const int quant = opi(d, op, LE_OPERATOR_OP_VEL_COARSE_QUANTIZED);
+  if (!opi(d, op, LE_OPERATOR_OP_FIXED_ON)) {
+    const int32_t coarse = opi(d, op, LE_OPERATOR_OP_COARSE);
+    float r = coarse == 0 ? 0.5f : (float)coarse;
+    if (vc != 0.0f) {
+      float add = vc * (vel * 16.0f);
+      if (quant) add = (float)(int32_t)roundf(add);
+      add = r + add;
+      r = add < 0.5f ? 0.5f : fminf(add, 48.0f);
+    }
+    return fmaf(opf(d, op, LE_OPERATOR_OP_FINE) * 0.001f, r, r);
+  }
+  const float f0 = opf(d, op, LE_OPERATOR_OP_FIXED_FREQ) *
+                   kFixedMulti[opi(d, op, LE_OPERATOR_OP_FIXED_MULTI)];
+  float f = f0;
+  if (vc != 0.0f) {
+    const float w = vc > 0.0f ? vel : 1.0f - vel;
+    f = f0 * exp2_linear(fabsf(vc) * w * 4.0f);
+    if (quant && f0 != 0.0f) f = (float)(round((double)f / (double)f0) * (double)f0);
+  }
+  /* the Fixed route: 63.5 semitones a unit */
+  const float fm = v->mod[DST_FIXED];
+  if (fm != 0.0f) f = f * exp2f(fm / 0.18897638f);
+  if (v->detune != 0.0f && f != 0.0f) {
+    f = f * ((exp2_cubic((v->detune + 69.0f + -69.0f) / 12.0f) * 440.0f) / 440.0f);
+  }
+  return f;
+}
+
+/* An operator's level: Volume x the velocity and key scalings. */
+static float op_level(const le_operator* d, const le_operator_voice* v, int32_t op) {
+  const float vs = opf(d, op, LE_OPERATOR_OP_VEL_SCALE) * 0.01f;
+  const float ks = opf(d, op, LE_OPERATOR_OP_KEY_SCALE) * 0.01f;
+  float gv = 1.0f, gk = 1.0f;
+  if (vs != 0.0f) {
+    gv = fmaf(vs, v->velocity * 0.007874016f + -0.5f, 0.5f);
+    gv = gv * (gv * 4.0f);
+  }
+  if (ks != 0.0f) gk = exp2_linear(ks * ((float)v->key + -60.0f) * 0.083333336f);
+  return gv * (gk * opf(d, op, LE_OPERATOR_OP_VOLUME));
+}
+
+/* Tone's cutoff in Hz: 30 Hz to 22 kHz on a log scale. */
+static float tone_hz(float tone) {
+  const double lo = log10(30.0);
+  const double span = 1.0 / log10(22000.0 / 30.0);
+  const double hz = op_exp10(lo + (double)tone / ((1.0 - 0.0) * span));
+  const double c = hz <= 22000.0 ? hz : 22000.0;
+  return (float)(30.0 <= hz ? c : 30.0);
+}
+
+/* An operator's input filter: Tone's low-pass folded with the phase's
+ * difference, or for a feedback operator the FIR on its own last outputs. */
+static void osc_filter(le_operator_osc* o, int fb, float fb_amount, float tone, float rate) {
+  if (fb) {
+    const float k = fb_amount * (float)N_TABLE * -2.0f;
+    o->b0 = k * 0.75f;
+    o->b1 = k * -0.5f;
+    o->b2 = k * -0.25f;
+    o->a1 = 0.0f;
+    return;
+  }
+  const float k = (float)N_TABLE * -2.0f;
+  const float t = tanf((tone * 3.1415927f) / rate);
+  const float den = 1.0f / t + 1.0f;
+  o->b0 = k / den;
+  o->b1 = 0.0f;
+  o->b2 = -o->b0;
+  o->a1 = (1.0f - 1.0f / t) / den;
+}
+
+/* Every operator's increment, table, filter and level for the voice's
+ * current pitch. */
+static void voice_oscs(le_operator* d, le_operator_voice* v) {
+  const int32_t aa = aa_on(d);
+  const float rate = engine_rate(d);
+  const int32_t alg = vi(d, LE_OPERATOR_ALGORITHM);
+  float tone = tone_hz(v->mod[DST_TONE]);
+  tone = tone <= rate * 0.5f ? tone : rate * 0.5f;
+  v->hz = note_hz(voice_pitch(d, v));
+  for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) {
+    le_operator_osc* o = &v->osc[op];
+    const le_operator_wave* w = op_wave(d, op);
+    o->base = (w->freq_mult * (float)N_TABLE) / ((float)d->sample_rate * (aa ? 2.0f : 1.0f));
+    o->ratio = op_ratio(d, v, op);
+    const float f = opi(d, op, LE_OPERATOR_OP_FIXED_ON) ? o->ratio : v->hz * o->ratio;
+    o->inc = w->white ? 1.0f : f * o->base;
+    o->table = pick_table(w, o->inc, aa);
+    o->gain = aa && w->white ? 1.4142135f : w->gain;
+    o->on = opi(d, op, LE_OPERATOR_OP_ON);
+    o->level = op_level(d, v, op);
+    const float fb = (v->mod[DST_FEEDBACK] * opf(d, op, LE_OPERATOR_OP_FEEDBACK)) * 0.01f * 0.3333f;
+    osc_filter(o, kIn[alg][op] == FB_IN, fb, tone, rate);
+    v->env[op].early = is_carrier(alg, op);
+  }
+  v->tone_in = v->mod[DST_TONE];
+  v->fb_in = v->mod[DST_FEEDBACK];
+  v->fixed_in = v->mod[DST_FIXED];
+}
+
+/* ---- the LFO ---- */
+
+/* The LFO's rate in Hz, and the free-running rate (no key scaling, no
+ * modulation). */
+static float lfo_rate(const le_operator* d, int32_t key, float mod, float* free_hz) {
+  const int32_t range = vi(d, LE_OPERATOR_LFO_RANGE);
+  float n, n_free;
+  if (range < 2) {
+    n_free = (range == 0 ? -104.0f : 0.0f) + vf(d, LE_OPERATOR_LFO_RATE);
+    n = n_free + vf(d, LE_OPERATOR_LFO_RATE_KEY) * ((float)key + -60.0f);
+  } else {
+    static const double kBeats[15] = {1.0 / 12, 0.125, 1.0 / 6, 0.25, 1.0 / 3, 0.5, 2.0 / 3, 1.0,
+                                      4.0 / 3, 2.0, 4.0, 6.0, 8.0, 12.0, 16.0};
+    const float hz = (float)((double)(d->bpm / 60.0f) / kBeats[vi(d, LE_OPERATOR_LFO_SYNCED_RATE)]);
+    n = n_free = hz_note(hz);
+  }
+  *free_hz = note_hz(n_free);
+  return note_hz(n) * exp2_linear(mod * 8.0f);
+}
+
+/* The LFO's coefficients for `hz` (0.001 .. 18500): the table step, the
+ * shape's one-pole (cutoff 16 x the rate, at least 200 Hz), the S&H step and
+ * the noise band-pass around the rate (at least 5 Hz), an octave wide. */
+static void lfo_set_hz(le_operator_voice* v, float hz, float rate) {
+  hz = hz < 0.001f ? 0.001f : fminf(hz, 18500.0f);
+  v->lfo_hz = hz;
+  v->lfo_inc = (hz * 512.0f) / rate;
+  /* the one-pole is designed for 44.1 kHz whatever the rate */
+  const float design = 44100.0f;
+  float fc = fmaxf(hz * 16.0f, 200.0f);
+  if (design * 0.5f < fc) fc = design * 0.5f;
+  const float t = tanf((fc * 3.1415927f) / design);
+  const float inv = 1.0f / t;
+  const float den = inv + 1.0f;
+  v->lfo_pb = 1.0f / den;
+  v->lfo_pa = (1.0f - inv) / den;
+  v->sh_inc = hz / rate;
+  float w = fmaxf(hz, 5.0f) * 6.2831855f * (1.0f / rate);
+  w = fminf(w, 2.984513f);
+  const float sn = sinf(w), cs = cosf(w);
+  const float alpha = sn * sinhf((w * 0.3465736f) / sn);
+  const float norm = 1.0f / (alpha + 1.0f);
+  v->nz[0] = alpha * norm;
+  v->nz[1] = 0.0f;
+  v->nz[2] = -(alpha * norm);
+  v->nz[3] = cs * -2.0f * norm;
+  v->nz[4] = (1.0f - alpha) * norm;
+}
+
+static void lfo_setup(le_operator* d, le_operator_voice* v) {
+  const int32_t type = vi(d, LE_OPERATOR_LFO_TYPE);
+  v->lfo_kind = vi(d, LE_OPERATOR_LFO_ON) ? (type == 6 ? 3 : type == 5 ? 2 : 1) : 0;
+  v->lfo_table = g_lfo_tables[type <= 4 ? type : 0];
+  float free_hz;
+  lfo_set_hz(v, lfo_rate(d, v->key, v->mod[DST_LFO_RATE], &free_hz), (float)d->sample_rate);
+  v->lfo_free_hz = free_hz;
+  const float amount = vf(d, LE_OPERATOR_LFO_AMOUNT);
+  const float a = amount * amount * vf(d, LE_OPERATOR_LFO_AMOUNT_A) * 0.01f;
+  v->lfo_amount_a = a + a;
+  const float g = (v->velocity * 0.007874016f + -0.5f) * vf(d, LE_OPERATOR_LFO_AMOUNT_VEL) + 0.5f;
+  v->lenv.scale = v->mod[DST_LFO_AMOUNT] * g * g * 4.0f;
+}
+
+/* The LFO's start: its phase (0, or the free-running phase), a fresh S&H
+ * value, its envelope, and one step of its shape. */
+static void lfo_start(le_operator* d, le_operator_voice* v) {
+  memset(v->nz + 5, 0, sizeof(float) * 4);
+  v->lfo_x0 = v->lfo_x1 = v->lfo_y = 0.0f;
+  float u = 0.0f;
+  int draw = 1;
+  if (!vi(d, LE_OPERATOR_LFO_RETRIGGER)) {
+    u = (float)fmod(d->lfo_free, 1.0);
+    if (v->sh_phase < 0.5f) draw = 0;
+  }
+  v->lfo_phase = 512.0f * u;
+  if (draw) v->sh_val = lcg_bipolar(&v->rng);
+  v->sh_phase = fmodf(u, 0.5f);
+  const env_par p = env_par_at(d, LE_OPERATOR_LFO_ENV);
+  env_note_on(&v->lenv, &p, env_rate_ms(d, 0), d->clock, d->bpm, d->sample_rate);
+  float s = 0.0f;
+  if (v->lfo_kind == 3) {
+    float* z = v->nz;
+    const float x = lcg_bipolar(&v->rng) * 4.0f;
+    const float y = fmaf(-z[4], z[8], fmaf(-z[3], z[7], fmaf(z[2], z[6], fmaf(z[0], x, z[1] * z[5]))));
+    z[5] = x;
+    z[6] = 0.0f;
+    z[7] = y;
+    z[8] = 0.0f;
+    s = y;
+  } else if (v->lfo_kind == 2) {
+    float ph = v->sh_phase;
+    if (0.5f <= ph) {
+      ph = fmodf(ph, 0.5f);
+      v->sh_val = lcg_bipolar(&v->rng);
+    }
+    v->sh_phase = v->sh_inc + ph;
+    s = v->sh_val;
+  } else {
+    const float p = v->lfo_phase + v->lfo_inc;
+    const int32_t idx = 511 & (int32_t)p;
+    s = v->lfo_table[idx];
+    v->lfo_phase = (p - (float)(int32_t)p) + (float)idx;
+    const float x = s * v->lfo_pb;
+    v->lfo_x0 = v->lfo_x1 = x;
+    v->lfo_y = s;
+  }
+  v->lfo = s * v->lenv.y;
+  v->lfo_a = v->lfo * v->lfo_amount_a;
+}
+
+/* ---- the pitch envelope ---- */
+
+/* Its levels as frequency ratios: 2^(level x amount x amount A / 12). */
+static env_par penv_par(const le_operator* d, const le_operator_voice* v) {
+  env_par p = env_par_at(d, LE_OPERATOR_PITCH_ENV);
+  const float a = vf(d, LE_OPERATOR_PITCH_ENV_AMOUNT);
+  const float b = vf(d, LE_OPERATOR_PITCH_ENV_AMOUNT_A) * 0.01f;
+  const float m = v->mod[DST_PITCH_ENV];
+  float* lv[4] = {&p.al, &p.dl, &p.sl, &p.rl};
+  for (int32_t i = 0; i < 4; ++i) *lv[i] = exp2_linear(a * *lv[i] * b * m * 0.083333336f);
+  return p;
+}
+/* The event copy's levels: the pitch envelope's / 48. */
+static env_par aenv_par(const le_operator* d) {
+  env_par p = env_par_at(d, LE_OPERATOR_PITCH_ENV);
+  float* lv[4] = {&p.al, &p.dl, &p.sl, &p.rl};
+  for (int32_t i = 0; i < 4; ++i) *lv[i] = *lv[i] * 0.020833334f;
+  return p;
+}
+
+/* ---- the filter ---- */
+
+/* The circuits. */
+enum { CIRC_CLEAN = 0, CIRC_OSR, CIRC_MS2, CIRC_SMP, CIRC_PRD, CIRC_MS2_HP, CIRC_PRD_HP };
+
+/* MS2's and SMP's high-pass: a linear state-variable section's high output
+ * plus c x its band output, so it falls 12 dB an octave just below the
+ * cutoff and 6 below c x cutoff, damped by 0.37 + 1.26 (1 - q)^1.32 (q
+ * at most 1: it does not self-oscillate) (fit: the HP renders' third-octave
+ * bands at resonance 0, 0.5 and 1, c 0.43 for MS2 and 0.49 for SMP) */
+#ifndef OP_MS2_HP_C
+#define OP_MS2_HP_C 0.43f
+#endif
+#ifndef OP_SMP_FB
+#define OP_SMP_FB 0.85f /* fit: the SMP renders' levels (0.904 reads too resonant) */
+#endif
+#ifndef OP_SMP_HP_C
+#define OP_SMP_HP_C 0.49f
+#endif
+
+
+static void morph_weights(float m, float* w) {
+  m = m - floorf(m);
+  const float u = 4.0f * m;
+  const float cl = clampf(fabsf(u - 1.5f) - 0.5f, 0.0f, 1.0f);
+  const float ch = clampf(1.5f - fabsf(u - 2.5f), 0.0f, 1.0f);
+  const float s = cl + ch;
+  w[0] = cl;
+  w[1] = sqrtf(fmaxf(0.0f, 1.0f - s * s));
+  w[2] = ch;
+}
+
+/* One Clean section: states s (band, low), the previous input *x1. Writes
+ * low, band and high. */
+static void clean_section(float* s, float* x1, float x, float g, float k, float* lo, float* bp,
+                          float* hp) {
+  const float dd = 1.0f / (1.0f + g * (g + k));
+  const float e = x + *x1 - 2.0f * s[1];
+  const float b = s[0] * (1.0f - 2.0f * g * (g + k) * dd) + g * dd * e;
+  const float l = s[1] + g * g * dd * e + 2.0f * g * dd * s[0];
+  *hp = x - k * b - l;
+  s[0] = b;
+  s[1] = l;
+  *x1 = x;
+  *lo = l;
+  *bp = b;
+}
+
+static float clean_pick(int32_t type, const float* w, float l, float b, float h) {
+  switch (type) {
+    case 0: return l;
+    case 1: return h;
+    case 2: return b;
+    case 3: return l + h;
+    default: return fmaf(w[2], h, fmaf(w[0], l, w[1] * b));
+  }
+}
+
+/* MS2: Segno's MS-20 section (ms2_section.h, Drift's filter II), one for
+ * 12 dB, two for 24, the second at (0.4 + 0.2 r) of the first's loop gain;
+ * the signal enters at 0.6 of Drift's level (fit: the MS2 renders and OP
+ * Bass, third-octave bands within 2.5 dB rms, at the noise renders' own
+ * spread). */
+#ifndef OP_MS2_K2
+#define OP_MS2_K2 0.4f
+#endif
+#ifndef OP_MS2_K2R
+#define OP_MS2_K2R 0.2f
+#endif
+#ifndef OP_MS2_IN
+#define OP_MS2_IN 0.6f
+#endif
+#ifndef OP_MS2_OUT
+#define OP_MS2_OUT 1.0f
+#endif
+
+/* PRD: Segno's model of a four-stage transistor ladder. Each stage is a
+ * one-pole whose input and output pass the same saturating curve
+ * z (1 - z^2/4 + |z|^3/16) (z clamped to +-2, reaching 1), with a small
+ * offset of its own (the stages' mismatch, slightly asymmetric clipping);
+ * the fourth stage's output feeds back to the input by k = 4.04 q, so it
+ * self-oscillates near resonance 1. The curves are linearised at the last
+ * estimate and the loop solved in closed form, twice per sample. 12 dB
+ * takes the second stage, 24 the fourth. Fitted against the PRD renders and
+ * Three Op Bass (third-octave bands within 2.5 dB rms, at the noise
+ * renders' own spread): the input at 0.5 x drive, the feedback at 0.8 of
+ * a 4.04 q, and the pass band made up in full, by (1 + k). */
+#ifndef OP_PRD_IN
+#define OP_PRD_IN 0.5f /* fit: the signal's level inside the ladder */
+#endif
+#ifndef OP_PRD_KB
+#define OP_PRD_KB 0.1f /* fit: below self-oscillation the feedback rises 10 % x (1 - q) */
+#endif
+#ifndef OP_PRD_K
+#define OP_PRD_K 0.8f /* fit: the feedback, 0.8 x 4.04 q */
+#endif
+/* OSR: Segno's model of Ableton's state-variable circuit. A two-integrator
+ * loop whose transconductances both saturate (the curve PRD's stages use,
+ * on the node voltages scaled by 0.145 per volt), damped by 2 (1 - q) +
+ * 0.05 and by a diode across the band node that conducts above a knee: so
+ * from about resonance 1 the loop rings at the level where the diode's
+ * damping makes up the negative linear damping. The input passes an op-amp
+ * stage that saturates softly near its 5 V rails. Linearised at the last
+ * estimate and solved in closed form, twice per sample; one core gives the
+ * low, band and high outputs, 24 dB two cores. */
+#ifndef OP_OSR_IN
+#define OP_OSR_IN 2.59076f /* the signal into the circuit, in volts */
+#endif
+#ifndef OP_OSR_G
+#define OP_OSR_G 1.00934f /* the cutoff calibration */
+#endif
+#ifndef OP_OSR_K2
+#define OP_OSR_K2 0.5f /* fit: the second 24 dB core's share of q */
+#endif
+#ifndef OP_OSR_VK
+#define OP_OSR_VK 0.5f /* fit: the diode's knee, volts */
+#endif
+#ifndef OP_OSR_DK
+#define OP_OSR_DK 0.75f /* fit: its conductance above the knee (round 9's self-oscillation levels) */
+#endif
+/* fit: the transconductances' scale, volts to the curve (round 9: the
+ * self-oscillation at 100 Hz to 1 kHz within 6 cents of Live's) */
+#define OP_OSR_KAPPA 0.145f
+
+#ifndef OP_OSR_RAIL
+#define OP_OSR_RAIL 20.0f /* fit: the input stage saturates far above the circuit's 5 V rails */
+#endif
+static float osr_input(float u) { return OP_OSR_RAIL * tanhf(u / OP_OSR_RAIL); }
+
+static float osr_ota_secant(float v) {
+  const float z = clampf(OP_OSR_KAPPA * v, -2.0f, 2.0f);
+  const float az = fabsf(z);
+  return 1.0f - 0.25f * z * z + 0.0625f * az * az * az;
+}
+
+static float osr_diode_secant(float v) {
+  const float a = fabsf(v);
+  return a <= OP_OSR_VK ? 0.0f : OP_OSR_DK * (a - OP_OSR_VK) / a;
+}
+
+/* One OSR core: st[0], st[1] the integrators, st[2..4] the last secants
+ * (the two transconductances and the diode). Writes high, band and low to
+ * o[0..2]. */
+static void osr_tick(float* st, float u, float g, float k, float* o) {
+  float s1 = st[2], s2 = st[3], sd = st[4];
+  float vh = 0.0f, vb = 0.0f, vl = 0.0f;
+  for (int pass = 0; pass < 2; ++pass) {
+    const float g1 = g * s1, g2 = g * s2, kk = k + sd;
+    vh = (u - (kk + g2) * st[0] - st[1]) / (1.0f + kk * g1 + g1 * g2);
+    vh = clampf(vh, -5.2f * OP_OSR_IN, 5.2f * OP_OSR_IN);
+    vb = g1 * vh + st[0];
+    vl = g2 * vb + st[1];
+    s1 = osr_ota_secant(vh);
+    s2 = osr_ota_secant(vb);
+    sd = osr_diode_secant(vb);
+  }
+  st[2] = s1;
+  st[3] = s2;
+  st[4] = sd;
+  st[0] = 2.0f * vb - st[0];
+  st[1] = 2.0f * vl - st[1];
+  o[0] = vh;
+  o[1] = vb;
+  o[2] = vl;
+}
+
+static const float kPrdOffset[5] = {-0.0135f, 0.0211f, -0.0031f, 0.0299f, 0.0217f};
+
+static float prd_curve(float z) {
+  z = clampf(z, -2.0f, 2.0f);
+  const float az = fabsf(z);
+  return z * (1.0f - 0.25f * z * z + 0.0625f * az * az * az);
+}
+
+/* The curve's secant at a (value over argument). */
+static float prd_secant(float a) {
+  return fabsf(a) < 1e-6f ? 1.0f : prd_curve(a) / a;
+}
+
+/* q for resonance r, and the high-cutoff pull-back MS2 has. */
+static float prd_q(float r, float fc, float rate) {
+  float q = fminf(r + 4.0f * fmaxf(r - 1.0f, 0.0f) * fmaxf(r - 1.0f, 0.0f),
+                  4.0f * r / (7.0f - 3.0f * fminf(r, 2.0f)));
+  const float lim = fminf(10000.0f / rate + 0.25f, 0.5f);
+  const float t = 1.0f - fminf(fc / rate, lim) / lim;
+  return fminf(q, 1.0f + (fmaxf(q, 1.0f) - 1.0f) * t * t * t);
+}
+
+/* One sample of the ladder: st[0..3] the stages' states, st[4..8] the last
+ * secants (input, stages 1..4). Writes the input node and the four stage
+ * outputs to y[0..4]. */
+static void prd_tick(float* st, float u, float g, float k, float* y) {
+  float sg[5];
+  for (int i = 0; i < 5; ++i) sg[i] = st[4 + i];
+  for (int pass = 0; pass < 2; ++pass) {
+    /* stage i: y_i (1 + g sg_i) = s_i + g sg_{i-1} (y_{i-1} + o_{i-1}) - g sg_i o_i,
+     * with y_0 = u - k y_4 as the input node: y_4 = A y_0 + B */
+    float A = 1.0f, B = 0.0f;
+    float a[4], b[4];
+    for (int i = 0; i < 4; ++i) {
+      const float den = 1.0f / (1.0f + g * sg[i + 1]);
+      a[i] = g * sg[i] * den;
+      b[i] = (st[i] + g * sg[i] * kPrdOffset[i] - g * sg[i + 1] * kPrdOffset[i + 1]) * den;
+      A = a[i] * A;
+      B = a[i] * B + b[i];
+    }
+    y[0] = (u - k * B) / (1.0f + k * A);
+    for (int i = 0; i < 4; ++i) y[i + 1] = a[i] * y[i] + b[i];
+    for (int i = 0; i < 5; ++i) sg[i] = prd_secant(y[i] + kPrdOffset[i]);
+  }
+  for (int i = 0; i < 5; ++i) st[4 + i] = sg[i];
+  /* trapezoidal states: s = 2 y - s */
+  for (int i = 0; i < 4; ++i) st[i] = 2.0f * y[i + 1] - st[i];
+}
+
+/* PRD's high-pass: Segno's model of a ladder of four one-pole high-passes
+ * with feedback k from the fourth around all four, the 12 dB output the
+ * second stage and 24 dB the fourth, the pass band made up by (1 + k), the
+ * input node and the feedback through the low-pass ladder's stage curve so
+ * that it rings at a bounded level from k = 4. At resonance 0 it is two
+ * one-poles (Live's renders within 0.4 dB of that); at 0.5 its stop band
+ * stands (1 + k) above them, a 4.04 q times 0.95 for 12 dB and
+ * 1.37 for 24 (fit: round 7's hp-prd renders and round 4's circ4-hp,
+ * third-octave bands of Live's noise within 0.3 to 0.6 dB at resonance 0
+ * and 0.5, 1.4 at 1, the cutoff 2 % up). */
+#ifndef OP_PRD_HP_K
+#define OP_PRD_HP_K 0.95f
+#endif
+#ifndef OP_PRD_HP_K24
+#define OP_PRD_HP_K24 1.37f
+#endif
+#ifndef OP_PRD_HP_G
+#define OP_PRD_HP_G 1.02f
+#endif
+/* st[0..3] the stages' states, st[4] the feedback's last secant, st[5] the
+ * input node's (it saturates as the low-pass ladder's stages do). Returns
+ * the second stage's and fourth stage's outputs through y2, y4. */
+static void prd_hp_tick(float* st, float u, float g, float k, float* y2, float* y4) {
+  const float a = 1.0f / (1.0f + g);
+  /* stage i: y_{i+1} = a (y_i - s_i), so y4 = A y0 + B */
+  float A = 1.0f, B = 0.0f;
+  for (int i = 0; i < 4; ++i) {
+    A *= a;
+    B = a * (B - st[i]);
+  }
+  /* the node's input v = u - k c(y4) passes the curve: y0 = s0 v */
+  float sg = st[4], s0 = st[5], y0 = u;
+  for (int pass = 0; pass < 2; ++pass) {
+    const float vv = (u - k * sg * B) / (1.0f + k * sg * A * s0);
+    y0 = s0 * vv;
+    sg = prd_secant(A * y0 + B);
+    s0 = prd_secant(vv);
+  }
+  st[4] = sg;
+  st[5] = s0;
+  float y = y0;
+  for (int i = 0; i < 4; ++i) {
+    const float h = a * (y - st[i]);
+    st[i] = 2.0f * (y - h) - st[i]; /* the low-pass state: s = 2 lp - s */
+    y = h;
+    if (i == 1) *y2 = h;
+  }
+  *y4 = y;
+}
+
+/* ---- the shaper ---- */
+
+/* The curves: Soft, Hard, Sine and 4-Bit; the sign is 0 at 0. */
+static float shaper_sign(float x) { return x == 0.0f ? 0.0f : (x > 0.0f ? 1.0f : -1.0f); }
+static float shaper_curve(int32_t type, float x) {
+  switch (type) {
+    case 1: {
+      const float a = fabsf(x);
+      const float s = shaper_sign(x);
+      if (a < 0.7079f) return x;
+      const float b = fminf(a, 2.0f);
+      const float b2 = b * b, b3 = b * b2, b4 = b * b3;
+      float t = b3 * 1.5589f;
+      t = fmaf(b4, -0.2274f, t);
+      t = fmaf(b2, -4.0289f, t);
+      t = fmaf(b, 4.6832f, t);
+      return s * (t + -1.0843f);
+    }
+    case 2: return atanf(x * 10.0f) * 0.6797507f;
+    case 3:
+      if (x < -9.0f) return -1.0f;
+      if (x > 9.0f) return 1.0f;
+      return sinf((x * 3.1415927f) * 0.5f);
+    default: {
+      /* a triangle of period 4, quantized to eighths */
+      static const float kBase[4] = {0.0f, 1.0f, 0.0f, -1.0f};
+      static const float kSlope[4] = {1.0f, -1.0f, -1.0f, 1.0f};
+      const float a = fabsf(x);
+      const int32_t k = (int32_t)a & 3;
+      const float f = a - (float)(int32_t)a;
+      const float v = shaper_sign(x) * fmaf(f, kSlope[k], kBase[k]);
+      return (float)(int32_t)roundf(v * 8.0f) * 0.125f;
+    }
+  }
+}
+
+/* Each curve sampled at 4096 + 3 points over -21.849..21.849 (4-Bit:
+ * -21..21), read linearly. */
+#define SH_POINTS 4096
+static float g_shaper[4][SH_POINTS + 3];
+static const float kShaperHi[4] = {21.849f, 21.849f, 21.849f, 21.0f};
+static void shaper_tables_build(void) {
+  for (int32_t t = 0; t < 4; ++t) {
+    const float hi = kShaperHi[t], lo = -kShaperHi[t];
+    for (int32_t i = 0; i < SH_POINTS + 3; ++i) {
+      g_shaper[t][i] = shaper_curve(t + 1, lo + ((float)i / (float)SH_POINTS) * (hi - lo));
+    }
+  }
+}
+static float shaper_read(int32_t type, float x) {
+  const float hi = kShaperHi[type - 1], lo = -hi;
+  const float scale = (float)SH_POINTS / (hi - lo);
+  float i = (x - lo) * scale;
+  const float j = i > (float)SH_POINTS ? (float)SH_POINTS : i;
+  i = i < 0.0f ? 0.0f : j;
+  const int32_t k = (int32_t)i;
+  const float* v = g_shaper[type - 1];
+  return fmaf(i - (float)k, v[k + 1] - v[k], v[k]);
+}
+
+/* One first-order allpass section: state s = (x, y) before. */
+static float allpass(float a, float* s, float x) {
+  const float y = fmaf(x - s[1], a, s[0]);
+  s[0] = x;
+  s[1] = y;
+  return y;
+}
+
+/* The shaper's half-band pair: an order-4 coefficient set, stored as
+ * data; it reproduces Live's Operator. */
+static const float kShA[2] = {0.12073212f, 0.66320205f};
+static const float kShB[2] = {0.39036217f, 0.8907868f};
+
+/* The shaper on one sample: two paths of two allpasses make the 2x pair
+ * from the input, each is shaped and mixed with its dry part, and two
+ * more paths decimate, the second taking the last sample's second half. */
+static float shaper_tick(le_operator_voice* v, int32_t type, float drive, float drywet, float y) {
+  const float pre = op_exp10f(drive * 0.05f);
+  const float mix = drywet * 0.01f;
+  const float wet = mix * op_exp10f((6.0f - ((drive + 12.0f) * 12.0f) / 24.0f) * 0.05f);
+  const float dry = 1.0f - mix;
+  const float u0 = allpass(kShA[1], v->sh_up[1], allpass(kShA[0], v->sh_up[0], y));
+  const float u1 = allpass(kShB[1], v->sh_up[3], allpass(kShB[0], v->sh_up[2], y));
+  const float s0 = fmaf(dry, u0, wet * shaper_read(type, pre * u0));
+  const float s1 = fmaf(dry, u1, wet * shaper_read(type, pre * u1));
+  const float a = allpass(kShA[1], v->sh_dn[1], allpass(kShA[0], v->sh_dn[0], s0));
+  const float b = allpass(kShB[1], v->sh_dn[3], allpass(kShB[0], v->sh_dn[2], v->sh_last));
+  v->sh_last = s1;
+  return (a + b) * 0.5f;
+}
+
+/* ---- the filter's controls ---- */
+
+/* The cutoff from the key, velocity, envelope and LFO, in semitones;
+ * resonance, drive and morph. */
+typedef struct filter_target {
+  float g, k, k2, w[3];
+  float fc, r, drive;
+} filter_target;
+
+/* The cutoff: Frequency x 2^(S/12) for S = the key and velocity terms (70
+ * the reference for both), the LFO and the envelope's amount x its value,
+ * S/12 within +-31 octaves; then the filter's own limits, 30 Hz to 18.5
+ * kHz. The Clean sections' g = tan(pi min(fc, 0.48 fs) / fs) and damping k
+ * = 2 (1 - q), q = 4r / (3r + 1) for r the resonance within 0..0.9, the
+ * second 24 dB section at half q. */
+static void filter_targets(const le_operator* d, const le_operator_voice* v, filter_target* ft) {
+  const float rate = (float)d->sample_rate;
+  const float kt = ((float)v->key + -70.0f) * (vf(d, LE_OPERATOR_FILTER_KEY) * 0.01f);
+  const float vt = (v->velocity + -70.0f) * (vf(d, LE_OPERATOR_FILTER_VEL) * 0.01f);
+  const float e = (v->mod[DST_FILTER_ENV] * 0.01f) * 108.0f;
+  const float m = fmaf(v->fenv_out, e, v->fl_y) + v->fm_y;
+  float x = (vt + (kt + m)) * 0.083333336f;
+  x = x < -31.0f ? -31.0f : fminf(x, 31.0f);
+  float fc = vf(d, LE_OPERATOR_FILTER_FREQ) * exp2_linear(x);
+  fc = clampf(fc, 30.0f, 18500.0f);
+  const float res = v->mod[DST_FILTER_RES];
+  const float r = clampf(res, 0.0f, 0.9f);
+  const float q = (r * 4.0f) / fmaf(r, 3.0f, 1.0f);
+  const float gq = tanf((fminf(fc, rate * 0.48f) * 3.1415927f) / rate);
+  ft->g = gq;
+  ft->k = (1.0f - q) + (1.0f - q);
+  ft->k2 = (1.0f - q * 0.5f) + (1.0f - q * 0.5f);
+  ft->fc = fc;
+  ft->r = clampf(res, 0.0f, 2.0f);
+  ft->drive = op_exp10f(v->mod[DST_FILTER_DRIVE] * 0.05f);
+  morph_weights(v->mod[DST_FILTER_MORPH], ft->w);
+}
+
+/* One Clean section: s = band, low,
+ * previous input. */
+static void clean_tick(float* st, float x, float g, float k, float* lo, float* bp, float* hp) {
+  const float sum = g + k;
+  const float h = g / fmaf(g, sum, 1.0f);
+  const float h2 = h + h;
+  const float gh = g * h;
+  const float b = st[0], l = st[1];
+  const float e = fmaf(l, -2.0f, x + st[2]);
+  const float bn = fmaf(sum * -h2, b, fmaf(h, e, b));
+  const float ln = fmaf(h2, b, fmaf(gh, e, l));
+  st[0] = bn;
+  st[1] = ln;
+  st[2] = x;
+  *lo = ln;
+  *bp = bn;
+  *hp = fmaf(-k, bn, x) - ln;
+}
+
+/* The filter modulation's one-poles at the tick rate, on the LFO's input
+ * and the Filter Freq route's: bilinear, at the LFO's smoothing frequency
+ * (200 Hz, falling for audio-rate LFOs to 15 Hz) within half the tick rate. */
+static void filter_mod_coefs(const le_operator* d, le_operator_voice* v) {
+  float free_hz;
+  const float f = lfo_rate(d, v->key, v->mod[DST_LFO_RATE], &free_hz);
+  float lp = 200.0f;
+  if (25.0f <= f) {
+    lp = ((f + -25.0f) / -35.0f) * 185.0f + 200.0f;
+    if (lp <= 15.0f) lp = 15.0f;
+  }
+  const float rate = (float)d->sample_rate / (float)LE_OPERATOR_TICK;
+  const float fc = lp <= rate * 0.5f ? lp : rate * 0.5f;
+  const float t = tanf((fc * 3.1415927f) / rate);
+  const float den = 1.0f / t + 1.0f;
+  v->fm_b0 = 1.0f / den;
+  v->fm_a1 = (1.0f - 1.0f / t) / den;
+}
+
+static float filter_lfo_in(const le_operator* d, const le_operator_voice* v) {
+  if (v->lfo_kind == 0 || !vi(d, LE_OPERATOR_FILTER_LFO_ON)) return 0.0f;
+  return (v->lfo_a * 0.5f) * 48.0f;
+}
+
+/* At the note's start both settle on their input. */
+static void filter_mod_start(const le_operator* d, le_operator_voice* v) {
+  filter_mod_coefs(d, v);
+  const float l = filter_lfo_in(d, v);
+  v->fl_y = l;
+  v->fl_x = l * v->fm_b0;
+  v->fm_y = v->mod[DST_FILTER_FREQ];
+  v->fm_x = v->fm_y * v->fm_b0;
+}
+
+/* A tick: the LFO's step, and the route's when its value moves. */
+static void filter_mod_tick(const le_operator* d, le_operator_voice* v) {
+  filter_mod_coefs(d, v);
+  if (v->lfo_kind != 0 && vi(d, LE_OPERATOR_FILTER_LFO_ON)) {
+    const float x = filter_lfo_in(d, v) * v->fm_b0;
+    v->fl_y = fmaf(-v->fl_y, v->fm_a1, v->fl_x + x);
+    v->fl_x = x;
+  }
+  if (mod_moving(d, v, DST_FILTER_FREQ)) {
+    const float x = v->mod[DST_FILTER_FREQ] * v->fm_b0;
+    v->fm_y = fmaf(-v->fm_y, v->fm_a1, v->fm_x + x);
+    v->fm_x = x;
+  }
+}
+
+/* ---- voices ---- */
+
+/* Spread in whole percent: Live plays 0.5 % as off and 1 % as Spread */
+static float spread_pct(const le_operator* d) { return floorf(vf(d, LE_OPERATOR_SPREAD)); }
+
+static const int32_t kVoiceCounts[16] = {1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 32, 48};
+
+static int sounding(const le_operator_voice* v) {
+  return v->state == LE_OPERATOR_VOICE_HELD || v->state == LE_OPERATOR_VOICE_RELEASED ||
+         v->state == LE_OPERATOR_VOICE_SUSTAINED;
+}
+
+/* The fast fade every operator envelope takes when its voice is stolen
+ * (1 ms, at least 32 samples), plus the sample it takes to end. */
+static int32_t fade_samples(const le_operator* d) {
+  const float n = (float)(int32_t)roundf(env_rate_ms(d, 0));
+  return (int32_t)(n < 32.0f ? 32.0f : n);
+}
+
+static void steal_voice(le_operator* d, le_operator_voice* v) {
+  if (v->state == LE_OPERATOR_VOICE_FREE || v->state == LE_OPERATOR_VOICE_FADING) return;
+  if (v->wait > 0) {
+    v->state = LE_OPERATOR_VOICE_FREE;
+    return;
+  }
+  v->state = LE_OPERATOR_VOICE_FADING;
+  const float ms = env_rate_ms(d, 1);
+  for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) {
+    const env_par p = env_par_at(d, LE_OPERATOR_OP(op, LE_OPERATOR_OP_ENV));
+    env_steal(&v->env[op], &p, ms);
+  }
+}
+
+static int32_t fade_note(le_operator* d, uint64_t serial) {
+  int32_t left = 0;
+  for (int32_t i = 0; i < LE_OPERATOR_VOICE_SLOTS; ++i) {
+    le_operator_voice* v = &d->voices[i];
+    if (v->state == LE_OPERATOR_VOICE_FREE || v->serial != serial) continue;
+    const int32_t n = v->wait > 0 ? v->wait : fade_samples(d);
+    if (n > left) left = n;
+    steal_voice(d, v);
+  }
+  return left;
+}
+
+static int32_t note_count(const le_operator* d) {
+  int32_t n = 0;
+  for (int32_t i = 0; i < LE_OPERATOR_VOICE_SLOTS; ++i) {
+    n += sounding(&d->voices[i]) && d->voices[i].side != SIDE_RIGHT;
+  }
+  return n;
+}
+
+static int32_t voice_count(const le_operator* d) {
+  int32_t n = kVoiceCounts[vi(d, LE_OPERATOR_VOICES)];
+  const int32_t lim = spread_pct(d) > 0.0f ? d->voice_limit / 2 : d->voice_limit;
+  if (n > lim) n = lim;
+  return n < 1 ? 1 : n;
+}
+
+static le_operator_voice* oldest(le_operator* d, int32_t state) {
+  le_operator_voice* old = NULL;
+  for (int32_t i = 0; i < LE_OPERATOR_VOICE_SLOTS; ++i) {
+    le_operator_voice* v = &d->voices[i];
+    if (v->state == state && (old == NULL || v->serial < old->serial)) old = v;
+  }
+  return old;
+}
+
+static le_operator_voice* free_slot(le_operator* d) {
+  for (int32_t i = 0; i < LE_OPERATOR_VOICE_SLOTS; ++i) {
+    if (d->voices[i].state == LE_OPERATOR_VOICE_FREE) return &d->voices[i];
+  }
+  le_operator_voice* v = oldest(d, LE_OPERATOR_VOICE_FADING);
+  if (v != NULL) return v;
+  return oldest(d, LE_OPERATOR_VOICE_RELEASED);
+}
+
+/* The envelopes' EnvTime and key factor, and an envelope's velocity factor. */
+static float env_fglob(const le_operator* d, const le_operator_voice* v, int32_t key) {
+  const float e = v->mod[DST_TIME] * 0.01f;
+  const float k = vf(d, LE_OPERATOR_ENV_TIME_KEY) * 0.01f;
+  const float t = ((float)key + -70.0f) * k;
+  return exp2_linear(fmaf(t + t, -0.007874016f, e) * 3.0f);
+}
+static float env_fvel(float tvel_pct, float vel127) {
+  const float s = tvel_pct * 0.01f;
+  if (s == 0.0f) return 1.0f;
+  return exp2_linear((vel127 + -70.0f) * s * 8.0f * -0.007874016f);
+}
+
+static void env_init_factors(le_operator_env* e, const env_par* p, float fglob, float vel127) {
+  e->fvel = env_fvel(p->tvel, vel127);
+  e->fglob = fglob;
+  e->fmod = 1.0f;
+}
+
+/* Clears a voice's sound state (at the voice's end, and the reset at
+ * each note). */
+static void voice_clear(le_operator_voice* v) {
+  const uint32_t rng = v->rng;
+  const float sh_val = v->sh_val, sh_phase = v->sh_phase;
+  memset(v, 0, sizeof(*v));
+  v->rng = rng;
+  v->sh_val = sh_val;
+  v->sh_phase = sh_phase;
+  for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) {
+    v->env[op].state = ENV_OFF;
+    v->env[op].timer = -1;
+    v->env[op].repeat = -1.0;
+    v->env[op].b = 1.0f;
+    v->env[op].scale = 1.0f;
+    v->env[op].res = 1.0f;
+  }
+  le_operator_env* others[4] = {&v->lenv, &v->penv, &v->fenv, &v->aenv};
+  for (int32_t i = 0; i < 4; ++i) {
+    others[i]->state = ENV_OFF;
+    others[i]->timer = -1;
+    others[i]->repeat = -1.0;
+    others[i]->b = 1.0f;
+    others[i]->scale = 1.0f;
+    others[i]->res = 1.0f;
+  }
+  v->penv.curved = 1;
+  v->fenv.curved = 1;
+  v->aenv.curved = 1;
+  v->fenv.res = v->aenv.res = (float)LE_OPERATOR_TICK;
+  v->pmul = v->pmul_prev = 1.0f;
+}
+
+/* The output gains: Volume and an equal-power pan with unity at the
+ * centre, in double precision. */
+static void voice_gains(const le_operator* d, le_operator_voice* v, float* gl, float* gr) {
+  float q = v->mod[DST_PAN] + v->pan;
+  q = q < -1.0f ? -1.0f : fminf(q, 1.0f);
+  const double th = fma((double)q, 0.7853981633974483, 0.7853981633974483);
+  double l = cos(th) * 1.4142135623730951;
+  double r = cos(1.5707963267948966 - th) * 1.4142135623730951;
+  l = fmax(l, 1e-05);
+  r = fmax(r, 1e-05);
+  const float vol = vf(d, LE_OPERATOR_VOLUME);
+  *gl = (v->mod[DST_VOLUME] * vol) * (float)l;
+  *gr = (v->mod[DST_VOLUME] * vol) * (float)r;
+  if (v->side == SIDE_LEFT) *gr = 0.0f;
+  if (v->side == SIDE_RIGHT) *gl = 0.0f;
+}
+
+/* The MIDI sources' values for the voice; the controllers rest at 0. */
+static void voice_sources(const le_operator* d, le_operator_voice* v) {
+  const float vel = ((v->velocity + -64.0f) / 127.0f);
+  float key = ((float)v->key - vf(d, LE_OPERATOR_ROUTE_NEUTRAL_KEY)) / 127.0f;
+  key = key + key;
+  v->src[SRC_VELOCITY] = vel + vel;
+  v->src[SRC_KEY] = key < -1.0f ? -1.0f : fminf(key, 1.0f);
+  v->src[SRC_PRESSURE] = d->pressure;
+  v->src[SRC_BEND] = d->bend;
+  v->src[SRC_MOD] = d->mod;
+}
+
+/* Every destination's value: at the note's start (`first`), and each tick
+ * for those a moving source drives or when a controller moved; then the
+ * smoothed ones' glides. */
+static void voice_mod_values(le_operator* d, le_operator_voice* v, int first) {
+  float old[LE_OPERATOR_ROUTE_SOURCES];
+  memcpy(old, v->src, sizeof(old));
+  voice_sources(d, v);
+  const int moved = memcmp(old, v->src, sizeof(old)) != 0;
+  for (int32_t dst = 1; dst < LE_OPERATOR_DESTS; ++dst) {
+    /* the pitch envelope's amount comes first: its source amount needs it */
+    const int32_t t = dst == 1 ? DST_PITCH_ENV : dst <= DST_PITCH_ENV ? dst - 1 : dst;
+    /* a destination a moving source drives takes each value at once: its
+     * smoothing is off while such a source is connected */
+    const int moving = mod_moving(d, v, t);
+    if (first || moved || moving) mod_set(v, t, mod_eval(d, v, t), first || moving);
+  }
+  if (!first) {
+    for (int32_t dst = 1; dst < LE_OPERATOR_DESTS; ++dst) mod_glide(v, dst);
+  }
+}
+
+/* What follows from the destinations: the operators' modulation levels
+ * (ramped over the tick, or set at the start), Tone and feedback, a fixed
+ * operator's frequency, the LFO's rate and envelope scale. */
+static void voice_mod_apply(le_operator* d, le_operator_voice* v, int first) {
+  const int32_t alg = vi(d, LE_OPERATOR_ALGORITHM);
+  const float n = (float)(LE_OPERATOR_TICK * (aa_on(d) ? 2 : 1));
+  /* a level: its volume route, FM Drive for a modulator, the crossfade */
+  for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) {
+    le_operator_osc* o = &v->osc[op];
+    float lvl = v->mod[DST_VOL_A + op];
+    if (!is_carrier(alg, op)) lvl = lvl * v->mod[DST_FM_DRIVE];
+    const float x = op == 0 || op == 2 ? v->mod[DST_XFADE_AC] : v->mod[DST_XFADE_BD];
+    lvl = op < 2 ? lvl * (1.0f - x) : lvl * (x + 1.0f);
+    if (first) {
+      o->amp = lvl;
+      o->amp_step = 0.0f;
+    } else {
+      o->amp_step = lvl == o->amp ? 0.0f : (lvl - o->amp) / n;
+    }
+  }
+  const float rate = engine_rate(d);
+  const float tone = v->mod[DST_TONE];
+  const float fb = v->mod[DST_FEEDBACK];
+  if (tone != v->tone_in || fb != v->fb_in) {
+    v->tone_in = tone;
+    v->fb_in = fb;
+    float hz = tone_hz(tone);
+    hz = hz <= rate * 0.5f ? hz : rate * 0.5f;
+    for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) {
+      const int f = kIn[alg][op] == FB_IN;
+      const float amount = (fb * opf(d, op, LE_OPERATOR_OP_FEEDBACK)) * 0.01f * 0.3333f;
+      osc_filter(&v->osc[op], f, amount, hz, rate);
+    }
+  }
+  if (v->mod[DST_FIXED] != v->fixed_in) {
+    v->fixed_in = v->mod[DST_FIXED];
+    const int32_t aa = aa_on(d);
+    for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) {
+      le_operator_osc* o = &v->osc[op];
+      const le_operator_wave* w = op_wave(d, op);
+      if (w->white || !opi(d, op, LE_OPERATOR_OP_FIXED_ON)) continue;
+      o->ratio = op_ratio(d, v, op);
+      o->inc = o->ratio * o->base;
+      o->table = pick_table(w, o->inc, aa);
+    }
+  }
+  if (v->lfo_kind != 0) {
+    float free_hz;
+    const float hz = lfo_rate(d, v->key, v->mod[DST_LFO_RATE], &free_hz);
+    if (hz != v->lfo_hz) lfo_set_hz(v, hz, (float)d->sample_rate);
+    const float g = (v->velocity * 0.007874016f + -0.5f) * vf(d, LE_OPERATOR_LFO_AMOUNT_VEL) + 0.5f;
+    const env_par p = env_par_at(d, LE_OPERATOR_LFO_ENV);
+    env_rescale(&v->lenv, &p, v->mod[DST_LFO_AMOUNT] * g * g * 4.0f, env_rate_ms(d, 0));
+  }
+}
+
+/* A glide from `from` to `to`: a step every 32 samples, time x rate / 1000
+ * / 32 of them (at least 1), then the target. */
+static void glide_start(const le_operator* d, le_operator_voice* v, float from, float to) {
+  float n = ((vf(d, LE_OPERATOR_GLIDE_TIME) * (float)d->sample_rate) * 0.001f) / 32.0f;
+  n = n < 1.0f ? 1.0f : n;
+  v->glide_ticks = (int32_t)n;
+  v->glide_count = 0;
+  v->glide_wait = 33; /* counted down from this sample: the first step comes 32 later */
+  v->pitch = from;
+  v->pitch_step = (to - from) / n;
+}
+
+/* A glide's step, and the operators' increments at the new pitch. */
+static void glide_step(le_operator* d, le_operator_voice* v) {
+  v->pitch = v->pitch + v->pitch_step;
+  if (v->glide_count < v->glide_ticks) {
+    v->glide_wait = 32;
+  } else {
+    v->pitch = (float)v->note;
+    v->glide_ticks = 0;
+  }
+  v->glide_count++;
+  const float hz = note_hz(voice_pitch(d, v));
+  if (hz == v->hz) return;
+  v->hz = hz;
+  const int32_t aa = aa_on(d);
+  for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) {
+    le_operator_osc* o = &v->osc[op];
+    const le_operator_wave* w = op_wave(d, op);
+    if (w->white || opi(d, op, LE_OPERATOR_OP_FIXED_ON)) continue;
+    o->inc = v->hz * o->ratio * o->base;
+    o->table = pick_table(w, o->inc, aa);
+  }
+}
+
+static void start_voice(le_operator* d, le_operator_voice* v, uint32_t origin, int32_t note,
+                        float vel127, uint64_t serial, int32_t side, float pan_rnd, int glide) {
+  const int32_t wait = v->wait;
+  voice_clear(v);
+  v->wait = wait;
+  v->pan_rnd = pan_rnd;
+  v->glide = glide;
+  v->state = LE_OPERATOR_VOICE_HELD;
+  v->note = note;
+  v->key = note;
+  v->origin = origin;
+  v->serial = serial;
+  v->side = side;
+  v->velocity = vel127;
+  const float spread = spread_pct(d) / 100.0f;
+  v->detune = side == SIDE_LEFT ? -0.1f * spread : side == SIDE_RIGHT ? 0.1f * spread : 0.0f;
+  /* the latched pan: key, the panorama and the random draw */
+  v->pan = ((vf(d, LE_OPERATOR_PAN_KEY) * 0.01f) * (((float)note + -60.0f) * 0.015625f) +
+            vf(d, LE_OPERATOR_PAN)) +
+           (vf(d, LE_OPERATOR_PAN_RANDOM) * 0.01f) * (pan_rnd + pan_rnd);
+  v->pitch = (float)note;
+  if (glide) glide_start(d, v, d->last_pitch, (float)note);
+  v->tick = LE_OPERATOR_TICK;
+  if (v->wait > 0) return;
+  /* the routes' destinations from the MIDI sources, then the pitch, the
+   * operators' tuning and levels, the envelopes' scales */
+  voice_mod_values(d, v, 1);
+  voice_oscs(d, v);
+  voice_mod_apply(d, v, 1);
+  const float fglob = env_fglob(d, v, v->key);
+  for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) {
+    const env_par p = env_par_at(d, LE_OPERATOR_OP(op, LE_OPERATOR_OP_ENV));
+    env_init_factors(&v->env[op], &p, fglob, vel127);
+    v->env[op].scale = v->osc[op].on ? v->osc[op].gain * v->osc[op].level : 0.0f;
+  }
+  /* the note's start: the LFO, the pitch
+   * envelope, then each operator's phase and envelope */
+  if (vi(d, LE_OPERATOR_LFO_ON)) {
+    lfo_setup(d, v);
+    const env_par p = env_par_at(d, LE_OPERATOR_LFO_ENV);
+    env_init_factors(&v->lenv, &p, fglob, vel127);
+    lfo_start(d, v);
+    v->src[MSRC_LFO] = clampf(v->lfo, -1.0f, 1.0f);
+  }
+  if (vi(d, LE_OPERATOR_PITCH_ENV_ON)) {
+    const env_par p = penv_par(d, v);
+    env_init_factors(&v->penv, &p, fglob, vel127);
+    env_note_on(&v->penv, &p, env_rate_ms(d, 0), d->clock, d->bpm, d->sample_rate);
+    v->pmul_prev = v->penv.y;
+    /* its event copy: the same envelope on the levels / 48, a tick a step */
+    const env_par q = aenv_par(d);
+    env_init_factors(&v->aenv, &q, fglob, vel127);
+    env_note_on(&v->aenv, &q, env_rate_ms(d, 0), d->clock, d->bpm, d->sample_rate);
+    v->src[MSRC_ENV] = v->aenv.y;
+    env_curve_tick(&v->aenv);
+    v->aenv_on = 1;
+  }
+  /* the sources that move: their first values reach their destinations
+   * at the note's start */
+  for (int32_t dst = 1; dst < LE_OPERATOR_DESTS; ++dst) {
+    if (mod_moving(d, v, dst)) mod_set(v, dst, mod_eval(d, v, dst), 1);
+  }
+  voice_mod_apply(d, v, 1);
+  const float ms = env_rate_ms(d, 1);
+  for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) {
+    const float u = opi(d, op, LE_OPERATOR_OP_RETRIGGER) ? opf(d, op, LE_OPERATOR_OP_PHASE) * 0.01f
+                                                         : lcg_unit(&v->rng);
+    v->osc[op].phase = (float)(int32_t)(u * (float)N_TABLE);
+    const env_par p = env_par_at(d, LE_OPERATOR_OP(op, LE_OPERATOR_OP_ENV));
+    env_note_on(&v->env[op], &p, ms, d->clock, d->bpm, d->sample_rate);
+  }
+  {
+    const env_par p = env_par_at(d, LE_OPERATOR_FILTER_ENV);
+    env_init_factors(&v->fenv, &p, fglob, vel127);
+    if (vi(d, LE_OPERATOR_FILTER_ON)) {
+      /* an event envelope: it passes on its start now and computes its
+       * next value */
+      env_note_on(&v->fenv, &p, env_rate_ms(d, 0), d->clock, d->bpm, d->sample_rate);
+      v->fenv_out = v->fenv.y;
+      env_curve_tick(&v->fenv);
+    }
+  }
+  filter_mod_start(d, v);
+  voice_gains(d, v, &v->gl, &v->gr);
+}
+
+static void held_push(le_operator* d, uint32_t origin, int32_t note) {
+  if (d->held_n == LE_OPERATOR_HELD_MAX) {
+    memmove(d->held_note, d->held_note + 1, sizeof(int32_t) * (LE_OPERATOR_HELD_MAX - 1));
+    memmove(d->held_origin, d->held_origin + 1, sizeof(uint32_t) * (LE_OPERATOR_HELD_MAX - 1));
+    d->held_n--;
+  }
+  d->held_note[d->held_n] = note;
+  d->held_origin[d->held_n] = origin;
+  d->held_n++;
+}
+
+static void held_drop(le_operator* d, uint32_t origin) {
+  int32_t keep = 0;
+  for (int32_t i = 0; i < d->held_n; ++i) {
+    if (d->held_origin[i] == origin) continue;
+    d->held_note[keep] = d->held_note[i];
+    d->held_origin[keep] = d->held_origin[i];
+    keep++;
+  }
+  d->held_n = keep;
+}
+
+/* The note's end: every operator envelope,
+ * then the LFO's and the pitch envelope's when they run. */
+static void release_voice(le_operator* d, le_operator_voice* v) {
+  v->state = LE_OPERATOR_VOICE_RELEASED;
+  if (v->wait > 0) return;
+  const float ms = env_rate_ms(d, 1);
+  for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) {
+    const env_par p = env_par_at(d, LE_OPERATOR_OP(op, LE_OPERATOR_OP_ENV));
+    env_note_off(&v->env[op], &p, ms);
+  }
+  if (v->lfo_kind != 0) {
+    const env_par p = env_par_at(d, LE_OPERATOR_LFO_ENV);
+    env_note_off(&v->lenv, &p, env_rate_ms(d, 0));
+  }
+  if (vi(d, LE_OPERATOR_PITCH_ENV_ON)) {
+    const env_par p = penv_par(d, v);
+    env_note_off(&v->penv, &p, env_rate_ms(d, 0));
+  }
+  if (v->aenv_on) {
+    const env_par p = aenv_par(d);
+    env_note_off(&v->aenv, &p, env_rate_ms(d, 0));
+    v->aenv.fresh = v->tick == 1;
+  }
+  if (vi(d, LE_OPERATOR_FILTER_ON)) {
+    const env_par p = env_par_at(d, LE_OPERATOR_FILTER_ENV);
+    env_note_off(&v->fenv, &p, env_rate_ms(d, 0));
+    v->fenv.fresh = v->tick == 1;
+  }
+}
+
+static void let_go(le_operator* d, le_operator_voice* v) {
+  if (d->sustain_n > 0) {
+    v->state = LE_OPERATOR_VOICE_SUSTAINED;
+  } else {
+    release_voice(d, v);
+  }
+}
+
+int32_t le_operator_note_on(le_operator* d, uint32_t origin, int32_t note, int32_t velocity,
+                            int chord) {
+  if (d == NULL || note < 0 || note > 127 || velocity < 1 || velocity > 127) return -1;
+  const float vel = (float)velocity;
+  if (!chord) {
+    for (int32_t i = 0; i < LE_OPERATOR_VOICE_SLOTS; ++i) {
+      le_operator_voice* v = &d->voices[i];
+      if (v->state == LE_OPERATOR_VOICE_HELD && v->origin == origin) let_go(d, v);
+    }
+    held_drop(d, origin);
+  }
+  const int32_t count = voice_count(d);
+  /* mono legato: with portamento on, a held voice glides to the new note */
+  if (count == 1 && vi(d, LE_OPERATOR_GLIDE_ON) && d->held_n > 0) {
+    int retuned = 0;
+    for (int32_t i = 0; i < LE_OPERATOR_VOICE_SLOTS; ++i) {
+      le_operator_voice* v = &d->voices[i];
+      if (v->state != LE_OPERATOR_VOICE_HELD) continue;
+      glide_start(d, v, v->pitch, (float)note);
+      v->note = note;
+      v->origin = origin;
+      retuned = 1;
+    }
+    if (retuned) {
+      held_push(d, origin, note);
+      d->last_pitch = (float)note;
+      return 0;
+    }
+  }
+  held_push(d, origin, note);
+  int glide = vi(d, LE_OPERATOR_GLIDE_ON) && d->played && le_operator_active(d) > 0;
+  int took = 0;
+  int32_t wait = 0;
+  if (vi(d, LE_OPERATOR_RETRIGGER_MODE)) {
+    for (int32_t i = 0; i < LE_OPERATOR_VOICE_SLOTS; ++i) {
+      le_operator_voice* v = &d->voices[i];
+      if (sounding(v) && v->note == note) {
+        const int32_t n = fade_note(d, v->serial);
+        if (n > wait) wait = n;
+        took = 1;
+      }
+    }
+  }
+  while (note_count(d) >= count) {
+    le_operator_voice* v = oldest(d, LE_OPERATOR_VOICE_RELEASED);
+    if (v == NULL) v = oldest(d, LE_OPERATOR_VOICE_SUSTAINED);
+    if (v == NULL) v = oldest(d, LE_OPERATOR_VOICE_HELD);
+    if (v == NULL) break;
+    const int32_t n = fade_note(d, v->serial);
+    if (n > wait) wait = n;
+    d->stolen++;
+    took = 1;
+  }
+  if (took) glide = 0;
+  const uint64_t serial = ++d->serial;
+  const float pan_rnd = lcg_bipolar(&d->rng);
+  const int32_t sides = spread_pct(d) > 0.0f ? 2 : 1;
+  for (int32_t s = 0; s < sides; ++s) {
+    le_operator_voice* a = free_slot(d);
+    if (a == NULL) break;
+    a->wait = took ? wait : 0;
+    const float rnd = s == 0 ? pan_rnd : lcg_bipolar(&d->rng);
+    start_voice(d, a, origin, note, vel, serial, sides == 1 ? SIDE_BOTH : s == 0 ? SIDE_LEFT : SIDE_RIGHT,
+                rnd, glide);
+  }
+  d->last_pitch = (float)note;
+  d->played = 1;
+  return 0;
+}
+
+void le_operator_note_off(le_operator* d, uint32_t origin) {
+  if (d == NULL) return;
+  held_drop(d, origin);
+  for (int32_t i = 0; i < LE_OPERATOR_VOICE_SLOTS; ++i) {
+    le_operator_voice* v = &d->voices[i];
+    if (v->state == LE_OPERATOR_VOICE_HELD && v->origin == origin) let_go(d, v);
+  }
+}
+static void release_sustained(le_operator* d) {
+  if (d->sustain_n > 0) return;
+  for (int32_t i = 0; i < LE_OPERATOR_VOICE_SLOTS; ++i) {
+    if (d->voices[i].state == LE_OPERATOR_VOICE_SUSTAINED) release_voice(d, &d->voices[i]);
+  }
+}
+
+int32_t le_operator_sustain(le_operator* d, uint32_t origin, int on) {
+  if (d == NULL) return -1;
+  int32_t at = -1;
+  for (int32_t i = 0; i < d->sustain_n; ++i) {
+    if (d->sustain[i] == origin) at = i;
+  }
+  if (!on) {
+    if (at >= 0) {
+      d->sustain[at] = d->sustain[--d->sustain_n];
+      release_sustained(d);
+    }
+    return 0;
+  }
+  if (at >= 0) return 0;
+  if (d->sustain_n >= LE_OPERATOR_SUSTAIN_MAX) {
+    d->sustain_refused++;
+    return -1;
+  }
+  d->sustain[d->sustain_n++] = origin;
+  return 0;
+}
+
+void le_operator_expression(le_operator* d, int32_t kind, float value) {
+  if (d == NULL || value != value) return;
+  const float lo = kind == LE_SYNTH_BEND ? -1.0f : 0.0f;
+  value = clampf(value, lo, 1.0f);
+  if (kind == LE_SYNTH_BEND) d->bend = value;
+  else if (kind == LE_SYNTH_MOD) d->mod = value;
+  else if (kind == LE_SYNTH_PRESSURE) d->pressure = value;
+}
+
+void le_operator_release_matching(le_operator* d, uint32_t mask, uint32_t value) {
+  if (d == NULL) return;
+  for (int32_t i = d->sustain_n - 1; i >= 0; --i) {
+    if ((d->sustain[i] & mask) == value) d->sustain[i] = d->sustain[--d->sustain_n];
+  }
+  for (int32_t i = d->held_n - 1; i >= 0; --i) {
+    if (i < d->held_n && (d->held_origin[i] & mask) == value) held_drop(d, d->held_origin[i]);
+  }
+  for (int32_t i = 0; i < LE_OPERATOR_VOICE_SLOTS; ++i) {
+    le_operator_voice* v = &d->voices[i];
+    if (v->state == LE_OPERATOR_VOICE_HELD && (v->origin & mask) == value) {
+      let_go(d, v);
+    } else if (v->state == LE_OPERATOR_VOICE_SUSTAINED && d->sustain_n == 0) {
+      release_voice(d, v);
+    }
+  }
+}
+
+int32_t le_operator_held(const le_operator* d, uint32_t origin) {
+  if (d == NULL) return 0;
+  for (int32_t i = 0; i < LE_OPERATOR_VOICE_SLOTS; ++i) {
+    const le_operator_voice* v = &d->voices[i];
+    if (v->state == LE_OPERATOR_VOICE_HELD && v->origin == origin) return 1;
+  }
+  return 0;
+}
+
+void le_operator_cut(le_operator* d) {
+  if (d == NULL) return;
+  for (int32_t i = 0; i < LE_OPERATOR_VOICE_SLOTS; ++i) steal_voice(d, &d->voices[i]);
+  d->sustain_n = 0;
+  d->held_n = 0;
+  d->bend = d->mod = d->pressure = 0.0f;
+}
+
+int32_t le_operator_fade_oldest(le_operator* d) {
+  if (d == NULL) return 0;
+  le_operator_voice* old = NULL;
+  for (int32_t i = 0; i < LE_OPERATOR_VOICE_SLOTS; ++i) {
+    le_operator_voice* v = &d->voices[i];
+    if (sounding(v) && (old == NULL || v->serial < old->serial)) old = v;
+  }
+  if (old == NULL) return 0;
+  const int32_t before = le_operator_active(d);
+  fade_note(d, old->serial);
+  d->stolen++;
+  return before - le_operator_active(d);
+}
+
+int32_t le_operator_active(const le_operator* d) {
+  if (d == NULL) return 0;
+  int32_t n = 0;
+  for (int32_t i = 0; i < LE_OPERATOR_VOICE_SLOTS; ++i) n += sounding(&d->voices[i]);
+  return n;
+}
+
+int32_t le_operator_fading(const le_operator* d) {
+  if (d == NULL) return 0;
+  int32_t n = 0;
+  for (int32_t i = 0; i < LE_OPERATOR_VOICE_SLOTS; ++i) {
+    n += d->voices[i].state == LE_OPERATOR_VOICE_FADING;
+  }
+  return n;
+}
+
+void le_operator_set_voice_limit(le_operator* d, int32_t limit) {
+  if (d == NULL || limit < 1) return;
+  d->voice_limit = limit > LE_OPERATOR_VOICE_SLOTS ? LE_OPERATOR_VOICE_SLOTS : limit;
+  while (le_operator_active(d) > d->voice_limit) {
+    if (!le_operator_fade_oldest(d)) break;
+  }
+}
+
+/* ---- rendering ---- */
+
+/* The kernel's switches for this voice. */
+static void kernel_setup(const le_operator* d, const le_operator_voice* v, kernel_ctx* k) {
+  k->alg = vi(d, LE_OPERATOR_ALGORITHM);
+  k->interp = vi(d, LE_OPERATOR_INTERPOLATION);
+  k->aa = aa_on(d);
+  k->lfo_kind = v->lfo_kind;
+  k->penv_on = vi(d, LE_OPERATOR_PITCH_ENV_ON);
+  for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) {
+    k->lfo_op[op] = opi(d, op, LE_OPERATOR_OP_LFO_ON);
+    k->penv_op[op] = opi(d, op, LE_OPERATOR_OP_PITCH_ENV_ON);
+  }
+}
+
+/* Whether every carrier's envelope has ended: the voice is over. */
+static int carriers_off(const le_operator_voice* v, int32_t alg) {
+  for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) {
+    if (is_carrier(alg, op) && v->env[op].state != ENV_OFF) return 0;
+  }
+  return 1;
+}
+
+/* A modulation tick: Noise White's operators jump to a random place in
+ * their table. */
+static void voice_tick(le_operator* d, le_operator_voice* v) {
+  for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) {
+    if (op_wave(d, op)->white) {
+      v->osc[op].phase = (float)(int32_t)(lcg_unit(&v->rng) * (float)N_TABLE);
+    }
+  }
+}
+
+/* One output sample of the operators: the envelopes' due states, the LFO
+ * and pitch envelope, then D, C, B, A, once or (Antialias) twice and
+ * decimated. Returns the voice's mono sample; sets v->done when its
+ * carriers have ended. */
+static float voice_operators(le_operator* d, le_operator_voice* v, const kernel_ctx* k) {
+  const float ms_op = env_rate_ms(d, 1), ms = env_rate_ms(d, 0);
+  if (v->lfo_kind != 0) {
+    const env_par p = env_par_at(d, LE_OPERATOR_LFO_ENV);
+    env_due(&v->lenv, &p, ms, d->bpm, d->sample_rate);
+  }
+  if (k->penv_on) {
+    const env_par p = penv_par(d, v);
+    env_due(&v->penv, &p, ms, d->bpm, d->sample_rate);
+  }
+  if (k->penv_on) {
+    v->pmul_prev = v->penv.y;
+    env_curve_tick(&v->penv);
+  }
+  if (k->lfo_kind != 0) lfo_tick(v, k->interp);
+  float mul[LE_OPERATOR_OPS];
+  for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) mul[op] = osc_mul(v, k, op);
+  float s[2] = {0.0f, 0.0f};
+  const int32_t steps = k->aa ? 2 : 1;
+  for (int32_t n = 0; n < steps; ++n) {
+    int ended = 0;
+    for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) {
+      const env_par p = env_par_at(d, LE_OPERATOR_OP(op, LE_OPERATOR_OP_ENV));
+      ended |= env_due(&v->env[op], &p, ms_op, d->bpm, d->sample_rate);
+    }
+    if (ended && carriers_off(v, k->alg)) {
+      v->done = 1;
+      return n == 0 ? 0.0f : s[0];
+    }
+    s[n] = osc_tick(v, k->alg, k->interp, mul);
+    for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) env_step(&v->env[op]);
+  }
+  env_step(&v->lenv);
+  env_step(&v->penv);
+  return k->aa ? decimate(v->dec, s[0], s[1]) : s[0];
+}
+
+/* The filter and shaper on one sample. */
+static float voice_filter(le_operator* d, le_operator_voice* v, float x) {
+  const int32_t type = vi(d, LE_OPERATOR_FILTER_TYPE);
+  const int32_t slope = vi(d, LE_OPERATOR_FILTER_SLOPE);
+  const int32_t circuit = type <= 1 ? vi(d, LE_OPERATOR_FILTER_CIRCUIT_LPHP)
+                                    : vi(d, LE_OPERATOR_FILTER_CIRCUIT_BPNOMO);
+  float y;
+  if (circuit == CIRC_CLEAN) {
+    float l, b, h;
+    v->f_g = v->f_g + v->f_g_step;
+    v->f_k = v->f_k + v->f_k_step;
+    for (int32_t j = 0; j < 3; ++j) v->f_w[j] = v->f_w[j] + v->f_w_step[j];
+    clean_tick(v->f_s[0], x, v->f_g, v->f_k, &l, &b, &h);
+    y = clean_pick(type, v->f_w, l, b, h);
+    if (slope) {
+      v->f_g2 = v->f_g2 + v->f_g2_step;
+      v->f_k2 = v->f_k2 + v->f_k2_step;
+      clean_tick(v->f_s[1], y, v->f_g2, v->f_k2, &l, &b, &h);
+      y = clean_pick(type, v->f_w, l, b, h);
+    }
+  } else {
+    filter_target ft;
+    filter_targets(d, v, &ft);
+    const float rate = (float)d->sample_rate;
+    const float fcs = fminf(fmaxf(ft.fc, 1.0f), 0.48f * rate);
+    const float g = tanf(fminf((float)OP_PI * fcs / rate, 1.54f));
+    if (circuit == CIRC_OSR) {
+      const float k1 = 2.0f * (1.0f - le_ms2_q(ft.r, ft.fc, rate)) + 0.05f;
+      const float k2 = 2.0f * (1.0f - OP_OSR_K2 * le_ms2_q(ft.r, ft.fc, rate)) - 0.01f;
+      const float u = osr_input(OP_OSR_IN * (type == 4 ? 1.0f : ft.drive) * x);
+      float o[3];
+      osr_tick(v->f_an, u, OP_OSR_G * g, k1, o);
+      y = clean_pick(type, ft.w, o[2], o[1], o[0]);
+      if (slope) {
+        osr_tick(v->f_an + 8, y, OP_OSR_G * g, k2, o);
+        y = clean_pick(type, ft.w, o[2], o[1], o[0]);
+      }
+      y *= 1.0f / OP_OSR_IN;
+    } else if (circuit == CIRC_PRD) {
+      const float q = prd_q(ft.r, ft.fc, rate);
+      float k1 = (type == 1 ? (slope ? OP_PRD_HP_K24 : OP_PRD_HP_K) : OP_PRD_K * (1.0f + OP_PRD_KB * (1.0f - fminf(q, 1.0f)))) * 4.04f * q;
+      const float k2 = (1.0f + k1) / OP_PRD_IN;
+      if (type == 1) {
+        float y2, y4;
+        prd_hp_tick(v->f_an, OP_PRD_IN * ft.drive * x, OP_PRD_HP_G * g, k1, &y2, &y4);
+        y = k2 * (slope ? y4 : y2);
+      } else {
+        float yy[5];
+        prd_tick(v->f_an, OP_PRD_IN * ft.drive * x, g, k1, yy);
+        y = k2 * (slope ? yy[4] : yy[2]);
+      }
+    } else if (type == 1) {
+      const float q = fminf(le_ms2_q(ft.r, ft.fc, rate), 1.0f);
+      const float kk1 = 0.37f + 1.26f * powf(1.0f - q, 1.32f);
+      const float q2 = q * (OP_MS2_K2 + OP_MS2_K2R * ft.r);
+      const float kk2 = 0.37f + 1.26f * powf(1.0f - q2, 1.32f);
+      const float c = circuit == CIRC_SMP ? OP_SMP_HP_C : OP_MS2_HP_C;
+      float l, b, h;
+      clean_section(v->f_an, v->f_an + 2, ft.drive * x, g, kk1, &l, &b, &h);
+      y = h + c * b;
+      if (slope) {
+        clean_section(v->f_an + 4, v->f_an + 6, y, g, kk2, &l, &b, &h);
+        y = h + c * b;
+      }
+      y = 8.0f * tanhf(0.125f * y);
+    } else {
+      const float in_scale = circuit == CIRC_SMP ? OP_MS2_IN * 2.47474f / LE_MS2_GI : OP_MS2_IN;
+      const le_ms2_coef ms2 = le_ms2_coefs(g, rate);
+      const float k1 = (circuit == CIRC_SMP ? OP_SMP_FB : LE_MS2_FEEDBACK) * le_ms2_q(ft.r, ft.fc, rate);
+      const float k2 = k1 * (OP_MS2_K2 + OP_MS2_K2R * ft.r);
+      y = OP_MS2_OUT / in_scale * le_ms2_section(v->f_an, in_scale * ft.drive * x, &ms2, k1);
+      if (slope) y = le_ms2_section(v->f_an + LE_MS2_STATES, in_scale * y, &ms2, k2) / in_scale;
+    }
+  }
+  const int32_t shaper = vi(d, LE_OPERATOR_SHAPER_TYPE);
+  if (shaper) y = shaper_tick(v, shaper, v->mod[DST_SHAPER_DRIVE], vf(d, LE_OPERATOR_SHAPER_DRY_WET), y);
+  return y;
+}
+
+/* The Clean filter's coefficients for this tick, ramped linearly over it. */
+static void voice_filter_tick(le_operator* d, le_operator_voice* v) {
+  filter_target ft;
+  filter_targets(d, v, &ft);
+  if (!v->f_started) {
+    v->f_started = 1;
+    v->f_g = v->f_g2 = ft.g;
+    v->f_k = ft.k;
+    v->f_k2 = ft.k2;
+    memcpy(v->f_w, ft.w, sizeof(ft.w));
+    v->f_g_step = v->f_k_step = v->f_g2_step = v->f_k2_step = 0.0f;
+    v->f_w_step[0] = v->f_w_step[1] = v->f_w_step[2] = 0.0f;
+    return;
+  }
+  const float n = 1.0f / (float)LE_OPERATOR_TICK;
+  v->f_g_step = (ft.g - v->f_g) * n;
+  v->f_k_step = (ft.k - v->f_k) * n;
+  v->f_g2_step = (ft.g - v->f_g2) * n;
+  v->f_k2_step = (ft.k2 - v->f_k2) * n;
+  for (int32_t i = 0; i < 3; ++i) v->f_w_step[i] = (ft.w[i] - v->f_w[i]) * n;
+}
+
+static void render_voice(le_operator* d, le_operator_voice* v, double* left, double* right,
+                         int32_t frames) {
+  int32_t i = 0;
+  if (v->wait > 0) {
+    const int32_t n = v->wait < frames ? v->wait : frames;
+    v->wait -= n;
+    if (v->wait > 0) return;
+    i = n;
+    /* the voice it took has ended: the note starts now */
+    const int32_t released = v->state == LE_OPERATOR_VOICE_RELEASED;
+    start_voice(d, v, v->origin, v->note, v->velocity, v->serial, v->side, v->pan_rnd, v->glide);
+    if (released) release_voice(d, v);
+  }
+  kernel_ctx k;
+  kernel_setup(d, v, &k);
+  const int32_t filter_on = vi(d, LE_OPERATOR_FILTER_ON);
+  for (; i < frames; ++i) {
+    if (v->glide_ticks > 0 && --v->glide_wait == 0) glide_step(d, v);
+    if (--v->tick <= 0) {
+      v->tick = LE_OPERATOR_TICK;
+      voice_tick(d, v);
+      /* the tick's events: the LFO's output, the event envelopes, the
+       * destinations they drive, then the filter's modulation */
+      if (v->lfo_kind != 0) v->src[MSRC_LFO] = clampf(v->lfo, -1.0f, 1.0f);
+      if (v->aenv_on) {
+        const env_par q = aenv_par(d);
+        v->src[MSRC_ENV] = env_event(&v->aenv, &q, env_rate_ms(d, 0), d->bpm, d->sample_rate);
+      }
+      if (filter_on) {
+        const env_par p = env_par_at(d, LE_OPERATOR_FILTER_ENV);
+        v->fenv_out = env_event(&v->fenv, &p, env_rate_ms(d, 0), d->bpm, d->sample_rate);
+      }
+      voice_mod_values(d, v, 0);
+      voice_mod_apply(d, v, 0);
+      if (filter_on) filter_mod_tick(d, v);
+      float gl, gr;
+      voice_gains(d, v, &gl, &gr);
+      v->gl_step = (gl - v->gl) / (float)LE_OPERATOR_TICK;
+      v->gr_step = (gr - v->gr) / (float)LE_OPERATOR_TICK;
+    }
+    if (filter_on && !v->f_started) voice_filter_tick(d, v);
+    float x = voice_operators(d, v, &k);
+    if (v->done) {
+      v->state = LE_OPERATOR_VOICE_FREE;
+      return;
+    }
+    if (filter_on) {
+      x = voice_filter(d, v, x);
+      /* the tick's cutoff reaches the filter from the next sample, its
+       * coefficients stepped before each sample's use */
+      if (v->tick == LE_OPERATOR_TICK) voice_filter_tick(d, v);
+    }
+    const float gl = v->gl, gr = v->gr;
+    v->gl = gl + v->gl_step;
+    v->gr = gr + v->gr_step;
+    left[i] = left[i] + (double)(x * gl);
+    right[i] = right[i] + (double)(x * gr);
+  }
+}
+
+/* ---- init and parameters ---- */
+
+static void mark_user_changes(le_operator* d, const float* old) {
+  for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) {
+    const int32_t b = LE_OPERATOR_OP(op, LE_OPERATOR_OP_USER_COUNT);
+    if (memcmp(old + b, d->values + b, sizeof(float) * 67) != 0) d->user_dirty |= 1u << op;
+  }
+}
+
+int32_t le_operator_init(le_operator* d, int32_t sample_rate) {
+  if (d == NULL || sample_rate <= 0) return -1;
+  tables_ensure();
+  memset(d, 0, sizeof(*d));
+  d->sample_rate = sample_rate;
+  d->bpm = 120.0f;
+  d->voice_limit = LE_OPERATOR_VOICE_SLOTS;
+  d->rng = 0x2545f491u;
+  for (int32_t p = 0; p < LE_OPERATOR_PARAMS; ++p) d->values[p] = param_def(p).def;
+  for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) build_user(d, op);
+  for (int32_t i = 0; i < LE_OPERATOR_VOICE_SLOTS; ++i) {
+    d->voices[i].rng = 0x9e3779b9u ^ (uint32_t)(i * 2654435761u);
+  }
+  return 0;
+}
+
+void le_operator_set_values(le_operator* d, const float* values) {
+  if (d == NULL || values == NULL) return;
+  float old[LE_OPERATOR_PARAMS];
+  memcpy(old, d->values, sizeof(old));
+  for (int32_t p = 0; p < LE_OPERATOR_PARAMS; ++p) {
+    d->values[p] = le_operator_clamp(p, values[p]);
+  }
+  mark_user_changes(d, old);
+}
+
+void le_operator_set_tempo(le_operator* d, float bpm) {
+  if (d != NULL && bpm > 0.0f && bpm == bpm) d->bpm = bpm;
+}
+
+void le_operator_render(le_operator* d, float* left, float* right, int32_t frames) {
+  if (d == NULL || left == NULL || right == NULL || frames <= 0) return;
+  if (d->user_dirty) {
+    for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) {
+      if (d->user_dirty & (1u << op)) {
+        build_user(d, op);
+        d->user_dirty &= ~(1u << op);
+        break;
+      }
+    }
+  }
+  double accl[256], accr[256];
+  int32_t done = 0;
+  while (done < frames) {
+    int32_t n = frames - done;
+    if (n > 256) n = 256;
+    memset(accl, 0, sizeof(double) * (size_t)n);
+    memset(accr, 0, sizeof(double) * (size_t)n);
+    for (int32_t i = 0; i < LE_OPERATOR_VOICE_SLOTS; ++i) {
+      le_operator_voice* v = &d->voices[i];
+      if (v->state == LE_OPERATOR_VOICE_FREE) continue;
+      render_voice(d, v, accl, accr, n);
+    }
+    for (int32_t i = 0; i < n; ++i) {
+      left[done + i] = (float)accl[i];
+      right[done + i] = (float)accr[i];
+    }
+    float free_hz;
+    (void)lfo_rate(d, 60, 0.0f, &free_hz);
+    d->lfo_free += (double)free_hz * (double)n / (double)d->sample_rate;
+    if (d->lfo_free >= 1.0) d->lfo_free -= floor(d->lfo_free);
+    d->clock += (double)n;
+    done += n;
+  }
+}
