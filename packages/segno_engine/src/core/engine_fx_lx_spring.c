@@ -166,9 +166,10 @@ void lx_spring_prepare(lx_spring* s, float sr, int cap,
   lx_spring_ap_design(&s->ap_in, s->inv_sr * 11000.0f);
   s->hist_at = 1;
   s->fir_count = 1;
-  /* Above 64 kHz the FIR runs at the rate halved until it is 128 kHz or
-   * under (96 kHz every sixth sample, 192 every twelfth), and the kernel is
-   * the one for that halved rate: 88.2 kHz takes the 44.1 kHz one. */
+  /* Above 64 kHz the FIR's period is 6, doubled again for each further
+   * halving the rate needs to come down to 128 kHz (96 kHz runs it every
+   * sixth sample, 192 every twelfth). The kernel is the one for the rate
+   * once halved that many times: 88.2 kHz takes the 44.1 kHz one. */
   s->fir_period = 3;
   float fr = sr;
   if (sr > 64000.0f) {
