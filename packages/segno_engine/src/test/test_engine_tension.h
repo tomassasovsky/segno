@@ -1,0 +1,363 @@
+/* SEG-109: the Tension device. Its own module first (tension_voice.c,
+ * driven directly), then a slot of the engine playing it. Included from
+ * test_engine_core.c after test_engine_electric.h (opr_* helpers,
+ * drift_run, the ins_* helpers); SEGNO_INSTRUMENT_TESTS_ONLY=1 runs these
+ * with the instrument tests. The device is checked against Live's renders
+ * outside the repo; these tests hold the behavior that check found. */
+
+#include "tension_voice.h"
+
+/* Slot k's Tension instance in engine e. */
+static le_tension* eng_tension(le_engine* e, int32_t k) {
+  return (le_tension*)le_instruments_device(e, LE_INST_DEVICE_TENSION, k);
+}
+
+static le_tension g_tension;
+static float g_tension_values[LE_TENSION_PARAMS];
+
+/* The defaults with `n` changes (parameter, value), loaded at once as a
+ * preset is. */
+static void tension_load(le_tension* d, int32_t n, const float* changes) {
+  for (int32_t p = 0; p < LE_TENSION_PARAMS; ++p) g_tension_values[p] = le_tension_default(p);
+  for (int32_t i = 0; i < n; ++i) g_tension_values[(int32_t)changes[2 * i]] = changes[2 * i + 1];
+  CHECK(le_tension_init(d, OPR_SR) == 0);
+  le_tension_set_values(d, g_tension_values);
+}
+
+static void tension_reference(le_tension* d) {
+  const float c[] = {LE_TENSION_BODY_ON, 0.0f};
+  tension_load(d, 1, c);
+}
+
+/* Sets one parameter, the others as they are. */
+static void tension_set(le_tension* d, int32_t p, float v) {
+  static float vals[LE_TENSION_PARAMS];
+  memcpy(vals, d->values, sizeof(vals));
+  vals[p] = v;
+  le_tension_set_values(d, vals);
+}
+
+/* Each exciter sounds at the note's pitch, mono; the hammer, bouncing
+ * hammer and plectrum ring out while held, the bow keeps sounding until
+ * the key is let go; then every voice ends. */
+static void test_tension_exciters(void) {
+  printf("test_tension_exciters\n");
+  enum { N = 48000 };
+  static float l[N], r[N];
+  for (int32_t type = 0; type < 4; ++type) {
+    const float c[] = {LE_TENSION_BODY_ON, 0.0f, LE_TENSION_EXC_TYPE, (float)type};
+    tension_load(&g_tension, 2, c);
+    CHECK(le_tension_note_on(&g_tension, 1, 60, 100, 0) == 0);
+    le_tension_render(&g_tension, l, r, N);
+    CHECK(opr_finite(l, N));
+    CHECK(memcmp(l, r, sizeof(l)) == 0);
+    CHECK(opr_peak(l, N) > 0.05f);
+    CHECK(opr_component(l + 2400, 9600, opr_note_hz(60)) > 10.0 * opr_component(l + 2400, 9600, 1.5 * opr_note_hz(60)));
+    if (type == 0) CHECK(opr_peak(l + N - 4800, 4800) > 0.05f); /* bowed on */
+    else CHECK(opr_peak(l + N - 4800, 4800) < 0.1f * opr_peak(l, N)); /* rung out */
+    le_tension_note_off(&g_tension, 1);
+    int32_t k = 0;
+    while (k < 200 && le_tension_active(&g_tension) > 0) le_tension_render(&g_tension, l, r, 4800), k++;
+    CHECK(k < 200);
+  }
+  /* the string is in tune across the keyboard */
+  for (int32_t note = 36; note <= 96; note += 12) {
+    tension_reference(&g_tension);
+    CHECK(le_tension_note_on(&g_tension, 1, note, 100, 0) == 0);
+    le_tension_render(&g_tension, l, r, N);
+    const double f = opr_note_hz(note), c0 = opr_component(l + 4800, 24000, f);
+    CHECK(c0 > opr_component(l + 4800, 24000, f * pow(2.0, 10.0 / 1200.0)));
+    CHECK(c0 > opr_component(l + 4800, 24000, f * pow(2.0, -10.0 / 1200.0)));
+  }
+}
+
+/* Every control at its ends on the keyboard's ends, with every exciter,
+ * the damper and the finger on: finite, and under the output's full scale
+ * of 4 (its soft clip). */
+static void test_tension_extremes(void) {
+  printf("test_tension_extremes\n");
+  enum { N = 4800 };
+  static float l[N], r[N];
+  static const int32_t notes[3] = {0, 60, 127};
+  for (int32_t p = 0; p < LE_TENSION_PARAMS; ++p) {
+    for (int32_t type = 0; type < 4; ++type) {
+      if (p == LE_TENSION_EXC_TYPE && type > 0) continue;
+      for (int m = 0; m < 2; ++m) {
+        const float c[] = {LE_TENSION_EXC_TYPE, (float)type, LE_TENSION_DAMPER_ON, 1.0f, LE_TENSION_TERM_ON, 1.0f,
+                           (float)p, le_tension_clamp(p, m ? 1e9f : -1e9f)};
+        tension_load(&g_tension, 4, c);
+        for (int k = 0; k < 3; ++k) CHECK(le_tension_note_on(&g_tension, (uint32_t)k + 1, notes[k], k == 1 ? 1 : 127, 0) == 0);
+        le_tension_render(&g_tension, l, r, N);
+        CHECK(opr_finite(l, N) && opr_peak(l, N) <= 4.0f);
+        for (int k = 0; k < 3; ++k) le_tension_note_off(&g_tension, (uint32_t)k + 1);
+        le_tension_render(&g_tension, l, r, N);
+        CHECK(opr_finite(l, N) && opr_peak(l, N) <= 4.0f);
+      }
+    }
+  }
+}
+
+/* The device runs in 1 ms blocks rendered ahead: a note given between
+ * render calls starts at the next block, and the samples are the same
+ * whatever the calls' sizes. */
+static void test_tension_block_timing(void) {
+  printf("test_tension_block_timing\n");
+  enum { N = 9600 };
+  static float ref_l[N], ref_r[N], l[N], r[N];
+  tension_reference(&g_tension);
+  le_tension_render(&g_tension, l, r, 10);
+  CHECK(le_tension_buffered(&g_tension) == 38);
+  CHECK(le_tension_note_on(&g_tension, 1, 60, 100, 0) == 0);
+  le_tension_render(&g_tension, l, r, 38);
+  CHECK(opr_peak(l, 38) == 0.0f);
+  static const int32_t blocks[] = {N, 1, 7, 64, 333};
+  for (int b = 0; b < 5; ++b) {
+    const float c[] = {LE_TENSION_UNISON_ON, 1.0f, LE_TENSION_UNISON_DELAY, 0.4f, LE_TENSION_FILTER_ON, 1.0f,
+                       LE_TENSION_LFO_ON, 1.0f, LE_TENSION_FILTER_LFO_CUTOFF, 0.5f, LE_TENSION_VIBRATO_ON, 1.0f,
+                       LE_TENSION_VIBRATO_AMOUNT, 0.5f, LE_TENSION_GLIDE_ON, 1.0f};
+    tension_load(&g_tension, 8, c);
+    CHECK(le_tension_note_on(&g_tension, 1, 57, 100, 0) == 0);
+    float* L = b == 0 ? ref_l : l;
+    float* R = b == 0 ? ref_r : r;
+    for (int32_t i = 0; i < N;) {
+      int32_t m = N - i < blocks[b] ? N - i : blocks[b];
+      if (i < 4800 && i + m > 4800) m = 4800 - i;
+      le_tension_render(&g_tension, L + i, R + i, m);
+      i += m;
+      if (i == 4800) {
+        CHECK(le_tension_note_on(&g_tension, 2, 64, 100, 0) == 0);
+        le_tension_expression(&g_tension, LE_SYNTH_BEND, 0.5f);
+      }
+    }
+    if (b > 0) CHECK(memcmp(ref_l, l, sizeof(l)) == 0 && memcmp(ref_r, r, sizeof(r)) == 0);
+  }
+}
+
+/* At load the engine saves itself as text and rebuilds itself for the
+ * host's rate (any but 44.1 kHz): a value on a whole step comes back at six
+ * figures, and a key amount left at 0 keeps the engine's own 0.1. */
+static void test_tension_load(void) {
+  printf("test_tension_load\n");
+  tension_reference(&g_tension);
+  CHECK(g_tension.sp.decay.m == 64.0f && g_tension.sp.decay.v == 3.24946f);
+  CHECK(g_tension.sp.decay_kbd.m == 0.0f && g_tension.sp.decay_kbd.v == 0.1f);
+  CHECK(g_tension.sp.type == 2); /* Live's hammer */
+  CHECK(le_tension_init(&g_tension, 44100) == 0);
+  for (int32_t p = 0; p < LE_TENSION_PARAMS; ++p) g_tension_values[p] = le_tension_default(p);
+  le_tension_set_values(&g_tension, g_tension_values);
+  CHECK(g_tension.sp.decay.v == 3.24945927f); /* no rebuild: the exact value */
+}
+
+/* Above the struck pitch the string is held and a pitch shifter takes the
+ * rise, crossfaded over 100 ms; the string itself follows a bend down. */
+static void test_tension_pitch_above(void) {
+  printf("test_tension_pitch_above\n");
+  enum { N = 9600 };
+  static float l[N], r[N];
+  tension_reference(&g_tension);
+  CHECK(le_tension_note_on(&g_tension, 1, 60, 100, 0) == 0);
+  le_tension_render(&g_tension, l, r, 480);
+  le_tension_voice* v = NULL;
+  for (int32_t i = 0; i < LE_TENSION_VOICE_SLOTS; ++i) {
+    if (g_tension.voices[i].active) v = &g_tension.voices[i];
+  }
+  CHECK(v != NULL && v->ph_w == 1.0f);
+  if (v == NULL) return;
+  le_tension_expression(&g_tension, LE_SYNTH_BEND, 1.0f);
+  le_tension_render(&g_tension, l, r, 2448);
+  CHECK(v->ph_out2 > 0.16f && v->ph_w > 0.4f && v->ph_w < 0.6f); /* halfway */
+  le_tension_render(&g_tension, l, r, 2448);
+  CHECK(v->ph_w == 0.0f);
+  CHECK(opr_finite(l, 2448) && opr_peak(l, 2448) > 0.01f);
+  le_tension_expression(&g_tension, LE_SYNTH_BEND, -1.0f);
+  le_tension_render(&g_tension, l, r, 480);
+  CHECK(v->ph_out2 == 0.0f && v->ph_out1 < 0.0f);
+}
+
+/* A released voice ends once its filter's output has stayed under the
+ * threshold for 4000 samples (0.005 with the damper on); an idle voice
+ * runs a block in 32 after a change, which settles its amp at the centre
+ * pan's gain before any note. */
+static void test_tension_voice_end_and_visits(void) {
+  printf("test_tension_voice_end_and_visits\n");
+  enum { N = 4800 };
+  static float l[N], r[N];
+  const float c[] = {LE_TENSION_BODY_ON, 0.0f, LE_TENSION_DAMPER_ON, 1.0f, LE_TENSION_DAMPER_GATED, 0.0f};
+  tension_load(&g_tension, 3, c);
+  CHECK(g_tension.voices[5].amp.gl.cur == 0.0f);
+  for (int32_t k = 0; k < 43 * 32 + 6; ++k) le_tension_render(&g_tension, l, r, 48);
+  CHECK(g_tension.voices[5].amp.gl.cur == 0x1.6ff0ecp-1f && g_tension.voices[5].pending == 0);
+  CHECK(le_tension_note_on(&g_tension, 1, 60, 100, 0) == 0);
+  le_tension_render(&g_tension, l, r, N);
+  CHECK(g_tension.count == 1);
+  le_tension_note_off(&g_tension, 1);
+  int32_t blocks = 0;
+  while (g_tension.count > 0 && blocks < 1000) le_tension_render(&g_tension, l, r, 48), blocks++;
+  CHECK(blocks >= 84 && blocks < 200);
+}
+
+/* Voice counts, unison, mono, the same key again, sustain and Cut. */
+static void test_tension_voices(void) {
+  printf("test_tension_voices\n");
+  enum { N = 4800 };
+  static float l[N], r[N];
+  /* Voices 2: a third key takes the oldest's voice */
+  {
+    const float c[] = {LE_TENSION_POLYPHONY, 1.0f};
+    tension_load(&g_tension, 1, c);
+  }
+  for (uint32_t o = 1; o <= 3; ++o) CHECK(le_tension_note_on(&g_tension, o, 60 + (int)o, 100, 0) == 0);
+  le_tension_render(&g_tension, l, r, 48);
+  CHECK(g_tension.count == 2);
+  /* four unison strings a note */
+  {
+    const float c[] = {LE_TENSION_UNISON_ON, 1.0f, LE_TENSION_UNISON, 1.0f};
+    tension_load(&g_tension, 2, c);
+  }
+  CHECK(le_tension_note_on(&g_tension, 1, 60, 100, 0) == 0);
+  le_tension_render(&g_tension, l, r, 48);
+  CHECK(le_tension_active(&g_tension) == 4);
+  CHECK(le_tension_fade_oldest(&g_tension) == 4 && g_tension.stolen == 1);
+  /* mono: a second key moves the one string */
+  {
+    const float c[] = {LE_TENSION_POLYPHONY, 0.0f};
+    tension_load(&g_tension, 1, c);
+  }
+  CHECK(le_tension_note_on(&g_tension, 1, 48, 100, 0) == 0);
+  CHECK(le_tension_note_on(&g_tension, 2, 60, 100, 0) == 0);
+  le_tension_render(&g_tension, l, r, 48);
+  CHECK(g_tension.count == 1 && g_tension.voices[0].note == 60);
+  /* the same key again strikes its sounding string */
+  tension_reference(&g_tension);
+  CHECK(le_tension_note_on(&g_tension, 1, 60, 100, 0) == 0);
+  le_tension_render(&g_tension, l, r, N);
+  CHECK(le_tension_note_on(&g_tension, 2, 60, 100, 0) == 0);
+  le_tension_render(&g_tension, l, r, N);
+  CHECK(g_tension.count == 1 && opr_finite(l, N) && opr_peak(l, N) > 0.05f);
+  /* sustain holds a released key; Cut ends everything */
+  tension_reference(&g_tension);
+  CHECK(le_tension_sustain(&g_tension, 9, 1) == 0);
+  CHECK(le_tension_note_on(&g_tension, 1, 60, 100, 0) == 0);
+  le_tension_note_off(&g_tension, 1);
+  le_tension_render(&g_tension, l, r, N);
+  CHECK(le_tension_held(&g_tension, 1) == 0 && g_tension.c_sounding[60] == 1 && g_tension.voices[0].gate == 1.0f);
+  le_tension_cut(&g_tension);
+  CHECK(le_tension_active(&g_tension) == 0);
+  le_tension_render(&g_tension, l, r, N);
+  CHECK(opr_peak(l + 48, N - 48) == 0.0f);
+}
+
+/* The body rings on after the strings, and the device stays active while
+ * it does; then it reports it can stop. */
+static void test_tension_body_tail(void) {
+  printf("test_tension_body_tail\n");
+  enum { N = 4800 };
+  static float l[N], r[N];
+  const float c[] = {LE_TENSION_BODY_ON, 1.0f, LE_TENSION_BODY_MIX, 1.0f, LE_TENSION_BODY_DECAY, 1.0f};
+  tension_load(&g_tension, 3, c);
+  CHECK(le_tension_active(&g_tension) == 0);
+  CHECK(le_tension_note_on(&g_tension, 1, 60, 100, 0) == 0);
+  le_tension_render(&g_tension, l, r, N);
+  CHECK(le_tension_active(&g_tension) >= 1 && opr_peak(l, N) > 0.0f);
+  le_tension_note_off(&g_tension, 1);
+  int32_t k = 0;
+  while (k < 400 && le_tension_active(&g_tension) > 0) le_tension_render(&g_tension, l, r, N), k++;
+  CHECK(k < 400 && g_tension.count == 0);
+}
+
+/* ---- the engine: a slot playing Tension ---- */
+
+static void test_engine_tension_slot_matches_offline(void) {
+  printf("test_engine_tension_slot_matches_offline\n");
+  enum { N = 9600 };
+  static float ref_l[N], ref_r[N], l[N], r[N];
+  static float values[LE_TENSION_PARAMS];
+  for (int p = 0; p < LE_TENSION_PARAMS; ++p) values[p] = le_tension_default(p);
+  values[LE_TENSION_EXC_TYPE] = 3.0f;
+  values[LE_TENSION_PICKUP_ON] = 1.0f;
+  CHECK(le_tension_init(&g_tension, OPR_SR) == 0);
+  le_tension_set_values(&g_tension, values);
+  le_tension_set_voice_limit(&g_tension, 32); /* the engine's default limit */
+  CHECK(le_tension_note_on(&g_tension, ins_origin(1), 57, 100, 0) == 0);
+  le_tension_render(&g_tension, ref_l, ref_r, N);
+  static const int32_t blocks[] = {64, 1, 127, 512};
+  for (int b = 0; b < 4; ++b) {
+    le_engine* e = ins_engine(INS_SR);
+    drift_run(e, 640, 64, 0, NULL, NULL);
+    CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_TENSION, values) == LE_OK);
+    CHECK(le_engine_instrument_note_on(e, 0, 1, 57, 100) == LE_OK);
+    drift_run(e, N, blocks[b], 0, l, r);
+    CHECK(memcmp(ref_l, l, sizeof(l)) == 0);
+    CHECK(memcmp(ref_r, r, sizeof(r)) == 0);
+    le_snapshot snap;
+    le_engine_get_snapshot(e, &snap);
+    CHECK(snap.instrument_device[0] == LE_INST_DEVICE_TENSION);
+    CHECK(snap.instrument_voices[0] == 1);
+    CHECK(snap.instrument_peaks[0] > 0.0f);
+    le_engine_destroy(e);
+  }
+}
+
+static void test_engine_tension_params_and_switching(void) {
+  printf("test_engine_tension_params_and_switching\n");
+  le_engine* e = ins_engine(INS_SR);
+  CHECK(le_engine_set_instrument_device(e, 1, LE_INST_DEVICE_TENSION, NULL) == LE_OK);
+  CHECK(le_engine_instrument_note_on(e, 1, 1, 60, 100) == LE_OK);
+  drift_run(e, 256, 64, 1, NULL, NULL);
+  CHECK(le_tension_active(eng_tension(e, 1)) == 1);
+  CHECK(le_engine_set_instrument_device_param(e, 1, LE_TENSION_EXC_TYPE, 99.0f) == LE_OK);
+  drift_run(e, 64, 64, 1, NULL, NULL);
+  CHECK(eng_tension(e, 1)->values[LE_TENSION_EXC_TYPE] == 3.0f);
+  CHECK(le_engine_set_instrument_device_param(e, 1, LE_TENSION_PARAMS, 0.0f) == LE_ERR_INVALID);
+  CHECK(le_engine_set_instrument_device_param(e, 1, LE_TENSION_BODY_LEVEL, NAN) == LE_ERR_INVALID);
+  /* Electric ends Tension */
+  CHECK(le_engine_set_instrument_device(e, 1, LE_INST_DEVICE_ELECTRIC, NULL) == LE_OK);
+  drift_run(e, 48000, 512, 1, NULL, NULL);
+  le_snapshot snap;
+  le_engine_get_snapshot(e, &snap);
+  CHECK(snap.instrument_device[1] == LE_INST_DEVICE_ELECTRIC);
+  CHECK(le_tension_active(eng_tension(e, 1)) == 0 && le_tension_fading(eng_tension(e, 1)) == 0);
+  CHECK(le_engine_set_instrument_device(e, 1, LE_INST_DEVICE_TENSION + 1, NULL) == LE_ERR_INVALID);
+  le_engine_destroy(e);
+}
+
+static void test_engine_tension_midi(void) {
+  printf("test_engine_tension_midi\n");
+  le_engine* e = ins_engine(INS_SR);
+  ins_capture cap;
+  ins_attach(e, &cap, 0);
+  CHECK(le_engine_set_instrument_device(e, 2, LE_INST_DEVICE_TENSION, NULL) == LE_OK);
+  le_inst_routes routes;
+  memset(&routes, 0, sizeof(routes));
+  ins_route(&routes, 2, 0, 0);
+  CHECK(le_engine_set_instrument_routes(e, &routes) == LE_OK);
+  drift_run(e, 64, 64, 2, NULL, NULL);
+  ins_send(&cap, 0x90, 60, 100);
+  drift_run(e, 64, 64, 2, NULL, NULL);
+  CHECK(le_tension_active(eng_tension(e, 2)) == 1);
+  ins_send(&cap, 0xB0, 64, 127);
+  ins_send(&cap, 0x80, 60, 0);
+  drift_run(e, 64, 64, 2, NULL, NULL);
+  CHECK(eng_tension(e, 2)->c_sustain == 1 && eng_tension(e, 2)->c_sounding[60] == 1); /* held by the pedal */
+  ins_send(&cap, 0xB0, 64, 0);
+  drift_run(e, 64, 64, 2, NULL, NULL);
+  CHECK(eng_tension(e, 2)->c_sounding[60] == 0 && le_tension_active(eng_tension(e, 2)) == 1); /* ringing out */
+  CHECK(le_engine_cut_sound(e) == LE_OK);
+  drift_run(e, 48000, 512, 2, NULL, NULL);
+  CHECK(le_tension_active(eng_tension(e, 2)) == 0 && le_tension_fading(eng_tension(e, 2)) == 0);
+  le_engine_destroy(e);
+}
+
+static void run_tension_tests(void) {
+  test_tension_exciters();
+  test_tension_extremes();
+  test_tension_block_timing();
+  test_tension_load();
+  test_tension_pitch_above();
+  test_tension_voice_end_and_visits();
+  test_tension_voices();
+  test_tension_body_tail();
+  test_engine_tension_slot_matches_offline();
+  test_engine_tension_params_and_switching();
+  test_engine_tension_midi();
+}

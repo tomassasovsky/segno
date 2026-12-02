@@ -60,6 +60,7 @@ add_library(segno_engine SHARED
   core/meld_filter.c         # Meld's filters
   core/analog_voice.c        # the Analog device (analog_voice.h, SEG-109)
   core/electric_voice.c      # the Electric device (electric_voice.h, SEG-109)
+  core/tension_voice.c       # the Tension device (tension_voice.h, SEG-109)
   core/instrument_devices.c  # the device table (instrument_devices.h)
   # The miniaudio device backend (le_device_backend.h), compiled unconditionally
   # — the only device backend this build ships; another backend slots in behind
@@ -186,6 +187,7 @@ if(NOT MSVC)
   set_source_files_properties(core/analog_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/electric_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/operator_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+  set_source_files_properties(core/tension_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 endif()
 
 # --- VST3 + CLAP plugin hosting (vendored SDK include roots) ----------------
