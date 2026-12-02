@@ -19,6 +19,8 @@ add_library(segno_engine SHARED
   core/engine_digest.c       # SHA-256, file digests, directory fsync (engine-free)
   core/engine_fx.c           # the effects DSP (the FX chain kernels)
   core/engine_fx_lx_delay.c  # the delay that matches the Looper X's (SEG-121)
+  core/engine_fx_lx_reverb.c # the Room reverb's kernel (SEG-122)
+  core/engine_fx_lx_spring.c # the Spring's kernel (SEG-122)
   core/rt_alloc.c            # the audio-thread allocator (rt_alloc.h)
   core/engine_session.c      # session export / import / commit
   core/engine_devices.c      # device discovery, loopback, id resolution, backend
