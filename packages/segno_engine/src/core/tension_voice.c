@@ -13,15 +13,12 @@
  * keyboard, glide, vibrato, the LFO, the envelope, the filter, the amp) are
  * Analog's, written as analog_voice.c writes them.
  */
-#if defined(__linux__) && !defined(_GNU_SOURCE)
-#define _GNU_SOURCE /* exp10, exp10f in glibc */
-#endif
-
 #include "tension_voice.h"
 
 #include <math.h>
 #include <string.h>
 
+#include "le_math.h"
 #include "synth_voice.h" /* LE_SYNTH_BEND, LE_SYNTH_MOD, LE_SYNTH_PRESSURE */
 
 #if defined(__clang__)
@@ -64,27 +61,6 @@ static float tv_sin(float x) {
   return fmaf(t, x2, fmaf(a, x, a));
 }
 
-/* 10^x in double, the C library's (the engine calls the same). */
-static double tv_exp10(double x) {
-#if defined(__APPLE__)
-  return __exp10(x);
-#elif defined(__GLIBC__)
-  return exp10(x);
-#else
-  return pow(10.0, x);
-#endif
-}
-
-static float tv_exp10f(float x) {
-#if defined(__APPLE__)
-  return __exp10f(x);
-#elif defined(__GLIBC__)
-  return exp10f(x);
-#else
-  return powf(10.0f, x);
-#endif
-}
-
 /* The C library's sine and cosine, each called on its own as the engine
  * calls them (a compiler may otherwise fuse the pair into one call whose
  * results differ in the last bit). */
@@ -105,15 +81,15 @@ static float round6(float x) {
   const double ax = fabs((double)x);
   int32_t k = (int32_t)floor(log10(ax));
   /* the decimal exponent, settled exactly */
-  if (ax < pow(10.0, (double)k)) k -= 1;
-  else if (ax >= pow(10.0, (double)(k + 1))) k += 1;
+  if (ax < le_exp10((double)k)) k -= 1;
+  else if (ax >= le_exp10((double)(k + 1))) k += 1;
   const int32_t n = 5 - k;
   double r;
   if (n >= 0) {
-    const double s = pow(10.0, (double)n);
+    const double s = le_exp10((double)n);
     r = rint((double)x * s) / s;
   } else {
-    const double s = pow(10.0, (double)-n);
+    const double s = le_exp10((double)-n);
     r = rint((double)x / s) * s;
   }
   return (float)r;
@@ -791,7 +767,7 @@ static void string_run(le_tension_string* s, const le_tension_string_par* p, dou
       const float fm = tv_exp2(0.0f);
       const double ex = fma((double)p->decay_kbd_sign * (double)p->decay_kbd.v, (double)p3, (double)p3);
       const float fk = tv_exp2((float)ex);
-      const float gt = (float)tv_exp10((double)((p->ratio.v * -0.03f) / ((p->decay.v * (fm + fm)) * fk)));
+      const float gt = (float)le_exp10((double)((p->ratio.v * -0.03f) / ((p->decay.v * (fm + fm)) * fk)));
       const int32_t cnt = (int32_t)((float)sr * 0.008f);
       s->g_n = cnt;
       s->g_t = gt;
@@ -804,7 +780,8 @@ static void string_run(le_tension_string* s, const le_tension_string_par* p, dou
       const float fkc = tv_exp2((float)((double)p->cutoff_kbd_sign * (double)(p->cutoff_kbd.v * in.key)));
       const double w = (((double)fc * 6.2832) * (double)fkc) / sr;
       const double at1 = atan(w0 / w);
-      const double sn = sin(w0), cs = cos(w0);
+      double sn, cs;
+      le_sincos(w0, &sn, &cs);
       const double at2 = atan((sn * a) / fma(cs, a, 1.0));
       s->tune = at1 / w0 + (2.5 + (at2 * -2.0) / w0);
       const int damp_par = p->damper_on, term_par = p->term_on;
@@ -863,7 +840,7 @@ static void string_run(le_tension_string* s, const le_tension_string_par* p, dou
       const float Td = p->decay.v * (fm + fm);
       const double ex = fma((double)p->decay_kbd_sign * (double)p->decay_kbd.v, (double)in.key, (double)in.key);
       const float fk2 = tv_exp2((float)ex);
-      const double gg = tv_exp10((double)(-0.03f / (fk2 * Td)));
+      const double gg = le_exp10((double)(-0.03f / (fk2 * Td)));
       if (s->dirty || s->db != ndb || s->da != nda) {
         /* the string rebuilt at rest (bent under the damper's weight) */
         s->g = s->g_t = (float)gg;
@@ -2831,7 +2808,7 @@ static void board_absorb(le_tension_board* b, float sr) {
 }
 
 static void board_decay(le_tension_board* b, float inv) {
-  for (int32_t i = 0; i < 4; ++i) b->g[i] = tv_exp10f(((float)b->len[i] * -3.0f) * inv);
+  for (int32_t i = 0; i < 4; ++i) b->g[i] = le_exp10f(((float)b->len[i] * -3.0f) * inv);
 }
 
 /* The lines rebuilt for the type and size, cleared. */

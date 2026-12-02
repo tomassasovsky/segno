@@ -12,6 +12,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "le_math.h"
 #include "synth_voice.h" /* LE_SYNTH_BEND, LE_SYNTH_MOD, LE_SYNTH_PRESSURE */
 
 #if defined(__clang__)
@@ -342,9 +343,30 @@ static float map_exp(float x, float lo, float hi) {
   return exp2_biased(fmaf(v, b, a) + 127.0f);
 }
 
-/* The mixer gains: 0 to +6 dB, -42 dB at a tenth of the travel. */
+/* The mixer gains: 0 to +6 dB, -42 dB at a tenth of the travel: map_knee
+ * with a linear lower segment and a square-law upper one (kl 1, kh 2), its
+ * powers written as a compiler reduces powf with those constant exponents
+ * (t^1 = t, t^(1/2) = sqrt t, t^2 = t t), the values the gains were matched
+ * with. */
 static float map_gain(float x) {
-  return map_knee(x, 0.0f, f32(0x3c02246e), f32(0x3fff64f1), f32(0x3dcccccd), 1.0f, 2.0f);
+  const float lo = 0.0f, mid = f32(0x3c02246e), hi = f32(0x3fff64f1), vk = f32(0x3dcccccd);
+  float v;
+  if (mid > x) {
+    const float t = (x - lo) / (mid - lo);
+    v = fmaf(1.0f - t, 0.0f, vk * t);
+  } else {
+    const float t = sqrtf((x - mid) / (hi - mid));
+    v = fmaf(1.0f - t, vk, t);
+  }
+  v = position(v);
+  if (vk > v) {
+    float t = v / vk;
+    t = fmaf(1.0f - t, 0.0f, t);
+    return fmaf(t, mid - lo, lo);
+  }
+  float t = (v - vk) / (1.0f - vk);
+  t = fmaf(1.0f - t, 0.0f, t);
+  return fmaf(t * t, hi - mid, mid);
 }
 
 /* The LFO's and the cycling envelope's rates: 0.17 to 1700 Hz, 20 Hz at
@@ -398,8 +420,8 @@ static void build_loudness(void) {
                                 -1.5, 6.0,  12.6, 13.9, 12.3};
   const double ln = 40.0;
   for (int i = 0; i < 29; ++i) {
-    const double a = 4.47e-3 * (pow(10.0, 0.025 * ln) - 1.15) +
-                     pow(0.4 * pow(10.0, (tf[i] + lu[i]) / 10.0 - 9.0), af[i]);
+    const double a = 4.47e-3 * (le_exp10(0.025 * ln) - 1.15) +
+                     pow(0.4 * le_exp10((tf[i] + lu[i]) / 10.0 - 9.0), af[i]);
     const double lp = 10.0 / af[i] * log10(a) - lu[i] + 94.0;
     g_loudness[i] = (float)(round(lp * 100.0) / 100.0);
   }
@@ -1796,7 +1818,7 @@ static void apply_values(le_drift* d) {
     c->mtx_amt[j] = map_bipolar(vf(d, LE_DRIFT_MATRIX_AMOUNT1 + 3 * j), -1.0f, 2.0f, AMOUNT_CURVE);
   }
   c->vol_vel = map_linear(vf(d, LE_DRIFT_VOL_VEL), 0.0f, 1.0f);
-  c->volume = map_power(vf(d, LE_DRIFT_VOLUME), 0.0f, 1.0f, 1.0f);
+  c->volume = map_linear(vf(d, LE_DRIFT_VOLUME), 0.0f, 1.0f); /* map_power with k 1 */
   c->transpose_ratio = exp2a((float)vi(d, LE_DRIFT_TRANSPOSE) / 12.0f);
   c->bend_range = (float)vi(d, LE_DRIFT_PITCH_BEND_RANGE) / 12.0f;
   c->reset_phase = vi(d, LE_DRIFT_RESET_OSC_PHASE);

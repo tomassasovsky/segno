@@ -49,6 +49,8 @@
 #include <math.h>
 #include <stdint.h>
 
+#include "le_math.h" /* le_sincos */
+
 #if defined(__aarch64__) && defined(__clang__)
 #include <arm_neon.h>
 #define LE_FFT_NEON 1
@@ -92,9 +94,11 @@ typedef struct le_rfft_plan {
 
 /* Builds [p] for real length [n] (a power of two, 4 .. LE_FFT_MAX_N). A no-op
  * when [p] already holds n. Returns 1 when [p] holds a plan for n, 0 for a bad
- * n. Not real-time safe (double-precision trig), and not synchronised: a plan
- * shared between threads must be built once before any of them reads it
- * (engine_fx.c builds its plan under pthread_once). */
+ * n. Each twiddle's cosine and sine come from one le_sincos call, so the
+ * tables hold the same floats on every platform (Operator's partial tables
+ * are built from them). Not real-time safe (double-precision trig), and not
+ * synchronised: a plan shared between threads must be built once before any
+ * of them reads it (engine_fx.c builds its plan under pthread_once). */
 static int le_rfft_plan_init(le_rfft_plan* p, int n) {
   if (n < 4 || n > LE_FFT_MAX_N || (n & (n - 1)) != 0) return 0;
   if (p->n == n) return 1;
@@ -103,15 +107,19 @@ static int le_rfft_plan_init(le_rfft_plan* p, int n) {
   for (int h = 1; h < m; h <<= 1) {
     for (int k = 0; k < h; ++k) {
       const double a = -pi * (double)k / (double)h;
-      p->st_re[h - 1 + k] = (float)cos(a);
-      p->st_im[h - 1 + k] = (float)sin(a);
+      double s, c;
+      le_sincos(a, &s, &c);
+      p->st_re[h - 1 + k] = (float)c;
+      p->st_im[h - 1 + k] = (float)s;
       p->st_imn[h - 1 + k] = -p->st_im[h - 1 + k];
     }
   }
   for (int k = 0; k <= m; ++k) {
     const double a = -2.0 * pi * (double)k / (double)n;
-    p->sp_re[k] = (float)cos(a);
-    p->sp_im[k] = (float)sin(a);
+    double s, c;
+    le_sincos(a, &s, &c);
+    p->sp_re[k] = (float)c;
+    p->sp_im[k] = (float)s;
   }
   /* The bit-reversal counter le_fft_half's swap walked before the table. */
   p->rev[0] = 0;

@@ -9,7 +9,6 @@
 /* Multiply-adds are fused only where this file says fmaf: no other may be
  * fused (CMakeLists.txt also passes -ffp-contract=off). */
 #pragma STDC FP_CONTRACT OFF
-#define _GNU_SOURCE /* exp10f */
 #include "operator_voice.h"
 
 #include <math.h>
@@ -17,16 +16,8 @@
 #include <string.h>
 
 #include "fft.h"
+#include "le_math.h"
 #include "synth_voice.h" /* LE_SYNTH_BEND, LE_SYNTH_MOD, LE_SYNTH_PRESSURE */
-
-/* 10^x, the platform's single-precision exp10 where it has one */
-#if defined(__APPLE__)
-#define op_exp10f __exp10f
-#define op_exp10 __exp10
-#else
-#define op_exp10f exp10f
-#define op_exp10 exp10
-#endif
 
 #define N_TABLE LE_OPERATOR_TABLE
 #define OP_PI 3.14159265358979323846
@@ -316,9 +307,9 @@ static void shared_tables_build(void) {
   g_lfo_tables[4][512] = 1.0f;
   /* the envelopes' constants and curve shapes: e^-x and 1 - e^(x - k'),
    * each over 0..k, moved to end at 0 and scaled to start at 1 */
-  g_env_eps = op_exp10f(-4.2f);
+  g_env_eps = le_exp10f(-4.2f);
   g_env_eps_log = -logf(g_env_eps);
-  g_curve_k = -logf(op_exp10f(-3.95f));
+  g_curve_k = -logf(le_exp10f(-3.95f));
   static float v[4096 + 3];
   for (int32_t s = 0; s < 2; ++s) {
     for (int32_t i = 0; i < 4096 + 3; ++i) {
@@ -507,7 +498,7 @@ static void build_user(le_operator* d, int32_t op) {
   const int32_t m = 16 << opi(d, op, LE_OPERATOR_OP_USER_COUNT);
   for (int32_t k = 0; k < 64; ++k) {
     const float v = opf(d, op, LE_OPERATOR_OP_USER_HARMONIC + k);
-    drawn[k] = v > 0.0f ? powf(10.0f, (48.0f * v - 48.0f) / 20.0f) : 0.0f;
+    drawn[k] = v > 0.0f ? le_exp10f((48.0f * v - 48.0f) / 20.0f) : 0.0f;
   }
   const int32_t mode = opi(d, op, LE_OPERATOR_OP_USER_EXPANSION);
   memset(amp, 0, sizeof(amp));
@@ -797,7 +788,7 @@ static void env_note_off(le_operator_env* e, const env_par* p, float rate_ms) {
   if (p->loop == LOOP_TRIGGER) return;
   float db = e->scale <= 0.0f ? -200.0f : log10f(e->scale) * 20.0f + -60.0f;
   if (db < -84.0f) db = -84.0f;
-  const float floor_level = op_exp10f(db * 0.05f);
+  const float floor_level = le_exp10f(db * 0.05f);
   e->repeat = -1.0;
   if (e->early && e->y < floor_level) {
     env_set(e, p, ENV_FADE, 1, rate_ms);
@@ -1242,7 +1233,7 @@ static float op_level(const le_operator* d, const le_operator_voice* v, int32_t 
 static float tone_hz(float tone) {
   const double lo = log10(30.0);
   const double span = 1.0 / log10(22000.0 / 30.0);
-  const double hz = op_exp10(lo + (double)tone / ((1.0 - 0.0) * span));
+  const double hz = le_exp10(lo + (double)tone / ((1.0 - 0.0) * span));
   const double c = hz <= 22000.0 ? hz : 22000.0;
   return (float)(30.0 <= hz ? c : 30.0);
 }
@@ -1337,7 +1328,8 @@ static void lfo_set_hz(le_operator_voice* v, float hz, float rate) {
   v->sh_inc = hz / rate;
   float w = fmaxf(hz, 5.0f) * 6.2831855f * (1.0f / rate);
   w = fminf(w, 2.984513f);
-  const float sn = sinf(w), cs = cosf(w);
+  float sn, cs;
+  le_sincosf(w, &sn, &cs);
   const float alpha = sn * sinhf((w * 0.3465736f) / sn);
   const float norm = 1.0f / (alpha + 1.0f);
   v->nz[0] = alpha * norm;
@@ -2821,9 +2813,9 @@ static const float kShB[2] = {0.39036217f, 0.8907868f};
  * more paths decimate, the second taking the last sample's second half.
  */
 static float shaper_tick(le_operator_voice* v, int32_t type, float drive, float drywet, float y) {
-  const float pre = op_exp10f(drive * 0.05f);
+  const float pre = le_exp10f(drive * 0.05f);
   const float mix = drywet * 0.01f;
-  const float wet = mix * op_exp10f((6.0f - ((drive + 12.0f) * 12.0f) / 24.0f) * 0.05f);
+  const float wet = mix * le_exp10f((6.0f - ((drive + 12.0f) * 12.0f) / 24.0f) * 0.05f);
   const float dry = 1.0f - mix;
   const float u0 = allpass(kShA[1], v->sh_up[1], allpass(kShA[0], v->sh_up[0], y));
   const float u1 = allpass(kShB[1], v->sh_up[3], allpass(kShB[0], v->sh_up[2], y));
@@ -2871,7 +2863,7 @@ static void filter_targets(const le_operator* d, const le_operator_voice* v, fil
   ft->k2 = (1.0f - q * 0.5f) + (1.0f - q * 0.5f);
   ft->fc = fc;
   ft->r = clampf(res, 0.0f, 2.0f);
-  ft->drive = op_exp10f(v->mod[DST_FILTER_DRIVE] * 0.05f);
+  ft->drive = le_exp10f(v->mod[DST_FILTER_DRIVE] * 0.05f);
   morph_weights(v->mod[DST_FILTER_MORPH], ft->w);
 }
 

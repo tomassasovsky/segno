@@ -12,6 +12,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "le_math.h"
 #include "synth_voice.h" /* LE_SYNTH_BEND, LE_SYNTH_MOD, LE_SYNTH_PRESSURE */
 
 #if defined(__clang__)
@@ -184,19 +185,10 @@ static float cl_exp2(float x) {
   return ldexpf(e, (int)ip);
 }
 
-/* The engine takes sine and cosine together where it calls sincos and
- * apart where it calls sinf and cosf; the two can differ in the last bit,
- * so each call site keeps its own (and the compiler may not merge them). */
-static void cl_sincos(float x, float* s, float* c) {
-#if defined(__APPLE__)
-  const struct __float2 r = __sincosf_stret(x);
-  *s = r.__sinval;
-  *c = r.__cosval;
-#else
-  *s = sinf(x);
-  *c = cosf(x);
-#endif
-}
+/* The engine takes sine and cosine together where it calls sincos
+ * (le_sincosf) and apart where it calls sinf and cosf; the two can differ in
+ * the last bit, so each call site keeps its own (and the compiler may not
+ * merge them). */
 __attribute__((noinline)) static float cl_sin(float x) { return sinf(x); }
 __attribute__((noinline)) static float cl_cos(float x) { return cosf(x); }
 
@@ -477,7 +469,11 @@ static void stage(le_collision* d) {
 static float beam_root(int32_t k) {
   if (k >= 3) return (float)((double)((float)k + 1.5f) * CL_PI_D);
   double b = ((double)k + 1.5) * CL_PI_D;
-  for (int32_t it = 0; it < 40; ++it) b -= (cos(b) * cosh(b) - 1.0) / (cos(b) * sinh(b) - sin(b) * cosh(b));
+  for (int32_t it = 0; it < 40; ++it) {
+    double s, c;
+    le_sincos(b, &s, &c);
+    b -= (c * cosh(b) - 1.0) / (c * sinh(b) - s * cosh(b));
+  }
   return (float)(round(b * 1000.0) / 1000.0);
 }
 
@@ -488,7 +484,7 @@ static float marimba_root(int32_t k) {
   static const float ratio[5] = {1.0f, 3.96f, 10.67f, 19.17f, 27.0f};
   if (k >= 5) return (float)((double)fmaf((float)k, 0x1.6a0902p+0f, 0x1.0f86c2p+1f) * CL_PI_D);
   const double b = 4.73 * sqrt((double)ratio[k]);
-  const double scale = pow(10.0, 3.0 - floor(log10(b)));
+  const double scale = le_exp10(3.0 - floor(log10(b)));
   return (float)(round(b * scale) / scale);
 }
 
@@ -792,7 +788,7 @@ static void mallet_colour(le_collision* d, le_collision_voice* v) {
   const float sr = (float)d->sample_rate;
   const float th = fminf((d->p[P_M_NCOLOR] * 0x1.921fb6p+2f) / sr, 0x1.7ef9a2p+1f);
   float s, c;
-  cl_sincos(th, &s, &c);
+  le_sincosf(th, &s, &c);
   const float a0 = fmaf(s, 0x1.6db6dcp-1f, 1.0f);
   const float cp = c + 1.0f;
   const float inv = 1.0f / a0;
@@ -810,7 +806,7 @@ static void mallet_reset(le_collision* d, le_collision_voice* v) {
   const float sr = (float)d->sample_rate;
   const float th = fminf((d->p[P_M_NCOLOR] * 0x1.921fb6p+2f) / sr, 0x1.7ef9a2p+1f);
   float s, c;
-  cl_sincos(th, &s, &c);
+  le_sincosf(th, &s, &c);
   const float a0 = s + 1.0f, cp = c + 1.0f;
   v->n_b0 = cp / (a0 + a0);
   const float inv = 1.0f / a0;
@@ -846,7 +842,7 @@ static void mallet_run(le_collision* d, le_collision_voice* v, float* out, int32
       f = f < 10.0f ? 10.0f : f > 20000.0f ? 20000.0f : f;
       const float th = fminf((f * 0x1.921fb6p+2f) / sr, 0x1.7ef9a2p+1f);
       float s, c;
-  cl_sincos(th, &s, &c);
+  le_sincosf(th, &s, &c);
       const float k = sr * 0x1.47ae14p-9f;
       const float num = fmaf(-c, k, k);
       const float s1 = s + 1.0f;
@@ -890,7 +886,7 @@ static void biquad(float* q, int32_t type, float w, float qq) {
   float q2 = qq * (1.0f + 1.0f);
   if (qq > 100.0f) q2 = 200.0f;
   float s, c;
-  cl_sincos(w, &s, &c);
+  le_sincosf(w, &s, &c);
   const float alpha = s / q2;
   if (type == 0) {
     q[0] = q[2] = (1.0f - c) * 0.5f;
@@ -1181,7 +1177,7 @@ static void res_tune(le_collision* d, le_collision_voice* v, int32_t r, float p,
     float alpha = (cl_exp2(e) * 8.0f) / T;
     if (!(gate > 0.1f)) alpha = (alpha * T) / fmaf(off, T + -0.05f, 0.05f);
     float s, c;
-  cl_sincos(th, &s, &c);
+  le_sincosf(th, &s, &c);
     const float g = (((s * 32.0f) * kpi) * alpha) / om;
     const float den = g + 1.0f;
     const float b0 = fmaf(c, 0.5f, 0.5f);

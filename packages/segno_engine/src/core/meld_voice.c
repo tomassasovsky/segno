@@ -461,10 +461,13 @@ static float env_time(float* pos, float* val, float seconds, float sum, int atta
 }
 
 
-/* The Amp Sustain as the voice reads it: its knob position (a square law)
- * times the matrix's product. */
+/* The Amp Sustain as the voice reads it: its knob position (a square law,
+ * e = 2) times the matrix's product, squared back. The powers are written
+ * as a compiler reduces powf with those constant exponents (x^(1/2) =
+ * sqrt x, x^2 = x x), the values the sustain was matched with. */
 static float amp_sustain(float level, float prod) {
-  return fmaf(powf(clamp01(knob_pos(level, 0.0f, 1.0f, 2.0f) * prod), 2.0f), 1.0f, 0.0f);
+  const float p = clamp01(clamp01(sqrtf(level)) * prod);
+  return fmaf(p * p, 1.0f, 0.0f);
 }
 
 
