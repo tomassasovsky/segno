@@ -43,6 +43,8 @@ add_library(segno_fx_island STATIC
   "${ENGINE_SRC}/core/engine_fx.c"
   "${ENGINE_SRC}/core/engine_fx_lx_delay.c"
   "${ENGINE_SRC}/core/engine_fx_lx_mod.c"
+  "${ENGINE_SRC}/core/engine_fx_lx_amp.c"
+  "${ENGINE_SRC}/core/engine_fx_lx_od.c"
   "${ENGINE_SRC}/core/engine_fx_lx_reverb.c"
   "${ENGINE_SRC}/core/engine_fx_lx_spring.c"
   "${ENGINE_SRC}/core/rt_alloc.c"

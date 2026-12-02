@@ -1,6 +1,68 @@
-/* The drive kinds (#887 part 7): Overdrive and Distortion. Included by
- * test_engine_core.c after the modulation tests, whose helpers it reuses
- * (dyn_run, dyn_state, dyn_free, dyn_db). */
+/* The drive kinds: the Overdrive (the one that matches the Looper X's,
+ * SEG-120) and the Distortion. Included by test_engine_core.c after the
+ * modulation tests, whose helpers it reuses (dyn_run, dyn_state, dyn_free,
+ * dyn_db). The Looper X kernels' shared stimulus and references
+ * (test_engine_lx_refs.h, the reference model's renders) and helpers are
+ * here; the Amp+Cab's tests use them too. */
+
+#include "test_engine_lx_refs.h"
+
+/* The references' stimulus at 48 kHz, frame [n]: one product, so it is the
+ * same float on every compiler. */
+static float lx_stim(int n) {
+  const int k = n / LX_STEP;
+  return k % 2 == 0 ? LX_AMP[k] * LX_TAB48[n % 48] : LX_AMP[k] * LX_TAB64[n % 64];
+}
+
+/* The residual of [type] at [p] on the stimulus at 48 kHz against [ref]
+ * (the left output at the reference frames), dB under the reference. */
+static double lx_residual_db(int32_t type, const float* p, const float* ref) {
+  const int n = LX_STEPS * LX_STEP;
+  float* in = (float*)malloc(sizeof(float) * (size_t)n);
+  float* out = (float*)malloc(sizeof(float) * (size_t)n);
+  for (int i = 0; i < n; ++i) in[i] = lx_stim(i);
+  le_fx_state* fx = dyn_state(type, 48000);
+  uint32_t clock = 0;
+  dyn_run(fx, type, p, 48000, in, out, NULL, n, &clock);
+  dyn_free(fx);
+  double e = 0.0, r = 0.0;
+  for (int j = 0; j < LX_NREF; ++j) {
+    const double d = (double)out[LX_REF_AT + LX_REF_STEP * j] - ref[j];
+    e += d * d;
+    r += (double)ref[j] * ref[j];
+  }
+  free(in);
+  free(out);
+  return 10.0 * log10(e / r + 1e-30);
+}
+
+/* The level of a [hz] sine at [dbfs] through [type] at [p] and [sr], dBFS
+ * (peak), over the second half of half a second; [finite] is cleared by any
+ * output that is not. */
+static double lx_tone_db(int32_t type, const float* p, int sr, double hz,
+                         double dbfs, int* finite) {
+  const int n = sr / 2;
+  float* in = (float*)malloc(sizeof(float) * (size_t)n);
+  float* out = (float*)malloc(sizeof(float) * (size_t)n);
+  const double a = pow(10.0, dbfs / 20.0);
+  for (int i = 0; i < n; ++i) in[i] = (float)(a * sin(2.0 * M_PI * hz * i / sr));
+  le_fx_state* fx = dyn_state(type, sr);
+  uint32_t clock = 0;
+  dyn_run(fx, type, p, sr, in, out, NULL, n, &clock);
+  dyn_free(fx);
+  double c = 0.0, q = 0.0;
+  const int from = n / 2, len = n - from;
+  for (int i = 0; i < n; ++i) {
+    if (!isfinite(out[i])) *finite = 0;
+    if (i < from) continue;
+    const double ph = 2.0 * M_PI * hz * i / sr;
+    c += out[i] * cos(ph);
+    q += out[i] * sin(ph);
+  }
+  free(in);
+  free(out);
+  return 20.0 * log10(2.0 * sqrt(c * c + q * q) / len + 1e-12);
+}
 
 /* The fundamental of a 1 kHz tone at [dbfs] through [type] at [p], 96 kHz,
  * in dBFS (peak), measured over 250 whole cycles after 150 ms; [sign] gets
@@ -34,6 +96,48 @@ static double drive_h1(int32_t type, const float* p, double dbfs, int* sign) {
 }
 
 /* ---- Overdrive ---- */
+
+/* At 48 kHz the engine's render of the ladder is the reference model's, the
+ * OvDrive's and the Lo-Fi Distort's, within -90 dB. */
+static void test_overdrive_matches_the_reference(void) {
+  printf("test_overdrive_matches_the_reference\n");
+  float p[LE_FX_PARAMS] = {0.5f, 0.5f, 0.0f};
+  double db = lx_residual_db(LE_FX_OVERDRIVE, p, LX_REF_OD);
+  printf("  OvDrive: %.1f dB\n", db);
+  CHECK(db <= -90.0);
+  p[0] = 1.0f;
+  p[1] = 0.2f;
+  p[2] = (float)(20.0 * log10(1.6) / 12.0);
+  db = lx_residual_db(LE_FX_OVERDRIVE, p, LX_REF_LOFI);
+  printf("  Lo-Fi Distort: %.1f dB\n", db);
+  CHECK(db <= -90.0);
+}
+
+/* At 44.1 and 96 kHz the pedal runs at twice the rate on the resampler
+ * taps for that pair (88.2 and 192 kHz): a 1 kHz tone comes out
+ * finite and within 1 dB of 48 kHz's level, and no latency is reported. */
+static void test_overdrive_at_other_rates(void) {
+  printf("test_overdrive_at_other_rates\n");
+  const int rates[3] = {44100, 48000, 96000};
+  const float settings[3][2] = {{0.0f, 0.5f}, {0.5f, 0.5f}, {1.0f, 0.1f}};
+  for (int s = 0; s < 3; ++s) {
+    double lv[3];
+    for (int k = 0; k < 3; ++k) {
+      float p[LE_FX_PARAMS] = {settings[s][0], settings[s][1], 0.0f};
+      int finite = 1;
+      lv[k] = lx_tone_db(LE_FX_OVERDRIVE, p, rates[k], 1000.0, -24.0, &finite);
+      CHECK(finite);
+      le_fx_state* fx = dyn_state(LE_FX_OVERDRIVE, rates[k]);
+      CHECK(le_fx_added_latency(fx, 0, LE_FX_OVERDRIVE, rates[k]) == 0);
+      dyn_free(fx);
+    }
+    printf("  drive %.1f tone %.1f: %.2f / %.2f / %.2f dBFS\n", settings[s][0],
+           settings[s][1], lv[0], lv[1], lv[2]);
+    CHECK(fabs(lv[0] - lv[1]) < 1.0);
+    CHECK(fabs(lv[2] - lv[1]) < 1.0);
+  }
+}
+
 
 /* The overdrive reproduces the Guitar Rack's OvDrive captures (#891,
  * session fxlive, Tone 50 %): the 1 kHz fundamental at -48, -24 and
@@ -76,59 +180,9 @@ static void test_overdrive_controls(void) {
         drive_h1(LE_FX_OVERDRIVE, lo, -60.0, NULL) + 10.0);
 }
 
-/* Below its knee the overdrive has the Guitar Rack OvDrive's band-pass
- * response (#1663, session s18idle, white noise at -90 dBFS): at Drive 0,
- * 50.3 and 100 % with Tone 50.2 %, and at Tone 0 and 100 % with Drive
- * 50.3 %, from 50 Hz to 4 kHz within 2 dB, at 48 kHz as captured and at
- * 44.1 and 96 kHz. It lifts 50 Hz 12 to 22 dB less than 1 kHz, so it does
- * not raise an input's mains hum by the full drive gain. */
-static void test_overdrive_small_signal_matches_the_capture(void) {
-  printf("test_overdrive_small_signal_matches_the_capture\n");
-  const int rates[3] = {48000, 44100, 96000};
-  const float amp = 1e-5f; /* far under the clipped part's knee */
-  const double hz[7] = {50, 100, 250, 500, 1000, 2000, 4000};
-  const float set[5][2] = {
-      {0.0f, 0.502f}, {0.503f, 0.502f}, {1.0f, 0.502f}, {0.503f, 0.0f},
-      {0.503f, 1.0f}};
-  /* The captured gain, dB. */
-  const double want[5][7] = {
-      {-1.30, 1.92, 7.71, 11.53, 12.46, 9.60, 4.29},
-      {2.91, 7.91, 14.83, 18.87, 19.84, 16.93, 11.39},
-      {12.45, 18.52, 25.94, 29.99, 30.73, 26.98, 19.25},
-      {2.83, 7.64, 13.55, 15.70, 14.65, 11.19, 6.91},
-      {2.93, 8.00, 15.39, 20.73, 24.56, 25.47, 23.00}};
-  for (int r = 0; r < 3; ++r) {
-    const int sr = rates[r];
-    const int n = sr == 96000 ? 1 << 16 : 1 << 15;
-    float* in = (float*)calloc((size_t)n, sizeof(float));
-    float* h = (float*)calloc((size_t)n, sizeof(float));
-    in[0] = amp;
-    for (int k = 0; k < 5; ++k) {
-      float p[LE_FX_PARAMS] = {0};
-      p[0] = set[k][0];
-      p[1] = set[k][1];
-      le_fx_state* fx = dyn_state(LE_FX_OVERDRIVE, sr);
-      uint32_t clock = 0;
-      dyn_run(fx, LE_FX_OVERDRIVE, p, sr, in, h, NULL, n, &clock);
-      dyn_free(fx);
-      for (int i = 0; i < 7; ++i) {
-        const double got = eq_measured_db(h, n, hz[i], sr) - 20.0 * log10(amp);
-        if (fabs(got - want[k][i]) >= 2.0) {
-          printf("  %d Hz: drive %.3f tone %.3f at %.0f Hz: %+.2f dB, capture "
-                 "%+.2f\n",
-                 sr, set[k][0], set[k][1], hz[i], got, want[k][i]);
-        }
-        CHECK(fabs(got - want[k][i]) < 2.0);
-      }
-    }
-    free(in);
-    free(h);
-  }
-}
-
-/* The level is a gain after the pedal: the Lo-Fi Rack's Distort (#1737)
- * is the OvDrive times 1.6, which its +4.08 dB gives sample for sample, and
- * the default, 0 dB, leaves the output as the fit has it. */
+/* The level is a gain after the pedal: the Lo-Fi Rack's Distort is the
+ * OvDrive at a level of 1.6, which its +4.08 dB gives sample for sample,
+ * and the default, 0 dB, is the OvDrive's 1. */
 static void test_overdrive_level(void) {
   printf("test_overdrive_level\n");
   const le_fx_param_desc level = fxd_get(LE_FX_OVERDRIVE, 2);
@@ -160,8 +214,8 @@ static void test_overdrive_level(void) {
   }
   CHECK(worst < 1e-5);
 
-  /* Changed on a running pedal, the level glides there: it has not jumped
-   * a few samples after the change, and it has arrived by the end. */
+  /* Changed on a running pedal, the level lands at the next update, as
+   * on the Looper X. */
   float* moved = (float*)malloc(sizeof(float) * (size_t)n);
   fx = dyn_state(LE_FX_OVERDRIVE, sr);
   clock = 0;
@@ -171,22 +225,15 @@ static void test_overdrive_level(void) {
   dyn_run(fx, LE_FX_OVERDRIVE, p, sr, in + n / 2, moved + n / 2, NULL,
           n - n / 2, &clock);
   dyn_free(fx);
-  /* From the first sample the change reaches (the next update boundary),
-   * eight samples move only part of the way. */
   int first = n / 2;
   while (first < n && moved[first] == plain[first]) ++first;
-  CHECK(first < n / 2 + 64);
-  double early = 0.0, late = 0.0;
-  for (int i = first; i < first + 8 && i < n; ++i) {
-    const double d = fabs((double)moved[i] - (double)plain[i]);
-    if (d > early) early = d;
+  CHECK(first < n / 2 + LE_FX_UPDATE_FRAMES);
+  double after = 0.0;
+  for (int i = first; i < n; ++i) {
+    const double d = fabs((double)moved[i] - (double)lofi[i]);
+    if (d > after) after = d;
   }
-  for (int i = n - 2000; i < n; ++i) {
-    const double d = fabs((double)moved[i] - 1.6 * (double)plain[i]);
-    if (d > late) late = d;
-  }
-  CHECK(early < 0.05 * 0.6 * 0.25); /* well short of the 60 % step */
-  CHECK(late < 1e-4);
+  CHECK(after < 1e-5);
   free(moved);
   free(in);
   free(plain);
@@ -194,8 +241,9 @@ static void test_overdrive_level(void) {
 }
 
 /* The pedal keeps the input's polarity (#1743, session s20pol): a positive
- * impulse's onset comes out positive, as the Looper X's does 2 samples
- * after the dry path's, before it rings to a larger negative swing. */
+ * impulse's onset comes out positive, as the Looper X's does: its first
+ * five samples, peaking at 0.036 for an impulse of 0.5, before it swings
+ * negative. */
 static void test_overdrive_keeps_polarity(void) {
   printf("test_overdrive_keeps_polarity\n");
   const int sr = 48000;
@@ -208,13 +256,13 @@ static void test_overdrive_keeps_polarity(void) {
   uint32_t clock = 0;
   dyn_run(fx, LE_FX_OVERDRIVE, p, sr, in, out, NULL, n, &clock);
   dyn_free(fx);
-  /* The onset lobe: the largest swing in the first 16 frames (the Looper
-   * X's first six samples are all positive, 2.1 to 3.6 % of the impulse). */
-  float lobe = 0.0f;
-  for (int i = 64; i < 80; ++i) {
-    if (fabsf(out[i]) > fabsf(lobe)) lobe = out[i];
+  float peak = 0.0f;
+  for (int i = 64; i < 69; ++i) {
+    CHECK(out[i] > 0.0f);
+    peak = fmaxf(peak, out[i]);
   }
-  CHECK(lobe > 0.0f);
+  CHECK(peak > 0.03f && peak < 0.04f);
+  CHECK(out[80] < 0.0f);
 }
 
 /* ---- Distortion ---- */
@@ -410,11 +458,11 @@ static void test_drive_on_a_lane(void) {
   }
 }
 
-/* The oversampled drives report their latency (#1547), and the snapshot
- * sums a chain's slots: an Overdrive after an octaver adds to the
- * octaver's, a bypassed one adds nothing, and the Distortion, which runs
- * at 1x at 96 kHz, adds there only the few frames of the half-band that
- * keeps its curve's harmonics off its 48 kHz cabinet (le_hb). */
+/* The snapshot sums a chain's latency: the Overdrive, the Looper X's, adds
+ * none (#1547's oversampling is gone with SEG-120), so after an octaver the
+ * chain has the octaver's; and the Distortion, which runs at 1x at 96 kHz,
+ * adds there only the few frames of the half-band that keeps its curve's
+ * harmonics off its 48 kHz cabinet (le_hb). */
 static void test_drive_latency_sums_in_a_chain(void) {
   printf("test_drive_latency_sums_in_a_chain\n");
   le_engine* e = make_configured_engine(); /* 48 kHz */
@@ -424,17 +472,11 @@ static void test_drive_latency_sums_in_a_chain(void) {
   le_engine_set_monitor_input_fx_count(e, 0, 1);
   drain(e);
   le_engine_get_snapshot(e, &s);
-  const int32_t od = s.fx_added_latency_frames;
-  printf("  the Overdrive at 48 kHz: %d frames\n", od);
-  CHECK(od > 0 && od < 48); /* under a millisecond */
+  CHECK(s.fx_added_latency_frames == 0);
   le_engine_set_monitor_input_fx(e, 0, 0, LE_FX_OCTAVER);
   le_engine_set_monitor_input_fx_param(e, 0, 0, 3, 0.0f); /* PV mode */
   le_engine_set_monitor_input_fx(e, 0, 1, LE_FX_OVERDRIVE);
   le_engine_set_monitor_input_fx_count(e, 0, 2);
-  drain(e);
-  le_engine_get_snapshot(e, &s);
-  CHECK(s.fx_added_latency_frames == LE_PV_LATENCY + od);
-  le_engine_set_monitor_input_fx_enabled(e, 0, 1, 0);
   drain(e);
   le_engine_get_snapshot(e, &s);
   CHECK(s.fx_added_latency_frames == LE_PV_LATENCY);
@@ -453,7 +495,7 @@ static void test_drive_latency_sums_in_a_chain(void) {
 }
 
 /* The oversamplers' designs are made once a rate (#1914): a second slot
- * landing on the Overdrive at the same rate designs nothing, and runs as
+ * landing on the Distortion at the same rate designs nothing, and runs as
  * the first did. */
 extern _Atomic int le_test_os_designs;
 static void test_drive_design_made_once(void) {
@@ -466,14 +508,14 @@ static void test_drive_design_made_once(void) {
   float in[N], a_l[N], a_r[N], b_l[N], b_r[N];
   for (int i = 0; i < N; ++i) in[i] = 0.3f * sinf(2.0f * (float)M_PI * 440.0f * i / sr);
   const int before = le_test_os_designs;
-  le_fx_state* a = dyn_state(LE_FX_OVERDRIVE, sr);
+  le_fx_state* a = dyn_state(LE_FX_DISTORTION, sr);
   uint32_t clock = 0;
-  dyn_run(a, LE_FX_OVERDRIVE, p, sr, in, a_l, a_r, N, &clock);
+  dyn_run(a, LE_FX_DISTORTION, p, sr, in, a_l, a_r, N, &clock);
   const int first = le_test_os_designs - before;
   CHECK(first > 0);
-  le_fx_state* b = dyn_state(LE_FX_OVERDRIVE, sr);
+  le_fx_state* b = dyn_state(LE_FX_DISTORTION, sr);
   clock = 0;
-  dyn_run(b, LE_FX_OVERDRIVE, p, sr, in, b_l, b_r, N, &clock);
+  dyn_run(b, LE_FX_DISTORTION, p, sr, in, b_l, b_r, N, &clock);
   CHECK(le_test_os_designs - before == first);
   CHECK(memcmp(a_l, b_l, sizeof(a_l)) == 0 && memcmp(a_r, b_r, sizeof(a_r)) == 0);
   dyn_free(a);
@@ -483,9 +525,10 @@ static void test_drive_design_made_once(void) {
 static void run_drive_tests(void) {
   test_drive_design_made_once();
   test_drive_latency_sums_in_a_chain();
+  test_overdrive_matches_the_reference();
+  test_overdrive_at_other_rates();
   test_overdrive_matches_the_capture();
   test_overdrive_controls();
-  test_overdrive_small_signal_matches_the_capture();
   test_overdrive_level();
   test_overdrive_keeps_polarity();
   test_distortion_matches_the_capture();

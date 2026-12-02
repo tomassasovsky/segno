@@ -719,10 +719,10 @@ typedef enum le_fx_type {
   /* WAH: p0 pedal (0 to 100 %). A resonant band-pass from 350 Hz (heel) to
    * 2.5 kHz (toe). */
   LE_FX_WAH = 15,
-  /* OVERDRIVE: p0 drive, p1 tone (0 to 100 %), p2 level (0 to +12 dB). A
-   * clean part plus a clipped part whose gain the drive sets, a softer
-   * second stage, then a tone filter; fit to the Guitar Rack's OvDrive
-   * (#891). The Lo-Fi Rack's Distort is this at +4.08 dB (#1737). */
+  /* OVERDRIVE: p0 drive, p1 tone (0 to 100 %), p2 level (0 to +12 dB). The
+   * Looper X's Overdrive, a Tube Screamer kind of pedal, matched to its
+   * output (SEG-120): the Guitar and Ed's racks' OvDrive at 0 dB, the Lo-Fi
+   * Rack's Distort at +4.08 dB. No latency. */
   LE_FX_OVERDRIVE = 16,
   /* DISTORTION: p0 drive, p1 tone (0 to 100 %). An amp simulator: an
    * asymmetric curve, then the 4x12" cabinet; fit to the Phase 0 amp
@@ -803,13 +803,12 @@ typedef enum le_fx_type {
   LE_FX_DUAL_OCTAVER = 28,
   /* AMP_CAB: p0 drive, p1 bass, p2 treble, p3 modern, p4 cabinet (a choice
    * of 12: D.I., BRIT, 1x8", 1x12", 2x10", 2x12", 4x10", 4x12", 1x15",
-   * BASS, 4x10", RADIO). The Looper X's Amp, fit to the #891 captures: an
-   * input voicing, a square-law stage, Modern's voicing, a clipper whose
-   * sides limit at different levels, Bass and Treble shelves after it, and
-   * the cabinet's measured response (uniformly partitioned convolution; the
-   * first 4x10" plays the 2x12", as on the Looper X; the D.I. waits as long
-   * as a resampled cabinet starts late). Mono: the pair's average in, both
-   * sides out. The Studio Rack's Dist is this on the D.I. (#1743). */
+   * BASS, 4x10", RADIO), p5 voicing (a choice of 2: AMP, STUDIO). The
+   * Looper X's amp simulator with its own cabinets, matched to its output
+   * (SEG-120): AMP is the Guitar and Ed's racks' Amp, STUDIO the Studio
+   * Rack's Dist (the drive alone, on the D.I.; Modern unread). The
+   * first 4x10" plays the 2x12", as on the Looper X. Mono: the pair's
+   * average in, both sides out. No latency. */
   LE_FX_AMP_CAB = 29,
   /* MOD: p0 rate, p1 depth, p2 mix, p3 mode (a choice of 4: CHORUS, PHASER,
    * FLANGER, Tremolo). The Looper X's Mod pedal, each mode matching it
@@ -1669,8 +1668,8 @@ typedef struct le_snapshot {
    * 48 kHz (engine_fx.h; both PV and PSOLA modes); at any other rate its
    * kernel runs at 48 kHz between two resamplers, whose filters add to it
    * (1188 frames at 44.1 kHz, 2568 at 96 kHz). The oversampled waveshapers
-   * (Overdrive, Distortion, Vinyl, Amp+Cab) add 2 to 4 frames, depending on
-   * the rate (#1547); every other effect adds 0. The Dart layer
+   * (Distortion, Vinyl) add 2 to 4 frames, depending on the rate (#1547);
+   * every other effect adds 0. The Dart layer
    * divides by sample_rate to show milliseconds and warn a performer
    * monitoring through such a chain. PURELY informational: this
    * does NOT feed record_offset_frames or any compensation — it only surfaces
