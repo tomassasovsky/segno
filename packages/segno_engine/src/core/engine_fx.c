@@ -30,6 +30,8 @@
 #include "engine_prof.h" /* LE_PROF_OCT, measuring builds only (#1914) */
 #include "engine_fx_simd.h" /* le_f4, le_u4 (#1755) */
 #include "engine_fx_lx_delay.h" /* the Mode delay's class (SEG-121) */
+#include "engine_fx_lx_reverb.h" /* LE_FX_ROOM_VERB's kernel (SEG-122) */
+#include "engine_fx_lx_spring.h" /* LE_FX_SPRING's kernel (SEG-122) */
 #include "engine_hot.h"      /* LE_AUDIO_HOT_AT (#1718) */
 #include "engine_internal.h" /* le_psola_detect_band prototype (below) */
 #include "fft.h" /* le_rfft_plan, le_rfft_fwd / le_rfft_inv, le_hann_init */
@@ -8272,217 +8274,72 @@ static void fx_lpf_kprocess(void* ks, float* l, float* r) {
   }
 }
 
-
-/* ---- Spring (LE_FX_SPRING, #887 part 8) ----
+/* ---- Spring (LE_FX_SPRING, SEG-122) ----
  *
- * Fit to the captures of the Guitar Rack's Spring at Mix 28.9 % (#891: s3/6
- * and s3/7 at Time 2 and 8 s, and s16spring at every whole second from 1 to
- * 10 s, the steps the Looper X's Time takes; #1547):
- * - the tank is one recirculating spring: its echo returns every 38.0 ms
- *   (the envelope's autocorrelation peak in both), dispersed on each trip by
- *   a chain of twelve first-order all-passes;
- * - Time is a whole number of seconds, rounded, as the device steps it (bar
- *   0.90, 7.94 s by the taper, plays 8 s);
- * - the decay: each trip loses LE_SPR_TIME's loss at the Time, 0.45 dB more
- *   above 1.2 kHz and its low gain less below 400 Hz (first-order shelves
- *   in the loop). Read on the impulse responses in windows a trip long, from
- *   0.3 to 1.0 s, broadband and in four bands from 200 Hz to 4 kHz, it is
- *   within 2 % of the captures broadband at every Time and within 10 % in
- *   each band (the 1-2 kHz band the furthest, 9 % short at 10 s). 20 ms
- *   windows alternate between the echoes and the near-silence between them:
- *   they read the earlier tank at 8 s as 5.89 s, 43 % over its 4.12;
- * - the wet sound is band-limited, 200 Hz to a steep edge near 4 kHz
- *   (-46 dB at 4.7 kHz, -96 dB at 7.2 kHz): nine sections fitted to the
- *   impulse response's spectrum within 1.7 dB rms from 100 Hz to 7.3 kHz;
- * - the mix law is the chorus's (dry 1 - 0.29 mix; the capture's dry gain
- *   was 0.9165 at 28.9 %), and the wet level is LE_SPR_TIME's at the Time,
- *   times the mix: fitted so the wet energy over the impulse response's
- *   first second, against the dry, is the capture's at every whole second
- *   (-18.1 dB at 1 s to -17.1 dB at 10 s, the rise all from the longer
- *   tail; #1576).
- * A known difference: successive echoes repeat more closely (envelope
- * autocorrelation 0.87 at 38 ms against the capture's 0.4). Both channels
- * take the tank's mono output (the capture's correlated at 0.996). */
+ * The Looper X's spring reverb, matched to the float floor on its captures
+ * (engine_fx_lx_spring.c). The Guitar Rack shows two of its six
+ * parameters: Spring Time, which the rack steps in whole seconds and hands
+ * the spring as log10 of them, and Spring Mix. The rest take the strip's
+ * values: Low Cut 0.5 and Width 0.2, which its init sets, and the
+ * descriptors' Pre Delay 0.1 and Diffusion 1. Its lines live in the slot's
+ * two rings. */
 static const le_fx_param_desc LE_FX_SPRING_PARAMS[] = {
     {"time", LE_FX_UNIT_SECONDS, 0, 1.0f, 10.0f, LE_FX_CURVE_EXPONENTIAL,
      0.30103f, 0},
     {"mix", LE_FX_UNIT_PERCENT, 0, 0.0f, 100.0f, LE_FX_CURVE_LINEAR, 0.5f, 0},
 };
-#define LE_SPR_RING 4096u /* holds the 38 ms trip up to 107 kHz */
-#define LE_SPR_TRIP_S 0.038
-#define LE_SPR_STAGES 12
-#define LE_SPR_DISPERSION_HZ 1500.0
-#define LE_SPR_LOSS_HZ 1200.0
-#define LE_SPR_LOSS_SHELF 0.949511f /* -0.45 dB per trip above it */
-#define LE_SPR_LOW_HZ 400.0
-#define LE_SPR_DRY_DROP 0.29f
-#define LE_SPR_SECTIONS 9
 
-/* At each whole second of Time from 1 to 10 s: the dB a trip loses, the dB
- * it keeps more below LE_SPR_LOW_HZ, and the wet gain at 100 % mix. */
-static const struct {
-  double loss_db, low_db, wet;
-} LE_SPR_TIME[10] = {
-    {1.5925, 0.0000, 0.3496}, {1.0904, 0.0000, 0.3075},
-    {0.8372, 0.0000, 0.2819}, {0.6768, 0.0231, 0.2637},
-    {0.5571, 0.0330, 0.2491}, {0.4629, 0.0409, 0.2371},
-    {0.3854, 0.0470, 0.2271}, {0.3199, 0.0522, 0.2184},
-    {0.2631, 0.0563, 0.2097}, {0.2129, 0.0595, 0.2026},
-};
+/* A setting clamped to 0..1 (a NaN reads as 0). */
+static inline float le_verb_unit(float v) {
+  return !(v > 0.0f) ? 0.0f : v > 1.0f ? 1.0f : v;
+}
 
-static const struct {
-  int kind;
-  double hz, db, q;
-} LE_SPR_SHAPE[LE_SPR_SECTIONS] = {
-    {LE_EQ_LOWCUT, 103.20, 0.0, 0.1057},  {LE_EQ_LOWCUT, 130.52, 0.0, 0.1164},
-    {LE_EQ_HIGHCUT, 1154.0, 0.0, 1.1618}, {LE_EQ_HIGHCUT, 4120.4, 0.0, 7.0998},
-    {LE_EQ_HIGHCUT, 3248.9, 0.0, 4.3359}, {LE_EQ_HIGHCUT, 882.81, 0.0, 1.2811},
-    {LE_EQ_LOMID, 405.11, 18.600, 0.1000}, {LE_EQ_LOMID, 2014.2, 4.521, 3.8881},
-    {LE_EQ_LOMID, 948.47, -6.570, 2.5891},
-};
+/* The Guitar strip's knobs onto the spring's parameters. */
+static void le_spring_params(const float* p, float fw[LX_SPRING_PARAMS]) {
+  lx_spring_defaults(fw);
+  /* Whole seconds, as the rack steps them (a NaN reads as 1 s). */
+  const double t = le_fx_desc_value(&LE_FX_SPRING_PARAMS[0], p[0]);
+  const int sec = !(t >= 1.5) ? 1 : !(t < 9.5) ? 10 : (int)(t + 0.5);
+  fw[LX_SPRING_TIME] = log10f((float)sec);
+  fw[LX_SPRING_MIX] = le_verb_unit(p[1]);
+  fw[LX_SPRING_LOW_CUT] = 0.5f;
+  fw[LX_SPRING_WIDTH] = 0.2f;
+}
 
 typedef struct le_fx_spring {
-  le_fx_glide gain; /* the loop's gain per trip */
-  le_fx_glide low;  /* its gain below LE_SPR_LOW_HZ, over it */
-  le_fx_glide dry;
-  le_fx_glide wet;
-  float gain_tgt;   /* the targets, recomputed when the settings change */
-  float low_tgt;
-  float wet_tgt;
-  double trip_scale; /* the trip held, over the 38 ms one (1 below 107 kHz) */
-  float ap;         /* the all-passes' coefficient */
-  float loss_g1;
-  float low_g1;
-  uint32_t trip;    /* the delay line's samples */
-  float shape[LE_SPR_SECTIONS][5];
-  /* the filters' states per phase: at 96 kHz the tank is the 48 kHz one on
-   * alternate samples (le_rs_phases), its trip twice the 48 kHz one's */
-  float z[LE_SPR_SECTIONS][LE_RS_PH][2];
-  float ap_z[LE_RS_PH][LE_SPR_STAGES];
-  float loss_s[LE_RS_PH];
-  float low_s[LE_RS_PH];
-  int32_t ph, nph;
-  /* At rates other than 48 and 96 kHz, the trip's fraction of a sample: a
-   * first-order all-pass delaying low frequencies by it (frac_on). */
-  float frac_ap, frac_z[2];
-  int32_t frac_on;
-  le_hb hb; /* at 96 kHz, the input under 24 kHz (le_hb) */
-  uint32_t w;
-  float ring[LE_SPR_RING];
+  lx_spring sp;
+  float fw[LX_SPRING_PARAMS]; /* the parameters for the next prepare */
+  int32_t rate;
+  int32_t fresh; /* prepare on the next sample (a clear or a new rate) */
 } le_fx_spring;
 
 static void fx_spring_update(void* ks, le_fx_dyn_head* h, const float* p,
                              int sr, int f) {
   le_fx_spring* q = (le_fx_spring*)ks;
-  const int settle = (f & LE_FX_DYN_SETTLE) != 0;
+  h->moving = 0; /* the kernel ramps its own settings */
   if (!f) return;
-  const int rate = sr > 0 ? sr : 48000;
-  if (f & LE_FX_DYN_NEW_RATE) {
-    /* A rate change makes the ring's samples another rate's: start clean
-     * (a fresh block is already clear). */
-    if (!settle) {
-      memset(q->ring, 0, sizeof(q->ring));
-      memset(q->z, 0, sizeof(q->z));
-      memset(q->ap_z, 0, sizeof(q->ap_z));
-      memset(q->loss_s, 0, sizeof(q->loss_s));
-      memset(q->low_s, 0, sizeof(q->low_s));
-      memset(q->frac_z, 0, sizeof(q->frac_z));
-    }
-    le_hb_design(&q->hb, rate);
-    q->nph = le_rs_phases(rate);
-    q->ph = 0;
-    const int drate = le_rs_design_rate(rate);
-    for (int s = 0; s < LE_SPR_SECTIONS; ++s) {
-      double c[5];
-      le_rate_design(LE_SPR_SHAPE[s].kind, LE_SPR_SHAPE[s].hz, LE_SPR_SHAPE[s].db,
-                     LE_SPR_SHAPE[s].q, rate, c);
-      for (int i = 0; i < 5; ++i) q->shape[s][i] = (float)c[i];
-    }
-    const double t = le_prewarp(LE_SPR_DISPERSION_HZ, drate);
-    const double a = (1.0 - t) / (1.0 + t);
-    q->ap = (float)a;
-    q->loss_g1 = le_onepole_g1(LE_SPR_LOSS_HZ, drate);
-    q->low_g1 = le_onepole_g1(LE_SPR_LOW_HZ, drate);
-    /* The loop's delay at low frequencies is the 48 kHz tank's: its whole
-     * trip (38 ms less the all-passes' delay, rounded) and its all-passes.
-     * At 96 kHz the trip is twice that, so each phase runs the 48 kHz tank;
-     * at other rates the delay is no whole number of samples, so a 13th
-     * first-order all-pass takes the fraction (0.5 to 1.5 samples), where a
-     * rounded trip drifted the echoes against 48 kHz's by a millisecond
-     * over three seconds (#1547). */
-    const double t48 = le_prewarp(LE_SPR_DISPERSION_HZ, 48000);
-    const double a48 = (1.0 - t48) / (1.0 + t48);
-    const double ap48 = LE_SPR_STAGES * (1.0 - a48) / (1.0 + a48);
-    const double trip48 = floor(LE_SPR_TRIP_S * 48000.0 - ap48 + 0.5);
-    const double loop_s = (trip48 + ap48) / 48000.0;
-    double want;
-    q->frac_on = drate != 48000;
-    if (q->frac_on) {
-      uint32_t n;
-      le_frac_split(loop_s * rate - LE_SPR_STAGES * (1.0 - a) / (1.0 + a), &n,
-                    &q->frac_ap);
-      want = (double)n;
-    } else {
-      want = q->nph * trip48;
-    }
-    double trip = want;
-    /* Past 107 kHz the trip outgrows the ring: hold it there and scale the
-     * loss per trip, so the decay stays right though the echo shortens. */
-    if (trip > (double)(LE_SPR_RING - 1u)) trip = (double)(LE_SPR_RING - 1u);
-    if (trip < 1.0) trip = 1.0;
-    q->trip = (uint32_t)trip;
-    q->trip_scale = want > 1.0 ? (double)q->trip / want : 1.0;
+  le_spring_params(p, q->fw);
+  if ((f & (LE_FX_DYN_NEW_RATE | LE_FX_DYN_SETTLE)) || q->rate == 0) {
+    q->fresh = 1;
+    q->rate = sr > 0 ? sr : 48000;
+  } else if (!q->fresh) {
+    lx_spring_request(&q->sp, q->fw);
   }
-  const float m = p[1] < 0.0f ? 0.0f : p[1] > 1.0f ? 1.0f : p[1];
-  if (f & LE_FX_DYN_CHANGED) {
-    /* Time in whole seconds, as the Looper X steps it (a NaN reads as 1 s). */
-    const double t = le_fx_desc_value(&LE_FX_SPRING_PARAMS[0], p[0]);
-    const int i = !(t >= 1.5) ? 0 : !(t < 9.5) ? 9 : (int)(t + 0.5) - 1;
-    q->gain_tgt =
-        (float)pow(10.0, -LE_SPR_TIME[i].loss_db * q->trip_scale / 20.0);
-    q->low_tgt = (float)pow(10.0, LE_SPR_TIME[i].low_db * q->trip_scale / 20.0);
-    q->wet_tgt = (float)LE_SPR_TIME[i].wet;
-  }
-  const float k = settle ? 1.0f : h->k;
-  int moving = le_fx_glide_step(&q->gain, q->gain_tgt, k);
-  moving |= le_fx_glide_step(&q->low, q->low_tgt, k);
-  moving |= le_fx_glide_step(&q->dry, 1.0f - LE_SPR_DRY_DROP * m, k);
-  moving |= le_fx_glide_step(&q->wet, q->wet_tgt * m, k);
-  h->moving = moving;
 }
 
-static void fx_spring_kprocess(void* ks, float* l, float* r) {
+static void fx_spring_rkprocess(void* ks, float* r0, float* r1, int cap,
+                                float* l, float* r) {
   le_fx_spring* q = (le_fx_spring*)ks;
-  const float g = le_fx_glide_next(&q->gain);
-  const float lowk = le_fx_glide_next(&q->low);
-  const float dry = le_fx_glide_next(&q->dry);
-  const float wet = le_fx_glide_next(&q->wet);
-  const float x0 = fx_sanitize(*l);
-  const float x1 = fx_sanitize(*r);
-  const int ph = q->ph;
-  if (++q->ph >= q->nph) q->ph = 0;
-  float s = le_hb_tick(&q->hb, 0, ph, 0.5f * (x0 + x1));
-  for (int i = 0; i < LE_SPR_SECTIONS; ++i) {
-    s = le_biquad_tick(q->shape[i], q->z[i][ph], s);
+  if (q->rate == 0) return;
+  if (q->fresh || cap != q->sp.cap) {
+    lx_spring_prepare(&q->sp, (float)q->rate, cap, q->fw);
+    q->fresh = 0;
   }
-  const uint32_t at = q->w & (LE_SPR_RING - 1u);
-  /* The delayed trip: written trip samples ago. */
-  float u = s + g * q->ring[(q->w - q->trip) & (LE_SPR_RING - 1u)];
-  float* apz = q->ap_z[ph];
-  for (int i = 0; i < LE_SPR_STAGES; ++i) {
-    const float y = q->ap * u + apz[i];
-    apz[i] = u - q->ap * y;
-    u = y;
-  }
-  if (q->frac_on) u = le_frac_tick(q->frac_ap, q->frac_z, u);
-  if (lowk != 1.0f) u += (lowk - 1.0f) * le_onepole_lp(&q->low_s[ph], q->low_g1, u);
-  u += (LE_SPR_LOSS_SHELF - 1.0f) *
-       (u - le_onepole_lp(&q->loss_s[ph], q->loss_g1, u));
-  u = fx_sanitize(u); /* a decayed tail flushes to 0 */
-  q->ring[at] = u;
-  q->w++;
-  *l = dry * x0 + wet * u;
-  *r = dry * x1 + wet * u;
+  if (r1 == NULL || !q->sp.fits) return;
+  float x0 = fx_sanitize(*l), x1 = fx_sanitize(*r);
+  lx_spring_tick(&q->sp, r0, r1, &x0, &x1);
+  *l = x0;
+  *r = x1;
 }
 
 /* ---- Dub-Verb and Amb-Verb (LE_FX_DUB_VERB, LE_FX_AMB_VERB, #1430) ----
@@ -9230,59 +9087,25 @@ static void fx_verb_rkprocess(void* ks, float* r0, float* r1, int cap, float* l,
   *r = dry * x1 + wet * w[1];
 }
 
-/* ---- Reverb (LE_FX_ROOM_VERB, #1476) ----
+/* ---- Reverb (LE_FX_ROOM_VERB, SEG-122) ----
  *
- * The Looper X's Reverb module, fit to its #891 captures (s6rev, s8, s14;
- * docs/plan/2026-10-25-looperx-reverb-measured.md). Its racks show it two
- * ways: the Drum Rack's, with ER rooms, Lo/Hi, Tail/ER and Density (twelve
- * of its fifteen rooms: the last three are off the Looper X's screen and
- * unmeasured); and the others', with four modes (HALL, STADIUM, ROOM, BOX)
- * and Bright. The captures put one network behind every room, the
- * Dub-Verb's (its arrivals match to the sample): HALL's delays are 0.841
- * of the Drum's, STADIUM's the same behind 72 ms, ROOM's 0.43. Each room:
- * - its first 40 to 50 ms are the capture's own taps (up to LE_RV_FIR a
- *   side, read off the input history; the Drum tail's at five Density
- *   points), which do not move with Length on any capture;
- * - behind them a le_verb_def network at the room's size: three diffusers
- *   at the network's own delays, heard as they ring and feeding eight
- *   lines with the room's decay table against Length and a late gain
- *   table, fit to the captures' envelopes at every captured Length;
- * - the Drum's rooms add their ER taps (16 a side, from the ER-only
- *   captures);
- * - a first-order low-pass on the whole wet at 1010 x 20.5^Bright Hz
- *   (bilinear, the same corner at every rate; within 0.2 kHz of the seven
- *   captured Bright settings); Lo/Hi sets it from its own five captured
- *   corners, and moves a low cut that is always in on those rooms;
- * - the Drum's Tail/ER and Mix are equal-power over a quarter turn (at
- *   Mix 100 % the dry is still 0.707); the modes' Mix over a half turn.
- * What a setting moves ramps per frame; a room change fades the old room
- * out, lays the network out again (its geometry is the room's) and fades
- * the new room's input in. The lines live in the slot's two one-second
- * rings. */
+ * The Looper X's reverb, matched to the float floor on its captures
+ * (engine_fx_lx_reverb.c). Its racks show it two ways, and the room says
+ * which:
+ * - rooms 0 to 3 are the Rev Mode of the Studio, Ed's, Vocal, Rhythmic and
+ *   Vocal Tuner racks (HALL, STADIUM, ROOM, BOX): each loads the strips'
+ *   shared mode table; Length is Rev Time, Mix the Mix and Bright the High
+ *   Cut, and the strip's init sets Low Cut to 0.1 (2 Hz);
+ * - rooms 4 to 15 are the Drum Rack's ER rooms (BOOTH to CHURCH, the first
+ *   12 of its 15): the room is the ER Type, Lo/Hi sets Low Cut, High Cut
+ *   and both decay corners (lx_reverb_lo_hi), Tail/ER the ER/Tail Mix (0.5
+ *   down to 0), Density the Density and Mix the Mix over 0 to 0.5, with
+ *   Ambience at 0.
+ * Every other parameter keeps its descriptor default. The lines live in the
+ * slot's two one-second rings. The kernel sizes them for 32 kHz at the
+ * least, which two one-second rings hold only from about 32.5 kHz: below,
+ * the kind passes its input through. */
 #define LE_RV_ROOMS 16
-#define LE_RV_ER 16
-#define LE_RV_FIR 64 /* the most taps a network's early part runs a side */
-_Static_assert(LE_RV_FIR % 4 == 0, "the taps' gains ramp four at a time");
-
-/* A network's early part, read off the captures as taps (delay, and gain
- * at each Density point 0, 25, 50, 75 and 100 %; a mode's at one), the
- * same at every Length: the captures' first tens of milliseconds do not
- * move with it. */
-typedef struct le_rv_fir {
-  int n[2];
-  int nd; /* Density points held: 1, or 5 evenly from 0 to 100 % */
-  double ms[2][LE_RV_FIR];
-  const float (*g)[2][LE_RV_FIR]; /* [nd] */
-} le_rv_fir;
-
-typedef struct le_rv_room {
-  const le_verb_def* tail;
-  const le_rv_fir* fir;
-  int drum; /* a Drum Rack ER room: Lo/Hi, Tail/ER, Density, its Mix law */
-  int er_n[2];
-  double er_ms[2][LE_RV_ER]; /* the ER taps: delay (ms) and gain */
-  float er_g[2][LE_RV_ER];
-} le_rv_room;
 
 static const le_fx_param_desc LE_FX_ROOM_VERB_PARAMS[] = {
     {"length", LE_FX_UNIT_SECONDS, 0, 0.45f, 144.0f, LE_FX_CURVE_REVERB_TIME,
@@ -9301,310 +9124,66 @@ static const le_fx_param_desc LE_FX_ROOM_VERB_PARAMS[] = {
      0},
 };
 
-/* LE_RV_ROOM_TABLE: the rooms, filled from the captures below. */
-#include "engine_fx_rooms.inc"
+/* The racks' knobs onto the reverb's parameters, as each strip's knob table
+ * sets them (float32, min + (max - min) x knob). */
+static void le_room_verb_params(const float* p, float fw[LX_REV_PARAMS]) {
+  lx_reverb_defaults(fw);
+  int room = (int)(p[2] * (float)(LE_RV_ROOMS - 1) + 0.5f);
+  room = room < 0 ? 0 : room >= LE_RV_ROOMS ? LE_RV_ROOMS - 1 : room;
+  const float mix = le_verb_unit(p[1]);
+  fw[LX_REV_TIME] = le_verb_unit(p[0]);
+  if (room < 4) {
+    fw[LX_REV_LOW_CUT] = 0.1f;
+    lx_reverb_mode(room, fw);
+    fw[LX_REV_MIX] = mix;
+    fw[LX_REV_HIGH_CUT] = le_verb_unit(p[3]);
+    return;
+  }
+  fw[LX_REV_AMBIENCE] = 0.0f;
+  lx_reverb_lo_hi(le_verb_unit(p[4]), fw);
+  /* The Drums strip's list starts at BOOTH, ER Type 1, and its knob runs
+   * 0.067 to 1 over the 15 rooms. */
+  const float rv = (float)((double)(room - 4) / 14.0);
+  fw[LX_REV_ER_TYPE] = 0.067f + (1.0f - 0.067f) * rv;
+  fw[LX_REV_ER_TAIL_MIX] = 0.5f + (0.0f - 0.5f) * le_verb_unit(p[5]);
+  fw[LX_REV_DENSITY] = le_verb_unit(p[6]);
+  fw[LX_REV_MIX] = 0.0f + (0.5f - 0.0f) * mix;
+}
 
 typedef struct le_fx_rverb {
-  le_fx_verb v; /* the room's network */
-  int room;    /* the room laid out, -1 for none */
-  int rate;    /* the rate it is laid out at */
-  uint32_t er_n[2];
-  uint32_t er_at[2][LE_RV_ER];
-  float er_g[2][LE_RV_ER];
-  uint32_t fir_n[2];
-  uint32_t fir_at[2][LE_RV_FIR];
-  float fir_g[2][LE_RV_FIR]; /* at the Density they were set for */
-  float fir_d;               /* that Density (-1: none) */
-  float dens;                /* Density, gliding */
-  le_fx_glide in_g;          /* the input's fade-in after a room change */
-  /* What each update moves (the early taps' gains, the low-pass, the
-   * diffusers' gain, the late network's output gain) ramps to its new value
-   * over the LE_FX_UPDATE_FRAMES frames after it, so nothing steps. */
-  int32_t ramp;
-  float fir_d_g[2][LE_RV_FIR];
-  float fir_to[2][LE_RV_FIR];
-  float tone_d[3], tone_to[3];
-  float apg_d, apg_to;
-  float latek_d, latek_to;
-  le_fx_glide er_k;  /* the early taps' weight (Tail/ER) */
-  le_fx_glide tail_k; /* the network's weight (Tail/ER) */
-  le_fx_glide dip;   /* the wet's dip across a room change */
-  float tone_v;      /* the tone setting the filter is designed for */
-  float tone_tgt;
-  float tone[3];     /* first-order low-pass: b0, b1, a1 */
-  float tone_z[2][LE_RS_PH][2]; /* per phase, as the network's (le_fx_verb) */
-  int cut;          /* Lo/Hi's low cut runs (a Drum room) */
-  double cut_hz;    /* the corner it is designed for (0: not yet) */
-  float lc[5];
-  float lc_to[5], lc_d[5];
-  float lc_z[2][LE_RS_PH][2];
+  lx_reverb rv;
+  float fw[LX_REV_PARAMS]; /* the parameters for the next prepare */
+  int32_t rate;
+  int32_t fresh; /* prepare on the next sample (a clear or a new rate) */
 } le_fx_rverb;
-
-/* Lo/Hi's low-pass corner (Hz) at 0, 25, 50, 75 and 100 %, read off the
- * Drum captures' first tap; log-linear between. */
-static const double LE_RV_LOHI_HZ[5] = {1348.0, 2481.0, 4492.0, 9432.0,
-                                        20700.0};
-
-/* The low-pass's corner (Hz) at tone setting [v]: Bright's law (within
- * 0.2 kHz of its seven captured settings), or Lo/Hi's table on a Drum
- * room. */
-static double le_rv_tone_hz(double v, int drum) {
-  if (!drum) return 1010.0 * pow(20.5, v < 0.0 ? 0.0 : v > 1.0 ? 1.0 : v);
-  const double x = (v < 0.0 ? 0.0 : v > 1.0 ? 1.0 : v) * 4.0;
-  const int i = x >= 4.0 ? 3 : (int)x;
-  return LE_RV_LOHI_HZ[i] * pow(LE_RV_LOHI_HZ[i + 1] / LE_RV_LOHI_HZ[i],
-                                x - (double)i);
-}
-
-/* The room's network and taps laid out at [rate]. */
-static void le_rv_lay(le_fx_rverb* q, int room, int rate) {
-  const le_rv_room* rm = &LE_RV_ROOM_TABLE[room];
-  uint32_t reach = 0;
-  for (int c = 0; c < 2; ++c) {
-    q->er_n[c] = (uint32_t)rm->er_n[c];
-    for (int i = 0; i < rm->er_n[c]; ++i) {
-      q->er_at[c][i] = le_vb_len(rm->er_ms[c][i], rate);
-      q->er_g[c][i] = rm->er_g[c][i];
-      if (q->er_at[c][i] > reach) reach = q->er_at[c][i];
-    }
-  }
-  const le_rv_fir* fir = rm->fir;
-  for (int c = 0; c < 2; ++c) {
-    q->fir_n[c] = (uint32_t)fir->n[c];
-    for (uint32_t i = 0; i < q->fir_n[c]; ++i) {
-      q->fir_at[c][i] = le_vb_at(fir->ms[c][i], rate);
-      if (q->fir_at[c][i] > reach) reach = q->fir_at[c][i];
-    }
-  }
-  q->fir_d = -1.0f;
-  q->v.reach = reach + 1u;
-  le_vb_lay(&q->v, rm->tail, rate);
-  memset(q->tone_z, 0, sizeof(q->tone_z));
-  memset(q->lc_z, 0, sizeof(q->lc_z));
-  q->tone_v = -1.0f;
-  q->cut = 0;
-  q->cut_hz = 0.0;
-  q->room = room;
-  q->rate = rate;
-}
-
-/* The tone filter at setting [v] (the Drum's Lo/Hi or the modes' Bright),
- * and for a Drum room Lo/Hi's low cut: a 12 dB/octave high-pass at
- * LE_RV_CUT_HZ at 100 %, LE_RV_CUT_STEP times lower each quarter below
- * (the captures put it at 65 Hz at 100 % and under 8 Hz at 75 %). */
-static void le_rv_tone(le_fx_rverb* q, float v, int drum, int sr) {
-  const int rate = le_rs_design_rate(sr); /* 48 kHz at 96, on each phase */
-  double hz = le_rv_tone_hz((double)v, drum);
-  if (hz > 0.45 * (double)rate) hz = 0.45 * (double)rate;
-  const double t = le_vb_warp(hz, rate);
-  q->tone_to[0] = (float)(t / (1.0 + t));
-  q->tone_to[1] = q->tone_to[0];
-  q->tone_to[2] = (float)((t - 1.0) / (1.0 + t));
-  q->tone_v = v;
-  q->cut = drum;
-  if (!drum) return;
-  /* Always in on a Drum room, so it never switches: below 8 Hz (Lo/Hi
-   * under about 78 %) it holds there, which reads as the 75 % capture's
-   * -0.9 dB at 12 Hz. The captures read Lo/Hi against 50 %, so a corner
-   * held at every lower setting does not show in them. */
-  double cut = LE_RV_CUT_HZ * pow(LE_RV_CUT_STEP, 4.0 * ((double)v - 1.0));
-  if (cut < 8.0) cut = 8.0;
-  if (cut == q->cut_hz) return;
-  double c[5];
-  le_eq_design(LE_EQ_LOWCUT, cut, 0.0, LE_EQ_CUT_Q, rate, c);
-  for (int i = 0; i < 5; ++i) q->lc_to[i] = (float)c[i];
-  q->cut_hz = cut;
-}
 
 static void fx_room_verb_update(void* ks, le_fx_dyn_head* h, const float* p,
                                 int sr, int f) {
   le_fx_rverb* q = (le_fx_rverb*)ks;
-  const int settle = (f & LE_FX_DYN_SETTLE) != 0;
+  h->moving = 0; /* the kernel ramps its own settings */
   if (!f) return;
-  const int rate = sr > 0 ? sr : 48000;
-  int room = (int)(p[2] * (float)(LE_RV_ROOMS - 1) + 0.5f);
-  room = room < 0 ? 0 : room >= LE_RV_ROOMS ? LE_RV_ROOMS - 1 : room;
-  const float k = settle ? 1.0f : h->k;
-  int moving = 0;
-  /* A new rate, a first update or a settle lays the room out at once; a
-   * room change dips the wet first. */
-  const int fresh = (f & LE_FX_DYN_NEW_RATE) || q->v.def == NULL || settle;
-  int laid = 0;
-  if (fresh) {
-    if (q->v.def == NULL || q->room != room || q->rate != rate) {
-      le_rv_lay(q, room, rate);
-      laid = 1;
-    }
-    le_fx_glide_step(&q->dip, 1.0f, 1.0f);
-    le_fx_glide_step(&q->in_g, 1.0f, 1.0f);
-  } else if (room != q->room) {
-    /* The old room fades out, the new one is laid out empty, and its input
-     * fades in: neither the old tail nor the new taps step. */
-    moving |= le_fx_glide_step(&q->dip, 0.0f, k);
-    if (q->dip.v == 0.0f && q->dip.g == 0.0f) {
-      le_rv_lay(q, room, rate);
-      laid = 1;
-      le_fx_glide_step(&q->dip, 1.0f, 1.0f);
-      le_fx_glide_step(&q->in_g, 0.0f, 1.0f);
-      moving = 1;
-    }
-  } else {
-    moving |= le_fx_glide_step(&q->dip, 1.0f, k);
-    moving |= le_fx_glide_step(&q->in_g, 1.0f, k);
+  le_room_verb_params(p, q->fw);
+  if ((f & (LE_FX_DYN_NEW_RATE | LE_FX_DYN_SETTLE)) || q->rate == 0) {
+    q->fresh = 1;
+    q->rate = sr > 0 ? sr : 48000;
+  } else if (!q->fresh) {
+    lx_reverb_request(&q->rv, q->fw);
   }
-  const int instant = fresh || laid || q->tone_v < 0.0f;
-  const float latek_was = q->v.late_k;
-  const le_rv_room* rm = &LE_RV_ROOM_TABLE[q->room];
-  const float len = p[0] < 0.0f ? 0.0f : p[0] > 1.0f ? 1.0f : p[0];
-  le_vb_glide_dec(&q->v, len, q->v.dec_design < 0.0f ? 1.0f : k, rate);
-  moving |= q->v.dec != len;
-  q->latek_to = q->v.late_k;
-  q->v.late_k = instant ? q->latek_to : latek_was;
-  /* The tone: the Drum's Lo/Hi or the modes' Bright, gliding. */
-  const float tv = rm->drum ? p[4] : p[3];
-  q->tone_tgt = tv < 0.0f ? 0.0f : tv > 1.0f ? 1.0f : tv;
-  const int design = q->tone_v < 0.0f;
-  if (design) q->tone_v = q->tone_tgt;
-  float tone = q->tone_v;
-  le_fx_step_toward(&tone, q->tone_tgt, k);
-  if (tone != q->tone_v || design) le_rv_tone(q, tone, rm->drum, rate);
-  moving |= q->tone_v != q->tone_tgt;
-  /* Mix: equal-power, over a quarter turn on the Drum, a half on the
-   * modes; Tail/ER equal-power over a quarter turn (the Drum's alone). */
-  const double m = p[1] < 0.0f ? 0.0 : p[1] > 1.0f ? 1.0 : (double)p[1];
-  const double turn = rm->drum ? 0.25 * LE_PI : 0.5 * LE_PI;
-  moving |= le_fx_glide_step(&q->v.dry, (float)cos(m * turn), k);
-  moving |= le_fx_glide_step(&q->v.wet, (float)(sin(m * turn) / sin(turn)), k);
-  double er = 1.0, tail = 1.0;
-  if (rm->drum) {
-    const double te = p[5] < 0.0f ? 0.0 : p[5] > 1.0f ? 1.0 : (double)p[5];
-    er = cos((1.0 - te) * 0.25 * LE_PI);
-    tail = sin((1.0 - te) * 0.25 * LE_PI) / sin(0.25 * LE_PI);
-  }
-  moving |= le_fx_glide_step(&q->er_k, (float)er, k);
-  moving |= le_fx_glide_step(&q->tail_k, (float)tail, k);
-  /* Density (the Drum's): the early part's taps between the captured
-   * points, and the diffusers' gain with it. */
-  const float dt = !rm->drum ? 1.0f : p[6] < 0.0f ? 0.0f : p[6] > 1.0f ? 1.0f : p[6];
-  le_fx_step_toward(&q->dens, dt, q->fir_d < 0.0f ? 1.0f : k);
-  moving |= q->dens != dt;
-  const float d = q->dens;
-  if (d != q->fir_d) {
-    const le_rv_fir* fir = rm->fir;
-    int i0 = 0;
-    float t = 0.0f;
-    if (fir->nd > 1) {
-      const float x = d * (float)(fir->nd - 1);
-      i0 = (int)x < fir->nd - 1 ? (int)x : fir->nd - 2;
-      t = x - (float)i0;
-    }
-    for (int c = 0; c < 2; ++c) {
-      for (uint32_t i = 0; i < q->fir_n[c]; ++i) {
-        const float a = fir->g[i0][c][i];
-        q->fir_to[c][i] = fir->nd > 1 ? a + t * (fir->g[i0 + 1][c][i] - a) : a;
-      }
-    }
-    q->fir_d = d;
-    q->apg_to = rm->tail->ap_g * d;
-  }
-  /* Ramp from where each stands to its new value over the next update. */
-  const float per = 1.0f / (float)LE_FX_UPDATE_FRAMES;
-  for (int c = 0; c < 2; ++c) {
-    for (uint32_t i = 0; i < q->fir_n[c]; ++i) {
-      if (instant) q->fir_g[c][i] = q->fir_to[c][i];
-      q->fir_d_g[c][i] = (q->fir_to[c][i] - q->fir_g[c][i]) * per;
-    }
-  }
-  for (int i = 0; i < 3; ++i) {
-    if (instant) q->tone[i] = q->tone_to[i];
-    q->tone_d[i] = (q->tone_to[i] - q->tone[i]) * per;
-  }
-  for (int i = 0; q->cut && i < 5; ++i) {
-    if (instant) q->lc[i] = q->lc_to[i];
-    q->lc_d[i] = (q->lc_to[i] - q->lc[i]) * per;
-  }
-  if (instant) q->v.ap_g = q->apg_to;
-  q->apg_d = (q->apg_to - q->v.ap_g) * per;
-  q->latek_d = (q->latek_to - q->v.late_k) * per;
-  q->ramp = instant ? 0 : LE_FX_UPDATE_FRAMES;
-  h->moving = moving;
-}
-
-/* [n] taps (delays [at], gains [g]) off the history [hist], whose newest
- * sample is at [now]: once it has wrapped, straight reads of its second
- * copy; before, only what it holds since it was cleared. */
-static inline float le_rv_taps(const float* hist, uint32_t now,
-                               const le_fx_verb* v, const uint32_t* at,
-                               const float* g, uint32_t n) {
-  float acc = 0.0f;
-  if (v->hist_full) {
-    const float* h = hist + now + v->hist_n;
-    for (uint32_t i = 0; i < n; ++i) acc += g[i] * h[-(int32_t)at[i]];
-  } else {
-    for (uint32_t i = 0; i < n; ++i) {
-      if (at[i] <= now) acc += g[i] * hist[now - at[i]];
-    }
-  }
-  return acc;
 }
 
 static void fx_room_verb_rkprocess(void* ks, float* r0, float* r1, int cap,
                                    float* l, float* r) {
   le_fx_rverb* q = (le_fx_rverb*)ks;
-  le_fx_verb* v = &q->v;
-  if (v->def == NULL || r1 == NULL || (uint32_t)cap < v->need[0] ||
-      (uint32_t)cap < v->need[1])
-    return;
-  const float dry = le_fx_glide_next(&v->dry);
-  const float wet = le_fx_glide_next(&v->wet) * le_fx_glide_next(&q->dip);
-  const float erk = le_fx_glide_next(&q->er_k);
-  const float tk = le_fx_glide_next(&q->tail_k);
-  const float in_g = le_fx_glide_next(&q->in_g);
-  if (q->ramp > 0) {
-    if (--q->ramp == 0) {
-      memcpy(q->fir_g, q->fir_to, sizeof(q->fir_g));
-      memcpy(q->tone, q->tone_to, sizeof(q->tone));
-      if (q->cut) memcpy(q->lc, q->lc_to, sizeof(q->lc));
-      v->ap_g = q->apg_to;
-      v->late_k = q->latek_to;
-    } else {
-      for (int c = 0; c < 2; ++c) { /* to the next whole four taps */
-        float* g = q->fir_g[c];
-        const float* dg = q->fir_d_g[c];
-        const size_t n = q->fir_n[c];
-        for (size_t i = 0; i < n; i += 4) {
-          le_f4_store(g + i, le_f4_load(g + i) + le_f4_load(dg + i));
-        }
-      }
-      for (int i = 0; i < 3; ++i) q->tone[i] += q->tone_d[i];
-      for (int i = 0; q->cut && i < 5; ++i) q->lc[i] += q->lc_d[i];
-      v->ap_g += q->apg_d;
-      v->late_k += q->latek_d;
-    }
+  if (q->rate == 0) return;
+  if (q->fresh || cap != q->rv.cap) {
+    lx_reverb_prepare(&q->rv, (float)q->rate, cap, q->fw);
+    q->fresh = 0;
   }
-  const float x0 = fx_sanitize(*l);
-  const float x1 = fx_sanitize(*r);
-  float w[2];
-  const int ph = v->ph; /* the phase le_vb_network runs */
-  le_vb_network(v, r0, r1, 0.5f * (x0 + x1) * in_g, w);
-  /* The early taps read the history the network just wrote: the newest
-   * sample sits one behind its write position. le_rv_taps is the reference
-   * engine's, character for character: the compilers decide per loop shape
-   * whether to fuse each tap's multiply-add, and a Drum room's low cut
-   * carries a changed rounding to about -62 dBFS (#1755, #1761). */
-  const float* hist = r0;
-  const uint32_t now = v->hist_w == 0u ? v->hist_n - 1u : v->hist_w - 1u;
-  for (int c = 0; c < 2; ++c) {
-    const float e = le_rv_taps(hist, now, v, q->er_at[c], q->er_g[c], q->er_n[c]);
-    const float f =
-        le_rv_taps(hist, now, v, q->fir_at[c], q->fir_g[c], q->fir_n[c]);
-    float y = erk * e + tk * (w[c] + f);
-    y = le_vb_tick(q->tone, q->tone_z[c][ph], y);
-    if (q->cut) y = le_biquad_tick(q->lc, q->lc_z[c][ph], y);
-    w[c] = y;
-  }
-  *l = dry * x0 + wet * w[0];
-  *r = dry * x1 + wet * w[1];
+  if (r1 == NULL || !q->rv.fits) return;
+  float x0 = fx_sanitize(*l), x1 = fx_sanitize(*r);
+  lx_reverb_tick(&q->rv, r0, r1, &x0, &x1);
+  *l = x0;
+  *r = x1;
 }
 
 /* A type's rows are the parameters an entry holds, so none may outgrow it. */
@@ -10221,10 +9800,11 @@ static const le_fx_vtable LE_FX[] = {
     [LE_FX_LPF] = {NULL, NULL, NULL, LE_FX_LPF_PARAMS, LE_FX_F_FREE_RUNNING,
                    sizeof(le_fx_lpf), fx_lpf_update, fx_lpf_kprocess, NULL,
                    fx_lpf_beat},
-    /* The spring drains its tail on bypass, as the delay and reverb do. */
-    [LE_FX_SPRING] = {NULL, NULL, NULL, LE_FX_SPRING_PARAMS, LE_FX_F_DRAINS,
-                      sizeof(le_fx_spring), fx_spring_update,
-                      fx_spring_kprocess},
+    /* The spring keeps its state in the block and its lines in the slot's
+     * rings, and drains its tail on bypass, as the reverbs do. */
+    [LE_FX_SPRING] = {NULL, NULL, fx_stereo_ring_prepare, LE_FX_SPRING_PARAMS,
+                      LE_FX_F_DRAINS, sizeof(le_fx_spring), fx_spring_update,
+                      NULL, fx_spring_rkprocess},
     /* The reverbs keep their filters in the block and their lines in the
      * slot's rings, and drain their tails on bypass. */
     [LE_FX_DUB_VERB] = {NULL, NULL, fx_stereo_ring_prepare,
