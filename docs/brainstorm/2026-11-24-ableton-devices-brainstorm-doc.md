@@ -94,7 +94,7 @@ prefix): in float `expf`, `exp2f`, `exp10f`, `expm1f`, `logf`, `log2f`,
 `atan2f` and `powf`; in double `exp`, `exp10`, `log`, `log2`, `log10`,
 `cbrt`, `sin`, `cos`, `sincos`, `tan`, `atan`, `acos`, `sinh`, `cosh`,
 `tanh` and `pow`. Each computes what macOS's libm computes: the same
-table-driven reduction, polynomial and roundings, every fused multiply-add
+table-driven reduction, polynomial and rounding steps, every fused multiply-add
 written out and the file built without contraction. They were checked
 against it on all 2^32 inputs of each one-argument float function (both
 halves of `sincosf` included), on `powf` with each exponent the devices
