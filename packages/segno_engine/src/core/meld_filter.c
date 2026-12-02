@@ -6,6 +6,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "le_math.h"
 #include "meld_dsp.h"
 #include "meld_shapers.h"
 
@@ -15,7 +16,7 @@ static float mf_clamp(float x, float lo, float hi) { return x < lo ? lo : x > hi
 
 /* tan(pi f / rate), the argument clamped below pi/2. */
 static float mf_tan(float hz, float rate) {
-  return tanf(fminf(MF_PI * fmaxf(hz, 1.0f) / rate, 1.5668f));
+  return le_tanf(fminf(MF_PI * fmaxf(hz, 1.0f) / rate, 1.5668f));
 }
 
 /* The resonance map the SVF types share: r = m1 clamped to 0.9, q =
@@ -1988,7 +1989,7 @@ static float lf_tick(le_meld_filter* f, float x) {
 void le_meld_filter_init(le_meld_filter* f, float rate) {
   memset(f, 0, sizeof(*f));
   f->rate = rate;
-  f->glide = expf(-1.0f / (0.005f * rate));
+  f->glide = le_expf(-1.0f / (0.005f * rate));
   f->hz = 20000.0f;
   le_meld_filter_set_type(f, LE_MELD_FILTER_SVF12);
 }

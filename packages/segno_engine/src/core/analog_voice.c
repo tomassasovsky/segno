@@ -15,6 +15,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "le_math.h"
 #include "synth_voice.h" /* LE_SYNTH_BEND, LE_SYNTH_MOD, LE_SYNTH_PRESSURE */
 
 #if defined(__clang__)
@@ -96,25 +97,25 @@ static av_curve curve(float lo, float hi) {
   c.lo = lo;
   c.range = hi - lo;
   c.r = hi / lo;
-  c.lnr = logf(c.r);
+  c.lnr = le_logf(c.r);
   return c;
 }
 
 /* lo (hi/lo)^(m/127), as the engine evaluates it */
 static float c_exp(av_curve c, float m) {
-  const float t = (expf((m * C127) * c.lnr) - 1.0f) / (c.r - 1.0f);
+  const float t = (le_expf((m * C127) * c.lnr) - 1.0f) / (c.r - 1.0f);
   return fmaf(c.range, t, c.lo);
 }
 
 /* the same, exactly 0 at m = 0 */
 static float c_expz(av_curve c, float m) {
-  const float t = (expf((m * C127) * c.lnr) - 1.0f) / (c.r - 1.0f);
+  const float t = (le_expf((m * C127) * c.lnr) - 1.0f) / (c.r - 1.0f);
   return t == 0.0f ? 0.0f : fmaf(c.range, t, c.lo);
 }
 
 /* the same at a whole step m, as the engine's integer set computes it */
 static float c_exp_step(av_curve c, int32_t m) {
-  const float t = (expf((float)m * (C127 * c.lnr)) - 1.0f) / (c.r - 1.0f);
+  const float t = (le_expf((float)m * (C127 * c.lnr)) - 1.0f) / (c.r - 1.0f);
   return fmaf(c.range, t, c.lo);
 }
 
@@ -301,7 +302,7 @@ static void blit_init(float* tab) {
   }
 }
 
-static float osc_l(float sr) { return (float)((double)logf(sr) * 1.4426950408889634); }
+static float osc_l(float sr) { return (float)((double)le_logf(sr) * 1.4426950408889634); }
 
 /* The oscillator's own period: C4 at its octave, semitone and detune. */
 static float osc_p0(const le_analog_osc* o, float sr) {
@@ -746,7 +747,7 @@ static void noise_reset(le_analog_voice* v, float sr) {
 }
 
 static void noise_run(le_analog_voice* v, int on, float colour, float sr, int32_t n, float* out) {
-  const float kc = logf(22000.0f / 20.0f) * 1.442695f;
+  const float kc = le_logf(22000.0f / 20.0f) * 1.442695f;
   const float e = av_exp2(kc * colour);
   if (!on) {
     for (int32_t j = 0; j < n; ++j) out[j] = 0.0f;
@@ -774,7 +775,7 @@ static void noise_run(le_analog_voice* v, int on, float colour, float sr, int32_
 /* The section's coefficients: kind 0 low, 1 band, 2 notch, 3 high. */
 static void pole_set(le_analog_pole* s, int32_t kind, float fc, float Qd, float sr) {
   const float w = fc < 10.0f ? 0x1.f6a7a4p+4f : fminf(sr * 0x1.f5c290p-2f, fc) * 0x1.921fb6p+1f;
-  const float g = tanf(w / sr);
+  const float g = le_tanf(w / sr);
   const float k = 1.0f / fminf(Qd, 100.0f);
   const float g2 = g * g, gk = g * k, t = gk + 1.0f;
   const float D = 1.0f / (t + g2);
@@ -842,7 +843,7 @@ static const float kVowelLevel[3][10] = {
 static int32_t knob_index(float x, float lo, float hi) {
   const av_curve c = curve(lo, hi);
   const float t = (x - lo) / c.range;
-  return (int32_t)truncf((logf(fmaf(c.r, t, -t) + 1.0f) * 127.0f) / c.lnr + 0x1.99999ap-2f);
+  return (int32_t)truncf((le_logf(fmaf(c.r, t, -t) + 1.0f) * 127.0f) / c.lnr + 0x1.99999ap-2f);
 }
 
 static void formant_set(le_analog_filter* f, float F, float Q, float v, int32_t R, float sr) {
@@ -873,7 +874,7 @@ static void formant_set(le_analog_filter* f, float F, float Q, float v, int32_t 
       f->gain_step[b] = (gain - f->gain[b]) * rR;
     }
     const float w = Fb < 10.0f ? 0x1.f6a7a4p+4f : fminf(s49, Fb) * 0x1.921fb6p+1f;
-    const float g = tanf(w * rsr);
+    const float g = le_tanf(w * rsr);
     le_analog_pole* s = &f->st[b];
     const float g2 = g * g, gk = g * k, t = gk + 1.0f;
     const float D = 1.0f / (t + g2);
@@ -1047,7 +1048,7 @@ static void filter_run(le_analog_filter* f, const le_analog_filter* leader, av_f
         float y = fmaf(y3, f->gain[2], fmaf(y2, f->gain[1], y1 * f->gain[0]));
         for (int32_t b = 0; b < 3; ++b) f->gain[b] = f->gain[b] + f->gain_step[b];
         if (f->type == 5) {
-          const float gh = tanf(0x1.26863ap+13f / sr);
+          const float gh = le_tanf(0x1.26863ap+13f / sr);
           const float ih = 1.0f / (gh + 1.0f);
           const float h0 = fmaf(gh, ih, -ih), h1 = ih * 0x1.066666p+2f, h2 = ih * -0x1.066666p+2f;
           float w = fmaf(-f->hp_s, h0, y);
@@ -1673,7 +1674,7 @@ static void lfo_run(le_analog_lfo* l, const le_analog_lfo* master, int32_t n, fl
     for (int32_t j = 0; j < n; ++j) out[j] = 0.0f;
     return;
   }
-  const float x = (logf(1000.0f / 3.0f) * 0x1.715476p+0f) * rate_mod;
+  const float x = (le_logf(1000.0f / 3.0f) * 0x1.715476p+0f) * rate_mod;
   float rate = av_exp2(x) * l->rate;
   if (rate > 1000.0f) rate = 1000.0f;
   if (rate < 3.0f) rate = 3.0f;

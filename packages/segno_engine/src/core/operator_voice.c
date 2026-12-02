@@ -283,24 +283,24 @@ static float hz_note(float hz) {
 
 static void shared_tables_build(void) {
   for (int32_t i = 0; i < EXP2_N; ++i) {
-    g_exp2[i] = exp2f((float)i * 3.0517578e-05f * 64.0f + -32.0f);
+    g_exp2[i] = le_exp2f((float)i * 3.0517578e-05f * 64.0f + -32.0f);
   }
   for (int32_t i = 0; i < 5512 + 3; ++i) {
-    g_note_hi[i] = log2f((((float)i / 5512.0f) * 22049.0f + 1.0f) / 440.0f) * 12.0f + 69.0f;
+    g_note_hi[i] = le_log2f((((float)i / 5512.0f) * 22049.0f + 1.0f) / 440.0f) * 12.0f + 69.0f;
   }
   for (int32_t i = 0; i < 2048 + 3; ++i) {
-    g_note_lo[i] = log2f(((float)i * 0.00048828125f * 9.999f + 0.001f) / 440.0f) * 12.0f + 69.0f;
+    g_note_lo[i] = le_log2f(((float)i * 0.00048828125f * 9.999f + 0.001f) / 440.0f) * 12.0f + 69.0f;
   }
   /* the LFO: Sine, Square, Triangle, Saw Up, Saw Down */
   for (int32_t i = 0; i < 512; ++i) {
-    g_lfo_tables[0][i] = sinf((float)i * 0.012271847f);
+    g_lfo_tables[0][i] = le_sinf((float)i * 0.012271847f);
     g_lfo_tables[1][i] = i < 256 ? 1.0f : -1.0f;
     g_lfo_tables[2][i] = i < 256 ? -1.0f + (float)i * 0.0078125f
                                  : 1.0f + (float)(i - 256) * -0.0078125f;
     g_lfo_tables[3][i] = i < 511 ? -1.0f + (float)i * 0.0039138943f : -1.0f;
     g_lfo_tables[4][i] = i < 511 ? 1.0f + (float)i * -0.0039138943f : 1.0f;
   }
-  g_lfo_tables[0][512] = sinf(512.0f * 0.012271847f);
+  g_lfo_tables[0][512] = le_sinf(512.0f * 0.012271847f);
   g_lfo_tables[1][512] = 1.0f;
   g_lfo_tables[2][512] = -1.0f;
   g_lfo_tables[3][512] = -1.0f;
@@ -308,13 +308,13 @@ static void shared_tables_build(void) {
   /* the envelopes' constants and curve shapes: e^-x and 1 - e^(x - k'),
    * each over 0..k, moved to end at 0 and scaled to start at 1 */
   g_env_eps = le_exp10f(-4.2f);
-  g_env_eps_log = -logf(g_env_eps);
-  g_curve_k = -logf(le_exp10f(-3.95f));
+  g_env_eps_log = -le_logf(g_env_eps);
+  g_curve_k = -le_logf(le_exp10f(-3.95f));
   static float v[4096 + 3];
   for (int32_t s = 0; s < 2; ++s) {
     for (int32_t i = 0; i < 4096 + 3; ++i) {
       const float x = g_curve_k * ((float)i * 0.000244140625f) + 0.0f;
-      v[i] = s == 0 ? expf(-x) : 1.0f - expf(x - g_env_eps_log);
+      v[i] = s == 0 ? le_expf(-x) : 1.0f - le_expf(x - g_env_eps_log);
     }
     float lo = 3.4028233e+38f;
     for (int32_t i = 0; i < 4096; ++i) lo = v[i] <= lo ? v[i] : lo;
@@ -623,7 +623,7 @@ static float env_onepole(float span, float n) {
   const float two = eps + eps;
   const float s = two <= fabsf(span) ? fabsf(span) : two;
   if (n <= 10.0f) n = 10.0f;
-  return 1e-12f - logf(eps / s) / n;
+  return 1e-12f - le_logf(eps / s) / n;
 }
 
 /* The linear and one-pole generator aimed from the current value at
@@ -786,7 +786,7 @@ static void env_note_on(le_operator_env* e, const env_par* p, float rate_ms, dou
  * and its exponential release ends where it crosses that level. */
 static void env_note_off(le_operator_env* e, const env_par* p, float rate_ms) {
   if (p->loop == LOOP_TRIGGER) return;
-  float db = e->scale <= 0.0f ? -200.0f : log10f(e->scale) * 20.0f + -60.0f;
+  float db = e->scale <= 0.0f ? -200.0f : le_log10f(e->scale) * 20.0f + -60.0f;
   if (db < -84.0f) db = -84.0f;
   const float floor_level = le_exp10f(db * 0.05f);
   e->repeat = -1.0;
@@ -796,7 +796,7 @@ static void env_note_off(le_operator_env* e, const env_par* p, float rate_ms) {
   }
   env_set(e, p, ENV_RELEASE, 1, rate_ms);
   if (e->early && p->rs == 1.0f && !e->curved) {
-    const float t = (logf(floor_level) - logf(e->y)) / (e->b + -1.0f);
+    const float t = (le_logf(floor_level) - le_logf(e->y)) / (e->b + -1.0f);
     const float n = 1.0f <= t * 1.0f ? t * 1.0f : 1.0f;
     const int32_t at = (int32_t)n;
     if (at <= e->timer) e->timer = at;
@@ -1209,7 +1209,7 @@ static float op_ratio(const le_operator* d, const le_operator_voice* v, int32_t 
   }
   /* the Fixed route: 63.5 semitones a unit */
   const float fm = v->mod[DST_FIXED];
-  if (fm != 0.0f) f = f * exp2f(fm / 0.18897638f);
+  if (fm != 0.0f) f = f * le_exp2f(fm / 0.18897638f);
   if (v->detune != 0.0f && f != 0.0f) {
     f = f * ((exp2_cubic((v->detune + 69.0f + -69.0f) / 12.0f) * 440.0f) / 440.0f);
   }
@@ -1251,7 +1251,7 @@ static void osc_filter(le_operator_osc* o, int fb, float fb_amount, float tone, 
     return;
   }
   const float k = (float)N_TABLE * -2.0f;
-  const float t = tanf((tone * 3.1415927f) / rate);
+  const float t = le_tanf((tone * 3.1415927f) / rate);
   const float den = 1.0f / t + 1.0f;
   o->b0 = k / den;
   o->b1 = 0.0f;
@@ -1320,7 +1320,7 @@ static void lfo_set_hz(le_operator_voice* v, float hz, float rate) {
   const float design = 44100.0f;
   float fc = fmaxf(hz * 16.0f, 200.0f);
   if (design * 0.5f < fc) fc = design * 0.5f;
-  const float t = tanf((fc * 3.1415927f) / design);
+  const float t = le_tanf((fc * 3.1415927f) / design);
   const float inv = 1.0f / t;
   const float den = inv + 1.0f;
   v->lfo_pb = 1.0f / den;
@@ -1330,7 +1330,7 @@ static void lfo_set_hz(le_operator_voice* v, float hz, float rate) {
   w = fminf(w, 2.984513f);
   float sn, cs;
   le_sincosf(w, &sn, &cs);
-  const float alpha = sn * sinhf((w * 0.3465736f) / sn);
+  const float alpha = sn * le_sinhf((w * 0.3465736f) / sn);
   const float norm = 1.0f / (alpha + 1.0f);
   v->nz[0] = alpha * norm;
   v->nz[1] = 0.0f;
@@ -2754,11 +2754,11 @@ static float shaper_curve(int32_t type, float x) {
       t = fmaf(b, 4.6832f, t);
       return s * (t + -1.0843f);
     }
-    case 2: return atanf(x * 10.0f) * 0.6797507f;
+    case 2: return le_atanf(x * 10.0f) * 0.6797507f;
     case 3:
       if (x < -9.0f) return -1.0f;
       if (x > 9.0f) return 1.0f;
-      return sinf((x * 3.1415927f) * 0.5f);
+      return le_sinf((x * 3.1415927f) * 0.5f);
     default: {
       /* a triangle of period 4, quantized to eighths */
       static const float kBase[4] = {0.0f, 1.0f, 0.0f, -1.0f};
@@ -2857,7 +2857,7 @@ static void filter_targets(const le_operator* d, const le_operator_voice* v, fil
   const float res = v->mod[DST_FILTER_RES];
   const float r = clampf(res, 0.0f, 0.9f);
   const float q = (r * 4.0f) / fmaf(r, 3.0f, 1.0f);
-  const float gq = tanf((fminf(fc, rate * 0.48f) * 3.1415927f) / rate);
+  const float gq = le_tanf((fminf(fc, rate * 0.48f) * 3.1415927f) / rate);
   ft->g = gq;
   ft->k = (1.0f - q) + (1.0f - q);
   ft->k2 = (1.0f - q * 0.5f) + (1.0f - q * 0.5f);
@@ -2900,7 +2900,7 @@ static void filter_mod_coefs(const le_operator* d, le_operator_voice* v) {
   }
   const float rate = (float)d->sample_rate / (float)LE_OPERATOR_TICK;
   const float fc = lp <= rate * 0.5f ? lp : rate * 0.5f;
-  const float t = tanf((fc * 3.1415927f) / rate);
+  const float t = le_tanf((fc * 3.1415927f) / rate);
   const float den = 1.0f / t + 1.0f;
   v->fm_b0 = 1.0f / den;
   v->fm_a1 = (1.0f - 1.0f / t) / den;

@@ -72,15 +72,8 @@ static float ev_exp2(float x) {
 }
 
 /* The engine takes sine and cosine together where it calls sincos
- * (le_sincosf) and apart where it calls sinf and cosf; the two can differ in
- * the last bit, so the separate calls stay apart. */
-#if defined(__GNUC__)
-#define EV_NOINLINE __attribute__((noinline))
-#else
-#define EV_NOINLINE
-#endif
-EV_NOINLINE static float ev_sin(float x) { return sinf(x); }
-EV_NOINLINE static float ev_cos(float x) { return cosf(x); }
+ * (le_sincosf) and apart where it calls sinf and cosf (le_sinf, le_cosf);
+ * the two can differ in the last bit. */
 
 /* The engine's random stream: the minimal standard generator (16807 a
  * step, modulo 2^31 - 1), the C library's rand() it calls. */
@@ -145,8 +138,8 @@ static float ev_lin_i(float lo, float hi, int32_t m) {
 }
 static float ev_exp_i(float lo, float hi, int32_t m, int zero) {
   const float r = hi / lo;
-  const float l = logf(r);
-  const float x = (expf((float)m * (EV_K127 * l)) + -1.0f) / (r + -1.0f);
+  const float l = le_logf(r);
+  const float x = (le_expf((float)m * (EV_K127 * l)) + -1.0f) / (r + -1.0f);
   if (zero && x == 0.0f) return 0.0f;
   return fmaf(hi - lo, x, lo);
 }
@@ -169,7 +162,7 @@ static float ev_back(int kind, float lo, float hi, float v) {
   if (kind == 3) return u < 0x1.0002ap-2f && u > 0x1.fffac2p-3f ? 64.0f : truncf(fmaf(sqrtf(u), 127.0f, 0x1.99999ap-2f));
   if (kind == 2 && v == 0.0f) u = 0.0f;
   const float r = hi / lo;
-  return truncf((logf(fmaf(r, u, -u) + 1.0f) * 127.0f) / logf(r) + 0x1.99999ap-2f);
+  return truncf((le_logf(fmaf(r, u, -u) + 1.0f) * 127.0f) / le_logf(r) + 0x1.99999ap-2f);
 }
 
 /* The value a curve object holds once Live has set it to `curve` on step
@@ -282,7 +275,7 @@ static void stage(le_electric* d, int load) {
   p->k_key = ev_stiff_amount(M(LE_ELECTRIC_STIFFNESS_KEY));
   p->k_vel = ev_stiff_amount(M(LE_ELECTRIC_STIFFNESS_VEL));
   p->force_exp = 2.0f; /* the patch's force multiplier, never sent */
-  p->log2_sr = (float)((double)logf(sr) * 0x1.71547652b82fep+0);
+  p->log2_sr = (float)((double)le_logf(sr) * 0x1.71547652b82fep+0);
   /* the damper */
   p->d_tone = (float)exp(fma((double)M(LE_ELECTRIC_DAMPER_TONE), 0x1.b4ca13b13b13cp-5, 0x1.62e43p+1)) * 0.25f;
   p->d_amount = le_exp10f(fmaf(M(LE_ELECTRIC_DAMPER_AMOUNT), 0x1.cccccep-7f, -1.5f));
@@ -646,14 +639,14 @@ static void res_set(le_electric_res* r, float w, float dl, float amp, float kf, 
   if (joint) {
     le_sincosf(w, &s, &c);
   } else {
-    s = ev_sin(w);
+    s = le_sinf(w);
   }
   const float sn = s / w;
   const float al = sn * dl;
   const float a0 = al + 1.0f;
   if (has_kf) r->b = (((amp * 0x1.caea66p+12f) * sn) * kf) / (sr * a0);
   else r->b = ((amp * 0x1.caea66p+12f) * sn) / (sr * a0);
-  if (!joint) c = ev_cos(w);
+  if (!joint) c = le_cosf(w);
   r->a1 = (c * -2.0f) / a0;
   r->a2 = (1.0f - al) / a0;
   r->on = 1;
@@ -705,7 +698,7 @@ static void fork_tune(const le_electric* d, le_electric_voice* v, float pitch) {
     const float sn = s / w;
     const float al = sn * (0x1.62e43p-1f * p->noise_damp);
     const float a0 = al + 1.0f;
-    const float kf = powf(e1, p->noise_exp + -1.0f);
+    const float kf = le_powf(e1, p->noise_exp + -1.0f);
     v->r[3].b = (sn * ((0x1.caea66p+12f * p->noise_amp) * kf)) / (sr * a0);
     v->r[3].a1 = (c * -2.0f) / a0;
     v->r[3].a2 = (1.0f - al) / a0;

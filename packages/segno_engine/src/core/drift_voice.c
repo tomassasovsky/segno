@@ -275,7 +275,8 @@ static float vf(const le_drift* d, int32_t p) { return d->values[p]; }
  * through the parameter's converter (linear, power, bipolar, two-segment or
  * exponential; the device receives that position as is), and the device
  * maps the position back, in float. Both halves run here in that order.
- * The libm calls (log2f, powf) are the platform's, as in Live. */
+ * The math calls (le_log2f, le_powf, le_math.h) return what macOS's libm
+ * returns, as in Live. */
 
 /* A position clamped to 0..1, as the converters clamp it (a NaN cannot
  * arrive: le_drift_clamp keeps every value in range). */
@@ -292,8 +293,8 @@ static float map_linear(float x, float lo, float hi) {
 
 /* lo + b v^k. */
 static float map_power(float x, float lo, float b, float k) {
-  const float v = position(powf((x - lo) / b, 1.0f / k));
-  return fmaf(powf(v, k), b, lo);
+  const float v = position(le_powf((x - lo) / b, 1.0f / k));
+  return fmaf(le_powf(v, k), b, lo);
 }
 
 /* A range lo..lo+range with a power curve on each side of its center. */
@@ -302,15 +303,15 @@ static float map_bipolar(float x, float lo, float range, float k) {
   const float c = lo + h;
   const float s = 2.0f / range;
   const float ik = 1.0f / k;
-  float v = c > x ? fmaf(powf((c - x) * s, ik), -0.5f, 0.5f) : powf((x - c) * s, ik) * 0.5f + 0.5f;
+  float v = c > x ? fmaf(le_powf((c - x) * s, ik), -0.5f, 0.5f) : le_powf((x - c) * s, ik) * 0.5f + 0.5f;
   v = position(v);
   if (v >= 0.5f) {
     float y = v + -0.5f;
     y = y + y;
-    return fmaf(powf(y, k), h, c);
+    return fmaf(le_powf(y, k), h, c);
   }
   const float y = fmaf(v, -2.0f, 1.0f);
-  return c - powf(y, k) * h;
+  return c - le_powf(y, k) * h;
 }
 
 /* Two power segments lo..mid and mid..hi, joined at position vk (the
@@ -318,28 +319,28 @@ static float map_bipolar(float x, float lo, float range, float k) {
 static float map_knee(float x, float lo, float mid, float hi, float vk, float kl, float kh) {
   float v;
   if (mid > x) {
-    const float t = powf((x - lo) / (mid - lo), 1.0f / kl);
+    const float t = le_powf((x - lo) / (mid - lo), 1.0f / kl);
     v = fmaf(1.0f - t, 0.0f, vk * t);
   } else {
-    const float t = powf((x - mid) / (hi - mid), 1.0f / kh);
+    const float t = le_powf((x - mid) / (hi - mid), 1.0f / kh);
     v = fmaf(1.0f - t, vk, t);
   }
   v = position(v);
   if (vk > v) {
     float t = v / vk;
     t = fmaf(1.0f - t, 0.0f, t);
-    return fmaf(powf(t, kl), mid - lo, lo);
+    return fmaf(le_powf(t, kl), mid - lo, lo);
   }
   float t = (v - vk) / (1.0f - vk);
   t = fmaf(1.0f - t, 0.0f, t);
-  return fmaf(powf(t, kh), hi - mid, mid);
+  return fmaf(le_powf(t, kh), hi - mid, mid);
 }
 
 /* An exponential range (the filter frequencies). */
 static float map_exp(float x, float lo, float hi) {
-  const float a = log2f(lo);
-  const float b = log2f(hi) - a;
-  const float v = position((log2f(x) - a) / b);
+  const float a = le_log2f(lo);
+  const float b = le_log2f(hi) - a;
+  const float v = position((le_log2f(x) - a) / b);
   return exp2_biased(fmaf(v, b, a) + 127.0f);
 }
 

@@ -186,11 +186,8 @@ static float cl_exp2(float x) {
 }
 
 /* The engine takes sine and cosine together where it calls sincos
- * (le_sincosf) and apart where it calls sinf and cosf; the two can differ in
- * the last bit, so each call site keeps its own (and the compiler may not
- * merge them). */
-__attribute__((noinline)) static float cl_sin(float x) { return sinf(x); }
-__attribute__((noinline)) static float cl_cos(float x) { return cosf(x); }
+ * (le_sincosf) and apart where it calls sinf and cosf (le_sinf, le_cosf);
+ * the two can differ in the last bit. */
 
 /* The engine's random stream: the minimal standard generator (16807 a
  * step, modulo 2^31 - 1), the C library's rand() it calls. */
@@ -223,13 +220,13 @@ static float cl_lin_f(float lo, float hi, float m) {
   return fmaf(hi - lo, u, lo);
 }
 static float cl_exp_i(float lo, float hi, int32_t m) {
-  const float r = hi / lo, l = logf(r);
-  const float u = (expf((float)m * (CL_K127 * l)) - 1.0f) / (r - 1.0f);
+  const float r = hi / lo, l = le_logf(r);
+  const float u = (le_expf((float)m * (CL_K127 * l)) - 1.0f) / (r - 1.0f);
   return fmaf(hi - lo, u, lo);
 }
 static float cl_exp_f(float lo, float hi, float m) {
-  const float r = hi / lo, l = logf(r);
-  const float u = (expf((m * CL_K127) * l) - 1.0f) / (r - 1.0f);
+  const float r = hi / lo, l = le_logf(r);
+  const float u = (le_expf((m * CL_K127) * l) - 1.0f) / (r - 1.0f);
   return fmaf(hi - lo, u, lo);
 }
 static float cl_sq_f(float lo, float hi, float m) {
@@ -493,7 +490,7 @@ static void grid_1d(le_collision_table* t, int32_t n) {
   const int32_t g = n + 2;
   for (int32_t k = 0; k < n; ++k) {
     for (int32_t j = 0; j < g; ++j) {
-      t->grid[k * g + j] = sinf((float)((double)(j * (k + 1)) * CL_PI_D * (1.0 / (double)(n | 1))));
+      t->grid[k * g + j] = le_sinf((float)((double)(j * (k + 1)) * CL_PI_D * (1.0 / (double)(n | 1))));
     }
   }
   t->n = n;
@@ -856,7 +853,7 @@ static void mallet_run(le_collision* d, le_collision_voice* v, float* out, int32
         v->m_colour = p[P_M_NCOLOR];
         mallet_colour(d, v);
       }
-      const float w = fmaf(atanf(fmaf(CL_MALLET_MOD, v->dest[C_M_NOISE], p[P_M_NAMT])), 0x1.45f318p-2f, 0.5f);
+      const float w = fmaf(le_atanf(fmaf(CL_MALLET_MOD, v->dest[C_M_NOISE], p[P_M_NAMT])), 0x1.45f318p-2f, 0.5f);
       v->m_w = (w * w) * w;
       x = cl_exp2(CL_MALLET_MOD * v->dest[C_M_STRENGTH]) * p[P_M_STRENGTH];
       v->m_latched = 1;
@@ -1061,8 +1058,8 @@ static float res_hit(le_collision* d, const le_collision_voice* v, int32_t r) {
   const float err = p[PR(r, R_HIT_ERR)];
   const float u1 = fmaf(-(float)cl_rand(d), 0x1p-31f, 1.0f);
   const float u2 = fmaf(-(float)cl_rand(d), 0x1p-31f, 1.0f);
-  const float lg = logf(u1);
-  const float z = cl_cos((float)((double)u2 * 6.283185307179586)) * sqrtf(lg * -2.0f);
+  const float lg = le_logf(u1);
+  const float z = le_cosf((float)((double)u2 * 6.283185307179586)) * sqrtf(lg * -2.0f);
   const float s = (err * err) * 0x1.99999cp-3f;
   float x;
   if (z >= 0.0f) {
@@ -1123,7 +1120,7 @@ static void res_tune(le_collision* d, le_collision_voice* v, int32_t r, float p,
     for (; k < t->n; ++k) {
       const float e1 = cl_exp2(p);
       const float rk = t->ratio[k];
-      const float lk = (float)((double)logf(rk) * CL_INV_LN2);
+      const float lk = (float)((double)le_logf(rk) * CL_INV_LN2);
       const float base = e1 * (0x1.9af3a6p+10f * rk);
       const float om = base * cl_exp2(rs->chi * lk);
       if (om >= limit) {
@@ -1152,11 +1149,11 @@ static void res_tune(le_collision* d, le_collision_voice* v, int32_t r, float p,
       const float alpha = gate > 0.1f ? a_on : (a_on * T) * inv_off;
       const float th = om * inv_sr;
       const float kpi = (float)(CL_PI_D / (CL_PI_D - (double)th));
-      const float g = (kpi * (cl_sin(th) * alpha)) / om;
+      const float g = (kpi * (le_sinf(th) * alpha)) / om;
       const float den = g + 1.0f;
       const float b = cl_exp2(fmaf(in3, amp_mod, (lk + -2.0f) * bright));
       rs->gain[k] = ((g * amp) * b) / ((alpha + alpha) * den);
-      rs->a1[k] = (cl_cos(th) * -2.0f) / den;
+      rs->a1[k] = (le_cosf(th) * -2.0f) / den;
       rs->a2[k] = (1.0f - g) / den;
     }
   }
@@ -1168,7 +1165,7 @@ static void res_tune(le_collision* d, le_collision_voice* v, int32_t r, float p,
     rs->b2 = bleed ? b2 : 0.0f;
     rs->b1 = bleed ? b1 : 0.0f;
     const float om = rs->om[k - 1];
-    const float lk = (float)((double)logf(t->ratio[k - 1]) * CL_INV_LN2);
+    const float lk = (float)((double)le_logf(t->ratio[k - 1]) * CL_INV_LN2);
     const float th = om * inv_sr;
     const float kpi = (float)(CL_PI_D / (CL_PI_D - (double)th));
     float e;
@@ -1362,14 +1359,14 @@ static void res_wave_run(le_collision* d, le_collision_voice* v, int32_t r, cons
       if (rs->gate_low ^ gate_low) {
         const float e_d = cl_exp2(in9 * 1.0f), e_p = cl_exp2(rs->tuned);
         const float len = gate <= 0.1f ? fmaf(off * (T + -0.05f), 0x1.059eb8p+8f, 0x1.a2978ep+3f) : T * 0x1.059eb8p+8f;
-        rs->loss = expf(-4.0f / ((len * e_d) * e_p));
+        rs->loss = le_expf(-4.0f / ((len * e_d) * e_p));
       }
     } else {
       /* a new pitch: the loss, the gain and the delay */
       float len;
       if (gate <= 0.1f) len = fmaf(off * (T + -0.05f), 0x1.059eb8p+8f, 0x1.a2978ep+3f) * cl_exp2(in9 * 1.0f);
       else len = (T * 0x1.059eb8p+8f) * cl_exp2(in9 * 1.0f);
-      rs->loss = expf(-4.0f / (len * cl_exp2(p)));
+      rs->loss = le_expf(-4.0f / (len * cl_exp2(p)));
       rs->gain_wg = cl_exp2(fmaf(1.0f, pitch[i], -pitch[i])) * CL_AMP;
       const float dl = sr / (cl_exp2(p) * (pipe ? 523.24f : 1046.48f)) + -0.75f;
       int32_t di = (int32_t)floorf(dl);
@@ -1894,7 +1891,7 @@ static void voice_init(le_collision* d, le_collision_voice* v) {
     rs->retune = 1;
     rs->radius = 0.02f;
     rs->gain_wg = CL_AMP;
-    const float t = tanf(0x1.78fdf2p+6f / (float)sr);
+    const float t = le_tanf(0x1.78fdf2p+6f / (float)sr);
     rs->hp_b = 1.0f / (t + 1.0f);
     rs->hp_a = (t + -1.0f) / (t + 1.0f);
     env_reset(&v->penv[r]);

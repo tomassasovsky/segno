@@ -61,16 +61,8 @@ static float tv_sin(float x) {
   return fmaf(t, x2, fmaf(a, x, a));
 }
 
-/* The C library's sine and cosine, each called on its own as the engine
- * calls them (a compiler may otherwise fuse the pair into one call whose
- * results differ in the last bit). */
-#if defined(__GNUC__) || defined(__clang__)
-#define TV_NOINLINE __attribute__((noinline))
-#else
-#define TV_NOINLINE
-#endif
-TV_NOINLINE static float tv_sinf(float x) { return sinf(x); }
-TV_NOINLINE static float tv_cosf(float x) { return cosf(x); }
+/* The engine calls sinf and cosf each on its own (le_sinf, le_cosf), not
+ * the sincos whose results can differ from theirs in the last bit. */
 
 static float clampf(float x, float lo, float hi) { return x > hi ? hi : x < lo ? lo : x; }
 
@@ -156,30 +148,30 @@ static tv_curve curve(float lo, float hi) {
   c.lo = lo;
   c.range = hi - lo;
   c.r = hi / lo;
-  c.lnr = logf(c.r);
+  c.lnr = le_logf(c.r);
   return c;
 }
 
 /* lo (hi/lo)^(m/127), at a fractional step */
 static float c_exp(tv_curve c, float m) {
-  const float t = (expf((m * C127) * c.lnr) - 1.0f) / (c.r - 1.0f);
+  const float t = (le_expf((m * C127) * c.lnr) - 1.0f) / (c.r - 1.0f);
   return fmaf(c.range, t, c.lo);
 }
 
 /* the same, exactly 0 at m = 0 */
 static float c_expz(tv_curve c, float m) {
-  const float t = (expf((m * C127) * c.lnr) - 1.0f) / (c.r - 1.0f);
+  const float t = (le_expf((m * C127) * c.lnr) - 1.0f) / (c.r - 1.0f);
   return t == 0.0f ? 0.0f : fmaf(c.range, t, c.lo);
 }
 
 /* the same at a whole step, as the engine's integer set computes it */
 static float c_exp_i(tv_curve c, int32_t m) {
-  const float t = (expf((float)m * (C127 * c.lnr)) - 1.0f) / (c.r - 1.0f);
+  const float t = (le_expf((float)m * (C127 * c.lnr)) - 1.0f) / (c.r - 1.0f);
   return fmaf(c.range, t, c.lo);
 }
 
 static float c_expz_i(tv_curve c, int32_t m) {
-  const float t = (expf((float)m * (C127 * c.lnr)) - 1.0f) / (c.r - 1.0f);
+  const float t = (le_expf((float)m * (C127 * c.lnr)) - 1.0f) / (c.r - 1.0f);
   return t == 0.0f ? 0.0f : fmaf(c.range, t, c.lo);
 }
 
@@ -382,11 +374,11 @@ static float kdef_step(tv_kdef k, float v) {
   switch (k.kind) {
     case K_EXP: {
       const float t = (v - c.lo) / c.range;
-      return (float)f2i((logf(fmaf(c.r, t, -t) + 1.0f) * 127.0f) / c.lnr + 0x1.99999ap-2f);
+      return (float)f2i((le_logf(fmaf(c.r, t, -t) + 1.0f) * 127.0f) / c.lnr + 0x1.99999ap-2f);
     }
     case K_EXPZ: {
       const float t = v == 0.0f ? 0.0f : (v - c.lo) / c.range;
-      return (float)f2i((logf(fmaf(c.r, t, -t) + 1.0f) * 127.0f) / c.lnr + 0x1.99999ap-2f);
+      return (float)f2i((le_logf(fmaf(c.r, t, -t) + 1.0f) * 127.0f) / c.lnr + 0x1.99999ap-2f);
     }
     default: return c_lin_step(k.lo, k.hi, v);
   }
@@ -1291,7 +1283,7 @@ static void shifter_run(le_tension_voice* v, float sr, int32_t n, const float* x
 /* The section's coefficients: kind 0 low, 1 band, 2 notch, 3 high. */
 static void pole_set(le_tension_pole* s, int32_t kind, float fc, float Qd, float sr) {
   const float w = fc < 10.0f ? 0x1.f6a7a4p+4f : fminf(sr * 0x1.f5c290p-2f, fc) * 0x1.921fb6p+1f;
-  const float g = tanf(w / sr);
+  const float g = le_tanf(w / sr);
   const float k = 1.0f / fminf(Qd, 100.0f);
   const float g2 = g * g, gk = g * k, t = gk + 1.0f;
   const float D = 1.0f / (t + g2);
@@ -1353,7 +1345,7 @@ static const float kVowelLevel[3][10] = {
 static int32_t knob_index(float x, float lo, float hi) {
   const tv_curve c = curve(lo, hi);
   const float t = (x - lo) / c.range;
-  return (int32_t)truncf((logf(fmaf(c.r, t, -t) + 1.0f) * 127.0f) / c.lnr + 0x1.99999ap-2f);
+  return (int32_t)truncf((le_logf(fmaf(c.r, t, -t) + 1.0f) * 127.0f) / c.lnr + 0x1.99999ap-2f);
 }
 
 static void formant_set(le_tension_filter* f, float F, float Q, float v, int32_t R, float sr) {
@@ -1382,7 +1374,7 @@ static void formant_set(le_tension_filter* f, float F, float Q, float v, int32_t
       f->gain_step[b] = (gain - f->gain[b]) * rR;
     }
     const float w = Fb < 10.0f ? 0x1.f6a7a4p+4f : fminf(s49, Fb) * 0x1.921fb6p+1f;
-    const float g = tanf(w * rsr);
+    const float g = le_tanf(w * rsr);
     le_tension_pole* s = &f->st[b];
     const float g2 = g * g, gk = g * k, t = gk + 1.0f;
     const float D = 1.0f / (t + g2);
@@ -1527,7 +1519,7 @@ static void filter_run(le_tension_filter* f, tv_filter_in in, float sr, int32_t 
         float y = fmaf(y3, f->gain[2], fmaf(y2, f->gain[1], y1 * f->gain[0]));
         for (int32_t b = 0; b < 3; ++b) f->gain[b] = f->gain[b] + f->gain_step[b];
         if (f->type == 5) {
-          const float gh = tanf(0x1.26863ap+13f / sr);
+          const float gh = le_tanf(0x1.26863ap+13f / sr);
           const float ih = 1.0f / (gh + 1.0f);
           const float h0 = fmaf(gh, ih, -ih), h1 = ih * 0x1.066666p+2f, h2 = ih * -0x1.066666p+2f;
           float w = fmaf(-f->hp_s, h0, y);
@@ -2278,7 +2270,7 @@ static void lfo_run(le_tension_lfo* l, int32_t n, float trig, const float* clock
     for (int32_t j = 0; j < n; ++j) out[j] = 0.0f;
     return;
   }
-  const float x = (logf(1000.0f / 3.0f) * 0x1.715476p+0f) * rate_mod;
+  const float x = (le_logf(1000.0f / 3.0f) * 0x1.715476p+0f) * rate_mod;
   float rate = tv_exp2(x) * l->rate;
   if (rate > 1000.0f) rate = 1000.0f;
   if (rate < 3.0f) rate = 3.0f;
@@ -2800,7 +2792,7 @@ static void board_absorb(le_tension_board* b, float sr) {
   const float e = (1.0f - c) / c;
   const float isr = 1.0f / sr;
   for (int32_t i = 0; i < 4; ++i) {
-    const float p = powf(b->g[i], e);
+    const float p = le_powf(b->g[i], e);
     const float k = ((fmaf(p, 44100.0f, -44100.0f) / (p + 1.0f)) + 44100.0f) * isr;
     b->b[i] = k * b->g[i];
     b->a[i] = k + -1.0f;
@@ -2830,8 +2822,8 @@ static void board_rebuild(le_tension_board* b, float sr) {
 
 static void board_mix(le_tension_board* b) {
   const float th = b->mix.v;
-  ramp_to(&b->dry, tv_cosf(th));
-  ramp_to(&b->wet, tv_sinf(th) * 0x1.666666p-2f);
+  ramp_to(&b->dry, le_cosf(th));
+  ramp_to(&b->wet, le_sinf(th) * 0x1.666666p-2f);
 }
 
 /* The engine's patch. */
@@ -2845,8 +2837,8 @@ static void board_init(le_tension_board* b, float sr) {
   knob_text(&b->mix, KLIN(0.0f, 0x1.921fb6p+0f), 0.785398f);
   b->F = 1.0f;
   b->type = 2;
-  ramp_init(&b->dry, tv_cosf(b->mix.v), 500);
-  ramp_init(&b->wet, tv_sinf(b->mix.v) * 0x1.666666p-2f, 500);
+  ramp_init(&b->dry, le_cosf(b->mix.v), 500);
+  ramp_init(&b->wet, le_sinf(b->mix.v) * 0x1.666666p-2f, 500);
   board_rebuild(b, sr);
 }
 
@@ -3553,8 +3545,8 @@ static void reload(le_tension* d) {
   knob_reload(&b->diff, KLIN(-0.01f, -0.95f));
   knob_reload(&b->mix, KLIN(0.0f, 0x1.921fb6p+0f));
   b->F = round6(b->F);
-  b->dry.cur = b->dry.tgt = tv_cosf(b->mix.v), b->dry.cnt = 0;
-  b->wet.cur = b->wet.tgt = tv_sinf(b->mix.v) * 0x1.666666p-2f, b->wet.cnt = 0;
+  b->dry.cur = b->dry.tgt = le_cosf(b->mix.v), b->dry.cnt = 0;
+  b->wet.cur = b->wet.tgt = le_sinf(b->mix.v) * 0x1.666666p-2f, b->wet.cnt = 0;
   board_rebuild(b, (float)d->sample_rate);
   /* the body's level snaps to its saved value; Live's own, at a step of
    * its own, comes back as a ramp */
