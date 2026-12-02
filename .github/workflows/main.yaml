@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tree: [probe, p3, master]
+        tree: [probe, probe-fix]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -26,7 +26,7 @@ jobs:
         run: |
           case "${{ matrix.tree }}" in
             p3) git checkout origin/claude/ableton-devices-SEG-109-p3 -- packages/segno_engine ;;
-            master) git checkout origin/master -- packages/segno_engine ;;
+            probe) git checkout origin/claude/ableton-devices-SEG-109-p3 -- packages/segno_engine/src/platform packages/segno_engine/src/core/engine_platform.h ;;
           esac
           git log -1 --format=%H
       - name: Install the ALSA headers and libpulse0
@@ -64,21 +64,21 @@ jobs:
             echo "exit ${PIPESTATUS[0]}"
             echo "::endgroup::"
           }
-          if [ "${{ matrix.tree }}" = probe ]; then
+          if true; then
             run RTPROBE_DEFAULT=1
             run RTPROBE_DEFAULT=1
             run RTPROBE_ONLY_JOBS=1
             run RTPROBE_NO_FORKS=1
-            run RTPROBE_POPULATE_BSS=1
+            run RTPROBE_NO_FORKS=1
+            run RTPROBE_ONLY_JOBS=1
           else
             run RTPROBE_DEFAULT=1
             run RTPROBE_DEFAULT=1
           fi
-      - name: The whole core suite, 16 shards side by side as CI runs it
-        if: matrix.tree == 'p3'
-        continue-on-error: true
+      - name: The whole core suite with the fix, 16 shards side by side
+        if: matrix.tree == 'probe-fix'
         env:
           NATIVE_TESTS_ONLY: core
         run: |
           TMPDIR="$RUNNER_TEMP" bash packages/segno_engine/src/test/run_native_tests.sh 2>&1 \
-            | grep -E "test_audio_thread_takes_no_page_faults|faults on the audio|FAIL|passed"
+            | grep -E "test_audio_thread_takes_no_page_faults|faults on the audio|FAIL|passed|error"

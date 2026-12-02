@@ -464,7 +464,7 @@ static long rt_run_performance_on(int fork_first, int shielded, long* worst,
    * what the engine's memory was before #900. The control case. */
   if (!shielded) le_rt_set_fork_shield_failure_for_test(1);
   ++g_rtp_run;
-  if (workers) g_rtps->keep_run = g_rtp_run;
+  g_rtps->keep_run = fork_first && !shielded ? -1 : g_rtp_run;
   g_rtp_run_name[g_rtp_run & 15] =
       workers ? "track jobs" : fork_first ? (shielded ? "forks" : "forks, control")
                                           : "plain";
