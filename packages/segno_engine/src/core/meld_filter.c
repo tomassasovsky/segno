@@ -6,6 +6,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "le_math.h"
 #include "meld_dsp.h"
 #include "meld_shapers.h"
 
@@ -15,7 +16,7 @@ static float mf_clamp(float x, float lo, float hi) { return x < lo ? lo : x > hi
 
 /* tan(pi f / rate), the argument clamped below pi/2. */
 static float mf_tan(float hz, float rate) {
-  return tanf(fminf(MF_PI * fmaxf(hz, 1.0f) / rate, 1.5668f));
+  return le_tanf(fminf(MF_PI * fmaxf(hz, 1.0f) / rate, 1.5668f));
 }
 
 /* The resonance map the SVF types share: r = m1 clamped to 0.9, q =
@@ -447,7 +448,7 @@ static void srf_build(void) {
   if (g_srf_built) return;
   const double pi = 3.14159265358979323846;
   const double tw = 0.125;
-  double k = tan((1.0 - tw * 2.0) * pi / 4.0);
+  double k = le_tan((1.0 - tw * 2.0) * pi / 4.0);
   k *= k;
   const double kk = sqrt(sqrt(1.0 - k * k));
   const double e = 0.5 * (1.0 - kk) / (1.0 + kk);
@@ -460,7 +461,7 @@ static void srf_build(void) {
     int i = 0;
     double sgn = 1.0;
     do {
-      v = pow(q, (double)(i * (i + 1))) * sin((double)(i * 2 + 1) * c * pi / order) * sgn;
+      v = le_pow(q, (double)(i * (i + 1))) * le_sin((double)(i * 2 + 1) * c * pi / order) * sgn;
       num += v;
       sgn = -sgn;
       ++i;
@@ -468,12 +469,12 @@ static void srf_build(void) {
     i = 1;
     sgn = -1.0;
     do {
-      v = pow(q, (double)(i * i)) * cos((double)(i * 2) * c * pi / order) * sgn;
+      v = le_pow(q, (double)(i * i)) * le_cos((double)(i * 2) * c * pi / order) * sgn;
       den += v;
       sgn = -sgn;
       ++i;
     } while (fabs(v) > 1e-100);
-    const double ww = num * pow(q, 0.25) / (den + 0.5);
+    const double ww = num * le_pow(q, 0.25) / (den + 0.5);
     const double w2 = ww * ww;
     const double x = sqrt((1.0 - w2 * k) * (1.0 - w2 / k)) / (1.0 + w2);
     g_srf_coef[n] = (float)((1.0 - x) / (1.0 + x));
@@ -1111,7 +1112,7 @@ static double lf_bessel_j(int m, double x) {
   double s = 0.0;
   for (int i = 0; i < N; ++i) {
     const double t = 3.14159265358979323846 * ((double)i + 0.5) / N;
-    s += cos((double)m * t - x * sin(t));
+    s += le_cos((double)m * t - x * le_sin(t));
   }
   return s / N;
 }
@@ -1988,7 +1989,7 @@ static float lf_tick(le_meld_filter* f, float x) {
 void le_meld_filter_init(le_meld_filter* f, float rate) {
   memset(f, 0, sizeof(*f));
   f->rate = rate;
-  f->glide = expf(-1.0f / (0.005f * rate));
+  f->glide = le_expf(-1.0f / (0.005f * rate));
   f->hz = 20000.0f;
   le_meld_filter_set_type(f, LE_MELD_FILTER_SVF12);
 }

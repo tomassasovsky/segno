@@ -1,6 +1,6 @@
 # Ableton Live device presets on the pedal — brainstorm
 
-<!-- cspell:words adv adg Lfo Vec Wavetable wavetables ADSR BLEP BLAMP wavefolder crossfading prewarp Modwheel detuned unnormalised Clob Sallen linearised transconductance kModBy kCarriers Celesta transconductances Bandpass Bitgrunge Csound Drivetime Extratone Filther Lofi Lowpass Megatripolis Minnaert Sawstyle Starchestra polyBLEP Metalic Formant formants Barney Asym quintic Wurli MKII Schroeder Fretless Balafon Glockenspiel Perc halvings Inharmonicity travelled Inharmonics atan Freq bilinearly penv mvol retrigger retriggers unsynced Quantizer autocorrelation tfz unmeasured retriggered isolations filt voicecut Unisono pul Geigerzaehler Bellatine Keystrike Numan uncentred dfit Grimer Tesseract Tesseract's auxenv fdrive fltkey keyscale lfofree minatt noteoff penvd rndpan Bassic Bitgrunge's Catchem Filther's Kaneda Werkstuecktraeger Whley Whley's filt nloop avel fleg unmodulated retunes Basscycle rvol mnoise lr spr ccg Clav restruck restrikes restrike prewarping Floot Halfstep Gametal Plucks Neurotimbre sqperc unstepped unnormalized fenv scalings fmdrive oscvol unsmoothed relc colfm rand elwork sidebands rescaling lphp circ nornd Detuned Cardano baselined prewarped wavenumbers preroll Lagrange fitp multimode nulled nulls tanf ulp routings trunc sincos sinf cosf modf ldexpf logf nepers sqrt retune fmaf multiply-adds decimates FIR powf Horner Cytomic diodeshaper buffershaper mt19937 Simper polyBLAMP Gaussians allpasses Portamento vDSP unipolar bipolar urandom automatable macOS meldfit arm64 Calcs Calc Csound's HIIR unfused Padé DSP's -->
+<!-- cspell:words adv adg Lfo Vec Wavetable wavetables ADSR BLEP BLAMP wavefolder crossfading prewarp Modwheel detuned unnormalised Clob Sallen linearised transconductance kModBy kCarriers Celesta transconductances Bandpass Bitgrunge Csound Drivetime Extratone Filther Lofi Lowpass Megatripolis Minnaert Sawstyle Starchestra polyBLEP Metalic Formant formants Barney Asym quintic Wurli MKII Schroeder Fretless Balafon Glockenspiel Perc halvings Inharmonicity travelled Inharmonics atan Freq bilinearly penv mvol retrigger retriggers unsynced Quantizer autocorrelation tfz unmeasured retriggered isolations filt voicecut Unisono pul Geigerzaehler Bellatine Keystrike Numan uncentred dfit Grimer Tesseract Tesseract's auxenv fdrive fltkey keyscale lfofree minatt noteoff penvd rndpan Bassic Bitgrunge's Catchem Filther's Kaneda Werkstuecktraeger Whley Whley's filt nloop avel fleg unmodulated retunes Basscycle rvol mnoise lr spr ccg Clav restruck restrikes restrike prewarping Floot Halfstep Gametal Plucks Neurotimbre sqperc unstepped unnormalized fenv scalings fmdrive oscvol unsmoothed relc colfm rand elwork sidebands rescaling lphp circ nornd Detuned Cardano baselined prewarped wavenumbers preroll Lagrange fitp multimode nulled nulls tanf ulp routings trunc sincos sinf cosf modf ldexpf logf nepers sqrt retune fmaf multiply-adds decimates FIR powf Horner Cytomic diodeshaper buffershaper mt19937 Simper polyBLAMP Gaussians allpasses Portamento vDSP unipolar bipolar urandom automatable macOS meldfit arm64 Calcs Calc Csound's HIIR unfused Padé DSP's glibc libm expf expm sinhf tanhf atanf sincosf cbrt acos sinh cosh tanh subnormals clang Ubuntu -->
 
 **Date:** 2026-11-24
 **Issue:** SEG-109 (related: SEG-57, Segno's own instrument voices)
@@ -73,6 +73,49 @@ are committed or shipped; Segno reads presets from the user's own copy.
 
 Each device's behavior is written as a description (this doc), and the code
 cites the description.
+
+### The math functions (2026-12-02)
+
+Live runs on macOS, so every exponential, logarithm, power, sine and
+arctangent its devices compute comes from macOS's libm, and a device that
+runs the same arithmetic must take the same values. The pedal's glibc
+returns another last bit on some inputs of every function the devices call,
+and 914 of the 4910 verification renders came out different on the pedal.
+The compilers widened it: Apple clang turns `pow(10, x)` into exp10, fuses
+a sine and a cosine of one argument into one sincos call (whose results can
+differ from the two separate calls), reduces `powf(x, 1)`, `powf(x, 2)` and
+`powf(x, 0.5)` to x, x x and sqrt x, and folds a call with constant
+arguments at compile time; Ubuntu clang, which builds the pedal's engine,
+keeps some of those calls.
+
+So the devices call Segno's own functions, `core/le_math.c` (an `le_`
+prefix): in float `expf`, `exp2f`, `exp10f`, `expm1f`, `logf`, `log2f`,
+`log10f`, `sinf`, `cosf`, `sincosf`, `tanf`, `tanhf`, `sinhf`, `atanf`,
+`atan2f` and `powf`; in double `exp`, `exp10`, `log`, `log2`, `log10`,
+`cbrt`, `sin`, `cos`, `sincos`, `tan`, `atan`, `acos`, `sinh`, `cosh`,
+`tanh` and `pow`. Each computes what macOS's libm computes: the same
+table-driven reduction, polynomial and rounding steps, every fused multiply-add
+written out and the file built without contraction. They were checked
+against it on all 2^32 inputs of each one-argument float function (both
+halves of `sincosf` included), on `powf` with each exponent the devices
+use over all 2^32 bases and on 1.66e9 random pairs, and on 1.0e9 to 1.5e9
+arguments of each other function, weighted to the devices' call sites,
+with every range, subnormals and the edge cases: identical everywhere, a
+NaN result's bits included. Their tables are built from their rules
+(2^(j/128), reciprocals of 1 + i/128 and their logarithms, the bits of
+1/pi); the few reciprocal tables with no rule behind them are kept as data.
+Where Apple clang changed a call, the device writes what it made of it:
+`le_exp10`, `le_sincos`, the square, the square root.
+
+The result: every verification render of the seven devices is the same on
+the pedal as on the Mac, bit for bit, and the Mac's renders did not move.
+On the pedal the functions cost 5 to 27 ns a call: most as fast as
+glibc's or faster, `expm1f` 1.5 times its time and `powf`, `pow` and `exp`
+1.2 to 1.4 times. The devices' renders take the same CPU time as before:
+878 s for all 4910 cases, before and after. On x86 a
+NaN argument can come back with another sign or payload, because its fused
+multiply-add propagates NaNs by other rules; no device result depends on
+it.
 
 ## Drift: behavior
 

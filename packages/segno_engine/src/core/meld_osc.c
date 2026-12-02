@@ -6,6 +6,8 @@
 #include <math.h>
 #include <string.h>
 
+#include "le_math.h"
+
 #define MO_PI 3.14159265358979323846
 #define MO_TWO_PI 6.28318530717958647692
 
@@ -60,7 +62,7 @@ static float mo_blamp(double ph, double edge, float dt) {
 
 /* The band-limited waves: sine, triangle (0 at phase 0, 1 at a quarter),
  * saw (0 at phase 0, its step at a half) and pulse (+1 before `duty`). */
-static float mo_sine(double ph) { return sinf((float)(MO_TWO_PI * ph)); }
+static float mo_sine(double ph) { return le_sinf((float)(MO_TWO_PI * ph)); }
 
 /* A parabolic sine: 16 |t| (0.5 - |t|) with t = 0.5 - phase (odd partials
  * at 1/n^3). */
@@ -89,7 +91,7 @@ static float mo_pulse(double ph, float duty, float dt) {
 }
 
 static float mo_tan(float f, float rate) {
-  return tanf(fminf((float)MO_PI * fmaxf(f, 1.0f) / rate, 1.56685f));
+  return le_tanf(fminf((float)MO_PI * fmaxf(f, 1.0f) / rate, 1.56685f));
 }
 
 /* ---- shared tables ---- */
@@ -115,7 +117,7 @@ void le_meld_osc_tables(void) {
   if (g_tables_built) return;
   for (int i = 0; i <= MO_FOLD_DC_N; ++i) {
     const double k = 1.0 + 4.0 * (double)i / MO_FOLD_DC_N;
-    g_fold_dc[i] = (float)(sin(1.01 * MO_PI / 2.0) * mo_j0(MO_PI * k / 2.0));
+    g_fold_dc[i] = (float)(le_sin(1.01 * MO_PI / 2.0) * mo_j0(MO_PI * k / 2.0));
   }
   g_tables_built = 1;
 }

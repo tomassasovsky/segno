@@ -49,6 +49,14 @@
 #include <math.h>
 #include <stdint.h>
 
+/* The sine and the cosine of a twiddle angle a, into s and c. The effects
+ * take the C library's. Operator builds its partial tables from these
+ * twiddles and must have the Mac's values on every platform, so it defines
+ * this as le_sincos (le_math.h) before it includes the header. */
+#ifndef LE_FFT_SINCOS
+#define LE_FFT_SINCOS(a, s, c) ((s) = sin(a), (c) = cos(a))
+#endif
+
 #if defined(__aarch64__) && defined(__clang__)
 #include <arm_neon.h>
 #define LE_FFT_NEON 1
@@ -103,15 +111,19 @@ static int le_rfft_plan_init(le_rfft_plan* p, int n) {
   for (int h = 1; h < m; h <<= 1) {
     for (int k = 0; k < h; ++k) {
       const double a = -pi * (double)k / (double)h;
-      p->st_re[h - 1 + k] = (float)cos(a);
-      p->st_im[h - 1 + k] = (float)sin(a);
+      double s, c;
+      LE_FFT_SINCOS(a, s, c);
+      p->st_re[h - 1 + k] = (float)c;
+      p->st_im[h - 1 + k] = (float)s;
       p->st_imn[h - 1 + k] = -p->st_im[h - 1 + k];
     }
   }
   for (int k = 0; k <= m; ++k) {
     const double a = -2.0 * pi * (double)k / (double)n;
-    p->sp_re[k] = (float)cos(a);
-    p->sp_im[k] = (float)sin(a);
+    double s, c;
+    LE_FFT_SINCOS(a, s, c);
+    p->sp_re[k] = (float)c;
+    p->sp_im[k] = (float)s;
   }
   /* The bit-reversal counter le_fft_half's swap walked before the table. */
   p->rev[0] = 0;

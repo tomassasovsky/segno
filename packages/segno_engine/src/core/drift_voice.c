@@ -12,6 +12,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "le_math.h"
 #include "synth_voice.h" /* LE_SYNTH_BEND, LE_SYNTH_MOD, LE_SYNTH_PRESSURE */
 
 #if defined(__clang__)
@@ -274,7 +275,8 @@ static float vf(const le_drift* d, int32_t p) { return d->values[p]; }
  * through the parameter's converter (linear, power, bipolar, two-segment or
  * exponential; the device receives that position as is), and the device
  * maps the position back, in float. Both halves run here in that order.
- * The libm calls (log2f, powf) are the platform's, as in Live. */
+ * The math calls (le_log2f, le_powf, le_math.h) return what macOS's libm
+ * returns, as in Live. */
 
 /* A position clamped to 0..1, as the converters clamp it (a NaN cannot
  * arrive: le_drift_clamp keeps every value in range). */
@@ -291,8 +293,8 @@ static float map_linear(float x, float lo, float hi) {
 
 /* lo + b v^k. */
 static float map_power(float x, float lo, float b, float k) {
-  const float v = position(powf((x - lo) / b, 1.0f / k));
-  return fmaf(powf(v, k), b, lo);
+  const float v = position(le_powf((x - lo) / b, 1.0f / k));
+  return fmaf(le_powf(v, k), b, lo);
 }
 
 /* A range lo..lo+range with a power curve on each side of its center. */
@@ -301,15 +303,15 @@ static float map_bipolar(float x, float lo, float range, float k) {
   const float c = lo + h;
   const float s = 2.0f / range;
   const float ik = 1.0f / k;
-  float v = c > x ? fmaf(powf((c - x) * s, ik), -0.5f, 0.5f) : powf((x - c) * s, ik) * 0.5f + 0.5f;
+  float v = c > x ? fmaf(le_powf((c - x) * s, ik), -0.5f, 0.5f) : le_powf((x - c) * s, ik) * 0.5f + 0.5f;
   v = position(v);
   if (v >= 0.5f) {
     float y = v + -0.5f;
     y = y + y;
-    return fmaf(powf(y, k), h, c);
+    return fmaf(le_powf(y, k), h, c);
   }
   const float y = fmaf(v, -2.0f, 1.0f);
-  return c - powf(y, k) * h;
+  return c - le_powf(y, k) * h;
 }
 
 /* Two power segments lo..mid and mid..hi, joined at position vk (the
@@ -317,34 +319,55 @@ static float map_bipolar(float x, float lo, float range, float k) {
 static float map_knee(float x, float lo, float mid, float hi, float vk, float kl, float kh) {
   float v;
   if (mid > x) {
-    const float t = powf((x - lo) / (mid - lo), 1.0f / kl);
+    const float t = le_powf((x - lo) / (mid - lo), 1.0f / kl);
     v = fmaf(1.0f - t, 0.0f, vk * t);
   } else {
-    const float t = powf((x - mid) / (hi - mid), 1.0f / kh);
+    const float t = le_powf((x - mid) / (hi - mid), 1.0f / kh);
     v = fmaf(1.0f - t, vk, t);
   }
   v = position(v);
   if (vk > v) {
     float t = v / vk;
     t = fmaf(1.0f - t, 0.0f, t);
-    return fmaf(powf(t, kl), mid - lo, lo);
+    return fmaf(le_powf(t, kl), mid - lo, lo);
   }
   float t = (v - vk) / (1.0f - vk);
   t = fmaf(1.0f - t, 0.0f, t);
-  return fmaf(powf(t, kh), hi - mid, mid);
+  return fmaf(le_powf(t, kh), hi - mid, mid);
 }
 
 /* An exponential range (the filter frequencies). */
 static float map_exp(float x, float lo, float hi) {
-  const float a = log2f(lo);
-  const float b = log2f(hi) - a;
-  const float v = position((log2f(x) - a) / b);
+  const float a = le_log2f(lo);
+  const float b = le_log2f(hi) - a;
+  const float v = position((le_log2f(x) - a) / b);
   return exp2_biased(fmaf(v, b, a) + 127.0f);
 }
 
-/* The mixer gains: 0 to +6 dB, -42 dB at a tenth of the travel. */
+/* The mixer gains: 0 to +6 dB, -42 dB at a tenth of the travel: map_knee
+ * with a linear lower segment and a square-law upper one (kl 1, kh 2), its
+ * powers written as a compiler reduces powf with those constant exponents
+ * (t^1 = t, t^(1/2) = sqrt t, t^2 = t t), the values the gains were matched
+ * with. */
 static float map_gain(float x) {
-  return map_knee(x, 0.0f, f32(0x3c02246e), f32(0x3fff64f1), f32(0x3dcccccd), 1.0f, 2.0f);
+  const float lo = 0.0f, mid = f32(0x3c02246e), hi = f32(0x3fff64f1), vk = f32(0x3dcccccd);
+  float v;
+  if (mid > x) {
+    const float t = (x - lo) / (mid - lo);
+    v = fmaf(1.0f - t, 0.0f, vk * t);
+  } else {
+    const float t = sqrtf((x - mid) / (hi - mid));
+    v = fmaf(1.0f - t, vk, t);
+  }
+  v = position(v);
+  if (vk > v) {
+    float t = v / vk;
+    t = fmaf(1.0f - t, 0.0f, t);
+    return fmaf(t, mid - lo, lo);
+  }
+  float t = (v - vk) / (1.0f - vk);
+  t = fmaf(1.0f - t, 0.0f, t);
+  return fmaf(t * t, hi - mid, mid);
 }
 
 /* The LFO's and the cycling envelope's rates: 0.17 to 1700 Hz, 20 Hz at
@@ -398,9 +421,9 @@ static void build_loudness(void) {
                                 -1.5, 6.0,  12.6, 13.9, 12.3};
   const double ln = 40.0;
   for (int i = 0; i < 29; ++i) {
-    const double a = 4.47e-3 * (pow(10.0, 0.025 * ln) - 1.15) +
-                     pow(0.4 * pow(10.0, (tf[i] + lu[i]) / 10.0 - 9.0), af[i]);
-    const double lp = 10.0 / af[i] * log10(a) - lu[i] + 94.0;
+    const double a = 4.47e-3 * (le_exp10(0.025 * ln) - 1.15) +
+                     le_pow(0.4 * le_exp10((tf[i] + lu[i]) / 10.0 - 9.0), af[i]);
+    const double lp = 10.0 / af[i] * le_log10(a) - lu[i] + 94.0;
     g_loudness[i] = (float)(round(lp * 100.0) / 100.0);
   }
 }
@@ -1796,7 +1819,7 @@ static void apply_values(le_drift* d) {
     c->mtx_amt[j] = map_bipolar(vf(d, LE_DRIFT_MATRIX_AMOUNT1 + 3 * j), -1.0f, 2.0f, AMOUNT_CURVE);
   }
   c->vol_vel = map_linear(vf(d, LE_DRIFT_VOL_VEL), 0.0f, 1.0f);
-  c->volume = map_power(vf(d, LE_DRIFT_VOLUME), 0.0f, 1.0f, 1.0f);
+  c->volume = map_linear(vf(d, LE_DRIFT_VOLUME), 0.0f, 1.0f); /* map_power with k 1 */
   c->transpose_ratio = exp2a((float)vi(d, LE_DRIFT_TRANSPOSE) / 12.0f);
   c->bend_range = (float)vi(d, LE_DRIFT_PITCH_BEND_RANGE) / 12.0f;
   c->reset_phase = vi(d, LE_DRIFT_RESET_OSC_PHASE);
