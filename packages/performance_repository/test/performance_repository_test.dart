@@ -3220,7 +3220,7 @@ void main() {
           rootCalls++;
           return rootCalls == 1
               ? rootGate.future
-              : Future.value('${tempDir.path}/exports');
+              : Future.syncValue('${tempDir.path}/exports');
         },
         now: () => clock,
       );

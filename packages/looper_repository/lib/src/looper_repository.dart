@@ -2448,7 +2448,7 @@ class LooperRepository {
   Future<EngineResult> _requestReceipt(RequestAdmission Function() admit) {
     _drainReceipts();
     final admission = admit();
-    if (!admission.result.isOk) return Future.value(admission.result);
+    if (!admission.result.isOk) return Future.syncValue(admission.result);
     final observation = ReceiptObservation();
     _pendingReceipts[admission.request] = observation;
     _watchReceipt(
@@ -2499,7 +2499,7 @@ class LooperRepository {
     required int channel,
     required LengthEdit edit,
   }) {
-    if (_transportReserved) return Future.value(EngineResult.notReady);
+    if (_transportReserved) return Future.syncValue(EngineResult.notReady);
     return _requestReceipt(
       () => _engine.editLength(channel: channel, edit: edit),
     );
@@ -3791,7 +3791,9 @@ class LooperRepository {
     // offset measured on the warm-up buffer belongs to no profile the player
     // runs (#1533).
     if (_warmUpTarget != null) {
-      return Future.value(const LatencyResult.refused(EngineResult.notReady));
+      return Future.syncValue(
+        const LatencyResult.refused(EngineResult.notReady),
+      );
     }
     _abandonLatencyWait();
     final request = ++_latencyRequest;
@@ -3802,7 +3804,7 @@ class LooperRepository {
       amplitude: amplitude,
       request: request,
     );
-    if (!result.isOk) return Future.value(LatencyResult.refused(result));
+    if (!result.isOk) return Future.syncValue(LatencyResult.refused(result));
     final wait = _LatencyWait(
       request,
       Timer(latencyTimeout, () {
