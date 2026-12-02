@@ -272,6 +272,14 @@ static const mx_known k_known[] = {
     {"ampcab", MX_ALIAS, 44100, -20.9},
     {"ampcab", MX_ALIAS, 48000, -21.4},
     {"ampcab", MX_ALIAS, 96000, -30.7},
+    /* The Room reverb at 44.1 and 96 kHz (SEG-122, Studio Rack / El Piano
+     * Wet the worst): envelope 4.1 dB. The kernel sets each line to a
+     * whole number of samples at the rate ((int)(rate / 48000 x length)),
+     * so its 24 all-passes and the ER taps round differently at each rate
+     * and the dense tail's 5 ms level beats on other frames. Its decay and level are 48 kHz's (response within
+     * 0.1 dB; test_room_verb_at_44k_and_96k). */
+    {"roomverb", MX_ENVELOPE, 44100, 5.2},
+    {"roomverb", MX_ENVELOPE, 96000, 5.1},
     {NULL, 0, 0, 0.0},
 };
 
