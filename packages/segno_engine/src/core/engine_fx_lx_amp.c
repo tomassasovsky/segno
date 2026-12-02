@@ -159,6 +159,9 @@ void le_lx_amp_set(le_lx_amp* a, int k, float v) {
       a->tap1 = f7 <= 150.0f ? 1 : (int32_t)(f12 + 0.5f);
       f12 = (1.0f - a->p[19]) * f12;
       a->tap2 = f12 <= 1.5f ? 1 : (int32_t)(f12 + 0.5f);
+      /* past 192 kHz the line is shorter than the taps would reach */
+      if (a->tap1 > a->comb_last) a->tap1 = a->comb_last;
+      if (a->tap2 > a->comb_last) a->tap2 = a->comb_last;
       break;
     }
     case 20:
