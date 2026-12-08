@@ -1175,9 +1175,9 @@ static int origin_held(const le_electric* d, uint32_t origin) {
 int32_t le_electric_note_on(le_electric* d, uint32_t origin, int32_t note, int32_t velocity, int chord) {
   if (d == NULL || note < 0 || note > 127 || velocity < 1 || velocity > 127) return -1;
   if (!chord) le_electric_note_off(d, origin);
-  const int32_t n = d->queue_n;
   queue(d, 1, origin, note, velocity);
-  if (d->queue_n > n) d->queue[n].start = d->start_clock != NULL ? ++*d->start_clock : ++d->serial;
+  /* queue() always appends, after it hands a full queue on */
+  d->queue[d->queue_n - 1].start = d->start_clock != NULL ? ++*d->start_clock : ++d->serial;
   return 0;
 }
 

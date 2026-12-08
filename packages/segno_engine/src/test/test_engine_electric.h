@@ -392,6 +392,31 @@ static void test_electric_high_rate(void) {
   for (int32_t i = 0; i < 3840; ++i) CHECK(isfinite(l[i]));
 }
 
+/* A note on that arrives at a full queue is numbered after every note
+ * before it, so the engine's budget never takes it for the oldest. */
+static void test_electric_overflow_start(void) {
+  printf("test_electric_overflow_start\n");
+  static float l[960], r[960];
+  electric_reference(&g_electric);
+  for (int32_t n = 0; n < LE_ELECTRIC_QUEUE; ++n) {
+    CHECK(le_electric_note_on(&g_electric, (uint32_t)n + 1, 30 + n, 100, 1) == 0);
+  }
+  CHECK(g_electric.queue_n == LE_ELECTRIC_QUEUE);
+  CHECK(le_electric_note_on(&g_electric, 999, 100, 100, 1) == 0);
+  CHECK(g_electric.queue_n == 1);
+  uint64_t newest = 0;
+  for (int32_t i = 0; i < LE_ELECTRIC_VOICE_SLOTS; ++i) {
+    if (g_electric.slot[i].held && g_electric.slot[i].start > newest) newest = g_electric.slot[i].start;
+  }
+  CHECK(newest > 0 && g_electric.queue[0].start > newest);
+  le_electric_render(&g_electric, l, r, 96);
+  int32_t at = -1;
+  for (int32_t i = 0; i < LE_ELECTRIC_VOICE_SLOTS; ++i) {
+    if (g_electric.slot[i].held && g_electric.slot[i].note == 100) at = i;
+  }
+  CHECK(at >= 0 && le_electric_oldest(&g_electric) < g_electric.slot[at].start);
+}
+
 /* A seed the stream would take as 0 (a multiple of 2^31 - 1) starts it as
  * seed 0 does, so the damper's noise never stops. */
 static void test_electric_seed_zero_state(void) {
@@ -601,6 +626,7 @@ static void run_electric_tests(void) {
   test_electric_note_during_fade();
   test_electric_reset_clears_delays();
   test_electric_high_rate();
+  test_electric_overflow_start();
   test_electric_seed_zero_state();
   test_electric_block_size();
   test_electric_live_samples();
