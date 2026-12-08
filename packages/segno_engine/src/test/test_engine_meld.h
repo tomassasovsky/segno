@@ -411,6 +411,28 @@ static void test_meld_note_after_cut(void) {
   CHECK(held == 2);
 }
 
+/* Noise Loop's buffers hold a tenth of a second at every engine rate, so
+ * a 24.5 Hz note's loop is a full cycle of half its pitch at 88.2 and 96
+ * kHz as at 48 kHz. */
+static void test_meld_noise_loop_high_rates(void) {
+  printf("test_meld_noise_loop_high_rates\n");
+  enum { N = 512 };
+  static float l[N], r[N];
+  static const int32_t rates[] = {44100, 48000, 88200, 96000};
+  for (size_t i = 0; i < sizeof(rates) / sizeof(rates[0]); ++i) {
+    CHECK(le_meld_init(&g_meld, rates[i]) == 0);
+    le_meld_set_voice_limit(&g_meld, LE_MELD_VOICE_SLOTS * LE_MELD_COPIES);
+    CHECK(g_meld.nl_fill.n == rates[i] / 10);
+    meld_eng(&g_meld, 0, LE_MELD_E_OSC_TYPE, (float)LE_MELD_OSC_NOISE_LOOP);
+    CHECK(le_meld_note_on(&g_meld, 1, 19, 127, 0) == 0);
+    le_meld_render(&g_meld, l, r, N);
+    const le_meld_nloop* nl = &g_meld.voices[0].c[0].e[0].osc.nloop;
+    CHECK(nl->n == rates[i] / 10);
+    CHECK(nl->hz > 24.0f && nl->hz < 25.0f);
+    CHECK(nl->L == nl->rate / (nl->hz * 0.5f));
+  }
+}
+
 /* Rendering in any block size gives the same samples; Engine B waits out
  * its delay. */
 static void test_meld_block_size_and_delay(void) {
@@ -948,6 +970,7 @@ static void run_meld_tests(void) {
   test_meld_voices();
   test_meld_seventeen_keys();
   test_meld_note_after_cut();
+  test_meld_noise_loop_high_rates();
   test_meld_tempo_change();
   test_meld_noise_loop_per_rate();
   test_meld_republish_keeps_lfo_mods();
