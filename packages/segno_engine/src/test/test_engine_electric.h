@@ -208,6 +208,33 @@ static void test_electric_voices(void) {
   CHECK(le_electric_active(&g_electric) == 0 && le_electric_fading(&g_electric) == 0);
 }
 
+/* Renders up to `seconds` and reports whether every voice has ended. */
+static int electric_rings_out(le_electric* d, int32_t seconds) {
+  static float l[4800], r[4800];
+  for (int32_t k = 0; k < seconds * 10 && d->active_n > 0; ++k) le_electric_render(d, l, r, 4800);
+  return d->active_n == 0;
+}
+
+/* Voices dropping below the keys held: the voices past the new count still
+ * end when their keys are let go. */
+static void test_electric_voices_shrink(void) {
+  printf("test_electric_voices_shrink\n");
+  static float l[960], r[960];
+  electric_reference(&g_electric);
+  for (int32_t n = 0; n < 10; ++n) CHECK(le_electric_note_on(&g_electric, (uint32_t)n + 1, 60 + n, 100, 0) == 0);
+  le_electric_render(&g_electric, l, r, 960);
+  CHECK(g_electric.busy == 10);
+  electric_set(&g_electric, LE_ELECTRIC_VOICES, 0.0f); /* two voices */
+  for (int32_t n = 0; n < 10; ++n) le_electric_note_off(&g_electric, (uint32_t)n + 1);
+  le_electric_render(&g_electric, l, r, 48);
+  for (int32_t i = 0; i < LE_ELECTRIC_VOICE_SLOTS; ++i) {
+    CHECK(!g_electric.slot[i].held && !g_electric.slot[i].sustained);
+    CHECK(g_electric.voices[i].gate < 0.5f);
+  }
+  CHECK(g_electric.busy == 0);
+  CHECK(electric_rings_out(&g_electric, 5));
+}
+
 /* Rendering in any block size gives the same samples. */
 static void test_electric_block_size(void) {
   printf("test_electric_block_size\n");
@@ -393,6 +420,7 @@ static void run_electric_tests(void) {
   test_electric_centred_noise_pitch();
   test_electric_before_the_strike();
   test_electric_voices();
+  test_electric_voices_shrink();
   test_electric_block_size();
   test_electric_live_samples();
   test_engine_electric_slot_matches_offline();

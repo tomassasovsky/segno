@@ -490,10 +490,10 @@ static void alloc_on(le_electric* d, uint32_t origin, int32_t note, int32_t vel,
 }
 
 /* A note off: `retrig` (the cleaner's off before a repeated key) keeps the
- * slots holding the note sounding; else they are let go. */
+ * slots holding the note sounding; else they are let go. Every slot, as
+ * the voice count may have dropped below a slot still holding a note. */
 static void alloc_off(le_electric* d, int32_t note, int retrig) {
-  const int32_t n = voice_count(d);
-  for (int32_t i = 0; i < n; ++i) {
+  for (int32_t i = 0; i < LE_ELECTRIC_VOICE_SLOTS; ++i) {
     le_electric_slot* s = &d->slot[i];
     if (s->note != note) continue;
     if (retrig) {
