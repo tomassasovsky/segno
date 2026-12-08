@@ -45,7 +45,7 @@ static void mod_params(float* p, float rate, float depth, float mix,
 }
 
 /* The reference renders' stimulus at [sr]: a 440 Hz sine at 0.2 and noise
- * at 0.05 (gen_ref.c builds the same at 48 kHz). */
+ * at 0.05 (the renders used the same at 48 kHz). */
 static void mod_ref_input(float* x, int n, int sr) {
   uint32_t s = 7u;
   for (int i = 0; i < n; ++i) {

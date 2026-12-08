@@ -17,7 +17,7 @@ static int32_t lcs_need(le_engine* e) {
   int32_t types[LE_FX_MAX];
   const int32_t n = load_i32(&ln->a_fx_count);
   for (int32_t s = 0; s < n; ++s) types[s] = load_i32(&ln->a_fx_type[s]);
-  return le_fx_chain_quiet_frames(&ln->fx, n, types, 48000,
+  return le_fx_chain_quiet_frames(&ln->fx, n, types, NULL, 48000,
                                   e->fx_delay_frames);
 }
 
@@ -29,7 +29,7 @@ static void test_lane_chain_quiet_frames(void) {
   const int32_t minimum = 48000 * LE_FX_DRAIN_QUIET_MS / 1000;
   le_lane* ln = lcs_lane(e);
   const int32_t none[1] = {LE_FX_NONE};
-  CHECK(le_fx_chain_quiet_frames(&ln->fx, 0, none, 48000, 48000) == minimum);
+  CHECK(le_fx_chain_quiet_frames(&ln->fx, 0, none, NULL, 48000, 48000) == minimum);
   CHECK(le_engine_set_lane_fx(e, 0, 0, 0, LE_FX_EQ) == LE_OK);
   CHECK(le_engine_set_lane_fx(e, 0, 0, 1, LE_FX_REVERB) == LE_OK);
   CHECK(le_engine_set_lane_fx(e, 0, 0, 2, LE_FX_DELAY) == LE_OK);
@@ -37,7 +37,7 @@ static void test_lane_chain_quiet_frames(void) {
   drain(e);
   CHECK(lcs_need(e) == minimum + 2 * e->fx_delay_frames);
   const int32_t plugin[2] = {LE_FX_EQ, LE_FX_PLUGIN};
-  CHECK(le_fx_chain_quiet_frames(&ln->fx, 2, plugin, 48000, 48000) == -1);
+  CHECK(le_fx_chain_quiet_frames(&ln->fx, 2, plugin, NULL, 48000, 48000) == -1);
   le_engine_destroy(e);
 }
 
