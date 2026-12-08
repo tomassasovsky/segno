@@ -10,6 +10,7 @@
 #include "drift_voice.h"
 
 #include <math.h>
+#include <pthread.h>
 #include <string.h>
 
 #include "synth_voice.h" /* LE_SYNTH_BEND, LE_SYNTH_MOD, LE_SYNTH_PRESSURE */
@@ -374,7 +375,6 @@ static const uint32_t kKeyHz[60] = {
 /* The ISO 226:2003 40-phon equal-loudness contour at the standard's 29
  * frequencies (20 Hz .. 12.5 kHz), rounded to hundredths. */
 static float g_loudness[29];
-static int g_tables_ready;
 
 static float equal_tempered(int32_t note) {
   return exp2a(((float)note + -69.0f) / 12.0f) * 440.0f;
@@ -405,11 +405,11 @@ static void build_loudness(void) {
   }
 }
 
-static void build_tables(void) {
-  if (g_tables_ready) return;
-  build_loudness();
-  g_tables_ready = 1;
-}
+/* Built once per process: engines initialize their devices on any thread,
+ * and pthread_once orders the table's stores before every reader. */
+static pthread_once_t g_tables_once = PTHREAD_ONCE_INIT;
+
+static void build_tables(void) { (void)pthread_once(&g_tables_once, build_loudness); }
 
 /* ---- the mt19937 Drift Depth's per-voice offsets come from ---- */
 

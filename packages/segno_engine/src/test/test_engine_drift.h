@@ -1394,7 +1394,36 @@ static void test_drift_switch_waits_for_fade(void) {
   CHECK(g_drift.mode == 1 && g_drift.mono_n == 1 && g_drift.mono_current == 67);
 }
 
+static void* drift_init_on_thread(void* arg) {
+  CHECK(le_drift_init((le_drift*)arg, DRIFT_SR) == 0);
+  return NULL;
+}
+
+/* Devices initialized on two threads at once share the note-gain table,
+ * built once: each plays a note exactly as a device initialized here. */
+static void test_drift_tables_built_once(void) {
+  printf("test_drift_tables_built_once\n");
+  enum { N = 480 };
+  static le_drift dev[2];
+  static float out[3][N], r[N];
+  pthread_t t[2];
+  for (int32_t k = 0; k < 2; ++k) CHECK(pthread_create(&t[k], NULL, drift_init_on_thread, &dev[k]) == 0);
+  for (int32_t k = 0; k < 2; ++k) CHECK(pthread_join(t[k], NULL) == 0);
+  drift_init(&g_drift, DRIFT_SR);
+  for (int32_t k = 0; k < 3; ++k) {
+    le_drift* d = k < 2 ? &dev[k] : &g_drift;
+    CHECK(le_drift_note_on(d, 1, 30, 100, 0) == 0);
+    le_drift_render(d, out[k], r, N);
+    const float g = drift_lane(d, 0)->note_gain;
+    CHECK(g > 0.0f && g < 1.0f);
+  }
+  CHECK(drift_peak(out[2], N) > 0.0f);
+  CHECK(memcmp(out[0], out[2], sizeof out[0]) == 0);
+  CHECK(memcmp(out[1], out[2], sizeof out[1]) == 0);
+}
+
 static void run_drift_tests(void) {
+  test_drift_tables_built_once();
   test_drift_every_type_renders();
   test_drift_filter_self_oscillates();
   test_drift_oscillators_band_limited();
