@@ -129,6 +129,27 @@ static void test_meld_matrix(void) {
   CHECK(le_meld_note_on(&g_meld, 1, 60, 127, 0) == 0);
   le_meld_render(&g_meld, l, r, N);
   CHECK(opr_component(l + N / 2, N / 2, opr_note_hz(60)) > 0.34);
+  /* the mod wheel into Volume at +1: a note started with the wheel down
+   * is silent; the wheel moved up during the note reaches the copy over
+   * 10 ms (30 control ticks), one step a tick */
+  meld_reference(&g_meld);
+  meld_set(&g_meld, LE_MELD_MOD_AMOUNT(0, 24, 16), 1.0f);
+  CHECK(le_meld_note_on(&g_meld, 1, 60, 127, 0) == 0);
+  le_meld_render(&g_meld, l, r, 4800);
+  CHECK(opr_peak(l + 2400, 2400) < 1e-6f);
+  le_meld_expression(&g_meld, LE_SYNTH_MOD, 1.0f);
+  le_meld_render(&g_meld, l, r, 4800);
+  const le_meld_copy* cp = NULL;
+  for (int32_t i = 0; i < LE_MELD_VOICE_SLOTS; ++i) {
+    if (le_meld_voice_state(&g_meld, i) != 0) cp = &g_meld.voices[i].c[0];
+  }
+  CHECK(cp != NULL && cp->mod_wheel.cur == 1.0f);
+  CHECK(opr_peak(l, 160) < 0.1f);
+  CHECK(opr_peak(l + 2400, 2400) > 0.34f);
+  /* pressure takes 20 ms (60 ticks): a quarter of the way after 15 */
+  le_meld_expression(&g_meld, LE_SYNTH_PRESSURE, 1.0f);
+  le_meld_render(&g_meld, l, r, 240);
+  CHECK(cp->pressure.cur > 0.2f && cp->pressure.cur < 0.3f);
 }
 
 /* A linear attack is halfway at half its time; a Trigger-mode envelope

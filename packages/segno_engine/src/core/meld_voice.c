@@ -212,6 +212,9 @@ int32_t le_meld_init(le_meld* d, int32_t sample_rate) {
   d->voice_limit = LE_MELD_VOICE_SLOTS * LE_MELD_COPIES;
   d->current = -1;
   for (int32_t p = 0; p < LE_MELD_PARAMS; ++p) d->values[p] = param_def(p).def;
+  /* the controller smoothers' lengths: 10 and 20 ms in control ticks */
+  d->mod_wheel_len = (int32_t)((float)sample_rate * 0.00999999978f * 0.0625f);
+  d->pressure_len = (int32_t)((float)sample_rate * 0.0199999996f * 0.0625f);
   d->vol_pos = knob_pos(MV_VOLUME_DEFAULT, 0.0f, MV_VOLUME_MAX, MV_VOLUME_POWER);
   d->vol_gain = MV_VOLUME_DEFAULT;
   d->mono_poly = vi(d, LE_MELD_MONO_POLY);
@@ -1879,6 +1882,9 @@ static void copy_start(le_meld* d, le_meld_copy* cp, int32_t key) {
   }
   engine_pitch(d, &cp->e[0], 0, key, cp->glide_from, cp->has_glide);
   cp->a_trigger = cp->a_start = 1;
+  /* the controllers start the note at their latest values */
+  mm_ramp_snap(&cp->mod_wheel);
+  mm_ramp_snap(&cp->pressure);
   cp->bq_n = 0;
   cp->count = 0;
   b_push(cp, B_START, key, cp->glide_from, cp->has_glide, 0);
@@ -2321,13 +2327,33 @@ int32_t le_meld_sustain(le_meld* d, uint32_t origin, int on) {
   return 0;
 }
 
+/* A new mod wheel or pressure value reaches every slot's copies, as many
+ * as the slot's last note started: each smoother moves to it over its
+ * length, or jumps there while its note's first sample is still to come. */
+static void controller_to_copies(le_meld* d, int32_t kind, float value) {
+  for (int32_t i = 0; i < LE_MELD_VOICE_SLOTS; ++i) {
+    le_meld_voice* v = &d->voices[i];
+    for (int32_t c = 0; c < v->copies; ++c) {
+      le_meld_copy* cp = &v->c[c];
+      mm_ramp* r = kind == LE_SYNTH_MOD ? &cp->mod_wheel : &cp->pressure;
+      if (cp->a_trigger) {
+        mm_ramp_jump(r, value);
+      } else {
+        mm_ramp_set(r, value, kind == LE_SYNTH_MOD ? d->mod_wheel_len : d->pressure_len);
+      }
+    }
+  }
+}
+
 void le_meld_expression(le_meld* d, int32_t kind, float value) {
   if (d == NULL || value != value) return;
   const float lo = kind == LE_SYNTH_BEND ? -1.0f : 0.0f;
   value = clampf(value, lo, 1.0f);
-  if (kind == LE_SYNTH_BEND) d->bend = value;
-  else if (kind == LE_SYNTH_MOD) d->mod = value;
-  else if (kind == LE_SYNTH_PRESSURE) d->pressure = value;
+  if (kind == LE_SYNTH_BEND) {
+    d->bend = value;
+  } else if (kind == LE_SYNTH_MOD || kind == LE_SYNTH_PRESSURE) {
+    controller_to_copies(d, kind, value);
+  }
 }
 
 void le_meld_release_matching(le_meld* d, uint32_t mask, uint32_t value) {
@@ -2364,7 +2390,9 @@ void le_meld_cut(le_meld* d) {
   d->glide_n = 0;
   d->chord = d->chord_timer = 0;
   memset(d->number_on, 0, sizeof(d->number_on));
-  d->bend = d->mod = d->pressure = 0.0f;
+  d->bend = 0.0f;
+  controller_to_copies(d, LE_SYNTH_MOD, 0.0f);
+  controller_to_copies(d, LE_SYNTH_PRESSURE, 0.0f);
 }
 
 int32_t le_meld_fade_oldest(le_meld* d) {
@@ -2490,9 +2518,9 @@ static void note_sources(const le_meld* d, const le_meld_voice* v, const le_meld
   su[S_BEND] = 0.5f * d->bend + 0.5f;
   sb[S_NOTE_BEND] = 0.0f;
   su[S_NOTE_BEND] = 0.5f;
-  sb[S_PRESSURE] = su[S_PRESSURE] = d->pressure;
-  sb[S_SLIDE] = su[S_SLIDE] = 0.0f;
-  sb[S_MOD_WHEEL] = su[S_MOD_WHEEL] = d->mod;
+  sb[S_PRESSURE] = su[S_PRESSURE] = cp->pressure.cur;
+  sb[S_SLIDE] = su[S_SLIDE] = 0.0f; /* Segno sends no per-note slide */
+  sb[S_MOD_WHEEL] = su[S_MOD_WHEEL] = cp->mod_wheel.cur;
   sb[S_RANDOM] = cp->random;
   su[S_RANDOM] = 0.5f * cp->random + 0.5f;
   sb[S_SPREAD] = cp->spread;
@@ -2749,12 +2777,15 @@ static void note_start_pass(le_meld* d, le_meld_voice* v, le_meld_copy* cp) {
   }
 }
 
-/* The copy's control tick: each engine's tick (the Mod envelope, LFO 1,
- * LFO 2, then the oscillator's pitch from the pitch object), the sources
+/* The copy's control tick: the controller smoothers' steps, each engine's
+ * tick (the Mod envelope, LFO 1, LFO 2, then the oscillator's pitch from
+ * the pitch object), the sources
  * read after it, the matrix, the bend. The matrix's results reach the
  * targets at the next sample, or now on the note's first tick (`first`). */
 static void tick_copy(le_meld* d, le_meld_voice* v, le_meld_copy* cp, int first) {
   float sb[MV_SOURCES], su[MV_SOURCES];
+  mm_ramp_tick(&cp->mod_wheel);
+  mm_ramp_tick(&cp->pressure);
   note_sources(d, v, cp, sb, su);
   float in[2];
   for (int32_t e = 0; e < 2; ++e) {

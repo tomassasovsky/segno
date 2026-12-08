@@ -219,6 +219,9 @@ typedef struct le_meld_copy {
   uint32_t rx, ry; /* the Random source's generator */
   /* the glide source the voice's start chose (a restart reuses it) */
   int32_t glide_from, has_glide;
+  /* the mod wheel and pressure sources, 0..1, each moving linearly to a
+   * new value over its smoother's length, one step per control tick */
+  mm_ramp mod_wheel, pressure;
   int32_t a_trigger; /* engine A starts at the copy's next sample */
   int32_t a_start;   /* engine A's mixer start is still to come */
   int32_t tick_left; /* samples to the next control tick */
@@ -267,8 +270,12 @@ typedef struct le_meld {
   /* the Volume's last knob position and the gain it made (meld_voice.c
    * device_volume) */
   float vol_pos, vol_gain;
-  /* instrument-wide expression: bend -1..1, modulation and pressure 0..1 */
-  float bend, mod, pressure;
+  /* instrument-wide pitch bend -1..1 (the mod wheel and pressure reach
+   * each copy's smoothers, le_meld_copy) */
+  float bend;
+  /* the smoothers' lengths in control ticks: 10 ms for the mod wheel,
+   * 20 ms for pressure */
+  int32_t mod_wheel_len, pressure_len;
   uint32_t sustain[LE_MELD_SUSTAIN_MAX];
   int32_t sustain_n;
   uint32_t sustain_refused;
