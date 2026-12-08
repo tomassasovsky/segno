@@ -969,7 +969,12 @@ static inline double fix_to_double(uint64_t v, double scale, int k) {
 }
 
 /* sin of the distance (as the fixed-point P from big_magnitude): its double
- * value, split exactly into its top 16 bits and the rest. */
+ * value, split exactly into its top 16 bits and the rest. The rest is
+ * scaled by the same rule even when it is zero (P's low 48 bits all zero,
+ * about one large argument in 2^48): the zero's bits less k << 52 wrap to
+ * -2^(1025 - k) and that is added in, as macOS's libm does. P itself is at
+ * least 2^62, so the whole value, the top part and the cosine's square are
+ * never zero. */
 static inline double big_sin(uint64_t p, int k) {
   const double r = fix_to_double(p, 0x1p-61, k);
   const double hi = fix_to_double(p & 0xffff000000000000u, 0x1p-61, k);

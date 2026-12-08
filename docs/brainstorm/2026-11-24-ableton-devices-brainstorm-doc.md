@@ -81,12 +81,12 @@ arctangent its devices compute comes from macOS's libm, and a device that
 runs the same arithmetic must take the same values. The pedal's glibc
 returns another last bit on some inputs of every function the devices call,
 and 914 of the 4910 verification renders came out different on the pedal.
-The compilers widened it: Apple clang turns `pow(10, x)` into exp10, fuses
-a sine and a cosine of one argument into one sincos call (whose results can
-differ from the two separate calls), reduces `powf(x, 1)`, `powf(x, 2)` and
-`powf(x, 0.5)` to x, x x and sqrt x, and folds a call with constant
-arguments at compile time; Ubuntu clang, which builds the pedal's engine,
-keeps some of those calls.
+Compiler rewrites added more differences: Apple clang turns `pow(10, x)`
+into exp10, fuses a sine and a cosine of one argument into one sincos call
+(whose results can differ from the two separate calls), reduces
+`powf(x, 1)`, `powf(x, 2)` and `powf(x, 0.5)` to x, x x and sqrt x, and
+folds a call with constant arguments at compile time; Ubuntu clang, which
+builds the pedal's engine, keeps some of those calls.
 
 So the devices call Segno's own functions, `core/le_math.c` (an `le_`
 prefix): in float `expf`, `exp2f`, `exp10f`, `expm1f`, `logf`, `log2f`,
