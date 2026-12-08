@@ -733,6 +733,38 @@ static void test_operator_phase_wraps(void) {
   CHECK(opr_finite(l, N) && opr_finite(r, N));
 }
 
+/* Antialias picks the first table whose harmonic limit times the whole
+ * increment, a 32-bit product that wraps, is below 2048: at an increment
+ * of a million table indices and more the product wraps (defined here;
+ * UndefinedBehaviorSanitizer flags a signed overflow otherwise). */
+static void test_operator_table_pick_wraps(void) {
+  printf("test_operator_table_pick_wraps\n");
+  enum { N = 480 };
+  static float l[N], r[N];
+  opr_reference(&g_opr);
+  opr_set(&g_opr, LE_OPERATOR_ANTIALIAS, 1.0f);
+  opr_set(&g_opr, LE_OPERATOR_TRANSPOSE, 48.0f);
+  opr_set(&g_opr, LE_OPERATOR_PITCH_BEND_RANGE, 24.0f);
+  opr_op(&g_opr, 0, LE_OPERATOR_OP_WAVE, 22.0f); /* a user wave: 2048 harmonics */
+  opr_op(&g_opr, 0, LE_OPERATOR_OP_COARSE, 48.0f);
+  opr_op(&g_opr, 0, LE_OPERATOR_OP_FINE, 1000.0f);
+  le_operator_render(&g_opr, l, r, 64); /* builds the wave */
+  le_operator_expression(&g_opr, LE_SYNTH_BEND, 1.0f);
+  CHECK(le_operator_note_on(&g_opr, 1, 127, 127, 0) == 0);
+  const le_operator_osc* o = &g_opr.voices[0].osc[0];
+  const le_operator_wave* w = &g_opr.user[0];
+  const int32_t step = (int32_t)o->inc;
+  CHECK(o->inc > 1048576.0f && w->limit[0] == 2048);
+  int32_t want = w->levels - 1;
+  for (int32_t k = w->levels - 1; k >= 0; --k) {
+    const int64_t p = ((int64_t)w->limit[k] * step) & 0xffffffff;
+    if ((p >= 0x80000000 ? p - 0x100000000 : p) < 2048) want = k;
+  }
+  CHECK(o->table == w->level[want]);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(opr_finite(l, N));
+}
+
 /* A new voice that glides (Glide on, several voices) sounds at pitch 0
  * until the glide's first step, 32 samples on, which starts from the last
  * note. */
@@ -1141,6 +1173,7 @@ static void run_operator_tests(void) {
   test_operator_pitch_env_switched_mid_note();
   test_operator_tuning_follows_mid_note();
   test_operator_phase_wraps();
+  test_operator_table_pick_wraps();
   test_operator_controllers_rest();
   test_operator_voice_bookkeeping();
   test_operator_steal_waits();

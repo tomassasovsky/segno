@@ -796,12 +796,18 @@ static const le_operator_wave* op_wave(const le_operator* d, int32_t op) {
 }
 
 /* Antialias's table for increment `inc`: the richest whose limit times the
- * whole increment stays below half the table. */
+ * whole increment stays below half the table. The whole increment is
+ * floored to an int32, saturating (NaN: 0), and the product is 32 bits
+ * that wrap: past a million indices a step it can wrap below the half and
+ * pick a richer table. Both are computed so that neither overflows. */
 static const float* pick_table(const le_operator_wave* w, float inc, int aa) {
   if (!aa) return w->level[0];
-  const int32_t step = (int32_t)inc;
+  int32_t step = 0;
+  if (inc >= 2147483648.0f) step = INT32_MAX;
+  else if (inc >= -2147483648.0f) step = (int32_t)floorf(inc);
+  else if (inc == inc) step = INT32_MIN;
   for (int32_t l = 0; l < w->levels; ++l) {
-    if (w->limit[l] * step < N_TABLE / 2) return w->level[l];
+    if ((int32_t)((uint32_t)w->limit[l] * (uint32_t)step) < N_TABLE / 2) return w->level[l];
   }
   return w->level[w->levels - 1];
 }
