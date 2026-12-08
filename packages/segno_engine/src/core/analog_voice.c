@@ -3409,15 +3409,14 @@ int32_t le_analog_fade_oldest(le_analog* d) {
   return n;
 }
 
-/* The voices playing, and a note waiting for the next block counts as
- * one, so the engine renders it. */
+/* The voices playing. With none, any event waiting for the next block (a
+ * key, the pedal, a bend, pressure or the mod wheel) counts as one, so the
+ * engine renders the block that takes it, as Live calls a sleeping device
+ * for a buffer that holds an event: an idle device's queue never fills. */
 int32_t le_analog_active(const le_analog* d) {
   if (d == NULL) return 0;
   if (d->count > 0) return d->count;
-  for (int32_t i = 0; i < d->input_n; ++i) {
-    if (d->input[i].kind == EV_ON) return 1;
-  }
-  return 0;
+  return d->input_n > 0 ? 1 : 0;
 }
 int32_t le_analog_fading(const le_analog* d) {
   (void)d;

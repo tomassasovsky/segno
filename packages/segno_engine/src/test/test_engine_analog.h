@@ -411,6 +411,35 @@ static void test_engine_analog_midi(void) {
   le_engine_destroy(e);
 }
 
+/* An idle slot that hears the mod wheel, pitch bend and pressure takes
+ * them block by block: more of them than its queue holds leave room for
+ * the next note. */
+static void test_engine_analog_idle_expression(void) {
+  printf("test_engine_analog_idle_expression\n");
+  le_engine* e = ins_engine(INS_SR);
+  ins_capture cap;
+  ins_attach(e, &cap, 0);
+  CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_ANALOG, NULL) == LE_OK);
+  le_inst_routes routes;
+  memset(&routes, 0, sizeof(routes));
+  ins_route(&routes, 0, 0, 0);
+  CHECK(le_engine_set_instrument_routes(e, &routes) == LE_OK);
+  drift_run(e, 64, 64, 0, NULL, NULL);
+  for (int32_t round = 0; round < 8; ++round) {
+    for (int32_t k = 0; k < 16; ++k) {
+      ins_send(&cap, 0xB0, 1, (uint8_t)(k * 8));
+      ins_send(&cap, 0xE0, 0, (uint8_t)(k * 8));
+      ins_send(&cap, 0xD0, (uint8_t)(k * 8), 0);
+    }
+    drift_run(e, 64, 64, 0, NULL, NULL);
+  }
+  CHECK(eng_analog(e, 0)->input_n == 0);
+  ins_send(&cap, 0x90, 60, 100);
+  drift_run(e, 128, 64, 0, NULL, NULL);
+  CHECK(le_analog_active(eng_analog(e, 0)) == 1);
+  le_engine_destroy(e);
+}
+
 static void run_analog_tests(void) {
   test_analog_levels();
   test_analog_c4_period();
@@ -428,4 +457,5 @@ static void run_analog_tests(void) {
   test_engine_analog_slot_matches_offline();
   test_engine_analog_params_and_switching();
   test_engine_analog_midi();
+  test_engine_analog_idle_expression();
 }
