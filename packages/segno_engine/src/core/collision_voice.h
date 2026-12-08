@@ -222,6 +222,7 @@ typedef struct le_collision {
   int32_t fifo_left;
   le_collision_event queue[LE_COLLISION_QUEUE];
   int32_t queue_n;
+  uint32_t woke; /* Segno: the voices a full queue's events woke before the block */
   /* the MIDI cleaner and the allocator */
   uint8_t down[128], sounding[128];
   uint32_t down_origin[128];

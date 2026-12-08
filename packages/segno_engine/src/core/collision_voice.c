@@ -1872,9 +1872,10 @@ static void run_block(le_collision* d) {
   int snap[LE_COLLISION_VOICE_SLOTS];
   int32_t before = 0;
   for (int32_t i = 0; i < LE_COLLISION_VOICE_SLOTS; ++i) {
-    snap[i] = d->voices[i].active;
+    snap[i] = d->voices[i].active && !(d->woke >> i & 1u);
     before += snap[i];
   }
+  d->woke = 0;
   const float ph0[2] = {d->voices[0].lfo[0].ph, d->voices[0].lfo[1].ph};
   d->fifo_faded = 0;
   run_events(d);
@@ -2151,8 +2152,16 @@ void le_collision_set_tempo(le_collision* d, float bpm) {
   if (d != NULL && bpm > 0.0f && bpm == bpm) d->bpm = bpm;
 }
 
+/* Segno: a full queue hands its events to the allocator and the voices at
+ * once rather than drop one. They still sound from the next block, which
+ * starts the voices they woke as voices a note wakes at the block. */
 static void queue(le_collision* d, int32_t kind, uint32_t origin, int32_t note, int32_t vel) {
-  if (d->queue_n >= LE_COLLISION_QUEUE) return;
+  if (d->queue_n >= LE_COLLISION_QUEUE) {
+    uint32_t asleep = 0;
+    for (int32_t i = 0; i < LE_COLLISION_VOICE_SLOTS; ++i) asleep |= (uint32_t)!d->voices[i].active << i;
+    run_events(d);
+    for (int32_t i = 0; i < LE_COLLISION_VOICE_SLOTS; ++i) d->woke |= asleep & (uint32_t)d->voices[i].active << i;
+  }
   d->queue[d->queue_n++] = (le_collision_event){kind, origin, note, vel};
 }
 
@@ -2198,21 +2207,35 @@ static int origin_held(const le_collision* d, uint32_t origin) {
 int32_t le_collision_note_on(le_collision* d, uint32_t origin, int32_t note, int32_t velocity, int chord) {
   if (d == NULL || note < 0 || note > 127 || velocity < 1 || velocity > 127) return -1;
   if (!chord) le_collision_note_off(d, origin);
-  const int32_t n = d->queue_n;
   queue(d, 1, origin, note, velocity);
-  if (d->queue_n > n) d->queue[n].start = d->start_clock != NULL ? ++*d->start_clock : ++d->serial;
+  /* queue() always appends, after it hands a full queue on */
+  d->queue[d->queue_n - 1].start = d->start_clock != NULL ? ++*d->start_clock : ++d->serial;
   return 0;
 }
 
+/* One note off for each key `origin` still holds once the waiting events
+ * have run: the keys down now first, then those its waiting note ons press,
+ * in their order. */
 void le_collision_note_off(le_collision* d, uint32_t origin) {
   if (d == NULL) return;
+  uint8_t down[128];
+  uint32_t holder[128];
+  int32_t keys[128], n = 0;
+  key_holders(d, down, holder);
   for (int32_t k = 0; k < 128; ++k) {
-    if (d->down[k] && d->down_origin[k] == origin) queue(d, 0, origin, k, 0);
+    if (d->down[k] && d->down_origin[k] == origin && down[k] && holder[k] == origin) {
+      keys[n++] = k;
+      down[k] = 0;
+    }
   }
   for (int32_t q = 0; q < d->queue_n; ++q) {
-    const le_collision_event e = d->queue[q];
-    if (e.kind == 1 && e.origin == origin) queue(d, 0, origin, e.note, 0);
+    const int32_t k = d->queue[q].note;
+    if (d->queue[q].kind == 1 && d->queue[q].origin == origin && down[k] && holder[k] == origin) {
+      keys[n++] = k;
+      down[k] = 0;
+    }
   }
+  for (int32_t i = 0; i < n; ++i) queue(d, 0, origin, keys[i], 0);
 }
 
 static void pedal(le_collision* d) {

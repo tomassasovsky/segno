@@ -368,6 +368,58 @@ static void test_collision_release_queued(void) {
   CHECK(collision_gates(&g_collision) == 1 && g_collision.busy == 1);
 }
 
+/* A period may bring more events than the queue holds (a MIDI port
+ * delivers up to 256 a block): none is lost. A note off is queued once
+ * for each key its origin holds, so a key pressed and let go again and
+ * again in one period queues one event a press and one a release. */
+static void test_collision_queue_full(void) {
+  printf("test_collision_queue_full\n");
+  enum { N = 480 };
+  static float l[N], r[N];
+  /* 40 chord keys and their note offs in one period */
+  collision_reference(&g_collision);
+  for (int32_t k = 0; k < 40; ++k) CHECK(le_collision_note_on(&g_collision, 100u + (uint32_t)k, 40 + k, 100, 1) == 0);
+  for (int32_t k = 0; k < 40; ++k) le_collision_note_off(&g_collision, 100u + (uint32_t)k);
+  le_collision_render(&g_collision, l, r, N);
+  for (int32_t k = 0; k < 40; ++k) CHECK(le_collision_held(&g_collision, 100u + (uint32_t)k) == 0);
+  CHECK(collision_gates(&g_collision) == 0 && g_collision.busy == 0);
+  /* one key pressed and let go 40 times in one period */
+  collision_reference(&g_collision);
+  for (int32_t k = 0; k < 40; ++k) {
+    CHECK(le_collision_note_on(&g_collision, 7, 60, 100, 0) == 0);
+    le_collision_note_off(&g_collision, 7);
+    CHECK(k >= 31 || g_collision.queue_n == 2 * (k + 1));
+  }
+  le_collision_render(&g_collision, l, r, N);
+  CHECK(le_collision_held(&g_collision, 7) == 0 && collision_gates(&g_collision) == 0 && g_collision.busy == 0);
+  /* a note woken by a full queue starts as one woken at the block: a
+   * second voice with its LFO free-running takes the first voice's phase,
+   * and the 64 pedal moves after it are kept (the last lifts the pedal, so
+   * the note off ends the note) */
+  static float out_l[2][N], out_r[2][N];
+  for (int32_t full = 0; full < 2; ++full) {
+    collision_reference(&g_collision);
+    collision_set(&g_collision, LE_COLLISION_LFO(0, LE_COLLISION_L_ON), 1.0f);
+    collision_set(&g_collision, LE_COLLISION_LFO(0, LE_COLLISION_L_RETRIGGER), 0.0f);
+    collision_set(&g_collision, LE_COLLISION_LFO(0, LE_COLLISION_L_TARGET1), (float)LE_COLLISION_D_VOLUME);
+    collision_set(&g_collision, LE_COLLISION_LFO(0, LE_COLLISION_L_AMOUNT1), 1.0f);
+    CHECK(le_collision_note_on(&g_collision, 1, 60, 100, 1) == 0);
+    le_collision_render(&g_collision, l, r, N);
+    CHECK(le_collision_note_on(&g_collision, 2, 67, 100, 1) == 0);
+    for (int32_t k = 0; full && k < 32; ++k) {
+      CHECK(le_collision_sustain(&g_collision, 9, 1) == 0);
+      CHECK(le_collision_sustain(&g_collision, 9, 0) == 0);
+    }
+    le_collision_render(&g_collision, out_l[full], out_r[full], N);
+    CHECK(g_collision.voices[1].active && g_collision.voices[1].note == 67);
+    le_collision_note_off(&g_collision, 2);
+    le_collision_render(&g_collision, l, r, 48);
+    CHECK(g_collision.voices[1].held == 0 && le_collision_held(&g_collision, 2) == 0);
+  }
+  CHECK(opr_peak(out_l[0], N) > 0.01f);
+  CHECK(memcmp(out_l[0], out_l[1], sizeof(out_l[0])) == 0 && memcmp(out_r[0], out_r[1], sizeof(out_r[0])) == 0);
+}
+
 /* A voice that stops keeps its last block in the sum (a quiet voice's
  * final block repeats far below the level), but a value in it that is not
  * finite is cleared rather than holding the output at 0 at its sample in
@@ -966,6 +1018,7 @@ static void run_collision_tests(void) {
   test_collision_events();
   test_collision_key_origin();
   test_collision_release_queued();
+  test_collision_queue_full();
   test_collision_idle_block();
   test_collision_fade_heard();
   test_collision_fade_split();
