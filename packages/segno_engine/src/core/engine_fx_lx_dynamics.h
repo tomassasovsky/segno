@@ -134,6 +134,9 @@ void le_lx_hp_tick(le_lx_hp* h, float* l, float* r);
 void le_lx_gate_prepare(le_lx_gate* g, float fs, const float* p,
                         float detector_ms);
 void le_lx_gate_set(le_lx_gate* g, int param, float v);
+/* The detector: [detector_ms] for the RMS one, 0 for none. The gain and
+ * the hold carry on; a detector switched on starts from silence. */
+void le_lx_gate_detector(le_lx_gate* g, float detector_ms);
 void le_lx_gate_tick(le_lx_gate* g, float* l, float* r);
 
 #endif

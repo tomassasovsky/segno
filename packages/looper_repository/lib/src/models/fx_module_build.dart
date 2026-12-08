@@ -152,49 +152,18 @@ class FxModuleBuild {
 }
 
 /// What a rack control applies at each setting (see
-/// [FxModuleBuild.scales]).
+/// [FxModuleBuild.scales]): straight lines through measured points.
 class FxSourceScale {
-  /// `min * (max / min) ^ v`: the engine's exponential curve.
-  const new log(this.min, this.max)
-    : curve = FxParamCurve.exponential,
-      points = const [];
-
-  /// `min + (max - min) * v`: the engine's linear curve.
-  const new linear(this.min, this.max)
-    : curve = FxParamCurve.linear,
-      points = const [];
-
   /// Straight lines through measured `(setting, value)` [points], in
   /// setting order from 0 to 1.
-  const new table(this.points) : min = 0, max = 0, curve = null;
+  const new table(this.points);
 
-  /// The value at 0, unless [points] is set.
-  final double min;
-
-  /// The value at 1, unless [points] is set.
-  final double max;
-
-  /// How the value follows the setting from [min] to [max], mapped as the
-  /// engine maps its own parameters; `null` for a table scale.
-  final FxParamCurve? curve;
-
-  /// The measured points of a table scale, or empty.
+  /// The measured points.
   final List<(double, double)> points;
 
   /// The value setting [v] (clamped to `0..1`) stands for.
   double valueAt(double v) {
     final c = v.clamp(0.0, 1.0);
-    final curve = this.curve;
-    if (curve != null) {
-      return FxParamInfo(
-        key: 'source',
-        unit: FxParamUnit.percent,
-        atMin: min,
-        atMax: max,
-        defaultValue: 0,
-        curve: curve,
-      ).valueAt(c);
-    }
     var i = 1;
     while (i < points.length - 1 && c > points[i].$1) {
       i++;
@@ -922,6 +891,37 @@ FxModuleBuild? fxEntryBuild(BuiltInEffect entry) {
   return build?.type == entry.type ? build : null;
 }
 
+/// Writes [build]'s fixed rows ([FxModuleBuild.fixed]) into [params], a
+/// [type] entry's settings.
+void _setFixedRows(
+  FxModuleBuild build,
+  TrackEffectType type,
+  List<double> params,
+) {
+  for (final e in build.fixed.entries) {
+    if (e.key < type.params.length && e.key < params.length) {
+      params[e.key] = type.params[e.key].settingFor(e.value);
+    }
+  }
+}
+
+/// [entry] with its rack variant's fixed rows ([FxModuleBuild.fixed]) at the
+/// values the variant holds them at, or [entry] itself when it has no
+/// variant or already holds them. No control reaches a fixed row, so a
+/// chain saved before a variant's fixed values or ranges changed would keep
+/// sounding its old ones: decoding a chain (`decodeTrackEffects`) applies
+/// them, as building the entry does ([fxModuleEntry]).
+BuiltInEffect fxEntryWithFixedRows(BuiltInEffect entry) {
+  final build = fxEntryBuild(entry);
+  if (build == null || build.fixed.isEmpty) return entry;
+  final params = List<double>.of(entry.params);
+  _setFixedRows(build, entry.type, params);
+  for (var i = 0; i < params.length; i++) {
+    if (params[i] != entry.params[i]) return entry.copyWith(params: params);
+  }
+  return entry;
+}
+
 /// The variant an entry saved before entries stored theirs was built as, or
 /// `null` when none fits: among the variants whose controls all appear in
 /// the entry's [BuiltInEffect.source] (with the ones it knows it drops,
@@ -1036,11 +1036,7 @@ BuiltInEffect fxModuleEntry(FxModule module, FxPreset preset) {
         ? type.params[i].settingFor(shown.valueAt(value))
         : value.clamp(0.0, 1.0);
   }
-  for (final e in build.fixed.entries) {
-    if (e.key < type.params.length) {
-      params[e.key] = type.params[e.key].settingFor(e.value);
-    }
-  }
+  _setFixedRows(build, type, params);
   var enabled = true;
   for (final key in module.enables) {
     final value = preset.params[key];

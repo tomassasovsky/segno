@@ -1,9 +1,10 @@
 /* The EQ kind (LE_FX_EQ, SEG-129): the Looper X's EQ, checked against a
- * reference render that matches the pedal's captures (the rig repository's
- * model of each kind, the same arithmetic) and against the captures' band
- * responses (#891). Also the per-kind heap state the EQ was the first user
- * of. The reference tables (test_engine_dyn_ref.inc) and their stimulus
- * serve the dynamics tests too. Included by test_engine_core.c. */
+ * reference render that matches the pedal's captures (a model of each
+ * kind made apart from the engine, the same arithmetic) and against the
+ * captures' band responses (#891). Also the per-kind heap state the EQ was
+ * the first user of. The reference tables (test_engine_dyn_ref.inc) and
+ * their stimulus serve the dynamics tests too. Included by
+ * test_engine_core.c. */
 
 void le_eq_bell_for_test(double hz, double db, double q, int sr, double c[5]);
 
@@ -220,6 +221,83 @@ static void test_eq_holds_level_at_every_rate(void) {
     CHECK(fabs(rms[c][0] - rms[c][1]) < 0.5);
     CHECK(fabs(rms[c][2] - rms[c][1]) < 0.5);
   }
+}
+
+/* |H(f)| in dB of impulse response [h] ([n] samples at [sr]), by the
+ * Goertzel recurrence (one DFT bin, no trigonometry per sample). */
+static double eq_goertzel_db(const float* h, int n, double f, int sr) {
+  const double w = 2.0 * M_PI * f / sr;
+  const double k = 2.0 * cos(w);
+  double s1 = 0.0, s2 = 0.0;
+  for (int i = 0; i < n; ++i) {
+    const double s0 = (double)h[i] + k * s1 - s2;
+    s2 = s1;
+    s1 = s0;
+  }
+  const double re = s1 - s2 * cos(w);
+  const double im = s2 * sin(w);
+  return 10.0 * log10(re * re + im * im + 1e-300);
+}
+
+/* The tolerances of the response at 44.1 kHz against 48 kHz: the worst
+ * difference over the settings below, in dB, and the share of probes off
+ * by more than 0.5 dB. The sections are designed at the running rate
+ * there, so the difference is the bilinear designs' at the two rates: every
+ * probe off by more than 0.5 dB is above 9 kHz (the worst here 8.2 dB).
+ * At 96 kHz the 48 kHz designs run on
+ * alternate samples: the response is the 48 kHz one's. */
+#define EQ_RATE_WORST_44 8.5
+#define EQ_RATE_OFF_SHARE_44 2.5 /* percent */
+#define EQ_RATE_OFF_ABOVE_44 9000.0 /* Hz: below it, every probe within 0.5 dB */
+
+/* At 96 kHz the EQ's magnitude response is its 48 kHz one (within
+ * 0.01 dB), and at 44.1 kHz within 0.5 dB below 9 kHz and within
+ * EQ_RATE_WORST_44 above it, on 120 frequencies
+ * from 20 Hz to 20 kHz where the 48 kHz response is above -40 dB, at the
+ * reference's settings and 30 random ones in every layout. */
+static void test_eq_response_at_every_rate(void) {
+  printf("test_eq_response_at_every_rate\n");
+  enum { NF = 120, NS = 32 };
+  const int rates[2] = {44100, 96000};
+  double worst[2] = {0.0, 0.0};
+  int off[2] = {0, 0}, probes[2] = {0, 0};
+  uint32_t seed = 129u;
+  for (int c = 0; c < NS; ++c) {
+    float p[LE_FX_PARAMS];
+    if (c < 2) {
+      eq_ref_params(p, c);
+    } else {
+      memset(p, 0, sizeof(p));
+      for (int i = 0; i < 14; ++i) {
+        p[i] = 0.5f * (dyn_ref_noise(&seed) + 1.0f);
+      }
+      p[14] = 0.5f * (float)(c % 3);
+    }
+    float* ref = eq_impulse(p, 48000, 48000);
+    for (int r = 0; r < 2; ++r) {
+      const int sr = rates[r];
+      float* h = eq_impulse(p, sr, sr);
+      for (int i = 0; i < NF; ++i) {
+        const double f = 20.0 * pow(1000.0, i / (double)(NF - 1));
+        const double want = eq_goertzel_db(ref, 48000, f, 48000);
+        if (want < -40.0) continue;
+        const double err = fabs(eq_goertzel_db(h, sr, f, sr) - want);
+        ++probes[r];
+        if (err > 0.5) ++off[r];
+        if (r == 0 && f < EQ_RATE_OFF_ABOVE_44) CHECK(err <= 0.5);
+        if (err > worst[r]) worst[r] = err;
+      }
+      free(h);
+    }
+    free(ref);
+  }
+  for (int r = 0; r < 2; ++r) {
+    printf("  at %5d Hz: worst %.4f dB, %.2f%% of %d probes off by > 0.5 dB\n",
+           rates[r], worst[r], 100.0 * off[r] / probes[r], probes[r]);
+  }
+  CHECK(worst[1] <= 0.01);
+  CHECK(worst[0] <= EQ_RATE_WORST_44);
+  CHECK(100.0 * off[0] / probes[0] <= EQ_RATE_OFF_SHARE_44);
 }
 
 /* The bell the other kinds' voicings use (le_eq_bell): its gain at the
@@ -647,6 +725,7 @@ static void test_eq_on_a_lane(void) {
 static void run_eq_tests(void) {
   test_eq_matches_the_reference();
   test_eq_holds_level_at_every_rate();
+  test_eq_response_at_every_rate();
   test_eq_bell_design();
   test_eq_matches_measured();
   test_eq_cuts_and_layouts();

@@ -398,10 +398,6 @@ if [ "$(uname -s)" = "Darwin" ] && [ "$WANT_REST" = 1 ]; then
       -c "$src" -o "$P3/$(basename "$src" .c).o"
   done
   clang -std=gnu11 -DSEGNO_ENABLE_PLUGINS $CENGINE_INC \
-    -c src/core/engine_fx_lx_dynamics.c -o "$P3/engine_fx_lx_dynamics.o"
-  clang -std=gnu11 -DSEGNO_ENABLE_PLUGINS $CENGINE_INC \
-    -c src/core/engine_fx_lx_eq.c -o "$P3/engine_fx_lx_eq.o"
-  clang -std=gnu11 -DSEGNO_ENABLE_PLUGINS $CENGINE_INC \
     -c src/core/rt_alloc.c -o "$P3/rt_alloc.o"
   clang -std=gnu11 -DSEGNO_ENABLE_PLUGINS $CENGINE_INC \
     -c src/core/engine_plugin.c -o "$P3/engine_plugin.o"

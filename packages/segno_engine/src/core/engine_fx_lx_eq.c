@@ -29,8 +29,8 @@ static void le_lx_eq_section_init(le_lx_eq_section* s, float fs) {
 /* Section [s]'s coefficients for [type] at [w] (the share of Nyquist),
  * [q] (1 / Q; for the cuts their own) and [gain] dB. A section that is off,
  * or a bell or shelf at 0 dB, keeps its poles and takes the same numerator:
- * it passes the input. Live, the design waits for the next crossfade;
- * otherwise it lands at once. */
+ * it passes the input. Once the EQ is live (le_lx_eq_live), the design
+ * waits for the next crossfade; before that it lands at once. */
 static void le_lx_eq_design(le_lx_eq_section* s, int live, float w, float q,
                             float gain, int type, int on) {
   if (w < 9.99999975e-05f) w = 9.99999975e-05f;
@@ -185,8 +185,9 @@ static void le_lx_eq_design(le_lx_eq_section* s, int live, float w, float q,
   s->on = s->next_on = s->pending_on = (uint8_t)on;
 }
 
-void le_lx_eq_prepare(le_lx_eq* e, float fs) {
+void le_lx_eq_prepare(le_lx_eq* e, float fs, int nph) {
   memset(e, 0, sizeof(*e));
+  e->nph = nph < 1 ? 1 : nph > LE_LX_EQ_PHASES ? LE_LX_EQ_PHASES : nph;
   const float isr = 1.0f / fs;
   e->w2 = isr + isr;
   for (int i = 0; i < LE_LX_EQ_SECTIONS; ++i) {
@@ -230,13 +231,17 @@ void le_lx_eq_begin(le_lx_eq* e) {
         s->next_on = s->pending_on;
       }
     } else if (s->g == 0.0f) {
+      /* A section that fades to off keeps its last state, which it resumes
+       * from when it comes back: the Looper X's does the same. */
       s->fading = 0;
       memcpy(s->c, s->next, sizeof(s->c));
       s->on = s->next_on;
     }
-    for (int k = 0; k < 2; ++k) {
-      for (int j = 0; j < 2; ++j) {
-        if (fabs(s->s[k][j]) < 1e-15) s->s[k][j] = 0.0;
+    for (int ph = 0; ph < e->nph; ++ph) {
+      for (int k = 0; k < 2; ++k) {
+        for (int j = 0; j < 2; ++j) {
+          if (fabs(s->s[ph][k][j]) < 1e-15) s->s[ph][k][j] = 0.0;
+        }
       }
     }
   }
@@ -244,21 +249,22 @@ void le_lx_eq_begin(le_lx_eq* e) {
 
 void le_lx_eq_tick(le_lx_eq* e, float* l, float* r) {
   float x[2] = {*l, *r};
+  const int ph = e->ph;
   for (int i = 0; i < LE_LX_EQ_SECTIONS; ++i) {
     le_lx_eq_section* s = &e->sec[i];
-    if (s->fading) {
+    if (s->fading && ph == 0) { /* once per design-rate sample */
       float g = s->g + (-0.200000003f - s->g) * s->rate;
       if (g < 0.0f) g = 0.0f;
       s->g = g;
       for (int k = 0; k < 5; ++k) s->c[k] = s->next[k] + g * s->diff[k];
-    } else if (!s->on) {
+    } else if (!s->fading && !s->on) {
       continue;
     }
     const double b0 = (double)s->c[0], b1 = (double)s->c[1];
     const double b2 = (double)s->c[2], a1 = (double)s->c[3];
     const double a2 = (double)s->c[4];
     for (int ch = 0; ch < 2; ++ch) {
-      double* z = s->s[ch];
+      double* z = s->s[ph][ch];
       const double xd = (double)x[ch];
       const double y = z[0] + b0 * xd;
       const double n1 = a2 * y + b2 * xd;
@@ -267,6 +273,7 @@ void le_lx_eq_tick(le_lx_eq* e, float* l, float* r) {
       x[ch] = (float)y;
     }
   }
+  if (++e->ph >= e->nph) e->ph = 0;
   *l = x[0];
   *r = x[1];
 }

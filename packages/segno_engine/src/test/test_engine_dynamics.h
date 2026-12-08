@@ -1,8 +1,8 @@
 /* The dynamics kinds (SEG-129): the Looper X's Compressor, Transient and
  * HP/Gate, checked against reference renders that match the pedal's
- * captures (the rig repository's model of each kind, the same arithmetic;
- * test_engine_dyn_ref.inc) and against its measured behaviour (#891,
- * docs/plan/2026-10-23-looperx-dynamics-measured.md). Included by
+ * captures (a model of each kind made apart from the engine, the same
+ * arithmetic; test_engine_dyn_ref.inc) and against its measured behaviour
+ * (#891, docs/plan/2026-10-23-looperx-dynamics-measured.md). Included by
  * test_engine_core.c after the EQ tests, whose reference stimulus and
  * helper eq_measured_db, and the descriptor helpers (fxd_state, fxd_get),
  * it reuses. */
@@ -864,6 +864,51 @@ static void test_hp_gate_gates(void) {
   free(out);
 }
 
+/* Moving the detector mid-note leaves the gate where it is: a -30 dB tone
+ * through an open gate, while the detector is dragged from off through
+ * several RMS times and back block by block, comes out as it does with the
+ * detector left off (the gate at unity throughout). */
+static void test_hp_gate_detector_change_keeps_it_open(void) {
+  printf("test_hp_gate_detector_change_keeps_it_open\n");
+  const int sr = 48000;
+  const int n = sr;
+  float* in = (float*)malloc(sizeof(float) * (size_t)n);
+  float* out = (float*)malloc(sizeof(float) * (size_t)n);
+  float* ref = (float*)malloc(sizeof(float) * (size_t)n);
+  const float a = powf(10.0f, -30.0f / 20.0f);
+  for (int i = 0; i < n; ++i) {
+    in[i] = a * sinf(2.0f * (float)M_PI * 1000.0f * i / sr);
+  }
+  float p[LE_FX_PARAMS] = {0};
+  p[1] = dyn_setting(LE_FX_HP_GATE, 1, -40.0);
+  le_fx_state* fx = dyn_state(LE_FX_HP_GATE, sr);
+  uint32_t clock = 0;
+  dyn_run(fx, LE_FX_HP_GATE, p, sr, in, ref, NULL, n, &clock);
+  dyn_free(fx);
+  fx = dyn_state(LE_FX_HP_GATE, sr);
+  clock = 0;
+  const int open = sr / 4;
+  dyn_run(fx, LE_FX_HP_GATE, p, sr, in, out, NULL, open, &clock);
+  const int step = LE_FX_UPDATE_FRAMES * 4;
+  for (int i = open; i < n; i += step) {
+    const int k = (i - open) / step;
+    p[3] = (k % 8) / 8.0f; /* off, then longer RMS times, then off again */
+    dyn_run(fx, LE_FX_HP_GATE, p, sr, in + i, out + i, NULL,
+            i + step <= n ? step : n - i, &clock);
+  }
+  dyn_free(fx);
+  float worst = 0.0f;
+  for (int i = 0; i < n; ++i) {
+    const float d = fabsf(out[i] - ref[i]);
+    if (d > worst) worst = d;
+  }
+  printf("  worst difference from the detector left off %.2e\n", worst);
+  CHECK(worst == 0.0f);
+  free(in);
+  free(out);
+  free(ref);
+}
+
 /* The hold restarts whenever the level comes back within the hysteresis:
  * after a dip that ran part of the hold down, a return to between the two
  * thresholds and a second dip keep the gate open for a whole hold again. */
@@ -1174,6 +1219,7 @@ static void run_dynamics_tests(void) {
   test_hp_gate_highpass_matches_measured();
   test_hp_gate_matches_measured();
   test_hp_gate_gates();
+  test_hp_gate_detector_change_keeps_it_open();
   test_hp_gate_hold_restarts();
   test_hp_gate_guitar_keeps_the_tail();
   test_dynamics_paused_glide_resumes_smoothly();

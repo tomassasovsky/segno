@@ -4421,7 +4421,11 @@ static void fx_eq_update(void* ks, le_fx_dyn_head* h, const float* p, int sr,
                          int f) {
   le_fx_eq* q = (le_fx_eq*)ks;
   if (f & (LE_FX_DYN_NEW_RATE | LE_FX_DYN_SETTLE)) {
-    le_lx_eq_prepare(&q->eq, (float)(sr > 0 ? sr : 48000));
+    /* At 96 kHz the 48 kHz designs on alternate samples (le_rs_phases):
+     * the response is the 48 kHz one's. */
+    const int rate = sr > 0 ? sr : 48000;
+    le_lx_eq_prepare(&q->eq, (float)le_rs_design_rate(rate),
+                     le_rs_phases(rate));
     for (int b = 0; b < LE_LX_EQ_SECTIONS; ++b) le_eq_design_band(&q->eq, b, p);
     le_lx_eq_live(&q->eq);
   } else {
@@ -4620,9 +4624,9 @@ static void fx_hp_gate_update(void* ks, le_fx_dyn_head* h, const float* p,
     le_lx_gate_prepare(&q->gate, fs, g, le_hpg_detector_ms(det));
   } else if (f & LE_FX_DYN_CHANGED) {
     if (le_fx_clamp01(p[0]) != q->hp.p) le_lx_hp_set(&q->hp, le_fx_clamp01(p[0]));
-    if (det != q->det) { /* a new detector starts the gate afresh */
+    if (det != q->det) { /* the gain and the hold carry on */
       q->det = det;
-      le_lx_gate_prepare(&q->gate, fs, g, le_hpg_detector_ms(det));
+      le_lx_gate_detector(&q->gate, le_hpg_detector_ms(det));
     }
     for (int i = 0; i < 2; ++i) {
       if (g[i] != q->gate.p[i]) le_lx_gate_set(&q->gate, i, g[i]);

@@ -144,7 +144,7 @@ def guarded(plain, d):
     the region |a2| <= MARGIN, |a1| <= MARGIN (1 + a2), or no further out
     than the plain design's where that is already past it. Each bound is
     linear in s, so s, and the design, move continuously with the settings
-    (le_eq_rate_correct does the same)."""
+    (le_rate_apply does the same)."""
     a1, a2 = plain[3], plain[4]
     da1, da2 = d[3], d[4]
     s = 1.0
@@ -214,7 +214,7 @@ def build(shape, sr):
 
 def corrected(shape, sr, axes_, D, f0, q, g):
     """The engine's design at these settings: the plain design plus the
-    interpolated correction (le_eq_rate_correct)."""
+    interpolated correction (le_rate_apply)."""
     idx, wts = [], []
     for ax, val in zip(axes_, (np.log(f0), np.log(q), g)):
         if len(ax) < 2:

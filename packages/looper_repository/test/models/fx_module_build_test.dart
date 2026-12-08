@@ -1805,4 +1805,73 @@ void main() {
       }
     });
   });
+
+  group('a saved rack', () {
+    // A chain saved before a variant's fixed rows changed value or range:
+    // every fixed row at a stale setting no control reaches.
+    String savedChain(String module, String family) {
+      final build = kFxModuleVariants[module]![family]!;
+      final type = build.type!;
+      final params = List<double>.of(type.defaultParams);
+      for (final row in build.fixed.keys) {
+        params[row] = 0.123;
+      }
+      return encodeTrackEffects([
+        BuiltInEffect(
+          type: type,
+          params: params,
+          module: module,
+          variant: family,
+        ),
+      ]);
+    }
+
+    test("decodes with every variant's fixed rows at their values", () {
+      for (final MapEntry(key: module, value: variants)
+          in kFxModuleVariants.entries) {
+        for (final MapEntry(key: family, value: build) in variants.entries) {
+          if (build.type == null || build.fixed.isEmpty) continue;
+          final entry =
+              decodeTrackEffects(savedChain(module, family)).single
+                  as BuiltInEffect;
+          for (final MapEntry(key: row, :value)
+              in build.fixed.entries) {
+            expect(
+              entry.params[row],
+              closeTo(build.type!.params[row].settingFor(value), 1e-6),
+              reason: '$family $module row $row',
+            );
+          }
+        }
+      }
+    });
+
+    test("the Dub Rack's EQ no longer sounds a hidden bell gain", () {
+      final entry =
+          decodeTrackEffects(savedChain('Parametric EQ', 'Dub Rack')).single
+              as BuiltInEffect;
+      // Row 4, the low-mid bell's gain, is held at 0 dB.
+      expect(
+        TrackEffectType.eq.params[4].valueAt(entry.params[4]),
+        closeTo(0, 1e-6),
+      );
+    });
+
+    test('a saved rack that already holds its fixed rows decodes as saved', () {
+      final entry = fxModuleEntry(
+        _module('Compressor'),
+        const FxPreset(
+          family: 'Drum Rack',
+          name: 'Ballad',
+          id: 'drum-ballad',
+          type: 0,
+          params: {},
+        ),
+      );
+      final decoded =
+          decodeTrackEffects(encodeTrackEffects([entry])).single
+              as BuiltInEffect;
+      expect(decoded.params, entry.params);
+    });
+  });
 }

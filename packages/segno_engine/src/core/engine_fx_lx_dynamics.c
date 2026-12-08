@@ -101,7 +101,7 @@ void le_lx_comp_prepare(le_lx_comp* c, float fs, const float* p) {
   c->inv_fs = 1.0f / fs;
   c->count = 1;
   c->knee = 0.5f * 4.98289204f; /* 15 dB */
-  c->env = 0.100000001f;
+  c->env = 0.100000001f; /* -20 dBFS, as the Looper X's starts */
   c->glide = c->inv_fs * 265.0f;
   c->threshold = 0.0f;
   c->ratio = 1.0f;
@@ -139,7 +139,10 @@ void le_lx_comp_tick(le_lx_comp* c, float* l, float* r) {
   c->env = env;
   /* The level in octaves, from the table. */
   const float t = env * 4095.99902f;
-  int ix = 0.0f < t ? (int)t : 0;
+  /* Clamped as a float first, so a loud envelope never overflows the int:
+   * every index the cast can hold comes out as before. */
+  const float tc = 0.0f < t ? (t < 4095.0f ? t : 4095.0f) : 0.0f;
+  int ix = (int)tc;
   if (ix > 0xffe) ix = 0xfff;
   const float t0 = LE_LX_COMP_LOG2[ix];
   float v = (t0 - c->knee_lo_now) +
@@ -262,7 +265,11 @@ void le_lx_transient_tick(le_lx_transient* t, float* l, float* r) {
   if (t->cut_sustain) gs = 1.0f / gs;
   float yl = (dl + ga * hpl) * gs;
   float yr = (dr + ga * hpr) * gs;
-  /* The clip at full scale. */
+  /* The clip at full scale: the Looper X's limit, on in every rack, so the
+   * shaper never outputs past full scale. At neutral the output is the
+   * input, which from the interface is within full scale, so the clip
+   * changes nothing there; an effect ahead of it that peaks past full scale
+   * is clipped here, as on the Looper X. */
   if (fabsf(yl) > 1.0f) yl = signbit(yl) ? -1.0f : 1.0f;
   if (fabsf(yr) > 1.0f) yr = signbit(yr) ? -1.0f : 1.0f;
   *l = yl;
@@ -361,14 +368,20 @@ void le_lx_gate_prepare(le_lx_gate* g, float fs, const float* p,
   g->hold = (int32_t)((double)floorf(h) + 0.5);
   g->floor = expf(-120.0f * 0.115129255f); /* depth -120 dB */
   g->thr = g->close;
-  g->count = 0;
+  g->count = 0; /* open, its hold run out: as the Looper X's starts */
   g->gain = 1.0f;
-  g->rms = detector_ms > 0.0f;
+  le_lx_gate_detector(g, detector_ms);
   if (g->rms) {
-    g->env_coef = expf(-1.0f / (detector_ms * 1e-3f * fs));
     g->count = -1;
     g->gain = g->floor;
   }
+}
+
+void le_lx_gate_detector(le_lx_gate* g, float detector_ms) {
+  const int rms = detector_ms > 0.0f;
+  if (rms && !g->rms) g->env = 0.0f;
+  g->rms = rms;
+  g->env_coef = rms ? expf(-1.0f / (detector_ms * 1e-3f * g->fs)) : 0.0f;
 }
 
 void le_lx_gate_tick(le_lx_gate* g, float* l, float* r) {
