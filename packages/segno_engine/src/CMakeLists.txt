@@ -186,6 +186,7 @@ endif()
 # must not fuse any other (GCC fuses by default). test/engine_build.sh passes
 # the same flag to the scripts' builds.
 if(NOT MSVC)
+  set_source_files_properties(core/drift_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/operator_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/meld_voice.c core/meld_osc.c core/meld_filter.c core/meld_mix.c
     PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
