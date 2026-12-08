@@ -205,8 +205,10 @@ static const float kEnvTimeDefault[3];
 int32_t le_meld_init(le_meld* d, int32_t sample_rate) {
   if (d == NULL || sample_rate <= 0) return -1;
   le_meld_osc_tables();
+  le_meld_filter_tables();
   /* everything but the Noise Loop buffers, which are filled on first use */
   memset(d, 0, offsetof(le_meld, loops));
+  le_meld_nl_fill_build(&d->nl_fill, (float)sample_rate);
   d->sample_rate = sample_rate;
   d->bpm = 120.0f;
   d->voice_limit = LE_MELD_VOICE_SLOTS * LE_MELD_COPIES;
@@ -239,7 +241,7 @@ int32_t le_meld_init(le_meld* d, int32_t sample_rate) {
       cp->ry = seed * 0x85ebca6bu + 0x2545f491u;
       for (int32_t e = 0; e < 2; ++e) {
         le_meld_osc_init(&cp->e[e].osc, rate, seed ^ (uint32_t)(e + 1) * 0x85ebca6bu,
-                         d->loops[i][c][e]);
+                         d->loops[i][c][e], &d->nl_fill);
         lfo1_init(&cp->e[e].lfo1, rate * 0.0625f);
         lfo2_init(&cp->e[e].lfo2, rate * 0.0625f);
         cp->e[e].det_ratio = cp->e[e].pm_ratio = 1.0f;
@@ -2702,15 +2704,11 @@ static void mix_targets(le_meld* d, le_meld_copy* cp, le_meld_engine* en, int32_
 
 /* Filter Freq's knob: a position p in log2 Hz, a = log2 20 and b = log2
  * 20480 - a, read back as 2^(a + b p) through the polynomial power of
- * two (20.0000954 to 20480.0977 Hz). */
+ * two (20.0000954 to 20480.0977 Hz). Both in float: log2f(20) is
+ * 4.32192802 and log2f(20480) - log2f(20) exactly 10. */
 static void filter_span(float* a, float* b) {
-  static float sa = 0.0f, sb = 0.0f;
-  if (sb == 0.0f) {
-    sa = log2f(MV_FILTER_MIN);
-    sb = log2f(MV_FILTER_MAX) - sa;
-  }
-  *a = sa;
-  *b = sb;
+  *a = 4.32192802f;
+  *b = 10.0f;
 }
 
 static float filter_pos(float hz) {

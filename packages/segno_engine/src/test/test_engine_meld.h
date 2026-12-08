@@ -284,6 +284,24 @@ static void test_meld_voices(void) {
   CHECK(le_meld_active(&g_meld) == 0 && le_meld_fading(&g_meld) == 0);
 }
 
+/* Noise Loop's fill belongs to the device's rate: a second device built
+ * at another rate leaves the first's notes as they were. */
+static void test_meld_noise_loop_per_rate(void) {
+  printf("test_meld_noise_loop_per_rate\n");
+  enum { N = 4800 };
+  static float ref_l[N], ref_r[N], l[N], r[N];
+  static le_meld other;
+  for (int run = 0; run < 2; ++run) {
+    meld_reference(&g_meld);
+    meld_eng(&g_meld, 0, LE_MELD_E_OSC_TYPE, (float)LE_MELD_OSC_NOISE_LOOP);
+    if (run == 1) CHECK(le_meld_init(&other, 44100) == 0);
+    CHECK(le_meld_note_on(&g_meld, 1, 60, 127, 0) == 0);
+    le_meld_render(&g_meld, run == 0 ? ref_l : l, run == 0 ? ref_r : r, N);
+  }
+  CHECK(opr_peak(ref_l, N) > 0.01f);
+  CHECK(memcmp(ref_l, l, sizeof(l)) == 0 && memcmp(ref_r, r, sizeof(r)) == 0);
+}
+
 /* A tempo change reaches a held note's Tempo LFOs at once: 1/8 at 120 BPM
  * is 4 Hz, at 90 BPM 3 Hz. LFO 1 does not retrigger, so its phase locks
  * to the beat clock, which keeps its position across the change. */
@@ -743,9 +761,11 @@ static void test_meld_no_contraction(void) {
   printf("test_meld_no_contraction\n");
   enum { N = 4800 };
   static float loops[3][LE_MELD_LOOP_MAX];
+  static le_meld_nl_fill fill;
   static le_meld_osc o;
   static float y[N];
-  le_meld_osc_init(&o, 48000.0f, 1u, loops);
+  le_meld_nl_fill_build(&fill, 48000.0f);
+  le_meld_osc_init(&o, 48000.0f, 1u, loops, &fill);
   le_meld_osc_set_type(&o, LE_MELD_OSC_SUB);
   le_meld_osc_set(&o, 440.0f, 69.0f, 1.0f, 0.3f, 0.6f);
   le_meld_osc_snap(&o);
@@ -820,6 +840,7 @@ static void run_meld_tests(void) {
   test_meld_voices();
   test_meld_seventeen_keys();
   test_meld_tempo_change();
+  test_meld_noise_loop_per_rate();
   test_meld_block_size_and_delay();
   test_engine_meld_slot_matches_offline();
   test_engine_meld_params_and_switching();

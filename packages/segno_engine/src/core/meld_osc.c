@@ -4,6 +4,7 @@
 #include "meld_osc.h"
 
 #include <math.h>
+#include <pthread.h>
 #include <string.h>
 
 #define MO_PI 3.14159265358979323846
@@ -98,7 +99,6 @@ static float mo_tan(float f, float rate) {
  * cycle, sin(1.01 pi/2) J0(pi K/2), for K from 1 to 5. */
 #define MO_FOLD_DC_N 128
 static float g_fold_dc[MO_FOLD_DC_N + 1];
-static int g_tables_built;
 
 static double mo_j0(double x) {
   /* the power series, exact enough below 8 */
@@ -111,14 +111,18 @@ static double mo_j0(double x) {
   return sum;
 }
 
-void le_meld_osc_tables(void) {
-  if (g_tables_built) return;
+static void mo_build_tables(void) {
   for (int i = 0; i <= MO_FOLD_DC_N; ++i) {
     const double k = 1.0 + 4.0 * (double)i / MO_FOLD_DC_N;
     g_fold_dc[i] = (float)(sin(1.01 * MO_PI / 2.0) * mo_j0(MO_PI * k / 2.0));
   }
-  g_tables_built = 1;
 }
+
+/* Built once per process: devices are initialised on any thread, and
+ * pthread_once orders the table's stores before every reader. */
+static pthread_once_t g_tables_once = PTHREAD_ONCE_INIT;
+
+void le_meld_osc_tables(void) { (void)pthread_once(&g_tables_once, mo_build_tables); }
 
 static float mo_fold_dc(float k) {
   const float x = mo_clamp((k - 1.0f) * (MO_FOLD_DC_N / 4.0f), 0.0f, (float)MO_FOLD_DC_N);
@@ -2377,45 +2381,42 @@ static float nl_tan2(float w) {
   return t + t;
 }
 
-/* The construction fill is the same for every oscillator at a rate: it is
- * made once and copied into an oscillator's buffers the first time it
- * plays Noise Loop. */
-static float g_nl_fill[3][LE_MELD_LOOP_MAX];
-static le_meld_nloop g_nl_after; /* the generator after the fill */
-static float g_nl_rate = -1.0f;
-
-static void nl_tables(float rate) {
-  if (rate == g_nl_rate) return;
-  le_meld_nloop* l = &g_nl_after;
-  l->n = (int32_t)((rate + rate) / 20.0f);
-  if (l->n > LE_MELD_LOOP_MAX) l->n = LE_MELD_LOOP_MAX;
-  l->gx = 0xFFFFFFFFu;
-  l->gy = 0x0103BC47u;
+/* The construction fill is the same for every oscillator at a rate: the
+ * oscillator's owner makes it once and an oscillator copies it into its
+ * buffers the first time it plays Noise Loop. */
+void le_meld_nl_fill_build(le_meld_nl_fill* f, float rate) {
+  memset(f, 0, sizeof(*f));
+  le_meld_nloop l;
+  memset(&l, 0, sizeof(l));
+  f->n = (int32_t)((rate + rate) / 20.0f);
+  if (f->n > LE_MELD_LOOP_MAX) f->n = LE_MELD_LOOP_MAX;
+  l.gx = 0xFFFFFFFFu;
+  l.gy = 0x0103BC47u;
   for (int k = 0; k < 3; ++k) {
     int32_t w = 0;
-    for (int32_t i = 0; i < l->n; ++i) {
-      if (w == 0) w = l->n;
+    for (int32_t i = 0; i < f->n; ++i) {
+      if (w == 0) w = f->n;
       w--;
-      g_nl_fill[k][w] = nl_unit(nl_step(l));
+      f->buf[k][w] = nl_unit(nl_step(&l));
     }
   }
-  g_nl_rate = rate;
+  f->gx = l.gx;
+  f->gy = l.gy;
 }
 
 static void nl_ensure(le_meld_nloop* l) {
   if (l->built) return;
-  memcpy(l->buf, g_nl_fill, sizeof(g_nl_fill));
-  l->gx = g_nl_after.gx;
-  l->gy = g_nl_after.gy;
+  memcpy(l->buf, l->fill->buf, sizeof(l->fill->buf));
+  l->gx = l->fill->gx;
+  l->gy = l->fill->gy;
   l->w[0] = l->w[1] = l->w[2] = 0;
   l->built = 1;
 }
 
 /* A new oscillator's state. */
 static void nl_build(le_meld_nloop* l, float rate) {
-  nl_tables(rate);
   l->rate = rate;
-  l->n = g_nl_after.n;
+  l->n = l->fill->n;
   l->built = 0;
   l->ra = 1;
   l->rb = 0;
@@ -3053,9 +3054,11 @@ static float bubble_tick(le_meld_osc* o) {
 
 /* ---- the interface ---- */
 
-void le_meld_osc_init(le_meld_osc* o, float rate, uint32_t seed, float (*loop)[LE_MELD_LOOP_MAX]) {
+void le_meld_osc_init(le_meld_osc* o, float rate, uint32_t seed, float (*loop)[LE_MELD_LOOP_MAX],
+                      const le_meld_nl_fill* fill) {
   memset(o, 0, sizeof(*o));
   o->nloop.buf = loop;
+  o->nloop.fill = fill;
   le_meld_osc_tables();
   o->rate = rate;
   o->irate = fminf(rate, 44100.0f);
