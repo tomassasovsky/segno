@@ -183,9 +183,9 @@ typedef struct le_meld_osc {
   float hz;    /* the frequency the engine set */
   float note;  /* its note number */
   float ratio; /* the engine's pitch ratio apart from the note */
-  /* the macros: their value, target and per-sample step over 5 ms */
-  float m1, m2, m1_to, m2_to, m1_step, m2_step;
-  int32_t ramp_n, ramp_left; /* ramp_n: 5 ms in samples, every macro ramp's length */
+  /* the macros the last call gave; each type ramps its own macro values */
+  float m1_to, m2_to;
+  int32_t ramp_n; /* 5 ms in samples, every macro ramp's length */
   /* which macro this call changed (Live runs a macro's setter only then,
    * and the setter restarts its ramps even toward the same target); both
    * after a type change */
