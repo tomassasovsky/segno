@@ -2491,6 +2491,38 @@ static void input_push(le_tension* d, uint8_t kind, int32_t note, int32_t value,
   d->input[d->input_n++] = (le_tension_ev){d->event_at, kind, (uint8_t)note, (uint8_t)value, 0, x};
 }
 
+/* Segno: whether `n` more events fit and still leave room for a release
+ * of every key tracked and of a held sustain, so a release is never
+ * dropped. */
+static int input_room(const le_tension* d, int32_t n) {
+  return d->input_n + n + d->keys_n + (d->sustain_n > 0) <= LE_TENSION_INPUT;
+}
+
+static int is_expression(uint8_t kind) { return kind == EV_BEND || kind == EV_PRESSURE || kind == EV_MOD; }
+
+/* Segno: an expression change. Within a block only the last value of each
+ * kind reaches the voices; past the voices' share of the queue (half a
+ * voice's queue) the earliest change a later one of its kind replaces
+ * makes way, so a flood keeps the latest values and leaves the queues to
+ * the notes. */
+static void input_expression(le_tension* d, uint8_t kind, int32_t value, float x) {
+  int32_t n = 0, gone = -1;
+  uint32_t seen = 1u << kind;
+  for (int32_t i = d->input_n - 1; i >= 0; --i) {
+    const uint8_t k = d->input[i].kind;
+    if (!is_expression(k)) continue;
+    n++;
+    if (seen & (1u << k)) gone = i;
+    seen |= 1u << k;
+  }
+  if (n >= LE_TENSION_EVENTS / 2 || !input_room(d, 1)) {
+    if (gone < 0) return;
+    memmove(&d->input[gone], &d->input[gone + 1], sizeof(d->input[0]) * (size_t)(d->input_n - gone - 1));
+    d->input_n--;
+  }
+  input_push(d, kind, 0, value, x);
+}
+
 /* The allocator's output for slot `s` this block. */
 static void slot_push(le_tension* d, int32_t s, uint8_t kind, int32_t note, int32_t value, uint8_t flags) {
   if (s < 0 || s >= LE_TENSION_VOICE_SLOTS) return;
@@ -3765,6 +3797,7 @@ void le_tension_set_tempo(le_tension* d, float bpm) {
 int32_t le_tension_note_on(le_tension* d, uint32_t origin, int32_t note, int32_t velocity, int chord) {
   (void)chord;
   if (d == NULL || note < 0 || note > 127 || velocity < 1 || velocity > 127) return -1;
+  if (!input_room(d, 2)) return -1; /* Segno: no room before the next block */
   for (int32_t i = 0; i < d->keys_n; ++i) {
     if (d->keys[i].origin != origin) continue;
     input_push(d, EV_OFF, d->keys[i].note, 64, 0.0f);
@@ -3799,7 +3832,7 @@ int32_t le_tension_sustain(le_tension* d, uint32_t origin, int on) {
     return 0;
   }
   if (at >= 0) return 0;
-  if (d->sustain_n >= LE_TENSION_SUSTAIN_MAX) {
+  if (d->sustain_n >= LE_TENSION_SUSTAIN_MAX || (d->sustain_n == 0 && !input_room(d, 2))) {
     d->sustain_refused++;
     return -1;
   }
@@ -3814,11 +3847,11 @@ void le_tension_expression(le_tension* d, int32_t kind, float value) {
     /* a 14-bit bend, as the engine scales it */
     int32_t i = (int32_t)lrintf(clampf(value, -1.0f, 1.0f) * 8192.0f);
     if (i > 8191) i = 8191;
-    input_push(d, EV_BEND, 0, 0, (i >= 0 ? 0x1.0008p-13f : 0x1.0p-13f) * (float)i);
+    input_expression(d, EV_BEND, 0, (i >= 0 ? 0x1.0008p-13f : 0x1.0p-13f) * (float)i);
   } else if (kind == LE_SYNTH_MOD) {
-    input_push(d, EV_MOD, 0, (int32_t)lrintf(clampf(value, 0.0f, 1.0f) * 127.0f), 0.0f);
+    input_expression(d, EV_MOD, (int32_t)lrintf(clampf(value, 0.0f, 1.0f) * 127.0f), 0.0f);
   } else if (kind == LE_SYNTH_PRESSURE) {
-    input_push(d, EV_PRESSURE, 0, 0, (float)lrintf(clampf(value, 0.0f, 1.0f) * 127.0f) * C127);
+    input_expression(d, EV_PRESSURE, 0, (float)lrintf(clampf(value, 0.0f, 1.0f) * 127.0f) * C127);
   }
 }
 
@@ -3867,15 +3900,13 @@ int32_t le_tension_fade_oldest(le_tension* d) {
   return n;
 }
 
-/* The voices playing; a note waiting for the next block, or the body
- * still ringing, counts as one, so the engine renders it. */
+/* The voices playing; any event waiting for the next block, or the body
+ * still ringing, counts as one, so the engine renders it and the events
+ * reach the device. */
 int32_t le_tension_active(const le_tension* d) {
   if (d == NULL) return 0;
   if (d->count > 0) return d->count;
-  for (int32_t i = 0; i < d->input_n; ++i) {
-    if (d->input[i].kind == EV_ON) return 1;
-  }
-  return d->tail_active ? 1 : 0;
+  return d->input_n > 0 || d->tail_active ? 1 : 0;
 }
 
 int32_t le_tension_fading(const le_tension* d) {

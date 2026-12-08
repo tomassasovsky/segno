@@ -299,6 +299,45 @@ static void test_tension_voices(void) {
   CHECK(opr_peak(l + 48, N - 48) == 0.0f);
 }
 
+/* Segno: expression moves to an idle device count as activity, so the
+ * engine renders the next block and they reach the device; a stream of
+ * them never fills its queue, and the next note sounds. A flood within one
+ * block keeps the last value of each kind and leaves room for the notes
+ * and their releases: the note sounds bent as the last move says, and ends
+ * when it is let go. */
+static void test_tension_idle_expression(void) {
+  printf("test_tension_idle_expression\n");
+  enum { N = 4800 };
+  static float l[N], r[N];
+  tension_reference(&g_tension);
+  for (int32_t k = 0; k < 300; ++k) {
+    le_tension_expression(&g_tension, LE_SYNTH_BEND, (float)(k % 9) / 8.0f - 0.5f);
+    le_tension_expression(&g_tension, LE_SYNTH_PRESSURE, (float)(k % 5) / 4.0f);
+    CHECK(le_tension_active(&g_tension) == 1);
+    while (le_tension_active(&g_tension) > 0) le_tension_render(&g_tension, l, r, 48);
+  }
+  CHECK(g_tension.input_n == 0);
+  CHECK(le_tension_note_on(&g_tension, 1, 60, 100, 0) == 0);
+  le_tension_render(&g_tension, l, r, N);
+  CHECK(g_tension.count == 1 && opr_peak(l, N) > 0.05f);
+  tension_reference(&g_tension);
+  for (int32_t k = 0; k < 300; ++k) {
+    le_tension_expression(&g_tension, LE_SYNTH_BEND, (float)(k % 9) / 8.0f - 0.5f);
+    le_tension_expression(&g_tension, LE_SYNTH_MOD, (float)(k % 3) / 2.0f);
+  }
+  le_tension_expression(&g_tension, LE_SYNTH_BEND, 1.0f);
+  CHECK(g_tension.input_n <= LE_TENSION_EVENTS / 2);
+  CHECK(le_tension_note_on(&g_tension, 1, 60, 100, 0) == 0);
+  le_tension_render(&g_tension, l, r, N);
+  const le_tension_voice* v = tension_playing(&g_tension);
+  CHECK(g_tension.count == 1 && v != NULL && v->bend == 0x1.0008p-13f * 8191.0f);
+  CHECK(g_tension.cc1 == 127.0f);
+  le_tension_note_off(&g_tension, 1);
+  int32_t k = 0;
+  while (k < 400 && le_tension_active(&g_tension) > 0) le_tension_render(&g_tension, l, r, N), k++;
+  CHECK(k < 400 && g_tension.count == 0);
+}
+
 /* The body rings on after the strings, and the device stays active while
  * it does; then it reports it can stop. */
 static void test_tension_body_tail(void) {
@@ -410,6 +449,7 @@ static void run_tension_tests(void) {
   test_tension_voice_end_and_visits();
   test_tension_voices();
   test_tension_body_tail();
+  test_tension_idle_expression();
   test_engine_tension_slot_matches_offline();
   test_engine_tension_params_and_switching();
   test_engine_tension_midi();
