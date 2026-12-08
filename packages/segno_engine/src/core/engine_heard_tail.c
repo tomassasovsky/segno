@@ -310,17 +310,21 @@ static void le_heard_tail_rings(le_engine* e) {
 }
 
 /* Copies [n] frames of ring [r] ending at clock [last] (inclusive) into
- * [out], from its left (or only) channel, or from its right one when
- * [right]; frames outside the ring's current and previous runs read 0.
- * Returns 0 when the ring has not reached [last], or the callback overwrote
- * part of the window (or may be writing it, a block ahead of what it
- * published) while it was read. */
+ * [out] from its left (or only) channel and, when [out_r] is not NULL, into
+ * [out_r] from its right one. Both channels are copied against one reading
+ * of the ring's runs and checked once, so they come from the same frames;
+ * frames outside the current and previous runs read 0. Returns 0 when the
+ * ring has not reached [last], a channel asked for has no buffer, or the
+ * callback overwrote part of the window (or may be writing it, a block
+ * ahead of what it published) while it was read. */
 static int le_heard_tail_copy(le_heard_ring* r, uint32_t last, int32_t n,
-                              int right, float* out) {
-  const float* buf =
-      atomic_load_explicit(right ? &r->buf_r : &r->buf, memory_order_acquire);
-  if (buf == NULL || !atomic_load_explicit(&r->a_started,
-                                           memory_order_relaxed)) {
+                              float* out, float* out_r) {
+  const float* buf = atomic_load_explicit(&r->buf, memory_order_acquire);
+  const float* buf_r =
+      out_r != NULL ? atomic_load_explicit(&r->buf_r, memory_order_acquire)
+                    : NULL;
+  if (buf == NULL || (out_r != NULL && buf_r == NULL) ||
+      !atomic_load_explicit(&r->a_started, memory_order_relaxed)) {
     return 0;
   }
   const uint32_t mask = (uint32_t)r->cap - 1u;
@@ -337,7 +341,9 @@ static int le_heard_tail_copy(le_heard_ring* r, uint32_t last, int32_t n,
     const uint32_t clk = first + (uint32_t)i;
     const int in_run = (int32_t)(clk - begin) >= 0;
     const int in_prev = (int32_t)(clk - pbegin) >= 0 && (int32_t)(pend - clk) > 0;
-    out[i] = in_run || in_prev ? buf[clk & mask] : 0.0f;
+    const int live = in_run || in_prev;
+    out[i] = live ? buf[clk & mask] : 0.0f;
+    if (out_r != NULL) out_r[i] = live ? buf_r[clk & mask] : 0.0f;
   }
   /* The oldest frame read must still be in the ring now, with a block's
    * margin for the write the callback has not published yet, and the runs
@@ -415,9 +421,8 @@ static le_heard_tail* le_heard_tail_build(le_engine* e, int32_t t,
     j->in_r[l] =
         stereo ? (float*)malloc((size_t)j->window * sizeof(float)) : NULL;
     if (j->in[l] == NULL || (stereo && j->in_r[l] == NULL) ||
-        !le_heard_tail_copy(ring, end.last_clock, j->window, 0, j->in[l]) ||
-        (stereo && !le_heard_tail_copy(ring, end.last_clock, j->window, 1,
-                                       j->in_r[l]))) {
+        !le_heard_tail_copy(ring, end.last_clock, j->window, j->in[l],
+                            stereo ? j->in_r[l] : NULL)) {
       free(j->in[l]);
       free(j->in_r[l]);
       j->in[l] = NULL;

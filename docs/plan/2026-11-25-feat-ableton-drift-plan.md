@@ -105,7 +105,7 @@ safe like `synth_voice.c` (no allocation, locks or syscalls after init).
   numbers (`needs-hardware` for the measurement, as SEG-57 Part 1).
 - Gate: `needs-merge`.
 
-### P4. Fit against Live (the brainstorm's open items)
+### P4. Match against Live (the brainstorm's open items)
 
 - A render list: a reference patch and one parameter swept at a time (the
   open items 1-5), each rendered in Live 12 (exported audio kept outside
@@ -115,8 +115,9 @@ safe like `synth_voice.c` (no allocation, locks or syscalls after init).
   envelope times from the attack and decay curves, filter responses from
   swept noise, pan and detune from unison renders, spectra for the
   oscillators.
-- The fitted constants go into `drift_voice.c` with a comment naming the
-  measurement, and the brainstorm's open items are closed one by one.
+- Live's renders check the device; nothing is fitted to them. A value
+  settled by measuring the renders is tagged **[measured]** with the renders
+  it comes from, and the brainstorm's open items are closed one by one.
 - Live renders need Live's UI: the owner exports them, or a session drives
   Live with computer use after the owner grants it.
 - Gate: `needs-merge` (taste: the owner A/Bs Segno against Live by ear on
