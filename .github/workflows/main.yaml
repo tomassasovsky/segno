@@ -114,7 +114,7 @@ jobs:
         uses: awalsh128/cache-apt-pkgs-action@v1
         with:
           packages: libasound2-dev
-          version: "1"
+          version: "2"
       - name: Resolve the app's and every package's dependencies
         run: |
           dart pub global activate very_good_cli 1.5.0
@@ -173,7 +173,7 @@ jobs:
         uses: awalsh128/cache-apt-pkgs-action@v1
         with:
           packages: libasound2-dev
-          version: "1"
+          version: "2"
       - name: Resolve the app's dependencies
         run: |
           dart pub global activate very_good_cli 1.5.0
@@ -206,7 +206,7 @@ jobs:
         uses: awalsh128/cache-apt-pkgs-action@v1
         with:
           packages: libasound2-dev
-          version: "1"
+          version: "2"
       - name: Resolve the app's and every package's dependencies
         run: |
           dart pub global activate very_good_cli 1.5.0
@@ -253,7 +253,7 @@ jobs:
         uses: awalsh128/cache-apt-pkgs-action@v1
         with:
           packages: libasound2-dev
-          version: "1"
+          version: "2"
       - name: Resolve the app's dependencies
         id: pub-get
         run: flutter pub get
@@ -539,7 +539,7 @@ jobs:
         uses: awalsh128/cache-apt-pkgs-action@v1
         with:
           packages: libasound2-dev libpulse0
-          version: "1"
+          version: "2"
       # ccache (#1771), downloaded from its GitHub release: a TU that several
       # of the run's binaries build with the same flags is compiled once. The
       # cache is not kept between runs: this workflow only restores caches
@@ -687,7 +687,7 @@ jobs:
         uses: awalsh128/cache-apt-pkgs-action@v1
         with:
           packages: libasound2-dev libpulse0
-          version: "1"
+          version: "2"
       # ccache (#1771), downloaded from its GitHub release: a TU that several
       # of the run's binaries build with the same flags is compiled once. The
       # cache is not kept between runs: this workflow only restores caches
@@ -739,7 +739,7 @@ jobs:
         uses: awalsh128/cache-apt-pkgs-action@v1
         with:
           packages: libasound2-dev libpulse0
-          version: "1"
+          version: "2"
       # ccache (#1771), downloaded from its GitHub release: a TU that several
       # of the run's binaries build with the same flags is compiled once. The
       # cache is not kept between runs: this workflow only restores caches

@@ -100,7 +100,7 @@ jobs:
         uses: awalsh128/cache-apt-pkgs-action@v1
         with:
           packages: libasound2-dev libpulse0
-          version: "1"
+          version: "2"
 
   # A second job, not a second step: the action caches what it installs, and
   # in the job above libasound2-dev is already installed.
@@ -114,4 +114,4 @@ jobs:
         uses: awalsh128/cache-apt-pkgs-action@v1
         with:
           packages: libasound2-dev
-          version: "1"
+          version: "2"
