@@ -13,17 +13,19 @@ cmake_minimum_required(VERSION 3.16)
 # le_stretch.cpp, #1179) and, when SEGNO_ENABLE_PLUGINS is on, the plugin host.
 project(segno_engine_core VERSION 0.1.0 LANGUAGES C CXX)
 
+# The kinds that match the Looper X's (SEG-120..124): one TU per kind
+# beside engine_fx.c, which calls them. A glob, so each kind's PR adds
+# its files without touching the others' lines; ENGINE_SRC's engine*.c in
+# src/test/engine_build.sh matches them too.
+file(GLOB LE_FX_LX_SRC CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/core/engine_fx_lx_*.c")
+
 add_library(segno_engine SHARED
   # ---- core/: the portable engine (S1 split into per-concern TUs) ----
   core/engine.c              # residual control-thread core + shared helpers
   core/engine_digest.c       # SHA-256, file digests, directory fsync (engine-free)
   core/engine_fx.c           # the effects DSP (the FX chain kernels)
-  core/engine_fx_lx_delay.c  # the delay that matches the Looper X's (SEG-121)
-  core/engine_fx_lx_mod.c    # the Mod's four modes, matching the Looper X (SEG-124)
-  core/engine_fx_lx_reverb.c # the Room reverb's kernel (SEG-122)
-  core/engine_fx_lx_spring.c # the Spring's kernel (SEG-122)
-  core/engine_fx_lx_dynamics.c # the Compressor, Transient and HP/Gate (SEG-129)
-  core/engine_fx_lx_eq.c     # the EQ, matching the Looper X (SEG-129)
+  ${LE_FX_LX_SRC}            # the Looper X kinds engine_fx.c runs
   core/rt_alloc.c            # the audio-thread allocator (rt_alloc.h)
   core/engine_session.c      # session export / import / commit
   core/engine_devices.c      # device discovery, loopback, id resolution, backend
