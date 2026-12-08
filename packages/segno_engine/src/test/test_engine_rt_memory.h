@@ -572,6 +572,27 @@ static void test_audio_thread_takes_no_page_faults_with_track_jobs(void) {
   CHECK(g_rt_workers_tm.rounds > 0);
 }
 
+/* The same performance with the workers and a fork before each step. With
+ * the tracks as jobs the callback still writes only the engine's own memory,
+ * which fork() skips: a static it wrote (le_trk_jobs_begin's count of job
+ * blocks was one) would take a fault on its first write after each fork
+ * unless another thread had written that page first, which no thread does
+ * where the static's page holds nothing else that is written. */
+static void test_audio_thread_takes_no_page_faults_with_track_jobs_across_forks(void) {
+  printf("test_audio_thread_takes_no_page_faults_with_track_jobs_across_forks\n");
+  long worst = 0;
+  long blocks = 0;
+  const long faults = rt_run_performance_on(1, 1, &worst, &blocks, 2);
+  printf("  %ld blocks, a fork before each of 26 steps: %ld faults on the "
+         "audio thread (worst block %ld), %llu rounds\n",
+         blocks, faults, worst,
+         (unsigned long long)g_rt_workers_tm.rounds);
+  CHECK(blocks > 0);
+  CHECK(faults == 0);
+  CHECK(g_rt_workers_tm.running == 2);
+  CHECK(g_rt_workers_tm.rounds > 0);
+}
+
 static void test_audio_thread_takes_no_page_faults(void) {
   printf("test_audio_thread_takes_no_page_faults\n");
   long worst = 0;
@@ -1194,6 +1215,7 @@ static void run_rt_memory_tests(void) {
   test_audio_thread_takes_no_page_faults();
   test_audio_thread_takes_no_page_faults_across_forks();
   test_audio_thread_takes_no_page_faults_with_track_jobs();
+  test_audio_thread_takes_no_page_faults_with_track_jobs_across_forks();
   test_long_take_is_followed_by_the_prefaulter();
   test_late_take_is_walked_from_the_playhead();
   test_prefaulter_paces_and_follows_first();

@@ -34,7 +34,7 @@ static void tj_recipe(le_fx_recipe* r, const int32_t* kinds, int32_t n,
 }
 
 static void tj_session(int32_t workers, float* out,
-                       le_fx_workers_telemetry* tm) {
+                       le_fx_workers_telemetry* tm, uint64_t* job_blocks) {
   static const uint32_t sizes[] = {64, 17, 300, 1, 256, 513, 128, 64, 7, 640};
   static const int32_t synced[] = {LE_FX_PUMPER, LE_FX_SLICER,
                                    LE_FX_MODE_DELAY, LE_FX_TREMOLO};
@@ -136,6 +136,7 @@ static void tj_session(int32_t workers, float* out,
     ++step;
   }
   if (tm != NULL) le_engine_get_fx_workers_telemetry(e, tm);
+  *job_blocks = e->trk_job_blocks;
   CHECK(step > 1360); /* the whole script ran */
   le_engine_destroy(e);
 }
@@ -146,8 +147,8 @@ static float g_tj_out[TJ_FRAMES * FXW_OUT];
 static void test_trk_jobs_output_is_bit_identical(void) {
   printf("test_trk_jobs_output_is_bit_identical\n");
   le_fx_workers_telemetry tm;
-  le_test_trk_jobs_blocks = 0;
-  tj_session(0, g_tj_ref, &tm);
+  uint64_t job_blocks = 0;
+  tj_session(0, g_tj_ref, &tm, &job_blocks);
   CHECK(tm.rounds == 0);
   float peak = 0.0f;
   for (int64_t i = 0; i < (int64_t)TJ_FRAMES * FXW_OUT; ++i) {
@@ -155,11 +156,10 @@ static void test_trk_jobs_output_is_bit_identical(void) {
   }
   CHECK(peak > 0.05f);
   /* None with no worker, unless the whole suite forces them. */
-  CHECK(le_test_trk_jobs_force || le_test_trk_jobs_blocks == 0);
+  CHECK(le_test_trk_jobs_force || job_blocks == 0);
   for (int32_t w = 1; w <= LE_FX_WORKERS_MAX; ++w) {
-    le_test_trk_jobs_blocks = 0;
-    tj_session(w, g_tj_out, &tm);
-    CHECK(le_test_trk_jobs_blocks > 0); /* the tracks ran as jobs */
+    tj_session(w, g_tj_out, &tm, &job_blocks);
+    CHECK(job_blocks > 0); /* the tracks ran as jobs */
     int64_t d = -1;
     for (int64_t i = 0; i < (int64_t)TJ_FRAMES * FXW_OUT; ++i) {
       if (memcmp(&g_tj_ref[i], &g_tj_out[i], sizeof(float)) != 0) {
@@ -199,7 +199,7 @@ static void test_trk_jobs_output_is_bit_identical(void) {
 #define TJP_FRAMES (WT_LOOP * 6)
 
 static void tjp_session(int32_t workers, float* out,
-                        le_fx_workers_telemetry* tm) {
+                        le_fx_workers_telemetry* tm, uint64_t* job_blocks) {
   static const int32_t lane_kinds[] = {LE_FX_REVERB, LE_FX_DELAY};
   static const int32_t trk_kinds[] = {LE_FX_COMPRESSOR, LE_FX_CHORUS};
   static const int32_t t1_kinds[] = {LE_FX_ECHO, LE_FX_TREMOLO};
@@ -250,6 +250,7 @@ static void tjp_session(int32_t workers, float* out,
   CHECK(le_engine_get_lane_cache(e, 0, 0, &info) == LE_OK);
   CHECK(info.renders > 0); /* a print was made and played */
   if (tm != NULL) le_engine_get_fx_workers_telemetry(e, tm);
+  *job_blocks = e->trk_job_blocks;
   le_engine_destroy(e);
 }
 
@@ -259,11 +260,11 @@ static float g_tjp_out[TJP_FRAMES * 2];
 static void test_trk_jobs_prints_and_stops_are_bit_identical(void) {
   printf("test_trk_jobs_prints_and_stops_are_bit_identical\n");
   le_fx_workers_telemetry tm;
-  tjp_session(0, g_tjp_ref, NULL);
+  uint64_t job_blocks = 0;
+  tjp_session(0, g_tjp_ref, NULL, &job_blocks);
   for (int32_t w = 1; w <= 2; ++w) {
-    le_test_trk_jobs_blocks = 0;
-    tjp_session(w, g_tjp_out, &tm);
-    CHECK(le_test_trk_jobs_blocks > 0);
+    tjp_session(w, g_tjp_out, &tm, &job_blocks);
+    CHECK(job_blocks > 0);
     int64_t d = -1;
     for (int64_t i = 0; i < (int64_t)TJP_FRAMES * 2; ++i) {
       if (memcmp(&g_tjp_ref[i], &g_tjp_out[i], sizeof(float)) != 0) {
@@ -306,11 +307,10 @@ static uint64_t tj_job_blocks(int32_t workers, int32_t tracks,
   static float in[256 * FXW_IN];
   static float out[256 * FXW_OUT];
   for (int32_t i = 0; i < 256 * FXW_IN; ++i) in[i] = fxw_input(i % FXW_IN, i);
-  le_test_trk_jobs_blocks = 0;
   for (int32_t b = 0; b < FXW_SR / 10 / 32; ++b) {
     le_engine_process(e, out, in, 32);
   }
-  const uint64_t blocks = le_test_trk_jobs_blocks;
+  const uint64_t blocks = e->trk_job_blocks;
   le_engine_destroy(e);
   return blocks;
 }
