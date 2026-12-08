@@ -1972,7 +1972,7 @@ static void mono_start(le_drift* d, int32_t note, float vel) {
     start_on_lane(d, blk, k, note + kMonoTranspose[k], vel);
   }
   d->mono_current = note;
-  d->mono_fading = 0;
+  d->mono_fading &= ~((1 << lanes) - 1);
 }
 
 static void mono_release_all(le_drift* d) {
@@ -2187,7 +2187,7 @@ void le_drift_cut(le_drift* d) {
   if (d == NULL) return;
   if (d->mode == MODE_MONO) {
     for (int32_t k = 0; k < LE_DRIFT_LANES; ++k) lane_fade(&d->blocks[0].lane[k]);
-    d->mono_fading = 1;
+    d->mono_fading = (1 << LE_DRIFT_LANES) - 1;
     d->mono_held = 0;
   } else {
     for (int32_t s = 0; s < LE_DRIFT_VOICES / slot_lanes(d->mode); ++s) {
@@ -2215,8 +2215,9 @@ static int32_t count_lanes(const le_drift* d, int fading) {
   le_drift* m = (le_drift*)d;
   int32_t n = 0;
   if (d->mode == MODE_MONO) {
-    if (d->mono_fading != fading) return 0;
-    for (int32_t k = 0; k < LE_DRIFT_LANES; ++k) n += lane_busy(&d->blocks[0].lane[k]);
+    for (int32_t k = 0; k < LE_DRIFT_LANES; ++k) {
+      if (((d->mono_fading >> k) & 1) == fading) n += lane_busy(&d->blocks[0].lane[k]);
+    }
     return n;
   }
   for (int32_t s = 0; s < LE_DRIFT_VOICES / slot_lanes(d->mode); ++s) {
@@ -2236,13 +2237,21 @@ int32_t le_drift_fading(const le_drift* d) {
 int32_t le_drift_fade_oldest(le_drift* d) {
   if (d == NULL) return 0;
   if (d->mode == MODE_MONO) {
-    if (d->mono_fading || count_lanes(d, 0) == 0) return 0;
-    for (int32_t k = 0; k < LE_DRIFT_LANES; ++k) lane_fade(&d->blocks[0].lane[k]);
-    d->mono_fading = 1;
-    d->mono_n = 0;
-    d->mono_held = 0;
-    d->stolen++;
-    return 1;
+    /* the highest sounding lane, as a lower limit starts fewer: the note
+     * stays held on the lanes left, and ends with lane 0 */
+    for (int32_t k = LE_DRIFT_LANES - 1; k >= 0; --k) {
+      le_drift_lane* l = &d->blocks[0].lane[k];
+      if (((d->mono_fading >> k) & 1) || !lane_busy(l)) continue;
+      lane_fade(l);
+      d->mono_fading |= 1 << k;
+      if (k == 0) {
+        d->mono_n = 0;
+        d->mono_held = 0;
+      }
+      d->stolen++;
+      return 1;
+    }
+    return 0;
   }
   int32_t old = -1;
   for (int32_t s = 0; s < LE_DRIFT_VOICES / slot_lanes(d->mode); ++s) {
@@ -2250,9 +2259,10 @@ int32_t le_drift_fade_oldest(le_drift* d) {
     if (old < 0 || d->slots[s].struck < d->slots[old].struck) old = s;
   }
   if (old < 0) return 0;
+  const int32_t lanes = slot_sounding_lanes(d, old);
   slot_fade(d, old);
   d->stolen++;
-  return 1;
+  return lanes;
 }
 
 void le_drift_set_voice_limit(le_drift* d, int32_t limit) {

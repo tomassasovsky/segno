@@ -239,7 +239,7 @@ typedef struct le_drift {
   int32_t mono_current;
   uint32_t mono_origin_current;
   int32_t mono_held;
-  int32_t mono_fading;
+  int32_t mono_fading; /* bit k: lane k fades (Cut, the voice limit) */
   float mono_gain[LE_DRIFT_LANES];
   int32_t glide_on;
   /* Stereo's spread; Unison's lane gains (left, right) and detunes */
@@ -290,11 +290,13 @@ int32_t le_drift_held(const le_drift* d, uint32_t origin);
 void le_drift_cut(le_drift* d);
 
 /* At most `limit` sounding voices; the excess fades, the one struck
- * longest ago first. */
+ * longest ago first (in Mono, the highest lanes first, the note held). */
 void le_drift_set_voice_limit(le_drift* d, int32_t limit);
 
 /* Fades the sounding voice struck longest ago (the engine's budget across
- * every instrument). Returns 1, or 0 when none sounds. */
+ * every instrument): a slot's lanes, or in Mono its highest sounding lane
+ * (3, then 2, then 1, the note staying held; lane 0 ends it). Returns the
+ * number of lanes it faded, 0 when none sounds. */
 int32_t le_drift_fade_oldest(le_drift* d);
 
 /* The tempo the Sync rate modes follow (beats per minute, > 0). */

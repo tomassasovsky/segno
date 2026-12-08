@@ -1279,6 +1279,40 @@ static void test_drift_mono_voice_limit(void) {
   CHECK(drift_lane(&g_drift, 1)->gate == 1.0f && drift_lane(&g_drift, 2)->gate == 0.0f);
 }
 
+/* Mono: a voice limit just below the sounding lanes fades only the
+ * highest (3, then 2, then 1) and the note stays held on the rest; lane 0
+ * fading ends it. A slot's fade counts every lane it fades. */
+static void test_drift_mono_limit_fades_highest_lanes(void) {
+  printf("test_drift_mono_limit_fades_highest_lanes\n");
+  static float l[480], r[480];
+  drift_init(&g_drift, DRIFT_SR);
+  drift_set(&g_drift, LE_DRIFT_VOICE_MODE, 1.0f);
+  CHECK(le_drift_note_on(&g_drift, 1, 60, 100, 0) == 0);
+  le_drift_render(&g_drift, l, r, 64);
+  CHECK(le_drift_active(&g_drift) == 4);
+  le_drift_set_voice_limit(&g_drift, 3);
+  CHECK(le_drift_active(&g_drift) == 3 && le_drift_fading(&g_drift) == 1);
+  CHECK(drift_lane(&g_drift, 3)->env_stage[0] == (float)LE_DRIFT_STAGE_FADE);
+  for (int32_t k = 0; k < 3; ++k) CHECK(drift_lane(&g_drift, k)->gate == 1.0f);
+  CHECK(le_drift_held(&g_drift, 1) && g_drift.mono_n == 1);
+  le_drift_render(&g_drift, l, r, 480);
+  CHECK(le_drift_fading(&g_drift) == 0 && le_drift_active(&g_drift) == 3);
+  CHECK(drift_peak(l + 240, 240) > 0.0f);
+  CHECK(le_drift_fade_oldest(&g_drift) == 1); /* lane 2 */
+  CHECK(drift_lane(&g_drift, 2)->gate == 0.0f && drift_lane(&g_drift, 1)->gate == 1.0f);
+  le_drift_set_voice_limit(&g_drift, 1);
+  CHECK(le_drift_active(&g_drift) == 1 && le_drift_held(&g_drift, 1));
+  CHECK(drift_lane(&g_drift, 0)->gate == 1.0f);
+  CHECK(le_drift_fade_oldest(&g_drift) == 1); /* lane 0: the note ends */
+  CHECK(le_drift_active(&g_drift) == 0 && !le_drift_held(&g_drift, 1));
+  CHECK(g_drift.mono_n == 0 && le_drift_fade_oldest(&g_drift) == 0);
+  drift_init(&g_drift, DRIFT_SR);
+  drift_set(&g_drift, LE_DRIFT_VOICE_MODE, 3.0f); /* Unison: 4 lanes a slot */
+  CHECK(le_drift_note_on(&g_drift, 1, 60, 100, 0) == 0);
+  le_drift_render(&g_drift, l, r, 64);
+  CHECK(le_drift_fade_oldest(&g_drift) == 4);
+}
+
 static void run_drift_tests(void) {
   test_drift_every_type_renders();
   test_drift_filter_self_oscillates();
@@ -1315,6 +1349,7 @@ static void run_drift_tests(void) {
   test_drift_mono_full_stack();
   test_drift_restruck_note_order();
   test_drift_mono_voice_limit();
+  test_drift_mono_limit_fades_highest_lanes();
   test_engine_drift_slot_matches_offline();
   test_engine_drift_voice_budget();
   test_engine_drift_params_and_switching();

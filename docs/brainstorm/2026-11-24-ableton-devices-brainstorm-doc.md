@@ -298,7 +298,9 @@ step plus the last offset; band-limiting uses the unclamped effective step:
   released origin's entries all at once (one restart, and another origin's
   same note plays on); a full stack lets go of its oldest entry. The
   engine's voice limit caps Mono's lanes as it caps a slot's, and its
-  budget fades the voice struck longest ago.
+  budget fades the voice struck longest ago. A limit below Mono's sounding
+  lanes fades the highest first (3, then 2, then 1); the note stays held
+  on the rest.
 
 ### What cannot null, and why
 
