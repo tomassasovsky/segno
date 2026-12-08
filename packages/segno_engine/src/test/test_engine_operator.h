@@ -639,6 +639,67 @@ static void test_operator_pitch_env_switched_mid_note(void) {
   CHECK(opr_component(l + N / 2, N / 2, 440.0) > 0.9);
 }
 
+/* A sounding note follows Antialias, an operator's Fixed switch and its
+ * tuning: each change keeps it at the pitch the new setting plays, also
+ * during a glide. */
+static void test_operator_tuning_follows_mid_note(void) {
+  printf("test_operator_tuning_follows_mid_note\n");
+  enum { N = 9600 };
+  static float l[N], r[N];
+  /* Antialias on and off again */
+  opr_reference(&g_opr);
+  CHECK(le_operator_note_on(&g_opr, 1, 69, 127, 0) == 0);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(opr_component(l + N / 2, N / 2, 440.0) > 0.9);
+  opr_set(&g_opr, LE_OPERATOR_ANTIALIAS, 1.0f);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(opr_component(l + N / 2, N / 2, 440.0) > 0.9);
+  opr_set(&g_opr, LE_OPERATOR_ANTIALIAS, 0.0f);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(opr_component(l + N / 2, N / 2, 440.0) > 0.9);
+  /* Antialias on 100 ms into a linear 500 ms decay: the segment is aimed
+   * afresh over its length less the time gone counted in the new steps,
+   * so the decay ends at 250 ms */
+  opr_reference(&g_opr);
+  const int32_t env = LE_OPERATOR_OP(0, LE_OPERATOR_OP_ENV);
+  opr_set(&g_opr, env + LE_OPERATOR_ENV_DECAY_TIME, 500.0f);
+  opr_set(&g_opr, env + LE_OPERATOR_ENV_DECAY_SLOPE, 0.0f);
+  opr_set(&g_opr, env + LE_OPERATOR_ENV_SUSTAIN, 0.0f);
+  CHECK(le_operator_note_on(&g_opr, 1, 69, 127, 0) == 0);
+  le_operator_render(&g_opr, l, r, 4800);
+  opr_set(&g_opr, LE_OPERATOR_ANTIALIAS, 1.0f);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(fabsf(opr_peak(l + 3600 - 120, 240) - 0.4f) < 0.02f); /* halfway, at 175 ms */
+  CHECK(opr_peak(l + 7200 + 240, 1200) < 0.001f);
+  /* Fixed at 100 Hz, then off: the note's pitch; Coarse 2: an octave up */
+  opr_reference(&g_opr);
+  opr_op(&g_opr, 0, LE_OPERATOR_OP_FIXED_ON, 1.0f);
+  opr_op(&g_opr, 0, LE_OPERATOR_OP_FIXED_MULTI, 4.0f);
+  CHECK(le_operator_note_on(&g_opr, 1, 69, 127, 0) == 0);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(opr_component(l + N / 2, N / 2, 100.0) > 0.9);
+  opr_op(&g_opr, 0, LE_OPERATOR_OP_FIXED_ON, 0.0f);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(opr_component(l + N / 2, N / 2, 440.0) > 0.9);
+  opr_op(&g_opr, 0, LE_OPERATOR_OP_COARSE, 2.0f);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(opr_component(l + N / 2, N / 2, 880.0) > 0.9);
+  /* Fixed switched off during a mono glide: it glides to the note */
+  opr_reference(&g_opr);
+  opr_set(&g_opr, LE_OPERATOR_VOICES, 0.0f);
+  opr_set(&g_opr, LE_OPERATOR_GLIDE_ON, 1.0f);
+  opr_set(&g_opr, LE_OPERATOR_GLIDE_TIME, 100.0f);
+  opr_op(&g_opr, 0, LE_OPERATOR_OP_FIXED_ON, 1.0f);
+  opr_op(&g_opr, 0, LE_OPERATOR_OP_FIXED_MULTI, 4.0f);
+  CHECK(le_operator_note_on(&g_opr, 1, 57, 127, 0) == 0);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(le_operator_note_on(&g_opr, 2, 69, 127, 0) == 0);
+  le_operator_render(&g_opr, l, r, 960);
+  opr_op(&g_opr, 0, LE_OPERATOR_OP_FIXED_ON, 0.0f);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(opr_component(l + N / 2, N / 2, 440.0) > 0.9);
+}
+
 /* A new voice that glides (Glide on, several voices) sounds at pitch 0
  * until the glide's first step, 32 samples on, which starts from the last
  * note. */
@@ -1045,6 +1106,7 @@ static void run_operator_tests(void) {
   test_operator_circuit_digests();
   test_operator_glide_new_voice();
   test_operator_pitch_env_switched_mid_note();
+  test_operator_tuning_follows_mid_note();
   test_operator_controllers_rest();
   test_operator_voice_bookkeeping();
   test_operator_steal_waits();
