@@ -34,6 +34,7 @@ extern "C" {
 #define LE_ANALOG_SUSTAIN_MAX 16
 #define LE_ANALOG_RING 16       /* an oscillator's band-limited impulses */
 #define LE_ANALOG_BLIT 833      /* the band-limited impulse's table */
+#define LE_ANALOG_FADE_BLOCKS 3 /* a faded voice's fade, in blocks (3 ms) */
 
 /* A linear ramp toward a target in a fixed number of steps. */
 typedef struct le_analog_ramp {
@@ -156,6 +157,10 @@ typedef struct le_analog_voice {
   /* the voice's record */
   uint8_t active, was_active;
   int32_t idle, pending;
+  /* Segno's voice budget: a fade's samples of gain left (of
+   * LE_ANALOG_FADE_BLOCKS blocks) and its direction: -1 out, +1 back in
+   * after a new note, 0 none */
+  int32_t fade_left, fade_dir;
   /* the modules */
   le_analog_lfo lfo[2];
   le_analog_osc osc[2];
@@ -274,10 +279,13 @@ void le_analog_release_matching(le_analog* d, uint32_t mask, uint32_t value);
 int32_t le_analog_held(const le_analog* d, uint32_t origin);
 void le_analog_cut(le_analog* d);
 void le_analog_set_voice_limit(le_analog* d, int32_t limit);
-/* The voice budget: the start number of the oldest voice playing, or
- * UINT64_MAX when none plays (le_analog_share_clock numbers them from a counter
- * shared with the engine's other instruments); le_analog_fade_oldest fades the
- * whole device, as a cut. */
+/* The voice budget: the start number of the oldest voice playing and not
+ * fading, or UINT64_MAX when none plays (le_analog_share_clock numbers them
+ * from a counter shared with the engine's other instruments; a new note on
+ * a voice numbers it again); le_analog_fade_oldest fades that voice's note
+ * with its unison copies over LE_ANALOG_FADE_BLOCKS blocks and returns how
+ * many voices that was. A voice limit caps the notes the allocator plays
+ * and the unison copies of each, and fades the voices over it. */
 void le_analog_share_clock(le_analog* d, uint64_t* clock);
 uint64_t le_analog_oldest(const le_analog* d);
 int32_t le_analog_fade_oldest(le_analog* d);

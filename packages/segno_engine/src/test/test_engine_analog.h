@@ -477,6 +477,81 @@ static void test_engine_analog_idle_expression(void) {
   le_engine_destroy(e);
 }
 
+/* The voice budget fades the oldest note with its unison copies, over 3
+ * blocks, and the newer notes keep sounding. */
+static void test_analog_fade_oldest(void) {
+  printf("test_analog_fade_oldest\n");
+  float l[480], r[480];
+  analog_reference(&g_analog);
+  analog_set(&g_analog, LE_ANALOG_UNISON_ON, 1.0f);
+  analog_set(&g_analog, LE_ANALOG_UNISON, 0.0f); /* 2 copies */
+  CHECK(le_analog_note_on(&g_analog, 1, 60, 127, 0) == 0);
+  le_analog_render(&g_analog, l, r, 96);
+  CHECK(le_analog_note_on(&g_analog, 2, 64, 127, 0) == 0);
+  CHECK(le_analog_note_on(&g_analog, 3, 67, 127, 0) == 0);
+  le_analog_render(&g_analog, l, r, 96);
+  CHECK(le_analog_active(&g_analog) == 6);
+  const uint64_t first = le_analog_oldest(&g_analog);
+  CHECK(le_analog_fade_oldest(&g_analog) == 2);
+  CHECK(le_analog_active(&g_analog) == 4 && le_analog_fading(&g_analog) == 2);
+  CHECK(le_analog_oldest(&g_analog) > first);
+  le_analog_render(&g_analog, l, r, 3 * 48);
+  CHECK(le_analog_active(&g_analog) == 4 && le_analog_fading(&g_analog) == 0);
+  CHECK(g_analog.voices[0].active == 0 && g_analog.voices[16].active == 0);
+  CHECK(le_analog_held(&g_analog, 2) && le_analog_held(&g_analog, 3));
+  CHECK(g_analog.voices[1].held == 1 && g_analog.voices[2].held == 1);
+  /* the key's release later sends nothing, a new note takes the slot */
+  le_analog_note_off(&g_analog, 1);
+  CHECK(le_analog_note_on(&g_analog, 4, 72, 127, 0) == 0);
+  le_analog_render(&g_analog, l, r, 96);
+  CHECK(le_analog_active(&g_analog) == 6);
+}
+
+/* A voice limit caps the notes the allocator plays: a third note takes
+ * the oldest of two voices. */
+static void test_analog_voice_limit(void) {
+  printf("test_analog_voice_limit\n");
+  float l[96], r[96];
+  analog_reference(&g_analog);
+  le_analog_set_voice_limit(&g_analog, 2);
+  CHECK(le_analog_note_on(&g_analog, 1, 60, 127, 0) == 0);
+  CHECK(le_analog_note_on(&g_analog, 2, 64, 127, 0) == 0);
+  CHECK(le_analog_note_on(&g_analog, 3, 67, 127, 0) == 0);
+  le_analog_render(&g_analog, l, r, 96);
+  CHECK(le_analog_active(&g_analog) == 2);
+  CHECK(g_analog.voices[0].note == 67 && g_analog.voices[1].note == 64);
+  /* lowered under the voices playing: the oldest fades */
+  le_analog_set_voice_limit(&g_analog, 1);
+  CHECK(le_analog_active(&g_analog) == 1 && le_analog_fading(&g_analog) == 1);
+  CHECK(g_analog.voices[0].held == 1 && g_analog.voices[0].note == 67);
+}
+
+/* The review's case: a pad and Analog (Unison 2) over the limit, the
+ * oldest Analog note fades and the newer one keeps sounding. */
+static void test_engine_analog_budget(void) {
+  printf("test_engine_analog_budget\n");
+  le_engine* e = ins_engine(INS_SR);
+  le_synth* s = (le_synth*)e->synth;
+  CHECK(le_engine_set_voice_limit(e, 6) == LE_OK);
+  CHECK(le_engine_set_instrument(e, 0, syn_patch("pad"), NULL) == LE_OK);
+  CHECK(le_engine_set_instrument_device(e, 1, LE_INST_DEVICE_ANALOG, NULL) == LE_OK);
+  CHECK(le_engine_set_instrument_device_param(e, 1, LE_ANALOG_UNISON_ON, 1.0f) == LE_OK);
+  drift_run(e, 64, 64, 1, NULL, NULL);
+  CHECK(le_engine_instrument_note_on(e, 1, 10, 48, 100) == LE_OK);
+  drift_run(e, 64, 64, 1, NULL, NULL);
+  CHECK(le_engine_instrument_note_on(e, 1, 11, 55, 100) == LE_OK);
+  drift_run(e, 64, 64, 1, NULL, NULL);
+  CHECK(le_analog_active(eng_analog(e, 1)) == 4);
+  for (int32_t k = 0; k < 3; ++k) {
+    CHECK(le_engine_instrument_note_on(e, 0, 20 + (uint32_t)k, 60 + k, 100) == LE_OK);
+  }
+  drift_run(e, 960, 64, 1, NULL, NULL);
+  CHECK(le_synth_active(s, 0) == 3);
+  CHECK(le_analog_active(eng_analog(e, 1)) == 2 && le_analog_fading(eng_analog(e, 1)) == 0);
+  CHECK(le_analog_held(eng_analog(e, 1), ins_origin(11)));
+  le_engine_destroy(e);
+}
+
 static void run_analog_tests(void) {
   test_analog_levels();
   test_analog_c4_period();
@@ -492,8 +567,11 @@ static void run_analog_tests(void) {
   test_analog_saved_state();
   test_analog_curves();
   test_analog_glide();
+  test_analog_fade_oldest();
+  test_analog_voice_limit();
   test_engine_analog_slot_matches_offline();
   test_engine_analog_params_and_switching();
   test_engine_analog_midi();
   test_engine_analog_idle_expression();
+  test_engine_analog_budget();
 }
