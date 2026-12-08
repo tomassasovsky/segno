@@ -831,9 +831,11 @@ void main() {
     test("at 48 kHz / 32 with two workers, beside Ed's Racks on all four "
         'inputs, racks on seven tracks fit and on eight do not; one on the '
         'output fits and two do not (#1724)', () {
-      // Those runs charged Ed's Rack 2624 ns a frame. SEG-130's Wah has
-      // since raised its charge, so the calibration keeps the rack that ran.
-      const ns = 2624;
+      // Those runs charged Ed's Rack 2624 ns a frame. SEG-130's Wah raised
+      // the charge to 2739, which still admits those rigs, and beside the
+      // four inputs and one on the output it now admits one track, not two.
+      final ns = fxChainCostNs(rack, period: 32, sampleRate: 48000);
+      expect(ns, 2739);
       final budget = fxBudgetNs(48000, period: 32);
       int load(int inputs, int tracks, {int outputs = 0}) => fxLoadNs(
         serial: outputs * ns,
@@ -847,9 +849,9 @@ void main() {
       expect(load(4, 8), greaterThan(budget));
       expect(load(4, 0, outputs: 1), lessThanOrEqualTo(budget));
       expect(load(4, 0, outputs: 2), greaterThan(budget));
-      // Beside the four and one on the output: two tracks, not three.
-      expect(load(4, 2, outputs: 1), lessThanOrEqualTo(budget));
-      expect(load(4, 3, outputs: 1), greaterThan(budget));
+      // Beside the four and one on the output: one track, not two.
+      expect(load(4, 1, outputs: 1), lessThanOrEqualTo(budget));
+      expect(load(4, 2, outputs: 1), greaterThan(budget));
       // The rigs that dropped out are refused too.
       expect(load(4, 0, outputs: 3), greaterThan(budget));
       expect(load(4, 6, outputs: 1), greaterThan(budget));

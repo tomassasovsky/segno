@@ -647,9 +647,11 @@ static void test_lofi_offline_equals_live(void) {
     le_fx_state* live = dyn_state(ty, sr);
     live->clock_src = &frame;
     live->hop_seed = 5;
+    live->owner_id = 9;
     le_fx_state* off = dyn_state(ty, sr);
     off->clocked = 1;
-    off->hop_seed = 5; /* a render copies the owner's seed */
+    off->hop_seed = 5; /* a render copies the owner's seed and number */
+    off->owner_id = 9;
     float p[LE_FX_PARAMS] = {0};
     le_fx_defaults(ty, p);
     if (ty == LE_FX_DEGRADE) {

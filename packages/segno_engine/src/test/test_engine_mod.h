@@ -189,13 +189,15 @@ static int dbl_windows(const float* p, int sr, int n, int win, int maxlag,
   return w;
 }
 
-/* The doubler against the Dub, Studio and Vocal racks' captures (#1445):
- * the dry signal at 0.31 and one copy a side at 0.95, at a random delay
- * that holds 125 to 175 ms between 25 ms crossfades, drawn independently
- * left and right, up to 1 ms at 0 % separation, 51 ms at 50 % and 100 ms at
- * 100 %. A delay can be drawn anywhere from 0 up (SEG-130). At 0 % mix the
- * copy collapses onto the dry signal: nearly every draw is 0 samples, and
- * the output is the input times 0.31 + 0.95. */
+/* The doubler against the Dub, Studio and Vocal racks' captures (#1445,
+ * SEG-130): the dry signal at 0.31 and one copy a side at 0.95, at a
+ * random delay that holds 125 to 187.5 ms, then crossfades to the next at
+ * equal power over 125 ms, drawn independently left and right, up to 1 ms
+ * at 0 % separation, 51 ms at 50 % and 101 ms at 100 %. A delay can be
+ * drawn anywhere from 0 up. At 0 % mix the copy collapses onto the dry
+ * signal: nearly every draw is 0 samples, and the output is the input
+ * scaled, by 0.31 + 0.95 = 1.26 between crossfades and up to
+ * 0.31 + 0.95 sqrt 2 = 1.65 inside one. */
 static void test_doubler_matches_the_capture(void) {
   printf("test_doubler_matches_the_capture\n");
   const int sr = 48000;

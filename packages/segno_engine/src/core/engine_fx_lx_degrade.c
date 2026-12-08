@@ -383,7 +383,9 @@ static void le_lx_degrade_tick_aa(le_lx_degrade* d, float* l, float* r) {
     const float p = le_lx_degrade_period(d, peak);
     float ip;
     d->per = p;
-    if (p < 1.0f) {
+    /* A period that is not a number (an input too large for the envelope)
+     * is taken as 1, so the phase stays a number. */
+    if (!(p >= 1.0f)) {
       ip = 1.0f;
       d->per = 1.0f;
     } else if (d->per_max >= p || p != p || d->per_max != d->per_max) {
@@ -413,7 +415,11 @@ static void le_lx_degrade_tick_aa(le_lx_degrade* d, float* l, float* r) {
     const float half = d->levels * 0.5f;
     const float ql = le_lx_degrade_quantise(d, d->qoff + hl * half);
     const float qr = le_lx_degrade_quantise(d, d->qoff + hr * half);
-    const float s14 = ph1 * -64.0f;
+    float s14 = ph1 * -64.0f;
+    /* 0 to 64 for any phase in [-1, 0]; held there, so no input reads
+     * outside the table. */
+    if (!(s14 >= 0.0f)) s14 = 0.0f;
+    if (s14 > 64.0f) s14 = 64.0f;
     const int ip = (int32_t)s14;
     const float fr = s14 - (float)ip;
     le_lx_degrade_step(d->ring[0], d->ri[0], ip, fr, ql - d->qprev[0]);
@@ -508,7 +514,7 @@ static void le_lx_degrade_tick_plain(le_lx_degrade* d, float* l, float* r) {
   if (cnt == 0) {
     const float p = le_lx_degrade_period(d, peak);
     d->per = p;
-    if (p < 1.0f) {
+    if (!(p >= 1.0f)) { /* NaN too, as on the anti-aliased path */
       d->per = 1.0f;
     } else if (d->per_max < p) {
       d->per = d->per_max;

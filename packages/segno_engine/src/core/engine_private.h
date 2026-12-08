@@ -757,6 +757,10 @@ typedef struct le_fx_state {
    * The offline renderers stand in for a live owner and copy its seed. Written once by
    * the control thread before any audio runs; read-only afterwards. */
   int32_t hop_seed;
+  /* This chain owner's own number (le_fx_*_owner_id, engine_fx.h), which
+   * seeds its effects' random draws (le_fx_kind_seed). 0, the calloc'd
+   * default, is also track 0's lane 0. Set and copied as [hop_seed] is. */
+  int32_t owner_id;
   /* The clock an octaver's hop is anchored to (#941): the engine frame
    * (mod 2^32) of the sample being processed, so its heavy ticks fall on
    * absolute frames whatever instant it was reset at. A live owner reads the

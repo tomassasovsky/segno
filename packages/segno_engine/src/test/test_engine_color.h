@@ -1,11 +1,12 @@
 /* The Wah, Doubler, Vinyl and Degrade (SEG-130): the Looper X's own. Each
  * kind is checked against a reference render that matches the pedal's
- * captures (the rig repository's model of each, the same arithmetic); the
- * tables are test_engine_color_ref.inc. Also the generators the Doubler,
+ * captures (the same arithmetic); the tables are
+ * test_engine_color_ref.inc. Also the generators the Doubler,
  * Vinyl and Degrade draw from, and how each instance seeds its own.
  * Included by test_engine_core.c after the Mod tests; reuses the dynamics
  * tests' helpers (dyn_state, dyn_run, dyn_free). */
 
+#include "engine_fx_lx_degrade.h"
 #include "engine_fx_lx_doubler.h"
 #include "engine_fx_lx_rand.h"
 #include "test_engine_color_ref.inc"
@@ -24,7 +25,7 @@ static float color_noise(uint32_t* s) {
 }
 
 /* The reference renders' stimulus at [sr]: a 440 Hz sine at 0.2 and noise
- * at 0.05 (gen_ref.c builds the same at 48 kHz). */
+ * at 0.05 (the reference renders, generated at 48 kHz, use the same). */
 static void color_ref_input(float* x, int n, int sr) {
   uint32_t s = 7u;
   for (int i = 0; i < n; ++i) {
@@ -123,9 +124,10 @@ static void test_color_holds_level_at_every_rate(void) {
 /* The generators. The Vinyl and the Degrade draw from the C library's
  * rand() as glibc builds it: seeded with 1, its first draws are glibc's.
  * Seeds reduce mod 2^31 - 1, 0 as 1, for both generators. Each instance
- * seeds from its slot: the reference test's slot 0 (hop seed 0) runs the
- * Vinyl and the Degrade from 1. A fresh instance renders the same each
- * time; two owners' doublers and vinyls differ. The Wah draws nothing,
+ * seeds from its owner's number and its slot: the reference test's slot 0
+ * of owner 0 runs the Vinyl and the Degrade from 1. A fresh instance
+ * renders the same each time; the doublers and vinyls of two owners that
+ * share a hop seed differ. The Wah draws nothing,
  * and the Degrade as the rack sets it plays nothing that depends on its
  * draws, so their two owners sound alike. */
 static void test_color_generators(void) {
@@ -154,8 +156,12 @@ static void test_color_generators(void) {
     color_run(COLOR_KINDS[k], p, COLOR_SR, x, a, NULL, n);
     color_run(COLOR_KINDS[k], p, COLOR_SR, x, b, NULL, n);
     CHECK(memcmp(a, b, sizeof(float) * (size_t)n) == 0);
+    /* Track 0's lane 0 (the runs above: owner 0, hop seed 0) and track 4's
+     * share a hop seed, but not a number. */
+    CHECK(le_fx_lane_hop_seed(4, 0) == le_fx_lane_hop_seed(0, 0));
     le_fx_state* fx = dyn_state(COLOR_KINDS[k], COLOR_SR);
-    fx->hop_seed = 77; /* another owner */
+    fx->hop_seed = le_fx_lane_hop_seed(4, 0);
+    fx->owner_id = le_fx_lane_owner_id(4, 0);
     uint32_t clock = 0;
     dyn_run(fx, COLOR_KINDS[k], p, COLOR_SR, x, b, NULL, n, &clock);
     dyn_free(fx);
@@ -168,6 +174,66 @@ static void test_color_generators(void) {
   free(x);
   free(a);
   free(b);
+}
+
+/* An input too large for the Degrade's envelope (its depth up, so the
+ * envelope moves the period) leaves the period at 1 and the phase a
+ * number, so every take reads inside the step table. */
+static void test_degrade_huge_input_keeps_its_period(void) {
+  printf("test_degrade_huge_input_keeps_its_period\n");
+  float v[LE_LX_DEGRADE_PARAMS] = {
+      1.0f, 0.0f, 0.0f, 0.0f, 0.5f, 1.0f, 0.5f, 0.75f, 0.0f,
+      0.5f, 0.0f, 0.5f, 0.33f, 0.33f, 1.0f, 1.0f, 0.5f};
+  static le_lx_degrade d;
+  le_lx_degrade_prepare(&d, 48000.0f, v, 1u);
+  int ok = 1;
+  for (int i = 0; i < 48000; ++i) {
+    if (i % LE_LX_DEGRADE_BLOCK == 0) le_lx_degrade_begin(&d);
+    float l = (i & 1) ? 3e38f : -3e38f, r = l;
+    le_lx_degrade_tick(&d, &l, &r);
+    ok &= d.per >= 1.0f && d.per <= d.per_max && d.ph == d.ph &&
+          d.ph >= -1.0f && d.ph <= d.per_max;
+  }
+  printf("  period %g, phase %g\n", d.per, d.ph);
+  CHECK(ok);
+}
+
+/* Every live chain owner has its own number, whatever hop seed it shares
+ * (le_fx_*_owner_id): the lanes, the buses, the monitors, the all-tracks
+ * instances and the output buses. */
+static void test_fx_owner_ids_differ(void) {
+  printf("test_fx_owner_ids_differ\n");
+  le_engine* e = le_engine_create();
+  enum {
+    N = LE_MAX_TRACKS * (LE_MAX_LANES + 1) + LE_MAX_MONITORED_INPUTS +
+        2 * LE_MAX_OUTPUT_BUSES
+  };
+  static int32_t ids[N];
+  int n = 0;
+  for (int t = 0; t < LE_MAX_TRACKS; ++t) {
+    for (int l = 0; l < LE_MAX_LANES; ++l) {
+      ids[n++] = e->tracks[t].lanes[l].fx.owner_id;
+    }
+    ids[n++] = e->tracks[t].bus.fx.owner_id;
+  }
+  for (int c = 0; c < LE_MAX_MONITORED_INPUTS; ++c) {
+    ids[n++] = e->monitors[c].fx.owner_id;
+  }
+  for (int k = 0; k < LE_MAX_OUTPUT_BUSES; ++k) {
+    ids[n++] = e->all_tracks_fx[k].owner_id;
+    ids[n++] = e->outputs[k].fx.fx.owner_id;
+  }
+  CHECK(n == N);
+  int dup = 0;
+  for (int i = 0; i < n; ++i) {
+    for (int j = i + 1; j < n; ++j) dup += ids[i] == ids[j];
+  }
+  printf("  %d owners, %d sharing a number\n", n, dup);
+  CHECK(dup == 0);
+  /* live input 0 and track 1's lane 0 share a hop seed */
+  CHECK(e->monitors[0].fx.hop_seed == e->tracks[1].lanes[0].fx.hop_seed);
+  CHECK(e->monitors[0].fx.owner_id != e->tracks[1].lanes[0].fx.owner_id);
+  le_engine_destroy(e);
 }
 
 /* The vinyl's bed follows the input, as the Looper X's does: in digital
@@ -216,5 +282,7 @@ static void run_color_tests(void) {
   test_color_matches_the_reference();
   test_color_holds_level_at_every_rate();
   test_color_generators();
+  test_fx_owner_ids_differ();
+  test_degrade_huge_input_keeps_its_period();
   test_vinyl_bed_follows_the_input();
 }

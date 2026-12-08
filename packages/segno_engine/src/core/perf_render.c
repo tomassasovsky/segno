@@ -2699,6 +2699,7 @@ static le_pr_wet_run* le_pr_wet_open(const le_pr_manifest* m,
    * approximated, like every arm-time slot here (an empty delay ring, a cold
    * reverb). */
   fx->hop_seed = le_fx_lane_hop_seed(channel, lane);
+  fx->owner_id = le_fx_lane_owner_id(channel, lane);
   /* ...and its FX clock at capture frame 0 (#941), so arm-time resets
    * anchor octaver hops where the live chain did. */
   fx->clock = m->perf_arm_fx_clock;
@@ -3114,6 +3115,7 @@ static le_pr_master_run* le_pr_master_open(const le_pr_manifest* m,
   /* The captured output bus's hop-stagger seed (#915), and the reset each
    * arm-time slot got when its type landed (see le_pr_wet_open). */
   fx->hop_seed = le_fx_output_hop_seed(m->arm_capture_bus);
+  fx->owner_id = le_fx_output_owner_id(m->arm_capture_bus);
   fx->clock = m->perf_arm_fx_clock; /* see le_pr_wet_open */
   fx->clocked = 1;
   le_pr_tempo_init(&run->tempo, m);

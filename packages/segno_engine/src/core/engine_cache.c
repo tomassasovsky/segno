@@ -1150,7 +1150,7 @@ static void le_cache_schedule_lane(le_engine* e, struct le_fx_cache* c,
   /* The channel handling the fingerprint above was taken over, not a fresh
    * read: the job must render exactly the chain its key names. */
   le_fx_frozen_fill(&job->chain, count, count, chain_on, types, raw_en, params,
-                    chan, chan_any, ln->fx.hop_seed);
+                    chan, chan_any, ln->fx.hop_seed, ln->fx.owner_id);
   /* Rendered as the lap that began at the last loop top, the one before the
    * top the print is expected to engage at: a clock LFO's phase follows
    * the clock it is rendered at (#1620). */
@@ -1383,7 +1383,7 @@ static void le_cache_schedule_track(le_engine* e, struct le_fx_cache* c,
   job->sample_rate = sr;
   job->fx_cap = e->fx_delay_frames;
   le_fx_frozen_fill(&job->chain, count, count, chain_on, types, raw_en, params,
-                    chan, chan_any, b->fx.hop_seed);
+                    chan, chan_any, b->fx.hop_seed, b->fx.owner_id);
   /* Rendered as the lap that began at the last loop top, the one before the
    * top the print is expected to engage at: a clock LFO's phase follows
    * the clock it is rendered at (#1620). */
@@ -1720,9 +1720,10 @@ void le_fx_frozen_fill(le_fx_frozen_chain* c, int32_t count, int32_t pre,
                        const int32_t* enabled,
                        const float params[LE_FX_MAX][LE_FX_PARAMS],
                        const le_fx_chan* chan, int32_t chan_any,
-                       int32_t hop_seed) {
+                       int32_t hop_seed, int32_t owner_id) {
   memset(c, 0, sizeof(*c));
   c->hop_seed = hop_seed;
+  c->owner_id = owner_id;
   if (count < 0) count = 0;
   if (count > LE_FX_MAX) count = LE_FX_MAX;
   if (pre < 0) pre = 0;
@@ -1746,7 +1747,7 @@ void le_fx_frozen_capture(le_fx_frozen_chain* c, _Atomic int32_t* count,
                           _Atomic int32_t* chan_in, _Atomic int32_t* chan_out,
                           _Atomic uint32_t* gl, _Atomic uint32_t* gr,
                           _Atomic uint32_t* level, _Atomic int32_t* rack,
-                          int32_t hop_seed) {
+                          int32_t hop_seed, int32_t owner_id) {
   int32_t n = load_i32(count);
   if (n < 0) n = 0;
   if (n > LE_FX_MAX) n = LE_FX_MAX;
@@ -1765,7 +1766,7 @@ void le_fx_frozen_capture(le_fx_frozen_chain* c, _Atomic int32_t* count,
   le_fx_chan_snapshot(chan, &chan_any, n, chan_in, chan_out, gl, gr, level,
                       rack);
   le_fx_frozen_fill(c, n, load_i32(pre), load_i32(chain_on), types, en, params,
-                    chan, chan_any, hop_seed);
+                    chan, chan_any, hop_seed, owner_id);
 }
 
 int le_fx_frozen_has(const le_fx_frozen_chain* c, int32_t from, int32_t to,
@@ -1803,6 +1804,7 @@ int32_t le_fx_frozen_state_init(le_fx_state* fx, const le_fx_frozen_chain* c,
    * more passes, an LFO further on), so the audio thread swaps a print in
    * only where the live chain's run matches it (le_run_matches_print). */
   fx->hop_seed = c->hop_seed;
+  fx->owner_id = c->owner_id;
   fx->clock = c->clock0;
   fx->clocked = 1;
   fx->steady = ~(uint64_t)0;

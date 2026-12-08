@@ -5095,17 +5095,17 @@ static inline double le_lfo_step(double ph, double inc) {
 }
 
 /* The seed a kind's fresh block was given (fx_kind_state): the owner's
- * hop-stagger seed and the slot, so two owners' noise differs and an
- * owner's is the same from every fresh block (the plan's per-owner
- * seeding, as the hop phase is). */
+ * number (le_fx_state::owner_id) and the slot, so two owners' noise
+ * differs and an owner's is the same from every fresh block. */
 static uint32_t le_fx_kind_seed(const void* ks);
-/* le_fx_kind_seed for slot 0 of an owner whose hop seed is 0. */
+/* le_fx_kind_seed for slot 0 of owner 0 (track 0's lane 0, and a
+ * standalone state). */
 #define LE_FX_KIND_SEED_FIRST 2654435761u
 /* The seed of the C library generator a kind's instance draws from (the
  * Vinyl's and the Degrade's, le_lx_srand), from its slot's seed: 1 for
- * slot 0 of an owner whose hop seed is 0, the seed rand() runs from
- * unseeded and the Looper X's captures start from, and another for each
- * other slot and owner, so two vinyls do not crackle in step. */
+ * slot 0 of owner 0, the seed rand() runs from unseeded and the Looper X's
+ * captures start from, and another for each other slot and owner, so two
+ * vinyls do not crackle in step. */
 static uint32_t le_fx_kind_rand_seed(const void* ks) {
   return le_lx_rand_seed(le_fx_kind_seed(ks) - LE_FX_KIND_SEED_FIRST + 1u);
 }
@@ -6531,7 +6531,11 @@ static void fx_vinyl_kprocess(void* ks, float* l, float* r) {
  * It runs in 64-frame blocks, as the vinyl does, and seeds its generator
  * as the vinyl does. With Noise and the LFO's depth at 0 nothing it plays
  * depends on the draws. The hold runs free, so a degrade that holds never
- * prints. */
+ * prints.
+ * Its anti-aliased wet signal runs 8 frames behind its dry, as the Looper
+ * X's does, and the kind reports no latency: the dry passes on time inside
+ * the kind's own mix, and a reported 8 would hold the dry back with the
+ * wet, a mix the Looper X does not make. */
 static const le_fx_param_desc LE_FX_DEGRADE_PARAMS[] = {
     {"frequency", LE_FX_UNIT_HZ, 0, 500.0f, 50000.0f, LE_FX_CURVE_EXPONENTIAL,
      1.0f, 0},
@@ -8441,7 +8445,7 @@ static void* fx_kind_state(le_fx_state* fx, int s, int32_t ty, int sr,
     memset(le_fx_kind_payload(b), 0, LE_FX[ty].state_size);
     memset(&b->h, 0, sizeof(b->h)); /* sees no settings yet */
     b->settle = 1;
-    b->seed = ((uint32_t)fx->hop_seed + 1u) * LE_FX_KIND_SEED_FIRST +
+    b->seed = ((uint32_t)fx->owner_id + 1u) * LE_FX_KIND_SEED_FIRST +
               (uint32_t)s * 0x9E3779B9u;
   }
   void* st = le_fx_kind_payload(b);

@@ -186,6 +186,38 @@ static inline int32_t le_fx_all_tracks_hop_seed(int32_t bus) {
   return le_fx_quarter_seed((uint32_t)bus + 2u);
 }
 
+/* Each chain owner's own number (le_fx_state::owner_id). The hop seeds
+ * above take four values, so owners share them; this one no two live
+ * owners share. It seeds the random draws of the owner's effects (the
+ * Doubler's, the Vinyl's and the Degrade's generators, le_fx_kind_seed),
+ * so two owners never draw alike. Lane l of track t is t LE_MAX_LANES + l,
+ * then the track buses, the monitors, the all-tracks instances and the
+ * output buses, one number each. le_engine_create numbers every owner
+ * through these functions and the offline renderers copy the number of the
+ * owner they reproduce, as they copy its hop seed. Unsigned arithmetic, as
+ * above. */
+#define LE_FX_OWNER_BUSES ((uint32_t)LE_MAX_TRACKS * (uint32_t)LE_MAX_LANES)
+#define LE_FX_OWNER_MONITORS (LE_FX_OWNER_BUSES + (uint32_t)LE_MAX_TRACKS)
+#define LE_FX_OWNER_ALL_TRACKS \
+  (LE_FX_OWNER_MONITORS + (uint32_t)LE_MAX_MONITORED_INPUTS)
+#define LE_FX_OWNER_OUTPUTS \
+  (LE_FX_OWNER_ALL_TRACKS + (uint32_t)LE_MAX_OUTPUT_BUSES)
+static inline int32_t le_fx_lane_owner_id(int32_t track, int32_t lane) {
+  return (int32_t)((uint32_t)track * (uint32_t)LE_MAX_LANES + (uint32_t)lane);
+}
+static inline int32_t le_fx_bus_owner_id(int32_t track) {
+  return (int32_t)(LE_FX_OWNER_BUSES + (uint32_t)track);
+}
+static inline int32_t le_fx_monitor_owner_id(int32_t source) {
+  return (int32_t)(LE_FX_OWNER_MONITORS + (uint32_t)source);
+}
+static inline int32_t le_fx_all_tracks_owner_id(int32_t bus) {
+  return (int32_t)(LE_FX_OWNER_ALL_TRACKS + (uint32_t)bus);
+}
+static inline int32_t le_fx_output_owner_id(int32_t bus) {
+  return (int32_t)(LE_FX_OWNER_OUTPUTS + (uint32_t)bus);
+}
+
 /* --- PSOLA octaver (mode p3 >= 0.5) tuning ---------------------------------- */
 #define LE_PSOLA_AHOP 256    /* re-run pitch detection every this many samples */
 #define LE_PSOLA_MAXLAG 800  /* the YIN detector's longest lag (le_yin_begin) */
