@@ -160,7 +160,8 @@ void le_meld_filter_init(le_meld_filter* f, float rate);
 /* Selects `type` (LE_MELD_FILTER_*), its state cleared. */
 void le_meld_filter_set_type(le_meld_filter* f, int32_t type);
 
-/* Sets the frequency (Hz) and macros (0..1), once per control tick. */
+/* Sets the frequency (Hz, 20.0000954 to 20480.0977 as the voice's Filter
+ * Freq gives it) and macros (0..1), once per control tick. */
 void le_meld_filter_set(le_meld_filter* f, float hz, float m1, float m2);
 
 /* Clears the filter's state. */
