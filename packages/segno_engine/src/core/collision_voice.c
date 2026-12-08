@@ -1858,6 +1858,84 @@ static void run_block(le_collision* d) {
   d->fifo_left = n;
 }
 
+/* ---- the output limiter ---- */
+
+/* Live's device sends its output through a peak limiter: the voices' sum,
+ * with denormals, infinities and NaNs zeroed, is delayed by the look-ahead
+ * n (64 samples up to 80 kHz, twice that up to 160 kHz, four times above);
+ * the gain falls at once to 1 over the loudest sample of the last n and
+ * otherwise recovers as g = r g + (1 - r), r the 5 ms coefficient below a
+ * gain of 0.85, the 250 ms one above 0.92 and a blend between; two moving
+ * averages of n/2 + 1 samples (summed in double) smooth it; the delayed
+ * output times the smoothed gain is held to +-1. */
+static void limiter_reset(le_collision_limiter* m, int32_t sample_rate) {
+  memset(m, 0, sizeof(*m));
+  const float sr = (float)sample_rate;
+  const int32_t times = sr > 160000.0f ? 4 : sr > 80000.0f ? 2 : 1;
+  m->n = 64 * times < LE_COLLISION_LIMIT_MAX ? 64 * times : LE_COLLISION_LIMIT_MAX;
+  const float ms = sr * 0.001f;
+  m->fast = expf(-1.0f / (ms * 5.0f));
+  m->slow = expf(-1.0f / (ms * 250.0f));
+  m->g = 1.0f;
+  m->avg_len = m->n / 2 + 1;
+  m->avg_scale = 1.0f / (float)m->avg_len;
+  for (int32_t a = 0; a < 2; ++a) {
+    m->avg_sum[a] = 1.0;
+    for (int32_t k = 0; k < m->avg_len; ++k) m->avg[a][k] = m->avg_scale;
+  }
+  m->idle = 512; /* resting */
+}
+
+/* One moving average's step: the new value in, the oldest out. */
+static float limiter_average(le_collision_limiter* m, int32_t a, float x) {
+  const float v = m->avg_scale * x;
+  const int32_t at = m->avg_at[a];
+  m->avg_sum[a] = (m->avg_sum[a] + (double)v) - (double)m->avg[a][at];
+  m->avg[a][at] = v;
+  m->avg_at[a] = at + 1 < m->avg_len ? at + 1 : 0;
+  return (float)m->avg_sum[a];
+}
+
+static float limiter_clean(float x) { return isfinite(x) && fabsf(x) >= 0x1p-126f ? x : 0.0f; }
+
+static void limiter_tick(le_collision_limiter* m, float* l, float* r) {
+  const float x[2] = {limiter_clean(*l), limiter_clean(*r)};
+  const float al = fabsf(x[0]), ar = fabsf(x[1]);
+  const float p = al < ar ? ar : al;
+  /* the loudest of the last n samples */
+  const uint32_t t = m->clock++;
+  if (m->peak_n > 0 && t - m->peak_t[m->peak_head] >= (uint32_t)m->n) {
+    m->peak_head = (m->peak_head + 1) % LE_COLLISION_LIMIT_MAX;
+    m->peak_n--;
+  }
+  while (m->peak_n > 0) {
+    const int32_t last = (m->peak_head + m->peak_n - 1) % LE_COLLISION_LIMIT_MAX;
+    if (m->peak[last] > p) break;
+    m->peak_n--;
+  }
+  const int32_t at = (m->peak_head + m->peak_n) % LE_COLLISION_LIMIT_MAX;
+  m->peak[at] = p;
+  m->peak_t[at] = t;
+  m->peak_n++;
+  const float top = m->peak[m->peak_head];
+  const float hold = top > 1.0f ? 1.0f / top : 1.0f;
+  float w = (m->g + -0.85f) * 14.285716f;
+  w = w < 0.0f ? 0.0f : fminf(w, 1.0f);
+  const float rel = fmaf(w, m->slow, m->fast * (1.0f - w));
+  const float back = fmaf(m->g, rel, 1.0f - rel);
+  m->g = hold < back ? hold : back;
+  const float gain = limiter_average(m, 1, limiter_average(m, 0, m->g));
+  float* out[2] = {l, r};
+  const int32_t len = m->n + 1;
+  const int32_t from = m->line_at >= m->n ? m->line_at - m->n : m->line_at - m->n + len;
+  for (int32_t c = 0; c < 2; ++c) {
+    m->line[c][m->line_at] = x[c];
+    const float y = m->line[c][from] * gain;
+    *out[c] = y > 1.0f ? 1.0f : y < -1.0f ? -1.0f : y;
+  }
+  m->line_at = m->line_at + 1 < len ? m->line_at + 1 : 0;
+}
+
 /* ---- the device ---- */
 
 /* The engine's draws while it is built: 128 for a table it fills, then two
@@ -1935,6 +2013,7 @@ int32_t le_collision_init(le_collision* d, int32_t sample_rate) {
   for (int32_t p = 0; p < LE_COLLISION_PARAMS; ++p) d->values[p] = le_collision_default(p);
   for (int32_t r = 0; r < 2; ++r) d->table_key[r][0] = -1.0f;
   le_collision_set_values(d, d->values);
+  limiter_reset(&d->limiter, sample_rate);
   return 0;
 }
 
@@ -2174,8 +2253,36 @@ static void apply_fades(le_collision* d) {
   }
 }
 
+/* The voices run while one sounds, notes wait or the last block still
+ * sounded. */
+static int voices_awake(const le_collision* d) {
+  for (int32_t i = 0; i < LE_COLLISION_VOICE_SLOTS; ++i) {
+    if (d->voices[i].active) return 1;
+  }
+  return d->queue_n > 0 || !d->can_stop;
+}
+
+/* A call that ends with the voices stopped hands out silence, as Live's
+ * renders are silent from the block in which its voices stop. From then
+ * the limiter runs on silence until a call starts with 512 samples of it
+ * behind, and the device rests (silent, its state held) until a note wakes
+ * the voices. */
+static void limiter_silence(le_collision_limiter* m, float* left, float* right, int32_t frames) {
+  const int run = m->idle < 512;
+  if (run) m->idle += frames;
+  for (int32_t s = 0; s < frames; ++s) {
+    left[s] = right[s] = 0.0f;
+    if (run) limiter_tick(m, left + s, right + s);
+  }
+}
+
 void le_collision_render(le_collision* d, float* left, float* right, int32_t frames) {
   if (d == NULL || left == NULL || right == NULL || frames <= 0) return;
+  le_collision_limiter* m = &d->limiter;
+  if (!voices_awake(d)) {
+    limiter_silence(m, left, right, frames);
+    return;
+  }
   int32_t i = 0;
   while (i < frames) {
     if (d->fifo_left == 0) {
@@ -2189,13 +2296,20 @@ void le_collision_render(le_collision* d, float* left, float* right, int32_t fra
     d->fifo_left -= n;
     i += n;
   }
+  if (!voices_awake(d)) {
+    m->idle = 0;
+    limiter_silence(m, left, right, frames);
+    return;
+  }
+  m->idle = 0;
+  for (int32_t s = 0; s < frames; ++s) limiter_tick(m, left + s, right + s);
 }
 
 int32_t le_collision_active(const le_collision* d) {
   if (d == NULL) return 0;
   int32_t n = 0;
   for (int32_t i = 0; i < LE_COLLISION_VOICE_SLOTS; ++i) n += d->voices[i].active;
-  if (n == 0 && (d->queue_n > 0 || !d->can_stop)) n = 1;
+  if (n == 0 && (d->queue_n > 0 || !d->can_stop || d->limiter.idle < 512)) n = 1;
   return n;
 }
 

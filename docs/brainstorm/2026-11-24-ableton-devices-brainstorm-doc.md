@@ -1,6 +1,6 @@
 # Ableton Live device presets on the pedal — brainstorm
 
-<!-- cspell:words adv adg Lfo Vec Wavetable wavetables ADSR BLEP BLAMP wavefolder crossfading prewarp Modwheel detuned unnormalised Clob Sallen linearised transconductance kModBy kCarriers Celesta transconductances Bandpass Bitgrunge Csound Drivetime Extratone Filther Lofi Lowpass Megatripolis Minnaert Sawstyle Starchestra polyBLEP Metalic Formant formants Barney Asym quintic Wurli MKII Schroeder Fretless Balafon Glockenspiel Perc halvings Inharmonicity travelled Inharmonics atan Freq bilinearly penv mvol retrigger retriggers unsynced Quantizer autocorrelation tfz unmeasured retriggered isolations filt voicecut Unisono pul Geigerzaehler Bellatine Keystrike Numan uncentred dfit Grimer Tesseract Tesseract's auxenv fdrive fltkey keyscale lfofree minatt noteoff penvd rndpan Bassic Bitgrunge's Catchem Filther's Kaneda Werkstuecktraeger Whley Whley's filt nloop avel fleg unmodulated retunes Basscycle rvol mnoise lr spr ccg Clav restruck restrikes restrike prewarping Floot Halfstep Gametal Plucks Neurotimbre sqperc unstepped unnormalized fenv scalings fmdrive oscvol unsmoothed relc colfm rand elwork sidebands rescaling lphp circ nornd Detuned Cardano baselined prewarped wavenumbers preroll Lagrange fitp multimode nulled nulls tanf ulp routings trunc sincos sinf cosf modf ldexpf logf nepers sqrt retune fmaf multiply-adds decimates FIR powf Horner Cytomic diodeshaper buffershaper mt19937 Simper polyBLAMP Gaussians allpasses Portamento vDSP unipolar bipolar urandom automatable macOS meldfit arm64 Calcs Calc Csound's HIIR unfused Padé DSP's -->
+<!-- cspell:words adv adg Lfo Vec Wavetable wavetables ADSR BLEP BLAMP wavefolder crossfading prewarp Modwheel detuned unnormalised Clob Sallen linearised transconductance kModBy kCarriers Celesta transconductances Bandpass Bitgrunge Csound Drivetime Extratone Filther Lofi Lowpass Megatripolis Minnaert Sawstyle Starchestra polyBLEP Metalic Formant formants Barney Asym quintic Wurli MKII Schroeder Fretless Balafon Glockenspiel Perc halvings Inharmonicity travelled Inharmonics atan Freq bilinearly penv mvol retrigger retriggers unsynced Quantizer autocorrelation tfz unmeasured retriggered isolations filt voicecut Unisono pul Geigerzaehler Bellatine Keystrike Numan uncentred dfit Grimer Tesseract Tesseract's auxenv fdrive fltkey keyscale lfofree minatt noteoff penvd rndpan Bassic Bitgrunge's Catchem Filther's Kaneda Werkstuecktraeger Whley Whley's filt nloop avel fleg unmodulated retunes Basscycle rvol mnoise lr spr ccg Clav restruck restrikes restrike prewarping Floot Halfstep Gametal Plucks Neurotimbre sqperc unstepped unnormalized fenv scalings fmdrive oscvol unsmoothed relc colfm rand elwork sidebands rescaling lphp circ nornd Detuned Cardano baselined prewarped wavenumbers preroll Lagrange fitp multimode nulled nulls tanf ulp routings trunc sincos sinf cosf modf ldexpf logf nepers sqrt retune fmaf multiply-adds decimates FIR powf Horner Cytomic diodeshaper buffershaper mt19937 Simper polyBLAMP Gaussians allpasses Portamento vDSP unipolar bipolar urandom automatable macOS meldfit arm64 Calcs Calc Csound's HIIR unfused Padé DSP's denormals NaNs -->
 
 **Date:** 2026-11-24
 **Issue:** SEG-109 (related: SEG-57, Segno's own instrument voices)
@@ -1901,6 +1901,12 @@ description. Tags: **[measured]** a host-side behavior Live's renders show;
   run 32 samples before a render starts and Live's host blocks are 512
   samples. **[measured]** (every note's onset in va8-rr lands on Live's
   sample with those three)
+- A block at whose end the device reports it can stop is dropped: Live
+  hands out silence for it, so the tail its last voice rang into that block
+  and the voices' stale mixer blocks after it are never heard. Segno does
+  the same per call: a render that ends with the voices stopped is silent.
+  **[measured]** (pipe-open1, tube-48, type-6 and the vibes repeats: Live's
+  render is exactly 0 from the start of that block)
 
 ### Parameters
 
@@ -2039,36 +2045,73 @@ description. Tags: **[measured]** a host-side behavior Live's renders show;
   draws, seeded with 1 when it is set up, so its noise repeats from render
   to render. **[Segno]**
 - The output: the voices' sum times the master volume (Square(0, 2), read as
-  the parameter's value, not its smoother), times 4. Live's renders hold
-  peaks above full scale to exactly 1, which Segno does not reproduce (see
-  "Left"). **[measured]** (lim-*)
+  the parameter's value, not its smoother), times 4.
+- Live's device then zeroes denormals, infinities and NaNs in that output
+  and runs it through a peak limiter with a ceiling of 0 dB, its two
+  channels linked: the signal is delayed by a look-ahead of 64 samples up
+  to 80 kHz (128 up to 160 kHz, 256 above), and the gain falls at once to 1
+  over the loudest sample of the last 64; otherwise it recovers as g = r g +
+  (1 - r), fused, with r = e^(-1/(0.005 sr)) below a gain of 0.85, e^(-1/(0.25
+  sr)) above 0.92 and a blend between (weight (g - 0.85) x 14.285716, held to
+  0..1). Two moving averages of 33 samples (each value 1/33 of the gain,
+  summed in double) smooth the gain, and the delayed sample times it is held
+  to +-1. From reset the gain is 1 and both averages hold 1. Live hides the
+  look-ahead by delay compensation; Segno's output runs 64 samples late (1.3
+  ms at 48 kHz), and Segno's check moves it back. **[measured]** (lim-*:
+  the loud renders peak at exactly 1, and with this stage they null as far as
+  their random draws allow; with a fixed 300 ms release or another look-ahead
+  they miss by 6 to 35 dB)
+- After the block that is dropped, the limiter keeps running on silence
+  until a call starts with 512 samples of it behind (one host block at
+  Live's 512), then holds its state until the voices run again. Segno's
+  device reports itself active until then, and rests silent after.
 
 ### Left
 
-- Live's peak limiting: Live's renders of loud strikes peak at exactly 1;
-  where that limit happens is not known, and Segno leaves the output
-  unlimited.
 - The marimba's first five wavenumbers are a 5-entry table with no rule
   found (one is the beam's first root); Segno rebuilds them from the bar's
   partial ratios measured earlier (1 : 3.96 : 10.67 : 19.17 : 27.0) at four
   figures, which gives the same values.
 - Live's own renders cannot null where a random value is heard (the
-  shared, clock-seeded stream); most factory presets are such.
+  shared, clock-seeded stream); most factory presets are such. The mallet
+  mixes its noise into every strike even at Noise Amount 0 (a weight of 1/8),
+  so no render with the mallet on is free of random draws: the four whose
+  draws matter least (tube-48, type-6, pipe-open1, th9-c5-tube) differ from
+  one stream seed to another by -91 to -102 dB, and against Live they reach
+  -87 to -93 dB. What is left above that is a strike a few 1e-5 louder or
+  softer than Live's (tube-48: +3e-5); its cause is not known.
+- The noise source's level: Live's renders of one preset spread far more
+  than Segno's seeds do (noise-lp's six renders over 9 dB, noise-hp's three
+  over 2.8 dB; Segno's seeds within 1.2 dB), and most are louder than
+  Segno's: noise-bp by 6 to 7.4 dB in all three, noise-hp by 3 to 6,
+  noise-lp by 0.5 to 9.5; in noise-sus Live is 2 dB softer. The renders where the
+  mallet's noise is the only random source keep their level within the
+  seeds' spread. Every instance of a Live Set draws from the one shared
+  stream, so the draws an instance gets depend on the other tracks; that is
+  the likeliest cause, not yet shown.
 
 ### Checked against Live
 
-- Segno's check renders the values and notes through `collision_voice.c` as
-  Live's host calls the device: 512-sample host blocks, the 32-sample
-  preroll, no calls while it can stop, the two host-side conversions above.
+- Segno's check renders the values and notes through `collision_voice.c`:
+  512-sample blocks, a 32-sample preroll, no calls while the device can
+  stop, the dropped block, the limiter, and the two host-side conversions
+  above.
 - Segno against Live's renders (454 fit, 157 held out; the copies of the
-  held-out folders left out): 122 of 454 fit renders null below -60 dB (3
-  below -90), median -15.1 dB; held out 2 of 157 below -60, median -2.5 dB.
-  Before this rewrite (the fitted model): 4 of 454 below -60, none below
-  -90, median -8.0 dB; held out none below -60, median +2.5 dB. What
-  remains is Live's random draws: every random value
-  comes from the process's one `rand()` stream, seeded from the clock and
-  shared by every instance in the Live Set, so a render where noise, a
-  random hit or a random LFO is heard cannot be reproduced.
+  held-out folders left out): 143 of 454 fit renders null below -60 dB (3
+  below -90), median -18.8 dB; held out 2 of 157 below -60, median -2.6 dB.
+  Before the limiter and the dropped block: 122 of 454 (3 below -90),
+  median -14.9 dB; held out 2 of 157, median -2.6 dB. No render got worse.
+  Of the 55 renders whose peak in Live is exactly 1, the 46 that Segno took
+  above full scale (up to 17.6) now peak at exactly 1; the other 9 stay
+  below 1 in Segno, where Live's random draws took the strike higher.
+  Before the December rewrite (the fitted model): 4 of 454 below
+  -60, none below -90, median -8.0 dB; held out none below -60, median +2.5
+  dB. The floor Live's draws leave (two stream seeds against each other):
+  152 of 454 fit renders below -60 dB (4 below -90), median -22.8 dB; held
+  out 2 of 157, median -2.5 dB. What remains is Live's random draws: every
+  random value comes from the process's one `rand()` stream, seeded from the
+  clock and shared by every instance in the Live Set, so a render where
+  noise, a random hit or a random LFO is heard cannot be reproduced.
 - With the decay routes at their tops and the decays at their longest, the
   modal resonators never decay (some grow).
 

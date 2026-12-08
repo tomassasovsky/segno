@@ -296,6 +296,7 @@ static void test_collision_voices(void) {
   CHECK(le_collision_held(&g_collision, 1) == 0);
   le_collision_cut(&g_collision);
   le_collision_render(&g_collision, l, r, N);
+  le_collision_render(&g_collision, l, r, N); /* the limiter's run on silence */
   CHECK(le_collision_active(&g_collision) == 0 && le_collision_fading(&g_collision) == 0);
 }
 
@@ -511,12 +512,47 @@ static void test_collision_ticks(void) {
   CHECK(10.0 * log10(lo / all) > -18.0); /* -23.2 dB without the restarts */
 }
 
+/* Live's device holds its output to full scale with a look-ahead limiter:
+ * the output runs 64 samples late at 48 kHz (128 at 96 kHz), a loud strike
+ * peaks at exactly 1; the call in which the voices stop is silent, and the
+ * limiter runs on through 512 samples of silence before the device can
+ * rest. */
+static void test_collision_limiter(void) {
+  printf("test_collision_limiter\n");
+  enum { N = 9600, B = 128 };
+  static float l[N], r[N];
+  CHECK(le_collision_init(&g_collision, 96000) == 0 && g_collision.limiter.n == 128);
+  collision_reference(&g_collision);
+  CHECK(g_collision.limiter.n == 64);
+  collision_set(&g_collision, LE_COLLISION_MALLET_VOLUME, 1.0f);
+  collision_set(&g_collision, LE_COLLISION_VOLUME, 1.0f);
+  CHECK(le_collision_note_on(&g_collision, 1, 48, 127, 0) == 0);
+  le_collision_render(&g_collision, l, r, N);
+  int silent = 1;
+  for (int32_t i = 0; i < 64; ++i) silent &= l[i] == 0.0f && r[i] == 0.0f;
+  CHECK(silent && l[64] != 0.0f);
+  CHECK(opr_peak(l, N) == 1.0 && opr_peak(r, N) == 1.0);
+  le_collision_note_off(&g_collision, 1);
+  for (int32_t k = 0; k < 1000 && g_collision.limiter.idle == 0; ++k) le_collision_render(&g_collision, l, r, B);
+  /* the call in which the voices stopped hands out silence once the limiter's
+   * delay has emptied */
+  CHECK(g_collision.limiter.idle == B && le_collision_active(&g_collision) == 1);
+  CHECK(opr_peak(l + 64, B - 64) == 0.0);
+  le_collision_render(&g_collision, l, r, B);
+  le_collision_render(&g_collision, l, r, B);
+  CHECK(le_collision_active(&g_collision) == 1);
+  le_collision_render(&g_collision, l, r, B);
+  CHECK(le_collision_active(&g_collision) == 0);
+  CHECK(opr_peak(l, B) == 0.0);
+}
+
 static void run_collision_tests(void) {
   test_collision_ticks();
   test_collision_types();
   test_collision_extremes();
   test_collision_voices_end();
   test_collision_fits();
+  test_collision_limiter();
   test_collision_matrix();
   test_collision_budget();
   test_collision_voices();
