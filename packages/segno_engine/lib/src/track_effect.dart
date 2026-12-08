@@ -460,13 +460,15 @@ enum TrackEffectType {
   /// Rack's captures (SEG-122).
   spring(21, 'Spring reverb'),
 
-  /// The Looper X's Dub-Verb (#1430): a bright, slowly thickening reverb with
-  /// a decay and a volume; fit to the Dub Rack's.
+  /// The Looper X's Dub-Verb (#1430): the room reverb's kernel at the Dub
+  /// Rack's settings, with a decay and a volume; matched to the Dub Rack's
+  /// captures (SEG-131).
   dubVerb(22, 'Dub reverb'),
 
-  /// The Looper X's Amb-Verb (#1430): a reverb with a strong early echo and
-  /// shorter lows; its third parameter is the Dub Rack's Amb-Dub Mix, which
-  /// sets the rack's parallel paths. Fit to the Dub Rack's.
+  /// The Looper X's Amb-Verb (#1430): the room reverb's kernel at the Dub
+  /// Rack's settings for its ambience; its third parameter is the Dub Rack's
+  /// Amb-Dub Mix, which sets the rack's parallel paths. Matched to the Dub
+  /// Rack's captures (SEG-131).
   ambVerb(23, 'Ambience'),
 
   /// The Looper X's Whammy (#1433): the octaver's phase vocoder, fully wet,
@@ -1213,7 +1215,7 @@ enum TrackEffectType {
         defaultValue: 1,
       ),
     ],
-    // Fit to the Dub Rack's Dub-Verb (#891); the Looper X's ranges.
+    // The Dub Rack's Dub-Verb (SEG-131); the Looper X's ranges.
     TrackEffectType.dubVerb => const [
       FxParamInfo(
         key: 'decay',
@@ -1498,7 +1500,7 @@ enum TrackEffectType {
         defaultValue: 0,
       ),
     ],
-    // Fit to the Dub Rack's Amb-Verb (#891); the Looper X's ranges.
+    // The Dub Rack's Amb-Verb (SEG-131); the Looper X's ranges.
     TrackEffectType.ambVerb => const [
       FxParamInfo(
         key: 'decay',

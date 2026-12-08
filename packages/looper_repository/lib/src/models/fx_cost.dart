@@ -77,8 +77,14 @@ const Map<TrackEffectType, int> kFxKindCostNs = {
   // console measures it (`bench_fx_cpu --kind spring`). SEG-122's Room
   // reverb does about half the old one's, so its charge stands.
   TrackEffectType.spring: 250,
-  TrackEffectType.dubVerb: 197,
-  TrackEffectType.ambVerb: 225,
+  // SEG-131's Dub-Verb and Amb-Verb run the Room reverb's kernel at fixed
+  // settings. On an M4 Pro (`bench_fx_cpu --kind`, the median of eight in
+  // one chain against the empty chain, still and moving) they cost what the
+  // Room reverb costs, 1.5 to 2.1 times the old fits' 197 and 225 ns a
+  // frame. They charge the Room reverb's figure until the console measures
+  // them.
+  TrackEffectType.dubVerb: 552,
+  TrackEffectType.ambVerb: 552,
   TrackEffectType.pumper: 63,
   TrackEffectType.slicer: 103,
   TrackEffectType.modeDelay: 171,

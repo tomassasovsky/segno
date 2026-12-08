@@ -39,6 +39,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | Issue | Thread | Stage | Gate | Branch |
 |-------|--------|-------|----------|--------|
 | SEG-121 | The Guitar, Drum and Dub delays match the Looper X (one delay, three racks' settings) | in-review | needs-merge | `feat/fx-delay-looperx-match` |
+| SEG-131 | The Dub Rack's Dub-Verb and Amb-Verb match the Looper X: the Room reverb's kernel at the rack's settings, -134.7 and -129.9 dB mean on the captures | in-review | needs-merge | `feat/fx-dub-verbs-looperx-match` |
 | SEG-122 | The Reverb and Spring match the Looper X: -130.5 dB mean on the 104 reverb captures, -103.2 dB on the 12 spring captures | in-review | needs-merge | `feat/fx-reverb-looperx-match` |
 | SEG-130 | The Wah, Doubler, Vinyl and Degrade match the Looper X: the engine renders the same samples as the rig's models of them, at 44.1, 48 and 96 kHz | in-review | needs-merge | `feat/fx-color-looperx-match` |
 | SEG-119 | Pin ivi-homescreen to upstream v3.1.0 (`090a134`) | in-review | needs-hardware | `chore/pin-ivi-homescreen-v310` |
@@ -67,6 +68,25 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-63 | Console WiFi against an ASUS RT-AX89X with 802.11ax on: firmware already matches Pi OS; brcmfmac options aligned with Pi OS and a troubleshooting note; failure not reproduced, issue stays open until it recurs | in-review | agent-merges | `claude/wifi-firmware-1816` |
 
 ---
+
+## December 2026 The Dub Rack's Dub-Verb and Amb-Verb match the Looper X (SEG-131)
+
+- `LE_FX_DUB_VERB` and `LE_FX_AMB_VERB` run the Room reverb's kernel
+  (`core/engine_fx_lx_reverb.c`, SEG-122) at the Dub Rack's fixed settings,
+  in place of the reverbs fitted to the #891 impulse responses. Dec is the
+  reverb time and Vol the mix over 0 to 0.5. The Amb-Dub Mix stays with the
+  chain's parallel paths.
+- Against the #891 captures: the Dub-Verb -134.7 dB mean over 12 captures
+  and the Amb-Verb -129.9 dB over 11, the same as the reference renders
+  (-135.0, -130.0). The fitted kernels scored -10.3 and -7.9 dB mean.
+  `test_dub_verbs_match_the_captures` still checks the captures' decay,
+  energy, first arrival and correlation.
+- Below 32 kHz (a VST3 host can run there) the lines outgrow the slot's
+  one-second rings and both pass the input through, as the Room reverb
+  does. The console's rates and 44.1 to 96 kHz in a host are unaffected.
+- The CPU budget charges both the Room reverb's 552 ns a frame: on an M4
+  Pro they cost what it costs, 1.5 to 2.1 times the fitted kernels. The
+  console has not measured them yet.
 
 ## December 2026 The Amp, Studio Dist, OvDrive and Lo-Fi Distort match the Looper X (SEG-120)
 
