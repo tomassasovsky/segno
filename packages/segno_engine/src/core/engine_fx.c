@@ -6930,751 +6930,6 @@ static void fx_spring_rkprocess(void* ks, float* r0, float* r1, int cap,
   *r = x1;
 }
 
-/* ---- Dub-Verb and Amb-Verb (LE_FX_DUB_VERB, LE_FX_AMB_VERB, #1430) ----
- *
- * Fit to the Phase 0 captures of the Dub Rack's two reverbs (#891,
- * docs/plan/2026-10-23-looperx-dub-reverbs-measured.md): impulse responses
- * at every Dec from 0 to 0.9 and Vol from 0 to 1. One structure serves both,
- * from a definition per kind (le_verb_def):
- * - the mono input, a pre-delay per side and a two-stage all-pass diffuser
- *   per side, heard directly (the early part, the same at every Dec, as
- *   measured) and fed into
- * - an eight-line feedback delay network (Householder mixing), each line
- *   with a first-order low shelf, a first-order high shelf and a gain
- *   designed so it decays at the measured T30 at 125 Hz, mid (500 Hz - 1 kHz)
- *   and 8 kHz for the Dec setting (le_verb_t, the capture's table, extended
- *   above Dec 0.9 by the doc's power law);
- * - an output equalizer for the wet spectrum, and the Amb-Verb's two strong
- *   early taps (32.79 ms left, 40.48 ms right) and the Dub-Verb's small
- *   negative tail right after the dry;
- * - the Vol law: a dry gain that falls (to 0.66, 0.71) and a wet gain, both
- *   interpolated from the captures.
- * Measured against the captures at Dec 0.1, 0.5 and 0.8 (Dub) and 0.2, 0.5
- * and 0.8 (Amb): wet energy within 0.4 dB, the first 90 ms within 0.2 dB,
- * the octave-band T30 from 125 Hz to 8 kHz within 14 % (most within 6 %),
- * the octave-band spectrum within 1 dB, the first arrivals to a sample,
- * left and right uncorrelated (test_dub_verbs_match_the_captures).
- * A known difference: the echo density builds faster than the Dub-Verb's
- * (0.6 against 0.4 at 100 ms) and slower than the Amb-Verb's (0.4 against
- * 0.9 at 200 ms). The long lines live in the slot's two
- * one-second rings (fx_stereo_ring_prepare); the block holds the filters and
- * write positions. A ring can hold another type's audio, or this one's at
- * another rate (a retype or a rate change keeps the rings): every structure
- * reads silence until its write position has wrapped once since the block
- * was cleared, so nothing it did not write ever sounds. Dec glides, and the
- * lines are redesigned only while it moves. */
-#define LE_VB_LINES 8
-/* le_vb_network runs the lines as two groups of four, one a ring. */
-_Static_assert(LE_VB_LINES == 8, "the network's lines are two vectors of four");
-#define LE_VB_APS 6 /* the most diffusers a side runs (the Dub reverbs run 2) */
-#define LE_VB_TN 10
-#define LE_VB_WN 7
-
-typedef struct {
-  double pd_ms[2];
-  int aps; /* diffusers a side runs (0: 2) */
-  double ap_ms[2][LE_VB_APS];
-  float ap_g;
-  float early_g;
-  float late_g;
-  double tap_ms[2]; /* the Amb-Verb's strong early taps; 0 for none */
-  float tap_g[2];
-  double line_ms[LE_VB_LINES];
-  signed char cin[LE_VB_LINES]; /* injection signs (even lines take left) */
-  signed char cl[LE_VB_LINES];  /* output signs, over sqrt(8) */
-  signed char cr[LE_VB_LINES];
-  double lo_hz; /* the lines' shelf corners */
-  double hi_hz;
-  double shelf_hz; /* the output's first-order high shelf */
-  double shelf_k;
-  double peak_hz; /* the output's peaking cut; 0 dB for none */
-  double peak_db;
-  double peak_q;
-  float tail_g; /* the immediate tail, tail_g * tail_p^k at lag k >= 1 */
-  float tail_p;
-  int tn; /* the decay table: T30 (s) at 125 Hz, mid and 8 kHz against Dec */
-  double tv[LE_VB_TN];
-  double tlo[LE_VB_TN];
-  double tmid[LE_VB_TN];
-  double thi[LE_VB_TN];
-  double law_exp;  /* mid above the table: (display ratio)^law_exp */
-  int hi_by_rate;  /* above the table, 8 kHz keeps its excess decay rate */
-  double dry[LE_VB_WN]; /* the dry gain at LE_VB_WV */
-  double lg[LE_VB_TN];  /* a room's late gain at tv (0: none, 1 throughout) */
-} le_verb_def;
-
-/* The Vol points the dry and wet laws are tabulated at, and the wet law
- * (the same for both reverbs, measured to 0.01). */
-static const double LE_VB_WV[LE_VB_WN] = {0.0, 0.1, 0.3, 0.5, 0.7, 0.85, 1.0};
-static const double LE_VB_WET[LE_VB_WN] = {0.0,   0.124, 0.346, 0.552,
-                                            0.753, 0.895, 1.0};
-
-static const le_verb_def LE_DUB_VERB_DEF = {
-    .pd_ms = {10.19, 10.65},
-    .ap_ms = {{7.13, 11.31}, {6.71, 12.07}},
-    .ap_g = 0.5f,
-    .early_g = 0.40f,
-    .late_g = 0.18f,
-    .line_ms = {31.3, 33.9, 36.7, 38.9, 41.3, 44.6, 47.3, 51.1},
-    .cin = {-1, -1, -1, -1, 1, -1, -1, -1},
-    .cl = {1, -1, -1, -1, -1, 1, 1, 1},
-    .cr = {1, 1, -1, 1, 1, 1, -1, 1},
-    .lo_hz = 200.0,
-    .hi_hz = 4000.0,
-    .shelf_hz = 5000.0,
-    .shelf_k = 0.35,
-    .tail_g = -0.162f,
-    .tail_p = 0.415f,
-    .tn = 10,
-    .tv = {0.0, 0.02, 0.05, 0.1, 0.3, 0.5, 0.6, 0.7, 0.8, 0.9},
-    .tlo = {0.413, 0.533, 0.711, 0.834, 1.555, 2.653, 3.403, 4.772, 7.534,
-            14.361},
-    .tmid = {0.356, 0.491, 0.679, 0.832, 1.556, 2.635, 3.370, 4.745, 7.408,
-             14.132},
-    .thi = {0.386, 0.451, 0.638, 0.786, 1.318, 2.036, 2.526, 3.114, 3.967,
-            5.564},
-    .law_exp = 0.845,
-    .hi_by_rate = 1,
-    .dry = {1.0, 1.0, 0.9742, 0.8959, 0.8324, 0.7588, 0.6616},
-};
-
-static const le_verb_def LE_AMB_VERB_DEF = {
-    .pd_ms = {24.58, 24.58},
-    .ap_ms = {{1.73, 3.11}, {2.41, 4.07}},
-    .ap_g = 0.5f,
-    .early_g = 0.35f,
-    .late_g = 0.20f,
-    .tap_ms = {32.79, 40.48},
-    .tap_g = {0.30f, 0.33f},
-    .line_ms = {52.1, 59.7, 63.4, 68.5, 71.0, 76.1, 78.5, 94.1},
-    .cin = {1, -1, -1, -1, 1, -1, -1, -1},
-    .cl = {1, 1, -1, 1, -1, 1, 1, -1},
-    .cr = {1, -1, -1, -1, 1, 1, -1, -1},
-    .lo_hz = 150.0,
-    .hi_hz = 6000.0,
-    .shelf_hz = 8000.0,
-    .shelf_k = 0.85,
-    .peak_hz = 320.0,
-    .peak_db = -2.5,
-    .peak_q = 0.9,
-    .tn = 8,
-    .tv = {0.0, 0.1, 0.2, 0.3, 0.5, 0.6, 0.8, 0.9},
-    .tlo = {0.351, 0.386, 0.445, 0.533, 0.747, 0.830, 1.166, 1.379},
-    .tmid = {0.429, 0.509, 0.613, 0.769, 1.206, 1.586, 3.232, 5.834},
-    .thi = {0.440, 0.529, 0.641, 0.818, 1.304, 1.744, 3.805, 7.603},
-    .law_exp = 0.811,
-    .hi_by_rate = 0,
-    .dry = {1.0, 0.9962, 0.9702, 0.9204, 0.8492, 0.7777, 0.7062},
-};
-
-static const le_fx_param_desc LE_FX_DUB_VERB_PARAMS[] = {
-    {"decay", LE_FX_UNIT_SECONDS, 0, 0.45f, 144.0f, LE_FX_CURVE_REVERB_TIME,
-     0.7f, 0},
-    {"volume", LE_FX_UNIT_PERCENT, 0, 0.0f, 100.0f, LE_FX_CURVE_LINEAR, 0.2f,
-     0},
-};
-static const le_fx_param_desc LE_FX_AMB_VERB_PARAMS[] = {
-    {"decay", LE_FX_UNIT_SECONDS, 0, 0.45f, 144.0f, LE_FX_CURVE_REVERB_TIME,
-     0.2f, 0},
-    {"volume", LE_FX_UNIT_PERCENT, 0, 0.0f, 100.0f, LE_FX_CURVE_LINEAR, 0.4f,
-     0},
-    /* The Dub Rack's Amb-Dub Mix: read by the chain's parallel paths, not
-     * by this kernel. */
-    {"amb_dub_mix", LE_FX_UNIT_PERCENT, 0, 0.0f, 100.0f, LE_FX_CURVE_LINEAR,
-     0.4f, 0},
-};
-
-typedef struct le_fx_verb {
-  le_fx_glide dry;
-  le_fx_glide wet;
-  const le_verb_def* def;
-  uint32_t need[2]; /* the samples each ring must hold */
-  uint32_t hist_n;
-  uint32_t pd[2];
-  uint32_t tap[2];
-  int aps;
-  uint32_t ap_n[2][LE_VB_APS];
-  uint32_t ap_off[2][LE_VB_APS];
-  uint32_t line_n[LE_VB_LINES];
-  uint32_t line_off[LE_VB_LINES]; /* lines 0-3 in ring 0, 4-7 in ring 1 */
-  uint32_t hist_w;
-  uint32_t ap_w[2][LE_VB_APS];
-  uint32_t line_w[LE_VB_LINES];
-  /* Whether each structure has wrapped since the block was cleared: before
-   * that, a read returns silence, not what the ring held. A line's flag is
-   * all ones once it has (a lane mask); lines_full once every line has. */
-  uint8_t hist_full;
-  uint8_t ap_full[2][LE_VB_APS];
-  uint32_t line_full[LE_VB_LINES];
-  uint32_t lines_full;
-  float dec;        /* Dec, gliding toward the setting */
-  float dec_design; /* the Dec the lines were last designed for (-1: none) */
-  /* Per rate: the line shelves' prewarped corners (lo, hi) and the anchors'
-   * cos and sin (125 Hz, 1 kHz, 8 kHz), so a redesign calls no trig. */
-  double warp[2];
-  double anchor[3][2];
-  /* The lines' gains and first-order shelves (b0, b1, a1), each
-   * coefficient of the eight lines together, so four lines run as one
-   * vector (engine_fx_simd.h). */
-  float gm[LE_VB_LINES];
-  float lo[3][LE_VB_LINES];
-  float hi[3][LE_VB_LINES];
-  /* The filters' states per phase: at 96 kHz the network is the 48 kHz one
-   * on alternate samples (le_rs_phases), every length twice its 48 kHz
-   * one. */
-  float lo_z[LE_RS_PH][2][LE_VB_LINES]; /* x1, y1 */
-  float hi_z[LE_RS_PH][2][LE_VB_LINES];
-  /* The def's injection signs times its late gain, and its output signs. */
-  float cin_g[LE_VB_LINES];
-  float cl[LE_VB_LINES];
-  float cr[LE_VB_LINES];
-  float shelf[3];
-  float shelf_z[2][LE_RS_PH][2];
-  float peak[5];
-  float peak_z[2][LE_RS_PH][2];
-  float tail_z[LE_RS_PH];
-  float tail_p; /* the def's tail pole at the rate (its 48 kHz time) */
-  int32_t ph, nph;
-  /* At rates other than 48 and 96 kHz a line's 48 kHz length is no whole
-   * number of samples: each runs short and a first-order all-pass delays
-   * it by the rest (frac_on; le_vb_geometry). line_d is each line's
-   * delay. */
-  int32_t frac_on;
-  float frac_a[LE_VB_LINES];
-  float frac_z[2][LE_VB_LINES]; /* x1, y1 */
-  float ap_fa[2][LE_VB_APS]; /* the diffusers' likewise */
-  float ap_fz[2][LE_VB_APS][2];
-  double line_d[LE_VB_LINES];
-  le_hb hb; /* at 96 kHz, the input under 24 kHz (le_hb) */
-  float late_k;  /* the late network's output gain (1 but for the rooms) */
-  float ap_g;    /* the diffusers' gain and the early part's (the def's, */
-  float early_g; /* or a room's at its Density) */
-  uint32_t reach;    /* the history a room's early taps read, at least */
-  /* A redesign while Dec (or Length) glides ramps the lines' gains and
-   * shelves to it over the LE_FX_UPDATE_FRAMES frames after, so the
-   * recirculating signal never steps. */
-  int32_t line_ramp;
-  float gm_to[LE_VB_LINES], gm_d[LE_VB_LINES];
-  float lo_to[3][LE_VB_LINES], lo_d[3][LE_VB_LINES];
-  float hi_to[3][LE_VB_LINES], hi_d[3][LE_VB_LINES];
-} le_fx_verb;
-
-/* A corner [hz] prewarped for the bilinear transform at [sr]. */
-static double le_vb_warp(double hz, int sr) {
-  return tan(LE_PI * hz / (double)sr);
-}
-
-/* A first-order shelf (bilinear): gain [k] at DC (low) or Nyquist (high),
- * unity at the other end, at the prewarped corner [t]. */
-static void le_vb_shelf(double t, double k, int high, float c[3]) {
-  if (high) {
-    c[0] = (float)((k + t) / (1.0 + t));
-    c[1] = (float)((t - k) / (1.0 + t));
-  } else {
-    c[0] = (float)((1.0 + k * t) / (1.0 + t));
-    c[1] = (float)((k * t - 1.0) / (1.0 + t));
-  }
-  c[2] = (float)((t - 1.0) / (1.0 + t));
-}
-
-/* One sample through a first-order section [c] (b0, b1, a1) with state [z]
- * (x1, y1). */
-static inline float le_vb_tick(const float c[3], float z[2], float x) {
-  const float y = c[0] * x + c[1] * z[0] - c[2] * z[1];
-  z[0] = x;
-  z[1] = y;
-  return y;
-}
-
-/* The table's value at Vol [v] (linear between the points). */
-static double le_vb_interp(const double* y, double v) {
-  if (v <= 0.0) return y[0];
-  for (int i = 1; i < LE_VB_WN; ++i) {
-    if (v <= LE_VB_WV[i]) {
-      const double t = (v - LE_VB_WV[i - 1]) / (LE_VB_WV[i] - LE_VB_WV[i - 1]);
-      return y[i - 1] + (y[i] - y[i - 1]) * t;
-    }
-  }
-  return y[LE_VB_WN - 1];
-}
-
-/* The reverb time display at Dec [v] (s), as the descriptor shows it. */
-static double le_vb_display(double v) {
-  return le_fx_desc_value(&LE_FX_DUB_VERB_PARAMS[0], (float)v);
-}
-
-/* T30 at 125 Hz, mid and 8 kHz for Dec [v]: the table, log-linear between
- * its points, and above its last point the doc's power law on the display
- * for mid, the low band at its last ratio, and 8 kHz at its last excess
- * decay rate (Dub) or ratio (Amb). */
-static void le_vb_t(const le_verb_def* d, double v, double t[3]) {
-  const int n = d->tn;
-  if (v <= d->tv[0]) {
-    t[0] = d->tlo[0];
-    t[1] = d->tmid[0];
-    t[2] = d->thi[0];
-    return;
-  }
-  for (int i = 1; i < n; ++i) {
-    if (v <= d->tv[i]) {
-      const double f = (v - d->tv[i - 1]) / (d->tv[i] - d->tv[i - 1]);
-      t[0] = d->tlo[i - 1] * pow(d->tlo[i] / d->tlo[i - 1], f);
-      t[1] = d->tmid[i - 1] * pow(d->tmid[i] / d->tmid[i - 1], f);
-      t[2] = d->thi[i - 1] * pow(d->thi[i] / d->thi[i - 1], f);
-      return;
-    }
-  }
-  const double vl = d->tv[n - 1];
-  const double mid =
-      d->tmid[n - 1] * pow(le_vb_display(v) / le_vb_display(vl), d->law_exp);
-  t[1] = mid;
-  t[0] = mid * d->tlo[n - 1] / d->tmid[n - 1];
-  t[2] = d->hi_by_rate
-             ? 1.0 / (1.0 / mid + 1.0 / d->thi[n - 1] - 1.0 / d->tmid[n - 1])
-             : mid * d->thi[n - 1] / d->tmid[n - 1];
-}
-
-/* A table [y] at the def's tv points, read at [v] log-linearly between
- * them and held past the ends. */
-static double le_vb_t_at(const le_verb_def* d, const double* y, double v) {
-  if (v <= d->tv[0]) return y[0];
-  for (int i = 1; i < d->tn; ++i) {
-    if (v <= d->tv[i]) {
-      const double f = (v - d->tv[i - 1]) / (d->tv[i] - d->tv[i - 1]);
-      return y[i - 1] * pow(y[i] / y[i - 1], f);
-    }
-  }
-  return y[d->tn - 1];
-}
-
-/* le_vb_shelf for four lines at once, their gains [k]: each line's b0 and
- * b1 into [b0], [b1]. Its a1 is le_vb_shelf's, the same for every line. */
-static void le_vb_shelf4(double t, le_d4 k, int high, le_f4* b0, le_f4* b1) {
-  const le_d4 tt = le_d4_set1(t);
-  const le_d4 one = le_d4_set1(1.0);
-  const le_d4 den = one + tt;
-  if (high) {
-    *b0 = le_f4_of((k + tt) / den);
-    *b1 = le_f4_of((tt - k) / den);
-  } else {
-    *b0 = le_f4_of((one + k * tt) / den);
-    *b1 = le_f4_of((k * tt - one) / den);
-  }
-}
-
-/* le_vb_mag for four first-order sections (b0, b1 and the shared a1) at the
- * frequency whose cos and sin are [cs]. */
-static le_d4 le_vb_mag4(le_f4 b0, le_f4 b1, float a1, const double cs[2]) {
-  const le_d4 nr = le_d4_of(b0) + le_d4_of(b1) * le_d4_set1(cs[0]);
-  const le_d4 ni = le_d4_of(-b1) * le_d4_set1(cs[1]);
-  const double dr = 1.0 + a1 * cs[0], di = -a1 * cs[1];
-  const le_d4 r = (nr * nr + ni * ni) / le_d4_set1(dr * dr + di * di);
-  return (le_d4){sqrt(r[0]), sqrt(r[1]), sqrt(r[2]), sqrt(r[3])};
-}
-
-/* Every line's shelves and gain for the decay times [t] (s), four lines at
- * a time, each as on its own. The shelves' gains are corrected four times
- * for their leakage at the other anchors. */
-static void le_vb_design_lines(le_fx_verb* q, const double t[3], int sr) {
-  const double(*a)[2] = q->anchor; /* 125 Hz, 1 kHz, 8 kHz */
-  float c[3];
-  le_vb_shelf(q->warp[0], 1.0, 0, c);
-  const float alo = c[2];
-  le_vb_shelf(q->warp[1], 1.0, 1, c);
-  const float ahi = c[2];
-  for (int b = 0; b < LE_VB_LINES; b += 4) {
-    le_d4 glo, gmid, ghi;
-    for (int j = 0; j < 4; ++j) {
-      const double len = q->line_d[b + j];
-      glo[j] = pow(10.0, -3.0 * len / (t[0] * sr));
-      gmid[j] = pow(10.0, -3.0 * len / (t[1] * sr));
-      ghi[j] = pow(10.0, -3.0 * len / (t[2] * sr));
-    }
-    le_d4 klo = glo / gmid;
-    le_d4 khi = ghi / gmid;
-    le_f4 l0, l1, h0, h1;
-    for (int it = 0; it < 4; ++it) {
-      le_vb_shelf4(q->warp[0], klo, 0, &l0, &l1);
-      le_vb_shelf4(q->warp[1], khi, 1, &h0, &h1);
-      const le_d4 gm =
-          gmid / (le_vb_mag4(l0, l1, alo, a[1]) * le_vb_mag4(h0, h1, ahi, a[1]));
-      klo *= glo / (gm * le_vb_mag4(l0, l1, alo, a[0]) *
-                    le_vb_mag4(h0, h1, ahi, a[0]));
-      khi *= ghi / (gm * le_vb_mag4(l0, l1, alo, a[2]) *
-                    le_vb_mag4(h0, h1, ahi, a[2]));
-    }
-    le_vb_shelf4(q->warp[0], klo, 0, &l0, &l1);
-    le_vb_shelf4(q->warp[1], khi, 1, &h0, &h1);
-    le_f4_store(q->gm + b, le_f4_of(gmid / (le_vb_mag4(l0, l1, alo, a[1]) *
-                                             le_vb_mag4(h0, h1, ahi, a[1]))));
-    le_f4_store(q->lo[0] + b, l0);
-    le_f4_store(q->lo[1] + b, l1);
-    le_f4_store(q->lo[2] + b, le_f4_set1(alo));
-    le_f4_store(q->hi[0] + b, h0);
-    le_f4_store(q->hi[1] + b, h1);
-    le_f4_store(q->hi[2] + b, le_f4_set1(ahi));
-  }
-}
-
-/* [ms] in samples at [sr]: at 96 kHz twice its 48 kHz samples, so each
- * phase runs the 48 kHz network. */
-static uint32_t le_vb_at(double ms, int sr) {
-  return (uint32_t)(ms * (double)le_rs_design_rate(sr) / 1000.0 + 0.5) *
-         (uint32_t)le_rs_phases(sr);
-}
-
-/* le_vb_at, at least 1. */
-static uint32_t le_vb_len(double ms, int sr) {
-  const uint32_t n = le_vb_at(ms, sr);
-  return n < 1u ? 1u : n;
-}
-
-/* The geometry at [sr]: every length, and where each stage sits in its
- * ring. */
-static void le_vb_geometry(le_fx_verb* q, int sr) {
-  const le_verb_def* d = q->def;
-  q->aps = d->aps > 0 && d->aps <= LE_VB_APS ? d->aps : 2;
-  q->pd[0] = le_vb_len(d->pd_ms[0], sr);
-  q->pd[1] = le_vb_len(d->pd_ms[1], sr);
-  q->tap[0] = d->tap_ms[0] > 0.0 ? le_vb_len(d->tap_ms[0], sr) : 0u;
-  q->tap[1] = d->tap_ms[1] > 0.0 ? le_vb_len(d->tap_ms[1], sr) : 0u;
-  uint32_t reach = q->pd[0] > q->pd[1] ? q->pd[0] : q->pd[1];
-  if (q->reach > reach) reach = q->reach;
-  if (q->tap[0] > reach) reach = q->tap[0];
-  if (q->tap[1] > reach) reach = q->tap[1];
-  q->hist_n = reach + 2u;
-  /* The history is written twice, hist_n apart, so a tap reads it without
-   * wrapping (le_rv_taps). */
-  uint32_t at[2] = {2u * q->hist_n, 0u};
-  for (int c = 0; c < 2; ++c) {
-    for (int k = 0; k < q->aps; ++k) {
-      if (q->frac_on) {
-        le_frac_split((double)le_vb_len(d->ap_ms[c][k], 48000) * sr / 48000.0,
-                      &q->ap_n[c][k], &q->ap_fa[c][k]);
-      } else {
-        q->ap_n[c][k] = le_vb_len(d->ap_ms[c][k], sr);
-      }
-      q->ap_off[c][k] = at[c];
-      at[c] += q->ap_n[c][k];
-    }
-  }
-  for (int i = 0; i < LE_VB_LINES; ++i) {
-    const int c = i < LE_VB_LINES / 2 ? 0 : 1;
-    if (q->frac_on) {
-      /* The 48 kHz line's delay at this rate: a whole part that leaves 0.5
-       * to 1.5 samples to the all-pass, whose coefficient gives it. */
-      const double dl = (double)le_vb_len(d->line_ms[i], 48000) * sr / 48000.0;
-      le_frac_split(dl, &q->line_n[i], &q->frac_a[i]);
-      q->line_d[i] = dl;
-    } else {
-      q->line_n[i] = le_vb_len(d->line_ms[i], sr);
-      q->line_d[i] = (double)q->line_n[i];
-    }
-    q->line_off[i] = at[c];
-    at[c] += q->line_n[i];
-  }
-  q->need[0] = at[0];
-  q->need[1] = at[1];
-}
-
-/* Lays [q]'s network out for [def] at [rate]: the positions start over and
- * each structure reads silence until it wraps (le_fx_verb), as after a new
- * rate, whose rings hold another rate's audio. */
-static void le_vb_lay(le_fx_verb* q, const le_verb_def* def, int rate) {
-  q->def = def;
-  memset(q->lo_z, 0, sizeof(q->lo_z));
-  memset(q->hi_z, 0, sizeof(q->hi_z));
-  memset(q->shelf_z, 0, sizeof(q->shelf_z));
-  memset(q->peak_z, 0, sizeof(q->peak_z));
-  memset(q->tail_z, 0, sizeof(q->tail_z));
-  memset(q->frac_z, 0, sizeof(q->frac_z));
-  memset(q->ap_fz, 0, sizeof(q->ap_fz));
-  q->nph = le_rs_phases(rate);
-  q->ph = 0;
-  q->frac_on = le_rs_design_rate(rate) != 48000;
-  le_hb_design(&q->hb, rate);
-  /* The tail's pole per sample at 48 kHz; on each phase at 96, and keeping
-   * its time constant elsewhere. */
-  q->tail_p = (float)pow((double)def->tail_p,
-                         48000.0 / (double)le_rs_design_rate(rate));
-  memset(q->ap_w, 0, sizeof(q->ap_w));
-  memset(q->line_w, 0, sizeof(q->line_w));
-  memset(q->ap_full, 0, sizeof(q->ap_full));
-  memset(q->line_full, 0, sizeof(q->line_full));
-  q->lines_full = 0;
-  q->hist_full = 0;
-  for (int i = 0; i < LE_VB_LINES; ++i) {
-    q->cin_g[i] = (float)def->cin[i] * def->late_g;
-    q->cl[i] = (float)def->cl[i];
-    q->cr[i] = (float)def->cr[i];
-  }
-  q->hist_w = 0;
-  q->dec_design = -1.0f;
-  le_vb_geometry(q, rate);
-  /* The filters at the rate they run at: 48 kHz at 96 (each phase). */
-  const int drate = le_rs_design_rate(rate);
-  q->warp[0] = le_vb_warp(def->lo_hz, drate);
-  q->warp[1] = le_vb_warp(def->hi_hz, drate);
-  static const double anchor_hz[3] = {125.0, 1000.0, 8000.0};
-  for (int a = 0; a < 3; ++a) {
-    const double w = 2.0 * LE_PI * anchor_hz[a] / (double)drate;
-    q->anchor[a][0] = cos(w);
-    q->anchor[a][1] = sin(w);
-  }
-  le_vb_shelf(le_vb_warp(def->shelf_hz, drate), def->shelf_k, 1, q->shelf);
-  if (def->peak_db != 0.0) {
-    double c[5];
-    le_eq_design(LE_EQ_LOMID, def->peak_hz, def->peak_db, def->peak_q, drate,
-                 c);
-    for (int i = 0; i < 5; ++i) q->peak[i] = (float)c[i];
-  }
-  q->late_k = 1.0f;
-  q->ap_g = def->ap_g;
-  q->early_g = def->early_g;
-  q->line_ramp = 0;
-}
-
-/* Dec (or Length) one smoothing step [k] toward [dec_tgt] (0..1); the
- * lines are redesigned (eight shelf pairs) only while it moves. A def with
- * a late gain table sets the late network's gain with it. */
-static void le_vb_glide_dec(le_fx_verb* q, float dec_tgt, float k, int rate) {
-  const le_verb_def* def = q->def;
-  const int first = q->dec_design < 0.0f;
-  le_fx_step_toward(&q->dec, dec_tgt, k);
-  if (q->dec == q->dec_design) return;
-  double t[3];
-  le_vb_t(def, (double)q->dec, t);
-  float gm[LE_VB_LINES], lo[3][LE_VB_LINES], hi[3][LE_VB_LINES];
-  if (!first) {
-    memcpy(gm, q->gm, sizeof gm);
-    memcpy(lo, q->lo, sizeof lo);
-    memcpy(hi, q->hi, sizeof hi);
-  }
-  le_vb_design_lines(q, t, rate);
-  q->dec_design = q->dec;
-  q->line_ramp = 0;
-  if (!first) {
-    /* Back to where they stood, ramping to the new design. */
-    const float per = 1.0f / (float)LE_FX_UPDATE_FRAMES;
-    for (int i = 0; i < LE_VB_LINES; ++i) {
-      q->gm_to[i] = q->gm[i];
-      q->gm_d[i] = (q->gm[i] - gm[i]) * per;
-      q->gm[i] = gm[i];
-      for (int j = 0; j < 3; ++j) {
-        q->lo_to[j][i] = q->lo[j][i];
-        q->lo_d[j][i] = (q->lo[j][i] - lo[j][i]) * per;
-        q->lo[j][i] = lo[j][i];
-        q->hi_to[j][i] = q->hi[j][i];
-        q->hi_d[j][i] = (q->hi[j][i] - hi[j][i]) * per;
-        q->hi[j][i] = hi[j][i];
-      }
-    }
-    q->line_ramp = LE_FX_UPDATE_FRAMES;
-  }
-  if (def->lg[0] > 0.0) q->late_k = (float)le_vb_t_at(def, def->lg, q->dec);
-}
-
-static void fx_verb_update(void* ks, le_fx_dyn_head* h, const float* p, int sr,
-                           int f, const le_verb_def* def) {
-  le_fx_verb* q = (le_fx_verb*)ks;
-  q->def = def;
-  const int settle = (f & LE_FX_DYN_SETTLE) != 0;
-  if (!f) return;
-  const int rate = sr > 0 ? sr : 48000;
-  if (f & LE_FX_DYN_NEW_RATE) le_vb_lay(q, def, rate);
-  const float k = settle ? 1.0f : h->k;
-  /* Dec glides with the other settings' smoothing, not when Vol does. */
-  const float dec_tgt = p[0] < 0.0f ? 0.0f : p[0] > 1.0f ? 1.0f : p[0];
-  le_vb_glide_dec(q, dec_tgt, k, rate);
-  const double vol = p[1] < 0.0f ? 0.0 : p[1] > 1.0f ? 1.0 : (double)p[1];
-  int moving = le_fx_glide_step(&q->dry, (float)le_vb_interp(def->dry, vol), k);
-  moving |= le_fx_glide_step(&q->wet, (float)le_vb_interp(LE_VB_WET, vol), k);
-  moving |= q->dec != dec_tgt;
-  h->moving = moving;
-}
-
-static void fx_dub_verb_update(void* ks, le_fx_dyn_head* h, const float* p,
-                               int sr, int f) {
-  fx_verb_update(ks, h, p, sr, f, &LE_DUB_VERB_DEF);
-}
-static void fx_amb_verb_update(void* ks, le_fx_dyn_head* h, const float* p,
-                               int sr, int f) {
-  fx_verb_update(ks, h, p, sr, f, &LE_AMB_VERB_DEF);
-}
-
-/* One sample of [q]'s network: the mono input [m] into its history, and
- * the wet left and right into [w], before any dry. The two sides'
- * diffusers run in step, and the lines four at a time (lines 0-3 share
- * ring 0, 4-7 ring 1), each exactly as on its own: the sides and the lines
- * are independent until the sums that mix them, which run in line order. */
-static inline void le_vb_network(le_fx_verb* q, float* r0, float* r1, float m,
-                                 float w[2]) {
-  const le_verb_def* d = q->def;
-  const int ph = q->ph;
-  q->ph = ph + 1 < q->nph ? ph + 1 : 0;
-  m = le_hb_tick(&q->hb, 0, ph, m);
-  float* ring[2] = {r0, r1};
-  /* The input history: the pre-delays and the strong taps read it. */
-  float* hist = r0;
-  hist[q->hist_w] = m;
-  hist[q->hist_w + q->hist_n] = m;
-  float e[2];
-  float tap[2] = {0.0f, 0.0f};
-  for (int c = 0; c < 2; ++c) {
-    /* Before the history wraps, only the indices up to its write position
-     * hold this block's input. */
-    uint32_t at = q->hist_w + q->hist_n - q->pd[c];
-    if (at >= q->hist_n) at -= q->hist_n;
-    e[c] = q->hist_full || at <= q->hist_w ? hist[at] : 0.0f;
-    if (q->tap[c] != 0u) {
-      uint32_t ta = q->hist_w + q->hist_n - q->tap[c];
-      if (ta >= q->hist_n) ta -= q->hist_n;
-      tap[c] = q->hist_full || ta <= q->hist_w ? d->tap_g[c] * hist[ta] : 0.0f;
-    }
-  }
-  const float apg = q->ap_g;
-  for (int k = 0; k < q->aps; ++k) {
-    for (int c = 0; c < 2; ++c) {
-      float* b = ring[c] + q->ap_off[c][k];
-      const uint32_t aw = q->ap_w[c][k];
-      float dl = q->ap_full[c][k] ? b[aw] : 0.0f;
-      if (q->frac_on) dl = le_frac_tick(q->ap_fa[c][k], q->ap_fz[c][k], dl);
-      const float v = e[c] + apg * dl;
-      e[c] = dl - apg * v;
-      b[aw] = fx_sanitize(v);
-      if (aw + 1u >= q->ap_n[c][k]) {
-        q->ap_w[c][k] = 0u;
-        q->ap_full[c][k] = 1u;
-      } else {
-        q->ap_w[c][k] = aw + 1u;
-      }
-    }
-  }
-  if (++q->hist_w >= q->hist_n) {
-    q->hist_w = 0;
-    q->hist_full = 1u;
-  }
-  /* The network: each line's output was written line_n samples ago, at the
-   * position its input goes to now. */
-  float o[LE_VB_LINES];
-  le_u4 pos[2];
-  for (int g = 0; g < 2; ++g) {
-    const int b = 4 * g;
-    const float* rg = ring[g];
-    const le_u4 at = le_u4_load(q->line_off + b) + le_u4_load(q->line_w + b);
-    pos[g] = at;
-    le_f4 x = {rg[at[0]], rg[at[1]], rg[at[2]], rg[at[3]]};
-    if (!q->lines_full) x = le_f4_keep(x, le_u4_load(q->line_full + b));
-    if (q->frac_on) {
-      x = le_frac_tick4(q->frac_a + b, q->frac_z[0] + b, q->frac_z[1] + b, x);
-    }
-    le_f4_store(o + b, x);
-  }
-  float sum = 0.0f;
-  float ol = 0.0f;
-  float orr = 0.0f;
-  for (int i = 0; i < LE_VB_LINES; ++i) {
-    sum += o[i];
-    ol += q->cl[i] * o[i];
-    orr += q->cr[i] * o[i];
-  }
-  const float house = 2.0f / (float)LE_VB_LINES * sum;
-  if (q->line_ramp > 0) {
-    if (--q->line_ramp == 0) {
-      memcpy(q->gm, q->gm_to, sizeof(q->gm));
-      memcpy(q->lo, q->lo_to, sizeof(q->lo));
-      memcpy(q->hi, q->hi_to, sizeof(q->hi));
-    } else {
-      for (int b = 0; b < LE_VB_LINES; b += 4) {
-        le_f4_store(q->gm + b, le_f4_load(q->gm + b) + le_f4_load(q->gm_d + b));
-        for (int j = 0; j < 3; ++j) {
-          le_f4_store(q->lo[j] + b,
-                      le_f4_load(q->lo[j] + b) + le_f4_load(q->lo_d[j] + b));
-          le_f4_store(q->hi[j] + b,
-                      le_f4_load(q->hi[j] + b) + le_f4_load(q->hi_d[j] + b));
-        }
-      }
-    }
-  }
-  const le_f4 hv = le_f4_set1(house);
-  const le_f4 inj = {e[0], e[1], e[0], e[1]}; /* even lines take left */
-  uint32_t all = ~0u;
-  for (int g = 0; g < 2; ++g) {
-    const int b = 4 * g;
-    float* rg = ring[g];
-    /* le_vb_tick through the low shelf, then the high, four lines */
-    float* lx = q->lo_z[ph][0] + b;
-    float* ly = q->lo_z[ph][1] + b;
-    float* hx = q->hi_z[ph][0] + b;
-    float* hy = q->hi_z[ph][1] + b;
-    /* The products the scalar code rounds on their own (le_vb_tick's b1 x1,
-     * the injection) are spelled out (LE_ROUNDED); the others fuse. */
-    const le_f4 x = le_f4_load(o + b) - hv;
-    le_f4 lb = le_f4_load(q->lo[1] + b) * le_f4_load(lx);
-    LE_ROUNDED(lb);
-    const le_f4 y = le_f4_load(q->lo[0] + b) * x + lb -
-                    le_f4_load(q->lo[2] + b) * le_f4_load(ly);
-    le_f4_store(lx, x);
-    le_f4_store(ly, y);
-    le_f4 hb = le_f4_load(q->hi[1] + b) * le_f4_load(hx);
-    LE_ROUNDED(hb);
-    const le_f4 y2 = le_f4_load(q->hi[0] + b) * y + hb -
-                     le_f4_load(q->hi[2] + b) * le_f4_load(hy);
-    le_f4_store(hx, y);
-    le_f4_store(hy, y2);
-    le_f4 in_v = le_f4_load(q->cin_g + b) * inj;
-    LE_ROUNDED(in_v);
-    const le_f4 v = le_f4_sanitize(le_f4_load(q->gm + b) * y2 + in_v);
-    const le_u4 at = pos[g];
-    rg[at[0]] = v[0];
-    rg[at[1]] = v[1];
-    rg[at[2]] = v[2];
-    rg[at[3]] = v[3];
-    const le_u4 next = le_u4_load(q->line_w + b) + le_u4_set1(1u);
-    const le_u4 wrap = (le_u4)(next >= le_u4_load(q->line_n + b));
-    le_u4_store(q->line_w + b, next & ~wrap);
-    if (!q->lines_full) {
-      const le_u4 full = le_u4_load(q->line_full + b) | wrap;
-      le_u4_store(q->line_full + b, full);
-      all &= full[0] & full[1] & full[2] & full[3];
-    }
-  }
-  if (!q->lines_full) q->lines_full = all != 0u;
-  const float inv = 0.35355339f * q->late_k; /* 1 / sqrt(8) */
-  w[0] = inv * ol + q->early_g * e[0] + tap[0];
-  w[1] = inv * orr + q->early_g * e[1] + tap[1];
-  for (int c = 0; c < 2; ++c) {
-    if (d->peak_db != 0.0) {
-      w[c] = le_biquad_tick(q->peak, q->peak_z[c][ph], w[c]);
-    }
-    w[c] = le_vb_tick(q->shelf, q->shelf_z[c][ph], w[c]);
-  }
-  if (d->tail_g != 0.0f) {
-    q->tail_z[ph] = fx_sanitize(q->tail_p * q->tail_z[ph] + m);
-    const float t = d->tail_g * (q->tail_z[ph] - m);
-    w[0] += t;
-    w[1] += t;
-  }
-}
-
-static void fx_verb_rkprocess(void* ks, float* r0, float* r1, int cap, float* l,
-                              float* r) {
-  le_fx_verb* q = (le_fx_verb*)ks;
-  /* Rings too short for the geometry, or one missing: the input passes
-   * untouched, as it does when the slot has no rings (fx_run). */
-  if (q->def == NULL || r1 == NULL || (uint32_t)cap < q->need[0] ||
-      (uint32_t)cap < q->need[1])
-    return;
-  const float dry = le_fx_glide_next(&q->dry);
-  const float wet = le_fx_glide_next(&q->wet);
-  const float x0 = fx_sanitize(*l);
-  const float x1 = fx_sanitize(*r);
-  float w[2];
-  le_vb_network(q, r0, r1, 0.5f * (x0 + x1), w);
-  *l = dry * x0 + wet * w[0];
-  *r = dry * x1 + wet * w[1];
-}
-
 /* ---- Reverb (LE_FX_ROOM_VERB, SEG-122) ----
  *
  * The Looper X's reverb, matched to the float floor on its captures
@@ -7745,12 +7000,9 @@ typedef struct le_fx_rverb {
   int32_t fresh; /* prepare on the next sample (a clear or a new rate) */
 } le_fx_rverb;
 
-static void fx_room_verb_update(void* ks, le_fx_dyn_head* h, const float* p,
-                                int sr, int f) {
-  le_fx_rverb* q = (le_fx_rverb*)ks;
-  h->moving = 0; /* the kernel ramps its own settings */
-  if (!f) return;
-  le_room_verb_params(p, q->fw);
+/* Sets [q] to its new parameters (q->fw): a new rate or a settle prepares
+ * it afresh on the next sample, anything else is asked for. */
+static void fx_rverb_set(le_fx_rverb* q, int sr, int f) {
   if ((f & (LE_FX_DYN_NEW_RATE | LE_FX_DYN_SETTLE)) || q->rate == 0) {
     q->fresh = 1;
     q->rate = sr > 0 ? sr : 48000;
@@ -7759,7 +7011,16 @@ static void fx_room_verb_update(void* ks, le_fx_dyn_head* h, const float* p,
   }
 }
 
-static void fx_room_verb_rkprocess(void* ks, float* r0, float* r1, int cap,
+static void fx_room_verb_update(void* ks, le_fx_dyn_head* h, const float* p,
+                                int sr, int f) {
+  le_fx_rverb* q = (le_fx_rverb*)ks;
+  h->moving = 0; /* the kernel ramps its own settings */
+  if (!f) return;
+  le_room_verb_params(p, q->fw);
+  fx_rverb_set(q, sr, f);
+}
+
+static void fx_rverb_rkprocess(void* ks, float* r0, float* r1, int cap,
                                    float* l, float* r) {
   le_fx_rverb* q = (le_fx_rverb*)ks;
   if (q->rate == 0) return;
@@ -7772,6 +7033,74 @@ static void fx_room_verb_rkprocess(void* ks, float* r0, float* r1, int cap,
   lx_reverb_tick(&q->rv, r0, r1, &x0, &x1);
   *l = x0;
   *r = x1;
+}
+
+/* ---- Dub-Verb and Amb-Verb (LE_FX_DUB_VERB, LE_FX_AMB_VERB, SEG-131) ----
+ *
+ * The Dub Rack's two reverbs are the Room reverb's kernel (lx_reverb) at
+ * the rack's fixed settings, and match the Looper X's captures to the
+ * float floor. Dec is Rev Time and Vol the Mix over 0 to 0.5 (at 100 %
+ * the dry and the wet are equal power, 0.71 each). The fixed settings:
+ * - Dub-Verb: Low Cut 0.3 (7.9 Hz), Rev Time High 0.3, High Cut 0.6;
+ * - Amb-Verb: Low Cut 0.1 (2 Hz), Rev Time Low 0, ER/Tail Mix 0.3,
+ *   ER Type 0.54 (LARGE STUDIO), Room Size 0.5, Density 1, Ambience 1.
+ * Every other parameter keeps its descriptor default. The Amb-Verb's
+ * Amb-Dub Mix is read by the chain's parallel paths, not by the kernel.
+ * State and lines as the Room reverb's (le_fx_rverb): the lines keep
+ * their 32 kHz lengths below 32 kHz, outgrow the slot's one-second rings
+ * there, and the kind passes the input through. */
+static const le_fx_param_desc LE_FX_DUB_VERB_PARAMS[] = {
+    {"decay", LE_FX_UNIT_SECONDS, 0, 0.45f, 144.0f, LE_FX_CURVE_REVERB_TIME,
+     0.7f, 0},
+    {"volume", LE_FX_UNIT_PERCENT, 0, 0.0f, 100.0f, LE_FX_CURVE_LINEAR, 0.2f,
+     0},
+};
+static const le_fx_param_desc LE_FX_AMB_VERB_PARAMS[] = {
+    {"decay", LE_FX_UNIT_SECONDS, 0, 0.45f, 144.0f, LE_FX_CURVE_REVERB_TIME,
+     0.2f, 0},
+    {"volume", LE_FX_UNIT_PERCENT, 0, 0.0f, 100.0f, LE_FX_CURVE_LINEAR, 0.4f,
+     0},
+    /* The Dub Rack's Amb-Dub Mix: read by the chain's parallel paths, not
+     * by this kernel. */
+    {"amb_dub_mix", LE_FX_UNIT_PERCENT, 0, 0.0f, 100.0f, LE_FX_CURVE_LINEAR,
+     0.4f, 0},
+};
+
+/* Dec and Vol onto the reverb's parameters, as the rack's knob table sets
+ * them (float32, min + (max - min) x knob). */
+static void le_dub_verb_knobs(const float* p, float fw[LX_REV_PARAMS]) {
+  fw[LX_REV_TIME] = le_verb_unit(p[0]);
+  fw[LX_REV_MIX] = 0.0f + (0.5f - 0.0f) * le_verb_unit(p[1]);
+}
+
+static void fx_dub_verb_update(void* ks, le_fx_dyn_head* h, const float* p,
+                               int sr, int f) {
+  le_fx_rverb* q = (le_fx_rverb*)ks;
+  h->moving = 0; /* the kernel ramps its own settings */
+  if (!f) return;
+  lx_reverb_defaults(q->fw);
+  q->fw[LX_REV_LOW_CUT] = 0.3f;
+  q->fw[LX_REV_TIME_HIGH] = 0.3f;
+  q->fw[LX_REV_HIGH_CUT] = 0.6f;
+  le_dub_verb_knobs(p, q->fw);
+  fx_rverb_set(q, sr, f);
+}
+
+static void fx_amb_verb_update(void* ks, le_fx_dyn_head* h, const float* p,
+                               int sr, int f) {
+  le_fx_rverb* q = (le_fx_rverb*)ks;
+  h->moving = 0;
+  if (!f) return;
+  lx_reverb_defaults(q->fw);
+  q->fw[LX_REV_LOW_CUT] = 0.1f;
+  q->fw[LX_REV_TIME_LOW] = 0.0f;
+  q->fw[LX_REV_ER_TAIL_MIX] = 0.3f;
+  q->fw[LX_REV_ER_TYPE] = 0.54f;
+  q->fw[LX_REV_ROOM_SIZE] = 0.5f;
+  q->fw[LX_REV_DENSITY] = 1.0f;
+  q->fw[LX_REV_AMBIENCE] = 1.0f;
+  le_dub_verb_knobs(p, q->fw);
+  fx_rverb_set(q, sr, f);
 }
 
 /* A type's rows are the parameters an entry holds, so none may outgrow it. */
@@ -8394,16 +7723,16 @@ static const le_fx_vtable LE_FX[] = {
     [LE_FX_SPRING] = {NULL, NULL, fx_stereo_ring_prepare, LE_FX_SPRING_PARAMS,
                       LE_FX_F_DRAINS, sizeof(le_fx_spring), fx_spring_update,
                       NULL, fx_spring_rkprocess},
-    /* The reverbs keep their filters in the block and their lines in the
+    /* The reverbs keep their state in the block and their lines in the
      * slot's rings, and drain their tails on bypass. */
     [LE_FX_DUB_VERB] = {NULL, NULL, fx_stereo_ring_prepare,
                         LE_FX_DUB_VERB_PARAMS, LE_FX_F_DRAINS,
-                        sizeof(le_fx_verb), fx_dub_verb_update, NULL,
-                        fx_verb_rkprocess},
+                        sizeof(le_fx_rverb), fx_dub_verb_update, NULL,
+                        fx_rverb_rkprocess},
     [LE_FX_AMB_VERB] = {NULL, NULL, fx_stereo_ring_prepare,
                         LE_FX_AMB_VERB_PARAMS, LE_FX_F_DRAINS,
-                        sizeof(le_fx_verb), fx_amb_verb_update, NULL,
-                        fx_verb_rkprocess},
+                        sizeof(le_fx_rverb), fx_amb_verb_update, NULL,
+                        fx_rverb_rkprocess},
     /* The octaver's kernel and state, its settings mapped (fx_whammy_process). */
     [LE_FX_WHAMMY] = {fx_whammy_process, fx_octaver_latency_vt,
                       fx_octaver_prepare, LE_FX_WHAMMY_PARAMS,
@@ -8431,7 +7760,7 @@ static const le_fx_vtable LE_FX[] = {
     [LE_FX_ROOM_VERB] = {NULL, NULL, fx_stereo_ring_prepare,
                          LE_FX_ROOM_VERB_PARAMS, LE_FX_F_DRAINS,
                          sizeof(le_fx_rverb), fx_room_verb_update, NULL,
-                         fx_room_verb_rkprocess},
+                         fx_rverb_rkprocess},
     /* The octaver's kernel and state, its shift following the detected
      * pitch (fx_smart_tune_process). */
     [LE_FX_SMART_TUNE] = {fx_smart_tune_process, fx_octaver_latency_vt,

@@ -751,15 +751,18 @@ typedef enum le_fx_type {
    * two rings. Drains its tail on bypass. */
   LE_FX_SPRING = 21,
   /* DUB_VERB: p0 decay (the Looper X's 0.45 to 144 s display), p1 volume (a
-   * partial crossfade: the dry falls to 0.66 as the wet rises). A bright,
-   * slowly thickening reverb fit to the Dub Rack's Dub-Verb (#891). Drains
-   * its tail on bypass. */
+   * partial crossfade: at 100 % the dry and the wet are equal power). The
+   * ROOM_VERB kernel at the Dub Rack's Dub-Verb settings, matched to the
+   * Looper X's captures (SEG-131). Its lines are the slot's two rings;
+   * below 32 kHz they outgrow them and it passes the input through.
+   * Drains its tail on bypass. */
   LE_FX_DUB_VERB = 22,
-  /* AMB_VERB: p0 decay (as DUB_VERB's), p1 volume (the dry falls to 0.71),
+  /* AMB_VERB: p0 decay (as DUB_VERB's), p1 volume (as DUB_VERB's),
    * p2 Amb-Dub Mix, which the kernel does not read: it mixes the Dub Rack's
-   * parallel paths (LE_FX_RACK_DUB_PATH). A reverb with a strong early echo and
-   * shorter lows, fit to the Dub Rack's Amb-Verb (#891). Drains its tail on
-   * bypass. */
+   * parallel paths (LE_FX_RACK_DUB_PATH). The ROOM_VERB kernel at the Dub
+   * Rack's Amb-Verb settings (early reflections of a large studio), matched
+   * to the Looper X's captures (SEG-131). Its lines are the slot's two
+   * rings, as DUB_VERB's. Drains its tail on bypass. */
   LE_FX_AMB_VERB = 23,
   /* WHAMMY: p0 pedal (0..100 %), p1 range (a choice: -12 or +12
    * semitones). The octaver's phase vocoder, fully wet with the tone open
