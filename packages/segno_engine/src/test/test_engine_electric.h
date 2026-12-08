@@ -281,6 +281,22 @@ static void test_electric_queue_overflow(void) {
   CHECK(le_electric_active(&g_electric) == 0 && le_electric_fading(&g_electric) == 0);
 }
 
+/* Releasing the origins that match a mask (a port going away) also ends
+ * their notes still waiting for the next block; other origins keep theirs. */
+static void test_electric_release_matching_waiting(void) {
+  printf("test_electric_release_matching_waiting\n");
+  static float l[960], r[960];
+  electric_reference(&g_electric);
+  CHECK(le_electric_note_on(&g_electric, 0x02000001u, 64, 100, 0) == 0);
+  le_electric_render(&g_electric, l, r, 96);
+  CHECK(le_electric_note_on(&g_electric, 0x01000005u, 60, 100, 0) == 0);
+  le_electric_release_matching(&g_electric, 0xFF000000u, 0x01000000u);
+  le_electric_render(&g_electric, l, r, 96);
+  CHECK(le_electric_held(&g_electric, 0x01000005u) == 0 && !g_electric.down[60]);
+  CHECK(!g_electric.slot[1].held && g_electric.voices[1].gate < 0.5f);
+  CHECK(le_electric_held(&g_electric, 0x02000001u) == 1 && g_electric.voices[0].gate > 0.5f);
+}
+
 /* Two origins on one key: the key is the last one's, and the first one's
  * note off, in the same block, does not end it. */
 static void test_electric_key_two_origins(void) {
@@ -547,6 +563,7 @@ static void run_electric_tests(void) {
   test_electric_voices();
   test_electric_voices_shrink();
   test_electric_queue_overflow();
+  test_electric_release_matching_waiting();
   test_electric_key_two_origins();
   test_electric_many_events_one_voice();
   test_electric_note_during_fade();

@@ -1249,8 +1249,13 @@ void le_electric_release_matching(le_electric* d, uint32_t mask, uint32_t value)
       if (d->sustain_n == 0) pedal(d);
     }
   }
+  /* a note off for each key a matching origin holds once the waiting
+   * events have run, note ons still waiting included */
+  uint8_t down[128];
+  uint32_t holder[128];
+  key_holders(d, down, holder);
   for (int32_t k = 0; k < 128; ++k) {
-    if (d->down[k] && (d->down_origin[k] & mask) == value) queue(d, 0, d->down_origin[k], k, 0);
+    if (down[k] && (holder[k] & mask) == value) queue(d, 0, holder[k], k, 0);
   }
 }
 
