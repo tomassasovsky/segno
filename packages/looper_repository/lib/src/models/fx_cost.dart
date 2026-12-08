@@ -306,7 +306,10 @@ int fxEntryCostNs(
       (fx.type == TrackEffectType.octaver && fx.params[3] >= 0.5);
   if (psola) return (kFxPsolaCostNs[at] * short * slow).ceil();
   if (fx.type == TrackEffectType.eq) {
-    final (:base, :section, :match) = kFxEqCostNs[at];
+    // Below 48 kHz the kernel refines every design (engine_fx_lx_eq.h), at
+    // a rate between the measured ones too: the 44.1 kHz figures.
+    final (:base, :section, :match) =
+        kFxEqCostNs[rate < 48000 ? fxCostSetting(44100, period) : at];
     final n = fxEqSectionsRunning(fx, bound: bound);
     final ns = n == 0 ? base : base + match + section * (n - 1);
     return (ns * short * slow).ceil();

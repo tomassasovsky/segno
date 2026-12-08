@@ -271,6 +271,29 @@ void main() {
       }
     });
 
+    test('below 48 kHz every rate charges the refinement', () {
+      final at44 = fxCostSetting(44100, 32);
+      // Between 44.1 and 48 kHz the nearest measured setting is 48 kHz's,
+      // which does not refine; the kernel does.
+      expect(
+        fxEntryCostNs(allOn, period: 32, sampleRate: 47000),
+        charge(at44, 6),
+      );
+      expect(
+        fxEntryCostNs(flat, period: 32, sampleRate: 47000),
+        charge(at44, 0),
+      );
+      // Under 44.1 kHz its kernel runs more samples a frame.
+      expect(
+        fxEntryCostNs(allOn, period: 32, sampleRate: 22050),
+        2 * charge(at44, 6),
+      );
+      expect(
+        fxEntryCostNs(allOn, period: 32, sampleRate: 48000),
+        charge(fxCostSetting(48000, 32), 6),
+      );
+    });
+
     test('a row a control moves charges what it can turn on', () {
       int cost(TrackEffect fx, Set<int> bound) =>
           fxEntryCostNs(fx, period: 32, sampleRate: 48000, bound: bound);
@@ -396,6 +419,31 @@ void main() {
         FxControlReach(moves: {const FxParamKey(track, 'other', 4)}),
       ]);
       expect(repo.fxCostNs, base);
+    });
+
+    test("a binding on a row an EQ's rack variant hides charges nothing "
+        '(SEG-129)', () {
+      // The Para EQ holds its low-mid band (rows 4..6) flat and hidden; a
+      // binding saved on those rows when they were its bell is stale.
+      final para = fxEntryWithFixedRows(
+        BuiltInEffect(
+          type: TrackEffectType.eq,
+          module: 'Parametric EQ',
+          variant: 'Dub Rack',
+          slotId: 'eq',
+        ),
+      );
+      expect(fxEntryControls(para).params, isNot(contains(4)));
+      expect(
+        repo.setTrackEffects(channel: 0, effects: [para]),
+        EngineResult.ok,
+      );
+      final before = repo.fxCostNs;
+      const track = FxAddress(stage: FxStage.track);
+      repo.setFxReach([
+        FxControlReach(moves: {const FxParamKey(track, 'eq', 4)}),
+      ]);
+      expect(repo.fxCostNs, before);
     });
   });
 

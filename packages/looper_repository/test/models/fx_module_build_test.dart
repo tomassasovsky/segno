@@ -1799,9 +1799,9 @@ void main() {
       expect(gate.params.sublist(2, 4), [0.25, 0.0]);
     });
 
-    test('a gate saved before entries stored their variant still reads as '
-        "the Vocal Rack's: the Guitar gate's keys tie with it, and the "
-        'Vocal one is listed first', () {
+    test('a gate saved before entries stored their variant, whose keys tie '
+        'the Vocal and Guitar gates, takes neither and keeps its rows; in '
+        "its rack it takes the rack's", () {
       final legacy = BuiltInEffect(
         type: TrackEffectType.hpGate,
         module: 'High-pass gate',
@@ -1811,7 +1811,62 @@ void main() {
       final decoded =
           decodeTrackEffects(encodeTrackEffects([legacy])).single
               as BuiltInEffect;
-      expect(decoded.variant, 'Vocal Rack');
+      expect(decoded.variant, isNull);
+      expect(decoded.params, legacy.params);
+      final inGuitar = legacy.copyWith(
+        rack: FxRack(id: 'r', name: 'G', art: kFxFamilySlugs['Guitar Rack']),
+      );
+      expect(fxLegacyEntryVariant(inGuitar), 'Guitar Rack');
+    });
+
+    test('a compressor saved before entries stored their variant, whose keys '
+        'tie the Dub and the Studio, Vocal and Vocal Tuner ones, keeps its '
+        "own rows: no variant's fixed ratio or attack is written over them",
+        () {
+      final legacy = BuiltInEffect(
+        type: TrackEffectType.compressor,
+        module: 'Compressor',
+        source: const {'Comp': 1, 'Comp Thresh': 0.6, 'Comp Make-Up': 0.3},
+      );
+      final params = [...legacy.params]
+        ..[1] = 0.3
+        ..[2] = 0.4;
+      final entry = legacy.copyWith(params: params);
+      expect(fxLegacyEntryVariant(entry), isNull);
+      final decoded =
+          decodeTrackEffects(encodeTrackEffects([entry])).single
+              as BuiltInEffect;
+      expect(decoded.variant, isNull);
+      expect(decoded.params, params);
+      // In a Vocal rack it is the Vocal compressor, with its fixed rows.
+      final inVocal = entry.copyWith(
+        rack: FxRack(id: 'r', name: 'V', art: kFxFamilySlugs['Vocal Rack']),
+      );
+      expect(fxLegacyEntryVariant(inVocal), 'Vocal Rack');
+      final vocal =
+          decodeTrackEffects(encodeTrackEffects([inVocal])).single
+              as BuiltInEffect;
+      expect(vocal.variant, 'Vocal Rack');
+      expect(vocal.params[1], isNot(params[1]));
+      // A Drum compressor's extra key picks the Drum one.
+      expect(
+        fxLegacyEntryVariant(
+          entry.copyWith(source: {...entry.source, 'Comp Attack': 0.2}),
+        ),
+        'Drum Rack',
+      );
+      // Variants that share one build are no tie: the Studio, Vocal and
+      // Vocal Tuner doublers.
+      expect(
+        fxLegacyEntryVariant(
+          BuiltInEffect(
+            type: TrackEffectType.doubler,
+            module: 'Doubler',
+            source: const {'Doubler': 1, 'Doubler Mix': 0.5},
+          ),
+        ),
+        'Studio Rack',
+      );
     });
 
     test('a Guitar Rack saved before the gate decodes and builds as it was '

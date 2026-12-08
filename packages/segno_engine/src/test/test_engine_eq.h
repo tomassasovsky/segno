@@ -22,7 +22,7 @@ static float dyn_ref_noise(uint32_t* s) {
 
 /* The reference renders' stimulus at [sr]: a 220 Hz tone and noise whose
  * level steps every 0.25 s between -100 and 0 dBFS, with a silent gap every
- * 1/16 s (gen_ref.c builds the same at 48 kHz). */
+ * 1/16 s (the reference model builds the same at 48 kHz). */
 static void dyn_ref_input(float* x, int n, int sr) {
   static const float db[12] = {-20, -6, -40, 0, -60, -12,
                                -100, -3, -30, -50, -9, -24};
@@ -246,9 +246,10 @@ static double eq_goertzel_db(const float* h, int n, double f, int sr) {
 }
 
 /* The tolerances of the response at 44.1 kHz against 48 kHz. Each section
- * is refined there toward its 48 kHz response (le_lx_eq_match): every
- * probe up to EQ_RATE_TOP_44 is within 0.5 dB, and above it, to 20 kHz,
- * within EQ_RATE_WORST_44. Swept one section at a time over every type,
+ * is refined there toward its 48 kHz response (le_lx_eq_begin, which runs
+ * le_lx_eq_fit_run a share a block): every probe up to EQ_RATE_TOP_44 is
+ * within 0.5 dB, and above it, to 20 kHz, within EQ_RATE_WORST_44. Swept
+ * one section at a time over every type,
  * frequency, Q and gain the dials reach, the refined designs stay within
  * 0.43 dB to 16 kHz and 1.51 dB to 20 kHz; the designs made at 44.1 kHz
  * alone are 8.8 dB off. The worst point above 16 kHz is a high cut near

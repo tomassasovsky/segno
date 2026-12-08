@@ -390,9 +390,10 @@ static int le_lx_eq_fit_run(le_lx_eq_fitter* f, int units) {
       --units;
       continue;
     }
-    /* LE_LX_EQ_FIT_TRY: one damped step; with no damping left that lowers
-     * the error, the design is final. */
+    /* LE_LX_EQ_FIT_TRY: one damped step, a unit whether or not it is kept;
+     * with no damping left that lowers the error, the design is final. */
     if (!(f->lambda < 1e8)) return 1;
+    --units;
     double m[5][5], v[5], xn[5];
     for (int a = 0; a < 5; ++a) {
       for (int b = 0; b < 5; ++b) m[a][b] = a >= b ? f->h[a][b] : f->h[b][a];
@@ -403,7 +404,6 @@ static int le_lx_eq_fit_run(le_lx_eq_fitter* f, int units) {
       for (int a = 0; a < 5; ++a) xn[a] = f->x[a] + v[a];
       if (le_lx_eq_stable(xn[3], xn[4])) {
         const double cn = le_lx_eq_fit_pass(f, xn, 0, 0, f->n);
-        --units;
         if (cn < f->cost) {
           const int done = cn > f->cost * (1.0 - LE_LX_EQ_FIT_DONE);
           memcpy(f->x, xn, sizeof(xn));

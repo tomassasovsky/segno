@@ -253,8 +253,9 @@ const Map<String, Map<String, FxModuleBuild>> kFxModuleVariants = {
   },
   'Pitch shift': {'Studio Rack': _pitchShift, 'Vocal Rack': _pitchShift},
   'Smart tune': {'Vocal Tuner Rack': _smartTune},
-  // Vocal before Ed's: their reverbs carry the same keys, and an entry
-  // outside its rack that cannot tell them apart keeps a Mode that works.
+  // Vocal and Ed's reverbs carry the same keys: an entry saved outside its
+  // rack before entries stored their variant takes neither
+  // (fxLegacyEntryVariant).
   'Reverb': {
     'Vocal Rack': _modeVerbBright,
     "Ed's Rack": _edsVerb,
@@ -930,7 +931,11 @@ BuiltInEffect fxEntryWithFixedRows(BuiltInEffect entry) {
 /// [FxModuleBuild.unmapped]), the one of the family its rack was built from
 /// (its [FxRack.art]), else the one with the most of them. Every factory
 /// preset of a family carries all of its keys, so this is the family's own
-/// for a factory entry. Only the conversion at decode
+/// for a factory entry. When the most is shared by variants built
+/// differently (the Dub and the Studio, Vocal and Vocal Tuner compressors
+/// store the same keys and hold different fixed rows), the keys cannot tell
+/// which it was, and the entry takes none: decoding would otherwise write
+/// one variant's fixed rows over another's. Only the conversion at decode
 /// (`decodeTrackEffects`) asks it.
 String? fxLegacyEntryVariant(BuiltInEffect entry) {
   final name = entry.module;
@@ -939,6 +944,7 @@ String? fxLegacyEntryVariant(BuiltInEffect entry) {
   if (variants == null) return null;
   String? found;
   var best = -1;
+  var tied = false;
   for (final MapEntry(key: family, value: v) in variants.entries) {
     final keys = [...v.params.whereType<String>(), ...v.unmapped];
     if (!keys.every(entry.source.containsKey)) continue;
@@ -947,14 +953,19 @@ String? fxLegacyEntryVariant(BuiltInEffect entry) {
     final art = entry.rack?.art;
     if (art != null && kFxFamilySlugs[family] == art) {
       found = family;
+      tied = false;
       break;
     }
     if (keys.length > best) {
       best = keys.length;
       found = family;
+      tied = false;
+    } else if (keys.length == best && !identical(v, variants[found])) {
+      tied = true;
     }
   }
-  return found != null && variants[found]!.type == entry.type ? found : null;
+  if (found == null || tied) return null;
+  return variants[found]!.type == entry.type ? found : null;
 }
 
 /// The controls [entry] shows: the parameters, in order, and the key each is

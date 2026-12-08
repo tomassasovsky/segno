@@ -14,6 +14,7 @@ import 'package:looper_repository/src/models/fx_address.dart';
 import 'package:looper_repository/src/models/fx_chain_envelope.dart';
 import 'package:looper_repository/src/models/fx_chain_group.dart';
 import 'package:looper_repository/src/models/fx_cost.dart';
+import 'package:looper_repository/src/models/fx_module_build.dart';
 import 'package:looper_repository/src/models/fx_reach.dart';
 import 'package:looper_repository/src/models/fx_slot_ids.dart';
 import 'package:looper_repository/src/models/input_monitor.dart';
@@ -9335,7 +9336,13 @@ class LooperRepository {
       ],
       period: period,
       sampleRate: rate,
-      bound: (fx) => controls.moved(address, fx.slotId),
+      // A binding saved on a row the entry no longer shows (a Para EQ's old
+      // bell rows) moves nothing.
+      bound: (fx) => fx is BuiltInEffect
+          ? controls
+                .moved(address, fx.slotId)
+                .intersection(fxEntryControls(fx).params.toSet())
+          : const {},
     );
   }
 
