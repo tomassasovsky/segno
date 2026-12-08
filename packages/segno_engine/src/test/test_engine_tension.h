@@ -346,7 +346,7 @@ static void test_tension_voices(void) {
   le_tension_cut(&g_tension);
   CHECK(le_tension_active(&g_tension) == 0);
   le_tension_render(&g_tension, l, r, N);
-  CHECK(opr_peak(l + 48, N - 48) == 0.0f);
+  CHECK(opr_peak(l + (LE_TENSION_FADE_BLOCKS + 1) * 48, N - (LE_TENSION_FADE_BLOCKS + 1) * 48) == 0.0f);
 }
 
 /* Segno's voice budget fades the oldest note with its unison copies, over
@@ -473,6 +473,41 @@ static void test_tension_queues_keep_keys(void) {
   for (int32_t j = 0; j < 4; ++j) {
     const le_tension_voice* v = &g_tension.voices[j * 8];
     CHECK(v->held == 0 && v->gate == 0.0f && v->bend == bend);
+  }
+}
+
+/* A cut fades: what was rendered ahead and 3 more blocks play ramped down
+ * to 0 after it, sample for sample the device's sound times the ramp,
+ * also when the cut falls on a block's edge (it stopped at once there). */
+static void test_tension_cut_fades(void) {
+  printf("test_tension_cut_fades\n");
+  enum { N = 400 };
+  static le_tension twin;
+  static float al[4810], ar[4810], bl[4810], br[4810];
+  static const int32_t warm[2] = {4810, 4800};
+  for (int32_t w = 0; w < 2; ++w) {
+    tension_reference(&g_tension);
+    tension_reference(&twin);
+    CHECK(le_tension_note_on(&g_tension, 1, 60, 127, 0) == 0);
+    CHECK(le_tension_note_on(&twin, 1, 60, 127, 0) == 0);
+    le_tension_render(&g_tension, al, ar, warm[w]);
+    le_tension_render(&twin, bl, br, warm[w]);
+    const int32_t ahead = le_tension_buffered(&g_tension);
+    CHECK(ahead == (w == 0 ? 38 : 0));
+    le_tension_cut(&g_tension);
+    CHECK(le_tension_active(&g_tension) == 0 && le_tension_fading(&g_tension) == 1);
+    CHECK(le_tension_buffered(&g_tension) == 0);
+    le_tension_render(&g_tension, al, ar, N);
+    le_tension_render(&twin, bl, br, N);
+    const int32_t len = ahead + LE_TENSION_FADE_BLOCKS * 48;
+    int exact = 1;
+    for (int32_t j = 0; j < N; ++j) {
+      const float g = j < len ? (float)(len - 1 - j) / (float)len : 0.0f;
+      exact &= al[j] == bl[j] * g && ar[j] == br[j] * g;
+    }
+    CHECK(exact);
+    CHECK(opr_peak(al, 20) > 0.05f);
+    CHECK(le_tension_fading(&g_tension) == 0);
   }
 }
 
@@ -752,6 +787,7 @@ static void run_tension_tests(void) {
   test_tension_voice_limit();
   test_tension_chord();
   test_tension_queues_keep_keys();
+  test_tension_cut_fades();
   test_tension_body_tail();
   test_tension_idle_expression();
   test_tension_keys_full();

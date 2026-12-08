@@ -4110,7 +4110,7 @@ int32_t le_tension_active(const le_tension* d) {
 
 int32_t le_tension_fading(const le_tension* d) {
   if (d == NULL) return 0;
-  return faded(d);
+  return faded(d) + (d->cut_rd < d->cut_n ? d->cut_voices : 0);
 }
 
 int32_t le_tension_buffered(const le_tension* d) { return d == NULL ? 0 : d->avail; }
@@ -4120,20 +4120,8 @@ void le_tension_set_event_offset(le_tension* d, int32_t offset) {
   d->event_at = offset < 0 ? 0 : offset >= d->block ? d->block - 1 : offset;
 }
 
-/* Every voice out at once (Segno's: Live has no cut): what is rendered
- * ahead fades out over the rest of its block, the voices and the body
- * stop. A device with nothing sounding is left as it is. */
-void le_tension_cut(le_tension* d) {
-  if (d == NULL) return;
-  if (d->count == 0 && d->keys_n == 0 && d->sustain_n == 0 && d->input_n == 0 && !d->tail_active) return;
-  for (int32_t j = 0; j < d->avail; ++j) {
-    const float g = (float)(d->avail - 1 - j) / (float)d->avail;
-    d->blk_l[d->rd + j] *= g;
-    d->blk_r[d->rd + j] *= g;
-  }
-  d->keys_n = 0;
-  d->sustain_n = 0;
-  d->input_n = 0;
+/* A cut's end: every voice and the body silent and idle. */
+static void cut_end(le_tension* d) {
   for (int32_t v = 0; v < LE_TENSION_VOICE_SLOTS; ++v) {
     le_tension_voice* V = &d->voices[v];
     V->q.n = 0;
@@ -4156,6 +4144,45 @@ void le_tension_cut(le_tension* d) {
   d->tail_count = 0;
 }
 
+/* Every voice out (Segno's: Live has no cut). The samples rendered ahead
+ * and LE_TENSION_FADE_BLOCKS more blocks, with no new event, fade to 0 and
+ * play over the next render calls (le_tension_fading counts them), on top
+ * of an earlier cut's fade still playing; the voices and the body stop at
+ * once, so the next note starts on a clean block. A device with nothing
+ * sounding is left as it is. */
+void le_tension_cut(le_tension* d) {
+  if (d == NULL) return;
+  if (d->count == 0 && d->keys_n == 0 && d->sustain_n == 0 && d->input_n == 0 && !d->tail_active) return;
+  d->keys_n = 0;
+  d->sustain_n = 0;
+  d->input_n = 0;
+  const int32_t left = d->cut_n - d->cut_rd;
+  memmove(d->cut_l, d->cut_l + d->cut_rd, sizeof(float) * (size_t)left);
+  memmove(d->cut_r, d->cut_r + d->cut_rd, sizeof(float) * (size_t)left);
+  const int32_t blocks = d->count > 0 || d->tail_active ? LE_TENSION_FADE_BLOCKS : 0;
+  const int32_t len = d->avail + blocks * d->block;
+  for (int32_t j = left; j < len; ++j) d->cut_l[j] = d->cut_r[j] = 0.0f;
+  int32_t pos = 0;
+  for (int32_t k = 0; k <= blocks; ++k) {
+    if (k > 0) {
+      block(d);
+      d->avail = d->block;
+      d->rd = 0;
+    }
+    for (int32_t j = 0; j < d->avail; ++j, ++pos) {
+      const float g = (float)(len - 1 - pos) / (float)len;
+      d->cut_l[pos] += d->blk_l[d->rd + j] * g;
+      d->cut_r[pos] += d->blk_r[d->rd + j] * g;
+    }
+  }
+  d->cut_n = len > left ? len : left;
+  d->cut_rd = 0;
+  d->cut_voices = d->count > 0 ? d->count : 1;
+  d->avail = 0;
+  d->rd = 0;
+  cut_end(d);
+}
+
 void le_tension_render(le_tension* d, float* left, float* right, int32_t frames) {
   if (d == NULL || left == NULL || right == NULL || frames <= 0) return;
   int32_t pos = 0;
@@ -4168,6 +4195,15 @@ void le_tension_render(le_tension* d, float* left, float* right, int32_t frames)
     const int32_t k = d->avail < frames - pos ? d->avail : frames - pos;
     memcpy(left + pos, d->blk_l + d->rd, sizeof(float) * (size_t)k);
     memcpy(right + pos, d->blk_r + d->rd, sizeof(float) * (size_t)k);
+    if (d->cut_rd < d->cut_n) {
+      /* Segno: a cut's fade plays over what comes after it */
+      const int32_t c = d->cut_n - d->cut_rd < k ? d->cut_n - d->cut_rd : k;
+      for (int32_t j = 0; j < c; ++j) {
+        left[pos + j] += d->cut_l[d->cut_rd + j];
+        right[pos + j] += d->cut_r[d->cut_rd + j];
+      }
+      d->cut_rd += c;
+    }
     d->avail -= k;
     d->rd += k;
     pos += k;

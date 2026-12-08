@@ -32,7 +32,7 @@ extern "C" {
 #define LE_TENSION_BLOCK_MAX 512  /* the longest block (1 ms at 512 kHz) */
 #define LE_TENSION_EVENTS 64      /* a voice's queued note events */
 #define LE_TENSION_INPUT 256      /* events from the keys waiting for the next block */
-#define LE_TENSION_FADE_BLOCKS 3  /* Segno's fade of a voice, in blocks (3 ms) */
+#define LE_TENSION_FADE_BLOCKS 3  /* Segno's fade of a voice or a cut, in blocks (3 ms) */
 #define LE_TENSION_HELD_MAX 128   /* the keys tracked by origin */
 #define LE_TENSION_SUSTAIN_MAX 16
 #define LE_TENSION_RAIL 2048   /* a string rail */
@@ -292,6 +292,11 @@ typedef struct le_tension {
   float blk_l[LE_TENSION_BLOCK_MAX], blk_r[LE_TENSION_BLOCK_MAX];
   int32_t avail, rd;
   le_tension_voice voices[LE_TENSION_VOICE_SLOTS];
+  /* a cut's fade (Segno's): the samples rendered ahead and
+   * LE_TENSION_FADE_BLOCKS more blocks, ramped to 0, played after the cut */
+  float cut_l[(LE_TENSION_FADE_BLOCKS + 1) * LE_TENSION_BLOCK_MAX];
+  float cut_r[(LE_TENSION_FADE_BLOCKS + 1) * LE_TENSION_BLOCK_MAX];
+  int32_t cut_n, cut_rd, cut_voices;
 } le_tension;
 
 float le_tension_default(int32_t param);
@@ -312,6 +317,10 @@ int32_t le_tension_sustain(le_tension* d, uint32_t origin, int on);
 void le_tension_expression(le_tension* d, int32_t kind, float value);
 void le_tension_release_matching(le_tension* d, uint32_t mask, uint32_t value);
 int32_t le_tension_held(const le_tension* d, uint32_t origin);
+/* Every voice out (Segno's: Live has no cut). The samples rendered ahead
+ * and LE_TENSION_FADE_BLOCKS more blocks fade to 0 and play over the next
+ * render calls (le_tension_fading counts them); the voices and the body
+ * stop at once, so the next note starts on a clean block. */
 void le_tension_cut(le_tension* d);
 /* Caps the notes the allocator plays and the unison copies of each, and
  * fades the voices over the limit. */
@@ -331,7 +340,7 @@ void le_tension_render(le_tension* d, float* left, float* right, int32_t frames)
 /* The voices playing and not fading, or 1 while a note waits or the body
  * still rings. */
 int32_t le_tension_active(const le_tension* d);
-/* The voices fading out. */
+/* The voices fading out, and while a cut's fade plays, the voices it cut. */
 int32_t le_tension_fading(const le_tension* d);
 /* The samples rendered ahead and not yet delivered (0 at a block's edge). */
 int32_t le_tension_buffered(const le_tension* d);
