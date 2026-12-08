@@ -495,12 +495,12 @@ static float env_time(float* pos, float* val, float seconds, float sum, int atta
 
 
 /* The Amp Sustain as the voice reads it: its knob position (a square law,
- * e = 2) times the matrix's product, squared back. The powers are written
- * as a compiler reduces powf with those constant exponents (x^(1/2) =
- * sqrt x, x^2 = x x), the values the sustain was matched with. */
+ * e = 2) times the matrix's product, squared back. Both powers go through
+ * le_powf, not sqrtf and p * p: those differ from powf in the last place
+ * on some inputs, and the renders of chords whose sustain the matrix
+ * scales match Live's sample for sample only with powf. */
 static float amp_sustain(float level, float prod) {
-  const float p = clamp01(clamp01(sqrtf(level)) * prod);
-  return fmaf(p * p, 1.0f, 0.0f);
+  return fmaf(le_powf(clamp01(knob_pos(level, 0.0f, 1.0f, 2.0f) * prod), 2.0f), 1.0f, 0.0f);
 }
 
 
