@@ -88,8 +88,9 @@ void main() {
       for (final rate in [44100, 48000, 88200]) {
         expect(fxEntryCostNs(degrade, period: 32, sampleRate: rate), 129);
       }
-      expect(fxEntryCostNs(degrade, period: 32, sampleRate: 96000), 194);
-      expect(fxEntryCostNs(degrade, period: 64, sampleRate: 96000), 194);
+      // The defaults are 96 kHz and 64 frames.
+      expect(fxEntryCostNs(degrade, period: 32), 194);
+      expect(fxEntryCostNs(degrade), 194);
     });
 
     test('an entry charges its kind, on or off; PSOLA its own', () {
