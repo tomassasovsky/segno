@@ -614,6 +614,31 @@ static void test_operator_circuit_digests(void) {
   }
 }
 
+/* The pitch envelope switched on while a note sounds starts it from the
+ * note's start: an operator that follows it keeps playing, at the
+ * envelope's pitch. Switched off, the operator plays the note's pitch. */
+static void test_operator_pitch_env_switched_mid_note(void) {
+  printf("test_operator_pitch_env_switched_mid_note\n");
+  enum { N = 9600 };
+  static float l[N], r[N];
+  opr_reference(&g_opr);
+  opr_op(&g_opr, 0, LE_OPERATOR_OP_PITCH_ENV_ON, 1.0f);
+  const int32_t pe = LE_OPERATOR_PITCH_ENV;
+  opr_set(&g_opr, pe + LE_OPERATOR_ENV_ATTACK_LEVEL, 12.0f);
+  opr_set(&g_opr, pe + LE_OPERATOR_ENV_DECAY_LEVEL, 12.0f);
+  opr_set(&g_opr, pe + LE_OPERATOR_ENV_SUSTAIN, 12.0f);
+  CHECK(le_operator_note_on(&g_opr, 1, 69, 127, 0) == 0);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(opr_component(l + N / 2, N / 2, 440.0) > 0.9);
+  opr_set(&g_opr, LE_OPERATOR_PITCH_ENV_ON, 1.0f);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(opr_peak(l + N / 2, N / 2) > 0.9f);
+  CHECK(opr_component(l + N / 2, N / 2, 880.0) > 0.9);
+  opr_set(&g_opr, LE_OPERATOR_PITCH_ENV_ON, 0.0f);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(opr_component(l + N / 2, N / 2, 440.0) > 0.9);
+}
+
 /* A new voice that glides (Glide on, several voices) sounds at pitch 0
  * until the glide's first step, 32 samples on, which starts from the last
  * note. */
@@ -1019,6 +1044,7 @@ static void run_operator_tests(void) {
   test_operator_circuits_bounded();
   test_operator_circuit_digests();
   test_operator_glide_new_voice();
+  test_operator_pitch_env_switched_mid_note();
   test_operator_controllers_rest();
   test_operator_voice_bookkeeping();
   test_operator_steal_waits();

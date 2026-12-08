@@ -3531,10 +3531,13 @@ static void start_voice(le_operator* d, le_operator_voice* v, uint32_t origin, i
     lfo_start(d, v);
     v->src[MSRC_LFO] = clampf(v->lfo, -1.0f, 1.0f);
   }
-  if (vi(d, LE_OPERATOR_PITCH_ENV_ON)) {
-    const env_par p = penv_par(d, v);
-    env_init_factors(&v->penv, &p, fglob, vel127);
-    env_note_on(&v->penv, &p, env_rate_ms(d, 0), d->clock, d->bpm, d->sample_rate);
+  /* the pitch envelope's time factors are the note's whether it runs or
+   * not: it can be switched on later */
+  const env_par pp = penv_par(d, v);
+  env_init_factors(&v->penv, &pp, fglob, vel127);
+  v->penv_on = vi(d, LE_OPERATOR_PITCH_ENV_ON);
+  if (v->penv_on) {
+    env_note_on(&v->penv, &pp, env_rate_ms(d, 0), d->clock, d->bpm, d->sample_rate);
     v->pmul_prev = v->penv.y;
     /* its event copy: the same envelope on the levels / 48, a tick a step
      * */
@@ -3612,7 +3615,7 @@ static void release_voice(le_operator* d, le_operator_voice* v) {
     const env_par p = env_par_at(d, LE_OPERATOR_LFO_ENV);
     env_note_off(&v->lenv, &p, env_rate_ms(d, 0));
   }
-  if (vi(d, LE_OPERATOR_PITCH_ENV_ON)) {
+  if (v->penv_on) {
     const env_par p = penv_par(d, v);
     env_note_off(&v->penv, &p, env_rate_ms(d, 0));
   }
@@ -3837,13 +3840,26 @@ void le_operator_set_voice_limit(le_operator* d, int32_t limit) {
 
 /* ---- rendering ---- */
 
+/* The pitch envelope switched while the note sounds: on, it starts as at
+ * the note's start (attack or decay, its Beat or Sync repeat counted from
+ * now); either way the operators' last pitch factor is 1. */
+static void voice_follow_pitch_env(le_operator* d, le_operator_voice* v) {
+  const int32_t on = vi(d, LE_OPERATOR_PITCH_ENV_ON);
+  if (on == v->penv_on) return;
+  v->penv_on = on;
+  v->pmul_prev = 1.0f;
+  if (!on) return;
+  const env_par p = penv_par(d, v);
+  env_note_on(&v->penv, &p, env_rate_ms(d, 0), d->clock, d->bpm, d->sample_rate);
+}
+
 /* The kernel's switches for this voice. */
 static void kernel_setup(const le_operator* d, const le_operator_voice* v, kernel_ctx* k) {
   k->alg = vi(d, LE_OPERATOR_ALGORITHM);
   k->interp = vi(d, LE_OPERATOR_INTERPOLATION);
   k->aa = aa_on(d);
   k->lfo_kind = v->lfo_kind;
-  k->penv_on = vi(d, LE_OPERATOR_PITCH_ENV_ON);
+  k->penv_on = v->penv_on;
   for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) {
     k->lfo_op[op] = opi(d, op, LE_OPERATOR_OP_LFO_ON);
     k->penv_op[op] = opi(d, op, LE_OPERATOR_OP_PITCH_ENV_ON);
@@ -4021,6 +4037,7 @@ static void render_voice(le_operator* d, le_operator_voice* v, double* left, dou
     if (state == LE_OPERATOR_VOICE_RELEASED) release_voice(d, v);
     else if (state == LE_OPERATOR_VOICE_SUSTAINED) v->state = state;
   }
+  voice_follow_pitch_env(d, v);
   kernel_ctx k;
   kernel_setup(d, v, &k);
   const int32_t filter_on = vi(d, LE_OPERATOR_FILTER_ON);

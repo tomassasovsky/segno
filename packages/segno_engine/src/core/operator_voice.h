@@ -220,9 +220,11 @@ typedef struct le_operator_voice {
   float lfo, lfo_a; /* this sample's output, and x amount A */
   float lfo_amount_a;
   le_operator_env lenv;
-  /* pitch envelope: its ratio, and the last sample's (what the operators read) */
+  /* pitch envelope: its ratio, and the last sample's (what the operators
+   * read); its switch as the voice last took it */
   le_operator_env penv;
   float pmul, pmul_prev;
+  int32_t penv_on;
   float pmul_level; /* the level / 48 */
   /* filter envelope and filter */
   le_operator_env fenv;
