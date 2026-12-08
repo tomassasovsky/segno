@@ -1,6 +1,6 @@
 # Ableton Live device presets on the pedal — brainstorm
 
-<!-- cspell:words adv adg Lfo Vec Wavetable wavetables ADSR BLEP BLAMP wavefolder crossfading prewarp Modwheel detuned unnormalised Clob Sallen linearised transconductance kModBy kCarriers Celesta transconductances Bandpass Bitgrunge Csound Drivetime Extratone Filther Lofi Lowpass Megatripolis Minnaert Sawstyle Starchestra polyBLEP Metalic Formant formants Barney Asym quintic Wurli MKII Schroeder Fretless Perc halvings Inharmonicity travelled retrigger retriggers unsynced Quantizer autocorrelation tfz unmeasured retriggered isolations atan filt voicecut penv Unisono pul Geigerzaehler Bellatine Keystrike Numan uncentred dfit Grimer Tesseract Tesseract's auxenv fdrive fltkey keyscale lfofree minatt noteoff penvd rndpan Bassic Bitgrunge's Catchem Filther's Kaneda Werkstuecktraeger Whley Whley's filt nloop avel fleg unmodulated Basscycle spr ccg Clav restruck restrikes restrike prewarping Floot Halfstep Gametal Plucks Neurotimbre sqperc unnormalized fenv scalings fmdrive oscvol unsmoothed relc colfm rand elwork circ nornd retunes Detuned Cardano baselined prewarped fitp multimode nulled nulls tanf ulp routings sincos sinf cosf modf ldexpf logf nepers sqrt retune fmaf multiply-adds decimates FIR powf Horner Cytomic diodeshaper buffershaper mt19937 Simper polyBLAMP Gaussians allpasses Portamento vDSP unipolar bipolar urandom automatable meldfit arm64 Calcs Calc Csound's HIIR unfused Padé Balafon Glockenspiel Inharmonics Freq bilinearly mvol rvol mnoise lr unstepped sidebands rescaling lphp wavenumbers preroll Lagrange trunc macOS DSP's -->
+<!-- cspell:words adv adg Lfo Vec Wavetable wavetables ADSR BLEP BLAMP wavefolder crossfading prewarp Modwheel detuned unnormalised Clob Sallen linearised transconductance kModBy kCarriers Celesta transconductances Bandpass Bitgrunge Csound Drivetime Extratone Filther Lofi Lowpass Megatripolis Minnaert Sawstyle Starchestra polyBLEP Metalic Formant formants Barney Asym quintic Wurli MKII Schroeder Fretless Perc halvings Inharmonicity travelled retrigger retriggers unsynced Quantizer autocorrelation tfz unmeasured retriggered isolations atan filt voicecut penv Unisono pul Geigerzaehler Bellatine Keystrike Numan uncentred dfit Grimer Tesseract Tesseract's auxenv fdrive fltkey keyscale lfofree minatt noteoff penvd rndpan Bassic Bitgrunge's Catchem Filther's Kaneda Werkstuecktraeger Whley Whley's filt nloop avel fleg unmodulated Basscycle spr ccg Clav restruck restrikes restrike prewarping Floot Halfstep Gametal Plucks Neurotimbre sqperc unnormalized fenv scalings fmdrive oscvol unsmoothed relc colfm rand elwork circ nornd retunes Detuned Cardano baselined prewarped fitp multimode nulled nulls tanf ulp routings sincos sinf cosf modf ldexpf logf nepers sqrt retune fmaf multiply-adds decimates FIR powf Horner Cytomic diodeshaper buffershaper mt19937 Simper polyBLAMP Gaussians allpasses Portamento vDSP unipolar bipolar urandom automatable meldfit arm64 Calcs Calc Csound's HIIR unfused Padé Balafon Glockenspiel Inharmonics Freq bilinearly mvol rvol mnoise lr unstepped sidebands rescaling lphp wavenumbers preroll Lagrange trunc macOS DSP's Hyperglass Polyplucks -->
 
 **Date:** 2026-11-24
 **Issue:** SEG-109 (related: SEG-57, Segno's own instrument voices)
@@ -962,8 +962,8 @@ third-octave band, the MS2 pair within 2.6 short of full drive. **[measured]**
 
 From this round Segno's Meld matches Live 12.2.7's Meld part by part, and
 is checked by nulling against Live's renders sample by sample: a
-deterministic part matches when the residual is -100 dB or less (most
-static renders reach -136 to -140 dB, float rounding). Where this section
+deterministic part matches when the residual is -100 dB or less; since
+2026-12-08 most deterministic renders null exactly (a residual of 0). Where this section
 and the fitted notes above disagree, this section is what Segno's code
 does; the fitted values it replaces are gone from the code. The parts
 round as Live's do only without floating-point contraction, so Meld's
@@ -976,8 +976,15 @@ as `fmaf`.
   its product scales the sustains and the Volume target. Attack 0..40 s
   and Decay/Release 0.0015..40 s use e = 4 (a 0.5 s decay runs 23999
   steps), Amp Sustain e = 2, Glide Time and Engine B Delay e = 4, device
-  Volume e = 8, Filter Frequency a log2 position over 10 octaves from
-  20 Hz, LFO 1's rate two power segments meeting at 10 Hz.
+  Volume 0..10^0.3 at e = 2.5, Filter Frequency a log2 position over 10
+  octaves from 20 Hz, LFO 1's rate two power segments meeting at 10 Hz.
+  The device Volume and the Filter Freq target keep the last position and
+  the value it made, starting from their defaults (-6 dB and 20480 Hz),
+  and read the value back only when the position changes: a Volume of 1.0
+  plays as 0.99999988, one whose position equals -6 dB's plays -6 dB
+  exactly, a filter left at 20480 Hz plays 20480 Hz, and one the matrix
+  drives to the top plays 2^(log2 20 + 10) through the polynomial power
+  of two, 20480.0977 Hz. The filters take the Hz unclamped.
 - **Envelopes**: seven stages (delay, attack, decay, sustain, release, the
   loop's tail, idle); a stage moves x from 0 to 1 in
   max(1, trunc(time x rate)) steps, x = 1 - left x step; the output is
@@ -988,7 +995,10 @@ as `fmaf`.
   first step on entry. Mod envelope at rate / 16.
 - **Oscillators**: every type matches: float phases wrapped by one
   subtraction, the polynomial sine, the 5 ms macro ramps (target - left x
-  step), the 44.1 kHz cores through a 5-sample Hermite resampler. Noisy
+  step), the 44.1 kHz cores through a 5-sample Hermite resampler. Each
+  type ramps its own macros; Basic Shapes recomputes its shape weights
+  only while its shape ramp moves, from the value before the step, so the
+  weights keep the ramp's second-to-last value once it ends. Noisy
   Shapes, the Swarms, Chip's hiss, Filtered Noise, Extratone and Tarp's
   noise, Crackle, Rain and Bubble are seeded differently each time Live
   builds the voice, so no render of them repeats, in Live or against
@@ -1046,14 +1056,31 @@ as `fmaf`.
   its phase again at every note, as the note-on reschedules the rate
   callbacks.
 
-Four details follow what the renders show, marked **[open]** or
-**[measured]** in meld_voice.c with the measurement: Note into Filter
-Freq acts at a tenth of the plain Note source; unison copies take their
-phase offset from the unscaled position, frac(6 x position), not
-frac(6 x position x Spread); Reset off starts at phase 0 on a voice's
-first note; the free LFOs' clock runs from the voice's first note.
-Smoothed pressure, slide and mod wheel are not written; no render sends
-them.
+The Note source is routed by target: into Pitch and Pitch Quant it takes
+a quarter of its amount (48 semitones a unit, so an amount of 1 tracks the
+key), into Detune it is the played note, and into every other target it is
+the engine's own note, (n - 60) / 12 with clamp01(n / 120) as its unipolar
+view. Into Filter Freq its amount spans -0.1..0.1 instead of -1..1, so the
+matrix scales the amount by 0.1 and an amount of 1 moves the filter one
+octave per octave. With Reset off, a start draws the oscillator's phase
+from the oscillator's own xorshift generator, whose state starts at zero
+and stays there, so the phase is always 0. The free LFOs' clock runs from
+the voice's first note.
+
+Mod wheel and pressure reach every slot's copies (as many as the slot's
+last note started), each through a linear smoother stepped once per
+control tick: 10 ms (30 ticks at 48 kHz) for the mod wheel, 20 ms for
+pressure, target - left x step. A value that arrives before a note's first
+sample takes effect at once, and a note starts from the latest values.
+Slide has the same 20 ms smoother; Segno sends no per-note slide, so it
+stays at 0. No render moves these controllers, so a unit test covers the
+smoothing.
+
+Still open: unison copies take their phase offset from the unscaled
+position, frac(6 x position), a whole number of cycles at positions 0 and
++-1, where a single copy takes frac(6 x position x Spread). This matches
+the renders (reset-offset-u3, chords-r-us, happy-a); the rule that makes
+the unison copies' Spread source whole at the start was not found.
 
 The values Live's Meld uses with no rule for them are kept bit for bit:
 Fold FM's 8 ratios, Harmonic FM's 18, the Swarms' 9 x 12 stack ratios,
@@ -1064,7 +1091,33 @@ Not nulling, and why:
 
 - the random oscillators above (per-instance seeds), and the Random
   modulation source (seeded the same way);
-- Use Scale paths (Segno sends no scale).
+- Use Scale paths: Segno sends no scale, so Use Scale is left as it is;
+- Woozy Bass and Werkstuecktraeger on the held-out notes (-116 and -118
+  dB), and Don't Laugh, Rich n Reich, House Chords and Chords R Us
+  (-121 to -137 dB): one or two float ulps part from Live a few hundred
+  samples into a note and grow through the Filther and the FM cores; the
+  first differing value was not traced.
+
+### Closing the last gaps (2026-12-08)
+
+Four rules closed most of what was left:
+
+- the device Volume's power of 2.5 and its kept position (the constant
+  one-ulp gain difference every render showed from its first sample);
+- Basic Shapes' weights after a ramp's end (Bully Bass and Drivetime Sine,
+  which parted 240 samples after the Mod envelope stopped moving);
+- the Filter Freq target's kept position and unclamped Hz (Gotta
+  Catch'em, The Rhythm, Itchy Sub, Polyplucks, Hyperglass Lead, Club
+  Kick, Key Ups);
+- Note into Filter Freq through a scaled amount, not a scaled source
+  (Sugar Bass).
+
+Renders below -60 / -90 / -120 dB, before -> after: fit 588 / 587 / 583
+-> 588 / 587 / 587 of 730, held-out 43 / 42 / 25 -> 43 / 42 / 40 of 316;
+exact nulls 22 -> 571 fit and 2 -> 34 held-out. No deterministic render
+got worse. Apart from Woozy Bass and Werkstuecktraeger, every render
+worse than -120 dB plays a random part (the random oscillators, Pulsate,
+Wander, or the Random source).
 
 ### The fits so far
 
