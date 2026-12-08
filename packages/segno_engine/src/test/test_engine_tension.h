@@ -356,6 +356,36 @@ static void test_tension_body_tail(void) {
   CHECK(k < 400 && g_tension.count == 0);
 }
 
+static void* tension_init_on_thread(void* arg) {
+  CHECK(le_tension_init((le_tension*)arg, OPR_SR) == 0);
+  return NULL;
+}
+
+/* Devices initialized on two threads at once share the pitch shifter's
+ * tables, built once: each plays a bent note exactly as a device
+ * initialized here. */
+static void test_tension_tables_built_once(void) {
+  printf("test_tension_tables_built_once\n");
+  enum { N = 4800 };
+  static le_tension dev[2];
+  static float out[3][N], r[N];
+  pthread_t t[2];
+  for (int32_t k = 0; k < 2; ++k) CHECK(pthread_create(&t[k], NULL, tension_init_on_thread, &dev[k]) == 0);
+  for (int32_t k = 0; k < 2; ++k) CHECK(pthread_join(t[k], NULL) == 0);
+  CHECK(le_tension_init(&g_tension, OPR_SR) == 0);
+  for (int32_t k = 0; k < 3; ++k) {
+    le_tension* d = k < 2 ? &dev[k] : &g_tension;
+    for (int32_t p = 0; p < LE_TENSION_PARAMS; ++p) g_tension_values[p] = le_tension_default(p);
+    le_tension_set_values(d, g_tension_values);
+    CHECK(le_tension_note_on(d, 1, 60, 100, 0) == 0);
+    le_tension_expression(d, LE_SYNTH_BEND, 1.0f);
+    le_tension_render(d, out[k], r, N);
+  }
+  CHECK(opr_peak(out[2], N) > 0.01f);
+  CHECK(memcmp(out[0], out[2], sizeof out[0]) == 0);
+  CHECK(memcmp(out[1], out[2], sizeof out[1]) == 0);
+}
+
 /* ---- the engine: a slot playing Tension ---- */
 
 static void test_engine_tension_slot_matches_offline(void) {
@@ -450,6 +480,7 @@ static void run_tension_tests(void) {
   test_tension_voices();
   test_tension_body_tail();
   test_tension_idle_expression();
+  test_tension_tables_built_once();
   test_engine_tension_slot_matches_offline();
   test_engine_tension_params_and_switching();
   test_engine_tension_midi();

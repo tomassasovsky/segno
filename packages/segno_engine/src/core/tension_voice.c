@@ -20,6 +20,7 @@
 #include "tension_voice.h"
 
 #include <math.h>
+#include <pthread.h>
 #include <string.h>
 
 #include "synth_voice.h" /* LE_SYNTH_BEND, LE_SYNTH_MOD, LE_SYNTH_PRESSURE */
@@ -1284,7 +1285,7 @@ static void pitch_handler_run(le_tension_voice* v, int32_t n, float trig, float 
 /* Its 3-point Lagrange weights at 64 sub-sample phases, x = 1/2 + j/64. */
 static float kShiftT[3][64];
 
-static void shifter_tables(void) {
+static void build_shifter_tables(void) {
   for (int32_t j = 0; j < 64; ++j) {
     const float x = 0.5f + (float)j / 64.0f;
     kShiftT[0][j] = ((x - 1.0f) * (x - 2.0f)) * 0.5f;
@@ -1292,6 +1293,13 @@ static void shifter_tables(void) {
     kShiftT[2][j] = (x * (x - 1.0f)) * 0.5f;
   }
 }
+
+/* Built once per process: engines initialize their devices on any thread
+ * while others render, and pthread_once orders the table's stores before
+ * every reader. */
+static pthread_once_t g_shift_once = PTHREAD_ONCE_INIT;
+
+static void shifter_tables(void) { (void)pthread_once(&g_shift_once, build_shifter_tables); }
 
 static float shift_tap(const float* buf, uint32_t w, float t) {
   const int32_t i = (int32_t)t;
