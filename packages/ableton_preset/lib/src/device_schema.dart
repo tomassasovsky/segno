@@ -1,6 +1,10 @@
 import 'package:ableton_preset/src/ableton_preset.dart';
 import 'package:meta/meta.dart';
 
+/// A stored value as one parameter types it: the `value`, and whether the
+/// stored value lay outside the device's range and was `clamped` into it.
+typedef ParameterRead = ({ParameterValue value, bool clamped});
+
 /// How one device parameter is typed.
 sealed class ParameterSpec {
   const new(this.name);
@@ -11,7 +15,7 @@ sealed class ParameterSpec {
   /// Types [stored], clamped to the device's range; null when [stored]
   /// cannot be read as this parameter. The preset's stored range is not
   /// used: it is the MIDI mapping's, which a user can narrow.
-  ParameterValue? read(StoredValue stored);
+  ParameterRead? read(StoredValue stored);
 }
 
 /// A continuous parameter in its own unit (Hz, seconds, linear gain, 0..1).
@@ -25,11 +29,19 @@ final class NumberSpec extends ParameterSpec {
   /// The device's maximum.
   final double max;
 
+  /// Live stores a range's ends as computed floats (19.9999981 for 20 Hz,
+  /// 1.99526799 for +6 dB). A value that far past an end is snapped to it,
+  /// not reported as clamped.
+  double get _slack => (max - min) * 1e-5;
+
   @override
-  NumberValue? read(StoredValue stored) {
+  ParameterRead? read(StoredValue stored) {
     final value = double.tryParse(stored.raw);
     if (value == null || !value.isFinite) return null;
-    return NumberValue(value.clamp(min, max));
+    return (
+      value: NumberValue(value.clamp(min, max)),
+      clamped: value < min - _slack || value > max + _slack,
+    );
   }
 }
 
@@ -45,10 +57,14 @@ final class IntegerSpec extends ParameterSpec {
   final int max;
 
   @override
-  IntegerValue? read(StoredValue stored) {
+  ParameterRead? read(StoredValue stored) {
     final value = double.tryParse(stored.raw);
     if (value == null || !value.isFinite) return null;
-    return IntegerValue(value.round().clamp(min, max));
+    final step = value.roundToDouble();
+    return (
+      value: IntegerValue(step.clamp(min, max).toInt()),
+      clamped: step < min || step > max,
+    );
   }
 }
 
@@ -58,9 +74,9 @@ final class SwitchSpec extends ParameterSpec {
   const new(super.name);
 
   @override
-  SwitchValue? read(StoredValue stored) => switch (stored.raw) {
-    'true' => const SwitchValue(true),
-    'false' => const SwitchValue(false),
+  ParameterRead? read(StoredValue stored) => switch (stored.raw) {
+    'true' => (value: const SwitchValue(true), clamped: false),
+    'false' => (value: const SwitchValue(false), clamped: false),
     _ => null,
   };
 }
@@ -74,14 +90,14 @@ final class ChoiceSpec extends ParameterSpec {
   final List<String> options;
 
   @override
-  ChoiceValue? read(StoredValue stored) {
+  ParameterRead? read(StoredValue stored) {
     final value = double.tryParse(stored.raw);
     if (value == null || !value.isFinite || value != value.roundToDouble()) {
       return null;
     }
     final index = value.toInt();
     if (index < 0 || index >= options.length) return null;
-    return ChoiceValue(index, options[index]);
+    return (value: ChoiceValue(index, options[index]), clamped: false);
   }
 }
 
@@ -177,6 +193,7 @@ final class DeviceValues {
     required this.values,
     required this.unmapped,
     required this.missing,
+    required this.clamped,
   });
 
   /// Every parameter the schema typed, by name, in the schema's order.
@@ -189,6 +206,10 @@ final class DeviceValues {
 
   /// Parameters of the schema the preset does not store.
   final List<String> missing;
+
+  /// Parameters whose stored value lay outside the device's range, so
+  /// [values] holds the nearest end instead.
+  final List<String> clamped;
 }
 
 /// The parameters of one Live device, typed.
@@ -214,6 +235,7 @@ class DeviceSchema {
     final values = <String, ParameterValue>{};
     final unmapped = <String>[];
     final missing = <String>[];
+    final clamped = <String>[];
     final known = <String>{};
     for (final spec in parameters) {
       known.add(spec.name);
@@ -222,14 +244,20 @@ class DeviceSchema {
         missing.add(spec.name);
         continue;
       }
-      final value = spec.read(stored);
-      if (value == null) {
+      final read = spec.read(stored);
+      if (read == null) {
         unmapped.add(spec.name);
-      } else {
-        values[spec.name] = value;
+        continue;
       }
+      values[spec.name] = read.value;
+      if (read.clamped) clamped.add(spec.name);
     }
     unmapped.addAll(preset.values.keys.where((name) => !known.contains(name)));
-    return DeviceValues(values: values, unmapped: unmapped, missing: missing);
+    return DeviceValues(
+      values: values,
+      unmapped: unmapped,
+      missing: missing,
+      clamped: clamped,
+    );
   }
 }

@@ -16,8 +16,8 @@ Pure Dart, no Flutter dependency.
   preset's `MidiControllerRange`, which is the MIDI mapping's), stepped
   integers, switches, and choices named in stored order (the oscillator
   types, modulation sources, matrix targets, voice modes and filter types).
-  `DeviceValues` lists the parameters it could not map and the ones the
-  preset does not store.
+  `DeviceValues` lists the parameters it could not map, the ones the
+  preset does not store, and the ones it clamped.
 - `PresetLibrary.scan` walks a folder (a USB drive, Internal, or Live's own
   `Ableton Live Devices`), reads each preset once, and lists them by device
   with Live's folder names. Each entry is playable (Drift), an unsupported
