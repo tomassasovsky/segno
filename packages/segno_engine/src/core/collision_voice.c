@@ -2156,6 +2156,22 @@ static void queue(le_collision* d, int32_t kind, uint32_t origin, int32_t note, 
   d->queue[d->queue_n++] = (le_collision_event){kind, origin, note, vel};
 }
 
+/* Which keys are down, and whose, once the waiting events have run (as
+ * run_events takes them). */
+static void key_holders(const le_collision* d, uint8_t* down, uint32_t* holder) {
+  memcpy(down, d->down, 128);
+  memcpy(holder, d->down_origin, sizeof(uint32_t) * 128);
+  for (int32_t q = 0; q < d->queue_n; ++q) {
+    const le_collision_event* e = &d->queue[q];
+    if (e->kind == 1) {
+      down[e->note] = 1;
+      holder[e->note] = e->origin;
+    } else if (e->kind == 0 && down[e->note] && holder[e->note] == e->origin) {
+      down[e->note] = 0;
+    }
+  }
+}
+
 /* Whether `origin` holds a key once the waiting events have run. */
 static int origin_held(const le_collision* d, uint32_t origin) {
   /* the keys of `origin` still down that hold a voice (a stolen voice's
@@ -2244,8 +2260,13 @@ void le_collision_release_matching(le_collision* d, uint32_t mask, uint32_t valu
       if (d->sustain_n == 0) pedal(d);
     }
   }
+  /* a note off for each key a matching origin holds once the waiting
+   * events have run, note ons still waiting included */
+  uint8_t down[128];
+  uint32_t holder[128];
+  key_holders(d, down, holder);
   for (int32_t k = 0; k < 128; ++k) {
-    if (d->down[k] && (d->down_origin[k] & mask) == value) queue(d, 0, d->down_origin[k], k, 0);
+    if (down[k] && (holder[k] & mask) == value) queue(d, 0, holder[k], k, 0);
   }
 }
 

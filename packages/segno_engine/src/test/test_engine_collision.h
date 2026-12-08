@@ -348,6 +348,26 @@ static void test_collision_key_origin(void) {
   }
 }
 
+/* release_matching lets go of every key a matching origin holds once the
+ * waiting events have run: one already down and one whose note on still
+ * waits for the next block, as when a port goes away in the period its
+ * note arrived. Another origin's key stays held. */
+static void test_collision_release_queued(void) {
+  printf("test_collision_release_queued\n");
+  enum { N = 480 };
+  static float l[N], r[N];
+  collision_reference(&g_collision);
+  CHECK(le_collision_note_on(&g_collision, 0x105u, 60, 100, 1) == 0);
+  CHECK(le_collision_note_on(&g_collision, 0x207u, 62, 100, 1) == 0);
+  le_collision_render(&g_collision, l, r, N);
+  CHECK(le_collision_note_on(&g_collision, 0x105u, 64, 100, 1) == 0);
+  le_collision_release_matching(&g_collision, 0xffu, 0x05u);
+  CHECK(le_collision_held(&g_collision, 0x105u) == 0 && le_collision_held(&g_collision, 0x207u) == 1);
+  le_collision_render(&g_collision, l, r, N);
+  CHECK(le_collision_held(&g_collision, 0x105u) == 0 && le_collision_held(&g_collision, 0x207u) == 1);
+  CHECK(collision_gates(&g_collision) == 1 && g_collision.busy == 1);
+}
+
 /* A voice that stops keeps its last block in the sum (a quiet voice's
  * final block repeats far below the level), but a value in it that is not
  * finite is cleared rather than holding the output at 0 at its sample in
@@ -945,6 +965,7 @@ static void run_collision_tests(void) {
   test_collision_voices();
   test_collision_events();
   test_collision_key_origin();
+  test_collision_release_queued();
   test_collision_idle_block();
   test_collision_fade_heard();
   test_collision_fade_split();
