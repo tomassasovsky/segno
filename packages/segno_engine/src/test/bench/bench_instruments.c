@@ -78,6 +78,7 @@
 #include "le_midi_port.h"
 #include "segno_engine_api.h"
 #include "drift_voice.h"
+#include "instrument_devices.h"
 #include "operator_voice.h"
 #include "synth_voice.h"
 
@@ -179,6 +180,43 @@ static stats run_drift(const bench_opts* o, int32_t mode, int32_t voices,
   rt_leave();
   const stats s = stats_of(t, periods);
   free(t);
+  return s;
+}
+
+/* SEG-109: an idle loaded device slot, as the engine renders it every
+ * block between notes: table entry `i` at its defaults, one render call per
+ * period with no voice sounding. `played`: a note was played and released
+ * first, and the device rendered until it reported no voice active or
+ * fading (and 5 s more, for the devices that ring on), so its idle path
+ * runs from the state a note leaves. Informational. */
+static stats run_idle_device(const bench_opts* o, int i, int played, double seconds) {
+  const le_inst_device* dv = &le_inst_devices[i];
+  void* d = malloc(dv->size);
+  float* v = (float*)malloc(sizeof(float) * (size_t)dv->params);
+  dv->init(d, o->rate);
+  for (int32_t p = 0; p < dv->params; ++p) v[p] = dv->def(p);
+  dv->set_values(d, v);
+  dv->set_voice_limit(d, 32);
+  if (played) {
+    dv->note_on(d, 1u, 57, 100, 0);
+    for (int k = 0; k < o->rate / o->period / 10; ++k) dv->render(d, g_drift_l, g_drift_r, o->period);
+    dv->note_off(d, 1u);
+    for (int k = 0; k < 5 * o->rate / o->period; ++k) dv->render(d, g_drift_l, g_drift_r, o->period);
+  }
+  for (int k = 0; k < 50; ++k) dv->render(d, g_drift_l, g_drift_r, o->period);
+  const size_t periods = (size_t)(seconds * o->rate / o->period);
+  double* t = (double*)malloc(sizeof(double) * (periods ? periods : 1));
+  rt_enter();
+  for (size_t k = 0; k < periods; ++k) {
+    const double a = now_us();
+    dv->render(d, g_drift_l, g_drift_r, o->period);
+    t[k] = now_us() - a;
+  }
+  rt_leave();
+  const stats s = stats_of(t, periods);
+  free(t);
+  free(v);
+  free(d);
   return s;
 }
 
@@ -597,6 +635,21 @@ int main(int argc, char** argv) {
         printf("  (%s: %.2f us per voice per period at p50)\n", aa ? "Antialias" : "plain",
                s.p50 / op_counts[c]);
       }
+    }
+  }
+  printf("\n");
+
+  /* idle devices (SEG-109) */
+  printf("## idle device slots (one render per period, no voice sounding; informational)\n\n");
+  print_tail_header();
+  static const char* dev_names[LE_INST_DEVICE_COUNT] = {"Drift", "Operator", "Meld", "Analog",
+                                                        "Electric", "Tension", "Collision"};
+  for (int i = 0; i < LE_INST_DEVICE_COUNT; ++i) {
+    for (int played = 0; played < 2; ++played) {
+      char label[64];
+      const stats s = run_idle_device(&o, i, played, o.seconds);
+      snprintf(label, sizeof(label), "%s idle%s", dev_names[i], played ? ", after a note" : "");
+      print_tail_row(label, s);
     }
   }
   printf("\n");
