@@ -1063,16 +1063,25 @@ void le_platform_prefault_audio_code(void) {
     }
   }
   rewind(f);
+  /* Where the last mapping taken ended, if it was one's writable data: the
+   * anonymous mapping that starts there is its .bss past the file's last
+   * page, which the callback writes as well. */
+  unsigned long data_end = 0;
   while (fgets(line, sizeof(line), f) != NULL) {
     unsigned long lo = 0, hi = 0;
     char perms[8] = {0};
     char path[256] = {0};
-    if (sscanf(line, "%lx-%lx %7s %*s %*s %*s %255s", &lo, &hi, perms, path) !=
-        4) {
-      continue;
-    }
-    const int wanted = le_is_audio_library(path) ||
-                       (engine_path[0] != '\0' && strcmp(path, engine_path) == 0);
+    const int fields =
+        sscanf(line, "%lx-%lx %7s %*s %*s %*s %255s", &lo, &hi, perms, path);
+    if (fields < 3) continue;
+    const int bss_tail = fields == 3 && data_end != 0 && lo == data_end &&
+                         perms[0] == 'r' && perms[1] == 'w' && perms[3] == 'p';
+    const int wanted =
+        bss_tail ||
+        (fields == 4 &&
+         (le_is_audio_library(path) ||
+          (engine_path[0] != '\0' && strcmp(path, engine_path) == 0)));
+    data_end = wanted && fields == 4 && perms[1] == 'w' ? hi : 0;
     if (!wanted || perms[0] != 'r') continue; /* skip guard mappings */
     le_populate_range(lo, hi, perms[1] == 'w' && perms[3] == 'p');
     if (le_lock_range(lo, hi)) {
