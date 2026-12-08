@@ -240,6 +240,7 @@ typedef struct le_operator_voice {
   float gl, gr, gl_step, gr_step;
   float gl_to, gr_to; /* the tick's targets */
   int32_t out_fade;   /* the end's output fade has started */
+  int32_t mods_fade;  /* the modulators' end fade has started */
   /* the modulation destinations: each one's output, and a smoothed one's
    * own value and glide (steps so far, -1 none); the sources' values
    * (velocity, key, aftertouch, bend, mod wheel, the LFO, the envelope) */
@@ -260,6 +261,9 @@ typedef struct le_operator_voice {
 typedef struct le_operator {
   int32_t sample_rate;
   uint64_t serial;
+  /* the start counter shared with the engine's other instruments
+   * (le_operator_share_clock), or NULL: `serial` */
+  uint64_t* start_clock;
   float bpm;
   float values[LE_OPERATOR_PARAMS];
   /* instrument-wide expression: bend -1..1, modulation and pressure 0..1 */
@@ -325,8 +329,15 @@ void le_operator_cut(le_operator* d);
 /* At most `limit` sounding voices; the excess fades, oldest first. */
 void le_operator_set_voice_limit(le_operator* d, int32_t limit);
 
-/* Fades the oldest sounding note (both voices of a Spread pair). Returns
- * the voices it faded, 0 when none sounds. */
+/* Numbers every note start from `clock` (NULL: the device's own counter),
+ * a counter shared with the engine's other instruments so their voices'
+ * ages compare. le_operator_init clears it. */
+void le_operator_share_clock(le_operator* d, uint64_t* clock);
+
+/* The start number of the oldest sounding note, or UINT64_MAX when none
+ * sounds; le_operator_fade_oldest fades that note (both voices of a Spread
+ * pair) and returns the voices it faded, 0 when none sounds. */
+uint64_t le_operator_oldest(const le_operator* d);
 int32_t le_operator_fade_oldest(le_operator* d);
 
 /* The tempo the Sync rates and Beat/Sync loops follow (beats per minute). */

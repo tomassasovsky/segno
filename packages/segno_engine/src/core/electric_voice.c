@@ -116,10 +116,12 @@ static int32_t ev_rand(le_electric* d) {
 }
 
 /* The engine seeds its stream as it is built and fills a table of 128
- * draws. */
+ * draws. A seed that leaves the stream at 0, where it would stay, starts it
+ * as seed 0 does. */
 void le_electric_seed(le_electric* d, uint32_t seed) {
   if (d == NULL) return;
-  d->rng = seed == 0 ? 123459876u : seed % 0x7fffffffu;
+  const uint32_t s = seed % 0x7fffffffu;
+  d->rng = s == 0 ? 123459876u : s;
   for (int32_t i = 0; i < 128; ++i) (void)ev_rand(d);
 }
 
@@ -396,6 +398,13 @@ static void voice_reset(le_electric* d, le_electric_voice* v) {
   damper_reset(d, v, d->p.d_tone);
   fork_reset(v);
   pickup_reset(v);
+  /* Segno: the trigger, the damper's trigger and the strike's fade from the
+   * block the voice ends in. A voice that rings out ends with them clear; a
+   * cut can end one in the block its note starts, and the next note must
+   * not replay that trigger. The pitch delay keeps its value, as it does
+   * when a voice rings out. */
+  v->trig_s = v->damp_s = 0.0f;
+  v->last_trig = v->fade_prev = 0;
 }
 
 /* ---- the activity records ---- */
@@ -438,13 +447,26 @@ static int32_t voice_count(const le_electric* d) {
   return n < 1 ? 1 : n;
 }
 
-static void voice_event(le_electric_voice* v, int on, int32_t note, int32_t vel, int32_t flags) {
-  if (v->ev_n >= 8) return;
-  v->ev_on[v->ev_n] = (uint8_t)on;
-  v->ev_note[v->ev_n] = (uint8_t)note;
-  v->ev_vel[v->ev_n] = (uint8_t)vel;
-  v->ev_flags[v->ev_n] = (uint8_t)flags;
-  v->ev_n++;
+/* MidiToCv takes an event from the allocator: a note on sets the key, the
+ * tuning and the velocity and holds the voice; a note off of the voice's
+ * note lets it go. Flagged events (the pedal's, a repeated key's old note)
+ * move neither damper flag. Every event counts, however many come in a
+ * block. */
+static void voice_event(const le_electric* d, le_electric_voice* v, int on, int32_t note, int32_t vel,
+                        int32_t flags) {
+  if (on) {
+    v->note = note;
+    v->tuned = d->p.tuning;
+    v->vel_cv = fmaf((float)vel, 0x1.041042p-6f, -0x1.041042p+0f);
+    v->held = 1;
+    if (!(flags & 1)) v->ev_on_flag = 1;
+    v->ev_off_flag = 0;
+    v->ev_on = 1;
+  } else if (note == v->note) {
+    v->held = 0;
+    if (!(flags & 1)) v->ev_off_flag = 1;
+    v->ev_on_flag = 0;
+  }
 }
 
 /* A slot let go: its voice gets the note off (flagged when the slot only
@@ -452,21 +474,29 @@ static void voice_event(le_electric_voice* v, int on, int32_t note, int32_t vel,
 static void slot_release(le_electric* d, int32_t i) {
   le_electric_slot* s = &d->slot[i];
   if (!s->held && !s->sustained) return;
-  voice_event(&d->voices[i], 0, s->note, 0, s->held ? 0 : 1);
+  voice_event(d, &d->voices[i], 0, s->note, 0, s->held ? 0 : 1);
   s->held = s->sustained = 0;
   s->stamp = d->stamp++;
   if (d->busy > 0) d->busy--;
 }
 
 /* A note on: round robin, the next slot neither holding nor keeping a
- * note, else the next not holding one, else the next in turn. */
-static void alloc_on(le_electric* d, uint32_t origin, int32_t note, int32_t vel, int32_t flags) {
+ * note, else the next not holding one, else the next in turn. Segno: a
+ * slot whose voice Segno's voice limit or Cut is fading out (cut_left) is
+ * not free; when no slot is, the note takes such a voice before a sounding
+ * one, and the strike's own fade replaces Segno's. */
+static void alloc_on(le_electric* d, uint32_t origin, int32_t note, int32_t vel, int32_t flags,
+                     uint64_t start) {
   const int32_t n = voice_count(d);
   if (d->rr >= n) d->rr = 0;
   int32_t pick = -1;
   for (int32_t k = 0; k < n && pick < 0; ++k) {
     const int32_t i = (d->rr + k) % n;
-    if (!d->slot[i].held && !d->slot[i].sustained) pick = i;
+    if (!d->slot[i].held && !d->slot[i].sustained && d->voices[i].cut_left == 0) pick = i;
+  }
+  for (int32_t k = 0; k < n && pick < 0; ++k) {
+    const int32_t i = (d->rr + k) % n;
+    if (d->voices[i].cut_left > 0) pick = i;
   }
   for (int32_t k = 0; k < n && pick < 0; ++k) {
     const int32_t i = (d->rr + k) % n;
@@ -479,10 +509,12 @@ static void alloc_on(le_electric* d, uint32_t origin, int32_t note, int32_t vel,
     slot_release(d, pick);
     d->stolen++;
   }
-  voice_event(&d->voices[pick], 1, note, vel, flags);
+  d->voices[pick].cut_left = 0;
+  voice_event(d, &d->voices[pick], 1, note, vel, flags);
   s->held = 1;
   s->sustained = 0;
   s->stamp = d->stamp++;
+  s->start = start;
   s->note = note;
   s->origin = origin;
   d->busy++;
@@ -490,10 +522,10 @@ static void alloc_on(le_electric* d, uint32_t origin, int32_t note, int32_t vel,
 }
 
 /* A note off: `retrig` (the cleaner's off before a repeated key) keeps the
- * slots holding the note sounding; else they are let go. */
+ * slots holding the note sounding; else they are let go. Every slot, as
+ * the voice count may have dropped below a slot still holding a note. */
 static void alloc_off(le_electric* d, int32_t note, int retrig) {
-  const int32_t n = voice_count(d);
-  for (int32_t i = 0; i < n; ++i) {
+  for (int32_t i = 0; i < LE_ELECTRIC_VOICE_SLOTS; ++i) {
     le_electric_slot* s = &d->slot[i];
     if (s->note != note) continue;
     if (retrig) {
@@ -505,22 +537,25 @@ static void alloc_off(le_electric* d, int32_t note, int retrig) {
 }
 
 /* The block's events through the engine's MIDI cleaner (a repeated key is
- * let go first; the pedal holds note offs) into the allocator. */
+ * let go first; the pedal holds note offs) into the allocator. Segno: a
+ * key belongs to the origin that pressed it last, and another origin's
+ * note off leaves it down. */
 static void run_events(le_electric* d) {
   for (int32_t q = 0; q < d->queue_n; ++q) {
     const le_electric_event* e = &d->queue[q];
     const int32_t k = e->note;
     if (e->kind == 1) {
       if (d->down[k] || d->sounding[k]) alloc_off(d, k, 1);
-      alloc_on(d, e->origin, k, e->vel, d->pedal ? 1 : 0);
+      alloc_on(d, e->origin, k, e->vel, d->pedal ? 1 : 0, e->start);
       d->down[k] = d->sounding[k] = 1;
       d->down_origin[k] = e->origin;
     } else if (e->kind == 0) {
-      if (d->pedal) {
+      if (d->down[k] && d->down_origin[k] == e->origin) {
         d->down[k] = 0;
-      } else if (d->down[k]) {
-        d->down[k] = d->sounding[k] = 0;
-        alloc_off(d, k, 0);
+        if (!d->pedal) {
+          d->sounding[k] = 0;
+          alloc_off(d, k, 0);
+        }
       }
     } else if (e->kind == 2) {
       if (!e->vel && d->pedal) {
@@ -540,28 +575,14 @@ static void run_events(le_electric* d) {
   d->queue_n = 0;
 }
 
-/* MidiToCv: the voice's events once a block. The trigger fires on a note
- * on unless it fired the block before; the key holds the tuning its note
- * started with, the pitch follows the tuning and the bend. */
+/* MidiToCv once a block, after the block's events. The trigger fires on a
+ * note on unless it fired the block before; the key holds the tuning its
+ * note started with, the pitch follows the tuning and the bend. */
 static void midi_to_cv(const le_electric* d, le_electric_voice* v) {
-  int on = 0;
-  v->on_flag = v->off_flag = 0.0f;
-  for (int32_t i = 0; i < v->ev_n; ++i) {
-    if (v->ev_on[i]) {
-      v->note = v->ev_note[i];
-      v->tuned = d->p.tuning;
-      v->vel_cv = fmaf((float)v->ev_vel[i], 0x1.041042p-6f, -0x1.041042p+0f);
-      v->held = 1;
-      if (!(v->ev_flags[i] & 1)) v->on_flag = 1.0f;
-      v->off_flag = 0.0f;
-      on = 1;
-    } else if (v->ev_note[i] == v->note) {
-      v->held = 0;
-      if (!(v->ev_flags[i] & 1)) v->off_flag = 1.0f;
-      v->on_flag = 0.0f;
-    }
-  }
-  v->ev_n = 0;
+  const int on = v->ev_on;
+  v->on_flag = (float)v->ev_on_flag;
+  v->off_flag = (float)v->ev_off_flag;
+  v->ev_on = v->ev_on_flag = v->ev_off_flag = 0;
   const int trig = on && !v->last_trig;
   v->trig = (float)trig;
   v->gate = (float)(trig || v->held);
@@ -1106,9 +1127,30 @@ void le_electric_set_tempo(le_electric* d, float bpm) { (void)d, (void)bpm; }
 
 int32_t le_electric_buffered(const le_electric* d) { return d == NULL ? 0 : d->fifo_left; }
 
+/* Segno: a full queue hands its events to the allocator and the voices at
+ * once rather than drop one. They still sound from the next block. */
 static void queue(le_electric* d, int32_t kind, uint32_t origin, int32_t note, int32_t vel) {
-  if (d->queue_n >= LE_ELECTRIC_QUEUE) return;
+  if (d->queue_n >= LE_ELECTRIC_QUEUE) {
+    if (!d->loaded) load(d);
+    run_events(d);
+  }
   d->queue[d->queue_n++] = (le_electric_event){kind, origin, note, vel};
+}
+
+/* Which keys are down, and whose, once the waiting events have run (as
+ * run_events takes them). */
+static void key_holders(const le_electric* d, uint8_t* down, uint32_t* holder) {
+  memcpy(down, d->down, 128);
+  memcpy(holder, d->down_origin, sizeof(uint32_t) * 128);
+  for (int32_t q = 0; q < d->queue_n; ++q) {
+    const le_electric_event* e = &d->queue[q];
+    if (e->kind == 1) {
+      down[e->note] = 1;
+      holder[e->note] = e->origin;
+    } else if (e->kind == 0 && down[e->note] && holder[e->note] == e->origin) {
+      down[e->note] = 0;
+    }
+  }
 }
 
 /* Whether `origin` holds a key once the waiting events have run. */
@@ -1133,19 +1175,35 @@ static int origin_held(const le_electric* d, uint32_t origin) {
 int32_t le_electric_note_on(le_electric* d, uint32_t origin, int32_t note, int32_t velocity, int chord) {
   if (d == NULL || note < 0 || note > 127 || velocity < 1 || velocity > 127) return -1;
   if (!chord) le_electric_note_off(d, origin);
+  const int32_t n = d->queue_n;
   queue(d, 1, origin, note, velocity);
+  if (d->queue_n > n) d->queue[n].start = d->start_clock != NULL ? ++*d->start_clock : ++d->serial;
   return 0;
 }
 
+/* One note off for each key `origin` still holds once the waiting events
+ * have run: the keys down now first, then those its waiting note ons press,
+ * in their order. */
 void le_electric_note_off(le_electric* d, uint32_t origin) {
   if (d == NULL) return;
+  uint8_t down[128];
+  uint32_t holder[128];
+  int32_t keys[128], n = 0;
+  key_holders(d, down, holder);
   for (int32_t k = 0; k < 128; ++k) {
-    if (d->down[k] && d->down_origin[k] == origin) queue(d, 0, origin, k, 0);
+    if (d->down[k] && d->down_origin[k] == origin && down[k] && holder[k] == origin) {
+      keys[n++] = k;
+      down[k] = 0;
+    }
   }
   for (int32_t q = 0; q < d->queue_n; ++q) {
-    const le_electric_event e = d->queue[q];
-    if (e.kind == 1 && e.origin == origin) queue(d, 0, origin, e.note, 0);
+    const int32_t k = d->queue[q].note;
+    if (d->queue[q].kind == 1 && d->queue[q].origin == origin && down[k] && holder[k] == origin) {
+      keys[n++] = k;
+      down[k] = 0;
+    }
   }
+  for (int32_t i = 0; i < n; ++i) queue(d, 0, origin, keys[i], 0);
 }
 
 static void pedal(le_electric* d) { queue(d, 2, 0, 0, d->sustain_n > 0); }
@@ -1197,8 +1255,13 @@ void le_electric_release_matching(le_electric* d, uint32_t mask, uint32_t value)
       if (d->sustain_n == 0) pedal(d);
     }
   }
+  /* a note off for each key a matching origin holds once the waiting
+   * events have run, note ons still waiting included */
+  uint8_t down[128];
+  uint32_t holder[128];
+  key_holders(d, down, holder);
   for (int32_t k = 0; k < 128; ++k) {
-    if (d->down[k] && (d->down_origin[k] & mask) == value) queue(d, 0, d->down_origin[k], k, 0);
+    if (down[k] && (holder[k] & mask) == value) queue(d, 0, holder[k], k, 0);
   }
 }
 
@@ -1217,8 +1280,10 @@ void le_electric_cut(le_electric* d) {
   memset(d->down, 0, sizeof(d->down));
   memset(d->sounding, 0, sizeof(d->sounding));
   for (int32_t i = 0; i < LE_ELECTRIC_VOICE_SLOTS; ++i) {
+    le_electric_voice* v = &d->voices[i];
     d->slot[i].held = d->slot[i].sustained = 0;
-    d->voices[i].held = 0;
+    /* the events a full queue handed the voice go too */
+    v->held = v->ev_on = v->ev_on_flag = v->ev_off_flag = 0;
     voice_cut(d, i);
   }
   d->busy = 0;
@@ -1227,13 +1292,29 @@ void le_electric_cut(le_electric* d) {
   d->bend_cv = 0.0f;
 }
 
-int32_t le_electric_fade_oldest(le_electric* d) {
-  if (d == NULL) return 0;
+void le_electric_share_clock(le_electric* d, uint64_t* clock) {
+  if (d != NULL) d->start_clock = clock;
+}
+
+/* The oldest voice playing and not already fading, by start, or -1. */
+static int32_t oldest_playing(const le_electric* d) {
   int32_t old = -1;
   for (int32_t i = 0; i < LE_ELECTRIC_VOICE_SLOTS; ++i) {
     if (d->voices[i].rec.active && d->voices[i].cut_left == 0 &&
-        (old < 0 || d->slot[i].stamp < d->slot[old].stamp)) old = i;
+        (old < 0 || d->slot[i].start < d->slot[old].start)) old = i;
   }
+  return old;
+}
+
+uint64_t le_electric_oldest(const le_electric* d) {
+  if (d == NULL) return UINT64_MAX;
+  const int32_t i = oldest_playing(d);
+  return i < 0 ? UINT64_MAX : d->slot[i].start;
+}
+
+int32_t le_electric_fade_oldest(le_electric* d) {
+  if (d == NULL) return 0;
+  const int32_t old = oldest_playing(d);
   if (old < 0) return 0;
   if (d->slot[old].held || d->slot[old].sustained) {
     d->slot[old].held = d->slot[old].sustained = 0;

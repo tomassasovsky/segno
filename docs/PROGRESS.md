@@ -1,4 +1,4 @@
-<!-- cspell:words heatsinks Omron lofi powf aubio BLEP BLAMP unnormalised Clob Sallen linearised transconductance unmodulated Bandpass Lowpass Metalic Wurli MKII Schroeder Fretless Perc halvings Inharmonicity travelled retrigger retriggers unsynced Quantizer autocorrelation tfz unmeasured retriggered isolations atan filt voicecut penv Unisono pul Geigerzaehler Bellatine Keystrike Numan uncentred dfit Grimer Tesseract Tesseract's auxenv fdrive fltkey keyscale lfofree minatt noteoff penvd rndpan Bassic Bitgrunge's Catchem Filther's Kaneda Werkstuecktraeger Whley Whley's filt nloop avel fleg unmodulated Basscycle spr ccg Clav restruck restrikes restrike prewarping prewarp Floot Halfstep Gametal Plucks Neurotimbre sqperc fenv scalings fmdrive oscvol unsmoothed relc colfm rand elwork circ nornd retunes Detuned Cardano baselined prewarped unnormalized nulled fmaf mt19937 Cytomic diodeshaper buffershaper sqrt -->
+<!-- cspell:words heatsinks Omron lofi powf aubio BLEP BLAMP unnormalised Clob Sallen linearised transconductance unmodulated Bandpass Lowpass Metalic Wurli MKII Schroeder Fretless Perc halvings Inharmonicity travelled retrigger retriggers unsynced Quantizer autocorrelation tfz unmeasured retriggered isolations atan filt voicecut penv Unisono pul Geigerzaehler Bellatine Keystrike Numan uncentred dfit Grimer Tesseract Tesseract's auxenv fdrive fltkey keyscale lfofree minatt noteoff penvd rndpan Bassic Bitgrunge's Catchem Filther's Kaneda Werkstuecktraeger Whley Whley's filt nloop avel fleg unmodulated Basscycle spr ccg Clav restruck restrikes restrike prewarping prewarp Floot Halfstep Gametal Plucks Neurotimbre sqperc fenv scalings fmdrive oscvol unsmoothed relc colfm rand elwork circ nornd retunes Detuned Cardano baselined prewarped unnormalized nulled fmaf mt19937 Cytomic diodeshaper buffershaper sqrt opbass tess basscycle -->
 # Segno — Progress & Roadmap
 
 <!-- cspell:words hashlib manufacturability unassembled Axicom Mbps raucs multicore smarttune -->
@@ -38,6 +38,8 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 | Issue | Thread | Stage | Gate | Branch |
 |-------|--------|-------|----------|--------|
+| SEG-121 | The Guitar, Drum and Dub delays match the Looper X (one delay, three racks' settings) | in-review | needs-merge | `feat/fx-delay-looperx-match` |
+| SEG-122 | The Reverb and Spring match the Looper X: -130.5 dB mean on the 104 reverb captures, -103.2 dB on the 12 spring captures | in-review | needs-merge | `feat/fx-reverb-looperx-match` |
 | SEG-119 | Pin ivi-homescreen to upstream v3.1.0 (`090a134`) | in-review | needs-hardware | `chore/pin-ivi-homescreen-v310` |
 | SEG-61 | NVMe drive drops off the bus mid-recording: the Pi 5 cmdline turns off APST and PCIe ASPM on every link | in-review | needs-hardware | `claude/nvme-power-1795` |
 | SEG-62 | A finished export to a FAT stick is on the device: copies and the export end with a volume sync | in-review | needs-hardware | `claude/usb-export-durable-1797` |
@@ -58,6 +60,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-24 | Drive pedals' aliasing at 48 kHz: four kinds oversampled (#1552); the owner's blind pairs decide whether the built-in Drive is oversampled too | build | needs-plan-approval | `claude/drive-alias-1540` |
 | SEG-49 | Every effect cheaper without changing its sound: pitch (#1764, #1770), drives (#1759), reverbs/delays/filters (#1762) and the Vinyl (#1904, part 4) bit-identical; part 5, the Degrade at 96 kHz, is next (scope on the issue) | build | agent-merges | `claude/fx-opt-part5-1755` |
 | SEG-90 | The app's audio callback runs late on screen changes and take starts: it waits on memory (Ed's Racks overflow the caches). Parts 1-4 and 6 merged (#1925, #1926, #1932, #1933, #1935); part 5 in review (Mesa keeps a page transition's render target, made at startup). Steady playback and take starts are clean on the console; the rare xruns were the bench's own reads of the app's memory | in-review | needs-plan-approval | `claude/cb-overhead-1914-p5` |
+| SEG-124 | The Mod's chorus, phaser, flanger and tremolo match the Looper X (`engine_fx_lx_mod.c`); against the rig's captures each mode's mean residual is -97 to -116 dB | build | needs-merge | `feat/fx-mod-looperx-match` |
 | SEG-48 | Effects budget from the app's measured headroom: 10-minute untraced in-app ladder at 48 kHz / 32 (build 279); track job 200 → 300 ns, chains on the callback charged 2.5× (`kFxSerialFactor`); 4 inputs + 7 tracks or + 1 output rack fit | in-review | agent-merges | `claude/fx-headroom-1724-p3` |
 | SEG-22 | Effects on more than one core: plan merged (#1517); part 1 merged (#1521); effects that do not fit switch off at record and when the rig comes up (owner's R1, R2) in review; part 2 (track and lane chains) is #1729 | build | needs-plan-approval | `claude/fx-multicore-1515-p1b` |
 | SEG-63 | Console WiFi against an ASUS RT-AX89X with 802.11ax on: firmware already matches Pi OS; brcmfmac options aligned with Pi OS and a troubleshooting note; failure not reproduced, issue stays open until it recurs | in-review | agent-merges | `claude/wifi-firmware-1816` |
@@ -222,13 +225,37 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
   differ between Live's own repeats). The formant filter uses the vowel
   table Live's Analog stores (60 floats), and its renders null at -118 to
   -121 dB (-61 before). Open: ulp-level drift in the LFO and pitch envelope,
-  a vibrato fade-in, and Live's host cutting a release at multiples of 1536
+  a vibrato fade-in, and Live's renders cutting a release at multiples of 1536
   samples.
+- 2026-12-08: a load leaves each knob where the engine's own rebuild does:
+  a preset at the position of the engine patch's value keeps that value,
+  and a whole position keeps the six-digit text of the saved state; the
+  vibrato depth runs up to 1/6 octave exactly. Every render without a
+  random source now nulls below -100 dB against Live's: the 376 fit ones
+  (from 307) and the 8 held out (from 4); all renders, 411 of 547 fit and
+  13 of 202 held out. The release cuts at multiples of 1536 samples are not
+  the device's: the check plays silence for the call in which the device
+  reports it can stop, which Live's renders show. Left: the renders
+  that hear a random source or a free or synced LFO.
 - A voice of two saw chains costs about 2 us per millisecond on the dev
   machine; a device holds 32 voices (540 KB).
 
 ## November 2026 The Meld device plays on an instrument slot (SEG-109 P8)
 
+- 2026-12-08: the last gaps closed: the device Volume reads its
+  knob at a power of 2.5 and keeps its position (the one-ulp gain every
+  render showed), Basic Shapes keeps its weights at a ramp's end, Filter
+  Freq keeps its position and plays 20480.0977 Hz at the top, Note into
+  Filter Freq scales its amount by 0.1, and the mod wheel and pressure
+  are smoothed per copy (10 and 20 ms; no render moves them, a unit test
+  covers them). Reset off starts at phase 0 by the oscillator's zero
+  generator state. Renders below -60 / -90 / -120 dB: fit 588 / 587 /
+  583 -> 588 / 587 / 587 of 730, held-out 43 / 42 / 25 -> 43 / 42 / 40
+  of 316; exact nulls 24 -> 605. No deterministic render got worse.
+  Open: unison copies' whole-cycle start phase matches the renders
+  without a rule; Woozy Bass and Werkstuecktraeger on the held-out notes
+  part by an ulp mid-note (-116, -118 dB); Use Scale (Segno sends no
+  scale).
 - 2026-12-02: matched to Live 12.2.7's Meld part by part (no fitting) and
   checked by nulling against Live's renders sample by sample with a
   verification harness outside the repo:
@@ -334,8 +361,8 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
   Serial Number, which replaces the measured per-voice tables), voices in
   blocks of four, allocation, the voice modes and the parameter curves. The
   data with no rule behind it (the per-key tuning, filter II's diode and
-  buffer splines, Unison's detunes) holds the values Live's Drift stores,
-  which reproduce the device. HiQuality stays without effect: Live's renders
+  buffer splines, Unison's detunes) is kept as data, which reproduces the
+  device. HiQuality stays without effect: Live's renders
   run at the host rate.
 - Verification tools (outside the repo): a C harness rendering a preset
   through `drift_voice.c`, an `.adv` converter, and a compare reporting the
@@ -403,6 +430,20 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
   in the last place), three presets that combine several features at once,
   and everything random per instance (random pan and phases, S&H and noise
   LFOs, Noise White).
+- 2026-12-08: 320 below -60 dB, 309 below -90 and 303 below -100; the
+  held-out set 20, 15 and 10. The wave tables follow a 4096-point FFT whose
+  every rounding Live's renders fix (Saw and Square amplitudes in single
+  precision), which closes the dense FM chains (alg-00 to alg-09 and fm-b
+  to the bit) and the basscycle presets; Saw D's ramp and the Antialias
+  decimator use fused multiply-adds; the LFO at full amount runs an
+  operator's phase backwards; a tick hands the LFO's output to its
+  destination B after the tick's sample; and the modulators fade out with
+  the carriers. Still open: an operator Volume stored as a round number
+  reaches the voice a unit in the last place off (0.5 as 0.50000006), which
+  is the whole residual of seven tone and FM renders; the OSR
+  self-oscillation renders, whose circuit matches Live's on the same input,
+  likely from the same kind of conversion of the cutoff; tess and opbass;
+  and everything random per instance.
 - Round 7 and the held-out round (scorer round 2): Sync on the song's
   sixteenths, LFO Rate and the crossfades taking controllers as bipolar
   (Analog Bouquet Brass now passes), the MS2 high-pass's damping, legato
@@ -675,8 +716,8 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
   round 4 removed it: Live's renders are bit-identical with HiQuality on
   and off and match the voices at the host rate.
 - A slot plays a patch or a device: `le_engine_set_instrument_device` and
-  `le_engine_set_instrument_device_param` take the values in the units a
-  Live preset stores (`le_drift_param`). Notes, chords, sustain, the MIDI
+  `le_engine_set_instrument_device_param` take the values in a Live
+  preset's own units (`le_drift_param`). Notes, chords, sustain, the MIDI
   routes, expression, Cut, Reset and the voice limit reach a device slot as
   they reach a patch slot; the snapshot's `instrument_device` names it. The
   Dart bindings carry the calls and `le_drift_param`.
@@ -709,6 +750,24 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 - Known limit: re-running effects from the clean take (an edit, SEG-50's
   replay) starts from the mono sum, so it loses an instrument's own stereo
   spread. The heard image, which plays by default, keeps it.
+
+## December 2026 The Guitar, Drum and Dub delays match the Looper X (SEG-121)
+
+- The Mode delay (`LE_FX_MODE_DELAY`) is a new delay that matches the
+  Looper X's (`core/engine_fx_lx_delay.c`, tables in
+  `engine_fx_lx_delay_tables.inc`), in place of the one fitted to the
+  captures. Its twelve modes, the Drum Rack's delay and the Dub Rack's are
+  the one delay at each rack's settings (`le_lx_delay_rack`). The line is
+  1 s, as on the Looper X: a longer note value halves until it fits. It
+  runs in blocks of 32 frames; a setting or the tempo moves it at a
+  block's start.
+- Against the #891 captures: the Guitar Delay -114.3 dB mean over the 23
+  captures that start from silence, the Drum Delay -108.7 dB mean (-82 to
+  -139) and the Dub Delay -106.8 dB (-82 to -137). The one Guitar capture
+  that begins mid-oscillation scores -21.5 dB, since the render cannot
+  start from the ringing the capture began with. The fitted kernel scored
+  -24.0, -8.4 and -4.3 dB mean.
+- The Dub Rack's Reso defaults to 50 %, the Looper X's.
 
 ## November 2026 ivi-homescreen v3.1.0 (SEG-119)
 

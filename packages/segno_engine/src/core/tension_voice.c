@@ -2493,6 +2493,7 @@ static void activate(le_tension* d, int32_t v) {
   V->countdown = HOLD;
   if (V->active) return;
   V->active = 1;
+  d->v_start[v] = d->start_clock != NULL ? ++*d->start_clock : ++d->serial;
   if (d->count < LE_TENSION_VOICE_SLOTS) d->count += 1;
 }
 
@@ -3829,6 +3830,19 @@ int32_t le_tension_held(const le_tension* d, uint32_t origin) {
 void le_tension_set_voice_limit(le_tension* d, int32_t limit) {
   if (d == NULL || limit < 1) return;
   d->voice_limit = limit > LE_TENSION_VOICE_SLOTS ? LE_TENSION_VOICE_SLOTS : limit;
+}
+
+void le_tension_share_clock(le_tension* d, uint64_t* clock) {
+  if (d != NULL) d->start_clock = clock;
+}
+
+uint64_t le_tension_oldest(const le_tension* d) {
+  uint64_t old = UINT64_MAX;
+  if (d == NULL) return old;
+  for (int32_t v = 0; v < LE_TENSION_VOICE_SLOTS; ++v) {
+    if (d->voices[v].active && d->v_start[v] < old) old = d->v_start[v];
+  }
+  return old;
 }
 
 int32_t le_tension_fade_oldest(le_tension* d) {

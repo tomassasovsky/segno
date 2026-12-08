@@ -3129,13 +3129,8 @@ void le_meld_osc_set(le_meld_osc* o, float hz, float note, float ratio, float m1
   o->c1 = o->fresh_set || m1 != o->m1_to;
   o->c2 = o->fresh_set || m2 != o->m2_to;
   o->fresh_set = 0;
-  if (m1 != o->m1_to || m2 != o->m2_to) {
-    o->m1_to = m1;
-    o->m2_to = m2;
-    o->ramp_left = o->ramp_n;
-    o->m1_step = (m1 - o->m1) / (float)o->ramp_n;
-    o->m2_step = (m2 - o->m2) / (float)o->ramp_n;
-  }
+  o->m1_to = m1;
+  o->m2_to = m2;
   switch (o->type) {
     case LE_MELD_OSC_BASIC: basic_set(o, hz, m1, m2); break;
     case LE_MELD_OSC_SWARM_SINE:
@@ -3167,9 +3162,6 @@ void le_meld_osc_set(le_meld_osc* o, float hz, float note, float ratio, float m1
 }
 
 void le_meld_osc_snap(le_meld_osc* o) {
-  o->m1 = o->m1_to;
-  o->m2 = o->m2_to;
-  o->ramp_left = 0;
   switch (o->type) {
     case LE_MELD_OSC_BASIC: basic_snap(o); break;
     case LE_MELD_OSC_SIMPLE_FM: mm_ramp_snap(&o->s.sfm.index); break;
@@ -3265,11 +3257,6 @@ void le_meld_osc_retrigger(le_meld_osc* o) {
 }
 
 float le_meld_osc_tick(le_meld_osc* o) {
-  if (o->ramp_left > 0) {
-    o->m1 += o->m1_step;
-    o->m2 += o->m2_step;
-    if (--o->ramp_left == 0) le_meld_osc_snap(o);
-  }
   switch (o->type) {
     case LE_MELD_OSC_BASIC: return basic_tick(o);
     case LE_MELD_OSC_DUAL_BASIC: return dual_tick(o);

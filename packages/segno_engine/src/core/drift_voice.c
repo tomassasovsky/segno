@@ -10,6 +10,7 @@
 #include "drift_voice.h"
 
 #include <math.h>
+#include <pthread.h>
 #include <string.h>
 
 #include "synth_voice.h" /* LE_SYNTH_BEND, LE_SYNTH_MOD, LE_SYNTH_PRESSURE */
@@ -91,7 +92,7 @@ static inline float one_minus_exp2(float x) {
   const float r = x + copysign_f(0.5f, x);
   const int32_t i = (int32_t)r;
   const float f = x - (float)(int32_t)r;
-  const float p = f32((uint32_t)(0x3f800000 + (i << 23)));
+  const float p = f32(0x3f800000u + ((uint32_t)i << 23));
   float q = fmaf(f, f32(0x3c1d4bc8), f32(0x3d652eeb));
   q = fmaf(f, q, f32(0x3e76019e));
   q = fmaf(f, q, f32(0x3f317038));
@@ -355,9 +356,9 @@ static float map_rate(float x) {
 
 /* ---- tables Segno builds from their rules ---- */
 
-/* Drift Depth's per-key tuning targets, C1..B5, in hertz: 60 floats with
- * no rule behind them, applied at the note start, kept as Live's Drift
- * stores them; they reproduce its per-key tuning. */
+/* Drift Depth's per-key tuning targets, C1..B5, in hertz, applied at the
+ * note start: data with no rule behind it, kept as data, which reproduces
+ * Live's per-key tuning. */
 static const uint32_t kKeyHz[60] = {
     0x4202cccd, 0x420a6666, 0x42126666, 0x421b3333, 0x42246666, 0x422ecccd,
     0x4239999a, 0x4245999a, 0x4250cccd, 0x425ccccd, 0x42693333, 0x4276cccd,
@@ -374,7 +375,6 @@ static const uint32_t kKeyHz[60] = {
 /* The ISO 226:2003 40-phon equal-loudness contour at the standard's 29
  * frequencies (20 Hz .. 12.5 kHz), rounded to hundredths. */
 static float g_loudness[29];
-static int g_tables_ready;
 
 static float equal_tempered(int32_t note) {
   return exp2a(((float)note + -69.0f) / 12.0f) * 440.0f;
@@ -405,11 +405,11 @@ static void build_loudness(void) {
   }
 }
 
-static void build_tables(void) {
-  if (g_tables_ready) return;
-  build_loudness();
-  g_tables_ready = 1;
-}
+/* Built once per process: engines initialize their devices on any thread,
+ * and pthread_once orders the table's stores before every reader. */
+static pthread_once_t g_tables_once = PTHREAD_ONCE_INIT;
+
+static void build_tables(void) { (void)pthread_once(&g_tables_once, build_loudness); }
 
 /* ---- the mt19937 Drift Depth's per-voice offsets come from ---- */
 
@@ -691,8 +691,8 @@ static float f1_process(le_drift_lane* l, const f1_coef* o, float x) {
 #define MS2_VS f32(0x40a33333)
 
 /* The circuit's two curves, each a cubic spline: data with no rule behind
- * it, kept as Live's Drift stores it, which reproduces its filter. A curve
- * is offset + x p(x) on its domain, p one cubic per segment
+ * it, kept as data, which reproduces Live's filter. A curve is
+ * offset + x p(x) on its domain, p one cubic per segment
  * (c0 + f c1 + f^2 (c2 + f c3) at the fraction f into it), and continues
  * past either end as a straight line from the end value. */
 typedef struct ms2_curve {
@@ -1207,6 +1207,8 @@ static void lane_start(le_drift* d, le_drift_block* blk, int32_t k, int32_t note
   note_start(d, blk, k, note, vel);
 }
 
+/* A release drops a note still waiting for the lane's fade: a note-off
+ * within that 1 ms leaves the lane silent, as in Live. */
 static void lane_release(le_drift_lane* l) {
   l->gate = 0.0f;
   l->pending = 0;
@@ -1693,7 +1695,7 @@ static void reset_voices(le_drift* d) {
   for (int32_t b = 0; b < LE_DRIFT_BLOCKS; ++b) block_reset(d, &d->blocks[b]);
   for (int32_t s = 0; s < LE_DRIFT_VOICES; ++s) {
     d->slots[s].note = -1;
-    d->slots[s].stamp = 0;
+    d->slots[s].stamp = d->slots[s].struck = 0;
     d->slots[s].held = d->slots[s].sustained = d->slots[s].fading = 0;
   }
   d->last_slot = 0;
@@ -1706,6 +1708,39 @@ static void reset_voices(le_drift* d) {
   apply_detune(d);
 }
 
+/* Whether any lane is in a 1 ms fade (Cut, a steal, the voice limit, or a
+ * restart waiting with Reset Oscillator Phase). */
+static int any_lane_fading(const le_drift* d) {
+  for (int32_t b = 0; b < LE_DRIFT_BLOCKS; ++b) {
+    for (int32_t k = 0; k < LE_DRIFT_LANES; ++k) {
+      if (d->blocks[b].lane[k].env_stage[0] == (float)LE_DRIFT_STAGE_FADE) return 1;
+    }
+  }
+  return 0;
+}
+
+/* A Voice Mode change resets the voices (as Live's does) and a Filter Type
+ * change rests the low-passes, which would cut a lane in its fade off in
+ * one sample: a preset load fades the voices (le_drift_cut) and then sets
+ * its values. Both wait until no lane fades, the old mode and filter
+ * running the fade out, or for the next note, which starts in the new
+ * ones. */
+static void apply_held(le_drift* d, int note) {
+  const int32_t mode = vi(d, LE_DRIFT_VOICE_MODE);
+  const int32_t type = vi(d, LE_DRIFT_FILTER_TYPE);
+  if (mode == d->mode && type == d->c.filter_type) return;
+  if (!note && any_lane_fading(d)) return;
+  d->c.filter_type = type;
+  if (mode != d->mode) {
+    d->mode = mode;
+    reset_voices(d);
+    return;
+  }
+  for (int32_t b = 0; b < LE_DRIFT_BLOCKS; ++b) {
+    for (int32_t k = 0; k < LE_DRIFT_LANES; ++k) lowpass_rest(d, &d->blocks[b].lane[k], type);
+  }
+}
+
 /* Applies what changed in the stored values, as Live's parameter setters
  * do at a chunk start. */
 static void apply_values(le_drift* d) {
@@ -1715,9 +1750,11 @@ static void apply_values(le_drift* d) {
     changed[p] = !d->applied_any || d->values[p] != d->applied[p];
     any |= changed[p];
   }
-  if (!any) return;
+  if (!any) {
+    apply_held(d, 0);
+    return;
+  }
   const int first = !d->applied_any;
-  const int32_t old_filter = d->c.filter_type;
   le_drift_config* c = &d->c;
   c->osc1 = kOsc1Wave[vi(d, LE_DRIFT_OSC1_TYPE)];
   c->shape = map_linear(vf(d, LE_DRIFT_OSC1_SHAPE), 0.0f, 1.0f);
@@ -1752,7 +1789,7 @@ static void apply_values(le_drift* d) {
   c->thru1 = vi(d, LE_DRIFT_FILTER_OSC1_THROUGH);
   c->thru2 = vi(d, LE_DRIFT_FILTER_OSC2_THROUGH);
   c->thru_noise = vi(d, LE_DRIFT_FILTER_NOISE_THROUGH);
-  c->filter_type = vi(d, LE_DRIFT_FILTER_TYPE);
+  if (first) c->filter_type = vi(d, LE_DRIFT_FILTER_TYPE);
   c->lp_hz = map_exp(vf(d, LE_DRIFT_FILTER_FREQ), 20.0f, 20000.0f);
   c->res = map_linear(vf(d, LE_DRIFT_FILTER_RES), 0.0f, 1.01f);
   c->hp_hz = map_exp(vf(d, LE_DRIFT_FILTER_HP_FREQ), 10.0f, 20480.0f);
@@ -1816,20 +1853,15 @@ static void apply_values(le_drift* d) {
   d->lanes = kVoiceLanes[vi(d, LE_DRIFT_VOICE_COUNT)];
   if (first || changed[LE_DRIFT_SERIAL_NUMBER] || changed[LE_DRIFT_DRIFT_DEPTH]) regenerate_drift(d);
   if (first || changed[LE_DRIFT_TRANSPOSE] || changed[LE_DRIFT_PITCH_BEND_RANGE]) set_global_bend(d);
-  const int32_t mode = vi(d, LE_DRIFT_VOICE_MODE);
-  if (first || mode != d->mode) {
-    d->mode = mode;
+  if (first) {
+    d->mode = vi(d, LE_DRIFT_VOICE_MODE);
     reset_voices(d);
-  } else {
-    if (c->filter_type != old_filter) {
-      for (int32_t b = 0; b < LE_DRIFT_BLOCKS; ++b) {
-        for (int32_t k = 0; k < LE_DRIFT_LANES; ++k) lowpass_rest(d, &d->blocks[b].lane[k], c->filter_type);
-      }
-    }
-    if (changed[LE_DRIFT_UNISON_DEPTH]) apply_detune(d);
+  } else if (changed[LE_DRIFT_UNISON_DEPTH]) {
+    apply_detune(d);
   }
   memcpy(d->applied, d->values, sizeof d->applied);
   d->applied_any = 1;
+  apply_held(d, 0);
 }
 
 /* ---- the device ---- */
@@ -1906,13 +1938,20 @@ static void slot_release(le_drift* d, int32_t slot) {
 
 /* Poly, Stereo and Unison: a repeated note reuses its busy slot; else the
  * first free slot from the one allocated last, round robin over the first
- * n; else the oldest. */
+ * n; else the oldest allocation. A reuse keeps the slot's place in the
+ * steal order (Live stamps a slot only when it allocates one) but counts
+ * as the newest strike for le_drift_fade_oldest. Live reuses by note
+ * number; here the note must also come from the slot's origin, so another
+ * source striking a note already sounding takes a slot of its own, and its
+ * release leaves the first source's note held. One source gives a note the
+ * same origin at every strike, so it plays as in Live. */
 static void slots_note_on(le_drift* d, uint32_t origin, int32_t note, float vel) {
   const int32_t max = LE_DRIFT_VOICES / slot_lanes(d->mode);
   const int32_t n = slot_count(d);
+  const uint64_t now = d->start_clock != NULL ? ++*d->start_clock : d->counter++;
   int32_t s = -1;
   for (int32_t i = 0; i < max && s < 0; ++i) {
-    if (slot_busy(d, i) && d->slots[i].note == note) s = i;
+    if (slot_busy(d, i) && d->slots[i].note == note && d->slots[i].origin == origin) s = i;
   }
   if (s < 0) {
     for (int32_t i = 0; i < n && s < 0; ++i) {
@@ -1928,9 +1967,10 @@ static void slots_note_on(le_drift* d, uint32_t origin, int32_t note, float vel)
     }
     d->last_slot = s;
     d->slots[s].note = note;
-    d->slots[s].stamp = d->counter++;
+    d->slots[s].stamp = now;
   }
   le_drift_slot* sl = &d->slots[s];
+  sl->struck = now;
   sl->sustained = 0;
   sl->held = 1;
   sl->fading = 0;
@@ -1960,48 +2000,73 @@ static const int32_t kMonoTranspose[4] = {0, -12, -12, -24};
 
 static void mono_start(le_drift* d, int32_t note, float vel) {
   le_drift_block* blk = &d->blocks[0];
-  for (int32_t k = 0; k < LE_DRIFT_LANES; ++k) {
+  /* under an engine voice limit below four, only that many lanes play, as
+   * in a slot */
+  const int32_t lanes = LE_DRIFT_LANES < d->voice_limit ? LE_DRIFT_LANES : d->voice_limit;
+  for (int32_t k = 0; k < lanes; ++k) {
     start_on_lane(d, blk, k, note + kMonoTranspose[k], vel);
   }
   d->mono_current = note;
-  d->mono_fading = 0;
+  d->mono_fading &= ~((1 << lanes) - 1);
+  d->mono_struck = d->start_clock != NULL ? ++*d->start_clock : d->counter++;
 }
 
 static void mono_release_all(le_drift* d) {
   for (int32_t k = 0; k < LE_DRIFT_LANES; ++k) lane_release(&d->blocks[0].lane[k]);
 }
 
+/* The newest note goes on the stack. A full stack lets go of its oldest
+ * entry, so the note sounding is always the newest entry and its release
+ * finds it. */
 static void mono_note_on(le_drift* d, uint32_t origin, int32_t note, float vel) {
-  if (d->mono_n < LE_DRIFT_MONO_STACK) {
-    d->mono_note[d->mono_n] = note;
-    d->mono_origin[d->mono_n] = origin;
-    d->mono_vel[d->mono_n] = vel;
-    d->mono_n++;
+  if (d->mono_n == LE_DRIFT_MONO_STACK) {
+    const int32_t n = LE_DRIFT_MONO_STACK - 1;
+    memmove(d->mono_note, d->mono_note + 1, sizeof(d->mono_note[0]) * n);
+    memmove(d->mono_origin, d->mono_origin + 1, sizeof(d->mono_origin[0]) * n);
+    memmove(d->mono_vel, d->mono_vel + 1, sizeof(d->mono_vel[0]) * n);
+    d->mono_n = n;
   }
+  d->mono_note[d->mono_n] = note;
+  d->mono_origin[d->mono_n] = origin;
+  d->mono_vel[d->mono_n] = vel;
+  d->mono_n++;
   d->glide_on = d->mono_n > 1;
   d->mono_origin_current = origin;
   d->mono_held = 1;
   mono_start(d, note, vel);
 }
 
-static void mono_note_off(le_drift* d, int32_t note) {
+/* Drops every held note whose origin, masked, equals `value`: all of them
+ * first, then one restart or release. The sounding note is the newest
+ * entry; when it goes, the newest left starts (last-note priority, as
+ * Live's note-off starts the top of its stack), or with none left the
+ * lanes release unless sustain holds them. Live drops entries by note
+ * number; an origin here is the key that played them, so one source's
+ * release leaves another's same note held. */
+static void mono_drop(le_drift* d, uint32_t mask, uint32_t value) {
+  const int32_t n = d->mono_n;
+  if (n == 0) return;
+  const int top_dropped = (d->mono_origin[n - 1] & mask) == value;
   int32_t keep = 0;
-  for (int32_t i = 0; i < d->mono_n; ++i) {
-    if (d->mono_note[i] == note) continue;
+  for (int32_t i = 0; i < n; ++i) {
+    if ((d->mono_origin[i] & mask) == value) continue;
     d->mono_note[keep] = d->mono_note[i];
     d->mono_origin[keep] = d->mono_origin[i];
     d->mono_vel[keep] = d->mono_vel[i];
     keep++;
   }
   d->mono_n = keep;
-  if (note != d->mono_current) return;
+  if (!top_dropped) return;
   if (keep == 0) {
     d->mono_held = 0;
     if (d->sustain_n == 0) mono_release_all(d);
   } else {
-    mono_release_all(d);
     d->mono_origin_current = d->mono_origin[keep - 1];
-    mono_start(d, d->mono_note[keep - 1], d->mono_vel[keep - 1]);
+    /* another source still holds the sounding note: it plays on */
+    if (d->mono_note[keep - 1] != d->mono_current) {
+      mono_release_all(d);
+      mono_start(d, d->mono_note[keep - 1], d->mono_vel[keep - 1]);
+    }
   }
   d->glide_on = keep != 0;
 }
@@ -2028,6 +2093,7 @@ static void note_off_now(le_drift* d, uint32_t origin);
 static void note_on_now(le_drift* d, uint32_t origin, int32_t note, int32_t velocity,
                         int chord) {
   apply_pending_values(d);
+  apply_held(d, 1);
   if (!chord && origin_held(d, origin)) note_off_now(d, origin);
   const float vel = (float)velocity / 127.0f;
   if (d->mode == MODE_MONO) {
@@ -2052,9 +2118,7 @@ void le_drift_note_off(le_drift* d, uint32_t origin) {
 static void note_off_now(le_drift* d, uint32_t origin) {
   apply_pending_values(d);
   if (d->mode == MODE_MONO) {
-    for (int32_t i = d->mono_n - 1; i >= 0; --i) {
-      if (i < d->mono_n && d->mono_origin[i] == origin) mono_note_off(d, d->mono_note[i]);
-    }
+    mono_drop(d, 0xffffffffu, origin);
     return;
   }
   for (int32_t s = 0; s < LE_DRIFT_VOICES; ++s) {
@@ -2125,9 +2189,7 @@ void le_drift_release_matching(le_drift* d, uint32_t mask, uint32_t value) {
     if ((d->sustain[i] & mask) == value) d->sustain[i] = d->sustain[--d->sustain_n];
   }
   if (d->mode == MODE_MONO) {
-    for (int32_t i = d->mono_n - 1; i >= 0; --i) {
-      if (i < d->mono_n && (d->mono_origin[i] & mask) == value) mono_note_off(d, d->mono_note[i]);
-    }
+    mono_drop(d, mask, value);
   } else {
     for (int32_t s = 0; s < LE_DRIFT_VOICES; ++s) {
       if (d->slots[s].held && (d->slots[s].origin & mask) == value) slots_let_go(d, s);
@@ -2162,7 +2224,7 @@ void le_drift_cut(le_drift* d) {
   if (d == NULL) return;
   if (d->mode == MODE_MONO) {
     for (int32_t k = 0; k < LE_DRIFT_LANES; ++k) lane_fade(&d->blocks[0].lane[k]);
-    d->mono_fading = 1;
+    d->mono_fading = (1 << LE_DRIFT_LANES) - 1;
     d->mono_held = 0;
   } else {
     for (int32_t s = 0; s < LE_DRIFT_VOICES / slot_lanes(d->mode); ++s) {
@@ -2190,8 +2252,9 @@ static int32_t count_lanes(const le_drift* d, int fading) {
   le_drift* m = (le_drift*)d;
   int32_t n = 0;
   if (d->mode == MODE_MONO) {
-    if (d->mono_fading != fading) return 0;
-    for (int32_t k = 0; k < LE_DRIFT_LANES; ++k) n += lane_busy(&d->blocks[0].lane[k]);
+    for (int32_t k = 0; k < LE_DRIFT_LANES; ++k) {
+      if (((d->mono_fading >> k) & 1) == fading) n += lane_busy(&d->blocks[0].lane[k]);
+    }
     return n;
   }
   for (int32_t s = 0; s < LE_DRIFT_VOICES / slot_lanes(d->mode); ++s) {
@@ -2208,26 +2271,54 @@ int32_t le_drift_fading(const le_drift* d) {
   return d == NULL ? 0 : count_lanes(d, 1);
 }
 
+void le_drift_share_clock(le_drift* d, uint64_t* clock) {
+  if (d != NULL) d->start_clock = clock;
+}
+
+/* Poly, Stereo and Unison: the slot sounding, not fading, struck longest
+ * ago, or -1. */
+static int32_t oldest_slot(const le_drift* d) {
+  le_drift* m = (le_drift*)d;
+  int32_t old = -1;
+  for (int32_t s = 0; s < LE_DRIFT_VOICES / slot_lanes(d->mode); ++s) {
+    if (d->slots[s].fading || !slot_busy(m, s)) continue;
+    if (old < 0 || d->slots[s].struck < d->slots[old].struck) old = s;
+  }
+  return old;
+}
+
+uint64_t le_drift_oldest(const le_drift* d) {
+  if (d == NULL) return UINT64_MAX;
+  if (d->mode == MODE_MONO) return count_lanes(d, 0) == 0 ? UINT64_MAX : d->mono_struck;
+  const int32_t s = oldest_slot(d);
+  return s < 0 ? UINT64_MAX : d->slots[s].struck;
+}
+
 int32_t le_drift_fade_oldest(le_drift* d) {
   if (d == NULL) return 0;
   if (d->mode == MODE_MONO) {
-    if (d->mono_fading || count_lanes(d, 0) == 0) return 0;
-    for (int32_t k = 0; k < LE_DRIFT_LANES; ++k) lane_fade(&d->blocks[0].lane[k]);
-    d->mono_fading = 1;
-    d->mono_n = 0;
-    d->mono_held = 0;
-    d->stolen++;
-    return 1;
+    /* the highest sounding lane, as a lower limit starts fewer: the note
+     * stays held on the lanes left, and ends with lane 0 */
+    for (int32_t k = LE_DRIFT_LANES - 1; k >= 0; --k) {
+      le_drift_lane* l = &d->blocks[0].lane[k];
+      if (((d->mono_fading >> k) & 1) || !lane_busy(l)) continue;
+      lane_fade(l);
+      d->mono_fading |= 1 << k;
+      if (k == 0) {
+        d->mono_n = 0;
+        d->mono_held = 0;
+      }
+      d->stolen++;
+      return 1;
+    }
+    return 0;
   }
-  int32_t old = -1;
-  for (int32_t s = 0; s < LE_DRIFT_VOICES / slot_lanes(d->mode); ++s) {
-    if (d->slots[s].fading || !slot_busy(d, s)) continue;
-    if (old < 0 || d->slots[s].stamp < d->slots[old].stamp) old = s;
-  }
+  const int32_t old = oldest_slot(d);
   if (old < 0) return 0;
+  const int32_t lanes = slot_sounding_lanes(d, old);
   slot_fade(d, old);
   d->stolen++;
-  return 1;
+  return lanes;
 }
 
 void le_drift_set_voice_limit(le_drift* d, int32_t limit) {

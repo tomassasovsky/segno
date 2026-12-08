@@ -140,6 +140,85 @@ static float knob_m(float v) {
   return v <= 0.5f ? v * 128.0f : fmaf(v, 126.0f, 1.0f);
 }
 
+/* ---- the saved state ---- */
+
+/* x written with six significant digits and read back, as the engine's
+ * saved state keeps a value: the decimal nearest x (an exact tie to the
+ * even digit), read back to the double nearest it, then to float. */
+static float av_text(float x) {
+  static const double kTen[23] = {1e0,  1e1,  1e2,  1e3,  1e4,  1e5,  1e6,  1e7,  1e8,  1e9,  1e10, 1e11,
+                                  1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22};
+  if (!(x == x) || x == 0.0f || isinf(x)) return x;
+  const double a = fabs((double)x);
+  int32_t e = 0; /* 10^e <= a < 10^(e+1) */
+  if (a >= 1.0) {
+    while (e < 22 && kTen[e + 1] <= a) e++;
+  } else {
+    e = -1;
+    while (e > -22 && a * kTen[-e] < 1.0) e--;
+  }
+  const int32_t p = 5 - e; /* the digits: a 10^p rounded to a whole number */
+  if (p > 22 || p < -22) return x;
+  /* q: a scaled, err: what rounding q lost (true value q + err) */
+  double q, err;
+  if (p >= 0) {
+    q = a * kTen[p];
+    err = fma(a, kTen[p], -q);
+  } else {
+    q = a / kTen[-p];
+    err = -fma(q, kTen[-p], -a);
+  }
+  double r = floor(q);
+  const double frac = q - r;
+  if (frac > 0.5 || (frac == 0.5 && (err > 0.0 || (err == 0.0 && fmod(r, 2.0) != 0.0)))) r += 1.0;
+  const double v = p >= 0 ? r / kTen[p] : r * kTen[-p];
+  return (float)(x < 0.0f ? -v : v);
+}
+
+/* The knob curves whose values the saved state restores. */
+enum { KV_EXP, KV_EXPZ, KV_LIN, KV_SQ };
+
+/* The whole position a knob's value x gives when it is set as a value
+ * (the engine truncates its own inverse of the curve). */
+static float kv_pos(int32_t kind, av_curve c, float lo, float hi, float x) {
+  switch (kind) {
+    case KV_EXP:
+    case KV_EXPZ: {
+      const float t = x == 0.0f && kind == KV_EXPZ ? 0.0f : (x - lo) / c.range;
+      return truncf((logf(fmaf(c.r, t, -t) + 1.0f) * 127.0f) / c.lnr + 0x1.99999ap-2f);
+    }
+    case KV_LIN: {
+      const float u = (x - lo) / (hi - lo);
+      return u > 0x1.fffd6p-2f && u < 0x1.00015p-1f ? 64.0f : truncf(fmaf(u, 127.0f, 0x1.99999ap-2f));
+    }
+    default: {
+      const float q = (x - lo) / (hi - lo);
+      return q > 0x1.fffac2p-3f && q < 0x1.0002ap-2f ? 64.0f : truncf(fmaf(sqrtf(q), 127.0f, 0x1.99999ap-2f));
+    }
+  }
+}
+
+/* A knob's value at position m; after a load when `reload`, with P its
+ * value in the engine's own patch. A knob keeps its value while a position
+ * equal to its own arrives: the patch's value survives Live's first pass
+ * when m is the position P gives. The engine then saves every value as
+ * text when it rebuilds itself for the host's sample rate, reads the text
+ * back (the position too, from the text), and takes Live's positions
+ * again, so a whole position keeps the text's value. */
+static float kv(int32_t reload, int32_t kind, float lo, float hi, float m, float P) {
+  const av_curve c = kind <= KV_EXPZ ? curve(lo, hi) : (av_curve){lo, hi - lo, 0.0f, 0.0f};
+  float x;
+  switch (kind) {
+    case KV_EXP: x = c_exp(c, m); break;
+    case KV_EXPZ: x = c_expz(c, m); break;
+    case KV_LIN: x = c_lin(lo, hi, m); break;
+    default: x = c_sq(lo, hi, m); break;
+  }
+  if (!reload) return x;
+  const float s = av_text(kv_pos(kind, c, lo, hi, P) == m ? P : x);
+  return kv_pos(kind, c, lo, hi, s) == m ? s : x;
+}
+
 /* ---- parameters ---- */
 
 typedef struct av_param_def {
@@ -2189,7 +2268,7 @@ static int32_t clampi(float v, int32_t hi) {
 }
 
 /* An envelope's knob k (0 on/off, 1 Exp, 2 Loop .. 11 Release). */
-static void env_param(le_analog_env* e, int32_t k, float v, float m, float sr) {
+static void env_param(le_analog_env* e, int32_t k, float v, float m, int32_t rl, float sr) {
   switch (k) {
     case 0: e->on = clampi(v, 1); break;
     case 1: {
@@ -2200,13 +2279,13 @@ static void env_param(le_analog_env* e, int32_t k, float v, float m, float sr) {
     case 2: env_iknob(e, 15, &e->loop, clampi(v, 3), sr); break;
     case 3: env_iknob(e, 14, &e->free_run, clampi(v, 1), sr); break;
     case 4: env_iknob(e, 13, &e->legato, clampi(v, 1), sr); break;
-    case 5: env_knob(e, 7, &e->attack_mod, c_lin(0.0f, 8.0f, m), sr); break;
-    case 6: env_knob(e, 1, &e->attack, c_exp(curve(0.005f, 15.0f), m), sr); break;
-    case 7: env_knob(e, 2, &e->decay, c_exp(curve(0.005f, 15.0f), m), sr); break;
-    case 8: env_knob(e, 6, &e->amp_mod, c_lin(0.0f, 8.0f, m), sr); break;
-    case 9: env_knob(e, 3, &e->sustain, c_lin(0.0f, 1.0f, m), sr); break;
-    case 10: env_knob(e, 4, &e->sustain_time, c_exp(curve(0.1f, 1000.0f), m), sr); break;
-    default: env_knob(e, 5, &e->release, c_exp(curve(0.005f, 15.0f), m), sr); break;
+    case 5: env_knob(e, 7, &e->attack_mod, kv(rl, KV_LIN, 0.0f, 8.0f, m, 0.0f), sr); break;
+    case 6: env_knob(e, 1, &e->attack, kv(rl, KV_EXP, 0.005f, 15.0f, m, 0.001f), sr); break;
+    case 7: env_knob(e, 2, &e->decay, kv(rl, KV_EXP, 0.005f, 15.0f, m, 0.001f), sr); break;
+    case 8: env_knob(e, 6, &e->amp_mod, kv(rl, KV_LIN, 0.0f, 8.0f, m, 0.0f), sr); break;
+    case 9: env_knob(e, 3, &e->sustain, kv(rl, KV_LIN, 0.0f, 1.0f, m, 1.0f), sr); break;
+    case 10: env_knob(e, 4, &e->sustain_time, kv(rl, KV_EXP, 0.1f, 1000.0f, m, 1000.0f), sr); break;
+    default: env_knob(e, 5, &e->release, kv(rl, KV_EXP, 0.005f, 15.0f, m, 0.001f), sr); break;
   }
 }
 
@@ -2226,6 +2305,7 @@ static void smooth_to(le_analog_ramp* r, float v) {
 static void send_chain(le_analog* d, int32_t c, int32_t r, float v) {
   const float sr = (float)d->sample_rate;
   const float m = knob_m(v);
+  const int32_t rl = d->reload;
   le_analog_ctl* p = &d->ctl;
   for (int32_t vi = 0; vi < LE_ANALOG_VOICES; ++vi) {
     le_analog_voice* V = &d->voices[vi];
@@ -2252,7 +2332,7 @@ static void send_chain(le_analog* d, int32_t c, int32_t r, float v) {
         o->sync = clampi(v, 1) != 0;
         osc_select(o);
         break;
-      case 5: o->env_time = c_exp(curve(0.01f, 10.0f), m); break;
+      case 5: o->env_time = kv(rl, KV_EXP, 0.01f, 10.0f, m, 0.109489f); break;
       case 6: {
         float t;
         if (m < 64.0f) t = fmaf(m, -0.015625f, 1.0f), o->det = (t * t) * -0.25f;
@@ -2263,17 +2343,17 @@ static void send_chain(le_analog* d, int32_t c, int32_t r, float v) {
       case 7: o->k1 = (m * 0.015625f) * (m * 0.015625f); break;
       case 8: ramp_to(&o->pw, fmaf(m, 0x1.de5d6ep-9f, 0x1.2afa64p-5f)); break;
       case 9:
-        o->sub = c_exp(curve(0.01f, 1.0f), m);
+        o->sub = kv(rl, KV_EXP, 0.01f, 1.0f, m, 0.01f);
         osc_sub(o, o->sub);
         o->ratio_m = m;
         break;
-      case 10: smooth_to(&V->route[c].balance, c_lin(0.0f, 1.0f, m)); break;
+      case 10: smooth_to(&V->route[c].balance, kv(rl, KV_LIN, 0.0f, 1.0f, m, (float)c)); break;
       case 11:
-        o->env_depth = c_exp(curve(0.01f, 6.0f), m);
+        o->env_depth = kv(rl, KV_EXP, 0.01f, 6.0f, m, 0.01f);
         o->depth_on = (int32_t)m != 0;
         break;
       case 12: o->sign_env = clampi(v, 1) ? -1.0f : 1.0f; break;
-      case 17: smooth_to(&V->route[c].level, c_exp(curve(0.01f, 3.0f), m)); break;
+      case 17: smooth_to(&V->route[c].level, kv(rl, KV_EXP, 0.01f, 3.0f, m, 0.648387f)); break;
       case 18: f->on = clampi(v, 1); break;
       case 19:
       case 20: {
@@ -2293,13 +2373,13 @@ static void send_chain(le_analog* d, int32_t c, int32_t r, float v) {
         else f->slave = clampi(v, 1);
         break;
       case 37: a->on = clampi(v, 1) != 0; break;
-      case 38: a->kbd = c_lin(0.0f, 1.0f, m); break;
+      case 38: a->kbd = kv(rl, KV_LIN, 0.0f, 1.0f, m, 0.0f); break;
       case 39: a->kbd_inv = clampi(v, 1); break;
-      case 40: a->level = c_exp(curve(0.01f, 2.0f), m); break;
-      case 41: a->kbd_pan = c_lin(0.0f, 1.0f, m); break;
+      case 40: a->level = kv(rl, KV_EXP, 0.01f, 2.0f, m, 0.648387f); break;
+      case 41: a->kbd_pan = kv(rl, KV_LIN, 0.0f, 1.0f, m, 0.0f); break;
       case 42: a->kbd_pan_inv = clampi(v, 1); break;
-      case 43: a->pan = c_lin(0.0f, 1.0f, m); break;
-      case 48: a->env_pan = c_lin(0.0f, 1.0f, m); break;
+      case 43: a->pan = kv(rl, KV_LIN, 0.0f, 1.0f, m, 0.5f); break;
+      case 48: a->env_pan = kv(rl, KV_LIN, 0.0f, 1.0f, m, 0.0f); break;
       case 49: a->env_pan_inv = clampi(v, 1); break;
       case 50: l->on = clampi(v, 1) != 0; break;
       case 51: l->wave = clampi(v, 4); break;
@@ -2312,13 +2392,13 @@ static void send_chain(le_analog* d, int32_t c, int32_t r, float v) {
         l->pw_m = (int32_t)m;
         lfo_shape(l);
         break;
-      case 55: l->rate = c_exp(curve(3.0f, 1000.0f), m); break;
+      case 55: l->rate = kv(rl, KV_EXP, 3.0f, 1000.0f, m, 120.0f); break;
       case 56:
-        l->phase_knob = c_lin(0.0f, 1.0f, m);
+        l->phase_knob = kv(rl, KV_LIN, 0.0f, 1.0f, m, 0.0f);
         lfo_phase(l, &d->rng);
         break;
       case 57: {
-        const float dl = c_exp(curve(0.2f, 5.0f), m);
+        const float dl = kv(rl, KV_EXP, 0.2f, 5.0f, m, 0.2f);
         if (l->df_state == 1 && l->df_dlen > 0) {
           const float q = (float)l->df_dcnt / (float)l->df_dlen;
           if (q > 0.0f) l->df_dcnt = (int32_t)((q * dl) * sr);
@@ -2328,7 +2408,7 @@ static void send_chain(le_analog* d, int32_t c, int32_t r, float v) {
         break;
       }
       case 58: {
-        const float fd = c_exp(curve(0.2f, 5.0f), m);
+        const float fd = kv(rl, KV_EXP, 0.2f, 5.0f, m, 0.2f);
         if (l->df_state == 2) {
           const float q = (float)l->df_fcnt / truncf(sr * l->df_fade_old);
           if (q > 0.0f) {
@@ -2343,8 +2423,8 @@ static void send_chain(le_analog* d, int32_t c, int32_t r, float v) {
       }
       default: {
         if (r < 59) break;
-        env_param(r < 71 ? &V->fenv[c] : &V->aenv[c], (r - 59) % 12, v, m, sr);
-        if (vi == 0 && r < 71) env_param(&d->shared[c], (r - 59) % 12, v, m, sr);
+        env_param(r < 71 ? &V->fenv[c] : &V->aenv[c], (r - 59) % 12, v, m, rl, sr);
+        if (vi == 0 && r < 71) env_param(&d->shared[c], (r - 59) % 12, v, m, rl, sr);
         break;
       }
     }
@@ -2357,7 +2437,11 @@ static void send_chain(le_analog* d, int32_t c, int32_t r, float v) {
                                        [33] = 3, [34] = 3, [44] = 4, [45] = 4, [46] = 5, [47] = 5};
       const int32_t dst = kDest[r];
       const int mag = r == 13 || r == 15 || r == 29 || r == 33 || r == 44 || r == 46;
-      if (mag) d->lfo_mag[c][dst] = dst == 1 ? c_sq(0.0f, 1.0f, m) : dst >= 4 ? c_lin(0.0f, 1.0f, m) : c_sq(0.0f, 4.0f, m);
+      if (mag) {
+        d->lfo_mag[c][dst] = dst == 1 ? kv(rl, KV_SQ, 0.0f, 1.0f, m, 0.0f)
+                             : dst >= 4 ? kv(rl, KV_LIN, 0.0f, 1.0f, m, 0.0f)
+                                        : kv(rl, KV_SQ, 0.0f, 4.0f, m, 0.0f);
+      }
       else d->lfo_inv[c][dst] = clampi(v, 1);
       p->lfo_amt[c][dst] = d->lfo_inv[c][dst] ? -d->lfo_mag[c][dst] : d->lfo_mag[c][dst];
       break;
@@ -2407,13 +2491,13 @@ static void send(le_analog* d, int32_t i, float v) {
     }
     case 1: d->bend_range = v, pend = 0; break;
     case 2: {
-      const float t = c_sq(0.0f, 2.0f, m);
+      const float t = kv(d->reload, KV_SQ, 0.0f, 2.0f, m, 0.5f);
       if (d->vol[0].tgt != t) ramp_to(&d->vol[0], t), ramp_to(&d->vol[1], t);
       break;
     }
     case 3: p->oct = clampi(v, 6) - 3; break;
     case 4: p->semi = clampi(v, 24) - 12; break;
-    case 5: p->fine = c_lin(-0.04166667f, 0.04166667f, m); break;
+    case 5: p->fine = kv(d->reload, KV_LIN, -0.04166667f, 0.04166667f, m, 0.0f); break;
     case 6: {
       const int32_t n = clampi(v, 2);
       const float U = n < 1 ? 1.0f : n < 2 ? 2.0f : 4.0f;
@@ -2442,15 +2526,15 @@ static void send(le_analog* d, int32_t i, float v) {
       pend = 0;
       break;
     }
-    case 11: p->stretch = c_lin(0.992f, 1.008f, m); break;
-    case 12: p->error = c_lin(0.0f, 0.02f, m); break;
+    case 11: p->stretch = kv(d->reload, KV_LIN, 0.992f, 1.008f, m, 1.0f); break;
+    case 12: p->error = kv(d->reload, KV_LIN, 0.0f, 0.02f, m, 0.0f); break;
     case 13: p->vib_on = clampi(v, 1); break;
-    case 14: p->vib_rate = c_lin(0.25f, 10.0f, m); break;
-    case 15: p->vib_fade = c_expz(curve(0.05f, 5.0f), m), p->vib_fade_m = m; break;
-    case 16: p->vib_amount = c_expz(curve(0.0002f, 0.1666667f), m), p->vib_amount_m = m; break;
-    case 17: p->vib_error = c_lin(0.0f, 0.2f, m); break;
-    case 18: p->vib_delay = c_expz(curve(0.05f, 5.0f), m); break;
-    case 19: p->vib_wheel = c_exp(curve(0.0002f, 0.1666667f), m), p->vib_wheel_m = m; break;
+    case 14: p->vib_rate = kv(d->reload, KV_LIN, 0.25f, 10.0f, m, 5.00984f); break;
+    case 15: p->vib_fade = kv(d->reload, KV_EXPZ, 0.05f, 5.0f, m, 0.2f), p->vib_fade_m = m; break;
+    case 16: p->vib_amount = kv(d->reload, KV_EXPZ, 0.0002f, 0x1.555556p-3f, m, 0.01f), p->vib_amount_m = m; break;
+    case 17: p->vib_error = kv(d->reload, KV_LIN, 0.0f, 0.2f, m, 0.0f); break;
+    case 18: p->vib_delay = kv(d->reload, KV_EXPZ, 0.05f, 5.0f, m, 0.2f); break;
+    case 19: p->vib_wheel = kv(d->reload, KV_EXP, 0.0002f, 0x1.555556p-3f, m, 0.01f), p->vib_wheel_m = m; break;
     case 20: p->glide_on = clampi(v, 1); break;
     case 21:
       p->glide_t = (float)(exp((double)m * 0.08) * 0.001);
@@ -2475,13 +2559,13 @@ static void send(le_analog* d, int32_t i, float v) {
       break;
     case 24: p->noise_on = clampi(v, 1); break;
     case 25:
-      for (int32_t k = 0; k < LE_ANALOG_VOICES; ++k) smooth_to(&d->voices[k].noise_cut, c_exp(curve(20.0f, 22000.0f), m));
+      for (int32_t k = 0; k < LE_ANALOG_VOICES; ++k) smooth_to(&d->voices[k].noise_cut, kv(d->reload, KV_EXP, 20.0f, 22000.0f, m, 22000.0f));
       break;
     case 26:
-      for (int32_t k = 0; k < LE_ANALOG_VOICES; ++k) smooth_to(&d->voices[k].noise_route.balance, c_lin(0.0f, 1.0f, m));
+      for (int32_t k = 0; k < LE_ANALOG_VOICES; ++k) smooth_to(&d->voices[k].noise_route.balance, kv(d->reload, KV_LIN, 0.0f, 1.0f, m, 0.5f));
       break;
     case 27:
-      for (int32_t k = 0; k < LE_ANALOG_VOICES; ++k) smooth_to(&d->voices[k].noise_route.level, c_exp(curve(0.01f, 3.0f), m));
+      for (int32_t k = 0; k < LE_ANALOG_VOICES; ++k) smooth_to(&d->voices[k].noise_route.level, kv(d->reload, KV_EXP, 0.01f, 3.0f, m, 0.108083f));
       break;
     case 194: d->note_bend = v * 0x1.555556p-4f, pend = 0; break;
     case 195: case 196: case 197: case 198: case 199: case 200: case 201: case 202: {
@@ -2524,6 +2608,7 @@ static void activate(le_analog* d, int32_t v) {
   le_analog_voice* V = &d->voices[v];
   if (V->active) return;
   V->active = 1;
+  d->v_start[v] = d->start_clock != NULL ? ++*d->start_clock : ++d->serial;
   if (d->count < LE_ANALOG_VOICES) d->count += 1;
 }
 
@@ -3183,24 +3268,26 @@ void le_analog_set_values(le_analog* d, const float* values) {
    * Waveform set the second time finds the preset's pulse width */
   for (int32_t pass = 0; pass < (d->loaded ? 1 : 2); ++pass) {
     if (pass == 1) {
-      /* the rebuilt oscillators load their saved Sub/Sync value first,
-       * which sets the sync ratio's ramp toward its whole knob step */
+      /* the rebuilt oscillators load their saved Sub/Sync value first (as
+       * text), which sets the sync ratio's ramp toward its whole knob step */
       for (int32_t v = 0; v < LE_ANALOG_VOICES; ++v) {
         for (int32_t c = 0; c < 2; ++c) {
           le_analog_osc* o = &d->voices[v].osc[c];
           ramp_init(&o->rr, 1.0f, 100);
-          ramp_to(&o->rr, c_exp_step(curve(1.0f, 20.0f), knob_index(o->sub, 0.01f, 1.0f)));
+          ramp_to(&o->rr, c_exp_step(curve(1.0f, 20.0f), knob_index(av_text(o->sub), 0.01f, 1.0f)));
           env_rebuild(&d->voices[v].fenv[c], (float)d->sample_rate);
           env_rebuild(&d->voices[v].aenv[c], (float)d->sample_rate);
         }
       }
       for (int32_t c = 0; c < 2; ++c) env_rebuild(&d->shared[c], (float)d->sample_rate);
     }
+    d->reload = pass == 1;
     for (int32_t i = 0; i < 203; ++i) {
       const float v = live_value(d->values, i);
       if (d->loaded && v == live_value(old, i)) continue;
       send(d, i, v);
     }
+    d->reload = 0;
   }
   if (!d->loaded) {
     /* Live has every idle voice reset (one a block, as the round robin
@@ -3298,6 +3385,19 @@ int32_t le_analog_held(const le_analog* d, uint32_t origin) {
 void le_analog_set_voice_limit(le_analog* d, int32_t limit) {
   if (d == NULL || limit < 1) return;
   d->voice_limit = limit > LE_ANALOG_VOICES ? LE_ANALOG_VOICES : limit;
+}
+
+void le_analog_share_clock(le_analog* d, uint64_t* clock) {
+  if (d != NULL) d->start_clock = clock;
+}
+
+uint64_t le_analog_oldest(const le_analog* d) {
+  uint64_t old = UINT64_MAX;
+  if (d == NULL) return old;
+  for (int32_t v = 0; v < LE_ANALOG_VOICES; ++v) {
+    if (d->voices[v].active && d->v_start[v] < old) old = d->v_start[v];
+  }
+  return old;
 }
 
 int32_t le_analog_fade_oldest(le_analog* d) {

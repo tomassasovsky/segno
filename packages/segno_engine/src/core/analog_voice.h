@@ -204,6 +204,7 @@ typedef struct le_analog {
   float values[LE_ANALOG_PARAMS];
   float live[203]; /* the values as Live's parameter list sends them */
   int32_t loaded;
+  int32_t reload; /* the second pass of a load, after the saved state */
   uint32_t stolen;
   float bpm;
   le_analog_ctl ctl;
@@ -239,6 +240,11 @@ typedef struct le_analog {
   /* the device's controls */
   float bend_range, note_bend, cc1;
   int32_t count, rr;
+  /* each voice's start number, and the counter shared with the engine's
+   * other instruments (le_analog_share_clock), or NULL: `serial` */
+  uint64_t v_start[LE_ANALOG_VOICES];
+  uint64_t serial;
+  uint64_t* start_clock;
   int32_t can_stop;
   /* the transport clock */
   float clk_cnt, clk_lvl;
@@ -267,6 +273,12 @@ void le_analog_release_matching(le_analog* d, uint32_t mask, uint32_t value);
 int32_t le_analog_held(const le_analog* d, uint32_t origin);
 void le_analog_cut(le_analog* d);
 void le_analog_set_voice_limit(le_analog* d, int32_t limit);
+/* The voice budget: the start number of the oldest voice playing, or
+ * UINT64_MAX when none plays (le_analog_share_clock numbers them from a counter
+ * shared with the engine's other instruments); le_analog_fade_oldest fades the
+ * whole device, as a cut. */
+void le_analog_share_clock(le_analog* d, uint64_t* clock);
+uint64_t le_analog_oldest(const le_analog* d);
 int32_t le_analog_fade_oldest(le_analog* d);
 void le_analog_set_tempo(le_analog* d, float bpm);
 void le_analog_render(le_analog* d, float* left, float* right, int32_t frames);

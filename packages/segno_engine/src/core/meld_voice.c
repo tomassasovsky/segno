@@ -16,6 +16,16 @@
 
 #define MV_PI 3.14159265358979323846f
 
+/* The device Volume: a linear gain 0..10^0.3 (+6 dB) read through a knob
+ * position at a power of 2.5; a new device holds 10^-0.3 (-6 dB). */
+#define MV_VOLUME_MAX 1.99526238f
+#define MV_VOLUME_DEFAULT 0.501187205f
+#define MV_VOLUME_POWER 2.5f
+
+/* Filter Freq: 20 to 20480 Hz on a log2 knob; a new device holds 20480 */
+#define MV_FILTER_MIN 20.0f
+#define MV_FILTER_MAX 20480.0f
+
 
 enum { LOOP_NONE = 0, LOOP_TRIGGER, LOOP_LOOP, LOOP_AD };
 
@@ -120,7 +130,7 @@ static mv_param_def param_def(int32_t p) {
     case LE_MELD_POLY_VOICES: return (mv_param_def){5.0f, 0.0f, 6.0f, 1};
     case LE_MELD_UNISON: return (mv_param_def){0.0f, 0.0f, 2.0f, 1};
     case LE_MELD_MONO_LEGATO: return (mv_param_def){1.0f, 0.0f, 1.0f, 1};
-    case LE_MELD_VOLUME: return (mv_param_def){1.0f, 0.0f, 1.995f, 0};
+    case LE_MELD_VOLUME: return (mv_param_def){1.0f, 0.0f, MV_VOLUME_MAX, 0};
     default: return (mv_param_def){0.0f, 0.0f, 1.0f, 0}; /* drive, spread */
   }
 }
@@ -187,6 +197,9 @@ static void lfo1_init(le_meld_lfo1* l, float ctl);
 static void lfo2_init(le_meld_lfo2* l, float ctl);
 static void lfo_load(le_meld* d);
 static float env_knob(float seconds, int attack);
+static float filter_pos(float hz);
+static float knob_pos(float v, float min, float range, float e);
+static float knob_value(float p, float min, float range, float e);
 static const float kEnvTimeDefault[3];
 
 int32_t le_meld_init(le_meld* d, int32_t sample_rate) {
@@ -199,6 +212,11 @@ int32_t le_meld_init(le_meld* d, int32_t sample_rate) {
   d->voice_limit = LE_MELD_VOICE_SLOTS * LE_MELD_COPIES;
   d->current = -1;
   for (int32_t p = 0; p < LE_MELD_PARAMS; ++p) d->values[p] = param_def(p).def;
+  /* the controller smoothers' lengths: 10 and 20 ms in control ticks */
+  d->mod_wheel_len = (int32_t)((float)sample_rate * 0.00999999978f * 0.0625f);
+  d->pressure_len = (int32_t)((float)sample_rate * 0.0199999996f * 0.0625f);
+  d->vol_pos = knob_pos(MV_VOLUME_DEFAULT, 0.0f, MV_VOLUME_MAX, MV_VOLUME_POWER);
+  d->vol_gain = MV_VOLUME_DEFAULT;
   d->mono_poly = vi(d, LE_MELD_MONO_POLY);
   d->poly_voices = vi(d, LE_MELD_POLY_VOICES);
   const float rate = (float)sample_rate;
@@ -225,6 +243,8 @@ int32_t le_meld_init(le_meld* d, int32_t sample_rate) {
         lfo1_init(&cp->e[e].lfo1, rate * 0.0625f);
         lfo2_init(&cp->e[e].lfo2, rate * 0.0625f);
         cp->e[e].det_ratio = cp->e[e].pm_ratio = 1.0f;
+        cp->e[e].ff_pos = filter_pos(MV_FILTER_MAX);
+        cp->e[e].ff_hz = MV_FILTER_MAX;
         for (int32_t t = 0; t < 3; ++t) {
           cp->e[e].amp_tpos[t] = cp->e[e].mod_tpos[t] = env_knob(kEnvTimeDefault[t], t == 0);
           cp->e[e].amp_tval[t] = cp->e[e].mod_tval[t] = kEnvTimeDefault[t];
@@ -1755,38 +1775,26 @@ static void engine_start(le_meld* d, le_meld_voice* v, le_meld_copy* cp, int32_t
   le_meld_engine* en = &cp->e[e];
   en->live = 1;
   engine_types(d, en, e);
-  /* the oscillator's phase at a start: the Reset Offset's phase, Reset
-   * or not [measured] reset-off nulls at -136 dB at phase 0. Live's Meld
-   * takes frac(6 s) when Reset to voice offset is on, else 0, and a random
-   * phase instead when a second setting, most likely Reset, is off. A
-   * random phase cannot null; the render's 0 says that setting was still
-   * on at that note: the reset-off render is a voice's first note, which
-   * plays the values the voice was set up with (Live's default preset has
-   * Reset on), as the LFOs' rates show (lfo_note_on). A later note on that
-   * voice would take a random phase [inferred]. A restart calls the
-   * oscillator's retrigger instead, and the phase runs on (Basic Shapes'
-   * retrigger does nothing; Tarp's restarts its sweep) [measured] (The
-   * Rhythm's Noise Loop and Plate Kick's FM run on; tarp-leg-single and the
-   * thunder-kick renders) */
+  /* the oscillator's phase at a start: with Reset to voice offset on,
+   * frac(6 s) by floor, s the copy's Spread source; else 0. With Reset off
+   * the start draws the phase instead from the oscillator's own xorshift
+   * generator, whose state starts at zero; a zero state stays zero and its
+   * draw, 2 + 0 - 3 wrapped by floor, is a phase of 0, so Reset off starts
+   * at 0 too. A restart calls the oscillator's retrigger instead, and the
+   * phase runs on (Basic Shapes' retrigger does nothing; Tarp's restarts
+   * its sweep) */
   if (restart) {
     le_meld_osc_retrigger(&en->osc);
   } else {
     float phase = 0.0f;
     if (ei(d, e, LE_MELD_E_RESET_OFFSET)) {
-      /* the start passes frac(6 s) by floor, s the voice's position x
-       * Spread (the Spread source's product; engine A's start and engine
-       * B's both pass it); a single copy plays that
-       * (tr-detuned-string-machine). Unison copies sit at 0 and +-1, so
-       * the product is +-Spread, yet the renders play a whole number of
-       * cycles, as the position unscaled gives [measured]
-       * reset-offset-u3 -139 dB, tr-chords-r-us and happy-a -135; 0 for
-       * the copies beyond the first and the product for the first loses
-       * chords-r-us (+3.6 dB); 0 for every fresh voice loses
-       * tr-detuned-string-machine (+3.7). Why the unison copies' product
-       * is a whole number at the trigger is still [open] */
+      /* a single copy passes its Spread source (position x Spread); unison
+       * copies, at positions 0 and +-1, play a whole number of cycles as
+       * their unscaled position gives, which matches Live's renders
+       * (reset-offset-u3, chords-r-us, happy-a). Why the unison copies'
+       * source is whole at the start is still open */
       const float f = 6.0f * (v->copies >= 2 ? cp->position : cp->spread);
-      phase = f - truncf(f);
-      if (phase < 0.0f) phase += 1.0f;
+      phase = f - floorf(f);
     }
     le_meld_osc_reset(&en->osc, phase);
   }
@@ -1862,6 +1870,9 @@ static void copy_start(le_meld* d, le_meld_copy* cp, int32_t key) {
   }
   engine_pitch(d, &cp->e[0], 0, key, cp->glide_from, cp->has_glide);
   cp->a_trigger = cp->a_start = 1;
+  /* the controllers start the note at their latest values */
+  mm_ramp_snap(&cp->mod_wheel);
+  mm_ramp_snap(&cp->pressure);
   cp->bq_n = 0;
   cp->count = 0;
   b_push(cp, B_START, key, cp->glide_from, cp->has_glide, 0);
@@ -1949,6 +1960,7 @@ static void slot_start(le_meld* d, le_meld_voice* v, const le_meld_key* k) {
       (float)d->sample_rate;
   v->b_delay = (int32_t)((int64_t)delay & ~(int64_t)(LE_MELD_TICK - 1));
   if (v->born < 0) v->born = (int64_t)d->now;
+  v->start = d->start_clock != NULL ? ++*d->start_clock : ++d->serial;
   for (int32_t c = 0; c < v->copies; ++c) copy_start(d, &v->c[c], k->key);
 }
 
@@ -2304,13 +2316,33 @@ int32_t le_meld_sustain(le_meld* d, uint32_t origin, int on) {
   return 0;
 }
 
+/* A new mod wheel or pressure value reaches every slot's copies, as many
+ * as the slot's last note started: each smoother moves to it over its
+ * length, or jumps there while its note's first sample is still to come. */
+static void controller_to_copies(le_meld* d, int32_t kind, float value) {
+  for (int32_t i = 0; i < LE_MELD_VOICE_SLOTS; ++i) {
+    le_meld_voice* v = &d->voices[i];
+    for (int32_t c = 0; c < v->copies; ++c) {
+      le_meld_copy* cp = &v->c[c];
+      mm_ramp* r = kind == LE_SYNTH_MOD ? &cp->mod_wheel : &cp->pressure;
+      if (cp->a_trigger) {
+        mm_ramp_jump(r, value);
+      } else {
+        mm_ramp_set(r, value, kind == LE_SYNTH_MOD ? d->mod_wheel_len : d->pressure_len);
+      }
+    }
+  }
+}
+
 void le_meld_expression(le_meld* d, int32_t kind, float value) {
   if (d == NULL || value != value) return;
   const float lo = kind == LE_SYNTH_BEND ? -1.0f : 0.0f;
   value = clampf(value, lo, 1.0f);
-  if (kind == LE_SYNTH_BEND) d->bend = value;
-  else if (kind == LE_SYNTH_MOD) d->mod = value;
-  else if (kind == LE_SYNTH_PRESSURE) d->pressure = value;
+  if (kind == LE_SYNTH_BEND) {
+    d->bend = value;
+  } else if (kind == LE_SYNTH_MOD || kind == LE_SYNTH_PRESSURE) {
+    controller_to_copies(d, kind, value);
+  }
 }
 
 void le_meld_release_matching(le_meld* d, uint32_t mask, uint32_t value) {
@@ -2347,22 +2379,39 @@ void le_meld_cut(le_meld* d) {
   d->glide_n = 0;
   d->chord = d->chord_timer = 0;
   memset(d->number_on, 0, sizeof(d->number_on));
-  d->bend = d->mod = d->pressure = 0.0f;
+  d->bend = 0.0f;
+  controller_to_copies(d, LE_SYNTH_MOD, 0.0f);
+  controller_to_copies(d, LE_SYNTH_PRESSURE, 0.0f);
+}
+
+void le_meld_share_clock(le_meld* d, uint64_t* clock) {
+  if (d != NULL) d->start_clock = clock;
+}
+
+/* The first sounding (held or released) voice in start order, or -1. */
+static int32_t oldest_sounding(const le_meld* d) {
+  for (int32_t i = 0; i < d->active_n; ++i) {
+    const int32_t st = slot_state(&d->voices[d->active[i]]);
+    if (st == SLOT_HELD || st == SLOT_RELEASED) return d->active[i];
+  }
+  return -1;
+}
+
+uint64_t le_meld_oldest(const le_meld* d) {
+  if (d == NULL) return UINT64_MAX;
+  const int32_t s = oldest_sounding(d);
+  return s < 0 ? UINT64_MAX : d->voices[s].start;
 }
 
 int32_t le_meld_fade_oldest(le_meld* d) {
   if (d == NULL) return 0;
-  for (int32_t i = 0; i < d->active_n; ++i) {
-    le_meld_voice* v = &d->voices[d->active[i]];
-    const int32_t st = slot_state(v);
-    if (st == SLOT_HELD || st == SLOT_RELEASED) {
-      sustained_remove(d, d->active[i]);
-      slot_kill(d, v);
-      d->stolen++;
-      return v->copies;
-    }
-  }
-  return 0;
+  const int32_t s = oldest_sounding(d);
+  if (s < 0) return 0;
+  le_meld_voice* v = &d->voices[s];
+  sustained_remove(d, s);
+  slot_kill(d, v);
+  d->stolen++;
+  return v->copies;
 }
 
 int32_t le_meld_active(const le_meld* d) {
@@ -2411,12 +2460,15 @@ enum { S_PITCH_A = LE_MELD_MOD_SOURCES, S_PITCH_B, MV_SOURCES };
 
 /* One engine's targets from the sources (bipolar sb, unipolar su): per
  * target the sum of amount x source and the product of max(1 + amount x
- * unipolar - max(amount, 0), 0), in the route order. The routes as Live's
- * Meld lists them: Note into Pitch or Pitch Quant at a quarter of its
- * amount, into Detune as it is, into any other target as the engine's own
- * note; Bend and Note Bend into Pitch leave the list for the bend
- * (mv_bend). Within a target the sources keep the order they were set in,
- * the source order for a preset. */
+ * unipolar - max(amount, 0), 0), in the route order. The Note source is
+ * routed by target: into Pitch or Pitch Quant it takes a quarter of its
+ * amount (48 semitones a unit, so an amount of 1 tracks the key), into
+ * Detune it is the played note, and into any other target it is the
+ * engine's own note. Into Filter Freq its amount spans -0.1..0.1 rather
+ * than -1..1, so an amount of 1 moves the filter one octave per octave (the
+ * knob spans ten). Bend and Note Bend into Pitch leave the list for the
+ * bend (mv_bend). Within a target the sources keep the order they were set
+ * in, the source order for a preset. */
 static void eval_matrix(const le_meld* d, int32_t e, const float* sb, const float* su,
                         mv_mods* m) {
   for (int32_t t = 0; t < LE_MELD_MOD_TARGETS; ++t) {
@@ -2428,22 +2480,15 @@ static void eval_matrix(const le_meld* d, int32_t e, const float* sb, const floa
     int32_t s = r->source;
     float a = r->amount;
     if (r->target == T_PITCH && (s == S_BEND || s == S_NOTE_BEND)) continue;
-    float x = sb[s];
     if (s == S_NOTE) {
       if (r->target == T_PITCH || r->target == T_PITCH_QUANT) {
         a = a * 0.25f;
       } else if (r->target != T_DETUNE) {
         s = e == 0 ? S_PITCH_A : S_PITCH_B;
-        x = sb[s];
-        /* Filter Freq reads the note a tenth as far: one octave per octave
-         * at an amount of 1 [measured] n-ffreq-36, -84 (0.4 and -3.7 dB
-         * with the plain source); Note into Tone takes the plain source
-         * (n-tone-36). The tenth applies to this pair alone; where Live's
-         * Meld applies it is [open] */
-        if (r->target == T_FILTER_FREQ) x = x / 10.0f;
+        if (r->target == T_FILTER_FREQ) a = a * 0.100000001f;
       }
     }
-    m->sum[r->target] = m->sum[r->target] + a * x;
+    m->sum[r->target] = m->sum[r->target] + a * sb[s];
     m->prod[r->target] *= fmaxf(fmaf(a, su[s], 1.0f) - fmaxf(a, 0.0f), 0.0f);
   }
 }
@@ -2477,9 +2522,9 @@ static void note_sources(const le_meld* d, const le_meld_voice* v, const le_meld
   su[S_BEND] = 0.5f * d->bend + 0.5f;
   sb[S_NOTE_BEND] = 0.0f;
   su[S_NOTE_BEND] = 0.5f;
-  sb[S_PRESSURE] = su[S_PRESSURE] = d->pressure;
-  sb[S_SLIDE] = su[S_SLIDE] = 0.0f;
-  sb[S_MOD_WHEEL] = su[S_MOD_WHEEL] = d->mod;
+  sb[S_PRESSURE] = su[S_PRESSURE] = cp->pressure.cur;
+  sb[S_SLIDE] = su[S_SLIDE] = 0.0f; /* Segno sends no per-note slide */
+  sb[S_MOD_WHEEL] = su[S_MOD_WHEEL] = cp->mod_wheel.cur;
   sb[S_RANDOM] = cp->random;
   su[S_RANDOM] = 0.5f * cp->random + 0.5f;
   sb[S_SPREAD] = cp->spread;
@@ -2617,14 +2662,48 @@ static void mix_targets(le_meld* d, le_meld_copy* cp, le_meld_engine* en, int32_
   en->mix_set = 1;
 }
 
+/* Filter Freq's knob: a position p in log2 Hz, a = log2 20 and b = log2
+ * 20480 - a, read back as 2^(a + b p) through the polynomial power of
+ * two (20.0000954 to 20480.0977 Hz). */
+static void filter_span(float* a, float* b) {
+  static float sa = 0.0f, sb = 0.0f;
+  if (sb == 0.0f) {
+    sa = log2f(MV_FILTER_MIN);
+    sb = log2f(MV_FILTER_MAX) - sa;
+  }
+  *a = sa;
+  *b = sb;
+}
+
+static float filter_pos(float hz) {
+  float a, b;
+  filter_span(&a, &b);
+  return (log2f(hz) - a) / b;
+}
+
+/* The Filter Freq target's Hz at position `pos` (the knob plus the
+ * matrix's sum, held to 0..1). The engine keeps the last position and its
+ * Hz, starting from the default's: a filter at 20480 Hz that the matrix
+ * never moves plays 20480 Hz, one the matrix moves to the top plays
+ * 20480.0977. */
+static float filter_hz(le_meld_engine* en, float pos) {
+  if (pos != en->ff_pos) {
+    float a, b;
+    filter_span(&a, &b);
+    en->ff_pos = pos;
+    en->ff_hz = mm_exp2(fmaf(pos, b, a));
+  }
+  return en->ff_hz;
+}
+
 /* The matrix's results reach engine e's targets as Live's Meld delivers
  * them: at the start of the copy's next sample, or at once on the note's
  * first tick. The pitch object takes them for the next control tick; the
  * oscillator's macros, the filter, the envelopes, the LFOs and the mixer
  * at once. Detune fmaf(p + sum, 1, -0.5) into the ratio 2^(d / 12); Pitch
  * 48 x sum semitones and their ratio; Pitch Quant 48 x sum; the macros
- * clamp01(p + sum); Filter Freq 2^(a + b clamp01(p + sum)), a = log2 20,
- * b = log2 20480 - a, p = (log2 f - a) / b, and its macros likewise. */
+ * clamp01(p + sum); Filter Freq filter_hz(clamp01(p + sum)), p =
+ * filter_pos(f), and its macros likewise. */
 static void engine_targets(le_meld* d, le_meld_voice* v, le_meld_copy* cp, int32_t e) {
   le_meld_engine* en = &cp->e[e];
   const float* s = en->msum;
@@ -2644,13 +2723,7 @@ static void engine_targets(le_meld* d, le_meld_voice* v, le_meld_copy* cp, int32
     if (en->osc_set) le_meld_osc_set(&en->osc, en->osc_hz, en->osc_note, en->osc_ratio, m1, m2);
   }
   if (ei(d, e, LE_MELD_E_FILTER_ON)) {
-    static float a = 0.0f, b = 0.0f;
-    if (b == 0.0f) {
-      a = log2f(20.0f);
-      b = log2f(20480.0f) - a;
-    }
-    const float pos =
-        clamp01((log2f(ef(d, e, LE_MELD_E_FILTER_FREQ)) - a) / b + s[T_FILTER_FREQ]);
+    const float pos = clamp01(filter_pos(ef(d, e, LE_MELD_E_FILTER_FREQ)) + s[T_FILTER_FREQ]);
     const float f1 = clamp01(ef(d, e, LE_MELD_E_FILTER_MACRO1) + s[T_FILTER_M1]);
     const float f2 = clamp01(ef(d, e, LE_MELD_E_FILTER_MACRO2) + s[T_FILTER_M2]);
     if (en->filter.type != ei(d, e, LE_MELD_E_FILTER_TYPE)) {
@@ -2658,7 +2731,7 @@ static void engine_targets(le_meld* d, le_meld_voice* v, le_meld_copy* cp, int32
       en->flt_set = 0;
     }
     if (!en->flt_set || pos != en->flt_pos || f1 != en->flt_m1 || f2 != en->flt_m2) {
-      le_meld_filter_set(&en->filter, mm_exp2(fmaf(pos, b, a)), f1, f2);
+      le_meld_filter_set(&en->filter, filter_hz(en, pos), f1, f2);
       if (!en->flt_set) le_meld_filter_snap(&en->filter);
       en->flt_pos = pos;
       en->flt_m1 = f1;
@@ -2708,12 +2781,15 @@ static void note_start_pass(le_meld* d, le_meld_voice* v, le_meld_copy* cp) {
   }
 }
 
-/* The copy's control tick: each engine's tick (the Mod envelope, LFO 1,
- * LFO 2, then the oscillator's pitch from the pitch object), the sources
+/* The copy's control tick: the controller smoothers' steps, each engine's
+ * tick (the Mod envelope, LFO 1, LFO 2, then the oscillator's pitch from
+ * the pitch object), the sources
  * read after it, the matrix, the bend. The matrix's results reach the
  * targets at the next sample, or now on the note's first tick (`first`). */
 static void tick_copy(le_meld* d, le_meld_voice* v, le_meld_copy* cp, int first) {
   float sb[MV_SOURCES], su[MV_SOURCES];
+  mm_ramp_tick(&cp->mod_wheel);
+  mm_ramp_tick(&cp->pressure);
   note_sources(d, v, cp, sb, su);
   float in[2];
   for (int32_t e = 0; e < 2; ++e) {
@@ -2878,6 +2954,20 @@ static void slot_sample(le_meld* d, le_meld_voice* v, const mv_stage* st, float*
   *out_r = r;
 }
 
+/* The Volume's gain: the knob position, ((v - 0) / 10^0.3)^(1 / 2.5), read
+ * back as 10^0.3 x p^2.5 when the position changes. The device keeps the
+ * last position and its gain, starting from the default's: a Volume of 1.0
+ * plays as 0.99999988, and a Volume whose position equals -6 dB's plays
+ * the default's gain exactly. */
+static float device_volume(le_meld* d) {
+  const float p = knob_pos(vf(d, LE_MELD_VOLUME), 0.0f, MV_VOLUME_MAX, MV_VOLUME_POWER);
+  if (p != d->vol_pos) {
+    d->vol_pos = p;
+    d->vol_gain = knob_value(p, 0.0f, MV_VOLUME_MAX, MV_VOLUME_POWER);
+  }
+  return d->vol_gain;
+}
+
 /* The device's sample: the glide tracker's chord timer, the active
  * voices' sum in start order, the voices that became free leave, waiting
  * notes start; out 0.5 x Volume x the sum. */
@@ -2886,10 +2976,7 @@ void le_meld_render(le_meld* d, float* left, float* right, int32_t frames) {
   mv_stage st;
   st.drive = vf(d, LE_MELD_DRIVE);
   st.limiter = vi(d, LE_MELD_LIMITER);
-  /* Volume's range: 0..1.99526238 at a power of 8, so a Volume of 1.0
-   * plays as 0.999999762 */
-  const float volume =
-      knob_value(knob_pos(vf(d, LE_MELD_VOLUME), 0.0f, 1.99526238f, 8.0f), 0.0f, 1.99526238f, 8.0f);
+  const float volume = device_volume(d);
   for (int32_t i = 0; i < frames; ++i) {
     if (d->chord_timer >= 2) {
       d->chord_timer--;
