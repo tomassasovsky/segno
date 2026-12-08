@@ -1434,8 +1434,9 @@ static void test_engine_devices_configure_reinitialises_used(void) {
     CHECK(cfg_all_fresh(e, INS_SR, save));
     /* an unused instance of every device renders silence (in place; the
      * init after it leaves it fresh). Collision's voice sum carries its
-     * engine's 1e-22 offset against denormals, x4, as Live's does; the
-     * engine does not call an idle device at all. */
+     * engine's 1e-22 offset against denormals, x4, as Live's does, and the
+     * engine renders a slot's own device every block, idle or not, so that
+     * offset can reach the slot's output. */
     for (int j = 0; j < LE_INST_DEVICE_COUNT; ++j) {
       le_inst_devices[j].render(le_instruments_device(e, le_inst_devices[j].id, 5), l, r, N);
       const float quiet = le_inst_devices[j].id == LE_INST_DEVICE_COLLISION ? 1e-21f : 0.0f;
