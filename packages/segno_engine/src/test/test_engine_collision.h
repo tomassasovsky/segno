@@ -370,6 +370,51 @@ static void test_collision_fade_heard(void) {
   CHECK(opr_peak(l + 112, M - 112) < 1e-6);
 }
 
+/* The fade is heard whole when the faded block is handed out over two
+ * render calls: with periods shorter than two blocks, the call that ends
+ * the faded block and runs the next one still plays the end of the fade
+ * rather than going silent part way down it. Budget and Cut alike, with
+ * the fade starting at every point of a block. */
+static void test_collision_fade_split(void) {
+  printf("test_collision_fade_split\n");
+  enum { N = 9600, PRE = 2048 };
+  static float l[N], r[N];
+  static const int32_t periods[] = {32, 40, 64, 80};
+  for (int32_t pi = 0; pi < 4; ++pi) {
+    for (int32_t off = 0; off < 48; off += 4) {
+      for (int32_t cut = 0; cut < 2; ++cut) {
+        const int32_t p = periods[pi];
+        collision_reference(&g_collision);
+        collision_set(&g_collision, LE_COLLISION_RES(0, LE_COLLISION_R_TYPE), 2.0f); /* string */
+        collision_set(&g_collision, LE_COLLISION_RES(0, LE_COLLISION_R_DECAY), 1.0f);
+        CHECK(le_collision_note_on(&g_collision, 1, 48, 100, 0) == 0);
+        le_collision_render(&g_collision, l, r, PRE + off);
+        int32_t at = PRE + off;
+        for (int32_t k = 0; k < 4; ++k) {
+          le_collision_render(&g_collision, l + at, r + at, p);
+          at += p;
+        }
+        const int32_t from = at;
+        if (cut) {
+          le_collision_cut(&g_collision);
+        } else {
+          CHECK(le_collision_fade_oldest(&g_collision, 0) == 1);
+        }
+        while (at + p <= N) {
+          le_collision_render(&g_collision, l + at, r + at, p);
+          at += p;
+        }
+        float before = 0.0f, after = 0.0f;
+        for (int32_t i = from - 1024; i < from; ++i) before = fmaxf(before, fabsf(l[i] - l[i - 1]));
+        for (int32_t i = from; i < at; ++i) after = fmaxf(after, fabsf(l[i] - l[i - 1]));
+        CHECK(before > 1e-3f);
+        CHECK(after < 2.0f * before); /* the ramp adds a step of at most 1/48 of the level */
+        CHECK(opr_peak(l + from + 256, at - from - 256) < 1e-6f);
+      }
+    }
+  }
+}
+
 /* A voice the engine has faded out keeps its settings: with the noise
  * source on, the next note on that voice sounds and stays finite (its
  * filters and pickups are not zeroed, which made it divide 0 by 0). */
@@ -867,6 +912,7 @@ static void run_collision_tests(void) {
   test_collision_events();
   test_collision_idle_block();
   test_collision_fade_heard();
+  test_collision_fade_split();
   test_collision_after_fade();
   test_collision_fading_slot();
   test_collision_mono_cut();

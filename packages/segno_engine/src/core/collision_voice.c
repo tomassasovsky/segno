@@ -1873,6 +1873,7 @@ static void run_block(le_collision* d) {
     before += snap[i];
   }
   const float ph0[2] = {d->voices[0].lfo[0].ph, d->voices[0].lfo[1].ph};
+  d->fifo_faded = 0;
   run_events(d);
   for (int32_t i = 0; i < LE_COLLISION_VOICE_SLOTS; ++i) {
     le_collision_voice* v = &d->voices[i];
@@ -2392,7 +2393,7 @@ static void end_fades(le_collision* d) {
     if (v->fade_left <= 0) continue;
     v->fade_left -= d->block;
     if (v->fade_left <= 0) {
-      d->fade_ended = 1;
+      d->fifo_faded = 1;
       voice_silence(v);
     }
   }
@@ -2428,7 +2429,7 @@ void le_collision_render(le_collision* d, float* left, float* right, int32_t fra
     limiter_silence(m, left, right, frames);
     return;
   }
-  d->fade_ended = 0;
+  int faded = 0;
   int32_t i = 0;
   while (i < frames) {
     if (d->fifo_left == 0) run_block(d);
@@ -2438,10 +2439,12 @@ void le_collision_render(le_collision* d, float* left, float* right, int32_t fra
     memcpy(right + i, d->fifo_r + at, sizeof(float) * (size_t)n);
     d->fifo_left -= n;
     i += n;
+    faded |= d->fifo_faded;
   }
-  /* Segno: a call in which the engine's fade ended its last voice is
-   * heard, fade and all */
-  if (!voices_awake(d) && !d->fade_ended) {
+  /* Segno: a call that hands out any of a block in which the engine's fade
+   * ended a voice is heard, fade and all, though that block was handed out
+   * over two calls and the voices stopped in the second */
+  if (!voices_awake(d) && !faded) {
     m->idle = 0;
     limiter_silence(m, left, right, frames);
     return;
