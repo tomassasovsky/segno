@@ -235,6 +235,31 @@ static void test_electric_voices_shrink(void) {
   CHECK(electric_rings_out(&g_electric, 5));
 }
 
+/* A note that arrives while the engine fades voices out (its voice limit,
+ * Cut) sounds and stays held. */
+static void test_electric_note_during_fade(void) {
+  printf("test_electric_note_during_fade\n");
+  static float l[960], r[960];
+  for (int c = 0; c < 2; ++c) {
+    electric_reference(&g_electric);
+    electric_set(&g_electric, LE_ELECTRIC_VOICES, 0.0f); /* two voices */
+    CHECK(le_electric_note_on(&g_electric, 1, 60, 100, 0) == 0);
+    CHECK(le_electric_note_on(&g_electric, 2, 64, 100, 0) == 0);
+    le_electric_render(&g_electric, l, r, 960);
+    if (c) le_electric_cut(&g_electric);
+    else CHECK(le_electric_fade_oldest(&g_electric) == 1);
+    CHECK(le_electric_note_on(&g_electric, 3, 67, 100, 0) == 0);
+    le_electric_render(&g_electric, l, r, 960);
+    CHECK(le_electric_held(&g_electric, 3) == 1);
+    int32_t on = -1;
+    for (int32_t i = 0; i < 2; ++i) {
+      if (g_electric.slot[i].held && g_electric.slot[i].note == 67) on = i;
+    }
+    CHECK(on >= 0 && g_electric.voices[on].gate > 0.5f && g_electric.voices[on].rec.active);
+    CHECK(opr_peak(l + 480, 480) > 0.01f);
+  }
+}
+
 /* A voice that ends in the block its note starts (a note given a voice
  * the engine was fading out) keeps no trigger, damper burst or strike fade
  * from that block for the next note it plays. */
@@ -438,6 +463,7 @@ static void run_electric_tests(void) {
   test_electric_before_the_strike();
   test_electric_voices();
   test_electric_voices_shrink();
+  test_electric_note_during_fade();
   test_electric_reset_clears_delays();
   test_electric_block_size();
   test_electric_live_samples();

@@ -466,14 +466,21 @@ static void slot_release(le_electric* d, int32_t i) {
 }
 
 /* A note on: round robin, the next slot neither holding nor keeping a
- * note, else the next not holding one, else the next in turn. */
+ * note, else the next not holding one, else the next in turn. Segno: a
+ * slot whose voice the engine is fading out (cut_left) is not free; when no
+ * slot is, the note takes such a voice before a sounding one, and the
+ * strike's own fade replaces the engine's. */
 static void alloc_on(le_electric* d, uint32_t origin, int32_t note, int32_t vel, int32_t flags) {
   const int32_t n = voice_count(d);
   if (d->rr >= n) d->rr = 0;
   int32_t pick = -1;
   for (int32_t k = 0; k < n && pick < 0; ++k) {
     const int32_t i = (d->rr + k) % n;
-    if (!d->slot[i].held && !d->slot[i].sustained) pick = i;
+    if (!d->slot[i].held && !d->slot[i].sustained && d->voices[i].cut_left == 0) pick = i;
+  }
+  for (int32_t k = 0; k < n && pick < 0; ++k) {
+    const int32_t i = (d->rr + k) % n;
+    if (d->voices[i].cut_left > 0) pick = i;
   }
   for (int32_t k = 0; k < n && pick < 0; ++k) {
     const int32_t i = (d->rr + k) % n;
@@ -486,6 +493,7 @@ static void alloc_on(le_electric* d, uint32_t origin, int32_t note, int32_t vel,
     slot_release(d, pick);
     d->stolen++;
   }
+  d->voices[pick].cut_left = 0;
   voice_event(&d->voices[pick], 1, note, vel, flags);
   s->held = 1;
   s->sustained = 0;
