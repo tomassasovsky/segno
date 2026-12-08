@@ -11526,8 +11526,8 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
 
   /* Instruments (#1197): parameter changes and the note rings in posting
    * order before the MIDI drain, so a MIDI note meets a patch posted ahead
-   * of it (review L2); then this block of every instrument's bus, ahead of
-   * the frame loop. */
+   * of it (review L2); then the voice limit over all of the block's notes
+   * and this block of every instrument's bus, ahead of the frame loop. */
   le_instruments_apply(e);
   le_midi_ports_drain(e);
   le_instruments_render(e, frames);

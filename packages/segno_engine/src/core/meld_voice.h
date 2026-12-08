@@ -365,9 +365,10 @@ void le_meld_share_clock(le_meld* d, uint64_t* clock);
 
 /* The start number of the oldest sounding note, or UINT64_MAX when none
  * sounds; le_meld_fade_oldest fades that note and returns the copies it
- * faded, 0 when none sounds. */
-uint64_t le_meld_oldest(const le_meld* d);
-int32_t le_meld_fade_oldest(le_meld* d);
+ * faded, 0 when none sounds. With `released`, only a note let go
+ * (released, or held on by sustain) counts. */
+uint64_t le_meld_oldest(const le_meld* d, int released);
+int32_t le_meld_fade_oldest(le_meld* d, int released);
 
 /* The tempo the Tempo rates follow (beats per minute). */
 void le_meld_set_tempo(le_meld* d, float bpm);
