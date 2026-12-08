@@ -22,6 +22,10 @@
 #define MV_VOLUME_DEFAULT 0.501187205f
 #define MV_VOLUME_POWER 2.5f
 
+/* Filter Freq: 20 to 20480 Hz on a log2 knob; a new device holds 20480 */
+#define MV_FILTER_MIN 20.0f
+#define MV_FILTER_MAX 20480.0f
+
 
 enum { LOOP_NONE = 0, LOOP_TRIGGER, LOOP_LOOP, LOOP_AD };
 
@@ -193,6 +197,7 @@ static void lfo1_init(le_meld_lfo1* l, float ctl);
 static void lfo2_init(le_meld_lfo2* l, float ctl);
 static void lfo_load(le_meld* d);
 static float env_knob(float seconds, int attack);
+static float filter_pos(float hz);
 static float knob_pos(float v, float min, float range, float e);
 static float knob_value(float p, float min, float range, float e);
 static const float kEnvTimeDefault[3];
@@ -235,6 +240,8 @@ int32_t le_meld_init(le_meld* d, int32_t sample_rate) {
         lfo1_init(&cp->e[e].lfo1, rate * 0.0625f);
         lfo2_init(&cp->e[e].lfo2, rate * 0.0625f);
         cp->e[e].det_ratio = cp->e[e].pm_ratio = 1.0f;
+        cp->e[e].ff_pos = filter_pos(MV_FILTER_MAX);
+        cp->e[e].ff_hz = MV_FILTER_MAX;
         for (int32_t t = 0; t < 3; ++t) {
           cp->e[e].amp_tpos[t] = cp->e[e].mod_tpos[t] = env_knob(kEnvTimeDefault[t], t == 0);
           cp->e[e].amp_tval[t] = cp->e[e].mod_tval[t] = kEnvTimeDefault[t];
@@ -2627,14 +2634,48 @@ static void mix_targets(le_meld* d, le_meld_copy* cp, le_meld_engine* en, int32_
   en->mix_set = 1;
 }
 
+/* Filter Freq's knob: a position p in log2 Hz, a = log2 20 and b = log2
+ * 20480 - a, read back as 2^(a + b p) through the polynomial power of
+ * two (20.0000954 to 20480.0977 Hz). */
+static void filter_span(float* a, float* b) {
+  static float sa = 0.0f, sb = 0.0f;
+  if (sb == 0.0f) {
+    sa = log2f(MV_FILTER_MIN);
+    sb = log2f(MV_FILTER_MAX) - sa;
+  }
+  *a = sa;
+  *b = sb;
+}
+
+static float filter_pos(float hz) {
+  float a, b;
+  filter_span(&a, &b);
+  return (log2f(hz) - a) / b;
+}
+
+/* The Filter Freq target's Hz at position `pos` (the knob plus the
+ * matrix's sum, held to 0..1). The engine keeps the last position and its
+ * Hz, starting from the default's: a filter at 20480 Hz that the matrix
+ * never moves plays 20480 Hz, one the matrix moves to the top plays
+ * 20480.0977. */
+static float filter_hz(le_meld_engine* en, float pos) {
+  if (pos != en->ff_pos) {
+    float a, b;
+    filter_span(&a, &b);
+    en->ff_pos = pos;
+    en->ff_hz = mm_exp2(fmaf(pos, b, a));
+  }
+  return en->ff_hz;
+}
+
 /* The matrix's results reach engine e's targets as Live's Meld delivers
  * them: at the start of the copy's next sample, or at once on the note's
  * first tick. The pitch object takes them for the next control tick; the
  * oscillator's macros, the filter, the envelopes, the LFOs and the mixer
  * at once. Detune fmaf(p + sum, 1, -0.5) into the ratio 2^(d / 12); Pitch
  * 48 x sum semitones and their ratio; Pitch Quant 48 x sum; the macros
- * clamp01(p + sum); Filter Freq 2^(a + b clamp01(p + sum)), a = log2 20,
- * b = log2 20480 - a, p = (log2 f - a) / b, and its macros likewise. */
+ * clamp01(p + sum); Filter Freq filter_hz(clamp01(p + sum)), p =
+ * filter_pos(f), and its macros likewise. */
 static void engine_targets(le_meld* d, le_meld_voice* v, le_meld_copy* cp, int32_t e) {
   le_meld_engine* en = &cp->e[e];
   const float* s = en->msum;
@@ -2654,13 +2695,7 @@ static void engine_targets(le_meld* d, le_meld_voice* v, le_meld_copy* cp, int32
     if (en->osc_set) le_meld_osc_set(&en->osc, en->osc_hz, en->osc_note, en->osc_ratio, m1, m2);
   }
   if (ei(d, e, LE_MELD_E_FILTER_ON)) {
-    static float a = 0.0f, b = 0.0f;
-    if (b == 0.0f) {
-      a = log2f(20.0f);
-      b = log2f(20480.0f) - a;
-    }
-    const float pos =
-        clamp01((log2f(ef(d, e, LE_MELD_E_FILTER_FREQ)) - a) / b + s[T_FILTER_FREQ]);
+    const float pos = clamp01(filter_pos(ef(d, e, LE_MELD_E_FILTER_FREQ)) + s[T_FILTER_FREQ]);
     const float f1 = clamp01(ef(d, e, LE_MELD_E_FILTER_MACRO1) + s[T_FILTER_M1]);
     const float f2 = clamp01(ef(d, e, LE_MELD_E_FILTER_MACRO2) + s[T_FILTER_M2]);
     if (en->filter.type != ei(d, e, LE_MELD_E_FILTER_TYPE)) {
@@ -2668,7 +2703,7 @@ static void engine_targets(le_meld* d, le_meld_voice* v, le_meld_copy* cp, int32
       en->flt_set = 0;
     }
     if (!en->flt_set || pos != en->flt_pos || f1 != en->flt_m1 || f2 != en->flt_m2) {
-      le_meld_filter_set(&en->filter, mm_exp2(fmaf(pos, b, a)), f1, f2);
+      le_meld_filter_set(&en->filter, filter_hz(en, pos), f1, f2);
       if (!en->flt_set) le_meld_filter_snap(&en->filter);
       en->flt_pos = pos;
       en->flt_m1 = f1;

@@ -181,6 +181,11 @@ typedef struct le_meld_engine {
   int32_t osc_set;
   float flt_pos, flt_m1, flt_m2;
   int32_t flt_set;
+  /* the Filter Freq target's last knob position (the matrix's sum
+   * included) and the Hz it made, from the default's (20480 Hz): the voice
+   * recomputes the Hz only when that position changes (meld_voice.c
+   * filter_hz) */
+  float ff_pos, ff_hz;
   /* the envelope times (seconds) the matrix last set */
   float amp_dx[3], mod_dx[3];
   /* each time's knob position as the voice last took it (the matrix's

@@ -2028,7 +2028,6 @@ void le_meld_filter_set_type(le_meld_filter* f, int32_t type) {
 
 void le_meld_filter_set(le_meld_filter* f, float hz, float m1, float m2) {
   const float rate = f->rate;
-  hz = mf_clamp(hz, 20.0f, 20480.0f);
   m1 = mf_clamp(m1, 0.0f, 1.0f);
   m2 = mf_clamp(m2, 0.0f, 1.0f);
   /* types 9 to 16 compare against the last values before storing them */
