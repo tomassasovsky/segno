@@ -164,6 +164,9 @@ static const char* const k_moved[] = {
      * captures. */
     "roomverb",
     "spring",
+    /* SEG-131: the Dub Rack's reverbs are the Room reverb's kernel. */
+    "dubverb",
+    "ambverb",
     NULL,
 };
 
