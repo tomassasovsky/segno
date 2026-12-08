@@ -629,6 +629,39 @@ static void test_collision_mono_held_budget(void) {
   CHECK(le_collision_fade_oldest(&g_collision, 1) == 1 && le_collision_fading(&g_collision) == 1);
 }
 
+/* The voice budget's released pass and the pedal: a key let go while the
+ * pedal is down leaves a voice only sustain holds, which counts as
+ * released, in poly and in mono. In mono the voice stays held while any
+ * key is down. */
+static void test_collision_sustain_budget(void) {
+  printf("test_collision_sustain_budget\n");
+  enum { N = 480 };
+  static float l[N], r[N];
+  for (int32_t mono = 0; mono < 2; ++mono) {
+    collision_reference(&g_collision);
+    if (mono) collision_set(&g_collision, LE_COLLISION_POLYPHONY, 0.0f);
+    CHECK(le_collision_sustain(&g_collision, 9, 1) == 0);
+    CHECK(le_collision_note_on(&g_collision, 1, 60, 100, 1) == 0);
+    CHECK(le_collision_note_on(&g_collision, 2, 64, 100, 1) == 0);
+    le_collision_render(&g_collision, l, r, N);
+    CHECK(le_collision_oldest(&g_collision, 1) == UINT64_MAX);
+    le_collision_note_off(&g_collision, mono ? 2 : 1);
+    le_collision_render(&g_collision, l, r, N);
+    if (mono) {
+      /* 60 is still down */
+      CHECK(le_collision_oldest(&g_collision, 1) == UINT64_MAX);
+      le_collision_note_off(&g_collision, 1);
+      le_collision_render(&g_collision, l, r, N);
+    }
+    CHECK(g_collision.voices[0].active && g_collision.voices[0].gate_cv == 1.0f); /* the pedal holds it */
+    CHECK(le_collision_oldest(&g_collision, 1) != UINT64_MAX);
+    CHECK(le_collision_oldest(&g_collision, 1) == le_collision_oldest(&g_collision, 0));
+    CHECK(le_collision_fade_oldest(&g_collision, 1) == 1 && le_collision_fading(&g_collision) == 1);
+    /* in poly, 64 is still down, so its voice is not released */
+    CHECK(mono || le_collision_fade_oldest(&g_collision, 1) == 0);
+  }
+}
+
 /* A voice the voice budget faded out while its key was held retriggers its
  * LFOs on its next note, as a voice that went quiet with its gate low
  * does: voice 1's LFO starts at the Phase setting, as voice 0's does. */
@@ -1026,6 +1059,7 @@ static void run_collision_tests(void) {
   test_collision_fading_slot();
   test_collision_mono_cut();
   test_collision_mono_held_budget();
+  test_collision_sustain_budget();
   test_collision_lfo_after_fade();
   test_collision_voice_count_change();
   test_collision_block_size();
