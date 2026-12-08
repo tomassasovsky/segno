@@ -39,7 +39,8 @@ void le_instruments_block(le_engine* e, uint32_t frames);
 
 /* The two halves of le_instruments_block, which the callback runs around the
  * MIDI drain (review L2): apply the parameter changes and the note rings
- * first, so a MIDI note meets a patch posted before it, then render. */
+ * first, so a MIDI note meets a patch posted before it, then render, which
+ * first holds the voice limit over all of the block's notes. */
 void le_instruments_apply(le_engine* e);
 void le_instruments_render(le_engine* e, uint32_t frames);
 

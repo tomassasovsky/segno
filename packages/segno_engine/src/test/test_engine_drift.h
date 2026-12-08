@@ -1122,6 +1122,101 @@ static void test_engine_drift_budget_unison_counts_what_it_faded(void) {
   le_engine_destroy(e);
 }
 
+/* The budget takes a released tail before a held voice, as the synth's own
+ * stealing does: with a pad holding seven notes and a released Drift note
+ * still ringing out a long release, a new Drift note fades that tail, not
+ * one of the older held pad notes (the second review of #1989). */
+static void test_engine_drift_budget_fades_released_tail_first(void) {
+  printf("test_engine_drift_budget_fades_released_tail_first\n");
+  le_engine* e = ins_engine(INS_SR);
+  le_synth* s = (le_synth*)e->synth;
+  CHECK(le_engine_set_voice_limit(e, 8) == LE_OK);
+  CHECK(le_engine_set_instrument(e, 0, syn_patch("pad"), NULL) == LE_OK);
+  float values[LE_DRIFT_PARAMS];
+  for (int p = 0; p < LE_DRIFT_PARAMS; ++p) values[p] = le_drift_default(p);
+  values[LE_DRIFT_ENV1_RELEASE] = 10.0f;
+  CHECK(le_engine_set_instrument_device(e, 1, LE_INST_DEVICE_DRIFT, values) == LE_OK);
+  for (int32_t k = 0; k < 7; ++k) {
+    CHECK(le_engine_instrument_note_on(e, 0, 100 + (uint32_t)k, 48 + k, 100) == LE_OK);
+  }
+  drift_run(e, 64, 64, 0, NULL, NULL);
+  CHECK(le_engine_instrument_note_on(e, 1, 200, 60, 100) == LE_OK);
+  drift_run(e, 64, 64, 1, NULL, NULL);
+  CHECK(le_engine_instrument_note_off(e, 200) == LE_OK);
+  drift_run(e, 960, 64, 1, NULL, NULL);
+  CHECK(le_drift_active(&e->drift[1]) == 1);
+  CHECK(!le_drift_held(&e->drift[1], ins_origin(200)));
+  CHECK(le_engine_instrument_note_on(e, 1, 201, 64, 100) == LE_OK);
+  drift_run(e, 960, 64, 1, NULL, NULL);
+  CHECK(le_synth_active(s, 0) == 7);
+  for (uint32_t k = 0; k < 7; ++k) CHECK(le_synth_has_origin(s, ins_origin(100 + k)));
+  CHECK(le_drift_active(&e->drift[1]) == 1);
+  CHECK(le_drift_held(&e->drift[1], ins_origin(201)));
+  le_engine_destroy(e);
+}
+
+/* A MIDI note counts against the limit in the block it arrives: the
+ * budget runs after the MIDI drain, so the total never stands over the
+ * limit for a block (the second review of #1989). */
+static void test_engine_drift_budget_counts_midi_notes(void) {
+  printf("test_engine_drift_budget_counts_midi_notes\n");
+  le_engine* e = ins_engine(INS_SR);
+  le_synth* s = (le_synth*)e->synth;
+  ins_capture cap;
+  ins_attach(e, &cap, 0);
+  CHECK(le_engine_set_voice_limit(e, 4) == LE_OK);
+  CHECK(le_engine_set_instrument(e, 0, syn_patch("pad"), NULL) == LE_OK);
+  CHECK(le_engine_set_instrument_device(e, 1, LE_INST_DEVICE_DRIFT, NULL) == LE_OK);
+  le_inst_routes routes;
+  memset(&routes, 0, sizeof(routes));
+  ins_route(&routes, 1, 0, 0);
+  CHECK(le_engine_set_instrument_routes(e, &routes) == LE_OK);
+  for (int32_t k = 0; k < 4; ++k) {
+    CHECK(le_engine_instrument_note_on(e, 0, 100 + (uint32_t)k, 48 + k, 100) == LE_OK);
+  }
+  drift_run(e, 64, 64, 1, NULL, NULL);
+  CHECK(le_synth_active(s, 0) == 4);
+  ins_send(&cap, 0x90, 60, 100);
+  drift_run(e, 64, 64, 1, NULL, NULL);
+  CHECK(le_drift_active(&e->drift[1]) == 1);
+  CHECK(le_synth_active(s, 0) == 3);
+  le_engine_destroy(e);
+}
+
+/* A preset load cuts the slot's held chord, which fades in the values it
+ * played, as the module renders a cut; the new values reach the device
+ * once the fade is over (the second review of #1989). */
+static void test_engine_drift_preset_load_fades_in_its_own_values(void) {
+  printf("test_engine_drift_preset_load_fades_in_its_own_values\n");
+  enum { HELD = 4800, FADE = 960, N = HELD + FADE };
+  static float ref_l[N], ref_r[N], l[N], r[N];
+  float a[LE_DRIFT_PARAMS], b[LE_DRIFT_PARAMS];
+  for (int p = 0; p < LE_DRIFT_PARAMS; ++p) a[p] = b[p] = le_drift_default(p);
+  b[LE_DRIFT_VOLUME] = 1.0f;
+  static const int32_t chord[3] = {48, 55, 60};
+  drift_init(&g_drift, INS_SR);
+  le_drift_set_values(&g_drift, a);
+  le_drift_set_voice_limit(&g_drift, 32);
+  for (int n = 0; n < 3; ++n) {
+    CHECK(le_drift_note_on(&g_drift, ins_origin(1), chord[n], 100, n > 0) == 0);
+  }
+  for (int32_t i = 0; i < HELD; i += 64) le_drift_render(&g_drift, ref_l + i, ref_r + i, 64);
+  le_drift_cut(&g_drift);
+  for (int32_t i = HELD; i < N; i += 64) le_drift_render(&g_drift, ref_l + i, ref_r + i, 64);
+  le_engine* e = ins_engine(INS_SR);
+  drift_run(e, 640, 64, 1, NULL, NULL);
+  CHECK(le_engine_set_instrument_device(e, 1, LE_INST_DEVICE_DRIFT, a) == LE_OK);
+  CHECK(le_engine_instrument_chord_on(e, 1, 1, chord, 3, 100) == LE_OK);
+  drift_run(e, HELD, 64, 1, l, r);
+  CHECK(le_engine_set_instrument_device(e, 1, LE_INST_DEVICE_DRIFT, b) == LE_OK);
+  drift_run(e, FADE, 64, 1, l + HELD, r + HELD);
+  CHECK(memcmp(ref_l, l, sizeof(l)) == 0);
+  CHECK(memcmp(ref_r, r, sizeof(r)) == 0);
+  CHECK(le_drift_active(&e->drift[1]) == 0 && le_drift_fading(&e->drift[1]) == 0);
+  CHECK(e->drift[1].values[LE_DRIFT_VOLUME] == 1.0f);
+  le_engine_destroy(e);
+}
+
 static void test_engine_drift_refusals(void) {
   printf("test_engine_drift_refusals\n");
   le_engine* e = le_engine_create();
@@ -1418,7 +1513,7 @@ static void test_drift_restruck_note_order(void) {
   CHECK(le_drift_note_on(&g_drift, 1, 60, 100, 0) == 0); /* reuses voice 0 */
   CHECK(g_drift.slots[2].note == -1);
   le_drift_render(&g_drift, l, r, 64);
-  CHECK(le_drift_fade_oldest(&g_drift) == 1);
+  CHECK(le_drift_fade_oldest(&g_drift, 0) == 1);
   CHECK(g_drift.slots[1].fading && !g_drift.slots[0].fading);
   CHECK(le_drift_held(&g_drift, 1));
 }
@@ -1456,19 +1551,19 @@ static void test_drift_mono_limit_fades_highest_lanes(void) {
   le_drift_render(&g_drift, l, r, 480);
   CHECK(le_drift_fading(&g_drift) == 0 && le_drift_active(&g_drift) == 3);
   CHECK(drift_peak(l + 240, 240) > 0.0f);
-  CHECK(le_drift_fade_oldest(&g_drift) == 1); /* lane 2 */
+  CHECK(le_drift_fade_oldest(&g_drift, 0) == 1); /* lane 2 */
   CHECK(drift_lane(&g_drift, 2)->gate == 0.0f && drift_lane(&g_drift, 1)->gate == 1.0f);
   le_drift_set_voice_limit(&g_drift, 1);
   CHECK(le_drift_active(&g_drift) == 1 && le_drift_held(&g_drift, 1));
   CHECK(drift_lane(&g_drift, 0)->gate == 1.0f);
-  CHECK(le_drift_fade_oldest(&g_drift) == 1); /* lane 0: the note ends */
+  CHECK(le_drift_fade_oldest(&g_drift, 0) == 1); /* lane 0: the note ends */
   CHECK(le_drift_active(&g_drift) == 0 && !le_drift_held(&g_drift, 1));
-  CHECK(g_drift.mono_n == 0 && le_drift_fade_oldest(&g_drift) == 0);
+  CHECK(g_drift.mono_n == 0 && le_drift_fade_oldest(&g_drift, 0) == 0);
   drift_init(&g_drift, DRIFT_SR);
   drift_set(&g_drift, LE_DRIFT_VOICE_MODE, 3.0f); /* Unison: 4 lanes a slot */
   CHECK(le_drift_note_on(&g_drift, 1, 60, 100, 0) == 0);
   le_drift_render(&g_drift, l, r, 64);
-  CHECK(le_drift_fade_oldest(&g_drift) == 4);
+  CHECK(le_drift_fade_oldest(&g_drift, 0) == 4);
 }
 
 /* Poly, Stereo and Unison: a second source striking a note already
@@ -1575,6 +1670,79 @@ static void test_drift_tables_built_once(void) {
   CHECK(memcmp(out[1], out[2], sizeof out[1]) == 0);
 }
 
+/* ---- an idle slot keeps the device's time running ---- */
+
+/* A device driven directly, as the gap tests compare a slot with it. */
+typedef struct gap_device {
+  void* d;
+  int32_t (*note_on)(void* d, uint32_t origin, int32_t note, int32_t velocity, int chord);
+  void (*note_off)(void* d, uint32_t origin);
+  void (*render)(void* d, float* left, float* right, int32_t frames);
+} gap_device;
+
+enum { GAP_N = 96000, GAP_OFF = 4800, GAP_AGAIN = 81600 };
+
+/* A note at frame 0, released at GAP_OFF, a second note at GAP_AGAIN after
+ * the device has fallen silent, GAP_N frames in all in 64-frame blocks: slot
+ * 1 playing device `id` with `values` against `ref`, a fresh instance of the
+ * device rendered every block through the same notes. `inst` gives the
+ * slot's instance; it must have gone silent (no voice active or fading)
+ * before the second note. */
+static void gap_check(int32_t id, const float* values, gap_device ref,
+                      void* (*inst)(le_engine* e), int32_t (*silent)(const void* d)) {
+  static float ref_l[GAP_N], ref_r[GAP_N], l[GAP_N], r[GAP_N];
+  le_engine* e = ins_engine(INS_SR);
+  drift_run(e, 640, 64, 1, NULL, NULL);
+  CHECK(le_engine_set_instrument_device(e, 1, id, values) == LE_OK);
+  int went_silent = 0;
+  for (int32_t at = 0; at < GAP_N; at += 64) {
+    if (at == 0 || at == GAP_AGAIN) {
+      CHECK(ref.note_on(ref.d, ins_origin(1), 57, 100, 0) == 0);
+      CHECK(le_engine_instrument_note_on(e, 1, 1, 57, 100) == LE_OK);
+    } else if (at == GAP_OFF) {
+      ref.note_off(ref.d, ins_origin(1));
+      CHECK(le_engine_instrument_note_off(e, 1) == LE_OK);
+    }
+    ref.render(ref.d, ref_l + at, ref_r + at, 64);
+    drift_run(e, 64, 64, 1, l + at, r + at);
+    if (at > GAP_OFF && at < GAP_AGAIN && silent(inst(e))) went_silent = 1;
+  }
+  CHECK(went_silent);
+  CHECK(memcmp(ref_l, l, sizeof(l)) == 0);
+  CHECK(memcmp(ref_r, r, sizeof(r)) == 0);
+  le_engine_destroy(e);
+}
+
+static int32_t gap_drift_on(void* d, uint32_t o, int32_t n, int32_t v, int c) {
+  return le_drift_note_on(d, o, n, v, c);
+}
+static void gap_drift_off(void* d, uint32_t o) { le_drift_note_off(d, o); }
+static void gap_drift_render(void* d, float* l, float* r, int32_t n) {
+  le_drift_render(d, l, r, n);
+}
+static void* gap_drift_inst(le_engine* e) { return &e->drift[1]; }
+static int32_t gap_drift_silent(const void* d) {
+  return le_drift_active(d) == 0 && le_drift_fading(d) == 0;
+}
+
+/* Drift with a slow LFO on pitch that the notes do not restart. */
+static void test_engine_drift_idle_slot_keeps_time(void) {
+  printf("test_engine_drift_idle_slot_keeps_time\n");
+  float values[LE_DRIFT_PARAMS];
+  for (int p = 0; p < LE_DRIFT_PARAMS; ++p) values[p] = le_drift_default(p);
+  values[LE_DRIFT_LFO_RETRIGGER] = 0.0f;
+  values[LE_DRIFT_LFO_RATE] = 0.7f;
+  values[LE_DRIFT_LFO_AMOUNT] = 1.0f;
+  values[LE_DRIFT_PITCH_MOD_SOURCE1] = (float)LE_DRIFT_SRC_LFO;
+  values[LE_DRIFT_PITCH_MOD_AMOUNT1] = 0.5f;
+  values[LE_DRIFT_ENV1_RELEASE] = 0.05f;
+  drift_init(&g_drift, INS_SR);
+  le_drift_set_values(&g_drift, values);
+  le_drift_set_voice_limit(&g_drift, 32);
+  const gap_device ref = {&g_drift, gap_drift_on, gap_drift_off, gap_drift_render};
+  gap_check(LE_INST_DEVICE_DRIFT, values, ref, gap_drift_inst, gap_drift_silent);
+}
+
 static void run_drift_tests(void) {
   test_drift_tables_built_once();
   test_drift_every_type_renders();
@@ -1616,10 +1784,14 @@ static void run_drift_tests(void) {
   test_drift_same_note_two_sources();
   test_drift_switch_waits_for_fade();
   test_engine_drift_slot_matches_offline();
+  test_engine_drift_idle_slot_keeps_time();
   test_engine_drift_voice_budget();
   test_engine_drift_budget_fades_oldest_patch_voice();
   test_engine_drift_budget_fades_oldest_device_voice();
   test_engine_drift_budget_unison_counts_what_it_faded();
+  test_engine_drift_budget_fades_released_tail_first();
+  test_engine_drift_budget_counts_midi_notes();
+  test_engine_drift_preset_load_fades_in_its_own_values();
   test_engine_drift_params_and_switching();
   test_engine_drift_refusals();
   test_engine_drift_midi();

@@ -304,14 +304,16 @@ void le_drift_set_voice_limit(le_drift* d, int32_t limit);
 void le_drift_share_clock(le_drift* d, uint64_t* clock);
 
 /* The strike number of the voice le_drift_fade_oldest fades, or UINT64_MAX
- * when none sounds. */
-uint64_t le_drift_oldest(const le_drift* d);
+ * when none sounds. With `released`, only a note let go (released, or held
+ * on by sustain) counts, as the synth's stealing takes those first. */
+uint64_t le_drift_oldest(const le_drift* d, int released);
 
 /* Fades the sounding voice struck longest ago (the engine's budget across
- * every instrument): a slot's lanes, or in Mono its highest sounding lane
- * (3, then 2, then 1, the note staying held; lane 0 ends it). Returns the
- * number of lanes it faded, 0 when none sounds. */
-int32_t le_drift_fade_oldest(le_drift* d);
+ * every instrument), only a note let go with `released`: a slot's lanes,
+ * or in Mono its highest sounding lane (3, then 2, then 1, the note
+ * staying held; lane 0 ends it). Returns the number of lanes it faded, 0
+ * when none sounds. */
+int32_t le_drift_fade_oldest(le_drift* d, int released);
 
 /* The tempo the Sync rate modes follow (beats per minute, > 0). */
 void le_drift_set_tempo(le_drift* d, float bpm);
