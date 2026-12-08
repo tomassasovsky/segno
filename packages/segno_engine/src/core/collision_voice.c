@@ -1867,8 +1867,8 @@ static void limiter_reset(le_collision_limiter* m, int32_t sample_rate) {
   const int32_t times = sr > 160000.0f ? 4 : sr > 80000.0f ? 2 : 1;
   m->n = 64 * times < LE_COLLISION_LIMIT_MAX ? 64 * times : LE_COLLISION_LIMIT_MAX;
   const float ms = sr * 0.001f;
-  m->fast = expf(-1.0f / (ms * 5.0f));
-  m->slow = expf(-1.0f / (ms * 250.0f));
+  m->fast = le_expf(-1.0f / (ms * 5.0f));
+  m->slow = le_expf(-1.0f / (ms * 250.0f));
   m->g = 1.0f;
   m->avg_len = m->n / 2 + 1;
   m->avg_scale = 1.0f / (float)m->avg_len;
