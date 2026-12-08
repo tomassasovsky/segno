@@ -356,9 +356,9 @@ static float map_rate(float x) {
 
 /* ---- tables Segno builds from their rules ---- */
 
-/* Drift Depth's per-key tuning targets, C1..B5, in hertz: 60 floats with
- * no rule behind them, applied at the note start, kept as Live's Drift
- * stores them; they reproduce its per-key tuning. */
+/* Drift Depth's per-key tuning targets, C1..B5, in hertz, applied at the
+ * note start: data with no rule behind it, kept as data, which reproduces
+ * Live's per-key tuning. */
 static const uint32_t kKeyHz[60] = {
     0x4202cccd, 0x420a6666, 0x42126666, 0x421b3333, 0x42246666, 0x422ecccd,
     0x4239999a, 0x4245999a, 0x4250cccd, 0x425ccccd, 0x42693333, 0x4276cccd,
@@ -691,8 +691,8 @@ static float f1_process(le_drift_lane* l, const f1_coef* o, float x) {
 #define MS2_VS f32(0x40a33333)
 
 /* The circuit's two curves, each a cubic spline: data with no rule behind
- * it, kept as Live's Drift stores it, which reproduces its filter. A curve
- * is offset + x p(x) on its domain, p one cubic per segment
+ * it, kept as data, which reproduces Live's filter. A curve is
+ * offset + x p(x) on its domain, p one cubic per segment
  * (c0 + f c1 + f^2 (c2 + f c3) at the fraction f into it), and continues
  * past either end as a straight line from the end value. */
 typedef struct ms2_curve {

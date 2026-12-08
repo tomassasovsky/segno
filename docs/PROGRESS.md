@@ -80,8 +80,8 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
   Serial Number, which replaces the measured per-voice tables), voices in
   blocks of four, allocation, the voice modes and the parameter curves. The
   data with no rule behind it (the per-key tuning, filter II's diode and
-  buffer splines, Unison's detunes) holds the values Live's Drift stores,
-  which reproduce the device. HiQuality stays without effect: Live's renders
+  buffer splines, Unison's detunes) is kept as data, which reproduces the
+  device. HiQuality stays without effect: Live's renders
   run at the host rate.
 - Verification tools (outside the repo): a C harness rendering a preset
   through `drift_voice.c`, an `.adv` converter, and a compare reporting the
@@ -333,8 +333,8 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
   round 4 removed it: Live's renders are bit-identical with HiQuality on
   and off and match the voices at the host rate.
 - A slot plays a patch or a device: `le_engine_set_instrument_device` and
-  `le_engine_set_instrument_device_param` take the values in the units a
-  Live preset stores (`le_drift_param`). Notes, chords, sustain, the MIDI
+  `le_engine_set_instrument_device_param` take the values in a Live
+  preset's own units (`le_drift_param`). Notes, chords, sustain, the MIDI
   routes, expression, Cut, Reset and the voice limit reach a device slot as
   they reach a patch slot; the snapshot's `instrument_device` names it. The
   Dart bindings carry the calls and `le_drift_param`.
