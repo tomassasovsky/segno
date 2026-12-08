@@ -253,7 +253,7 @@ void main() {
       );
     });
 
-    test("clamps a number to the preset's narrower stored range", () {
+    test("ignores the preset's MIDI mapping range", () {
       final preset = _drift(
         _with({
           'Mixer_OscillatorGain1': manual(
@@ -266,7 +266,7 @@ void main() {
       );
       expect(
         schema.read(preset).values['Mixer_OscillatorGain1'],
-        const NumberValue(1),
+        const NumberValue(1.5),
       );
     });
 
@@ -307,7 +307,7 @@ void main() {
       expect(values.unmapped, isEmpty);
     });
 
-    test("keeps a value at Live's computed range ends", () {
+    test("snaps a value at Live's computed range ends to Drift's", () {
       final preset = _drift(
         _with({
           'Filter_Frequency': manual(
@@ -316,11 +316,19 @@ void main() {
             min: 19.9999981,
             max: 19999.9961,
           ),
+          'Mixer_OscillatorGain2': manual(
+            'Mixer_OscillatorGain2',
+            1.99526799,
+            min: 0,
+            max: 1.99526799,
+          ),
         }),
       );
+      final values = schema.read(preset).values;
+      expect(values['Filter_Frequency'], const NumberValue(20));
       expect(
-        schema.read(preset).values['Filter_Frequency'],
-        const NumberValue(19.9999981),
+        values['Mixer_OscillatorGain2'],
+        const NumberValue(1.9952623149688795),
       );
     });
 

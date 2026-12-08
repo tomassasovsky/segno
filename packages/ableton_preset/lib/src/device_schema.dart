@@ -8,8 +8,9 @@ sealed class ParameterSpec {
   /// The parameter's element name in the preset (`Filter_Frequency`).
   final String name;
 
-  /// Types [stored], clamped to its range; null when [stored] cannot be
-  /// read as this parameter.
+  /// Types [stored], clamped to the device's range; null when [stored]
+  /// cannot be read as this parameter. The preset's stored range is not
+  /// used: it is the MIDI mapping's, which a user can narrow.
   ParameterValue? read(StoredValue stored);
 }
 
@@ -24,26 +25,11 @@ final class NumberSpec extends ParameterSpec {
   /// The device's maximum.
   final double max;
 
-  /// The range a value is clamped to: the preset's own stored range when it
-  /// lies within the device's (a preset can store a narrower one, as Drift's
-  /// mixer gains at 0..1 in some presets and 0..+6 dB in others), else the
-  /// device's.
-  (double, double) range(StoredValue stored) {
-    final lo = stored.min;
-    final hi = stored.max;
-    // Live stores ranges as computed floats (19.9999981 for 20 Hz).
-    final slack = (max - min) * 1e-5;
-    if (lo == null || hi == null || lo > hi) return (min, max);
-    if (lo < min - slack || hi > max + slack) return (min, max);
-    return (lo, hi);
-  }
-
   @override
   NumberValue? read(StoredValue stored) {
     final value = double.tryParse(stored.raw);
     if (value == null || !value.isFinite) return null;
-    final (lo, hi) = range(stored);
-    return NumberValue(value.clamp(lo, hi));
+    return NumberValue(value.clamp(min, max));
   }
 }
 

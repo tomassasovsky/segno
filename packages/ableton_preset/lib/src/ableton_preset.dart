@@ -16,7 +16,9 @@ enum PresetKind {
 ///
 /// [raw] is the `Value` attribute, unparsed: a number in the parameter's
 /// own unit, an enum index, or `true`/`false`. [min] and [max] are the
-/// parameter's `MidiControllerRange` when the preset stores one.
+/// parameter's `MidiControllerRange` when the preset stores one: the range
+/// a MIDI controller maps onto, which a user can narrow, so it is not the
+/// device's range.
 @immutable
 final class StoredValue {
   /// A stored value and its range.
