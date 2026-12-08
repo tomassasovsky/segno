@@ -545,8 +545,9 @@ void main() {
         ],
         // Ed's Rack's Dual Octaver: down, Octave 1 at 100 %, all wet.
         TrackEffectType.dualOctaver: [0.0, 1.0, 1.0, 0.0],
-        // The Guitar Rack's Amp: every control at 50 %, the 4x12".
-        TrackEffectType.ampCab: [0.5, 0.5, 0.5, 0.5, 7 / 11],
+        // The Guitar Rack's Amp: every control at 50 %, the 4x12", the
+        // AMP voicing.
+        TrackEffectType.ampCab: [0.5, 0.5, 0.5, 0.5, 7 / 11, 0.0],
         // The Mod: every control at 50 %, the chorus.
         TrackEffectType.mod: [0.5, 0.5, 0.5, 0.0],
         // The Room reverb: the modes' racks' Length (1.42 s) and Mix, HALL,

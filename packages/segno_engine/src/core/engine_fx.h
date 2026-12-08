@@ -509,6 +509,14 @@ extern le_fx_test_process_fn le_fx_test_process_hook;
  * (#1914), for the tests that check the mono path against it. */
 extern int le_fx_test_oct_stereo;
 #endif
+/* Control thread: works slot [slot]'s steady start out ahead for [type] at
+ * settings [p] and [sr] (le_fx_state::steady_hint), so a state that runs on
+ * an audio thread (steady_rt) copies it instead of working it out there.
+ * Only the Amp+Cab has one (its bias where its glide from power-on stalls);
+ * for any other kind it clears the slot's. */
+void le_fx_steady_prepare(le_fx_state* fx, int slot, int32_t type,
+                          const float* p, int sr);
+
 /* Puts a Pumper slot where a slot that has been running is at the beat of
  * the frame [fx] is at: what an offline render seeds a Pumper with, once
  * its tempo and clock are set, so its first duck is the live one's. */
