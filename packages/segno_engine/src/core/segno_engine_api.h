@@ -5716,7 +5716,7 @@ typedef enum le_analog_param {
   LE_ANALOG_BEND_RANGE,         /* octaves, 0..1 */
   LE_ANALOG_VOLUME,             /* 0..1 */
   LE_ANALOG_NOTE_BEND_RANGE,    /* semitones, 0..48 (MPE, stored) */
-  LE_ANALOG_PRESSURE_TARGET1,   /* 0..45 (stored) */
+  LE_ANALOG_PRESSURE_TARGET1,   /* 0..46 (stored) */
   LE_ANALOG_PRESSURE_AMOUNT1,
   LE_ANALOG_PRESSURE_TARGET2,
   LE_ANALOG_PRESSURE_AMOUNT2,

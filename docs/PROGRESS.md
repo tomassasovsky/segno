@@ -173,6 +173,15 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
   crowd out the next note, the event queue keeps room for every release,
   a new key past 128 is refused, and a seed of 2^31 - 1 no longer stops
   the random stream. No render of the check moves.
+- 2026-12-08, from the review's second round: the voice budget fades only
+  the oldest note with its unison copies, over 3 ms (it cut the whole
+  device, held keys included); a released note counts as let go while
+  other keys are down; the voice limit caps the notes and the unison
+  copies. A chord's notes, which share one origin, each hold their key
+  until the origin's note-off. A delayed unison copy's queue makes room
+  instead of dropping a release, and Cut fades over 3 ms. A delayed copy
+  whose first copy goes quiet before the copy's strike stays silent, as in
+  Live. No render of the check moves: 637 of 637 the same as before.
 - Details the fit had missed: the engine rebuilds itself at load
   for any rate but 44.1 kHz and keeps a value on a whole step as its own
   six-figure text; the filter's adapter keeps its own knobs; a voice ends
@@ -488,7 +497,8 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
   it, and every part is checked by nulling Segno's renders against Live
   12.2.7's renders of the same presets.
 - Four table-lookup operators in the eleven algorithms, 23 waveforms (User
-  waves rebuilt on the audio thread, one operator a render call),
+  waves built on the thread that sets the values and handed to the audio
+  thread without a lock),
   Antialias at 2x with band-limited tables, Tone, feedback on the
   unmodulated operators, the shared envelope engine with its loop modes and
   time scaling, the LFO and pitch envelope, the modulation routes, Spread,

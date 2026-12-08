@@ -731,8 +731,9 @@ static void build_user_wave(const float* f, le_operator_wave* w, float* store) {
 
 /* The user wave every operator starts with, built once from the defaults
  * (the same for each operator) and copied into each device's tables at
- * init. A note reads its operator's own tables, so a rebuild when the
- * harmonics change reaches a note already sounding. */
+ * init. A new wave is built into the operator's other set of tables and
+ * replaces it there, and a note already sounding takes it at once, as Live's
+ * does. */
 static float g_user_default_store[LE_OPERATOR_WAVE_FLOATS];
 static le_operator_wave g_user_default;
 
@@ -781,14 +782,9 @@ static void tables_build(void) {
 
 static void tables_ensure(void) { (void)pthread_once(&g_tables_once, tables_build); }
 
-/* Operator op's user wave, from its drawn harmonics, into its own tables. */
-static void build_user(le_operator* d, int32_t op) {
-  build_user_wave(d->values + LE_OPERATOR_OP(op, 0), &d->user[op], d->user_tables[op]);
-}
-
 static const le_operator_wave* op_wave(const le_operator* d, int32_t op) {
   const int32_t w = opi(d, op, LE_OPERATOR_OP_WAVE);
-  return w == 22 ? &d->user[op] : &g_waves[w];
+  return w == 22 ? &d->user[op][d->user_live[op]] : &g_waves[w];
 }
 
 /* Antialias's table for increment `inc`: the richest whose limit times the
@@ -1428,10 +1424,11 @@ static float mod_eval(const le_operator* d, const le_operator_voice* v, int32_t 
   return acc;
 }
 
-/* Whether a destination follows a source that moves every tick. */
+/* Whether a destination follows a source that moves every tick: the LFO,
+ * or the pitch envelope's event copy while it runs. */
 static int mod_moving(const le_operator* d, const le_operator_voice* v, int32_t dst) {
   if (v->lfo_kind != 0 && vi(d, LE_OPERATOR_LFO_DEST) == dst) return 1;
-  return vi(d, LE_OPERATOR_PITCH_ENV_ON) && vi(d, LE_OPERATOR_PITCH_ENV_DEST) == dst;
+  return v->aenv_on && vi(d, LE_OPERATOR_PITCH_ENV_DEST) == dst;
 }
 
 /* A destination's new value. At the note's start (`now`), or for one that
@@ -1571,9 +1568,11 @@ static void voice_oscs(le_operator* d, le_operator_voice* v) {
   tone = tone <= rate * 0.5f ? tone : rate * 0.5f;
   v->hz = note_hz(voice_pitch(d, v));
   v->aa = aa;
+  v->alg = alg;
   for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) {
     le_operator_osc* o = &v->osc[op];
     const le_operator_wave* w = op_wave(d, op);
+    o->wave = d->wave_serial[op];
     o->base = (w->freq_mult * (float)N_TABLE) / ((float)d->sample_rate * (aa ? 2.0f : 1.0f));
     o->ratio = op_ratio(d, v, op);
     const float f = opi(d, op, LE_OPERATOR_OP_FIXED_ON) ? o->ratio : v->hz * o->ratio;
@@ -3215,29 +3214,68 @@ static float filter_lfo_in(const le_operator* d, const le_operator_voice* v) {
   return (v->lfo_a * 0.5f) * 48.0f;
 }
 
+/* The route's one-pole settled on `in`. */
+static void filter_route_snap(le_operator_voice* v, float in) {
+  v->fm_y = in;
+  v->fm_x = in * v->fm_b0;
+}
+
 /* At the note's start both settle on their input. */
 static void filter_mod_start(const le_operator* d, le_operator_voice* v) {
   filter_mod_coefs(d, v);
   const float l = filter_lfo_in(d, v);
   v->fl_y = l;
   v->fl_x = l * v->fm_b0;
-  v->fm_y = v->mod[DST_FILTER_FREQ];
-  v->fm_x = v->fm_y * v->fm_b0;
+  v->fm_in = v->mod[DST_FILTER_FREQ];
+  v->fm_moving = mod_moving(d, v, DST_FILTER_FREQ);
+  v->fm_settle = 0;
+  filter_route_snap(v, v->fm_in);
 }
 
-/* A tick: the LFO's step, and the route's when its value moves. */
-static void filter_mod_tick(const le_operator* d, le_operator_voice* v) {
+/* The route's one-pole, one step towards `in`. */
+static void filter_route_step(le_operator_voice* v, float in) {
+  const float x = in * v->fm_b0;
+  v->fm_y = fmaf(-v->fm_y, v->fm_a1, v->fm_x + x);
+  v->fm_x = x;
+}
+
+/* A tick: the LFO's step, and the route's. A moving source steps the
+ * route each tick with its value. Otherwise, as in Live, a route that has
+ * not reached its value (a controller moved, or its moving source stopped
+ * more than 0.01 away) steps each tick until it is within 0.01, then
+ * settles on it. */
+static void filter_mod_tick(const le_operator* d, le_operator_voice* v, int moving) {
   filter_mod_coefs(d, v);
   if (v->lfo_kind != 0 && vi(d, LE_OPERATOR_FILTER_LFO_ON)) {
     const float x = filter_lfo_in(d, v) * v->fm_b0;
     v->fl_y = fmaf(-v->fl_y, v->fm_a1, v->fl_x + x);
     v->fl_x = x;
   }
-  if (mod_moving(d, v, DST_FILTER_FREQ)) {
-    const float x = v->mod[DST_FILTER_FREQ] * v->fm_b0;
-    v->fm_y = fmaf(-v->fm_y, v->fm_a1, v->fm_x + x);
-    v->fm_x = x;
+  if (moving) {
+    v->fm_in = v->mod[DST_FILTER_FREQ];
+    v->fm_settle = 0;
+    filter_route_step(v, v->fm_in);
+  } else if (v->fm_settle) {
+    filter_route_step(v, v->fm_in);
+    if (!(0.01f < fabsf(v->fm_y - v->fm_in))) {
+      filter_route_snap(v, v->fm_in);
+      v->fm_settle = 0;
+    }
+  } else if (v->fm_moving) {
+    if (0.01f < fabsf(v->fm_y - v->fm_in)) v->fm_settle = 1;
+    else filter_route_snap(v, v->fm_in);
   }
+  v->fm_moving = moving;
+}
+
+/* The route's value changed with no moving source driving it: it steps
+ * once now, then settles at the ticks. */
+static void filter_route_moved(const le_operator* d, le_operator_voice* v) {
+  const float in = v->mod[DST_FILTER_FREQ];
+  if (in == v->fm_in || mod_moving(d, v, DST_FILTER_FREQ)) return;
+  v->fm_in = in;
+  filter_route_step(v, in);
+  v->fm_settle = 1;
 }
 
 /* ---- voices ---- */
@@ -3405,7 +3443,8 @@ static void voice_mod_values(le_operator* d, le_operator_voice* v, int first) {
   float old[LE_OPERATOR_ROUTE_SOURCES];
   memcpy(old, v->src, sizeof(old));
   voice_sources(d, v);
-  const int moved = memcmp(old, v->src, sizeof(old)) != 0;
+  const int moved = memcmp(old, v->src, sizeof(old)) != 0 || v->remod;
+  v->remod = 0;
   for (int32_t dst = 1; dst < LE_OPERATOR_DESTS; ++dst) {
     /* the pitch envelope's amount comes first: its source amount needs it */
     const int32_t t = dst == 1 ? DST_PITCH_ENV : dst <= DST_PITCH_ENV ? dst - 1 : dst;
@@ -3419,20 +3458,24 @@ static void voice_mod_values(le_operator* d, le_operator_voice* v, int first) {
   }
 }
 
+/* An operator's modulation level: its volume route, FM Drive for a
+ * modulator, the crossfade. */
+static float osc_mod_level(const le_operator_voice* v, int32_t alg, int32_t op) {
+  float lvl = v->mod[DST_VOL_A + op];
+  if (!is_carrier(alg, op)) lvl = lvl * v->mod[DST_FM_DRIVE];
+  const float x = op == 0 || op == 2 ? v->mod[DST_XFADE_AC] : v->mod[DST_XFADE_BD];
+  return op < 2 ? lvl * (1.0f - x) : lvl * (x + 1.0f);
+}
+
 /* What follows from the destinations: the operators' modulation levels
  * (ramped over the tick, or set at the start), Tone and feedback, a fixed
  * operator's frequency, the LFO's rate and envelope scale. */
 static void voice_mod_apply(le_operator* d, le_operator_voice* v, int first) {
   const int32_t alg = vi(d, LE_OPERATOR_ALGORITHM);
   const float n = (float)(LE_OPERATOR_TICK * (aa_on(d) ? 2 : 1));
-  /* a level: its volume route, FM Drive for a modulator, the crossfade
-   * */
   for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) {
     le_operator_osc* o = &v->osc[op];
-    float lvl = v->mod[DST_VOL_A + op];
-    if (!is_carrier(alg, op)) lvl = lvl * v->mod[DST_FM_DRIVE];
-    const float x = op == 0 || op == 2 ? v->mod[DST_XFADE_AC] : v->mod[DST_XFADE_BD];
-    lvl = op < 2 ? lvl * (1.0f - x) : lvl * (x + 1.0f);
+    const float lvl = osc_mod_level(v, alg, op);
     if (first) {
       o->amp = lvl;
       o->amp_step = 0.0f;
@@ -3487,16 +3530,11 @@ static void glide_start(const le_operator* d, le_operator_voice* v, float from, 
   v->pitch_step = (to - from) / n;
 }
 
-/* A glide's step, and the operators' increments at the new pitch. */
-static void glide_step(le_operator* d, le_operator_voice* v) {
-  v->pitch = (v->glide_count == 0 ? v->glide_from : v->pitch) + v->pitch_step;
-  if (v->glide_count < v->glide_ticks) {
-    v->glide_wait = 32;
-  } else {
-    v->pitch = (float)v->note;
-    v->glide_ticks = 0;
-  }
-  v->glide_count++;
+/* The operators' increments and tables at the voice's pitch now, when its
+ * frequency moved: the glide, Spread, Transpose and the bend (with its
+ * range) reach a sounding note at once, as in Live. A fixed operator and
+ * Noise White keep theirs. */
+static void voice_retune_pitch(le_operator* d, le_operator_voice* v) {
   const float hz = note_hz(voice_pitch(d, v));
   if (hz == v->hz) return;
   v->hz = hz;
@@ -3507,6 +3545,19 @@ static void glide_step(le_operator* d, le_operator_voice* v) {
     o->inc = v->hz * o->ratio * o->base;
     o->table = pick_table(w, o->inc, v->aa);
   }
+}
+
+/* A glide's step, and the operators' increments at the new pitch. */
+static void glide_step(le_operator* d, le_operator_voice* v) {
+  v->pitch = (v->glide_count == 0 ? v->glide_from : v->pitch) + v->pitch_step;
+  if (v->glide_count < v->glide_ticks) {
+    v->glide_wait = 32;
+  } else {
+    v->pitch = (float)v->note;
+    v->glide_ticks = 0;
+  }
+  v->glide_count++;
+  voice_retune_pitch(d, v);
 }
 
 static void start_voice(le_operator* d, le_operator_voice* v, uint32_t origin, int32_t note,
@@ -3866,13 +3917,26 @@ void le_operator_set_voice_limit(le_operator* d, int32_t limit) {
 
 /* The pitch envelope switched while the note sounds: on, it starts as at
  * the note's start (attack or decay, its Beat or Sync repeat counted from
- * now); either way the operators' last pitch factor is 1. */
+ * now); either way the operators' last pitch factor is 1. Its event copy,
+ * destination B's source, starts only with a note, as Live's does: switched
+ * off it stops at 0 and no longer moves, and switched on again it stays
+ * stopped until the next note. Destination B takes the change at the next
+ * tick. */
 static void voice_follow_pitch_env(le_operator* d, le_operator_voice* v) {
   const int32_t on = vi(d, LE_OPERATOR_PITCH_ENV_ON);
   if (on == v->penv_on) return;
   v->penv_on = on;
   v->pmul_prev = 1.0f;
-  if (!on) return;
+  v->remod = 1;
+  if (!on) {
+    if (v->aenv_on) {
+      v->aenv_on = 0;
+      v->aenv.state = ENV_OFF;
+      v->aenv.timer = -1;
+      v->src[MSRC_ENV] = 0.0f;
+    }
+    return;
+  }
   const env_par p = penv_par(d, v);
   env_note_on(&v->penv, &p, env_rate_ms(d, 0), d->clock, d->bpm, d->sample_rate);
 }
@@ -3883,6 +3947,7 @@ static void voice_follow_pitch_env(le_operator* d, le_operator_voice* v) {
 static void osc_retune(le_operator* d, le_operator_voice* v, int32_t op, float ms) {
   le_operator_osc* o = &v->osc[op];
   const le_operator_wave* w = op_wave(d, op);
+  o->wave = d->wave_serial[op];
   o->base = (w->freq_mult * (float)N_TABLE) / ((float)d->sample_rate * (v->aa ? 2.0f : 1.0f));
   o->fixed = opi(d, op, LE_OPERATOR_OP_FIXED_ON);
   o->ratio = op_ratio(d, v, op);
@@ -3930,6 +3995,52 @@ static void voice_follow_tuning(le_operator* d, le_operator_voice* v) {
     const le_operator_osc* o = &v->osc[op];
     if (o->fixed != opi(d, op, LE_OPERATOR_OP_FIXED_ON) || o->ratio != op_ratio(d, v, op)) {
       osc_retune(d, v, op, env_rate_ms(d, 1));
+    }
+  }
+}
+
+/* An operator's Wave (or its user wave replaced), its On switch or the
+ * algorithm changed while the note sounds: the note follows at once, as
+ * Live's does. A new wave sets the operator's increment, table and gain
+ * afresh; On scales its envelope to its level or to 0; a new algorithm
+ * sets every operator's input filter (Tone, or the feedback FIR), which
+ * envelopes end at -60 dB as a carrier's, and the levels, which ramp over
+ * the tick when a moving source drives them and are set at once otherwise.
+ */
+static void voice_follow_ops(le_operator* d, le_operator_voice* v) {
+  const float ms = env_rate_ms(d, 1);
+  for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) {
+    if (v->osc[op].wave != d->wave_serial[op]) osc_retune(d, v, op, ms);
+    le_operator_osc* o = &v->osc[op];
+    const int32_t on = opi(d, op, LE_OPERATOR_OP_ON);
+    if (on != o->on) {
+      o->on = on;
+      const env_par p = env_par_at(d, LE_OPERATOR_OP(op, LE_OPERATOR_OP_ENV));
+      env_rescale(&v->env[op], &p, on ? o->gain * o->level : 0.0f, ms);
+    }
+  }
+  const int32_t alg = vi(d, LE_OPERATOR_ALGORITHM);
+  if (alg == v->alg) return;
+  v->alg = alg;
+  const float rate = engine_rate(d);
+  float hz = tone_hz(v->tone_in);
+  hz = hz <= rate * 0.5f ? hz : rate * 0.5f;
+  const float n = (float)(LE_OPERATOR_TICK * (v->aa ? 2 : 1));
+  const int xf_ac = mod_moving(d, v, DST_XFADE_AC), xf_bd = mod_moving(d, v, DST_XFADE_BD);
+  const int drive = mod_moving(d, v, DST_FM_DRIVE);
+  for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) {
+    le_operator_osc* o = &v->osc[op];
+    const float amount = (v->fb_in * opf(d, op, LE_OPERATOR_OP_FEEDBACK)) * 0.01f * 0.3333f;
+    osc_filter(o, kIn[alg][op] == FB_IN, amount, hz, rate);
+    v->env[op].early = is_carrier(alg, op);
+    const float lvl = osc_mod_level(v, alg, op);
+    const int moving = mod_moving(d, v, DST_VOL_A + op) || (op == 0 || op == 2 ? xf_ac : xf_bd) ||
+                       (!is_carrier(alg, op) && drive);
+    if (moving) {
+      o->amp_step = lvl == o->amp ? 0.0f : (lvl - o->amp) / n;
+    } else {
+      o->amp = lvl;
+      o->amp_step = 0.0f;
     }
   }
 }
@@ -4120,6 +4231,8 @@ static void render_voice(le_operator* d, le_operator_voice* v, double* left, dou
   }
   voice_follow_pitch_env(d, v);
   voice_follow_tuning(d, v);
+  voice_follow_ops(d, v);
+  voice_retune_pitch(d, v);
   kernel_ctx k;
   kernel_setup(d, v, &k);
   const int32_t filter_on = vi(d, LE_OPERATOR_FILTER_ON);
@@ -4138,11 +4251,12 @@ static void render_voice(le_operator* d, le_operator_voice* v, double* left, dou
       if (filter_on) {
         const env_par p = env_par_at(d, LE_OPERATOR_FILTER_ENV);
         v->fenv_out = env_event(&v->fenv, &p, env_rate_ms(d, 0), d->bpm, d->sample_rate);
-        if (mod_moving(d, v, DST_FILTER_FREQ)) {
+        const int moving = mod_moving(d, v, DST_FILTER_FREQ);
+        if (moving) {
           if (v->lfo_kind != 0) v->src[MSRC_LFO] = clampf(v->lfo, -1.0f, 1.0f);
           mod_set(v, DST_FILTER_FREQ, mod_eval(d, v, DST_FILTER_FREQ), 1);
         }
-        filter_mod_tick(d, v);
+        filter_mod_tick(d, v, moving);
       }
       mod_due = 1;
     }
@@ -4182,6 +4296,7 @@ static void render_voice(le_operator* d, le_operator_voice* v, double* left, dou
       if (v->lfo_kind != 0) v->src[MSRC_LFO] = clampf(v->lfo, -1.0f, 1.0f);
       voice_mod_values(d, v, 0);
       voice_mod_apply(d, v, 0);
+      if (filter_on) filter_route_moved(d, v);
       if (!v->out_fade) {
         voice_gains(d, v, &v->gl_to, &v->gr_to);
         v->gl_step = (v->gl_to - v->gl) / (float)LE_OPERATOR_TICK;
@@ -4193,12 +4308,14 @@ static void render_voice(le_operator* d, le_operator_voice* v, double* left, dou
 
 /* ---- init and parameters ---- */
 
-static void mark_user_changes(le_operator* d, const float* old) {
-  for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) {
-    const int32_t b = LE_OPERATOR_OP(op, LE_OPERATOR_OP_USER_COUNT);
-    if (memcmp(old + b, d->values + b, sizeof(float) * 67) != 0) d->user_dirty |= 1u << op;
-  }
-}
+/* A user wave's handover. The setting thread builds a wave into the set the
+ * audio thread does not play and marks it built; the audio thread, taking
+ * the values, swaps it for the set it played, which becomes the next
+ * handover. Each side changes `user_slot` with a compare-and-swap, so a set
+ * is never written while the audio thread plays it: the setting thread first
+ * takes back a built set the audio thread has not taken yet, and the audio
+ * thread does not take a set the setting thread has taken back. */
+#define USER_BUILT 2u
 
 int32_t le_operator_init(le_operator* d, int32_t sample_rate) {
   if (d == NULL || sample_rate <= 0) return -1;
@@ -4210,11 +4327,16 @@ int32_t le_operator_init(le_operator* d, int32_t sample_rate) {
   d->rng = 0x2545f491u;
   for (int32_t p = 0; p < LE_OPERATOR_PARAMS; ++p) d->values[p] = param_def(p).def;
   for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) {
-    float* store = d->user_tables[op];
+    float* store = d->user_tables[op][0];
     memcpy(store, g_user_default_store, sizeof(g_user_default_store));
-    d->user[op] = g_user_default;
+    d->user[op][0] = g_user_default;
     for (int32_t l = 0; l < g_user_default.levels; ++l) {
-      d->user[op].level[l] = store + (g_user_default.level[l] - g_user_default_store);
+      d->user[op][0].level[l] = store + (g_user_default.level[l] - g_user_default_store);
+    }
+    d->user_live[op] = 0;
+    atomic_init(&d->user_slot[op], 1u);
+    for (int32_t f = 0; f < LE_OPERATOR_USER_FIELDS; ++f) {
+      d->user_built[op][f] = d->values[LE_OPERATOR_OP(op, LE_OPERATOR_OP_USER_COUNT + f)];
     }
   }
   for (int32_t i = 0; i < LE_OPERATOR_VOICE_SLOTS; ++i) {
@@ -4223,14 +4345,55 @@ int32_t le_operator_init(le_operator* d, int32_t sample_rate) {
   return 0;
 }
 
-void le_operator_set_values(le_operator* d, const float* values) {
+void le_operator_prepare_values(le_operator* d, const float* values) {
   if (d == NULL || values == NULL) return;
-  float old[LE_OPERATOR_PARAMS];
-  memcpy(old, d->values, sizeof(old));
+  for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) {
+    float f[LE_OPERATOR_OP_FIELDS];
+    float* u = f + LE_OPERATOR_OP_USER_COUNT;
+    for (int32_t k = 0; k < LE_OPERATOR_USER_FIELDS; ++k) {
+      const int32_t p = LE_OPERATOR_OP(op, LE_OPERATOR_OP_USER_COUNT + k);
+      u[k] = le_operator_clamp(p, values[p]);
+    }
+    if (memcmp(u, d->user_built[op], sizeof(d->user_built[op])) == 0) continue;
+    /* the handover set, taken back if it holds a wave not taken yet */
+    uint32_t slot = atomic_load_explicit(&d->user_slot[op], memory_order_acquire);
+    while ((slot & USER_BUILT) != 0u &&
+           !atomic_compare_exchange_weak_explicit(&d->user_slot[op], &slot, slot & 1u,
+                                                  memory_order_acq_rel,
+                                                  memory_order_acquire)) {
+    }
+    const uint32_t set = slot & 1u;
+    build_user_wave(f, &d->user[op][set], d->user_tables[op][set]);
+    memcpy(d->user_built[op], u, sizeof(d->user_built[op]));
+    atomic_store_explicit(&d->user_slot[op], set | USER_BUILT, memory_order_release);
+  }
+}
+
+void le_operator_apply_values(le_operator* d, const float* values) {
+  if (d == NULL || values == NULL) return;
+  int32_t wave[LE_OPERATOR_OPS];
+  for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) wave[op] = opi(d, op, LE_OPERATOR_OP_WAVE);
   for (int32_t p = 0; p < LE_OPERATOR_PARAMS; ++p) {
     d->values[p] = le_operator_clamp(p, values[p]);
   }
-  mark_user_changes(d, old);
+  for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) {
+    const int32_t w = opi(d, op, LE_OPERATOR_OP_WAVE);
+    int changed = w != wave[op];
+    uint32_t slot = atomic_load_explicit(&d->user_slot[op], memory_order_acquire);
+    if ((slot & USER_BUILT) != 0u &&
+        atomic_compare_exchange_strong_explicit(&d->user_slot[op], &slot,
+                                                (uint32_t)d->user_live[op],
+                                                memory_order_acq_rel, memory_order_acquire)) {
+      d->user_live[op] = (int32_t)(slot & 1u);
+      changed |= w == 22;
+    }
+    if (changed) d->wave_serial[op]++;
+  }
+}
+
+void le_operator_set_values(le_operator* d, const float* values) {
+  le_operator_prepare_values(d, values);
+  le_operator_apply_values(d, values);
 }
 
 void le_operator_set_tempo(le_operator* d, float bpm) {
@@ -4239,15 +4402,6 @@ void le_operator_set_tempo(le_operator* d, float bpm) {
 
 void le_operator_render(le_operator* d, float* left, float* right, int32_t frames) {
   if (d == NULL || left == NULL || right == NULL || frames <= 0) return;
-  if (d->user_dirty) {
-    for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) {
-      if (d->user_dirty & (1u << op)) {
-        build_user(d, op);
-        d->user_dirty &= ~(1u << op);
-        break;
-      }
-    }
-  }
   double accl[256], accr[256];
   int32_t done = 0;
   while (done < frames) {

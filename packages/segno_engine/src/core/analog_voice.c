@@ -2886,8 +2886,9 @@ static void orchestrate(le_analog* d) {
     if (P == 1) d->groups = 1, d->copies = U < N ? U : N;
     else if (U < P) d->groups = P / U, d->copies = U;
     else d->groups = 1, d->copies = P;
-    /* Segno: no more unison copies than the voice limit */
-    if (d->copies > d->voice_limit) d->copies = d->voice_limit;
+    /* Segno: no more unison copies than the voice limit, a count that
+     * divides the voices (1, 2 or 4) */
+    while (d->copies > d->voice_limit) d->copies /= 2;
     d->o_dirty = 0;
   }
   if (d->groups != d->a_poly) {
@@ -3492,28 +3493,42 @@ void le_analog_set_tempo(le_analog* d, float bpm) {
 
 /* ---- the keys ---- */
 
+/* An origin's keys, in the order they were struck: a chord's notes share
+ * one origin. A note-on that is not a chord's later note releases the
+ * keys its origin holds first. Segno: with every key tracked, a new key
+ * is refused, since its note-off could not find it. */
 int32_t le_analog_note_on(le_analog* d, uint32_t origin, int32_t note, int32_t velocity, int chord) {
-  (void)chord;
   if (d == NULL || note < 0 || note > 127 || velocity < 1 || velocity > 127) return -1;
-  for (int32_t i = 0; i < d->keys_n; ++i) {
-    if (d->keys[i].origin != origin) continue;
-    input_push(d, EV_OFF, d->keys[i].note, 64, 0.0f);
-    d->keys[i] = d->keys[--d->keys_n];
-    break;
-  }
-  if (d->keys_n < LE_ANALOG_HELD_MAX) d->keys[d->keys_n++] = (le_analog_key){origin, note};
+  if (!chord) le_analog_note_off(d, origin);
+  if (d->keys_n >= LE_ANALOG_HELD_MAX) return -1;
+  d->keys[d->keys_n++] = (le_analog_key){origin, note};
   input_push(d, EV_ON, note, velocity, 0.0f);
   return 0;
 }
 
+/* Every key of the origin lets go. Segno: a chord's keys go in the order
+ * that leaves the mono note sounding for last (High: lowest first, Low:
+ * highest first, Last: as struck), so no other note of the chord strikes
+ * on the way out. */
 void le_analog_note_off(le_analog* d, uint32_t origin) {
   if (d == NULL) return;
+  int32_t notes[LE_ANALOG_HELD_MAX], n = 0, k = 0;
   for (int32_t i = 0; i < d->keys_n; ++i) {
-    if (d->keys[i].origin != origin) continue;
-    input_push(d, EV_OFF, d->keys[i].note, 64, 0.0f);
-    d->keys[i] = d->keys[--d->keys_n];
-    return;
+    if (d->keys[i].origin == origin) notes[n++] = d->keys[i].note;
+    else d->keys[k++] = d->keys[i];
   }
+  d->keys_n = k;
+  if (d->m_priority < 2) {
+    const int32_t sign = d->m_priority == 0 ? 1 : -1;
+    for (int32_t i = 1; i < n; ++i) {
+      for (int32_t j = i; j > 0 && sign * notes[j - 1] > sign * notes[j]; --j) {
+        const int32_t t = notes[j];
+        notes[j] = notes[j - 1];
+        notes[j - 1] = t;
+      }
+    }
+  }
+  for (int32_t i = 0; i < n; ++i) input_push(d, EV_OFF, notes[i], 64, 0.0f);
 }
 
 int32_t le_analog_sustain(le_analog* d, uint32_t origin, int on) {
@@ -3585,12 +3600,14 @@ void le_analog_share_clock(le_analog* d, uint64_t* clock) {
 
 /* Whether voice v's note is let go: released, or held on by the sustain
  * pedal (no key holds it). A note's unison copies share its slot; in Mono
- * the note is let go once no key is down. */
+ * the note is let go once no key is down or the stack has no note
+ * sounding (a Priority change released it). */
 static int voice_let_go(const le_analog* d, int32_t v) {
+  if (d->a_poly <= 1) return d->m_sound < 0 || d->keys_n == 0;
   const int32_t C = d->copies > 0 ? d->copies : 1, s = v % (LE_ANALOG_VOICES / C);
-  if (d->a_poly > 1 && !d->s_on[s]) return 1;
+  if (!d->s_on[s]) return 1;
   for (int32_t i = 0; i < d->keys_n; ++i) {
-    if (d->a_poly <= 1 || d->keys[i].note == d->s_note[s]) return 0;
+    if (d->keys[i].note == d->s_note[s]) return 0;
   }
   return 1;
 }
@@ -3646,6 +3663,13 @@ void le_analog_set_event_offset(le_analog* d, int32_t offset) {
 }
 int32_t le_analog_can_stop(const le_analog* d) { return d == NULL ? 1 : d->can_stop; }
 
+/* A cut ends the pitch bend, pressure and mod wheel: the next note plays
+ * from their rest. */
+static void cut_expression(le_analog* d) {
+  for (int32_t v = 0; v < LE_ANALOG_VOICES; ++v) d->voices[v].bend = d->voices[v].pressure = 0.0f;
+  d->cc1 = 0.0f;
+}
+
 /* A cut's end: every voice silent and idle, as after a reset. */
 static void cut_end(le_analog* d) {
   for (int32_t v = 0; v < LE_ANALOG_VOICES; ++v) {
@@ -3672,6 +3696,7 @@ static void cut_end(le_analog* d) {
   d->m_sound = -1;
   memset(d->u_active, 0, sizeof(d->u_active));
   d->count = 0;
+  cut_expression(d);
 }
 
 /* Every voice out (Segno's: Live has no cut). The samples rendered ahead
@@ -3679,14 +3704,18 @@ static void cut_end(le_analog* d) {
  * play over the next render calls (le_analog_fading counts them), on top
  * of an earlier cut's fade still playing; the voices stop at once, so the
  * next note starts on a clean block. A device with nothing sounding
- * renders as it did. Either way, once the device has had values, the next
- * values load into a new instance unless a voice has started since
- * (le_analog_set_values); a device never given values is left byte for
- * byte as it is. */
+ * renders as it did. Either way the bend, pressure and mod wheel go back
+ * to rest (as Drift's and Operator's do), and once the device has had
+ * values, the next values load into a new instance unless a voice has
+ * started since (le_analog_set_values); a device never given values keeps
+ * the rest of its state. */
 void le_analog_cut(le_analog* d) {
   if (d == NULL) return;
   d->restart = d->loaded;
-  if (d->count == 0 && d->keys_n == 0 && d->sustain_n == 0 && d->input_n == 0) return;
+  if (d->count == 0 && d->keys_n == 0 && d->sustain_n == 0 && d->input_n == 0) {
+    cut_expression(d);
+    return;
+  }
   d->keys_n = 0;
   d->sustain_n = 0;
   d->input_n = 0;

@@ -506,8 +506,8 @@ static void test_operator_route_once(void) {
   CHECK(fabsf(opr_peak(l + N / 2, N / 2) - 0.5f) < 0.01f);
 }
 
-/* A user wave of the second harmonic alone plays an octave up, and is
- * rebuilt when its harmonics change. */
+/* A user wave of the second harmonic alone plays an octave up: setting
+ * its harmonics builds it. */
 static void test_operator_user_wave(void) {
   printf("test_operator_user_wave\n");
   enum { N = 9600 };
@@ -516,8 +516,6 @@ static void test_operator_user_wave(void) {
   opr_op(&g_opr, 0, LE_OPERATOR_OP_WAVE, 22.0f);
   opr_op(&g_opr, 0, LE_OPERATOR_OP_USER_HARMONIC, 0.0f);
   opr_op(&g_opr, 0, LE_OPERATOR_OP_USER_HARMONIC + 1, 1.0f);
-  le_operator_render(&g_opr, l, r, 64); /* rebuilds the wave */
-  CHECK(g_opr.user_dirty == 0);
   CHECK(le_operator_note_on(&g_opr, 1, 48, 127, 0) == 0);
   le_operator_render(&g_opr, l, r, N);
   const double f = opr_note_hz(48);
@@ -753,11 +751,10 @@ static void test_operator_table_pick_wraps(void) {
   opr_op(&g_opr, 0, LE_OPERATOR_OP_WAVE, 22.0f); /* a user wave: 2048 harmonics */
   opr_op(&g_opr, 0, LE_OPERATOR_OP_COARSE, 48.0f);
   opr_op(&g_opr, 0, LE_OPERATOR_OP_FINE, 1000.0f);
-  le_operator_render(&g_opr, l, r, 64); /* builds the wave */
   le_operator_expression(&g_opr, LE_SYNTH_BEND, 1.0f);
   CHECK(le_operator_note_on(&g_opr, 1, 127, 127, 0) == 0);
   const le_operator_osc* o = &g_opr.voices[0].osc[0];
-  const le_operator_wave* w = &g_opr.user[0];
+  const le_operator_wave* w = &g_opr.user[0][g_opr.user_live[0]];
   const int32_t step = (int32_t)o->inc;
   CHECK(o->inc > 1048576.0f && w->limit[0] == 2048);
   int32_t want = w->levels - 1;
@@ -825,31 +822,231 @@ static void test_operator_no_contraction(void) {
   CHECK(memcmp(&e->y, &y, sizeof(y)) == 0);
 }
 
+/* Pitch bend, its range and Transpose reach a note already sounding, as in
+ * Live: each change retunes it at once. */
+static void test_operator_bend_transpose_mid_note(void) {
+  printf("test_operator_bend_transpose_mid_note\n");
+  enum { N = 9600 };
+  static float l[N], r[N];
+  opr_reference(&g_opr);
+  opr_set(&g_opr, LE_OPERATOR_PITCH_BEND_RANGE, 12.0f);
+  CHECK(le_operator_note_on(&g_opr, 1, 69, 127, 0) == 0);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(opr_component(l + N / 2, N / 2, 440.0) > 0.9);
+  le_operator_expression(&g_opr, LE_SYNTH_BEND, 1.0f);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(opr_component(l, N, 880.0) > 0.9);
+  CHECK(opr_component(l, N, 440.0) < 0.01);
+  opr_set(&g_opr, LE_OPERATOR_PITCH_BEND_RANGE, 24.0f);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(opr_component(l, N, 1760.0) > 0.9);
+  le_operator_expression(&g_opr, LE_SYNTH_BEND, 0.0f);
+  opr_set(&g_opr, LE_OPERATOR_TRANSPOSE, 12.0f);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(opr_component(l, N, 880.0) > 0.9);
+  CHECK(opr_component(l, N, 440.0) < 0.01);
+}
+
+/* A controller's route to Filter Freq moves the cutoff of a note already
+ * sounding: the route's one-pole steps at the change and at each tick until
+ * it is within 0.01 of the new value, then settles on it, where a note
+ * started at that value begins. */
+static void test_operator_filter_route_follows_controller(void) {
+  printf("test_operator_filter_route_follows_controller\n");
+  enum { N = 9600 };
+  static float l[N], r[N];
+  double fresh = 0.0;
+  for (int k = 0; k < 2; ++k) {
+    opr_reference(&g_opr);
+    opr_set(&g_opr, LE_OPERATOR_FILTER_ON, 1.0f);
+    opr_set(&g_opr, LE_OPERATOR_FILTER_FREQ, 200.0f);
+    opr_set(&g_opr, LE_OPERATOR_ROUTE + 16, 10.0f); /* the mod wheel: Filter Freq */
+    opr_set(&g_opr, LE_OPERATOR_ROUTE + 17, 100.0f);
+    if (k == 1) le_operator_expression(&g_opr, LE_SYNTH_MOD, 1.0f);
+    CHECK(le_operator_note_on(&g_opr, 1, 69, 127, 0) == 0);
+    le_operator_render(&g_opr, l, r, N);
+    if (k == 1) fresh = opr_component(l + N / 2, N / 2, 440.0);
+  }
+  CHECK(fresh > 0.9);
+  opr_reference(&g_opr);
+  opr_set(&g_opr, LE_OPERATOR_FILTER_ON, 1.0f);
+  opr_set(&g_opr, LE_OPERATOR_FILTER_FREQ, 200.0f);
+  opr_set(&g_opr, LE_OPERATOR_ROUTE + 16, 10.0f);
+  opr_set(&g_opr, LE_OPERATOR_ROUTE + 17, 100.0f);
+  CHECK(le_operator_note_on(&g_opr, 1, 69, 127, 0) == 0);
+  le_operator_render(&g_opr, l, r, N);
+  const le_operator_voice* v = &g_opr.voices[0];
+  CHECK(opr_component(l + N / 2, N / 2, 440.0) < 0.3);
+  le_operator_expression(&g_opr, LE_SYNTH_MOD, 1.0f);
+  le_operator_render(&g_opr, l, r, 16); /* the tick: the step at the change */
+  CHECK(v->fm_y > 0.0f && v->fm_y < 47.99f && v->fm_settle);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(v->fm_y == 48.0f && !v->fm_settle);
+  CHECK(fabs(opr_component(l + N / 2, N / 2, 440.0) - fresh) < 0.001);
+}
+
+/* A held note plays an operator's new Wave at once, with its gain; On
+ * switched off aims the operator's running envelope segment at 0 over the
+ * time it has left (the sustain's: 1 ms), and back on at its level again. */
+static void test_operator_wave_and_on_mid_note(void) {
+  printf("test_operator_wave_and_on_mid_note\n");
+  enum { N = 9600 };
+  static float l[N], r[N];
+  opr_reference(&g_opr);
+  opr_set(&g_opr, LE_OPERATOR_OP(0, LE_OPERATOR_OP_ENV) + LE_OPERATOR_ENV_DECAY_TIME, 10.0f);
+  opr_set(&g_opr, LE_OPERATOR_OP(0, LE_OPERATOR_OP_ENV) + LE_OPERATOR_ENV_SUSTAIN, 1.0f);
+  CHECK(le_operator_note_on(&g_opr, 1, 69, 127, 0) == 0);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(opr_component(l + N / 2, N / 2, 880.0) < 0.001);
+  opr_op(&g_opr, 0, LE_OPERATOR_OP_WAVE, 3.0f); /* Saw 3 */
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(opr_component(l, N, 880.0) > 0.2);
+  opr_op(&g_opr, 0, LE_OPERATOR_OP_ON, 0.0f);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(opr_peak(l + N / 2, N / 2) < 0.001f);
+  opr_op(&g_opr, 0, LE_OPERATOR_OP_ON, 1.0f);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(opr_peak(l + N / 2, N / 2) > 0.5f);
+}
+
+/* A new algorithm reaches a held note at once: every operator's input filter
+ * and its envelope's carrier end are a fresh note's in that algorithm, and
+ * the levels a source that does not move (velocity on FM Drive) gives are
+ * set at once. */
+static void test_operator_algorithm_mid_note(void) {
+  printf("test_operator_algorithm_mid_note\n");
+  enum { N = 9600 };
+  static float l[N], r[N];
+  static le_operator fresh;
+  le_operator* ds[2] = {&g_opr, &fresh};
+  for (int k = 0; k < 2; ++k) {
+    le_operator* d = ds[k];
+    opr_reference(d);
+    opr_set(d, LE_OPERATOR_ALGORITHM, k == 0 ? 10.0f : 0.0f);
+    for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) {
+      opr_op(d, op, LE_OPERATOR_OP_ON, 1.0f);
+      opr_op(d, op, LE_OPERATOR_OP_VOLUME, 0.25f);
+      opr_op(d, op, LE_OPERATOR_OP_FEEDBACK, 40.0f);
+    }
+    opr_set(d, LE_OPERATOR_ROUTE + 0, 9.0f); /* velocity: FM Drive */
+    opr_set(d, LE_OPERATOR_ROUTE + 1, -50.0f);
+    CHECK(le_operator_note_on(d, 1, 69, 127, 0) == 0);
+  }
+  le_operator_render(&g_opr, l, r, N);
+  opr_set(&g_opr, LE_OPERATOR_ALGORITHM, 0.0f);
+  le_operator_render(&g_opr, l, r, 1);
+  le_operator_render(&fresh, l, r, 1);
+  for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) {
+    const le_operator_osc* a = &g_opr.voices[0].osc[op];
+    const le_operator_osc* b = &fresh.voices[0].osc[op];
+    CHECK(a->b0 == b->b0 && a->b1 == b->b1 && a->b2 == b->b2 && a->a1 == b->a1);
+    CHECK(g_opr.voices[0].env[op].early == fresh.voices[0].env[op].early);
+    CHECK(a->amp == b->amp && a->amp_step == 0.0f);
+  }
+  CHECK(g_opr.voices[0].osc[1].amp < 0.6f);
+}
+
+/* The pitch envelope's event copy, destination B's source, runs from the
+ * note: switched off it stops at 0, and destination B goes back to what it
+ * is without it; switched on again it stays stopped until the next note,
+ * and destination B takes its 0. Here the copy holds -1 on Volume, which
+ * silences; at 0 it halves. */
+static void test_operator_pitch_env_copy_switched(void) {
+  printf("test_operator_pitch_env_copy_switched\n");
+  enum { N = 9600 };
+  static float l[N], r[N];
+  opr_reference(&g_opr);
+  const int32_t pe = LE_OPERATOR_PITCH_ENV;
+  opr_set(&g_opr, pe + LE_OPERATOR_ENV_ATTACK_LEVEL, -48.0f);
+  opr_set(&g_opr, pe + LE_OPERATOR_ENV_DECAY_LEVEL, -48.0f);
+  opr_set(&g_opr, pe + LE_OPERATOR_ENV_SUSTAIN, -48.0f);
+  opr_set(&g_opr, LE_OPERATOR_PITCH_ENV_DEST, 20.0f); /* Volume */
+  opr_set(&g_opr, LE_OPERATOR_PITCH_ENV_ON, 1.0f);
+  CHECK(le_operator_note_on(&g_opr, 1, 69, 127, 0) == 0);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(opr_peak(l + N / 2, N / 2) < 0.001f);
+  opr_set(&g_opr, LE_OPERATOR_PITCH_ENV_ON, 0.0f);
+  le_operator_render(&g_opr, l, r, N);
+  const le_operator_voice* v = &g_opr.voices[0];
+  CHECK(!v->aenv_on && v->src[LE_OPERATOR_ROUTE_SOURCES + 1] == 0.0f);
+  CHECK(fabsf(opr_peak(l + N / 2, N / 2) - 1.0f) < 0.01f);
+  opr_set(&g_opr, LE_OPERATOR_PITCH_ENV_ON, 1.0f);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(!v->aenv_on && v->src[LE_OPERATOR_ROUTE_SOURCES + 1] == 0.0f);
+  CHECK(fabsf(opr_peak(l + N / 2, N / 2) - 0.5f) < 0.01f);
+}
+
+/* A user wave is built on the thread that sets the values: the audio
+ * thread's half builds nothing and keeps the wave it plays until the
+ * setting thread's half has built the new one; then a held note plays the
+ * new wave at once. */
+static void test_operator_user_wave_handover(void) {
+  printf("test_operator_user_wave_handover\n");
+  enum { N = 9600 };
+  static float l[N], r[N], vals[LE_OPERATOR_PARAMS];
+  static float before[LE_OPERATOR_WAVE_FLOATS];
+  opr_reference(&g_opr);
+  opr_op(&g_opr, 0, LE_OPERATOR_OP_WAVE, 22.0f);
+  opr_op(&g_opr, 0, LE_OPERATOR_OP_USER_HARMONIC, 1.0f);
+  for (int32_t k = 1; k < 64; ++k) opr_op(&g_opr, 0, LE_OPERATOR_OP_USER_HARMONIC + k, 0.0f);
+  CHECK(le_operator_note_on(&g_opr, 1, 48, 127, 0) == 0);
+  le_operator_render(&g_opr, l, r, N);
+  const double f = opr_note_hz(48);
+  CHECK(opr_component(l + N / 2, N / 2, f) > 0.95);
+  const int32_t live = g_opr.user_live[0];
+  memcpy(before, g_opr.user_tables[0][live], sizeof(before));
+  memcpy(vals, g_opr.values, sizeof(vals));
+  vals[LE_OPERATOR_OP(0, LE_OPERATOR_OP_USER_HARMONIC)] = 0.0f;
+  vals[LE_OPERATOR_OP(0, LE_OPERATOR_OP_USER_HARMONIC + 1)] = 1.0f;
+  le_operator_apply_values(&g_opr, vals);
+  CHECK(g_opr.user_live[0] == live);
+  CHECK(memcmp(before, g_opr.user_tables[0][live], sizeof(before)) == 0);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(opr_component(l + N / 2, N / 2, f) > 0.95);
+  le_operator_prepare_values(&g_opr, vals);
+  CHECK(atomic_load(&g_opr.user_slot[0]) == (uint32_t)(2 | (1 - live)));
+  CHECK(memcmp(before, g_opr.user_tables[0][live], sizeof(before)) == 0);
+  le_operator_apply_values(&g_opr, vals);
+  CHECK(g_opr.user_live[0] == 1 - live && atomic_load(&g_opr.user_slot[0]) == (uint32_t)live);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(opr_component(l, N, 2.0 * f) > 0.95);
+  CHECK(opr_component(l, N, f) < 0.01);
+  /* a wave built and taken back before the audio thread took it: the newer
+   * one goes into the same set */
+  vals[LE_OPERATOR_OP(0, LE_OPERATOR_OP_USER_HARMONIC + 1)] = 0.0f;
+  vals[LE_OPERATOR_OP(0, LE_OPERATOR_OP_USER_HARMONIC + 2)] = 1.0f;
+  le_operator_prepare_values(&g_opr, vals);
+  vals[LE_OPERATOR_OP(0, LE_OPERATOR_OP_USER_HARMONIC + 2)] = 0.0f;
+  vals[LE_OPERATOR_OP(0, LE_OPERATOR_OP_USER_HARMONIC + 3)] = 1.0f;
+  le_operator_prepare_values(&g_opr, vals);
+  CHECK(atomic_load(&g_opr.user_slot[0]) == (uint32_t)(2 | live));
+  le_operator_apply_values(&g_opr, vals);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(opr_component(l, N, 4.0 * f) > 0.95);
+}
+
 /* A fresh instance's user waves are what building each operator's from its
  * default harmonics gives (the build its harmonics changing runs), bit for
- * bit: every table, limit and gain. They sit in the instance's own tables,
- * which a rebuild overwrites, so a note started before the harmonics change
- * plays the new wave. */
+ * bit: every table, limit and gain. They sit in the instance's own tables:
+ * a change builds into its other set, and back again into the first. */
 static void test_operator_default_user_waves(void) {
   printf("test_operator_default_user_waves\n");
   static le_operator built;
-  static float l[64], r[64];
   opr_init(&g_opr);
   opr_init(&built);
   for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) {
     opr_op(&built, op, LE_OPERATOR_OP_USER_HARMONIC, 0.5f);
+    CHECK(built.user_live[op] == 1);
   }
-  for (int32_t i = 0; i < LE_OPERATOR_OPS; ++i) le_operator_render(&built, l, r, 64);
   for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) {
     opr_op(&built, op, LE_OPERATOR_OP_USER_HARMONIC, le_operator_default(LE_OPERATOR_OP(op, LE_OPERATOR_OP_USER_HARMONIC)));
   }
-  for (int32_t i = 0; i < LE_OPERATOR_OPS; ++i) le_operator_render(&built, l, r, 64);
-  CHECK(built.user_dirty == 0);
   for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) {
-    const le_operator_wave* a = &g_opr.user[op];
-    const le_operator_wave* b = &built.user[op];
-    CHECK(b->level[0] == built.user_tables[op]);
-    CHECK(a->level[0] == g_opr.user_tables[op]);
+    CHECK(built.user_live[op] == 0 && g_opr.user_live[op] == 0);
+    const le_operator_wave* a = &g_opr.user[op][0];
+    const le_operator_wave* b = &built.user[op][0];
+    CHECK(b->level[0] == built.user_tables[op][0]);
+    CHECK(a->level[0] == g_opr.user_tables[op][0]);
     CHECK(a->levels == b->levels && a->gain == b->gain && a->freq_mult == b->freq_mult &&
           a->white == b->white);
     for (int32_t k = 0; k < b->levels; ++k) {
@@ -1150,6 +1347,41 @@ static void test_engine_operator_slot_matches_offline(void) {
   }
 }
 
+/* An Operator slot's user wave is built when the parameter is set, on the
+ * setting thread, before any block runs; the next block takes it, and the
+ * held note plays it. */
+static void test_engine_operator_user_wave_built_when_set(void) {
+  printf("test_engine_operator_user_wave_built_when_set\n");
+  enum { N = 9600 };
+  static float l[N], r[N];
+  static float values[LE_OPERATOR_PARAMS];
+  static le_operator built;
+  for (int p = 0; p < LE_OPERATOR_PARAMS; ++p) values[p] = le_operator_default(p);
+  values[LE_OPERATOR_OP(0, LE_OPERATOR_OP_WAVE)] = 22.0f;
+  values[LE_OPERATOR_ANTIALIAS] = 0.0f;
+  le_engine* e = ins_engine(INS_SR);
+  CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_OPERATOR, values) == LE_OK);
+  CHECK(le_engine_instrument_note_on(e, 0, 1, 48, 127) == LE_OK);
+  drift_run(e, 640, 64, 0, NULL, NULL);
+  le_operator* d = (le_operator*)le_instruments_device(e, LE_INST_DEVICE_OPERATOR, 0);
+  const int32_t live = d->user_live[0];
+  for (int32_t k = 0; k < 64; ++k) {
+    const float h = k == 1 ? 1.0f : 0.0f;
+    CHECK(le_engine_set_instrument_device_param(
+              e, 0, LE_OPERATOR_OP(0, LE_OPERATOR_OP_USER_HARMONIC + k), h) == LE_OK);
+    values[LE_OPERATOR_OP(0, LE_OPERATOR_OP_USER_HARMONIC + k)] = h;
+  }
+  CHECK(atomic_load(&d->user_slot[0]) == (uint32_t)(2 | (1 - live)));
+  opr_init(&built);
+  le_operator_set_values(&built, values);
+  CHECK(memcmp(d->user_tables[0][1 - live], built.user_tables[0][built.user_live[0]],
+               sizeof(float) * LE_OPERATOR_WAVE_FLOATS) == 0);
+  drift_run(e, N, 64, 0, l, r);
+  CHECK(d->user_live[0] == 1 - live);
+  CHECK(opr_component(l + N / 2, N / 2, 2.0 * opr_note_hz(48)) > 0.9);
+  le_engine_destroy(e);
+}
+
 /* A parameter reaches the device and is clamped; switching to Drift and
  * back ends each device in turn; bad parameters are refused. */
 static void test_engine_operator_params_and_switching(void) {
@@ -1266,6 +1498,12 @@ static void run_operator_tests(void) {
   test_operator_glide_new_voice();
   test_operator_pitch_env_switched_mid_note();
   test_operator_tuning_follows_mid_note();
+  test_operator_bend_transpose_mid_note();
+  test_operator_filter_route_follows_controller();
+  test_operator_wave_and_on_mid_note();
+  test_operator_algorithm_mid_note();
+  test_operator_pitch_env_copy_switched();
+  test_operator_user_wave_handover();
   test_operator_phase_wraps();
   test_operator_table_pick_wraps();
   test_operator_longest_envelope();
@@ -1281,5 +1519,6 @@ static void run_operator_tests(void) {
   test_engine_operator_slot_matches_offline();
   test_engine_operator_idle_slot_keeps_time();
   test_engine_operator_params_and_switching();
+  test_engine_operator_user_wave_built_when_set();
   test_engine_operator_midi();
 }

@@ -684,11 +684,36 @@ description.
   Frequency multiplies a fixed operator's frequency by `2^(v/0.18897638)`;
   Time adds to EnvTime before its factor; the others as above.
 
+### Changes on a held note
+
+- Pitch bend, the bend range and Transpose retune a sounding note at
+  once: every operator that is not fixed or noise takes the new pitch's
+  increment and table, as at a note-on.
+- Wave retunes its operator at once (increment, table, gain, Tone or
+  feedback filter). On rescales the operator's envelope toward
+  level × gain, or toward 0, over what is left of its segment.
+- Algorithm resets each operator's input filter (Tone, or feedback where
+  the new algorithm feeds an operator back) and which envelopes end the
+  voice, and takes the new levels: a level ramps over the tick where a
+  moving source drives the operator's volume, its crossfade or (for a
+  modulator) FM Drive, and is set at once otherwise.
+- Filter Freq with no moving source on it: a change steps the filter's
+  one-pole once, then once a tick until it is within 0.01 of the target,
+  where it lands on it. When the last moving source stops, the same
+  settling runs if it is more than 0.01 away.
+- The pitch envelope's copy for destination B does not start when the
+  envelope is switched on during a note; switched off, it stops at 0 and
+  stops moving its destination.
+- A User wave is built on the thread that sets the values and handed to
+  the audio thread without a lock; a voice playing it retunes to the new
+  table at its next render.
+
 ### Where it stands
 
-Null against Live's renders: 320 of 568 fit renders below −60 dB, 309
-below −90 and 303 below −100; the held-out set 20, 15 and 10 of 183
-(before this round 307, 281 and 260; 18, 12 and 5). The wave tables, the
+Null against Live's renders: 331 of 568 fit renders below −60 dB, 319
+below −90 and 309 below −100; the held-out set 22, 18 and 13 of 183
+(before User waves were built with the values, 320, 309 and 303; 20, 15
+and 10; before that round 307, 281 and 260; 18, 12 and 5). The wave tables, the
 dense FM chains, the LFO's destination B and the Saw D, Antialias and
 filter-envelope renders null to the bit or below −180 dB; the circuits,
 the routes, the shaper and glide to −100..−150 dB where nothing else is in
@@ -1902,6 +1927,25 @@ both devices (see "Analog: behavior"). Tags: **[Segno]** Segno's own choice.
   Within a block only the last value of an expression kind reaches the
   voices, so past 32 waiting expression moves the earliest one that a later
   move of its kind replaces makes way. **[Segno]**
+- The unison copies of a note wake only while its first copy's voice is
+  active. A delayed copy whose first copy has ended before the copy's
+  strike (a short, quickly damped note at a long Unison Delay) never
+  sounds.
+- A voice's queue holds 64 events, and a delayed unison copy's holds every
+  event of its delay. Live loses none. Segno makes room in a full queue as
+  Analog does: the oldest expression value that a later one of its kind
+  replaces gives up its place, so a release is never lost. **[Segno]**
+- A chord's notes share one origin (the engine's chord), and each holds its
+  key until that origin's note-off; a note without the chord flag lets go
+  of the keys its origin held. **[Segno]**
+- Segno's voice budget fades the oldest note with its unison copies over 3
+  blocks: their delayed events go, the allocator frees the note's slot
+  (Mono's stack empties), and the keys stay tracked. A note struck on a
+  fading voice fades it back in. A note released, or held only by the
+  pedal, counts as let go while other keys are down. The voice limit caps
+  the notes (each takes its copies' voices) and the copies. Cut renders the
+  samples ahead and 3 more blocks, ramped to 0, then stops every voice and
+  the body. **[Segno]**
 
 ### Parameters and load
 

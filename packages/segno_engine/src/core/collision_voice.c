@@ -1707,7 +1707,9 @@ static void alloc_off(le_collision* d, int32_t note, int retrig) {
 }
 
 /* The block's note events through the MIDI cleaner (a repeated key is
- * let go first; the pedal holds note offs) into the allocator. */
+ * let go first; the pedal holds note offs) into the allocator. Segno: a
+ * key belongs to the origin that pressed it last, and another origin's
+ * note off leaves it down. */
 static void run_events(le_collision* d) {
   if (d->release_all) release_all(d);
   for (int32_t q = 0; q < d->queue_n; ++q) {
@@ -1719,11 +1721,12 @@ static void run_events(le_collision* d) {
       d->down[k] = d->sounding[k] = 1;
       d->down_origin[k] = e->origin;
     } else if (e->kind == 0) {
-      if (d->pedal) {
+      if (d->down[k] && d->down_origin[k] == e->origin) {
         d->down[k] = 0;
-      } else if (d->down[k]) {
-        d->down[k] = d->sounding[k] = 0;
-        alloc_off(d, k, 0);
+        if (!d->pedal) {
+          d->sounding[k] = 0;
+          alloc_off(d, k, 0);
+        }
       }
     } else {
       if (!e->vel && d->pedal) {
@@ -1862,10 +1865,12 @@ static void run_block(le_collision* d) {
   int snap[LE_COLLISION_VOICE_SLOTS];
   int32_t before = 0;
   for (int32_t i = 0; i < LE_COLLISION_VOICE_SLOTS; ++i) {
-    snap[i] = d->voices[i].active;
+    snap[i] = d->voices[i].active && !(d->woke >> i & 1u);
     before += snap[i];
   }
+  d->woke = 0;
   const float ph0[2] = {d->voices[0].lfo[0].ph, d->voices[0].lfo[1].ph};
+  d->fifo_faded = 0;
   run_events(d);
   for (int32_t i = 0; i < LE_COLLISION_VOICE_SLOTS; ++i) {
     le_collision_voice* v = &d->voices[i];
@@ -2140,9 +2145,33 @@ void le_collision_set_tempo(le_collision* d, float bpm) {
   if (d != NULL && bpm > 0.0f && bpm == bpm) d->bpm = bpm;
 }
 
+/* Segno: a full queue hands its events to the allocator and the voices at
+ * once rather than drop one. They still sound from the next block, which
+ * starts the voices they woke as voices a note wakes at the block. */
 static void queue(le_collision* d, int32_t kind, uint32_t origin, int32_t note, int32_t vel) {
-  if (d->queue_n >= LE_COLLISION_QUEUE) return;
+  if (d->queue_n >= LE_COLLISION_QUEUE) {
+    uint32_t asleep = 0;
+    for (int32_t i = 0; i < LE_COLLISION_VOICE_SLOTS; ++i) asleep |= (uint32_t)!d->voices[i].active << i;
+    run_events(d);
+    for (int32_t i = 0; i < LE_COLLISION_VOICE_SLOTS; ++i) d->woke |= asleep & (uint32_t)d->voices[i].active << i;
+  }
   d->queue[d->queue_n++] = (le_collision_event){kind, origin, note, vel};
+}
+
+/* Which keys are down, and whose, once the waiting events have run (as
+ * run_events takes them). */
+static void key_holders(const le_collision* d, uint8_t* down, uint32_t* holder) {
+  memcpy(down, d->down, 128);
+  memcpy(holder, d->down_origin, sizeof(uint32_t) * 128);
+  for (int32_t q = 0; q < d->queue_n; ++q) {
+    const le_collision_event* e = &d->queue[q];
+    if (e->kind == 1) {
+      down[e->note] = 1;
+      holder[e->note] = e->origin;
+    } else if (e->kind == 0 && down[e->note] && holder[e->note] == e->origin) {
+      down[e->note] = 0;
+    }
+  }
 }
 
 /* Whether `origin` holds a key once the waiting events have run. */
@@ -2171,21 +2200,35 @@ static int origin_held(const le_collision* d, uint32_t origin) {
 int32_t le_collision_note_on(le_collision* d, uint32_t origin, int32_t note, int32_t velocity, int chord) {
   if (d == NULL || note < 0 || note > 127 || velocity < 1 || velocity > 127) return -1;
   if (!chord) le_collision_note_off(d, origin);
-  const int32_t n = d->queue_n;
   queue(d, 1, origin, note, velocity);
-  if (d->queue_n > n) d->queue[n].start = d->start_clock != NULL ? ++*d->start_clock : ++d->serial;
+  /* queue() always appends, after it hands a full queue on */
+  d->queue[d->queue_n - 1].start = d->start_clock != NULL ? ++*d->start_clock : ++d->serial;
   return 0;
 }
 
+/* One note off for each key `origin` still holds once the waiting events
+ * have run: the keys down now first, then those its waiting note ons press,
+ * in their order. */
 void le_collision_note_off(le_collision* d, uint32_t origin) {
   if (d == NULL) return;
+  uint8_t down[128];
+  uint32_t holder[128];
+  int32_t keys[128], n = 0;
+  key_holders(d, down, holder);
   for (int32_t k = 0; k < 128; ++k) {
-    if (d->down[k] && d->down_origin[k] == origin) queue(d, 0, origin, k, 0);
+    if (d->down[k] && d->down_origin[k] == origin && down[k] && holder[k] == origin) {
+      keys[n++] = k;
+      down[k] = 0;
+    }
   }
   for (int32_t q = 0; q < d->queue_n; ++q) {
-    const le_collision_event e = d->queue[q];
-    if (e.kind == 1 && e.origin == origin) queue(d, 0, origin, e.note, 0);
+    const int32_t k = d->queue[q].note;
+    if (d->queue[q].kind == 1 && d->queue[q].origin == origin && down[k] && holder[k] == origin) {
+      keys[n++] = k;
+      down[k] = 0;
+    }
   }
+  for (int32_t i = 0; i < n; ++i) queue(d, 0, origin, keys[i], 0);
 }
 
 static void pedal(le_collision* d) {
@@ -2233,8 +2276,13 @@ void le_collision_release_matching(le_collision* d, uint32_t mask, uint32_t valu
       if (d->sustain_n == 0) pedal(d);
     }
   }
+  /* a note off for each key a matching origin holds once the waiting
+   * events have run, note ons still waiting included */
+  uint8_t down[128];
+  uint32_t holder[128];
+  key_holders(d, down, holder);
   for (int32_t k = 0; k < 128; ++k) {
-    if (d->down[k] && (d->down_origin[k] & mask) == value) queue(d, 0, d->down_origin[k], k, 0);
+    if (down[k] && (holder[k] & mask) == value) queue(d, 0, holder[k], k, 0);
   }
 }
 
@@ -2273,12 +2321,24 @@ void le_collision_share_clock(le_collision* d, uint64_t* clock) {
 }
 
 /* The oldest voice playing and not already fading, by start (only one whose
- * key was let go when `released`), or -1. */
+ * key was let go when `released`), or -1. A key let go while the pedal is
+ * down leaves its voice to sustain alone, which counts as let go: a voice
+ * is held while its slot holds a note whose key is still down once the
+ * waiting events have run. In mono the voice is held while any key is
+ * down (its slot keeps only the note's origin and start). */
 static int32_t oldest_playing(const le_collision* d, int released) {
+  const int mono = voice_count(d) == 1;
+  uint8_t down[128];
+  uint32_t holder[128];
+  int any = 0;
+  if (released) {
+    key_holders(d, down, holder);
+    for (int32_t k = 0; k < 128; ++k) any |= down[k];
+  }
   int32_t old = -1;
   for (int32_t i = 0; i < LE_COLLISION_VOICE_SLOTS; ++i) {
     if (!d->voices[i].active || d->voices[i].fade_left != 0) continue;
-    if (released && d->slot[i].held) continue;
+    if (released && (mono && i == 0 ? any : d->slot[i].held && down[d->slot[i].note])) continue;
     if (old < 0 || d->slot[i].start < d->slot[old].start) old = i;
   }
   return old;
@@ -2322,14 +2382,16 @@ void le_collision_set_voice_limit(le_collision* d, int32_t limit) {
 
 /* Segno: a voice whose fade has run out goes quiet as a voice that has
  * decayed does. What it sounds is cleared (the exciters', resonators' and
- * envelopes' states, its gate and its output) and what the parameters set
- * is kept, so the next note wakes it as any quiet voice. */
+ * envelopes' states, its gate and its output, and the gate its LFOs last
+ * saw, so the next note retriggers them) and what the parameters set is
+ * kept, so the next note wakes it as any quiet voice. */
 static void voice_silence(le_collision_voice* v) {
   v->active = 0;
   v->countdown = 0;
   v->level = 0.0f;
   v->held = v->last_trig = 0;
   v->trig_cv = v->gate_cv = 0.0f;
+  v->lfo[0].gate_high = v->lfo[1].gate_high = 0;
   v->m_v1 = v->m_v2 = v->n_v1 = v->n_v2 = 0.0f;
   v->m_latched = 0;
   memset(v->nx, 0, sizeof(v->nx));
@@ -2379,7 +2441,7 @@ static void end_fades(le_collision* d) {
     if (v->fade_left <= 0) continue;
     v->fade_left -= d->block;
     if (v->fade_left <= 0) {
-      d->fade_ended = 1;
+      d->fifo_faded = 1;
       voice_silence(v);
     }
   }
@@ -2415,7 +2477,7 @@ void le_collision_render(le_collision* d, float* left, float* right, int32_t fra
     limiter_silence(m, left, right, frames);
     return;
   }
-  d->fade_ended = 0;
+  int faded = 0;
   int32_t i = 0;
   while (i < frames) {
     if (d->fifo_left == 0) run_block(d);
@@ -2425,10 +2487,12 @@ void le_collision_render(le_collision* d, float* left, float* right, int32_t fra
     memcpy(right + i, d->fifo_r + at, sizeof(float) * (size_t)n);
     d->fifo_left -= n;
     i += n;
+    faded |= d->fifo_faded;
   }
-  /* Segno: a call in which the engine's fade ended its last voice is
-   * heard, fade and all */
-  if (!voices_awake(d) && !d->fade_ended) {
+  /* Segno: a call that hands out any of a block in which the engine's fade
+   * ended a voice is heard, fade and all, though that block was handed out
+   * over two calls and the voices stopped in the second */
+  if (!voices_awake(d) && !faded) {
     m->idle = 0;
     limiter_silence(m, left, right, frames);
     return;

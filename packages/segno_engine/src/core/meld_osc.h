@@ -152,10 +152,11 @@ typedef struct le_meld_up {
 #define LE_MELD_VOSS_ROWS 16
 
 /* Noise Loop's recorder, kept across notes and oscillator changes: three
- * ring buffers of a tenth of a second (up to 48 kHz), their write
- * positions, which buffer each reader and the writer hold, the noise
- * generator, the recording low-pass and the random levels. */
-#define LE_MELD_LOOP_MAX 4800
+ * ring buffers of a tenth of a second (room for the engine's rates up to
+ * 96 kHz), their write positions, which buffer each reader and the writer
+ * hold, the noise generator, the recording low-pass and the random
+ * levels. */
+#define LE_MELD_LOOP_MAX 9600
 /* Noise Loop's construction fill at one rate (le_meld_nl_fill_build):
  * the three buffers' raw noise, the samples each holds and the generator
  * after the fill. The same for every oscillator at that rate. */

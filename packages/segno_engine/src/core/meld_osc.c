@@ -2391,6 +2391,7 @@ void le_meld_nl_fill_build(le_meld_nl_fill* f, float rate) {
   le_meld_nloop l;
   memset(&l, 0, sizeof(l));
   f->n = (int32_t)((rate + rate) / 20.0f);
+  /* Segno: past 96 kHz the buffers are shorter than a tenth of a second */
   if (f->n > LE_MELD_LOOP_MAX) f->n = LE_MELD_LOOP_MAX;
   l.gx = 0xFFFFFFFFu;
   l.gy = 0x0103BC47u;
@@ -2406,9 +2407,13 @@ void le_meld_nl_fill_build(le_meld_nl_fill* f, float rate) {
   f->gy = l.gy;
 }
 
+/* Only the samples the rate uses are copied, so a buffer's pages past
+ * them are never touched. */
 static void nl_ensure(le_meld_nloop* l) {
   if (l->built) return;
-  memcpy(l->buf, l->fill->buf, sizeof(l->fill->buf));
+  for (int k = 0; k < 3; ++k) {
+    memcpy(l->buf[k], l->fill->buf[k], sizeof(float) * (size_t)l->fill->n);
+  }
   l->gx = l->fill->gx;
   l->gy = l->fill->gy;
   l->w[0] = l->w[1] = l->w[2] = 0;
@@ -2442,6 +2447,8 @@ static void nl_build(le_meld_nloop* l, float rate) {
   l->countdown = 32;
 }
 
+/* The loop is at most n - 4 samples long, so a note below
+ * 2 rate / (n - 4), about 20 Hz at every rate, plays at that floor. */
 static void nl_set_freq(le_meld_nloop* l, float hz) {
   const float half = l->rate * 0.5f, h0 = hz * 0.5f;
   const float h = half < h0 ? half : h0;

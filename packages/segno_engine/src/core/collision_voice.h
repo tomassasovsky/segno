@@ -222,6 +222,7 @@ typedef struct le_collision {
   int32_t fifo_left;
   le_collision_event queue[LE_COLLISION_QUEUE];
   int32_t queue_n;
+  uint32_t woke; /* Segno: the voices a full queue's events woke before the block */
   /* the MIDI cleaner and the allocator */
   uint8_t down[128], sounding[128];
   uint32_t down_origin[128];
@@ -237,7 +238,7 @@ typedef struct le_collision {
   int32_t mono_active[16], mono_note[16];
   int32_t mono_vel;
   int32_t can_stop;
-  int32_t fade_ended; /* Segno: a fade ended during this render call */
+  int32_t fifo_faded; /* Segno: a fade the engine asked for ended in the block in the FIFO */
   /* the module parameters (stage() sets them from values) */
   float p[96];
   float cell[8][LE_COLLISION_MATRIX_OUT]; /* the matrix: source row, destination column */
