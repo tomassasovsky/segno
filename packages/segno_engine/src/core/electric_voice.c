@@ -456,7 +456,8 @@ static void slot_release(le_electric* d, int32_t i) {
  * slot whose voice Segno's voice limit or Cut is fading out (cut_left) is
  * not free; when no slot is, the note takes such a voice before a sounding
  * one, and the strike's own fade replaces Segno's. */
-static void alloc_on(le_electric* d, uint32_t origin, int32_t note, int32_t vel, int32_t flags) {
+static void alloc_on(le_electric* d, uint32_t origin, int32_t note, int32_t vel, int32_t flags,
+                     uint64_t start) {
   const int32_t n = voice_count(d);
   if (d->rr >= n) d->rr = 0;
   int32_t pick = -1;
@@ -484,6 +485,7 @@ static void alloc_on(le_electric* d, uint32_t origin, int32_t note, int32_t vel,
   s->held = 1;
   s->sustained = 0;
   s->stamp = d->stamp++;
+  s->start = start;
   s->note = note;
   s->origin = origin;
   d->busy++;
@@ -515,7 +517,7 @@ static void run_events(le_electric* d) {
     const int32_t k = e->note;
     if (e->kind == 1) {
       if (d->down[k] || d->sounding[k]) alloc_off(d, k, 1);
-      alloc_on(d, e->origin, k, e->vel, d->pedal ? 1 : 0);
+      alloc_on(d, e->origin, k, e->vel, d->pedal ? 1 : 0, e->start);
       d->down[k] = d->sounding[k] = 1;
       d->down_origin[k] = e->origin;
     } else if (e->kind == 0) {
@@ -1144,7 +1146,9 @@ static int origin_held(const le_electric* d, uint32_t origin) {
 int32_t le_electric_note_on(le_electric* d, uint32_t origin, int32_t note, int32_t velocity, int chord) {
   if (d == NULL || note < 0 || note > 127 || velocity < 1 || velocity > 127) return -1;
   if (!chord) le_electric_note_off(d, origin);
+  const int32_t n = d->queue_n;
   queue(d, 1, origin, note, velocity);
+  if (d->queue_n > n) d->queue[n].start = d->start_clock != NULL ? ++*d->start_clock : ++d->serial;
   return 0;
 }
 
@@ -1259,13 +1263,29 @@ void le_electric_cut(le_electric* d) {
   d->bend_cv = 0.0f;
 }
 
-int32_t le_electric_fade_oldest(le_electric* d) {
-  if (d == NULL) return 0;
+void le_electric_share_clock(le_electric* d, uint64_t* clock) {
+  if (d != NULL) d->start_clock = clock;
+}
+
+/* The oldest voice playing and not already fading, by start, or -1. */
+static int32_t oldest_playing(const le_electric* d) {
   int32_t old = -1;
   for (int32_t i = 0; i < LE_ELECTRIC_VOICE_SLOTS; ++i) {
     if (d->voices[i].rec.active && d->voices[i].cut_left == 0 &&
-        (old < 0 || d->slot[i].stamp < d->slot[old].stamp)) old = i;
+        (old < 0 || d->slot[i].start < d->slot[old].start)) old = i;
   }
+  return old;
+}
+
+uint64_t le_electric_oldest(const le_electric* d) {
+  if (d == NULL) return UINT64_MAX;
+  const int32_t i = oldest_playing(d);
+  return i < 0 ? UINT64_MAX : d->slot[i].start;
+}
+
+int32_t le_electric_fade_oldest(le_electric* d) {
+  if (d == NULL) return 0;
+  const int32_t old = oldest_playing(d);
   if (old < 0) return 0;
   if (d->slot[old].held || d->slot[old].sustained) {
     d->slot[old].held = d->slot[old].sustained = 0;

@@ -1971,6 +1971,7 @@ static void slot_release(le_drift* d, int32_t slot) {
 static void slots_note_on(le_drift* d, uint32_t origin, int32_t note, float vel) {
   const int32_t max = LE_DRIFT_VOICES / slot_lanes(d->mode);
   const int32_t n = slot_count(d);
+  const uint64_t now = d->start_clock != NULL ? ++*d->start_clock : d->counter++;
   int32_t s = -1;
   for (int32_t i = 0; i < max && s < 0; ++i) {
     if (slot_busy(d, i) && d->slots[i].note == note && d->slots[i].origin == origin) s = i;
@@ -1989,10 +1990,10 @@ static void slots_note_on(le_drift* d, uint32_t origin, int32_t note, float vel)
     }
     d->last_slot = s;
     d->slots[s].note = note;
-    d->slots[s].stamp = d->counter;
+    d->slots[s].stamp = now;
   }
   le_drift_slot* sl = &d->slots[s];
-  sl->struck = d->counter++;
+  sl->struck = now;
   sl->sustained = 0;
   sl->held = 1;
   sl->fading = 0;
@@ -2030,6 +2031,7 @@ static void mono_start(le_drift* d, int32_t note, float vel) {
   }
   d->mono_current = note;
   d->mono_fading &= ~((1 << lanes) - 1);
+  d->mono_struck = d->start_clock != NULL ? ++*d->start_clock : d->counter++;
 }
 
 static void mono_release_all(le_drift* d) {
@@ -2292,6 +2294,29 @@ int32_t le_drift_fading(const le_drift* d) {
   return d == NULL ? 0 : count_lanes(d, 1);
 }
 
+void le_drift_share_clock(le_drift* d, uint64_t* clock) {
+  if (d != NULL) d->start_clock = clock;
+}
+
+/* Poly, Stereo and Unison: the slot sounding, not fading, struck longest
+ * ago, or -1. */
+static int32_t oldest_slot(const le_drift* d) {
+  le_drift* m = (le_drift*)d;
+  int32_t old = -1;
+  for (int32_t s = 0; s < LE_DRIFT_VOICES / slot_lanes(d->mode); ++s) {
+    if (d->slots[s].fading || !slot_busy(m, s)) continue;
+    if (old < 0 || d->slots[s].struck < d->slots[old].struck) old = s;
+  }
+  return old;
+}
+
+uint64_t le_drift_oldest(const le_drift* d) {
+  if (d == NULL) return UINT64_MAX;
+  if (d->mode == MODE_MONO) return count_lanes(d, 0) == 0 ? UINT64_MAX : d->mono_struck;
+  const int32_t s = oldest_slot(d);
+  return s < 0 ? UINT64_MAX : d->slots[s].struck;
+}
+
 int32_t le_drift_fade_oldest(le_drift* d) {
   if (d == NULL) return 0;
   if (d->mode == MODE_MONO) {
@@ -2311,11 +2336,7 @@ int32_t le_drift_fade_oldest(le_drift* d) {
     }
     return 0;
   }
-  int32_t old = -1;
-  for (int32_t s = 0; s < LE_DRIFT_VOICES / slot_lanes(d->mode); ++s) {
-    if (d->slots[s].fading || !slot_busy(d, s)) continue;
-    if (old < 0 || d->slots[s].struck < d->slots[old].struck) old = s;
-  }
+  const int32_t old = oldest_slot(d);
   if (old < 0) return 0;
   const int32_t lanes = slot_sounding_lanes(d, old);
   slot_fade(d, old);

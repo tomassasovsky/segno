@@ -178,12 +178,14 @@ typedef struct le_collision_voice {
 typedef struct le_collision_slot {
   int32_t held, sustained, note;
   uint32_t origin, stamp;
+  uint64_t start; /* the note's start number (le_collision_share_clock) */
 } le_collision_slot;
 
 typedef struct le_collision_event {
   int32_t kind; /* 0 note off, 1 note on, 2 pedal */
   uint32_t origin;
   int32_t note, vel;
+  uint64_t start; /* a note on's start number (le_collision_share_clock) */
 } le_collision_event;
 
 /* The output limiter: Live's device holds its output to full scale with a
@@ -229,6 +231,10 @@ typedef struct le_collision {
   int32_t pedal;
   le_collision_slot slot[LE_COLLISION_VOICE_SLOTS];
   uint32_t stamp;
+  /* the start counter shared with the engine's other instruments
+   * (le_collision_share_clock), or NULL: `serial` */
+  uint64_t serial;
+  uint64_t* start_clock;
   int32_t rr, busy, mono_cur;
   int32_t mono_active[16], mono_note[16];
   int32_t mono_vel;
@@ -259,6 +265,12 @@ void le_collision_release_matching(le_collision* d, uint32_t mask, uint32_t valu
 int32_t le_collision_held(const le_collision* d, uint32_t origin);
 void le_collision_cut(le_collision* d);
 void le_collision_set_voice_limit(le_collision* d, int32_t limit);
+/* The voice budget: the start number of the oldest voice playing, or
+ * UINT64_MAX when none plays (le_collision_share_clock numbers them from a counter
+ * shared with the engine's other instruments); le_collision_fade_oldest fades that
+ * voice and returns 1, or 0 when none plays. */
+void le_collision_share_clock(le_collision* d, uint64_t* clock);
+uint64_t le_collision_oldest(const le_collision* d);
 int32_t le_collision_fade_oldest(le_collision* d);
 void le_collision_set_tempo(le_collision* d, float bpm);
 /* The samples the block already run holds: a note reaches the voices after
