@@ -186,7 +186,7 @@ static float kv_pos(int32_t kind, av_curve c, float lo, float hi, float x) {
     case KV_EXP:
     case KV_EXPZ: {
       const float t = x == 0.0f && kind == KV_EXPZ ? 0.0f : (x - lo) / c.range;
-      return truncf((logf(fmaf(c.r, t, -t) + 1.0f) * 127.0f) / c.lnr + 0x1.99999ap-2f);
+      return truncf((le_logf(fmaf(c.r, t, -t) + 1.0f) * 127.0f) / c.lnr + 0x1.99999ap-2f);
     }
     case KV_LIN: {
       const float u = (x - lo) / (hi - lo);
