@@ -427,6 +427,26 @@ static void test_engine_meld_slot_matches_offline(void) {
   }
 }
 
+/* A voice limit below a note's unison copies: the note starts as many
+ * copies as the limit allows and keeps sounding. */
+static void test_engine_meld_limit_below_unison(void) {
+  printf("test_engine_meld_limit_below_unison\n");
+  enum { N = 4800 };
+  static float l[N], r[N];
+  static float values[LE_MELD_PARAMS];
+  for (int p = 0; p < LE_MELD_PARAMS; ++p) values[p] = le_meld_default(p);
+  values[LE_MELD_UNISON] = 2.0f; /* three copies */
+  le_engine* e = ins_engine(INS_SR);
+  CHECK(le_engine_set_voice_limit(e, 2) == LE_OK);
+  CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_MELD, values) == LE_OK);
+  drift_run(e, 64, 64, 0, NULL, NULL);
+  CHECK(le_engine_instrument_note_on(e, 0, 1, 57, 100) == LE_OK);
+  drift_run(e, N, 64, 0, l, r);
+  CHECK(le_meld_active(&e->meld[0]) == 2 && le_meld_fading(&e->meld[0]) == 0);
+  CHECK(opr_peak(l + N / 2, N / 2) > 0.05f);
+  le_engine_destroy(e);
+}
+
 static void test_engine_meld_params_and_switching(void) {
   printf("test_engine_meld_params_and_switching\n");
   le_engine* e = ins_engine(INS_SR);
@@ -843,6 +863,7 @@ static void run_meld_tests(void) {
   test_meld_noise_loop_per_rate();
   test_meld_block_size_and_delay();
   test_engine_meld_slot_matches_offline();
+  test_engine_meld_limit_below_unison();
   test_engine_meld_params_and_switching();
   test_engine_meld_midi();
 #if !LE_RT_ALLOC_USES_HEAP

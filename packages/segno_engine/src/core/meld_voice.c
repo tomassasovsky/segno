@@ -1630,7 +1630,13 @@ static int32_t live_count(const le_meld* d) {
   return i >= 0 && i < 7 ? kPolyVoices[i] : 8;
 }
 
-static int32_t copies_per_note(const le_meld* d) { return vi(d, LE_MELD_UNISON) + 1; }
+/* The unison copies a note starts. Segno: never more than the voice
+ * limit (counted in copies), or the limit would fade each note as it
+ * starts and the device would play nothing. */
+static int32_t copies_per_note(const le_meld* d) {
+  const int32_t n = vi(d, LE_MELD_UNISON) + 1;
+  return n < d->voice_limit ? n : d->voice_limit;
+}
 
 /* The count within Segno's voice limit (counted in copies). [Segno] */
 static int32_t voice_count(const le_meld* d) {
