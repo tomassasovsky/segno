@@ -4007,10 +4007,12 @@ static void render_voice(le_operator* d, le_operator_voice* v, double* left, dou
     v->wait -= n;
     if (v->wait > 0) return;
     i = n;
-    /* the voice it took has ended: the note starts now */
-    const int32_t released = v->state == LE_OPERATOR_VOICE_RELEASED;
+    /* the voice it took has ended: the note starts now, released or
+     * sustained if its key let go while it waited */
+    const int32_t state = v->state;
     start_voice(d, v, v->origin, v->note, v->velocity, v->serial, v->side, v->pan_rnd, v->glide);
-    if (released) release_voice(d, v);
+    if (state == LE_OPERATOR_VOICE_RELEASED) release_voice(d, v);
+    else if (state == LE_OPERATOR_VOICE_SUSTAINED) v->state = state;
   }
   kernel_ctx k;
   kernel_setup(d, v, &k);

@@ -760,6 +760,26 @@ static void test_operator_steal_waits(void) {
   CHECK(opr_component(l, N, opr_note_hz(67)) > 0.5);
 }
 
+/* A note released under the sustain pedal while it waits for the voice it
+ * took stays sustained when it starts, and the pedal's release ends it. */
+static void test_operator_sustained_while_waiting(void) {
+  printf("test_operator_sustained_while_waiting\n");
+  enum { N = 48000 };
+  static float l[N], r[N];
+  opr_reference(&g_opr);
+  opr_set(&g_opr, LE_OPERATOR_VOICES, 0.0f);
+  CHECK(le_operator_sustain(&g_opr, 9, 1) == 0);
+  CHECK(le_operator_note_on(&g_opr, 1, 60, 127, 0) == 0);
+  le_operator_render(&g_opr, l, r, 480);
+  CHECK(le_operator_note_on(&g_opr, 2, 62, 127, 0) == 0); /* waits for 60's fade */
+  le_operator_note_off(&g_opr, 2);
+  le_operator_render(&g_opr, l, r, 4800);
+  CHECK(le_operator_active(&g_opr) == 1 && le_operator_held(&g_opr, 2) == 0);
+  CHECK(le_operator_sustain(&g_opr, 9, 0) == 0);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(le_operator_active(&g_opr) == 0 && le_operator_fading(&g_opr) == 0);
+}
+
 /* Voice bookkeeping: a mono legato note whose held voice was taken still
  * sounds; glide starts only while a voice sounds; fading a Spread note
  * reports its two voices; a Trigger-mode voice frees once it is silent,
@@ -963,6 +983,7 @@ static void run_operator_tests(void) {
   test_operator_controllers_rest();
   test_operator_voice_bookkeeping();
   test_operator_steal_waits();
+  test_operator_sustained_while_waiting();
   test_operator_strict_fits();
   test_operator_round8_fits();
   test_operator_round10_fits();
