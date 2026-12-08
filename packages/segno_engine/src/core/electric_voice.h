@@ -56,9 +56,9 @@ typedef struct le_electric_res {
 
 typedef struct le_electric_voice {
   le_electric_record rec;
-  /* MidiToCv: the events the allocator gave the voice this block */
-  int32_t ev_n;
-  uint8_t ev_on[8], ev_note[8], ev_vel[8], ev_flags[8];
+  /* MidiToCv: what the allocator's events since the last block did to the
+   * flags (a note started, the damper's on and off) */
+  int32_t ev_on, ev_on_flag, ev_off_flag;
   int32_t note, held, last_trig;
   float vel_cv, tuned; /* the velocity and the tuning, as the last note set them */
   float gate, trig, key, pitch, vel, on_flag, off_flag; /* this block's values */
