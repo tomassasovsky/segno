@@ -793,6 +793,123 @@ static void test_vinyl_switch_no_thump(void) {
   }
 }
 
+/* A print handing the vinyl back to live play (SEG-130). A Vinyl with no
+ * noise prints; a change to a setting drops the print and the lane plays
+ * live again in the same buffer, its slot coming back on. That is the same
+ * sound returning, not a switch, so it fades straight in over the normal
+ * 5 ms, DC and all, with no warm-up and so no dry gap
+ * (le_fx_enable_hand_off). A switch the player makes still warms. On a
+ * bare state: from the first frame back the output is no longer the input,
+ * and once the 5 ms fade ends it is the kernel's to the bit. */
+static void test_vinyl_print_hand_back_has_no_dry_gap(void) {
+  printf("test_vinyl_print_hand_back_has_no_dry_gap\n");
+  le_engine* a = cache_engine(LE_CACHE_DEFAULT_CAP_BYTES);
+  float in[64];
+  float out[64];
+  int64_t k = 0;
+  le_engine_record(a, 0);
+  for (int f = 0; f < CACHE_LOOP + 600; f += 64) {
+    if (f == CACHE_LOOP) {
+      le_engine_record(a, 0);
+      drain(a);
+    }
+    for (int i = 0; i < 64; ++i, ++k) {
+      in[i] = (float)(0.25 * sin(2.0 * M_PI * 1000.0 * (double)k / 48000.0));
+    }
+    le_engine_process(a, out, in, 64);
+  }
+  CHECK(le_engine_set_lane_fx(a, 0, 0, 0, LE_FX_VINYL) == LE_OK);
+  CHECK(le_engine_set_lane_fx_param(a, 0, 0, 0, 0, 1.0f) == LE_OK);
+  CHECK(le_engine_set_lane_fx_param(a, 0, 0, 0, 2, 0.0f) == LE_OK);
+  CHECK(le_engine_set_lane_fx_count(a, 0, 0, 1, 1) == LE_OK);
+  drain(a);
+  le_lane_cache_info info;
+  le_engine_get_lane_cache(a, 0, 0, &info);
+  pump_frames(a, 0.0f, CACHE_SETTLE);
+  CHECK(cache_wait_state(a, 0, 0, LE_CACHE_CACHED, 3000));
+  pump_frames(a, 0.0f, 2 * CACHE_LOOP - CACHE_SETTLE + 64);
+  CHECK(cache_engaged(a, 0, 0) == 1);
+  const le_fx_state* fx = &a->tracks[0].lanes[0].fx;
+  CHECK(fx->enable_handoff[0] == 1);
+  /* A setting moves: the print drops and the vinyl comes back at once. */
+  CHECK(le_engine_set_lane_fx_param(a, 0, 0, 0, 1, 0.4f) == LE_OK);
+  drain(a);
+  pump_frames(a, 0.0f, 64);
+  CHECK(cache_engaged(a, 0, 0) == 0);
+  printf("  64 frames after the print drops: warm-up %d, mix %.3f, low %.3f\n",
+         fx->enable_warmup[0], fx->enable_mix[0], fx->enable_low_mix[0]);
+  CHECK(fx->enable_warmup[0] == 0);
+  CHECK(fx->enable_mix[0] > 0.2f);
+  CHECK(fx->enable_low_mix[0] == 1.0f);
+  pump_frames(a, 0.0f, 256);
+  CHECK(fx->enable_mix[0] == 1.0f && fx->enable_handoff[0] == 0);
+  /* The player switches it off and on: that warms first. */
+  CHECK(le_engine_set_lane_fx_enabled(a, 0, 0, 0, 0) == LE_OK);
+  drain(a);
+  pump_frames(a, 0.0f, 48000 / 5);
+  CHECK(le_engine_set_lane_fx_enabled(a, 0, 0, 0, 1) == LE_OK);
+  drain(a);
+  pump_frames(a, 0.0f, 64);
+  CHECK(cache_engaged(a, 0, 0) == 0);
+  CHECK(fx->enable_warmup[0] > 0 && fx->enable_mix[0] == 0.0f);
+  le_engine_destroy(a);
+
+  /* On a bare state, against the kernel started where the slot comes back. */
+  const int sr = 48000;
+  const int n = sr / 2;
+  const int back = sr / 4;
+  static float params[LE_FX_MAX][LE_FX_PARAMS];
+  const int32_t types[1] = {LE_FX_VINYL};
+  le_fx_defaults(LE_FX_VINYL, params[0]);
+  params[0][0] = 1.0f;
+  params[0][2] = 0.0f;
+  le_fx_state* ref = dyn_state(LE_FX_VINYL, sr);
+  le_fx_state* ho = dyn_state(LE_FX_VINYL, sr);
+  ref->clocked = ho->clocked = 1;
+  const int xf = sr * LE_FX_ENABLE_RAMP_MS / 1000 + 2;
+  int wet = 1;
+  int exact = 1;
+  for (int i = 0; i < n; ++i) {
+    const float x = (float)(0.25 * sin(2.0 * M_PI * 1000.0 * i / sr));
+    float l = x;
+    float r = x;
+    ho->clock = (uint32_t)i;
+    if (i < back) {
+      /* Live, then a print takes the slot at frame sr / 8. */
+      if (i == sr / 8) le_fx_enable_hand_off(ho, 0);
+      const int32_t en = i < sr / 8;
+      fx_apply_chain(ho, sr, sr, &l, &r, 1, types, params, &en);
+      continue;
+    }
+    fx_apply_chain(ho, sr, sr, &l, &r, 1, types, params, NULL);
+    float wl = x;
+    float wr = x;
+    ref->clock = (uint32_t)i;
+    fx_apply_chain(ref, sr, sr, &wl, &wr, 1, types, params, NULL);
+    if (i == back) wet &= l != x; /* no dry frame */
+    if (i >= back + xf) exact &= l == wl && r == wr;
+  }
+  printf("  bare state: first frame back not dry %d, kernel exact %d\n", wet,
+         exact);
+  CHECK(wet);
+  CHECK(exact);
+  /* A non-finite frame of input does not stay in the low band: switched
+   * off after it, the fade out plays finite samples. */
+  int finite = 1;
+  for (int i = n; i < n + sr / 4; ++i) {
+    const float x = i == n ? NAN : 0.25f * sinf(0.13f * (float)i);
+    float l = x;
+    float r = x;
+    ho->clock = (uint32_t)i;
+    const int32_t en = i < n + 64;
+    fx_apply_chain(ho, sr, sr, &l, &r, 1, types, params, &en);
+    if (i > n) finite &= isfinite(l) && isfinite(r);
+  }
+  CHECK(finite);
+  dyn_free(ref);
+  dyn_free(ho);
+}
+
 /* ---- all ---- */
 
 static void test_lofi_offline_equals_live(void) {
@@ -886,6 +1003,7 @@ static void run_lofi_tests(void) {
   test_vinyl_no_latency();
   test_vinyl_limiter_release();
   test_vinyl_switch_no_thump();
+  test_vinyl_print_hand_back_has_no_dry_gap();
   test_degrade();
   test_degrade_no_latency();
   test_lpf_rates();

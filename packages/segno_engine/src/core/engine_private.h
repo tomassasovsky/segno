@@ -867,6 +867,9 @@ typedef struct le_fx_state {
    * kept while the slot runs. Seeded and settled with enable_mix. */
   float enable_low_mix[LE_FX_MAX];
   float enable_low[LE_FX_MAX][2];
+  /* 1 from a print's or image's takeover of a slot the player has on
+   * (le_fx_enable_hand_off) until its return to live play settles. */
+  int32_t enable_handoff[LE_FX_MAX];
   /* 1 once a lane chain's output has reached LE_FX_DRAIN_FLOOR since the
    * lane's snapshot last cleared it (#1870): le_fx_note_output sets it
    * wherever the lane's chain runs, whichever thread runs it, and the

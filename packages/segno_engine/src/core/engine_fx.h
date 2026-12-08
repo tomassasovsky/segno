@@ -592,6 +592,13 @@ void le_fx_octaver_settings(int32_t type, const float* params, float* out);
  * less than the published bit the sweep would otherwise load. */
 int le_fx_enable_settled_bypassed(const le_fx_state* fx, int slot);
 void le_fx_enable_force_bypass(le_fx_state* fx, int slot);
+/* A print or a pitched image takes the slot over (force bypass, the rack
+ * side reset) while the player still has it on. When the chain plays the
+ * slot again, that engage is the same sound coming back, not a switch: a
+ * slow-low kind (LE_FX_F_SLOW_LOW) fades in over the normal 5 ms, DC and
+ * all, with no warm-up. The mark lasts until that engage settles, or until
+ * the player switches the slot off (the per-buffer snapshots clear it). */
+void le_fx_enable_hand_off(le_fx_state* fx, int slot);
 
 /* The octaver's formant envelope: the low-quefrency cepstrum of log|X|
  * (quefrencies below LE_PV_LIFTER) turned back into a magnitude, for the

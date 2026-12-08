@@ -20,7 +20,7 @@
 #include <string.h>
 
 #include "engine_core.h"
-#include "engine_fx.h" /* le_fx_enable_force_bypass, le_fx_rack_reset */
+#include "engine_fx.h" /* le_fx_enable_force_bypass, le_fx_enable_hand_off */
 #include "engine_instruments.h"
 #include "engine_internal.h" /* le_plog_push */
 #include "engine_prefault.h"
@@ -606,10 +606,7 @@ int le_heard_block_begin(le_engine* e, int tc, const int32_t* lane_n,
          * playing over it (#1741), tails and all. */
         const int32_t pre = load_i32(&ln->a_fx_pre_count);
         if (pre >= 0 && pre < n) n = pre;
-        for (int32_t s = 0; s < n; ++s) {
-          le_fx_enable_force_bypass(&ln->fx, s);
-          le_fx_rack_reset(&ln->fx, s);
-        }
+        for (int32_t s = 0; s < n; ++s) le_fx_enable_hand_off(&ln->fx, s);
       }
       h->mix = 0.0f;
     }

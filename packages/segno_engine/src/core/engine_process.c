@@ -7975,6 +7975,8 @@ static inline LE_AUDIO_HOT_AT(0) void snapshot_lane_fx(
         fx_type[t][l][s] = ty;
         if (ty != LE_FX_NONE) has_fx[t][l] = 1;
         fx_enabled[t][l][s] = chain_on && load_i32(&ln->a_fx_enabled[s]);
+        /* Switched off: the next engage is the player's (le_fx_enable_hand_off). */
+        if (!fx_enabled[t][l][s]) ln->fx.enable_handoff[s] = 0;
         /* Only what the type reads: the rest of the row is never looked
          * at, so the width costs nothing here. */
         const int32_t w = le_fx_param_width(ty);
@@ -8139,6 +8141,7 @@ static inline LE_AUDIO_HOT_AT(1) void snapshot_bus_fx(le_engine* e, le_fx_bus* b
     bus_fx_type[s] = ty;
     if (ty != LE_FX_NONE) *bus_has_fx = 1;
     bus_fx_enabled[s] = chain_on && load_i32(&b->a_fx_enabled[s]);
+    if (!bus_fx_enabled[s]) b->fx.enable_handoff[s] = 0; /* see snapshot_lane_fx */
     const int32_t w = le_fx_param_width(ty); /* see snapshot_lane_fx */
     /* A retyped slot: perf_render seeded the type's defaults when it read
      * the type, so what differs from them is what moved. */
@@ -9260,8 +9263,7 @@ static LE_BRIDGE_NOINLINE le_heard_pair le_heard_lane_wet(
       le_trk_lane_flush(e, t, l); /* the job runs to here first (#1729) */
 #endif
       for (int32_t s = 0; s < post_from; ++s) {
-        le_fx_enable_force_bypass(&ln->fx, s);
-        le_fx_rack_reset(&ln->fx, s);
+        le_fx_enable_hand_off(&ln->fx, s);
       }
     }
     m = 0.0f;
@@ -9272,8 +9274,7 @@ static LE_BRIDGE_NOINLINE le_heard_pair le_heard_lane_wet(
       le_trk_lane_flush(e, t, l);
 #endif
       for (int32_t s = 0; s < post_from; ++s) {
-        le_fx_enable_force_bypass(&ln->fx, s);
-        le_fx_rack_reset(&ln->fx, s);
+        le_fx_enable_hand_off(&ln->fx, s);
       }
     }
     if (!audible) {
@@ -9392,8 +9393,7 @@ static LE_BRIDGE_NOINLINE le_heard_pair le_heard_lane_wet(
           le_trk_lane_flush(e, t, l);
           flushed = 1;
         }
-        le_fx_enable_force_bypass(&ln->fx, s);
-        le_fx_rack_reset(&ln->fx, s);
+        le_fx_enable_hand_off(&ln->fx, s);
       }
       if (!flushed && le_trk_bits_set(fx_enabled, post_from)) {
         le_trk_lane_flush(e, t, l);
@@ -10230,15 +10230,14 @@ LE_AUDIO_HOT_AT(4) void mix_tracks_frame_heard(
       for (int l = 0; l < lane_n[t]; ++l) {
         le_lane* el = &e->tracks[t].lanes[l];
         for (int sfx = 0; sfx < fx_count[t][l]; ++sfx) {
-          le_fx_enable_force_bypass(&el->fx, sfx);
           /* The print carries the rack output sides: stop applying them at
-           * once rather than fading them out over audio that has them. */
-          le_fx_rack_reset(&el->fx, sfx);
+           * once rather than fading them out over audio that has them (the
+           * hand-off resets the rack side too). */
+          le_fx_enable_hand_off(&el->fx, sfx);
         }
       }
       for (int sfx = 0; sfx < trk_fx_pre_count[t]; ++sfx) {
-        le_fx_enable_force_bypass(&tr->bus.fx, sfx);
-        le_fx_rack_reset(&tr->bus.fx, sfx);
+        le_fx_enable_hand_off(&tr->bus.fx, sfx);
       }
     }
     const int track_printed =
@@ -10503,10 +10502,9 @@ LE_AUDIO_HOT_AT(4) void mix_tracks_frame_heard(
 #endif
         store_i32(&ln->a_cache_active, 1);
         for (int s = 0; s < fx_pre_count[t][l]; ++s) {
-          le_fx_enable_force_bypass(&ln->fx, s);
           /* The print carries the Pre racks' output sides (see the track
            * engage above). */
-          le_fx_rack_reset(&ln->fx, s);
+          le_fx_enable_hand_off(&ln->fx, s);
         }
       }
       const int printed = wce != NULL && load_i32(&ln->a_cache_active);

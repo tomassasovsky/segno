@@ -186,8 +186,10 @@ void le_lx_degrade_prepare(le_lx_degrade* d, float fs, const float* p,
   d->rect = d->rect_t;
   d->drv_inv = (c <= 4.0f) ? 0.5f / c : 0.125f;
   /* The first hold period is the period's log, not the period, raised to
-   * 1: the Looper X's starts so, until the envelope's first period (about
-   * 35 frames) sets the real one. Kept for the match. */
+   * 1: the Looper X's starts so. The first tick (env_cnt 1) sets the real
+   * period, so only the first block's anti-aliasing and post filter gains,
+   * which le_lx_degrade_begin works out from it, see this one. Kept for
+   * the match. */
   float l = d->lper0;
   if (!(l >= 1.0f)) l = 1.0f;
   d->per = l;
