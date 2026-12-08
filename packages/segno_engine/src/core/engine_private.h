@@ -2797,6 +2797,10 @@ struct le_engine {
   int32_t inst_dev_rate;
   /* audio thread: the device each slot plays (LE_INST_DEVICE_*) */
   int32_t inst_device[LE_MAX_INSTRUMENTS];
+  /* audio thread: the start counter every instrument numbers its voices
+   * from (le_synth_share_clock, le_drift_share_clock), so the voice budget
+   * can find the oldest voice across them */
+  uint64_t inst_clock;
   /* audio thread: whether this block's buses hold this block's audio (0 for
    * a block larger than the scratch, whose instrument sources then read
    * silence) */
