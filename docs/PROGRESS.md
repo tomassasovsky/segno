@@ -67,6 +67,33 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 ---
 
+## December 2026 The Amp, Studio Dist, OvDrive and Lo-Fi Distort match the Looper X (SEG-120)
+
+- The Amp+Cab and the Overdrive are new kernels whose output is the Looper
+  X's: `engine_fx_lx_amp.c`, an amp simulator for the Guitar and Ed's racks'
+  Amp and the Studio Rack's Dist, and `engine_fx_lx_od.c` (tables in
+  `engine_fx_lx_od_tables.inc`), a Tube Screamer kind of overdrive for the
+  OvDrive and the Lo-Fi Rack's Distort. They replace the fitted models. Both
+  run in float32 in a fixed operation order, with FMA contraction off in
+  their units, since the Looper X's sound includes its float rounding.
+- The Amp+Cab plays the amp's own cabinets (IIR sections and two comb taps):
+  the convolution, its measured bank (`engine_fx_cabs.inc`) and the D.I.'s
+  wait are gone. A sixth parameter, voicing, picks the rack's mapping: AMP,
+  or STUDIO for the Studio Dist (Dist Drive into the amp's Drive and Soft
+  Clip, as it is; the old drive table is gone). Both kinds report no
+  latency: the amp runs at the rate, the Overdrive at twice the rate inside,
+  with its resampler taps for the 44.1, 48, 88.2 and 96 kHz pairs.
+- The amp keeps the Looper X's two float glide effects: the bias glides
+  every frame from its power-on 0.1 and stalls short of its target, and the
+  makeup gain keeps its value from before a block glide's snap (64-frame
+  blocks). A new instance is the Looper X's amp just after it was made.
+- Against the rig's captures, with the knob values fitted to the rig's
+  offsets, the engine's render leaves a residual of -93.9 dB mean on the
+  Amp (27 captures), -110.1 on the Studio Dist (9), -93.2 on the OvDrive
+  (3) and -98.4 on the Lo-Fi Distort (12); the fitted models left about
+  -20. Like the Looper X they alias (the effects matrix lists them as
+  known).
+
 ## December 2026 The Guitar, Drum and Dub delays match the Looper X (SEG-121)
 
 - The Mode delay (`LE_FX_MODE_DELAY`) is a new delay that matches the

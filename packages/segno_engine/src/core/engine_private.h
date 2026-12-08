@@ -776,6 +776,23 @@ typedef struct le_fx_state {
    * checks its counter against it as a live chain does; 0 for a state
    * nobody clocks. */
   int32_t clocked;
+  /* The slots that stand for an effect that has been running: a frozen
+   * render's every slot (a print, Bounce, a heard tail:
+   * le_fx_frozen_state_init), a performance render's slots engaged at arm.
+   * A kind whose state takes longer than a lap to settle lands in its
+   * steady state when the slot's block is first made (LE_FX_DYN_STEADY),
+   * which uses the slot's bit up: a later reset (an enable, a retype) starts
+   * from power-on, as live. 0 on a live chain. */
+  uint64_t steady;
+  _Static_assert(LE_FX_MAX <= 64, "le_fx_state::steady holds a bit a slot");
+  /* Per slot, a steady start worked out ahead on a control thread
+   * (le_fx_steady_prepare): what it is for (the Amp's bias target; 0 for
+   * none) and the value (its bias where the glide from power-on stalls). */
+  float steady_hint[LE_FX_MAX][2];
+  /* 1 for a state that runs on an audio thread (a plugin's): a steady start
+   * only copies a prepared value and never works one out; without one that
+   * fits, the kind starts from power-on. */
+  int32_t steady_rt;
   float svf_ic1[LE_FX_MAX][2];
   float svf_ic2[LE_FX_MAX][2];
   float lfo[LE_FX_MAX][2];
@@ -819,8 +836,6 @@ typedef struct le_fx_state {
    * ring and runtime, allocated by its prepare for the slots that hold
    * one; NULL elsewhere. */
   struct le_fx_line *_Atomic line[LE_FX_MAX];
-  /* The Amp+Cab's instance (engine_fx.c), allocated only for that kind. */
-  struct le_fx_amp *_Atomic amp[LE_FX_MAX];
   /* Per-slot enable-crossfade runtime (fx_apply_chain). DSP state — owned by
    * whichever thread runs the chain (the audio thread live; the render thread
    * offline), NOT published config: the published flags live on the chain
