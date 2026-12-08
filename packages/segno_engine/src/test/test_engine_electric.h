@@ -235,6 +235,24 @@ static void test_electric_voices_shrink(void) {
   CHECK(electric_rings_out(&g_electric, 5));
 }
 
+/* Two origins on one key: the key is the last one's, and the first one's
+ * note off, in the same block, does not end it. */
+static void test_electric_key_two_origins(void) {
+  printf("test_electric_key_two_origins\n");
+  static float l[960], r[960];
+  electric_reference(&g_electric);
+  CHECK(le_electric_note_on(&g_electric, 1, 60, 100, 0) == 0);
+  le_electric_render(&g_electric, l, r, 96);
+  CHECK(le_electric_note_on(&g_electric, 2, 60, 100, 0) == 0);
+  le_electric_note_off(&g_electric, 1);
+  le_electric_render(&g_electric, l, r, 96);
+  CHECK(le_electric_held(&g_electric, 2) == 1);
+  CHECK(g_electric.slot[1].held && g_electric.slot[1].note == 60 && g_electric.voices[1].gate > 0.5f);
+  le_electric_note_off(&g_electric, 2);
+  le_electric_render(&g_electric, l, r, 48);
+  for (int32_t i = 0; i < 2; ++i) CHECK(!g_electric.slot[i].held && g_electric.voices[i].gate < 0.5f);
+}
+
 /* Many notes for one voice in one block: the voice ends up on the last,
  * and lets it go with its key. */
 static void test_electric_many_events_one_voice(void) {
@@ -482,6 +500,7 @@ static void run_electric_tests(void) {
   test_electric_before_the_strike();
   test_electric_voices();
   test_electric_voices_shrink();
+  test_electric_key_two_origins();
   test_electric_many_events_one_voice();
   test_electric_note_during_fade();
   test_electric_reset_clears_delays();
