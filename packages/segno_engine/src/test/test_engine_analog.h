@@ -269,7 +269,8 @@ static void test_analog_load(void) {
 
 /* A load keeps a knob on a whole position at its saved text: the LFO's
  * pitch amount at 0.25 (position 32) is 0.253953, not 4 (32/127)^2; a
- * later change takes the curve's own value. */
+ * later change takes the curve's own value. A knob at the position of the
+ * engine's own patch value keeps that value. */
 static void test_analog_saved_state(void) {
   printf("test_analog_saved_state\n");
   static const int32_t p[] = {LE_ANALOG_CHAIN(0, LE_ANALOG_OSC_LFO_PITCH), LE_ANALOG_CHAIN(0, LE_ANALOG_AMP_PAN)};
@@ -282,6 +283,12 @@ static void test_analog_saved_state(void) {
   analog_chain(&g_analog, 0, LE_ANALOG_OSC_LFO_PITCH, 0.25f);
   const float t = 32.0f * (1.0f / 127.0f);
   CHECK(g_analog.ctl.lfo_amt[0][0] == 4.0f * (t * t));
+  /* the vibrato delay's own value, 0.2 s, sits at position 38: a preset
+   * at that position (0.296875) keeps it, not the curve's 0.19833 */
+  static const int32_t q[] = {LE_ANALOG_VIBRATO_DELAY};
+  static const float w[] = {0.296875f};
+  analog_load(&g_analog, q, w, 1);
+  CHECK(g_analog.ctl.vib_delay == 0.2f);
 }
 
 /* The parameters' curves on the engine's 0..127 scale: 0.5 is exactly 64,
