@@ -2456,6 +2456,8 @@ void le_fx_entry_clear_rings(le_fx_state* fx, int slot, int cap,
  * in-flight enable ramp alone. */
 void le_fx_enable_seed_settled(le_fx_state* fx, int slot) {
   fx->enable_mix[slot] = 1.0f;
+  fx->enable_low_mix[slot] = 1.0f;
+  fx->enable_low[slot][0] = fx->enable_low[slot][1] = 0.0f;
   fx->enable_target[slot] = 1;
   fx->enable_warmup[slot] = 0;
   LE_FX_DRAIN_STORE(fx, slot, 0);
@@ -2491,13 +2493,15 @@ void le_fx_enable_seed_at(le_fx_state* fx, int slot, int effective) {
  * left alone: their state persisting across a gap is the pre-existing
  * behavior for engaged effects. */
 LE_AUDIO_HOT_AT(12) int le_fx_enable_settled_bypassed(const le_fx_state* fx, int slot) {
-  return fx->enable_mix[slot] == 0.0f && fx->enable_target[slot] == 0 &&
+  return fx->enable_mix[slot] == 0.0f && fx->enable_low_mix[slot] == 0.0f &&
+         fx->enable_target[slot] == 0 &&
          fx->enable_warmup[slot] == 0 && fx->enable_drain[slot] == 0 &&
          fx->enable_quiet[slot] == 0;
 }
 
 void le_fx_enable_force_bypass(le_fx_state* fx, int slot) {
   fx->enable_mix[slot] = 0.0f;
+  fx->enable_low_mix[slot] = 0.0f;
   fx->enable_target[slot] = 0;
   fx->enable_warmup[slot] = 0;
   LE_FX_DRAIN_STORE(fx, slot, 0); /* a slot nobody processes cannot drain */
@@ -6395,13 +6399,14 @@ static void fx_distortion_kprocess(void* ks, float* l, float* r) {
  * are the vinyl's Drive, Freq, Noise and Tone; the rack fixes Reso at 20 %
  * and Saturation at 70 %, and leaves the rest where the vinyl starts (Wide
  * off, Density 50 %, Pops 33 %, Hold 0.1 s, Release 66.7 %).
- * The Looper X's output carries its rectifier's DC (about -10 dBFS at
- * Drive 100 %), and the DC follows the input's level; a 5 Hz one-pole
- * high-pass (LE_VIN_DC_HZ) after the vinyl takes it out of what plays, so
- * switching the vinyl does not thump. This departs from the pedal: against
- * the rig's captures high-passed the same way the kind scores -106 to
- * -121 dB, and the kernel before the high-pass matches the raw captures to
- * -121 to -139 dB. It aliases as the Looper X's does, with no oversampling,
+ * Against the rig's captures it scores -121 to -139 dB. Its output carries
+ * its rectifier's DC, as the Looper X's does (about -10 dBFS at Drive
+ * 100 %), and the DC follows the input's level, so it is part of the
+ * sound and stays in. Only a switch treats it differently
+ * (LE_FX_F_SLOW_LOW): the chain fades what the vinyl adds below 20 Hz over
+ * 100 ms, after 40 ms of running with the output still dry on an engage,
+ * so the DC does not thump in or out; a settled vinyl plays the kernel's
+ * output to the bit. It aliases as the Looper X's does, with no oversampling,
  * to match the pedal: at 48 kHz the folds of a 1320 Hz tone's harmonics
  * are about -44 dB of its output, -37 dB at 2640 Hz.
  * It runs in the Looper X's 64-frame blocks, the first at the block's first
@@ -6424,14 +6429,10 @@ static const le_fx_param_desc LE_FX_VINYL_PARAMS[] = {
 /* The vinyl's params each control sets. */
 static const int LE_VIN_PARAM[4] = {0, 1, 5, 7};
 
-#define LE_VIN_DC_HZ 5.0 /* the DC blocker after the vinyl */
-
 typedef struct le_fx_vinyl {
   le_lx_vinyl v;
   float want[4]; /* the controls, for the next block */
   int32_t left;  /* frames of the block still to run */
-  float dc_b0, dc_a1; /* the DC blocker, bilinear and prewarped */
-  float dc_z[2][2];   /* per channel: the last input and output */
 } le_fx_vinyl;
 
 static void fx_vinyl_update(void* ks, le_fx_dyn_head* h, const float* p, int sr,
@@ -6450,10 +6451,6 @@ static void fx_vinyl_update(void* ks, le_fx_dyn_head* h, const float* p, int sr,
     le_lx_vinyl_prepare(&q->v, (float)(sr > 0 ? sr : 48000), v,
                         le_fx_kind_rand_seed(ks));
     q->left = 0;
-    const double k = le_prewarp(LE_VIN_DC_HZ, sr);
-    q->dc_b0 = (float)(1.0 / (1.0 + k));
-    q->dc_a1 = (float)((k - 1.0) / (k + 1.0));
-    memset(q->dc_z, 0, sizeof(q->dc_z));
   }
   h->moving = 0;
 }
@@ -6472,14 +6469,6 @@ static void fx_vinyl_kprocess(void* ks, float* l, float* r) {
   --q->left;
   float x[2] = {fx_sanitize(*l), fx_sanitize(*r)};
   le_lx_vinyl_tick(&q->v, &x[0], &x[1]);
-  for (int ch = 0; ch < 2; ++ch) {
-    /* y[n] = b0 (x[n] - x[n-1]) - a1 y[n-1] */
-    float* z = q->dc_z[ch];
-    const float y = q->dc_b0 * (x[ch] - z[0]) - q->dc_a1 * z[1];
-    z[0] = x[ch];
-    z[1] = y;
-    x[ch] = y;
-  }
   *l = x[0];
   *r = x[1];
 }
@@ -7515,6 +7504,12 @@ typedef struct le_fx_vtable {
  * a chain holding it never sleeps (le_fx_chain_quiet_frames), so what it
  * plays after a gap is what the pedal plays after the same gap. */
 #define LE_FX_F_RUNS_ON_SILENCE 4u
+/* A kind whose output carries a DC that follows its input level (the
+ * Vinyl's rectifier): a switch fades what it adds below LE_FX_LOW_HZ over
+ * LE_FX_LOW_FADE_MS instead of the 5 ms crossfade, so it does not thump,
+ * and a settled slot still plays the kind's output verbatim
+ * (fx_apply_chain). */
+#define LE_FX_F_SLOW_LOW 8u
 
 /* Indexed by le_fx_type — one row per effect. Adding an effect is adding its
  * kernels above + one row here. LE_FX_NONE is the all-NULL no-op (the empty-chain
@@ -7569,8 +7564,9 @@ static const le_fx_vtable LE_FX[] = {
     [LE_FX_DISTORTION] = {NULL, fx_os_latency_vt, NULL, LE_FX_DISTORTION_PARAMS, 0,
                           sizeof(le_fx_distortion), fx_distortion_update,
                           fx_distortion_kprocess},
+    /* Its rectifier's DC switches in and out slowly. */
     [LE_FX_VINYL] = {NULL, NULL, NULL, LE_FX_VINYL_PARAMS,
-                     LE_FX_F_FREE_RUNNING,
+                     LE_FX_F_FREE_RUNNING | LE_FX_F_SLOW_LOW,
                      sizeof(le_fx_vinyl), fx_vinyl_update, fx_vinyl_kprocess},
     [LE_FX_DEGRADE] = {NULL, fx_degrade_latency_vt, NULL, LE_FX_DEGRADE_PARAMS,
                        LE_FX_F_FREE_RUNNING, sizeof(le_fx_degrade),
@@ -8025,7 +8021,11 @@ int le_fx_type_drains(int32_t type) {
  * make a scaled feed overshoot both endpoints; a latency-bearing slot (the
  * octaver) holds a delayed copy of the dry signal, which summed onto the
  * direct path would double the audio for the latency window; a hosted
- * plugin owns its tail and has no reset seam.
+ * plugin owns its tail and has no reset seam. A kind that carries a DC
+ * (LE_FX_F_SLOW_LOW, the Vinyl) fades the part of what it adds below
+ * LE_FX_LOW_HZ over LE_FX_LOW_FADE_MS instead, and an engage from a settled
+ * bypass first runs it LE_FX_LOW_WARM_MS with the output dry, so the split
+ * knows the low band before it fades in.
  * On the re-enable edge from a settled bypass, a BUILT-IN slot starts
  * clean: le_fx_entry_reset, plus — for a ring-owning type only — its
  * delay-ring content zeroed, so stale integrators or ring content never
@@ -8332,8 +8332,11 @@ LE_AUDIO_HOT_AT(4) void fx_apply_chain_with_gain(le_fx_state* fx, int sr, int ca
         fx->enable_quiet[s] = 0;
       }
       const int32_t want = enabled == NULL || enabled[s] != 0;
+      const int slow = (LE_FX[ty].flags & LE_FX_F_SLOW_LOW) != 0;
       if (want != fx->enable_target[s]) {
-        if (want && fx->enable_mix[s] <= 0.0f && fx->enable_drain[s] == 0) {
+        if (want && fx->enable_mix[s] <= 0.0f &&
+            (!slow || fx->enable_low_mix[s] <= 0.0f) &&
+            fx->enable_drain[s] == 0) {
           /* Re-enable edge from a SETTLED bypass: start clean so nothing
            * stale ever sounds. A re-enable that lands mid-fade-out or
            * mid-drain keeps the state instead — the slot never stopped
@@ -8362,6 +8365,11 @@ LE_AUDIO_HOT_AT(4) void fx_apply_chain_with_gain(le_fx_state* fx, int sr, int ca
             fx->enable_clear_cooldown = LE_FX_ENABLE_CLEAR_SPACING;
           }
           fx->enable_warmup[s] = le_fx_added_latency(fx, s, ty, sr);
+          if (slow) {
+            /* Long enough for the low band's one-pole to find the DC. */
+            fx->enable_warmup[s] += sr > 0 ? sr * LE_FX_LOW_WARM_MS / 1000 : 0;
+            fx->enable_low[s][0] = fx->enable_low[s][1] = 0.0f;
+          }
         } else if (!want) {
           fx->enable_warmup[s] = 0; /* an aborted warmup never resumes */
           /* Bypass edge: mark the tail draining once the feed has
@@ -8373,17 +8381,42 @@ LE_AUDIO_HOT_AT(4) void fx_apply_chain_with_gain(le_fx_state* fx, int sr, int ca
         if (want) LE_FX_DRAIN_STORE(fx, s, 0); /* fed again: nothing to drain */
         fx->enable_target[s] = want;
       }
+      /* The low band of what a slow-low slot adds, per sample: a one-pole
+       * at LE_FX_LOW_HZ on wet - dry (the slot's own arithmetic, so the
+       * settled paths stay verbatim). */
+      const float low_a =
+          slow ? (sr > 0 ? 2.0f * LE_PI * LE_FX_LOW_HZ / (float)sr
+                         : 1.0f)
+               : 0.0f;
+      /* Channel handling (slice 3e) rides the FEED, not the dry: the entry's
+       * input choice decides what its effects are handed, and the untouched
+       * (xl, xr) stays the dry side of the crossfade — so a bypassed entry
+       * passes the signal through exactly as it arrived, choice and all. A
+       * rack's first entry carries the RACK's input choice, applied at the
+       * head instead (fx_rack_head). */
+      float il = xl;
+      float ir = xr;
+      if (fx->chan_any && !(fx->chan[s].rack & LE_FX_RACK_FIRST)) {
+        fx_chan_input(fx->chan[s].in_mode, &il, &ir);
+      }
       if (want && fx->enable_warmup[s] > 0) {
-        /* Warm a latency-bearing slot: feed the kernel, discard its output,
-         * pass the dry signal through bit-exact until the delay-matched tap
-         * holds real input, THEN ramp in. */
-        float wl = xl;
-        float wr = xr;
+        /* Warm a latency-bearing slot: feed the kernel what it will be fed,
+         * discard its output, pass the dry signal through bit-exact until
+         * the delay-matched tap holds real input, THEN ramp in. A slow-low
+         * slot warms its low band the same way. */
+        float wl = il;
+        float wr = ir;
         fx_run(fx, s, ty, sr, cap, &wl, &wr, params[s]);
+        if (slow) {
+          float* lo = fx->enable_low[s];
+          lo[0] += low_a * ((wl - xl) - lo[0]);
+          lo[1] += low_a * ((wr - xr) - lo[1]);
+        }
         fx->enable_warmup[s]--;
         goto slot_done;
       }
       float mix = fx->enable_mix[s];
+      float low_mix = slow ? fx->enable_low_mix[s] : mix;
       if (want) {
         if (mix < 1.0f) {
           /* Per-sample linear ramp step: full swing in the ramp window.
@@ -8395,35 +8428,43 @@ LE_AUDIO_HOT_AT(4) void fx_apply_chain_with_gain(le_fx_state* fx, int sr, int ca
           mix += step;
           if (mix > 1.0f) mix = 1.0f;
           fx->enable_mix[s] = mix;
+          if (!slow) fx->enable_low_mix[s] = mix; /* one fade: kept in step */
         }
-      } else if (mix > 0.0f) {
-        const float step =
-            sr > 0 ? 1000.0f / ((float)LE_FX_ENABLE_RAMP_MS * (float)sr)
-                   : 1.0f;
-        mix -= step;
-        if (mix < 0.0f) mix = 0.0f;
-        fx->enable_mix[s] = mix;
+        if (slow && low_mix < 1.0f) {
+          const float step =
+              sr > 0 ? 1000.0f / ((float)LE_FX_LOW_FADE_MS * (float)sr) : 1.0f;
+          low_mix += step;
+          if (low_mix > 1.0f) low_mix = 1.0f;
+          fx->enable_low_mix[s] = low_mix;
+        }
+      } else if (mix > 0.0f || (slow && low_mix > 0.0f)) {
+        if (mix > 0.0f) {
+          const float step =
+              sr > 0 ? 1000.0f / ((float)LE_FX_ENABLE_RAMP_MS * (float)sr)
+                     : 1.0f;
+          mix -= step;
+          if (mix < 0.0f) mix = 0.0f;
+          fx->enable_mix[s] = mix;
+          if (!slow) fx->enable_low_mix[s] = mix;
+        }
+        if (slow && low_mix > 0.0f) {
+          const float step =
+              sr > 0 ? 1000.0f / ((float)LE_FX_LOW_FADE_MS * (float)sr) : 1.0f;
+          low_mix -= step;
+          if (low_mix < 0.0f) low_mix = 0.0f;
+          fx->enable_low_mix[s] = low_mix;
+        }
       } else if (fx->enable_drain[s] <= 0) {
         goto slot_done; /* settled bypassed, tail drained: skip (D-BITEXACT) */
       }
+      if (!slow) low_mix = mix; /* one fade */
       /* The feed: the whole dry signal while settled enabled (and always for
        * a crossfading type), a scaled copy while a draining type ramps,
-       * exact silence while it drains.
-       *
-       * Channel handling (slice 3e) rides the FEED, not the dry: the entry's
-       * input choice decides what its effects are handed, and the untouched
-       * (xl, xr) stays the dry side of the crossfade — so a bypassed entry
-       * passes the signal through exactly as it arrived, choice and all. */
-      const int fades = mix < 1.0f && !le_fx_type_drains(ty);
-      float il = xl;
-      float ir = xr;
-      /* A rack's first entry carries the RACK's input choice, applied at the
-       * head instead (fx_rack_head). */
-      if (fx->chan_any && !(fx->chan[s].rack & LE_FX_RACK_FIRST)) {
-        fx_chan_input(fx->chan[s].in_mode, &il, &ir);
-      }
-      float wl = mix >= 1.0f || fades ? il : il * mix;
-      float wr = mix >= 1.0f || fades ? ir : ir * mix;
+       * exact silence while it drains. */
+      const int settled = mix >= 1.0f && low_mix >= 1.0f;
+      const int fades = !settled && !le_fx_type_drains(ty);
+      float wl = settled || fades ? il : il * mix;
+      float wr = settled || fades ? ir : ir * mix;
       fx_run(fx, s, ty, sr, cap, &wl, &wr, params[s]);
       /* Sanitize a plugin slot's output before it re-enters the chain (D-RT).
        * Built-ins are already bounded, so only the plugin row pays this. */
@@ -8441,10 +8482,25 @@ LE_AUDIO_HOT_AT(4) void fx_apply_chain_with_gain(le_fx_state* fx, int sr, int ca
       if (fx->chan_any && !(fx->chan[s].rack & LE_FX_RACK_LAST)) {
         fx_chan_output(&fx->chan[s], &wl, &wr);
       }
-      if (mix >= 1.0f) {
+      if (slow) {
+        /* Track the low band of what the slot adds, settled or not, so a
+         * bypass finds it ready. */
+        float* lo = fx->enable_low[s];
+        lo[0] += low_a * ((wl - xl) - lo[0]);
+        lo[1] += low_a * ((wr - xr) - lo[1]);
+      }
+      if (settled) {
         /* Settled wet: verbatim, not via the crossfade arithmetic. */
         xl = wl;
         xr = wr;
+      } else if (slow) {
+        /* The slot's addition above the split fades with mix, its low band
+         * with low_mix, eased at both ends; at mix and low_mix 1 this is
+         * the wet, which the settled branch above then plays verbatim. */
+        const float* lo = fx->enable_low[s];
+        const float g = low_mix * low_mix * (3.0f - 2.0f * low_mix);
+        xl += mix * ((wl - xl) - lo[0]) + g * lo[0];
+        xr += mix * ((wr - xr) - lo[1]) + g * lo[1];
       } else if (fades) {
         xl = xl * (1.0f - mix) + wl * mix;
         xr = xr * (1.0f - mix) + wr * mix;

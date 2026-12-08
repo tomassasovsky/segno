@@ -328,6 +328,15 @@ static inline le_oct_aux* le_oa(le_octaver_state* o) {
  * transition, in milliseconds. Short enough to feel instant on a pedal stomp,
  * long enough to be click-free. */
 #define LE_FX_ENABLE_RAMP_MS 5
+/* A kind whose output carries a DC that follows its input (the Vinyl's
+ * rectifier, LE_FX_F_SLOW_LOW) switches its low band slowly: what it adds
+ * below LE_FX_LOW_HZ fades over LE_FX_LOW_FADE_MS, the rest over
+ * LE_FX_ENABLE_RAMP_MS. An engage from a settled bypass first runs the kind
+ * for LE_FX_LOW_WARM_MS with the output still dry, so the split has found
+ * the low band before anything fades in. */
+#define LE_FX_LOW_HZ 20.0f
+#define LE_FX_LOW_FADE_MS 100
+#define LE_FX_LOW_WARM_MS 40
 /* Bypassed tail-owning slots settle only after a complete delay-ring
  * horizon below the floor, with this minimum quiet window. */
 #define LE_FX_DRAIN_QUIET_MS 50

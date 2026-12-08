@@ -860,6 +860,13 @@ typedef struct le_fx_state {
    * read with a relaxed load. */
   int32_t enable_drain[LE_FX_MAX];
   int32_t enable_quiet[LE_FX_MAX];
+  /* The slow low-band fade of an LE_FX_F_SLOW_LOW slot (fx_apply_chain):
+   * enable_low_mix is its position (1.0 = all in, 0.0 = all out), ramped
+   * over LE_FX_LOW_FADE_MS; enable_low[s][ch] is the low band of what the
+   * slot adds to its input (wet - dry), a one-pole low-pass at LE_FX_LOW_HZ
+   * kept while the slot runs. Seeded and settled with enable_mix. */
+  float enable_low_mix[LE_FX_MAX];
+  float enable_low[LE_FX_MAX][2];
   /* 1 once a lane chain's output has reached LE_FX_DRAIN_FLOOR since the
    * lane's snapshot last cleared it (#1870): le_fx_note_output sets it
    * wherever the lane's chain runs, whichever thread runs it, and the

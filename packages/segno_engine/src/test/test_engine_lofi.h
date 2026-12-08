@@ -152,9 +152,8 @@ static void test_vinyl_drive(void) {
       CHECK(fabs(h1 / cases[c][3] - 1.0) < 0.15);
     } else {
       CHECK(fabs(h1 - cases[c][3]) < 0.005);
-      /* The column records the Looper X's DC; the kind's 5 Hz blocker
-       * (SEG-130) leaves none. */
-      CHECK(fabs(dc) < 0.005);
+      /* The rectifier's DC stays in, as the Looper X's does (SEG-130). */
+      CHECK(fabs(dc - cases[c][4]) < 0.06 * cases[c][4] + 0.005);
       CHECK(fabs(h2 - cases[c][5]) < 0.06 * cases[c][5] + 0.005);
       CHECK(fabs(h4 - cases[c][6]) < 0.12 * cases[c][6] + 0.002);
     }
@@ -224,9 +223,9 @@ static void test_vinyl_limiter_release(void) {
   for (int k = 0; k < 3; ++k) {
     const int at = sr / 2 + (int)(want[k][0] * sr) - 240;
     const double a = k == 0 ? 0.2512 : 0.003981;
-    /* Read under a Hann window: once the loud tone stops, the DC blocker
-     * lets the copy's DC fall away over tens of milliseconds, a slow swing
-     * the plain correlation would mix into the quiet tone. */
+    /* Read under a Hann window: once the loud tone stops, the rectifier's
+     * DC moves with the limiter's gain, a slow swing the plain correlation
+     * would mix into the quiet tone. */
     double re = 0.0, im = 0.0, wsum = 0.0;
     for (int i = 0; i < 480; ++i) {
       const double w = 0.5 - 0.5 * cos(2.0 * M_PI * (i + 0.5) / 480.0);
@@ -642,6 +641,158 @@ static void test_lofi_cache(void) {
   }
 }
 
+/* [y] through a 20-150 Hz band, the range a switched DC thumps in: two
+ * Butterworth low-passes at 150 Hz, then two high-passes at 20 Hz. */
+static void lofi_thump_band(const float* y, double* out, int n, int sr) {
+  for (int i = 0; i < n; ++i) out[i] = y[i];
+  for (int k = 0; k < 4; ++k) {
+    const int hp = k >= 2;
+    const double w0 = 2.0 * M_PI * (hp ? 20.0 : 150.0) / sr;
+    const double al = sin(w0) / (2.0 * M_SQRT1_2);
+    const double cw = cos(w0);
+    const double a0 = 1.0 + al;
+    const double b0 = (hp ? (1.0 + cw) : (1.0 - cw)) / 2.0 / a0;
+    const double b1 = (hp ? -(1.0 + cw) : (1.0 - cw)) / a0;
+    const double a1 = -2.0 * cw / a0;
+    const double a2 = (1.0 - al) / a0;
+    double x1 = 0.0, x2 = 0.0, y1 = 0.0, y2 = 0.0;
+    for (int i = 0; i < n; ++i) {
+      const double x = out[i];
+      const double v = b0 * x + b1 * x1 + b0 * x2 - a1 * y1 - a2 * y2;
+      x2 = x1;
+      x1 = x;
+      y2 = y1;
+      y1 = v;
+      out[i] = v;
+    }
+  }
+}
+
+/* Switching the vinyl on and off over a held tone (SEG-130). Its output
+ * carries its rectifier's DC, as the Looper X's does, and a 5 ms crossfade
+ * would switch that in and out as a thump. The chain fades what the vinyl
+ * adds below LE_FX_LOW_HZ over LE_FX_LOW_FADE_MS instead, after warming
+ * the kind for LE_FX_LOW_WARM_MS on an engage. Through a 20-150 Hz band
+ * the switch stays 25 dB under a 5 ms crossfade of the same two signals,
+ * and no sample steps further than that crossfade lets one. Warming, the
+ * output is the input; once the fade in ends it is the kernel's to the
+ * bit, and once the fade out ends the input's again. */
+static void test_vinyl_switch_no_thump(void) {
+  printf("test_vinyl_switch_no_thump\n");
+  const int rates[3] = {44100, 48000, 96000};
+  for (int k = 0; k < 3; ++k) {
+    const int sr = rates[k];
+    const int n = 3 * sr / 2;
+    const int on = sr / 2;
+    const int off = sr;
+    const int warm = sr * LE_FX_LOW_WARM_MS / 1000;
+    const int fade = sr * LE_FX_LOW_FADE_MS / 1000 + 16;
+    float* x = (float*)malloc(sizeof(float) * (size_t)n);
+    float* yl = (float*)malloc(sizeof(float) * (size_t)n);
+    float* yr = (float*)malloc(sizeof(float) * (size_t)n);
+    float* w = (float*)calloc((size_t)n, sizeof(float)); /* the kernel */
+    float* pl = (float*)malloc(sizeof(float) * (size_t)n); /* 5 ms fade */
+    double* band = (double*)malloc(sizeof(double) * (size_t)n);
+    double* pband = (double*)malloc(sizeof(double) * (size_t)n);
+    for (int i = 0; i < n; ++i) {
+      x[i] = (float)(0.25 * sin(2.0 * M_PI * 1000.0 * i / sr));
+    }
+    static float params[LE_FX_MAX][LE_FX_PARAMS];
+    const int32_t types[1] = {LE_FX_VINYL};
+    le_fx_defaults(LE_FX_VINYL, params[0]);
+    params[0][0] = 1.0f; /* Drive 100 %: the most DC */
+    params[0][2] = 0.0f; /* no noise bed */
+    /* The kernel alone, from the engage: a slot that starts enabled. */
+    le_fx_state* ref = dyn_state(LE_FX_VINYL, sr);
+    ref->clocked = 1;
+    for (int i = on; i < n; ++i) {
+      ref->clock = (uint32_t)i;
+      float l = x[i];
+      float r = x[i];
+      fx_apply_chain(ref, sr, sr, &l, &r, 1, types, params, NULL);
+      w[i] = l;
+    }
+    dyn_free(ref);
+    /* The switched slot: bypassed, on at [on], off at [off]. */
+    le_fx_state* fx = dyn_state(LE_FX_VINYL, sr);
+    fx->clocked = 1;
+    le_fx_enable_force_bypass(fx, 0);
+    int exact = 1;
+    for (int i = 0; i < n; ++i) {
+      const int32_t en = i >= on && i < off;
+      fx->clock = (uint32_t)i;
+      float l = x[i];
+      float r = x[i];
+      fx_apply_chain(fx, sr, sr, &l, &r, 1, types, params, &en);
+      yl[i] = l;
+      yr[i] = r;
+      if (i < on + warm || i >= off + fade) {
+        exact &= l == x[i] && r == x[i];
+      } else if (i >= on + warm + fade && i < off) {
+        exact &= l == w[i] && r == w[i];
+      }
+    }
+    dyn_free(fx);
+    /* The 5 ms crossfade of the same two signals, as the chain ramps one. */
+    const float step = 1000.0f / ((float)LE_FX_ENABLE_RAMP_MS * (float)sr);
+    float g = 0.0f;
+    for (int i = 0; i < n; ++i) {
+      if (i >= on && i < off) {
+        g = g + step > 1.0f ? 1.0f : g + step;
+      } else {
+        g = g - step < 0.0f ? 0.0f : g - step;
+      }
+      pl[i] = x[i] + g * (w[i] - x[i]);
+    }
+    lofi_thump_band(yl, band, n, sr);
+    lofi_thump_band(pl, pband, n, sr);
+    double peak = 0.0;
+    double ppeak = 0.0;
+    double steady = 0.0;
+    for (int i = sr / 4; i < n; ++i) {
+      const int sw = (i >= on && i < on + sr / 4) || (i >= off && i < off + sr / 4);
+      if (sw) {
+        if (fabs(band[i]) > peak) peak = fabs(band[i]);
+        if (fabs(pband[i]) > ppeak) ppeak = fabs(pband[i]);
+      } else if (fabs(band[i]) > steady) {
+        steady = fabs(band[i]);
+      }
+    }
+    /* No sample steps further than the 5 ms crossfade lets one: the larger
+     * of the two signals' own steps, plus a ramp step of their gap. */
+    double sig = 0.0;
+    double gap = 0.0;
+    double jump = 0.0;
+    for (int i = on + 1; i < n; ++i) {
+      const double dx = fabs((double)x[i] - x[i - 1]);
+      const double dw = i < off + fade ? fabs((double)w[i] - w[i - 1]) : 0.0;
+      if (dx > sig) sig = dx;
+      if (dw > sig) sig = dw;
+      if (i < off + fade && fabs((double)w[i] - x[i]) > gap) gap = fabs((double)w[i] - x[i]);
+      const double dy = fabs((double)yl[i] - yl[i - 1]);
+      if (dy > jump) jump = dy;
+    }
+    double dc = 0.0;
+    for (int i = off - sr / 10; i < off; ++i) dc += w[i];
+    dc /= sr / 10;
+    printf("  %d Hz: DC %.4f; 20-150 Hz peak %.2e (5 ms crossfade %.2e, "
+           "steady %.2e, %.1f dB under); step %.5f of %.5f; exact %d\n",
+           sr, dc, peak, ppeak, steady, 20.0 * log10(ppeak / peak), jump,
+           sig + step * gap, exact);
+    CHECK(fabs(dc) > 0.05); /* there is a DC to switch */
+    CHECK(peak < pow(10.0, -25.0 / 20.0) * ppeak);
+    CHECK(jump <= sig + step * gap);
+    CHECK(exact);
+    free(x);
+    free(yl);
+    free(yr);
+    free(w);
+    free(pl);
+    free(band);
+    free(pband);
+  }
+}
+
 /* ---- all ---- */
 
 static void test_lofi_offline_equals_live(void) {
@@ -734,6 +885,7 @@ static void run_lofi_tests(void) {
   test_vinyl_drive();
   test_vinyl_no_latency();
   test_vinyl_limiter_release();
+  test_vinyl_switch_no_thump();
   test_degrade();
   test_degrade_no_latency();
   test_lpf_rates();
