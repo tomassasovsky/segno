@@ -392,6 +392,43 @@ static void test_collision_after_fade(void) {
   for (int32_t k = 0; k < 2; ++k) CHECK(isfinite(g_collision.voices[0].nx[k][2]));
 }
 
+/* A note given a voice the engine is fading out is not lost: it takes a
+ * fading voice only when no free one is left, the voice plays it, and the
+ * count of busy voices stays right. In mono, the one voice plays it. */
+static void test_collision_fading_slot(void) {
+  printf("test_collision_fading_slot\n");
+  enum { N = 4800 };
+  static float l[N], r[N];
+  for (int32_t smart = 0; smart < 2; ++smart) {
+    collision_reference(&g_collision);
+    collision_set(&g_collision, LE_COLLISION_POLYPHONY, 1.0f); /* 2 voices */
+    collision_set(&g_collision, LE_COLLISION_RETRIGGER, (float)smart);
+    CHECK(le_collision_note_on(&g_collision, 1, 60, 100, 1) == 0);
+    CHECK(le_collision_note_on(&g_collision, 2, 64, 100, 1) == 0);
+    le_collision_render(&g_collision, l, r, 480);
+    CHECK(g_collision.busy == 2);
+    CHECK(le_collision_fade_oldest(&g_collision) == 1); /* voice 0 */
+    CHECK(le_collision_note_on(&g_collision, 3, 67, 100, 1) == 0);
+    le_collision_render(&g_collision, l, r, N);
+    CHECK(g_collision.voices[0].active && g_collision.voices[0].held == 1 && g_collision.voices[0].note == 67);
+    CHECK(g_collision.slot[0].held == 1 && g_collision.busy == 2);
+    CHECK(le_collision_held(&g_collision, 3) == 1);
+    le_collision_note_off(&g_collision, 2);
+    le_collision_note_off(&g_collision, 3);
+    le_collision_render(&g_collision, l, r, 48);
+    CHECK(g_collision.busy == 0);
+  }
+  collision_reference(&g_collision);
+  collision_set(&g_collision, LE_COLLISION_POLYPHONY, 0.0f);
+  CHECK(le_collision_note_on(&g_collision, 1, 60, 100, 1) == 0);
+  le_collision_render(&g_collision, l, r, 480);
+  CHECK(le_collision_fade_oldest(&g_collision) == 1);
+  CHECK(le_collision_note_on(&g_collision, 2, 62, 100, 1) == 0);
+  le_collision_render(&g_collision, l, r, N);
+  CHECK(g_collision.voices[0].active && g_collision.voices[0].held == 1 && g_collision.voices[0].note == 62);
+  CHECK(opr_peak(l + N / 2, N / 2) > 0.001f);
+}
+
 /* Rendering in any block size gives the same samples. */
 static void collision_play(le_collision* d, float* l, float* r, int32_t n, int32_t block) {
   static const int32_t at[2] = {4000, 6000};
@@ -652,6 +689,7 @@ static void run_collision_tests(void) {
   test_collision_idle_block();
   test_collision_fade_heard();
   test_collision_after_fade();
+  test_collision_fading_slot();
   test_collision_block_size();
   test_engine_collision_slot_matches_offline();
   test_engine_collision_params_and_switching();

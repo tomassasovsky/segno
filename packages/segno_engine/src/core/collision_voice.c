@@ -1553,6 +1553,9 @@ static int32_t voice_count(const le_collision* d) {
  * brings, none is lost. */
 static void voice_event(le_collision_voice* v, int on, int32_t note, int32_t vel) {
   if (on) {
+    /* Segno: a note given a voice the engine is fading out takes the
+     * voice as a stolen voice is taken; the fade stops */
+    v->fade_left = 0;
     v->note = note;
     v->vel = fmaf((float)vel, 0x1.041042p-6f, -0x1.041042p+0f);
     v->held = 1;
@@ -1580,9 +1583,14 @@ static void slot_release(le_collision* d, int32_t i) {
   if (d->busy > 0) d->busy--;
 }
 
+/* Segno: whether the engine is fading out slot i's voice. */
+static int fading(const le_collision* d, int32_t i) { return d->voices[i].fade_left > 0; }
+
 /* A note on through the allocator: Smart (Retrigger on) returns a key to
  * the voice that last played it, else takes the voice released longest,
- * else the oldest note; Round Robin takes the next free voice in turn. */
+ * else the oldest note; Round Robin takes the next free voice in turn.
+ * Segno: a voice the engine is fading out is not free; a note takes one
+ * only when no free voice is left, before it steals a sounding one. */
 static void alloc_on(le_collision* d, uint32_t origin, int32_t note, int32_t vel, uint64_t start) {
   const int32_t n = voice_count(d);
   if (n == 1) {
@@ -1600,13 +1608,16 @@ static void alloc_on(le_collision* d, uint32_t origin, int32_t note, int32_t vel
   int32_t pick = -1;
   if (d->p[P_SMART] >= 1.0f) {
     for (int32_t i = 0; i < n && pick < 0; ++i) {
-      if (d->slot[i].note == note) pick = i;
+      if (d->slot[i].note == note && !fading(d, i)) pick = i;
     }
     if (pick < 0 && d->busy < n) {
       for (int32_t i = 0; i < n; ++i) {
         const le_collision_slot* s = &d->slot[i];
-        if (!s->held && !s->sustained && (pick < 0 || s->stamp < d->slot[pick].stamp)) pick = i;
+        if (!s->held && !s->sustained && !fading(d, i) && (pick < 0 || s->stamp < d->slot[pick].stamp)) pick = i;
       }
+    }
+    for (int32_t i = 0; i < n && pick < 0; ++i) {
+      if (fading(d, i)) pick = i;
     }
     if (pick < 0) {
       for (int32_t i = 0; i < n; ++i) {
@@ -1616,7 +1627,11 @@ static void alloc_on(le_collision* d, uint32_t origin, int32_t note, int32_t vel
   } else {
     for (int32_t k = 0; k < n && pick < 0; ++k) {
       const int32_t i = (d->rr + k) % n;
-      if (!d->slot[i].held && !d->slot[i].sustained) pick = i;
+      if (!d->slot[i].held && !d->slot[i].sustained && !fading(d, i)) pick = i;
+    }
+    for (int32_t k = 0; k < n && pick < 0; ++k) {
+      const int32_t i = (d->rr + k) % n;
+      if (fading(d, i)) pick = i;
     }
     for (int32_t k = 0; k < n && pick < 0; ++k) {
       const int32_t i = (d->rr + k) % n;
@@ -2333,7 +2348,6 @@ static void end_fades(le_collision* d) {
     if (v->fade_left <= 0) {
       d->fade_ended = 1;
       voice_silence(v);
-      d->slot[i].held = d->slot[i].sustained = 0;
     }
   }
 }
