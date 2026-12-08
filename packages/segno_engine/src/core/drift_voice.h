@@ -229,6 +229,9 @@ typedef struct le_drift {
   le_drift_slot slots[LE_DRIFT_VOICES];
   int32_t last_slot;
   uint64_t counter;
+  /* the strike counter shared with the engine's other instruments
+   * (le_drift_share_clock), or NULL: `counter` */
+  uint64_t* start_clock;
   uint32_t stolen;
   /* Mono: the held notes, newest last, the note sounding, Thickness's
    * gains */
@@ -240,6 +243,7 @@ typedef struct le_drift {
   uint32_t mono_origin_current;
   int32_t mono_held;
   int32_t mono_fading; /* bit k: lane k fades (Cut, the voice limit) */
+  uint64_t mono_struck; /* the sounding Mono note's strike */
   float mono_gain[LE_DRIFT_LANES];
   int32_t glide_on;
   /* Stereo's spread; Unison's lane gains (left, right) and detunes */
@@ -293,6 +297,15 @@ void le_drift_cut(le_drift* d);
 /* At most `limit` sounding voices; the excess fades, the one struck
  * longest ago first (in Mono, the highest lanes first, the note held). */
 void le_drift_set_voice_limit(le_drift* d, int32_t limit);
+
+/* Numbers every strike from `clock` (NULL: the device's own counter), a
+ * counter shared with the engine's other instruments so their voices' ages
+ * compare. le_drift_init clears it. */
+void le_drift_share_clock(le_drift* d, uint64_t* clock);
+
+/* The strike number of the voice le_drift_fade_oldest fades, or UINT64_MAX
+ * when none sounds. */
+uint64_t le_drift_oldest(const le_drift* d);
 
 /* Fades the sounding voice struck longest ago (the engine's budget across
  * every instrument): a slot's lanes, or in Mono its highest sounding lane

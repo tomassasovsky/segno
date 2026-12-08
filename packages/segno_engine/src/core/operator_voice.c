@@ -3683,7 +3683,7 @@ int32_t le_operator_note_on(le_operator* d, uint32_t origin, int32_t note, int32
     took = 1;
   }
   if (took) glide = 0;
-  const uint64_t serial = ++d->serial;
+  const uint64_t serial = d->start_clock != NULL ? ++*d->start_clock : ++d->serial;
   const float pan_rnd = lcg_bipolar(&d->rng);
   const int32_t sides = spread_pct(d) > 0.0f ? 2 : 1;
   for (int32_t s = 0; s < sides; ++s) {
@@ -3780,16 +3780,25 @@ void le_operator_cut(le_operator* d) {
   d->bend = d->mod = d->pressure = 0.0f;
 }
 
-int32_t le_operator_fade_oldest(le_operator* d) {
-  if (d == NULL) return 0;
-  le_operator_voice* old = NULL;
+void le_operator_share_clock(le_operator* d, uint64_t* clock) {
+  if (d != NULL) d->start_clock = clock;
+}
+
+uint64_t le_operator_oldest(const le_operator* d) {
+  uint64_t old = UINT64_MAX;
+  if (d == NULL) return old;
   for (int32_t i = 0; i < LE_OPERATOR_VOICE_SLOTS; ++i) {
-    le_operator_voice* v = &d->voices[i];
-    if (sounding(v) && (old == NULL || v->serial < old->serial)) old = v;
+    const le_operator_voice* v = &d->voices[i];
+    if (sounding(v) && v->serial < old) old = v->serial;
   }
-  if (old == NULL) return 0;
+  return old;
+}
+
+int32_t le_operator_fade_oldest(le_operator* d) {
+  const uint64_t old = le_operator_oldest(d);
+  if (old == UINT64_MAX) return 0;
   const int32_t before = le_operator_active(d);
-  fade_note(d, old->serial);
+  fade_note(d, old);
   d->stolen++;
   return before - le_operator_active(d);
 }

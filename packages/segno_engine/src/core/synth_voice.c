@@ -509,7 +509,7 @@ static int32_t note_on(le_synth* s, int32_t inst, uint32_t origin,
   v->patch = patch;
   v->note = note;
   v->origin = origin;
-  v->serial = ++s->serial;
+  v->serial = s->start_clock != NULL ? ++*s->start_clock : ++s->serial;
   v->velocity = (float)velocity / 127.0f;
   v->noise = s->seed ^ (uint32_t)(v->serial * 2654435761u);
   if (v->noise == 0) v->noise = 0x9e3779b9u;
@@ -745,6 +745,37 @@ int32_t le_synth_set_voice_limit(le_synth* s, int32_t limit) {
   s->voice_limit = limit;
   while (le_synth_active(s, -1) > limit) fade_in_place(s, victim(s, -1));
   return 0;
+}
+
+void le_synth_share_clock(le_synth* s, uint64_t* clock) {
+  if (s != NULL) s->start_clock = clock;
+}
+
+/* The index of the oldest sounding voice by start, or -1. */
+static int32_t oldest_sounding(const le_synth* s) {
+  int32_t best = -1;
+  for (int32_t i = 0; i < s->voice_count; ++i) {
+    const le_synth_voice* v = &s->voices[i];
+    if (sounding(v) && (best < 0 || v->serial < s->voices[best].serial)) {
+      best = i;
+    }
+  }
+  return best;
+}
+
+uint64_t le_synth_oldest(const le_synth* s) {
+  if (s == NULL) return UINT64_MAX;
+  const int32_t i = oldest_sounding(s);
+  return i >= 0 ? s->voices[i].serial : UINT64_MAX;
+}
+
+int32_t le_synth_fade_oldest(le_synth* s) {
+  if (s == NULL) return 0;
+  const int32_t i = oldest_sounding(s);
+  if (i < 0) return 0;
+  fade_in_place(s, &s->voices[i]);
+  s->stolen++;
+  return 1;
 }
 
 void le_synth_render(le_synth* s, float* const* bus, int32_t n_bus,
