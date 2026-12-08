@@ -251,6 +251,11 @@ void le_lane_reset_settings(le_lane* ln, int32_t input_channel) {
    * reclaim / LRU to collect. */
   atomic_store_explicit(&ln->a_wet, NULL, memory_order_release);
   store_i32(&ln->a_cache_active, 0);
+  ln->print_ent = NULL;
+  ln->back_ent = NULL;
+  ln->back_w = 0.0f;
+  ln->back_hold = 0;
+  atomic_store_explicit(&ln->a_back_pin, NULL, memory_order_release);
   le_lane_fx_gen_bump(ln); /* the reset rewrites the whole chain below */
   atomic_store_explicit(&ln->a_input_channel, input_channel,
                         memory_order_relaxed);

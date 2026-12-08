@@ -2314,6 +2314,8 @@ static int le_fx_ring_readable(const le_fx_state* fx, int slot, int c,
 static void le_mdly_reset(struct le_fx_line* line);
 static void le_mdly_clear(struct le_fx_line* line);
 
+static int fx_low_to_ghost(le_fx_state* fx, int slot);
+
 void le_fx_entry_reset(le_fx_state* fx, int slot, int32_t type) {
   /* The octaver family's runtime lives in its heap buffers, which the
    * control thread may be preparing for a coming retype of this slot while
@@ -2377,6 +2379,12 @@ void le_fx_entry_reset(le_fx_state* fx, int slot, int32_t type) {
    * re-enable edge skip its clean reset and read the old type's ring. */
   LE_FX_DRAIN_STORE(fx, slot, 0);
   fx->enable_quiet[slot] = 0;
+  /* The entry the slot held stops here, in a sample: the low band a
+   * slow-low one was adding fades out at the chain's end instead
+   * (le_fx_low_let_go), and the new entry's own low band fades in from
+   * nothing. Any hand-off was the old entry's. */
+  fx_low_to_ghost(fx, slot);
+  fx->enable_handoff[slot] = 0;
 }
 
 /* Seeds slot [slot]'s octaver runtime settled at [params] (engine_fx.h). */
@@ -2511,6 +2519,49 @@ void le_fx_enable_hand_off(le_fx_state* fx, int slot) {
   le_fx_rack_reset(fx, slot);
   fx->enable_handoff[slot] = 1;
 }
+
+int le_fx_hand_back_pending(const le_fx_state* fx, int n) {
+  if (n > LE_FX_MAX) n = LE_FX_MAX;
+  for (int s = 0; s < n; ++s) {
+    if (fx->enable_handoff[s]) return 1;
+  }
+  return 0;
+}
+
+void le_fx_hand_back_cancel(le_fx_state* fx, int n) {
+  if (n > LE_FX_MAX) n = LE_FX_MAX;
+  for (int s = 0; s < n; ++s) fx->enable_handoff[s] = 0;
+}
+
+void le_fx_enable_restart(le_fx_state* fx, int slot) {
+  le_fx_enable_force_bypass(fx, slot);
+  le_fx_rack_reset(fx, slot);
+  fx->enable_handoff[slot] = 0;
+}
+
+/* Moves what slot [slot]'s low band adds now into the chain's fading one, and
+ * takes the slot's own to 0 (its low-band fade then starts from nothing).
+ * Returns whether there was a low band to move. */
+static int fx_low_to_ghost(le_fx_state* fx, int slot) {
+  const float* lo = fx->enable_low[slot];
+  const float lm = fx->enable_low_mix[slot];
+  if (!(lm > 0.0f) || (lo[0] == 0.0f && lo[1] == 0.0f)) return 0;
+  const float g = lm * lm * (3.0f - 2.0f * lm);
+  const float gm = fx->ghost_mix;
+  const float h = gm > 0.0f ? gm * gm * (3.0f - 2.0f * gm) : 0.0f;
+  fx->ghost_low[0] = fx_sanitize(h * fx->ghost_low[0] + g * lo[0]);
+  fx->ghost_low[1] = fx_sanitize(h * fx->ghost_low[1] + g * lo[1]);
+  fx->ghost_mix = 1.0f;
+  fx->enable_low[slot][0] = fx->enable_low[slot][1] = 0.0f;
+  fx->enable_low_mix[slot] = 0.0f;
+  return 1;
+}
+
+void le_fx_low_let_go(le_fx_state* fx, int slot) {
+  if (fx_low_to_ghost(fx, slot)) le_fx_enable_force_bypass(fx, slot);
+}
+
+int le_fx_ghost_fading(const le_fx_state* fx) { return fx->ghost_mix > 0.0f; }
 
 /* Frees a chain slot's octaver phase-vocoder heap buffers (both channels) and
  * nulls them. Control-thread only (lane/monitor reset and engine destroy), where
@@ -4652,7 +4703,7 @@ typedef struct le_fx_doubler {
 
 /* Separation [v] (0..1) as the longest delay's control, in ms. */
 static float le_dbl_ms(float v) {
-  const float s = v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
+  const float s = le_fx_clamp01(v);
   return s * 100.0f + 1.0f;
 }
 
@@ -4660,7 +4711,7 @@ static void fx_doubler_update(void* ks, le_fx_dyn_head* h, const float* p,
                               int sr, int f) {
   le_fx_doubler* q = (le_fx_doubler*)ks;
   if (!f) return;
-  const float spread = p[0] < 0.0f ? 0.0f : p[0] > 1.0f ? 1.0f : p[0];
+  const float spread = le_fx_clamp01(p[0]);
   const float ms = le_dbl_ms(p[1]);
   if (f & (LE_FX_DYN_NEW_RATE | LE_FX_DYN_SETTLE)) {
     /* A settle's block was just cleared; a new rate's holds the old line. */
@@ -4986,7 +5037,7 @@ static void fx_wah_update(void* ks, le_fx_dyn_head* h, const float* p, int sr,
                           int f) {
   le_fx_wah* q = (le_fx_wah*)ks;
   if (!f) return;
-  const float v = p[0] < 0.0f ? 0.0f : p[0] > 1.0f ? 1.0f : p[0];
+  const float v = le_fx_clamp01(p[0]);
   if (f & (LE_FX_DYN_NEW_RATE | LE_FX_DYN_SETTLE)) {
     le_lx_wah_prepare(&q->w, (float)(sr > 0 ? sr : 48000), v);
   } else if ((f & LE_FX_DYN_CHANGED) && v != q->w.target) {
@@ -5986,7 +6037,8 @@ static void fx_distortion_kprocess(void* ks, float* l, float* r) {
  * to match the pedal: at 48 kHz the folds of a 1320 Hz tone's harmonics
  * are about -44 dB of its output, -37 dB at 2640 Hz.
  * It runs in the Looper X's 64-frame blocks, the first at the block's first
- * frame: a setting that moved takes effect at the next block's start. The
+ * frame: a setting that moved takes effect at the next block's start, in
+ * one step with no glide, as on the pedal. The
  * noise bed runs on whatever the loop does, so a vinyl with noise up never
  * prints. Each instance seeds its generator from its owner and slot
  * (le_fx_kind_rand_seed). */
@@ -6016,7 +6068,7 @@ static void fx_vinyl_update(void* ks, le_fx_dyn_head* h, const float* p, int sr,
   le_fx_vinyl* q = (le_fx_vinyl*)ks;
   if (!f) return;
   for (int k = 0; k < 4; ++k) {
-    q->want[k] = p[k] < 0.0f ? 0.0f : p[k] > 1.0f ? 1.0f : p[k];
+    q->want[k] = le_fx_clamp01(p[k]);
   }
   if (f & (LE_FX_DYN_NEW_RATE | LE_FX_DYN_SETTLE)) {
     float v[LE_LX_VINYL_PARAMS] = {0.0f,         0.5f,         0.200000003f,
@@ -6058,8 +6110,9 @@ static void fx_vinyl_kprocess(void* ks, float* l, float* r) {
  * and Mix; the rack turns AntiAlias on and leaves the rest where the
  * degrade starts (BitDepth 100 %, no Clip, Rectify or Noise, the LFO and
  * the envelope at depth 0).
- * It runs in 64-frame blocks, as the vinyl does, and seeds its generator
- * as the vinyl does. With Noise and the LFO's depth at 0 nothing it plays
+ * It runs in 64-frame blocks, as the vinyl does: a setting that moved
+ * takes effect at the next block's start, in one step with no glide, as on
+ * the pedal. It seeds its generator as the vinyl does. With Noise and the LFO's depth at 0 nothing it plays
  * depends on the draws. The hold runs free, so a degrade that holds never
  * prints.
  * Its anti-aliased wet signal runs 8 frames behind its dry, as the Looper
@@ -6107,7 +6160,7 @@ static void fx_degrade_update(void* ks, le_fx_dyn_head* h, const float* p,
   le_fx_degrade* q = (le_fx_degrade*)ks;
   if (!f) return;
   for (int k = 0; k < 3; ++k) {
-    q->want[k] = p[k] < 0.0f ? 0.0f : p[k] > 1.0f ? 1.0f : p[k];
+    q->want[k] = le_fx_clamp01(p[k]);
   }
   if (f & (LE_FX_DYN_NEW_RATE | LE_FX_DYN_SETTLE)) {
     float v[LE_LX_DEGRADE_PARAMS] = {
@@ -7482,6 +7535,22 @@ static int le_fx_ring_count(int32_t type) {
 /* The re-enable edge's reset of slot [s] as [type]: le_fx_entry_reset, but
  * a kind with a `rearm` keeps its block and runs that on it instead of
  * having it cleared. */
+void le_fx_hand_off_end(le_fx_state* fx, int slot, int32_t type) {
+  if (!fx->enable_handoff[slot]) return;
+  if (type > LE_FX_NONE && type < LE_FX_TYPE_COUNT &&
+      (LE_FX[type].flags & LE_FX_F_SLOW_LOW) &&
+      fx->enable_warmup[slot] > 0) {
+    /* Still warming under the render that played it: it leaves as a
+     * running slot does. It runs at full for the rest of its warm-up while
+     * its low band is found, the mark held so the render plays on over it,
+     * and then fades out as the render crossfades to it
+     * (fx_apply_chain_with_gain clears the mark when the warm-up ends). */
+    fx->enable_mix[slot] = fx->enable_low_mix[slot] = 1.0f;
+    return;
+  }
+  fx->enable_handoff[slot] = 0;
+}
+
 static void le_fx_entry_rearm(le_fx_state* fx, int s, int32_t type) {
   le_fx_kinds* kinds = atomic_load_explicit(&fx->kinds, memory_order_acquire);
   le_fx_kind_block* kept = NULL;
@@ -7489,7 +7558,10 @@ static void le_fx_entry_rearm(le_fx_state* fx, int s, int32_t type) {
     kept = kinds->slot[s].cur;
     if (kept != NULL && kept->type != type) kept = NULL;
   }
+  /* The same entry engaging again: a render handing it back still does. */
+  const int32_t handoff = fx->enable_handoff[s];
   le_fx_entry_reset(fx, s, type);
+  fx->enable_handoff[s] = handoff;
   if (kept != NULL) {
     kinds->slot[s].cur = kept;
     LE_FX[type].rearm(le_fx_kind_payload(kept));
@@ -7952,28 +8024,29 @@ LE_AUDIO_HOT_AT(4) void fx_apply_chain_with_gain(le_fx_state* fx, int sr, int ca
           }
           fx->enable_warmup[s] = le_fx_added_latency(fx, s, ty, sr);
           if (slow) {
+            /* Long enough for the low band's one-pole to find the DC, on a
+             * switch and under a render handing the slot back alike, so a
+             * switch off right after either fades from a band that has. */
             fx->enable_low[s][0] = fx->enable_low[s][1] = 0.0f;
-            if (fx->enable_handoff[s]) {
-              /* A print or image hands the slot back: the sound it played
-               * carried the DC, so all of it comes back over the 5 ms
-               * fade (le_fx_enable_hand_off), with no dry gap. */
-              fx->enable_low_mix[s] = 1.0f;
-            } else {
-              /* Long enough for the low band's one-pole to find the DC. */
-              fx->enable_warmup[s] +=
-                  sr > 0 ? sr * LE_FX_LOW_WARM_MS / 1000 : 0;
-            }
+            fx->enable_warmup[s] += sr > 0 ? sr * LE_FX_LOW_WARM_MS / 1000 : 0;
           }
         } else if (!want) {
-          fx->enable_warmup[s] = 0; /* an aborted warmup never resumes */
-          fx->enable_handoff[s] = 0; /* switched off: the next is a switch */
+          /* Switched off: the next engage is a switch. A slot warming under
+           * the render that played it leaves from full (le_fx_hand_off_end);
+           * any other warm-up is aborted and never resumes. */
+          le_fx_hand_off_end(fx, s, ty);
+          if (!(slow && fx->enable_mix[s] >= 1.0f)) fx->enable_warmup[s] = 0;
           /* Bypass edge: mark the tail draining once the feed has
            * ramped to silence; none for a latency-bearing slot, which
            * crossfades out instead (see above). */
           LE_FX_DRAIN_STORE(fx, s, le_fx_type_drains(ty) ? 1 : 0);
           fx->enable_quiet[s] = 0;
         }
-        if (want) LE_FX_DRAIN_STORE(fx, s, 0); /* fed again: nothing to drain */
+        if (want) {
+          LE_FX_DRAIN_STORE(fx, s, 0); /* fed again: nothing to drain */
+          /* Back on mid-fade: nothing is left to wait out (below). */
+          if (fx->enable_mix[s] > 0.0f) fx->enable_warmup[s] = 0;
+        }
         fx->enable_target[s] = want;
       }
       /* The low band of what a slow-low slot adds, per sample: a one-pole
@@ -8015,7 +8088,13 @@ LE_AUDIO_HOT_AT(4) void fx_apply_chain_with_gain(le_fx_state* fx, int sr, int ca
       }
       float mix = fx->enable_mix[s];
       float low_mix = slow ? fx->enable_low_mix[s] : mix;
-      if (want) {
+      if (want && fx->enable_handoff[s]) {
+        /* Warmed under the render that stood for it: in at full at once,
+         * under that render, which then crossfades to the chain
+         * (le_fx_enable_hand_off). */
+        mix = low_mix = 1.0f;
+        fx->enable_mix[s] = fx->enable_low_mix[s] = 1.0f;
+      } else if (want) {
         if (mix < 1.0f) {
           /* Per-sample linear ramp step: full swing in the ramp window.
            * Computed only while a ramp is actually in flight — the settled
@@ -8035,6 +8114,10 @@ LE_AUDIO_HOT_AT(4) void fx_apply_chain_with_gain(le_fx_state* fx, int sr, int ca
           if (low_mix > 1.0f) low_mix = 1.0f;
           fx->enable_low_mix[s] = low_mix;
         }
+      } else if (fx->enable_warmup[s] > 0) {
+        /* Switched off mid-warm under a render (le_fx_hand_off_end): at
+         * full under it until the low band is found, then the render goes. */
+        if (--fx->enable_warmup[s] == 0) fx->enable_handoff[s] = 0;
       } else if (mix > 0.0f || (slow && low_mix > 0.0f)) {
         if (mix > 0.0f) {
           const float step =
@@ -8089,8 +8172,10 @@ LE_AUDIO_HOT_AT(4) void fx_apply_chain_with_gain(le_fx_state* fx, int sr, int ca
         /* Settled wet: verbatim, not via the crossfade arithmetic. */
         xl = wl;
         xr = wr;
-        if (slow && fx->enable_handoff[s]) fx->enable_handoff[s] = 0;
-      } else if (slow && !fx->enable_handoff[s]) {
+        /* In at full: the render that stood for it has nothing left to
+         * wait on, unless it is switched off still warming (above). */
+        if (fx->enable_warmup[s] <= 0) fx->enable_handoff[s] = 0;
+      } else if (slow) {
         /* The slot's addition above the split fades with mix, its low band
          * with low_mix, eased at both ends; at mix and low_mix 1 this is
          * the wet, which the settled branch above then plays verbatim. */
@@ -8143,6 +8228,18 @@ LE_AUDIO_HOT_AT(4) void fx_apply_chain_with_gain(le_fx_state* fx, int sr, int ca
     }
   }
   if (gain_at == count) { xl *= gain; xr *= gain; }
+  /* The low band an edit took out of the chain, fading out where the chain
+   * ends (le_fx_low_let_go): once a frame, so not on a walk from an entry
+   * on (fx_apply_chain_from), which follows a walk that added it. */
+  if (fx->ghost_mix > 0.0f && !fx->walk_part) {
+    const float gm = fx->ghost_mix;
+    const float g = gm * gm * (3.0f - 2.0f * gm);
+    xl += g * fx->ghost_low[0];
+    xr += g * fx->ghost_low[1];
+    const float step =
+        sr > 0 ? 1000.0f / ((float)LE_FX_LOW_FADE_MS * (float)sr) : 1.0f;
+    fx->ghost_mix = gm - step > 0.0f ? gm - step : 0.0f;
+  }
   *l = xl;
   *r = xr;
 }
@@ -8180,7 +8277,9 @@ void fx_apply_chain_from(le_fx_state* fx, int sr, int cap, float* l,
     racks[s] = fx->chan[s].rack;
     fx->chan[s].rack = 0;
   }
+  fx->walk_part = 1;
   fx_apply_chain_with_gain(fx, sr, cap, l, r, count, ty, params, enabled, 0, 1);
+  fx->walk_part = 0;
   if (counted && fx->enable_clear_cooldown == (cooldown > 0 ? cooldown - 1 : 0)) {
     fx->enable_clear_cooldown = cooldown;
   }

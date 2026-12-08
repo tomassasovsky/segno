@@ -42,6 +42,9 @@ void* eqv_new(int32_t type, int32_t sr, double bpm) {
   }
   h->types[0] = type;
   h->fx->hop_seed = le_fx_monitor_hop_seed(0);
+#ifdef LE_FX_OWNER_ID_MONITORS /* the reference build predates owners */
+  h->fx->owner_id = le_fx_monitor_owner_id(0);
+#endif
   h->tempo.anchor_clock = 0u;
   h->tempo.anchor_beat = 0.0;
   h->tempo.qpf = (float)(bpm / 60.0 / (double)sr);

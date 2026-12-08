@@ -20,7 +20,7 @@
 #include <string.h>
 
 #include "engine_core.h"
-#include "engine_fx.h" /* le_fx_enable_force_bypass, le_fx_enable_hand_off */
+#include "engine_fx.h" /* le_fx_enable_force_bypass, le_fx_enable_restart */
 #include "engine_instruments.h"
 #include "engine_internal.h" /* le_plog_push */
 #include "engine_prefault.h"
@@ -586,8 +586,8 @@ int le_heard_block_begin(le_engine* e, int tc, const int32_t* lane_n,
       if (le_heard_any(e, t, l)) lanes |= 1u << l;
     }
     /* A lane whose last image went (a fresh clean take, a reset) leaves the
-     * heard path while it may still be playing it: its chain comes back
-     * through its re-enable ramp, as on a source switch. A lane that gets
+     * heard path while it may still be playing it: with no image left to
+     * fade from, its chain comes back as a switch brings it. A lane that gets
      * its first one starts on its clean take and fades to the image, unless
      * its track is recording: nothing of a recording track plays (its play
      * gain is 0), so the fade would blend silence with the Pre run of
@@ -606,9 +606,10 @@ int le_heard_block_begin(le_engine* e, int tc, const int32_t* lane_n,
          * playing over it (#1741), tails and all. */
         const int32_t pre = load_i32(&ln->a_fx_pre_count);
         if (pre >= 0 && pre < n) n = pre;
-        for (int32_t s = 0; s < n; ++s) le_fx_enable_hand_off(&ln->fx, s);
+        for (int32_t s = 0; s < n; ++s) le_fx_enable_restart(&ln->fx, s);
       }
       h->mix = 0.0f;
+      h->leaving = 0;
     }
     const uint32_t entered = lanes & ~e->heard_lanes[t];
     const int recording = load_i32(&tr->a_state) == LE_TRACK_RECORDING;

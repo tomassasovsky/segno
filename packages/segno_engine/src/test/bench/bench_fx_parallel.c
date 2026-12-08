@@ -324,6 +324,7 @@ static int host_create(host* h, const bench_opts* o, int index) {
   h->fx = (le_fx_state*)calloc(1, sizeof(le_fx_state));
   if (h->fx == NULL) return 0;
   h->fx->hop_seed = le_fx_lane_hop_seed(index, 0);
+  h->fx->owner_id = le_fx_lane_owner_id(index, 0);
   h->fx->clocked = 1;
   h->tempo.qpf = (float)(120.0 / 60.0 / o->rate);
   h->tempo.num = 4;

@@ -643,6 +643,7 @@ typedef struct le_fx_par {
 #define LE_TJ_GATE_OK 8u /* its gate is open */
 #define LE_TJ_TRK_FX 1u      /* the track's own chain is non-empty */
 #define LE_TJ_TRK_PRINTED 2u /* the whole-track print plays */
+#define LE_TJ_TRK_BACK 4u /* the whole-track print hands back (print_l) */
 
 typedef struct le_trk_job_lane {
   /* In: the lane's pair before its chain (the mixer's wl, wr), or its heard
@@ -665,7 +666,8 @@ typedef struct le_trk_job {
   le_trk_job_lane lane[LE_MAX_LANES];
   /* In: the track's facts at each frame. */
   uint8_t flags[LE_FX_BLOCK]; /* LE_TJ_TRK_* */
-  float print_l[LE_FX_BLOCK]; /* the whole-track print's pair, when printed */
+  /* the whole-track print's pair, when printed or handing back */
+  float print_l[LE_FX_BLOCK];
   float print_r[LE_FX_BLOCK];
   float bus_gain[LE_FX_BLOCK]; /* the track's gain x fade, for its chain */
   float sg[LE_FX_BLOCK];       /* the track's solo gain */
@@ -870,6 +872,15 @@ typedef struct le_fx_state {
   /* 1 from a print's or image's takeover of a slot the player has on
    * (le_fx_enable_hand_off) until its return to live play settles. */
   int32_t enable_handoff[LE_FX_MAX];
+  /* The low band a slow-low slot was adding when an edit took it out of the
+   * chain (le_fx_entry_reset, le_fx_low_let_go), fading out over
+   * LE_FX_LOW_FADE_MS as ghost_mix falls from 1, added where the chain
+   * ends (fx_apply_chain). */
+  float ghost_low[2];
+  float ghost_mix;
+  /* 1 while fx_apply_chain_from walks the entries after a split, so the
+   * walk does not add ghost_low a second time in the frame. */
+  int32_t walk_part;
   /* 1 once a lane chain's output has reached LE_FX_DRAIN_FLOOR since the
    * lane's snapshot last cleared it (#1870): le_fx_note_output sets it
    * wherever the lane's chain runs, whichever thread runs it, and the
@@ -1247,6 +1258,18 @@ typedef struct le_lane {
    * keeps the cross-thread read defined and TSan-clean. */
   le_wet_entry* _Atomic a_wet;
   _Atomic int32_t a_cache_active;
+  /* A print handing the lane back to live play (SEG-130): print_ent is the
+   * print the lane plays, back_ent the one it is handing back from, which
+   * keeps playing while the chain's Pre run warms under it (back_hold
+   * frames so far) and then crossfades to the chain as back_w falls from 1
+   * over LE_FX_ENABLE_RAMP_MS. Audio-thread-owned; a_back_pin publishes
+   * whichever of the two is set, so the cache defers its free
+   * (le_ca_pinned) while the lane can still read it. */
+  const le_wet_entry* print_ent;
+  const le_wet_entry* back_ent;
+  float back_w;
+  int32_t back_hold;
+  le_wet_entry* _Atomic a_back_pin;
   /* Transpose's source renders for this lane (kind 1, #1179): the cache's
    * retained entries, each published the same way as a_wet; the audio
    * thread selects the one whose key is the track's current content key
@@ -1638,6 +1661,16 @@ typedef struct le_track {
    * track until something is put on its Pre run — costs one relaxed load. */
   le_wet_entry* _Atomic a_track_wet;
   _Atomic int32_t a_track_cache_active;
+  /* The whole-track print's hand-back to live play, as le_lane's print_ent,
+   * back_ent, back_w, back_hold and a_back_pin are the lane print's. The
+   * mixer owns track_print_ent and track_back_ent; track_back_w and
+   * track_back_hold belong to whoever runs the track's chain (the job, with
+   * the chains as jobs), and the mixer reads them only between blocks. */
+  const le_wet_entry* track_print_ent;
+  const le_wet_entry* track_back_ent;
+  float track_back_w;
+  int32_t track_back_hold;
+  le_wet_entry* _Atomic a_track_back_pin;
 
   /* Control-thread-owned undo/redo stacks, shared by all lanes (the same slot
    * index names the snapshot in every lane). Layers arrive on the undo stack via
@@ -2500,6 +2533,11 @@ typedef struct le_heard {
   /* Callback: the source crossfade, 1 playing the image, 0 the clean take
    * through the chain. */
   float mix;
+  /* Callback: 1 from the frame the lane starts leaving its image until the
+   * crossfade ends; leave_hold counts the frames the image has played on
+   * while the Pre run warms under it (SEG-130). */
+  int32_t leaving;
+  int32_t leave_hold;
   /* Control-owned spares, the clean slot's twins (le_lane_spares). */
   float* standby[LE_HEARD_PLANES];
   int32_t standby_cap;

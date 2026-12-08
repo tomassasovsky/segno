@@ -142,12 +142,15 @@ _Static_assert(LE_CACHE_ENTRIES_PER_LANE == LE_SRC_CANDIDATES,
  * leak. The last term is Transpose's pins (#1179): a retracted source
  * render a lane still selects (a_src_pin) or a turn window still reads
  * (a_turn_src) waits here until the callback lets go, which with the device
- * stopped is the next callback, while its book slot is already refilled. */
+ * stopped is the next callback, while its book slot is already refilled.
+ * The last two are the prints a lane or a track plays or is handing back
+ * from (a_back_pin, a_track_back_pin, SEG-130): one each at most. */
 #define LE_CACHE_QUIESCE_BOUNDARIES 2
 #define LE_CACHE_GRAVEYARD                                             \
   (2 * LE_MAX_TRACKS * LE_MAX_LANES * LE_CACHE_ENTRIES_PER_LANE +       \
    LE_MAX_TRACKS * LE_CACHE_ENTRIES_PER_LANE + LE_CACHE_JOB_SLOTS +     \
-   2 * LE_MAX_TRACKS * LE_MAX_LANES)
+   2 * LE_MAX_TRACKS * LE_MAX_LANES + LE_MAX_TRACKS * LE_MAX_LANES +    \
+   LE_MAX_TRACKS)
 
 
 /* Consecutive render failures (allocation, prepare OOM) before a lane stops
@@ -396,7 +399,12 @@ static int le_ca_pinned(le_engine* e, const le_wet_entry* ent) {
                                memory_order_acquire) == ent ||
           atomic_load_explicit(&e->tracks[t].a_src_pin[l],
                                memory_order_acquire) == ent) return 1;
+      /* a print the lane plays or is handing back from (SEG-130) */
+      if (atomic_load_explicit(&e->tracks[t].lanes[l].a_back_pin,
+                               memory_order_acquire) == ent) return 1;
     }
+    if (atomic_load_explicit(&e->tracks[t].a_track_back_pin,
+                             memory_order_acquire) == ent) return 1;
   }
   return 0;
 }
@@ -2111,12 +2119,24 @@ void le_cache_shutdown(le_engine* engine) {
       le_lane* ln = &engine->tracks[t].lanes[l];
       atomic_store_explicit(&ln->a_wet, NULL, memory_order_release);
       store_i32(&ln->a_cache_active, 0);
+      /* No hand-back reads a freed print either: the lane plays live. */
+      ln->print_ent = NULL;
+      ln->back_ent = NULL;
+      ln->back_w = 0.0f;
+      atomic_store_explicit(&ln->a_back_pin, NULL, memory_order_release);
+      le_fx_hand_back_cancel(&ln->fx, LE_FX_MAX);
     }
     /* The whole-track print too, or a restart would observe a dangling
      * pointer the free above already released. */
     atomic_store_explicit(&engine->tracks[t].a_track_wet, NULL,
                           memory_order_release);
     store_i32(&engine->tracks[t].a_track_cache_active, 0);
+    engine->tracks[t].track_print_ent = NULL;
+    engine->tracks[t].track_back_ent = NULL;
+    engine->tracks[t].track_back_w = 0.0f;
+    atomic_store_explicit(&engine->tracks[t].a_track_back_pin, NULL,
+                          memory_order_release);
+    le_fx_hand_back_cancel(&engine->tracks[t].bus.fx, LE_FX_MAX);
     /* Transpose's views of the renders just freed (#1179): the audio thread
      * is stopped, so these are plain resets; the track plays dry on restart
      * until its render lands again. */
