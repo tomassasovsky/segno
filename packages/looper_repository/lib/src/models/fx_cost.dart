@@ -62,14 +62,14 @@ const Map<TrackEffectType, int> kFxKindCostNs = {
   // ratios of one instance's p50 increment on an M4 Pro (`bench_fx_cpu
   // --kind`, the heavier of its chain and moving runs, at 44.1, 48 and
   // 96 kHz, twice), until the console measures them: the Wah 2.91, the
-  // Doubler 1.43, the Degrade 1.25. The Vinyl no longer oversamples, so it
+  // Doubler 1.43 (the Degrade's 1.25 is in [kFxSettingCostNs]). The Vinyl
+  // no longer oversamples, so it
   // does the same work a frame at every rate: its largest old setting
   // figure times that setting's ratio (179 at 96 kHz times 0.60).
   TrackEffectType.doubler: 75,
   TrackEffectType.chorus: 78,
   TrackEffectType.wah: 175,
   TrackEffectType.vinyl: 107,
-  TrackEffectType.degrade: 129,
   TrackEffectType.lpf: 200,
   // SEG-122's Spring, matched to the Looper X's captures, does about 2.2
   // times the old fit's work (601 against 279 ns a frame on an M4 Pro, one
@@ -124,6 +124,13 @@ const Map<TrackEffectType, int> kFxKindCostNs = {
 /// whammy`, its moving run against its chain run) cost 13 ns a frame more,
 /// which its figures carry. The Distortion runs fewer times over at
 /// 88.2 kHz and up (#1547), so it costs less a frame there.
+/// The Degrade (SEG-130) charges its old figure times 1.25, as the other
+/// SEG-130 kinds in [kFxKindCostNs] do, where it runs at the rate. At
+/// 96 kHz it runs at 48 kHz between the oversampler's half-bands, which on
+/// an M4 Pro cost 1.5 times its earlier 96 kHz path a frame (`bench_fx_cpu
+/// --kind degrade --rate 96000 --blocks 30000`, one instance's share of
+/// the 1- to 8-instance chains' p50, twice each), so it charges that much
+/// more there.
 const Map<TrackEffectType, List<int>> kFxSettingCostNs = {
   TrackEffectType.octaver: [1118, 1118, 617, 641, 788, 685, 590, 533],
   TrackEffectType.whammy: [968, 968, 686, 546, 710, 618, 653, 548],
@@ -131,6 +138,7 @@ const Map<TrackEffectType, List<int>> kFxSettingCostNs = {
   TrackEffectType.overdrive: [488, 449, 476, 443, 326, 291, 379, 336],
   TrackEffectType.distortion: [322, 257, 322, 249, 244, 197, 307, 206],
   TrackEffectType.ampCab: [451, 361, 438, 361, 400, 322, 454, 355],
+  TrackEffectType.degrade: [129, 129, 129, 129, 129, 129, 194, 194],
 };
 
 /// What the PSOLA kinds charge, in nanoseconds per frame at each of

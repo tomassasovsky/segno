@@ -82,6 +82,16 @@ void main() {
       }
     });
 
+    test('the Degrade charges more at 96 kHz, where it runs between '
+        'half-bands, than at the rates it runs at (SEG-130)', () {
+      final degrade = _fx(TrackEffectType.degrade);
+      for (final rate in [44100, 48000, 88200]) {
+        expect(fxEntryCostNs(degrade, period: 32, sampleRate: rate), 129);
+      }
+      expect(fxEntryCostNs(degrade, period: 32, sampleRate: 96000), 194);
+      expect(fxEntryCostNs(degrade, period: 64, sampleRate: 96000), 194);
+    });
+
     test('an entry charges its kind, on or off; PSOLA its own', () {
       final i = fxCostSetting(48000, 32);
       final octaver = _fx(TrackEffectType.octaver);

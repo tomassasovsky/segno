@@ -195,27 +195,29 @@ static inline int32_t le_fx_all_tracks_hop_seed(int32_t bus) {
  * output buses, one number each. le_engine_create numbers every owner
  * through these functions and the offline renderers copy the number of the
  * owner they reproduce, as they copy its hop seed. Unsigned arithmetic, as
- * above. */
-#define LE_FX_OWNER_BUSES ((uint32_t)LE_MAX_TRACKS * (uint32_t)LE_MAX_LANES)
-#define LE_FX_OWNER_MONITORS (LE_FX_OWNER_BUSES + (uint32_t)LE_MAX_TRACKS)
-#define LE_FX_OWNER_ALL_TRACKS \
-  (LE_FX_OWNER_MONITORS + (uint32_t)LE_MAX_MONITORED_INPUTS)
-#define LE_FX_OWNER_OUTPUTS \
-  (LE_FX_OWNER_ALL_TRACKS + (uint32_t)LE_MAX_OUTPUT_BUSES)
+ * above. The bases are LE_FX_OWNER_ID_*: the API's le_fx_owner names
+ * (LE_FX_OWNER_ALL_TRACKS and the rest) are another thing. */
+#define LE_FX_OWNER_ID_BUSES ((uint32_t)LE_MAX_TRACKS * (uint32_t)LE_MAX_LANES)
+#define LE_FX_OWNER_ID_MONITORS \
+  (LE_FX_OWNER_ID_BUSES + (uint32_t)LE_MAX_TRACKS)
+#define LE_FX_OWNER_ID_ALL_TRACKS \
+  (LE_FX_OWNER_ID_MONITORS + (uint32_t)LE_MAX_MONITORED_INPUTS)
+#define LE_FX_OWNER_ID_OUTPUTS \
+  (LE_FX_OWNER_ID_ALL_TRACKS + (uint32_t)LE_MAX_OUTPUT_BUSES)
 static inline int32_t le_fx_lane_owner_id(int32_t track, int32_t lane) {
   return (int32_t)((uint32_t)track * (uint32_t)LE_MAX_LANES + (uint32_t)lane);
 }
 static inline int32_t le_fx_bus_owner_id(int32_t track) {
-  return (int32_t)(LE_FX_OWNER_BUSES + (uint32_t)track);
+  return (int32_t)(LE_FX_OWNER_ID_BUSES + (uint32_t)track);
 }
 static inline int32_t le_fx_monitor_owner_id(int32_t source) {
-  return (int32_t)(LE_FX_OWNER_MONITORS + (uint32_t)source);
+  return (int32_t)(LE_FX_OWNER_ID_MONITORS + (uint32_t)source);
 }
 static inline int32_t le_fx_all_tracks_owner_id(int32_t bus) {
-  return (int32_t)(LE_FX_OWNER_ALL_TRACKS + (uint32_t)bus);
+  return (int32_t)(LE_FX_OWNER_ID_ALL_TRACKS + (uint32_t)bus);
 }
 static inline int32_t le_fx_output_owner_id(int32_t bus) {
-  return (int32_t)(LE_FX_OWNER_OUTPUTS + (uint32_t)bus);
+  return (int32_t)(LE_FX_OWNER_ID_OUTPUTS + (uint32_t)bus);
 }
 
 /* --- PSOLA octaver (mode p3 >= 0.5) tuning ---------------------------------- */
