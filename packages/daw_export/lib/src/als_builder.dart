@@ -748,9 +748,9 @@ XmlElement _warpMarker(int id, double seconds, double beats) => _element(
 
 /// An element named [name] with [attributes] and no children.
 XmlElement _element(String name, Map<String, String> attributes) =>
-    XmlElement(XmlName.qualified(name), [
+    XmlElement(XmlName.parts(name), [
       for (final MapEntry(:key, :value) in attributes.entries)
-        XmlAttribute(XmlName.qualified(key), value),
+        XmlAttribute(XmlName.parts(key), value),
     ]);
 
 /// The lowest and highest value [parameter] takes, from its
