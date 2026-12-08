@@ -13,7 +13,9 @@
  * runs the next when it runs dry, and a note reaches the voices at the start
  * of the next block. Within a block each voice runs its parts in turn over
  * the whole block. 16 voices; the matrix, the LFOs' reads and the MIDI
- * values move once a block, the exciters and resonators every sample.
+ * values move once a block, the exciters and resonators every sample. The
+ * output then passes through the peak limiter Live's device has, so it
+ * runs limiter.n samples (1.3 ms) late and never leaves +-1.
  *
  * One le_collision per instrument slot that plays the device. Pure and
  * real-time safe like the other devices. Single-threaded.
@@ -37,6 +39,7 @@ extern "C" {
 #define LE_COLLISION_SUSTAIN_MAX 16
 #define LE_COLLISION_QUEUE 64 /* note events waiting for the next block */
 #define LE_COLLISION_MATRIX_OUT 29
+#define LE_COLLISION_LIMIT_MAX 256 /* the output limiter's look-ahead at 192 kHz */
 
 /* The matrix's destinations, in Live's chooser order (1..17). */
 enum {
@@ -183,6 +186,27 @@ typedef struct le_collision_event {
   int32_t note, vel;
 } le_collision_event;
 
+/* The output limiter: Live's device holds its output to full scale with a
+ * linked, look-ahead peak limiter whose release follows the gain. */
+typedef struct le_collision_limiter {
+  int32_t n;          /* the look-ahead: the output runs this many samples late */
+  int32_t idle;       /* samples run on silence since the voices last ran */
+  float fast, slow;   /* the release coefficients, 5 ms and 250 ms */
+  float g;            /* the gain before smoothing */
+  float avg_scale;    /* 1 / avg_len */
+  int32_t avg_len;    /* each moving average's length, n/2 + 1 */
+  int32_t avg_at[2];
+  double avg_sum[2];
+  float avg[2][LE_COLLISION_LIMIT_MAX / 2 + 1];
+  /* the window's peak: a queue of falling peaks with their times */
+  float peak[LE_COLLISION_LIMIT_MAX];
+  uint32_t peak_t[LE_COLLISION_LIMIT_MAX];
+  int32_t peak_head, peak_n;
+  uint32_t clock;
+  float line[2][LE_COLLISION_LIMIT_MAX + 1]; /* the delayed output */
+  int32_t line_at;
+} le_collision_limiter;
+
 typedef struct le_collision {
   int32_t sample_rate, block;
   float values[LE_COLLISION_PARAMS];
@@ -218,6 +242,7 @@ typedef struct le_collision {
   float lfo_offset[2];        /* the LFO offsets the voices' phases were last moved by */
   float table_key[2][3];      /* type, quality and ratio each table was built from */
   le_collision_voice voices[LE_COLLISION_VOICE_SLOTS];
+  le_collision_limiter limiter;
 } le_collision;
 
 float le_collision_default(int32_t param);
@@ -237,11 +262,12 @@ void le_collision_set_voice_limit(le_collision* d, int32_t limit);
 int32_t le_collision_fade_oldest(le_collision* d);
 void le_collision_set_tempo(le_collision* d, float bpm);
 /* The samples the block already run holds: a note reaches the voices after
- * them. */
+ * them. The output runs limiter.n samples behind the voices. */
 int32_t le_collision_buffered(const le_collision* d);
 void le_collision_render(le_collision* d, float* left, float* right, int32_t frames);
-/* The voices sounding, or 1 while notes wait or the last block still
- * sounded: 0 means the device can stop rendering. */
+/* The voices sounding, or 1 while notes wait, the last block still
+ * sounded or the limiter still runs on after the voices: 0 means the device
+ * can stop rendering. */
 int32_t le_collision_active(const le_collision* d);
 int32_t le_collision_fading(const le_collision* d);
 
