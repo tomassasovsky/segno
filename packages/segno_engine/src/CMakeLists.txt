@@ -181,18 +181,15 @@ if(UNIX AND NOT APPLE)
     PROPERTIES COMPILE_OPTIONS "-fvisibility=hidden;-fvisibility-inlines-hidden")
 endif()
 
-# Operator matches Live's renders sample for sample (SEG-109): its arithmetic
-# fuses multiply-adds only where Live's does (fmaf), so the compiler must not
-# fuse any other.
-set_source_files_properties(core/operator_voice.c
-  PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
-
-# Meld's parts too, on every platform (SEG-109): their fused multiply-adds
-# are written out (fmaf), every other product and sum rounds on its own.
-# test/engine_build.sh passes the same flag to the scripts' builds.
-set_source_files_properties(core/meld_voice.c core/meld_osc.c
-  core/meld_filter.c core/meld_mix.c
-  PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+# The device ports (SEG-109): their fused multiply-adds are written out as
+# fmaf, and every other product and sum rounds on its own, so the compiler
+# must not fuse any other (GCC fuses by default). test/engine_build.sh passes
+# the same flag to the scripts' builds.
+if(NOT MSVC)
+  set_source_files_properties(core/operator_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+  set_source_files_properties(core/meld_voice.c core/meld_osc.c core/meld_filter.c core/meld_mix.c
+    PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+endif()
 
 # --- VST3 + CLAP plugin hosting (vendored SDK include roots) ----------------
 #
