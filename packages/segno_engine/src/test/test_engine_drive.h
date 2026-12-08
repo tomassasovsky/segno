@@ -462,7 +462,7 @@ static void test_drive_on_a_lane(void) {
  * none (#1547's oversampling is gone with SEG-120), so after an octaver the
  * chain has the octaver's; and the Distortion, which runs at 1x at 96 kHz,
  * adds there only the few frames of the half-band that keeps its curve's
- * harmonics off its 48 kHz cabinet (le_hb). */
+ * harmonics off its 48 kHz cabinet (le_hb), and nothing once bypassed. */
 static void test_drive_latency_sums_in_a_chain(void) {
   printf("test_drive_latency_sums_in_a_chain\n");
   le_engine* e = make_configured_engine(); /* 48 kHz */
@@ -491,6 +491,11 @@ static void test_drive_latency_sums_in_a_chain(void) {
   le_engine_get_snapshot(e, &s);
   printf("  the Distortion at 96 kHz: %d frames\n", s.fx_added_latency_frames);
   CHECK(s.fx_added_latency_frames > 0 && s.fx_added_latency_frames < 8);
+  /* a bypassed slot adds nothing */
+  le_engine_set_monitor_input_fx_enabled(e, 0, 0, 0);
+  drain(e);
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.fx_added_latency_frames == 0);
   le_engine_destroy(e);
 }
 

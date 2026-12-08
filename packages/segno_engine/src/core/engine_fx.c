@@ -5881,7 +5881,7 @@ static void fx_wah_kprocess(void* ks, float* l, float* r) {
  * the way up and the way down. Nothing is allocated: the arrays are sized
  * for LE_OS_MAX_STAGES stages of LE_OS_MAX_COEFS sections, inside the
  * kind's block. */
-#define LE_OS_MAX_STAGES 3 /* up to 8x */
+#define LE_OS_MAX_STAGES 2 /* up to 4x: the Vinyl at 44.1 and 48 kHz */
 #define LE_OS_MAX_COEFS 8
 #define LE_OS_PASS_HZ 20000.0
 #define LE_OS_ATT_DB 70.0
@@ -9452,6 +9452,10 @@ static inline void fx_run(le_fx_state* fx, int s, int32_t ty, int sr, int cap,
                           float* l, float* r, const float* p) {
   if (LE_FX[ty].state_size) {
     void* st = fx_kind_state(fx, s, ty, sr, p);
+    /* The slot's steady start is for the kind it first runs (fx_kind_state
+     * uses it when that kind makes its block): once the slot has run, a
+     * kind retyped into it later starts from power-on, as live. */
+    if (fx->steady) fx->steady &= ~((uint64_t)1 << s);
     if (st == NULL) return;
     if (LE_FX[ty].lfo_hz > 0.0) {
       ((le_fx_kind_block*)((unsigned char*)st - LE_FX_KIND_HEAD))->lfo =
@@ -9470,6 +9474,8 @@ static inline void fx_run(le_fx_state* fx, int s, int32_t ty, int sr, int cap,
     LE_FX[ty].kprocess(st, l, r);
     return;
   }
+  /* as above, for a kind with no block (a live chain's is always 0) */
+  if (fx->steady) fx->steady &= ~((uint64_t)1 << s);
 #ifdef LE_NATIVE_TESTS
   if (le_fx_test_process_hook != NULL && le_fx_type_hops(ty) &&
       le_fx_test_process_hook(fx, s, ty, sr, cap, l, r, p)) {

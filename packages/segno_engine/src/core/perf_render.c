@@ -2736,7 +2736,9 @@ static le_pr_wet_run* le_pr_wet_open(const le_pr_manifest* m,
      * it: it starts in its steady state (le_fx_state::steady). One engaged
      * during the capture replays its logged reset and starts from power-on,
      * as it did live. */
-    if (w->effective[s]) fx->steady |= (uint64_t)1 << s;
+    if (w->effective[s] && chain->type[s] != LE_FX_NONE) {
+      fx->steady |= (uint64_t)1 << s;
+    }
   }
   w->gate_step = le_gate_step_size(m->sample_rate);
   w->mute_gain = 1.0f;
@@ -3122,7 +3124,8 @@ static le_pr_master_run* le_pr_master_open(const le_pr_manifest* m,
   for (int i = 0; i < LE_FX_MAX; ++i) {
     le_fx_enable_seed_at(fx, i, chain->chain_enabled && chain->enabled[i]);
     /* engaged at arm: its steady state (see le_pr_wet_open) */
-    if (chain->chain_enabled && chain->enabled[i]) {
+    if (chain->chain_enabled && chain->enabled[i] &&
+        chain->type[i] != LE_FX_NONE) {
       fx->steady |= (uint64_t)1 << i;
     }
     if (chain->type[i] == LE_FX_NONE) continue;

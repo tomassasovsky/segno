@@ -53,6 +53,10 @@ static int arm_slot(segno_fx_slot* s) {
     le_fx_octaver_settings(type, s->params[at], q);
     le_fx_octaver_seed_settled(s->fx, at, q);
   }
+  /* engaged at arm: its steady state, as le_pr_wet_open gives it (an Amp's
+   * bias where its glide from power-on stalls, worked out on the first
+   * block it runs) */
+  if (s->enabled[at]) s->fx->steady |= (uint64_t)1 << at;
   return 1;
 }
 

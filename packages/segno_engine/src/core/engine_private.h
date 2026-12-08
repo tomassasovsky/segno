@@ -777,6 +777,7 @@ typedef struct le_fx_state {
    * which uses the slot's bit up: a later reset (an enable, a retype) starts
    * from power-on, as live. 0 on a live chain. */
   uint64_t steady;
+  _Static_assert(LE_FX_MAX <= 64, "le_fx_state::steady holds a bit a slot");
   float svf_ic1[LE_FX_MAX][2];
   float svf_ic2[LE_FX_MAX][2];
   float lfo[LE_FX_MAX][2];

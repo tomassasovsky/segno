@@ -377,6 +377,75 @@ static void test_amp_performance_render_starts_steady(void) {
   le_engine_destroy(e);
 }
 
+/* The steady start belongs to the effect a slot held at arm, once: the
+ * Drive engaged at arm uses it up, so an Amp a logged retype puts in that
+ * slot mid-capture (a rack switch) starts from power-on, as it did live,
+ * its bias still gliding: a cycle 0.1 s after the retype differs from one
+ * 0.9 s after. */
+static void test_amp_retyped_in_a_performance_glides(void) {
+  printf("test_amp_retyped_in_a_performance_glides\n");
+  const char* dir = render_test_dir("wet-amp-retype");
+  const int32_t sr = 48000;
+  const int32_t loop_len = 4800, period = 96;
+  const uint64_t capture_frames = 96000, retype_at = 24000;
+  char loops_dir[700];
+  snprintf(loops_dir, sizeof(loops_dir), "%s/loops", dir);
+  test_render_mkdir(loops_dir);
+  static float base[4800];
+  for (int i = 0; i < loop_len; ++i) {
+    base[i] = 0.3f * LX_TAB48[(i % period) / 2];
+  }
+  char wav_path[700];
+  snprintf(wav_path, sizeof(wav_path), "%s/track1-lane0.wav", loops_dir);
+  test_write_wav_mono(wav_path, base, loop_len, sr);
+  char manifest[2048];
+  snprintf(manifest, sizeof(manifest),
+           "{\"sample_rate\": %d, \"capture_frames\": %llu, "
+           "\"armSnapshot\": {\"followOutput\": false, \"captureMask\": 1, "
+           "\"masterGain\": 1.0, \"limiterOn\": false, "
+           "\"limiterCeiling\": 0.99, \"tracks\": [{\"channel\": 1, "
+           "\"volume\": 1.0, \"muted\": false, \"lanes\": [{\"lane\": 0, "
+           "\"deferred\": false, \"pcmRef\": \"loops/track1-lane0.wav\", "
+           "\"effects\": [{\"type\": %d, \"enabled\": true, "
+           "\"params\": [0.3, 0.5]}]}]}]}, "
+           "\"disarmSnapshot\": {\"tracks\": []}, \"layers\": []}",
+           sr, (unsigned long long)capture_frames, LE_FX_DRIVE);
+  test_write_manifest(dir, manifest);
+  char log_path[700];
+  snprintf(log_path, sizeof(log_path), "%s/events.log", dir);
+  FILE* lf = fopen(log_path, "wb");
+  CHECK(lf != NULL);
+  if (lf != NULL) {
+    test_write_log_header(lf, sr, LE_TEST_EVENTS_VERSION);
+    test_write_log_entry(lf, retype_at,
+                         (le_command){.code = LE_CMD_SET_LANE_FX,
+                                      .fx = {1, 0, 0, LE_FX_AMP_CAB}});
+    fclose(lf);
+  }
+  le_engine* e = le_engine_create();
+  CHECK(le_perf_render_begin(e, dir) == LE_OK);
+  test_wait_for_render(e, 20000);
+  int32_t done = 0;
+  CHECK(le_perf_render_poll(e, &done, NULL, NULL) == LE_OK);
+  CHECK(done == 1);
+  static float wet[96000];
+  CHECK(test_read_wet_stem(dir, 1, wet, (int32_t)capture_frames) ==
+        (int32_t)capture_frames);
+  /* the cycles 0.1 s and 0.9 s after the retype, on the same phase */
+  const int a0 = (int)retype_at + sr / 10, b0 = (int)retype_at + 9 * sr / 10;
+  double err = 0.0, ref = 0.0;
+  for (int i = 0; i < period; ++i) {
+    const double a = wet[a0 + i], b = wet[b0 + i];
+    err += (a - b) * (a - b);
+    ref += b * b;
+  }
+  const double db = 10.0 * log10(err / ref + 1e-30);
+  printf("  0.1 s after the retype against 0.9 s after: %.1f dB\n", db);
+  CHECK(ref > 0.0);
+  CHECK(db > -50.0); /* still gliding: no steady start */
+  le_engine_destroy(e);
+}
+
 static void run_amp_cab_tests(void) {
   test_amp_matches_the_reference();
   test_amp_is_mono();
@@ -389,4 +458,5 @@ static void run_amp_cab_tests(void) {
   test_amp_print_is_steady();
   test_amp_cabinet_change_lands_at_once();
   test_amp_performance_render_starts_steady();
+  test_amp_retyped_in_a_performance_glides();
 }
