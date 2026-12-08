@@ -259,6 +259,9 @@ typedef struct le_meld {
   uint64_t now; /* samples rendered since the device was built */
   float bpm;
   float values[LE_MELD_PARAMS];
+  /* the Volume's last knob position and the gain it made (meld_voice.c
+   * device_volume) */
+  float vol_pos, vol_gain;
   /* instrument-wide expression: bend -1..1, modulation and pressure 0..1 */
   float bend, mod, pressure;
   uint32_t sustain[LE_MELD_SUSTAIN_MAX];

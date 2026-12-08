@@ -16,6 +16,12 @@
 
 #define MV_PI 3.14159265358979323846f
 
+/* The device Volume: a linear gain 0..10^0.3 (+6 dB) read through a knob
+ * position at a power of 2.5; a new device holds 10^-0.3 (-6 dB). */
+#define MV_VOLUME_MAX 1.99526238f
+#define MV_VOLUME_DEFAULT 0.501187205f
+#define MV_VOLUME_POWER 2.5f
+
 
 enum { LOOP_NONE = 0, LOOP_TRIGGER, LOOP_LOOP, LOOP_AD };
 
@@ -120,7 +126,7 @@ static mv_param_def param_def(int32_t p) {
     case LE_MELD_POLY_VOICES: return (mv_param_def){5.0f, 0.0f, 6.0f, 1};
     case LE_MELD_UNISON: return (mv_param_def){0.0f, 0.0f, 2.0f, 1};
     case LE_MELD_MONO_LEGATO: return (mv_param_def){1.0f, 0.0f, 1.0f, 1};
-    case LE_MELD_VOLUME: return (mv_param_def){1.0f, 0.0f, 1.995f, 0};
+    case LE_MELD_VOLUME: return (mv_param_def){1.0f, 0.0f, MV_VOLUME_MAX, 0};
     default: return (mv_param_def){0.0f, 0.0f, 1.0f, 0}; /* drive, spread */
   }
 }
@@ -187,6 +193,8 @@ static void lfo1_init(le_meld_lfo1* l, float ctl);
 static void lfo2_init(le_meld_lfo2* l, float ctl);
 static void lfo_load(le_meld* d);
 static float env_knob(float seconds, int attack);
+static float knob_pos(float v, float min, float range, float e);
+static float knob_value(float p, float min, float range, float e);
 static const float kEnvTimeDefault[3];
 
 int32_t le_meld_init(le_meld* d, int32_t sample_rate) {
@@ -199,6 +207,8 @@ int32_t le_meld_init(le_meld* d, int32_t sample_rate) {
   d->voice_limit = LE_MELD_VOICE_SLOTS * LE_MELD_COPIES;
   d->current = -1;
   for (int32_t p = 0; p < LE_MELD_PARAMS; ++p) d->values[p] = param_def(p).def;
+  d->vol_pos = knob_pos(MV_VOLUME_DEFAULT, 0.0f, MV_VOLUME_MAX, MV_VOLUME_POWER);
+  d->vol_gain = MV_VOLUME_DEFAULT;
   d->mono_poly = vi(d, LE_MELD_MONO_POLY);
   d->poly_voices = vi(d, LE_MELD_POLY_VOICES);
   const float rate = (float)sample_rate;
@@ -2878,6 +2888,20 @@ static void slot_sample(le_meld* d, le_meld_voice* v, const mv_stage* st, float*
   *out_r = r;
 }
 
+/* The Volume's gain: the knob position, ((v - 0) / 10^0.3)^(1 / 2.5), read
+ * back as 10^0.3 x p^2.5 when the position changes. The device keeps the
+ * last position and its gain, starting from the default's: a Volume of 1.0
+ * plays as 0.99999988, and a Volume whose position equals -6 dB's plays
+ * the default's gain exactly. */
+static float device_volume(le_meld* d) {
+  const float p = knob_pos(vf(d, LE_MELD_VOLUME), 0.0f, MV_VOLUME_MAX, MV_VOLUME_POWER);
+  if (p != d->vol_pos) {
+    d->vol_pos = p;
+    d->vol_gain = knob_value(p, 0.0f, MV_VOLUME_MAX, MV_VOLUME_POWER);
+  }
+  return d->vol_gain;
+}
+
 /* The device's sample: the glide tracker's chord timer, the active
  * voices' sum in start order, the voices that became free leave, waiting
  * notes start; out 0.5 x Volume x the sum. */
@@ -2886,10 +2910,7 @@ void le_meld_render(le_meld* d, float* left, float* right, int32_t frames) {
   mv_stage st;
   st.drive = vf(d, LE_MELD_DRIVE);
   st.limiter = vi(d, LE_MELD_LIMITER);
-  /* Volume's range: 0..1.99526238 at a power of 8, so a Volume of 1.0
-   * plays as 0.999999762 */
-  const float volume =
-      knob_value(knob_pos(vf(d, LE_MELD_VOLUME), 0.0f, 1.99526238f, 8.0f), 0.0f, 1.99526238f, 8.0f);
+  const float volume = device_volume(d);
   for (int32_t i = 0; i < frames; ++i) {
     if (d->chord_timer >= 2) {
       d->chord_timer--;
