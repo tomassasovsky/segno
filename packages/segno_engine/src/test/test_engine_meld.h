@@ -451,6 +451,53 @@ static void test_meld_controller_reaches_every_copy(void) {
   }
 }
 
+/* Two sources hold the same key: each plays its own voice, and one
+ * source's note-off, or a release of everything from that source, leaves
+ * the other's held. Origins here are a source in the high byte and the
+ * key in the low one. */
+static void test_meld_note_off_by_origin(void) {
+  printf("test_meld_note_off_by_origin\n");
+  enum { N = 64 };
+  static float l[N], r[N];
+  for (int how = 0; how < 2; ++how) {
+    meld_reference(&g_meld);
+    CHECK(le_meld_note_on(&g_meld, 0x100 | 60, 60, 100, 0) == 0);
+    CHECK(le_meld_note_on(&g_meld, 0x200 | 60, 60, 100, 0) == 0);
+    CHECK(le_meld_active(&g_meld) == 2);
+    le_meld_render(&g_meld, l, r, N);
+    if (how == 0) {
+      le_meld_note_off(&g_meld, 0x100 | 60);
+    } else {
+      le_meld_release_matching(&g_meld, 0xff00u, 0x100u);
+    }
+    int held = 0, released = 0;
+    for (int32_t i = 0; i < LE_MELD_VOICE_SLOTS; ++i) {
+      const int32_t st = le_meld_voice_state(&g_meld, i);
+      if (st == 1) {
+        held++;
+        CHECK(g_meld.voices[i].origin == (0x200u | 60u));
+      }
+      released += st == 2;
+    }
+    CHECK(held == 1 && released == 1);
+    CHECK(le_meld_held(&g_meld, 0x200 | 60) == 1);
+  }
+  /* Mono: the other source's key stays the one to return to */
+  meld_reference(&g_meld);
+  meld_set(&g_meld, LE_MELD_MONO_POLY, 0.0f);
+  meld_set(&g_meld, LE_MELD_MONO_LEGATO, 1.0f);
+  CHECK(le_meld_note_on(&g_meld, 0x100 | 60, 60, 100, 0) == 0);
+  CHECK(le_meld_note_on(&g_meld, 0x200 | 60, 60, 100, 0) == 0);
+  CHECK(le_meld_note_on(&g_meld, 0x200 | 64, 64, 100, 0) == 0);
+  le_meld_note_off(&g_meld, 0x100 | 60);
+  le_meld_note_off(&g_meld, 0x200 | 64);
+  CHECK(g_meld.current >= 0);
+  if (g_meld.current < 0) return;
+  const le_meld_voice* v = &g_meld.voices[g_meld.current];
+  CHECK(v->note == 60 && v->origin == (0x200u | 60u));
+  CHECK(le_meld_voice_state(&g_meld, g_meld.current) == 1);
+}
+
 /* Rendering in any block size gives the same samples; Engine B waits out
  * its delay. */
 static void test_meld_block_size_and_delay(void) {
@@ -990,6 +1037,7 @@ static void run_meld_tests(void) {
   test_meld_note_after_cut();
   test_meld_noise_loop_high_rates();
   test_meld_controller_reaches_every_copy();
+  test_meld_note_off_by_origin();
   test_meld_tempo_change();
   test_meld_noise_loop_per_rate();
   test_meld_republish_keeps_lfo_mods();

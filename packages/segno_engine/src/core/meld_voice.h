@@ -314,7 +314,7 @@ typedef struct le_meld {
   le_meld_key glide_keys[LE_MELD_HELD_MAX];
   int32_t glide_n;
   uint64_t chord, chord_timer;
-  int32_t number_key[LE_MELD_VOICE_SLOTS];
+  le_meld_key number_key[LE_MELD_VOICE_SLOTS];
   uint8_t number_on[LE_MELD_VOICE_SLOTS];
   le_meld_route routes[2][LE_MELD_ROUTES];
   int32_t route_n[2];
