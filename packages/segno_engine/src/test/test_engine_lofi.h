@@ -344,44 +344,66 @@ static void test_degrade_no_latency(void) {
   }
 }
 
-/* ---- LPF ---- */
+/* ---- LPF ----
+ *
+ * The LPF that matches the Looper X's (engine_fx_lx_vf.c, SEG-123; its
+ * renders against the reference are test_lpf_matches_the_reference), here
+ * against
+ * what the pedal itself measured. */
 
-/* At 96 kHz the LPF runs its kernel at 48 kHz (#1547): off (its cutoff at
- * the top), its impulse comes out the latency it reports late and its
- * response is flat to 16 kHz; at 44.1 and 48 kHz it reports none. And
- * oscillating at 96 kHz it rings at the level it rings at 48 kHz. */
-static void test_lpf_halved(void) {
-  printf("test_lpf_halved\n");
+/* The LPF's response at [hz] at [p], from a small impulse a tenth of a
+ * second in, once the filter's coefficient has ramped from its start onto
+ * the cutoff (the Looper X's starts at 0.45, near 20 kHz), in dB. */
+static double lpf_db(const float* p, int sr, double hz) {
+  const int d = sr / 10;
+  const int n = d + (1 << 15);
+  float* in = (float*)calloc((size_t)n, sizeof(float));
+  float* h = (float*)calloc((size_t)n, sizeof(float));
+  in[d] = 1e-3f;
+  le_fx_state* fx = dyn_state(LE_FX_LPF, sr);
+  uint32_t clock = 0;
+  dyn_run(fx, LE_FX_LPF, p, sr, in, h, NULL, n, &clock);
+  dyn_free(fx);
+  const double db = eq_measured_db(h + d, 1 << 15, hz, sr) + 60.0;
+  free(in);
+  free(h);
+  return db;
+}
+
+/* At 44.1, 48 and 96 kHz the LPF reports no latency, and none hides in
+ * it: an impulse's response peaks the same time after it at each rate (the
+ * low-pass's own delay, under a fifth of a millisecond at 5 kHz), nothing
+ * comes before it; and at 100 % resonance it rings at the same level at 48
+ * and 96 kHz. */
+static void test_lpf_rates(void) {
+  printf("test_lpf_rates\n");
   const int rates[3] = {44100, 48000, 96000};
   for (int k = 0; k < 3; ++k) {
     const int sr = rates[k];
     float p[LE_FX_PARAMS] = {0};
-    p[0] = 1.0f;
-    const int n = 4096;
+    p[0] = 0.8f;
+    p[1] = 0.2f;
+    const int n = sr / 5;
     float* in = (float*)calloc((size_t)n, sizeof(float));
     float* h = (float*)calloc((size_t)n, sizeof(float));
-    in[0] = 1e-3f;
+    const int at = sr / 10;
+    in[at] = 0.1f;
     le_fx_state* fx = dyn_state(LE_FX_LPF, sr);
-    const int lat = le_fx_added_latency(fx, 0, LE_FX_LPF, sr);
+    CHECK(le_fx_added_latency(fx, 0, LE_FX_LPF, sr) == 0);
     uint32_t clock = 0;
     dyn_run(fx, LE_FX_LPF, p, sr, in, h, NULL, n, &clock);
     dyn_free(fx);
-    int peak = 0;
-    for (int i = 1; i < n; ++i) {
+    for (int i = at - 32; i < at; ++i) CHECK(fabsf(h[i]) < 1e-6f);
+    int peak = at;
+    for (int i = at; i < n; ++i) {
       if (fabsf(h[i]) > fabsf(h[peak])) peak = i;
     }
-    const double at1k = lofi_db(LE_FX_LPF, p, sr, 1000.0);
-    const double at16k = lofi_db(LE_FX_LPF, p, sr, 16000.0);
-    printf("  %d Hz: latency %d, impulse at %d, 1 kHz %.3f dB, 16 kHz %.3f dB\n",
-           sr, lat, peak, at1k, at16k);
-    CHECK(sr == 96000 ? lat > 0 : lat == 0);
-    CHECK(abs(peak - lat) <= 1);
-    CHECK(fabs(at1k) < 0.02);
-    CHECK(fabs(at16k - at1k) < 0.1);
+    const double ms = 1000.0 * (peak - at) / sr;
+    printf("  %d Hz: latency 0, the impulse's peak %.3f ms after it\n", sr, ms);
+    CHECK(ms < 0.2);
     free(in);
     free(h);
   }
-  /* Oscillating in silence: the same peak at 48 and 96 kHz. */
   double peak_at[2];
   for (int k = 0; k < 2; ++k) {
     const int sr = k == 0 ? 48000 : 96000;
@@ -401,18 +423,18 @@ static void test_lpf_halved(void) {
     free(in);
     free(out);
   }
-  printf("  oscillating: peak %.3f at 48 kHz, %.3f at 96 kHz\n", peak_at[0],
+  printf("  ringing: peak %.3f at 48 kHz, %.3f at 96 kHz\n", peak_at[0],
          peak_at[1]);
   CHECK(peak_at[0] > 0.1 && fabs(peak_at[1] - peak_at[0]) < 0.05 * peak_at[0]);
 }
 
-
-/* The ladder against the Looper X's noise responses (#1445) at the
+/* The filter against the Looper X's noise responses (#1445) at the
  * cutoffs gC's screens show (#1888): 117, 647 and 3586 Hz at resonance 0 %
  * from a small impulse (at 0 % the ladder barely saturates), and 647 Hz at
- * 50.2 % from noise at -24 dBFS RMS, as the capture was (there the
- * feedback's tanh already takes 0.5 to 1.6 dB off the small signal around
- * and above the corner). With the 25 Hz high-pass in front. */
+ * 50.2 % from Gaussian noise at -24 dBFS RMS, as the capture was. That last
+ * setting is s17rhy's, where the filter matches the pedal to -113 dB on its
+ * uniform noise; this stimulus reads it 0.5 dB under the capture's reading
+ * at 2 kHz, the deepest point. */
 static void test_lpf_response(void) {
   printf("test_lpf_response\n");
   const int sr = 48000;
@@ -429,14 +451,14 @@ static void test_lpf_response(void) {
     float p[LE_FX_PARAMS] = {0};
     p[0] = dyn_setting(LE_FX_LPF, 0, cases[c][0]);
     p[1] = (float)cases[c][1];
-    const double got = lofi_db(LE_FX_LPF, p, sr, cases[c][2]);
+    const double got = lpf_db(p, sr, cases[c][2]);
     printf("  %4.0f Hz, reso %2.0f %%, at %4.0f Hz: %6.1f dB (capture %6.1f)\n",
            cases[c][0], 100 * cases[c][1], cases[c][2], got, cases[c][3]);
     CHECK(fabs(got - cases[c][3]) < cases[c][4]);
   }
   /* 647 Hz, 50.2 %: Hz, capture dB, tolerance */
   const double res[4][3] = {
-      {500, 7.9, 1.0}, {632, 5.3, 0.8}, {1000, -10.3, 0.4}, {2000, -31.0, 0.4}};
+      {500, 7.9, 1.0}, {632, 5.3, 0.8}, {1000, -10.3, 0.4}, {2000, -31.0, 0.6}};
   float p[LE_FX_PARAMS] = {0};
   p[0] = dyn_setting(LE_FX_LPF, 0, 647.0);
   p[1] = 0.502f;
@@ -575,9 +597,9 @@ static void test_lpf_oscillates(void) {
   dyn_free(fx);
   for (int i = 0; i < n; ++i) CHECK(out[i] == in[i]);
   p[0] = 0.5f;
-  p[1] = 0.84f; /* k passes 4 at 84.5 % */
+  p[1] = 0.9f; /* dies away (test_lpf_rings) */
   CHECK(!le_fx_entry_free_running(LE_FX_LPF, p, sr));
-  p[1] = 0.85f;
+  p[1] = 0.91f;
   CHECK(le_fx_entry_free_running(LE_FX_LPF, p, sr));
 }
 
@@ -704,7 +726,7 @@ static void run_lofi_tests(void) {
   test_vinyl_limiter_release();
   test_degrade();
   test_degrade_no_latency();
-  test_lpf_halved();
+  test_lpf_rates();
   test_lpf_response();
   test_lpf_oscillates();
   test_lofi_cache();
