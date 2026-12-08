@@ -78,6 +78,14 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 - Against the #891 captures: the Dub-Verb -134.7 dB mean over 12 captures
   and the Amb-Verb -129.9 dB over 11, the same as the reference renders
   (-135.0, -130.0). The fitted kernels scored -10.3 and -7.9 dB mean.
+  `test_dub_verbs_match_the_captures` still checks the captures' decay,
+  energy, first arrival and correlation.
+- Below 32 kHz (a VST3 host can run there) the lines outgrow the slot's
+  one-second rings and both pass the input through, as the Room reverb
+  does. The console's rates and 44.1 to 96 kHz in a host are unaffected.
+- The CPU budget charges both the Room reverb's 552 ns a frame: on an M4
+  Pro they cost what it costs, 1.5 to 2.1 times the fitted kernels. The
+  console has not measured them yet.
 
 ## December 2026 The Amp, Studio Dist, OvDrive and Lo-Fi Distort match the Looper X (SEG-120)
 

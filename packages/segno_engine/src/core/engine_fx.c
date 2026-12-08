@@ -7440,7 +7440,9 @@ static void fx_rverb_rkprocess(void* ks, float* r0, float* r1, int cap,
  *   ER Type 0.54 (LARGE STUDIO), Room Size 0.5, Density 1, Ambience 1.
  * Every other parameter keeps its descriptor default. The Amb-Verb's
  * Amb-Dub Mix is read by the chain's parallel paths, not by the kernel.
- * State and lines as the Room reverb's (le_fx_rverb). */
+ * State and lines as the Room reverb's (le_fx_rverb): the lines keep
+ * their 32 kHz lengths below 32 kHz, outgrow the slot's one-second rings
+ * there, and the kind passes the input through. */
 static const le_fx_param_desc LE_FX_DUB_VERB_PARAMS[] = {
     {"decay", LE_FX_UNIT_SECONDS, 0, 0.45f, 144.0f, LE_FX_CURVE_REVERB_TIME,
      0.7f, 0},

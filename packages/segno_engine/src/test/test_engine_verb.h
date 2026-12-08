@@ -311,6 +311,51 @@ static void verb_free(verb_ir h) {
   free(h.r);
 }
 
+/* One reverb pass at [sr], Vol 100 %: the impulse response's left and
+ * right with the dry spike removed, as the captures were read. */
+static verb_ir verb_run_at(int32_t ty, float dec, int n, int sr) {
+  float* in = (float*)calloc((size_t)n, sizeof(float));
+  verb_ir h = {(float*)calloc((size_t)n, sizeof(float)),
+               (float*)calloc((size_t)n, sizeof(float)), n};
+  in[0] = 1.0f;
+  float p[LE_FX_PARAMS] = {0};
+  le_fx_defaults(ty, p);
+  p[0] = dec;
+  p[1] = 1.0f;
+  le_fx_state* fx = dyn_state(ty, sr);
+  uint32_t clock = 0;
+  dyn_run(fx, ty, p, sr, in, h.l, h.r, n, &clock);
+  dyn_free(fx);
+  h.l[0] = 0.0f;
+  h.r[0] = 0.0f;
+  free(in);
+  return h;
+}
+
+static verb_ir verb_run(int32_t ty, float dec, int n) {
+  return verb_run_at(ty, dec, n, 48000);
+}
+
+/* The first frame from [from] within 20 dB of [h]'s peak. */
+static int verb_first(const float* h, int n, int from) {
+  float pk = 0.0f;
+  for (int i = from; i < n; ++i) pk = fabsf(h[i]) > pk ? fabsf(h[i]) : pk;
+  for (int i = from; i < n; ++i) {
+    if (fabsf(h[i]) > 0.1f * pk) return i;
+  }
+  return -1;
+}
+
+static double verb_corr(const float* a, const float* b, int from, int to) {
+  double sab = 0, saa = 0, sbb = 0;
+  for (int i = from; i < to; ++i) {
+    sab += (double)a[i] * b[i];
+    saa += (double)a[i] * a[i];
+    sbb += (double)b[i] * b[i];
+  }
+  return sab / sqrt(saa * sbb + 1e-30);
+}
+
 /* Dec and Vol at the rack's settings and at the ends of their ranges, and
  * a change of both mid-stream, against the reference at 48 kHz. */
 static void test_dub_verbs_match_the_reference(void) {
@@ -342,6 +387,58 @@ static void test_dub_verbs_match_the_reference(void) {
     printf("  %s: %.1f dB against the reference\n", c[k].name, db);
     CHECK(db <= -90.0);
   }
+}
+
+/* Each reverb against its #891 captures, with the numbers read off the
+ * captures' impulse responses the same way: the decay (a line through 20 ms
+ * energies over the window given), the wet energy (whole, and the first
+ * 90 ms, which does not move with Dec), the first arrival (left and right),
+ * and the left-right correlation. The references above are the renders
+ * that match those captures sample by sample; this checks them against the
+ * captures' own figures, in the tolerances the fitted kernels were held
+ * to. */
+static void verb_against(int32_t ty, const char* name, float dec, double from_s,
+                         double to_s, double t_cap, double e_cap,
+                         double early_cap, double first_l_ms,
+                         double first_r_ms) {
+  const int sr = 48000;
+  const int n = (int)((to_s + 2.0) * sr);
+  verb_ir h = verb_run(ty, dec, n);
+  const double t = 0.5 * (verb_t60(h.l, sr, from_s, to_s) +
+                          verb_t60(h.r, sr, from_s, to_s));
+  const double e = 0.5 * (ref_energy(h.l, 1, n) + ref_energy(h.r, 1, n));
+  const int e90 = (int)(0.09 * sr);
+  const double early =
+      0.5 * (ref_energy(h.l, 1, e90) + ref_energy(h.r, 1, e90));
+  const int skip = ty == LE_FX_DUB_VERB ? 5 : 1; /* past the immediate tail */
+  const double fl = 1000.0 * verb_first(h.l, n, skip) / sr;
+  const double fr = 1000.0 * verb_first(h.r, n, skip) / sr;
+  const double c = verb_corr(h.l, h.r, 100, sr);
+  printf("  %s Dec %.1f: decay %.2f s (capture %.2f), energy %.1f dB "
+         "(capture %.1f), early %.1f dB (capture %.1f), first %.2f / %.2f ms "
+         "(capture %.2f / %.2f), L/R correlation %.2f\n",
+         name, (double)dec, t, t_cap, 10.0 * log10(e), 10.0 * log10(e_cap),
+         10.0 * log10(early), 10.0 * log10(early_cap), fl, fr, first_l_ms,
+         first_r_ms, c);
+  CHECK(fabs(t - t_cap) < 0.12 * t_cap);
+  CHECK(fabs(10.0 * log10(e / e_cap)) < 1.0);
+  CHECK(fabs(10.0 * log10(early / early_cap)) < 1.0);
+  CHECK(fabs(fl - first_l_ms) < 0.1);
+  CHECK(fabs(fr - first_r_ms) < 0.1);
+  CHECK(fabs(c) < 0.1);
+  verb_free(h);
+}
+
+static void test_dub_verbs_match_the_captures(void) {
+  printf("test_dub_verbs_match_the_captures\n");
+  verb_against(LE_FX_DUB_VERB, "Dub-Verb", 0.5f, 0.2, 1.2, 2.39, 0.1071,
+               0.0715, 10.17, 10.62);
+  verb_against(LE_FX_DUB_VERB, "Dub-Verb", 0.8f, 0.3, 2.5, 6.06, 0.1771,
+               0.0715, 10.17, 10.62);
+  verb_against(LE_FX_AMB_VERB, "Amb-Verb", 0.2f, 0.12, 0.5, 0.60, 0.2377,
+               0.1938, 24.58, 24.56);
+  verb_against(LE_FX_AMB_VERB, "Amb-Verb", 0.8f, 0.2, 1.5, 3.66, 0.3100,
+               0.1939, 24.58, 24.56);
 }
 
 /* Vol 0 % passes the input untouched; at 100 % (Mix 0.5) the dry is
@@ -379,9 +476,40 @@ static void test_dub_verbs_volume(void) {
   }
 }
 
+/* The wet alone, both sides, at Vol 100 % ([p] with p[1] = 1): the run at
+ * Vol 100 % less the dry, which is the run at Vol 0 % (the input as the
+ * kernel mixes it) times the dry gain at Mix 0.5 (0.70625). The gains are
+ * set at prepare and only change on a setting, so the dry cancels to the
+ * float floor. */
+static verb_ir dv_wet(int32_t ty, const float* p, const float* x, int sr,
+                      int n) {
+  verb_ir w = {(float*)calloc((size_t)n, sizeof(float)),
+               (float*)calloc((size_t)n, sizeof(float)), n};
+  float* dl = (float*)calloc((size_t)n, sizeof(float));
+  float* dr = (float*)calloc((size_t)n, sizeof(float));
+  float q[LE_FX_PARAMS];
+  memcpy(q, p, sizeof(q));
+  for (int v = 0; v < 2; ++v) {
+    q[1] = (float)v;
+    le_fx_state* fx = dyn_state(ty, sr);
+    uint32_t clock = 0;
+    dyn_run(fx, ty, q, sr, x, v ? w.l : dl, v ? w.r : dr, n, &clock);
+    dyn_free(fx);
+  }
+  const float gd = 1.0f + (0.5f * 0.35f - 1.35f) * (0.5f * 0.5f);
+  for (int i = 0; i < n; ++i) {
+    w.l[i] -= gd * dl[i];
+    w.r[i] -= gd * dr[i];
+  }
+  free(dl);
+  free(dr);
+  return w;
+}
+
 /* At 44.1 and 96 kHz the kernel lays its lines out at the rate: on the
- * same sound each decays as at 48 kHz, at its level, with its first
- * arrival at the same time. */
+ * same sound the wet alone decays as at 48 kHz, at its level, and its
+ * impulse response's first arrival (read as the captures were, past the
+ * Dub-Verb's immediate tail) comes at the same time. */
 static void test_dub_verbs_at_44k_and_96k(void) {
   printf("test_dub_verbs_at_44k_and_96k\n");
   const int32_t types[2] = {LE_FX_DUB_VERB, LE_FX_AMB_VERB};
@@ -391,17 +519,11 @@ static void test_dub_verbs_at_44k_and_96k(void) {
     le_fx_defaults(types[k], p);
     p[0] = 0.5f;
     p[1] = 1.0f;
-    double ta = 0.0, ea = 0.0, oa = 0.0;
+    double ta = 0.0, ea = 0.0, la = 0.0, ra = 0.0;
     for (int q = 0; q < 3; ++q) {
       const int sr = rates[q], n = 3 * sr;
       float* x = ref_burst(sr, n);
-      verb_ir b = {(float*)calloc((size_t)n, sizeof(float)),
-                   (float*)calloc((size_t)n, sizeof(float)), n};
-      le_fx_state* fx = dyn_state(types[k], sr);
-      uint32_t clock = 0;
-      dyn_run(fx, types[k], p, sr, x, b.l, b.r, n, &clock);
-      dyn_free(fx);
-      free(x);
+      verb_ir b = dv_wet(types[k], p, x, sr, n);
       int finite = 1;
       for (int i = 0; i < b.n; ++i) {
         finite &= isfinite(b.l[i]) && fabsf(b.l[i]) < 2.0f;
@@ -411,21 +533,70 @@ static void test_dub_verbs_at_44k_and_96k(void) {
       const double tb =
           0.5 * (verb_t60(b.l, sr, 0.3, 0.9) + verb_t60(b.r, sr, 0.3, 0.9));
       const double eb = (ref_energy(b.l, 0, b.n) + ref_energy(b.r, 0, b.n)) / sr;
-      const double ob = verb_onset(b.l, b.n, 0, 1e-3f) / (double)sr;
+      /* 0.1 ms, the 5 frames at 48 kHz the captures were read past. */
+      const int skip = (sr + 9999) / 10000;
+      verb_ir h = verb_run_at(types[k], p[0], sr / 2, sr);
+      const double lb = verb_first(h.l, h.n, skip) / (double)sr;
+      const double rb = verb_first(h.r, h.n, skip) / (double)sr;
+      verb_free(h);
       if (q == 0) {
         ta = tb;
         ea = eb;
-        oa = ob;
+        la = lb;
+        ra = rb;
       } else {
         printf("  %s at %d Hz: decay %.2f s (48 kHz %.2f), level %+.2f dB, "
-               "first %.2f ms (48 kHz %.2f)\n",
+               "first %.2f / %.2f ms (48 kHz %.2f / %.2f)\n",
                k == 0 ? "Dub-Verb" : "Amb-Verb", sr, tb, ta,
-               10.0 * log10(eb / ea), 1000.0 * ob, 1000.0 * oa);
+               10.0 * log10(eb / ea), 1000.0 * lb, 1000.0 * rb, 1000.0 * la,
+               1000.0 * ra);
         CHECK(fabs(tb - ta) < 0.05 * ta);
         CHECK(fabs(10.0 * log10(eb / ea)) < 1.0);
-        CHECK(fabs(ob - oa) < 0.0005);
+        CHECK(fabs(lb - la) < 0.0005);
+        CHECK(fabs(rb - ra) < 0.0005);
       }
+      free(x);
       verb_free(b);
+    }
+  }
+}
+
+/* At 32 kHz, the kernel's shortest lines, both run; at 22.05 kHz those
+ * lines outgrow the one-second rings and each passes the input through. */
+static void test_dub_verbs_below_44k(void) {
+  printf("test_dub_verbs_below_44k\n");
+  const int32_t types[2] = {LE_FX_DUB_VERB, LE_FX_AMB_VERB};
+  const int low[2] = {32000, 22050};
+  for (int k = 0; k < 2; ++k) {
+    for (int q = 0; q < 2; ++q) {
+      const int sr = low[q], n = 2 * sr;
+      float* in = (float*)calloc((size_t)n, sizeof(float));
+      verb_ir h = {(float*)calloc((size_t)n, sizeof(float)),
+                   (float*)calloc((size_t)n, sizeof(float)), n};
+      in[0] = 1.0f;
+      float p[LE_FX_PARAMS] = {0};
+      le_fx_defaults(types[k], p);
+      p[0] = 0.99f;
+      p[1] = 1.0f;
+      le_fx_state* fx = dyn_state(types[k], sr);
+      uint32_t clock = 0;
+      dyn_run(fx, types[k], p, sr, in, h.l, h.r, n, &clock);
+      dyn_free(fx);
+      int finite = 1;
+      double wet = 0.0;
+      for (int i = 0; i < n; ++i) {
+        finite &= isfinite(h.l[i]) && fabsf(h.l[i]) < 4.0f;
+        finite &= isfinite(h.r[i]) && fabsf(h.r[i]) < 4.0f;
+        if (i > 0) wet += (double)h.l[i] * h.l[i];
+      }
+      CHECK(finite);
+      if (q == 0) {
+        CHECK(wet > 1e-4);
+      } else {
+        CHECK(h.l[0] == 1.0f && wet == 0.0);
+      }
+      free(in);
+      verb_free(h);
     }
   }
 }
@@ -564,8 +735,10 @@ static void run_verb_tests(void) {
   test_spring_at_other_rates();
   test_spring_stable_at_ten_seconds();
   test_dub_verbs_match_the_reference();
+  test_dub_verbs_match_the_captures();
   test_dub_verbs_volume();
   test_dub_verbs_at_44k_and_96k();
+  test_dub_verbs_below_44k();
   test_dub_verbs_stable_at_the_longest_decay();
   test_dub_verbs_ignore_stale_rings();
   test_verb_offline_equals_live();
