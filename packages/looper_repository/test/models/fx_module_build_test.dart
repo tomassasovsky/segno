@@ -908,7 +908,7 @@ void main() {
       // 25 Vocal Tuner; the chorus and the wah in 36 Ed's; the wah in 14
       // Guitar. Drives (part 7): the overdrive in 36 Ed's, 14 Guitar and 15
       // Lo-Fi (its Distort, #1737); the Studio Dist in 19 Studio (on the
-      // Amp, #1743). Lo-fi (part 7): the vinyl, the
+      // Amp's STUDIO voicing, SEG-120). Lo-fi (part 7): the vinyl, the
       // degrade and the low-pass filter in 15 Lo-Fi, the filter in 10
       // Rhythmic. Reverbs (part 8): the spring in 14 Guitar. The Mod (part
       // 13) in 14 Guitar and 19 Studio.
@@ -1060,8 +1060,8 @@ void main() {
     });
 
     test("the Lo-Fi Rack's Distort is the Overdrive at +4.08 dB, showing "
-        'drive and tone; the Studio Rack the Amp on its D.I. cabinet, the '
-        'drive on its own law', () {
+        "drive and tone; the Studio Rack's Dist the Amp's STUDIO voicing on "
+        'the D.I., its drive as it is', () {
       final lofi = fxModuleEntry(
         _module('Distortion'),
         preset('Lo-Fi Rack', const {
@@ -1090,20 +1090,15 @@ void main() {
       expect(studio.type, TrackEffectType.ampCab);
       expect(studio.module, 'Distortion');
       expect(fxEntryBuild(studio)!.exposed, [0]);
-      // Dist Drive 50 % is the Amp's 54 % (#1743, s19std); Bass and Modern
-      // 50 %, Treble 35 %, the D.I. cabinet.
-      expect(studio.params[0], closeTo(0.54, 1e-6));
-      expect(studio.params.sublist(1, 5), [0.5, 0.35, 0.5, 0.0]);
-      final off = fxModuleEntry(
-        _module('Distortion'),
-        preset('Studio Rack', const {'Dist Drive': 0.0}),
-      );
-      expect(off.params[0], 0);
+      // The Looper X's Studio Rack runs its amp on Dist Drive as it is
+      // (SEG-120): Bass, Treble and Modern 50 %, the D.I., STUDIO.
+      expect(studio.params[0], 0.5);
+      expect(studio.params.sublist(1, 6), [0.5, 0.5, 0.5, 0.0, 1.0]);
       final top = fxModuleEntry(
         _module('Distortion'),
         preset('Studio Rack', const {'Dist Drive': 0.9}),
       );
-      expect(top.params[0], 1);
+      expect(top.params[0], closeTo(0.9, 1e-9));
     });
 
     test("the Guitar and Ed's racks' OvDrive keeps the level at 0 dB", () {

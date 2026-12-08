@@ -216,8 +216,8 @@ class FxSourceScale {
 /// - the compressor: at the values each Looper X rack sets;
 /// - the doubler: where a rack hides its separation, 50 % (the Studio and
 ///   Vocal racks' copies reach the 51 ms of the Dub Rack's 50 %, #1445);
-/// - the Studio Rack's Dist: the Amp's tone and cabinet, fixed where the
-///   Looper X's Studio Dist measures (#1743).
+/// - the Studio Rack's Dist: the Amp's STUDIO voicing on the D.I., as the
+///   Looper X's Studio Rack runs its amp (SEG-120).
 ///
 /// The first variant of each module is its default, the one "Add an effect"
 /// uses (#887: Ed's 4-band, the Dub Rack's Para, Ed's compressor, the Dub
@@ -585,30 +585,16 @@ const FxModuleBuild _loFiDistortion = FxModuleBuild(
 /// The Lo-Fi Distort's gain over the OvDrive, 1.6, in dB.
 const double _loFiDistortLevelDb = 4.082399653118496;
 
-// Studio Rack: the drive, on the Amp with the D.I. cabinet. The Looper X's
-// Studio Dist is its amp simulator without a cabinet (#1743, session
-// s19std: within 1 to 2.5 dB rms of response and level at Dist Drive 0 to
-// 80 %): Bass and Modern at 50 %, Treble at 35 %, and its drive on a steeper
-// law than the Guitar Amp's. Each Dist Drive reads as the Amp's drive with
-// the same small-signal gain at 1 kHz; from 80 % the Studio Dist runs past
-// the Amp's 100 %, which is as far as it goes here.
+// Studio Rack: the drive, on the Amp's STUDIO voicing with the D.I. The
+// Looper X's Studio Dist is its amp simulator through the Studio Rack's
+// mapping (SEG-120): Dist Drive into the amp's Drive and Soft Clip, Bass and
+// Treble at 50 %, no cabinet. Modern is not read there.
 const FxModuleBuild _studioDist = FxModuleBuild(
   type: TrackEffectType.ampCab,
   params: ['Dist Drive'],
-  scales: {0: _studioDistDrive},
-  // Bass 50 %, Treble 35 %, Modern 50 %, the cabinet's first choice: D.I.
-  fixed: {1: 50, 2: 35, 3: 50, 4: 0},
+  // Bass and Treble 50 %, Modern 50 % (unread), the D.I., STUDIO.
+  fixed: {1: 50, 2: 50, 3: 50, 4: 0, 5: 1},
 );
-
-const FxSourceScale _studioDistDrive = FxSourceScale.table([
-  (0, 0),
-  (0.1, 5),
-  (0.233, 28),
-  (0.5, 54),
-  (0.665, 82),
-  (0.8, 100),
-  (1, 100),
-]);
 
 // Ed's and Guitar racks: drive and tone.
 const FxModuleBuild _overdrive = FxModuleBuild(

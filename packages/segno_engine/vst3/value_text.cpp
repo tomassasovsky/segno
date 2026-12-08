@@ -142,6 +142,7 @@ const char* const kFormants[] = {"Held", "Follow pitch"};
 const char* const kWhammyRanges[] = {"-1 oct", "+1 oct"};
 const char* const kOffOn[] = {"Off", "On"};
 const char* const kEqLayouts[] = {"Shelves", "Bells, cuts", "Bells"};
+const char* const kVoicings[] = {"Amp", "Studio Dist"};
 
 /* The name of position [i] of the choice keyed [key], or its 1-based
  * number. */
@@ -161,6 +162,7 @@ std::string choiceName(const char* key, int i) {
       {"delay_time", [](int k) { return at(kDelayTimes, k); }},
       {"delay_mode", [](int k) { return at(kDelayModes, k); }},
       {"cabinet", [](int k) { return at(kCabinets, k); }},
+      {"voicing", [](int k) { return at(kVoicings, k); }},
       {"mod_mode", [](int k) { return at(kModModes, k); }},
       {"room", [](int k) { return at(kRooms, k); }},
       {"scale_root", [](int k) { return at(kNotes, k); }},
