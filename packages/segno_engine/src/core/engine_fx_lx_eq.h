@@ -17,7 +17,10 @@
  * (one state per phase), which keeps the design rate's response exactly;
  * the crossfades step once per design-rate sample. Below 48 kHz each
  * section's design is refined to follow its 48 kHz magnitude response
- * (within 0.5 dB to 16 kHz at 44.1 kHz). */
+ * (within 0.5 dB to 16 kHz at 44.1 kHz). The refinement runs at blocks'
+ * starts, one section at a time and a bounded share of its work a block,
+ * starting once that section can start a crossfade; until it is done the
+ * section keeps what it runs, or, on a fresh EQ, the plain design. */
 #ifndef ENGINE_FX_LX_EQ_H
 #define ENGINE_FX_LX_EQ_H
 
@@ -45,10 +48,37 @@ typedef struct le_lx_eq_section {
   float diff[5];  /* its start less its end */
   float pending[5]; /* the latest design */
   uint8_t on, next_on, pending_on, fading;
+  /* Below 48 kHz, a design waiting for its match (le_lx_eq_begin): its
+   * share of Nyquist, 1 / Q, gain and type; and the requests made */
+  uint8_t fit, fit_type;
+  float fit_w, fit_q, fit_gain;
+  int32_t req;
   int32_t designs, faded; /* designs made, and the last one faded to */
   float g;    /* the crossfade, 1 -> 0 */
   float rate; /* its speed: 89.376 / fs */
 } le_lx_eq_section;
+
+/* The frequencies the match fits at: LE_LX_EQ_FIT_LOG log-spaced over
+ * the band and LE_LX_EQ_FIT_MID around the section's centre. */
+#define LE_LX_EQ_FIT_LOG 64
+#define LE_LX_EQ_FIT_MID 16
+#define LE_LX_EQ_FIT_N (LE_LX_EQ_FIT_LOG + LE_LX_EQ_FIT_MID)
+
+/* The match under way below 48 kHz (engine_fx_lx_eq.c): one section's at a
+ * time, run a share a block. Small enough to keep the EQ's state under the
+ * size whose reset the engine spaces out (LE_FX_SPACED_CLEAR_BYTES). */
+typedef struct le_lx_eq_fitter {
+  int32_t stage;    /* idle, or the next thing it does */
+  int32_t sec, req; /* the section, and the request it matches */
+  int32_t i, n;     /* setup's next frequency, and the frequencies kept */
+  int32_t step;     /* the refinement steps taken */
+  double x[5], cost, lambda; /* the design so far, its error, the damping */
+  double h[5][5], g[5];      /* the step's normal equations */
+  double ref[5], ratio, thc, loud; /* for the setup */
+  double c[LE_LX_EQ_FIT_N], s[LE_LX_EQ_FIT_N]; /* cos and sin there */
+  double want[LE_LX_EQ_FIT_N]; /* the 48 kHz design's dB */
+  uint8_t tenth[LE_LX_EQ_FIT_N]; /* more than 40 dB under its loudest */
+} le_lx_eq_fitter;
 
 typedef struct le_lx_eq {
   float w2; /* 2 / fs: Hz to the share of Nyquist */
@@ -56,6 +86,7 @@ typedef struct le_lx_eq {
   int32_t ph, nph; /* the phase this sample runs, of nph */
   double ratio; /* below 48 kHz the rate over 48 kHz, else 0 */
   le_lx_eq_section sec[LE_LX_EQ_SECTIONS];
+  le_lx_eq_fitter fit;
 } le_lx_eq;
 
 /* Every section flat at design rate [fs], run on [nph] phases (1 or 2);

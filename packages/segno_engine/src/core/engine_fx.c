@@ -4363,6 +4363,9 @@ typedef struct le_fx_eq {
   float p[LE_EQ_ROWS]; /* the rows the bands are designed from */
   le_lx_eq eq;
 } le_fx_eq;
+/* An EQ holds no tail, and its reset is no larger than a ring kind's. */
+_Static_assert(sizeof(le_fx_eq) < LE_FX_SPACED_CLEAR_BYTES,
+               "the EQ's state is reset at once");
 
 /* Whether band [b] (LE_LX_EQ_*) reads row [i]. */
 static int le_eq_band_reads(int b, int i) {
@@ -4564,7 +4567,10 @@ static void fx_comp_kprocess(void* ks, float* l, float* r) {
  * The Looper X's transient shaper (engine_fx_lx_dynamics.c; against the
  * rig's captures of the Drum Rack's its mean residual is -128 dB): Attack,
  * Attack Length and Sustain, the rest at the Looper X's defaults. It clips
- * at full scale, as the Looper X's does. */
+ * at full scale, as the Looper X's does. A changed row applies at the next
+ * update without a glide, as the Looper X applies its controls: the gains
+ * it sets follow the envelopes, which move smoothly, but a jump in Attack
+ * or Sustain steps the gain on a held note. */
 typedef struct le_fx_transient {
   le_lx_transient t;
 } le_fx_transient;

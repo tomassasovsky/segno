@@ -6,6 +6,8 @@
  * their stimulus serve the dynamics tests too. Included by
  * test_engine_core.c. */
 
+#include "engine_fx_lx_eq.h"
+
 void le_eq_bell_for_test(double hz, double db, double q, int sr, double c[5]);
 
 #include "test_engine_dyn_ref.inc"
@@ -111,15 +113,19 @@ static double eq_measured_db(const float* h, int n, double f, int sr) {
   return 10.0 * log10(re * re + im * im);
 }
 
-/* The kernel's impulse response through slot 0 at [sr], [n] samples. */
+/* The kernel's impulse response through slot 0 at [sr], [n] samples, once
+ * it has settled: the impulse comes a quarter second in, after the matched
+ * designs below 48 kHz have crossfaded in (le_lx_eq_begin). */
 static float* eq_impulse(const float* p, int sr, int n) {
-  float* in = (float*)calloc((size_t)n, sizeof(float));
-  float* h = (float*)calloc((size_t)n, sizeof(float));
-  in[0] = 1.0f;
+  const int lead = sr / 4;
+  float* in = (float*)calloc((size_t)(lead + n), sizeof(float));
+  float* h = (float*)calloc((size_t)(lead + n), sizeof(float));
+  in[lead] = 1.0f;
   le_fx_state* fx = eq_state();
-  eq_run(fx, LE_FX_EQ, p, sr, in, h, NULL, n);
+  eq_run(fx, LE_FX_EQ, p, sr, in, h, NULL, lead + n);
   eq_free(fx);
   free(in);
+  memmove(h, h + lead, sizeof(float) * (size_t)n);
   return h;
 }
 
@@ -302,6 +308,76 @@ static void test_eq_response_at_every_rate(void) {
   CHECK(worst[0] <= 0.5);
   CHECK(worst_top <= EQ_RATE_WORST_44);
   CHECK(worst[1] <= 0.01);
+}
+
+/* The sections waiting for their 44.1 kHz match. */
+static int eq_waiting(const le_lx_eq* e) {
+  int n = 0;
+  for (int i = 0; i < LE_LX_EQ_SECTIONS; ++i) n += e->sec[i].fit;
+  return n;
+}
+
+/* Every section of [e] designed: both cuts on, the bands bells at +[db]. */
+static void eq_design_all(le_lx_eq* e, float db) {
+  le_lx_eq_cut(e, LE_LX_EQ_LOW_CUT, 100.0f, 1);
+  for (int b = LE_LX_EQ_LOW; b <= LE_LX_EQ_HIGH; ++b) {
+    le_lx_eq_band(e, b, 0, 500.0f * (float)(b * b), 2.0f, db);
+  }
+  le_lx_eq_cut(e, LE_LX_EQ_HIGH_CUT, 15000.0f, 1);
+}
+
+/* Runs [blocks] blocks of silence through [e]; returns how many sections'
+ * matches finished in the block that finished most, and checks that a
+ * match never runs on a section that crossfades. */
+static int eq_run_blocks(le_lx_eq* e, int blocks, int* waiting_after) {
+  int most = 0;
+  for (int b = 0; b < blocks; ++b) {
+    const int before = eq_waiting(e);
+    le_lx_eq_begin(e);
+    const int done = before - eq_waiting(e);
+    if (done > most) most = done;
+    if (e->fit.stage != 0) CHECK(!e->sec[e->fit.sec].fading);
+    for (int i = 0; i < 32; ++i) {
+      float l = 0.0f, r = 0.0f;
+      le_lx_eq_tick(e, &l, &r);
+    }
+    if (eq_waiting(e) == 0 && e->fit.stage == 0) {
+      printf("  all six matched in %d blocks\n", b + 1);
+      break;
+    }
+  }
+  *waiting_after = eq_waiting(e);
+  return most;
+}
+
+/* Below 48 kHz the match runs at blocks' starts, one section at a time and
+ * a bounded share a block, and starts only on a section that is not
+ * crossfading: a fresh EQ lands on its plain designs and matches them one
+ * after another; a design asked for while its section crossfades waits for
+ * the crossfade to end. At 48 kHz a design is made at once. */
+static void test_eq_match_waits_for_its_crossfade(void) {
+  printf("test_eq_match_waits_for_its_crossfade\n");
+  le_lx_eq e;
+  le_lx_eq_prepare(&e, 44100.0f, 1);
+  eq_design_all(&e, 9.0f);
+  le_lx_eq_live(&e);
+  CHECK(eq_waiting(&e) == LE_LX_EQ_SECTIONS);
+  int left = -1;
+  CHECK(eq_run_blocks(&e, 2000, &left) == 1);
+  CHECK(left == 0);
+  /* Every section crossfades from its plain design to its match: a new
+   * design waits until its section's crossfade ends (some 20 ms). */
+  eq_design_all(&e, -6.0f);
+  int crossfading = 0;
+  for (int i = 0; i < LE_LX_EQ_SECTIONS; ++i) crossfading += e.sec[i].fading;
+  CHECK(crossfading > 0);
+  CHECK(eq_run_blocks(&e, 2000, &left) == 1);
+  CHECK(left == 0);
+  le_lx_eq_prepare(&e, 48000.0f, 1);
+  le_lx_eq_live(&e);
+  eq_design_all(&e, 9.0f);
+  CHECK(eq_waiting(&e) == 0);
+  for (int i = 0; i < LE_LX_EQ_SECTIONS; ++i) CHECK(e.sec[i].designs == 1);
 }
 
 /* The bell the other kinds' voicings use (le_eq_bell): its gain at the
@@ -730,6 +806,7 @@ static void run_eq_tests(void) {
   test_eq_matches_the_reference();
   test_eq_holds_level_at_every_rate();
   test_eq_response_at_every_rate();
+  test_eq_match_waits_for_its_crossfade();
   test_eq_bell_design();
   test_eq_matches_measured();
   test_eq_cuts_and_layouts();

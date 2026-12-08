@@ -170,6 +170,8 @@ static float le_lx_transient_env(const le_lx_transient* t, float v) {
   return 1.0f;
 }
 
+/* A setting applies from the next sample, as on the Looper X, which sets
+ * the amounts from its controls at each block's start without a glide. */
 void le_lx_transient_set(le_lx_transient* t, int param, float v) {
   t->p[param] = v;
   switch (param) {
@@ -210,8 +212,13 @@ void le_lx_transient_prepare(le_lx_transient* t, float fs, const float* p) {
   t->g2 = w;
   t->damp = 1.5f;
   t->out_coef = 1.89999998f - (w > 1.0f ? 1.0f : w);
-  t->level = 1.0f;
-  t->af = t->as = t->sf = t->ss = 9.99999994e-09f;
+  /* The held level and the four envelopes start together at the
+   * detector's floor, where silence holds them, so every ratio starts at 1
+   * and the gains at unity. The Looper X starts the held level at full
+   * scale: from its power-on, in silence, that is never heard, but here a
+   * shaper inserted, retyped or reset under a note would boost or cut it by
+   * the ratio of the two for some 100 ms, and clip. */
+  t->level = t->af = t->as = t->sf = t->ss = 9.99999994e-09f;
 }
 
 /* One side of the detector's high-pass on [x]: its output, before the
@@ -404,7 +411,10 @@ void le_lx_gate_tick(le_lx_gate* g, float* l, float* r) {
     thr = g->close;
   }
   g->thr = thr;
-  g->count = c - 1;
+  /* Past the hold the count stays at -1, which is all the gain's fall reads
+   * (it falls while the count is under 0): counting on would wrap the
+   * int32 after 2^31 quiet samples, 12.4 h at 48 kHz, and open the gate. */
+  g->count = c < 0 ? -1 : c - 1;
   if (g->floor > gain) gain = g->floor;
   if (gain > 1.0f) gain = 1.0f;
   g->gain = gain;

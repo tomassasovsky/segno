@@ -852,6 +852,34 @@ void main() {
       expect(value(g, 0), closeTo(3.98, 0.01));
       expect(value(g, 1), closeTo(-72, 1e-6));
       expect(fxEntryControls(g).keys, ['highpass', 'gate_threshold']);
+      // The hidden release (7.4 ms to fall 20 dB) and the detector off.
+      expect(g.params[2], closeTo(0.25, 1e-12));
+      expect(value(g, 2), closeTo(7.4008, 1e-4));
+      expect(g.params[3], 0);
+    });
+
+    test('a Vocal gate saved with other release and detector rows loads '
+        'with the hidden ones', () {
+      for (final family in ['Vocal Rack', 'Vocal Tuner Rack']) {
+        final built = fxModuleEntry(
+          _module('High-pass gate'),
+          preset(family, const {
+            'HP/Gate': 1,
+            'Highpass': 0.2,
+            'Gate Thresh': 0.4,
+          }),
+        );
+        // Saved when the release row's default was 0, with a detector set.
+        final saved = built.copyWith(
+          params: [built.params[0], built.params[1], 0, 0.3],
+        );
+        final loaded =
+            decodeTrackEffects(encodeTrackEffects([saved])).single
+                as BuiltInEffect;
+        expect(loaded.params[2], closeTo(0.25, 1e-12), reason: family);
+        expect(loaded.params[3], 0, reason: family);
+        expect(loaded.params.take(2), built.params.take(2), reason: family);
+      }
     });
 
     test('every factory preset builds its Looper X modules in full', () {

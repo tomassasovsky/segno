@@ -643,11 +643,13 @@ const FxModuleBuild _transient = FxModuleBuild(
 );
 
 // Vocal and Vocal Tuner racks: the high-pass and the gate's threshold, the
-// gate's release at the Looper X's (7.4 ms to fall 20 dB) and the detector
-// off.
+// gate's release held at the Looper X's (7.4 ms to fall 20 dB, 3000^(1/4)
+// on the 1..3000 ms taper, the value that stores exactly 0.25) and the
+// detector off.
 const FxModuleBuild _hpGate = FxModuleBuild(
   type: TrackEffectType.hpGate,
   params: ['Highpass', 'Gate Thresh'],
+  fixed: {2: 7.400828044922851, 3: 0.5},
 );
 
 // Guitar Rack (segno's, #1644: the Looper X's has no gate): the same
