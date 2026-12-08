@@ -1985,6 +1985,7 @@ static void slot_start(le_meld* d, le_meld_voice* v, const le_meld_key* k) {
   slot_key(v, k);
   v->fade = v->fade_to = 1.0f;
   v->fade_left = 0;
+  v->cut = 0;
   v->started = 1;
   v->since = 0;
   /* The delay in samples, down to whole control ticks */
@@ -2057,25 +2058,42 @@ static void release_sustained(le_meld* d) {
   d->sustained_n = 0;
 }
 
-static void keys_remove(le_meld_key* list, int32_t* n, int32_t key) {
+/* Segno: the allocator tells keys apart by origin as well as by number,
+ * as Drift and Operator do, so one source's note-off leaves another
+ * source's same key held. One source gives a key the same origin at
+ * every strike, so a single source plays as matching by number alone. */
+static int key_is(const le_meld_key* k, int32_t key, uint32_t origin) {
+  return k->key == key && k->origin == origin;
+}
+
+static void keys_remove(le_meld_key* list, int32_t* n, int32_t key, uint32_t origin) {
   int32_t k = 0;
   for (int32_t i = 0; i < *n; ++i) {
-    if (list[i].key != key) list[k++] = list[i];
+    if (!key_is(&list[i], key, origin)) list[k++] = list[i];
   }
   *n = k;
 }
 
-static int keys_have(const le_meld_key* list, int32_t n, int32_t key) {
+static int keys_have(const le_meld_key* list, int32_t n, const le_meld_key* k) {
   for (int32_t i = 0; i < n; ++i) {
-    if (list[i].key == key) return 1;
+    if (key_is(&list[i], k->key, k->origin)) return 1;
   }
   return 0;
 }
 
-/* Mono's held keys: a key once, at most 16. */
+/* Mono's held keys: a key from one origin once, at most 16. */
 static void stack_push(le_meld* d, const le_meld_key* k) {
-  if (d->stack_n >= LE_MELD_HELD_MAX || keys_have(d->stack, d->stack_n, k->key)) return;
+  if (d->stack_n >= LE_MELD_HELD_MAX || keys_have(d->stack, d->stack_n, k)) return;
   d->stack[d->stack_n++] = *k;
+}
+
+/* The active voices that hold a place in the voice count. Segno: a
+ * voice the cut fades holds none, so a note right after a cut (a device
+ * or preset change, CC120, CC123) starts while the cut voices fade out. */
+static int32_t placed(const le_meld* d) {
+  int32_t n = 0;
+  for (int32_t i = 0; i < d->active_n; ++i) n += !d->voices[d->active[i]].cut;
+  return n;
 }
 
 /* Drops the voices that have become free from the active list. */
@@ -2093,14 +2111,14 @@ static void sweep(le_meld* d) {
 }
 
 /* The lowest slot number free, or the key's own */
-static int32_t number_take(le_meld* d, int32_t key) {
+static int32_t number_take(le_meld* d, const le_meld_key* k) {
   for (int32_t i = 0; i < LE_MELD_VOICE_SLOTS; ++i) {
-    if (d->number_on[i] && d->number_key[i] == key) return i;
+    if (d->number_on[i] && key_is(&d->number_key[i], k->key, k->origin)) return i;
   }
   for (int32_t i = 0; i < LE_MELD_VOICE_SLOTS; ++i) {
     if (!d->number_on[i]) {
       d->number_on[i] = 1;
-      d->number_key[i] = key;
+      d->number_key[i] = *k;
       return i;
     }
   }
@@ -2110,12 +2128,12 @@ static int32_t number_take(le_meld* d, int32_t key) {
 /* The glide tracker's note-off (before the allocator's): the key leaves
  * the held list, the chord size follows the list down, and the key's slot
  * number is free */
-static void glide_note_off(le_meld* d, int32_t key) {
-  keys_remove(d->glide_keys, &d->glide_n, key);
+static void glide_note_off(le_meld* d, int32_t key, uint32_t origin) {
+  keys_remove(d->glide_keys, &d->glide_n, key, origin);
   if (d->chord > (uint64_t)d->glide_n) d->chord = (uint64_t)d->glide_n;
   if (d->glide_n == 0) d->chord_timer = 0;
   for (int32_t i = 0; i < LE_MELD_VOICE_SLOTS; ++i) {
-    if (d->number_on[i] && d->number_key[i] == key) {
+    if (d->number_on[i] && key_is(&d->number_key[i], key, origin)) {
       d->number_on[i] = 0;
       break;
     }
@@ -2135,10 +2153,10 @@ static void voice_begin(le_meld* d, le_meld_voice* v, const le_meld_key* k) {
     d->chord_timer = (uint64_t)((float)d->sample_rate * 0.0149999997f) + 1;
     d->glide_keys[0] = *k;
     d->glide_n = 1;
-  } else if (d->glide_n < LE_MELD_HELD_MAX && !keys_have(d->glide_keys, d->glide_n, k->key)) {
+  } else if (d->glide_n < LE_MELD_HELD_MAX && !keys_have(d->glide_keys, d->glide_n, k)) {
     d->glide_keys[d->glide_n++] = *k;
   }
-  const int32_t number = number_take(d, k->key);
+  const int32_t number = number_take(d, k);
   int has = 0;
   int32_t from = 0;
   if (d->chord != 0 && (uint64_t)d->glide_n > d->chord) {
@@ -2165,14 +2183,16 @@ static void voice_begin(le_meld* d, le_meld_voice* v, const le_meld_key* k) {
 
 static void live_note_on(le_meld* d, const le_meld_key* k);
 
-/* A key a held voice already plays restarts it (unless only the pedal
- * holds it); in Mono with Legato every key moves the current voice: legato
- * while it is held by a key other than this one, else a restart */
+/* A key a held voice already plays, from the same origin, restarts it
+ * (unless only the pedal holds it); in Mono with Legato every key moves
+ * the current voice: legato while it is held by a key other than this
+ * one, else a restart */
 static int note_same(le_meld* d, const le_meld_key* k) {
   int32_t found = -1;
   for (int32_t i = d->active_n - 1; i >= 0; --i) {
     const int32_t s = d->active[i];
-    if (d->voices[s].note == k->key && slot_state(&d->voices[s]) == SLOT_HELD) {
+    const le_meld_voice* v = &d->voices[s];
+    if (v->note == k->key && v->origin == k->origin && slot_state(v) == SLOT_HELD) {
       found = s;
       break;
     }
@@ -2197,7 +2217,7 @@ static int note_same(le_meld* d, const le_meld_key* k) {
 /* Below the voice count (or Mono with no current voice), the first free
  * slot starts the note */
 static int note_free(le_meld* d, const le_meld_key* k) {
-  if (!(d->active_n < voice_count(d) || (live_count(d) == 1 && d->current < 0))) return 0;
+  if (!(placed(d) < voice_count(d) || (live_count(d) == 1 && d->current < 0))) return 0;
   le_meld_voice* v = NULL;
   for (int32_t i = 0; i < LE_MELD_VOICE_SLOTS && v == NULL; ++i) {
     if (slot_state(&d->voices[i]) == SLOT_FREE) v = &d->voices[i];
@@ -2219,8 +2239,8 @@ static int note_free(le_meld* d, const le_meld_key* k) {
  * steal fade: released voices first, then held ones, oldest first; voices
  * already fading do not count. True when enough were found. */
 static int steal(le_meld* d) {
-  const int32_t count = voice_count(d);
-  const int32_t need = d->active_n >= count ? d->active_n - count + 1 : 0;
+  const int32_t count = voice_count(d), n = placed(d);
+  const int32_t need = n >= count ? n - count + 1 : 0;
   int32_t stolen = 0;
   for (int32_t i = 0; i < need; ++i) {
     int32_t victim = -1;
@@ -2255,22 +2275,22 @@ static void note_queue(le_meld* d, const le_meld_key* k) {
 
 static void live_note_on(le_meld* d, const le_meld_key* k) {
   sweep(d);
-  keys_remove(d->queue, &d->queue_n, k->key);
+  keys_remove(d->queue, &d->queue_n, k->key, k->origin);
   if (!note_same(d, k) && !note_free(d, k)) note_queue(d, k);
   d->last_velocity = k->velocity;
 }
 
-/* A note off: the key leaves the queue and Mono's held keys; its newest
- * held voice returns legato to the newest key still held (Mono's current
- * voice, at the last note-on's velocity), else waits for the pedal or
- * releases */
-static void live_note_off(le_meld* d, int32_t key) {
-  keys_remove(d->queue, &d->queue_n, key);
-  keys_remove(d->stack, &d->stack_n, key);
+/* A note off: the key leaves the queue and Mono's held keys; the newest
+ * held voice that plays it from its origin returns legato to the newest
+ * key still held (Mono's current voice, at the last note-on's velocity),
+ * else waits for the pedal or releases */
+static void live_note_off(le_meld* d, int32_t key, uint32_t origin) {
+  keys_remove(d->queue, &d->queue_n, key, origin);
+  keys_remove(d->stack, &d->stack_n, key, origin);
   for (int32_t i = d->active_n - 1; i >= 0; --i) {
     const int32_t s = d->active[i];
     le_meld_voice* v = &d->voices[s];
-    if (v->note != key || slot_state(v) != SLOT_HELD) continue;
+    if (v->note != key || v->origin != origin || slot_state(v) != SLOT_HELD) continue;
     if (live_count(d) == 1 && s == d->current && d->stack_n > 0) {
       le_meld_key back = d->stack[d->stack_n - 1];
       back.velocity = d->last_velocity;
@@ -2291,7 +2311,7 @@ static void live_note_off(le_meld* d, int32_t key) {
 static void drain(le_meld* d) {
   const int32_t n = d->queue_n;
   for (int32_t i = 0; i < n && d->queue_n > 0; ++i) {
-    if (voice_count(d) <= d->active_n) break;
+    if (voice_count(d) <= placed(d)) break;
     const le_meld_key k = d->queue[--d->queue_n];
     live_note_on(d, &k);
   }
@@ -2312,10 +2332,10 @@ int32_t le_meld_note_on(le_meld* d, uint32_t origin, int32_t note, int32_t veloc
      * its note-off would, since the note-off that comes later finds
      * nothing. Left in Mono's held keys and the glide tracker, it would
      * hold the voice for good. */
-    const int32_t key = d->on[0].key;
+    const le_meld_key old = d->on[0];
     on_remove(d, 0);
-    glide_note_off(d, key);
-    live_note_off(d, key);
+    glide_note_off(d, old.key, old.origin);
+    live_note_off(d, old.key, old.origin);
   }
   /* Velocity / 127 */
   const le_meld_key k = {note, (float)velocity / 127.0f, origin};
@@ -2331,8 +2351,8 @@ void le_meld_note_off(le_meld* d, uint32_t origin) {
     const int32_t key = d->on[i].key;
     on_remove(d, i);
     /* The glide tracker hears the note-off first */
-    glide_note_off(d, key);
-    live_note_off(d, key);
+    glide_note_off(d, key, origin);
+    live_note_off(d, key, origin);
   }
 }
 
@@ -2360,7 +2380,10 @@ int32_t le_meld_sustain(le_meld* d, uint32_t origin, int on) {
 
 /* A new mod wheel or pressure value reaches every slot's copies, as many
  * as the slot's last note started: each smoother moves to it over its
- * length, or jumps there while its note's first sample is still to come. */
+ * length, or jumps there while its note's first sample is still to come.
+ * This is Live's behaviour and is intended: the copies past the slot's
+ * last note keep their old value, and a later note with more unison
+ * copies starts them there. */
 static void controller_to_copies(le_meld* d, int32_t kind, float value) {
   for (int32_t i = 0; i < LE_MELD_VOICE_SLOTS; ++i) {
     le_meld_voice* v = &d->voices[i];
@@ -2409,13 +2432,19 @@ int32_t le_meld_held(const le_meld* d, uint32_t origin) {
 
 /* CC120 / CC123: the queue, Mono's held keys and the pedal's voices are
  * dropped and every voice fades. The note trackers clear too, as no
- * note-off follows [Segno] */
+ * note-off follows [Segno]. Segno: the fading voices give up their places
+ * (placed) and Mono's current voice, so the next note starts at once. */
 void le_meld_cut(le_meld* d) {
   if (d == NULL) return;
   d->queue_n = 0;
   d->sustained_n = 0;
   d->stack_n = 0;
-  for (int32_t i = 0; i < d->active_n; ++i) slot_kill(d, &d->voices[d->active[i]]);
+  for (int32_t i = 0; i < d->active_n; ++i) {
+    le_meld_voice* v = &d->voices[d->active[i]];
+    slot_kill(d, v);
+    v->cut = 1;
+  }
+  d->current = -1;
   d->sustain_n = 0;
   d->on_n = 0;
   d->glide_n = 0;

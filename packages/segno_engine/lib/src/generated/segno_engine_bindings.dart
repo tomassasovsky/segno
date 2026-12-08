@@ -4581,7 +4581,7 @@ enum le_analog_param {
   /// semitones, 0..48 (MPE, stored)
   LE_ANALOG_NOTE_BEND_RANGE(3),
 
-  /// 0..45 (stored)
+  /// 0..46 (stored)
   LE_ANALOG_PRESSURE_TARGET1(4),
   LE_ANALOG_PRESSURE_AMOUNT1(5),
   LE_ANALOG_PRESSURE_TARGET2(6),

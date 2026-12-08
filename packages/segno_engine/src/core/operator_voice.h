@@ -12,8 +12,9 @@
  * real-time safe like drift_voice.c: no engine types, no allocation, no
  * locks, no syscalls on the audio path. le_operator_init is the slow call
  * (the first one also builds the shared tables). A user wave's tables are
- * rebuilt on the audio thread when its harmonics change, one operator per
- * render call. Everything runs per sample; modulation moves on a 16-sample
+ * built by le_operator_prepare_values, on the thread that sets the values,
+ * and handed to the audio thread without a lock (le_operator_apply_values
+ * takes them). Everything runs per sample; modulation moves on a 16-sample
  * grid (LE_OPERATOR_TICK), Operator's modulation resolution.
  *
  * Notes follow le_synth's rules: a note belongs to an origin, a repeated
@@ -21,12 +22,14 @@
  * every voice of its origin, sustain contributors hold released notes, and
  * Cut fades everything. A note takes one voice, or two with Spread.
  *
- * Single-threaded: the audio callback calls every function on a given
- * le_operator once the engine owns it.
+ * Single-threaded but for one handover: the audio callback calls every
+ * function on a given le_operator once the engine owns it, except
+ * le_operator_prepare_values, which the thread that sets the values calls.
  */
 #ifndef SEGNO_OPERATOR_VOICE_H
 #define SEGNO_OPERATOR_VOICE_H
 
+#include <stdatomic.h>
 #include <stdint.h>
 
 #include "segno_engine_api.h" /* le_operator_param, LE_OPERATOR_PARAMS */
@@ -47,6 +50,9 @@ extern "C" {
  * 1024.. 1 harmonics, each a full 4096-sample table with a guard sample */
 #define LE_OPERATOR_LEVELS 13
 #define LE_OPERATOR_WAVE_FLOATS (LE_OPERATOR_LEVELS * (LE_OPERATOR_TABLE + 1))
+/* An operator's user-wave fields: count, expansion, normalize and the 64
+ * harmonics */
+#define LE_OPERATOR_USER_FIELDS (LE_OPERATOR_OP_FIELDS - LE_OPERATOR_OP_USER_COUNT)
 
 /* One wave: its full table and band-limited copies, and the gain the table
  * was normalised by. */
@@ -95,6 +101,7 @@ typedef struct le_operator_osc {
   const float* table;
   int32_t on;
   int32_t fixed;           /* Fixed as the increment was set for */
+  uint32_t wave;           /* the wave's number (le_operator.wave_serial) it was set for */
 } le_operator_osc;
 
 /* The filter's analog circuits (operator_voice.c, "the filter's circuits"):
@@ -204,6 +211,7 @@ typedef struct le_operator_voice {
   int32_t done;   /* its carriers have all ended */
   int32_t tick;   /* samples to the next modulation tick */
   int32_t aa;     /* Antialias as the operators were set up for */
+  int32_t alg;    /* the algorithm the operators' filters and levels were set for */
   /* glide: the pitch in semitones, its step, the steps it takes, the
    * steps taken and the samples to the next */
   float pitch, pitch_step, glide_from;
@@ -259,6 +267,11 @@ typedef struct le_operator_voice {
    * LFO's and the route's one-poles (b0 x before, output) */
   float fenv_out;
   float fm_b0, fm_a1, fl_x, fl_y, fm_x, fm_y;
+  /* the Filter Freq route's last value; whether a moving source drove it
+   * at the last tick, and whether its one-pole still settles each tick */
+  float fm_in;
+  int32_t fm_moving, fm_settle;
+  int32_t remod; /* a source's connection changed: the destinations are due */
   uint32_t rng;
 } le_operator_voice;
 
@@ -286,11 +299,19 @@ typedef struct le_operator {
   int32_t voice_limit;
   uint32_t stolen;
   uint32_t rng;
-  /* each operator's user wave in its own tables: copied at init from the
-   * default wave (built once a process), rebuilt when its harmonics change */
-  le_operator_wave user[LE_OPERATOR_OPS];
-  uint32_t user_dirty; /* bit per operator */
-  float user_tables[LE_OPERATOR_OPS][LE_OPERATOR_WAVE_FLOATS];
+  /* each operator's user wave, in two sets of tables: the audio thread
+   * plays `user_live`'s; the other is the handover (`user_slot`: its index,
+   * | 2 once the setting thread has built a wave into it). At init set 0
+   * holds a copy of the default wave (built once a process). `user_built`
+   * (setting thread): the fields of the newest wave built. */
+  le_operator_wave user[LE_OPERATOR_OPS][2];
+  int32_t user_live[LE_OPERATOR_OPS];
+  _Atomic uint32_t user_slot[LE_OPERATOR_OPS];
+  float user_built[LE_OPERATOR_OPS][LE_OPERATOR_USER_FIELDS];
+  /* audio thread: each operator's wave, numbered: a new number when its
+   * Wave changes or its user wave is replaced */
+  uint32_t wave_serial[LE_OPERATOR_OPS];
+  float user_tables[LE_OPERATOR_OPS][2][LE_OPERATOR_WAVE_FLOATS];
   le_operator_voice voices[LE_OPERATOR_VOICE_SLOTS];
 } le_operator;
 /* The default value of each parameter (an initialised device), and its
@@ -301,8 +322,18 @@ float le_operator_clamp(int32_t param, float value);
 /* Prepares `d` for `sample_rate` with every parameter at its default. */
 int32_t le_operator_init(le_operator* d, int32_t sample_rate);
 
-/* Sets every parameter (LE_OPERATOR_PARAMS values, clamped), applied from
- * the next chunk. */
+/* The setting thread's half of a parameter change: builds the user-wave
+ * tables `values` need (an operator whose user-wave fields differ from the
+ * newest wave built) and hands each over; the next le_operator_apply_values
+ * plays it. Call it before the values reach le_operator_apply_values. */
+void le_operator_prepare_values(le_operator* d, const float* values);
+
+/* The audio thread's half: sets every parameter (LE_OPERATOR_PARAMS values,
+ * clamped), applied from the next chunk, and takes the user waves handed
+ * over. Builds nothing. */
+void le_operator_apply_values(le_operator* d, const float* values);
+
+/* Both, on one thread. */
 void le_operator_set_values(le_operator* d, const float* values);
 
 /* Starts `note` at `velocity` (1..127) for `origin`. A held note of the same
