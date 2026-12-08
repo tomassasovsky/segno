@@ -21969,10 +21969,9 @@ static void test_octaver_pv_formants_move_with_pitch(void) {
   free(out);
 }
 
-/* The Whammy (#891): range x pedal^1.39 semitones on the octaver, fully wet,
- * tone open, formants moving. The taper puts 50 % at the captures' 4.57 of
- * 12 semitones; the pitch lands there both ways at the input's level, and a
- * full pedal is the octave, with the envelope going along. */
+/* The Whammy (SEG-132) through the engine: no shift up to 20 % of the
+ * pedal, then range x (pedal - 0.2) / 0.8 semitones, fully wet; the pitch
+ * lands there both ways at the input's level. */
 static void whammy_run(float pedal, float range, const float* in, int total,
                        float* out) {
   le_engine* e = le_engine_create();
@@ -21993,25 +21992,11 @@ static void whammy_run(float pedal, float range, const float* in, int total,
   le_engine_destroy(e);
 }
 
-static void test_whammy_taper_and_pitch(void) {
-  printf("test_whammy_taper_and_pitch\n");
-  /* The mapping: the octaver's settings, from the pedal and the range. */
-  const float p_half_up[LE_FX_PARAMS] = {0.5f, 1.0f};
-  float q[LE_FX_PARAMS];
-  le_fx_octaver_settings(LE_FX_WHAMMY, p_half_up, q);
-  const float st = (q[0] - 0.5f) * 48.0f;
-  printf("  pedal 50 %%: %+.2f semitones (captures +4.61 / +4.57)\n", st);
-  CHECK(fabsf(st - 4.57f) < 0.05f);
-  CHECK(q[1] == 1.0f && q[2] == 1.0f && q[3] == 0.0f && q[4] == 1.0f);
-  const float p_full_down[LE_FX_PARAMS] = {1.0f, 0.0f};
-  le_fx_octaver_settings(LE_FX_WHAMMY, p_full_down, q);
-  CHECK(fabsf(q[0] - 0.25f) < 1e-6f); /* -12 */
-  const float p_heel[LE_FX_PARAMS] = {0.0f, 1.0f};
-  le_fx_octaver_settings(LE_FX_WHAMMY, p_heel, q);
-  CHECK(q[0] == 0.5f); /* unison */
-  CHECK(le_fx_type_hops(LE_FX_WHAMMY) && le_fx_type_hops(LE_FX_OCTAVER) &&
-        le_fx_type_hops(LE_FX_DUAL_OCTAVER) &&
-        le_fx_type_hops(LE_FX_SMART_TUNE));
+static void test_whammy_pedal_and_pitch(void) {
+  printf("test_whammy_pedal_and_pitch\n");
+  /* Neither runs on the octaver's kernel. */
+  CHECK(!le_fx_type_hops(LE_FX_WHAMMY) && !le_fx_type_hops(LE_FX_SMART_TUNE));
+  CHECK(le_fx_type_hops(LE_FX_OCTAVER) && le_fx_type_hops(LE_FX_DUAL_OCTAVER));
   CHECK(!le_fx_type_hops(LE_FX_DELAY));
 
   /* The sound: a 220 Hz harmonic tone. */
@@ -22021,7 +22006,6 @@ static void test_whammy_taper_and_pitch(void) {
   float* in = (float*)malloc(sizeof(float) * (size_t)total);
   float* out = (float*)malloc(sizeof(float) * (size_t)total);
   oct_harmonic(in, total, 220.0f);
-  const float cin = oct_centroid(in + skip, an);
   float* low = (float*)malloc(sizeof(float) * (size_t)total);
   for (int i = 0; i < total; ++i) {
     float v = 0.0f;
@@ -22035,11 +22019,12 @@ static void test_whammy_taper_and_pitch(void) {
   const struct {
     float pedal, range, semis;
   } cases[] = {{0.0f, 1.0f, 0.0f},
-               {0.5f, 1.0f, 4.57f},
-               {0.5f, 0.0f, -4.57f},
+               {0.2f, 0.0f, 0.0f},
+               {0.6f, 1.0f, 6.0f},
+               {0.6f, 0.0f, -6.0f},
                {1.0f, 1.0f, 12.0f},
                {1.0f, 0.0f, -12.0f}};
-  for (int c = 0; c < 5; ++c) {
+  for (int c = 0; c < 6; ++c) {
     whammy_run(cases[c].pedal, cases[c].range, in, total, out);
     const float f0 = oct_detect_f0(out + skip, an);
     const float want = 220.0f * powf(2.0f, cases[c].semis / 12.0f);
@@ -22055,13 +22040,8 @@ static void test_whammy_taper_and_pitch(void) {
            100.0f * cases[c].pedal, cases[c].range >= 0.5f ? 12.0 : -12.0,
            f0, want, db);
     CHECK(fabsf(f0 - want) < 0.03f * want);
-    /* Fully wet, the level holds across the sweep (the peak regions move
-     * whole, le_pv_stage_shift). */
+    /* Fully wet, the level holds across the sweep. */
     CHECK(fabs(db) < 1.5);
-    if (cases[c].semis == 12.0f) {
-      whammy_run(cases[c].pedal, cases[c].range, in, total, out);
-      CHECK(oct_centroid(out + skip, an) > 1.6f * cin); /* formants moved */
-    }
   }
   free(in);
   free(low);
@@ -26045,17 +26025,10 @@ static void test_perf_render_wet_octaver_matches_lane_hop_phase(void) {
   const float psola[4] = {0.25f, 1.0f, 1.0f, 1.0f};
   run_perf_render_octaver_case("wet-octaver-phase", LE_FX_OCTAVER, pv, 0.01f);
   run_perf_render_octaver_case("wet-octaver-psola", LE_FX_OCTAVER, psola, 0.01f);
-  /* The Whammy toe down at -12: the render seeds its MAPPED settings, fully
-   * wet, or it would start dry (#1451). */
-  const float whammy[4] = {1.0f, 0.0f, 0.0f, 0.0f};
-  run_perf_render_octaver_case("wet-whammy", LE_FX_WHAMMY, whammy, 0.01f);
   /* The Dual Octaver down, half mixed: the render seeds its mapped level
    * and law, and its switched shift. */
   const float dual[4] = {0.0f, 1.0f, 0.5f, 0.0f};
   run_perf_render_octaver_case("wet-dual-octaver", LE_FX_DUAL_OCTAVER, dual, 1e-3f);
-  /* Smart Tune at its defaults: the render seeds its PSOLA, fully wet. */
-  const float tune[4] = {0.5f, 0.0f, 0.0f, 0.5f};
-  run_perf_render_octaver_case("wet-smart-tune", LE_FX_SMART_TUNE, tune, 0.0f);
   /* With Octave 2 at 60 %: both voices from the one analysis (#1464). */
   const float dual2[4] = {1.0f, 0.5f, 0.5f, 0.6f};
   run_perf_render_octaver_case("wet-dual-octaver-2", LE_FX_DUAL_OCTAVER, dual2, 1e-3f);
@@ -37434,10 +37407,12 @@ static void test_cache_pitch_kinds_play_live(void) {
   cache_pitch_stays_live(LE_FX_DUAL_OCTAVER, -1, 0.0f, 1);
   cache_pitch_stays_live(LE_FX_WHAMMY, 0, 1.0f, 1); /* the pedal at full */
   cache_pitch_stays_live(LE_FX_SMART_TUNE, -1, 0.0f, 1);
+  /* The Whammy plays live at unison too (its pedal at 0): its voice runs on
+   * from lap to lap, as the Looper X's does between passes. */
+  cache_pitch_stays_live(LE_FX_WHAMMY, 0, 0.0f, 1);
   /* A voice not heard repeats every lap and prints: the octaver at 0 % mix
-   * (its dry, delay-matched), the Whammy with its pedal at 0 (unison). */
+   * (its dry, delay-matched). */
   cache_pitch_stays_live(LE_FX_OCTAVER, 2, 0.0f, 0);
-  cache_pitch_stays_live(LE_FX_WHAMMY, 0, 0.0f, 0);
   /* Why: on a 220 Hz loop of 55 whole hops, the live octaver's second lap
    * is not its first. */
   le_engine* e = cache_engine(0);
@@ -40182,7 +40157,7 @@ static void test_session_commit_stays_stopped_until_play(void) {
 #include "test_engine_amp_cab.h"
 #include "test_engine_modulation.h"
 #include "test_engine_room_verb.h"
-#include "test_engine_smart_tune.h"
+#include "test_engine_pitch.h"
 #include "test_engine_fx_publish.h"
 #include "test_engine_bounce.h"
 #include "test_engine_clock.h"
@@ -40385,7 +40360,7 @@ int main(void) {
   SHARD(run_amp_cab_tests);
   SHARD(run_modulation_tests);
   SHARD(run_room_verb_tests);
-  SHARD(run_smart_tune_tests);
+  SHARD(run_pitch_tests);
   SHARD(run_fx_publish_tests);
   SHARD(run_bounce_tests);
   if (getenv("SEGNO_PEEL_TESTS_ONLY")) return g_failures ? 1 : 0;
@@ -40933,7 +40908,7 @@ int main(void) {
   SHARD(test_fx_params_past_count_are_inert);
   SHARD(test_octaver_pv_shifts_pitch_preserves_formant);
   SHARD(test_octaver_pv_formants_move_with_pitch);
-  SHARD(test_whammy_taper_and_pitch);
+  SHARD(test_whammy_pedal_and_pitch);
   SHARD(test_octaver_pv_low_fundamental);
   SHARD(test_octaver_mono_coherent);
   SHARD(test_octaver_mix_no_comb);

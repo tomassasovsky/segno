@@ -602,7 +602,7 @@ static le_fx_state* do_mono_state(int32_t type) {
   CHECK(fx != NULL);
   for (int s = 0; s < LE_FX_MAX; ++s) le_fx_enable_seed_settled(fx, s);
   CHECK(le_fx_prepare(fx, 0, type, DO_SR) == LE_OK);
-  /* Smart Tune lands on the slot later; its buffers are the octaver's. */
+  /* Smart Tune, a kind off the octaver's kernel, lands on the slot later. */
   CHECK(le_fx_prepare(fx, 0, LE_FX_SMART_TUNE, DO_SR) == LE_OK);
   le_fx_entry_reset(fx, 0, type);
   fx->clocked = 1;
@@ -640,7 +640,7 @@ static void do_mono_pair_kind(int32_t type, const float* p0, const float* p1,
     if (i == 3 * DO_SR / 2) { /* a setting change: a switch or a mode */
       for (int q = 0; q < LE_FX_PARAMS; ++q) params[0][q] = p1[q];
     }
-    if (i == 7 * DO_SR / 2) { /* a retype to a kind that runs both */
+    if (i == 7 * DO_SR / 2) { /* a retype to a kind off the kernel */
       types[0] = LE_FX_SMART_TUNE;
       le_fx_defaults(LE_FX_SMART_TUNE, params[0]);
       le_fx_entry_reset(a, 0, LE_FX_SMART_TUNE);
@@ -668,7 +668,7 @@ static void do_mono_pair_kind(int32_t type, const float* p0, const float* p1,
   CHECK(mono_before > DO_SR * 9 / 10); /* the path under test ran */
   CHECK(mono_after_landing == DO_SR * 3 / 2); /* the landing kept it */
   CHECK(mono_late == 0); /* the channels differ from the stretch on */
-  CHECK(a->oct_mono[0] == LE_OCT_STEREO); /* Smart Tune runs both */
+  CHECK(a->oct_mono[0] == LE_OCT_STEREO); /* left with the kernel */
   le_fx_state_free_buffers(a);
   le_fx_state_free_buffers(b);
   free(a);
@@ -687,11 +687,6 @@ static void test_octaver_mono_pair_matches_stereo(void) {
   le_fx_defaults(LE_FX_OCTAVER, o1);
   o1[3] = 1.0f;
   do_mono_pair_kind(LE_FX_OCTAVER, o0, o1, "Octaver");
-  float w0[LE_FX_PARAMS], w1[LE_FX_PARAMS];
-  le_fx_defaults(LE_FX_WHAMMY, w0);
-  le_fx_defaults(LE_FX_WHAMMY, w1);
-  w1[0] = 0.9f;
-  do_mono_pair_kind(LE_FX_WHAMMY, w0, w1, "Whammy");
 }
 
 static void run_dual_octaver_tests(void) {

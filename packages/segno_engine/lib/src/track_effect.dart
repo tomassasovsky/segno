@@ -470,9 +470,9 @@ enum TrackEffectType {
   /// Rack's captures (SEG-131).
   ambVerb(23, 'Ambience'),
 
-  /// The Looper X's Whammy (#1433): the octaver's phase vocoder, fully wet,
-  /// shifted by the range times pedal^1.39 with the formants moving; fit to
-  /// the Guitar Rack's.
+  /// The Looper X's Whammy, sample for sample (SEG-132): one octave voice a
+  /// side, fully wet, the pitch moving with the pedal from 20 % up to the
+  /// whole range.
   whammy(24, 'Whammy'),
 
   /// The Looper X's Pumper (#887 part 10): a duck on every note value at the
@@ -508,8 +508,8 @@ enum TrackEffectType {
   /// the Drum Rack's twelve ER rooms with Lo/Hi, Tail/ER and Density.
   roomVerb(31, 'Room reverb'),
 
-  /// The Looper X's Smart Tune (#1480), fit to the captures: a voice
-  /// retuned to the nearest note of a scale, gliding there at its speed.
+  /// The Looper X's Smart Tune, sample for sample (SEG-132): a voice retuned
+  /// to the nearest note of a scale, gliding there at its speed.
   smartTune(32, 'Smart Tune');
 
   new(this.code, this.label);
@@ -1444,9 +1444,9 @@ enum TrackEffectType {
         defaultValue: 1,
       ),
     ],
-    // The Vocal Tuner's Smart Tune (#1480): the speed (6, 32, 179 and 994 ms
-    // on the Looper X's screen at 25, 50, 75 and 100 %), the scale root C to
-    // B, the scale type, and the reference (459.9 Hz at 99.6 %).
+    // The Vocal Tuner's Smart Tune (SEG-132): the speed (32 ms by default,
+    // the Looper X's), the scale root C to B, the scale type, and the
+    // reference.
     TrackEffectType.smartTune => const [
       FxParamInfo(
         key: 'speed',
@@ -1454,7 +1454,7 @@ enum TrackEffectType {
         atMin: 1,
         atMax: 1000,
         curve: FxParamCurve.exponential,
-        defaultValue: 0.5,
+        defaultValue: 0.50171665,
       ),
       FxParamInfo(
         key: 'scale_root',
@@ -1480,8 +1480,8 @@ enum TrackEffectType {
         defaultValue: 0.5,
       ),
     ],
-    // The Guitar Rack's Whammy (#891): the pedal, and the range (position 0
-    // -12 semitones, 1 +12).
+    // The Guitar Rack's Whammy (SEG-132): the pedal (no shift up to 20 %),
+    // and the range (position 0 -12 semitones, 1 +12).
     TrackEffectType.whammy => const [
       FxParamInfo(
         key: 'pedal',

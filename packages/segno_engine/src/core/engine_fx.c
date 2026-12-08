@@ -32,6 +32,8 @@
 #include "engine_fx_lx_delay.h" /* the Mode delay's class (SEG-121) */
 #include "engine_fx_lx_reverb.h" /* LE_FX_ROOM_VERB's kernel (SEG-122) */
 #include "engine_fx_lx_spring.h" /* LE_FX_SPRING's kernel (SEG-122) */
+#include "engine_fx_lx_tune.h"   /* LE_FX_SMART_TUNE's kernel (SEG-132) */
+#include "engine_fx_lx_whammy.h" /* LE_FX_WHAMMY's kernel (SEG-132) */
 #include "engine_hot.h"      /* LE_AUDIO_HOT_AT (#1718) */
 #include "engine_internal.h" /* le_psola_detect_band prototype (below) */
 #include "fft.h" /* le_rfft_plan, le_rfft_fwd / le_rfft_inv, le_hann_init */
@@ -617,10 +619,6 @@ static void le_pv_reset_runtime(le_fx_state* fx, int slot, int chan,
   o->frame_low_kc = 1.0f;
   le_oct_low* low = atomic_load_explicit(&o->low, memory_order_acquire);
   if (low != NULL) le_low_reset_runtime(low);
-  o->tune_c = 0.0f;
-  o->tune_at[0] = -1.0f;
-  o->tune_at[1] = -1.0f;
-  o->tune_held = 0;
   if (o->last_phase != NULL) memset(o->last_phase, 0, sizeof(float) * LE_PV_BINS);
   if (o->sum_phase != NULL) memset(o->sum_phase, 0, sizeof(float) * LE_PV_BINS);
   if (o->scratch != NULL) {
@@ -2337,7 +2335,7 @@ void le_fx_entry_reset(le_fx_state* fx, int slot, int32_t type) {
    * landing of a kind that can (le_oct_run_pair): the reset below does the
    * same to both channels, and the right's state is not read until it is
    * brought up to the left's. Any other kind reads both. */
-  const int mono_ok = hops && type != LE_FX_SMART_TUNE;
+  const int mono_ok = hops;
   if (fx->oct_mono[slot] == LE_OCT_MONO && !mono_ok) {
     le_oct_leave_mono(fx, slot);
   }
@@ -2748,11 +2746,6 @@ static void le_oct_rs_read(const float* a, const float* b, int64_t num,
   *yb = acc_b;
 }
 
-/* A kind's settings for each kernel tick (Smart Tune's correction moves
- * with what the kernel detects); NULL for settings fixed for the frame. */
-typedef void (*le_oct_tick_fn)(le_fx_state* fx, int slot, const float* p,
-                               float* q);
-
 /* ---- The octaver family on a mono pair (#1914) ----
  *
  * A monitored input reaches its chain as a mono pair, and the octaver's
@@ -2768,9 +2761,8 @@ typedef void (*le_oct_tick_fn)(le_fx_state* fx, int slot, const float* p,
  * ring is still written, so only the rest of its state is brought up to the
  * left's when the pair stops being mono or something else reads it
  * (le_oct_leave_mono). The output is the stereo path's, bit for bit
- * (test_octaver_mono_pair_matches_stereo). Smart Tune is left out: one
- * correction follows the more voiced channel (le_st_tick), which reads both
- * states every tick. So is a resampled slot (away from 48 kHz). */
+ * (test_octaver_mono_pair_matches_stereo). A resampled slot (away from
+ * 48 kHz) is left out. */
 
 #ifdef LE_NATIVE_TESTS
 int le_fx_test_oct_stereo;
@@ -2998,20 +2990,11 @@ static void le_oct_run_pair(le_fx_state* fx, int slot, int cap, float* l,
  * voice two octaves out) or 0, that second voice's level (0: none), and
  * the first voice's level before its trim (the Dual Octaver's low band,
  * #1467) — so a zeroed tail is the plain octaver. At rates other than
- * LE_OCT_RATE the kernel runs at it, between two resamplers (above);
- * [tick], when set, works the settings out for each kernel tick from the
- * kind's own [p]. */
+ * LE_OCT_RATE the kernel runs at it, between two resamplers (above). */
 static void fx_octaver_run(le_fx_state* fx, int slot, int sr, int cap,
-                           float* l, float* r, float* q, const float* p,
-                           le_oct_tick_fn tick) {
+                           float* l, float* r, const float* q) {
   if (sr == LE_OCT_RATE || sr <= 0) {
     fx->oct_rs[slot] = 0;
-    if (tick != NULL) {
-      tick(fx, slot, p, q);
-      *l = fx_octaver(fx, slot, 0, cap, *l, q);
-      *r = fx_octaver(fx, slot, 1, cap, *r, q);
-      return;
-    }
     le_oct_run_pair(fx, slot, cap, l, r, q);
     return;
   }
@@ -3077,7 +3060,6 @@ static void fx_octaver_run(le_fx_state* fx, int slot, int sr, int cap,
         if (low != NULL) le_low_forget(low);
       }
     }
-    if (tick != NULL) tick(fx, slot, p, q);
     float in_l;
     float in_r;
     le_oct_rs_read(o[0].rs_in, o[1].rs_in, heard * sr, LE_OCT_RATE, t->gin,
@@ -3095,27 +3077,11 @@ static void fx_octaver_run(le_fx_state* fx, int slot, int sr, int cap,
 static void fx_octaver_process(le_fx_state* fx, int slot, int sr, int cap,
                                float* l, float* r, const float* p) {
   float q[9] = {p[0], p[1], p[2], p[3], p[4], 0.0f, 0.0f, 0.0f, 0.0f};
-  fx_octaver_run(fx, slot, sr, cap, l, r, q, p, NULL);
-}
-
-/* The Whammy's taper: the pedal's share of the range, pedal^1.39. The
- * captures put 50 % at 4.57 of the 12 semitones (-4.57 / -4.52 down, +4.61 /
- * +4.57 up), and 0 and 100 % at the ends (#891). The earlier 1 kHz pass read
- * 99.8 % as -11.8 semitones, where the taper gives -11.97; one point, read
- * off a single tone, so the fit keeps the three-point sweep. */
-#define LE_WHAMMY_TAPER 1.39f
-
-/* The Whammy's shift as the octaver's shift setting: -24 + 48 v semitones
- * for range x pedal^taper. */
-static float le_whammy_shift(const float* p) {
-  const float pedal = p[0] < 0.0f ? 0.0f : p[0] > 1.0f ? 1.0f : p[0];
-  const float range = p[1] >= 0.5f ? 12.0f : -12.0f;
-  return 0.5f + range * powf(pedal, LE_WHAMMY_TAPER) / 48.0f;
+  fx_octaver_run(fx, slot, sr, cap, l, r, q);
 }
 
 int le_fx_type_hops(int32_t type) {
-  return type == LE_FX_OCTAVER || type == LE_FX_WHAMMY ||
-         type == LE_FX_DUAL_OCTAVER || type == LE_FX_SMART_TUNE;
+  return type == LE_FX_OCTAVER || type == LE_FX_DUAL_OCTAVER;
 }
 
 /* The Dual Octaver's first voice (#891, s5/4-7 and s6v 25-28): one octave
@@ -3148,17 +3114,6 @@ static void le_doct_settings(const float* p, float* out) {
   out[8] = vol;
 }
 
-/* The octaver settings Smart Tune runs (LE_FX_SMART_TUNE, its kernel with
- * the parameter tables below): PSOLA, fully wet with the tone open, at
- * unison until it hears a pitch. */
-static void le_st_settings(float* out) {
-  out[0] = 0.5f;
-  out[1] = 1.0f;
-  out[2] = 1.0f;
-  out[3] = 1.0f;
-  out[4] = 0.0f;
-}
-
 void le_fx_octaver_settings(int32_t type, const float* params, float* out) {
   for (int k = 0; k < LE_FX_PARAMS; ++k) out[k] = params[k];
   out[5] = 0.0f; /* the wet voice's cut: none */
@@ -3169,24 +3124,6 @@ void le_fx_octaver_settings(int32_t type, const float* params, float* out) {
     le_doct_settings(params, out);
     return;
   }
-  if (type == LE_FX_SMART_TUNE) {
-    le_st_settings(out);
-    return;
-  }
-  if (type != LE_FX_WHAMMY) return;
-  out[0] = le_whammy_shift(params);
-  out[1] = 1.0f;              /* the tone open */
-  out[2] = 1.0f;              /* fully wet */
-  out[3] = 0.0f;              /* the phase vocoder */
-  out[4] = 1.0f;              /* the formants move with the pitch */
-}
-
-static void fx_whammy_process(le_fx_state* fx, int slot, int sr, int cap,
-                              float* l, float* r, const float* p) {
-  /* The nine settings the octaver's kernel reads (le_fx_octaver_settings). */
-  float q[9] = {le_whammy_shift(p), 1.0f, 1.0f, 0.0f, 1.0f,
-                0.0f, 0.0f, 0.0f, 0.0f};
-  fx_octaver_run(fx, slot, sr, cap, l, r, q, p, NULL);
 }
 
 static void fx_dual_octaver_process(le_fx_state* fx, int slot, int sr,
@@ -3194,7 +3131,7 @@ static void fx_dual_octaver_process(le_fx_state* fx, int slot, int sr,
                                     const float* p) {
   float q[9];
   le_doct_settings(p, q);
-  fx_octaver_run(fx, slot, sr, cap, l, r, q, p, NULL);
+  fx_octaver_run(fx, slot, sr, cap, l, r, q);
 }
 /* The beat (quarter notes) of the frame [fx] is processing, the quarter
  * notes a frame advances and the time signature (le_fx_tempo, #887 part
@@ -3788,13 +3725,14 @@ static const le_fx_param_desc LE_FX_DUAL_OCTAVER_PARAMS[] = {
     {"octave_2_vol", LE_FX_UNIT_PERCENT, 0, 0.0f, 100.0f, LE_FX_CURVE_LINEAR,
      0.0f, 0},
 };
-/* The Vocal Tuner's Smart Tune (#1480): the speed 1 to 1000 ms (6, 32, 179
- * and 994 on the Looper X's screen at 25, 50, 75 and 100 %), the scale root
- * C to B, the scale type in LE_ST_SCALES's order, and the reference 420 to
- * 460 Hz (459.9 at 99.6 %). */
+/* The Vocal Tuner's Smart Tune (SEG-132): the speed 1 to 1000 ms
+ * (exponential, as on the Looper X; 32 ms by default, its default), the
+ * scale root C to B, the scale type in the Looper X's order (Major, Minor,
+ * Harm Min, Melo Min, Dorian, Phrygian, Lydian, Mixo, Locrian, Chromatic,
+ * Penta, Maj Triad, Min Triad, Root), and the reference 420 to 460 Hz. */
 static const le_fx_param_desc LE_FX_SMART_TUNE_PARAMS[] = {
-    {"speed", LE_FX_UNIT_MS, 0, 1.0f, 1000.0f, LE_FX_CURVE_EXPONENTIAL, 0.5f,
-     0},
+    {"speed", LE_FX_UNIT_MS, 0, 1.0f, 1000.0f, LE_FX_CURVE_EXPONENTIAL,
+     0.50171665f, 0},
     {"scale_root", LE_FX_UNIT_CHOICE, 12, 0.0f, 1.0f, LE_FX_CURVE_LINEAR, 0.0f,
      0},
     {"scale_type", LE_FX_UNIT_CHOICE, 14, 0.0f, 1.0f, LE_FX_CURVE_LINEAR, 0.0f,
@@ -3802,8 +3740,8 @@ static const le_fx_param_desc LE_FX_SMART_TUNE_PARAMS[] = {
     {"reference", LE_FX_UNIT_HZ, 0, 420.0f, 460.0f, LE_FX_CURVE_LINEAR, 0.5f,
      0},
 };
-/* The Guitar Rack's Whammy (#891): position 0 of the range is -12, 1 is
- * +12 semitones, the Looper X's two. */
+/* The Guitar Rack's Whammy (SEG-132): the pedal (no shift up to 20 %),
+ * and the range, position 0 -12 and 1 +12 semitones. */
 static const le_fx_param_desc LE_FX_WHAMMY_PARAMS[] = {
     {"pedal", LE_FX_UNIT_PERCENT, 0, 0.0f, 100.0f, LE_FX_CURVE_LINEAR, 0.0f, 0},
     {"whammy_range", LE_FX_UNIT_CHOICE, 2, 0.0f, 1.0f, LE_FX_CURVE_LINEAR, 0.0f,
@@ -7101,156 +7039,121 @@ LE_FX_ROWS_FIT(LE_FX_AMP_CAB_PARAMS);
 LE_FX_ROWS_FIT(LE_FX_MOD_PARAMS);
 LE_FX_ROWS_FIT(LE_FX_SMART_TUNE_PARAMS);
 
-/* ---- Smart Tune (LE_FX_SMART_TUNE, #1480) ----
+/* ---- Smart Tune (LE_FX_SMART_TUNE) ----
  *
- * The Vocal Tuner's Smart Tune, against the #891 captures (s6pitch 0-22, a
- * 50-cent staircase from 440 to 880 Hz, and s5/8-11, 1 kHz bursts): the
- * output goes to the nearest note of the scale (Scale Root and Scale Type;
- * a pitch exactly between two goes up), and glides there in cents with a
- * time constant of half the Speed (17 ms at 32 ms, 78 at 179, about 500 at
- * 1000). A note after silence starts from the input's pitch. The octaver's
- * PSOLA does the shifting, fully wet: its detection gives the period, and
- * its grains are laid at the period the target asks for, so the output
- * lands on the note. */
+ * The Looper X Vocal Tuner's Smart Tune, sample for sample
+ * (engine_fx_lx_tune.c). Speed, Scale Root, Scale Type and Reference are
+ * the kind's params; Tracking stays at Default and Audio Type at Mid, the
+ * Looper X's defaults. Switching it off and on keeps what the Looper X
+ * keeps (fx_tune_rearm). */
+typedef struct le_fx_tune {
+  int32_t ok; /* prepared at a rate the kernel's buffers hold */
+  le_lx_tune t;
+} le_fx_tune;
 
-/* Each scale type's notes, bit d for d semitones above the root, in the
- * Looper X's order. Locrian is Phrygian's notes, as the device plays it
- * (s6pitch 8 against 5: G, not Gb); Penta is the minor pentatonic
- * (s6pitch 10). Min Triad and Root are off the device's screen, so their
- * notes come from their names. */
-static const uint16_t LE_ST_SCALES[14] = {
-    0xAB5, /* Major */
-    0x5AD, /* Minor */
-    0x9AD, /* Harm Min */
-    0xAAD, /* Melo Min */
-    0x6AD, /* Dorian */
-    0x5AB, /* Phrygian */
-    0xAD5, /* Lydian */
-    0x6B5, /* Mixo */
-    0x5AB, /* Locrian */
-    0xFFF, /* Chromatic */
-    0x4A9, /* Penta */
-    0x091, /* Maj Triad */
-    0x089, /* Min Triad */
-    0x001, /* Root */
-};
+#define LE_TUNE_TRACKING 0.25f /* Default */
+#define LE_TUNE_RANGE 0.5f     /* Mid */
 
-/* How much nearer, in semitones, another note of the scale must be before
- * the held one gives way to it: a voice that sits between two notes stays
- * on one, as the captures' steps exactly between two do. The captured
- * glide (s6pitch 15, 220 to 440 Hz in 3 s) leaves a whole tone 0 to 3
- * cents past the midpoint and a semitone 10 to 12 past it. */
-#define LE_ST_HOLD 0.1
-
-/* Whether note [k] (semitones above the root) is in [mask]. */
-static int le_st_in(unsigned mask, int k) {
-  return ((mask >> (((k % 12) + 12) % 12)) & 1u) != 0u;
+static void fx_tune_update(void* ks, le_fx_dyn_head* h, const float* p, int sr,
+                           int f) {
+  le_fx_tune* q = (le_fx_tune*)ks;
+  h->moving = 0;
+  if (!f) return;
+  /* Its params in the Looper X's order: Speed, Tracking, Audio Type,
+   * Scale Root, Scale Type, Reference. */
+  const float v[LE_LX_TUNE_PARAMS] = {
+      le_fx_clamp01(p[0]), LE_TUNE_TRACKING, LE_TUNE_RANGE,
+      le_fx_clamp01(p[1]), le_fx_clamp01(p[2]), le_fx_clamp01(p[3]),
+  };
+  if (f & (LE_FX_DYN_NEW_RATE | LE_FX_DYN_SETTLE)) {
+    q->ok = sr > 0 && sr <= LE_LX_TUNE_MAX_RATE;
+    if (q->ok) le_lx_tune_prepare(&q->t, (float)sr, v);
+    return;
+  }
+  if (!q->ok) return;
+  for (int i = 0; i < LE_LX_TUNE_PARAMS; ++i) {
+    if (q->t.p[i] != v[i]) le_lx_tune_set(&q->t, i, v[i]);
+  }
 }
 
-/* The correction, in cents, that takes channel [o]'s pitch of period [pf]
- * (kernel samples, at LE_OCT_RATE) to the nearest note of [p]'s scale, or
- * to the note it holds while that is within LE_ST_HOLD of as near. */
-static float le_st_want(le_octaver_state* o, float pf, const float* p) {
-  const le_fx_param_desc* d = LE_FX_SMART_TUNE_PARAMS;
-  const double ref = le_fx_desc_value(&d[3], p[3]);
-  const int root = (int)(le_fx_clamp01(p[1]) * 11.0f + 0.5f);
-  const int type = (int)(le_fx_clamp01(p[2]) * 13.0f + 0.5f);
-  const unsigned mask = LE_ST_SCALES[type];
-  /* Semitones above the root (A is 9 above C). */
-  const double x =
-      12.0 * log2((double)LE_OCT_RATE / (double)pf / ref) + 9.0 - root;
-  const int b = (int)floor(x);
-  int best = b;
-  double gap = 1e9;
-  for (int k = b - 12; k <= b + 12; ++k) {
-    if (!le_st_in(mask, k)) continue;
-    const double dist = fabs(x - (double)k);
-    if (dist <= gap) { /* ascending, so a tie keeps the higher note */
-      gap = dist;
-      best = k;
-    }
-  }
-  if (o->tune_held && le_st_in(mask, o->tune_note) &&
-      fabs(x - (double)o->tune_note) <= gap + LE_ST_HOLD) {
-    best = o->tune_note;
-  }
-  o->tune_note = best;
-  o->tune_held = 1;
-  return (float)(100.0 * ((double)best - x));
+static void fx_tune_kprocess(void* ks, float* l, float* r) {
+  le_fx_tune* q = (le_fx_tune*)ks;
+  if (!q->ok) return;
+  *l = fx_sanitize(*l);
+  *r = fx_sanitize(*r);
+  le_lx_tune_process(&q->t, l, r, 1);
 }
 
-/* The correction this sample, in cents, in [o]'s glide: one step toward the
- * one the pitch channel [in] detects asks for, or none while that input is
- * unvoiced (PSOLA plays the dry then), so a new note starts from its own
- * pitch. A note starts correcting once PSOLA's voicing reaches 0.6, its
- * third detection, when the period it smooths has left the last note's. */
-static float le_st_correct(le_octaver_state* o, const le_octaver_state* in,
-                           const float* p) {
-  const float pf = in->period;
-  const float gate = o->tune_held ? 0.3f : 0.6f;
-  if (in->cur_mode != 1 || pf <= 0.0f || in->voiced < gate) {
-    o->tune_c = 0.0f;
-    o->tune_held = 0;
-    o->tune_at[0] = -1.0f; /* the next note works its target out afresh */
-    return 0.0f;
-  }
-  if (p[0] != o->tune_at[1]) {
-    o->tune_at[1] = p[0];
-    const double tau =
-        0.5e-3 * le_fx_desc_value(&LE_FX_SMART_TUNE_PARAMS[0], p[0]);
-    o->tune_a = (float)(1.0 - exp(-1.0 / (tau * (double)LE_OCT_RATE)));
-  }
-  if (pf != o->tune_at[0] || p[1] != o->tune_at[2] || p[2] != o->tune_at[3] ||
-      p[3] != o->tune_at[4]) {
-    /* A new root or scale makes the held note another pitch: hold none. */
-    if (p[1] != o->tune_at[2] || p[2] != o->tune_at[3]) o->tune_held = 0;
-    o->tune_at[0] = pf;
-    for (int k = 2; k < 5; ++k) o->tune_at[k] = p[k - 1];
-    o->tune_want = le_st_want(o, pf, p);
-  }
-  o->tune_c += o->tune_a * (o->tune_want - o->tune_c);
-  return o->tune_c;
+/* Switched on again: the Looper X's own reset (le_lx_tune_reset). It
+ * keeps the settings, the bounds they set and the pitch search's last
+ * scores; the history, the grains, the period bounds now in use, the
+ * correction and the output low-pass start again. */
+static void fx_tune_rearm(void* ks) {
+  le_fx_tune* q = (le_fx_tune*)ks;
+  if (q->ok) le_lx_tune_reset(&q->t);
 }
 
-/* One correction drives both channels, so a stereo input never splits
- * across two notes. It follows the channel more clearly voiced (the left
- * unless the right is so by 0.1), so a voice on either side is tuned. */
-static void le_st_tick(le_fx_state* fx, int slot, const float* p, float* q) {
-  le_octaver_state* o = fx->oct[slot];
-  /* Its tone, mix and level are the kind's own, fixed: set there after a
-   * reset, not ramped from its dry, dark state. And it always runs PSOLA: a
-   * slot found off it (a state prepared without a reset) takes it at once,
-   * as a reset slot does, not through the mode-switch dip. */
-  for (int chan = 0; chan < 2; ++chan) {
-    if (o[chan].cur_mode != 1 && o[chan].fresh == 0) o[chan].fresh = 1;
-    if (o[chan].fresh > 0) {
-      o[chan].sm_tone = q[1];
-      o[chan].sm_mix = q[2];
-      o[chan].sm_level = 1.0f;
-    }
+/* Its added latency: how far back a grain is cut, at the Audio Type it
+ * runs at. None at a rate the kernel does not run at, which passes its
+ * input. */
+static int fx_tune_latency(const le_fx_state* fx, int slot, int32_t type,
+                           int sr) {
+  (void)fx;
+  (void)slot;
+  (void)type;
+  if (sr <= 0 || sr > LE_LX_TUNE_MAX_RATE) return 0;
+  return le_lx_tune_latency((float)sr, LE_TUNE_RANGE);
+}
+
+/* ---- Whammy (LE_FX_WHAMMY) ----
+ *
+ * The Looper X Guitar Rack's Whammy, sample for sample
+ * (engine_fx_lx_whammy.c): each side its own octave voice, fully wet. The
+ * range is the Looper X's -12 or +12 semitones. */
+typedef struct le_fx_whammy {
+  int32_t ok; /* prepared at a rate the kernel's buffers hold */
+  le_lx_whammy w;
+} le_fx_whammy;
+
+static void fx_whammy_update(void* ks, le_fx_dyn_head* h, const float* p,
+                             int sr, int f) {
+  le_fx_whammy* q = (le_fx_whammy*)ks;
+  h->moving = 0;
+  if (!f) return;
+  const float pedal = le_fx_clamp01(p[0]);
+  const float semitones = p[1] >= 0.5f ? 12.0f : -12.0f;
+  if (f & (LE_FX_DYN_NEW_RATE | LE_FX_DYN_SETTLE)) {
+    q->ok = sr > 0 && sr <= LE_LX_WHAMMY_MAX_RATE;
+    if (q->ok) le_lx_whammy_prepare(&q->w, (float)sr, semitones, pedal);
+    return;
   }
-  const int in = o[1].voiced > o[0].voiced + 0.1f ? 1 : 0;
-  q[0] = 0.5f + le_st_correct(&o[0], &o[in], p) / 4800.0f;
-  /* The shift is set, not smoothed: the glide is the correction's own. */
-  o[0].sm_shift = q[0];
-  o[1].sm_shift = q[0];
+  if (q->ok && (pedal != q->w.pedal || semitones != q->w.semitones)) {
+    le_lx_whammy_set(&q->w, semitones, pedal);
+  }
+}
+
+static void fx_whammy_kprocess(void* ks, float* l, float* r) {
+  le_fx_whammy* q = (le_fx_whammy*)ks;
+  if (!q->ok) return;
+  *l = fx_sanitize(*l);
+  *r = fx_sanitize(*r);
+  le_lx_whammy_process(&q->w, l, r, 1);
+}
+
+/* Its added latency: the voices' delay at unison. None at a rate the
+ * kernel does not run at, which passes its input. */
+static int fx_whammy_latency(const le_fx_state* fx, int slot, int32_t type,
+                             int sr) {
+  (void)fx;
+  (void)slot;
+  (void)type;
+  if (sr <= 0 || sr > LE_LX_WHAMMY_MAX_RATE) return 0;
+  return le_lx_whammy_latency((float)sr);
 }
 
 #ifdef LE_NATIVE_TESTS
 le_fx_test_process_fn le_fx_test_process_hook;
-
-void le_fx_test_st_tick(le_fx_state* fx, int slot, const float* p, float* q) {
-  le_st_tick(fx, slot, p, q);
-}
 #endif
-
-static void fx_smart_tune_process(le_fx_state* fx, int slot, int sr, int cap,
-                                  float* l, float* r, const float* p) {
-  float q[9] = {0.0f};
-  le_st_settings(q);
-  /* The correction is worked out each kernel tick, at the kernel's rate. */
-  fx_octaver_run(fx, slot, sr, cap, l, r, q, p, le_st_tick);
-}
 
 /* LE_FX_PLUGIN process: forward one stereo sample to the hosted plugin slot
  * published for this chain entry (NULL / not-ready => dry passthrough; the slot
@@ -7605,6 +7508,11 @@ typedef struct le_fx_vtable {
    * slot's clock LFO (le_clock_lfo) and hands the kernel in its block
    * (le_fx_kind_lfo). 0 for the rest. */
   double lfo_hz;
+  /* A heap-state kind that keeps part of its state through a switch off and
+   * on (Smart Tune): run on its block at the re-enable edge instead of the
+   * clear. A retype or a renewed entry still clears the block. NULL for
+   * the rest. */
+  void (*rearm)(void* ks);
 } le_fx_vtable;
 
 /* Bypass drains the tail instead of crossfading out: a linear kind that
@@ -7617,6 +7525,11 @@ typedef struct le_fx_vtable {
  * (#1624): the kind sounds different each lap, so a chain holding it is
  * never printed (le_fx_type_free_running). */
 #define LE_FX_F_FREE_RUNNING 2u
+/* A kind whose state goes on moving on silence, as the Looper X's does
+ * between passes (the Whammy's voice, Smart Tune's history and detector):
+ * a chain holding it never sleeps (le_fx_chain_quiet_frames), so what it
+ * plays after a gap is what the pedal plays after the same gap. */
+#define LE_FX_F_RUNS_ON_SILENCE 4u
 
 /* Indexed by le_fx_type — one row per effect. Adding an effect is adding its
  * kernels above + one row here. LE_FX_NONE is the all-NULL no-op (the empty-chain
@@ -7695,10 +7608,13 @@ static const le_fx_vtable LE_FX[] = {
                         LE_FX_AMB_VERB_PARAMS, LE_FX_F_DRAINS,
                         sizeof(le_fx_rverb), fx_amb_verb_update, NULL,
                         fx_rverb_rkprocess},
-    /* The octaver's kernel and state, its settings mapped (fx_whammy_process). */
-    [LE_FX_WHAMMY] = {fx_whammy_process, fx_octaver_latency_vt,
-                      fx_octaver_prepare, LE_FX_WHAMMY_PARAMS,
-                      LE_FX_F_FREE_RUNNING},
+    /* Its lines in the block; its splices drift lap to lap. */
+    [LE_FX_WHAMMY] = {.latency = fx_whammy_latency,
+                      .params = LE_FX_WHAMMY_PARAMS,
+                      .flags = LE_FX_F_FREE_RUNNING | LE_FX_F_RUNS_ON_SILENCE,
+                      .state_size = sizeof(le_fx_whammy),
+                      .update = fx_whammy_update,
+                      .kprocess = fx_whammy_kprocess},
     /* The octaver's kernel and state, its settings mapped (le_doct_settings). */
     [LE_FX_DUAL_OCTAVER] = {fx_dual_octaver_process, fx_octaver_latency_vt,
                             fx_dual_octaver_prepare, LE_FX_DUAL_OCTAVER_PARAMS,
@@ -7723,11 +7639,14 @@ static const le_fx_vtable LE_FX[] = {
                          LE_FX_ROOM_VERB_PARAMS, LE_FX_F_DRAINS,
                          sizeof(le_fx_rverb), fx_room_verb_update, NULL,
                          fx_rverb_rkprocess},
-    /* The octaver's kernel and state, its shift following the detected
-     * pitch (fx_smart_tune_process). */
-    [LE_FX_SMART_TUNE] = {fx_smart_tune_process, fx_octaver_latency_vt,
-                          fx_octaver_prepare, LE_FX_SMART_TUNE_PARAMS,
-                          LE_FX_F_FREE_RUNNING},
+    /* Its lines in the block; its grains drift lap to lap. */
+    [LE_FX_SMART_TUNE] = {.latency = fx_tune_latency,
+                          .params = LE_FX_SMART_TUNE_PARAMS,
+                          .flags = LE_FX_F_FREE_RUNNING | LE_FX_F_RUNS_ON_SILENCE,
+                          .state_size = sizeof(le_fx_tune),
+                          .update = fx_tune_update,
+                          .kprocess = fx_tune_kprocess,
+                          .rearm = fx_tune_rearm},
 };
 #define LE_FX_TYPE_COUNT ((int32_t)(sizeof(LE_FX) / sizeof(LE_FX[0])))
 
@@ -7809,6 +7728,11 @@ static size_t le_fx_kind_block_bytes(int32_t type) {
   const size_t n = LE_FX[type].state_size;
   return LE_FX_KIND_HEAD +
          ((n + LE_FX_KIND_ALIGN - 1) & ~(size_t)(LE_FX_KIND_ALIGN - 1));
+}
+
+size_t le_fx_kind_bytes(int32_t type) {
+  if (type <= LE_FX_NONE || type >= LE_FX_TYPE_COUNT) return 0;
+  return LE_FX[type].state_size ? le_fx_kind_block_bytes(type) : 0;
 }
 
 /* Control thread: makes sure slot [slot] has a block for [type]. */
@@ -7997,6 +7921,23 @@ static int le_fx_ring_count(int32_t type) {
              : 0;
 }
 
+/* The re-enable edge's reset of slot [s] as [type]: le_fx_entry_reset, but
+ * a kind with a `rearm` keeps its block and runs that on it instead of
+ * having it cleared. */
+static void le_fx_entry_rearm(le_fx_state* fx, int s, int32_t type) {
+  le_fx_kinds* kinds = atomic_load_explicit(&fx->kinds, memory_order_acquire);
+  le_fx_kind_block* kept = NULL;
+  if (LE_FX[type].rearm != NULL && kinds != NULL) {
+    kept = kinds->slot[s].cur;
+    if (kept != NULL && kept->type != type) kept = NULL;
+  }
+  le_fx_entry_reset(fx, s, type);
+  if (kept != NULL) {
+    kinds->slot[s].cur = kept;
+    LE_FX[type].rearm(le_fx_kind_payload(kept));
+  }
+}
+
 void le_fx_entry_renew(le_fx_state* fx, int slot, int32_t type, int sounding) {
   le_fx_entry_reset(fx, slot, type);
   /* An entry replacing one the chain was running enters through the enable
@@ -8044,9 +7985,11 @@ int le_fx_entry_free_running(int32_t type, const float* p, int sr) {
       return p[2] > 0.0f;
     case LE_FX_DUAL_OCTAVER: /* in the mix, an octave up */
       return p[2] > 0.0f && (p[1] > 0.0f || p[3] > 0.0f);
-    case LE_FX_WHAMMY: /* off unison (the pedal at 0 shifts nothing) */
-      return p[0] > 0.0f;
-    case LE_FX_SMART_TUNE: /* always correcting */
+    /* Each keeps running from lap to lap as on the Looper X, even where it
+     * shifts nothing (the Whammy up to 20 %): a print would replay one lap
+     * and leave the live voice behind. */
+    case LE_FX_WHAMMY:
+    case LE_FX_SMART_TUNE:
       return 1;
     default:
       return p[2] > 0.0f; /* the chorus's mix */
@@ -8339,11 +8282,17 @@ static int32_t le_fx_slot_quiet_frames(int sr, int cap) {
 }
 
 int32_t le_fx_chain_quiet_frames(const le_fx_state* fx, int count,
-                                 const int32_t* types, int sr, int cap) {
+                                 const int32_t* types, const int32_t* enabled,
+                                 int sr, int cap) {
   if (count > LE_FX_MAX) count = LE_FX_MAX;
   int64_t n = sr > 0 ? ((int64_t)sr * LE_FX_DRAIN_QUIET_MS) / 1000 : 1;
   for (int s = 0; s < count; ++s) {
     if (types[s] == LE_FX_PLUGIN) return -1;
+    if (types[s] > LE_FX_NONE && types[s] < LE_FX_TYPE_COUNT &&
+        (LE_FX[types[s]].flags & LE_FX_F_RUNS_ON_SILENCE) != 0 &&
+        (enabled == NULL || enabled[s] != 0)) {
+      return -1;
+    }
     if (le_fx_holds_tail(fx, s, types[s])) {
       n += le_fx_slot_quiet_frames(sr, cap);
     }
@@ -8421,7 +8370,7 @@ LE_AUDIO_HOT_AT(4) void fx_apply_chain_with_gain(le_fx_state* fx, int sr, int ca
           const int needs_clear =
               ty != LE_FX_MODE_DELAY && le_fx_holds_tail(fx, s, ty);
           if (needs_clear && fx->enable_clear_cooldown > 0) goto slot_done;
-          le_fx_entry_reset(fx, s, ty);
+          le_fx_entry_rearm(fx, s, ty);
           if (needs_clear) {
             if (LE_FX[ty].prepare != NULL && LE_FX[ty].rkprocess == NULL)
               le_fx_entry_clear_rings(fx, s, cap, ty);
