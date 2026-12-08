@@ -3064,7 +3064,9 @@ static float soft_clip(float x) {
 static void block(le_tension* d) {
   const int32_t n = d->block;
   const float sr = (float)d->sample_rate;
-  /* the transport's 240-a-beat clock */
+  /* the transport's 240-a-beat clock: it counts samples from the
+   * engine's build at the host's tempo, and the transport's position does
+   * not move it */
   float clock[LE_TENSION_BLOCK_MAX];
   {
     const float H = (sr * 30.0f) / (d->bpm * 240.0f);
