@@ -61,7 +61,7 @@ engine_objects() {
     obj="$dir/$(engine_object_name "$src")"
     objs="$objs $obj"
     case "$src" in
-      src/core/operator_voice.c|src/core/meld_*.c|src/core/analog_voice.c|src/core/electric_voice.c|src/core/tension_voice.c|src/core/collision_voice.c) queue_compile "$obj" "$@" -ffp-contract=off "$src" ;;
+      src/core/drift_voice.c|src/core/operator_voice.c|src/core/meld_*.c|src/core/analog_voice.c|src/core/electric_voice.c|src/core/tension_voice.c|src/core/collision_voice.c) queue_compile "$obj" "$@" -ffp-contract=off "$src" ;;
       *) queue_compile "$obj" "$@" "$src" ;;
     esac
   done
