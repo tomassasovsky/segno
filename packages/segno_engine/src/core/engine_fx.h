@@ -304,7 +304,9 @@ static inline le_oct_aux* le_oa(le_octaver_state* o) {
  * LE_FX_DRAIN_QUIET_MS, plus the memory of every entry that holds a tail
  * (the horizon its own drain waits), summed because in series one entry's
  * tail feeds the next's. -1 for a chain with a hosted plugin, which owns a
- * tail the engine cannot see. */
+ * tail the engine cannot see, or with a kind that runs on silence (the
+ * Whammy, Smart Tune), whose state moves on through a gap as the Looper
+ * X's does. */
 int32_t le_fx_chain_quiet_frames(const le_fx_state* fx, int count,
                                  const int32_t* types, int sr, int cap);
 

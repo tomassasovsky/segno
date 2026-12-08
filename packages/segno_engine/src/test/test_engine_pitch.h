@@ -285,21 +285,25 @@ static void test_whammy_starts_afresh_after_off_and_on(void) {
   free(w);
 }
 
-/* ---- Prints ---- */
+/* ---- Prints and sleep ---- */
 
-/* Smart Tune always moves lap to lap; the Whammy does once the pedal is
- * past 20 %, where the pitch starts to move. */
-static void test_pitch_free_running_rule(void) {
-  printf("test_pitch_free_running_rule\n");
-  float p[LE_FX_PARAMS];
-  le_fx_defaults(LE_FX_SMART_TUNE, p);
-  CHECK(le_fx_entry_free_running(LE_FX_SMART_TUNE, p, PITCH_SR));
-  le_fx_defaults(LE_FX_WHAMMY, p);
-  CHECK(!le_fx_entry_free_running(LE_FX_WHAMMY, p, PITCH_SR));
-  p[0] = 0.2f;
-  CHECK(!le_fx_entry_free_running(LE_FX_WHAMMY, p, PITCH_SR));
-  p[0] = 0.21f;
-  CHECK(le_fx_entry_free_running(LE_FX_WHAMMY, p, PITCH_SR));
+/* Both keep running from lap to lap and through silence, as the Looper X's
+ * voices do between passes: a lane holding either is never printed (even
+ * the Whammy at unison) and its chain never sleeps. */
+static void test_pitch_kinds_keep_running(void) {
+  printf("test_pitch_kinds_keep_running\n");
+  const int32_t kinds[2] = {LE_FX_SMART_TUNE, LE_FX_WHAMMY};
+  for (int k = 0; k < 2; ++k) {
+    float p[LE_FX_PARAMS];
+    le_fx_defaults(kinds[k], p);
+    CHECK(le_fx_entry_free_running(kinds[k], p, PITCH_SR));
+    p[0] = 0.0f; /* the Whammy's pedal down, Smart Tune's fastest Speed */
+    CHECK(le_fx_entry_free_running(kinds[k], p, PITCH_SR));
+    le_fx_state* fx = dyn_state(kinds[k], PITCH_SR);
+    const int32_t chain[2] = {LE_FX_DRIVE, kinds[k]};
+    CHECK(le_fx_chain_quiet_frames(fx, 2, chain, PITCH_SR, PITCH_SR) == -1);
+    dyn_free(fx);
+  }
 }
 
 static void run_pitch_tests(void) {
@@ -308,5 +312,5 @@ static void run_pitch_tests(void) {
   test_pitch_kinds_run_at_every_rate();
   test_smart_tune_keeps_its_state_through_off_and_on();
   test_whammy_starts_afresh_after_off_and_on();
-  test_pitch_free_running_rule();
+  test_pitch_kinds_keep_running();
 }

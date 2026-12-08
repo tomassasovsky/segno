@@ -8603,6 +8603,11 @@ typedef struct le_fx_vtable {
  * (#1624): the kind sounds different each lap, so a chain holding it is
  * never printed (le_fx_type_free_running). */
 #define LE_FX_F_FREE_RUNNING 2u
+/* A kind whose state goes on moving on silence, as the Looper X's does
+ * between passes (the Whammy's voice, Smart Tune's history and detector):
+ * a chain holding it never sleeps (le_fx_chain_quiet_frames), so what it
+ * plays after a gap is what the pedal plays after the same gap. */
+#define LE_FX_F_RUNS_ON_SILENCE 4u
 
 /* Indexed by le_fx_type — one row per effect. Adding an effect is adding its
  * kernels above + one row here. LE_FX_NONE is the all-NULL no-op (the empty-chain
@@ -8683,7 +8688,7 @@ static const le_fx_vtable LE_FX[] = {
                         fx_verb_rkprocess},
     /* Its lines in the block; its splices drift lap to lap. */
     [LE_FX_WHAMMY] = {.params = LE_FX_WHAMMY_PARAMS,
-                      .flags = LE_FX_F_FREE_RUNNING,
+                      .flags = LE_FX_F_FREE_RUNNING | LE_FX_F_RUNS_ON_SILENCE,
                       .state_size = sizeof(le_fx_whammy),
                       .update = fx_whammy_update,
                       .kprocess = fx_whammy_kprocess},
@@ -8713,7 +8718,7 @@ static const le_fx_vtable LE_FX[] = {
                          fx_room_verb_rkprocess},
     /* Its lines in the block; its grains drift lap to lap. */
     [LE_FX_SMART_TUNE] = {.params = LE_FX_SMART_TUNE_PARAMS,
-                          .flags = LE_FX_F_FREE_RUNNING,
+                          .flags = LE_FX_F_FREE_RUNNING | LE_FX_F_RUNS_ON_SILENCE,
                           .state_size = sizeof(le_fx_tune),
                           .update = fx_tune_update,
                           .kprocess = fx_tune_kprocess,
@@ -9056,9 +9061,11 @@ int le_fx_entry_free_running(int32_t type, const float* p, int sr) {
       return p[2] > 0.0f;
     case LE_FX_DUAL_OCTAVER: /* in the mix, an octave up */
       return p[2] > 0.0f && (p[1] > 0.0f || p[3] > 0.0f);
-    case LE_FX_WHAMMY: /* off unison (up to 20 % the pedal shifts nothing) */
-      return le_lx_whammy_ratio(12.0f, le_fx_clamp01(p[0])) != 1.0f;
-    case LE_FX_SMART_TUNE: /* always correcting */
+    /* Each keeps running from lap to lap as on the Looper X, even where it
+     * shifts nothing (the Whammy up to 20 %): a print would replay one lap
+     * and leave the live voice behind. */
+    case LE_FX_WHAMMY:
+    case LE_FX_SMART_TUNE:
       return 1;
     default:
       return p[2] > 0.0f; /* the chorus's mix */
@@ -9356,6 +9363,10 @@ int32_t le_fx_chain_quiet_frames(const le_fx_state* fx, int count,
   int64_t n = sr > 0 ? ((int64_t)sr * LE_FX_DRAIN_QUIET_MS) / 1000 : 1;
   for (int s = 0; s < count; ++s) {
     if (types[s] == LE_FX_PLUGIN) return -1;
+    if (types[s] > LE_FX_NONE && types[s] < LE_FX_TYPE_COUNT &&
+        (LE_FX[types[s]].flags & LE_FX_F_RUNS_ON_SILENCE) != 0) {
+      return -1;
+    }
     if (le_fx_holds_tail(fx, s, types[s])) {
       n += le_fx_slot_quiet_frames(sr, cap);
     }

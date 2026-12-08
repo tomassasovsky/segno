@@ -37407,10 +37407,12 @@ static void test_cache_pitch_kinds_play_live(void) {
   cache_pitch_stays_live(LE_FX_DUAL_OCTAVER, -1, 0.0f, 1);
   cache_pitch_stays_live(LE_FX_WHAMMY, 0, 1.0f, 1); /* the pedal at full */
   cache_pitch_stays_live(LE_FX_SMART_TUNE, -1, 0.0f, 1);
+  /* The Whammy plays live at unison too (its pedal at 0): its voice runs on
+   * from lap to lap, as the Looper X's does between passes. */
+  cache_pitch_stays_live(LE_FX_WHAMMY, 0, 0.0f, 1);
   /* A voice not heard repeats every lap and prints: the octaver at 0 % mix
-   * (its dry, delay-matched), the Whammy with its pedal at 0 (unison). */
+   * (its dry, delay-matched). */
   cache_pitch_stays_live(LE_FX_OCTAVER, 2, 0.0f, 0);
-  cache_pitch_stays_live(LE_FX_WHAMMY, 0, 0.0f, 0);
   /* Why: on a 220 Hz loop of 55 whole hops, the live octaver's second lap
    * is not its first. */
   le_engine* e = cache_engine(0);
