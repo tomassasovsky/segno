@@ -1848,9 +1848,17 @@ both devices (see "Analog: behavior"). Tags: **[Segno]** Segno's own choice.
   whatever its inputs hold, then its string's and amp's outputs are cleared.
   This settles a never-played voice's amp gain before its first note.
 - The engine never reports that it can stop: an output-tail record that no
-  follower ever feeds keeps it busy, so Live calls it every buffer and the
-  body runs from load on. Segno reports its voices and a follower on its
-  output instead, so its host may stop calling it. **[Segno]**
+  follower ever feeds keeps it busy, so it runs every buffer and the body
+  runs from load on. Segno reports its voices, any event waiting for the
+  next block and a follower on its output instead, so an idle device is
+  not rendered until an event or a note wakes it. **[Segno]**
+- Segno tracks keys by origin, 128 at most, and refuses a new one past
+  that, whose release could not be matched. Events wait for the next block
+  in a queue of 256 that keeps room for a release of every key tracked and
+  of a held sustain; a note-on or sustain that does not fit is refused.
+  Within a block only the last value of an expression kind reaches the
+  voices, so past 32 waiting expression moves the earliest one that a later
+  move of its kind replaces makes way. **[Segno]**
 
 ### Parameters and load
 
@@ -1916,6 +1924,11 @@ both devices (see "Analog: behavior"). Tags: **[Segno]** Segno's own choice.
   Otherwise the string keeps vibrating and the new strike adds to it.
 - Output: the pickup (both rails at its tap) or the bridge's wave, a
   first-order high-pass at 62.8/rate (10 Hz), times 2.
+- A string longer than the rails (a note below about 11.8 Hz at 48 kHz, an
+  octave higher at 96 kHz), or a bend down that reads rail B past them,
+  wraps around: MIDI 0 sounds at 27 Hz and MIDI 5 not at all. Segno holds
+  the string's length and rail B's read together to 2040 samples, so such
+  a note sounds at the longest string the rails hold. **[Segno]**
 - Every key and velocity scaling is the engine's cubic 2^x of a float
   exponent; the rails, contacts, damper, finger and filters run in double.
 
@@ -1948,6 +1961,11 @@ both devices (see "Analog: behavior"). Tags: **[Segno]** Segno's own choice.
   weights at 64 phases (a rule, `x = 0.5 + j/64`), crossfaded by their
   position. Each side goes through a gain `fma(w, x, 1e-22)`, then their sum
   `(a + 1e-22) + b`.
+- The delay wraps once a sample. A rise of more than the held pitch's
+  period a sample (the top keys at Octave +3 bent far up) leaves it below
+  zero, and it falls until the output sits at the soft clip. Segno wraps it
+  into the period, and holds the period to 4092 samples so the second tap
+  stays inside the 8192-sample history. **[Segno]**
 
 ### Filter, envelope, LFO, amp
 
@@ -1983,8 +2001,10 @@ both devices (see "Analog: behavior"). Tags: **[Segno]** Segno's own choice.
 - The C library's `rand()`, seeded from the clock at every build of the
   engine (then 128 draws for a table nothing reads), shared with all of
   Live: one draw a trigger for Keyboard Error, one a note for Vibrato Error,
-  in voice order. Segno keeps one such stream per device, seeded and run the
-  same way. **[Segno]**
+  in voice order. Segno keeps one such stream per device, run the same way
+  but seeded with 1 when the device is set up, so every instance draws the
+  same values. A seed that is a multiple of 2^31 - 1 draws 0 once and then
+  starts over from a zero seed's state, as `rand()` does. **[Segno]**
 
 ### Checked against Live
 
