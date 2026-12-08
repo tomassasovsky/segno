@@ -124,12 +124,13 @@ static float round6(float x) {
  * the one rand() is on this platform): one per device ---- */
 
 static int32_t tv_rand(uint32_t* s) {
-  const int32_t x = (int32_t)*s;
-  const int32_t hi = x / 127773, lo = x % 127773;
-  int32_t y = 16807 * lo - 2836 * hi;
+  if (*s == 0) *s = 123459876u; /* a zero state starts over from here */
+  const int64_t x = *s;
+  const int64_t hi = x / 127773, lo = x % 127773;
+  int64_t y = 16807 * lo - 2836 * hi;
   if (y < 0) y += 0x7fffffff;
   *s = (uint32_t)y;
-  return y;
+  return (int32_t)y;
 }
 
 /* ---- ramps ---- */
@@ -3760,10 +3761,11 @@ int32_t le_tension_init(le_tension* d, int32_t sample_rate) {
 }
 
 /* The engine seeds the stream as it builds itself and draws 128 values
- * at once (for a table nothing reads). */
+ * at once (for a table nothing reads). A seed that is a multiple of
+ * 2^31 - 1 draws 0 once, then starts over as a zero seed does. */
 void le_tension_seed(le_tension* d, uint32_t seed) {
   if (d == NULL) return;
-  d->rng = seed == 0 ? 123459876u : seed % 0x7fffffffu;
+  d->rng = seed;
   for (int32_t k = 0; k < 128; ++k) (void)tv_rand(&d->rng);
 }
 

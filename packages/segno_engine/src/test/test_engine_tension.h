@@ -404,6 +404,19 @@ static void test_tension_keys_full(void) {
   CHECK(k < 400 && g_tension.count == 0);
 }
 
+/* The random stream seeded as srand() seeds rand(): a seed that is a
+ * multiple of 2^31 - 1 draws 0 once and then starts over, rather than
+ * drawing 0 for ever. */
+static void test_tension_seed(void) {
+  printf("test_tension_seed\n");
+  static const uint32_t seeds[2] = {0x7fffffffu, 0xfffffffeu};
+  for (int32_t k = 0; k < 2; ++k) {
+    tension_reference(&g_tension);
+    le_tension_seed(&g_tension, seeds[k]);
+    CHECK(g_tension.rng != 0u);
+  }
+}
+
 static void* tension_init_on_thread(void* arg) {
   CHECK(le_tension_init((le_tension*)arg, OPR_SR) == 0);
   return NULL;
@@ -530,6 +543,7 @@ static void run_tension_tests(void) {
   test_tension_body_tail();
   test_tension_idle_expression();
   test_tension_keys_full();
+  test_tension_seed();
   test_tension_tables_built_once();
   test_engine_tension_slot_matches_offline();
   test_engine_tension_params_and_switching();
