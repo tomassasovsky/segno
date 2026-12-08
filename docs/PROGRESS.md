@@ -141,11 +141,17 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
   model fitted from renders; the generic modules are Analog's, the same
   code in both devices.
   `aas_parts.h` goes.
-- Against Live's renders: 369 of 436 fit renders and 96 of 201 held out
-  below -90 dB (366 of 377 and 92 of 100 with no random source); the fitted
+- Against Live's renders: 376 of 436 fit renders and 100 of 201 held out
+  below -90 dB (373 of 377 and 96 of 100 with no random source); the fitted
   model nulled 61 and none. What stays
   apart is Live's own random draws (Keyboard and Vibrato Error, the LFO's
-  random waves) and the history its instance carries into a render.
+  random waves) and eight renders: one mono chord whose simultaneous
+  releases reach the device in another order, and two gliding presets
+  whose notes above C4 differ slightly (open).
+- 2026-12-08: the check now runs ten 512-sample calls between the
+  engine's build and the render, as Live's renders show: the transport's
+  clock and the idle voices' round robin count from the build, so the
+  synced LFOs and the idle voices' vibrato now null (11 more renders).
 - Details the fit had missed: the engine rebuilds itself at load
   for any rate but 44.1 kHz and keeps a value on a whole step as its own
   six-figure text; the filter's adapter keeps its own knobs; a voice ends
