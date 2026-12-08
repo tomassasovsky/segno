@@ -2274,7 +2274,16 @@ static void on_remove(le_meld* d, int32_t i) {
 int32_t le_meld_note_on(le_meld* d, uint32_t origin, int32_t note, int32_t velocity, int chord) {
   if (d == NULL || note < 0 || note > 127 || velocity < 1 || velocity > 127) return -1;
   if (!chord) le_meld_note_off(d, origin);
-  if (d->on_n == LE_MELD_HELD_MAX) on_remove(d, 0);
+  if (d->on_n == LE_MELD_HELD_MAX) {
+    /* Segno: a 17th key held: the oldest leaves the table, and it ends as
+     * its note-off would, since the note-off that comes later finds
+     * nothing. Left in Mono's held keys and the glide tracker, it would
+     * hold the voice for good. */
+    const int32_t key = d->on[0].key;
+    on_remove(d, 0);
+    glide_note_off(d, key);
+    live_note_off(d, key);
+  }
   /* Velocity / 127 */
   const le_meld_key k = {note, (float)velocity / 127.0f, origin};
   d->on[d->on_n++] = k;

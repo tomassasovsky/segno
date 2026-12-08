@@ -284,6 +284,28 @@ static void test_meld_voices(void) {
   CHECK(le_meld_active(&g_meld) == 0 && le_meld_fading(&g_meld) == 0);
 }
 
+/* A 17th key held from its own origin: the oldest ends as its note-off
+ * would, so once every key is released nothing is left held, in Mono and
+ * Poly, and the glide tracker is empty again. */
+static void test_meld_seventeen_keys(void) {
+  printf("test_meld_seventeen_keys\n");
+  enum { N = 4800 };
+  static float l[N], r[N];
+  for (int mono = 1; mono >= 0; --mono) {
+    meld_reference(&g_meld);
+    meld_set(&g_meld, LE_MELD_MONO_POLY, mono ? 0.0f : 1.0f);
+    for (int32_t e = 0; e < 2; ++e) meld_eng(&g_meld, e, LE_MELD_E_AMP_RELEASE, 0.01f);
+    for (uint32_t o = 1; o <= LE_MELD_HELD_MAX + 1; ++o) {
+      CHECK(le_meld_note_on(&g_meld, o, 40 + (int32_t)o, 100, 0) == 0);
+      le_meld_render(&g_meld, l, r, 64);
+    }
+    for (uint32_t o = 1; o <= LE_MELD_HELD_MAX + 1; ++o) le_meld_note_off(&g_meld, o);
+    for (int k = 0; k < 4; ++k) le_meld_render(&g_meld, l, r, N);
+    CHECK(le_meld_active(&g_meld) == 0 && le_meld_fading(&g_meld) == 0);
+    CHECK(g_meld.glide_n == 0 && g_meld.stack_n == 0 && g_meld.on_n == 0);
+  }
+}
+
 /* Rendering in any block size gives the same samples; Engine B waits out
  * its delay. */
 static void test_meld_block_size_and_delay(void) {
@@ -768,6 +790,7 @@ static void run_meld_tests(void) {
   test_meld_envelopes();
   test_meld_unison();
   test_meld_voices();
+  test_meld_seventeen_keys();
   test_meld_block_size_and_delay();
   test_engine_meld_slot_matches_offline();
   test_engine_meld_params_and_switching();
