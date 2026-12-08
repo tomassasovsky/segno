@@ -138,10 +138,6 @@ static const eqv_kind k_kinds[] = {
  * round differently from the reference (within LE_EQV_LIMIT_DB). Every
  * other kind must be bit-identical. */
 static const char* const k_reordered[] = {
-    /* SEG-122: the Room reverb no longer runs the Dub-Verb's network
-     * (le_vb_network), and GCC on arm64 fuses that code's multiply-adds
-     * differently with one caller left (-138.5 dBFS, Big Clouds 1) */
-    "dubverb",
     NULL,
 };
 
@@ -169,6 +165,9 @@ static const char* const k_moved[] = {
      * captures. */
     "roomverb",
     "spring",
+    /* SEG-131: the Dub Rack's reverbs are the Room reverb's kernel. */
+    "dubverb",
+    "ambverb",
     NULL,
 };
 

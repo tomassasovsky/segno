@@ -302,6 +302,17 @@ static const mx_known k_known[] = {
     {"whammy", MX_RESPONSE, 96000, 8.7},
     {"smarttune", MX_RESPONSE, 44100, 2.9},
     {"smarttune", MX_RESPONSE, 96000, 3.5},
+    /* The Dub-Verb and the Amb-Verb (SEG-131) are the Room reverb's kernel,
+     * so their lines round the same way. Long Roller's Dub reverb reads
+     * 5.5 dB at 44.1 kHz and 6.1 at 96 kHz; Big Clouds 3's Ambience 5.2 and
+     * 9.9, at 3.5 s, where the phrase's last notes decay. The early
+     * reflections are taps a whole number of samples apart at each rate.
+     * Response within 0.04 dB; decay, level and first arrival as at 48 kHz
+     * (test_dub_verbs_at_44k_and_96k). */
+    {"dubverb", MX_ENVELOPE, 44100, 7.0},
+    {"dubverb", MX_ENVELOPE, 96000, 7.6},
+    {"ambverb", MX_ENVELOPE, 44100, 6.7},
+    {"ambverb", MX_ENVELOPE, 96000, 11.4},
     {NULL, 0, 0, 0.0},
 };
 
