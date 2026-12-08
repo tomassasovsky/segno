@@ -987,9 +987,13 @@ void le_instruments_render(le_engine* e, uint32_t frames) {
   e->inst_bus_live = s != NULL && frames <= LE_INST_BUS_FRAMES;
   if (s == NULL) return;
   if (frames == 0) return;
+  /* A slot with a device loaded renders every block, silent or not, so the
+   * device's own time (its free-running LFOs, its parameter grid) runs on
+   * between notes. */
   int any = le_synth_fading(s) > 0;
   for (int k = 0; k < LE_MAX_INSTRUMENTS && !any; ++k) {
     any = (s->inst[k].patch >= 0 && le_synth_active(s, k) > 0) ||
+          e->inst_device[k] != LE_INST_DEVICE_NONE ||
           le_drift_active(&e->drift[k]) > 0 || le_drift_fading(&e->drift[k]) > 0;
   }
   if (!any) {
@@ -1035,9 +1039,10 @@ void le_instruments_render(le_engine* e, uint32_t frames) {
     memcpy(right, bus[k], sizeof(float) * (size_t)frames);
     /* A device renders in stereo on top of whatever patch voices of the
      * slot are still fading out; a device that was ended fades out the
-     * same way. */
+     * same way. The slot's own device renders every block. */
     le_drift* d = &e->drift[k];
-    if (le_drift_active(d) > 0 || le_drift_fading(d) > 0) {
+    if (e->inst_device[k] == LE_INST_DEVICE_DRIFT || le_drift_active(d) > 0 ||
+        le_drift_fading(d) > 0) {
       if (bpm > 0.0f) le_drift_set_tempo(d, bpm);
       float dl[256], dr[256];
       for (uint32_t f0 = 0; f0 < frames; f0 += 256) {

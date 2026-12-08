@@ -620,6 +620,79 @@ static void test_engine_drift_midi(void) {
   le_engine_destroy(e);
 }
 
+/* ---- an idle slot keeps the device's time running ---- */
+
+/* A device driven directly, as the gap tests compare a slot with it. */
+typedef struct gap_device {
+  void* d;
+  int32_t (*note_on)(void* d, uint32_t origin, int32_t note, int32_t velocity, int chord);
+  void (*note_off)(void* d, uint32_t origin);
+  void (*render)(void* d, float* left, float* right, int32_t frames);
+} gap_device;
+
+enum { GAP_N = 48000, GAP_OFF = 4800, GAP_AGAIN = 33600 };
+
+/* A note at frame 0, released at GAP_OFF, a second note at GAP_AGAIN after
+ * the device has fallen silent, GAP_N frames in all in 64-frame blocks: slot
+ * 1 playing device `id` with `values` against `ref`, a fresh instance of the
+ * device rendered every block through the same notes. `inst` gives the
+ * slot's instance; it must have gone silent (no voice active or fading)
+ * before the second note. */
+static void gap_check(int32_t id, const float* values, gap_device ref,
+                      void* (*inst)(le_engine* e), int32_t (*silent)(const void* d)) {
+  static float ref_l[GAP_N], ref_r[GAP_N], l[GAP_N], r[GAP_N];
+  le_engine* e = ins_engine(INS_SR);
+  drift_run(e, 640, 64, 1, NULL, NULL);
+  CHECK(le_engine_set_instrument_device(e, 1, id, values) == LE_OK);
+  int went_silent = 0;
+  for (int32_t at = 0; at < GAP_N; at += 64) {
+    if (at == 0 || at == GAP_AGAIN) {
+      CHECK(ref.note_on(ref.d, ins_origin(1), 57, 100, 0) == 0);
+      CHECK(le_engine_instrument_note_on(e, 1, 1, 57, 100) == LE_OK);
+    } else if (at == GAP_OFF) {
+      ref.note_off(ref.d, ins_origin(1));
+      CHECK(le_engine_instrument_note_off(e, 1) == LE_OK);
+    }
+    ref.render(ref.d, ref_l + at, ref_r + at, 64);
+    drift_run(e, 64, 64, 1, l + at, r + at);
+    if (at > GAP_OFF && at < GAP_AGAIN && silent(inst(e))) went_silent = 1;
+  }
+  CHECK(went_silent);
+  CHECK(memcmp(ref_l, l, sizeof(l)) == 0);
+  CHECK(memcmp(ref_r, r, sizeof(r)) == 0);
+  le_engine_destroy(e);
+}
+
+static int32_t gap_drift_on(void* d, uint32_t o, int32_t n, int32_t v, int c) {
+  return le_drift_note_on(d, o, n, v, c);
+}
+static void gap_drift_off(void* d, uint32_t o) { le_drift_note_off(d, o); }
+static void gap_drift_render(void* d, float* l, float* r, int32_t n) {
+  le_drift_render(d, l, r, n);
+}
+static void* gap_drift_inst(le_engine* e) { return &e->drift[1]; }
+static int32_t gap_drift_silent(const void* d) {
+  return le_drift_active(d) == 0 && le_drift_fading(d) == 0;
+}
+
+/* Drift with a slow LFO on pitch that the notes do not restart. */
+static void test_engine_drift_idle_slot_keeps_time(void) {
+  printf("test_engine_drift_idle_slot_keeps_time\n");
+  float values[LE_DRIFT_PARAMS];
+  for (int p = 0; p < LE_DRIFT_PARAMS; ++p) values[p] = le_drift_default(p);
+  values[LE_DRIFT_LFO_RETRIGGER] = 0.0f;
+  values[LE_DRIFT_LFO_RATE] = 0.7f;
+  values[LE_DRIFT_LFO_AMOUNT] = 1.0f;
+  values[LE_DRIFT_PITCH_MOD_SOURCE1] = (float)LE_DRIFT_SRC_LFO;
+  values[LE_DRIFT_PITCH_MOD_AMOUNT1] = 0.5f;
+  values[LE_DRIFT_ENV1_RELEASE] = 0.05f;
+  drift_init(&g_drift, INS_SR);
+  le_drift_set_values(&g_drift, values);
+  le_drift_set_voice_limit(&g_drift, 32);
+  const gap_device ref = {&g_drift, gap_drift_on, gap_drift_off, gap_drift_render};
+  gap_check(LE_INST_DEVICE_DRIFT, values, ref, gap_drift_inst, gap_drift_silent);
+}
+
 static void run_drift_tests(void) {
   test_drift_every_type_renders();
   test_drift_filter_self_oscillates();
@@ -633,6 +706,7 @@ static void run_drift_tests(void) {
   test_drift_retriggered_attack_keeps_its_time();
   test_drift_group_needs_every_lane_free();
   test_engine_drift_slot_matches_offline();
+  test_engine_drift_idle_slot_keeps_time();
   test_engine_drift_voice_budget();
   test_engine_drift_budget_fades_oldest_patch_voice();
   test_engine_drift_budget_fades_oldest_device_voice();
