@@ -267,6 +267,10 @@ typedef struct le_meld {
   int32_t sample_rate;
   uint64_t now; /* samples rendered since the device was built */
   float bpm;
+  /* the beat clock (meld_voice.c lfo_beats): its position, in beats, at
+   * the last tempo change and `now` then */
+  double beat_at;
+  uint64_t beat_from;
   float values[LE_MELD_PARAMS];
   /* the Volume's last knob position and the gain it made (meld_voice.c
    * device_volume) */

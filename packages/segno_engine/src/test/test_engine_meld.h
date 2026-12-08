@@ -284,6 +284,34 @@ static void test_meld_voices(void) {
   CHECK(le_meld_active(&g_meld) == 0 && le_meld_fading(&g_meld) == 0);
 }
 
+/* A tempo change reaches a held note's Tempo LFOs at once: 1/8 at 120 BPM
+ * is 4 Hz, at 90 BPM 3 Hz. LFO 1 does not retrigger, so its phase locks
+ * to the beat clock, which keeps its position across the change. */
+static void test_meld_tempo_change(void) {
+  printf("test_meld_tempo_change\n");
+  enum { N = 4800 };
+  static float l[N], r[N];
+  meld_reference(&g_meld);
+  le_meld_set_tempo(&g_meld, 120.0f);
+  meld_eng(&g_meld, 0, LE_MELD_E_LFO1_SYNC, 1.0f);
+  meld_eng(&g_meld, 0, LE_MELD_E_LFO1_RETRIGGER, 0.0f);
+  meld_eng(&g_meld, 0, LE_MELD_E_LFO1_SYNCED_RATE, 15.0f); /* 1/8 */
+  meld_eng(&g_meld, 0, LE_MELD_E_LFO2_SYNC, 1.0f);
+  meld_eng(&g_meld, 0, LE_MELD_E_LFO2_SYNCED_RATE, 15.0f);
+  CHECK(le_meld_note_on(&g_meld, 1, 60, 127, 0) == 0);
+  le_meld_render(&g_meld, l, r, N); /* 0.1 s: 0.2 beats */
+  const le_meld_engine* en = &g_meld.voices[0].c[0].e[0];
+  CHECK(en->lfo1.hz == 4.0f && en->lfo2.hz == 4.0f);
+  le_meld_set_tempo(&g_meld, 90.0f);
+  CHECK(en->lfo1.hz == 3.0f && en->lfo2.hz == 3.0f);
+  /* 0.2 beats into a half-beat cycle */
+  CHECK(fabsf(en->lfo1.acc - 0.4f) < 1e-6f);
+  le_meld_render(&g_meld, l, r, N); /* 0.1 s more at 90 BPM: 0.35 beats */
+  le_meld_set_tempo(&g_meld, 60.0f);
+  CHECK(fabs(g_meld.beat_at - 0.35) < 1e-9);
+  CHECK(en->lfo1.hz == 2.0f && fabsf(en->lfo1.acc - 0.7f) < 1e-6f);
+}
+
 /* A 17th key held from its own origin: the oldest ends as its note-off
  * would, so once every key is released nothing is left held, in Mono and
  * Poly, and the glide tracker is empty again. */
@@ -791,6 +819,7 @@ static void run_meld_tests(void) {
   test_meld_unison();
   test_meld_voices();
   test_meld_seventeen_keys();
+  test_meld_tempo_change();
   test_meld_block_size_and_delay();
   test_engine_meld_slot_matches_offline();
   test_engine_meld_params_and_switching();

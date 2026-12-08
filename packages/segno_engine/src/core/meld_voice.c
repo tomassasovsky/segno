@@ -274,8 +274,18 @@ void le_meld_set_values(le_meld* d, const float* values) {
   }
 }
 
+static double lfo_beats(const le_meld* d);
+static void lfo_retempo(le_meld* d);
+
+/* A new tempo: the beat clock keeps its position and runs on at the new
+ * tempo, and every copy's LFOs take their rates again, a Tempo LFO that
+ * does not retrigger its phase from the clock too. */
 void le_meld_set_tempo(le_meld* d, float bpm) {
-  if (d != NULL && bpm > 0.0f && bpm == bpm) d->bpm = bpm;
+  if (d == NULL || !(bpm > 0.0f) || bpm == d->bpm) return;
+  d->beat_at = lfo_beats(d);
+  d->beat_from = d->now;
+  d->bpm = bpm;
+  lfo_retempo(d);
 }
 
 /* ---- envelopes ---- */
@@ -1389,7 +1399,7 @@ static int rate_in_changed(const le_meld_lfo_rate_in* a, const le_meld_lfo_rate_
  * start at the song's start, so the position is 0. */
 static double lfo_beats(const le_meld* d) {
   const double bps = (double)d->bpm / ((double)(float)d->sample_rate * 60.0);
-  return bps * (double)d->now;
+  return d->beat_at + bps * (double)(d->now - d->beat_from);
 }
 
 /* LFO 1's setters, each run when its value changes, as Live's Meld runs
@@ -1571,6 +1581,25 @@ static void lfo_load(le_meld* d) {
   for (int32_t i = 0; i < LE_MELD_VOICE_SLOTS; ++i) {
     for (int32_t c = 0; c < LE_MELD_COPIES; ++c) {
       for (int32_t e = 0; e < 2; ++e) lfo_apply_engine(&d->voices[i].c[c].e[e], d, &d->voices[i], e, NULL);
+    }
+  }
+}
+
+/* A tempo change runs every copy's rate updates again, with the matrix's
+ * last sums for the rates. */
+static void lfo_retempo(le_meld* d) {
+  for (int32_t i = 0; i < LE_MELD_VOICE_SLOTS; ++i) {
+    le_meld_voice* v = &d->voices[i];
+    for (int32_t c = 0; c < LE_MELD_COPIES; ++c) {
+      for (int32_t e = 0; e < 2; ++e) {
+        le_meld_engine* en = &v->c[c].e[e];
+        const float* s = en->msum;
+        const float lm[6] = {s[T_LFO1_RATE], s[T_LFO1_M1], s[T_LFO1_M2],
+                             s[T_LFO1_FX1],  s[T_LFO1_FX2], s[T_LFO2_RATE]};
+        en->lfo1.in.rate = NAN;
+        en->lfo2.in.rate = NAN;
+        lfo_apply_engine(en, d, v, e, lm);
+      }
     }
   }
 }
