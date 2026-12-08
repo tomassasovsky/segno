@@ -226,6 +226,31 @@ static void test_tension_low_notes_fit(void) {
   CHECK(most > 0.0f && most <= (float)(LE_TENSION_SHIFT / 2 - 4));
 }
 
+/* Segno: a rise of more than the held pitch's period a sample (the top
+ * note three octaves up, bent an octave) keeps the shifter's delay inside
+ * the period: the taps stay inside the weight table and the output does
+ * not grow to the clip. */
+static void test_tension_shifter_wraps(void) {
+  printf("test_tension_shifter_wraps\n");
+  enum { N = 4800 };
+  static float l[N], r[N];
+  const float c[] = {LE_TENSION_BODY_ON, 0.0f, LE_TENSION_OCTAVE, 3.0f, LE_TENSION_TRANSPOSE, 12.0f,
+                     LE_TENSION_BEND_RANGE, 12.0f};
+  tension_load(&g_tension, 4, c);
+  CHECK(le_tension_note_on(&g_tension, 1, 127, 100, 0) == 0);
+  le_tension_render(&g_tension, l, r, 480);
+  le_tension_expression(&g_tension, LE_SYNTH_BEND, 1.0f);
+  float least = 0.0f, peak = 0.0f;
+  for (int32_t j = 0; j < 100; ++j) {
+    le_tension_render(&g_tension, l, r, 480);
+    const le_tension_voice* v = tension_playing(&g_tension);
+    if (v != NULL && v->sh_d < least) least = v->sh_d;
+    if (opr_peak(l, 480) > peak) peak = opr_peak(l, 480);
+  }
+  CHECK(tension_playing(&g_tension) != NULL && tension_playing(&g_tension)->ph_out2 > 0.9f);
+  CHECK(least == 0.0f && peak < 2.0f);
+}
+
 /* A released voice ends once its filter's output has stayed under the
  * threshold for 4000 samples (0.005 with the damper on); an idle voice
  * runs a block in 32 after a change, which settles its amp at the centre
@@ -476,6 +501,7 @@ static void run_tension_tests(void) {
   test_tension_load();
   test_tension_pitch_above();
   test_tension_low_notes_fit();
+  test_tension_shifter_wraps();
   test_tension_voice_end_and_visits();
   test_tension_voices();
   test_tension_body_tail();

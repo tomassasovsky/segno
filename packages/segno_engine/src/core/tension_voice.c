@@ -1322,6 +1322,14 @@ static void shifter_run(le_tension_voice* v, float sr, int32_t n, const float* x
     float d = (v->sh_d + 1.0f) - r;
     if (d < 0.0f) d = P + d;
     else if (d > P) d = d - P;
+    if (d < 0.0f) {
+      /* Segno: a rise of more than a period a sample (a top note bent or
+       * glided far up) leaves d below 0 after one wrap; it then fell
+       * without bound, the crossfade grew with it to full scale and the
+       * taps read before the weight table. It wraps into the period. */
+      d = fmodf(d, P);
+      if (d < 0.0f) d = d + P;
+    }
     v->sh_d = d;
     const float y1 = shift_tap(v->sh_buf, w, d);
     const float y2 = shift_tap(v->sh_buf, w, d + P);
