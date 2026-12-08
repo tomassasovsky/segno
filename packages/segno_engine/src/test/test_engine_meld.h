@@ -667,7 +667,46 @@ static void test_meld_measured(void) {
   }
 }
 
+/* FNV-1a over the bits of `n` samples. */
+static uint32_t meld_hash(const float* x, int32_t n) {
+  uint32_t h = 2166136261u;
+  for (int32_t i = 0; i < n; ++i) {
+    uint32_t u;
+    memcpy(&u, &x[i], sizeof(u));
+    h = (h ^ u) * 16777619u;
+  }
+  return h;
+}
+
+/* Meld's arithmetic fuses a multiply-add only where its code says fmaf, in
+ * every build, these tests' too: the Sub oscillator, its pitch and Macro 1
+ * moving every control tick, gives the same bits as the build its renders
+ * are checked with. It calls no library function but fmaf, floorf and
+ * roundf, so the bits do not depend on the C library, and the settings
+ * here are exact, so this file's own arithmetic cannot change them. */
+static void test_meld_no_contraction(void) {
+  printf("test_meld_no_contraction\n");
+  enum { N = 4800 };
+  static float loops[3][LE_MELD_LOOP_MAX];
+  static le_meld_osc o;
+  static float y[N];
+  le_meld_osc_init(&o, 48000.0f, 1u, loops);
+  le_meld_osc_set_type(&o, LE_MELD_OSC_SUB);
+  le_meld_osc_set(&o, 440.0f, 69.0f, 1.0f, 0.3f, 0.6f);
+  le_meld_osc_snap(&o);
+  le_meld_osc_reset(&o, 0.0f);
+  for (int32_t i = 0; i < N; ++i) {
+    if (i % LE_MELD_TICK == 0) {
+      const float k = (float)(i / LE_MELD_TICK);
+      le_meld_osc_set(&o, 440.0f + k * 0.5f, 69.0f, 1.0f, 0.3f + k * 0.0009765625f, 0.6f);
+    }
+    y[i] = le_meld_osc_tick(&o);
+  }
+  CHECK(meld_hash(y, N) == 0x3e81a18bu);
+}
+
 static void run_meld_tests(void) {
+  test_meld_no_contraction();
   test_meld_sine_level();
   test_meld_fits();
   test_meld_measured();

@@ -177,12 +177,6 @@ endif()
 # interpose them (or have its own copy interposed). Nothing outside the
 # engine calls le_stretch_*; the FFI surface is untouched.
 if(UNIX AND NOT APPLE)
-  # Meld's parts round as Live's do only without floating-point
-  # contraction: their fused multiply-adds are written out (fmaf), every
-  # other product and sum must round on its own (SEG-109).
-  set_source_files_properties(core/meld_voice.c core/meld_osc.c
-    core/meld_filter.c core/meld_mix.c
-    PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(stretch/le_stretch.cpp
     PROPERTIES COMPILE_OPTIONS "-fvisibility=hidden;-fvisibility-inlines-hidden")
 endif()
@@ -191,6 +185,13 @@ endif()
 # fuses multiply-adds only where Live's does (fmaf), so the compiler must not
 # fuse any other.
 set_source_files_properties(core/operator_voice.c
+  PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+
+# Meld's parts too, on every platform (SEG-109): their fused multiply-adds
+# are written out (fmaf), every other product and sum rounds on its own.
+# test/engine_build.sh passes the same flag to the scripts' builds.
+set_source_files_properties(core/meld_voice.c core/meld_osc.c
+  core/meld_filter.c core/meld_mix.c
   PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 
 # --- VST3 + CLAP plugin hosting (vendored SDK include roots) ----------------
