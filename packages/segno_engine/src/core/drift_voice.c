@@ -1693,7 +1693,7 @@ static void reset_voices(le_drift* d) {
   for (int32_t b = 0; b < LE_DRIFT_BLOCKS; ++b) block_reset(d, &d->blocks[b]);
   for (int32_t s = 0; s < LE_DRIFT_VOICES; ++s) {
     d->slots[s].note = -1;
-    d->slots[s].stamp = 0;
+    d->slots[s].stamp = d->slots[s].struck = 0;
     d->slots[s].held = d->slots[s].sustained = d->slots[s].fading = 0;
   }
   d->last_slot = 0;
@@ -1906,7 +1906,9 @@ static void slot_release(le_drift* d, int32_t slot) {
 
 /* Poly, Stereo and Unison: a repeated note reuses its busy slot; else the
  * first free slot from the one allocated last, round robin over the first
- * n; else the oldest. */
+ * n; else the oldest allocation. A reuse keeps the slot's place in the
+ * steal order (Live stamps a slot only when it allocates one) but counts
+ * as the newest strike for le_drift_fade_oldest. */
 static void slots_note_on(le_drift* d, uint32_t origin, int32_t note, float vel) {
   const int32_t max = LE_DRIFT_VOICES / slot_lanes(d->mode);
   const int32_t n = slot_count(d);
@@ -1928,9 +1930,10 @@ static void slots_note_on(le_drift* d, uint32_t origin, int32_t note, float vel)
     }
     d->last_slot = s;
     d->slots[s].note = note;
-    d->slots[s].stamp = d->counter++;
+    d->slots[s].stamp = d->counter;
   }
   le_drift_slot* sl = &d->slots[s];
+  sl->struck = d->counter++;
   sl->sustained = 0;
   sl->held = 1;
   sl->fading = 0;
@@ -2239,7 +2242,7 @@ int32_t le_drift_fade_oldest(le_drift* d) {
   int32_t old = -1;
   for (int32_t s = 0; s < LE_DRIFT_VOICES / slot_lanes(d->mode); ++s) {
     if (d->slots[s].fading || !slot_busy(d, s)) continue;
-    if (old < 0 || d->slots[s].stamp < d->slots[old].stamp) old = s;
+    if (old < 0 || d->slots[s].struck < d->slots[old].struck) old = s;
   }
   if (old < 0) return 0;
   slot_fade(d, old);

@@ -1241,6 +1241,30 @@ static void test_drift_mono_full_stack(void) {
   for (int32_t k = 0; k < LE_DRIFT_LANES; ++k) CHECK(drift_lane(&g_drift, k)->gate == 0.0f);
 }
 
+/* A note struck again on its sounding voice keeps that voice's place in
+ * the device's steal order (Live stamps a voice only when it allocates
+ * one), but the engine's budget fades the voice struck longest ago. */
+static void test_drift_restruck_note_order(void) {
+  printf("test_drift_restruck_note_order\n");
+  static float l[64], r[64];
+  drift_init(&g_drift, DRIFT_SR);
+  drift_set(&g_drift, LE_DRIFT_VOICE_COUNT, 0.0f); /* 4 voices */
+  for (uint32_t k = 0; k < 4; ++k) {
+    CHECK(le_drift_note_on(&g_drift, 1 + k, 60 + 2 * (int32_t)k, 100, 0) == 0);
+  }
+  CHECK(le_drift_note_on(&g_drift, 5, 60, 100, 0) == 0); /* reuses voice 0 */
+  CHECK(le_drift_note_on(&g_drift, 6, 70, 100, 0) == 0); /* steals voice 0 */
+  CHECK(g_drift.slots[0].note == 70 && g_drift.stolen == 1);
+  drift_init(&g_drift, DRIFT_SR);
+  CHECK(le_drift_note_on(&g_drift, 1, 60, 100, 0) == 0);
+  CHECK(le_drift_note_on(&g_drift, 2, 64, 100, 0) == 0);
+  CHECK(le_drift_note_on(&g_drift, 3, 60, 100, 0) == 0); /* reuses voice 0 */
+  le_drift_render(&g_drift, l, r, 64);
+  CHECK(le_drift_fade_oldest(&g_drift) == 1);
+  CHECK(g_drift.slots[1].fading && !g_drift.slots[0].fading);
+  CHECK(le_drift_held(&g_drift, 3));
+}
+
 static void run_drift_tests(void) {
   test_drift_every_type_renders();
   test_drift_filter_self_oscillates();
@@ -1275,6 +1299,7 @@ static void run_drift_tests(void) {
   test_drift_mono_chord_release_keeps_its_note();
   test_drift_mono_same_note_two_sources();
   test_drift_mono_full_stack();
+  test_drift_restruck_note_order();
   test_engine_drift_slot_matches_offline();
   test_engine_drift_voice_budget();
   test_engine_drift_params_and_switching();

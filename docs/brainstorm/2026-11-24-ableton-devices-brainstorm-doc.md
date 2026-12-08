@@ -280,8 +280,9 @@ step plus the last offset; band-limiting uses the unclamped effective step:
 - Busy: Env 1 above 0.001, or a stage, or the gate. Allocation (Poly,
   Stereo, Unison slots of 1, 2, 4 lanes): the same note on a busy slot
   reuses it; else the first free slot from the one allocated last, round
-  robin over the first n; else the oldest stamp. Voice counts 4, 8, 16, 24,
-  32 lanes.
+  robin over the first n; else the oldest stamp. A slot is stamped only
+  when allocated, so a same-note reuse keeps its place in the steal order.
+  Voice counts 4, 8, 16, 24, 32 lanes.
 - Mono's held-note stack takes 32 notes; a note-off removes every entry of
   that note, and if it was the sounding note the top of the stack starts
   again.
@@ -293,7 +294,8 @@ step plus the last offset; band-limiting uses the unclamped effective step:
 - Segno's engine semantics stay on top: origins, sustain contributors,
   Cut (Live's 1 ms fade), the engine's voice limit. Mono's stack drops a
   released origin's entries all at once (one restart, and another origin's
-  same note plays on); a full stack lets go of its oldest entry.
+  same note plays on); a full stack lets go of its oldest entry. The
+  engine's budget fades the voice struck longest ago.
 
 ### What cannot null, and why
 
