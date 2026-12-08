@@ -1123,9 +1123,30 @@ void le_electric_set_tempo(le_electric* d, float bpm) { (void)d, (void)bpm; }
 
 int32_t le_electric_buffered(const le_electric* d) { return d == NULL ? 0 : d->fifo_left; }
 
+/* Segno: a full queue hands its events to the allocator and the voices at
+ * once rather than drop one. They still sound from the next block. */
 static void queue(le_electric* d, int32_t kind, uint32_t origin, int32_t note, int32_t vel) {
-  if (d->queue_n >= LE_ELECTRIC_QUEUE) return;
+  if (d->queue_n >= LE_ELECTRIC_QUEUE) {
+    if (!d->loaded) load(d);
+    run_events(d);
+  }
   d->queue[d->queue_n++] = (le_electric_event){kind, origin, note, vel};
+}
+
+/* Which keys are down, and whose, once the waiting events have run (as
+ * run_events takes them). */
+static void key_holders(const le_electric* d, uint8_t* down, uint32_t* holder) {
+  memcpy(down, d->down, 128);
+  memcpy(holder, d->down_origin, sizeof(uint32_t) * 128);
+  for (int32_t q = 0; q < d->queue_n; ++q) {
+    const le_electric_event* e = &d->queue[q];
+    if (e->kind == 1) {
+      down[e->note] = 1;
+      holder[e->note] = e->origin;
+    } else if (e->kind == 0 && down[e->note] && holder[e->note] == e->origin) {
+      down[e->note] = 0;
+    }
+  }
 }
 
 /* Whether `origin` holds a key once the waiting events have run. */
@@ -1154,15 +1175,29 @@ int32_t le_electric_note_on(le_electric* d, uint32_t origin, int32_t note, int32
   return 0;
 }
 
+/* One note off for each key `origin` still holds once the waiting events
+ * have run: the keys down now first, then those its waiting note ons press,
+ * in their order. */
 void le_electric_note_off(le_electric* d, uint32_t origin) {
   if (d == NULL) return;
+  uint8_t down[128];
+  uint32_t holder[128];
+  int32_t keys[128], n = 0;
+  key_holders(d, down, holder);
   for (int32_t k = 0; k < 128; ++k) {
-    if (d->down[k] && d->down_origin[k] == origin) queue(d, 0, origin, k, 0);
+    if (d->down[k] && d->down_origin[k] == origin && down[k] && holder[k] == origin) {
+      keys[n++] = k;
+      down[k] = 0;
+    }
   }
   for (int32_t q = 0; q < d->queue_n; ++q) {
-    const le_electric_event e = d->queue[q];
-    if (e.kind == 1 && e.origin == origin) queue(d, 0, origin, e.note, 0);
+    const int32_t k = d->queue[q].note;
+    if (d->queue[q].kind == 1 && d->queue[q].origin == origin && down[k] && holder[k] == origin) {
+      keys[n++] = k;
+      down[k] = 0;
+    }
   }
+  for (int32_t i = 0; i < n; ++i) queue(d, 0, origin, keys[i], 0);
 }
 
 static void pedal(le_electric* d) { queue(d, 2, 0, 0, d->sustain_n > 0); }
@@ -1234,8 +1269,10 @@ void le_electric_cut(le_electric* d) {
   memset(d->down, 0, sizeof(d->down));
   memset(d->sounding, 0, sizeof(d->sounding));
   for (int32_t i = 0; i < LE_ELECTRIC_VOICE_SLOTS; ++i) {
+    le_electric_voice* v = &d->voices[i];
     d->slot[i].held = d->slot[i].sustained = 0;
-    d->voices[i].held = 0;
+    /* the events a full queue handed the voice go too */
+    v->held = v->ev_on = v->ev_on_flag = v->ev_off_flag = 0;
     voice_cut(d, i);
   }
   d->busy = 0;

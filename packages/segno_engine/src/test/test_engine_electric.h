@@ -235,6 +235,52 @@ static void test_electric_voices_shrink(void) {
   CHECK(electric_rings_out(&g_electric, 5));
 }
 
+/* More events in one block than the queue holds: none is lost. Fast single
+ * notes from one origin queue one note off each, the last note sounds and
+ * held; 70 keys let go at once all end. */
+static void test_electric_queue_overflow(void) {
+  printf("test_electric_queue_overflow\n");
+  static float l[960], r[960];
+  electric_reference(&g_electric);
+  for (int32_t n = 0; n < 40; ++n) {
+    CHECK(le_electric_note_on(&g_electric, 1, 40 + n, 100, 0) == 0);
+    if (n == 19) CHECK(g_electric.queue_n == 39); /* 20 notes, 19 note offs */
+  }
+  le_electric_render(&g_electric, l, r, 96);
+  CHECK(le_electric_held(&g_electric, 1) == 1);
+  int32_t held = 0, on79 = 0;
+  for (int32_t i = 0; i < LE_ELECTRIC_VOICE_SLOTS; ++i) {
+    held += g_electric.slot[i].held;
+    on79 += g_electric.slot[i].held && g_electric.slot[i].note == 79 && g_electric.voices[i].note == 79;
+  }
+  CHECK(held == 1 && on79 == 1);
+  le_electric_note_off(&g_electric, 1);
+  le_electric_render(&g_electric, l, r, 48);
+  CHECK(g_electric.busy == 0);
+  electric_reference(&g_electric);
+  for (int32_t n = 0; n < 70; ++n) {
+    CHECK(le_electric_note_on(&g_electric, (uint32_t)n + 1, 30 + n, 100, 1) == 0);
+    if (n == 34) le_electric_render(&g_electric, l, r, 48);
+  }
+  le_electric_render(&g_electric, l, r, 960);
+  CHECK(g_electric.busy == LE_ELECTRIC_VOICE_SLOTS);
+  for (int32_t n = 0; n < 70; ++n) le_electric_note_off(&g_electric, (uint32_t)n + 1);
+  le_electric_render(&g_electric, l, r, 48);
+  CHECK(g_electric.busy == 0);
+  for (int32_t k = 0; k < 128; ++k) CHECK(!g_electric.down[k] && !g_electric.sounding[k]);
+  for (int32_t i = 0; i < LE_ELECTRIC_VOICE_SLOTS; ++i) CHECK(!g_electric.slot[i].held && g_electric.voices[i].gate < 0.5f);
+  CHECK(electric_rings_out(&g_electric, 5));
+  /* Cut after the queue has handed its events on: none of them sounds */
+  electric_reference(&g_electric);
+  for (int32_t n = 0; n < 70; ++n) CHECK(le_electric_note_on(&g_electric, (uint32_t)n + 1, 30 + n, 100, 1) == 0);
+  le_electric_cut(&g_electric);
+  le_electric_render(&g_electric, l, r, 48);
+  for (int32_t i = 0; i < LE_ELECTRIC_VOICE_SLOTS; ++i) CHECK(g_electric.voices[i].gate < 0.5f);
+  le_electric_render(&g_electric, l, r, 960);
+  CHECK(opr_peak(l, 960) == 0.0f);
+  CHECK(le_electric_active(&g_electric) == 0 && le_electric_fading(&g_electric) == 0);
+}
+
 /* Two origins on one key: the key is the last one's, and the first one's
  * note off, in the same block, does not end it. */
 static void test_electric_key_two_origins(void) {
@@ -500,6 +546,7 @@ static void run_electric_tests(void) {
   test_electric_before_the_strike();
   test_electric_voices();
   test_electric_voices_shrink();
+  test_electric_queue_overflow();
   test_electric_key_two_origins();
   test_electric_many_events_one_voice();
   test_electric_note_during_fade();
