@@ -797,16 +797,17 @@ void main() {
     }
 
     test("Ed's Rack charges what the console's table makes it", () {
-      expect(rackNs, 2331);
+      expect(rackNs, 2446);
       expect(fxBudgetNs(96000), 6834);
     });
 
     test("at the owner's 48 kHz / 32, five of Ed's Racks fit the callback "
-        'alone and fourteen fit the inputs with two workers (#1755: three '
-        'and seven before it)', () {
+        'alone and thirteen fit the inputs with two workers (#1755: three '
+        'and seven before it; fourteen before SEG-130 raised the Wah '
+        'charge)', () {
       final ns = fxChainCostNs(rack, period: 32, sampleRate: 48000);
       final budget = fxBudgetNs(48000, period: 32);
-      expect(ns, 2624);
+      expect(ns, 2739);
       expect(budget, 14622);
       expect(5 * ns, lessThanOrEqualTo(budget));
       expect(6 * ns, greaterThan(budget));
@@ -816,8 +817,8 @@ void main() {
         workers: 2,
         period: 32,
       );
-      expect(load(14), lessThanOrEqualTo(budget));
-      expect(load(15), greaterThan(budget));
+      expect(load(13), lessThanOrEqualTo(budget));
+      expect(load(14), greaterThan(budget));
     });
 
     // In the app on the console (build 279, 48 kHz / 32, two workers, ten
@@ -830,7 +831,9 @@ void main() {
     test("at 48 kHz / 32 with two workers, beside Ed's Racks on all four "
         'inputs, racks on seven tracks fit and on eight do not; one on the '
         'output fits and two do not (#1724)', () {
-      final ns = fxChainCostNs(rack, period: 32, sampleRate: 48000);
+      // Those runs charged Ed's Rack 2624 ns a frame. SEG-130's Wah has
+      // since raised its charge, so the calibration keeps the rack that ran.
+      const ns = 2624;
       final budget = fxBudgetNs(48000, period: 32);
       int load(int inputs, int tracks, {int outputs = 0}) => fxLoadNs(
         serial: outputs * ns,
