@@ -53,7 +53,12 @@ const Map<TrackEffectType, int> kFxKindCostNs = {
   TrackEffectType.tremolo: 50,
   TrackEffectType.echo: 141,
   TrackEffectType.reverb: 223,
-  TrackEffectType.eq: 71,
+  // SEG-129's Compressor, Transient and HP/Gate match the Looper X's. On
+  // an M4 Pro (one instance through fx_apply_chain at 44.1, 48, 88.2 and
+  // 96 kHz, still and with a setting moving; each block's fastest of 15
+  // runs, the p99 block against the empty chain, averaged over five runs)
+  // they cost at most 0.97, 0.88 and 0.94 times the kernels these figures
+  // were measured on, so they keep them.
   TrackEffectType.compressor: 76,
   TrackEffectType.transient: 73,
   TrackEffectType.hpGate: 122,
@@ -129,6 +134,57 @@ const Map<TrackEffectType, List<int>> kFxSettingCostNs = {
   TrackEffectType.vinyl: [297, 296, 292, 293, 173, 177, 168, 179],
   TrackEffectType.ampCab: [451, 361, 438, 361, 400, 322, 454, 355],
 };
+
+/// What the EQ charges at each of [kFxCostSettings], in nanoseconds per
+/// frame, by how many of its six sections can run ([fxEqSectionsRunning]):
+/// `base` with one at most, `section` more for each further one, and below
+/// 48 kHz `match` more once any runs, for refining each moved section's
+/// design toward its 48 kHz response a bounded share a block
+/// (engine_fx_lx_eq.h).
+///
+/// SEG-129's EQ matches the Looper X's, which rounds every section's output
+/// to float before the next takes it: each running section costs a fixed
+/// step more a frame, and a section that does not run costs nothing. On an
+/// M4 Pro (one instance through fx_apply_chain at 44.1, 48, 88.2 and
+/// 96 kHz, from none to six sections running, still and with every running
+/// section moving; each block's fastest of 15 runs, the p99 block against
+/// the empty chain, averaged over eight runs) each count costs at most what
+/// these figures charge, as a share of the earlier EQ, whose console figure
+/// was 71 ns a frame with all six running: at 48 kHz and up 0.74 of it with
+/// one section running and about 0.17 more for each further one (1.56 to
+/// 1.64 with six); at 44.1 kHz 0.58 with none, 1.46 with one and about 0.12
+/// more for each further one (2.07 with six). Each charges 71 scaled by
+/// that, rounded up at every count, until the console measures it
+/// (`bench_fx_cpu --kind eq`). Both periods charge the same: the EQ's work
+/// is a share per 32 frames.
+const List<({int base, int section, int match})> kFxEqCostNs = [
+  (base: 42, section: 11, match: 62),
+  (base: 42, section: 11, match: 62),
+  (base: 52, section: 13, match: 0),
+  (base: 52, section: 13, match: 0),
+  (base: 53, section: 14, match: 0),
+  (base: 53, section: 14, match: 0),
+  (base: 53, section: 12, match: 0),
+  (base: 53, section: 12, match: 0),
+];
+
+/// How many of the EQ [fx]'s six sections can run, with the rows [bound]
+/// moved by a control: a cut runs in the layout with cuts (row 14), and a
+/// band runs while its gain (rows 1, 4, 7 and 10) is 0.1 dB or more from
+/// 0 dB, as the kernel switches them (engine_fx_lx_eq.c). A bound layout
+/// row runs both cuts, and a bound gain its band. A gain is weighed on the
+/// bells' ±18 dB, which a shelf's ±12 dB never passes, and a little inside
+/// 0.1 dB, so a band the kernel might run is charged.
+int fxEqSectionsRunning(BuiltInEffect fx, {Set<int> bound = const {}}) {
+  final p = fx.params;
+  double row(int i) => i < p.length ? p[i].clamp(0.0, 1.0) : 0.5;
+  final layout = (row(14) * 2 + 0.5).floor();
+  var n = layout == 1 || bound.contains(14) ? 2 : 0;
+  for (final i in const [1, 4, 7, 10]) {
+    if (bound.contains(i) || (-18 + 36 * row(i)).abs() >= 0.099) n++;
+  }
+  return n;
+}
 
 /// What the PSOLA kinds charge, in nanoseconds per frame at each of
 /// [kFxCostSettings]: the octaver in PSOLA mode (its mode setting at 1) and
@@ -223,8 +279,10 @@ int fxCostSetting(int sampleRate, int period) {
 /// What [fx] charges, in nanoseconds per frame at [sampleRate] and
 /// [period]-frame blocks while it runs: its kind's figure ([kFxKindCostNs]),
 /// or at the setting ([fxCostSetting]) for a kind whose work depends on it
-/// ([kFxSettingCostNs], [kFxPsolaCostNs]). Outside what was measured the
-/// figure only grows: a block under 32 frames charges the 32-frame figure
+/// ([kFxSettingCostNs], [kFxPsolaCostNs]), and for the EQ by the sections
+/// that can run with the rows [bound] moved by a control ([kFxEqCostNs]).
+/// Outside what was measured the figure only grows: a block under 32 frames
+/// charges the 32-frame figure
 /// times 32 over its length (a hop quarter or a block's own work lands in
 /// every block), and a rate under 44.1 kHz charges a setting kind's 44.1 kHz
 /// figure times 44.1 kHz over the rate (its 48 kHz kernel runs more samples
@@ -235,6 +293,7 @@ int fxEntryCostNs(
   TrackEffect fx, {
   int period = kFxBenchPeriod,
   int sampleRate = kFxBenchRate,
+  Set<int> bound = const {},
 }) {
   if (fx is! BuiltInEffect) return 0;
   final frames = _perBlock(period);
@@ -246,20 +305,38 @@ int fxEntryCostNs(
       fx.type == TrackEffectType.smartTune ||
       (fx.type == TrackEffectType.octaver && fx.params[3] >= 0.5);
   if (psola) return (kFxPsolaCostNs[at] * short * slow).ceil();
+  if (fx.type == TrackEffectType.eq) {
+    // Below 48 kHz the kernel refines every design (engine_fx_lx_eq.h), at
+    // a rate between the measured ones too: the 44.1 kHz figures.
+    final (:base, :section, :match) =
+        kFxEqCostNs[rate < 48000 ? fxCostSetting(44100, period) : at];
+    final n = fxEqSectionsRunning(fx, bound: bound);
+    final ns = n == 0 ? base : base + match + section * (n - 1);
+    return (ns * short * slow).ceil();
+  }
   final bySetting = kFxSettingCostNs[fx.type];
   if (bySetting != null) return (bySetting[at] * short * slow).ceil();
   return ((kFxKindCostNs[fx.type] ?? 0) * short).ceil();
 }
 
 /// What [chain] charges with every entry in it running ([fxEntryCostNs]),
-/// in nanoseconds per frame.
+/// in nanoseconds per frame, each with the rows [bound] gives it moved by a
+/// control.
 int fxChainCostNs(
   Iterable<TrackEffect> chain, {
   int period = kFxBenchPeriod,
   int sampleRate = kFxBenchRate,
+  Set<int> Function(TrackEffect fx)? bound,
 }) => chain.fold(
   0,
-  (sum, fx) => sum + fxEntryCostNs(fx, period: period, sampleRate: sampleRate),
+  (sum, fx) =>
+      sum +
+      fxEntryCostNs(
+        fx,
+        period: period,
+        sampleRate: sampleRate,
+        bound: bound?.call(fx) ?? const {},
+      ),
 );
 
 /// What the effects may charge in all, in nanoseconds per frame, at

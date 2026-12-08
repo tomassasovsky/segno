@@ -75,8 +75,9 @@ void main() {
       expect(await _valueText(tester, effect, 1), '9.0 dB');
     });
 
-    testWidgets("an EQ's mid frequency reads as the value it applies, "
-        'measured (#891)', (tester) async {
+    testWidgets("an EQ's mid frequency reads on the Looper X's range", (
+      tester,
+    ) async {
       final effect = BuiltInEffect(
         type: TrackEffectType.eq,
         module: 'Four-band EQ',
@@ -84,7 +85,7 @@ void main() {
           ..[5] = 0.5,
       );
 
-      expect(await _valueText(tester, effect, 5), '632 Hz');
+      expect(await _valueText(tester, effect, 5), '566 Hz'); // 40..8000 Hz
     });
 
     testWidgets('the Pitch Shift reads in semitones', (tester) async {

@@ -136,7 +136,11 @@ extension ControlValueResolver on LooperRepository {
 }
 
 /// The position and entry [target] names in the chain [entries], or `null`
-/// when the chain (null), the slot, or the parameter index is gone (A9).
+/// when the chain (null), the slot, or the parameter is gone (A9). A
+/// parameter the entry's surface does not show ([fxEntryControls]) is gone
+/// too: a rack variant fixes it, so a binding saved on it before the variant
+/// moved its controls (the Parametric EQ's bell, from the low-mid band's
+/// rows to the high-mid's) would move a band nobody sees.
 ({int index, BuiltInEffect effect})? fxParamSlotIn(
   List<TrackEffect>? entries,
   FxParamTarget target,
@@ -146,9 +150,7 @@ extension ControlValueResolver on LooperRepository {
     final fx = entries[i];
     if (fx.slotId != target.slotId) continue;
     if (fx is! BuiltInEffect) return null;
-    if (target.param < 0 || target.param >= fx.type.params.length) {
-      return null;
-    }
+    if (!fxEntryControls(fx).params.contains(target.param)) return null;
     return (index: i, effect: fx);
   }
   return null;

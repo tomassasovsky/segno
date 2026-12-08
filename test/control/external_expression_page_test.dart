@@ -90,6 +90,8 @@ void main() {
         .thenAnswer((_) => const Stream<EngineResult>.empty());
     when(() => looper.clickModeCaptureLocked).thenReturn(false);
     when(() => looper.clickModeSettled).thenReturn(true);
+    // A pedal on an effect setting adds reach, which is weighed (SEG-129).
+    when(() => looper.fxReachFits(any())).thenReturn(true);
     looperStates = StreamController<LooperState>.broadcast();
     currentMix = MixSettingsSnapshot(trackLevels: const {0: 1, 1: 1});
     pendingMix = null;

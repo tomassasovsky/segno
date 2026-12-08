@@ -1,33 +1,24 @@
-/* The EQ kind's bands at 44.1, 48 and 96 kHz against their 48 kHz responses
- * (#1436): fitted at 44.1 kHz; at 96 kHz the 48 kHz designs themselves, run
- * on alternate samples (#1547). Included by test_engine_core.c after test_engine_eq.h, whose
- * declarations and helpers it reuses. */
+/* The bells and high shelves the other kinds' voicings use, at 44.1, 48
+ * and 96 kHz against their 48 kHz responses (#1436): fitted at 44.1 kHz; at
+ * 96 kHz the 48 kHz designs themselves, run on alternate samples (#1547).
+ * Included by test_engine_core.c after test_engine_eq.h. */
+
+void le_eq_rate_design_for_test(int shelf, double hz, double db, double q,
+                                int sr, double c[5]);
 
 /* The stated tolerances, in dB, over 8000 random settings across each
- * band's whole range (1000 per cut), scored on 480 frequencies: the 95th
- * percentile and the worst case at 44.1 kHz (48 and 96 kHz are exact). The
- * worst cases are this sample's, with a margin; the grid is checked to be no
- * worse than the plain design, not bounded. */
+ * shape's whole range, scored on 480 frequencies: the 95th percentile and
+ * the worst case at 44.1 kHz (48 and 96 kHz are exact). The worst cases are
+ * this sample's, with a margin; the grid is checked to be no worse than the
+ * plain design, not bounded. */
 #define EQR_BELL_P95_44 0.12
 #define EQR_BELL_MAX_44 1.8
 #define EQR_HS_P95_44 0.95
 #define EQR_HS_MAX_44 10.5
-#define EQR_LS_P95_44 0.01
-#define EQR_LS_MAX_44 0.04
-#define EQR_LP_P95_44 0.2
-#define EQR_LP_MAX_44 1.1
-#define EQR_HP_P95_44 0.002
-#define EQR_HP_MAX_44 0.005
 /* The share of settings whose design is more than 0.1 dB worse than the
  * plain design's: the correction grid is checked to be no worse at 27
  * points inside every cell, not at every setting. */
 #define EQR_WORSE_SHARE 0.5 /* percent */
-/* The largest response step between neighbouring designs of a sweep. */
-#define EQR_GLIDE_STEP 1.0
-/* The rack settings' bounds. */
-#define EQR_RACK_CUTS 0.1
-#define EQR_RACK_VOCAL 0.6
-#define EQR_RACK_EDS 0.6
 
 /* |H| in dB of one design at f. */
 static double eqr_db(const double c[5], double f, int sr) {
@@ -39,15 +30,11 @@ static double eqr_db(const double c[5], double f, int sr) {
   return 10.0 * log10((nr * nr + ni * ni) / (dr * dr + di * di));
 }
 
-/* The plain design (no correction) of band [b], as before #1436. */
-static void eqr_plain(int b, int shelves, double hz, double db, double q,
-                      int sr, double c[5]) {
-  if (b == 0) {
-    le_eq_design(LE_EQ_LOWCUT, hz, 0.0, q, sr, c);
-  } else if (b == 5) {
-    le_eq_design(LE_EQ_HIGHCUT, hz, 0.0, q, sr, c);
-  } else if (shelves && (b == 1 || b == 4)) {
-    le_eq_design(b, hz, db, q, sr, c);
+/* The plain design (no correction): a bell, or a high shelf. */
+static void eqr_plain(int shelf, double hz, double db, double q, int sr,
+                      double c[5]) {
+  if (shelf) {
+    le_eq_design(LE_EQ_HIGH, hz, db, q, sr, c);
   } else {
     le_eq_bell_for_test(hz, db, q, sr, c);
   }
@@ -69,16 +56,6 @@ static double eqr_error_of(const double c[5], const double ref[5], int sr) {
   return worst;
 }
 
-static double eqr_error(int b, int shelves, double hz, double db, double q,
-                        int sr, int* stable) {
-  double c[5];
-  double ref[5];
-  le_eq_band_design_for_test(b, shelves, hz, db, q, sr, c);
-  eqr_plain(b, shelves, hz, db, q, 48000, ref);
-  *stable = fabs(c[4]) < 1.0 && fabs(c[3]) < 1.0 + c[4];
-  return eqr_error_of(c, ref, sr);
-}
-
 static int eqr_cmp(const void* a, const void* b) {
   const double x = *(const double*)a;
   const double y = *(const double*)b;
@@ -91,39 +68,29 @@ static double eqr_rand(uint32_t* s) {
   return (double)(*s >> 8) / 16777216.0;
 }
 
-/* One shape: its band, layout, and the ranges its settings take in the EQ
- * kind; and the stated tolerance at each rate (dB: the 95th percentile and
- * the worst case). */
+/* One shape: whether it is the high shelf, the ranges its settings take,
+ * and the stated tolerance at each rate (dB: the 95th percentile and the
+ * worst case). */
 typedef struct eqr_shape {
   const char* name;
-  int band;
-  int shelves;
+  int shelf;
   double f_lo, f_hi, q_lo, q_hi, g_lo, g_hi;
   double p95[3], worst[3]; /* at 44.1, 48 and 96 kHz */
 } eqr_shape;
 
-/* Every band, at random settings across its whole range, reproduces its
+/* Each shape, at random settings across its whole range, reproduces its
  * 48 kHz magnitude response within the shape's stated tolerance at
  * 44.1 kHz, and is exactly the plain 48 kHz design at 48 and 96 kHz. Every
  * design is stable, and few are worse than the plain design. */
 static void test_eq_rate_matches_48k(void) {
   printf("test_eq_rate_matches_48k\n");
   static const eqr_shape shapes[] = {
-      {"bell", 2, 0, 20.0, 20000.0, 0.4, 10.0, -18.0, 18.0,
+      {"bell", 0, 20.0, 20000.0, 0.4, 10.0, -18.0, 18.0,
        {EQR_BELL_P95_44, 0.0, 0.0},
        {EQR_BELL_MAX_44, 0.0, 0.0}},
-      {"high shelf", 4, 1, 1200.0, 20000.0, 0.4, 10.0, -18.0, 18.0,
+      {"high shelf", 1, 1200.0, 20000.0, 0.4, 10.0, -18.0, 18.0,
        {EQR_HS_P95_44, 0.0, 0.0},
        {EQR_HS_MAX_44, 0.0, 0.0}},
-      {"low shelf", 1, 1, 20.0, 1000.0, 0.4, 10.0, -18.0, 18.0,
-       {EQR_LS_P95_44, 0.0, 0.0},
-       {EQR_LS_MAX_44, 0.0, 0.0}},
-      {"high cut", 5, 0, 120.0, 20000.0, M_SQRT1_2, M_SQRT1_2, 0.0, 0.0,
-       {EQR_LP_P95_44, 0.0, 0.0},
-       {EQR_LP_MAX_44, 0.0, 0.0}},
-      {"low cut", 0, 0, 20.0, 8000.0, M_SQRT1_2, M_SQRT1_2, 0.0, 0.0,
-       {EQR_HP_P95_44, 0.0, 0.0},
-       {EQR_HP_MAX_44, 0.0, 0.0}},
   };
   const int rates[3] = {44100, 48000, 96000};
   enum { N = 8000 };
@@ -131,8 +98,7 @@ static void test_eq_rate_matches_48k(void) {
   static double plain[N];
   for (size_t s = 0; s < sizeof(shapes) / sizeof(shapes[0]); ++s) {
     const eqr_shape* sh = &shapes[s];
-    const int cut = sh->q_lo == sh->q_hi;
-    const int n = cut ? N / 8 : N;
+    const int n = N;
     for (int r = 0; r < 3; ++r) {
       const int sr = rates[r];
       uint32_t seed = 1436u + (uint32_t)s;
@@ -140,14 +106,14 @@ static void test_eq_rate_matches_48k(void) {
       int worse = 0;
       for (int i = 0; i < n; ++i) {
         const double hz = sh->f_lo * pow(sh->f_hi / sh->f_lo, eqr_rand(&seed));
-        const double q = cut ? sh->q_lo : sh->q_lo * pow(sh->q_hi / sh->q_lo, eqr_rand(&seed));
-        const double db = cut ? 0.0 : sh->g_lo + (sh->g_hi - sh->g_lo) * eqr_rand(&seed);
+        const double q = sh->q_lo * pow(sh->q_hi / sh->q_lo, eqr_rand(&seed));
+        const double db = sh->g_lo + (sh->g_hi - sh->g_lo) * eqr_rand(&seed);
         double c[5];
         double p[5];
         double ref[5];
-        le_eq_band_design_for_test(sh->band, sh->shelves, hz, db, q, sr, c);
-        eqr_plain(sh->band, sh->shelves, hz, db, q, sr, p);
-        eqr_plain(sh->band, sh->shelves, hz, db, q, 48000, ref);
+        le_eq_rate_design_for_test(sh->shelf, hz, db, q, sr, c);
+        eqr_plain(sh->shelf, hz, db, q, sr, p);
+        eqr_plain(sh->shelf, hz, db, q, 48000, ref);
         if (!(fabs(c[4]) < 1.0 && fabs(c[3]) < 1.0 + c[4])) ++unstable;
         if (sr != 44100) {
           for (int k = 0; k < 5; ++k) CHECK(c[k] == ref[k]);
@@ -174,139 +140,4 @@ static void test_eq_rate_matches_48k(void) {
   }
 }
 
-/* The largest change of band [b]'s response, at 48 probes over the band
- * where it is above -60 dB, between neighbouring designs while one setting
- * sweeps in 4000 steps. */
-static double eqr_sweep(int b, int shelves, const double from[3],
-                        const double to[3], int sr) {
-  double prev[48];
-  double worst = 0.0;
-  for (int s = 0; s < 4000; ++s) {
-    const double t = s / 3999.0;
-    const double hz = from[0] * pow(to[0] / from[0], t);
-    const double q = from[1] * pow(to[1] / from[1], t);
-    const double db = from[2] + (to[2] - from[2]) * t;
-    double c[5];
-    le_eq_band_design_for_test(b, shelves, hz, db, q, sr, c);
-    for (int i = 0; i < 48; ++i) {
-      const double v = eqr_db(c, 20.0 * pow(1000.0, i / 47.0), sr);
-      /* where the band passes more than -60 dB: deeper in a cut's stopband
-       * a step of a few dB moves nothing anyone hears */
-      if (s > 0 && (v > -60.0 || prev[i] > -60.0) && fabs(v - prev[i]) > worst) {
-        worst = fabs(v - prev[i]);
-      }
-      prev[i] = v;
-    }
-  }
-  return worst;
-}
-
-/* A setting gliding across the correction grid moves the response
- * smoothly: from step to step of 4000-step sweeps of frequency, gain and Q,
- * at 44.1 kHz, the response changes at no probe by more than the stated
- * bound, so a glide never jumps. */
-static void test_eq_rate_glide_is_continuous(void) {
-  printf("test_eq_rate_glide_is_continuous\n");
-  static const struct {
-    const char* name;
-    int band, shelves;
-    double from[3], to[3];
-  } sweeps[] = {
-      {"bell frequency", 3, 0, {1000.0, 2.0, 12.0}, {20000.0, 2.0, 12.0}},
-      {"wide cut frequency", 3, 0, {1000.0, 0.5, -14.0}, {20000.0, 0.5, -14.0}},
-      {"bell gain", 3, 0, {15000.0, 3.0, -18.0}, {15000.0, 3.0, 18.0}},
-      {"bell Q", 3, 0, {6000.0, 0.4, 9.0}, {6000.0, 10.0, 9.0}},
-      {"high shelf gain", 4, 1, {17710.0, 5.23, -18.0}, {17710.0, 5.23, 18.0}},
-      {"high shelf frequency", 4, 1, {1200.0, 5.0, 9.0}, {20000.0, 5.0, 9.0}},
-      {"high cut frequency", 5, 0, {120.0, M_SQRT1_2, 0.0}, {20000.0, M_SQRT1_2, 0.0}},
-      {"low cut frequency", 0, 0, {20.0, M_SQRT1_2, 0.0}, {8000.0, M_SQRT1_2, 0.0}},
-  };
-  for (size_t i = 0; i < sizeof(sweeps) / sizeof(sweeps[0]); ++i) {
-    const double w = eqr_sweep(sweeps[i].band, sweeps[i].shelves, sweeps[i].from,
-                               sweeps[i].to, 44100);
-    printf("  %-20s at 44100 Hz: largest step %.3f dB\n", sweeps[i].name, w);
-    CHECK(w < EQR_GLIDE_STEP);
-  }
-}
-
-/* At 44.1 kHz the kernel, gliding a bell's frequency across the grid while
- * a sine plays, never steps, and a live owner and an offline render still
- * produce the same samples. */
-static void test_eq_rate_kernel_glides(void) {
-  printf("test_eq_rate_kernel_glides\n");
-  const int sr = 44100;
-  const int n = sr / 2;
-  float p[LE_FX_PARAMS];
-  eq_flat(p, EQL_CUTS);
-  p[7] = eq_setting(7, 12.0);
-  p[8] = eq_setting(8, 2000.0);
-  le_fx_state* live = eq_state();
-  le_fx_state* off = eq_state();
-  _Atomic uint32_t frame = 0;
-  live->clock_src = &frame;
-  off->clocked = 1;
-  static float params[LE_FX_MAX][LE_FX_PARAMS];
-  const int32_t types[1] = {LE_FX_EQ};
-  float prev = 0.0f;
-  float max_step = 0.0f;
-  for (int i = 0; i < n; ++i) {
-    if (i == n / 4) p[8] = eq_setting(8, 18000.0);
-    memcpy(params[0], p, sizeof(p));
-    off->clock = atomic_load(&frame);
-    const float x = 0.05f * sinf(2.0f * (float)M_PI * 500.0f * i / sr);
-    float ll = x, lr = x, ol = x, orr = x;
-    fx_apply_chain(live, sr, sr, &ll, &lr, 1, types, params, NULL);
-    fx_apply_chain(off, sr, sr, &ol, &orr, 1, types, params, NULL);
-    CHECK(ll == ol && lr == orr);
-    if (i > 0 && fabsf(ll - prev) > max_step) max_step = fabsf(ll - prev);
-    prev = ll;
-    atomic_fetch_add(&frame, 1u);
-  }
-  /* The 500 Hz sine's own largest step at up to +12 dB is about
-   * 0.2 * 2 sin(pi * 500 / 44100) = 0.0142. */
-  CHECK(max_step < 0.016f);
-  eq_free(live);
-  eq_free(off);
-}
-
-/* The settings the racks fix, at 44.1 kHz, across their gains: the cuts at
- * the ends of their ranges and the Drum Rack's shelves within 0.1 dB, the
- * Vocal family's four bells and Ed's default bells within 0.6 dB. */
-static void test_eq_rate_rack_settings(void) {
-  printf("test_eq_rate_rack_settings\n");
-  static const struct {
-    int band, shelves;
-    double hz, q, tol;
-  } cases[] = {
-      {5, 0, 20000.0, M_SQRT1_2, EQR_RACK_CUTS}, {0, 0, 20.0, M_SQRT1_2, EQR_RACK_CUTS},
-      {1, 0, 300.0, 3.6, EQR_RACK_VOCAL},        {2, 0, 900.0, 1.2, EQR_RACK_VOCAL},
-      {3, 0, 2700.0, 1.2, EQR_RACK_VOCAL},       {4, 0, 8100.0, 3.6, EQR_RACK_VOCAL},
-      {1, 1, 200.0, 0.5, EQR_RACK_CUTS},         {4, 1, 4000.0, 0.7, EQR_RACK_CUTS},
-      {1, 0, 90.0, 0.4, EQR_RACK_EDS},           {2, 0, 101.5, 0.7, EQR_RACK_EDS},
-      {3, 0, 3040.0, 0.66, EQR_RACK_EDS},        {4, 0, 5298.0, 0.4, EQR_RACK_EDS},
-  };
-  double worst = 0.0;
-  for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); ++c) {
-    const int cut = cases[c].band == 0 || cases[c].band == 5;
-    for (double db = cut ? 0.0 : -18.0; db <= (cut ? 0.0 : 18.0); db += 1.5) {
-      int stable = 0;
-      const double e = eqr_error(cases[c].band, cases[c].shelves, cases[c].hz,
-                                 db, cases[c].q, 44100, &stable);
-      if (e > worst) worst = e;
-      if (e >= cases[c].tol) {
-        printf("  band %d at %.0f Hz Q %.2f %+.1f dB: %.3f dB\n",
-               cases[c].band, cases[c].hz, cases[c].q, db, e);
-      }
-      CHECK(stable);
-      CHECK(e < cases[c].tol);
-    }
-  }
-  printf("  worst %.3f dB\n", worst);
-}
-
-static void run_eq_rate_tests(void) {
-  test_eq_rate_matches_48k();
-  test_eq_rate_rack_settings();
-  test_eq_rate_glide_is_continuous();
-  test_eq_rate_kernel_glides();
-}
+static void run_eq_rate_tests(void) { test_eq_rate_matches_48k(); }
