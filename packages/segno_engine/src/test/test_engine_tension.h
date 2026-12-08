@@ -381,6 +381,29 @@ static void test_tension_body_tail(void) {
   CHECK(k < 400 && g_tension.count == 0);
 }
 
+/* Segno: with 128 keys held (by origin), a new key is refused rather than
+ * played with no way to release it; a held key may still be struck again,
+ * and once every key is let go the device ends. */
+static void test_tension_keys_full(void) {
+  printf("test_tension_keys_full\n");
+  enum { N = 4800 };
+  static float l[N], r[N];
+  tension_reference(&g_tension);
+  for (uint32_t o = 1; o <= LE_TENSION_HELD_MAX; ++o) {
+    CHECK(le_tension_note_on(&g_tension, o, (int32_t)(o % 64), 100, 0) == 0);
+    if (o % 32 == 0) le_tension_render(&g_tension, l, r, 48);
+  }
+  CHECK(le_tension_note_on(&g_tension, 1000, 100, 100, 0) == -1);
+  CHECK(le_tension_held(&g_tension, 1000) == 0);
+  CHECK(le_tension_note_on(&g_tension, 5, 70, 100, 0) == 0 && le_tension_held(&g_tension, 5) == 1);
+  le_tension_render(&g_tension, l, r, N);
+  le_tension_note_off(&g_tension, 1000);
+  for (uint32_t o = 1; o <= LE_TENSION_HELD_MAX; ++o) le_tension_note_off(&g_tension, o);
+  int32_t k = 0;
+  while (k < 400 && le_tension_active(&g_tension) > 0) le_tension_render(&g_tension, l, r, N), k++;
+  CHECK(k < 400 && g_tension.count == 0);
+}
+
 static void* tension_init_on_thread(void* arg) {
   CHECK(le_tension_init((le_tension*)arg, OPR_SR) == 0);
   return NULL;
@@ -506,6 +529,7 @@ static void run_tension_tests(void) {
   test_tension_voices();
   test_tension_body_tail();
   test_tension_idle_expression();
+  test_tension_keys_full();
   test_tension_tables_built_once();
   test_engine_tension_slot_matches_offline();
   test_engine_tension_params_and_switching();

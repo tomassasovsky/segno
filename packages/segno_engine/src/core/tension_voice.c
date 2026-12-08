@@ -3814,13 +3814,15 @@ int32_t le_tension_note_on(le_tension* d, uint32_t origin, int32_t note, int32_t
   (void)chord;
   if (d == NULL || note < 0 || note > 127 || velocity < 1 || velocity > 127) return -1;
   if (!input_room(d, 2)) return -1; /* Segno: no room before the next block */
+  /* Segno: a new key past the table could never be released: refused */
+  if (d->keys_n >= LE_TENSION_HELD_MAX && !le_tension_held(d, origin)) return -1;
   for (int32_t i = 0; i < d->keys_n; ++i) {
     if (d->keys[i].origin != origin) continue;
     input_push(d, EV_OFF, d->keys[i].note, 64, 0.0f);
     d->keys[i] = d->keys[--d->keys_n];
     break;
   }
-  if (d->keys_n < LE_TENSION_HELD_MAX) d->keys[d->keys_n++] = (le_tension_key){origin, note};
+  d->keys[d->keys_n++] = (le_tension_key){origin, note};
   input_push(d, EV_ON, note, velocity, 0.0f);
   return 0;
 }
