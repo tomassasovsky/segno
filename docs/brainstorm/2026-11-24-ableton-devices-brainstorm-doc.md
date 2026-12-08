@@ -1859,6 +1859,25 @@ both devices (see "Analog: behavior"). Tags: **[Segno]** Segno's own choice.
   Within a block only the last value of an expression kind reaches the
   voices, so past 32 waiting expression moves the earliest one that a later
   move of its kind replaces makes way. **[Segno]**
+- The unison copies of a note wake only while its first copy's voice is
+  active. A delayed copy whose first copy has ended before the copy's
+  strike (a short, quickly damped note at a long Unison Delay) never
+  sounds.
+- A voice's queue holds 64 events, and a delayed unison copy's holds every
+  event of its delay. Live loses none. Segno makes room in a full queue as
+  Analog does: the oldest expression value that a later one of its kind
+  replaces gives up its place, so a release is never lost. **[Segno]**
+- A chord's notes share one origin (the engine's chord), and each holds its
+  key until that origin's note-off; a note without the chord flag lets go
+  of the keys its origin held. **[Segno]**
+- Segno's voice budget fades the oldest note with its unison copies over 3
+  blocks: their delayed events go, the allocator frees the note's slot
+  (Mono's stack empties), and the keys stay tracked. A note struck on a
+  fading voice fades it back in. A note released, or held only by the
+  pedal, counts as let go while other keys are down. The voice limit caps
+  the notes (each takes its copies' voices) and the copies. Cut renders the
+  samples ahead and 3 more blocks, ramped to 0, then stops every voice and
+  the body. **[Segno]**
 
 ### Parameters and load
 

@@ -102,6 +102,15 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
   crowd out the next note, the event queue keeps room for every release,
   a new key past 128 is refused, and a seed of 2^31 - 1 no longer stops
   the random stream. No render of the check moves.
+- 2026-12-08, from the review's second round: the voice budget fades only
+  the oldest note with its unison copies, over 3 ms (it cut the whole
+  device, held keys included); a released note counts as let go while
+  other keys are down; the voice limit caps the notes and the unison
+  copies. A chord's notes, which share one origin, each hold their key
+  until the origin's note-off. A delayed unison copy's queue makes room
+  instead of dropping a release, and Cut fades over 3 ms. A delayed copy
+  whose first copy goes quiet before the copy's strike stays silent, as in
+  Live. No render of the check moves: 637 of 637 the same as before.
 - Details the fit had missed: the engine rebuilds itself at load
   for any rate but 44.1 kHz and keeps a value on a whole step as its own
   six-figure text; the filter's adapter keeps its own knobs; a voice ends
