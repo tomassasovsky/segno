@@ -248,7 +248,7 @@ static int32_t clampi(float v, int32_t hi) {
   return (int32_t)v;
 }
 
-/* ---- parameters (Live's stored values) ---- */
+/* ---- parameters (the values a preset holds) ---- */
 
 typedef struct tv_param_def {
   float def, lo, hi;
@@ -551,7 +551,7 @@ static void string_sign(le_tension* d, float* f, float v) {
   for (int32_t i = 0; i < LE_TENSION_VOICE_SLOTS; ++i) d->voices[i].s.dirty = 1;
 }
 
-/* Live's link `i` (24..83) to the string. */
+/* Link `i` (24..83) to the string. */
 static void send_string(le_tension* d, int32_t i, float v, float m) {
   le_tension_string_par* sp = &d->sp;
   switch (i) {
@@ -1390,7 +1390,7 @@ static int pole_form(int32_t i, int32_t len) {
 
 /* The formant filter's vowels: per band, its frequency as a ratio to the
  * reference and its level, for the ten vowels: data with no rule behind
- * it, the values Live's Tension stores, which reproduce its filter. */
+ * it, the values that reproduce Live's filter. */
 static const float kVowelRatio[3][10] = {
     {0x1.0p+0f, 0x1.71c714p+0f, 0x1.f684bep+0f, 0x1.3425eap+1f, 0x1.38e38ap+1f, 0x1.0e38e2p+1f, 0x1.a12f6ep+0f, 0x1.1c71c6p+0f, 0x1.2f6848p+1f, 0x1.d73acep+0f},
     {0x1.0f684ap+3f, 0x1.d7b424p+2f, 0x1.b425eep+2f, 0x1.97b424p+2f, 0x1.025edp+2f, 0x1.8e38e2p+1f, 0x1.e38e3ap+1f, 0x1.9c71c6p+1f, 0x1.1a12f4p+2f, 0x1.3bf86ap+2f},
@@ -1805,7 +1805,7 @@ static void env_init(le_tension_env* e, int on, float sr) {
   /* the setup registers each knob, which runs its handler */
   static const int32_t kOrder[] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15};
   for (size_t i = 0; i < sizeof(kOrder) / sizeof(kOrder[0]); ++i) env_changed(e, kOrder[i], sr);
-  for (int32_t i = 0; i < 5; ++i) e->seg[i].curve = 1; /* lin_exp_not_saved, last */
+  for (int32_t i = 0; i < 5; ++i) e->seg[i].curve = 1; /* every segment's curve, last */
   /* the engine's patch */
   env_knob(e, 1, &e->attack, 0.001f, sr);
   env_knob(e, 2, &e->decay, 0.001f, sr);
@@ -2501,7 +2501,7 @@ static void amp_run(le_tension_amp* a, int32_t n, const float* x, float in8, flo
   }
 }
 
-/* ---- the keys: Live's note cleaner, voice allocator and unison ---- */
+/* ---- the keys: note cleaning, voice allocation and unison ---- */
 
 static void input_push(le_tension* d, uint8_t kind, int32_t note, int32_t value, float x) {
   if (d->input_n >= LE_TENSION_INPUT) return;
@@ -2804,7 +2804,7 @@ static void notes_off(le_tension* d) {
   if (d->busy < 0) d->busy = 0;
 }
 
-/* midi_unison: slot i's events to its copies i + j (32 / C), copy j
+/* Unison: slot i's events to its copies i + j (32 / C), copy j
  * delayed by j times the unison delay. */
 static void unison_route(le_tension* d) {
   const int32_t C = d->copies, S = LE_TENSION_VOICE_SLOTS / C;
@@ -2856,8 +2856,7 @@ static void unison_route(le_tension* d) {
 
 /* Its lines' lengths in samples at 44.1 kHz and size 1, one set per type,
  * and the all-pass taps inside them, the same in every type: data with no
- * rule behind it, the values Live's Tension stores (the taps are slots 6..9
- * and 0..3), which reproduce its soundboard. */
+ * rule behind it, the values that reproduce Live's soundboard. */
 static const int32_t kBoardLine[4][4] = {
     {239, 288, 334, 412}, {105, 126, 238, 441}, {55, 81, 107, 152}, {287, 345, 386, 507}};
 static const int32_t kBoardTap[4] = {44, 48, 61, 71};
@@ -2936,7 +2935,7 @@ static void board_init(le_tension_board* b, float sr) {
   board_rebuild(b, sr);
 }
 
-/* Live's size k picks the factor by the band its step falls in. */
+/* Size k picks the factor by the band its step falls in. */
 static void board_size(le_tension_board* b, float k, float sr) {
   static const float kBand[5][3] = {{0.0f, 0.25f, 0.3f}, {0.25f, 0.5f, 0.7f}, {0.5f, 0.75f, 1.0f},
                                     {0.75f, 1.0f, 1.3f}, {1.0f, 1.25f, 2.0f}};
@@ -2953,7 +2952,7 @@ static void board_size(le_tension_board* b, float k, float sr) {
   }
 }
 
-/* Live's soundboard links: 115 size, 116 decay, 117 high cut, 118 low
+/* The soundboard's links: 115 size, 116 decay, 117 high cut, 118 low
  * cut, 120 mix. */
 static void board_send(le_tension_board* b, int32_t i, float v, float m, float sr) {
   const float tm = (float)f2i(m);
@@ -2984,7 +2983,7 @@ static void board_send(le_tension_board* b, int32_t i, float v, float m, float s
  * is 0. */
 static void board_run(le_tension_board* b, int32_t n, const float* in, float* out) {
   const float dg = sqrtf(b->F) * b->diff.v;
-  const float s = 0.0f; /* the stereo width, which nothing in Live sets */
+  const float s = 0.0f; /* the stereo width, which no control sets */
   for (int32_t j = 0; j < n; ++j) {
     const float x = in[j] + TINY;
     for (int32_t i = 0; i < 4; ++i) {
@@ -3128,7 +3127,7 @@ static void block(le_tension* d) {
   const int32_t n = d->block;
   const float sr = (float)d->sample_rate;
   /* the transport's 240-a-beat clock: it counts samples from the
-   * engine's build at the host's tempo, and the transport's position does
+   * engine's build at the song's tempo, and the transport's position does
    * not move it */
   float clock[LE_TENSION_BLOCK_MAX];
   {
@@ -3227,17 +3226,17 @@ static void block(le_tension* d) {
   for (int32_t v = 0; v < LE_TENSION_VOICE_SLOTS; ++v) queue_advance(&d->voices[v].q, n);
 }
 
-/* ---- Live's parameters to the engine ---- */
+/* ---- the parameters to the engine ---- */
 
 static float vfv(const float* v, int32_t p) { return v[p]; }
 
-/* A stored value as Live's parameter list sends it to the engine: link
+/* A preset's value as the engine takes it: link
  * `i` of 130 (bipolar amounts as a magnitude and a sign, the voices as a
  * count and a mono flag, the filter type as a family and a slope, the
  * LFO's division with its switch, the body as off or its type). */
 static float live_value(const float* v, int32_t i) {
-  /* the links Live fills in its parameters' order, by kind: 0 the value,
-   * 1 its magnitude, 2 its sign */
+  /* the links in the parameters' order, by kind: 0 the value, 1 its
+   * magnitude, 2 its sign */
   static const int16_t kPlain[][3] = {
       {5, LE_TENSION_FINE_TUNE, 0},           {8, LE_TENSION_PRIORITY, 0},
       {9, LE_TENSION_UNISON_DETUNE, 0},       {10, LE_TENSION_UNISON_DELAY, 0},
@@ -3424,7 +3423,7 @@ static void send_body(le_tension* d, float v) {
   }
 }
 
-/* Live's link `i` (0..129) taking the value `v`. */
+/* Link `i` (0..129) taking the value `v`. */
 static void send(le_tension* d, int32_t i, float v) {
   le_tension_ctl* p = &d->ctl;
   const float sr = (float)d->sample_rate;
@@ -3509,8 +3508,8 @@ static void send(le_tension* d, int32_t i, float v) {
       for (int32_t k = 0; k < LE_TENSION_VOICE_SLOTS; ++k) d->voices[k].pg_cnt = 1000;
       break;
     case 37: {
-      /* the exciter's type, then its three knobs again from what Live last
-       * sent, to the new exciter's own parameters */
+      /* the exciter's type, then its three knobs again from their last
+       * values, to the new exciter's parameters */
       d->sp.type = exc_type(clampi(v, 3));
       for (int32_t k = 0; k < LE_TENSION_VOICE_SLOTS; ++k) d->voices[k].s.bow_f = 0.0;
       static const int8_t kAgain[3] = {38, 43, 48};
@@ -3612,7 +3611,7 @@ static void adapter_init(le_tension* d) {
   knob_text(&d->a_q, FEXP(0.1f, 120.0f), 1.0f);
 }
 
-/* The engine's saved state, read back after its rebuild for the host's
+/* The engine's saved state, read back after its rebuild for the sample
  * rate: every value it saves, at six figures. */
 static void reload(le_tension* d) {
   adapter_init(d);
@@ -3644,8 +3643,8 @@ static void reload(le_tension* d) {
   b->dry.cur = b->dry.tgt = tv_cosf(b->mix.v), b->dry.cnt = 0;
   b->wet.cur = b->wet.tgt = tv_sinf(b->mix.v) * 0x1.666666p-2f, b->wet.cnt = 0;
   board_rebuild(b, (float)d->sample_rate);
-  /* the body's level snaps to its saved value; Live's own, at a step of
-   * its own, comes back as a ramp */
+  /* the body's level snaps to its saved value; the level control, at a
+   * step of its own, comes back as a ramp */
   d->body_level.v = round6(d->body_level.v);
   {
     /* the square curve's step from a value */
@@ -3746,7 +3745,7 @@ int32_t le_tension_init(le_tension* d, int32_t sample_rate) {
   d->bend_range = 1.0f / 6.0f;
   for (int32_t k = 0; k < 6; ++k) d->f_sign[k] = 1.0f;
   /* the filter adapter's knobs, read back from the filter's patch before
-   * Live's first send */
+   * the first values arrive */
   knob_text(&d->a_cut, FEXP(30.0f, 22000.0f), 295.001f);
   knob_text(&d->a_q, FEXP(0.1f, 120.0f), 0.361116f);
   for (int32_t v = 0; v < LE_TENSION_VOICE_SLOTS; ++v) glide_coef(&d->voices[v], p, sr);
@@ -3775,18 +3774,18 @@ void le_tension_set_values(le_tension* d, const float* values) {
   memcpy(old, d->values, sizeof(old));
   for (int32_t p = 0; p < LE_TENSION_PARAMS; ++p) d->values[p] = le_tension_clamp(p, values[p]);
   if (!d->loaded) {
-    /* Live sends every value at load; the engine, built at 44.1 kHz, then
-     * rebuilds itself for any other host rate from its state saved as text
-     * and is sent them all again. A new exciter type is sent the three
-     * exciter knobs again from what Live last sent, which at the first send
-     * is nothing yet: step 0 (the read-back skips them; the hammer's mass
+    /* Every value arrives at load; the engine, built at 44.1 kHz, then
+     * rebuilds itself for any other sample rate from its state saved as
+     * text and takes them all again. A new exciter type takes the three
+     * exciter knobs again from their last values, which at the first load
+     * are none yet: step 0 (the read-back skips them; the hammer's mass
      * takes the preset's step, not the patch's value, where the two steps
      * are the same) */
     for (int32_t i = 0; i < LE_TENSION_LINKS; ++i) {
       if (i != 2) send(d, i, live_value(d->values, i));
     }
     if (d->sample_rate == 44100) {
-      /* built at the host's rate already: the engine only resets */
+      /* built at this rate already: the engine only resets */
       for (int32_t v = 0; v < LE_TENSION_VOICE_SLOTS; ++v) voice_reset(d, &d->voices[v]);
       d->loaded = 1;
       return;
