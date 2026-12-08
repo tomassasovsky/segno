@@ -90,7 +90,7 @@ static double rh_ref_db(const float* y, const float* ref) {
   return e > 0.0 ? 10.0 * log10(e / s) : -300.0;
 }
 
-/* rate position, depth, BPM: 1/8 70 % 120; Bar 100 % 97 (the gain on a constant
+/* rate position, depth, BPM: 1/8 70 % 120; 1/4 100 % 97 (the gain on a constant
  * 1) */
 static const float RH_REF_PUMP_A[128] = {
     1, 1, 1, 1, 1, 1,
@@ -124,20 +124,20 @@ static const float RH_REF_PUMP_B[128] = {
     1, 1, 1, 1, 1, 1,
     1, 1, 1, 1, 1, 1,
     1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 0.0342051908,
+    0.011721544, 0.0146620404, 0.0182614475, 0.0226454623, 0.0279588513, 0.0343646407,
+    0.0420459658, 0.0512064546, 0.0620674454, 0.0748712048, 0.0898766741, 0.107354425,
+    0.127581686, 0.15083611, 0.177386358, 0.207481116, 0.241348863, 0.279151142,
+    0.320980787, 0.366846949, 0.416647971, 0.470146924, 0.52694571, 0.586458325,
+    0.647883892, 0.710176528, 0.772014737, 0.831761241, 0.887400389, 0.936413407,
+    0.97543931, 0.998714328, 1, 1, 1, 1,
     1, 1, 1, 1, 1, 1,
     1, 1, 1, 1, 1, 1,
-    1, 1, 1, 1, 1, 1,
-    1, 1, 1, 1, 1, 1,
-    1, 1, 1, 1, 1, 1,
-    1, 1, 1, 1, 1, 1,
-    1, 1, 1, 1, 1, 1,
-    1, 1, 1, 1, 1, 1,
-    1, 1, 1, 1, 1, 1,
-    1, 1, 1, 1, 1, 1,
-    1, 1, 1, 1, 1, 1,
-    1, 1, 1, 1, 1, 1,
-    1, 1, 1, 1, 1, 1,
-    1, 1};
+    1, 1, 1, 1, 0.150671437, 0.0109381983,
+    0.0137000093, 0.0170858782, 0.0212161019, 0.0262293164, 0.0322831422, 0.0395543538,
+    0.0482405983, 0.0585582368, 0.070742324, 0.0850477368, 0.101741582, 0.121099792,
+    0.143400863, 0.168917909, 0.197906554, 0.230601043, 0.267190009, 0.307784647,
+    0.352423579, 0.401041955};
 /* pattern, step, mix, BPM on noise (rh_noise from 12345): AABB 1/16 100 % 120;
  * <<<< 1/8 75 % 120; ABcccc 1/16T 50 % 132 */
 static const float RH_REF_SLICE_A[128] = {
@@ -285,8 +285,8 @@ static const float RH_REF_LPF_C[128] = {
 /* ---- The reference renders ---- */
 
 /* The Pumper matches the Looper X's: its gain on a constant 1 is the
- * reference's to the float floor (1/8 at 70 % and 120 BPM; Bar at 100 % and
- * 97 BPM), on both channels. */
+ * reference's to the float floor (1/8 at 70 % and 120 BPM; 1/4 at 100 % and
+ * 97 BPM, two ducks in its 1.5 s), on both channels. */
 static void test_pumper_matches_the_reference(void) {
   printf("test_pumper_matches_the_reference\n");
   static const struct {
@@ -294,7 +294,7 @@ static void test_pumper_matches_the_reference(void) {
     float depth;
     double bpm;
     const float* ref;
-  } c[2] = {{5, 0.7f, 120.0, RH_REF_PUMP_A}, {0, 1.0f, 97.0, RH_REF_PUMP_B}};
+  } c[2] = {{5, 0.7f, 120.0, RH_REF_PUMP_A}, {3, 1.0f, 97.0, RH_REF_PUMP_B}};
   const int n = RH_REF_N * RH_REF_STRIDE;
   float* g = (float*)malloc(sizeof(float) * (size_t)n);
   for (int k = 0; k < 2; ++k) {
@@ -818,6 +818,60 @@ static void test_pumper_ducks_on_a_jump_onto_the_grid(void) {
   dyn_free(fx);
 }
 
+/* The Pumper's ducks (1/16 at 120 BPM: every 6000 frames, 100 %) on a
+ * constant 1 through [n] frames from clock [from], with a gap of [gap]
+ * frames it does not run after frame [at] (0: none); their spacing's worst
+ * miss into [*worst] and their count returned. */
+static int rh_pump_spacing(uint32_t from, int n, int at, int gap,
+                           int* worst) {
+  le_fx_tempo t = rh_tempo(120.0);
+  t.anchor_clock = from;
+  le_fx_state* fx = rh_state(LE_FX_PUMPER, &t, RH_SR);
+  static int32_t types[LE_FX_MAX];
+  static float params[LE_FX_MAX][LE_FX_PARAMS];
+  for (int k = 0; k < LE_FX_MAX; ++k) types[k] = LE_FX_NONE;
+  types[0] = LE_FX_PUMPER;
+  params[0][0] = rh_rate(7);
+  params[0][1] = 1.0f;
+  float prev = 1.0f;
+  int last = -1;
+  int ducks = 0;
+  *worst = 0;
+  for (int i = 0; i < n; ++i) {
+    if (gap > 0 && i > at && i <= at + gap) continue;
+    fx->clock = from + (uint32_t)i;
+    float l = 1.0f;
+    float r = 1.0f;
+    fx_apply_chain(fx, RH_SR, RH_SR, &l, &r, 1, types, params, NULL);
+    if (l < 1.0f && prev == 1.0f) {
+      if (last >= 0 && abs(i - last - 6000) > *worst) {
+        *worst = abs(i - last - 6000);
+      }
+      last = i;
+      ++ducks;
+    }
+    prev = l;
+  }
+  dyn_free(fx);
+  return ducks;
+}
+
+/* Frames the Pumper misses (a gap shorter than a block, into the next
+ * block) and the FX clock wrapping past 2^32 leave its ducks on the grid. */
+static void test_pumper_through_gaps_and_the_wrap(void) {
+  printf("test_pumper_through_gaps_and_the_wrap\n");
+  int worst;
+  int k = rh_pump_spacing(1000u, RH_SR, 9000 + 60, 40, &worst);
+  printf("  a 40-frame gap: %d ducks, spacing within %d frames\n", k, worst);
+  CHECK(k >= 7);
+  CHECK(worst <= 1);
+  k = rh_pump_spacing(0xFFFFFFFFu - 20000u, RH_SR, 0, 0, &worst);
+  printf("  across the clock's wrap: %d ducks, spacing within %d frames\n", k,
+         worst);
+  CHECK(k >= 7);
+  CHECK(worst <= 1);
+}
+
 /* A Slicer that lands on a live slot plays from its first step (fading in
  * from the input over its 4 ms), not silence: AABB at 1/16, 100 %. */
 static void test_slicer_fresh_is_not_silent(void) {
@@ -854,6 +908,20 @@ static void test_lpf_lfo_starts_on_the_beat(void) {
   printf("  the first block's step %.3g, the LFO's own %.3g\n",
          (double)q.incr, (double)q.lfo_inc);
   CHECK(fabsf(q.incr - q.lfo_inc) <= 1e-6f * fabsf(q.lfo_inc));
+  /* Below beat 0 (a host's pre-roll) too, and across 0 the phase runs on
+   * forward: a beat on, it has moved a beat's worth, not back. */
+  le_lx_vf_lock(&q, -3.37);
+  le_lx_vf_block(&q, -3.37);
+  CHECK(fabsf(q.incr - q.lfo_inc) <= 1e-6f * fabsf(q.lfo_inc));
+  le_lx_vf_lock(&q, -0.25);
+  const float before = q.phase;
+  le_lx_vf_lock(&q, 0.25);
+  float moved = q.phase - before;
+  if (moved < 0.0f) moved += 2.0f;
+  printf("  from beat -0.25 to 0.25 the phase moves %.3f (a beat's worth "
+         "%.3f)\n",
+         (double)moved, (double)(0.5f * q.lfo_rate2));
+  CHECK(fabsf(moved - 0.5f * q.lfo_rate2) < 1e-5f);
 }
 
 /* A render's Pumper starts where the live one is (le_fx_pumper_seed_
@@ -1362,6 +1430,7 @@ static void run_rhythmic_tests(void) {
   test_pumper_new_rate_keeps_the_grid();
   test_rhythm_far_into_a_song();
   test_slicer_fresh_is_not_silent();
+  test_pumper_through_gaps_and_the_wrap();
   test_lpf_lfo_starts_on_the_beat();
   test_pumper_seed_matches_a_running_one();
   test_pumper_bar_follows_the_signature();

@@ -3266,9 +3266,12 @@ static int le_lx_block_enter(le_fx_lx_beat* st, uint32_t clock, double beat,
   *i = (int)(clock % LE_LX_BLOCK);
   const double first = beat - (double)*i * (double)qpf;
   int f = 0;
+  /* Frames it did not run (a gap of any length, counted on the clock as
+   * it wraps): what it counts to its next beat point lags by them. */
+  if (st->started && (uint32_t)(clock - st->clock) > 1u) f |= LE_LX_SKIPPED;
+  st->clock = clock;
   if (!st->started || block != st->block) {
     f |= LE_LX_NEW_BLOCK;
-    if (st->started && block != st->block + 1u) f |= LE_LX_SKIPPED;
     st->jump = st->started ? first - st->next : 0.0;
   } else {
     st->jump = beat - (st->beat + (double)*i * (double)st->line_qpf);

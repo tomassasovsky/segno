@@ -136,15 +136,24 @@ void le_lx_vf_init(le_lx_vf* q, float sr, double bps, const float* knob) {
   q->xf = 0.0f;
 }
 
+/* Where the beat at [pos] puts the LFO, 0 to 2 (a phase of -1 to 1, plus
+ * 1). Below beat 0 (a host's pre-roll) it carries on forward, the beat's
+ * line continued, not mirrored. */
+static double le_lx_vf_beat_phase(const le_lx_vf* q, double pos) {
+  double d = fmod(1.0 + pos * (double)q->lfo_rate2, 2.0);
+  if (d < 0.0) d += 2.0;
+  return d;
+}
+
 void le_lx_vf_lock(le_lx_vf* q, double pos) {
-  const double d = fmod(1.0 + fabs(pos) * (double)q->lfo_rate2, 2.0);
+  const double d = le_lx_vf_beat_phase(q, pos);
   q->phase = (float)d - 1.0f;
 }
 
 void le_lx_vf_block(le_lx_vf* q, double pos) {
   float incr = q->lfo_inc;
   /* The LFO's phase pulled toward the beat's. */
-  const double d = fmod(1.0 + fabs(pos) * (double)q->lfo_rate2, 2.0);
+  const double d = le_lx_vf_beat_phase(q, pos);
   const float t0 = (float)d;
   float tgt = t0 - 1.0f;
   const float ph = q->phase;

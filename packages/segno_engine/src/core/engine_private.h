@@ -727,6 +727,7 @@ typedef struct le_fx_lx_beat {
   float qpf;
   int32_t started;
   uint32_t block;
+  uint32_t clock; /* the last frame it ran */
   double beat;
   double next;
   double jump;    /* how far the beat left its line at the last frame */
