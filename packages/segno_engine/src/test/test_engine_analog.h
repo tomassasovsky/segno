@@ -673,6 +673,41 @@ static void test_engine_analog_second_load(void) {
   CHECK(memcmp(ref_r, r, sizeof(r)) == 0);
 }
 
+/* Unison 4 at the longest delay with the bend moving: every copy's queue
+ * keeps the release, and the bend's latest value; so do the keys' queue
+ * and the allocator's under a flood of bends in one block. */
+static void test_analog_queues_keep_keys(void) {
+  printf("test_analog_queues_keep_keys\n");
+  float l[480], r[480];
+  analog_reference(&g_analog);
+  analog_set(&g_analog, LE_ANALOG_UNISON_ON, 1.0f);
+  analog_set(&g_analog, LE_ANALOG_UNISON, 1.0f);
+  analog_set(&g_analog, LE_ANALOG_UNISON_DELAY, 1.0f);
+  CHECK(le_analog_note_on(&g_analog, 1, 60, 127, 0) == 0);
+  le_analog_render(&g_analog, l, r, 480);
+  for (int32_t k = 0; k < 200; ++k) {
+    le_analog_expression(&g_analog, LE_SYNTH_BEND, (float)(k % 50) / 50.0f);
+    le_analog_render(&g_analog, l, r, 120);
+  }
+  le_analog_expression(&g_analog, LE_SYNTH_BEND, 0.5f);
+  le_analog_note_off(&g_analog, 1);
+  for (int32_t k = 0; k < 40; ++k) le_analog_render(&g_analog, l, r, 480);
+  for (int32_t j = 0; j < 4; ++j) {
+    CHECK(g_analog.voices[8 * j].held == 0);
+    CHECK(g_analog.voices[8 * j].bend == g_analog.voices[0].bend);
+  }
+  CHECK(g_analog.voices[0].bend > 0.4f);
+  /* 300 bends and a release between two blocks */
+  analog_reference(&g_analog);
+  CHECK(le_analog_note_on(&g_analog, 1, 60, 127, 0) == 0);
+  le_analog_render(&g_analog, l, r, 96);
+  for (int32_t k = 0; k < 300; ++k) le_analog_expression(&g_analog, LE_SYNTH_BEND, (float)k / 300.0f);
+  le_analog_note_off(&g_analog, 1);
+  le_analog_render(&g_analog, l, r, 96);
+  CHECK(g_analog.voices[0].held == 0);
+  CHECK(g_analog.voices[0].bend > 0.9f);
+}
+
 static void run_analog_tests(void) {
   test_analog_levels();
   test_analog_c4_period();
@@ -691,6 +726,7 @@ static void run_analog_tests(void) {
   test_analog_fade_oldest();
   test_analog_voice_limit();
   test_analog_cut_fades();
+  test_analog_queues_keep_keys();
   test_engine_analog_slot_matches_offline();
   test_engine_analog_params_and_switching();
   test_engine_analog_midi();

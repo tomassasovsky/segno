@@ -2037,8 +2037,35 @@ static void queue_advance(le_analog_queue* q, int32_t n) {
   q->n = k;
 }
 
+static int is_expression(uint8_t kind) { return kind == EV_BEND || kind == EV_PRESSURE || kind == EV_MOD; }
+
+/* Segno: room in a full queue for an event of `kind`. Live's queues grow;
+ * these hold a fixed count, and a key or pedal event must never be lost.
+ * The oldest bend, pressure or mod wheel value that a later one of its
+ * kind replaces (the new event included) gives up its place; failing
+ * that, a key or pedal event takes the oldest expression value's place.
+ * Returns 0 when the event must be dropped: an expression event with only
+ * keys queued. */
+static int make_room(le_analog_ev* ev, int32_t* n, int32_t cap, uint8_t kind) {
+  if (*n < cap) return 1;
+  int32_t drop = -1, first = -1;
+  for (int32_t i = 0; i < *n && drop < 0; ++i) {
+    if (!is_expression(ev[i].kind)) continue;
+    if (first < 0) first = i;
+    if (ev[i].kind == kind) drop = i;
+    for (int32_t j = i + 1; j < *n && drop < 0; ++j) {
+      if (ev[j].kind == ev[i].kind) drop = i;
+    }
+  }
+  if (drop < 0 && !is_expression(kind)) drop = first;
+  if (drop < 0) return 0;
+  memmove(ev + drop, ev + drop + 1, sizeof(*ev) * (size_t)(*n - drop - 1));
+  *n -= 1;
+  return 1;
+}
+
 static void queue_push(le_analog_queue* q, le_analog_ev e) {
-  if (q->n >= LE_ANALOG_EVENTS) return;
+  if (!make_room(q->ev, &q->n, LE_ANALOG_EVENTS, e.kind)) return;
   int32_t i = q->n;
   while (i > 0 && q->ev[i - 1].at > e.at) {
     q->ev[i] = q->ev[i - 1];
@@ -2592,7 +2619,7 @@ static void send(le_analog* d, int32_t i, float v) {
 /* ---- the keys: Live's note cleaner, voice allocator and unison ---- */
 
 static void input_push(le_analog* d, uint8_t kind, int32_t note, int32_t value, float x) {
-  if (d->input_n >= LE_ANALOG_INPUT) return;
+  if (!make_room(d->input, &d->input_n, LE_ANALOG_INPUT, kind)) return;
   d->input[d->input_n++] = (le_analog_ev){d->event_at, kind, (uint8_t)note, (uint8_t)value, 0, x};
 }
 
@@ -2600,7 +2627,7 @@ static void input_push(le_analog* d, uint8_t kind, int32_t note, int32_t value, 
 static void slot_push(le_analog* d, int32_t s, uint8_t kind, int32_t note, int32_t value, uint8_t flags) {
   if (s < 0 || s >= LE_ANALOG_VOICES) return;
   le_analog_queue* q = &d->slot_q[s];
-  if (q->n >= LE_ANALOG_EVENTS) return;
+  if (!make_room(q->ev, &q->n, LE_ANALOG_EVENTS, kind)) return;
   q->ev[q->n++] = (le_analog_ev){d->ev_at, kind, (uint8_t)note, (uint8_t)value, flags, 0.0f};
 }
 
@@ -2806,7 +2833,7 @@ static void alloc_event(le_analog* d, const le_analog_ev* e) {
   } else {
     for (int32_t s = 0; s < P && s < LE_ANALOG_VOICES; ++s) {
       le_analog_queue* q = &d->slot_q[s];
-      if (q->n < LE_ANALOG_EVENTS) q->ev[q->n++] = *e;
+      if (make_room(q->ev, &q->n, LE_ANALOG_EVENTS, e->kind)) q->ev[q->n++] = *e;
     }
   }
 }
