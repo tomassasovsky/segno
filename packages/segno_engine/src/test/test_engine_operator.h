@@ -121,6 +121,25 @@ static void test_operator_sine_table_rounding(void) {
   CHECK(memcmp(l, want, sizeof(want)) == 0);
 }
 
+/* An LFO at full amount takes the increment's factor below 0, and the
+ * phase runs backwards: a Saw Up LFO starts at -1, so a C3 sine's first
+ * samples are Live's falling ones (round 12 lfo-zero-a100). */
+static void test_operator_lfo_reverses_phase(void) {
+  printf("test_operator_lfo_reverses_phase\n");
+  static float l[64], r[64];
+  static const float want[4] = {-0x1.1887b2p-6f, -0x1.187ac2p-5f, -0x1.a49aa8p-5f, -0x1.184bfcp-4f};
+  opr_reference(&g_opr);
+  opr_op(&g_opr, 0, LE_OPERATOR_OP_LFO_ON, 1.0f);
+  opr_set(&g_opr, LE_OPERATOR_LFO_ON, 1.0f);
+  opr_set(&g_opr, LE_OPERATOR_LFO_TYPE, 3.0f);
+  opr_set(&g_opr, LE_OPERATOR_LFO_RATE, 105.0f);
+  opr_set(&g_opr, LE_OPERATOR_LFO_AMOUNT, 1.0f);
+  opr_set(&g_opr, LE_OPERATOR_LFO_DEST_AMOUNT, 0.0f);
+  CHECK(le_operator_note_on(&g_opr, 1, 48, 127, 0) == 0);
+  le_operator_render(&g_opr, l, r, 64);
+  CHECK(memcmp(l, want, sizeof(want)) == 0);
+}
+
 static void test_operator_every_wave_and_algorithm(void) {
   printf("test_operator_every_wave_and_algorithm\n");
   enum { N = 4800 };
@@ -836,6 +855,7 @@ static void run_operator_tests(void) {
   test_operator_sine_level();
   test_operator_kernel_order();
   test_operator_sine_table_rounding();
+  test_operator_lfo_reverses_phase();
   test_operator_every_wave_and_algorithm();
   test_operator_fm_depth();
   test_operator_tone_route_accumulates();

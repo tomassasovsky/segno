@@ -1143,8 +1143,8 @@ typedef struct kernel_ctx {
 /* The four operators of one engine sample, side by side: each reads the buses of the previous sample (or its
  * own last output, through the feedback filter), so every modulation path
  * is a sample late, and the outputs add to the buses A first. `mul` is the LFO's
- * and pitch envelope's factor on each increment, < 0 for none. Returns the
- * output bus. */
+ * and pitch envelope's factor on each increment (1 for none); a negative
+ * factor runs the phase backwards. Returns the output bus. */
 static float osc_tick(le_operator_voice* v, int32_t alg, int interp, const float* mul) {
   float prev[4];
   memcpy(prev, v->bus, sizeof(prev));
@@ -1161,7 +1161,7 @@ static float osc_tick(le_operator_voice* v, int32_t alg, int interp, const float
   float s[LE_OPERATOR_OPS];
   for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) {
     le_operator_osc* o = &v->osc[op];
-    const float inc = mul[op] < 0.0f ? o->inc : o->inc * mul[op];
+    const float inc = o->inc * mul[op];
     const float p = o->phase + (inc + o->y);
     const int32_t ip = (int32_t)p;
     const int32_t idx = (N_TABLE - 1) & ip;
@@ -1224,9 +1224,10 @@ static void lfo_tick(le_operator_voice* v, int interp) {
 }
 
 /* The operators' factor on the increment: the pitch envelope's last ratio
- * (or 1) plus the LFO (or 0), for the kernels that take one. */
+ * (or 1) plus the LFO (or 0), 1 when neither runs. The LFO at full amount
+ * takes it below 0. */
 static float osc_mul(const le_operator_voice* v, const kernel_ctx* k, int32_t op) {
-  if (!k->penv_on && k->lfo_kind == 0) return -1.0f;
+  if (!k->penv_on && k->lfo_kind == 0) return 1.0f;
   const float p = k->penv_on && k->penv_op[op] ? v->pmul_prev : 1.0f;
   const float l = k->lfo_kind != 0 && k->lfo_op[op] ? v->lfo_a : 0.0f;
   return k->penv_on ? p + l : (k->lfo_kind != 0 ? l + 1.0f : p);
