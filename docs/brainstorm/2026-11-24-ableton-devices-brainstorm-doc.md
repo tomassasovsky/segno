@@ -1807,6 +1807,11 @@ both devices (see "Analog: behavior"). Tags: **[Segno]** Segno's own choice.
 - Analog's envelope (segments straight), LFO (one per voice, from the
   transport's clock), amp. The LFO's sample-and-hold and smooth random waves
   draw on a generator seeded by the module's memory address.
+- The transport's clock counts samples from the engine's build at the
+  host's tempo; the transport's position and its play state do not move it.
+  The idle voices' round robin counts blocks from the build too. So a
+  synced LFO's phase and the vibrato phase of a voice not yet played depend
+  only on how long the engine has run.
 
 ### Body and soundboard
 
@@ -1832,17 +1837,38 @@ both devices (see "Analog: behavior"). Tags: **[Segno]** Segno's own choice.
 ### Checked against Live
 
 - Segno's check renders the values and notes through `tension_voice.c` as
-  Live's host calls the device: the values, then the rate, a 32-sample call
-  and nine of 512 before the render, 512-sample calls after it.
+  Live's host calls the device: the values, then the rate (the engine
+  rebuilds itself), ten calls of 512 samples before the render, 512-sample
+  calls after it. Live's renders fix the ten calls: the idle round robin
+  and the transport's clock count from the build, the vibrato renders that
+  start a note at 0.25 s or play a voice that was idle show the round robin
+  had run 5120 samples, and the synced-LFO renders null at 5120 and at no
+  other count on the same 1 ms grid (5168 and 5216 break them). The grid
+  alone cannot tell 5120 from a 32-sample call and nine of 512, which the
+  check used before: both leave 32 samples of a block.
 - Segno against Live's renders (436 fit, 201 held out; the copies of the
-  held-out folders left out): 369 of 436 fit renders null below -90 dB (366
-  of the 377 with no random source), held out 96 of 201 (92 of 100). The
-  model this replaces:
-  61 fit renders below -90 dB, none held out. What stays apart is Live's:
-  its random draws (Keyboard and Vibrato Error, the LFO's random waves), and
-  history Live's instance carries into a render (the transport's clock under
-  a synced LFO, the vibrato's phase on a voice played before, a glide's
-  start, the order of simultaneous releases in a mono chord).
+  held-out folders left out): 376 of 436 fit renders null below -90 dB (373
+  of the 377 with no random source), held out 100 of 201 (96 of 100). With
+  the earlier 32 + 9 x 512 the counts were 369 (366) and 96 (92); no render
+  that nulled then fails now. The model this replaces: 61 fit renders below
+  -90 dB, none held out.
+- What stays apart is Live's random draws (Keyboard and Vibrato Error, the
+  LFO's random waves), and eight renders with no random source:
+  - The mono chord `sbb9-relc4-tri`: in the 39 other renders whose sound
+    depends on the order of simultaneous releases, the releases fit lowest
+    key first. This one nulls only with key 60 released last;
+    it is the only render whose chord holds a key that sounded earlier in
+    the same clip. One render cannot tell whether that is the rule; renders
+    that vary which chord key sounded before would.
+  - Electric Basic Bass (`ebb8-c4-e4`, `ebb8-tri`, `v-electric-basic-bass`,
+    -78 to -80 dB): the notes above C4 on voices not yet played sound as if
+    the tuning correction computed at the strike were 8e-6 (relative)
+    smaller; C3 and C4 null.
+  - Moving Space Alarm (`p-moving-space-alarm-at69` and the three
+    `v-moving-space-alarm` renders): a bowed string, which grows any
+    difference; the note above C4 differs by 2e-5 from the strike on, and
+    the chord render matches until its vibrato starts. Both presets glide
+    legato; neither is settled.
 
 
 ## Decisions
