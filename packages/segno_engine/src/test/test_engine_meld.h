@@ -433,6 +433,24 @@ static void test_meld_noise_loop_high_rates(void) {
   }
 }
 
+/* A mod wheel or pressure value reaches the copies a slot's last note did
+ * not start: a Unison 2 note after the wheel moved starts all three
+ * copies at the new value. */
+static void test_meld_controller_reaches_every_copy(void) {
+  printf("test_meld_controller_reaches_every_copy\n");
+  meld_reference(&g_meld);
+  meld_set(&g_meld, LE_MELD_UNISON, 2.0f);
+  le_meld_expression(&g_meld, LE_SYNTH_MOD, 1.0f);
+  le_meld_expression(&g_meld, LE_SYNTH_PRESSURE, 0.5f);
+  CHECK(le_meld_note_on(&g_meld, 1, 60, 127, 0) == 0);
+  const le_meld_voice* v = &g_meld.voices[0];
+  CHECK(v->copies == LE_MELD_COPIES);
+  for (int32_t c = 0; c < LE_MELD_COPIES; ++c) {
+    CHECK(v->c[c].mod_wheel.cur == 1.0f && v->c[c].mod_wheel.target == 1.0f);
+    CHECK(v->c[c].pressure.cur == 0.5f && v->c[c].pressure.target == 0.5f);
+  }
+}
+
 /* Rendering in any block size gives the same samples; Engine B waits out
  * its delay. */
 static void test_meld_block_size_and_delay(void) {
@@ -971,6 +989,7 @@ static void run_meld_tests(void) {
   test_meld_seventeen_keys();
   test_meld_note_after_cut();
   test_meld_noise_loop_high_rates();
+  test_meld_controller_reaches_every_copy();
   test_meld_tempo_change();
   test_meld_noise_loop_per_rate();
   test_meld_republish_keeps_lfo_mods();

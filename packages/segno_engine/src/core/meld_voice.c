@@ -2368,13 +2368,15 @@ int32_t le_meld_sustain(le_meld* d, uint32_t origin, int on) {
   return 0;
 }
 
-/* A new mod wheel or pressure value reaches every slot's copies, as many
- * as the slot's last note started: each smoother moves to it over its
- * length, or jumps there while its note's first sample is still to come. */
+/* A new mod wheel or pressure value reaches every copy of every slot:
+ * each smoother moves to it over its length, or jumps there while its
+ * note's first sample is still to come. Segno: the copies past the
+ * slot's last note get it too, so a later note with more unison copies
+ * starts every copy at the current value, not at one left from before. */
 static void controller_to_copies(le_meld* d, int32_t kind, float value) {
   for (int32_t i = 0; i < LE_MELD_VOICE_SLOTS; ++i) {
     le_meld_voice* v = &d->voices[i];
-    for (int32_t c = 0; c < v->copies; ++c) {
+    for (int32_t c = 0; c < LE_MELD_COPIES; ++c) {
       le_meld_copy* cp = &v->c[c];
       mm_ramp* r = kind == LE_SYNTH_MOD ? &cp->mod_wheel : &cp->pressure;
       if (cp->a_trigger) {
