@@ -75,6 +75,7 @@ const le_inst_device le_inst_devices[LE_INST_DEVICE_COUNT] = {
 
 _Static_assert((int)LE_DRIFT_PARAMS <= (int)LE_INST_DEVICE_MAX_PARAMS &&
                    (int)LE_OPERATOR_PARAMS <= (int)LE_INST_DEVICE_MAX_PARAMS &&
+                   (int)LE_MELD_PARAMS <= (int)LE_INST_DEVICE_MAX_PARAMS &&
                    (int)LE_ANALOG_PARAMS <= (int)LE_INST_DEVICE_MAX_PARAMS &&
                    (int)LE_ELECTRIC_PARAMS <= (int)LE_INST_DEVICE_MAX_PARAMS,
                "LE_INST_DEVICE_MAX_PARAMS holds every device's parameters");
