@@ -1,4 +1,4 @@
-<!-- cspell:words fmaf heatsinks Omron lofi powf aubio BLEP BLAMP unnormalized Clob Sallen linearised transconductance unmodulated autocorrelation tfz unmeasured retriggered isolations Geigerzaehler Bellatine Keystrike Numan uncentred dfit Grimer Perc Tesseract Tesseract's auxenv fdrive fltkey keyscale lfofree minatt noteoff penv penvd rndpan Basscycle spr Floot Halfstep fenv restruck fmdrive oscvol unsmoothed circ nornd Cardano baselined prewarped unnormalised mt19937 Cytomic diodeshaper buffershaper sqrt -->
+<!-- cspell:words fmaf heatsinks Omron lofi powf aubio BLEP BLAMP unnormalized Clob Sallen linearised transconductance unmodulated autocorrelation tfz unmeasured retriggered isolations Geigerzaehler Bellatine Keystrike Numan uncentred dfit Grimer Perc Tesseract Tesseract's auxenv fdrive fltkey keyscale lfofree minatt noteoff penv penvd rndpan Basscycle spr Floot Halfstep fenv restruck fmdrive oscvol unsmoothed circ nornd Cardano baselined prewarped unnormalised mt19937 Cytomic diodeshaper buffershaper sqrt opbass tess basscycle -->
 # Segno — Progress & Roadmap
 
 <!-- cspell:words hashlib manufacturability unassembled Axicom Mbps raucs multicore smarttune -->
@@ -146,6 +146,20 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
   in the last place), three presets that combine several features at once,
   and everything random per instance (random pan and phases, S&H and noise
   LFOs, Noise White).
+- 2026-12-08: 320 below -60 dB, 309 below -90 and 303 below -100; the
+  held-out set 20, 15 and 10. The wave tables follow a 4096-point FFT whose
+  every rounding Live's renders fix (Saw and Square amplitudes in single
+  precision), which closes the dense FM chains (alg-00 to alg-09 and fm-b
+  to the bit) and the basscycle presets; Saw D's ramp and the Antialias
+  decimator use fused multiply-adds; the LFO at full amount runs an
+  operator's phase backwards; a tick hands the LFO's output to its
+  destination B after the tick's sample; and the modulators fade out with
+  the carriers. Still open: an operator Volume stored as a round number
+  reaches the voice a unit in the last place off (0.5 as 0.50000006), which
+  is the whole residual of seven tone and FM renders; the OSR
+  self-oscillation renders, whose circuit matches Live's on the same input,
+  likely from the same kind of conversion of the cutoff; tess and opbass;
+  and everything random per instance.
 - Round 7 and the held-out round (scorer round 2): Sync on the song's
   sixteenths, LFO Rate and the crossfades taking controllers as bipolar
   (Analog Bouquet Brass now passes), the MS2 high-pass's damping, legato
