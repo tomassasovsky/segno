@@ -9,8 +9,6 @@ environment:
   flutter: ^3.50.0
 
 dependencies:
-  ableton_preset:
-    path: packages/ableton_preset
   backing_repository:
     path: packages/backing_repository
   bloc: ^9.2.1
@@ -73,6 +71,11 @@ dependencies:
     path: packages/wifi_repository
 
 dev_dependencies:
+  # Tool-only: tool/check_no_widget_methods.dart resolves every package's
+  # lib/ with the app's package config. No app code imports it; the app will
+  # reach it through a repository.
+  ableton_preset:
+    path: packages/ableton_preset
   # tool/check_no_widget_methods.dart resolves the app with it.
   analyzer: ^14.7.0
   bloc_lint: ^0.4.1

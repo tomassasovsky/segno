@@ -95,6 +95,22 @@ void main() {
       expect(preset.values, {'P': const StoredValue('1')});
     });
 
+    test('reads a range whose bounds are not finite as missing bounds', () {
+      final preset = _decode(
+        devicePreset('Drift', [
+          manual('A', 1, min: double.nan, max: 2),
+          manual('B', 1, min: 0, max: double.nan),
+          manual('C', 1, min: double.negativeInfinity, max: double.infinity),
+        ]),
+      );
+      expect(preset.values, {
+        'A': const StoredValue('1', max: 2),
+        'B': const StoredValue('1', min: 0),
+        'C': const StoredValue('1'),
+      });
+      expect(preset.unread, isEmpty);
+    });
+
     test('reads any device, known to Segno or not', () {
       final preset = _decode(
         devicePreset('Operator', [manual('Volume', 0.5, min: 0, max: 1)]),

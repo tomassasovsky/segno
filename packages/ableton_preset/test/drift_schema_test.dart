@@ -30,6 +30,7 @@ void main() {
       ]);
       expect(values.unmapped, isEmpty);
       expect(values.missing, isEmpty);
+      expect(values.clamped, isEmpty);
     });
 
     test('reads the device switch', () {
@@ -253,7 +254,7 @@ void main() {
       );
     });
 
-    test("clamps a number to the preset's narrower stored range", () {
+    test("ignores the preset's MIDI mapping range", () {
       final preset = _drift(
         _with({
           'Mixer_OscillatorGain1': manual(
@@ -264,10 +265,9 @@ void main() {
           ),
         }),
       );
-      expect(
-        schema.read(preset).values['Mixer_OscillatorGain1'],
-        const NumberValue(1),
-      );
+      final values = schema.read(preset);
+      expect(values.values['Mixer_OscillatorGain1'], const NumberValue(1.5));
+      expect(values.clamped, isEmpty);
     });
 
     test("clamps a number to Drift's range when the stored one is wider", () {
@@ -278,13 +278,43 @@ void main() {
           'Global_Glide': manual('Global_Glide', -1),
         }),
       );
-      final values = schema.read(preset).values;
+      final read = schema.read(preset);
+      final values = read.values;
       expect(values['Filter_Resonance'], const NumberValue(1.01));
       expect(values['Filter_Frequency'], const NumberValue(20));
       expect(values['Global_Glide'], const NumberValue(0));
+      expect(read.clamped, [
+        'Filter_Frequency',
+        'Filter_Resonance',
+        'Global_Glide',
+      ]);
     });
 
-    test("keeps a value at Live's computed range ends", () {
+    test('reads a number whose stored range is not finite', () {
+      final preset = _drift(
+        _with({
+          'Filter_Frequency': manual(
+            'Filter_Frequency',
+            440,
+            min: double.nan,
+            max: 19999.9961,
+          ),
+          'Filter_HiPassFrequency': manual(
+            'Filter_HiPassFrequency',
+            99999,
+            min: 9.99999905,
+            max: double.nan,
+          ),
+        }),
+      );
+      final values = schema.read(preset);
+      expect(values.values['Filter_Frequency'], const NumberValue(440));
+      expect(values.values['Filter_HiPassFrequency'], const NumberValue(20480));
+      expect(values.unmapped, isEmpty);
+      expect(values.clamped, ['Filter_HiPassFrequency']);
+    });
+
+    test("snaps a value at Live's computed range ends to Drift's", () {
       final preset = _drift(
         _with({
           'Filter_Frequency': manual(
@@ -293,12 +323,21 @@ void main() {
             min: 19.9999981,
             max: 19999.9961,
           ),
+          'Mixer_OscillatorGain2': manual(
+            'Mixer_OscillatorGain2',
+            1.99526799,
+            min: 0,
+            max: 1.99526799,
+          ),
         }),
       );
+      final read = schema.read(preset);
+      expect(read.values['Filter_Frequency'], const NumberValue(20));
       expect(
-        schema.read(preset).values['Filter_Frequency'],
-        const NumberValue(19.9999981),
+        read.values['Mixer_OscillatorGain2'],
+        const NumberValue(1.9952623149688795),
       );
+      expect(read.clamped, isEmpty);
     });
 
     test('rounds and clamps a stepped value', () {
@@ -307,12 +346,22 @@ void main() {
           'Oscillator1_Transpose': manual('Oscillator1_Transpose', 7),
           'Global_Transpose': manual('Global_Transpose', '-12.4'),
           'Global_VoiceCount': leaf('Global_VoiceCount', -3),
+          'Lfo_SyncedRate': manual('Lfo_SyncedRate', 21.4),
+          'Lfo_Shape': manual('Lfo_Shape', -1e300),
         }),
       );
-      final values = schema.read(preset).values;
+      final read = schema.read(preset);
+      final values = read.values;
       expect(values['Oscillator1_Transpose'], const IntegerValue(3));
       expect(values['Global_Transpose'], const IntegerValue(-12));
       expect(values['Global_VoiceCount'], const IntegerValue(0));
+      expect(values['Lfo_SyncedRate'], const IntegerValue(21));
+      expect(values['Lfo_Shape'], const IntegerValue(0));
+      expect(read.clamped, [
+        'Oscillator1_Transpose',
+        'Lfo_Shape',
+        'Global_VoiceCount',
+      ]);
     });
 
     test('lists values it cannot read as unmapped', () {

@@ -12,15 +12,17 @@ Pure Dart, no Flutter dependency.
   preset's name and folder path, the values, and the elements it could not
   read. A rack is read as its rack device, without parameters.
 - A `DeviceSchema` types a device's values. `DriftSchema` covers all 83
-  parameters Drift stores: numbers clamped to the stored range, stepped
+  parameters Drift stores: numbers clamped to Drift's own range (not the
+  preset's `MidiControllerRange`, which is the MIDI mapping's), stepped
   integers, switches, and choices named in stored order (the oscillator
   types, modulation sources, matrix targets, voice modes and filter types).
-  `DeviceValues` lists the parameters it could not map and the ones the
-  preset does not store.
+  `DeviceValues` lists the parameters it could not map, the ones the
+  preset does not store, and the ones it clamped.
 - `PresetLibrary.scan` walks a folder (a USB drive, Internal, or Live's own
   `Ableton Live Devices`), reads each preset once, and lists them by device
-  with Live's folder names. Each entry is playable (Drift), an unsupported
-  device, a rack, or unreadable with the reason.
+  with Live's folder names. Each entry is a device preset or a rack, with
+  its device, or unreadable with the reason. Which devices Segno plays is
+  not this package's decision.
 
 ## Boundary
 
