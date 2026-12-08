@@ -295,7 +295,8 @@ step plus the last offset; band-limiting uses the unclamped effective step:
   Cut (Live's 1 ms fade), the engine's voice limit. Mono's stack drops a
   released origin's entries all at once (one restart, and another origin's
   same note plays on); a full stack lets go of its oldest entry. The
-  engine's budget fades the voice struck longest ago.
+  engine's voice limit caps Mono's lanes as it caps a slot's, and its
+  budget fades the voice struck longest ago.
 
 ### What cannot null, and why
 

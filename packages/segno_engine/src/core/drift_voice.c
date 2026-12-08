@@ -1963,7 +1963,10 @@ static const int32_t kMonoTranspose[4] = {0, -12, -12, -24};
 
 static void mono_start(le_drift* d, int32_t note, float vel) {
   le_drift_block* blk = &d->blocks[0];
-  for (int32_t k = 0; k < LE_DRIFT_LANES; ++k) {
+  /* under an engine voice limit below four, only that many lanes play, as
+   * in a slot */
+  const int32_t lanes = LE_DRIFT_LANES < d->voice_limit ? LE_DRIFT_LANES : d->voice_limit;
+  for (int32_t k = 0; k < lanes; ++k) {
     start_on_lane(d, blk, k, note + kMonoTranspose[k], vel);
   }
   d->mono_current = note;

@@ -1265,6 +1265,20 @@ static void test_drift_restruck_note_order(void) {
   CHECK(le_drift_held(&g_drift, 3));
 }
 
+/* Mono under an engine voice limit below four plays only that many of its
+ * lanes, as a slot does. */
+static void test_drift_mono_voice_limit(void) {
+  printf("test_drift_mono_voice_limit\n");
+  static float l[64], r[64];
+  drift_init(&g_drift, DRIFT_SR);
+  drift_set(&g_drift, LE_DRIFT_VOICE_MODE, 1.0f);
+  le_drift_set_voice_limit(&g_drift, 2);
+  CHECK(le_drift_note_on(&g_drift, 1, 60, 100, 0) == 0);
+  le_drift_render(&g_drift, l, r, 64);
+  CHECK(le_drift_active(&g_drift) == 2);
+  CHECK(drift_lane(&g_drift, 1)->gate == 1.0f && drift_lane(&g_drift, 2)->gate == 0.0f);
+}
+
 static void run_drift_tests(void) {
   test_drift_every_type_renders();
   test_drift_filter_self_oscillates();
@@ -1300,6 +1314,7 @@ static void run_drift_tests(void) {
   test_drift_mono_same_note_two_sources();
   test_drift_mono_full_stack();
   test_drift_restruck_note_order();
+  test_drift_mono_voice_limit();
   test_engine_drift_slot_matches_offline();
   test_engine_drift_voice_budget();
   test_engine_drift_params_and_switching();
