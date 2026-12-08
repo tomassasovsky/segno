@@ -2036,10 +2036,11 @@ external int le_engine_set_instrument(
   ffi.Pointer<ffi.Float> params,
 );
 
-/// Gives `slot` device `device` (LE_INST_DEVICE_DRIFT or
-/// LE_INST_DEVICE_OPERATOR) with `values` (the device's parameter count of
-/// them: LE_DRIFT_PARAMS in le_drift_param order, LE_OPERATOR_PARAMS in
-/// le_operator_param order; NULL: the device's defaults; each clamped to its
+/// Gives `slot` device `device` (LE_INST_DEVICE_DRIFT,
+/// LE_INST_DEVICE_OPERATOR or LE_INST_DEVICE_MELD) with `values` (the
+/// device's parameter count of them: LE_DRIFT_PARAMS in le_drift_param
+/// order, LE_OPERATOR_PARAMS in le_operator_param order, LE_MELD_PARAMS in
+/// le_meld_param order; NULL: the device's defaults; each clamped to its
 /// range). Ends a patch or device the slot
 /// played (its voices fade). Returns LE_OK, LE_ERR_INVALID (a bad slot,
 /// device or NaN value), LE_ERR_CAPACITY (the note-on ring is full: nothing
