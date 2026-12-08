@@ -247,10 +247,11 @@ void le_synth_share_clock(le_synth* s, uint64_t* clock);
 
 /* The start number of the oldest sounding voice, or UINT64_MAX when none
  * sounds; le_synth_fade_oldest fades that voice in place (counted as
- * stolen) and returns 1, or 0 when none sounds. The engine's budget across
- * every instrument. */
-uint64_t le_synth_oldest(const le_synth* s);
-int32_t le_synth_fade_oldest(le_synth* s);
+ * stolen) and returns 1, or 0 when none sounds. With `released`, only
+ * released or sustained voices count, as the synth's own stealing takes
+ * them before held ones. The engine's budget across every instrument. */
+uint64_t le_synth_oldest(const le_synth* s, int released);
+int32_t le_synth_fade_oldest(le_synth* s, int released);
 
 /* Renders `frames` into bus[0..n_bus-1] (each zeroed first; a NULL bus is
  * skipped, its voices still advance). Instrument i writes bus[i]. */

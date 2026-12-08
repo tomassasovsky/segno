@@ -3574,7 +3574,7 @@ void le_analog_set_voice_limit(le_analog* d, int32_t limit) {
   d->voice_limit = limit > LE_ANALOG_VOICES ? LE_ANALOG_VOICES : limit;
   d->o_dirty = 1; /* the unison copies it allows, at the next block */
   while (le_analog_active(d) > d->voice_limit) {
-    if (!le_analog_fade_oldest(d)) break;
+    if (!le_analog_fade_oldest(d, 0)) break;
   }
 }
 
@@ -3582,24 +3582,41 @@ void le_analog_share_clock(le_analog* d, uint64_t* clock) {
   if (d != NULL) d->start_clock = clock;
 }
 
-uint64_t le_analog_oldest(const le_analog* d) {
-  uint64_t old = UINT64_MAX;
-  if (d == NULL) return old;
-  for (int32_t v = 0; v < LE_ANALOG_VOICES; ++v) {
-    if (d->voices[v].active && d->voices[v].fade_dir >= 0 && d->v_start[v] < old) old = d->v_start[v];
+/* Whether voice v's note is let go: released, or held on by the sustain
+ * pedal (no key holds it). A note's unison copies share its slot; in Mono
+ * the note is let go once no key is down. */
+static int voice_let_go(const le_analog* d, int32_t v) {
+  const int32_t C = d->copies > 0 ? d->copies : 1, s = v % (LE_ANALOG_VOICES / C);
+  if (d->a_poly > 1 && !d->s_on[s]) return 1;
+  for (int32_t i = 0; i < d->keys_n; ++i) {
+    if (d->a_poly <= 1 || d->keys[i].note == d->s_note[s]) return 0;
   }
-  return old;
+  return 1;
 }
 
-int32_t le_analog_fade_oldest(le_analog* d) {
-  if (d == NULL || d->count == 0) return 0;
-  /* Segno's voice budget: the oldest note fades out with its unison
-   * copies */
+/* The voice playing and not fading that started first (only one whose
+ * note is let go with `released`), or -1. */
+static int32_t oldest_voice(const le_analog* d, int released) {
   int32_t v = -1;
   for (int32_t i = 0; i < LE_ANALOG_VOICES; ++i) {
     if (!d->voices[i].active || d->voices[i].fade_dir < 0) continue;
+    if (released && !voice_let_go(d, i)) continue;
     if (v < 0 || d->v_start[i] < d->v_start[v]) v = i;
   }
+  return v;
+}
+
+uint64_t le_analog_oldest(const le_analog* d, int released) {
+  if (d == NULL) return UINT64_MAX;
+  const int32_t v = oldest_voice(d, released);
+  return v < 0 ? UINT64_MAX : d->v_start[v];
+}
+
+int32_t le_analog_fade_oldest(le_analog* d, int released) {
+  if (d == NULL || d->count == 0) return 0;
+  /* Segno's voice budget: the oldest note fades out with its unison
+   * copies */
+  const int32_t v = oldest_voice(d, released);
   if (v < 0) return 0;
   const int32_t n = fade_group(d, v);
   d->stolen++;

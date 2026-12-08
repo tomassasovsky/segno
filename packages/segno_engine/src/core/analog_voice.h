@@ -297,11 +297,13 @@ void le_analog_set_voice_limit(le_analog* d, int32_t limit);
  * from a counter shared with the engine's other instruments; a new note on
  * a voice numbers it again); le_analog_fade_oldest fades that voice's note
  * with its unison copies over LE_ANALOG_FADE_BLOCKS blocks and returns how
- * many voices that was. A voice limit caps the notes the allocator plays
- * and the unison copies of each, and fades the voices over it. */
+ * many voices that was. With `released`, only a note let go (released, or
+ * held on by the sustain pedal) counts. A voice limit caps the notes the
+ * allocator plays and the unison copies of each, and fades the voices over
+ * it. */
 void le_analog_share_clock(le_analog* d, uint64_t* clock);
-uint64_t le_analog_oldest(const le_analog* d);
-int32_t le_analog_fade_oldest(le_analog* d);
+uint64_t le_analog_oldest(const le_analog* d, int released);
+int32_t le_analog_fade_oldest(le_analog* d, int released);
 void le_analog_set_tempo(le_analog* d, float bpm);
 void le_analog_render(le_analog* d, float* left, float* right, int32_t frames);
 int32_t le_analog_active(const le_analog* d);

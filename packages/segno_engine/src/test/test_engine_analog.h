@@ -491,10 +491,10 @@ static void test_analog_fade_oldest(void) {
   CHECK(le_analog_note_on(&g_analog, 3, 67, 127, 0) == 0);
   le_analog_render(&g_analog, l, r, 96);
   CHECK(le_analog_active(&g_analog) == 6);
-  const uint64_t first = le_analog_oldest(&g_analog);
-  CHECK(le_analog_fade_oldest(&g_analog) == 2);
+  const uint64_t first = le_analog_oldest(&g_analog, 0);
+  CHECK(le_analog_fade_oldest(&g_analog, 0) == 2);
   CHECK(le_analog_active(&g_analog) == 4 && le_analog_fading(&g_analog) == 2);
-  CHECK(le_analog_oldest(&g_analog) > first);
+  CHECK(le_analog_oldest(&g_analog, 0) > first);
   le_analog_render(&g_analog, l, r, 3 * 48);
   CHECK(le_analog_active(&g_analog) == 4 && le_analog_fading(&g_analog) == 0);
   CHECK(g_analog.voices[0].active == 0 && g_analog.voices[16].active == 0);
@@ -505,6 +505,15 @@ static void test_analog_fade_oldest(void) {
   CHECK(le_analog_note_on(&g_analog, 4, 72, 127, 0) == 0);
   le_analog_render(&g_analog, l, r, 96);
   CHECK(le_analog_active(&g_analog) == 6);
+  /* with `released`, only a note let go counts: none while every key is
+   * down, then key 3's, with its copies */
+  CHECK(le_analog_oldest(&g_analog, 1) == UINT64_MAX);
+  CHECK(le_analog_fade_oldest(&g_analog, 1) == 0);
+  le_analog_note_off(&g_analog, 3);
+  CHECK(le_analog_oldest(&g_analog, 1) != UINT64_MAX);
+  CHECK(le_analog_fade_oldest(&g_analog, 1) == 2);
+  CHECK(le_analog_oldest(&g_analog, 1) == UINT64_MAX);
+  CHECK(le_analog_held(&g_analog, 2) && le_analog_held(&g_analog, 4));
 }
 
 /* A voice limit caps the notes the allocator plays: a third note takes
@@ -708,6 +717,34 @@ static void test_analog_queues_keep_keys(void) {
   CHECK(g_analog.voices[0].bend > 0.9f);
 }
 
+static int32_t gap_analog_on(void* d, uint32_t o, int32_t n, int32_t v, int c) {
+  return le_analog_note_on(d, o, n, v, c);
+}
+static void gap_analog_off(void* d, uint32_t o) { le_analog_note_off(d, o); }
+static void gap_analog_render(void* d, float* l, float* r, int32_t n) {
+  le_analog_render(d, l, r, n);
+}
+static void* gap_analog_inst(le_engine* e) { return eng_analog(e, 1); }
+static int32_t gap_analog_silent(const void* d) {
+  return le_analog_active(d) == 0 && le_analog_fading(d) == 0;
+}
+
+/* Analog with its LFO free-running (no gate reset) on chain 1's cutoff. */
+static void test_engine_analog_idle_slot_keeps_time(void) {
+  printf("test_engine_analog_idle_slot_keeps_time\n");
+  static float values[LE_ANALOG_PARAMS];
+  for (int p = 0; p < LE_ANALOG_PARAMS; ++p) values[p] = le_analog_default(p);
+  values[LE_ANALOG_CHAIN(0, LE_ANALOG_LFO_ON)] = 1.0f;
+  values[LE_ANALOG_CHAIN(0, LE_ANALOG_LFO_GATE_RESET)] = 0.0f;
+  values[LE_ANALOG_CHAIN(0, LE_ANALOG_LFO_SPEED)] = 0.3f;
+  values[LE_ANALOG_CHAIN(0, LE_ANALOG_FILTER_LFO_CUTOFF)] = 0.6f;
+  CHECK(le_analog_init(&g_analog, INS_SR) == 0);
+  le_analog_set_values(&g_analog, values);
+  le_analog_set_voice_limit(&g_analog, 32);
+  const gap_device ref = {&g_analog, gap_analog_on, gap_analog_off, gap_analog_render};
+  gap_check(LE_INST_DEVICE_ANALOG, values, ref, gap_analog_inst, gap_analog_silent);
+}
+
 static void run_analog_tests(void) {
   test_analog_levels();
   test_analog_c4_period();
@@ -728,6 +765,7 @@ static void run_analog_tests(void) {
   test_analog_cut_fades();
   test_analog_queues_keep_keys();
   test_engine_analog_slot_matches_offline();
+  test_engine_analog_idle_slot_keeps_time();
   test_engine_analog_params_and_switching();
   test_engine_analog_midi();
   test_engine_analog_idle_expression();
