@@ -3776,18 +3776,19 @@ void le_operator_share_clock(le_operator* d, uint64_t* clock) {
   if (d != NULL) d->start_clock = clock;
 }
 
-uint64_t le_operator_oldest(const le_operator* d) {
+uint64_t le_operator_oldest(const le_operator* d, int released) {
   uint64_t old = UINT64_MAX;
   if (d == NULL) return old;
   for (int32_t i = 0; i < LE_OPERATOR_VOICE_SLOTS; ++i) {
     const le_operator_voice* v = &d->voices[i];
-    if (sounding(v) && v->serial < old) old = v->serial;
+    if (!sounding(v) || (released && v->state == LE_OPERATOR_VOICE_HELD)) continue;
+    if (v->serial < old) old = v->serial;
   }
   return old;
 }
 
-int32_t le_operator_fade_oldest(le_operator* d) {
-  const uint64_t old = le_operator_oldest(d);
+int32_t le_operator_fade_oldest(le_operator* d, int released) {
+  const uint64_t old = le_operator_oldest(d, released);
   if (old == UINT64_MAX) return 0;
   const int32_t before = le_operator_active(d);
   fade_note(d, old);
@@ -3815,7 +3816,7 @@ void le_operator_set_voice_limit(le_operator* d, int32_t limit) {
   if (d == NULL || limit < 1) return;
   d->voice_limit = limit > LE_OPERATOR_VOICE_SLOTS ? LE_OPERATOR_VOICE_SLOTS : limit;
   while (le_operator_active(d) > d->voice_limit) {
-    if (!le_operator_fade_oldest(d)) break;
+    if (!le_operator_fade_oldest(d, 0)) break;
   }
 }
 
