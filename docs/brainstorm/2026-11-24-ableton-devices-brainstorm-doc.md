@@ -167,8 +167,8 @@ from it.
   each feedback path, two fixed iterations per sample, input gain × 3,
   resonance curve q = 4r/(3r + 1) + 4·max(r − 1, 0)² with a limiter at high
   cutoffs. The limiter constants, the per-section scales and the
-  slope (Live's manual says 24 dB/oct) are **[open]**; the shaper is
-  designed fresh for Segno and fitted to Live's output.
+  slope (Live's manual says 24 dB/oct) are **[open]**, and so is the
+  shaper; Live's renders check them.
 - High-pass: a linear 2-pole state-variable filter, Q about 1.47 (a small
   bump at the corner), 20 Hz..20 kHz, modulated by matrix slots targeting
   HP Frequency at 10 octaves per unit.
@@ -233,8 +233,8 @@ from it.
 - Per-key tuning: notes C1..B5 are blended toward a fixed table of small
   per-key deviations (rms about 4 cents, −5 to +14 cents), with a weight up
   to 1.72; the weight's parameter is most likely DriftDepth **[inferred]**.
-  Segno builds its own table with a similar spread; Live's table is not
-  copied.
+  No rule produces the table, so it is kept as data (see Boundary)
+  **[open]**.
 - SerialNumber: a random number per instance, saved in the preset,
   probably the seed for per-instance randomness. **[inferred]**
 - Glide (0..2 s), Legato, Pitch Bend Range, Note Pitch Bend and Transpose:
@@ -243,7 +243,7 @@ from it.
 ### Open items
 
 Settle by rendering Live (Live 12 Suite is on the owner's Mac) with one
-parameter changed at a time against a reference patch, and fitting:
+parameter changed at a time against a reference patch, and comparing:
 
 1. Envelope time → coefficient (decay, release; attack in samples).
 2. Filter key tracking; type II's slope, limiter and shaper.
