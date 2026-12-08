@@ -12,9 +12,13 @@
  * syscalls; le_drift_init is the only slow call.
  *
  * The 32 voices run in eight blocks of four lanes, one sample at a time.
- * Parameters apply at the start of each 32-frame chunk counted from init
- * (LE_DRIFT_CHUNK), so a render is the same at any block size; everything
- * else runs every sample.
+ * Stored parameter values apply at the start of each 32-frame chunk counted
+ * from init (LE_DRIFT_CHUNK), or at once when a note-on or note-off
+ * arrives first. Tempo, pitch bend, modulation, pressure and sustain apply
+ * when they arrive, as in Live, which takes a tempo change between buffers
+ * and MIDI at its sample. A render therefore depends on the sample each
+ * call arrives at, not on how the frames are split into render calls;
+ * everything else runs every sample.
  *
  * Notes follow le_synth's rules: a note belongs to an origin, a repeated
  * strike from the same origin replaces its held note, a note-off releases
@@ -253,8 +257,9 @@ float le_drift_clamp(int32_t param, float value);
 /* Prepares `d` for `sample_rate` with every parameter at its default. */
 int32_t le_drift_init(le_drift* d, int32_t sample_rate);
 
-/* Sets every parameter (LE_DRIFT_PARAMS values, clamped), applied from the
- * next chunk. */
+/* Sets every parameter (LE_DRIFT_PARAMS values, clamped). They apply at the
+ * next chunk start, or at the next note-on or note-off if that comes
+ * first. */
 void le_drift_set_values(le_drift* d, const float* values);
 
 /* Starts `note` at `velocity` (1..127) for `origin`. A held note of the same

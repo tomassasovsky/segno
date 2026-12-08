@@ -1207,6 +1207,8 @@ static void lane_start(le_drift* d, le_drift_block* blk, int32_t k, int32_t note
   note_start(d, blk, k, note, vel);
 }
 
+/* A release drops a note still waiting for the lane's fade: a note-off
+ * within that 1 ms leaves the lane silent, as in Live. */
 static void lane_release(le_drift_lane* l) {
   l->gate = 0.0f;
   l->pending = 0;

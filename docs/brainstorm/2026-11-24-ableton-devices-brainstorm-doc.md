@@ -95,7 +95,9 @@ the file.
 - A host buffer is cut into chunks of at most 32 samples; parameter events
   are applied at their sample (ramps linear in f64), MIDI at its sample,
   then one output sample. Segno applies changed values at each 32-sample
-  chunk counted from init.
+  chunk counted from init, or at once at a note-on or note-off. Tempo
+  changes apply when they arrive (Live takes them between buffers), and
+  pitch bend and the other expression at their sample, as MIDI.
 - A block whose lanes are all free (Env 1 at most 0.001, stage 0, gate off)
   does not tick: only its LFO phases advance. An active block ticks all four
   lanes, free ones included (their whole chain runs).
@@ -285,7 +287,7 @@ step plus the last offset; band-limiting uses the unclamped effective step:
   Voice counts 4, 8, 16, 24, 32 lanes.
 - Mono's held-note stack takes 32 notes; a note-off removes every entry of
   that note, and if it was the sounding note the top of the stack starts
-  again.
+  again. A release during a waiting note's 1 ms fade drops the waiting note.
 - Reset Oscillator Phase: a note on a busy lane waits for the 1 ms fade.
 - A note start sets the gate, velocity (ramped if the lane sounded), Key,
   note gain, per-key tuning, the LFO's retrigger (lane 0's two draws),
