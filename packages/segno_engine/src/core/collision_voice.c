@@ -1575,7 +1575,7 @@ static void slot_release(le_collision* d, int32_t i) {
 /* A note on through the allocator: Smart (Retrigger on) returns a key to
  * the voice that last played it, else takes the voice released longest,
  * else the oldest note; Round Robin takes the next free voice in turn. */
-static void alloc_on(le_collision* d, uint32_t origin, int32_t note, int32_t vel) {
+static void alloc_on(le_collision* d, uint32_t origin, int32_t note, int32_t vel, uint64_t start) {
   const int32_t n = voice_count(d);
   if (n == 1) {
     if (d->mono_active[d->mono_cur]) voice_event(&d->voices[0], 0, d->mono_note[d->mono_cur], 64);
@@ -1586,6 +1586,7 @@ static void alloc_on(le_collision* d, uint32_t origin, int32_t note, int32_t vel
     d->mono_vel = vel;
     voice_wake(d, &d->voices[0]);
     d->slot[0].origin = origin;
+    d->slot[0].start = start;
     return;
   }
   int32_t pick = -1;
@@ -1625,6 +1626,7 @@ static void alloc_on(le_collision* d, uint32_t origin, int32_t note, int32_t vel
   s->held = 1;
   s->sustained = 0;
   s->stamp = d->stamp++;
+  s->start = start;
   s->note = note;
   s->origin = origin;
   d->busy++;
@@ -1675,7 +1677,7 @@ static void run_events(le_collision* d) {
     const int32_t k = e->note;
     if (e->kind == 1) {
       if (d->down[k] || d->sounding[k]) alloc_off(d, k, 1);
-      alloc_on(d, e->origin, k, e->vel);
+      alloc_on(d, e->origin, k, e->vel, e->start);
       d->down[k] = d->sounding[k] = 1;
       d->down_origin[k] = e->origin;
     } else if (e->kind == 0) {
@@ -2114,7 +2116,9 @@ static int origin_held(const le_collision* d, uint32_t origin) {
 int32_t le_collision_note_on(le_collision* d, uint32_t origin, int32_t note, int32_t velocity, int chord) {
   if (d == NULL || note < 0 || note > 127 || velocity < 1 || velocity > 127) return -1;
   if (!chord) le_collision_note_off(d, origin);
+  const int32_t n = d->queue_n;
   queue(d, 1, origin, note, velocity);
+  if (d->queue_n > n) d->queue[n].start = d->start_clock != NULL ? ++*d->start_clock : ++d->serial;
   return 0;
 }
 
@@ -2205,13 +2209,29 @@ void le_collision_cut(le_collision* d) {
   d->bend = d->mod = d->pressure = 0.0f;
 }
 
-int32_t le_collision_fade_oldest(le_collision* d) {
-  if (d == NULL) return 0;
+void le_collision_share_clock(le_collision* d, uint64_t* clock) {
+  if (d != NULL) d->start_clock = clock;
+}
+
+/* The oldest voice playing and not already fading, by start, or -1. */
+static int32_t oldest_playing(const le_collision* d) {
   int32_t old = -1;
   for (int32_t i = 0; i < LE_COLLISION_VOICE_SLOTS; ++i) {
     if (d->voices[i].active && d->voices[i].fade_left == 0 &&
-        (old < 0 || d->slot[i].stamp < d->slot[old].stamp)) old = i;
+        (old < 0 || d->slot[i].start < d->slot[old].start)) old = i;
   }
+  return old;
+}
+
+uint64_t le_collision_oldest(const le_collision* d) {
+  if (d == NULL) return UINT64_MAX;
+  const int32_t i = oldest_playing(d);
+  return i < 0 ? UINT64_MAX : d->slot[i].start;
+}
+
+int32_t le_collision_fade_oldest(le_collision* d) {
+  if (d == NULL) return 0;
+  const int32_t old = oldest_playing(d);
   if (old < 0) return 0;
   if (d->slot[old].held || d->slot[old].sustained) {
     d->slot[old].held = d->slot[old].sustained = 0;
