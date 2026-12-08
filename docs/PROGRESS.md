@@ -281,6 +281,20 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 ## November 2026 The Meld device plays on an instrument slot (SEG-109 P8)
 
+- 2026-12-08: the last gaps closed: the device Volume reads its
+  knob at a power of 2.5 and keeps its position (the one-ulp gain every
+  render showed), Basic Shapes keeps its weights at a ramp's end, Filter
+  Freq keeps its position and plays 20480.0977 Hz at the top, Note into
+  Filter Freq scales its amount by 0.1, and the mod wheel and pressure
+  are smoothed per copy (10 and 20 ms; no render moves them, a unit test
+  covers them). Reset off starts at phase 0 by the oscillator's zero
+  generator state. Renders below -60 / -90 / -120 dB: fit 588 / 587 /
+  583 -> 588 / 587 / 587 of 730, held-out 43 / 42 / 25 -> 43 / 42 / 40
+  of 316; exact nulls 24 -> 605. No deterministic render got worse.
+  Open: unison copies' whole-cycle start phase matches the renders
+  without a rule; Woozy Bass and Werkstuecktraeger on the held-out notes
+  part by an ulp mid-note (-116, -118 dB); Use Scale (Segno sends no
+  scale).
 - 2026-12-02: matched to Live 12.2.7's Meld part by part (no fitting) and
   checked by nulling against Live's renders sample by sample with a
   verification harness outside the repo:
