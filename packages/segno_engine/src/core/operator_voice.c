@@ -349,9 +349,9 @@ static void shared_tables_build(void) {
  * x[2n + 1]); the forward transform unfolds the complex result into the
  * half spectrum, and the inverse folds the half spectrum back first. Both
  * take bin 0's real part in re[0] and the Nyquist bin's in im[0]. The
- * forward gives twice the DFT; the inverse of a spectrum gives twice the
- * plain sum of its bins (bin k as re[k] cos - im[k] sin, the conjugate
- * half included).
+ * forward gives twice the DFT; the inverse gives the plain sum of the
+ * spectrum's bins, the conjugate half included (bin k with re[k] = 1
+ * gives 2 cos, with im[k] = -1/2 a sine of peak 1).
  *
  * The complex transform is forward (e^-i), with 2048 = 16 x 8 x 16: for
  * j = j0 + 128p and j0 = b + 16a, 128 16-point transforms over p, a
