@@ -1649,10 +1649,9 @@ Live's renders show; **[Segno]** Segno's own choice.
 
 ### Checked against Live
 
-- Segno's check renders the values and notes through `electric_voice.c` as
-  Live's host calls the device: the values, then the rate; the 32-sample
-  call; 512-sample calls with the events at their offsets; none while it can
-  stop.
+- Segno's check renders the values and notes through `electric_voice.c`:
+  the values, then the rate; a 32-sample call; 512-sample calls with the
+  events at their offsets; none while it can stop.
 - Segno against Live's renders (142 fit, 37 held out; the copies of the
   held-out folders left out): 12 of 142 fit renders null below -60 dB, none
   below -90, median -31.3 dB; held out 2 of 37 below -60, median -30.7. What
