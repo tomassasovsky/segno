@@ -250,12 +250,14 @@ static double eq_goertzel_db(const float* h, int n, double f, int sr) {
  * probe up to EQ_RATE_TOP_44 is within 0.5 dB, and above it, to 20 kHz,
  * within EQ_RATE_WORST_44. Swept one section at a time over every type,
  * frequency, Q and gain the dials reach, the refined designs stay within
- * 0.39 dB to 16 kHz and 1.3 dB to 20 kHz (a high shelf at Q 2 and 18 dB
- * near 17 kHz, where the 48 kHz response peaks above 20 kHz); the designs
- * made at 44.1 kHz alone are 8.8 dB off. The one exception below 16 kHz
- * is the narrowest bell at the bottom of the range (Q 10 at 20 Hz), 0.64 dB
- * off at 21 Hz: its float32 coefficients move even the 48 kHz response
- * 0.3 dB from its own design there.
+ * 0.43 dB to 16 kHz and 1.51 dB to 20 kHz; the designs made at 44.1 kHz
+ * alone are 8.8 dB off. The worst point above 16 kHz is a high cut near
+ * 5.5 kHz, at 20 kHz, where its response is 39.6 dB under its loudest and
+ * so only just a probe: a sweep 5 Hz apart finds it 0.01 dB over
+ * EQ_RATE_WORST_44 there, between this test's probes. The one exception
+ * below 16 kHz is the narrowest bell at the bottom of the range (Q 10 at
+ * 20 Hz), 0.64 dB off at 21 Hz: its float32 coefficients move even the
+ * 48 kHz response 0.3 dB from its own design there.
  * At 96 kHz the 48 kHz designs run on alternate samples: the response is
  * the 48 kHz one's. */
 #define EQ_RATE_TOP_44 16000.0 /* Hz */

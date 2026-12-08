@@ -9276,7 +9276,8 @@ class LooperRepository {
   /// What the chain [entries] at [address] charges ([fxChainCostNs]), its
   /// switch [chainOn]: each effect whose own switch, rack's and chain's are
   /// each on or reached by a control of [reach] (by default the rig's), the
-  /// switches [reach] alternates on exactly when [state] has them.
+  /// switches [reach] alternates on exactly when [state] has them, each with
+  /// the settings a control of [reach] moves at their costliest.
   int _fxChainChargeNs(
     FxAddress address,
     List<TrackEffect> entries, {
@@ -9334,6 +9335,7 @@ class LooperRepository {
       ],
       period: period,
       sampleRate: rate,
+      bound: (fx) => controls.moved(address, fx.slotId),
     );
   }
 

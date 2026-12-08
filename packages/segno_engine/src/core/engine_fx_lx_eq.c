@@ -173,17 +173,21 @@ static int le_lx_eq_coefs(float w, float q, float gain, int type, int on,
 }
 
 /* The fit's most refinement steps (le_lx_eq_fit_run), and the work it
- * does in one block, in units of a pass over its frequencies (an error, or
- * the Jacobian with it); setting it up counts a unit for every
- * LE_LX_EQ_FIT_CHUNK frequencies. */
+ * does in one block, in units of about the same cost: a pass over its
+ * frequencies for an error, the Jacobian over LE_LX_EQ_FIT_SPAN of them,
+ * and setting it up over LE_LX_EQ_FIT_CHUNK. A step that lowers the error
+ * by less than LE_LX_EQ_FIT_DONE of it ends the fit. */
 #define LE_LX_EQ_FIT_TOP 0.952
 #define LE_LX_EQ_FIT_STEPS 25
 #define LE_LX_EQ_FIT_CHUNK 16
-#define LE_LX_EQ_FIT_UNITS 2
+#define LE_LX_EQ_FIT_SPAN 40
+#define LE_LX_EQ_FIT_UNITS 1
+#define LE_LX_EQ_FIT_DONE 1e-2
 
 enum {
   LE_LX_EQ_FIT_IDLE,
   LE_LX_EQ_FIT_SETUP,
+  LE_LX_EQ_FIT_SCORE,
   LE_LX_EQ_FIT_JACOBIAN,
   LE_LX_EQ_FIT_TRY
 };
@@ -194,18 +198,21 @@ static int le_lx_eq_stable(double a1, double a2) {
   return a2 > -0.99998 && a2 < 0.99998 && fabs(a1) < (1.0 - a2) * 0.999999;
 }
 
-/* One pass of [f] at [x] = {b0, b1, b2, a1, a2}: the sum of squares of the
- * weighted dB error against f->want at its frequencies. With [jacobian]
- * set it also builds the step's normal equations (f->h, f->g). */
+/* 10 log10(u), through log2: libm's log2 is the faster of the two on
+ * both the console's C library and the desktop's. */
+static inline double le_lx_eq_db(double u) {
+  return log2(u) * 3.0102999566398120; /* 10 log10(2) */
+}
+
+/* [f] at [x] = {b0, b1, b2, a1, a2} over its frequencies [from] to [to]:
+ * the sum of squares of the weighted dB error against f->want there. With
+ * [jacobian] set it also adds their share of the step's normal equations
+ * to f->h and f->g. */
 static double le_lx_eq_fit_pass(le_lx_eq_fitter* f, const double x[5],
-                                int jacobian) {
+                                int jacobian, int from, int to) {
   const double k = 20.0 / 2.302585092994046; /* d(10 log10 |u|^2) / d ln u */
   double cost = 0.0;
-  if (jacobian) {
-    memset(f->h, 0, sizeof(f->h));
-    memset(f->g, 0, sizeof(f->g));
-  }
-  for (int i = 0; i < f->n; ++i) {
+  for (int i = from; i < to; ++i) {
     /* z^-1 and z^-2 (re, im, re, im) */
     const double c1 = f->c[i], s1 = f->s[i];
     const double z[4] = {c1, -s1, c1 * c1 - s1 * s1, -2.0 * c1 * s1};
@@ -215,17 +222,19 @@ static double le_lx_eq_fit_pass(le_lx_eq_fitter* f, const double x[5],
     const double ai = -(x[3] * z[1]) - x[4] * z[3];
     const double nn = nr * nr + ni * ni;
     const double aa = ar * ar + ai * ai;
+    const double ia = 1.0 / aa;
     const double wt = f->tenth[i] ? 0.1 : 1.0;
-    const double r = (10.0 * log10(nn / aa + 1e-300) - f->want[i]) * wt;
+    const double r = (le_lx_eq_db(nn * ia + 1e-300) - f->want[i]) * wt;
     cost += r * r;
     if (!jacobian) continue;
     /* Re(u / N) for u = 1, z^-1, z^-2 and Re(u / A) for z^-1, z^-2 */
+    const double in = 1.0 / nn;
     double j[5];
-    j[0] = nr / nn;
-    j[1] = (z[0] * nr + z[1] * ni) / nn;
-    j[2] = (z[2] * nr + z[3] * ni) / nn;
-    j[3] = (z[0] * ar + z[1] * ai) / aa;
-    j[4] = (z[2] * ar + z[3] * ai) / aa;
+    j[0] = nr * in;
+    j[1] = (z[0] * nr + z[1] * ni) * in;
+    j[2] = (z[2] * nr + z[3] * ni) * in;
+    j[3] = (z[0] * ar + z[1] * ai) * ia;
+    j[4] = (z[2] * ar + z[3] * ai) * ia;
     for (int a = 0; a < 5; ++a) {
       j[a] *= k * wt;
       f->g[a] += j[a] * r;
@@ -293,6 +302,7 @@ static void le_lx_eq_fit_start(le_lx_eq_fitter* f, const le_lx_eq_section* s,
   f->ratio = ratio;
   f->i = 0;
   f->n = 0;
+  f->at = 0;
   f->loud = -1e300;
   f->sec = sec;
   f->req = s->req;
@@ -300,8 +310,8 @@ static void le_lx_eq_fit_start(le_lx_eq_fitter* f, const le_lx_eq_section* s,
 }
 
 /* Setup's next LE_LX_EQ_FIT_CHUNK frequencies: each one's z^-1 and the
- * 48 kHz design's dB there. After the last, the weights and the plain
- * design's error. */
+ * 48 kHz design's dB there. After the last, the score (the weights and the
+ * plain design's error) is the next unit. */
 static void le_lx_eq_fit_setup(le_lx_eq_fitter* f) {
   const double pi = 3.14159265358979323846;
   const double ratio = f->ratio, thc = f->thc;
@@ -333,12 +343,17 @@ static void le_lx_eq_fit_setup(le_lx_eq_fitter* f) {
     const double qr = 1.0 - ref[3] * c2 - ref[4] * c3;
     const double qq = ref[3] * s2 + ref[4] * s3;
     f->want[n] =
-        10.0 * log10((pr * pr + pq * pq) / (qr * qr + qq * qq) + 1e-300);
+        le_lx_eq_db((pr * pr + pq * pq) / (qr * qr + qq * qq) + 1e-300);
     if (f->want[n] > f->loud) f->loud = f->want[n];
   }
   if (f->i < LE_LX_EQ_FIT_N) return;
+  f->stage = LE_LX_EQ_FIT_SCORE;
+}
+
+/* The weights, and the plain design's error the steps have to lower. */
+static void le_lx_eq_fit_score(le_lx_eq_fitter* f) {
   for (int i = 0; i < f->n; ++i) f->tenth[i] = !(f->want[i] > f->loud - 40.0);
-  f->cost = le_lx_eq_fit_pass(f, f->x, 0);
+  f->cost = le_lx_eq_fit_pass(f, f->x, 0, 0, f->n);
   f->lambda = 1e-3;
   f->step = 0;
   f->stage = LE_LX_EQ_FIT_JACOBIAN;
@@ -353,10 +368,25 @@ static int le_lx_eq_fit_run(le_lx_eq_fitter* f, int units) {
       --units;
       continue;
     }
+    if (f->stage == LE_LX_EQ_FIT_SCORE) {
+      le_lx_eq_fit_score(f);
+      --units;
+      continue;
+    }
     if (f->stage == LE_LX_EQ_FIT_JACOBIAN) {
-      if (f->step >= LE_LX_EQ_FIT_STEPS) return 1;
-      le_lx_eq_fit_pass(f, f->x, 1);
-      f->stage = LE_LX_EQ_FIT_TRY;
+      if (f->at == 0) {
+        if (f->step >= LE_LX_EQ_FIT_STEPS) return 1;
+        memset(f->h, 0, sizeof(f->h));
+        memset(f->g, 0, sizeof(f->g));
+      }
+      const int to =
+          f->at + LE_LX_EQ_FIT_SPAN < f->n ? f->at + LE_LX_EQ_FIT_SPAN : f->n;
+      le_lx_eq_fit_pass(f, f->x, 1, f->at, to);
+      f->at = to;
+      if (to == f->n) {
+        f->at = 0;
+        f->stage = LE_LX_EQ_FIT_TRY;
+      }
       --units;
       continue;
     }
@@ -372,10 +402,10 @@ static int le_lx_eq_fit_run(le_lx_eq_fitter* f, int units) {
     if (le_lx_eq_solve5(m, v)) {
       for (int a = 0; a < 5; ++a) xn[a] = f->x[a] + v[a];
       if (le_lx_eq_stable(xn[3], xn[4])) {
-        const double cn = le_lx_eq_fit_pass(f, xn, 0);
+        const double cn = le_lx_eq_fit_pass(f, xn, 0, 0, f->n);
         --units;
         if (cn < f->cost) {
-          const int done = cn > f->cost * (1.0 - 1e-6);
+          const int done = cn > f->cost * (1.0 - LE_LX_EQ_FIT_DONE);
           memcpy(f->x, xn, sizeof(xn));
           f->cost = cn;
           f->lambda = f->lambda * 0.25 > 1e-9 ? f->lambda * 0.25 : 1e-9;
@@ -569,9 +599,11 @@ void le_lx_eq_begin(le_lx_eq* e) {
 typedef float le_lx_eq_f2 __attribute__((vector_size(8)));
 
 /* Both sides at once: each lane runs the side's own arithmetic, in the
- * scalar order, and rounds to float between sections as it does. */
+ * scalar order, and rounds to float between sections as it does. The
+ * pair is carried as floats between sections and widened where a section
+ * takes it, so the last section's rounding is the output's. */
 LE_LX_INLINE void le_lx_eq_run(le_lx_eq* e, float* l, float* r) {
-  le_lx_eq_d2 x = __builtin_convertvector(((le_lx_eq_f2){*l, *r}), le_lx_eq_d2);
+  le_lx_eq_f2 xf = {*l, *r};
   const int ph = e->ph;
   for (int i = 0; i < LE_LX_EQ_SECTIONS; ++i) {
     le_lx_eq_section* s = &e->sec[i];
@@ -588,6 +620,7 @@ LE_LX_INLINE void le_lx_eq_run(le_lx_eq* e, float* l, float* r) {
     const le_lx_eq_d2 b2 = {s->cd[2], s->cd[2]}, a1 = {s->cd[3], s->cd[3]};
     const le_lx_eq_d2 a2 = {s->cd[4], s->cd[4]};
     le_lx_eq_d2* z = s->s[ph];
+    const le_lx_eq_d2 x = __builtin_convertvector(xf, le_lx_eq_d2);
 #if defined(__aarch64__)
     /* A coefficient times an input is a float times a float, which a
      * double holds exactly: a fused multiply-add of it rounds once, as the
@@ -601,12 +634,11 @@ LE_LX_INLINE void le_lx_eq_run(le_lx_eq* e, float* l, float* r) {
     z[0] = a1 * y + b1 * x + z[1];
 #endif
     z[1] = n1;
-    x = __builtin_convertvector(__builtin_convertvector(y, le_lx_eq_f2),
-                                le_lx_eq_d2);
+    xf = __builtin_convertvector(y, le_lx_eq_f2);
   }
   if (++e->ph >= e->nph) e->ph = 0;
-  *l = (float)x[0];
-  *r = (float)x[1];
+  *l = xf[0];
+  *r = xf[1];
 }
 
 void le_lx_eq_tick(le_lx_eq* e, float* l, float* r) { le_lx_eq_run(e, l, r); }

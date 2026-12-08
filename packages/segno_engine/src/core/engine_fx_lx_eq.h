@@ -20,7 +20,9 @@
  * (within 0.5 dB to 16 kHz at 44.1 kHz). The refinement runs at blocks'
  * starts, one section at a time and a bounded share of its work a block,
  * starting once that section can start a crossfade; until it is done the
- * section keeps what it runs, or, on a fresh EQ, the plain design. */
+ * section keeps what it runs, or, on a fresh EQ, the plain design. With
+ * all six sections changed at once, the last match lands within about
+ * 120 ms at 44.1 kHz / 32. */
 #ifndef ENGINE_FX_LX_EQ_H
 #define ENGINE_FX_LX_EQ_H
 
@@ -76,6 +78,7 @@ typedef struct le_lx_eq_fitter {
   int32_t stage;    /* idle, or the next thing it does */
   int32_t sec, req; /* the section, and the request it matches */
   int32_t i, n;     /* setup's next frequency, and the frequencies kept */
+  int32_t at;       /* the Jacobian's next frequency */
   int32_t step;     /* the refinement steps taken */
   double x[5], cost, lambda; /* the design so far, its error, the damping */
   double h[5][5], g[5];      /* the step's normal equations */

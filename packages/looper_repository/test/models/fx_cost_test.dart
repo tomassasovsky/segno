@@ -20,7 +20,11 @@ void main() {
         ...kFxKindCostNs.keys,
         ...kFxSettingCostNs.keys,
         TrackEffectType.smartTune,
+        TrackEffectType.eq,
       }, unorderedEquals(TrackEffectType.values));
+      expect(kFxKindCostNs.keys, isNot(contains(TrackEffectType.eq)));
+      expect(kFxSettingCostNs.keys, isNot(contains(TrackEffectType.eq)));
+      expect(kFxEqCostNs, hasLength(n));
       expect(
         kFxKindCostNs.keys.toSet().intersection(kFxSettingCostNs.keys.toSet()),
         isEmpty,
@@ -214,6 +218,74 @@ void main() {
     });
   });
 
+  group('the EQ charges the sections that can run (SEG-129)', () {
+    // Rows: 1, 4, 7 and 10 the bands' gains (0.5 is 0 dB), 14 the layout
+    // (0.5 the one with cuts).
+    BuiltInEffect eq(Map<int, double> rows) {
+      final fx = _fx(TrackEffectType.eq);
+      final params = [...fx.params];
+      for (final MapEntry(key: row, value: v) in rows.entries) {
+        params[row] = v;
+      }
+      return fx.copyWith(params: params);
+    }
+
+    final flat = eq(const {14: 0});
+    final allOn = eq(const {1: 0.8, 4: 0.2, 7: 0.8, 10: 0.2, 14: 0.5});
+
+    int charge(int at, int sections) {
+      final (:base, :section, :match) = kFxEqCostNs[at];
+      return sections == 0 ? base : base + match + section * (sections - 1);
+    }
+
+    test('the default EQ runs its two cuts; its bands are flat', () {
+      expect(fxEqSectionsRunning(_fx(TrackEffectType.eq)), 2);
+      expect(fxEqSectionsRunning(flat), 0);
+      expect(fxEqSectionsRunning(allOn), 6);
+    });
+
+    test('a band runs from 0.1 dB off 0 dB, as the kernel switches it', () {
+      // 0.05 dB and 0.1 dB on a bell's +-18 dB.
+      expect(fxEqSectionsRunning(eq({14: 0, 4: 0.5 + 0.05 / 36})), 0);
+      expect(fxEqSectionsRunning(eq({14: 0, 4: 0.5 + 0.1 / 36})), 1);
+      expect(fxEqSectionsRunning(eq({14: 0, 1: 0, 10: 1})), 2);
+    });
+
+    test('every setting charges the sections that run, all six the most', () {
+      for (var at = 0; at < kFxCostSettings.length; at++) {
+        final (:rate, :period) = kFxCostSettings[at];
+        int cost(TrackEffect fx, {Set<int> bound = const {}}) =>
+            fxEntryCostNs(fx, period: period, sampleRate: rate, bound: bound);
+        expect(cost(flat), charge(at, 0), reason: '$rate/$period');
+        expect(cost(_fx(TrackEffectType.eq)), charge(at, 2));
+        expect(cost(allOn), charge(at, 6));
+        // At 48 kHz and up the first section's work hides in the others'
+        // latency: one costs what none does.
+        expect(charge(at, 1), greaterThanOrEqualTo(charge(at, 0)));
+        for (var n = 2; n <= 6; n++) {
+          expect(charge(at, n), greaterThan(charge(at, n - 1)));
+        }
+        // Switched off, it charges what it would running (#1723 decides
+        // whether it is charged at all).
+        expect(cost(allOn.copyWith(enabled: false)), charge(at, 6));
+      }
+    });
+
+    test('a row a control moves charges what it can turn on', () {
+      int cost(TrackEffect fx, Set<int> bound) =>
+          fxEntryCostNs(fx, period: 32, sampleRate: 48000, bound: bound);
+      final at = fxCostSetting(48000, 32);
+      // A bound gain runs its band, a bound layout both cuts.
+      expect(cost(flat, const {4}), charge(at, 1));
+      expect(cost(flat, const {14}), charge(at, 2));
+      expect(cost(flat, const {1, 4, 7, 10, 14}), charge(at, 6));
+      // A row that turns nothing on charges nothing more: a frequency, or
+      // a gain already off 0 dB.
+      expect(cost(flat, const {0, 5, 13}), charge(at, 0));
+      expect(cost(allOn, const {1, 4, 7, 10, 14}), charge(at, 6));
+    });
+  });
+
   group('LooperRepository.fxCostNs', () {
     late MockAudioEngine engine;
     late LooperRepository repo;
@@ -289,6 +361,41 @@ void main() {
         repo.fxGrowthNs({const FxAddress(stage: FxStage.track): const []}),
         -cost,
       );
+    });
+    test('an EQ is charged for the bands a control can turn on '
+        '(SEG-129)', () {
+      final fx = _fx(TrackEffectType.eq);
+      final flat = fx.copyWith(slotId: 'eq', params: [...fx.params]..[14] = 0);
+      expect(
+        repo.setTrackEffects(channel: 0, effects: [flat]),
+        EngineResult.ok,
+      );
+      final frames = engine.snapshot().bufferFrames;
+      final period = frames > 0 ? frames : kFxBenchPeriod;
+      final at = fxCostSetting(kFxBenchRate, period);
+      final (:base, :section, :match) = kFxEqCostNs[at];
+      expect(repo.fxCostNs, base);
+      const track = FxAddress(stage: FxStage.track);
+      // A pedal on the low-mid gain can take that band off 0 dB.
+      repo.setFxReach([
+        FxControlReach(moves: {const FxParamKey(track, 'eq', 4)}),
+      ]);
+      expect(repo.fxCostNs, base + match);
+      // On the layout too: the two cuts as well.
+      repo.setFxReach([
+        FxControlReach(
+          moves: {
+            const FxParamKey(track, 'eq', 4),
+            const FxParamKey(track, 'eq', 14),
+          },
+        ),
+      ]);
+      expect(repo.fxCostNs, base + match + 2 * section);
+      // A control on another slot's row charges this one nothing.
+      repo.setFxReach([
+        FxControlReach(moves: {const FxParamKey(track, 'other', 4)}),
+      ]);
+      expect(repo.fxCostNs, base);
     });
   });
 
@@ -766,7 +873,7 @@ void main() {
   group('effects on more than one core (#1515)', () {
     // Ed's Rack, the plan's unit (section 7): 2,331 ns a frame at 96 kHz / 64
     // on the console's own table (#1508, #1724, #1755), 2,665 in the plan;
-    // 2,366 with SEG-129's EQ.
+    // 2,325 with SEG-129's EQ, whose default runs only its two cuts.
     final rack = [
       for (final type in [
         TrackEffectType.dualOctaver,
@@ -799,8 +906,89 @@ void main() {
     }
 
     test("Ed's Rack charges what the console's table makes it", () {
-      expect(rackNs, 2366);
+      expect(rackNs, 2325);
       expect(fxBudgetNs(96000), 6834);
+    });
+
+    // Master charged the EQ 71 ns a frame at every setting, with every
+    // section running. SEG-129's charges the sections that run: the default's
+    // two cuts at 48 kHz and up cost less, so every rig of racks that fit
+    // there fits still. At 44.1 kHz the match to the 48 kHz response costs
+    // more than 71 with any section running, and a few rigs no longer fit.
+    group("rigs of Ed's Racks against master's EQ figure (SEG-129)", () {
+      final withoutEq = rack.where((fx) => fx.type != TrackEffectType.eq);
+      final eq = rack.firstWhere((fx) => fx.type == TrackEffectType.eq);
+
+      /// The rigs ('w<workers> i<inputs> t<tracks> o<outputs>') whose load
+      /// with master's EQ figure fits [rate] / [period] and with this
+      /// one's does not.
+      List<String> lost(int rate, int period) {
+        final base = fxChainCostNs(withoutEq, period: period, sampleRate: rate);
+        final master = base + 71;
+        final now = base + fxEntryCostNs(eq, period: period, sampleRate: rate);
+        final budget = fxBudgetNs(rate, period: period);
+        return [
+          for (var w = 0; w <= 3; w++)
+            for (var i = 0; i <= 4; i++)
+              for (var t = 0; t <= 9; t++)
+                for (var o = 0; o <= 3; o++)
+                  if (i + t + o > 0)
+                    if (fxLoadNs(
+                          serial: o * master,
+                          jobs: List.filled(i + t, master),
+                          workers: w,
+                          period: period,
+                          trackJobs: t,
+                        ) <=
+                        budget)
+                      if (fxLoadNs(
+                            serial: o * now,
+                            jobs: List.filled(i + t, now),
+                            workers: w,
+                            period: period,
+                            trackJobs: t,
+                          ) >
+                          budget)
+                        'w$w i$i t$t o$o',
+        ];
+      }
+
+      test('at 48 kHz and up every rig that fit on master fits', () {
+        for (final (:rate, :period) in kFxCostSettings) {
+          if (rate < 48000) continue;
+          expect(lost(rate, period), isEmpty, reason: '$rate/$period');
+        }
+      });
+
+      test('at 44.1 kHz two rigs are lost at 32 frames and four at 64', () {
+        expect(lost(44100, 32), ['w2 i4 t1 o1', 'w3 i1 t4 o1']);
+        expect(lost(44100, 64), [
+          'w1 i1 t7 o0',
+          'w1 i2 t2 o1',
+          'w2 i1 t4 o1',
+          'w2 i2 t9 o0',
+        ]);
+      });
+
+      test('with every band on, the rack is charged the EQ in full', () {
+        final full = eq.copyWith(
+          params: [...eq.params]
+            ..[1] = 0.8
+            ..[4] = 0.2
+            ..[7] = 0.8
+            ..[10] = 0.2,
+        );
+        final at = fxCostSetting(48000, 32);
+        final (:base, :section, :match) = kFxEqCostNs[at];
+        expect(fxEqSectionsRunning(full), 6);
+        expect(
+          fxChainCostNs([...withoutEq, full], period: 32, sampleRate: 48000),
+          fxChainCostNs(withoutEq, period: 32, sampleRate: 48000) +
+              base +
+              match +
+              5 * section,
+        );
+      });
     });
 
     test("at the owner's 48 kHz / 32, five of Ed's Racks fit the callback "
@@ -808,7 +996,7 @@ void main() {
         'and seven before it)', () {
       final ns = fxChainCostNs(rack, period: 32, sampleRate: 48000);
       final budget = fxBudgetNs(48000, period: 32);
-      expect(ns, 2659);
+      expect(ns, 2618);
       expect(budget, 14622);
       expect(5 * ns, lessThanOrEqualTo(budget));
       expect(6 * ns, greaterThan(budget));
