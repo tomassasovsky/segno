@@ -306,8 +306,8 @@ enum { S_KEY = 0, S_VEL, S_BEND, S_WHEEL, S_PRESSURE, S_SLIDE, S_LFO1, S_LFO2 };
 
 _Static_assert(P_COUNT <= 96, "le_collision.p holds the module parameters");
 
-/* Live's host side: a chooser's amount goes out times 1/8 when it targets
- * Res 1 or Res 2 Pitch (Live's OCollisionScaledModeProcessor::OnMode). */
+/* A chooser's amount is scaled by 1/8 when it targets Res 1 or Res 2
+ * Pitch. */
 static float host_amount(float target, float amount) {
   const int32_t t = (int32_t)target;
   return t == LE_COLLISION_D_R1_PITCH || t == LE_COLLISION_D_R2_PITCH ? amount * 0.125f : amount;
@@ -333,7 +333,7 @@ static void stage(le_collision* d) {
   const float* v = d->values;
   float* p = d->p;
   memset(d->cell, 0, sizeof(d->cell));
-  /* the mallet (ab_mallet: whole steps) */
+  /* the mallet (whole steps) */
   p[P_M_ON] = v[LE_COLLISION_MALLET_ON];
   p[P_M_STRENGTH] = cl_exp_i(0.001f, 1.0f, (int32_t)cl_m01(v[LE_COLLISION_MALLET_VOLUME]));
   p[P_M_STIFF] = cl_exp_i(2.0f, 5000.0f, (int32_t)cl_m01(v[LE_COLLISION_MALLET_STIFFNESS]));
