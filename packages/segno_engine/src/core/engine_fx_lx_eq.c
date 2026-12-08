@@ -26,13 +26,12 @@ static void le_lx_eq_section_init(le_lx_eq_section* s, float fs) {
   s->rate = 89.3760071f / (fs < 32000.0f ? 32000.0f : fs);
 }
 
-/* Section [s]'s coefficients for [type] at [w] (the share of Nyquist),
- * [q] (1 / Q; for the cuts their own) and [gain] dB. A section that is off,
- * or a bell or shelf at 0 dB, keeps its poles and takes the same numerator:
- * it passes the input. Once the EQ is live (le_lx_eq_live), the design
- * waits for the next crossfade; before that it lands at once. */
-static void le_lx_eq_design(le_lx_eq_section* s, int live, float w, float q,
-                            float gain, int type, int on) {
+/* The coefficients for [type] at [w] (the share of Nyquist), [q] (1 / Q;
+ * for the cuts their own) and [gain] dB, in double as designed: o = {b0,
+ * b1, b2, a1, a2}. Returns whether the section runs: a bell or shelf at
+ * 0 dB does not, nor a cut switched off ([on] 0). */
+static int le_lx_eq_coefs(float w, float q, float gain, int type, int on,
+                          double o[5]) {
   if (w < 9.99999975e-05f) w = 9.99999975e-05f;
   if (w > 0.999000013f) w = 0.999000013f;
   if (q < 0.00039999999f) q = 0.00039999999f;
@@ -40,7 +39,6 @@ static void le_lx_eq_design(le_lx_eq_section* s, int live, float w, float q,
   if (gain < -48.0f) gain = -48.0f;
   if (gain > 48.0f) gain = 48.0f;
   if (gain > -0.100000001f && gain < 0.100000001f) gain = 0.0f;
-  float a2f;
   double b0, b1, b2;
   double a1 = 0.0, a2 = 0.0;
   switch (type) {
@@ -50,7 +48,6 @@ static void le_lx_eq_design(le_lx_eq_section* s, int live, float w, float q,
       const float a = sn * q;
       const double dc = (double)cs, da = (double)a;
       a2 = (da - 2.0) / (da + 2.0);
-      a2f = (float)a2;
       const double t = 1.0 - a2;
       a1 = dc * t;
       if (type == LE_LX_LP2) {
@@ -77,7 +74,6 @@ static void le_lx_eq_design(le_lx_eq_section* s, int live, float w, float q,
       }
       const float cs = cosf(w * 3.14159274f);
       const double dc = (double)cs;
-      a2f = (float)a2;
       double h = gm1 * 0.5;
       a1 = (1.0 - a2) * dc;
       h = h + a2 * h;
@@ -155,20 +151,222 @@ static void le_lx_eq_design(le_lx_eq_section* s, int live, float w, float q,
         a1 = am1 * r;
         b2 = b2 * A;
       }
-      a2f = (float)a2;
       break;
     }
   }
+  o[0] = b0;
+  o[1] = b1;
+  o[2] = b2;
+  o[3] = a1;
+  o[4] = a2;
+  return on;
+}
+
+/* The fit that redesigns a section below 48 kHz (le_lx_eq_match): its
+ * frequencies, LE_LX_EQ_FIT_LOG log-spaced from 20 Hz to LE_LX_EQ_FIT_TOP
+ * of Nyquist (21 kHz at 44.1 kHz) and LE_LX_EQ_FIT_MID across the
+ * centre, and the most refinement steps it takes. */
+#define LE_LX_EQ_FIT_LOG 64
+#define LE_LX_EQ_FIT_MID 16
+#define LE_LX_EQ_FIT_TOP 0.952
+#define LE_LX_EQ_FIT_STEPS 25
+
+/* Whether z^2 - a1 z - a2 has both roots inside the unit circle, with a
+ * margin. */
+static int le_lx_eq_stable(double a1, double a2) {
+  return a2 > -0.99998 && a2 < 0.99998 && fabs(a1) < (1.0 - a2) * 0.999999;
+}
+
+/* The fit's residuals at [x] = {b0, b1, b2, a1, a2}: the weighted dB error
+ * against [want] at the [n] frequencies whose z^-1 and z^-2 are [z] (re,
+ * im, re, im). Fills [nr]..[ai] with the numerator and denominator there
+ * for the Jacobian, and returns the sum of squares. */
+static double le_lx_eq_fit_cost(const double x[5], int n, const double (*z)[4],
+                                const double* want, const double* wt,
+                                double* r, double* nr, double* ni, double* ar,
+                                double* ai) {
+  double cost = 0.0;
+  for (int i = 0; i < n; ++i) {
+    nr[i] = x[0] + x[1] * z[i][0] + x[2] * z[i][2];
+    ni[i] = x[1] * z[i][1] + x[2] * z[i][3];
+    ar[i] = 1.0 - x[3] * z[i][0] - x[4] * z[i][2];
+    ai[i] = -(x[3] * z[i][1]) - x[4] * z[i][3];
+    const double nn = nr[i] * nr[i] + ni[i] * ni[i];
+    const double aa = ar[i] * ar[i] + ai[i] * ai[i];
+    r[i] = (10.0 * log10(nn / aa + 1e-300) - want[i]) * wt[i];
+    cost += r[i] * r[i];
+  }
+  return cost;
+}
+
+/* Solves the 5 x 5 system [m] u = [v] in place (partial pivoting); returns
+ * 0 when it is singular. */
+static int le_lx_eq_solve5(double m[5][5], double v[5]) {
+  for (int c = 0; c < 5; ++c) {
+    int p = c;
+    for (int r = c + 1; r < 5; ++r) {
+      if (fabs(m[r][c]) > fabs(m[p][c])) p = r;
+    }
+    if (!(fabs(m[p][c]) > 1e-300)) return 0;
+    for (int k = 0; k < 5; ++k) {
+      const double t = m[c][k];
+      m[c][k] = m[p][k];
+      m[p][k] = t;
+    }
+    const double t = v[c];
+    v[c] = v[p];
+    v[p] = t;
+    for (int r = c + 1; r < 5; ++r) {
+      const double f = m[r][c] / m[c][c];
+      for (int k = c; k < 5; ++k) m[r][k] -= f * m[c][k];
+      v[r] -= f * v[c];
+    }
+  }
+  for (int c = 4; c >= 0; --c) {
+    double s = v[c];
+    for (int k = c + 1; k < 5; ++k) s -= m[c][k] * v[k];
+    v[c] = s / m[c][c];
+  }
+  return 1;
+}
+
+/* Section [o], designed at the running rate, refined so that its
+ * magnitude response follows [ref], the same section designed at 48 kHz:
+ * the running rate is [ratio] times 48 kHz (below 1) and [thc] the
+ * section's centre in radians per sample. A design at a lower rate
+ * squeezes the 48 kHz response toward its own Nyquist, by up to 9 dB in
+ * the top octave at 44.1 kHz; refined, the two stay within 0.5 dB to
+ * 16 kHz (test_eq_response_at_every_rate).
+ *
+ * The refinement is damped Gauss-Newton (Levenberg-Marquardt) on the dB
+ * error at the fit's frequencies, on all five coefficients, from the plain
+ * design. A frequency where the 48 kHz response is more than 40 dB below
+ * its loudest counts a tenth. A step is kept only when it lowers the error
+ * and keeps the poles inside the unit circle, so its summed squared error
+ * at those frequencies never exceeds the plain design's. Above
+ * LE_LX_EQ_FIT_TOP of Nyquist the response is left free: the 48 kHz one
+ * still rises or falls there toward its own Nyquist. */
+static void le_lx_eq_match(double o[5], const double ref[5], double ratio,
+                           double thc) {
+  enum { N = LE_LX_EQ_FIT_LOG + LE_LX_EQ_FIT_MID };
+  const double pi = 3.14159265358979323846;
+  const double lo = 2.0 * pi * 20.0 / (48000.0 * ratio);
+  const double hi = pi * LE_LX_EQ_FIT_TOP;
+  double z[N][4], want[N], wt[N], r[N], nr[N], ni[N], ar[N], ai[N];
+  double rn[N], nrn[N], nin[N], arn[N], ain[N];
+  int n = 0;
+  double loud = -1e300;
+  for (int i = 0; i < N; ++i) {
+    double th;
+    if (i < LE_LX_EQ_FIT_LOG) {
+      th = lo * pow(hi / lo, (double)i / (LE_LX_EQ_FIT_LOG - 1));
+    } else { /* half the distance to the nearer of DC and the top, around */
+      const double side = 0.5 * (thc < hi - thc ? thc : hi - thc);
+      th = thc + side * (2.0 * (i - LE_LX_EQ_FIT_LOG) /
+                             (double)(LE_LX_EQ_FIT_MID - 1) -
+                         1.0);
+      if (!(th > 0.0 && th <= hi)) continue;
+    }
+    const double c1 = cos(th), s1 = sin(th);
+    z[n][0] = c1;
+    z[n][1] = -s1;
+    z[n][2] = c1 * c1 - s1 * s1;
+    z[n][3] = -2.0 * c1 * s1;
+    const double tr = th * ratio, c2 = cos(tr), s2 = sin(tr);
+    const double c3 = c2 * c2 - s2 * s2, s3 = 2.0 * c2 * s2;
+    const double pr = ref[0] + ref[1] * c2 + ref[2] * c3;
+    const double pq = -(ref[1] * s2) - ref[2] * s3;
+    const double qr = 1.0 - ref[3] * c2 - ref[4] * c3;
+    const double qq = ref[3] * s2 + ref[4] * s3;
+    want[n] = 10.0 * log10((pr * pr + pq * pq) / (qr * qr + qq * qq) + 1e-300);
+    if (want[n] > loud) loud = want[n];
+    ++n;
+  }
+  for (int i = 0; i < n; ++i) wt[i] = want[i] > loud - 40.0 ? 1.0 : 0.1;
+  double x[5];
+  memcpy(x, o, sizeof(x));
+  double cost = le_lx_eq_fit_cost(x, n, z, want, wt, r, nr, ni, ar, ai);
+  double lambda = 1e-3;
+  const double k = 20.0 / 2.302585092994046; /* d(10 log10 |u|^2) / d ln u */
+  for (int step = 0; step < LE_LX_EQ_FIT_STEPS; ++step) {
+    double h[5][5] = {{0.0}}, g[5] = {0.0};
+    for (int i = 0; i < n; ++i) {
+      /* Re(u / N) for u = 1, z^-1, z^-2 and Re(u / A) for z^-1, z^-2 */
+      const double nn = nr[i] * nr[i] + ni[i] * ni[i];
+      const double aa = ar[i] * ar[i] + ai[i] * ai[i];
+      double j[5];
+      j[0] = nr[i] / nn;
+      j[1] = (z[i][0] * nr[i] + z[i][1] * ni[i]) / nn;
+      j[2] = (z[i][2] * nr[i] + z[i][3] * ni[i]) / nn;
+      j[3] = (z[i][0] * ar[i] + z[i][1] * ai[i]) / aa;
+      j[4] = (z[i][2] * ar[i] + z[i][3] * ai[i]) / aa;
+      for (int a = 0; a < 5; ++a) {
+        j[a] *= k * wt[i];
+        g[a] += j[a] * r[i];
+        for (int b = 0; b <= a; ++b) h[a][b] += j[a] * j[b];
+      }
+    }
+    int moved = 0;
+    while (lambda < 1e8) {
+      double m[5][5], v[5], xn[5];
+      for (int a = 0; a < 5; ++a) {
+        for (int b = 0; b < 5; ++b) m[a][b] = a >= b ? h[a][b] : h[b][a];
+        m[a][a] += lambda * (h[a][a] + 1e-15);
+        v[a] = -g[a];
+      }
+      if (le_lx_eq_solve5(m, v)) {
+        for (int a = 0; a < 5; ++a) xn[a] = x[a] + v[a];
+        if (le_lx_eq_stable(xn[3], xn[4])) {
+          const double cn = le_lx_eq_fit_cost(xn, n, z, want, wt, rn, nrn,
+                                              nin, arn, ain);
+          if (cn < cost) {
+            const int done = cn > cost * (1.0 - 1e-6);
+            memcpy(x, xn, sizeof(x));
+            memcpy(r, rn, sizeof(r));
+            memcpy(nr, nrn, sizeof(nr));
+            memcpy(ni, nin, sizeof(ni));
+            memcpy(ar, arn, sizeof(ar));
+            memcpy(ai, ain, sizeof(ai));
+            cost = cn;
+            lambda = lambda * 0.25 > 1e-9 ? lambda * 0.25 : 1e-9;
+            moved = !done;
+            break;
+          }
+        }
+      }
+      lambda *= 4.0;
+    }
+    if (!moved) break;
+  }
+  memcpy(o, x, sizeof(x));
+}
+
+/* Section [s]'s design (le_lx_eq_coefs), matched to the reference rate's
+ * when [ratio] is set (le_lx_eq_match). A section that is off, or a bell or
+ * shelf at 0 dB, keeps its poles and takes the same numerator: it passes
+ * the input. Once the EQ is live (le_lx_eq_live), the design waits for the
+ * next crossfade; before that it lands at once. */
+static void le_lx_eq_design(le_lx_eq_section* s, int live, float w, float q,
+                            float gain, int type, int on, double ratio) {
+  double o[5];
+  on = le_lx_eq_coefs(w, q, gain, type, on, o);
+  if (on && ratio > 0.0) {
+    double ref[5];
+    le_lx_eq_coefs((float)((double)w * ratio), q, gain, type, on, ref);
+    le_lx_eq_match(o, ref, ratio, (double)w * 3.14159265358979323846);
+  }
+  const double a1 = o[3], a2 = o[4];
   const float a1f = (float)a1;
+  const float a2f = (float)a2;
   float c[5];
   if (!on) { /* the numerator equals the denominator: the input */
     c[0] = 1.0f;
     c[1] = (float)(-a1);
     c[2] = (float)(-a2);
   } else {
-    c[0] = (float)b0;
-    c[1] = (float)b1;
-    c[2] = (float)b2;
+    c[0] = (float)o[0];
+    c[1] = (float)o[1];
+    c[2] = (float)o[2];
   }
   c[3] = a1f;
   c[4] = a2f;
@@ -188,6 +386,9 @@ static void le_lx_eq_design(le_lx_eq_section* s, int live, float w, float q,
 void le_lx_eq_prepare(le_lx_eq* e, float fs, int nph) {
   memset(e, 0, sizeof(*e));
   e->nph = nph < 1 ? 1 : nph > LE_LX_EQ_PHASES ? LE_LX_EQ_PHASES : nph;
+  /* Below 48 kHz each design follows its 48 kHz response (le_lx_eq_match);
+   * at 48 kHz, and at 96 kHz on alternate samples, it is the 48 kHz one. */
+  e->ratio = fs < 48000.0f ? (double)fs / 48000.0 : 0.0;
   const float isr = 1.0f / fs;
   e->w2 = isr + isr;
   for (int i = 0; i < LE_LX_EQ_SECTIONS; ++i) {
@@ -204,7 +405,7 @@ float le_lx_eq_law(float v, float lo, float hi, int exponential) {
 
 void le_lx_eq_cut(le_lx_eq* e, int s, float hz, int on) {
   le_lx_eq_design(&e->sec[s], e->live, e->w2 * hz, 1.41400003f, 0.0f,
-                  s == LE_LX_EQ_LOW_CUT ? LE_LX_HP2 : LE_LX_LP2, on);
+                  s == LE_LX_EQ_LOW_CUT ? LE_LX_HP2 : LE_LX_LP2, on, e->ratio);
 }
 
 void le_lx_eq_band(le_lx_eq* e, int s, int shelf, float hz, float q,
@@ -212,7 +413,8 @@ void le_lx_eq_band(le_lx_eq* e, int s, int shelf, float hz, float q,
   int type = LE_LX_BELL;
   if (shelf && s == LE_LX_EQ_LOW) type = LE_LX_LOW_SHELF;
   if (shelf && s == LE_LX_EQ_HIGH) type = LE_LX_HIGH_SHELF;
-  le_lx_eq_design(&e->sec[s], e->live, e->w2 * hz, 1.0f / q, db, type, 1);
+  le_lx_eq_design(&e->sec[s], e->live, e->w2 * hz, 1.0f / q, db, type, 1,
+                  e->ratio);
 }
 
 /* The end of the last block, for each section: a crossfade that has

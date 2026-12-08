@@ -239,28 +239,32 @@ static double eq_goertzel_db(const float* h, int n, double f, int sr) {
   return 10.0 * log10(re * re + im * im + 1e-300);
 }
 
-/* The tolerances of the response at 44.1 kHz against 48 kHz: the worst
- * difference over the settings below, in dB, and the share of probes off
- * by more than 0.5 dB. The sections are designed at the running rate
- * there, so the difference is the bilinear designs' at the two rates: every
- * probe off by more than 0.5 dB is above 9 kHz (the worst here 8.2 dB).
- * At 96 kHz the 48 kHz designs run on
- * alternate samples: the response is the 48 kHz one's. */
-#define EQ_RATE_WORST_44 8.5
-#define EQ_RATE_OFF_SHARE_44 2.5 /* percent */
-#define EQ_RATE_OFF_ABOVE_44 9000.0 /* Hz: below it, every probe within 0.5 dB */
+/* The tolerances of the response at 44.1 kHz against 48 kHz. Each section
+ * is refined there toward its 48 kHz response (le_lx_eq_match): every
+ * probe up to EQ_RATE_TOP_44 is within 0.5 dB, and above it, to 20 kHz,
+ * within EQ_RATE_WORST_44. Swept one section at a time over every type,
+ * frequency, Q and gain the dials reach, the refined designs stay within
+ * 0.39 dB to 16 kHz and 1.3 dB to 20 kHz (a high shelf at Q 2 and 18 dB
+ * near 17 kHz, where the 48 kHz response peaks above 20 kHz); the designs
+ * made at 44.1 kHz alone are 8.8 dB off. The one exception below 16 kHz
+ * is the narrowest bell at the bottom of the range (Q 10 at 20 Hz), 0.64 dB
+ * off at 21 Hz: its float32 coefficients move even the 48 kHz response
+ * 0.3 dB from its own design there.
+ * At 96 kHz the 48 kHz designs run on alternate samples: the response is
+ * the 48 kHz one's. */
+#define EQ_RATE_TOP_44 16000.0 /* Hz */
+#define EQ_RATE_WORST_44 1.5   /* dB, from EQ_RATE_TOP_44 to 20 kHz */
 
 /* At 96 kHz the EQ's magnitude response is its 48 kHz one (within
- * 0.01 dB), and at 44.1 kHz within 0.5 dB below 9 kHz and within
- * EQ_RATE_WORST_44 above it, on 120 frequencies
- * from 20 Hz to 20 kHz where the 48 kHz response is above -40 dB, at the
- * reference's settings and 30 random ones in every layout. */
+ * 0.01 dB), and at 44.1 kHz within 0.5 dB to EQ_RATE_TOP_44 and within
+ * EQ_RATE_WORST_44 above it, on 120 frequencies from 20 Hz to 20 kHz where
+ * the 48 kHz response is above -40 dB, at the reference's settings and 30
+ * random ones in every layout. */
 static void test_eq_response_at_every_rate(void) {
   printf("test_eq_response_at_every_rate\n");
   enum { NF = 120, NS = 32 };
   const int rates[2] = {44100, 96000};
-  double worst[2] = {0.0, 0.0};
-  int off[2] = {0, 0}, probes[2] = {0, 0};
+  double worst[2] = {0.0, 0.0}, worst_top = 0.0;
   uint32_t seed = 129u;
   for (int c = 0; c < NS; ++c) {
     float p[LE_FX_PARAMS];
@@ -282,22 +286,22 @@ static void test_eq_response_at_every_rate(void) {
         const double want = eq_goertzel_db(ref, 48000, f, 48000);
         if (want < -40.0) continue;
         const double err = fabs(eq_goertzel_db(h, sr, f, sr) - want);
-        ++probes[r];
-        if (err > 0.5) ++off[r];
-        if (r == 0 && f < EQ_RATE_OFF_ABOVE_44) CHECK(err <= 0.5);
-        if (err > worst[r]) worst[r] = err;
+        if (r == 0 && f > EQ_RATE_TOP_44) {
+          if (err > worst_top) worst_top = err;
+        } else if (err > worst[r]) {
+          worst[r] = err;
+        }
       }
       free(h);
     }
     free(ref);
   }
-  for (int r = 0; r < 2; ++r) {
-    printf("  at %5d Hz: worst %.4f dB, %.2f%% of %d probes off by > 0.5 dB\n",
-           rates[r], worst[r], 100.0 * off[r] / probes[r], probes[r]);
-  }
+  printf("  at 44100 Hz: worst %.4f dB to %.0f Hz, %.4f dB above\n", worst[0],
+         EQ_RATE_TOP_44, worst_top);
+  printf("  at 96000 Hz: worst %.4f dB\n", worst[1]);
+  CHECK(worst[0] <= 0.5);
+  CHECK(worst_top <= EQ_RATE_WORST_44);
   CHECK(worst[1] <= 0.01);
-  CHECK(worst[0] <= EQ_RATE_WORST_44);
-  CHECK(100.0 * off[0] / probes[0] <= EQ_RATE_OFF_SHARE_44);
 }
 
 /* The bell the other kinds' voicings use (le_eq_bell): its gain at the

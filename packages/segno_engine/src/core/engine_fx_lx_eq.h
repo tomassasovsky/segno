@@ -15,7 +15,9 @@
  *
  * At a multiple of the design rate the sections run on alternate samples
  * (one state per phase), which keeps the design rate's response exactly;
- * the crossfades step once per design-rate sample. */
+ * the crossfades step once per design-rate sample. Below 48 kHz each
+ * section's design is refined to follow its 48 kHz magnitude response
+ * (within 0.5 dB to 16 kHz at 44.1 kHz). */
 #ifndef ENGINE_FX_LX_EQ_H
 #define ENGINE_FX_LX_EQ_H
 
@@ -52,6 +54,7 @@ typedef struct le_lx_eq {
   float w2; /* 2 / fs: Hz to the share of Nyquist */
   int32_t live; /* a design crossfades; before, it lands at once */
   int32_t ph, nph; /* the phase this sample runs, of nph */
+  double ratio; /* below 48 kHz the rate over 48 kHz, else 0 */
   le_lx_eq_section sec[LE_LX_EQ_SECTIONS];
 } le_lx_eq;
 
