@@ -108,6 +108,19 @@ static void test_operator_kernel_order(void) {
   CHECK(fabs(l[1] - sin(2.0 * 3.141592653589793 * 2.0 * f / OPR_SR)) > 1e-3);
 }
 
+/* The wave tables come from the transform whose roundings Live's renders
+ * fix: a C3 sine's first four samples are Live's to the bit (round 1
+ * wave-00). */
+static void test_operator_sine_table_rounding(void) {
+  printf("test_operator_sine_table_rounding\n");
+  static float l[64], r[64];
+  static const float want[4] = {0x1.188916p-6f, 0x1.187e84p-5f, 0x1.a4a36ep-5f, 0x1.185464p-4f};
+  opr_reference(&g_opr);
+  CHECK(le_operator_note_on(&g_opr, 1, 48, 127, 0) == 0);
+  le_operator_render(&g_opr, l, r, 64);
+  CHECK(memcmp(l, want, sizeof(want)) == 0);
+}
+
 static void test_operator_every_wave_and_algorithm(void) {
   printf("test_operator_every_wave_and_algorithm\n");
   enum { N = 4800 };
@@ -822,6 +835,7 @@ static void test_engine_operator_midi(void) {
 static void run_operator_tests(void) {
   test_operator_sine_level();
   test_operator_kernel_order();
+  test_operator_sine_table_rounding();
   test_operator_every_wave_and_algorithm();
   test_operator_fm_depth();
   test_operator_tone_route_accumulates();
