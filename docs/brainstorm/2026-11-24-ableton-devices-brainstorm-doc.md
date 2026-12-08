@@ -641,11 +641,36 @@ description.
   Frequency multiplies a fixed operator's frequency by `2^(v/0.18897638)`;
   Time adds to EnvTime before its factor; the others as above.
 
+### Changes on a held note
+
+- Pitch bend, the bend range and Transpose retune a sounding note at
+  once: every operator that is not fixed or noise takes the new pitch's
+  increment and table, as at a note-on.
+- Wave retunes its operator at once (increment, table, gain, Tone or
+  feedback filter). On rescales the operator's envelope toward
+  level × gain, or toward 0, over what is left of its segment.
+- Algorithm resets each operator's input filter (Tone, or feedback where
+  the new algorithm feeds an operator back) and which envelopes end the
+  voice, and takes the new levels: a level ramps over the tick where a
+  moving source drives the operator's volume, its crossfade or (for a
+  modulator) FM Drive, and is set at once otherwise.
+- Filter Freq with no moving source on it: a change steps the filter's
+  one-pole once, then once a tick until it is within 0.01 of the target,
+  where it lands on it. When the last moving source stops, the same
+  settling runs if it is more than 0.01 away.
+- The pitch envelope's copy for destination B does not start when the
+  envelope is switched on during a note; switched off, it stops at 0 and
+  stops moving its destination.
+- A User wave is built on the thread that sets the values and handed to
+  the audio thread without a lock; a voice playing it retunes to the new
+  table at its next render.
+
 ### Where it stands
 
-Null against Live's renders: 320 of 568 fit renders below −60 dB, 309
-below −90 and 303 below −100; the held-out set 20, 15 and 10 of 183
-(before this round 307, 281 and 260; 18, 12 and 5). The wave tables, the
+Null against Live's renders: 331 of 568 fit renders below −60 dB, 319
+below −90 and 309 below −100; the held-out set 22, 18 and 13 of 183
+(before User waves were built with the values, 320, 309 and 303; 20, 15
+and 10; before that round 307, 281 and 260; 18, 12 and 5). The wave tables, the
 dense FM chains, the LFO's destination B and the Saw D, Antialias and
 filter-envelope renders null to the bit or below −180 dB; the circuits,
 the routes, the shaper and glide to −100..−150 dB where nothing else is in

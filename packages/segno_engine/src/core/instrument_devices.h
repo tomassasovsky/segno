@@ -47,6 +47,10 @@ typedef struct le_inst_device {
   int32_t (*active)(const void* d);
   int32_t (*fading)(const void* d);
   uint32_t (*stolen)(const void* d);
+  /* runs on the thread that sets the values, before they are published, and
+   * builds what set_values must not build on the audio thread; NULL when the
+   * device needs nothing built */
+  void (*prepare_values)(void* d, const float* values);
 } le_inst_device;
 
 /* The devices; entry i is LE_INST_DEVICE_DRIFT + i. */
