@@ -89,29 +89,3 @@ jobs:
           arduino-cli core update-index --additional-urls https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json
           arduino-cli core install rp2040:rp2040@6.0.0 --additional-urls https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json
           arduino-cli lib install "Adafruit NeoPixel@1.15.5" "NeoPixelBus by Makuna@2.8.4"
-
-  apt:
-    runs-on: ubuntu-latest
-    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || github.event_name == 'pull_request'
-    timeout-minutes: 10
-    steps:
-      # The packages and version are the native jobs' in main.yaml.
-      - name: The ALSA headers and libpulse0
-        uses: awalsh128/cache-apt-pkgs-action@v1
-        with:
-          packages: libasound2-dev libpulse0
-          version: "1"
-
-  # A second job, not a second step: the action caches what it installs, and
-  # in the job above libasound2-dev is already installed.
-  apt-alsa:
-    runs-on: ubuntu-latest
-    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || github.event_name == 'pull_request'
-    timeout-minutes: 10
-    steps:
-      # The package and version are the Flutter jobs' in main.yaml (#1783).
-      - name: The ALSA headers
-        uses: awalsh128/cache-apt-pkgs-action@v1
-        with:
-          packages: libasound2-dev
-          version: "1"
