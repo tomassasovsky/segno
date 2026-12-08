@@ -340,6 +340,36 @@ static void test_collision_idle_block(void) {
   CHECK(g_collision.voices[5].out_l[3] == 1e-6f);
 }
 
+/* Energy of x[0..n). */
+static double collision_energy(const float* x, int32_t n) {
+  double e = 0.0;
+  for (int32_t i = 0; i < n; ++i) e += (double)x[i] * x[i];
+  return e;
+}
+
+/* A voice the engine ends fades out over the next block, and the fade is
+ * heard: the output (64 samples late behind the limiter) ramps down across
+ * that block instead of going out at full level and stopping. */
+static void test_collision_fade_heard(void) {
+  printf("test_collision_fade_heard\n");
+  enum { N = 4800, M = 160 };
+  static float l[N], r[N];
+  collision_reference(&g_collision);
+  collision_set(&g_collision, LE_COLLISION_RES(0, LE_COLLISION_R_TYPE), 2.0f); /* string */
+  collision_set(&g_collision, LE_COLLISION_RES(0, LE_COLLISION_R_DECAY), 1.0f);
+  CHECK(le_collision_note_on(&g_collision, 1, 48, 100, 0) == 0);
+  le_collision_render(&g_collision, l, r, N); /* whole blocks: none left over */
+  CHECK(le_collision_buffered(&g_collision) == 0);
+  CHECK(le_collision_fade_oldest(&g_collision) == 1);
+  le_collision_render(&g_collision, l, r, M);
+  /* l[16..64): the block before the fade; l[64..112): the faded block */
+  const double before = collision_energy(l + 16, 48), faded = collision_energy(l + 64, 48);
+  CHECK(before > 1e-6);
+  CHECK(faded < 0.6 * before && faded > 0.1 * before);
+  CHECK(fabsf(l[111]) < 0.1f * opr_peak(l + 16, 48));
+  CHECK(opr_peak(l + 112, M - 112) < 1e-6);
+}
+
 /* Rendering in any block size gives the same samples. */
 static void collision_play(le_collision* d, float* l, float* r, int32_t n, int32_t block) {
   static const int32_t at[2] = {4000, 6000};
@@ -598,6 +628,7 @@ static void run_collision_tests(void) {
   test_collision_voices();
   test_collision_events();
   test_collision_idle_block();
+  test_collision_fade_heard();
   test_collision_block_size();
   test_engine_collision_slot_matches_offline();
   test_engine_collision_params_and_switching();

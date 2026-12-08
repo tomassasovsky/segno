@@ -1822,6 +1822,9 @@ static void voice_idle_block(le_collision_voice* v, int32_t n) {
   }
 }
 
+static void apply_fades(le_collision* d);
+static void end_fades(le_collision* d);
+
 /* One block: the notes, every voice, the voices' sum through the master
  * volume, times 4. */
 static void run_block(le_collision* d) {
@@ -1859,6 +1862,7 @@ static void run_block(le_collision* d) {
   int32_t after = 0;
   for (int32_t i = 0; i < LE_COLLISION_VOICE_SLOTS; ++i) after += d->voices[i].active;
   d->can_stop = before == 0 && after == 0;
+  apply_fades(d);
   /* the master volume holds the block's starting value; its ramp moves a
    * sample at a time behind it */
   const float g = d->volume.cur;
@@ -1873,6 +1877,7 @@ static void run_block(le_collision* d) {
     cl_ramp_tick(&d->volume);
   }
   d->fifo_left = n;
+  end_fades(d);
 }
 
 /* ---- the output limiter ---- */
@@ -2267,19 +2272,31 @@ void le_collision_set_voice_limit(le_collision* d, int32_t limit) {
   }
 }
 
-/* The fades the engine asked for: each voice's block scaled down to 0. */
+/* The fades the engine asked for: each fading voice's block scaled down
+ * toward 0 before the voices are summed (whether or not the voice stopped
+ * in it). */
 static void apply_fades(le_collision* d) {
+  const float step = 1.0f / (float)d->block;
   for (int32_t i = 0; i < LE_COLLISION_VOICE_SLOTS; ++i) {
     le_collision_voice* v = &d->voices[i];
-    if (v->fade_left <= 0 || !v->active) continue;
-    const float step = 1.0f / (float)d->block;
+    if (v->fade_left <= 0) continue;
     for (int32_t s = 0; s < d->block; ++s) {
       const float g = (float)(v->fade_left - s > 0 ? v->fade_left - s : 0) * step;
       v->out_l[s] *= g;
       v->out_r[s] *= g;
     }
+  }
+}
+
+/* Once the faded block is summed, a voice whose fade has run its course
+ * is reset. */
+static void end_fades(le_collision* d) {
+  for (int32_t i = 0; i < LE_COLLISION_VOICE_SLOTS; ++i) {
+    le_collision_voice* v = &d->voices[i];
+    if (v->fade_left <= 0) continue;
     v->fade_left -= d->block;
     if (v->fade_left <= 0) {
+      d->fade_ended = 1;
       const int32_t keep_note = v->note;
       voice_init(d, v);
       v->note = keep_note;
@@ -2318,12 +2335,10 @@ void le_collision_render(le_collision* d, float* left, float* right, int32_t fra
     limiter_silence(m, left, right, frames);
     return;
   }
+  d->fade_ended = 0;
   int32_t i = 0;
   while (i < frames) {
-    if (d->fifo_left == 0) {
-      run_block(d);
-      apply_fades(d);
-    }
+    if (d->fifo_left == 0) run_block(d);
     const int32_t at = d->block - d->fifo_left;
     int32_t n = frames - i < d->fifo_left ? frames - i : d->fifo_left;
     memcpy(left + i, d->fifo_l + at, sizeof(float) * (size_t)n);
@@ -2331,7 +2346,9 @@ void le_collision_render(le_collision* d, float* left, float* right, int32_t fra
     d->fifo_left -= n;
     i += n;
   }
-  if (!voices_awake(d)) {
+  /* Segno: a call in which the engine's fade ended its last voice is
+   * heard, fade and all */
+  if (!voices_awake(d) && !d->fade_ended) {
     m->idle = 0;
     limiter_silence(m, left, right, frames);
     return;

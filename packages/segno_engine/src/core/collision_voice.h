@@ -237,6 +237,7 @@ typedef struct le_collision {
   int32_t mono_active[16], mono_note[16];
   int32_t mono_vel;
   int32_t can_stop;
+  int32_t fade_ended; /* Segno: a fade ended during this render call */
   /* the module parameters, as the engine holds them */
   float p[96];
   float cell[8][LE_COLLISION_MATRIX_OUT]; /* the matrix: source row, destination column */
