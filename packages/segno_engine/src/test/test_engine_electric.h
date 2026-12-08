@@ -235,6 +235,25 @@ static void test_electric_voices_shrink(void) {
   CHECK(electric_rings_out(&g_electric, 5));
 }
 
+/* Many notes for one voice in one block: the voice ends up on the last,
+ * and lets it go with its key. */
+static void test_electric_many_events_one_voice(void) {
+  printf("test_electric_many_events_one_voice\n");
+  static float l[960], r[960];
+  electric_reference(&g_electric);
+  le_electric_set_voice_limit(&g_electric, 1);
+  CHECK(le_electric_note_on(&g_electric, 9, 50, 100, 0) == 0);
+  le_electric_render(&g_electric, l, r, 960);
+  for (int32_t n = 0; n < 10; ++n) CHECK(le_electric_note_on(&g_electric, 1, 60 + n, 100, 1) == 0);
+  le_electric_render(&g_electric, l, r, 96);
+  CHECK(g_electric.slot[0].note == 69 && g_electric.voices[0].note == 69);
+  le_electric_note_off(&g_electric, 1);
+  le_electric_note_off(&g_electric, 9);
+  le_electric_render(&g_electric, l, r, 48);
+  CHECK(g_electric.voices[0].gate < 0.5f);
+  CHECK(electric_rings_out(&g_electric, 5));
+}
+
 /* A note that arrives while the engine fades voices out (its voice limit,
  * Cut) sounds and stays held. */
 static void test_electric_note_during_fade(void) {
@@ -463,6 +482,7 @@ static void run_electric_tests(void) {
   test_electric_before_the_strike();
   test_electric_voices();
   test_electric_voices_shrink();
+  test_electric_many_events_one_voice();
   test_electric_note_during_fade();
   test_electric_reset_clears_delays();
   test_electric_block_size();

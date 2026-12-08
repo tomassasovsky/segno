@@ -445,13 +445,26 @@ static int32_t voice_count(const le_electric* d) {
   return n < 1 ? 1 : n;
 }
 
-static void voice_event(le_electric_voice* v, int on, int32_t note, int32_t vel, int32_t flags) {
-  if (v->ev_n >= 8) return;
-  v->ev_on[v->ev_n] = (uint8_t)on;
-  v->ev_note[v->ev_n] = (uint8_t)note;
-  v->ev_vel[v->ev_n] = (uint8_t)vel;
-  v->ev_flags[v->ev_n] = (uint8_t)flags;
-  v->ev_n++;
+/* MidiToCv takes an event from the allocator: a note on sets the key, the
+ * tuning and the velocity and holds the voice; a note off of the voice's
+ * note lets it go. Flagged events (the pedal's, a repeated key's old note)
+ * move neither damper flag. Every event counts, however many come in a
+ * block. */
+static void voice_event(const le_electric* d, le_electric_voice* v, int on, int32_t note, int32_t vel,
+                        int32_t flags) {
+  if (on) {
+    v->note = note;
+    v->tuned = d->p.tuning;
+    v->vel_cv = fmaf((float)vel, 0x1.041042p-6f, -0x1.041042p+0f);
+    v->held = 1;
+    if (!(flags & 1)) v->ev_on_flag = 1;
+    v->ev_off_flag = 0;
+    v->ev_on = 1;
+  } else if (note == v->note) {
+    v->held = 0;
+    if (!(flags & 1)) v->ev_off_flag = 1;
+    v->ev_on_flag = 0;
+  }
 }
 
 /* A slot let go: its voice gets the note off (flagged when the slot only
@@ -459,7 +472,7 @@ static void voice_event(le_electric_voice* v, int on, int32_t note, int32_t vel,
 static void slot_release(le_electric* d, int32_t i) {
   le_electric_slot* s = &d->slot[i];
   if (!s->held && !s->sustained) return;
-  voice_event(&d->voices[i], 0, s->note, 0, s->held ? 0 : 1);
+  voice_event(d, &d->voices[i], 0, s->note, 0, s->held ? 0 : 1);
   s->held = s->sustained = 0;
   s->stamp = d->stamp++;
   if (d->busy > 0) d->busy--;
@@ -494,7 +507,7 @@ static void alloc_on(le_electric* d, uint32_t origin, int32_t note, int32_t vel,
     d->stolen++;
   }
   d->voices[pick].cut_left = 0;
-  voice_event(&d->voices[pick], 1, note, vel, flags);
+  voice_event(d, &d->voices[pick], 1, note, vel, flags);
   s->held = 1;
   s->sustained = 0;
   s->stamp = d->stamp++;
@@ -555,28 +568,14 @@ static void run_events(le_electric* d) {
   d->queue_n = 0;
 }
 
-/* MidiToCv: the voice's events once a block. The trigger fires on a note
- * on unless it fired the block before; the key holds the tuning its note
- * started with, the pitch follows the tuning and the bend. */
+/* MidiToCv once a block, after the block's events. The trigger fires on a
+ * note on unless it fired the block before; the key holds the tuning its
+ * note started with, the pitch follows the tuning and the bend. */
 static void midi_to_cv(const le_electric* d, le_electric_voice* v) {
-  int on = 0;
-  v->on_flag = v->off_flag = 0.0f;
-  for (int32_t i = 0; i < v->ev_n; ++i) {
-    if (v->ev_on[i]) {
-      v->note = v->ev_note[i];
-      v->tuned = d->p.tuning;
-      v->vel_cv = fmaf((float)v->ev_vel[i], 0x1.041042p-6f, -0x1.041042p+0f);
-      v->held = 1;
-      if (!(v->ev_flags[i] & 1)) v->on_flag = 1.0f;
-      v->off_flag = 0.0f;
-      on = 1;
-    } else if (v->ev_note[i] == v->note) {
-      v->held = 0;
-      if (!(v->ev_flags[i] & 1)) v->off_flag = 1.0f;
-      v->on_flag = 0.0f;
-    }
-  }
-  v->ev_n = 0;
+  const int on = v->ev_on;
+  v->on_flag = (float)v->ev_on_flag;
+  v->off_flag = (float)v->ev_off_flag;
+  v->ev_on = v->ev_on_flag = v->ev_off_flag = 0;
   const int trig = on && !v->last_trig;
   v->trig = (float)trig;
   v->gate = (float)(trig || v->held);
