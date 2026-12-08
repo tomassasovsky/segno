@@ -359,37 +359,27 @@ static void test_electric_note_during_fade(void) {
   }
 }
 
-/* A voice that ends in the block its note starts (a note given a voice
- * the engine was fading out) keeps no trigger, damper burst or strike fade
- * from that block for the next note it plays. */
+/* A voice that ends in the block its note starts keeps no trigger, damper
+ * burst or strike fade from that block for the next note it plays. A full
+ * queue hands a note to the voice; the pedal event waits; the engine fades
+ * the voice before the block runs, so the voice starts and ends in it. */
 static void test_electric_reset_clears_delays(void) {
   printf("test_electric_reset_clears_delays\n");
   static float l[960], r[960];
   electric_reference(&g_electric);
   le_electric_set_voice_limit(&g_electric, 1);
-  CHECK(le_electric_note_on(&g_electric, 1, 60, 100, 0) == 0);
-  le_electric_render(&g_electric, l, r, 960);
-  le_electric_cut(&g_electric);
-  CHECK(le_electric_note_on(&g_electric, 2, 67, 100, 0) == 0);
+  for (int32_t n = 0; n < LE_ELECTRIC_QUEUE; ++n) {
+    CHECK(le_electric_note_on(&g_electric, (uint32_t)n + 1, 30 + n, 100, 1) == 0);
+  }
+  CHECK(le_electric_sustain(&g_electric, 999, 1) == 0);
+  CHECK(g_electric.queue_n == 1);
+  CHECK(le_electric_fade_oldest(&g_electric) == 1);
   le_electric_render(&g_electric, l, r, 96);
-  const le_electric_voice* v = &g_electric.voices[0];
-  CHECK(v->trig_s == 0.0f && v->damp_s == 0.0f && v->fade_prev == 0 && v->last_trig == 0);
-}
-
-/* Any positive rate starts the device afresh: above 192 kHz the block
- * stops at its largest size. */
-static void test_electric_high_rate(void) {
-  printf("test_electric_high_rate\n");
-  static float l[3840], r[3840];
-  electric_reference(&g_electric);
-  CHECK(le_electric_note_on(&g_electric, 1, 60, 100, 0) == 0);
-  CHECK(le_electric_init(&g_electric, 384000) == 0);
-  CHECK(g_electric.sample_rate == 384000 && g_electric.block == LE_ELECTRIC_BLOCK_MAX);
-  CHECK(g_electric.queue_n == 0 && le_electric_active(&g_electric) == 0);
-  CHECK(le_electric_note_on(&g_electric, 1, 60, 100, 0) == 0);
-  le_electric_render(&g_electric, l, r, 3840);
-  CHECK(opr_peak(l, 3840) > 0.0f);
-  for (int32_t i = 0; i < 3840; ++i) CHECK(isfinite(l[i]));
+  for (int32_t i = 0; i < LE_ELECTRIC_VOICE_SLOTS; ++i) {
+    const le_electric_voice* v = &g_electric.voices[i];
+    CHECK(!v->rec.active);
+    CHECK(v->trig_s == 0.0f && v->damp_s == 0.0f && v->fade_prev == 0 && v->last_trig == 0);
+  }
 }
 
 /* A note on that arrives at a full queue is numbered after every note
@@ -429,6 +419,22 @@ static void test_electric_fade_counts(void) {
   CHECK(le_electric_active(&g_electric) == 2 && le_electric_fading(&g_electric) == 0);
   CHECK(le_electric_fade_oldest(&g_electric) == 1);
   CHECK(le_electric_active(&g_electric) == 1 && le_electric_fading(&g_electric) == 1);
+}
+
+/* Any positive rate starts the device afresh: above 192 kHz the block
+ * stops at its largest size. */
+static void test_electric_high_rate(void) {
+  printf("test_electric_high_rate\n");
+  static float l[3840], r[3840];
+  electric_reference(&g_electric);
+  CHECK(le_electric_note_on(&g_electric, 1, 60, 100, 0) == 0);
+  CHECK(le_electric_init(&g_electric, 384000) == 0);
+  CHECK(g_electric.sample_rate == 384000 && g_electric.block == LE_ELECTRIC_BLOCK_MAX);
+  CHECK(g_electric.queue_n == 0 && le_electric_active(&g_electric) == 0);
+  CHECK(le_electric_note_on(&g_electric, 1, 60, 100, 0) == 0);
+  le_electric_render(&g_electric, l, r, 3840);
+  CHECK(opr_peak(l, 3840) > 0.0f);
+  for (int32_t i = 0; i < 3840; ++i) CHECK(isfinite(l[i]));
 }
 
 /* A seed the stream would take as 0 (a multiple of 2^31 - 1) starts it as
@@ -639,9 +645,9 @@ static void run_electric_tests(void) {
   test_electric_many_events_one_voice();
   test_electric_note_during_fade();
   test_electric_reset_clears_delays();
-  test_electric_high_rate();
   test_electric_overflow_start();
   test_electric_fade_counts();
+  test_electric_high_rate();
   test_electric_seed_zero_state();
   test_electric_block_size();
   test_electric_live_samples();
