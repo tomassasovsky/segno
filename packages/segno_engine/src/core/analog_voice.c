@@ -2675,13 +2675,25 @@ static void mono_insert(le_analog* d, int32_t note) {
   }
 }
 
+/* Voice 0's note from the stack starts or ends; m_sound keeps the note
+ * sounding, whichever priority built the stack. */
+static void mono_start(le_analog* d, int32_t note, int32_t vel, uint8_t flags) {
+  slot_push(d, 0, EV_ON, note, vel, flags);
+  d->m_sound = note;
+}
+
+static void mono_stop(le_analog* d, int32_t note, int32_t vel) {
+  slot_push(d, 0, EV_OFF, note, vel, 0);
+  if (d->m_sound == note) d->m_sound = -1;
+}
+
 static void mono_on(le_analog* d, int32_t note, int32_t vel, uint8_t flags) {
   if (d->m_priority == 2) {
-    if (d->m_active[d->m_cur]) slot_push(d, 0, EV_OFF, d->m_note[d->m_cur], 64, 0);
+    if (d->m_active[d->m_cur]) mono_stop(d, d->m_note[d->m_cur], 64);
     d->m_cur = (d->m_cur + 1) & 15;
     d->m_active[d->m_cur] = 1;
     d->m_note[d->m_cur] = note;
-    slot_push(d, 0, EV_ON, note, vel, flags & 1);
+    mono_start(d, note, vel, flags & 1);
     d->m_vel = vel;
     activate(d, 0);
     return;
@@ -2691,11 +2703,11 @@ static void mono_on(le_analog* d, int32_t note, int32_t vel, uint8_t flags) {
   mono_insert(d, note);
   const int32_t top = d->m_note[mono_top(d)];
   if (was == 0) {
-    slot_push(d, 0, EV_ON, top, vel, flags & 1);
+    mono_start(d, top, vel, flags & 1);
     activate(d, 0);
   } else if (top != old) {
-    slot_push(d, 0, EV_OFF, old, 64, 0);
-    slot_push(d, 0, EV_ON, top, vel, flags & 1);
+    mono_stop(d, old, 64);
+    mono_start(d, top, vel, flags & 1);
     activate(d, 0);
   }
   d->m_vel = vel;
@@ -2704,12 +2716,12 @@ static void mono_on(le_analog* d, int32_t note, int32_t vel, uint8_t flags) {
 static void mono_off(le_analog* d, int32_t note, int32_t vel) {
   if (d->m_priority == 2) {
     if (d->m_active[d->m_cur] && d->m_note[d->m_cur] == note) {
-      slot_push(d, 0, EV_OFF, note, vel, 0);
+      mono_stop(d, note, vel);
       d->m_active[d->m_cur] = 0;
       for (int32_t k = 1; k < 16; ++k) {
         const int32_t i = (d->m_cur - k) & 15;
         if (d->m_active[i]) {
-          slot_push(d, 0, EV_ON, d->m_note[i], d->m_vel, 0);
+          mono_start(d, d->m_note[i], d->m_vel, 0);
           d->m_cur = i;
           activate(d, 0);
           break;
@@ -2724,14 +2736,14 @@ static void mono_off(le_analog* d, int32_t note, int32_t vel) {
   }
   if (d->m_count == 0) return;
   const int32_t top = d->m_note[mono_top(d)];
-  if (top == note) slot_push(d, 0, EV_OFF, note, 64, 0);
+  if (top == note) mono_stop(d, note, 64);
   int32_t k = 0;
   for (int32_t i = 0; i < d->m_count; ++i) {
     if (d->m_note[i] != note) d->m_note[k++] = d->m_note[i];
   }
   d->m_count = k;
   if (top == note && k > 0) {
-    slot_push(d, 0, EV_ON, d->m_note[mono_top(d)], d->m_vel, 0);
+    mono_start(d, d->m_note[mono_top(d)], d->m_vel, 0);
     activate(d, 0);
   }
 }
@@ -2849,9 +2861,12 @@ static void notes_off(le_analog* d) {
     d->s_stamp[s] = d->stamp++;
     d->busy -= 1;
   }
-  if (d->m_active[d->m_cur] || (d->m_priority != 2 && d->m_count > 0)) {
-    slot_push(d, 0, EV_OFF, d->m_priority == 2 ? d->m_note[d->m_cur] : d->m_note[mono_top(d)], 64, 0);
-  }
+  /* Segno: the note sounding gets its off, whatever the priority that
+   * built the stack (a Priority change takes effect before this runs);
+   * Live sends the off for the stack's current entry, which a High or Low
+   * stack leaves stale once a lower key is let go, and the note then
+   * sounds until the next key */
+  if (d->m_sound >= 0) mono_stop(d, d->m_sound, 64);
   memset(d->m_active, 0, sizeof(d->m_active));
   d->m_cur = d->m_count = 0;
   if (d->busy < 0) d->busy = 0;
@@ -3232,6 +3247,7 @@ int32_t le_analog_init(le_analog* d, int32_t sample_rate) {
   d->o_dirty = 1;
   d->a_poly = 8;
   d->m_priority = 2;
+  d->m_sound = -1;
   for (int32_t v = 0; v < LE_ANALOG_VOICES; ++v) {
     le_analog_voice* V = &d->voices[v];
     V->dmod = 0.0f;
@@ -3452,6 +3468,7 @@ static void cut_end(le_analog* d) {
   d->busy = 0;
   memset(d->m_active, 0, sizeof(d->m_active));
   d->m_count = 0;
+  d->m_sound = -1;
   memset(d->u_active, 0, sizeof(d->u_active));
   d->count = 0;
 }

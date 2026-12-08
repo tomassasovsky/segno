@@ -232,6 +232,43 @@ static void test_analog_mono(void) {
   CHECK(le_analog_active(&g_analog) == 1);
 }
 
+/* A Priority change releases the mono note held, from Last to High and
+ * from High to Last, and the key's release later sends nothing more. */
+static void test_analog_priority_change(void) {
+  printf("test_analog_priority_change\n");
+  float l[96], r[96];
+  for (int32_t from = 0; from < 3; ++from) {
+    for (int32_t to = 0; to < 3; ++to) {
+      if (from == to) continue;
+      analog_reference(&g_analog);
+      analog_set(&g_analog, LE_ANALOG_POLYPHONY, 0.0f);
+      analog_set(&g_analog, LE_ANALOG_PRIORITY, (float)from);
+      CHECK(le_analog_note_on(&g_analog, 1, 62, 127, 0) == 0);
+      CHECK(le_analog_note_on(&g_analog, 2, 60, 127, 0) == 0);
+      CHECK(le_analog_note_on(&g_analog, 3, 64, 127, 0) == 0);
+      le_analog_render(&g_analog, l, r, 96);
+      CHECK(g_analog.voices[0].held == 1);
+      analog_set(&g_analog, LE_ANALOG_PRIORITY, (float)to);
+      le_analog_render(&g_analog, l, r, 96);
+      CHECK(g_analog.voices[0].held == 0);
+    }
+  }
+  /* High with a lower key let go: the stack's current entry is stale, the
+   * note sounding still gets its off */
+  analog_reference(&g_analog);
+  analog_set(&g_analog, LE_ANALOG_POLYPHONY, 0.0f);
+  analog_set(&g_analog, LE_ANALOG_PRIORITY, 0.0f);
+  CHECK(le_analog_note_on(&g_analog, 1, 60, 127, 0) == 0);
+  CHECK(le_analog_note_on(&g_analog, 2, 64, 127, 0) == 0);
+  le_analog_render(&g_analog, l, r, 96);
+  le_analog_note_off(&g_analog, 1);
+  le_analog_render(&g_analog, l, r, 96);
+  CHECK(g_analog.voices[0].note == 64 && g_analog.voices[0].held == 1);
+  analog_set(&g_analog, LE_ANALOG_PRIORITY, 2.0f);
+  le_analog_render(&g_analog, l, r, 96);
+  CHECK(g_analog.voices[0].held == 0);
+}
+
 /* A voice stops 0.1 s after its amp envelopes end (an idle count that
  * adds up across its notes), and the device can stop with it. */
 static void test_analog_voice_end(void) {
@@ -449,6 +486,7 @@ static void run_analog_tests(void) {
   test_analog_unison();
   test_analog_voices();
   test_analog_mono();
+  test_analog_priority_change();
   test_analog_voice_end();
   test_analog_load();
   test_analog_saved_state();

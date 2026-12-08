@@ -225,6 +225,7 @@ typedef struct le_analog {
   int32_t s_note[128], busy, a_poly, notes_off;
   uint8_t m_active[16];
   int32_t m_note[16], m_cur, m_count, m_vel, m_priority;
+  int32_t m_sound; /* the note the stack has sounding on voice 0, or -1 */
   le_analog_queue slot_q[LE_ANALOG_VOICES];
   /* the unison orchestration */
   float o_poly, o_unison, o_detune, o_delay;
