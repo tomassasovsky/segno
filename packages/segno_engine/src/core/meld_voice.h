@@ -246,6 +246,7 @@ typedef struct le_meld_voice {
   float fade, fade_to, fade_step; /* the steal fade's gain and ramp */
   uint64_t fade_left;
   int64_t born;    /* d->now at the slot's first note, -1 before */
+  uint64_t start;  /* the note's start number (le_meld_share_clock) */
   le_meld_copy c[LE_MELD_COPIES];
 } le_meld_voice;
 
@@ -284,6 +285,10 @@ typedef struct le_meld {
   int32_t on_n;
   int32_t voice_limit;
   uint32_t stolen;
+  /* the start counter shared with the engine's other instruments
+   * (le_meld_share_clock), or NULL: `serial` */
+  uint64_t serial;
+  uint64_t* start_clock;
   /* the allocator (16 voices, the oldest stolen first): the
    * voices playing, in start order; Mono's current voice; the notes that
    * wait for a stolen voice's fade, newest first; Mono's held keys; the
@@ -353,8 +358,15 @@ void le_meld_cut(le_meld* d);
 /* At most `limit` sounding copies; the excess fades, oldest note first. */
 void le_meld_set_voice_limit(le_meld* d, int32_t limit);
 
-/* Fades the oldest sounding note. Returns the copies it faded, 0 when none
- * sounds. */
+/* Numbers every note start from `clock` (NULL: the device's own counter),
+ * a counter shared with the engine's other instruments so their voices'
+ * ages compare. le_meld_init clears it. */
+void le_meld_share_clock(le_meld* d, uint64_t* clock);
+
+/* The start number of the oldest sounding note, or UINT64_MAX when none
+ * sounds; le_meld_fade_oldest fades that note and returns the copies it
+ * faded, 0 when none sounds. */
+uint64_t le_meld_oldest(const le_meld* d);
 int32_t le_meld_fade_oldest(le_meld* d);
 
 /* The tempo the Tempo rates follow (beats per minute). */

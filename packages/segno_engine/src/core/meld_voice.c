@@ -1960,6 +1960,7 @@ static void slot_start(le_meld* d, le_meld_voice* v, const le_meld_key* k) {
       (float)d->sample_rate;
   v->b_delay = (int32_t)((int64_t)delay & ~(int64_t)(LE_MELD_TICK - 1));
   if (v->born < 0) v->born = (int64_t)d->now;
+  v->start = d->start_clock != NULL ? ++*d->start_clock : ++d->serial;
   for (int32_t c = 0; c < v->copies; ++c) copy_start(d, &v->c[c], k->key);
 }
 
@@ -2383,19 +2384,34 @@ void le_meld_cut(le_meld* d) {
   controller_to_copies(d, LE_SYNTH_PRESSURE, 0.0f);
 }
 
+void le_meld_share_clock(le_meld* d, uint64_t* clock) {
+  if (d != NULL) d->start_clock = clock;
+}
+
+/* The first sounding (held or released) voice in start order, or -1. */
+static int32_t oldest_sounding(const le_meld* d) {
+  for (int32_t i = 0; i < d->active_n; ++i) {
+    const int32_t st = slot_state(&d->voices[d->active[i]]);
+    if (st == SLOT_HELD || st == SLOT_RELEASED) return d->active[i];
+  }
+  return -1;
+}
+
+uint64_t le_meld_oldest(const le_meld* d) {
+  if (d == NULL) return UINT64_MAX;
+  const int32_t s = oldest_sounding(d);
+  return s < 0 ? UINT64_MAX : d->voices[s].start;
+}
+
 int32_t le_meld_fade_oldest(le_meld* d) {
   if (d == NULL) return 0;
-  for (int32_t i = 0; i < d->active_n; ++i) {
-    le_meld_voice* v = &d->voices[d->active[i]];
-    const int32_t st = slot_state(v);
-    if (st == SLOT_HELD || st == SLOT_RELEASED) {
-      sustained_remove(d, d->active[i]);
-      slot_kill(d, v);
-      d->stolen++;
-      return v->copies;
-    }
-  }
-  return 0;
+  const int32_t s = oldest_sounding(d);
+  if (s < 0) return 0;
+  le_meld_voice* v = &d->voices[s];
+  sustained_remove(d, s);
+  slot_kill(d, v);
+  d->stolen++;
+  return v->copies;
 }
 
 int32_t le_meld_active(const le_meld* d) {

@@ -268,6 +268,11 @@ typedef struct le_tension {
   /* the device's controls */
   float bend_range, note_bend, cc1;
   int32_t count, rr;
+  /* each voice's start number, and the counter shared with the engine's
+   * other instruments (le_tension_share_clock), or NULL: `serial` */
+  uint64_t v_start[LE_TENSION_VOICE_SLOTS];
+  uint64_t serial;
+  uint64_t* start_clock;
   /* the transport clock */
   float clk_cnt, clk_lvl;
   /* the body and the soundboard */
@@ -298,6 +303,12 @@ void le_tension_release_matching(le_tension* d, uint32_t mask, uint32_t value);
 int32_t le_tension_held(const le_tension* d, uint32_t origin);
 void le_tension_cut(le_tension* d);
 void le_tension_set_voice_limit(le_tension* d, int32_t limit);
+/* The voice budget: the start number of the oldest voice playing, or
+ * UINT64_MAX when none plays (le_tension_share_clock numbers them from a counter
+ * shared with the engine's other instruments); le_tension_fade_oldest fades the
+ * whole device, as a cut. */
+void le_tension_share_clock(le_tension* d, uint64_t* clock);
+uint64_t le_tension_oldest(const le_tension* d);
 int32_t le_tension_fade_oldest(le_tension* d);
 void le_tension_set_tempo(le_tension* d, float bpm);
 void le_tension_render(le_tension* d, float* left, float* right, int32_t frames);

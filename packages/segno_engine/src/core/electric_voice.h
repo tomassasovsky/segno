@@ -95,12 +95,14 @@ typedef struct le_electric_voice {
 typedef struct le_electric_slot {
   int32_t held, sustained, note;
   uint32_t origin, stamp;
+  uint64_t start; /* the note's start number (le_electric_share_clock) */
 } le_electric_slot;
 
 typedef struct le_electric_event {
   int32_t kind; /* 0 note off, 1 note on, 2 pedal, 3 bend */
   uint32_t origin;
   int32_t note, vel;
+  uint64_t start; /* a note on's start number (le_electric_share_clock) */
 } le_electric_event;
 
 /* The engine's values, derived from the controls. */
@@ -141,6 +143,10 @@ typedef struct le_electric {
   float bend_cv; /* the last bend the voices were sent */
   le_electric_slot slot[LE_ELECTRIC_VOICE_SLOTS];
   uint32_t stamp;
+  /* the start counter shared with the engine's other instruments
+   * (le_electric_share_clock), or NULL: `serial` */
+  uint64_t serial;
+  uint64_t* start_clock;
   int32_t rr, busy;
   /* the engine's values and the parts that run for the whole instrument */
   le_electric_params p;
@@ -168,6 +174,12 @@ void le_electric_release_matching(le_electric* d, uint32_t mask, uint32_t value)
 int32_t le_electric_held(const le_electric* d, uint32_t origin);
 void le_electric_cut(le_electric* d);
 void le_electric_set_voice_limit(le_electric* d, int32_t limit);
+/* The voice budget: the start number of the oldest voice playing, or
+ * UINT64_MAX when none plays (le_electric_share_clock numbers them from a counter
+ * shared with the engine's other instruments); le_electric_fade_oldest fades that
+ * voice and returns 1, or 0 when none plays. */
+void le_electric_share_clock(le_electric* d, uint64_t* clock);
+uint64_t le_electric_oldest(const le_electric* d);
 int32_t le_electric_fade_oldest(le_electric* d);
 void le_electric_set_tempo(le_electric* d, float bpm);
 /* The samples the block already run holds: a note reaches the voices after

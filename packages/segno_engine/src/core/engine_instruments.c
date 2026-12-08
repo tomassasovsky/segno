@@ -142,6 +142,7 @@ int le_instruments_create(le_engine* e) {
   for (int i = 0; i < LE_INST_DEVICE_COUNT; ++i) {
     for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) {
       le_inst_devices[i].init(dev_at(e, i, k), 48000); /* configure re-initialises them */
+      le_inst_devices[i].share_clock(dev_at(e, i, k), &e->inst_clock);
     }
   }
   memset(e->inst_dev_used, 0, sizeof(e->inst_dev_used));
@@ -174,6 +175,8 @@ void le_instruments_reset(le_engine* e, int32_t sample_rate) {
   le_synth* s = (le_synth*)e->synth;
   le_synth_init(s, sample_rate, LE_SYNTH_MAX_VOICES, LE_INST_SYNTH_SEED);
   le_synth_set_voice_limit(s, LE_INST_DEFAULT_VOICE_LIMIT);
+  e->inst_clock = 0;
+  le_synth_share_clock(s, &e->inst_clock);
   ring_init(&e->inst_ring, e->inst_ring_storage, LE_INST_EVENT_CAPACITY);
   ring_init(&e->inst_release_ring, e->inst_release_storage,
             LE_INST_RELEASE_CAPACITY);
@@ -196,6 +199,7 @@ void le_instruments_reset(le_engine* e, int32_t sample_rate) {
     for (int i = 0; i < LE_INST_DEVICE_COUNT; ++i) {
       if (e->inst_dev_used[k][i] || sample_rate != e->inst_dev_rate) {
         le_inst_devices[i].init(dev_at(e, i, k), sample_rate);
+        le_inst_devices[i].share_clock(dev_at(e, i, k), &e->inst_clock);
         e->inst_dev_used[k][i] = 0;
       }
       le_inst_devices[i].set_voice_limit(dev_at(e, i, k), LE_INST_DEFAULT_VOICE_LIMIT);
@@ -1013,31 +1017,59 @@ void le_instruments_block(le_engine* e, uint32_t frames) {
 }
 
 /* The voice limit bounds every instrument together (le_engine_set_voice_
- * limit): the patch voices hold their own share, and while the total is
- * over, the device slot with the most voices fades its oldest. Once a
- * block, after its notes, so the newest notes sound. */
+ * limit): while the total of sounding voices (patch voices and every
+ * device's) is over, the oldest of them fades, whichever instrument plays
+ * it. Every instrument numbers its voice starts from one counter
+ * (inst_clock), so their ages compare. A fade may end more than one voice
+ * (a device's whole note, or all of a device that fades as a cut), so each
+ * counts what it removed. Once a block, after its notes, so the newest
+ * notes sound. */
 static void enforce_voice_budget(le_engine* e, le_synth* s) {
-  int32_t total = le_synth_active(s, -1);
-  int32_t active[LE_MAX_INSTRUMENTS];
+  int32_t synth_active = le_synth_active(s, -1);
+  int32_t total = synth_active;
+  int32_t active[LE_MAX_INSTRUMENTS][LE_INST_DEVICE_COUNT];
+  /* an instance counts while it holds a voice the budget can fade: not
+   * one only fading (a device may count a voice as active until its fade
+   * ends), ringing out or waiting for its next block */
   for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) {
-    active[k] = devices_active(e, k);
-    total += active[k];
+    for (int i = 0; i < LE_INST_DEVICE_COUNT; ++i) {
+      const void* d = dev_at(e, i, k);
+      active[k][i] = e->inst_dev_used[k][i] && le_inst_devices[i].oldest(d) != UINT64_MAX
+                         ? le_inst_devices[i].active(d)
+                         : 0;
+      total += active[k][i];
+    }
   }
   while (total > s->voice_limit) {
-    int busiest = 0;
-    for (int k = 1; k < LE_MAX_INSTRUMENTS; ++k) {
-      if (active[k] > active[busiest]) busiest = k;
-    }
-    int32_t faded = 0;
-    for (int i = 0; i < LE_INST_DEVICE_COUNT && faded == 0 && active[busiest] > 0; ++i) {
-      if (e->inst_dev_used[busiest][i]) {
-        faded = le_inst_devices[i].fade_oldest(dev_at(e, i, busiest));
+    /* the oldest across the synth and every device instance; -1: the synth */
+    uint64_t oldest = UINT64_MAX;
+    int from_k = -1, from_i = -1;
+    if (synth_active > 0) oldest = le_synth_oldest(s);
+    for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) {
+      for (int i = 0; i < LE_INST_DEVICE_COUNT; ++i) {
+        if (active[k][i] == 0) continue;
+        const uint64_t start = le_inst_devices[i].oldest(dev_at(e, i, k));
+        if (start < oldest) {
+          oldest = start;
+          from_k = k;
+          from_i = i;
+        }
       }
     }
-    if (faded == 0) return; /* only patch voices: the synth keeps its own limit */
-    /* an Operator Spread note is two voices, a Meld or Analog note one per
-     * unison copy */
-    active[busiest] -= faded;
+    if (from_k < 0) {
+      if (synth_active == 0 || !le_synth_fade_oldest(s)) return;
+      synth_active--;
+      total--;
+      continue;
+    }
+    /* what the device reports faded, at least what its count fell by */
+    void* d = dev_at(e, from_i, from_k);
+    int32_t faded = le_inst_devices[from_i].fade_oldest(d);
+    if (faded == 0) return;
+    const int32_t fell = active[from_k][from_i] - le_inst_devices[from_i].active(d);
+    if (fell > faded) faded = fell;
+    if (faded > active[from_k][from_i]) faded = active[from_k][from_i];
+    active[from_k][from_i] -= faded;
     total -= faded;
   }
 }

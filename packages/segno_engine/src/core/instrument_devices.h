@@ -34,6 +34,11 @@ typedef struct le_inst_device {
   int32_t (*held)(const void* d, uint32_t origin);
   void (*cut)(void* d);
   void (*set_voice_limit)(void* d, int32_t limit);
+  /* the voice budget across every instrument: share_clock numbers the
+   * device's note starts from the engine's counter, oldest gives the start
+   * number of the voice fade_oldest fades (UINT64_MAX when none sounds) */
+  void (*share_clock)(void* d, uint64_t* clock);
+  uint64_t (*oldest)(const void* d);
   int32_t (*fade_oldest)(void* d);
   void (*set_tempo)(void* d, float bpm);
   void (*render)(void* d, float* left, float* right, int32_t frames);
