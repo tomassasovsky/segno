@@ -35,17 +35,12 @@ void main() {
     expect(
       [
         for (final entry in library.entries)
-          (entry.device, entry.folderPath.join('/'), entry.name, entry.status),
+          (entry.device, entry.folderPath.join('/'), entry.name, entry.kind),
       ],
       [
-        ('Drift', 'Instruments/Drift/Bass', 'Deep', PresetStatus.playable),
-        ('Drift', 'Instruments/Drift/Pad', 'Wide', PresetStatus.playable),
-        (
-          'Operator',
-          'Instruments/Operator/Keys',
-          'Bell',
-          PresetStatus.unsupportedDevice,
-        ),
+        ('Drift', 'Instruments/Drift/Bass', 'Deep', PresetKind.device),
+        ('Drift', 'Instruments/Drift/Pad', 'Wide', PresetKind.device),
+        ('Operator', 'Instruments/Operator/Keys', 'Bell', PresetKind.device),
       ],
     );
     final first = library.entries.first;
@@ -65,13 +60,13 @@ void main() {
     expect([for (final entry in groups['Drift']!) entry.name], ['One', 'Two']);
   });
 
-  test('lists a rack as a rack, not playable', () async {
+  test('lists a rack as a rack', () async {
     write(
       'Instruments/Drum Rack/Kit.adg',
       gzipped(rackPreset('DrumGroupDevice')),
     );
     final entry = (await PresetLibrary.scan(root)).entries.single;
-    expect(entry.status, PresetStatus.rack);
+    expect(entry.kind, PresetKind.rack);
     expect(entry.device, 'DrumGroupDevice');
     expect(entry.name, 'Kit');
   });
@@ -82,11 +77,11 @@ void main() {
     write('Old.adv', gzipped(devicePreset('Drift', const [], major: '4')));
     final entries = (await PresetLibrary.scan(root)).entries;
     expect(
-      [for (final entry in entries) (entry.name, entry.status, entry.device)],
       [
-        ('Cut', PresetStatus.unreadable, null),
-        ('Old', PresetStatus.unreadable, null),
+        for (final entry in entries)
+          (entry.name, entry.preset, entry.device, entry.kind),
       ],
+      [('Cut', null, null, null), ('Old', null, null, null)],
     );
     expect(entries.first.error!.failure, PresetFailure.compression);
     expect(entries.last.error!.failure, PresetFailure.schema);
@@ -124,8 +119,8 @@ void main() {
       Process.runSync('chmod', ['000', closed.path]);
       final entries = (await PresetLibrary.scan(root)).entries;
       expect(
-        [for (final entry in entries) (entry.name, entry.status)],
-        [('Closed', PresetStatus.unreadable)],
+        [for (final entry in entries) (entry.name, entry.preset)],
+        [('Closed', null)],
       );
       expect(entries.single.error!.failure, PresetFailure.file);
     },
@@ -134,12 +129,6 @@ void main() {
         ? 'permissions are not enforced here'
         : false,
   );
-
-  test('plays only the devices it is given', () async {
-    write('Deep.adv', drift());
-    final library = await PresetLibrary.scan(root, devices: const {});
-    expect(library.entries.single.status, PresetStatus.unsupportedDevice);
-  });
 
   test('lists nothing for a folder that does not exist', () async {
     final library = await PresetLibrary.scan(

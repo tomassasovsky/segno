@@ -1,30 +1,8 @@
 import 'dart:io';
 
 import 'package:ableton_preset/src/ableton_preset.dart';
-import 'package:ableton_preset/src/device_schema.dart';
-import 'package:ableton_preset/src/drift_schema.dart';
 import 'package:ableton_preset/src/preset_reader.dart';
 import 'package:path/path.dart' as p;
-
-/// The devices Segno can play, by element name.
-final Map<String, DeviceSchema> playableDevices = Map.unmodifiable({
-  'Drift': DriftSchema(),
-});
-
-/// Whether Segno can play a library entry.
-enum PresetStatus {
-  /// A device preset whose device Segno plays.
-  playable,
-
-  /// A device preset of a device Segno does not play (yet).
-  unsupportedDevice,
-
-  /// A rack (`.adg`): not played for now.
-  rack,
-
-  /// The file is not a preset this reader can read.
-  unreadable,
-}
 
 /// One preset file in a library.
 final class LibraryEntry {
@@ -33,7 +11,6 @@ final class LibraryEntry {
     required this.path,
     required this.name,
     required this.folderPath,
-    required this.status,
     this.preset,
     this.error,
   });
@@ -47,18 +24,17 @@ final class LibraryEntry {
   /// The folders between the library's root and the file, outermost first.
   final List<String> folderPath;
 
-  /// Whether Segno can play it.
-  final PresetStatus status;
-
-  /// The preset as read; null when [status] is [PresetStatus.unreadable].
+  /// The preset as read; null when the file could not be read.
   final AbletonPreset? preset;
 
-  /// Why the file could not be read, when [status] is
-  /// [PresetStatus.unreadable].
+  /// Why the file could not be read; null when [preset] was read.
   final AbletonPresetException? error;
 
   /// The preset's device; null when unreadable.
   String? get device => preset?.device;
+
+  /// Whether the preset is one device or a rack; null when unreadable.
+  PresetKind? get kind => preset?.kind;
 }
 
 /// The presets under one folder (a USB drive, Internal, or Live's own
@@ -71,13 +47,9 @@ final class PresetLibrary {
   /// once. Hidden files and folders (names starting with `.`, such as the
   /// `._` files macOS leaves on FAT drives) are skipped, and so are links
   /// and folders that cannot be listed. Entries come in path order.
-  static Future<PresetLibrary> scan(
-    Directory root, {
-    Map<String, DeviceSchema>? devices,
-  }) async {
-    final playable = devices ?? playableDevices;
+  static Future<PresetLibrary> scan(Directory root) async {
     final entries = <LibraryEntry>[];
-    await _walk(root, const [], playable, entries);
+    await _walk(root, const [], entries);
     return PresetLibrary(entries);
   }
 
@@ -98,7 +70,6 @@ final class PresetLibrary {
   static Future<void> _walk(
     Directory directory,
     List<String> folders,
-    Map<String, DeviceSchema> playable,
     List<LibraryEntry> entries,
   ) async {
     final List<FileSystemEntity> children;
@@ -112,20 +83,16 @@ final class PresetLibrary {
       final base = p.basename(child.path);
       if (base.startsWith('.')) continue;
       if (child is Directory) {
-        await _walk(child, [...folders, base], playable, entries);
+        await _walk(child, [...folders, base], entries);
       } else if (child is File) {
         final extension = p.extension(base).toLowerCase();
         if (extension != '.adv' && extension != '.adg') continue;
-        entries.add(await _entry(child, folders, playable));
+        entries.add(await _entry(child, folders));
       }
     }
   }
 
-  static Future<LibraryEntry> _entry(
-    File file,
-    List<String> folders,
-    Map<String, DeviceSchema> playable,
-  ) async {
+  static Future<LibraryEntry> _entry(File file, List<String> folders) async {
     final name = p.basenameWithoutExtension(file.path);
     try {
       final preset = await AbletonPresetReader.read(file, folderPath: folders);
@@ -133,12 +100,6 @@ final class PresetLibrary {
         path: file.path,
         name: name,
         folderPath: folders,
-        status: switch (preset.kind) {
-          PresetKind.rack => PresetStatus.rack,
-          PresetKind.device when playable.containsKey(preset.device) =>
-            PresetStatus.playable,
-          PresetKind.device => PresetStatus.unsupportedDevice,
-        },
         preset: preset,
       );
     } on AbletonPresetException catch (error) {
@@ -146,7 +107,6 @@ final class PresetLibrary {
         path: file.path,
         name: name,
         folderPath: folders,
-        status: PresetStatus.unreadable,
         error: error,
       );
     }

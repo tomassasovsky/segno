@@ -20,8 +20,9 @@ Pure Dart, no Flutter dependency.
   preset does not store, and the ones it clamped.
 - `PresetLibrary.scan` walks a folder (a USB drive, Internal, or Live's own
   `Ableton Live Devices`), reads each preset once, and lists them by device
-  with Live's folder names. Each entry is playable (Drift), an unsupported
-  device, a rack, or unreadable with the reason.
+  with Live's folder names. Each entry is a device preset or a rack, with
+  its device, or unreadable with the reason. Which devices Segno plays is
+  not this package's decision.
 
 ## Boundary
 
