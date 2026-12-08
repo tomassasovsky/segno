@@ -1351,9 +1351,15 @@ void le_electric_render(le_electric* d, float* left, float* right, int32_t frame
 
 int32_t le_electric_active(const le_electric* d) {
   if (d == NULL) return 0;
-  int32_t n = 0;
-  for (int32_t i = 0; i < LE_ELECTRIC_VOICE_SLOTS; ++i) n += d->voices[i].rec.active;
-  if (n == 0 && (d->queue_n > 0 || !d->can_stop)) n = 1;
+  /* Segno: a voice already fading out counts in le_electric_fading only,
+   * as the other devices count theirs */
+  int32_t n = 0, sounding = 0;
+  for (int32_t i = 0; i < LE_ELECTRIC_VOICE_SLOTS; ++i) {
+    const le_electric_voice* v = &d->voices[i];
+    sounding += v->rec.active;
+    n += v->rec.active && v->cut_left == 0;
+  }
+  if (sounding == 0 && (d->queue_n > 0 || !d->can_stop)) n = 1;
   return n;
 }
 

@@ -417,6 +417,20 @@ static void test_electric_overflow_start(void) {
   CHECK(at >= 0 && le_electric_oldest(&g_electric) < g_electric.slot[at].start);
 }
 
+/* A voice the engine has begun to fade counts as fading, not active, from
+ * the moment the fade starts, as the other devices count theirs. */
+static void test_electric_fade_counts(void) {
+  printf("test_electric_fade_counts\n");
+  static float l[960], r[960];
+  electric_reference(&g_electric);
+  CHECK(le_electric_note_on(&g_electric, 1, 60, 100, 1) == 0);
+  CHECK(le_electric_note_on(&g_electric, 2, 64, 100, 1) == 0);
+  le_electric_render(&g_electric, l, r, 96);
+  CHECK(le_electric_active(&g_electric) == 2 && le_electric_fading(&g_electric) == 0);
+  CHECK(le_electric_fade_oldest(&g_electric) == 1);
+  CHECK(le_electric_active(&g_electric) == 1 && le_electric_fading(&g_electric) == 1);
+}
+
 /* A seed the stream would take as 0 (a multiple of 2^31 - 1) starts it as
  * seed 0 does, so the damper's noise never stops. */
 static void test_electric_seed_zero_state(void) {
@@ -627,6 +641,7 @@ static void run_electric_tests(void) {
   test_electric_reset_clears_delays();
   test_electric_high_rate();
   test_electric_overflow_start();
+  test_electric_fade_counts();
   test_electric_seed_zero_state();
   test_electric_block_size();
   test_electric_live_samples();
