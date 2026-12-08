@@ -2,8 +2,8 @@
  * analog_voice.c — the Analog device (analog_voice.h).
  *
  * Written from "Analog: behavior" in docs/brainstorm/2026-11-24-ableton-
- * devices-brainstorm-doc.md, which records what Live 12.2.7's Analog engine
- * computes, part by part, with the constants and the order of operations
+ * devices-brainstorm-doc.md, which records how Live 12.2.7's Analog
+ * behaves, part by part, with the constants and the order of operations
  * that make the result match Live's sample for sample. Every product of
  * this file is rounded to float where the engine rounds it: fmaf() marks a
  * fused multiply-add, everything else is a plain float operation, and the
@@ -200,12 +200,12 @@ static float kv_pos(int32_t kind, av_curve c, float lo, float hi, float x) {
 }
 
 /* A knob's value at position m; after a load when `reload`, with P its
- * value in the engine's own patch. A knob keeps its value while a position
- * equal to its own arrives: the patch's value survives Live's first pass
- * when m is the position P gives. The engine then saves every value as
- * text when it rebuilds itself for the host's sample rate, reads the text
- * back (the position too, from the text), and takes Live's positions
- * again, so a whole position keeps the text's value. */
+ * value in the engine's patch. A knob keeps its value while a position
+ * equal to its own arrives: the patch's value survives a load's first
+ * pass when m is the position P gives. The engine then saves every value
+ * as text when it rebuilds itself for the output's sample rate, reads the
+ * text back (the position too, from the text), and takes the load's
+ * positions again, so a whole position keeps the text's value. */
 static float kv(int32_t reload, int32_t kind, float lo, float hi, float m, float P) {
   const av_curve c = kind <= KV_EXPZ ? curve(lo, hi) : (av_curve){lo, hi - lo, 0.0f, 0.0f};
   float x;
@@ -287,8 +287,8 @@ static av_param_def chain_field(int32_t c, int32_t f) {
     case LE_ANALOG_LFO_FADE:
     case LE_ANALOG_CHAIN_LINK:
       return (av_param_def){0.0f, 0.0f, 1.0f, 0};
-    /* oscillator 1 into filter 1, oscillator 2 into filter 2 (Live stores
-     * 1 for filter 1) */
+    /* oscillator 1 into filter 1, oscillator 2 into filter 2 (1 is
+     * filter 1) */
     case LE_ANALOG_OSC_BALANCE: return (av_param_def){c == 0 ? 1.0f : 0.0f, 0.0f, 1.0f, 0};
     case LE_ANALOG_FILTER_CUTOFF: return (av_param_def){0.75f, 0.0f, 1.0f, 0};
     case LE_ANALOG_FILTER_Q: return (av_param_def){0.3f, 0.0f, 1.0f, 0};
@@ -352,7 +352,7 @@ float le_analog_clamp(int32_t param, float value) {
 
 static float le_analog_clampf(float x, float lo, float hi) { return x > hi ? hi : x < lo ? lo : x; }
 
-/* ---- a random source (the engine's own draws come from the C library;
+/* ---- a random source (Analog's draws come from the C library;
  * Segno keeps one per device, so a render repeats itself) ---- */
 
 static int32_t av_rand(uint32_t* s) {
@@ -900,7 +900,7 @@ static int pole_form(int32_t i, int32_t len) {
 
 /* The formant filter's ten vowels: each band's frequency as a ratio to the
  * reference frequency, and its linear level: data with no rule behind it,
- * the values Live's Analog stores, which reproduce its formant filter. */
+ * the values that reproduce Analog's formant filter. */
 static const float kVowelRatio[3][10] = {
     {0x1p+0f, 0x1.71c714p+0f, 0x1.f684bep+0f, 0x1.3425eap+1f, 0x1.38e38ap+1f,
      0x1.0e38e2p+1f, 0x1.a12f6ep+0f, 0x1.1c71c6p+0f, 0x1.2f6848p+1f, 0x1.d73acep+0f},
@@ -1369,11 +1369,10 @@ static void env_init(le_analog_env* e, int on, float sr) {
   e->on = on;
 }
 
-/* The rebuild at the host's sample rate: a fresh envelope loads the
- * values saved from the old one, knob by knob in its registration order,
- * each running its handler. With Loop
- * set to Once this leaves the rise after the gate at the attack time
- * (Loop's handler comes after Release's). */
+/* The rebuild at the output's sample rate: a fresh envelope loads the
+ * values saved from the old one, knob by knob in a fixed order, each
+ * taking effect as a change does. With Loop set to Once this leaves the
+ * rise after the gate at the attack time (Loop is set after Release). */
 static void env_rebuild(le_analog_env* e, float sr) {
   const le_analog_env old = *e;
   env_init(e, 1, sr);
@@ -2039,8 +2038,9 @@ static void queue_advance(le_analog_queue* q, int32_t n) {
 
 static int is_expression(uint8_t kind) { return kind == EV_BEND || kind == EV_PRESSURE || kind == EV_MOD; }
 
-/* Segno: room in a full queue for an event of `kind`. Live's queues grow;
- * these hold a fixed count, and a key or pedal event must never be lost.
+/* Segno: room in a full queue for an event of `kind`. Live loses no
+ * event; these queues hold a fixed count, and a key or pedal event must
+ * never be lost.
  * The oldest bend, pressure or mod wheel value that a later one of its
  * kind replaces (the new event included) gives up its place; failing
  * that, a key or pedal event takes the oldest expression value's place.
@@ -2210,9 +2210,9 @@ static void vibrato_run(le_analog_voice* v, const le_analog_ctl* p, float sr, fl
 
 /* ---- the device ---- */
 
-/* A stored value as Live's parameter list sends it to the engine: index
- * `i` of 203 (bipolar amounts as a magnitude and a sign, the voices as a
- * count and a mono flag). */
+/* A stored value in the form the engine takes it: parameter `i` of 203
+ * (bipolar amounts as a magnitude and a sign, the voices as a count and a
+ * mono flag). */
 static float live_value(const float* v, int32_t i) {
   if (i < 28) {
     switch (i) {
@@ -2224,8 +2224,8 @@ static float live_value(const float* v, int32_t i) {
       case 5: return v[LE_ANALOG_FINE_TUNE];
       case 6: return v[LE_ANALOG_UNISON_ON] != 0.0f ? v[LE_ANALOG_UNISON] + 1.0f : 0.0f;
       case 7: return v[LE_ANALOG_POLYPHONY] != 0.0f ? 1.0f : 0.0f;
-      /* Live's balance runs from filter 2 (0) to filter 1 (1), the engine's
-       * the other way */
+      /* the stored balance runs from filter 2 (0) to filter 1 (1), the
+       * engine's the other way */
       case 26: return 1.0f - v[LE_ANALOG_NOISE_BALANCE];
       case 8: return v[LE_ANALOG_PRIORITY];
       case 9: return v[LE_ANALOG_UNISON_DETUNE];
@@ -2497,7 +2497,7 @@ static void glide_all(le_analog* d) {
   for (int32_t v = 0; v < LE_ANALOG_VOICES; ++v) glide_coef(&d->voices[v], &d->ctl, (float)d->sample_rate);
 }
 
-/* Live's parameter `i` (0..202) taking the value `v`. */
+/* The engine's parameter `i` (0..202) taking the value `v`. */
 static void send(le_analog* d, int32_t i, float v) {
   le_analog_ctl* p = &d->ctl;
   const float sr = (float)d->sample_rate;
@@ -2616,7 +2616,7 @@ static void send(le_analog* d, int32_t i, float v) {
   if (pend) pending_all(d);
 }
 
-/* ---- the keys: Live's note cleaner, voice allocator and unison ---- */
+/* ---- the keys: the note cleaner, voice allocator and unison ---- */
 
 static void input_push(le_analog* d, uint8_t kind, int32_t note, int32_t value, float x) {
   if (!make_room(d->input, &d->input_n, LE_ANALOG_INPUT, kind)) return;
@@ -2924,7 +2924,7 @@ static void notes_off(le_analog* d) {
   if (d->busy < 0) d->busy = 0;
 }
 
-/* midi_unison: slot i's events to its copies i + j (32 / C), copy j
+/* The unison: slot i's events to its copies i + j (32 / C), copy j
  * delayed by j times the unison delay. */
 static void unison_route(le_analog* d) {
   const int32_t C = d->copies, S = LE_ANALOG_VOICES / C;
@@ -3449,9 +3449,9 @@ void le_analog_set_values(le_analog* d, const float* values) {
   float old[LE_ANALOG_PARAMS];
   memcpy(old, d->values, sizeof(old));
   for (int32_t p = 0; p < LE_ANALOG_PARAMS; ++p) d->values[p] = le_analog_clamp(p, values[p]);
-  /* Live sends its parameters in their order: each one that changes, and
-   * all of them at load, twice: the engine rebuilds itself for the host's
-   * sample rate and sends its stored values again, so a
+  /* The parameters go to the engine in their order: each one that
+   * changes, and all of them at a load, twice: the engine rebuilds itself
+   * for the output's sample rate and takes its stored values again, so a
    * Waveform set the second time finds the preset's pulse width */
   for (int32_t pass = 0; pass < (d->loaded ? 1 : 2); ++pass) {
     if (pass == 1) {
@@ -3477,7 +3477,7 @@ void le_analog_set_values(le_analog* d, const float* values) {
     d->reload = 0;
   }
   if (!d->loaded) {
-    /* Live has every idle voice reset (one a block, as the round robin
+    /* Live resets every idle voice (one a block, as the round robin
      * reaches it) before a note can follow a load; Segno resets them all
      * at once */
     for (int32_t v = 0; v < LE_ANALOG_VOICES; ++v) voice_reset(d, &d->voices[v]);
@@ -3608,8 +3608,8 @@ int32_t le_analog_fade_oldest(le_analog* d) {
 
 /* The voices playing. With none, any event waiting for the next block (a
  * key, the pedal, a bend, pressure or the mod wheel) counts as one, so the
- * engine renders the block that takes it, as Live calls a sleeping device
- * for a buffer that holds an event: an idle device's queue never fills. */
+ * engine renders the block that takes it, as Live wakes an idle device
+ * for any event: an idle device's queue never fills. */
 int32_t le_analog_active(const le_analog* d) {
   if (d == NULL) return 0;
   const int32_t n = d->count - faded(d);

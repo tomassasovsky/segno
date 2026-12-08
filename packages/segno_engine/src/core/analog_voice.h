@@ -207,7 +207,7 @@ typedef struct le_analog_key {
 typedef struct le_analog {
   int32_t sample_rate, block;
   float values[LE_ANALOG_PARAMS];
-  float live[203]; /* the values as Live's parameter list sends them */
+  float live[203]; /* the values in the form the engine takes them */
   int32_t loaded;
   int32_t reload;  /* the second pass of a load, after the saved state */
   int32_t restart; /* a cut came and no voice started since: the next
@@ -308,7 +308,7 @@ int32_t le_analog_active(const le_analog* d);
 int32_t le_analog_fading(const le_analog* d);
 /* The samples rendered ahead and not yet delivered (0 at a block's edge). */
 int32_t le_analog_buffered(const le_analog* d);
-/* 1 when the last block found every voice idle (Live stops calling the
+/* 1 when the last block found every voice idle (Live stops rendering the
  * device then). */
 int32_t le_analog_can_stop(const le_analog* d);
 /* The samples into the next block that the following notes fall (0 by
