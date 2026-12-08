@@ -143,9 +143,7 @@ typedef struct le_collision_voice {
   int32_t note, held, trig, last_trig, has_note;
   float vel;
   float gate_cv, trig_cv;
-  /* the events the allocator gave it this block */
-  int32_t ev_n;
-  uint8_t ev_on[8], ev_note[8], ev_vel[8];
+  int32_t ev_on; /* a note on reached it this block */
   float dest[LE_COLLISION_MATRIX_OUT];
   le_collision_lfo lfo[2];
   /* the mallet */

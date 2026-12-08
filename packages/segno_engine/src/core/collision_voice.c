@@ -1547,12 +1547,20 @@ static int32_t voice_count(const le_collision* d) {
   return n < 1 ? 1 : n;
 }
 
+/* An event from the allocator, taken in order as MidiToCv takes its block's
+ * list: a note on sets the note, the velocity and the gate, a note off of
+ * the voice's current note lowers the gate. However many events a block
+ * brings, none is lost. */
 static void voice_event(le_collision_voice* v, int on, int32_t note, int32_t vel) {
-  if (v->ev_n >= 8) return;
-  v->ev_on[v->ev_n] = (uint8_t)on;
-  v->ev_note[v->ev_n] = (uint8_t)note;
-  v->ev_vel[v->ev_n] = (uint8_t)vel;
-  v->ev_n++;
+  if (on) {
+    v->note = note;
+    v->vel = fmaf((float)vel, 0x1.041042p-6f, -0x1.041042p+0f);
+    v->held = 1;
+    v->has_note = 1;
+    v->ev_on = 1;
+  } else if (note == v->note) {
+    v->held = 0;
+  }
 }
 
 /* The activity record's countdown: 0.4 s of scanned samples. */
@@ -1702,22 +1710,11 @@ static void run_events(le_collision* d) {
   d->queue_n = 0;
 }
 
-/* MidiToCv: the voice's events once a block; the trigger fires on a note
- * on unless it fired the block before. */
+/* MidiToCv: the voice's events once a block (voice_event took them); the
+ * trigger fires on a note on unless it fired the block before. */
 static void midi_to_cv(le_collision_voice* v) {
-  int on = 0;
-  for (int32_t i = 0; i < v->ev_n; ++i) {
-    if (v->ev_on[i]) {
-      v->note = v->ev_note[i];
-      v->vel = fmaf((float)v->ev_vel[i], 0x1.041042p-6f, -0x1.041042p+0f);
-      v->held = 1;
-      v->has_note = 1;
-      on = 1;
-    } else if (v->ev_note[i] == v->note) {
-      v->held = 0;
-    }
-  }
-  v->ev_n = 0;
+  const int on = v->ev_on;
+  v->ev_on = 0;
   const int trig = on && !v->last_trig;
   v->trig_cv = (float)trig;
   v->gate_cv = (float)(trig || v->held);

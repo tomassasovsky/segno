@@ -300,6 +300,20 @@ static void test_collision_voices(void) {
   CHECK(le_collision_active(&g_collision) == 0 && le_collision_fading(&g_collision) == 0);
 }
 
+/* A block takes every event the allocator gives a voice: a five-note chord
+ * in mono sends the voice nine (each new key lets the last go), and the
+ * voice ends on the chord's last key, held. */
+static void test_collision_events(void) {
+  printf("test_collision_events\n");
+  collision_reference(&g_collision);
+  collision_set(&g_collision, LE_COLLISION_POLYPHONY, 0.0f);
+  for (int32_t k = 0; k < 5; ++k) CHECK(le_collision_note_on(&g_collision, 1u + (uint32_t)k, 60 + k, 100, 1) == 0);
+  static float l[48], r[48];
+  le_collision_render(&g_collision, l, r, 48);
+  CHECK(g_collision.voices[0].note == 64 && g_collision.voices[0].held == 1);
+  CHECK(g_collision.voices[0].gate_cv == 1.0f);
+}
+
 /* Rendering in any block size gives the same samples. */
 static void collision_play(le_collision* d, float* l, float* r, int32_t n, int32_t block) {
   static const int32_t at[2] = {4000, 6000};
@@ -556,6 +570,7 @@ static void run_collision_tests(void) {
   test_collision_matrix();
   test_collision_budget();
   test_collision_voices();
+  test_collision_events();
   test_collision_block_size();
   test_engine_collision_slot_matches_offline();
   test_engine_collision_params_and_switching();
