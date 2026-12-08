@@ -1080,7 +1080,7 @@ static void load(le_electric* d) {
 }
 
 int32_t le_electric_init(le_electric* d, int32_t sample_rate) {
-  if (d == NULL || sample_rate <= 0 || sample_rate > 192000) return -1;
+  if (d == NULL || sample_rate <= 0) return -1;
   memset(d, 0, sizeof(*d));
   d->sample_rate = sample_rate;
   d->block = (int32_t)(0.001f * (float)sample_rate + 0.5f);

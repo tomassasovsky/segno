@@ -376,6 +376,22 @@ static void test_electric_reset_clears_delays(void) {
   CHECK(v->trig_s == 0.0f && v->damp_s == 0.0f && v->fade_prev == 0 && v->last_trig == 0);
 }
 
+/* Any positive rate starts the device afresh: above 192 kHz the block
+ * stops at its largest size. */
+static void test_electric_high_rate(void) {
+  printf("test_electric_high_rate\n");
+  static float l[3840], r[3840];
+  electric_reference(&g_electric);
+  CHECK(le_electric_note_on(&g_electric, 1, 60, 100, 0) == 0);
+  CHECK(le_electric_init(&g_electric, 384000) == 0);
+  CHECK(g_electric.sample_rate == 384000 && g_electric.block == LE_ELECTRIC_BLOCK_MAX);
+  CHECK(g_electric.queue_n == 0 && le_electric_active(&g_electric) == 0);
+  CHECK(le_electric_note_on(&g_electric, 1, 60, 100, 0) == 0);
+  le_electric_render(&g_electric, l, r, 3840);
+  CHECK(opr_peak(l, 3840) > 0.0f);
+  for (int32_t i = 0; i < 3840; ++i) CHECK(isfinite(l[i]));
+}
+
 /* A seed the stream would take as 0 (a multiple of 2^31 - 1) starts it as
  * seed 0 does, so the damper's noise never stops. */
 static void test_electric_seed_zero_state(void) {
@@ -584,6 +600,7 @@ static void run_electric_tests(void) {
   test_electric_many_events_one_voice();
   test_electric_note_during_fade();
   test_electric_reset_clears_delays();
+  test_electric_high_rate();
   test_electric_seed_zero_state();
   test_electric_block_size();
   test_electric_live_samples();
