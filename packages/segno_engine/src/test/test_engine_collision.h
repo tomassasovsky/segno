@@ -370,6 +370,28 @@ static void test_collision_fade_heard(void) {
   CHECK(opr_peak(l + 112, M - 112) < 1e-6);
 }
 
+/* A voice the engine has faded out keeps its settings: with the noise
+ * source on, the next note on that voice sounds and stays finite (its
+ * filters and pickups are not zeroed, which made it divide 0 by 0). */
+static void test_collision_after_fade(void) {
+  printf("test_collision_after_fade\n");
+  enum { N = 4800 };
+  static float l[N], r[N];
+  collision_reference(&g_collision);
+  collision_set(&g_collision, LE_COLLISION_NOISE_ON, 1.0f);
+  CHECK(le_collision_note_on(&g_collision, 1, 60, 100, 0) == 0);
+  le_collision_render(&g_collision, l, r, N);
+  le_collision_cut(&g_collision);
+  le_collision_render(&g_collision, l, r, 480);
+  CHECK(le_collision_fading(&g_collision) == 0 && !g_collision.voices[0].active);
+  CHECK(le_collision_note_on(&g_collision, 2, 60, 100, 0) == 0);
+  le_collision_render(&g_collision, l, r, N);
+  CHECK(g_collision.voices[0].active);
+  CHECK(opr_finite(l, N) && opr_finite(r, N) && collision_stable(&g_collision));
+  CHECK(opr_peak(l + 480, N - 480) > 0.01f);
+  for (int32_t k = 0; k < 2; ++k) CHECK(isfinite(g_collision.voices[0].nx[k][2]));
+}
+
 /* Rendering in any block size gives the same samples. */
 static void collision_play(le_collision* d, float* l, float* r, int32_t n, int32_t block) {
   static const int32_t at[2] = {4000, 6000};
@@ -629,6 +651,7 @@ static void run_collision_tests(void) {
   test_collision_events();
   test_collision_idle_block();
   test_collision_fade_heard();
+  test_collision_after_fade();
   test_collision_block_size();
   test_engine_collision_slot_matches_offline();
   test_engine_collision_params_and_switching();

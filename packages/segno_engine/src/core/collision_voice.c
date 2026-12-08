@@ -2272,6 +2272,41 @@ void le_collision_set_voice_limit(le_collision* d, int32_t limit) {
   }
 }
 
+/* Segno: a voice whose fade has run out goes quiet as a voice that has
+ * decayed does. What it sounds is cleared (the exciters', resonators' and
+ * envelopes' states, its gate and its output) and what the parameters set
+ * is kept, so the next note wakes it as any quiet voice. */
+static void voice_silence(le_collision_voice* v) {
+  v->active = 0;
+  v->countdown = 0;
+  v->level = 0.0f;
+  v->held = v->last_trig = 0;
+  v->trig_cv = v->gate_cv = 0.0f;
+  v->m_v1 = v->m_v2 = v->n_v1 = v->n_v2 = 0.0f;
+  v->m_latched = 0;
+  memset(v->nx, 0, sizeof(v->nx));
+  env_reset(&v->nenv);
+  for (int32_t r = 0; r < 2; ++r) {
+    le_collision_res* rs = &v->r[r];
+    env_reset(&v->penv[r]);
+    memset(rs->s1, 0, sizeof(rs->s1));
+    memset(rs->s2, 0, sizeof(rs->s2));
+    rs->b1 = rs->b2 = 0.0f;
+    memset(rs->fw, 0, sizeof(rs->fw));
+    memset(rs->bw, 0, sizeof(rs->bw));
+    memset(rs->ft, 0, sizeof(rs->ft));
+    memset(rs->bt, 0, sizeof(rs->bt));
+    rs->rx1 = rs->ry1 = rs->hp1 = 0.0f;
+    rs->gate_low = rs->in6_low = 1;
+    rs->trig_high = 0;
+    memset(rs->out_l, 0, sizeof(rs->out_l));
+    memset(rs->out_r, 0, sizeof(rs->out_r));
+  }
+  memset(v->out_l, 0, sizeof(v->out_l));
+  memset(v->out_r, 0, sizeof(v->out_r));
+  v->fade_left = 0;
+}
+
 /* The fades the engine asked for: each fading voice's block scaled down
  * toward 0 before the voices are summed (whether or not the voice stopped
  * in it). */
@@ -2297,9 +2332,7 @@ static void end_fades(le_collision* d) {
     v->fade_left -= d->block;
     if (v->fade_left <= 0) {
       d->fade_ended = 1;
-      const int32_t keep_note = v->note;
-      voice_init(d, v);
-      v->note = keep_note;
+      voice_silence(v);
       d->slot[i].held = d->slot[i].sustained = 0;
     }
   }
