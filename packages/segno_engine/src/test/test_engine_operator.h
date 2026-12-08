@@ -140,6 +140,26 @@ static void test_operator_lfo_reverses_phase(void) {
   CHECK(memcmp(l, want, sizeof(want)) == 0);
 }
 
+/* The LFO's destination B takes the LFO's output from a tick's sample and
+ * the output gain ramps from the sample after: a C4 with an audio-rate LFO
+ * on Volume at 50 % holds its gain through sample 16 and ramps after, to
+ * Live's samples (round 12 cr-vol). */
+static void test_operator_lfo_volume_tick(void) {
+  printf("test_operator_lfo_volume_tick\n");
+  static float l[64], r[64];
+  static const float want[4] = {0x1.a206c8p-2f, 0x1.b93c18p-2f, 0x1.d49ea8p-2f, 0x1.efe8a8p-2f};
+  opr_reference(&g_opr);
+  opr_set(&g_opr, LE_OPERATOR_LFO_ON, 1.0f);
+  opr_set(&g_opr, LE_OPERATOR_LFO_RANGE, 1.0f);
+  opr_set(&g_opr, LE_OPERATOR_LFO_RATE, 85.0f);
+  opr_set(&g_opr, LE_OPERATOR_LFO_AMOUNT, 1.0f);
+  opr_set(&g_opr, LE_OPERATOR_LFO_DEST, 20.0f); /* Volume */
+  opr_set(&g_opr, LE_OPERATOR_LFO_DEST_AMOUNT, 50.0f);
+  CHECK(le_operator_note_on(&g_opr, 1, 60, 127, 0) == 0);
+  le_operator_render(&g_opr, l, r, 64);
+  CHECK(memcmp(l + 15, want, sizeof(want)) == 0);
+}
+
 static void test_operator_every_wave_and_algorithm(void) {
   printf("test_operator_every_wave_and_algorithm\n");
   enum { N = 4800 };
@@ -856,6 +876,7 @@ static void run_operator_tests(void) {
   test_operator_kernel_order();
   test_operator_sine_table_rounding();
   test_operator_lfo_reverses_phase();
+  test_operator_lfo_volume_tick();
   test_operator_every_wave_and_algorithm();
   test_operator_fm_depth();
   test_operator_tone_route_accumulates();

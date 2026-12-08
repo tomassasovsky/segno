@@ -3996,12 +3996,12 @@ static void render_voice(le_operator* d, le_operator_voice* v, double* left, dou
   const int32_t filter_on = vi(d, LE_OPERATOR_FILTER_ON);
   for (; i < frames; ++i) {
     if (v->glide_ticks > 0 && --v->glide_wait == 0) glide_step(d, v);
+    int mod_due = 0;
     if (--v->tick <= 0) {
       v->tick = LE_OPERATOR_TICK;
       voice_tick(d, v);
-      /* the tick's events: the LFO's output, the event envelopes, the
-       * destinations they drive, then the filter's modulation */
-      if (v->lfo_kind != 0) v->src[MSRC_LFO] = clampf(v->lfo, -1.0f, 1.0f);
+      /* the tick's events: the event envelopes, then the filter's
+       * modulation, its frequency from the LFO's output so far */
       if (v->aenv_on) {
         const env_par q = aenv_par(d);
         v->src[MSRC_ENV] = env_event(&v->aenv, &q, env_rate_ms(d, 0), d->bpm, d->sample_rate);
@@ -4009,15 +4009,13 @@ static void render_voice(le_operator* d, le_operator_voice* v, double* left, dou
       if (filter_on) {
         const env_par p = env_par_at(d, LE_OPERATOR_FILTER_ENV);
         v->fenv_out = env_event(&v->fenv, &p, env_rate_ms(d, 0), d->bpm, d->sample_rate);
+        if (mod_moving(d, v, DST_FILTER_FREQ)) {
+          if (v->lfo_kind != 0) v->src[MSRC_LFO] = clampf(v->lfo, -1.0f, 1.0f);
+          mod_set(v, DST_FILTER_FREQ, mod_eval(d, v, DST_FILTER_FREQ), 1);
+        }
+        filter_mod_tick(d, v);
       }
-      voice_mod_values(d, v, 0);
-      voice_mod_apply(d, v, 0);
-      if (filter_on) filter_mod_tick(d, v);
-      if (!v->out_fade) {
-        voice_gains(d, v, &v->gl_to, &v->gr_to);
-        v->gl_step = (v->gl_to - v->gl) / (float)LE_OPERATOR_TICK;
-        v->gr_step = (v->gr_to - v->gr) / (float)LE_OPERATOR_TICK;
-      }
+      mod_due = 1;
     }
     if (filter_on && !v->f_started) voice_filter_tick(d, v);
     float x = voice_operators(d, v, &k);
@@ -4048,6 +4046,19 @@ static void render_voice(le_operator* d, le_operator_voice* v, double* left, dou
     v->gr = gr + v->gr_step;
     left[i] = left[i] + (double)(x * gl);
     right[i] = right[i] + (double)(x * gr);
+    if (mod_due) {
+      /* after the tick's sample: the LFO's output from it, the
+       * destinations, the levels ramped from the next sample, and the
+       * output gains' targets */
+      if (v->lfo_kind != 0) v->src[MSRC_LFO] = clampf(v->lfo, -1.0f, 1.0f);
+      voice_mod_values(d, v, 0);
+      voice_mod_apply(d, v, 0);
+      if (!v->out_fade) {
+        voice_gains(d, v, &v->gl_to, &v->gr_to);
+        v->gl_step = (v->gl_to - v->gl) / (float)LE_OPERATOR_TICK;
+        v->gr_step = (v->gr_to - v->gr) / (float)LE_OPERATOR_TICK;
+      }
+    }
   }
 }
 
