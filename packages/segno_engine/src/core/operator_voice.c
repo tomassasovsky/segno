@@ -683,13 +683,13 @@ static void build_additive(le_operator_wave* w, float* store, const float* amp, 
   build_copies(w, store, h);
 }
 
-/* Saw D and Square D, drawn: the saw falls from 1 in 4095 steps of 2/4095
- * and its last sample is 1 again. */
+/* Saw D and Square D, drawn: the saw falls from 1 in 4095 steps of 2/4095,
+ * each sample one fused multiply-add, and its last sample is 1 again. */
 static void build_drawn(le_operator_wave* w, float* store, int square) {
   const int32_t q = N_TABLE - 1;
   const float c = -2.0f / (float)q;
   for (int32_t i = 0; i < N_TABLE; ++i) {
-    store[i] = square ? (i < N_TABLE / 2 ? 1.0f : -1.0f) : i >= q ? 1.0f : (float)i * c + 1.0f;
+    store[i] = square ? (i < N_TABLE / 2 ? 1.0f : -1.0f) : i >= q ? 1.0f : fmaf((float)i, c, 1.0f);
   }
   store[N_TABLE] = store[0];
   w->level[0] = store;
