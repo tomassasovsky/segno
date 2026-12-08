@@ -187,6 +187,7 @@ if [ "$WANT_RACES" = 1 ]; then
     "$OBJ/e0/$(engine_object_name src/core/engine_plugin.c)" \
     "$OBJ/e0/$(engine_object_name src/core/engine_fx.c)" \
     "$OBJ/e0/$(engine_object_name src/core/engine_fx_lx_delay.c)" \
+    "$OBJ/e0/$(engine_object_name src/core/engine_fx_lx_mod.c)" \
     "$OBJ/e0/$(engine_object_name src/core/engine_fx_lx_reverb.c)" \
     "$OBJ/e0/$(engine_object_name src/core/engine_fx_lx_spring.c)" \
     "$OBJ/e0/$(engine_object_name src/core/rt_alloc.c)" -lpthread -lm
@@ -195,6 +196,7 @@ if [ "$WANT_RACES" = 1 ]; then
   lnk segno_fx_tables_race_tests.exe $F0 "$OBJ/test_fx_tables_races.o" \
     "$OBJ/e0/$(engine_object_name src/core/engine_fx.c)" \
     "$OBJ/e0/$(engine_object_name src/core/engine_fx_lx_delay.c)" \
+    "$OBJ/e0/$(engine_object_name src/core/engine_fx_lx_mod.c)" \
     "$OBJ/e0/$(engine_object_name src/core/engine_fx_lx_reverb.c)" \
     "$OBJ/e0/$(engine_object_name src/core/engine_fx_lx_spring.c)" \
     "$OBJ/e0/$(engine_object_name src/core/rt_alloc.c)" -lpthread -lm
@@ -383,7 +385,7 @@ if [ "$(uname -s)" = "Darwin" ] && [ "$WANT_REST" = 1 ]; then
   "$OUT/segno_plugin_scan_tests.exe"
 
   # Slot lifecycle / adapter / sanitize, driven end-to-end through the real
-  # fx_apply_chain (engine_fx.c — the self-contained DSP island) with a stub
+  # fx_apply_chain (engine_fx.c and its kernel files — the self-contained DSP island) with a stub
   # host. C engine TUs and C++ host TUs are compiled separately, then linked.
   echo "== building plugin slot tests =="
   P3="$OUT/segno_p3_obj"
@@ -395,6 +397,8 @@ if [ "$(uname -s)" = "Darwin" ] && [ "$WANT_REST" = 1 ]; then
     -c src/core/engine_fx.c -o "$P3/engine_fx.o"
   clang -std=gnu11 -DSEGNO_ENABLE_PLUGINS $CENGINE_INC \
     -c src/core/engine_fx_lx_delay.c -o "$P3/engine_fx_lx_delay.o"
+  clang -std=gnu11 -DSEGNO_ENABLE_PLUGINS $CENGINE_INC \
+    -c src/core/engine_fx_lx_mod.c -o "$P3/engine_fx_lx_mod.o"
   clang -std=gnu11 -DSEGNO_ENABLE_PLUGINS $CENGINE_INC \
     -c src/core/engine_fx_lx_reverb.c -o "$P3/engine_fx_lx_reverb.o"
   clang -std=gnu11 -DSEGNO_ENABLE_PLUGINS $CENGINE_INC \

@@ -5272,9 +5272,9 @@ static const le_fx_param_desc LE_FX_CHORUS_PARAMS[] = {
     {"depth", LE_FX_UNIT_PERCENT, 0, 0.0f, 100.0f, LE_FX_CURVE_LINEAR, 0.21f, 0},
     {"mix", LE_FX_UNIT_PERCENT, 0, 0.0f, 100.0f, LE_FX_CURVE_LINEAR, 0.5f, 0},
 };
-/* The Mod's controls, each measured at 0, 25, 50, 75 and 100 % (#1470).
- * Its modes: CHORUS, PHASER, FLANGER (the Guitar Rack's) and Tremolo (the
- * Studio Rack's). */
+/* The Mod's controls, as the Looper X's racks show them (the MOD kind maps
+ * them onto each mode's own controls). Its modes: CHORUS, PHASER, FLANGER
+ * (the Guitar Rack's) and Tremolo (the Studio Rack's). */
 static const le_fx_param_desc LE_FX_MOD_PARAMS[] = {
     {"rate", LE_FX_UNIT_PERCENT, 0, 0.0f, 100.0f, LE_FX_CURVE_LINEAR, 0.5f, 0},
     {"depth", LE_FX_UNIT_PERCENT, 0, 0.0f, 100.0f, LE_FX_CURVE_LINEAR, 0.5f, 0},
@@ -5593,118 +5593,32 @@ static void fx_chorus_kprocess(void* ks, float* l, float* r) {
   *r = y[1];
 }
 
-/* ---- Modulation (LE_FX_MOD, #887 part 13) ----
+/* ---- Modulation (LE_FX_MOD, SEG-124) ----
  *
  * The Looper X's Mod pedal: the Guitar Rack's CHORUS, PHASER and FLANGER
- * and the Studio Rack's Chorus and Tremolo, one mode at a time. Measured on
- * the #891 rig (s6trem and s6mod, docs/plan/2026-10-25-looperx-mod-measured.md)
- * with each control at 0, 25, 50, 75 and 100 % (and the flanger's depth at
- * 10 and 90 %). Both sides run the same LFO, as the Looper X does (its
- * outputs are identical for a mono input).
+ * and the Studio Rack's Tremolo, one mode at a time, each matching the
+ * Looper X (engine_fx_lx_mod.c; against the rig's captures each mode's
+ * mean residual is -97 to -116 dB). The kind runs a mode a block at a time:
+ * each update starts a block of LE_FX_UPDATE_FRAMES frames, and the mode's
+ * own glides move its settings.
  *
- * - CHORUS: the chorus kind's voice (fx_chorus_*, the same measurements).
- *   The Studio Rack's chorus is this one at Mix 50 %.
- * - PHASER: four first-order allpass stages whose corners sit LE_PHA_SPREAD
- *   apart around 654 Hz, mixed with the dry signal (Mix is a measured
- *   table). The LFO, 0.1 x 100^Rate Hz, moves the corners by up to
- *   5.87 x Depth octaves along a sine raised to LE_PHA_SHAPE, which tracks
- *   the swept notches within 0.02 octave. The Looper X's wet signal is
- *   up to 1.2 dB louder between the notches than an allpass; that is not
- *   modelled.
- * - FLANGER: one voice on a triangle delay, its shortest and longest a
- *   measured table against Depth, its rate 0.0166 x 604^Rate Hz; dry
- *   1 - Mix, the voice 0.88 Mix. Each repeat feeds back through a
- *   first-order high-pass and low-pass, so the repeats lose their bass and
- *   treble while the first one keeps its full range.
- * - Tremolo: a square LFO, 0.255 x 51^Rate Hz, on for LE_TRM_DUTY of each
- *   cycle, through a gain that rises with a 13 ms and falls with a 30.5 ms
- *   time constant. Depth sets the gain of the off part (a measured table).
- *   Mix does nothing in this mode.
+ * Rate, Depth and Mix map onto the modes as the racks wire them: all three
+ * on the chorus, phaser and flanger; Rate and Depth on the tremolo, where
+ * Mix does nothing. The controls the racks leave alone keep the values the
+ * racks give them: the chorus's feedback 0; the phaser's feedback 0,
+ * offset 50 % and its third voicing; the flanger's feedback 80 % and
+ * headroom 50 %; the tremolo's square shape, sync off, stereo off.
  *
  * A mode change crossfades over LE_MOD_FADE frames, with both modes
- * running for that time. */
+ * running for that time. The mode coming in starts from its prepared
+ * state: an empty line and its LFO at the start. */
+#include "engine_fx_lx_mod.h"
+
 enum { LE_MOD_CHORUS, LE_MOD_PHASER, LE_MOD_FLANGER, LE_MOD_TREMOLO,
        LE_MOD_MODES };
-#define LE_MOD_RING LE_CHO_RING
-#define LE_FLA_RING 2048u /* the flanger's 6.84 ms at 192 kHz */
-_Static_assert(LE_FLA_RING - 2u >= 1313u,
-               "the flanger's ring holds 6.836 ms at 192 kHz");
-_Static_assert(LE_CHO_RING - 2u >= 2218u,
-               "the chorus's ring holds 1.771 + 9.78 ms at 192 kHz");
 #define LE_MOD_FADE 1024
-#define LE_PHA_SPREAD 1.4263
-#define LE_PHA_SHAPE 0.87
-#define LE_PHA_CORNER_HZ 654.0
-#define LE_PHA_OCTAVES 5.87 /* the sweep at Depth 100 %, octaves */
-#define LE_PHA_MEAN 0.467 /* fitted: where on the shaped sine the corner sits */
-#define LE_PHA_COEF_FRAMES 16 /* the phaser's corners are recomputed this often */
-#define LE_FLA_FB 1.03f
-#define LE_FLA_HP_HZ 1560.0
-#define LE_FLA_LP_HZ 6150.0
-#define LE_FLA_VOICE 0.88f
-#define LE_TRM_DUTY 0.58
-#define LE_TRM_ATTACK_S 0.013
-#define LE_TRM_RELEASE_S 0.0305
-
-/* A first-order allpass (bilinear): its coefficient for corner [hz] at
- * [rate] (the corner held under 0.45 of the rate), and one tick,
- * y = a u + z, z = u - a y. */
-static float le_ap1_coef(double hz, double rate) {
-  if (hz > 0.45 * rate) hz = 0.45 * rate;
-  const double t = tan(3.14159265358979323846 * hz / rate);
-  return (float)((t - 1.0) / (t + 1.0));
-}
-
-static inline float le_ap1_tick(float a, float* z, float u) {
-  const float y = a * u + *z;
-  *z = fx_sanitize(u - a * y);
-  return y;
-}
-
-/* A point of a measured setting table: the setting and up to two values. */
-typedef struct le_mod_point {
-  float at, a, b;
-} le_mod_point;
-
-/* Linear interpolation of a table at setting [v] (0..1). */
-static void le_mod_table(const le_mod_point* t, int n, float v, float* a,
-                         float* b) {
-  int i = 0;
-  while (i < n - 2 && v > t[i + 1].at) ++i;
-  float f = (v - t[i].at) / (t[i + 1].at - t[i].at);
-  f = f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f;
-  *a = t[i].a + f * (t[i + 1].a - t[i].a);
-  if (b != NULL) *b = t[i].b + f * (t[i + 1].b - t[i].b);
-}
-
-/* The phaser's dry and wet gains against Mix. */
-static const le_mod_point LE_PHA_MIX[] = {{0.0f, 1.0f, 0.0f},
-                                          {0.25f, 0.963f, 0.470f},
-                                          {0.5f, 0.789f, 0.798f},
-                                          {0.75f, 0.481f, 0.993f},
-                                          {1.0f, 0.043f, 1.048f}};
-/* The flanger's shortest and longest delay, ms, against Depth. */
-static const le_mod_point LE_FLA_DEPTH[] = {
-    {0.0f, 0.805f, 0.805f}, {0.1f, 0.662f, 2.062f}, {0.25f, 0.494f, 3.515f},
-    {0.5f, 0.279f, 5.361f}, {0.75f, 0.151f, 6.467f}, {0.9f, 0.116f, 6.775f},
-    {1.0f, 0.109f, 6.836f}};
-/* The tremolo's gain in its off part against Depth. */
-static const le_mod_point LE_TRM_DEPTH[] = {{0.0f, 1.0f, 0},
-                                            {0.25f, 0.880f, 0},
-                                            {0.5f, 0.564f, 0},
-                                            {0.75f, 0.194f, 0},
-                                            {1.0f, 0.0f, 0}};
-#define LE_MOD_POINTS(t) ((int)(sizeof(t) / sizeof(t[0])))
-
-/* The LFO rate, Hz, mode [m] runs at Rate [v]. */
-static double le_mod_rate_hz(int m, double v) {
-  switch (m) {
-    case LE_MOD_PHASER: return 0.1 * pow(100.0, v);
-    case LE_MOD_FLANGER: return 0.01657 * pow(604.0, v);
-    case LE_MOD_TREMOLO: return 0.2551 * pow(50.97, v);
-    default: return LE_CHO_RATE_MIN_HZ + LE_CHO_RATE_SPAN_HZ * v;
-  }
-}
+_Static_assert(LE_FX_UPDATE_FRAMES == 32,
+               "the Mod's modes run in 32-frame blocks");
 
 static int le_mod_mode(float v) {
   const int m = (int)lrintf((v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v) *
@@ -5712,270 +5626,146 @@ static int le_mod_mode(float v) {
   return m;
 }
 
-/* One mode's settings, glided; the mode fading out keeps its own. */
-typedef struct le_mod_voice {
-  le_fx_glide inc;  /* LFO phase step a sample */
-  le_fx_glide dry;
-  le_fx_glide wet;
-  le_fx_glide a;    /* chorus: swing; phaser: octaves; flanger: shortest;
-                     * tremolo: the off gain */
-  le_fx_glide b;    /* flanger: longest */
-  double ph;
-} le_mod_voice;
-
 typedef struct le_fx_mod {
   int32_t mode;
   int32_t from; /* the mode fading out, or -1 */
   int32_t fade; /* frames of the crossfade left */
   float rate;   /* the sample rate */
-  float base;   /* the chorus's shortest delay, samples */
-  float max_delay;
-  le_mod_voice v[LE_MOD_MODES];
-  float cho_lp[5];
-  float cho_z[2][2][2];
-  /* phaser: the stage coefficients now and their per-sample steps */
-  float pha_a[4], pha_da[4];
-  float pha_z[2][4];
-  double pha_spread[4]; /* each stage's corner over the sweep's, set once */
-  int32_t pha_left; /* samples until the next corner */
-  /* flanger: the repeats' high-pass and low-pass, bilinear one-poles run
-   * as biquads (le_rate_design) */
-  float fla_hp[5], fla_lp[5];
-  float fla_hz[2][LE_RS_PH][2], fla_lz[2][LE_RS_PH][2];
-  int32_t ph, nph; /* their phase this frame (le_rs_phases) */
-  /* tremolo */
-  float trm_g;
-  float trm_ka, trm_kr;
-  uint32_t w;
-  float ring[2][LE_MOD_RING]; /* the chorus's input */
-  float fring[2][LE_FLA_RING]; /* the flanger's input and repeats */
+  le_lx_chorus chorus;
+  le_lx_phaser phaser;
+  le_lx_flanger flanger;
+  le_lx_tremolo tremolo;
 } le_fx_mod;
 
-/* The targets mode [m] glides to at settings [p] (each 0..1). */
-static int le_mod_targets(le_fx_mod* q, int m, const float* p, float k) {
-  le_mod_voice* o = &q->v[m];
-  const float rate = p[0], depth = p[1], mix = p[2];
-  int moving = le_fx_glide_step(
-      &o->inc, (float)(le_mod_rate_hz(m, rate) / (double)q->rate), k);
-  float dry = 1.0f, wet = 0.0f, a = 0.0f, b = 0.0f;
+/* Mode [m]'s own params at Rate, Depth and Mix [v]: [q] holds as many as
+ * the mode has. Returns that count. */
+static int le_mod_params(int m, const float* v, float* q) {
   switch (m) {
-    case LE_MOD_CHORUS:
-      dry = 1.0f - LE_CHO_DRY_DROP * mix;
-      wet = LE_CHO_VOICE * mix;
-      a = (float)(LE_CHO_SPAN_MS * 1e-3 * q->rate) * depth * depth;
-      if (a > q->max_delay - q->base) a = q->max_delay - q->base;
-      break;
-    case LE_MOD_PHASER:
-      le_mod_table(LE_PHA_MIX, LE_MOD_POINTS(LE_PHA_MIX), mix, &dry, &wet);
-      a = (float)LE_PHA_OCTAVES * depth;
-      break;
-    case LE_MOD_FLANGER:
-      dry = 1.0f - mix;
-      wet = LE_FLA_VOICE * mix;
-      le_mod_table(LE_FLA_DEPTH, LE_MOD_POINTS(LE_FLA_DEPTH), depth, &a, &b);
-      a *= q->rate * 1e-3f;
-      b *= q->rate * 1e-3f;
-      if (a < 1.0f) a = 1.0f; /* the voice reads only past samples */
-      if (b > (float)(LE_FLA_RING - 2u)) b = (float)(LE_FLA_RING - 2u);
-      break;
-    default: /* LE_MOD_TREMOLO */
-      le_mod_table(LE_TRM_DEPTH, LE_MOD_POINTS(LE_TRM_DEPTH), depth, &a, NULL);
-      break;
+    case LE_MOD_PHASER: /* rate, depth, feedback, offset, type, voicing, mix */
+      q[0] = v[0];
+      q[1] = v[1];
+      q[2] = 0.0f;
+      q[3] = 0.5f;
+      q[4] = 0.0f;
+      q[5] = 0.67f;
+      q[6] = v[2];
+      return 7;
+    case LE_MOD_FLANGER: /* rate, depth, feedback, headroom, mix */
+      q[0] = v[0];
+      q[1] = v[1];
+      q[2] = 0.8f;
+      q[3] = 0.5f;
+      q[4] = v[2];
+      return 5;
+    case LE_MOD_TREMOLO: /* depth, sync, rate, shape, sync phase, stereo */
+      q[0] = v[1];
+      q[1] = 0.0f;
+      q[2] = v[0];
+      q[3] = 1.0f;
+      q[4] = 0.5f;
+      q[5] = 0.0f;
+      return 6;
+    default: /* rate, depth, mix, feedback */
+      q[0] = v[0];
+      q[1] = v[1];
+      q[2] = v[2];
+      q[3] = 0.0f;
+      return 4;
   }
-  moving |= le_fx_glide_step(&o->dry, dry, k);
-  moving |= le_fx_glide_step(&o->wet, wet, k);
-  moving |= le_fx_glide_step(&o->a, a, k);
-  moving |= le_fx_glide_step(&o->b, b, k);
-  return moving;
 }
 
-/* The phaser's four corners at LFO phase [ph] with a sweep of [span]
- * octaves. */
-static void le_mod_phaser_corners(const le_fx_mod* q, double ph, float span,
-                                  float* a) {
-  const double u = 0.5 * (1.0 + sin(2.0 * 3.14159265358979323846 * ph));
-  const double oct = (double)span * (pow(u, LE_PHA_SHAPE) - LE_PHA_MEAN);
-  const double c = LE_PHA_CORNER_HZ * exp2(oct);
-  for (int s = 0; s < 4; ++s) a[s] = le_ap1_coef(c * q->pha_spread[s], q->rate);
+/* Mode [m] prepared afresh at Rate, Depth and Mix [v]. */
+static void le_mod_prepare(le_fx_mod* q, int m, const float* v) {
+  float p[7];
+  le_mod_params(m, v, p);
+  switch (m) {
+    case LE_MOD_PHASER: le_lx_phaser_prepare(&q->phaser, q->rate, p); return;
+    case LE_MOD_FLANGER: le_lx_flanger_prepare(&q->flanger, q->rate, p); return;
+    case LE_MOD_TREMOLO: le_lx_tremolo_prepare(&q->tremolo, q->rate, p); return;
+    default: le_lx_chorus_prepare(&q->chorus, q->rate, p); return;
+  }
 }
 
-/* The phaser's corners land where its settings are now, with no ramp: a
- * fresh block, or the mode a change fades in. */
-static void le_mod_phaser_land(le_fx_mod* q) {
-  const le_mod_voice* o = &q->v[LE_MOD_PHASER];
-  le_mod_phaser_corners(q, o->ph, o->a.v, q->pha_a);
-  for (int s = 0; s < 4; ++s) q->pha_da[s] = 0.0f;
-  q->pha_left = 0;
+/* Mode [m]'s next block: the params that changed at Rate, Depth and Mix
+ * [v] set (none for NULL), then the block's glides. */
+static void le_mod_block(le_fx_mod* q, int m, const float* v) {
+  float p[7];
+  const int n = v != NULL ? le_mod_params(m, v, p) : 0;
+  for (int i = 0; i < n; ++i) {
+    switch (m) {
+      case LE_MOD_PHASER:
+        if (q->phaser.p[i] != p[i]) le_lx_phaser_set(&q->phaser, i, p[i]);
+        break;
+      case LE_MOD_FLANGER:
+        if (q->flanger.p[i] != p[i]) le_lx_flanger_set(&q->flanger, i, p[i]);
+        break;
+      case LE_MOD_TREMOLO:
+        if (q->tremolo.p[i] != p[i]) le_lx_tremolo_set(&q->tremolo, i, p[i]);
+        break;
+      default:
+        if (q->chorus.p[i] != p[i]) le_lx_chorus_set(&q->chorus, i, p[i]);
+        break;
+    }
+  }
+  switch (m) {
+    case LE_MOD_PHASER: le_lx_phaser_begin(&q->phaser); return;
+    case LE_MOD_FLANGER: le_lx_flanger_begin(&q->flanger); return;
+    case LE_MOD_TREMOLO: le_lx_tremolo_begin(&q->tremolo); return;
+    default: le_lx_chorus_begin(&q->chorus); return;
+  }
 }
 
+/* Every update is a block start, whether or not a setting moved. */
 static void fx_mod_update(void* ks, le_fx_dyn_head* h, const float* p, int sr,
                           int f) {
   le_fx_mod* q = (le_fx_mod*)ks;
-  const int settle = (f & LE_FX_DYN_SETTLE) != 0;
-  if (!f) return;
-  if (f & LE_FX_DYN_NEW_RATE) {
-    const double rate = (double)(sr > 0 ? sr : 48000);
-    q->rate = (float)rate;
-    q->base = (float)(LE_CHO_BASE_MS * 1e-3 * rate);
-    q->max_delay = (float)(LE_MOD_RING - 2u);
-    le_cho_lowpass(q->cho_lp, rate);
-    q->nph = le_rs_phases(rate);
-    q->ph = 0;
-    memset(q->fla_hz, 0, sizeof(q->fla_hz));
-    memset(q->fla_lz, 0, sizeof(q->fla_lz));
-    double c[5];
-    le_rate_design(LE_RS_HP1, LE_FLA_HP_HZ, 0.0, 0.0, rate, c);
-    for (int i = 0; i < 5; ++i) q->fla_hp[i] = (float)c[i];
-    le_rate_design(LE_RS_LP1, LE_FLA_LP_HZ, 0.0, 0.0, rate, c);
-    for (int i = 0; i < 5; ++i) q->fla_lp[i] = (float)c[i];
-    q->trm_ka = (float)(1.0 - exp(-1.0 / (LE_TRM_ATTACK_S * rate)));
-    q->trm_kr = (float)(1.0 - exp(-1.0 / (LE_TRM_RELEASE_S * rate)));
-    for (int s = 0; s < 4; ++s) {
-      q->pha_spread[s] = pow(LE_PHA_SPREAD, (double)s - 1.5);
-    }
-  }
   const float v[3] = {
       p[0] < 0.0f ? 0.0f : p[0] > 1.0f ? 1.0f : p[0],
       p[1] < 0.0f ? 0.0f : p[1] > 1.0f ? 1.0f : p[1],
       p[2] < 0.0f ? 0.0f : p[2] > 1.0f ? 1.0f : p[2],
   };
   const int m = le_mod_mode(p[3]);
-  if (settle) {
+  if (f & (LE_FX_DYN_NEW_RATE | LE_FX_DYN_SETTLE)) {
+    q->rate = (float)(sr > 0 ? sr : 48000);
     q->mode = m;
     q->from = -1;
     q->fade = 0;
-    q->trm_g = 1.0f;
+    le_mod_prepare(q, m, v);
   } else if (m != q->mode && q->fade == 0) {
-    /* A change picked during a fade waits for it (h.moving keeps the
-     * update running until then). */
+    /* A change picked during a fade waits for it to end. */
     q->from = q->mode;
     q->mode = m;
     q->fade = LE_MOD_FADE;
-    le_mod_targets(q, m, v, 1.0f); /* the incoming mode starts set */
-    if (m == LE_MOD_PHASER) le_mod_phaser_land(q);
-    if (m == LE_MOD_TREMOLO) q->trm_g = 1.0f;
+    le_mod_prepare(q, m, v);
   }
-  const float k = settle ? 1.0f : h->k;
-  int moving = le_mod_targets(q, q->mode, v, k);
-  if (settle) le_mod_phaser_land(q);
-  h->moving = moving || q->fade > 0 || m != q->mode;
+  le_mod_block(q, q->mode, v);
+  /* The mode fading out keeps the settings it had. */
+  if (q->from >= 0) le_mod_block(q, q->from, NULL);
+  h->moving = 0;
 }
 
-/* The chorus mode on one sample of both sides. */
-static void le_mod_chorus(le_fx_mod* q, const float* x, float* y) {
-  le_mod_voice* o = &q->v[LE_MOD_CHORUS];
-  const double inc = (double)le_fx_glide_next(&o->inc);
-  const float swing = le_fx_glide_next(&o->a);
-  const float dry = le_fx_glide_next(&o->dry);
-  const float wet = le_fx_glide_next(&o->wet);
-  le_fx_glide_next(&o->b);
-  o->ph = le_lfo_step(o->ph, inc);
-  const float delay = q->base + swing * 0.5f * (1.0f + le_tri((float)o->ph));
-  for (int ch = 0; ch < 2; ++ch) {
-    float v = le_ring_read(q->ring[ch], LE_MOD_RING - 1u, q->w, delay);
-    for (int s = 0; s < 2; ++s) v = le_biquad_tick(q->cho_lp, q->cho_z[s][ch], v);
-    y[ch] = dry * x[ch] + wet * v;
-  }
-}
-
-static void le_mod_phaser(le_fx_mod* q, const float* x, float* y) {
-  le_mod_voice* o = &q->v[LE_MOD_PHASER];
-  const double inc = (double)le_fx_glide_next(&o->inc);
-  const float span = le_fx_glide_next(&o->a);
-  const float dry = le_fx_glide_next(&o->dry);
-  const float wet = le_fx_glide_next(&o->wet);
-  le_fx_glide_next(&o->b);
-  o->ph = le_lfo_step(o->ph, inc);
-  if (q->pha_left <= 0) {
-    /* Where the corners land LE_PHA_COEF_FRAMES samples on; the samples
-     * between step there in a line. */
-    float to[4];
-    le_mod_phaser_corners(q, o->ph + inc * (double)LE_PHA_COEF_FRAMES, span,
-                          to);
-    for (int s = 0; s < 4; ++s) {
-      q->pha_da[s] = (to[s] - q->pha_a[s]) * (1.0f / (float)LE_PHA_COEF_FRAMES);
-    }
-    q->pha_left = LE_PHA_COEF_FRAMES;
-  }
-  q->pha_left--;
-  for (int s = 0; s < 4; ++s) q->pha_a[s] += q->pha_da[s];
-  for (int ch = 0; ch < 2; ++ch) {
-    float u = x[ch];
-    for (int s = 0; s < 4; ++s) u = le_ap1_tick(q->pha_a[s], &q->pha_z[ch][s], u);
-    y[ch] = dry * x[ch] + wet * u;
-  }
-}
-
-static void le_mod_flanger(le_fx_mod* q, const float* x, float* y) {
-  le_mod_voice* o = &q->v[LE_MOD_FLANGER];
-  const double inc = (double)le_fx_glide_next(&o->inc);
-  const float lo = le_fx_glide_next(&o->a);
-  const float hi = le_fx_glide_next(&o->b);
-  const float dry = le_fx_glide_next(&o->dry);
-  const float wet = le_fx_glide_next(&o->wet);
-  o->ph = le_lfo_step(o->ph, inc);
-  const float delay = lo + (hi - lo) * 0.5f * (1.0f + le_tri((float)o->ph));
-  const uint32_t at = q->w & (LE_FLA_RING - 1u);
-  for (int ch = 0; ch < 2; ++ch) {
-    /* The delay is at least a sample (le_mod_targets), so this reads only
-     * what earlier samples wrote. */
-    const float v =
-        le_ring_read_ph(q->fring[ch], LE_FLA_RING - 1u, q->w, delay, q->nph);
-    /* The repeat: high-passed, then low-passed. */
-    const float hp = le_biquad_tick(q->fla_hp, q->fla_hz[ch][q->ph], v);
-    const float lp = le_biquad_tick(q->fla_lp, q->fla_lz[ch][q->ph], hp);
-    q->fring[ch][at] = x[ch] + LE_FLA_FB * lp;
-    y[ch] = dry * x[ch] + wet * v;
-  }
-}
-
-static void le_mod_tremolo(le_fx_mod* q, const float* x, float* y) {
-  le_mod_voice* o = &q->v[LE_MOD_TREMOLO];
-  const double inc = (double)le_fx_glide_next(&o->inc);
-  const float off = le_fx_glide_next(&o->a);
-  le_fx_glide_next(&o->b);
-  le_fx_glide_next(&o->dry);
-  le_fx_glide_next(&o->wet);
-  o->ph = le_lfo_step(o->ph, inc);
-  const float tgt = o->ph < LE_TRM_DUTY ? 1.0f : off;
-  q->trm_g += (tgt > q->trm_g ? q->trm_ka : q->trm_kr) * (tgt - q->trm_g);
-  y[0] = q->trm_g * x[0];
-  y[1] = q->trm_g * x[1];
-}
-
-static void le_mod_run(le_fx_mod* q, int m, const float* x, float* y) {
+static void le_mod_run(le_fx_mod* q, int m, float* l, float* r) {
   switch (m) {
-    case LE_MOD_PHASER: le_mod_phaser(q, x, y); return;
-    case LE_MOD_FLANGER: le_mod_flanger(q, x, y); return;
-    case LE_MOD_TREMOLO: le_mod_tremolo(q, x, y); return;
-    default: le_mod_chorus(q, x, y); return;
+    case LE_MOD_PHASER: le_lx_phaser_tick(&q->phaser, l, r); return;
+    case LE_MOD_FLANGER: le_lx_flanger_tick(&q->flanger, l, r); return;
+    case LE_MOD_TREMOLO: le_lx_tremolo_tick(&q->tremolo, l, r); return;
+    default: le_lx_chorus_tick(&q->chorus, l, r); return;
   }
 }
 
 static void fx_mod_kprocess(void* ks, float* l, float* r) {
   le_fx_mod* q = (le_fx_mod*)ks;
   const float x[2] = {fx_sanitize(*l), fx_sanitize(*r)};
-  const uint32_t at = q->w & (LE_MOD_RING - 1u);
-  q->ring[0][at] = x[0];
-  q->ring[1][at] = x[1];
-  float y[2];
-  le_mod_run(q, q->mode, x, y);
+  float y[2] = {x[0], x[1]};
+  le_mod_run(q, q->mode, &y[0], &y[1]);
   if (q->fade > 0) {
-    float z[2];
-    le_mod_run(q, q->from, x, z);
+    float z[2] = {x[0], x[1]};
+    le_mod_run(q, q->from, &z[0], &z[1]);
     const float g = (float)q->fade * (1.0f / (float)LE_MOD_FADE);
     y[0] += g * (z[0] - y[0]);
     y[1] += g * (z[1] - y[1]);
     if (--q->fade == 0) q->from = -1;
   }
-  if (q->mode != LE_MOD_FLANGER && q->from != LE_MOD_FLANGER) {
-    /* Kept current, so the flanger never starts on old audio. */
-    const uint32_t fat = q->w & (LE_FLA_RING - 1u);
-    q->fring[0][fat] = x[0];
-    q->fring[1][fat] = x[1];
-  }
-  q->w++;
-  if (++q->ph >= q->nph) q->ph = 0;
   *l = y[0];
   *r = y[1];
 }
@@ -10618,9 +10408,14 @@ int le_fx_entry_free_running(int32_t type, const float* p, int sr) {
       return p[1] > 0.0f;
     case LE_FX_MODE_DELAY: /* heard (its time is the live tempo's) */
       return p[2] > 0.0f;
-    case LE_FX_MOD: /* the tremolo dipping, or the others swept and heard */
-      return le_mod_mode(p[3]) == LE_MOD_TREMOLO ? p[1] > 0.0f
-                                                  : p[1] > 0.0f && p[2] > 0.0f;
+    case LE_FX_MOD:
+      switch (le_mod_mode(p[3])) {
+        case LE_MOD_TREMOLO: return p[1] > 0.0f; /* dipping */
+        case LE_MOD_PHASER: return p[1] > 0.0f && p[2] > 0.0f; /* swept, heard */
+        /* The chorus's LFO also sets its voice's level, and the flanger
+         * sweeps 0.1 ms even at Depth 0 %: heard is enough. */
+        default: return p[2] > 0.0f;
+      }
     case LE_FX_SLICER: /* heard */
       return p[2] > 0.0f;
     /* The octaver's kernel (#1624), heard and shifting: */
