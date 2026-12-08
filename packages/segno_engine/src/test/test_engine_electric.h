@@ -346,7 +346,7 @@ static void test_electric_note_during_fade(void) {
     CHECK(le_electric_note_on(&g_electric, 2, 64, 100, 0) == 0);
     le_electric_render(&g_electric, l, r, 960);
     if (c) le_electric_cut(&g_electric);
-    else CHECK(le_electric_fade_oldest(&g_electric) == 1);
+    else CHECK(le_electric_fade_oldest(&g_electric, 0) == 1);
     CHECK(le_electric_note_on(&g_electric, 3, 67, 100, 0) == 0);
     le_electric_render(&g_electric, l, r, 960);
     CHECK(le_electric_held(&g_electric, 3) == 1);

@@ -2276,27 +2276,32 @@ void le_drift_share_clock(le_drift* d, uint64_t* clock) {
 }
 
 /* Poly, Stereo and Unison: the slot sounding, not fading, struck longest
- * ago, or -1. */
-static int32_t oldest_slot(const le_drift* d) {
+ * ago (only one let go when `released`), or -1. */
+static int32_t oldest_slot(const le_drift* d, int released) {
   le_drift* m = (le_drift*)d;
   int32_t old = -1;
   for (int32_t s = 0; s < LE_DRIFT_VOICES / slot_lanes(d->mode); ++s) {
     if (d->slots[s].fading || !slot_busy(m, s)) continue;
+    if (released && d->slots[s].held) continue;
     if (old < 0 || d->slots[s].struck < d->slots[old].struck) old = s;
   }
   return old;
 }
 
-uint64_t le_drift_oldest(const le_drift* d) {
+uint64_t le_drift_oldest(const le_drift* d, int released) {
   if (d == NULL) return UINT64_MAX;
-  if (d->mode == MODE_MONO) return count_lanes(d, 0) == 0 ? UINT64_MAX : d->mono_struck;
-  const int32_t s = oldest_slot(d);
+  if (d->mode == MODE_MONO) {
+    if (count_lanes(d, 0) == 0 || (released && d->mono_held)) return UINT64_MAX;
+    return d->mono_struck;
+  }
+  const int32_t s = oldest_slot(d, released);
   return s < 0 ? UINT64_MAX : d->slots[s].struck;
 }
 
-int32_t le_drift_fade_oldest(le_drift* d) {
+int32_t le_drift_fade_oldest(le_drift* d, int released) {
   if (d == NULL) return 0;
   if (d->mode == MODE_MONO) {
+    if (released && d->mono_held) return 0;
     /* the highest sounding lane, as a lower limit starts fewer: the note
      * stays held on the lanes left, and ends with lane 0 */
     for (int32_t k = LE_DRIFT_LANES - 1; k >= 0; --k) {
@@ -2313,7 +2318,7 @@ int32_t le_drift_fade_oldest(le_drift* d) {
     }
     return 0;
   }
-  const int32_t old = oldest_slot(d);
+  const int32_t old = oldest_slot(d, released);
   if (old < 0) return 0;
   const int32_t lanes = slot_sounding_lanes(d, old);
   slot_fade(d, old);
@@ -2325,7 +2330,7 @@ void le_drift_set_voice_limit(le_drift* d, int32_t limit) {
   if (d == NULL || limit < 1) return;
   d->voice_limit = limit > LE_DRIFT_VOICES ? LE_DRIFT_VOICES : limit;
   while (le_drift_active(d) > d->voice_limit) {
-    if (!le_drift_fade_oldest(d)) break;
+    if (!le_drift_fade_oldest(d, 0)) break;
   }
 }
 

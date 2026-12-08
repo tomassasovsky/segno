@@ -211,7 +211,7 @@ static void test_collision_budget(void) {
   le_collision_set_voice_limit(&g_collision, 2);
   CHECK(le_collision_fading(&g_collision) == 2);
   CHECK(le_collision_held(&g_collision, 4) == 1);
-  CHECK(le_collision_fade_oldest(&g_collision) == 1);
+  CHECK(le_collision_fade_oldest(&g_collision, 0) == 1);
   CHECK(le_collision_fading(&g_collision) == 3);
   le_collision_render(&g_collision, l, r, N);
   CHECK(le_collision_fading(&g_collision) == 0);
@@ -360,7 +360,7 @@ static void test_collision_fade_heard(void) {
   CHECK(le_collision_note_on(&g_collision, 1, 48, 100, 0) == 0);
   le_collision_render(&g_collision, l, r, N); /* whole blocks: none left over */
   CHECK(le_collision_buffered(&g_collision) == 0);
-  CHECK(le_collision_fade_oldest(&g_collision) == 1);
+  CHECK(le_collision_fade_oldest(&g_collision, 0) == 1);
   le_collision_render(&g_collision, l, r, M);
   /* l[16..64): the block before the fade; l[64..112): the faded block */
   const double before = collision_energy(l + 16, 48), faded = collision_energy(l + 64, 48);
@@ -407,7 +407,7 @@ static void test_collision_fading_slot(void) {
     CHECK(le_collision_note_on(&g_collision, 2, 64, 100, 1) == 0);
     le_collision_render(&g_collision, l, r, 480);
     CHECK(g_collision.busy == 2);
-    CHECK(le_collision_fade_oldest(&g_collision) == 1); /* voice 0 */
+    CHECK(le_collision_fade_oldest(&g_collision, 0) == 1); /* voice 0 */
     CHECK(le_collision_note_on(&g_collision, 3, 67, 100, 1) == 0);
     le_collision_render(&g_collision, l, r, N);
     CHECK(g_collision.voices[0].active && g_collision.voices[0].held == 1 && g_collision.voices[0].note == 67);
@@ -422,7 +422,7 @@ static void test_collision_fading_slot(void) {
   collision_set(&g_collision, LE_COLLISION_POLYPHONY, 0.0f);
   CHECK(le_collision_note_on(&g_collision, 1, 60, 100, 1) == 0);
   le_collision_render(&g_collision, l, r, 480);
-  CHECK(le_collision_fade_oldest(&g_collision) == 1);
+  CHECK(le_collision_fade_oldest(&g_collision, 0) == 1);
   CHECK(le_collision_note_on(&g_collision, 2, 62, 100, 1) == 0);
   le_collision_render(&g_collision, l, r, N);
   CHECK(g_collision.voices[0].active && g_collision.voices[0].held == 1 && g_collision.voices[0].note == 62);
@@ -442,7 +442,7 @@ static void test_collision_mono_cut(void) {
     CHECK(le_collision_note_on(&g_collision, 1, 60, 100, 1) == 0);
     le_collision_render(&g_collision, l, r, N);
     if (k) {
-      CHECK(le_collision_fade_oldest(&g_collision) == 1);
+      CHECK(le_collision_fade_oldest(&g_collision, 0) == 1);
     } else {
       le_collision_cut(&g_collision);
     }

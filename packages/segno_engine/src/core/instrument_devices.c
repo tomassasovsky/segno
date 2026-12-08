@@ -38,8 +38,10 @@
     P##_set_voice_limit((T*)d, l);                                                   \
   }                                                                                  \
   static void P##_share_clock_v(void* d, uint64_t* c) { P##_share_clock((T*)d, c); } \
-  static uint64_t P##_oldest_v(const void* d) { return P##_oldest((const T*)d); }    \
-  static int32_t P##_fade_oldest_v(void* d) { return P##_fade_oldest((T*)d); }       \
+  static uint64_t P##_oldest_v(const void* d, int r) {                               \
+    return P##_oldest((const T*)d, r);                                               \
+  }                                                                                  \
+  static int32_t P##_fade_oldest_v(void* d, int r) { return P##_fade_oldest((T*)d, r); } \
   static void P##_set_tempo_v(void* d, float b) { P##_set_tempo((T*)d, b); }         \
   static void P##_render_v(void* d, float* l, float* r, int32_t n) {                 \
     P##_render((T*)d, l, r, n);                                                      \
