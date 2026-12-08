@@ -1971,13 +1971,21 @@ static void mono_release_all(le_drift* d) {
   for (int32_t k = 0; k < LE_DRIFT_LANES; ++k) lane_release(&d->blocks[0].lane[k]);
 }
 
+/* The newest note goes on the stack. A full stack lets go of its oldest
+ * entry, so the note sounding is always the newest entry and its release
+ * finds it. */
 static void mono_note_on(le_drift* d, uint32_t origin, int32_t note, float vel) {
-  if (d->mono_n < LE_DRIFT_MONO_STACK) {
-    d->mono_note[d->mono_n] = note;
-    d->mono_origin[d->mono_n] = origin;
-    d->mono_vel[d->mono_n] = vel;
-    d->mono_n++;
+  if (d->mono_n == LE_DRIFT_MONO_STACK) {
+    const int32_t n = LE_DRIFT_MONO_STACK - 1;
+    memmove(d->mono_note, d->mono_note + 1, sizeof(d->mono_note[0]) * n);
+    memmove(d->mono_origin, d->mono_origin + 1, sizeof(d->mono_origin[0]) * n);
+    memmove(d->mono_vel, d->mono_vel + 1, sizeof(d->mono_vel[0]) * n);
+    d->mono_n = n;
   }
+  d->mono_note[d->mono_n] = note;
+  d->mono_origin[d->mono_n] = origin;
+  d->mono_vel[d->mono_n] = vel;
+  d->mono_n++;
   d->glide_on = d->mono_n > 1;
   d->mono_origin_current = origin;
   d->mono_held = 1;

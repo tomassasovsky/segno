@@ -1219,6 +1219,28 @@ static void test_drift_mono_same_note_two_sources(void) {
   CHECK(v->gate == 0.0f && g_drift.mono_n == 0);
 }
 
+/* Mono: a 33rd held note pushes the oldest off the stack; it sounds, and
+ * letting every note go ends it. */
+static void test_drift_mono_full_stack(void) {
+  printf("test_drift_mono_full_stack\n");
+  static float l[64], r[64];
+  drift_init(&g_drift, DRIFT_SR);
+  drift_set(&g_drift, LE_DRIFT_VOICE_MODE, 1.0f);
+  for (uint32_t k = 0; k <= LE_DRIFT_MONO_STACK; ++k) {
+    CHECK(le_drift_note_on(&g_drift, 1 + k, 40 + (int32_t)k, 100, 0) == 0);
+  }
+  le_drift_render(&g_drift, l, r, 64);
+  CHECK(g_drift.mono_n == LE_DRIFT_MONO_STACK);
+  CHECK(g_drift.mono_current == 40 + LE_DRIFT_MONO_STACK);
+  CHECK(!le_drift_held(&g_drift, 1)); /* the oldest went */
+  CHECK(le_drift_held(&g_drift, 1 + LE_DRIFT_MONO_STACK));
+  le_drift_note_off(&g_drift, 1 + LE_DRIFT_MONO_STACK);
+  CHECK(g_drift.mono_current == 39 + LE_DRIFT_MONO_STACK); /* the next held */
+  for (uint32_t k = 0; k < LE_DRIFT_MONO_STACK; ++k) le_drift_note_off(&g_drift, 1 + k);
+  CHECK(g_drift.mono_n == 0);
+  for (int32_t k = 0; k < LE_DRIFT_LANES; ++k) CHECK(drift_lane(&g_drift, k)->gate == 0.0f);
+}
+
 static void run_drift_tests(void) {
   test_drift_every_type_renders();
   test_drift_filter_self_oscillates();
@@ -1252,6 +1274,7 @@ static void run_drift_tests(void) {
   test_drift_stopped_block_restarts_lowpass();
   test_drift_mono_chord_release_keeps_its_note();
   test_drift_mono_same_note_two_sources();
+  test_drift_mono_full_stack();
   test_engine_drift_slot_matches_offline();
   test_engine_drift_voice_budget();
   test_engine_drift_params_and_switching();

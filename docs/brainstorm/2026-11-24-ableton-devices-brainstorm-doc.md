@@ -293,7 +293,7 @@ step plus the last offset; band-limiting uses the unclamped effective step:
 - Segno's engine semantics stay on top: origins, sustain contributors,
   Cut (Live's 1 ms fade), the engine's voice limit. Mono's stack drops a
   released origin's entries all at once (one restart, and another origin's
-  same note plays on).
+  same note plays on); a full stack lets go of its oldest entry.
 
 ### What cannot null, and why
 
