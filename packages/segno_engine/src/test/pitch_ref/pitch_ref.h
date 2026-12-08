@@ -10,8 +10,8 @@
 #include "engine_fx.h"
 
 /* Runs slot [slot]'s kind [type] on one sample pair as the kernels did
- * before #1755, when [type] is one of the pitch kinds (the Octaver, the
- * Whammy, the Dual Octaver, Smart Tune), and returns 1; returns 0, having
+ * before #1755, when [type] is one of the octaver's kinds (the Octaver,
+ * the Dual Octaver), and returns 1; returns 0, having
  * done nothing, for any other kind. The le_fx_test_process_hook shape. */
 int le_pitch_ref_process(le_fx_state* fx, int slot, int32_t type, int sr,
                          int cap, float* l, float* r, const float* p);

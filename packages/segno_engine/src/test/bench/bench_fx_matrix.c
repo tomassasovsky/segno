@@ -315,6 +315,19 @@ static const mx_known k_known[] = {
     {"vinyl", MX_ALIAS, 48000, -43.6},
     {"vinyl", MX_ALIAS, 96000, -56.9},
     {"degrade", MX_RESPONSE, 44100, 2.1},
+    /* The Whammy and Smart Tune at 44.1 and 96 kHz (SEG-132): the 16 kHz
+     * band. Each ends in the Looper X's output low-pass (the Whammy's at
+     * 10 kHz, Smart Tune's at 8 kHz), whose coefficients come from the
+     * bilinear transform at the running rate, with a zero at Nyquist. That
+     * zero is nearer 16 kHz at 44.1 kHz and further at 96 kHz, so the band
+     * reads lower and higher than at 48 kHz: whammy 2.72 and 7.67 dB,
+     * Smart Tune 1.84 and 2.45 dB (Retune Fast Dry the worst at 96 kHz).
+     * The filters stay as the Looper X designs them, so the 48 kHz render
+     * matches it to the bit. */
+    {"whammy", MX_RESPONSE, 44100, 3.8},
+    {"whammy", MX_RESPONSE, 96000, 8.7},
+    {"smarttune", MX_RESPONSE, 44100, 2.9},
+    {"smarttune", MX_RESPONSE, 96000, 3.5},
     /* The Dub-Verb and the Amb-Verb (SEG-131) are the Room reverb's kernel,
      * so their lines round the same way. Long Roller's Dub reverb reads
      * 5.5 dB at 44.1 kHz and 6.1 at 96 kHz; Big Clouds 3's Ambience 5.2 and

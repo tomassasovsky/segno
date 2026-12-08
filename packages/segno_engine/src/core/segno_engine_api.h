@@ -760,10 +760,9 @@ typedef enum le_fx_type {
    * rings, as DUB_VERB's. Drains its tail on bypass. */
   LE_FX_AMB_VERB = 23,
   /* WHAMMY: p0 pedal (0..100 %), p1 range (a choice: -12 or +12
-   * semitones). The octaver's phase vocoder, fully wet with the tone open
-   * and the formants moving with the pitch, shifted by range x pedal^1.39:
-   * the Guitar Rack's Whammy, whose pedal at 50 % gives 4.6 of its 12
-   * semitones (#891). */
+   * semitones). The Guitar Rack's Whammy, matching the Looper X sample for
+   * sample: one octave voice a side, fully wet, the pitch moving with the
+   * pedal from 20 % up, exponentially, to the whole range at 100 %. */
   LE_FX_WHAMMY = 24,
   /* PUMPER: p0 rate (a choice of 11 note values: Bar, 1/2, 1/2T, 1/4, 1/4T,
    * 1/8, 1/8T, 1/16, 1/16T, 1/32, 1/32T), p1 depth. A ducking envelope on
@@ -836,9 +835,9 @@ typedef enum le_fx_type {
    * to B), p2 scale type (a choice of 14: Major, Minor, Harm Min, Melo Min,
    * Dorian, Phrygian, Lydian, Mixo, Locrian, Chromatic, Penta, Maj Triad,
    * Min Triad, Root), p3 reference (420 to 460 Hz). The Vocal Tuner's
-   * Smart Tune, fit to the #891 captures: the octaver's PSOLA, fully wet,
-   * retunes a voiced input to the nearest note of the scale, gliding there
-   * with a time constant of half the speed. */
+   * Smart Tune, matching the Looper X sample for sample: a voiced input
+   * retuned to the nearest note of the scale, fully wet, both sides the
+   * same. Switching it off and on keeps what the Looper X keeps. */
   LE_FX_SMART_TUNE = 32,
 } le_fx_type;
 
@@ -1671,8 +1670,11 @@ typedef struct le_snapshot {
    * 48 kHz (engine_fx.h; both PV and PSOLA modes); at any other rate its
    * kernel runs at 48 kHz between two resamplers, whose filters add to it
    * (1188 frames at 44.1 kHz, 2568 at 96 kHz). The oversampled waveshapers
-   * (Distortion, Vinyl) add 2 to 4 frames, depending on the rate (#1547);
-   * every other effect adds 0. The Dart layer
+   * (Distortion, Vinyl) add 2 to 4 frames, depending on the rate (#1547).
+   * The Whammy adds 404 frames at 48 kHz (371 at 44.1 kHz, 806 at 96 kHz),
+   * its delay at unison, the least it delays; Smart Tune adds 898 at
+   * 48 kHz (826 at 44.1 kHz, 1787 at 96 kHz). Every other effect adds 0.
+   * The Dart layer
    * divides by sample_rate to show milliseconds and warn a performer
    * monitoring through such a chain. PURELY informational: this
    * does NOT feed record_offset_frames or any compensation — it only surfaces

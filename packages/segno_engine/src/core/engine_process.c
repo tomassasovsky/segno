@@ -7903,7 +7903,8 @@ static inline LE_AUDIO_HOT_AT(1) void advance_transport_frame(le_engine* e, int 
  * so a Clear's Post tail drains first. [out_loud] covers every frame the
  * chain ran since the last snapshot: the block's jobs have joined. */
 static inline int le_lane_chain_sleeps(le_lane* ln, int empty, int32_t n,
-                                       const int32_t* types, int sr, int cap,
+                                       const int32_t* types,
+                                       const int32_t* enabled, int sr, int cap,
                                        uint32_t clock) {
   const uint32_t gen =
       atomic_load_explicit(&ln->a_fx_gen, memory_order_relaxed);
@@ -7913,7 +7914,8 @@ static inline int le_lane_chain_sleeps(le_lane* ln, int empty, int32_t n,
     if (quiet >= 0) {
       /* Once per generation: the horizon moves only with an edit. */
       if (ln->fx_quiet_need == 0) {
-        ln->fx_quiet_need = le_fx_chain_quiet_frames(&ln->fx, n, types, sr, cap);
+        ln->fx_quiet_need = le_fx_chain_quiet_frames(&ln->fx, n, types, enabled, sr,
+                                                     cap);
       }
       const int32_t need = ln->fx_quiet_need;
       if (need >= 0 && quiet >= need) ln->fx_asleep = 1;
@@ -8006,8 +8008,8 @@ static inline LE_AUDIO_HOT_AT(0) void snapshot_lane_fx(
       /* A chain that has rung out on an EMPTY track sleeps (#1870): not
        * processed, so the track can take the idle skip and needs no job. */
       if (has_fx[t][l] &&
-          le_lane_chain_sleeps(ln, empty, n, fx_type[t][l], sr,
-                               e->fx_delay_frames, clock)) {
+          le_lane_chain_sleeps(ln, empty, n, fx_type[t][l], fx_enabled[t][l],
+                               sr, e->fx_delay_frames, clock)) {
         has_fx[t][l] = 0;
       }
       /* A slot the chain will NOT process this buffer (chain skipped, beyond

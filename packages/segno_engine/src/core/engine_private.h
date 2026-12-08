@@ -477,16 +477,6 @@ typedef struct le_octaver_state {
   float frame_low_w;
   float frame_low_g;
   float frame_low_kc; /* the crossover, in bins */
-  /* Smart Tune (LE_FX_SMART_TUNE): the correction it applies and the one
-   * its target note asks for, in cents; the glide's per-sample step; and
-   * the period and settings those two were worked out at (the period, then
-   * the four settings; -1: not yet). */
-  float tune_c;
-  float tune_want;
-  float tune_a;
-  float tune_at[5];
-  int32_t tune_note; /* the note it holds, semitones above the root */
-  int32_t tune_held; /* whether it holds one (none after silence) */
   /* At rates other than 48 kHz the kernel runs at 48 kHz (#1547): the
    * input at the rate and the kernel's output at 48 kHz, each
    * LE_OCT_RS_RING samples, indexed by their absolute frame (fx_octaver_run;
