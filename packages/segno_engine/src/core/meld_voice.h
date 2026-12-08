@@ -241,6 +241,7 @@ typedef struct le_meld_voice {
   int32_t since;   /* samples since the note started */
   int32_t b_delay; /* samples */
   int32_t started; /* the note's first sample is still to come */
+  int32_t cut;     /* le_meld_cut fades it: it holds no place in the count */
   uint64_t quiet;  /* samples at or below the silence threshold (~0: none) */
   uint64_t quiet_need, fade_len;
   float fade, fade_to, fade_step; /* the steal fade's gain and ramp */
@@ -313,7 +314,7 @@ typedef struct le_meld {
   le_meld_key glide_keys[LE_MELD_HELD_MAX];
   int32_t glide_n;
   uint64_t chord, chord_timer;
-  int32_t number_key[LE_MELD_VOICE_SLOTS];
+  le_meld_key number_key[LE_MELD_VOICE_SLOTS];
   uint8_t number_on[LE_MELD_VOICE_SLOTS];
   le_meld_route routes[2][LE_MELD_ROUTES];
   int32_t route_n[2];

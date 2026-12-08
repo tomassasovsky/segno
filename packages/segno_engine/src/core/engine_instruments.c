@@ -315,9 +315,15 @@ static int known_device(int32_t device) { return le_inst_device_find(device) != 
 
 /* Stores the first `n` of a slot's device parameters stamped with
  * `request`, then bumps its
- * revision (release), as publish_params does for a patch. */
-static void publish_device_params(le_engine* e, int32_t slot, uint32_t request,
+ * revision (release), as publish_params does for a patch. Operator's
+ * user waves are built here first, on this thread, and handed over: the
+ * callback takes them with the values and builds nothing. */
+static void publish_device_params(le_engine* e, int32_t slot, int32_t device, uint32_t request,
                                   const float* v, int32_t n) {
+  const le_inst_device* dv = le_inst_device_find(device);
+  if (dv->prepare_values != NULL) {
+    dv->prepare_values(dev_at(e, (int)(dv - le_inst_devices), slot), v);
+  }
   for (int p = 0; p < n; ++p) {
     store_f32(&e->a_dev_param_bits[slot][p], v[p]);
   }
@@ -351,11 +357,12 @@ LE_EXPORT int32_t le_engine_set_instrument_device(le_engine* engine,
   const uint32_t request = engine->inst_seq + 1u;
   const uint32_t old_request = atomic_load_explicit(
       &engine->a_dev_param_request[slot], memory_order_relaxed);
-  publish_device_params(engine, slot, request, v, n);
+  publish_device_params(engine, slot, device, request, v, n);
   if (!push_event(engine, &engine->inst_ring, 0u, LE_INST_SET_DEVICE,
                   (uint8_t)slot, (uint8_t)device, 0)) {
     /* every stored value back, stamped with the request that had them */
-    publish_device_params(engine, slot, old_request, old, LE_INST_DEVICE_MAX_PARAMS);
+    publish_device_params(engine, slot, engine->inst_device_requested[slot], old_request, old,
+                          LE_INST_DEVICE_MAX_PARAMS);
     return LE_ERR_CAPACITY;
   }
   engine->inst_patch_requested[slot] = -1;
@@ -381,7 +388,7 @@ LE_EXPORT int32_t le_engine_set_instrument_device_param(le_engine* engine,
     v[p] = load_f32(&engine->a_dev_param_bits[slot][p]);
   }
   v[param] = device_clamp(device, param, value);
-  publish_device_params(engine, slot, engine->inst_device_request[slot], v,
+  publish_device_params(engine, slot, device, engine->inst_device_request[slot], v,
                         device_params(device));
   return LE_OK;
 }

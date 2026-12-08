@@ -17,8 +17,12 @@
 /* The table's functions for device type T with prefix P: each casts the
  * instance and calls P's own. */
 #define LE_DEVICE_FUNCTIONS(T, P)                                                    \
-  static int32_t P##_init_v(void* d, int32_t sr) { return P##_init((T*)d, sr); }     \
   static void P##_set_values_v(void* d, const float* v) { P##_set_values((T*)d, v); } \
+  LE_DEVICE_FUNCTIONS_BASE(T, P)
+
+/* The same without set_values, for a device that splits it in two. */
+#define LE_DEVICE_FUNCTIONS_BASE(T, P)                                               \
+  static int32_t P##_init_v(void* d, int32_t sr) { return P##_init((T*)d, sr); }     \
   static int32_t P##_note_on_v(void* d, uint32_t o, int32_t n, int32_t v, int c) {   \
     return P##_note_on((T*)d, o, n, v, c);                                           \
   }                                                                                  \
@@ -52,17 +56,29 @@
   static int32_t P##_fading_v(const void* d) { return P##_fading((const T*)d); }     \
   static uint32_t P##_stolen_v(const void* d) { return ((const T*)d)->stolen; }
 
-#define LE_DEVICE_ENTRY(ID, T, P, N)                                                       \
+#define LE_DEVICE_ENTRY(ID, T, P, N) LE_DEVICE_ENTRY_SPLIT(ID, T, P, N, P##_set_values_v, NULL)
+
+/* An entry whose values are set in two steps: PREP on the thread that sets
+ * them, SET on the audio thread. */
+#define LE_DEVICE_ENTRY_SPLIT(ID, T, P, N, SET, PREP)                                      \
   {ID,                    N,                          sizeof(T),       P##_default,         \
-   P##_clamp,             P##_init_v,                 P##_set_values_v, P##_note_on_v,      \
+   P##_clamp,             P##_init_v,                 SET,             P##_note_on_v,       \
    P##_note_off_v,        P##_sustain_v,              P##_expression_v, P##_release_matching_v, \
    P##_held_v,            P##_cut_v,                  P##_set_voice_limit_v, P##_share_clock_v, \
    P##_oldest_v,          P##_fade_oldest_v,                                                \
    P##_set_tempo_v,       P##_render_v,               P##_active_v,    P##_fading_v,        \
-   P##_stolen_v}
+   P##_stolen_v,          PREP}
 
 LE_DEVICE_FUNCTIONS(le_drift, le_drift)
-LE_DEVICE_FUNCTIONS(le_operator, le_operator)
+LE_DEVICE_FUNCTIONS_BASE(le_operator, le_operator)
+/* Operator builds its user waves where the values are set, off the audio
+ * thread, and the audio thread only takes them up. */
+static void le_operator_prepare_values_v(void* d, const float* v) {
+  le_operator_prepare_values((le_operator*)d, v);
+}
+static void le_operator_apply_values_v(void* d, const float* v) {
+  le_operator_apply_values((le_operator*)d, v);
+}
 LE_DEVICE_FUNCTIONS(le_meld, le_meld)
 LE_DEVICE_FUNCTIONS(le_analog, le_analog)
 LE_DEVICE_FUNCTIONS(le_electric, le_electric)
@@ -71,7 +87,8 @@ LE_DEVICE_FUNCTIONS(le_collision, le_collision)
 
 const le_inst_device le_inst_devices[LE_INST_DEVICE_COUNT] = {
     LE_DEVICE_ENTRY(LE_INST_DEVICE_DRIFT, le_drift, le_drift, LE_DRIFT_PARAMS),
-    LE_DEVICE_ENTRY(LE_INST_DEVICE_OPERATOR, le_operator, le_operator, LE_OPERATOR_PARAMS),
+    LE_DEVICE_ENTRY_SPLIT(LE_INST_DEVICE_OPERATOR, le_operator, le_operator, LE_OPERATOR_PARAMS,
+                          le_operator_apply_values_v, le_operator_prepare_values_v),
     LE_DEVICE_ENTRY(LE_INST_DEVICE_MELD, le_meld, le_meld, LE_MELD_PARAMS),
     LE_DEVICE_ENTRY(LE_INST_DEVICE_ANALOG, le_analog, le_analog, LE_ANALOG_PARAMS),
     LE_DEVICE_ENTRY(LE_INST_DEVICE_ELECTRIC, le_electric, le_electric, LE_ELECTRIC_PARAMS),
@@ -81,6 +98,7 @@ const le_inst_device le_inst_devices[LE_INST_DEVICE_COUNT] = {
 
 _Static_assert((int)LE_DRIFT_PARAMS <= (int)LE_INST_DEVICE_MAX_PARAMS &&
                    (int)LE_OPERATOR_PARAMS <= (int)LE_INST_DEVICE_MAX_PARAMS &&
+                   (int)LE_MELD_PARAMS <= (int)LE_INST_DEVICE_MAX_PARAMS &&
                    (int)LE_ANALOG_PARAMS <= (int)LE_INST_DEVICE_MAX_PARAMS &&
                    (int)LE_ELECTRIC_PARAMS <= (int)LE_INST_DEVICE_MAX_PARAMS &&
                    (int)LE_TENSION_PARAMS <= (int)LE_INST_DEVICE_MAX_PARAMS &&

@@ -346,7 +346,169 @@ static void test_tension_voices(void) {
   le_tension_cut(&g_tension);
   CHECK(le_tension_active(&g_tension) == 0);
   le_tension_render(&g_tension, l, r, N);
-  CHECK(opr_peak(l + 48, N - 48) == 0.0f);
+  CHECK(opr_peak(l + (LE_TENSION_FADE_BLOCKS + 1) * 48, N - (LE_TENSION_FADE_BLOCKS + 1) * 48) == 0.0f);
+}
+
+/* Segno's voice budget fades the oldest note with its unison copies, over
+ * 3 blocks: the keys stay held and the newer notes keep sounding (the
+ * whole device was cut, the held keys with it). With `released`, a note
+ * let go counts while other keys are down. */
+static void test_tension_fade_oldest(void) {
+  printf("test_tension_fade_oldest\n");
+  enum { N = 4800 };
+  static float l[N], r[N];
+  const float c[] = {LE_TENSION_BODY_ON, 0.0f, LE_TENSION_POLYPHONY, 3.0f, LE_TENSION_UNISON_ON, 1.0f,
+                     LE_TENSION_UNISON, 0.0f}; /* 8 voices, 2 copies a note */
+  tension_load(&g_tension, 4, c);
+  CHECK(le_tension_note_on(&g_tension, 1, 60, 100, 0) == 0);
+  le_tension_render(&g_tension, l, r, 96);
+  CHECK(le_tension_note_on(&g_tension, 2, 64, 100, 0) == 0);
+  CHECK(le_tension_note_on(&g_tension, 3, 67, 100, 0) == 0);
+  le_tension_render(&g_tension, l, r, 96);
+  CHECK(le_tension_active(&g_tension) == 6);
+  const uint64_t first = le_tension_oldest(&g_tension, 0);
+  CHECK(le_tension_fade_oldest(&g_tension, 0) == 2 && g_tension.stolen == 1);
+  CHECK(le_tension_active(&g_tension) == 4 && le_tension_fading(&g_tension) == 2);
+  CHECK(le_tension_oldest(&g_tension, 0) > first);
+  le_tension_render(&g_tension, l, r, LE_TENSION_FADE_BLOCKS * 48);
+  CHECK(le_tension_active(&g_tension) == 4 && le_tension_fading(&g_tension) == 0);
+  CHECK(g_tension.voices[0].active == 0 && g_tension.voices[16].active == 0);
+  CHECK(g_tension.keys_n == 3 && le_tension_held(&g_tension, 2) && le_tension_held(&g_tension, 3));
+  CHECK(g_tension.voices[1].gate == 1.0f && g_tension.voices[2].gate == 1.0f);
+  le_tension_render(&g_tension, l, r, N);
+  CHECK(opr_peak(l + N / 2, N / 2) > 0.01f);
+  /* the key's release later sends nothing; a new note takes the slot */
+  le_tension_note_off(&g_tension, 1);
+  CHECK(le_tension_note_on(&g_tension, 4, 72, 100, 0) == 0);
+  le_tension_render(&g_tension, l, r, 96);
+  CHECK(le_tension_active(&g_tension) == 6);
+  /* with `released`: none while every key is down, then key 3's note,
+   * with its copy, while keys 2 and 4 stay down */
+  CHECK(le_tension_oldest(&g_tension, 1) == UINT64_MAX);
+  CHECK(le_tension_fade_oldest(&g_tension, 1) == 0);
+  le_tension_note_off(&g_tension, 3);
+  le_tension_render(&g_tension, l, r, 48);
+  CHECK(le_tension_oldest(&g_tension, 1) != UINT64_MAX);
+  CHECK(le_tension_fade_oldest(&g_tension, 1) == 2);
+  CHECK(le_tension_oldest(&g_tension, 1) == UINT64_MAX);
+  CHECK(le_tension_held(&g_tension, 2) && le_tension_held(&g_tension, 4));
+}
+
+/* A voice limit caps the notes the allocator plays and the unison copies
+ * of each; lowered under the voices playing, the oldest note fades. */
+static void test_tension_voice_limit(void) {
+  printf("test_tension_voice_limit\n");
+  float l[96], r[96];
+  tension_reference(&g_tension);
+  le_tension_set_voice_limit(&g_tension, 2);
+  CHECK(le_tension_note_on(&g_tension, 1, 60, 100, 0) == 0);
+  CHECK(le_tension_note_on(&g_tension, 2, 64, 100, 0) == 0);
+  CHECK(le_tension_note_on(&g_tension, 3, 67, 100, 0) == 0);
+  le_tension_render(&g_tension, l, r, 96);
+  CHECK(le_tension_active(&g_tension) == 2);
+  CHECK(g_tension.voices[0].note == 67 && g_tension.voices[1].note == 64 && g_tension.voices[0].gate == 1.0f);
+  le_tension_set_voice_limit(&g_tension, 1);
+  CHECK(le_tension_active(&g_tension) == 1 && le_tension_fading(&g_tension) == 1);
+  CHECK(g_tension.voices[0].fade_dir == 0 && g_tension.voices[0].note == 67);
+  /* four unison copies under a limit of 2: two */
+  {
+    const float c[] = {LE_TENSION_BODY_ON, 0.0f, LE_TENSION_UNISON_ON, 1.0f, LE_TENSION_UNISON, 1.0f};
+    tension_load(&g_tension, 3, c);
+  }
+  le_tension_set_voice_limit(&g_tension, 2);
+  CHECK(le_tension_note_on(&g_tension, 1, 60, 100, 0) == 0);
+  le_tension_render(&g_tension, l, r, 96);
+  CHECK(g_tension.copies == 2 && le_tension_active(&g_tension) == 2);
+}
+
+/* A chord's notes share their origin (the engine's chord_on): each holds
+ * its key, and the origin's note-off lets all of them go. Without `chord`
+ * the origin's next note lets go of the keys it held. */
+static void test_tension_chord(void) {
+  printf("test_tension_chord\n");
+  enum { N = 4800 };
+  static float l[N], r[N];
+  tension_reference(&g_tension);
+  CHECK(le_tension_note_on(&g_tension, 7, 60, 100, 1) == 0);
+  CHECK(le_tension_note_on(&g_tension, 7, 64, 100, 1) == 0);
+  CHECK(le_tension_note_on(&g_tension, 7, 67, 100, 1) == 0);
+  le_tension_render(&g_tension, l, r, N);
+  int32_t held = 0;
+  for (int32_t v = 0; v < LE_TENSION_VOICE_SLOTS; ++v) held += g_tension.voices[v].active && g_tension.voices[v].gate == 1.0f;
+  CHECK(held == 3 && g_tension.keys_n == 3);
+  CHECK(g_tension.c_held[60] && g_tension.c_held[64] && g_tension.c_held[67]);
+  le_tension_note_off(&g_tension, 7);
+  le_tension_render(&g_tension, l, r, 48);
+  CHECK(g_tension.keys_n == 0 && !le_tension_held(&g_tension, 7));
+  CHECK(!g_tension.c_held[60] && !g_tension.c_held[64] && !g_tension.c_held[67]);
+  for (int32_t v = 0; v < LE_TENSION_VOICE_SLOTS; ++v) CHECK(g_tension.voices[v].gate == 0.0f);
+  /* a chord, then the origin's next note without `chord` */
+  CHECK(le_tension_note_on(&g_tension, 7, 60, 100, 1) == 0);
+  CHECK(le_tension_note_on(&g_tension, 7, 64, 100, 1) == 0);
+  CHECK(le_tension_note_on(&g_tension, 7, 72, 100, 0) == 0);
+  le_tension_render(&g_tension, l, r, 48);
+  CHECK(g_tension.keys_n == 1 && g_tension.c_held[72] && !g_tension.c_held[60] && !g_tension.c_held[64]);
+}
+
+/* Unison 4 at the longest delay with the bend moving every block: every
+ * copy's queue keeps the release, and the bend's latest value. */
+static void test_tension_queues_keep_keys(void) {
+  printf("test_tension_queues_keep_keys\n");
+  enum { N = 4800 };
+  static float l[N], r[N];
+  const float c[] = {LE_TENSION_BODY_ON, 0.0f, LE_TENSION_UNISON_ON, 1.0f, LE_TENSION_UNISON, 1.0f,
+                     LE_TENSION_UNISON_DELAY, 1.0f, LE_TENSION_DAMPER_ON, 1.0f};
+  tension_load(&g_tension, 5, c);
+  CHECK(le_tension_note_on(&g_tension, 1, 60, 100, 0) == 0);
+  le_tension_render(&g_tension, l, r, N);
+  float last = 0.0f;
+  for (int32_t k = 0; k < 500; ++k) {
+    last = (float)(k % 50) / 50.0f;
+    le_tension_expression(&g_tension, LE_SYNTH_BEND, last);
+    le_tension_render(&g_tension, l, r, 48);
+  }
+  le_tension_note_off(&g_tension, 1);
+  for (int32_t k = 0; k < 10; ++k) le_tension_render(&g_tension, l, r, N);
+  const float bend = 0x1.0008p-13f * (float)(int32_t)lrintf(last * 8192.0f);
+  for (int32_t j = 0; j < 4; ++j) {
+    const le_tension_voice* v = &g_tension.voices[j * 8];
+    CHECK(v->held == 0 && v->gate == 0.0f && v->bend == bend);
+  }
+}
+
+/* A cut fades: what was rendered ahead and 3 more blocks play ramped down
+ * to 0 after it, sample for sample the device's sound times the ramp,
+ * also when the cut falls on a block's edge (it stopped at once there). */
+static void test_tension_cut_fades(void) {
+  printf("test_tension_cut_fades\n");
+  enum { N = 400 };
+  static le_tension twin;
+  static float al[4810], ar[4810], bl[4810], br[4810];
+  static const int32_t warm[2] = {4810, 4800};
+  for (int32_t w = 0; w < 2; ++w) {
+    tension_reference(&g_tension);
+    tension_reference(&twin);
+    CHECK(le_tension_note_on(&g_tension, 1, 60, 127, 0) == 0);
+    CHECK(le_tension_note_on(&twin, 1, 60, 127, 0) == 0);
+    le_tension_render(&g_tension, al, ar, warm[w]);
+    le_tension_render(&twin, bl, br, warm[w]);
+    const int32_t ahead = le_tension_buffered(&g_tension);
+    CHECK(ahead == (w == 0 ? 38 : 0));
+    le_tension_cut(&g_tension);
+    CHECK(le_tension_active(&g_tension) == 0 && le_tension_fading(&g_tension) == 1);
+    CHECK(le_tension_buffered(&g_tension) == 0);
+    le_tension_render(&g_tension, al, ar, N);
+    le_tension_render(&twin, bl, br, N);
+    const int32_t len = ahead + LE_TENSION_FADE_BLOCKS * 48;
+    int exact = 1;
+    for (int32_t j = 0; j < N; ++j) {
+      const float g = j < len ? (float)(len - 1 - j) / (float)len : 0.0f;
+      exact &= al[j] == bl[j] * g && ar[j] == br[j] * g;
+    }
+    CHECK(exact);
+    CHECK(opr_peak(al, 20) > 0.05f);
+    CHECK(le_tension_fading(&g_tension) == 0);
+  }
 }
 
 /* Segno: expression moves to an idle device count as activity, so the
@@ -555,6 +717,33 @@ static void test_engine_tension_midi(void) {
   le_engine_destroy(e);
 }
 
+/* The review's case: a pad and Tension (Unison 2) over the engine's limit:
+ * the oldest Tension note fades, the newer one keeps sounding and its key
+ * stays held (the whole device was cut). */
+static void test_engine_tension_budget(void) {
+  printf("test_engine_tension_budget\n");
+  le_engine* e = ins_engine(INS_SR);
+  le_synth* s = (le_synth*)e->synth;
+  CHECK(le_engine_set_voice_limit(e, 6) == LE_OK);
+  CHECK(le_engine_set_instrument(e, 0, syn_patch("pad"), NULL) == LE_OK);
+  CHECK(le_engine_set_instrument_device(e, 1, LE_INST_DEVICE_TENSION, NULL) == LE_OK);
+  CHECK(le_engine_set_instrument_device_param(e, 1, LE_TENSION_UNISON_ON, 1.0f) == LE_OK);
+  drift_run(e, 64, 64, 1, NULL, NULL);
+  CHECK(le_engine_instrument_note_on(e, 1, 10, 48, 100) == LE_OK);
+  drift_run(e, 64, 64, 1, NULL, NULL);
+  CHECK(le_engine_instrument_note_on(e, 1, 11, 55, 100) == LE_OK);
+  drift_run(e, 64, 64, 1, NULL, NULL);
+  CHECK(le_tension_active(eng_tension(e, 1)) == 4);
+  for (int32_t k = 0; k < 3; ++k) {
+    CHECK(le_engine_instrument_note_on(e, 0, 20 + (uint32_t)k, 60 + k, 100) == LE_OK);
+  }
+  drift_run(e, 960, 64, 1, NULL, NULL);
+  CHECK(le_synth_active(s, 0) == 3);
+  CHECK(le_tension_active(eng_tension(e, 1)) == 2 && le_tension_fading(eng_tension(e, 1)) == 0);
+  CHECK(le_tension_held(eng_tension(e, 1), ins_origin(11)));
+  le_engine_destroy(e);
+}
+
 static int32_t gap_tension_on(void* d, uint32_t o, int32_t n, int32_t v, int c) {
   return le_tension_note_on(d, o, n, v, c);
 }
@@ -594,6 +783,11 @@ static void run_tension_tests(void) {
   test_tension_offsets_saturate();
   test_tension_voice_end_and_visits();
   test_tension_voices();
+  test_tension_fade_oldest();
+  test_tension_voice_limit();
+  test_tension_chord();
+  test_tension_queues_keep_keys();
+  test_tension_cut_fades();
   test_tension_body_tail();
   test_tension_idle_expression();
   test_tension_keys_full();
@@ -603,4 +797,5 @@ static void run_tension_tests(void) {
   test_engine_tension_idle_slot_keeps_time();
   test_engine_tension_params_and_switching();
   test_engine_tension_midi();
+  test_engine_tension_budget();
 }
