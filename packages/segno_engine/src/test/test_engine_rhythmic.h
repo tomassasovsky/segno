@@ -619,6 +619,168 @@ static void test_pumper_keeps_the_grid_through_a_jump(void) {
   free(g);
 }
 
+/* The Slicer's output on [in] (left; the right inverted) from clock 0 on
+ * [t], the tempo changing to [bpm] at frame [at] (the beat keeps its line
+ * there). */
+static void rh_slice_tempo_run(const float* p, const float* in, float* out,
+                               int n, int at, double bpm) {
+  le_fx_tempo t = rh_tempo(120.0);
+  le_fx_state* fx = rh_state(LE_FX_SLICER, &t, RH_SR);
+  static int32_t types[LE_FX_MAX];
+  static float params[LE_FX_MAX][LE_FX_PARAMS];
+  for (int k = 0; k < LE_FX_MAX; ++k) types[k] = LE_FX_NONE;
+  types[0] = LE_FX_SLICER;
+  memset(params[0], 0, sizeof(params[0]));
+  memcpy(params[0], p, 3 * sizeof(float));
+  for (int i = 0; i < n; ++i) {
+    if (i == at) {
+      const double beat = (double)i * (double)t.qpf;
+      t.anchor_clock = (uint32_t)i;
+      t.anchor_beat = beat;
+      t.qpf = (float)(bpm / 60.0 / (double)RH_SR);
+    }
+    fx->clock = (uint32_t)i;
+    float l = in[i];
+    float r = -l;
+    fx_apply_chain(fx, RH_SR, RH_SR, &l, &r, 1, types, params, NULL);
+    out[i] = l;
+  }
+  dyn_free(fx);
+}
+
+/* A tempo change under a slice (the BPM dragged, or automated) leaves the
+ * slice playing: AABB's replay at 1/16 keeps reading its frames a step
+ * back across the change, and a reversed slice (<<<<) keeps running
+ * backwards (through its pair of steps), then ends where the beat crosses
+ * the pair's end at the new tempo, not at the change. */
+static void test_slicer_tempo_change_and_cut(void) {
+  printf("test_slicer_tempo_change_and_cut\n");
+  const int step = 3000; /* a 1/32 at 120 BPM: 1/16's half-letter steps */
+  const int n = 6 * step;
+  float* in = (float*)malloc(sizeof(float) * (size_t)n);
+  float* o = (float*)malloc(sizeof(float) * (size_t)n);
+  for (int i = 0; i < n; ++i) in[i] = (float)i / (float)RH_SR;
+  {
+    const float p[3] = {0.0f, 0.5f, 1.0f};
+    const int at = 2 * step + step / 3; /* inside step 2, step 0 again */
+    rh_slice_tempo_run(p, in, o, n, at, 121.0);
+    float worst = 0.0f;
+    for (int i = at - 10; i < at + 10; ++i) {
+      /* 0.75 of the frame two steps back and 0.25 of the one before */
+      const float want = (float)((i - 2 * step) - 0.25) / (float)RH_SR;
+      worst = fmaxf(worst, fabsf(o[i] - want));
+    }
+    printf("  AABB: %.2e from the replay across the change\n", (double)worst);
+    CHECK(worst < 1e-6f);
+  }
+  {
+    const float p[3] = {1.0f, 0.5f, 1.0f};
+    const int at = 2 * step + step / 3;
+    const double bpm = 125.0;
+    rh_slice_tempo_run(p, in, o, n, at, bpm);
+    /* Backwards: the output falls a frame's worth each frame. */
+    int breaks = 0;
+    for (int i = at - 10; i < at + 10; ++i) {
+      breaks += fabsf((o[i + 1] - o[i]) + 1.0f / RH_SR) > 1e-6f;
+    }
+    /* Steps 2 and 3 read back as one; they end at beat 0.5: the frames
+     * left at 125 BPM. */
+    const double qpf = bpm / 60.0 / RH_SR;
+    const int end = at + (int)lround((0.5 - at * (120.0 / 60.0 / RH_SR)) /
+                                     qpf);
+    int turn = -1;
+    for (int i = at + 10; i < n - 1 && turn < 0; ++i) {
+      if (fabsf((o[i + 1] - o[i]) + 1.0f / RH_SR) > 1e-6f) turn = i + 1;
+    }
+    printf("  <<<<: %d breaks across the change; the next step at %d, the "
+           "grid's %d\n",
+           breaks, turn, end);
+    CHECK(breaks == 0);
+    CHECK(abs(turn - end) <= 2);
+  }
+  free(in);
+  free(o);
+}
+
+/* A new rate takes its own grid at once: from Bar to 1/16 half way through
+ * a bar at 120 BPM, the next duck is on the next sixteenth, not the next
+ * bar. */
+static void test_pumper_new_rate_keeps_the_grid(void) {
+  printf("test_pumper_new_rate_keeps_the_grid\n");
+  le_fx_tempo t = rh_tempo(120.0);
+  le_fx_state* fx = rh_state(LE_FX_PUMPER, &t, RH_SR);
+  const int at = RH_SR + 3001; /* beat 2.125, mid-block */
+  const int n = at + RH_SR / 2;
+  float* g = (float*)malloc(sizeof(float) * (size_t)n);
+  const float bar[2] = {rh_rate(0), 1.0f};
+  const float six[2] = {rh_rate(7), 1.0f};
+  rh_run_at(fx, LE_FX_PUMPER, bar, RH_SR, NULL, g, at, 0);
+  rh_run_at(fx, LE_FX_PUMPER, six, RH_SR, NULL, g + at, n - at, (uint32_t)at);
+  int first = -1;
+  for (int i = at; i < n && first < 0; ++i) {
+    if (g[i] < 1.0f && g[i - 1] == 1.0f) first = i;
+  }
+  const int want = 2 * RH_SR / 2 + 3000 + 3000 + 1; /* beat 2.25 */
+  printf("  the first duck after the change at %d, the grid's %d\n", first,
+         want);
+  CHECK(abs(first - want) <= 1);
+  free(g);
+  dyn_free(fx);
+}
+
+/* Far into a song (beat 100000, 14 hours at 120 BPM) the beat comes back by
+ * whole periods before the float reads it: the Pumper's 1/16 ducks stay
+ * 6000 frames apart, and the Slicer at beat 100000 plays what it plays at
+ * beat 4096, which folds to the same place. */
+static void test_rhythm_far_into_a_song(void) {
+  printf("test_rhythm_far_into_a_song\n");
+  const int n = RH_SR;
+  float* g = (float*)malloc(sizeof(float) * (size_t)n);
+  {
+    le_fx_tempo t = rh_tempo(120.0);
+    t.anchor_beat = 100000.0;
+    le_fx_state* fx = rh_state(LE_FX_PUMPER, &t, RH_SR);
+    const float p[2] = {rh_rate(7), 1.0f};
+    rh_pump_run(fx, p, g, n);
+    int at[40];
+    const int k = rh_ducks(g, n, at, 40);
+    int worst = 0;
+    for (int d = 1; d < k && d < 40; ++d) {
+      worst = abs(at[d] - at[d - 1] - 6000) > worst
+                  ? abs(at[d] - at[d - 1] - 6000)
+                  : worst;
+    }
+    printf("  %d ducks, spacing within %d frames of 6000\n", k, worst);
+    CHECK(k >= 7);
+    CHECK(worst <= 1);
+    dyn_free(fx);
+  }
+  {
+    float* in = (float*)malloc(sizeof(float) * (size_t)n);
+    float* a = (float*)malloc(sizeof(float) * (size_t)n);
+    uint32_t s = 21u;
+    for (int i = 0; i < n; ++i) in[i] = rh_noise(&s, 0.5f);
+    const float p[3] = {0.0f, 1.0f, 1.0f}; /* AABB at 1/64 */
+    le_fx_tempo t1 = rh_tempo(120.0);
+    t1.anchor_beat = 100000.0;
+    le_fx_state* far = rh_state(LE_FX_SLICER, &t1, RH_SR);
+    rh_run_at(far, LE_FX_SLICER, p, RH_SR, in, a, n, 0);
+    le_fx_tempo t2 = rh_tempo(120.0);
+    t2.anchor_beat = 4096.0;
+    le_fx_state* near = rh_state(LE_FX_SLICER, &t2, RH_SR);
+    rh_run_at(near, LE_FX_SLICER, p, RH_SR, in, g, n, 0);
+    printf("  the Slicer at 1/64, beat 100000: %s at beat 4096\n",
+           memcmp(a, g, sizeof(float) * (size_t)n) == 0 ? "the same as"
+                                                         : "not");
+    CHECK(memcmp(a, g, sizeof(float) * (size_t)n) == 0);
+    free(in);
+    free(a);
+    dyn_free(far);
+    dyn_free(near);
+  }
+  free(g);
+}
+
 /* A loop top that lands mid-block exactly on a grid point (a free loop:
  * beat 1.37 back to 0 on frame 3 of a block, at 1/4) ducks there, on that
  * frame, not a period later. */
@@ -779,8 +941,9 @@ static void test_pumper_bar_follows_the_signature(void) {
   dyn_free(fx);
 }
 
-/* The LPF's resonance: from about 93 % it rings on after a click (and its
- * lane stays live), below 90 % it dies away (and prints). */
+/* The LPF's resonance: above 90 % it counts as ringing (its lane stays
+ * live; from about 93 % it sustains after a click), and at 85 % it dies
+ * away (and prints). */
 static void test_lpf_rings(void) {
   printf("test_lpf_rings\n");
   const le_fx_tempo t = rh_tempo(120.0);
@@ -1195,6 +1358,9 @@ static void run_rhythmic_tests(void) {
   test_slicer_past_the_ring_passes();
   test_pumper_keeps_the_grid_through_a_jump();
   test_pumper_ducks_on_a_jump_onto_the_grid();
+  test_slicer_tempo_change_and_cut();
+  test_pumper_new_rate_keeps_the_grid();
+  test_rhythm_far_into_a_song();
   test_slicer_fresh_is_not_silent();
   test_lpf_lfo_starts_on_the_beat();
   test_pumper_seed_matches_a_running_one();

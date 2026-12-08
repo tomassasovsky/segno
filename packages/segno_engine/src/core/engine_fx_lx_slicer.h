@@ -62,7 +62,8 @@ void le_lx_slicer_init(le_lx_slicer* s, float sr, double bps, int32_t top,
  * in their lists over the list's length less one. */
 void le_lx_slicer_set(le_lx_slicer* s, int k, float v);
 
-/* The tempo moved: [bps] beats a frame. */
+/* The tempo moved: [bps] beats a frame. The step playing keeps its place,
+ * its frames left scaled to the new tempo. */
 void le_lx_slicer_tempo(le_lx_slicer* s, double bps);
 
 /* Ends the step playing on the next frame, which starts the one the beat

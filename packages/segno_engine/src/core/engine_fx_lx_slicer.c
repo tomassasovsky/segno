@@ -40,7 +40,11 @@ void le_lx_slicer_set(le_lx_slicer* s, int k, float v) {
 }
 
 void le_lx_slicer_tempo(le_lx_slicer* s, double bps) {
-  s->spb = (float)(1.0 / bps);
+  const float spb = (float)(1.0 / bps);
+  /* The step playing ends where its beat now falls: the frames left in it
+   * follow the tempo, and the step goes on. */
+  if (s->spb > 0.0f) s->left = s->left * (spb / s->spb);
+  s->spb = spb;
 }
 
 void le_lx_slicer_init(le_lx_slicer* s, float sr, double bps, int32_t top,
@@ -136,9 +140,16 @@ int le_lx_slicer_tick(le_lx_slicer* s, float* ring_l, float* ring_r,
     s->gain_old = s->gain_new;
     s->acc_old = acc0;
     /* The beat read in float, as the pedal reads it (its captures match
-     * only so); the position stays exact, so past 2048 beats the steps
-     * jitter by the float's 6 to 12 frames and never drift. Below beat 0
-     * the pattern carries on by whole double cycles. */
+     * only so): from 2048 beats to 6 to 12 frames. From 4096 beats on,
+     * where the float's step would keep doubling, the beat comes back by
+     * whole double cycles (the pattern's own period) to between 2048 and
+     * 2048 + two cycles, so the rounding never grows. Below beat 0 the
+     * pattern carries on by whole double cycles too. */
+    const double two = 2.0 * (double)cyc;
+    if (fabs(pos) >= 4096.0 && two > 0.0) {
+      pos = 2048.0 + fmod(pos - 2048.0, two);
+      if (pos < 2048.0) pos += two;
+    }
     float fpos = (float)pos;
     fpos = fpos + (float)bps * (float)i;
     if (fpos < 0.0f) {

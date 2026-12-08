@@ -364,7 +364,8 @@ void le_lx_vf_tick(le_lx_vf* q, float* l, float* r) {
     *r = ((t21 + t33) - q->post[19]) * q->drive;
 }
 
-/* Rung by a click, the filter sustains from about 0.93 (at 1 kHz; a little
- * higher at the ends of the cutoff's range), and just below it takes
- * seconds to die away. */
+/* Above 90 % resonance the filter counts as ringing on in silence. Rung by
+ * a click it sustains from about 93 % (at 1 kHz; a little higher at the
+ * ends of the cutoff's range), and from 90 % to there it takes seconds to
+ * die away. */
 int le_lx_vf_rings(float res) { return res > 0.9f; }

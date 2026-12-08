@@ -35,13 +35,19 @@ static float le_lx_pump_rate(float v) {
 }
 
 /* Frame [i] of the block at beat [pos], as the grid check reads it: in
- * float, so past 2048 beats a beat is read to 6 to 12 frames at 48 kHz.
+ * float, so from 2048 beats a beat is read to 6 to 12 frames at 48 kHz.
  * The pedal reads it so (its captures, made some 2000 beats into its run,
- * match only with that rounding); the position itself stays exact, so the
- * rounding jitters a duck by those frames and never drifts. Below beat 0
- * the grid carries on by whole loops of [len] beats, a multiple of its
- * period. */
+ * match only with that rounding). From LE_LX_PUMP_FOLD beats on, where the
+ * float's step would keep doubling, the beat comes back by whole loops of
+ * [len] beats (a multiple of the grid's period, so the grid stays where it
+ * is) to between 2048 and 2048 + len: the rounding stays the 2048 beats'
+ * and never grows. Below beat 0 the grid carries on by whole loops too. */
+#define LE_LX_PUMP_FOLD 4096.0
 static float le_lx_pump_fpos(double pos, double len, double bps, int i) {
+  if (fabs(pos) >= LE_LX_PUMP_FOLD && len > 0.0) {
+    pos = 2048.0 + fmod(pos - 2048.0, len);
+    if (pos < 2048.0) pos += len;
+  }
   float fpos = (float)pos + (float)((double)i * bps);
   if (fpos < 0.0f) {
     /* Up a loop at a time; far below 0, where that would take long (or
