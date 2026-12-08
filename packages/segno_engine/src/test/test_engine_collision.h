@@ -514,8 +514,9 @@ static void test_collision_ticks(void) {
 
 /* Live's device holds its output to full scale with a look-ahead limiter:
  * the output runs 64 samples late at 48 kHz (128 at 96 kHz), a loud strike
- * peaks at exactly 1, and once the voices stop the limiter runs on through
- * 512 samples of silence before the device can rest. */
+ * peaks at exactly 1; the call in which the voices stop is silent, and the
+ * limiter runs on through 512 samples of silence before the device can
+ * rest. */
 static void test_collision_limiter(void) {
   printf("test_collision_limiter\n");
   enum { N = 9600, B = 128 };
@@ -533,7 +534,10 @@ static void test_collision_limiter(void) {
   CHECK(opr_peak(l, N) == 1.0 && opr_peak(r, N) == 1.0);
   le_collision_note_off(&g_collision, 1);
   for (int32_t k = 0; k < 1000 && g_collision.limiter.idle == 0; ++k) le_collision_render(&g_collision, l, r, B);
+  /* the call in which the voices stopped hands out silence once the limiter's
+   * delay has emptied */
   CHECK(g_collision.limiter.idle == B && le_collision_active(&g_collision) == 1);
+  CHECK(opr_peak(l + 64, B - 64) == 0.0);
   le_collision_render(&g_collision, l, r, B);
   le_collision_render(&g_collision, l, r, B);
   CHECK(le_collision_active(&g_collision) == 1);

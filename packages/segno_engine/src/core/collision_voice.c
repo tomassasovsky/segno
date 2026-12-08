@@ -2262,9 +2262,11 @@ static int voices_awake(const le_collision* d) {
   return d->queue_n > 0 || !d->can_stop;
 }
 
-/* Once the voices have stopped, the limiter runs on silence until a call
- * starts with 512 samples of it behind, then the device rests (silent, its
- * state held) until a note wakes the voices. */
+/* A call that ends with the voices stopped hands out silence, as Live's
+ * renders are silent from the block in which its voices stop. From then
+ * the limiter runs on silence until a call starts with 512 samples of it
+ * behind, and the device rests (silent, its state held) until a note wakes
+ * the voices. */
 static void limiter_silence(le_collision_limiter* m, float* left, float* right, int32_t frames) {
   const int run = m->idle < 512;
   if (run) m->idle += frames;
@@ -2293,6 +2295,11 @@ void le_collision_render(le_collision* d, float* left, float* right, int32_t fra
     memcpy(right + i, d->fifo_r + at, sizeof(float) * (size_t)n);
     d->fifo_left -= n;
     i += n;
+  }
+  if (!voices_awake(d)) {
+    m->idle = 0;
+    limiter_silence(m, left, right, frames);
+    return;
   }
   m->idle = 0;
   for (int32_t s = 0; s < frames; ++s) limiter_tick(m, left + s, right + s);
