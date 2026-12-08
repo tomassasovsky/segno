@@ -234,6 +234,7 @@ typedef struct le_collision {
   uint64_t serial;
   uint64_t* start_clock;
   int32_t rr, busy, mono_cur;
+  int32_t release_all; /* the number of voices changed: let go of every note */
   int32_t mono_active[16], mono_note[16];
   int32_t mono_vel;
   int32_t can_stop;

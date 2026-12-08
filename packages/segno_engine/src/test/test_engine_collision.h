@@ -457,6 +457,48 @@ static void test_collision_mono_cut(void) {
   }
 }
 
+/* A change in the number of voices lets go of every note, as Polyphony
+ * does: no voice past a lowered count, or left over from poly in mono,
+ * keeps a gate that no note off can reach. Another parameter keeps the
+ * notes held. */
+static void test_collision_voice_count_change(void) {
+  printf("test_collision_voice_count_change\n");
+  enum { N = 480 };
+  static float l[N], r[N];
+  /* Round Robin over 8 voices, four keys held, the limit lowered to 2 */
+  collision_reference(&g_collision);
+  collision_set(&g_collision, LE_COLLISION_RETRIGGER, 0.0f);
+  for (uint32_t o = 1; o <= 4; ++o) CHECK(le_collision_note_on(&g_collision, o, 59 + (int)o, 100, 1) == 0);
+  le_collision_render(&g_collision, l, r, N);
+  collision_set(&g_collision, LE_COLLISION_VOLUME, 0.5f);
+  le_collision_render(&g_collision, l, r, N);
+  CHECK(g_collision.busy == 4 && g_collision.voices[3].held == 1);
+  le_collision_set_voice_limit(&g_collision, 2);
+  le_collision_render(&g_collision, l, r, N);
+  le_collision_note_off(&g_collision, 3);
+  le_collision_note_off(&g_collision, 4);
+  le_collision_render(&g_collision, l, r, N);
+  CHECK(g_collision.voices[2].held == 0 && g_collision.voices[3].held == 0);
+  CHECK(g_collision.busy == 0 && le_collision_held(&g_collision, 3) == 0 && le_collision_held(&g_collision, 4) == 0);
+  /* Polyphony to mono with two keys held: both voices let go */
+  collision_reference(&g_collision);
+  CHECK(le_collision_note_on(&g_collision, 1, 60, 100, 1) == 0);
+  CHECK(le_collision_note_on(&g_collision, 2, 64, 100, 1) == 0);
+  le_collision_render(&g_collision, l, r, N);
+  collision_set(&g_collision, LE_COLLISION_POLYPHONY, 0.0f);
+  le_collision_render(&g_collision, l, r, N);
+  CHECK(g_collision.voices[0].held == 0 && g_collision.voices[1].held == 0 && g_collision.busy == 0);
+  /* mono to poly with a key held: the mono voice lets go */
+  collision_reference(&g_collision);
+  collision_set(&g_collision, LE_COLLISION_POLYPHONY, 0.0f);
+  CHECK(le_collision_note_on(&g_collision, 1, 60, 100, 1) == 0);
+  le_collision_render(&g_collision, l, r, N);
+  CHECK(g_collision.voices[0].held == 1);
+  collision_set(&g_collision, LE_COLLISION_POLYPHONY, 1.0f);
+  le_collision_render(&g_collision, l, r, N);
+  CHECK(g_collision.voices[0].held == 0 && le_collision_held(&g_collision, 1) == 0);
+}
+
 /* Rendering in any block size gives the same samples. */
 static void collision_play(le_collision* d, float* l, float* r, int32_t n, int32_t block) {
   static const int32_t at[2] = {4000, 6000};
@@ -719,6 +761,7 @@ static void run_collision_tests(void) {
   test_collision_after_fade();
   test_collision_fading_slot();
   test_collision_mono_cut();
+  test_collision_voice_count_change();
   test_collision_block_size();
   test_engine_collision_slot_matches_offline();
   test_engine_collision_params_and_switching();

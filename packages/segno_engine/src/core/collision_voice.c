@@ -1656,6 +1656,27 @@ static void alloc_on(le_collision* d, uint32_t origin, int32_t note, int32_t vel
   if (pick < LE_COLLISION_VOICE_SLOTS) voice_wake(d, &d->voices[pick]);
 }
 
+/* The keys mono has heard are forgotten (the first slot of its history
+ * comes next). */
+static void mono_forget(le_collision* d) {
+  memset(d->mono_active, 0, sizeof(d->mono_active));
+  d->mono_cur = 0;
+}
+
+/* A change in the number of voices lets go of every note before the
+ * block's events: each held or sustained slot gets its note off, the mono
+ * voice its current key's, mono's keys are forgotten and Round Robin starts
+ * again from the first voice. */
+static void release_all(le_collision* d) {
+  for (int32_t i = 0; i < LE_COLLISION_VOICE_SLOTS; ++i) {
+    if (d->slot[i].held || d->slot[i].sustained) slot_release(d, i);
+  }
+  if (d->mono_active[d->mono_cur]) voice_event(&d->voices[0], 0, d->mono_note[d->mono_cur], 64);
+  mono_forget(d);
+  d->rr = 0;
+  d->release_all = 0;
+}
+
 /* A note off: `retrig` keeps the voice sounding (the cleaner's off before a
  * repeated key), else the voice is released. */
 static void alloc_off(le_collision* d, int32_t note, int retrig) {
@@ -1695,6 +1716,7 @@ static void alloc_off(le_collision* d, int32_t note, int retrig) {
 /* The block's note events through the engine's MIDI cleaner (a repeated
  * key is let go first; the pedal holds note offs) into the allocator. */
 static void run_events(le_collision* d) {
+  if (d->release_all) release_all(d);
   for (int32_t q = 0; q < d->queue_n; ++q) {
     const le_collision_event* e = &d->queue[q];
     const int32_t k = e->note;
@@ -2061,8 +2083,13 @@ void le_collision_set_values(le_collision* d, const float* values) {
   float in[LE_COLLISION_PARAMS];
   for (int32_t p = 0; p < LE_COLLISION_PARAMS; ++p) in[p] = le_collision_clamp(p, values[p]);
   memcpy(d->values, in, sizeof(in));
+  const float voices_was = d->p[P_VOICES];
   stage(d);
   const float* p = d->p;
+  if (p[P_VOICES] != voices_was) {
+    d->release_all = 1;
+    d->rr = 0;
+  }
   const int32_t sr = d->sample_rate;
   for (int32_t r = 0; r < 2; ++r) {
     const float key[3] = {p[PR(r, R_TYPE)], p[PR(r, R_QUALITY)], p[PR(r, R_RATIO)]};
@@ -2222,16 +2249,9 @@ int32_t le_collision_held(const le_collision* d, uint32_t origin) {
   return d != NULL && origin_held(d, origin);
 }
 
-/* Segno: the keys mono has heard are let go without a note off: the
- * engine ended its voice, so letting go of the current key must not bring
- * back an earlier one. */
-static void mono_forget(le_collision* d) {
-  memset(d->mono_active, 0, sizeof(d->mono_active));
-  d->mono_cur = 0;
-}
-
 /* Segno: a voice the engine ends fades over 1 ms, then is silenced. In
- * mono, its keys go with it. */
+ * mono, its keys go with it (without a note off: letting go of the current
+ * key must not bring back an earlier one). */
 static void voice_fade(le_collision* d, int32_t i) {
   le_collision_voice* v = &d->voices[i];
   if (v->active && v->fade_left == 0) v->fade_left = d->block;
@@ -2288,9 +2308,16 @@ int32_t le_collision_fade_oldest(le_collision* d) {
   return 1;
 }
 
+/* Segno: a limit that changes the number of voices lets go of every note,
+ * as a Polyphony change does. */
 void le_collision_set_voice_limit(le_collision* d, int32_t limit) {
   if (d == NULL || limit < 1) return;
+  const int32_t count_was = voice_count(d);
   d->voice_limit = limit > LE_COLLISION_VOICE_SLOTS ? LE_COLLISION_VOICE_SLOTS : limit;
+  if (voice_count(d) != count_was) {
+    d->release_all = 1;
+    d->rr = 0;
+  }
   int32_t n = 0;
   for (int32_t i = 0; i < LE_COLLISION_VOICE_SLOTS; ++i) n += d->voices[i].active && d->voices[i].fade_left == 0;
   while (n-- > d->voice_limit) {
