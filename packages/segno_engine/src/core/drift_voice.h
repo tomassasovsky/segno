@@ -12,9 +12,13 @@
  * syscalls; le_drift_init is the only slow call.
  *
  * The 32 voices run in eight blocks of four lanes, one sample at a time.
- * Parameters apply at the start of each 32-frame chunk counted from init
- * (LE_DRIFT_CHUNK), so a render is the same at any block size; everything
- * else runs every sample.
+ * Stored parameter values apply at the start of each 32-frame chunk counted
+ * from init (LE_DRIFT_CHUNK), or at once when a note-on or note-off
+ * arrives first. Tempo, pitch bend, modulation, pressure and sustain apply
+ * when they arrive, as in Live, which takes a tempo change between buffers
+ * and MIDI at its sample. A render therefore depends on the sample each
+ * call arrives at, not on how the frames are split into render calls;
+ * everything else runs every sample.
  *
  * Notes follow le_synth's rules: a note belongs to an origin, a repeated
  * strike from the same origin replaces its held note, a note-off releases
@@ -191,7 +195,10 @@ typedef struct le_drift_config {
 /* Poly, Stereo and Unison allocate slots of one, two or four lanes. */
 typedef struct le_drift_slot {
   int32_t note;
-  uint64_t stamp;
+  uint64_t stamp;  /* the allocation's order (the device's steal takes the
+                    * oldest; a same-note reuse keeps it, as Live's does) */
+  uint64_t struck; /* the last strike's order (the engine's budget fades
+                    * the oldest) */
   uint32_t origin;
   int32_t held;      /* not yet let go by its origin */
   int32_t sustained; /* let go while sustain holds it */
@@ -250,8 +257,9 @@ float le_drift_clamp(int32_t param, float value);
 /* Prepares `d` for `sample_rate` with every parameter at its default. */
 int32_t le_drift_init(le_drift* d, int32_t sample_rate);
 
-/* Sets every parameter (LE_DRIFT_PARAMS values, clamped), applied from the
- * next chunk. */
+/* Sets every parameter (LE_DRIFT_PARAMS values, clamped). They apply at the
+ * next chunk start, or at the next note-on or note-off if that comes
+ * first. */
 void le_drift_set_values(le_drift* d, const float* values);
 
 /* Starts `note` at `velocity` (1..127) for `origin`. A held note of the same
@@ -281,11 +289,12 @@ int32_t le_drift_held(const le_drift* d, uint32_t origin);
 /* Fades every voice out and lets go of sustain and expression. */
 void le_drift_cut(le_drift* d);
 
-/* At most `limit` sounding voices; the excess fades, oldest first. */
+/* At most `limit` sounding voices; the excess fades, the one struck
+ * longest ago first. */
 void le_drift_set_voice_limit(le_drift* d, int32_t limit);
 
-/* Fades the oldest sounding voice (the engine's budget across every
- * instrument). Returns 1, or 0 when none sounds. */
+/* Fades the sounding voice struck longest ago (the engine's budget across
+ * every instrument). Returns 1, or 0 when none sounds. */
 int32_t le_drift_fade_oldest(le_drift* d);
 
 /* The tempo the Sync rate modes follow (beats per minute, > 0). */
