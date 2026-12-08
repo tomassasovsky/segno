@@ -825,6 +825,40 @@ static void test_operator_no_contraction(void) {
   CHECK(memcmp(&e->y, &y, sizeof(y)) == 0);
 }
 
+/* A fresh instance's user waves are what building each operator's from its
+ * default harmonics gives (the build its harmonics changing runs), bit for
+ * bit: every table, limit and gain. They sit in the instance's own tables,
+ * which a rebuild overwrites, so a note started before the harmonics change
+ * plays the new wave. */
+static void test_operator_default_user_waves(void) {
+  printf("test_operator_default_user_waves\n");
+  static le_operator built;
+  static float l[64], r[64];
+  opr_init(&g_opr);
+  opr_init(&built);
+  for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) {
+    opr_op(&built, op, LE_OPERATOR_OP_USER_HARMONIC, 0.5f);
+  }
+  for (int32_t i = 0; i < LE_OPERATOR_OPS; ++i) le_operator_render(&built, l, r, 64);
+  for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) {
+    opr_op(&built, op, LE_OPERATOR_OP_USER_HARMONIC, le_operator_default(LE_OPERATOR_OP(op, LE_OPERATOR_OP_USER_HARMONIC)));
+  }
+  for (int32_t i = 0; i < LE_OPERATOR_OPS; ++i) le_operator_render(&built, l, r, 64);
+  CHECK(built.user_dirty == 0);
+  for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) {
+    const le_operator_wave* a = &g_opr.user[op];
+    const le_operator_wave* b = &built.user[op];
+    CHECK(b->level[0] == built.user_tables[op]);
+    CHECK(a->level[0] == g_opr.user_tables[op]);
+    CHECK(a->levels == b->levels && a->gain == b->gain && a->freq_mult == b->freq_mult &&
+          a->white == b->white);
+    for (int32_t k = 0; k < b->levels; ++k) {
+      CHECK(a->limit[k] == b->limit[k]);
+      CHECK(memcmp(a->level[k], b->level[k], sizeof(float) * (LE_OPERATOR_TABLE + 1)) == 0);
+    }
+  }
+}
+
 /* A new voice that glides (Glide on, several voices) sounds at pitch 0
  * until the glide's first step, 32 samples on, which starts from the last
  * note. */
@@ -1236,6 +1270,7 @@ static void run_operator_tests(void) {
   test_operator_table_pick_wraps();
   test_operator_longest_envelope();
   test_operator_no_contraction();
+  test_operator_default_user_waves();
   test_operator_controllers_rest();
   test_operator_voice_bookkeeping();
   test_operator_steal_waits();
