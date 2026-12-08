@@ -261,6 +261,11 @@ typedef struct le_analog {
   float out_l[LE_ANALOG_BLOCK_MAX], out_r[LE_ANALOG_BLOCK_MAX];
   float blk_l[LE_ANALOG_BLOCK_MAX], blk_r[LE_ANALOG_BLOCK_MAX];
   int32_t avail, rd;
+  /* a cut's fade (Segno's): the samples rendered ahead and
+   * LE_ANALOG_FADE_BLOCKS more blocks, ramped to 0, played after the cut */
+  float cut_l[(LE_ANALOG_FADE_BLOCKS + 1) * LE_ANALOG_BLOCK_MAX];
+  float cut_r[(LE_ANALOG_FADE_BLOCKS + 1) * LE_ANALOG_BLOCK_MAX];
+  int32_t cut_n, cut_rd, cut_voices;
   uint32_t rng;
   le_analog_bufs bufs;
   le_analog_voice voices[LE_ANALOG_VOICES];

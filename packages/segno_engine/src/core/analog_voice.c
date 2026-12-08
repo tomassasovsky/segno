@@ -3553,7 +3553,10 @@ int32_t le_analog_active(const le_analog* d) {
   if (n > 0) return n;
   return d->input_n > 0 ? 1 : 0;
 }
-int32_t le_analog_fading(const le_analog* d) { return d == NULL ? 0 : faded(d); }
+int32_t le_analog_fading(const le_analog* d) {
+  if (d == NULL) return 0;
+  return faded(d) + (d->cut_rd < d->cut_n ? d->cut_voices : 0);
+}
 int32_t le_analog_buffered(const le_analog* d) { return d == NULL ? 0 : d->avail; }
 
 void le_analog_set_event_offset(le_analog* d, int32_t offset) {
@@ -3590,20 +3593,42 @@ static void cut_end(le_analog* d) {
   d->count = 0;
 }
 
-/* Every voice out at once (Segno's: Live has no cut): what is rendered
- * ahead fades out over the rest of its block, the voices stop. A device
- * with nothing sounding is left as it is. */
+/* Every voice out (Segno's: Live has no cut). The samples rendered ahead
+ * and LE_ANALOG_FADE_BLOCKS more blocks, with no key held, fade to 0 and
+ * play over the next render calls (le_analog_fading counts them), on top
+ * of an earlier cut's fade still playing; the voices stop at once, so the
+ * next note starts on a clean block. A device with nothing sounding is
+ * left as it is. */
 void le_analog_cut(le_analog* d) {
   if (d == NULL) return;
   if (d->count == 0 && d->keys_n == 0 && d->sustain_n == 0 && d->input_n == 0) return;
-  for (int32_t j = 0; j < d->avail; ++j) {
-    const float g = (float)(d->avail - 1 - j) / (float)d->avail;
-    d->blk_l[d->rd + j] *= g;
-    d->blk_r[d->rd + j] *= g;
-  }
   d->keys_n = 0;
   d->sustain_n = 0;
   d->input_n = 0;
+  const int32_t left = d->cut_n - d->cut_rd;
+  memmove(d->cut_l, d->cut_l + d->cut_rd, sizeof(float) * (size_t)left);
+  memmove(d->cut_r, d->cut_r + d->cut_rd, sizeof(float) * (size_t)left);
+  const int32_t blocks = d->count > 0 ? LE_ANALOG_FADE_BLOCKS : 0;
+  const int32_t len = d->avail + blocks * d->block;
+  for (int32_t j = left; j < len; ++j) d->cut_l[j] = d->cut_r[j] = 0.0f;
+  int32_t pos = 0;
+  for (int32_t k = 0; k <= blocks; ++k) {
+    if (k > 0) {
+      block(d);
+      d->avail = d->block;
+      d->rd = 0;
+    }
+    for (int32_t j = 0; j < d->avail; ++j, ++pos) {
+      const float g = (float)(len - 1 - pos) / (float)len;
+      d->cut_l[pos] += d->blk_l[d->rd + j] * g;
+      d->cut_r[pos] += d->blk_r[d->rd + j] * g;
+    }
+  }
+  d->cut_n = len > left ? len : left;
+  d->cut_rd = 0;
+  d->cut_voices = d->count > 0 ? d->count : 1;
+  d->avail = 0;
+  d->rd = 0;
   cut_end(d);
 }
 
@@ -3619,6 +3644,14 @@ void le_analog_render(le_analog* d, float* left, float* right, int32_t frames) {
     int32_t k = d->avail < frames - pos ? d->avail : frames - pos;
     memcpy(left + pos, d->blk_l + d->rd, sizeof(float) * (size_t)k);
     memcpy(right + pos, d->blk_r + d->rd, sizeof(float) * (size_t)k);
+    if (d->cut_rd < d->cut_n) {
+      const int32_t c = d->cut_n - d->cut_rd < k ? d->cut_n - d->cut_rd : k;
+      for (int32_t j = 0; j < c; ++j) {
+        left[pos + j] += d->cut_l[d->cut_rd + j];
+        right[pos + j] += d->cut_r[d->cut_rd + j];
+      }
+      d->cut_rd += c;
+    }
     d->avail -= k;
     d->rd += k;
     pos += k;

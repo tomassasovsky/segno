@@ -552,6 +552,62 @@ static void test_engine_analog_budget(void) {
   le_engine_destroy(e);
 }
 
+/* A cut fades: what was rendered ahead and 3 more blocks play ramped down
+ * to 0 after it, sample for sample the device's sound times the ramp, and
+ * nothing of it plays again at the next note. */
+static void test_analog_cut_fades(void) {
+  printf("test_analog_cut_fades\n");
+  enum { N = 400, WARM = 4810 };
+  static le_analog twin;
+  static float al[WARM], ar[WARM], bl[WARM], br[WARM];
+  analog_reference(&g_analog);
+  analog_reference(&twin);
+  CHECK(le_analog_note_on(&g_analog, 1, 60, 127, 0) == 0);
+  CHECK(le_analog_note_on(&twin, 1, 60, 127, 0) == 0);
+  le_analog_render(&g_analog, al, ar, WARM);
+  le_analog_render(&twin, bl, br, WARM);
+  const int32_t ahead = le_analog_buffered(&g_analog);
+  CHECK(ahead == 38);
+  le_analog_cut(&g_analog);
+  CHECK(le_analog_active(&g_analog) == 0 && le_analog_fading(&g_analog) == 1);
+  CHECK(le_analog_buffered(&g_analog) == 0);
+  le_analog_render(&g_analog, al, ar, N);
+  le_analog_render(&twin, bl, br, N);
+  const int32_t len = ahead + 3 * 48;
+  int exact = 1;
+  for (int32_t j = 0; j < N; ++j) {
+    const float g = j < len ? (float)(len - 1 - j) / (float)len : 0.0f;
+    exact &= al[j] == bl[j] * g && ar[j] == br[j] * g;
+  }
+  CHECK(exact);
+  CHECK(opr_peak(al, 20) > 0.05f);
+  CHECK(le_analog_fading(&g_analog) == 0);
+  /* the next note sounds from its block's second sample, with nothing
+   * before it */
+  const int32_t wait = le_analog_buffered(&g_analog);
+  CHECK(le_analog_note_on(&g_analog, 2, 60, 127, 0) == 0);
+  le_analog_render(&g_analog, al, ar, 96);
+  CHECK(analog_first_sound(al, 96) == wait + 1);
+}
+
+/* A slot switched from Analog to another device fades Analog out, and the
+ * engine renders it until the fade ends. */
+static void test_engine_analog_switch_fades(void) {
+  printf("test_engine_analog_switch_fades\n");
+  enum { N = 640 };
+  static float l[N], r[N];
+  le_engine* e = ins_engine(INS_SR);
+  CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_ANALOG, NULL) == LE_OK);
+  CHECK(le_engine_instrument_note_on(e, 0, 1, 60, 127) == LE_OK);
+  drift_run(e, 4800, 64, 0, NULL, NULL);
+  CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_DRIFT, NULL) == LE_OK);
+  drift_run(e, N, 64, 0, l, r);
+  CHECK(opr_peak(l, 32) > 1e-3f);
+  CHECK(opr_peak(l + 256, N - 256) == 0.0f);
+  CHECK(le_analog_fading(eng_analog(e, 0)) == 0);
+  le_engine_destroy(e);
+}
+
 static void run_analog_tests(void) {
   test_analog_levels();
   test_analog_c4_period();
@@ -569,9 +625,11 @@ static void run_analog_tests(void) {
   test_analog_glide();
   test_analog_fade_oldest();
   test_analog_voice_limit();
+  test_analog_cut_fades();
   test_engine_analog_slot_matches_offline();
   test_engine_analog_params_and_switching();
   test_engine_analog_midi();
   test_engine_analog_idle_expression();
   test_engine_analog_budget();
+  test_engine_analog_switch_fades();
 }
