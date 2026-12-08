@@ -535,7 +535,7 @@ void main() {
         FxPreset(family: family, name: 'p', id: 'p', type: 0, params: params);
     double hz(BuiltInEffect e, int i) => e.type.params[i].valueAt(e.params[i]);
 
-    test("Ed's 4-band EQ copies every control as the value it applies", () {
+    test("Ed's 4-band EQ copies every control as it is", () {
       final build = fxModuleBuild(_module('Four-band EQ'), family: "Ed's Rack");
       expect(build.type, TrackEffectType.eq);
       expect(build.readiness, FxModuleReadiness.full);
@@ -554,10 +554,11 @@ void main() {
         }),
       );
       expect(e.type, TrackEffectType.eq);
-      // The low cut's range is the kind's: copied as it is.
+      // The kind's rows are the Looper X's controls: copied as they are.
       expect(e.params[0], closeTo(0.21, 1e-12));
-      // The measured applied values (#891): Lo Mid on 40..8000 Hz, Hi Mid on
-      // 120..16000 Hz, High on 1200..20000 Hz, Low Q up to 10.
+      expect(e.params[5], closeTo(0.17574, 1e-12));
+      // Lo Mid on 40..8000 Hz, Hi Mid on 120..16000 Hz, High on
+      // 1200..20000 Hz, Low Q up to 10.
       expect(hz(e, 5), closeTo(101.5, 0.05));
       expect(hz(e, 8), closeTo(3040, 1));
       expect(hz(e, 11), closeTo(5298, 1));
@@ -581,14 +582,17 @@ void main() {
       );
       expect(hz(e, 5), closeTo(40 * math.sqrt(200), 1e-6));
       expect(e.type.params[4].valueAt(e.params[4]), closeTo(-9, 1e-9));
-      // +18 shown applies +12; the default +3.6 applies +2.4.
-      expect(e.type.params[1].valueAt(e.params[1]), closeTo(12, 1e-9));
-      expect(e.type.params[10].valueAt(e.params[10]), closeTo(2.4, 1e-9));
+      // The gains copy as they are: +18 and +3.6 shown, which the shelves
+      // apply as +12 and +2.4 (-12 + 24 v).
+      expect(e.type.params[1].valueAt(e.params[1]), closeTo(18, 1e-9));
+      expect(-12 + 24 * e.params[1], closeTo(12, 1e-9));
+      expect(-12 + 24 * e.params[10], closeTo(2.4, 1e-6));
       expect(hz(e, 2), closeTo(200, 1e-6));
-      expect(hz(e, 3), closeTo(0.5, 1e-9));
+      // A shelf applies its Q row on 0.4..2: Q 0.5 and 0.7.
+      expect(0.4 * math.pow(5, e.params[3]), closeTo(0.5, 1e-9));
       expect(hz(e, 6), closeTo(0.9, 1e-9));
       expect(hz(e, 11), closeTo(4000, 1e-6));
-      expect(hz(e, 12), closeTo(0.7, 1e-9));
+      expect(0.4 * math.pow(5, e.params[12]), closeTo(0.7, 1e-9));
       expect(e.type.params[14].positionOf(e.params[14]), 0);
 
       final build = fxEntryBuild(e)!;
@@ -608,20 +612,21 @@ void main() {
         _module('Parametric EQ'),
         preset('Rhythmic Rack', keys),
       );
-      expect(fxEntryBuild(rhythmic)!.exposed, [0, 4, 5, 13]);
+      // The bell is the high-mid band, as on the Looper X.
+      expect(fxEntryBuild(rhythmic)!.exposed, [0, 7, 8, 13]);
       expect(
-        rhythmic.type.params[6].valueAt(rhythmic.params[6]),
+        rhythmic.type.params[9].valueAt(rhythmic.params[9]),
         closeTo(1, 1e-9),
       );
-      expect(hz(rhythmic, 5), closeTo(120 * math.sqrt(16000 / 120), 1e-6));
+      expect(hz(rhythmic, 8), closeTo(120 * math.sqrt(16000 / 120), 1e-6));
 
       // The Dub Rack's Mid Freq moves the frequency, as labelled.
       final dub = fxModuleEntry(
         _module('Parametric EQ'),
         preset('Dub Rack', {...keys, 'Para EQ': 1, 'EQ Mid Q': 0.2}),
       );
-      expect(fxEntryBuild(dub)!.exposed, [0, 4, 5, 6, 13]);
-      expect(hz(dub, 5), closeTo(120 * math.sqrt(16000 / 120), 1e-6));
+      expect(fxEntryBuild(dub)!.exposed, [0, 7, 8, 9, 13]);
+      expect(hz(dub, 8), closeTo(120 * math.sqrt(16000 / 120), 1e-6));
       expect(dub.enabled, isTrue);
     });
 
@@ -695,10 +700,10 @@ void main() {
       // The derived tables' readings of these settings.
       expect(value(e, 0), closeTo(-21, 1e-6));
       expect(value(e, 1), closeTo(4.0, 0.01));
-      expect(value(e, 2), closeTo(math.sqrt(0.01 * 300), 1e-6));
-      expect(value(e, 3), closeTo(math.sqrt(5 * 4000), 1e-6));
-      // Make-up shown as 1.8 dB applies 3.25 dB (#891).
-      expect(value(e, 4), closeTo(3.25, 1e-6));
+      expect(value(e, 2), closeTo(math.sqrt(0.1 * 300), 1e-6));
+      expect(value(e, 3), closeTo(math.sqrt(10 * 4000), 1e-6));
+      // The make-up row is the Looper X's control: 1.8 dB.
+      expect(value(e, 4), closeTo(1.8, 1e-6));
       expect(fxEntryControls(e).keys, [
         'threshold',
         'ratio',
@@ -773,7 +778,7 @@ void main() {
       );
     });
 
-    test("the Drum Rack's attack reads on its own 0.1 to 300 ms scale", () {
+    test("the Drum Rack's attack reads on the Looper X's 0.1 to 300 ms", () {
       final e = fxModuleEntry(
         _module('Compressor'),
         preset('Drum Rack', const {
@@ -786,20 +791,21 @@ void main() {
       expect(e.type, TrackEffectType.compressor);
       expect(value(e, 2), closeTo(0.1 * math.pow(3000, 0.2), 1e-6));
       expect(value(e, 0), closeTo(-42, 1e-6));
-      // The hidden ratio and release, as measured.
+      // The hidden ratio and release, as the Looper X's Drum Rack sets them.
       expect(value(e, 1), closeTo(4, 1e-9));
-      expect(value(e, 3), closeTo(45, 1e-6));
-      expect(value(e, 4), closeTo(10.08, 1e-6));
+      expect(value(e, 3), closeTo(50, 1e-6));
+      expect(value(e, 4), closeTo(6, 1e-6));
       expect(fxEntryBuild(e)!.exposed, [0, 2, 4]);
     });
 
     test('Dub, Studio, Vocal and Vocal Tuner show threshold and make-up', () {
-      // The hidden ratio, attack and release, as measured.
+      // The hidden ratio, attack and release: the Looper X's Vocal Rack's,
+      // and the Dub Rack's as measured.
       const hidden = {
         'Dub Rack': (6.0, 1.0, 80.0),
-        'Studio Rack': (4.0, 1.5, 65.0),
-        'Vocal Rack': (4.0, 1.5, 65.0),
-        'Vocal Tuner Rack': (4.0, 1.5, 65.0),
+        'Studio Rack': (4.0, 4.0, 80.0),
+        'Vocal Rack': (4.0, 4.0, 80.0),
+        'Vocal Tuner Rack': (4.0, 4.0, 80.0),
       };
       for (final MapEntry(key: family, value: h) in hidden.entries) {
         final e = fxModuleEntry(
@@ -812,29 +818,10 @@ void main() {
         );
         expect(fxEntryBuild(e)!.exposed, [0, 4], reason: family);
         expect(value(e, 0), closeTo(-48, 1e-6));
-        // Shown as 18 dB, applies 17.53 dB.
-        expect(value(e, 4), closeTo(17.53, 1e-6));
+        expect(value(e, 4), closeTo(18, 1e-6));
         expect(value(e, 1), closeTo(h.$1, 1e-6), reason: family);
         expect(value(e, 2), closeTo(h.$2, 1e-6), reason: family);
         expect(value(e, 3), closeTo(h.$3, 1e-6), reason: family);
-      }
-    });
-
-    test('the make-up applies the measured curve, not the display', () {
-      // Shown 0..30 dB in a straight line; applied as measured (#891).
-      const shownToApplied = [
-        (0.0, 0.0),
-        (0.03, 1.625),
-        (0.4, 14.8),
-        (0.775, 19.3),
-        (1.0, 21.07),
-      ];
-      for (final (v, applied) in shownToApplied) {
-        final e = fxModuleEntry(
-          _module('Compressor'),
-          preset("Ed's Rack", {'Compressor': 1, 'Comp Make-Up': v}),
-        );
-        expect(value(e, 4), closeTo(applied, 1e-6), reason: '$v');
       }
     });
 
@@ -861,9 +848,8 @@ void main() {
         }),
       );
       expect(g.type, TrackEffectType.hpGate);
-      // The derived tables' on-screen checks: 4 Hz shown, which applies a
-      // corner of half that (#891), and -72 dB.
-      expect(value(g, 0), closeTo(1.99, 0.01));
+      // The derived tables' on-screen checks: 4 Hz and -72 dB.
+      expect(value(g, 0), closeTo(3.98, 0.01));
       expect(value(g, 1), closeTo(-72, 1e-6));
       expect(fxEntryControls(g).keys, ['highpass', 'gate_threshold']);
     });
@@ -1748,7 +1734,7 @@ void main() {
         final p = gate.type.params;
         expect(p[0].isOffAt(gate.params[0]), isTrue, reason: name);
         expect(p[1].valueAt(gate.params[1]), closeTo(-70.5, 1e-6));
-        expect(p[2].valueAt(gate.params[2]), closeTo(120, 1e-3));
+        expect(p[2].valueAt(gate.params[2]), closeTo(276, 1e-3));
         expect(p[3].valueAt(gate.params[3]), closeTo(10, 1e-4));
         expect(fxEntryBuild(gate)!.readiness, FxModuleReadiness.full);
       }
@@ -1776,8 +1762,8 @@ void main() {
       expect(built.last.channels.level, fxRackLevelGainAt(0.45));
     });
 
-    test("keeps the Vocal Rack's gate the Looper X's: its release and "
-        'detector at their lowest', () {
+    test("keeps the Vocal Rack's gate the Looper X's: its release at the "
+        "Looper X's and the detector off", () {
       final vocal = FxPreset.tryParse(
         'Vocal Rack',
         File(
@@ -1787,7 +1773,7 @@ void main() {
       final gate = fxRackEntries(vocal)
           .firstWhere((e) => e.module == 'High-pass gate');
       expect(gate.variant, 'Vocal Rack');
-      expect(gate.params.sublist(2, 4), [0.0, 0.0]);
+      expect(gate.params.sublist(2, 4), [0.25, 0.0]);
     });
 
     test('a gate saved before entries stored their variant still reads as '

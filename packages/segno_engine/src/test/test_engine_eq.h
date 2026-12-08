@@ -1,9 +1,50 @@
-/* The EQ kind (LE_FX_EQ, #887 part 4) and the per-kind heap state it is the
- * first user of. Included by test_engine_core.c. */
+/* The EQ kind (LE_FX_EQ, SEG-129): the Looper X's EQ, checked against a
+ * reference render that matches the pedal's captures (the rig repository's
+ * model of each kind, the same arithmetic) and against the captures' band
+ * responses (#891). Also the per-kind heap state the EQ was the first user
+ * of. The reference tables (test_engine_dyn_ref.inc) and their stimulus
+ * serve the dynamics tests too. Included by test_engine_core.c. */
 
 void le_eq_bell_for_test(double hz, double db, double q, int sr, double c[5]);
-void le_eq_band_design_for_test(int b, int shelves, double hz, double db,
-                                double q, int sr, double c[5]);
+
+#include "test_engine_dyn_ref.inc"
+
+/* A uniform sample in [-1, 1) (xorshift32). */
+static float dyn_ref_noise(uint32_t* s) {
+  *s ^= *s << 13;
+  *s ^= *s >> 17;
+  *s ^= *s << 5;
+  return (float)(int32_t)*s * (1.0f / 2147483648.0f);
+}
+
+/* The reference renders' stimulus at [sr]: a 220 Hz tone and noise whose
+ * level steps every 0.25 s between -100 and 0 dBFS, with a silent gap every
+ * 1/16 s (gen_ref.c builds the same at 48 kHz). */
+static void dyn_ref_input(float* x, int n, int sr) {
+  static const float db[12] = {-20, -6, -40, 0, -60, -12,
+                               -100, -3, -30, -50, -9, -24};
+  uint32_t s = 7u;
+  for (int i = 0; i < n; ++i) {
+    const int seg = (int)((long)i * 4 / sr) % 12;
+    float g = powf(10.0f, db[seg] / 20.0f);
+    if (((long)i * 16 / sr) % 16 == 15) g = 0.0f;
+    x[i] = g * (0.7f * sinf(2.0f * 3.14159265f * 220.0f * (float)i /
+                            (float)sr) +
+                0.3f * dyn_ref_noise(&s));
+  }
+}
+
+/* The residual of [y] (DYN_REF_LEN frames) against the reference [ref], in
+ * dB of the reference's energy. */
+static double dyn_ref_db(const float* y, const float* ref) {
+  double e = 0.0, r = 0.0;
+  for (int k = 0; k < DYN_REF_N; ++k) {
+    const double d = (double)y[DYN_REF_FROM + k * DYN_REF_STEP] - ref[k];
+    e += d * d;
+    r += (double)ref[k] * ref[k];
+  }
+  return 10.0 * log10(e / r + 1e-30);
+}
 
 /* The setting that gives `value` on EQ descriptor row [p]. */
 static float eq_setting(int32_t p, double value) {
@@ -94,64 +135,97 @@ static void eq_flat(float* p, int layout) {
   p[14] = 0.5f * (float)layout;
 }
 
-/* The kernel runs its bands' designs (le_eq_band_design: at 96 kHz,
- * corrected to the 48 kHz responses) within 0.1 dB, at 48 and 96 kHz. The bell is the identity at 0 dB, and a
- * cut is the exact inverse of the same boost. */
-static void test_eq_kernel_matches_design(void) {
-  printf("test_eq_kernel_matches_design\n");
-  const int rates[2] = {48000, 96000};
-  const double probes[] = {30, 60, 100, 150, 250, 400, 700, 1000, 2000,
-                           3000, 5000, 8000, 12000, 15000, 18000};
-  const int n = 1 << 16;
-  for (int ri = 0; ri < 2; ++ri) {
-    const int sr = rates[ri];
-    for (int li = 0; li < 2; ++li) {
-      const int layout = li == 0 ? EQL_CUTS : EQL_SHELVES;
-      float p[LE_FX_PARAMS];
-      eq_flat(p, layout);
-      p[0] = eq_setting(0, 60.0);     /* low cut (EQL_CUTS only) */
-      p[1] = eq_setting(1, 6.0);      /* low band +6 dB */
-      p[2] = eq_setting(2, 150.0);    /*   at 150 Hz */
-      p[3] = eq_setting(3, 0.7);
-      p[4] = eq_setting(4, -9.0);     /* low-mid -9 dB */
-      p[5] = eq_setting(5, 400.0);
-      p[6] = eq_setting(6, 2.0);
-      p[7] = eq_setting(7, 12.0);     /* high-mid +12 dB */
-      p[8] = eq_setting(8, 3000.0);
-      p[9] = eq_setting(9, 1.0);
-      p[10] = eq_setting(10, -4.0);   /* high band -4 dB */
-      p[11] = eq_setting(11, 8000.0);
-      p[12] = eq_setting(12, 0.7);
-      p[13] = eq_setting(13, 15000.0); /* high cut (EQL_CUTS only) */
-      float* h = eq_impulse(p, sr, n);
-      double c[6][5];
-      int bands = 0;
-      const int sh = layout == EQL_SHELVES;
-      const double q2 = M_SQRT1_2;
-      if (!sh) le_eq_band_design_for_test(0, sh, 60.0, 0.0, q2, sr, c[bands++]);
-      le_eq_band_design_for_test(1, sh, 150.0, 6.0, 0.7, sr, c[bands++]);
-      le_eq_band_design_for_test(2, sh, 400.0, -9.0, 2.0, sr, c[bands++]);
-      le_eq_band_design_for_test(3, sh, 3000.0, 12.0, 1.0, sr, c[bands++]);
-      le_eq_band_design_for_test(4, sh, 8000.0, -4.0, 0.7, sr, c[bands++]);
-      if (!sh) le_eq_band_design_for_test(5, sh, 15000.0, 0.0, q2, sr, c[bands++]);
-      for (size_t i = 0; i < sizeof(probes) / sizeof(probes[0]); ++i) {
-        /* At 96 kHz the designs are the 48 kHz ones, run on alternate
-         * samples. */
-        const double want =
-            eq_design_db(c, bands, probes[i], sr == 96000 ? 48000 : sr);
-        const double got = eq_measured_db(h, n, probes[i], sr);
-        if (fabs(want - got) >= 0.1) {
-          printf("  sr %d layout %d at %.0f Hz: design %.3f dB, kernel %.3f dB\n",
-                 sr, layout, probes[i], want, got);
-        }
-        CHECK(fabs(want - got) < 0.1);
-      }
-      free(h);
-    }
-  }
+/* The EQ at the reference's settings, the Looper X's own (row 14 the
+ * layout). */
+static void eq_ref_params(float* p, int c) {
+  memset(p, 0, sizeof(float) * LE_FX_PARAMS);
+  memcpy(p, EQ_REF_SETTINGS[c], sizeof(EQ_REF_SETTINGS[c]));
+}
 
-  /* The bell: its gain at the centre, unity at 0 dB, and a cut the exact
-   * inverse of the boost. */
+/* Each layout at the reference's settings renders what the reference
+ * renders, to -90 dB or better (the same arithmetic, so the only
+ * difference is the platform's sinf and powf in the stimulus). */
+static void test_eq_matches_the_reference(void) {
+  printf("test_eq_matches_the_reference\n");
+  const int n = DYN_REF_LEN;
+  float* x = (float*)malloc(sizeof(float) * (size_t)n);
+  float* y = (float*)malloc(sizeof(float) * (size_t)n);
+  dyn_ref_input(x, n, 48000);
+  for (int c = 0; c < 2; ++c) {
+    float p[LE_FX_PARAMS];
+    eq_ref_params(p, c);
+    le_fx_state* fx = eq_state();
+    fx->clocked = 1;
+    for (int i = 0; i < n; ++i) {
+      fx->clock = (uint32_t)i;
+      eq_run(fx, LE_FX_EQ, p, 48000, x + i, y + i, NULL, 1);
+    }
+    eq_free(fx);
+    const double db = dyn_ref_db(y, EQ_REF[c]);
+    printf("  %s %.1f dB\n", c ? "bells and cuts" : "shelves", db);
+    CHECK(db <= -90.0);
+  }
+  free(x);
+  free(y);
+}
+
+/* At 44.1 and 96 kHz the EQ at the reference's settings is finite and as
+ * loud as at 48 kHz (within 0.5 dB: it designs its bands at the running
+ * rate), and a flat EQ in the layouts without cuts passes the input on the
+ * same frame: no latency at any rate. */
+static void test_eq_holds_level_at_every_rate(void) {
+  printf("test_eq_holds_level_at_every_rate\n");
+  const int rates[3] = {44100, 48000, 96000};
+  double rms[2][3];
+  for (int r = 0; r < 3; ++r) {
+    const int sr = rates[r], n = sr;
+    float* x = (float*)malloc(sizeof(float) * (size_t)n);
+    float* y = (float*)malloc(sizeof(float) * (size_t)n);
+    dyn_ref_input(x, n, sr);
+    for (int c = 0; c < 2; ++c) {
+      float p[LE_FX_PARAMS];
+      eq_ref_params(p, c);
+      le_fx_state* fx = eq_state();
+      eq_run(fx, LE_FX_EQ, p, sr, x, y, NULL, n);
+      eq_free(fx);
+      double a = 0.0;
+      int finite = 1;
+      for (int i = 0; i < n; ++i) {
+        finite &= isfinite(y[i]) != 0;
+        a += (double)y[i] * y[i];
+      }
+      CHECK(finite);
+      rms[c][r] = 10.0 * log10(a / (double)n);
+    }
+    const int bare[2] = {EQL_SHELVES, EQL_BELLS};
+    for (int b = 0; b < 2; ++b) {
+      float p[LE_FX_PARAMS];
+      eq_flat(p, bare[b]);
+      le_fx_state* fx = eq_state();
+      eq_run(fx, LE_FX_EQ, p, sr, x, y, NULL, n);
+      eq_free(fx);
+      float worst = 0.0f;
+      for (int i = 0; i < n; ++i) {
+        const float d = fabsf(y[i] - x[i]);
+        if (d > worst) worst = d;
+      }
+      CHECK(worst <= 1e-6f);
+    }
+    free(x);
+    free(y);
+  }
+  for (int c = 0; c < 2; ++c) {
+    printf("  case %d: %.2f / %.2f / %.2f dB\n", c, rms[c][0], rms[c][1],
+           rms[c][2]);
+    CHECK(fabs(rms[c][0] - rms[c][1]) < 0.5);
+    CHECK(fabs(rms[c][2] - rms[c][1]) < 0.5);
+  }
+}
+
+/* The bell the other kinds' voicings use (le_eq_bell): its gain at the
+ * centre, unity at 0 dB, and a cut the exact inverse of the boost. */
+static void test_eq_bell_design(void) {
+  printf("test_eq_bell_design\n");
   double up[1][5];
   double down[1][5];
   le_eq_bell_for_test(1000.0, 18.0, 1.0, 48000, up[0]);
@@ -223,13 +297,13 @@ static const eq_measured_case EQ_MEASURED[] = {
     {"Vocal Air +18", EQL_BELLS, 10, 8100.0, 18.0, 3.6, 0.15,
      {0.001, 0.003, 0.009, 0.066, 0.127, 0.450, 1.413, 4.934, 17.872, 7.584,
       2.846}},
-    {"Lo-Fi Para +18 @1386 Q0.8", EQL_CUTS, 4, 1385.92, 17.981, 0.7978, 0.1,
+    {"Lo-Fi Para +18 @1386 Q0.8", EQL_CUTS, 7, 1385.92, 17.981, 0.7978, 0.1,
      {0.220, 0.796, 2.538, 6.239, 11.515, 16.936, 16.678, 11.035, 5.382, 2.582,
       1.038}},
-    {"Lo-Fi Para +18 @16k Q0.8", EQL_CUTS, 4, 15994.18, 18.003, 0.8013, 0.1,
+    {"Lo-Fi Para +18 @16k Q0.8", EQL_CUTS, 7, 15994.18, 18.003, 0.8013, 0.1,
      {0.002, 0.010, 0.037, 0.148, 0.563, 1.908, 5.034, 9.743, 14.778, 17.175,
       18.000}},
-    {"Rhythmic +18 @1384 Q1.0", EQL_CUTS, 4, 1384.37, 18.008, 1.0011, 0.1,
+    {"Rhythmic +18 @1384 Q1.0", EQL_CUTS, 7, 1384.37, 18.008, 1.0011, 0.1,
      {0.143, 0.529, 1.798, 4.915, 10.072, 16.448, 16.092, 9.562, 4.113, 1.757,
       0.597}},
 };
@@ -249,9 +323,12 @@ static void test_eq_matches_measured(void) {
     eq_flat(ref, m->layout);
     float p[LE_FX_PARAMS];
     memcpy(p, ref, sizeof(p));
-    p[m->row] = eq_setting(m->row, m->db);
+    const int shelf = m->layout == EQL_SHELVES && (m->row == 1 || m->row == 10);
+    /* A shelf applies its gain row on +-12 dB and its Q row on 0.4..2. */
+    p[m->row] = shelf ? (float)((m->db + 12.0) / 24.0) : eq_setting(m->row, m->db);
     p[m->row + 1] = eq_setting(m->row + 1, m->hz);
-    p[m->row + 2] = eq_setting(m->row + 2, m->q);
+    p[m->row + 2] = shelf ? (float)(log(m->q / 0.4) / log(5.0))
+                          : eq_setting(m->row + 2, m->q);
     float* h = eq_impulse(p, sr, n);
     float* h0 = eq_impulse(ref, sr, n);
     for (int i = 0; i < 11; ++i) {
@@ -537,15 +614,16 @@ static void test_eq_on_a_lane(void) {
   /* Every cell the EQ reads takes a write; the next does not. */
   CHECK(le_engine_set_lane_fx_param(e, 0, 0, 0, 14, 0.0f) == LE_OK);
   CHECK(le_engine_set_lane_fx_param(e, 0, 0, 0, 15, 0.5f) == LE_ERR_INVALID);
-  /* The shelves layout (14 = 0, set above, has no cuts), its low shelf
-   * -18 dB far below everything: a DC loop drops by about that. */
+  /* The shelves layout (14 = 0, set above, has no cuts), its low shelf at
+   * the bottom of its range, -12 dB, far below everything: a DC loop drops
+   * by about that. */
   CHECK(le_engine_set_lane_fx_param(e, 0, 0, 0, 0, 0.0f) == LE_OK);
   CHECK(le_engine_set_lane_fx_param(e, 0, 0, 0, 1, 0.0f) == LE_OK);
   CHECK(le_engine_set_lane_fx_param(e, 0, 0, 0, 2, 1.0f) == LE_OK);
   CHECK(le_engine_set_lane_fx_count(e, 0, 0, 1, 0) == LE_OK);
   float out[64];
   for (int k = 0; k < 600; ++k) process_const(e, 0.0f, 64, out);
-  CHECK(fabsf(out[63]) < 0.5f * 0.2f);
+  CHECK(fabsf(out[63]) < 0.5f * 0.3f);
   CHECK(fabsf(out[63]) > 0.0f);
   le_engine_destroy(e);
 
@@ -567,7 +645,9 @@ static void test_eq_on_a_lane(void) {
 }
 
 static void run_eq_tests(void) {
-  test_eq_kernel_matches_design();
+  test_eq_matches_the_reference();
+  test_eq_holds_level_at_every_rate();
+  test_eq_bell_design();
   test_eq_matches_measured();
   test_eq_cuts_and_layouts();
   test_eq_gain_change_glides();

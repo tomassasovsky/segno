@@ -503,11 +503,12 @@ void main() {
           0.21, 0.5, 0.384476, 0.0, 0.5, 0.235138, 0.174, 0.5, 0.727302, //
           0.15557, 0.5, 0.5278, 0.0, 1.0, 0.5,
         ],
-        // Ed's compressor (its 1.8 dB make-up applies 3.25 dB); the transient
-        // shaper neutral; the Vocal Rack's HP/Gate (high-pass off, -120 dB).
-        TrackEffectType.compressor: [0.35, 0.76, 0.5, 0.5, 0.10833334],
+        // Ed's compressor (a 1.8 dB make-up); the transient shaper neutral;
+        // the Vocal Rack's HP/Gate (high-pass off, -120 dB, the Looper X's
+        // release).
+        TrackEffectType.compressor: [0.35, 0.76, 0.5, 0.5, 0.06],
         TrackEffectType.transient: [0.5, 0.5, 0.5],
-        TrackEffectType.hpGate: [0.0, 0.0],
+        TrackEffectType.hpGate: [0.0, 0.0, 0.25],
         // The Dub Rack's doubler, Ed's chorus and wah.
         TrackEffectType.doubler: [1.0, 1.0],
         TrackEffectType.chorus: [0.45, 0.21, 0.5],

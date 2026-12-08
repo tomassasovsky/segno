@@ -4105,17 +4105,15 @@ static const le_fx_param_desc LE_FX_REVERB_PARAMS[] = {
     {"mix", LE_FX_UNIT_PERCENT, 0, 0.0f, 100.0f, LE_FX_CURVE_LINEAR, 0.35f, 0},
 };
 
-/* The EQ's parameters (the generic module's whole set), in the values the
- * Looper X applies, as measured in #891
- * (docs/plan/2026-10-23-looperx-eq-measured.md). The defaults are Ed's 4-band
- * EQ's. Where a rack's control shows a range other than the one it applies
- * (Ed's Lo Mid, Hi Mid and High frequencies and its Low and High Q), or uses
- * its own scale (the mid frequencies, 40..8000 Hz in Ed's and the Drum Rack
- * and 120..16000 Hz in the others), the rack variant converts the setting, so
- * every row shows the value the kernel applies. The cuts never switch off:
+/* The EQ's parameters (the generic module's whole set): the Looper X's own
+ * controls, on its ranges and laws, so a rack's setting reaches the kernel
+ * as the Looper X's does. The defaults are Ed's 4-band EQ's. When the
+ * layout makes the outer bands shelves, their gain and Q apply +-12 dB and
+ * 0.4..2 (two thirds of the gain the row shows, as the Looper X's shelves
+ * do); as bells they apply what the row shows. The cuts never switch off:
  * at the ends of their ranges they are a 20 Hz high-pass and a 20 kHz
  * low-pass. The layout sets the outer bands' shape and whether the cuts run
- * (le_eq_targets). */
+ * (le_eq_design_band). */
 static const le_fx_param_desc LE_FX_EQ_PARAMS[] = {
     {"low_cut", LE_FX_UNIT_HZ, 0, 20.0f, 8000.0f, LE_FX_CURVE_EXPONENTIAL,
      0.21f, 0},
@@ -4126,15 +4124,15 @@ static const le_fx_param_desc LE_FX_EQ_PARAMS[] = {
     {"lo_mid_gain", LE_FX_UNIT_DB, 0, -18.0f, 18.0f, LE_FX_CURVE_LINEAR, 0.5f,
      0},
     /* Ed's default, 101.5 Hz */
-    {"lo_mid_freq", LE_FX_UNIT_HZ, 0, 20.0f, 20000.0f,
-     LE_FX_CURVE_EXPONENTIAL, 0.235138f, 0},
+    {"lo_mid_freq", LE_FX_UNIT_HZ, 0, 40.0f, 8000.0f, LE_FX_CURVE_EXPONENTIAL,
+     0.17575f, 0},
     {"lo_mid_q", LE_FX_UNIT_Q, 0, 0.4f, 10.0f, LE_FX_CURVE_EXPONENTIAL, 0.174f,
      0},
     {"hi_mid_gain", LE_FX_UNIT_DB, 0, -18.0f, 18.0f, LE_FX_CURVE_LINEAR, 0.5f,
      0},
     /* Ed's default, 3040 Hz */
-    {"hi_mid_freq", LE_FX_UNIT_HZ, 0, 20.0f, 20000.0f,
-     LE_FX_CURVE_EXPONENTIAL, 0.727302f, 0},
+    {"hi_mid_freq", LE_FX_UNIT_HZ, 0, 120.0f, 16000.0f,
+     LE_FX_CURVE_EXPONENTIAL, 0.66058f, 0},
     {"hi_mid_q", LE_FX_UNIT_Q, 0, 0.4f, 10.0f, LE_FX_CURVE_EXPONENTIAL,
      0.15557f, 0},
     {"high_gain", LE_FX_UNIT_DB, 0, -18.0f, 18.0f, LE_FX_CURVE_LINEAR, 0.5f,
@@ -4245,59 +4243,8 @@ static inline float le_fx_glide_next(le_fx_glide* s) {
   return s->v;
 }
 
-/* ---- EQ (LE_FX_EQ, #887 part 4) ----
- *
- * The Looper X's generic EQ module, of which each rack exposes a subset (the
- * rack variants live in kFxModuleVariants on the Dart side). Six biquads in
- * series, designed in double, as measured in #891
- * (docs/plan/2026-10-23-looperx-eq-measured.md): a 12 dB/octave RBJ high-pass
- * (low cut), the low band, two bells, the high band and a 12 dB/octave RBJ
- * low-pass (high cut). The outer bands are bells, or RBJ shelves in the Drum
- * Rack's layout. Every bell is the fixed-pole one (le_eq_bell), which widens
- * as its gain rises; segno's earlier RBJ constant-Q peak did not. The cuts
- * always run in the layout that has them; a shelf or bell at 0 dB is
- * skipped.
- *
- * Settings are smoothed per update (LE_FX_UPDATE_FRAMES frames) over about
- * 10 ms, in octaves, decibels and log Q, and coefficients are recomputed only
- * while something moves. */
+/* The Q of a 12 dB/octave cut, which the other kinds' filters use. */
 #define LE_EQ_CUT_Q 0.70710678118654752
-
-/* The EQ kind's bands, in processing order. */
-enum { LE_EQB_LOWCUT, LE_EQB_LOW, LE_EQB_LOMID, LE_EQB_HIMID, LE_EQB_HIGH,
-       LE_EQB_HIGHCUT, LE_EQ_BANDS };
-
-/* The layout positions (the "layout" row). */
-enum { LE_EQ_LAYOUT_SHELVES, LE_EQ_LAYOUT_CUTS, LE_EQ_LAYOUT_BELLS };
-
-/* In double: in float, the rounding of a 20 Hz cut's coefficients alone
- * moves its response by 0.1 dB, and the cuts always run. */
-typedef struct le_eq_band {
-  double b0, b1, b2, a1, a2; /* a0-normalized */
-  float mix;                 /* a cut's amount (1 for a shelf or bell) */
-  /* Transposed direct form II, per phase: its two memories, each the left
-   * and right channel's side by side (one vector, le_d2). */
-  le_d2 z[LE_RS_PH][2];
-} le_eq_band;
-
-typedef struct le_fx_eq {
-  /* Smoothed targets per band: log2 Hz, ln Q, and for a shelf or peak its
-   * dB, for a cut its amount (1 on, 0 off), which it glides in and out by
-   * so switching one never steps. */
-  float hz[LE_EQ_BANDS];
-  float db[LE_EQ_BANDS];
-  float lnq[LE_EQ_BANDS];
-  uint32_t active; /* bands that are not the identity */
-  float tgt_hz[LE_EQ_BANDS];
-  float tgt_db[LE_EQ_BANDS];
-  float tgt_lnq[LE_EQ_BANDS];
-  le_eq_band band[LE_EQ_BANDS];
-  /* Whether the outer bands are shelves (the Drum layout), as designed and
-   * as the settings ask. They change shape only at 0 dB (fx_eq_update). */
-  int32_t shelves;
-  int32_t tgt_shelves;
-  int32_t ph, nph; /* the phase this frame runs, of le_rs_phases */
-} le_fx_eq;
 
 /* The value of descriptor row [d] at setting v, in its own unit. */
 static double le_fx_desc_value(const le_fx_param_desc* d, float v) {
@@ -4398,20 +4345,18 @@ void le_eq_bell_for_test(double hz, double db, double q, int sr, double c[5]) {
   le_eq_bell(hz, db, q, sr, c);
 }
 
-/* ---- The EQ at rates other than 48 kHz (#1436) ----
+/* ---- Bells and high shelves at rates other than 48 kHz (#1436) ----
  *
- * The bands are the Looper X's, measured at 48 kHz. At another rate the same
- * design runs high near the top of the audio band, where the 48 kHz response
- * is compressed toward its 24 kHz Nyquist frequency: at 96 kHz the 20 kHz
- * high cut lost 1.2 dB at 16 kHz instead of 0.2 dB, and a bell near 20 kHz
- * was off by up to 7 dB. tool/eq_rate_fit.py fits, for each band shape at
- * each point of a grid over its settings, a biquad at the running rate to
- * the 48 kHz magnitude response over 20 Hz to 20 kHz, and stores how its
- * coefficients differ from the plain design below. A band adds the
- * difference, interpolated over the grid, to its plain design: a table
+ * The other kinds' bells and high shelves are fitted at 48 kHz. At another
+ * rate the same design runs high near the top of the audio band, where the
+ * 48 kHz response is compressed toward its 24 kHz Nyquist frequency: a bell
+ * near 20 kHz was off by up to 7 dB at 96 kHz. tool/eq_rate_fit.py fits,
+ * for each shape at each point of a grid over its settings, a biquad at the
+ * running rate to the 48 kHz magnitude response over 20 Hz to 20 kHz, and
+ * stores how its coefficients differ from the plain design. A section adds
+ * the difference, interpolated over the grid, to its plain design: a table
  * lookup, no fitting. 48 kHz needs none; 96 kHz runs the 48 kHz design
- * itself on alternate samples (le_eq_band, #1547), which is exact; other
- * rates run the plain design. */
+ * itself on alternate samples (le_rs_phases, #1547), which is exact. */
 typedef struct le_eq_rate_table {
   int32_t nf, nq, ng;     /* grid points per axis */
   double f0, df;          /* ln f0 at the first point, and the step */
@@ -4422,12 +4367,11 @@ typedef struct le_eq_rate_table {
 
 #include "engine_fx_eq_rate.inc"
 
-enum { LE_EQR_BELL, LE_EQR_HS, LE_EQR_LP, LE_EQR_HP, LE_EQR_NONE };
+enum { LE_EQR_BELL, LE_EQR_HS };
 
 static const le_eq_rate_table* le_eq_rate_table_for(int shape, int sr) {
-  static const le_eq_rate_table* const t44[4] = {
-      &LE_EQR_BELL_44100, &LE_EQR_HS_44100, &LE_EQR_LP_44100, &LE_EQR_HP_44100};
-  if (shape == LE_EQR_NONE) return NULL;
+  static const le_eq_rate_table* const t44[2] = {&LE_EQR_BELL_44100,
+                                                 &LE_EQR_HS_44100};
   if (sr == 44100) return t44[shape];
   return NULL;
 }
@@ -4494,11 +4438,6 @@ static void le_rate_apply(const le_eq_rate_table* t, double hz, double db,
   }
   if (s < 0.0) s = 0.0;
   for (int k = 0; k < 5; ++k) c[k] += s * d[k];
-}
-
-static void le_eq_rate_correct(int shape, double hz, double db, double q,
-                               int sr, double c[5]) {
-  le_rate_apply(le_eq_rate_table_for(shape, sr), hz, db, q, c);
 }
 
 /* ---- The other kinds' filters at rates other than 48 kHz (#1547) ----
@@ -4622,201 +4561,146 @@ void le_ladder_correction_for_test(double hz, double k, int sr, double c[5]) {
   le_ladder_correction(hz, k, sr, c);
 }
 
-/* The EQ kind's design of band [b] (LE_EQB_*): the cuts, the outer bands as
- * shelves or bells, and the mid bells, each corrected to its 48 kHz
- * response at the running rate where a table has it. */
-static void le_eq_band_design(int b, int shelves, double hz, double db,
-                              double q, int sr, double c[5]) {
-  sr = le_rs_design_rate(sr); /* 96 kHz runs the 48 kHz design (le_eq_band) */
-  int shape = LE_EQR_BELL;
-  switch (b) {
-    case LE_EQB_LOWCUT:
-      le_eq_design(LE_EQ_LOWCUT, hz, 0.0, q, sr, c);
-      shape = LE_EQR_HP;
-      break;
-    case LE_EQB_HIGHCUT:
-      le_eq_design(LE_EQ_HIGHCUT, hz, 0.0, q, sr, c);
-      shape = LE_EQR_LP;
-      break;
-    case LE_EQB_LOW:
-      if (shelves) {
-        /* at most 1 kHz: its plain design is within 0.12 dB at any rate */
-        le_eq_design(LE_EQ_LOW, hz, db, q, sr, c);
-        shape = LE_EQR_NONE;
-      } else {
-        le_eq_bell(hz, db, q, sr, c);
-      }
-      break;
-    case LE_EQB_HIGH:
-      if (shelves) {
-        le_eq_design(LE_EQ_HIGH, hz, db, q, sr, c);
-        shape = LE_EQR_HS;
-      } else {
-        le_eq_bell(hz, db, q, sr, c);
-      }
-      break;
-    default:
-      le_eq_bell(hz, db, q, sr, c);
-      break;
+/* Exposed for the native tests: the bell ([shelf] 0) or the high shelf
+ * (1) at the running rate, with the rate tables' correction. */
+void le_eq_rate_design_for_test(int shelf, double hz, double db, double q,
+                                int sr, double c[5]) {
+  sr = le_rs_design_rate(sr);
+  if (shelf) {
+    le_eq_design(LE_EQ_HIGH, hz, db, q, sr, c);
+  } else {
+    le_eq_bell(hz, db, q, sr, c);
   }
-  le_eq_rate_correct(shape, hz, db, q, sr, c);
+  le_rate_apply(le_eq_rate_table_for(shelf ? LE_EQR_HS : LE_EQR_BELL, sr), hz,
+                db, q, c);
 }
 
-/* Exposed for the native tests: band [b]'s design, as the kernel runs it. */
-void le_eq_band_design_for_test(int b, int shelves, double hz, double db,
-                                double q, int sr, double c[5]) {
-  le_eq_band_design(b, shelves, hz, db, q, sr, c);
+/* ---- EQ (LE_FX_EQ, SEG-129) ----
+ *
+ * The Looper X's parametric EQ (engine_fx_lx_eq.c; against the rig's
+ * captures of the Drum and Vocal racks' EQs its mean residual is -130 dB),
+ * of which each rack shows a subset (the rack variants live in
+ * kFxModuleVariants on the Dart side). The rows hold the values the EQ
+ * applies; the layout row says whether the outer bands are shelves and
+ * whether the cuts run. A band whose rows change is designed again and
+ * crossfades onto the new design over about 20 ms, as the Looper X's do;
+ * the kind runs a block at a time, each update starting one. */
+#include "engine_fx_lx_eq.h"
+
+/* The layout positions (the "layout" row). */
+enum { LE_EQ_LAYOUT_SHELVES, LE_EQ_LAYOUT_CUTS, LE_EQ_LAYOUT_BELLS };
+#define LE_EQ_ROWS 15
+
+typedef struct le_fx_eq {
+  float p[LE_EQ_ROWS]; /* the rows the bands are designed from */
+  le_lx_eq eq;
+} le_fx_eq;
+
+/* Whether band [b] (LE_LX_EQ_*) reads row [i]. */
+static int le_eq_band_reads(int b, int i) {
+  static const uint16_t rows[LE_LX_EQ_SECTIONS] = {
+      [LE_LX_EQ_LOW_CUT] = 1u << 0 | 1u << 14,
+      [LE_LX_EQ_LOW] = 1u << 1 | 1u << 2 | 1u << 3 | 1u << 14,
+      [LE_LX_EQ_LOW_MID] = 1u << 4 | 1u << 5 | 1u << 6,
+      [LE_LX_EQ_HIGH_MID] = 1u << 7 | 1u << 8 | 1u << 9,
+      [LE_LX_EQ_HIGH] = 1u << 10 | 1u << 11 | 1u << 12 | 1u << 14,
+      [LE_LX_EQ_HIGH_CUT] = 1u << 13 | 1u << 14,
+  };
+  return (rows[b] >> i) & 1u;
 }
 
-/* The targets [p] sets, per band: Hz (log2), ln Q, and dB (a shelf or bell)
- * or amount (a cut: 1 where the layout runs the cuts, else 0); and whether
- * the outer bands are shelves. */
-static void le_eq_targets(const float* p, float hz[LE_EQ_BANDS],
-                          float db[LE_EQ_BANDS], float lnq[LE_EQ_BANDS],
-                          int32_t* shelves);
+/* Band [b] designed at rows [p]. Each row applies through the Looper X's
+ * own law, in float; an outer band's gain and Q on its shelf ranges when it
+ * is a shelf. */
+static void le_eq_design_band(le_lx_eq* e, int b, const float* p) {
+  const le_fx_param_desc* d = LE_FX_EQ_PARAMS;
+#define LE_EQ_V(i)                                                    \
+  le_lx_eq_law(le_fx_clamp01(p[i]), d[i].at_min, d[i].at_max,          \
+               d[i].curve == LE_FX_CURVE_EXPONENTIAL)
+#define LE_EQ_SHELF_Q(i) le_lx_eq_law(le_fx_clamp01(p[i]), 0.4f, 2.0f, 1)
+#define LE_EQ_SHELF_DB(i) le_lx_eq_law(le_fx_clamp01(p[i]), -12.0f, 12.0f, 0)
+  const int layout = (int)(le_fx_clamp01(p[14]) * 2.0f + 0.5f);
+  const int shelves = layout == LE_EQ_LAYOUT_SHELVES;
+  const int cuts = layout == LE_EQ_LAYOUT_CUTS;
+  switch (b) {
+    case LE_LX_EQ_LOW_CUT: le_lx_eq_cut(e, b, LE_EQ_V(0), cuts); break;
+    case LE_LX_EQ_LOW:
+      le_lx_eq_band(e, b, shelves, LE_EQ_V(2),
+                    shelves ? LE_EQ_SHELF_Q(3) : LE_EQ_V(3),
+                    shelves ? LE_EQ_SHELF_DB(1) : LE_EQ_V(1));
+      break;
+    case LE_LX_EQ_LOW_MID:
+      le_lx_eq_band(e, b, 0, LE_EQ_V(5), LE_EQ_V(6), LE_EQ_V(4));
+      break;
+    case LE_LX_EQ_HIGH_MID:
+      le_lx_eq_band(e, b, 0, LE_EQ_V(8), LE_EQ_V(9), LE_EQ_V(7));
+      break;
+    case LE_LX_EQ_HIGH:
+      le_lx_eq_band(e, b, shelves, LE_EQ_V(11),
+                    shelves ? LE_EQ_SHELF_Q(12) : LE_EQ_V(12),
+                    shelves ? LE_EQ_SHELF_DB(10) : LE_EQ_V(10));
+      break;
+    default: le_lx_eq_cut(e, b, LE_EQ_V(13), cuts); break;
+  }
+#undef LE_EQ_V
+#undef LE_EQ_SHELF_Q
+#undef LE_EQ_SHELF_DB
+}
 
+/* Every update is a block start. A fresh or cleared block lands on its
+ * settings; after that a changed band crossfades. */
 static void fx_eq_update(void* ks, le_fx_dyn_head* h, const float* p, int sr,
                          int f) {
   le_fx_eq* q = (le_fx_eq*)ks;
-  const int settle = (f & LE_FX_DYN_SETTLE) != 0;
-  if (!f) return;
-  const int new_rate = (f & LE_FX_DYN_NEW_RATE) != 0; /* every design moves */
-  if (new_rate) {
-    q->nph = le_rs_phases(sr);
-    q->ph = 0;
-    for (int b = 0; b < LE_EQ_BANDS; ++b) memset(q->band[b].z, 0, sizeof(q->band[b].z));
-  }
-  /* The targets change only with the settings; a glide reuses them. */
-  if (f & LE_FX_DYN_CHANGED) {
-    le_eq_targets(p, q->tgt_hz, q->tgt_db, q->tgt_lnq, &q->tgt_shelves);
-  }
-  const float k = settle ? 1.0f : h->k;
-  /* The outer bands change shape (bell or shelf) only at 0 dB, where both
-   * are the identity: a layout change first glides them to 0 dB, switches
-   * the shape there and glides them back, so it never steps. A settle
-   * switches at once. */
-  if (settle) q->shelves = q->tgt_shelves;
-  const int reshaping = q->shelves != q->tgt_shelves;
-  int moving = reshaping;
-  for (int b = 0; b < LE_EQ_BANDS; ++b) {
-    const int outer = b == LE_EQB_LOW || b == LE_EQB_HIGH;
-    float* cur[3] = {&q->hz[b], &q->db[b], &q->lnq[b]};
-    const float tgt[3] = {q->tgt_hz[b],
-                          reshaping && outer ? 0.0f : q->tgt_db[b],
-                          q->tgt_lnq[b]};
-    int dirty = settle || new_rate;
-    for (int i = 0; i < 3; ++i) {
-      if (tgt[i] == *cur[i]) continue;
-      dirty = 1;
-      le_fx_step_toward(cur[i], tgt[i], k);
-      if (*cur[i] != tgt[i]) moving = 1;
+  if (f & (LE_FX_DYN_NEW_RATE | LE_FX_DYN_SETTLE)) {
+    le_lx_eq_prepare(&q->eq, (float)(sr > 0 ? sr : 48000));
+    for (int b = 0; b < LE_LX_EQ_SECTIONS; ++b) le_eq_design_band(&q->eq, b, p);
+    le_lx_eq_live(&q->eq);
+  } else {
+    le_lx_eq_begin(&q->eq);
+    if (f & LE_FX_DYN_CHANGED) {
+      for (int b = 0; b < LE_LX_EQ_SECTIONS; ++b) {
+        int moved = 0;
+        for (int i = 0; i < LE_EQ_ROWS; ++i) {
+          moved |= le_eq_band_reads(b, i) && p[i] != q->p[i];
+        }
+        if (moved) le_eq_design_band(&q->eq, b, p);
+      }
     }
-    if (!dirty) continue; /* only a band that moved is redesigned */
-    const int cut = b == LE_EQB_LOWCUT || b == LE_EQB_HIGHCUT;
-    /* A cut whose amount has glided to 0, or a shelf or bell that has
-     * settled at 0 dB, is the identity: the band is skipped and its memory
-     * cleared, so it starts clean when it comes back. A gain that only
-     * passes through 0 dB on its way somewhere is never exactly 0, so the
-     * band keeps running and its state stays continuous. */
-    le_eq_band* band = &q->band[b];
-    band->mix = cut ? q->db[b] : 1.0f;
-    if (q->db[b] == 0.0f) {
-      if (q->active & (1u << b)) memset(band->z, 0, sizeof(band->z));
-      q->active &= ~(1u << b);
-      continue;
-    }
-    double c[5];
-    le_eq_band_design(b, q->shelves, exp2((double)q->hz[b]),
-                      cut ? 0.0 : (double)q->db[b], exp((double)q->lnq[b]),
-                      sr, c);
-    band->b0 = c[0]; band->b1 = c[1]; band->b2 = c[2];
-    band->a1 = c[3]; band->a2 = c[4];
-    q->active |= 1u << b;
   }
-  if (reshaping && q->db[LE_EQB_LOW] == 0.0f && q->db[LE_EQB_HIGH] == 0.0f) {
-    q->shelves = q->tgt_shelves; /* both outer bands are the identity now */
-  }
-  h->moving = moving;
+  memcpy(q->p, p, sizeof(q->p));
+  /* Every block starts with le_lx_eq_begin: it moves the crossfades on and
+   * flushes the band memories near zero, so the update always runs. */
+  h->moving = 1;
 }
 
 static void fx_eq_kprocess(void* ks, float* l, float* r) {
   le_fx_eq* q = (le_fx_eq*)ks;
-  /* A non-finite sample would latch into the band memory for good. Both
-   * channels run as one vector, each lane as on its own. */
-  le_d2 x = {isfinite(*l) ? *l : 0.0, isfinite(*r) ? *r : 0.0};
-  const int ph = q->ph;
-  for (int b = 0; b < LE_EQ_BANDS; ++b) {
-    if (!(q->active & (1u << b))) continue;
-    le_eq_band* f = &q->band[b];
-    le_d2* z = f->z[ph];
-    const le_d2 in = x;
-    const le_d2 y = le_d2_set1(f->b0) * in + z[0];
-    le_d2 ay1 = le_d2_set1(f->a1) * y;
-    le_d2 ay2 = le_d2_set1(f->a2) * y;
-    LE_ROUNDED(ay1);
-    LE_ROUNDED(ay2);
-    z[0] = le_d2_set1(f->b1) * in - ay1 + z[1];
-    z[1] = le_d2_set1(f->b2) * in - ay2;
-    x = f->mix >= 1.0f ? y : in + le_d2_set1(f->mix) * (y - in);
-  }
-  if (++q->ph >= q->nph) q->ph = 0;
-  *l = (float)x[0];
-  *r = (float)x[1];
+  /* A non-finite sample would latch into the band memory for good. */
+  float x0 = fx_sanitize(*l), x1 = fx_sanitize(*r);
+  le_lx_eq_tick(&q->eq, &x0, &x1);
+  *l = x0;
+  *r = x1;
 }
 
-static void le_eq_targets(const float* p, float hz[LE_EQ_BANDS],
-                          float db[LE_EQ_BANDS], float lnq[LE_EQ_BANDS],
-                          int32_t* shelves) {
-  const le_fx_param_desc* d = LE_FX_EQ_PARAMS;
-#define LE_EQ_V(i) le_fx_desc_value(&d[i], p[i])
-  const double ln_cut_q = log(LE_EQ_CUT_Q);
-  const float lv = p[14] < 0.0f ? 0.0f : p[14] > 1.0f ? 1.0f : p[14];
-  const int layout = (int)(lv * 2.0f + 0.5f);
-  const float cuts = layout == LE_EQ_LAYOUT_CUTS ? 1.0f : 0.0f;
-  *shelves = layout == LE_EQ_LAYOUT_SHELVES;
-  hz[LE_EQB_LOWCUT] = (float)log2(LE_EQ_V(0));
-  db[LE_EQB_LOWCUT] = cuts;
-  lnq[LE_EQB_LOWCUT] = (float)ln_cut_q;
-  hz[LE_EQB_LOW] = (float)log2(LE_EQ_V(2));
-  db[LE_EQB_LOW] = (float)LE_EQ_V(1);
-  lnq[LE_EQB_LOW] = (float)log(LE_EQ_V(3));
-  hz[LE_EQB_LOMID] = (float)log2(LE_EQ_V(5));
-  db[LE_EQB_LOMID] = (float)LE_EQ_V(4);
-  lnq[LE_EQB_LOMID] = (float)log(LE_EQ_V(6));
-  hz[LE_EQB_HIMID] = (float)log2(LE_EQ_V(8));
-  db[LE_EQB_HIMID] = (float)LE_EQ_V(7);
-  lnq[LE_EQB_HIMID] = (float)log(LE_EQ_V(9));
-  hz[LE_EQB_HIGH] = (float)log2(LE_EQ_V(11));
-  db[LE_EQB_HIGH] = (float)LE_EQ_V(10);
-  lnq[LE_EQB_HIGH] = (float)log(LE_EQ_V(12));
-  hz[LE_EQB_HIGHCUT] = (float)log2(LE_EQ_V(13));
-  db[LE_EQB_HIGHCUT] = cuts;
-  lnq[LE_EQB_HIGHCUT] = (float)ln_cut_q;
-#undef LE_EQ_V
-}
-
-/* ---- Dynamics: Compressor, Transient, HP/Gate (#887 part 5) ----
+/* ---- Dynamics: Compressor, Transient, HP/Gate ----
  *
- * The ranges and tapers are the Looper X's own
- * (docs/plan/2026-10-20-looperx-derived-tables.md), and what happens inside
- * each module was measured in #891
- * (docs/plan/2026-10-23-looperx-dynamics-measured.md). Each constant below
- * says what it was fitted to. */
+ * The rows are the Looper X's own controls, on its own ranges and tapers
+ * (docs/plan/2026-10-20-looperx-derived-tables.md); the kernels are in
+ * engine_fx_lx_dynamics.c. */
 
-/* The make-up row is the gain the compressor applies, which is not the
- * Looper X's display: its 0..30 dB control applies 0..21.07 dB along a
- * measured curve, which the rack variants convert. The default is Ed's,
- * 3.25 dB (shown there as 1.8 dB). */
+/* The make-up row is the Looper X's 0..30 dB control, which applies 0 to
+ * 21.08 dB along its own curve. The default is Ed's (1.8 on the control,
+ * 3.25 dB applied). */
 static const le_fx_param_desc LE_FX_COMPRESSOR_PARAMS[] = {
     {"threshold", LE_FX_UNIT_DB, 0, 0.0f, -60.0f, LE_FX_CURVE_LINEAR, 0.35f, 0},
     {"ratio", LE_FX_UNIT_RATIO, 0, 1.0f, 100.0f, LE_FX_CURVE_RECIPROCAL, 0.76f,
      0},
-    {"attack", LE_FX_UNIT_MS, 0, 0.01f, 300.0f, LE_FX_CURVE_EXPONENTIAL, 0.5f,
+    {"attack", LE_FX_UNIT_MS, 0, 0.1f, 300.0f, LE_FX_CURVE_EXPONENTIAL, 0.5f,
      0},
-    {"release", LE_FX_UNIT_MS, 0, 5.0f, 4000.0f, LE_FX_CURVE_EXPONENTIAL, 0.5f,
+    {"release", LE_FX_UNIT_MS, 0, 10.0f, 4000.0f, LE_FX_CURVE_EXPONENTIAL, 0.5f,
      0},
-    {"makeup", LE_FX_UNIT_DB, 0, 0.0f, 30.0f, LE_FX_CURVE_LINEAR, 0.10833334f,
-     0},
+    {"makeup", LE_FX_UNIT_DB, 0, 0.0f, 30.0f, LE_FX_CURVE_LINEAR, 0.06f, 0},
 };
 /* Shown as the Looper X shows them, 0 to 100 %. */
 static const le_fx_param_desc LE_FX_TRANSIENT_PARAMS[] = {
@@ -4827,28 +4711,24 @@ static const le_fx_param_desc LE_FX_TRANSIENT_PARAMS[] = {
     {"sustain", LE_FX_UNIT_PERCENT, 0, 0.0f, 100.0f, LE_FX_CURVE_LINEAR, 0.5f,
      0},
 };
-/* The high-pass row is the corner the filter applies: the Looper X's
- * 1..1000 Hz control puts it at half the value it shows, and at its lowest
- * (shown as 1 Hz) runs no high-pass at all: a 60 dB drop there leaves no
- * low-frequency tail, which any filter at 0.5 Hz would. */
-/* The release and detector rows are segno's (#1644). Each starts at the
- * Looper X's measured gate (a 3.2 ms close, keyed on each sample's peak), so
- * a rack that sets only the first two rows, or leaves the rest at 0, plays
- * as the Looper X's. */
+/* The high-pass row is the Looper X's 1..1000 Hz control; the filter's
+ * -3 dB point sits at about 0.55 of it, and at its lowest the filter is
+ * flat within 0.16 dB. The release row is the time the gate takes to fall
+ * 20 dB. The detector row is segno's (#1644): at its lowest the gate keys
+ * on each sample's level, as the Looper X's does. */
 static const le_fx_param_desc LE_FX_HP_GATE_PARAMS[] = {
-    {"highpass", LE_FX_UNIT_HZ, 0, 0.5f, 500.0f, LE_FX_CURVE_EXPONENTIAL, 0.0f,
+    {"highpass", LE_FX_UNIT_HZ, 0, 1.0f, 1000.0f, LE_FX_CURVE_EXPONENTIAL, 0.0f,
      LE_FX_PARAM_OFF_AT_MIN},
     {"gate_threshold", LE_FX_UNIT_DB, 0, -120.0f, 0.0f, LE_FX_CURVE_LINEAR, 0.0f,
      0},
-    {"gate_release", LE_FX_UNIT_MS, 0, 3.2f, 2000.0f, LE_FX_CURVE_EXPONENTIAL,
-     0.0f, 0},
+    {"gate_release", LE_FX_UNIT_MS, 0, 1.0f, 3000.0f, LE_FX_CURVE_EXPONENTIAL,
+     0.25f, 0},
     {"gate_detector", LE_FX_UNIT_MS, 0, 0.5f, 100.0f, LE_FX_CURVE_EXPONENTIAL,
      0.0f, LE_FX_PARAM_OFF_AT_MIN},
 };
 
-/* 20 log10 |x| and back, through log2 and exp2. */
+/* A gain of [db] decibels, through exp2. */
 #define LE_DB_PER_OCTAVE 6.0205999132796239f /* 20 log10 2 */
-static inline float le_db_of(float x) { return LE_DB_PER_OCTAVE * log2f(x); }
 static inline float le_gain_of_db(float db) {
   return exp2f(db * (1.0f / LE_DB_PER_OCTAVE));
 }
@@ -4870,388 +4750,126 @@ static inline float fx_sanitize(float x) {
   return x;
 }
 
-/* ---- Compressor (LE_FX_COMPRESSOR) ----
+/* ---- Compressor (LE_FX_COMPRESSOR, SEG-129) ----
  *
- * Feed-forward, after Giannoulis, Massberg and Reiss ("Digital dynamic range
- * compressor design", JAES 2012), as the Looper X measured: a peak envelope
- * of the louder channel, a branching one-pole on |x| in the linear domain
- * (attack while |x| is above it, release while below), whose level in dB
- * feeds a quadratic soft knee LE_COMP_KNEE_DB wide; then the make-up. Both
- * channels take the same gain. Fitted to Ed's Rack's ladders and bursts, the
- * envelope's attack time constant is the attack setting and its release
- * time constant LE_COMP_REL_SHARE of the release setting. The whole passes
- * match to 0.25 dB RMS: every ladder step within 0.4 dB (a steady sine reads
- * about 0.3 dB higher on this envelope than on the Looper X's), the times to
- * half of each step change within about half, slower on long attacks and
- * faster on the shortest release. */
-#define LE_COMP_KNEE_DB 15.0f
-#define LE_COMP_REL_SHARE 0.47
+ * The Looper X's compressor (engine_fx_lx_dynamics.c; against the rig's
+ * captures of the Drum and Vocal racks' its mean residual is -137 dB). The
+ * rows are its own controls: threshold, ratio, attack, release and
+ * make-up; the knee is 15 dB and the mix all wet, as every rack sets them.
+ * The envelope, the curve's glides and the make-up run on their own sample
+ * counts, so the update only hands on the rows that moved. */
+#include "engine_fx_lx_dynamics.h"
 
 typedef struct le_fx_comp {
-  le_fx_glide thr;   /* threshold, dB */
-  le_fx_glide slope; /* 1 - 1 / ratio */
-  le_fx_glide mk;    /* make-up, dB */
-  float att;         /* envelope coefficients */
-  float rel;
-  float att_p;       /* the settings they were computed from */
-  float rel_p;
-  float env; /* the peak envelope, linear */
+  le_lx_comp c;
 } le_fx_comp;
-
-/* The quadratic soft knee: the gain reduction in dB at [over] dB above the
- * threshold, for slope 1 - 1 / ratio. */
-static inline float le_comp_knee(float over, float slope) {
-  const float w = LE_COMP_KNEE_DB;
-  if (2.0f * over <= -w) return 0.0f;
-  if (2.0f * over >= w) return slope * over;
-  const float t = over + 0.5f * w;
-  return slope * t * t * (0.5f / w);
-}
 
 static void fx_comp_update(void* ks, le_fx_dyn_head* h, const float* p, int sr,
                            int f) {
-  le_fx_comp* c = (le_fx_comp*)ks;
-  const int settle = (f & LE_FX_DYN_SETTLE) != 0;
-  if (!f) return;
-  const le_fx_param_desc* d = LE_FX_COMPRESSOR_PARAMS;
-  if ((f & LE_FX_DYN_NEW_RATE) || settle || p[2] != c->att_p ||
-      p[3] != c->rel_p) {
-    c->att_p = p[2];
-    c->rel_p = p[3];
-    c->att = le_one_pole(le_fx_desc_value(&d[2], p[2]) * 1e-3, sr);
-    c->rel = le_one_pole(
-        le_fx_desc_value(&d[3], p[3]) * 1e-3 * LE_COMP_REL_SHARE, sr);
+  le_fx_comp* q = (le_fx_comp*)ks;
+  float v[5];
+  for (int i = 0; i < 5; ++i) v[i] = le_fx_clamp01(p[i]);
+  if (f & (LE_FX_DYN_NEW_RATE | LE_FX_DYN_SETTLE)) {
+    le_lx_comp_prepare(&q->c, (float)(sr > 0 ? sr : 48000), v);
+  } else if (f & LE_FX_DYN_CHANGED) {
+    for (int i = 0; i < 5; ++i) {
+      if (v[i] != q->c.p[i]) le_lx_comp_set(&q->c, i, v[i]);
+    }
   }
-  const float k = settle ? 1.0f : h->k;
-  int moving = le_fx_glide_step(&c->thr, (float)le_fx_desc_value(&d[0], p[0]), k);
-  moving |= le_fx_glide_step(
-      &c->slope, (float)(1.0 - 1.0 / le_fx_desc_value(&d[1], p[1])), k);
-  moving |= le_fx_glide_step(&c->mk, (float)le_fx_desc_value(&d[4], p[4]), k);
-  h->moving = moving;
+  h->moving = 0;
 }
 
 static void fx_comp_kprocess(void* ks, float* l, float* r) {
-  le_fx_comp* c = (le_fx_comp*)ks;
-  const float x0 = fx_sanitize(*l);
-  const float x1 = fx_sanitize(*r);
-  const float thr = le_fx_glide_next(&c->thr);
-  const float slope = le_fx_glide_next(&c->slope);
-  const float mk = le_fx_glide_next(&c->mk);
-  const float peak = fmaxf(fabsf(x0), fabsf(x1));
-  float env = peak + (peak > c->env ? c->att : c->rel) * (c->env - peak);
-  if (env < 1e-9f) env = 0.0f; /* settled: no denormal tail */
-  c->env = env;
-  const float gr =
-      env > 0.0f ? le_comp_knee(le_db_of(env) - thr, slope) : 0.0f;
-  const float g = le_gain_of_db(mk - gr);
-  *l = x0 * g;
-  *r = x1 * g;
+  le_fx_comp* q = (le_fx_comp*)ks;
+  float x0 = fx_sanitize(*l), x1 = fx_sanitize(*r);
+  le_lx_comp_tick(&q->c, &x0, &x1);
+  *l = x0;
+  *r = x1;
 }
 
-/* Exposed for the native tests: the compressor's static curve, the gain
- * reduction in dB an envelope level [in_db] gives at settings [p]. */
-float le_comp_static_gr_for_test(const float* p, float in_db) {
-  const le_fx_param_desc* d = LE_FX_COMPRESSOR_PARAMS;
-  return le_comp_knee(in_db - (float)le_fx_desc_value(&d[0], p[0]),
-                      (float)(1.0 - 1.0 / le_fx_desc_value(&d[1], p[1])));
-}
-
-/* ---- Transient (LE_FX_TRANSIENT) ----
+/* ---- Transient (LE_FX_TRANSIENT, SEG-129) ----
  *
- * A differential-envelope shaper, fitted to the Drum Rack's (#891): the
- * louder channel's peak envelope (instant rise, a LE_TR_PEAK_REL_S fall) and
- * two followers of it.
- * - The attack follower climbs to the peak envelope over
- *   LE_TR_ATK_MIN_S * LE_TR_ATK_SPAN^length and falls with it at once. While
- *   a sound starts, the peak envelope leads it by the share
- *   ra = (env - follower) / env, and the attack gain is 1 + a * LE_TR_ATK_K
- *   * ra, its reciprocal for a cut (a from -1 at 0 % to +1 at 100 %).
- * - The sustain follower climbs over LE_TR_SUS_RISE_S and falls over
- *   LE_TR_SUS_FALL_S, so after a sound starts to decay it sits above the
- *   peak envelope by the share rs = 1 - env / follower. The sustain gain
- *   rises toward LE_TR_SUS_K * rs over LE_TR_SUS_LIFT_S and drops back at
- *   once, and is applied as 1 + s * gain, or its reciprocal for a cut.
- * A held tone leads neither follower and keeps its level, up to the peak
- * envelope's ripple on a low note: at 100 % the attack gain moves by up to
- * 1.6 dB within each cycle at 40 Hz, 0.9 dB at 80 Hz and 0.5 dB at 160 Hz
- * (the captures held only a 1 kHz tone). Gains in the
- * linear domain saturate, as the Looper X's do: at 100 % an onset rises by
- * at most 1 + LE_TR_ATK_K (+15.2 dB) whatever its size, and after a 30 dB
- * drop the sustain lift peaks near +19 dB about 290 ms in (measured:
- * +18.3 dB at 286 ms). LE_TR_FLOOR keeps a decay into silence from reading
- * as an endless drop. Against the 16 measured passes the crest gains match
- * to 0.4 dB RMS or better on the onsets and under 1 dB on the decays.
- *
- * The peak envelope ripples once a cycle, and on samples alone (#1547)
- * both the height of each rise and the gain's step at it depend on where
- * the samples fall on the cycle: a pattern that beats with the rate,
- * which is aliasing (-47 dB on a 1319 Hz note at 48 kHz). So the level
- * feeding the envelope is the true peak between samples, the vertex of
- * the parabola through the three around a strict local maximum, held to
- * a sine's (le_tr_true_peak), and the gain is smoothed over LE_TR_GAIN_S,
- * too short to move a measured crest gain.
- * Folds then stay under -69 dB at every factory setting up to E6, at 44.1,
- * 48 and 96 kHz. */
-#define LE_TR_PEAK_REL_S 0.090
-#define LE_TR_ATK_MIN_S 0.00312 /* the attack follower at 0 % length */
-#define LE_TR_ATK_SPAN 7.12     /* ... and this many times that at 100 % */
-#define LE_TR_ATK_K 4.72f
-#define LE_TR_SUS_RISE_S 0.095
-#define LE_TR_SUS_FALL_S 0.080
-#define LE_TR_SUS_LIFT_S 0.038
-#define LE_TR_SUS_K 13.4f
-#define LE_TR_FLOOR 1e-5f
-#define LE_TR_GAIN_S 0.0001 /* the gain's smoothing */
-/* The most the true peak may read above its sample: a sine's, up to
- * 2.1 kHz at 48 kHz. A sharp click's parabola would read up to 12.5 %
- * high, which is no sine's peak. */
-#define LE_TR_PEAK_LIFT 0.01f
-
+ * The Looper X's transient shaper (engine_fx_lx_dynamics.c; against the
+ * rig's captures of the Drum Rack's its mean residual is -128 dB): Attack,
+ * Attack Length and Sustain, the rest at the Looper X's defaults. It clips
+ * at full scale, as the Looper X's does. */
 typedef struct le_fx_transient {
-  le_fx_glide atk; /* attack amount, -1..1 */
-  le_fx_glide sus; /* sustain amount, -1..1 */
-  float peak_rel;  /* coefficients */
-  float rise;
-  float sus_rise;
-  float sus_fall;
-  float lift;
-  float peak; /* the peak envelope */
-  float riser; /* the attack follower */
-  float faller; /* the sustain follower */
-  float sus_gain; /* the sustain lift before its amount, linear */
-  float gain_c;   /* the gain's smoothing coefficient */
-  float dg;       /* the smoothed gain less 1 (0 when zeroed: unity) */
-  float a1;       /* the last two levels, for the true peak */
-  float a2;
+  le_lx_transient t;
 } le_fx_transient;
 
 static void fx_transient_update(void* ks, le_fx_dyn_head* h, const float* p,
                                 int sr, int f) {
-  le_fx_transient* t = (le_fx_transient*)ks;
-  const int settle = (f & LE_FX_DYN_SETTLE) != 0;
-  if (!f) return;
-  const int changed = (f & LE_FX_DYN_CHANGED) != 0;
-  if (changed) {
-    const float len = p[1] < 0.0f ? 0.0f : p[1] > 1.0f ? 1.0f : p[1];
-    t->rise = le_one_pole(LE_TR_ATK_MIN_S * pow(LE_TR_ATK_SPAN, len), sr);
+  le_fx_transient* q = (le_fx_transient*)ks;
+  float v[3];
+  for (int i = 0; i < 3; ++i) v[i] = le_fx_clamp01(p[i]);
+  if (f & (LE_FX_DYN_NEW_RATE | LE_FX_DYN_SETTLE)) {
+    le_lx_transient_prepare(&q->t, (float)(sr > 0 ? sr : 48000), v);
+  } else if (f & LE_FX_DYN_CHANGED) {
+    for (int i = 0; i < 3; ++i) {
+      if (v[i] != q->t.p[i]) le_lx_transient_set(&q->t, i, v[i]);
+    }
   }
-  if (f & LE_FX_DYN_NEW_RATE) {
-    t->peak_rel = le_one_pole(LE_TR_PEAK_REL_S, sr);
-    t->sus_rise = le_one_pole(LE_TR_SUS_RISE_S, sr);
-    t->sus_fall = le_one_pole(LE_TR_SUS_FALL_S, sr);
-    t->lift = le_one_pole(LE_TR_SUS_LIFT_S, sr);
-    t->gain_c = le_one_pole(LE_TR_GAIN_S, sr);
-  }
-  const float k = settle ? 1.0f : h->k;
-  const float a = p[0] < 0.0f ? 0.0f : p[0] > 1.0f ? 1.0f : p[0];
-  const float s = p[2] < 0.0f ? 0.0f : p[2] > 1.0f ? 1.0f : p[2];
-  int moving = le_fx_glide_step(&t->atk, 2.0f * a - 1.0f, k);
-  moving |= le_fx_glide_step(&t->sus, 2.0f * s - 1.0f, k);
-  h->moving = moving;
-}
-
-/* The level's peak between the samples, read on the sample after a strict
- * local maximum [a1] (between [a2] before it and [a0] after): the vertex of
- * the parabola through the three, at most LE_TR_PEAK_LIFT above [a1].
- * Anything else, a flat top or a step included, is its own sample [a0]. */
-static inline float le_tr_true_peak(float a2, float a1, float a0) {
-  if (!(a1 > a0 && a1 > a2)) return a0;
-  const float d0 = a1 - a0; /* both > 0 */
-  const float d2 = a1 - a2;
-  const float sum = d0 + d2;
-  /* (d2 - d0)^2 / (8 (d0 + d2)), in terms that cannot overflow */
-  const float q = sum < INFINITY ? (d2 - d0) / sum : 0.0f;
-  const float v = fminf(a1 + 0.125f * (d2 - d0) * q, a1 * (1.0f + LE_TR_PEAK_LIFT));
-  return v > a0 ? v : a0;
+  h->moving = 0;
 }
 
 static void fx_transient_kprocess(void* ks, float* l, float* r) {
-  le_fx_transient* t = (le_fx_transient*)ks;
-  const float x0 = fx_sanitize(*l);
-  const float x1 = fx_sanitize(*r);
-  const float atk = le_fx_glide_next(&t->atk);
-  const float sus = le_fx_glide_next(&t->sus);
-  const float level = fmaxf(fabsf(x0), fabsf(x1));
-  const float x = le_tr_true_peak(t->a2, t->a1, level);
-  t->a2 = t->a1;
-  t->a1 = level;
-  const float pk = x > t->peak ? x : x + t->peak_rel * (t->peak - x);
-  t->peak = pk;
-  t->riser = pk < t->riser ? pk : pk + t->rise * (t->riser - pk);
-  t->faller = pk + (pk > t->faller ? t->sus_rise : t->sus_fall) *
-                       (t->faller - pk);
-  float rs = 1.0f - (pk + LE_TR_FLOOR) / (t->faller + LE_TR_FLOOR);
-  if (rs < 0.0f) rs = 0.0f;
-  const float want = LE_TR_SUS_K * rs;
-  t->sus_gain = want < t->sus_gain ? want
-                                   : want + t->lift * (t->sus_gain - want);
-  if (t->sus_gain < 1e-9f) t->sus_gain = 0.0f; /* no denormal tail */
-  if (atk == 0.0f && sus == 0.0f) {
-    t->dg = 0.0f;
-    *l = x0;
-    *r = x1;
-    return; /* neutral: the identity */
-  }
-  const float ra = (pk - t->riser) / (pk + LE_TR_FLOOR);
-  const float ga = 1.0f + fabsf(atk) * LE_TR_ATK_K * ra;
-  const float gs = 1.0f + fabsf(sus) * t->sus_gain;
-  const float g = (atk >= 0.0f ? ga : 1.0f / ga) * (sus >= 0.0f ? gs : 1.0f / gs);
-  const float dg = g - 1.0f;
-  t->dg = dg + t->gain_c * (t->dg - dg);
-  const float gain = 1.0f + t->dg;
-  *l = x0 * gain;
-  *r = x1 * gain;
+  le_fx_transient* q = (le_fx_transient*)ks;
+  float x0 = fx_sanitize(*l), x1 = fx_sanitize(*r);
+  le_lx_transient_tick(&q->t, &x0, &x1);
+  *l = x0;
+  *r = x1;
 }
 
-/* ---- HP/Gate (LE_FX_HP_GATE) ----
+/* ---- HP/Gate (LE_FX_HP_GATE, SEG-129) ----
  *
- * As the Vocal and Vocal Tuner racks' measured (#891). A 12 dB/octave
- * high-pass: the high-pass output of a Chamberlin state-variable filter at
- * Q 2/3 (F = 2 sin(pi fc / fs)), which matches the captures to 0.02 dB RMS,
- * their slight lift above the corner included. It is off at the bottom of
- * its range, and fades in and out over the smoothing time. Then a gate keyed on the
- * filtered signal: it opens on the first sample whose level (the louder
- * channel's |x|) reaches the threshold, and closes LE_GATE_HOLD_S after the
- * level last reached LE_GATE_HYST_DB under it. Opening and closing ramp the
- * gain; the close is the Looper X's 2.7 dB/ms fall (a 3.2 ms time constant),
- * or the release row's.
- *
- * With the detector row on (#1644), the gate closes on the level averaged
- * over that time constant (the louder channel's mean square), so a steady
- * floor reads as its RMS rather than its highest peaks and a fading note
- * closes it as it reaches the floor. It opens on that average reaching the
- * threshold, or on a single peak LE_GATE_PEAK_DB over it, which no noise
- * floor that closes it reaches (white noise's peaks stand about 13 dB over
- * its RMS within a hold) and the first crest of a note does: the attack is
- * not lost while the average catches up. Such a gate starts shut. */
-#define LE_HPG_DAMP 1.5f /* 1 / Q */
-#define LE_GATE_HYST_DB 6.0
-#define LE_GATE_HOLD_S 0.250
-#define LE_GATE_OPEN_S 0.00005
-#define LE_GATE_PEAK_DB 10.0 /* the detector on: a peak opens this far over */
-
+ * The Looper X's high-pass into its gate, behind the Vocal racks' HP/Gate
+ * (engine_fx_lx_dynamics.c; against the rig's captures its mean residual is
+ * -137 dB). The gate keys on the high-passed signal. The detector row is
+ * segno's own (#1644, the Guitar Rack's gate): above its lowest the gate
+ * keys on the level's mean square over that time, and a single sample
+ * 10 dB over the threshold opens it at once. */
 typedef struct le_fx_hp_gate {
-  float lhz; /* the corner now, log2 Hz */
-  float tgt_lhz;
-  float f;      /* the filter's frequency coefficient */
-  float lp[2];  /* its low-pass and band-pass states, per channel */
-  float bp[2];
-  float open_at;     /* gate thresholds, linear */
-  float close_at;
-  float open_c;      /* gate coefficients */
-  float close_c;
-  int32_t hold_n;
-  int32_t rms;  /* close on the mean square (the detector row on) */
-  float env_c;  /* its smoothing coefficient */
-  float env;    /* the mean square now */
-  float peak_at; /* the detector on: the peak that opens at once */
-  float rel_p, det_p; /* the release and detector rows the coefficients are for */
-  float gain; /* gate gain now */
-  int32_t hold;
-  int32_t open;
-  float wet;     /* the high-pass's share of the output: 1 on, 0 off */
-  float tgt_wet;
+  float det; /* the detector row the gate was prepared with */
+  le_lx_hp hp;
+  le_lx_gate gate;
 } le_fx_hp_gate;
 
-static void le_hpg_design(le_fx_hp_gate* q, int sr) {
-  q->f = (float)(2.0 * sin(3.14159265358979323846 * exp2((double)q->lhz) /
-                           (double)(sr > 0 ? sr : 48000)));
+/* The detector's time in ms at setting [v], or 0 for none. */
+static float le_hpg_detector_ms(float v) {
+  return v > 0.0f ? (float)le_fx_desc_value(&LE_FX_HP_GATE_PARAMS[3], v)
+                  : 0.0f;
 }
 
 static void fx_hp_gate_update(void* ks, le_fx_dyn_head* h, const float* p,
                               int sr, int f) {
   le_fx_hp_gate* q = (le_fx_hp_gate*)ks;
-  const int settle = (f & LE_FX_DYN_SETTLE) != 0;
-  if (!f) return;
-  const int new_rate = (f & LE_FX_DYN_NEW_RATE) != 0;
-  const le_fx_param_desc* d = LE_FX_HP_GATE_PARAMS;
-  if (new_rate) {
-    q->open_c = le_one_pole(LE_GATE_OPEN_S, sr);
-    q->hold_n = (int32_t)(LE_GATE_HOLD_S * (double)(sr > 0 ? sr : 48000));
-  }
-  if (new_rate || settle || p[2] != q->rel_p) {
-    q->rel_p = p[2];
-    q->close_c = le_one_pole(le_fx_desc_value(&d[2], p[2]) * 1e-3, sr);
-  }
-  if (new_rate || settle || p[3] != q->det_p) {
-    q->det_p = p[3];
-    q->rms = p[3] > 0.0f;
-    if (q->rms) q->env_c = le_one_pole(le_fx_desc_value(&d[3], p[3]) * 1e-3, sr);
-    q->env = 0.0f;
-  }
-  if (f & LE_FX_DYN_CHANGED) {
-    q->tgt_lhz = (float)log2(le_fx_desc_value(&d[0], p[0]));
-    q->tgt_wet = p[0] > 0.0f ? 1.0f : 0.0f;
-    const double thr = le_fx_desc_value(&d[1], p[1]);
-    q->open_at = le_gain_of_db((float)thr);
-    q->close_at = le_gain_of_db((float)(thr - LE_GATE_HYST_DB));
-    q->peak_at = le_gain_of_db((float)(thr + LE_GATE_PEAK_DB));
-    if (q->rms) { /* compared as mean squares */
-      q->open_at *= q->open_at;
-      q->close_at *= q->close_at;
+  const float fs = (float)(sr > 0 ? sr : 48000);
+  const float g[2] = {le_fx_clamp01(p[1]), le_fx_clamp01(p[2])};
+  const float det = le_fx_clamp01(p[3]);
+  if (f & (LE_FX_DYN_NEW_RATE | LE_FX_DYN_SETTLE)) {
+    le_lx_hp_prepare(&q->hp, fs, le_fx_clamp01(p[0]));
+    q->det = det;
+    le_lx_gate_prepare(&q->gate, fs, g, le_hpg_detector_ms(det));
+  } else if (f & LE_FX_DYN_CHANGED) {
+    if (le_fx_clamp01(p[0]) != q->hp.p) le_lx_hp_set(&q->hp, le_fx_clamp01(p[0]));
+    if (det != q->det) { /* a new detector starts the gate afresh */
+      q->det = det;
+      le_lx_gate_prepare(&q->gate, fs, g, le_hpg_detector_ms(det));
+    }
+    for (int i = 0; i < 2; ++i) {
+      if (g[i] != q->gate.p[i]) le_lx_gate_set(&q->gate, i, g[i]);
     }
   }
-  /* The corner glides in octaves; the filter is redesigned while it moves
-   * (a state-variable filter takes a coefficient change without a click). */
-  if (settle) {
-    /* A fresh peak gate starts open, so it never cuts into the first sound
-     * it is handed; with nothing to hold it open it closes after the hold.
-     * One that opens on a peak or the average starts shut: it opens on the
-     * first crest anyway, and starting open would let the floor through
-     * for the hold and the release. */
-    q->open = !q->rms;
-    q->gain = q->open ? 1.0f : 0.0f;
-    q->hold = q->open ? q->hold_n : 0;
-  }
-  if (q->lhz != q->tgt_lhz || new_rate) {
-    le_fx_step_toward(&q->lhz, q->tgt_lhz, settle ? 1.0f : h->k);
-    le_hpg_design(q, sr);
-  }
-  le_fx_step_toward(&q->wet, q->tgt_wet, settle ? 1.0f : h->k);
-  if (q->wet == 0.0f) { /* off: the filter starts clean when it comes back */
-    q->lp[0] = q->lp[1] = 0.0f;
-    q->bp[0] = q->bp[1] = 0.0f;
-  }
-  h->moving = q->lhz != q->tgt_lhz || q->wet != q->tgt_wet;
+  h->moving = 0;
 }
 
 static void fx_hp_gate_kprocess(void* ks, float* l, float* r) {
   le_fx_hp_gate* q = (le_fx_hp_gate*)ks;
-  float y[2] = {fx_sanitize(*l), fx_sanitize(*r)};
-  if (q->wet > 0.0f) {
-    for (int c = 0; c < 2; ++c) {
-      const float hp = y[c] - q->lp[c] - LE_HPG_DAMP * q->bp[c];
-      q->bp[c] += q->f * hp;
-      q->lp[c] += q->f * q->bp[c];
-      y[c] = q->wet >= 1.0f ? hp : y[c] + q->wet * (hp - y[c]);
-    }
-  }
-  float x = fmaxf(fabsf(y[0]), fabsf(y[1]));
-  const int crest = q->rms && x >= q->peak_at;
-  if (q->rms) {
-    q->env = x * x + q->env_c * (q->env - x * x);
-    x = q->env;
-  }
-  /* Open at the threshold; the hold restarts whenever the level is back
-   * within the hysteresis, so the gate closes only once it has stayed under
-   * close_at for the whole hold. */
-  if (crest || x >= q->open_at) {
-    q->open = 1;
-    q->hold = q->hold_n;
-  } else if (x >= q->close_at) {
-    q->hold = q->hold_n;
-  } else if (q->hold > 0) {
-    q->hold--;
-  } else {
-    q->open = 0;
-  }
-  const float tgt = q->open ? 1.0f : 0.0f;
-  float g = tgt + (q->open ? q->open_c : q->close_c) * (q->gain - tgt);
-  if (g < 1e-6f) g = 0.0f;
-  if (g > 1.0f - 1e-7f) g = 1.0f;
-  q->gain = g;
-  *l = y[0] * g;
-  *r = y[1] * g;
+  float x0 = fx_sanitize(*l), x1 = fx_sanitize(*r);
+  le_lx_hp_tick(&q->hp, &x0, &x1);
+  le_lx_gate_tick(&q->gate, &x0, &x1);
+  *l = x0;
+  *r = x1;
 }
 
 /* ---- Modulation and filter: Doubler, Chorus, Wah (#887 part 6) ----

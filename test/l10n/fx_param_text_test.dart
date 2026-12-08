@@ -44,15 +44,15 @@ const _english = <String, List<String>>{
   'eq.layout': ['Shelves', 'Bells, cuts', 'Bells'],
   'compressor.threshold': ['0.0 dB', '-21.0 dB', '-60.0 dB'],
   'compressor.ratio': ['1.0:1', '4.0:1', '100:1'],
-  'compressor.attack': ['0.01 ms', '1.7 ms', '300 ms'],
-  'compressor.release': ['5.0 ms', '141 ms', '4000 ms'],
-  'compressor.makeup': ['0.0 dB', '3.3 dB', '30.0 dB'],
+  'compressor.attack': ['0.10 ms', '5.5 ms', '300 ms'],
+  'compressor.release': ['10.0 ms', '200 ms', '4000 ms'],
+  'compressor.makeup': ['0.0 dB', '1.8 dB', '30.0 dB'],
   'transient.attack': ['0%', '50%', '100%'],
   'transient.attack_length': ['0%', '50%', '100%'],
   'transient.sustain': ['0%', '50%', '100%'],
-  'hpGate.highpass': ['Off', 'Off', '500 Hz'],
+  'hpGate.highpass': ['Off', 'Off', '1.0 kHz'],
   'hpGate.gate_threshold': ['-120.0 dB', '-120.0 dB', '0.0 dB'],
-  'hpGate.gate_release': ['3.2 ms', '3.2 ms', '2000 ms'],
+  'hpGate.gate_release': ['1.0 ms', '7.4 ms', '3000 ms'],
   'hpGate.gate_detector': ['Off', 'Off', '100 ms'],
   'doubler.mix': ['0%', '100%', '100%'],
   'doubler.separation': ['0%', '100%', '100%'],
@@ -164,15 +164,15 @@ const _spanish = <String, List<String>>{
   'eq.layout': ['Shelving', 'Con cortes', 'Campanas'],
   'compressor.threshold': ['0,0 dB', '-21,0 dB', '-60,0 dB'],
   'compressor.ratio': ['1,0:1', '4,0:1', '100:1'],
-  'compressor.attack': ['0,01 ms', '1,7 ms', '300 ms'],
-  'compressor.release': ['5,0 ms', '141 ms', '4000 ms'],
-  'compressor.makeup': ['0,0 dB', '3,3 dB', '30,0 dB'],
+  'compressor.attack': ['0,10 ms', '5,5 ms', '300 ms'],
+  'compressor.release': ['10,0 ms', '200 ms', '4000 ms'],
+  'compressor.makeup': ['0,0 dB', '1,8 dB', '30,0 dB'],
   'transient.attack': ['0%', '50%', '100%'],
   'transient.attack_length': ['0%', '50%', '100%'],
   'transient.sustain': ['0%', '50%', '100%'],
-  'hpGate.highpass': ['Apagado', 'Apagado', '500 Hz'],
+  'hpGate.highpass': ['Apagado', 'Apagado', '1,0 kHz'],
   'hpGate.gate_threshold': ['-120,0 dB', '-120,0 dB', '0,0 dB'],
-  'hpGate.gate_release': ['3,2 ms', '3,2 ms', '2000 ms'],
+  'hpGate.gate_release': ['1,0 ms', '7,4 ms', '3000 ms'],
   'hpGate.gate_detector': ['Apagado', 'Apagado', '100 ms'],
   'doubler.mix': ['0%', '100%', '100%'],
   'doubler.separation': ['0%', '100%', '100%'],
@@ -291,10 +291,10 @@ void main() {
 
     test('keeps two decimals below 1 ms', () {
       final attack = TrackEffectType.compressor.params[2];
-      expect(en.fxParamValueText(attack, 0), '0.01 ms');
-      // 0.01 * 30000^0.3 = 0.22 ms.
-      expect(en.fxParamValueText(attack, 0.3), '0.22 ms');
-      expect(es.fxParamValueText(attack, 0.3), '0,22 ms');
+      expect(en.fxParamValueText(attack, 0), '0.10 ms');
+      // 0.1 * 3000^0.1 = 0.22 ms.
+      expect(en.fxParamValueText(attack, 0.1), '0.22 ms');
+      expect(es.fxParamValueText(attack, 0.1), '0,22 ms');
       // 0.999 ms rounds to 1.00, so it reads with one decimal.
       expect(en.fxParamValueText(attack, attack.settingFor(0.999)), '1.0 ms');
     });

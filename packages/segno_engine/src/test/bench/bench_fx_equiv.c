@@ -164,6 +164,12 @@ static const char* const k_moved[] = {
      * captures. */
     "roomverb",
     "spring",
+    /* SEG-129: the EQ, Compressor, Transient and HP/Gate match the Looper
+     * X's. */
+    "eq",
+    "comp",
+    "transient",
+    "hpgate",
     NULL,
 };
 
