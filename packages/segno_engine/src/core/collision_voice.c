@@ -2222,10 +2222,20 @@ int32_t le_collision_held(const le_collision* d, uint32_t origin) {
   return d != NULL && origin_held(d, origin);
 }
 
-/* Segno: a voice the engine ends fades over 1 ms, then is silenced. */
+/* Segno: the keys mono has heard are let go without a note off: the
+ * engine ended its voice, so letting go of the current key must not bring
+ * back an earlier one. */
+static void mono_forget(le_collision* d) {
+  memset(d->mono_active, 0, sizeof(d->mono_active));
+  d->mono_cur = 0;
+}
+
+/* Segno: a voice the engine ends fades over 1 ms, then is silenced. In
+ * mono, its keys go with it. */
 static void voice_fade(le_collision* d, int32_t i) {
   le_collision_voice* v = &d->voices[i];
   if (v->active && v->fade_left == 0) v->fade_left = d->block;
+  if (i == 0 && voice_count(d) == 1) mono_forget(d);
 }
 
 void le_collision_cut(le_collision* d) {
@@ -2241,6 +2251,7 @@ void le_collision_cut(le_collision* d) {
     voice_fade(d, i);
   }
   d->busy = 0;
+  mono_forget(d);
   d->bend = d->mod = d->pressure = 0.0f;
 }
 

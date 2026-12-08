@@ -429,6 +429,34 @@ static void test_collision_fading_slot(void) {
   CHECK(opr_peak(l + N / 2, N / 2) > 0.001f);
 }
 
+/* Mono after Cut or the voice budget: the keys it held are gone, so
+ * letting go of a later key does not bring back an earlier one, which no
+ * note off would ever end. */
+static void test_collision_mono_cut(void) {
+  printf("test_collision_mono_cut\n");
+  enum { N = 480 };
+  static float l[N], r[N];
+  for (int32_t k = 0; k < 2; ++k) {
+    collision_reference(&g_collision);
+    collision_set(&g_collision, LE_COLLISION_POLYPHONY, 0.0f);
+    CHECK(le_collision_note_on(&g_collision, 1, 60, 100, 1) == 0);
+    le_collision_render(&g_collision, l, r, N);
+    if (k) {
+      CHECK(le_collision_fade_oldest(&g_collision) == 1);
+    } else {
+      le_collision_cut(&g_collision);
+    }
+    le_collision_render(&g_collision, l, r, N);
+    CHECK(le_collision_note_on(&g_collision, 2, 62, 100, 1) == 0);
+    le_collision_render(&g_collision, l, r, N);
+    CHECK(g_collision.voices[0].note == 62 && g_collision.voices[0].held == 1);
+    le_collision_note_off(&g_collision, 2);
+    le_collision_render(&g_collision, l, r, N);
+    CHECK(g_collision.voices[0].note == 62 && g_collision.voices[0].held == 0);
+    CHECK(le_collision_held(&g_collision, 1) == 0 && le_collision_held(&g_collision, 2) == 0);
+  }
+}
+
 /* Rendering in any block size gives the same samples. */
 static void collision_play(le_collision* d, float* l, float* r, int32_t n, int32_t block) {
   static const int32_t at[2] = {4000, 6000};
@@ -690,6 +718,7 @@ static void run_collision_tests(void) {
   test_collision_fade_heard();
   test_collision_after_fade();
   test_collision_fading_slot();
+  test_collision_mono_cut();
   test_collision_block_size();
   test_engine_collision_slot_matches_offline();
   test_engine_collision_params_and_switching();
