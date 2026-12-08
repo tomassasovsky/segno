@@ -45,8 +45,10 @@ final class PresetLibrary {
 
   /// Walks [root] and reads every `.adv` and `.adg` under it, each file
   /// once. Hidden files and folders (names starting with `.`, such as the
-  /// `._` files macOS leaves on FAT drives) are skipped, and so are links
-  /// and folders that cannot be listed. Entries come in path order.
+  /// `._` files macOS leaves on FAT drives) are skipped, and so are links,
+  /// folders that cannot be listed, and entries a listing reports as an
+  /// error; the rest of that folder is still walked. Entries come in path
+  /// order.
   static Future<PresetLibrary> scan(Directory root) async {
     final entries = <LibraryEntry>[];
     await _walk(root, const [], entries);
@@ -72,12 +74,17 @@ final class PresetLibrary {
     List<String> folders,
     List<LibraryEntry> entries,
   ) async {
-    final List<FileSystemEntity> children;
-    try {
-      children = await directory.list(followLinks: false).toList();
-    } on FileSystemException {
-      return;
-    }
+    // A listing reports a folder it cannot open, or an entry it cannot
+    // stat, as an error event and goes on; the entries it did list are
+    // walked.
+    final children = <FileSystemEntity>[];
+    await directory
+        .list(followLinks: false)
+        .handleError(
+          (Object _) {},
+          test: (error) => error is FileSystemException,
+        )
+        .forEach(children.add);
     children.sort((a, b) => a.path.compareTo(b.path));
     for (final child in children) {
       final base = p.basename(child.path);

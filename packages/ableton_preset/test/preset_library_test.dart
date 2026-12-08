@@ -130,6 +130,18 @@ void main() {
         : false,
   );
 
+  test('skips an entry the listing fails on and walks the rest', () async {
+    write('A.adv', drift());
+    write('Sub/B.adv', drift());
+    final failing = _FailingListing(root, [
+      File(p.join(root.path, 'A.adv')),
+      FileSystemException('cannot stat', p.join(root.path, 'Bad.adv')),
+      Directory(p.join(root.path, 'Sub')),
+    ]);
+    final entries = (await PresetLibrary.scan(failing)).entries;
+    expect([for (final entry in entries) entry.name], ['A', 'B']);
+  });
+
   test('lists nothing for a folder that does not exist', () async {
     final library = await PresetLibrary.scan(
       Directory(p.join(root.path, 'none')),
@@ -141,3 +153,33 @@ void main() {
 
 bool _isRoot() =>
     (Process.runSync('id', ['-u']).stdout as String).trim() == '0';
+
+/// A folder whose listing yields [events] in order: each entity as an
+/// entry, each exception as an error event, as `Directory.list` reports an
+/// entry it cannot read.
+final class _FailingListing implements Directory {
+  new(this._real, this.events);
+
+  final Directory _real;
+  final List<Object> events;
+
+  @override
+  String get path => _real.path;
+
+  @override
+  Stream<FileSystemEntity> list({
+    bool recursive = false,
+    bool followLinks = true,
+  }) async* {
+    for (final event in events) {
+      if (event is FileSystemEntity) {
+        yield event;
+      } else {
+        yield* Stream.error(event);
+      }
+    }
+  }
+
+  @override
+  Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
