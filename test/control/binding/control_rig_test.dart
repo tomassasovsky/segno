@@ -28,9 +28,21 @@ void main() {
       params: {'Pitch': 1, 'Pitch Shift': 0.75, 'Pitch Mix': 1},
     ),
   ).copyWith(slotId: 'pitch');
+  // A Dub Rack Parametric EQ: its one bell is the high-mid band's rows 7..9,
+  // and the low-mid band's rows 4..6 are fixed.
+  final para = fxModuleEntry(
+    kFxModules.firstWhere((module) => module.name == 'Parametric EQ'),
+    const FxPreset(
+      family: 'Dub Rack',
+      name: 'p',
+      id: 'p',
+      type: 0,
+      params: {'Para EQ': 1, 'EQ Mid Gain': 0.7},
+    ),
+  ).copyWith(slotId: 'para');
   final rig = ControlRig(
     chains: {
-      track: [drive, pitch],
+      track: [drive, pitch, para],
       lane: const [],
     },
     mixTargets: const [TrackVolumeTarget(0)],
@@ -38,10 +50,10 @@ void main() {
 
   group('ControlRig', () {
     test('answers a chain address as the looper does', () {
-      expect(rig.chainEntriesAt(track), [drive, pitch]);
+      expect(rig.chainEntriesAt(track), [drive, pitch, para]);
       expect(
         rig.chainEntriesAt(const FxAddress(stage: FxStage.track, lane: 2)),
-        [drive, pitch],
+        [drive, pitch, para],
         reason: 'a stage other than Loop ignores a lane',
       );
       expect(rig.chainEntriesAt(lane), isEmpty);
@@ -109,6 +121,29 @@ void main() {
         isFalse,
         reason: "an owned value is its owner's to answer",
       );
+    });
+
+    test('treats a parameter its rack variant hides as gone', () {
+      // A binding saved on the bell before it moved to rows 7..9 names row
+      // 4: the pedal would move a band nobody sees, so it is stale.
+      for (final param in [4, 5, 6]) {
+        expect(
+          rig.valueResolves(
+            FxParamTarget(address: track, slotId: 'para', param: param),
+          ),
+          isFalse,
+          reason: 'row $param is fixed',
+        );
+      }
+      for (final param in [7, 8, 9]) {
+        expect(
+          rig.valueResolves(
+            FxParamTarget(address: track, slotId: 'para', param: param),
+          ),
+          isTrue,
+          reason: 'row $param is the bell',
+        );
+      }
     });
   });
 }

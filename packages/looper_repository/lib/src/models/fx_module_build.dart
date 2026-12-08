@@ -104,9 +104,9 @@ class FxModuleBuild {
 
   /// What a rack's control applies, for an engine parameter whose range
   /// differs from the kind's, by parameter index: the preset value is read on
-  /// this scale and set to the same value on the kind's (an EQ's mid
-  /// frequency, which the Drum Rack spans 40..8000 Hz and the kind
-  /// 20..20000 Hz). A parameter absent here copies the preset value as it is.
+  /// this scale and set to the same value on the kind's (the Studio Rack's
+  /// Dist Drive, read as the Amp's drive of the same gain). A parameter
+  /// absent here copies the preset value as it is.
   final Map<int, FxSourceScale> scales;
 
   /// The value, in the parameter's own unit, of each engine parameter this
@@ -152,49 +152,18 @@ class FxModuleBuild {
 }
 
 /// What a rack control applies at each setting (see
-/// [FxModuleBuild.scales]).
+/// [FxModuleBuild.scales]): straight lines through measured points.
 class FxSourceScale {
-  /// `min * (max / min) ^ v`: the engine's exponential curve.
-  const new log(this.min, this.max)
-    : curve = FxParamCurve.exponential,
-      points = const [];
-
-  /// `min + (max - min) * v`: the engine's linear curve.
-  const new linear(this.min, this.max)
-    : curve = FxParamCurve.linear,
-      points = const [];
-
   /// Straight lines through measured `(setting, value)` [points], in
   /// setting order from 0 to 1.
-  const new table(this.points) : min = 0, max = 0, curve = null;
+  const new table(this.points);
 
-  /// The value at 0, unless [points] is set.
-  final double min;
-
-  /// The value at 1, unless [points] is set.
-  final double max;
-
-  /// How the value follows the setting from [min] to [max], mapped as the
-  /// engine maps its own parameters; `null` for a table scale.
-  final FxParamCurve? curve;
-
-  /// The measured points of a table scale, or empty.
+  /// The measured points.
   final List<(double, double)> points;
 
   /// The value setting [v] (clamped to `0..1`) stands for.
   double valueAt(double v) {
     final c = v.clamp(0.0, 1.0);
-    final curve = this.curve;
-    if (curve != null) {
-      return FxParamInfo(
-        key: 'source',
-        unit: FxParamUnit.percent,
-        atMin: min,
-        atMax: max,
-        defaultValue: 0,
-        curve: curve,
-      ).valueAt(c);
-    }
     var i = 1;
     while (i < points.length - 1 && c > points[i].$1) {
       i++;
@@ -211,11 +180,9 @@ class FxSourceScale {
 /// #1737, and Studio variant the Amp, #1743), each variant exposing the
 /// controls its racks show
 /// (docs/plan/2026-10-20-looperx-derived-tables.md) and fixing the rest:
-/// - the EQ and the compressor: at the values measured on the Looper X
-///   (#891, docs/plan/2026-10-23-looperx-eq-measured.md and
-///   docs/plan/2026-10-23-looperx-dynamics-measured.md), with each control
-///   read as the value it applies, which is not always the value the
-///   Looper X shows;
+/// - the EQ: the Looper X's own controls, each rack fixing the bands it
+///   does not show where the Looper X's rack sets them;
+/// - the compressor: at the values each Looper X rack sets;
 /// - the doubler: where a rack hides its separation, 49 %, the 50 ms the
 ///   Studio, Vocal and Vocal Tuner racks fix (the separation sets the
 ///   longest delay at 100 v + 1 ms, SEG-130);
@@ -287,8 +254,9 @@ const Map<String, Map<String, FxModuleBuild>> kFxModuleVariants = {
   },
   'Pitch shift': {'Studio Rack': _pitchShift, 'Vocal Rack': _pitchShift},
   'Smart tune': {'Vocal Tuner Rack': _smartTune},
-  // Vocal before Ed's: their reverbs carry the same keys, and an entry
-  // outside its rack that cannot tell them apart keeps a Mode that works.
+  // Vocal and Ed's reverbs carry the same keys: an entry saved outside its
+  // rack before entries stored their variant takes neither
+  // (fxLegacyEntryVariant).
   'Reverb': {
     'Vocal Rack': _modeVerbBright,
     "Ed's Rack": _edsVerb,
@@ -632,23 +600,6 @@ const FxModuleBuild _wah = FxModuleBuild(
   params: ['Wah Pedal'],
 );
 
-// The make-up every rack applies: its control shows 0..30 dB, linear, and
-// applies this, the same in every rack and at every threshold (#891).
-const FxSourceScale _makeUp = FxSourceScale.table([
-  (0, 0),
-  (0.06, 3.25),
-  (0.106, 6.16),
-  (0.2, 10.08),
-  (0.303, 12.86),
-  (0.4, 14.8),
-  (0.5, 16.32),
-  (0.6, 17.53),
-  (0.75, 19.08),
-  (0.8, 19.52),
-  (0.9, 20.34),
-  (1, 21.07),
-]);
-
 // Ed's Rack: the whole compressor.
 const FxModuleBuild _edsComp = FxModuleBuild(
   type: TrackEffectType.compressor,
@@ -659,33 +610,30 @@ const FxModuleBuild _edsComp = FxModuleBuild(
     'Comp Release',
     'Comp Make-Up',
   ],
-  scales: {4: _makeUp},
 );
 
-// Drum Rack: threshold, attack on its own 0.1 to 300 ms scale, make-up; a
-// hidden 4 : 1 ratio and 45 ms release (measured).
+// Drum Rack: threshold, attack and make-up; a hidden 4 : 1 ratio and 50 ms
+// release, as the Looper X's Drum Rack sets them.
 const FxModuleBuild _drumComp = FxModuleBuild(
   type: TrackEffectType.compressor,
   params: ['Comp Thresh', null, 'Comp Attack', null, 'Comp Make-Up'],
-  scales: {2: FxSourceScale.log(0.1, 300), 4: _makeUp},
-  fixed: {1: 4, 3: 45},
+  fixed: {1: 4, 3: 50},
 );
 
 // Studio, Vocal and Vocal Tuner racks: threshold and make-up; a hidden
-// 4 : 1 ratio, 1.5 ms attack and 65 ms release (measured).
+// 4 : 1 ratio, 4 ms attack and 80 ms release, as the Looper X's Vocal Rack
+// sets them.
 const FxModuleBuild _vocalComp = FxModuleBuild(
   type: TrackEffectType.compressor,
   params: ['Comp Thresh', null, null, null, 'Comp Make-Up'],
-  scales: {4: _makeUp},
-  fixed: {1: 4, 2: 1.5, 3: 65},
+  fixed: {1: 4, 2: 4, 3: 80},
 );
 
 // Dub Rack: threshold and make-up; a hidden 6 : 1 ratio, 1 ms attack and
-// 80 ms release (measured).
+// 80 ms release (measured, #891).
 const FxModuleBuild _dubComp = FxModuleBuild(
   type: TrackEffectType.compressor,
   params: ['Comp Thresh', null, null, null, 'Comp Make-Up'],
-  scales: {4: _makeUp},
   fixed: {1: 6, 2: 1, 3: 80},
 );
 
@@ -695,24 +643,27 @@ const FxModuleBuild _transient = FxModuleBuild(
   params: ['Attack', 'Attack Length', 'Sustain'],
 );
 
-// Vocal and Vocal Tuner racks: the whole high-pass gate, as the Looper X
-// times it (the hold, release and detector at their lowest).
+// Vocal and Vocal Tuner racks: the high-pass and the gate's threshold, the
+// gate's release held at the Looper X's (7.4 ms to fall 20 dB, 3000^(1/4)
+// on the 1..3000 ms taper, the value that stores exactly 0.25) and the
+// detector off.
 const FxModuleBuild _hpGate = FxModuleBuild(
   type: TrackEffectType.hpGate,
   params: ['Highpass', 'Gate Thresh'],
+  fixed: {2: 7.400828044922851, 3: 0.5},
 );
 
 // Guitar Rack (segno's, #1644: the Looper X's has no gate): the same
 // controls, timed for a guitar's decay. It closes on the input's RMS over
 // 10 ms, so a steady floor reads as its level and not as its highest
 // peaks, and a fading note closes it as it reaches the floor; a note's
-// first crest opens it at once. After the Looper X's 250 ms hold it fades
-// with a 120 ms time constant, 60 dB in about 0.8 s, where the Vocal
-// Rack's shuts in 3.2 ms.
+// first crest opens it at once. After the Looper X's 250 ms hold it falls
+// 20 dB every 276 ms, 60 dB in about 0.8 s, where the Vocal Rack's falls
+// 20 dB in 7.4 ms.
 const FxModuleBuild _guitarGate = FxModuleBuild(
   type: TrackEffectType.hpGate,
   params: ['Highpass', 'Gate Thresh'],
-  fixed: {2: 120, 3: 10},
+  fixed: {2: 276, 3: 10},
 );
 
 // The EQ layouts (the kind's "layout" choice).
@@ -720,10 +671,7 @@ const double _layoutShelves = 0;
 const double _layoutCuts = 1;
 const double _layoutBells = 2;
 
-// Ed's Rack: every control of the generic EQ, four bells and both cuts. Its
-// Lo Mid and Hi Mid frequencies apply 40..8000 and 120..16000 Hz (it shows
-// 100..8000 Hz for both). Its High frequency and Low and High Q need no
-// scale: the kind's ranges are what they apply.
+// Ed's Rack: every control of the generic EQ, four bells and both cuts.
 const FxModuleBuild _edsEq = FxModuleBuild(
   type: TrackEffectType.eq,
   params: [
@@ -742,13 +690,13 @@ const FxModuleBuild _edsEq = FxModuleBuild(
     'EQ High Q',
     'EQ High Cut',
   ],
-  scales: {5: FxSourceScale.log(40, 8000), 8: FxSourceScale.log(120, 16000)},
   fixed: {14: _layoutCuts},
 );
 
 // Drum Rack: a low shelf at 200 Hz (Q 0.5) and a high shelf at 4 kHz
 // (Q 0.7), each applying 2/3 of the gain its control shows, a swept mid bell
-// at Q 0.9, and no cuts.
+// at Q 0.9, and no cuts. A shelf's Q row shows Q^2 / 0.4 (its 0.4..2 shown
+// on the bells' 0.4..10), so Q 0.5 and 0.7 are fixed as 0.625 and 1.225.
 const FxModuleBuild _drumEq = FxModuleBuild(
   type: TrackEffectType.eq,
   params: [
@@ -764,12 +712,15 @@ const FxModuleBuild _drumEq = FxModuleBuild(
     null,
     'EQ High',
   ],
-  scales: {
-    1: FxSourceScale.linear(-12, 12),
-    5: FxSourceScale.log(40, 8000),
-    10: FxSourceScale.linear(-12, 12),
+  fixed: {
+    2: 200,
+    3: 0.625,
+    6: 0.9,
+    7: 0,
+    11: 4000,
+    12: 1.225,
+    14: _layoutShelves,
   },
-  fixed: {2: 200, 3: 0.5, 6: 0.9, 7: 0, 11: 4000, 12: 0.7, 14: _layoutShelves},
   labels: {4: 'mid_gain', 5: 'mid_freq'},
 );
 
@@ -804,7 +755,8 @@ const FxModuleBuild _vocalEq = FxModuleBuild(
   labels: {4: 'mid_gain', 7: 'high_gain', 10: 'air_gain'},
 );
 
-// Dub and Lo-Fi racks: low cut, one bell, high cut. The Looper X's Dub Rack
+// Dub and Lo-Fi racks: low cut, one bell, high cut. The bell is the
+// high-mid band, as on the Looper X (120..16000 Hz). The Looper X's Dub Rack
 // holds its bell at 2 kHz and lets Mid Freq set the gain; here Mid Freq
 // moves the frequency, as its label says (owner decision, #1429).
 const FxModuleBuild _paraEq = FxModuleBuild(
@@ -814,20 +766,19 @@ const FxModuleBuild _paraEq = FxModuleBuild(
     null,
     null,
     null,
+    null,
+    null,
+    null,
     'EQ Mid Gain',
     'EQ Mid Freq',
     'EQ Mid Q',
     null,
     null,
     null,
-    null,
-    null,
-    null,
     'EQ High Cut',
   ],
-  scales: {5: FxSourceScale.log(120, 16000)},
-  fixed: {1: 0, 7: 0, 10: 0, 14: _layoutCuts},
-  labels: {4: 'mid_gain', 5: 'mid_freq', 6: 'mid_q'},
+  fixed: {1: 0, 4: 0, 10: 0, 14: _layoutCuts},
+  labels: {7: 'mid_gain', 8: 'mid_freq', 9: 'mid_q'},
 );
 
 // Rhythmic Rack: the parametric EQ with its Q hidden at 1.0 (measured).
@@ -838,20 +789,19 @@ const FxModuleBuild _rhythmicEq = FxModuleBuild(
     null,
     null,
     null,
+    null,
+    null,
+    null,
     'EQ Mid Gain',
     'EQ Mid Freq',
     null,
     null,
     null,
     null,
-    null,
-    null,
-    null,
     'EQ High Cut',
   ],
-  scales: {5: FxSourceScale.log(120, 16000)},
-  fixed: {1: 0, 6: 1, 7: 0, 10: 0, 14: _layoutCuts},
-  labels: {4: 'mid_gain', 5: 'mid_freq'},
+  fixed: {1: 0, 4: 0, 9: 1, 10: 0, 14: _layoutCuts},
+  labels: {7: 'mid_gain', 8: 'mid_freq'},
 );
 
 /// The source key that carries a rack's own level.
@@ -944,13 +894,48 @@ FxModuleBuild? fxEntryBuild(BuiltInEffect entry) {
   return build?.type == entry.type ? build : null;
 }
 
+/// Writes [build]'s fixed rows ([FxModuleBuild.fixed]) into [params], a
+/// [type] entry's settings.
+void _setFixedRows(
+  FxModuleBuild build,
+  TrackEffectType type,
+  List<double> params,
+) {
+  for (final e in build.fixed.entries) {
+    if (e.key < type.params.length && e.key < params.length) {
+      params[e.key] = type.params[e.key].settingFor(e.value);
+    }
+  }
+}
+
+/// [entry] with its rack variant's fixed rows ([FxModuleBuild.fixed]) at the
+/// values the variant holds them at, or [entry] itself when it has no
+/// variant or already holds them. No control reaches a fixed row, so a
+/// chain saved before a variant's fixed values or ranges changed would keep
+/// sounding its old ones: decoding a chain (`decodeTrackEffects`) applies
+/// them, as building the entry does ([fxModuleEntry]).
+BuiltInEffect fxEntryWithFixedRows(BuiltInEffect entry) {
+  final build = fxEntryBuild(entry);
+  if (build == null || build.fixed.isEmpty) return entry;
+  final params = List<double>.of(entry.params);
+  _setFixedRows(build, entry.type, params);
+  for (var i = 0; i < params.length; i++) {
+    if (params[i] != entry.params[i]) return entry.copyWith(params: params);
+  }
+  return entry;
+}
+
 /// The variant an entry saved before entries stored theirs was built as, or
 /// `null` when none fits: among the variants whose controls all appear in
 /// the entry's [BuiltInEffect.source] (with the ones it knows it drops,
 /// [FxModuleBuild.unmapped]), the one of the family its rack was built from
 /// (its [FxRack.art]), else the one with the most of them. Every factory
 /// preset of a family carries all of its keys, so this is the family's own
-/// for a factory entry. Only the conversion at decode
+/// for a factory entry. When the most is shared by variants built
+/// differently (the Dub and the Studio, Vocal and Vocal Tuner compressors
+/// store the same keys and hold different fixed rows), the keys cannot tell
+/// which it was, and the entry takes none: decoding would otherwise write
+/// one variant's fixed rows over another's. Only the conversion at decode
 /// (`decodeTrackEffects`) asks it.
 String? fxLegacyEntryVariant(BuiltInEffect entry) {
   final name = entry.module;
@@ -959,6 +944,7 @@ String? fxLegacyEntryVariant(BuiltInEffect entry) {
   if (variants == null) return null;
   String? found;
   var best = -1;
+  var tied = false;
   for (final MapEntry(key: family, value: v) in variants.entries) {
     final keys = [...v.params.whereType<String>(), ...v.unmapped];
     if (!keys.every(entry.source.containsKey)) continue;
@@ -967,14 +953,19 @@ String? fxLegacyEntryVariant(BuiltInEffect entry) {
     final art = entry.rack?.art;
     if (art != null && kFxFamilySlugs[family] == art) {
       found = family;
+      tied = false;
       break;
     }
     if (keys.length > best) {
       best = keys.length;
       found = family;
+      tied = false;
+    } else if (keys.length == best && !identical(v, variants[found])) {
+      tied = true;
     }
   }
-  return found != null && variants[found]!.type == entry.type ? found : null;
+  if (found == null || tied) return null;
+  return variants[found]!.type == entry.type ? found : null;
 }
 
 /// The controls [entry] shows: the parameters, in order, and the key each is
@@ -1058,11 +1049,7 @@ BuiltInEffect fxModuleEntry(FxModule module, FxPreset preset) {
         ? type.params[i].settingFor(shown.valueAt(value))
         : value.clamp(0.0, 1.0);
   }
-  for (final e in build.fixed.entries) {
-    if (e.key < type.params.length) {
-      params[e.key] = type.params[e.key].settingFor(e.value);
-    }
-  }
+  _setFixedRows(build, type, params);
   var enabled = true;
   for (final key in module.enables) {
     final value = preset.params[key];

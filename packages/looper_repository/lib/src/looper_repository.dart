@@ -14,6 +14,7 @@ import 'package:looper_repository/src/models/fx_address.dart';
 import 'package:looper_repository/src/models/fx_chain_envelope.dart';
 import 'package:looper_repository/src/models/fx_chain_group.dart';
 import 'package:looper_repository/src/models/fx_cost.dart';
+import 'package:looper_repository/src/models/fx_module_build.dart';
 import 'package:looper_repository/src/models/fx_reach.dart';
 import 'package:looper_repository/src/models/fx_slot_ids.dart';
 import 'package:looper_repository/src/models/input_monitor.dart';
@@ -9276,7 +9277,8 @@ class LooperRepository {
   /// What the chain [entries] at [address] charges ([fxChainCostNs]), its
   /// switch [chainOn]: each effect whose own switch, rack's and chain's are
   /// each on or reached by a control of [reach] (by default the rig's), the
-  /// switches [reach] alternates on exactly when [state] has them.
+  /// switches [reach] alternates on exactly when [state] has them, each with
+  /// the settings a control of [reach] moves at their costliest.
   int _fxChainChargeNs(
     FxAddress address,
     List<TrackEffect> entries, {
@@ -9334,6 +9336,13 @@ class LooperRepository {
       ],
       period: period,
       sampleRate: rate,
+      // A binding saved on a row the entry no longer shows (a Para EQ's old
+      // bell rows) moves nothing.
+      bound: (fx) => fx is BuiltInEffect
+          ? controls
+                .moved(address, fx.slotId)
+                .intersection(fxEntryControls(fx).params.toSet())
+          : const {},
     );
   }
 

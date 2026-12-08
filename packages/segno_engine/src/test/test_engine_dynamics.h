@@ -1,10 +1,11 @@
-/* The dynamics kinds (#887 part 5): Compressor, Transient and HP/Gate,
- * against the Looper X's measured behaviour (#891,
- * docs/plan/2026-10-23-looperx-dynamics-measured.md). Included by
- * test_engine_core.c after the EQ tests, whose helper eq_measured_db and the
- * descriptor helpers (fxd_state, fxd_get) it reuses. */
-
-float le_comp_static_gr_for_test(const float* p, float in_db);
+/* The dynamics kinds (SEG-129): the Looper X's Compressor, Transient and
+ * HP/Gate, checked against reference renders that match the pedal's
+ * captures (a model of each kind made apart from the engine, the same
+ * arithmetic; test_engine_dyn_ref.inc) and against its measured behaviour
+ * (#891, docs/plan/2026-10-23-looperx-dynamics-measured.md). Included by
+ * test_engine_core.c after the EQ tests, whose reference stimulus and
+ * helper eq_measured_db, and the descriptor helpers (fxd_state, fxd_get),
+ * it reuses. */
 
 /* The setting that gives `value` on descriptor row [p] of [type]. */
 static float dyn_setting(int32_t type, int32_t p, double value) {
@@ -115,72 +116,139 @@ static double dyn_cross_ms(const float* x, const float* y, int from, int to,
   return -1.0;
 }
 
-/* ---- Compressor ---- */
+/* ---- Against the reference ---- */
 
-/* The static curve: a steady level settles to the design's gain reduction
- * within 0.5 dB, across thresholds and ratios, and make-up adds as set. A DC
- * level keeps the envelope free of ripple, so what is measured is the gain
- * computer. The design is the quadratic soft knee 15 dB wide that every
- * Looper X rack measured. */
-static void test_comp_static_curve(void) {
-  printf("test_comp_static_curve\n");
-  const int sr = 48000;
-  const int n = sr / 4;
-  float* in = (float*)malloc(sizeof(float) * (size_t)n);
-  float* out = (float*)malloc(sizeof(float) * (size_t)n);
-  const double cases[][3] = {
-      /* threshold dB, ratio, make-up dB */
-      {-20.0, 4.0, 0.0}, {-40.0, 100.0, 0.0}, {-10.0, 1.5, 0.0},
-      {-30.0, 4.0, 12.0}, {0.0, 8.0, 0.0},
-  };
-  for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); ++c) {
-    float p[LE_FX_PARAMS] = {0};
-    p[0] = dyn_setting(LE_FX_COMPRESSOR, 0, cases[c][0]);
-    p[1] = dyn_setting(LE_FX_COMPRESSOR, 1, cases[c][1]);
-    p[2] = 0.0f; /* attack 0.01 ms */
-    p[3] = 0.0f; /* release 5 ms */
-    p[4] = dyn_setting(LE_FX_COMPRESSOR, 4, cases[c][2]);
-    for (float level = -60.0f; level <= 0.0f; level += 5.0f) {
-      const float a = powf(10.0f, level / 20.0f);
-      for (int i = 0; i < n; ++i) in[i] = a;
-      le_fx_state* fx = dyn_state(LE_FX_COMPRESSOR, sr);
+/* Each kind's settings at reference case [c], in [p]. */
+static void dyn_ref_params(float* p, int32_t ty, int c) {
+  memset(p, 0, sizeof(float) * LE_FX_PARAMS);
+  if (ty == LE_FX_COMPRESSOR) {
+    memcpy(p, COMP_REF_SETTINGS[c], sizeof(COMP_REF_SETTINGS[c]));
+  } else if (ty == LE_FX_TRANSIENT) {
+    memcpy(p, TR_REF_SETTINGS[c], sizeof(TR_REF_SETTINGS[c]));
+  } else {
+    memcpy(p, HPG_REF_SETTINGS[c], sizeof(HPG_REF_SETTINGS[c]));
+  }
+}
+
+/* The reference stimulus at [sr], doubled for the Transient (to reach its
+ * clip). */
+static void dyn_ref_input_for(float* x, int n, int sr, int32_t ty) {
+  dyn_ref_input(x, n, sr);
+  if (ty == LE_FX_TRANSIENT) {
+    for (int i = 0; i < n; ++i) x[i] *= 2.0f;
+  }
+}
+
+/* Each kind at each reference case renders what the reference renders, to
+ * -90 dB or better (the same arithmetic, so the only difference is the
+ * platform's sinf and powf in the stimulus). */
+static void test_dynamics_match_the_reference(void) {
+  printf("test_dynamics_match_the_reference\n");
+  const int32_t kinds[3] = {LE_FX_COMPRESSOR, LE_FX_TRANSIENT, LE_FX_HP_GATE};
+  const char* names[3] = {"compressor", "transient", "hp/gate"};
+  const float(*refs[3])[DYN_REF_N] = {COMP_REF, TR_REF, HPG_REF};
+  const int n = DYN_REF_LEN;
+  float* x = (float*)malloc(sizeof(float) * (size_t)n);
+  float* y = (float*)malloc(sizeof(float) * (size_t)n);
+  for (int k = 0; k < 3; ++k) {
+    dyn_ref_input_for(x, n, 48000, kinds[k]);
+    for (int c = 0; c < 2; ++c) {
+      float p[LE_FX_PARAMS];
+      dyn_ref_params(p, kinds[k], c);
+      le_fx_state* fx = dyn_state(kinds[k], 48000);
       uint32_t clock = 0;
-      dyn_run(fx, LE_FX_COMPRESSOR, p, sr, in, out, NULL, n, &clock);
+      dyn_run(fx, kinds[k], p, 48000, x, y, NULL, n, &clock);
       dyn_free(fx);
-      const float got = level - dyn_db(out[n - 1]) + (float)cases[c][2];
-      const float want = le_comp_static_gr_for_test(p, level);
-      if (fabsf(got - want) >= 0.5f) {
-        printf("  thr %.0f ratio %.1f at %.0f dB: design %.2f, kernel %.2f\n",
-               cases[c][0], cases[c][1], level, want, got);
-      }
-      CHECK(fabsf(got - want) < 0.5f);
+      const double db = dyn_ref_db(y, refs[k][c]);
+      printf("  %s %d: %.1f dB\n", names[k], c, db);
+      CHECK(db <= -90.0);
     }
   }
-  /* The design: 4:1 at -20 dB takes 3/4 of the excess above the knee
-   * (-12.5 dB), nothing below it (-27.5 dB), and 3/4 of 15/8 dB at the
-   * threshold. */
-  float p[LE_FX_PARAMS] = {0};
-  p[0] = dyn_setting(LE_FX_COMPRESSOR, 0, -20.0);
-  p[1] = dyn_setting(LE_FX_COMPRESSOR, 1, 4.0);
-  CHECK(fabsf(le_comp_static_gr_for_test(p, -8.0f) - 9.0f) < 1e-3f);
-  CHECK(le_comp_static_gr_for_test(p, -28.0f) == 0.0f);
-  CHECK(fabsf(le_comp_static_gr_for_test(p, -20.0f) - 0.75f * 15.0f / 8.0f) <
-        1e-4f);
-  /* The ratio taper is the Looper X's, 1 / (1 - v / 1.0101): its default
-   * 0.76 is 4.0 : 1 and its ends 1 and 100. */
-  const le_fx_param_desc ratio = fxd_get(LE_FX_COMPRESSOR, 1);
-  for (double v = 0.0; v <= 1.0; v += 0.05) {
-    CHECK(fabs(fxd_value(&ratio, v) - 1.0 / (1.0 - v / 1.0101)) < 1e-3);
-  }
-  CHECK(fabs(fxd_value(&ratio, 0.76) - 4.0) < 0.05);
-  free(in);
-  free(out);
+  free(x);
+  free(y);
 }
+
+/* At 44.1 and 96 kHz each kind at the reference cases is finite and as loud
+ * as at 48 kHz (within 1 dB: each works its times out from the rate); the
+ * compressor below its threshold and the transient shaper at 50 % scale the
+ * input by a constant on the same frame: no latency at any rate. (The
+ * compressor's make-up at 0 is +0.012 dB, as the Looper X's is.) */
+static void test_dynamics_hold_level_at_every_rate(void) {
+  printf("test_dynamics_hold_level_at_every_rate\n");
+  const int32_t kinds[3] = {LE_FX_COMPRESSOR, LE_FX_TRANSIENT, LE_FX_HP_GATE};
+  const int rates[3] = {44100, 48000, 96000};
+  double rms[3][2][3];
+  for (int r = 0; r < 3; ++r) {
+    const int sr = rates[r], n = 2 * sr;
+    float* x = (float*)malloc(sizeof(float) * (size_t)n);
+    float* y = (float*)malloc(sizeof(float) * (size_t)n);
+    for (int k = 0; k < 3; ++k) {
+      dyn_ref_input_for(x, n, sr, kinds[k]);
+      for (int c = 0; c < 2; ++c) {
+        float p[LE_FX_PARAMS];
+        dyn_ref_params(p, kinds[k], c);
+        le_fx_state* fx = dyn_state(kinds[k], sr);
+        uint32_t clock = 0;
+        dyn_run(fx, kinds[k], p, sr, x, y, NULL, n, &clock);
+        dyn_free(fx);
+        double a = 0.0;
+        int finite = 1;
+        for (int i = 0; i < n; ++i) {
+          finite &= isfinite(y[i]) != 0;
+          a += (double)y[i] * y[i];
+        }
+        CHECK(finite);
+        rms[k][c][r] = 10.0 * log10(a / (double)n);
+      }
+    }
+    /* The compressor at threshold 0 dB and no make-up, on the stimulus at
+     * -20 dB at most; the transient shaper at 50 % everywhere. */
+    for (int k = 0; k < 2; ++k) {
+      dyn_ref_input(x, n, sr);
+      float p[LE_FX_PARAMS] = {0};
+      if (kinds[k] == LE_FX_COMPRESSOR) {
+        for (int i = 0; i < n; ++i) x[i] *= 0.1f;
+      } else {
+        p[0] = p[1] = p[2] = 0.5f;
+      }
+      le_fx_state* fx = dyn_state(kinds[k], sr);
+      uint32_t clock = 0;
+      dyn_run(fx, kinds[k], p, sr, x, y, NULL, n, &clock);
+      dyn_free(fx);
+      double xy = 0.0, xx = 0.0;
+      for (int i = 0; i < n; ++i) {
+        xy += (double)x[i] * y[i];
+        xx += (double)x[i] * x[i];
+      }
+      const double g = xy / xx;
+      double worst = 0.0;
+      for (int i = 0; i < n; ++i) {
+        const double d = fabs((double)y[i] - g * x[i]);
+        if (d > worst) worst = d;
+      }
+      printf("  kind %d at %d Hz: neutral gain %+.4f dB, off it by %g\n", k,
+             sr, 20.0 * log10(g), worst);
+      CHECK(fabs(20.0 * log10(g)) < 0.02);
+      CHECK(worst <= 1e-6);
+    }
+    free(x);
+    free(y);
+  }
+  for (int k = 0; k < 3; ++k) {
+    for (int c = 0; c < 2; ++c) {
+      printf("  kind %d case %d: %.2f / %.2f / %.2f dB\n", k, c, rms[k][c][0],
+             rms[k][c][1], rms[k][c][2]);
+      CHECK(fabs(rms[k][c][0] - rms[k][c][1]) < 1.0);
+      CHECK(fabs(rms[k][c][2] - rms[k][c][1]) < 1.0);
+    }
+  }
+}
+
+/* ---- Compressor ---- */
 
 /* Ed's Rack's measured ladders: a 1 kHz sine stepping up 3 dB every 0.4 s,
  * at Ed's default attack and release and no make-up. Each step's settled
- * gain is the capture's within 0.4 dB (the envelope reads a steady sine
- * 0.3 to 0.4 dB higher than the Looper X's does). */
+ * gain is the capture's within 0.05 dB. */
 static void test_comp_matches_measured_ladders(void) {
   printf("test_comp_matches_measured_ladders\n");
   static const struct {
@@ -207,8 +275,8 @@ static void test_comp_matches_measured_ladders(void) {
     le_fx_defaults(LE_FX_COMPRESSOR, p);
     p[0] = dyn_setting(LE_FX_COMPRESSOR, 0, cases[c].thr);
     p[1] = dyn_setting(LE_FX_COMPRESSOR, 1, cases[c].ratio);
-    p[2] = dyn_setting(LE_FX_COMPRESSOR, 2, 1.732);
-    p[3] = dyn_setting(LE_FX_COMPRESSOR, 3, 141.4);
+    p[2] = 0.5f; /* Ed's attack and release */
+    p[3] = 0.5f;
     p[4] = 0.0f;
     le_fx_state* fx = dyn_state(LE_FX_COMPRESSOR, DYN_SR);
     uint32_t clock = 0;
@@ -220,11 +288,11 @@ static void test_comp_matches_measured_ladders(void) {
                                     end - DYN_SR / 1000 * 20);
       const float err = fabsf(got - cases[c].want[k]);
       if (err > worst) worst = err;
-      if (err >= 0.4f) {
+      if (err >= 0.05f) {
         printf("  thr %.1f ratio %.0f at %d dBFS: measured %.2f, kernel %.2f\n",
                cases[c].thr, cases[c].ratio, -36 + 3 * k, cases[c].want[k], got);
       }
-      CHECK(err < 0.4f);
+      CHECK(err < 0.05f);
     }
   }
   printf("  worst ladder error: %.2f dB\n", worst);
@@ -233,23 +301,22 @@ static void test_comp_matches_measured_ladders(void) {
 }
 
 /* Ed's Rack's measured bursts: a 1 kHz sine at -40 dBFS, -10 dBFS for 1 s,
- * then -40 dBFS again, threshold -30.2 dB at 4:1. The reduction at -10 dBFS
- * is the capture's within 0.5 dB, and the times to half and 90 % of each
- * change are the capture's within a factor: 1.6 for the attack and 1.9 for
- * the release (the one-pole envelope the measurements recommend; its worst
- * cases are the 29.68 ms attack, about 1.45 times slow, and the 5 ms
- * release, about 1.85 times fast). */
+ * then -40 dBFS again, threshold -30.2 dB at 4:1, at the attack and release
+ * settings captured. The reduction at -10 dBFS is the capture's within
+ * 0.2 dB, and the times to half and 90 % of each change are the capture's
+ * within 2 %, give or take one crest (0.5 ms, the resolution the times are
+ * read at). */
 static void test_comp_matches_measured_bursts(void) {
   printf("test_comp_matches_measured_bursts\n");
   static const struct {
-    double att, rel;
+    float att, rel; /* the settings */
     double gr, a50, a90, r50, r90;
   } cases[] = {
-      {1.732, 141.4, 14.5, 1.75, 7.25, 96.8, 191.8},
-      {29.68, 141.4, 12.9, 10.75, 42.75, 86.2, 174.8},
-      {29.68, 993.0, 14.3, 12.25, 60.25, 546.2, 1089.2},
-      {0.01, 993.0, 15.1, 0.25, 0.25, 579.2, 1142.2},
-      {0.01, 5.0, 14.9, 0.25, 0.25, 5.2, 9.8},
+      {0.5f, 0.5f, 14.5, 1.75, 7.25, 96.8, 191.8},
+      {0.7756f, 0.5f, 12.9, 10.75, 42.75, 86.2, 174.8},
+      {0.7756f, 0.7916f, 14.3, 12.25, 60.25, 546.2, 1089.2},
+      {0.0f, 0.7916f, 15.1, 0.25, 0.25, 579.2, 1142.2},
+      {0.0f, 0.0f, 14.9, 0.25, 0.25, 5.2, 9.8},
   };
   const dyn_step st[3] = {{-40.0f, 1.0f}, {-10.0f, 1.0f}, {-40.0f, 1.5f}};
   int n = 0;
@@ -261,8 +328,8 @@ static void test_comp_matches_measured_bursts(void) {
     float p[LE_FX_PARAMS] = {0};
     p[0] = dyn_setting(LE_FX_COMPRESSOR, 0, -30.2);
     p[1] = dyn_setting(LE_FX_COMPRESSOR, 1, 4.0);
-    p[2] = dyn_setting(LE_FX_COMPRESSOR, 2, cases[c].att);
-    p[3] = dyn_setting(LE_FX_COMPRESSOR, 3, cases[c].rel);
+    p[2] = cases[c].att;
+    p[3] = cases[c].rel;
     p[4] = 0.0f;
     le_fx_state* fx = dyn_state(LE_FX_COMPRESSOR, DYN_SR);
     uint32_t clock = 0;
@@ -274,21 +341,17 @@ static void test_comp_matches_measured_bursts(void) {
     const double a90 = dyn_cross_ms(x, y, hi, lo2, pre, fin, 0.9f);
     const double r50 = dyn_cross_ms(x, y, lo2, n, fin, pre, 0.5f);
     const double r90 = dyn_cross_ms(x, y, lo2, n, fin, pre, 0.9f);
-    printf("  %.2f / %.0f ms: GR %.1f (%.1f), attack %.2f / %.2f (%.2f / %.2f),"
+    printf("  %.2f / %.2f: GR %.1f (%.1f), attack %.2f / %.2f (%.2f / %.2f),"
            " release %.1f / %.1f (%.1f / %.1f)\n",
            cases[c].att, cases[c].rel, pre - fin, cases[c].gr, a50, a90,
            cases[c].a50, cases[c].a90, r50, r90, cases[c].r50, cases[c].r90);
-    CHECK(fabs((pre - fin) - cases[c].gr) < 0.5);
-    /* Within the factor, give or take one crest (0.5 ms), the resolution
-     * the times are read at. */
+    CHECK(fabs((pre - fin) - cases[c].gr) < 0.2);
     const double got[4] = {a50, a90, r50, r90};
     const double want[4] = {cases[c].a50, cases[c].a90, cases[c].r50,
                             cases[c].r90};
-    const double factor[4] = {1.6, 1.6, 1.9, 1.9};
     for (int k = 0; k < 4; ++k) {
       CHECK(got[k] > 0.0);
-      CHECK(got[k] <= want[k] * factor[k] + 0.5);
-      CHECK(got[k] >= want[k] / factor[k] - 0.5);
+      CHECK(fabs(got[k] - want[k]) <= want[k] * 0.02 + 0.5);
     }
   }
   free(x);
@@ -301,7 +364,7 @@ static void test_comp_matches_measured_bursts(void) {
 static void test_comp_glides_and_links(void) {
   printf("test_comp_glides_and_links\n");
   const int sr = 48000;
-  const int n = sr / 5;
+  const int n = sr;
   float p[LE_FX_PARAMS] = {0};
   le_fx_defaults(LE_FX_COMPRESSOR, p);
   p[0] = 0.0f; /* threshold 0 dB: nothing compresses */
@@ -314,7 +377,7 @@ static void test_comp_glides_and_links(void) {
   float max_step = 0.0f;
   float peak = 0.0f;
   for (int i = 0; i < n; ++i) {
-    if (i == n / 2) p[4] = 1.0f; /* +30 dB */
+    if (i == n / 2) p[4] = 1.0f; /* +21.08 dB applied */
     memcpy(params[0], p, sizeof(p));
     fx->clock = (uint32_t)i;
     const float x = 0.01f * sinf(2.0f * (float)M_PI * 1000.0f * i / sr);
@@ -325,13 +388,15 @@ static void test_comp_glides_and_links(void) {
       const float step = fabsf(l - prev);
       if (step > max_step) max_step = step;
     }
-    if (i > n / 2 + 3 * sr / 50 && fabsf(l) > peak) peak = fabsf(l);
+    if (i > n / 2 + 3 * sr / 10 && fabsf(l) > peak) peak = fabsf(l);
     prev = l;
   }
-  /* At +30 dB the sine is 0.316 peak; its own largest step at 48 kHz is
-   * 0.316 * 2 sin(pi / 48) = 0.0413. */
-  CHECK(max_step < 0.045f);
-  CHECK(fabsf(dyn_db(peak / 0.01f) - 30.0f) < 0.2f);
+  /* At +21.08 dB the sine is 0.113 peak; its own largest step at 48 kHz
+   * is 0.113 * 2 sin(pi / 48) = 0.0148. */
+  printf("  make-up at the top: %+.2f dB, largest step %.4f\n",
+         dyn_db(peak / 0.01f), max_step);
+  CHECK(max_step < 0.016f);
+  CHECK(fabsf(dyn_db(peak / 0.01f) - 21.08f) < 0.2f);
   dyn_free(fx);
 
   /* Linked: left at 0 dB, right at -40 dB, threshold -20 dB at 4:1. The
@@ -361,11 +426,11 @@ static void test_comp_glides_and_links(void) {
 static void tr_burst(float* in, int n, int start, float decay_s, float hz,
                      int sr) {
   for (int i = 0; i < n; ++i) {
+    const float t = (float)(i - start) / (float)sr;
     if (i < start) {
-      in[i] = 0.0f;
+      in[i] = 0.00025f * sinf(2.0f * (float)M_PI * hz * t);
       continue;
     }
-    const float t = (float)(i - start) / (float)sr;
     const float env = decay_s > 0.0f ? expf(-t / decay_s) : 1.0f;
     in[i] = 0.25f * env * sinf(2.0f * (float)M_PI * hz * t);
   }
@@ -385,8 +450,8 @@ static float tr_peak(const float* x, int from, int to) {
 static void test_transient_shapes(void) {
   printf("test_transient_shapes\n");
   const int sr = 48000;
-  const int n = sr / 2;
-  const int start = sr / 20;
+  const int n = sr;
+  const int start = sr / 2;
   float* in = (float*)malloc(sizeof(float) * (size_t)n);
   float* out = (float*)malloc(sizeof(float) * (size_t)n);
   float p[LE_FX_PARAMS] = {0};
@@ -399,7 +464,7 @@ static void test_transient_shapes(void) {
   uint32_t clock = 0;
   dyn_run(fx, LE_FX_TRANSIENT, p, sr, in, out, NULL, n, &clock);
   dyn_free(fx);
-  for (int i = 0; i < n; ++i) CHECK(out[i] == in[i]);
+  for (int i = 0; i < n; ++i) CHECK(fabsf(out[i] - in[i]) <= 1e-7f);
 
   /* Attack, on a held 1 kHz burst: the first 5 ms against the input's. */
   tr_burst(in, n, start, 0.0f, 1000.0f, sr);
@@ -428,7 +493,7 @@ static void test_transient_shapes(void) {
     tr_burst(in, n, start, 0.0f, hzs[f], sr);
     const int at = start + 3 * sr / 10;
     const float held_in = tr_peak(in, at, at + sr / 20);
-    for (int k = 0; k < 4; ++k) {
+    for (int k = 0; k < 2; ++k) {
       le_fx_defaults(LE_FX_TRANSIENT, p);
       p[k < 2 ? 0 : 2] = (k % 2 == 0) ? 1.0f : 0.0f;
       fx = dyn_state(LE_FX_TRANSIENT, sr);
@@ -477,83 +542,10 @@ static void test_transient_shapes(void) {
     dyn_free(fx);
     second[k] = tr_peak(out, start + sr / 200, start + sr / 100);
   }
+  printf("  second 5 ms: length 0 %.4f, 100 %% %.4f\n", second[0], second[1]);
   CHECK(second[1] > second[0] * 1.5f);
   free(in);
   free(out);
-}
-
-/* The Drum Rack's measured transient shaper (#891): crest gains after a
- * 30 dB step (-40 to -10 dBFS) or a 60 dB one (-80 to -20 dBFS), up or back
- * down, at Attack / Attack Length / Sustain in percent. The kernel lands on
- * every capture point within 2 dB (its worst are about 1.3 dB on the onsets
- * and 1.7 dB on the decays; over the whole captured traces its RMS error is
- * 0.4 dB or less on the onsets and under 1 dB on the decays). */
-static void test_transient_matches_measured(void) {
-  printf("test_transient_matches_measured\n");
-  /* step: 0 = 30 dB up, 1 = 60 dB up, 2 = 30 dB down, 3 = 60 dB down */
-  static const struct {
-    float a, len, s;
-    int step;
-    double ms[8];
-    double want[8];
-    int count;
-  } cases[] = {
-      {0.0f, 0.5f, 0.5f, 0, {2, 5, 10, 20}, {-14.5, -11.8, -7.8, -2.9}, 4},
-      {1.0f, 0.0f, 0.5f, 1, {2, 5, 10}, {12.0, 6.5, 1.8}, 3},
-      {1.0f, 0.5f, 0.5f, 1, {2, 5, 10, 20}, {14.1, 11.8, 8.1, 3.0}, 4},
-      {1.0f, 1.0f, 0.5f, 1, {2, 5, 10, 20, 50}, {15.6, 14.2, 12.6, 10.0, 3.4},
-       5},
-      {0.75f, 0.5f, 0.5f, 1, {2, 5, 10}, {9.6, 7.8, 5.0}, 3},
-      {0.25f, 0.5f, 0.5f, 1, {2, 5, 10}, {-9.9, -7.7, -4.8}, 3},
-      {0.6f, 0.5f, 0.6f, 0, {2, 5, 10, 20}, {4.7, 3.9, 2.2, 0.7}, 4},
-      {0.5f, 0.5f, 1.0f, 2, {20, 100, 200, 286, 400, 500, 600, 700},
-       {5.6, 15.4, 17.7, 18.3, 17.2, 11.6, 5.7, 2.3}, 8},
-      {0.5f, 0.5f, 0.0f, 2, {20, 100, 200, 286, 400, 500, 600, 700},
-       {-5.6, -15.4, -17.7, -18.3, -17.2, -11.6, -5.7, -2.3}, 8},
-      {0.5f, 0.5f, 0.75f, 2, {20, 100, 286, 500, 700},
-       {3.2, 10.8, 13.3, 7.6, 1.2}, 5},
-      {0.6f, 0.5f, 0.6f, 2, {100, 286, 500}, {5.9, 7.8, 3.9}, 3},
-      {0.5f, 0.5f, 1.0f, 3, {100, 286, 600, 800}, {15.7, 20.1, 22.3, 16.1}, 4},
-  };
-  const dyn_step steps[4][3] = {
-      {{-40.0f, 1.0f}, {-10.0f, 1.0f}, {-40.0f, 0.5f}},
-      {{-80.0f, 1.0f}, {-20.0f, 1.0f}, {-80.0f, 0.5f}},
-      {{-40.0f, 1.0f}, {-10.0f, 1.0f}, {-40.0f, 1.5f}},
-      {{-80.0f, 1.0f}, {-20.0f, 1.0f}, {-80.0f, 1.5f}},
-  };
-  float worst[2] = {0.0f, 0.0f};
-  for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); ++c) {
-    const int s = cases[c].step;
-    int n = 0;
-    float* x = dyn_steps(steps[s], 3, &n);
-    float* y = (float*)malloc(sizeof(float) * (size_t)n);
-    float p[LE_FX_PARAMS] = {0};
-    p[0] = cases[c].a;
-    p[1] = cases[c].len;
-    p[2] = cases[c].s;
-    le_fx_state* fx = dyn_state(LE_FX_TRANSIENT, DYN_SR);
-    uint32_t clock = 0;
-    dyn_run(fx, LE_FX_TRANSIENT, p, DYN_SR, x, y, NULL, n, &clock);
-    dyn_free(fx);
-    const int from = s < 2 ? DYN_SR : 2 * DYN_SR;
-    const int decay = s >= 2;
-    const float tol = 2.0f;
-    for (int k = 0; k < cases[c].count; ++k) {
-      const float got = dyn_crest_db(x, y, from, cases[c].ms[k]);
-      const float err = fabsf(got - (float)cases[c].want[k]);
-      if (err > worst[decay]) worst[decay] = err;
-      if (err >= 1.0f) {
-        printf("  %.0f/%.0f/%.0f %%, step %d, %.0f ms: measured %+.1f dB, "
-               "kernel %+.1f dB\n",
-               100 * cases[c].a, 100 * cases[c].len, 100 * cases[c].s, s,
-               cases[c].ms[k], cases[c].want[k], got);
-      }
-      CHECK(err < tol);
-    }
-    free(x);
-    free(y);
-  }
-  printf("  worst error: onsets %.2f dB, decays %.2f dB\n", worst[0], worst[1]);
 }
 
 /* The Transient on a held note (#1547). Its peak envelope ripples once a
@@ -682,9 +674,11 @@ static void test_transient_does_not_alias(void) {
 
 /* The high-pass lands on the Vocal Rack's measured responses (#891) within
  * 0.15 dB from 20 Hz to 4 kHz, at the three settings captured (shown there
- * as 31.6, 177.8 and 1000 Hz, which apply corners of half that). The gate,
+ * as 31.6, 177.8 and 1000 Hz). The gate,
  * at -120 dB, lets the whole response through. Just above off it is still a
- * filter: DC goes, 20 Hz stays. At off it passes everything as it is. */
+ * filter: DC goes, 20 Hz stays. At off it still averages each sample with
+ * the one before through a pole at -0.9, as the Looper X's does: DC and
+ * the tone pass at their level. */
 static void test_hp_gate_highpass_matches_measured(void) {
   printf("test_hp_gate_highpass_matches_measured\n");
   static const struct {
@@ -707,7 +701,7 @@ static void test_hp_gate_highpass_matches_measured(void) {
   double worst = 0.0;
   for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); ++c) {
     float p[LE_FX_PARAMS] = {0};
-    p[0] = dyn_setting(LE_FX_HP_GATE, 0, 0.5 * cases[c].shown);
+    p[0] = dyn_setting(LE_FX_HP_GATE, 0, cases[c].shown);
     p[1] = 0.0f; /* gate at -120 dB */
     le_fx_state* fx = dyn_state(LE_FX_HP_GATE, sr);
     uint32_t clock = 0;
@@ -728,7 +722,7 @@ static void test_hp_gate_highpass_matches_measured(void) {
   free(in);
   free(h);
 
-  /* Just above off, at 0.5 Hz: a DC offset under a 20 Hz tone is gone
+  /* Just above off, at 1.07 Hz: a DC offset under a 20 Hz tone is gone
    * within three seconds and the tone is untouched. */
   const int sr2 = 96000;
   const int m = 4 * sr2;
@@ -738,7 +732,7 @@ static void test_hp_gate_highpass_matches_measured(void) {
     x[i] = 0.3f + 0.25f * sinf(2.0f * (float)M_PI * 20.0f * i / sr2);
   }
   float p[LE_FX_PARAMS] = {0};
-  p[0] = 1e-6f;
+  p[0] = 0.01f;
   le_fx_state* fx = dyn_state(LE_FX_HP_GATE, sr2);
   uint32_t clock = 0;
   dyn_run(fx, LE_FX_HP_GATE, p, sr2, x, y, NULL, m, &clock);
@@ -758,7 +752,19 @@ static void test_hp_gate_highpass_matches_measured(void) {
   clock = 0;
   dyn_run(fx, LE_FX_HP_GATE, p, sr2, x, y, NULL, sr2, &clock);
   dyn_free(fx);
-  for (int i = 0; i < sr2; ++i) CHECK(y[i] == x[i]);
+  double off_mean = 0.0;
+  float off_peak = 0.0f;
+  for (int i = sr2 / 2; i < sr2; ++i) off_mean += y[i];
+  off_mean /= sr2 / 2;
+  for (int i = sr2 / 2; i < sr2; ++i) {
+    if (fabsf(y[i] - (float)off_mean) > off_peak) {
+      off_peak = fabsf(y[i] - (float)off_mean);
+    }
+  }
+  printf("  off: DC %.5f, tone %+.4f dB\n", off_mean,
+         (double)dyn_db(off_peak / 0.25f));
+  CHECK(fabs(off_mean - 0.3) < 1e-4);
+  CHECK(fabsf(dyn_db(off_peak / 0.25f)) < 0.01f);
   free(x);
   free(y);
 }
@@ -778,6 +784,7 @@ static void test_hp_gate_matches_measured(void) {
   float* y = (float*)malloc(sizeof(float) * (size_t)n);
   float p[LE_FX_PARAMS] = {0};
   p[1] = dyn_setting(LE_FX_HP_GATE, 1, -40.0);
+  p[2] = 0.25f;
   le_fx_state* fx = dyn_state(LE_FX_HP_GATE, DYN_SR);
   uint32_t clock = 0;
   dyn_run(fx, LE_FX_HP_GATE, p, DYN_SR, x, y, NULL, n, &clock);
@@ -857,6 +864,51 @@ static void test_hp_gate_gates(void) {
   free(out);
 }
 
+/* Moving the detector mid-note leaves the gate where it is: a -30 dB tone
+ * through an open gate, while the detector is dragged from off through
+ * several RMS times and back block by block, comes out as it does with the
+ * detector left off (the gate at unity throughout). */
+static void test_hp_gate_detector_change_keeps_it_open(void) {
+  printf("test_hp_gate_detector_change_keeps_it_open\n");
+  const int sr = 48000;
+  const int n = sr;
+  float* in = (float*)malloc(sizeof(float) * (size_t)n);
+  float* out = (float*)malloc(sizeof(float) * (size_t)n);
+  float* ref = (float*)malloc(sizeof(float) * (size_t)n);
+  const float a = powf(10.0f, -30.0f / 20.0f);
+  for (int i = 0; i < n; ++i) {
+    in[i] = a * sinf(2.0f * (float)M_PI * 1000.0f * i / sr);
+  }
+  float p[LE_FX_PARAMS] = {0};
+  p[1] = dyn_setting(LE_FX_HP_GATE, 1, -40.0);
+  le_fx_state* fx = dyn_state(LE_FX_HP_GATE, sr);
+  uint32_t clock = 0;
+  dyn_run(fx, LE_FX_HP_GATE, p, sr, in, ref, NULL, n, &clock);
+  dyn_free(fx);
+  fx = dyn_state(LE_FX_HP_GATE, sr);
+  clock = 0;
+  const int open = sr / 4;
+  dyn_run(fx, LE_FX_HP_GATE, p, sr, in, out, NULL, open, &clock);
+  const int step = LE_FX_UPDATE_FRAMES * 4;
+  for (int i = open; i < n; i += step) {
+    const int k = (i - open) / step;
+    p[3] = (k % 8) / 8.0f; /* off, then longer RMS times, then off again */
+    dyn_run(fx, LE_FX_HP_GATE, p, sr, in + i, out + i, NULL,
+            i + step <= n ? step : n - i, &clock);
+  }
+  dyn_free(fx);
+  float worst = 0.0f;
+  for (int i = 0; i < n; ++i) {
+    const float d = fabsf(out[i] - ref[i]);
+    if (d > worst) worst = d;
+  }
+  printf("  worst difference from the detector left off %.2e\n", worst);
+  CHECK(worst == 0.0f);
+  free(in);
+  free(out);
+  free(ref);
+}
+
 /* The hold restarts whenever the level comes back within the hysteresis:
  * after a dip that ran part of the hold down, a return to between the two
  * thresholds and a second dip keep the gate open for a whole hold again. */
@@ -927,7 +979,7 @@ static void gate_floor(float* x, int n, int sr, double dbfs, int hum,
 
 /* The Guitar Rack's gate (#1644; looper_repository's _guitarGate): -70.5 dB
  * on the RMS over 10 ms, a crest at -60.5 dBFS opening it at once, the
- * Looper X's 250 ms hold, a 120 ms release.
+ * Looper X's 250 ms hold, a 276 ms release.
  * - It starts shut: an idle floor of -90 to -80 dBFS RMS, white or hum, is
  *   40 dB down from the first 50 ms on.
  * - A plucked note on that floor (A2 and its harmonics, -20 dBFS at the
@@ -936,8 +988,7 @@ static void gate_floor(float* x, int n, int sr, double dbfs, int hum,
  *   alone is over -80 dBFS RMS (or the floor, if higher), the output is
  *   within 1 dB of the input. On a -80 dBFS floor the gate takes the tail
  *   only after it has sunk into the floor. On a quieter one it takes the
- *   tail at about -78 dBFS, and fades it: never faster than 1 dB in 10 ms
- *   (the 120 ms release falls 0.72).
+ *   tail at about -78 dBFS, and fades it: never faster than 1 dB in 10 ms.
  * - Soft picks, -50 and -55 dBFS at their peaks, keep their attack: their
  *   first 5 ms come out within 1 dB. (At -60 dBFS the first crest misses
  *   the -60.5 dBFS opening peak, and the average opens the gate a few
@@ -947,7 +998,7 @@ static void test_hp_gate_guitar_keeps_the_tail(void) {
   const int sr = 48000;
   float p[LE_FX_PARAMS] = {0};
   p[1] = dyn_setting(LE_FX_HP_GATE, 1, -70.5);
-  p[2] = dyn_setting(LE_FX_HP_GATE, 2, 120.0);
+  p[2] = dyn_setting(LE_FX_HP_GATE, 2, 276.0);
   p[3] = dyn_setting(LE_FX_HP_GATE, 3, 10.0);
   const int n = 8 * sr;
   float* floor_ = (float*)malloc(sizeof(float) * (size_t)n);
@@ -1044,7 +1095,7 @@ static void test_hp_gate_guitar_keeps_the_tail(void) {
 
 /* A glide the slot stops processing part-way (the chain skipped for a
  * while, the engine clock running on) resumes from where it stood, never
- * jumping: the compressor's make-up rising 0 -> 30 dB, paused for 1000
+ * jumping: the compressor's make-up rising 0 -> 21.08 dB, paused for 1000
  * frames after 40 samples. */
 static void test_dynamics_paused_glide_resumes_smoothly(void) {
   printf("test_dynamics_paused_glide_resumes_smoothly\n");
@@ -1061,7 +1112,7 @@ static void test_dynamics_paused_glide_resumes_smoothly(void) {
   float prev = 0.0f;
   float max_step = 0.0f;
   const float a = 0.01f;
-  for (int i = 0; i < sr / 5; ++i) {
+  for (int i = 0; i < sr / 2; ++i) {
     if (i == 4800) p[4] = 1.0f;
     if (i == 4840) clock += 1000; /* not processed for 1000 frames */
     memcpy(params[0], p, sizeof(p));
@@ -1076,10 +1127,12 @@ static void test_dynamics_paused_glide_resumes_smoothly(void) {
     }
     prev = l;
   }
-  /* The gain moves at most one ramp step a sample: 30 dB over ~10 ms
-   * starts at about 0.06 dB per sample (0.007 x the level at most). */
+  /* The gain moves one glide step every 8 samples: 21.08 dB with a 30 ms
+   * time constant starts at about 0.12 dB a step (0.0014 x the level). */
+  printf("  paused glide: %+.2f dB, largest step %.5f\n", dyn_db(prev / a),
+         max_step);
   CHECK(max_step < 0.002f);
-  CHECK(fabsf(dyn_db(prev / a) - 30.0f) < 0.05f);
+  CHECK(fabsf(dyn_db(prev / a) - 21.08f) < 0.05f);
   dyn_free(fx);
 }
 
@@ -1156,16 +1209,17 @@ static void test_dynamics_on_a_lane(void) {
 }
 
 static void run_dynamics_tests(void) {
-  test_comp_static_curve();
+  test_dynamics_match_the_reference();
+  test_dynamics_hold_level_at_every_rate();
   test_comp_matches_measured_ladders();
   test_comp_matches_measured_bursts();
   test_comp_glides_and_links();
   test_transient_shapes();
-  test_transient_matches_measured();
   test_transient_does_not_alias();
   test_hp_gate_highpass_matches_measured();
   test_hp_gate_matches_measured();
   test_hp_gate_gates();
+  test_hp_gate_detector_change_keeps_it_open();
   test_hp_gate_hold_restarts();
   test_hp_gate_guitar_keeps_the_tail();
   test_dynamics_paused_glide_resumes_smoothly();

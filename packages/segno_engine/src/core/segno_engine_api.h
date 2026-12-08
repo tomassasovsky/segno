@@ -691,22 +691,27 @@ typedef enum le_fx_type {
    * EQ: p0 low cut, p1 low gain, p2 low frequency, p3 low Q, p4 low-mid
    * gain, p5 low-mid frequency, p6 low-mid Q, p7 high-mid gain, p8 high-mid
    * frequency, p9 high-mid Q, p10 high gain, p11 high frequency, p12 high Q,
-   * p13 high cut, p14 air gain. In series: a 12 dB/octave high-pass (off at
-   * its lowest setting), a low shelf, two peaking bands, a high shelf, an air
-   * shelf at 12 kHz and a 12 dB/octave low-pass (off at its highest). */
+   * p13 high cut, p14 layout (shelves, cuts or bells). The Looper X's EQ: in
+   * series a 12 dB/octave high-pass, the low band, two bells, the high band
+   * and a 12 dB/octave low-pass. The layout sets whether the outer bands are
+   * shelves or bells and whether the cuts run. A changed band crossfades
+   * onto its new design. */
   LE_FX_EQ = 9,
   /* COMPRESSOR: p0 threshold (0 to -60 dB), p1 ratio (1 to 100 : 1), p2
-   * attack (0.01 to 300 ms), p3 release (5 to 4000 ms), p4 make-up (0 to
-   * 30 dB). Feed-forward and stereo-linked: the louder channel's peak level
-   * drives a hard-knee gain computer in dB, smoothed by attack and release. */
+   * attack (0.1 to 300 ms), p3 release (10 to 4000 ms), p4 make-up (the
+   * Looper X's 0 to 30 dB control, which applies 0 to 21.08 dB). The Looper
+   * X's compressor: the louder channel's level drives a 15 dB soft knee. */
   LE_FX_COMPRESSOR = 10,
   /* TRANSIENT: p0 attack, p1 attack length, p2 sustain, each 0 to 100 % with
-   * 50 % neutral. Boosts or cuts a sound's onset (attack, over the attack
-   * length) and its decay (sustain) from the difference of two envelope
-   * pairs. */
+   * 50 % neutral. The Looper X's transient shaper: boosts or cuts a sound's
+   * onset (attack, over the attack length) and its decay (sustain) from the
+   * difference of two envelope pairs. */
   LE_FX_TRANSIENT = 11,
-  /* HP_GATE: p0 high-pass frequency (1 to 1000 Hz, 12 dB/octave), p1 gate
-   * threshold (-120 to 0 dB). The gate keys on the high-passed signal. */
+  /* HP_GATE: p0 high-pass (the Looper X's 1 to 1000 Hz control,
+   * 12 dB/octave), p1 gate threshold (-120 to 0 dB), p2 gate release (the
+   * time to fall 20 dB, 1 to 3000 ms), p3 gate detector (0.5 to 100 ms, off
+   * at its lowest). The Looper X's high-pass and gate; the gate keys on the
+   * high-passed signal. */
   LE_FX_HP_GATE = 12,
   /* DOUBLER: p0 mix, p1 separation (0 to 100 %). The Looper X's doubler
    * (SEG-130): a copy of the input at randomly moving delays, added to the
