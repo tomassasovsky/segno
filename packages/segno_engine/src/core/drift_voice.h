@@ -259,7 +259,8 @@ int32_t le_drift_init(le_drift* d, int32_t sample_rate);
 
 /* Sets every parameter (LE_DRIFT_PARAMS values, clamped). They apply at the
  * next chunk start, or at the next note-on or note-off if that comes
- * first. */
+ * first. A Voice Mode or Filter Type change waits while a lane is in its
+ * 1 ms fade (after le_drift_cut, say), until the next note-on at most. */
 void le_drift_set_values(le_drift* d, const float* values);
 
 /* Starts `note` at `velocity` (1..127) for `origin`. A held note of the same

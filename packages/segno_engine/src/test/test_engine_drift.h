@@ -1349,6 +1349,51 @@ static void test_drift_same_note_two_sources(void) {
   }
 }
 
+/* A preset load fades the voices (Cut) and then sets its values. A Poly
+ * chord switched to Mono, or to the other filter, fades exactly as it
+ * would with no switch: the reset waits for the fade, then applies. A
+ * note during the fade applies it at once. */
+static void test_drift_switch_waits_for_fade(void) {
+  printf("test_drift_switch_waits_for_fade\n");
+  enum { N = 4800 };
+  static float a[N], b[N], r[N];
+  for (int32_t what = 0; what < 2; ++what) {
+    const int32_t p = what == 0 ? LE_DRIFT_VOICE_MODE : LE_DRIFT_FILTER_TYPE;
+    for (int32_t run = 0; run < 2; ++run) {
+      float* out = run == 0 ? a : b;
+      drift_init(&g_drift, DRIFT_SR);
+      drift_set(&g_drift, LE_DRIFT_ENV1_ATTACK, 0.0f);
+      drift_set(&g_drift, LE_DRIFT_ENV1_SUSTAIN, 1.0f);
+      CHECK(le_drift_note_on(&g_drift, 1, 60, 127, 0) == 0);
+      CHECK(le_drift_note_on(&g_drift, 2, 64, 127, 0) == 0);
+      CHECK(le_drift_note_on(&g_drift, 3, 67, 127, 0) == 0);
+      le_drift_render(&g_drift, out, r, N);
+      le_drift_cut(&g_drift);
+      if (run == 1) drift_set(&g_drift, p, 1.0f);
+      le_drift_render(&g_drift, out, r, N);
+      if (run == 1) {
+        CHECK(le_drift_fading(&g_drift) == 0);
+        CHECK(what == 0 ? g_drift.mode == 1 : g_drift.c.filter_type == 1);
+      }
+    }
+    const float level = drift_peak(a, 32);
+    float diff = 0.0f;
+    for (int32_t i = 0; i < N; ++i) diff = fmaxf(diff, fabsf(a[i] - b[i]));
+    CHECK(level > 0.05f);
+    CHECK(diff < 1e-3f * level);
+  }
+  drift_init(&g_drift, DRIFT_SR);
+  CHECK(le_drift_note_on(&g_drift, 1, 60, 127, 0) == 0);
+  CHECK(le_drift_note_on(&g_drift, 2, 64, 127, 0) == 0);
+  le_drift_render(&g_drift, a, r, 64);
+  le_drift_cut(&g_drift);
+  drift_set(&g_drift, LE_DRIFT_VOICE_MODE, 1.0f);
+  le_drift_render(&g_drift, a, r, 32);
+  CHECK(g_drift.mode == 0 && le_drift_fading(&g_drift) == 2);
+  CHECK(le_drift_note_on(&g_drift, 3, 67, 127, 0) == 0);
+  CHECK(g_drift.mode == 1 && g_drift.mono_n == 1 && g_drift.mono_current == 67);
+}
+
 static void run_drift_tests(void) {
   test_drift_every_type_renders();
   test_drift_filter_self_oscillates();
@@ -1387,6 +1432,7 @@ static void run_drift_tests(void) {
   test_drift_mono_voice_limit();
   test_drift_mono_limit_fades_highest_lanes();
   test_drift_same_note_two_sources();
+  test_drift_switch_waits_for_fade();
   test_engine_drift_slot_matches_offline();
   test_engine_drift_voice_budget();
   test_engine_drift_params_and_switching();

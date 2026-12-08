@@ -1708,6 +1708,39 @@ static void reset_voices(le_drift* d) {
   apply_detune(d);
 }
 
+/* Whether any lane is in a 1 ms fade (Cut, a steal, the voice limit, or a
+ * restart waiting with Reset Oscillator Phase). */
+static int any_lane_fading(const le_drift* d) {
+  for (int32_t b = 0; b < LE_DRIFT_BLOCKS; ++b) {
+    for (int32_t k = 0; k < LE_DRIFT_LANES; ++k) {
+      if (d->blocks[b].lane[k].env_stage[0] == (float)LE_DRIFT_STAGE_FADE) return 1;
+    }
+  }
+  return 0;
+}
+
+/* A Voice Mode change resets the voices (as Live's does) and a Filter Type
+ * change rests the low-passes, which would cut a lane in its fade off in
+ * one sample: a preset load fades the voices (le_drift_cut) and then sets
+ * its values. Both wait until no lane fades, the old mode and filter
+ * running the fade out, or for the next note, which starts in the new
+ * ones. */
+static void apply_held(le_drift* d, int note) {
+  const int32_t mode = vi(d, LE_DRIFT_VOICE_MODE);
+  const int32_t type = vi(d, LE_DRIFT_FILTER_TYPE);
+  if (mode == d->mode && type == d->c.filter_type) return;
+  if (!note && any_lane_fading(d)) return;
+  d->c.filter_type = type;
+  if (mode != d->mode) {
+    d->mode = mode;
+    reset_voices(d);
+    return;
+  }
+  for (int32_t b = 0; b < LE_DRIFT_BLOCKS; ++b) {
+    for (int32_t k = 0; k < LE_DRIFT_LANES; ++k) lowpass_rest(d, &d->blocks[b].lane[k], type);
+  }
+}
+
 /* Applies what changed in the stored values, as Live's parameter setters
  * do at a chunk start. */
 static void apply_values(le_drift* d) {
@@ -1717,9 +1750,11 @@ static void apply_values(le_drift* d) {
     changed[p] = !d->applied_any || d->values[p] != d->applied[p];
     any |= changed[p];
   }
-  if (!any) return;
+  if (!any) {
+    apply_held(d, 0);
+    return;
+  }
   const int first = !d->applied_any;
-  const int32_t old_filter = d->c.filter_type;
   le_drift_config* c = &d->c;
   c->osc1 = kOsc1Wave[vi(d, LE_DRIFT_OSC1_TYPE)];
   c->shape = map_linear(vf(d, LE_DRIFT_OSC1_SHAPE), 0.0f, 1.0f);
@@ -1754,7 +1789,7 @@ static void apply_values(le_drift* d) {
   c->thru1 = vi(d, LE_DRIFT_FILTER_OSC1_THROUGH);
   c->thru2 = vi(d, LE_DRIFT_FILTER_OSC2_THROUGH);
   c->thru_noise = vi(d, LE_DRIFT_FILTER_NOISE_THROUGH);
-  c->filter_type = vi(d, LE_DRIFT_FILTER_TYPE);
+  if (first) c->filter_type = vi(d, LE_DRIFT_FILTER_TYPE);
   c->lp_hz = map_exp(vf(d, LE_DRIFT_FILTER_FREQ), 20.0f, 20000.0f);
   c->res = map_linear(vf(d, LE_DRIFT_FILTER_RES), 0.0f, 1.01f);
   c->hp_hz = map_exp(vf(d, LE_DRIFT_FILTER_HP_FREQ), 10.0f, 20480.0f);
@@ -1818,20 +1853,15 @@ static void apply_values(le_drift* d) {
   d->lanes = kVoiceLanes[vi(d, LE_DRIFT_VOICE_COUNT)];
   if (first || changed[LE_DRIFT_SERIAL_NUMBER] || changed[LE_DRIFT_DRIFT_DEPTH]) regenerate_drift(d);
   if (first || changed[LE_DRIFT_TRANSPOSE] || changed[LE_DRIFT_PITCH_BEND_RANGE]) set_global_bend(d);
-  const int32_t mode = vi(d, LE_DRIFT_VOICE_MODE);
-  if (first || mode != d->mode) {
-    d->mode = mode;
+  if (first) {
+    d->mode = vi(d, LE_DRIFT_VOICE_MODE);
     reset_voices(d);
-  } else {
-    if (c->filter_type != old_filter) {
-      for (int32_t b = 0; b < LE_DRIFT_BLOCKS; ++b) {
-        for (int32_t k = 0; k < LE_DRIFT_LANES; ++k) lowpass_rest(d, &d->blocks[b].lane[k], c->filter_type);
-      }
-    }
-    if (changed[LE_DRIFT_UNISON_DEPTH]) apply_detune(d);
+  } else if (changed[LE_DRIFT_UNISON_DEPTH]) {
+    apply_detune(d);
   }
   memcpy(d->applied, d->values, sizeof d->applied);
   d->applied_any = 1;
+  apply_held(d, 0);
 }
 
 /* ---- the device ---- */
@@ -2061,6 +2091,7 @@ static void note_off_now(le_drift* d, uint32_t origin);
 static void note_on_now(le_drift* d, uint32_t origin, int32_t note, int32_t velocity,
                         int chord) {
   apply_pending_values(d);
+  apply_held(d, 1);
   if (!chord && origin_held(d, origin)) note_off_now(d, origin);
   const float vel = (float)velocity / 127.0f;
   if (d->mode == MODE_MONO) {

@@ -293,6 +293,10 @@ step plus the last offset; band-limiting uses the unclamped effective step:
   note gain, per-key tuning, the LFO's retrigger (lane 0's two draws),
   Legato's envelope restart and the cycling phase.
 - A voice mode change resets every block and the allocator.
+- A preset load fades the voices (Cut) before it sets its values: a voice
+  mode change, and a filter type change's rest of the low-passes, wait
+  until no lane is in its 1 ms fade, or for the next note-on, so the fade
+  runs out in the old mode and filter.
 - Segno's engine semantics stay on top: origins, sustain contributors,
   Cut (Live's 1 ms fade), the engine's voice limit. Mono's stack drops a
   released origin's entries all at once (one restart, and another origin's
