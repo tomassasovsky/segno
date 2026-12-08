@@ -282,13 +282,18 @@ step plus the last offset; band-limiting uses the unclamped effective step:
   reuses it; else the first free slot from the one allocated last, round
   robin over the first n; else the oldest stamp. Voice counts 4, 8, 16, 24,
   32 lanes.
+- Mono's held-note stack takes 32 notes; a note-off removes every entry of
+  that note, and if it was the sounding note the top of the stack starts
+  again.
 - Reset Oscillator Phase: a note on a busy lane waits for the 1 ms fade.
 - A note start sets the gate, velocity (ramped if the lane sounded), Key,
   note gain, per-key tuning, the LFO's retrigger (lane 0's two draws),
   Legato's envelope restart and the cycling phase.
 - A voice mode change resets every block and the allocator.
 - Segno's engine semantics stay on top: origins, sustain contributors,
-  Cut (Live's 1 ms fade), the engine's voice limit.
+  Cut (Live's 1 ms fade), the engine's voice limit. Mono's stack drops a
+  released origin's entries all at once (one restart, and another origin's
+  same note plays on).
 
 ### What cannot null, and why
 

@@ -1173,6 +1173,52 @@ static void test_engine_drift_configure_reinitialises_used(void) {
   le_engine_destroy(e);
 }
 
+/* Mono: a chord from one source, let go at once, releases its sounding
+ * note (G4) in place instead of stepping down the chord to C4; with Reset
+ * Oscillator Phase on, the tail rings rather than cutting off in 1 ms. */
+static void test_drift_mono_chord_release_keeps_its_note(void) {
+  printf("test_drift_mono_chord_release_keeps_its_note\n");
+  static float l[480], r[480];
+  for (int reset = 0; reset < 2; ++reset) {
+    drift_init(&g_drift, DRIFT_SR);
+    drift_set(&g_drift, LE_DRIFT_VOICE_MODE, 1.0f);
+    drift_set(&g_drift, LE_DRIFT_DRIFT_DEPTH, 0.0f);
+    drift_set(&g_drift, LE_DRIFT_RESET_OSC_PHASE, (float)reset);
+    CHECK(le_drift_note_on(&g_drift, 1, 60, 100, 0) == 0);
+    CHECK(le_drift_note_on(&g_drift, 1, 64, 100, 1) == 0);
+    CHECK(le_drift_note_on(&g_drift, 1, 67, 100, 1) == 0);
+    le_drift_render(&g_drift, l, r, 480);
+    le_drift_note_off(&g_drift, 1);
+    CHECK(g_drift.mono_n == 0 && !le_drift_held(&g_drift, 1));
+    CHECK(g_drift.mono_current == 67);
+    const le_drift_lane* v = drift_lane(&g_drift, 0);
+    CHECK(fabsf(v->hz_target - drift_hz(67)) < 0.01f);
+    CHECK(v->gate == 0.0f && v->pending == 0);
+    le_drift_render(&g_drift, l, r, 480); /* 10 ms of the 0.6 s release */
+    CHECK(v->env_stage[0] == 0.0f && v->env[0] > 0.1f);
+  }
+}
+
+/* Mono: two sources holding the same note; one letting go leaves the
+ * other's note sounding, and the second release ends it. */
+static void test_drift_mono_same_note_two_sources(void) {
+  printf("test_drift_mono_same_note_two_sources\n");
+  static float l[480], r[480];
+  drift_init(&g_drift, DRIFT_SR);
+  drift_set(&g_drift, LE_DRIFT_VOICE_MODE, 1.0f);
+  CHECK(le_drift_note_on(&g_drift, 1, 60, 100, 0) == 0);
+  CHECK(le_drift_note_on(&g_drift, 2, 60, 100, 0) == 0);
+  le_drift_render(&g_drift, l, r, 480);
+  const le_drift_lane* v = drift_lane(&g_drift, 0);
+  le_drift_note_off(&g_drift, 1);
+  CHECK(!le_drift_held(&g_drift, 1) && le_drift_held(&g_drift, 2));
+  CHECK(v->gate == 1.0f);
+  le_drift_render(&g_drift, l, r, 32);
+  CHECK(v->env_stage[0] == 2.0f); /* no new attack, no release */
+  le_drift_note_off(&g_drift, 2);
+  CHECK(v->gate == 0.0f && g_drift.mono_n == 0);
+}
+
 static void run_drift_tests(void) {
   test_drift_every_type_renders();
   test_drift_filter_self_oscillates();
@@ -1204,6 +1250,8 @@ static void run_drift_tests(void) {
   test_drift_noise_floor();
   test_drift_filter1_no_ringing_peak();
   test_drift_stopped_block_restarts_lowpass();
+  test_drift_mono_chord_release_keeps_its_note();
+  test_drift_mono_same_note_two_sources();
   test_engine_drift_slot_matches_offline();
   test_engine_drift_voice_budget();
   test_engine_drift_params_and_switching();

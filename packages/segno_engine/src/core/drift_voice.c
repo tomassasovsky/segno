@@ -1984,24 +1984,37 @@ static void mono_note_on(le_drift* d, uint32_t origin, int32_t note, float vel) 
   mono_start(d, note, vel);
 }
 
-static void mono_note_off(le_drift* d, int32_t note) {
+/* Drops every held note whose origin, masked, equals `value`: all of them
+ * first, then one restart or release. The sounding note is the newest
+ * entry; when it goes, the newest left starts (last-note priority, as
+ * Live's note-off starts the top of its stack), or with none left the
+ * lanes release unless sustain holds them. Live drops entries by note
+ * number; an origin here is the key that played them, so one source's
+ * release leaves another's same note held. */
+static void mono_drop(le_drift* d, uint32_t mask, uint32_t value) {
+  const int32_t n = d->mono_n;
+  if (n == 0) return;
+  const int top_dropped = (d->mono_origin[n - 1] & mask) == value;
   int32_t keep = 0;
-  for (int32_t i = 0; i < d->mono_n; ++i) {
-    if (d->mono_note[i] == note) continue;
+  for (int32_t i = 0; i < n; ++i) {
+    if ((d->mono_origin[i] & mask) == value) continue;
     d->mono_note[keep] = d->mono_note[i];
     d->mono_origin[keep] = d->mono_origin[i];
     d->mono_vel[keep] = d->mono_vel[i];
     keep++;
   }
   d->mono_n = keep;
-  if (note != d->mono_current) return;
+  if (!top_dropped) return;
   if (keep == 0) {
     d->mono_held = 0;
     if (d->sustain_n == 0) mono_release_all(d);
   } else {
-    mono_release_all(d);
     d->mono_origin_current = d->mono_origin[keep - 1];
-    mono_start(d, d->mono_note[keep - 1], d->mono_vel[keep - 1]);
+    /* another source still holds the sounding note: it plays on */
+    if (d->mono_note[keep - 1] != d->mono_current) {
+      mono_release_all(d);
+      mono_start(d, d->mono_note[keep - 1], d->mono_vel[keep - 1]);
+    }
   }
   d->glide_on = keep != 0;
 }
@@ -2052,9 +2065,7 @@ void le_drift_note_off(le_drift* d, uint32_t origin) {
 static void note_off_now(le_drift* d, uint32_t origin) {
   apply_pending_values(d);
   if (d->mode == MODE_MONO) {
-    for (int32_t i = d->mono_n - 1; i >= 0; --i) {
-      if (i < d->mono_n && d->mono_origin[i] == origin) mono_note_off(d, d->mono_note[i]);
-    }
+    mono_drop(d, 0xffffffffu, origin);
     return;
   }
   for (int32_t s = 0; s < LE_DRIFT_VOICES; ++s) {
@@ -2125,9 +2136,7 @@ void le_drift_release_matching(le_drift* d, uint32_t mask, uint32_t value) {
     if ((d->sustain[i] & mask) == value) d->sustain[i] = d->sustain[--d->sustain_n];
   }
   if (d->mode == MODE_MONO) {
-    for (int32_t i = d->mono_n - 1; i >= 0; --i) {
-      if (i < d->mono_n && (d->mono_origin[i] & mask) == value) mono_note_off(d, d->mono_note[i]);
-    }
+    mono_drop(d, mask, value);
   } else {
     for (int32_t s = 0; s < LE_DRIFT_VOICES; ++s) {
       if (d->slots[s].held && (d->slots[s].origin & mask) == value) slots_let_go(d, s);
