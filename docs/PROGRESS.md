@@ -127,7 +127,8 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
   it, and every part is checked by nulling Segno's renders against Live
   12.2.7's renders of the same presets.
 - Four table-lookup operators in the eleven algorithms, 23 waveforms (User
-  waves rebuilt on the audio thread, one operator a render call),
+  waves built on the thread that sets the values and handed to the audio
+  thread without a lock),
   Antialias at 2x with band-limited tables, Tone, feedback on the
   unmodulated operators, the shared envelope engine with its loop modes and
   time scaling, the LFO and pitch envelope, the modulation routes, Spread,
