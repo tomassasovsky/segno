@@ -8,10 +8,11 @@
  * waveshaper's harmonics above 24 kHz fold back below it as inharmonic
  * tones. This measures how much, per kind, at the settings the factory
  * presets use and at a high-gain setting, so the measurement can be rerun
- * after any oversampling change. Since #1552 the Overdrive, Distortion
- * and Amp+Cab run their curves oversampled (le_os_stages, engine_fx.c), so
- * their two rates read alike; the built-in Drive does not (#1540), nor the
- * Vinyl, which runs at the rate as the Looper X's does (SEG-130).
+ * after any oversampling change. Since #1552 the Distortion runs its curve
+ * oversampled (le_os_stages, engine_fx.c), so its two rates read alike; the
+ * built-in Drive does not (#1540). The Overdrive, the Amp+Cab and the Vinyl
+ * match the Looper X's since SEG-120 and SEG-130, so they alias as it does
+ * (the Overdrive at twice the rate, the amp and the vinyl at the rate).
  *
  * Each case runs one effect through fx_apply_chain (the kernel the engine
  * and the offline renders call) on a sine at -12 dBFS peak (--level), at
@@ -86,10 +87,10 @@ static const alias_case k_cases[] = {
      {0.535f, 0.901f, 0.3402f}},
     {"lofi-simple", "Overdrive, Lo-Fi Rack Simple Distort", LE_FX_OVERDRIVE,
      {0.0f, 1.0f, 0.3402f}},
-    /* The Studio Dist is the Amp on the D.I. cabinet (#1743): Dist Drive
-     * 50 % is the Amp's 54 %. */
+    /* The Studio Dist is the Amp's STUDIO voicing on the D.I. (SEG-120),
+     * Dist Drive 50 %. */
     {"amp-studio", "Amp+Cab, Studio Rack AC Guitar Dist (D.I.)", LE_FX_AMP_CAB,
-     {0.54f, 0.5f, 0.35f, 0.5f, 0.0f}},
+     {0.5f, 0.5f, 0.5f, 0.5f, 0.0f, 1.0f}},
     {"dist-high", "Distortion at 100 %, tone 100 %", LE_FX_DISTORTION,
      {1.0f, 1.0f}},
     {"amp-bassdirty", "Amp+Cab, Ed's Bass Amp Dirty (BASS cab)", LE_FX_AMP_CAB,

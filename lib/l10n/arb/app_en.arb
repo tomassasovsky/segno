@@ -1092,6 +1092,10 @@
     "@paramCabinet": {
         "description": "The speaker cabinet the amp plays through, or D.I. for none."
     },
+    "paramVoicing": "Voicing",
+    "@paramVoicing": {
+        "description": "Which Looper X rack's mapping runs the amp: its Amp, or the Studio Rack's Dist."
+    },
     "paramHighMode": "High mode",
     "@paramHighMode": {
         "description": "The Dual Octaver's octave up (on) or down (off)."

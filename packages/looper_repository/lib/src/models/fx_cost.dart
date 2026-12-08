@@ -88,18 +88,24 @@ const Map<TrackEffectType, int> kFxKindCostNs = {
 
 /// What the kinds whose work depends on the setting charge, in nanoseconds
 /// per frame at each of [kFxCostSettings], measured as [kFxKindCostNs] is.
-/// The Overdrive, the Distortion and the Amp+Cab charge #1755's runs, at
-/// all eight: `bench_fx_cpu --kind`, its chain and moving scenarios, under
-/// an owner-checked lock. The 32-frame settings ran four to eleven times
-/// (one instance's p99 there moves by up to 200 ns a frame between runs,
-/// #1763), and each charges the largest reading that reproduced: two
-/// readings at 48 kHz / 32 that five further runs never came near (the
-/// Overdrive's 544 and 594 against 463 to 476, the Distortion's 1472
-/// against 224 to 322) were interference, not the effect. The kinds do the
-/// same work a frame at 44.1 and 48 kHz (8x, 2x for the Distortion), so
-/// 44.1 kHz charges the larger of the two at each period. The Amp+Cab's
-/// heaviest use at 32 frames is a setting that moves every block (its
-/// update redesigns its filters), not its kernel.
+/// The Distortion charges #1755's runs, at all eight: `bench_fx_cpu
+/// --kind`, its chain and moving scenarios, under an owner-checked lock.
+/// The 32-frame settings ran four to eleven times (one instance's p99 there
+/// moves by up to 200 ns a frame between runs, #1763), and each charges the
+/// largest reading that reproduced: a reading at 48 kHz / 32 that five
+/// further runs never came near (1472 against 224 to 322) was interference,
+/// not the effect. It does the same work a frame at 44.1 and 48 kHz (2x),
+/// so 44.1 kHz charges the larger of the two at each period.
+/// The Overdrive and the Amp+Cab still charge the console figures of the
+/// kernels they replaced (an 8x and 4x oversampled curve; the Amp's
+/// partitioned-convolution cabinet), measured the same way in #1755. The
+/// kernels that match the Looper X (SEG-120) do less: the Overdrive runs 2x
+/// inside (8 resampler taps a phase at 44.1 and 48 kHz, 6 at 88.2 and
+/// 96 kHz, none from 176.4 kHz), the amp at the rate with IIR cabinets, the
+/// same work a frame at every rate. `bench_fx_cpu --paced --kind` on an M4
+/// Pro put them at about 0.55 and 0.57 of the earlier kernels at 44.1 and
+/// 48 kHz (a heavily loaded machine, so only the readings that agreed), so
+/// these figures over-charge them until they are measured on the console.
 /// The kinds on the hop changed in #1755 and charge its runs at all eight
 /// (the larger of two where it ran twice).
 ///
@@ -110,10 +116,8 @@ const Map<TrackEffectType, int> kFxKindCostNs = {
 /// of their 64- and 32-frame figures (2,000 blocks do not always catch the
 /// heaviest one). The Whammy with its pedal moving (`bench_fx_cpu --kind
 /// whammy`, its moving run against its chain run) cost 13 ns a frame more,
-/// which its figures carry. The Overdrive and the
-/// Distortion run fewer times over at 88.2 kHz and up (#1547),
-/// so they cost less a frame there; the Amp's clipper does too, but its
-/// cabinet runs twice the taps at 96 kHz, so it does not.
+/// which its figures carry. The Distortion runs fewer times over at
+/// 88.2 kHz and up (#1547), so it costs less a frame there.
 const Map<TrackEffectType, List<int>> kFxSettingCostNs = {
   TrackEffectType.octaver: [1118, 1118, 617, 641, 788, 685, 590, 533],
   TrackEffectType.whammy: [968, 968, 686, 546, 710, 618, 653, 548],
