@@ -340,6 +340,21 @@ void main() {
       expect(read.clamped, isEmpty);
     });
 
+    test('clamps a value just past a low end of a wide range', () {
+      final preset = _drift(
+        _with({
+          'CyclingEnvelope_Rate': manual('CyclingEnvelope_Rate', 0.155),
+          'Lfo_Rate': manual('Lfo_Rate', 0.1699999),
+          'Global_Glide': manual('Global_Glide', -0.0000005),
+        }),
+      );
+      final read = schema.read(preset);
+      expect(read.values['CyclingEnvelope_Rate'], const NumberValue(0.17));
+      expect(read.values['Lfo_Rate'], const NumberValue(0.17));
+      expect(read.values['Global_Glide'], const NumberValue(0));
+      expect(read.clamped, ['CyclingEnvelope_Rate']);
+    });
+
     test('rounds and clamps a stepped value', () {
       final preset = _drift(
         _with({

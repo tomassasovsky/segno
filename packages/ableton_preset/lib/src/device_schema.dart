@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:ableton_preset/src/ableton_preset.dart';
 import 'package:meta/meta.dart';
 
@@ -30,9 +32,11 @@ final class NumberSpec extends ParameterSpec {
   final double max;
 
   /// Live stores a range's ends as computed floats (19.9999981 for 20 Hz,
-  /// 1.99526799 for +6 dB). A value that far past an end is snapped to it,
-  /// not reported as clamped.
-  double get _slack => (max - min) * 1e-5;
+  /// 1.99526799 for +6 dB). A value within 1e-5 of [end], relative to
+  /// [end] (at least 1e-6, for an end at 0), is snapped to it, not
+  /// reported as clamped. The slack follows the end, not the range's width,
+  /// so on 0.17..1700 a stored 0.155 is still clamped.
+  static double _slack(double end) => math.max(end.abs() * 1e-5, 1e-6);
 
   @override
   ParameterRead? read(StoredValue stored) {
@@ -40,7 +44,7 @@ final class NumberSpec extends ParameterSpec {
     if (value == null || !value.isFinite) return null;
     return (
       value: NumberValue(value.clamp(min, max)),
-      clamped: value < min - _slack || value > max + _slack,
+      clamped: value < min - _slack(min) || value > max + _slack(max),
     );
   }
 }
