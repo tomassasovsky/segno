@@ -5,6 +5,11 @@
  * instrument tests. */
 
 #include "meld_voice.h"
+#include "rt_alloc.h" /* LE_RT_ALLOC_USES_HEAP */
+
+#if !LE_RT_ALLOC_USES_HEAP
+#include <sys/mman.h> /* mincore */
+#endif
 
 /* Slot k's Meld instance in engine e. */
 static le_meld* eng_meld(le_engine* e, int32_t k) {
@@ -284,6 +289,99 @@ static void test_meld_voices(void) {
   CHECK(le_meld_active(&g_meld) == 0 && le_meld_fading(&g_meld) == 0);
 }
 
+/* Parameters republished during a note leave the LFOs the matrix moves
+ * as they are: velocity into LFO 1's rate holds it above the knob's 1 Hz
+ * through the republish, and a Tempo LFO 2 that does not retrigger keeps
+ * its phase. */
+static void test_meld_republish_keeps_lfo_mods(void) {
+  printf("test_meld_republish_keeps_lfo_mods\n");
+  enum { N = 4800 };
+  static float l[N], r[N];
+  meld_reference(&g_meld);
+  meld_eng(&g_meld, 0, LE_MELD_E_LFO1_RATE, 1.0f);
+  meld_set(&g_meld, LE_MELD_MOD_AMOUNT(0, 8, 10), 0.2f);   /* velocity into LFO 1 Rate */
+  meld_eng(&g_meld, 0, LE_MELD_E_LFO2_SYNC, 1.0f);
+  meld_eng(&g_meld, 0, LE_MELD_E_LFO2_RETRIGGER, 0.0f);
+  meld_eng(&g_meld, 0, LE_MELD_E_LFO2_SYNCED_RATE, 15.0f);
+  meld_set(&g_meld, LE_MELD_MOD_AMOUNT(0, 13, 10), 0.01f); /* velocity into LFO 2 Rate */
+  CHECK(le_meld_note_on(&g_meld, 1, 60, 127, 0) == 0);
+  le_meld_render(&g_meld, l, r, N);
+  const le_meld_engine* en = &g_meld.voices[0].c[0].e[0];
+  const float hz1 = en->lfo1.hz, acc2 = en->lfo2.acc;
+  CHECK(hz1 > 2.0f);
+  le_meld_set_values(&g_meld, g_meld.values);
+  CHECK(en->lfo1.hz == hz1);
+  CHECK(en->lfo2.acc == acc2);
+}
+
+/* Noise Loop's fill belongs to the device's rate: a second device built
+ * at another rate leaves the first's notes as they were. */
+static void test_meld_noise_loop_per_rate(void) {
+  printf("test_meld_noise_loop_per_rate\n");
+  enum { N = 4800 };
+  static float ref_l[N], ref_r[N], l[N], r[N];
+  static le_meld other;
+  for (int run = 0; run < 2; ++run) {
+    meld_reference(&g_meld);
+    meld_eng(&g_meld, 0, LE_MELD_E_OSC_TYPE, (float)LE_MELD_OSC_NOISE_LOOP);
+    if (run == 1) CHECK(le_meld_init(&other, 44100) == 0);
+    CHECK(le_meld_note_on(&g_meld, 1, 60, 127, 0) == 0);
+    le_meld_render(&g_meld, run == 0 ? ref_l : l, run == 0 ? ref_r : r, N);
+  }
+  CHECK(opr_peak(ref_l, N) > 0.01f);
+  CHECK(memcmp(ref_l, l, sizeof(l)) == 0 && memcmp(ref_r, r, sizeof(r)) == 0);
+}
+
+/* A tempo change reaches a held note's Tempo LFOs at once: 1/8 at 120 BPM
+ * is 4 Hz, at 90 BPM 3 Hz. LFO 1 does not retrigger, so its phase locks
+ * to the beat clock, which keeps its position across the change. */
+static void test_meld_tempo_change(void) {
+  printf("test_meld_tempo_change\n");
+  enum { N = 4800 };
+  static float l[N], r[N];
+  meld_reference(&g_meld);
+  le_meld_set_tempo(&g_meld, 120.0f);
+  meld_eng(&g_meld, 0, LE_MELD_E_LFO1_SYNC, 1.0f);
+  meld_eng(&g_meld, 0, LE_MELD_E_LFO1_RETRIGGER, 0.0f);
+  meld_eng(&g_meld, 0, LE_MELD_E_LFO1_SYNCED_RATE, 15.0f); /* 1/8 */
+  meld_eng(&g_meld, 0, LE_MELD_E_LFO2_SYNC, 1.0f);
+  meld_eng(&g_meld, 0, LE_MELD_E_LFO2_SYNCED_RATE, 15.0f);
+  CHECK(le_meld_note_on(&g_meld, 1, 60, 127, 0) == 0);
+  le_meld_render(&g_meld, l, r, N); /* 0.1 s: 0.2 beats */
+  const le_meld_engine* en = &g_meld.voices[0].c[0].e[0];
+  CHECK(en->lfo1.hz == 4.0f && en->lfo2.hz == 4.0f);
+  le_meld_set_tempo(&g_meld, 90.0f);
+  CHECK(en->lfo1.hz == 3.0f && en->lfo2.hz == 3.0f);
+  /* 0.2 beats into a half-beat cycle */
+  CHECK(fabsf(en->lfo1.acc - 0.4f) < 1e-6f);
+  le_meld_render(&g_meld, l, r, N); /* 0.1 s more at 90 BPM: 0.35 beats */
+  le_meld_set_tempo(&g_meld, 60.0f);
+  CHECK(fabs(g_meld.beat_at - 0.35) < 1e-9);
+  CHECK(en->lfo1.hz == 2.0f && fabsf(en->lfo1.acc - 0.7f) < 1e-6f);
+}
+
+/* A 17th key held from its own origin: the oldest ends as its note-off
+ * would, so once every key is released nothing is left held, in Mono and
+ * Poly, and the glide tracker is empty again. */
+static void test_meld_seventeen_keys(void) {
+  printf("test_meld_seventeen_keys\n");
+  enum { N = 4800 };
+  static float l[N], r[N];
+  for (int mono = 1; mono >= 0; --mono) {
+    meld_reference(&g_meld);
+    meld_set(&g_meld, LE_MELD_MONO_POLY, mono ? 0.0f : 1.0f);
+    for (int32_t e = 0; e < 2; ++e) meld_eng(&g_meld, e, LE_MELD_E_AMP_RELEASE, 0.01f);
+    for (uint32_t o = 1; o <= LE_MELD_HELD_MAX + 1; ++o) {
+      CHECK(le_meld_note_on(&g_meld, o, 40 + (int32_t)o, 100, 0) == 0);
+      le_meld_render(&g_meld, l, r, 64);
+    }
+    for (uint32_t o = 1; o <= LE_MELD_HELD_MAX + 1; ++o) le_meld_note_off(&g_meld, o);
+    for (int k = 0; k < 4; ++k) le_meld_render(&g_meld, l, r, N);
+    CHECK(le_meld_active(&g_meld) == 0 && le_meld_fading(&g_meld) == 0);
+    CHECK(g_meld.glide_n == 0 && g_meld.stack_n == 0 && g_meld.on_n == 0);
+  }
+}
+
 /* Rendering in any block size gives the same samples; Engine B waits out
  * its delay. */
 static void test_meld_block_size_and_delay(void) {
@@ -357,6 +455,26 @@ static void test_engine_meld_slot_matches_offline(void) {
     CHECK(snap.instrument_peaks[0] > 0.0f);
     le_engine_destroy(e);
   }
+}
+
+/* A voice limit below a note's unison copies: the note starts as many
+ * copies as the limit allows and keeps sounding. */
+static void test_engine_meld_limit_below_unison(void) {
+  printf("test_engine_meld_limit_below_unison\n");
+  enum { N = 4800 };
+  static float l[N], r[N];
+  static float values[LE_MELD_PARAMS];
+  for (int p = 0; p < LE_MELD_PARAMS; ++p) values[p] = le_meld_default(p);
+  values[LE_MELD_UNISON] = 2.0f; /* three copies */
+  le_engine* e = ins_engine(INS_SR);
+  CHECK(le_engine_set_voice_limit(e, 2) == LE_OK);
+  CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_MELD, values) == LE_OK);
+  drift_run(e, 64, 64, 0, NULL, NULL);
+  CHECK(le_engine_instrument_note_on(e, 0, 1, 57, 100) == LE_OK);
+  drift_run(e, N, 64, 0, l, r);
+  CHECK(le_meld_active(eng_meld(e, 0)) == 2 && le_meld_fading(eng_meld(e, 0)) == 0);
+  CHECK(opr_peak(l + N / 2, N / 2) > 0.05f);
+  le_engine_destroy(e);
 }
 
 static void test_engine_meld_params_and_switching(void) {
@@ -672,6 +790,94 @@ static void test_meld_measured(void) {
   }
 }
 
+/* FNV-1a over the bits of `n` samples. */
+static uint32_t meld_hash(const float* x, int32_t n) {
+  uint32_t h = 2166136261u;
+  for (int32_t i = 0; i < n; ++i) {
+    uint32_t u;
+    memcpy(&u, &x[i], sizeof(u));
+    h = (h ^ u) * 16777619u;
+  }
+  return h;
+}
+
+/* Meld's arithmetic fuses a multiply-add only where its code says fmaf, in
+ * every build, these tests' too: the Sub oscillator, its pitch and Macro 1
+ * moving every control tick, gives the same bits as the build its renders
+ * are checked with. It calls no library function but fmaf, floorf and
+ * roundf, so the bits do not depend on the C library, and the settings
+ * here are exact, so this file's own arithmetic cannot change them. */
+static void test_meld_no_contraction(void) {
+  printf("test_meld_no_contraction\n");
+  enum { N = 4800 };
+  static float loops[3][LE_MELD_LOOP_MAX];
+  static le_meld_nl_fill fill;
+  static le_meld_osc o;
+  static float y[N];
+  le_meld_nl_fill_build(&fill, 48000.0f);
+  le_meld_osc_init(&o, 48000.0f, 1u, loops, &fill);
+  le_meld_osc_set_type(&o, LE_MELD_OSC_SUB);
+  le_meld_osc_set(&o, 440.0f, 69.0f, 1.0f, 0.3f, 0.6f);
+  le_meld_osc_snap(&o);
+  le_meld_osc_reset(&o, 0.0f);
+  for (int32_t i = 0; i < N; ++i) {
+    if (i % LE_MELD_TICK == 0) {
+      const float k = (float)(i / LE_MELD_TICK);
+      le_meld_osc_set(&o, 440.0f + k * 0.5f, 69.0f, 1.0f, 0.3f + k * 0.0009765625f, 0.6f);
+    }
+    y[i] = le_meld_osc_tick(&o);
+  }
+  CHECK(meld_hash(y, N) == 0x3e81a18bu);
+}
+
+#if !LE_RT_ALLOC_USES_HEAP
+/* Resident pages of [p, p + bytes) and the pages it spans, by mincore. */
+static size_t meld_resident(const void* p, size_t bytes, size_t* pages) {
+  const size_t page = (size_t)sysconf(_SC_PAGESIZE);
+  const uintptr_t lo = (uintptr_t)p & ~(uintptr_t)(page - 1);
+  const uintptr_t hi = ((uintptr_t)p + bytes + page - 1) & ~(uintptr_t)(page - 1);
+  *pages = (hi - lo) / page;
+  unsigned char* vec = (unsigned char*)malloc(*pages);
+  if (vec == NULL) return (size_t)-1;
+  size_t resident = 0;
+  if (mincore((void*)lo, hi - lo, (void*)vec) == 0) {
+    for (size_t i = 0; i < *pages; ++i) resident += vec[i] & 1u;
+  } else {
+    resident = (size_t)-1;
+  }
+  free(vec);
+  return resident;
+}
+
+/* The engine prefaults each Meld slot but its Noise Loop buffers, which
+ * fault in when an oscillator first plays Noise Loop: the rest is
+ * resident, the buffers are not (but for the pages they share with their
+ * neighbours, and the huge pages those may take where they are always on). */
+static void test_engine_meld_loops_not_prefaulted(void) {
+  printf("test_engine_meld_loops_not_prefaulted\n");
+  size_t huge = 0;
+#if defined(__linux__)
+  FILE* f = fopen("/sys/kernel/mm/transparent_hugepage/enabled", "r");
+  if (f != NULL) {
+    char mode[128] = {0};
+    if (fgets(mode, sizeof(mode), f) != NULL && strstr(mode, "[always]") != NULL) {
+      huge = ((size_t)2 << 20) / (size_t)sysconf(_SC_PAGESIZE);
+    }
+    fclose(f);
+  }
+#endif
+  le_engine* e = ins_engine(INS_SR);
+  for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) {
+    size_t pages = 0;
+    const size_t front = meld_resident(eng_meld(e, k), offsetof(le_meld, loops), &pages);
+    CHECK(front == pages);
+    const size_t loops = meld_resident(eng_meld(e, k)->loops, sizeof(eng_meld(e, k)->loops), &pages);
+    CHECK(loops <= 2 + 2 * huge && loops < pages);
+  }
+  le_engine_destroy(e);
+}
+#endif
+
 static int32_t gap_meld_on(void* d, uint32_t o, int32_t n, int32_t v, int c) {
   return le_meld_note_on(d, o, n, v, c);
 }
@@ -702,6 +908,7 @@ static void test_engine_meld_idle_slot_keeps_time(void) {
 }
 
 static void run_meld_tests(void) {
+  test_meld_no_contraction();
   test_meld_sine_level();
   test_meld_fits();
   test_meld_measured();
@@ -710,9 +917,17 @@ static void run_meld_tests(void) {
   test_meld_envelopes();
   test_meld_unison();
   test_meld_voices();
+  test_meld_seventeen_keys();
+  test_meld_tempo_change();
+  test_meld_noise_loop_per_rate();
+  test_meld_republish_keeps_lfo_mods();
   test_meld_block_size_and_delay();
   test_engine_meld_slot_matches_offline();
+  test_engine_meld_limit_below_unison();
   test_engine_meld_idle_slot_keeps_time();
   test_engine_meld_params_and_switching();
   test_engine_meld_midi();
+#if !LE_RT_ALLOC_USES_HEAP
+  test_engine_meld_loops_not_prefaulted();
+#endif
 }

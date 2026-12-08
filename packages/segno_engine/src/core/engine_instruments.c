@@ -32,11 +32,12 @@
 #include "engine_instruments.h"
 
 #include <math.h>
+#include <stddef.h> /* offsetof */
 #include <stdlib.h>
 #include <string.h>
 
 #include "engine_core.h"
-#include "rt_alloc.h" /* le_rt_alloc_prefaulted / le_rt_free */
+#include "rt_alloc.h" /* le_rt_alloc(_prefaulted) / le_rt_prefault / le_rt_free */
 #include "segno_engine_api.h"
 #include "instrument_devices.h"
 #include "synth_voice.h"
@@ -132,8 +133,11 @@ int le_instruments_create(le_engine* e) {
       (size_t)LE_INST_BUS_FRAMES * sizeof(float));
   int ok = e->synth != NULL && e->inst_bus != NULL;
   for (int i = 0; i < LE_INST_DEVICE_COUNT; ++i) {
-    e->dev[i] = le_rt_alloc_prefaulted((size_t)LE_MAX_INSTRUMENTS * le_inst_devices[i].size);
+    e->dev[i] = le_rt_alloc((size_t)LE_MAX_INSTRUMENTS * le_inst_devices[i].size);
     ok = ok && e->dev[i] != NULL;
+    for (int k = 0; e->dev[i] != NULL && k < LE_MAX_INSTRUMENTS; ++k) {
+      le_rt_prefault(dev_at(e, i, k), le_inst_device_prefault(&le_inst_devices[i]));
+    }
   }
   if (!ok) {
     le_instruments_destroy(e);

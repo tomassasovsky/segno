@@ -94,6 +94,7 @@ typedef struct le_operator_osc {
   float level;             /* Volume x velocity x key scaling */
   const float* table;
   int32_t on;
+  int32_t fixed;           /* Fixed as the increment was set for */
 } le_operator_osc;
 
 /* The filter's analog circuits (operator_voice.c, "the filter's circuits"):
@@ -202,6 +203,7 @@ typedef struct le_operator_voice {
   int32_t wait;   /* samples before it starts: the voice it took is still fading */
   int32_t done;   /* its carriers have all ended */
   int32_t tick;   /* samples to the next modulation tick */
+  int32_t aa;     /* Antialias as the operators were set up for */
   /* glide: the pitch in semitones, its step, the steps it takes, the
    * steps taken and the samples to the next */
   float pitch, pitch_step, glide_from;
@@ -220,9 +222,11 @@ typedef struct le_operator_voice {
   float lfo, lfo_a; /* this sample's output, and x amount A */
   float lfo_amount_a;
   le_operator_env lenv;
-  /* pitch envelope: its ratio, and the last sample's (what the operators read) */
+  /* pitch envelope: its ratio, and the last sample's (what the operators
+   * read); its switch as the voice last took it */
   le_operator_env penv;
   float pmul, pmul_prev;
+  int32_t penv_on;
   float pmul_level; /* the level / 48 */
   /* filter envelope and filter */
   le_operator_env fenv;

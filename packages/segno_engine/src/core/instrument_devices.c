@@ -3,6 +3,8 @@
  */
 #include "instrument_devices.h"
 
+#include <stddef.h> /* offsetof */
+
 #include "analog_voice.h"
 #include "drift_voice.h"
 #include "meld_voice.h"
@@ -78,4 +80,11 @@ _Static_assert(LE_INST_DEVICE_ANALOG - LE_INST_DEVICE_DRIFT + 1 == LE_INST_DEVIC
 const le_inst_device* le_inst_device_find(int32_t id) {
   const int32_t i = id - LE_INST_DEVICE_DRIFT;
   return i >= 0 && i < LE_INST_DEVICE_COUNT ? &le_inst_devices[i] : NULL;
+}
+
+size_t le_inst_device_prefault(const le_inst_device* dv) {
+  /* Meld's Noise Loop buffers (`loops`, most of each le_meld) are left out:
+   * a slot's are filled, and so faulted in, only when one of its
+   * oscillators first plays Noise Loop. */
+  return dv->id == LE_INST_DEVICE_MELD ? offsetof(le_meld, loops) : dv->size;
 }
