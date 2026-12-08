@@ -62,7 +62,12 @@ const Map<TrackEffectType, int> kFxKindCostNs = {
   TrackEffectType.wah: 60,
   TrackEffectType.degrade: 103,
   TrackEffectType.lpf: 200,
-  TrackEffectType.spring: 116,
+  // SEG-122's Spring, matched to the Looper X's captures, does about 2.2
+  // times the old fit's work (601 against 279 ns a frame on an M4 Pro, one
+  // instance through the chain): its #1724 charge scaled by that until the
+  // console measures it (`bench_fx_cpu --kind spring`). SEG-122's Room
+  // reverb does about half the old one's, so its charge stands.
+  TrackEffectType.spring: 250,
   TrackEffectType.dubVerb: 197,
   TrackEffectType.ambVerb: 225,
   TrackEffectType.pumper: 63,
