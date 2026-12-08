@@ -447,6 +447,44 @@ static void test_operator_velocity_route(void) {
   }
 }
 
+/* Every MIDI source routed to the LFO's rate at full amount, with the LFO
+ * and the pitch envelope on it too: the rate stays at its top (or, with
+ * the amounts negative, its bottom), and the rate's 2^x stays inside its
+ * table (AddressSanitizer reads past it otherwise). */
+static void test_operator_lfo_rate_routes_bounded(void) {
+  printf("test_operator_lfo_rate_routes_bounded\n");
+  enum { N = 480 };
+  static float l[N], r[N];
+  const float sign[2] = {1.0f, -1.0f};
+  for (int k = 0; k < 2; ++k) {
+    opr_reference(&g_opr);
+    opr_set(&g_opr, LE_OPERATOR_LFO_ON, 1.0f);
+    opr_set(&g_opr, LE_OPERATOR_LFO_RANGE, 1.0f);
+    opr_set(&g_opr, LE_OPERATOR_LFO_RATE, k == 0 ? 127.0f : 0.0f);
+    opr_set(&g_opr, LE_OPERATOR_LFO_DEST, 17.0f);
+    opr_set(&g_opr, LE_OPERATOR_LFO_DEST_AMOUNT, 100.0f * sign[k]);
+    opr_set(&g_opr, LE_OPERATOR_PITCH_ENV_ON, 1.0f);
+    opr_set(&g_opr, LE_OPERATOR_PITCH_ENV_DEST, 17.0f);
+    opr_set(&g_opr, LE_OPERATOR_PITCH_ENV_DEST_AMOUNT, 100.0f * sign[k]);
+    opr_set(&g_opr, LE_OPERATOR_PITCH_ENV + LE_OPERATOR_ENV_ATTACK_LEVEL, 48.0f);
+    opr_set(&g_opr, LE_OPERATOR_PITCH_ENV + LE_OPERATOR_ENV_DECAY_LEVEL, 48.0f);
+    opr_set(&g_opr, LE_OPERATOR_PITCH_ENV + LE_OPERATOR_ENV_SUSTAIN, 48.0f);
+    opr_set(&g_opr, LE_OPERATOR_ROUTE_NEUTRAL_KEY, k == 0 ? 0.0f : 127.0f);
+    for (int32_t s = 0; s < LE_OPERATOR_ROUTE_SOURCES; ++s) {
+      opr_set(&g_opr, LE_OPERATOR_ROUTE + s * 4, 17.0f); /* LFO Rate */
+      opr_set(&g_opr, LE_OPERATOR_ROUTE + s * 4 + 1, 100.0f * sign[k]);
+    }
+    le_operator_expression(&g_opr, LE_SYNTH_BEND, 1.0f);
+    le_operator_expression(&g_opr, LE_SYNTH_MOD, 1.0f);
+    le_operator_expression(&g_opr, LE_SYNTH_PRESSURE, 1.0f);
+    CHECK(le_operator_note_on(&g_opr, 1, k == 0 ? 127 : 0, 127, 0) == 0);
+    le_operator_render(&g_opr, l, r, N);
+    const le_operator_voice* v = &g_opr.voices[0];
+    CHECK(v->state != 0 && v->lfo_hz == (k == 0 ? 18500.0f : 0.001f));
+    CHECK(opr_finite(l, N));
+  }
+}
+
 /* A source drives a destination once: velocity's second connection to
  * Volume, the destination its first already drives, changes nothing. */
 static void test_operator_route_once(void) {
@@ -975,6 +1013,7 @@ static void run_operator_tests(void) {
   test_operator_block_size_invariant();
   test_operator_velocity_route();
   test_operator_route_once();
+  test_operator_lfo_rate_routes_bounded();
   test_operator_user_wave();
   test_operator_filter_and_shaper();
   test_operator_circuits_bounded();

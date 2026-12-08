@@ -255,8 +255,14 @@ static float cubic4(float a, float b, float c, float e, float f) {
   return fmaf(fmaf(fmaf(q3, f, q2), f, q1), f, b);
 }
 
+/* Segno: x held to the table's span, so no read leaves it. Only the LFO's
+ * rate gets past it, with several routes on it at once, and there its Hz
+ * is clamped (lfo_set_hz) to what the whole 2^x would give anyway. */
+static float exp2_span(float x) { return fmaxf(fminf(x, 32.0f), -32.0f + 1.0f / 512.0f); }
+
 /* 2^x through the table, cubic between points */
 static float exp2_cubic(float x) {
+  x = exp2_span(x);
   const float u = (x - -32.0f) * 512.0f;
   const int32_t i = (int32_t)u;
   const float f = u - (float)i;
@@ -265,6 +271,7 @@ static float exp2_cubic(float x) {
 }
 /* the same table read linearly */
 static float exp2_linear(float x) {
+  x = exp2_span(x);
   const float u = 512.0f * (x - -32.0f);
   const int32_t i = (int32_t)u;
   const float* t = g_exp2 + i;
