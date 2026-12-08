@@ -19,7 +19,6 @@
 #endif
 
 #include <dlfcn.h>
-#include <link.h>      /* dl_iterate_phdr: the objects' .bss (rt prefault) */
 #include <errno.h>
 #include <pthread.h>   /* pthread_setschedparam, pthread_once, pthread_atfork */
 #include <sched.h>     /* SCHED_FIFO, struct sched_param */
@@ -1044,55 +1043,6 @@ static int le_is_audio_library(const char* path) {
   return 0;
 }
 
-typedef struct le_audio_bss {
-  uintptr_t probe; /* an address inside the engine */
-  uintptr_t locked;
-  int refused;
-} le_audio_bss;
-
-/* dl_iterate_phdr callback: maps in, writable, and locks the zero-filled
- * tail of every writable segment of the engine and the audio libraries
- * (their .bss past the last page of the file). The loader maps that tail as
- * anonymous memory, so it has no path in /proc/self/maps and the walk there
- * does not find it. Its pages stay unmapped until first touched, so the
- * callback's first read or write of a static there that nothing else had
- * touched would be a page fault. */
-static int le_prefault_audio_bss(struct dl_phdr_info* info, size_t size,
-                                 void* arg) {
-  (void)size;
-  le_audio_bss* b = (le_audio_bss*)arg;
-  int wanted = info->dlpi_name != NULL && le_is_audio_library(info->dlpi_name);
-  for (int i = 0; !wanted && i < info->dlpi_phnum; ++i) {
-    const ElfW(Phdr)* ph = &info->dlpi_phdr[i];
-    const uintptr_t lo = (uintptr_t)(info->dlpi_addr + ph->p_vaddr);
-    wanted = ph->p_type == PT_LOAD && b->probe >= lo &&
-             b->probe < lo + (uintptr_t)ph->p_memsz;
-  }
-  if (!wanted) return 0;
-  const long page = sysconf(_SC_PAGESIZE);
-  const uintptr_t mask = (uintptr_t)(page > 0 ? page : 4096) - 1u;
-  for (int i = 0; i < info->dlpi_phnum; ++i) {
-    const ElfW(Phdr)* ph = &info->dlpi_phdr[i];
-    if (ph->p_type != PT_LOAD || !(ph->p_flags & PF_W) ||
-        ph->p_memsz <= ph->p_filesz) {
-      continue;
-    }
-    const uintptr_t start = (uintptr_t)(info->dlpi_addr + ph->p_vaddr);
-    /* The page holding the end of the file's data is file-backed, and the
-     * /proc/self/maps walk has it; the anonymous pages start after it. */
-    const uintptr_t lo = (start + (uintptr_t)ph->p_filesz + mask) & ~mask;
-    const uintptr_t hi = (start + (uintptr_t)ph->p_memsz + mask) & ~mask;
-    if (hi <= lo) continue;
-    le_populate_range(lo, hi, 1);
-    if (le_lock_range(lo, hi)) {
-      b->locked += hi - lo;
-    } else if (b->refused == 0) {
-      b->refused = errno != 0 ? errno : -1;
-    }
-  }
-  return 0;
-}
-
 void le_platform_prefault_audio_code(void) {
   /* The engine is found by an address inside it, wherever it is linked: the
    * app's plugin library, or a test binary. */
@@ -1141,10 +1091,6 @@ void le_platform_prefault_audio_code(void) {
     }
   }
   fclose(f);
-  le_audio_bss bss = {probe, 0, 0};
-  dl_iterate_phdr(le_prefault_audio_bss, &bss);
-  locked += bss.locked;
-  if (refused == 0) refused = bss.refused;
   static int reported = 0; /* once per process: device restarts repeat this */
   if (!reported) {
     reported = 1;
