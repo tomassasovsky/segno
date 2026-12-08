@@ -3836,17 +3836,17 @@ void le_tension_share_clock(le_tension* d, uint64_t* clock) {
   if (d != NULL) d->start_clock = clock;
 }
 
-uint64_t le_tension_oldest(const le_tension* d) {
+uint64_t le_tension_oldest(const le_tension* d, int released) {
   uint64_t old = UINT64_MAX;
-  if (d == NULL) return old;
+  if (d == NULL || (released && d->keys_n > 0)) return old;
   for (int32_t v = 0; v < LE_TENSION_VOICE_SLOTS; ++v) {
     if (d->voices[v].active && d->v_start[v] < old) old = d->v_start[v];
   }
   return old;
 }
 
-int32_t le_tension_fade_oldest(le_tension* d) {
-  if (d == NULL || d->count == 0) return 0;
+int32_t le_tension_fade_oldest(le_tension* d, int released) {
+  if (d == NULL || d->count == 0 || (released && d->keys_n > 0)) return 0;
   /* Segno's voice budget: the whole device fades out, as a cut */
   const int32_t n = d->count;
   le_tension_cut(d);
