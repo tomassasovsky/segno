@@ -3897,6 +3897,16 @@ static float voice_operators(le_operator* d, le_operator_voice* v, const kernel_
       v->done = 1;
       return n == 0 ? 0.0f : s[0];
     }
+    /* once every carrier has begun its last fade, the modulators fade
+     * out with them over the same 1 ms */
+    if (!v->mods_fade && carriers_fading(v, k->alg)) {
+      v->mods_fade = 1;
+      for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) {
+        if (is_carrier(k->alg, op) || v->env[op].state == ENV_OFF) continue;
+        const env_par p = env_par_at(d, LE_OPERATOR_OP(op, LE_OPERATOR_OP_ENV));
+        env_set(&v->env[op], &p, ENV_FADE, 1, ms_op);
+      }
+    }
     s[n] = osc_tick(v, k->alg, k->interp, mul);
     for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) env_step(&v->env[op]);
   }

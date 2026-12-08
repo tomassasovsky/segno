@@ -176,6 +176,24 @@ static void test_operator_antialias_saw(void) {
   CHECK(memcmp(l, want, sizeof(want)) == 0);
 }
 
+/* Once every carrier has begun its last 1 ms fade, the modulators fade
+ * with it: a C6 carrier modulated by B at full level ends with Live's
+ * samples (round 4 noaa-fm-b1-c6, its fade from sample 145714). */
+static void test_operator_modulators_fade_with_carriers(void) {
+  printf("test_operator_modulators_fade_with_carriers\n");
+  enum { ON = 144000, N = 145720 };
+  static float l[N], r[N];
+  static const float want[6] = {-0x1.2dc4fep-11f, -0x1.dd8ad2p-12f, -0x1.5bfeb8p-12f,
+                                -0x1.b31136p-13f, -0x1.6327bp-14f,  0x1.1e815ep-15f};
+  opr_reference(&g_opr);
+  opr_op(&g_opr, 1, LE_OPERATOR_OP_ON, 1.0f);
+  CHECK(le_operator_note_on(&g_opr, 1, 84, 127, 0) == 0);
+  le_operator_render(&g_opr, l, r, ON);
+  le_operator_note_off(&g_opr, 1);
+  le_operator_render(&g_opr, l + ON, r + ON, N - ON);
+  CHECK(memcmp(l + 145714, want, sizeof(want)) == 0);
+}
+
 static void test_operator_every_wave_and_algorithm(void) {
   printf("test_operator_every_wave_and_algorithm\n");
   enum { N = 4800 };
@@ -894,6 +912,7 @@ static void run_operator_tests(void) {
   test_operator_lfo_reverses_phase();
   test_operator_lfo_volume_tick();
   test_operator_antialias_saw();
+  test_operator_modulators_fade_with_carriers();
   test_operator_every_wave_and_algorithm();
   test_operator_fm_depth();
   test_operator_tone_route_accumulates();
