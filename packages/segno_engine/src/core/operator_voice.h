@@ -286,7 +286,8 @@ typedef struct le_operator {
   int32_t voice_limit;
   uint32_t stolen;
   uint32_t rng;
-  /* each operator's user wave, rebuilt when its harmonics change */
+  /* each operator's user wave in its own tables: copied at init from the
+   * default wave (built once a process), rebuilt when its harmonics change */
   le_operator_wave user[LE_OPERATOR_OPS];
   uint32_t user_dirty; /* bit per operator */
   float user_tables[LE_OPERATOR_OPS][LE_OPERATOR_WAVE_FLOATS];
