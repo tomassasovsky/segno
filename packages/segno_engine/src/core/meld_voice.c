@@ -1985,6 +1985,7 @@ static void slot_start(le_meld* d, le_meld_voice* v, const le_meld_key* k) {
   slot_key(v, k);
   v->fade = v->fade_to = 1.0f;
   v->fade_left = 0;
+  v->cut = 0;
   v->started = 1;
   v->since = 0;
   /* The delay in samples, down to whole control ticks */
@@ -2076,6 +2077,15 @@ static int keys_have(const le_meld_key* list, int32_t n, int32_t key) {
 static void stack_push(le_meld* d, const le_meld_key* k) {
   if (d->stack_n >= LE_MELD_HELD_MAX || keys_have(d->stack, d->stack_n, k->key)) return;
   d->stack[d->stack_n++] = *k;
+}
+
+/* The active voices that hold a place in the voice count. Segno: a
+ * voice the cut fades holds none, so a note right after a cut (a device
+ * or preset change, CC120, CC123) starts while the cut voices fade out. */
+static int32_t placed(const le_meld* d) {
+  int32_t n = 0;
+  for (int32_t i = 0; i < d->active_n; ++i) n += !d->voices[d->active[i]].cut;
+  return n;
 }
 
 /* Drops the voices that have become free from the active list. */
@@ -2197,7 +2207,7 @@ static int note_same(le_meld* d, const le_meld_key* k) {
 /* Below the voice count (or Mono with no current voice), the first free
  * slot starts the note */
 static int note_free(le_meld* d, const le_meld_key* k) {
-  if (!(d->active_n < voice_count(d) || (live_count(d) == 1 && d->current < 0))) return 0;
+  if (!(placed(d) < voice_count(d) || (live_count(d) == 1 && d->current < 0))) return 0;
   le_meld_voice* v = NULL;
   for (int32_t i = 0; i < LE_MELD_VOICE_SLOTS && v == NULL; ++i) {
     if (slot_state(&d->voices[i]) == SLOT_FREE) v = &d->voices[i];
@@ -2219,8 +2229,8 @@ static int note_free(le_meld* d, const le_meld_key* k) {
  * steal fade: released voices first, then held ones, oldest first; voices
  * already fading do not count. True when enough were found. */
 static int steal(le_meld* d) {
-  const int32_t count = voice_count(d);
-  const int32_t need = d->active_n >= count ? d->active_n - count + 1 : 0;
+  const int32_t count = voice_count(d), n = placed(d);
+  const int32_t need = n >= count ? n - count + 1 : 0;
   int32_t stolen = 0;
   for (int32_t i = 0; i < need; ++i) {
     int32_t victim = -1;
@@ -2291,7 +2301,7 @@ static void live_note_off(le_meld* d, int32_t key) {
 static void drain(le_meld* d) {
   const int32_t n = d->queue_n;
   for (int32_t i = 0; i < n && d->queue_n > 0; ++i) {
-    if (voice_count(d) <= d->active_n) break;
+    if (voice_count(d) <= placed(d)) break;
     const le_meld_key k = d->queue[--d->queue_n];
     live_note_on(d, &k);
   }
@@ -2409,13 +2419,19 @@ int32_t le_meld_held(const le_meld* d, uint32_t origin) {
 
 /* CC120 / CC123: the queue, Mono's held keys and the pedal's voices are
  * dropped and every voice fades. The note trackers clear too, as no
- * note-off follows [Segno] */
+ * note-off follows [Segno]. Segno: the fading voices give up their places
+ * (placed) and Mono's current voice, so the next note starts at once. */
 void le_meld_cut(le_meld* d) {
   if (d == NULL) return;
   d->queue_n = 0;
   d->sustained_n = 0;
   d->stack_n = 0;
-  for (int32_t i = 0; i < d->active_n; ++i) slot_kill(d, &d->voices[d->active[i]]);
+  for (int32_t i = 0; i < d->active_n; ++i) {
+    le_meld_voice* v = &d->voices[d->active[i]];
+    slot_kill(d, v);
+    v->cut = 1;
+  }
+  d->current = -1;
   d->sustain_n = 0;
   d->on_n = 0;
   d->glide_n = 0;

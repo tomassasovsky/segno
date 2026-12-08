@@ -377,6 +377,40 @@ static void test_meld_seventeen_keys(void) {
   }
 }
 
+/* A note right after a cut starts while the cut voices fade: in Mono
+ * without legato, and in Poly at its lowest count with more notes than
+ * voices (the third steals the first new one and waits for its fade). */
+static void test_meld_note_after_cut(void) {
+  printf("test_meld_note_after_cut\n");
+  enum { N = 4800 };
+  static float l[N], r[N];
+  meld_reference(&g_meld);
+  meld_set(&g_meld, LE_MELD_MONO_POLY, 0.0f);
+  meld_set(&g_meld, LE_MELD_MONO_LEGATO, 0.0f);
+  CHECK(le_meld_note_on(&g_meld, 1, 48, 127, 0) == 0);
+  le_meld_render(&g_meld, l, r, 64);
+  le_meld_cut(&g_meld);
+  CHECK(le_meld_note_on(&g_meld, 2, 64, 127, 0) == 0);
+  CHECK(le_meld_active(&g_meld) == 1);
+  le_meld_render(&g_meld, l, r, N);
+  CHECK(fabs(opr_component(l + N / 2, N / 2, opr_note_hz(64)) - 0.3536) < 0.01);
+  meld_reference(&g_meld);
+  meld_set(&g_meld, LE_MELD_POLY_VOICES, 0.0f);
+  for (uint32_t o = 1; o <= 2; ++o) CHECK(le_meld_note_on(&g_meld, o, 48 + (int)o, 100, 0) == 0);
+  le_meld_render(&g_meld, l, r, 64);
+  le_meld_cut(&g_meld);
+  for (uint32_t o = 3; o <= 5; ++o) CHECK(le_meld_note_on(&g_meld, o, 60 + (int)o, 100, 0) == 0);
+  CHECK(le_meld_active(&g_meld) == 1);
+  le_meld_render(&g_meld, l, r, 100);
+  CHECK(le_meld_active(&g_meld) == 2 && le_meld_fading(&g_meld) == 0);
+  int held = 0;
+  for (int32_t i = 0; i < LE_MELD_VOICE_SLOTS; ++i) {
+    const int32_t note = g_meld.voices[i].note;
+    if (le_meld_voice_state(&g_meld, i) == 1) held += note == 64 || note == 65;
+  }
+  CHECK(held == 2);
+}
+
 /* Rendering in any block size gives the same samples; Engine B waits out
  * its delay. */
 static void test_meld_block_size_and_delay(void) {
@@ -913,6 +947,7 @@ static void run_meld_tests(void) {
   test_meld_unison();
   test_meld_voices();
   test_meld_seventeen_keys();
+  test_meld_note_after_cut();
   test_meld_tempo_change();
   test_meld_noise_loop_per_rate();
   test_meld_republish_keeps_lfo_mods();
