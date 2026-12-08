@@ -251,6 +251,31 @@ static void test_tension_shifter_wraps(void) {
   CHECK(least == 0.0f && peak < 2.0f);
 }
 
+/* Segno: a key scaling past int32's range (C7 with Position's key amount
+ * at its end) gives the exciter's and the damper's offsets their
+ * largest place on every CPU, as arm64's saturating conversion does: the
+ * exciter one short of the string's middle, the damper at it (an x86 cast
+ * gave INT32_MIN, which put both at 1). */
+static void test_tension_offsets_saturate(void) {
+  printf("test_tension_offsets_saturate\n");
+  enum { N = 480 };
+  static float l[N], r[N];
+  for (int32_t k = 0; k < 2; ++k) {
+    const int32_t p = k == 0 ? LE_TENSION_EXC_POS_KEY : LE_TENSION_DAMPER_POS_KEY;
+    const float c[] = {LE_TENSION_BODY_ON, 0.0f, LE_TENSION_DAMPER_ON, 1.0f, (float)p, le_tension_clamp(p, 1e9f)};
+    tension_load(&g_tension, 3, c);
+    CHECK(le_tension_note_on(&g_tension, 1, 96, 100, 0) == 0);
+    le_tension_render(&g_tension, l, r, N);
+    const le_tension_voice* v = tension_playing(&g_tension);
+    CHECK(v != NULL && v->s.len / 2 > 2);
+    if (v == NULL) continue;
+    const int32_t half = v->s.len / 2;
+    if (k == 0) CHECK(v->s.eoff == half - 1);
+    else CHECK((int32_t)((v->s.da - v->s.nut) & (LE_TENSION_RAIL - 1)) == half);
+    CHECK(opr_finite(l, N));
+  }
+}
+
 /* A released voice ends once its filter's output has stayed under the
  * threshold for 4000 samples (0.005 with the damper on); an idle voice
  * runs a block in 32 after a change, which settles its amp at the centre
@@ -538,6 +563,7 @@ static void run_tension_tests(void) {
   test_tension_pitch_above();
   test_tension_low_notes_fit();
   test_tension_shifter_wraps();
+  test_tension_offsets_saturate();
   test_tension_voice_end_and_visits();
   test_tension_voices();
   test_tension_body_tail();

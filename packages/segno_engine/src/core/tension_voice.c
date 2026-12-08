@@ -641,6 +641,17 @@ static void send_string(le_tension* d, int32_t i, float v, float m) {
  * at another pitch, or not at all. */
 #define RSPAN (LE_TENSION_RAIL - 8)
 
+/* Segno: a double to int32 as arm64's conversion gives it, saturated to
+ * INT32_MIN..INT32_MAX and NaN as 0, so every CPU computes the offsets the
+ * Mac does: a C cast of a value out of range is undefined, and x86 gives
+ * INT32_MIN for it. */
+static int32_t d2i(double x) {
+  if (x != x) return 0;
+  if (x >= 2147483647.0) return INT32_MAX;
+  if (x <= -2147483648.0) return INT32_MIN;
+  return (int32_t)x;
+}
+
 static void string_init(le_tension_string* s, double sr) {
   memset(s, 0, sizeof(*s));
   s->len = 178;
@@ -831,7 +842,7 @@ static void string_run(le_tension_string* s, const le_tension_string_par* p, dou
                               ((double)p->e_kbd.v * pkd) * (double)p->e_kbd_sign);
         const float fx = tv_exp2((float)ex);
         const double bl = (p->e_abs ? c4 : H) * (double)(tv_exp2(0.0f) * p->e_pos.v);
-        int32_t eo = (int32_t)(bl * (double)fx);
+        int32_t eo = d2i(bl * (double)fx); /* Segno: saturated, as on arm64 */
         if (half <= eo) eo = half - 1;
         if (eo < 2) eo = 1;
         s->eoff = eo;
@@ -841,7 +852,7 @@ static void string_run(le_tension_string* s, const le_tension_string_par* p, dou
         const double ex = fma((double)p->dp_vel_sign, (double)p->dp_vel.v, (double)p->dp_kbd_sign * (double)p->dp_kbd.v);
         const float fd = tv_exp2((float)(ex * pkd));
         const double dl = p->dp_abs ? c4 * (double)p->dp_pos.v : H * (double)p->dp_pos.v;
-        dof = (int32_t)(dl * (double)fd);
+        dof = d2i(dl * (double)fd); /* Segno: saturated, as on arm64 */
         if (dof > half) dof = half;
         if (dof < 2) dof = 1;
       }
