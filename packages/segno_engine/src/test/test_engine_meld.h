@@ -284,6 +284,31 @@ static void test_meld_voices(void) {
   CHECK(le_meld_active(&g_meld) == 0 && le_meld_fading(&g_meld) == 0);
 }
 
+/* Parameters republished during a note leave the LFOs the matrix moves
+ * as they are: velocity into LFO 1's rate holds it above the knob's 1 Hz
+ * through the republish, and a Tempo LFO 2 that does not retrigger keeps
+ * its phase. */
+static void test_meld_republish_keeps_lfo_mods(void) {
+  printf("test_meld_republish_keeps_lfo_mods\n");
+  enum { N = 4800 };
+  static float l[N], r[N];
+  meld_reference(&g_meld);
+  meld_eng(&g_meld, 0, LE_MELD_E_LFO1_RATE, 1.0f);
+  meld_set(&g_meld, LE_MELD_MOD_AMOUNT(0, 8, 10), 0.2f);   /* velocity into LFO 1 Rate */
+  meld_eng(&g_meld, 0, LE_MELD_E_LFO2_SYNC, 1.0f);
+  meld_eng(&g_meld, 0, LE_MELD_E_LFO2_RETRIGGER, 0.0f);
+  meld_eng(&g_meld, 0, LE_MELD_E_LFO2_SYNCED_RATE, 15.0f);
+  meld_set(&g_meld, LE_MELD_MOD_AMOUNT(0, 13, 10), 0.01f); /* velocity into LFO 2 Rate */
+  CHECK(le_meld_note_on(&g_meld, 1, 60, 127, 0) == 0);
+  le_meld_render(&g_meld, l, r, N);
+  const le_meld_engine* en = &g_meld.voices[0].c[0].e[0];
+  const float hz1 = en->lfo1.hz, acc2 = en->lfo2.acc;
+  CHECK(hz1 > 2.0f);
+  le_meld_set_values(&g_meld, g_meld.values);
+  CHECK(en->lfo1.hz == hz1);
+  CHECK(en->lfo2.acc == acc2);
+}
+
 /* Noise Loop's fill belongs to the device's rate: a second device built
  * at another rate leaves the first's notes as they were. */
 static void test_meld_noise_loop_per_rate(void) {
@@ -861,6 +886,7 @@ static void run_meld_tests(void) {
   test_meld_seventeen_keys();
   test_meld_tempo_change();
   test_meld_noise_loop_per_rate();
+  test_meld_republish_keeps_lfo_mods();
   test_meld_block_size_and_delay();
   test_engine_meld_slot_matches_offline();
   test_engine_meld_limit_below_unison();

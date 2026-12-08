@@ -1561,28 +1561,27 @@ static void lfo2_tick(le_meld_lfo2* l) {
   l->last = p;
 }
 
-/* Both LFOs' setters with the matrix's sums for their targets: LFO 1's
- * rate, macros and slot macros, LFO 2's rate (NULL: none). The macros are
- * held to 0..1. */
-static void lfo_apply_engine(le_meld_engine* en, const le_meld* d, const le_meld_voice* v, int32_t e,
-                             const float* mod) {
-  (void)v;
+/* Both LFOs' setters with the matrix's last sums for their targets (the
+ * engine's msum): LFO 1's rate, macros and slot macros, LFO 2's rate. The
+ * macros are held to 0..1. */
+static void lfo_apply_engine(le_meld_engine* en, const le_meld* d, int32_t e) {
   const double beats = lfo_beats(d);
-  static const float kNone[6] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
-  const float* s = mod != NULL ? mod : kNone;
-  lfo1_apply(&en->lfo1, d, e, beats, s[0], clamp01(ef(d, e, LE_MELD_E_LFO1_MACRO1) + s[1]),
-             clamp01(ef(d, e, LE_MELD_E_LFO1_MACRO2) + s[2]),
-             clamp01(ef(d, e, LE_MELD_E_LFO1_FX1_MACRO) + s[3]),
-             clamp01(ef(d, e, LE_MELD_E_LFO1_FX2_MACRO) + s[4]));
-  lfo2_apply(&en->lfo2, d, e, beats, s[5]);
+  const float* s = en->msum;
+  lfo1_apply(&en->lfo1, d, e, beats, s[T_LFO1_RATE],
+             clamp01(ef(d, e, LE_MELD_E_LFO1_MACRO1) + s[T_LFO1_M1]),
+             clamp01(ef(d, e, LE_MELD_E_LFO1_MACRO2) + s[T_LFO1_M2]),
+             clamp01(ef(d, e, LE_MELD_E_LFO1_FX1_MACRO) + s[T_LFO1_FX1]),
+             clamp01(ef(d, e, LE_MELD_E_LFO1_FX2_MACRO) + s[T_LFO1_FX2]));
+  lfo2_apply(&en->lfo2, d, e, beats, s[T_LFO2_RATE]);
 }
 
 /* New parameters reach every voice's LFOs at once, sounding or not, as
- * Live's Meld sends parameters to every voice. */
+ * Live's Meld sends parameters to every voice. The matrix's sums stay as
+ * they are: a setter runs only when its own inputs change. */
 static void lfo_load(le_meld* d) {
   for (int32_t i = 0; i < LE_MELD_VOICE_SLOTS; ++i) {
     for (int32_t c = 0; c < LE_MELD_COPIES; ++c) {
-      for (int32_t e = 0; e < 2; ++e) lfo_apply_engine(&d->voices[i].c[c].e[e], d, &d->voices[i], e, NULL);
+      for (int32_t e = 0; e < 2; ++e) lfo_apply_engine(&d->voices[i].c[c].e[e], d, e);
     }
   }
 }
@@ -1595,12 +1594,9 @@ static void lfo_retempo(le_meld* d) {
     for (int32_t c = 0; c < LE_MELD_COPIES; ++c) {
       for (int32_t e = 0; e < 2; ++e) {
         le_meld_engine* en = &v->c[c].e[e];
-        const float* s = en->msum;
-        const float lm[6] = {s[T_LFO1_RATE], s[T_LFO1_M1], s[T_LFO1_M2],
-                             s[T_LFO1_FX1],  s[T_LFO1_FX2], s[T_LFO2_RATE]};
         en->lfo1.in.rate = NAN;
         en->lfo2.in.rate = NAN;
-        lfo_apply_engine(en, d, v, e, lm);
+        lfo_apply_engine(en, d, e);
       }
     }
   }
@@ -2746,7 +2742,7 @@ static float filter_hz(le_meld_engine* en, float pos) {
  * 48 x sum semitones and their ratio; Pitch Quant 48 x sum; the macros
  * clamp01(p + sum); Filter Freq filter_hz(clamp01(p + sum)), p =
  * filter_pos(f), and its macros likewise. */
-static void engine_targets(le_meld* d, le_meld_voice* v, le_meld_copy* cp, int32_t e) {
+static void engine_targets(le_meld* d, le_meld_copy* cp, int32_t e) {
   le_meld_engine* en = &cp->e[e];
   const float* s = en->msum;
   const float* p = en->mprod;
@@ -2782,15 +2778,13 @@ static void engine_targets(le_meld* d, le_meld_voice* v, le_meld_copy* cp, int32
     }
   }
   env_targets(d, cp, en, e, s, p);
-  const float lm[6] = {s[T_LFO1_RATE], s[T_LFO1_M1], s[T_LFO1_M2],
-                       s[T_LFO1_FX1],  s[T_LFO1_FX2], s[T_LFO2_RATE]};
-  lfo_apply_engine(en, d, v, e, lm);
+  lfo_apply_engine(en, d, e);
   mix_targets(d, cp, en, e, s, p);
 }
 
-static void flush_targets(le_meld* d, le_meld_voice* v, le_meld_copy* cp) {
+static void flush_targets(le_meld* d, le_meld_copy* cp) {
   for (int32_t e = 0; e < 2; ++e) {
-    if (cp->e[e].pending) engine_targets(d, v, cp, e);
+    if (cp->e[e].pending) engine_targets(d, cp, e);
   }
 }
 
@@ -2877,7 +2871,7 @@ static void tick_copy(le_meld* d, le_meld_voice* v, le_meld_copy* cp, int first)
     store_mods(&cp->e[e], &m);
   }
   for (int32_t e = 0; e < 2; ++e) cp->e[e].bend = mv_bend(d, e, sb);
-  if (first) flush_targets(d, v, cp);
+  if (first) flush_targets(d, cp);
   /* an engine whose mixer has not started takes its mixer values now */
   for (int32_t e = 0; e < 2; ++e) {
     le_meld_engine* en = &cp->e[e];
@@ -2917,7 +2911,7 @@ static void copy_sample(le_meld* d, le_meld_voice* v, le_meld_copy* cp, const mv
    * engine A's start */
   const int first = cp->a_trigger;
   if (first) note_start_pass(d, v, cp);
-  flush_targets(d, v, cp);
+  flush_targets(d, cp);
   if (first) {
     engine_start(d, v, cp, 0, 0);
     cp->a_trigger = 0;
