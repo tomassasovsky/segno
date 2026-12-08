@@ -376,6 +376,22 @@ static void test_electric_reset_clears_delays(void) {
   CHECK(v->trig_s == 0.0f && v->damp_s == 0.0f && v->fade_prev == 0 && v->last_trig == 0);
 }
 
+/* A seed the stream would take as 0 (a multiple of 2^31 - 1) starts it as
+ * seed 0 does, so the damper's noise never stops. */
+static void test_electric_seed_zero_state(void) {
+  printf("test_electric_seed_zero_state\n");
+  static le_electric zero;
+  CHECK(le_electric_init(&zero, OPR_SR) == 0);
+  le_electric_seed(&zero, 0);
+  CHECK(zero.rng != 0);
+  static const uint32_t seeds[2] = {0x7fffffffu, 0xfffffffeu};
+  for (int32_t k = 0; k < 2; ++k) {
+    electric_reference(&g_electric);
+    le_electric_seed(&g_electric, seeds[k]);
+    CHECK(g_electric.rng == zero.rng);
+  }
+}
+
 /* Rendering in any block size gives the same samples. */
 static void test_electric_block_size(void) {
   printf("test_electric_block_size\n");
@@ -568,6 +584,7 @@ static void run_electric_tests(void) {
   test_electric_many_events_one_voice();
   test_electric_note_during_fade();
   test_electric_reset_clears_delays();
+  test_electric_seed_zero_state();
   test_electric_block_size();
   test_electric_live_samples();
   test_engine_electric_slot_matches_offline();

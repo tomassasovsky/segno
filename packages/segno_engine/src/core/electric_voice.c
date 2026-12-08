@@ -116,10 +116,12 @@ static int32_t ev_rand(le_electric* d) {
 }
 
 /* The engine seeds its stream as it is built and fills a table of 128
- * draws. */
+ * draws. A seed that leaves the stream at 0, where it would stay, starts it
+ * as seed 0 does. */
 void le_electric_seed(le_electric* d, uint32_t seed) {
   if (d == NULL) return;
-  d->rng = seed == 0 ? 123459876u : seed % 0x7fffffffu;
+  const uint32_t s = seed % 0x7fffffffu;
+  d->rng = s == 0 ? 123459876u : s;
   for (int32_t i = 0; i < 128; ++i) (void)ev_rand(d);
 }
 
