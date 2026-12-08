@@ -108,6 +108,92 @@ static void test_operator_kernel_order(void) {
   CHECK(fabs(l[1] - sin(2.0 * 3.141592653589793 * 2.0 * f / OPR_SR)) > 1e-3);
 }
 
+/* The wave tables come from the transform whose roundings Live's renders
+ * fix: a C3 sine's first four samples are Live's to the bit (round 1
+ * wave-00). */
+static void test_operator_sine_table_rounding(void) {
+  printf("test_operator_sine_table_rounding\n");
+  static float l[64], r[64];
+  static const float want[4] = {0x1.188916p-6f, 0x1.187e84p-5f, 0x1.a4a36ep-5f, 0x1.185464p-4f};
+  opr_reference(&g_opr);
+  CHECK(le_operator_note_on(&g_opr, 1, 48, 127, 0) == 0);
+  le_operator_render(&g_opr, l, r, 64);
+  CHECK(memcmp(l, want, sizeof(want)) == 0);
+}
+
+/* An LFO at full amount takes the increment's factor below 0, and the
+ * phase runs backwards: a Saw Up LFO starts at -1, so a C3 sine's first
+ * samples are Live's falling ones (round 12 lfo-zero-a100). */
+static void test_operator_lfo_reverses_phase(void) {
+  printf("test_operator_lfo_reverses_phase\n");
+  static float l[64], r[64];
+  static const float want[4] = {-0x1.1887b2p-6f, -0x1.187ac2p-5f, -0x1.a49aa8p-5f, -0x1.184bfcp-4f};
+  opr_reference(&g_opr);
+  opr_op(&g_opr, 0, LE_OPERATOR_OP_LFO_ON, 1.0f);
+  opr_set(&g_opr, LE_OPERATOR_LFO_ON, 1.0f);
+  opr_set(&g_opr, LE_OPERATOR_LFO_TYPE, 3.0f);
+  opr_set(&g_opr, LE_OPERATOR_LFO_RATE, 105.0f);
+  opr_set(&g_opr, LE_OPERATOR_LFO_AMOUNT, 1.0f);
+  opr_set(&g_opr, LE_OPERATOR_LFO_DEST_AMOUNT, 0.0f);
+  CHECK(le_operator_note_on(&g_opr, 1, 48, 127, 0) == 0);
+  le_operator_render(&g_opr, l, r, 64);
+  CHECK(memcmp(l, want, sizeof(want)) == 0);
+}
+
+/* The LFO's destination B takes the LFO's output from a tick's sample and
+ * the output gain ramps from the sample after: a C4 with an audio-rate LFO
+ * on Volume at 50 % holds its gain through sample 16 and ramps after, to
+ * Live's samples (round 12 cr-vol). */
+static void test_operator_lfo_volume_tick(void) {
+  printf("test_operator_lfo_volume_tick\n");
+  static float l[64], r[64];
+  static const float want[4] = {0x1.a206c8p-2f, 0x1.b93c18p-2f, 0x1.d49ea8p-2f, 0x1.efe8a8p-2f};
+  opr_reference(&g_opr);
+  opr_set(&g_opr, LE_OPERATOR_LFO_ON, 1.0f);
+  opr_set(&g_opr, LE_OPERATOR_LFO_RANGE, 1.0f);
+  opr_set(&g_opr, LE_OPERATOR_LFO_RATE, 85.0f);
+  opr_set(&g_opr, LE_OPERATOR_LFO_AMOUNT, 1.0f);
+  opr_set(&g_opr, LE_OPERATOR_LFO_DEST, 20.0f); /* Volume */
+  opr_set(&g_opr, LE_OPERATOR_LFO_DEST_AMOUNT, 50.0f);
+  CHECK(le_operator_note_on(&g_opr, 1, 60, 127, 0) == 0);
+  le_operator_render(&g_opr, l, r, 64);
+  CHECK(memcmp(l + 15, want, sizeof(want)) == 0);
+}
+
+/* Antialias: a band-limited copy of Saw D at C6, played at twice the rate
+ * and decimated through the fused allpasses, gives Live's samples to the
+ * bit (round 1 aa-saw). */
+static void test_operator_antialias_saw(void) {
+  printf("test_operator_antialias_saw\n");
+  static float l[64], r[64];
+  static const float want[8] = {0x1.7f7d2p-6f,   0x1.d5ec5ep-2f, 0x1.270766p+0f, 0x1.aa92f8p-1f,
+                                0x1.b7b87p-1f,   0x1.a7dfccp-1f, 0x1.7b760ep-1f, 0x1.7fc2c4p-1f};
+  opr_reference(&g_opr);
+  opr_set(&g_opr, LE_OPERATOR_ANTIALIAS, 1.0f);
+  opr_op(&g_opr, 0, LE_OPERATOR_OP_WAVE, 10.0f); /* Saw D */
+  CHECK(le_operator_note_on(&g_opr, 1, 84, 127, 0) == 0);
+  le_operator_render(&g_opr, l, r, 64);
+  CHECK(memcmp(l, want, sizeof(want)) == 0);
+}
+
+/* Once every carrier has begun its last 1 ms fade, the modulators fade
+ * with it: a C6 carrier modulated by B at full level ends with Live's
+ * samples (round 4 noaa-fm-b1-c6, its fade from sample 145714). */
+static void test_operator_modulators_fade_with_carriers(void) {
+  printf("test_operator_modulators_fade_with_carriers\n");
+  enum { ON = 144000, N = 145720 };
+  static float l[N], r[N];
+  static const float want[6] = {-0x1.2dc4fep-11f, -0x1.dd8ad2p-12f, -0x1.5bfeb8p-12f,
+                                -0x1.b31136p-13f, -0x1.6327bp-14f,  0x1.1e815ep-15f};
+  opr_reference(&g_opr);
+  opr_op(&g_opr, 1, LE_OPERATOR_OP_ON, 1.0f);
+  CHECK(le_operator_note_on(&g_opr, 1, 84, 127, 0) == 0);
+  le_operator_render(&g_opr, l, r, ON);
+  le_operator_note_off(&g_opr, 1);
+  le_operator_render(&g_opr, l + ON, r + ON, N - ON);
+  CHECK(memcmp(l + 145714, want, sizeof(want)) == 0);
+}
+
 static void test_operator_every_wave_and_algorithm(void) {
   printf("test_operator_every_wave_and_algorithm\n");
   enum { N = 4800 };
@@ -822,6 +908,11 @@ static void test_engine_operator_midi(void) {
 static void run_operator_tests(void) {
   test_operator_sine_level();
   test_operator_kernel_order();
+  test_operator_sine_table_rounding();
+  test_operator_lfo_reverses_phase();
+  test_operator_lfo_volume_tick();
+  test_operator_antialias_saw();
+  test_operator_modulators_fade_with_carriers();
   test_operator_every_wave_and_algorithm();
   test_operator_fm_depth();
   test_operator_tone_route_accumulates();

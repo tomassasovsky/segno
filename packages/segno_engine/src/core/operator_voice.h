@@ -240,6 +240,7 @@ typedef struct le_operator_voice {
   float gl, gr, gl_step, gr_step;
   float gl_to, gr_to; /* the tick's targets */
   int32_t out_fade;   /* the end's output fade has started */
+  int32_t mods_fade;  /* the modulators' end fade has started */
   /* the modulation destinations: each one's output, and a smoothed one's
    * own value and glide (steps so far, -1 none); the sources' values
    * (velocity, key, aftertouch, bend, mod wheel, the LFO, the envelope) */
