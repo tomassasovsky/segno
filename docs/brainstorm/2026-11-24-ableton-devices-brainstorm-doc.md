@@ -646,7 +646,7 @@ description.
 - Pitch bend, the bend range and Transpose retune a sounding note at
   once: every operator that is not fixed or noise takes the new pitch's
   increment and table, as at a note-on.
-- Wave retunes its operator at once (increment, table, gain, Tone or
+- Wave tunes its operator again at once (increment, table, gain, Tone or
   feedback filter). On rescales the operator's envelope toward
   level × gain, or toward 0, over what is left of its segment.
 - Algorithm resets each operator's input filter (Tone, or feedback where
@@ -662,7 +662,7 @@ description.
   envelope is switched on during a note; switched off, it stops at 0 and
   stops moving its destination.
 - A User wave is built on the thread that sets the values and handed to
-  the audio thread without a lock; a voice playing it retunes to the new
+  the audio thread without a lock; a voice playing it tunes again to the new
   table at its next render.
 
 ### Where it stands
