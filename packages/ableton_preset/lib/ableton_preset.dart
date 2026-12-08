@@ -1,9 +1,9 @@
 /// Reads Ableton Live device presets from the user's own library.
 ///
 /// `AbletonPresetReader` reads one `.adv` or `.adg` into an `AbletonPreset`
-/// (the device, every parameter's stored value and range, and what it could
-/// not read). A `DeviceSchema` such as `DriftSchema` types those values,
-/// and `PresetLibrary.scan` lists a folder's presets by device and Live's
+/// (the device, every parameter's stored value, and what it could not
+/// read). A `DeviceSchema` such as `DriftSchema` types those values, and
+/// `PresetLibrary.scan` lists a folder's presets by device and Live's
 /// folder names. No Ableton presets or data are part of this package.
 library;
 

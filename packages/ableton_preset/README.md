@@ -7,7 +7,7 @@ Pure Dart, no Flutter dependency.
 
 - `AbletonPresetReader` reads one `.adv` (a device) or `.adg` (a rack):
   gunzip, XML, the schema check (`<Ableton MajorVersion="5">`), then every
-  parameter of the device with its stored value and `MidiControllerRange`.
+  parameter of the device with its stored value.
   The result is an `AbletonPreset` with the device's element name, the
   preset's name and folder path, the values, and the elements it could not
   read. A rack is read as its rack device, without parameters. A file

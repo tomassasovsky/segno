@@ -15,8 +15,7 @@ sealed class ParameterSpec {
   final String name;
 
   /// Types [stored], clamped to the device's range; null when [stored]
-  /// cannot be read as this parameter. The preset's stored range is not
-  /// used: it is the MIDI mapping's, which a user can narrow.
+  /// cannot be read as this parameter.
   ParameterRead? read(StoredValue stored);
 }
 

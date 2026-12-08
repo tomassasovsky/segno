@@ -173,32 +173,18 @@ abstract final class AbletonPresetReader {
     );
   }
 
-  /// A parameter is an element holding `<Manual Value=...>` (with its
-  /// `<MidiControllerRange>` when stored), or a childless element with a
-  /// `Value` attribute (the enum selectors, such as `Filter_ModSource1`).
+  /// A parameter is an element holding `<Manual Value=...>`, or a
+  /// childless element with a `Value` attribute (the enum selectors, such
+  /// as `Filter_ModSource1`).
   static StoredValue? _parameter(XmlElement element) {
     final manual = element.getElement('Manual');
     if (manual != null) {
       final raw = manual.getAttribute('Value');
-      if (raw == null) return null;
-      final range = element.getElement('MidiControllerRange');
-      return StoredValue(
-        raw,
-        min: _number(range?.getElement('Min')),
-        max: _number(range?.getElement('Max')),
-      );
+      return raw == null ? null : StoredValue(raw);
     }
     final raw = element.getAttribute('Value');
     if (raw == null || element.childElements.isNotEmpty) return null;
     return StoredValue(raw);
-  }
-
-  /// A range bound, or null when it is absent, does not parse, or is not
-  /// finite (`NaN`, `Infinity`): a bound like that is no bound.
-  static double? _number(XmlElement? element) {
-    final raw = element?.getAttribute('Value');
-    final value = raw == null ? null : double.tryParse(raw);
-    return value != null && value.isFinite ? value : null;
   }
 
   static AbletonPresetException _fileTooLarge(int length) =>

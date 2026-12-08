@@ -15,36 +15,25 @@ enum PresetKind {
 /// A parameter's value as the preset stores it.
 ///
 /// [raw] is the `Value` attribute, unparsed: a number in the parameter's
-/// own unit, an enum index, or `true`/`false`. [min] and [max] are the
-/// parameter's `MidiControllerRange` when the preset stores one: the range
-/// a MIDI controller maps onto, which a user can narrow, so it is not the
-/// device's range.
+/// own unit, an enum index, or `true`/`false`. The parameter's stored
+/// `MidiControllerRange` is not read: it is the range a MIDI controller
+/// maps onto, which a user can narrow, so it is not the device's range.
 @immutable
 final class StoredValue {
-  /// A stored value and its range.
-  const new(this.raw, {this.min, this.max});
+  /// A stored value.
+  const new(this.raw);
 
   /// The `Value` attribute as written in the file.
   final String raw;
 
-  /// The stored range's minimum, when the preset has one.
-  final double? min;
-
-  /// The stored range's maximum, when the preset has one.
-  final double? max;
+  @override
+  bool operator ==(Object other) => other is StoredValue && other.raw == raw;
 
   @override
-  bool operator ==(Object other) =>
-      other is StoredValue &&
-      other.raw == raw &&
-      other.min == min &&
-      other.max == max;
+  int get hashCode => raw.hashCode;
 
   @override
-  int get hashCode => Object.hash(raw, min, max);
-
-  @override
-  String toString() => 'StoredValue($raw, $min..$max)';
+  String toString() => 'StoredValue($raw)';
 }
 
 /// One Live device preset, as read from its file.

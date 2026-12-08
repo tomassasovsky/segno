@@ -49,15 +49,13 @@ void main() {
       expect(preset.folderPath, ['Instruments', 'Drift', 'Bass']);
     });
 
-    test('reads a Manual value with its stored range', () {
+    test('reads a Manual value and not its MIDI mapping range', () {
       final preset = _decode(
         devicePreset('Drift', [
           manual('Filter_Frequency', 440, min: 20, max: 20000),
         ]),
       );
-      expect(preset.values, {
-        'Filter_Frequency': const StoredValue('440', min: 20, max: 20000),
-      });
+      expect(preset.values, {'Filter_Frequency': const StoredValue('440')});
     });
 
     test('reads a Manual value without a range', () {
@@ -105,32 +103,6 @@ void main() {
       );
       expect(preset.values, {'Twice': const StoredValue('1')});
       expect(preset.unread, ['Twice']);
-    });
-
-    test('reads a range whose bounds do not parse as missing bounds', () {
-      final preset = _decode(
-        devicePreset('Drift', [
-          '<P><Manual Value="1" />',
-          '<MidiControllerRange><Min Value="x" /></MidiControllerRange></P>',
-        ]),
-      );
-      expect(preset.values, {'P': const StoredValue('1')});
-    });
-
-    test('reads a range whose bounds are not finite as missing bounds', () {
-      final preset = _decode(
-        devicePreset('Drift', [
-          manual('A', 1, min: double.nan, max: 2),
-          manual('B', 1, min: 0, max: double.nan),
-          manual('C', 1, min: double.negativeInfinity, max: double.infinity),
-        ]),
-      );
-      expect(preset.values, {
-        'A': const StoredValue('1', max: 2),
-        'B': const StoredValue('1', min: 0),
-        'C': const StoredValue('1'),
-      });
-      expect(preset.unread, isEmpty);
     });
 
     test('reads any device, known to Segno or not', () {
@@ -318,12 +290,12 @@ void main() {
   });
 
   group('StoredValue', () {
-    test('compares by value and range', () {
-      const a = StoredValue('1', min: 0, max: 2);
-      expect(a, const StoredValue('1', min: 0, max: 2));
-      expect(a.hashCode, const StoredValue('1', min: 0, max: 2).hashCode);
-      expect(a, isNot(const StoredValue('1', min: 0, max: 3)));
-      expect(a.toString(), 'StoredValue(1, 0.0..2.0)');
+    test('compares by value', () {
+      const a = StoredValue('1');
+      expect(a, const StoredValue('1'));
+      expect(a.hashCode, const StoredValue('1').hashCode);
+      expect(a, isNot(const StoredValue('2')));
+      expect(a.toString(), 'StoredValue(1)');
     });
   });
 }
