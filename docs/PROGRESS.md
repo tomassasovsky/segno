@@ -167,8 +167,18 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
   differ between Live's own repeats). The formant filter uses the vowel
   table Live's Analog stores (60 floats), and its renders null at -118 to
   -121 dB (-61 before). Open: ulp-level drift in the LFO and pitch envelope,
-  a vibrato fade-in, and Live's host cutting a release at multiples of 1536
+  a vibrato fade-in, and Live's renders cutting a release at multiples of 1536
   samples.
+- 2026-12-08: a load leaves each knob where the engine's own rebuild does:
+  a preset at the position of the engine patch's value keeps that value,
+  and a whole position keeps the six-digit text of the saved state; the
+  vibrato depth runs up to 1/6 octave exactly. Every render without a
+  random source now nulls below -100 dB against Live's: the 376 fit ones
+  (from 307) and the 8 held out (from 4); all renders, 411 of 547 fit and
+  13 of 202 held out. The release cuts at multiples of 1536 samples are not
+  the device's: the check plays silence for the call in which the device
+  reports it can stop, which Live's renders show. Left: the renders
+  that hear a random source or a free or synced LFO.
 - A voice of two saw chains costs about 2 us per millisecond on the dev
   machine; a device holds 32 voices (540 KB).
 
