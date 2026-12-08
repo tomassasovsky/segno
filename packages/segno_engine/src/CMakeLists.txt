@@ -194,6 +194,7 @@ if(NOT MSVC)
   set_source_files_properties(core/electric_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/operator_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/tension_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+  set_source_files_properties(core/collision_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/meld_voice.c core/meld_osc.c core/meld_filter.c core/meld_mix.c
     PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 endif()

@@ -745,7 +745,68 @@ static void test_collision_limiter(void) {
   CHECK(opr_peak(l, B) == 0.0);
 }
 
+/* FNV-1a over the bits of `n` samples. */
+static uint32_t collision_hash(const float* x, int32_t n) {
+  uint32_t h = 2166136261u;
+  for (int32_t i = 0; i < n; ++i) {
+    uint32_t u;
+    memcpy(&u, &x[i], sizeof(u));
+    h = (h ^ u) * 16777619u;
+  }
+  return h;
+}
+
+/* Collision's arithmetic fuses a multiply-add only where its code says
+ * fmaf, in every build, these tests' too: a sounding voice whose resonator
+ * 1 rings one mode and the bleed from a set state (no strike, no retune;
+ * the mallet, the noise, resonator 2 and the LFOs off) gives the same bits
+ * as the build its renders are checked with. That path calls no library
+ * function but fmaf, modff, ldexpf, fabsf and lroundf, so the bits do not
+ * depend on the C library; the state set here is exact, so this file's own
+ * arithmetic cannot change it; and the output stays below full scale, so
+ * the limiter's gain stays 1 whatever its release coefficients. */
+static void test_collision_no_contraction(void) {
+  printf("test_collision_no_contraction\n");
+  enum { N = 4800 };
+  static float l[N], r[N];
+  le_collision* d = &g_collision;
+  collision_reference(d);
+  collision_set(d, LE_COLLISION_MALLET_ON, 0.0f);
+  collision_set(d, LE_COLLISION_NOISE_ON, 0.0f);
+  collision_set(d, LE_COLLISION_RES(1, LE_COLLISION_R_ON), 0.0f);
+  collision_set(d, LE_COLLISION_LFO(0, LE_COLLISION_L_ON), 0.0f);
+  collision_set(d, LE_COLLISION_LFO(1, LE_COLLISION_L_ON), 0.0f);
+  collision_set(d, LE_COLLISION_RES(0, LE_COLLISION_R_TYPE), 0.0f); /* beam: the modal bank */
+  collision_set(d, LE_COLLISION_RES(0, LE_COLLISION_R_BLEED), 0.0f); /* exactly 0.01 */
+  le_collision_voice* v = &d->voices[0];
+  le_collision_res* rs = &v->r[0];
+  v->active = 1;
+  v->countdown = N;
+  rs->grid_left = rs->pick_left = 1 << 20;
+  rs->gate_low = rs->in6_low = 1;
+  rs->trig_high = 0;
+  rs->used = 1;
+  rs->a1[0] = -0x1.fep+0f;
+  rs->a2[0] = 0x1.fep-1f;
+  rs->gain[0] = 0x1p-18f;
+  rs->exc[0] = 0.0f;
+  rs->pl[0] = 0.75f;
+  rs->pr[0] = 0.3125f;
+  rs->s1[0] = 0.5f;
+  rs->s2[0] = 0.0f;
+  rs->bleed = 1;
+  rs->ba1 = -0x1.f8p+0f;
+  rs->ba2 = 0x1.fcp-1f;
+  rs->bgain = 0x1.8p-10f;
+  rs->b1 = 0.375f;
+  rs->b2 = -0.125f;
+  le_collision_render(d, l, r, N);
+  CHECK(v->active && opr_peak(l, N) > 0.01 && opr_peak(l, N) < 1.0 && opr_peak(r, N) < 1.0);
+  CHECK(collision_hash(l, N) == 0xbbbf9381u && collision_hash(r, N) == 0x780fc567u);
+}
+
 static void run_collision_tests(void) {
+  test_collision_no_contraction();
   test_collision_ticks();
   test_collision_types();
   test_collision_extremes();
