@@ -159,6 +159,8 @@ static const char* const k_moved[] = {
     /* SEG-120: the Overdrive and the amp match the Looper X's. */
     "overdrive",
     "ampcab",
+    /* SEG-124: the Mod's modes match the Looper X. */
+    "mod",
     /* SEG-122: the Room reverb and the Spring matched to the Looper X's
      * captures. */
     "roomverb",

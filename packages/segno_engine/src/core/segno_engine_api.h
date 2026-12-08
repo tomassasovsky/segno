@@ -811,11 +811,10 @@ typedef enum le_fx_type {
    * average in, both sides out. No latency. */
   LE_FX_AMP_CAB = 29,
   /* MOD: p0 rate, p1 depth, p2 mix, p3 mode (a choice of 4: CHORUS, PHASER,
-   * FLANGER, Tremolo). The Looper X's Mod pedal, fit to the #891 captures:
-   * the chorus kind's voice; a four-stage phaser; a flanger whose repeats
-   * lose their bass and treble; and a square tremolo with a fast rise and a
-   * 30 ms fall, whose Depth sets the gain of its off part (Mix does nothing
-   * there). A mode change crossfades over 1024 frames. */
+   * FLANGER, Tremolo). The Looper X's Mod pedal, each mode matching it
+   * (SEG-124): a chorus, a four-stage phaser, a flanger with feedback and a
+   * square tremolo. Mix does nothing on the Tremolo. A mode change
+   * crossfades over 1024 frames. */
   LE_FX_MOD = 30,
   /* ROOM_VERB: p0 length (the Looper X's 0.45 to 144 s display), p1 mix,
    * p2 room (a choice of 16: HALL, STADIUM, ROOM, BOX, then the Drum
