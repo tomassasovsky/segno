@@ -38,6 +38,8 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 | Issue | Thread | Stage | Gate | Branch |
 |-------|--------|-------|----------|--------|
+| SEG-121 | The Guitar, Drum and Dub delays match the Looper X (one delay, three racks' settings) | in-review | needs-merge | `feat/fx-delay-looperx-match` |
+| SEG-122 | The Reverb and Spring match the Looper X: -130.5 dB mean on the 104 reverb captures, -103.2 dB on the 12 spring captures | in-review | needs-merge | `feat/fx-reverb-looperx-match` |
 | SEG-119 | Pin ivi-homescreen to upstream v3.1.0 (`090a134`) | in-review | needs-hardware | `chore/pin-ivi-homescreen-v310` |
 | SEG-61 | NVMe drive drops off the bus mid-recording: the Pi 5 cmdline turns off APST and PCIe ASPM on every link | in-review | needs-hardware | `claude/nvme-power-1795` |
 | SEG-62 | A finished export to a FAT stick is on the device: copies and the export end with a volume sync | in-review | needs-hardware | `claude/usb-export-durable-1797` |
@@ -58,6 +60,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-24 | Drive pedals' aliasing at 48 kHz: four kinds oversampled (#1552); the owner's blind pairs decide whether the built-in Drive is oversampled too | build | needs-plan-approval | `claude/drive-alias-1540` |
 | SEG-49 | Every effect cheaper without changing its sound: pitch (#1764, #1770), drives (#1759), reverbs/delays/filters (#1762) and the Vinyl (#1904, part 4) bit-identical; part 5, the Degrade at 96 kHz, is next (scope on the issue) | build | agent-merges | `claude/fx-opt-part5-1755` |
 | SEG-90 | The app's audio callback runs late on screen changes and take starts: it waits on memory (Ed's Racks overflow the caches). Parts 1-4 and 6 merged (#1925, #1926, #1932, #1933, #1935); part 5 in review (Mesa keeps a page transition's render target, made at startup). Steady playback and take starts are clean on the console; the rare xruns were the bench's own reads of the app's memory | in-review | needs-plan-approval | `claude/cb-overhead-1914-p5` |
+| SEG-124 | The Mod's chorus, phaser, flanger and tremolo match the Looper X (`engine_fx_lx_mod.c`); against the rig's captures each mode's mean residual is -97 to -116 dB | build | needs-merge | `feat/fx-mod-looperx-match` |
 | SEG-48 | Effects budget from the app's measured headroom: 10-minute untraced in-app ladder at 48 kHz / 32 (build 279); track job 200 → 300 ns, chains on the callback charged 2.5× (`kFxSerialFactor`); 4 inputs + 7 tracks or + 1 output rack fit | in-review | agent-merges | `claude/fx-headroom-1724-p3` |
 | SEG-22 | Effects on more than one core: plan merged (#1517); part 1 merged (#1521); effects that do not fit switch off at record and when the rig comes up (owner's R1, R2) in review; part 2 (track and lane chains) is #1729 | build | needs-plan-approval | `claude/fx-multicore-1515-p1b` |
 | SEG-63 | Console WiFi against an ASUS RT-AX89X with 802.11ax on: firmware already matches Pi OS; brcmfmac options aligned with Pi OS and a troubleshooting note; failure not reproduced, issue stays open until it recurs | in-review | agent-merges | `claude/wifi-firmware-1816` |
@@ -703,6 +706,24 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 - Known limit: re-running effects from the clean take (an edit, SEG-50's
   replay) starts from the mono sum, so it loses an instrument's own stereo
   spread. The heard image, which plays by default, keeps it.
+
+## December 2026 The Guitar, Drum and Dub delays match the Looper X (SEG-121)
+
+- The Mode delay (`LE_FX_MODE_DELAY`) is a new delay that matches the
+  Looper X's (`core/engine_fx_lx_delay.c`, tables in
+  `engine_fx_lx_delay_tables.inc`), in place of the one fitted to the
+  captures. Its twelve modes, the Drum Rack's delay and the Dub Rack's are
+  the one delay at each rack's settings (`le_lx_delay_rack`). The line is
+  1 s, as on the Looper X: a longer note value halves until it fits. It
+  runs in blocks of 32 frames; a setting or the tempo moves it at a
+  block's start.
+- Against the #891 captures: the Guitar Delay -114.3 dB mean over the 23
+  captures that start from silence, the Drum Delay -108.7 dB mean (-82 to
+  -139) and the Dub Delay -106.8 dB (-82 to -137). The one Guitar capture
+  that begins mid-oscillation scores -21.5 dB, since the render cannot
+  start from the ringing the capture began with. The fitted kernel scored
+  -24.0, -8.4 and -4.3 dB mean.
+- The Dub Rack's Reso defaults to 50 %, the Looper X's.
 
 ## November 2026 ivi-homescreen v3.1.0 (SEG-119)
 
