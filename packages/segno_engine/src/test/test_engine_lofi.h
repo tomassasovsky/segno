@@ -152,8 +152,9 @@ static void test_vinyl_drive(void) {
       CHECK(fabs(h1 / cases[c][3] - 1.0) < 0.15);
     } else {
       CHECK(fabs(h1 - cases[c][3]) < 0.005);
-      /* The rectifier's DC stays in, as the Looper X's does (SEG-130). */
-      CHECK(fabs(dc - cases[c][4]) < 0.06 * cases[c][4] + 0.005);
+      /* The column records the Looper X's DC; the kind's 5 Hz blocker
+       * (SEG-130) leaves none. */
+      CHECK(fabs(dc) < 0.005);
       CHECK(fabs(h2 - cases[c][5]) < 0.06 * cases[c][5] + 0.005);
       CHECK(fabs(h4 - cases[c][6]) < 0.12 * cases[c][6] + 0.002);
     }
@@ -223,9 +224,9 @@ static void test_vinyl_limiter_release(void) {
   for (int k = 0; k < 3; ++k) {
     const int at = sr / 2 + (int)(want[k][0] * sr) - 240;
     const double a = k == 0 ? 0.2512 : 0.003981;
-    /* Read under a Hann window: once the loud tone stops, the rectifier's
-     * DC moves with the limiter's gain, a slow swing the plain correlation
-     * would mix into the quiet tone. */
+    /* Read under a Hann window: once the loud tone stops, the DC blocker
+     * lets the copy's DC fall away over tens of milliseconds, a slow swing
+     * the plain correlation would mix into the quiet tone. */
     double re = 0.0, im = 0.0, wsum = 0.0;
     for (int i = 0; i < 480; ++i) {
       const double w = 0.5 - 0.5 * cos(2.0 * M_PI * (i + 0.5) / 480.0);
@@ -310,10 +311,12 @@ static void test_degrade(void) {
   free(out);
 }
 
-/* The Degrade reports no latency at any rate (SEG-130): its anti-aliased
- * hold runs 8 frames behind the dry, as the Looper X's does, so a mix of
- * the two is the Looper X's mix. Not holding (50 kHz at 44.1 and 48 kHz)
- * and with the filter off, its impulse comes out 8 frames late. */
+/* The Degrade reports no latency at 44.1 and 48 kHz (SEG-130): its
+ * anti-aliased hold runs 8 frames behind the dry, as the Looper X's does,
+ * so a mix of the two is the Looper X's mix. Not holding (50 kHz) and with
+ * the filter off, its impulse comes out 8 frames late. At 96 kHz it runs at
+ * 48 kHz between half-bands and reports their latency; the hold's 8 frames
+ * are 16 there. */
 static void test_degrade_no_latency(void) {
   printf("test_degrade_no_latency\n");
   const int rates[3] = {44100, 48000, 96000};
@@ -337,8 +340,13 @@ static void test_degrade_no_latency(void) {
       if (fabsf(h[i]) > fabsf(h[peak])) peak = i;
     }
     printf("  %d Hz: latency %d, impulse at %d\n", sr, lat, peak);
-    CHECK(lat == 0);
-    CHECK(peak == 8);
+    if (sr == 96000) {
+      CHECK(lat > 0);
+      CHECK(abs(peak - (lat + 16)) <= 1);
+    } else {
+      CHECK(lat == 0);
+      CHECK(peak == 8);
+    }
     free(in);
     free(h);
   }
@@ -686,10 +694,10 @@ static void test_lofi_offline_equals_live(void) {
   v[2] = 0.0f;
   CHECK(!le_fx_entry_free_running(LE_FX_VINYL, v, 48000));
   le_fx_defaults(LE_FX_DEGRADE, v);
-  /* 50 kHz: not holding at 48 kHz; at 96 kHz it holds (SEG-130: the
-   * kernel runs at the rate). */
+  /* 50 kHz: not holding at 48 kHz, nor at 96 kHz, where the kernel runs
+   * at 48 kHz (SEG-130). */
   CHECK(!le_fx_entry_free_running(LE_FX_DEGRADE, v, 48000));
-  CHECK(le_fx_entry_free_running(LE_FX_DEGRADE, v, 96000));
+  CHECK(!le_fx_entry_free_running(LE_FX_DEGRADE, v, 96000));
   /* 46 kHz: holding at 96 and 48 kHz, not at 44.1. */
   v[0] = dyn_setting(LE_FX_DEGRADE, 0, 46000.0);
   CHECK(le_fx_entry_free_running(LE_FX_DEGRADE, v, 96000));

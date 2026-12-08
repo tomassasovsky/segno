@@ -198,6 +198,122 @@ static void test_degrade_huge_input_keeps_its_period(void) {
   CHECK(ok);
 }
 
+/* The degrade at 96 kHz sounds as it does at 48 kHz: it runs at 48 kHz
+ * between half-bands. A 1 kHz tone through it at each hold the tone
+ * passes, the top of the range (where 48 kHz holds every sample) too, is
+ * read in three parts against the 1 kHz it keeps: below 20 kHz the tone
+ * comes out within 0.5 dB of 48 kHz's and the rest (the hold's images and
+ * folds) within 1 dB, and above 20 kHz what is left is within 3 dB of
+ * 48 kHz's 20 to 24 kHz (the half-bands add nothing that reads). The dry
+ * path (mix 0) comes out the reported latency late, to a frame. */
+typedef struct deg_parts {
+  double tone; /* the 1 kHz component, dB */
+  double rest; /* the rest below 20 kHz, dB under the tone */
+  double above; /* above 20 kHz, dB under the tone */
+} deg_parts;
+
+/* [y] through a 4th-order Butterworth at 20 kHz (bilinear) run twice,
+ * high-pass with [hp], its power from frame [from] on. */
+static double deg_band(const float* y, int n, int from, int sr, int hp) {
+  double z[4][2] = {{0}};
+  const double k = tan(3.14159265358979 * 20000.0 / (double)sr);
+  const double q[2] = {0.5411961, 1.3065630};
+  double e = 0.0;
+  for (int i = 0; i < n; ++i) {
+    double v = y[i];
+    for (int s2 = 0; s2 < 4; ++s2) {
+      const double qq = q[s2 & 1];
+      const double nrm = 1.0 / (1.0 + k / qq + k * k);
+      const double b0 = hp ? nrm : k * k * nrm;
+      const double b1 = hp ? -2.0 * nrm : 2.0 * k * k * nrm;
+      const double a1 = 2.0 * (k * k - 1.0) * nrm;
+      const double a2 = (1.0 - k / qq + k * k) * nrm;
+      const double o = b0 * v + z[s2][0];
+      z[s2][0] = b1 * v - a1 * o + z[s2][1];
+      z[s2][1] = b0 * v - a2 * o;
+      v = o;
+    }
+    if (i >= from) e += v * v;
+  }
+  return e / (double)(n - from);
+}
+
+static deg_parts deg_tone(int sr, float hold) {
+  const int n = sr, from = sr / 10; /* 900 whole cycles from [from] */
+  float* x = (float*)malloc(sizeof(float) * (size_t)n);
+  float* y = (float*)malloc(sizeof(float) * (size_t)n);
+  for (int i = 0; i < n; ++i) {
+    x[i] = 0.3f * sinf(2.0f * 3.14159265f * 1000.0f * (float)i / (float)sr);
+  }
+  float p[LE_FX_PARAMS] = {0};
+  p[0] = hold;
+  p[1] = 1.0f;
+  p[2] = 1.0f;
+  color_run(LE_FX_DEGRADE, p, sr, x, y, NULL, n);
+  double re = 0.0, im = 0.0;
+  for (int i = from; i < n; ++i) {
+    const double w = 2.0 * 3.14159265358979 * 1000.0 * i / sr;
+    re += y[i] * cos(w);
+    im += y[i] * sin(w);
+  }
+  const double amp = 2.0 * sqrt(re * re + im * im) / (double)(n - from);
+  const double tone = amp * amp / 2.0;
+  const double below = deg_band(y, n, from, sr, 0);
+  const double above = deg_band(y, n, from, sr, 1);
+  deg_parts r;
+  r.tone = 10.0 * log10(tone + 1e-30);
+  r.rest = 10.0 * log10(fmax(below - tone, 0.0) / tone + 1e-30);
+  r.above = 10.0 * log10(above / tone + 1e-30);
+  free(x);
+  free(y);
+  return r;
+}
+
+static void test_degrade_at_96k_sounds_as_48k(void) {
+  printf("test_degrade_at_96k_sounds_as_48k\n");
+  const float holds[4] = {0.3f, 0.6f, 0.8f, 1.0f};
+  for (int h = 0; h < 4; ++h) {
+    const deg_parts a = deg_tone(48000, holds[h]);
+    const deg_parts b = deg_tone(96000, holds[h]);
+    printf("  hold %.1f: tone %.2f / %.2f dB, the rest below 20 kHz %.1f / "
+           "%.1f dB, above %.1f / %.1f dB\n",
+           holds[h], a.tone, b.tone, a.rest, b.rest, a.above, b.above);
+    CHECK(fabs(b.tone - a.tone) < 0.5);
+    CHECK(fabs(b.rest - a.rest) < 1.0 || (b.rest < -80.0 && a.rest < -80.0));
+    CHECK(fabs(b.above - a.above) < 3.0 ||
+          (b.above < -80.0 && a.above < -80.0));
+  }
+  /* the dry path's delay is the reported latency */
+  le_fx_state* fx = dyn_state(LE_FX_DEGRADE, 96000);
+  const int lat = le_fx_added_latency(fx, 0, LE_FX_DEGRADE, 96000);
+  dyn_free(fx);
+  enum { M = 256 };
+  float x[M] = {0}, y[M];
+  for (int i = 0; i < M; ++i) {
+    x[i] = 0.5f * sinf(2.0f * 3.14159265f * 500.0f * (float)i / 96000.0f);
+  }
+  float p[LE_FX_PARAMS] = {0};
+  color_run(LE_FX_DEGRADE, p, 96000, x, y, NULL, M);
+  int best = 0;
+  double bd = 1e30;
+  for (int d = 0; d < 32; ++d) {
+    double e = 0.0;
+    for (int i = 64; i < M; ++i) {
+      const double u = (double)y[i] - x[i - d];
+      e += u * u;
+    }
+    if (e < bd) {
+      bd = e;
+      best = d;
+    }
+  }
+  printf("  latency %d, the dry comes %d late\n", lat, best);
+  CHECK(lat > 0 && abs(best - lat) <= 1);
+  fx = dyn_state(LE_FX_DEGRADE, 48000);
+  CHECK(le_fx_added_latency(fx, 0, LE_FX_DEGRADE, 48000) == 0);
+  dyn_free(fx);
+}
+
 /* Every live chain owner has its own number, whatever hop seed it shares
  * (le_fx_*_owner_id): the lanes, the buses, the monitors, the all-tracks
  * instances and the output buses. */
@@ -284,5 +400,6 @@ static void run_color_tests(void) {
   test_color_generators();
   test_fx_owner_ids_differ();
   test_degrade_huge_input_keeps_its_period();
+  test_degrade_at_96k_sounds_as_48k();
   test_vinyl_bed_follows_the_input();
 }

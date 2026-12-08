@@ -290,35 +290,31 @@ static const mx_known k_known[] = {
     {"roomverb", MX_ENVELOPE, 44100, 5.2},
     {"roomverb", MX_ENVELOPE, 96000, 5.1},
     /* The Wah, Vinyl and Degrade (SEG-130) are the Looper X's own, which
-     * runs at 48 kHz, and they keep its arithmetic at every rate.
+     * runs at 48 kHz, and the Wah and Vinyl keep its arithmetic at every
+     * rate.
      * - The Wah: its curve stage puts the Looper X's DC on a loud input
      *   (-40 dBFS); its filter's corner is 2 pi f / fs, unwarped, so at
      *   96 kHz the top octave reads 1.8 dB over 48 kHz's.
-     * - The Vinyl: the rectifier's DC stays in the output (-11 dBFS at
-     *   Ghost's drive), its rectifier and square law run at the rate and
-     *   fold back (-44.6 dB at 48 kHz, as the Looper X's), its filter's
-     *   corner is unwarped (1.4 dB at 96 kHz), and its noise bed is random,
-     *   so a rate draws another bed (Loop Vinyl's envelope, 7.4 dB).
-     * - The Degrade: its hold and post filter work in samples, so at 44.1
-     *   and 96 kHz the anti-aliased hold's images and the filter's corner
-     *   land elsewhere against the band (4.8 dB at 12.8 kHz at 96 kHz,
-     *   Light Lo). */
+     * - The Vinyl: its rectifier and square law run at the rate and fold
+     *   back (-44.6 dB at 48 kHz, as the Looper X's), its filter's corner
+     *   is unwarped (1.4 dB at 96 kHz), and its noise bed is random, so a
+     *   rate draws another bed (Loop Vinyl's envelope, 9.1 dB). A 5 Hz
+     *   blocker takes its rectifier's DC out.
+     * - The Degrade: its hold and post filter work in samples, so at
+     *   44.1 kHz the anti-aliased hold's images and the filter's corner
+     *   land elsewhere against the band. At 96 kHz it runs at 48 kHz
+     *   between half-bands. */
     {"wah", MX_RESPONSE, 96000, 2.8},
     {"wah", MX_DC, 44100, -39.0},
     {"wah", MX_DC, 48000, -39.1},
     {"wah", MX_DC, 96000, -38.7},
     {"vinyl", MX_RESPONSE, 96000, 2.4},
-    {"vinyl", MX_ENVELOPE, 44100, 8.4},
-    {"vinyl", MX_ENVELOPE, 96000, 6.8},
+    {"vinyl", MX_ENVELOPE, 44100, 10.1},
+    {"vinyl", MX_ENVELOPE, 96000, 8.1},
     {"vinyl", MX_ALIAS, 44100, -42.2},
     {"vinyl", MX_ALIAS, 48000, -43.6},
     {"vinyl", MX_ALIAS, 96000, -56.9},
-    {"vinyl", MX_DC, 44100, -10.2},
-    {"vinyl", MX_DC, 48000, -10.2},
-    {"vinyl", MX_DC, 96000, -10.2},
     {"degrade", MX_RESPONSE, 44100, 2.1},
-    {"degrade", MX_RESPONSE, 96000, 5.8},
-    {"degrade", MX_ENVELOPE, 96000, 2.7},
     {NULL, 0, 0, 0.0},
 };
 
