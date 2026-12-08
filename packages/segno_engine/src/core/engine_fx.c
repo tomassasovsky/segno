@@ -4182,8 +4182,8 @@ typedef struct le_fx_dyn_head {
 #define LE_FX_DYN_NEW_RATE 2 /* the sample rate changed */
 #define LE_FX_DYN_CHANGED 4  /* the settings or the rate changed, or settle */
 #define LE_FX_DYN_SETTLE 8   /* the block was just cleared: land at once */
-/* With LE_FX_DYN_SETTLE, in a frozen render (le_fx_state::steady): land in
- * the steady state a running chain would be in. */
+/* With LE_FX_DYN_SETTLE, on a slot that stands for a running effect
+ * (le_fx_state::steady): land in the steady state it would be in. */
 #define LE_FX_DYN_STEADY 16
 
 /* Returns 0 when nothing changed and nothing moves; otherwise LE_FX_DYN_RUN
@@ -6533,8 +6533,8 @@ static void fx_amp_cab_update(void* ks, le_fx_dyn_head* h, const float* p,
     /* UI cabinet i (a choice of 12) is the amp's Cab Model i / 11, row
      * (int)(v * 10 + 0.5): the first 4x10" (6) lands on the 2x12"'s row 5,
      * as on the Looper X (test_amp_first_4x10_is_the_2x12) */
-    int cab = (int)(p[4] * 11.0f + 0.5f);
-    cab = cab < 0 ? 0 : cab > 11 ? 11 : cab;
+    const float c = p[4] < 0.0f ? 0.0f : p[4] > 1.0f ? 1.0f : p[4];
+    const int cab = (int)(c * 11.0f + 0.5f);
     if (p[5] >= 0.5f) { /* STUDIO */
       le_lx_amp_studio(&a->amp, q[0], q[1], q[2], (float)cab / 11.0f);
     } else {
@@ -9435,7 +9435,11 @@ static void* fx_kind_state(le_fx_state* fx, int s, int32_t ty, int sr,
     }
     int f = le_fx_dyn_begin(&b->h, b->last, p,
                              (size_t)le_fx_param_width(ty), sr, b->settle);
-    if ((f & LE_FX_DYN_SETTLE) && fx->steady) f |= LE_FX_DYN_STEADY;
+    const uint64_t bit = (uint64_t)1 << s;
+    if ((f & LE_FX_DYN_SETTLE) && (fx->steady & bit)) {
+      f |= LE_FX_DYN_STEADY;
+      fx->steady &= ~bit; /* once: a later reset starts from power-on */
+    }
     LE_FX[ty].update(st, &b->h, p, sr, f);
     b->settle = 0;
   }

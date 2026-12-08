@@ -312,6 +312,71 @@ static void test_amp_cabinet_change_lands_at_once(void) {
   CHECK(a.tap1 == b.tap1 && a.tap2 == b.tap2);
 }
 
+/* A performance render stands for what the performer heard: an Amp
+ * engaged at arm had been running, so its stem starts in its steady state,
+ * as a print does (le_fx_state::steady, per slot). Over the first second
+ * of a 0.1 s loop of a steady tone the wet stem repeats: a cycle at 0.1 s
+ * and one at 0.9 s are the same. From power-on the Studio Dist's bias would
+ * still be gliding there. */
+static void test_amp_performance_render_starts_steady(void) {
+  printf("test_amp_performance_render_starts_steady\n");
+  const char* dir = render_test_dir("wet-amp-steady");
+  const int32_t sr = 48000;
+  const int32_t loop_len = 4800, period = 96; /* 500 Hz, 50 cycles a loop */
+  const uint64_t capture_frames = 48000;
+  char loops_dir[700];
+  snprintf(loops_dir, sizeof(loops_dir), "%s/loops", dir);
+  test_render_mkdir(loops_dir);
+  static float base[4800];
+  for (int i = 0; i < loop_len; ++i) {
+    base[i] = 0.3f * LX_TAB48[(i % period) / 2];
+  }
+  char wav_path[700];
+  snprintf(wav_path, sizeof(wav_path), "%s/track1-lane0.wav", loops_dir);
+  test_write_wav_mono(wav_path, base, loop_len, sr);
+  char manifest[2048];
+  snprintf(manifest, sizeof(manifest),
+           "{\"sample_rate\": %d, \"capture_frames\": %llu, "
+           "\"armSnapshot\": {\"followOutput\": false, \"captureMask\": 1, "
+           "\"masterGain\": 1.0, \"limiterOn\": false, "
+           "\"limiterCeiling\": 0.99, \"tracks\": [{\"channel\": 1, "
+           "\"volume\": 1.0, \"muted\": false, \"lanes\": [{\"lane\": 0, "
+           "\"deferred\": false, \"pcmRef\": \"loops/track1-lane0.wav\", "
+           "\"effects\": [{\"type\": %d, \"enabled\": true, "
+           "\"params\": [0.5, 0.5, 0.5, 0.5, 0.0, 1.0]}]}]}]}, "
+           "\"disarmSnapshot\": {\"tracks\": []}, \"layers\": []}",
+           sr, (unsigned long long)capture_frames, LE_FX_AMP_CAB);
+  test_write_manifest(dir, manifest);
+  char log_path[700];
+  snprintf(log_path, sizeof(log_path), "%s/events.log", dir);
+  FILE* lf = fopen(log_path, "wb");
+  CHECK(lf != NULL);
+  if (lf != NULL) {
+    test_write_log_header(lf, sr, LE_TEST_EVENTS_VERSION);
+    fclose(lf);
+  }
+  le_engine* e = le_engine_create();
+  CHECK(le_perf_render_begin(e, dir) == LE_OK);
+  test_wait_for_render(e, 20000);
+  int32_t done = 0;
+  CHECK(le_perf_render_poll(e, &done, NULL, NULL) == LE_OK);
+  CHECK(done == 1);
+  static float wet[48000];
+  CHECK(test_read_wet_stem(dir, 1, wet, (int32_t)capture_frames) ==
+        (int32_t)capture_frames);
+  double err = 0.0, ref = 0.0;
+  for (int i = 0; i < period; ++i) {
+    const double a = wet[sr / 10 + i], b = wet[9 * sr / 10 + i];
+    err += (a - b) * (a - b);
+    ref += b * b;
+  }
+  const double db = 10.0 * log10(err / ref + 1e-30);
+  printf("  the cycle at 0.1 s against the one at 0.9 s: %.1f dB\n", db);
+  CHECK(ref > 0.0);
+  CHECK(db < -80.0);
+  le_engine_destroy(e);
+}
+
 static void run_amp_cab_tests(void) {
   test_amp_matches_the_reference();
   test_amp_is_mono();
@@ -323,4 +388,5 @@ static void run_amp_cab_tests(void) {
   test_amp_drive_change_glides();
   test_amp_print_is_steady();
   test_amp_cabinet_change_lands_at_once();
+  test_amp_performance_render_starts_steady();
 }
