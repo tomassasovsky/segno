@@ -3770,6 +3770,14 @@ struct le_engine {
   int32_t trk_job_tc;
   int32_t trk_job_at_tev;
   le_fx_time at_time;
+  /* Native tests only: the blocks whose track chains ran as jobs, counted by
+   * le_trk_jobs_begin with or without callback telemetry (the workers' job
+   * counts are telemetry). It lives here, not in a static, because the
+   * callback writes it in every such block: a static's page is neither
+   * prefaulted nor fork-shielded (rt_alloc.h), and its first write after a
+   * fork faults on the audio thread unless another thread wrote the page
+   * first. */
+  uint64_t trk_job_blocks;
   /* Each captured input's raw recording (#1805): one mono ring per input
    * in perf.input_mask, the clean sample before its monitor chain, gate,
    * volume and pan, pushed every frame while armed (mix_monitors_frame).

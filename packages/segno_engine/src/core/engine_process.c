@@ -11022,7 +11022,7 @@ uint32_t le_trk_jobs_begin(le_engine* e, int tc, const int32_t* lane_n,
   e->trk_job_tc = tc;
   e->trk_jobs_live = (uint32_t)((1u << tc) - 1u);
 #ifdef LE_NATIVE_TESTS
-  ++le_test_trk_jobs_blocks;
+  ++e->trk_job_blocks;
 #endif
   return chained;
 }
