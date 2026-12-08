@@ -498,9 +498,10 @@ void main() {
         TrackEffectType.echo: [0.45, 0.5, 0.35, 0.0],
         TrackEffectType.reverb: [0.5, 0.5, 0.35, 0.0],
         // Ed's 4-band EQ as it applies (#891): the mids at 101.5 and 3040 Hz
-        // on the kind's 20..20000 Hz range, four bells and both cuts.
+        // on the Looper X's 40..8000 and 120..16000 Hz ranges, four bells
+        // and both cuts.
         TrackEffectType.eq: [
-          0.21, 0.5, 0.384476, 0.0, 0.5, 0.235138, 0.174, 0.5, 0.727302, //
+          0.21, 0.5, 0.384476, 0.0, 0.5, 0.17575, 0.174, 0.5, 0.66058, //
           0.15557, 0.5, 0.5278, 0.0, 1.0, 0.5,
         ],
         // Ed's compressor (a 1.8 dB make-up); the transient shaper neutral;
