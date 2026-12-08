@@ -10,7 +10,7 @@ packages:
     source: hosted
     version: "111.0.0"
   ableton_preset:
-    dependency: "direct main"
+    dependency: "direct dev"
     description:
       path: "packages/ableton_preset"
       relative: true
