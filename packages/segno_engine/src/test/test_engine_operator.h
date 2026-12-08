@@ -792,6 +792,34 @@ static void test_operator_longest_envelope(void) {
   CHECK(opr_finite(l, 64));
 }
 
+/* Operator's arithmetic fuses a multiply-add only where its code says fmaf,
+ * in every build, these tests' too: an operator's envelope steps as
+ * y = a + y x b, the product rounded before the sum. The envelope is held
+ * at sustain and given exact coefficients, so its values come from that
+ * one expression and no library function, and the expected values here
+ * round the product through a volatile, which no compiler fuses. */
+static void test_operator_no_contraction(void) {
+  printf("test_operator_no_contraction\n");
+  enum { N = 4800 };
+  static float l[N], r[N];
+  opr_reference(&g_opr);
+  opr_op(&g_opr, 0, LE_OPERATOR_OP_ENV + LE_OPERATOR_ENV_DECAY_TIME, 1.0f);
+  CHECK(le_operator_note_on(&g_opr, 1, 60, 127, 0) == 0);
+  le_operator_render(&g_opr, l, r, N);
+  le_operator_env* e = &g_opr.voices[0].env[0];
+  CHECK(e->state == 3 && e->timer == -1); /* sustain, held */
+  e->y = 0.75f;
+  e->a = 0.0001234f;
+  e->b = 0.9998779f;
+  float y = 0.75f;
+  for (int32_t i = 0; i < N; ++i) {
+    volatile float m = y * 0.9998779f;
+    y = 0.0001234f + m;
+  }
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(memcmp(&e->y, &y, sizeof(y)) == 0);
+}
+
 /* A new voice that glides (Glide on, several voices) sounds at pitch 0
  * until the glide's first step, 32 samples on, which starts from the last
  * note. */
@@ -1202,6 +1230,7 @@ static void run_operator_tests(void) {
   test_operator_phase_wraps();
   test_operator_table_pick_wraps();
   test_operator_longest_envelope();
+  test_operator_no_contraction();
   test_operator_controllers_rest();
   test_operator_voice_bookkeeping();
   test_operator_steal_waits();

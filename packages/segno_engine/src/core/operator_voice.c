@@ -7,7 +7,8 @@
  * nulling renders against Live 12.2.7's renders of the same presets.
  */
 /* Multiply-adds are fused only where this file says fmaf: no other may be
- * fused (CMakeLists.txt also passes -ffp-contract=off). */
+ * fused. GCC ignores this pragma, so CMakeLists.txt and test/engine_build.sh
+ * also pass -ffp-contract=off. */
 #pragma STDC FP_CONTRACT OFF
 #define _GNU_SOURCE /* exp10f */
 #include "operator_voice.h"
