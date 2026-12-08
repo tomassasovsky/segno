@@ -632,6 +632,12 @@ static void send_string(le_tension* d, int32_t i, float v, float m) {
 #define K_PARK_D 9.999999747378752e-06  /* 1e-5 in float: the damper's landing, 10 um above */
 #define K_TOL 0.009999999776482582      /* 0.01 in float: the contact solves' tolerance */
 #define K_REST 0.9999899864196777       /* 0.99999 in float */
+/* Segno: the most rail a string may take, its length and rail B's read
+ * point beyond it together, so the read and the rebuild's fill never reach
+ * the sample being written. A longer string (a note below about 11.8 Hz at
+ * 48 kHz, or a bend down far enough) would wrap around the rail and sound
+ * at another pitch, or not at all. */
+#define RSPAN (LE_TENSION_RAIL - 8)
 
 static void string_init(le_tension_string* s, double sr) {
   memset(s, 0, sizeof(*s));
@@ -783,6 +789,7 @@ static void string_run(le_tension_string* s, const le_tension_string_par* p, dou
       e = e + sr / (double)(f * C4X2);
       e = e + e;
       if (e <= (double)-s->eoff) e = (double)-s->eoff;
+      if (e > (double)(RSPAN - s->len)) e = (double)(RSPAN - s->len); /* Segno: inside the rail */
       const double fl = floor(e);
       base = (s->nut - (uint32_t)(int32_t)fl) & RMASK;
       lagrange(s, e - fl);
@@ -813,6 +820,7 @@ static void string_run(le_tension_string* s, const le_tension_string_par* p, dou
       const double hc = s->tune * 0.5;
       double H = sr / (double)(tv_exp2(pk) * C4X2) - hc;
       if (H <= 4.0) H = 4.0;
+      if (H > (double)RSPAN) H = (double)RSPAN; /* Segno: the longest string the rail holds */
       s->len = (int32_t)H;
       const int32_t half = s->len / 2;
       const double c4 = fma(sr, K_INV_C4X2, -hc); /* the C4 string's half length */
@@ -854,6 +862,7 @@ static void string_run(le_tension_string* s, const le_tension_string_par* p, dou
       double e = (sr / (double)(f3 * C4X2) - hc) - (double)s->len;
       if (e <= 0.0) e = 0.0;
       e = e + e;
+      if (e > (double)(RSPAN - s->len)) e = (double)(RSPAN - s->len); /* Segno: inside the rail */
       const double fl = floor(e);
       base = (U - (uint32_t)(int32_t)fl) & RMASK;
       s->lp_b = w / (w + 2.0);
@@ -1294,7 +1303,11 @@ static float shift_tap(const float* buf, uint32_t w, float t) {
 /* One block: x the string, p the held pitch, shift the rise above it. */
 static void shifter_run(le_tension_voice* v, float sr, int32_t n, const float* x, float p, float shift, float* out) {
   const float r = tv_exp2(fmaf(0.0f, 0.0f, fmaf(shift, 1.0f, 0.0f)));
-  const float P = sr / tv_exp2(p + 8.03133f);
+  float P = sr / tv_exp2(p + 8.03133f);
+  /* Segno: the second tap, a period behind the first, stays inside the
+   * history; a longer period (below about 11.7 Hz at 48 kHz) would wrap
+   * around it and read the newest samples instead */
+  if (P > (float)(LE_TENSION_SHIFT / 2 - 4)) P = (float)(LE_TENSION_SHIFT / 2 - 4);
   for (int32_t j = 0; j < n; ++j) {
     const uint32_t w = (uint32_t)(v->sh_w + j) & SMASK;
     v->sh_buf[w] = x[j];

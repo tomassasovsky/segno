@@ -174,6 +174,58 @@ static void test_tension_pitch_above(void) {
   CHECK(v->ph_out2 == 0.0f && v->ph_out1 < 0.0f);
 }
 
+/* The first voice playing, or NULL. */
+static le_tension_voice* tension_playing(le_tension* d) {
+  for (int32_t i = 0; i < LE_TENSION_VOICE_SLOTS; ++i) {
+    if (d->voices[i].active) return &d->voices[i];
+  }
+  return NULL;
+}
+
+/* Segno: the lowest notes and the deepest bends down stay inside the
+ * string's rails and the shifter's history. A string longer than its rail
+ * is held to the longest one the rail holds and still sounds (note 5 was
+ * silent, note 0 a wrong pitch); rail B's read lags the write by the string
+ * and the bend, never by the rail or more; the shifter's taps stay a
+ * period apart inside its history. */
+static void test_tension_low_notes_fit(void) {
+  printf("test_tension_low_notes_fit\n");
+  enum { N = 9600 };
+  static float l[N], r[N];
+  static const int32_t notes[2] = {0, 5};
+  for (int32_t k = 0; k < 2; ++k) {
+    tension_reference(&g_tension);
+    CHECK(le_tension_note_on(&g_tension, 1, notes[k], 100, 0) == 0);
+    le_tension_render(&g_tension, l, r, N);
+    const le_tension_voice* v = tension_playing(&g_tension);
+    CHECK(v != NULL && v->s.len <= LE_TENSION_RAIL - 8);
+    CHECK(opr_finite(l, N) && opr_peak(l, N) > 0.01f);
+  }
+  const float c[] = {LE_TENSION_BODY_ON, 0.0f, LE_TENSION_BEND_RANGE, 12.0f};
+  tension_load(&g_tension, 2, c);
+  CHECK(le_tension_note_on(&g_tension, 1, 24, 100, 0) == 0);
+  le_tension_render(&g_tension, l, r, 480);
+  le_tension_expression(&g_tension, LE_SYNTH_BEND, -1.0f);
+  le_tension_render(&g_tension, l, r, 4800);
+  const le_tension_voice* v = tension_playing(&g_tension);
+  CHECK(v != NULL);
+  if (v == NULL) return;
+  const uint32_t lag = (v->s.w - v->s.rd) & (LE_TENSION_RAIL - 1);
+  CHECK(lag + 1u >= (uint32_t)v->s.len && lag < LE_TENSION_RAIL - 4);
+  CHECK(opr_finite(l, 4800) && opr_peak(l, 4800) > 0.01f);
+  tension_load(&g_tension, 2, c);
+  CHECK(le_tension_note_on(&g_tension, 1, 0, 100, 0) == 0);
+  le_tension_render(&g_tension, l, r, 480);
+  le_tension_expression(&g_tension, LE_SYNTH_BEND, 1.0f);
+  float most = 0.0f;
+  for (int32_t j = 0; j < 200; ++j) {
+    le_tension_render(&g_tension, l, r, 48);
+    v = tension_playing(&g_tension);
+    if (v != NULL && v->sh_d > most) most = v->sh_d;
+  }
+  CHECK(most > 0.0f && most <= (float)(LE_TENSION_SHIFT / 2 - 4));
+}
+
 /* A released voice ends once its filter's output has stayed under the
  * threshold for 4000 samples (0.005 with the damper on); an idle voice
  * runs a block in 32 after a change, which settles its amp at the centre
@@ -354,6 +406,7 @@ static void run_tension_tests(void) {
   test_tension_block_timing();
   test_tension_load();
   test_tension_pitch_above();
+  test_tension_low_notes_fit();
   test_tension_voice_end_and_visits();
   test_tension_voices();
   test_tension_body_tail();
