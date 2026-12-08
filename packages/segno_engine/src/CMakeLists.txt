@@ -176,6 +176,14 @@ if(UNIX AND NOT APPLE)
     PROPERTIES COMPILE_OPTIONS "-fvisibility=hidden;-fvisibility-inlines-hidden")
 endif()
 
+# Drift (SEG-109) renders the same bits on every platform only with its float
+# arithmetic as written: multiply-adds fuse only where the source calls
+# fmaf(). Clang fuses within an expression by default and GCC across
+# statements. test/engine_build.sh passes the same flag to the scripts' builds.
+if(NOT MSVC)
+  set_source_files_properties(core/drift_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+endif()
+
 # --- VST3 + CLAP plugin hosting (vendored SDK include roots) ----------------
 #
 # Plugin hosting (third_party/vst3sdk + third_party/clap, both MIT — see
