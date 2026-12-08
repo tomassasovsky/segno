@@ -373,17 +373,6 @@ static float g_ft_fc[FT_HALF / 2 + 1], g_ft_fs[FT_HALF / 2 + 1]; /* the fold's *
  * starting at pair kFtPair[b] and going round. */
 static const uint8_t kFtPair[16] = {0, 2, 0, 2, 1, 0, 2, 0, 3, 3, 1, 2, 3, 3, 1, 1};
 
-/* sine and cosine taken together, as the platform's sincos gives them */
-static void op_sincosf(float x, float* s, float* c) {
-#if defined(__APPLE__)
-  const struct __float2 r = __sincosf_stret(x);
-  *s = r.__sinval;
-  *c = r.__cosval;
-#else
-  le_sincosf(x, s, c);
-#endif
-}
-
 static void ft_tables_build(void) {
   for (int32_t k = 0; k < 16; ++k) {
     g_ft_c16[k] = (float)le_cos(2.0 * OP_PI * k / 16.0);
@@ -404,7 +393,7 @@ static void ft_tables_build(void) {
   for (int32_t k = 1; k <= FT_HALF / 2; ++k) {
     const float x = (float)k * (float)(OP_PI / 2048.0);
     float s, unused;
-    op_sincosf(x, &s, &unused);
+    le_sincosf(x, &s, &unused);
     g_ft_fc[k] = le_cosf(x);
     g_ft_fs[k] = s;
   }
