@@ -854,6 +854,15 @@ static const double kRepeatBeats[15] = {1.0 / 12, 0.125, 1.0 / 6, 0.25, 1.0 / 3,
                                         0.5, 2.0 / 3, 1.0, 4.0 / 3, 2.0,
                                         4.0, 6.0, 8.0, 12.0, 16.0};
 
+/* A step count as an int32, truncated toward zero; past int32 it holds at
+ * INT32_MAX or INT32_MIN, and NaN gives 0. The longest segments, with every
+ * time factor at its top, run past 2^31 steps (over six hours). */
+static int32_t env_steps(float n) {
+  if (n >= 2147483648.0f) return INT32_MAX;
+  if (n >= -2147483648.0f) return (int32_t)n;
+  return n == n ? INT32_MIN : 0;
+}
+
 /* A state's length in steps (samples, or ticks for an event envelope):
  * its time x the rate / the step x the three time factors, rounded, at
  * least the step's size in samples; sustain's and the fast fade's glide 1
@@ -863,7 +872,7 @@ static float env_length(const le_operator_env* e, const env_par* p, int32_t stat
   const float lo = 1.0f / (e->res < 1.0f ? e->res : 1.0f);
   float n;
   if (state == ENV_SUSTAIN || state == ENV_FADE) {
-    n = (float)(int32_t)roundf(rate_ms / r);
+    n = (float)env_steps(roundf(rate_ms / r));
     if (r > n) n = r;
     if (n < lo) n = lo;
     const float m = r < 32.0f ? 32.0f : r;
@@ -872,7 +881,7 @@ static float env_length(const le_operator_env* e, const env_par* p, int32_t stat
   const float t = state == ENV_ATTACK ? p->at : state == ENV_DECAY ? p->dt
                 : state == ENV_LOOP ? p->lt : state == ENV_RELEASE ? p->rt : 1.0f;
   n = (t * rate_ms) / r * (e->fvel * e->fglob * e->fmod);
-  n = (float)(int32_t)roundf(n);
+  n = (float)env_steps(roundf(n));
   if (r > n) n = r;
   return n < lo ? lo : n;
 }
@@ -931,7 +940,8 @@ static void env_curve_aim(le_operator_env* e, float slope, float target, float n
   e->cscale = (double)(fabsf(slope) * span) * 9.313225746154785e-10;
   e->cshape = slope <= 0.0f;
   const float lin = 1.0f - fabsf(slope);
-  int32_t inc = (int32_t)n != 0 ? 0x40000000 / (int32_t)n : 0;
+  const int32_t steps = env_steps(n);
+  int32_t inc = steps != 0 ? 0x40000000 / steps : 0;
   if (inc < 2) inc = 1;
   e->cphase = 0;
   e->cinc = inc;
@@ -981,7 +991,7 @@ static void env_set(le_operator_env* e, const env_par* p, int32_t state, int fro
   e->y = start;
   if (e->curved) env_curve_aim(e, slope, target, n);
   else env_aim(e, slope, target, n);
-  e->timer = (int32_t)n;
+  e->timer = env_steps(n);
   e->since = 0;
 }
 
@@ -1038,7 +1048,7 @@ static int env_reaim(le_operator_env* e, const env_par* p, float res, float gone
   const float target = env_target(p, e->state) * e->scale;
   if (e->curved) env_curve_aim(e, env_slope(p, e->state), target, left);
   else env_aim(e, env_slope(p, e->state), target, left);
-  e->timer = (int32_t)left;
+  e->timer = env_steps(left);
   return 0;
 }
 
@@ -1088,7 +1098,7 @@ static void env_note_off(le_operator_env* e, const env_par* p, float rate_ms) {
   if (e->early && p->rs == 1.0f && !e->curved) {
     const float t = (logf(floor_level) - logf(e->y)) / (e->b + -1.0f);
     const float n = 1.0f <= t * 1.0f ? t * 1.0f : 1.0f;
-    const int32_t at = (int32_t)n;
+    const int32_t at = env_steps(n);
     if (at <= e->timer) e->timer = at;
   }
 }
@@ -1119,7 +1129,7 @@ static int env_due(le_operator_env* e, const env_par* p, float rate_ms, float bp
 /* After a sample. */
 static void env_step(le_operator_env* e) {
   if (e->timer > 0) e->timer--;
-  e->since++;
+  e->since = (int32_t)((uint32_t)e->since + 1u); /* wraps after 2^31 steps */
 }
 
 /* An event envelope's tick: a state that
@@ -3904,7 +3914,7 @@ static void voice_follow_tuning(le_operator* d, le_operator_voice* v) {
       le_operator_env* e = &v->env[op];
       const env_par p = env_par_at(d, LE_OPERATOR_OP(op, LE_OPERATOR_OP_ENV));
       const float gone = aa ? (float)e->since * 2.0f : (float)e->since * 0.5f;
-      e->since = (int32_t)gone;
+      e->since = env_steps(gone);
       env_reaim(e, &p, res, gone, ms_old);
     }
     v->aa = aa;

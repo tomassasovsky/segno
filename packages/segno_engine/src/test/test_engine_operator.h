@@ -765,6 +765,33 @@ static void test_operator_table_pick_wraps(void) {
   CHECK(opr_finite(l, N));
 }
 
+/* The longest decay (60 s, Time<Vel -100 % at velocity 127, Env Time and
+ * Time<Key +100 % at key 0) runs past 2^31 samples: its step count holds at
+ * INT32_MAX, and the count of steps a segment has run wraps without
+ * overflowing. Both overflowed a signed int32 before (UBSan). */
+static void test_operator_longest_envelope(void) {
+  printf("test_operator_longest_envelope\n");
+  enum { N = 4800 };
+  static float l[N], r[N];
+  opr_reference(&g_opr);
+  const int32_t env = LE_OPERATOR_OP(0, LE_OPERATOR_OP_ENV);
+  opr_set(&g_opr, env + LE_OPERATOR_ENV_DECAY_TIME, 60000.0f);
+  opr_set(&g_opr, env + LE_OPERATOR_ENV_RELEASE_TIME, 60000.0f);
+  opr_set(&g_opr, env + LE_OPERATOR_ENV_SUSTAIN, 0.5f);
+  opr_set(&g_opr, env + LE_OPERATOR_ENV_TIME_VEL, -100.0f);
+  opr_set(&g_opr, LE_OPERATOR_ENV_TIME, 100.0f);
+  opr_set(&g_opr, LE_OPERATOR_ENV_TIME_KEY, 100.0f);
+  CHECK(le_operator_note_on(&g_opr, 1, 0, 127, 0) == 0);
+  le_operator_render(&g_opr, l, r, N);
+  le_operator_env* e = &g_opr.voices[0].env[0];
+  CHECK(e->state == 1); /* decay */
+  CHECK(e->timer == INT32_MAX - N); /* the decay from the note, one step a sample */
+  e->since = INT32_MAX - 1;
+  le_operator_render(&g_opr, l, r, 64);
+  CHECK(e->since < 0);
+  CHECK(opr_finite(l, 64));
+}
+
 /* A new voice that glides (Glide on, several voices) sounds at pitch 0
  * until the glide's first step, 32 samples on, which starts from the last
  * note. */
@@ -1174,6 +1201,7 @@ static void run_operator_tests(void) {
   test_operator_tuning_follows_mid_note();
   test_operator_phase_wraps();
   test_operator_table_pick_wraps();
+  test_operator_longest_envelope();
   test_operator_controllers_rest();
   test_operator_voice_bookkeeping();
   test_operator_steal_waits();
