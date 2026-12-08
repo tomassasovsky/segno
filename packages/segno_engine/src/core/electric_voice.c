@@ -482,9 +482,9 @@ static void slot_release(le_electric* d, int32_t i) {
 
 /* A note on: round robin, the next slot neither holding nor keeping a
  * note, else the next not holding one, else the next in turn. Segno: a
- * slot whose voice the engine is fading out (cut_left) is not free; when no
- * slot is, the note takes such a voice before a sounding one, and the
- * strike's own fade replaces the engine's. */
+ * slot whose voice Segno's voice limit or Cut is fading out (cut_left) is
+ * not free; when no slot is, the note takes such a voice before a sounding
+ * one, and the strike's own fade replaces Segno's. */
 static void alloc_on(le_electric* d, uint32_t origin, int32_t note, int32_t vel, int32_t flags) {
   const int32_t n = voice_count(d);
   if (d->rr >= n) d->rr = 0;
