@@ -1227,6 +1227,112 @@ static void test_engine_devices_configure_reinitialises_used(void) {
   free(save);
 }
 
+/* Mono: a chord from one source, let go at once, releases its sounding
+ * note (G4) in place instead of stepping down the chord to C4; with Reset
+ * Oscillator Phase on, the tail rings rather than cutting off in 1 ms. */
+static void test_drift_mono_chord_release_keeps_its_note(void) {
+  printf("test_drift_mono_chord_release_keeps_its_note\n");
+  static float l[480], r[480];
+  for (int reset = 0; reset < 2; ++reset) {
+    drift_init(&g_drift, DRIFT_SR);
+    drift_set(&g_drift, LE_DRIFT_VOICE_MODE, 1.0f);
+    drift_set(&g_drift, LE_DRIFT_DRIFT_DEPTH, 0.0f);
+    drift_set(&g_drift, LE_DRIFT_RESET_OSC_PHASE, (float)reset);
+    CHECK(le_drift_note_on(&g_drift, 1, 60, 100, 0) == 0);
+    CHECK(le_drift_note_on(&g_drift, 1, 64, 100, 1) == 0);
+    CHECK(le_drift_note_on(&g_drift, 1, 67, 100, 1) == 0);
+    le_drift_render(&g_drift, l, r, 480);
+    le_drift_note_off(&g_drift, 1);
+    CHECK(g_drift.mono_n == 0 && !le_drift_held(&g_drift, 1));
+    CHECK(g_drift.mono_current == 67);
+    const le_drift_lane* v = drift_lane(&g_drift, 0);
+    CHECK(fabsf(v->hz_target - drift_hz(67)) < 0.01f);
+    CHECK(v->gate == 0.0f && v->pending == 0);
+    le_drift_render(&g_drift, l, r, 480); /* 10 ms of the 0.6 s release */
+    CHECK(v->env_stage[0] == 0.0f && v->env[0] > 0.1f);
+  }
+}
+
+/* Mono: two sources holding the same note; one letting go leaves the
+ * other's note sounding, and the second release ends it. */
+static void test_drift_mono_same_note_two_sources(void) {
+  printf("test_drift_mono_same_note_two_sources\n");
+  static float l[480], r[480];
+  drift_init(&g_drift, DRIFT_SR);
+  drift_set(&g_drift, LE_DRIFT_VOICE_MODE, 1.0f);
+  CHECK(le_drift_note_on(&g_drift, 1, 60, 100, 0) == 0);
+  CHECK(le_drift_note_on(&g_drift, 2, 60, 100, 0) == 0);
+  le_drift_render(&g_drift, l, r, 480);
+  const le_drift_lane* v = drift_lane(&g_drift, 0);
+  le_drift_note_off(&g_drift, 1);
+  CHECK(!le_drift_held(&g_drift, 1) && le_drift_held(&g_drift, 2));
+  CHECK(v->gate == 1.0f);
+  le_drift_render(&g_drift, l, r, 32);
+  CHECK(v->env_stage[0] == 2.0f); /* no new attack, no release */
+  le_drift_note_off(&g_drift, 2);
+  CHECK(v->gate == 0.0f && g_drift.mono_n == 0);
+}
+
+/* Mono: a 33rd held note pushes the oldest off the stack; it sounds, and
+ * letting every note go ends it. */
+static void test_drift_mono_full_stack(void) {
+  printf("test_drift_mono_full_stack\n");
+  static float l[64], r[64];
+  drift_init(&g_drift, DRIFT_SR);
+  drift_set(&g_drift, LE_DRIFT_VOICE_MODE, 1.0f);
+  for (uint32_t k = 0; k <= LE_DRIFT_MONO_STACK; ++k) {
+    CHECK(le_drift_note_on(&g_drift, 1 + k, 40 + (int32_t)k, 100, 0) == 0);
+  }
+  le_drift_render(&g_drift, l, r, 64);
+  CHECK(g_drift.mono_n == LE_DRIFT_MONO_STACK);
+  CHECK(g_drift.mono_current == 40 + LE_DRIFT_MONO_STACK);
+  CHECK(!le_drift_held(&g_drift, 1)); /* the oldest went */
+  CHECK(le_drift_held(&g_drift, 1 + LE_DRIFT_MONO_STACK));
+  le_drift_note_off(&g_drift, 1 + LE_DRIFT_MONO_STACK);
+  CHECK(g_drift.mono_current == 39 + LE_DRIFT_MONO_STACK); /* the next held */
+  for (uint32_t k = 0; k < LE_DRIFT_MONO_STACK; ++k) le_drift_note_off(&g_drift, 1 + k);
+  CHECK(g_drift.mono_n == 0);
+  for (int32_t k = 0; k < LE_DRIFT_LANES; ++k) CHECK(drift_lane(&g_drift, k)->gate == 0.0f);
+}
+
+/* A note struck again on its sounding voice keeps that voice's place in
+ * the device's steal order (Live stamps a voice only when it allocates
+ * one), but the engine's budget fades the voice struck longest ago. */
+static void test_drift_restruck_note_order(void) {
+  printf("test_drift_restruck_note_order\n");
+  static float l[64], r[64];
+  drift_init(&g_drift, DRIFT_SR);
+  drift_set(&g_drift, LE_DRIFT_VOICE_COUNT, 0.0f); /* 4 voices */
+  for (uint32_t k = 0; k < 4; ++k) {
+    CHECK(le_drift_note_on(&g_drift, 1 + k, 60 + 2 * (int32_t)k, 100, 0) == 0);
+  }
+  CHECK(le_drift_note_on(&g_drift, 5, 60, 100, 0) == 0); /* reuses voice 0 */
+  CHECK(le_drift_note_on(&g_drift, 6, 70, 100, 0) == 0); /* steals voice 0 */
+  CHECK(g_drift.slots[0].note == 70 && g_drift.stolen == 1);
+  drift_init(&g_drift, DRIFT_SR);
+  CHECK(le_drift_note_on(&g_drift, 1, 60, 100, 0) == 0);
+  CHECK(le_drift_note_on(&g_drift, 2, 64, 100, 0) == 0);
+  CHECK(le_drift_note_on(&g_drift, 3, 60, 100, 0) == 0); /* reuses voice 0 */
+  le_drift_render(&g_drift, l, r, 64);
+  CHECK(le_drift_fade_oldest(&g_drift) == 1);
+  CHECK(g_drift.slots[1].fading && !g_drift.slots[0].fading);
+  CHECK(le_drift_held(&g_drift, 3));
+}
+
+/* Mono under an engine voice limit below four plays only that many of its
+ * lanes, as a slot does. */
+static void test_drift_mono_voice_limit(void) {
+  printf("test_drift_mono_voice_limit\n");
+  static float l[64], r[64];
+  drift_init(&g_drift, DRIFT_SR);
+  drift_set(&g_drift, LE_DRIFT_VOICE_MODE, 1.0f);
+  le_drift_set_voice_limit(&g_drift, 2);
+  CHECK(le_drift_note_on(&g_drift, 1, 60, 100, 0) == 0);
+  le_drift_render(&g_drift, l, r, 64);
+  CHECK(le_drift_active(&g_drift) == 2);
+  CHECK(drift_lane(&g_drift, 1)->gate == 1.0f && drift_lane(&g_drift, 2)->gate == 0.0f);
+}
+
 static void run_drift_tests(void) {
   test_drift_every_type_renders();
   test_drift_filter_self_oscillates();
@@ -1258,6 +1364,11 @@ static void run_drift_tests(void) {
   test_drift_noise_floor();
   test_drift_filter1_no_ringing_peak();
   test_drift_stopped_block_restarts_lowpass();
+  test_drift_mono_chord_release_keeps_its_note();
+  test_drift_mono_same_note_two_sources();
+  test_drift_mono_full_stack();
+  test_drift_restruck_note_order();
+  test_drift_mono_voice_limit();
   test_engine_drift_slot_matches_offline();
   test_engine_drift_voice_budget();
   test_engine_drift_params_and_switching();
