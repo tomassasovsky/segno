@@ -46,6 +46,8 @@ void main() {
     final first = library.entries.first;
     expect(first.path, p.join(root.path, 'Instruments/Drift/Bass/Deep.adv'));
     expect(first.preset!.folderPath, ['Instruments', 'Drift', 'Bass']);
+    expect(identical(first.folderPath, first.preset!.folderPath), isTrue);
+    expect(() => first.folderPath.add('Other'), throwsUnsupportedError);
     expect(DriftSchema().read(first.preset!).missing, isEmpty);
     expect(first.error, isNull);
   });

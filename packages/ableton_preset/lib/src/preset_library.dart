@@ -90,7 +90,8 @@ final class PresetLibrary {
       final base = p.basename(child.path);
       if (base.startsWith('.')) continue;
       if (child is Directory) {
-        await _walk(child, [...folders, base], entries);
+        // Shared by every entry in that folder, so no one can change it.
+        await _walk(child, List.unmodifiable([...folders, base]), entries);
       } else if (child is File) {
         final extension = p.extension(base).toLowerCase();
         if (extension != '.adv' && extension != '.adg') continue;

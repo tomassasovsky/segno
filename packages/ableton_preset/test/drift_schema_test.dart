@@ -33,6 +33,13 @@ void main() {
       expect(values.clamped, isEmpty);
     });
 
+    test('keeps its parameter list unchangeable', () {
+      expect(
+        () => schema.parameters.add(const SwitchSpec('Extra')),
+        throwsUnsupportedError,
+      );
+    });
+
     test('reads the device switch', () {
       expect(values.values['On'], const SwitchValue(true));
     });
