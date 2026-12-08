@@ -2333,14 +2333,16 @@ void le_collision_set_voice_limit(le_collision* d, int32_t limit) {
 
 /* Segno: a voice whose fade has run out goes quiet as a voice that has
  * decayed does. What it sounds is cleared (the exciters', resonators' and
- * envelopes' states, its gate and its output) and what the parameters set
- * is kept, so the next note wakes it as any quiet voice. */
+ * envelopes' states, its gate and its output, and the gate its LFOs last
+ * saw, so the next note retriggers them) and what the parameters set is
+ * kept, so the next note wakes it as any quiet voice. */
 static void voice_silence(le_collision_voice* v) {
   v->active = 0;
   v->countdown = 0;
   v->level = 0.0f;
   v->held = v->last_trig = 0;
   v->trig_cv = v->gate_cv = 0.0f;
+  v->lfo[0].gate_high = v->lfo[1].gate_high = 0;
   v->m_v1 = v->m_v2 = v->n_v1 = v->n_v2 = 0.0f;
   v->m_latched = 0;
   memset(v->nx, 0, sizeof(v->nx));

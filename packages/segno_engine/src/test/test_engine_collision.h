@@ -478,6 +478,33 @@ static void test_collision_mono_held_budget(void) {
   CHECK(le_collision_fade_oldest(&g_collision, 1) == 1 && le_collision_fading(&g_collision) == 1);
 }
 
+/* A voice the voice budget faded out while its key was held retriggers its
+ * LFOs on its next note, as a voice that went quiet with its gate low
+ * does: voice 1's LFO starts at the Phase setting, as voice 0's does. */
+static void test_collision_lfo_after_fade(void) {
+  printf("test_collision_lfo_after_fade\n");
+  enum { N = 4800 };
+  static float l[N], r[N];
+  collision_reference(&g_collision);
+  collision_set(&g_collision, LE_COLLISION_LFO(0, LE_COLLISION_L_ON), 1.0f);
+  collision_set(&g_collision, LE_COLLISION_LFO(0, LE_COLLISION_L_PHASE), 180.0f);
+  CHECK(le_collision_note_on(&g_collision, 1, 60, 100, 1) == 0);
+  CHECK(le_collision_note_on(&g_collision, 2, 64, 100, 1) == 0);
+  le_collision_render(&g_collision, l, r, N);
+  CHECK(le_collision_fade_oldest(&g_collision, 0) == 1 && le_collision_fade_oldest(&g_collision, 0) == 1);
+  le_collision_render(&g_collision, l, r, 480);
+  CHECK(!g_collision.voices[0].active && !g_collision.voices[1].active);
+  le_collision_note_off(&g_collision, 1);
+  le_collision_note_off(&g_collision, 2);
+  le_collision_render(&g_collision, l, r, 480);
+  CHECK(le_collision_note_on(&g_collision, 3, 60, 100, 1) == 0);
+  CHECK(le_collision_note_on(&g_collision, 4, 64, 100, 1) == 0);
+  le_collision_render(&g_collision, l, r, 1);
+  CHECK(g_collision.voices[0].note == 60 && g_collision.voices[1].note == 64);
+  CHECK(g_collision.voices[1].lfo[0].ph == g_collision.voices[0].lfo[0].ph);
+  CHECK(fabsf(g_collision.voices[0].lfo[0].ph - 0.5f) < 0.01f);
+}
+
 /* A change in the number of voices lets go of every note, as Polyphony
  * does: no voice past a lowered count, or left over from poly in mono,
  * keeps a gate that no note off can reach. Another parameter keeps the
@@ -844,6 +871,7 @@ static void run_collision_tests(void) {
   test_collision_fading_slot();
   test_collision_mono_cut();
   test_collision_mono_held_budget();
+  test_collision_lfo_after_fade();
   test_collision_voice_count_change();
   test_collision_block_size();
   test_engine_collision_slot_matches_offline();
