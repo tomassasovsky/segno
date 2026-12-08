@@ -457,6 +457,27 @@ static void test_collision_mono_cut(void) {
   }
 }
 
+/* Mono and the voice budget: the key the player holds is not a released
+ * voice, so the released pass leaves it alone; once let go, its tail is. */
+static void test_collision_mono_held_budget(void) {
+  printf("test_collision_mono_held_budget\n");
+  enum { N = 480 };
+  static float l[N], r[N];
+  collision_reference(&g_collision);
+  collision_set(&g_collision, LE_COLLISION_POLYPHONY, 0.0f);
+  CHECK(le_collision_note_on(&g_collision, 1, 60, 100, 0) == 0);
+  le_collision_render(&g_collision, l, r, N);
+  CHECK(le_collision_held(&g_collision, 1) == 1);
+  CHECK(le_collision_oldest(&g_collision, 0) != UINT64_MAX);
+  CHECK(le_collision_oldest(&g_collision, 1) == UINT64_MAX);
+  CHECK(le_collision_fade_oldest(&g_collision, 1) == 0 && le_collision_fading(&g_collision) == 0);
+  le_collision_note_off(&g_collision, 1);
+  le_collision_render(&g_collision, l, r, N);
+  CHECK(g_collision.voices[0].active);
+  CHECK(le_collision_oldest(&g_collision, 1) == le_collision_oldest(&g_collision, 0));
+  CHECK(le_collision_fade_oldest(&g_collision, 1) == 1 && le_collision_fading(&g_collision) == 1);
+}
+
 /* A change in the number of voices lets go of every note, as Polyphony
  * does: no voice past a lowered count, or left over from poly in mono,
  * keeps a gate that no note off can reach. Another parameter keeps the
@@ -822,6 +843,7 @@ static void run_collision_tests(void) {
   test_collision_after_fade();
   test_collision_fading_slot();
   test_collision_mono_cut();
+  test_collision_mono_held_budget();
   test_collision_voice_count_change();
   test_collision_block_size();
   test_engine_collision_slot_matches_offline();

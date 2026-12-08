@@ -2280,12 +2280,16 @@ void le_collision_share_clock(le_collision* d, uint64_t* clock) {
 }
 
 /* The oldest voice playing and not already fading, by start (only one whose
- * key was let go when `released`), or -1. */
+ * key was let go when `released`), or -1. In mono the voice's key is held
+ * while its current key is (its slot keeps only the note's origin and
+ * start). */
 static int32_t oldest_playing(const le_collision* d, int released) {
+  const int mono = voice_count(d) == 1;
   int32_t old = -1;
   for (int32_t i = 0; i < LE_COLLISION_VOICE_SLOTS; ++i) {
     if (!d->voices[i].active || d->voices[i].fade_left != 0) continue;
-    if (released && d->slot[i].held) continue;
+    const int held = mono && i == 0 ? d->mono_active[d->mono_cur] : d->slot[i].held;
+    if (released && held) continue;
     if (old < 0 || d->slot[i].start < d->slot[old].start) old = i;
   }
   return old;
