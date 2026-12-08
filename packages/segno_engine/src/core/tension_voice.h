@@ -32,6 +32,7 @@ extern "C" {
 #define LE_TENSION_BLOCK_MAX 512  /* the longest block (1 ms at 512 kHz) */
 #define LE_TENSION_EVENTS 64      /* a voice's queued note events */
 #define LE_TENSION_INPUT 256      /* events from the keys waiting for the next block */
+#define LE_TENSION_FADE_BLOCKS 3  /* Segno's fade of a voice, in blocks (3 ms) */
 #define LE_TENSION_HELD_MAX 128   /* the keys tracked by origin */
 #define LE_TENSION_SUSTAIN_MAX 16
 #define LE_TENSION_RAIL 2048   /* a string rail */
@@ -176,6 +177,10 @@ typedef struct le_tension_voice {
   /* the voice's record: activity and the level follower */
   uint8_t active, was_active;
   int32_t pending, countdown;
+  /* Segno's voice budget: a fade's samples of gain left (of
+   * LE_TENSION_FADE_BLOCKS blocks) and its direction: -1 out, +1 back in
+   * after a new note, 0 none */
+  int32_t fade_left, fade_dir;
   float follow;
   /* the modules */
   le_tension_string s;
@@ -308,19 +313,25 @@ void le_tension_expression(le_tension* d, int32_t kind, float value);
 void le_tension_release_matching(le_tension* d, uint32_t mask, uint32_t value);
 int32_t le_tension_held(const le_tension* d, uint32_t origin);
 void le_tension_cut(le_tension* d);
+/* Caps the notes the allocator plays and the unison copies of each, and
+ * fades the voices over the limit. */
 void le_tension_set_voice_limit(le_tension* d, int32_t limit);
-/* The voice budget: the start number of the oldest voice playing, or
- * UINT64_MAX when none plays (le_tension_share_clock numbers them from a counter
- * shared with the engine's other instruments); le_tension_fade_oldest fades the
- * whole device, as a cut. With `released`, only while no key holds a voice,
- * as the cut then ends only released or sustained ones. */
+/* The voice budget: the start number of the oldest voice playing and not
+ * fading, or UINT64_MAX when none plays (le_tension_share_clock numbers
+ * them from a counter shared with the engine's other instruments; a new
+ * note on a voice numbers it again); le_tension_fade_oldest fades that
+ * voice's note with its unison copies over LE_TENSION_FADE_BLOCKS blocks
+ * and returns how many voices that was. With `released`, only a note let
+ * go (released, or held on by the sustain pedal) counts. */
 void le_tension_share_clock(le_tension* d, uint64_t* clock);
 uint64_t le_tension_oldest(const le_tension* d, int released);
 int32_t le_tension_fade_oldest(le_tension* d, int released);
 void le_tension_set_tempo(le_tension* d, float bpm);
 void le_tension_render(le_tension* d, float* left, float* right, int32_t frames);
-/* The voices playing, or 1 while a note waits or the body still rings. */
+/* The voices playing and not fading, or 1 while a note waits or the body
+ * still rings. */
 int32_t le_tension_active(const le_tension* d);
+/* The voices fading out. */
 int32_t le_tension_fading(const le_tension* d);
 /* The samples rendered ahead and not yet delivered (0 at a block's edge). */
 int32_t le_tension_buffered(const le_tension* d);

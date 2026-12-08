@@ -2597,6 +2597,20 @@ static void activate(le_tension* d, int32_t v) {
   if (d->count < LE_TENSION_VOICE_SLOTS) d->count += 1;
 }
 
+/* A note struck on slot v: its voice wakes, or one playing takes a new
+ * start number with its unison copies, so the voice budget sees the note's
+ * age (Segno's). */
+static void strike(le_tension* d, int32_t v) {
+  if (v < 0 || v >= LE_TENSION_VOICE_SLOTS) return;
+  if (d->voices[v].active && d->copies > 0) {
+    const int32_t S = LE_TENSION_VOICE_SLOTS / d->copies;
+    for (int32_t w = v % S; w < LE_TENSION_VOICE_SLOTS; w += S) {
+      if (d->voices[w].active) d->v_start[w] = d->start_clock != NULL ? ++*d->start_clock : ++d->serial;
+    }
+  }
+  activate(d, v);
+}
+
 static void slot_release(le_tension* d, int32_t s, int32_t vel) {
   /* velocity 64 goes out as a note-on of velocity 0 (an off of 64) */
   slot_push(d, s, EV_OFF, d->s_note[s], vel, d->s_sus[s]);
@@ -2606,7 +2620,10 @@ static void slot_release(le_tension* d, int32_t s, int32_t vel) {
 }
 
 static int32_t slot_find(le_tension* d, int32_t note) {
-  const int32_t P = d->a_poly < 128 ? d->a_poly : 128;
+  /* Segno: the voice limit caps the notes (each takes `copies` voices) */
+  int32_t P = d->a_poly < 128 ? d->a_poly : 128;
+  const int32_t L = d->copies > 0 ? d->voice_limit / d->copies : P;
+  if (L < P) P = L < 1 ? 1 : L;
   for (int32_t i = 0; i < P; ++i) {
     if (d->s_note[i] == note) return i;
   }
@@ -2668,7 +2685,7 @@ static void mono_on(le_tension* d, int32_t note, int32_t vel, uint8_t flags) {
     d->m_note[d->m_cur] = note;
     slot_push(d, 0, EV_ON, note, vel, flags & 1);
     d->m_vel = vel;
-    activate(d, 0);
+    strike(d, 0);
     return;
   }
   const int32_t old = d->m_count > 0 ? d->m_note[mono_top(d)] : -1;
@@ -2677,11 +2694,11 @@ static void mono_on(le_tension* d, int32_t note, int32_t vel, uint8_t flags) {
   const int32_t top = d->m_note[mono_top(d)];
   if (was == 0) {
     slot_push(d, 0, EV_ON, top, vel, flags & 1);
-    activate(d, 0);
+    strike(d, 0);
   } else if (top != old) {
     slot_push(d, 0, EV_OFF, old, 64, 0);
     slot_push(d, 0, EV_ON, top, vel, flags & 1);
-    activate(d, 0);
+    strike(d, 0);
   }
   d->m_vel = vel;
 }
@@ -2696,7 +2713,7 @@ static void mono_off(le_tension* d, int32_t note, int32_t vel) {
         if (d->m_active[i]) {
           slot_push(d, 0, EV_ON, d->m_note[i], d->m_vel, 0);
           d->m_cur = i;
-          activate(d, 0);
+          strike(d, 0);
           break;
         }
       }
@@ -2717,7 +2734,7 @@ static void mono_off(le_tension* d, int32_t note, int32_t vel) {
   d->m_count = k;
   if (top == note && k > 0) {
     slot_push(d, 0, EV_ON, d->m_note[mono_top(d)], d->m_vel, 0);
-    activate(d, 0);
+    strike(d, 0);
   }
 }
 
@@ -2737,7 +2754,7 @@ static void alloc_event(le_tension* d, const le_tension_ev* e) {
     d->s_note[s] = e->note;
     d->s_stamp[s] = d->stamp++;
     d->busy += 1;
-    activate(d, s);
+    strike(d, s);
   } else if (e->kind == EV_OFF) {
     if (P == 1) {
       mono_off(d, e->note, e->value);
@@ -2808,6 +2825,8 @@ static void orchestrate(le_tension* d) {
     if (P == 1) d->groups = 1, d->copies = U < N ? U : N;
     else if (U < P) d->groups = P / U, d->copies = U;
     else d->groups = 1, d->copies = P;
+    /* Segno: the voice limit caps the unison copies */
+    if (d->copies > d->voice_limit) d->copies = d->voice_limit;
     d->o_dirty = 0;
   }
   if (d->groups != d->a_poly) {
@@ -2883,7 +2902,8 @@ static void unison_route(le_tension* d) {
     }
   }
   for (int32_t i = 0; i < S; ++i) {
-    if (!d->voices[i].active || C <= 1) continue;
+    /* Segno: a note the voice budget fades wakes none of its copies */
+    if (!d->voices[i].active || d->voices[i].fade_dir < 0 || C <= 1) continue;
     for (int32_t j = 1; j < C; ++j) activate(d, i + j * S);
   }
 }
@@ -3147,6 +3167,91 @@ static void voice_follow(le_tension* d, le_tension_voice* V, float thr) {
   }
 }
 
+/* ---- Segno's voice budget: a note faded with its unison copies ---- */
+
+/* Slot v's note fades out, with its unison copies: their queued events
+ * (a delayed copy's) go, the allocator frees the slot, a mono stack
+ * empties. Returns the voices it fades. */
+static int32_t fade_group(le_tension* d, int32_t v) {
+  const int32_t C = d->copies > 0 ? d->copies : 1, S = LE_TENSION_VOICE_SLOTS / C, s = v % S;
+  int32_t n = 0;
+  for (int32_t w = s; w < LE_TENSION_VOICE_SLOTS; w += S) {
+    le_tension_voice* V = &d->voices[w];
+    V->q.n = 0;
+    d->u_active[w] = 0;
+    if (!V->active || V->fade_dir < 0) continue;
+    if (V->fade_dir == 0) V->fade_left = LE_TENSION_FADE_BLOCKS * d->block;
+    V->fade_dir = -1;
+    n++;
+  }
+  if (d->a_poly <= 1) {
+    memset(d->m_active, 0, sizeof(d->m_active));
+    d->m_cur = d->m_count = 0;
+  } else if (d->s_on[s] || d->s_sus[s]) {
+    d->s_on[s] = d->s_sus[s] = 0;
+    d->s_stamp[s] = d->stamp++;
+    d->busy -= 1;
+  }
+  return n;
+}
+
+/* A fading voice given a new note fades back in, as a new start. */
+static void fade_restrike(le_tension* d, int32_t v) {
+  le_tension_voice* V = &d->voices[v];
+  for (int32_t i = 0; i < V->q.n && V->q.ev[i].at < d->block; ++i) {
+    if (V->q.ev[i].kind != EV_ON) continue;
+    V->fade_dir = 1;
+    d->v_start[v] = d->start_clock != NULL ? ++*d->start_clock : ++d->serial;
+    return;
+  }
+}
+
+/* A fading voice is heard through its fade's gain. */
+static void fade_run(le_tension* d, le_tension_voice* V) {
+  const int32_t n = d->block, len = LE_TENSION_FADE_BLOCKS * n;
+  for (int32_t j = 0; j < n; ++j) {
+    V->fade_left += V->fade_dir;
+    if (V->fade_left < 0) V->fade_left = 0;
+    if (V->fade_left > len) V->fade_left = len;
+    V->amp_out[j] *= (float)V->fade_left / (float)len;
+  }
+  if (V->fade_dir > 0 && V->fade_left == len) V->fade_dir = 0;
+}
+
+static void voice_reset(le_tension* d, le_tension_voice* V);
+
+/* A voice stopped by Segno (a fade's end, a cut): idle, its modules reset
+ * and its string, shifter and connections silent. Its output connection
+ * is left to the caller. */
+static void voice_silence(le_tension* d, le_tension_voice* V) {
+  V->active = 0;
+  V->held = 0;
+  V->follow = 0.0f;
+  V->fade_dir = 0;
+  V->fade_left = 0;
+  voice_reset(d, V);
+  memset(V->s.a, 0, sizeof(V->s.a));
+  memset(V->s.b, 0, sizeof(V->s.b));
+  memset(V->sh_buf, 0, sizeof(V->sh_buf));
+  memset(V->str_out, 0, sizeof(V->str_out));
+  memset(V->mix_out, 0, sizeof(V->mix_out));
+  memset(V->filt_out, 0, sizeof(V->filt_out));
+}
+
+/* A voice whose fade has ended stops; its queue keeps what a new note
+ * sent it, and this block's faded output is still summed. */
+static void fade_end(le_tension* d, le_tension_voice* V) {
+  if (V->active && d->count > 0) d->count -= 1;
+  voice_silence(d, V);
+}
+
+/* The voices fading out. */
+static int32_t faded(const le_tension* d) {
+  int32_t n = 0;
+  for (int32_t v = 0; v < LE_TENSION_VOICE_SLOTS; ++v) n += d->voices[v].active && d->voices[v].fade_dir < 0;
+  return n;
+}
+
 /* ---- the device's block ---- */
 
 static float soft_clip(float x) {
@@ -3200,6 +3305,7 @@ static void block(le_tension* d) {
   unison_route(d);
   for (int32_t v = 0; v < LE_TENSION_VOICE_SLOTS; ++v) {
     le_tension_voice* V = &d->voices[v];
+    if (V->fade_dir < 0) fade_restrike(d, v);
     const tv_cv cv = voice_cv(V, n, d->bend_range);
     V->gate = cv.gate;
     V->trig = cv.trig;
@@ -3226,10 +3332,13 @@ static void block(le_tension* d) {
     }
     V->was_active = 1;
     voice_run(d, V, clock);
+    if (V->fade_dir != 0) fade_run(d, V);
     if (V->gate < 0.1f) {
       voice_follow(d, V, thr);
       if (!V->active) env_reset(&V->fenv);
     }
+    /* Segno: a faded voice that has ended (or gone quiet first) stops */
+    if (V->fade_dir < 0 && (V->fade_left == 0 || !V->active)) fade_end(d, V);
     if (V->pending > 0) V->pending = V->pending - n > 0 ? V->pending - n : 0;
   }
   d->rr = (d->rr + 1) & (LE_TENSION_VOICE_SLOTS - 1);
@@ -3938,42 +4047,70 @@ int32_t le_tension_held(const le_tension* d, uint32_t origin) {
 void le_tension_set_voice_limit(le_tension* d, int32_t limit) {
   if (d == NULL || limit < 1) return;
   d->voice_limit = limit > LE_TENSION_VOICE_SLOTS ? LE_TENSION_VOICE_SLOTS : limit;
+  d->o_dirty = 1; /* the unison copies it allows, at the next block */
+  while (le_tension_active(d) > d->voice_limit) {
+    if (!le_tension_fade_oldest(d, 0)) break;
+  }
 }
 
 void le_tension_share_clock(le_tension* d, uint64_t* clock) {
   if (d != NULL) d->start_clock = clock;
 }
 
-uint64_t le_tension_oldest(const le_tension* d, int released) {
-  uint64_t old = UINT64_MAX;
-  if (d == NULL || (released && d->keys_n > 0)) return old;
-  for (int32_t v = 0; v < LE_TENSION_VOICE_SLOTS; ++v) {
-    if (d->voices[v].active && d->v_start[v] < old) old = d->v_start[v];
+/* Whether voice v's note is let go: released, or held on by the sustain
+ * pedal (no key holds it). A note's unison copies share its slot; in Mono
+ * the note is let go once no key is down. */
+static int voice_let_go(const le_tension* d, int32_t v) {
+  const int32_t C = d->copies > 0 ? d->copies : 1, s = v % (LE_TENSION_VOICE_SLOTS / C);
+  if (d->a_poly > 1 && !d->s_on[s]) return 1;
+  for (int32_t i = 0; i < d->keys_n; ++i) {
+    if (d->a_poly <= 1 || d->keys[i].note == d->s_note[s]) return 0;
   }
-  return old;
+  return 1;
+}
+
+/* The voice playing and not fading that started first (only one whose
+ * note is let go with `released`), or -1. */
+static int32_t oldest_voice(const le_tension* d, int released) {
+  int32_t v = -1;
+  for (int32_t i = 0; i < LE_TENSION_VOICE_SLOTS; ++i) {
+    if (!d->voices[i].active || d->voices[i].fade_dir < 0) continue;
+    if (released && !voice_let_go(d, i)) continue;
+    if (v < 0 || d->v_start[i] < d->v_start[v]) v = i;
+  }
+  return v;
+}
+
+uint64_t le_tension_oldest(const le_tension* d, int released) {
+  if (d == NULL) return UINT64_MAX;
+  const int32_t v = oldest_voice(d, released);
+  return v < 0 ? UINT64_MAX : d->v_start[v];
 }
 
 int32_t le_tension_fade_oldest(le_tension* d, int released) {
-  if (d == NULL || d->count == 0 || (released && d->keys_n > 0)) return 0;
-  /* Segno's voice budget: the whole device fades out, as a cut */
-  const int32_t n = d->count;
-  le_tension_cut(d);
+  if (d == NULL || d->count == 0) return 0;
+  /* Segno's voice budget: the oldest note fades out with its unison
+   * copies */
+  const int32_t v = oldest_voice(d, released);
+  if (v < 0) return 0;
+  const int32_t n = fade_group(d, v);
   d->stolen++;
   return n;
 }
 
-/* The voices playing; any event waiting for the next block, or the body
- * still ringing, counts as one, so the engine renders it and the events
- * reach the device. */
+/* The voices playing and not fading; with none, any event waiting for the
+ * next block, or the body still ringing, counts as one, so the engine
+ * renders it and the events reach the device. */
 int32_t le_tension_active(const le_tension* d) {
   if (d == NULL) return 0;
-  if (d->count > 0) return d->count;
+  const int32_t n = d->count - faded(d);
+  if (n > 0) return n;
   return d->input_n > 0 || d->tail_active ? 1 : 0;
 }
 
 int32_t le_tension_fading(const le_tension* d) {
-  (void)d;
-  return 0; /* a cut is at once */
+  if (d == NULL) return 0;
+  return faded(d);
 }
 
 int32_t le_tension_buffered(const le_tension* d) { return d == NULL ? 0 : d->avail; }
@@ -3999,17 +4136,8 @@ void le_tension_cut(le_tension* d) {
   d->input_n = 0;
   for (int32_t v = 0; v < LE_TENSION_VOICE_SLOTS; ++v) {
     le_tension_voice* V = &d->voices[v];
-    V->active = 0;
     V->q.n = 0;
-    V->held = 0;
-    V->follow = 0.0f;
-    voice_reset(d, V);
-    memset(V->s.a, 0, sizeof(V->s.a));
-    memset(V->s.b, 0, sizeof(V->s.b));
-    memset(V->sh_buf, 0, sizeof(V->sh_buf));
-    memset(V->str_out, 0, sizeof(V->str_out));
-    memset(V->mix_out, 0, sizeof(V->mix_out));
-    memset(V->filt_out, 0, sizeof(V->filt_out));
+    voice_silence(d, V);
     memset(V->amp_out, 0, sizeof(V->amp_out));
   }
   memset(d->c_held, 0, sizeof(d->c_held));
