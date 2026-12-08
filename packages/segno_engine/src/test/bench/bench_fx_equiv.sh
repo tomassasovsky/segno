@@ -5,10 +5,10 @@
 # its --ci subset; the full run is by hand.
 #
 # Builds two shared libraries from fx_equiv_shim.c and the effects island
-# (engine_fx.c, the Looper X kinds, rt_alloc.c, plugin_disabled.c): the
-# reference from REF's packages/segno_engine/src (git archive), and the
-# working tree's. REF is the commit the optimisations started from, a
-# commit on master so it stays reachable. A PR that changes how a kind sounds on purpose lists the
+# (engine_fx.c and its kernel files, rt_alloc.c, plugin_disabled.c): the reference from REF's
+# packages/segno_engine/src (git archive), and the working tree's. REF is
+# the commit the optimisations started from, a commit on master so it stays
+# reachable. A PR that changes how a kind sounds on purpose lists the
 # kind in k_moved (bench_fx_equiv.c); once it has landed, a later change
 # moves REF to master's commit and empties k_moved. After a history
 # rewrite REF is the rewritten commit of the same tree. A clone without REF

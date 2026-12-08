@@ -383,7 +383,7 @@ if [ "$(uname -s)" = "Darwin" ] && [ "$WANT_REST" = 1 ]; then
   "$OUT/segno_plugin_scan_tests.exe"
 
   # Slot lifecycle / adapter / sanitize, driven end-to-end through the real
-  # fx_apply_chain (engine_fx.c — the self-contained DSP island) with a stub
+  # fx_apply_chain (engine_fx.c and its kernel files — the self-contained DSP island) with a stub
   # host. C engine TUs and C++ host TUs are compiled separately, then linked.
   echo "== building plugin slot tests =="
   P3="$OUT/segno_p3_obj"
