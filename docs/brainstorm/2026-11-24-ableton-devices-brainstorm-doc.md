@@ -1,6 +1,6 @@
 # Ableton Live device presets on the pedal — brainstorm
 
-<!-- cspell:words unmodulated powf Gaussians Horner ulp Cytomic diodeshaper buffershaper fmaf mt19937 Simper polyBLEP polyBLAMP adv adg Lfo Vec gpr Wavetable wavetables ADSR BLEP BLAMP wavefolder crossfading prewarp Modwheel detuned unnormalised Clob Sallen linearised transconductance retriggered isolations Bellatine Keystrike Numan uncentred dfit Grimer Floot Halfstep restruck Cardano baselined prewarped urandom automatable -->
+<!-- cspell:words unmodulated powf Gaussians Horner ulp Cytomic diodeshaper buffershaper fmaf mt19937 Simper polyBLEP polyBLAMP adv adg Lfo Vec Wavetable wavetables ADSR BLEP BLAMP wavefolder crossfading prewarp Modwheel detuned unnormalised Clob Sallen linearised transconductance retriggered isolations Bellatine Keystrike Numan uncentred dfit Grimer Floot Halfstep restruck Cardano baselined prewarped urandom automatable -->
 
 **Date:** 2026-11-24
 **Issue:** SEG-109 (related: SEG-57, Segno's own instrument voices)
