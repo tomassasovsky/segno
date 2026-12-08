@@ -268,10 +268,11 @@ void le_collision_set_voice_limit(le_collision* d, int32_t limit);
 /* The voice budget: the start number of the oldest voice playing, or
  * UINT64_MAX when none plays (le_collision_share_clock numbers them from a counter
  * shared with the engine's other instruments); le_collision_fade_oldest fades that
- * voice and returns 1, or 0 when none plays. */
+ * voice and returns 1, or 0 when none plays. With `released`, only a voice
+ * whose key was let go (released, or held on by sustain) counts. */
 void le_collision_share_clock(le_collision* d, uint64_t* clock);
-uint64_t le_collision_oldest(const le_collision* d);
-int32_t le_collision_fade_oldest(le_collision* d);
+uint64_t le_collision_oldest(const le_collision* d, int released);
+int32_t le_collision_fade_oldest(le_collision* d, int released);
 void le_collision_set_tempo(le_collision* d, float bpm);
 /* The samples the block already run holds: a note reaches the voices after
  * them. The output runs limiter.n samples behind the voices. */

@@ -211,7 +211,7 @@ static void test_collision_budget(void) {
   le_collision_set_voice_limit(&g_collision, 2);
   CHECK(le_collision_fading(&g_collision) == 2);
   CHECK(le_collision_held(&g_collision, 4) == 1);
-  CHECK(le_collision_fade_oldest(&g_collision) == 1);
+  CHECK(le_collision_fade_oldest(&g_collision, 0) == 1);
   CHECK(le_collision_fading(&g_collision) == 3);
   le_collision_render(&g_collision, l, r, N);
   CHECK(le_collision_fading(&g_collision) == 0);

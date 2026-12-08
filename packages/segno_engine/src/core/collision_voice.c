@@ -2213,25 +2213,27 @@ void le_collision_share_clock(le_collision* d, uint64_t* clock) {
   if (d != NULL) d->start_clock = clock;
 }
 
-/* The oldest voice playing and not already fading, by start, or -1. */
-static int32_t oldest_playing(const le_collision* d) {
+/* The oldest voice playing and not already fading, by start (only one whose
+ * key was let go when `released`), or -1. */
+static int32_t oldest_playing(const le_collision* d, int released) {
   int32_t old = -1;
   for (int32_t i = 0; i < LE_COLLISION_VOICE_SLOTS; ++i) {
-    if (d->voices[i].active && d->voices[i].fade_left == 0 &&
-        (old < 0 || d->slot[i].start < d->slot[old].start)) old = i;
+    if (!d->voices[i].active || d->voices[i].fade_left != 0) continue;
+    if (released && d->slot[i].held) continue;
+    if (old < 0 || d->slot[i].start < d->slot[old].start) old = i;
   }
   return old;
 }
 
-uint64_t le_collision_oldest(const le_collision* d) {
+uint64_t le_collision_oldest(const le_collision* d, int released) {
   if (d == NULL) return UINT64_MAX;
-  const int32_t i = oldest_playing(d);
+  const int32_t i = oldest_playing(d, released);
   return i < 0 ? UINT64_MAX : d->slot[i].start;
 }
 
-int32_t le_collision_fade_oldest(le_collision* d) {
+int32_t le_collision_fade_oldest(le_collision* d, int released) {
   if (d == NULL) return 0;
-  const int32_t old = oldest_playing(d);
+  const int32_t old = oldest_playing(d, released);
   if (old < 0) return 0;
   if (d->slot[old].held || d->slot[old].sustained) {
     d->slot[old].held = d->slot[old].sustained = 0;
@@ -2248,7 +2250,7 @@ void le_collision_set_voice_limit(le_collision* d, int32_t limit) {
   int32_t n = 0;
   for (int32_t i = 0; i < LE_COLLISION_VOICE_SLOTS; ++i) n += d->voices[i].active && d->voices[i].fade_left == 0;
   while (n-- > d->voice_limit) {
-    if (!le_collision_fade_oldest(d)) break;
+    if (!le_collision_fade_oldest(d, 0)) break;
   }
 }
 
