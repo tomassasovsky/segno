@@ -608,6 +608,71 @@ static void test_engine_analog_switch_fades(void) {
   le_engine_destroy(e);
 }
 
+/* A second preset loaded into a slot sounds as the same preset loaded
+ * first, sample for sample: the device given again starts a new
+ * instance. */
+static void test_engine_analog_second_load(void) {
+  printf("test_engine_analog_second_load\n");
+  enum { N = 9600 };
+  static float ref_l[N], ref_r[N], l[N], r[N];
+  static float a[LE_ANALOG_PARAMS], b[LE_ANALOG_PARAMS];
+  for (int p = 0; p < LE_ANALOG_PARAMS; ++p) a[p] = b[p] = le_analog_default(p);
+  a[LE_ANALOG_CHAIN(0, LE_ANALOG_OSC_SHAPE)] = b[LE_ANALOG_CHAIN(0, LE_ANALOG_OSC_SHAPE)] = 2.0f;
+  a[LE_ANALOG_CHAIN(0, LE_ANALOG_OSC_PW)] = 1.0f;
+  b[LE_ANALOG_CHAIN(0, LE_ANALOG_OSC_PW)] = 0.0f;
+  a[LE_ANALOG_CHAIN(0, LE_ANALOG_OSC_LEVEL)] = 0.2f;
+  b[LE_ANALOG_CHAIN(0, LE_ANALOG_LFO_ON)] = 1.0f;
+  b[LE_ANALOG_CHAIN(0, LE_ANALOG_FILTER_LFO_CUTOFF)] = 0.4f;
+  le_engine* e = ins_engine(INS_SR);
+  CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_ANALOG, b) == LE_OK);
+  CHECK(le_engine_instrument_note_on(e, 0, 1, 57, 100) == LE_OK);
+  drift_run(e, N, 64, 0, ref_l, ref_r);
+  le_engine_destroy(e);
+  e = ins_engine(INS_SR);
+  CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_ANALOG, a) == LE_OK);
+  CHECK(le_engine_instrument_note_on(e, 0, 1, 62, 100) == LE_OK);
+  drift_run(e, 4800, 64, 0, NULL, NULL);
+  CHECK(le_engine_instrument_note_off(e, 1) == LE_OK);
+  drift_run(e, 48000, 64, 0, NULL, NULL);
+  CHECK(le_analog_active(eng_analog(e, 0)) == 0);
+  CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_ANALOG, b) == LE_OK);
+  CHECK(le_engine_instrument_note_on(e, 0, 1, 57, 100) == LE_OK);
+  drift_run(e, N, 64, 0, l, r);
+  CHECK(memcmp(ref_l, l, sizeof(l)) == 0);
+  CHECK(memcmp(ref_r, r, sizeof(r)) == 0);
+  /* a knob turned after a reset and a note plays on: no new instance */
+  CHECK(le_engine_reset_instrument(e, 0) == LE_OK);
+  CHECK(le_engine_instrument_note_on(e, 0, 2, 60, 100) == LE_OK);
+  drift_run(e, 640, 64, 0, NULL, NULL);
+  CHECK(le_engine_set_instrument_device_param(e, 0, LE_ANALOG_VOLUME, 0.4f) == LE_OK);
+  drift_run(e, 640, 64, 0, NULL, NULL);
+  CHECK(le_analog_active(eng_analog(e, 0)) == 1 && eng_analog(e, 0)->loaded == 1);
+  le_engine_destroy(e);
+  /* a bend and the pedal between the cut and the values: the load still
+   * starts a new instance, and keeps them */
+  static le_analog twin;
+  analog_load(&g_analog, NULL, NULL, 0);
+  le_analog_set_values(&g_analog, a);
+  CHECK(le_analog_note_on(&g_analog, 1, 62, 100, 0) == 0);
+  le_analog_render(&g_analog, l, r, 4800);
+  le_analog_note_off(&g_analog, 1);
+  le_analog_render(&g_analog, l, r, N);
+  le_analog_cut(&g_analog);
+  le_analog_expression(&g_analog, LE_SYNTH_BEND, 0.3f);
+  CHECK(le_analog_sustain(&g_analog, 9, 1) == 0);
+  le_analog_set_values(&g_analog, b);
+  CHECK(le_analog_note_on(&g_analog, 1, 57, 100, 0) == 0);
+  le_analog_render(&g_analog, l, r, N);
+  CHECK(le_analog_init(&twin, OPR_SR) == 0);
+  le_analog_set_values(&twin, b);
+  le_analog_expression(&twin, LE_SYNTH_BEND, 0.3f);
+  CHECK(le_analog_sustain(&twin, 9, 1) == 0);
+  CHECK(le_analog_note_on(&twin, 1, 57, 100, 0) == 0);
+  le_analog_render(&twin, ref_l, ref_r, N);
+  CHECK(memcmp(ref_l, l, sizeof(l)) == 0);
+  CHECK(memcmp(ref_r, r, sizeof(r)) == 0);
+}
+
 static void run_analog_tests(void) {
   test_analog_levels();
   test_analog_c4_period();
@@ -632,4 +697,5 @@ static void run_analog_tests(void) {
   test_engine_analog_idle_expression();
   test_engine_analog_budget();
   test_engine_analog_switch_fades();
+  test_engine_analog_second_load();
 }

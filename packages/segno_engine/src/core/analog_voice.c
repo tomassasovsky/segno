@@ -13,6 +13,7 @@
 #include "analog_voice.h"
 
 #include <math.h>
+#include <stddef.h>
 #include <string.h>
 
 #include "synth_voice.h" /* LE_SYNTH_BEND, LE_SYNTH_MOD, LE_SYNTH_PRESSURE */
@@ -2612,6 +2613,7 @@ static void activate(le_analog* d, int32_t v) {
   le_analog_voice* V = &d->voices[v];
   if (V->active) return;
   V->active = 1;
+  d->restart = 0; /* the instance plays on */
   d->v_start[v] = next_start(d);
   if (d->count < LE_ANALOG_VOICES) d->count += 1;
 }
@@ -3327,9 +3329,8 @@ static void voice_init(le_analog_voice* V, int32_t v, float sr) {
   V->pending = 2048;
 }
 
-int32_t le_analog_init(le_analog* d, int32_t sample_rate) {
-  if (d == NULL || sample_rate <= 0) return -1;
-  memset(d, 0, sizeof(*d));
+/* A new instance's state, on a zeroed record. */
+static void setup(le_analog* d, int32_t sample_rate) {
   const float sr = (float)sample_rate;
   d->sample_rate = sample_rate;
   d->block = (int32_t)fmaf(sr, 0x1.0624dep-10f, 0.5f);
@@ -3378,11 +3379,46 @@ int32_t le_analog_init(le_analog* d, int32_t sample_rate) {
     noise_reset(V, sr);
   }
   for (int32_t c = 0; c < 2; ++c) d->lfo_resync_all[c] = 1;
+}
+
+int32_t le_analog_init(le_analog* d, int32_t sample_rate) {
+  if (d == NULL || sample_rate <= 0) return -1;
+  memset(d, 0, sizeof(*d));
+  setup(d, sample_rate);
   return 0;
+}
+
+/* A preset load after a cut: a new instance, as a load makes one. The
+ * engine's start counter, the voice limit, the voices stolen, a cut's fade
+ * still playing, and the keys, pedal and events that came since the cut
+ * carry over (Segno's). */
+static void restart(le_analog* d) {
+  uint64_t* clock = d->start_clock;
+  const int32_t rate = d->sample_rate, limit = d->voice_limit;
+  const uint32_t stolen = d->stolen;
+  const int32_t keys_n = d->keys_n, sustain_n = d->sustain_n, input_n = d->input_n;
+  le_analog_key keys[LE_ANALOG_HELD_MAX];
+  uint32_t sustain[LE_ANALOG_SUSTAIN_MAX];
+  le_analog_ev input[LE_ANALOG_INPUT];
+  memcpy(keys, d->keys, sizeof(keys));
+  memcpy(sustain, d->sustain, sizeof(sustain));
+  memcpy(input, d->input, sizeof(input));
+  memset(d, 0, offsetof(le_analog, cut_l));
+  setup(d, rate);
+  d->start_clock = clock;
+  d->voice_limit = limit;
+  d->stolen = stolen;
+  memcpy(d->keys, keys, sizeof(keys));
+  memcpy(d->sustain, sustain, sizeof(sustain));
+  memcpy(d->input, input, sizeof(input));
+  d->keys_n = keys_n;
+  d->sustain_n = sustain_n;
+  d->input_n = input_n;
 }
 
 void le_analog_set_values(le_analog* d, const float* values) {
   if (d == NULL || values == NULL) return;
+  if (d->restart) restart(d);
   float old[LE_ANALOG_PARAMS];
   memcpy(old, d->values, sizeof(old));
   for (int32_t p = 0; p < LE_ANALOG_PARAMS; ++p) d->values[p] = le_analog_clamp(p, values[p]);
@@ -3597,10 +3633,14 @@ static void cut_end(le_analog* d) {
  * and LE_ANALOG_FADE_BLOCKS more blocks, with no key held, fade to 0 and
  * play over the next render calls (le_analog_fading counts them), on top
  * of an earlier cut's fade still playing; the voices stop at once, so the
- * next note starts on a clean block. A device with nothing sounding is
- * left as it is. */
+ * next note starts on a clean block. A device with nothing sounding
+ * renders as it did. Either way, once the device has had values, the next
+ * values load into a new instance unless a voice has started since
+ * (le_analog_set_values); a device never given values is left byte for
+ * byte as it is. */
 void le_analog_cut(le_analog* d) {
   if (d == NULL) return;
+  d->restart = d->loaded;
   if (d->count == 0 && d->keys_n == 0 && d->sustain_n == 0 && d->input_n == 0) return;
   d->keys_n = 0;
   d->sustain_n = 0;

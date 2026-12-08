@@ -209,7 +209,9 @@ typedef struct le_analog {
   float values[LE_ANALOG_PARAMS];
   float live[203]; /* the values as Live's parameter list sends them */
   int32_t loaded;
-  int32_t reload; /* the second pass of a load, after the saved state */
+  int32_t reload;  /* the second pass of a load, after the saved state */
+  int32_t restart; /* a cut came and no voice started since: the next
+                    * values load a new instance */
   uint32_t stolen;
   float bpm;
   le_analog_ctl ctl;
@@ -261,20 +263,26 @@ typedef struct le_analog {
   float out_l[LE_ANALOG_BLOCK_MAX], out_r[LE_ANALOG_BLOCK_MAX];
   float blk_l[LE_ANALOG_BLOCK_MAX], blk_r[LE_ANALOG_BLOCK_MAX];
   int32_t avail, rd;
-  /* a cut's fade (Segno's): the samples rendered ahead and
-   * LE_ANALOG_FADE_BLOCKS more blocks, ramped to 0, played after the cut */
-  float cut_l[(LE_ANALOG_FADE_BLOCKS + 1) * LE_ANALOG_BLOCK_MAX];
-  float cut_r[(LE_ANALOG_FADE_BLOCKS + 1) * LE_ANALOG_BLOCK_MAX];
-  int32_t cut_n, cut_rd, cut_voices;
   uint32_t rng;
   le_analog_bufs bufs;
   le_analog_voice voices[LE_ANALOG_VOICES];
   float blit[LE_ANALOG_BLIT];
+  /* a cut's fade (Segno's): the samples rendered ahead and
+   * LE_ANALOG_FADE_BLOCKS more blocks, ramped to 0, played after the cut.
+   * Last, so a restart keeps it */
+  float cut_l[(LE_ANALOG_FADE_BLOCKS + 1) * LE_ANALOG_BLOCK_MAX];
+  float cut_r[(LE_ANALOG_FADE_BLOCKS + 1) * LE_ANALOG_BLOCK_MAX];
+  int32_t cut_n, cut_rd, cut_voices;
 } le_analog;
 
 float le_analog_default(int32_t param);
 float le_analog_clamp(int32_t param, float value);
 int32_t le_analog_init(le_analog* d, int32_t sample_rate);
+/* Sets every parameter. The first values after le_analog_init, or after a
+ * cut with no voice started since, load as a preset into a new instance
+ * (the engine assigns a device to a slot with a cut and its values; keys,
+ * pedal and events that came between are kept); later ones change what
+ * differs. */
 void le_analog_set_values(le_analog* d, const float* values);
 int32_t le_analog_note_on(le_analog* d, uint32_t origin, int32_t note, int32_t velocity, int chord);
 void le_analog_note_off(le_analog* d, uint32_t origin);
