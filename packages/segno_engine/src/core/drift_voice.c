@@ -954,25 +954,27 @@ void le_drift_share_clock(le_drift* d, uint64_t* clock) {
   if (d != NULL) d->start_clock = clock;
 }
 
-/* The index of the oldest sounding voice by start, or -1. */
-static int32_t oldest_sounding(const le_drift* d) {
+/* The index of the oldest sounding voice by start (only a released or
+ * sustained one when `released`), or -1. */
+static int32_t oldest_sounding(const le_drift* d, int released) {
   int32_t old = -1;
   for (int32_t i = 0; i < LE_DRIFT_VOICES; ++i) {
     const le_drift_voice* v = &d->voices[i];
-    if (sounding(v) && (old < 0 || v->serial < d->voices[old].serial)) old = i;
+    if (!sounding(v) || (released && v->state == LE_DRIFT_VOICE_HELD)) continue;
+    if (old < 0 || v->serial < d->voices[old].serial) old = i;
   }
   return old;
 }
 
-uint64_t le_drift_oldest(const le_drift* d) {
+uint64_t le_drift_oldest(const le_drift* d, int released) {
   if (d == NULL) return UINT64_MAX;
-  const int32_t i = oldest_sounding(d);
+  const int32_t i = oldest_sounding(d, released);
   return i >= 0 ? d->voices[i].serial : UINT64_MAX;
 }
 
-int32_t le_drift_fade_oldest(le_drift* d) {
+int32_t le_drift_fade_oldest(le_drift* d, int released) {
   if (d == NULL) return 0;
-  const int32_t i = oldest_sounding(d);
+  const int32_t i = oldest_sounding(d, released);
   if (i < 0) return 0;
   fade_voice(&d->voices[i]);
   d->stolen++;

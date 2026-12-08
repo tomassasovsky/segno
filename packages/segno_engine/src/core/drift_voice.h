@@ -224,9 +224,10 @@ void le_drift_share_clock(le_drift* d, uint64_t* clock);
 
 /* The start number of the oldest sounding voice, or UINT64_MAX when none
  * sounds; le_drift_fade_oldest fades that voice and returns 1, or 0 when
- * none sounds. The engine's budget across every instrument. */
-uint64_t le_drift_oldest(const le_drift* d);
-int32_t le_drift_fade_oldest(le_drift* d);
+ * none sounds. With `released`, only released or sustained voices count.
+ * The engine's budget across every instrument. */
+uint64_t le_drift_oldest(const le_drift* d, int released);
+int32_t le_drift_fade_oldest(le_drift* d, int released);
 
 /* The tempo the Sync rate modes follow (beats per minute, > 0). */
 void le_drift_set_tempo(le_drift* d, float bpm);
