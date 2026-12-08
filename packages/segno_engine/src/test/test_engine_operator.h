@@ -772,7 +772,7 @@ static void test_operator_voice_bookkeeping(void) {
   opr_set(&g_opr, LE_OPERATOR_VOICES, 0.0f);
   opr_set(&g_opr, LE_OPERATOR_GLIDE_ON, 1.0f);
   CHECK(le_operator_note_on(&g_opr, 1, 60, 127, 0) == 0);
-  CHECK(le_operator_fade_oldest(&g_opr) == 1); /* the voice budget takes it */
+  CHECK(le_operator_fade_oldest(&g_opr, 0) == 1); /* the voice budget takes it */
   CHECK(le_operator_note_on(&g_opr, 2, 64, 127, 0) == 0);
   CHECK(le_operator_held(&g_opr, 2));
   /* glide only while a voice sounds: after silence the note starts on pitch */
@@ -787,7 +787,7 @@ static void test_operator_voice_bookkeeping(void) {
   opr_reference(&g_opr);
   opr_set(&g_opr, LE_OPERATOR_SPREAD, 50.0f);
   CHECK(le_operator_note_on(&g_opr, 1, 60, 127, 0) == 0);
-  CHECK(le_operator_fade_oldest(&g_opr) == 2);
+  CHECK(le_operator_fade_oldest(&g_opr, 0) == 2);
   /* Trigger mode: silent after its decay and release, the key still down */
   opr_reference(&g_opr);
   const int32_t env = LE_OPERATOR_OP(0, LE_OPERATOR_OP_ENV);
@@ -905,6 +905,37 @@ static void test_engine_operator_midi(void) {
   le_engine_destroy(e);
 }
 
+static int32_t gap_operator_on(void* d, uint32_t o, int32_t n, int32_t v, int c) {
+  return le_operator_note_on(d, o, n, v, c);
+}
+static void gap_operator_off(void* d, uint32_t o) { le_operator_note_off(d, o); }
+static void gap_operator_render(void* d, float* l, float* r, int32_t n) {
+  le_operator_render(d, l, r, n);
+}
+static void* gap_operator_inst(le_engine* e) { return &e->op[1]; }
+static int32_t gap_operator_silent(const void* d) {
+  return le_operator_active(d) == 0 && le_operator_fading(d) == 0;
+}
+
+/* Operator with its free-running LFO (Retrigger off) on oscillator A's
+ * pitch. */
+static void test_engine_operator_idle_slot_keeps_time(void) {
+  printf("test_engine_operator_idle_slot_keeps_time\n");
+  static float values[LE_OPERATOR_PARAMS];
+  for (int p = 0; p < LE_OPERATOR_PARAMS; ++p) values[p] = le_operator_default(p);
+  values[LE_OPERATOR_OP(0, LE_OPERATOR_OP_LFO_ON)] = 1.0f;
+  values[LE_OPERATOR_LFO_ON] = 1.0f;
+  values[LE_OPERATOR_LFO_RETRIGGER] = 0.0f;
+  values[LE_OPERATOR_LFO_RANGE] = 0.0f;
+  values[LE_OPERATOR_LFO_RATE] = 60.0f;
+  values[LE_OPERATOR_LFO_AMOUNT] = 1.0f;
+  CHECK(le_operator_init(&g_opr, INS_SR) == 0);
+  le_operator_set_values(&g_opr, values);
+  le_operator_set_voice_limit(&g_opr, 32);
+  const gap_device ref = {&g_opr, gap_operator_on, gap_operator_off, gap_operator_render};
+  gap_check(LE_INST_DEVICE_OPERATOR, values, ref, gap_operator_inst, gap_operator_silent);
+}
+
 static void run_operator_tests(void) {
   test_operator_sine_level();
   test_operator_kernel_order();
@@ -936,6 +967,7 @@ static void run_operator_tests(void) {
   test_operator_round8_fits();
   test_operator_round10_fits();
   test_engine_operator_slot_matches_offline();
+  test_engine_operator_idle_slot_keeps_time();
   test_engine_operator_params_and_switching();
   test_engine_operator_midi();
 }

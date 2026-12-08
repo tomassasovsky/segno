@@ -2809,8 +2809,10 @@ struct le_engine {
   /* control thread: the patch last requested per slot (-1: none), the
    * posting sequence, and the event rings' storage */
   int32_t inst_patch_requested[LE_MAX_INSTRUMENTS];
-  /* and the device (LE_INST_DEVICE_*; 0: none), SEG-109 */
+  /* and the device (LE_INST_DEVICE_*; 0: none), SEG-109, with the sequence
+   * number of the LE_INST_SET_DEVICE that asked for it */
   int32_t inst_device_requested[LE_MAX_INSTRUMENTS];
+  uint32_t inst_device_request[LE_MAX_INSTRUMENTS];
   uint32_t inst_seq;
   /* the highest posted sequence, published after each push (release): the
    * callback applies only events at or below it, so both rings give it one
@@ -2828,11 +2830,16 @@ struct le_engine {
   _Atomic uint32_t a_inst_param_rev[LE_MAX_INSTRUMENTS];
   uint32_t inst_param_seen[LE_MAX_INSTRUMENTS]; /* audio thread */
   /* a device's parameters (SEG-109), the same way: the bits, the device
-   * they are for, the revision */
+   * request they are for (its LE_INST_SET_DEVICE's sequence number), the
+   * revision */
   _Atomic uint32_t a_dev_param_bits[LE_MAX_INSTRUMENTS][LE_INST_DEVICE_MAX_PARAMS];
-  _Atomic int32_t a_dev_param_device[LE_MAX_INSTRUMENTS];
+  _Atomic uint32_t a_dev_param_request[LE_MAX_INSTRUMENTS];
   _Atomic uint32_t a_dev_param_rev[LE_MAX_INSTRUMENTS];
   uint32_t dev_param_seen[LE_MAX_INSTRUMENTS]; /* audio thread */
+  /* audio thread: the request each slot's device plays, and whether its
+   * values wait for the fade of the voices the request cut */
+  uint32_t dev_request[LE_MAX_INSTRUMENTS];
+  int dev_values_wait[LE_MAX_INSTRUMENTS];
   /* published by the callback, read by the snapshot */
   _Atomic int32_t a_inst_device[LE_MAX_INSTRUMENTS];
   /* published by the callback, read by the snapshot */
