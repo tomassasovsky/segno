@@ -1176,7 +1176,11 @@ static float osc_tick(le_operator_voice* v, int32_t alg, int interp, const float
   for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) {
     le_operator_osc* o = &v->osc[op];
     const float inc = o->inc * mul[op];
-    const float p = o->phase + (inc + o->y);
+    float p = o->phase + (inc + o->y);
+    /* Segno: a step of 2^31 table indices or more (a modulator far past
+     * its level) wraps to the table first, so the index cast stays defined
+     * and the fraction below 1; any smaller step is untouched. */
+    if (!(fabsf(p) < 2147483648.0f)) p = isfinite(p) ? fmodf(p, (float)N_TABLE) : 0.0f;
     const int32_t ip = (int32_t)p;
     const int32_t idx = (N_TABLE - 1) & ip;
     const float frac = p - (float)ip;

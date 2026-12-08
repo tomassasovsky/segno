@@ -700,6 +700,39 @@ static void test_operator_tuning_follows_mid_note(void) {
   CHECK(opr_component(l + N / 2, N / 2, 440.0) > 0.9);
 }
 
+/* A modulator whose envelope keeps the attack's rise through its decay (a
+ * decay slope other than 0 or 1) drives the carrier's phase step far past
+ * 2^31 table indices: the carrier still plays finite samples. Likewise the
+ * highest notes with every pitch control at its top. */
+static void test_operator_phase_wraps(void) {
+  printf("test_operator_phase_wraps\n");
+  enum { N = 48000 };
+  static float l[N], r[N];
+  opr_reference(&g_opr);
+  const int32_t env = LE_OPERATOR_OP(1, LE_OPERATOR_OP_ENV);
+  opr_op(&g_opr, 1, LE_OPERATOR_OP_ON, 1.0f);
+  opr_op(&g_opr, 1, LE_OPERATOR_OP_VEL_SCALE, 100.0f);
+  opr_op(&g_opr, 1, LE_OPERATOR_OP_KEY_SCALE, 100.0f);
+  opr_set(&g_opr, env + LE_OPERATOR_ENV_ATTACK_TIME, 1.0f);
+  opr_set(&g_opr, env + LE_OPERATOR_ENV_DECAY_SLOPE, 0.5f);
+  opr_set(&g_opr, env + LE_OPERATOR_ENV_DECAY_TIME, 60000.0f);
+  CHECK(le_operator_note_on(&g_opr, 1, 127, 127, 0) == 0);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(opr_finite(l, N) && opr_finite(r, N));
+  CHECK(opr_peak(l, N) <= 1.0f);
+  /* note 127, Transpose +48, the bend's 24 semitones up, Coarse 48 */
+  opr_reference(&g_opr);
+  opr_set(&g_opr, LE_OPERATOR_TRANSPOSE, 48.0f);
+  opr_set(&g_opr, LE_OPERATOR_PITCH_BEND_RANGE, 24.0f);
+  opr_op(&g_opr, 0, LE_OPERATOR_OP_COARSE, 48.0f);
+  opr_op(&g_opr, 0, LE_OPERATOR_OP_FEEDBACK, 100.0f);
+  opr_set(&g_opr, LE_OPERATOR_ALGORITHM, 10.0f);
+  le_operator_expression(&g_opr, LE_SYNTH_BEND, 1.0f);
+  CHECK(le_operator_note_on(&g_opr, 1, 127, 127, 0) == 0);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(opr_finite(l, N) && opr_finite(r, N));
+}
+
 /* A new voice that glides (Glide on, several voices) sounds at pitch 0
  * until the glide's first step, 32 samples on, which starts from the last
  * note. */
@@ -1107,6 +1140,7 @@ static void run_operator_tests(void) {
   test_operator_glide_new_voice();
   test_operator_pitch_env_switched_mid_note();
   test_operator_tuning_follows_mid_note();
+  test_operator_phase_wraps();
   test_operator_controllers_rest();
   test_operator_voice_bookkeeping();
   test_operator_steal_waits();
