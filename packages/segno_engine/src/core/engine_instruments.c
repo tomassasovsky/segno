@@ -127,6 +127,7 @@ int le_instruments_create(le_engine* e) {
   }
   for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) {
     le_drift_init(&e->drift[k], 48000); /* configure re-initialises it */
+    le_drift_share_clock(&e->drift[k], &e->inst_clock);
   }
   ring_init(&e->inst_ring, e->inst_ring_storage, LE_INST_EVENT_CAPACITY);
   ring_init(&e->inst_release_ring, e->inst_release_storage,
@@ -154,6 +155,8 @@ void le_instruments_reset(le_engine* e, int32_t sample_rate) {
   le_synth* s = (le_synth*)e->synth;
   le_synth_init(s, sample_rate, LE_SYNTH_MAX_VOICES, LE_INST_SYNTH_SEED);
   le_synth_set_voice_limit(s, LE_INST_DEFAULT_VOICE_LIMIT);
+  e->inst_clock = 0;
+  le_synth_share_clock(s, &e->inst_clock);
   ring_init(&e->inst_ring, e->inst_ring_storage, LE_INST_EVENT_CAPACITY);
   ring_init(&e->inst_release_ring, e->inst_release_storage,
             LE_INST_RELEASE_CAPACITY);
@@ -169,6 +172,7 @@ void le_instruments_reset(le_engine* e, int32_t sample_rate) {
     store_i32(&e->a_inst_voices[k], 0);
     store_f32(&e->a_inst_peak_bits[k], 0.0f);
     le_drift_init(&e->drift[k], sample_rate);
+    le_drift_share_clock(&e->drift[k], &e->inst_clock);
     le_drift_set_voice_limit(&e->drift[k], LE_INST_DEFAULT_VOICE_LIMIT);
     e->inst_device[k] = LE_INST_DEVICE_NONE;
     e->inst_device_requested[k] = LE_INST_DEVICE_NONE;
@@ -927,9 +931,11 @@ void le_instruments_block(le_engine* e, uint32_t frames) {
 }
 
 /* The voice limit bounds every instrument together (le_engine_set_voice_
- * limit): the patch voices hold their own share, and while the total is
- * over, the device slot with the most voices fades its oldest. Once a
- * block, after its notes, so the newest notes sound. */
+ * limit): while the total of sounding voices (patch voices and every
+ * device's) is over, the oldest of them fades, whichever instrument plays
+ * it. Every instrument numbers its voice starts from one counter
+ * (inst_clock), so their ages compare. Once a block, after its notes, so the
+ * newest notes sound. */
 static void enforce_voice_budget(le_engine* e, le_synth* s) {
   int32_t total = le_synth_active(s, -1);
   int32_t active[LE_MAX_INSTRUMENTS];
@@ -938,15 +944,31 @@ static void enforce_voice_budget(le_engine* e, le_synth* s) {
     total += active[k];
   }
   while (total > s->voice_limit) {
-    int busiest = 0;
-    for (int k = 1; k < LE_MAX_INSTRUMENTS; ++k) {
-      if (active[k] > active[busiest]) busiest = k;
+    uint64_t oldest = le_synth_oldest(s);
+    int from = -1; /* -1: the patch voices */
+    for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) {
+      if (active[k] == 0) continue;
+      const uint64_t start = le_drift_oldest(&e->drift[k]);
+      if (start < oldest) {
+        oldest = start;
+        from = k;
+      }
     }
-    if (active[busiest] == 0 || !le_drift_fade_oldest(&e->drift[busiest])) {
-      return; /* only patch voices: the synth keeps its own limit */
+    if (from < 0) {
+      if (!le_synth_fade_oldest(s)) return;
+      total--;
+      continue;
     }
-    active[busiest]--;
-    total--;
+    /* what the fade reports, at least what the device's count fell by: a
+     * device may fade a whole note of several voices */
+    le_drift* d = &e->drift[from];
+    int32_t faded = le_drift_fade_oldest(d);
+    if (faded == 0) return;
+    const int32_t fell = active[from] - le_drift_active(d);
+    if (fell > faded) faded = fell;
+    if (faded > active[from]) faded = active[from];
+    active[from] -= faded;
+    total -= faded;
   }
 }
 

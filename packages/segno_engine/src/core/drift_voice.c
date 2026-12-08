@@ -708,7 +708,7 @@ static void start_voice(le_drift* d, le_drift_voice* v, int32_t lane,
   v->lane = lane;
   v->velocity = velocity;
   v->key = ((float)note - 69.0f) / 120.0f;
-  v->serial = ++d->serial;
+  v->serial = d->start_clock != NULL ? ++*d->start_clock : ++d->serial;
   v->hz_target = note_hz(note);
   if (vf(d, LE_DRIFT_GLIDE) <= 0.0f || d->last_hz <= 0.0f) {
     v->hz = v->hz_target;
@@ -950,15 +950,31 @@ void le_drift_cut(le_drift* d) {
   d->bend = d->mod = d->pressure = 0.0f;
 }
 
+void le_drift_share_clock(le_drift* d, uint64_t* clock) {
+  if (d != NULL) d->start_clock = clock;
+}
+
+/* The index of the oldest sounding voice by start, or -1. */
+static int32_t oldest_sounding(const le_drift* d) {
+  int32_t old = -1;
+  for (int32_t i = 0; i < LE_DRIFT_VOICES; ++i) {
+    const le_drift_voice* v = &d->voices[i];
+    if (sounding(v) && (old < 0 || v->serial < d->voices[old].serial)) old = i;
+  }
+  return old;
+}
+
+uint64_t le_drift_oldest(const le_drift* d) {
+  if (d == NULL) return UINT64_MAX;
+  const int32_t i = oldest_sounding(d);
+  return i >= 0 ? d->voices[i].serial : UINT64_MAX;
+}
+
 int32_t le_drift_fade_oldest(le_drift* d) {
   if (d == NULL) return 0;
-  le_drift_voice* old = NULL;
-  for (int32_t i = 0; i < LE_DRIFT_VOICES; ++i) {
-    le_drift_voice* v = &d->voices[i];
-    if (sounding(v) && (old == NULL || v->serial < old->serial)) old = v;
-  }
-  if (old == NULL) return 0;
-  fade_voice(old);
+  const int32_t i = oldest_sounding(d);
+  if (i < 0) return 0;
+  fade_voice(&d->voices[i]);
   d->stolen++;
   return 1;
 }

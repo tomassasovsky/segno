@@ -139,6 +139,9 @@ typedef struct le_drift {
   int32_t oversample; /* 1, or 2 with HiQuality below 88.2 kHz */
   float rate;         /* sample_rate * oversample */
   uint64_t serial;
+  /* the start counter shared with the engine's other instruments
+   * (le_drift_share_clock), or NULL: `serial` */
+  uint64_t* start_clock;
   int32_t chunk_left;
   float bpm;
   /* the stored parameter values, and the set the voices read */
@@ -214,8 +217,15 @@ void le_drift_cut(le_drift* d);
 /* At most `limit` sounding voices; the excess fades, oldest first. */
 void le_drift_set_voice_limit(le_drift* d, int32_t limit);
 
-/* Fades the oldest sounding voice (the engine's budget across every
- * instrument). Returns 1, or 0 when none sounds. */
+/* Numbers every voice start from `clock` (NULL: the device's own counter),
+ * a counter shared with the engine's other instruments so their voices'
+ * ages compare. le_drift_init clears it. */
+void le_drift_share_clock(le_drift* d, uint64_t* clock);
+
+/* The start number of the oldest sounding voice, or UINT64_MAX when none
+ * sounds; le_drift_fade_oldest fades that voice and returns 1, or 0 when
+ * none sounds. The engine's budget across every instrument. */
+uint64_t le_drift_oldest(const le_drift* d);
 int32_t le_drift_fade_oldest(le_drift* d);
 
 /* The tempo the Sync rate modes follow (beats per minute, > 0). */
