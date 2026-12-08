@@ -56,13 +56,12 @@ const Map<TrackEffectType, int> kFxKindCostNs = {
   // SEG-129's Compressor, Transient and HP/Gate match the Looper X's. On
   // an M4 Pro (one instance through fx_apply_chain at 44.1, 48, 88.2 and
   // 96 kHz, still and with a setting moving; each block's fastest of 15
-  // runs, the p99 block against the empty chain) they cost up to 1.12,
-  // 1.12 and 1.5 times the kernels these figures were measured on: each
-  // charges its figure scaled by that until the console measures it
-  // (`bench_fx_cpu --kind comp`, `transient`, `hpgate`).
-  TrackEffectType.compressor: 85,
-  TrackEffectType.transient: 82,
-  TrackEffectType.hpGate: 183,
+  // runs, the p99 block against the empty chain, averaged over five runs)
+  // they cost at most 0.97, 0.88 and 0.94 times the kernels these figures
+  // were measured on, so they keep them.
+  TrackEffectType.compressor: 76,
+  TrackEffectType.transient: 73,
+  TrackEffectType.hpGate: 122,
   TrackEffectType.doubler: 52,
   TrackEffectType.chorus: 78,
   TrackEffectType.wah: 60,
@@ -135,12 +134,13 @@ const Map<TrackEffectType, List<int>> kFxSettingCostNs = {
   TrackEffectType.vinyl: [297, 296, 292, 293, 173, 177, 168, 179],
   TrackEffectType.ampCab: [451, 361, 438, 361, 400, 322, 454, 355],
   // SEG-129's EQ matches the Looper X's. Measured as the dynamics kinds
-  // above are, it costs 1.84 times the earlier EQ (71 ns a frame) at 48,
-  // 88.2 and 96 kHz, and 3.6 times at 44.1 kHz, where each band's design is
-  // refined toward its 48 kHz response a bounded share a block while a
-  // setting moves (engine_fx_lx_eq.h). Both periods charge the same: the
-  // EQ's work is a share per 32 frames.
-  TrackEffectType.eq: [256, 256, 131, 131, 131, 131, 131, 131],
+  // above are, it costs up to 1.48 times the earlier EQ (71 ns a frame) at
+  // 48, 88.2 and 96 kHz, and 3.41 times at 44.1 kHz, where each band's
+  // design is refined toward its 48 kHz response a bounded share a block
+  // while a setting moves (engine_fx_lx_eq.h): each rate charges 71 scaled
+  // by that until the console measures it (`bench_fx_cpu --kind eq`). Both
+  // periods charge the same: the EQ's work is a share per 32 frames.
+  TrackEffectType.eq: [243, 243, 106, 106, 106, 106, 106, 106],
 };
 
 /// What the PSOLA kinds charge, in nanoseconds per frame at each of

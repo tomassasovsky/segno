@@ -2,9 +2,18 @@
  * add rounds on its own: fusing them into FMAs moves the output off the
  * Looper X's, so this file never contracts a multiply-add. */
 #include "engine_fx_lx_eq.h"
+#include "engine_fx_sanitize.h"
 
 #include <math.h>
 #include <string.h>
+
+/* A tick's body, inlined into both its exported tick and the engine's entry
+ * (the compilers otherwise keep a large one out of line and pass the pair
+ * through memory on every sample). */
+#define LE_LX_INLINE static inline __attribute__((always_inline))
+#if defined(__aarch64__)
+#include <arm_neon.h> /* the fused products in le_lx_eq_tick */
+#endif
 
 /* GCC ignores the STDC pragma and contracts by default (-ffp-contract=fast
  * outside ISO mode), so each compiler is told in its own words. */
@@ -21,6 +30,7 @@ enum { LE_LX_LP2, LE_LX_HP2, LE_LX_BELL, LE_LX_LOW_SHELF, LE_LX_HIGH_SHELF };
 static void le_lx_eq_section_init(le_lx_eq_section* s, float fs) {
   memset(s, 0, sizeof(*s));
   s->c[0] = 1.0f;
+  s->cd[0] = 1.0;
   s->next[0] = 1.0f;
   s->pending[0] = 1.0f;
   s->rate = 89.3760071f / (fs < 32000.0f ? 32000.0f : fs);
@@ -381,6 +391,14 @@ static int le_lx_eq_fit_run(le_lx_eq_fitter* f, int units) {
   return 0;
 }
 
+/* A lane mask for le_lx_eq_d2: all ones where a comparison holds. */
+typedef int64_t le_lx_eq_m2 __attribute__((vector_size(16)));
+
+/* The samples' copy of [s]'s running coefficients. */
+static inline void le_lx_eq_widen(le_lx_eq_section* s) {
+  for (int k = 0; k < 5; ++k) s->cd[k] = (double)s->c[k];
+}
+
 /* Section [s]'s coefficients from design [o]: a section that is off, or a
  * bell or shelf at 0 dB, keeps its poles and takes the same numerator, so
  * it passes the input. Once the EQ is live (le_lx_eq_live) they wait for
@@ -409,6 +427,7 @@ static void le_lx_eq_put(le_lx_eq_section* s, int live, const double o[5],
     return;
   }
   memcpy(s->c, c, sizeof(c));
+  le_lx_eq_widen(s);
   memcpy(s->next, c, sizeof(c));
   memset(s->diff, 0, sizeof(s->diff));
   memcpy(s->pending, c, sizeof(c));
@@ -526,24 +545,33 @@ void le_lx_eq_begin(le_lx_eq* e) {
         s->next_on = s->pending_on;
       }
     } else if (s->g == 0.0f) {
-      /* A section that fades to off keeps its last state, which it resumes
-       * from when it comes back: the Looper X's does the same. */
+      /* A section that has faded to off clears its state, so it comes back
+       * from silence. The Looper X's keeps its last state and resumes from
+       * it, which thumps when a band is switched back on. */
       s->fading = 0;
       memcpy(s->c, s->next, sizeof(s->c));
+      le_lx_eq_widen(s);
       s->on = s->next_on;
+      if (!s->on) memset(s->s, 0, sizeof(s->s));
     }
+    /* Each lane as fabs(v) < 1e-15 tests it: -1e-15 < v < 1e-15. */
+    const le_lx_eq_d2 lo = {-1e-15, -1e-15}, hi = {1e-15, 1e-15};
     for (int ph = 0; ph < e->nph; ++ph) {
-      for (int k = 0; k < 2; ++k) {
-        for (int j = 0; j < 2; ++j) {
-          if (fabs(s->s[ph][k][j]) < 1e-15) s->s[ph][k][j] = 0.0;
-        }
+      for (int j = 0; j < 2; ++j) {
+        const le_lx_eq_d2 v = s->s[ph][j];
+        const le_lx_eq_m2 tiny = (v > lo) & (v < hi);
+        s->s[ph][j] = (le_lx_eq_d2)((le_lx_eq_m2)v & ~tiny);
       }
     }
   }
 }
 
-void le_lx_eq_tick(le_lx_eq* e, float* l, float* r) {
-  float x[2] = {*l, *r};
+typedef float le_lx_eq_f2 __attribute__((vector_size(8)));
+
+/* Both sides at once: each lane runs the side's own arithmetic, in the
+ * scalar order, and rounds to float between sections as it does. */
+LE_LX_INLINE void le_lx_eq_run(le_lx_eq* e, float* l, float* r) {
+  le_lx_eq_d2 x = __builtin_convertvector(((le_lx_eq_f2){*l, *r}), le_lx_eq_d2);
   const int ph = e->ph;
   for (int i = 0; i < LE_LX_EQ_SECTIONS; ++i) {
     le_lx_eq_section* s = &e->sec[i];
@@ -552,23 +580,40 @@ void le_lx_eq_tick(le_lx_eq* e, float* l, float* r) {
       if (g < 0.0f) g = 0.0f;
       s->g = g;
       for (int k = 0; k < 5; ++k) s->c[k] = s->next[k] + g * s->diff[k];
+      le_lx_eq_widen(s);
     } else if (!s->fading && !s->on) {
       continue;
     }
-    const double b0 = (double)s->c[0], b1 = (double)s->c[1];
-    const double b2 = (double)s->c[2], a1 = (double)s->c[3];
-    const double a2 = (double)s->c[4];
-    for (int ch = 0; ch < 2; ++ch) {
-      double* z = s->s[ph][ch];
-      const double xd = (double)x[ch];
-      const double y = z[0] + b0 * xd;
-      const double n1 = a2 * y + b2 * xd;
-      z[0] = a1 * y + b1 * xd + z[1];
-      z[1] = n1;
-      x[ch] = (float)y;
-    }
+    const le_lx_eq_d2 b0 = {s->cd[0], s->cd[0]}, b1 = {s->cd[1], s->cd[1]};
+    const le_lx_eq_d2 b2 = {s->cd[2], s->cd[2]}, a1 = {s->cd[3], s->cd[3]};
+    const le_lx_eq_d2 a2 = {s->cd[4], s->cd[4]};
+    le_lx_eq_d2* z = s->s[ph];
+#if defined(__aarch64__)
+    /* A coefficient times an input is a float times a float, which a
+     * double holds exactly: a fused multiply-add of it rounds once, as the
+     * add after it does, so the sums come out the same in fewer steps. */
+    const le_lx_eq_d2 y = vfmaq_f64(z[0], b0, x);
+    const le_lx_eq_d2 n1 = vfmaq_f64(a2 * y, b2, x);
+    z[0] = vfmaq_f64(a1 * y, b1, x) + z[1];
+#else
+    const le_lx_eq_d2 y = z[0] + b0 * x;
+    const le_lx_eq_d2 n1 = a2 * y + b2 * x;
+    z[0] = a1 * y + b1 * x + z[1];
+#endif
+    z[1] = n1;
+    x = __builtin_convertvector(__builtin_convertvector(y, le_lx_eq_f2),
+                                le_lx_eq_d2);
   }
   if (++e->ph >= e->nph) e->ph = 0;
-  *l = x[0];
-  *r = x[1];
+  *l = (float)x[0];
+  *r = (float)x[1];
+}
+
+void le_lx_eq_tick(le_lx_eq* e, float* l, float* r) { le_lx_eq_run(e, l, r); }
+
+void le_lx_eq_kprocess(void* ks, float* l, float* r) {
+  float x0 = fx_sanitize(*l), x1 = fx_sanitize(*r);
+  le_lx_eq_run((le_lx_eq*)ks, &x0, &x1);
+  *l = x0;
+  *r = x1;
 }

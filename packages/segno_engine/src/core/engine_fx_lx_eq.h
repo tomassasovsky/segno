@@ -39,10 +39,15 @@ enum {
   LE_LX_EQ_SECTIONS
 };
 
+/* Two doubles, one a side, for the sections' states: each lane does what
+ * the scalar code does for its side, in the same order. */
+typedef double le_lx_eq_d2 __attribute__((vector_size(16)));
+
 /* One section: y = s1 + b0 x; s1 = a1 y + b1 x + s2; s2 = a2 y + b2 x,
  * with c = {b0, b1, b2, a1, a2}. */
 typedef struct le_lx_eq_section {
-  double s[LE_LX_EQ_PHASES][2][2]; /* per phase and side: s1, s2 */
+  le_lx_eq_d2 s[LE_LX_EQ_PHASES][2]; /* per phase: s1, s2, both sides */
+  double cd[5];   /* c, as the samples use it */
   float c[5];     /* running */
   float next[5];  /* the crossfade's end */
   float diff[5];  /* its start less its end */
@@ -109,5 +114,11 @@ void le_lx_eq_band(le_lx_eq* e, int s, int shelf, float hz, float q,
 
 void le_lx_eq_begin(le_lx_eq* e);
 void le_lx_eq_tick(le_lx_eq* e, float* l, float* r);
+/* The engine's per-sample entry (the EQ kind's kprocess), on a state that
+ * starts with an le_lx_eq: the input through fx_sanitize (a non-finite
+ * sample would latch into the band memory for good), then the tick.
+ * Defined beside the tick so it inlines it and keeps the pair in
+ * registers. */
+void le_lx_eq_kprocess(void* ks, float* l, float* r);
 
 #endif

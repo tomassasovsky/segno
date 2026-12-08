@@ -2,9 +2,15 @@
  * multiply and add rounds on its own: fusing them into FMAs moves the
  * output off the Looper X's, so this file never contracts a multiply-add. */
 #include "engine_fx_lx_dynamics.h"
+#include "engine_fx_sanitize.h"
 
 #include <math.h>
 #include <string.h>
+
+/* A tick's body, inlined into both its exported tick and the engine's entry
+ * (the compilers otherwise keep a large one out of line and pass the pair
+ * through memory on every sample). */
+#define LE_LX_INLINE static inline __attribute__((always_inline))
 
 /* GCC ignores the STDC pragma and contracts by default (-ffp-contract=fast
  * outside ISO mode), so each compiler is told in its own words. */
@@ -101,7 +107,13 @@ void le_lx_comp_prepare(le_lx_comp* c, float fs, const float* p) {
   c->inv_fs = 1.0f / fs;
   c->count = 1;
   c->knee = 0.5f * 4.98289204f; /* 15 dB */
-  c->env = 0.100000001f; /* -20 dBFS, as the Looper X's starts */
+  /* At the detector's floor, as the transient's envelopes start. The
+   * Looper X starts it at -20 dBFS, which ducks quiet material by up to
+   * 21 dB for about 80 ms after an insert, a reset or a re-enable; from
+   * the floor the first attack rises to the signal. The two starts meet
+   * well inside the first second, so a settled compressor runs as the
+   * Looper X's does. */
+  c->env = 1.00000001e-10f;
   c->glide = c->inv_fs * 265.0f;
   c->threshold = 0.0f;
   c->ratio = 1.0f;
@@ -113,7 +125,7 @@ void le_lx_comp_prepare(le_lx_comp* c, float fs, const float* p) {
   c->knee_span_now = c->knee_span;
 }
 
-void le_lx_comp_tick(le_lx_comp* c, float* l, float* r) {
+LE_LX_INLINE void le_lx_comp_run(le_lx_comp* c, float* l, float* r) {
   if (--c->count == 0) { /* every 8 samples: a glide step */
     const float k = c->glide;
     c->count = 8;
@@ -137,16 +149,21 @@ void le_lx_comp_tick(le_lx_comp* c, float* l, float* r) {
     env = (1.0f - c->release) * env;
   }
   c->env = env;
-  /* The level in octaves, from the table. */
-  const float t = env * 4095.99902f;
-  /* Clamped as a float first, so a loud envelope never overflows the int:
-   * every index the cast can hold comes out as before. */
-  const float tc = 0.0f < t ? (t < 4095.0f ? t : 4095.0f) : 0.0f;
-  int ix = (int)tc;
-  if (ix > 0xffe) ix = 0xfff;
-  const float t0 = LE_LX_COMP_LOG2[ix];
-  float v = (t0 - c->knee_lo_now) +
-            (t - (float)ix) * (LE_LX_COMP_LOG2[ix + 1] - t0);
+  /* The level in octaves, from the table below full scale. The table ends
+   * at full scale, where reading past it would extrapolate its last step
+   * (+12 dBFS reads as about +26 dB), so a louder envelope takes log2f.
+   * The Looper X's input never reaches full scale. */
+  float v;
+  if (env < 1.0f) {
+    const float t = env * 4095.99902f;
+    int ix = 0.0f < t ? (int)t : 0;
+    if (ix > 0xffe) ix = 0xfff;
+    const float t0 = LE_LX_COMP_LOG2[ix];
+    v = (t0 - c->knee_lo_now) +
+        (t - (float)ix) * (LE_LX_COMP_LOG2[ix + 1] - t0);
+  } else {
+    v = log2f(env) - c->knee_lo_now;
+  }
   const float* q = c->curve_now; /* below the knee */
   if (!(v < 0.0f)) {
     v = v - c->knee_span_now;
@@ -243,7 +260,7 @@ static inline float le_lx_transient_bend(const le_lx_transient* t, float r) {
   return r > 2.0f ? 2.0f + (r - 2.0f) * t->curve : r;
 }
 
-void le_lx_transient_tick(le_lx_transient* t, float* l, float* r) {
+LE_LX_INLINE void le_lx_transient_run(le_lx_transient* t, float* l, float* r) {
   const float xl = *l, xr = *r;
   const float hpl = le_lx_transient_hp(t, &t->side[0], xl) * 0.5f;
   const float hpr = le_lx_transient_hp(t, &t->side[1], xr) * 0.5f;
@@ -332,7 +349,7 @@ static inline float le_lx_hp_side_tick(const le_lx_hp* h, le_lx_hp_side* s,
   return hh * 0.5f;
 }
 
-void le_lx_hp_tick(le_lx_hp* h, float* l, float* r) {
+LE_LX_INLINE void le_lx_hp_run(le_lx_hp* h, float* l, float* r) {
   if (--h->count == 0) le_lx_hp_coefs(h);
   *l = le_lx_hp_side_tick(h, &h->side[0], *l);
   *r = le_lx_hp_side_tick(h, &h->side[1], *r);
@@ -391,7 +408,7 @@ void le_lx_gate_detector(le_lx_gate* g, float detector_ms) {
   g->env_coef = rms ? expf(-1.0f / (detector_ms * 1e-3f * g->fs)) : 0.0f;
 }
 
-void le_lx_gate_tick(le_lx_gate* g, float* l, float* r) {
+LE_LX_INLINE void le_lx_gate_run(le_lx_gate* g, float* l, float* r) {
   const float xl = *l, xr = *r;
   const float lvl = (fabsf(xr) + fabsf(xl)) * 0.5f;
   float thr = g->open;
@@ -403,13 +420,11 @@ void le_lx_gate_tick(le_lx_gate* g, float* l, float* r) {
     above = !(lvl <= g->thr);
   }
   const int32_t c = above ? g->hold : g->count;
-  float gain;
-  if (c < 0) {
-    gain = g->gain * g->fall;
-  } else {
-    gain = g->gain + g->rise;
-    thr = g->close;
-  }
+  /* Falling past the hold, else rising, chosen without a branch. */
+  const float falling = g->gain * g->fall;
+  const float rising = g->gain + g->rise;
+  float gain = c < 0 ? falling : rising;
+  if (c >= 0) thr = g->close;
   g->thr = thr;
   /* Past the hold the count stays at -1, which is all the gain's fall reads
    * (it falls while the count is under 0): counting on would wrap the
@@ -420,4 +435,43 @@ void le_lx_gate_tick(le_lx_gate* g, float* l, float* r) {
   g->gain = gain;
   *l = gain * xl;
   *r = xr * gain;
+}
+
+/* ---- The ticks, and the engine's entries ---- */
+
+void le_lx_comp_tick(le_lx_comp* c, float* l, float* r) {
+  le_lx_comp_run(c, l, r);
+}
+
+void le_lx_transient_tick(le_lx_transient* t, float* l, float* r) {
+  le_lx_transient_run(t, l, r);
+}
+
+void le_lx_hp_tick(le_lx_hp* h, float* l, float* r) { le_lx_hp_run(h, l, r); }
+
+void le_lx_gate_tick(le_lx_gate* g, float* l, float* r) {
+  le_lx_gate_run(g, l, r);
+}
+
+void le_lx_comp_kprocess(void* ks, float* l, float* r) {
+  float x0 = fx_sanitize(*l), x1 = fx_sanitize(*r);
+  le_lx_comp_run((le_lx_comp*)ks, &x0, &x1);
+  *l = x0;
+  *r = x1;
+}
+
+void le_lx_transient_kprocess(void* ks, float* l, float* r) {
+  float x0 = fx_sanitize(*l), x1 = fx_sanitize(*r);
+  le_lx_transient_run((le_lx_transient*)ks, &x0, &x1);
+  *l = x0;
+  *r = x1;
+}
+
+void le_lx_hp_gate_kprocess(void* ks, float* l, float* r) {
+  le_lx_hp_gate* k = (le_lx_hp_gate*)ks;
+  float x0 = fx_sanitize(*l), x1 = fx_sanitize(*r);
+  le_lx_hp_run(&k->hp, &x0, &x1);
+  le_lx_gate_run(&k->gate, &x0, &x1);
+  *l = x0;
+  *r = x1;
 }

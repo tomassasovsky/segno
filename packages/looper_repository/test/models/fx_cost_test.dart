@@ -766,7 +766,7 @@ void main() {
   group('effects on more than one core (#1515)', () {
     // Ed's Rack, the plan's unit (section 7): 2,331 ns a frame at 96 kHz / 64
     // on the console's own table (#1508, #1724, #1755), 2,665 in the plan;
-    // 2,400 with SEG-129's EQ and Compressor.
+    // 2,366 with SEG-129's EQ.
     final rack = [
       for (final type in [
         TrackEffectType.dualOctaver,
@@ -799,7 +799,7 @@ void main() {
     }
 
     test("Ed's Rack charges what the console's table makes it", () {
-      expect(rackNs, 2400);
+      expect(rackNs, 2366);
       expect(fxBudgetNs(96000), 6834);
     });
 
@@ -808,7 +808,7 @@ void main() {
         'and seven before it)', () {
       final ns = fxChainCostNs(rack, period: 32, sampleRate: 48000);
       final budget = fxBudgetNs(48000, period: 32);
-      expect(ns, 2693);
+      expect(ns, 2659);
       expect(budget, 14622);
       expect(5 * ns, lessThanOrEqualTo(budget));
       expect(6 * ns, greaterThan(budget));
@@ -846,10 +846,9 @@ void main() {
       expect(load(4, 8), greaterThan(budget));
       expect(load(4, 0, outputs: 1), lessThanOrEqualTo(budget));
       expect(load(4, 0, outputs: 2), greaterThan(budget));
-      // Beside the four and one on the output: one track, not two (two,
-      // not three, before SEG-129's EQ and Compressor charged more).
-      expect(load(4, 1, outputs: 1), lessThanOrEqualTo(budget));
-      expect(load(4, 2, outputs: 1), greaterThan(budget));
+      // Beside the four and one on the output: two tracks, not three.
+      expect(load(4, 2, outputs: 1), lessThanOrEqualTo(budget));
+      expect(load(4, 3, outputs: 1), greaterThan(budget));
       // The rigs that dropped out are refused too.
       expect(load(4, 0, outputs: 3), greaterThan(budget));
       expect(load(4, 6, outputs: 1), greaterThan(budget));

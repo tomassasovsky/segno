@@ -119,6 +119,12 @@ typedef struct le_lx_gate {
   float crest;      /* a single sample this high opens it */
 } le_lx_gate;
 
+/* The high-pass into the gate, which keys on the high-passed signal. */
+typedef struct le_lx_hp_gate {
+  le_lx_hp hp;
+  le_lx_gate gate;
+} le_lx_hp_gate;
+
 void le_lx_comp_prepare(le_lx_comp* c, float fs, const float* p);
 void le_lx_comp_set(le_lx_comp* c, int param, float v);
 void le_lx_comp_tick(le_lx_comp* c, float* l, float* r);
@@ -138,5 +144,13 @@ void le_lx_gate_set(le_lx_gate* g, int param, float v);
  * the hold carry on; a detector switched on starts from silence. */
 void le_lx_gate_detector(le_lx_gate* g, float detector_ms);
 void le_lx_gate_tick(le_lx_gate* g, float* l, float* r);
+
+/* The engine's per-sample entries (its kinds' kprocess), on a state that
+ * starts with an le_lx_comp, an le_lx_transient or an le_lx_hp_gate: the
+ * input through fx_sanitize, then the tick. Defined beside the ticks so
+ * each one inlines its tick and keeps the pair in registers. */
+void le_lx_comp_kprocess(void* ks, float* l, float* r);
+void le_lx_transient_kprocess(void* ks, float* l, float* r);
+void le_lx_hp_gate_kprocess(void* ks, float* l, float* r);
 
 #endif

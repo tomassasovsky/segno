@@ -28,6 +28,7 @@
 #include "engine_fx_lx_vf.h" /* le_lx_vf (the Looper X's LPF) */
 #include "engine_prof.h" /* LE_PROF_OCT, measuring builds only (#1914) */
 #include "engine_fx_simd.h" /* le_f4, le_u4 (#1755) */
+#include "engine_fx_sanitize.h" /* fx_sanitize */
 #include "engine_fx_lx_delay.h" /* the Mode delay's class (SEG-121) */
 #include "engine_fx_lx_reverb.h" /* LE_FX_ROOM_VERB's kernel (SEG-122) */
 #include "engine_fx_lx_spring.h" /* LE_FX_SPRING's kernel (SEG-122) */
@@ -2747,8 +2748,6 @@ static void le_oct_rs_read(const float* a, const float* b, int64_t num,
   *yb = acc_b;
 }
 
-static inline float fx_sanitize(float x);
-
 /* A kind's settings for each kernel tick (Smart Tune's correction moves
  * with what the kernel detects); NULL for settings fixed for the frame. */
 typedef void (*le_oct_tick_fn)(le_fx_state* fx, int slot, const float* p,
@@ -4359,9 +4358,11 @@ void le_eq_rate_design_for_test(int shelf, double hz, double db, double q,
 enum { LE_EQ_LAYOUT_SHELVES, LE_EQ_LAYOUT_CUTS, LE_EQ_LAYOUT_BELLS };
 #define LE_EQ_ROWS 15
 
+/* The kernel's state first: the engine calls its per-sample entry
+ * (le_lx_eq_kprocess) on the block. */
 typedef struct le_fx_eq {
-  float p[LE_EQ_ROWS]; /* the rows the bands are designed from */
   le_lx_eq eq;
+  float p[LE_EQ_ROWS]; /* the rows the bands are designed from */
 } le_fx_eq;
 /* An EQ holds no tail, and its reset is no larger than a ring kind's. */
 _Static_assert(sizeof(le_fx_eq) < LE_FX_SPACED_CLEAR_BYTES,
@@ -4449,14 +4450,6 @@ static void fx_eq_update(void* ks, le_fx_dyn_head* h, const float* p, int sr,
   h->moving = 1;
 }
 
-static void fx_eq_kprocess(void* ks, float* l, float* r) {
-  le_fx_eq* q = (le_fx_eq*)ks;
-  /* A non-finite sample would latch into the band memory for good. */
-  float x0 = fx_sanitize(*l), x1 = fx_sanitize(*r);
-  le_lx_eq_tick(&q->eq, &x0, &x1);
-  *l = x0;
-  *r = x1;
-}
 
 /* ---- Dynamics: Compressor, Transient, HP/Gate ----
  *
@@ -4516,14 +4509,6 @@ static float le_one_pole(double tau_s, int sr) {
   return n <= 0.0 ? 0.0f : (float)exp(-1.0 / n);
 }
 
-/* D-RT: bound a sample so it cannot poison a kernel's state, downstream
- * lanes or the master sum (a hosted plugin's output, a dynamics kind's
- * input): NaN and Inf map to 0, and denormals flush to 0. */
-static inline float fx_sanitize(float x) {
-  if (!isfinite(x)) return 0.0f;
-  if (x < 1e-30f && x > -1e-30f) return 0.0f;
-  return x;
-}
 
 /* ---- Compressor (LE_FX_COMPRESSOR, SEG-129) ----
  *
@@ -4536,7 +4521,7 @@ static inline float fx_sanitize(float x) {
 #include "engine_fx_lx_dynamics.h"
 
 typedef struct le_fx_comp {
-  le_lx_comp c;
+  le_lx_comp c; /* first: le_lx_comp_kprocess runs on the block */
 } le_fx_comp;
 
 static void fx_comp_update(void* ks, le_fx_dyn_head* h, const float* p, int sr,
@@ -4554,13 +4539,6 @@ static void fx_comp_update(void* ks, le_fx_dyn_head* h, const float* p, int sr,
   h->moving = 0;
 }
 
-static void fx_comp_kprocess(void* ks, float* l, float* r) {
-  le_fx_comp* q = (le_fx_comp*)ks;
-  float x0 = fx_sanitize(*l), x1 = fx_sanitize(*r);
-  le_lx_comp_tick(&q->c, &x0, &x1);
-  *l = x0;
-  *r = x1;
-}
 
 /* ---- Transient (LE_FX_TRANSIENT, SEG-129) ----
  *
@@ -4572,7 +4550,7 @@ static void fx_comp_kprocess(void* ks, float* l, float* r) {
  * it sets follow the envelopes, which move smoothly, but a jump in Attack
  * or Sustain steps the gain on a held note. */
 typedef struct le_fx_transient {
-  le_lx_transient t;
+  le_lx_transient t; /* first: le_lx_transient_kprocess runs on the block */
 } le_fx_transient;
 
 static void fx_transient_update(void* ks, le_fx_dyn_head* h, const float* p,
@@ -4590,13 +4568,6 @@ static void fx_transient_update(void* ks, le_fx_dyn_head* h, const float* p,
   h->moving = 0;
 }
 
-static void fx_transient_kprocess(void* ks, float* l, float* r) {
-  le_fx_transient* q = (le_fx_transient*)ks;
-  float x0 = fx_sanitize(*l), x1 = fx_sanitize(*r);
-  le_lx_transient_tick(&q->t, &x0, &x1);
-  *l = x0;
-  *r = x1;
-}
 
 /* ---- HP/Gate (LE_FX_HP_GATE, SEG-129) ----
  *
@@ -4607,9 +4578,8 @@ static void fx_transient_kprocess(void* ks, float* l, float* r) {
  * keys on the level's mean square over that time, and a single sample
  * 10 dB over the threshold opens it at once. */
 typedef struct le_fx_hp_gate {
+  le_lx_hp_gate k; /* first: le_lx_hp_gate_kprocess runs on the block */
   float det; /* the detector row the gate was prepared with */
-  le_lx_hp hp;
-  le_lx_gate gate;
 } le_fx_hp_gate;
 
 /* The detector's time in ms at setting [v], or 0 for none. */
@@ -4625,30 +4595,22 @@ static void fx_hp_gate_update(void* ks, le_fx_dyn_head* h, const float* p,
   const float g[2] = {le_fx_clamp01(p[1]), le_fx_clamp01(p[2])};
   const float det = le_fx_clamp01(p[3]);
   if (f & (LE_FX_DYN_NEW_RATE | LE_FX_DYN_SETTLE)) {
-    le_lx_hp_prepare(&q->hp, fs, le_fx_clamp01(p[0]));
+    le_lx_hp_prepare(&q->k.hp, fs, le_fx_clamp01(p[0]));
     q->det = det;
-    le_lx_gate_prepare(&q->gate, fs, g, le_hpg_detector_ms(det));
+    le_lx_gate_prepare(&q->k.gate, fs, g, le_hpg_detector_ms(det));
   } else if (f & LE_FX_DYN_CHANGED) {
-    if (le_fx_clamp01(p[0]) != q->hp.p) le_lx_hp_set(&q->hp, le_fx_clamp01(p[0]));
+    if (le_fx_clamp01(p[0]) != q->k.hp.p) le_lx_hp_set(&q->k.hp, le_fx_clamp01(p[0]));
     if (det != q->det) { /* the gain and the hold carry on */
       q->det = det;
-      le_lx_gate_detector(&q->gate, le_hpg_detector_ms(det));
+      le_lx_gate_detector(&q->k.gate, le_hpg_detector_ms(det));
     }
     for (int i = 0; i < 2; ++i) {
-      if (g[i] != q->gate.p[i]) le_lx_gate_set(&q->gate, i, g[i]);
+      if (g[i] != q->k.gate.p[i]) le_lx_gate_set(&q->k.gate, i, g[i]);
     }
   }
   h->moving = 0;
 }
 
-static void fx_hp_gate_kprocess(void* ks, float* l, float* r) {
-  le_fx_hp_gate* q = (le_fx_hp_gate*)ks;
-  float x0 = fx_sanitize(*l), x1 = fx_sanitize(*r);
-  le_lx_hp_tick(&q->hp, &x0, &x1);
-  le_lx_gate_tick(&q->gate, &x0, &x1);
-  *l = x0;
-  *r = x1;
-}
 
 /* ---- Modulation and filter: Doubler, Chorus, Wah (#887 part 6) ----
  *
@@ -7683,16 +7645,16 @@ static const le_fx_vtable LE_FX[] = {
     [LE_FX_PLUGIN] = {fx_plugin_process, NULL, NULL, NULL},
     /* The EQ: linear but with no tail worth draining, so it crossfades. */
     [LE_FX_EQ] = {NULL, NULL, NULL, LE_FX_EQ_PARAMS, 0, sizeof(le_fx_eq),
-                  fx_eq_update, fx_eq_kprocess},
+                  fx_eq_update, le_lx_eq_kprocess},
     /* The dynamics kinds hold no tail worth draining: they crossfade. */
     [LE_FX_COMPRESSOR] = {NULL, NULL, NULL, LE_FX_COMPRESSOR_PARAMS, 0,
-                          sizeof(le_fx_comp), fx_comp_update, fx_comp_kprocess},
+                          sizeof(le_fx_comp), fx_comp_update, le_lx_comp_kprocess},
     [LE_FX_TRANSIENT] = {NULL, NULL, NULL, LE_FX_TRANSIENT_PARAMS, 0,
                          sizeof(le_fx_transient), fx_transient_update,
-                         fx_transient_kprocess},
+                         le_lx_transient_kprocess},
     [LE_FX_HP_GATE] = {NULL, NULL, NULL, LE_FX_HP_GATE_PARAMS, 0,
                        sizeof(le_fx_hp_gate), fx_hp_gate_update,
-                       fx_hp_gate_kprocess},
+                       le_lx_hp_gate_kprocess},
     [LE_FX_DOUBLER] = {NULL, NULL, NULL, LE_FX_DOUBLER_PARAMS,
                        LE_FX_F_FREE_RUNNING, sizeof(le_fx_doubler),
                        fx_doubler_update, fx_doubler_kprocess},

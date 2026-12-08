@@ -631,6 +631,45 @@ static void test_eq_switches_glide(void) {
   eq_free(fx);
 }
 
+/* A cut switched off clears its filter's state once its fade ends, so
+ * switching it back on starts from silence: after a loud passage and the
+ * switch off, silence through the switched-on cut stays silent. */
+static void test_eq_cut_comes_back_from_silence(void) {
+  printf("test_eq_cut_comes_back_from_silence\n");
+  le_lx_eq e;
+  le_lx_eq_prepare(&e, 48000.0f, 1);
+  le_lx_eq_cut(&e, LE_LX_EQ_HIGH_CUT, 200.0f, 1);
+  le_lx_eq_live(&e);
+  for (int i = 0; i < 4800; ++i) {
+    if (i % 32 == 0) le_lx_eq_begin(&e);
+    const float x = 0.9f * sinf(2.0f * (float)M_PI * 60.0f * (float)i / 48000.0f);
+    float l = x, r = x;
+    le_lx_eq_tick(&e, &l, &r);
+  }
+  le_lx_eq_cut(&e, LE_LX_EQ_HIGH_CUT, 200.0f, 0);
+  /* A loud DC runs on through the fade to off (some 20 ms), which leaves
+   * the low-pass's state full: resumed, it rang out at -41 dB. */
+  for (int i = 0; i < 4800; ++i) {
+    if (i % 32 == 0) le_lx_eq_begin(&e);
+    float l = 0.9f, r = 0.9f;
+    le_lx_eq_tick(&e, &l, &r);
+  }
+  const le_lx_eq_section* s = &e.sec[LE_LX_EQ_HIGH_CUT];
+  CHECK(!s->fading && !s->on);
+  for (int j = 0; j < 2; ++j) {
+    for (int k = 0; k < 2; ++k) CHECK(s->s[0][j][k] == 0.0);
+  }
+  le_lx_eq_cut(&e, LE_LX_EQ_HIGH_CUT, 200.0f, 1);
+  float peak = 0.0f;
+  for (int i = 0; i < 4800; ++i) {
+    if (i % 32 == 0) le_lx_eq_begin(&e);
+    float l = 0.0f, r = 0.0f;
+    le_lx_eq_tick(&e, &l, &r);
+    if (fabsf(l) > peak) peak = fabsf(l);
+  }
+  CHECK(peak == 0.0f);
+}
+
 /* A layout change that turns the outer bands from bells into shelves never
  * steps: the bands glide to 0 dB, change shape there and glide back (about
  * a quarter of a second in all), and land where an EQ set up in the new
@@ -812,6 +851,7 @@ static void run_eq_tests(void) {
   test_eq_cuts_and_layouts();
   test_eq_gain_change_glides();
   test_eq_switches_glide();
+  test_eq_cut_comes_back_from_silence();
   test_eq_layout_change_glides();
   test_eq_retype_is_clean();
   test_eq_offline_equals_live();

@@ -1862,8 +1862,7 @@ void main() {
           final entry =
               decodeTrackEffects(savedChain(module, family)).single
                   as BuiltInEffect;
-          for (final MapEntry(key: row, :value)
-              in build.fixed.entries) {
+          for (final MapEntry(key: row, :value) in build.fixed.entries) {
             expect(
               entry.params[row],
               closeTo(build.type!.params[row].settingFor(value), 1e-6),
