@@ -153,6 +153,9 @@ typedef struct le_synth {
   int32_t voice_limit; /* sounding voices allowed, <= voice_count (overload) */
   uint32_t seed;
   uint64_t serial;
+  /* the start counter shared with the engine's other instruments
+   * (le_synth_share_clock), or NULL: `serial` */
+  uint64_t* start_clock;
   int32_t ctrl_left; /* frames until the next control update */
   float sine[LE_SYNTH_SINE_SIZE + 1];
   float note_hz[128];
@@ -236,6 +239,18 @@ void le_synth_cut(le_synth* s, int32_t inst);
  * control. Lowering it fades the excess in stealing order; later notes steal
  * at the limit. Returns 0, or -1 for a limit out of range. */
 int32_t le_synth_set_voice_limit(le_synth* s, int32_t limit);
+
+/* Numbers every voice start from `clock` (NULL: the synth's own counter),
+ * a counter shared with the engine's other instruments so their voices'
+ * ages compare. le_synth_init clears it. */
+void le_synth_share_clock(le_synth* s, uint64_t* clock);
+
+/* The start number of the oldest sounding voice, or UINT64_MAX when none
+ * sounds; le_synth_fade_oldest fades that voice in place (counted as
+ * stolen) and returns 1, or 0 when none sounds. The engine's budget across
+ * every instrument. */
+uint64_t le_synth_oldest(const le_synth* s);
+int32_t le_synth_fade_oldest(le_synth* s);
 
 /* Renders `frames` into bus[0..n_bus-1] (each zeroed first; a NULL bus is
  * skipped, its voices still advance). Instrument i writes bus[i]. */

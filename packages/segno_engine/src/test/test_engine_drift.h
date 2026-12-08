@@ -1047,6 +1047,81 @@ static void test_engine_drift_voice_budget(void) {
   le_engine_destroy(e);
 }
 
+/* The budget fades the oldest voice whichever instrument plays it: with
+ * the limit filled by pad voices, a new device note sounds and the oldest
+ * pad voice fades (the review of #1989). */
+static void test_engine_drift_budget_fades_oldest_patch_voice(void) {
+  printf("test_engine_drift_budget_fades_oldest_patch_voice\n");
+  le_engine* e = ins_engine(INS_SR);
+  le_synth* s = (le_synth*)e->synth;
+  CHECK(le_engine_set_voice_limit(e, 32) == LE_OK);
+  CHECK(le_engine_set_instrument(e, 0, syn_patch("pad"), NULL) == LE_OK);
+  CHECK(le_engine_set_instrument_device(e, 1, LE_INST_DEVICE_DRIFT, NULL) == LE_OK);
+  for (int32_t k = 0; k < 32; ++k) {
+    CHECK(le_engine_instrument_note_on(e, 0, 100 + (uint32_t)k, 40 + k, 100) == LE_OK);
+  }
+  drift_run(e, 64, 64, 0, NULL, NULL);
+  CHECK(le_synth_active(s, 0) == 32);
+  CHECK(le_engine_instrument_note_on(e, 1, 200, 60, 100) == LE_OK);
+  drift_run(e, 960, 64, 1, NULL, NULL); /* past the 3 ms fade */
+  CHECK(le_drift_held(&e->drift[1], ins_origin(200)));
+  CHECK(le_drift_active(&e->drift[1]) == 1 && le_drift_fading(&e->drift[1]) == 0);
+  CHECK(le_synth_active(s, 0) == 31);
+  CHECK(!le_synth_has_origin(s, ins_origin(100)));
+  for (uint32_t k = 1; k < 32; ++k) CHECK(le_synth_has_origin(s, ins_origin(100 + k)));
+  le_engine_destroy(e);
+}
+
+/* And the reverse: an old device voice fades before a new patch voice. */
+static void test_engine_drift_budget_fades_oldest_device_voice(void) {
+  printf("test_engine_drift_budget_fades_oldest_device_voice\n");
+  le_engine* e = ins_engine(INS_SR);
+  le_synth* s = (le_synth*)e->synth;
+  CHECK(le_engine_set_voice_limit(e, 32) == LE_OK);
+  CHECK(le_engine_set_instrument(e, 0, syn_patch("pad"), NULL) == LE_OK);
+  CHECK(le_engine_set_instrument_device(e, 1, LE_INST_DEVICE_DRIFT, NULL) == LE_OK);
+  CHECK(le_engine_instrument_note_on(e, 1, 200, 60, 100) == LE_OK);
+  for (int32_t k = 0; k < 31; ++k) {
+    CHECK(le_engine_instrument_note_on(e, 0, 100 + (uint32_t)k, 40 + k, 100) == LE_OK);
+  }
+  drift_run(e, 64, 64, 0, NULL, NULL);
+  CHECK(le_drift_active(&e->drift[1]) == 1 && le_synth_active(s, 0) == 31);
+  CHECK(le_engine_instrument_note_on(e, 0, 131, 71, 100) == LE_OK);
+  drift_run(e, 960, 64, 1, NULL, NULL);
+  CHECK(le_drift_active(&e->drift[1]) == 0 && le_drift_fading(&e->drift[1]) == 0);
+  CHECK(le_synth_active(s, 0) == 32);
+  for (uint32_t k = 0; k < 32; ++k) CHECK(le_synth_has_origin(s, ins_origin(100 + k)));
+  le_snapshot snap;
+  le_engine_get_snapshot(e, &snap);
+  CHECK(snap.voices_stolen == 1);
+  le_engine_destroy(e);
+}
+
+/* Over the limit by fewer voices than one Unison note holds: the budget
+ * fades the oldest note, counts the four voices that fade removed, and the
+ * newer note keeps sounding. */
+static void test_engine_drift_budget_unison_counts_what_it_faded(void) {
+  printf("test_engine_drift_budget_unison_counts_what_it_faded\n");
+  le_engine* e = ins_engine(INS_SR);
+  le_synth* s = (le_synth*)e->synth;
+  CHECK(le_engine_set_voice_limit(e, 8) == LE_OK);
+  CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_DRIFT, NULL) == LE_OK);
+  CHECK(le_engine_set_instrument_device_param(e, 0, LE_DRIFT_VOICE_MODE, 3.0f) == LE_OK);
+  CHECK(le_engine_set_instrument(e, 1, syn_patch("pad"), NULL) == LE_OK);
+  drift_run(e, 64, 64, 0, NULL, NULL);
+  CHECK(le_engine_instrument_note_on(e, 0, 10, 48, 100) == LE_OK);
+  CHECK(le_engine_instrument_note_on(e, 0, 11, 55, 100) == LE_OK);
+  drift_run(e, 64, 64, 0, NULL, NULL);
+  CHECK(le_drift_active(&e->drift[0]) == 8);
+  CHECK(le_engine_instrument_note_on(e, 1, 20, 72, 100) == LE_OK);
+  CHECK(le_engine_instrument_note_on(e, 1, 21, 76, 100) == LE_OK);
+  drift_run(e, 960, 64, 0, NULL, NULL);
+  CHECK(le_synth_active(s, 1) == 2);
+  CHECK(le_drift_active(&e->drift[0]) == 4);
+  CHECK(le_drift_held(&e->drift[0], ins_origin(11)));
+  le_engine_destroy(e);
+}
+
 static void test_engine_drift_refusals(void) {
   printf("test_engine_drift_refusals\n");
   le_engine* e = le_engine_create();
@@ -1111,9 +1186,10 @@ static void test_engine_drift_midi(void) {
 
 /* Whether every slot's Drift is, byte for byte, what a fresh init at `sr`
  * with the engine's default voice limit gives. */
-static int drift_all_fresh(const le_engine* e, int32_t sr) {
+static int drift_all_fresh(le_engine* e, int32_t sr) {
   static le_drift fresh;
   drift_init(&fresh, sr);
+  le_drift_share_clock(&fresh, &e->inst_clock); /* as the engine's init is followed */
   le_drift_set_voice_limit(&fresh, 32);
   int same = 1;
   for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) {
@@ -1464,6 +1540,9 @@ static void run_drift_tests(void) {
   test_drift_switch_waits_for_fade();
   test_engine_drift_slot_matches_offline();
   test_engine_drift_voice_budget();
+  test_engine_drift_budget_fades_oldest_patch_voice();
+  test_engine_drift_budget_fades_oldest_device_voice();
+  test_engine_drift_budget_unison_counts_what_it_faded();
   test_engine_drift_params_and_switching();
   test_engine_drift_refusals();
   test_engine_drift_midi();
