@@ -359,36 +359,97 @@ static void test_electric_note_during_fade(void) {
   }
 }
 
-/* A voice that ends in the block its note starts (a note given a voice
- * the engine was fading out) keeps no trigger, damper burst or strike fade
- * from that block for the next note it plays. */
+/* A voice that ends in the block its note starts keeps no trigger, damper
+ * burst or strike fade from that block for the next note it plays. A full
+ * queue hands a note to the voice; the pedal event waits; the engine fades
+ * the voice before the block runs, so the voice starts and ends in it. */
 static void test_electric_reset_clears_delays(void) {
   printf("test_electric_reset_clears_delays\n");
   static float l[960], r[960];
   electric_reference(&g_electric);
   le_electric_set_voice_limit(&g_electric, 1);
-  CHECK(le_electric_note_on(&g_electric, 1, 60, 100, 0) == 0);
-  le_electric_render(&g_electric, l, r, 960);
-  le_electric_cut(&g_electric);
-  CHECK(le_electric_note_on(&g_electric, 2, 67, 100, 0) == 0);
+  for (int32_t n = 0; n < LE_ELECTRIC_QUEUE; ++n) {
+    CHECK(le_electric_note_on(&g_electric, (uint32_t)n + 1, 30 + n, 100, 1) == 0);
+  }
+  CHECK(le_electric_sustain(&g_electric, 999, 1) == 0);
+  CHECK(g_electric.queue_n == 1);
+  CHECK(le_electric_fade_oldest(&g_electric, 0) == 1);
   le_electric_render(&g_electric, l, r, 96);
-  const le_electric_voice* v = &g_electric.voices[0];
-  CHECK(v->trig_s == 0.0f && v->damp_s == 0.0f && v->fade_prev == 0 && v->last_trig == 0);
+  for (int32_t i = 0; i < LE_ELECTRIC_VOICE_SLOTS; ++i) {
+    const le_electric_voice* v = &g_electric.voices[i];
+    CHECK(!v->rec.active);
+    CHECK(v->trig_s == 0.0f && v->damp_s == 0.0f && v->fade_prev == 0 && v->last_trig == 0);
+  }
 }
 
-/* A seed the stream would take as 0 (a multiple of 2^31 - 1) starts it as
- * seed 0 does, so the damper's noise never stops. */
+/* A note on that arrives at a full queue is numbered after every note
+ * before it, so the engine's budget never takes it for the oldest. */
+static void test_electric_overflow_start(void) {
+  printf("test_electric_overflow_start\n");
+  static float l[960], r[960];
+  electric_reference(&g_electric);
+  for (int32_t n = 0; n < LE_ELECTRIC_QUEUE; ++n) {
+    CHECK(le_electric_note_on(&g_electric, (uint32_t)n + 1, 30 + n, 100, 1) == 0);
+  }
+  CHECK(g_electric.queue_n == LE_ELECTRIC_QUEUE);
+  CHECK(le_electric_note_on(&g_electric, 999, 100, 100, 1) == 0);
+  CHECK(g_electric.queue_n == 1);
+  uint64_t newest = 0;
+  for (int32_t i = 0; i < LE_ELECTRIC_VOICE_SLOTS; ++i) {
+    if (g_electric.slot[i].held && g_electric.slot[i].start > newest) newest = g_electric.slot[i].start;
+  }
+  CHECK(newest > 0 && g_electric.queue[0].start > newest);
+  le_electric_render(&g_electric, l, r, 96);
+  int32_t at = -1;
+  for (int32_t i = 0; i < LE_ELECTRIC_VOICE_SLOTS; ++i) {
+    if (g_electric.slot[i].held && g_electric.slot[i].note == 100) at = i;
+  }
+  CHECK(at >= 0 && le_electric_oldest(&g_electric, 0) < g_electric.slot[at].start);
+}
+
+/* A voice the engine has begun to fade counts as fading, not active, from
+ * the moment the fade starts, as the other devices count theirs. */
+static void test_electric_fade_counts(void) {
+  printf("test_electric_fade_counts\n");
+  static float l[960], r[960];
+  electric_reference(&g_electric);
+  CHECK(le_electric_note_on(&g_electric, 1, 60, 100, 1) == 0);
+  CHECK(le_electric_note_on(&g_electric, 2, 64, 100, 1) == 0);
+  le_electric_render(&g_electric, l, r, 96);
+  CHECK(le_electric_active(&g_electric) == 2 && le_electric_fading(&g_electric) == 0);
+  CHECK(le_electric_fade_oldest(&g_electric, 0) == 1);
+  CHECK(le_electric_active(&g_electric) == 1 && le_electric_fading(&g_electric) == 1);
+}
+
+/* Any positive rate starts the device afresh: above 192 kHz the block
+ * stops at its largest size. */
+static void test_electric_high_rate(void) {
+  printf("test_electric_high_rate\n");
+  static float l[3840], r[3840];
+  electric_reference(&g_electric);
+  CHECK(le_electric_note_on(&g_electric, 1, 60, 100, 0) == 0);
+  CHECK(le_electric_init(&g_electric, 384000) == 0);
+  CHECK(g_electric.sample_rate == 384000 && g_electric.block == LE_ELECTRIC_BLOCK_MAX);
+  CHECK(g_electric.queue_n == 0 && le_electric_active(&g_electric) == 0);
+  CHECK(le_electric_note_on(&g_electric, 1, 60, 100, 0) == 0);
+  le_electric_render(&g_electric, l, r, 3840);
+  CHECK(opr_peak(l, 3840) > 0.0f);
+  for (int32_t i = 0; i < 3840; ++i) CHECK(isfinite(l[i]));
+}
+
+/* The stream is the Mac's rand(): seeded, it draws 128 times, and its
+ * state is then the last draw, as rand() returns it after srand() with the
+ * same seed (the values below come from rand()). A seed that is a multiple
+ * of 2^31 - 1 draws 0 once, then runs on as seed 0 does, so the damper's
+ * noise never stops. */
 static void test_electric_seed_zero_state(void) {
   printf("test_electric_seed_zero_state\n");
-  static le_electric zero;
-  CHECK(le_electric_init(&zero, OPR_SR) == 0);
-  le_electric_seed(&zero, 0);
-  CHECK(zero.rng != 0);
-  static const uint32_t seeds[2] = {0x7fffffffu, 0xfffffffeu};
-  for (int32_t k = 0; k < 2; ++k) {
+  static const uint32_t seeds[4] = {0u, 1u, 0x7fffffffu, 0xfffffffeu};
+  static const uint32_t after[4] = {448799654u, 515204530u, 607971440u, 607971440u};
+  for (int32_t k = 0; k < 4; ++k) {
     electric_reference(&g_electric);
     le_electric_seed(&g_electric, seeds[k]);
-    CHECK(g_electric.rng == zero.rng);
+    CHECK(g_electric.rng == after[k]);
   }
 }
 
@@ -584,6 +645,9 @@ static void run_electric_tests(void) {
   test_electric_many_events_one_voice();
   test_electric_note_during_fade();
   test_electric_reset_clears_delays();
+  test_electric_overflow_start();
+  test_electric_fade_counts();
+  test_electric_high_rate();
   test_electric_seed_zero_state();
   test_electric_block_size();
   test_electric_live_samples();

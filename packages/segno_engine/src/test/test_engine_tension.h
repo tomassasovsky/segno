@@ -174,6 +174,108 @@ static void test_tension_pitch_above(void) {
   CHECK(v->ph_out2 == 0.0f && v->ph_out1 < 0.0f);
 }
 
+/* The first voice playing, or NULL. */
+static le_tension_voice* tension_playing(le_tension* d) {
+  for (int32_t i = 0; i < LE_TENSION_VOICE_SLOTS; ++i) {
+    if (d->voices[i].active) return &d->voices[i];
+  }
+  return NULL;
+}
+
+/* Segno: the lowest notes and the deepest bends down stay inside the
+ * string's rails and the shifter's history. A string longer than its rail
+ * is held to the longest one the rail holds and still sounds (note 5 was
+ * silent, note 0 a wrong pitch); rail B's read lags the write by the string
+ * and the bend, never by the rail or more; the shifter's taps stay a
+ * period apart inside its history. */
+static void test_tension_low_notes_fit(void) {
+  printf("test_tension_low_notes_fit\n");
+  enum { N = 9600 };
+  static float l[N], r[N];
+  static const int32_t notes[2] = {0, 5};
+  for (int32_t k = 0; k < 2; ++k) {
+    tension_reference(&g_tension);
+    CHECK(le_tension_note_on(&g_tension, 1, notes[k], 100, 0) == 0);
+    le_tension_render(&g_tension, l, r, N);
+    const le_tension_voice* v = tension_playing(&g_tension);
+    CHECK(v != NULL && v->s.len <= LE_TENSION_RAIL - 8);
+    CHECK(opr_finite(l, N) && opr_peak(l, N) > 0.01f);
+  }
+  const float c[] = {LE_TENSION_BODY_ON, 0.0f, LE_TENSION_BEND_RANGE, 12.0f};
+  tension_load(&g_tension, 2, c);
+  CHECK(le_tension_note_on(&g_tension, 1, 24, 100, 0) == 0);
+  le_tension_render(&g_tension, l, r, 480);
+  le_tension_expression(&g_tension, LE_SYNTH_BEND, -1.0f);
+  le_tension_render(&g_tension, l, r, 4800);
+  const le_tension_voice* v = tension_playing(&g_tension);
+  CHECK(v != NULL);
+  if (v == NULL) return;
+  const uint32_t lag = (v->s.w - v->s.rd) & (LE_TENSION_RAIL - 1);
+  CHECK(lag + 1u >= (uint32_t)v->s.len && lag < LE_TENSION_RAIL - 4);
+  CHECK(opr_finite(l, 4800) && opr_peak(l, 4800) > 0.01f);
+  tension_load(&g_tension, 2, c);
+  CHECK(le_tension_note_on(&g_tension, 1, 0, 100, 0) == 0);
+  le_tension_render(&g_tension, l, r, 480);
+  le_tension_expression(&g_tension, LE_SYNTH_BEND, 1.0f);
+  float most = 0.0f;
+  for (int32_t j = 0; j < 200; ++j) {
+    le_tension_render(&g_tension, l, r, 48);
+    v = tension_playing(&g_tension);
+    if (v != NULL && v->sh_d > most) most = v->sh_d;
+  }
+  CHECK(most > 0.0f && most <= (float)(LE_TENSION_SHIFT / 2 - 4));
+}
+
+/* Segno: a rise of more than the held pitch's period a sample (the top
+ * note three octaves up, bent an octave) keeps the shifter's delay inside
+ * the period: the taps stay inside the weight table and the output does
+ * not grow to the clip. */
+static void test_tension_shifter_wraps(void) {
+  printf("test_tension_shifter_wraps\n");
+  enum { N = 4800 };
+  static float l[N], r[N];
+  const float c[] = {LE_TENSION_BODY_ON, 0.0f, LE_TENSION_OCTAVE, 3.0f, LE_TENSION_TRANSPOSE, 12.0f,
+                     LE_TENSION_BEND_RANGE, 12.0f};
+  tension_load(&g_tension, 4, c);
+  CHECK(le_tension_note_on(&g_tension, 1, 127, 100, 0) == 0);
+  le_tension_render(&g_tension, l, r, 480);
+  le_tension_expression(&g_tension, LE_SYNTH_BEND, 1.0f);
+  float least = 0.0f, peak = 0.0f;
+  for (int32_t j = 0; j < 100; ++j) {
+    le_tension_render(&g_tension, l, r, 480);
+    const le_tension_voice* v = tension_playing(&g_tension);
+    if (v != NULL && v->sh_d < least) least = v->sh_d;
+    if (opr_peak(l, 480) > peak) peak = opr_peak(l, 480);
+  }
+  CHECK(tension_playing(&g_tension) != NULL && tension_playing(&g_tension)->ph_out2 > 0.9f);
+  CHECK(least == 0.0f && peak < 2.0f);
+}
+
+/* Segno: a key scaling past int32's range (C7 with Position's key amount
+ * at its end) gives the exciter's and the damper's offsets their
+ * largest place on every CPU, as arm64's saturating conversion does: the
+ * exciter one short of the string's middle, the damper at it (an x86 cast
+ * gave INT32_MIN, which put both at 1). */
+static void test_tension_offsets_saturate(void) {
+  printf("test_tension_offsets_saturate\n");
+  enum { N = 480 };
+  static float l[N], r[N];
+  for (int32_t k = 0; k < 2; ++k) {
+    const int32_t p = k == 0 ? LE_TENSION_EXC_POS_KEY : LE_TENSION_DAMPER_POS_KEY;
+    const float c[] = {LE_TENSION_BODY_ON, 0.0f, LE_TENSION_DAMPER_ON, 1.0f, (float)p, le_tension_clamp(p, 1e9f)};
+    tension_load(&g_tension, 3, c);
+    CHECK(le_tension_note_on(&g_tension, 1, 96, 100, 0) == 0);
+    le_tension_render(&g_tension, l, r, N);
+    const le_tension_voice* v = tension_playing(&g_tension);
+    CHECK(v != NULL && v->s.len / 2 > 2);
+    if (v == NULL) continue;
+    const int32_t half = v->s.len / 2;
+    if (k == 0) CHECK(v->s.eoff == half - 1);
+    else CHECK((int32_t)((v->s.da - v->s.nut) & (LE_TENSION_RAIL - 1)) == half);
+    CHECK(opr_finite(l, N));
+  }
+}
+
 /* A released voice ends once its filter's output has stayed under the
  * threshold for 4000 samples (0.005 with the damper on); an idle voice
  * runs a block in 32 after a change, which settles its amp at the centre
@@ -247,6 +349,45 @@ static void test_tension_voices(void) {
   CHECK(opr_peak(l + 48, N - 48) == 0.0f);
 }
 
+/* Segno: expression moves to an idle device count as activity, so the
+ * engine renders the next block and they reach the device; a stream of
+ * them never fills its queue, and the next note sounds. A flood within one
+ * block keeps the last value of each kind and leaves room for the notes
+ * and their releases: the note sounds bent as the last move says, and ends
+ * when it is let go. */
+static void test_tension_idle_expression(void) {
+  printf("test_tension_idle_expression\n");
+  enum { N = 4800 };
+  static float l[N], r[N];
+  tension_reference(&g_tension);
+  for (int32_t k = 0; k < 300; ++k) {
+    le_tension_expression(&g_tension, LE_SYNTH_BEND, (float)(k % 9) / 8.0f - 0.5f);
+    le_tension_expression(&g_tension, LE_SYNTH_PRESSURE, (float)(k % 5) / 4.0f);
+    CHECK(le_tension_active(&g_tension) == 1);
+    while (le_tension_active(&g_tension) > 0) le_tension_render(&g_tension, l, r, 48);
+  }
+  CHECK(g_tension.input_n == 0);
+  CHECK(le_tension_note_on(&g_tension, 1, 60, 100, 0) == 0);
+  le_tension_render(&g_tension, l, r, N);
+  CHECK(g_tension.count == 1 && opr_peak(l, N) > 0.05f);
+  tension_reference(&g_tension);
+  for (int32_t k = 0; k < 300; ++k) {
+    le_tension_expression(&g_tension, LE_SYNTH_BEND, (float)(k % 9) / 8.0f - 0.5f);
+    le_tension_expression(&g_tension, LE_SYNTH_MOD, (float)(k % 3) / 2.0f);
+  }
+  le_tension_expression(&g_tension, LE_SYNTH_BEND, 1.0f);
+  CHECK(g_tension.input_n <= LE_TENSION_EVENTS / 2);
+  CHECK(le_tension_note_on(&g_tension, 1, 60, 100, 0) == 0);
+  le_tension_render(&g_tension, l, r, N);
+  const le_tension_voice* v = tension_playing(&g_tension);
+  CHECK(g_tension.count == 1 && v != NULL && v->bend == 0x1.0008p-13f * 8191.0f);
+  CHECK(g_tension.cc1 == 127.0f);
+  le_tension_note_off(&g_tension, 1);
+  int32_t k = 0;
+  while (k < 400 && le_tension_active(&g_tension) > 0) le_tension_render(&g_tension, l, r, N), k++;
+  CHECK(k < 400 && g_tension.count == 0);
+}
+
 /* The body rings on after the strings, and the device stays active while
  * it does; then it reports it can stop. */
 static void test_tension_body_tail(void) {
@@ -263,6 +404,72 @@ static void test_tension_body_tail(void) {
   int32_t k = 0;
   while (k < 400 && le_tension_active(&g_tension) > 0) le_tension_render(&g_tension, l, r, N), k++;
   CHECK(k < 400 && g_tension.count == 0);
+}
+
+/* Segno: with 128 keys held (by origin), a new key is refused rather than
+ * played with no way to release it; a held key may still be struck again,
+ * and once every key is let go the device ends. */
+static void test_tension_keys_full(void) {
+  printf("test_tension_keys_full\n");
+  enum { N = 4800 };
+  static float l[N], r[N];
+  tension_reference(&g_tension);
+  for (uint32_t o = 1; o <= LE_TENSION_HELD_MAX; ++o) {
+    CHECK(le_tension_note_on(&g_tension, o, (int32_t)(o % 64), 100, 0) == 0);
+    if (o % 32 == 0) le_tension_render(&g_tension, l, r, 48);
+  }
+  CHECK(le_tension_note_on(&g_tension, 1000, 100, 100, 0) == -1);
+  CHECK(le_tension_held(&g_tension, 1000) == 0);
+  CHECK(le_tension_note_on(&g_tension, 5, 70, 100, 0) == 0 && le_tension_held(&g_tension, 5) == 1);
+  le_tension_render(&g_tension, l, r, N);
+  le_tension_note_off(&g_tension, 1000);
+  for (uint32_t o = 1; o <= LE_TENSION_HELD_MAX; ++o) le_tension_note_off(&g_tension, o);
+  int32_t k = 0;
+  while (k < 400 && le_tension_active(&g_tension) > 0) le_tension_render(&g_tension, l, r, N), k++;
+  CHECK(k < 400 && g_tension.count == 0);
+}
+
+/* The random stream seeded as srand() seeds rand(): a seed that is a
+ * multiple of 2^31 - 1 draws 0 once and then starts over, rather than
+ * drawing 0 for ever. */
+static void test_tension_seed(void) {
+  printf("test_tension_seed\n");
+  static const uint32_t seeds[2] = {0x7fffffffu, 0xfffffffeu};
+  for (int32_t k = 0; k < 2; ++k) {
+    tension_reference(&g_tension);
+    le_tension_seed(&g_tension, seeds[k]);
+    CHECK(g_tension.rng != 0u);
+  }
+}
+
+static void* tension_init_on_thread(void* arg) {
+  CHECK(le_tension_init((le_tension*)arg, OPR_SR) == 0);
+  return NULL;
+}
+
+/* Devices initialized on two threads at once share the pitch shifter's
+ * tables, built once: each plays a bent note exactly as a device
+ * initialized here. */
+static void test_tension_tables_built_once(void) {
+  printf("test_tension_tables_built_once\n");
+  enum { N = 4800 };
+  static le_tension dev[2];
+  static float out[3][N], r[N];
+  pthread_t t[2];
+  for (int32_t k = 0; k < 2; ++k) CHECK(pthread_create(&t[k], NULL, tension_init_on_thread, &dev[k]) == 0);
+  for (int32_t k = 0; k < 2; ++k) CHECK(pthread_join(t[k], NULL) == 0);
+  CHECK(le_tension_init(&g_tension, OPR_SR) == 0);
+  for (int32_t k = 0; k < 3; ++k) {
+    le_tension* d = k < 2 ? &dev[k] : &g_tension;
+    for (int32_t p = 0; p < LE_TENSION_PARAMS; ++p) g_tension_values[p] = le_tension_default(p);
+    le_tension_set_values(d, g_tension_values);
+    CHECK(le_tension_note_on(d, 1, 60, 100, 0) == 0);
+    le_tension_expression(d, LE_SYNTH_BEND, 1.0f);
+    le_tension_render(d, out[k], r, N);
+  }
+  CHECK(opr_peak(out[2], N) > 0.01f);
+  CHECK(memcmp(out[0], out[2], sizeof out[0]) == 0);
+  CHECK(memcmp(out[1], out[2], sizeof out[1]) == 0);
 }
 
 /* ---- the engine: a slot playing Tension ---- */
@@ -382,9 +589,16 @@ static void run_tension_tests(void) {
   test_tension_block_timing();
   test_tension_load();
   test_tension_pitch_above();
+  test_tension_low_notes_fit();
+  test_tension_shifter_wraps();
+  test_tension_offsets_saturate();
   test_tension_voice_end_and_visits();
   test_tension_voices();
   test_tension_body_tail();
+  test_tension_idle_expression();
+  test_tension_keys_full();
+  test_tension_seed();
+  test_tension_tables_built_once();
   test_engine_tension_slot_matches_offline();
   test_engine_tension_idle_slot_keeps_time();
   test_engine_tension_params_and_switching();

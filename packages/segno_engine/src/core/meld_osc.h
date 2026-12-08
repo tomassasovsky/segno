@@ -156,11 +156,21 @@ typedef struct le_meld_up {
  * positions, which buffer each reader and the writer hold, the noise
  * generator, the recording low-pass and the random levels. */
 #define LE_MELD_LOOP_MAX 4800
+/* Noise Loop's construction fill at one rate (le_meld_nl_fill_build):
+ * the three buffers' raw noise, the samples each holds and the generator
+ * after the fill. The same for every oscillator at that rate. */
+typedef struct le_meld_nl_fill {
+  float buf[3][LE_MELD_LOOP_MAX];
+  int32_t n;
+  uint32_t gx, gy;
+} le_meld_nl_fill;
+
 typedef struct le_meld_nloop {
   /* the three buffers, kept by the oscillator's owner (le_meld_osc_init):
    * they hold nothing until the first use copies the fill in, so building
    * an oscillator does not touch them */
   float (*buf)[LE_MELD_LOOP_MAX];
+  const le_meld_nl_fill* fill;
   int32_t w[3];
   int32_t n;
   int32_t ra, rb, wr;
@@ -392,13 +402,19 @@ typedef struct le_meld_osc {
   } s;
 } le_meld_osc;
 
-/* Builds the shared tables (idempotent; call from a slow path first). */
+/* Builds the shared tables, once per process (pthread_once: any thread,
+ * but call it from a slow path first). */
 void le_meld_osc_tables(void);
+
+/* Fills `f` with Noise Loop's construction fill at `rate` (a slow call). */
+void le_meld_nl_fill_build(le_meld_nl_fill* f, float rate);
 
 /* Prepares `o` at the host `rate`, seeding its random generator. `loop`
  * is three LE_MELD_LOOP_MAX buffers for Noise Loop that the caller keeps
- * (uninitialised is fine: they are filled on first use). */
-void le_meld_osc_init(le_meld_osc* o, float rate, uint32_t seed, float (*loop)[LE_MELD_LOOP_MAX]);
+ * (uninitialised is fine: they are filled on first use), `fill` the fill
+ * they take then, built at the same rate and kept by the caller too. */
+void le_meld_osc_init(le_meld_osc* o, float rate, uint32_t seed, float (*loop)[LE_MELD_LOOP_MAX],
+                      const le_meld_nl_fill* fill);
 
 /* Selects `type` (LE_MELD_OSC_*). Its state starts afresh and its macros
  * jump to their targets. */
