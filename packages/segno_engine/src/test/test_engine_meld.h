@@ -5,6 +5,11 @@
  * instrument tests. */
 
 #include "meld_voice.h"
+#include "rt_alloc.h" /* LE_RT_ALLOC_USES_HEAP */
+
+#if !LE_RT_ALLOC_USES_HEAP
+#include <sys/mman.h> /* mincore */
+#endif
 
 static le_meld g_meld;
 
@@ -705,6 +710,54 @@ static void test_meld_no_contraction(void) {
   CHECK(meld_hash(y, N) == 0x3e81a18bu);
 }
 
+#if !LE_RT_ALLOC_USES_HEAP
+/* Resident pages of [p, p + bytes) and the pages it spans, by mincore. */
+static size_t meld_resident(const void* p, size_t bytes, size_t* pages) {
+  const size_t page = (size_t)sysconf(_SC_PAGESIZE);
+  const uintptr_t lo = (uintptr_t)p & ~(uintptr_t)(page - 1);
+  const uintptr_t hi = ((uintptr_t)p + bytes + page - 1) & ~(uintptr_t)(page - 1);
+  *pages = (hi - lo) / page;
+  unsigned char* vec = (unsigned char*)malloc(*pages);
+  if (vec == NULL) return (size_t)-1;
+  size_t resident = 0;
+  if (mincore((void*)lo, hi - lo, (void*)vec) == 0) {
+    for (size_t i = 0; i < *pages; ++i) resident += vec[i] & 1u;
+  } else {
+    resident = (size_t)-1;
+  }
+  free(vec);
+  return resident;
+}
+
+/* The engine prefaults each Meld slot but its Noise Loop buffers, which
+ * fault in when an oscillator first plays Noise Loop: the rest is
+ * resident, the buffers are not (but for the pages they share with their
+ * neighbours, and the huge pages those may take where they are always on). */
+static void test_engine_meld_loops_not_prefaulted(void) {
+  printf("test_engine_meld_loops_not_prefaulted\n");
+  size_t huge = 0;
+#if defined(__linux__)
+  FILE* f = fopen("/sys/kernel/mm/transparent_hugepage/enabled", "r");
+  if (f != NULL) {
+    char mode[128] = {0};
+    if (fgets(mode, sizeof(mode), f) != NULL && strstr(mode, "[always]") != NULL) {
+      huge = ((size_t)2 << 20) / (size_t)sysconf(_SC_PAGESIZE);
+    }
+    fclose(f);
+  }
+#endif
+  le_engine* e = ins_engine(INS_SR);
+  for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) {
+    size_t pages = 0;
+    const size_t front = meld_resident(&e->meld[k], offsetof(le_meld, loops), &pages);
+    CHECK(front == pages);
+    const size_t loops = meld_resident(e->meld[k].loops, sizeof(e->meld[k].loops), &pages);
+    CHECK(loops <= 2 + 2 * huge && loops < pages);
+  }
+  le_engine_destroy(e);
+}
+#endif
+
 static void run_meld_tests(void) {
   test_meld_no_contraction();
   test_meld_sine_level();
@@ -719,4 +772,7 @@ static void run_meld_tests(void) {
   test_engine_meld_slot_matches_offline();
   test_engine_meld_params_and_switching();
   test_engine_meld_midi();
+#if !LE_RT_ALLOC_USES_HEAP
+  test_engine_meld_loops_not_prefaulted();
+#endif
 }

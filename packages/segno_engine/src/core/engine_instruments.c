@@ -32,6 +32,7 @@
 #include "engine_instruments.h"
 
 #include <math.h>
+#include <stddef.h> /* offsetof */
 #include <stdlib.h>
 #include <string.h>
 
@@ -122,8 +123,13 @@ int le_instruments_create(le_engine* e) {
       (size_t)LE_MAX_INSTRUMENTS * sizeof(le_drift));
   e->op = (struct le_operator*)le_rt_alloc_prefaulted(
       (size_t)LE_MAX_INSTRUMENTS * sizeof(le_operator));
-  e->meld = (struct le_meld*)le_rt_alloc_prefaulted(
-      (size_t)LE_MAX_INSTRUMENTS * sizeof(le_meld));
+  /* Meld's Noise Loop buffers (`loops`, most of each le_meld) are left
+   * out of the prefault: a slot's are filled, and so faulted in, only when
+   * one of its oscillators first plays Noise Loop. */
+  e->meld = (struct le_meld*)le_rt_alloc((size_t)LE_MAX_INSTRUMENTS * sizeof(le_meld));
+  for (int k = 0; e->meld != NULL && k < LE_MAX_INSTRUMENTS; ++k) {
+    le_rt_prefault(&e->meld[k], offsetof(le_meld, loops));
+  }
   e->inst_bus = (float*)le_rt_alloc_prefaulted(
       (size_t)LE_MAX_INSTRUMENTS * LE_INST_BUS_CHANNELS *
       (size_t)LE_INST_BUS_FRAMES * sizeof(float));
