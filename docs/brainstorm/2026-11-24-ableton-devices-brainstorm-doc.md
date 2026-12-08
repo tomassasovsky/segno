@@ -1262,7 +1262,7 @@ held-out 34 of 84 at five seeds (tf mean 3.89 dB).
 Described 2026-12-02 module by module; `analog_voice.c` follows this
 section. Live 12.2.7's renders (the fit rounds segno-analog-fit1 to fit10
 and fitp, the held-out rounds val1 to val4) check it: rendered through
-`analog_voice.c` with Live's host calls reproduced, a render that does not
+`analog_voice.c` by Segno's check (below), a render that does not
 depend on a random source nulls against Live's to float precision (-133 dB)
 where the part it exercises is right. Tags: **[render]** settled by Live's
 renders; **[Segno]** Segno's own choice where Live's behavior is not
@@ -1302,6 +1302,23 @@ reproducible or not wanted.
   above, so 0.5 is 64); the curves are evaluated as the engine does: Exp(lo,
   hi) as lo + (hi - lo)(e^(m/127 ln(hi/lo)) - 1)/(hi/lo - 1), Lin with 0.5
   at m 64, Sq and Quad flat at their center over m 64..65.
+- A knob takes a new value only when its position changes, which leaves two
+  values at load that the curve alone does not give. Before Live's first
+  pass every knob holds the value of the engine's own patch and the
+  position that value gives, so a preset at that same position keeps the
+  patch's value: the vibrato's delay and fade-in stay at 0.2 s at position
+  38 (the curve gives 0.19833), the LFO rate at 120 a minute at position 81.
+  The rebuild for the host's sample rate then writes every value as text
+  with six significant digits and reads it back, the position recomputed
+  from the text and truncated; Live's second pass leaves a knob whose
+  position equals that one at the text's value. The LFO's pitch amount at
+  0.25 (position 32) is 0.253953, not 4 (32/127)^2 = 0.2539525. Segno does
+  the same at load for the Exp, ExpZ, Lin and Sq knobs whose modules keep
+  their values; the filter's cutoff and resonance, the glide time, the pulse
+  width and the oscillators' detune and pitch modulation depth are set from
+  the curve each time.
+  The vibrato's amount and mod wheel depth run up to 1/6 octave exactly.
+  **[render]**
 - The engine's 2^x is a cubic on the fraction (ln 2 applied in double), used
   for every pitch, cutoff and level exponent; its sine is a quintic of the
   phase. Both are reproduced, not true functions: C4's period at 48 kHz is
@@ -1397,29 +1414,31 @@ reproducible or not wanted.
   generators: the same distributions, other values. Free and synced LFOs run
   from the instance's creation, so their phase depends on Live's history.
   **[Segno]**
-- Live's host stops calling the device once it reports it can stop and
-  calls it again for a buffer holding a note; this moves the block grid
-  against the export. A few renders with notes 0.2 or 0.4 s apart show
-  Live also cutting a release at a multiple of 1536 samples, which the
-  device's own stop does not explain. **[render]** (open)
 
 ### Null against Live's renders
 
-Segno renders with Live's host calls reproduced: the parameters, then the
+Segno's check renders `analog_voice.c` with: the parameters, then the
 sample rate; 512-sample calls with the events at their offsets; calls until
-the device can stop before the render, none while it may stop afterwards.
-That timing belongs to the check, not to the device.
+the device can stop before the render, none while it may stop afterwards,
+and a call again for a buffer holding a note, which moves the block grid
+against the export; silence for the whole call in which the device reports
+it can stop, though the device rendered it. Live's renders show that last
+one: when a voice's idle count (which adds up across its notes) passes 0.1
+s while its release still sounds, the rest of the release is cut at that
+buffer's start, at multiples of 1536 samples in the renders with notes 0.2
+s apart, where their notes fall; the device's output is the same either
+way. That timing belongs to the check, not to the device. **[render]**
 
-Segno against Live's renders, 2026-12-02: the fit rounds 381 of 547 below
--60 dB and 339 below -90 dB (353 and 315 of the 376 without a random
-source); the held-out round 7 and 6 of 202 (5 and 5 of the 8 without one).
-Of the 376 fit renders without a random source, 8 carry the release cuts
-above. **[render]** The formant renders, with the stored vowel table: -118
-dB against Live (-61 dB with Segno's own table before), the same last-bit
-difference as the other filter types. The model this replaces nulled none
-(best -38 dB). Left: the LFO and the pitch envelope differ by an ulp or two
-a sample (-60 to -85 dB over seconds), and a vibrato fade-in (Square Pure
-Bass).
+Segno against Live's renders, 2026-12-08: every render without a random
+source nulls below -100 dB, the 376 of the fit rounds (307 before the load's
+values and the dropped call, 316 below -90 dB) and the 8 held out (4
+before). All renders: the fit rounds 411 of 547 below -100 dB (334 before),
+the held-out round 13 of 202 (6 before). **[render]** The formant renders,
+with the stored vowel table: -118 dB against Live (-61 dB with Segno's own
+table before), the same last-bit difference as the other filter types. The
+model this replaces nulled none (best -38 dB). Left: the renders that hear a
+random source, or a free or synced LFO, whose phase runs from the
+instance's creation.
 
 ## Electric: behavior
 
@@ -1528,6 +1547,15 @@ Live's renders show; **[Segno]** Segno's own choice.
   "repeated" note-off keeps the slots holding that note sounding as kept
   slots; a plain one lets go every slot with the note. Each slot change
   stamps it.
+- Segno's notes come from origins (a MIDI input, a pad). A key belongs to
+  the origin that pressed it last; another origin's note-off leaves it
+  down. A note-off reaches every slot holding its note, also past a lowered
+  voice count. A slot whose voice Segno's voice limit or Cut is fading is not
+  free: a note takes such a voice only when no slot is free, before a
+  sounding one, and the strike's fade replaces Segno's. Events wait for the
+  next block in a queue of 64; a full queue hands its events to the voices
+  at once, and they still sound from the next block. A voice takes every
+  event it is given in a block. **[Segno]**
 - Midi to CV, once a block: a note-on sets the note, the velocity cv =
   vel/63 - 64/63 (fused) and the held flag, and, unless the pedal is down,
   raises the note-on flag. A note-off of the voice's note clears held and
@@ -1655,7 +1683,8 @@ Live's renders show; **[Segno]** Segno's own choice.
   time an engine is built, followed by 128 draws for a table. Electric's
   only draws are the dampers', one a sample per running voice, in voice
   order. Segno gives each instance its own stream with the same generator
-  and construction draws, seeded with 1 when it is set up. **[Segno]**
+  and construction draws, seeded with 1 when it is set up; a seed that
+  would leave the stream at 0 starts it as seed 0 does. **[Segno]**
 
 ### Checked against Live
 
