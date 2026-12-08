@@ -2,8 +2,8 @@
  * analog_voice.c — the Analog device (analog_voice.h).
  *
  * Written from "Analog: behavior" in docs/brainstorm/2026-11-24-ableton-
- * devices-brainstorm-doc.md, which records what Live 12.2.7's Analog engine
- * computes, part by part, with the constants and the order of operations
+ * devices-brainstorm-doc.md, which records how Live 12.2.7's Analog
+ * behaves, part by part, with the constants and the order of operations
  * that make the result match Live's sample for sample. Every product of
  * this file is rounded to float where the engine rounds it: fmaf() marks a
  * fused multiply-add, everything else is a plain float operation, and the
@@ -13,6 +13,7 @@
 #include "analog_voice.h"
 
 #include <math.h>
+#include <stddef.h>
 #include <string.h>
 
 #include "le_math.h"
@@ -200,12 +201,12 @@ static float kv_pos(int32_t kind, av_curve c, float lo, float hi, float x) {
 }
 
 /* A knob's value at position m; after a load when `reload`, with P its
- * value in the engine's own patch. A knob keeps its value while a position
- * equal to its own arrives: the patch's value survives Live's first pass
- * when m is the position P gives. The engine then saves every value as
- * text when it rebuilds itself for the host's sample rate, reads the text
- * back (the position too, from the text), and takes Live's positions
- * again, so a whole position keeps the text's value. */
+ * value in the engine's patch. A knob keeps its value while a position
+ * equal to its own arrives: the patch's value survives a load's first
+ * pass when m is the position P gives. The engine then saves every value
+ * as text when it rebuilds itself for the output's sample rate, reads the
+ * text back (the position too, from the text), and takes the load's
+ * positions again, so a whole position keeps the text's value. */
 static float kv(int32_t reload, int32_t kind, float lo, float hi, float m, float P) {
   const av_curve c = kind <= KV_EXPZ ? curve(lo, hi) : (av_curve){lo, hi - lo, 0.0f, 0.0f};
   float x;
@@ -287,8 +288,8 @@ static av_param_def chain_field(int32_t c, int32_t f) {
     case LE_ANALOG_LFO_FADE:
     case LE_ANALOG_CHAIN_LINK:
       return (av_param_def){0.0f, 0.0f, 1.0f, 0};
-    /* oscillator 1 into filter 1, oscillator 2 into filter 2 (Live stores
-     * 1 for filter 1) */
+    /* oscillator 1 into filter 1, oscillator 2 into filter 2 (1 is
+     * filter 1) */
     case LE_ANALOG_OSC_BALANCE: return (av_param_def){c == 0 ? 1.0f : 0.0f, 0.0f, 1.0f, 0};
     case LE_ANALOG_FILTER_CUTOFF: return (av_param_def){0.75f, 0.0f, 1.0f, 0};
     case LE_ANALOG_FILTER_Q: return (av_param_def){0.3f, 0.0f, 1.0f, 0};
@@ -352,7 +353,7 @@ float le_analog_clamp(int32_t param, float value) {
 
 static float le_analog_clampf(float x, float lo, float hi) { return x > hi ? hi : x < lo ? lo : x; }
 
-/* ---- a random source (the engine's own draws come from the C library;
+/* ---- a random source (Analog's draws come from the C library;
  * Segno keeps one per device, so a render repeats itself) ---- */
 
 static int32_t av_rand(uint32_t* s) {
@@ -900,7 +901,7 @@ static int pole_form(int32_t i, int32_t len) {
 
 /* The formant filter's ten vowels: each band's frequency as a ratio to the
  * reference frequency, and its linear level: data with no rule behind it,
- * the values Live's Analog stores, which reproduce its formant filter. */
+ * the values that reproduce Analog's formant filter. */
 static const float kVowelRatio[3][10] = {
     {0x1p+0f, 0x1.71c714p+0f, 0x1.f684bep+0f, 0x1.3425eap+1f, 0x1.38e38ap+1f,
      0x1.0e38e2p+1f, 0x1.a12f6ep+0f, 0x1.1c71c6p+0f, 0x1.2f6848p+1f, 0x1.d73acep+0f},
@@ -1369,11 +1370,10 @@ static void env_init(le_analog_env* e, int on, float sr) {
   e->on = on;
 }
 
-/* The rebuild at the host's sample rate: a fresh envelope loads the
- * values saved from the old one, knob by knob in its registration order,
- * each running its handler. With Loop
- * set to Once this leaves the rise after the gate at the attack time
- * (Loop's handler comes after Release's). */
+/* The rebuild at the output's sample rate: a fresh envelope loads the
+ * values saved from the old one, knob by knob in a fixed order, each
+ * taking effect as a change does. With Loop set to Once this leaves the
+ * rise after the gate at the attack time (Loop is set after Release). */
 static void env_rebuild(le_analog_env* e, float sr) {
   const le_analog_env old = *e;
   env_init(e, 1, sr);
@@ -2037,8 +2037,36 @@ static void queue_advance(le_analog_queue* q, int32_t n) {
   q->n = k;
 }
 
+static int is_expression(uint8_t kind) { return kind == EV_BEND || kind == EV_PRESSURE || kind == EV_MOD; }
+
+/* Segno: room in a full queue for an event of `kind`. Live loses no
+ * event; these queues hold a fixed count, and a key or pedal event must
+ * never be lost.
+ * The oldest bend, pressure or mod wheel value that a later one of its
+ * kind replaces (the new event included) gives up its place; failing
+ * that, a key or pedal event takes the oldest expression value's place.
+ * Returns 0 when the event must be dropped: an expression event with only
+ * keys queued. */
+static int make_room(le_analog_ev* ev, int32_t* n, int32_t cap, uint8_t kind) {
+  if (*n < cap) return 1;
+  int32_t drop = -1, first = -1;
+  for (int32_t i = 0; i < *n && drop < 0; ++i) {
+    if (!is_expression(ev[i].kind)) continue;
+    if (first < 0) first = i;
+    if (ev[i].kind == kind) drop = i;
+    for (int32_t j = i + 1; j < *n && drop < 0; ++j) {
+      if (ev[j].kind == ev[i].kind) drop = i;
+    }
+  }
+  if (drop < 0 && !is_expression(kind)) drop = first;
+  if (drop < 0) return 0;
+  memmove(ev + drop, ev + drop + 1, sizeof(*ev) * (size_t)(*n - drop - 1));
+  *n -= 1;
+  return 1;
+}
+
 static void queue_push(le_analog_queue* q, le_analog_ev e) {
-  if (q->n >= LE_ANALOG_EVENTS) return;
+  if (!make_room(q->ev, &q->n, LE_ANALOG_EVENTS, e.kind)) return;
   int32_t i = q->n;
   while (i > 0 && q->ev[i - 1].at > e.at) {
     q->ev[i] = q->ev[i - 1];
@@ -2183,9 +2211,9 @@ static void vibrato_run(le_analog_voice* v, const le_analog_ctl* p, float sr, fl
 
 /* ---- the device ---- */
 
-/* A stored value as Live's parameter list sends it to the engine: index
- * `i` of 203 (bipolar amounts as a magnitude and a sign, the voices as a
- * count and a mono flag). */
+/* A stored value in the form the engine takes it: parameter `i` of 203
+ * (bipolar amounts as a magnitude and a sign, the voices as a count and a
+ * mono flag). */
 static float live_value(const float* v, int32_t i) {
   if (i < 28) {
     switch (i) {
@@ -2197,8 +2225,8 @@ static float live_value(const float* v, int32_t i) {
       case 5: return v[LE_ANALOG_FINE_TUNE];
       case 6: return v[LE_ANALOG_UNISON_ON] != 0.0f ? v[LE_ANALOG_UNISON] + 1.0f : 0.0f;
       case 7: return v[LE_ANALOG_POLYPHONY] != 0.0f ? 1.0f : 0.0f;
-      /* Live's balance runs from filter 2 (0) to filter 1 (1), the engine's
-       * the other way */
+      /* the stored balance runs from filter 2 (0) to filter 1 (1), the
+       * engine's the other way */
       case 26: return 1.0f - v[LE_ANALOG_NOISE_BALANCE];
       case 8: return v[LE_ANALOG_PRIORITY];
       case 9: return v[LE_ANALOG_UNISON_DETUNE];
@@ -2470,7 +2498,7 @@ static void glide_all(le_analog* d) {
   for (int32_t v = 0; v < LE_ANALOG_VOICES; ++v) glide_coef(&d->voices[v], &d->ctl, (float)d->sample_rate);
 }
 
-/* Live's parameter `i` (0..202) taking the value `v`. */
+/* The engine's parameter `i` (0..202) taking the value `v`. */
 static void send(le_analog* d, int32_t i, float v) {
   le_analog_ctl* p = &d->ctl;
   const float sr = (float)d->sample_rate;
@@ -2589,10 +2617,10 @@ static void send(le_analog* d, int32_t i, float v) {
   if (pend) pending_all(d);
 }
 
-/* ---- the keys: Live's note cleaner, voice allocator and unison ---- */
+/* ---- the keys: the note cleaner, voice allocator and unison ---- */
 
 static void input_push(le_analog* d, uint8_t kind, int32_t note, int32_t value, float x) {
-  if (d->input_n >= LE_ANALOG_INPUT) return;
+  if (!make_room(d->input, &d->input_n, LE_ANALOG_INPUT, kind)) return;
   d->input[d->input_n++] = (le_analog_ev){d->event_at, kind, (uint8_t)note, (uint8_t)value, 0, x};
 }
 
@@ -2600,8 +2628,12 @@ static void input_push(le_analog* d, uint8_t kind, int32_t note, int32_t value, 
 static void slot_push(le_analog* d, int32_t s, uint8_t kind, int32_t note, int32_t value, uint8_t flags) {
   if (s < 0 || s >= LE_ANALOG_VOICES) return;
   le_analog_queue* q = &d->slot_q[s];
-  if (q->n >= LE_ANALOG_EVENTS) return;
+  if (!make_room(q->ev, &q->n, LE_ANALOG_EVENTS, kind)) return;
   q->ev[q->n++] = (le_analog_ev){d->ev_at, kind, (uint8_t)note, (uint8_t)value, flags, 0.0f};
+}
+
+static uint64_t next_start(le_analog* d) {
+  return d->start_clock != NULL ? ++*d->start_clock : ++d->serial;
 }
 
 static void activate(le_analog* d, int32_t v) {
@@ -2609,8 +2641,23 @@ static void activate(le_analog* d, int32_t v) {
   le_analog_voice* V = &d->voices[v];
   if (V->active) return;
   V->active = 1;
-  d->v_start[v] = d->start_clock != NULL ? ++*d->start_clock : ++d->serial;
+  d->restart = 0; /* the instance plays on */
+  d->v_start[v] = next_start(d);
   if (d->count < LE_ANALOG_VOICES) d->count += 1;
+}
+
+/* A note struck on slot v: its voice starts, or one playing takes a new
+ * start number with its unison copies, so the voice budget sees the note's
+ * age (Segno's). */
+static void strike(le_analog* d, int32_t v) {
+  if (v < 0 || v >= LE_ANALOG_VOICES) return;
+  if (d->voices[v].active && d->copies > 0) {
+    const int32_t S = LE_ANALOG_VOICES / d->copies;
+    for (int32_t w = v % S; w < LE_ANALOG_VOICES; w += S) {
+      if (d->voices[w].active) d->v_start[w] = next_start(d);
+    }
+  }
+  activate(d, v);
 }
 
 static void slot_release(le_analog* d, int32_t s, int32_t vel) {
@@ -2622,7 +2669,10 @@ static void slot_release(le_analog* d, int32_t s, int32_t vel) {
 }
 
 static int32_t slot_find(le_analog* d, int32_t note) {
-  const int32_t P = d->a_poly < 128 ? d->a_poly : 128;
+  /* Segno: the voice limit caps the notes (each takes `copies` voices) */
+  int32_t P = d->a_poly < 128 ? d->a_poly : 128;
+  const int32_t L = d->copies > 0 ? d->voice_limit / d->copies : P;
+  if (L < P) P = L < 1 ? 1 : L;
   for (int32_t i = 0; i < P; ++i) {
     if (d->s_note[i] == note) return i;
   }
@@ -2676,15 +2726,27 @@ static void mono_insert(le_analog* d, int32_t note) {
   }
 }
 
+/* Voice 0's note from the stack starts or ends; m_sound keeps the note
+ * sounding, whichever priority built the stack. */
+static void mono_start(le_analog* d, int32_t note, int32_t vel, uint8_t flags) {
+  slot_push(d, 0, EV_ON, note, vel, flags);
+  d->m_sound = note;
+}
+
+static void mono_stop(le_analog* d, int32_t note, int32_t vel) {
+  slot_push(d, 0, EV_OFF, note, vel, 0);
+  if (d->m_sound == note) d->m_sound = -1;
+}
+
 static void mono_on(le_analog* d, int32_t note, int32_t vel, uint8_t flags) {
   if (d->m_priority == 2) {
-    if (d->m_active[d->m_cur]) slot_push(d, 0, EV_OFF, d->m_note[d->m_cur], 64, 0);
+    if (d->m_active[d->m_cur]) mono_stop(d, d->m_note[d->m_cur], 64);
     d->m_cur = (d->m_cur + 1) & 15;
     d->m_active[d->m_cur] = 1;
     d->m_note[d->m_cur] = note;
-    slot_push(d, 0, EV_ON, note, vel, flags & 1);
+    mono_start(d, note, vel, flags & 1);
     d->m_vel = vel;
-    activate(d, 0);
+    strike(d, 0);
     return;
   }
   const int32_t old = d->m_count > 0 ? d->m_note[mono_top(d)] : -1;
@@ -2692,12 +2754,12 @@ static void mono_on(le_analog* d, int32_t note, int32_t vel, uint8_t flags) {
   mono_insert(d, note);
   const int32_t top = d->m_note[mono_top(d)];
   if (was == 0) {
-    slot_push(d, 0, EV_ON, top, vel, flags & 1);
-    activate(d, 0);
+    mono_start(d, top, vel, flags & 1);
+    strike(d, 0);
   } else if (top != old) {
-    slot_push(d, 0, EV_OFF, old, 64, 0);
-    slot_push(d, 0, EV_ON, top, vel, flags & 1);
-    activate(d, 0);
+    mono_stop(d, old, 64);
+    mono_start(d, top, vel, flags & 1);
+    strike(d, 0);
   }
   d->m_vel = vel;
 }
@@ -2705,14 +2767,14 @@ static void mono_on(le_analog* d, int32_t note, int32_t vel, uint8_t flags) {
 static void mono_off(le_analog* d, int32_t note, int32_t vel) {
   if (d->m_priority == 2) {
     if (d->m_active[d->m_cur] && d->m_note[d->m_cur] == note) {
-      slot_push(d, 0, EV_OFF, note, vel, 0);
+      mono_stop(d, note, vel);
       d->m_active[d->m_cur] = 0;
       for (int32_t k = 1; k < 16; ++k) {
         const int32_t i = (d->m_cur - k) & 15;
         if (d->m_active[i]) {
-          slot_push(d, 0, EV_ON, d->m_note[i], d->m_vel, 0);
+          mono_start(d, d->m_note[i], d->m_vel, 0);
           d->m_cur = i;
-          activate(d, 0);
+          strike(d, 0);
           break;
         }
       }
@@ -2725,15 +2787,15 @@ static void mono_off(le_analog* d, int32_t note, int32_t vel) {
   }
   if (d->m_count == 0) return;
   const int32_t top = d->m_note[mono_top(d)];
-  if (top == note) slot_push(d, 0, EV_OFF, note, 64, 0);
+  if (top == note) mono_stop(d, note, 64);
   int32_t k = 0;
   for (int32_t i = 0; i < d->m_count; ++i) {
     if (d->m_note[i] != note) d->m_note[k++] = d->m_note[i];
   }
   d->m_count = k;
   if (top == note && k > 0) {
-    slot_push(d, 0, EV_ON, d->m_note[mono_top(d)], d->m_vel, 0);
-    activate(d, 0);
+    mono_start(d, d->m_note[mono_top(d)], d->m_vel, 0);
+    strike(d, 0);
   }
 }
 
@@ -2753,7 +2815,7 @@ static void alloc_event(le_analog* d, const le_analog_ev* e) {
     d->s_note[s] = e->note;
     d->s_stamp[s] = d->stamp++;
     d->busy += 1;
-    activate(d, s);
+    strike(d, s);
   } else if (e->kind == EV_OFF) {
     if (P == 1) {
       mono_off(d, e->note, e->value);
@@ -2772,7 +2834,7 @@ static void alloc_event(le_analog* d, const le_analog_ev* e) {
   } else {
     for (int32_t s = 0; s < P && s < LE_ANALOG_VOICES; ++s) {
       le_analog_queue* q = &d->slot_q[s];
-      if (q->n < LE_ANALOG_EVENTS) q->ev[q->n++] = *e;
+      if (make_room(q->ev, &q->n, LE_ANALOG_EVENTS, e->kind)) q->ev[q->n++] = *e;
     }
   }
 }
@@ -2824,6 +2886,8 @@ static void orchestrate(le_analog* d) {
     if (P == 1) d->groups = 1, d->copies = U < N ? U : N;
     else if (U < P) d->groups = P / U, d->copies = U;
     else d->groups = 1, d->copies = P;
+    /* Segno: no more unison copies than the voice limit */
+    if (d->copies > d->voice_limit) d->copies = d->voice_limit;
     d->o_dirty = 0;
   }
   if (d->groups != d->a_poly) {
@@ -2850,15 +2914,18 @@ static void notes_off(le_analog* d) {
     d->s_stamp[s] = d->stamp++;
     d->busy -= 1;
   }
-  if (d->m_active[d->m_cur] || (d->m_priority != 2 && d->m_count > 0)) {
-    slot_push(d, 0, EV_OFF, d->m_priority == 2 ? d->m_note[d->m_cur] : d->m_note[mono_top(d)], 64, 0);
-  }
+  /* Segno: the note sounding gets its off, whatever the priority that
+   * built the stack (a Priority change takes effect before this runs);
+   * Live sends the off for the stack's current entry, which a High or Low
+   * stack leaves stale once a lower key is let go, and the note then
+   * sounds until the next key */
+  if (d->m_sound >= 0) mono_stop(d, d->m_sound, 64);
   memset(d->m_active, 0, sizeof(d->m_active));
   d->m_cur = d->m_count = 0;
   if (d->busy < 0) d->busy = 0;
 }
 
-/* midi_unison: slot i's events to its copies i + j (32 / C), copy j
+/* The unison: slot i's events to its copies i + j (32 / C), copy j
  * delayed by j times the unison delay. */
 static void unison_route(le_analog* d) {
   const int32_t C = d->copies, S = LE_ANALOG_VOICES / C;
@@ -3005,14 +3072,95 @@ static void voice_run(le_analog* d, int32_t vi, av_cv cv, const float* clock, le
       }
     }
   }
+  /* Segno's voice budget: a voice fading out (or back in) is heard
+   * through its fade's gain */
+  const int fading = V->fade_dir != 0;
+  float fg[LE_ANALOG_BLOCK_MAX];
+  if (fading) {
+    const int32_t len = LE_ANALOG_FADE_BLOCKS * n;
+    for (int32_t j = 0; j < n; ++j) {
+      V->fade_left += V->fade_dir;
+      if (V->fade_left < 0) V->fade_left = 0;
+      if (V->fade_left > len) V->fade_left = len;
+      fg[j] = (float)V->fade_left / (float)len;
+    }
+    if (V->fade_dir > 0 && V->fade_left == len) V->fade_dir = 0;
+  }
   for (int32_t c = 0; c < 2; ++c) {
     const int32_t o = c * 20;
     env_run(&V->aenv[c], n, cv.gate, cv.vel, cv.trig, sr, NULL, b->aenv);
     amp_run(&V->amp[c], n, b->filt[c], b->key, b->aenv, b->rt[8 + c], b->rt[10 + c], mm[22 + o], mm[68 + o],
             mm[24 + o], b->l, b->r);
+    if (fading) {
+      for (int32_t j = 0; j < n; ++j) L[j] = L[j] + b->l[j] * fg[j];
+      for (int32_t j = 0; j < n; ++j) R[j] = R[j] + b->r[j] * fg[j];
+      continue;
+    }
     for (int32_t j = 0; j < n; ++j) L[j] = L[j] + b->l[j];
     for (int32_t j = 0; j < n; ++j) R[j] = R[j] + b->r[j];
   }
+}
+
+/* ---- Segno's voice budget: a note faded with its unison copies ---- */
+
+/* Slot v's note fades out, with its unison copies: their queued events
+ * (a delayed copy's) go, the allocator frees the slot, a mono stack
+ * empties. Returns the voices it fades. */
+static int32_t fade_group(le_analog* d, int32_t v) {
+  const int32_t C = d->copies > 0 ? d->copies : 1, S = LE_ANALOG_VOICES / C, s = v % S;
+  int32_t n = 0;
+  for (int32_t w = s; w < LE_ANALOG_VOICES; w += S) {
+    le_analog_voice* V = &d->voices[w];
+    V->q.n = 0;
+    d->u_active[w] = 0;
+    if (!V->active || V->fade_dir < 0) continue;
+    if (V->fade_dir == 0) V->fade_left = LE_ANALOG_FADE_BLOCKS * d->block;
+    V->fade_dir = -1;
+    n++;
+  }
+  if (d->a_poly <= 1) {
+    memset(d->m_active, 0, sizeof(d->m_active));
+    d->m_cur = d->m_count = 0;
+    d->m_sound = -1;
+  } else if (d->s_on[s] || d->s_sus[s]) {
+    d->s_on[s] = d->s_sus[s] = 0;
+    d->s_stamp[s] = d->stamp++;
+    d->busy -= 1;
+  }
+  return n;
+}
+
+/* A fading voice given a new note fades back in, as a new start. */
+static void fade_restrike(le_analog* d, int32_t v) {
+  le_analog_voice* V = &d->voices[v];
+  for (int32_t i = 0; i < V->q.n && V->q.ev[i].at < d->block; ++i) {
+    if (V->q.ev[i].kind != EV_ON) continue;
+    V->fade_dir = 1;
+    d->v_start[v] = next_start(d);
+    return;
+  }
+}
+
+/* A voice whose fade has ended stops, silent and reset; its queue keeps
+ * what a new note sent it. */
+static void fade_end(le_analog* d, le_analog_voice* V) {
+  V->active = 0;
+  if (d->count > 0) d->count -= 1;
+  V->idle = 0;
+  V->held = 0;
+  V->fade_dir = 0;
+  for (int32_t c = 0; c < 2; ++c) {
+    env_reset(&V->aenv[c]);
+    env_reset(&V->fenv[c]);
+  }
+  voice_reset(d, V);
+}
+
+/* The voices fading out. */
+static int32_t faded(const le_analog* d) {
+  int32_t n = 0;
+  for (int32_t v = 0; v < LE_ANALOG_VOICES; ++v) n += d->voices[v].active && d->voices[v].fade_dir < 0;
+  return n;
 }
 
 static float soft_clip(float x) {
@@ -3069,6 +3217,7 @@ static void block(le_analog* d) {
   av_cv cv[LE_ANALOG_VOICES];
   float gates = 0.0f;
   for (int32_t v = 0; v < LE_ANALOG_VOICES; ++v) {
+    if (d->voices[v].fade_dir < 0) fade_restrike(d, v);
     cv[v] = voice_cv(&d->voices[v], n, d->bend_range);
     gates = v == 0 ? cv[v].gate + TINY : gates + cv[v].gate;
   }
@@ -3124,12 +3273,15 @@ static void block(le_analog* d) {
     }
     V->was_active = 1;
     voice_run(d, v, cv[v], clock, b, L, R);
-    if (env_idle(&V->aenv[0]) && env_idle(&V->aenv[1]) && !(v == d->rr && V->pending > 0)) {
+    if (V->fade_dir < 0 && V->fade_left == 0) {
+      fade_end(d, V);
+    } else if (env_idle(&V->aenv[0]) && env_idle(&V->aenv[1]) && !(v == d->rr && V->pending > 0)) {
       V->idle += n;
       if (V->idle > idle_max) {
         V->active = 0;
         if (d->count > 0) d->count -= 1;
         V->idle = 0;
+        V->fade_dir = 0;
       }
     }
     if (V->pending > 0) V->pending = V->pending - n > 0 ? V->pending - n : 0;
@@ -3205,9 +3357,8 @@ static void voice_init(le_analog_voice* V, int32_t v, float sr) {
   V->pending = 2048;
 }
 
-int32_t le_analog_init(le_analog* d, int32_t sample_rate) {
-  if (d == NULL || sample_rate <= 0) return -1;
-  memset(d, 0, sizeof(*d));
+/* A new instance's state, on a zeroed record. */
+static void setup(le_analog* d, int32_t sample_rate) {
   const float sr = (float)sample_rate;
   d->sample_rate = sample_rate;
   d->block = (int32_t)fmaf(sr, 0x1.0624dep-10f, 0.5f);
@@ -3233,6 +3384,7 @@ int32_t le_analog_init(le_analog* d, int32_t sample_rate) {
   d->o_dirty = 1;
   d->a_poly = 8;
   d->m_priority = 2;
+  d->m_sound = -1;
   for (int32_t v = 0; v < LE_ANALOG_VOICES; ++v) {
     le_analog_voice* V = &d->voices[v];
     V->dmod = 0.0f;
@@ -3255,17 +3407,52 @@ int32_t le_analog_init(le_analog* d, int32_t sample_rate) {
     noise_reset(V, sr);
   }
   for (int32_t c = 0; c < 2; ++c) d->lfo_resync_all[c] = 1;
+}
+
+int32_t le_analog_init(le_analog* d, int32_t sample_rate) {
+  if (d == NULL || sample_rate <= 0) return -1;
+  memset(d, 0, sizeof(*d));
+  setup(d, sample_rate);
   return 0;
+}
+
+/* A preset load after a cut: a new instance, as a load makes one. The
+ * engine's start counter, the voice limit, the voices stolen, a cut's fade
+ * still playing, and the keys, pedal and events that came since the cut
+ * carry over (Segno's). */
+static void restart(le_analog* d) {
+  uint64_t* clock = d->start_clock;
+  const int32_t rate = d->sample_rate, limit = d->voice_limit;
+  const uint32_t stolen = d->stolen;
+  const int32_t keys_n = d->keys_n, sustain_n = d->sustain_n, input_n = d->input_n;
+  le_analog_key keys[LE_ANALOG_HELD_MAX];
+  uint32_t sustain[LE_ANALOG_SUSTAIN_MAX];
+  le_analog_ev input[LE_ANALOG_INPUT];
+  memcpy(keys, d->keys, sizeof(keys));
+  memcpy(sustain, d->sustain, sizeof(sustain));
+  memcpy(input, d->input, sizeof(input));
+  memset(d, 0, offsetof(le_analog, cut_l));
+  setup(d, rate);
+  d->start_clock = clock;
+  d->voice_limit = limit;
+  d->stolen = stolen;
+  memcpy(d->keys, keys, sizeof(keys));
+  memcpy(d->sustain, sustain, sizeof(sustain));
+  memcpy(d->input, input, sizeof(input));
+  d->keys_n = keys_n;
+  d->sustain_n = sustain_n;
+  d->input_n = input_n;
 }
 
 void le_analog_set_values(le_analog* d, const float* values) {
   if (d == NULL || values == NULL) return;
+  if (d->restart) restart(d);
   float old[LE_ANALOG_PARAMS];
   memcpy(old, d->values, sizeof(old));
   for (int32_t p = 0; p < LE_ANALOG_PARAMS; ++p) d->values[p] = le_analog_clamp(p, values[p]);
-  /* Live sends its parameters in their order: each one that changes, and
-   * all of them at load, twice: the engine rebuilds itself for the host's
-   * sample rate and sends its stored values again, so a
+  /* The parameters go to the engine in their order: each one that
+   * changes, and all of them at a load, twice: the engine rebuilds itself
+   * for the output's sample rate and takes its stored values again, so a
    * Waveform set the second time finds the preset's pulse width */
   for (int32_t pass = 0; pass < (d->loaded ? 1 : 2); ++pass) {
     if (pass == 1) {
@@ -3291,7 +3478,7 @@ void le_analog_set_values(le_analog* d, const float* values) {
     d->reload = 0;
   }
   if (!d->loaded) {
-    /* Live has every idle voice reset (one a block, as the round robin
+    /* Live resets every idle voice (one a block, as the round robin
      * reaches it) before a note can follow a load; Segno resets them all
      * at once */
     for (int32_t v = 0; v < LE_ANALOG_VOICES; ++v) voice_reset(d, &d->voices[v]);
@@ -3386,43 +3573,70 @@ int32_t le_analog_held(const le_analog* d, uint32_t origin) {
 void le_analog_set_voice_limit(le_analog* d, int32_t limit) {
   if (d == NULL || limit < 1) return;
   d->voice_limit = limit > LE_ANALOG_VOICES ? LE_ANALOG_VOICES : limit;
+  d->o_dirty = 1; /* the unison copies it allows, at the next block */
+  while (le_analog_active(d) > d->voice_limit) {
+    if (!le_analog_fade_oldest(d, 0)) break;
+  }
 }
 
 void le_analog_share_clock(le_analog* d, uint64_t* clock) {
   if (d != NULL) d->start_clock = clock;
 }
 
-uint64_t le_analog_oldest(const le_analog* d, int released) {
-  uint64_t old = UINT64_MAX;
-  if (d == NULL || (released && d->keys_n > 0)) return old;
-  for (int32_t v = 0; v < LE_ANALOG_VOICES; ++v) {
-    if (d->voices[v].active && d->v_start[v] < old) old = d->v_start[v];
+/* Whether voice v's note is let go: released, or held on by the sustain
+ * pedal (no key holds it). A note's unison copies share its slot; in Mono
+ * the note is let go once no key is down. */
+static int voice_let_go(const le_analog* d, int32_t v) {
+  const int32_t C = d->copies > 0 ? d->copies : 1, s = v % (LE_ANALOG_VOICES / C);
+  if (d->a_poly > 1 && !d->s_on[s]) return 1;
+  for (int32_t i = 0; i < d->keys_n; ++i) {
+    if (d->a_poly <= 1 || d->keys[i].note == d->s_note[s]) return 0;
   }
-  return old;
+  return 1;
+}
+
+/* The voice playing and not fading that started first (only one whose
+ * note is let go with `released`), or -1. */
+static int32_t oldest_voice(const le_analog* d, int released) {
+  int32_t v = -1;
+  for (int32_t i = 0; i < LE_ANALOG_VOICES; ++i) {
+    if (!d->voices[i].active || d->voices[i].fade_dir < 0) continue;
+    if (released && !voice_let_go(d, i)) continue;
+    if (v < 0 || d->v_start[i] < d->v_start[v]) v = i;
+  }
+  return v;
+}
+
+uint64_t le_analog_oldest(const le_analog* d, int released) {
+  if (d == NULL) return UINT64_MAX;
+  const int32_t v = oldest_voice(d, released);
+  return v < 0 ? UINT64_MAX : d->v_start[v];
 }
 
 int32_t le_analog_fade_oldest(le_analog* d, int released) {
-  if (d == NULL || d->count == 0 || (released && d->keys_n > 0)) return 0;
-  /* Segno's voice budget: the whole device fades out, as a cut */
-  const int32_t n = d->count;
-  le_analog_cut(d);
+  if (d == NULL || d->count == 0) return 0;
+  /* Segno's voice budget: the oldest note fades out with its unison
+   * copies */
+  const int32_t v = oldest_voice(d, released);
+  if (v < 0) return 0;
+  const int32_t n = fade_group(d, v);
   d->stolen++;
   return n;
 }
 
-/* The voices playing, and a note waiting for the next block counts as
- * one, so the engine renders it. */
+/* The voices playing. With none, any event waiting for the next block (a
+ * key, the pedal, a bend, pressure or the mod wheel) counts as one, so the
+ * engine renders the block that takes it, as Live wakes an idle device
+ * for any event: an idle device's queue never fills. */
 int32_t le_analog_active(const le_analog* d) {
   if (d == NULL) return 0;
-  if (d->count > 0) return d->count;
-  for (int32_t i = 0; i < d->input_n; ++i) {
-    if (d->input[i].kind == EV_ON) return 1;
-  }
-  return 0;
+  const int32_t n = d->count - faded(d);
+  if (n > 0) return n;
+  return d->input_n > 0 ? 1 : 0;
 }
 int32_t le_analog_fading(const le_analog* d) {
-  (void)d;
-  return 0; /* a cut is at once */
+  if (d == NULL) return 0;
+  return faded(d) + (d->cut_rd < d->cut_n ? d->cut_voices : 0);
 }
 int32_t le_analog_buffered(const le_analog* d) { return d == NULL ? 0 : d->avail; }
 
@@ -3440,6 +3654,7 @@ static void cut_end(le_analog* d) {
     V->idle = 0;
     V->q.n = 0;
     V->held = 0;
+    V->fade_dir = 0;
     for (int32_t c = 0; c < 2; ++c) {
       env_reset(&V->aenv[c]);
       env_reset(&V->fenv[c]);
@@ -3454,24 +3669,51 @@ static void cut_end(le_analog* d) {
   d->busy = 0;
   memset(d->m_active, 0, sizeof(d->m_active));
   d->m_count = 0;
+  d->m_sound = -1;
   memset(d->u_active, 0, sizeof(d->u_active));
   d->count = 0;
 }
 
-/* Every voice out at once (Segno's: Live has no cut): what is rendered
- * ahead fades out over the rest of its block, the voices stop. A device
- * with nothing sounding is left as it is. */
+/* Every voice out (Segno's: Live has no cut). The samples rendered ahead
+ * and LE_ANALOG_FADE_BLOCKS more blocks, with no key held, fade to 0 and
+ * play over the next render calls (le_analog_fading counts them), on top
+ * of an earlier cut's fade still playing; the voices stop at once, so the
+ * next note starts on a clean block. A device with nothing sounding
+ * renders as it did. Either way, once the device has had values, the next
+ * values load into a new instance unless a voice has started since
+ * (le_analog_set_values); a device never given values is left byte for
+ * byte as it is. */
 void le_analog_cut(le_analog* d) {
   if (d == NULL) return;
+  d->restart = d->loaded;
   if (d->count == 0 && d->keys_n == 0 && d->sustain_n == 0 && d->input_n == 0) return;
-  for (int32_t j = 0; j < d->avail; ++j) {
-    const float g = (float)(d->avail - 1 - j) / (float)d->avail;
-    d->blk_l[d->rd + j] *= g;
-    d->blk_r[d->rd + j] *= g;
-  }
   d->keys_n = 0;
   d->sustain_n = 0;
   d->input_n = 0;
+  const int32_t left = d->cut_n - d->cut_rd;
+  memmove(d->cut_l, d->cut_l + d->cut_rd, sizeof(float) * (size_t)left);
+  memmove(d->cut_r, d->cut_r + d->cut_rd, sizeof(float) * (size_t)left);
+  const int32_t blocks = d->count > 0 ? LE_ANALOG_FADE_BLOCKS : 0;
+  const int32_t len = d->avail + blocks * d->block;
+  for (int32_t j = left; j < len; ++j) d->cut_l[j] = d->cut_r[j] = 0.0f;
+  int32_t pos = 0;
+  for (int32_t k = 0; k <= blocks; ++k) {
+    if (k > 0) {
+      block(d);
+      d->avail = d->block;
+      d->rd = 0;
+    }
+    for (int32_t j = 0; j < d->avail; ++j, ++pos) {
+      const float g = (float)(len - 1 - pos) / (float)len;
+      d->cut_l[pos] += d->blk_l[d->rd + j] * g;
+      d->cut_r[pos] += d->blk_r[d->rd + j] * g;
+    }
+  }
+  d->cut_n = len > left ? len : left;
+  d->cut_rd = 0;
+  d->cut_voices = d->count > 0 ? d->count : 1;
+  d->avail = 0;
+  d->rd = 0;
   cut_end(d);
 }
 
@@ -3487,6 +3729,14 @@ void le_analog_render(le_analog* d, float* left, float* right, int32_t frames) {
     int32_t k = d->avail < frames - pos ? d->avail : frames - pos;
     memcpy(left + pos, d->blk_l + d->rd, sizeof(float) * (size_t)k);
     memcpy(right + pos, d->blk_r + d->rd, sizeof(float) * (size_t)k);
+    if (d->cut_rd < d->cut_n) {
+      const int32_t c = d->cut_n - d->cut_rd < k ? d->cut_n - d->cut_rd : k;
+      for (int32_t j = 0; j < c; ++j) {
+        left[pos + j] += d->cut_l[d->cut_rd + j];
+        right[pos + j] += d->cut_r[d->cut_rd + j];
+      }
+      d->cut_rd += c;
+    }
     d->avail -= k;
     d->rd += k;
     pos += k;

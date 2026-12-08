@@ -4,6 +4,7 @@
 #include "meld_filter.h"
 
 #include <math.h>
+#include <pthread.h>
 #include <string.h>
 
 #include "le_math.h"
@@ -442,10 +443,8 @@ static float dfm_tick(le_meld_filter* f, float x) {
  * the first branch, the odd ones the second. Computed once. */
 #define SRF_COEFS 7
 static float g_srf_coef[SRF_COEFS];
-static int g_srf_built;
 
 static void srf_build(void) {
-  if (g_srf_built) return;
   const double pi = 3.14159265358979323846;
   const double tw = 0.125;
   double k = le_tan((1.0 - tw * 2.0) * pi / 4.0);
@@ -479,7 +478,6 @@ static void srf_build(void) {
     const double x = sqrt((1.0 - w2 * k) * (1.0 - w2 / k)) / (1.0 + w2);
     g_srf_coef[n] = (float)((1.0 - x) / (1.0 + x));
   }
-  g_srf_built = 1;
 }
 
 /* One branch of first-order all-passes: y = s + a x, s = x - a y. */
@@ -495,7 +493,6 @@ static float srf_allpass(float* st, int32_t odd, float x) {
 }
 
 static void srf_init(le_meld_filter* f) {
-  srf_build();
   const float rate = f->rate;
   f->s.srf.g_on = mm_tan_warp(135113.625f / (rate + rate));
   f->s.srf.g_bw = mm_tan_warp(128679.641f / rate);
@@ -1105,7 +1102,6 @@ static void comb_reset(le_meld_filter* f) {
  * by the midpoint rule on Bessel's integral, the zeros by bisection.
  * Computed once. */
 static float g_membrane_ratio[LE_MELD_MODES];
-static int g_membrane_ready;
 
 static double lf_bessel_j(int m, double x) {
   enum { N = 96 };
@@ -1118,7 +1114,6 @@ static double lf_bessel_j(int m, double x) {
 }
 
 static void membrane_ratios(void) {
-  if (g_membrane_ready) return;
   double z[96];
   int n = 0;
   for (int m = 0; m <= 8; ++m) {
@@ -1148,7 +1143,6 @@ static void membrane_ratios(void) {
     z[j + 1] = v;
   }
   for (int i = 0; i < LE_MELD_MODES; ++i) g_membrane_ratio[i] = (float)(z[i] / z[0]);
-  g_membrane_ready = 1;
 }
 
 /* The plate's mode n on a 6-wide grid of a plate of aspect a: i =
@@ -1167,7 +1161,6 @@ static float plate_ratio(int n, float a) {
 static void modal_init(le_meld_filter* f) {
   /* a new filter's values: decay 0.45 s, damping 0.7, the control update
    * every 32 samples, due at the first */
-  membrane_ratios();
   f->s.modal.hz = 1.0f;
   f->s.modal.prm = 1.0f;
   f->s.modal.decay = 0.45f;
@@ -1986,7 +1979,19 @@ static float lf_tick(le_meld_filter* f, float x) {
 
 /* ---- the interface ---- */
 
+static void mf_build_tables(void) {
+  srf_build();
+  membrane_ratios();
+}
+
+/* Built once per process: devices are initialised on any thread, and
+ * pthread_once orders the tables' stores before every reader. */
+static pthread_once_t g_tables_once = PTHREAD_ONCE_INIT;
+
+void le_meld_filter_tables(void) { (void)pthread_once(&g_tables_once, mf_build_tables); }
+
 void le_meld_filter_init(le_meld_filter* f, float rate) {
+  le_meld_filter_tables();
   memset(f, 0, sizeof(*f));
   f->rate = rate;
   f->glide = le_expf(-1.0f / (0.005f * rate));

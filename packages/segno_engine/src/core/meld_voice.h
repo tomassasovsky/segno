@@ -267,6 +267,10 @@ typedef struct le_meld {
   int32_t sample_rate;
   uint64_t now; /* samples rendered since the device was built */
   float bpm;
+  /* the beat clock (meld_voice.c lfo_beats): its position, in beats, at
+   * the last tempo change and `now` then */
+  double beat_at;
+  uint64_t beat_from;
   float values[LE_MELD_PARAMS];
   /* the Volume's last knob position and the gain it made (meld_voice.c
    * device_volume) */
@@ -314,6 +318,9 @@ typedef struct le_meld {
   le_meld_route routes[2][LE_MELD_ROUTES];
   int32_t route_n[2];
   le_meld_voice voices[LE_MELD_VOICE_SLOTS];
+  /* Noise Loop's construction fill at the device's rate, which each
+   * oscillator copies into its buffers on first use */
+  le_meld_nl_fill nl_fill;
   /* each oscillator's three Noise Loop buffers, last so le_meld_init can
    * leave them out of its clear: they are filled on first use */
   float loops[LE_MELD_VOICE_SLOTS][LE_MELD_COPIES][2][3][LE_MELD_LOOP_MAX];

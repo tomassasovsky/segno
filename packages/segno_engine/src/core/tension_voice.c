@@ -16,6 +16,7 @@
 #include "tension_voice.h"
 
 #include <math.h>
+#include <pthread.h>
 #include <string.h>
 
 #include "le_math.h"
@@ -91,12 +92,13 @@ static float round6(float x) {
  * the one rand() is on this platform): one per device ---- */
 
 static int32_t tv_rand(uint32_t* s) {
-  const int32_t x = (int32_t)*s;
-  const int32_t hi = x / 127773, lo = x % 127773;
-  int32_t y = 16807 * lo - 2836 * hi;
+  if (*s == 0) *s = 123459876u; /* a zero state starts over from here */
+  const int64_t x = *s;
+  const int64_t hi = x / 127773, lo = x % 127773;
+  int64_t y = 16807 * lo - 2836 * hi;
   if (y < 0) y += 0x7fffffff;
   *s = (uint32_t)y;
-  return y;
+  return (int32_t)y;
 }
 
 /* ---- ramps ---- */
@@ -214,7 +216,7 @@ static int32_t clampi(float v, int32_t hi) {
   return (int32_t)v;
 }
 
-/* ---- parameters (Live's stored values) ---- */
+/* ---- parameters (the values a preset holds) ---- */
 
 typedef struct tv_param_def {
   float def, lo, hi;
@@ -517,7 +519,7 @@ static void string_sign(le_tension* d, float* f, float v) {
   for (int32_t i = 0; i < LE_TENSION_VOICE_SLOTS; ++i) d->voices[i].s.dirty = 1;
 }
 
-/* Live's link `i` (24..83) to the string. */
+/* Link `i` (24..83) to the string. */
 static void send_string(le_tension* d, int32_t i, float v, float m) {
   le_tension_string_par* sp = &d->sp;
   switch (i) {
@@ -600,6 +602,23 @@ static void send_string(le_tension* d, int32_t i, float v, float m) {
 #define K_PARK_D 9.999999747378752e-06  /* 1e-5 in float: the damper's landing, 10 um above */
 #define K_TOL 0.009999999776482582      /* 0.01 in float: the contact solves' tolerance */
 #define K_REST 0.9999899864196777       /* 0.99999 in float */
+/* Segno: the most rail a string may take, its length and rail B's read
+ * point beyond it together, so the read and the rebuild's fill never reach
+ * the sample being written. A longer string (a note below about 11.8 Hz at
+ * 48 kHz, or a bend down far enough) would wrap around the rail and sound
+ * at another pitch, or not at all. */
+#define RSPAN (LE_TENSION_RAIL - 8)
+
+/* Segno: a double to int32 as arm64's conversion gives it, saturated to
+ * INT32_MIN..INT32_MAX and NaN as 0, so every CPU computes the offsets the
+ * Mac does: a C cast of a value out of range is undefined, and x86 gives
+ * INT32_MIN for it. */
+static int32_t d2i(double x) {
+  if (x != x) return 0;
+  if (x >= 2147483647.0) return INT32_MAX;
+  if (x <= -2147483648.0) return INT32_MIN;
+  return (int32_t)x;
+}
 
 static void string_init(le_tension_string* s, double sr) {
   memset(s, 0, sizeof(*s));
@@ -751,6 +770,7 @@ static void string_run(le_tension_string* s, const le_tension_string_par* p, dou
       e = e + sr / (double)(f * C4X2);
       e = e + e;
       if (e <= (double)-s->eoff) e = (double)-s->eoff;
+      if (e > (double)(RSPAN - s->len)) e = (double)(RSPAN - s->len); /* Segno: inside the rail */
       const double fl = floor(e);
       base = (s->nut - (uint32_t)(int32_t)fl) & RMASK;
       lagrange(s, e - fl);
@@ -782,6 +802,7 @@ static void string_run(le_tension_string* s, const le_tension_string_par* p, dou
       const double hc = s->tune * 0.5;
       double H = sr / (double)(tv_exp2(pk) * C4X2) - hc;
       if (H <= 4.0) H = 4.0;
+      if (H > (double)RSPAN) H = (double)RSPAN; /* Segno: the longest string the rail holds */
       s->len = (int32_t)H;
       const int32_t half = s->len / 2;
       const double c4 = fma(sr, K_INV_C4X2, -hc); /* the C4 string's half length */
@@ -790,7 +811,7 @@ static void string_run(le_tension_string* s, const le_tension_string_par* p, dou
                               ((double)p->e_kbd.v * pkd) * (double)p->e_kbd_sign);
         const float fx = tv_exp2((float)ex);
         const double bl = (p->e_abs ? c4 : H) * (double)(tv_exp2(0.0f) * p->e_pos.v);
-        int32_t eo = (int32_t)(bl * (double)fx);
+        int32_t eo = d2i(bl * (double)fx); /* Segno: saturated, as on arm64 */
         if (half <= eo) eo = half - 1;
         if (eo < 2) eo = 1;
         s->eoff = eo;
@@ -800,7 +821,7 @@ static void string_run(le_tension_string* s, const le_tension_string_par* p, dou
         const double ex = fma((double)p->dp_vel_sign, (double)p->dp_vel.v, (double)p->dp_kbd_sign * (double)p->dp_kbd.v);
         const float fd = tv_exp2((float)(ex * pkd));
         const double dl = p->dp_abs ? c4 * (double)p->dp_pos.v : H * (double)p->dp_pos.v;
-        dof = (int32_t)(dl * (double)fd);
+        dof = d2i(dl * (double)fd); /* Segno: saturated, as on arm64 */
         if (dof > half) dof = half;
         if (dof < 2) dof = 1;
       }
@@ -823,6 +844,7 @@ static void string_run(le_tension_string* s, const le_tension_string_par* p, dou
       double e = (sr / (double)(f3 * C4X2) - hc) - (double)s->len;
       if (e <= 0.0) e = 0.0;
       e = e + e;
+      if (e > (double)(RSPAN - s->len)) e = (double)(RSPAN - s->len); /* Segno: inside the rail */
       const double fl = floor(e);
       base = (U - (uint32_t)(int32_t)fl) & RMASK;
       s->lp_b = w / (w + 2.0);
@@ -1244,7 +1266,7 @@ static void pitch_handler_run(le_tension_voice* v, int32_t n, float trig, float 
 /* Its 3-point Lagrange weights at 64 sub-sample phases, x = 1/2 + j/64. */
 static float kShiftT[3][64];
 
-static void shifter_tables(void) {
+static void build_shifter_tables(void) {
   for (int32_t j = 0; j < 64; ++j) {
     const float x = 0.5f + (float)j / 64.0f;
     kShiftT[0][j] = ((x - 1.0f) * (x - 2.0f)) * 0.5f;
@@ -1252,6 +1274,13 @@ static void shifter_tables(void) {
     kShiftT[2][j] = (x * (x - 1.0f)) * 0.5f;
   }
 }
+
+/* Built once per process: engines initialize their devices on any thread
+ * while others render, and pthread_once orders the table's stores before
+ * every reader. */
+static pthread_once_t g_shift_once = PTHREAD_ONCE_INIT;
+
+static void shifter_tables(void) { (void)pthread_once(&g_shift_once, build_shifter_tables); }
 
 static float shift_tap(const float* buf, uint32_t w, float t) {
   const int32_t i = (int32_t)t;
@@ -1263,13 +1292,25 @@ static float shift_tap(const float* buf, uint32_t w, float t) {
 /* One block: x the string, p the held pitch, shift the rise above it. */
 static void shifter_run(le_tension_voice* v, float sr, int32_t n, const float* x, float p, float shift, float* out) {
   const float r = tv_exp2(fmaf(0.0f, 0.0f, fmaf(shift, 1.0f, 0.0f)));
-  const float P = sr / tv_exp2(p + 8.03133f);
+  float P = sr / tv_exp2(p + 8.03133f);
+  /* Segno: the second tap, a period behind the first, stays inside the
+   * history; a longer period (below about 11.7 Hz at 48 kHz) would wrap
+   * around it and read the newest samples instead */
+  if (P > (float)(LE_TENSION_SHIFT / 2 - 4)) P = (float)(LE_TENSION_SHIFT / 2 - 4);
   for (int32_t j = 0; j < n; ++j) {
     const uint32_t w = (uint32_t)(v->sh_w + j) & SMASK;
     v->sh_buf[w] = x[j];
     float d = (v->sh_d + 1.0f) - r;
     if (d < 0.0f) d = P + d;
     else if (d > P) d = d - P;
+    if (d < 0.0f) {
+      /* Segno: a rise of more than a period a sample (a top note bent or
+       * glided far up) leaves d below 0 after one wrap; it then fell
+       * without bound, the crossfade grew with it to full scale and the
+       * taps read before the weight table. It wraps into the period. */
+      d = fmodf(d, P);
+      if (d < 0.0f) d = d + P;
+    }
     v->sh_d = d;
     const float y1 = shift_tap(v->sh_buf, w, d);
     const float y2 = shift_tap(v->sh_buf, w, d + P);
@@ -1329,7 +1370,7 @@ static int pole_form(int32_t i, int32_t len) {
 
 /* The formant filter's vowels: per band, its frequency as a ratio to the
  * reference and its level, for the ten vowels: data with no rule behind
- * it, the values Live's Tension stores, which reproduce its filter. */
+ * it, the values that reproduce Live's filter. */
 static const float kVowelRatio[3][10] = {
     {0x1.0p+0f, 0x1.71c714p+0f, 0x1.f684bep+0f, 0x1.3425eap+1f, 0x1.38e38ap+1f, 0x1.0e38e2p+1f, 0x1.a12f6ep+0f, 0x1.1c71c6p+0f, 0x1.2f6848p+1f, 0x1.d73acep+0f},
     {0x1.0f684ap+3f, 0x1.d7b424p+2f, 0x1.b425eep+2f, 0x1.97b424p+2f, 0x1.025edp+2f, 0x1.8e38e2p+1f, 0x1.e38e3ap+1f, 0x1.9c71c6p+1f, 0x1.1a12f4p+2f, 0x1.3bf86ap+2f},
@@ -1744,7 +1785,7 @@ static void env_init(le_tension_env* e, int on, float sr) {
   /* the setup registers each knob, which runs its handler */
   static const int32_t kOrder[] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15};
   for (size_t i = 0; i < sizeof(kOrder) / sizeof(kOrder[0]); ++i) env_changed(e, kOrder[i], sr);
-  for (int32_t i = 0; i < 5; ++i) e->seg[i].curve = 1; /* lin_exp_not_saved, last */
+  for (int32_t i = 0; i < 5; ++i) e->seg[i].curve = 1; /* every segment's curve, last */
   /* the engine's patch */
   env_knob(e, 1, &e->attack, 0.001f, sr);
   env_knob(e, 2, &e->decay, 0.001f, sr);
@@ -2440,11 +2481,43 @@ static void amp_run(le_tension_amp* a, int32_t n, const float* x, float in8, flo
   }
 }
 
-/* ---- the keys: Live's note cleaner, voice allocator and unison ---- */
+/* ---- the keys: note cleaning, voice allocation and unison ---- */
 
 static void input_push(le_tension* d, uint8_t kind, int32_t note, int32_t value, float x) {
   if (d->input_n >= LE_TENSION_INPUT) return;
   d->input[d->input_n++] = (le_tension_ev){d->event_at, kind, (uint8_t)note, (uint8_t)value, 0, x};
+}
+
+/* Segno: whether `n` more events fit and still leave room for a release
+ * of every key tracked and of a held sustain, so a release is never
+ * dropped. */
+static int input_room(const le_tension* d, int32_t n) {
+  return d->input_n + n + d->keys_n + (d->sustain_n > 0) <= LE_TENSION_INPUT;
+}
+
+static int is_expression(uint8_t kind) { return kind == EV_BEND || kind == EV_PRESSURE || kind == EV_MOD; }
+
+/* Segno: an expression change. Within a block only the last value of each
+ * kind reaches the voices; past the voices' share of the queue (half a
+ * voice's queue) the earliest change a later one of its kind replaces
+ * makes way, so a flood keeps the latest values and leaves the queues to
+ * the notes. */
+static void input_expression(le_tension* d, uint8_t kind, int32_t value, float x) {
+  int32_t n = 0, gone = -1;
+  uint32_t seen = 1u << kind;
+  for (int32_t i = d->input_n - 1; i >= 0; --i) {
+    const uint8_t k = d->input[i].kind;
+    if (!is_expression(k)) continue;
+    n++;
+    if (seen & (1u << k)) gone = i;
+    seen |= 1u << k;
+  }
+  if (n >= LE_TENSION_EVENTS / 2 || !input_room(d, 1)) {
+    if (gone < 0) return;
+    memmove(&d->input[gone], &d->input[gone + 1], sizeof(d->input[0]) * (size_t)(d->input_n - gone - 1));
+    d->input_n--;
+  }
+  input_push(d, kind, 0, value, x);
 }
 
 /* The allocator's output for slot `s` this block. */
@@ -2711,7 +2784,7 @@ static void notes_off(le_tension* d) {
   if (d->busy < 0) d->busy = 0;
 }
 
-/* midi_unison: slot i's events to its copies i + j (32 / C), copy j
+/* Unison: slot i's events to its copies i + j (32 / C), copy j
  * delayed by j times the unison delay. */
 static void unison_route(le_tension* d) {
   const int32_t C = d->copies, S = LE_TENSION_VOICE_SLOTS / C;
@@ -2763,8 +2836,7 @@ static void unison_route(le_tension* d) {
 
 /* Its lines' lengths in samples at 44.1 kHz and size 1, one set per type,
  * and the all-pass taps inside them, the same in every type: data with no
- * rule behind it, the values Live's Tension stores (the taps are slots 6..9
- * and 0..3), which reproduce its soundboard. */
+ * rule behind it, the values that reproduce Live's soundboard. */
 static const int32_t kBoardLine[4][4] = {
     {239, 288, 334, 412}, {105, 126, 238, 441}, {55, 81, 107, 152}, {287, 345, 386, 507}};
 static const int32_t kBoardTap[4] = {44, 48, 61, 71};
@@ -2843,7 +2915,7 @@ static void board_init(le_tension_board* b, float sr) {
   board_rebuild(b, sr);
 }
 
-/* Live's size k picks the factor by the band its step falls in. */
+/* Size k picks the factor by the band its step falls in. */
 static void board_size(le_tension_board* b, float k, float sr) {
   static const float kBand[5][3] = {{0.0f, 0.25f, 0.3f}, {0.25f, 0.5f, 0.7f}, {0.5f, 0.75f, 1.0f},
                                     {0.75f, 1.0f, 1.3f}, {1.0f, 1.25f, 2.0f}};
@@ -2860,7 +2932,7 @@ static void board_size(le_tension_board* b, float k, float sr) {
   }
 }
 
-/* Live's soundboard links: 115 size, 116 decay, 117 high cut, 118 low
+/* The soundboard's links: 115 size, 116 decay, 117 high cut, 118 low
  * cut, 120 mix. */
 static void board_send(le_tension_board* b, int32_t i, float v, float m, float sr) {
   const float tm = (float)f2i(m);
@@ -2891,7 +2963,7 @@ static void board_send(le_tension_board* b, int32_t i, float v, float m, float s
  * is 0. */
 static void board_run(le_tension_board* b, int32_t n, const float* in, float* out) {
   const float dg = sqrtf(b->F) * b->diff.v;
-  const float s = 0.0f; /* the stereo width, which nothing in Live sets */
+  const float s = 0.0f; /* the stereo width, which no control sets */
   for (int32_t j = 0; j < n; ++j) {
     const float x = in[j] + TINY;
     for (int32_t i = 0; i < 4; ++i) {
@@ -3035,7 +3107,7 @@ static void block(le_tension* d) {
   const int32_t n = d->block;
   const float sr = (float)d->sample_rate;
   /* the transport's 240-a-beat clock: it counts samples from the
-   * engine's build at the host's tempo, and the transport's position does
+   * engine's build at the song's tempo, and the transport's position does
    * not move it */
   float clock[LE_TENSION_BLOCK_MAX];
   {
@@ -3134,17 +3206,17 @@ static void block(le_tension* d) {
   for (int32_t v = 0; v < LE_TENSION_VOICE_SLOTS; ++v) queue_advance(&d->voices[v].q, n);
 }
 
-/* ---- Live's parameters to the engine ---- */
+/* ---- the parameters to the engine ---- */
 
 static float vfv(const float* v, int32_t p) { return v[p]; }
 
-/* A stored value as Live's parameter list sends it to the engine: link
+/* A preset's value as the engine takes it: link
  * `i` of 130 (bipolar amounts as a magnitude and a sign, the voices as a
  * count and a mono flag, the filter type as a family and a slope, the
  * LFO's division with its switch, the body as off or its type). */
 static float live_value(const float* v, int32_t i) {
-  /* the links Live fills in its parameters' order, by kind: 0 the value,
-   * 1 its magnitude, 2 its sign */
+  /* the links in the parameters' order, by kind: 0 the value, 1 its
+   * magnitude, 2 its sign */
   static const int16_t kPlain[][3] = {
       {5, LE_TENSION_FINE_TUNE, 0},           {8, LE_TENSION_PRIORITY, 0},
       {9, LE_TENSION_UNISON_DETUNE, 0},       {10, LE_TENSION_UNISON_DELAY, 0},
@@ -3331,7 +3403,7 @@ static void send_body(le_tension* d, float v) {
   }
 }
 
-/* Live's link `i` (0..129) taking the value `v`. */
+/* Link `i` (0..129) taking the value `v`. */
 static void send(le_tension* d, int32_t i, float v) {
   le_tension_ctl* p = &d->ctl;
   const float sr = (float)d->sample_rate;
@@ -3416,8 +3488,8 @@ static void send(le_tension* d, int32_t i, float v) {
       for (int32_t k = 0; k < LE_TENSION_VOICE_SLOTS; ++k) d->voices[k].pg_cnt = 1000;
       break;
     case 37: {
-      /* the exciter's type, then its three knobs again from what Live last
-       * sent, to the new exciter's own parameters */
+      /* the exciter's type, then its three knobs again from their last
+       * values, to the new exciter's parameters */
       d->sp.type = exc_type(clampi(v, 3));
       for (int32_t k = 0; k < LE_TENSION_VOICE_SLOTS; ++k) d->voices[k].s.bow_f = 0.0;
       static const int8_t kAgain[3] = {38, 43, 48};
@@ -3519,7 +3591,7 @@ static void adapter_init(le_tension* d) {
   knob_text(&d->a_q, FEXP(0.1f, 120.0f), 1.0f);
 }
 
-/* The engine's saved state, read back after its rebuild for the host's
+/* The engine's saved state, read back after its rebuild for the sample
  * rate: every value it saves, at six figures. */
 static void reload(le_tension* d) {
   adapter_init(d);
@@ -3551,8 +3623,8 @@ static void reload(le_tension* d) {
   b->dry.cur = b->dry.tgt = le_cosf(b->mix.v), b->dry.cnt = 0;
   b->wet.cur = b->wet.tgt = le_sinf(b->mix.v) * 0x1.666666p-2f, b->wet.cnt = 0;
   board_rebuild(b, (float)d->sample_rate);
-  /* the body's level snaps to its saved value; Live's own, at a step of
-   * its own, comes back as a ramp */
+  /* the body's level snaps to its saved value; the level control, at a
+   * step of its own, comes back as a ramp */
   d->body_level.v = round6(d->body_level.v);
   {
     /* the square curve's step from a value */
@@ -3653,7 +3725,7 @@ int32_t le_tension_init(le_tension* d, int32_t sample_rate) {
   d->bend_range = 1.0f / 6.0f;
   for (int32_t k = 0; k < 6; ++k) d->f_sign[k] = 1.0f;
   /* the filter adapter's knobs, read back from the filter's patch before
-   * Live's first send */
+   * the first values arrive */
   knob_text(&d->a_cut, FEXP(30.0f, 22000.0f), 295.001f);
   knob_text(&d->a_q, FEXP(0.1f, 120.0f), 0.361116f);
   for (int32_t v = 0; v < LE_TENSION_VOICE_SLOTS; ++v) glide_coef(&d->voices[v], p, sr);
@@ -3668,10 +3740,11 @@ int32_t le_tension_init(le_tension* d, int32_t sample_rate) {
 }
 
 /* The engine seeds the stream as it builds itself and draws 128 values
- * at once (for a table nothing reads). */
+ * at once (for a table nothing reads). A seed that is a multiple of
+ * 2^31 - 1 draws 0 once, then starts over as a zero seed does. */
 void le_tension_seed(le_tension* d, uint32_t seed) {
   if (d == NULL) return;
-  d->rng = seed == 0 ? 123459876u : seed % 0x7fffffffu;
+  d->rng = seed;
   for (int32_t k = 0; k < 128; ++k) (void)tv_rand(&d->rng);
 }
 
@@ -3681,18 +3754,18 @@ void le_tension_set_values(le_tension* d, const float* values) {
   memcpy(old, d->values, sizeof(old));
   for (int32_t p = 0; p < LE_TENSION_PARAMS; ++p) d->values[p] = le_tension_clamp(p, values[p]);
   if (!d->loaded) {
-    /* Live sends every value at load; the engine, built at 44.1 kHz, then
-     * rebuilds itself for any other host rate from its state saved as text
-     * and is sent them all again. A new exciter type is sent the three
-     * exciter knobs again from what Live last sent, which at the first send
-     * is nothing yet: step 0 (the read-back skips them; the hammer's mass
+    /* Every value arrives at load; the engine, built at 44.1 kHz, then
+     * rebuilds itself for any other sample rate from its state saved as
+     * text and takes them all again. A new exciter type takes the three
+     * exciter knobs again from their last values, which at the first load
+     * are none yet: step 0 (the read-back skips them; the hammer's mass
      * takes the preset's step, not the patch's value, where the two steps
      * are the same) */
     for (int32_t i = 0; i < LE_TENSION_LINKS; ++i) {
       if (i != 2) send(d, i, live_value(d->values, i));
     }
     if (d->sample_rate == 44100) {
-      /* built at the host's rate already: the engine only resets */
+      /* built at this rate already: the engine only resets */
       for (int32_t v = 0; v < LE_TENSION_VOICE_SLOTS; ++v) voice_reset(d, &d->voices[v]);
       d->loaded = 1;
       return;
@@ -3721,13 +3794,16 @@ void le_tension_set_tempo(le_tension* d, float bpm) {
 int32_t le_tension_note_on(le_tension* d, uint32_t origin, int32_t note, int32_t velocity, int chord) {
   (void)chord;
   if (d == NULL || note < 0 || note > 127 || velocity < 1 || velocity > 127) return -1;
+  if (!input_room(d, 2)) return -1; /* Segno: no room before the next block */
+  /* Segno: a new key past the table could never be released: refused */
+  if (d->keys_n >= LE_TENSION_HELD_MAX && !le_tension_held(d, origin)) return -1;
   for (int32_t i = 0; i < d->keys_n; ++i) {
     if (d->keys[i].origin != origin) continue;
     input_push(d, EV_OFF, d->keys[i].note, 64, 0.0f);
     d->keys[i] = d->keys[--d->keys_n];
     break;
   }
-  if (d->keys_n < LE_TENSION_HELD_MAX) d->keys[d->keys_n++] = (le_tension_key){origin, note};
+  d->keys[d->keys_n++] = (le_tension_key){origin, note};
   input_push(d, EV_ON, note, velocity, 0.0f);
   return 0;
 }
@@ -3755,7 +3831,7 @@ int32_t le_tension_sustain(le_tension* d, uint32_t origin, int on) {
     return 0;
   }
   if (at >= 0) return 0;
-  if (d->sustain_n >= LE_TENSION_SUSTAIN_MAX) {
+  if (d->sustain_n >= LE_TENSION_SUSTAIN_MAX || (d->sustain_n == 0 && !input_room(d, 2))) {
     d->sustain_refused++;
     return -1;
   }
@@ -3770,11 +3846,11 @@ void le_tension_expression(le_tension* d, int32_t kind, float value) {
     /* a 14-bit bend, as the engine scales it */
     int32_t i = (int32_t)lrintf(clampf(value, -1.0f, 1.0f) * 8192.0f);
     if (i > 8191) i = 8191;
-    input_push(d, EV_BEND, 0, 0, (i >= 0 ? 0x1.0008p-13f : 0x1.0p-13f) * (float)i);
+    input_expression(d, EV_BEND, 0, (i >= 0 ? 0x1.0008p-13f : 0x1.0p-13f) * (float)i);
   } else if (kind == LE_SYNTH_MOD) {
-    input_push(d, EV_MOD, 0, (int32_t)lrintf(clampf(value, 0.0f, 1.0f) * 127.0f), 0.0f);
+    input_expression(d, EV_MOD, (int32_t)lrintf(clampf(value, 0.0f, 1.0f) * 127.0f), 0.0f);
   } else if (kind == LE_SYNTH_PRESSURE) {
-    input_push(d, EV_PRESSURE, 0, 0, (float)lrintf(clampf(value, 0.0f, 1.0f) * 127.0f) * C127);
+    input_expression(d, EV_PRESSURE, 0, (float)lrintf(clampf(value, 0.0f, 1.0f) * 127.0f) * C127);
   }
 }
 
@@ -3823,15 +3899,13 @@ int32_t le_tension_fade_oldest(le_tension* d, int released) {
   return n;
 }
 
-/* The voices playing; a note waiting for the next block, or the body
- * still ringing, counts as one, so the engine renders it. */
+/* The voices playing; any event waiting for the next block, or the body
+ * still ringing, counts as one, so the engine renders it and the events
+ * reach the device. */
 int32_t le_tension_active(const le_tension* d) {
   if (d == NULL) return 0;
   if (d->count > 0) return d->count;
-  for (int32_t i = 0; i < d->input_n; ++i) {
-    if (d->input[i].kind == EV_ON) return 1;
-  }
-  return d->tail_active ? 1 : 0;
+  return d->input_n > 0 || d->tail_active ? 1 : 0;
 }
 
 int32_t le_tension_fading(const le_tension* d) {

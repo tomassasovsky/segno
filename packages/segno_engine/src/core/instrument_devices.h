@@ -56,6 +56,10 @@ extern const le_inst_device le_inst_devices[LE_INST_DEVICE_COUNT];
 /* The entry for `id`, or NULL when it names no device. */
 const le_inst_device* le_inst_device_find(int32_t id);
 
+/* The bytes at the start of each instance of `dv` the engine prefaults:
+ * the whole instance, but for buffers the device fills only on first use. */
+size_t le_inst_device_prefault(const le_inst_device* dv);
+
 #ifdef __cplusplus
 }
 #endif

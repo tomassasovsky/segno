@@ -156,7 +156,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 - Against Live's renders: 376 of 436 fit renders and 100 of 201 held out
   below -90 dB (373 of 377 and 96 of 100 with no random source); the fitted
   model nulled 61 and none. What stays
-  apart is Live's own random draws (Keyboard and Vibrato Error, the LFO's
+  apart is Live's random draws (Keyboard and Vibrato Error, the LFO's
   random waves) and eight renders: one mono chord whose simultaneous
   releases reach the device in another order, and two gliding presets
   whose notes above C4 differ slightly (open).
@@ -164,6 +164,15 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
   engine's build and the render, as Live's renders show: the transport's
   clock and the idle voices' round robin count from the build, so the
   synced LFOs and the idle voices' vibrato now null (11 more renders).
+- 2026-12-08, from the PR's review: a note below the rail's range (under
+  about 11.8 Hz at 48 kHz) or a bend down past it keeps the longest string
+  the rail holds, the pitch shifter's period stays inside its history and
+  its delay wraps into the period (the top keys bent far up no longer sit
+  at the clip), the shifter's tables are built once under pthread_once,
+  any waiting event wakes an idle device so expression moves no longer
+  crowd out the next note, the event queue keeps room for every release,
+  a new key past 128 is refused, and a seed of 2^31 - 1 no longer stops
+  the random stream. No render of the check moves.
 - Details the fit had missed: the engine rebuilds itself at load
   for any rate but 44.1 kHz and keeps a value on a whole step as its own
   six-figure text; the filter's adapter keeps its own knobs; a voice ends

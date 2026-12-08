@@ -292,7 +292,9 @@ typedef struct le_tension {
 float le_tension_default(int32_t param);
 float le_tension_clamp(int32_t param, float value);
 int32_t le_tension_init(le_tension* d, int32_t sample_rate);
-/* Seeds the device's random stream (the engine's clock-seeded one). */
+/* Seeds the device's random stream (Keyboard Error, Vibrato Error), as the
+ * C library's srand() seeds rand(). le_tension_init seeds it with 1; the
+ * engine does not reseed it, so every instance draws the same values. */
 void le_tension_seed(le_tension* d, uint32_t seed);
 void le_tension_set_values(le_tension* d, const float* values);
 int32_t le_tension_note_on(le_tension* d, uint32_t origin, int32_t note, int32_t velocity, int chord);
