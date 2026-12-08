@@ -138,8 +138,6 @@ static const eqv_kind k_kinds[] = {
  * round differently from the reference (within LE_EQV_LIMIT_DB). Every
  * other kind must be bit-identical. */
 static const char* const k_reordered[] = {
-    /* the cabinet's 64 direct taps summed in four vector sums */
-    "ampcab",
     /* SEG-122: the Room reverb no longer runs the Dub-Verb's network
      * (le_vb_network), and GCC on arm64 fuses that code's multiply-adds
      * differently with one caller left (-138.5 dBFS, Big Clouds 1) */
@@ -151,13 +149,18 @@ static const char* const k_reordered[] = {
 static const char* const k_moved[] = {
     /* #1616: the second voice takes the low band's share by owner. */
     "dualoct",
-    /* #1628: the ladder's level fit to the Looper X; #1888: its corner. */
+    /* SEG-123: the LPF, Pumper and Slicer match the Looper X's. */
     "lpf",
+    "pumper",
+    "slicer",
     /* SEG-98: PSOLA's grain/dry crossfade ramps, so a note from silence
      * does not click. */
     "smarttune",
     /* SEG-121: the delay that matches the Looper X's. */
     "modedelay",
+    /* SEG-120: the Overdrive and the amp match the Looper X's. */
+    "overdrive",
+    "ampcab",
     /* SEG-124: the Mod's modes match the Looper X. */
     "mod",
     /* SEG-122: the Room reverb and the Spring matched to the Looper X's
@@ -636,7 +639,10 @@ int main(int argc, char** argv) {
       fprintf(stderr, "effect type %d is missing from the kinds\n", t);
       return 2;
     }
-    if (g_ref.width(t) != g_new.width(t)) {
+    /* A moved kind may have gained a setting (the Amp+Cab's voicing,
+     * SEG-120); every other must read what the reference reads. */
+    if (g_ref.width(t) != g_new.width(t) &&
+        !kind_listed(k_moved, kind_index(t))) {
       fprintf(stderr, "type %d: %d settings in the reference, %d now\n", t,
               g_ref.width(t), g_new.width(t));
       return 2;

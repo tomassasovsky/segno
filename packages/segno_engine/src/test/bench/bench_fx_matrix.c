@@ -252,13 +252,35 @@ static const mx_known k_known[] = {
      * the whole partials lifted both rates' about 3 dB. */
     {"dualoct", MX_ENVELOPE, 96000, 3.0},
     {"dualoct", MX_RESPONSE, 96000, 5.0},
-    /* The Overdrive at 44.1 kHz (Lead Crunch, Drive 98.7 %): -59.9 dB at
-     * 8x. Its clipped part's small-signal gain, fitted to the Looper X in
-     * #1663, is 1.6 times the old fit's at that drive, so its square wave's
-     * edges are steeper. 16x cleared it in a trial but doubled the kind's
-     * cost at 44.1 kHz, which shares its admission charge with 48 kHz, the
-     * console's rate; 48 and 96 kHz read -62.7 dB. */
-    {"overdrive", MX_ALIAS, 44100, -58.9},
+    /* The Overdrive and the Amp+Cab match the Looper X (SEG-120), which
+     * aliases: it runs the Overdrive at twice the rate and the amp at the
+     * rate, and the rig's captures fold as these do. Worst over the
+     * factory settings (the full run): the Overdrive -39.7 dB at 48 kHz,
+     * -38.1 at 44.1, -46.4 at 96 (Rhythm Dirty, Lead Crunch); the Amp
+     * -22.4 at 48, -21.9 at 44.1, -31.7 at 96 (Lead Wet). Away from 48 kHz
+     * both design their filters for the rate as the Looper X would, which
+     * parts from 48 kHz's response at the top: at 16 kHz the Overdrive
+     * 1.2 dB at 44.1 and 3.2 at 96, the Amp 2.8 at 44.1 and 6.1 at 96 (the
+     * Studio Dist). */
+    {"overdrive", MX_RESPONSE, 44100, 2.3},
+    {"overdrive", MX_RESPONSE, 96000, 4.3},
+    {"overdrive", MX_ALIAS, 44100, -37.1},
+    {"overdrive", MX_ALIAS, 48000, -38.7},
+    {"overdrive", MX_ALIAS, 96000, -45.4},
+    {"ampcab", MX_RESPONSE, 44100, 3.9},
+    {"ampcab", MX_RESPONSE, 96000, 7.2},
+    {"ampcab", MX_ALIAS, 44100, -20.9},
+    {"ampcab", MX_ALIAS, 48000, -21.4},
+    {"ampcab", MX_ALIAS, 96000, -30.7},
+    /* The Slicer and LPF that match the Looper X (SEG-123) at 96 kHz: 2.71
+     * and 2.82 dB off their 48 kHz response in the 16 kHz band. Both have
+     * a stage whose coefficients do not follow the rate: the Slicer reads
+     * 0.75 of one frame and 0.25 of the next, a gentle low-pass that sits
+     * an octave higher at 96 kHz, and the LPF's two sections after its
+     * twice-run ladder are fixed. They match the pedal at 48 kHz, its
+     * rate. */
+    {"slicer", MX_RESPONSE, 96000, 3.8},
+    {"lpf", MX_RESPONSE, 96000, 3.9},
     /* The Room reverb at 44.1 and 96 kHz (SEG-122, Studio Rack / El Piano
      * Wet the worst): envelope 4.1 dB. The kernel sets each line to a
      * whole number of samples at the rate ((int)(rate / 48000 x length)),

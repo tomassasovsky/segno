@@ -61,6 +61,7 @@ extension EngineLocalizations on AppLocalizations {
     'treble' => paramTreble,
     'modern' => paramModern,
     'cabinet' => paramCabinet,
+    'voicing' => paramVoicing,
     'mod_mode' => paramMode,
     'studio_mod_mode' => paramMode,
     'length' => paramLength,
