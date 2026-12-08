@@ -263,6 +263,55 @@ static void test_amp_drive_change_glides(void) {
   dyn_free(fx);
 }
 
+/* A print stands for an amp that has been running: in a 0.5 s loop's kept
+ * pass the Studio Dist's bias no longer glides (it would for over a second
+ * from a fresh amp's power-on), so the pass repeats: its first and last
+ * cycles of a steady tone are the same. */
+static void test_amp_print_is_steady(void) {
+  printf("test_amp_print_is_steady\n");
+  const int sr = 48000, len = sr / 2, period = 96; /* 500 Hz, 250 cycles */
+  static float dry[48000 / 2], print[2 * (48000 / 2)];
+  for (int i = 0; i < len; ++i) {
+    dry[i] = 0.3f * LX_TAB48[(i % period) / 2];
+  }
+  int32_t types[LE_FX_MAX] = {LE_FX_AMP_CAB};
+  int32_t enabled[LE_FX_MAX] = {1};
+  static float params[LE_FX_MAX][LE_FX_PARAMS];
+  amp_params(params[0], 0.5f, 0.5f, 0.5f, 0.5f, 0, 1);
+  le_fx_chan chan[LE_FX_MAX];
+  memset(chan, 0, sizeof(chan));
+  le_fx_frozen_chain chain;
+  le_fx_frozen_fill(&chain, 1, 0, 1, types, enabled, params, chan, 0, 0);
+  CHECK(le_fx_print(&chain, 1, dry, 0, 1.0f, len, sr, sr, print, NULL,
+                    NULL) == LE_OK);
+  double e = 0.0, r = 0.0;
+  for (int i = 0; i < period; ++i) {
+    const double a = print[2 * i], b = print[2 * (len - period + i)];
+    e += (a - b) * (a - b);
+    r += a * a;
+  }
+  const double db = 10.0 * log10(e / r + 1e-30);
+  printf("  first against last cycle: %.1f dB\n", db);
+  CHECK(db < -80.0);
+}
+
+/* A cabinet change lands at once, as on the Looper X: the new row's
+ * coefficients and its level in one step, no fade. */
+static void test_amp_cabinet_change_lands_at_once(void) {
+  printf("test_amp_cabinet_change_lands_at_once\n");
+  static le_lx_amp a, b;
+  le_lx_amp_prepare(&a, 48000);
+  le_lx_amp_guitar(&a, 0.5f, 0.5f, 0.5f, 0.5f, 7.0f / 11.0f);
+  le_lx_amp_settle(&a);
+  le_lx_amp_prepare(&b, 48000);
+  le_lx_amp_guitar(&b, 0.5f, 0.5f, 0.5f, 0.5f, 2.0f / 11.0f);
+  le_lx_amp_settle(&b);
+  le_lx_amp_set(&a, LE_LX_AMP_CAB_MODEL, 2.0f / 11.0f);
+  CHECK(a.out == b.out);
+  CHECK(a.res1_k == b.res1_k && a.res2_k == b.res2_k && a.midf_k == b.midf_k);
+  CHECK(a.tap1 == b.tap1 && a.tap2 == b.tap2);
+}
+
 static void run_amp_cab_tests(void) {
   test_amp_matches_the_reference();
   test_amp_is_mono();
@@ -272,4 +321,6 @@ static void run_amp_cab_tests(void) {
   test_amp_studio_ignores_modern();
   test_amp_glides_stop_where_the_looper_x_does();
   test_amp_drive_change_glides();
+  test_amp_print_is_steady();
+  test_amp_cabinet_change_lands_at_once();
 }

@@ -91,8 +91,9 @@ const Map<TrackEffectType, int> kFxKindCostNs = {
 /// kernels they replaced (an 8x and 4x oversampled curve; the Amp's
 /// partitioned-convolution cabinet), measured the same way in #1755. The
 /// kernels that match the Looper X (SEG-120) do less: the Overdrive runs 2x
-/// inside, the amp at the rate with IIR cabinets, the same work a frame at
-/// every rate. `bench_fx_cpu --paced --kind` on an M4 Pro put them at about
+/// inside (8 resampler taps a phase at 44.1 and 48 kHz, 6 at 88.2 and
+/// 96 kHz, none from 176.4 kHz), the amp at the rate with IIR cabinets, the
+/// same work a frame at every rate. `bench_fx_cpu --paced --kind` on an M4 Pro put them at about
 /// 0.55 and 0.57 of the earlier kernels at 44.1 and 48 kHz (a heavily
 /// loaded machine, so only the readings that agreed), so these figures
 /// over-charge them until they are measured on the console.

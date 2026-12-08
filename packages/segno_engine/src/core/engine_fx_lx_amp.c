@@ -124,6 +124,9 @@ void le_lx_amp_set(le_lx_amp* a, int k, float v) {
       int row = (int)(v * 10.0f + 0.5f);
       if (row < 0) row = 0;
       if (row > 11) row = 11;
+      /* The cabinet changes at once, its coefficients, comb taps and level
+       * together, as on the Looper X: its racks send the Cab knob straight
+       * to the amp, with no fade. */
       for (int j = 0; j < 12; ++j) {
         le_lx_amp_set(a, 12 + j, LE_LX_AMP_CAB[row][j]);
       }
@@ -238,6 +241,15 @@ void le_lx_amp_settle(le_lx_amp* a) {
   a->out_step = 0.0f;
   a->dirty = 0;
   a->glide = 0;
+}
+
+void le_lx_amp_stall_bias(le_lx_amp* a) {
+  const float rate = a->glide_rate * 0.100000001f;
+  for (long n = 0; n < 50000000L; ++n) {
+    const float o = a->bias;
+    a->bias = o + (a->bias_tgt - o) * rate;
+    if (a->bias == o) break;
+  }
 }
 
 /* One glide's step for the block: snapped when under 1e-6, which ends

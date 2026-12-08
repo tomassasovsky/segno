@@ -116,6 +116,11 @@ void le_lx_amp_studio(le_lx_amp* a, float drive, float bass, float treble,
  * fresh instance). The bias keeps gliding per frame. */
 void le_lx_amp_settle(le_lx_amp* a);
 
+/* Runs the bias glide from where it is until float rounding stalls it, the
+ * point a running amp's bias sits at: some 1e5 steps at 48 kHz, so not on
+ * the audio thread. */
+void le_lx_amp_stall_bias(le_lx_amp* a);
+
 /* The start of a block: each glide's step for the block, or the glide
  * snapped once its step is under 1e-6. */
 void le_lx_amp_block(le_lx_amp* a);

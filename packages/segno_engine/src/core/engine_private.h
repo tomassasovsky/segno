@@ -769,6 +769,11 @@ typedef struct le_fx_state {
    * checks its counter against it as a live chain does; 0 for a state
    * nobody clocks. */
   int32_t clocked;
+  /* 1 for a frozen render (a print, Bounce, a heard tail:
+   * le_fx_frozen_state_init), which stands for a chain that has been
+   * running: a kind whose state takes longer than a lap to settle lands in
+   * its steady state when its block is made (LE_FX_DYN_STEADY). */
+  int32_t steady;
   float svf_ic1[LE_FX_MAX][2];
   float svf_ic2[LE_FX_MAX][2];
   float lfo[LE_FX_MAX][2];

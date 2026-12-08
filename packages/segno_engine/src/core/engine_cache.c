@@ -1805,6 +1805,7 @@ int32_t le_fx_frozen_state_init(le_fx_state* fx, const le_fx_frozen_chain* c,
   fx->hop_seed = c->hop_seed;
   fx->clock = c->clock0;
   fx->clocked = 1;
+  fx->steady = 1;
   int32_t bits[LE_FX_MAX];
   le_fx_frozen_bits(c, from, to, bits);
   /* Seed the enable-crossfade runtime per EFFECTIVE bit, mirroring the live

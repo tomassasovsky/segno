@@ -4182,6 +4182,9 @@ typedef struct le_fx_dyn_head {
 #define LE_FX_DYN_NEW_RATE 2 /* the sample rate changed */
 #define LE_FX_DYN_CHANGED 4  /* the settings or the rate changed, or settle */
 #define LE_FX_DYN_SETTLE 8   /* the block was just cleared: land at once */
+/* With LE_FX_DYN_SETTLE, in a frozen render (le_fx_state::steady): land in
+ * the steady state a running chain would be in. */
+#define LE_FX_DYN_STEADY 16
 
 /* Returns 0 when nothing changed and nothing moves; otherwise LE_FX_DYN_RUN
  * with the other bits saying what changed, and the rate and settings
@@ -6626,19 +6629,6 @@ static int fx_os_latency_vt(const le_fx_state* fx, int slot, int32_t type,
   return lat;
 }
 
-/* A one-pole filter in trapezoidal form: g = tan(pi fc / sr). */
-static inline float le_onepole_lp(float* s, float g1, float x) {
-  const float v = (x - *s) * g1; /* g1 = g / (1 + g) */
-  const float y = v + *s;
-  *s = y + v;
-  return y;
-}
-
-static float le_onepole_g1(double hz, int sr) {
-  const double g = le_prewarp(hz, sr);
-  return (float)(g / (1.0 + g));
-}
-
 /* A one-pole high-pass's coefficients (bilinear, prewarped). */
 static void le_hp1_design(double hz, int sr, float* b0, float* a1) {
   const double k = le_prewarp(hz, sr);
@@ -6662,8 +6652,9 @@ static inline float le_hp1_tick(float b0, float a1, float* z, float x) {
  * (0 dB on the OvDrive). Against the rig's captures (s19lofi, a residual
  * over the level ladders and sweeps, knobs fitted to the rig's offsets) it
  * leaves -92 to -94 dB on the OvDrive and -98.4 dB mean on the Distort.
- * Each channel runs alone; a setting lands at once, as on the Looper X.
- * No latency. */
+ * Each channel runs alone; a setting lands at once, as on the Looper X,
+ * whose parameter update rebuilds the pedal's coefficients with no glide:
+ * a large Level or Drive step steps the output there too. No latency. */
 static const le_fx_param_desc LE_FX_OVERDRIVE_PARAMS[] = {
     {"drive", LE_FX_UNIT_PERCENT, 0, 0.0f, 100.0f, LE_FX_CURVE_LINEAR, 0.09f,
      0},
@@ -6749,7 +6740,9 @@ static void fx_amp_cab_update(void* ks, le_fx_dyn_head* h, const float* p,
     for (int i = 0; i < 4; ++i) {
       q[i] = p[i] < 0.0f ? 0.0f : p[i] > 1.0f ? 1.0f : p[i];
     }
-    /* UI cabinet i (a choice of 12) is the amp's Cab Model i / 11 */
+    /* UI cabinet i (a choice of 12) is the amp's Cab Model i / 11, row
+     * (int)(v * 10 + 0.5): the first 4x10" (6) lands on the 2x12"'s row 5,
+     * as on the Looper X (test_amp_first_4x10_is_the_2x12) */
     int cab = (int)(p[4] * 11.0f + 0.5f);
     cab = cab < 0 ? 0 : cab > 11 ? 11 : cab;
     if (p[5] >= 0.5f) { /* STUDIO */
@@ -6759,6 +6752,10 @@ static void fx_amp_cab_update(void* ks, le_fx_dyn_head* h, const float* p,
     }
   }
   if (fresh) le_lx_amp_settle(&a->amp);
+  /* A frozen render stands for an amp that has been running: its bias
+   * starts where its glide from power-on stalls, rather than gliding for
+   * over a second inside a short loop's kept pass. Off the audio thread. */
+  if (fresh && (f & LE_FX_DYN_STEADY)) le_lx_amp_stall_bias(&a->amp);
 }
 
 static void fx_amp_cab_kprocess(void* ks, float* l, float* r) {
@@ -9646,8 +9643,9 @@ static void* fx_kind_state(le_fx_state* fx, int s, int32_t ty, int sr,
       LE_FX[ty].beat(st,
                      now + (double)(LE_FX_UPDATE_FRAMES - 1) * (double)qpf);
     }
-    const int f = le_fx_dyn_begin(&b->h, b->last, p,
-                                   (size_t)le_fx_param_width(ty), sr, b->settle);
+    int f = le_fx_dyn_begin(&b->h, b->last, p,
+                             (size_t)le_fx_param_width(ty), sr, b->settle);
+    if ((f & LE_FX_DYN_SETTLE) && fx->steady) f |= LE_FX_DYN_STEADY;
     LE_FX[ty].update(st, &b->h, p, sr, f);
     b->settle = 0;
   }
