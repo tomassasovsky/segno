@@ -346,7 +346,7 @@ static void test_electric_note_during_fade(void) {
     CHECK(le_electric_note_on(&g_electric, 2, 64, 100, 0) == 0);
     le_electric_render(&g_electric, l, r, 960);
     if (c) le_electric_cut(&g_electric);
-    else CHECK(le_electric_fade_oldest(&g_electric) == 1);
+    else CHECK(le_electric_fade_oldest(&g_electric, 0) == 1);
     CHECK(le_electric_note_on(&g_electric, 3, 67, 100, 0) == 0);
     le_electric_render(&g_electric, l, r, 960);
     CHECK(le_electric_held(&g_electric, 3) == 1);
@@ -373,7 +373,7 @@ static void test_electric_reset_clears_delays(void) {
   }
   CHECK(le_electric_sustain(&g_electric, 999, 1) == 0);
   CHECK(g_electric.queue_n == 1);
-  CHECK(le_electric_fade_oldest(&g_electric) == 1);
+  CHECK(le_electric_fade_oldest(&g_electric, 0) == 1);
   le_electric_render(&g_electric, l, r, 96);
   for (int32_t i = 0; i < LE_ELECTRIC_VOICE_SLOTS; ++i) {
     const le_electric_voice* v = &g_electric.voices[i];
@@ -404,7 +404,7 @@ static void test_electric_overflow_start(void) {
   for (int32_t i = 0; i < LE_ELECTRIC_VOICE_SLOTS; ++i) {
     if (g_electric.slot[i].held && g_electric.slot[i].note == 100) at = i;
   }
-  CHECK(at >= 0 && le_electric_oldest(&g_electric) < g_electric.slot[at].start);
+  CHECK(at >= 0 && le_electric_oldest(&g_electric, 0) < g_electric.slot[at].start);
 }
 
 /* A voice the engine has begun to fade counts as fading, not active, from
@@ -417,7 +417,7 @@ static void test_electric_fade_counts(void) {
   CHECK(le_electric_note_on(&g_electric, 2, 64, 100, 1) == 0);
   le_electric_render(&g_electric, l, r, 96);
   CHECK(le_electric_active(&g_electric) == 2 && le_electric_fading(&g_electric) == 0);
-  CHECK(le_electric_fade_oldest(&g_electric) == 1);
+  CHECK(le_electric_fade_oldest(&g_electric, 0) == 1);
   CHECK(le_electric_active(&g_electric) == 1 && le_electric_fading(&g_electric) == 1);
 }
 

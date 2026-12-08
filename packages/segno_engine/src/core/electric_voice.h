@@ -177,10 +177,11 @@ void le_electric_set_voice_limit(le_electric* d, int32_t limit);
 /* The voice budget: the start number of the oldest voice playing, or
  * UINT64_MAX when none plays (le_electric_share_clock numbers them from a counter
  * shared with the engine's other instruments); le_electric_fade_oldest fades that
- * voice and returns 1, or 0 when none plays. */
+ * voice and returns 1, or 0 when none plays. With `released`, only a voice
+ * whose key was let go (released, or held on by sustain) counts. */
 void le_electric_share_clock(le_electric* d, uint64_t* clock);
-uint64_t le_electric_oldest(const le_electric* d);
-int32_t le_electric_fade_oldest(le_electric* d);
+uint64_t le_electric_oldest(const le_electric* d, int released);
+int32_t le_electric_fade_oldest(le_electric* d, int released);
 void le_electric_set_tempo(le_electric* d, float bpm);
 /* The samples the block already run holds: a note reaches the voices after
  * them. */

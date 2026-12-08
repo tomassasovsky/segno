@@ -411,6 +411,34 @@ static void test_engine_analog_midi(void) {
   le_engine_destroy(e);
 }
 
+static int32_t gap_analog_on(void* d, uint32_t o, int32_t n, int32_t v, int c) {
+  return le_analog_note_on(d, o, n, v, c);
+}
+static void gap_analog_off(void* d, uint32_t o) { le_analog_note_off(d, o); }
+static void gap_analog_render(void* d, float* l, float* r, int32_t n) {
+  le_analog_render(d, l, r, n);
+}
+static void* gap_analog_inst(le_engine* e) { return eng_analog(e, 1); }
+static int32_t gap_analog_silent(const void* d) {
+  return le_analog_active(d) == 0 && le_analog_fading(d) == 0;
+}
+
+/* Analog with its LFO free-running (no gate reset) on chain 1's cutoff. */
+static void test_engine_analog_idle_slot_keeps_time(void) {
+  printf("test_engine_analog_idle_slot_keeps_time\n");
+  static float values[LE_ANALOG_PARAMS];
+  for (int p = 0; p < LE_ANALOG_PARAMS; ++p) values[p] = le_analog_default(p);
+  values[LE_ANALOG_CHAIN(0, LE_ANALOG_LFO_ON)] = 1.0f;
+  values[LE_ANALOG_CHAIN(0, LE_ANALOG_LFO_GATE_RESET)] = 0.0f;
+  values[LE_ANALOG_CHAIN(0, LE_ANALOG_LFO_SPEED)] = 0.3f;
+  values[LE_ANALOG_CHAIN(0, LE_ANALOG_FILTER_LFO_CUTOFF)] = 0.6f;
+  CHECK(le_analog_init(&g_analog, INS_SR) == 0);
+  le_analog_set_values(&g_analog, values);
+  le_analog_set_voice_limit(&g_analog, 32);
+  const gap_device ref = {&g_analog, gap_analog_on, gap_analog_off, gap_analog_render};
+  gap_check(LE_INST_DEVICE_ANALOG, values, ref, gap_analog_inst, gap_analog_silent);
+}
+
 static void run_analog_tests(void) {
   test_analog_levels();
   test_analog_c4_period();
@@ -426,6 +454,7 @@ static void run_analog_tests(void) {
   test_analog_curves();
   test_analog_glide();
   test_engine_analog_slot_matches_offline();
+  test_engine_analog_idle_slot_keeps_time();
   test_engine_analog_params_and_switching();
   test_engine_analog_midi();
 }

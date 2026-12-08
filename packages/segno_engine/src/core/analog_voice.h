@@ -276,10 +276,11 @@ void le_analog_set_voice_limit(le_analog* d, int32_t limit);
 /* The voice budget: the start number of the oldest voice playing, or
  * UINT64_MAX when none plays (le_analog_share_clock numbers them from a counter
  * shared with the engine's other instruments); le_analog_fade_oldest fades the
- * whole device, as a cut. */
+ * whole device, as a cut. With `released`, only while no key holds a voice,
+ * as the cut then ends only released or sustained ones. */
 void le_analog_share_clock(le_analog* d, uint64_t* clock);
-uint64_t le_analog_oldest(const le_analog* d);
-int32_t le_analog_fade_oldest(le_analog* d);
+uint64_t le_analog_oldest(const le_analog* d, int released);
+int32_t le_analog_fade_oldest(le_analog* d, int released);
 void le_analog_set_tempo(le_analog* d, float bpm);
 void le_analog_render(le_analog* d, float* left, float* right, int32_t frames);
 int32_t le_analog_active(const le_analog* d);
