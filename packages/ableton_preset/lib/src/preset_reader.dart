@@ -174,9 +174,12 @@ abstract final class AbletonPresetReader {
     return StoredValue(raw);
   }
 
+  /// A range bound, or null when it is absent, does not parse, or is not
+  /// finite (`NaN`, `Infinity`): a bound like that is no bound.
   static double? _number(XmlElement? element) {
     final raw = element?.getAttribute('Value');
-    return raw == null ? null : double.tryParse(raw);
+    final value = raw == null ? null : double.tryParse(raw);
+    return value != null && value.isFinite ? value : null;
   }
 
   /// `dart:io`'s decoder returns what it could decode from a cut-short

@@ -284,6 +284,29 @@ void main() {
       expect(values['Global_Glide'], const NumberValue(0));
     });
 
+    test('reads a number whose stored range is not finite', () {
+      final preset = _drift(
+        _with({
+          'Filter_Frequency': manual(
+            'Filter_Frequency',
+            440,
+            min: double.nan,
+            max: 19999.9961,
+          ),
+          'Filter_HiPassFrequency': manual(
+            'Filter_HiPassFrequency',
+            99999,
+            min: 9.99999905,
+            max: double.nan,
+          ),
+        }),
+      );
+      final values = schema.read(preset);
+      expect(values.values['Filter_Frequency'], const NumberValue(440));
+      expect(values.values['Filter_HiPassFrequency'], const NumberValue(20480));
+      expect(values.unmapped, isEmpty);
+    });
+
     test("keeps a value at Live's computed range ends", () {
       final preset = _drift(
         _with({
