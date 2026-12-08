@@ -16,7 +16,6 @@
 #include <pthread.h>
 #include <string.h>
 
-#include "fft.h"
 #include "synth_voice.h" /* LE_SYNTH_BEND, LE_SYNTH_MOD, LE_SYNTH_PRESSURE */
 
 /* 10^x, the platform's single-precision exp10 where it has one */
@@ -342,13 +341,268 @@ static void shared_tables_build(void) {
   }
 }
 
+/* ---- the wave tables' transform ----
+ *
+ * A 4096-point real FFT, rounded step by step as Live's renders require.
+ * The real signal is a 2048-point complex one, its even samples the real
+ * parts and its odd samples the imaginary ones (re[n] = x[2n], im[n] =
+ * x[2n + 1]); the forward transform unfolds the complex result into the
+ * half spectrum, and the inverse folds the half spectrum back first. Both
+ * take bin 0's real part in re[0] and the Nyquist bin's in im[0]. The
+ * forward gives twice the DFT; the inverse gives the plain sum of the
+ * spectrum's bins, the conjugate half included (bin k with re[k] = 1
+ * gives 2 cos, with im[k] = -1/2 a sine of peak 1).
+ *
+ * The complex transform is forward (e^-i), with 2048 = 16 x 8 x 16: for
+ * j = j0 + 128p and j0 = b + 16a, 128 16-point transforms over p, a
+ * twiddle W2048^(j0 q), 16 8-point transforms over a with the twiddle
+ * W128^(b k) folded into their coefficients, and 128 16-point transforms
+ * over b. A 16-point transform is two 4-point passes: the first over the
+ * samples 4 apart, with W16^(p' q) folded into the coefficients of every
+ * group but the first, which adds and subtracts; the second over the four
+ * groups, adding and subtracting. A folded-in coefficient is a fused
+ * multiply-add, each output a chain over the inputs in order, real part
+ * then imaginary, starting from +0. The coefficients are cos and sin in
+ * double precision, rounded to float. The inverse transforms the spectrum
+ * with its real and imaginary parts swapped and swaps the result back. */
+#define FT_HALF (N_TABLE / 2)
+static float g_ft_c16[16], g_ft_s16[16];       /* cos, sin 2 pi k / 16 */
+static float g_ft_c128[128], g_ft_s128[128];   /* cos, sin 2 pi m / 128 */
+static float g_ft_wr[128][16], g_ft_wi[128][16]; /* W2048^(j0 q) */
+static float g_ft_fc[FT_HALF / 2 + 1], g_ft_fs[FT_HALF / 2 + 1]; /* the fold's */
+/* The 8-point transforms add their inputs a pair at a time, (2p, 2p + 1),
+ * starting at pair kFtPair[b] and going round. */
+static const uint8_t kFtPair[16] = {0, 2, 0, 2, 1, 0, 2, 0, 3, 3, 1, 2, 3, 3, 1, 1};
+
+/* sine and cosine taken together, as the platform's sincos gives them */
+static void op_sincosf(float x, float* s, float* c) {
+#if defined(__APPLE__)
+  const struct __float2 r = __sincosf_stret(x);
+  *s = r.__sinval;
+  *c = r.__cosval;
+#else
+  sincosf(x, s, c);
+#endif
+}
+
+static void ft_tables_build(void) {
+  for (int32_t k = 0; k < 16; ++k) {
+    g_ft_c16[k] = (float)cos(2.0 * OP_PI * k / 16.0);
+    g_ft_s16[k] = (float)sin(2.0 * OP_PI * k / 16.0);
+  }
+  for (int32_t m = 0; m < 128; ++m) {
+    g_ft_c128[m] = (float)cos(2.0 * OP_PI * m / 128.0);
+    g_ft_s128[m] = (float)sin(2.0 * OP_PI * m / 128.0);
+  }
+  for (int32_t j0 = 0; j0 < 128; ++j0) {
+    for (int32_t q = 0; q < 16; ++q) {
+      const double th = 2.0 * OP_PI * j0 * q / 2048.0;
+      g_ft_wr[j0][q] = (float)cos(th);
+      g_ft_wi[j0][q] = (float)-sin(th);
+    }
+  }
+  /* the fold's: cos of k pi / 2048 alone, its sine with the cosine */
+  for (int32_t k = 1; k <= FT_HALF / 2; ++k) {
+    const float x = (float)k * (float)(OP_PI / 2048.0);
+    float s, unused;
+    op_sincosf(x, &s, &unused);
+    g_ft_fc[k] = cosf(x);
+    g_ft_fs[k] = s;
+  }
+}
+
+/* A 4-point forward DFT, adding left to right. */
+static void ft_dft4(const float* xr, const float* xi, float* yr, float* yi) {
+  yr[0] = ((xr[0] + xr[1]) + xr[2]) + xr[3];
+  yi[0] = ((xi[0] + xi[1]) + xi[2]) + xi[3];
+  yr[1] = ((xr[0] + xi[1]) - xr[2]) - xi[3];
+  yi[1] = ((xi[0] - xr[1]) - xi[2]) + xr[3];
+  yr[2] = ((xr[0] - xr[1]) + xr[2]) - xr[3];
+  yi[2] = ((xi[0] - xi[1]) + xi[2]) - xi[3];
+  yr[3] = ((xr[0] - xi[1]) - xr[2]) + xi[3];
+  yi[3] = ((xi[0] + xr[1]) - xi[2]) - xr[3];
+}
+
+/* A 16-point forward DFT of x[0], x[s], .. x[15 s] into X[0..15]. */
+static void ft_dft16(const float* xr, const float* xi, int32_t s, float* yr, float* yi) {
+  float gr[4][4], gi[4][4];
+  for (int32_t g = 0; g < 4; ++g) {
+    float ur[4], ui[4];
+    for (int32_t p = 0; p < 4; ++p) {
+      ur[p] = xr[(g + 4 * p) * s];
+      ui[p] = xi[(g + 4 * p) * s];
+    }
+    if (g == 0) {
+      ft_dft4(ur, ui, gr[0], gi[0]);
+      continue;
+    }
+    for (int32_t q = 0; q < 4; ++q) {
+      float ar = 0.0f, ai = 0.0f;
+      for (int32_t p = 0; p < 4; ++p) {
+        const int32_t k = (g * q + 4 * p * q) & 15;
+        const float c = g_ft_c16[k], sn = g_ft_s16[k];
+        ar = fmaf(c, ur[p], ar);
+        ar = fmaf(sn, ui[p], ar);
+        ai = fmaf(-sn, ur[p], ai);
+        ai = fmaf(c, ui[p], ai);
+      }
+      gr[g][q] = ar;
+      gi[g][q] = ai;
+    }
+  }
+  for (int32_t q1 = 0; q1 < 4; ++q1) {
+    float ur[4], ui[4], vr[4], vi[4];
+    for (int32_t g = 0; g < 4; ++g) {
+      ur[g] = gr[g][q1];
+      ui[g] = gi[g][q1];
+    }
+    ft_dft4(ur, ui, vr, vi);
+    for (int32_t q2 = 0; q2 < 4; ++q2) {
+      yr[q1 + 4 * q2] = vr[q2];
+      yi[q1 + 4 * q2] = vi[q2];
+    }
+  }
+}
+
+/* The 2048-point forward complex DFT of (re, im), in place. */
+static void ft_complex(float* re, float* im) {
+  float ar[FT_HALF], ai[FT_HALF]; /* [j0 * 16 + q], then [(b * 16 + q) * 8 + k] */
+  for (int32_t j0 = 0; j0 < 128; ++j0) {
+    float yr[16], yi[16];
+    ft_dft16(re + j0, im + j0, 128, yr, yi);
+    for (int32_t q = 0; q < 16; ++q) {
+      const float wr = g_ft_wr[j0][q], wi = g_ft_wi[j0][q];
+      ar[j0 * 16 + q] = fmaf(-yi[q], wi, fmaf(yr[q], wr, 0.0f));
+      ai[j0 * 16 + q] = fmaf(yr[q], wi, fmaf(yi[q], wr, 0.0f));
+    }
+  }
+  for (int32_t b = 0; b < 16; ++b) {
+    for (int32_t q = 0; q < 16; ++q) {
+      for (int32_t k = 0; k < 8; ++k) {
+        float sr = 0.0f, si = 0.0f;
+        for (int32_t m = 0; m < 4; ++m) {
+          const int32_t pair = (kFtPair[b] + m) & 3;
+          for (int32_t part = 0; part < 2; ++part) {
+            for (int32_t a = 2 * pair; a < 2 * pair + 2; ++a) {
+              const int32_t w = (16 * a * k + b * k) & 127;
+              const float c = g_ft_c128[w], sn = g_ft_s128[w];
+              const int32_t at = (b + 16 * a) * 16 + q;
+              if (part == 0) {
+                sr = fmaf(c, ar[at], sr);
+                si = fmaf(-sn, ar[at], si);
+              } else {
+                sr = fmaf(sn, ai[at], sr);
+                si = fmaf(c, ai[at], si);
+              }
+            }
+          }
+        }
+        re[(b * 16 + q) * 8 + k] = sr;
+        im[(b * 16 + q) * 8 + k] = si;
+      }
+    }
+  }
+  for (int32_t q = 0; q < 16; ++q) {
+    for (int32_t k = 0; k < 8; ++k) {
+      float yr[16], yi[16];
+      ft_dft16(re + q * 8 + k, im + q * 8 + k, 16 * 8, yr, yi);
+      for (int32_t k2 = 0; k2 < 16; ++k2) {
+        ar[q + 16 * k + 128 * k2] = yr[k2];
+        ai[q + 16 * k + 128 * k2] = yi[k2];
+      }
+    }
+  }
+  memcpy(re, ar, sizeof(ar));
+  memcpy(im, ai, sizeof(ai));
+}
+
+/* The inverse of the half spectrum (re, im) into the table t[0..4095]. */
+static void ft_inverse(const float* re, const float* im, float* t) {
+  float zr[FT_HALF], zi[FT_HALF];
+  zi[0] = re[0] + im[0];
+  zr[0] = re[0] - im[0];
+  for (int32_t k = 1; k <= FT_HALF / 2; ++k) {
+    const float c = g_ft_fc[k], s = g_ft_fs[k];
+    const float a = re[k], b = im[k], ar = re[FT_HALF - k], br = im[FT_HALF - k];
+    float p = a + ar, q = a + ar, r = b - br, u = br - b;
+    p = fmaf(-c, b, p);
+    q = fmaf(c, b, q);
+    r = fmaf(c, a, r);
+    u = fmaf(c, a, u);
+    p = fmaf(-c, br, p);
+    q = fmaf(c, br, q);
+    r = fmaf(-c, ar, r);
+    u = fmaf(-c, ar, u);
+    p = fmaf(-s, a, p);
+    q = fmaf(s, a, q);
+    r = fmaf(-s, b, r);
+    u = fmaf(-s, b, u);
+    p = fmaf(s, ar, p);
+    q = fmaf(-s, ar, q);
+    r = fmaf(-s, br, r);
+    u = fmaf(-s, br, u);
+    /* the middle bin keeps its upper pair's value */
+    if (k < FT_HALF / 2) {
+      zi[k] = p;
+      zr[k] = r;
+    }
+    zi[FT_HALF - k] = q;
+    zr[FT_HALF - k] = u;
+  }
+  ft_complex(zr, zi);
+  for (int32_t n = 0; n < FT_HALF; ++n) {
+    t[2 * n] = zi[n];
+    t[2 * n + 1] = zr[n];
+  }
+}
+
+/* The forward of the table t[0..4095] into the half spectrum (re, im). */
+static void ft_forward(const float* t, float* re, float* im) {
+  float zr[FT_HALF], zi[FT_HALF];
+  for (int32_t n = 0; n < FT_HALF; ++n) {
+    zr[n] = t[2 * n];
+    zi[n] = t[2 * n + 1];
+  }
+  ft_complex(zr, zi);
+  const float a0 = zr[0] + zr[0], b0 = zi[0] + zi[0];
+  re[0] = a0 + b0;
+  im[0] = a0 - b0;
+  for (int32_t k = 1; k <= FT_HALF / 2; ++k) {
+    const float c = g_ft_fc[k], s = g_ft_fs[k];
+    const float a = zr[k], b = zi[k], ar = zr[FT_HALF - k], br = zi[FT_HALF - k];
+    float p = a + ar, q = b - br, r = a + ar, u = br - b;
+    p = fmaf(c, b, p);
+    q = fmaf(c, ar, q);
+    r = fmaf(-c, b, r);
+    u = fmaf(c, ar, u);
+    p = fmaf(c, br, p);
+    q = fmaf(-c, a, q);
+    r = fmaf(-c, br, r);
+    u = fmaf(-c, a, u);
+    p = fmaf(s, ar, p);
+    q = fmaf(-s, b, q);
+    r = fmaf(-s, ar, r);
+    u = fmaf(-s, b, u);
+    p = fmaf(-s, a, p);
+    q = fmaf(-s, br, q);
+    r = fmaf(s, a, r);
+    u = fmaf(-s, br, u);
+    /* the middle bin keeps its upper pair's value */
+    if (k < FT_HALF / 2) {
+      re[k] = p;
+      im[k] = q;
+    }
+    re[FT_HALF - k] = r;
+    im[FT_HALF - k] = u;
+  }
+}
+
 /* ---- wave tables ---- */
 
 /* Each wave is a 4096-sample table with a guard sample; its band-limited
  * copies (for Antialias) are full-size tables too, keeping P, P/2.. 1
  * harmonics for P the power of two at or above the wave's top harmonic.
  */
-static le_rfft_plan g_plan;
 static float g_wave_store[22][LE_OPERATOR_WAVE_FLOATS];
 static le_operator_wave g_waves[22];
 static pthread_once_t g_tables_once = PTHREAD_ONCE_INIT;
@@ -362,18 +616,24 @@ static int32_t pow2_ceil(int32_t h) {
 /* Fills `w`'s copies (after the full table in `store`) from the full
  * table's spectrum, for a wave whose highest harmonic is `h`. */
 static void build_copies(le_operator_wave* w, float* store, int32_t h) {
-  float re[N_TABLE / 2 + 1], im[N_TABLE / 2 + 1], bre[N_TABLE / 2 + 1], bim[N_TABLE / 2 + 1];
-  le_rfft_fwd(&g_plan, store, re, im);
+  /* the full table's spectrum: the forward halved, then over 4096 */
+  float re[FT_HALF], im[FT_HALF], bre[FT_HALF], bim[FT_HALF];
+  ft_forward(store, re, im);
+  for (int32_t k = 0; k < FT_HALF; ++k) {
+    re[k] = (re[k] * 0.5f) * (1.0f / (float)N_TABLE);
+    im[k] = (im[k] * 0.5f) * (1.0f / (float)N_TABLE);
+  }
   w->levels = 1;
   for (int32_t lim = pow2_ceil(h); lim >= 1 && w->levels < LE_OPERATOR_LEVELS; lim >>= 1) {
     if (lim >= h) continue;
-    for (int32_t k = 0; k <= N_TABLE / 2; ++k) {
-      const int keep = k <= lim && k < N_TABLE / 2;
-      bre[k] = keep ? re[k] : 0.0f;
-      bim[k] = keep ? im[k] : 0.0f;
+    /* the bins above the limit, and the Nyquist bin, cleared */
+    for (int32_t k = 0; k < FT_HALF; ++k) {
+      bre[k] = k <= lim ? re[k] : 0.0f;
+      bim[k] = k <= lim ? im[k] : 0.0f;
     }
+    bim[0] = 0.0f;
     float* t = store + w->levels * (N_TABLE + 1);
-    le_rfft_inv(&g_plan, bre, bim, t);
+    ft_inverse(bre, bim, t);
     t[N_TABLE] = t[0];
     w->level[w->levels] = t;
     w->limit[w->levels] = lim;
@@ -400,12 +660,12 @@ static float normalise(float* t) {
  * `keep_gain`. */
 static void build_additive(le_operator_wave* w, float* store, const float* amp, int32_t h,
                            int32_t bits, int normalise_it, int keep_gain) {
-  float re[N_TABLE / 2 + 1], im[N_TABLE / 2 + 1];
-  for (int32_t k = 0; k <= N_TABLE / 2; ++k) {
+  float re[FT_HALF], im[FT_HALF];
+  for (int32_t k = 0; k < FT_HALF; ++k) {
     re[k] = 0.0f;
-    im[k] = k >= 1 && k <= h && k < N_TABLE / 2 ? -amp[k] * (float)(N_TABLE / 2) : 0.0f;
+    im[k] = k >= 1 && k <= h ? amp[k] * -0.5f : 0.0f;
   }
-  le_rfft_inv(&g_plan, re, im, store);
+  ft_inverse(re, im, store);
   if (bits > 0) {
     const float q = ldexpf(1.0f, bits) * 0.5f;
     for (int32_t i = 0; i < N_TABLE; ++i) store[i] = (float)(int32_t)(q * store[i]) / q;
@@ -423,13 +683,13 @@ static void build_additive(le_operator_wave* w, float* store, const float* amp, 
   build_copies(w, store, h);
 }
 
-/* Saw D and Square D, drawn: the saw falls from 1 in 4095 steps of 2/4095
- * and its last sample is 1 again. */
+/* Saw D and Square D, drawn: the saw falls from 1 in 4095 steps of 2/4095,
+ * each sample one fused multiply-add, and its last sample is 1 again. */
 static void build_drawn(le_operator_wave* w, float* store, int square) {
   const int32_t q = N_TABLE - 1;
   const float c = -2.0f / (float)q;
   for (int32_t i = 0; i < N_TABLE; ++i) {
-    store[i] = square ? (i < N_TABLE / 2 ? 1.0f : -1.0f) : i >= q ? 1.0f : (float)i * c + 1.0f;
+    store[i] = square ? (i < N_TABLE / 2 ? 1.0f : -1.0f) : i >= q ? 1.0f : fmaf((float)i, c, 1.0f);
   }
   store[N_TABLE] = store[0];
   w->level[0] = store;
@@ -464,7 +724,7 @@ static void circ_tables(void);
 static void tables_build(void) {
   shaper_tables_build();
   shared_tables_build();
-  le_rfft_plan_init(&g_plan, N_TABLE);
+  ft_tables_build();
   static float amp[N_TABLE / 2];
   /* 0..2: Sine, and Sine 4 and 8 Bit */
   for (int32_t w = 0; w < 3; ++w) {
@@ -476,11 +736,11 @@ static void tables_build(void) {
   for (int32_t c = 0; c < 7; ++c) {
     /* 3..9: Saw N, the first N harmonics at 2/(pi k) */
     memset(amp, 0, sizeof(amp));
-    for (int32_t k = 1; k <= counts[c]; ++k) amp[k] = (float)(2.0 / OP_PI / k);
+    for (int32_t k = 1; k <= counts[c]; ++k) amp[k] = 0.63661975f / (float)k;
     build_additive(&g_waves[3 + c], g_wave_store[3 + c], amp, counts[c], 0, 1, 1);
     /* 11..17: Square N, the first N odd harmonics at 4/(pi k) */
     memset(amp, 0, sizeof(amp));
-    for (int32_t j = 0; j < counts[c]; ++j) amp[2 * j + 1] = (float)(4.0 / OP_PI / (2 * j + 1));
+    for (int32_t j = 0; j < counts[c]; ++j) amp[2 * j + 1] = 1.2732395f / (float)(2 * j + 1);
     build_additive(&g_waves[11 + c], g_wave_store[11 + c], amp, 2 * counts[c] - 1, 0, 1, 1);
   }
   build_drawn(&g_waves[10], g_wave_store[10], 0);
@@ -489,7 +749,8 @@ static void tables_build(void) {
   memset(amp, 0, sizeof(amp));
   for (int32_t j = 0; j < 8; ++j) {
     const int32_t k = 2 * j + 1;
-    amp[k] = (float)((j % 2 ? -8.0 : 8.0) / (OP_PI * OP_PI * k * k));
+    const float pi = (float)OP_PI;
+    amp[k] = (j % 2 ? -1.0f : 1.0f) * (8.0f / (pi * pi)) / (float)(k * k);
   }
   build_additive(&g_waves[19], g_wave_store[19], amp, 15, 0, 1, 1);
   build_noise(&g_waves[20], g_wave_store[20], 0x275B6ACFu, 0);
@@ -882,8 +1143,8 @@ typedef struct kernel_ctx {
 /* The four operators of one engine sample, side by side: each reads the buses of the previous sample (or its
  * own last output, through the feedback filter), so every modulation path
  * is a sample late, and the outputs add to the buses A first. `mul` is the LFO's
- * and pitch envelope's factor on each increment, < 0 for none. Returns the
- * output bus. */
+ * and pitch envelope's factor on each increment (1 for none); a negative
+ * factor runs the phase backwards. Returns the output bus. */
 static float osc_tick(le_operator_voice* v, int32_t alg, int interp, const float* mul) {
   float prev[4];
   memcpy(prev, v->bus, sizeof(prev));
@@ -900,7 +1161,7 @@ static float osc_tick(le_operator_voice* v, int32_t alg, int interp, const float
   float s[LE_OPERATOR_OPS];
   for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) {
     le_operator_osc* o = &v->osc[op];
-    const float inc = mul[op] < 0.0f ? o->inc : o->inc * mul[op];
+    const float inc = o->inc * mul[op];
     const float p = o->phase + (inc + o->y);
     const int32_t ip = (int32_t)p;
     const int32_t idx = (N_TABLE - 1) & ip;
@@ -963,16 +1224,18 @@ static void lfo_tick(le_operator_voice* v, int interp) {
 }
 
 /* The operators' factor on the increment: the pitch envelope's last ratio
- * (or 1) plus the LFO (or 0), for the kernels that take one. */
+ * (or 1) plus the LFO (or 0), 1 when neither runs. The LFO at full amount
+ * takes it below 0. */
 static float osc_mul(const le_operator_voice* v, const kernel_ctx* k, int32_t op) {
-  if (!k->penv_on && k->lfo_kind == 0) return -1.0f;
+  if (!k->penv_on && k->lfo_kind == 0) return 1.0f;
   const float p = k->penv_on && k->penv_op[op] ? v->pmul_prev : 1.0f;
   const float l = k->lfo_kind != 0 && k->lfo_op[op] ? v->lfo_a : 0.0f;
   return k->penv_on ? p + l : (k->lfo_kind != 0 ? l + 1.0f : p);
 }
 
 /* The two-path half-band the 2x operators decimate through: two
- * first-order allpasses a path, the second path a sample late. */
+ * first-order allpasses a path, the second path a sample late, each
+ * allpass one fused multiply-add. */
 static const float kDecA[2] = {0.079866424f, 0.54535365f};
 static const float kDecB[2] = {0.28382933f, 0.8344119f};
 static float decimate(float* z, float s0, float s1) {
@@ -980,17 +1243,17 @@ static float decimate(float* z, float s0, float s1) {
   const float xa = z[0];
   z[0] = s0;
   const float ya1 = z[1];
-  const float a1 = xa + kDecA[0] * (s0 - ya1);
+  const float a1 = fmaf(kDecA[0], s0 - ya1, xa);
   z[1] = a1;
-  const float a2 = ya1 + kDecA[1] * (a1 - z[2]);
+  const float a2 = fmaf(kDecA[1], a1 - z[2], ya1);
   z[2] = a2;
   const float xb = z[3];
   const float in_b = z[6];
   const float yb1 = z[4];
-  const float b1 = xb + kDecB[0] * (in_b - yb1);
+  const float b1 = fmaf(kDecB[0], in_b - yb1, xb);
   z[3] = in_b;
   z[4] = b1;
-  const float b2 = yb1 + kDecB[1] * (b1 - z[5]);
+  const float b2 = fmaf(kDecB[1], b1 - z[5], yb1);
   z[5] = b2;
   z[6] = s1;
   return (a2 + b2) * 0.5f;
@@ -3634,6 +3897,16 @@ static float voice_operators(le_operator* d, le_operator_voice* v, const kernel_
       v->done = 1;
       return n == 0 ? 0.0f : s[0];
     }
+    /* once every carrier has begun its last fade, the modulators fade
+     * out with them over the same 1 ms */
+    if (!v->mods_fade && carriers_fading(v, k->alg)) {
+      v->mods_fade = 1;
+      for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) {
+        if (is_carrier(k->alg, op) || v->env[op].state == ENV_OFF) continue;
+        const env_par p = env_par_at(d, LE_OPERATOR_OP(op, LE_OPERATOR_OP_ENV));
+        env_set(&v->env[op], &p, ENV_FADE, 1, ms_op);
+      }
+    }
     s[n] = osc_tick(v, k->alg, k->interp, mul);
     for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) env_step(&v->env[op]);
   }
@@ -3734,12 +4007,12 @@ static void render_voice(le_operator* d, le_operator_voice* v, double* left, dou
   const int32_t filter_on = vi(d, LE_OPERATOR_FILTER_ON);
   for (; i < frames; ++i) {
     if (v->glide_ticks > 0 && --v->glide_wait == 0) glide_step(d, v);
+    int mod_due = 0;
     if (--v->tick <= 0) {
       v->tick = LE_OPERATOR_TICK;
       voice_tick(d, v);
-      /* the tick's events: the LFO's output, the event envelopes, the
-       * destinations they drive, then the filter's modulation */
-      if (v->lfo_kind != 0) v->src[MSRC_LFO] = clampf(v->lfo, -1.0f, 1.0f);
+      /* the tick's events: the event envelopes, then the filter's
+       * modulation, its frequency from the LFO's output so far */
       if (v->aenv_on) {
         const env_par q = aenv_par(d);
         v->src[MSRC_ENV] = env_event(&v->aenv, &q, env_rate_ms(d, 0), d->bpm, d->sample_rate);
@@ -3747,15 +4020,13 @@ static void render_voice(le_operator* d, le_operator_voice* v, double* left, dou
       if (filter_on) {
         const env_par p = env_par_at(d, LE_OPERATOR_FILTER_ENV);
         v->fenv_out = env_event(&v->fenv, &p, env_rate_ms(d, 0), d->bpm, d->sample_rate);
+        if (mod_moving(d, v, DST_FILTER_FREQ)) {
+          if (v->lfo_kind != 0) v->src[MSRC_LFO] = clampf(v->lfo, -1.0f, 1.0f);
+          mod_set(v, DST_FILTER_FREQ, mod_eval(d, v, DST_FILTER_FREQ), 1);
+        }
+        filter_mod_tick(d, v);
       }
-      voice_mod_values(d, v, 0);
-      voice_mod_apply(d, v, 0);
-      if (filter_on) filter_mod_tick(d, v);
-      if (!v->out_fade) {
-        voice_gains(d, v, &v->gl_to, &v->gr_to);
-        v->gl_step = (v->gl_to - v->gl) / (float)LE_OPERATOR_TICK;
-        v->gr_step = (v->gr_to - v->gr) / (float)LE_OPERATOR_TICK;
-      }
+      mod_due = 1;
     }
     if (filter_on && !v->f_started) voice_filter_tick(d, v);
     float x = voice_operators(d, v, &k);
@@ -3786,6 +4057,19 @@ static void render_voice(le_operator* d, le_operator_voice* v, double* left, dou
     v->gr = gr + v->gr_step;
     left[i] = left[i] + (double)(x * gl);
     right[i] = right[i] + (double)(x * gr);
+    if (mod_due) {
+      /* after the tick's sample: the LFO's output from it, the
+       * destinations, the levels ramped from the next sample, and the
+       * output gains' targets */
+      if (v->lfo_kind != 0) v->src[MSRC_LFO] = clampf(v->lfo, -1.0f, 1.0f);
+      voice_mod_values(d, v, 0);
+      voice_mod_apply(d, v, 0);
+      if (!v->out_fade) {
+        voice_gains(d, v, &v->gl_to, &v->gr_to);
+        v->gl_step = (v->gl_to - v->gl) / (float)LE_OPERATOR_TICK;
+        v->gr_step = (v->gr_to - v->gr) / (float)LE_OPERATOR_TICK;
+      }
+    }
   }
 }
 
