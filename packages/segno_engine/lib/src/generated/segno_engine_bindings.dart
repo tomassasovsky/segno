@@ -4636,7 +4636,7 @@ enum le_analog_param {
   /// 0..1
   LE_ANALOG_GLIDE_TIME(30),
 
-  /// 0: Const, 1: Prop
+  /// 0: Prop, 1: Const
   LE_ANALOG_GLIDE_MODE(31),
 
   /// 0/1

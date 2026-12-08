@@ -205,8 +205,10 @@ static const float kEnvTimeDefault[3];
 int32_t le_meld_init(le_meld* d, int32_t sample_rate) {
   if (d == NULL || sample_rate <= 0) return -1;
   le_meld_osc_tables();
+  le_meld_filter_tables();
   /* everything but the Noise Loop buffers, which are filled on first use */
   memset(d, 0, offsetof(le_meld, loops));
+  le_meld_nl_fill_build(&d->nl_fill, (float)sample_rate);
   d->sample_rate = sample_rate;
   d->bpm = 120.0f;
   d->voice_limit = LE_MELD_VOICE_SLOTS * LE_MELD_COPIES;
@@ -239,7 +241,7 @@ int32_t le_meld_init(le_meld* d, int32_t sample_rate) {
       cp->ry = seed * 0x85ebca6bu + 0x2545f491u;
       for (int32_t e = 0; e < 2; ++e) {
         le_meld_osc_init(&cp->e[e].osc, rate, seed ^ (uint32_t)(e + 1) * 0x85ebca6bu,
-                         d->loops[i][c][e]);
+                         d->loops[i][c][e], &d->nl_fill);
         lfo1_init(&cp->e[e].lfo1, rate * 0.0625f);
         lfo2_init(&cp->e[e].lfo2, rate * 0.0625f);
         cp->e[e].det_ratio = cp->e[e].pm_ratio = 1.0f;
@@ -274,8 +276,18 @@ void le_meld_set_values(le_meld* d, const float* values) {
   }
 }
 
+static double lfo_beats(const le_meld* d);
+static void lfo_retempo(le_meld* d);
+
+/* A new tempo: the beat clock keeps its position and runs on at the new
+ * tempo, and every copy's LFOs take their rates again, a Tempo LFO that
+ * does not retrigger its phase from the clock too. */
 void le_meld_set_tempo(le_meld* d, float bpm) {
-  if (d != NULL && bpm > 0.0f && bpm == bpm) d->bpm = bpm;
+  if (d == NULL || !(bpm > 0.0f) || bpm == d->bpm) return;
+  d->beat_at = lfo_beats(d);
+  d->beat_from = d->now;
+  d->bpm = bpm;
+  lfo_retempo(d);
 }
 
 /* ---- envelopes ---- */
@@ -1389,7 +1401,7 @@ static int rate_in_changed(const le_meld_lfo_rate_in* a, const le_meld_lfo_rate_
  * start at the song's start, so the position is 0. */
 static double lfo_beats(const le_meld* d) {
   const double bps = (double)d->bpm / ((double)(float)d->sample_rate * 60.0);
-  return bps * (double)d->now;
+  return d->beat_at + bps * (double)(d->now - d->beat_from);
 }
 
 /* LFO 1's setters, each run when its value changes, as Live's Meld runs
@@ -1549,28 +1561,43 @@ static void lfo2_tick(le_meld_lfo2* l) {
   l->last = p;
 }
 
-/* Both LFOs' setters with the matrix's sums for their targets: LFO 1's
- * rate, macros and slot macros, LFO 2's rate (NULL: none). The macros are
- * held to 0..1. */
-static void lfo_apply_engine(le_meld_engine* en, const le_meld* d, const le_meld_voice* v, int32_t e,
-                             const float* mod) {
-  (void)v;
+/* Both LFOs' setters with the matrix's last sums for their targets (the
+ * engine's msum): LFO 1's rate, macros and slot macros, LFO 2's rate. The
+ * macros are held to 0..1. */
+static void lfo_apply_engine(le_meld_engine* en, const le_meld* d, int32_t e) {
   const double beats = lfo_beats(d);
-  static const float kNone[6] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
-  const float* s = mod != NULL ? mod : kNone;
-  lfo1_apply(&en->lfo1, d, e, beats, s[0], clamp01(ef(d, e, LE_MELD_E_LFO1_MACRO1) + s[1]),
-             clamp01(ef(d, e, LE_MELD_E_LFO1_MACRO2) + s[2]),
-             clamp01(ef(d, e, LE_MELD_E_LFO1_FX1_MACRO) + s[3]),
-             clamp01(ef(d, e, LE_MELD_E_LFO1_FX2_MACRO) + s[4]));
-  lfo2_apply(&en->lfo2, d, e, beats, s[5]);
+  const float* s = en->msum;
+  lfo1_apply(&en->lfo1, d, e, beats, s[T_LFO1_RATE],
+             clamp01(ef(d, e, LE_MELD_E_LFO1_MACRO1) + s[T_LFO1_M1]),
+             clamp01(ef(d, e, LE_MELD_E_LFO1_MACRO2) + s[T_LFO1_M2]),
+             clamp01(ef(d, e, LE_MELD_E_LFO1_FX1_MACRO) + s[T_LFO1_FX1]),
+             clamp01(ef(d, e, LE_MELD_E_LFO1_FX2_MACRO) + s[T_LFO1_FX2]));
+  lfo2_apply(&en->lfo2, d, e, beats, s[T_LFO2_RATE]);
 }
 
 /* New parameters reach every voice's LFOs at once, sounding or not, as
- * Live's Meld sends parameters to every voice. */
+ * Live's Meld sends parameters to every voice. The matrix's sums stay as
+ * they are: a setter runs only when its own inputs change. */
 static void lfo_load(le_meld* d) {
   for (int32_t i = 0; i < LE_MELD_VOICE_SLOTS; ++i) {
     for (int32_t c = 0; c < LE_MELD_COPIES; ++c) {
-      for (int32_t e = 0; e < 2; ++e) lfo_apply_engine(&d->voices[i].c[c].e[e], d, &d->voices[i], e, NULL);
+      for (int32_t e = 0; e < 2; ++e) lfo_apply_engine(&d->voices[i].c[c].e[e], d, e);
+    }
+  }
+}
+
+/* A tempo change runs every copy's rate updates again, with the matrix's
+ * last sums for the rates. */
+static void lfo_retempo(le_meld* d) {
+  for (int32_t i = 0; i < LE_MELD_VOICE_SLOTS; ++i) {
+    le_meld_voice* v = &d->voices[i];
+    for (int32_t c = 0; c < LE_MELD_COPIES; ++c) {
+      for (int32_t e = 0; e < 2; ++e) {
+        le_meld_engine* en = &v->c[c].e[e];
+        en->lfo1.in.rate = NAN;
+        en->lfo2.in.rate = NAN;
+        lfo_apply_engine(en, d, e);
+      }
     }
   }
 }
@@ -1599,7 +1626,13 @@ static int32_t live_count(const le_meld* d) {
   return i >= 0 && i < 7 ? kPolyVoices[i] : 8;
 }
 
-static int32_t copies_per_note(const le_meld* d) { return vi(d, LE_MELD_UNISON) + 1; }
+/* The unison copies a note starts. Segno: never more than the voice
+ * limit (counted in copies), or the limit would fade each note as it
+ * starts and the device would play nothing. */
+static int32_t copies_per_note(const le_meld* d) {
+  const int32_t n = vi(d, LE_MELD_UNISON) + 1;
+  return n < d->voice_limit ? n : d->voice_limit;
+}
 
 /* The count within Segno's voice limit (counted in copies). [Segno] */
 static int32_t voice_count(const le_meld* d) {
@@ -2274,7 +2307,16 @@ static void on_remove(le_meld* d, int32_t i) {
 int32_t le_meld_note_on(le_meld* d, uint32_t origin, int32_t note, int32_t velocity, int chord) {
   if (d == NULL || note < 0 || note > 127 || velocity < 1 || velocity > 127) return -1;
   if (!chord) le_meld_note_off(d, origin);
-  if (d->on_n == LE_MELD_HELD_MAX) on_remove(d, 0);
+  if (d->on_n == LE_MELD_HELD_MAX) {
+    /* Segno: a 17th key held: the oldest leaves the table, and it ends as
+     * its note-off would, since the note-off that comes later finds
+     * nothing. Left in Mono's held keys and the glide tracker, it would
+     * hold the voice for good. */
+    const int32_t key = d->on[0].key;
+    on_remove(d, 0);
+    glide_note_off(d, key);
+    live_note_off(d, key);
+  }
   /* Velocity / 127 */
   const le_meld_key k = {note, (float)velocity / 127.0f, origin};
   d->on[d->on_n++] = k;
@@ -2667,15 +2709,11 @@ static void mix_targets(le_meld* d, le_meld_copy* cp, le_meld_engine* en, int32_
 
 /* Filter Freq's knob: a position p in log2 Hz, a = log2 20 and b = log2
  * 20480 - a, read back as 2^(a + b p) through the polynomial power of
- * two (20.0000954 to 20480.0977 Hz). */
+ * two (20.0000954 to 20480.0977 Hz). Both in float: log2f(20) is
+ * 4.32192802 and log2f(20480) - log2f(20) exactly 10. */
 static void filter_span(float* a, float* b) {
-  static float sa = 0.0f, sb = 0.0f;
-  if (sb == 0.0f) {
-    sa = log2f(MV_FILTER_MIN);
-    sb = log2f(MV_FILTER_MAX) - sa;
-  }
-  *a = sa;
-  *b = sb;
+  *a = 4.32192802f;
+  *b = 10.0f;
 }
 
 static float filter_pos(float hz) {
@@ -2707,7 +2745,7 @@ static float filter_hz(le_meld_engine* en, float pos) {
  * 48 x sum semitones and their ratio; Pitch Quant 48 x sum; the macros
  * clamp01(p + sum); Filter Freq filter_hz(clamp01(p + sum)), p =
  * filter_pos(f), and its macros likewise. */
-static void engine_targets(le_meld* d, le_meld_voice* v, le_meld_copy* cp, int32_t e) {
+static void engine_targets(le_meld* d, le_meld_copy* cp, int32_t e) {
   le_meld_engine* en = &cp->e[e];
   const float* s = en->msum;
   const float* p = en->mprod;
@@ -2743,15 +2781,13 @@ static void engine_targets(le_meld* d, le_meld_voice* v, le_meld_copy* cp, int32
     }
   }
   env_targets(d, cp, en, e, s, p);
-  const float lm[6] = {s[T_LFO1_RATE], s[T_LFO1_M1], s[T_LFO1_M2],
-                       s[T_LFO1_FX1],  s[T_LFO1_FX2], s[T_LFO2_RATE]};
-  lfo_apply_engine(en, d, v, e, lm);
+  lfo_apply_engine(en, d, e);
   mix_targets(d, cp, en, e, s, p);
 }
 
-static void flush_targets(le_meld* d, le_meld_voice* v, le_meld_copy* cp) {
+static void flush_targets(le_meld* d, le_meld_copy* cp) {
   for (int32_t e = 0; e < 2; ++e) {
-    if (cp->e[e].pending) engine_targets(d, v, cp, e);
+    if (cp->e[e].pending) engine_targets(d, cp, e);
   }
 }
 
@@ -2838,7 +2874,7 @@ static void tick_copy(le_meld* d, le_meld_voice* v, le_meld_copy* cp, int first)
     store_mods(&cp->e[e], &m);
   }
   for (int32_t e = 0; e < 2; ++e) cp->e[e].bend = mv_bend(d, e, sb);
-  if (first) flush_targets(d, v, cp);
+  if (first) flush_targets(d, cp);
   /* an engine whose mixer has not started takes its mixer values now */
   for (int32_t e = 0; e < 2; ++e) {
     le_meld_engine* en = &cp->e[e];
@@ -2878,7 +2914,7 @@ static void copy_sample(le_meld* d, le_meld_voice* v, le_meld_copy* cp, const mv
    * engine A's start */
   const int first = cp->a_trigger;
   if (first) note_start_pass(d, v, cp);
-  flush_targets(d, v, cp);
+  flush_targets(d, cp);
   if (first) {
     engine_start(d, v, cp, 0, 0);
     cp->a_trigger = 0;

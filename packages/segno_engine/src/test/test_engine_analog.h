@@ -232,6 +232,43 @@ static void test_analog_mono(void) {
   CHECK(le_analog_active(&g_analog) == 1);
 }
 
+/* A Priority change releases the mono note held, from Last to High and
+ * from High to Last, and the key's release later sends nothing more. */
+static void test_analog_priority_change(void) {
+  printf("test_analog_priority_change\n");
+  float l[96], r[96];
+  for (int32_t from = 0; from < 3; ++from) {
+    for (int32_t to = 0; to < 3; ++to) {
+      if (from == to) continue;
+      analog_reference(&g_analog);
+      analog_set(&g_analog, LE_ANALOG_POLYPHONY, 0.0f);
+      analog_set(&g_analog, LE_ANALOG_PRIORITY, (float)from);
+      CHECK(le_analog_note_on(&g_analog, 1, 62, 127, 0) == 0);
+      CHECK(le_analog_note_on(&g_analog, 2, 60, 127, 0) == 0);
+      CHECK(le_analog_note_on(&g_analog, 3, 64, 127, 0) == 0);
+      le_analog_render(&g_analog, l, r, 96);
+      CHECK(g_analog.voices[0].held == 1);
+      analog_set(&g_analog, LE_ANALOG_PRIORITY, (float)to);
+      le_analog_render(&g_analog, l, r, 96);
+      CHECK(g_analog.voices[0].held == 0);
+    }
+  }
+  /* High with a lower key let go: the stack's current entry is stale, the
+   * note sounding still gets its off */
+  analog_reference(&g_analog);
+  analog_set(&g_analog, LE_ANALOG_POLYPHONY, 0.0f);
+  analog_set(&g_analog, LE_ANALOG_PRIORITY, 0.0f);
+  CHECK(le_analog_note_on(&g_analog, 1, 60, 127, 0) == 0);
+  CHECK(le_analog_note_on(&g_analog, 2, 64, 127, 0) == 0);
+  le_analog_render(&g_analog, l, r, 96);
+  le_analog_note_off(&g_analog, 1);
+  le_analog_render(&g_analog, l, r, 96);
+  CHECK(g_analog.voices[0].note == 64 && g_analog.voices[0].held == 1);
+  analog_set(&g_analog, LE_ANALOG_PRIORITY, 2.0f);
+  le_analog_render(&g_analog, l, r, 96);
+  CHECK(g_analog.voices[0].held == 0);
+}
+
 /* A voice stops 0.1 s after its amp envelopes end (an idle count that
  * adds up across its notes), and the device can stop with it. */
 static void test_analog_voice_end(void) {
@@ -411,6 +448,275 @@ static void test_engine_analog_midi(void) {
   le_engine_destroy(e);
 }
 
+/* An idle slot that hears the mod wheel, pitch bend and pressure takes
+ * them block by block: more of them than its queue holds leave room for
+ * the next note. */
+static void test_engine_analog_idle_expression(void) {
+  printf("test_engine_analog_idle_expression\n");
+  le_engine* e = ins_engine(INS_SR);
+  ins_capture cap;
+  ins_attach(e, &cap, 0);
+  CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_ANALOG, NULL) == LE_OK);
+  le_inst_routes routes;
+  memset(&routes, 0, sizeof(routes));
+  ins_route(&routes, 0, 0, 0);
+  CHECK(le_engine_set_instrument_routes(e, &routes) == LE_OK);
+  drift_run(e, 64, 64, 0, NULL, NULL);
+  for (int32_t round = 0; round < 8; ++round) {
+    for (int32_t k = 0; k < 16; ++k) {
+      ins_send(&cap, 0xB0, 1, (uint8_t)(k * 8));
+      ins_send(&cap, 0xE0, 0, (uint8_t)(k * 8));
+      ins_send(&cap, 0xD0, (uint8_t)(k * 8), 0);
+    }
+    drift_run(e, 64, 64, 0, NULL, NULL);
+  }
+  CHECK(eng_analog(e, 0)->input_n == 0);
+  ins_send(&cap, 0x90, 60, 100);
+  drift_run(e, 128, 64, 0, NULL, NULL);
+  CHECK(le_analog_active(eng_analog(e, 0)) == 1);
+  le_engine_destroy(e);
+}
+
+/* The voice budget fades the oldest note with its unison copies, over 3
+ * blocks, and the newer notes keep sounding. */
+static void test_analog_fade_oldest(void) {
+  printf("test_analog_fade_oldest\n");
+  float l[480], r[480];
+  analog_reference(&g_analog);
+  analog_set(&g_analog, LE_ANALOG_UNISON_ON, 1.0f);
+  analog_set(&g_analog, LE_ANALOG_UNISON, 0.0f); /* 2 copies */
+  CHECK(le_analog_note_on(&g_analog, 1, 60, 127, 0) == 0);
+  le_analog_render(&g_analog, l, r, 96);
+  CHECK(le_analog_note_on(&g_analog, 2, 64, 127, 0) == 0);
+  CHECK(le_analog_note_on(&g_analog, 3, 67, 127, 0) == 0);
+  le_analog_render(&g_analog, l, r, 96);
+  CHECK(le_analog_active(&g_analog) == 6);
+  const uint64_t first = le_analog_oldest(&g_analog, 0);
+  CHECK(le_analog_fade_oldest(&g_analog, 0) == 2);
+  CHECK(le_analog_active(&g_analog) == 4 && le_analog_fading(&g_analog) == 2);
+  CHECK(le_analog_oldest(&g_analog, 0) > first);
+  le_analog_render(&g_analog, l, r, 3 * 48);
+  CHECK(le_analog_active(&g_analog) == 4 && le_analog_fading(&g_analog) == 0);
+  CHECK(g_analog.voices[0].active == 0 && g_analog.voices[16].active == 0);
+  CHECK(le_analog_held(&g_analog, 2) && le_analog_held(&g_analog, 3));
+  CHECK(g_analog.voices[1].held == 1 && g_analog.voices[2].held == 1);
+  /* the key's release later sends nothing, a new note takes the slot */
+  le_analog_note_off(&g_analog, 1);
+  CHECK(le_analog_note_on(&g_analog, 4, 72, 127, 0) == 0);
+  le_analog_render(&g_analog, l, r, 96);
+  CHECK(le_analog_active(&g_analog) == 6);
+  /* with `released`, only a note let go counts: none while every key is
+   * down, then key 3's, with its copies */
+  CHECK(le_analog_oldest(&g_analog, 1) == UINT64_MAX);
+  CHECK(le_analog_fade_oldest(&g_analog, 1) == 0);
+  le_analog_note_off(&g_analog, 3);
+  CHECK(le_analog_oldest(&g_analog, 1) != UINT64_MAX);
+  CHECK(le_analog_fade_oldest(&g_analog, 1) == 2);
+  CHECK(le_analog_oldest(&g_analog, 1) == UINT64_MAX);
+  CHECK(le_analog_held(&g_analog, 2) && le_analog_held(&g_analog, 4));
+}
+
+/* A voice limit caps the notes the allocator plays: a third note takes
+ * the oldest of two voices. */
+static void test_analog_voice_limit(void) {
+  printf("test_analog_voice_limit\n");
+  float l[96], r[96];
+  analog_reference(&g_analog);
+  le_analog_set_voice_limit(&g_analog, 2);
+  CHECK(le_analog_note_on(&g_analog, 1, 60, 127, 0) == 0);
+  CHECK(le_analog_note_on(&g_analog, 2, 64, 127, 0) == 0);
+  CHECK(le_analog_note_on(&g_analog, 3, 67, 127, 0) == 0);
+  le_analog_render(&g_analog, l, r, 96);
+  CHECK(le_analog_active(&g_analog) == 2);
+  CHECK(g_analog.voices[0].note == 67 && g_analog.voices[1].note == 64);
+  /* lowered under the voices playing: the oldest fades */
+  le_analog_set_voice_limit(&g_analog, 1);
+  CHECK(le_analog_active(&g_analog) == 1 && le_analog_fading(&g_analog) == 1);
+  CHECK(g_analog.voices[0].held == 1 && g_analog.voices[0].note == 67);
+}
+
+/* The review's case: a pad and Analog (Unison 2) over the limit, the
+ * oldest Analog note fades and the newer one keeps sounding. */
+static void test_engine_analog_budget(void) {
+  printf("test_engine_analog_budget\n");
+  le_engine* e = ins_engine(INS_SR);
+  le_synth* s = (le_synth*)e->synth;
+  CHECK(le_engine_set_voice_limit(e, 6) == LE_OK);
+  CHECK(le_engine_set_instrument(e, 0, syn_patch("pad"), NULL) == LE_OK);
+  CHECK(le_engine_set_instrument_device(e, 1, LE_INST_DEVICE_ANALOG, NULL) == LE_OK);
+  CHECK(le_engine_set_instrument_device_param(e, 1, LE_ANALOG_UNISON_ON, 1.0f) == LE_OK);
+  drift_run(e, 64, 64, 1, NULL, NULL);
+  CHECK(le_engine_instrument_note_on(e, 1, 10, 48, 100) == LE_OK);
+  drift_run(e, 64, 64, 1, NULL, NULL);
+  CHECK(le_engine_instrument_note_on(e, 1, 11, 55, 100) == LE_OK);
+  drift_run(e, 64, 64, 1, NULL, NULL);
+  CHECK(le_analog_active(eng_analog(e, 1)) == 4);
+  for (int32_t k = 0; k < 3; ++k) {
+    CHECK(le_engine_instrument_note_on(e, 0, 20 + (uint32_t)k, 60 + k, 100) == LE_OK);
+  }
+  drift_run(e, 960, 64, 1, NULL, NULL);
+  CHECK(le_synth_active(s, 0) == 3);
+  CHECK(le_analog_active(eng_analog(e, 1)) == 2 && le_analog_fading(eng_analog(e, 1)) == 0);
+  CHECK(le_analog_held(eng_analog(e, 1), ins_origin(11)));
+  le_engine_destroy(e);
+}
+
+/* A cut fades: what was rendered ahead and 3 more blocks play ramped down
+ * to 0 after it, sample for sample the device's sound times the ramp, and
+ * nothing of it plays again at the next note. */
+static void test_analog_cut_fades(void) {
+  printf("test_analog_cut_fades\n");
+  enum { N = 400, WARM = 4810 };
+  static le_analog twin;
+  static float al[WARM], ar[WARM], bl[WARM], br[WARM];
+  analog_reference(&g_analog);
+  analog_reference(&twin);
+  CHECK(le_analog_note_on(&g_analog, 1, 60, 127, 0) == 0);
+  CHECK(le_analog_note_on(&twin, 1, 60, 127, 0) == 0);
+  le_analog_render(&g_analog, al, ar, WARM);
+  le_analog_render(&twin, bl, br, WARM);
+  const int32_t ahead = le_analog_buffered(&g_analog);
+  CHECK(ahead == 38);
+  le_analog_cut(&g_analog);
+  CHECK(le_analog_active(&g_analog) == 0 && le_analog_fading(&g_analog) == 1);
+  CHECK(le_analog_buffered(&g_analog) == 0);
+  le_analog_render(&g_analog, al, ar, N);
+  le_analog_render(&twin, bl, br, N);
+  const int32_t len = ahead + 3 * 48;
+  int exact = 1;
+  for (int32_t j = 0; j < N; ++j) {
+    const float g = j < len ? (float)(len - 1 - j) / (float)len : 0.0f;
+    exact &= al[j] == bl[j] * g && ar[j] == br[j] * g;
+  }
+  CHECK(exact);
+  CHECK(opr_peak(al, 20) > 0.05f);
+  CHECK(le_analog_fading(&g_analog) == 0);
+  /* the next note sounds from its block's second sample, with nothing
+   * before it */
+  const int32_t wait = le_analog_buffered(&g_analog);
+  CHECK(le_analog_note_on(&g_analog, 2, 60, 127, 0) == 0);
+  le_analog_render(&g_analog, al, ar, 96);
+  CHECK(analog_first_sound(al, 96) == wait + 1);
+}
+
+/* A slot switched from Analog to another device fades Analog out, and the
+ * engine renders it until the fade ends. */
+static void test_engine_analog_switch_fades(void) {
+  printf("test_engine_analog_switch_fades\n");
+  enum { N = 640 };
+  static float l[N], r[N];
+  le_engine* e = ins_engine(INS_SR);
+  CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_ANALOG, NULL) == LE_OK);
+  CHECK(le_engine_instrument_note_on(e, 0, 1, 60, 127) == LE_OK);
+  drift_run(e, 4800, 64, 0, NULL, NULL);
+  CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_DRIFT, NULL) == LE_OK);
+  drift_run(e, N, 64, 0, l, r);
+  CHECK(opr_peak(l, 32) > 1e-3f);
+  CHECK(opr_peak(l + 256, N - 256) == 0.0f);
+  CHECK(le_analog_fading(eng_analog(e, 0)) == 0);
+  le_engine_destroy(e);
+}
+
+/* A second preset loaded into a slot sounds as the same preset loaded
+ * first, sample for sample: the device given again starts a new
+ * instance. */
+static void test_engine_analog_second_load(void) {
+  printf("test_engine_analog_second_load\n");
+  enum { N = 9600 };
+  static float ref_l[N], ref_r[N], l[N], r[N];
+  static float a[LE_ANALOG_PARAMS], b[LE_ANALOG_PARAMS];
+  for (int p = 0; p < LE_ANALOG_PARAMS; ++p) a[p] = b[p] = le_analog_default(p);
+  a[LE_ANALOG_CHAIN(0, LE_ANALOG_OSC_SHAPE)] = b[LE_ANALOG_CHAIN(0, LE_ANALOG_OSC_SHAPE)] = 2.0f;
+  a[LE_ANALOG_CHAIN(0, LE_ANALOG_OSC_PW)] = 1.0f;
+  b[LE_ANALOG_CHAIN(0, LE_ANALOG_OSC_PW)] = 0.0f;
+  a[LE_ANALOG_CHAIN(0, LE_ANALOG_OSC_LEVEL)] = 0.2f;
+  b[LE_ANALOG_CHAIN(0, LE_ANALOG_LFO_ON)] = 1.0f;
+  b[LE_ANALOG_CHAIN(0, LE_ANALOG_FILTER_LFO_CUTOFF)] = 0.4f;
+  le_engine* e = ins_engine(INS_SR);
+  CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_ANALOG, b) == LE_OK);
+  CHECK(le_engine_instrument_note_on(e, 0, 1, 57, 100) == LE_OK);
+  drift_run(e, N, 64, 0, ref_l, ref_r);
+  le_engine_destroy(e);
+  e = ins_engine(INS_SR);
+  CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_ANALOG, a) == LE_OK);
+  CHECK(le_engine_instrument_note_on(e, 0, 1, 62, 100) == LE_OK);
+  drift_run(e, 4800, 64, 0, NULL, NULL);
+  CHECK(le_engine_instrument_note_off(e, 1) == LE_OK);
+  drift_run(e, 48000, 64, 0, NULL, NULL);
+  CHECK(le_analog_active(eng_analog(e, 0)) == 0);
+  CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_ANALOG, b) == LE_OK);
+  CHECK(le_engine_instrument_note_on(e, 0, 1, 57, 100) == LE_OK);
+  drift_run(e, N, 64, 0, l, r);
+  CHECK(memcmp(ref_l, l, sizeof(l)) == 0);
+  CHECK(memcmp(ref_r, r, sizeof(r)) == 0);
+  /* a knob turned after a reset and a note plays on: no new instance */
+  CHECK(le_engine_reset_instrument(e, 0) == LE_OK);
+  CHECK(le_engine_instrument_note_on(e, 0, 2, 60, 100) == LE_OK);
+  drift_run(e, 640, 64, 0, NULL, NULL);
+  CHECK(le_engine_set_instrument_device_param(e, 0, LE_ANALOG_VOLUME, 0.4f) == LE_OK);
+  drift_run(e, 640, 64, 0, NULL, NULL);
+  CHECK(le_analog_active(eng_analog(e, 0)) == 1 && eng_analog(e, 0)->loaded == 1);
+  le_engine_destroy(e);
+  /* a bend and the pedal between the cut and the values: the load still
+   * starts a new instance, and keeps them */
+  static le_analog twin;
+  analog_load(&g_analog, NULL, NULL, 0);
+  le_analog_set_values(&g_analog, a);
+  CHECK(le_analog_note_on(&g_analog, 1, 62, 100, 0) == 0);
+  le_analog_render(&g_analog, l, r, 4800);
+  le_analog_note_off(&g_analog, 1);
+  le_analog_render(&g_analog, l, r, N);
+  le_analog_cut(&g_analog);
+  le_analog_expression(&g_analog, LE_SYNTH_BEND, 0.3f);
+  CHECK(le_analog_sustain(&g_analog, 9, 1) == 0);
+  le_analog_set_values(&g_analog, b);
+  CHECK(le_analog_note_on(&g_analog, 1, 57, 100, 0) == 0);
+  le_analog_render(&g_analog, l, r, N);
+  CHECK(le_analog_init(&twin, OPR_SR) == 0);
+  le_analog_set_values(&twin, b);
+  le_analog_expression(&twin, LE_SYNTH_BEND, 0.3f);
+  CHECK(le_analog_sustain(&twin, 9, 1) == 0);
+  CHECK(le_analog_note_on(&twin, 1, 57, 100, 0) == 0);
+  le_analog_render(&twin, ref_l, ref_r, N);
+  CHECK(memcmp(ref_l, l, sizeof(l)) == 0);
+  CHECK(memcmp(ref_r, r, sizeof(r)) == 0);
+}
+
+/* Unison 4 at the longest delay with the bend moving: every copy's queue
+ * keeps the release, and the bend's latest value; so do the keys' queue
+ * and the allocator's under a flood of bends in one block. */
+static void test_analog_queues_keep_keys(void) {
+  printf("test_analog_queues_keep_keys\n");
+  float l[480], r[480];
+  analog_reference(&g_analog);
+  analog_set(&g_analog, LE_ANALOG_UNISON_ON, 1.0f);
+  analog_set(&g_analog, LE_ANALOG_UNISON, 1.0f);
+  analog_set(&g_analog, LE_ANALOG_UNISON_DELAY, 1.0f);
+  CHECK(le_analog_note_on(&g_analog, 1, 60, 127, 0) == 0);
+  le_analog_render(&g_analog, l, r, 480);
+  for (int32_t k = 0; k < 200; ++k) {
+    le_analog_expression(&g_analog, LE_SYNTH_BEND, (float)(k % 50) / 50.0f);
+    le_analog_render(&g_analog, l, r, 120);
+  }
+  le_analog_expression(&g_analog, LE_SYNTH_BEND, 0.5f);
+  le_analog_note_off(&g_analog, 1);
+  for (int32_t k = 0; k < 40; ++k) le_analog_render(&g_analog, l, r, 480);
+  for (int32_t j = 0; j < 4; ++j) {
+    CHECK(g_analog.voices[8 * j].held == 0);
+    CHECK(g_analog.voices[8 * j].bend == g_analog.voices[0].bend);
+  }
+  CHECK(g_analog.voices[0].bend > 0.4f);
+  /* 300 bends and a release between two blocks */
+  analog_reference(&g_analog);
+  CHECK(le_analog_note_on(&g_analog, 1, 60, 127, 0) == 0);
+  le_analog_render(&g_analog, l, r, 96);
+  for (int32_t k = 0; k < 300; ++k) le_analog_expression(&g_analog, LE_SYNTH_BEND, (float)k / 300.0f);
+  le_analog_note_off(&g_analog, 1);
+  le_analog_render(&g_analog, l, r, 96);
+  CHECK(g_analog.voices[0].held == 0);
+  CHECK(g_analog.voices[0].bend > 0.9f);
+}
+
 static int32_t gap_analog_on(void* d, uint32_t o, int32_t n, int32_t v, int c) {
   return le_analog_note_on(d, o, n, v, c);
 }
@@ -448,13 +754,22 @@ static void run_analog_tests(void) {
   test_analog_unison();
   test_analog_voices();
   test_analog_mono();
+  test_analog_priority_change();
   test_analog_voice_end();
   test_analog_load();
   test_analog_saved_state();
   test_analog_curves();
   test_analog_glide();
+  test_analog_fade_oldest();
+  test_analog_voice_limit();
+  test_analog_cut_fades();
+  test_analog_queues_keep_keys();
   test_engine_analog_slot_matches_offline();
   test_engine_analog_idle_slot_keeps_time();
   test_engine_analog_params_and_switching();
   test_engine_analog_midi();
+  test_engine_analog_idle_expression();
+  test_engine_analog_budget();
+  test_engine_analog_switch_fades();
+  test_engine_analog_second_load();
 }

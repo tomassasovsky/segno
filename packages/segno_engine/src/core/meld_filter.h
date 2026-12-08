@@ -155,6 +155,10 @@ typedef struct le_meld_filter {
   } s;
 } le_meld_filter;
 
+/* Builds the shared tables, once per process (pthread_once: any thread,
+ * but call it from a slow path first). */
+void le_meld_filter_tables(void);
+
 void le_meld_filter_init(le_meld_filter* f, float rate);
 
 /* Selects `type` (LE_MELD_FILTER_*), its state cleared. */

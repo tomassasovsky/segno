@@ -50,8 +50,8 @@ queue_compile() {
 # compiled with COMPILER FLAGS into DIR, and sets VAR to the objects in
 # ENGINE_SRC order. Linking them in that order gives the binary the
 # one-command build (`$CC FLAGS main.c $ENGINE_SRC ...`) gave, which also
-# compiles each TU on its own. The devices src/CMakeLists.txt builds with
-# -ffp-contract=off take it here too (SEG-109).
+# compiles each TU on its own. The device TUs take -ffp-contract=off, as
+# src/CMakeLists.txt gives them (SEG-109): GCC ignores the FP_CONTRACT pragma.
 engine_objects() {
   local var=$1 dir=$2
   shift 2
@@ -61,7 +61,7 @@ engine_objects() {
     obj="$dir/$(engine_object_name "$src")"
     objs="$objs $obj"
     case "$src" in
-      src/core/electric_voice.c) queue_compile "$obj" "$@" -ffp-contract=off "$src" ;;
+      src/core/operator_voice.c|src/core/meld_*.c|src/core/analog_voice.c|src/core/electric_voice.c) queue_compile "$obj" "$@" -ffp-contract=off "$src" ;;
       *) queue_compile "$obj" "$@" "$src" ;;
     esac
   done
