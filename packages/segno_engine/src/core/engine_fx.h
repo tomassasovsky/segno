@@ -305,10 +305,11 @@ static inline le_oct_aux* le_oa(le_octaver_state* o) {
  * (the horizon its own drain waits), summed because in series one entry's
  * tail feeds the next's. -1 for a chain with a hosted plugin, which owns a
  * tail the engine cannot see, or with a kind that runs on silence (the
- * Whammy, Smart Tune), whose state moves on through a gap as the Looper
- * X's does. */
+ * Whammy, Smart Tune) and is switched on in [enabled] (NULL: every slot
+ * on), whose state moves on through a gap as the Looper X's does. */
 int32_t le_fx_chain_quiet_frames(const le_fx_state* fx, int count,
-                                 const int32_t* types, int sr, int cap);
+                                 const int32_t* types, const int32_t* enabled,
+                                 int sr, int cap);
 
 /* Notes a lane chain's output pair (#1870): out_loud once it reaches
  * LE_FX_DRAIN_FLOOR, a store only on a sounding frame. */
@@ -433,8 +434,8 @@ int le_fx_type_free_running(int32_t type);
  * its oscillation point or its LFO depth above 0; the Mod's depth and mix,
  * or the depth alone for its tremolo) actually doing something; the
  * doubler always is. On the octaver's kernel (#1624): the octaver's mix,
- * the Dual Octaver's mix with a voice up. The Whammy off unison; Smart
- * Tune always.
+ * the Dual Octaver's mix with a voice up. The Whammy and Smart Tune
+ * always, at every setting: their voices keep running between passes.
  * Any thread. */
 int le_fx_entry_free_running(int32_t type, const float* p, int sr);
 

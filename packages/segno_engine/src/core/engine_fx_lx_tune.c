@@ -166,6 +166,11 @@ void le_lx_tune_prepare(le_lx_tune* t, float fs, const float* p) {
   le_lx_tune_reset(t);
 }
 
+int le_lx_tune_latency(float fs, float audio_type) {
+  const float lo = k_range_hz[list_item(audio_type, 4)][0];
+  return (int)((fs + fs) / lo + 10.0f);
+}
+
 void le_lx_tune_reset(le_lx_tune* t) {
   memset(t->line, 0, sizeof t->line);
   memset(t->dec, 0, sizeof t->dec);

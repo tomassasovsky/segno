@@ -65,6 +65,9 @@ typedef struct le_lx_whammy {
 
 /* The ratio for [pedal] 0..1 over [semitones] (the range). */
 float le_lx_whammy_ratio(float semitones, float pedal);
+/* The frames a voice delays its input at [fs] at unison: the read delay
+ * it starts at (d_min + 1), and the two 10 kHz sections' (22.5 us each). */
+int le_lx_whammy_latency(float fs);
 void le_lx_whammy_voice_prepare(le_lx_whammy_voice* v, float fs, float ratio);
 void le_lx_whammy_voice_set_ratio(le_lx_whammy_voice* v, float ratio);
 float le_lx_whammy_voice_tick(le_lx_whammy_voice* v, float x);

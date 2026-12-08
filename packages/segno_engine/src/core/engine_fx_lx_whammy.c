@@ -137,6 +137,13 @@ void le_lx_whammy_voice_prepare(le_lx_whammy_voice* v, float fs,
   v->rate = ratio - 1.0f;
 }
 
+int le_lx_whammy_latency(float fs) {
+  const int period = (int)lroundf(fs / WHAMMY_FMIN);
+  const float half = (float)period * 0.5f;
+  const uint32_t n = 0.0f < half ? (uint32_t)half : 0u;
+  return (int)n + 2 + (int)lroundf(fs * 4.5e-5f);
+}
+
 void le_lx_whammy_voice_set_ratio(le_lx_whammy_voice* v, float ratio) {
   v->rate = ratio - 1.0f;
 }

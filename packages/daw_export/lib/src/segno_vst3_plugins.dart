@@ -371,7 +371,7 @@ const Map<int, SegnoPlugin> segnoPlugins = {
     name: 'Segno Smart Tune',
     processorId: [0x8F8D32E7, 0xD14E4512, 0x82769C58, 0xCAD79196],
     parameters: [
-      SegnoParameter('Speed', defaultValue: 0.501717),
+      SegnoParameter('Speed', defaultValue: 0.50171665),
       SegnoParameter('Scale root', steps: 11),
       SegnoParameter('Scale type', steps: 13),
       SegnoParameter('Reference', defaultValue: 0.5),

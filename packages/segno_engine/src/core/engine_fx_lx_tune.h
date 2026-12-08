@@ -128,6 +128,11 @@ void le_lx_tune_prepare(le_lx_tune* t, float fs, const float* p);
 /* What the Looper X clears when the Smart Tune is switched back on. */
 void le_lx_tune_reset(le_lx_tune* t);
 void le_lx_tune_set(le_lx_tune* t, int param, float v);
+/* The frames the output lags the input at [fs] for Audio Type
+ * [audio_type] (0..1): how far back in the history a grain is cut
+ * (mark_max). */
+int le_lx_tune_latency(float fs, float audio_type);
+
 /* [n] frames of [l] and [r] in place. */
 void le_lx_tune_process(le_lx_tune* t, float* l, float* r, int n);
 

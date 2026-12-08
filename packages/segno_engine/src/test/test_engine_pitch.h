@@ -1,6 +1,6 @@
 /* Smart Tune and the Whammy (SEG-132), sample for sample the Looper X's.
- * Each is checked against reference renders of the rig repository's
- * offline models (test_engine_pitch_ref.inc). The stimulus calls no libm
+ * Each is checked against reference renders generated at 48 kHz
+ * (test_engine_pitch_ref.inc). The stimulus calls no libm
  * function, so every platform renders the same bits and the match is
  * exact. Included by test_engine_core.c after the Mod tests; reuses the
  * dynamics tests' helpers (dyn_state, dyn_run, dyn_free). */
@@ -19,7 +19,7 @@ static float pitch_noise(uint32_t* s) {
   return (float)(int32_t)*s * (1.0f / 2147483648.0f);
 }
 
-/* The reference renders' stimulus at [sr] (gen_ref.c builds the same at
+/* The reference renders' stimulus at [sr] (the renders used the same at
  * 48 kHz): 0.1 s of silence, then a saw at 207 Hz (311 Hz from 0.8 s) with
  * a 5 Hz triangle vibrato of +-2 %, at 0.3, and noise at 0.01. No
  * multiply and add is fused into one rounding, as in the reference build;
@@ -180,11 +180,11 @@ static void test_pitch_kinds_run_at_every_rate(void) {
 
 /* ---- Off and on ---- */
 
-/* [n] frames of [in] through slot 0 of [fx] as [type] at [p], switched
- * off for frames [off, on): the left output to [y]. */
+/* [n] frames of [in] through slot 0 of [fx] as [type] at [p] and [sr],
+ * switched off for frames [off, on): the left output to [y]. */
 static void pitch_run_off_on(le_fx_state* fx, int32_t type, const float* p,
-                             const float* in, float* y, int n, int off,
-                             int on) {
+                             int sr, const float* in, float* y, int n,
+                             int off, int on) {
   static float params[LE_FX_MAX][LE_FX_PARAMS];
   memcpy(params[0], p, sizeof(float) * LE_FX_PARAMS);
   const int32_t types[1] = {type};
@@ -194,7 +194,7 @@ static void pitch_run_off_on(le_fx_state* fx, int32_t type, const float* p,
     const int32_t enabled[1] = {i < off || i >= on};
     float l = in[i];
     float r = in[i];
-    fx_apply_chain(fx, PITCH_SR, PITCH_SR, &l, &r, 1, types, params, enabled);
+    fx_apply_chain(fx, sr, sr, &l, &r, 1, types, params, enabled);
     y[i] = l;
   }
 }
@@ -214,6 +214,13 @@ static int pitch_fade_frames(int sr) {
   return k;
 }
 
+/* The first frame a slot of [type] switched on at frame [on] plays its
+ * kernel alone: the warm-up over its latency, then the crossfade in. */
+static int pitch_faded_in(int32_t type, int on) {
+  return on + le_fx_added_latency(NULL, 0, type, PITCH_SR) +
+         pitch_fade_frames(PITCH_SR);
+}
+
 /* Switched off and on, Smart Tune goes on from what the Looper X keeps
  * (le_lx_tune_reset): once faded in, the output is the kernel's run with
  * that reset at the switch, to the bit. */
@@ -229,7 +236,7 @@ static void test_smart_tune_keeps_its_state_through_off_and_on(void) {
   float p[LE_FX_PARAMS];
   pitch_tune_params(p, PITCH_REF_TUNE[0]);
   le_fx_state* fx = dyn_state(LE_FX_SMART_TUNE, PITCH_SR);
-  pitch_run_off_on(fx, LE_FX_SMART_TUNE, p, x, y, n, off, on);
+  pitch_run_off_on(fx, LE_FX_SMART_TUNE, p, PITCH_SR, x, y, n, off, on);
   dyn_free(fx);
   /* The kernel alone: run to the end of the fade out, reset, then on from
    * the switch. */
@@ -243,7 +250,7 @@ static void test_smart_tune_keeps_its_state_through_off_and_on(void) {
   memcpy(w, x, sizeof(float) * (size_t)n);
   for (int i = on; i < n; ++i) le_lx_tune_process(&kept, &z[i], &w[i], 1);
   int miss = 0;
-  for (int i = on + 2 * pitch_fade_frames(PITCH_SR); i < n; ++i) {
+  for (int i = pitch_faded_in(LE_FX_SMART_TUNE, on); i < n; ++i) {
     miss += y[i] != z[i];
   }
   printf("  after the switch: %d frames off the kept run\n", miss);
@@ -267,7 +274,7 @@ static void test_whammy_starts_afresh_after_off_and_on(void) {
   float p[LE_FX_PARAMS];
   pitch_whammy_params(p, PITCH_REF_WHAMMY[0]);
   le_fx_state* fx = dyn_state(LE_FX_WHAMMY, PITCH_SR);
-  pitch_run_off_on(fx, LE_FX_WHAMMY, p, x, y, n, off, on);
+  pitch_run_off_on(fx, LE_FX_WHAMMY, p, PITCH_SR, x, y, n, off, on);
   dyn_free(fx);
   static le_lx_whammy fresh;
   le_lx_whammy_prepare(&fresh, (float)PITCH_SR, 12.0f, p[0]);
@@ -275,7 +282,7 @@ static void test_whammy_starts_afresh_after_off_and_on(void) {
   memcpy(w, x, sizeof(float) * (size_t)n);
   for (int i = on; i < n; ++i) le_lx_whammy_process(&fresh, &z[i], &w[i], 1);
   int miss = 0;
-  for (int i = on + 2 * pitch_fade_frames(PITCH_SR); i < n; ++i) {
+  for (int i = pitch_faded_in(LE_FX_WHAMMY, on); i < n; ++i) {
     miss += y[i] != z[i];
   }
   CHECK(miss == 0);
@@ -301,8 +308,58 @@ static void test_pitch_kinds_keep_running(void) {
     CHECK(le_fx_entry_free_running(kinds[k], p, PITCH_SR));
     le_fx_state* fx = dyn_state(kinds[k], PITCH_SR);
     const int32_t chain[2] = {LE_FX_DRIVE, kinds[k]};
-    CHECK(le_fx_chain_quiet_frames(fx, 2, chain, PITCH_SR, PITCH_SR) == -1);
+    CHECK(le_fx_chain_quiet_frames(fx, 2, chain, NULL, PITCH_SR, PITCH_SR) ==
+          -1);
+    /* Switched off, it no longer keeps the chain awake. */
+    const int32_t on[2] = {1, 0};
+    CHECK(le_fx_chain_quiet_frames(fx, 2, chain, on, PITCH_SR, PITCH_SR) > 0);
     dyn_free(fx);
+  }
+}
+
+/* ---- Switching on ----
+ *
+ * Each delays its input (the Whammy's voices by about 8 ms at 48 kHz,
+ * Smart Tune's grains by about 19 ms) and starts silent after its reset.
+ * Switched on, the slot passes the dry input while the kernel fills, then
+ * crossfades, so the output never falls silent: no stretch of the switch
+ * stays under -60 dBFS for a quarter of a millisecond, at any rate the
+ * kernels run at. */
+static void test_pitch_kinds_switch_on_without_a_gap(void) {
+  printf("test_pitch_kinds_switch_on_without_a_gap\n");
+  const int32_t kinds[2] = {LE_FX_SMART_TUNE, LE_FX_WHAMMY};
+  const int rates[3] = {44100, 48000, 96000};
+  for (int k = 0; k < 2; ++k) {
+    for (int ri = 0; ri < 3; ++ri) {
+      const int sr = rates[ri];
+      const int lat = le_fx_added_latency(NULL, 0, kinds[k], sr);
+      CHECK(lat > sr / 200 && lat < sr / 40);
+      const int n = sr, off = sr / 2, on = off + sr / 10;
+      float* x = (float*)malloc(sizeof(float) * (size_t)n);
+      float* y = (float*)malloc(sizeof(float) * (size_t)n);
+      pitch_ref_input(x, n, sr);
+      float p[LE_FX_PARAMS];
+      if (kinds[k] == LE_FX_SMART_TUNE) {
+        pitch_tune_params(p, PITCH_REF_TUNE[0]);
+      } else {
+        pitch_whammy_params(p, PITCH_REF_WHAMMY[0]);
+      }
+      le_fx_state* fx = dyn_state(kinds[k], sr);
+      pitch_run_off_on(fx, kinds[k], p, sr, x, y, n, off, on);
+      dyn_free(fx);
+      int run = 0, longest = 0;
+      const int end = on + lat + 4 * pitch_fade_frames(sr);
+      for (int i = on; i < end; ++i) {
+        run = fabsf(y[i]) < 1e-3f ? run + 1 : 0;
+        if (run > longest) longest = run;
+      }
+      printf("  %s at %d Hz: latency %d, longest quiet stretch %d frames\n",
+             kinds[k] == LE_FX_WHAMMY ? "whammy" : "smart tune", sr, lat,
+             longest);
+      CHECK(longest < sr / 4000);
+      free(x);
+      free(y);
+    }
   }
 }
 
@@ -313,4 +370,5 @@ static void run_pitch_tests(void) {
   test_smart_tune_keeps_its_state_through_off_and_on();
   test_whammy_starts_afresh_after_off_and_on();
   test_pitch_kinds_keep_running();
+  test_pitch_kinds_switch_on_without_a_gap();
 }

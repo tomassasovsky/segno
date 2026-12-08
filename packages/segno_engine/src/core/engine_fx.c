@@ -8187,11 +8187,25 @@ static void fx_tune_kprocess(void* ks, float* l, float* r) {
   le_lx_tune_process(&q->t, l, r, 1);
 }
 
-/* Switched on again: the Looper X's own reset, which keeps the grains'
- * pitch, the period search's history and the settings. */
+/* Switched on again: the Looper X's own reset (le_lx_tune_reset). It
+ * keeps the settings, the bounds they set and the pitch search's last
+ * scores; the history, the grains, the period bounds now in use, the
+ * correction and the output low-pass start again. */
 static void fx_tune_rearm(void* ks) {
   le_fx_tune* q = (le_fx_tune*)ks;
   if (q->ok) le_lx_tune_reset(&q->t);
+}
+
+/* Its added latency: how far back a grain is cut, at the Audio Type it
+ * runs at. None at a rate the kernel does not run at, which passes its
+ * input. */
+static int fx_tune_latency(const le_fx_state* fx, int slot, int32_t type,
+                           int sr) {
+  (void)fx;
+  (void)slot;
+  (void)type;
+  if (sr <= 0 || sr > LE_LX_TUNE_MAX_RATE) return 0;
+  return le_lx_tune_latency((float)sr, LE_TUNE_RANGE);
 }
 
 /* ---- Whammy (LE_FX_WHAMMY) ----
@@ -8227,6 +8241,17 @@ static void fx_whammy_kprocess(void* ks, float* l, float* r) {
   *l = fx_sanitize(*l);
   *r = fx_sanitize(*r);
   le_lx_whammy_process(&q->w, l, r, 1);
+}
+
+/* Its added latency: the voices' delay at unison. None at a rate the
+ * kernel does not run at, which passes its input. */
+static int fx_whammy_latency(const le_fx_state* fx, int slot, int32_t type,
+                             int sr) {
+  (void)fx;
+  (void)slot;
+  (void)type;
+  if (sr <= 0 || sr > LE_LX_WHAMMY_MAX_RATE) return 0;
+  return le_lx_whammy_latency((float)sr);
 }
 
 #ifdef LE_NATIVE_TESTS
@@ -8687,7 +8712,8 @@ static const le_fx_vtable LE_FX[] = {
                         sizeof(le_fx_verb), fx_amb_verb_update, NULL,
                         fx_verb_rkprocess},
     /* Its lines in the block; its splices drift lap to lap. */
-    [LE_FX_WHAMMY] = {.params = LE_FX_WHAMMY_PARAMS,
+    [LE_FX_WHAMMY] = {.latency = fx_whammy_latency,
+                      .params = LE_FX_WHAMMY_PARAMS,
                       .flags = LE_FX_F_FREE_RUNNING | LE_FX_F_RUNS_ON_SILENCE,
                       .state_size = sizeof(le_fx_whammy),
                       .update = fx_whammy_update,
@@ -8717,7 +8743,8 @@ static const le_fx_vtable LE_FX[] = {
                          sizeof(le_fx_rverb), fx_room_verb_update, NULL,
                          fx_room_verb_rkprocess},
     /* Its lines in the block; its grains drift lap to lap. */
-    [LE_FX_SMART_TUNE] = {.params = LE_FX_SMART_TUNE_PARAMS,
+    [LE_FX_SMART_TUNE] = {.latency = fx_tune_latency,
+                          .params = LE_FX_SMART_TUNE_PARAMS,
                           .flags = LE_FX_F_FREE_RUNNING | LE_FX_F_RUNS_ON_SILENCE,
                           .state_size = sizeof(le_fx_tune),
                           .update = fx_tune_update,
@@ -9358,13 +9385,15 @@ static int32_t le_fx_slot_quiet_frames(int sr, int cap) {
 }
 
 int32_t le_fx_chain_quiet_frames(const le_fx_state* fx, int count,
-                                 const int32_t* types, int sr, int cap) {
+                                 const int32_t* types, const int32_t* enabled,
+                                 int sr, int cap) {
   if (count > LE_FX_MAX) count = LE_FX_MAX;
   int64_t n = sr > 0 ? ((int64_t)sr * LE_FX_DRAIN_QUIET_MS) / 1000 : 1;
   for (int s = 0; s < count; ++s) {
     if (types[s] == LE_FX_PLUGIN) return -1;
     if (types[s] > LE_FX_NONE && types[s] < LE_FX_TYPE_COUNT &&
-        (LE_FX[types[s]].flags & LE_FX_F_RUNS_ON_SILENCE) != 0) {
+        (LE_FX[types[s]].flags & LE_FX_F_RUNS_ON_SILENCE) != 0 &&
+        (enabled == NULL || enabled[s] != 0)) {
       return -1;
     }
     if (le_fx_holds_tail(fx, s, types[s])) {
