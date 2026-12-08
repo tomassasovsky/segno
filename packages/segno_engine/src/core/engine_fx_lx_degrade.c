@@ -167,9 +167,10 @@ void le_lx_degrade_set(le_lx_degrade* d, int k, float v) {
   }
 }
 
-void le_lx_degrade_prepare(le_lx_degrade* d, float fs, const float* p) {
+void le_lx_degrade_prepare(le_lx_degrade* d, float fs, const float* p,
+                           uint32_t seed) {
   memset(d, 0, sizeof(*d));
-  le_lx_srand(&d->rng, 1u);
+  le_lx_srand(&d->rng, seed);
   d->fs = fs;
   d->inv_fs = 1.0f / fs;
   d->rate = d->inv_fs * 32.0f;
@@ -184,13 +185,17 @@ void le_lx_degrade_prepare(le_lx_degrade* d, float fs, const float* p) {
   d->mix = d->mix_t;
   d->rect = d->rect_t;
   d->drv_inv = (c <= 4.0f) ? 0.5f / c : 0.125f;
+  /* The first hold period is the period's log, not the period, raised to
+   * 1: the Looper X's starts so, until the envelope's first period (about
+   * 35 frames) sets the real one. Kept for the match. */
   float l = d->lper0;
   if (!(l >= 1.0f)) l = 1.0f;
   d->per = l;
 }
 
 /* A take's step into a ring: slots idx..15 then 0..idx-1, the table read
- * at phase ip (fraction fr) of each tap. */
+ * at phase ip (fraction fr) of each tap. ip is 0 to 64: at 64 (a take
+ * exactly on a sample, fr 0) the last tap reads [1024] and [1025]. */
 static void le_lx_degrade_step(float* ring, int idx, int ip, float fr,
                                float step) {
   int t = ip;
@@ -401,7 +406,7 @@ static void le_lx_degrade_tick_aa(le_lx_degrade* d, float* l, float* r) {
   const float ph1 = ph - 1.0f;
   d->ph = ph1;
   if (!(ph >= 1.0f)) {
-    /* a take, ph1 in (-1, 0] samples back */
+    /* a take, ph1 in [-1, 0] samples back */
     float hl = yl + (yl - d->prev[0]) * ph1;
     float hr = yr + (yr - d->prev[1]) * ph1;
     if (d->noisy) le_lx_degrade_noise_clip(d, &hl, &hr);

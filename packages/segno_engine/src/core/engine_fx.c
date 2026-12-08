@@ -26,6 +26,7 @@
 #include "engine_fx_lx_amp.h" /* the Amp+Cab (SEG-120) */
 #include "engine_fx_lx_od.h"  /* the Overdrive (SEG-120) */
 #include "engine_fx_lx_vf.h" /* le_lx_vf (the Looper X's LPF) */
+#include "engine_fx_lx_rand.h" /* le_lx_rand_seed (SEG-130) */
 #include "engine_prof.h" /* LE_PROF_OCT, measuring builds only (#1914) */
 #include "engine_fx_simd.h" /* le_f4, le_u4 (#1755) */
 #include "engine_fx_lx_delay.h" /* the Mode delay's class (SEG-121) */
@@ -5098,6 +5099,16 @@ static inline double le_lfo_step(double ph, double inc) {
  * owner's is the same from every fresh block (the plan's per-owner
  * seeding, as the hop phase is). */
 static uint32_t le_fx_kind_seed(const void* ks);
+/* le_fx_kind_seed for slot 0 of an owner whose hop seed is 0. */
+#define LE_FX_KIND_SEED_FIRST 2654435761u
+/* The seed of the C library generator a kind's instance draws from (the
+ * Vinyl's and the Degrade's, le_lx_srand), from its slot's seed: 1 for
+ * slot 0 of an owner whose hop seed is 0, the seed rand() runs from
+ * unseeded and the Looper X's captures start from, and another for each
+ * other slot and owner, so two vinyls do not crackle in step. */
+static uint32_t le_fx_kind_rand_seed(const void* ks) {
+  return le_lx_rand_seed(le_fx_kind_seed(ks) - LE_FX_KIND_SEED_FIRST + 1u);
+}
 /* The clock LFO phase the chain handed the kind this sample (lfo_hz). */
 static float le_fx_kind_lfo(const void* ks);
 
@@ -5114,7 +5125,7 @@ static float le_fx_kind_lfo(const void* ks);
  *   50 ms (49 %).
  * The racks' own mix of the copy, 0.8, is fixed. Each block seeds the
  * generator from its slot's seed (le_fx_kind_seed); a new rate prepares it
- * afresh. */
+ * afresh and empties the line, which a fresh block starts with empty. */
 #include "engine_fx_lx_doubler.h"
 
 typedef struct le_fx_doubler {
@@ -5134,6 +5145,8 @@ static void fx_doubler_update(void* ks, le_fx_dyn_head* h, const float* p,
   const float spread = p[0] < 0.0f ? 0.0f : p[0] > 1.0f ? 1.0f : p[0];
   const float ms = le_dbl_ms(p[1]);
   if (f & (LE_FX_DYN_NEW_RATE | LE_FX_DYN_SETTLE)) {
+    /* A settle's block was just cleared; a new rate's holds the old line. */
+    if (!(f & LE_FX_DYN_SETTLE)) le_lx_doubler_clear(&q->d);
     le_lx_doubler_prepare(&q->d, (float)(sr > 0 ? sr : 48000), ms, spread,
                           le_lx_doubler_seed(le_fx_kind_seed(ks)));
   } else if (f & LE_FX_DYN_CHANGED) {
@@ -5475,28 +5488,26 @@ static void fx_wah_kprocess(void* ks, float* l, float* r) {
 /* ---- Oversampling the waveshapers (#1547) ----
  *
  * A waveshaper's harmonics above the rate's Nyquist fold back under it as
- * inharmonic tones (#1540). The Overdrive, Distortion and Amp+Cab run
- * their curves at a multiple of the rate: each 2x stage is a polyphase
- * IIR half-band, up before the curve and down after it, cascaded for 4x
- * and 8x. The linear filters around a curve stay at the rate.
+ * inharmonic tones (#1540). The Distortion runs its curve at twice the
+ * rate at 44.1 and 48 kHz (le_os_stages): a polyphase IIR half-band, up
+ * before the curve and down after it. The linear filters around the curve
+ * stay at the rate.
  *
  * The half-band is Laurent de Soras's (HIIR): two paths of first-order
  * allpass sections in z^2, H(z) = (A0(z^2) + z^-1 A1(z^2)) / 2, its
  * coefficients from his elliptic design (PolyphaseIir2Designer). Each
  * stage is designed when the rate is set: flat to LE_OS_PASS_HZ (or 0.42
  * of a lower rate), at least LE_OS_ATT_DB down from the image of that
- * edge, with as few coefficients as that takes (6 for the first stage at
- * 44.1 and 48 kHz, 3 or 4 after it). It is minimum phase: the whole path
- * runs about 4 frames late at 48 kHz, where a linear-phase FIR of the same
- * stopband ran 33. Its delay grows toward the top of the band: the 8x path
- * at 44.1 kHz holds 1 kHz 4.5 frames, 10 kHz 5.3 and 15 kHz 7.2 (at
- * 96 kHz, 3.5 to 3.8). The kind reports the low-frequency figure as its
- * latency (le_os_latency).
+ * edge, with as few coefficients as that takes (6 at 44.1 and 48 kHz). It
+ * is minimum phase, so it runs a few frames late where a linear-phase FIR
+ * of the same stopband ran 33, and its delay grows toward the top of the
+ * band. The kind reports the low-frequency figure as its latency
+ * (le_os_latency).
  *
- * State per channel and stage: each section's last input and output, for
- * the way up and the way down. Nothing is allocated: the arrays are sized
- * for LE_OS_MAX_STAGES stages of LE_OS_MAX_COEFS sections, inside the
- * kind's block. */
+ * State per section: its last input and output, for the way up and the
+ * way down (le_os_path; le_os4 holds them in lanes). Nothing is allocated:
+ * the arrays are sized for LE_OS_MAX_STAGES stages of LE_OS_MAX_COEFS
+ * sections, inside the kind's block. */
 #define LE_OS_MAX_STAGES 1 /* up to 2x: the Distortion at 44.1 and 48 kHz */
 #define LE_OS_MAX_COEFS 8
 #define LE_OS_PASS_HZ 20000.0
@@ -5505,14 +5516,6 @@ static void fx_wah_kprocess(void* ks, float* l, float* r) {
 typedef struct le_os_path {
   float x[LE_OS_MAX_COEFS], y[LE_OS_MAX_COEFS]; /* per section */
 } le_os_path;
-
-typedef struct le_os {
-  int32_t sr;     /* the rate the design is for; 0: none yet */
-  int32_t stages; /* log2 of the factor */
-  int32_t n[LE_OS_MAX_STAGES];                /* coefficients a stage */
-  float c[LE_OS_MAX_STAGES][LE_OS_MAX_COEFS]; /* even: A0, odd: A1 */
-  le_os_path up[2][LE_OS_MAX_STAGES], down[2][LE_OS_MAX_STAGES];
-} le_os;
 
 /* The pass edge at [sr]: LE_OS_PASS_HZ, or 0.42 of a rate too low for it. */
 static double le_os_pass_hz(int sr) {
@@ -5617,15 +5620,6 @@ static int le_os_coefs_design(int sr, int s, float* c) {
   return n;
 }
 
-/* Designs [o] for 2^[stages] times [sr] and clears its state. Audio thread
- * (a kind's update, on a new rate): a few hundred operations, once. */
-static void le_os_design(le_os* o, int sr, int stages) {
-  memset(o, 0, sizeof(*o));
-  o->sr = sr;
-  o->stages = stages;
-  for (int s = 0; s < stages; ++s) o->n[s] = le_os_coefs(sr, s, o->c[s]);
-}
-
 /* The frames the up and down pair delays a signal at low frequencies,
  * rounded: each stage's half-band delays by the mean of its two paths
  * (a section (c + z^-2) / (1 + c z^-2) by 2 (1 - c) / (1 + c) samples of
@@ -5677,44 +5671,6 @@ static inline float le_os_path_run(const float* c, int n, int first,
   return x;
 }
 
-/* [x] on channel [ch] up to 2^stages samples, in time order, into [out]:
- * each stage's even output is A0's, its odd one A1's. */
-static inline int le_os_up(le_os* o, int ch, float x, float* out) {
-  out[0] = x;
-  int n = 1;
-  for (int s = 0; s < o->stages; ++s) {
-    float tmp[1 << LE_OS_MAX_STAGES];
-    le_os_path* p = &o->up[ch][s];
-    for (int i = 0; i < n; ++i) {
-      tmp[2 * i] = le_os_path_run(o->c[s], o->n[s], 0, p, out[i]);
-      tmp[2 * i + 1] = le_os_path_run(o->c[s], o->n[s], 1, p, out[i]);
-    }
-    n *= 2;
-    for (int i = 0; i < n; ++i) out[i] = tmp[i];
-  }
-  return n;
-}
-
-/* The 2^stages samples in [in] (time order) on channel [ch] back down to
- * one: each pair's newer sample through A0, its older through A1, halved.
- * [in] is used as scratch. */
-static inline float le_os_down(le_os* o, int ch, float* in) {
-  int n = 1 << o->stages;
-  /* The paths are recursive: a sample that is not finite would stay in
-   * them, so it goes in as 0. */
-  for (int i = 0; i < n; ++i) in[i] = fx_sanitize(in[i]);
-  for (int s = o->stages - 1; s >= 0; --s) {
-    n /= 2;
-    le_os_path* p = &o->down[ch][s];
-    for (int i = 0; i < n; ++i) {
-      const float a0 = le_os_path_run(o->c[s], o->n[s], 0, p, in[2 * i + 1]);
-      const float a1 = le_os_path_run(o->c[s], o->n[s], 1, p, in[2 * i]);
-      in[i] = 0.5f * (a0 + a1);
-    }
-  }
-  return in[0];
-}
-
 /* At 96 kHz a 48 kHz design run on alternate samples (le_rs_phases) passes
  * what lies above 24 kHz at its mirror image's gain: a low-pass passes
  * 40 kHz as it passes 8. A curve's harmonics reach there, so the waveshapers
@@ -5752,20 +5708,17 @@ static int le_hb_latency(int sr) {
 
 /* ---- The oversampler in lanes (#1755) ----
  *
- * le_os_path_run runs a path's sections one after another, and le_os_up and
- * le_os_down run a channel's two paths one after the other: every section
- * waits for the one before it, and the CPU spends most of the oversampler's
- * time waiting. The Overdrive and the Distortion run their half-bands in
- * lanes instead. One four-float vector holds the left channel's A0 and A1
- * and the right channel's (lanes 0 to 3), so a section is one vector
- * multiply-add for all four. Each lane does what
- * le_os_path_run does, in the same order and with the same expression (so a
- * compiler fuses the same multiply-adds), and the output is bit-identical
- * to the scalar paths'. When a stage's count is odd, A0 has one section
- * more than A1: on that section A1's lanes keep their input
- * (le_lanes.keep). The Amp+Cab is mono: its two paths are one chain of
- * dependent sections however they are laid out, so it keeps le_os. The
- * vectors are engine_fx_simd.h's. */
+ * le_os_path_run runs a path's sections one after another: every section
+ * waits for the one before it, and run so, a channel's two paths one after
+ * the other, the CPU spends most of the oversampler's time waiting. The
+ * Distortion runs its half-bands in lanes instead. One four-float vector
+ * holds the left channel's A0 and A1 and the right channel's (lanes 0 to
+ * 3), so a section is one vector multiply-add for all four. Each lane does
+ * what le_os_path_run does, in the same order and with the same expression
+ * (so a compiler fuses the same multiply-adds), and the output is
+ * bit-identical to le_os_path_run's. When a stage's count is odd, A0 has
+ * one section more than A1: on that section A1's lanes keep their input
+ * (le_lanes.keep). The vectors are engine_fx_simd.h's. */
 typedef int32_t le_i4 __attribute__((vector_size(16)));
 #define LE_LANES_MAX ((LE_OS_MAX_COEFS + 1) / 2)
 
@@ -5871,14 +5824,15 @@ static inline void le_lanes_block(const le_lanes* d, le_lanes_state* st,
   le_lanes_blocks(d, st, v, NULL, NULL, m, 1);
 }
 
-/* le_os for a pair of channels in lanes: the same design and stages. */
+/* The oversampler for a pair of channels, in lanes. */
 typedef struct le_os4 {
   int32_t stages; /* log2 of the factor */
   le_lanes d[LE_OS_MAX_STAGES];
   le_lanes_state up[LE_OS_MAX_STAGES], down[LE_OS_MAX_STAGES];
 } le_os4;
 
-/* As le_os_design: designs [o] for 2^[stages] times [sr], state cleared. */
+/* Designs [o] for 2^[stages] times [sr] and clears its state. Audio thread
+ * (a kind's update, on a new rate). */
 static void le_os4_design(le_os4* o, int sr, int stages) {
   memset(o, 0, sizeof(*o));
   o->stages = stages;
@@ -5894,8 +5848,9 @@ static void le_os4_design(le_os4* o, int sr, int stages) {
  * take for one output (a shuffle apart), so no sample goes through memory
  * between stages. */
 
-/* As le_os_up for both channels: [l] and [r] up 2^stages times, into [p]
- * as pairs. Returns how many pairs: with no stages, one, {l, 0, r, 0}. */
+/* [l] and [r] up 2^stages times, into [p] as pairs, in time order: each
+ * stage's even output is A0's, its odd one A1's. Returns how many pairs:
+ * with no stages, one, {l, 0, r, 0}. */
 static inline int le_os4_up(le_os4* o, float l, float r, le_f4* p) {
   if (o->stages == 0) {
     p[0] = (le_f4){l, 0.0f, r, 0.0f};
@@ -5917,8 +5872,8 @@ static inline int le_os4_up(le_os4* o, float l, float r, le_f4* p) {
   }
 }
 
-/* As le_os_down for both channels: the pairs in [p] (as le_os4_up gave
- * them; used as scratch) down to one sample each, into [l] and [r]. Each
+/* The pairs in [p] (as le_os4_up gave them; used as scratch) down to one
+ * sample each, into [l] and [r]. Each
  * pair goes in newer sample first (A0 takes it), and comes out as
  * 0.5 (A0 + A1) per channel. With [sets] 2, a second stream's pairs [p2]
  * go down beside them through the same design on their own states [down2]
@@ -5930,7 +5885,7 @@ static inline void le_os4_downs(le_os4* o, le_f4* p, float* l, float* r,
   float* outs[2][2] = {{l, r}, {l2, r2}};
   int m = o->stages > 0 ? 1 << (o->stages - 1) : 1; /* pairs into the stage */
   /* The paths are recursive: a sample that is not finite would stay in
-   * them, so it goes in as 0 (with no stages, as le_os_down does too). */
+   * them, so it goes in as 0 (with no stages too). */
   for (int k = 0; k < sets; ++k) {
     for (int i = 0; i < m; ++i) ps[k][i] = le_f4_sanitize(ps[k][i]);
   }
@@ -6503,7 +6458,8 @@ static void fx_distortion_kprocess(void* ks, float* l, float* r) {
  * It runs in the Looper X's 64-frame blocks, the first at the block's first
  * frame: a setting that moved takes effect at the next block's start. The
  * noise bed runs on whatever the loop does, so a vinyl with noise up never
- * prints. */
+ * prints. Each block seeds its generator from the slot
+ * (le_fx_kind_rand_seed). */
 static const le_fx_param_desc LE_FX_VINYL_PARAMS[] = {
     {"drive", LE_FX_UNIT_PERCENT, 0, 0.0f, 100.0f, LE_FX_CURVE_LINEAR, 0.4f,
      0},
@@ -6538,7 +6494,8 @@ static void fx_vinyl_update(void* ks, le_fx_dyn_head* h, const float* p, int sr,
                                    0.5f,         1.0f,         0.330000013f,
                                    0.333999991f, 0.666999996f};
     for (int k = 0; k < 4; ++k) v[LE_VIN_PARAM[k]] = q->want[k];
-    le_lx_vinyl_prepare(&q->v, (float)(sr > 0 ? sr : 48000), v);
+    le_lx_vinyl_prepare(&q->v, (float)(sr > 0 ? sr : 48000), v,
+                        le_fx_kind_rand_seed(ks));
     q->left = 0;
   }
   h->moving = 0;
@@ -6571,8 +6528,10 @@ static void fx_vinyl_kprocess(void* ks, float* l, float* r) {
  * and Mix; the rack turns AntiAlias on and leaves the rest where the
  * degrade starts (BitDepth 100 %, no Clip, Rectify or Noise, the LFO and
  * the envelope at depth 0).
- * It runs in 64-frame blocks, as the vinyl does. The hold runs free, so a
- * degrade that holds never prints. */
+ * It runs in 64-frame blocks, as the vinyl does, and seeds its generator
+ * as the vinyl does. With Noise and the LFO's depth at 0 nothing it plays
+ * depends on the draws. The hold runs free, so a degrade that holds never
+ * prints. */
 static const le_fx_param_desc LE_FX_DEGRADE_PARAMS[] = {
     {"frequency", LE_FX_UNIT_HZ, 0, 500.0f, 50000.0f, LE_FX_CURVE_EXPONENTIAL,
      1.0f, 0},
@@ -6603,7 +6562,8 @@ static void fx_degrade_update(void* ks, le_fx_dyn_head* h, const float* p,
         1.0f, 0.0f, 0.0f, 0.0f,         1.0f,         1.0f, 0.5f, 0.75f, 0.0f,
         0.5f, 0.0f, 0.5f, 0.330000013f, 0.330000013f, 0.5f, 1.0f, 0.5f};
     for (int k = 0; k < 3; ++k) v[LE_DEG_PARAM[k]] = q->want[k];
-    le_lx_degrade_prepare(&q->d, (float)(sr > 0 ? sr : 48000), v);
+    le_lx_degrade_prepare(&q->d, (float)(sr > 0 ? sr : 48000), v,
+                          le_fx_kind_rand_seed(ks));
     q->left = 0;
   }
   h->moving = 0;
@@ -8481,7 +8441,7 @@ static void* fx_kind_state(le_fx_state* fx, int s, int32_t ty, int sr,
     memset(le_fx_kind_payload(b), 0, LE_FX[ty].state_size);
     memset(&b->h, 0, sizeof(b->h)); /* sees no settings yet */
     b->settle = 1;
-    b->seed = ((uint32_t)fx->hop_seed + 1u) * 2654435761u +
+    b->seed = ((uint32_t)fx->hop_seed + 1u) * LE_FX_KIND_SEED_FIRST +
               (uint32_t)s * 0x9E3779B9u;
   }
   void* st = le_fx_kind_payload(b);

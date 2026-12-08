@@ -14,8 +14,8 @@
  * sample-and-hold. On both paths the wet signal loses a one-pole low-pass
  * at 100 / fs (its DC) and the mix crossfades from the dry input.
  * - Noise and Clip act on each take when either is up; the noise draws
- *   from the C library's rand() (engine_fx_lx_rand.h), seeded with 1, each
- *   instance its own.
+ *   from the C library's rand() (engine_fx_lx_rand.h), each instance its
+ *   own, seeded at prepare (the Looper X's starts from 1).
  * - An envelope and an LFO move the period's log every
  *   (int)(0.00073 fs) samples, by EnvDepth and LfoDepth. The LFO runs
  *   free: LfoSync is not modelled. Its random waves draw from the same
@@ -93,8 +93,9 @@ typedef struct le_lx_degrade {
 } le_lx_degrade;
 
 /* Prepares the degrade at [fs] with params [p] and the generator seeded
- * with 1. */
-void le_lx_degrade_prepare(le_lx_degrade* d, float fs, const float* p);
+ * with [seed] (le_lx_srand). */
+void le_lx_degrade_prepare(le_lx_degrade* d, float fs, const float* p,
+                           uint32_t seed);
 void le_lx_degrade_set(le_lx_degrade* d, int param, float v);
 /* A block's start (and the end of the block before it). */
 void le_lx_degrade_begin(le_lx_degrade* d);

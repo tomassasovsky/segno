@@ -109,6 +109,9 @@ void le_lx_doubler_prepare(le_lx_doubler* d, float fs, float ms, float spread,
   le_lx_doubler_longest(d);
   le_lx_doubler_set_spread(d, spread);
   memset(d->side, 0, sizeof(d->side));
+}
+
+void le_lx_doubler_clear(le_lx_doubler* d) {
   memset(d->ring, 0, sizeof(d->ring));
 }
 

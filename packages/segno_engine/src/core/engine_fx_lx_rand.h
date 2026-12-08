@@ -1,7 +1,7 @@
 /* The C library's rand() as glibc makes it (TYPE_3): an additive feedback
  * generator of degree 31, separation 3, its first 310 words dropped. The
  * Looper X's vinyl and degrade draw from it (SEG-130); each instance here
- * holds its own. */
+ * holds its own, seeded by the engine per slot (le_fx_kind_rand_seed). */
 #ifndef ENGINE_FX_LX_RAND_H
 #define ENGINE_FX_LX_RAND_H
 
@@ -21,6 +21,13 @@ static inline int32_t le_lx_rand_next(le_lx_rand* g) {
   g->r[k] = (int32_t)w;
   g->i = (k + 1) % 34;
   return (int32_t)(w >> 1);
+}
+
+/* A seed le_lx_srand takes as glibc's srand() does, from any 32-bit
+ * value: [s] mod 2^31 - 1, 0 as 1. */
+static inline uint32_t le_lx_rand_seed(uint32_t s) {
+  s %= 2147483647u;
+  return s == 0u ? 1u : s;
 }
 
 /* srand(seed), 0 taken as 1: 31 words of 16807 x mod 2^31 - 1, the first

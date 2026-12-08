@@ -1,8 +1,10 @@
 /* The Degrade's band-limited step (engine_fx_lx_degrade.c): a windowed
  * sinc, 16 taps of 64 phases each, tap k of phase j at j + 64 k, plus the
- * point after the last. Each phase sums to 0.97511. */
+ * point after the last. Each phase sums to 0.97511. A take exactly on a
+ * sample (phase 64) reads one further, [1025]: the Looper X's table is
+ * followed by zeros there, so that entry is 0 too. */
 
-static const float LE_LX_DEGRADE_STEP[1025] = {
+static const float LE_LX_DEGRADE_STEP[1026] = {
     0.0f, -3.42481108e-05f, -3.15802463e-05f, -3.25224864e-05f, -3.64951084e-05f,
     -4.29280044e-05f, -5.16214859e-05f, -6.22711741e-05f, -7.48820457e-05f, -8.92825992e-05f,
     -0.000105594772f, -0.000123708451f, -0.00014382317f, -0.000165843638f, -0.000190039791f,
@@ -208,4 +210,5 @@ static const float LE_LX_DEGRADE_STEP[1025] = {
     -0.000165843638f, -0.00014382317f, -0.000123708451f, -0.000105594772f, -8.92825992e-05f,
     -7.48820457e-05f, -6.22711741e-05f, -5.16214859e-05f, -4.29280044e-05f, -3.64951084e-05f,
     -3.25224864e-05f, -3.15802463e-05f, -3.42481108e-05f, 0.0f, 0.0f,
+    0.0f,
 };

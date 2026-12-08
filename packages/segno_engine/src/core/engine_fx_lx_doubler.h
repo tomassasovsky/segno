@@ -65,9 +65,13 @@ typedef struct le_lx_doubler {
  * taken as 1, as the Looper X reduces its power-up seed. */
 uint32_t le_lx_doubler_seed(uint32_t seed);
 /* Prepares the doubler at [fs] with the delay [ms] and the spread [spread]
- * settled, and the generator at [rng] (le_lx_doubler_seed). */
+ * settled, and the generator at [rng] (le_lx_doubler_seed). The line is
+ * left as it is: zero in a fresh instance, else emptied with
+ * le_lx_doubler_clear. */
 void le_lx_doubler_prepare(le_lx_doubler* d, float fs, float ms, float spread,
                            uint32_t rng);
+/* Empties the line (128 KB). */
+void le_lx_doubler_clear(le_lx_doubler* d);
 /* The delay control's new target, in ms: the longest delay glides there. */
 void le_lx_doubler_set_ms(le_lx_doubler* d, float ms);
 /* The spread control (0..1): the next draws' exponent. */

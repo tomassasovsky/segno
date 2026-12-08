@@ -89,9 +89,10 @@ void le_lx_vinyl_set(le_lx_vinyl* v, int param, float x) {
   }
 }
 
-void le_lx_vinyl_prepare(le_lx_vinyl* v, float fs, const float* p) {
+void le_lx_vinyl_prepare(le_lx_vinyl* v, float fs, const float* p,
+                         uint32_t seed) {
   memset(v, 0, sizeof(*v));
-  le_lx_srand(&v->rng, 1u);
+  le_lx_srand(&v->rng, seed);
   v->fs = fs;
   v->inv_fs = 1.0f / fs;
   v->ck_q = 0.5f;

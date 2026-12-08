@@ -121,11 +121,13 @@ static void test_color_holds_level_at_every_rate(void) {
 }
 
 /* The generators. The Vinyl and the Degrade draw from the C library's
- * rand() as glibc builds it, seeded with 1: its first draws are glibc's.
- * The Doubler's minimal standard generator takes its slot's seed mod
- * 2^31 - 1, 0 as 1. A fresh instance renders the same each time; two
- * owners' doublers differ, while their vinyls and degrades play the same,
- * each from seed 1, as a freshly started Looper X does. */
+ * rand() as glibc builds it: seeded with 1, its first draws are glibc's.
+ * Seeds reduce mod 2^31 - 1, 0 as 1, for both generators. Each instance
+ * seeds from its slot: the reference test's slot 0 (hop seed 0) runs the
+ * Vinyl and the Degrade from 1. A fresh instance renders the same each
+ * time; two owners' doublers and vinyls differ. The Wah draws nothing,
+ * and the Degrade as the rack sets it plays nothing that depends on its
+ * draws, so their two owners sound alike. */
 static void test_color_generators(void) {
   printf("test_color_generators\n");
   le_lx_rand g;
@@ -137,6 +139,10 @@ static void test_color_generators(void) {
   CHECK(le_lx_doubler_seed(0x7fffffffu) == 1u);
   CHECK(le_lx_doubler_seed(5u) == 5u);
   CHECK(le_lx_doubler_seed(0xffffffffu) == 1u);
+  CHECK(le_lx_rand_seed(0u) == 1u);
+  CHECK(le_lx_rand_seed(0x7fffffffu) == 1u);
+  CHECK(le_lx_rand_seed(5u) == 5u);
+  CHECK(le_lx_rand_seed(0xffffffffu) == 1u);
   const int n = COLOR_SR / 2;
   float* x = (float*)malloc(sizeof(float) * (size_t)n);
   float* a = (float*)malloc(sizeof(float) * (size_t)n);
@@ -156,7 +162,8 @@ static void test_color_generators(void) {
     const int same = memcmp(a, b, sizeof(float) * (size_t)n) == 0;
     printf("  kind %d: another owner %s\n", COLOR_KINDS[k],
            same ? "the same" : "differs");
-    CHECK(same == (COLOR_KINDS[k] != LE_FX_DOUBLER));
+    CHECK(same == (COLOR_KINDS[k] == LE_FX_WAH ||
+                   COLOR_KINDS[k] == LE_FX_DEGRADE));
   }
   free(x);
   free(a);

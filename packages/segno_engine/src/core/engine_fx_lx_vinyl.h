@@ -18,8 +18,8 @@
  * - the limiter's envelope takes max(|L| + 0.01, |R|) at once and falls
  *   back toward 0.99; above 1 it divides the output by it.
  * The bed draws from the C library's rand(), the additive feedback
- * generator of degree 31 (glibc's TYPE_3), seeded with 1: the Looper X
- * seeds it so at power-up, and each instance here has its own, so a fresh
+ * generator of degree 31 (glibc's TYPE_3). Each instance has its own,
+ * seeded at prepare: with 1, as the Looper X seeds it at power-up, a fresh
  * instance plays what a freshly started Looper X plays.
  *
  * It runs a block at a time: `begin` is a block's start, where the crackle
@@ -77,8 +77,9 @@ typedef struct le_lx_vinyl {
 } le_lx_vinyl;
 
 /* Prepares the vinyl at [fs] with params [p] and the generator seeded
- * with 1. */
-void le_lx_vinyl_prepare(le_lx_vinyl* v, float fs, const float* p);
+ * with [seed] (le_lx_srand). */
+void le_lx_vinyl_prepare(le_lx_vinyl* v, float fs, const float* p,
+                         uint32_t seed);
 void le_lx_vinyl_set(le_lx_vinyl* v, int param, float x);
 /* A block's start. */
 void le_lx_vinyl_begin(le_lx_vinyl* v);
