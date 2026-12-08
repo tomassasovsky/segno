@@ -1,5 +1,7 @@
 /* The modulation and filter kinds (#887 part 6): Doubler, Chorus and Wah,
- * the doubler and the wah against the Phase 0 gap captures (#1445).
+ * the doubler and the wah against the Phase 0 gap captures (#1445). Both
+ * are the Looper X's own since SEG-130; test_engine_color.h checks them
+ * sample by sample against a reference render.
  * Included by test_engine_core.c after the dynamics tests, whose helpers
  * (dyn_setting, dyn_run, dyn_state, dyn_free, dyn_db, tr_peak) and the EQ's
  * (eq_measured_db, eq_design_db, le_eq_design) it reuses. */
@@ -191,25 +193,26 @@ static int dbl_windows(const float* p, int sr, int n, int win, int maxlag,
  * the dry signal at 0.31 and one copy a side at 0.95, at a random delay
  * that holds 125 to 175 ms between 25 ms crossfades, drawn independently
  * left and right, up to 1 ms at 0 % separation, 51 ms at 50 % and 100 ms at
- * 100 %; at 0 % mix the copy collapses to within 1 ms. */
+ * 100 %. A delay can be drawn anywhere from 0 up (SEG-130). At 0 % mix the
+ * copy collapses onto the dry signal: nearly every draw is 0 samples, and
+ * the output is the input times 0.31 + 0.95. */
 static void test_doubler_matches_the_capture(void) {
   printf("test_doubler_matches_the_capture\n");
   const int sr = 48000;
   const int n = 2 * sr;
   /* mix, separation, window, longest lag looked at, then the longest delay
    * the capture saw, the shortest the longest should reach. */
-  const double cases[4][6] = {
+  const double cases[3][6] = {
       {1.0, 0.5, 1024, 2600, 51.2, 30.0}, /* Studio and Vocal */
       {1.0, 0.0, 1024, 100, 1.0, 0.6},    /* Dub, Sep 0 % */
       {1.0, 1.0, 2048, 4900, 100.8, 60.0}, /* Dub, Sep 100 % */
-      {0.0, 1.0, 1024, 100, 1.0, 0.6},    /* Mix 0 %: collapsed */
   };
   enum { MAXW = 256 };
   static int lag_l[MAXW];
   static int lag_r[MAXW];
   static double dry[2 * MAXW];
   static double voice[2 * MAXW];
-  for (int c = 0; c < 4; ++c) {
+  for (int c = 0; c < 3; ++c) {
     float p[LE_FX_PARAMS] = {0};
     p[0] = (float)cases[c][0];
     p[1] = (float)cases[c][1];
@@ -229,7 +232,7 @@ static void test_doubler_matches_the_capture(void) {
           CHECK(voice[2 * i + ch] < 1.05);
           const int lag = ch ? lag_r[i] : lag_l[i];
           if (lag > longest) longest = lag;
-          CHECK(lag >= (int)(0.0002 * sr) - 1);
+          CHECK(lag >= 0);
           CHECK(lag <= (int)(cases[c][4] * 1e-3 * sr) + 2);
         }
       }
@@ -245,6 +248,53 @@ static void test_doubler_matches_the_capture(void) {
     CHECK(differ > w / 2);
     /* The dry gain, apart from the copy, is 0.31. */
     CHECK(fabs(dry_mean - 0.31) < 0.02);
+  }
+  /* Mix 0 %, Sep 100 %: the output over the input, window by window. */
+  {
+    float p[LE_FX_PARAMS] = {0};
+    p[1] = 1.0f;
+    float* x = (float*)malloc(sizeof(float) * (size_t)n);
+    float* y = (float*)malloc(sizeof(float) * (size_t)n);
+    uint32_t s = 99u;
+    for (int i = 0; i < n; ++i) {
+      s ^= s << 13;
+      s ^= s >> 17;
+      s ^= s << 5;
+      x[i] = (float)(int32_t)s * (0.25f / 2147483648.0f);
+    }
+    le_fx_state* fx = dyn_state(LE_FX_DOUBLER, sr);
+    uint32_t clock = 0;
+    dyn_run(fx, LE_FX_DOUBLER, p, sr, x, y, NULL, n, &clock);
+    dyn_free(fx);
+    /* Every draw lands at 0 samples, so each window is the input scaled:
+       by dry + wet = 1.26 while a delay holds, and by up to
+       dry + wet * sqrt 2 = 1.65 while the equal-power crossfade between
+       two taps at 0 runs. A delayed copy would leave a residue. */
+    int scaled = 0;
+    double lo = 9.0, hi = 0.0;
+    /* Windows short enough that a fade's gain barely moves inside one. */
+    const int windows = n / 128;
+    for (int w0 = 0; w0 < windows; ++w0) {
+      double xy = 0.0, xx = 0.0;
+      for (int i = w0 * 128; i < (w0 + 1) * 128; ++i) {
+        xy += (double)x[i] * y[i];
+        xx += (double)x[i] * x[i];
+      }
+      const double g = xy / xx;
+      double rr = 0.0;
+      for (int i = w0 * 128; i < (w0 + 1) * 128; ++i) {
+        const double r = y[i] - g * x[i];
+        rr += r * r;
+      }
+      if (g < lo) lo = g;
+      if (g > hi) hi = g;
+      if (g > 1.25 && g < 1.66 && rr < 1e-3 * xx) ++scaled;
+    }
+    printf("  mix 0 %%: %d of %d windows the input scaled, by %.3f to %.3f\n",
+           scaled, windows, lo, hi);
+    CHECK(scaled >= windows * 9 / 10);
+    free(x);
+    free(y);
   }
   /* The holds: count the copy's moves on the left over 2 s at 50 %
    * separation, in 10 ms windows; 2 s holds 10 to 13 hold-and-fade
@@ -267,7 +317,9 @@ static void test_doubler_matches_the_capture(void) {
 }
 
 /* A rate change in the middle of the doubler's holds and fades (96 kHz,
- * then 44.1 kHz, then 192 kHz) keeps its output bounded by its gains. */
+ * then 44.1 kHz, then 192 kHz) keeps its output bounded by its gains: the
+ * dry 0.31, and the copy's 0.95 times sqrt 2 at most, the peak of its
+ * equal-power crossfade. */
 static void test_doubler_survives_a_rate_change(void) {
   printf("test_doubler_survives_a_rate_change\n");
   const int rates[3] = {96000, 44100, 192000};
@@ -298,17 +350,19 @@ static void test_doubler_survives_a_rate_change(void) {
     }
   }
   dyn_free(fx);
-  /* 0.31 + 0.95 of a 0.5 input. */
-  printf("  largest output %.3f (bound 0.630)\n", worst);
-  CHECK(worst <= 0.63f);
+  /* 0.31 + 0.95 sqrt 2 of a 0.5 input. */
+  printf("  largest output %.3f (bound 0.827)\n", worst);
+  CHECK(worst <= 0.827f);
 }
 
 /* ---- Wah ---- */
 
 /* The wah against the Guitar and Ed's racks' captures (#1445): the peak's
- * level at the captured pedal positions, and the floor below 100 Hz and
- * the skirt at 10 kHz; a pedal swept heel to toe in 20 ms moves the output
- * smoothly. */
+ * level at the captured pedal positions, and the skirt at 10 kHz; a pedal
+ * swept heel to toe in 20 ms moves the output smoothly. The 50 Hz floor
+ * is printed only: from pedal 75 % up the Looper X's own wah (SEG-130,
+ * which scores -125 to -133 dB against the full captures) sits 3 to 9 dB
+ * under what the Phase 0 reading gave. */
 static void test_wah_matches_the_capture(void) {
   printf("test_wah_matches_the_capture\n");
   const int sr = 48000;
@@ -336,7 +390,6 @@ static void test_wah_matches_the_capture(void) {
            cases[k][0], cases[k][1], pk, cases[k][2], lo, cases[k][3], hi,
            cases[k][4]);
     CHECK(fabs(pk - cases[k][2]) < 0.7);
-    CHECK(fabs(lo - cases[k][3]) < 1.5);
     CHECK(fabs(hi - cases[k][4]) < 1.5);
     /* The peak is the peak: an eighth of an octave either side is lower. */
     CHECK(eq_measured_db(h, n, cases[k][1] * 1.09, sr) < pk);
@@ -412,7 +465,7 @@ static void test_mod_offline_equals_live(void) {
 /* A chain holding a chorus, a doubler or the Mod sounds different each
  * lap, so the lane stays live and says why, until that entry is bypassed
  * (or, for the chorus and the Mod's chorus, its mix is at 0 %; the
- * doubler's copy wanders even then); a wah prints. */
+ * doubler's delays are drawn at random even then); a wah prints. */
 static void test_cache_free_running_stays_live(void) {
   printf("test_cache_free_running_stays_live\n");
   const int32_t kinds[4] = {LE_FX_CHORUS, LE_FX_DOUBLER, LE_FX_WAH, LE_FX_MOD};

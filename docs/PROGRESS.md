@@ -40,6 +40,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 |-------|--------|-------|----------|--------|
 | SEG-121 | The Guitar, Drum and Dub delays match the Looper X (one delay, three racks' settings) | in-review | needs-merge | `feat/fx-delay-looperx-match` |
 | SEG-122 | The Reverb and Spring match the Looper X: -130.5 dB mean on the 104 reverb captures, -103.2 dB on the 12 spring captures | in-review | needs-merge | `feat/fx-reverb-looperx-match` |
+| SEG-130 | The Wah, Doubler, Vinyl and Degrade match the Looper X: the engine renders the same samples as the rig's models of them, at 44.1, 48 and 96 kHz | in-review | needs-merge | `feat/fx-color-looperx-match` |
 | SEG-119 | Pin ivi-homescreen to upstream v3.1.0 (`090a134`) | in-review | needs-hardware | `chore/pin-ivi-homescreen-v310` |
 | SEG-61 | NVMe drive drops off the bus mid-recording: the Pi 5 cmdline turns off APST and PCIe ASPM on every link | in-review | needs-hardware | `claude/nvme-power-1795` |
 | SEG-62 | A finished export to a FAT stick is on the device: copies and the export end with a volume sync | in-review | needs-hardware | `claude/usb-export-durable-1797` |

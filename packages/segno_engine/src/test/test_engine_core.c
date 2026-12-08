@@ -40181,6 +40181,7 @@ static void test_session_commit_stays_stopped_until_play(void) {
 #include "test_engine_dual_octaver.h"
 #include "test_engine_amp_cab.h"
 #include "test_engine_modulation.h"
+#include "test_engine_color.h"
 #include "test_engine_room_verb.h"
 #include "test_engine_smart_tune.h"
 #include "test_engine_fx_publish.h"
@@ -40384,6 +40385,7 @@ int main(void) {
   SHARD(test_octaver_mono_pair_matches_stereo);
   SHARD(run_amp_cab_tests);
   SHARD(run_modulation_tests);
+  SHARD(run_color_tests);
   SHARD(run_room_verb_tests);
   SHARD(run_smart_tune_tests);
   SHARD(run_fx_publish_tests);

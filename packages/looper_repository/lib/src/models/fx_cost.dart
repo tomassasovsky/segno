@@ -57,10 +57,19 @@ const Map<TrackEffectType, int> kFxKindCostNs = {
   TrackEffectType.compressor: 76,
   TrackEffectType.transient: 73,
   TrackEffectType.hpGate: 122,
-  TrackEffectType.doubler: 52,
+  // SEG-130's Wah, Doubler, Vinyl and Degrade, matched to the Looper X's
+  // captures, each charge its old figure times the median of the new to old
+  // ratios of one instance's p50 increment on an M4 Pro (`bench_fx_cpu
+  // --kind`, the heavier of its chain and moving runs, at 44.1, 48 and
+  // 96 kHz, twice), until the console measures them: the Wah 2.91, the
+  // Doubler 1.43, the Degrade 1.25. The Vinyl no longer oversamples, so it
+  // does the same work a frame at every rate: its largest old setting
+  // figure times that setting's ratio (179 at 96 kHz times 0.60).
+  TrackEffectType.doubler: 75,
   TrackEffectType.chorus: 78,
-  TrackEffectType.wah: 60,
-  TrackEffectType.degrade: 103,
+  TrackEffectType.wah: 175,
+  TrackEffectType.vinyl: 107,
+  TrackEffectType.degrade: 129,
   TrackEffectType.lpf: 200,
   // SEG-122's Spring, matched to the Looper X's captures, does about 2.2
   // times the old fit's work (601 against 279 ns a frame on an M4 Pro, one
@@ -92,12 +101,7 @@ const Map<TrackEffectType, int> kFxKindCostNs = {
 /// heaviest use at 32 frames is a setting that moves every block (its
 /// update redesigns its filters), not its kernel.
 /// The kinds on the hop changed in #1755 and charge its runs at all eight
-/// (the larger of two where it ran twice). So does the Vinyl, made cheaper
-/// in #1755 part 4 (bit-identical): the table, twice at each of the eight
-/// with the trunk's binary and the new one on the same day, each setting
-/// charging the larger of its largest new reading and its old charge scaled
-/// by that setting's after-to-before ratio (0.78 at 4x, 0.86 to 0.88 at
-/// 2x); its moving run cost no more than its table.
+/// (the larger of two where it ran twice).
 ///
 /// A kind on the hop (the octaver, the Whammy, the Dual Octaver) spreads a
 /// frame over thirteen slots of its 48 kHz hop (#1755), so a 32-frame block
@@ -106,8 +110,8 @@ const Map<TrackEffectType, int> kFxKindCostNs = {
 /// of their 64- and 32-frame figures (2,000 blocks do not always catch the
 /// heaviest one). The Whammy with its pedal moving (`bench_fx_cpu --kind
 /// whammy`, its moving run against its chain run) cost 13 ns a frame more,
-/// which its figures carry. The Overdrive, the
-/// Distortion and the Vinyl run fewer times over at 88.2 kHz and up (#1547),
+/// which its figures carry. The Overdrive and the
+/// Distortion run fewer times over at 88.2 kHz and up (#1547),
 /// so they cost less a frame there; the Amp's clipper does too, but its
 /// cabinet runs twice the taps at 96 kHz, so it does not.
 const Map<TrackEffectType, List<int>> kFxSettingCostNs = {
@@ -116,7 +120,6 @@ const Map<TrackEffectType, List<int>> kFxSettingCostNs = {
   TrackEffectType.dualOctaver: [1286, 1286, 702, 759, 872, 738, 681, 632],
   TrackEffectType.overdrive: [488, 449, 476, 443, 326, 291, 379, 336],
   TrackEffectType.distortion: [322, 257, 322, 249, 244, 197, 307, 206],
-  TrackEffectType.vinyl: [297, 296, 292, 293, 173, 177, 168, 179],
   TrackEffectType.ampCab: [451, 361, 438, 361, 400, 322, 454, 355],
 };
 

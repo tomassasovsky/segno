@@ -216,8 +216,9 @@ class FxSourceScale {
 ///   docs/plan/2026-10-23-looperx-dynamics-measured.md), with each control
 ///   read as the value it applies, which is not always the value the
 ///   Looper X shows;
-/// - the doubler: where a rack hides its separation, 50 % (the Studio and
-///   Vocal racks' copies reach the 51 ms of the Dub Rack's 50 %, #1445);
+/// - the doubler: where a rack hides its separation, 49 %, the 50 ms the
+///   Studio, Vocal and Vocal Tuner racks fix (the separation sets the
+///   longest delay at 100 v + 1 ms, SEG-130);
 /// - the Studio Rack's Dist: the Amp's tone and cabinet, fixed where the
 ///   Looper X's Studio Dist measures (#1743).
 ///
@@ -626,12 +627,11 @@ const FxModuleBuild _dubDoubler = FxModuleBuild(
 );
 
 // Studio, Vocal and Vocal Tuner racks: the mix, the separation held at
-// 50 %, where the Dub Rack's copies reach as far as these racks' do
-// (#1445: 49 ms against 51).
+// 49 %, the longest delay at 50 ms as these racks fix it (SEG-130).
 const FxModuleBuild _doubler = FxModuleBuild(
   type: TrackEffectType.doubler,
   params: ['Doubler Mix'],
-  fixed: {1: 50},
+  fixed: {1: 49},
 );
 
 // Ed's Rack: the whole chorus.
