@@ -261,7 +261,34 @@ static void test_le_math_double(void) {
   CHECK(h == 0xd8b3007aa1181c06ull);
 }
 
+/* The hashes are of results in the processor's default mode. A test that
+ * ran le_engine_process on this thread left flush-to-zero on (the engine
+ * sets it for its callback), so the mode is cleared for these tests and put
+ * back after. */
+#if defined(__aarch64__)
+static uint64_t lm_mode_default(void) {
+  uint64_t fpcr;
+  __asm__ __volatile__("mrs %0, fpcr" : "=r"(fpcr));
+  const uint64_t cleared = fpcr & ~(1ull << 24);
+  __asm__ __volatile__("msr fpcr, %0" : : "r"(cleared));
+  return fpcr;
+}
+static void lm_mode_restore(uint64_t fpcr) { __asm__ __volatile__("msr fpcr, %0" : : "r"(fpcr)); }
+#elif defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)
+static uint64_t lm_mode_default(void) {
+  const unsigned int csr = _mm_getcsr();
+  _mm_setcsr(csr & ~(0x8000u | 0x0040u)); /* FTZ, DAZ */
+  return csr;
+}
+static void lm_mode_restore(uint64_t csr) { _mm_setcsr((unsigned int)csr); }
+#else
+static uint64_t lm_mode_default(void) { return 0; }
+static void lm_mode_restore(uint64_t mode) { (void)mode; }
+#endif
+
 static void run_le_math_tests(void) {
+  const uint64_t mode = lm_mode_default();
   test_le_math_float();
   test_le_math_double();
+  lm_mode_restore(mode);
 }
