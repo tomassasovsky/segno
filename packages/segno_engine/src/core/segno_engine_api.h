@@ -5742,7 +5742,7 @@ typedef enum le_analog_param {
   LE_ANALOG_VIBRATO_WHEEL,
   LE_ANALOG_GLIDE_ON,           /* 0/1 */
   LE_ANALOG_GLIDE_TIME,         /* 0..1 */
-  LE_ANALOG_GLIDE_MODE,         /* 0: Const, 1: Prop */
+  LE_ANALOG_GLIDE_MODE,         /* 0: Prop, 1: Const */
   LE_ANALOG_GLIDE_LEGATO,       /* 0/1 */
   LE_ANALOG_NOISE_ON,           /* 0/1 */
   LE_ANALOG_NOISE_COLOR,        /* 0..1: 20 Hz .. 22 kHz */

@@ -452,6 +452,44 @@ static void test_operator_velocity_route(void) {
   }
 }
 
+/* Every MIDI source routed to the LFO's rate at full amount, with the LFO
+ * and the pitch envelope on it too: the rate stays at its top (or, with
+ * the amounts negative, its bottom), and the rate's 2^x stays inside its
+ * table (AddressSanitizer reads past it otherwise). */
+static void test_operator_lfo_rate_routes_bounded(void) {
+  printf("test_operator_lfo_rate_routes_bounded\n");
+  enum { N = 480 };
+  static float l[N], r[N];
+  const float sign[2] = {1.0f, -1.0f};
+  for (int k = 0; k < 2; ++k) {
+    opr_reference(&g_opr);
+    opr_set(&g_opr, LE_OPERATOR_LFO_ON, 1.0f);
+    opr_set(&g_opr, LE_OPERATOR_LFO_RANGE, 1.0f);
+    opr_set(&g_opr, LE_OPERATOR_LFO_RATE, k == 0 ? 127.0f : 0.0f);
+    opr_set(&g_opr, LE_OPERATOR_LFO_DEST, 17.0f);
+    opr_set(&g_opr, LE_OPERATOR_LFO_DEST_AMOUNT, 100.0f * sign[k]);
+    opr_set(&g_opr, LE_OPERATOR_PITCH_ENV_ON, 1.0f);
+    opr_set(&g_opr, LE_OPERATOR_PITCH_ENV_DEST, 17.0f);
+    opr_set(&g_opr, LE_OPERATOR_PITCH_ENV_DEST_AMOUNT, 100.0f * sign[k]);
+    opr_set(&g_opr, LE_OPERATOR_PITCH_ENV + LE_OPERATOR_ENV_ATTACK_LEVEL, 48.0f);
+    opr_set(&g_opr, LE_OPERATOR_PITCH_ENV + LE_OPERATOR_ENV_DECAY_LEVEL, 48.0f);
+    opr_set(&g_opr, LE_OPERATOR_PITCH_ENV + LE_OPERATOR_ENV_SUSTAIN, 48.0f);
+    opr_set(&g_opr, LE_OPERATOR_ROUTE_NEUTRAL_KEY, k == 0 ? 0.0f : 127.0f);
+    for (int32_t s = 0; s < LE_OPERATOR_ROUTE_SOURCES; ++s) {
+      opr_set(&g_opr, LE_OPERATOR_ROUTE + s * 4, 17.0f); /* LFO Rate */
+      opr_set(&g_opr, LE_OPERATOR_ROUTE + s * 4 + 1, 100.0f * sign[k]);
+    }
+    le_operator_expression(&g_opr, LE_SYNTH_BEND, 1.0f);
+    le_operator_expression(&g_opr, LE_SYNTH_MOD, 1.0f);
+    le_operator_expression(&g_opr, LE_SYNTH_PRESSURE, 1.0f);
+    CHECK(le_operator_note_on(&g_opr, 1, k == 0 ? 127 : 0, 127, 0) == 0);
+    le_operator_render(&g_opr, l, r, N);
+    const le_operator_voice* v = &g_opr.voices[0];
+    CHECK(v->state != 0 && v->lfo_hz == (k == 0 ? 18500.0f : 0.001f));
+    CHECK(opr_finite(l, N));
+  }
+}
+
 /* A source drives a destination once: velocity's second connection to
  * Volume, the destination its first already drives, changes nothing. */
 static void test_operator_route_once(void) {
@@ -579,6 +617,212 @@ static void test_operator_circuit_digests(void) {
     for (int32_t i = 0; i < N; ++i) e += (double)l[i] * l[i];
     CHECK(fabs(e - want[c].energy) <= 1e-6 * want[c].energy);
   }
+}
+
+/* The pitch envelope switched on while a note sounds starts it from the
+ * note's start: an operator that follows it keeps playing, at the
+ * envelope's pitch. Switched off, the operator plays the note's pitch. */
+static void test_operator_pitch_env_switched_mid_note(void) {
+  printf("test_operator_pitch_env_switched_mid_note\n");
+  enum { N = 9600 };
+  static float l[N], r[N];
+  opr_reference(&g_opr);
+  opr_op(&g_opr, 0, LE_OPERATOR_OP_PITCH_ENV_ON, 1.0f);
+  const int32_t pe = LE_OPERATOR_PITCH_ENV;
+  opr_set(&g_opr, pe + LE_OPERATOR_ENV_ATTACK_LEVEL, 12.0f);
+  opr_set(&g_opr, pe + LE_OPERATOR_ENV_DECAY_LEVEL, 12.0f);
+  opr_set(&g_opr, pe + LE_OPERATOR_ENV_SUSTAIN, 12.0f);
+  CHECK(le_operator_note_on(&g_opr, 1, 69, 127, 0) == 0);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(opr_component(l + N / 2, N / 2, 440.0) > 0.9);
+  opr_set(&g_opr, LE_OPERATOR_PITCH_ENV_ON, 1.0f);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(opr_peak(l + N / 2, N / 2) > 0.9f);
+  CHECK(opr_component(l + N / 2, N / 2, 880.0) > 0.9);
+  opr_set(&g_opr, LE_OPERATOR_PITCH_ENV_ON, 0.0f);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(opr_component(l + N / 2, N / 2, 440.0) > 0.9);
+}
+
+/* A sounding note follows Antialias, an operator's Fixed switch and its
+ * tuning: each change keeps it at the pitch the new setting plays, also
+ * during a glide. */
+static void test_operator_tuning_follows_mid_note(void) {
+  printf("test_operator_tuning_follows_mid_note\n");
+  enum { N = 9600 };
+  static float l[N], r[N];
+  /* Antialias on and off again */
+  opr_reference(&g_opr);
+  CHECK(le_operator_note_on(&g_opr, 1, 69, 127, 0) == 0);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(opr_component(l + N / 2, N / 2, 440.0) > 0.9);
+  opr_set(&g_opr, LE_OPERATOR_ANTIALIAS, 1.0f);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(opr_component(l + N / 2, N / 2, 440.0) > 0.9);
+  opr_set(&g_opr, LE_OPERATOR_ANTIALIAS, 0.0f);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(opr_component(l + N / 2, N / 2, 440.0) > 0.9);
+  /* Antialias on 100 ms into a linear 500 ms decay: the segment is aimed
+   * afresh over its length less the time gone counted in the new steps,
+   * so the decay ends at 250 ms */
+  opr_reference(&g_opr);
+  const int32_t env = LE_OPERATOR_OP(0, LE_OPERATOR_OP_ENV);
+  opr_set(&g_opr, env + LE_OPERATOR_ENV_DECAY_TIME, 500.0f);
+  opr_set(&g_opr, env + LE_OPERATOR_ENV_DECAY_SLOPE, 0.0f);
+  opr_set(&g_opr, env + LE_OPERATOR_ENV_SUSTAIN, 0.0f);
+  CHECK(le_operator_note_on(&g_opr, 1, 69, 127, 0) == 0);
+  le_operator_render(&g_opr, l, r, 4800);
+  opr_set(&g_opr, LE_OPERATOR_ANTIALIAS, 1.0f);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(fabsf(opr_peak(l + 3600 - 120, 240) - 0.4f) < 0.02f); /* halfway, at 175 ms */
+  CHECK(opr_peak(l + 7200 + 240, 1200) < 0.001f);
+  /* Fixed at 100 Hz, then off: the note's pitch; Coarse 2: an octave up */
+  opr_reference(&g_opr);
+  opr_op(&g_opr, 0, LE_OPERATOR_OP_FIXED_ON, 1.0f);
+  opr_op(&g_opr, 0, LE_OPERATOR_OP_FIXED_MULTI, 4.0f);
+  CHECK(le_operator_note_on(&g_opr, 1, 69, 127, 0) == 0);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(opr_component(l + N / 2, N / 2, 100.0) > 0.9);
+  opr_op(&g_opr, 0, LE_OPERATOR_OP_FIXED_ON, 0.0f);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(opr_component(l + N / 2, N / 2, 440.0) > 0.9);
+  opr_op(&g_opr, 0, LE_OPERATOR_OP_COARSE, 2.0f);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(opr_component(l + N / 2, N / 2, 880.0) > 0.9);
+  /* Fixed switched off during a mono glide: it glides to the note */
+  opr_reference(&g_opr);
+  opr_set(&g_opr, LE_OPERATOR_VOICES, 0.0f);
+  opr_set(&g_opr, LE_OPERATOR_GLIDE_ON, 1.0f);
+  opr_set(&g_opr, LE_OPERATOR_GLIDE_TIME, 100.0f);
+  opr_op(&g_opr, 0, LE_OPERATOR_OP_FIXED_ON, 1.0f);
+  opr_op(&g_opr, 0, LE_OPERATOR_OP_FIXED_MULTI, 4.0f);
+  CHECK(le_operator_note_on(&g_opr, 1, 57, 127, 0) == 0);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(le_operator_note_on(&g_opr, 2, 69, 127, 0) == 0);
+  le_operator_render(&g_opr, l, r, 960);
+  opr_op(&g_opr, 0, LE_OPERATOR_OP_FIXED_ON, 0.0f);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(opr_component(l + N / 2, N / 2, 440.0) > 0.9);
+}
+
+/* A modulator whose envelope keeps the attack's rise through its decay (a
+ * decay slope other than 0 or 1) drives the carrier's phase step far past
+ * 2^31 table indices: the carrier still plays finite samples. Likewise the
+ * highest notes with every pitch control at its top. */
+static void test_operator_phase_wraps(void) {
+  printf("test_operator_phase_wraps\n");
+  enum { N = 48000 };
+  static float l[N], r[N];
+  opr_reference(&g_opr);
+  const int32_t env = LE_OPERATOR_OP(1, LE_OPERATOR_OP_ENV);
+  opr_op(&g_opr, 1, LE_OPERATOR_OP_ON, 1.0f);
+  opr_op(&g_opr, 1, LE_OPERATOR_OP_VEL_SCALE, 100.0f);
+  opr_op(&g_opr, 1, LE_OPERATOR_OP_KEY_SCALE, 100.0f);
+  opr_set(&g_opr, env + LE_OPERATOR_ENV_ATTACK_TIME, 1.0f);
+  opr_set(&g_opr, env + LE_OPERATOR_ENV_DECAY_SLOPE, 0.5f);
+  opr_set(&g_opr, env + LE_OPERATOR_ENV_DECAY_TIME, 60000.0f);
+  CHECK(le_operator_note_on(&g_opr, 1, 127, 127, 0) == 0);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(opr_finite(l, N) && opr_finite(r, N));
+  CHECK(opr_peak(l, N) <= 1.0f);
+  /* note 127, Transpose +48, the bend's 24 semitones up, Coarse 48 */
+  opr_reference(&g_opr);
+  opr_set(&g_opr, LE_OPERATOR_TRANSPOSE, 48.0f);
+  opr_set(&g_opr, LE_OPERATOR_PITCH_BEND_RANGE, 24.0f);
+  opr_op(&g_opr, 0, LE_OPERATOR_OP_COARSE, 48.0f);
+  opr_op(&g_opr, 0, LE_OPERATOR_OP_FEEDBACK, 100.0f);
+  opr_set(&g_opr, LE_OPERATOR_ALGORITHM, 10.0f);
+  le_operator_expression(&g_opr, LE_SYNTH_BEND, 1.0f);
+  CHECK(le_operator_note_on(&g_opr, 1, 127, 127, 0) == 0);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(opr_finite(l, N) && opr_finite(r, N));
+}
+
+/* Antialias picks the first table whose harmonic limit times the whole
+ * increment, a 32-bit product that wraps, is below 2048: at an increment
+ * of a million table indices and more the product wraps (defined here;
+ * UndefinedBehaviorSanitizer flags a signed overflow otherwise). */
+static void test_operator_table_pick_wraps(void) {
+  printf("test_operator_table_pick_wraps\n");
+  enum { N = 480 };
+  static float l[N], r[N];
+  opr_reference(&g_opr);
+  opr_set(&g_opr, LE_OPERATOR_ANTIALIAS, 1.0f);
+  opr_set(&g_opr, LE_OPERATOR_TRANSPOSE, 48.0f);
+  opr_set(&g_opr, LE_OPERATOR_PITCH_BEND_RANGE, 24.0f);
+  opr_op(&g_opr, 0, LE_OPERATOR_OP_WAVE, 22.0f); /* a user wave: 2048 harmonics */
+  opr_op(&g_opr, 0, LE_OPERATOR_OP_COARSE, 48.0f);
+  opr_op(&g_opr, 0, LE_OPERATOR_OP_FINE, 1000.0f);
+  le_operator_render(&g_opr, l, r, 64); /* builds the wave */
+  le_operator_expression(&g_opr, LE_SYNTH_BEND, 1.0f);
+  CHECK(le_operator_note_on(&g_opr, 1, 127, 127, 0) == 0);
+  const le_operator_osc* o = &g_opr.voices[0].osc[0];
+  const le_operator_wave* w = &g_opr.user[0];
+  const int32_t step = (int32_t)o->inc;
+  CHECK(o->inc > 1048576.0f && w->limit[0] == 2048);
+  int32_t want = w->levels - 1;
+  for (int32_t k = w->levels - 1; k >= 0; --k) {
+    const int64_t p = ((int64_t)w->limit[k] * step) & 0xffffffff;
+    if ((p >= 0x80000000 ? p - 0x100000000 : p) < 2048) want = k;
+  }
+  CHECK(o->table == w->level[want]);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(opr_finite(l, N));
+}
+
+/* The longest decay (60 s, Time<Vel -100 % at velocity 127, Env Time and
+ * Time<Key +100 % at key 0) runs past 2^31 samples: its step count holds at
+ * INT32_MAX, and the count of steps a segment has run wraps without
+ * overflowing. Both overflowed a signed int32 before (UBSan). */
+static void test_operator_longest_envelope(void) {
+  printf("test_operator_longest_envelope\n");
+  enum { N = 4800 };
+  static float l[N], r[N];
+  opr_reference(&g_opr);
+  const int32_t env = LE_OPERATOR_OP(0, LE_OPERATOR_OP_ENV);
+  opr_set(&g_opr, env + LE_OPERATOR_ENV_DECAY_TIME, 60000.0f);
+  opr_set(&g_opr, env + LE_OPERATOR_ENV_RELEASE_TIME, 60000.0f);
+  opr_set(&g_opr, env + LE_OPERATOR_ENV_SUSTAIN, 0.5f);
+  opr_set(&g_opr, env + LE_OPERATOR_ENV_TIME_VEL, -100.0f);
+  opr_set(&g_opr, LE_OPERATOR_ENV_TIME, 100.0f);
+  opr_set(&g_opr, LE_OPERATOR_ENV_TIME_KEY, 100.0f);
+  CHECK(le_operator_note_on(&g_opr, 1, 0, 127, 0) == 0);
+  le_operator_render(&g_opr, l, r, N);
+  le_operator_env* e = &g_opr.voices[0].env[0];
+  CHECK(e->state == 1); /* decay */
+  CHECK(e->timer == INT32_MAX - N); /* the decay from the note, one step a sample */
+  e->since = INT32_MAX - 1;
+  le_operator_render(&g_opr, l, r, 64);
+  CHECK(e->since < 0);
+  CHECK(opr_finite(l, 64));
+}
+
+/* Operator's arithmetic fuses a multiply-add only where its code says fmaf,
+ * in every build, these tests' too: an operator's envelope steps as
+ * y = a + y x b, the product rounded before the sum. The envelope is held
+ * at sustain and given exact coefficients, so its values come from that
+ * one expression and no library function, and the expected values here
+ * round the product through a volatile, which no compiler fuses. */
+static void test_operator_no_contraction(void) {
+  printf("test_operator_no_contraction\n");
+  enum { N = 4800 };
+  static float l[N], r[N];
+  opr_reference(&g_opr);
+  opr_op(&g_opr, 0, LE_OPERATOR_OP_ENV + LE_OPERATOR_ENV_DECAY_TIME, 1.0f);
+  CHECK(le_operator_note_on(&g_opr, 1, 60, 127, 0) == 0);
+  le_operator_render(&g_opr, l, r, N);
+  le_operator_env* e = &g_opr.voices[0].env[0];
+  CHECK(e->state == 3 && e->timer == -1); /* sustain, held */
+  e->y = 0.75f;
+  e->a = 0.0001234f;
+  e->b = 0.9998779f;
+  float y = 0.75f;
+  for (int32_t i = 0; i < N; ++i) {
+    volatile float m = y * 0.9998779f;
+    y = 0.0001234f + m;
+  }
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(memcmp(&e->y, &y, sizeof(y)) == 0);
 }
 
 /* A new voice that glides (Glide on, several voices) sounds at pitch 0
@@ -763,6 +1007,26 @@ static void test_operator_steal_waits(void) {
   le_operator_render(&g_opr, l, r, N);
   CHECK(last->osc[0].phase != 0.0 && le_operator_fading(&g_opr) == 0);
   CHECK(opr_component(l, N, opr_note_hz(67)) > 0.5);
+}
+
+/* A note released under the sustain pedal while it waits for the voice it
+ * took stays sustained when it starts, and the pedal's release ends it. */
+static void test_operator_sustained_while_waiting(void) {
+  printf("test_operator_sustained_while_waiting\n");
+  enum { N = 48000 };
+  static float l[N], r[N];
+  opr_reference(&g_opr);
+  opr_set(&g_opr, LE_OPERATOR_VOICES, 0.0f);
+  CHECK(le_operator_sustain(&g_opr, 9, 1) == 0);
+  CHECK(le_operator_note_on(&g_opr, 1, 60, 127, 0) == 0);
+  le_operator_render(&g_opr, l, r, 480);
+  CHECK(le_operator_note_on(&g_opr, 2, 62, 127, 0) == 0); /* waits for 60's fade */
+  le_operator_note_off(&g_opr, 2);
+  le_operator_render(&g_opr, l, r, 4800);
+  CHECK(le_operator_active(&g_opr) == 1 && le_operator_held(&g_opr, 2) == 0);
+  CHECK(le_operator_sustain(&g_opr, 9, 0) == 0);
+  le_operator_render(&g_opr, l, r, N);
+  CHECK(le_operator_active(&g_opr) == 0 && le_operator_fading(&g_opr) == 0);
 }
 
 /* Voice bookkeeping: a mono legato note whose held voice was taken still
@@ -960,14 +1224,22 @@ static void run_operator_tests(void) {
   test_operator_block_size_invariant();
   test_operator_velocity_route();
   test_operator_route_once();
+  test_operator_lfo_rate_routes_bounded();
   test_operator_user_wave();
   test_operator_filter_and_shaper();
   test_operator_circuits_bounded();
   test_operator_circuit_digests();
   test_operator_glide_new_voice();
+  test_operator_pitch_env_switched_mid_note();
+  test_operator_tuning_follows_mid_note();
+  test_operator_phase_wraps();
+  test_operator_table_pick_wraps();
+  test_operator_longest_envelope();
+  test_operator_no_contraction();
   test_operator_controllers_rest();
   test_operator_voice_bookkeeping();
   test_operator_steal_waits();
+  test_operator_sustained_while_waiting();
   test_operator_strict_fits();
   test_operator_round8_fits();
   test_operator_round10_fits();

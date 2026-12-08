@@ -107,26 +107,24 @@ EV_NOINLINE static float ev_cos(float x) { return cosf(x); }
 /* The engine's random stream: the minimal standard generator (16807 a
  * step, modulo 2^31 - 1), the C library's rand() it calls. */
 static int32_t ev_rand(le_electric* d) {
-  const int32_t x = (int32_t)d->rng;
-  const int32_t hi = x / 127773, lo = x % 127773;
-  int32_t y = 16807 * lo - 2836 * hi;
-  if (y < 0) y += 0x7fffffff;
-  d->rng = (uint32_t)y;
-  return y;
+  /* the stream is the platform's rand(): a state of 0, reached only from a
+   * seed that is a multiple of 2^31 - 1, restarts it at 123459876 */
+  int64_t x = d->rng == 0 ? 123459876 : (int64_t)d->rng;
+  const int64_t hi = x / 127773, lo = x % 127773;
+  x = 16807 * lo - 2836 * hi;
+  if (x < 0) x += 0x7fffffff;
+  d->rng = (uint32_t)x;
+  return (int32_t)x;
 }
 
 /* The engine seeds its stream as it is built and fills a table of 128
- * draws. A seed that leaves the stream at 0, where it would stay, starts it
- * as seed 0 does. */
+ * draws. */
 void le_electric_seed(le_electric* d, uint32_t seed) {
   if (d == NULL) return;
-  const uint32_t s = seed % 0x7fffffffu;
-  d->rng = s == 0 ? 123459876u : s;
+  d->rng = seed;
   for (int32_t i = 0; i < 128; ++i) (void)ev_rand(d);
 }
 
-/* A value the engine keeps as text across its rebuild: printed with six
- * significant digits and read back. */
 static float ev_text6(float x) {
   if (x == 0.0f || x != x || isinf(x)) return x;
   const double v = fabs((double)x);
@@ -1080,7 +1078,7 @@ static void load(le_electric* d) {
 }
 
 int32_t le_electric_init(le_electric* d, int32_t sample_rate) {
-  if (d == NULL || sample_rate <= 0 || sample_rate > 192000) return -1;
+  if (d == NULL || sample_rate <= 0) return -1;
   memset(d, 0, sizeof(*d));
   d->sample_rate = sample_rate;
   d->block = (int32_t)(0.001f * (float)sample_rate + 0.5f);
@@ -1175,9 +1173,9 @@ static int origin_held(const le_electric* d, uint32_t origin) {
 int32_t le_electric_note_on(le_electric* d, uint32_t origin, int32_t note, int32_t velocity, int chord) {
   if (d == NULL || note < 0 || note > 127 || velocity < 1 || velocity > 127) return -1;
   if (!chord) le_electric_note_off(d, origin);
-  const int32_t n = d->queue_n;
   queue(d, 1, origin, note, velocity);
-  if (d->queue_n > n) d->queue[n].start = d->start_clock != NULL ? ++*d->start_clock : ++d->serial;
+  /* queue() always appends, after it hands a full queue on */
+  d->queue[d->queue_n - 1].start = d->start_clock != NULL ? ++*d->start_clock : ++d->serial;
   return 0;
 }
 
@@ -1353,9 +1351,15 @@ void le_electric_render(le_electric* d, float* left, float* right, int32_t frame
 
 int32_t le_electric_active(const le_electric* d) {
   if (d == NULL) return 0;
-  int32_t n = 0;
-  for (int32_t i = 0; i < LE_ELECTRIC_VOICE_SLOTS; ++i) n += d->voices[i].rec.active;
-  if (n == 0 && (d->queue_n > 0 || !d->can_stop)) n = 1;
+  /* Segno: a voice already fading out counts in le_electric_fading only,
+   * as the other devices count theirs */
+  int32_t n = 0, sounding = 0;
+  for (int32_t i = 0; i < LE_ELECTRIC_VOICE_SLOTS; ++i) {
+    const le_electric_voice* v = &d->voices[i];
+    sounding += v->rec.active;
+    n += v->rec.active && v->cut_left == 0;
+  }
+  if (sounding == 0 && (d->queue_n > 0 || !d->can_stop)) n = 1;
   return n;
 }
 

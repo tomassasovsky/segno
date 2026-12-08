@@ -34,6 +34,7 @@ extern "C" {
 #define LE_ANALOG_SUSTAIN_MAX 16
 #define LE_ANALOG_RING 16       /* an oscillator's band-limited impulses */
 #define LE_ANALOG_BLIT 833      /* the band-limited impulse's table */
+#define LE_ANALOG_FADE_BLOCKS 3 /* a faded voice's fade, in blocks (3 ms) */
 
 /* A linear ramp toward a target in a fixed number of steps. */
 typedef struct le_analog_ramp {
@@ -156,6 +157,10 @@ typedef struct le_analog_voice {
   /* the voice's record */
   uint8_t active, was_active;
   int32_t idle, pending;
+  /* Segno's voice budget: a fade's samples of gain left (of
+   * LE_ANALOG_FADE_BLOCKS blocks) and its direction: -1 out, +1 back in
+   * after a new note, 0 none */
+  int32_t fade_left, fade_dir;
   /* the modules */
   le_analog_lfo lfo[2];
   le_analog_osc osc[2];
@@ -202,9 +207,11 @@ typedef struct le_analog_key {
 typedef struct le_analog {
   int32_t sample_rate, block;
   float values[LE_ANALOG_PARAMS];
-  float live[203]; /* the values as Live's parameter list sends them */
+  float live[203]; /* the values in the form the engine takes them */
   int32_t loaded;
-  int32_t reload; /* the second pass of a load, after the saved state */
+  int32_t reload;  /* the second pass of a load, after the saved state */
+  int32_t restart; /* a cut came and no voice started since: the next
+                    * values load a new instance */
   uint32_t stolen;
   float bpm;
   le_analog_ctl ctl;
@@ -225,6 +232,7 @@ typedef struct le_analog {
   int32_t s_note[128], busy, a_poly, notes_off;
   uint8_t m_active[16];
   int32_t m_note[16], m_cur, m_count, m_vel, m_priority;
+  int32_t m_sound; /* the note the stack has sounding on voice 0, or -1 */
   le_analog_queue slot_q[LE_ANALOG_VOICES];
   /* the unison orchestration */
   float o_poly, o_unison, o_detune, o_delay;
@@ -259,11 +267,22 @@ typedef struct le_analog {
   le_analog_bufs bufs;
   le_analog_voice voices[LE_ANALOG_VOICES];
   float blit[LE_ANALOG_BLIT];
+  /* a cut's fade (Segno's): the samples rendered ahead and
+   * LE_ANALOG_FADE_BLOCKS more blocks, ramped to 0, played after the cut.
+   * Last, so a restart keeps it */
+  float cut_l[(LE_ANALOG_FADE_BLOCKS + 1) * LE_ANALOG_BLOCK_MAX];
+  float cut_r[(LE_ANALOG_FADE_BLOCKS + 1) * LE_ANALOG_BLOCK_MAX];
+  int32_t cut_n, cut_rd, cut_voices;
 } le_analog;
 
 float le_analog_default(int32_t param);
 float le_analog_clamp(int32_t param, float value);
 int32_t le_analog_init(le_analog* d, int32_t sample_rate);
+/* Sets every parameter. The first values after le_analog_init, or after a
+ * cut with no voice started since, load as a preset into a new instance
+ * (the engine assigns a device to a slot with a cut and its values; keys,
+ * pedal and events that came between are kept); later ones change what
+ * differs. */
 void le_analog_set_values(le_analog* d, const float* values);
 int32_t le_analog_note_on(le_analog* d, uint32_t origin, int32_t note, int32_t velocity, int chord);
 void le_analog_note_off(le_analog* d, uint32_t origin);
@@ -273,11 +292,15 @@ void le_analog_release_matching(le_analog* d, uint32_t mask, uint32_t value);
 int32_t le_analog_held(const le_analog* d, uint32_t origin);
 void le_analog_cut(le_analog* d);
 void le_analog_set_voice_limit(le_analog* d, int32_t limit);
-/* The voice budget: the start number of the oldest voice playing, or
- * UINT64_MAX when none plays (le_analog_share_clock numbers them from a counter
- * shared with the engine's other instruments); le_analog_fade_oldest fades the
- * whole device, as a cut. With `released`, only while no key holds a voice,
- * as the cut then ends only released or sustained ones. */
+/* The voice budget: the start number of the oldest voice playing and not
+ * fading, or UINT64_MAX when none plays (le_analog_share_clock numbers them
+ * from a counter shared with the engine's other instruments; a new note on
+ * a voice numbers it again); le_analog_fade_oldest fades that voice's note
+ * with its unison copies over LE_ANALOG_FADE_BLOCKS blocks and returns how
+ * many voices that was. With `released`, only a note let go (released, or
+ * held on by the sustain pedal) counts. A voice limit caps the notes the
+ * allocator plays and the unison copies of each, and fades the voices over
+ * it. */
 void le_analog_share_clock(le_analog* d, uint64_t* clock);
 uint64_t le_analog_oldest(const le_analog* d, int released);
 int32_t le_analog_fade_oldest(le_analog* d, int released);
@@ -287,7 +310,7 @@ int32_t le_analog_active(const le_analog* d);
 int32_t le_analog_fading(const le_analog* d);
 /* The samples rendered ahead and not yet delivered (0 at a block's edge). */
 int32_t le_analog_buffered(const le_analog* d);
-/* 1 when the last block found every voice idle (Live stops calling the
+/* 1 when the last block found every voice idle (Live stops rendering the
  * device then). */
 int32_t le_analog_can_stop(const le_analog* d);
 /* The samples into the next block that the following notes fall (0 by
