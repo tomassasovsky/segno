@@ -1714,7 +1714,9 @@ static void alloc_off(le_collision* d, int32_t note, int retrig) {
 }
 
 /* The block's note events through the MIDI cleaner (a repeated key is
- * let go first; the pedal holds note offs) into the allocator. */
+ * let go first; the pedal holds note offs) into the allocator. Segno: a
+ * key belongs to the origin that pressed it last, and another origin's
+ * note off leaves it down. */
 static void run_events(le_collision* d) {
   if (d->release_all) release_all(d);
   for (int32_t q = 0; q < d->queue_n; ++q) {
@@ -1726,11 +1728,12 @@ static void run_events(le_collision* d) {
       d->down[k] = d->sounding[k] = 1;
       d->down_origin[k] = e->origin;
     } else if (e->kind == 0) {
-      if (d->pedal) {
+      if (d->down[k] && d->down_origin[k] == e->origin) {
         d->down[k] = 0;
-      } else if (d->down[k]) {
-        d->down[k] = d->sounding[k] = 0;
-        alloc_off(d, k, 0);
+        if (!d->pedal) {
+          d->sounding[k] = 0;
+          alloc_off(d, k, 0);
+        }
       }
     } else {
       if (!e->vel && d->pedal) {

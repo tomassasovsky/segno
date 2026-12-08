@@ -314,6 +314,40 @@ static void test_collision_events(void) {
   CHECK(g_collision.voices[0].gate_cv == 1.0f);
 }
 
+/* The voices whose gate is held. */
+static int32_t collision_gates(const le_collision* d) {
+  int32_t n = 0;
+  for (int32_t i = 0; i < LE_COLLISION_VOICE_SLOTS; ++i) n += d->voices[i].held;
+  return n;
+}
+
+/* A key belongs to the origin that pressed it last: when B presses A's key
+ * and A lets go in the same period, A's note off leaves B's note held,
+ * with the pedal up or down, and B's own note off ends it. */
+static void test_collision_key_origin(void) {
+  printf("test_collision_key_origin\n");
+  enum { N = 480 };
+  static float l[N], r[N];
+  for (int32_t sus = 0; sus < 2; ++sus) {
+    collision_reference(&g_collision);
+    if (sus) CHECK(le_collision_sustain(&g_collision, 9, 1) == 0);
+    CHECK(le_collision_note_on(&g_collision, 1, 60, 100, 0) == 0);
+    le_collision_render(&g_collision, l, r, N);
+    CHECK(le_collision_note_on(&g_collision, 2, 60, 100, 0) == 0);
+    le_collision_note_off(&g_collision, 1);
+    le_collision_render(&g_collision, l, r, N);
+    if (sus) {
+      CHECK(le_collision_sustain(&g_collision, 9, 0) == 0);
+      le_collision_render(&g_collision, l, r, N);
+    }
+    CHECK(le_collision_held(&g_collision, 1) == 0 && le_collision_held(&g_collision, 2) == 1);
+    CHECK(collision_gates(&g_collision) == 1);
+    le_collision_note_off(&g_collision, 2);
+    le_collision_render(&g_collision, l, r, N);
+    CHECK(le_collision_held(&g_collision, 2) == 0 && collision_gates(&g_collision) == 0 && g_collision.busy == 0);
+  }
+}
+
 /* A voice that stops keeps its last block in the sum (a quiet voice's
  * final block repeats far below the level), but a value in it that is not
  * finite is cleared rather than holding the output at 0 at its sample in
@@ -910,6 +944,7 @@ static void run_collision_tests(void) {
   test_collision_budget();
   test_collision_voices();
   test_collision_events();
+  test_collision_key_origin();
   test_collision_idle_block();
   test_collision_fade_heard();
   test_collision_fade_split();
