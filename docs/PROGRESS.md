@@ -1,4 +1,4 @@
-<!-- cspell:words heatsinks Omron lofi powf aubio BLEP BLAMP unnormalised Clob Sallen linearised transconductance unmodulated Bandpass Lowpass Metalic Wurli MKII Schroeder Fretless Balafon Glockenspiel Perc halvings Inharmonicity travelled Inharmonics atan Freq bilinearly penv mvol retrigger retriggers unsynced Quantizer autocorrelation tfz unmeasured retriggered isolations filt voicecut Unisono pul Geigerzaehler Bellatine Keystrike Numan uncentred dfit Grimer Tesseract Tesseract's auxenv fdrive fltkey keyscale lfofree minatt noteoff penvd rndpan Bassic Bitgrunge's Catchem Filther's Kaneda Werkstuecktraeger Whley Whley's filt nloop avel fleg unmodulated retunes Basscycle rvol mnoise lr spr ccg Clav restruck restrikes restrike prewarping prewarp Floot Halfstep Gametal Plucks Neurotimbre sqperc unstepped fenv scalings fmdrive oscvol unsmoothed relc colfm rand elwork sidebands rescaling lphp circ nornd Detuned Cardano baselined prewarped unnormalized wavenumbers nulled fmaf mt19937 Cytomic diodeshaper buffershaper sqrt glibc libm expf expm logf sinf cosf sincos sincosf tanf tanhf sinhf atanf cbrt acos sinh cosh tanh twiddles clang Ubuntu -->
+<!-- cspell:words heatsinks Omron lofi powf aubio BLEP BLAMP unnormalised Clob Sallen linearised transconductance unmodulated Bandpass Lowpass Metalic Wurli MKII Schroeder Fretless Balafon Glockenspiel Perc halvings Inharmonicity travelled Inharmonics atan Freq bilinearly penv mvol retrigger retriggers unsynced Quantizer autocorrelation tfz unmeasured retriggered isolations filt voicecut Unisono pul Geigerzaehler Bellatine Keystrike Numan uncentred dfit Grimer Tesseract Tesseract's auxenv fdrive fltkey keyscale lfofree minatt noteoff penvd rndpan Bassic Bitgrunge's Catchem Filther's Kaneda Werkstuecktraeger Whley Whley's filt nloop avel fleg unmodulated retunes Basscycle rvol mnoise lr spr ccg Clav restruck restrikes restrike prewarping prewarp Floot Halfstep Gametal Plucks Neurotimbre sqperc unstepped fenv scalings fmdrive oscvol unsmoothed relc colfm rand elwork sidebands rescaling lphp circ nornd Detuned Cardano baselined prewarped unnormalized wavenumbers nulled fmaf mt19937 Cytomic diodeshaper buffershaper sqrt glibc libm expf expm logf sinf cosf sincos sincosf tanf tanhf sinhf atanf cbrt acos sinh cosh tanh twiddles clang Ubuntu denormals -->
 # Segno — Progress & Roadmap
 
 <!-- cspell:words hashlib manufacturability unassembled Axicom Mbps raucs multicore smarttune -->
@@ -118,11 +118,23 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
   Live's renders, 122 of 454 fit renders null below -60 dB (4 before) and 2
   of 157 held out (none before); the rest differ by Live's random draws,
   which come from one clock-seeded stream shared across the Live Set and
-  cannot be reproduced. The fitted limiter is gone: Live
-  holds loud strikes to full scale in a stage outside the device, not found
-  yet. The marimba's first five wavenumbers are a stored table with no rule;
-  Segno rebuilds them from the bar's measured partial ratios at four
-  figures, which gives the same values.
+  cannot be reproduced. The marimba's first five wavenumbers are a stored
+  table with no rule; Segno rebuilds them from the bar's measured partial
+  ratios at four figures, which gives the same values.
+- December 2026, the output stage: Live's device zeroes denormals in its
+  output and limits it to full scale with a linked look-ahead peak limiter
+  (64 samples at 48 kHz, release 5 ms below a gain of 0.85 and 250 ms above
+  0.92, two 33-sample averages on the gain), and a call that ends with the
+  voices stopped hands out silence. Segno does both; its output runs 64
+  samples (1.3 ms) late, which Live hides by delay compensation. The 46
+  renders Segno took above full scale (up to 17.6) now peak at exactly 1,
+  as Live's do; 143 of 454 fit renders null below -60 dB (122 before, 3
+  below -90 both times), held out 2 of 157, and none got worse. Open: the
+  four renders with the fewest random draws reach -87 to -93 dB against
+  Live, a few dB above their seed floor, from a strike a few 1e-5 apart;
+  and Live's noise source renders spread in level far more than Segno's
+  seeds (most 3 to 7 dB louder), likely from the stream the Live Set's
+  instances share.
 - A voice with two 70-mode resonators costs 1.8 to 6.4 us per
   millisecond on the dev machine (the string the most), 16 of them 57 to
   67; a device is 0.8 MB.
