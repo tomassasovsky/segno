@@ -1807,6 +1807,21 @@ static void voice_block(le_collision* d, le_collision_voice* v, int was_active, 
   voice_detect(d, v, bufs, n);
 }
 
+/* A voice that does not run keeps its last block, and the sum adds it
+ * every block (a voice that has gone quiet repeats its final block, far
+ * below its level). Segno: unless that block holds a value that is not
+ * finite, which would hold the whole output at silence until the voice
+ * ran again; then the block is cleared. */
+static void voice_idle_block(le_collision_voice* v, int32_t n) {
+  for (int32_t s = 0; s < n; ++s) {
+    if (!isfinite(v->out_l[s]) || !isfinite(v->out_r[s])) {
+      memset(v->out_l, 0, sizeof(float) * (size_t)n);
+      memset(v->out_r, 0, sizeof(float) * (size_t)n);
+      return;
+    }
+  }
+}
+
 /* One block: the notes, every voice, the voices' sum through the master
  * volume, times 4. */
 static void run_block(le_collision* d) {
@@ -1826,7 +1841,10 @@ static void run_block(le_collision* d) {
       lfo_run(d, v, 0, n);
       lfo_run(d, v, 1, n);
     }
-    if (!v->active) continue;
+    if (!v->active) {
+      voice_idle_block(v, n);
+      continue;
+    }
     if (i != 0) {
       if (!snap[i]) {
         for (int32_t l = 0; l < 2; ++l) {

@@ -314,6 +314,32 @@ static void test_collision_events(void) {
   CHECK(g_collision.voices[0].gate_cv == 1.0f);
 }
 
+/* A voice that stops keeps its last block in the sum (a quiet voice's
+ * final block repeats far below the level), but a value in it that is not
+ * finite is cleared rather than holding the output at 0 at its sample in
+ * every block. */
+static void test_collision_idle_block(void) {
+  printf("test_collision_idle_block\n");
+  enum { N = 4800 };
+  static float ref_l[N], ref_r[N], l[N], r[N];
+  for (int k = 0; k < 2; ++k) {
+    collision_reference(&g_collision);
+    CHECK(le_collision_note_on(&g_collision, 1, 60, 100, 0) == 0);
+    le_collision_render(&g_collision, l, r, 480);
+    CHECK(g_collision.voices[0].active && !g_collision.voices[5].active);
+    if (k) {
+      g_collision.voices[5].out_l[3] = NAN;
+      g_collision.voices[5].out_r[7] = INFINITY;
+    }
+    le_collision_render(&g_collision, k ? l : ref_l, k ? r : ref_r, N);
+  }
+  CHECK(memcmp(ref_l, l, sizeof(l)) == 0 && memcmp(ref_r, r, sizeof(r)) == 0);
+  /* a finite last block stays */
+  g_collision.voices[5].out_l[3] = 1e-6f;
+  le_collision_render(&g_collision, l, r, 48);
+  CHECK(g_collision.voices[5].out_l[3] == 1e-6f);
+}
+
 /* Rendering in any block size gives the same samples. */
 static void collision_play(le_collision* d, float* l, float* r, int32_t n, int32_t block) {
   static const int32_t at[2] = {4000, 6000};
@@ -571,6 +597,7 @@ static void run_collision_tests(void) {
   test_collision_budget();
   test_collision_voices();
   test_collision_events();
+  test_collision_idle_block();
   test_collision_block_size();
   test_engine_collision_slot_matches_offline();
   test_engine_collision_params_and_switching();
