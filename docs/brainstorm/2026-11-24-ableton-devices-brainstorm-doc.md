@@ -95,7 +95,9 @@ the file.
 - A host buffer is cut into chunks of at most 32 samples; parameter events
   are applied at their sample (ramps linear in f64), MIDI at its sample,
   then one output sample. Segno applies changed values at each 32-sample
-  chunk counted from init.
+  chunk counted from init, or at once at a note-on or note-off. Tempo
+  changes apply when they arrive (Live takes them between buffers), and
+  pitch bend and the other expression at their sample, as MIDI.
 - A block whose lanes are all free (Env 1 at most 0.001, stage 0, gate off)
   does not tick: only its LFO phases advance. An active block ticks all four
   lanes, free ones included (their whole chain runs).
@@ -280,15 +282,23 @@ step plus the last offset; band-limiting uses the unclamped effective step:
 - Busy: Env 1 above 0.001, or a stage, or the gate. Allocation (Poly,
   Stereo, Unison slots of 1, 2, 4 lanes): the same note on a busy slot
   reuses it; else the first free slot from the one allocated last, round
-  robin over the first n; else the oldest stamp. Voice counts 4, 8, 16, 24,
-  32 lanes.
+  robin over the first n; else the oldest stamp. A slot is stamped only
+  when allocated, so a same-note reuse keeps its place in the steal order.
+  Voice counts 4, 8, 16, 24, 32 lanes.
+- Mono's held-note stack takes 32 notes; a note-off removes every entry of
+  that note, and if it was the sounding note the top of the stack starts
+  again. A release during a waiting note's 1 ms fade drops the waiting note.
 - Reset Oscillator Phase: a note on a busy lane waits for the 1 ms fade.
 - A note start sets the gate, velocity (ramped if the lane sounded), Key,
   note gain, per-key tuning, the LFO's retrigger (lane 0's two draws),
   Legato's envelope restart and the cycling phase.
 - A voice mode change resets every block and the allocator.
 - Segno's engine semantics stay on top: origins, sustain contributors,
-  Cut (Live's 1 ms fade), the engine's voice limit.
+  Cut (Live's 1 ms fade), the engine's voice limit. Mono's stack drops a
+  released origin's entries all at once (one restart, and another origin's
+  same note plays on); a full stack lets go of its oldest entry. The
+  engine's voice limit caps Mono's lanes as it caps a slot's, and its
+  budget fades the voice struck longest ago.
 
 ### What cannot null, and why
 
