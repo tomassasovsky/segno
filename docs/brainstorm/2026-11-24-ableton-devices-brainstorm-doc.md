@@ -1,6 +1,6 @@
 # Ableton Live device presets on the pedal — brainstorm
 
-<!-- cspell:words adv adg Lfo Vec Wavetable wavetables ADSR BLEP BLAMP wavefolder crossfading prewarp Modwheel detuned unnormalised Clob Sallen linearised transconductance kModBy kCarriers Celesta transconductances Bandpass Bitgrunge Csound Drivetime Extratone Filther Lofi Lowpass Megatripolis Minnaert Sawstyle Starchestra polyBLEP Metalic Formant formants Barney Asym quintic Wurli MKII Schroeder Fretless Balafon Glockenspiel Perc halvings Inharmonicity travelled Inharmonics atan Freq bilinearly penv mvol retrigger retriggers unsynced Quantizer autocorrelation tfz unmeasured retriggered isolations filt voicecut Unisono pul Geigerzaehler Bellatine Keystrike Numan uncentred dfit Grimer Tesseract Tesseract's auxenv fdrive fltkey keyscale lfofree minatt noteoff penvd rndpan Bassic Bitgrunge's Catchem Filther's Kaneda Werkstuecktraeger Whley Whley's filt nloop avel fleg unmodulated retunes Basscycle rvol mnoise lr spr ccg Clav restruck restrikes restrike prewarping Floot Halfstep Gametal Plucks Neurotimbre sqperc unstepped unnormalized fenv scalings fmdrive oscvol unsmoothed relc colfm rand elwork sidebands rescaling lphp circ nornd Detuned Cardano baselined prewarped wavenumbers preroll Lagrange fitp multimode nulled nulls tanf ulp routings trunc sincos sinf cosf modf ldexpf logf nepers sqrt retune fmaf multiply-adds decimates FIR powf Horner Cytomic diodeshaper buffershaper mt19937 Simper polyBLAMP Gaussians allpasses Portamento vDSP unipolar bipolar urandom automatable macOS meldfit arm64 Calcs Calc Csound's HIIR unfused Padé DSP's glibc libm expf expm sinhf tanhf atanf sincosf cbrt acos sinh cosh tanh subnormals clang Ubuntu denormals NaNs Hyperglass Polyplucks -->
+<!-- cspell:words adv adg Lfo Vec Wavetable wavetables ADSR BLEP BLAMP wavefolder crossfading prewarp Modwheel detuned unnormalised Clob Sallen linearised transconductance kModBy kCarriers Celesta transconductances Bandpass Bitgrunge Csound Drivetime Extratone Filther Lofi Lowpass Megatripolis Minnaert Sawstyle Starchestra polyBLEP Metalic Formant formants Barney Asym quintic Wurli MKII Schroeder Fretless Balafon Glockenspiel Perc halvings Inharmonicity travelled Inharmonics atan Freq bilinearly penv mvol retrigger retriggers unsynced Quantizer autocorrelation tfz unmeasured retriggered isolations filt voicecut Unisono pul Geigerzaehler Bellatine Keystrike Numan uncentred dfit Grimer Tesseract Tesseract's auxenv fdrive fltkey keyscale lfofree minatt noteoff penvd rndpan Bassic Bitgrunge's Catchem Filther's Kaneda Werkstuecktraeger Whley Whley's filt nloop avel fleg unmodulated retunes Basscycle rvol mnoise lr spr ccg Clav restruck restrikes restrike prewarping Floot Halfstep Gametal Plucks Neurotimbre sqperc unstepped unnormalized fenv scalings fmdrive oscvol unsmoothed relc colfm rand elwork sidebands rescaling lphp circ nornd Detuned Cardano baselined prewarped wavenumbers preroll Lagrange fitp multimode nulled nulls tanf ulp routings trunc sincos sinf cosf modf ldexpf logf nepers sqrt retune fmaf multiply-adds decimates FIR powf Horner Cytomic diodeshaper buffershaper mt19937 Simper polyBLAMP Gaussians allpasses Portamento vDSP unipolar bipolar urandom automatable macOS meldfit arm64 Calcs Calc Csound's HIIR unfused Padé DSP's glibc libm expf expm sinhf tanhf atanf sincosf cbrt acos sinh cosh tanh subnormals clang Ubuntu denormals NaNs Hyperglass Polyplucks fma twiddle Nyquist opvol lfob nointerp opbass tess allpass -->
 
 **Date:** 2026-11-24
 **Issue:** SEG-109 (related: SEG-57, Segno's own instrument voices)
@@ -336,12 +336,20 @@ step plus the last offset; band-limiting uses the unclamped effective step:
   note gain, per-key tuning, the LFO's retrigger (lane 0's two draws),
   Legato's envelope restart and the cycling phase.
 - A voice mode change resets every block and the allocator.
+- A preset load fades the voices (Cut) before it sets its values: a voice
+  mode change, and a filter type change's rest of the low-passes, wait
+  until no lane is in its 1 ms fade, or for the next note-on, so the fade
+  runs out in the old mode and filter.
 - Segno's engine semantics stay on top: origins, sustain contributors,
   Cut (Live's 1 ms fade), the engine's voice limit. Mono's stack drops a
   released origin's entries all at once (one restart, and another origin's
   same note plays on); a full stack lets go of its oldest entry. The
   engine's voice limit caps Mono's lanes as it caps a slot's, and its
-  budget fades the voice struck longest ago.
+  budget fades the voice struck longest ago. A limit below Mono's sounding
+  lanes fades the highest first (3, then 2, then 1); the note stays held
+  on the rest. In Poly, Stereo and Unison a same-note reuse needs the
+  slot's origin too, so another origin striking a note already sounding
+  takes a slot of its own and its release leaves the first one held.
 
 ### What cannot null, and why
 
@@ -394,6 +402,12 @@ description.
   samples, rounded to nearest. Modulation moves on a 16-sample tick
   (ModulationResolution 2): an operator's modulation level, the output
   gains and the Clean filter's coefficients ramp linearly over a tick.
+- A tick runs in two parts. At its sample the event envelopes step and
+  the filter's modulation takes the LFO's output so far. After that
+  sample the LFO's output from it reaches the other destinations, and the
+  operators' levels and the output gains ramp from the next sample.
+  **[measured: the LFO destination B renders on volume, pan, an
+  operator's volume and the LFO rate null to the bit]**
 
 ### Shared tables
 
@@ -408,16 +422,46 @@ description.
 
 - A wave is a 4096-sample table and a guard sample. Additive waves (Sine,
   Saw N, Square N, Triangle, User) come from their harmonic series by
-  inverse FFT; Sine 4/8 Bit truncate to 2^(bits−1) steps a unit before
-  the table is peak-normalized, the peak kept as the wave's gain.
-- Saw D falls from 1 in 4095 steps of 2/4095, its last sample 1 again;
-  Square D is +1 for the first half.
+  inverse FFT, harmonic k entering as an imaginary part of −amplitude/2;
+  Sine 4/8 Bit truncate to 2^(bits−1) steps a unit before the table is
+  peak-normalized, the peak kept as the wave's gain. Saw N's amplitudes
+  are `0.63661975/k` and Square N's `1.2732395/k` in single precision;
+  Triangle's `±(8/(π·π))/k²` with π rounded to float first.
+  **[measured: every wave render nulls to the bit]**
+- The FFT is 4096 points, every rounding fixed: the real signal is a
+  2048-point complex one (even samples real, odd imaginary), the half
+  spectrum folded in before the inverse and unfolded after the forward
+  with fused multiply-adds on `cos(kπ/2048)` and the sine from the same
+  sincos call; the inverse runs the forward complex transform on the
+  spectrum with real and imaginary parts swapped. The complex transform
+  is 2048 = 16 × 8 × 16: 128 16-point transforms, a twiddle `W2048^(j0 q)`
+  by fused multiply-adds, 16 8-point transforms with `W128^(b k)` folded
+  into their coefficients, and 128 16-point transforms. A 16-point
+  transform is two 4-point passes, the first with `W16^(p q)` folded in
+  for every group but the first (which adds and subtracts), the second
+  adding and subtracting. A folded-in coefficient makes each output a
+  chain of fused multiply-adds over the inputs in order, real then
+  imaginary, from +0; the 8-point transforms take their four input pairs
+  starting at a pair that depends on b (a stored 16-entry table) and
+  going round. Coefficients are double-precision `cos` and `sin` rounded
+  to float. **[measured: the dense FM chains alg-00..09 and fm-b null to
+  the bit, from −80..−90 dB]**
+- A band-limited copy (Antialias) is the full table's forward FFT halved
+  and divided by 4096, the bins above its limit and the Nyquist bin
+  cleared, and the inverse.
+- Saw D falls from 1 in 4095 steps of 2/4095, each sample one fused
+  multiply-add `fma(i, −2/4095, 1)`, its last sample 1 again; Square D is
+  +1 for the first half. **[measured: wave-10 and the Saw D filter-envelope
+  renders null to the bit]**
 - Noise Looped: op-05's fixed-seed table (seed 0x275B6ACF), frequency ×1/64.
   Noise White reads its own fixed table (seed 0x1D3EC3F7) one sample per
   engine sample and jumps to a random place every tick, from a per-voice
   generator.
 - An operator's increment is `(f_voice · ratio) · (multiplier · 4096 / rate)`,
-  in fixed mode `Hz · (multiplier · 4096 / rate)`.
+  in fixed mode `Hz · (multiplier · 4096 / rate)`, times the LFO's and
+  pitch envelope's factor (1 when neither runs). The LFO at full amount
+  takes the factor below 0 and the phase runs backwards. **[measured:
+  lfo-zero and lz renders, from +3 dB to below −108 dB]**
 - Ratio: Coarse (0 means 0.5), plus `vc · (vel/127 · 16)` with
   VelCoarseScale, rounded when quantized, kept within 0.5..48; then
   `r + Fine/1000 · r` (fused). Fixed: Frequency × the decade ladder, the
@@ -446,9 +490,10 @@ description.
 - Antialias doubles the engine rate (increments and envelope times), picks
   the richest band-limited copy whose limit × the whole increment stays
   under 2048, and decimates through two first-order allpass pairs, the
-  second path a sample late, coefficients an order-4 half-band set
-  (0.079866424, 0.54535365 | 0.28382933, 0.8344119), stored as data
-  (owner-approved, SEG-109).
+  second path a sample late, each allpass `x₁ + c (x − y₁)` fused,
+  coefficients an order-4 half-band set (0.079866424, 0.54535365 |
+  0.28382933, 0.8344119), stored as data (owner-approved, SEG-109).
+  **[measured: aa-saw nulls to the bit]**
 
 ### Envelopes
 
@@ -481,6 +526,9 @@ description.
 - A carrier's envelope ends early: below −60 dB of its scale at note-off it
   fades at once, and an exponential release ends where it crosses that
   level; then a 1 ms linear fade, then off. The voice ends at the sample its last carrier goes off.
+- Once every carrier has begun that fade, each modulator still sounding
+  starts the same 1 ms fade from its current level. **[measured: the FM
+  renders' last millisecond; fm-b1-c6 nulls to the bit]**
 - Levels at the −70 dB floor reach the envelope as 0 (the parameter's
   −inf). **[measured: the sine render's release, −74 dB with the floor
   kept, −90 with it zeroed]**
@@ -638,17 +686,30 @@ description.
 
 ### Where it stands
 
-Null against Live's renders: 307 of 568
-fit renders below −60 dB, 281 below −90 and 260 below −100; the held-out
-set 18, 12 and 5 of 183. The circuits, the routes, the filter envelope,
-the shaper, glide and the LFO's destination B null to −100..−150 dB where
-nothing else is in play. What does not null: a dense FM chain's slow drift
-(−80 to −90 dB: it starts near −110 dB and settles; a sine table built
-with vDSP's inverse FFT does not change it, so its source is still
-**[open]**); OSR held in self-oscillation (−68 and −54 dB at 300 Hz and
-1 kHz: the resonance amplifies differences of one unit in the last place);
-three presets that combine several features at once; and everything random
-per instance (random pan, random phases, S&H, noise, Noise White).
+Null against Live's renders: 320 of 568 fit renders below −60 dB, 309
+below −90 and 303 below −100; the held-out set 20, 15 and 10 of 183
+(before this round 307, 281 and 260; 18, 12 and 5). The wave tables, the
+dense FM chains, the LFO's destination B and the Saw D, Antialias and
+filter-envelope renders null to the bit or below −180 dB; the circuits,
+the routes, the shaper and glide to −100..−150 dB where nothing else is in
+play. What does not null:
+
+- An operator Volume stored as a round number reaches the voice a unit in
+  the last place off: 0.5 as 0.50000006, 0.1 as 0.100000009, 0.25 a unit
+  or two low, 0.3 exact. With those levels opvol-05, key-tone-50,
+  vel-tone-50, cr-tone, cr-fmdrive, lfob-tone and nointerp-fm-c4 null to
+  the bit; the conversion that yields them is **[open]**. The same kind of
+  conversion of the filter Frequency is the likeliest source of the OSR
+  self-oscillation residual (−68 and −54 dB at 300 Hz and 1 kHz): the OSR
+  circuit matches Live's sample by sample on the same input and settings,
+  and the render's first samples fit a cutoff about 1.4 × 10^−7 above
+  300 Hz.
+- tess: the first sample already differs by 5 × 10^−4 relative, ahead of
+  the filter (which matches Live's on the same input); opbass: a drift
+  from sample 8 that sharpens at sample 40, with the LFO-to-filter path
+  ruled out; both **[open]**.
+- Everything random per instance (random pan, random phases, S&H, noise,
+  Noise White).
 
 ## Meld: behavior
 
