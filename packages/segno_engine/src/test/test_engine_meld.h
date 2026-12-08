@@ -210,7 +210,7 @@ static void test_meld_unison(void) {
   le_meld_render(&g_meld, l, r, N);
   CHECK(fabsf(opr_peak(l + N / 2, N / 2) - 0.3536f) < 0.01f);
   CHECK(fabsf(opr_peak(r + N / 2, N / 2) - 0.3536f) < 0.01f);
-  CHECK(le_meld_fade_oldest(&g_meld) == 2);
+  CHECK(le_meld_fade_oldest(&g_meld, 0) == 2);
 }
 
 /* Poly counts, stealing, mono legato and the voice end. */
@@ -873,6 +873,35 @@ static void test_engine_meld_loops_not_prefaulted(void) {
 }
 #endif
 
+static int32_t gap_meld_on(void* d, uint32_t o, int32_t n, int32_t v, int c) {
+  return le_meld_note_on(d, o, n, v, c);
+}
+static void gap_meld_off(void* d, uint32_t o) { le_meld_note_off(d, o); }
+static void gap_meld_render(void* d, float* l, float* r, int32_t n) {
+  le_meld_render(d, l, r, n);
+}
+static void* gap_meld_inst(le_engine* e) { return &e->meld[1]; }
+static int32_t gap_meld_silent(const void* d) {
+  return le_meld_active(d) == 0 && le_meld_fading(d) == 0;
+}
+
+/* Meld with engine A's LFO 2 free-running (no retrigger, not synced) into
+ * its pitch. */
+static void test_engine_meld_idle_slot_keeps_time(void) {
+  printf("test_engine_meld_idle_slot_keeps_time\n");
+  static float values[LE_MELD_PARAMS];
+  for (int p = 0; p < LE_MELD_PARAMS; ++p) values[p] = le_meld_default(p);
+  values[LE_MELD_ENGINE(0, LE_MELD_E_LFO2_RETRIGGER)] = 0.0f;
+  values[LE_MELD_ENGINE(0, LE_MELD_E_LFO2_SYNC)] = 0.0f;
+  values[LE_MELD_ENGINE(0, LE_MELD_E_LFO2_RATE)] = 0.7f;
+  values[LE_MELD_MOD_AMOUNT(0, 1, 4)] = 0.5f; /* LFO 2 into the pitch */
+  CHECK(le_meld_init(&g_meld, INS_SR) == 0);
+  le_meld_set_values(&g_meld, values);
+  le_meld_set_voice_limit(&g_meld, 32);
+  const gap_device ref = {&g_meld, gap_meld_on, gap_meld_off, gap_meld_render};
+  gap_check(LE_INST_DEVICE_MELD, values, ref, gap_meld_inst, gap_meld_silent);
+}
+
 static void run_meld_tests(void) {
   test_meld_no_contraction();
   test_meld_sine_level();
@@ -890,6 +919,7 @@ static void run_meld_tests(void) {
   test_meld_block_size_and_delay();
   test_engine_meld_slot_matches_offline();
   test_engine_meld_limit_below_unison();
+  test_engine_meld_idle_slot_keeps_time();
   test_engine_meld_params_and_switching();
   test_engine_meld_midi();
 #if !LE_RT_ALLOC_USES_HEAP

@@ -751,27 +751,27 @@ void le_synth_share_clock(le_synth* s, uint64_t* clock) {
   if (s != NULL) s->start_clock = clock;
 }
 
-/* The index of the oldest sounding voice by start, or -1. */
-static int32_t oldest_sounding(const le_synth* s) {
+/* The index of the oldest sounding voice by start (only of the released
+ * class when `released`), or -1. */
+static int32_t oldest_sounding(const le_synth* s, int released) {
   int32_t best = -1;
   for (int32_t i = 0; i < s->voice_count; ++i) {
     const le_synth_voice* v = &s->voices[i];
-    if (sounding(v) && (best < 0 || v->serial < s->voices[best].serial)) {
-      best = i;
-    }
+    if (!(released ? released_class(v) : sounding(v))) continue;
+    if (best < 0 || v->serial < s->voices[best].serial) best = i;
   }
   return best;
 }
 
-uint64_t le_synth_oldest(const le_synth* s) {
+uint64_t le_synth_oldest(const le_synth* s, int released) {
   if (s == NULL) return UINT64_MAX;
-  const int32_t i = oldest_sounding(s);
+  const int32_t i = oldest_sounding(s, released);
   return i >= 0 ? s->voices[i].serial : UINT64_MAX;
 }
 
-int32_t le_synth_fade_oldest(le_synth* s) {
+int32_t le_synth_fade_oldest(le_synth* s, int released) {
   if (s == NULL) return 0;
-  const int32_t i = oldest_sounding(s);
+  const int32_t i = oldest_sounding(s, released);
   if (i < 0) return 0;
   fade_in_place(s, &s->voices[i]);
   s->stolen++;
