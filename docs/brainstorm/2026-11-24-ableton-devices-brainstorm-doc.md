@@ -300,7 +300,9 @@ step plus the last offset; band-limiting uses the unclamped effective step:
   engine's voice limit caps Mono's lanes as it caps a slot's, and its
   budget fades the voice struck longest ago. A limit below Mono's sounding
   lanes fades the highest first (3, then 2, then 1); the note stays held
-  on the rest.
+  on the rest. In Poly, Stereo and Unison a same-note reuse needs the
+  slot's origin too, so another origin striking a note already sounding
+  takes a slot of its own and its release leaves the first one held.
 
 ### What cannot null, and why
 

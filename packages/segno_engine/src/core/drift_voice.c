@@ -1910,13 +1910,17 @@ static void slot_release(le_drift* d, int32_t slot) {
  * first free slot from the one allocated last, round robin over the first
  * n; else the oldest allocation. A reuse keeps the slot's place in the
  * steal order (Live stamps a slot only when it allocates one) but counts
- * as the newest strike for le_drift_fade_oldest. */
+ * as the newest strike for le_drift_fade_oldest. Live reuses by note
+ * number; here the note must also come from the slot's origin, so another
+ * source striking a note already sounding takes a slot of its own, and its
+ * release leaves the first source's note held. One source gives a note the
+ * same origin at every strike, so it plays as in Live. */
 static void slots_note_on(le_drift* d, uint32_t origin, int32_t note, float vel) {
   const int32_t max = LE_DRIFT_VOICES / slot_lanes(d->mode);
   const int32_t n = slot_count(d);
   int32_t s = -1;
   for (int32_t i = 0; i < max && s < 0; ++i) {
-    if (slot_busy(d, i) && d->slots[i].note == note) s = i;
+    if (slot_busy(d, i) && d->slots[i].note == note && d->slots[i].origin == origin) s = i;
   }
   if (s < 0) {
     for (int32_t i = 0; i < n && s < 0; ++i) {
