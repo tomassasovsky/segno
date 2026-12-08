@@ -2428,12 +2428,15 @@ enum { S_PITCH_A = LE_MELD_MOD_SOURCES, S_PITCH_B, MV_SOURCES };
 
 /* One engine's targets from the sources (bipolar sb, unipolar su): per
  * target the sum of amount x source and the product of max(1 + amount x
- * unipolar - max(amount, 0), 0), in the route order. The routes as Live's
- * Meld lists them: Note into Pitch or Pitch Quant at a quarter of its
- * amount, into Detune as it is, into any other target as the engine's own
- * note; Bend and Note Bend into Pitch leave the list for the bend
- * (mv_bend). Within a target the sources keep the order they were set in,
- * the source order for a preset. */
+ * unipolar - max(amount, 0), 0), in the route order. The Note source is
+ * routed by target: into Pitch or Pitch Quant it takes a quarter of its
+ * amount (48 semitones a unit, so an amount of 1 tracks the key), into
+ * Detune it is the played note, and into any other target it is the
+ * engine's own note. Into Filter Freq its amount spans -0.1..0.1 rather
+ * than -1..1, so an amount of 1 moves the filter one octave per octave (the
+ * knob spans ten). Bend and Note Bend into Pitch leave the list for the
+ * bend (mv_bend). Within a target the sources keep the order they were set
+ * in, the source order for a preset. */
 static void eval_matrix(const le_meld* d, int32_t e, const float* sb, const float* su,
                         mv_mods* m) {
   for (int32_t t = 0; t < LE_MELD_MOD_TARGETS; ++t) {
@@ -2445,22 +2448,15 @@ static void eval_matrix(const le_meld* d, int32_t e, const float* sb, const floa
     int32_t s = r->source;
     float a = r->amount;
     if (r->target == T_PITCH && (s == S_BEND || s == S_NOTE_BEND)) continue;
-    float x = sb[s];
     if (s == S_NOTE) {
       if (r->target == T_PITCH || r->target == T_PITCH_QUANT) {
         a = a * 0.25f;
       } else if (r->target != T_DETUNE) {
         s = e == 0 ? S_PITCH_A : S_PITCH_B;
-        x = sb[s];
-        /* Filter Freq reads the note a tenth as far: one octave per octave
-         * at an amount of 1 [measured] n-ffreq-36, -84 (0.4 and -3.7 dB
-         * with the plain source); Note into Tone takes the plain source
-         * (n-tone-36). The tenth applies to this pair alone; where Live's
-         * Meld applies it is [open] */
-        if (r->target == T_FILTER_FREQ) x = x / 10.0f;
+        if (r->target == T_FILTER_FREQ) a = a * 0.100000001f;
       }
     }
-    m->sum[r->target] = m->sum[r->target] + a * x;
+    m->sum[r->target] = m->sum[r->target] + a * sb[s];
     m->prod[r->target] *= fmaxf(fmaf(a, su[s], 1.0f) - fmaxf(a, 0.0f), 0.0f);
   }
 }
