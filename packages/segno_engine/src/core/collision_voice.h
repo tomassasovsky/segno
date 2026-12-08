@@ -8,14 +8,14 @@
  * brainstorm-doc.md ("Collision: behavior"), which describes Live 12.2.7's
  * Collision; this code is written from that description.
  *
- * Like the engine it reproduces, the device runs in blocks of 1 ms (48
+ * Like Live's Collision, the device runs in blocks of 1 ms (48
  * samples at 48 kHz): render() hands out samples from the last block and
  * runs the next when it runs dry, and a note reaches the voices at the start
  * of the next block. Within a block each voice runs its parts in turn over
  * the whole block. 16 voices; the matrix, the LFOs' reads and the MIDI
  * values move once a block, the exciters and resonators every sample. The
- * output then passes through the peak limiter Live's device has, so it
- * runs limiter.n samples (1.3 ms) late and never leaves +-1.
+ * output then passes through a peak limiter, as in Live, so it runs
+ * limiter.n samples (1.3 ms) late and never leaves +-1.
  *
  * One le_collision per instrument slot that plays the device. Pure and
  * real-time safe like the other devices. Single-threaded.
@@ -64,14 +64,13 @@ enum {
   LE_COLLISION_D_CHOOSER /* the chooser's destinations end here */
 };
 
-/* A linear ramp: the engine's smoothed values and gains. */
+/* A linear ramp: the smoothed values and gains. */
 typedef struct le_collision_ramp {
   float cur, target, step;
   int32_t left, len;
 } le_collision_ramp;
 
-/* The engine's segment envelope (the noise source's ADSR, the pitch
- * envelope). */
+/* A segment envelope (the noise source's ADSR, the pitch envelope). */
 typedef struct le_collision_seg {
   int32_t exp_; /* 1: an exponential segment, else linear */
   float level, time, level_vel;
@@ -91,7 +90,7 @@ typedef struct le_collision_env {
 /* A resonator's mode table, shared by the device's voices: the ratios and
  * the mode shapes sampled on their grid. */
 typedef struct le_collision_table {
-  int32_t type;  /* the engine's types: 1 beam, 2 marimba, 3 string, 4 membrane, 5 plate, 6 tube, 7 pipe */
+  int32_t type;  /* 1 beam, 2 marimba, 3 string, 4 membrane, 5 plate, 6 tube, 7 pipe */
   int32_t n, g;  /* modes, grid points an axis */
   int32_t two_d; /* membrane, plate */
   float ratio[LE_COLLISION_MODES];
@@ -186,7 +185,7 @@ typedef struct le_collision_event {
   uint64_t start; /* a note on's start number (le_collision_share_clock) */
 } le_collision_event;
 
-/* The output limiter: Live's device holds its output to full scale with a
+/* The output limiter: as in Live, the output is held to full scale by a
  * linked, look-ahead peak limiter whose release follows the gain. */
 typedef struct le_collision_limiter {
   int32_t n;          /* the look-ahead: the output runs this many samples late */
@@ -210,7 +209,7 @@ typedef struct le_collision_limiter {
 typedef struct le_collision {
   int32_t sample_rate, block;
   float values[LE_COLLISION_PARAMS];
-  uint32_t rng; /* the engine's random stream */
+  uint32_t rng; /* the random stream */
   float bpm;
   float bend, mod, pressure;
   uint32_t sustain[LE_COLLISION_SUSTAIN_MAX];
@@ -239,7 +238,7 @@ typedef struct le_collision {
   int32_t mono_vel;
   int32_t can_stop;
   int32_t fade_ended; /* Segno: a fade ended during this render call */
-  /* the module parameters, as the engine holds them */
+  /* the module parameters (stage() sets them from values) */
   float p[96];
   float cell[8][LE_COLLISION_MATRIX_OUT]; /* the matrix: source row, destination column */
   le_collision_table table[2];
@@ -255,7 +254,7 @@ float le_collision_default(int32_t param);
 float le_collision_clamp(int32_t param, float value);
 int32_t le_collision_init(le_collision* d, int32_t sample_rate);
 void le_collision_set_values(le_collision* d, const float* values);
-/* Seeds the device's random stream (the engine's clock-seeded one). */
+/* Seeds the device's random stream (Live seeds it from the clock). */
 void le_collision_seed(le_collision* d, uint32_t seed);
 int32_t le_collision_note_on(le_collision* d, uint32_t origin, int32_t note, int32_t velocity, int chord);
 void le_collision_note_off(le_collision* d, uint32_t origin);

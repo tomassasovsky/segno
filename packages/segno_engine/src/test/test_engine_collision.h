@@ -711,7 +711,7 @@ static void test_collision_ticks(void) {
   CHECK(10.0 * log10(lo / all) > -18.0); /* -23.2 dB without the restarts */
 }
 
-/* Live's device holds its output to full scale with a look-ahead limiter:
+/* As in Live, a look-ahead limiter holds the output to full scale:
  * the output runs 64 samples late at 48 kHz (128 at 96 kHz), a loud strike
  * peaks at exactly 1; the call in which the voices stop is silent, and the
  * limiter runs on through 512 samples of silence before the device can

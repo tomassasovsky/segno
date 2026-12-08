@@ -1,11 +1,11 @@
 /*
  * collision_voice.c — the Collision device (collision_voice.h).
  *
- * The arithmetic follows the engine's own, operation for operation, so a
- * render can null against Live's: float throughout, fused multiply-adds
- * written out as fmaf where the engine fuses and nowhere else (the file
- * turns the compiler's own contraction off), and the engine's exp2
- * approximation instead of exp2f.
+ * The arithmetic is set operation by operation so that a render nulls
+ * against Live's: float throughout, fused multiply-adds written out as fmaf
+ * where Live's results need them and nowhere else (the file turns the
+ * compiler's contraction off), and a cubic exp2 approximation instead of
+ * exp2f.
  */
 #include "collision_voice.h"
 
@@ -21,15 +21,14 @@
 #endif
 #pragma STDC FP_CONTRACT OFF
 
-#define CL_K127 0x1.020408p-7f /* 1/127 as the engine rounds it */
+#define CL_K127 0x1.020408p-7f /* 1/127 rounded to float */
 #define CL_LN2 0.6931471805599453
 #define CL_INV_LN2 1.4426950408889634
 #define CL_PI_D 3.141592653589793
-#define CL_TINY 0x1.e39202p-74f /* 1e-22, the engine's offset against denormals */
-/* Settings the engine makes itself, as they come back from its state saved
- * as text (six figures) and reloaded when the host sets the sample rate:
- * the resonators' output scale (step 64 of 0.25..4: 1.0109756) and the
- * mallet's volume and noise route factors (step 84 of -3..3: 0.9685038). */
+#define CL_TINY 0x1.e39202p-74f /* 1e-22, an offset against denormals */
+/* Fixed settings, rounded to six figures as Live plays them: the
+ * resonators' output scale (step 64 of 0.25..4: 1.0109756) and the mallet's
+ * volume and noise route factors (step 84 of -3..3: 0.9685038). */
 #define CL_AMP 0x1.02cf96p+0f        /* 1.01098 */
 #define CL_MALLET_MOD 0x1.efdfc2p-1f /* 0.968504 */
 
@@ -168,10 +167,10 @@ float le_collision_clamp(int32_t param, float value) {
 }
 
 
-/* ---- the engine's arithmetic ---- */
+/* ---- arithmetic ---- */
 
-/* 2^x as the engine computes it: the fraction's e^(f ln 2) by a cubic,
- * scaled by the integer part. */
+/* 2^x: the fraction's e^(f ln 2) by a cubic, scaled by the integer
+ * part. */
 static float cl_exp2(float x) {
   float ip;
   float f = modff(x, &ip);
@@ -184,9 +183,9 @@ static float cl_exp2(float x) {
   return ldexpf(e, (int)ip);
 }
 
-/* The engine takes sine and cosine together where it calls sincos and
- * apart where it calls sinf and cosf; the two can differ in the last bit,
- * so each call site keeps its own (and the compiler may not merge them). */
+/* Sine and cosine come from one sincos at some sites and from separate
+ * sinf and cosf at others; the two can differ in the last bit, so each site
+ * keeps its own (and the compiler may not merge them). */
 static void cl_sincos(float x, float* s, float* c) {
 #if defined(__APPLE__)
   const struct __float2 r = __sincosf_stret(x);
@@ -200,8 +199,8 @@ static void cl_sincos(float x, float* s, float* c) {
 __attribute__((noinline)) static float cl_sin(float x) { return sinf(x); }
 __attribute__((noinline)) static float cl_cos(float x) { return cosf(x); }
 
-/* The engine's random stream: the minimal standard generator (16807 a
- * step, modulo 2^31 - 1), the C library's rand() it calls. */
+/* The random stream: the minimal standard generator (16807 a step,
+ * modulo 2^31 - 1), the sequence of the C library's rand() on macOS. */
 static int32_t cl_rand(le_collision* d) {
   const int32_t x = (int32_t)d->rng;
   const int32_t hi = x / 127773, lo = x % 127773;
@@ -213,15 +212,15 @@ static int32_t cl_rand(le_collision* d) {
 
 static void construct_draws(le_collision* d);
 
-/* The engine seeds its stream as it is built, then draws from it. */
+/* The stream is seeded as the device is built, then drawn from. */
 void le_collision_seed(le_collision* d, uint32_t seed) {
   if (d == NULL) return;
   d->rng = seed == 0 ? 123459876u : seed % 0x7fffffffu;
   construct_draws(d);
 }
 
-/* The knob curves on the engine's 0..127 step m: whole steps (the mallet's
- * and the resonators' parameters) or fractional ones (the others). */
+/* The knob curves on a 0..127 step m: whole steps (the mallet's and the
+ * resonators' parameters) or fractional ones (the others). */
 static float cl_lin_i(float lo, float hi, int32_t m) {
   const float u = m == 64 ? 0.5f : (float)m * CL_K127;
   return fmaf(hi - lo, u, lo);
@@ -287,9 +286,10 @@ static void cl_ramp_tick(le_collision_ramp* r) {
 
 /* ---- the module parameters ---- */
 
-/* The values the engine's modules hold, from the preset's stored values:
- * Live's own conversions first (its host side), then the device's links
- * and each module parameter's curve. */
+/* The module parameters, from the preset's stored values: first the two
+ * values that reach the device converted (a chooser's amount times 1/8 when
+ * it targets Res 1 or Res 2 Pitch, Off Decay as 1 - the knob), then the
+ * device's links and each module parameter's curve. */
 enum {
   P_M_ON = 0, P_M_STRENGTH, P_M_STIFF, P_M_NAMT, P_M_NCOLOR,
   P_N_ON, P_N_VOL, P_N_TYPE, P_N_FREQ, P_N_ENV, P_N_Q, P_N_WIDTH, P_N_ATT, P_N_DEC, P_N_SUS, P_N_REL,
@@ -472,8 +472,8 @@ static void stage(le_collision* d) {
 
 /* ---- the mode tables ---- */
 
-/* The free-free beam's roots of cos b cosh b = 1, as the engine holds the
- * first three: to three decimals. */
+/* The free-free beam's roots of cos b cosh b = 1, the first three to
+ * three decimals as Live tunes them. */
 static float beam_root(int32_t k) {
   if (k >= 3) return (float)((double)((float)k + 1.5f) * CL_PI_D);
   double b = ((double)k + 1.5) * CL_PI_D;
@@ -1054,7 +1054,7 @@ static void res_setup(const le_collision* d, le_collision_res* rs, int32_t r) {
 
 /* The strike's hit point: the knob plus the route, held to 0.5..0.72323,
  * then a normal draw (two rand() calls, whatever the error) times 0.2 e^2
- * (the engine's 0.2 is one step above the float nearest 0.2),
+ * (that 0.2 is one step above the float nearest 0.2),
  * cut to the distance to the edge it heads for, reflected back off it, and
  * held within 0.02 of the ends. */
 static float res_hit(le_collision* d, const le_collision_voice* v, int32_t r) {
@@ -1258,8 +1258,9 @@ static void res_modal_run(le_collision* d, le_collision_voice* v, int32_t r, con
       if (moved_l || moved_r) res_pickups(t, rs);
       rs->pick_left = 20;
     }
-    /* the modes, two at a time as the engine's vector loop runs them: the
-     * even modes' sums and the odd ones', added, then an odd last mode */
+    /* the modes, two at a time, summed in the order that nulls against
+     * Live: the even modes' sums and the odd ones', added, then an odd
+     * last mode */
     const int32_t used = rs->used;
     float l0 = 0.0f, l1 = 0.0f, r0 = 0.0f, r1 = 0.0f, sl = 0.0f, sr = 0.0f;
     const float xi = x[i];
@@ -1329,9 +1330,8 @@ static void res_wave_run(le_collision* d, le_collision_voice* v, int32_t r, cons
    * opening from it, the output its sign from the flag a retune sets now */
   const int open_end = rs->open_end;
   int sign = rs->open_end;
-  /* the coefficients' flag the waveguide reads but never clears (it saves
-   * its own copy elsewhere): each block's first sample recomputes the far
-   * end */
+  /* the coefficients' flag stays set for the waveguide once raised: each
+   * block's first sample recomputes the far end */
   int dirty = rs->dirty;
   const float sr = (float)d->sample_rate;
   const float gate = v->gate_cv, trig = v->trig_cv;
@@ -1482,8 +1482,8 @@ static void amp_run(const le_collision* d, le_collision_voice* v, int32_t r, con
 }
 
 /* Resonator 2's input gain 2^(route), ramped across the block from the
- * last block's (eight samples at a time, as the engine's vector loop sums
- * the steps). */
+ * last block's (eight samples at a time, the steps summed in that order to
+ * null against Live). */
 static void in2_run(le_collision_voice* v, const float* x, float* out, int32_t n) {
   const float g = cl_exp2(v->dest[C_R2_INPUT]);
   const float prev = v->in2_g;
@@ -1713,8 +1713,8 @@ static void alloc_off(le_collision* d, int32_t note, int retrig) {
   }
 }
 
-/* The block's note events through the engine's MIDI cleaner (a repeated
- * key is let go first; the pedal holds note offs) into the allocator. */
+/* The block's note events through the MIDI cleaner (a repeated key is
+ * let go first; the pedal holds note offs) into the allocator. */
 static void run_events(le_collision* d) {
   if (d->release_all) release_all(d);
   for (int32_t q = 0; q < d->queue_n; ++q) {
@@ -1919,7 +1919,7 @@ static void run_block(le_collision* d) {
 
 /* ---- the output limiter ---- */
 
-/* Live's device sends its output through a peak limiter: the voices' sum,
+/* The output passes through a peak limiter, as in Live: the voices' sum,
  * with denormals, infinities and NaNs zeroed, is delayed by the look-ahead
  * n (64 samples up to 80 kHz, twice that up to 160 kHz, four times above);
  * the gain falls at once to 1 over the loudest sample of the last n and
@@ -1997,8 +1997,8 @@ static void limiter_tick(le_collision_limiter* m, float* l, float* r) {
 
 /* ---- the device ---- */
 
-/* The engine's draws while it is built: 128 for a table it fills, then two
- * for each LFO, voice by voice. */
+/* The draws made as the device is built: 128, then two for each LFO,
+ * voice by voice. */
 static void construct_draws(le_collision* d) {
   for (int32_t i = 0; i < 128; ++i) (void)cl_rand(d);
   for (int32_t i = 0; i < LE_COLLISION_VOICE_SLOTS; ++i) {
@@ -2014,8 +2014,8 @@ static void voice_init(le_collision* d, le_collision_voice* v) {
   const int32_t sr = d->sample_rate;
   memset(v, 0, sizeof(*v));
   v->note = 0;
-  /* the depth's smoother starts a step above 0 (as the engine's holds it
-   * before it first runs), whatever the knob */
+  /* the depth's smoother starts a step above 0 before it first runs,
+   * whatever the knob */
   for (int32_t l = 0; l < 2; ++l) {
     v->lfo[l].depth.cur = CL_K127;
     v->lfo[l].depth.target = 1.0f;
