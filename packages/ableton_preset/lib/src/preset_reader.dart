@@ -2,6 +2,7 @@
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:ableton_preset/src/ableton_preset.dart';
 import 'package:path/path.dart' as p;
@@ -24,6 +25,10 @@ enum PresetFailure {
 
   /// The document holds no device.
   device,
+
+  /// The file, or the document inflated from it, is larger than any preset
+  /// ([maxPresetFileBytes], [maxPresetDocumentBytes]).
+  size,
 }
 
 /// A preset file that could not be read, and why.
@@ -43,6 +48,17 @@ final class AbletonPresetException implements Exception {
 
 /// The schema version this reader understands.
 const presetMajorVersion = '5';
+
+/// The largest preset file read, compressed. Live's own library tops out
+/// near 20 KB (a drum kit rack); 4 MiB leaves room for far larger user
+/// racks, and a file above it is refused before it is read.
+const int maxPresetFileBytes = 4 * 1024 * 1024;
+
+/// The largest document inflated from a preset file. Live's own library
+/// tops out near 400 KB of XML; 32 MiB leaves room for far larger user
+/// racks while a small file that inflates without end (a decompression
+/// bomb) is stopped there, not held in memory whole.
+const int maxPresetDocumentBytes = 32 * 1024 * 1024;
 
 /// Children of a device element that are Live's own bookkeeping (browser,
 /// view and automation state, the preset's own metadata), not parameters.
@@ -79,6 +95,8 @@ abstract final class AbletonPresetReader {
   }) async {
     final List<int> bytes;
     try {
+      final length = await file.length();
+      if (length > maxPresetFileBytes) throw _fileTooLarge(length);
       bytes = await file.readAsBytes();
     } on FileSystemException catch (error) {
       throw AbletonPresetException(PresetFailure.file, error.toString());
@@ -92,7 +110,8 @@ abstract final class AbletonPresetReader {
 
   /// Reads a preset from the gzip-compressed bytes of its file.
   ///
-  /// Throws an [AbletonPresetException] when the bytes are not a preset.
+  /// Throws an [AbletonPresetException] when the bytes are not a preset,
+  /// or are more than [maxPresetFileBytes].
   static AbletonPreset decode(
     List<int> bytes, {
     required String name,
@@ -182,34 +201,45 @@ abstract final class AbletonPresetReader {
     return value != null && value.isFinite ? value : null;
   }
 
-  /// `dart:io`'s decoder returns what it could decode from a cut-short
-  /// stream without complaint, so the trailer's size (ISIZE, the last four
-  /// bytes, little-endian, modulo 2^32) is checked against the output. Live
-  /// writes one gzip member per file.
+  static AbletonPresetException _fileTooLarge(int length) =>
+      AbletonPresetException(
+        PresetFailure.size,
+        'the file is $length bytes, more than $maxPresetFileBytes',
+      );
+
+  /// Inflates [bytes] a chunk at a time and stops once the output passes
+  /// [maxPresetDocumentBytes]. `dart:io`'s decoder returns what it could
+  /// decode from a cut-short stream without complaint, so the trailer's
+  /// size (ISIZE, the last four bytes, little-endian, modulo 2^32) is
+  /// checked against the output. Live writes one gzip member per file.
   static List<int> _gunzip(List<int> bytes) {
+    if (bytes.length > maxPresetFileBytes) throw _fileTooLarge(bytes.length);
     if (bytes.length < 18 || bytes[0] != 0x1f || bytes[1] != 0x8b) {
       throw const AbletonPresetException(PresetFailure.compression, 'not gzip');
     }
-    final List<int> out;
+    final out = _CappedSink();
     try {
-      out = gzip.decode(bytes);
+      gzip.decoder.startChunkedConversion(out)
+        ..add(bytes)
+        ..close();
     } on FormatException catch (error) {
       throw AbletonPresetException(PresetFailure.compression, error.message);
     }
+    final decoded = out.bytes.takeBytes();
     final n = bytes.length;
     final size =
         bytes[n - 4] |
         bytes[n - 3] << 8 |
         bytes[n - 2] << 16 |
         bytes[n - 1] << 24;
-    if (size != out.length & 0xffffffff) {
+    if (size != decoded.length & 0xffffffff) {
       throw AbletonPresetException(
         PresetFailure.compression,
         'the gzip stream is cut short or damaged: the trailer says $size '
-        'bytes, ${out.length} decoded',
+        'bytes, ${decoded.length} decoded',
       );
     }
-    return out;
+    return decoded;
   }
 
   /// The document's root element. `package:xml` reports every parse
@@ -230,4 +260,24 @@ abstract final class AbletonPresetReader {
     }
     return root;
   }
+}
+
+/// Collects the inflated document and throws once it would pass
+/// [maxPresetDocumentBytes], which stops the decoder mid-stream.
+final class _CappedSink implements Sink<List<int>> {
+  final bytes = BytesBuilder(copy: false);
+
+  @override
+  void add(List<int> chunk) {
+    if (bytes.length + chunk.length > maxPresetDocumentBytes) {
+      throw const AbletonPresetException(
+        PresetFailure.size,
+        'the document inflates to more than $maxPresetDocumentBytes bytes',
+      );
+    }
+    bytes.add(chunk);
+  }
+
+  @override
+  void close() {}
 }

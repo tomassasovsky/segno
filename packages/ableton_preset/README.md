@@ -10,7 +10,9 @@ Pure Dart, no Flutter dependency.
   parameter of the device with its stored value and `MidiControllerRange`.
   The result is an `AbletonPreset` with the device's element name, the
   preset's name and folder path, the values, and the elements it could not
-  read. A rack is read as its rack device, without parameters.
+  read. A rack is read as its rack device, without parameters. A file
+  above 4 MiB, or one that inflates past 32 MiB, is refused as too large
+  (`PresetFailure.size`) without inflating it whole.
 - A `DeviceSchema` types a device's values. `DriftSchema` covers all 83
   parameters Drift stores: numbers clamped to Drift's own range (not the
   preset's `MidiControllerRange`, which is the MIDI mapping's), stepped

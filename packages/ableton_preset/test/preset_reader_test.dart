@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:ableton_preset/ableton_preset.dart';
 import 'package:test/test.dart';
@@ -9,6 +10,27 @@ import 'helpers/fixtures.dart';
 Matcher _fails(PresetFailure failure) => throwsA(
   isA<AbletonPresetException>().having((e) => e.failure, 'failure', failure),
 );
+
+final Matcher _size = isA<AbletonPresetException>().having(
+  (e) => e.failure,
+  'failure',
+  PresetFailure.size,
+);
+
+/// A gzip file of [length] zero bytes, compressed a chunk at a time so the
+/// test never holds the inflated document.
+List<int> _bomb(int length) {
+  final out = BytesBuilder(copy: false);
+  final sink = gzip.encoder.startChunkedConversion(
+    ByteConversionSink.withCallback(out.add),
+  );
+  final chunk = List.filled(1024 * 1024, 0);
+  for (var written = 0; written < length; written += chunk.length) {
+    sink.add(chunk);
+  }
+  sink.close();
+  return out.takeBytes();
+}
 
 AbletonPreset _decode(String xml) =>
     AbletonPresetReader.decode(gzipped(xml), name: 'Test');
@@ -212,6 +234,29 @@ void main() {
       expect(() => _decode(''), _fails(PresetFailure.xml));
     });
 
+    test('refuses bytes larger than any preset file', () {
+      expect(
+        () => AbletonPresetReader.decode(
+          List.filled(maxPresetFileBytes + 1, 0),
+          name: 'Huge',
+        ),
+        _fails(PresetFailure.size),
+      );
+    });
+
+    test('stops inflating a document larger than any preset', () {
+      final bomb = _bomb(maxPresetDocumentBytes * 4);
+      expect(bomb.length, lessThan(maxPresetFileBytes));
+      expect(
+        () => AbletonPresetReader.decode(bomb, name: 'Bomb'),
+        throwsA(
+          isA<AbletonPresetException>()
+              .having((e) => e.failure, 'failure', PresetFailure.size)
+              .having((e) => e.message, 'message', contains('inflates')),
+        ),
+      );
+    });
+
     test('refuses a document that is not UTF-8', () {
       expect(
         () => AbletonPresetReader.decode(
@@ -239,6 +284,25 @@ void main() {
       expect(preset.name, 'Warm Keys');
       expect(preset.folderPath, ['Keys']);
       expect(preset.values.keys, ['A']);
+    });
+
+    test('refuses a file larger than any preset before reading it', () {
+      final file = File('${directory.path}/Huge.adv')
+        ..writeAsBytesSync(List.filled(maxPresetFileBytes + 1, 0));
+      expect(
+        AbletonPresetReader.read(file),
+        throwsA(
+          isA<AbletonPresetException>()
+              .having((e) => e.failure, 'failure', PresetFailure.size)
+              .having((e) => e.message, 'message', contains('file')),
+        ),
+      );
+    });
+
+    test('refuses a small file that inflates past any preset', () {
+      final file = File('${directory.path}/Pad.adv')
+        ..writeAsBytesSync(_bomb(maxPresetDocumentBytes * 4));
+      expect(AbletonPresetReader.read(file), throwsA(_size));
     });
 
     test('refuses a file that cannot be read', () {
