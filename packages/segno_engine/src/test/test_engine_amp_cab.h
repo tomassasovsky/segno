@@ -446,6 +446,34 @@ static void test_amp_retyped_in_a_performance_glides(void) {
   le_engine_destroy(e);
 }
 
+/* On an audio thread (a plugin's state, steady_rt) a steady start only
+ * copies a value worked out ahead on a control thread
+ * (le_fx_steady_prepare): with one, the Amp renders exactly as the steady
+ * start worked out in place; without one, exactly as from power-on, so no
+ * stall loop ran in its first block. */
+static void test_amp_plugin_steady_start_copies(void) {
+  printf("test_amp_plugin_steady_start_copies\n");
+  const int sr = 48000, n = sr / 2;
+  float p[LE_FX_PARAMS];
+  amp_params(p, 0.5f, 0.5f, 0.5f, 0.5f, 0, 1);
+  static float in[24000], power_on[24000], rt_bare[24000], steady[24000],
+      rt_prepared[24000];
+  for (int i = 0; i < n; ++i) in[i] = 0.3f * LX_TAB48[(i % 96) / 2];
+  float* outs[4] = {power_on, rt_bare, steady, rt_prepared};
+  for (int k = 0; k < 4; ++k) {
+    le_fx_state* fx = dyn_state(LE_FX_AMP_CAB, sr);
+    if (k >= 1) fx->steady = 1; /* slot 0 stands for a running amp */
+    if (k == 1 || k == 3) fx->steady_rt = 1;
+    if (k == 3) le_fx_steady_prepare(fx, 0, LE_FX_AMP_CAB, p, sr);
+    uint32_t clock = 0;
+    dyn_run(fx, LE_FX_AMP_CAB, p, sr, in, outs[k], NULL, n, &clock);
+    dyn_free(fx);
+  }
+  CHECK(memcmp(rt_bare, power_on, sizeof(float) * n) == 0);
+  CHECK(memcmp(rt_prepared, steady, sizeof(float) * n) == 0);
+  CHECK(memcmp(steady, power_on, sizeof(float) * n) != 0);
+}
+
 static void run_amp_cab_tests(void) {
   test_amp_matches_the_reference();
   test_amp_is_mono();
@@ -459,4 +487,5 @@ static void run_amp_cab_tests(void) {
   test_amp_cabinet_change_lands_at_once();
   test_amp_performance_render_starts_steady();
   test_amp_retyped_in_a_performance_glides();
+  test_amp_plugin_steady_start_copies();
 }

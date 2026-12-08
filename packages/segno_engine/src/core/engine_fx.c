@@ -4176,6 +4176,10 @@ typedef struct le_fx_dyn_head {
   int32_t k_sr;   /* the rate [k] is for */
   int32_t moving; /* a glide is under way */
   float k;        /* le_fx_smooth_k(k_sr) */
+  /* With LE_FX_DYN_STEADY: the slot's prepared steady start
+   * (le_fx_state::steady_hint) and whether the kind may work one out */
+  float steady_for, steady_value;
+  int32_t steady_rt;
 } le_fx_dyn_head;
 
 #define LE_FX_DYN_RUN 1      /* the update has work */
@@ -6510,6 +6514,24 @@ typedef struct le_fx_amp_cab {
   int32_t block; /* frames left in the glide block */
 } le_fx_amp_cab;
 
+/* The rack's mapping of the kind's settings onto the amp. */
+static void le_amp_cab_map(le_lx_amp* amp, const float* p) {
+  float q[4];
+  for (int i = 0; i < 4; ++i) {
+    q[i] = p[i] < 0.0f ? 0.0f : p[i] > 1.0f ? 1.0f : p[i];
+  }
+  /* UI cabinet i (a choice of 12) is the amp's Cab Model i / 11, row
+   * (int)(v * 10 + 0.5): the first 4x10" (6) lands on the 2x12"'s row 5,
+   * as on the Looper X (test_amp_first_4x10_is_the_2x12) */
+  const float c = p[4] < 0.0f ? 0.0f : p[4] > 1.0f ? 1.0f : p[4];
+  const int cab = (int)(c * 11.0f + 0.5f);
+  if (p[5] >= 0.5f) { /* STUDIO */
+    le_lx_amp_studio(amp, q[0], q[1], q[2], (float)cab / 11.0f);
+  } else {
+    le_lx_amp_guitar(amp, q[0], q[1], q[2], q[3], (float)cab / 11.0f);
+  }
+}
+
 static void fx_amp_cab_update(void* ks, le_fx_dyn_head* h, const float* p,
                               int sr, int f) {
   le_fx_amp_cab* a = (le_fx_amp_cab*)ks;
@@ -6525,27 +6547,37 @@ static void fx_amp_cab_update(void* ks, le_fx_dyn_head* h, const float* p,
    * and leave the amp as it was (the Cab Model's level lands where it
    * already is); only what moved glides, as when the Looper X sends the one
    * knob that moved. */
-  if (f & LE_FX_DYN_CHANGED) {
-    float q[4];
-    for (int i = 0; i < 4; ++i) {
-      q[i] = p[i] < 0.0f ? 0.0f : p[i] > 1.0f ? 1.0f : p[i];
-    }
-    /* UI cabinet i (a choice of 12) is the amp's Cab Model i / 11, row
-     * (int)(v * 10 + 0.5): the first 4x10" (6) lands on the 2x12"'s row 5,
-     * as on the Looper X (test_amp_first_4x10_is_the_2x12) */
-    const float c = p[4] < 0.0f ? 0.0f : p[4] > 1.0f ? 1.0f : p[4];
-    const int cab = (int)(c * 11.0f + 0.5f);
-    if (p[5] >= 0.5f) { /* STUDIO */
-      le_lx_amp_studio(&a->amp, q[0], q[1], q[2], (float)cab / 11.0f);
-    } else {
-      le_lx_amp_guitar(&a->amp, q[0], q[1], q[2], q[3], (float)cab / 11.0f);
+  if (f & LE_FX_DYN_CHANGED) le_amp_cab_map(&a->amp, p);
+  if (fresh) le_lx_amp_settle(&a->amp);
+  /* A slot that stands for an amp that has been running (a print, a
+   * performance render, a plugin at arm) starts with its bias where its
+   * glide from power-on stalls, rather than gliding for over a second. A
+   * value prepared for this target is copied; otherwise it is worked out
+   * here (le_lx_amp_stall_bias, some 1e5 steps), except on an audio
+   * thread, where the amp starts from power-on instead. */
+  if (fresh && (f & LE_FX_DYN_STEADY)) {
+    if (h->steady_for == a->amp.bias_tgt) {
+      a->amp.bias = h->steady_value;
+    } else if (!h->steady_rt) {
+      le_lx_amp_stall_bias(&a->amp);
     }
   }
-  if (fresh) le_lx_amp_settle(&a->amp);
-  /* A frozen render stands for an amp that has been running: its bias
-   * starts where its glide from power-on stalls, rather than gliding for
-   * over a second inside a short loop's kept pass. Off the audio thread. */
-  if (fresh && (f & LE_FX_DYN_STEADY)) le_lx_amp_stall_bias(&a->amp);
+}
+
+void le_fx_steady_prepare(le_fx_state* fx, int slot, int32_t type,
+                          const float* p, int sr) {
+  if (slot < 0 || slot >= LE_FX_MAX) return;
+  fx->steady_hint[slot][0] = 0.0f;
+  fx->steady_hint[slot][1] = 0.0f;
+  if (type != LE_FX_AMP_CAB) return;
+  le_lx_amp* a = (le_lx_amp*)malloc(sizeof(le_lx_amp));
+  if (a == NULL) return;
+  le_lx_amp_prepare(a, sr > 0 ? sr : 48000);
+  le_amp_cab_map(a, p);
+  le_lx_amp_stall_bias(a);
+  fx->steady_hint[slot][0] = a->bias_tgt;
+  fx->steady_hint[slot][1] = a->bias;
+  free(a);
 }
 
 static void fx_amp_cab_kprocess(void* ks, float* l, float* r) {
@@ -9439,6 +9471,9 @@ static void* fx_kind_state(le_fx_state* fx, int s, int32_t ty, int sr,
     if ((f & LE_FX_DYN_SETTLE) && (fx->steady & bit)) {
       f |= LE_FX_DYN_STEADY;
       fx->steady &= ~bit; /* once: a later reset starts from power-on */
+      b->h.steady_for = fx->steady_hint[s][0];
+      b->h.steady_value = fx->steady_hint[s][1];
+      b->h.steady_rt = fx->steady_rt;
     }
     LE_FX[ty].update(st, &b->h, p, sr, f);
     b->settle = 0;

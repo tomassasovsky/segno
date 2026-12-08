@@ -778,6 +778,14 @@ typedef struct le_fx_state {
    * from power-on, as live. 0 on a live chain. */
   uint64_t steady;
   _Static_assert(LE_FX_MAX <= 64, "le_fx_state::steady holds a bit a slot");
+  /* Per slot, a steady start worked out ahead on a control thread
+   * (le_fx_steady_prepare): what it is for (the Amp's bias target; 0 for
+   * none) and the value (its bias where the glide from power-on stalls). */
+  float steady_hint[LE_FX_MAX][2];
+  /* 1 for a state that runs on an audio thread (a plugin's): a steady start
+   * only copies a prepared value and never works one out; without one that
+   * fits, the kind starts from power-on. */
+  int32_t steady_rt;
   float svf_ic1[LE_FX_MAX][2];
   float svf_ic2[LE_FX_MAX][2];
   float lfo[LE_FX_MAX][2];

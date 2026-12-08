@@ -54,8 +54,10 @@ static int arm_slot(segno_fx_slot* s) {
     le_fx_octaver_seed_settled(s->fx, at, q);
   }
   /* engaged at arm: its steady state, as le_pr_wet_open gives it (an Amp's
-   * bias where its glide from power-on stalls, worked out on the first
-   * block it runs) */
+   * bias where its glide from power-on stalls). The plugin runs on the
+   * host's audio thread (steady_rt), so that value is the one
+   * segno_fx_slot_new worked out on the control thread; arm_slot only marks
+   * the slot, and a re-arm at play start copies it. */
   if (s->enabled[at]) s->fx->steady |= (uint64_t)1 << at;
   return 1;
 }
@@ -93,6 +95,11 @@ segno_fx_slot* segno_fx_slot_new(const segno_fx_slot_config* c) {
   }
   for (int i = 0; i < LE_FX_MAX; ++i) le_fx_enable_seed_at(s->fx, i, s->enabled[i]);
   segno_fx_slot_set_channels(s, c->input, c->output, c->placement, c->level);
+  /* Here, on the host's control thread (setActive), the steady start the
+   * slot's first block copies: never worked out on the audio thread. Should
+   * the settings move before a re-arm, the effect starts from power-on. */
+  s->fx->steady_rt = 1;
+  le_fx_steady_prepare(s->fx, s->at, s->types[s->at], s->params[s->at], s->sr);
   if (!arm_slot(s)) {
     segno_fx_slot_free(s);
     return NULL;
