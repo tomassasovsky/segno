@@ -204,6 +204,7 @@ typedef struct le_analog {
   float values[LE_ANALOG_PARAMS];
   float live[203]; /* the values as Live's parameter list sends them */
   int32_t loaded;
+  int32_t reload; /* the second pass of a load, after the saved state */
   uint32_t stolen;
   float bpm;
   le_analog_ctl ctl;
