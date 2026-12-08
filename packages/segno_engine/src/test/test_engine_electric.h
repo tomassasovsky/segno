@@ -235,6 +235,23 @@ static void test_electric_voices_shrink(void) {
   CHECK(electric_rings_out(&g_electric, 5));
 }
 
+/* A voice that ends in the block its note starts (a note given a voice
+ * the engine was fading out) keeps no trigger, damper burst or strike fade
+ * from that block for the next note it plays. */
+static void test_electric_reset_clears_delays(void) {
+  printf("test_electric_reset_clears_delays\n");
+  static float l[960], r[960];
+  electric_reference(&g_electric);
+  le_electric_set_voice_limit(&g_electric, 1);
+  CHECK(le_electric_note_on(&g_electric, 1, 60, 100, 0) == 0);
+  le_electric_render(&g_electric, l, r, 960);
+  le_electric_cut(&g_electric);
+  CHECK(le_electric_note_on(&g_electric, 2, 67, 100, 0) == 0);
+  le_electric_render(&g_electric, l, r, 96);
+  const le_electric_voice* v = &g_electric.voices[0];
+  CHECK(v->trig_s == 0.0f && v->damp_s == 0.0f && v->fade_prev == 0 && v->last_trig == 0);
+}
+
 /* Rendering in any block size gives the same samples. */
 static void test_electric_block_size(void) {
   printf("test_electric_block_size\n");
@@ -421,6 +438,7 @@ static void run_electric_tests(void) {
   test_electric_before_the_strike();
   test_electric_voices();
   test_electric_voices_shrink();
+  test_electric_reset_clears_delays();
   test_electric_block_size();
   test_electric_live_samples();
   test_engine_electric_slot_matches_offline();

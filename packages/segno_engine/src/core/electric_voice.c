@@ -396,6 +396,13 @@ static void voice_reset(le_electric* d, le_electric_voice* v) {
   damper_reset(d, v, d->p.d_tone);
   fork_reset(v);
   pickup_reset(v);
+  /* Segno: the trigger, the damper's trigger and the strike's fade from the
+   * block the voice ends in. A voice that rings out ends with them clear; a
+   * cut can end one in the block its note starts, and the next note must
+   * not replay that trigger. The pitch delay keeps its value, as it does
+   * when a voice rings out. */
+  v->trig_s = v->damp_s = 0.0f;
+  v->last_trig = v->fade_prev = 0;
 }
 
 /* ---- the activity records ---- */
