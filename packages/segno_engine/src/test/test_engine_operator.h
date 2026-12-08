@@ -160,6 +160,22 @@ static void test_operator_lfo_volume_tick(void) {
   CHECK(memcmp(l + 15, want, sizeof(want)) == 0);
 }
 
+/* Antialias: a band-limited copy of Saw D at C6, played at twice the rate
+ * and decimated through the fused allpasses, gives Live's samples to the
+ * bit (round 1 aa-saw). */
+static void test_operator_antialias_saw(void) {
+  printf("test_operator_antialias_saw\n");
+  static float l[64], r[64];
+  static const float want[8] = {0x1.7f7d2p-6f,   0x1.d5ec5ep-2f, 0x1.270766p+0f, 0x1.aa92f8p-1f,
+                                0x1.b7b87p-1f,   0x1.a7dfccp-1f, 0x1.7b760ep-1f, 0x1.7fc2c4p-1f};
+  opr_reference(&g_opr);
+  opr_set(&g_opr, LE_OPERATOR_ANTIALIAS, 1.0f);
+  opr_op(&g_opr, 0, LE_OPERATOR_OP_WAVE, 10.0f); /* Saw D */
+  CHECK(le_operator_note_on(&g_opr, 1, 84, 127, 0) == 0);
+  le_operator_render(&g_opr, l, r, 64);
+  CHECK(memcmp(l, want, sizeof(want)) == 0);
+}
+
 static void test_operator_every_wave_and_algorithm(void) {
   printf("test_operator_every_wave_and_algorithm\n");
   enum { N = 4800 };
@@ -877,6 +893,7 @@ static void run_operator_tests(void) {
   test_operator_sine_table_rounding();
   test_operator_lfo_reverses_phase();
   test_operator_lfo_volume_tick();
+  test_operator_antialias_saw();
   test_operator_every_wave_and_algorithm();
   test_operator_fm_depth();
   test_operator_tone_route_accumulates();

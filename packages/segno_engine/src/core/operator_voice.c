@@ -1234,7 +1234,8 @@ static float osc_mul(const le_operator_voice* v, const kernel_ctx* k, int32_t op
 }
 
 /* The two-path half-band the 2x operators decimate through: two
- * first-order allpasses a path, the second path a sample late. */
+ * first-order allpasses a path, the second path a sample late, each
+ * allpass one fused multiply-add. */
 static const float kDecA[2] = {0.079866424f, 0.54535365f};
 static const float kDecB[2] = {0.28382933f, 0.8344119f};
 static float decimate(float* z, float s0, float s1) {
@@ -1242,17 +1243,17 @@ static float decimate(float* z, float s0, float s1) {
   const float xa = z[0];
   z[0] = s0;
   const float ya1 = z[1];
-  const float a1 = xa + kDecA[0] * (s0 - ya1);
+  const float a1 = fmaf(kDecA[0], s0 - ya1, xa);
   z[1] = a1;
-  const float a2 = ya1 + kDecA[1] * (a1 - z[2]);
+  const float a2 = fmaf(kDecA[1], a1 - z[2], ya1);
   z[2] = a2;
   const float xb = z[3];
   const float in_b = z[6];
   const float yb1 = z[4];
-  const float b1 = xb + kDecB[0] * (in_b - yb1);
+  const float b1 = fmaf(kDecB[0], in_b - yb1, xb);
   z[3] = in_b;
   z[4] = b1;
-  const float b2 = yb1 + kDecB[1] * (b1 - z[5]);
+  const float b2 = fmaf(kDecB[1], b1 - z[5], yb1);
   z[5] = b2;
   z[6] = s1;
   return (a2 + b2) * 0.5f;
