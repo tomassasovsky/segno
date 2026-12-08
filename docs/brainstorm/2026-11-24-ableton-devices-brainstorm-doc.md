@@ -1528,6 +1528,15 @@ Live's renders show; **[Segno]** Segno's own choice.
   "repeated" note-off keeps the slots holding that note sounding as kept
   slots; a plain one lets go every slot with the note. Each slot change
   stamps it.
+- Segno's notes come from origins (a MIDI input, a pad). A key belongs to
+  the origin that pressed it last; another origin's note-off leaves it
+  down. A note-off reaches every slot holding its note, also past a lowered
+  voice count. A slot whose voice Segno's voice limit or Cut is fading is not
+  free: a note takes such a voice only when no slot is free, before a
+  sounding one, and the strike's fade replaces Segno's. Events wait for the
+  next block in a queue of 64; a full queue hands its events to the voices
+  at once, and they still sound from the next block. A voice takes every
+  event it is given in a block. **[Segno]**
 - Midi to CV, once a block: a note-on sets the note, the velocity cv =
   vel/63 - 64/63 (fused) and the held flag, and, unless the pedal is down,
   raises the note-on flag. A note-off of the voice's note clears held and
@@ -1655,7 +1664,8 @@ Live's renders show; **[Segno]** Segno's own choice.
   time an engine is built, followed by 128 draws for a table. Electric's
   only draws are the dampers', one a sample per running voice, in voice
   order. Segno gives each instance its own stream with the same generator
-  and construction draws, seeded with 1 when it is set up. **[Segno]**
+  and construction draws, seeded with 1 when it is set up; a seed that
+  would leave the stream at 0 starts it as seed 0 does. **[Segno]**
 
 ### Checked against Live
 
