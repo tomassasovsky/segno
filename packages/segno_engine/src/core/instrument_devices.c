@@ -35,6 +35,8 @@
   static void P##_set_voice_limit_v(void* d, int32_t l) {                            \
     P##_set_voice_limit((T*)d, l);                                                   \
   }                                                                                  \
+  static void P##_share_clock_v(void* d, uint64_t* c) { P##_share_clock((T*)d, c); } \
+  static uint64_t P##_oldest_v(const void* d) { return P##_oldest((const T*)d); }    \
   static int32_t P##_fade_oldest_v(void* d) { return P##_fade_oldest((T*)d); }       \
   static void P##_set_tempo_v(void* d, float b) { P##_set_tempo((T*)d, b); }         \
   static void P##_render_v(void* d, float* l, float* r, int32_t n) {                 \
@@ -48,7 +50,8 @@
   {ID,                    N,                          sizeof(T),       P##_default,         \
    P##_clamp,             P##_init_v,                 P##_set_values_v, P##_note_on_v,      \
    P##_note_off_v,        P##_sustain_v,              P##_expression_v, P##_release_matching_v, \
-   P##_held_v,            P##_cut_v,                  P##_set_voice_limit_v, P##_fade_oldest_v, \
+   P##_held_v,            P##_cut_v,                  P##_set_voice_limit_v, P##_share_clock_v, \
+   P##_oldest_v,          P##_fade_oldest_v,                                                \
    P##_set_tempo_v,       P##_render_v,               P##_active_v,    P##_fading_v,        \
    P##_stolen_v}
 
