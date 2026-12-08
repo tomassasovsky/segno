@@ -297,6 +297,10 @@ int32_t le_tension_init(le_tension* d, int32_t sample_rate);
  * engine does not reseed it, so every instance draws the same values. */
 void le_tension_seed(le_tension* d, uint32_t seed);
 void le_tension_set_values(le_tension* d, const float* values);
+/* A key struck by `origin`. Without `chord`, the keys the origin holds are
+ * let go first; with it, the origin holds this key too, as the engine
+ * sends a chord's notes. le_tension_note_off lets go every key the origin
+ * holds. */
 int32_t le_tension_note_on(le_tension* d, uint32_t origin, int32_t note, int32_t velocity, int chord);
 void le_tension_note_off(le_tension* d, uint32_t origin);
 int32_t le_tension_sustain(le_tension* d, uint32_t origin, int on);

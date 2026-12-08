@@ -3849,31 +3849,36 @@ void le_tension_set_tempo(le_tension* d, float bpm) {
 
 /* ---- the keys ---- */
 
+/* The key `origin` holds on `note`, or -1. */
+static int32_t key_find(const le_tension* d, uint32_t origin, int32_t note) {
+  for (int32_t i = 0; i < d->keys_n; ++i) {
+    if (d->keys[i].origin == origin && d->keys[i].note == note) return i;
+  }
+  return -1;
+}
+
 int32_t le_tension_note_on(le_tension* d, uint32_t origin, int32_t note, int32_t velocity, int chord) {
-  (void)chord;
   if (d == NULL || note < 0 || note > 127 || velocity < 1 || velocity > 127) return -1;
   if (!input_room(d, 2)) return -1; /* Segno: no room before the next block */
   /* Segno: a new key past the table could never be released: refused */
-  if (d->keys_n >= LE_TENSION_HELD_MAX && !le_tension_held(d, origin)) return -1;
-  for (int32_t i = 0; i < d->keys_n; ++i) {
-    if (d->keys[i].origin != origin) continue;
-    input_push(d, EV_OFF, d->keys[i].note, 64, 0.0f);
-    d->keys[i] = d->keys[--d->keys_n];
-    break;
-  }
-  d->keys[d->keys_n++] = (le_tension_key){origin, note};
+  const int frees = !chord && le_tension_held(d, origin);
+  if (d->keys_n >= LE_TENSION_HELD_MAX && !frees && key_find(d, origin, note) < 0) return -1;
+  /* a chord's notes share their origin, and each holds its key */
+  if (!chord) le_tension_note_off(d, origin);
+  if (key_find(d, origin, note) < 0) d->keys[d->keys_n++] = (le_tension_key){origin, note};
   input_push(d, EV_ON, note, velocity, 0.0f);
   return 0;
 }
 
+/* Every key `origin` holds is let go, in the order they were struck. */
 void le_tension_note_off(le_tension* d, uint32_t origin) {
   if (d == NULL) return;
+  int32_t k = 0;
   for (int32_t i = 0; i < d->keys_n; ++i) {
-    if (d->keys[i].origin != origin) continue;
-    input_push(d, EV_OFF, d->keys[i].note, 64, 0.0f);
-    d->keys[i] = d->keys[--d->keys_n];
-    return;
+    if (d->keys[i].origin == origin) input_push(d, EV_OFF, d->keys[i].note, 64, 0.0f);
+    else d->keys[k++] = d->keys[i];
   }
+  d->keys_n = k;
 }
 
 int32_t le_tension_sustain(le_tension* d, uint32_t origin, int on) {

@@ -349,6 +349,35 @@ static void test_tension_voices(void) {
   CHECK(opr_peak(l + 48, N - 48) == 0.0f);
 }
 
+/* A chord's notes share their origin (the engine's chord_on): each holds
+ * its key, and the origin's note-off lets all of them go. Without `chord`
+ * the origin's next note lets go of the keys it held. */
+static void test_tension_chord(void) {
+  printf("test_tension_chord\n");
+  enum { N = 4800 };
+  static float l[N], r[N];
+  tension_reference(&g_tension);
+  CHECK(le_tension_note_on(&g_tension, 7, 60, 100, 1) == 0);
+  CHECK(le_tension_note_on(&g_tension, 7, 64, 100, 1) == 0);
+  CHECK(le_tension_note_on(&g_tension, 7, 67, 100, 1) == 0);
+  le_tension_render(&g_tension, l, r, N);
+  int32_t held = 0;
+  for (int32_t v = 0; v < LE_TENSION_VOICE_SLOTS; ++v) held += g_tension.voices[v].active && g_tension.voices[v].gate == 1.0f;
+  CHECK(held == 3 && g_tension.keys_n == 3);
+  CHECK(g_tension.c_held[60] && g_tension.c_held[64] && g_tension.c_held[67]);
+  le_tension_note_off(&g_tension, 7);
+  le_tension_render(&g_tension, l, r, 48);
+  CHECK(g_tension.keys_n == 0 && !le_tension_held(&g_tension, 7));
+  CHECK(!g_tension.c_held[60] && !g_tension.c_held[64] && !g_tension.c_held[67]);
+  for (int32_t v = 0; v < LE_TENSION_VOICE_SLOTS; ++v) CHECK(g_tension.voices[v].gate == 0.0f);
+  /* a chord, then the origin's next note without `chord` */
+  CHECK(le_tension_note_on(&g_tension, 7, 60, 100, 1) == 0);
+  CHECK(le_tension_note_on(&g_tension, 7, 64, 100, 1) == 0);
+  CHECK(le_tension_note_on(&g_tension, 7, 72, 100, 0) == 0);
+  le_tension_render(&g_tension, l, r, 48);
+  CHECK(g_tension.keys_n == 1 && g_tension.c_held[72] && !g_tension.c_held[60] && !g_tension.c_held[64]);
+}
+
 /* Unison 4 at the longest delay with the bend moving every block: every
  * copy's queue keeps the release, and the bend's latest value. */
 static void test_tension_queues_keep_keys(void) {
@@ -620,6 +649,7 @@ static void run_tension_tests(void) {
   test_tension_offsets_saturate();
   test_tension_voice_end_and_visits();
   test_tension_voices();
+  test_tension_chord();
   test_tension_queues_keep_keys();
   test_tension_body_tail();
   test_tension_idle_expression();
