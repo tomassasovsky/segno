@@ -336,9 +336,10 @@ void le_operator_share_clock(le_operator* d, uint64_t* clock);
 
 /* The start number of the oldest sounding note, or UINT64_MAX when none
  * sounds; le_operator_fade_oldest fades that note (both voices of a Spread
- * pair) and returns the voices it faded, 0 when none sounds. */
-uint64_t le_operator_oldest(const le_operator* d);
-int32_t le_operator_fade_oldest(le_operator* d);
+ * pair) and returns the voices it faded, 0 when none sounds. With
+ * `released`, only a released or sustained note counts. */
+uint64_t le_operator_oldest(const le_operator* d, int released);
+int32_t le_operator_fade_oldest(le_operator* d, int released);
 
 /* The tempo the Sync rates and Beat/Sync loops follow (beats per minute). */
 void le_operator_set_tempo(le_operator* d, float bpm);
