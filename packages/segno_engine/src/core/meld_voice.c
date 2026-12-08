@@ -1775,38 +1775,26 @@ static void engine_start(le_meld* d, le_meld_voice* v, le_meld_copy* cp, int32_t
   le_meld_engine* en = &cp->e[e];
   en->live = 1;
   engine_types(d, en, e);
-  /* the oscillator's phase at a start: the Reset Offset's phase, Reset
-   * or not [measured] reset-off nulls at -136 dB at phase 0. Live's Meld
-   * takes frac(6 s) when Reset to voice offset is on, else 0, and a random
-   * phase instead when a second setting, most likely Reset, is off. A
-   * random phase cannot null; the render's 0 says that setting was still
-   * on at that note: the reset-off render is a voice's first note, which
-   * plays the values the voice was set up with (Live's default preset has
-   * Reset on), as the LFOs' rates show (lfo_note_on). A later note on that
-   * voice would take a random phase [inferred]. A restart calls the
-   * oscillator's retrigger instead, and the phase runs on (Basic Shapes'
-   * retrigger does nothing; Tarp's restarts its sweep) [measured] (The
-   * Rhythm's Noise Loop and Plate Kick's FM run on; tarp-leg-single and the
-   * thunder-kick renders) */
+  /* the oscillator's phase at a start: with Reset to voice offset on,
+   * frac(6 s) by floor, s the copy's Spread source; else 0. With Reset off
+   * the start draws the phase instead from the oscillator's own xorshift
+   * generator, whose state starts at zero; a zero state stays zero and its
+   * draw, 2 + 0 - 3 wrapped by floor, is a phase of 0, so Reset off starts
+   * at 0 too. A restart calls the oscillator's retrigger instead, and the
+   * phase runs on (Basic Shapes' retrigger does nothing; Tarp's restarts
+   * its sweep) */
   if (restart) {
     le_meld_osc_retrigger(&en->osc);
   } else {
     float phase = 0.0f;
     if (ei(d, e, LE_MELD_E_RESET_OFFSET)) {
-      /* the start passes frac(6 s) by floor, s the voice's position x
-       * Spread (the Spread source's product; engine A's start and engine
-       * B's both pass it); a single copy plays that
-       * (tr-detuned-string-machine). Unison copies sit at 0 and +-1, so
-       * the product is +-Spread, yet the renders play a whole number of
-       * cycles, as the position unscaled gives [measured]
-       * reset-offset-u3 -139 dB, tr-chords-r-us and happy-a -135; 0 for
-       * the copies beyond the first and the product for the first loses
-       * chords-r-us (+3.6 dB); 0 for every fresh voice loses
-       * tr-detuned-string-machine (+3.7). Why the unison copies' product
-       * is a whole number at the trigger is still [open] */
+      /* a single copy passes its Spread source (position x Spread); unison
+       * copies, at positions 0 and +-1, play a whole number of cycles as
+       * their unscaled position gives, which matches Live's renders
+       * (reset-offset-u3, chords-r-us, happy-a). Why the unison copies'
+       * source is whole at the start is still open */
       const float f = 6.0f * (v->copies >= 2 ? cp->position : cp->spread);
-      phase = f - truncf(f);
-      if (phase < 0.0f) phase += 1.0f;
+      phase = f - floorf(f);
     }
     le_meld_osc_reset(&en->osc, phase);
   }
