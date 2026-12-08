@@ -45,6 +45,9 @@ add_library(segno_fx_island STATIC
   "${ENGINE_SRC}/core/engine_fx_lx_mod.c"
   "${ENGINE_SRC}/core/engine_fx_lx_reverb.c"
   "${ENGINE_SRC}/core/engine_fx_lx_spring.c"
+  "${ENGINE_SRC}/core/engine_fx_lx_tune.c"
+  "${ENGINE_SRC}/core/engine_fx_lx_whammy.c"
+  "${ENGINE_SRC}/core/engine_fx_lx_math.c"
   "${ENGINE_SRC}/core/rt_alloc.c"
   "${ENGINE_SRC}/core/plugin_disabled.c")
 set_target_properties(segno_fx_island PROPERTIES

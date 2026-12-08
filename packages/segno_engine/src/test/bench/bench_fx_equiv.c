@@ -154,8 +154,10 @@ static const char* const k_moved[] = {
     /* #1628: the ladder's level fit to the Looper X; #1888: its corner. */
     "lpf",
     /* SEG-98: PSOLA's grain/dry crossfade ramps, so a note from silence
-     * does not click. */
+     * does not click; SEG-132: the Looper X's Smart Tune. */
     "smarttune",
+    /* SEG-132: the Looper X's Whammy. */
+    "whammy",
     /* SEG-121: the delay that matches the Looper X's. */
     "modedelay",
     /* SEG-124: the Mod's modes match the Looper X. */

@@ -430,9 +430,9 @@ int le_fx_type_free_running(int32_t type);
  * vinyl's noise, the degrade's hold below [sr], the LPF's resonance past
  * its oscillation point or its LFO depth above 0; the Mod's depth and mix,
  * or the depth alone for its tremolo) actually doing something; the
- * doubler always is. On the octaver's kernel (#1624): the octaver's mix, the
- * Dual Octaver's mix with a voice up, the Whammy off unison; Smart Tune
- * always.
+ * doubler always is. On the octaver's kernel (#1624): the octaver's mix,
+ * the Dual Octaver's mix with a voice up. The Whammy off unison; Smart
+ * Tune always.
  * Any thread. */
 int le_fx_entry_free_running(int32_t type, const float* p, int sr);
 
@@ -492,9 +492,9 @@ void le_fx_rack_reset(le_fx_state* fx, int slot);
  * it at full level); no type check.
  * Control thread / offline only, after le_fx_entry_reset. */
 void le_fx_octaver_seed_settled(le_fx_state* fx, int slot, const float* params);
-/* Whether [type] runs the octaver's kernel on the hop clock (the octaver,
- * the Whammy, the Dual Octaver and Smart Tune): the kinds an offline render
- * (the render recipe, the stems) seeds on the live owner's hop. */
+/* Whether [type] runs the octaver's kernel on the hop clock (the octaver
+ * and the Dual Octaver): the kinds an offline render (the render recipe,
+ * the stems) seeds on the live owner's hop. */
 int le_fx_type_hops(int32_t type);
 #ifdef LE_NATIVE_TESTS
 /* Native tests only: when set, the chain hands each pitch-kind entry
@@ -508,8 +508,6 @@ extern le_fx_test_process_fn le_fx_test_process_hook;
 /* Non-zero runs the octaver family's two channels on a mono pair too
  * (#1914), for the tests that check the mono path against it. */
 extern int le_fx_test_oct_stereo;
-/* Smart Tune's per-tick settings (engine_fx.c), for that copy. */
-void le_fx_test_st_tick(le_fx_state* fx, int slot, const float* p, float* q);
 #endif
 /* Puts a Pumper slot's depth glide at [params]'s, and its duck at the one
  * the beat of the frame [fx] is at gives, as a slot that has been running
@@ -519,10 +517,7 @@ void le_fx_pumper_seed_settled(le_fx_state* fx, int slot, const float* params,
                                int sr);
 /* The octaver settings slot [s] of [type] runs: [params] themselves for the
  * octaver (cells 5 to 8 zero: no cut, a linear mix, no second voice, no low
- * band), the
- * Whammy's pedal and range mapped for the Whammy, Smart Tune's fully wet
- * PSOLA at unison (its shift follows the detected pitch), and the Dual
- * Octaver's high mode, Octave 1 level, mix and Octave 2 level mapped for it
+ * band), and the Dual Octaver's high mode, Octave 1 level, mix and Octave 2 level mapped for it
  * (the voice's level as 1 minus cell 5, which goes below 0 where its trim
  * boosts; 1 in cell 6: an equal-power mix, a switched shift and a second
  * voice, Octave 2's level in cell 7, and Octave 1's level untrimmed in
@@ -563,6 +558,10 @@ size_t le_fx_low_band_bytes(void);
  * its kernel's buffers and, away from LE_OCT_RATE, its resamplers' rings,
  * both channels. Any thread. */
 size_t le_fx_octaver_bytes(int sr);
+/* The heap a slot of a heap-state kind [type] takes for its block (the
+ * kind's state, at the highest rate it runs at), 0 for any other kind.
+ * Any thread. */
+size_t le_fx_kind_bytes(int32_t type);
 
 /* Frees every heap buffer chain slot [slot] owns: its delay rings, its
  * octaver buffers and its per-kind state. The one call an owner reset or

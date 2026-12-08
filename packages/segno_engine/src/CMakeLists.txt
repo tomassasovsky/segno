@@ -22,6 +22,9 @@ add_library(segno_engine SHARED
   core/engine_fx_lx_mod.c    # the Mod's four modes, matching the Looper X (SEG-124)
   core/engine_fx_lx_reverb.c # the Room reverb's kernel (SEG-122)
   core/engine_fx_lx_spring.c # the Spring's kernel (SEG-122)
+  core/engine_fx_lx_tune.c   # Smart Tune's kernel (SEG-132)
+  core/engine_fx_lx_whammy.c # the Whammy's kernel (SEG-132)
+  core/engine_fx_lx_math.c   # the pitch kernels' exp, log, sin and cos (SEG-132)
   core/rt_alloc.c            # the audio-thread allocator (rt_alloc.h)
   core/engine_session.c      # session export / import / commit
   core/engine_devices.c      # device discovery, loopback, id resolution, backend

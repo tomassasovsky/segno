@@ -374,6 +374,16 @@ static int64_t le_render_pitch_entries(const le_fx_frozen_chain* c) {
   return n;
 }
 
+/* The blocks of chain [c]'s heap-state kinds (le_fx_kind_bytes), on top
+ * of what an entry is charged. */
+static int64_t le_render_kind_bytes(const le_fx_frozen_chain* c) {
+  int64_t n = 0;
+  for (int32_t s = 0; s < c->count && s < LE_FX_MAX; ++s) {
+    n += (int64_t)le_fx_kind_bytes(c->type[s]);
+  }
+  return n;
+}
+
 /* The Dual Octaver entries of chain [c], each holding a low band (#1467)
  * on top of what an entry is charged. */
 static int64_t le_render_dual_octavers(const le_fx_frozen_chain* c) {
@@ -407,12 +417,14 @@ static int64_t le_render_job_bytes(const le_render_job* j) {
   int64_t entries = le_render_ring_entries(&j->mix);
   int64_t duals = le_render_dual_octavers(&j->mix);
   int64_t pitch = le_render_pitch_entries(&j->mix);
+  int64_t kinds = le_render_kind_bytes(&j->mix);
   int64_t states = 1;
   for (int32_t i = 0; i < j->nsrc; ++i) {
     const le_render_src* s = &j->src[i];
     entries += le_render_ring_entries(&s->track);
     duals += le_render_dual_octavers(&s->track);
     pitch += le_render_pitch_entries(&s->track);
+    kinds += le_render_kind_bytes(&s->track);
     states += 2;
     for (int32_t l = 0; l < s->lanes; ++l) {
       /* A heard lane runs its Post entries alone (#1741): the image stands
@@ -429,17 +441,16 @@ static int64_t le_render_job_bytes(const le_render_job* j) {
       entries += le_render_ring_entries(c);
       duals += le_render_dual_octavers(c);
       pitch += le_render_pitch_entries(c);
+      kinds += le_render_kind_bytes(c);
       states += 2;
     }
   }
-  /* An entry of a heap-state kind (le_fx_kinds) adds its kind's block (the
-   * doubler's, the largest, is 128 KB), which the two rings charged for
-   * every entry cover at any device rate, and its state's table, counted
-   * for every state. */
+  /* An entry of a heap-state kind (le_fx_kinds) adds its kind's block, and
+   * its state's table, counted for every state. */
   bytes += states * (int64_t)(sizeof(le_fx_state) + sizeof(le_fx_kinds)) +
            entries * (2ll * j->cap * (int64_t)sizeof(float) + 16384) +
            duals * (int64_t)le_fx_low_band_bytes() +
-           pitch * (int64_t)le_fx_octaver_bytes(j->cap);
+           pitch * (int64_t)le_fx_octaver_bytes(j->cap) + kinds;
   return bytes;
 }
 
