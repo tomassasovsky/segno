@@ -58,9 +58,9 @@ esac
 # fuse a sinf and a cosf into Apple's sincos in one library and not the
 # other (the pitch kinds' rebuild under ASan, #1764).
 STD="-std=gnu11 -DNDEBUG -fPIC -fmath-errno"
-ISLAND="core/engine_fx.c core/engine_fx_lx_delay.c core/engine_fx_lx_amp.c core/engine_fx_lx_od.c
-  core/engine_fx_lx_mod.c core/engine_fx_lx_reverb.c core/engine_fx_lx_spring.c
-  core/rt_alloc.c core/plugin_disabled.c"
+# The Looper X kinds' TUs (engine_fx_lx_*.c) are matched where they exist:
+# the reference may predate them.
+ISLAND="core/engine_fx.c core/engine_fx_lx_*.c core/rt_alloc.c core/plugin_disabled.c"
 
 # Both libraries render with the console's tanhf and powf
 # (fx_console_libm.h), so the reference is what the console renders on any
@@ -71,8 +71,9 @@ CONSOLE_LIBM="-include src/test/bench/fx_console_libm.h"
 
 build_lib() { # build_lib SRC_DIR OUT
   local dir=$1 out=$2 files=""
-  # A file the reference predates (a kind added since) is left out of it.
-  for f in $ISLAND; do [ -f "$dir/$f" ] && files="$files $dir/$f"; done
+  for f in $ISLAND; do
+    for g in $dir/$f; do [ -f "$g" ] && files="$files $g"; done
+  done
   # shellcheck disable=SC2086
   $CC $STD $EXTRA_CFLAGS $OPT $CONSOLE_LIBM -I "$dir/core" -I "$dir/midi" \
     -I "$dir/miniaudio" $LIB_FLAGS \

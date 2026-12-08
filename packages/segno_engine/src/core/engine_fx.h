@@ -519,10 +519,9 @@ void le_fx_test_st_tick(le_fx_state* fx, int slot, const float* p, float* q);
 void le_fx_steady_prepare(le_fx_state* fx, int slot, int32_t type,
                           const float* p, int sr);
 
-/* Puts a Pumper slot's depth glide at [params]'s, and its duck at the one
- * the beat of the frame [fx] is at gives, as a slot that has been running
- * is: what an offline render seeds a Pumper with, once its tempo and clock
- * are set. */
+/* Puts a Pumper slot where a slot that has been running is at the beat of
+ * the frame [fx] is at: what an offline render seeds a Pumper with, once
+ * its tempo and clock are set, so its first duck is the live one's. */
 void le_fx_pumper_seed_settled(le_fx_state* fx, int slot, const float* params,
                                int sr);
 /* The octaver settings slot [s] of [type] runs: [params] themselves for the
