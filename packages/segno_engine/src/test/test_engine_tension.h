@@ -319,7 +319,7 @@ static void test_tension_voices(void) {
   CHECK(le_tension_note_on(&g_tension, 1, 60, 100, 0) == 0);
   le_tension_render(&g_tension, l, r, 48);
   CHECK(le_tension_active(&g_tension) == 4);
-  CHECK(le_tension_fade_oldest(&g_tension) == 4 && g_tension.stolen == 1);
+  CHECK(le_tension_fade_oldest(&g_tension, 0) == 4 && g_tension.stolen == 1);
   /* mono: a second key moves the one string */
   {
     const float c[] = {LE_TENSION_POLYPHONY, 0.0f};
@@ -555,6 +555,34 @@ static void test_engine_tension_midi(void) {
   le_engine_destroy(e);
 }
 
+static int32_t gap_tension_on(void* d, uint32_t o, int32_t n, int32_t v, int c) {
+  return le_tension_note_on(d, o, n, v, c);
+}
+static void gap_tension_off(void* d, uint32_t o) { le_tension_note_off(d, o); }
+static void gap_tension_render(void* d, float* l, float* r, int32_t n) {
+  le_tension_render(d, l, r, n);
+}
+static void* gap_tension_inst(le_engine* e) { return eng_tension(e, 1); }
+static int32_t gap_tension_silent(const void* d) {
+  return le_tension_active(d) == 0 && le_tension_fading(d) == 0;
+}
+
+/* Tension with its LFO on the filter cutoff. */
+static void test_engine_tension_idle_slot_keeps_time(void) {
+  printf("test_engine_tension_idle_slot_keeps_time\n");
+  static float values[LE_TENSION_PARAMS];
+  for (int p = 0; p < LE_TENSION_PARAMS; ++p) values[p] = le_tension_default(p);
+  values[LE_TENSION_LFO_ON] = 1.0f;
+  values[LE_TENSION_LFO_SPEED] = 0.3f;
+  values[LE_TENSION_FILTER_ON] = 1.0f;
+  values[LE_TENSION_FILTER_LFO_CUTOFF] = 0.6f;
+  CHECK(le_tension_init(&g_tension, INS_SR) == 0);
+  le_tension_set_values(&g_tension, values);
+  le_tension_set_voice_limit(&g_tension, 32);
+  const gap_device ref = {&g_tension, gap_tension_on, gap_tension_off, gap_tension_render};
+  gap_check(LE_INST_DEVICE_TENSION, values, ref, gap_tension_inst, gap_tension_silent);
+}
+
 static void run_tension_tests(void) {
   test_tension_exciters();
   test_tension_extremes();
@@ -572,6 +600,7 @@ static void run_tension_tests(void) {
   test_tension_seed();
   test_tension_tables_built_once();
   test_engine_tension_slot_matches_offline();
+  test_engine_tension_idle_slot_keeps_time();
   test_engine_tension_params_and_switching();
   test_engine_tension_midi();
 }

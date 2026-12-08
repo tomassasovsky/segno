@@ -308,10 +308,11 @@ void le_tension_set_voice_limit(le_tension* d, int32_t limit);
 /* The voice budget: the start number of the oldest voice playing, or
  * UINT64_MAX when none plays (le_tension_share_clock numbers them from a counter
  * shared with the engine's other instruments); le_tension_fade_oldest fades the
- * whole device, as a cut. */
+ * whole device, as a cut. With `released`, only while no key holds a voice,
+ * as the cut then ends only released or sustained ones. */
 void le_tension_share_clock(le_tension* d, uint64_t* clock);
-uint64_t le_tension_oldest(const le_tension* d);
-int32_t le_tension_fade_oldest(le_tension* d);
+uint64_t le_tension_oldest(const le_tension* d, int released);
+int32_t le_tension_fade_oldest(le_tension* d, int released);
 void le_tension_set_tempo(le_tension* d, float bpm);
 void le_tension_render(le_tension* d, float* left, float* right, int32_t frames);
 /* The voices playing, or 1 while a note waits or the body still rings. */
