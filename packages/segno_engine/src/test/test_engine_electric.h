@@ -437,19 +437,19 @@ static void test_electric_high_rate(void) {
   for (int32_t i = 0; i < 3840; ++i) CHECK(isfinite(l[i]));
 }
 
-/* A seed the stream would take as 0 (a multiple of 2^31 - 1) starts it as
- * seed 0 does, so the damper's noise never stops. */
+/* The stream is the Mac's rand(): seeded, it draws 128 times, and its
+ * state is then the last draw, as rand() returns it after srand() with the
+ * same seed (the values below come from rand()). A seed that is a multiple
+ * of 2^31 - 1 draws 0 once, then runs on as seed 0 does, so the damper's
+ * noise never stops. */
 static void test_electric_seed_zero_state(void) {
   printf("test_electric_seed_zero_state\n");
-  static le_electric zero;
-  CHECK(le_electric_init(&zero, OPR_SR) == 0);
-  le_electric_seed(&zero, 0);
-  CHECK(zero.rng != 0);
-  static const uint32_t seeds[2] = {0x7fffffffu, 0xfffffffeu};
-  for (int32_t k = 0; k < 2; ++k) {
+  static const uint32_t seeds[4] = {0u, 1u, 0x7fffffffu, 0xfffffffeu};
+  static const uint32_t after[4] = {448799654u, 515204530u, 607971440u, 607971440u};
+  for (int32_t k = 0; k < 4; ++k) {
     electric_reference(&g_electric);
     le_electric_seed(&g_electric, seeds[k]);
-    CHECK(g_electric.rng == zero.rng);
+    CHECK(g_electric.rng == after[k]);
   }
 }
 

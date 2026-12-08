@@ -107,26 +107,24 @@ EV_NOINLINE static float ev_cos(float x) { return cosf(x); }
 /* The engine's random stream: the minimal standard generator (16807 a
  * step, modulo 2^31 - 1), the C library's rand() it calls. */
 static int32_t ev_rand(le_electric* d) {
-  const int32_t x = (int32_t)d->rng;
-  const int32_t hi = x / 127773, lo = x % 127773;
-  int32_t y = 16807 * lo - 2836 * hi;
-  if (y < 0) y += 0x7fffffff;
-  d->rng = (uint32_t)y;
-  return y;
+  /* the stream is the platform's rand(): a state of 0, reached only from a
+   * seed that is a multiple of 2^31 - 1, restarts it at 123459876 */
+  int64_t x = d->rng == 0 ? 123459876 : (int64_t)d->rng;
+  const int64_t hi = x / 127773, lo = x % 127773;
+  x = 16807 * lo - 2836 * hi;
+  if (x < 0) x += 0x7fffffff;
+  d->rng = (uint32_t)x;
+  return (int32_t)x;
 }
 
 /* The engine seeds its stream as it is built and fills a table of 128
- * draws. A seed that leaves the stream at 0, where it would stay, starts it
- * as seed 0 does. */
+ * draws. */
 void le_electric_seed(le_electric* d, uint32_t seed) {
   if (d == NULL) return;
-  const uint32_t s = seed % 0x7fffffffu;
-  d->rng = s == 0 ? 123459876u : s;
+  d->rng = seed;
   for (int32_t i = 0; i < 128; ++i) (void)ev_rand(d);
 }
 
-/* A value the engine keeps as text across its rebuild: printed with six
- * significant digits and read back. */
 static float ev_text6(float x) {
   if (x == 0.0f || x != x || isinf(x)) return x;
   const double v = fabs((double)x);
