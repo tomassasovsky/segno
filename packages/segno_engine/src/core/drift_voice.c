@@ -91,7 +91,7 @@ static inline float one_minus_exp2(float x) {
   const float r = x + copysign_f(0.5f, x);
   const int32_t i = (int32_t)r;
   const float f = x - (float)(int32_t)r;
-  const float p = f32((uint32_t)(0x3f800000 + (i << 23)));
+  const float p = f32(0x3f800000u + ((uint32_t)i << 23));
   float q = fmaf(f, f32(0x3c1d4bc8), f32(0x3d652eeb));
   q = fmaf(f, q, f32(0x3e76019e));
   q = fmaf(f, q, f32(0x3f317038));
