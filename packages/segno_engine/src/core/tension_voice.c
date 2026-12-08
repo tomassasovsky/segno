@@ -2079,8 +2079,37 @@ static void queue_advance(le_tension_queue* q, int32_t n) {
   q->n = k;
 }
 
+static int is_expression(uint8_t kind) { return kind == EV_BEND || kind == EV_PRESSURE || kind == EV_MOD; }
+
+/* Segno: room in a full queue for an event of `kind`. Live loses no
+ * event; these queues hold a fixed count, and a key or pedal event must
+ * never be lost (a delayed unison copy's queue holds every event of its
+ * delay).
+ * The oldest bend, pressure or mod wheel value that a later one of its
+ * kind replaces (the new event included) gives up its place; failing
+ * that, a key or pedal event takes the oldest expression value's place.
+ * Returns 0 when the event must be dropped: an expression event with only
+ * keys queued. */
+static int make_room(le_tension_ev* ev, int32_t* n, int32_t cap, uint8_t kind) {
+  if (*n < cap) return 1;
+  int32_t drop = -1, first = -1;
+  for (int32_t i = 0; i < *n && drop < 0; ++i) {
+    if (!is_expression(ev[i].kind)) continue;
+    if (first < 0) first = i;
+    if (ev[i].kind == kind) drop = i;
+    for (int32_t j = i + 1; j < *n && drop < 0; ++j) {
+      if (ev[j].kind == ev[i].kind) drop = i;
+    }
+  }
+  if (drop < 0 && !is_expression(kind)) drop = first;
+  if (drop < 0) return 0;
+  memmove(ev + drop, ev + drop + 1, sizeof(*ev) * (size_t)(*n - drop - 1));
+  *n -= 1;
+  return 1;
+}
+
 static void queue_push(le_tension_queue* q, le_tension_ev e) {
-  if (q->n >= LE_TENSION_EVENTS) return;
+  if (!make_room(q->ev, &q->n, LE_TENSION_EVENTS, e.kind)) return;
   int32_t i = q->n;
   while (i > 0 && q->ev[i - 1].at > e.at) {
     q->ev[i] = q->ev[i - 1];
@@ -2526,8 +2555,6 @@ static int input_room(const le_tension* d, int32_t n) {
   return d->input_n + n + d->keys_n + (d->sustain_n > 0) <= LE_TENSION_INPUT;
 }
 
-static int is_expression(uint8_t kind) { return kind == EV_BEND || kind == EV_PRESSURE || kind == EV_MOD; }
-
 /* Segno: an expression change. Within a block only the last value of each
  * kind reaches the voices; past the voices' share of the queue (half a
  * voice's queue) the earliest change a later one of its kind replaces
@@ -2555,7 +2582,7 @@ static void input_expression(le_tension* d, uint8_t kind, int32_t value, float x
 static void slot_push(le_tension* d, int32_t s, uint8_t kind, int32_t note, int32_t value, uint8_t flags) {
   if (s < 0 || s >= LE_TENSION_VOICE_SLOTS) return;
   le_tension_queue* q = &d->slot_q[s];
-  if (q->n >= LE_TENSION_EVENTS) return;
+  if (!make_room(q->ev, &q->n, LE_TENSION_EVENTS, kind)) return;
   q->ev[q->n++] = (le_tension_ev){d->ev_at, kind, (uint8_t)note, (uint8_t)value, flags, 0.0f};
 }
 
@@ -2729,7 +2756,7 @@ static void alloc_event(le_tension* d, const le_tension_ev* e) {
   } else {
     for (int32_t s = 0; s < P && s < LE_TENSION_VOICE_SLOTS; ++s) {
       le_tension_queue* q = &d->slot_q[s];
-      if (q->n < LE_TENSION_EVENTS) q->ev[q->n++] = *e;
+      if (make_room(q->ev, &q->n, LE_TENSION_EVENTS, e->kind)) q->ev[q->n++] = *e;
     }
   }
 }

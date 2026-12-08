@@ -349,6 +349,32 @@ static void test_tension_voices(void) {
   CHECK(opr_peak(l + 48, N - 48) == 0.0f);
 }
 
+/* Unison 4 at the longest delay with the bend moving every block: every
+ * copy's queue keeps the release, and the bend's latest value. */
+static void test_tension_queues_keep_keys(void) {
+  printf("test_tension_queues_keep_keys\n");
+  enum { N = 4800 };
+  static float l[N], r[N];
+  const float c[] = {LE_TENSION_BODY_ON, 0.0f, LE_TENSION_UNISON_ON, 1.0f, LE_TENSION_UNISON, 1.0f,
+                     LE_TENSION_UNISON_DELAY, 1.0f, LE_TENSION_DAMPER_ON, 1.0f};
+  tension_load(&g_tension, 5, c);
+  CHECK(le_tension_note_on(&g_tension, 1, 60, 100, 0) == 0);
+  le_tension_render(&g_tension, l, r, N);
+  float last = 0.0f;
+  for (int32_t k = 0; k < 500; ++k) {
+    last = (float)(k % 50) / 50.0f;
+    le_tension_expression(&g_tension, LE_SYNTH_BEND, last);
+    le_tension_render(&g_tension, l, r, 48);
+  }
+  le_tension_note_off(&g_tension, 1);
+  for (int32_t k = 0; k < 10; ++k) le_tension_render(&g_tension, l, r, N);
+  const float bend = 0x1.0008p-13f * (float)(int32_t)lrintf(last * 8192.0f);
+  for (int32_t j = 0; j < 4; ++j) {
+    const le_tension_voice* v = &g_tension.voices[j * 8];
+    CHECK(v->held == 0 && v->gate == 0.0f && v->bend == bend);
+  }
+}
+
 /* Segno: expression moves to an idle device count as activity, so the
  * engine renders the next block and they reach the device; a stream of
  * them never fills its queue, and the next note sounds. A flood within one
@@ -594,6 +620,7 @@ static void run_tension_tests(void) {
   test_tension_offsets_saturate();
   test_tension_voice_end_and_visits();
   test_tension_voices();
+  test_tension_queues_keep_keys();
   test_tension_body_tail();
   test_tension_idle_expression();
   test_tension_keys_full();
