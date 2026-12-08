@@ -176,10 +176,10 @@ if(UNIX AND NOT APPLE)
     PROPERTIES COMPILE_OPTIONS "-fvisibility=hidden;-fvisibility-inlines-hidden")
 endif()
 
-# Drift (SEG-109) renders the same bits on every platform only with its float
-# arithmetic as written: multiply-adds fuse only where the source calls
-# fmaf(). Clang fuses within an expression by default and GCC across
-# statements. test/engine_build.sh passes the same flag to the scripts' builds.
+# The device ports (SEG-109): their fused multiply-adds are written out as
+# fmaf, and every other product and sum rounds on its own, so the compiler
+# must not fuse any other (GCC fuses by default). test/engine_build.sh passes
+# the same flag to the scripts' builds.
 if(NOT MSVC)
   set_source_files_properties(core/drift_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 endif()
