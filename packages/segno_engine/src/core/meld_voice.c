@@ -2380,7 +2380,10 @@ int32_t le_meld_sustain(le_meld* d, uint32_t origin, int on) {
 
 /* A new mod wheel or pressure value reaches every slot's copies, as many
  * as the slot's last note started: each smoother moves to it over its
- * length, or jumps there while its note's first sample is still to come. */
+ * length, or jumps there while its note's first sample is still to come.
+ * This is Live's behaviour and is intended: the copies past the slot's
+ * last note keep their old value, and a later note with more unison
+ * copies starts them there. */
 static void controller_to_copies(le_meld* d, int32_t kind, float value) {
   for (int32_t i = 0; i < LE_MELD_VOICE_SLOTS; ++i) {
     le_meld_voice* v = &d->voices[i];

@@ -433,6 +433,22 @@ static void test_meld_noise_loop_high_rates(void) {
   }
 }
 
+/* A mod wheel value reaches only the copies the slot's last note
+ * started, as in Live: a fresh slot's last note had one copy, so a Unison
+ * 2 note after the wheel moved to 1 starts its copies at 1, 0 and 0. */
+static void test_meld_controller_reaches_started_copies(void) {
+  printf("test_meld_controller_reaches_started_copies\n");
+  meld_reference(&g_meld);
+  meld_set(&g_meld, LE_MELD_UNISON, 2.0f);
+  le_meld_expression(&g_meld, LE_SYNTH_MOD, 1.0f);
+  CHECK(le_meld_note_on(&g_meld, 1, 60, 127, 0) == 0);
+  const le_meld_voice* v = &g_meld.voices[0];
+  CHECK(v->copies == LE_MELD_COPIES);
+  CHECK(v->c[0].mod_wheel.cur == 1.0f);
+  CHECK(v->c[1].mod_wheel.cur == 0.0f);
+  CHECK(v->c[2].mod_wheel.cur == 0.0f);
+}
+
 /* Two sources hold the same key: each plays its own voice, and one
  * source's note-off, or a release of everything from that source, leaves
  * the other's held. Origins here are a source in the high byte and the
@@ -1018,6 +1034,7 @@ static void run_meld_tests(void) {
   test_meld_seventeen_keys();
   test_meld_note_after_cut();
   test_meld_noise_loop_high_rates();
+  test_meld_controller_reaches_started_copies();
   test_meld_note_off_by_origin();
   test_meld_tempo_change();
   test_meld_noise_loop_per_rate();
