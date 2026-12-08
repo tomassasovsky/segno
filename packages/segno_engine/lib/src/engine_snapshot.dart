@@ -2338,9 +2338,9 @@ class EngineSnapshot {
   /// Added latency (frames) of the highest-latency audible or monitored lane
   /// chain: its engaged effects summed, the largest chain taken. The octaver
   /// family adds about 25 ms at 48 kHz, the oversampled Distortion and
-  /// Vinyl under 0.1 ms (#1547); `0` when no such effect is engaged. Purely informational (see
-  /// [fxAddedLatencyMs]); never feeds [recordOffsetFrames] or any
-  /// compensation.
+  /// Vinyl under 0.1 ms (#1547); `0` when no such effect is engaged. Purely
+  /// informational (see [fxAddedLatencyMs]); never feeds
+  /// [recordOffsetFrames] or any compensation.
   final int fxAddedLatencyFrames;
 
   /// [fxAddedLatencyFrames] expressed in milliseconds at the current

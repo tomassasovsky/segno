@@ -93,10 +93,10 @@ const Map<TrackEffectType, int> kFxKindCostNs = {
 /// kernels that match the Looper X (SEG-120) do less: the Overdrive runs 2x
 /// inside (8 resampler taps a phase at 44.1 and 48 kHz, 6 at 88.2 and
 /// 96 kHz, none from 176.4 kHz), the amp at the rate with IIR cabinets, the
-/// same work a frame at every rate. `bench_fx_cpu --paced --kind` on an M4 Pro put them at about
-/// 0.55 and 0.57 of the earlier kernels at 44.1 and 48 kHz (a heavily
-/// loaded machine, so only the readings that agreed), so these figures
-/// over-charge them until they are measured on the console.
+/// same work a frame at every rate. `bench_fx_cpu --paced --kind` on an M4
+/// Pro put them at about 0.55 and 0.57 of the earlier kernels at 44.1 and
+/// 48 kHz (a heavily loaded machine, so only the readings that agreed), so
+/// these figures over-charge them until they are measured on the console.
 /// The kinds on the hop changed in #1755 and charge its runs at all eight
 /// (the larger of two where it ran twice). So does the Vinyl, made cheaper
 /// in #1755 part 4 (bit-identical): the table, twice at each of the eight
