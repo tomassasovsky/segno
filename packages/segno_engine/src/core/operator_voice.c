@@ -717,6 +717,36 @@ static void build_noise(le_operator_wave* w, float* store, uint32_t seed, int wh
   w->white = white;
 }
 
+/* A user wave from an operator's fields `f` (its drawn harmonics, count,
+ * expansion and normalize), into `w` and `store`. */
+static void build_user_wave(const float* f, le_operator_wave* w, float* store) {
+  static const float rolloff[6] = {0.0f, 0.25f, 0.5f, 1.0f, 3.0f, 4.0f};
+  float amp[N_TABLE / 2];
+  float drawn[64];
+  const int32_t m = 16 << (int32_t)f[LE_OPERATOR_OP_USER_COUNT];
+  for (int32_t k = 0; k < 64; ++k) {
+    const float v = f[LE_OPERATOR_OP_USER_HARMONIC + k];
+    drawn[k] = v > 0.0f ? le_exp10f((48.0f * v - 48.0f) / 20.0f) : 0.0f;
+  }
+  const int32_t mode = (int32_t)f[LE_OPERATOR_OP_USER_EXPANSION];
+  memset(amp, 0, sizeof(amp));
+  for (int32_t k = 1; k < N_TABLE / 2; ++k) {
+    if (mode == 0) {
+      if (k <= m) amp[k] = drawn[k - 1];
+    } else {
+      amp[k] = drawn[(k - 1) % m] / (1.0f + rolloff[mode] * (float)(k - 1));
+    }
+  }
+  build_additive(w, store, amp, N_TABLE / 2, 0, (int32_t)f[LE_OPERATOR_OP_USER_NORMALIZE], 0);
+}
+
+/* The user wave every operator starts with, built once from the defaults
+ * (the same for each operator) and copied into each device's tables at
+ * init. A note reads its operator's own tables, so a rebuild when the
+ * harmonics change reaches a note already sounding. */
+static float g_user_default_store[LE_OPERATOR_WAVE_FLOATS];
+static le_operator_wave g_user_default;
+
 static void shaper_tables_build(void);
 static void circ_tables(void);
 
@@ -754,32 +784,17 @@ static void tables_build(void) {
   build_additive(&g_waves[19], g_wave_store[19], amp, 15, 0, 1, 1);
   build_noise(&g_waves[20], g_wave_store[20], 0x275B6ACFu, 0);
   build_noise(&g_waves[21], g_wave_store[21], 0x1D3EC3F7u, 1);
+  float f[LE_OPERATOR_OP_FIELDS];
+  for (int32_t i = 0; i < LE_OPERATOR_OP_FIELDS; ++i) f[i] = param_def(LE_OPERATOR_OP(0, i)).def;
+  build_user_wave(f, &g_user_default, g_user_default_store);
   circ_tables();
 }
 
 static void tables_ensure(void) { (void)pthread_once(&g_tables_once, tables_build); }
 
-/* Operator op's user wave from its drawn harmonics. */
+/* Operator op's user wave, from its drawn harmonics, into its own tables. */
 static void build_user(le_operator* d, int32_t op) {
-  static const float rolloff[6] = {0.0f, 0.25f, 0.5f, 1.0f, 3.0f, 4.0f};
-  float amp[N_TABLE / 2];
-  float drawn[64];
-  const int32_t m = 16 << opi(d, op, LE_OPERATOR_OP_USER_COUNT);
-  for (int32_t k = 0; k < 64; ++k) {
-    const float v = opf(d, op, LE_OPERATOR_OP_USER_HARMONIC + k);
-    drawn[k] = v > 0.0f ? le_exp10f((48.0f * v - 48.0f) / 20.0f) : 0.0f;
-  }
-  const int32_t mode = opi(d, op, LE_OPERATOR_OP_USER_EXPANSION);
-  memset(amp, 0, sizeof(amp));
-  for (int32_t k = 1; k < N_TABLE / 2; ++k) {
-    if (mode == 0) {
-      if (k <= m) amp[k] = drawn[k - 1];
-    } else {
-      amp[k] = drawn[(k - 1) % m] / (1.0f + rolloff[mode] * (float)(k - 1));
-    }
-  }
-  build_additive(&d->user[op], d->user_tables[op], amp, N_TABLE / 2, 0,
-                 opi(d, op, LE_OPERATOR_OP_USER_NORMALIZE), 0);
+  build_user_wave(d->values + LE_OPERATOR_OP(op, 0), &d->user[op], d->user_tables[op]);
 }
 
 static const le_operator_wave* op_wave(const le_operator* d, int32_t op) {
@@ -4205,7 +4220,14 @@ int32_t le_operator_init(le_operator* d, int32_t sample_rate) {
   d->voice_limit = LE_OPERATOR_VOICE_SLOTS;
   d->rng = 0x2545f491u;
   for (int32_t p = 0; p < LE_OPERATOR_PARAMS; ++p) d->values[p] = param_def(p).def;
-  for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) build_user(d, op);
+  for (int32_t op = 0; op < LE_OPERATOR_OPS; ++op) {
+    float* store = d->user_tables[op];
+    memcpy(store, g_user_default_store, sizeof(g_user_default_store));
+    d->user[op] = g_user_default;
+    for (int32_t l = 0; l < g_user_default.levels; ++l) {
+      d->user[op].level[l] = store + (g_user_default.level[l] - g_user_default_store);
+    }
+  }
   for (int32_t i = 0; i < LE_OPERATOR_VOICE_SLOTS; ++i) {
     d->voices[i].rng = 0x9e3779b9u ^ (uint32_t)(i * 2654435761u);
   }

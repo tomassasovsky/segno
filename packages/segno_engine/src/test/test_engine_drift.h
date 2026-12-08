@@ -1704,6 +1704,60 @@ static void test_drift_tables_built_once(void) {
   CHECK(memcmp(out[1], out[2], sizeof out[1]) == 0);
 }
 
+/* FNV-1a over the bits of `n` samples, continuing from `h`. */
+static uint32_t drift_hash(uint32_t h, const float* x, int32_t n) {
+  for (int32_t i = 0; i < n; ++i) {
+    uint32_t u;
+    memcpy(&u, &x[i], sizeof(u));
+    h = (h ^ u) * 16777619u;
+  }
+  return h;
+}
+
+/* Drift's arithmetic fuses a multiply-add only where its code says fmaf, in
+ * every build, these tests' too: a note through each filter gives the same
+ * bits as the build its renders are checked with. No C library's rounding
+ * reaches these bits, so they are the same on every platform. The settings
+ * sit where the parameter curves take pow of 0 or 1, which C defines
+ * exactly. The two filter frequencies, the curve that takes log2, end up at
+ * the filters' limits: velocity drives the low-pass past 20 kHz, and the
+ * high-pass sits below its 20 Hz floor. The note is below the loudness
+ * table's first band. The rest calls only sqrtf, fmaf, fabsf, fminf,
+ * fmaxf, floorf and copysign, which are exact everywhere. */
+static void test_drift_no_contraction(void) {
+  printf("test_drift_no_contraction\n");
+  enum { N = 4800 };
+  static float l[N], r[N];
+  static const int32_t lo[] = {
+      LE_DRIFT_ENV1_ATTACK, LE_DRIFT_ENV1_DECAY, LE_DRIFT_ENV1_RELEASE,
+      LE_DRIFT_ENV2_ATTACK, LE_DRIFT_ENV2_DECAY, LE_DRIFT_ENV2_RELEASE,
+      LE_DRIFT_CYC_RATE,    LE_DRIFT_CYC_TIME,   LE_DRIFT_LFO_RATE,
+      LE_DRIFT_LFO_TIME,    LE_DRIFT_FILTER_HP_FREQ};
+  static const int32_t hi[] = {LE_DRIFT_OSC1_GAIN, LE_DRIFT_OSC2_GAIN,
+                               LE_DRIFT_FILTER_FREQ, LE_DRIFT_FILTER_MOD_AMOUNT1,
+                               LE_DRIFT_VOLUME};
+  uint32_t h = 2166136261u;
+  for (int32_t type = 0; type < 2; ++type) {
+    float v[LE_DRIFT_PARAMS];
+    for (int32_t p = 0; p < LE_DRIFT_PARAMS; ++p) v[p] = le_drift_default(p);
+    /* le_drift_clamp takes these to the ends of their ranges */
+    for (size_t i = 0; i < sizeof lo / sizeof lo[0]; ++i) v[lo[i]] = -1e9f;
+    for (size_t i = 0; i < sizeof hi / sizeof hi[0]; ++i) v[hi[i]] = 1e9f;
+    v[LE_DRIFT_FILTER_TYPE] = (float)type;
+    v[LE_DRIFT_FILTER_MOD_SOURCE1] = (float)LE_DRIFT_SRC_VELOCITY;
+    v[LE_DRIFT_TRANSPOSE] = 48.0f;
+    drift_init(&g_drift, DRIFT_SR);
+    le_drift_set_values(&g_drift, v);
+    CHECK(le_drift_note_on(&g_drift, 1, 12, 127, 0) == 0);
+    le_drift_render(&g_drift, l, r, N / 2);
+    le_drift_note_off(&g_drift, 1);
+    le_drift_render(&g_drift, l + N / 2, r + N / 2, N / 2);
+    CHECK(drift_peak(l, N) > 0.01f);
+    h = drift_hash(drift_hash(h, l, N), r, N);
+  }
+  CHECK(h == 0xb3fc97d1u);
+}
+
 /* ---- an idle slot keeps the device's time running ---- */
 
 /* A device driven directly, as the gap tests compare a slot with it. */
@@ -1778,6 +1832,7 @@ static void test_engine_drift_idle_slot_keeps_time(void) {
 }
 
 static void run_drift_tests(void) {
+  test_drift_no_contraction();
   test_drift_tables_built_once();
   test_drift_every_type_renders();
   test_drift_filter_self_oscillates();
