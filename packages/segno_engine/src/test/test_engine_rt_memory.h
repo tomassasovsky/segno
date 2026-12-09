@@ -787,16 +787,18 @@ static void test_prefaulter_paces_and_follows_first(void) {
   const float* b = e->tracks[1].lanes[0].pool[0];
   const size_t head = (size_t)rate * LE_PREFAULT_HEAD_SECONDS;
   const size_t chunk = (size_t)64 << 10; /* LE_PREFAULT_CHUNK_BYTES */
-  /* the follow job's first chunk, a second past the playhead */
+  /* Multi Auto wraps at one master loop, so the first paced pass faults the
+   * two arcs around the playhead (ahead to the loop end, then from the start).
+   * That is the chunk a second past the playhead. */
   CHECK(rt_resident_pages(b + p + head, chunk / 2) ==
         rt_pages(b + p + head, chunk / 2));
-  /* the fill (the frames before the playhead; at 20 s, past what earlier
-   * takes left faulted in) waits for it */
+  /* the arc before the playhead (at 20 s, past what earlier takes left
+   * faulted in) waits for it */
   const float* fill = b + (size_t)rate * 20;
   CHECK(rt_resident_pages(fill, chunk) == 0);
-  /* one chunk at 64 MB/s or more is a millisecond at most */
+  /* two chunks at 64 MB/s are about two milliseconds */
   printf("  the pass asks for %.0f us\n", (double)wait_ns / 1000.0);
-  CHECK(wait_ns > 0 && wait_ns <= 1000000);
+  CHECK(wait_ns > 0 && wait_ns <= 2500000);
   rt_run_paced(&a, 3 * sec_blocks, 0.25f, rate); /* the real thread only */
   CHECK(rt_resident_pages(fill, chunk) == rt_pages(fill, chunk)); /* after */
   CHECK(le_engine_record(e, 1) == LE_OK);
@@ -882,7 +884,7 @@ static void test_take_pressed_at_the_loop_end_wraps_faulted_in(void) {
   le_engine* e = le_engine_create();
   CHECK(le_engine_configure(e, rate, 2, 2, rate * 60) == LE_OK);
   CHECK(set_lane_count_and_publish(e, 1, 2) == LE_OK);
-  CHECK(le_engine_set_track_multiple(e, 1, 1) == LE_OK);
+  CHECK(le_engine_set_default_multiple(e, 1) == LE_OK);
   rt_audio_thread a;
   CHECK(rt_audio_start(&a, e));
   CHECK(le_engine_record(e, 0) == LE_OK);

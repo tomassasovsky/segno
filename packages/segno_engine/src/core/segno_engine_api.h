@@ -3503,13 +3503,15 @@ LE_EXPORT int32_t le_engine_set_record_start(le_engine* engine, int32_t bars,
 
 /* Fixes track [channel]'s loop length to [multiple] whole base loops (>= 1), or
  * 0 to inherit the global default (le_engine_set_default_multiple). Applies to
- * the next recording; existing content is unchanged. */
+ * the next recording outside Multi; existing content is unchanged. In Multi
+ * the value is stored and not applied: every track uses the shared default. */
 LE_EXPORT int32_t le_engine_set_track_multiple(le_engine* engine,
                                                int32_t channel,
                                                int32_t multiple);
 
-/* Sets the global default loop length used by tracks that inherit (target 0):
- * [multiple] whole base loops (>= 1), or 0 to auto-round-up on stop. */
+/* Sets the shared loop length. In Multi every later track uses it: [multiple]
+ * whole base loops (>= 1), or 0 (Auto) for exactly one base loop, the master's
+ * span. Outside Multi, 0 auto-rounds up on stop and a per-track override wins. */
 LE_EXPORT int32_t le_engine_set_default_multiple(le_engine* engine,
                                                  int32_t multiple);
 

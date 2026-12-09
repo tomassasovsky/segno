@@ -1862,7 +1862,8 @@ static int le_take_taper_ends(const le_engine* e, le_track* t, int32_t len,
   /* The write head's wrap (mix_tracks_frame, le_truncate_capture_tail). A
    * wrap onto a length other than the loop's is not a layout this can reason
    * about, so it is left as recorded. */
-  const int32_t k = le_effective_multiple(e, ch);
+  int32_t k = le_effective_multiple(e, ch);
+  if (le_multi_auto_span(e)) k = 1;
   const int32_t wrap = (k >= 1 && e->clock.length > 0) ? k * e->clock.length : 0;
   if (wrap > 0 && wrap != len) return 0;
   int32_t start = t->record_start - offset;
@@ -2195,10 +2196,10 @@ static inline int le_is_reestablishing_primary(le_engine* e, int32_t ch) {
  *   - Sync/Band, but [t] IS the crowned primary re-recording into an
  *     e->clock a sibling keeps alive (le_is_reestablishing_primary, BUG 4):
  *     forced to exactly one base loop — see that predicate's doc.
- *   - Otherwise (today's behavior, unchanged): rounds the length UP to the
- *     nearest whole base loop (the locked #4 behaviour), per
- *     le_effective_multiple (engine_private.h — shared with the control
- *     thread's first-wrap pre-arm gate, which predicts this finalize). */
+ *   - Otherwise: le_effective_multiple. In Multi that is the one shared
+ *     multiple (Auto is exactly one base loop, so a later take stays on the
+ *     master's span). Outside Multi, a per-track override or the global
+ *     default fixes K, and 0 rounds the length UP to whole base loops. */
 static void finalize_new_track(le_engine* e, le_track* t, int32_t end_state,
                                uint64_t frame, int allow_fold) {
   const int32_t ch = (int32_t)(t - e->tracks);
@@ -2249,9 +2250,12 @@ static void finalize_new_track(le_engine* e, le_track* t, int32_t end_state,
     store_i32(&t->a_multiple, 1);
     le_track_set_len(t, base);
   } else {
-    /* A forced multiple fixes the length to exactly K base loops; 0 (auto)
-     * rounds up to whole base loops based on how much was recorded. */
-    const int32_t forced = le_effective_multiple(e, ch);
+    /* A positive le_effective_multiple fixes the length to exactly K base
+     * loops. Multi Auto is one base loop, the span every track shares, not
+     * a round-up past it. Outside Multi, 0 rounds up from how far the
+     * phase-locked head reached. */
+    int32_t forced = le_effective_multiple(e, ch);
+    if (le_multi_auto_span(e)) forced = 1;
     int32_t k = forced > 0 ? forced : (t->record_pos + base - 1) / base;
     const int32_t maxk = e->max_loop_frames / base;
     if (k < 1) k = 1;
@@ -4338,7 +4342,8 @@ static void le_truncate_capture_tail(le_engine* e, le_track* t, int32_t drop) {
   if (drop <= 0 || drop > t->record_pos) return;
   const int32_t ch = (int32_t)(t - e->tracks);
   const int32_t offset = load_i32(&e->a_record_offset);
-  const int32_t k = le_effective_multiple(e, ch);
+  int32_t k = le_effective_multiple(e, ch);
+  if (le_multi_auto_span(e)) k = 1;
   const int32_t known_len =
       (k >= 1 && e->clock.length > 0) ? k * e->clock.length : 0;
   const int32_t lanes = le_lanes_active(t);
@@ -5956,17 +5961,25 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
           atomic_load_explicit(&t->a_audio_rev, memory_order_relaxed) ==
               cmd->length.audio_rev) {
         int others = 0;
+        int32_t multi_span = 0;
+        int span_split = 0;
         for (int32_t c = 0; c < e->track_count; ++c) {
-          if (c != ch && load_i32(&e->tracks[c].a_state) != LE_TRACK_EMPTY) {
-            others = 1;
+          if (c == ch || load_i32(&e->tracks[c].a_state) == LE_TRACK_EMPTY) {
+            continue;
           }
+          others = 1;
+          const int32_t sibling = load_i32(&e->tracks[c].lanes[0].a_len);
+          if (sibling <= 0) continue;
+          if (multi_span == 0) multi_span = sibling;
+          else if (multi_span != sibling) span_split = 1;
         }
+        if (span_split) multi_span = -1;
         verdict = le_length_fit_check(load_i32(&e->a_looper_mode),
                                       e->clock.length,
                                       load_i32(&e->a_loop_beats), others,
                                       load_i32(&e->a_primary_track) == ch,
-                                      cmd->length.len, e->max_loop_frames,
-                                      &fit);
+                                      multi_span, cmd->length.len,
+                                      e->max_loop_frames, &fit);
         if (verdict == LE_OK && (fit.multiple != cmd->length.multiple ||
                                  fit.divisor != cmd->length.divisor ||
                                  fit.reclock != cmd->length.reclock)) {
@@ -7722,7 +7735,10 @@ static inline LE_AUDIO_HOT_AT(1) void advance_transport_frame(le_engine* e, int 
       tr->record_pos++;
       const int32_t eff = le_effective_multiple(e, t);
       const int32_t base = e->clock.length;
-      if (eff >= 1 && tr->record_pos - tr->record_start >= eff * base) {
+      /* Multi Auto wraps inside the span and waits for the press. An
+       * explicit shared multiple ends on its own and continues into overdub. */
+      if (!le_multi_auto_span(e) && eff >= 1 &&
+          tr->record_pos - tr->record_start >= eff * base) {
         finalize_new_track(e, tr, LE_TRACK_OVERDUBBING, frame, 1);
       } else if (tr->record_pos >= e->max_loop_frames) {
         finalize_new_track(e, tr, LE_TRACK_OVERDUBBING, frame, 1);
@@ -10040,7 +10056,8 @@ LE_AUDIO_HOT_AT(4) void mix_tracks_frame_heard(
         rec_w = tr->record_pos;
       } else {
         rec_w = tr->record_pos - offset;
-        const int32_t k = le_effective_multiple(e, t);
+        int32_t k = le_effective_multiple(e, t);
+        if (le_multi_auto_span(e)) k = 1;
         const int32_t known_len = k >= 1 ? k * e->clock.length : 0;
         if (known_len > 0 && rec_w >= known_len) rec_w %= known_len;
       }
@@ -12227,7 +12244,8 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
         } else {
           captured = rp - tr->record_start;
           const int32_t eff = le_effective_multiple(e, t);
-          if (eff >= 1) target = eff * e->clock.length;
+          if (le_multi_auto_span(e)) target = e->clock.length;
+          else if (eff >= 1) target = eff * e->clock.length;
         }
         if (captured < 0) captured = 0;
       }
