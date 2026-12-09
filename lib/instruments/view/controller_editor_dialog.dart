@@ -78,11 +78,26 @@ class _ControllerEditorViewState extends State<ControllerEditorView> {
     final page = context.select<ControllerEditorCubit, ControllerPage>(
       (c) => c.state.page,
     );
+    final saving = context.select<ControllerEditorCubit, bool>(
+      (c) => c.state.saving,
+    );
     return MultiBlocListener(
       listeners: [
         BlocListener<ControllerEditorCubit, ControllerEditorState>(
           listenWhen: (a, b) => !a.finished && b.finished,
           listener: (context, _) => Navigator.of(context).pop(),
+        ),
+        BlocListener<ControllerEditorCubit, ControllerEditorState>(
+          listenWhen: (a, b) => !a.dropped && b.dropped,
+          listener: (context, _) {
+            context.read<NoticesCubit>().show(
+              Notice(
+                id: AppNoticeId.instruments,
+                title: (l10n) => l10n.instrumentsEditorClosed,
+              ),
+            );
+            Navigator.of(context).pop();
+          },
         ),
         BlocListener<ControllerEditorCubit, ControllerEditorState>(
           listenWhen: (a, b) => b.failures > a.failures,
@@ -99,9 +114,11 @@ class _ControllerEditorViewState extends State<ControllerEditorView> {
         ),
       ],
       child: PopScope(
-        canPop: page == ControllerPage.main,
+        // While Done's write runs, neither Back nor the barrier closes the
+        // sheet: the write would land after a close that reads as Cancel.
+        canPop: page == ControllerPage.main && !saving,
         onPopInvokedWithResult: (didPop, _) {
-          if (!didPop) cubit.back();
+          if (!didPop && !cubit.state.saving) cubit.back();
         },
         child: Focus(
           focusNode: _learning,
@@ -126,6 +143,8 @@ class _ControllerEditorViewState extends State<ControllerEditorView> {
   /// control (or is refused): it neither plays nor moves focus.
   static KeyEventResult _learnKey(ControllerEditorCubit cubit, KeyEvent event) {
     if (!_learningKey(cubit.state)) return KeyEventResult.ignored;
+    // A key up always goes on, so a note held when Learn started ends.
+    if (event is KeyUpEvent) return KeyEventResult.ignored;
     if (event is! KeyDownEvent) return KeyEventResult.handled;
     if (event.logicalKey == LogicalKeyboardKey.escape) {
       cubit.learnSource();
@@ -214,7 +233,7 @@ class _Actions extends StatelessWidget {
   final String primaryLabel;
   final double primaryWidth;
   final Key primaryKey;
-  final VoidCallback onCancel;
+  final VoidCallback? onCancel;
   final VoidCallback? onPrimary;
 
   @override
@@ -381,7 +400,7 @@ class MidiInputSheet extends StatelessWidget {
           primaryLabel: l10n.done,
           primaryWidth: 108,
           primaryKey: const Key('instruments_editor_done'),
-          onCancel: () => Navigator.of(context).pop(),
+          onCancel: state.saving ? null : () => Navigator.of(context).pop(),
           onPrimary: state.saving ? null : () => unawaited(cubit.done()),
         ),
       ],
@@ -467,8 +486,9 @@ class MappingListSheet extends StatelessWidget {
           primaryLabel: l10n.done,
           primaryWidth: 108,
           primaryKey: const Key('instruments_editor_done'),
-          onCancel: () =>
-              keys ? Navigator.of(context).pop() : cubit.cancelRemaps(),
+          onCancel: state.saving
+              ? null
+              : () => keys ? Navigator.of(context).pop() : cubit.cancelRemaps(),
           onPrimary: keys
               ? (state.saving ? null : () => unawaited(cubit.done()))
               : cubit.keepRemaps,
@@ -612,7 +632,8 @@ class MappingEditorSheet extends StatelessWidget {
     if (draft == null) return const SizedBox.shrink();
     final keys = state.kind == ControllerKind.keys;
     final ports = {for (final p in state.ports) p.id: p.name};
-    final device = ports[state.midi.deviceId] ?? state.midi.deviceId ?? '';
+    final deviceId = draft.device ?? state.midi.deviceId;
+    final device = ports[deviceId] ?? deviceId ?? '';
     final source = draft.source;
     final learningSource = draft.learning == MappingLearn.source;
     final title = switch ((keys, draft.index == null)) {

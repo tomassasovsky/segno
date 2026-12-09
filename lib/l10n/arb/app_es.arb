@@ -3121,5 +3121,6 @@
     "instrumentsLowerOctave": "Octava más grave",
     "instrumentsHigherOctave": "Octava más aguda",
     "instrumentsMappingConflict": "Este control ya tiene una asignación. Edita sus notas.",
-    "instrumentsUseMapping": "Usar asignación"
+    "instrumentsUseMapping": "Usar asignación",
+    "instrumentsEditorClosed": "Este instrumento cambió en otro lugar, así que su editor se cerró sin guardar."
 }

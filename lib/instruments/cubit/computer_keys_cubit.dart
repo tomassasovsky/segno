@@ -11,17 +11,25 @@ class ComputerKeysState extends Equatable {
   /// Creates a [ComputerKeysState].
   const new({this.claims = const {}, this.told = const {}});
 
+  /// Whether Tracks should say that [label] plays its instrument: it has
+  /// not said so for that instrument yet.
+  bool untold(String label) {
+    final owner = claims[label];
+    return owner != null && told[label] != owner;
+  }
+
   /// Each key label an instrument with its computer keys on maps, with the
   /// first such instrument's name.
   final Map<String, String> claims;
 
-  /// The keys whose claim Tracks has told once this run.
-  final Set<String> told;
+  /// Each key whose claim Tracks has told this run, with the instrument it
+  /// named: a key that comes to play another instrument is told again.
+  final Map<String, String> told;
 
   /// A copy with the given fields replaced.
   ComputerKeysState copyWith({
     Map<String, String>? claims,
-    Set<String>? told,
+    Map<String, String>? told,
   }) =>
       ComputerKeysState(claims: claims ?? this.claims, told: told ?? this.told);
 
@@ -72,9 +80,10 @@ class ComputerKeysCubit extends Cubit<ComputerKeysState> {
   /// key lets go.
   void releaseAll() => _notes.releaseAllKeys();
 
-  /// Tracks told the player that [label] plays an instrument.
-  void markTold(String label) =>
-      emit(state.copyWith(told: {...state.told, label.toUpperCase()}));
+  /// Tracks told the player that [label] plays [instrument].
+  void markTold(String label, String instrument) => emit(
+    state.copyWith(told: {...state.told, label.toUpperCase(): instrument}),
+  );
 
   @override
   Future<void> close() async {

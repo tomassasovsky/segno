@@ -8,6 +8,8 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/appliance/appliance_host.dart';
 import 'package:segno/audio_setup/cubit/monitor_cubit.dart';
+import 'package:segno/instruments/application/instrument_settings.dart';
+import 'package:segno/instruments/view/computer_keys_host.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/view/audio_routing/audio_routing_page.dart';
@@ -53,6 +55,7 @@ Future<void> pumpInstruments(
   InstrumentsRig rig, {
   bool appliance = false,
   MonitorCubit? monitors,
+  bool computerKeys = false,
 }) async {
   tester.view
     ..physicalSize = const Size(1920, 1080)
@@ -71,33 +74,44 @@ Future<void> pumpInstruments(
   addTearDown(() => unawaited(monitorCubit.close()));
   addTearDown(() => unawaited(notices.close()));
   await tester.pumpWidget(
-    MaterialApp(
-      debugShowCheckedModeBanner: false,
-      localizationsDelegates: appLocalizationsDelegates,
-      supportedLocales: AppLocalizations.supportedLocales,
-      theme: ThemeData(
-        fontFamily: SurfaceTheme.displayFont,
-        extensions: [
-          SurfaceTheme.dark,
-          routingGraphThemeFromSurface(SurfaceTheme.dark),
-          SpacingTheme.standard,
-          NoticeTheme.standard,
-        ],
-      ),
-      home: MultiRepositoryProvider(
-        providers: [
-          RepositoryProvider<LooperRepository>.value(value: rig.looper),
-          RepositoryProvider.value(value: rig.settings),
-          RepositoryProvider.value(value: rig.midi),
-          RepositoryProvider.value(value: ApplianceHost(isConsole: appliance)),
-        ],
-        child: MultiBlocProvider(
-          providers: [
-            BlocProvider<LooperBloc>.value(value: bloc),
-            BlocProvider.value(value: monitorCubit),
-            BlocProvider.value(value: notices),
+    MultiRepositoryProvider(
+      providers: [
+        RepositoryProvider<InstrumentSettings?>.value(
+          value: computerKeys ? rig.settings : null,
+        ),
+        RepositoryProvider.value(value: ApplianceHost(isConsole: appliance)),
+      ],
+      child: MaterialApp(
+        builder: (_, child) => ComputerKeysHost(child: child!),
+        debugShowCheckedModeBanner: false,
+        localizationsDelegates: appLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        theme: ThemeData(
+          fontFamily: SurfaceTheme.displayFont,
+          extensions: [
+            SurfaceTheme.dark,
+            routingGraphThemeFromSurface(SurfaceTheme.dark),
+            SpacingTheme.standard,
+            NoticeTheme.standard,
           ],
-          child: const AudioRoutingPage(instruments: true),
+        ),
+        home: MultiRepositoryProvider(
+          providers: [
+            RepositoryProvider<LooperRepository>.value(value: rig.looper),
+            RepositoryProvider.value(value: rig.settings),
+            RepositoryProvider.value(value: rig.midi),
+            RepositoryProvider.value(
+              value: ApplianceHost(isConsole: appliance),
+            ),
+          ],
+          child: MultiBlocProvider(
+            providers: [
+              BlocProvider<LooperBloc>.value(value: bloc),
+              BlocProvider.value(value: monitorCubit),
+              BlocProvider.value(value: notices),
+            ],
+            child: const AudioRoutingPage(instruments: true),
+          ),
         ),
       ),
     ),

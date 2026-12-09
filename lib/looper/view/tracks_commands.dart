@@ -183,8 +183,8 @@ class TracksCommands {
     final label = computerKeyLabel(key);
     final instrument = label == null ? null : keys?.state.claims[label];
     if (keys == null || label == null || instrument == null) return false;
-    if (!keys.state.told.contains(label)) {
-      keys.markTold(label);
+    if (keys.state.untold(label)) {
+      keys.markTold(label, instrument);
       context.read<NoticesCubit>().show(
         Notice(
           id: AppNoticeId.instruments,

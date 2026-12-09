@@ -9795,5 +9795,9 @@
     "instrumentsUseMapping": "Use mapping",
     "@instrumentsUseMapping": {
         "description": "Keeps the mapping and returns to the list."
+    },
+    "instrumentsEditorClosed": "This instrument changed elsewhere, so its editor closed without saving.",
+    "@instrumentsEditorClosed": {
+        "description": "A controller editor closed as a Cancel because its instrument changed or was removed elsewhere, such as by a session load."
     }
 }

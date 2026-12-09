@@ -92,6 +92,22 @@ void main() {
     await tester.sendKeyUpEvent(LogicalKeyboardKey.keyD);
   });
 
+  testWidgets('a text field keeps the repeats of a mapped key', (tester) async {
+    await pumpHost(tester);
+    await tester.tap(find.byKey(const Key('field')));
+    await tester.pump();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.keyA);
+    expect(await tester.sendKeyRepeatEvent(LogicalKeyboardKey.keyA), isFalse);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.keyA);
+    expect(held(), isEmpty);
+    // Off the field, a playing key's repeat is taken and plays nothing.
+    Focus.of(tester.element(find.byKey(const Key('surface')))).requestFocus();
+    await tester.pump();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.keyA);
+    expect(await tester.sendKeyRepeatEvent(LogicalKeyboardKey.keyA), isTrue);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.keyA);
+  });
+
   testWidgets('a held modifier leaves the key to shortcuts', (tester) async {
     await pumpHost(tester);
     await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);

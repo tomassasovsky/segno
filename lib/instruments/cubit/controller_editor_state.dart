@@ -73,6 +73,7 @@ class MappingDraft extends Equatable {
     this.entry = 60,
     this.learning,
     this.keyRefused = false,
+    this.device,
   });
 
   /// The row it replaces, or null for a new one.
@@ -96,6 +97,10 @@ class MappingDraft extends Equatable {
   /// Whether Learn was last given a key it cannot map (Enter, a modifier).
   final bool keyRefused;
 
+  /// The device Learn heard the source from, when the MIDI input had none:
+  /// Use mapping makes it the input's device, Cancel forgets it.
+  final String? device;
+
   /// A copy with the given fields replaced.
   MappingDraft copyWith({
     MappingSource? source,
@@ -104,6 +109,7 @@ class MappingDraft extends Equatable {
     int? entry,
     MappingLearn? Function()? learning,
     bool? keyRefused,
+    String? device,
   }) => MappingDraft(
     index: index,
     source: source ?? this.source,
@@ -112,6 +118,7 @@ class MappingDraft extends Equatable {
     entry: entry ?? this.entry,
     learning: learning != null ? learning() : this.learning,
     keyRefused: keyRefused ?? this.keyRefused,
+    device: device ?? this.device,
   );
 
   @override
@@ -123,6 +130,7 @@ class MappingDraft extends Equatable {
     entry,
     learning,
     keyRefused,
+    device,
   ];
 }
 
@@ -166,13 +174,14 @@ class ControllerEditorState extends Equatable {
     this.midi = const MidiNoteInput(),
     this.keys = const [],
     this.remapsOpen = false,
-    this.remapsBefore = const [],
+    this.midiBefore = const MidiNoteInput(),
     this.editor,
     this.ports = const [],
     this.layered = const [],
     this.saving = false,
     this.finished = false,
     this.failures = 0,
+    this.dropped = false,
   });
 
   /// Which editor this is.
@@ -190,9 +199,9 @@ class ControllerEditorState extends Equatable {
   /// Whether the remap list is open over the MIDI input.
   final bool remapsOpen;
 
-  /// The remaps as they were when the list opened: its Cancel restores
-  /// them.
-  final List<NoteRemap> remapsBefore;
+  /// The MIDI input as it was when the remap list opened: its Cancel
+  /// restores it, the remaps and any device a kept mapping chose.
+  final MidiNoteInput midiBefore;
 
   /// The mapping being edited, or null.
   final MappingDraft? editor;
@@ -212,6 +221,11 @@ class ControllerEditorState extends Equatable {
 
   /// Counts failed saves, so each is told.
   final int failures;
+
+  /// Whether the instrument changed or went elsewhere (a session load, a
+  /// removal) while the sheet was open: it closes as a Cancel, so Done
+  /// never writes a stale draft over it.
+  final bool dropped;
 
   /// The page in view.
   ControllerPage get page => editor != null
@@ -260,26 +274,28 @@ class ControllerEditorState extends Equatable {
     MidiNoteInput? midi,
     List<KeyMapping>? keys,
     bool? remapsOpen,
-    List<NoteRemap>? remapsBefore,
+    MidiNoteInput? midiBefore,
     MappingDraft? Function()? editor,
     List<MidiPort>? ports,
     List<String>? layered,
     bool? saving,
     bool? finished,
     int? failures,
+    bool? dropped,
   }) => ControllerEditorState(
     kind: kind,
     instrumentId: instrumentId,
     midi: midi ?? this.midi,
     keys: keys ?? this.keys,
     remapsOpen: remapsOpen ?? this.remapsOpen,
-    remapsBefore: remapsBefore ?? this.remapsBefore,
+    midiBefore: midiBefore ?? this.midiBefore,
     editor: editor != null ? editor() : this.editor,
     ports: ports ?? this.ports,
     layered: layered ?? this.layered,
     saving: saving ?? this.saving,
     finished: finished ?? this.finished,
     failures: failures ?? this.failures,
+    dropped: dropped ?? this.dropped,
   );
 
   @override
@@ -289,12 +305,13 @@ class ControllerEditorState extends Equatable {
     midi,
     keys,
     remapsOpen,
-    remapsBefore,
+    midiBefore,
     editor,
     ports,
     layered,
     saving,
     finished,
     failures,
+    dropped,
   ];
 }

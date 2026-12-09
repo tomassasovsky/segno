@@ -36,10 +36,30 @@ class ControllerEditorCubit extends Cubit<ControllerEditorState> {
   }) : _settings = settings,
        super(_initial(settings, midi.connection, instrumentId, kind)) {
     emit(state.copyWith(layered: _layered(state.midi)));
+    final opened = settings.confirmed.byId(instrumentId);
+    _opened = opened == null ? null : _edited(opened);
     _subscriptions.addAll([
       midi.connections.listen(_onConnection),
       midi.messages.listen(_onMessage),
+      settings.repository.states.listen(_onRuntime),
     ]);
+  }
+
+  /// What the sheet edits of [instrument].
+  Object _edited(Instrument instrument) =>
+      state.kind == ControllerKind.midi ? instrument.midi : instrument.keys;
+
+  /// What the sheet edits, as it was when the sheet opened.
+  late final Object? _opened;
+
+  /// Closes the sheet as a Cancel when the instrument's definition changes
+  /// or goes while it is open, other than by this sheet's own save.
+  void _onRuntime(InstrumentsState runtime) {
+    if (isClosed || state.saving || state.finished || state.dropped) return;
+    final now = runtime.workingCopy.byId(state.instrumentId);
+    if (now == null || _edited(now) != _opened) {
+      emit(state.copyWith(dropped: true));
+    }
   }
 
   static ControllerEditorState _initial(
@@ -131,7 +151,7 @@ class ControllerEditorCubit extends Cubit<ControllerEditorState> {
   /// Opens the note and pad remaps.
   void openRemaps() {
     if (state.kind != ControllerKind.midi || state.remapsOpen) return;
-    emit(state.copyWith(remapsOpen: true, remapsBefore: state.midi.remaps));
+    emit(state.copyWith(remapsOpen: true, midiBefore: state.midi));
   }
 
   /// Closes the remaps, keeping their edits in the draft.
@@ -140,15 +160,11 @@ class ControllerEditorCubit extends Cubit<ControllerEditorState> {
     emit(state.copyWith(remapsOpen: false));
   }
 
-  /// Closes the remaps with the remaps they opened with.
+  /// Closes the remaps with the MIDI input they opened with.
   void cancelRemaps() {
     if (!state.remapsOpen || state.editor != null) return;
-    emit(
-      state.copyWith(
-        remapsOpen: false,
-        midi: state.midi.copyWith(remaps: state.remapsBefore),
-      ),
-    );
+    emit(state.copyWith(remapsOpen: false));
+    _setMidi(state.midiBefore);
   }
 
   /// One page back: the mapping editor to its list, the remaps to MIDI
@@ -262,11 +278,9 @@ class ControllerEditorCubit extends Cubit<ControllerEditorState> {
               (note || input.kind == ControllerSourceKind.midiCc):
         final device = state.midi.deviceId;
         // A remap plays from the instrument's own device: Learn hears that
-        // one, or, before a device is chosen, chooses the one played.
+        // one, or, before a device is chosen, the one played, which the
+        // mapping holds until Use mapping.
         if (device != null && device != message.session.device) return;
-        if (device == null) {
-          _setMidi(state.midi.copyWith(deviceId: message.session.device));
-        }
         _edit(
           (d) => d.copyWith(
             source: MidiSource(
@@ -275,6 +289,7 @@ class ControllerEditorCubit extends Cubit<ControllerEditorState> {
               channel: input.midiChannel + 1,
             ),
             learning: () => null,
+            device: device == null ? message.session.device : null,
           ),
         );
       case _:
@@ -340,6 +355,7 @@ class ControllerEditorCubit extends Cubit<ControllerEditorState> {
       case MidiSource(:final trigger, :final number, :final channel):
         _setMidi(
           state.midi.copyWith(
+            deviceId: draft.device,
             remaps: put(
               state.midi.remaps,
               NoteRemap(
@@ -362,7 +378,9 @@ class ControllerEditorCubit extends Cubit<ControllerEditorState> {
   /// Whether the instrument plays from the controller stays as its toggle
   /// left it.
   Future<void> done() async {
-    if (state.saving || state.page != ControllerPage.main) return;
+    if (state.saving || state.dropped || state.page != ControllerPage.main) {
+      return;
+    }
     final instrument = _settings.confirmed.byId(state.instrumentId);
     if (instrument == null) {
       emit(state.copyWith(finished: true));

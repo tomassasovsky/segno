@@ -123,6 +123,29 @@ void main() {
       expect(rig.stored.byId(keys)!.midi.deviceId, 'pads');
     });
 
+    test('a device Learn chose is undone by each Cancel', () async {
+      final cubit = editor(ControllerKind.midi)
+        ..openRemaps()
+        ..addMapping()
+        ..learnSource();
+      await rig.sendMidi('usb', note(36));
+      expect(cubit.state.editor!.device, 'usb');
+      expect(cubit.state.midi.deviceId, isNull);
+      cubit.cancelMapping();
+      expect(cubit.state.midi.deviceId, isNull);
+      cubit
+        ..addMapping()
+        ..learnSource();
+      await rig.sendMidi('usb', note(38));
+      cubit
+        ..toggleNote(60)
+        ..keepMapping();
+      expect(cubit.state.midi.deviceId, 'usb');
+      cubit.cancelRemaps();
+      expect(cubit.state.midi.deviceId, isNull);
+      expect(cubit.state.midi.remaps, isEmpty);
+    });
+
     test('Cancel of the sheet saves nothing', () async {
       final cubit = editor(ControllerKind.midi)
         ..selectDevice('pads')
@@ -217,7 +240,8 @@ void main() {
           value: 127,
         ),
       );
-      expect(cubit.state.midi.deviceId, 'usb');
+      expect(cubit.state.midi.deviceId, isNull, reason: 'until Use mapping');
+      expect(cubit.state.editor!.device, 'usb');
       expect(
         cubit.state.editor!.source,
         const MidiSource(
@@ -226,6 +250,10 @@ void main() {
           channel: 1,
         ),
       );
+      cubit
+        ..toggleNote(40)
+        ..keepMapping();
+      expect(cubit.state.midi.deviceId, 'usb');
     });
 
     test('of a three-note chord', () async {
@@ -280,6 +308,45 @@ void main() {
         ..editMapping(0);
       expect(cubit.state.conflict, isFalse);
     });
+  });
+
+  group('a change made elsewhere closes the sheet unsaved', () {
+    test('a session load replacing the instrument', () async {
+      final cubit = editor(ControllerKind.keys)..removeMapping(0);
+      await rig.settings.setComputerKeys(
+        keys,
+        const ComputerKeys(
+          mappings: [
+            KeyMapping(key: 'Q', notes: [50]),
+          ],
+        ),
+      );
+      await settle();
+      expect(cubit.state.dropped, isTrue);
+      await cubit.done();
+      expect(rig.stored.byId(keys)!.keys.mappings.single.key, 'Q');
+    });
+
+    test('the instrument going', () async {
+      final cubit = editor(ControllerKind.midi, id: kit);
+      await rig.settings.remove(kit);
+      await settle();
+      expect(cubit.state.dropped, isTrue);
+    });
+
+    test(
+      'but not its own save, nor a change to what it does not edit',
+      () async {
+        final cubit = editor(ControllerKind.midi)..setChannel(5);
+        await rig.settings.setComputerKeys(keys, const ComputerKeys());
+        await settle();
+        expect(cubit.state.dropped, isFalse);
+        await cubit.done();
+        await settle();
+        expect(cubit.state.dropped, isFalse);
+        expect(cubit.state.finished, isTrue);
+      },
+    );
   });
 
   group('computer keys', () {

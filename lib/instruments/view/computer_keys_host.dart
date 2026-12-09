@@ -74,7 +74,6 @@ class _ComputerKeysState extends State<_ComputerKeys> {
       return KeyEventResult.ignored;
     }
     if (!_cubit.state.claims.containsKey(label)) return KeyEventResult.ignored;
-    if (event is KeyRepeatEvent) return KeyEventResult.handled;
     final keyboard = HardwareKeyboard.instance;
     if (_typing() ||
         keyboard.isMetaPressed ||
@@ -82,6 +81,8 @@ class _ComputerKeysState extends State<_ComputerKeys> {
         keyboard.isAltPressed) {
       return KeyEventResult.ignored;
     }
+    // A repeat of a key that plays plays nothing more.
+    if (event is KeyRepeatEvent) return KeyEventResult.handled;
     _cubit.keyDown(label);
     return KeyEventResult.handled;
   }

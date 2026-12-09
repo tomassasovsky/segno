@@ -61,12 +61,16 @@ class FailingStore extends FakeKeyValueStore {
   /// The keys whose writes throw.
   final Set<String> failing = {};
 
+  /// While set, string writes wait for it.
+  Completer<void>? gate;
+
   void _pass(String key) {
     if (failing.contains(key)) throw StateError('storage refused $key');
   }
 
   @override
   Future<void> setString(String key, String value) async {
+    await gate?.future;
     _pass(key);
     await super.setString(key, value);
   }

@@ -3972,13 +3972,17 @@ void main() {
     });
 
     testWidgets('a key an instrument plays is not a shortcut, and says so '
-        'once (#1197 D9)', (tester) async {
+        'once per instrument (#1197 D9)', (tester) async {
       final keys = _MockComputerKeys();
       var state = const ComputerKeysState(claims: {'A': 'Electric keys'});
       when(() => keys.state).thenAnswer((_) => state);
-      when(() => keys.markTold(any())).thenAnswer((call) {
+      when(() => keys.markTold(any(), any())).thenAnswer((call) {
         state = state.copyWith(
-          told: {call.positionalArguments.first as String},
+          told: {
+            ...state.told,
+            call.positionalArguments[0] as String:
+                call.positionalArguments[1] as String,
+          },
         );
       });
       final passed = <LogicalKeyboardKey>[];
@@ -3997,11 +4001,22 @@ void main() {
       await tester.pump();
       verifyNever(performanceRecorder.toggleArm);
       expect(passed, [LogicalKeyboardKey.keyA, LogicalKeyboardKey.keyA]);
-      verify(() => keys.markTold('A')).called(1);
+      verify(() => keys.markTold('A', 'Electric keys')).called(1);
       const told =
           'The A key plays Electric keys, so it is not a Tracks shortcut '
           'while its computer keys are on.';
       expect(said.titles.where((t) => t == told), hasLength(1));
+      // The key comes to play another instrument: that is said once too.
+      state = state.copyWith(claims: {'A': 'Warm pad'});
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.pump();
+      verify(() => keys.markTold('A', 'Warm pad')).called(1);
+      expect(
+        said.titles.where((t) => t.contains('plays Warm pad')),
+        hasLength(1),
+      );
       // With Cmd held, the key is the shortcut's again.
       await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
       await tester.sendKeyEvent(LogicalKeyboardKey.keyA);

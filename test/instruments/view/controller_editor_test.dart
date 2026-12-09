@@ -1,10 +1,17 @@
+import 'dart:async';
+
 import 'package:controller_repository/controller_repository.dart'
     show ControllerSourceKind, RawControllerInput;
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/instruments/view/instrument_panel_widgets.dart';
+import 'package:segno/looper/view/audio_routing/audio_routing_page.dart';
+import 'package:segno/notices/notices.dart';
 
+import '../../helpers/notice_log.dart';
 import '../helpers/instruments_harness.dart';
 import '../helpers/instruments_rig.dart';
 
@@ -189,6 +196,29 @@ void main() {
       expect(saved.mappings.first, const KeyMapping(key: 'Z', notes: [60, 76]));
     });
 
+    testPage('a key held when Learn starts still ends when released', (
+      tester,
+    ) async {
+      await act(tester, () => seedPenInstruments(rig));
+      await pumpInstruments(tester, rig, computerKeys: true);
+      await tester.tap(row('keys'));
+      await tester.pumpAndSettle();
+      await tap(tester, 'instruments_mapping_edit_0');
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.keyS);
+      expect(rig.instruments.notes.keysDown, ['S']);
+      await tap(tester, 'instruments_mapping_learn');
+      expect(find.text('Press a key'), findsOneWidget);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.keyS);
+      expect(rig.instruments.notes.keysDown, isEmpty);
+      expect(find.text('Press a key'), findsOneWidget, reason: 'still waits');
+      // The next key down is learned and plays nothing.
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.keyL);
+      expect(rig.instruments.notes.keysDown, isEmpty);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.keyL);
+      await tester.pump();
+      expect(find.text('L'), findsOneWidget);
+    });
+
     testPage('the appliance has no computer keys, and MIDI input still opens', (
       tester,
     ) async {
@@ -199,6 +229,55 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('MIDI input'), findsOneWidget);
     });
+  });
+
+  testPage('while Done saves, neither Back nor the barrier closes the sheet', (
+    tester,
+  ) async {
+    await act(tester, () => seedPenInstruments(rig));
+    await pumpInstruments(tester, rig);
+    await tester.tap(row('midi'));
+    await tester.pumpAndSettle();
+    rig.store.gate = Completer<void>();
+    await tap(tester, 'instruments_midi_channel');
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    await done(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.tapAt(const Offset(20, 1060));
+    await tester.pump();
+    expect(find.byKey(const Key('instruments_midi_input_sheet')), findsOne);
+    final cancel = tester.widget<PanelButton>(
+      find.byKey(const Key('instruments_editor_cancel')),
+    );
+    expect(cancel.onTap, isNull);
+    await act(tester, () async => rig.store.gate!.complete());
+    expect(find.byKey(const Key('instruments_midi_input_sheet')), findsNothing);
+    expect(rig.stored.byId(keysId())!.midi.channel, 2);
+  });
+
+  testPage('a change made elsewhere closes the sheet and says so', (
+    tester,
+  ) async {
+    await act(tester, () => seedPenInstruments(rig));
+    await pumpInstruments(tester, rig);
+    final said = NoticeLog(
+      tester.element(find.byType(AudioRoutingPage)).read<NoticesCubit>(),
+    );
+    addTearDown(said.close);
+    await tester.tap(row('keys'));
+    await tester.pumpAndSettle();
+    await act(
+      tester,
+      () => rig.settings.setComputerKeys(keysId(), const ComputerKeys()),
+    );
+    expect(find.byKey(const Key('instruments_mapping_list')), findsNothing);
+    expect(
+      said.titles.single,
+      'This instrument changed elsewhere, so its editor closed without '
+      'saving.',
+    );
   });
 
   testPage('the feedback line shows a sustain pedal the engine holds', (
