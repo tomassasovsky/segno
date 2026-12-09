@@ -32,6 +32,10 @@ struct le_prepared_fx {
   le_plugin_slot* added[LE_MAX_LANES * LE_FX_MAX];
   int removed_count, added_count;
   _Atomic int applied;
+  /* Per lane, where each slot's DSP state comes from when the recipe
+   * lands (recipe_sources): from[lane][s] is the slot whose state slot s
+   * takes. */
+  int8_t from[LE_MAX_LANES][LE_FX_MAX];
   /* One recipe per lane from the lowest lane the edit names to the highest
    * (recipes[lane - base_lane], le_prepared_recipe): a recipe is about 13 KB
    * at 32 parameter cells, so a one-chain edit carries one. */
@@ -136,6 +140,79 @@ static int pointer_in_recipe(const le_fx_recipe* recipe, le_plugin_slot* p) {
   return 0;
 }
 
+/* Where each slot's state comes from when recipe [r] lands on target [t]
+ * ([fx]: a chain it runs, for the hop phases), into [from]: an entry the
+ * chain holds now keeps its DSP state, moved to the slot the recipe puts it
+ * in, found by its instance id with its type and host
+ * (le_fx_slot_carries). Every other slot takes the state of a slot no
+ * entry keeps, its own where it can, and renews (le_fx_recipe_apply). Read
+ * on the control thread while no edit of the chain is in flight, so the
+ * chain is the one the recipe will find; the callback checks each match
+ * again all the same. */
+static void recipe_sources(const le_fx_state* fx, const le_recipe_target* t,
+                           const le_fx_recipe* r, int8_t* from) {
+  int was = load_i32(t->count);
+  if (was < 0) was = 0;
+  if (was > LE_FX_MAX) was = LE_FX_MAX;
+  uint64_t used = 0ull;
+  for (int s = 0; s < LE_FX_MAX; ++s) from[s] = -1;
+  for (int s = 0; s < r->count; ++s) {
+    const uint64_t id = r->instance[s];
+    if (id == 0u) continue;
+    for (int a = 0; a < was; ++a) {
+      if ((used >> a) & 1ull) continue;
+      if (atomic_load_explicit(&t->meta[a].instance, memory_order_relaxed) != id ||
+          load_i32(&t->type[a]) != r->type[s] ||
+          atomic_load_explicit(&t->fx->plugin[a], memory_order_acquire) != r->plugin[s] ||
+          !le_fx_slot_carries(fx, r->type[s], a, s)) {
+        continue;
+      }
+      from[s] = (int8_t)a;
+      used |= 1ull << a;
+      break;
+    }
+  }
+  for (int s = 0; s < LE_FX_MAX; ++s) {
+    if (from[s] < 0 && !((used >> s) & 1ull)) {
+      from[s] = (int8_t)s;
+      used |= 1ull << s;
+    }
+  }
+  int a = 0;
+  for (int s = 0; s < LE_FX_MAX; ++s) {
+    if (from[s] >= 0) continue;
+    while ((used >> a) & 1ull) ++a;
+    from[s] = (int8_t)a;
+    used |= 1ull << a;
+  }
+}
+
+/* Swaps what target [t] holds for slots [a] and [b]: the entry's
+ * identity, type, settings and channel handling go with its state
+ * (le_fx_slot_swap). */
+static void recipe_target_swap(const le_recipe_target* t, int a, int b) {
+#define SWAP_I32(p) do { const int32_t x_ = load_i32(&(p)[a]); \
+    store_i32(&(p)[a], load_i32(&(p)[b])); store_i32(&(p)[b], x_); } while (0)
+#define SWAP_U32(p) do { const uint32_t x_ = atomic_load_explicit(&(p)[a], memory_order_relaxed); \
+    atomic_store_explicit(&(p)[a], atomic_load_explicit(&(p)[b], memory_order_relaxed), memory_order_relaxed); \
+    atomic_store_explicit(&(p)[b], x_, memory_order_relaxed); } while (0)
+  SWAP_I32(t->type); SWAP_I32(t->slot_enabled); SWAP_I32(t->in); SWAP_I32(t->out);
+  SWAP_I32(t->rack);
+  SWAP_U32(t->pan); SWAP_U32(t->gl); SWAP_U32(t->gr); SWAP_U32(t->level);
+  for (int k = 0; k < LE_FX_PARAMS; ++k) {
+    const uint32_t x = atomic_load_explicit(&t->param[a][k], memory_order_relaxed);
+    atomic_store_explicit(&t->param[a][k],
+        atomic_load_explicit(&t->param[b][k], memory_order_relaxed), memory_order_relaxed);
+    atomic_store_explicit(&t->param[b][k], x, memory_order_relaxed);
+  }
+  const uint64_t id = atomic_load_explicit(&t->meta[a].instance, memory_order_relaxed);
+  atomic_store_explicit(&t->meta[a].instance,
+      atomic_load_explicit(&t->meta[b].instance, memory_order_relaxed), memory_order_relaxed);
+  atomic_store_explicit(&t->meta[b].instance, id, memory_order_relaxed);
+#undef SWAP_I32
+#undef SWAP_U32
+}
+
 static int prepare_recipe(le_engine* e, struct le_prepared_fx* edit,
                             int lane, const le_fx_recipe* r) {
   le_recipe_target t;
@@ -174,14 +251,19 @@ static int prepare_recipe(le_engine* e, struct le_prepared_fx* edit,
       }
     }
   }
-  /* Allocation only fills absent buffers for types not yet dispatched. It
-   * never resets, reallocates or frees a buffer the old chain can read. */
   const int instances = edit->owner == LE_FX_OWNER_ALL_TRACKS
       ? (e->out_channels + 1) / 2 : 1;
+  int8_t* from = edit->from[lane];
+  recipe_sources(edit->owner == LE_FX_OWNER_ALL_TRACKS ? &e->all_tracks_fx[0] : t.fx,
+                 &t, r, from);
+  /* Allocation only fills absent buffers for types not yet dispatched. It
+   * never resets, reallocates or frees a buffer the old chain can read. A
+   * slot's buffers are made where its state comes from: the recipe moves
+   * them with it. */
   for (int bus = 0; bus < instances; ++bus) {
     le_fx_state* fx = edit->owner == LE_FX_OWNER_ALL_TRACKS ? &e->all_tracks_fx[bus] : t.fx;
     for (int s = 0; s < r->count; ++s)
-      if (le_fx_prepare(fx, s, r->type[s], e->fx_delay_frames) != LE_OK) return 0;
+      if (le_fx_prepare(fx, from[s], r->type[s], e->fx_delay_frames) != LE_OK) return 0;
   }
   for (int s = 0; s < LE_FX_MAX; ++s) {
     le_plugin_slot* old = atomic_load_explicit(&t.fx->plugin[s], memory_order_acquire);
@@ -280,18 +362,46 @@ void le_fx_recipe_apply(le_engine* e, struct le_prepared_fx* p, uint64_t frame) 
     le_recipe_target t;
     if (!recipe_target(e, p->owner, p->channel, lane, &t)) return;
     const le_fx_recipe* r = le_prepared_recipe(p, lane);
-    /* Which slots now hold a different entry than before: those reset
-     * (and, on an output bus, log their type for perf_render to reset too).
-     * An entry kept where it was, with its type, keeps its DSP state, so a
-     * publish that only moves settings leaves every tail sounding. State
-     * never moves between slots: an entry that lands in another slot (an
-     * insert before it) starts clean there, and the instance id says only
-     * which entry a slot holds (#1421). */
+    /* Each entry the recipe keeps takes its DSP state to the slot it now
+     * holds (recipe_sources, le_fx_slot_swap), so it goes on as it was,
+     * wherever it moved. Which slots then hold a different entry than
+     * before: those reset (and, on an output bus, log their type for
+     * perf_render to reset too). A publish that only moves settings, or
+     * entries, leaves every tail sounding. */
     _Static_assert(LE_FX_MAX <= 64, "renewed is one bit per slot");
     uint64_t renewed = 0;
-    /* The count the chain was running: a renewed slot inside it replaces an
-     * entry that was sounding (le_fx_entry_renew). */
+    /* The count the chain was running: a renewed slot whose state came
+     * from inside it replaces an entry that was sounding
+     * (le_fx_entry_renew). */
     const int32_t was_count = load_i32(t.count);
+    const int was = was_count < 0 ? 0 : was_count > LE_FX_MAX ? LE_FX_MAX
+                                                              : was_count;
+    const int8_t* from = p->from[lane];
+    const int buses =
+        p->owner == LE_FX_OWNER_ALL_TRACKS ? (e->out_channels + 1) / 2 : 1;
+    /* The chains the moves apply to: the target's own state (it holds the
+     * hosted plugins) and, for All tracks, every bus's instance. */
+    le_fx_state* chains[1 + LE_MAX_OUTPUT_BUSES];
+    int nchains = 0;
+    chains[nchains++] = t.fx;
+    if (p->owner == LE_FX_OWNER_ALL_TRACKS) {
+      for (int bus = 0; bus < buses; ++bus) chains[nchains++] = &e->all_tracks_fx[bus];
+    }
+    if (p->owner == LE_FX_OWNER_OUTPUT) {
+      le_plog_push(e, frame, (le_command){.code = LE_PLOG_SET_OUTPUT_FX_RECIPE,
+          .fx = {p->channel, 0, 0, 0}});
+    }
+    int8_t swaps[LE_FX_MAX][2];
+    const int moves = le_fx_move_swaps(from, swaps);
+    for (int i = 0; i < moves; ++i) {
+      const int a = swaps[i][0], b = swaps[i][1];
+      recipe_target_swap(&t, a, b);
+      for (int c = 0; c < nchains; ++c) le_fx_slot_swap(chains[c], a, b);
+      if (p->owner == LE_FX_OWNER_OUTPUT) {
+        le_plog_push(e, frame, (le_command){.code = LE_PLOG_SET_OUTPUT_FX_MOVE,
+            .fx = {p->channel, 0, a, b}});
+      }
+    }
     for (int s = 0; s < LE_FX_MAX; ++s) {
       const int active = s < r->count;
       const int ty = active ? r->type[s] : LE_FX_NONE;
@@ -334,10 +444,9 @@ void le_fx_recipe_apply(le_engine* e, struct le_prepared_fx* p, uint64_t frame) 
       const int rack_moved = load_i32(&t.rack[s]) != r->rack[s];
       store_i32(&t.rack[s], r->rack[s]);
       if (!renew && !rack_moved) continue;
-      const int instances = p->owner == LE_FX_OWNER_ALL_TRACKS ? (e->out_channels + 1) / 2 : 1;
-      for (int bus = 0; bus < instances; ++bus) {
+      for (int bus = 0; bus < buses; ++bus) {
         le_fx_state* fx = p->owner == LE_FX_OWNER_ALL_TRACKS ? &e->all_tracks_fx[bus] : t.fx;
-        if (renew) le_fx_entry_renew(fx, s, ty, s < was_count);
+        if (renew) le_fx_entry_renew(fx, s, ty, from[s] < was, from[s]);
         /* A new structure: a rack edge landing here settles at its rack's
          * state on first use instead of ramping from whatever stood here. */
         le_fx_rack_reset(fx, s);
@@ -384,6 +493,19 @@ void le_fx_recipe_apply(le_engine* e, struct le_prepared_fx* p, uint64_t frame) 
           snap->lane_params[p->channel][lane][s][k] = r->params[s][k];
         }
       }
+    }
+    /* The low bands the entries it removed were adding fade out after the
+     * places they held, then every ghost goes where the entries around it
+     * now are: an entry kept at s was at from[s]. */
+    int8_t now[LE_FX_MAX];
+    for (int i = 0; i < LE_FX_MAX; ++i) now[i] = -1;
+    for (int s = 0; s < r->count; ++s) {
+      if (!(renewed & (1ull << s)) && from[s] < was) now[from[s]] = (int8_t)s;
+    }
+    for (int bus = 0; bus < buses; ++bus) {
+      le_fx_state* fx = p->owner == LE_FX_OWNER_ALL_TRACKS ? &e->all_tracks_fx[bus] : t.fx;
+      le_fx_recipe_let_go(fx, r->count, from);
+      if (fx->ghost_slots != 0ull) le_fx_ghosts_remap(fx, was, now, r->count);
     }
     store_i32(t.count, r->count); if (t.pre) store_i32(t.pre, r->pre_count);
     store_i32(t.enabled, r->enabled);

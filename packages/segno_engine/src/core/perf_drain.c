@@ -1040,7 +1040,7 @@ static int le_pd_flush(FILE* f) { return fflush(f) == 0; }
  * this codebase can reject. */
 static int le_pd_write_events_header(FILE* f, int32_t sample_rate) {
   static const char magic[4] = {'P', 'L', 'E', 'V'};
-  const uint32_t version = 18; /* 8: LE_PLOG_SPEED; 9: LE_PLOG_TRANSPOSE (#1179);
+  const uint32_t version = 19; /* 8: LE_PLOG_SPEED; 9: LE_PLOG_TRANSPOSE (#1179);
                                  * 10: LE_PLOG_LENGTH (#1168);
                                  * 11: LE_PLOG_HEAD_SPAN, LE_PLOG_RETIME;
                                  * 12: LE_PLOG_SOURCE_LEN (#1179);
@@ -1058,7 +1058,10 @@ static int le_pd_write_events_header(FILE* f, int32_t sample_rate) {
                                  *     track mixes, at the arm and at
                                  *     every change (#1824);
                                  * 18: 323 with image 0 is the snapshot
-                                 *     source's Stop or Play (#1170) */
+                                 *     source's Stop or Play (#1170);
+                                 * 19: an output recipe's moves (334,
+                                 *     335), its entries' state carried
+                                 *     to their new slots */
   if (!le_pd_write(f, magic, sizeof(magic))) return 0;
   if (!le_pd_write(f, &version, sizeof(version))) return 0;
   if (!le_pd_write(f, &sample_rate, sizeof(sample_rate))) return 0;

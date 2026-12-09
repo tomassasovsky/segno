@@ -670,6 +670,8 @@ typedef struct le_trk_job {
   /* the whole-track print's pair, when printed or handing back */
   float print_l[LE_FX_BLOCK];
   float print_r[LE_FX_BLOCK];
+  /* the weight the transport reads it at (le_print_heard), for a hand-back */
+  float back_heard[LE_FX_BLOCK];
   float bus_gain[LE_FX_BLOCK]; /* the track's gain x fade, for its chain */
   float sg[LE_FX_BLOCK];       /* the track's solo gain */
   /* Out: the track chain's pair after its gates, and its outputs. */
@@ -945,9 +947,8 @@ typedef struct le_fx_state {
    * whether the two states are, and goes mono if they are. Audio thread only.
    * After kinds, so nothing the mixer reads moves. */
   uint8_t oct_mono[LE_FX_MAX];
-  /* The entries' Pre run as the last walk split it (fx_apply_chain_to's
-   * split, the whole-track gain's place): a slot below it that is let go
-   * past the chain's end leaves its ghost where the Pre run ends
+  /* The entries' Pre run as the last snapshot read it (the whole-track
+   * gain's place): a ghost out of a slot below it is a Pre one
    * (ghost_pre). */
   int32_t pre_n;
   /* Bit s set once slot s has tracked a low band (fx_apply_chain), until
@@ -960,19 +961,22 @@ typedef struct le_fx_state {
    * back the bits it masked for the rest of the block (SEG-130,
    * le_print_unmask). */
   uint64_t on_bits;
-  /* The low band a sounding slow-low entry was adding when an edit took it
-   * out of slot s (le_fx_entry_retype, le_fx_low_let_go): ghost_low[s],
-   * fading out over LE_FX_LOW_FADE_MS as ghost_mix[s] falls from 1. It is
-   * added once a frame where the slot's output was, so the entries after
-   * it and the whole-track gain carry it as they carried the entry's own
-   * (fx_apply_chain); a slot past the chain's end leaves its ghost at the
-   * end of the Pre run if it was in it (ghost_pre), else at the chain's
-   * end. Bit s of ghost_slots is set while slot s has one. Last, so
+  /* The low bands sounding entries were adding when edits took them out
+   * (le_fx_entry_retype, le_fx_low_let_go, a recipe), one a ghost k, bit k
+   * of ghost_slots set while it fades: ghost_low[k], fading out over
+   * LE_FX_LOW_FADE_MS as ghost_mix[k] falls from 1. Each is added once a
+   * frame where its entry's output was, at the input of entry ghost_at[k]
+   * (the chain's count: its end), so what follows carries it as it carried
+   * the entry's own: a recipe moves the place with the entries around it
+   * (le_fx_ghosts_remap). Its side of the whole-track gain is ghost_pre's
+   * bit k (fx_ghost_key). A ghost belongs to no slot: a recipe that moves
+   * the entries (le_fx_slot_swap) leaves them where they are. Last, so
    * nothing the mixer reads moves. */
   uint64_t ghost_slots;
   uint64_t ghost_pre;
   float ghost_mix[LE_FX_MAX];
   float ghost_low[LE_FX_MAX][2];
+  int8_t ghost_at[LE_FX_MAX];
 } le_fx_state;
 
 /* le_fx_state.oct_mono's values. A zeroed state is LE_OCT_STEREO: only a
@@ -1365,11 +1369,14 @@ typedef struct le_lane {
    * reads nothing and fades out only the low band it had (back_ent NULL,
    * back.w_lo > 0). The callback owns all of it (run.book says whether any
    * of it is set); a_back_pin publishes whichever print it reads, so the
-   * cache defers its free (le_ca_pinned). */
+   * cache defers its free (le_ca_pinned). print_pre is the Pre run the
+   * print stands for, as the book met it: a hand-back runs that run under
+   * it, whatever the Pre run became since. */
   const le_wet_entry* print_ent;
   const le_wet_entry* back_ent;
   le_fx_hand_back back;
   int32_t print_slow;
+  int32_t print_pre;
   le_wet_entry* _Atomic a_back_pin;
 } le_lane;
 

@@ -237,6 +237,16 @@ typedef enum le_perf_log_code {
                                * LE_PLOG_HEARD_* below. Logged at a block's
                                * first frame for every such lane at its first
                                * block after PERF_ARM, and at every change. */
+  LE_PLOG_SET_OUTPUT_FX_RECIPE = 334, /* fx {bus, 0, 0, 0}: an output chain
+                                       * recipe applies (events.log version
+                                       * 19). Its moves (335), its slots'
+                                       * types (71), parameters (318) and
+                                       * count (72) follow at the frame. */
+  LE_PLOG_SET_OUTPUT_FX_MOVE = 335, /* fx {bus, 0, a, b}: the recipe swaps
+                                     * the DSP state of slots a and b
+                                     * (le_fx_slot_swap), in order, so each
+                                     * entry it keeps goes on where it now
+                                     * is. */
 } le_perf_log_code;
 
 /* LE_PLOG_HEARD_SOURCE's value: the lane plays its clean take through its
