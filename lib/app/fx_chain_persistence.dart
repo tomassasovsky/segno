@@ -908,6 +908,7 @@ class _SessionBootImage {
   final String device;
   final Map<FxAddress, String?> chains;
   final Map<(int, int), bool> laneMutes;
+
   /// Every source's live monitor; null for an instrument slot with none.
   final Map<int, _SessionBootMonitor?> monitors;
 }
