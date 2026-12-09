@@ -1,6 +1,7 @@
 // The PD trigger driver against a simulated STUSB4500: provisioning a board
-// on the shipped NVM, leaving a provisioned one alone, failures, and decoding
-// the live contract the bench unit reported (#1352).
+// on the shipped NVM, leaving a provisioned one alone, failures, decoding
+// the live contract the bench unit reported (#1352), and renegotiating a
+// contract that takes less than the source offers (SEG-136).
 #include <cassert>
 #include <cstdio>
 #include <cstring>
@@ -118,6 +119,89 @@ void decodesTheContract() {
   assert(pd_trigger_read_contract(&bus, &c) != 0 && c.milliamps == 0);
 }
 
+// The live PDO registers a shipped board powers up with (UM2650's reset
+// values): PDO1 5 V / 1 A with USB comms, PDO2 15 V / 1.5 A, PDO3 20 V / 1 A.
+const uint8_t shippedLive[12] = {0x64, 0x90, 0x01, 0x04, 0x96, 0xB0, 0x04, 0x00,
+                                 0x64, 0x40, 0x06, 0x00};
+
+// A trigger on a 20 V source offering `offer` mA, holding the contract `rdo`.
+void onSource(uint16_t offer, uint32_t rdo, const uint8_t live[12]) {
+  pd_trigger_nvm provisioned;
+  pd_trigger_apply_profile(shipped, provisioned);
+  reset(provisioned);
+  chip.offerMilliamps = offer;
+  chip.regs[0x70] = 3;
+  memcpy(&chip.regs[0x85], live, 12);
+  setRdo(rdo, 200);
+  slept = 0;
+}
+
+// Fixed-supply PDO fields: volts in 50 mV, amps in 10 mA.
+uint32_t pdoVolts(uint32_t p) { return ((p >> 10) & 0x3FF) * 50; }
+uint32_t pdoAmps(uint32_t p) { return (p & 0x3FF) * 10; }
+
+void takesTheOfferWithoutAPowerCycle() {
+  // The shipped board's contract, PDO3 at 1 A of 4.7 A, after the NVM write.
+  onSource(4700, 3u << 28 | 100u << 10 | 470u, shippedLive);
+  assert(pd_trigger_renegotiate(&bus) == PD_TRIGGER_RENEGOTIATE_DONE);
+  assert(chip.softResets == 1 && chip.regs[0x51] == 0x0D);
+  assert(chip.regs[0x70] == 3);
+  assert(pdoVolts(chip.livePdo(0)) == 5000 && pdoAmps(chip.livePdo(0)) == 500);
+  assert((chip.livePdo(0) & 0x0C000000u) == 0);  // no USB comms, no external power
+  assert(pdoVolts(chip.livePdo(1)) == 20000 && pdoAmps(chip.livePdo(1)) == 3000);
+  assert(pdoVolts(chip.livePdo(2)) == 20000 && pdoAmps(chip.livePdo(2)) == 4700);
+  pd_trigger_contract c;
+  assert(pd_trigger_read_contract(&bus, &c) == 0);
+  assert(c.millivolts == 20000 && c.milliamps == 4700 && c.max_milliamps == 4700);
+  // It touched no NVM, and a full contract is left alone.
+  assert(chip.erased == 0 && chip.programmed == 0);
+  assert(pd_trigger_renegotiate(&bus) == PD_TRIGGER_RENEGOTIATE_NOT_NEEDED);
+  assert(chip.softResets == 1);
+
+  // The bench unit before its power cycle: PDO2 at 3 A of 4.7 A, the live
+  // registers already the profile's except PDO3's 5 A.
+  uint8_t profileLive[12];
+  memcpy(profileLive, &chip.regs[0x85], 12);
+  profileLive[8] = (uint8_t)(500 & 0xFF);
+  profileLive[9] = (uint8_t)((profileLive[9] & 0xFC) | (500 >> 8));
+  onSource(4700, 0x4004B1D6u, profileLive);
+  assert(pd_trigger_renegotiate(&bus) == PD_TRIGGER_RENEGOTIATE_DONE);
+  assert(pd_trigger_read_contract(&bus, &c) == 0 && c.milliamps == 4700);
+  assert(chip.regs[0x94] >> 4 == 3);  // PDO3 matched
+
+  // An offer over 5 A is asked for up to the profile's 5 A.
+  onSource(6000, 2u << 28 | 300u << 10 | 600u, shippedLive);
+  assert(pd_trigger_renegotiate(&bus) == PD_TRIGGER_RENEGOTIATE_DONE);
+  assert(pdoAmps(chip.livePdo(2)) == 5000);
+  assert(pd_trigger_read_contract(&bus, &c) == 0 && c.milliamps == 5000);
+}
+
+void aSoftResetIsNotRepeated() {
+  // A source that never answers: the wait ends within a second, and the next
+  // call (or a restarted board's) finds the profile in the live registers.
+  onSource(4700, 3u << 28 | 100u << 10 | 470u, shippedLive);
+  chip.ignoresSoftReset = true;
+  assert(pd_trigger_renegotiate(&bus) == PD_TRIGGER_RENEGOTIATE_NO_CONTRACT);
+  assert(slept >= 1000 && slept <= 1100);
+  assert(pd_trigger_renegotiate(&bus) == PD_TRIGGER_RENEGOTIATE_NOT_NEEDED);
+  assert(chip.softResets == 1);
+}
+
+void leavesOtherContractsAlone() {
+  onSource(4700, 0, shippedLive);  // no explicit contract
+  assert(pd_trigger_renegotiate(&bus) == PD_TRIGGER_RENEGOTIATE_NOT_NEEDED);
+  assert(chip.writes == 0);
+  onSource(3000, 1u << 28 | 50u << 10 | 300u, shippedLive);
+  chip.regs[0x21] = 50;  // a 5 V contract: the source has no 20 V to give
+  assert(pd_trigger_renegotiate(&bus) == PD_TRIGGER_RENEGOTIATE_NOT_NEEDED);
+  assert(chip.writes == 0);
+  onSource(4700, 0x400759D6u, shippedLive);  // already the whole offer
+  assert(pd_trigger_renegotiate(&bus) == PD_TRIGGER_RENEGOTIATE_NOT_NEEDED);
+  assert(chip.writes == 0);
+  chip.present = false;
+  assert(pd_trigger_renegotiate(&bus) == PD_TRIGGER_RENEGOTIATE_NOT_READ);
+}
+
 }  // namespace
 
 int main() {
@@ -125,5 +209,8 @@ int main() {
   leavesAProvisionedBoardAlone();
   failures();
   decodesTheContract();
-  std::puts("PD trigger: provisioning, failures and contract decoding: ALL PASSED");
+  takesTheOfferWithoutAPowerCycle();
+  aSoftResetIsNotRepeated();
+  leavesOtherContractsAlone();
+  std::puts("PD trigger: provisioning, failures, contract decoding and renegotiation: ALL PASSED");
 }
