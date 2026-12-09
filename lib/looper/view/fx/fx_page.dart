@@ -1013,6 +1013,9 @@ class _InputStrip extends StatelessWidget {
     );
     // The instruments beside the jacks while a device is open, as Output
     // routing lists them (#1197); a removed one has no live sound to process.
+    // The selected one keeps its card when the device goes or the instrument
+    // is removed, as the first jack keeps its card with no device, so the
+    // strip always shows whose chain the page is drawing.
     final present = context.select<LooperBloc, bool>(
       (b) => b.state.status.isConnected && b.state.status.devicePresent,
     );
@@ -1020,9 +1023,11 @@ class _InputStrip extends StatelessWidget {
       (b) => b.state.liveSources,
     );
     final instruments = [
-      if (present)
-        for (final source in sources)
-          if (source.kind == LiveSourceKind.instrument) source.source,
+      for (final source in sources)
+        if (source.kind != LiveSourceKind.device &&
+            ((present && source.kind == LiveSourceKind.instrument) ||
+                source.source == selected))
+          source.source,
     ];
     final inputs = [
       for (var input = 0; input < jacks; input++) input,
