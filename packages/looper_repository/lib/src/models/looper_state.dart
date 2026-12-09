@@ -4,6 +4,7 @@ import 'package:looper_repository/src/models/engine_status.dart';
 import 'package:looper_repository/src/models/fx_address.dart';
 import 'package:looper_repository/src/models/fx_chain_envelope.dart';
 import 'package:looper_repository/src/models/input_setup.dart';
+import 'package:looper_repository/src/models/live_source.dart';
 import 'package:looper_repository/src/models/looper_values.dart';
 import 'package:looper_repository/src/models/output_setup.dart';
 import 'package:looper_repository/src/models/track.dart';
@@ -55,6 +56,7 @@ class LooperState extends Equatable {
     this.undoableClear = UndoableClear.none,
     this.editedSinceClear = const {},
     this.outputFxWaiting = const [],
+    this.liveSources = const [],
   });
 
   /// Master loop transport.
@@ -102,6 +104,13 @@ class LooperState extends Equatable {
   /// with that output opens (#1421). Empty while no device is open, and for
   /// those the player dismissed the notice about since the device opened.
   final List<int> outputFxWaiting;
+
+  /// Every source a lane or a live monitor can name (#1197): the open
+  /// device's channels, then the instrument slots that hold an instrument,
+  /// with their names, then the removed instruments a lane still routes, as
+  /// unavailable. Empty sources (an unused slot, a jack the device lacks) are
+  /// not listed.
+  final List<LiveSource> liveSources;
 
   /// What the chromatic tuner hears on its armed input. Disarmed by default,
   /// and disarmed costs nothing — the engine gates detection on the arm.
@@ -314,5 +323,6 @@ class LooperState extends Equatable {
     undoableClear,
     editedSinceClear,
     outputFxWaiting,
+    liveSources,
   ];
 }

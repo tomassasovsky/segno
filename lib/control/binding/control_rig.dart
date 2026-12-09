@@ -63,6 +63,7 @@ final class ControlRig extends Equatable implements RigReads {
     this.bindingTargets = const [],
     this.paramTargets = const [],
     this.mixTargets = const [],
+    this.instrumentNames = const {},
   });
 
   /// Every chain the rig has, by address, with its entries in processing
@@ -83,6 +84,10 @@ final class ControlRig extends Equatable implements RigReads {
   /// Every Mixer control the rig has, in signal order.
   final List<MixValueTarget> mixTargets;
 
+  /// Each instrument's name by its id (#1197), so a binding keyed by an
+  /// instrument names it. A removed instrument is absent.
+  final Map<String, String> instrumentNames;
+
   /// Answers as `LooperRepository.chainEntriesAt` does: a Loop address needs
   /// its lane, and any other stage ignores one.
   @override
@@ -97,5 +102,11 @@ final class ControlRig extends Equatable implements RigReads {
   bool hasMixControl(MixValueTarget target) => mixTargets.contains(target);
 
   @override
-  List<Object?> get props => [chains, bindingTargets, paramTargets, mixTargets];
+  List<Object?> get props => [
+    chains,
+    bindingTargets,
+    paramTargets,
+    mixTargets,
+    instrumentNames,
+  ];
 }

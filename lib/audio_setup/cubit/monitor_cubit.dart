@@ -206,12 +206,12 @@ class MonitorCubit({
   }
 
   Future<void> _restore(bool Function() stillOwned) async {
-    // Scan every hardware input ([kMaxChannels]). The monitor path also
-    // covers instrument sources (#1197), whose saved state belongs to the
-    // instrument (a later part); only inputs with saved state populate the
-    // map.
+    // Scan every source ([kMaxSources]): the hardware inputs and the
+    // instrument slots (#1197), whose Hear live, level, outputs, mute and
+    // effects are kept by source like a jack's. Only sources with saved state
+    // populate the map.
     final loaded = await Future.wait([
-      for (var input = 0; input < kMaxChannels; input++) _restoreInput(input),
+      for (var input = 0; input < kMaxSources; input++) _restoreInput(input),
     ]);
     if (!stillOwned()) return;
     final restored = <int, InputMonitor>{};
