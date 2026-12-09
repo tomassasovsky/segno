@@ -2005,12 +2005,21 @@ static void test_undo_under_a_print_plays_the_undo(void) {
       drain(ab[i]);
       settle_layers(ab[i]);
     }
-    for (int lap = 0; lap < 40; ++lap) {
+    /* The print, waited for as the cache tests do (cache_wait_state): a
+     * tick registers the key, the settle window passes in frames, the render
+     * is waited for without advancing them, and it engages at the next
+     * loop top its run allows (le_run_matches_print: within two tops of the
+     * take's end). Both engines advance alike, so they stay in step. Polls
+     * between pumps let a render slowed by a loaded machine land after
+     * that window, and the print then never engaged. */
+    {
       le_lane_cache_info info;
       le_engine_get_lane_cache(ab[0], 0, 0, &info);
+    }
+    for (int i = 0; i < 2; ++i) pump_frames(ab[i], 0.0f, CACHE_SETTLE);
+    CHECK(cache_wait_state(ab[0], 0, 0, LE_CACHE_CACHED, 30000));
+    for (int q = 0; q < 32 && cache_engaged(ab[0], 0, 0) != 1; ++q) {
       for (int i = 0; i < 2; ++i) pump_frames(ab[i], 0.0f, LOFI_LOOP / 4);
-      if (lap > 8 && cache_engaged(ab[0], 0, 0) == 1) break;
-      test_sleep_ms(5);
     }
     CHECK(cache_engaged(ab[0], 0, 0) == 1 && cache_engaged(ab[1], 0, 0) == 0);
     enum { PRE = 24000, N = 19200 };
