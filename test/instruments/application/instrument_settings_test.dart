@@ -6,8 +6,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:local_storage_client/testing.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/app/settings_mix_persistence.dart';
+import 'package:segno/audio_setup/cubit/monitor_cubit.dart';
 import 'package:segno/control/binding/control_rig.dart';
 import 'package:segno/control/binding/control_rig_reader.dart';
 import 'package:segno/control/binding/control_value_target.dart';
@@ -16,18 +18,35 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/model/owned_setting.dart';
 import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:segno_engine/segno_engine.dart'
-    hide EngineConfig, TrackState, kInstrumentSourceBase, kMaxSources;
+    hide
+        EngineConfig,
+        EngineResult,
+        TrackEffectType,
+        TrackState,
+        kInstrumentSourceBase,
+        kMaxSources;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/fake_audio_engine.dart';
 import '../../helpers/test_log.dart';
+
+/// The test store, with writes to [failing] keys refused.
+class _Store extends FakeKeyValueStore {
+  final Set<String> failing = {};
+
+  @override
+  Future<void> setString(String key, String value) async {
+    if (failing.contains(key)) throw StateError('storage refused $key');
+    await super.setString(key, value);
+  }
+}
 
 void main() {
   const key = 'instruments.working_copy';
   const pad = 6;
   const lead = 5;
 
-  late FakeKeyValueStore store;
+  late _Store store;
   late FakeAudioEngine looperEngine;
   late LooperRepository looper;
   late MockAudioEngine engine;
@@ -35,6 +54,7 @@ void main() {
   late InstrumentRepository instruments;
   late InstrumentSettings settings;
   late MixSettingsCoordinator mix;
+  late FxChainPersistence fx;
   late int minted;
 
   InstrumentSettings build() => InstrumentSettings(
@@ -43,6 +63,7 @@ void main() {
     instruments: instruments,
     settings: SettingsRepository(store: store),
     mix: mix,
+    fxPersistence: fx,
     mintId: () => 'id${minted++}',
   );
 
@@ -57,7 +78,7 @@ void main() {
 
   setUp(() async {
     minted = 0;
-    store = FakeKeyValueStore();
+    store = _Store();
     looperEngine = FakeAudioEngine();
     looper = LooperRepository(
       engine: looperEngine,
@@ -69,6 +90,7 @@ void main() {
       persistence: SettingsMixPersistence(SettingsRepository(store: store)),
       device: () => 'rig',
     );
+    fx = FxChainPersistence(looper: looper);
     engine = MockAudioEngine()..start(MockAudioEngine().defaultConfig);
     snapshots = StreamController<EngineSnapshot>();
     instruments = InstrumentRepository(
@@ -82,6 +104,7 @@ void main() {
 
   tearDown(() async {
     await settings.close();
+    await fx.close();
     await mix.close();
     await instruments.dispose();
     await snapshots.close();
@@ -112,7 +135,8 @@ void main() {
   test('a new instrument is a source, heard live at 75 % to outputs 1-2 '
       '(#1197)', () async {
     expect(looper.isSource(kInstrumentSourceBase), isFalse);
-    await settings.add(soundId: 'pad', name: 'Pad');
+    final added = await settings.add(soundId: 'pad', name: 'Pad');
+    expect(added.hearLive!.isOk, isTrue);
     expect(looper.isSource(kInstrumentSourceBase), isTrue);
     expect(
       looper.state.liveSources.last,
@@ -124,12 +148,33 @@ void main() {
       looper.mixSettingsSnapshot.monitorLevels[kInstrumentSourceBase],
       kNewInstrumentLevel,
     );
+    final saved = SettingsRepository(store: store);
+    expect(await saved.loadMonitorInputMode(kInstrumentSourceBase), 'on');
+    expect(await saved.loadMonitorOutput(kInstrumentSourceBase), 0x3);
+    expect(
+      await saved.loadMonitorVolume(kInstrumentSourceBase),
+      kNewInstrumentLevel,
+    );
     // A restart reports the stored instruments to the looper again.
     looper.setInstrumentSources(const []);
     await settings.close();
     settings = build();
     await settings.load();
     expect(looper.isSource(kInstrumentSourceBase), isTrue);
+  });
+
+  test('a refused level is reported, and Hear live is not switched on at '
+      'unity', () async {
+    store.failing.add('mix_settings');
+    final added = await settings.add(soundId: 'pad', name: 'Pad');
+    expect(added.outcome!.isOk, isTrue);
+    expect(added.hearLive!.isOk, isFalse);
+    expect(looper.monitorMode(kInstrumentSourceBase), MonitorMode.off);
+    expect(
+      await SettingsRepository(store: store)
+          .loadMonitorInputMode(kInstrumentSourceBase),
+      isNull,
+    );
   });
 
   test(
@@ -243,6 +288,25 @@ void main() {
   });
 
   group('remove', () {
+    /// Routes [channel]'s first lane to [input], through the mix.
+    Future<void> routeFirstLane(int channel, int input) async {
+      final current = looper.mixSettingsSnapshot.laneInputs[(channel, 0)] ?? 0;
+      if (current >= 0) {
+        await mix.setRecordingInput(
+          channel: channel,
+          input: current,
+          selected: false,
+        );
+      }
+      final routed = await mix.setRecordingInput(
+        channel: channel,
+        input: input,
+        selected: true,
+      );
+      expect(routed.isOk, isTrue);
+      expect(looper.mixSettingsSnapshot.laneInputs[(channel, 0)], input);
+    }
+
     EngineSnapshot routed({
       required int input,
       le.TrackState state = le.TrackState.playing,
@@ -287,7 +351,10 @@ void main() {
 
     test('keeps a tombstone while recorded material names it', () async {
       await settings.add(soundId: 'pad', name: 'Pad');
+      await routeFirstLane(0, 32);
+      expect(looper.record(), EngineResult.ok);
       looperEngine.nextSnapshot = routed(input: 32);
+      expect(looper.holdsMaterialFrom(32), isTrue);
       final result = await settings.remove('id0');
       expect(result.outcome!.isOk, isTrue);
       expect(stored().instruments, isEmpty);
@@ -335,16 +402,18 @@ void main() {
       setUp(() async {
         await settings.add(soundId: 'keys', name: 'Electric keys');
         for (final channel in [1, 2]) {
-          final routed = await mix.setRecordingInput(
-            channel: channel,
-            input: source,
-            selected: true,
-          );
-          expect(routed.isOk, isTrue);
+          await routeFirstLane(channel, source);
         }
         await mix.setInputPan(input: source, pan: .3);
+        expect(looper.record(channel: 1), EngineResult.ok);
         looperEngine.nextSnapshot = rig();
       });
+
+      /// Track 2's take is cleared.
+      void clearTake() =>
+          looperEngine.nextSnapshot = looperEngine.nextSnapshot.copyWith(
+            tracks: List.generate(8, (_) => const TrackSnapshot.empty()),
+          );
 
       bool routes(int channel) => looper.mixSettingsSnapshot.laneInputs.entries
           .any((e) => e.key.$1 == channel && e.value == source);
@@ -383,7 +452,7 @@ void main() {
         expect(added.outcome!.isOk, isTrue);
         expect(stored().byId('id1')!.slot, 1);
         expect(looper.isSource(source), isFalse);
-        // Once nothing routes the removed instrument, its slot is free.
+        // Unrouted, the take still names it: the slot stays reserved.
         final cleared = await mix.setRecordingInput(
           channel: 1,
           input: source,
@@ -391,8 +460,30 @@ void main() {
         );
         expect(cleared.isOk, isTrue);
         await settings.add(soundId: 'pad', name: 'Pad');
-        expect(stored().byId('id2')!.slot, 0);
+        expect(stored().byId('id2')!.slot, 2);
+        // Once the take is cleared too, nothing names it: the slot is free.
+        clearTake();
+        await settings.add(soundId: 'pad', name: 'Pad');
+        expect(stored().byId('id3')!.slot, 0);
         expect(stored().tombstones, isEmpty);
+      });
+
+      test('a failed write of the definitions leaves the instrument, its '
+          'routes, level, pan and Hear live as they were', () async {
+        final before = looper.mixSettingsSnapshot;
+        store.failing.add(key);
+        final result = await settings.remove('id0');
+        expect(result.outcome!.isOk, isFalse);
+        expect(settings.confirmed.byId('id0'), isNotNull);
+        expect(looper.isSource(source), isTrue);
+        expect(looper.mixSettingsSnapshot.laneInputs, before.laneInputs);
+        expect(looper.mixSettingsSnapshot.monitorLevels[source], .75);
+        expect(looper.inputSetup.pan[source], .3);
+        expect(looper.monitorMode(source), MonitorMode.on);
+        expect(
+          await SettingsRepository(store: store).loadMonitorInputMode(source),
+          'on',
+        );
       });
 
       test("a binding on the removed instrument's level is unavailable and "
@@ -402,6 +493,7 @@ void main() {
         expect(readControlRig(looper).valueResolves(binding), isFalse);
         expect((await mix.setControllerValues({binding: .5})).isOk, isFalse);
         await mix.setRecordingInput(channel: 1, input: source, selected: false);
+        clearTake();
         await settings.add(soundId: 'keys', name: 'Electric keys');
         expect(stored().byId('id1')!.slot, 0);
         final rig = readControlRig(looper);
@@ -409,5 +501,81 @@ void main() {
         expect(rig.valueResolves(const InstrumentLevelTarget('id1')), isTrue);
       });
     });
+
+    test('a take recorded from it keeps its label and its slot after its '
+        "track's input moves to a jack", () async {
+      const source = kInstrumentSourceBase;
+      looperEngine.nextSnapshot = looperEngine.nextSnapshot.copyWith(
+        inputChannels: 2,
+      );
+      await settings.add(soundId: 'keys', name: 'Electric keys');
+      await routeFirstLane(0, source);
+      expect(looper.record(), EngineResult.ok);
+      await routeFirstLane(0, 1);
+      looperEngine.nextSnapshot = routed(input: 1);
+      expect(looper.mixSettingsSnapshot.laneInputs.values, isNot(contains(32)));
+      expect(looper.state.tracks[0].lanes.first.recordedInput, source);
+
+      final result = await settings.remove('id0');
+      expect(result.refusal, isNull);
+      expect(stored().tombstones, const [
+        Tombstone(slot: 0, name: 'Electric keys'),
+      ]);
+      await settings.add(soundId: 'keys', name: 'Keys');
+      expect(stored().byId('id1')!.slot, 1);
+      final l10n = await AppLocalizations.delegate.load(const Locale('en'));
+      expect(
+        l10n.inputName(
+          const {},
+          looper.state.tracks[0].lanes.first.recordedInput,
+          sources: looper.state.liveSources,
+        ),
+        'Removed instrument (Electric keys)',
+      );
+    });
+
+    test(
+      'Hear live is saved and followed by the monitor owner; removal '
+      'forgets it, so the next instrument in the slot starts clean',
+      () async {
+        const source = kInstrumentSourceBase;
+        final saved = SettingsRepository(store: store);
+        MonitorCubit monitors() => MonitorCubit(
+          repository: looper,
+          settings: saved,
+          mixSettings: mix,
+          fxPersistence: fx,
+        );
+        final cubit = monitors();
+        addTearDown(cubit.close);
+        await cubit.load();
+
+        await settings.add(soundId: 'keys', name: 'Electric keys');
+        await pumpEventQueue();
+        expect(cubit.state.forInput(source).mode, MonitorMode.on);
+        expect(cubit.state.forInput(source).outputMask, 0x3);
+        expect(cubit.state.forInput(source).volume, kNewInstrumentLevel);
+        cubit.addEffect(source, type: TrackEffectType.reverb);
+        await pumpEventQueue();
+        await fx.flush();
+        expect(await saved.loadMonitorEffects(source), isNotNull);
+
+        await settings.remove('id0');
+        await pumpEventQueue();
+        await fx.flush();
+        expect(cubit.state.hasInput(source), isFalse);
+        expect(looper.hasMonitor(source), isFalse);
+        expect(await saved.loadMonitorInputMode(source), isNull);
+        expect(await saved.loadMonitorOutput(source), isNull);
+        expect(await saved.loadMonitorEffects(source), isNull);
+        expect(await saved.loadMonitorVolume(source), isNull);
+
+        // A restart restores nothing for the slot.
+        final restarted = monitors();
+        addTearDown(restarted.close);
+        await restarted.load();
+        expect(restarted.state.hasInput(source), isFalse);
+      },
+    );
   });
 }

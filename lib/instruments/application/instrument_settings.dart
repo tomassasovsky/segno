@@ -1,5 +1,6 @@
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/instruments/application/instruments_family.dart';
 import 'package:segno/logging/log_sink.dart';
@@ -15,9 +16,10 @@ enum RemoveRefusal {
   /// A track is capturing (or about to capture) from the instrument.
   capturing,
 
-  /// The instrument's routes, level and pan could not be cleared (the mix
-  /// refused or could not be saved); the instrument stays.
-  routes,
+  /// The instrument was removed, but its routes, level, pan or saved Hear
+  /// live could not all be cleared (the mix refused or a save failed). Its
+  /// label keeps the slot reserved while anything still names it.
+  notCleared,
 }
 
 /// A new instrument's Hear live level (D9: On at 75 %, to outputs 1-2).
@@ -34,15 +36,19 @@ const double kNewInstrumentLevel = 0.75;
 /// source.
 class InstrumentSettings {
   /// Builds the owner over [looper]'s lifetime, [instruments] and
-  /// [settings]' record. [_mintId] gives each new instrument its identity.
+  /// [settings]' record. An instrument's live monitor is saved and forgotten
+  /// through the FX persistence, the path every live monitor's is.
+  /// [_mintId] gives each new instrument its identity.
   new({
     required LooperRepository looper,
     required InstrumentRepository instruments,
     required SettingsRepository settings,
     required this._mix,
+    required this._fxPersistence,
     required LogSink log,
     this._mintId = SlotIds.mint,
   }) : _looper = looper,
+       _settings = settings,
        repository = instruments,
        owner = SettingsOwner(
          log: log,
@@ -55,6 +61,8 @@ class InstrumentSettings {
        );
 
   final LooperRepository _looper;
+  final SettingsRepository _settings;
+  final FxChainPersistence _fxPersistence;
   final MixSettingsCoordinator _mix;
   final String Function() _mintId;
 
@@ -76,48 +84,81 @@ class InstrumentSettings {
   /// Adds an instrument named [name] playing [soundId] with its defaults in
   /// the first free slot, or says why it cannot. New instruments start with
   /// their MIDI and computer keys off, and Hear live On at 75 % to outputs
-  /// 1-2 (D9). A removed instrument's label no lane routes any more is
-  /// dropped first, so its slot is free again; one a lane still routes keeps
-  /// its slot.
-  Future<({AddRefusal? refusal, SettingOutcome? outcome})> add({
-    required String soundId,
-    required String name,
-  }) async {
+  /// 1-2 (D9), saved like every live monitor; `hearLive` says whether that
+  /// took (null when no instrument was added). A removed instrument's label
+  /// that nothing names any more ([LooperRepository.sourceNamed]) is dropped
+  /// first, so its slot is free again; one still named keeps its slot.
+  Future<
+    ({AddRefusal? refusal, SettingOutcome? outcome, SettingOutcome? hearLive})
+  >
+  add({required String soundId, required String name}) async {
     final defaults = repository.soundDefaults(soundId);
     if (defaults == null) {
       return (
         refusal: null,
         outcome: const SettingOutcome(SettingStatus.rejected),
+        hearLive: null,
       );
     }
     final id = _mintId();
-    final probe = _withoutUnroutedLabels(owner.live)
+    final probe = _withoutUnnamedLabels(owner.live)
         .add(id: id, name: name, soundId: soundId, params: defaults);
-    if (probe.refusal != null) return (refusal: probe.refusal, outcome: null);
+    if (probe.refusal != null) {
+      return (refusal: probe.refusal, outcome: null, hearLive: null);
+    }
     final outcome = await owner.update(
       (live) =>
-          _withoutUnroutedLabels(live)
+          _withoutUnnamedLabels(live)
               .add(id: id, name: name, soundId: soundId, params: defaults)
               .copy ??
           live,
     );
     final source = confirmed.byId(id)?.source;
-    if (outcome.isOk && source != null) {
-      _looper
-        ..setMonitorOutput(input: source, mask: 0x3)
-        ..setMonitorInputMode(input: source, mode: MonitorMode.on);
-      await _mix.setMonitorVolume(input: source, volume: kNewInstrumentLevel);
+    if (!outcome.isOk || source == null) {
+      return (refusal: null, outcome: outcome, hearLive: null);
     }
-    return (refusal: null, outcome: outcome);
+    return (refusal: null, outcome: outcome, hearLive: await _hearLive(source));
   }
 
-  /// [copy] without the removed instruments' labels that no lane routes any
-  /// more.
-  InstrumentsWorkingCopy _withoutUnroutedLabels(InstrumentsWorkingCopy copy) {
-    final routed = _looper.mixSettingsSnapshot.laneInputs.values.toSet();
+  /// Starts [source]'s Hear live: the level first, so a refused level never
+  /// leaves the monitor on at unity, then On to outputs 1-2, saved through
+  /// the live monitors' persistence (the monitor owner follows the
+  /// repository's announce).
+  Future<SettingOutcome> _hearLive(int source) async {
+    final level = await _mix.setMonitorVolume(
+      input: source,
+      volume: kNewInstrumentLevel,
+    );
+    if (!level.isOk) {
+      return SettingOutcome(
+        switch (level.status) {
+          MixSettingsStatus.superseded => SettingStatus.superseded,
+          MixSettingsStatus.recoveryRequired => SettingStatus.recoveryRequired,
+          _ => SettingStatus.rejected,
+        },
+        engineResult: level.engineResult,
+        error: level.error,
+      );
+    }
+    _looper
+      ..setMonitorOutput(input: source, mask: 0x3)
+      ..setMonitorInputMode(input: source, mode: MonitorMode.on);
+    try {
+      await _fxPersistence.saveConfirmed(
+        FxAddress(stage: FxStage.input, index: source),
+        _settings,
+      );
+    } on Object catch (error) {
+      return SettingOutcome(SettingStatus.rejected, error: error);
+    }
+    return const SettingOutcome(SettingStatus.applied);
+  }
+
+  /// [copy] without the removed instruments' labels nothing names any more.
+  InstrumentsWorkingCopy _withoutUnnamedLabels(InstrumentsWorkingCopy copy) {
     var next = copy;
     for (final t in copy.tombstones) {
-      if (!routed.contains(kInstrumentSourceBase + t.slot)) {
+      if (!_looper.sourceNamed(kInstrumentSourceBase + t.slot)) {
         next = next.clearTombstone(t.slot);
       }
     }
@@ -157,11 +198,15 @@ class InstrumentSettings {
       _edit(id, (i) => i.copyWith(keys: keys));
 
   /// Removes [id] (D7). Refused while a track captures from it (or waits
-  /// to). Its level, pan and live monitor are forgotten and its routes are
-  /// cleared, except on tracks whose lanes hold material from it: those keep
-  /// the route, and a tombstone keeps its name and slot so the recording
-  /// stays labelled and no later instrument takes the slot. When the routes
-  /// cannot be cleared, the instrument stays.
+  /// to). The definitions are written first, with a label holding its name
+  /// and slot, so a failed write leaves everything as it was. Then its
+  /// level, pan and live monitor (in the engine and in settings) are
+  /// forgotten and its routes cleared, except on tracks holding a take
+  /// recorded from it ([LooperRepository.holdsMaterialFrom]), which keep the
+  /// route. The label stays while anything still names the slot
+  /// ([LooperRepository.sourceNamed]): a recording stays labelled and no
+  /// later instrument takes the slot. If the routes, level, pan or saved
+  /// Hear live cannot all be cleared, [RemoveRefusal.notCleared] says so.
   Future<({RemoveRefusal? refusal, SettingOutcome? outcome})> remove(
     String id,
   ) async {
@@ -170,23 +215,32 @@ class InstrumentSettings {
       return (refusal: RemoveRefusal.unknown, outcome: null);
     }
     final source = instrument.source;
-    var material = false;
     for (final track in _looper.state.tracks) {
       final fed = track.lanes.any((lane) => lane.inputChannel == source);
-      if (!fed) continue;
-      if (track.isCapturing || track.pendingLaunch != null) {
+      if (fed && (track.isCapturing || track.pendingLaunch != null)) {
         return (refusal: RemoveRefusal.capturing, outcome: null);
       }
-      material |= track.lanes.any(
-        (lane) => lane.inputChannel == source && lane.hasContent,
-      );
     }
-    final retired = await _mix.retireSource(source: source);
-    if (!retired.isOk) return (refusal: RemoveRefusal.routes, outcome: null);
-    _looper.retireSourceMonitor(source);
     final outcome = await owner.update(
-      (live) => live.remove(id, keepLabel: material),
+      (live) => live.remove(id, keepLabel: true),
     );
+    if (!outcome.isOk) return (refusal: null, outcome: outcome);
+    final retired = await _mix.retireSource(source: source);
+    _looper.retireSourceMonitor(source);
+    var forgotten = true;
+    try {
+      await _fxPersistence.forgetMonitor(source, _settings);
+    } on Object {
+      forgotten = false;
+    }
+    if (!retired.isOk || !forgotten) {
+      return (refusal: RemoveRefusal.notCleared, outcome: outcome);
+    }
+    if (!_looper.sourceNamed(source)) {
+      // Nothing names the slot: its label is dropped now. A failed write
+      // only leaves it until the next add drops it.
+      await owner.update((live) => live.clearTombstone(instrument.slot));
+    }
     return (refusal: null, outcome: outcome);
   }
 

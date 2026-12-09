@@ -1358,6 +1358,16 @@ class SettingsRepository {
   Future<void> saveMonitorEffects(int input, String encoded) =>
       _store.setString(_monitorFxKey(input), encoded);
 
+  /// Forgets [input]'s saved live monitor: its mode, outputs, mute and
+  /// effect chain, so a restore finds nothing saved for it. The level is the
+  /// mix settings' and is not touched here.
+  Future<void> clearMonitor(int input) async {
+    await _store.remove(_monitorInputModeKey(input));
+    await _store.remove(_monitorOutKey(input));
+    await _store.remove(_monitorMuteKey(input));
+    await _store.remove(_monitorFxKey(input));
+  }
+
   // ---- structural output gate ----
 
   /// Loads hardware [output]'s gate flag on [device]. `null` means the key was

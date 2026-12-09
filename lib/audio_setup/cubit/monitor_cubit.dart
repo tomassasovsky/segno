@@ -49,6 +49,13 @@ class MonitorState extends Equatable {
     sessionTransitionActive: sessionTransitionActive,
   );
 
+  /// Returns a copy with no entry for [input].
+  MonitorState withoutInput(int input) => MonitorState(
+    inputs: {...inputs}..remove(input),
+    restoreFailed: restoreFailed,
+    sessionTransitionActive: sessionTransitionActive,
+  );
+
   @override
   List<Object?> get props => [inputs, restoreFailed, sessionTransitionActive];
 }
@@ -349,6 +356,16 @@ class MonitorCubit({
     // repository really is the authority this treats it as.
     if (!_restored) {
       _heldReads.add(input);
+      return;
+    }
+    // A removed instrument's monitor is forgotten, not switched off
+    // (`retireSourceMonitor`, #1197 D7): its saved record is cleared by the
+    // instruments' owner, and saving it here as disabled would bring the
+    // record back for the next instrument to take that slot.
+    if (input >= kInstrumentSourceBase && !_repository.hasMonitor(input)) {
+      if (!state.hasInput(input)) return;
+      _cancelEditorTimers(input);
+      emit(state.withoutInput(input));
       return;
     }
     final current = state.forInput(input);

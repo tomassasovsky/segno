@@ -112,6 +112,7 @@ class AppRuntime {
             instruments: instruments,
             settings: settings,
             mix: mix,
+            fxPersistence: fxPersistence,
           );
     owners = SettingsOwners([
       ...tempo.owners,

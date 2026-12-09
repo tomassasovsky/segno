@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:looper_repository/looper_repository.dart'
-    show LiveSource, LooperRepository;
+    show LiveSource, LooperRepository, areInstrumentSources;
 import 'package:segno/looper/application/settings_owner.dart';
 import 'package:segno/looper/model/owned_setting.dart';
 import 'package:settings_repository/settings_repository.dart';
@@ -105,18 +105,23 @@ final class InstrumentsFamily
   @override
   Stream<EngineResult> get failures => const Stream.empty();
 
-  /// Drives the engine from [live]; a copy the repository refuses changes
-  /// nothing, and the owner rolls the stored record back.
+  /// Drives the engine from [live] and reports its sources to the looper; a
+  /// copy either refuses changes nothing, and the owner rolls the stored
+  /// record back. The sources are checked before the engine is driven, so
+  /// an applied copy is always reported.
   @override
   EngineResult request(
     InstrumentsWorkingCopy live,
     InstrumentsWorkingCopy durable,
     Object? edit,
   ) {
+    final sources = sourcesOf(live);
+    if (!areInstrumentSources(sources)) return EngineResult.invalid;
     final result = _instruments.apply(live);
     if (!result.isOk) return result;
     _value = live;
-    return _looper.setInstrumentSources(sourcesOf(live));
+    _looper.setInstrumentSources(sources);
+    return result;
   }
 
   /// [copy]'s instruments and kept labels as the looper's sources.

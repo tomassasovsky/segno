@@ -67,3 +67,19 @@ class LiveSource extends Equatable {
   @override
   List<Object?> get props => [source, kind, instrument, name];
 }
+
+/// Whether [sources] can be the looper's instrument sources
+/// (`LooperRepository.setInstrumentSources`): instruments and removed
+/// instruments only, each inside the instrument slots, no slot twice.
+bool areInstrumentSources(List<LiveSource> sources) {
+  final slots = <int>{};
+  for (final source in sources) {
+    if (source.kind == LiveSourceKind.device ||
+        source.source < kInstrumentSourceBase ||
+        source.source >= kMaxSources ||
+        !slots.add(source.source)) {
+      return false;
+    }
+  }
+  return true;
+}

@@ -280,25 +280,34 @@ void main() {
   });
 
   group('retiring an instrument source', () {
-    test('keeps the route on a track with its material and clears the '
-        'route on an empty track, with its level and pan', () {
-      engine.nextSnapshot = _rig(
-        inputs: const {1: _slot0, 2: _slot0},
-        material: const {1},
-      );
+    test('keeps the route on a track holding a take recorded from it and '
+        'clears the others, with its level and pan', () {
+      const inputs = {1: _slot0, 2: _slot0, 3: _slot0};
+      engine.nextSnapshot = _rig(inputs: inputs);
       final repo = start()..setInstrumentSources(const [_keys]);
       final routed = repo.mixSettingsSnapshot.copyWith(
-        laneInputs: const {(1, 0): _slot0, (2, 0): _slot0},
+        laneInputs: const {(1, 0): _slot0, (2, 0): _slot0, (3, 0): 1},
         monitorLevels: const {_slot0: 0.75},
         inputSetup: InputSetup(pan: const {_slot0: 0.2}),
       );
       expect(repo.applyMixSettings(routed), EngineResult.ok);
+      expect(repo.record(channel: 1), EngineResult.ok);
+      expect(repo.record(channel: 3), EngineResult.ok);
+      // Track 4 holds a take from jack 1 and is routed to the slot now.
+      expect(
+        repo.setLaneInput(channel: 3, lane: 0, inputChannel: _slot0),
+        EngineResult.ok,
+      );
+      engine.nextSnapshot = _rig(inputs: inputs, material: const {1, 3});
+      expect(repo.holdsMaterialFrom(_slot0), isTrue);
+      expect(repo.holdsMaterialFrom(1), isTrue);
       final retired = repo.prepareRetireSource(
         repo.mixSettingsSnapshot,
         source: _slot0,
       );
       expect(retired!.laneInputs[(1, 0)], _slot0);
       expect(retired.laneInputs[(2, 0)], -1);
+      expect(retired.laneInputs[(3, 0)], -1);
       expect(retired.monitorLevels.containsKey(_slot0), isFalse);
       expect(retired.inputSetup.pan.containsKey(_slot0), isFalse);
       final all = repo.prepareRetireSource(
@@ -331,16 +340,58 @@ void main() {
       expect(repo.retireSourceMonitor(0), EngineResult.invalid);
     });
 
-    test('forgets the live monitor preferences', () {
+    test('forgets the live monitor', () async {
       final repo = start()
         ..setInstrumentSources(const [_keys])
         ..setMonitorInputMode(input: _slot0, mode: MonitorMode.on)
         ..setMonitorOutput(input: _slot0, mask: 0xc)
-        ..setMonitorMute(input: _slot0, muted: true);
+        ..setMonitorMute(input: _slot0, muted: true)
+        ..setMonitorEffects(
+          input: _slot0,
+          effects: [BuiltInEffect(type: TrackEffectType.drive)],
+        );
+      expect(repo.hasMonitor(_slot0), isTrue);
+      final announced = <int>[];
+      final watch = repo.monitorChanges.listen(announced.add);
+      addTearDown(watch.cancel);
       expect(repo.retireSourceMonitor(_slot0), EngineResult.ok);
+      expect(repo.hasMonitor(_slot0), isFalse);
+      expect(repo.allMonitors().keys, isNot(contains(_slot0)));
       expect(repo.monitorMode(_slot0), MonitorMode.off);
       expect(repo.monitorOutput(_slot0), 0x3);
       expect(repo.monitorMuted(_slot0), isFalse);
+      expect(repo.monitorEffects(_slot0), isEmpty);
+      expect(engine.monitorInputEnabled[_slot0], isFalse);
+      await pumpEventQueue();
+      expect(announced, contains(_slot0));
+    });
+
+    test('a slot is named while a route, a level, a pan or a take names '
+        'it', () {
+      engine.nextSnapshot = _rig(inputs: const {0: _slot0});
+      final repo = start()..setInstrumentSources(const [_keys]);
+      expect(repo.sourceNamed(_slot0), isFalse);
+      final base = repo.mixSettingsSnapshot;
+      for (final named in [
+        base.copyWith(laneInputs: const {(0, 0): _slot0}),
+        base.copyWith(monitorLevels: const {_slot0: 0.5}),
+        base.copyWith(inputSetup: InputSetup(pan: const {_slot0: 0.5})),
+      ]) {
+        expect(repo.applyMixSettings(named), EngineResult.ok);
+        expect(repo.sourceNamed(_slot0), isTrue);
+        expect(repo.applyMixSettings(base), EngineResult.ok);
+        expect(repo.sourceNamed(_slot0), isFalse);
+      }
+      expect(
+        repo.applyMixSettings(
+          base.copyWith(laneInputs: const {(0, 0): _slot0}),
+        ),
+        EngineResult.ok,
+      );
+      expect(repo.record(), EngineResult.ok);
+      expect(repo.applyMixSettings(base), EngineResult.ok);
+      engine.nextSnapshot = _rig(material: const {0});
+      expect(repo.sourceNamed(_slot0), isTrue);
     });
   });
 }
