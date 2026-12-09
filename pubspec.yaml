@@ -124,7 +124,7 @@ dev_dependencies:
     path: packages/touch_calibration_client
   usb_storage_client:
     path: packages/usb_storage_client
-  very_good_analysis: ^11.0.0
+  very_good_analysis: ^11.1.0
   wifi_client:
     path: packages/wifi_client
 
