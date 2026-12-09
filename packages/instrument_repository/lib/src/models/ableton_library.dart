@@ -1,0 +1,140 @@
+import 'package:equatable/equatable.dart';
+import 'package:instrument_repository/src/models/sound.dart';
+
+/// A place the library reads Live presets from.
+sealed class PresetPlace extends Equatable {
+  const new(this.path);
+
+  /// The folder walked.
+  final String path;
+}
+
+/// The console's own storage.
+final class InternalPresets extends PresetPlace {
+  /// Internal's presets folder at [path].
+  const new(super.path);
+
+  @override
+  List<Object?> get props => [path];
+}
+
+/// A mounted USB drive, walked from its root.
+final class DrivePresets extends PresetPlace {
+  /// The drive of attach [generation], labelled [label], mounted at [path].
+  const new({
+    required this.generation,
+    required this.label,
+    required String path,
+  }) : super(path);
+
+  /// The drive's attach generation: a replug is a new drive.
+  final int generation;
+
+  /// The label the user gave the drive (may be empty).
+  final String label;
+
+  @override
+  List<Object?> get props => [generation, label, path];
+}
+
+/// One preset file the library found.
+class AbletonPresetEntry extends Equatable {
+  /// Creates an [AbletonPresetEntry].
+  const new({
+    required this.name,
+    required this.device,
+    required this.folderPath,
+    required this.place,
+    required this.path,
+    this.sound,
+  });
+
+  /// The preset's name as Live's browser shows it.
+  final String name;
+
+  /// Its device's element name (`Drift`; a rack's own device for a rack).
+  final String device;
+
+  /// The folders between [place]'s root and the file, outermost first.
+  final List<String> folderPath;
+
+  /// Live's folder it sits in (`Bass`): the innermost of [folderPath], or
+  /// empty at the place's root.
+  String get folder => folderPath.isEmpty ? '' : folderPath.last;
+
+  /// Where it was found.
+  final PresetPlace place;
+
+  /// The file.
+  final String path;
+
+  /// What an instrument plays from it, or null when this build cannot play
+  /// it (a device it does not have, a rack, or a preset missing a
+  /// parameter). An instrument keeps these values: it plays on after the
+  /// drive is removed.
+  final AbletonSound? sound;
+
+  /// Whether an instrument can play it.
+  bool get playable => sound != null;
+
+  @override
+  List<Object?> get props => [name, device, folderPath, place, path, sound];
+}
+
+/// One of Live's folders within a device: its presets, by name.
+class AbletonFolder extends Equatable {
+  /// Creates an [AbletonFolder].
+  const new({required this.name, required this.presets});
+
+  /// The folder's name; empty for presets at a place's root.
+  final String name;
+
+  /// Its presets from every place, by name, Internal's before a drive's.
+  final List<AbletonPresetEntry> presets;
+
+  @override
+  List<Object?> get props => [name, presets];
+}
+
+/// One device's presets, by Live folder.
+class AbletonDeviceGroup extends Equatable {
+  /// Creates an [AbletonDeviceGroup].
+  const new({
+    required this.device,
+    required this.playable,
+    required this.folders,
+  });
+
+  /// The device's element name (`Drift`).
+  final String device;
+
+  /// Whether this build plays the device.
+  final bool playable;
+
+  /// Its folders, by name.
+  final List<AbletonFolder> folders;
+
+  @override
+  List<Object?> get props => [device, playable, folders];
+}
+
+/// The Ableton section of the sound library: every preset found on Internal
+/// and the mounted drives, device then Live folder then preset.
+class AbletonLibrary extends Equatable {
+  /// Creates an [AbletonLibrary].
+  const new({this.devices = const [], this.scanning = false});
+
+  /// The devices with presets: those this build plays first, each part by
+  /// name.
+  final List<AbletonDeviceGroup> devices;
+
+  /// Whether a place is being read; what it holds appears when it is done.
+  final bool scanning;
+
+  /// The group of [device], or null when no preset of it was found.
+  AbletonDeviceGroup? byDevice(String device) =>
+      devices.where((d) => d.device == device).firstOrNull;
+
+  @override
+  List<Object?> get props => [devices, scanning];
+}

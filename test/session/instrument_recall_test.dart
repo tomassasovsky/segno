@@ -23,6 +23,7 @@ import 'package:segno/session/session.dart';
 import 'package:segno_engine/segno_engine.dart'
     show
         EngineSnapshot,
+        InstrumentDevice,
         InstrumentRoute,
         MidiClient,
         MockAudioEngine,
@@ -377,6 +378,53 @@ void main() {
       expect(looper.monitorMode(source('id0')), MonitorMode.on);
     },
   );
+
+  test('a session keeps a Live device sound as its values: it plays again '
+      'with no preset file anywhere, and a device this build lacks is '
+      'reported like an unknown sound (SEG-109)', () async {
+    final drift = AbletonSound(
+      device: 'Drift',
+      presetName: 'Bass One',
+      values: {
+        for (final p in repository.parametersOfDevice('Drift')) p.name: p.min,
+      },
+    );
+    for (final name in ['Drift', 'Glass']) {
+      final added = await instruments.addAbletonPreset(
+        sound: drift,
+        name: name,
+      );
+      expect(added.outcome!.isOk, isTrue);
+    }
+    await session.saveAs('Devices');
+    await rewrite('Devices', (m) {
+      final definitions =
+          (m['instruments'] as Map<String, dynamic>)['definitions'] as List;
+      ((definitions.last as Map<String, dynamic>)['ableton']
+              as Map<String, dynamic>)['device'] =
+          'A device this build lacks';
+    });
+    await instruments.chooseSound('id0', 'pad');
+    await instruments.remove('id1');
+    await session.saveAs('Other');
+    expect(synth.simulatedDevice(0), isNull);
+
+    await session.open(await idOf('Devices'));
+    await tick();
+
+    expect(session.state.status, SessionStatus.success);
+    expect(session.state.unavailableInstruments, ['Glass']);
+    expect(repository.state.unavailable, {'id1'});
+    expect(instruments.confirmed.byId('id0')!.sound, drift);
+    expect(
+      (instruments.confirmed.byId('id1')!.sound as AbletonSound).device,
+      'A device this build lacks',
+    );
+    expect(synth.simulatedDevice(0), InstrumentDevice.drift);
+    expect(synth.simulatedDevice(1), isNull);
+    expect(synth.snapshot().instruments.patches[0], -1);
+    expect(looper.isSource(source('id1')), isTrue);
+  });
 
   test('a recalled MIDI device that is not plugged in leaves the instrument '
       'disconnected, its device kept', () async {

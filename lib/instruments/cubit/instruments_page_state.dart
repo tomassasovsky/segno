@@ -159,8 +159,9 @@ class InstrumentsPageState extends Equatable {
     return list.isEmpty ? null : list.first;
   }
 
-  /// The sound [id], or null when this build has none.
-  InstrumentSound? sound(String id) {
+  /// The sound [id], or null when this build has none or [id] is null (a
+  /// Live device's sound).
+  InstrumentSound? sound(String? id) {
     for (final group in library) {
       for (final s in group.sounds) {
         if (s.id == id) return s;

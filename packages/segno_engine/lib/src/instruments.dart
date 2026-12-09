@@ -34,6 +34,50 @@ const int kMaxInstrumentRemaps = LE_INST_MAX_REMAPS;
 /// Notes one remap plays, mirroring the native `LE_INST_REMAP_NOTES`.
 const int kMaxRemapNotes = LE_INST_REMAP_NOTES;
 
+/// A device an instrument slot plays instead of a patch (SEG-109): a
+/// synthesizer with its own parameters, rendered in stereo. Mirrors the
+/// native `LE_INST_DEVICE_*` ids; [params] is the device's parameter count,
+/// its native `le_<device>_param` order being the order
+/// `InstrumentHost.setInstrumentDevice` takes the values in.
+enum InstrumentDevice {
+  /// Drift (`le_drift_param`).
+  drift(LE_INST_DEVICE_DRIFT),
+
+  /// Operator (`le_operator_param`).
+  operator(LE_INST_DEVICE_OPERATOR),
+
+  /// Meld (`le_meld_param`).
+  meld(LE_INST_DEVICE_MELD),
+
+  /// Analog (`le_analog_param`).
+  analog(LE_INST_DEVICE_ANALOG),
+
+  /// Electric (`le_electric_param`).
+  electric(LE_INST_DEVICE_ELECTRIC),
+
+  /// Tension (`le_tension_param`).
+  tension(LE_INST_DEVICE_TENSION),
+
+  /// Collision (`le_collision_param`).
+  collision(LE_INST_DEVICE_COLLISION);
+
+  new(this.id);
+
+  /// The native device id.
+  final int id;
+
+  /// How many parameters the device takes.
+  int get params => switch (this) {
+    drift => le_drift_param.LE_DRIFT_PARAMS.value,
+    operator => le_operator_param.LE_OPERATOR_PARAMS.value,
+    meld => le_meld_param.LE_MELD_PARAMS.value,
+    analog => le_analog_param.LE_ANALOG_PARAMS.value,
+    electric => le_electric_param.LE_ELECTRIC_PARAMS.value,
+    tension => le_tension_param.LE_TENSION_PARAMS.value,
+    collision => le_collision_param.LE_COLLISION_PARAMS.value,
+  };
+}
+
 /// What a remap matches.
 enum MidiRemapKind {
   /// A note number (Note On starts the chord, its Note Off releases it).

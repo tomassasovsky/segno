@@ -18,6 +18,7 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/widgets.dart';
 import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
 import 'package:instrument_repository/instrument_repository.dart';
+import 'package:instrument_repository/system.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:looper_repository/system.dart';
 import 'package:midi_device_repository/midi_device_repository.dart';
@@ -267,6 +268,24 @@ Future<void> runSegno(
     guards: registry,
     storageIo: const NativeStorageIo(),
   );
+  // The Live device presets on Internal and on every readable USB drive,
+  // read again when a drive is mounted or removed (SEG-109). An instrument
+  // keeps a preset's values, so it plays on after its drive is removed.
+  final abletonLibrary = AbletonLibraryRepository(
+    scan: PresetLibrary.scan,
+    internalRoot: defaultPresetsRoot,
+    drives: storage.volumes.map(
+      (volumes) => [
+        for (final volume in volumes)
+          if (volume.readable)
+            DrivePresets(
+              generation: volume.generation,
+              label: volume.label,
+              path: volume.mountPoint!,
+            ),
+      ],
+    ),
+  );
   // Captures every plugged-in MIDI input (hotplug, persistence of the page's
   // controller). Held independent of the engine so MIDI changes never
   // restart audio.
@@ -330,6 +349,7 @@ Future<void> runSegno(
         performanceRepository: performance,
         backingRepository: backing,
         instrumentRepository: instruments,
+        abletonLibrary: abletonLibrary,
         updates: updates,
         wifi: wifi,
         brightness: BrightnessRepository(client: brightness),

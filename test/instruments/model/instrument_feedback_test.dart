@@ -9,8 +9,7 @@ void main() {
     id: 'k',
     slot: 0,
     name: 'Keys',
-    soundId: 'keys',
-    params: [52, 60, 45],
+    sound: PatchSound(id: 'keys', params: [52, 60, 45]),
     midi: MidiNoteInput(enabled: true, deviceId: 'usb'),
   );
   const open = InputMonitor(input: 32, mode: MonitorMode.on, volume: 0.75);

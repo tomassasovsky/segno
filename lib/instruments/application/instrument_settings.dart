@@ -102,7 +102,41 @@ class InstrumentSettings {
   Future<void> load() => owner.load();
 
   /// Adds an instrument named [name] playing [soundId] with its defaults in
-  /// the first free slot, or says why it cannot. New instruments start with
+  /// the first free slot, or says why it cannot; [_addSound] says how.
+  Future<
+    ({AddRefusal? refusal, SettingOutcome? outcome, SettingOutcome? hearLive})
+  >
+  add({required String soundId, required String name}) {
+    final defaults = repository.soundDefaults(soundId);
+    if (defaults == null) return Future.value(_addRejected);
+    return _addSound(PatchSound(id: soundId, params: defaults), name);
+  }
+
+  /// Adds an instrument named [name] playing a Live device preset's [sound]
+  /// (every value it holds) in the first free slot, as [add] does. Rejected
+  /// when this build cannot play it ([InstrumentRepository.plays]). The
+  /// instrument keeps the values, not the preset file.
+  Future<
+    ({AddRefusal? refusal, SettingOutcome? outcome, SettingOutcome? hearLive})
+  >
+  addAbletonPreset({required AbletonSound sound, required String name}) {
+    if (!repository.plays(sound)) return Future.value(_addRejected);
+    return _addSound(sound, name);
+  }
+
+  static const ({
+    AddRefusal? refusal,
+    SettingOutcome? outcome,
+    SettingOutcome? hearLive,
+  })
+  _addRejected = (
+    refusal: null,
+    outcome: SettingOutcome(SettingStatus.rejected),
+    hearLive: null,
+  );
+
+  /// Adds an instrument named [name] playing [sound] in the first free
+  /// slot, or says why it cannot. New instruments start with
   /// their MIDI and computer keys off, and Hear live On at 75 % to outputs
   /// 1-2 (D9), saved like every live monitor; `hearLive` says whether that
   /// took (null when no instrument was added). Every removed instrument's
@@ -112,15 +146,7 @@ class InstrumentSettings {
   Future<
     ({AddRefusal? refusal, SettingOutcome? outcome, SettingOutcome? hearLive})
   >
-  add({required String soundId, required String name}) async {
-    final defaults = repository.soundDefaults(soundId);
-    if (defaults == null) {
-      return (
-        refusal: null,
-        outcome: const SettingOutcome(SettingStatus.rejected),
-        hearLive: null,
-      );
-    }
+  _addSound(Sound sound, String name) async {
     final id = _mintId();
     final released = <Tombstone>{};
     for (final label in owner.live.tombstones) {
@@ -139,17 +165,13 @@ class InstrumentSettings {
       return next;
     }
 
-    final probe = withNew(owner.live)
-        .add(id: id, name: name, soundId: soundId, params: defaults);
+    final probe = withNew(owner.live).add(id: id, name: name, sound: sound);
     if (probe.refusal != null) {
       return (refusal: probe.refusal, outcome: null, hearLive: null);
     }
     final outcome = await owner.update(
       (live) =>
-          withNew(live)
-              .add(id: id, name: name, soundId: soundId, params: defaults)
-              .copy ??
-          live,
+          withNew(live).add(id: id, name: name, sound: sound).copy ?? live,
     );
     final source = confirmed.byId(id)?.source;
     if (!outcome.isOk || source == null) {
@@ -265,18 +287,54 @@ class InstrumentSettings {
     if (defaults == null) {
       return Future.value(const SettingOutcome(SettingStatus.rejected));
     }
-    return _edit(id, (i) => i.copyWith(soundId: soundId, params: defaults));
+    return _edit(
+      id,
+      (i) => i.copyWith(
+        sound: PatchSound(id: soundId, params: defaults),
+      ),
+    );
   }
 
-  /// Writes [id]'s parameter draft, which ends with the write; without a
-  /// draft nothing changes.
+  /// Commits a Live device preset's [sound] for [id]: every value it holds
+  /// is applied. Rejected when this build cannot play it.
+  Future<SettingOutcome> chooseAbletonPreset(String id, AbletonSound sound) {
+    if (!repository.plays(sound)) {
+      return Future.value(const SettingOutcome(SettingStatus.rejected));
+    }
+    return _edit(id, (i) => i.copyWith(sound: sound));
+  }
+
+  /// Writes [id]'s parameter draft, a patch's parameters or a device's
+  /// values, which ends with the write; without a draft nothing changes.
+  /// A draft is only kept while the instrument plays the sound it was
+  /// drafted on ([InstrumentRepository.apply]).
   Future<SettingOutcome> commitParams(String id) {
-    final draft = repository.state.drafts[id];
-    if (draft == null) {
+    final patch = repository.state.drafts[id];
+    final values = repository.state.deviceDrafts[id];
+    if (patch == null && values == null) {
       return Future.value(const SettingOutcome(SettingStatus.applied));
     }
-    return _edit(id, (i) => i.copyWith(params: draft));
+    return _edit(
+      id,
+      (i) => switch (i.sound) {
+        PatchSound(:final id) when patch != null => i.copyWith(
+          sound: PatchSound(id: id, params: patch),
+        ),
+        AbletonSound(:final device, :final presetName)
+            when values != null &&
+                values.device == device &&
+                values.presetName == presetName =>
+          i.copyWith(sound: values),
+        _ => i,
+      },
+    );
   }
+
+  /// Drafts [id]'s device parameter [name] at [value], heard at once and
+  /// written by [commitParams]; refused unless [id] plays a device that
+  /// has that parameter ([InstrumentRepository.setDeviceParamDraft]).
+  EngineResult setDeviceParam(String id, String name, double value) =>
+      repository.setDeviceParamDraft(id, name, value);
 
   /// Sets [id]'s MIDI input.
   Future<SettingOutcome> setMidiInput(String id, MidiNoteInput midi) =>
