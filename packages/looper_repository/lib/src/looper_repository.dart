@@ -6230,17 +6230,7 @@ class LooperRepository {
   ///
   /// No projection yet means nothing can be armed, so `auto` reads closed —
   /// which is also the right answer while the engine is stopped.
-  bool _autoArms(int input) {
-    final state = _last;
-    if (state == null) return false;
-    for (final track in state.tracks) {
-      if (!track.pending && !track.isCapturing) continue;
-      for (final lane in track.lanes) {
-        if (lane.inputChannel == input) return true;
-      }
-    }
-    return false;
-  }
+  bool _autoArms(int input) => _last?.autoMonitorArms(input) ?? false;
 
   /// Immediate record/arm fence, including accepted requests not yet published.
   bool recordingInputsLocked(int channel) {
@@ -6432,6 +6422,34 @@ class LooperRepository {
     _monitorChainEnabled.remove(source);
     _monitorChanged(source);
     return EngineResult.ok;
+  }
+
+  /// Opens instrument source [source]'s live monitor in the engine alone,
+  /// to outputs 1-2 and unmuted, for the audition of an instrument that is
+  /// not saved, or with [open] false puts the engine back to what this
+  /// repository holds for it. Nothing is remembered, announced on
+  /// [monitorChanges] or re-applied on a restart, so no monitor owner sees
+  /// or saves it. [EngineResult.notRunning] while the engine is stopped.
+  EngineResult setAuditionMonitor(int source, {required bool open}) {
+    if (source < kInstrumentSourceBase || source >= kMaxSources) {
+      return EngineResult.invalid;
+    }
+    if (!_intendRunning) return EngineResult.notRunning;
+    final results = [
+      _engine.setMonitorInputMute(
+        input: source,
+        muted: !open && monitorMuted(source),
+      ),
+      _engine.setMonitorInputOutput(
+        input: source,
+        mask: open ? 0x3 : monitorOutput(source),
+      ),
+      _engine.setMonitorInputEnabled(
+        input: source,
+        enabled: open || monitorResolved(source),
+      ),
+    ];
+    return results.where((r) => !r.isOk).firstOrNull?.toRepo ?? EngineResult.ok;
   }
 
   /// Whether [input] has a live monitor this repository remembers: a mode,

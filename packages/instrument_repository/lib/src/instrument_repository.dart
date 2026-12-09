@@ -1,11 +1,14 @@
 import 'dart:async';
 
 import 'package:audio_values/audio_values.dart';
+import 'package:instrument_repository/src/models/instrument.dart';
 import 'package:instrument_repository/src/models/instruments_state.dart';
+import 'package:instrument_repository/src/models/sound_library.dart';
 import 'package:instrument_repository/src/models/working_copy.dart';
 import 'package:instrument_repository/src/note_dispatcher.dart';
 import 'package:instrument_repository/src/route_compiler.dart';
 import 'package:segno_engine/segno_engine.dart' hide EngineResult;
+import 'package:segno_engine/segno_engine.dart' as le show EngineResult;
 
 /// What one engine slot was last given (patch index or null, and params).
 typedef _SlotImage = ({int? patch, List<double> params});
@@ -48,7 +51,19 @@ class InstrumentRepository {
     _state = InstrumentsState(voiceLimit: defaultVoiceLimit);
     notes = NoteDispatcher(
       engine: engine,
-      instruments: () => workingCopy.instruments,
+      instruments: () => [
+        ...workingCopy.instruments,
+        if (_newAudition case (:final slot, :final soundId))
+          Instrument(
+            id: newAuditionId,
+            slot: slot,
+            name: '',
+            soundId: soundId,
+            params: _sounds.byId(soundId)!.defaults,
+          ),
+      ],
+      started: _noteStarted,
+      sustainChanged: _reconcile,
     );
     _subscription = snapshots.listen(_onSnapshot);
     _captureChanges = midiCaptures.changes.listen((_) => _reconcile());
@@ -64,6 +79,8 @@ class InstrumentRepository {
   late final StreamSubscription<void> _captureChanges;
   final _states = StreamController<InstrumentsState>.broadcast();
   final _reductions = StreamController<int>.broadcast();
+  final _monitorPeaks = StreamController<List<double>>.broadcast();
+  List<double> _lastMonitorPeaks = const [];
   late InstrumentsState _state;
   bool _limitSent = false;
   int? _lastLate;
@@ -93,6 +110,69 @@ class InstrumentRepository {
   /// engine has no such sound.
   List<double>? soundDefaults(String soundId) =>
       _sounds.byId(soundId)?.defaults;
+
+  /// Every sound this build plays, in catalogue order.
+  List<InstrumentSound> get sounds => [
+    for (final patch in _sounds.patches)
+      InstrumentSound(
+        id: patch.id,
+        family: SoundFamily.values[patch.family.index],
+        defaults: patch.defaults,
+      ),
+  ];
+
+  /// The three parameters of the sound [soundId], or empty when this build
+  /// has no such sound.
+  List<SoundParameter> parametersOf(String soundId) {
+    final patch = _sounds.byId(soundId);
+    if (patch == null) return const [];
+    return [
+      for (final p in _sounds.paramsOf(patch.family))
+        SoundParameter(
+          key: p.key,
+          unit: SoundUnit.values[p.unit.index],
+          atMin: p.atMin,
+          atMax: p.atMax,
+          exponential: p.exponential,
+        ),
+    ];
+  }
+
+  /// Each instrument slot's live monitor peak, `0..1`, on every snapshot
+  /// that changes one; zero while its Hear live is off or muted.
+  Stream<List<double>> get monitorPeaks => _monitorPeaks.stream;
+
+  /// The latest [monitorPeaks].
+  List<double> get latestMonitorPeaks => _lastMonitorPeaks;
+
+  /// Clears [id]'s audio failure and sends its slot to the engine again; a
+  /// note that is then refused marks it again.
+  void retryAudio(String id) {
+    final instrument = workingCopy.byId(id);
+    if (instrument == null) return;
+    _sent[instrument.slot] = null;
+    _state = _state.copyWith(audioFailed: {..._state.audioFailed}..remove(id));
+    _reconcile();
+  }
+
+  /// What the engine answered a note start on [id]: a refusal while the
+  /// sound is available is an audio failure, a start clears one.
+  void _noteStarted(String id, le.EngineResult result) {
+    final failed = switch (result) {
+      le.EngineResult.ok => false,
+      le.EngineResult.notRunning ||
+      le.EngineResult.capacity ||
+      le.EngineResult.noInstrument => !_state.unavailable.contains(id),
+      _ => null,
+    };
+    if (failed == null || failed == _state.audioFailed.contains(id)) return;
+    _state = _state.copyWith(
+      audioFailed: failed
+          ? {..._state.audioFailed, id}
+          : ({..._state.audioFailed}..remove(id)),
+    );
+    _reconcile();
+  }
 
   /// The current state.
   InstrumentsState get state => _state;
@@ -155,6 +235,36 @@ class InstrumentRepository {
     return EngineResult.ok;
   }
 
+  /// The id [notes] play an unsaved new instrument by ([auditionNew]).
+  static const String newAuditionId = '#new';
+
+  /// The unsaved new instrument being auditioned, or null.
+  ({int slot, String soundId})? _newAudition;
+
+  /// The slot [auditionNew] previews in, or null when nothing is previewed.
+  int? get newAuditionSlot => _newAudition?.slot;
+
+  /// Previews [soundId] with its defaults as a new instrument that is never
+  /// saved: loaded in the first free slot (the one a preview already holds),
+  /// played through [notes] as [newAuditionId], and gone with
+  /// [discardNewAudition], or when a definition takes the slot. Returns the
+  /// slot, or null for an unknown sound or no free slot.
+  int? auditionNew(String soundId) {
+    if (_sounds.byId(soundId) == null) return null;
+    final slot = _newAudition?.slot ?? workingCopy.freeSlot;
+    if (slot == null) return null;
+    _newAudition = (slot: slot, soundId: soundId);
+    _reconcile();
+    return slot;
+  }
+
+  /// Ends the [auditionNew] preview: its slot is empty again.
+  void discardNewAudition() {
+    if (_newAudition == null) return;
+    _newAudition = null;
+    _reconcile();
+  }
+
   /// Ends [id]'s audition: the saved sound plays again.
   void cancelAudition(String id) =>
       _runtime(auditions: {..._state.auditions}..remove(id), dropDraft: id);
@@ -200,6 +310,7 @@ class InstrumentRepository {
     await _subscription.cancel();
     await _states.close();
     await _reductions.close();
+    await _monitorPeaks.close();
   }
 
   void _runtime({
@@ -255,6 +366,10 @@ class InstrumentRepository {
           i.id: instruments.voices[i.slot],
       },
     );
+    if (!_listEquals(instruments.monitorPeaks, _lastMonitorPeaks)) {
+      _lastMonitorPeaks = instruments.monitorPeaks;
+      _monitorPeaks.add(instruments.monitorPeaks);
+    }
     _watchOverload(instruments.totalVoices > 0);
     notes.retry();
     _reconcile();
@@ -284,15 +399,26 @@ class InstrumentRepository {
   /// is retried on the next snapshot; before the first configure (epoch 0)
   /// nothing is sent, the first epoch sends it all.
   void _reconcile() {
+    if (_newAudition case (:final slot, soundId: _)
+        when workingCopy.bySlot(slot) != null) {
+      _newAudition = null;
+    }
     if (_epoch != 0 && !_limitSent) {
       _limitSent = _engine.setVoiceLimit(_state.voiceLimit).isOk;
     }
     if (_epoch != 0) {
       for (var slot = 0; slot < kMaxInstruments; slot++) {
         final owner = workingCopy.bySlot(slot);
+        final preview = _newAudition?.slot == slot
+            ? _sounds.byId(_newAudition!.soundId)
+            : null;
         _sendSlot(
           slot,
-          owner == null ? (patch: null, params: const []) : _image(owner.id)!,
+          owner != null
+              ? _image(owner.id)!
+              : preview != null
+              ? (patch: preview.index, params: preview.defaults)
+              : (patch: null, params: const []),
         );
       }
     }
@@ -304,6 +430,7 @@ class InstrumentRepository {
       }
     }
     final open = _captures.byDevice;
+    final sustainedSlots = notes.sustainedSlots;
     final next = _state.copyWith(
       problems: [
         ...compiled.problems,
@@ -313,6 +440,14 @@ class InstrumentRepository {
               !_ports.containsKey(i.midi.deviceId))
             RouteProblem(i.id, RouteProblemKind.noPort),
       ],
+      sustained: {
+        for (final i in workingCopy.instruments)
+          if (sustainedSlots.contains(i.slot)) i.id,
+      },
+      audioFailed: {
+        for (final id in _state.audioFailed)
+          if (workingCopy.byId(id) != null) id,
+      },
       disconnected: {
         for (final i in workingCopy.instruments)
           if (i.midi.enabled &&

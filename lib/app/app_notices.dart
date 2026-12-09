@@ -76,6 +76,7 @@ abstract final class AppNoticeId {
   static const backingMixSettings = 'backingMixSettings';
   static const clickPanSettings = 'clickPanSettings';
   static const instrumentsSettings = 'instrumentsSettings';
+  static const instruments = 'instruments';
   static const session = 'session';
   static const sessionOpenSetup = 'session_openSetup';
   static const performance = 'performance';

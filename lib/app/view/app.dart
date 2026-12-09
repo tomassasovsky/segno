@@ -568,6 +568,10 @@ class _AppState extends State<App> {
         RepositoryProvider.value(value: widget.consoleFacts),
         RepositoryProvider.value(value: widget.cpuLoad),
         RepositoryProvider.value(value: _storage),
+        // The instruments' settings, for the Instruments page; absent in a
+        // build without instruments.
+        if (_runtime.instruments case final instruments?)
+          RepositoryProvider.value(value: instruments),
         // The one guard table (#1198), for the owners the views build: the
         // Library's exports and backups enter transfer guards on what
         // they read, and touch calibration holds its own guard.

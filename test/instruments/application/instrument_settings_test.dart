@@ -210,6 +210,107 @@ void main() {
     expect(looper.isSource(kInstrumentSourceBase), isTrue);
   });
 
+  group('a new instrument audition', () {
+    const source = kInstrumentSourceBase;
+    int sounding() =>
+        engine.snapshot().instruments.voices.reduce((a, b) => a + b);
+
+    test('is heard live in the engine alone and nothing saves it', () async {
+      final saved = SettingsRepository(store: store);
+      MonitorCubit monitors() => MonitorCubit(
+        repository: looper,
+        settings: saved,
+        mixSettings: mix,
+        fxPersistence: fx,
+      );
+      final cubit = monitors();
+      addTearDown(cubit.close);
+      await cubit.load();
+
+      expect(settings.auditionNew('lead', note: 60), NewAudition.playing);
+      expect(settings.auditioningNew, isTrue);
+      expect(instruments.newAuditionSlot, 0);
+      expect(sounding(), 1);
+      expect(looperEngine.monitorInputEnabled[source], isTrue);
+      expect(looperEngine.monitorOutput[source], 0x3);
+      // The looper holds no monitor for the slot, so the monitor owner has
+      // nothing to show or save.
+      expect(looper.hasMonitor(source), isFalse);
+      await pumpEventQueue();
+      await fx.flush();
+      expect(cubit.state.hasInput(source), isFalse);
+      expect(await saved.loadMonitorInputMode(source), isNull);
+
+      settings.discardNewAudition(); // Cancel
+      await pumpEventQueue();
+      await fx.flush();
+      expect(settings.auditioningNew, isFalse);
+      expect(instruments.newAuditionSlot, isNull);
+      expect(sounding(), 0);
+      expect(looperEngine.monitorInputEnabled[source], isFalse);
+      expect(await saved.loadMonitorInputMode(source), isNull);
+      expect(await saved.loadMonitorOutput(source), isNull);
+      expect(await saved.loadMonitorMute(source), isNull);
+      expect(store.values.containsKey(key), isFalse);
+
+      // A fresh boot restores nothing for the slot.
+      final restarted = monitors();
+      addTearDown(restarted.close);
+      await restarted.load();
+      expect(restarted.state.hasInput(source), isFalse);
+      expect(looper.hasMonitor(source), isFalse);
+      expect(looper.sourceNamed(source), isFalse);
+      settings.discardNewAudition(); // nothing to discard
+    });
+
+    test('forgets a monitor saved for the free slot', () async {
+      final saved = SettingsRepository(store: store);
+      await saved.saveMonitorInputMode(source, mode: 'on');
+      settings
+        ..auditionNew('lead', note: 60)
+        ..discardNewAudition();
+      await pumpEventQueue();
+      await fx.flush();
+      expect(await saved.loadMonitorInputMode(source), isNull);
+    });
+
+    test('a session that takes its slot ends it first', () async {
+      settings.auditionNew('lead', note: 60);
+      expect(sounding(), 1);
+      await settings.owner.runExclusive(
+        () => settings.installSession(
+          const InstrumentsWorkingCopy(
+            instruments: [
+              Instrument(
+                id: 'recalled',
+                slot: 0,
+                name: 'Pad',
+                soundId: 'pad',
+                params: [42, 60, 72],
+              ),
+            ],
+          ),
+        ),
+      );
+      await tick();
+      expect(settings.auditioningNew, isFalse);
+      expect(sounding(), 0);
+      expect(engine.snapshot().instruments.patches[0], pad);
+      expect(settings.confirmed.byId('recalled'), isNotNull);
+    });
+
+    test('says why it cannot play', () async {
+      expect(settings.auditionNew('theremin', note: 60), NewAudition.refused);
+      looperEngine.monitorMuteResult = le.EngineResult.invalid;
+      expect(settings.auditionNew('lead', note: 60), NewAudition.refused);
+      expect(settings.auditioningNew, isFalse);
+      expect(instruments.newAuditionSlot, isNull);
+      expect(sounding(), 0);
+      looperEngine.monitorMuteResult = le.EngineResult.ok;
+      expect(settings.confirmed, const InstrumentsWorkingCopy());
+    });
+  });
+
   test('a refused level is reported, and Hear live is not switched on at '
       'unity', () async {
     store.failing.add('mix_settings');
