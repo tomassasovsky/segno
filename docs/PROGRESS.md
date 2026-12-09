@@ -38,7 +38,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 | Issue | Thread | Stage | Gate | Branch |
 |-------|--------|-------|----------|--------|
-| SEG-194 | Tapping the stage footer's tempo opens a panel above the footer (tempo, Tap tempo, Count-in, Hear click); the footer names the count-in and click; the Penpot frames and the segno-design snapshot are owed (no Penpot tab with the MCP plugin on 2026-12-09) | in-review | needs-merge | `feat/stage-tempo-panel` |
+| SEG-194 | Tapping the stage footer's tempo opens a panel above the footer (tempo, Tap tempo, Count-in, Hear click); the footer names the count-in and click; the Penpot frames are written (page 25) and the snapshot is segno-design PR #43 | in-review | needs-merge | `feat/stage-tempo-panel` |
 | SEG-121 | The Guitar, Drum and Dub delays match the Looper X (one delay, three racks' settings) | in-review | needs-merge | `feat/fx-delay-looperx-match` |
 | SEG-131 | The Dub Rack's Dub-Verb and Amb-Verb match the Looper X: the Room reverb's kernel at the rack's settings, -134.7 and -129.9 dB mean on the captures | in-review | needs-merge | `feat/fx-dub-verbs-looperx-match` |
 | SEG-122 | The Reverb and Spring match the Looper X: -130.5 dB mean on the 104 reverb captures, -103.2 dB on the 12 spring captures | in-review | needs-merge | `feat/fx-reverb-looperx-match` |
@@ -105,9 +105,10 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
   longer turns into the count.
 - Screenshots: `tracks_tempo_panel_{open,locked,sound,spanish}.png`,
   `tracks_count_in.png` and `notice_must_act_count_in.png`.
-- Owed: the Penpot frames (Stage footer, the panel, the count-in state, each
-  with a `c/` note) and the segno-design snapshot PR. No Penpot tab with the
-  MCP plugin was connected on 2026-12-09.
+- Design: Penpot page 25 (Main views) has a Tempo panel tile, a Count-in
+  tile and a `c/` note in a new row, and the Track frame's footer as built.
+  The other tiles there still draw the earlier footer. Snapshot:
+  tomassasovsky/segno-design#43.
 
 ## December 2026 The Dub Rack's Dub-Verb and Amb-Verb match the Looper X (SEG-131)
 
