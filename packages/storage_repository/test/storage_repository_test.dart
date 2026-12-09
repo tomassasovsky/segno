@@ -310,6 +310,50 @@ void main() {
   });
 
   group('a read that gives way to an eject (SEG-109)', () {
+    test('the readers stream names what each volume is read for, as reads '
+        'begin and end; the volumes stream says nothing', () async {
+      repo = h.build(initial: [h.record(1), h.record(2)]);
+      final volumes = <List<RemovableVolume>>[];
+      final readers = <Map<int, Set<ReadPurpose>>>[];
+      final volumeSub = repo.volumes.listen(volumes.add);
+      final readerSub = repo.readers.listen(readers.add);
+      await pumpEventQueue();
+      final before = volumes.length;
+      expect(readers, [<int, Set<ReadPurpose>>{}]);
+
+      final first = repo.beginYieldingRead(1, ReadPurpose.presetScan)!;
+      final second = repo.beginYieldingRead(1, ReadPurpose.presetScan)!;
+      final other = repo.beginYieldingRead(2, ReadPurpose.presetScan)!;
+      await pumpEventQueue();
+      expect(readers.last, {
+        1: {ReadPurpose.presetScan},
+        2: {ReadPurpose.presetScan},
+      });
+      first.release();
+      other.release();
+      await pumpEventQueue();
+      expect(readers.last, {
+        1: {ReadPurpose.presetScan},
+      });
+      second.release();
+      await pumpEventQueue();
+      expect(readers.last, isEmpty);
+      expect(volumes, hasLength(before));
+      await volumeSub.cancel();
+      await readerSub.cancel();
+    });
+
+    test('one let go after dispose tells nobody', () async {
+      repo = h.build(initial: [h.record(1)]);
+      final sub = repo.readers.listen((_) {});
+      await pumpEventQueue();
+      final read = repo.beginYieldingRead(1, ReadPurpose.presetScan)!;
+      await repo.dispose();
+      read.release();
+      expect(read.isHeld, isFalse);
+      await sub.cancel();
+    });
+
     test('never refuses an eject: the eject asks it to stop, waits for it '
         'to let go, and only then files its request', () async {
       repo = h.build(initial: [h.record(1)]);

@@ -48,6 +48,7 @@ import 'package:segno/common/on_screen_keyboard/on_screen_keyboard_host.dart';
 import 'package:segno/console_leds/cubit/console_leds_cubit.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_sessions.dart';
+import 'package:segno/instruments/view/computer_keys_host.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/application/record_settings.dart';
@@ -1443,9 +1444,13 @@ class _AppViewState extends State<_AppView> {
         // this every TextField on it is dead — including the Wi-Fi password
         // field. Inside the brightness wrapper so the keys dim with
         // everything else.
+        // Desktop builds play instruments from the computer keyboard, on
+        // every route (#1197 D9).
         final typed = EncoderNavigation(
-          child: OnScreenKeyboardHost(
-            child: AppTextDefaults(child: child ?? const SizedBox.shrink()),
+          child: ComputerKeysHost(
+            child: OnScreenKeyboardHost(
+              child: AppTextDefaults(child: child ?? const SizedBox.shrink()),
+            ),
           ),
         );
         return BlocBuilder<DisplayBrightnessCubit, DisplayBrightnessState>(

@@ -2,27 +2,27 @@ import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:instrument_repository/instrument_repository.dart';
-import 'package:looper_repository/looper_repository.dart' show InputMonitor;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:segno/appliance/appliance_host.dart';
-import 'package:segno/audio_setup/cubit/monitor_cubit.dart';
 import 'package:segno/common/console_rename_sheet.dart';
 import 'package:segno/common/console_surface.dart';
 import 'package:segno/instruments/cubit/instruments_cubit.dart';
 import 'package:segno/instruments/model/instrument_feedback.dart';
+import 'package:segno/instruments/view/device_editor_page.dart';
+import 'package:segno/instruments/view/drift_editor_layout.dart';
 import 'package:segno/instruments/view/instrument_keyboard.dart';
 import 'package:segno/instruments/view/instrument_labels.dart';
 import 'package:segno/instruments/view/instrument_panel_widgets.dart';
+import 'package:segno/instruments/view/silent_reasons.dart';
 import 'package:segno/instruments/view/sound_dialog.dart';
 import 'package:segno/l10n/l10n.dart';
-import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/theme/theme.dart';
 
 /// The selected instrument's card (pen `gGTXF`, `instrument`): its name
 /// with Rename, its sound with the sound dialog and Remove, the sound's
-/// three parameters, the feedback line, and the touch keyboard.
+/// three parameters (or, for a Live device's preset, Edit sound, which
+/// opens the device editor), the feedback line, and the touch keyboard.
 class InstrumentCard extends StatelessWidget {
   /// Creates an [InstrumentCard].
   const new({required this.instrument, super.key});
@@ -58,6 +58,15 @@ class InstrumentCard extends StatelessWidget {
               unavailable: state.runtime.unavailable.contains(instrument.id),
             ),
           ),
+          if (instrument.sound case AbletonSound(:final device)
+              when !state.runtime.unavailable.contains(instrument.id))
+            Positioned(
+              left: pad,
+              right: pad,
+              top: 131,
+              height: 80,
+              child: _EditSoundRow(instrumentId: instrument.id, device: device),
+            ),
           if (sound != null)
             for (var i = 0; i < parameters.length && i < values.length; i++)
               Positioned(
@@ -256,6 +265,52 @@ class _ParameterControl extends StatelessWidget {
   }
 }
 
+/// Edit sound: the device's name and the editor's groups; opens the device
+/// editor over the page.
+class _EditSoundRow extends StatelessWidget {
+  const new({required this.instrumentId, required this.device});
+
+  final String instrumentId;
+  final String device;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final surface = context.surface;
+    final groups = [for (final tab in DriftTab.values) l10n.driftTab(tab.name)];
+    return PanelButton(
+      key: const Key('instruments_edit_sound'),
+      height: 80,
+      padding: 24,
+      alignStart: true,
+      semanticLabel: l10n.instrumentsEditSound,
+      onTap: () =>
+          Navigator.of(context)
+              .push(DeviceEditorPage.route(context, instrumentId)),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                PanelText(l10n.instrumentsEditSound, size: 24),
+                const SizedBox(height: 6),
+                PanelText(
+                  l10n.instrumentsEditSoundDetail(device, groups.join(', ')),
+                  size: 18,
+                  color: surface.panelQuiet,
+                ),
+              ],
+            ),
+          ),
+          Icon(LucideIcons.chevronRight, size: 24, color: surface.frameText),
+        ],
+      ),
+    );
+  }
+}
+
 /// The feedback line: what is sounding (notes, Sustain, or Ready), and
 /// every reason the instrument may be silent, in the page's order, with
 /// Retry after an audio start failure (the page's only Retry, D6).
@@ -271,22 +326,7 @@ class _FeedbackLine extends StatelessWidget {
     final runtime = context.select<InstrumentsCubit, InstrumentsState>(
       (cubit) => cubit.state.runtime,
     );
-    final deviceNames = context.select<InstrumentsCubit, Map<String, String>>(
-      (cubit) => cubit.state.deviceNames,
-    );
-    final monitor = context.select<MonitorCubit, InputMonitor>(
-      (cubit) => cubit.state.forInput(instrument.source),
-    );
-    final autoOpen = context.select<LooperBloc, bool>(
-      (bloc) => bloc.state.autoMonitorArms(instrument.source),
-    );
-    final reasons = silentReasons(
-      instrument: instrument,
-      runtime: runtime,
-      monitor: monitor,
-      autoOpen: autoOpen,
-      computerKeys: !context.read<ApplianceHost>().isConsole,
-    );
+    final reasons = watchSilentReasons(context, instrument);
     final voices = runtime.voices[instrument.id] ?? 0;
     final sustained = runtime.sustained.contains(instrument.id);
     final notes = l10n.instrumentsNotes(voices);
@@ -295,16 +335,7 @@ class _FeedbackLine extends StatelessWidget {
         : sustained
         ? l10n.instrumentsSustain
         : l10n.instrumentsReady;
-    final device = instrument.midi.deviceId;
-    final reasonText = reasons
-        .map(
-          (r) => silentReasonText(
-            l10n,
-            r,
-            device: deviceNames[device] ?? device ?? l10n.instrumentsMidiInput,
-          ),
-        )
-        .join(' · ');
+    final reasonText = silentReasonsLine(context, instrument, reasons);
     // Idle with a reason it may be silent: the reasons speak, not Ready.
     final showActivity = voices > 0 || sustained || reasons.isEmpty;
     return Row(

@@ -9492,11 +9492,11 @@
     },
     "instrumentsLowerOctave": "Lower octave",
     "@instrumentsLowerOctave": {
-        "description": "Shows the keyboard an octave lower."
+        "description": "Moves the mapping editor's keyboard down an octave."
     },
     "instrumentsHigherOctave": "Higher octave",
     "@instrumentsHigherOctave": {
-        "description": "Shows the keyboard an octave higher."
+        "description": "Moves the mapping editor's keyboard up an octave."
     },
     "instrumentsFamily": "{family, select, keys{Keys} organs{Organs} synths{Synths} bass{Bass} strings{Strings} drums{Drums} percussion{Percussion} other{Sounds}}",
     "@instrumentsFamily": {
@@ -9548,5 +9548,487 @@
     "instrumentsNoticeAuditionFailed": "Could not play this sound. Try Listen again.",
     "@instrumentsNoticeAuditionFailed": {
         "description": "Listen in Add instrument could not open the sound's live monitor."
+    },
+    "instrumentsKeyClaimed": "The {key} key plays {instrument}, so it is not a Tracks shortcut while its computer keys are on.",
+    "@instrumentsKeyClaimed": {
+        "description": "Tracks' message the first time a key an instrument plays is pressed there.",
+        "placeholders": {
+            "key": {
+                "type": "String"
+            },
+            "instrument": {
+                "type": "String"
+            }
+        }
+    },
+    "instrumentsMidiInputTitle": "MIDI input",
+    "@instrumentsMidiInputTitle": {
+        "description": "The MIDI input sheet's title."
+    },
+    "instrumentsPortDisconnected": "{name} · Disconnected",
+    "@instrumentsPortDisconnected": {
+        "description": "A MIDI device in the MIDI input sheet that is not plugged in.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "instrumentsReceiveChannel": "Receive channel",
+    "@instrumentsReceiveChannel": {
+        "description": "The MIDI input sheet's channel field."
+    },
+    "instrumentsAllChannels": "All channels",
+    "@instrumentsAllChannels": {
+        "description": "The channel field's value when the instrument listens on every channel."
+    },
+    "instrumentsLowestNote": "Lowest note",
+    "@instrumentsLowestNote": {
+        "description": "The MIDI input sheet's lowest note field."
+    },
+    "instrumentsHighestNote": "Highest note",
+    "@instrumentsHighestNote": {
+        "description": "The MIDI input sheet's highest note field."
+    },
+    "instrumentsLayeredWith": "Layered with {names}",
+    "@instrumentsLayeredWith": {
+        "description": "The MIDI input sheet's hint when other instruments play from the same device, channel and range.",
+        "placeholders": {
+            "names": {
+                "type": "String"
+            }
+        }
+    },
+    "instrumentsFullRange": "Incoming pitch and velocity pass through the full selected range.",
+    "@instrumentsFullRange": {
+        "description": "The MIDI input sheet's hint when no other instrument overlaps."
+    },
+    "instrumentsMidiExtras": "Sustain · pitch bend ±2 semitones · modulation · pressure",
+    "@instrumentsMidiExtras": {
+        "description": "What else the MIDI input passes to the instrument."
+    },
+    "instrumentsRemapping": "Note & pad remapping",
+    "@instrumentsRemapping": {
+        "description": "Opens the MIDI note mappings from the MIDI input sheet."
+    },
+    "instrumentsKeyMappingsTitle": "Computer key mappings",
+    "@instrumentsKeyMappingsTitle": {
+        "description": "The computer key mappings sheet's title."
+    },
+    "instrumentsMidiMappingsTitle": "MIDI note mappings",
+    "@instrumentsMidiMappingsTitle": {
+        "description": "The MIDI note and pad remaps list's title."
+    },
+    "instrumentsAddMapping": "Add mapping",
+    "@instrumentsAddMapping": {
+        "description": "Adds a row to a mappings list."
+    },
+    "instrumentsNoMappings": "No custom mappings.",
+    "@instrumentsNoMappings": {
+        "description": "A mappings list with no rows."
+    },
+    "instrumentsRemoveMapping": "Remove mapping {number}",
+    "@instrumentsRemoveMapping": {
+        "description": "The accessible name of a mapping row's remove button.",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "instrumentsComputerKeyboard": "Computer keyboard",
+    "@instrumentsComputerKeyboard": {
+        "description": "The detail line of a computer key mapping's source."
+    },
+    "instrumentsMidiNoteSource": "MIDI {note}",
+    "@instrumentsMidiNoteSource": {
+        "description": "A MIDI note mapping's source, by note name.",
+        "placeholders": {
+            "note": {
+                "type": "String"
+            }
+        }
+    },
+    "instrumentsMidiCcSource": "MIDI CC {number}",
+    "@instrumentsMidiCcSource": {
+        "description": "A MIDI controller mapping's source.",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "instrumentsMidiSourceDetail": "{device} · Channel {channel}",
+    "@instrumentsMidiSourceDetail": {
+        "description": "The detail line of a MIDI mapping's source.",
+        "placeholders": {
+            "device": {
+                "type": "String"
+            },
+            "channel": {
+                "type": "int"
+            }
+        }
+    },
+    "instrumentsMidiSourceAnyChannel": "{device} · All channels",
+    "@instrumentsMidiSourceAnyChannel": {
+        "description": "The detail line of a MIDI mapping that matches every channel.",
+        "placeholders": {
+            "device": {
+                "type": "String"
+            }
+        }
+    },
+    "instrumentsAddKeyMapping": "Add computer key mapping",
+    "@instrumentsAddKeyMapping": {
+        "description": "The mapping editor's title for a new computer key mapping."
+    },
+    "instrumentsEditKeyMapping": "Edit computer key mapping",
+    "@instrumentsEditKeyMapping": {
+        "description": "The mapping editor's title for a computer key mapping."
+    },
+    "instrumentsAddMidiMapping": "Add MIDI mapping",
+    "@instrumentsAddMidiMapping": {
+        "description": "The mapping editor's title for a new MIDI mapping."
+    },
+    "instrumentsEditMidiMapping": "Edit MIDI mapping",
+    "@instrumentsEditMidiMapping": {
+        "description": "The mapping editor's title for a MIDI mapping."
+    },
+    "instrumentsMappingControl": "Control",
+    "@instrumentsMappingControl": {
+        "description": "The mapping editor's control field."
+    },
+    "instrumentsComputerKey": "Computer key",
+    "@instrumentsComputerKey": {
+        "description": "The kind of control a computer key mapping learns."
+    },
+    "instrumentsMidiNoteOrButton": "MIDI note or button",
+    "@instrumentsMidiNoteOrButton": {
+        "description": "The kind of control a MIDI mapping learns."
+    },
+    "instrumentsPressAKey": "Press a key",
+    "@instrumentsPressAKey": {
+        "description": "The Learn button while it waits for a computer key."
+    },
+    "instrumentsWaitingForMidi": "Waiting for MIDI",
+    "@instrumentsWaitingForMidi": {
+        "description": "The Learn button while it waits for a MIDI note or controller."
+    },
+    "instrumentsLearnControl": "Learn control",
+    "@instrumentsLearnControl": {
+        "description": "The Learn button before a control is learned."
+    },
+    "instrumentsLearnKeyHint": "Press Learn, then a key on your keyboard.",
+    "@instrumentsLearnKeyHint": {
+        "description": "The control field's hint before a computer key is learned."
+    },
+    "instrumentsLearnMidiHint": "Press Learn, then play a MIDI note or button.",
+    "@instrumentsLearnMidiHint": {
+        "description": "The control field's hint before a MIDI control is learned."
+    },
+    "instrumentsKeyRefused": "Choose a letter, number or punctuation key.",
+    "@instrumentsKeyRefused": {
+        "description": "Learn was given a key a mapping cannot use."
+    },
+    "instrumentsMappingNotes": "Notes",
+    "@instrumentsMappingNotes": {
+        "description": "The mapping editor's notes field."
+    },
+    "instrumentsChooseBelow": "Choose on the keyboard below",
+    "@instrumentsChooseBelow": {
+        "description": "The notes field before any note is chosen."
+    },
+    "instrumentsRemoveNote": "Remove {note}",
+    "@instrumentsRemoveNote": {
+        "description": "The accessible name of a chosen note's chip.",
+        "placeholders": {
+            "note": {
+                "type": "String"
+            }
+        }
+    },
+    "instrumentsLearnNotes": "Learn notes",
+    "@instrumentsLearnNotes": {
+        "description": "Starts learning the mapping's notes from MIDI."
+    },
+    "instrumentsPlayNotesNow": "Play notes now",
+    "@instrumentsPlayNotesNow": {
+        "description": "The Learn notes button while it waits for MIDI notes."
+    },
+    "instrumentsNoteNumber": "MIDI note number",
+    "@instrumentsNoteNumber": {
+        "description": "The accessible name of the note number entry."
+    },
+    "instrumentsAddNote": "Add note",
+    "@instrumentsAddNote": {
+        "description": "Adds the note number entry's note."
+    },
+    "instrumentsNotesToPlay": "Notes to play · choose one or more",
+    "@instrumentsNotesToPlay": {
+        "description": "The mapping editor's keyboard heading."
+    },
+    "instrumentsViewRange": "View {low}–{high}",
+    "@instrumentsViewRange": {
+        "description": "The notes the mapping editor's keyboard shows.",
+        "placeholders": {
+            "low": {
+                "type": "String"
+            },
+            "high": {
+                "type": "String"
+            }
+        }
+    },
+    "instrumentsMappingConflict": "This source already has a mapping. Edit its existing notes.",
+    "@instrumentsMappingConflict": {
+        "description": "The mapping editor's message when another row has the learned control."
+    },
+    "instrumentsUseMapping": "Use mapping",
+    "@instrumentsUseMapping": {
+        "description": "Keeps the mapping and returns to the list."
+    },
+    "instrumentsEditorClosed": "This instrument changed elsewhere, so its editor closed without saving.",
+    "@instrumentsEditorClosed": {
+        "description": "A controller editor closed as a Cancel because its instrument changed or was removed elsewhere, such as by a session load."
+    },
+    "instrumentsAbletonFamily": "Ableton",
+    "@instrumentsAbletonFamily": {
+        "description": "The sound library's section of Live device presets, after the Segno families."
+    },
+    "instrumentsAbletonStatus": "Ableton presets · {status}",
+    "@instrumentsAbletonStatus": {
+        "description": "The sound dialog's status line in the Ableton section.",
+        "placeholders": {
+            "status": {
+                "type": "String"
+            }
+        }
+    },
+    "instrumentsAbletonChooseDevice": "Choose a device",
+    "@instrumentsAbletonChooseDevice": {
+        "description": "Status in the Ableton section while the device list shows."
+    },
+    "instrumentsAbletonChooseFolder": "Choose a folder",
+    "@instrumentsAbletonChooseFolder": {
+        "description": "Status in the Ableton section while a device's folders show."
+    },
+    "instrumentsAbletonChoosePreset": "Choose a preset",
+    "@instrumentsAbletonChoosePreset": {
+        "description": "Status in the Ableton section while a folder's presets show and none is picked."
+    },
+    "instrumentsAbletonPicked": "{name} · {detail}",
+    "@instrumentsAbletonPicked": {
+        "description": "Status for a picked preset: its name, then where it is or why it cannot play.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "detail": {
+                "type": "String"
+            }
+        }
+    },
+    "instrumentsAbletonNoPresetsStatus": "No presets found",
+    "@instrumentsAbletonNoPresetsStatus": {
+        "description": "Status in the Ableton section when no preset was found anywhere."
+    },
+    "instrumentsAbletonScanning": "Looking for presets…",
+    "@instrumentsAbletonScanning": {
+        "description": "Shown at the right of the breadcrumb while Internal or a drive is being read."
+    },
+    "instrumentsAbletonPresetCount": "{count, plural, =1{1 preset} other{{count} presets}}",
+    "@instrumentsAbletonPresetCount": {
+        "description": "How many presets a device or a folder holds.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "instrumentsAbletonOtherPresets": "Other presets",
+    "@instrumentsAbletonOtherPresets": {
+        "description": "The folder row for presets at the top of Internal or a drive, outside any folder."
+    },
+    "instrumentsAbletonDeviceNotSupported": "This device is not supported yet",
+    "@instrumentsAbletonDeviceNotSupported": {
+        "description": "Why a device, a rack or a preset cannot play: this version has no such device yet."
+    },
+    "instrumentsAbletonPresetUnreadable": "This preset could not be read",
+    "@instrumentsAbletonPresetUnreadable": {
+        "description": "Why a preset of a supported device cannot play: a value is missing or unreadable."
+    },
+    "instrumentsAbletonPlaceInternal": "Internal",
+    "@instrumentsAbletonPlaceInternal": {
+        "description": "The chip of a preset found in Internal's presets folder."
+    },
+    "instrumentsAbletonPlaceUsb": "USB · {label}",
+    "@instrumentsAbletonPlaceUsb": {
+        "description": "The chip of a preset found on a USB drive; label is the drive's name.",
+        "placeholders": {
+            "label": {
+                "type": "String"
+            }
+        }
+    },
+    "instrumentsAbletonEmptyTitle": "No Ableton presets found",
+    "@instrumentsAbletonEmptyTitle": {
+        "description": "Title of the Ableton section when no preset was found."
+    },
+    "instrumentsAbletonEmptyWhere": "Put Live device presets (.adv files) in the presets folder on Internal, or on a USB drive and plug the drive in. Segno looks in every folder on the drive.",
+    "@instrumentsAbletonEmptyWhere": {
+        "description": "Where to put Live presets, in the empty Ableton section."
+    },
+    "instrumentsAbletonEmptyDevices": "Presets of Drift play now. Presets of other devices are listed and marked as not supported yet.",
+    "@instrumentsAbletonEmptyDevices": {
+        "description": "Which presets play, in the empty Ableton section."
+    },
+    "instrumentsAbletonLookAgain": "Look again",
+    "@instrumentsAbletonLookAgain": {
+        "description": "Reads Internal and every plugged-in drive for presets again."
+    },
+    "instrumentsEditSound": "Edit sound",
+    "@instrumentsEditSound": {
+        "description": "The card row of an instrument playing a Live device preset; opens the device editor."
+    },
+    "instrumentsEditSoundDetail": "{device} · {groups}",
+    "@instrumentsEditSoundDetail": {
+        "description": "Under Edit sound: the device's name, then the editor's groups joined with commas.",
+        "placeholders": {
+            "device": {
+                "type": "String"
+            },
+            "groups": {
+                "type": "String"
+            }
+        }
+    },
+    "driftStepDown": "Decrease",
+    "@driftStepDown": {
+        "description": "Screen reader name of a device editor stepper's minus button, after the control's name."
+    },
+    "driftStepUp": "Increase",
+    "@driftStepUp": {
+        "description": "Screen reader name of a device editor stepper's plus button, after the control's name."
+    },
+    "driftEditorKeyboard": "Keyboard",
+    "@driftEditorKeyboard": {
+        "description": "Shows or hides the touch keyboard under the device editor."
+    },
+    "driftEditorSubtitle": "{device} · {instrument}",
+    "@driftEditorSubtitle": {
+        "description": "Under the device editor's title: the device, then the instrument's name.",
+        "placeholders": {
+            "device": {
+                "type": "String"
+            },
+            "instrument": {
+                "type": "String"
+            }
+        }
+    },
+    "driftEditorSaved": "Saved",
+    "@driftEditorSaved": {
+        "description": "The device editor's feedback line once a change is written."
+    },
+    "driftEditorNotSaved": "Not saved · the change plays until you leave",
+    "@driftEditorNotSaved": {
+        "description": "The device editor's feedback line when a change could not be written."
+    },
+    "driftEditorChanging": "Changing {control} · heard now",
+    "@driftEditorChanging": {
+        "description": "The device editor's feedback line while a control moves.",
+        "placeholders": {
+            "control": {
+                "type": "String"
+            }
+        }
+    },
+    "driftEditorHint": "Moving a control is heard at once. The sound is saved when you let go.",
+    "@driftEditorHint": {
+        "description": "The device editor's hint at the right of the feedback line."
+    },
+    "driftTab": "{tab, select, oscillators{Oscillators} mixer{Mixer} filter{Filter} envelopes{Envelopes} lfo{LFO} modMatrix{Mod matrix} voice{Voice} other{Group}}",
+    "@driftTab": {
+        "description": "A tab of the Drift editor, one per group of Drift's controls.",
+        "placeholders": {
+            "tab": {
+                "type": "String"
+            }
+        }
+    },
+    "driftRow": "{row, select, osc1{Oscillator 1} osc2{Oscillator 2} pitchMod{Pitch mod} noise{Noise} lowPass{Low-pass} highPass{High-pass} modulation{Modulation} env1{Envelope 1} env2{Envelope 2} cycling{Cycling envelope} cycleShape{Cycle shape} lfo{LFO} rate{Rate} slot1{Slot 1} slot2{Slot 2} slot3{Slot 3} voices{Voices} depth{Depth} pitchLevel{Pitch and level} engine{Engine} other{Controls}}",
+    "@driftRow": {
+        "description": "The name of a row of controls in the Drift editor.",
+        "placeholders": {
+            "row": {
+                "type": "String"
+            }
+        }
+    },
+    "driftControl": "{control, select, wave{Wave} shape{Shape} shapeMod{Shape mod} shapeModSource{Shape mod source} octave{Octave} detune{Detune} source1{Source 1} amount1{Amount 1} source2{Source 2} amount2{Amount 2} enabled{Enabled} level{Level} intoFilter{Into filter} type{Type} frequency{Frequency} resonance{Resonance} keyTracking{Key tracking} attack{Attack} decay{Decay} sustain{Sustain} release{Release} mode{Mode} rateMode{Rate mode} rate{Rate} ratio{Ratio} period{Time} syncedRate{Synced rate} midPoint{Mid point} hold{Hold} amount{Amount} retrigger{Retrigger} source{Source} target{Target} voiceMode{Voice mode} voiceCount{Voice count} glide{Glide} legato{Legato} monoDepth{Mono depth} stereoDepth{Stereo depth} unisonDepth{Unison depth} drift{Drift} transpose{Transpose} pitchBendRange{Pitch bend range} volume{Volume} velocityToVolume{Velocity to volume} resetPhase{Reset oscillator phase} highQuality{High quality} other{Control}}",
+    "@driftControl": {
+        "description": "The name of one control in the Drift editor.",
+        "placeholders": {
+            "control": {
+                "type": "String"
+            }
+        }
+    },
+    "driftOption": "{option, select, sine{Sine} triangle{Triangle} sharkTooth{Shark tooth} saturated{Saturated} saw{Saw} pulse{Pulse} rectangle{Rectangle} env1{Env 1} env2Cyc{Env 2 / Cyc} lfo{LFO} key{Key} velocity{Velocity} modwheel{Modwheel} pressure{Pressure} slide{Slide} none{None} osc1Gain{Osc 1 Gain} osc1Shape{Osc 1 Shape} osc2Gain{Osc 2 Gain} osc2Detune{Osc 2 Detune} noiseGain{Noise Gain} lpFrequency{LP Frequency} lpResonance{LP Resonance} hpFrequency{HP Frequency} lfoRate{LFO Rate} cycEnvRate{Cyc Env Rate} mainVolume{Main Volume} poly{Poly} mono{Mono} stereo{Stereo} unison{Unison} filterOne{I} filterTwo{II} envelope{Envelope} cycling{Cycling} frequency{Frequency} timeMode{Time} ratio{Ratio} sync{Sync} sawUp{Saw up} sawDown{Saw down} square{Square} randomSteps{Random steps} randomSmooth{Random smooth} fallOnce{Fall once} fallOnceCurved{Fall once, curved} other{Option}}",
+    "@driftOption": {
+        "description": "One option of a Drift editor picker or selector, in Segno's words for what the engine does.",
+        "placeholders": {
+            "option": {
+                "type": "String"
+            }
+        }
+    },
+    "driftSyncBars": "{count, plural, =1{1 bar} other{{count} bars}}",
+    "@driftSyncBars": {
+        "description": "A synced rate of whole bars.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "driftSyncBarAndHalf": "1.5 bars",
+    "@driftSyncBarAndHalf": {
+        "description": "A synced rate of a bar and a half (a dotted whole note)."
+    },
+    "driftSyncDotted": "{note} D",
+    "@driftSyncDotted": {
+        "description": "A dotted note division, such as 1/4 D; note is the plain division.",
+        "placeholders": {
+            "note": {
+                "type": "String"
+            }
+        }
+    },
+    "driftSyncTriplet": "{note} T",
+    "@driftSyncTriplet": {
+        "description": "A triplet note division, such as 1/8 T; note is the plain division.",
+        "placeholders": {
+            "note": {
+                "type": "String"
+            }
+        }
+    },
+    "storagePurposePresetScan": "looking for presets",
+    "@storagePurposePresetScan": {
+        "description": "What reads a drive without holding it: the Ableton library looking for Live presets (Eject stays available)."
+    },
+    "storageUsbReading": "{label} · {purpose}",
+    "@storageUsbReading": {
+        "description": "Under a drive something reads without holding it; label is the drive line, purpose what reads it.",
+        "placeholders": {
+            "label": {
+                "type": "String"
+            },
+            "purpose": {
+                "type": "String"
+            }
+        }
     }
 }

@@ -18,6 +18,29 @@ class SoundGroup extends Equatable {
   List<Object?> get props => [family, sounds];
 }
 
+/// Where the sound dialog's Ableton section is (SEG-109 P6): the device
+/// list, one device's Live folders, or one folder's presets, and the preset
+/// picked there.
+class AbletonBrowse extends Equatable {
+  /// Creates an [AbletonBrowse]; with nothing given, the device list.
+  const new({this.device, this.folder, this.pick})
+    : assert(folder == null || device != null, 'a folder is in a device'),
+      assert(pick == null || folder != null, 'a preset is in a folder');
+
+  /// The device open (its element name, `Drift`), or null for the list.
+  final String? device;
+
+  /// The Live folder open (empty for the presets at a place's root), or
+  /// null for the device's folders.
+  final String? folder;
+
+  /// The path of the preset picked, or null before a pick.
+  final String? pick;
+
+  @override
+  List<Object?> get props => [device, folder, pick];
+}
+
 /// The sound dialog (pen `hSy26`, `hRKQL`): adding an instrument, or
 /// choosing another sound for one.
 class SoundDialog extends Equatable {
@@ -26,6 +49,8 @@ class SoundDialog extends Equatable {
     required this.family,
     this.targetId,
     this.choice,
+    this.ableton,
+    this.openedOn,
     this.listening = false,
   });
 
@@ -39,7 +64,16 @@ class SoundDialog extends Equatable {
   /// dialog opens with none).
   final String? choice;
 
-  /// Whether Listen is playing [choice].
+  /// The Ableton section in view, or null while [family]'s sounds are.
+  final AbletonBrowse? ableton;
+
+  /// The path of the Live preset the dialog opened on (the instrument's
+  /// own, found in the library), or null. Confirming it changes nothing:
+  /// the instrument may play edited values of it, which a reload would
+  /// wipe, as confirming a patch's own sound keeps its values.
+  final String? openedOn;
+
+  /// Whether Listen is playing what is picked.
   final bool listening;
 
   /// Whether the dialog adds an instrument.
@@ -49,16 +83,27 @@ class SoundDialog extends Equatable {
   SoundDialog copyWith({
     SoundFamily? family,
     String? Function()? choice,
+    AbletonBrowse? Function()? ableton,
+    String? Function()? openedOn,
     bool? listening,
   }) => SoundDialog(
     targetId: targetId,
     family: family ?? this.family,
     choice: choice != null ? choice() : this.choice,
+    ableton: ableton != null ? ableton() : this.ableton,
+    openedOn: openedOn != null ? openedOn() : this.openedOn,
     listening: listening ?? this.listening,
   );
 
   @override
-  List<Object?> get props => [targetId, family, choice, listening];
+  List<Object?> get props => [
+    targetId,
+    family,
+    choice,
+    ableton,
+    openedOn,
+    listening,
+  ];
 }
 
 /// What the page tells the player once, as a passing message.
@@ -93,6 +138,7 @@ class InstrumentsPageState extends Equatable {
   const new({
     this.runtime = const InstrumentsState(),
     this.library = const [],
+    this.ableton,
     this.parameters = const {},
     this.selectedId,
     this.dialog,
@@ -109,6 +155,10 @@ class InstrumentsPageState extends Equatable {
 
   /// The sound library, family by family.
   final List<SoundGroup> library;
+
+  /// The Ableton section's presets, or null in a build that reads none (no
+  /// section is shown).
+  final AbletonLibrary? ableton;
 
   /// Each sound's three parameters, by sound id.
   final Map<String, List<SoundParameter>> parameters;
@@ -158,6 +208,49 @@ class InstrumentsPageState extends Equatable {
     return null;
   }
 
+  /// The preset at [path] in the Ableton section, or null when it is not
+  /// listed (its drive went, or no library).
+  AbletonPresetEntry? preset(String? path) {
+    if (path == null) return null;
+    for (final device in ableton?.devices ?? const <AbletonDeviceGroup>[]) {
+      for (final folder in device.folders) {
+        for (final entry in folder.presets) {
+          if (entry.path == path) return entry;
+        }
+      }
+    }
+    return null;
+  }
+
+  /// The Ableton preset the dialog has picked, or null.
+  AbletonPresetEntry? get pickedPreset => preset(dialog?.ableton?.pick);
+
+  /// What the dialog's confirm would play: the picked Segno sound with its
+  /// defaults, or the picked Ableton preset's sound when it plays; null
+  /// when nothing playable is picked.
+  Sound? get dialogSound {
+    final dialog = this.dialog;
+    if (dialog == null) return null;
+    if (dialog.ableton != null) return pickedPreset?.sound;
+    final picked = sound(dialog.choice);
+    return picked == null
+        ? null
+        : PatchSound(id: picked.id, params: picked.defaults);
+  }
+
+  /// Whether the dialog's confirm would change anything: something
+  /// playable is picked, and it is not the Live preset the dialog opened
+  /// on ([SoundDialog.openedOn]), unless the instrument's sound is
+  /// unavailable, which confirming its own sound retries.
+  bool get dialogConfirms {
+    final dialog = this.dialog;
+    if (dialog == null || dialogSound == null) return false;
+    final pick = dialog.ableton?.pick;
+    return pick == null ||
+        pick != dialog.openedOn ||
+        runtime.unavailable.contains(dialog.targetId);
+  }
+
   /// The parameter values [instrument] plays now: its draft, else saved.
   List<double> paramsOf(Instrument instrument) =>
       runtime.drafts[instrument.id] ?? instrument.params;
@@ -166,6 +259,7 @@ class InstrumentsPageState extends Equatable {
   InstrumentsPageState copyWith({
     InstrumentsState? runtime,
     List<SoundGroup>? library,
+    AbletonLibrary? Function()? ableton,
     Map<String, List<SoundParameter>>? parameters,
     String? Function()? selectedId,
     SoundDialog? Function()? dialog,
@@ -176,6 +270,7 @@ class InstrumentsPageState extends Equatable {
   }) => InstrumentsPageState(
     runtime: runtime ?? this.runtime,
     library: library ?? this.library,
+    ableton: ableton != null ? ableton() : this.ableton,
     parameters: parameters ?? this.parameters,
     selectedId: selectedId != null ? selectedId() : this.selectedId,
     dialog: dialog != null ? dialog() : this.dialog,
@@ -190,6 +285,7 @@ class InstrumentsPageState extends Equatable {
   List<Object?> get props => [
     runtime,
     library,
+    ableton,
     parameters,
     selectedId,
     dialog,

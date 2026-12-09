@@ -351,6 +351,31 @@ void main() {
       expect(rig.client.pendingRequests, isEmpty);
     });
 
+    testWidgets('a preset scan is named under the drive, and Eject stays', (
+      tester,
+    ) async {
+      final l10n = await pump(tester, volumes: [usbRecord(1)]);
+      final read = rig.repository.beginYieldingRead(1, ReadPurpose.presetScan)!;
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(
+        inCard(
+          1,
+          find.text(
+            l10n.storageUsbReading('SEGNO USB', l10n.storagePurposePresetScan),
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<StorageCardButton>(find.byKey(const Key('storage_eject')))
+            .onPressed,
+        isNotNull,
+      );
+      read.release();
+    });
+
     testWidgets('read-only, unsupported, unformatted and failed drives say '
         'what they are, with nothing to eject but the mounted one', (
       tester,

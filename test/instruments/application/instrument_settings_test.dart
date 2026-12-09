@@ -101,6 +101,13 @@ void main() {
   late InstrumentSettings settings;
   late MixSettingsCoordinator mix;
   late FxChainPersistence fx;
+
+  /// Patch [id] with its defaults, as Listen auditions it (zeros for an
+  /// unknown id).
+  PatchSound patch(String id) => PatchSound(
+    id: id,
+    params: instruments.soundDefaults(id) ?? const [0, 0, 0],
+  );
   late int minted;
 
   InstrumentSettings build() => InstrumentSettings(
@@ -227,7 +234,10 @@ void main() {
       addTearDown(cubit.close);
       await cubit.load();
 
-      expect(settings.auditionNew('lead', note: 60), NewAudition.playing);
+      expect(
+        settings.auditionNew(patch('lead'), note: 60),
+        NewAudition.playing,
+      );
       expect(settings.auditioningNew, isTrue);
       expect(instruments.newAuditionSlot, 0);
       expect(sounding(), 1);
@@ -267,7 +277,7 @@ void main() {
       final saved = SettingsRepository(store: store);
       await saved.saveMonitorInputMode(source, mode: 'on');
       settings
-        ..auditionNew('lead', note: 60)
+        ..auditionNew(patch('lead'), note: 60)
         ..discardNewAudition();
       await pumpEventQueue();
       await fx.flush();
@@ -275,7 +285,7 @@ void main() {
     });
 
     test('a session that takes its slot ends it first', () async {
-      settings.auditionNew('lead', note: 60);
+      settings.auditionNew(patch('lead'), note: 60);
       expect(sounding(), 1);
       await settings.owner.runExclusive(
         () => settings.installSession(
@@ -299,9 +309,15 @@ void main() {
     });
 
     test('says why it cannot play', () async {
-      expect(settings.auditionNew('theremin', note: 60), NewAudition.refused);
+      expect(
+        settings.auditionNew(patch('theremin'), note: 60),
+        NewAudition.refused,
+      );
       looperEngine.monitorMuteResult = le.EngineResult.invalid;
-      expect(settings.auditionNew('lead', note: 60), NewAudition.refused);
+      expect(
+        settings.auditionNew(patch('lead'), note: 60),
+        NewAudition.refused,
+      );
       expect(settings.auditioningNew, isFalse);
       expect(instruments.newAuditionSlot, isNull);
       expect(sounding(), 0);
@@ -384,13 +400,13 @@ void main() {
     'Listen then Apply stores the sound; Cancel sends the saved one back',
     () async {
       await settings.add(soundId: 'pad', name: 'Pad');
-      instruments.listen('id0', 'lead');
+      instruments.listen('id0', patch('lead'));
       expect(engine.snapshot().instruments.patches[0], lead);
       expect(stored().byId('id0')!.soundId, 'pad');
       instruments.cancelAudition('id0');
       expect(engine.snapshot().instruments.patches[0], pad);
 
-      instruments.listen('id0', 'lead');
+      instruments.listen('id0', patch('lead'));
       await settings.chooseSound('id0', 'lead');
       expect(stored().byId('id0')!.soundId, 'lead');
       expect(stored().byId('id0')!.params, [72, 2, 25]);

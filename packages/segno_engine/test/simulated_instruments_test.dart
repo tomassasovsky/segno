@@ -166,10 +166,12 @@ void main() {
       ..instrumentRelease(1);
     expect(voices()[0], 1);
     expect(engine.simulatedVoices.single.sustained, isTrue);
+    expect(engine.snapshot().instruments.sustained(0), isTrue);
     engine.instrumentSustain(slot: 0, origin: 100, on: false);
     expect(voices()[0], 1);
     engine.instrumentSustain(slot: 0, origin: 101, on: false);
     expect(voices()[0], 0);
+    expect(engine.snapshot().instruments.sustainMask, 0);
   });
 
   test('a seventeenth contributor is refused and counted', () {
@@ -188,6 +190,7 @@ void main() {
       ..instrumentNoteOn(slot: 0, origin: 1, note: 36, velocity: 90)
       ..instrumentRelease(1);
     expect(engine.simulatedSustain(0), isEmpty);
+    expect(engine.snapshot().instruments.sustainMask, 0);
     expect(voices()[0], 0);
     expect(
       engine.instrumentSustain(slot: 1, origin: 1, on: true),

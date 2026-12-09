@@ -211,6 +211,20 @@ void main() {
       expect(attached.copyWith(), attached);
       expect(attached.copyWith().hashCode, attached.hashCode);
     });
+
+    test('report the slots a sustain contributor holds', () {
+      const held = InstrumentsSnapshot(
+        patches: [6, -1, 6, -1, -1, -1, -1, -1],
+        voices: [0, 0, 0, 0, 0, 0, 0, 0],
+        peaks: [0, 0, 0, 0, 0, 0, 0, 0],
+        monitorPeaks: [0, 0, 0, 0, 0, 0, 0, 0],
+        sustainMask: 0x4,
+      );
+      expect(held.sustained(2), isTrue);
+      expect(held.sustained(0), isFalse);
+      expect(held, isNot(InstrumentsSnapshot.initial));
+      expect(held.hashCode, isNot(InstrumentsSnapshot.initial.hashCode));
+    });
   });
 
   test('a capture handle compares by its pointer', () {

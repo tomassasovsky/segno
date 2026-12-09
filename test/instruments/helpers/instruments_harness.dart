@@ -8,6 +8,7 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/appliance/appliance_host.dart';
 import 'package:segno/audio_setup/cubit/monitor_cubit.dart';
+import 'package:segno/instruments/view/computer_keys_host.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/view/audio_routing/audio_routing_page.dart';
@@ -27,7 +28,9 @@ Future<void> seedPenInstruments(InstrumentsRig rig) async {
   await rig.settings.add(soundId: 'keys', name: 'Electric keys');
   await rig.settings.add(soundId: 'drums', name: 'Acoustic kit');
   final keys = rig.settings.confirmed.instruments.first.id;
-  rig.plug('USB controller');
+  rig
+    ..plug('USB controller')
+    ..connectDevice('USB controller', 'USB controller');
   await rig.settings.setMidiInput(
     keys,
     const MidiNoteInput(enabled: true, deviceId: 'USB controller', channel: 1),
@@ -45,12 +48,15 @@ MonitorCubit rigMonitors(InstrumentsRig rig) => MonitorCubit(
 )..projectFromRepository();
 
 /// Pumps Audio routing opened on Instruments over [rig] at console size,
-/// the appliance's build when [appliance].
+/// the appliance's build when [appliance], with the Live presets of
+/// [ableton] when given.
 Future<void> pumpInstruments(
   WidgetTester tester,
   InstrumentsRig rig, {
   bool appliance = false,
   MonitorCubit? monitors,
+  AbletonLibraryRepository? ableton,
+  bool computerKeys = false,
 }) async {
   tester.view
     ..physicalSize = const Size(1920, 1080)
@@ -68,34 +74,42 @@ Future<void> pumpInstruments(
   final notices = NoticesCubit();
   addTearDown(() => unawaited(monitorCubit.close()));
   addTearDown(() => unawaited(notices.close()));
+  // The providers sit above the app, as the app's own do, so a route the
+  // page pushes (the device editor) reads them too.
   await tester.pumpWidget(
-    MaterialApp(
-      debugShowCheckedModeBanner: false,
-      localizationsDelegates: appLocalizationsDelegates,
-      supportedLocales: AppLocalizations.supportedLocales,
-      theme: ThemeData(
-        fontFamily: SurfaceTheme.displayFont,
-        extensions: [
-          SurfaceTheme.dark,
-          routingGraphThemeFromSurface(SurfaceTheme.dark),
-          SpacingTheme.standard,
-          NoticeTheme.standard,
-        ],
-      ),
-      home: MultiRepositoryProvider(
+    MultiRepositoryProvider(
+      providers: [
+        RepositoryProvider<LooperRepository>.value(value: rig.looper),
+        RepositoryProvider.value(value: rig.settings),
+        RepositoryProvider.value(value: rig.midi),
+        RepositoryProvider.value(value: ApplianceHost(isConsole: appliance)),
+        if (ableton != null) RepositoryProvider.value(value: ableton),
+      ],
+      child: MultiBlocProvider(
         providers: [
-          RepositoryProvider<LooperRepository>.value(value: rig.looper),
-          RepositoryProvider.value(value: rig.settings),
-          RepositoryProvider.value(value: rig.midi),
-          RepositoryProvider.value(value: ApplianceHost(isConsole: appliance)),
+          BlocProvider<LooperBloc>.value(value: bloc),
+          BlocProvider.value(value: monitorCubit),
+          BlocProvider.value(value: notices),
         ],
-        child: MultiBlocProvider(
-          providers: [
-            BlocProvider<LooperBloc>.value(value: bloc),
-            BlocProvider.value(value: monitorCubit),
-            BlocProvider.value(value: notices),
-          ],
-          child: const AudioRoutingPage(instruments: true),
+        child: MaterialApp(
+          // The computer-key host only when a test asks for it, so key
+          // presses reach the page's own handlers otherwise.
+          builder: computerKeys
+              ? (_, child) => ComputerKeysHost(child: child!)
+              : null,
+          debugShowCheckedModeBanner: false,
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          theme: ThemeData(
+            fontFamily: SurfaceTheme.displayFont,
+            extensions: [
+              SurfaceTheme.dark,
+              routingGraphThemeFromSurface(SurfaceTheme.dark),
+              SpacingTheme.standard,
+              NoticeTheme.standard,
+            ],
+          ),
+          home: const AudioRoutingPage(instruments: true),
         ),
       ),
     ),

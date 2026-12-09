@@ -8784,6 +8784,12 @@ final class le_snapshot extends ffi.Struct {
   /// none; another track recording at the same time has no estimate.
   @ffi.Int32()
   external int tempo_estimate_track;
+
+  /// Trailing (#1197 Part 7b): bit k is set while a sustain contributor
+  /// holds instrument slot k (a CC64 from its MIDI device, a pedal or
+  /// control), as the callback last applied it. A kit takes none.
+  @ffi.Uint32()
+  external int instrument_sustain_mask;
 }
 
 /// Instrument families, in catalogue order.

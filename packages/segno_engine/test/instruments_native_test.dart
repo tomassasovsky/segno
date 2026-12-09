@@ -182,11 +182,13 @@ void main() {
       engine.pump();
     }
     expect(engine.snapshot().instruments.voices[0], 1);
+    expect(engine.snapshot().instruments.sustained(0), isTrue);
     engine.instrumentSustain(slot: 0, origin: 9, on: false);
     for (var i = 0; i < 48; i++) {
       engine.pump();
     }
     expect(engine.snapshot().instruments.voices[0], 0);
+    expect(engine.snapshot().instruments.sustainMask, 0);
   });
 
   test('publishes routes and attaches and detaches a capture handle', () {

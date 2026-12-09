@@ -2038,6 +2038,10 @@ typedef struct le_snapshot {
   /* Trailing (#1936): the track whose take the estimate is of, -1 with
    * none; another track recording at the same time has no estimate. */
   int32_t tempo_estimate_track;
+  /* Trailing (#1197 Part 7b): bit k is set while a sustain contributor
+   * holds instrument slot k (a CC64 from its MIDI device, a pedal or
+   * control), as the callback last applied it. A kit takes none. */
+  uint32_t instrument_sustain_mask;
 } le_snapshot;
 
 /* What a song-tempo change does now (le_snapshot.tempo_follow, #1179 Part
