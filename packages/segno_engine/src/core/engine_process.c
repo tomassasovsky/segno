@@ -534,7 +534,7 @@ static LE_BRIDGE_NOINLINE int le_lane_print_book(
       ln->back_ent = NULL;
       memset(&ln->back, 0, sizeof(ln->back));
       ln->print_slow = le_chain_slow(pre, types, enabled);
-      ln->print_pre = pre;
+      ln->fx.book_pre = pre;
       ln->run.book = 1;
       atomic_store_explicit(&ln->a_back_pin, (le_wet_entry*)printed,
                             memory_order_release);
@@ -613,7 +613,7 @@ static void le_print_unmask(int32_t* enabled, uint64_t on_bits, int32_t n) {
  * (SEG-130), out of the mixer's loop: the book, and while it hands back,
  * the track's job flushed to here, the print read at [rp], and the chain
  * over the clean take [l, r] (le_lane_hand_back_frame), its Pre run the
- * one the print stood for (le_lane::print_pre). Returns 1 when it made the
+ * one the print stood for (le_fx_state::book_pre). Returns 1 when it made the
  * lane's pair, so the mixer runs no chain of its own over it. */
 static LE_BRIDGE_NOINLINE int le_lane_back_step(
     le_engine* e, int t, int l, le_track* tr, le_lane* ln, int32_t st,
@@ -621,9 +621,9 @@ static LE_BRIDGE_NOINLINE int le_lane_back_step(
     int tail, double tail_at, float tg, int sr, int cap, float* wl, float* wr,
     int32_t count, const int32_t* types,
     const float (*params)[LE_FX_PARAMS], int32_t* enabled) {
-  /* The entries the print stood for (print_pre): a Pre count edit that
-   * stopped it moved the run, not what the print holds. */
-  const int32_t span = ln->print_pre < count ? ln->print_pre : count;
+  /* The entries the print stood for (book_pre): an edit that stopped it
+   * may have moved the run, not what the print holds. */
+  const int32_t span = ln->fx.book_pre < count ? ln->fx.book_pre : count;
   if (ln->print_ent != NULL && !track_printed) {
     /* Its print stops here, maybe mid-block. */
 #ifdef LE_MIX_JOBS_TU
@@ -665,8 +665,8 @@ static LE_BRIDGE_NOINLINE int le_track_print_book(
     le_engine* e, le_track* tr, int t, const le_wet_entry* printed,
     int32_t rp, int can, int settled, int32_t lane_n, const int32_t* fx_count,
     const int32_t (*fx_type)[LE_FX_MAX], int32_t (*fx_enabled)[LE_FX_MAX],
-    int32_t trk_pre, const int32_t* trk_type, int32_t* trk_enabled, int sr,
-    float heard) {
+    int32_t trk_count, int32_t trk_pre, const int32_t* trk_type,
+    int32_t* trk_enabled, int sr, float heard) {
 #ifndef LE_MIX_JOBS_TU
   (void)e;
   (void)t;
@@ -683,6 +683,7 @@ static LE_BRIDGE_NOINLINE int le_track_print_book(
       slow = le_chain_slow(fx_count[l], fx_type[l], fx_enabled[l]);
     }
     tr->track_print_slow = slow;
+    tr->bus.fx.book_pre = trk_pre;
     tr->bus_run.book = 1;
     atomic_store_explicit(&tr->a_track_back_pin, (le_wet_entry*)printed,
                           memory_order_release);
@@ -703,10 +704,14 @@ static LE_BRIDGE_NOINLINE int le_track_print_book(
     for (int32_t l = 0; l < lane_n; ++l) {
       le_print_unmask(fx_enabled[l], tr->lanes[l].fx.on_bits, fx_count[l]);
     }
-    le_print_unmask(trk_enabled, tr->bus.fx.on_bits, trk_pre);
+    /* The track's Pre run the print stood for (book_pre): an edit that
+     * stopped it may have moved the run, not what the print holds. */
+    const int32_t span =
+        tr->bus.fx.book_pre < trk_count ? tr->bus.fx.book_pre : trk_count;
+    le_print_unmask(trk_enabled, tr->bus.fx.on_bits, span);
     /* The slowest of the chains the print stood for: a part playing its
      * own print warms nothing. */
-    int32_t hold = le_fx_hand_back_hold(&tr->bus.fx, trk_pre, trk_type,
+    int32_t hold = le_fx_hand_back_hold(&tr->bus.fx, span, trk_type,
                                         trk_enabled, sr);
     for (int32_t l = 0; l < lane_n; ++l) {
       le_lane* ln = &tr->lanes[l];
@@ -751,13 +756,15 @@ static LE_BRIDGE_NOINLINE int le_track_back_step(
     le_engine* e, le_track* tr, int t, const le_wet_entry* printed,
     int32_t st, int settled, int32_t lane_n, const int32_t* fx_count,
     const int32_t (*fx_type)[LE_FX_MAX], int32_t (*fx_enabled)[LE_FX_MAX],
-    int32_t trk_pre, const int32_t* trk_type, int32_t* trk_enabled,
-    int sr, int audible, int sounding, int32_t rp, float pg, int tail,
+    int32_t trk_count, int32_t trk_pre, const int32_t* trk_type,
+    int32_t* trk_enabled, int sr, int audible, int sounding, int32_t rp,
+    float pg, int tail,
     double tail_at, float tg) {
   const int back = le_track_print_book(
       e, tr, t, printed, rp, le_print_can_hand_back(e, tr, st), settled,
       lane_n,
-      fx_count, fx_type, fx_enabled, trk_pre, trk_type, trk_enabled, sr,
+      fx_count, fx_type, fx_enabled, trk_count, trk_pre, trk_type,
+      trk_enabled, sr,
       le_print_heard(audible, sounding, pg, tail, tg));
   tr->track_back_p[0] = tr->track_back_p[1] = 0.0f;
   if (back && tr->track_back_ent != NULL) {
@@ -768,19 +775,23 @@ static LE_BRIDGE_NOINLINE int le_track_back_step(
 }
 
 /* Track [tr]'s chain over its parts' sum [l, r] while its whole-track print
- * hands back (SEG-130): the Pre run over the sum, the print's pair [p]
- * (NULL: its low band alone), read at [heard], blended in where it stands
- * for that run
- * (le_fx_hand_back_frame), the track's gain, then the Post entries. Run by
- * whoever runs the track's chain; the mixer lets the print go between
- * blocks once the hand-back has ended. */
+ * hands back (SEG-130): the Pre run the print stood for
+ * (le_fx_state::book_pre) over the sum, the print's pair [p] (NULL:
+ * its low band alone), read at [heard], blended in where it stands for
+ * that run (le_fx_hand_back_frame), the track's gain, then the entries
+ * after that run. Run by whoever runs the track's chain; the mixer books
+ * the run before the job reads it, and lets the print go between blocks
+ * once the hand-back has ended. */
 static LE_BRIDGE_NOINLINE void le_track_hand_back_frame(
     le_track* tr, int sr, int cap, float* l, float* r, const float* p,
-    float heard, int32_t count, int32_t pre, const int32_t* types,
+    float heard, int32_t count, const int32_t* types,
     const float params[LE_FX_MAX][LE_FX_PARAMS], const int32_t* enabled,
     float gain) {
+  const int32_t span =
+      tr->bus.fx.book_pre < count ? tr->bus.fx.book_pre : count;
   (void)le_fx_hand_back_walk(&tr->track_back, &tr->bus.fx, sr, cap, l, r, p,
-                             heard, pre, count, types, params, enabled, pre, gain);
+                             heard, span, count, types, params, enabled, span,
+                             gain);
 }
 
 /* The sources a turn window's old head reads (#1179 Part 3a): the ones in
@@ -9686,7 +9697,13 @@ static LE_BRIDGE_NOINLINE le_heard_pair le_heard_lane_wet(
     target = pitched && h->src_blk; /* as the block started */
     if (h->leaving && (target || !audible)) {
       /* Back to the image, or nothing of the lane heard: the hand-back
-       * stops where it stands. */
+       * stops where it stands. The one mix restarts at the weight above
+       * 20 Hz (back.w), where the image and the clean take can differ
+       * most (a pitch fallback); below it the image stood at back.w_lo,
+       * and what the two still differ by there, once the run has warmed,
+       * is small: a return at any point of the crossfade reads under
+       * 1.3e-3 through 20-150 Hz, and the mix is back at 1 within
+       * od_fade_frames either way. */
       h->leaving = 0;
       m = h->back.w;
     }
@@ -10728,8 +10745,9 @@ LE_AUDIO_HOT_AT(4) void mix_tracks_frame_heard(
           1,
 #endif
           lane_n[t], fx_count[t], (const int32_t (*)[LE_FX_MAX])fx_type[t],
-          fx_enabled[t], trk_fx_pre_count[t], trk_fx_type[t],
-          trk_fx_enabled[t], sr, sg > 0.0f, sounding, trk_rp, pg, tail,
+          fx_enabled[t], trk_fx_count[t], trk_fx_pre_count[t],
+          trk_fx_type[t], trk_fx_enabled[t], sr, sg > 0.0f, sounding, trk_rp,
+          pg, tail,
           tail_at, tg);
     }
     if (track_printed) {
@@ -11226,8 +11244,7 @@ LE_AUDIO_HOT_AT(4) void mix_tracks_frame_heard(
             tr, sr, fx_cap, &bus_l, &bus_r,
             tr->track_back_ent != NULL ? tr->track_back_p : NULL,
             le_print_heard(sg > 0.0f, sounding, pg, tail, tg),
-            trk_fx_count[t],
-            trk_fx_pre_count[t], trk_fx_type[t],
+            trk_fx_count[t], trk_fx_type[t],
             (const float (*)[LE_FX_PARAMS])trk_fx_params[t],
             trk_fx_enabled[t], load_f32(&tr->a_gain_bits) * tr->fade_sample);
       } else {
@@ -11413,7 +11430,7 @@ void le_trk_job_run(le_engine* e, int t, uint32_t upto) {
       const float bp[2] = {j->print_l[i], j->print_r[i]};
       le_track_hand_back_frame(tr, p->sr, p->fx_cap, &bus_l, &bus_r,
                                (tf & LE_TJ_TRK_READ) ? bp : NULL,
-                               j->back_heard[i], sn->trk_count[t], sn->trk_pre_count[t],
+                               j->back_heard[i], sn->trk_count[t],
                                sn->trk_type[t], sn->trk_params[t],
                                sn->trk_enabled[t], j->bus_gain[i]);
       const float bus_gate = bus_mg * j->sg[i];

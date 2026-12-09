@@ -506,6 +506,16 @@ void le_fx_recipe_apply(le_engine* e, struct le_prepared_fx* p, uint64_t frame) 
       le_fx_state* fx = p->owner == LE_FX_OWNER_ALL_TRACKS ? &e->all_tracks_fx[bus] : t.fx;
       le_fx_recipe_let_go(fx, r->count, from);
       if (fx->ghost_slots != 0ull) le_fx_ghosts_remap(fx, was, now, r->count);
+      /* A print's Pre run follows its entries: it ends after the last slot
+       * that now holds the state of one of them (an entry kept, or one a
+       * new entry replaced in place). */
+      if (fx->book_pre > 0) {
+        int32_t split = 0;
+        for (int s = 0; s < r->count; ++s) {
+          if (from[s] < fx->book_pre) split = s + 1;
+        }
+        fx->book_pre = split;
+      }
     }
     store_i32(t.count, r->count); if (t.pre) store_i32(t.pre, r->pre_count);
     store_i32(t.enabled, r->enabled);

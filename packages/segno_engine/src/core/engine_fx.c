@@ -8326,7 +8326,6 @@ LE_FX_WALK_INLINE void fx_walk_body(le_fx_state* fx, int sr, int cap, float* l, 
           if (slow) {
             /* Long enough for the low band's one-pole to find the DC, so a
              * switch off right after fades from a band that has. */
-            fx->enable_low[s][0] = fx->enable_low[s][1] = 0.0f;
             fx->enable_warmup[s] += sr > 0 ? sr * LE_FX_LOW_WARM_MS / 1000 : 0;
           }
         } else if (!want) {

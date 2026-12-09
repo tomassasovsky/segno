@@ -951,6 +951,15 @@ typedef struct le_fx_state {
    * gain's place): a ghost out of a slot below it is a Pre one
    * (ghost_pre). */
   int32_t pre_n;
+  /* The Pre run a print of this chain stands for (SEG-130): what it was
+   * when the owner booked the print (le_lane_print_book,
+   * le_track_print_book), then the slots that hold its entries' state
+   * after each recipe (le_fx_recipe_apply). A hand-back runs that run under
+   * the print, whatever the Pre run became since. Written by the mixer at
+   * the book, after flushing the job that runs the chain, and by the
+   * callback's recipe apply; read when the print stops and by whoever runs
+   * its hand-back. */
+  int32_t book_pre;
   /* Bit s set once slot s has tracked a low band (fx_apply_chain), until
    * its entry is reset or let go: only a slot with the bit set leaves a
    * ghost, and the per-buffer let-go sweep reads this alone. One bit per
@@ -1369,14 +1378,12 @@ typedef struct le_lane {
    * reads nothing and fades out only the low band it had (back_ent NULL,
    * back.w_lo > 0). The callback owns all of it (run.book says whether any
    * of it is set); a_back_pin publishes whichever print it reads, so the
-   * cache defers its free (le_ca_pinned). print_pre is the Pre run the
-   * print stands for, as the book met it: a hand-back runs that run under
-   * it, whatever the Pre run became since. */
+   * cache defers its free (le_ca_pinned). The Pre run the print stands
+   * for is the chain's book_pre (le_fx_state). */
   const le_wet_entry* print_ent;
   const le_wet_entry* back_ent;
   le_fx_hand_back back;
   int32_t print_slow;
-  int32_t print_pre;
   le_wet_entry* _Atomic a_back_pin;
 } le_lane;
 

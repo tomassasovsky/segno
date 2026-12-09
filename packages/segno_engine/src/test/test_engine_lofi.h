@@ -1700,6 +1700,85 @@ static void test_pre_move_under_a_lane_print(void) {
   le_engine_destroy(a);
 }
 
+/* A recipe that moves a printed track's Pre Vinyl to Post (SEG-130), at
+ * track volume 1 and 0.5: the whole-track print stood for the Pre run it
+ * was made with, so the hand-back runs that run under it and holds while
+ * its Vinyl warms, whatever the run became. Run as the new one, the Vinyl
+ * warmed after the print's low band had gone: 2.8 times the bar at
+ * volume 1. At 0.5 what is left is the move's own step, the Vinyl's DC
+ * meeting the track volume, against the same move unprinted. And the run
+ * follows its entries through a recipe that inserts ahead of them. */
+static void test_pre_move_under_a_track_print(void) {
+  printf("test_pre_move_under_a_track_print\n");
+  const double bar = lofi_vinyl_hand_back_bar();
+  enum { PRE = 24000, POST = 24000 };
+  static float y[PRE + POST];
+  static const int32_t types[] = {LE_FX_HP_GATE, LE_FX_VINYL, LE_FX_HP_GATE};
+  static const uint64_t ids[] = {9, 1, 3};
+  static const float vols[2] = {1.0f, 0.5f};
+  for (int v = 0; v < 2; ++v) {
+    double pk[2];
+    for (int printed = 0; printed < 2; ++printed) {
+      le_engine* a = lofi_tone_loop(printed ? LE_CACHE_DEFAULT_CAP_BYTES : 0);
+      le_fx_recipe r;
+      lofi_recipe_of(&r, 3, types, ids);
+      r.params[0][0] = r.params[2][0] = 0.0f; /* high-pass off: neutral */
+      r.pre_count = 2;
+      CHECK(le_engine_set_fx_recipe(a, LE_FX_OWNER_TRACK, 0, 0, 1, &r) ==
+            LE_OK);
+      CHECK(le_engine_set_track_volume(a, 0, vols[v]) == LE_OK);
+      drain(a);
+      if (printed) {
+        CHECK(lofi_track_engage(a));
+      } else {
+        pump_frames(a, 0.0f, 48000);
+      }
+      lofi_play(a, y, PRE);
+      r.pre_count = 1;
+      CHECK(le_engine_set_fx_recipe(a, LE_FX_OWNER_TRACK, 0, 0, 2, &r) ==
+            LE_OK);
+      drain(a);
+      lofi_play(a, y + PRE, POST);
+      pk[printed] = lofi_band_peak(y, PRE + POST, PRE, PRE + POST, 48000);
+      le_engine_destroy(a);
+    }
+    printf("  volume %.1f, [N, Vinyl | N] -> [N | Vinyl, N]: 20-150 Hz peak "
+           "%.2e printed, %.2e live (bar %.2e)\n", vols[v], pk[1], pk[0], bar);
+    CHECK(pk[1] < bar || pk[1] < 1.5 * pk[0]);
+  }
+  /* A high-pass inserted ahead of the printed Pre run, which grows by one:
+   * the run the print stood for follows its entries to slots 1 and 2. A
+   * count booked at the print left the Vinyl after it, run again over a
+   * print that carried it: 8.7 times the bar. */
+  {
+    le_engine* a = lofi_tone_loop(LE_CACHE_DEFAULT_CAP_BYTES);
+    le_fx_recipe r;
+    lofi_recipe_of(&r, 3, types, ids);
+    r.params[0][0] = r.params[2][0] = 0.0f;
+    r.pre_count = 2;
+    CHECK(le_engine_set_fx_recipe(a, LE_FX_OWNER_TRACK, 0, 0, 1, &r) == LE_OK);
+    CHECK(le_engine_set_track_volume(a, 0, 0.5f) == LE_OK);
+    drain(a);
+    CHECK(lofi_track_engage(a));
+    lofi_play(a, y, PRE);
+    static const int32_t grown[] = {LE_FX_HP_GATE, LE_FX_HP_GATE, LE_FX_VINYL,
+                                    LE_FX_HP_GATE};
+    static const uint64_t grown_ids[] = {5, 9, 1, 3};
+    le_fx_recipe d;
+    lofi_recipe_of(&d, 4, grown, grown_ids);
+    d.params[1][0] = d.params[3][0] = 0.0f;
+    d.pre_count = 3;
+    CHECK(le_engine_set_fx_recipe(a, LE_FX_OWNER_TRACK, 0, 0, 2, &d) == LE_OK);
+    drain(a);
+    lofi_play(a, y + PRE, POST);
+    const double pk = lofi_band_peak(y, PRE + POST, PRE, PRE + POST, 48000);
+    printf("  volume 0.5, HP 0.35 inserted ahead of [N, Vinyl | N]: 20-150 Hz "
+           "peak %.2e printed (bar %.2e)\n", pk, bar);
+    CHECK(pk < bar);
+    le_engine_destroy(a);
+  }
+}
+
 /* A Vinyl that a single-entry edit brings into a playing chain, by a
  * retype or into a slot a count brings in, enters as a recipe's does
  * (SEG-130): its low band warms with the output dry, then fades in from
@@ -2351,6 +2430,7 @@ static void run_lofi_tests(void) {
   test_high_pass_after_a_vinyl_deleted();
   test_reorder_around_a_vinyl();
   test_pre_move_under_a_lane_print();
+  test_pre_move_under_a_track_print();
   test_degrade();
   test_degrade_no_latency();
   test_lpf_rates();

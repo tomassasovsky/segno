@@ -246,17 +246,14 @@ void le_lane_reset_settings(le_lane* ln, int32_t input_channel) {
    * published entry pointer. Never a leak: the entry object itself stays
    * owned (and eventually freed) by engine_cache.c's per-lane bookkeeping —
    * configure's reset runs after le_cache_shutdown already freed and nulled
-   * everything, and a mid-session (re)activation via le_engine_set_lane_count
-   * leaves the entry in the cache's tables for the tick's deactivated-lane
-   * reclaim / LRU to collect. */
+   * everything, and a mid-session (re)activation by a session import
+   * (le_lane_reset) leaves the entry in the cache's tables for the tick's
+   * deactivated-lane reclaim / LRU to collect. The lane's print book is the
+   * callback's, and not this function's: the runtime reset clears it with
+   * the device closed (le_engine_reset_runtime), and the callback closed it
+   * when the lane left play. */
   atomic_store_explicit(&ln->a_wet, NULL, memory_order_release);
   store_i32(&ln->a_cache_active, 0);
-  ln->print_ent = NULL;
-  ln->back_ent = NULL;
-  memset(&ln->back, 0, sizeof(ln->back));
-  ln->print_slow = 0;
-  ln->run.book = 0;
-  atomic_store_explicit(&ln->a_back_pin, NULL, memory_order_release);
   le_lane_fx_gen_bump(ln); /* the reset rewrites the whole chain below */
   atomic_store_explicit(&ln->a_input_channel, input_channel,
                         memory_order_relaxed);
@@ -820,6 +817,25 @@ static void le_engine_reset_runtime(le_engine* engine, int32_t sample_rate,
        * is not this function's to touch. */
       le_lane_reset_settings(&tr->lanes[l], l);
     }
+    /* The print books (SEG-130) name cache entries le_cache_shutdown has
+     * freed. They are the callback's, and the device is closed here. */
+    for (int l = 0; l < LE_MAX_LANES; ++l) {
+      le_lane* ln = &tr->lanes[l];
+      ln->print_ent = NULL;
+      ln->back_ent = NULL;
+      memset(&ln->back, 0, sizeof(ln->back));
+      ln->print_slow = 0;
+      ln->fx.book_pre = 0;
+      ln->run.book = 0;
+      atomic_store_explicit(&ln->a_back_pin, NULL, memory_order_release);
+    }
+    tr->track_print_ent = NULL;
+    tr->track_back_ent = NULL;
+    memset(&tr->track_back, 0, sizeof(tr->track_back));
+    tr->track_print_slow = 0;
+    tr->bus.fx.book_pre = 0;
+    tr->bus_run.book = 0;
+    atomic_store_explicit(&tr->a_track_back_pin, NULL, memory_order_release);
     /* Track-stage chain (part 1b): defaults empty/enabled alongside the
      * lanes, so a reconfigured engine is dry at every stage. */
     le_fx_bus_reset(&tr->bus);
