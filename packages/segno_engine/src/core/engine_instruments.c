@@ -225,6 +225,7 @@ void le_instruments_reset(le_engine* e, int32_t sample_rate) {
   atomic_store_explicit(&e->a_inst_events_refused, 0u, memory_order_relaxed);
   atomic_store_explicit(&e->a_inst_fallback_blocks, 0u, memory_order_relaxed);
   atomic_store_explicit(&e->a_inst_sustain_refused, 0u, memory_order_relaxed);
+  atomic_store_explicit(&e->a_inst_sustain_mask, 0u, memory_order_relaxed);
   memset(e->inst_routes, 0, sizeof(e->inst_routes));
   memset(e->inst_remap_index, 0, sizeof(e->inst_remap_index));
   memset(e->inst_remap_insts, 0, sizeof(e->inst_remap_insts));
@@ -1119,6 +1120,19 @@ static void enforce_voice_budget(le_engine* e, le_synth* s) {
   }
 }
 
+/* Which slots a sustain contributor holds, for the snapshot: the slot's
+ * device's own table, else the synth's (a kit never takes one). */
+static void publish_sustain(le_engine* e, const le_synth* s) {
+  uint32_t mask = 0u;
+  for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) {
+    void* d = NULL;
+    const le_inst_device* dv = slot_device(e, k, &d);
+    const int held = dv != NULL ? dv->sustained(d) : s->inst[k].sustain_n > 0;
+    if (held) mask |= 1u << k;
+  }
+  atomic_store_explicit(&e->a_inst_sustain_mask, mask, memory_order_relaxed);
+}
+
 void le_instruments_apply(le_engine* e) {
   le_synth* s = (le_synth*)e->synth;
   if (s == NULL) return;
@@ -1134,6 +1148,7 @@ void le_instruments_render(le_engine* e, uint32_t frames) {
   if (s == NULL) return;
   /* after the rings and the MIDI drain, so a MIDI note counts this block */
   enforce_voice_budget(e, s);
+  publish_sustain(e, s);
   if (frames == 0) return;
   /* A slot with a device loaded renders every block, silent or not, so the
    * device's own time (its free-running LFOs, its parameter grid) runs on

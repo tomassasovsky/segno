@@ -1,10 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:controller_repository/controller_repository.dart'
+    show RawControllerInput;
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:local_storage_client/testing.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:midi_device_repository/midi_device_repository.dart';
+import 'package:midi_device_repository/testing.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/app/settings_mix_persistence.dart';
@@ -58,12 +61,16 @@ class FailingStore extends FakeKeyValueStore {
   /// The keys whose writes throw.
   final Set<String> failing = {};
 
+  /// While set, string writes wait for it.
+  Completer<void>? gate;
+
   void _pass(String key) {
     if (failing.contains(key)) throw StateError('storage refused $key');
   }
 
   @override
   Future<void> setString(String key, String value) async {
+    await gate?.future;
     _pass(key);
     await super.setString(key, value);
   }
@@ -77,7 +84,7 @@ class FailingStore extends FakeKeyValueStore {
 
 /// The instruments' real application stack on fakes: a looper over a fake
 /// engine, an instruments repository over a mock one, the mix, the store,
-/// and a MIDI repository with no devices.
+/// and a MIDI repository over the fake host inputs [hostDevices].
 class InstrumentsRig {
   /// Builds the rig; [start] loads it.
   new() {
@@ -110,11 +117,39 @@ class InstrumentsRig {
       mintId: () => 'id${_minted++}',
     );
     midi = MidiDeviceRepository(
-      captures: null,
+      captures: () {
+        final capture = FakeMidiCapture(devices: () => hostDevices);
+        midiCaptures.add(capture);
+        return capture;
+      },
       loadSavedDevice: () async => null,
       saveSavedDevice: ({required id, required name}) async {},
       pollInterval: Duration.zero,
     );
+  }
+
+  /// The MIDI inputs the host lists.
+  final hostDevices = <MidiDevice>[];
+
+  /// Every capture the MIDI repository built, its scanner first.
+  final midiCaptures = <FakeMidiCapture>[];
+
+  /// Lists MIDI device [id] on the host, so the MIDI repository captures it.
+  void connectDevice(String id, String name) {
+    hostDevices.add(MidiDevice(id: id, name: name));
+    midi.refresh();
+  }
+
+  /// Takes MIDI device [id] off the host.
+  void disconnectDevice(String id) {
+    hostDevices.removeWhere((d) => d.id == id);
+    midi.refresh();
+  }
+
+  /// Plays [input] from MIDI device [id], as its capture delivers it.
+  Future<void> sendMidi(String id, RawControllerInput input) async {
+    midiCaptures.firstWhere((c) => c.session?.device == id).send(input);
+    await Future<void>.delayed(Duration.zero);
   }
 
   /// The store the settings write.

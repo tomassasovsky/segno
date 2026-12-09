@@ -96,6 +96,47 @@ void main() {
     await shoot(tester, 'monitoring_off');
   }, skip: !rendersScreenshots);
 
+  Future<void> openEditor(WidgetTester tester, String played) => act(
+    tester,
+    () => tester.tap(
+      find.descendant(
+        of: find.byKey(Key('instruments_played_by_$played')),
+        matching: find.byKey(const Key('instruments_source_edit')),
+      ),
+    ),
+  );
+
+  testWidgets('MIDI input (kole9)', (tester) async {
+    await tester.runAsync(() async {
+      await seedPenInstruments(rig);
+      rig
+        ..connectDevice('MIDI In', 'MIDI In')
+        ..connectDevice('Keyboard', 'Keyboard')
+        ..disconnectDevice('Keyboard');
+    });
+    await pumpInstruments(tester, rig);
+    await openEditor(tester, 'midi');
+    await shoot(tester, 'midi_input');
+  }, skip: !rendersScreenshots);
+
+  testWidgets('computer key mappings (Uv25f)', (tester) async {
+    await tester.runAsync(() => seedPenInstruments(rig));
+    await pumpInstruments(tester, rig);
+    await openEditor(tester, 'keys');
+    await shoot(tester, 'key_mappings');
+  }, skip: !rendersScreenshots);
+
+  testWidgets('edit computer key mapping (t00H3H)', (tester) async {
+    await tester.runAsync(() => seedPenInstruments(rig));
+    await pumpInstruments(tester, rig);
+    await openEditor(tester, 'keys');
+    await act(
+      tester,
+      () => tester.tap(find.byKey(const Key('instruments_mapping_edit_0'))),
+    );
+    await shoot(tester, 'learn_notes');
+  }, skip: !rendersScreenshots);
+
   testWidgets('appliance, no computer keys', (tester) async {
     await tester.runAsync(() => seedPenInstruments(rig));
     await pumpInstruments(tester, rig, appliance: true);

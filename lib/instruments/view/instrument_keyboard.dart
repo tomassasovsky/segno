@@ -19,6 +19,15 @@ const _blackOtherEdge = Color(0xFF0D1117);
 const _blackHeld = Color(0xFF3E4C63);
 const _keyLabel = Color(0xFF6F7B89);
 
+/// A note the mapping editor's keyboard has chosen (pen `t00H3H`): white.
+const chosenWhiteKey = Color(0xFF9DB7D9);
+
+/// A chosen black key.
+const chosenBlackKey = Color(0xFF5E7AA0);
+
+/// The mapping editor's C labels.
+const chosenKeyLabel = Color(0xFF495B75);
+
 /// The lowest note the keyboard can show and the highest a view may end
 /// on.
 const int _lowest = 0;
@@ -83,7 +92,12 @@ class _InstrumentKeyboardState extends State<InstrumentKeyboard> {
               ),
               child: widget.drums
                   ? _Pads(base: _base, held: notes)
-                  : _Keys(base: _base, held: notes),
+                  : PianoKeys(
+                      base: _base,
+                      marked: notes,
+                      onDown: context.read<InstrumentsCubit>().press,
+                      onUp: context.read<InstrumentsCubit>().release,
+                    ),
             ),
           ),
           Positioned(
@@ -188,12 +202,51 @@ class _Pager extends StatelessWidget {
 /// Whether [note] is a black key.
 bool _black(int note) => const {1, 3, 6, 8, 10}.contains(note % 12);
 
-/// Fifteen white keys from [base] (a C) and the black keys between them.
-class _Keys extends StatelessWidget {
-  const new({required this.base, required this.held});
+/// Fifteen white keys from [base] (a C) and the black keys between them,
+/// the [marked] ones lit: a pointer down on a key calls [onDown] with the
+/// pointer and the note, and its lift [onUp] with the pointer.
+class PianoKeys extends StatelessWidget {
+  /// Creates [PianoKeys], drawn as the Instruments card's keyboard unless
+  /// the sizes and colours say otherwise.
+  const new({
+    required this.base,
+    required this.marked,
+    required this.onDown,
+    this.onUp,
+    this.blackSize = const Size(53, 132),
+    this.markedWhite = _whiteHeld,
+    this.markedBlack = _blackHeld,
+    this.labelColor = _keyLabel,
+    this.keyPrefix = 'instruments_key_',
+    super.key,
+  });
 
+  /// The lowest note shown, a C.
   final int base;
-  final Set<int> held;
+
+  /// The notes lit.
+  final Set<int> marked;
+
+  /// A pointer went down on a note.
+  final void Function(int pointer, int note) onDown;
+
+  /// A pointer lifted.
+  final void Function(int pointer)? onUp;
+
+  /// A black key's size.
+  final Size blackSize;
+
+  /// A lit white key's fill.
+  final Color markedWhite;
+
+  /// A lit black key's fill.
+  final Color markedBlack;
+
+  /// The C labels' colour.
+  final Color labelColor;
+
+  /// Each key's widget key, before its note.
+  final String keyPrefix;
 
   @override
   Widget build(BuildContext context) {
@@ -212,18 +265,25 @@ class _Keys extends StatelessWidget {
                 top: 0,
                 bottom: 0,
                 width: keyWidth,
-                child: _Key(note: whites[i], held: held.contains(whites[i])),
+                child: _PianoKey(
+                  key: Key('$keyPrefix${whites[i]}'),
+                  note: whites[i],
+                  marked: marked.contains(whites[i]),
+                  keys: this,
+                ),
               ),
             for (var i = 0; i < whites.length - 1; i++)
               if (_black(whites[i] + 1))
                 Positioned(
-                  left: (i + 1) * keyWidth - 26.5,
+                  left: (i + 1) * keyWidth - blackSize.width / 2,
                   top: 0,
-                  width: 53,
-                  height: 132,
-                  child: _Key(
+                  width: blackSize.width,
+                  height: blackSize.height,
+                  child: _PianoKey(
+                    key: Key('$keyPrefix${whites[i] + 1}'),
                     note: whites[i] + 1,
-                    held: held.contains(whites[i] + 1),
+                    marked: marked.contains(whites[i] + 1),
+                    keys: this,
                   ),
                 ),
           ],
@@ -233,33 +293,38 @@ class _Keys extends StatelessWidget {
   }
 }
 
-/// One key: pressed while a pointer is down on it.
-class _Key extends StatelessWidget {
-  const new({required this.note, required this.held});
+/// One key of [keys]: lit while [marked].
+class _PianoKey extends StatelessWidget {
+  const new({
+    required this.note,
+    required this.marked,
+    required this.keys,
+    super.key,
+  });
 
   final int note;
-  final bool held;
+  final bool marked;
+  final PianoKeys keys;
 
   @override
   Widget build(BuildContext context) {
     final black = _black(note);
-    final cubit = context.read<InstrumentsCubit>();
     return Semantics(
       button: true,
+      selected: marked,
       label: noteName(note),
       child: Listener(
-        key: Key('instruments_key_$note'),
         behavior: HitTestBehavior.opaque,
-        onPointerDown: (event) => cubit.press(event.pointer, note),
-        onPointerUp: (event) => cubit.release(event.pointer),
-        onPointerCancel: (event) => cubit.release(event.pointer),
+        onPointerDown: (event) => keys.onDown(event.pointer, note),
+        onPointerUp: (event) => keys.onUp?.call(event.pointer),
+        onPointerCancel: (event) => keys.onUp?.call(event.pointer),
         child: Container(
           margin: black ? null : const EdgeInsets.symmetric(horizontal: 0.5),
           decoration: BoxDecoration(
             borderRadius: const BorderRadius.vertical(
               bottom: Radius.circular(3),
             ),
-            gradient: held
+            gradient: marked
                 ? null
                 : black
                 ? const LinearGradient(
@@ -271,15 +336,17 @@ class _Key extends StatelessWidget {
                     colors: [_whiteTop, _whiteMid, _whiteBottom],
                     stops: [0, 0.5, 1],
                   ),
-            color: held ? (black ? _blackHeld : _whiteHeld) : null,
+            color: marked
+                ? (black ? keys.markedBlack : keys.markedWhite)
+                : null,
           ),
           alignment: Alignment.bottomCenter,
           padding: const EdgeInsets.only(bottom: 16),
           child: !black && note % 12 == 0
               ? AppText(
                   noteName(note),
-                  style: const TextStyle(
-                    color: _keyLabel,
+                  style: TextStyle(
+                    color: keys.labelColor,
                     fontFamily: SurfaceTheme.monoFont,
                     fontSize: 16,
                     letterSpacing: 0,
