@@ -691,22 +691,27 @@ typedef enum le_fx_type {
    * EQ: p0 low cut, p1 low gain, p2 low frequency, p3 low Q, p4 low-mid
    * gain, p5 low-mid frequency, p6 low-mid Q, p7 high-mid gain, p8 high-mid
    * frequency, p9 high-mid Q, p10 high gain, p11 high frequency, p12 high Q,
-   * p13 high cut, p14 air gain. In series: a 12 dB/octave high-pass (off at
-   * its lowest setting), a low shelf, two peaking bands, a high shelf, an air
-   * shelf at 12 kHz and a 12 dB/octave low-pass (off at its highest). */
+   * p13 high cut, p14 layout (shelves, cuts or bells). The Looper X's EQ: in
+   * series a 12 dB/octave high-pass, the low band, two bells, the high band
+   * and a 12 dB/octave low-pass. The layout sets whether the outer bands are
+   * shelves or bells and whether the cuts run. A changed band crossfades
+   * onto its new design. */
   LE_FX_EQ = 9,
   /* COMPRESSOR: p0 threshold (0 to -60 dB), p1 ratio (1 to 100 : 1), p2
-   * attack (0.01 to 300 ms), p3 release (5 to 4000 ms), p4 make-up (0 to
-   * 30 dB). Feed-forward and stereo-linked: the louder channel's peak level
-   * drives a hard-knee gain computer in dB, smoothed by attack and release. */
+   * attack (0.1 to 300 ms), p3 release (10 to 4000 ms), p4 make-up (the
+   * Looper X's 0 to 30 dB control, which applies 0 to 21.08 dB). The Looper
+   * X's compressor: the louder channel's level drives a 15 dB soft knee. */
   LE_FX_COMPRESSOR = 10,
   /* TRANSIENT: p0 attack, p1 attack length, p2 sustain, each 0 to 100 % with
-   * 50 % neutral. Boosts or cuts a sound's onset (attack, over the attack
-   * length) and its decay (sustain) from the difference of two envelope
-   * pairs. */
+   * 50 % neutral. The Looper X's transient shaper: boosts or cuts a sound's
+   * onset (attack, over the attack length) and its decay (sustain) from the
+   * difference of two envelope pairs. */
   LE_FX_TRANSIENT = 11,
-  /* HP_GATE: p0 high-pass frequency (1 to 1000 Hz, 12 dB/octave), p1 gate
-   * threshold (-120 to 0 dB). The gate keys on the high-passed signal. */
+  /* HP_GATE: p0 high-pass (the Looper X's 1 to 1000 Hz control,
+   * 12 dB/octave), p1 gate threshold (-120 to 0 dB), p2 gate release (the
+   * time to fall 20 dB, 1 to 3000 ms), p3 gate detector (0.5 to 100 ms, off
+   * at its lowest). The Looper X's high-pass and gate; the gate keys on the
+   * high-passed signal. */
   LE_FX_HP_GATE = 12,
   /* DOUBLER: p0 mix, p1 separation (0 to 100 %). Two slowly drifting
    * delayed copies of the input, panned apart by the separation and added
@@ -719,10 +724,10 @@ typedef enum le_fx_type {
   /* WAH: p0 pedal (0 to 100 %). A resonant band-pass from 350 Hz (heel) to
    * 2.5 kHz (toe). */
   LE_FX_WAH = 15,
-  /* OVERDRIVE: p0 drive, p1 tone (0 to 100 %), p2 level (0 to +12 dB). A
-   * clean part plus a clipped part whose gain the drive sets, a softer
-   * second stage, then a tone filter; fit to the Guitar Rack's OvDrive
-   * (#891). The Lo-Fi Rack's Distort is this at +4.08 dB (#1737). */
+  /* OVERDRIVE: p0 drive, p1 tone (0 to 100 %), p2 level (0 to +12 dB). The
+   * Looper X's Overdrive, a Tube Screamer kind of pedal, matched to its
+   * output (SEG-120): the Guitar and Ed's racks' OvDrive at 0 dB, the Lo-Fi
+   * Rack's Distort at +4.08 dB. No latency. */
   LE_FX_OVERDRIVE = 16,
   /* DISTORTION: p0 drive, p1 tone (0 to 100 %). An amp simulator: an
    * asymmetric curve, then the 4x12" cabinet; fit to the Phase 0 amp
@@ -746,21 +751,23 @@ typedef enum le_fx_type {
    * two rings. Drains its tail on bypass. */
   LE_FX_SPRING = 21,
   /* DUB_VERB: p0 decay (the Looper X's 0.45 to 144 s display), p1 volume (a
-   * partial crossfade: the dry falls to 0.66 as the wet rises). A bright,
-   * slowly thickening reverb fit to the Dub Rack's Dub-Verb (#891). Drains
-   * its tail on bypass. */
+   * partial crossfade: at 100 % the dry and the wet are equal power). The
+   * ROOM_VERB kernel at the Dub Rack's Dub-Verb settings, matched to the
+   * Looper X's captures (SEG-131). Its lines are the slot's two rings;
+   * below 32 kHz they outgrow them and it passes the input through.
+   * Drains its tail on bypass. */
   LE_FX_DUB_VERB = 22,
-  /* AMB_VERB: p0 decay (as DUB_VERB's), p1 volume (the dry falls to 0.71),
+  /* AMB_VERB: p0 decay (as DUB_VERB's), p1 volume (as DUB_VERB's),
    * p2 Amb-Dub Mix, which the kernel does not read: it mixes the Dub Rack's
-   * parallel paths (LE_FX_RACK_DUB_PATH). A reverb with a strong early echo and
-   * shorter lows, fit to the Dub Rack's Amb-Verb (#891). Drains its tail on
-   * bypass. */
+   * parallel paths (LE_FX_RACK_DUB_PATH). The ROOM_VERB kernel at the Dub
+   * Rack's Amb-Verb settings (early reflections of a large studio), matched
+   * to the Looper X's captures (SEG-131). Its lines are the slot's two
+   * rings, as DUB_VERB's. Drains its tail on bypass. */
   LE_FX_AMB_VERB = 23,
   /* WHAMMY: p0 pedal (0..100 %), p1 range (a choice: -12 or +12
-   * semitones). The octaver's phase vocoder, fully wet with the tone open
-   * and the formants moving with the pitch, shifted by range x pedal^1.39:
-   * the Guitar Rack's Whammy, whose pedal at 50 % gives 4.6 of its 12
-   * semitones (#891). */
+   * semitones). The Guitar Rack's Whammy, matching the Looper X sample for
+   * sample: one octave voice a side, fully wet, the pitch moving with the
+   * pedal from 20 % up, exponentially, to the whole range at 100 %. */
   LE_FX_WHAMMY = 24,
   /* PUMPER: p0 rate (a choice of 11 note values: Bar, 1/2, 1/2T, 1/4, 1/4T,
    * 1/8, 1/8T, 1/16, 1/16T, 1/32, 1/32T), p1 depth. A ducking envelope on
@@ -803,13 +810,12 @@ typedef enum le_fx_type {
   LE_FX_DUAL_OCTAVER = 28,
   /* AMP_CAB: p0 drive, p1 bass, p2 treble, p3 modern, p4 cabinet (a choice
    * of 12: D.I., BRIT, 1x8", 1x12", 2x10", 2x12", 4x10", 4x12", 1x15",
-   * BASS, 4x10", RADIO). The Looper X's Amp, fit to the #891 captures: an
-   * input voicing, a square-law stage, Modern's voicing, a clipper whose
-   * sides limit at different levels, Bass and Treble shelves after it, and
-   * the cabinet's measured response (uniformly partitioned convolution; the
-   * first 4x10" plays the 2x12", as on the Looper X; the D.I. waits as long
-   * as a resampled cabinet starts late). Mono: the pair's average in, both
-   * sides out. The Studio Rack's Dist is this on the D.I. (#1743). */
+   * BASS, 4x10", RADIO), p5 voicing (a choice of 2: AMP, STUDIO). The
+   * Looper X's amp simulator with its own cabinets, matched to its output
+   * (SEG-120): AMP is the Guitar and Ed's racks' Amp, STUDIO the Studio
+   * Rack's Dist (the drive alone, on the D.I.; Modern unread). The
+   * first 4x10" plays the 2x12", as on the Looper X. Mono: the pair's
+   * average in, both sides out. No latency. */
   LE_FX_AMP_CAB = 29,
   /* MOD: p0 rate, p1 depth, p2 mix, p3 mode (a choice of 4: CHORUS, PHASER,
    * FLANGER, Tremolo). The Looper X's Mod pedal, each mode matching it
@@ -834,9 +840,9 @@ typedef enum le_fx_type {
    * to B), p2 scale type (a choice of 14: Major, Minor, Harm Min, Melo Min,
    * Dorian, Phrygian, Lydian, Mixo, Locrian, Chromatic, Penta, Maj Triad,
    * Min Triad, Root), p3 reference (420 to 460 Hz). The Vocal Tuner's
-   * Smart Tune, fit to the #891 captures: the octaver's PSOLA, fully wet,
-   * retunes a voiced input to the nearest note of the scale, gliding there
-   * with a time constant of half the speed. */
+   * Smart Tune, matching the Looper X sample for sample: a voiced input
+   * retuned to the nearest note of the scale, fully wet, both sides the
+   * same. Switching it off and on keeps what the Looper X keeps. */
   LE_FX_SMART_TUNE = 32,
 } le_fx_type;
 
@@ -1669,8 +1675,11 @@ typedef struct le_snapshot {
    * 48 kHz (engine_fx.h; both PV and PSOLA modes); at any other rate its
    * kernel runs at 48 kHz between two resamplers, whose filters add to it
    * (1188 frames at 44.1 kHz, 2568 at 96 kHz). The oversampled waveshapers
-   * (Overdrive, Distortion, Vinyl, Amp+Cab) add 2 to 4 frames, depending on
-   * the rate (#1547); every other effect adds 0. The Dart layer
+   * (Distortion, Vinyl) add 2 to 4 frames, depending on the rate (#1547).
+   * The Whammy adds 404 frames at 48 kHz (371 at 44.1 kHz, 806 at 96 kHz),
+   * its delay at unison, the least it delays; Smart Tune adds 898 at
+   * 48 kHz (826 at 44.1 kHz, 1787 at 96 kHz). Every other effect adds 0.
+   * The Dart layer
    * divides by sample_rate to show milliseconds and warn a performer
    * monitoring through such a chain. PURELY informational: this
    * does NOT feed record_offset_frames or any compensation — it only surfaces

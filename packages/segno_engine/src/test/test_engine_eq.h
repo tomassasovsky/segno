@@ -1,9 +1,53 @@
-/* The EQ kind (LE_FX_EQ, #887 part 4) and the per-kind heap state it is the
- * first user of. Included by test_engine_core.c. */
+/* The EQ kind (LE_FX_EQ, SEG-129): the Looper X's EQ, checked against a
+ * reference render that matches the pedal's captures (a model of each
+ * kind made apart from the engine, the same arithmetic) and against the
+ * captures' band responses (#891). Also the per-kind heap state the EQ was
+ * the first user of. The reference tables (test_engine_dyn_ref.inc) and
+ * their stimulus serve the dynamics tests too. Included by
+ * test_engine_core.c. */
+
+#include "engine_fx_lx_eq.h"
 
 void le_eq_bell_for_test(double hz, double db, double q, int sr, double c[5]);
-void le_eq_band_design_for_test(int b, int shelves, double hz, double db,
-                                double q, int sr, double c[5]);
+
+#include "test_engine_dyn_ref.inc"
+
+/* A uniform sample in [-1, 1) (xorshift32). */
+static float dyn_ref_noise(uint32_t* s) {
+  *s ^= *s << 13;
+  *s ^= *s >> 17;
+  *s ^= *s << 5;
+  return (float)(int32_t)*s * (1.0f / 2147483648.0f);
+}
+
+/* The reference renders' stimulus at [sr]: a 220 Hz tone and noise whose
+ * level steps every 0.25 s between -100 and 0 dBFS, with a silent gap every
+ * 1/16 s (the reference model builds the same at 48 kHz). */
+static void dyn_ref_input(float* x, int n, int sr) {
+  static const float db[12] = {-20, -6, -40, 0, -60, -12,
+                               -100, -3, -30, -50, -9, -24};
+  uint32_t s = 7u;
+  for (int i = 0; i < n; ++i) {
+    const int seg = (int)((long)i * 4 / sr) % 12;
+    float g = powf(10.0f, db[seg] / 20.0f);
+    if (((long)i * 16 / sr) % 16 == 15) g = 0.0f;
+    x[i] = g * (0.7f * sinf(2.0f * 3.14159265f * 220.0f * (float)i /
+                            (float)sr) +
+                0.3f * dyn_ref_noise(&s));
+  }
+}
+
+/* The residual of [y] (DYN_REF_LEN frames) against the reference [ref], in
+ * dB of the reference's energy. */
+static double dyn_ref_db(const float* y, const float* ref) {
+  double e = 0.0, r = 0.0;
+  for (int k = 0; k < DYN_REF_N; ++k) {
+    const double d = (double)y[DYN_REF_FROM + k * DYN_REF_STEP] - ref[k];
+    e += d * d;
+    r += (double)ref[k] * ref[k];
+  }
+  return 10.0 * log10(e / r + 1e-30);
+}
 
 /* The setting that gives `value` on EQ descriptor row [p]. */
 static float eq_setting(int32_t p, double value) {
@@ -69,15 +113,19 @@ static double eq_measured_db(const float* h, int n, double f, int sr) {
   return 10.0 * log10(re * re + im * im);
 }
 
-/* The kernel's impulse response through slot 0 at [sr], [n] samples. */
+/* The kernel's impulse response through slot 0 at [sr], [n] samples, once
+ * it has settled: the impulse comes a quarter second in, after the matched
+ * designs below 48 kHz have crossfaded in (le_lx_eq_begin). */
 static float* eq_impulse(const float* p, int sr, int n) {
-  float* in = (float*)calloc((size_t)n, sizeof(float));
-  float* h = (float*)calloc((size_t)n, sizeof(float));
-  in[0] = 1.0f;
+  const int lead = sr / 4;
+  float* in = (float*)calloc((size_t)(lead + n), sizeof(float));
+  float* h = (float*)calloc((size_t)(lead + n), sizeof(float));
+  in[lead] = 1.0f;
   le_fx_state* fx = eq_state();
-  eq_run(fx, LE_FX_EQ, p, sr, in, h, NULL, n);
+  eq_run(fx, LE_FX_EQ, p, sr, in, h, NULL, lead + n);
   eq_free(fx);
   free(in);
+  memmove(h, h + lead, sizeof(float) * (size_t)n);
   return h;
 }
 
@@ -94,64 +142,251 @@ static void eq_flat(float* p, int layout) {
   p[14] = 0.5f * (float)layout;
 }
 
-/* The kernel runs its bands' designs (le_eq_band_design: at 96 kHz,
- * corrected to the 48 kHz responses) within 0.1 dB, at 48 and 96 kHz. The bell is the identity at 0 dB, and a
- * cut is the exact inverse of the same boost. */
-static void test_eq_kernel_matches_design(void) {
-  printf("test_eq_kernel_matches_design\n");
-  const int rates[2] = {48000, 96000};
-  const double probes[] = {30, 60, 100, 150, 250, 400, 700, 1000, 2000,
-                           3000, 5000, 8000, 12000, 15000, 18000};
-  const int n = 1 << 16;
-  for (int ri = 0; ri < 2; ++ri) {
-    const int sr = rates[ri];
-    for (int li = 0; li < 2; ++li) {
-      const int layout = li == 0 ? EQL_CUTS : EQL_SHELVES;
+/* The EQ at the reference's settings, the Looper X's own (row 14 the
+ * layout). */
+static void eq_ref_params(float* p, int c) {
+  memset(p, 0, sizeof(float) * LE_FX_PARAMS);
+  memcpy(p, EQ_REF_SETTINGS[c], sizeof(EQ_REF_SETTINGS[c]));
+}
+
+/* Each layout at the reference's settings renders what the reference
+ * renders, to -90 dB or better (the same arithmetic, so the only
+ * difference is the platform's sinf and powf in the stimulus). */
+static void test_eq_matches_the_reference(void) {
+  printf("test_eq_matches_the_reference\n");
+  const int n = DYN_REF_LEN;
+  float* x = (float*)malloc(sizeof(float) * (size_t)n);
+  float* y = (float*)malloc(sizeof(float) * (size_t)n);
+  dyn_ref_input(x, n, 48000);
+  for (int c = 0; c < 2; ++c) {
+    float p[LE_FX_PARAMS];
+    eq_ref_params(p, c);
+    le_fx_state* fx = eq_state();
+    fx->clocked = 1;
+    for (int i = 0; i < n; ++i) {
+      fx->clock = (uint32_t)i;
+      eq_run(fx, LE_FX_EQ, p, 48000, x + i, y + i, NULL, 1);
+    }
+    eq_free(fx);
+    const double db = dyn_ref_db(y, EQ_REF[c]);
+    printf("  %s %.1f dB\n", c ? "bells and cuts" : "shelves", db);
+    CHECK(db <= -90.0);
+  }
+  free(x);
+  free(y);
+}
+
+/* At 44.1 and 96 kHz the EQ at the reference's settings is finite and as
+ * loud as at 48 kHz (within 0.5 dB: it designs its bands at the running
+ * rate), and a flat EQ in the layouts without cuts passes the input on the
+ * same frame: no latency at any rate. */
+static void test_eq_holds_level_at_every_rate(void) {
+  printf("test_eq_holds_level_at_every_rate\n");
+  const int rates[3] = {44100, 48000, 96000};
+  double rms[2][3];
+  for (int r = 0; r < 3; ++r) {
+    const int sr = rates[r], n = sr;
+    float* x = (float*)malloc(sizeof(float) * (size_t)n);
+    float* y = (float*)malloc(sizeof(float) * (size_t)n);
+    dyn_ref_input(x, n, sr);
+    for (int c = 0; c < 2; ++c) {
       float p[LE_FX_PARAMS];
-      eq_flat(p, layout);
-      p[0] = eq_setting(0, 60.0);     /* low cut (EQL_CUTS only) */
-      p[1] = eq_setting(1, 6.0);      /* low band +6 dB */
-      p[2] = eq_setting(2, 150.0);    /*   at 150 Hz */
-      p[3] = eq_setting(3, 0.7);
-      p[4] = eq_setting(4, -9.0);     /* low-mid -9 dB */
-      p[5] = eq_setting(5, 400.0);
-      p[6] = eq_setting(6, 2.0);
-      p[7] = eq_setting(7, 12.0);     /* high-mid +12 dB */
-      p[8] = eq_setting(8, 3000.0);
-      p[9] = eq_setting(9, 1.0);
-      p[10] = eq_setting(10, -4.0);   /* high band -4 dB */
-      p[11] = eq_setting(11, 8000.0);
-      p[12] = eq_setting(12, 0.7);
-      p[13] = eq_setting(13, 15000.0); /* high cut (EQL_CUTS only) */
-      float* h = eq_impulse(p, sr, n);
-      double c[6][5];
-      int bands = 0;
-      const int sh = layout == EQL_SHELVES;
-      const double q2 = M_SQRT1_2;
-      if (!sh) le_eq_band_design_for_test(0, sh, 60.0, 0.0, q2, sr, c[bands++]);
-      le_eq_band_design_for_test(1, sh, 150.0, 6.0, 0.7, sr, c[bands++]);
-      le_eq_band_design_for_test(2, sh, 400.0, -9.0, 2.0, sr, c[bands++]);
-      le_eq_band_design_for_test(3, sh, 3000.0, 12.0, 1.0, sr, c[bands++]);
-      le_eq_band_design_for_test(4, sh, 8000.0, -4.0, 0.7, sr, c[bands++]);
-      if (!sh) le_eq_band_design_for_test(5, sh, 15000.0, 0.0, q2, sr, c[bands++]);
-      for (size_t i = 0; i < sizeof(probes) / sizeof(probes[0]); ++i) {
-        /* At 96 kHz the designs are the 48 kHz ones, run on alternate
-         * samples. */
-        const double want =
-            eq_design_db(c, bands, probes[i], sr == 96000 ? 48000 : sr);
-        const double got = eq_measured_db(h, n, probes[i], sr);
-        if (fabs(want - got) >= 0.1) {
-          printf("  sr %d layout %d at %.0f Hz: design %.3f dB, kernel %.3f dB\n",
-                 sr, layout, probes[i], want, got);
+      eq_ref_params(p, c);
+      le_fx_state* fx = eq_state();
+      eq_run(fx, LE_FX_EQ, p, sr, x, y, NULL, n);
+      eq_free(fx);
+      double a = 0.0;
+      int finite = 1;
+      for (int i = 0; i < n; ++i) {
+        finite &= isfinite(y[i]) != 0;
+        a += (double)y[i] * y[i];
+      }
+      CHECK(finite);
+      rms[c][r] = 10.0 * log10(a / (double)n);
+    }
+    const int bare[2] = {EQL_SHELVES, EQL_BELLS};
+    for (int b = 0; b < 2; ++b) {
+      float p[LE_FX_PARAMS];
+      eq_flat(p, bare[b]);
+      le_fx_state* fx = eq_state();
+      eq_run(fx, LE_FX_EQ, p, sr, x, y, NULL, n);
+      eq_free(fx);
+      float worst = 0.0f;
+      for (int i = 0; i < n; ++i) {
+        const float d = fabsf(y[i] - x[i]);
+        if (d > worst) worst = d;
+      }
+      CHECK(worst <= 1e-6f);
+    }
+    free(x);
+    free(y);
+  }
+  for (int c = 0; c < 2; ++c) {
+    printf("  case %d: %.2f / %.2f / %.2f dB\n", c, rms[c][0], rms[c][1],
+           rms[c][2]);
+    CHECK(fabs(rms[c][0] - rms[c][1]) < 0.5);
+    CHECK(fabs(rms[c][2] - rms[c][1]) < 0.5);
+  }
+}
+
+/* |H(f)| in dB of impulse response [h] ([n] samples at [sr]), by the
+ * Goertzel recurrence (one DFT bin, no trigonometry per sample). */
+static double eq_goertzel_db(const float* h, int n, double f, int sr) {
+  const double w = 2.0 * M_PI * f / sr;
+  const double k = 2.0 * cos(w);
+  double s1 = 0.0, s2 = 0.0;
+  for (int i = 0; i < n; ++i) {
+    const double s0 = (double)h[i] + k * s1 - s2;
+    s2 = s1;
+    s1 = s0;
+  }
+  const double re = s1 - s2 * cos(w);
+  const double im = s2 * sin(w);
+  return 10.0 * log10(re * re + im * im + 1e-300);
+}
+
+/* The tolerances of the response at 44.1 kHz against 48 kHz. Each section
+ * is refined there toward its 48 kHz response (le_lx_eq_begin, which runs
+ * le_lx_eq_fit_run a share a block): every probe up to EQ_RATE_TOP_44 is
+ * within 0.5 dB, and above it, to 20 kHz, within EQ_RATE_WORST_44. Swept
+ * one section at a time over every type,
+ * frequency, Q and gain the dials reach, the refined designs stay within
+ * 0.43 dB to 16 kHz and 1.51 dB to 20 kHz; the designs made at 44.1 kHz
+ * alone are 8.8 dB off. The worst point above 16 kHz is a high cut near
+ * 5.5 kHz, at 20 kHz, where its response is 39.6 dB under its loudest and
+ * so only just a probe: a sweep 5 Hz apart finds it 0.01 dB over
+ * EQ_RATE_WORST_44 there, between this test's probes. The one exception
+ * below 16 kHz is the narrowest bell at the bottom of the range (Q 10 at
+ * 20 Hz), 0.64 dB off at 21 Hz: its float32 coefficients move even the
+ * 48 kHz response 0.3 dB from its own design there.
+ * At 96 kHz the 48 kHz designs run on alternate samples: the response is
+ * the 48 kHz one's. */
+#define EQ_RATE_TOP_44 16000.0 /* Hz */
+#define EQ_RATE_WORST_44 1.5   /* dB, from EQ_RATE_TOP_44 to 20 kHz */
+
+/* At 96 kHz the EQ's magnitude response is its 48 kHz one (within
+ * 0.01 dB), and at 44.1 kHz within 0.5 dB to EQ_RATE_TOP_44 and within
+ * EQ_RATE_WORST_44 above it, on 120 frequencies from 20 Hz to 20 kHz where
+ * the 48 kHz response is above -40 dB, at the reference's settings and 30
+ * random ones in every layout. */
+static void test_eq_response_at_every_rate(void) {
+  printf("test_eq_response_at_every_rate\n");
+  enum { NF = 120, NS = 32 };
+  const int rates[2] = {44100, 96000};
+  double worst[2] = {0.0, 0.0}, worst_top = 0.0;
+  uint32_t seed = 129u;
+  for (int c = 0; c < NS; ++c) {
+    float p[LE_FX_PARAMS];
+    if (c < 2) {
+      eq_ref_params(p, c);
+    } else {
+      memset(p, 0, sizeof(p));
+      for (int i = 0; i < 14; ++i) {
+        p[i] = 0.5f * (dyn_ref_noise(&seed) + 1.0f);
+      }
+      p[14] = 0.5f * (float)(c % 3);
+    }
+    float* ref = eq_impulse(p, 48000, 48000);
+    for (int r = 0; r < 2; ++r) {
+      const int sr = rates[r];
+      float* h = eq_impulse(p, sr, sr);
+      for (int i = 0; i < NF; ++i) {
+        const double f = 20.0 * pow(1000.0, i / (double)(NF - 1));
+        const double want = eq_goertzel_db(ref, 48000, f, 48000);
+        if (want < -40.0) continue;
+        const double err = fabs(eq_goertzel_db(h, sr, f, sr) - want);
+        if (r == 0 && f > EQ_RATE_TOP_44) {
+          if (err > worst_top) worst_top = err;
+        } else if (err > worst[r]) {
+          worst[r] = err;
         }
-        CHECK(fabs(want - got) < 0.1);
       }
       free(h);
     }
+    free(ref);
   }
+  printf("  at 44100 Hz: worst %.4f dB to %.0f Hz, %.4f dB above\n", worst[0],
+         EQ_RATE_TOP_44, worst_top);
+  printf("  at 96000 Hz: worst %.4f dB\n", worst[1]);
+  CHECK(worst[0] <= 0.5);
+  CHECK(worst_top <= EQ_RATE_WORST_44);
+  CHECK(worst[1] <= 0.01);
+}
 
-  /* The bell: its gain at the centre, unity at 0 dB, and a cut the exact
-   * inverse of the boost. */
+/* The sections waiting for their 44.1 kHz match. */
+static int eq_waiting(const le_lx_eq* e) {
+  int n = 0;
+  for (int i = 0; i < LE_LX_EQ_SECTIONS; ++i) n += e->sec[i].fit;
+  return n;
+}
+
+/* Every section of [e] designed: both cuts on, the bands bells at +[db]. */
+static void eq_design_all(le_lx_eq* e, float db) {
+  le_lx_eq_cut(e, LE_LX_EQ_LOW_CUT, 100.0f, 1);
+  for (int b = LE_LX_EQ_LOW; b <= LE_LX_EQ_HIGH; ++b) {
+    le_lx_eq_band(e, b, 0, 500.0f * (float)(b * b), 2.0f, db);
+  }
+  le_lx_eq_cut(e, LE_LX_EQ_HIGH_CUT, 15000.0f, 1);
+}
+
+/* Runs [blocks] blocks of silence through [e]; returns how many sections'
+ * matches finished in the block that finished most, and checks that a
+ * match never runs on a section that crossfades. */
+static int eq_run_blocks(le_lx_eq* e, int blocks, int* waiting_after) {
+  int most = 0;
+  for (int b = 0; b < blocks; ++b) {
+    const int before = eq_waiting(e);
+    le_lx_eq_begin(e);
+    const int done = before - eq_waiting(e);
+    if (done > most) most = done;
+    if (e->fit.stage != 0) CHECK(!e->sec[e->fit.sec].fading);
+    for (int i = 0; i < 32; ++i) {
+      float l = 0.0f, r = 0.0f;
+      le_lx_eq_tick(e, &l, &r);
+    }
+    if (eq_waiting(e) == 0 && e->fit.stage == 0) {
+      printf("  all six matched in %d blocks\n", b + 1);
+      break;
+    }
+  }
+  *waiting_after = eq_waiting(e);
+  return most;
+}
+
+/* Below 48 kHz the match runs at blocks' starts, one section at a time and
+ * a bounded share a block, and starts only on a section that is not
+ * crossfading: a fresh EQ lands on its plain designs and matches them one
+ * after another; a design asked for while its section crossfades waits for
+ * the crossfade to end. At 48 kHz a design is made at once. */
+static void test_eq_match_waits_for_its_crossfade(void) {
+  printf("test_eq_match_waits_for_its_crossfade\n");
+  le_lx_eq e;
+  le_lx_eq_prepare(&e, 44100.0f, 1);
+  eq_design_all(&e, 9.0f);
+  le_lx_eq_live(&e);
+  CHECK(eq_waiting(&e) == LE_LX_EQ_SECTIONS);
+  int left = -1;
+  CHECK(eq_run_blocks(&e, 2000, &left) == 1);
+  CHECK(left == 0);
+  /* Every section crossfades from its plain design to its match: a new
+   * design waits until its section's crossfade ends (some 20 ms). */
+  eq_design_all(&e, -6.0f);
+  int crossfading = 0;
+  for (int i = 0; i < LE_LX_EQ_SECTIONS; ++i) crossfading += e.sec[i].fading;
+  CHECK(crossfading > 0);
+  CHECK(eq_run_blocks(&e, 2000, &left) == 1);
+  CHECK(left == 0);
+  le_lx_eq_prepare(&e, 48000.0f, 1);
+  le_lx_eq_live(&e);
+  eq_design_all(&e, 9.0f);
+  CHECK(eq_waiting(&e) == 0);
+  for (int i = 0; i < LE_LX_EQ_SECTIONS; ++i) CHECK(e.sec[i].designs == 1);
+}
+
+/* The bell the other kinds' voicings use (le_eq_bell): its gain at the
+ * centre, unity at 0 dB, and a cut the exact inverse of the boost. */
+static void test_eq_bell_design(void) {
+  printf("test_eq_bell_design\n");
   double up[1][5];
   double down[1][5];
   le_eq_bell_for_test(1000.0, 18.0, 1.0, 48000, up[0]);
@@ -223,13 +458,13 @@ static const eq_measured_case EQ_MEASURED[] = {
     {"Vocal Air +18", EQL_BELLS, 10, 8100.0, 18.0, 3.6, 0.15,
      {0.001, 0.003, 0.009, 0.066, 0.127, 0.450, 1.413, 4.934, 17.872, 7.584,
       2.846}},
-    {"Lo-Fi Para +18 @1386 Q0.8", EQL_CUTS, 4, 1385.92, 17.981, 0.7978, 0.1,
+    {"Lo-Fi Para +18 @1386 Q0.8", EQL_CUTS, 7, 1385.92, 17.981, 0.7978, 0.1,
      {0.220, 0.796, 2.538, 6.239, 11.515, 16.936, 16.678, 11.035, 5.382, 2.582,
       1.038}},
-    {"Lo-Fi Para +18 @16k Q0.8", EQL_CUTS, 4, 15994.18, 18.003, 0.8013, 0.1,
+    {"Lo-Fi Para +18 @16k Q0.8", EQL_CUTS, 7, 15994.18, 18.003, 0.8013, 0.1,
      {0.002, 0.010, 0.037, 0.148, 0.563, 1.908, 5.034, 9.743, 14.778, 17.175,
       18.000}},
-    {"Rhythmic +18 @1384 Q1.0", EQL_CUTS, 4, 1384.37, 18.008, 1.0011, 0.1,
+    {"Rhythmic +18 @1384 Q1.0", EQL_CUTS, 7, 1384.37, 18.008, 1.0011, 0.1,
      {0.143, 0.529, 1.798, 4.915, 10.072, 16.448, 16.092, 9.562, 4.113, 1.757,
       0.597}},
 };
@@ -249,9 +484,12 @@ static void test_eq_matches_measured(void) {
     eq_flat(ref, m->layout);
     float p[LE_FX_PARAMS];
     memcpy(p, ref, sizeof(p));
-    p[m->row] = eq_setting(m->row, m->db);
+    const int shelf = m->layout == EQL_SHELVES && (m->row == 1 || m->row == 10);
+    /* A shelf applies its gain row on +-12 dB and its Q row on 0.4..2. */
+    p[m->row] = shelf ? (float)((m->db + 12.0) / 24.0) : eq_setting(m->row, m->db);
     p[m->row + 1] = eq_setting(m->row + 1, m->hz);
-    p[m->row + 2] = eq_setting(m->row + 2, m->q);
+    p[m->row + 2] = shelf ? (float)(log(m->q / 0.4) / log(5.0))
+                          : eq_setting(m->row + 2, m->q);
     float* h = eq_impulse(p, sr, n);
     float* h0 = eq_impulse(ref, sr, n);
     for (int i = 0; i < 11; ++i) {
@@ -396,6 +634,45 @@ static void test_eq_switches_glide(void) {
   eq_free(fx);
 }
 
+/* A cut switched off clears its filter's state once its fade ends, so
+ * switching it back on starts from silence: after a loud passage and the
+ * switch off, silence through the switched-on cut stays silent. */
+static void test_eq_cut_comes_back_from_silence(void) {
+  printf("test_eq_cut_comes_back_from_silence\n");
+  le_lx_eq e;
+  le_lx_eq_prepare(&e, 48000.0f, 1);
+  le_lx_eq_cut(&e, LE_LX_EQ_HIGH_CUT, 200.0f, 1);
+  le_lx_eq_live(&e);
+  for (int i = 0; i < 4800; ++i) {
+    if (i % 32 == 0) le_lx_eq_begin(&e);
+    const float x = 0.9f * sinf(2.0f * (float)M_PI * 60.0f * (float)i / 48000.0f);
+    float l = x, r = x;
+    le_lx_eq_tick(&e, &l, &r);
+  }
+  le_lx_eq_cut(&e, LE_LX_EQ_HIGH_CUT, 200.0f, 0);
+  /* A loud DC runs on through the fade to off (some 20 ms), which leaves
+   * the low-pass's state full: resumed, it rang out at -41 dB. */
+  for (int i = 0; i < 4800; ++i) {
+    if (i % 32 == 0) le_lx_eq_begin(&e);
+    float l = 0.9f, r = 0.9f;
+    le_lx_eq_tick(&e, &l, &r);
+  }
+  const le_lx_eq_section* s = &e.sec[LE_LX_EQ_HIGH_CUT];
+  CHECK(!s->fading && !s->on);
+  for (int j = 0; j < 2; ++j) {
+    for (int k = 0; k < 2; ++k) CHECK(s->s[0][j][k] == 0.0);
+  }
+  le_lx_eq_cut(&e, LE_LX_EQ_HIGH_CUT, 200.0f, 1);
+  float peak = 0.0f;
+  for (int i = 0; i < 4800; ++i) {
+    if (i % 32 == 0) le_lx_eq_begin(&e);
+    float l = 0.0f, r = 0.0f;
+    le_lx_eq_tick(&e, &l, &r);
+    if (fabsf(l) > peak) peak = fabsf(l);
+  }
+  CHECK(peak == 0.0f);
+}
+
 /* A layout change that turns the outer bands from bells into shelves never
  * steps: the bands glide to 0 dB, change shape there and glide back (about
  * a quarter of a second in all), and land where an EQ set up in the new
@@ -537,15 +814,16 @@ static void test_eq_on_a_lane(void) {
   /* Every cell the EQ reads takes a write; the next does not. */
   CHECK(le_engine_set_lane_fx_param(e, 0, 0, 0, 14, 0.0f) == LE_OK);
   CHECK(le_engine_set_lane_fx_param(e, 0, 0, 0, 15, 0.5f) == LE_ERR_INVALID);
-  /* The shelves layout (14 = 0, set above, has no cuts), its low shelf
-   * -18 dB far below everything: a DC loop drops by about that. */
+  /* The shelves layout (14 = 0, set above, has no cuts), its low shelf at
+   * the bottom of its range, -12 dB, far below everything: a DC loop drops
+   * by about that. */
   CHECK(le_engine_set_lane_fx_param(e, 0, 0, 0, 0, 0.0f) == LE_OK);
   CHECK(le_engine_set_lane_fx_param(e, 0, 0, 0, 1, 0.0f) == LE_OK);
   CHECK(le_engine_set_lane_fx_param(e, 0, 0, 0, 2, 1.0f) == LE_OK);
   CHECK(le_engine_set_lane_fx_count(e, 0, 0, 1, 0) == LE_OK);
   float out[64];
   for (int k = 0; k < 600; ++k) process_const(e, 0.0f, 64, out);
-  CHECK(fabsf(out[63]) < 0.5f * 0.2f);
+  CHECK(fabsf(out[63]) < 0.5f * 0.3f);
   CHECK(fabsf(out[63]) > 0.0f);
   le_engine_destroy(e);
 
@@ -567,11 +845,16 @@ static void test_eq_on_a_lane(void) {
 }
 
 static void run_eq_tests(void) {
-  test_eq_kernel_matches_design();
+  test_eq_matches_the_reference();
+  test_eq_holds_level_at_every_rate();
+  test_eq_response_at_every_rate();
+  test_eq_match_waits_for_its_crossfade();
+  test_eq_bell_design();
   test_eq_matches_measured();
   test_eq_cuts_and_layouts();
   test_eq_gain_change_glides();
   test_eq_switches_glide();
+  test_eq_cut_comes_back_from_silence();
   test_eq_layout_change_glides();
   test_eq_retype_is_clean();
   test_eq_offline_equals_live();

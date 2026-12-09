@@ -120,6 +120,10 @@ int fxAssignmentsTo(
 ///   momentary switch, those active while Held with those active while
 ///   Released. MIDI mappings count while MIDI control is off, since switching
 ///   it back on is never weighed.
+/// - The effect settings each of those MIDI mappings, external switch
+///   parameter rows and, on a jack set to an expression pedal, expression
+///   mappings move: an EQ is charged for every band a moved setting can
+///   switch on (`fxEqSectionsRunning`).
 List<FxControlReach> fxReachOf(ControlState control) {
   const channels = ControlState.tracksPerBank * ControlState.bankCount;
   Set<FxSwitchKey> keys(FxBindingTarget? target, BindingScope scope) => {
@@ -160,12 +164,29 @@ List<FxControlReach> fxReachOf(ControlState control) {
               ExternalCondition.held,
               ExternalCondition.released,
             ),
+          if (_moves([for (final row in setup.controls.parameters) row.target])
+              case final moves when moves.isNotEmpty)
+            FxControlReach(moves: moves),
         ],
+    for (final jack in control.pedalSetup.external.jacks.values)
+      if (jack.type == ExternalJackType.expression)
+        if (_moves([
+              for (final mapping in jack.expression.mappings) mapping.target,
+            ])
+            case final moves when moves.isNotEmpty)
+          FxControlReach(moves: moves),
   ];
 }
 
-/// The effect switches a MIDI [mapping] can turn on: an effect switch is on
-/// at a value of a half or more.
+/// The effect settings among [targets].
+Set<FxParamKey> _moves(Iterable<Object?> targets) => {
+  for (final target in targets)
+    if (target case FxParamTarget(:final address, :final slotId, :final param))
+      FxParamKey(address, slotId, param),
+};
+
+/// The effect switches a MIDI [mapping] can turn on (an effect switch is on
+/// at a value of a half or more), and the effect settings it moves.
 FxControlReach _midiReach(MidiMapping mapping) {
   final high = <FxSwitchKey>{};
   final low = <FxSwitchKey>{};
@@ -176,11 +197,19 @@ FxControlReach _midiReach(MidiMapping mapping) {
     if (midi.high >= 0.5) high.add(key);
     if (midi.low >= 0.5) low.add(key);
   }
+  final moves = _moves([
+    for (final midi in mapping.controls) midiKeyTarget(midi.key),
+  ]);
   return switch (mapping.behavior) {
-    MidiBehavior.toggle ||
-    MidiBehavior.momentary => FxControlReach(whenOn: high, whenOff: low),
-    MidiBehavior.continuous ||
-    MidiBehavior.trigger => FxControlReach(whenOn: {...high, ...low}),
+    MidiBehavior.toggle || MidiBehavior.momentary => FxControlReach(
+      whenOn: high,
+      whenOff: low,
+      moves: moves,
+    ),
+    MidiBehavior.continuous || MidiBehavior.trigger => FxControlReach(
+      whenOn: {...high, ...low},
+      moves: moves,
+    ),
   };
 }
 

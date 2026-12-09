@@ -25,6 +25,8 @@
 #include <string.h>
 
 #include "audio_ring.h"        /* le_audio_ring (performance-recording taps) */
+#include "engine_fx_lx_pumper.h" /* le_lx_pumper (the Looper X's Pumper) */
+#include "engine_fx_lx_slicer.h" /* le_lx_slicer (the Looper X's Slicer) */
 #include "layer_staging_ring.h" /* le_layer_staging_ring (retired-layer persistence) */
 #include "le_device_backend.h" /* le_device_backend (the device-backend seam) */
 #include "le_midi_clock.h"     /* le_midi_clock_gen (C1 24-PPQN clock-send emitter) */
@@ -476,16 +478,6 @@ typedef struct le_octaver_state {
   float frame_low_w;
   float frame_low_g;
   float frame_low_kc; /* the crossover, in bins */
-  /* Smart Tune (LE_FX_SMART_TUNE): the correction it applies and the one
-   * its target note asks for, in cents; the glide's per-sample step; and
-   * the period and settings those two were worked out at (the period, then
-   * the four settings; -1: not yet). */
-  float tune_c;
-  float tune_want;
-  float tune_a;
-  float tune_at[5];
-  int32_t tune_note; /* the note it holds, semitones above the root */
-  int32_t tune_held; /* whether it holds one (none after silence) */
   /* At rates other than 48 kHz the kernel runs at 48 kHz (#1547): the
    * input at the rate and the kernel's output at 48 kHz, each
    * LE_OCT_RS_RING samples, indexed by their absolute frame (fx_octaver_run;
@@ -715,32 +707,37 @@ typedef struct le_fx_round_tm {
   _Atomic uint32_t a_join_ns_max;
 } le_fx_round_tm;
 
-/* A Slicer voice (fx_slicer_process): what it reads and how loud. */
-enum { LE_SLICE_SILENT = 0, LE_SLICE_BACK = 1, LE_SLICE_MIRROR = 2 };
-typedef struct le_fx_slice_voice {
-  int32_t mode; /* LE_SLICE_* */
-  int32_t arg;  /* BACK: the frames back; MIRROR: the ring index it mirrors */
-  int32_t len;  /* MIRROR: the frames it was latched for */
-  float gain;   /* the gain it last played at */
-  float step;   /* the gain it loses each frame fading out (its crossfade's) */
-} le_fx_slice_voice;
-
-/* A slot's Slicer runtime: the slice playing (id 0: none) and up to two
- * fading out (the slice before, or one cut short), the pattern and step in
- * force (a new one waits for the slice playing to end), the gliding mix,
- * how far the output has crossfaded to the input (with no tempo) and the
- * beat last seen. */
-typedef struct le_fx_slice_state {
-  double id;
-  double last_beat;
-  le_fx_slice_voice cur;
-  le_fx_slice_voice out[2];
+/* Where one of the Looper X's beat-locked kinds is (engine_fx.c, the
+ * block): whether it is set up, the rate and tempo it was set up at, the
+ * block it is in with the beat at that block's first frame, the beat the
+ * next block starts on if the beat keeps its line, and how far it left it
+ * entering this one. */
+typedef struct le_fx_lx_beat {
   int32_t primed;
-  int32_t patt;
-  int32_t step;
-  float mix;
-  float pass;
-} le_fx_slice_state;
+  int32_t sr;
+  float qpf;
+  int32_t started;
+  uint32_t block;
+  uint32_t clock; /* the last frame it ran */
+  double beat;
+  double next;
+  double jump;    /* how far the beat left its line at the last frame */
+  float line_qpf; /* the tempo the block's line is drawn at */
+} le_fx_lx_beat;
+
+/* A slot's Pumper or Slicer runtime (fx_pumper_process, fx_slicer_process):
+ * the kind's state, where it is, the settings it last saw and (the Pumper)
+ * the time signature its Bar is for. Zeroed when a kind lands on the slot,
+ * so the kind sets itself up on its first frame. */
+typedef struct le_fx_rhythm {
+  le_fx_lx_beat at;
+  float knob[3];
+  int32_t sig;
+  union {
+    le_lx_pumper pump;
+    le_lx_slicer slice;
+  } kind;
+} le_fx_rhythm;
 
 typedef struct le_fx_state {
   /* Octaver hop-stagger seed (#915): this CHAIN's quarter of the octaver
@@ -770,6 +767,23 @@ typedef struct le_fx_state {
    * checks its counter against it as a live chain does; 0 for a state
    * nobody clocks. */
   int32_t clocked;
+  /* The slots that stand for an effect that has been running: a frozen
+   * render's every slot (a print, Bounce, a heard tail:
+   * le_fx_frozen_state_init), a performance render's slots engaged at arm.
+   * A kind whose state takes longer than a lap to settle lands in its
+   * steady state when the slot's block is first made (LE_FX_DYN_STEADY),
+   * which uses the slot's bit up: a later reset (an enable, a retype) starts
+   * from power-on, as live. 0 on a live chain. */
+  uint64_t steady;
+  _Static_assert(LE_FX_MAX <= 64, "le_fx_state::steady holds a bit a slot");
+  /* Per slot, a steady start worked out ahead on a control thread
+   * (le_fx_steady_prepare): what it is for (the Amp's bias target; 0 for
+   * none) and the value (its bias where the glide from power-on stalls). */
+  float steady_hint[LE_FX_MAX][2];
+  /* 1 for a state that runs on an audio thread (a plugin's): a steady start
+   * only copies a prepared value and never works one out; without one that
+   * fits, the kind starts from power-on. */
+  int32_t steady_rt;
   float svf_ic1[LE_FX_MAX][2];
   float svf_ic2[LE_FX_MAX][2];
   float lfo[LE_FX_MAX][2];
@@ -807,14 +821,12 @@ typedef struct le_fx_state {
   uint32_t oct_frame[LE_FX_MAX];
   uint32_t oct_n0[LE_FX_MAX];
   int32_t oct_run[LE_FX_MAX];
-  /* The Slicer's runtime (fx_slicer_process). */
-  le_fx_slice_state slice[LE_FX_MAX];
+  /* The Pumper's and the Slicer's runtime. */
+  le_fx_rhythm rhythm[LE_FX_MAX];
   /* The Mode delay's line (fx_mode_delay_process): its own seconds-long
    * ring and runtime, allocated by its prepare for the slots that hold
    * one; NULL elsewhere. */
   struct le_fx_line *_Atomic line[LE_FX_MAX];
-  /* The Amp+Cab's instance (engine_fx.c), allocated only for that kind. */
-  struct le_fx_amp *_Atomic amp[LE_FX_MAX];
   /* Per-slot enable-crossfade runtime (fx_apply_chain). DSP state — owned by
    * whichever thread runs the chain (the audio thread live; the render thread
    * offline), NOT published config: the published flags live on the chain

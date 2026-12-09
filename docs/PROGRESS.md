@@ -39,6 +39,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | Issue | Thread | Stage | Gate | Branch |
 |-------|--------|-------|----------|--------|
 | SEG-121 | The Guitar, Drum and Dub delays match the Looper X (one delay, three racks' settings) | in-review | needs-merge | `feat/fx-delay-looperx-match` |
+| SEG-131 | The Dub Rack's Dub-Verb and Amb-Verb match the Looper X: the Room reverb's kernel at the rack's settings, -134.7 and -129.9 dB mean on the captures | in-review | needs-merge | `feat/fx-dub-verbs-looperx-match` |
 | SEG-122 | The Reverb and Spring match the Looper X: -130.5 dB mean on the 104 reverb captures, -103.2 dB on the 12 spring captures | in-review | needs-merge | `feat/fx-reverb-looperx-match` |
 | SEG-119 | Pin ivi-homescreen to upstream v3.1.0 (`090a134`) | in-review | needs-hardware | `chore/pin-ivi-homescreen-v310` |
 | SEG-61 | NVMe drive drops off the bus mid-recording: the Pi 5 cmdline turns off APST and PCIe ASPM on every link | in-review | needs-hardware | `claude/nvme-power-1795` |
@@ -64,9 +65,55 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-48 | Effects budget from the app's measured headroom: 10-minute untraced in-app ladder at 48 kHz / 32 (build 279); track job 200 → 300 ns, chains on the callback charged 2.5× (`kFxSerialFactor`); 4 inputs + 7 tracks or + 1 output rack fit | in-review | agent-merges | `claude/fx-headroom-1724-p3` |
 | SEG-22 | Effects on more than one core: plan merged (#1517); part 1 merged (#1521); effects that do not fit switch off at record and when the rig comes up (owner's R1, R2) in review; part 2 (track and lane chains) is #1729 | build | needs-plan-approval | `claude/fx-multicore-1515-p1b` |
 | SEG-63 | Console WiFi against an ASUS RT-AX89X with 802.11ax on: firmware already matches Pi OS; brcmfmac options aligned with Pi OS and a troubleshooting note; failure not reproduced, issue stays open until it recurs | in-review | agent-merges | `claude/wifi-firmware-1816` |
-| SEG-109 | Ableton Live device presets on the pedal, Drift first: presets read from the user's own copy; Drift rebuilt to match Live 12.2.7's device, Segno's own implementation with no Ableton code or presets in the repo: every filter II render reaches the floor of Live's own noise, which Live seeds per instance and never switches off, and filter I reaches its floor on 274 of 287. Plan approved 2026-11-25 (P1-P6); P1 stereo buses, P2 preset reader, P3 the Drift device and P4 its fit in review; the Operator (P7), Meld (P8), Analog (P9), Electric (P10), Tension (P11) and Collision (P12) devices in review; P13, the devices' own math functions (every verification render the same on the pedal as on the Mac), in review | in-review | needs-merge | `claude/ableton-devices-SEG-109`, `claude/ableton-operator-SEG-109-p7`, `claude/ableton-meld-SEG-109-p8`, `claude/ableton-analog-SEG-109-p9`, `claude/ableton-electric-SEG-109-p10`, `claude/ableton-tension-SEG-109-p11`, `claude/ableton-collision-SEG-109-p12`, `feat/engine-own-math-p13` |
+| SEG-109 | Ableton Live device presets on the pedal: presets read from the user's own copy, and the Drift, Operator, Meld, Analog, Electric, Tension and Collision devices rebuilt to match Live 12.2.7's, Segno's own implementation with no Ableton code or presets in the repo, the same to the bit on the pedal as on the Mac. Plan approved 2026-11-25 (P1-P6); P1-P4 and P7-P13 merged (#1986). Next: P5, the devices' sounds in the instrument library and in sessions, and P6, the Ableton library section and the Drift editor (Penpot first); then Wavetable, Simpler/Sampler, Impulse and the effects | build | needs-merge | none |
 
 ---
+
+## December 2026 The Dub Rack's Dub-Verb and Amb-Verb match the Looper X (SEG-131)
+
+- `LE_FX_DUB_VERB` and `LE_FX_AMB_VERB` run the Room reverb's kernel
+  (`core/engine_fx_lx_reverb.c`, SEG-122) at the Dub Rack's fixed settings,
+  in place of the reverbs fitted to the #891 impulse responses. Dec is the
+  reverb time and Vol the mix over 0 to 0.5. The Amb-Dub Mix stays with the
+  chain's parallel paths.
+- Against the #891 captures: the Dub-Verb -134.7 dB mean over 12 captures
+  and the Amb-Verb -129.9 dB over 11, the same as the reference renders
+  (-135.0, -130.0). The fitted kernels scored -10.3 and -7.9 dB mean.
+  `test_dub_verbs_match_the_captures` still checks the captures' decay,
+  energy, first arrival and correlation.
+- Below 32 kHz (a VST3 host can run there) the lines outgrow the slot's
+  one-second rings and both pass the input through, as the Room reverb
+  does. The console's rates and 44.1 to 96 kHz in a host are unaffected.
+- The CPU budget charges both the Room reverb's 552 ns a frame: on an M4
+  Pro they cost what it costs, 1.5 to 2.1 times the fitted kernels. The
+  console has not measured them yet.
+
+## December 2026 The Amp, Studio Dist, OvDrive and Lo-Fi Distort match the Looper X (SEG-120)
+
+- The Amp+Cab and the Overdrive are new kernels whose output is the Looper
+  X's: `engine_fx_lx_amp.c`, an amp simulator for the Guitar and Ed's racks'
+  Amp and the Studio Rack's Dist, and `engine_fx_lx_od.c` (tables in
+  `engine_fx_lx_od_tables.inc`), a Tube Screamer kind of overdrive for the
+  OvDrive and the Lo-Fi Rack's Distort. They replace the fitted models. Both
+  run in float32 in a fixed operation order, with FMA contraction off in
+  their units, since the Looper X's sound includes its float rounding.
+- The Amp+Cab plays the amp's own cabinets (IIR sections and two comb taps):
+  the convolution, its measured bank (`engine_fx_cabs.inc`) and the D.I.'s
+  wait are gone. A sixth parameter, voicing, picks the rack's mapping: AMP,
+  or STUDIO for the Studio Dist (Dist Drive into the amp's Drive and Soft
+  Clip, as it is; the old drive table is gone). Both kinds report no
+  latency: the amp runs at the rate, the Overdrive at twice the rate inside,
+  with its resampler taps for the 44.1, 48, 88.2 and 96 kHz pairs.
+- The amp keeps the Looper X's two float glide effects: the bias glides
+  every frame from its power-on 0.1 and stalls short of its target, and the
+  makeup gain keeps its value from before a block glide's snap (64-frame
+  blocks). A new instance is the Looper X's amp just after it was made.
+- Against the rig's captures, with the knob values fitted to the rig's
+  offsets, the engine's render leaves a residual of -93.9 dB mean on the
+  Amp (27 captures), -110.1 on the Studio Dist (9), -93.2 on the OvDrive
+  (3) and -98.4 on the Lo-Fi Distort (12); the fitted models left about
+  -20. Like the Looper X they alias (the effects matrix lists them as
+  known).
 
 ## December 2026 The devices' own math functions (SEG-109 P13)
 
