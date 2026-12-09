@@ -892,6 +892,8 @@ class FakeSessionEngine with SimulatedInstruments implements AudioEngine {
   @override
   LooperModeGate looperModeGate(LooperMode mode) => LooperModeGate.open;
   @override
+  List<int> looperModeUnfit(LooperMode mode) => const [];
+  @override
   EngineResult setLooperMode(LooperMode mode) => EngineResult.ok;
   @override
   EngineResult crownPrimary({required int channel}) => EngineResult.ok;

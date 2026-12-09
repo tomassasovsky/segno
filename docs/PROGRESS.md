@@ -66,6 +66,54 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-22 | Effects on more than one core: plan merged (#1517); part 1 merged (#1521); effects that do not fit switch off at record and when the rig comes up (owner's R1, R2) in review; part 2 (track and lane chains) is #1729 | build | needs-plan-approval | `claude/fx-multicore-1515-p1b` |
 | SEG-63 | Console WiFi against an ASUS RT-AX89X with 802.11ax on: firmware already matches Pi OS; brcmfmac options aligned with Pi OS and a troubleshooting note; failure not reproduced, issue stays open until it recurs | in-review | agent-merges | `claude/wifi-firmware-1816` |
 | SEG-109 | Ableton Live device presets on the pedal: presets read from the user's own copy, and the Drift, Operator, Meld, Analog, Electric, Tension and Collision devices rebuilt to match Live 12.2.7's, Segno's own implementation with no Ableton code or presets in the repo, the same to the bit on the pedal as on the Mac. Plan approved 2026-11-25 (P1-P6); P1-P4 and P7-P13 merged (#1986). Next: P5, the devices' sounds in the instrument library and in sessions, and P6, the Ableton library section and the Drift editor (Penpot first); then Live's other instruments and the effects | build | needs-merge | none |
+| SEG-195, SEG-158 | Loop mode: a blocked card is drawn as blocked and opens a panel that names the cause and offers the one action that clears it; the Penpot frames are written and the snapshot is tomassasovsky/segno-design#42 | in-review | needs-merge | `feat/blocked-loop-mode-panel` |
+
+---
+
+## December 2026 A blocked loop mode shows its cause and the action that clears it (SEG-195, SEG-158)
+
+- Loop settings, Loop mode: a card the engine refuses is dimmed with a lock,
+  keeps its description, says why under it and offers "See how". Picking it
+  opens a panel under the cards that names the cause and has two buttons:
+  keep the current mode, or the one action that clears the cause and
+  switches.
+  - Lengths: one row per recorded track with its bars, the tracks to clear
+    outlined; "Clear TRACK 3 and switch". The cleared takes come back with
+    Undo after switching back, and the panel says so.
+  - A take or a count-in: "Stop the take and switch to Sync" ends it as the
+    record control's Stop does (the take is kept). The panel reads
+    "Finishing the take" until the take ends, then the mode switches.
+  - A queued record: "Cancel it and switch".
+  - Playing loops: the stop-and-switch question is in the same panel; the
+    dialog is gone.
+  - After a switch one line says what was done.
+- The engine names the tracks: `le_engine_looper_mode_unfit(engine, mode)`
+  returns the fewest tracks whose clearing lets the mode start, from the
+  gate's own fit rule. Sync and Band keep the timing track on a tie;
+  otherwise the lowest-numbered track the two choices disagree on is kept.
+  `LooperRepository.looperModeBlock` and `clearLooperModeBlock` carry it;
+  `RecordOptionsCubit` owns the open panel, the held switch and the result.
+- The mode gate no longer reads an arm that has fired as a queued action.
+  The control-side arm flag is only reset by the next arm on that track, so
+  after a quantized take every other mode read "an action is queued", and a
+  switch held for a take's end never went through. The flag now counts only
+  while a posted command is unapplied.
+- The take's action leaves a take whose end is already armed to end (a
+  second Stop drops that end), and while a count-in runs it only cancels the
+  count-in: the panel then asks about a take that is still running.
+- A switch the engine rejects after its gate passed raises the looper-mode
+  notice with the mode's name ("Free: the switch was refused. Try again."),
+  in place of the Loop settings length advice (SEG-158).
+- Scenes: `loop_settings_mode`, `_lengths`, `_lengths_eight`, `_take`,
+  `_take_finishing`, `_queued`, `_stop` and `_switched`, in English and
+  Spanish. `loop_settings_mode_confirm` is removed.
+- Design: Penpot page 01 CURRENT UX / 05 Loop setup. Frames 03 (the
+  refused card) and 10 (the stop-and-switch question, in the panel) are
+  redrawn, frames 12 to 15 are the panel for lengths, a take and a queued
+  record and the line after a switch, and a `c/` note records the
+  reasoning. The confirm dialog frame is removed. Snapshot:
+  tomassasovsky/segno-design#42.
+- Plan: `docs/plan/2026-12-09-feat-blocked-loop-mode-panel-plan.md`.
 
 ---
 

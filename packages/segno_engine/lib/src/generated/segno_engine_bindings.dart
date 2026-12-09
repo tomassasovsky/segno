@@ -1323,6 +1323,26 @@ external int le_engine_looper_mode_gate(
   int mode,
 );
 
+/// The tracks to clear so that the recorded spans fit [mode]: a channel mask
+/// (bit c is track c, >= 0), 0 when they fit already, when nothing is
+/// recorded, and for SONG and FREE. LE_ERR_INVALID for a bad handle/mode and
+/// LE_ERR_NOT_RUNNING for an unconfigured engine.
+///
+/// It is the smallest clearing: every recorded track in turn is tried as the
+/// base the others are measured against (the shortest take for MULTI, the
+/// timing track for SYNC and BAND), and the base that leaves the most takes
+/// wins. Of two clearings of the same size, SYNC and BAND keep today's timing
+/// track; otherwise the lowest-numbered track the two disagree on is kept, so
+/// tracks 0-1 of one length against tracks 2-3 of another clears 2 and 3.
+/// Lengths are the effective ones le_engine_looper_mode_gate measures, so the
+/// gate stops reading LE_MODE_GATE_SPANS once these tracks are cleared. It
+/// only measures: nothing is posted.
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
+external int le_engine_looper_mode_unfit(
+  ffi.Pointer<le_engine> engine,
+  int mode,
+);
+
 /// Flips the published device-present flag to 0 while the engine keeps
 /// running — what the backend's device-lost notification does — so a host
 /// driving the device-free pump can rehearse its reconnect path (a stop,

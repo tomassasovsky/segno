@@ -855,9 +855,10 @@ abstract interface class TempoControl {
 /// convention.
 ///
 /// MODE CHANGES WITH CONTENT (accepted design, slice 2): a change applies
-/// when the recorded spans fit the target — Multi needs equal spans, Sync and
-/// Band whole multiples or the played divisions of the primary, Song and Free
-/// take anything — and nothing is capturing or waiting on an armed action.
+/// when the recorded spans fit the target — Multi needs whole multiples of
+/// the shortest take, Sync and Band whole multiples or the played divisions
+/// of the primary, Song and Free take anything — and nothing is capturing or
+/// waiting on an armed action.
 /// Playing loops are stopped ahead of the switch; stopped loops stay stopped.
 /// No take is trimmed, repeated, stretched or padded to fit. Ask
 /// [looperModeGate] first: [LooperModeGate.playing] is what a "stop loops
@@ -875,6 +876,13 @@ abstract interface class LooperModeControl {
   /// What [setLooperMode] would do with [mode] right now (see the class doc).
   /// [LooperModeGate.open] for the current mode.
   LooperModeGate looperModeGate(LooperMode mode);
+
+  /// The channels to clear so that the recorded spans fit [mode], lowest
+  /// first: the fewest that do it. Empty when the spans fit, when nothing is
+  /// recorded, and for Song and Free. Of two clearings of the same size,
+  /// Sync and Band keep the timing track; otherwise the lowest-numbered
+  /// track the two disagree on is kept. It only measures.
+  List<int> looperModeUnfit(LooperMode mode);
 
   /// Sets the looper mode. Refused with [EngineResult.invalid] while
   /// [looperModeGate] reads capturing, queued or spans; stops every playing

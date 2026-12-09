@@ -31198,6 +31198,36 @@ static void test_looper_mode_gate_queued_arm(void) {
   le_engine_destroy(e);
 }
 
+/* An arm that has fired is not a queued action: the gate opens once the
+ * armed start, and the armed end the record control's Stop posts, have
+ * landed. */
+static void test_looper_mode_gate_opens_after_fired_arm(void) {
+  printf("test_looper_mode_gate_opens_after_fired_arm\n");
+  le_engine* e = make_configured_engine();
+  le_snapshot s;
+  float out[64];
+  CHECK(timing_gate(e, 1) == LE_OK);
+  drain(e);
+  record_loop_on(e, 0);
+  CHECK(le_engine_record(e, 1) == LE_OK); /* armed for the loop top */
+  process_const(e, 0.5f, SB_BASE, out);
+  process_const(e, 0.5f, SB_BASE / 2, out);
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.tracks[1].state == LE_TRACK_RECORDING);
+  CHECK(s.tracks[1].pending == 0);
+  CHECK(le_engine_looper_mode_gate(e, LE_LOOPER_MODE_FREE) ==
+        LE_MODE_GATE_CAPTURING);
+  CHECK(le_engine_stop_record_control(e, 1) == LE_OK); /* ends on the grid */
+  process_const(e, 0.5f, SB_BASE, out);
+  process_const(e, 0.5f, SB_BASE, out);
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.tracks[1].state == LE_TRACK_PLAYING);
+  CHECK(s.tracks[1].pending == 0);
+  CHECK(le_engine_looper_mode_gate(e, LE_LOOPER_MODE_FREE) ==
+        LE_MODE_GATE_PLAYING);
+  le_engine_destroy(e);
+}
+
 /* A queued crown changes Sync/Band's base before the mode command lands.
  * Recheck the actual spans there: thirds do not become invented halves. */
 static void test_mode_switch_rechecks_spans_after_queued_crown(void) {
@@ -31592,6 +31622,109 @@ static void test_freeze_void_take_keeps_nothing(void) {
 
 /* Multi takes whole multiples of its shortest take back (its own finalize
  * records them); Sync takes the played divisions. */
+/* Records a Free-mode take of `frames` on `ch` and stops it. */
+static void record_free_take(le_engine* e, int32_t ch, int frames) {
+  float out[64];
+  le_engine_record(e, ch);
+  process_const(e, 0.5f, frames, out);
+  le_engine_record(e, ch);
+  drain(e);
+}
+
+static void stop_tracks(le_engine* e, int32_t count) {
+  for (int32_t c = 0; c < count; ++c) le_engine_stop_track(e, c);
+  drain(e);
+}
+
+/* SEG-195: the tracks to clear so a mode takes the recorded spans are the
+ * fewest that do it, and clearing them opens the gate. */
+static void test_looper_mode_unfit_names_the_fewest_tracks(void) {
+  printf("test_looper_mode_unfit_names_the_fewest_tracks\n");
+  le_engine* e = make_configured_engine();
+  CHECK(le_engine_looper_mode_unfit(NULL, LE_LOOPER_MODE_MULTI) ==
+        LE_ERR_INVALID);
+  CHECK(le_engine_looper_mode_unfit(e, 99) == LE_ERR_INVALID);
+  /* An empty rig fits every mode. */
+  CHECK(le_engine_looper_mode_unfit(e, LE_LOOPER_MODE_MULTI) == 0);
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_FREE) == LE_OK);
+  drain(e);
+  /* 16, 16 and 12 frames: the 12 is the one track that does not fit. */
+  record_free_take(e, 0, 16);
+  record_free_take(e, 1, 16);
+  record_free_take(e, 2, 12);
+  stop_tracks(e, 3);
+  CHECK(le_engine_looper_mode_gate(e, LE_LOOPER_MODE_MULTI) ==
+        LE_MODE_GATE_SPANS);
+  CHECK(le_engine_looper_mode_unfit(e, LE_LOOPER_MODE_MULTI) == 0x4);
+  CHECK(le_engine_looper_mode_unfit(e, LE_LOOPER_MODE_SYNC) == 0x4);
+  CHECK(le_engine_looper_mode_unfit(e, LE_LOOPER_MODE_BAND) == 0x4);
+  /* Song and Free take any spans. */
+  CHECK(le_engine_looper_mode_unfit(e, LE_LOOPER_MODE_SONG) == 0);
+  CHECK(le_engine_looper_mode_unfit(e, LE_LOOPER_MODE_FREE) == 0);
+  /* A fourth take of 12 ties two against two: the lowest-numbered track the
+   * two clearings disagree on is kept, so tracks 2 and 3 go. */
+  record_free_take(e, 3, 12);
+  stop_tracks(e, 4);
+  CHECK(le_engine_looper_mode_unfit(e, LE_LOOPER_MODE_MULTI) == 0xC);
+  CHECK(le_engine_looper_mode_unfit(e, LE_LOOPER_MODE_SYNC) == 0xC);
+  /* Clearing what it named opens the gate. */
+  le_engine_clear(e, 2);
+  le_engine_clear(e, 3);
+  drain(e);
+  CHECK(le_engine_looper_mode_gate(e, LE_LOOPER_MODE_MULTI) ==
+        LE_MODE_GATE_OPEN);
+  CHECK(le_engine_looper_mode_unfit(e, LE_LOOPER_MODE_MULTI) == 0);
+  le_engine_destroy(e);
+
+  /* The same tie the other way round keeps track 0's group as well. */
+  e = make_configured_engine();
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_FREE) == LE_OK);
+  drain(e);
+  record_free_take(e, 0, 12);
+  record_free_take(e, 1, 12);
+  record_free_take(e, 2, 16);
+  record_free_take(e, 3, 16);
+  stop_tracks(e, 4);
+  CHECK(le_engine_looper_mode_unfit(e, LE_LOOPER_MODE_MULTI) == 0xC);
+  le_engine_destroy(e);
+
+  /* Sync, timing track 0 at 12 against three takes of 16: clearing the
+   * timing track is the smaller clearing, and track 1 then times the rig. */
+  e = make_configured_engine();
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_FREE) == LE_OK);
+  drain(e);
+  record_free_take(e, 0, 12);
+  record_free_take(e, 1, 16);
+  record_free_take(e, 2, 16);
+  record_free_take(e, 3, 16);
+  stop_tracks(e, 4);
+  CHECK(le_engine_looper_mode_unfit(e, LE_LOOPER_MODE_SYNC) == 0x1);
+  le_engine_clear(e, 0);
+  drain(e);
+  CHECK(le_engine_looper_mode_gate(e, LE_LOOPER_MODE_SYNC) ==
+        LE_MODE_GATE_OPEN);
+  le_engine_destroy(e);
+
+  /* One against one. Multi keeps the lower track; Sync and Band keep the
+   * timing track, here crowned on track 1. */
+  e = make_configured_engine();
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_FREE) == LE_OK);
+  drain(e);
+  record_free_take(e, 0, 16);
+  record_free_take(e, 1, 12);
+  stop_tracks(e, 2);
+  CHECK(le_engine_crown_primary(e, 1) == LE_OK);
+  drain(e);
+  CHECK(le_engine_looper_mode_unfit(e, LE_LOOPER_MODE_MULTI) == 0x2);
+  CHECK(le_engine_looper_mode_unfit(e, LE_LOOPER_MODE_SYNC) == 0x1);
+  CHECK(le_engine_looper_mode_unfit(e, LE_LOOPER_MODE_BAND) == 0x1);
+  le_engine_clear(e, 0);
+  drain(e);
+  CHECK(le_engine_looper_mode_gate(e, LE_LOOPER_MODE_BAND) ==
+        LE_MODE_GATE_OPEN);
+  le_engine_destroy(e);
+}
+
 static void test_looper_mode_gate_multiples_and_divisions(void) {
   printf("test_looper_mode_gate_multiples_and_divisions\n");
   le_engine* e = make_configured_engine();
@@ -41116,6 +41249,8 @@ int main(void) {
   SHARD(test_undo_retried_after_freeze_restores);
   SHARD(test_freeze_void_take_keeps_nothing);
   SHARD(test_looper_mode_gate_multiples_and_divisions);
+  SHARD(test_looper_mode_unfit_names_the_fewest_tracks);
+  SHARD(test_looper_mode_gate_opens_after_fired_arm);
   SHARD(test_redo_reclears);
   SHARD(test_record_behind_cancel_defines_its_own_grid);
   SHARD(test_undo_behind_freeze_of_a_take_restores);

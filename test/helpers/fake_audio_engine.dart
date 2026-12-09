@@ -1024,6 +1024,12 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
   @override
   LooperModeGate looperModeGate(LooperMode mode) => nextLooperModeGate;
 
+  /// What [looperModeUnfit] answers.
+  List<int> nextLooperModeUnfit = const [];
+
+  @override
+  List<int> looperModeUnfit(LooperMode mode) => nextLooperModeUnfit;
+
   @override
   EngineResult setLooperMode(LooperMode mode) {
     lastLooperMode = mode;

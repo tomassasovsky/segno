@@ -20,15 +20,17 @@ class RecordOptionsCubit({required RecordSettings settings})
   int _nextAttempt = 0;
   RecordLengthLifetime? _attemptLifetime;
 
+  /// Whether a mode switch is with the engine: [measureLooperModes] does not
+  /// start it a second time.
+  bool _switching = false;
+
   void _onSettings(RecordOptions options) {
     emit(
-      RecordOptionsViewState(
-        options: options,
+      state.withOptions(
+        options,
         lengthAttempt: _attemptLifetime == _settings.recordLengthLifetime
             ? state.lengthAttempt
             : null,
-        looperModeGates: state.looperModeGates,
-        modeRequest: state.modeRequest,
       ),
     );
   }
@@ -40,60 +42,147 @@ class RecordOptionsCubit({required RecordSettings settings})
   Future<void> setDefaultLengthBars(int bars) => _setLength(null, bars);
 
   /// Measures what switching to each looper mode would do right now, into
-  /// [RecordOptionsViewState.looperModeGates].
+  /// [RecordOptionsViewState.looperModeBlocks].
+  ///
+  /// A switch [resolveLooperMode] holds goes through here: once its gate
+  /// opens the mode switches. When the gate reads another cause, or the same
+  /// cause on a track the action did not reach (a take that started behind
+  /// a count-in), the hold is dropped and the panel shows that cause.
   void measureLooperModes() {
     if (isClosed) return;
-    emit(
-      RecordOptionsViewState(
-        options: state.options,
-        lengthAttempt: state.lengthAttempt,
-        modeRequest: state.modeRequest,
-        looperModeGates: {
-          for (final mode in LooperMode.values)
-            mode: _settings.looperModeGate(mode),
-        },
-      ),
-    );
+    final blocks = _measure();
+    final choice = state.modeChoice;
+    final held = choice?.resolving;
+    if (choice == null || held == null || _switching) {
+      // The mode change itself moves the gates: the result line stays
+      // through the measure it causes.
+      _emitMode(blocks, choice, switched: state.modeSwitched);
+      return;
+    }
+    final block = blocks[choice.mode]!;
+    final gate = block.gate;
+    if (gate == LooperModeGate.open || gate == LooperModeGate.playing) {
+      _emitMode(blocks, choice);
+      unawaited(_switch(choice.mode, held));
+    } else {
+      final ending =
+          gate == held.gate && block.channels.every(held.channels.contains);
+      _emitMode(blocks, ending ? choice : LooperModeChoice(choice.mode));
+    }
   }
 
-  /// Asks to switch the looper to [mode], under the accepted mode-change
-  /// contract, and says what it came to in
-  /// [RecordOptionsViewState.modeRequest].
+  /// The player picked [mode]'s card on the Loop mode page.
   ///
-  /// The engine measures what the change would do: a stopped, fitting rig
-  /// switches at once; playing loops ask the player to confirm stopping them
-  /// first ([LooperModeOutcome.confirm]), and the view asks again with
-  /// [confirmed] when they do; a capture, a queued action or unfit spans
-  /// refuse with their reason. A confirmed request is measured again: a pedal
-  /// may have armed a take while the question was up. No audio is cleared,
-  /// trimmed or stretched to make a mode fit.
-  void requestLooperMode(LooperMode mode, {bool confirmed = false}) {
+  /// A mode nothing stands in the way of switches at once. Any other opens
+  /// its panel ([RecordOptionsViewState.modeChoice]): the cause, and
+  /// [resolveLooperMode] or [dismissLooperModeChoice] to answer it. Picking
+  /// the card whose panel is open closes the panel.
+  void chooseLooperMode(LooperMode mode) {
     if (isClosed) return;
-    final gate = _settings.looperModeGate(mode);
-    final outcome = switch (gate) {
-      LooperModeGate.playing when !confirmed => LooperModeOutcome.confirm,
-      LooperModeGate.open ||
-      LooperModeGate.playing => LooperModeOutcome.switched,
-      LooperModeGate.capturing ||
-      LooperModeGate.queued ||
-      LooperModeGate.spans => LooperModeOutcome.refused,
-    };
-    if (outcome == LooperModeOutcome.switched) {
-      unawaited(_settings.setLooperMode(mode));
+    if (state.modeChoice?.mode == mode) {
+      dismissLooperModeChoice();
+      return;
     }
-    emit(
-      RecordOptionsViewState(
-        options: state.options,
-        lengthAttempt: state.lengthAttempt,
-        looperModeGates: state.looperModeGates,
-        modeRequest: LooperModeRequest(
-          serial: (state.modeRequest?.serial ?? 0) + 1,
-          mode: mode,
-          outcome: outcome,
-          gate: gate,
-        ),
-      ),
-    );
+    final blocks = _measure();
+    final block = blocks[mode]!;
+    if (block.gate == LooperModeGate.open) {
+      _emitMode(blocks, null);
+      unawaited(_switch(mode, block));
+      return;
+    }
+    _emitMode(blocks, LooperModeChoice(mode));
+  }
+
+  /// Keeps the current mode: closes the panel, drops a held switch and
+  /// forgets the last result. What the panel's action already did stays
+  /// done.
+  void dismissLooperModeChoice() {
+    if (isClosed) return;
+    _emitMode(state.looperModeBlocks, null);
+  }
+
+  /// Runs the open panel's action, then switches to its mode.
+  ///
+  /// The action is the repository's: the tracks whose lengths do not fit
+  /// are cleared, the take is ended as the record control's Stop ends it,
+  /// or the armed action is withdrawn; playing loops are stopped by the
+  /// switch itself. A clear is measured at once. A take may end at the next
+  /// bar or loop end and an arm is withdrawn on the audio thread, so that
+  /// switch is held ([LooperModeChoice.resolving]) until
+  /// [measureLooperModes] finds the gate open.
+  void resolveLooperMode() {
+    final choice = state.modeChoice;
+    if (isClosed || choice == null || choice.resolving != null) return;
+    final mode = choice.mode;
+    final block = _settings.clearLooperModeBlock(mode);
+    final blocks = _measure();
+    final gate = blocks[mode]!.gate;
+    if (gate == LooperModeGate.open || gate == LooperModeGate.playing) {
+      _emitMode(blocks, LooperModeChoice(mode, resolving: block));
+      unawaited(_switch(mode, block));
+    } else if (gate != block.gate) {
+      _emitMode(blocks, choice);
+    } else if (gate == LooperModeGate.spans) {
+      // The clear was refused: the lengths are what they were.
+      _emitMode(blocks, choice, refused: mode);
+    } else {
+      _emitMode(blocks, LooperModeChoice(mode, resolving: block));
+    }
+  }
+
+  Map<LooperMode, LooperModeBlock> _measure() => {
+    for (final mode in LooperMode.values) mode: _settings.looperModeBlock(mode),
+  };
+
+  void _emitMode(
+    Map<LooperMode, LooperModeBlock> blocks,
+    LooperModeChoice? choice, {
+    LooperModeSwitched? switched,
+    LooperMode? refused,
+  }) => emit(
+    state.withLooperMode(
+      blocks: blocks,
+      choice: choice,
+      switched: switched,
+      refusal: refused == null
+          ? null
+          : LooperModeRefusal(
+              serial: (state.modeRefusal?.serial ?? 0) + 1,
+              mode: refused,
+              gate: blocks[refused]?.gate ?? LooperModeGate.open,
+            ),
+    ),
+  );
+
+  /// Switches to [mode] and says what it came to: the result with the
+  /// [block] cleared for it, or a refusal when the engine turns the switch
+  /// down after the gate passed it. No audio is trimmed or stretched to make
+  /// a mode fit.
+  Future<void> _switch(LooperMode mode, LooperModeBlock block) async {
+    _switching = true;
+    final RecordLengthOutcome outcome;
+    try {
+      outcome = await _settings.setLooperMode(mode);
+    } finally {
+      _switching = false;
+    }
+    if (isClosed) return;
+    final blocks = _measure();
+    // The player may have picked another card meanwhile: that panel stays.
+    final other = state.modeChoice?.mode != mode ? state.modeChoice : null;
+    if (outcome.isOk) {
+      _emitMode(
+        blocks,
+        other,
+        switched: LooperModeSwitched(mode: mode, block: block),
+      );
+    } else {
+      _emitMode(
+        blocks,
+        other ?? (state.modeChoice == null ? null : LooperModeChoice(mode)),
+        refused: outcome.status == RecordLengthStatus.superseded ? null : mode,
+      );
+    }
   }
 
   Future<void> setTrackRecordLength({
@@ -107,16 +196,14 @@ class RecordOptionsCubit({required RecordSettings settings})
     final lifetime = _settings.recordLengthLifetime;
     _attemptLifetime = lifetime;
     emit(
-      RecordOptionsViewState(
-        options: state.options,
+      state.withOptions(
+        state.options,
         lengthAttempt: LengthEditAttempt(
           id: id,
           channel: channel,
           bars: bars,
           phase: LengthEditPhase.pending,
         ),
-        looperModeGates: state.looperModeGates,
-        modeRequest: state.modeRequest,
       ),
     );
     final outcome = channel == null
@@ -125,18 +212,12 @@ class RecordOptionsCubit({required RecordSettings settings})
     if (isClosed || state.lengthAttempt?.id != id) return;
     if (lifetime != _settings.recordLengthLifetime ||
         outcome.status == RecordLengthStatus.superseded) {
-      emit(
-        RecordOptionsViewState(
-          options: state.options,
-          looperModeGates: state.looperModeGates,
-          modeRequest: state.modeRequest,
-        ),
-      );
+      emit(state.withOptions(state.options, lengthAttempt: null));
       return;
     }
     emit(
-      RecordOptionsViewState(
-        options: state.options,
+      state.withOptions(
+        state.options,
         lengthAttempt: LengthEditAttempt(
           id: id,
           channel: channel,
@@ -146,8 +227,6 @@ class RecordOptionsCubit({required RecordSettings settings})
               : LengthEditPhase.refused,
           capacityFailure: outcome.engineResult == EngineResult.capacity,
         ),
-        looperModeGates: state.looperModeGates,
-        modeRequest: state.modeRequest,
       ),
     );
   }
