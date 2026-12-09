@@ -6,7 +6,7 @@ import 'package:segno_engine/segno_engine.dart'
     show EngineSnapshot, LaneSnapshot, TrackSnapshot;
 import 'package:segno_engine/segno_engine.dart'
     as le
-    show LatencyState, TrackState;
+    show EngineResult, LatencyState, TrackState;
 
 import 'helpers/fake_audio_engine.dart';
 
@@ -366,10 +366,53 @@ void main() {
       expect(announced, contains(_slot0));
     });
 
-    test('a slot is named while a route, a level, a pan or a take names '
-        'it', () {
+    test('keeps the monitor when the engine refuses to clear it', () {
+      final repo = start()
+        ..setInstrumentSources(const [_keys])
+        ..setMonitorInputMode(input: _slot0, mode: MonitorMode.on)
+        ..setMonitorMute(input: _slot0, muted: true);
+      engine.monitorMuteResult = le.EngineResult.invalid;
+      expect(repo.retireSourceMonitor(_slot0), EngineResult.invalid);
+      expect(repo.hasMonitor(_slot0), isTrue);
+      expect(repo.monitorMuted(_slot0), isTrue);
+      expect(repo.sourceNamed(_slot0), isTrue);
+    });
+
+    test('the mix is retired once nothing but a take-held route is left', () {
       engine.nextSnapshot = _rig(inputs: const {0: _slot0});
       final repo = start()..setInstrumentSources(const [_keys]);
+      expect(repo.sourceMixRetired(_slot0), isTrue);
+      final base = repo.mixSettingsSnapshot;
+      expect(
+        repo.applyMixSettings(
+          base.copyWith(monitorLevels: const {_slot0: 0.5}),
+        ),
+        EngineResult.ok,
+      );
+      expect(repo.sourceMixRetired(_slot0), isFalse);
+      expect(
+        repo.applyMixSettings(
+          base.copyWith(laneInputs: const {(0, 0): _slot0}),
+        ),
+        EngineResult.ok,
+      );
+      expect(repo.sourceMixRetired(_slot0), isFalse);
+      expect(repo.record(), EngineResult.ok);
+      engine.nextSnapshot = _rig(
+        inputs: const {0: _slot0},
+        material: const {0},
+      );
+      expect(repo.sourceMixRetired(_slot0), isTrue);
+    });
+
+    test('a slot is named while a route, a level, a pan, a monitor or a '
+        'take names it', () {
+      engine.nextSnapshot = _rig(inputs: const {0: _slot0});
+      final repo = start()..setInstrumentSources(const [_keys]);
+      expect(repo.sourceNamed(_slot0), isFalse);
+      repo.setMonitorInputMode(input: _slot0, mode: MonitorMode.on);
+      expect(repo.sourceNamed(_slot0), isTrue);
+      expect(repo.retireSourceMonitor(_slot0), EngineResult.ok);
       expect(repo.sourceNamed(_slot0), isFalse);
       final base = repo.mixSettingsSnapshot;
       for (final named in [

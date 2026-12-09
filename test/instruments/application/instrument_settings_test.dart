@@ -19,6 +19,7 @@ import 'package:segno/looper/model/owned_setting.dart';
 import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:segno_engine/segno_engine.dart'
     hide
+        BuiltInEffect,
         EngineConfig,
         EngineResult,
         TrackEffectType,
@@ -30,14 +31,43 @@ import 'package:settings_repository/settings_repository.dart';
 import '../../helpers/fake_audio_engine.dart';
 import '../../helpers/test_log.dart';
 
-/// The test store, with writes to [failing] keys refused.
+/// The test store: writes and removals of [failing] keys (and the next one
+/// of a [failOnce] key) are refused, and
+/// one of a [hold]-ed key waits until the test lets it go.
 class _Store extends FakeKeyValueStore {
   final Set<String> failing = {};
 
+  /// Keys whose next write or removal alone is refused.
+  final Set<String> failOnce = {};
+  final Map<String, Completer<void>> _gates = {};
+  final Map<String, Completer<void>> reached = {};
+
+  /// Holds the next write or removal of [key]; [reached] says when.
+  Completer<void> hold(String key) {
+    reached[key] = Completer<void>();
+    return _gates[key] = Completer<void>();
+  }
+
+  Future<void> _pass(String key) async {
+    if (failing.contains(key) || failOnce.remove(key)) {
+      throw StateError('storage refused $key');
+    }
+    final gate = _gates.remove(key);
+    if (gate == null) return;
+    reached[key]!.complete();
+    await gate.future;
+  }
+
   @override
   Future<void> setString(String key, String value) async {
-    if (failing.contains(key)) throw StateError('storage refused $key');
+    await _pass(key);
     await super.setString(key, value);
+  }
+
+  @override
+  Future<void> remove(String key) async {
+    await _pass(key);
+    await super.remove(key);
   }
 }
 
@@ -174,6 +204,48 @@ void main() {
       await SettingsRepository(store: store)
           .loadMonitorInputMode(kInstrumentSourceBase),
       isNull,
+    );
+  });
+
+  test('Hear live is not reported as started when the engine refuses it or '
+      'the saved monitors were never restored', () async {
+    looperEngine.monitorMuteResult = le.EngineResult.invalid;
+    final refused = await settings.add(soundId: 'pad', name: 'Pad');
+    expect(refused.outcome!.isOk, isTrue);
+    expect(refused.hearLive!.isOk, isFalse);
+    looperEngine.monitorMuteResult = le.EngineResult.ok;
+    fx.inputRestoreFailed = true;
+    final unsaved = await settings.add(soundId: 'pad', name: 'Pad 2');
+    expect(unsaved.hearLive!.isOk, isFalse);
+    expect(
+      await SettingsRepository(store: store).loadMonitorInputMode(33),
+      isNull,
+    );
+  });
+
+  test('a new instrument starts from a clean monitor, whatever its slot '
+      'held', () async {
+    const source = kInstrumentSourceBase;
+    final saved = SettingsRepository(store: store);
+    looper
+      ..setMonitorMute(input: source, muted: true)
+      ..setMonitorEffects(
+        input: source,
+        effects: [BuiltInEffect(type: TrackEffectType.reverb)],
+      );
+    await fx.saveConfirmed(
+      const FxAddress(stage: FxStage.input, index: source),
+      saved,
+    );
+    final added = await settings.add(soundId: 'pad', name: 'Pad');
+    expect(stored().byId('id0')!.slot, 0);
+    expect(added.hearLive!.isOk, isTrue);
+    expect(looper.monitorMuted(source), isFalse);
+    expect(looper.monitorEffects(source), isEmpty);
+    expect(await saved.loadMonitorMute(source), isFalse);
+    expect(
+      decodeFxChain(await saved.loadMonitorEffects(source)).entries,
+      isEmpty,
     );
   });
 
@@ -339,6 +411,7 @@ void main() {
 
     test('is refused while a track captures from the instrument', () async {
       await settings.add(soundId: 'pad', name: 'Pad');
+      await routeFirstLane(0, 32);
       looperEngine.nextSnapshot = routed(
         input: 32,
         state: le.TrackState.recording,
@@ -575,6 +648,135 @@ void main() {
         addTearDown(restarted.close);
         await restarted.load();
         expect(restarted.state.hasInput(source), isFalse);
+      },
+    );
+
+    test(
+      'a track armed on it while the write waits refuses the removal',
+      () async {
+        await settings.add(soundId: 'pad', name: 'Pad');
+        await routeFirstLane(0, 32);
+        final gate = store.hold(key);
+        final renaming = settings.rename('id0', 'Strings');
+        await store.reached[key]!.future;
+        final removing = settings.remove('id0');
+        looperEngine.nextSnapshot = routed(
+          input: 32,
+          state: le.TrackState.recording,
+        );
+        gate.complete();
+        await renaming;
+        final result = await removing;
+        expect(result.refusal, RemoveRefusal.capturing);
+        expect(stored().byId('id0'), isNotNull);
+        expect(looper.isSource(32), isTrue);
+      },
+    );
+
+    test('a slot that could not be retired is retried by the next add, and '
+        'the monitor owner never saves it again', () async {
+      const source = kInstrumentSourceBase;
+      final saved = SettingsRepository(store: store);
+      final cubit = MonitorCubit(
+        repository: looper,
+        settings: saved,
+        mixSettings: mix,
+        fxPersistence: fx,
+      );
+      addTearDown(cubit.close);
+      await cubit.load();
+      await settings.add(soundId: 'pad', name: 'Pad');
+      store.failOnce.add('mix_settings');
+      expect((await settings.remove('id0')).refusal, RemoveRefusal.notCleared);
+      await pumpEventQueue();
+      await fx.flush();
+      expect(
+        looper.mixSettingsSnapshot.monitorLevels[source],
+        kNewInstrumentLevel,
+      );
+      expect(stored().tombstones.single.slot, 0);
+      expect(cubit.state.hasInput(source), isFalse);
+      expect(await saved.loadMonitorInputMode(source), isNull);
+
+      store.failing.clear();
+      final added = await settings.add(soundId: 'keys', name: 'Keys');
+      expect(stored().byId('id1')!.slot, 0);
+      expect(stored().tombstones, isEmpty);
+      expect(added.hearLive!.isOk, isTrue);
+    });
+
+    test('a saved monitor that could not be forgotten keeps the label until '
+        'a retry forgets it', () async {
+      const source = kInstrumentSourceBase;
+      final saved = SettingsRepository(store: store);
+      await settings.add(soundId: 'pad', name: 'Pad');
+      store.failing.add('monitor_fx.$source');
+      expect((await settings.remove('id0')).refusal, RemoveRefusal.notCleared);
+      await settings.add(soundId: 'keys', name: 'Keys');
+      expect(stored().byId('id1')!.slot, 1);
+      expect(stored().tombstones.single.slot, 0);
+      store.failing.clear();
+      await settings.add(soundId: 'pad', name: 'Pad 2');
+      expect(stored().byId('id2')!.slot, 0);
+      expect(stored().tombstones, isEmpty);
+      expect(await saved.loadMonitorInputMode(source), 'on');
+    });
+
+    test(
+      'an add while a removal is retiring the slot takes another slot',
+      () async {
+        await settings.add(soundId: 'pad', name: 'Pad');
+        final gate = store.hold('monitor_fx.32');
+        final removing = settings.remove('id0');
+        await store.reached['monitor_fx.32']!.future;
+        final added = await settings.add(soundId: 'keys', name: 'Keys');
+        expect(stored().byId('id1')!.slot, 1);
+        expect(added.hearLive!.isOk, isTrue);
+        gate.complete();
+        expect((await removing).refusal, isNull);
+        expect(stored().tombstones, isEmpty);
+        expect(looper.monitorMode(33), MonitorMode.on);
+      },
+    );
+
+    test(
+      'an engine that refuses to clear the monitor keeps it and the label',
+      () async {
+        const source = kInstrumentSourceBase;
+        await settings.add(soundId: 'pad', name: 'Pad');
+        looperEngine.monitorMuteResult = le.EngineResult.invalid;
+        expect(
+          (await settings.remove('id0')).refusal,
+          RemoveRefusal.notCleared,
+        );
+        expect(looper.hasMonitor(source), isTrue);
+        expect(stored().tombstones.single.slot, 0);
+        looperEngine.monitorMuteResult = le.EngineResult.ok;
+        await settings.add(soundId: 'keys', name: 'Keys');
+        expect(stored().byId('id1')!.slot, 0);
+      },
+    );
+
+    test(
+      "dropping a label never supersedes the player's queued edit",
+      () async {
+        await settings.add(soundId: 'pad', name: 'Pad');
+        await settings.add(soundId: 'keys', name: 'Keys');
+        final retiring = store.hold('monitor_fx.32');
+        final removing = settings.remove('id0');
+        await store.reached['monitor_fx.32']!.future;
+        final writing = store.hold(key);
+        final first = settings.rename('id1', 'X');
+        await store.reached[key]!.future;
+        final queued = settings.rename('id1', 'Y');
+        retiring.complete();
+        await pumpEventQueue();
+        writing.complete();
+        await first;
+        expect((await queued).isOk, isTrue);
+        expect((await removing).refusal, isNull);
+        expect(stored().byId('id1')!.name, 'Y');
+        expect(stored().tombstones, isEmpty);
       },
     );
   });

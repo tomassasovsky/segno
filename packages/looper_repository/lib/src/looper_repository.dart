@@ -6326,15 +6326,25 @@ class LooperRepository {
   bool holdsMaterialFrom(int source) => _materialTracks(source).isNotEmpty;
 
   /// Whether anything still names instrument slot [source]: a lane route, a
-  /// take recorded from it, or a level or pan the mix keeps for it. A removed
-  /// instrument's slot stays reserved while this holds, so a later
-  /// instrument never inherits what named the old one.
+  /// take recorded from it, a level or pan the mix keeps for it, or a live
+  /// monitor ([hasMonitor]). A removed instrument's slot stays reserved
+  /// while this holds, so a later instrument never inherits what named the
+  /// old one.
   bool sourceNamed(int source) {
     final mix = mixSettingsSnapshot;
     return mix.laneInputs.values.contains(source) ||
         mix.monitorLevels.containsKey(source) ||
         mix.inputSetup.pan.containsKey(source) ||
+        hasMonitor(source) ||
         holdsMaterialFrom(source);
+  }
+
+  /// Whether the mix has nothing left to retire for instrument [source]
+  /// ([prepareRetireSource] would change nothing). False while it cannot be
+  /// retired (a track it feeds captures).
+  bool sourceMixRetired(int source) {
+    final mix = mixSettingsSnapshot;
+    return prepareRetireSource(mix, source: source) == mix;
   }
 
   /// The tracks with a lane holding a take recorded from [source].
@@ -6385,9 +6395,11 @@ class LooperRepository {
   /// set to Hear live Off to the default outputs, unmuted, with no effects,
   /// and then the source has no monitor here at all ([hasMonitor] is
   /// false), so nothing a later instrument in the slot reads or saves comes
-  /// from the removed one. One announce on [monitorChanges] follows. The
-  /// level and pan are the mix's ([prepareRetireSource]). Refused with
-  /// [EngineResult.invalid] outside the instrument slots.
+  /// from the removed one. One announce on [monitorChanges] follows. When
+  /// the engine refuses a step, the monitor is kept (it is what the engine
+  /// still plays) and the refusal returned. The level and pan are the mix's
+  /// ([prepareRetireSource]). Refused with [EngineResult.invalid] outside
+  /// the instrument slots.
   EngineResult retireSourceMonitor(int source) {
     if (source < kInstrumentSourceBase || source >= kMaxSources) {
       return EngineResult.invalid;
@@ -6400,6 +6412,8 @@ class LooperRepository {
           _monitorChainEnabled.containsKey(source))
         setMonitorEffects(input: source, effects: const [], chainEnabled: true),
     ];
+    final refused = results.where((r) => !r.isOk).firstOrNull;
+    if (refused != null) return refused;
     _monitorInputMode.remove(source);
     _monitorResolvedPushed.remove(source);
     _monitorOutput.remove(source);
@@ -6407,15 +6421,14 @@ class LooperRepository {
     _monitorEffects.remove(source);
     _monitorChainEnabled.remove(source);
     _monitorChanged(source);
-    return results.firstWhere((r) => !r.isOk, orElse: () => EngineResult.ok);
+    return EngineResult.ok;
   }
 
   /// Whether [input] has a live monitor this repository remembers: a mode,
-  /// outputs, level, mute or effect chain was set for it and not forgotten
-  /// ([retireSourceMonitor], and the mix for the level).
+  /// outputs, mute or effect chain was set for it and not forgotten
+  /// ([retireSourceMonitor]). The level is the mix's and does not count.
   bool hasMonitor(int input) =>
       _monitorInputMode.containsKey(input) ||
-      _monitorVolume.containsKey(input) ||
       _monitorOutput.containsKey(input) ||
       _monitorMute.containsKey(input) ||
       _monitorEffects.containsKey(input) ||
