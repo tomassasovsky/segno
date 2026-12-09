@@ -6,6 +6,7 @@ import 'package:readout_repository/readout_repository.dart';
 import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
+import 'package:segno/looper/model/tempo_lock.dart';
 import 'package:segno/looper/model/tempo_state.dart';
 
 /// Applies the changes a player asks for on the readout's Loop panel (#1654)
@@ -125,16 +126,7 @@ class ReadoutCommands {
 
   /// Whether the tempo takes no change now: an external clock owns it, or
   /// the engine's lock holds it (#1179's follow state).
-  bool get _tempoLocked {
-    final state = _repository.lastState;
-    if (state.transport.tempoSource == TempoSource.external) return true;
-    return switch (state.tempoFollow) {
-      TempoFollowState.free || TempoFollowState.retimes => false,
-      TempoFollowState.noGrid ||
-      TempoFollowState.noFollower ||
-      TempoFollowState.busy => true,
-    };
-  }
+  bool get _tempoLocked => tempoLocked(_repository.lastState);
 
   /// Adds [delta] to the live tempo. The live tempo lags a set by one engine
   /// snapshot, so while it still reads what the last set replaced, the

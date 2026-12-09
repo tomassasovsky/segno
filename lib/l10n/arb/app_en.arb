@@ -3719,6 +3719,48 @@
             }
         }
     },
+    "stageFooterCountInOff": "Count-in off",
+    "@stageFooterCountInOff": {
+        "description": "Stage footer, beside the tempo: no count-in is set."
+    },
+    "stageFooterCountInBars": "Count-in {bars, plural, =1{1 bar} other{{bars} bars}}",
+    "@stageFooterCountInBars": {
+        "description": "Stage footer, beside the tempo: the count-in length that is set.",
+        "placeholders": {
+            "bars": {
+                "type": "int"
+            }
+        }
+    },
+    "stageFooterClick": "Click: {mode}",
+    "@stageFooterClick": {
+        "description": "Stage footer, beside the tempo: when the click is heard. {mode} is one of the Hear click choices.",
+        "placeholders": {
+            "mode": {
+                "type": "String"
+            }
+        }
+    },
+    "stageTempoPanelLabel": "Tempo, count-in and click",
+    "@stageTempoPanelLabel": {
+        "description": "Accessible name of the panel the stage footer's tempo opens."
+    },
+    "stageTempoHeading": "Tempo",
+    "@stageTempoHeading": {
+        "description": "Heading of the tempo row in the stage's tempo panel."
+    },
+    "stageTempoSlower": "1 BPM slower",
+    "@stageTempoSlower": {
+        "description": "Accessible name of the minus button in the stage's tempo panel."
+    },
+    "stageTempoFaster": "1 BPM faster",
+    "@stageTempoFaster": {
+        "description": "Accessible name of the plus button in the stage's tempo panel."
+    },
+    "stageTempoAllSettings": "All loop settings",
+    "@stageTempoAllSettings": {
+        "description": "Button in the stage's tempo panel that opens Loop settings on Tempo & click."
+    },
     "stageQueueRecord": "Record",
     "stageQueueOverdub": "Overdub",
     "stageQueueLoopStart": "Loop start",

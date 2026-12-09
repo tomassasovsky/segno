@@ -38,6 +38,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 | Issue | Thread | Stage | Gate | Branch |
 |-------|--------|-------|----------|--------|
+| SEG-194 | Tapping the stage footer's tempo opens a panel above the footer (tempo, Tap tempo, Count-in, Hear click); the footer names the count-in and click; the Penpot frames are written (page 25) and the snapshot is segno-design PR #43 | in-review | needs-merge | `feat/stage-tempo-panel` |
 | SEG-121 | The Guitar, Drum and Dub delays match the Looper X (one delay, three racks' settings) | in-review | needs-merge | `feat/fx-delay-looperx-match` |
 | SEG-131 | The Dub Rack's Dub-Verb and Amb-Verb match the Looper X: the Room reverb's kernel at the rack's settings, -134.7 and -129.9 dB mean on the captures | in-review | needs-merge | `feat/fx-dub-verbs-looperx-match` |
 | SEG-122 | The Reverb and Spring match the Looper X: -130.5 dB mean on the 104 reverb captures, -103.2 dB on the 12 spring captures | in-review | needs-merge | `feat/fx-reverb-looperx-match` |
@@ -80,6 +81,46 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
   footswitch header, GP5 is left off the board (a track from pad 7 to J22
   does not fit), and the footswitch clamps from #1391 sit on that placement.
   Ordering a v3.2 board needs firmware that reads GP12.
+
+## December 2026 Tempo, count-in and click in a panel above the stage footer (SEG-194)
+
+- Tapping the tempo in the stage footer opens `StageTempoPanel`
+  (`lib/looper/view/stage_tempo_panel.dart`) over the stage, above the
+  footer. No route is pushed: the footer's tempo block shows it through an
+  `OverlayPortal`, so it leaves with the stage when a foot mode takes the
+  screen. Done, a tap outside it and Escape close it. While it is open the
+  stage's keyboard shortcuts do not run (C, Space, M, the digits): the
+  panel's layer keeps the keys, with the app's default shortcuts for Tab,
+  the arrows, Enter and Space.
+- The panel has the tempo with minus and plus (1 BPM a press, repeating
+  while held, 30 to 300, starting from 120 with no tempo), Tap tempo,
+  Count-in (Off, 1, 2, 4 bars), Hear click (the Tempo & click tab's four
+  names) and All loop settings, which opens Loop settings at Tempo & click.
+- Every control calls what the Tempo & click tab calls on `TempoCubit`
+  (`setTempo`, `tapTempo`, `setCountInBars`, `setClickMode`). No cubit was
+  added. A tempo change acts at once, also while loops play.
+- A tempo that cannot change is dimmed with the reason under it, and a
+  press does nothing. The rule is `tempoLocked` in
+  `lib/looper/model/tempo_lock.dart`, shared with the readout's commands:
+  an external clock, loops with no bar grid, no track following the tempo,
+  or a take armed or recording. Count-in and Hear click keep the tab's own
+  locks and reasons.
+- The footer reads `84.0 BPM  4/4  ·  Count-in 1 bar  ·  Click: Recording`.
+  The tempo's slot is two of the footer's five shares, so the clock sits on
+  the stage's centre line. The count-in and click are at 20 px so the
+  longest pair in Spanish shows in full at 1920 px; a narrower window
+  shortens them with an ellipsis.
+- A running count-in counts down in the top bar in place of the session
+  name (`Count-in 4`, in the record colour). It also shows over a standing
+  must-act message for its beats (`NoticeBarMessage.fallbackOverMustAct`);
+  a passing message takes the line for its time. The footer's signature no
+  longer turns into the count.
+- Screenshots: `tracks_tempo_panel_{open,locked,sound,spanish}.png`,
+  `tracks_count_in.png` and `notice_must_act_count_in.png`.
+- Design: Penpot page 25 (Main views) has a Tempo panel tile, a Count-in
+  tile and a `c/` note in a new row, and the Track frame's footer as built.
+  The other tiles there still draw the earlier footer. Snapshot:
+  tomassasovsky/segno-design#43.
 
 ## December 2026 The Dub Rack's Dub-Verb and Amb-Verb match the Looper X (SEG-131)
 
