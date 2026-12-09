@@ -846,8 +846,8 @@ static le_engine* lofi_vinyl_loop(int64_t cap) {
   return lofi_vinyl_loop_on(cap, 0);
 }
 
-/* As lofi_vinyl_loop, the Vinyl on the track's Pre run when [track]. */
-static le_engine* lofi_vinyl_loop_on(int64_t cap, int track) {
+/* The loop of lofi_vinyl_loop with no effect on it yet. */
+static le_engine* lofi_tone_loop(int64_t cap) {
   le_engine* a = cache_engine(cap);
   float in[64];
   float out[64];
@@ -863,6 +863,12 @@ static le_engine* lofi_vinyl_loop_on(int64_t cap, int track) {
     }
     le_engine_process(a, out, in, 64);
   }
+  return a;
+}
+
+/* As lofi_vinyl_loop, the Vinyl on the track's Pre run when [track]. */
+static le_engine* lofi_vinyl_loop_on(int64_t cap, int track) {
+  le_engine* a = lofi_tone_loop(cap);
   if (track) {
     CHECK(le_engine_set_track_fx(a, 0, 0, LE_FX_VINYL) == LE_OK);
     CHECK(le_engine_set_track_fx_param(a, 0, 0, 0, 1.0f) == LE_OK);
@@ -1034,7 +1040,7 @@ static void test_printed_vinyl_edits_have_no_thump(void) {
     const le_lane* ln = &a->tracks[0].lanes[0];
     CHECK(ln->back_ent != NULL);
     lofi_play(a, y + PRE + 64, POST - 64);
-    CHECK(ln->run.book == 0 && ln->fx.ghost_mix == 0.0f);
+    CHECK(ln->run.book == 0 && ln->fx.ghost_slots == 0ull);
     const double peak = lofi_band_peak(y, PRE + POST, PRE, PRE + POST, 48000);
     printf("  %s: 20-150 Hz peak %.2e (bar %.2e)\n", names[edit], peak, bar);
     CHECK(peak < bar);
@@ -1088,12 +1094,12 @@ static void test_vinyl_low_band_survives_a_reset_of_slot_32(void) {
   le_engine* a = lofi_vinyl_loop(0);
   const le_fx_state* fx = &a->tracks[0].lanes[0].fx;
   pump_frames(a, 0.0f, 24000);
-  CHECK(fx->low_slots == 1ull && fx->ghost_mix == 0.0f);
+  CHECK(fx->low_slots == 1ull && fx->ghost_slots == 0ull);
   CHECK(le_engine_set_lane_fx(a, 0, 0, 32, LE_FX_DRIVE) == LE_OK);
   CHECK(le_engine_set_lane_fx(a, 0, 0, 0, LE_FX_TREMOLO) == LE_OK);
   drain(a);
   pump_frames(a, 0.0f, 64);
-  CHECK(fx->ghost_mix > 0.9f && fabsf(fx->ghost_low[0]) > 0.2f);
+  CHECK(fx->ghost_mix[0] > 0.9f && fabsf(fx->ghost_low[0][0]) > 0.2f);
   CHECK(fx->low_slots == 0ull);
   le_engine_destroy(a);
 }
@@ -1156,7 +1162,7 @@ static void test_vinyl_render_matches_live_emptied_and_cut(void) {
   CHECK(le_engine_set_lane_fx_count(a, 0, 0, 0, 0) == LE_OK);
   drain(a);
   lofi_play(a, live + PRE, CUT);
-  CHECK(a->tracks[0].lanes[0].fx.ghost_mix > 0.5f);
+  CHECK(a->tracks[0].lanes[0].fx.ghost_mix[0] > 0.5f);
   CHECK(le_engine_cut_sound(a) == LE_OK);
   drain(a);
   lofi_play(a, live + PRE + CUT, PLAY);
@@ -1223,6 +1229,134 @@ static void lofi_vinyl_recipe(le_fx_recipe* r, uint64_t id) {
   le_fx_defaults(LE_FX_VINYL, r->params[0]);
   r->params[0][0] = 1.0f;
   r->params[0][2] = 0.0f;
+}
+
+/* Entry [s] of recipe [r]: [type] as instance [id], the Vinyl at Drive
+ * 100 % with no noise, the Tremolo at depth 0, the HP/Gate's high-pass on
+ * (its first parameter at 0.35). */
+static void lofi_recipe_slot(le_fx_recipe* r, int s, int32_t type,
+                             uint64_t id) {
+  r->type[s] = type;
+  r->slot_enabled[s] = 1;
+  r->level[s] = 1.0f;
+  r->instance[s] = id;
+  le_fx_defaults(type, r->params[s]);
+  if (type == LE_FX_VINYL) {
+    r->params[s][0] = 1.0f;
+    r->params[s][2] = 0.0f;
+  }
+  if (type == LE_FX_TREMOLO) r->params[s][1] = 0.0f;
+  if (type == LE_FX_HP_GATE) r->params[s][0] = 0.35f;
+}
+
+/* The low band an edit takes out of a slot fades where the slot's output
+ * was (SEG-130), so what follows the slot carries it as it carried the
+ * entry's own. A high-pass after a Vinyl blocks its DC, and the fading one
+ * too: replacing the Vinyl reads as switching it off. A track Pre Vinyl
+ * replaced under the track volume fades at that volume. Added at the
+ * chain's end instead, after both, the band read up to 21 and 18 times
+ * the bar. */
+static void test_vinyl_ghost_fades_where_its_slot_was(void) {
+  printf("test_vinyl_ghost_fades_where_its_slot_was\n");
+  const double bar = lofi_vinyl_hand_back_bar();
+  enum { PRE = 24000, POST = 24000 };
+  static float y[PRE + POST];
+  const float hps[2] = {0.35f, 0.634f};
+  for (int h = 0; h < 2; ++h) {
+  double off = 0.0;
+  for (int edit = 1; edit >= 0; --edit) {
+    le_engine* a = lofi_tone_loop(0);
+    le_fx_recipe r;
+    memset(&r, 0, sizeof(r));
+    r.enabled = 1;
+    r.count = r.pre_count = 2;
+    lofi_recipe_slot(&r, 0, LE_FX_VINYL, 1);
+    lofi_recipe_slot(&r, 1, LE_FX_HP_GATE, 2);
+    r.params[1][0] = hps[h];
+    CHECK(le_engine_set_fx_recipe(a, LE_FX_OWNER_LANE, 0, 0, 1, &r) == LE_OK);
+    drain(a);
+    pump_frames(a, 0.0f, 48000);
+    lofi_play(a, y, PRE);
+    if (edit == 0) {
+      lofi_recipe_slot(&r, 0, LE_FX_TREMOLO, 3);
+    } else {
+      r.slot_enabled[0] = 0;
+    }
+    CHECK(le_engine_set_fx_recipe(a, LE_FX_OWNER_LANE, 0, 0, 2, &r) == LE_OK);
+    drain(a);
+    lofi_play(a, y + PRE, POST);
+    const double pk = lofi_band_peak(y, PRE + POST, PRE, PRE + POST, 48000);
+    if (edit == 1) {
+      off = pk;
+    } else {
+      printf("  lane [Vinyl, high-pass %.3f]: 20-150 Hz peak %.2e replaced, "
+             "%.2e switched off (bar %.2e)\n",
+             hps[h], pk, off, bar);
+      CHECK(pk < bar && pk < 1.5 * off);
+    }
+    le_engine_destroy(a);
+  }
+  }
+  const float vols[2] = {0.8f, 0.25f};
+  for (int v = 0; v < 2; ++v) {
+    le_engine* a = lofi_tone_loop(0);
+    le_fx_recipe r;
+    memset(&r, 0, sizeof(r));
+    r.enabled = 1;
+    r.count = 2;
+    r.pre_count = 1;
+    lofi_recipe_slot(&r, 0, LE_FX_VINYL, 1);
+    lofi_recipe_slot(&r, 1, LE_FX_TREMOLO, 2);
+    CHECK(le_engine_set_fx_recipe(a, LE_FX_OWNER_TRACK, 0, 0, 1, &r) == LE_OK);
+    CHECK(le_engine_set_track_volume(a, 0, vols[v]) == LE_OK);
+    drain(a);
+    pump_frames(a, 0.0f, 48000);
+    lofi_play(a, y, PRE);
+    lofi_recipe_slot(&r, 0, LE_FX_TREMOLO, 3);
+    CHECK(le_engine_set_fx_recipe(a, LE_FX_OWNER_TRACK, 0, 0, 2, &r) == LE_OK);
+    drain(a);
+    lofi_play(a, y + PRE, POST);
+    const double pk = lofi_band_peak(y, PRE + POST, PRE, PRE + POST, 48000);
+    printf("  track Pre Vinyl replaced at volume %.2f: 20-150 Hz peak %.2e "
+           "(bar %.2e)\n",
+           vols[v], pk, bar);
+    CHECK(pk < bar);
+    le_engine_destroy(a);
+  }
+}
+
+/* A Vinyl that a single-entry edit brings into a playing chain, by a
+ * retype or into a slot a count brings in, enters as a recipe's does
+ * (SEG-130): its low band warms with the output dry, then fades in from
+ * nothing. Handed the slot's settled ramp, it added its whole DC in one
+ * sample, 23 times the bar. */
+static void test_vinyl_retyped_in_fades_in(void) {
+  printf("test_vinyl_retyped_in_fades_in\n");
+  const double bar = lofi_vinyl_hand_back_bar();
+  enum { PRE = 24000, POST = 24000 };
+  static float y[PRE + POST];
+  for (int mode = 0; mode < 2; ++mode) {
+    le_engine* a = lofi_tone_loop(0);
+    CHECK(le_engine_set_lane_fx(a, 0, 0, 0, LE_FX_TREMOLO) == LE_OK);
+    CHECK(le_engine_set_lane_fx_param(a, 0, 0, 0, 1, 0.0f) == LE_OK);
+    CHECK(le_engine_set_lane_fx_count(a, 0, 0, 1, 1) == LE_OK);
+    drain(a);
+    pump_frames(a, 0.0f, 24000);
+    lofi_play(a, y, PRE);
+    const int s = mode; /* 0: the Tremolo retyped; 1: a slot counted in */
+    CHECK(le_engine_set_lane_fx(a, 0, 0, s, LE_FX_VINYL) == LE_OK);
+    CHECK(le_engine_set_lane_fx_param(a, 0, 0, s, 0, 1.0f) == LE_OK);
+    CHECK(le_engine_set_lane_fx_param(a, 0, 0, s, 2, 0.0f) == LE_OK);
+    if (mode == 1) CHECK(le_engine_set_lane_fx_count(a, 0, 0, 2, 2) == LE_OK);
+    drain(a);
+    lofi_play(a, y + PRE, POST);
+    const double pk = lofi_band_peak(y, PRE + POST, PRE, PRE + POST, 48000);
+    const double dc = lofi_dc_step(y, PRE - 96, 200);
+    printf("  %s: 20-150 Hz peak %.2e (bar %.2e); 1 ms step %.3f\n",
+           mode == 0 ? "retyped" : "counted in", pk, bar, dc);
+    CHECK(pk < bar);
+    le_engine_destroy(a);
+  }
 }
 
 /* An edit landing on every side of the end of a print's hold (SEG-130):
@@ -1622,9 +1756,10 @@ static void test_vinyl_edit_lets_its_low_band_go(void) {
     }
     drain(a);
     lofi_play(a, y + PRE, 64);
-    CHECK(a->tracks[0].lanes[0].fx.ghost_mix > 0.9f);
+    /* The Vinyl's slot holds the ghost: 0, or 1 in the longer chain. */
+    CHECK(a->tracks[0].lanes[0].fx.ghost_mix[edit >= 2 ? 1 : 0] > 0.9f);
     lofi_play(a, y + PRE + 64, POST - 64);
-    CHECK(a->tracks[0].lanes[0].fx.ghost_mix == 0.0f);
+    CHECK(a->tracks[0].lanes[0].fx.ghost_slots == 0ull);
     peak[edit] = lofi_band_peak(y, PRE + POST, PRE, PRE + POST, sr);
     le_engine_destroy(a);
   }
@@ -1674,7 +1809,7 @@ static void test_vinyl_low_band_is_its_entrys(void) {
   }
   CHECK(fx->enable_low_mix[0] == 0.0f && (fx->low_slots & 1u));
   le_fx_entry_renew(fx, 0, LE_FX_CHORUS, 1);
-  CHECK(fx->ghost_mix == 0.0f && !(fx->low_slots & 1u));
+  CHECK(fx->ghost_slots == 0ull && !(fx->low_slots & 1u));
   CHECK(fx->enable_low[0][0] == 0.0f && fx->enable_low[0][1] == 0.0f);
   types[0] = LE_FX_CHORUS;
   le_fx_defaults(LE_FX_CHORUS, params[0]);
@@ -1687,7 +1822,7 @@ static void test_vinyl_low_band_is_its_entrys(void) {
   CHECK(fx->enable_low_mix[0] == 1.0f && !(fx->low_slots & 1u));
   le_fx_entry_retype(fx, 0, LE_FX_CHORUS);
   le_fx_entry_reset(fx, 0, LE_FX_CHORUS);
-  CHECK(fx->ghost_mix == 0.0f);
+  CHECK(fx->ghost_slots == 0ull);
   /* A non-finite frame of input does not stay in the low band: switched
    * off after it, the fade out plays finite samples. */
   types[0] = LE_FX_VINYL;
@@ -1715,7 +1850,7 @@ static void test_vinyl_low_band_is_its_entrys(void) {
   float out[64];
   for (int f = 0; f < sr; f += 64) {
     process_const(a, 0.0f, 64, out);
-    const float gm = a->tracks[0].lanes[0].fx.ghost_mix;
+    const float gm = a->tracks[0].lanes[0].fx.ghost_mix[0];
     if (gm > gmax) gmax = gm;
   }
   printf("  Stop: ghost %.3f\n", gmax);
@@ -1830,6 +1965,8 @@ static void run_lofi_tests(void) {
   test_vinyl_low_band_survives_a_reset_of_slot_32();
   test_print_stopped_mid_buffer_holds_for_the_vinyl();
   test_vinyl_render_matches_live_emptied_and_cut();
+  test_vinyl_ghost_fades_where_its_slot_was();
+  test_vinyl_retyped_in_fades_in();
   test_degrade();
   test_degrade_no_latency();
   test_lpf_rates();

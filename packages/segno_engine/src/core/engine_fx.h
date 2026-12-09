@@ -410,8 +410,10 @@ void fx_apply_chain(le_fx_state* fx, int sr, int cap, float* l, float* r,
                     const int32_t* enabled);
 
 /* fx_apply_chain over entries [0, split) alone, where the caller blends
- * something in before walking on (fx_apply_chain_from): the walk that
- * reaches the chain's end adds what an edit left fading there. */
+ * something in before walking on (fx_apply_chain_from). What an edit left
+ * fading out of a slot it walks comes in where that slot's output was, and
+ * a Pre slot's past the chain's end at the split; the walk on adds the
+ * rest. */
 void fx_apply_chain_to(le_fx_state* fx, int sr, int cap, float* l, float* r,
                        int split, const int32_t* types,
                        const float params[LE_FX_MAX][LE_FX_PARAMS],
@@ -448,7 +450,8 @@ void le_fx_entry_reset(le_fx_state* fx, int slot, int32_t type);
 
 /* A live edit puts [type] in slot [slot] (a SET_*_FX command, or its replay
  * in perf_render): le_fx_entry_reset, with the low band a sounding slow-low
- * entry was adding left to fade out at the chain's end (le_fx_low_let_go).
+ * entry was adding left to fade out where the slot's output was
+ * (le_fx_low_let_go). A slow-low kind enters through the enable edge.
  * A reset that arms a fresh state leaves none: le_fx_entry_reset forgets
  * the slot's low band. */
 void le_fx_entry_retype(le_fx_state* fx, int slot, int32_t type);
@@ -661,14 +664,20 @@ int le_fx_hand_back_walk(le_fx_hand_back* hb, le_fx_state* fx, int sr,
                          const int32_t* enabled, float gain);
 /* The chain stops running slot [slot] while it may still sound (an edit
  * took it out): the low band a slow-low kind was adding fades out over
- * LE_FX_LOW_FADE_MS at the chain's end instead of stopping in a sample, and
- * the slot settles to bypass. Any other slot just settles. */
+ * LE_FX_LOW_FADE_MS instead of stopping in a sample (le_fx_state::
+ * ghost_low), and the slot settles to bypass. A slot with no low band
+ * sounding is left as it is. Either way the slot no longer counts as
+ * having tracked one (low_slots). */
 void le_fx_low_let_go(le_fx_state* fx, int slot);
 /* le_fx_low_let_go for every slot from [n] on that has tracked a low band
- * (one load when none has). Returns whether the chain still has a low band
- * fading out of it: its owner keeps running it, empty or not, until it
- * has. */
-int le_fx_let_go_from(le_fx_state* fx, int n);
+ * (one load when none has), then [pre], the chain's Pre count, as the one
+ * the next let-go classes its slots by. Returns whether the chain still
+ * has a low band fading out of it: its owner keeps running it, empty or
+ * not, until it has. */
+int le_fx_let_go_from(le_fx_state* fx, int n, int pre);
+/* Stops every low band fading out of chain [fx] at once: Cut all sound, or
+ * a chain that will not run again. */
+void le_fx_ghosts_stop(le_fx_state* fx);
 
 /* The octaver's formant envelope: the low-quefrency cepstrum of log|X|
  * (quefrencies below LE_PV_LIFTER) turned back into a magnitude, for the

@@ -2387,11 +2387,21 @@ void le_fx_entry_reset(le_fx_state* fx, int slot, int32_t type) {
 
 void le_fx_entry_retype(le_fx_state* fx, int slot, int32_t type) {
   /* The entry the slot held stops here, in a sample: the low band a
-   * sounding slow-low one was adding fades out at the chain's end instead
-   * (le_fx_low_let_go), and the new entry's own low band fades in from
-   * nothing. */
+   * sounding slow-low one was adding fades out where the slot's output was
+   * instead (le_fx_low_let_go). */
   (void)fx_low_to_ghost(fx, slot);
   le_fx_entry_reset(fx, slot, type);
+  /* A slow-low kind enters through the enable edge, as a recipe's does
+   * (le_fx_entry_renew): it warms its low band with the output dry, then
+   * fades it in from nothing. Handed the slot's settled ramp, it would add
+   * its whole DC in one sample. A slot past the chain's count stays so
+   * until the count brings it in. Any other kind has one fade, which
+   * enable_low_mix follows (le_fx_enable_settled_bypassed reads both). */
+  if (le_fx_type_slow_low(type)) {
+    le_fx_enable_force_bypass(fx, slot);
+  } else {
+    fx->enable_low_mix[slot] = fx->enable_mix[slot];
+  }
 }
 
 /* Seeds slot [slot]'s octaver runtime settled at [params] (engine_fx.h). */
@@ -2536,12 +2546,20 @@ static int fx_low_to_ghost(le_fx_state* fx, int slot) {
       (lo[0] == 0.0f && lo[1] == 0.0f)) {
     return 0;
   }
+  const uint64_t bit = 1ull << slot;
   const float g = lm * lm * (3.0f - 2.0f * lm);
-  const float gm = fx->ghost_mix;
+  const float gm = (fx->ghost_slots & bit) ? fx->ghost_mix[slot] : 0.0f;
   const float h = gm > 0.0f ? gm * gm * (3.0f - 2.0f * gm) : 0.0f;
-  fx->ghost_low[0] = fx_sanitize(h * fx->ghost_low[0] + g * lo[0]);
-  fx->ghost_low[1] = fx_sanitize(h * fx->ghost_low[1] + g * lo[1]);
-  fx->ghost_mix = 1.0f;
+  float* gl = fx->ghost_low[slot];
+  gl[0] = fx_sanitize(h * gl[0] + g * lo[0]);
+  gl[1] = fx_sanitize(h * gl[1] + g * lo[1]);
+  fx->ghost_mix[slot] = 1.0f;
+  fx->ghost_slots |= bit;
+  if (slot < fx->pre_n) {
+    fx->ghost_pre |= bit;
+  } else {
+    fx->ghost_pre &= ~bit;
+  }
   fx->enable_low[slot][0] = fx->enable_low[slot][1] = 0.0f;
   fx->enable_low_mix[slot] = 0.0f;
   return 1;
@@ -2552,12 +2570,20 @@ void le_fx_low_let_go(le_fx_state* fx, int slot) {
   fx->low_slots &= ~(1ull << slot);
 }
 
-int le_fx_let_go_from(le_fx_state* fx, int n) {
+int le_fx_let_go_from(le_fx_state* fx, int n, int pre) {
   if (n < 0) n = 0;
+  /* Classed against the Pre run the slots were in (the last snapshot's),
+   * then the snapshot's own becomes the chain's. */
   for (int s = n; s < LE_FX_MAX && (fx->low_slots >> s) != 0ull; ++s) {
     if ((fx->low_slots >> s) & 1u) le_fx_low_let_go(fx, s);
   }
-  return fx->ghost_mix > 0.0f;
+  fx->pre_n = pre;
+  return fx->ghost_slots != 0ull;
+}
+
+void le_fx_ghosts_stop(le_fx_state* fx) {
+  fx->ghost_slots = 0ull;
+  fx->ghost_pre = 0ull;
 }
 
 /* Frees a chain slot's octaver phase-vocoder heap buffers (both channels) and
@@ -7719,16 +7745,39 @@ static inline void fx_entry_feed(const le_fx_state* fx, int s, float* l,
   }
 }
 
-/* One frame of the low band an edit took out of chain [fx] (ghost_low),
- * added to [l, r] eased as ghost_mix falls over LE_FX_LOW_FADE_MS. */
-static void fx_ghost_add(le_fx_state* fx, int sr, float* l, float* r) {
-  const float gm = fx->ghost_mix;
-  const float g = gm * gm * (3.0f - 2.0f * gm);
-  *l += g * fx->ghost_low[0];
-  *r += g * fx->ghost_low[1];
+/* One frame of the low band an edit took out of slot [s] (ghost_low[s]),
+ * times [scale], added to [l, r] eased as ghost_mix[s] falls over
+ * LE_FX_LOW_FADE_MS; the slot's bit clears once it has. Each ghost is added
+ * by one walk a frame (fx_apply_chain's masks). */
+static void fx_ghost_add(le_fx_state* fx, int s, int sr, float scale,
+                         float* l, float* r) {
+  const float gm = fx->ghost_mix[s];
+  const float g = gm * gm * (3.0f - 2.0f * gm) * scale;
+  *l += g * fx->ghost_low[s][0];
+  *r += g * fx->ghost_low[s][1];
   const float step =
       sr > 0 ? 1000.0f / ((float)LE_FX_LOW_FADE_MS * (float)sr) : 1.0f;
-  fx->ghost_mix = gm - step > 0.0f ? gm - step : 0.0f;
+  const float next = gm - step;
+  if (next > 0.0f) {
+    fx->ghost_mix[s] = next;
+  } else {
+    fx->ghost_mix[s] = 0.0f;
+    fx->ghost_slots &= ~(1ull << s);
+    fx->ghost_pre &= ~(1ull << s);
+  }
+}
+
+/* fx_ghost_add for every slot in [mask], lowest first. */
+static void fx_ghosts_add(le_fx_state* fx, uint64_t mask, int sr, float scale,
+                          float* l, float* r) {
+  for (int s = 0; mask != 0ull; ++s, mask >>= 1) {
+    if (mask & 1ull) fx_ghost_add(fx, s, sr, scale, l, r);
+  }
+}
+
+/* The slots below [n] (n in [0, 64]). */
+static inline uint64_t fx_below(int n) {
+  return n <= 0 ? 0ull : n >= 64 ? ~0ull : (1ull << n) - 1ull;
 }
 
 /* A rack's head, reached at its FIRST entry [s] (fx_apply_chain).
@@ -7934,10 +7983,27 @@ int32_t le_fx_chain_quiet_frames(const le_fx_state* fx, int count,
   return n > INT32_MAX ? INT32_MAX : (int32_t)n;
 }
 
-LE_AUDIO_HOT_AT(4) void fx_apply_chain_with_gain(le_fx_state* fx, int sr, int cap, float* l, float* r,
+#if defined(_MSC_VER)
+#define LE_FX_WALK_INLINE static __forceinline
+#else
+#define LE_FX_WALK_INLINE static inline __attribute__((always_inline))
+#endif
+
+/* The walk behind fx_apply_chain and its split forms, compiled twice
+ * (fx_walk). Besides the entries, the [full] one adds the ghosts
+ * (le_fx_state::ghost_slots) the caller hands it, each once a frame: those
+ * in [loop] where their slot's output is (the slots below [count]), then,
+ * past the last entry, those in [tail_pre] where the Pre run ends (before
+ * the whole-track gain, or scaled by it when it came earlier) and those in
+ * [tail] after the gain; and it runs a slow-low kind's two fades. The
+ * other runs a chain with neither, as the walk did before them: a slow-low
+ * kind's handling costs every slot of a walk that carries it. */
+LE_FX_WALK_INLINE void fx_walk_body(le_fx_state* fx, int sr, int cap, float* l, float* r,
                     int count, const int32_t* types,
                     const float params[LE_FX_MAX][LE_FX_PARAMS],
-                    const int32_t* enabled, int gain_at, float gain) {
+                    const int32_t* enabled, int gain_at, float gain,
+                    uint64_t loop, uint64_t tail_pre, uint64_t tail,
+                    const int full) {
   float xl = *l;
   float xr = *r;
   /* The rack being walked: its last entry (-1 outside a rack) and the pair
@@ -7981,7 +8047,7 @@ LE_AUDIO_HOT_AT(4) void fx_apply_chain_with_gain(le_fx_state* fx, int sr, int ca
         fx->enable_quiet[s] = 0;
       }
       const int32_t want = enabled == NULL || enabled[s] != 0;
-      const int slow = (LE_FX[ty].flags & LE_FX_F_SLOW_LOW) != 0;
+      const int slow = full && (LE_FX[ty].flags & LE_FX_F_SLOW_LOW) != 0;
       if (want != fx->enable_target[s]) {
         if (want && fx->enable_mix[s] <= 0.0f &&
             (!slow || fx->enable_low_mix[s] <= 0.0f) &&
@@ -8182,6 +8248,11 @@ LE_AUDIO_HOT_AT(4) void fx_apply_chain_with_gain(le_fx_state* fx, int sr, int ca
       }
     }
   slot_done:
+    /* The low band an edit took out of this slot fades where the slot's
+     * output was: what follows carries it as it carried the entry's. */
+    if (full && loop != 0ull && ((loop >> s) & 1ull)) {
+      fx_ghost_add(fx, s, sr, 1.0f, &xl, &xr);
+    }
     /* Whatever the entry did, a path entry hands its result back to its
      * path, and the section's last one merges the paths. */
     if (path >= 0) {
@@ -8202,15 +8273,65 @@ LE_AUDIO_HOT_AT(4) void fx_apply_chain_with_gain(le_fx_state* fx, int sr, int ca
       rack_tail = -1;
     }
   }
+  /* Slots past the last entry (a count that dropped) leave theirs here: a
+   * Pre one before the gain, the rest after it. */
+  if (full && tail_pre != 0ull) {
+    fx_ghosts_add(fx, tail_pre, sr, gain_at < count ? gain : 1.0f, &xl, &xr);
+  }
   if (gain_at == count) { xl *= gain; xr *= gain; }
-  /* The low band an edit took out of the chain, fading out where the chain
-   * ends (le_fx_low_let_go): not on a walk that stops at a split
-   * (fx_apply_chain_to), whose caller then walks on to the end, nor on the
-   * walk after a hand-back's blend, which added it before
-   * (le_fx_hand_back_walk). */
-  if (fx->ghost_mix > 0.0f && !fx->no_ghost) fx_ghost_add(fx, sr, &xl, &xr);
+  if (full && tail != 0ull) fx_ghosts_add(fx, tail, sr, 1.0f, &xl, &xr);
   *l = xl;
   *r = xr;
+}
+
+static LE_AUDIO_HOT_AT(4) void fx_walk_plain(le_fx_state* fx, int sr, int cap, float* l, float* r,
+                    int count, const int32_t* types,
+                    const float params[LE_FX_MAX][LE_FX_PARAMS],
+                    const int32_t* enabled, int gain_at, float gain) {
+  fx_walk_body(fx, sr, cap, l, r, count, types, params, enabled, gain_at,
+               gain, 0ull, 0ull, 0ull, 0);
+}
+
+static void fx_walk_full(le_fx_state* fx, int sr, int cap, float* l, float* r,
+                    int count, const int32_t* types,
+                    const float params[LE_FX_MAX][LE_FX_PARAMS],
+                    const int32_t* enabled, int gain_at, float gain,
+                    uint64_t loop, uint64_t tail_pre, uint64_t tail) {
+  fx_walk_body(fx, sr, cap, l, r, count, types, params, enabled, gain_at,
+               gain, loop, tail_pre, tail, 1);
+}
+
+/* fx_walk_body, the full walk only where it is needed: a ghost to add, or
+ * a slow-low kind among the entries. */
+static inline void fx_walk(le_fx_state* fx, int sr, int cap, float* l, float* r,
+                    int count, const int32_t* types,
+                    const float params[LE_FX_MAX][LE_FX_PARAMS],
+                    const int32_t* enabled, int gain_at, float gain,
+                    uint64_t loop, uint64_t tail_pre, uint64_t tail) {
+  int full = (loop | tail_pre | tail) != 0ull;
+  for (int s = 0; s < count && !full; ++s) {
+    const int32_t ty = types[s];
+    full = ty > LE_FX_NONE && ty < LE_FX_TYPE_COUNT &&
+           (LE_FX[ty].flags & LE_FX_F_SLOW_LOW) != 0;
+  }
+  if (full) {
+    fx_walk_full(fx, sr, cap, l, r, count, types, params, enabled, gain_at,
+                 gain, loop, tail_pre, tail);
+  } else {
+    fx_walk_plain(fx, sr, cap, l, r, count, types, params, enabled, gain_at,
+                  gain);
+  }
+}
+
+LE_AUDIO_HOT_AT(4) void fx_apply_chain_with_gain(le_fx_state* fx, int sr, int cap, float* l, float* r,
+                    int count, const int32_t* types,
+                    const float params[LE_FX_MAX][LE_FX_PARAMS],
+                    const int32_t* enabled, int gain_at, float gain) {
+  /* The whole chain: every ghost, each where it belongs. */
+  const uint64_t g = fx->ghost_slots;
+  const uint64_t past = g & ~fx_below(count);
+  fx_walk(fx, sr, cap, l, r, count, types, params, enabled, gain_at, gain,
+          g & fx_below(count), past & fx->ghost_pre, past & ~fx->ghost_pre);
 }
 
 LE_AUDIO_HOT_AT(8) void fx_apply_chain(le_fx_state* fx, int sr, int cap, float* l, float* r,
@@ -8225,20 +8346,33 @@ void fx_apply_chain_from(le_fx_state* fx, int sr, int cap, float* l,
                          const float params[LE_FX_MAX][LE_FX_PARAMS],
                          const int32_t* enabled, int counted) {
   const int32_t cooldown = fx->enable_clear_cooldown;
-  if (from <= 0) {
+  if (count > LE_FX_MAX) count = LE_FX_MAX;
+  if (from <= 0 && !counted) {
     fx_apply_chain(fx, sr, cap, l, r, count, types, params, enabled);
-    if (counted && fx->enable_clear_cooldown == (cooldown > 0 ? cooldown - 1 : 0)) {
+    return;
+  }
+  /* The ghosts this walk adds: with no walk over [0, from) this frame, the
+   * ones it would have added, at the split; then those of the slots it
+   * walks, and the rest of those past the chain's end (fx_apply_chain_to
+   * adds the Pre ones). */
+  const uint64_t g = fx->ghost_slots;
+  const uint64_t to = g & (fx_below(from) | fx->ghost_pre);
+  if (!counted && to != 0ull) fx_ghosts_add(fx, to, sr, 1.0f, l, r);
+  const uint64_t rest = g & ~to;
+  if (from <= 0) {
+    fx_walk(fx, sr, cap, l, r, count, types, params, enabled, 0, 1.0f,
+            rest & fx_below(count), 0ull, rest & ~fx_below(count));
+    if (fx->enable_clear_cooldown == (cooldown > 0 ? cooldown - 1 : 0)) {
       fx->enable_clear_cooldown = cooldown;
     }
     return;
   }
   if (from >= count) {
     /* Nothing after the split: the walk that stopped there left the chain's
-     * end, and its ghost, to this one. */
-    if (fx->ghost_mix > 0.0f && !fx->no_ghost) fx_ghost_add(fx, sr, l, r);
+     * end to this one. */
+    if (rest != 0ull) fx_ghosts_add(fx, rest, sr, 1.0f, l, r);
     return;
   }
-  if (count > LE_FX_MAX) count = LE_FX_MAX;
   /* The entries before [from] pass the signal on as an empty slot does,
    * their racks' edges out of the walk. The ring-clear cooldown counts a
    * frame once: when a walk over [0, from) already counted this one
@@ -8251,7 +8385,8 @@ void fx_apply_chain_from(le_fx_state* fx, int sr, int cap, float* l,
     racks[s] = fx->chan[s].rack;
     fx->chan[s].rack = 0;
   }
-  fx_apply_chain_with_gain(fx, sr, cap, l, r, count, ty, params, enabled, 0, 1);
+  fx_walk(fx, sr, cap, l, r, count, ty, params, enabled, 0, 1.0f,
+          rest & fx_below(count), 0ull, rest & ~fx_below(count));
   if (counted && fx->enable_clear_cooldown == (cooldown > 0 ? cooldown - 1 : 0)) {
     fx->enable_clear_cooldown = cooldown;
   }
@@ -8262,9 +8397,11 @@ void fx_apply_chain_to(le_fx_state* fx, int sr, int cap, float* l, float* r,
                        int split, const int32_t* types,
                        const float params[LE_FX_MAX][LE_FX_PARAMS],
                        const int32_t* enabled) {
-  fx->no_ghost = 1;
-  fx_apply_chain(fx, sr, cap, l, r, split, types, params, enabled);
-  fx->no_ghost = 0;
+  /* The ghosts of the slots it walks, and those of the Pre slots past the
+   * chain's end where the Pre run ends; fx_apply_chain_from adds the rest. */
+  const uint64_t g = fx->ghost_slots;
+  fx_walk(fx, sr, cap, l, r, split, types, params, enabled, 0, 1.0f,
+          g & fx_below(split), g & fx->ghost_pre & ~fx_below(split), 0ull);
 }
 
 int le_fx_type_slow_low(int32_t type) {
@@ -8364,19 +8501,16 @@ int le_fx_hand_back_walk(le_fx_hand_back* hb, le_fx_state* fx, int sr,
   if (hb->hold == 0 && hb->w == 1.0f) {
     le_fx_hand_back_take_low(hb, fx, split, types, enabled);
   }
+  /* The Pre run, with the low band an edit took out of one of its slots
+   * fading where the slot's output was: before the blend, so it comes in
+   * at the chain's weight as the render's share of that DC goes out, and
+   * is not counted twice. */
   fx_apply_chain_to(fx, sr, cap, l, r, split, types, params, enabled);
-  /* The low band an edit took out fades where the render stands for the
-   * chain: an edit while the two crossfade leaves the chain's DC to the
-   * ghost, and the ghost must come in at the chain's weight as the DC
-   * goes out at it, or the render's share of that DC is counted twice. */
-  if (fx->ghost_mix > 0.0f) fx_ghost_add(fx, sr, l, r);
   const int on = le_fx_hand_back_frame(hb, sr, p, l, r);
   *l *= gain;
   *r *= gain;
-  fx->no_ghost = 1;
   fx_apply_chain_from(fx, sr, cap, l, r, split, count, types, params,
                       enabled, 1);
-  fx->no_ghost = 0;
   return on;
 }
 

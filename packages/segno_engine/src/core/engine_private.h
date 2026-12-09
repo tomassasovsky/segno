@@ -945,19 +945,11 @@ typedef struct le_fx_state {
    * whether the two states are, and goes mono if they are. Audio thread only.
    * After kinds, so nothing the mixer reads moves. */
   uint8_t oct_mono[LE_FX_MAX];
-  /* The low band a sounding slow-low entry was adding when an edit took it
-   * out of the chain (le_fx_entry_retype, le_fx_low_let_go), fading out
-   * over LE_FX_LOW_FADE_MS as ghost_mix falls from 1, added once a frame
-   * where the chain ends (fx_apply_chain). Last, after oct_mono, so nothing
-   * the mixer reads moves. */
-  float ghost_low[2];
-  float ghost_mix;
-  /* 1 while a walk must not add the ghost: one that stops at a split
-   * before the chain's end (fx_apply_chain_to), whose caller adds it after,
-   * and the walk after a hand-back's blend, which added it before
-   * (le_fx_hand_back_walk). Beside ghost_mix, so the 64-bit fields below
-   * take no padding. */
-  int32_t no_ghost;
+  /* The entries' Pre run as the last walk split it (fx_apply_chain_to's
+   * split, the whole-track gain's place): a slot below it that is let go
+   * past the chain's end leaves its ghost where the Pre run ends
+   * (ghost_pre). */
+  int32_t pre_n;
   /* Bit s set once slot s has tracked a low band (fx_apply_chain), until
    * its entry is reset or let go: only a slot with the bit set leaves a
    * ghost, and the per-buffer let-go sweep reads this alone. One bit per
@@ -968,6 +960,19 @@ typedef struct le_fx_state {
    * back the bits it masked for the rest of the block (SEG-130,
    * le_print_unmask). */
   uint64_t on_bits;
+  /* The low band a sounding slow-low entry was adding when an edit took it
+   * out of slot s (le_fx_entry_retype, le_fx_low_let_go): ghost_low[s],
+   * fading out over LE_FX_LOW_FADE_MS as ghost_mix[s] falls from 1. It is
+   * added once a frame where the slot's output was, so the entries after
+   * it and the whole-track gain carry it as they carried the entry's own
+   * (fx_apply_chain); a slot past the chain's end leaves its ghost at the
+   * end of the Pre run if it was in it (ghost_pre), else at the chain's
+   * end. Bit s of ghost_slots is set while slot s has one. Last, so
+   * nothing the mixer reads moves. */
+  uint64_t ghost_slots;
+  uint64_t ghost_pre;
+  float ghost_mix[LE_FX_MAX];
+  float ghost_low[LE_FX_MAX][2];
 } le_fx_state;
 
 /* le_fx_state.oct_mono's values. A zeroed state is LE_OCT_STEREO: only a

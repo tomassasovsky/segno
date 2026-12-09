@@ -3524,7 +3524,7 @@ static void le_fx_state_clear_tails(le_fx_state* fx, _Atomic int32_t* types,
     le_fx_entry_reset(fx, s, type);
     le_fx_entry_clear_rings(fx, s, fx_cap, type);
   }
-  fx->ghost_mix = 0.0f; /* a low band an edit left fading stops too */
+  le_fx_ghosts_stop(fx); /* a low band an edit left fading stops too */
 }
 
 /* Clears the tails of chain slots [first, last) on [fx] (slice 3e).
@@ -8378,7 +8378,7 @@ static inline LE_AUDIO_HOT_AT(0) void snapshot_lane_fx(
        * (le_fx_low_let_go), and the chain runs until it has: the walk of
        * what is left of the chain, which the budget charges already, and
        * the track's job it keeps, for at most LE_FX_LOW_FADE_MS. */
-      if (le_fx_let_go_from(&ln->fx, n)) has_fx[t][l] = 1;
+      if (le_fx_let_go_from(&ln->fx, n, pre)) has_fx[t][l] = 1;
       /* A slot the chain will NOT process this buffer (chain skipped, beyond
        * the active count, or LE_FX_NONE) cannot advance its enable ramp; if
        * its effective bit is 0, settle it to bypass now so a processing gap
@@ -8455,8 +8455,8 @@ static inline LE_AUDIO_HOT_AT(12) void snapshot_monitor_fx(
      * An input that is off or muted runs no chain and plays nothing, so
      * what an edit left fading goes at once rather than sounding when the
      * input is back. */
-    if (le_fx_let_go_from(&m->fx, n)) mon_has_fx[c] = 1;
-    if (!mon_on[c] || mon_mut[c]) m->fx.ghost_mix = 0.0f;
+    if (le_fx_let_go_from(&m->fx, n, 0)) mon_has_fx[c] = 1;
+    if (!mon_on[c] || mon_mut[c]) le_fx_ghosts_stop(&m->fx);
     /* Settle unprocessed disabled slots (see snapshot_lane_fx). The monitor
      * chain additionally stops running while the input is off or muted
      * (mix_monitors_frame), so those gaps are covered here too. */
@@ -8541,7 +8541,7 @@ static inline LE_AUDIO_HOT_AT(1) void snapshot_bus_fx(le_engine* e, le_fx_bus* b
   /* An entry it no longer holds lets its low band go (snapshot_lane_fx). An
    * All tracks config's own state never runs: its instances do this in
    * snapshot_all_tracks_instances. */
-  if (le_fx_let_go_from(&b->fx, n)) *bus_has_fx = 1;
+  if (le_fx_let_go_from(&b->fx, n, pre)) *bus_has_fx = 1;
   /* Settle unprocessed disabled slots (see snapshot_lane_fx): an empty bus
    * chain runs nothing at all, so every disabled slot's ramp settles here. */
   for (int s = 0; s < LE_FX_MAX; ++s) {
@@ -8580,8 +8580,8 @@ static inline void snapshot_all_tracks_instances(le_engine* e, int ch_out,
     /* An entry the chain no longer holds lets its low band go
      * (snapshot_lane_fx); an emptied chain is this stage's topology gate
      * and stops at once, its low band with it. */
-    (void)le_fx_let_go_from(&e->all_tracks_fx[k], count);
-    if (!has_fx) e->all_tracks_fx[k].ghost_mix = 0.0f;
+    (void)le_fx_let_go_from(&e->all_tracks_fx[k], count, 0);
+    if (!has_fx) le_fx_ghosts_stop(&e->all_tracks_fx[k]);
   }
 }
 
@@ -9782,9 +9782,9 @@ static LE_BRIDGE_NOINLINE le_heard_pair le_heard_lane_wet(
      * play over it. */
     if (load_i32(&ln->a_cache_active)) store_i32(&ln->a_cache_active, 0);
     le_chain_run_step(&ln->run, tr, sounding, rp, 0);
-    /* The chain's end also adds what an edit left fading there, so the
+    /* The chain also adds what an edit left fading out of it, so the
      * walk runs while that fades even with no Post entry. */
-    if (post_from < fx_n || (chain_live && ln->fx.ghost_mix > 0.0f)) {
+    if (post_from < fx_n || (chain_live && ln->fx.ghost_slots != 0ull)) {
 #ifdef LE_MIX_JOBS_TU
       /* The track's job runs the chain over the pair, its Pre run settled
        * to bypass and masked off, as under a print (a bit-exact skip). */
