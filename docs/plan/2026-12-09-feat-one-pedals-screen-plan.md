@@ -8,7 +8,8 @@ status: approved
 
 # One Pedals screen for the console pedals and both jacks
 
-Tracking: SEG-197, `needs-plan-approval`. The study behind it is SEG-196
+Tracking: SEG-197, `needs-merge` (`needs-plan-approval` until the owner
+approved this plan on 2026-12-09). The study behind it is SEG-196
 (`docs/brainstorm/2026-12-09-pedal-assignment-structure-brainstorm-doc.md`
 and the demo `pedal-mapping-demo.src.html`, both on the branch
 `docs/ux-flow-audit` and not on master when this plan was written). Related
@@ -43,7 +44,10 @@ Custom action "This pedal's controls".
 
 ## Where it stands
 
-What the app has today, from the code on master at `16f3f433a`.
+What the app has today, from the code on master at `16f3f433a`, checked
+again at `d0ce0af71` on 2026-12-09. Between the two, SEG-57 raised the
+session format to 20 and changed `SessionCubit`; `control_cubit.dart` and
+the pedal setup views did not change.
 
 **Four places edit what a pedal does.**
 
@@ -181,16 +185,20 @@ old store.
   `PedalBindingKey` stays and moves to its own file,
   `pedal_binding_key.dart`. Its `holdable` set goes with the Hold target.
 - `BindingScope` and `resolveBindingTarget`
-  (`lib/control/binding/binding_scope.dart`). Only the binding code and
-  `foot_fx.dart` use them.
+  (`lib/control/binding/binding_scope.dart`). Their users are
+  `pedal_binding.dart`, `fx_assignments.dart`, `fx_assignment_names.dart`,
+  `control_cubit.dart` and `foot_fx.dart`. Each use is in code this plan
+  removes or rewrites to read the lists.
 - In `ControlState`: `globalBindings`, `sessionBindings`, the `bindings`
   getter, `heldMomentary`, and `stompFor` (which has no caller today).
 - In `ControlCubit`: `setGlobalBindings`, `applySessionBindings`,
   `_pressBinding`, `_releaseBinding`, `_armBoundHold`, the restore
   bookkeeping around `_heldRestore`, and `_boundSwitches`, `_boundReading`,
-  `_boundChains`. `PedalBindingKey.unbindable` keeps its two other users
-  (`control_projection.dart` and the cubit); both are checked when the
-  binding code goes.
+  `_boundChains`. `PedalBindingKey.unbindable` stays. Its users outside the
+  removed code are `pedal_led_map.dart`, `pedal_setup.dart` (two places),
+  `control_projection.dart` and `pedal_setup_page.dart`. Its uses in
+  `pedal_binding_set.dart`, `fx_pedal_assignments_body.dart` and the cubit's
+  `_boundSwitches` go with that code.
 - Tests that exist only for the removed code:
   `test/control/binding/pedal_binding_set_test.dart`,
   `pedal_binding_hold_test.dart`, `binding_scope_test.dart`, the binding
@@ -206,9 +214,9 @@ old store.
 
 ### The session file
 
-`Session.pedalBindings` is removed (O1).
-`Session.formatVersion` goes from 19 to 20, and the new step in
-`session_migration.dart` deletes the key. The session format has its own
+`Session.pedalBindings` is removed (O1). `Session.formatVersion` goes from
+20 to 21, and the new step in `session_migration.dart` deletes the key.
+(Format 20 is SEG-57's instruments, merged on 2026-12-09.) The session format has its own
 version chain with one step per bump and a test that checks the chain is
 complete, so this step is that format's normal mechanism and not a
 compatibility layer in the app. `SessionControls` loses `bindingsInForce`
@@ -216,10 +224,21 @@ and `setBindingsInForce`; it keeps `releaseHeld` and `commands`.
 
 One thing the session's map carried must stay. On every session load,
 `applySessionBindings` also cancels the gestures in flight and forgets the
-last Custom actions. `SessionControls.follow` therefore keeps a callback
-for "a session was loaded", without the encoded map, and the control layer
-does those two things in it. `SessionCubit` also stops carrying the map in
-its fingerprint, in `liveSession` and in `_pendingLoadedBindings`.
+last Custom actions. So the "a session was loaded" signal stays, without
+the map:
+
+- `SessionControls.loadBindings(String encoded)` becomes
+  `SessionControls.sessionLoaded()`, with no argument. It calls each
+  follower, as `loadBindings` does today.
+- `SessionControls.follow` takes `loaded:`, a `void Function()`, in place
+  of `loadedBindings:`.
+- `SessionCubit` calls `sessionLoaded()` at the two places it calls
+  `loadBindings` today.
+- The control layer cancels its gestures and forgets the last Custom
+  actions in its `loaded` callback.
+
+`SessionCubit` also stops carrying the map in its fingerprint, in
+`liveSession` and in `_pendingLoadedBindings`.
 
 ## Run time
 
@@ -703,7 +722,7 @@ layering problem, and none reopened an owner decision. What they changed:
 | A touch on the FX face, an accessible activation and the digit keys read the bindings, and the plan gave them no rule | Added under "FX mode" |
 | The cubit's `emit` override would not tell the looper repository about a changed reach | Added under "The effects budget" |
 | `const PedalSetup()`, equality and `copyWith` were not specified | Added under "Controls on a built-in pedal" |
-| A session load also cancels gestures and forgets the last Custom actions, through the function the plan removes | `SessionControls.follow` keeps a "session loaded" callback |
+| A session load also cancels gestures and forgets the last Custom actions, through the function the plan removes | `SessionControls.loadBindings` becomes `sessionLoaded()`, and `follow` keeps a callback for it |
 | The first-install check for the FX Stop notice reads the stored bindings | It will read the setup and the retired boot mode only |
 | The over-budget message is a notice today and the plan moved it without saying so | Said, with the new branch in `_save` |
 | Removing `ExternalPedalArt` and its test would leave CI's segno-design clone and pin with no reader | The drawing stays, small, on the jack tile. Its test, the clone and the pin stay |
@@ -715,6 +734,12 @@ Kept against a review suggestion, with the reason in the text: the "more"
 place instead of a scrolling grid, the refusal at Add (`checkPedalSetupReach`),
 and removing the session field with a format step instead of leaving it
 empty.
+
+A code review of the plan's PR, after the owner's approval, corrected four
+facts against master at `d0ce0af71`: the session format step is 20 to 21,
+not 19 to 20; the method that replaces `loadBindings` is named; and the
+lists of who uses `PedalBindingKey.unbindable` and `BindingScope` are
+complete.
 
 ## Parts
 
@@ -848,26 +873,27 @@ This part does not depend on Parts 1 and 2. It comes before Part 5 so that
 Part 5 does not leave a session field that nothing reads.
 
 - A session stops carrying its own pedal map. `Session.pedalBindings` is
-  removed; format 20 and its step; `SessionControls` loses
-  `bindingsInForce`, `setBindingsInForce` and `loadBindings`;
-  `SessionRepository`'s save functions and `SessionCubit` lose the
-  argument.
+  removed; format 21 and its step; `SessionControls` loses
+  `bindingsInForce` and `setBindingsInForce`, and `loadBindings` becomes
+  `sessionLoaded()`; `SessionRepository`'s save functions and
+  `SessionCubit` lose the argument.
 - In the cubit and state: `sessionBindings`, `applySessionBindings` and the
   `promote` argument of `setGlobalBindings` go. `PedalBindingSet` is still
   the one model, and the console's set is the only one.
 - Effects > Pedal assignments keeps working and now edits the only set.
   The study's conflict 15 is gone from this part on.
+- `SessionControls.follow` takes `loaded:` in place of `loadedBindings:`,
+  and `SessionCubit` calls `sessionLoaded()` where it calls `loadBindings`
+  (see "The session file").
 - Contract: accepted behaviour 6.9 (what a session recalls).
-
-- `SessionControls.follow` keeps its "a session was loaded" callback (see
-  "The session file").
 
 Tests:
 
 - `packages/session_repository/test/`: `session_migration_test.dart` (a
-  `v20_*` fixture and its generator become the current-schema fixture
-  where `v19_heard` is today; the assertions on `session.pedalBindings`
-  go; a version 19 file with a non-empty `pedalBindings` loads),
+  `v21_*` fixture and its generator are added as the current-schema
+  fixture, and `v20_instruments` joins `v19_heard` as a file that must
+  migrate; the assertions on `session.pedalBindings` go; a version 20 file
+  with a non-empty `pedalBindings` loads and its map is not applied),
   `session_controls_test.dart`, `session_fingerprint_test.dart`,
   `session_repository_test.dart`, `session_test.dart`.
 - `test/session/cubit/session_cubit_test.dart`,
