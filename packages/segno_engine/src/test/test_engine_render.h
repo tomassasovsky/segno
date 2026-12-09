@@ -391,7 +391,7 @@ static void test_render_pre_is_take_and_tails(void) {
   memset(dry, 0, sizeof(dry));
   dry[5000] = 1.0f;
   CHECK(le_fx_print(&chain, chain.pre, dry, 0, 1.0f, 6000, RR_SR,
-                    pre->fx_delay_frames, print, NULL, NULL) == LE_OK);
+                    pre->fx_delay_frames, print, NULL, NULL, NULL) == LE_OK);
   CHECK(memcmp(cut, print, sizeof(print)) == 0);
   le_engine_destroy(pre);
 }
@@ -817,7 +817,7 @@ static void test_render_whole_track_print(void) {
   le_fx_frozen_chain chain;
   LE_FX_FROZEN_CAPTURE(&chain, &e->tracks[0].bus);
   CHECK(le_fx_print(&chain, chain.pre, src, 1, 1.0f, 6000, RR_SR,
-                    e->fx_delay_frames, print, NULL, NULL) == LE_OK);
+                    e->fx_delay_frames, print, NULL, NULL, NULL) == LE_OK);
   CHECK(memcmp(out, print, sizeof(print)) == 0);
   le_engine_destroy(e);
 }

@@ -948,7 +948,7 @@ static void le_render_setup_unit(le_render_job* j) {
           ln->pre == NULL
               ? LE_ERR_INVALID
               : le_fx_print(&ln->chain, ln->chain.pre, ln->dry, 0, ln->vol,
-                            s->len, j->sample_rate, j->cap, ln->pre,
+                            s->len, j->sample_rate, j->cap, ln->pre, NULL,
                             le_render_cancelled, j);
       if (rc != LE_OK) le_render_worker_fail(j, rc);
       return;
@@ -971,8 +971,8 @@ static void le_render_setup_unit(le_render_job* j) {
         }
       }
       rc = le_fx_print(&s->track, s->track.pre, src, 1, 1.0f, s->len,
-                       j->sample_rate, j->cap, s->tpre, le_render_cancelled,
-                       j);
+                       j->sample_rate, j->cap, s->tpre, NULL,
+                       le_render_cancelled, j);
     }
     free(src);
     if (rc != LE_OK) le_render_worker_fail(j, rc);

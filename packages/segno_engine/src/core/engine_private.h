@@ -952,13 +952,22 @@ typedef struct le_fx_state {
    * the mixer reads moves. */
   float ghost_low[2];
   float ghost_mix;
+  /* 1 while a walk must not add the ghost: one that stops at a split
+   * before the chain's end (fx_apply_chain_to), whose caller adds it after,
+   * and the walk after a hand-back's blend, which added it before
+   * (le_fx_hand_back_walk). Beside ghost_mix, so the 64-bit fields below
+   * take no padding. */
+  int32_t no_ghost;
   /* Bit s set once slot s has tracked a low band (fx_apply_chain), until
    * its entry is reset or let go: only a slot with the bit set leaves a
-   * ghost, and the per-buffer let-go sweep reads this alone. */
-  uint32_t low_slots;
-  /* 1 while a walk stops at a split before the chain's end
-   * (fx_apply_chain_to), so that walk does not add the ghost. */
-  int32_t walk_head;
+   * ghost, and the per-buffer let-go sweep reads this alone. One bit per
+   * slot, LE_FX_MAX of them. */
+  uint64_t low_slots;
+  /* The chain's effective bits as this block's snapshot read them, one a
+   * slot, written by the snapshot only: a print that stops mid-block puts
+   * back the bits it masked for the rest of the block (SEG-130,
+   * le_print_unmask). */
+  uint64_t on_bits;
 } le_fx_state;
 
 /* le_fx_state.oct_mono's values. A zeroed state is LE_OCT_STEREO: only a
@@ -1050,7 +1059,22 @@ typedef struct le_wet_entry {
    * else 1 + that place (le_fx_lap_position) for the top it was rendered
    * from: a clock LFO in the printed chain (#1620). */
   uint32_t lap_tag;
+  /* A print's DC along the loop (SEG-130, le_fx_print): the low band
+   * (LE_FX_LOW_HZ) of what its chain adds to its input, one stereo pair
+   * every LE_PRINT_LOW_STEP frames (le_print_low_pairs of them), and for a
+   * whole-track print its parts' prints' too. Stored in pcm's allocation,
+   * after the pairs; NULL for a source render. A hand-back that can no
+   * longer read the print fades out the DC where it stopped. */
+  const float* low;
 } le_wet_entry;
+
+/* A print keeps its low band every LE_PRINT_LOW_STEP frames: below
+ * LE_FX_LOW_HZ it moves little over that span, and it costs 1/64 of the
+ * print's memory. */
+#define LE_PRINT_LOW_STEP 64
+static inline int32_t le_print_low_pairs(int32_t len) {
+  return len > 0 ? (len + LE_PRINT_LOW_STEP - 1) / LE_PRINT_LOW_STEP : 0;
+}
 
 /* THE wet-cache key predicate: whether [ent] was rendered for exactly the
  * key {audio_rev, chain_fp, vol_bits, len}. The single definition every

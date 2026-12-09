@@ -2846,6 +2846,9 @@ static void le_pr_wet_render(le_pr_wet_run* w, const le_pr_manifest* m,
               chain->enabled[s] = 1;
             }
             chain->count = count;
+            /* The entries the chain no longer holds let their low band go,
+             * as the callback's snapshot does (le_fx_let_go_from). */
+            (void)le_fx_let_go_from(fx, count);
           }
           break;
         case LE_PLOG_SET_LANE_FX_PARAM:
@@ -2903,6 +2906,7 @@ static void le_pr_wet_render(le_pr_wet_run* w, const le_pr_manifest* m,
             le_fx_entry_reset(fx, s, chain->type[s]);
             le_fx_entry_clear_rings(fx, s, m->sample_rate, chain->type[s]);
           }
+          fx->ghost_mix = 0.0f; /* a low band left fading stops too */
           break;
         case LE_CMD_SET_LANE_VOLUME:
           if (cmd->lanef.channel == channel && cmd->lanef.lane == lane) {
@@ -3193,6 +3197,7 @@ static void le_pr_master_render(le_pr_master_run* run, const le_pr_manifest* m,
         if (count < 0 || count > LE_FX_MAX) { run->ok = 0; continue; }
         for (int i = chain->count; i < count; ++i) chain->enabled[i] = 1;
         chain->count = count;
+        (void)le_fx_let_go_from(fx, count); /* as the lane's, above */
       } else if (cmd->code == LE_PLOG_SET_OUTPUT_FX_PARAM && cmd->fx.channel == m->arm_capture_bus) {
         int i = LE_PLOG_FX_PARAM_INDEX(cmd->fx.index), p = LE_PLOG_FX_PARAM_PARAM(cmd->fx.index);
         if (i >= 0 && i < LE_FX_MAX && p >= 0 && p < LE_FX_PARAMS)
@@ -3209,6 +3214,7 @@ static void le_pr_master_render(le_pr_master_run* run, const le_pr_manifest* m,
           le_fx_entry_reset(fx, i, chain->type[i]);
           le_fx_entry_clear_rings(fx, i, m->sample_rate, chain->type[i]);
         }
+      if (cmd->code == LE_CMD_CUT_SOUND) fx->ghost_mix = 0.0f;
     }
     int32_t effective[LE_FX_MAX];
     for (int i = 0; i < LE_FX_MAX; ++i) effective[i] = chain->chain_enabled && chain->enabled[i];

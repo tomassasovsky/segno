@@ -282,7 +282,7 @@ static void test_amp_print_is_steady(void) {
   memset(chan, 0, sizeof(chan));
   le_fx_frozen_chain chain;
   le_fx_frozen_fill(&chain, 1, 0, 1, types, enabled, params, chan, 0, 0, 0);
-  CHECK(le_fx_print(&chain, 1, dry, 0, 1.0f, len, sr, sr, print, NULL,
+  CHECK(le_fx_print(&chain, 1, dry, 0, 1.0f, len, sr, sr, print, NULL, NULL,
                     NULL) == LE_OK);
   double e = 0.0, r = 0.0;
   for (int i = 0; i < period; ++i) {

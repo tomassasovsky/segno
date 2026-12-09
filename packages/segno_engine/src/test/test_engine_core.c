@@ -37986,9 +37986,11 @@ static void test_cache_toggle_round_trip_cache_hot(void) {
   pump_frames(a, 0.0f, CACHE_SETTLE);
   CHECK(cache_wait_state(a, 0, 0, LE_CACHE_CACHED, 3000));
   CHECK(cache_renders(a, 0, 0) == 2);
-  /* [B2] the retained pair counts TWICE against the cap. */
+  /* [B2] the retained pair counts TWICE against the cap: each its stereo
+   * pairs and its low band (le_wet_entry.low). */
   CHECK(le_engine_fx_cache_used_bytes(a) ==
-        2ll * 2ll * CACHE_LOOP * (int64_t)sizeof(float));
+        2ll * 2ll * (CACHE_LOOP + le_print_low_pairs(CACHE_LOOP)) *
+            (int64_t)sizeof(float));
   /* Both directions are now retained: flips republish with no render and no
    * settle wait (the match path bypasses the debounce). */
   CHECK(le_engine_set_lane_fx_enabled(a, 0, 0, 0, 1) == LE_OK);
@@ -38132,7 +38134,9 @@ static void test_cache_eviction_lru_and_recover(void) {
   pump_frames(a, 0.0f, CACHE_SETTLE);
   CHECK(cache_wait_state(a, 0, 0, LE_CACHE_CACHED, 3000));
   CHECK(cache_wait_state(a, 1, 0, LE_CACHE_CACHED, 3000));
-  const int64_t entry = 2ll * CACHE_LOOP * (int64_t)sizeof(float);
+  /* An entry: its stereo pairs and its low band (le_wet_entry.low). */
+  const int64_t entry = 2ll * (CACHE_LOOP + le_print_low_pairs(CACHE_LOOP)) *
+                        (int64_t)sizeof(float);
   CHECK(le_engine_fx_cache_used_bytes(a) == 2 * entry);
   /* Room for one entry but NOT for one entry + a new render's footprint:
    * eviction must settle at exactly one survivor with no render thrash. */

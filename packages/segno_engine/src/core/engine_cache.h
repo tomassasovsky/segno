@@ -170,11 +170,14 @@ int32_t le_fx_frozen_state_init(le_fx_state* fx, const le_fx_frozen_chain* c,
 /* The print: `len` frames of `src` (mono x `vol`, or interleaved stereo when
  * `stereo`) through entries [0, count) of `c`, rendered twice back to back
  * with the second pass kept (RENDER-TWICE-KEEP-SECOND), into `out` (2 x len
- * interleaved). `abort_fn` (may be NULL) is polled every 4096 frames.
- * Returns LE_OK, LE_ERR_INVALID (allocation) or LE_ERR_NOT_READY (aborted). */
+ * interleaved). `low` (may be NULL) gets the low band (LE_FX_LOW_HZ) of what
+ * the chain adds to `src`, every LE_PRINT_LOW_STEP frames of the kept pass
+ * (le_wet_entry.low, le_print_low_pairs pairs). `abort_fn` (may be NULL) is
+ * polled every 4096 frames. Returns LE_OK, LE_ERR_INVALID (allocation) or
+ * LE_ERR_NOT_READY (aborted). */
 int32_t le_fx_print(const le_fx_frozen_chain* c, int32_t count,
                     const float* src, int stereo, float vol, int32_t len,
-                    int32_t sample_rate, int32_t cap, float* out,
+                    int32_t sample_rate, int32_t cap, float* out, float* low,
                     int (*abort_fn)(void*), void* arg);
 
 /* ---- The render recipe's seams into the cache (engine_render.c) ---- */

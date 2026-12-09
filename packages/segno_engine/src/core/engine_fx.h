@@ -335,6 +335,10 @@ static inline le_oct_aux* le_oa(le_octaver_state* o) {
  * for LE_FX_LOW_WARM_MS with the output still dry, so the split has found
  * the low band before anything fades in. */
 #define LE_FX_LOW_HZ 20.0f
+/* The one-pole coefficient at LE_FX_LOW_HZ for [sr] (1 when [sr] is not
+ * positive): what a slow-low slot, a hand-back and a print's kept low band
+ * follow a DC with. */
+float le_fx_low_coeff(int sr);
 #define LE_FX_LOW_FADE_MS 100
 #define LE_FX_LOW_WARM_MS 40
 /* Bypassed tail-owning slots settle only after a complete delay-ring
@@ -623,13 +627,10 @@ int32_t le_fx_hand_back_hold(le_fx_state* fx, int n, const int32_t* types,
                              const int32_t* enabled, int sr);
 /* Starts [hb] (le_fx_hand_back): the render plays on alone for [hold]
  * frames and then crossfades out, its low band [hb->lo] as it stands (the
- * caller has followed it, le_fx_hand_back_track, or zeroed it). [read] 0:
+ * DC a print carried, le_wet_entry.low, or zero). [read] 0:
  * the render can no longer be read (its content is gone), so only that low
  * band is left, at full for [hold] and then fading out. */
 void le_fx_hand_back_begin(le_fx_hand_back* hb, int32_t hold, int read);
-/* One step of [hb]'s low band on the pair [l, r] (a printed slow-low
- * chain's output, so a hand-back that cannot read the print still knows
- * the DC it carried). */
 /* At the end of [hb]'s hold (SEG-130): the warmed slow-low slots of chain
  * slots [0, n) take their low band at full, and [hb]'s low band gives up
  * what they now add, so the output does not move. The DC the render
@@ -637,6 +638,8 @@ void le_fx_hand_back_begin(le_fx_hand_back* hb, int32_t hold, int read);
  * it go as any slot's; the hand-back fades only what differs. */
 void le_fx_hand_back_take_low(le_fx_hand_back* hb, le_fx_state* fx, int n,
                               const int32_t* types, const int32_t* enabled);
+/* One step of [hb]'s low band towards [l, r], the render minus the chain
+ * (le_fx_hand_back_frame, while the hold lasts). */
 void le_fx_hand_back_track(le_fx_hand_back* hb, int sr, float l, float r);
 /* One frame of [hb] at the point where the render stands for the chain:
  * [l, r] is the chain's pair there, [p] the render's (NULL when it can no
@@ -644,6 +647,18 @@ void le_fx_hand_back_track(le_fx_hand_back* hb, int sr, float l, float r);
  * plays alone, [hb] idle again. */
 int le_fx_hand_back_frame(le_fx_hand_back* hb, int sr, const float* p,
                           float* l, float* r);
+/* One frame of chain [fx] over [l, r] while [hb] hands slots [0, split)
+ * back from a render whose pair is [p] (NULL: its low band alone): at the
+ * end of the hold the warmed slots take their low band
+ * (le_fx_hand_back_take_low), then the walk over [0, split), the ghost of
+ * an edit, the blend (le_fx_hand_back_frame), [gain], and the walk over
+ * [split, count) without the ghost. Returns le_fx_hand_back_frame's
+ * answer. */
+int le_fx_hand_back_walk(le_fx_hand_back* hb, le_fx_state* fx, int sr,
+                         int cap, float* l, float* r, const float* p,
+                         int32_t split, int32_t count, const int32_t* types,
+                         const float params[LE_FX_MAX][LE_FX_PARAMS],
+                         const int32_t* enabled, float gain);
 /* The chain stops running slot [slot] while it may still sound (an edit
  * took it out): the low band a slow-low kind was adding fades out over
  * LE_FX_LOW_FADE_MS at the chain's end instead of stopping in a sample, and
