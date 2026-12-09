@@ -118,6 +118,8 @@ export 'src/midi_client.dart'
         MidiClient,
         MidiException,
         MidiInputPort,
+        OpenMidiCapture,
+        OpenMidiCaptures,
         openNativeMidiClient;
 export 'src/mix_settings.dart'
     show
