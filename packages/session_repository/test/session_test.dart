@@ -497,10 +497,10 @@ void main() {
       );
     });
 
-    test('serializes the manifest version (v19) and the grid in beats', () {
+    test('serializes the manifest version (v20) and the grid in beats', () {
       final json = session.toJson();
       expect(json['version'], Session.formatVersion);
-      expect(json['version'], 19);
+      expect(json['version'], 20);
       // Constructed with bars only, the beats are the bars' (#1168).
       expect(json['loopBeats'], session.loopBars * session.tsNum);
       expect(json['baseLengthFrames'], 96000);
@@ -622,6 +622,253 @@ void main() {
             () => Session.fromJson({...withBacking.toJson(), 'clickPan': pan}),
             throwsFormatException,
             reason: '$pan',
+          );
+        }
+      });
+    });
+
+    group('instruments (schema 20, #1197)', () {
+      const pad = SessionInstrument(
+        id: 'a1-0',
+        slot: 1,
+        name: 'Pad',
+        soundId: 'pad',
+        params: [42, 60, 72.5],
+        midi: SessionMidiInput(
+          enabled: true,
+          deviceId: 'usb:1234:5678:Keystation',
+          channel: 2,
+          low: 48,
+          high: 84,
+          remaps: [
+            SessionNoteRemap(
+              trigger: 'controller',
+              number: 64,
+              channel: 2,
+              notes: [60, 64, 67],
+            ),
+            SessionNoteRemap(trigger: 'note', number: 36, notes: [48]),
+          ],
+        ),
+        keys: SessionComputerKeys(
+          enabled: true,
+          mappings: [
+            SessionKeyMapping(key: 'A', notes: [60]),
+            SessionKeyMapping(key: 'S', notes: [62, 66]),
+          ],
+        ),
+      );
+      const bass = SessionInstrument(
+        id: 'a1-1',
+        slot: 0,
+        name: 'Bass',
+        soundId: 'a sound this build lacks',
+        params: [0, 100, 50],
+        midi: SessionMidiInput(enabled: false, low: 0, high: 127),
+        keys: SessionComputerKeys(enabled: false, mappings: []),
+      );
+      const instruments = SessionInstruments(
+        definitions: [pad, bass],
+        tombstones: [SessionTombstone(slot: 7, name: 'Electric keys')],
+      );
+      final withInstruments = Session.fromJson({
+        ...session.toJson(),
+        'instruments': jsonDecode(jsonEncode(instruments.toJson())),
+      });
+
+      test('round-trip every instrument and tombstone field, a sound this '
+          'build lacks included', () {
+        expect(withInstruments.instruments, instruments);
+        final written = jsonEncode(withInstruments.toJson());
+        final reloaded = Session.fromJson(
+          jsonDecode(written) as Map<String, dynamic>,
+        );
+        expect(reloaded, withInstruments);
+        expect(jsonEncode(reloaded.toJson()), written);
+        expect(
+          reloaded.instruments.definitions.first.midi.remaps.last.channel,
+          isNull,
+        );
+      });
+
+      test('take part in equality, field by field', () {
+        expect(withInstruments, isNot(session));
+        for (final other in [
+          const SessionInstruments(definitions: [pad]),
+          const SessionInstruments(
+            definitions: [pad, bass],
+            tombstones: [SessionTombstone(slot: 7, name: 'Keys')],
+          ),
+          SessionInstruments(
+            definitions: [
+              pad,
+              SessionInstrument(
+                id: bass.id,
+                slot: bass.slot,
+                name: bass.name,
+                soundId: bass.soundId,
+                params: bass.params,
+                midi: const SessionMidiInput(
+                  enabled: false,
+                  low: 0,
+                  high: 127,
+                  deviceId: 'other',
+                ),
+                keys: bass.keys,
+              ),
+            ],
+            tombstones: instruments.tombstones,
+          ),
+        ]) {
+          expect(other, isNot(instruments));
+        }
+        expect(
+          SessionInstruments.fromJson(
+            jsonDecode(jsonEncode(instruments.toJson())),
+          ).hashCode,
+          instruments.hashCode,
+        );
+      });
+
+      test('the default is none, written with both keys', () {
+        expect(session.instruments, const SessionInstruments());
+        expect(session.toJson()['instruments'], {
+          'definitions': <Object>[],
+          'tombstones': <Object>[],
+        });
+      });
+
+      test('a lane route and a live monitor on source 33 round-trip', () {
+        final routed = Session.fromJson({
+          ...withInstruments.toJson(),
+          'laneInputs': const {'0.1': 33, '1.0': 39},
+          'monitors': const [
+            {
+              'input': 33,
+              'mode': 'on',
+              'outputMask': 3,
+              'volume': 0.75,
+              'muted': false,
+              'encoded': '',
+            },
+          ],
+          'inputSetup': const {
+            'pan': {'33': -0.5},
+          },
+        });
+        final reloaded = Session.fromJson(
+          jsonDecode(jsonEncode(routed.toJson())) as Map<String, dynamic>,
+        );
+        expect(reloaded.laneInputs, {(0, 1): 33, (1, 0): 39});
+        expect(reloaded.monitors.single.input, 33);
+        expect(reloaded.inputSetup.pan, {33: -0.5});
+        expect(reloaded, routed);
+        expect(
+          () => Session.fromJson({
+            ...session.toJson(),
+            'laneInputs': const {'0.0': 40},
+          }),
+          throwsFormatException,
+        );
+      });
+
+      test('refuse a malformed block at decode', () {
+        Map<String, dynamic> instrument(Map<String, dynamic> edit) => {
+          ...jsonDecode(jsonEncode(pad.toJson())) as Map<String, dynamic>,
+          ...edit,
+        };
+        Map<String, dynamic> midi(Map<String, dynamic> edit) => instrument({
+          'midi': {...pad.midi.toJson(), ...edit},
+        });
+        for (final block in <Object?>[
+          null,
+          <String, dynamic>{'definitions': <Object>[]},
+          {'definitions': <Object>[], 'tombstones': <Object>[], 'extra': 1},
+          {
+            'definitions': [
+              instrument({
+                'params': <Object>[1, 2],
+              }),
+            ],
+            'tombstones': <Object>[],
+          },
+          {
+            'definitions': [
+              instrument({
+                'params': <Object>[1, 2, 101],
+              }),
+            ],
+            'tombstones': <Object>[],
+          },
+          {
+            'definitions': [
+              instrument({'slot': 8}),
+            ],
+            'tombstones': <Object>[],
+          },
+          {
+            'definitions': [
+              instrument({'id': 7}),
+            ],
+            'tombstones': <Object>[],
+          },
+          {
+            'definitions': [
+              instrument({'colour': 'red'}),
+            ],
+            'tombstones': <Object>[],
+          },
+          {
+            'definitions': [instrument({})..remove('keys')],
+            'tombstones': <Object>[],
+          },
+          {
+            'definitions': [
+              midi({'channel': '2'}),
+            ],
+            'tombstones': <Object>[],
+          },
+          {
+            'definitions': [
+              midi({
+                'remaps': [
+                  {
+                    'trigger': 'pitchBend',
+                    'number': 1,
+                    'notes': [60],
+                  },
+                ],
+              }),
+            ],
+            'tombstones': <Object>[],
+          },
+          // Two instruments in one slot, or an instrument and a label.
+          {
+            'definitions': [
+              instrument({}),
+              instrument({'id': 'b'}),
+            ],
+            'tombstones': <Object>[],
+          },
+          {
+            'definitions': [instrument({})],
+            'tombstones': [
+              {'slot': 1, 'name': 'Old'},
+            ],
+          },
+          // One id twice.
+          {
+            'definitions': [
+              instrument({}),
+              instrument({'slot': 2}),
+            ],
+            'tombstones': <Object>[],
+          },
+        ]) {
+          expect(
+            () => Session.fromJson({...session.toJson(), 'instruments': block}),
+            throwsFormatException,
+            reason: '$block',
           );
         }
       });
@@ -1517,6 +1764,12 @@ void main() {
         'tempoSource': 'manual',
         'countInBars': 2,
         'pedalBindings': 'remap',
+        'instruments': const {
+          'definitions': <Object>[],
+          'tombstones': [
+            {'slot': 2, 'name': 'Keys'},
+          ],
+        },
       });
 
       final json = source.toJson()

@@ -1,7 +1,10 @@
+import 'package:instrument_repository/instrument_repository.dart'
+    show InstrumentsWorkingCopy;
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/backing/application/session_backing.dart';
+import 'package:segno/instruments/application/instrument_settings.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/application/playback_settings.dart';
 import 'package:segno/looper/application/record_settings.dart';
@@ -28,6 +31,7 @@ class SessionSettingsCoordinator {
     required this._timing,
     required this._fade,
     this._backing,
+    this._instruments,
   });
 
   final LooperRepository _looper;
@@ -40,6 +44,7 @@ class SessionSettingsCoordinator {
   final RecordTimingSettings _timing;
   final FadeSettings _fade;
   final SessionBackingPort? _backing;
+  final InstrumentSettings? _instruments;
 
   /// Excludes settings edits through capture and the caller's session I/O.
   /// All session operations acquire these gates in this one order.
@@ -60,6 +65,22 @@ class SessionSettingsCoordinator {
   Future<void> installBacking(SessionBacking backing, double clickPan) async {
     await _backing?.install(backing, clickPan);
   }
+
+  /// The instruments as they stand (#1197 D7): what a Save writes, and what
+  /// a recall that fails before its rig is applied puts back.
+  SessionInstruments get instruments => sessionInstrumentsOf(
+    _instruments?.confirmed ?? const InstrumentsWorkingCopy(),
+  );
+
+  /// Installs a recalled Session's [instruments] within the held scope
+  /// (#1197 D7): the registry's exclusion, which the instruments' owner
+  /// joins. Slot by slot: a sound this build lacks leaves its slot silent
+  /// with its definition and routes. A failed write leaves the instruments
+  /// as they were and rethrows. Returns the names of the instruments that
+  /// need a sound; none without instruments.
+  Future<List<String>> installInstruments(SessionInstruments instruments) =>
+      _instruments?.installSession(instrumentsFromSession(instruments)) ??
+      Future.value(const []);
 
   /// Settles accepted edits and captures their Released values together.
   /// Called inside [runExclusive]; [stillOwned] fences the session lifetime.
@@ -107,5 +128,6 @@ class SessionSettingsCoordinator {
     fade: _fade.owner.durable,
     backing: _backing?.backing ?? const SessionBacking(),
     clickPan: _backing?.clickPan ?? 0,
+    instruments: instruments,
   );
 }

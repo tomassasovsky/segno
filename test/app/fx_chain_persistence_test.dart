@@ -126,6 +126,36 @@ void main() {
     },
   );
 
+  test("session boot image saves an instrument source's Hear live and "
+      'clears one the session has none for (#1197)', () async {
+    stubLoadedRig();
+    when(looper.allMonitors).thenReturn({
+      33: const InputMonitor(
+        input: 33,
+        mode: MonitorMode.on,
+        outputMask: 0x2,
+        muted: true,
+      ),
+    });
+    for (final source in [33, 39]) {
+      await settings.saveMonitorInputMode(source, mode: 'auto');
+      await settings.saveMonitorOutput(source, 1);
+    }
+
+    projection.reserveSessionLoad();
+    await projection.beginSessionLoad();
+    await projection.persistLoadedSession(settings);
+
+    expect(await settings.loadMonitorInputMode(33), 'on');
+    expect(await settings.loadMonitorOutput(33), 2);
+    expect(await settings.loadMonitorMute(33), isTrue);
+    expect(await settings.loadMonitorInputMode(39), isNull);
+    expect(await settings.loadMonitorOutput(39), isNull);
+    // An empty instrument slot is not saved as a disabled monitor.
+    expect(await settings.loadMonitorInputMode(34), isNull);
+    projection.completeSessionBoot();
+  });
+
   test('announces each change of the session transition, once', () async {
     final changes = <bool>[];
     final subscription = projection.sessionTransitions.listen(changes.add);

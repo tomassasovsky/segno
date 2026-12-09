@@ -7,6 +7,8 @@ import 'package:operation_guards/operation_guards.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
+import 'package:segno/instruments/application/instrument_settings.dart'
+    show InstrumentsRecoveryException;
 import 'package:segno/logging/log_sink.dart';
 import 'package:segno/session/application/session_settings_coordinator.dart';
 import 'package:segno/session/new_loop_template.dart';
@@ -97,6 +99,7 @@ class SessionCubit({
   FadeDurations? _pendingLoadedFade;
   ({SessionBacking backing, double clickPan})? _pendingLoadedBacking;
   SessionConversionNotice? _pendingConversion;
+  List<String> _pendingUnavailable = const [];
   final _activeOperations = <Future<void>>{};
   Future<void>? _closingFuture;
   bool _closing = false;
@@ -529,7 +532,7 @@ class SessionCubit({
         // The header shows the manifest's name; a bundle saved before names
         // were metadata shows its directory name, as the catalog does.
         final loadedName = bundle.session.name ?? id;
-        final (:sessions, :notice) = await _applyRig(
+        final (:sessions, :notice, :unavailable) = await _applyRig(
           id: id,
           name: loadedName,
           rig: rigFromBundle(bundle),
@@ -542,6 +545,7 @@ class SessionCubit({
             backing: bundle.session.backing,
             clickPan: bundle.session.clickPan,
           ),
+          instruments: bundle.session.instruments,
           path: path,
           conversion: conversion,
         );
@@ -552,6 +556,7 @@ class SessionCubit({
           currentName: loadedName,
           sessions: sessions,
           conversion: notice,
+          unavailableInstruments: unavailable,
         );
       });
     } on _SessionBootException {
@@ -692,10 +697,24 @@ class SessionCubit({
   /// back to the bundle at [path] (#1211). Returns the catalog read before
   /// the apply and the conversion notice. Runs inside `runExclusive`.
   ///
-  /// A failure before the rig is applied changes nothing and rethrows; one
-  /// after it stops the engine and throws [_SessionBootException], keeping
-  /// the boot image for [retryLoadedSession].
-  Future<({List<SessionSummary> sessions, SessionConversionNotice? notice})>
+  /// An Open's recalled [instruments] (#1197 D7) are installed before the
+  /// rig, so its lanes and monitors are routed to sources that exist. Each
+  /// slot stands on its own: a sound this build lacks leaves its slot silent
+  /// with its definition and routes, and its name is returned in
+  /// `unavailable` rather than failing the recall. A New session passes
+  /// none and keeps the instruments it has.
+  ///
+  /// A failure before the rig is applied changes nothing and rethrows (the
+  /// instruments as they were are put back); one after it stops the engine
+  /// and throws [_SessionBootException], keeping the boot image for
+  /// [retryLoadedSession].
+  Future<
+    ({
+      List<SessionSummary> sessions,
+      SessionConversionNotice? notice,
+      List<String> unavailable,
+    })
+  >
   _applyRig({
     required SessionId id,
     required String name,
@@ -703,6 +722,7 @@ class SessionCubit({
     required FadeDurations fade,
     required String pedalBindings,
     ({SessionBacking backing, double clickPan})? backing,
+    SessionInstruments? instruments,
     String? path,
     SessionConversion? conversion,
   }) async {
@@ -794,6 +814,32 @@ class SessionCubit({
           }
           rethrow;
         }
+        // The instruments before the rig (#1197 D7), so its lanes and
+        // monitors are routed to sources that exist. A failed write leaves
+        // the instruments as they were.
+        final previousInstruments = _captureSettings.instruments;
+        var unavailable = const <String>[];
+        if (instruments != null) {
+          try {
+            unavailable = await _captureSettings.installInstruments(
+              instruments,
+            );
+          } on Object {
+            final rollback = await _mixSettings.rollbackExclusive(
+              device: device,
+              checkpoint: checkpoint,
+            );
+            if (rollback.status == MixSettingsStatus.recoveryRequired) {
+              throw MixSettingsRecoveryException(rollback);
+            }
+            rethrow;
+          }
+          if (unavailable.isNotEmpty) {
+            _log.warn(
+              'session: instruments without a sound: ${unavailable.join(', ')}',
+            );
+          }
+        }
         // Keep transport admission closed across apply and boot storage.
         // The callback continues processing the imported, stopped tracks.
         _looper.blockStartForSessionBoot();
@@ -806,6 +852,21 @@ class SessionCubit({
           _looper
             ..stopEngine()
             ..clearSessionBootStartBlock();
+          // The previous instruments first: the mix goes back to routes and
+          // monitors on their sources.
+          Object? instrumentsNotRestored;
+          if (instruments != null) {
+            try {
+              await _captureSettings.installInstruments(previousInstruments);
+            } on Object catch (error, stack) {
+              instrumentsNotRestored = error;
+              _log.error(
+                'session: instruments not restored',
+                error: error,
+                stack: stack,
+              );
+            }
+          }
           final rollback = await _mixSettings.rollbackExclusive(
             device: device,
             checkpoint: checkpoint,
@@ -814,6 +875,11 @@ class SessionCubit({
             throw MixSettingsRecoveryException(rollback);
           }
           restartAudio = true;
+          if (instrumentsNotRestored != null) {
+            throw instrumentsNotRestored is InstrumentsRecoveryException
+                ? instrumentsNotRestored
+                : InstrumentsRecoveryException(instrumentsNotRestored);
+          }
           rethrow;
         }
         applied = true;
@@ -827,6 +893,7 @@ class SessionCubit({
         _pendingLoadedFade = fade;
         _pendingLoadedBacking = backing;
         _pendingConversion = notice;
+        _pendingUnavailable = unavailable;
         // The live rig is the new session, even if boot keys fail later.
         // Do not publish loaded or enable its bindings until persistence
         // and readback of the full image have finished.
@@ -853,7 +920,8 @@ class SessionCubit({
         _pendingLoadedFade = null;
         _pendingLoadedBacking = null;
         _pendingConversion = null;
-        return (sessions: sessions, notice: notice);
+        _pendingUnavailable = const [];
+        return (sessions: sessions, notice: notice, unavailable: unavailable);
       } on Object catch (error, stack) {
         if (!identical(error, applyFailure)) {
           _log.error(
@@ -940,6 +1008,7 @@ class SessionCubit({
       final fade = _pendingLoadedFade;
       final backing = _pendingLoadedBacking;
       final conversion = _pendingConversion;
+      final unavailable = _pendingUnavailable;
       if (id == null ||
           name == null ||
           bindings == null ||
@@ -962,6 +1031,7 @@ class SessionCubit({
         _pendingLoadedFade = null;
         _pendingLoadedBacking = null;
         _pendingConversion = null;
+        _pendingUnavailable = const [];
         await _recordOpenedFingerprint();
         return _ActionResult(
           SessionOutcome.loaded,
@@ -969,6 +1039,7 @@ class SessionCubit({
           currentName: name,
           sessions: sessions,
           conversion: conversion,
+          unavailableInstruments: unavailable,
         );
       } on Object catch (error) {
         throw _SessionBootException(error);
@@ -1192,6 +1263,7 @@ class SessionCubit({
           conversion: result.conversion,
           trackNamesNotSaved: result.trackNamesNotSaved,
           keptSessionName: result.keptSessionName,
+          unavailableInstruments: result.unavailableInstruments,
         ),
       );
     } on _SessionRefusal catch (refusal) {
@@ -1308,6 +1380,7 @@ class _ActionResult {
     this.conversion,
     this.trackNamesNotSaved = false,
     this.keptSessionName,
+    this.unavailableInstruments = const [],
   });
 
   final SessionOutcome outcome;
@@ -1317,4 +1390,5 @@ class _ActionResult {
   final SessionConversionNotice? conversion;
   final bool trackNamesNotSaved;
   final String? keptSessionName;
+  final List<String> unavailableInstruments;
 }

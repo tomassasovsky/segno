@@ -220,6 +220,7 @@ class AppRuntime {
           player: backingPlayer,
           settings: backingSettings,
         ),
+        instruments: this.instruments,
       ),
       controls: sessions.controls,
       renameTracks: (names) async {

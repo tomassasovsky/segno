@@ -1447,6 +1447,18 @@ VERIFICATION COMMAND: /Users/Tomas/development/flutter/bin/flutter test && dart 
 
 ### Part 5. Session recall (about 500 production lines; before Parts 6 and 7a, review H5)
 
+**Built (`feat/instruments-session-recall-p5`, session schema 20).** The
+session stores `instruments` as `{definitions, tombstones}`
+(`SessionInstruments`, plain values in `session_repository`, mapped in
+`session_mapping.dart`); the 19 → 20 step fills it empty. An Open installs the
+instruments through their owner after the mix is written and before
+`applySession`; a failed write rolls the mix back and leaves the instruments
+as they were, and a failed apply puts the previous instruments back with the
+mix. Instruments whose sound the build lacks are named in
+`SessionState.unavailableInstruments`. The session boot image now covers
+every source: an instrument slot the rig has no monitor for has its saved
+monitor cleared. New session keeps the instruments (`Session.forNewLoop`).
+
 D7. `Session.instruments` (definitions and tombstones as in §3); lane routes
 and monitors accept sources up to 39 (`session.dart:825` and the monitor
 parse; `looper_repository.dart:3817` through `isSource`); the schema version
