@@ -5,6 +5,9 @@ import 'package:equatable/equatable.dart';
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:segno/instruments/application/instrument_settings.dart';
 
+/// The instrument a computer key plays: its id, and the name Tracks says.
+typedef KeyClaim = ({String id, String name});
+
 /// Which computer keys play an instrument now, and which of them Tracks
 /// has already said so for.
 class ComputerKeysState extends Equatable {
@@ -15,20 +18,21 @@ class ComputerKeysState extends Equatable {
   /// not said so for that instrument yet.
   bool untold(String label) {
     final owner = claims[label];
-    return owner != null && told[label] != owner;
+    return owner != null && told[label] != owner.id;
   }
 
   /// Each key label an instrument with its computer keys on maps, with the
-  /// first such instrument's name.
-  final Map<String, String> claims;
+  /// first such instrument.
+  final Map<String, KeyClaim> claims;
 
-  /// Each key whose claim Tracks has told this run, with the instrument it
-  /// named: a key that comes to play another instrument is told again.
+  /// Each claimed key Tracks has told of this run, with the id of the
+  /// instrument it named: a key that comes to play another instrument is
+  /// told again, and a key no longer claimed is forgotten.
   final Map<String, String> told;
 
   /// A copy with the given fields replaced.
   ComputerKeysState copyWith({
-    Map<String, String>? claims,
+    Map<String, KeyClaim>? claims,
     Map<String, String>? told,
   }) =>
       ComputerKeysState(claims: claims ?? this.claims, told: told ?? this.told);
@@ -51,16 +55,29 @@ class ComputerKeysCubit extends Cubit<ComputerKeysState> {
     : _notes = settings.repository.notes,
       super(ComputerKeysState(claims: _claims(settings.repository.state))) {
     _subscription = settings.repository.states.listen((runtime) {
-      if (!isClosed) emit(state.copyWith(claims: _claims(runtime)));
+      if (isClosed) return;
+      final claims = _claims(runtime);
+      emit(
+        state.copyWith(
+          claims: claims,
+          told: {
+            for (final MapEntry(:key, :value) in state.told.entries)
+              if (claims.containsKey(key)) key: value,
+          },
+        ),
+      );
     });
   }
 
-  static Map<String, String> _claims(InstrumentsState runtime) {
-    final claims = <String, String>{};
+  static Map<String, KeyClaim> _claims(InstrumentsState runtime) {
+    final claims = <String, KeyClaim>{};
     for (final instrument in runtime.workingCopy.instruments) {
       if (!instrument.keys.enabled) continue;
       for (final mapping in instrument.keys.mappings) {
-        claims.putIfAbsent(mapping.key.toUpperCase(), () => instrument.name);
+        claims.putIfAbsent(
+          mapping.key.toUpperCase(),
+          () => (id: instrument.id, name: instrument.name),
+        );
       }
     }
     return claims;
@@ -80,10 +97,13 @@ class ComputerKeysCubit extends Cubit<ComputerKeysState> {
   /// key lets go.
   void releaseAll() => _notes.releaseAllKeys();
 
-  /// Tracks told the player that [label] plays [instrument].
-  void markTold(String label, String instrument) => emit(
-    state.copyWith(told: {...state.told, label.toUpperCase(): instrument}),
-  );
+  /// Tracks told the player which instrument [label] plays now.
+  void markTold(String label) {
+    final key = label.toUpperCase();
+    final owner = state.claims[key];
+    if (owner == null) return;
+    emit(state.copyWith(told: {...state.told, key: owner.id}));
+  }
 
   @override
   Future<void> close() async {

@@ -181,14 +181,14 @@ class TracksCommands {
   bool _claimedByInstrument(LogicalKeyboardKey key) {
     final keys = context.read<ComputerKeysCubit?>();
     final label = computerKeyLabel(key);
-    final instrument = label == null ? null : keys?.state.claims[label];
-    if (keys == null || label == null || instrument == null) return false;
+    final owner = label == null ? null : keys?.state.claims[label];
+    if (keys == null || label == null || owner == null) return false;
     if (keys.state.untold(label)) {
-      keys.markTold(label, instrument);
+      keys.markTold(label);
       context.read<NoticesCubit>().show(
         Notice(
           id: AppNoticeId.instruments,
-          title: (l10n) => l10n.instrumentsKeyClaimed(label, instrument),
+          title: (l10n) => l10n.instrumentsKeyClaimed(label, owner.name),
         ),
       );
     }

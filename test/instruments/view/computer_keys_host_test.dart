@@ -161,7 +161,7 @@ void main() {
     final cubit = tester
         .element(find.byKey(const Key('surface')))
         .read<ComputerKeysCubit>();
-    expect(cubit.state.claims['A'], 'Electric keys');
+    expect(cubit.state.claims['A']!.name, 'Electric keys');
     expect(cubit.state.claims, hasLength(13));
     final id = rig.settings.confirmed.instruments.first.id;
     await tester.runAsync(

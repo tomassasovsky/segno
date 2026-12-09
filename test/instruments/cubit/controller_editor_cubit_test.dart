@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:controller_repository/controller_repository.dart'
     show ControllerSourceKind, RawControllerInput;
 import 'package:flutter_test/flutter_test.dart';
@@ -347,6 +349,83 @@ void main() {
         expect(cubit.state.finished, isTrue);
       },
     );
+
+    test('nor the Played by toggle, in flight as the sheet opens', () async {
+      rig.store.gate = Completer<void>();
+      final toggle = rig.settings.setMidiInput(
+        keys,
+        const MidiNoteInput(enabled: true),
+      );
+      await settle();
+      final cubit = editor(ControllerKind.midi);
+      rig.store.gate!.complete();
+      await toggle;
+      await settle();
+      expect(cubit.state.dropped, isFalse);
+      // A later toggle is no change to what the sheet edits either.
+      await rig.settings.setMidiInput(keys, const MidiNoteInput());
+      await settle();
+      expect(cubit.state.dropped, isFalse);
+      cubit.setChannel(7);
+      await cubit.done();
+      expect(cubit.state.finished, isTrue);
+      expect(rig.stored.byId(keys)!.midi.channel, 7);
+    });
+
+    test('a newer write during Done that supersedes it', () async {
+      final cubit = editor(ControllerKind.midi)..setChannel(5);
+      // Another write in flight, so Done's waits behind it.
+      rig.store.gate = Completer<void>();
+      final first = rig.settings.setComputerKeys(kit, const ComputerKeys());
+      await settle();
+      final saving = cubit.done();
+      await settle();
+      expect(cubit.state.saving, isTrue);
+      final newer = rig.settings.setMidiInput(
+        keys,
+        const MidiNoteInput(deviceId: 'pads', channel: 9),
+      );
+      rig.store.gate!.complete();
+      await first;
+      await saving;
+      await newer;
+      await settle();
+      expect(cubit.state.finished, isFalse);
+      expect(cubit.state.dropped, isTrue);
+      expect(rig.stored.byId(keys)!.midi.channel, 9);
+    });
+
+    test('a failed save keeps watching', () async {
+      rig.store.failing.add('instruments.working_copy');
+      final cubit = editor(ControllerKind.midi)..setChannel(5);
+      await cubit.done();
+      expect(cubit.state.failures, 1);
+      expect(cubit.state.dropped, isFalse);
+      // A session load replaces the instruments.
+      rig.instruments.apply(const InstrumentsWorkingCopy());
+      await settle();
+      expect(cubit.state.dropped, isTrue);
+    });
+  });
+
+  test('no edit takes while Done saves', () async {
+    final cubit = editor(ControllerKind.midi)..setChannel(5);
+    rig.store.gate = Completer<void>();
+    final saving = cubit.done();
+    await settle();
+    final before = cubit.state;
+    cubit
+      ..setChannel(9)
+      ..selectDevice('usb')
+      ..setLow(20)
+      ..openRemaps()
+      ..addMapping();
+    expect(cubit.state, before);
+    rig.store.gate!.complete();
+    await saving;
+    expect(cubit.state.finished, isTrue);
+    expect(rig.stored.byId(keys)!.midi.channel, 5);
+    expect(rig.stored.byId(keys)!.midi.deviceId, isNull);
   });
 
   group('computer keys', () {

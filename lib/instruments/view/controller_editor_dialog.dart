@@ -125,6 +125,8 @@ class _ControllerEditorViewState extends State<ControllerEditorView> {
           skipTraversal: true,
           onKeyEvent: (_, event) => _learnKey(cubit, event),
           child: _PenOverlay(
+            // Edits made after Done would be lost when the sheet closes.
+            ignoring: saving,
             child: switch (page) {
               ControllerPage.main =>
                 cubit.state.kind == ControllerKind.midi
@@ -163,7 +165,10 @@ class _ControllerEditorViewState extends State<ControllerEditorView> {
 /// Lays [child] out on the pen's canvas over the page, scaled the way the
 /// page is, with nothing drawn behind it.
 class _PenOverlay extends StatelessWidget {
-  const new({required this.child});
+  const new({required this.ignoring, required this.child});
+
+  /// Whether the sheet takes no pointer input.
+  final bool ignoring;
 
   final Widget child;
 
@@ -173,7 +178,10 @@ class _PenOverlay extends StatelessWidget {
       fit: BoxFit.scaleDown,
       child: SizedBox.fromSize(
         size: kLoopPenSize,
-        child: Material(type: MaterialType.transparency, child: child),
+        child: IgnorePointer(
+          ignoring: ignoring,
+          child: Material(type: MaterialType.transparency, child: child),
+        ),
       ),
     ),
   );

@@ -36,8 +36,7 @@ class ControllerEditorCubit extends Cubit<ControllerEditorState> {
   }) : _settings = settings,
        super(_initial(settings, midi.connection, instrumentId, kind)) {
     emit(state.copyWith(layered: _layered(state.midi)));
-    final opened = settings.confirmed.byId(instrumentId);
-    _opened = opened == null ? null : _edited(opened);
+    _opened = _current();
     _subscriptions.addAll([
       midi.connections.listen(_onConnection),
       midi.messages.listen(_onMessage),
@@ -45,19 +44,33 @@ class ControllerEditorCubit extends Cubit<ControllerEditorState> {
     ]);
   }
 
-  /// What the sheet edits of [instrument].
-  Object _edited(Instrument instrument) =>
-      state.kind == ControllerKind.midi ? instrument.midi : instrument.keys;
+  /// What the sheet edits of [midi] and [keys], without whether each
+  /// controller is on: the Played by toggle writes that, never the sheet.
+  Object _edited(MidiNoteInput midi, ComputerKeys keys) =>
+      state.kind == ControllerKind.midi
+      ? midi.copyWith(enabled: false)
+      : ComputerKeys(mappings: keys.mappings);
+
+  /// What the sheet edits now in the engine's working copy, which every
+  /// write reaches first; null once the instrument is gone.
+  Object? _current() {
+    final instrument = _settings.repository.workingCopy.byId(
+      state.instrumentId,
+    );
+    return instrument == null
+        ? null
+        : _edited(instrument.midi, instrument.keys);
+  }
 
   /// What the sheet edits, as it was when the sheet opened.
   late final Object? _opened;
 
-  /// Closes the sheet as a Cancel when the instrument's definition changes
-  /// or goes while it is open, other than by this sheet's own save.
+  /// Closes the sheet as a Cancel when what it edits changes or the
+  /// instrument goes while it is open, other than by its own save.
   void _onRuntime(InstrumentsState runtime) {
-    if (isClosed || state.saving || state.finished || state.dropped) return;
+    if (isClosed || _locked) return;
     final now = runtime.workingCopy.byId(state.instrumentId);
-    if (now == null || _edited(now) != _opened) {
+    if (now == null || _edited(now.midi, now.keys) != _opened) {
       emit(state.copyWith(dropped: true));
     }
   }
@@ -68,7 +81,7 @@ class ControllerEditorCubit extends Cubit<ControllerEditorState> {
     String id,
     ControllerKind kind,
   ) {
-    final instrument = settings.confirmed.byId(id);
+    final instrument = settings.repository.workingCopy.byId(id);
     final midi = instrument?.midi ?? const MidiNoteInput();
     return ControllerEditorState(
       kind: kind,
@@ -122,7 +135,17 @@ class ControllerEditorCubit extends Cubit<ControllerEditorState> {
   ];
 
   void _setMidi(MidiNoteInput midi) =>
-      emit(state.copyWith(midi: midi, layered: _layered(midi)));
+      _change(state.copyWith(midi: midi, layered: _layered(midi)));
+
+  /// Whether the draft is fixed: Done's write runs, or the sheet is closing.
+  bool get _locked => state.saving || state.finished || state.dropped;
+
+  /// Takes an edit of the draft, unless it is [_locked]: an edit made then
+  /// would be lost without a word when the sheet closes.
+  void _change(ControllerEditorState next) {
+    if (_locked) return;
+    emit(next);
+  }
 
   // ---- MIDI input ----
 
@@ -151,19 +174,19 @@ class ControllerEditorCubit extends Cubit<ControllerEditorState> {
   /// Opens the note and pad remaps.
   void openRemaps() {
     if (state.kind != ControllerKind.midi || state.remapsOpen) return;
-    emit(state.copyWith(remapsOpen: true, midiBefore: state.midi));
+    _change(state.copyWith(remapsOpen: true, midiBefore: state.midi));
   }
 
   /// Closes the remaps, keeping their edits in the draft.
   void keepRemaps() {
     if (!state.remapsOpen || state.editor != null) return;
-    emit(state.copyWith(remapsOpen: false));
+    _change(state.copyWith(remapsOpen: false));
   }
 
   /// Closes the remaps with the MIDI input they opened with.
   void cancelRemaps() {
     if (!state.remapsOpen || state.editor != null) return;
-    emit(state.copyWith(remapsOpen: false));
+    _change(state.copyWith(remapsOpen: false));
     _setMidi(state.midiBefore);
   }
 
@@ -183,7 +206,7 @@ class ControllerEditorCubit extends Cubit<ControllerEditorState> {
   void removeMapping(int index) {
     if (state.kind == ControllerKind.keys) {
       if (index < 0 || index >= state.keys.length) return;
-      emit(state.copyWith(keys: [...state.keys]..removeAt(index)));
+      _change(state.copyWith(keys: [...state.keys]..removeAt(index)));
     } else {
       final remaps = state.midi.remaps;
       if (index < 0 || index >= remaps.length) return;
@@ -194,7 +217,7 @@ class ControllerEditorCubit extends Cubit<ControllerEditorState> {
   /// Opens the mapping editor on a new row.
   void addMapping() {
     if (!state.canAdd) return;
-    emit(state.copyWith(editor: () => const MappingDraft()));
+    _change(state.copyWith(editor: () => const MappingDraft()));
   }
 
   /// Opens the mapping editor on row [index].
@@ -202,7 +225,7 @@ class ControllerEditorCubit extends Cubit<ControllerEditorState> {
     final sources = state.sources;
     if (index < 0 || index >= sources.length) return;
     final notes = state.rowNotes[index];
-    emit(
+    _change(
       state.copyWith(
         editor: () => MappingDraft(
           index: index,
@@ -222,7 +245,7 @@ class ControllerEditorCubit extends Cubit<ControllerEditorState> {
   void _edit(MappingDraft Function(MappingDraft draft) change) {
     final draft = state.editor;
     if (draft == null) return;
-    emit(state.copyWith(editor: () => change(draft)));
+    _change(state.copyWith(editor: () => change(draft)));
   }
 
   /// Starts Learn of the control, or stops it.
@@ -333,7 +356,7 @@ class ControllerEditorCubit extends Cubit<ControllerEditorState> {
   /// Closes the mapping editor with nothing changed.
   void cancelMapping() {
     if (state.editor == null) return;
-    emit(state.copyWith(editor: () => null));
+    _change(state.copyWith(editor: () => null));
   }
 
   /// Keeps the editor's mapping in the draft and returns to the list.
@@ -346,7 +369,7 @@ class ControllerEditorCubit extends Cubit<ControllerEditorState> {
         index == null ? [...rows, row] : ([...rows]..[index] = row);
     switch (source) {
       case KeySource(:final key):
-        emit(
+        _change(
           state.copyWith(
             keys: put(state.keys, KeyMapping(key: key, notes: draft.notes)),
             editor: () => null,
@@ -367,7 +390,7 @@ class ControllerEditorCubit extends Cubit<ControllerEditorState> {
             ),
           ),
         );
-        emit(state.copyWith(editor: () => null));
+        _change(state.copyWith(editor: () => null));
     }
   }
 
@@ -378,37 +401,34 @@ class ControllerEditorCubit extends Cubit<ControllerEditorState> {
   /// Whether the instrument plays from the controller stays as its toggle
   /// left it.
   Future<void> done() async {
-    if (state.saving || state.dropped || state.page != ControllerPage.main) {
-      return;
-    }
-    final instrument = _settings.confirmed.byId(state.instrumentId);
-    if (instrument == null) {
-      emit(state.copyWith(finished: true));
+    if (_locked || state.page != ControllerPage.main) return;
+    final instrument = _settings.repository.workingCopy.byId(
+      state.instrumentId,
+    );
+    if (instrument == null ||
+        _edited(instrument.midi, instrument.keys) != _opened) {
+      emit(state.copyWith(dropped: true));
       return;
     }
     emit(state.copyWith(saving: true));
-    final draft = state.midi;
+    final midi = state.midi.copyWith(enabled: instrument.midi.enabled);
+    final keys = ComputerKeys(
+      enabled: instrument.keys.enabled,
+      mappings: state.keys,
+    );
     final outcome = state.kind == ControllerKind.midi
-        ? await _settings.setMidiInput(
-            instrument.id,
-            MidiNoteInput(
-              enabled: instrument.midi.enabled,
-              deviceId: draft.deviceId,
-              channel: draft.channel,
-              low: draft.low,
-              high: draft.high,
-              remaps: draft.remaps,
-            ),
-          )
-        : await _settings.setComputerKeys(
-            instrument.id,
-            ComputerKeys(
-              enabled: instrument.keys.enabled,
-              mappings: state.keys,
-            ),
-          );
+        ? await _settings.setMidiInput(instrument.id, midi)
+        : await _settings.setComputerKeys(instrument.id, keys);
     if (isClosed) return;
+    // A save that took leaves what it wrote; one that failed leaves what
+    // was there. Anything else is a change made meanwhile (a session load
+    // that superseded the write): the draft is not saved, and the sheet
+    // says so as it closes.
     final saved = outcome.isOk || outcome.status == SettingStatus.superseded;
+    if (_current() != (saved ? _edited(midi, keys) : _opened)) {
+      emit(state.copyWith(saving: false, dropped: true));
+      return;
+    }
     emit(
       state.copyWith(
         saving: false,

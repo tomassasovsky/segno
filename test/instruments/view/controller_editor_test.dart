@@ -244,6 +244,13 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pump();
     await done(tester);
+    // The sheet takes no taps while it saves.
+    await tester.tap(
+      find.byKey(const Key('instruments_midi_remapping')),
+      warnIfMissed: false,
+    );
+    await tester.pump();
+    expect(find.text('MIDI note mappings'), findsNothing);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.tapAt(const Offset(20, 1060));
     await tester.pump();
@@ -270,7 +277,15 @@ void main() {
     await tester.pumpAndSettle();
     await act(
       tester,
-      () => rig.settings.setComputerKeys(keysId(), const ComputerKeys()),
+      () => rig.settings.setComputerKeys(
+        keysId(),
+        const ComputerKeys(
+          enabled: true,
+          mappings: [
+            KeyMapping(key: 'Q', notes: [50]),
+          ],
+        ),
+      ),
     );
     expect(find.byKey(const Key('instruments_mapping_list')), findsNothing);
     expect(
