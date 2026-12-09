@@ -10,15 +10,12 @@
 #pragma STDC FP_CONTRACT OFF
 #endif
 
-#if defined(__linux__) && !defined(_GNU_SOURCE)
-#define _GNU_SOURCE /* exp10f */
-#endif
-
 #include "electric_voice.h"
 
 #include <math.h>
 #include <string.h>
 
+#include "le_math.h"
 #include "synth_voice.h" /* LE_SYNTH_BEND, LE_SYNTH_MOD, LE_SYNTH_PRESSURE */
 
 #define EV_K127 0x1.020408p-7f /* the engine's 1/127 */
@@ -74,35 +71,9 @@ static float ev_exp2(float x) {
   return ldexpf(e, (int)ip);
 }
 
-/* The engine takes sine and cosine together where it calls sincos and
- * apart where it calls sinf and cosf; the two can differ in the last bit. */
-static void ev_sincos(float x, float* s, float* c) {
-#if defined(__APPLE__)
-  const struct __float2 r = __sincosf_stret(x);
-  *s = r.__sinval;
-  *c = r.__cosval;
-#else
-  *s = sinf(x);
-  *c = cosf(x);
-#endif
-}
-/* 10^x: the C library's, which the engine calls */
-static float ev_exp10(float x) {
-#if defined(__APPLE__)
-  return __exp10f(x);
-#elif defined(__GLIBC__)
-  return exp10f(x);
-#else
-  return powf(10.0f, x);
-#endif
-}
-#if defined(__GNUC__)
-#define EV_NOINLINE __attribute__((noinline))
-#else
-#define EV_NOINLINE
-#endif
-EV_NOINLINE static float ev_sin(float x) { return sinf(x); }
-EV_NOINLINE static float ev_cos(float x) { return cosf(x); }
+/* The engine takes sine and cosine together where it calls sincos
+ * (le_sincosf) and apart where it calls sinf and cosf (le_sinf, le_cosf);
+ * the two can differ in the last bit. */
 
 /* The engine's random stream: the minimal standard generator (16807 a
  * step, modulo 2^31 - 1), the C library's rand() it calls. */
@@ -167,8 +138,8 @@ static float ev_lin_i(float lo, float hi, int32_t m) {
 }
 static float ev_exp_i(float lo, float hi, int32_t m, int zero) {
   const float r = hi / lo;
-  const float l = logf(r);
-  const float x = (expf((float)m * (EV_K127 * l)) + -1.0f) / (r + -1.0f);
+  const float l = le_logf(r);
+  const float x = (le_expf((float)m * (EV_K127 * l)) + -1.0f) / (r + -1.0f);
   if (zero && x == 0.0f) return 0.0f;
   return fmaf(hi - lo, x, lo);
 }
@@ -191,7 +162,7 @@ static float ev_back(int kind, float lo, float hi, float v) {
   if (kind == 3) return u < 0x1.0002ap-2f && u > 0x1.fffac2p-3f ? 64.0f : truncf(fmaf(sqrtf(u), 127.0f, 0x1.99999ap-2f));
   if (kind == 2 && v == 0.0f) u = 0.0f;
   const float r = hi / lo;
-  return truncf((logf(fmaf(r, u, -u) + 1.0f) * 127.0f) / logf(r) + 0x1.99999ap-2f);
+  return truncf((le_logf(fmaf(r, u, -u) + 1.0f) * 127.0f) / le_logf(r) + 0x1.99999ap-2f);
 }
 
 /* The value a curve object holds once Live has set it to `curve` on step
@@ -212,12 +183,12 @@ static float ev_loaded(int kind, float lo, float hi, int whole, float m, float c
 
 /* The key-scaling curve of the mallet's stiffness: (4^(m/64) - 1) / 3. */
 static float ev_stiff_amount(float m) {
-  return (float)fma(exp((double)m * 0x1.62e42feef3d1cp-6), 0x1.55555554c2bb5p-2, -0x1.55555554c2bb5p-2);
+  return (float)fma(le_exp((double)m * 0x1.62e42feef3d1cp-6), 0x1.55555554c2bb5p-2, -0x1.55555554c2bb5p-2);
 }
 /* The decay curves: 1024 e^(x k) halvings a second, k = -1/14 for the tone
  * bar and the tines (x their offset step), 1/14 for the noise (x minus
  * half its step). */
-static float ev_decay(float x, double k) { return (float)(exp((double)x * k) * 1024.0); }
+static float ev_decay(float x, double k) { return (float)(le_exp((double)x * k) * 1024.0); }
 
 /* A one-mode string's angular frequency over the rate: sqrt(T / rho) pi /
  * L, through the modal design's mass and stiffness. */
@@ -304,32 +275,32 @@ static void stage(le_electric* d, int load) {
   p->k_key = ev_stiff_amount(M(LE_ELECTRIC_STIFFNESS_KEY));
   p->k_vel = ev_stiff_amount(M(LE_ELECTRIC_STIFFNESS_VEL));
   p->force_exp = 2.0f; /* the patch's force multiplier, never sent */
-  p->log2_sr = (float)((double)logf(sr) * 0x1.71547652b82fep+0);
+  p->log2_sr = (float)((double)le_logf(sr) * 0x1.71547652b82fep+0);
   /* the damper */
-  p->d_tone = (float)exp(fma((double)M(LE_ELECTRIC_DAMPER_TONE), 0x1.b4ca13b13b13cp-5, 0x1.62e43p+1)) * 0.25f;
-  p->d_amount = ev_exp10(fmaf(M(LE_ELECTRIC_DAMPER_AMOUNT), 0x1.cccccep-7f, -1.5f));
+  p->d_tone = (float)le_exp(fma((double)M(LE_ELECTRIC_DAMPER_TONE), 0x1.b4ca13b13b13cp-5, 0x1.62e43p+1)) * 0.25f;
+  p->d_amount = le_exp10f(fmaf(M(LE_ELECTRIC_DAMPER_AMOUNT), 0x1.cccccep-7f, -1.5f));
   STEPPED(d_balance, m_balance, LE_ELECTRIC_DAMPER_BALANCE, 0, 0.0f, 1.0f, ev_lin_i(0.0f, 1.0f, m_), 0.795276f);
   /* the fork; Live's Tine < Key sets the tines' balance, Tine Color their
    * key exponent */
-  p->tone_amp = ev_exp10(fmaf(M(LE_ELECTRIC_TONE_VOLUME), 0x1.666666p-7f, -0x1.19999ap+0f));
+  p->tone_amp = le_exp10f(fmaf(M(LE_ELECTRIC_TONE_VOLUME), 0x1.666666p-7f, -0x1.19999ap+0f));
   p->tone_damp = ev_decay(fmaf(M(LE_ELECTRIC_TONE_DECAY), 0.5f, 64.0f), -0x1.2492492492492p-4) / sr;
-  p->tine_amp = ev_exp10(fmaf(M(LE_ELECTRIC_TINE_VOLUME), 0x1.666666p-6f, -2.5f));
+  p->tine_amp = le_exp10f(fmaf(M(LE_ELECTRIC_TINE_VOLUME), 0x1.666666p-6f, -2.5f));
   p->tine_damp = ev_decay(fmaf(M(LE_ELECTRIC_TINE_DECAY), 0.5f, 32.0f), -0x1.2492492492492p-4) / sr;
   p->tine_exp = (float)fma((double)M(LE_ELECTRIC_TINE_COLOR), 0.03125, -1.0);
   STEPPED(tine_bal, m_tine_bal, LE_ELECTRIC_TINE_KEY, 0, 0.0f, 1.0f, ev_lin_i(0.0f, 1.0f, m_), 0.448819f);
   {
     float s, c;
-    ev_sincos(p->tine_bal * 0x1.921fap+0f, &s, &c);
+    le_sincosf(p->tine_bal * 0x1.921fap+0f, &s, &c);
     p->tine_cos = c * p->tine_amp;
     p->tine_sin = s * p->tine_amp;
   }
   STEPPED(noise_pitch, m_noise_pitch, LE_ELECTRIC_NOISE_PITCH, 0, -4.5f, 5.5f, ev_lin_i(-4.5f, 5.5f, m_),
           1.56299f);
   p->noise_damp = ev_decay(M(LE_ELECTRIC_NOISE_DECAY) * -0.5f, 0x1.2492492492492p-4) / sr;
-  p->noise_amp = ev_exp10(fmaf(M(LE_ELECTRIC_NOISE_AMOUNT), 0x1.666666p-6f, -2.5f));
+  p->noise_amp = le_exp10f(fmaf(M(LE_ELECTRIC_NOISE_AMOUNT), 0x1.666666p-6f, -2.5f));
   p->noise_exp = (float)fma((double)M(LE_ELECTRIC_NOISE_KEY), 0.03125, -1.0);
   {
-    const float r = ev_exp10(fmaf(M(LE_ELECTRIC_RELEASE), 0x1.8p-7f, -1.0f));
+    const float r = le_exp10f(fmaf(M(LE_ELECTRIC_RELEASE), 0x1.8p-7f, -1.0f));
     p->release = r + r;
   }
   p->om_tone = ev_mode(0x1.87684cp-3f, sr);
@@ -338,10 +309,10 @@ static void stage(le_electric* d, int load) {
   /* the pickup */
   STEPPED(pk_a, m_sym, LE_ELECTRIC_PICKUP_SYMMETRY, 2, 0.02f, 2.0f, ev_exp_i(0.02f, 2.0f, m_, 1), 0.67389f);
   STEPPED(pk_b, m_dist, LE_ELECTRIC_PICKUP_DISTANCE, 1, 0.1f, 1.8f, ev_exp_i(0.1f, 1.8f, m_, 0), 0.278472f);
-  p->pk_in = ev_exp10(fmaf(M(LE_ELECTRIC_PICKUP_IN), 0x1.333334p-7f, -1.5f));
+  p->pk_in = le_exp10f(fmaf(M(LE_ELECTRIC_PICKUP_IN), 0x1.333334p-7f, -1.5f));
   {
     const float m = M(LE_ELECTRIC_PICKUP_OUT);
-    p->pk_out = m == 0.0f ? 0.0f : ev_exp10(fmaf(m, 0x1.8p-7f, -0x1.333334p-2f));
+    p->pk_out = m == 0.0f ? 0.0f : le_exp10f(fmaf(m, 0x1.8p-7f, -0x1.333334p-2f));
   }
   STEPPED(pk_kbd, m_kbd, LE_ELECTRIC_PICKUP_KEY, 0, -1.5f, 1.5f, ev_lin_i(-1.5f, 1.5f, m_), -0.295276f);
   p->pk_model = vf(d, LE_ELECTRIC_PICKUP_MODEL) >= 1.0f ? 1 : 0;
@@ -685,16 +656,16 @@ static void res_set(le_electric_res* r, float w, float dl, float amp, float kf, 
   }
   float s, c;
   if (joint) {
-    ev_sincos(w, &s, &c);
+    le_sincosf(w, &s, &c);
   } else {
-    s = ev_sin(w);
+    s = le_sinf(w);
   }
   const float sn = s / w;
   const float al = sn * dl;
   const float a0 = al + 1.0f;
   if (has_kf) r->b = (((amp * 0x1.caea66p+12f) * sn) * kf) / (sr * a0);
   else r->b = ((amp * 0x1.caea66p+12f) * sn) / (sr * a0);
-  if (!joint) c = ev_cos(w);
+  if (!joint) c = le_cosf(w);
   r->a1 = (c * -2.0f) / a0;
   r->a2 = (1.0f - al) / a0;
   r->on = 1;
@@ -742,11 +713,11 @@ static void fork_tune(const le_electric* d, le_electric_voice* v, float pitch) {
     v->r[3].on = 0;
   } else {
     float s, c;
-    ev_sincos(w, &s, &c);
+    le_sincosf(w, &s, &c);
     const float sn = s / w;
     const float al = sn * (0x1.62e43p-1f * p->noise_damp);
     const float a0 = al + 1.0f;
-    const float kf = powf(e1, p->noise_exp + -1.0f);
+    const float kf = le_powf(e1, p->noise_exp + -1.0f);
     v->r[3].b = (sn * ((0x1.caea66p+12f * p->noise_amp) * kf)) / (sr * a0);
     v->r[3].a1 = (c * -2.0f) / a0;
     v->r[3].a2 = (1.0f - al) / a0;

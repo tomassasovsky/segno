@@ -11,6 +11,7 @@
 #include <stddef.h>
 #include <string.h>
 
+#include "le_math.h"
 #include "meld_dsp.h"
 #include "synth_voice.h" /* LE_SYNTH_BEND, LE_SYNTH_MOD, LE_SYNTH_PRESSURE */
 
@@ -450,11 +451,11 @@ static float env_step(le_meld_env* e, const env_def* p) {
 static float clamp01(float x) { return x < 0.0f ? 0.0f : fminf(x, 1.0f); }
 
 static float knob_pos(float v, float min, float range, float e) {
-  return clamp01(powf((v - min) / range, 1.0f / e));
+  return clamp01(le_powf((v - min) / range, 1.0f / e));
 }
 
 static float knob_value(float p, float min, float range, float e) {
-  return fmaf(powf(p, e), range, min);
+  return fmaf(le_powf(p, e), range, min);
 }
 
 #define MV_ATTACK_MIN 0.0f
@@ -493,10 +494,13 @@ static float env_time(float* pos, float* val, float seconds, float sum, int atta
 }
 
 
-/* The Amp Sustain as the voice reads it: its knob position (a square law)
- * times the matrix's product. */
+/* The Amp Sustain as the voice reads it: its knob position (a square law,
+ * e = 2) times the matrix's product, squared back. Both powers go through
+ * le_powf, not sqrtf and p * p: those differ from powf in the last place
+ * on some inputs, and the renders of chords whose sustain the matrix
+ * scales match Live's sample for sample only with powf. */
 static float amp_sustain(float level, float prod) {
-  return fmaf(powf(clamp01(knob_pos(level, 0.0f, 1.0f, 2.0f) * prod), 2.0f), 1.0f, 0.0f);
+  return fmaf(le_powf(clamp01(knob_pos(level, 0.0f, 1.0f, 2.0f) * prod), 2.0f), 1.0f, 0.0f);
 }
 
 
@@ -1252,7 +1256,7 @@ static float fx_process(le_meld_fx* s, int32_t type, float x, float p) {
         const float v = 1.0f - a;
         y = v == 0.0f ? 1.0f : 1.0f - mm_exp2(mm_log2(v) * s->skew[0].e);
       } else {
-        y = powf(a, s->skew[0].e);
+        y = le_powf(a, s->skew[0].e);
       }
       return x >= 0.0f ? y : -y;
     }
@@ -1369,20 +1373,20 @@ static lfo_rate_out lfo_rate(float knob, float tempo, float mod, double beats, i
   const float lo = 0.01f, mid = 10.0f, hi = 200.0f, half = 0.5f, e_lo = 3.0f, e_hi = 3.5f;
   float pos;
   if (mid > knob) {
-    const float t = powf((knob - lo) / (mid - lo), 1.0f / e_lo);
+    const float t = le_powf((knob - lo) / (mid - lo), 1.0f / e_lo);
     pos = fmaf(1.0f - t, 0.0f, half * t);
   } else {
-    const float t = powf((knob - mid) / (hi - mid), 1.0f / e_hi);
+    const float t = le_powf((knob - mid) / (hi - mid), 1.0f / e_hi);
     pos = fmaf(1.0f - t, half, t);
   }
   pos = pos + mod;
   pos = pos < 0.0f ? 0.0f : fminf(pos, 1.0f);
   if (half > pos) {
     const float u = pos / half;
-    o.hz = fmaf(powf(fmaf(1.0f - u, 0.0f, u), e_lo), mid - lo, lo);
+    o.hz = fmaf(le_powf(fmaf(1.0f - u, 0.0f, u), e_lo), mid - lo, lo);
   } else {
     const float u = (pos - half) / (1.0f - half);
-    o.hz = fmaf(powf(fmaf(1.0f - u, 0.0f, u), e_hi), hi - mid, mid);
+    o.hz = fmaf(le_powf(fmaf(1.0f - u, 0.0f, u), e_hi), hi - mid, mid);
   }
   o.free_run = !retrigger;
   return o;
@@ -2148,7 +2152,7 @@ static void glide_note_off(le_meld* d, int32_t key, uint32_t origin) {
  * slot number among the voice count */
 static void voice_begin(le_meld* d, le_meld_voice* v, const le_meld_key* k) {
   v->copies = copies_per_note(d);
-  v->gain = powf((float)v->copies, -0.5f);
+  v->gain = le_powf((float)v->copies, -0.5f);
   if (d->glide_n == 0) {
     d->chord_timer = (uint64_t)((float)d->sample_rate * 0.0149999997f) + 1;
     d->glide_keys[0] = *k;
@@ -2748,7 +2752,7 @@ static void filter_span(float* a, float* b) {
 static float filter_pos(float hz) {
   float a, b;
   filter_span(&a, &b);
-  return (log2f(hz) - a) / b;
+  return (le_log2f(hz) - a) / b;
 }
 
 /* The Filter Freq target's Hz at position `pos` (the knob plus the
