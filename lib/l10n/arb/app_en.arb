@@ -4522,6 +4522,10 @@
         },
         "description": "An instrument source no instrument names (its slot number, from 1)."
     },
+    "routingInstrumentLabel": "Instrument",
+    "@routingInstrumentLabel": {
+        "description": "The line where an input card shows its port number, on an instrument source's card: instruments have no port."
+    },
     "routingRemovedInstrument": "Removed instrument ({name})",
     "@routingRemovedInstrument": {
         "placeholders": {
@@ -6906,6 +6910,40 @@
     "footMixerInputsPage": "Inputs {first}–{last}",
     "@footMixerInputsPage": {
         "description": "Foot Mixer performance surface: footMixerInputsPage.",
+        "placeholders": {
+            "first": {
+                "type": "int"
+            },
+            "last": {
+                "type": "int"
+            }
+        }
+    },
+    "footMixerInputPage": "Input {number}",
+    "@footMixerInputPage": {
+        "description": "Foot Mixer performance surface: the next-page pedal's title when the Inputs page holds a single jack (#1197).",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "footMixerInputInstrumentsPage": "Input {number} + instruments",
+    "@footMixerInputInstrumentsPage": {
+        "description": "Foot Mixer performance surface: the next-page pedal's title when the Inputs page holds the last jack and then instrument sources (#1197).",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "footMixerInstrumentsPage": "Instruments",
+    "@footMixerInstrumentsPage": {
+        "description": "Foot Mixer performance surface: the next-page pedal's title when the Inputs page holds only instrument sources (#1197)."
+    },
+    "footMixerInputsInstrumentsPage": "Inputs {first}–{last} + instruments",
+    "@footMixerInputsInstrumentsPage": {
+        "description": "Foot Mixer performance surface: the next-page pedal's title when the Inputs page holds the last jacks, numbered first to last, and then instrument sources (#1197).",
         "placeholders": {
             "first": {
                 "type": "int"
