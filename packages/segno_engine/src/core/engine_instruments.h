@@ -21,6 +21,12 @@ extern "C" {
  * allocation failure. */
 int le_instruments_create(le_engine* e);
 
+/* Slot `slot`'s instance of device `device` (LE_INST_DEVICE_*, a known
+ * one): an le_drift, le_operator, le_meld, le_analog, le_electric,
+ * le_tension or le_collision. For tests and the slot code; the audio thread owns it once the engine runs.
+ * NULL for an unknown device or slot. */
+void* le_instruments_device(le_engine* e, int32_t device, int32_t slot);
+
 /* Frees what le_instruments_create allocated (le_engine_destroy). */
 void le_instruments_destroy(le_engine* e);
 
@@ -39,7 +45,8 @@ void le_instruments_block(le_engine* e, uint32_t frames);
 
 /* The two halves of le_instruments_block, which the callback runs around the
  * MIDI drain (review L2): apply the parameter changes and the note rings
- * first, so a MIDI note meets a patch posted before it, then render. */
+ * first, so a MIDI note meets a patch posted before it, then render, which
+ * first holds the voice limit over all of the block's notes. */
 void le_instruments_apply(le_engine* e);
 void le_instruments_render(le_engine* e, uint32_t frames);
 
@@ -72,6 +79,13 @@ static inline const float* le_instrument_bus(const le_engine* e, int32_t slot,
   }
   return e->inst_bus +
          ((int64_t)slot * LE_INST_BUS_CHANNELS + ch) * LE_INST_BUS_FRAMES;
+}
+
+/* Control thread: whether `slot` has a patch or a device requested, so its
+ * source can record (SEG-109). */
+static inline int le_instrument_requested(const le_engine* e, int32_t slot) {
+  return e->inst_patch_requested[slot] >= 0 ||
+         e->inst_device_requested[slot] != LE_INST_DEVICE_NONE;
 }
 
 /* Whether `source` names an instrument slot (#1197 Part 2b). */

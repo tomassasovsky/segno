@@ -49,6 +49,7 @@ typedef enum le_midi_dispatch_kind {
                                 * LE_MAX_CHANNELS / LE_MAX_TRACKS / LE_MAX_LANES
                                 * / LE_MAX_MONITORED_INPUTS / LE_FX_MAX /
                                 * LE_FX_PARAMS / LE_VIZ_POINTS */
+#include "instrument_devices.h" /* LE_INST_DEVICE_COUNT */
 #include "miniaudio.h"         /* ma_device, ma_context, ma_device_id */
 #include "perf_log_ring.h"     /* le_perf_log_ring (performance event log) */
 
@@ -2771,6 +2772,29 @@ struct le_engine {
    * Allocated with the engine. */
   struct le_synth* synth;
   float* inst_bus;
+  /* SEG-109: each device of le_inst_devices (instrument_devices.h) keeps
+   * one instance per slot, LE_MAX_INSTRUMENTS of them in one allocation,
+   * like `synth`; dev[i] is entry i's. A slot renders a device while it
+   * plays it, and while the voices it leaves at a change fade. */
+  void* dev[LE_INST_DEVICE_COUNT];
+  /* Whether slot k's instance of entry i may differ from a freshly
+   * initialised one: set on the audio thread when the slot is given that
+   * device (a plain store; nothing reaches an instance's state before
+   * that), cleared by the reset that re-initialises it. Only an instance
+   * used since its last init, or every one when the rate changes, is
+   * re-initialised by a configure (a device's init is costly), and the
+   * callback's per-block scans (voice budget, render, counters) skip an
+   * unused one: it holds no voice. `inst_dev_rate` is the rate they were
+   * last initialised at. Cleared only with no callback (create, configure,
+   * reopen). */
+  uint8_t inst_dev_used[LE_MAX_INSTRUMENTS][LE_INST_DEVICE_COUNT];
+  int32_t inst_dev_rate;
+  /* audio thread: the device each slot plays (LE_INST_DEVICE_*) */
+  int32_t inst_device[LE_MAX_INSTRUMENTS];
+  /* audio thread: the start counter every instrument numbers its voices
+   * from (le_synth_share_clock, le_drift_share_clock), so the voice budget
+   * can find the oldest voice across them */
+  uint64_t inst_clock;
   /* audio thread: whether this block's buses hold this block's audio (0 for
    * a block larger than the scratch, whose instrument sources then read
    * silence) */
@@ -2778,6 +2802,10 @@ struct le_engine {
   /* control thread: the patch last requested per slot (-1: none), the
    * posting sequence, and the event rings' storage */
   int32_t inst_patch_requested[LE_MAX_INSTRUMENTS];
+  /* and the device (LE_INST_DEVICE_*; 0: none), SEG-109, with the sequence
+   * number of the LE_INST_SET_DEVICE that asked for it */
+  int32_t inst_device_requested[LE_MAX_INSTRUMENTS];
+  uint32_t inst_device_request[LE_MAX_INSTRUMENTS];
   uint32_t inst_seq;
   /* the highest posted sequence, published after each push (release): the
    * callback applies only events at or below it, so both rings give it one
@@ -2794,6 +2822,19 @@ struct le_engine {
   _Atomic int32_t a_inst_param_patch[LE_MAX_INSTRUMENTS]; /* the stamp */
   _Atomic uint32_t a_inst_param_rev[LE_MAX_INSTRUMENTS];
   uint32_t inst_param_seen[LE_MAX_INSTRUMENTS]; /* audio thread */
+  /* a device's parameters (SEG-109), the same way: the bits, the device
+   * request they are for (its LE_INST_SET_DEVICE's sequence number), the
+   * revision */
+  _Atomic uint32_t a_dev_param_bits[LE_MAX_INSTRUMENTS][LE_INST_DEVICE_MAX_PARAMS];
+  _Atomic uint32_t a_dev_param_request[LE_MAX_INSTRUMENTS];
+  _Atomic uint32_t a_dev_param_rev[LE_MAX_INSTRUMENTS];
+  uint32_t dev_param_seen[LE_MAX_INSTRUMENTS]; /* audio thread */
+  /* audio thread: the request each slot's device plays, and whether its
+   * values wait for the fade of the voices the request cut */
+  uint32_t dev_request[LE_MAX_INSTRUMENTS];
+  int dev_values_wait[LE_MAX_INSTRUMENTS];
+  /* published by the callback, read by the snapshot */
+  _Atomic int32_t a_inst_device[LE_MAX_INSTRUMENTS];
   /* published by the callback, read by the snapshot */
   _Atomic int32_t a_inst_patch[LE_MAX_INSTRUMENTS];
   _Atomic int32_t a_inst_voices[LE_MAX_INSTRUMENTS];
@@ -3743,6 +3784,14 @@ struct le_engine {
   int32_t trk_job_tc;
   int32_t trk_job_at_tev;
   le_fx_time at_time;
+  /* Native tests only: the blocks whose track chains ran as jobs, counted by
+   * le_trk_jobs_begin with or without callback telemetry (the workers' job
+   * counts are telemetry). It lives here, not in a static, because the
+   * callback writes it in every such block: a static's page is neither
+   * prefaulted nor fork-shielded (rt_alloc.h), and its first write after a
+   * fork faults on the audio thread unless another thread wrote the page
+   * first. */
+  uint64_t trk_job_blocks;
   /* Each captured input's raw recording (#1805): one mono ring per input
    * in perf.input_mask, the clean sample before its monitor chain, gate,
    * volume and pan, pushed every frame while armed (mix_monitors_frame).

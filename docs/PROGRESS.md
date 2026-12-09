@@ -1,4 +1,4 @@
-<!-- cspell:words heatsinks Omron lofi powf aubio -->
+<!-- cspell:words heatsinks Omron lofi powf aubio BLEP BLAMP unnormalised Clob Sallen linearised transconductance unmodulated Bandpass Lowpass Metalic Wurli MKII Schroeder Fretless Balafon Glockenspiel Perc halvings Inharmonicity travelled Inharmonics atan Freq bilinearly penv mvol retrigger retriggers unsynced Quantizer autocorrelation tfz unmeasured retriggered isolations filt voicecut Unisono pul Geigerzaehler Bellatine Keystrike Numan uncentred dfit Grimer Tesseract Tesseract's auxenv fdrive fltkey keyscale lfofree minatt noteoff penvd rndpan Bassic Bitgrunge's Catchem Filther's Kaneda Werkstuecktraeger Whley Whley's filt nloop avel fleg unmodulated retunes Basscycle rvol mnoise lr spr ccg Clav restruck restrikes restrike prewarping prewarp Floot Halfstep Gametal Plucks Neurotimbre sqperc unstepped fenv scalings fmdrive oscvol unsmoothed relc colfm rand elwork sidebands rescaling lphp circ nornd Detuned Cardano baselined prewarped unnormalized wavenumbers nulled fmaf mt19937 Cytomic diodeshaper buffershaper sqrt glibc libm expf expm logf sinf cosf sincos sincosf tanf tanhf sinhf atanf cbrt acos sinh cosh tanh twiddles clang Ubuntu denormals opbass tess basscycle -->
 # Segno — Progress & Roadmap
 
 <!-- cspell:words hashlib manufacturability unassembled Axicom Mbps raucs multicore smarttune -->
@@ -64,9 +64,761 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-48 | Effects budget from the app's measured headroom: 10-minute untraced in-app ladder at 48 kHz / 32 (build 279); track job 200 → 300 ns, chains on the callback charged 2.5× (`kFxSerialFactor`); 4 inputs + 7 tracks or + 1 output rack fit | in-review | agent-merges | `claude/fx-headroom-1724-p3` |
 | SEG-22 | Effects on more than one core: plan merged (#1517); part 1 merged (#1521); effects that do not fit switch off at record and when the rig comes up (owner's R1, R2) in review; part 2 (track and lane chains) is #1729 | build | needs-plan-approval | `claude/fx-multicore-1515-p1b` |
 | SEG-63 | Console WiFi against an ASUS RT-AX89X with 802.11ax on: firmware already matches Pi OS; brcmfmac options aligned with Pi OS and a troubleshooting note; failure not reproduced, issue stays open until it recurs | in-review | agent-merges | `claude/wifi-firmware-1816` |
-| SEG-109 | Ableton Live device presets on the pedal, Drift first: presets read from the user's own copy; Drift reimplemented to match Live 12.2.7's device, checked against Live's renders, no Ableton code or presets in the repo. Plan approved 2026-11-25 (P1-P6); P1 stereo instrument buses in build | build | needs-merge | `claude/ableton-devices-SEG-109` |
+| SEG-109 | Ableton Live device presets on the pedal, Drift first: presets read from the user's own copy; Drift rebuilt to match Live 12.2.7's device, Segno's own implementation with no Ableton code or presets in the repo: every filter II render reaches the floor of Live's own noise, which Live seeds per instance and never switches off, and filter I reaches its floor on 274 of 287. Plan approved 2026-11-25 (P1-P6); P1 stereo buses, P2 preset reader, P3 the Drift device and P4 its fit in review; the Operator (P7), Meld (P8), Analog (P9), Electric (P10), Tension (P11) and Collision (P12) devices in review; P13, the devices' own math functions (every verification render the same on the pedal as on the Mac), in review | in-review | needs-merge | `claude/ableton-devices-SEG-109`, `claude/ableton-operator-SEG-109-p7`, `claude/ableton-meld-SEG-109-p8`, `claude/ableton-analog-SEG-109-p9`, `claude/ableton-electric-SEG-109-p10`, `claude/ableton-tension-SEG-109-p11`, `claude/ableton-collision-SEG-109-p12`, `feat/engine-own-math-p13` |
 
 ---
+
+## December 2026 The devices' own math functions (SEG-109 P13)
+
+- The devices were matched with Live on the Mac, so they need macOS's libm
+  values; the pedal's glibc differs in the last bit on some inputs of every
+  function they call, and 914 of the 4910 verification renders differed on
+  the pedal. `core/le_math.c` holds Segno's own versions (an `le_` prefix),
+  each computing what macOS's libm computes: in float `expf`, `exp2f`,
+  `exp10f`, `expm1f`, `logf`, `log2f`, `log10f`, `sinf`, `cosf`, `sincosf`,
+  `tanf`, `tanhf`, `sinhf`, `atanf`, `atan2f` and `powf`; in double `exp`,
+  `exp10`, `log`, `log2`, `log10`, `cbrt`, `sin`, `cos`, `sincos`, `tan`,
+  `atan`, `acos`, `sinh`, `cosh`, `tanh` and `pow`. Drift, Operator, Meld,
+  Analog, Electric, Tension and Collision call them.
+- Checked against macOS's libm: every one-argument float function on all
+  2^32 inputs, `powf` with each exponent the devices use on all 2^32 bases
+  and on 1.66e9 random pairs, `atan2f` on 1.6e9 pairs, and each double
+  function on 1.0e9 to 1.5e9 arguments weighted to the devices' call sites
+  plus the edge cases: identical, NaN results included. Builds with Ubuntu
+  clang 18 (arm64) and gcc 13 (x86-64) give the same results; on x86 a NaN
+  argument can come back with another sign.
+- Where Apple clang changed a call (`pow(10, x)` to exp10, a sine and a
+  cosine of one argument to one sincos, `powf` with exponent 1, 2 or 1/2 to
+  x, x x, sqrt x), the device now writes that itself, so every compiler
+  calls the same functions. fft.h takes Operator's twiddles from
+  `le_sincos` and the effects' from the C library, as before.
+- Every verification render of the seven devices is the same on the pedal
+  as on the Mac, bit for bit (3996 of 4910 before), and the Mac's renders
+  are unchanged. The functions cost 5 to 27 ns a call on the pedal, most as
+  fast as glibc's or faster (`expm1f` 1.5 times, `powf`, `pow` and `exp`
+  1.2 to 1.4 times); the renders take the same CPU time as before.
+  `test_engine_le_math.h` checks each function's results on every platform
+  against the Mac's.
+
+## November 2026 The Collision device plays on an instrument slot (SEG-109 P12)
+
+- Live 12.2.7's Collision is described as "Collision: behavior" in the
+  Ableton devices brainstorm;
+  `collision_voice.c` is written from it. `LE_INST_DEVICE_COLLISION` takes
+  a Collision preset's 139 values (`le_collision_param`, each in its own
+  unit), one more entry in the device table.
+- Per voice a mallet and a noise source strike two resonators (beam,
+  marimba, string, membrane, plate as banks of up to 70 modes; pipe and
+  tube as waveguides) in series or parallel, with two LFOs and the
+  per-voice modulation matrix; 16 voices.
+- December 2026: rewritten with no fitting: the engine's 1 ms blocks and
+  their order, every module's arithmetic in its order and precision, the
+  mode tables rebuilt from their rules, the allocator and MIDI cleaner, and
+  the engine's `rand()` generator with its construction draws. Against
+  Live's renders, 122 of 454 fit renders null below -60 dB (4 before) and 2
+  of 157 held out (none before); the rest differ by Live's random draws,
+  which come from one clock-seeded stream shared across the Live Set and
+  cannot be reproduced. The marimba's first five wavenumbers are a stored
+  table with no rule; Segno rebuilds them from the bar's measured partial
+  ratios at four figures, which gives the same values.
+- December 2026, the output stage: Live's device zeroes denormals in its
+  output and limits it to full scale with a linked look-ahead peak limiter
+  (64 samples at 48 kHz, release 5 ms below a gain of 0.85 and 250 ms above
+  0.92, two 33-sample averages on the gain), and a call that ends with the
+  voices stopped hands out silence. Segno does both; its output runs 64
+  samples (1.3 ms) late, which Live hides by delay compensation. The 46
+  renders Segno took above full scale (up to 17.6) now peak at exactly 1,
+  as Live's do; 143 of 454 fit renders null below -60 dB (122 before, 3
+  below -90 both times), held out 2 of 157, and none got worse. Open: the
+  four renders with the fewest random draws reach -87 to -93 dB against
+  Live, a few dB above their seed floor, from a strike a few 1e-5 apart;
+  and Live's noise source renders spread in level far more than Segno's
+  seeds (most 3 to 7 dB louder), likely from the stream the Live Set's
+  instances share.
+- A voice with two 70-mode resonators costs 1.8 to 6.4 us per
+  millisecond on the dev machine (the string the most), 16 of them 57 to
+  67; a device is 0.8 MB.
+
+## November 2026 The Tension device plays on an instrument slot (SEG-109 P11)
+
+- `LE_INST_DEVICE_TENSION` takes a Tension preset's 107 values
+  (`le_tension_param`), one more entry in the device table. Per voice a
+  two-rail waveguide string struck by a hammer (or one that bounces),
+  plucked or bowed, with a damper, a finger on a fret, a pickup and a
+  pitch shifter for pitches above the strike; Analog's filter, envelope,
+  LFO and amp; the voices' sum through the body and its soundboard; 32
+  voices in 1 ms blocks as Live runs them.
+- 2026-12-02: rebuilt part by part to match Live 12.2.7's Tension
+  ("Tension: behavior" in the Ableton devices brainstorm), replacing the
+  model fitted from renders; the generic modules are Analog's, the same
+  code in both devices.
+  `aas_parts.h` goes.
+- Against Live's renders: 376 of 436 fit renders and 100 of 201 held out
+  below -90 dB (373 of 377 and 96 of 100 with no random source); the fitted
+  model nulled 61 and none. What stays
+  apart is Live's random draws (Keyboard and Vibrato Error, the LFO's
+  random waves) and eight renders: one mono chord whose simultaneous
+  releases reach the device in another order, and two gliding presets
+  whose notes above C4 differ slightly (open).
+- 2026-12-08: the check now runs ten 512-sample calls between the
+  engine's build and the render, as Live's renders show: the transport's
+  clock and the idle voices' round robin count from the build, so the
+  synced LFOs and the idle voices' vibrato now null (11 more renders).
+- 2026-12-08, from the PR's review: a note below the rail's range (under
+  about 11.8 Hz at 48 kHz) or a bend down past it keeps the longest string
+  the rail holds, the pitch shifter's period stays inside its history and
+  its delay wraps into the period (the top keys bent far up no longer sit
+  at the clip), the shifter's tables are built once under pthread_once,
+  any waiting event wakes an idle device so expression moves no longer
+  crowd out the next note, the event queue keeps room for every release,
+  a new key past 128 is refused, and a seed of 2^31 - 1 no longer stops
+  the random stream. No render of the check moves.
+- 2026-12-08, from the review's second round: the voice budget fades only
+  the oldest note with its unison copies, over 3 ms (it cut the whole
+  device, held keys included); a released note counts as let go while
+  other keys are down; the voice limit caps the notes and the unison
+  copies. A chord's notes, which share one origin, each hold their key
+  until the origin's note-off. A delayed unison copy's queue makes room
+  instead of dropping a release, and Cut fades over 3 ms. A delayed copy
+  whose first copy goes quiet before the copy's strike stays silent, as in
+  Live. No render of the check moves: 637 of 637 the same as before.
+- Details the fit had missed: the engine rebuilds itself at load
+  for any rate but 44.1 kHz and keeps a value on a whole step as its own
+  six-figure text; the filter's adapter keeps its own knobs; a voice ends
+  on a follower after its filter; the engine never stops, so the body runs
+  from load on; the soundboard's lengths and the formant vowels are Live's
+  data, with no rule behind them.
+- A voice costs about 1.3 to 1.6 us per millisecond on the dev machine,
+  the body 0.4 more, an idle device 0.45. A device is 3.3 MB.
+
+## November 2026 The Electric device plays on an instrument slot (SEG-109 P10)
+
+- `LE_INST_DEVICE_ELECTRIC` takes an Electric preset's 33 values
+  (`le_electric_param`), one more entry in the device table. Per voice a
+  mallet pulse and a damper burst ring a fork of four resonators (tone
+  bar, tine, tine partial, a fixed-pitch "mallet noise"), heard through
+  the electromagnetic or the electrostatic pickup, in 1 ms blocks as Live
+  runs it; 32 voices.
+- 2026-12-02: rebuilt part by part to match Live 12.2.7's Electric
+  ("Electric: behavior" in the Ableton devices brainstorm), replacing the
+  model fitted from renders.
+- Against Live's renders: 12 of 142 fit renders and 2 of 37 held out
+  below -60 dB, median -31 dB. The rest differ by the damper's noise
+  (never off: 0.032 at the knob's 0), which draws on the C library's
+  clock-seeded stream that Live's whole Set shares. The fitted
+  model it replaces: none below -60 dB.
+- Details the fit had missed: Live sets the values before the
+  rate, and the engine rebuilt for the rate keeps some values as its own
+  six-digit text and ramps the force gains and the volume from it; a
+  repeated key keeps its old voice ringing; the master runs on 3 s after
+  the last voice.
+- A voice costs about 0.8 us per millisecond on the dev machine with the
+  R pickup, 1.5 with W. A device is 41 KB.
+
+## November 2026 The Analog device plays on an instrument slot (SEG-109 P9)
+
+- Live 12.2.7's Analog (the device, then its formant filter) is described as
+  "Analog: behavior" in the Ableton devices brainstorm; `analog_voice.c` is
+  written from it. `LE_INST_DEVICE_ANALOG` takes an Analog preset's 171
+  values (`le_analog_param`: the device's own, then two chain blocks of 67).
+- Two chains per voice, each an oscillator (sine, saw, rectangle, noise,
+  sub or sync), a filter (all ten types, the formants among them) with its
+  drive, an amp, an LFO and two looping envelopes, plus noise, glide with
+  key priority, vibrato and unison of 2 or 4 copies.
+- The slots reach every device through one table of functions
+  (`instrument_devices.c`), so a device is one entry; each keeps its own
+  instances, so a device change still fades the old voices out under the
+  new ones.
+- Fitted against 178 Live renders: levels, routing, pan, envelopes and
+  loops, the LFO waves, glide, the filters and drive within 0.1 to 2.5 dB
+  rms (round totals 1.9, 1.4, 1.9). Measured from the renders:
+  the balance's direction, the sustain stage and loops, the glide time's
+  curve, the unison offsets' pattern, the LFO triangle's start and the
+  noise ramp; the unison detune is ExpZ(0.001, 1) octaves (the unison Tension
+  shares: copies an octave apart at full detune);
+  the filter envelope's depth is 16 u^4 octaves (the filter Tension
+  shares), which brought the factory presets from 13.5 to 5.3 dB.
+- 23 factory presets, octave bands rms: 13 within 2.2 dB; Kick Complex
+  Perc (26.5) is the open one.
+- The strict score (third-octave x 50 ms cells, the attack, stereo, f0,
+  level, onset) passes 171 of 201 renders (from 91), 5 of the 23 factory
+  presets (from 0): the oscillators start and band-limit as Live's do,
+  13 samples late, the rectangle without its DC offset (most of the
+  presets' 2 to 6 dB excess), the amp envelope per sample with a start
+  ramp, the tempo divisions and LFO depths on the amp, the mono
+  retrigger. Round 4 added Keyboard Stretch and Error, the pan's knob law
+  and free LFO starts: 206 of 266 fit renders, 14 of 41 presets, 10 of 58
+  on the held-out round (from 8). Left: Live's early note-ons (most of the
+  held-out failures), the unison delay, the pitch envelope at full depth;
+  segno-analog-fit5 isolates event timing, velocity, chords, range and
+  Live's own spread on the random sources. Round 5: the amps' start ramp
+  is the device's, the free LFO runs from the device's start, Keyboard
+  Error is uniform: 240 of 307 fit renders, 13 of 58 held out. Live's
+  later note events land 8 to 68 samples early, beyond any in-block snap.
+  After round 6 (scored with per-note alignment, from 239 of 345 and 10 of
+  58 held out): the oscillator's 40-sample pitch tick with its period
+  ramp and the pitch envelope 3.5 % longer (Kick Complex Perc from 26 to
+  0.4 dB), the cubic 2^x on the keyboard pitch, Free Run ignoring the
+  release (Zap 25 to 9), a free LFO and a Legato filter envelope kept per
+  device voice (Rhythmic Octaves Bass 17 to 10), no glide between a
+  chord's keys in Const mode: 246 of 345 fit renders, 17 of 79 factory
+  presets, 10 of 58 held out (median 3.89 dB). Left: Live's onset hump on
+  fast upward sweeps, the LFO rate's dips, the random sources;
+  segno-analog-fit7 (39 renders) isolates the first two and the per-voice
+  state.
+  Round 7 (segno-analog-fit7): the pitch envelope's length per time knob
+  and a 0.1 s run-on of a Legato filter envelope after its voice goes
+  quiet: 248 of the 345 earlier fit renders (281 of 384 with round 7), 18 of 79 factory presets; round 7 itself 33 of 39 (the free LFO's run-on between
+  notes is left), 10 of 58 (median 3.89 dB) held out. Analog keeps velocity / 127 (its
+  renders fit it better than the other AAS devices' (velocity - 1) / 126),
+  and its release tails end at the release's end, with no early cut.
+  Judged against Live's own copies (segno-analog-val3, val4): 11 of 58
+  held out; the unison delay is behind four of the deterministic failures.
+  Copy k of a unison voice now starts k delays in, as uni4-dly-100 shows
+  (fit 286 of 384 before and after); segno-analog-fit8 (40 renders) reads
+  the delay itself, the free LFO's run-on, the steal order and the Kick's
+  and Saw Pure Muted Bass's higher notes. Seven shared causes found by sorting
+  the held-out failures and fitted on fit renders (a free S&H holds 0 for
+  its first cycle, a fresh voice's free LFO runs from the device's start,
+  a mono key change restarts retriggered LFOs, no floor on Q, a mono
+  vibrato runs on through silence, no sub in Sync mode, an unclamped pan
+  angle): fit 290 of 384, factory presets 22 of 79, held out 15 of 58.
+  Rounds 8 and 9 (77 renders, five seeds): a delayed unison copy starts
+  4 (kD + 13) / P cycles on and releases k delays late; a device voice
+  stays busy 0.1125 s after it goes quiet, its free LFOs running then and
+  while another voice sounds, and fresh voices' LFOs run from the
+  device's first note: fit 312 to 325 of 461, factory presets 24 to 25,
+  held out 16 of 58. The steal order (oldest first), the mono LFO restart,
+  Q without a floor and the stretch law on mono voices are confirmed.
+  Round 10 (no new renders): how the oscillators start: a 41-sample pitch
+  tick with a
+  40-sample period ramp, no phase reset at a note, a fresh voice starting
+  at C4, the saw without latency, a voice's oscillators running on 0.101 s
+  and then standing still, delayed unison copies at the last pitch until
+  their note; measured: a poly note takes the voice that last played its
+  key, else a fresh one, and a sync saw restarts at its master's impulse.
+  The scratch harness places Live's events as its export does. Fit 333 to
+  366 of 461 and factory presets 25 to 37 (round-7 rule); 326 to 364 and 26
+  to 36 of 79, held out 16 to 18 of 58 (round-8 rule). Kick Complex Perc, Strings Detuned Pad
+  and Dual OSC Rubber Bass pass on their own notes; Dual OSC Buzz Lead's
+  silent sync rectangle is open.
+- 2026-12-02: rewritten module by module, no fitted values left: Live's
+  32-voice patch in 1 ms blocks, its cubic 2^x and quintic sine, the
+  band-limited oscillators, the filters' three rounding forms, the
+  envelopes, LFOs, router, amps, glide, vibrato, unison, the Smart allocator
+  and mono stack, the load's second pass of parameters.
+  `analog_voice.c` against Live's renders: 381 of 547 fit renders below -60 dB, 339
+  below -90 (315 of the 376 without a random source; the model before nulled
+  none), held out 7 of 202 (5 of the 8 without a random source; most factory
+  presets use Live's clock-seeded random sources or its free LFOs, which
+  differ between Live's own repeats). The formant filter uses the vowel
+  table Live's Analog stores (60 floats), and its renders null at -118 to
+  -121 dB (-61 before). Open: ulp-level drift in the LFO and pitch envelope,
+  a vibrato fade-in, and Live's renders cutting a release at multiples of 1536
+  samples.
+- 2026-12-08: a load leaves each knob where the engine's own rebuild does:
+  a preset at the position of the engine patch's value keeps that value,
+  and a whole position keeps the six-digit text of the saved state; the
+  vibrato depth runs up to 1/6 octave exactly. Every render without a
+  random source now nulls below -100 dB against Live's: the 376 fit ones
+  (from 307) and the 8 held out (from 4); all renders, 411 of 547 fit and
+  13 of 202 held out. The release cuts at multiples of 1536 samples are not
+  the device's: the check plays silence for the call in which the device
+  reports it can stop, which Live's renders show. Left: the renders
+  that hear a random source or a free or synced LFO.
+- A voice of two saw chains costs about 2 us per millisecond on the dev
+  machine; a device holds 32 voices (540 KB).
+
+## November 2026 The Meld device plays on an instrument slot (SEG-109 P8)
+
+- 2026-12-08: the last gaps closed: the device Volume reads its
+  knob at a power of 2.5 and keeps its position (the one-ulp gain every
+  render showed), Basic Shapes keeps its weights at a ramp's end, Filter
+  Freq keeps its position and plays 20480.0977 Hz at the top, Note into
+  Filter Freq scales its amount by 0.1, and the mod wheel and pressure
+  are smoothed per copy (10 and 20 ms; no render moves them, a unit test
+  covers them). Reset off starts at phase 0 by the oscillator's zero
+  generator state. Renders below -60 / -90 / -120 dB: fit 588 / 587 /
+  583 -> 588 / 587 / 587 of 730, held-out 43 / 42 / 25 -> 43 / 42 / 40
+  of 316; exact nulls 24 -> 605. No deterministic render got worse.
+  Open: unison copies' whole-cycle start phase matches the renders
+  without a rule; Woozy Bass and Werkstuecktraeger on the held-out notes
+  part by an ulp mid-note (-116, -118 dB); Use Scale (Segno sends no
+  scale).
+- 2026-12-02: matched to Live 12.2.7's Meld part by part (no fitting) and
+  checked by nulling against Live's renders sample by sample with a
+  verification harness outside the repo:
+  envelopes, the parameters' knob mappings, every oscillator, every
+  filter, the output stage (new `meld_mix.c`: tone, gains, drive,
+  limiter), voices and allocation, both LFOs, the matrix and its targets
+  with Live's timing, setters that re-time a running envelope stage.
+  Renders below -60 / -90 / -120 dB: fit 30 / 20 / - -> 588 / 587 / 583
+  of 730, held-out factory presets 0 / 0 / 0 -> 43 / 42 / 25 of 316;
+  static patches null at -136 to -140 dB. Not nulling: the random
+  oscillators and the Random source (Live's own repeats of them differ),
+  Use Scale. The
+  values Live's Meld uses with no rule for them (the FM ratios, the Swarm
+  stacks, the filters' shaper tables) are kept bit for bit. Meld builds
+  with `-ffp-contract=off`. Details: "Matching Live's Meld sample by
+  sample" in the Ableton devices brainstorm.
+- Live 12.2.7's Meld is described as "Meld: behavior" in the Ableton
+  devices brainstorm; `meld_voice.c`, `meld_osc.c` and `meld_filter.c` are
+  written from it.
+  `LE_INST_DEVICE_MELD` takes a Meld preset's 1082 values (`le_meld_param`:
+  two engine blocks of 60, the device's own, then the 50 x 19 modulation
+  matrix) through the same slot API as Drift and Operator.
+- Two engines per voice, each one of 25 oscillators (all built) and 17
+  filters (all built), an Amp and a Mod envelope, LFO 1 with six generators
+  and 19 transformers, LFO 2; the matrix's sums and gain products; unison
+  up to three copies with Spread; Mono, legato and glide; the per-copy
+  drive and limiter.
+- Meld's Bandpass, Lowpass and Highpass are its own code now (written
+  2026-12-02); `osr_section.h` is gone and `ms2_section.h` stays
+  Drift's and Operator's.
+- Fitted against 282 Live renders: the output chain, levels, pan, tone,
+  drive, limiter, tuning, unison, envelopes, both LFOs and every matrix
+  target within 0.1 dB rms; most oscillators within 0.6 and 13 of 17
+  filters within 0.5. Measured from renders: the matrix
+  targets' scales, the times' and rates' cubic knob positions, where the
+  limiter listens, Sub's clip, the comb's loop length.
+- 21 factory presets, octave bands rms: 14 within 1 dB, Sugar Bass among
+  them once a third round measured the note's key tracking of Filter Freq;
+  that round also settled Chord's fourth voice and Square Sync's second
+  slave. The Highpass is Segno's model of the MS-20 high-pass circuit
+  (within 2.6 dB short of full drive); Lively Ringer is 9 dB off.
+- The strict score (50 ms third-octave cells, the attack in 5 ms frames,
+  stereo, pitch) passes 261 of 339 renders and 10 of 21 presets (from 245
+  and 8): linked envelopes carry the matrix, Chord's tones start in phase,
+  the Mod envelope's tick timing, Note into Tone, the free rate curve, the
+  Quantizer, Tarp's sweep and the membrane's modes. Most of the rest is
+  random (Pulsate, Swarm, Rand, S&H). With the scoring's three seeds and
+  the random sources reaching LE_SEED: 309 of 385 renders and 16 of 21
+  presets after a fourth round (the Bandpass's drive ends) and the
+  held-out round's lesson (stealing counts fading voices and drops a note
+  with no victim): 13 of 84 held-out presets, from 8. A fifth round
+  confirmed the stealing on five fit renders and showed the LFOs' random
+  draws repeat on every note and instance. Measured from Live's renders
+  (rounds 7 and 8): the Pulsate, Wander and S&H
+  sequences, Fold FM's eight intervals at position 7 M1^2, the times'
+  fourth-power law, the triad's octave doubling, a 4.8 ms gain smoothing
+  and the Mod envelope's legato restart: 484 of 559 fit renders and 13 of
+  21 presets (from 333 of the same 559). Round 9 settled the Filther's
+  settled start and, with the training phrase, Mono's LFO hand-over: 493
+  of 573 fit renders, 13 of 21 presets, 15 of 84 held-out (tf mean 5.07
+  to 4.32 dB). Round 10 measured free LFOs running from their voice's
+  first note through silences, a silent voice's oscillator starting as
+  Reset does, and Bitgrunge's skips (now a table): 503 of 594 fit
+  renders, 13 of 21 presets, 17 of 84 held-out (tf mean 4.2 dB). Live's
+  Noise Loop is a fixed noise sequence, not yet measured. With Live's
+  spread from five instances: 19 of 84 held-out. Round 11 measured the
+  Vowel filter's formants and resonance: 522 of 618 fit renders, 13 of 21
+  presets, 24 of 84 held-out (tf mean 4.05 dB). Noise Loop is now Live's
+  generator: 528 of 618 fit
+  renders, 27 of 84 held-out. The held-out failures sorted by kind gave
+  four details, each fixed on fit renders: the voice end measured to the
+  sample (every Noise Loop note after the first now matches Live's), a
+  legato restart lets the oscillator run on, a single copy's voice
+  offset follows its Spread source, Harmonic FM's modulators go by
+  parity: 537 of 618 fit renders, 14 of 21 presets, 32 of 84 held-out
+  (tf mean 3.88 dB). Round 12 measured the voice end's level (it scales
+  with Volume and holds in unison) and Note into an Amp attack of 0 (the
+  attack the matrix sets at the first tick is played). Envelope positions
+  are now double, and the output gain is 0.5 again (the 0.4988 before was
+  a measurement error). At five seeds: 554 of 644 fit renders, 13 of 21
+  presets, 34 of 84 held-out (from 33; tf mean 3.90 dB). Round 13 and the
+  Sub: the Sub written to match Live's (its A6 renders match to the
+  sample), the limiter hearing a peak envelope, engine B's
+  first tick taking its own attack: 572 of 657 fit renders, 13 of 21
+  presets, 34 of 84 held-out. Round 14 (Gotta Catchem's looping Mod
+  envelope under a moved decay, its engines alone) is built.
+- A voice with both engines on a Basic Shapes saw and SVF 12 costs 1.8 us
+  per millisecond on the dev machine; MS2 6.8, a Swarm 3.7, three unison
+  copies 5.6.
+
+
+---
+
+## December 2026 Drift rebuilt part by part (SEG-109 P4)
+
+- `drift_voice.c` is rewritten part by part to match Live 12.2.7's Drift, in
+  Live's operation order and precision (fused steps as `fmaf`, f64 where
+  Live uses f64, contraction off): oscillators and their shapes, noise, the
+  mixer and its output limit, filter I (the zero-delay loop), filter II (the
+  Sallen-Key MS-20 sections built from their components), the high-pass,
+  envelopes, the cycling envelope, the LFO, the matrix and the
+  phase-modulation routes, glide, Drift Depth (an mt19937 seeded with the
+  Serial Number, which replaces the measured per-voice tables), voices in
+  blocks of four, allocation, the voice modes and the parameter curves. The
+  data with no rule behind it (the per-key tuning, filter II's diode and
+  buffer splines, Unison's detunes) is kept as data, which reproduces the
+  device. HiQuality stays without effect: Live's renders
+  run at the host rate.
+- Verification tools (outside the repo): a C harness rendering a preset
+  through `drift_voice.c`, an `.adv` converter, and a compare reporting the
+  residual after first-note alignment and the floor two of Segno's own
+  random draws leave.
+- Deterministic renders (no audible noise source, no Sample & Hold or
+  Wander): fit 354 of 372 below -60 dB (from 1), 59 below -90 (from 0);
+  held-out 33 of 35 below -60 (from 0), 15 below -90. Filter I renders
+  stop at the floor of its OS-seeded injected noise (-48 to -81 dB): 267
+  of 277 reach it. Filter II has no such noise: 95 of 95 fit renders below
+  -60 dB, 59 below -90.
+- Second pass (2026-12-02): the parameter conversion and the noise floor.
+  Live turns a stored value into the position the device reads in
+  f32, through each parameter's converter (linear, power, bipolar, two
+  segments, exp2), and Segno now runs those formulas instead of a double
+  inverse; the mixer gains' curve is two segments meeting at -42 dB a
+  tenth of the way up. The noise's gain is sqrt(rate / 48000) x 0.25667 x
+  max(level, 1e-4), its level 0 when switched off: Segno's noise was 3.9
+  times too loud, and Live's noise never switches off.
+- That floor is why nothing nulls to -100 dB: every Live render carries
+  OS-seeded noise at least 80 dB below full noise level, so two of Live's
+  own renders of a patch differ. Every filter II render (fit 95, held-out
+  25) now sits at the floor two of Segno's own draws leave, within 1 dB
+  (residual minus floor is below the estimate's spread on 112 of 120);
+  filter I renders sit at their injected noise's floor, 274 of 287. Below
+  -60 / -90 / -100 dB, before and after: fit filter II 95/59/17 and
+  95/53/13, held-out filter II 24/15/2 and 25/9/0 (Segno now plays its own
+  floor noise, so its residual holds both draws); fit filter I 259/0/0 both
+  times; held-out renders with audible random sources: median -10.2 dB
+  before, -19.6 after (the noise level).
+- What does not null: the OS-seeded sources (the noise at every level,
+  filter I's noise, Sample & Hold, Wander); chaotic patches that amplify
+  that floor (held-out `v-rogue` after 4.1 s); notes Live's host delivers
+  a sample late in long sequences (`dk-*`, `dv-poly-hi2`, `free-tie-*`; no
+  rounding of the beat times explains which).
+
+## November 2026 The Operator device plays on an instrument slot (SEG-109 P7)
+
+- `LE_INST_DEVICE_OPERATOR` takes an Operator preset's 507 values
+  (`le_operator_param`: four operator blocks of 98, then the device's own)
+  through the same slot API as Drift. Its behavior is written as "Operator:
+  behavior" in the Ableton devices brainstorm; `operator_voice.c` follows
+  it, and every part is checked by nulling Segno's renders against Live
+  12.2.7's renders of the same presets.
+- Four table-lookup operators in the eleven algorithms, 23 waveforms (User
+  waves built on the thread that sets the values and handed to the audio
+  thread without a lock),
+  Antialias at 2x with band-limited tables, Tone, feedback on the
+  unmodulated operators, the shared envelope engine with its loop modes and
+  time scaling, the LFO and pitch envelope, the modulation routes, Spread,
+  glide, Retrigger Mode and the voice table up to 48.
+- The filter: Clean, and the OSR, MS2, SMP and PRD circuits (low- and
+  high-pass, 12 and 24 dB; OSR also band-pass, notch and morph) as circuit
+  models solved per sample in double precision. A filtered voice's output
+  fades over 1 ms once its carriers begin their last fade. The shaper's
+  curves, sampled into tables, run at 2x.
+- 2026-12-02: null tests on 568 fit renders and 183 held-out ones: 307
+  below -60 dB, 281 below -90 and 260 below -100; the held-out set 18, 12
+  and 5 (from 272, 246, 219 and 15, 9, 3 before the circuits, the end fade
+  and the glide start). Waveforms, the 11 algorithms, feedback, envelopes,
+  loop modes, the LFO, the routes, the event envelopes, steals, Antialias,
+  the shaper, glide and every filter circuit null to -100..-150 dB where
+  nothing random is in play. Still open: the slow drift of dense FM
+  chains (-80 to -90 dB), OSR held in self-oscillation (-68 and -54 dB at
+  300 Hz and 1 kHz, where the resonance amplifies differences of one unit
+  in the last place), three presets that combine several features at once,
+  and everything random per instance (random pan and phases, S&H and noise
+  LFOs, Noise White).
+- 2026-12-08: 320 below -60 dB, 309 below -90 and 303 below -100; the
+  held-out set 20, 15 and 10. The wave tables follow a 4096-point FFT whose
+  every rounding Live's renders fix (Saw and Square amplitudes in single
+  precision), which closes the dense FM chains (alg-00 to alg-09 and fm-b
+  to the bit) and the basscycle presets; Saw D's ramp and the Antialias
+  decimator use fused multiply-adds; the LFO at full amount runs an
+  operator's phase backwards; a tick hands the LFO's output to its
+  destination B after the tick's sample; and the modulators fade out with
+  the carriers. Still open: an operator Volume stored as a round number
+  reaches the voice a unit in the last place off (0.5 as 0.50000006), which
+  is the whole residual of seven tone and FM renders; the OSR
+  self-oscillation renders, whose circuit matches Live's on the same input,
+  likely from the same kind of conversion of the cutoff; tess and opbass;
+  and everything random per instance.
+- Round 7 and the held-out round (scorer round 2): Sync on the song's
+  sixteenths, LFO Rate and the crossfades taking controllers as bipolar
+  (Analog Bouquet Brass now passes), the MS2 high-pass's damping, legato
+  keeping the first note's key scaling. 324 of 349 fit renders, 9 of 10
+  presets; held out 32 of 67 (from 29). Live's random pan and phases
+  differ between instances, so Segno draws its own. Round 8 (81 renders)
+  plays the failing held-out kinds with another phrase.
+- Round 8: the pitch envelope moves the LFO rate in ratio, the Volume
+  route scales the voice's output (not the modulators, after the
+  shaper), Res takes controllers as bipolar, a loop's restart runs a
+  minimal attack. 335 of 390 fit renders (round 8 13 of 41, from 9), 8 of
+  10 presets; held out 35 of 67 (from 32).
+- Round 9: the pitch envelope's one-pole keeps one shape whatever its
+  span, Res, Filter Drive and Aux Env are gain destinations, OSR's
+  self-oscillation refitted, envelope segments last whole samples. 363 of
+  419 fit renders (round 9 23 of 29), 8 of 10 presets; held out 36 of 67.
+- Held-out pass: Beat and Sync retrigger a whole period after their start,
+  a releasing envelope ends at 10^-3 and its voice a block later, a chord
+  joining a voice that took a sounding one's place does not glide. 365 of
+  419 fit renders, 8 of 10 presets; held out 38 of 67.
+- Round 10: each of Spread's two voices draws its own random pan (a fixed
+  pan scales them by one law). 371 of 427 fit renders, 8 of 10 presets;
+  held out 39 of 67 (five Live copies per random preset).
+- Round 11: OSR damped at resonance 1 (no self-oscillation there) and
+  without drive in Morph mode; Spread draws nothing per voice beyond its
+  pans, the truncated table read and the sample-and-hold LFO match Live.
+  387 of 452 fit renders, 8 of 10 presets; held out 39 of 67.
+- Held-out pass 2: a note that takes a sounding voice's place waits for
+  its 1 ms fade (Live's pending queue), and parameters apply per 16
+  samples (Nebulae Keys' audio-rate sample-and-hold), the voice end kept on
+  a 32-sample grid. 391 of 452 fit renders, 8 of 10 presets; held out 41
+  of 67 with three seeds; with the scorer's five, 399 of 452, 9 of 10
+  presets and held out 48 (seven random presets
+  had failed on three seeds drawing the first note's pan near the
+  sides). Round 12 (23 renders) asks
+  Live for each destination's control rate, the steal wait, the pitch
+  multiplier through zero and the first random pan.
+- Round 12 (17 renders and copies): gains, pan, FM Drive and the pitch
+  follow Live's 16-sample control rate to the dB, the steal wait matches
+  to the sample, the LFO's routes into Filter Freq and Tone pass smoothers
+  (the filter's own, and 200 Hz); the first random pan is not special.
+  Five seeds: 413 of 469 fit renders (the earlier rounds 399 of 452,
+  round 12 14 of 17), 9 of 10 presets; held out 48 of 67.
+- Round 12's open questions: Tone's low-pass acts on the modulator's
+  change and the phase accumulates it (an LFO on Tone needs no smoother),
+  the saw LFOs turn back over the last 1/256 of a cycle (the pitch through
+  zero is the plain 1 + L), and PRD's high-pass is a ladder of high-passes.
+  With the scorer's round 8: 419 of 469 fit renders (from 415
+  re-scored), 9 of 10 presets; held out 50 of 67 (from 49). Round 13 (26 renders) asks Live for the LFO shapes'
+  turns and smoother, Release Bass taken apart, OSR's even harmonics and
+  MS2's loud saw.
+- Noise Looped as Live's generator (a fixed
+  seed, so the same table in every instance), and every operator reads at
+  its advanced phase: 423 of 470 fit renders, held out 50 of 67.
+- A voice costs 2.7 us per period at 48 kHz on the dev machine, 4.5 with
+  Antialias (a Drift voice 7.1).
+
+## November 2026 Drift against Live's strict score (SEG-109 P4, round 5)
+
+- A stricter score (third-octave x 50 ms cells, the attack, stereo width,
+  pitch) showed what still differed. Fixed from Live's renders: a free
+  LFO starts at its shape's start phase when the voice blocks reset and
+  runs while idle; Reset Oscillator Phase makes a note on a sounding voice
+  wait 1 ms while it falls silent, then restart (Mono legato too); glide
+  moves in hertz (0.144 x Glide); filter II starts at rest (no -43 dB
+  transient at note start) with its diode slope at 2.21; the filter path
+  gains (0.15 and 0.37 dB high); Sample & Hold starts on a drawn step;
+  Shark Tooth runs backwards in time, with narrower top widths.
+- Strict score: 164 of 224 fit renders before, 171 of 200 after (the
+  scorer's round 2 sets aside renders named `-r<n>`); factory presets 0
+  to 1 of 5 (Euphoria Lead).
+- What still fails is Drift Depth (Segno's tuning values are its own by
+  rule; with Live's table in a scratch check the drift renders passed) and
+  random sources (noise, Sample & Hold) that no render can match draw for
+  draw. Round 16: key tracking is a blend in hertz ((1 - t) + t f / 440,
+  which fixed Bloom Pad's filter peak), and Live's drift is the same in
+  every instance. Strict score 207 of 244 with round 16; held-out 8 of 89.
+- Round 17: Drift Depth now uses Segno's own tables with the statistics
+  measured on Live (per key: mean +1.18, spread 3.63 cents per unit,
+  neighbours correlated 0.53; per voice: mean +2.26, spread 7.2,
+  independent), and Unison's lanes run sharpest first as Live orders
+  them. Strict score 204 of 263 (presets 0 of 5); with measured values in
+  a scratch build 245 of 263: 41 renders fail only on the exact drift
+  values.
+  Held-out: 8 of 89 (14 of 89 with the measured values).
+- Drift Depth uses the per-key and per-voice tables measured from Live's
+  renders (round 17). Strict
+  score 247 of 263, factory presets 3 of 5 (Bloom Pad, Euphoria Lead,
+  80s Tape).
+- Round 18 (51 renders): keys outside C1..B5 carry no drift offset, the
+  per-voice offset does not depend on the key, the per-key offset follows
+  the key played, and C1..F#1 are remeasured (round 17's windows were too
+  short there). A Ratio-mode LFO follows a Mono lane's octave (Crunch
+  Arcade: pitch an octave off before, tf 11.8 to 3.1), and the cycling
+  envelope in Ratio mode on a pitch slot is phase modulation (Bellatine:
+  336 cents sharp before, tf 15.7 to 2.9). Strict score 252 of 296 before
+  and after with round 18 included, factory presets 3 of 5; held-out 14 of
+  89 (Bellatine and Crunch Arcade much closer, still failing).
+- Round 19 (39 renders): Osc 2 has its own per-voice drift offset on top
+  of Osc 1's (tape-chord's stereo 1.87 to 0.04 dB); the voice's output
+  clip is 0.35 and the filter input's negative side runs on to -1.6 (hot
+  inputs into either filter within 1.7 dB rms, from up to 8.4); the
+  cycling envelope's phase modulation is centred on its middle; the Ratio
+  rates follow the per-key drift. The Key source, Pulse's shape clamp and
+  when a releasing voice is free already matched. Strict score 300 of 335
+  (round 19 included; 264 of the 296 scored before, from 252), factory
+  presets 3 of 5; held-out 45 of 89, from 14.
+- Round 20 (16 renders): Drift Depth's per-voice tables follow the
+  preset's SerialNumber (clamped to 0..8388607; each serial its own
+  values, the per-key table shared). Segno carries the measured tables of
+  the factory presets' serials (0, 2217915, 8388607) and serial 0's for
+  any other; SerialNumber is a new device parameter
+  (`LE_DRIFT_SERIAL_NUMBER`), which the preset reader must pass. Monday
+  Morning, Synth on Screen, Grimer Bass and Game Console now pass. Strict
+  score 318 of 351 (rounds 19 and 20 included), factory presets 3 of 5;
+  held-out 47 of 89.
+- Filter I's resonance shaper drive fitted (self-oscillation level within
+  0.2 dB, the long-open f1-1k-r1): 319 of 351; held-out 49 of 89 with
+  five Live copies per random preset (17 of its 40 failures random, 23
+  deterministic, most in time structure: beating, Stereo side, release
+  tails, Mono). Round 21 is built for Mono note handoff.
+- Round 21 (19 renders): Mono's handoff already matched (every synthetic
+  render passes); a Mono lane an octave or two down keys as the note it
+  plays (key tracking, Key source, per-key drift): Rogue tf 3.2 to 1.8,
+  Sol Bass 4.5 to 4.2, held-out Gear Shift passes, AG Bass, Rogue and
+  Sol Bass close. Strict score 335 of 370 (round 21 included), factory
+  presets 3 of 5; held-out 50 of 89.
+- Round 22: the oscillators' start phases already match Live's. Sample &
+  Hold and Wander now follow Live's generator and its stepping (every voice
+  tick, two steps at a block reset and at a retriggered note, the starting
+  lane taking lane 0's values). Strict score 354 of 390 (round 22 included);
+  round 23 is built for Stereo voice pairing.
+- A silent voice in a running block runs its whole chain: its filters
+  keep the state its turning oscillators give them, a note on it starts
+  from that state (from rest with Reset Oscillator Phase on), and a
+  released voice keeps sounding below its threshold until the block
+  stops. Toy Helicopter, Transistor Reeds, Wave Pad, Echo Bells, 80s
+  Tape, Darkened and Slow Roll Strings and others now pass. Strict score
+  363 of 390, factory presets 4 of 5 (Clob Bass); held-out 61 of 89,
+  from 48. Round 24 is built: the filter state of a stopped block,
+  audio-rate cutoff modulation, Metallic Swell Pad.
+- Filter I's output saturates softly (y / sqrt(1 + 2 y^2)): every
+  oscillator at Gain 1 through an open filter I was 0.2 to 0.35 dB loud
+  while Gain 0.25 matched. Metallic Swell Pad, FM Halfstep Sticks,
+  Bellatine, Echo Pulse and Monday Morning now pass. Strict score 364 of
+  390, factory presets 4 of 5; held-out 66 of 89 (with the scorer's five
+  seeds: 366 of 390 and 67 of 89, Star Talk Pad passing). Round 24 grew to 50
+  renders (Mono glide in a chord, two rectangles hot into filter II).
+- Round 24 (50 renders) confirmed the silent-voice model and two more
+  changes: in Mono a voice glides from its last note even after it ended,
+  and the filter input's negative side stays linear to -1.6 (no knee).
+  Strict score with five seeds 408 of 440 (round 24 included), factory
+  presets 4 of 5; held-out 69 of 89. Open: filter I at resonance 1 with a
+  loud saw, a Square LFO on the cutoff at audio rate, a stopped block's
+  high-pass state.
+- Round 25 (scorer round 8: ten seeds for random renders; baseline 408 of
+  440 fit, 70 of 89 held-out): filter I rebuilt, the resonance shaped at the
+  output node inside the zero-delay loop (no more ringing peak with a loud
+  saw at resonance 1), and a stopped block that starts again starts its
+  low-passes from rest while its high-passes keep their state. Strict score
+  416 of 440 fit, none lost, factory presets 4 of 5; held-out 77 of 89
+  (Seventy Two Bass, Gentle Pulse Pad, Floot, Airfare and Sol Bass, Vanguard
+  Brass, Arcade Split). Open: Metallic Strings and Numan Keystrike
+  (Saturated oscillator in Unison, shape at audio rate), the Square LFO at
+  the note's frequency (the LFO read one sample behind the oscillator:
+  evidence, not adopted), Crunch Arcade, the random presets' onset.
+
+## November 2026 Drift's filter II as an MS-20 circuit model (SEG-109 P4, round 4)
+
+- Each section of Live's filter II is a component-level Sallen-Key model of
+  the later MS-20 low-pass: two integrators, a saturating transconductance,
+  clipping buffers, DC-blocked ends and a diode curve in the resonance path.
+  Segno builds that model itself (its own diode curve) in place of the
+  fitted MS-20 style loop. Filter renders and presets: 1.7 dB rms on average
+  (from 2.0); the resonant peaks 1.3 dB (from 1.5).
+- Five presets, octave bands Segno minus Live: Euphoria Lead, Chirp Pluck
+  and Clob Bass within about 1 dB, 80s Tape within 1.2 everywhere, Bloom
+  Pad within 1.1 up to 2 kHz (+2.4 before). Levels within 0.7 dB.
+- Costs more: a filter II voice takes 7 us per period at 96 kHz on the dev
+  machine (filter I 3.2); the engine's voice budget fades the excess. The
+  console benchmark (hardware) sets the device's voice limit.
+- The voices run at the host rate: Live 12.2.7's renders are bit-identical
+  with HiQuality on and off and match Segno without oversampling, so the
+  2x path and its decimator are gone (half the cost at 48 kHz) and
+  HiQuality is stored without effect. Every filter and oscillator test
+  0.93 dB rms (from 1.28); Euphoria Lead's top octave within 0.2 dB.
+
+## November 2026 Drift fitted against Live renders (SEG-109 P4, round 3)
+
+- Rounds 10 to 13 of Live renders, a scoring harness over every filter
+  test. Filter II is now two
+  MS-20 style sections with the resonance split 1.15 / 0.75 between them
+  (Live's narrow peaks); filter I's
+  base damping is cancelled by the resonance, with a cubic in the
+  feedback; the filters' input
+  clip has Live's hard edge; Shark Tooth plays inverted, which only the
+  asymmetric clip reveals; voices run in blocks of four (idle voices in a
+  running block keep turning, idle LFOs run), and each block's noise
+  generators start alike, so chords share their noise across blocks as
+  Live's do. Voice counts are 4, 8, 16, 24, 32.
+- Five factory presets, octave bands Segno minus Live: Euphoria Lead and
+  Chirp Pluck within 0.5 dB, Clob Bass within 1.6 dB (width -10.3 against
+  -8.4 dB, from -16), 80s Tape within 1.2 dB up to 2 kHz and -2 dB above
+  4 kHz, Bloom Pad within 1 dB up to 1 kHz and +2.4 dB at 2 to 4 kHz.
+  Levels within 0.7 dB. A Drift voice costs 3.2 us per period at 96 kHz.
+- Still open: Bloom Pad's unison beats (Segno's drift values are its own),
+  both filters' open top octave, Clob Bass's width.
+
+## November 2026 Drift fitted against Live renders (SEG-109 P4, round 2)
+
+- Six more rounds of Live renders. Fixed: the LFO and cycling envelope's
+  Mode order (Time and Ratio were swapped) and the Sync table (slowest
+  first); Ratio mode follows the transposed note and, routed to pitch,
+  phase-modulates both oscillators; the LFO keeps a phase per voice and
+  restarts at the shape's peak; Shark Tooth's width by shape (it was
+  inverted, and its window did not wrap, which left a DC offset); the
+  filters' input clip and the bypass gain; filter II's open top octave;
+  Glide; Drift Depth as a fixed offset per key plus one per voice; a note
+  reuses the voice allocated last and, with Reset Oscillator Phase off, the
+  phase that voice left.
+- Five factory presets, octave bands Segno minus Live: Euphoria Lead,
+  Chirp Pluck and 80s Tape within about 1 dB; Clob Bass within 1.5 dB up to
+  4 kHz; Bloom Pad within 1.5 dB up to 1 kHz. Every level test within
+  0.1 dB.
+- Still open: filter II near a strong resonant peak (Bloom Pad +4.5 dB at
+  2 to 4 kHz), Clob Bass's phrase width (narrower than Live's; one note
+  matches), the voice-count table.
+
+## November 2026 Drift fitted against Live renders (SEG-109 P4, round 1)
+
+- Live 12.2.7 renders of controlled patches (one setting changed per render
+  from a plain saw or white noise, exported unnormalized) against Segno's
+  renders of the same patches settled most of P3's provisional values. The
+  brainstorm's "Open items and the fits" lists each with its measurement.
+  Fitted: the Volume curve (linear), the noise level and both filters'
+  path gains (every level test within 0.2 dB), Stereo's pan law (no
+  detune), Unison's equal-power pan, filter I (one section; damping from a
+  soft knee at resonance 0 to a +29 dB peak at 1), filter II's resonance
+  curve (interpolated through five measured points), and Drift Depth (a
+  fixed offset per key and per lane, so a Stereo pair is decorrelated).
+  Confirmed as P3 had them: the envelope mapping, filter modulation depth,
+  key tracking about A4, the high-pass, the voices' starting phase.
+- Five factory presets, Segno minus Live: levels -1.9 to +0.3 dB (were
+  -8.7 to -0.8), Euphoria Lead's spectrum within about 1 dB per octave, 80s
+  Tape's stereo width within 0.7 dB.
+- Still open: the Saturated oscillator under shape modulation and the
+  LFO's Time mode and per-voice phase (Clob Bass dark and narrow), filter
+  II close to resonance 1 with bright sources (Bloom Pad), Glide, the
+  voice-count and Sync tables.
+- Resonance at 1 rings without oscillating, as Live's does; modulated past
+  1 both filters self-oscillate (filter II now injects the same tiny noise
+  as filter I to start).
+
+## November 2026 The Drift device plays on an instrument slot (SEG-109 P3)
+
+- `drift_voice.c` implements the brainstorm's "Drift: behavior" section:
+  seven oscillator types with polyBLEP / polyBLAMP band-limiting (Sine and
+  Triangle folders, Shark Tooth, Saturated, hard-synced Saw, Pulse,
+  Rectangle), Gaussian noise, the mixer and filter routing, low-pass I (a
+  two-integrator zero-delay loop with unequal integrators and a soft clip)
+  and II (two nonlinear sections), the high-pass, two envelopes, the
+  cycling envelope, the LFO's nine shapes, the three-slot matrix and the
+  fixed pitch, filter and shape modulation, Poly / Mono / Stereo / Unison
+  with Live's lane gains, pans and detunes, round-robin allocation that
+  steals the oldest, glide and legato, Segno's own per-key tuning table and
+  the ISO 226 note gain. Parameters land on a 32-frame grid, so a render is
+  the same at any block size; everything else runs every sample.
+- HiQuality ran the voices at 2x with a 31-tap half-band FIR below
+  88.2 kHz and at the host rate above it (the appliance), as approved. P4
+  round 4 removed it: Live's renders are bit-identical with HiQuality on
+  and off and match the voices at the host rate.
+- A slot plays a patch or a device: `le_engine_set_instrument_device` and
+  `le_engine_set_instrument_device_param` take the values in a Live
+  preset's own units (`le_drift_param`). Notes, chords, sustain, the MIDI
+  routes, expression, Cut, Reset and the voice limit reach a device slot as
+  they reach a patch slot; the snapshot's `instrument_device` names it. The
+  Dart bindings carry the calls and `le_drift_param`.
+- Provisional until P4 fits them against Live renders, each in one marked
+  block of `drift_voice.c`: the envelope time mapping, the Volume and
+  Glide curves, filter key tracking, filter II's damping, the Stereo
+  mode's spread, the voice-count and Sync tables, and the voice clip.
+- `bench_instruments` gains an informational Drift section. On an M4 Pro
+  a Drift voice costs about 2.4 us per 64-frame period at 96 kHz (32
+  voices: 11 % of the period), about six times a Segno patch voice. The
+  console's run sets the device's default voice limit (a hardware gate).
 
 ## November 2026 Instrument buses are stereo (SEG-109 P1)
 
