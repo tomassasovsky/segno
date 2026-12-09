@@ -221,6 +221,28 @@ void main() {
     expect(await settings.loadTrackFxChain(0), isNotNull);
   });
 
+  test('forgetting a monitor drops its queued save and clears what was '
+      'saved for it (#1197)', () async {
+    const source = 32;
+    final store = FakeKeyValueStore();
+    final saved = SettingsRepository(store: store);
+    await saved.saveMonitorInputMode(source, mode: 'on');
+    await saved.saveMonitorOutput(source, 0x3);
+    await saved.saveMonitorEffects(source, '[]');
+    await saved.saveMonitorInputMode(0, mode: 'on');
+    projection.scheduleSave(
+      const FxAddress(stage: FxStage.input, index: source),
+      saved,
+      debounce: const Duration(minutes: 1),
+    );
+    await projection.forgetMonitor(source, saved);
+    await projection.flush();
+    expect(await saved.loadMonitorInputMode(source), isNull);
+    expect(await saved.loadMonitorOutput(source), isNull);
+    expect(await saved.loadMonitorEffects(source), isNull);
+    expect(await saved.loadMonitorInputMode(0), 'on');
+  });
+
   test('session replacement retires scheduled old-session edits', () async {
     final store = _ControlledStore();
     projection.scheduleSave(address, SettingsRepository(store: store));

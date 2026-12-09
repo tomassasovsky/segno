@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:instrument_repository/instrument_repository.dart';
+import 'package:looper_repository/looper_repository.dart'
+    show LiveSource, LooperRepository, areInstrumentSources;
 import 'package:segno/looper/application/settings_owner.dart';
 import 'package:segno/looper/model/owned_setting.dart';
 import 'package:settings_repository/settings_repository.dart';
@@ -8,13 +10,20 @@ import 'package:settings_repository/settings_repository.dart';
 /// The instruments working copy (#1197) as an owned settings family: one
 /// stored record, applied to the engine through [InstrumentRepository]
 /// before it is confirmed. There is no controller value: live and durable
-/// are always the same copy.
+/// are always the same copy. Every applied copy is also reported to the
+/// looper as its instrument sources (#1197), so the source predicate, the
+/// live source list and the bindings keyed by an instrument follow it.
 final class InstrumentsFamily
     implements SettingsFamily<InstrumentsWorkingCopy, String?> {
   /// Binds the family to [_instruments] and [_settings]' record.
-  new({required this._instruments, required this._settings});
+  new({
+    required this._instruments,
+    required this._settings,
+    required this._looper,
+  });
 
   final InstrumentRepository _instruments;
+  final LooperRepository _looper;
   final SettingsRepository _settings;
   InstrumentsWorkingCopy _value = const InstrumentsWorkingCopy();
 
@@ -96,18 +105,32 @@ final class InstrumentsFamily
   @override
   Stream<EngineResult> get failures => const Stream.empty();
 
-  /// Drives the engine from [live]; a copy the repository refuses changes
-  /// nothing, and the owner rolls the stored record back.
+  /// Drives the engine from [live] and reports its sources to the looper; a
+  /// copy either refuses changes nothing, and the owner rolls the stored
+  /// record back. The sources are checked before the engine is driven, so
+  /// an applied copy is always reported.
   @override
   EngineResult request(
     InstrumentsWorkingCopy live,
     InstrumentsWorkingCopy durable,
     Object? edit,
   ) {
+    final sources = sourcesOf(live);
+    if (!areInstrumentSources(sources)) return EngineResult.invalid;
     final result = _instruments.apply(live);
-    if (result.isOk) _value = live;
+    if (!result.isOk) return result;
+    _value = live;
+    _looper.setInstrumentSources(sources);
     return result;
   }
+
+  /// [copy]'s instruments and kept labels as the looper's sources.
+  static List<LiveSource> sourcesOf(InstrumentsWorkingCopy copy) => [
+    for (final i in copy.instruments)
+      LiveSource.instrument(slot: i.slot, instrument: i.id, name: i.name),
+    for (final t in copy.tombstones)
+      LiveSource.removedInstrument(slot: t.slot, name: t.name),
+  ];
 
   /// The repository retries what the engine cannot take yet, so an applied
   /// copy is final here.

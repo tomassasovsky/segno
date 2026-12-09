@@ -22,6 +22,7 @@ import 'package:looper_repository/src/models/input_setup.dart';
 import 'package:looper_repository/src/models/interface_inputs.dart';
 import 'package:looper_repository/src/models/lane.dart';
 import 'package:looper_repository/src/models/latency_result.dart';
+import 'package:looper_repository/src/models/live_source.dart';
 import 'package:looper_repository/src/models/looper_state.dart';
 import 'package:looper_repository/src/models/looper_values.dart';
 import 'package:looper_repository/src/models/meter_levels.dart';
@@ -85,10 +86,12 @@ import 'package:segno_engine/segno_engine.dart'
         encodeTrackEffects,
         fxPreCount,
         kInputTrimStepDb,
+        kInstrumentSourceBase,
         kMaxChannels,
         kMaxInputTrimDb,
         kMaxLanes,
         kMaxOutputBuses,
+        kMaxSources,
         kMaxTracks,
         kMinInputTrimDb,
         kTrackEffectMax;
@@ -980,9 +983,11 @@ class LooperRepository {
         solos[ch] = next.solos[ch] ?? false;
       }
     }
-    for (var input = 0; input < kMaxChannels; input++) {
+    // Every source has a live monitor (#1197); trim is physical only.
+    for (var input = 0; input < kMaxSources; input++) {
       final value = next.monitorMix(input);
       if (replay || value != old.monitorMix(input)) monitors[input] = value;
+      if (input >= kMaxChannels) continue;
       if (replay || next.input.trimDbOf(input) != old.input.trimDbOf(input)) {
         trims[input] = inputTrimGainOfDb(next.input.trimDbOf(input));
       }
@@ -2930,6 +2935,7 @@ class LooperRepository {
     outputFxWaiting: List.unmodifiable(
       _outputFxWaiting(s.outputBusCount, open: s.isRunning),
     ),
+    liveSources: _liveSources(s),
     inputSetup: _inputSetup,
     outputSetup: _outputSetup,
     laneInputs: Map.unmodifiable(_laneInput),
@@ -3995,10 +4001,7 @@ class LooperRepository {
       if (!_engine.commandsSettled) return EngineResult.notReady;
       final applied = _engine.snapshot();
       final usable = applied.tracks[channel].lanes.any(
-        (lane) =>
-            lane.inputChannel >= 0 &&
-            lane.inputChannel < applied.inputChannels &&
-            (applied.excludedInputMask & (1 << lane.inputChannel)) == 0,
+        (lane) => _routable(lane.inputChannel, applied),
       );
       if (!usable) {
         _refusalNotices++;
@@ -5219,7 +5222,7 @@ class LooperRepository {
         rig.monitors.any(
           (m) =>
               m.input < 0 ||
-              m.input >= kMaxChannels ||
+              m.input >= kMaxSources ||
               !m.volume.isFinite ||
               m.volume < 0 ||
               m.volume > 1,
@@ -5575,7 +5578,7 @@ class LooperRepository {
         // below lands on top of it.
         restoredMix.balances[(track.channel, lane.lane)] = lane.balance;
         restoredMix.images[(track.channel, lane.lane)] = lane.pan;
-        if (lane.recordedInput >= 0 && lane.recordedInput < kMaxChannels) {
+        if (lane.recordedInput >= 0 && lane.recordedInput < kMaxSources) {
           sources[(track.channel, lane.lane)] = lane.recordedInput;
         }
         restoredMix.levels[(track.channel, lane.lane)] = lane.volume;
@@ -6251,12 +6254,185 @@ class LooperRepository {
         track.state == engine.TrackState.overdubbing;
   }
 
-  bool _sourceAvailable(int input) {
-    final device = _engine.snapshot();
-    return input >= 0 &&
-        input < device.inputChannels &&
-        (device.excludedInputMask & (1 << input)) == 0;
+  /// Whether a new route or live control may name [source] (#1197, D3): a
+  /// channel of the open device that the loopback does not exclude, or an
+  /// instrument slot that holds an instrument. An empty or removed
+  /// instrument's slot is refused, and so is a jack the device lacks.
+  ///
+  /// The one admission predicate for sources. A route the rig already holds
+  /// is not re-checked: a session moved to a smaller interface keeps its
+  /// stray physical routes, and a removed instrument keeps the routes that
+  /// label its material, because the mix path takes any source below
+  /// [kMaxSources] and the structural bounds ([MixSettingsSnapshot.isValid],
+  /// [InputSetup.isValid]) stop there.
+  bool isSource(int source) => _routable(source, _engine.snapshot());
+
+  bool _routable(int source, EngineSnapshot device) {
+    if (source >= 0 && source < kMaxChannels) {
+      return source < device.inputChannels &&
+          (device.excludedInputMask & (1 << source)) == 0;
+    }
+    return _instrumentSources.any(
+      (s) => s.source == source && s.kind == LiveSourceKind.instrument,
+    );
   }
+
+  /// The instrument slots that hold an instrument, then the removed
+  /// instruments whose labels are kept, as [setInstrumentSources] last gave
+  /// them.
+  List<LiveSource> _instrumentSources = const [];
+
+  /// Which instrument slots hold an instrument, and which hold a removed
+  /// instrument's label (#1197). The instruments' owner reports every change
+  /// of its definitions here, so [isSource] and [LooperState.liveSources]
+  /// follow them. Refused with [EngineResult.invalid] when an entry is a
+  /// device channel, is outside the instrument slots, or repeats a slot.
+  /// [areInstrumentSources] is the same check, for a caller that must know
+  /// before it changes anything else.
+  EngineResult setInstrumentSources(List<LiveSource> sources) {
+    if (!areInstrumentSources(sources)) return EngineResult.invalid;
+    int order(LiveSource a, LiveSource b) => a.kind == b.kind
+        ? a.source.compareTo(b.source)
+        : a.kind.index.compareTo(b.kind.index);
+    final next = List<LiveSource>.unmodifiable(
+      List<LiveSource>.of(sources)..sort(order),
+    );
+    if (_sameSources(next, _instrumentSources)) return EngineResult.ok;
+    _instrumentSources = next;
+    _reproject();
+    return EngineResult.ok;
+  }
+
+  static bool _sameSources(List<LiveSource> a, List<LiveSource> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  List<LiveSource> _liveSources(EngineSnapshot s) => List.unmodifiable([
+    for (var c = 0; c < s.inputChannels && c < kMaxChannels; c++)
+      if ((s.excludedInputMask & (1 << c)) == 0) LiveSource.device(c),
+    ..._instrumentSources,
+  ]);
+
+  /// Whether a track fed by [source] is waiting to launch or capturing, so
+  /// the source cannot be retired or re-paired under it.
+  bool sourceCapturing(int source) => _inputPairLocked(source);
+
+  /// Whether a lane holds a take recorded from [source]
+  /// ([Lane.recordedInput]), whatever the lane is routed to now.
+  bool holdsMaterialFrom(int source) => _materialTracks(source).isNotEmpty;
+
+  /// Whether anything still names instrument slot [source]: a lane route, a
+  /// take recorded from it, a level or pan the mix keeps for it, or a live
+  /// monitor ([hasMonitor]). A removed instrument's slot stays reserved
+  /// while this holds, so a later instrument never inherits what named the
+  /// old one.
+  bool sourceNamed(int source) {
+    final mix = mixSettingsSnapshot;
+    return mix.laneInputs.values.contains(source) ||
+        mix.monitorLevels.containsKey(source) ||
+        mix.inputSetup.pan.containsKey(source) ||
+        hasMonitor(source) ||
+        holdsMaterialFrom(source);
+  }
+
+  /// Whether the mix has nothing left to retire for instrument [source]
+  /// ([prepareRetireSource] would change nothing). False while it cannot be
+  /// retired (a track it feeds captures).
+  bool sourceMixRetired(int source) {
+    final mix = mixSettingsSnapshot;
+    return prepareRetireSource(mix, source: source) == mix;
+  }
+
+  /// The tracks with a lane holding a take recorded from [source].
+  Set<int> _materialTracks(int source) => {
+    for (final track in state.tracks)
+      if (track.lanes.any(
+        (lane) => lane.recordedInput == source && lane.hasContent,
+      ))
+        track.channel,
+  };
+
+  /// [snapshot] with instrument [source] retired (#1197, D7): its live level
+  /// and pan are forgotten, and every lane route to it is cleared, except,
+  /// with [keepMaterialRoutes], the routes on a track holding a take recorded
+  /// from it ([holdsMaterialFrom]), which keep labelling that track.
+  ///
+  /// Null (refused) for a source outside the instrument slots, and while a
+  /// track fed by it is waiting to launch or capturing.
+  MixSettingsSnapshot? prepareRetireSource(
+    MixSettingsSnapshot snapshot, {
+    required int source,
+    bool keepMaterialRoutes = true,
+  }) {
+    if (!snapshot.isValid ||
+        source < kInstrumentSourceBase ||
+        source >= kMaxSources ||
+        sourceCapturing(source)) {
+      return null;
+    }
+    final kept = keepMaterialRoutes ? _materialTracks(source) : const <int>{};
+    final inputs = Map<(int, int), int>.of(snapshot.laneInputs);
+    for (var channel = 0; channel < 8; channel++) {
+      if (kept.contains(channel)) continue;
+      for (var lane = 0; lane < kMaxLanes; lane++) {
+        if ((inputs[(channel, lane)] ?? lane) == source) {
+          inputs[(channel, lane)] = -1;
+        }
+      }
+    }
+    return snapshot.copyWith(
+      laneInputs: inputs,
+      monitorLevels: Map.of(snapshot.monitorLevels)..remove(source),
+      inputSetup: snapshot.inputSetup.withPan(source, 0),
+    );
+  }
+
+  /// Forgets instrument [source]'s live monitor (#1197, D7): the engine is
+  /// set to Hear live Off to the default outputs, unmuted, with no effects,
+  /// and then the source has no monitor here at all ([hasMonitor] is
+  /// false), so nothing a later instrument in the slot reads or saves comes
+  /// from the removed one. One announce on [monitorChanges] follows. When
+  /// the engine refuses a step, the monitor is kept (it is what the engine
+  /// still plays) and the refusal returned. The level and pan are the mix's
+  /// ([prepareRetireSource]). Refused with [EngineResult.invalid] outside
+  /// the instrument slots.
+  EngineResult retireSourceMonitor(int source) {
+    if (source < kInstrumentSourceBase || source >= kMaxSources) {
+      return EngineResult.invalid;
+    }
+    final results = [
+      setMonitorInputMode(input: source, mode: MonitorMode.off),
+      setMonitorOutput(input: source, mask: _defaultMonitorOutputMask),
+      setMonitorMute(input: source, muted: false),
+      if (_monitorEffects.containsKey(source) ||
+          _monitorChainEnabled.containsKey(source))
+        setMonitorEffects(input: source, effects: const [], chainEnabled: true),
+    ];
+    final refused = results.where((r) => !r.isOk).firstOrNull;
+    if (refused != null) return refused;
+    _monitorInputMode.remove(source);
+    _monitorResolvedPushed.remove(source);
+    _monitorOutput.remove(source);
+    _monitorMute.remove(source);
+    _monitorEffects.remove(source);
+    _monitorChainEnabled.remove(source);
+    _monitorChanged(source);
+    return EngineResult.ok;
+  }
+
+  /// Whether [input] has a live monitor this repository remembers: a mode,
+  /// outputs, mute or effect chain was set for it and not forgotten
+  /// ([retireSourceMonitor]). The level is the mix's and does not count.
+  bool hasMonitor(int input) =>
+      _monitorInputMode.containsKey(input) ||
+      _monitorOutput.containsKey(input) ||
+      _monitorMute.containsKey(input) ||
+      _monitorEffects.containsKey(input) ||
+      _monitorChainEnabled.containsKey(input);
 
   MixSettingsSnapshot? _assignSources(
     MixSettingsSnapshot snapshot,
@@ -6265,7 +6441,7 @@ class LooperRepository {
     bool selected,
   ) {
     if (recordingInputsLocked(channel)) return null;
-    if (selected && members.any((input) => !_sourceAvailable(input))) {
+    if (selected && members.any((input) => !isSource(input))) {
       return null;
     }
     var count = snapshot.laneCounts[channel] ?? 1;
@@ -6316,10 +6492,13 @@ class LooperRepository {
         channel < 0 ||
         channel >= 8 ||
         input < 0 ||
-        input >= kMaxChannels) {
+        input >= kMaxSources) {
       return null;
     }
-    final lower = snapshot.inputSetup.pairOf(input);
+    // Pairs are physical: an instrument source is always mono.
+    final lower = input < kMaxChannels
+        ? snapshot.inputSetup.pairOf(input)
+        : null;
     return _assignSources(
       snapshot,
       channel,
@@ -6343,7 +6522,7 @@ class LooperRepository {
         _inputPairLocked(input + 1)) {
       return null;
     }
-    if (paired && (!_sourceAvailable(input) || !_sourceAvailable(input + 1))) {
+    if (paired && (!isSource(input) || !isSource(input + 1))) {
       return null;
     }
     var next = snapshot.copyWith(
@@ -6727,9 +6906,14 @@ class LooperRepository {
     );
   }
 
-  /// Moves live monitoring and future recording images.
+  /// Moves live monitoring and future recording images. A device channel's
+  /// pan is kept even for a jack the device lacks; an instrument source's
+  /// only while the slot holds an instrument ([isSource], #1197).
   EngineResult setInputPan({required int input, required double pan}) {
-    if (input < 0 || input >= kMaxChannels || !pan.isFinite) {
+    if (input < 0 ||
+        input >= kMaxSources ||
+        (input >= kMaxChannels && !isSource(input)) ||
+        !pan.isFinite) {
       return _mixFailure(EngineResult.invalid);
     }
     return setInputSetup(_inputSetup.withPan(input, pan.clamp(-1.0, 1.0)));
@@ -6867,12 +7051,14 @@ class LooperRepository {
     return _engine.setMonitorInputOutput(input: input, mask: mask).toRepo;
   }
 
-  /// Sets monitor [input]'s output gain ([volume], silence to unity).
+  /// Sets monitor [input]'s output gain ([volume], silence to unity). Any
+  /// source has a live monitor (#1197), and a saved level is restored before
+  /// the instruments are, so the bound is structural ([kMaxSources]).
   /// Remembered and re-applied on every
   /// (re)start; takes effect immediately while running.
   EngineResult setMonitorVolume({required int input, required double volume}) {
     if (input < 0 ||
-        input >= kMaxChannels ||
+        input >= kMaxSources ||
         !volume.isFinite ||
         volume < 0 ||
         volume > 1) {

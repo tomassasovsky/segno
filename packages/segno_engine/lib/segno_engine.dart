@@ -101,6 +101,7 @@ export 'src/instruments.dart'
         kMaxInstruments,
         kMaxMidiPorts,
         kMaxRemapNotes,
+        kMaxSources,
         kMaxVoiceLimit;
 export 'src/interface_inputs.dart'
     show

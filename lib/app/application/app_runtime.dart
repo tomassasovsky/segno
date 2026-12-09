@@ -111,6 +111,8 @@ class AppRuntime {
             looper: repository,
             instruments: instruments,
             settings: settings,
+            mix: mix,
+            fxPersistence: fxPersistence,
           );
     owners = SettingsOwners([
       ...tempo.owners,

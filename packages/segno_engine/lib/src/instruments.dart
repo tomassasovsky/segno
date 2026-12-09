@@ -11,6 +11,12 @@ const int kMaxInstruments = LE_MAX_INSTRUMENTS;
 /// routing, meters). Mirrors the native `LE_INSTRUMENT_SOURCE_BASE`.
 const int kInstrumentSourceBase = LE_INSTRUMENT_SOURCE_BASE;
 
+/// The size of the source index space, mirroring the native `LE_MAX_SOURCES`:
+/// the device channels `[0, kMaxChannels)` and the instrument slots
+/// `[kInstrumentSourceBase, kMaxSources)`. Lane inputs and live monitors take
+/// any source; trim and stereo pairs stay on the device channels.
+const int kMaxSources = LE_MAX_SOURCES;
+
 /// The highest voice limit the engine accepts (its pool size), mirroring the
 /// native `LE_INST_MAX_VOICES`.
 const int kMaxVoiceLimit = LE_INST_MAX_VOICES;

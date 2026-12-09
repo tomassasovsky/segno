@@ -316,6 +316,24 @@ class FxChainPersistence {
     muteOnly: true,
   );
 
+  /// Forgets [input]'s saved live monitor (#1197, D7: a removed
+  /// instrument's Hear live): a save of it that has not reached storage is
+  /// dropped, one already writing finishes first, and then its mode,
+  /// outputs, mute and chain are removed from [settings], so the next
+  /// restore finds nothing saved for it. The caller has forgotten the
+  /// monitor in the repository first (`LooperRepository.retireSourceMonitor`),
+  /// so no later save brings it back.
+  Future<void> forgetMonitor(int input, SettingsRepository settings) {
+    final address = FxAddress(stage: FxStage.input, index: input);
+    _scheduled.remove(address)?.cancel();
+    _dirty.remove(address);
+    final writing = _writing[address];
+    return trackSave(() async {
+      if (writing != null) await writing;
+      await settings.clearMonitor(input);
+    }());
+  }
+
   Future<void> _saveConfirmed(
     FxAddress address,
     SettingsRepository settings, {

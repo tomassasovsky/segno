@@ -168,6 +168,18 @@ class ExpressionDestination extends Equatable {
     group: l10n.pedalAssignStageInput(input + 1),
     control: l10n.expressionControlVolume,
   ),
+  InstrumentLevelTarget(:final instrument) => (
+    destination:
+        rig.instrumentNames[instrument] ?? l10n.bindingRemovedInstrument,
+    group: rig.instrumentNames[instrument] ?? l10n.bindingRemovedInstrument,
+    control: l10n.expressionControlVolume,
+  ),
+  InstrumentPanTarget(:final instrument) => (
+    destination:
+        rig.instrumentNames[instrument] ?? l10n.bindingRemovedInstrument,
+    group: rig.instrumentNames[instrument] ?? l10n.bindingRemovedInstrument,
+    control: l10n.routingPan,
+  ),
   TrackPanTarget(:final channel) => (
     destination: l10n.trackName(trackNames, channel),
     group: l10n.trackName(trackNames, channel),
@@ -495,6 +507,9 @@ String _addressLabel(
   ) => _placeOfAddress(FxAddress(stage: FxStage.input, index: input)),
   OutputLevelTarget(:final bus) || OutputBalanceTarget(:final bus) =>
     _placeOfAddress(FxAddress(stage: FxStage.output, index: bus)),
+  // No expression destination lists instruments yet: their controls are
+  // offered with the instruments' own pages (#1197, Part 7).
+  InstrumentLevelTarget() || InstrumentPanTarget() => null,
   ClickVolumeTarget() || ClickPanTarget() => (
     id: 'click',
     kind: ExpressionDestinationKind.output,

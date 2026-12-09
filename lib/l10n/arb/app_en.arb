@@ -4513,6 +4513,28 @@
         },
         "description": "The ordinal line on an input source card."
     },
+    "routingInstrumentOrdinal": "Instrument {number}",
+    "@routingInstrumentOrdinal": {
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        },
+        "description": "An instrument source no instrument names (its slot number, from 1)."
+    },
+    "routingRemovedInstrument": "Removed instrument ({name})",
+    "@routingRemovedInstrument": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        },
+        "description": "A source whose instrument was removed while a track still routes it; the name is the removed instrument's."
+    },
+    "bindingRemovedInstrument": "Removed instrument",
+    "@bindingRemovedInstrument": {
+        "description": "Where a control binding points when the instrument it named was removed."
+    },
     "fxTitle": "Effects",
     "fxChangeNotApplied": "That effect change was not applied. Try again.",
     "@fxChangeNotApplied": {
