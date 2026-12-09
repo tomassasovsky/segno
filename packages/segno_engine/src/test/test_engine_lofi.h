@@ -2362,6 +2362,153 @@ static void test_monitor_cut_lets_a_vinyl_fade(void) {
   CHECK(pk[1] < 2.0 * pk[0] + 1e-4);
 }
 
+/* The take's left plane after it ends (the monitor muted), into [y]. */
+static int lofi_take_plane(le_engine* e, float* y, int n) {
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  CHECK(le_engine_set_monitor_input_mute(e, 0, 1) == LE_OK);
+  heard_silence(e, 960, 64, NULL);
+  float* pl = NULL;
+  float* pr = NULL;
+  const int ok = le_heard_planes(e, 0, 0,
+                                 load_i32(&e->tracks[0].lanes[0].a_live), &pl,
+                                 &pr) &&
+                 pl != NULL && load_i32(&e->tracks[0].lanes[0].a_len) >= n;
+  CHECK(ok);
+  if (ok) memcpy(y, pl, sizeof(float) * (size_t)n);
+  return ok;
+}
+
+/* A Cut mid-take ends it while the monitor's Pre Vinyl plays its DC on.
+ * The Cut zeroes the low band the slots follow, which is no edit: a take
+ * tapped at the Pre run ([Vinyl | Tremolo], its lane has a Post entry)
+ * records no correction for it, so the loop it leaves wraps as the
+ * untapped take's does (20-150 Hz, the loop played with the monitor muted). */
+static void test_monitor_cut_mid_take_keeps_the_take(void) {
+  printf("test_monitor_cut_mid_take_keeps_the_take\n");
+  enum { EDIT = 24000, N = 72000 };
+  static float st[2 * N];
+  static float out[N];
+  const int32_t t[2] = {LE_FX_VINYL, LE_FX_TREMOLO};
+  const uint64_t ids[2] = {1, 2};
+  double pk[2];
+  for (int tapped = 0; tapped < 2; ++tapped) {
+    le_engine* e = heard_engine(96000);
+    lofi_take_recipe(e, 2, 1, t, ids, 1);
+    if (tapped) {
+      CHECK(le_engine_set_lane_fx(e, 0, 0, 0, LE_FX_TREMOLO) == LE_OK);
+      CHECK(le_engine_set_lane_fx_param(e, 0, 0, 0, 1, 0.0f) == LE_OK);
+      CHECK(le_engine_set_lane_fx_count(e, 0, 0, 1, 0) == LE_OK);
+    }
+    drain(e);
+    lofi_feed_stereo(e, 0, 48000, 1, NULL); /* the Vinyl settles */
+    le_record_image image = heard_image(51, 1);
+    CHECK(le_engine_record_with_image(e, 0, &image) == LE_OK);
+    lofi_feed_stereo(e, 48000, EDIT, 1, NULL);
+    CHECK(le_engine_cut_sound(e) == LE_OK);
+    lofi_feed_stereo(e, 48000 + EDIT, 24000, 1, NULL);
+    CHECK(le_engine_set_monitor_input_mute(e, 0, 1) == LE_OK);
+    CHECK(le_engine_play(e, 0) == LE_OK);
+    drain(e);
+    heard_silence(e, 9600, 64, NULL); /* the Play's fade settles */
+    heard_silence(e, N, 64, st);
+    for (int i = 0; i < N; ++i) out[i] = st[2 * i];
+    pk[tapped] = lofi_band_peak(out, N, 4800, N, 48000);
+    le_engine_destroy(e);
+  }
+  printf("  Cut mid-take, the loop played: 20-150 Hz peak %.2e tapped, "
+         "%.2e untapped\n", pk[1], pk[0]);
+  CHECK(pk[1] < 1.25 * pk[0] + 1e-4);
+}
+
+/* A take records the input chain while the monitor is muted, so what an
+ * edit lets go there fades in the take as it does with the monitor on: a
+ * Pre Vinyl deleted by recipe ([Vinyl | Tremolo] to [| Tremolo]) or by a
+ * count of 0, tapped and untapped. Each muted take's 20-150 Hz peak after
+ * the edit is under its unmuted twin's by 25 % at most. */
+static void test_muted_monitor_take_lets_a_vinyl_fade(void) {
+  printf("test_muted_monitor_take_lets_a_vinyl_fade\n");
+  enum { N = 48000, EDIT = 24000 };
+  static float y[N];
+  const int32_t t[2] = {LE_FX_VINYL, LE_FX_TREMOLO};
+  const uint64_t ids[2] = {1, 2};
+  const int32_t t1[1] = {LE_FX_TREMOLO};
+  const uint64_t i1[1] = {2};
+  for (int how = 0; how < 2; ++how) {
+    for (int tapped = 0; tapped < 2; ++tapped) {
+      double pk[2];
+      for (int muted = 0; muted < 2; ++muted) {
+        le_engine* e = heard_engine(96000);
+        lofi_take_recipe(e, 2, 1, t, ids, 1);
+        if (tapped) {
+          CHECK(le_engine_set_lane_fx(e, 0, 0, 0, LE_FX_TREMOLO) == LE_OK);
+          CHECK(le_engine_set_lane_fx_param(e, 0, 0, 0, 1, 0.0f) == LE_OK);
+          CHECK(le_engine_set_lane_fx_count(e, 0, 0, 1, 0) == LE_OK);
+        }
+        if (muted) CHECK(le_engine_set_monitor_input_mute(e, 0, 1) == LE_OK);
+        drain(e);
+        lofi_feed_stereo(e, 0, 48000, 1, NULL);
+        le_record_image image = heard_image(51, 1);
+        CHECK(le_engine_record_with_image(e, 0, &image) == LE_OK);
+        lofi_feed_stereo(e, 48000, EDIT, 1, NULL);
+        if (how == 0) lofi_take_recipe(e, 1, 0, t1, i1, 2);
+        else CHECK(le_engine_set_monitor_input_fx_count(e, 0, 0) == LE_OK);
+        lofi_feed_stereo(e, 48000 + EDIT, N - EDIT, 1, NULL);
+        pk[muted] = lofi_take_plane(e, y, N)
+                        ? lofi_band_peak(y, N, EDIT, N - 2400, 48000) : 1.0;
+        le_engine_destroy(e);
+      }
+      printf("  %s, %s: take %.2e muted, %.2e unmuted\n",
+             how ? "count 0" : "recipe delete", tapped ? "tapped" : "untapped",
+             pk[1], pk[0]);
+      CHECK(pk[1] < 1.25 * pk[0] + 1e-4);
+    }
+  }
+}
+
+/* A Clear takes what an edit left fading with the content: a lane whose
+ * Vinyl was removed 64 frames before a Clear plays nothing of it after a
+ * session import (Clear, import into lane 0, commit, Play) or after the
+ * Clear's undo, as a lane whose fade had ended does. */
+static void test_clear_drops_a_fading_low_band(void) {
+  printf("test_clear_drops_a_fading_low_band\n");
+  static float pcm[LOFI_LOOP];
+  static float y[48000];
+  for (int i = 0; i < LOFI_LOOP; ++i) {
+    pcm[i] = (float)(0.25 * sin(2.0 * M_PI * 1000.0 * i / 48000.0));
+  }
+  for (int how = 0; how < 2; ++how) {
+    double pk[2];
+    for (int done = 0; done < 2; ++done) {
+      le_engine* a = lofi_vinyl_loop(0);
+      pump_frames(a, 0.0f, 24000);
+      CHECK(le_engine_set_lane_fx_count(a, 0, 0, 0, 0) == LE_OK);
+      drain(a);
+      lofi_play(a, y, done ? 9600 : 64);
+      CHECK((a->tracks[0].lanes[0].fx.ghost_slots != 0ull) == !done);
+      CHECK((how ? le_engine_clear_undoable(a, 0) : le_engine_clear(a, 0)) ==
+            LE_OK);
+      drain(a);
+      CHECK(a->tracks[0].lanes[0].fx.ghost_slots == 0ull);
+      lofi_play(a, y, 256);
+      if (how == 0) {
+        CHECK(le_engine_import_track_lane(a, 0, 0, pcm, LOFI_LOOP) == LE_OK);
+        CHECK(le_engine_commit_session(a, LOFI_LOOP, 0) == LE_OK);
+      } else {
+        CHECK(le_engine_undo(a, 0) == LE_OK);
+      }
+      drain(a);
+      CHECK(le_engine_play(a, 0) == LE_OK);
+      drain(a);
+      lofi_play(a, y, 48000);
+      pk[done] = lofi_band_peak(y, 48000, 0, 24000, 48000);
+      le_engine_destroy(a);
+    }
+    printf("  Vinyl removed, Clear, then %s: 20-150 Hz peak %.2e while it "
+           "faded, %.2e after\n", how ? "undo" : "import", pk[0], pk[1]);
+    CHECK(pk[0] < 2.0 * pk[1] + 1e-4);
+  }
+}
+
 /* A Vinyl taken out of the chain while it plays, or replaced by another
  * kind, stops in a sample, as any entry an edit takes out does; its low
  * band fades out over LE_FX_LOW_FADE_MS instead (le_fx_low_let_go). Through
@@ -2610,6 +2757,9 @@ static void run_lofi_tests(void) {
   test_monitor_take_lets_a_vinyl_go_where_it_was();
   test_reopen_drops_a_fading_low_band();
   test_monitor_cut_lets_a_vinyl_fade();
+  test_monitor_cut_mid_take_keeps_the_take();
+  test_muted_monitor_take_lets_a_vinyl_fade();
+  test_clear_drops_a_fading_low_band();
   test_vinyl_track_print_hand_back_has_no_thump();
   test_vinyl_edit_lets_its_low_band_go();
   test_vinyl_low_band_is_its_entrys();

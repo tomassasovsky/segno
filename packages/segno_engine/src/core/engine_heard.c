@@ -290,6 +290,7 @@ void le_heard_free_lane(le_engine* e, int32_t ch, int32_t l) {
     atomic_fetch_sub_explicit(&e->a_heard_lanes, 1, memory_order_relaxed);
   }
   h->mix = 0.0f; /* no callback runs */
+  h->leaving = 0;
 }
 
 int le_heard_take_standby(le_engine* e, int32_t ch, int32_t l, int32_t slot) {

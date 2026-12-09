@@ -3896,6 +3896,10 @@ static void handle_cut_sound(le_engine* e, uint64_t frame) {
   for (int c = 0; c < LE_MAX_MONITORED_INPUTS; ++c) {
     le_fx_state_clear_tails(&e->monitors[c].fx, e->monitors[c].a_fx_type,
                             fx_cap, 0);
+    /* The reset zeroed the low band the slots follow while a Vinyl plays
+     * its DC on: that is no edit, so the take's next block does not count
+     * it as one (le_heard_add_jobs). */
+    e->heard_tap_last_ok[c] = 0;
   }
   const int bus_n = (e->out_channels + 1) / 2;
   for (int k = 0; k < bus_n && k < LE_MAX_OUTPUT_BUSES; ++k) {
@@ -4475,6 +4479,10 @@ static void handle_clear(le_engine* e, int32_t ch, int freeze, uint64_t frame) {
   const float fade_amount = t->fade.amount;
   int32_t frozen_len = 0, frozen_master_len = 0;
   le_reset_track_playback(t);
+  /* What an edit left fading goes with the content: an empty track's chain
+   * sleeps once quiet, and an import into lane 0 does not reset it. */
+  for (int l = 0; l < LE_MAX_LANES; ++l) le_fx_ghosts_stop(&t->lanes[l].fx);
+  le_fx_ghosts_stop(&t->bus.fx);
   /* A user clear on a capturing track (accepted design, slice 2): freeze the
    * take STOPPED at the clear boundary first — the same finalize a stop press
    * runs, so a defining take still sets the grid and a later take keeps its
@@ -8508,16 +8516,18 @@ static inline LE_AUDIO_HOT_AT(12) void snapshot_monitor_fx(
       mon_has_fx[c] = 1;
     }
     /* An entry it no longer holds lets its low band go (snapshot_lane_fx).
-     * An input that is off or muted runs no chain and plays nothing, so
-     * what an edit left fading goes at once rather than sounding when the
-     * input is back. Its Pre run is what a take records (heard_mon_pre):
-     * the ghost of a Pre entry is added ahead of the take's tap, as the
-     * entry was. */
+     * An input that is off or muted plays nothing, so what an edit left
+     * fading goes at once rather than sounding when the input is back,
+     * unless a take still records the chain (a heard job). Its Pre run is
+     * what a take records (heard_mon_pre): the ghost of a Pre entry is
+     * added ahead of the take's tap, as the entry was. */
     int32_t pre = load_i32(&e->heard_mon_pre[c]);
     if (pre < 0) pre = 0;
     if (pre > n) pre = n;
     if (le_fx_let_go_from(&m->fx, n, pre)) mon_has_fx[c] = 1;
-    if (!mon_on[c] || mon_mut[c]) le_fx_ghosts_stop(&m->fx);
+    if ((!mon_on[c] || mon_mut[c]) && !((e->heard_inputs >> c) & 1u)) {
+      le_fx_ghosts_stop(&m->fx);
+    }
     /* Settle unprocessed disabled slots (see snapshot_lane_fx). The monitor
      * chain additionally stops running while the input is off or muted
      * (mix_monitors_frame), so those gaps are covered here too. */
