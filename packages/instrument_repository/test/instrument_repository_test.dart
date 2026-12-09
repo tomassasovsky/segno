@@ -451,6 +451,47 @@ void main() {
       );
     });
 
+    test('an open device left without a port is reported until it gets '
+        'one', () async {
+      final devices = [for (var k = 0; k < kMaxInstruments; k++) plug('d$k')];
+      repository.apply(
+        InstrumentsWorkingCopy(
+          instruments: [
+            for (var k = 0; k < kMaxInstruments; k++)
+              Instrument(
+                id: 'i$k',
+                slot: k,
+                name: 'I$k',
+                soundId: 'pad',
+                params: const [42, 60, 72],
+                midi: MidiNoteInput(enabled: true, deviceId: 'd$k'),
+              ),
+          ],
+        ),
+      );
+      await pump();
+      expect(engine.simulatedAttached, hasLength(kMaxMidiPorts));
+      expect(repository.state.problems, isEmpty);
+
+      // d0 is replugged while the engine still plays the table that routes
+      // its old port, and every other port is held.
+      engine.refuseRoutes = 2;
+      devices[0].client
+        ..close()
+        ..open('d0', (_, _, _, _) {});
+      expect(engine.simulatedAttached.containsKey(0), isFalse);
+      expect(repository.state.problems, const [
+        RouteProblem('i0', RouteProblemKind.noPort),
+      ]);
+      expect(repository.state.disconnected, isEmpty);
+
+      await pump(); // the engine takes the table without port 0
+      await pump(); // so port 0 is free again
+      expect(engine.simulatedAttached[0], handleOf(devices[0].bindings));
+      expect(repository.state.problems, isEmpty);
+      expect(engine.simulatedRoutes[0].midiEnabled, isTrue);
+    });
+
     test('a device no instrument plays from any more is detached', () async {
       plug('B');
       repository.apply(playsB);

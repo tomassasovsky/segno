@@ -33,10 +33,15 @@ final class InstrumentsFamily
   @override
   List<Object?> get addresses => const [null];
 
+  /// Every value [request] would take: parameters in range, and each
+  /// instrument and label in its own instrument slot.
   @override
-  bool validate(InstrumentsWorkingCopy value) => value.instruments.every(
-    (i) => i.params.length == 3 && i.params.every((v) => v >= 0 && v <= 100),
-  );
+  bool validate(InstrumentsWorkingCopy value) =>
+      value.instruments.every(
+        (i) =>
+            i.params.length == 3 && i.params.every((v) => v >= 0 && v <= 100),
+      ) &&
+      areInstrumentSources(sourcesOf(value));
 
   /// The exact stored bytes, after checking they decode.
   @override
