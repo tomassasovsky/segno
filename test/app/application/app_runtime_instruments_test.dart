@@ -11,7 +11,7 @@ import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/application/app_runtime.dart';
 import 'package:segno/looper/model/owned_setting.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show MockAudioEngine, NativeStorageIo;
+    show MockAudioEngine, NativeStorageIo, OpenMidiCaptures;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
@@ -43,7 +43,11 @@ void main() {
     final pedal = PedalRepository(FakePedalLink());
     final engine = MockAudioEngine()..start(MockAudioEngine().defaultConfig);
     final repository = instruments
-        ? InstrumentRepository(engine: engine, snapshots: const Stream.empty())
+        ? InstrumentRepository(
+            engine: engine,
+            snapshots: const Stream.empty(),
+            midiCaptures: OpenMidiCaptures(),
+          )
         : null;
     final guards = GuardRegistry();
     final performance = PerformanceRepository(

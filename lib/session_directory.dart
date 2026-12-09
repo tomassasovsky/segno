@@ -19,6 +19,12 @@ Future<String> defaultSessionsRoot() async =>
 Future<String> defaultExportDirectory() async =>
     '${await _documentsDirectory()}/exports';
 
+/// Resolves the `presets/` folder under the app's documents folder: the
+/// Live device presets on Internal, read into the Ableton section of the
+/// sound library. A sibling of [defaultSessionsRoot].
+Future<String> defaultPresetsRoot() async =>
+    '${await _documentsDirectory()}/presets';
+
 /// The documents folder. On Linux it is read from the XDG user-dirs file
 /// directly: `path_provider` would start `xdg-user-dir`, a fork of the app
 /// (#1367).

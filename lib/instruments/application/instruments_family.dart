@@ -33,10 +33,20 @@ final class InstrumentsFamily
   @override
   List<Object?> get addresses => const [null];
 
+  /// Every value [request] would take: a patch's parameters in range, and
+  /// each instrument and label in its own instrument slot. A device's
+  /// values are kept as written; one this build cannot play leaves its slot
+  /// silent and is reported unavailable.
   @override
-  bool validate(InstrumentsWorkingCopy value) => value.instruments.every(
-    (i) => i.params.length == 3 && i.params.every((v) => v >= 0 && v <= 100),
-  );
+  bool validate(InstrumentsWorkingCopy value) =>
+      value.instruments.every(
+        (i) => switch (i.sound) {
+          PatchSound(:final params) =>
+            params.length == 3 && params.every((v) => v >= 0 && v <= 100),
+          AbletonSound() => true,
+        },
+      ) &&
+      areInstrumentSources(sourcesOf(value));
 
   /// The exact stored bytes, after checking they decode.
   @override

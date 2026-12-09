@@ -18,6 +18,10 @@ const _allowed = <String, String>{
   'lib/app/view/offscreen_pass_warmup.dart':
       'an invisible warm-up pass at startup: its colour is never seen (#1914)',
 
+  'lib/instruments/view/instrument_keyboard.dart':
+      'touch keyboard artwork — the ivory and ebony key gradients of the pen, '
+      'white and black in every palette (SEG-57)',
+
   'lib/looper/view/fx/stomp/fx_stomp_pedal.dart':
       'stomp pedal artwork — the approved pedal design, drawn in code (#1501)',
 

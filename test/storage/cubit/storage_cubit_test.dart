@@ -265,6 +265,27 @@ void main() {
       expect(cubit.state.ejectTaken, isFalse);
     });
 
+    test('a cancel while the eject waits for a preset scan to stop '
+        'withdraws it: Cancel stays, and the drive is not unmounted', () async {
+      build(volumes: [usbRecord(1)]);
+      await pumpEventQueue();
+      final scan = rig.repository.beginYieldingRead(1, ReadPurpose.presetScan)!;
+
+      final ejecting = cubit.eject(1);
+      await pumpEventQueue();
+      expect(cubit.state.volumes.single.status, RemovableVolumeStatus.ejecting);
+      await cubit.cancelEject();
+      expect(cubit.state.ejectTaken, isFalse);
+      scan.release();
+      await ejecting;
+      await pumpEventQueue();
+
+      expect(rig.client.pendingRequests, isEmpty);
+      expect(cubit.state.volumes.single.status, RemovableVolumeStatus.mounted);
+      expect(cubit.state.ejectFailed, isNull);
+      expect(cubit.state.ejectTaken, isFalse);
+    });
+
     test('an eject the guard table refuses (a shutdown in flight) files '
         'nothing and is reported as not ejected', () async {
       final guards = GuardRegistry();

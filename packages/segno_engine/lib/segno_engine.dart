@@ -89,6 +89,7 @@ export 'src/fx_recipe.dart'
 export 'src/history_entry.dart' show HistoryEntry, HistoryKind, TrackHistory;
 export 'src/instruments.dart'
     show
+        InstrumentDevice,
         InstrumentRemap,
         InstrumentRoute,
         InstrumentsSnapshot,
@@ -118,6 +119,8 @@ export 'src/midi_client.dart'
         MidiClient,
         MidiException,
         MidiInputPort,
+        OpenMidiCapture,
+        OpenMidiCaptures,
         openNativeMidiClient;
 export 'src/mix_settings.dart'
     show

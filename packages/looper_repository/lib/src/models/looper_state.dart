@@ -219,6 +219,19 @@ class LooperState extends Equatable {
   /// The first track (back-compat convenience for single-track callers).
   Track get track => tracks.isNotEmpty ? tracks.first : const Track();
 
+  /// Whether an Auto live monitor on source [input] opens now: a lane fed
+  /// by it sits on a track that is armed (`pending`) or capturing. One input
+  /// can feed lanes on several tracks, so any of them opens it.
+  bool autoMonitorArms(int input) {
+    for (final track in tracks) {
+      if (!track.pending && !track.isCapturing) continue;
+      for (final lane in track.lanes) {
+        if (lane.inputChannel == input) return true;
+      }
+    }
+    return false;
+  }
+
   /// Whether any track holds recorded audio.
   bool get hasContent => tracks.any((t) => t.hasContent);
 

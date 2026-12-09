@@ -1,4 +1,5 @@
 import 'package:equatable/equatable.dart';
+import 'package:instrument_repository/src/models/sound.dart';
 import 'package:instrument_repository/src/models/working_copy.dart';
 import 'package:instrument_repository/src/route_compiler.dart';
 
@@ -12,9 +13,13 @@ class InstrumentsState extends Equatable {
     this.voices = const {},
     this.auditions = const {},
     this.drafts = const {},
+    this.deviceDrafts = const {},
     this.problems = const [],
+    this.disconnected = const {},
     this.voiceLimit = 32,
     this.voiceLimitReduced = false,
+    this.audioFailed = const {},
+    this.sustained = const {},
   });
 
   /// The definitions the engine is driven from.
@@ -33,8 +38,17 @@ class InstrumentsState extends Equatable {
   /// Parameter drafts per instrument id: audible, not saved.
   final Map<String, List<double>> drafts;
 
+  /// Device sounds with edited parameters per instrument id: audible, not
+  /// saved until the definition is written.
+  final Map<String, AbletonSound> deviceDrafts;
+
   /// What the routing table could not carry as defined.
   final List<RouteProblem> problems;
+
+  /// Instruments with MIDI enabled whose device has no open capture
+  /// (unplugged, or its port would not open): their MIDI plays nothing until
+  /// it is back.
+  final Set<String> disconnected;
 
   /// The sounding-voice limit asked of the engine.
   final int voiceLimit;
@@ -43,6 +57,15 @@ class InstrumentsState extends Equatable {
   /// offers Restore.
   final bool voiceLimitReduced;
 
+  /// Instruments whose last note the engine could not start (audio not
+  /// running, or its event ring full) while their sound is available. A
+  /// note that starts, or the repository's `retryAudio`, clears it.
+  final Set<String> audioFailed;
+
+  /// Instruments a sustain contributor Dart owns (a pedal or a control)
+  /// holds.
+  final Set<String> sustained;
+
   /// This state with the named fields replaced.
   InstrumentsState copyWith({
     InstrumentsWorkingCopy? workingCopy,
@@ -50,18 +73,26 @@ class InstrumentsState extends Equatable {
     Map<String, int>? voices,
     Map<String, String>? auditions,
     Map<String, List<double>>? drafts,
+    Map<String, AbletonSound>? deviceDrafts,
     List<RouteProblem>? problems,
+    Set<String>? disconnected,
     int? voiceLimit,
     bool? voiceLimitReduced,
+    Set<String>? audioFailed,
+    Set<String>? sustained,
   }) => InstrumentsState(
     workingCopy: workingCopy ?? this.workingCopy,
     unavailable: unavailable ?? this.unavailable,
     voices: voices ?? this.voices,
     auditions: auditions ?? this.auditions,
     drafts: drafts ?? this.drafts,
+    deviceDrafts: deviceDrafts ?? this.deviceDrafts,
     problems: problems ?? this.problems,
+    disconnected: disconnected ?? this.disconnected,
     voiceLimit: voiceLimit ?? this.voiceLimit,
     voiceLimitReduced: voiceLimitReduced ?? this.voiceLimitReduced,
+    audioFailed: audioFailed ?? this.audioFailed,
+    sustained: sustained ?? this.sustained,
   );
 
   @override
@@ -71,8 +102,12 @@ class InstrumentsState extends Equatable {
     voices,
     auditions,
     drafts,
+    deviceDrafts,
     problems,
+    disconnected,
     voiceLimit,
     voiceLimitReduced,
+    audioFailed,
+    sustained,
   ];
 }

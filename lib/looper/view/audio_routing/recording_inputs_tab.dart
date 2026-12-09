@@ -15,8 +15,11 @@ typedef _RecordValues = ({
   int channel,
   List<Lane> lanes,
   int trackCount,
+  bool present,
   int inputCount,
   List<int> strayInputs,
+  List<int> instruments,
+  List<LiveSource> sources,
   Map<int, double> pairs,
   bool locked,
 });
@@ -26,24 +29,40 @@ _RecordValues _recordValues(LooperState state, int chosen) {
   final channel = chosen < trackCount ? chosen : 0;
   final track = channel < trackCount ? state.tracks[channel] : null;
   final lanes = track?.lanes ?? const <Lane>[];
+  final present = state.status.isConnected && state.status.devicePresent;
+  final inputCount = present ? state.status.inputChannels : 0;
+  final routed = {
+    for (final lane in lanes)
+      if (lane.inputChannel >= 0) lane.inputChannel,
+  };
+  // The instruments beside the jacks (#1197): each one a slot holds, and a
+  // removed one only while this track records it, so its card can switch it
+  // off.
+  final instruments = [
+    for (final source in state.liveSources)
+      if ((source.kind == LiveSourceKind.instrument && present) ||
+          (source.kind != LiveSourceKind.device &&
+              routed.contains(source.source)))
+        source.source,
+  ];
   return (
     channel: channel,
     lanes: lanes,
     trackCount: trackCount,
-    inputCount: state.status.isConnected && state.status.devicePresent
-        ? state.status.inputChannels
-        : 0,
-    // Jacks this track records that the open device has not got, so a lane
-    // saved on a wider rig keeps a card to switch it off. Without one it is
-    // invisible, unclearable, and survives every restart.
-    strayInputs: {
-      for (final lane in lanes)
-        if (lane.inputChannel >=
-            (state.status.isConnected && state.status.devicePresent
-                ? state.status.inputChannels
-                : 0))
-          lane.inputChannel,
-    }.toList()..sort(),
+    present: present,
+    inputCount: inputCount,
+    // Sources this track records that are neither the open device's jacks nor
+    // a listed instrument, so a lane saved on a wider rig keeps a card to
+    // switch it off. Without one it is invisible, unclearable, and survives
+    // every restart.
+    strayInputs:
+        routed
+            .where((input) => input >= inputCount)
+            .where((input) => !instruments.contains(input))
+            .toList()
+          ..sort(),
+    instruments: instruments,
+    sources: state.liveSources,
     pairs: state.inputSetup.pairs,
     // The accepted rule: a track's sources are locked while it is armed or
     // capturing, and only that track's are.
@@ -102,11 +121,28 @@ class _RecordingInputsTabState extends State<RecordingInputsTab> {
         values.lanes.where((l) => l.inputChannel < 0).length +
         kMaxLanes -
         values.lanes.length;
-    // The device's jacks, then any this track records beyond them.
+    // The device's jacks, then any jack this track records beyond them, then
+    // the instruments, then any instrument slot this track records that no
+    // instrument holds.
     final jacks = [
       for (var input = 0; input < values.inputCount; input++) input,
-      ...values.strayInputs,
+      ...values.strayInputs.where((input) => input < kInstrumentSourceBase),
+      ...values.instruments,
+      ...values.strayInputs.where((input) => input >= kInstrumentSourceBase),
     ];
+    // Whether a new route may name [input]: a jack the device has, or a slot
+    // that holds an instrument.
+    bool routable(int input) => input < kInstrumentSourceBase
+        ? input < values.inputCount
+        : values.sources.any(
+            (source) =>
+                source.source == input &&
+                source.kind == LiveSourceKind.instrument,
+          );
+    // Whether the instrument report names the slot [input], held or removed.
+    bool listed(int input) =>
+        input >= kInstrumentSourceBase &&
+        values.sources.any((source) => source.source == input);
     final width = LoopSettingsFrame.contentWidthOf(context);
     final cardWidth = fillingCardWidth(
       width: width,
@@ -142,17 +178,20 @@ class _RecordingInputsTabState extends State<RecordingInputsTab> {
             // The cards share the row; more jacks than fit at a legible
             // width scroll rather than shrink.
             child: ListView.separated(
+              key: const Key('routing_record_cards'),
               scrollDirection: Axis.horizontal,
               itemCount: jacks.length,
               separatorBuilder: (_, _) => const SizedBox(width: _cardGap),
               itemBuilder: (context, index) {
                 final input = jacks[index];
                 final on = recorded.contains(input);
+                final instrument = input >= kInstrumentSourceBase;
                 // A full track can take no more sources. The card says so by
                 // going inert rather than by accepting a tap that does
                 // nothing.
                 final lower = input.isEven ? input : input - 1;
-                final paired = values.pairs.containsKey(lower);
+                // An instrument is one mono source; pairs are jacks only.
+                final paired = !instrument && values.pairs.containsKey(lower);
                 final needed = paired
                     ? [
                         lower,
@@ -164,17 +203,26 @@ class _RecordingInputsTabState extends State<RecordingInputsTab> {
                   width: cardWidth,
                   child: _InputChoiceCard(
                     key: Key('routing_record_card_$input'),
-                    ordinal: '${input + 1}',
-                    name: input < values.inputCount
-                        ? l10n.inputName(names, input)
+                    // An instrument has no port: its card says what it is
+                    // where a jack's shows its number.
+                    ordinal: instrument
+                        ? l10n.routingInstrumentLabel
+                        : '${input + 1}',
+                    // A removed instrument names itself as removed; a slot
+                    // no instrument report lists is unavailable, as a jack
+                    // the device lacks is.
+                    name: routable(input) || listed(input)
+                        ? l10n.inputName(names, input, sources: values.sources)
                         : '${l10n.inputName(names, input)} · '
                               '${l10n.routingInputUnavailable}',
                     selected: on,
+                    // An open device admits an instrument even when it has
+                    // no input jacks of its own.
                     enabled:
-                        values.inputCount > 0 &&
+                        values.present &&
                         !values.locked &&
                         !full &&
-                        (on || input < values.inputCount),
+                        (on || routable(input)),
                     onTap: () => _toggle(values.channel, input, selected: !on),
                   ),
                 );
@@ -197,8 +245,8 @@ class _RecordingInputsTabState extends State<RecordingInputsTab> {
   }
 }
 
-/// The pen's `routing-input` card: the jack's number and name with a check
-/// badge that says whether this track records it.
+/// The pen's `routing-input` card: the jack's number (or "Instrument") and
+/// name with a check badge that says whether this track records it.
 class _InputChoiceCard extends StatelessWidget {
   const new({
     required this.ordinal,

@@ -1,14 +1,35 @@
 import 'dart:async';
 
 import 'package:audio_values/audio_values.dart';
+import 'package:instrument_repository/src/ableton_devices.dart';
+import 'package:instrument_repository/src/models/ableton_parameter.dart';
+import 'package:instrument_repository/src/models/instrument.dart';
 import 'package:instrument_repository/src/models/instruments_state.dart';
+import 'package:instrument_repository/src/models/sound.dart';
+import 'package:instrument_repository/src/models/sound_library.dart';
 import 'package:instrument_repository/src/models/working_copy.dart';
 import 'package:instrument_repository/src/note_dispatcher.dart';
 import 'package:instrument_repository/src/route_compiler.dart';
 import 'package:segno_engine/segno_engine.dart' hide EngineResult;
+import 'package:segno_engine/segno_engine.dart' as le show EngineResult;
 
-/// What one engine slot was last given (patch index or null, and params).
-typedef _SlotImage = ({int? patch, List<double> params});
+/// What one engine slot was last given: a patch index and its three
+/// parameters, a device, the saved sound its values come from and its
+/// values in the engine's order (a draft's, or the saved ones), or neither
+/// (silent).
+typedef _SlotImage = ({
+  int? patch,
+  InstrumentDevice? device,
+  AbletonSound? saved,
+  List<double> values,
+});
+
+const _SlotImage _silent = (
+  patch: null,
+  device: null,
+  saved: null,
+  values: <double>[],
+);
 
 /// Owns the instruments' engine side: it drives every slot, parameter and
 /// the routing table from the applied [InstrumentsWorkingCopy] plus the
@@ -22,35 +43,68 @@ typedef _SlotImage = ({int? patch, List<double> params});
 /// releases end, the voice limit returns to its default, and every slot,
 /// the limit and the table are sent again.
 ///
+/// A device's sound (SEG-109) is sent whole when it is loaded: the device
+/// with every parameter, from the preset its values came from. A later edit
+/// of the same sound sends only the parameters that changed.
+///
 /// The overload policy (plan D2): while any instrument sounds, a new late
 /// period in the callback telemetry lowers the voice limit to three
 /// quarters (never below 8) and reports it on [polyphonyReductions].
+///
+/// MIDI devices (plan D8): each device an instrument with MIDI enabled names
+/// is attached to an engine input port while its capture is open, the same
+/// capture the controls read. A capture that closes (the device went, or its
+/// client closed) gives its port back and its instruments read
+/// [InstrumentsState.disconnected]; one that opens again is attached again.
+/// A new synth epoch attaches every port again.
 class InstrumentRepository {
   /// Creates an [InstrumentRepository] over [engine], observing [snapshots]
-  /// (the caller's engine poll). [defaultVoiceLimit] is the limit a fresh
-  /// session and every engine reset start from.
+  /// (the caller's engine poll) and the MIDI captures open in [midiCaptures].
+  /// [defaultVoiceLimit] is the limit a fresh session and every engine reset
+  /// start from.
   new({
     required AudioEngine engine,
     required Stream<EngineSnapshot> snapshots,
+    required OpenMidiCaptures midiCaptures,
     int defaultVoiceLimit = 32,
   }) : _engine = engine,
+       _captures = midiCaptures,
        _defaultLimit = defaultVoiceLimit {
     _state = InstrumentsState(voiceLimit: defaultVoiceLimit);
     notes = NoteDispatcher(
       engine: engine,
-      instruments: () => workingCopy.instruments,
+      instruments: () => [
+        ...workingCopy.instruments,
+        if (_newAudition case (:final slot, :final soundId))
+          Instrument(
+            id: newAuditionId,
+            slot: slot,
+            name: '',
+            sound: PatchSound(
+              id: soundId,
+              params: _sounds.byId(soundId)!.defaults,
+            ),
+          ),
+      ],
+      started: _noteStarted,
+      sustainChanged: _reconcile,
     );
     _subscription = snapshots.listen(_onSnapshot);
+    _captureChanges = midiCaptures.changes.listen((_) => _reconcile());
   }
 
   /// The lowest limit the overload policy goes to.
   static const int minimumVoiceLimit = 8;
 
   final AudioEngine _engine;
+  final OpenMidiCaptures _captures;
   final int _defaultLimit;
   late final StreamSubscription<EngineSnapshot> _subscription;
+  late final StreamSubscription<void> _captureChanges;
   final _states = StreamController<InstrumentsState>.broadcast();
   final _reductions = StreamController<int>.broadcast();
+  final _monitorPeaks = StreamController<List<double>>.broadcast();
+  List<double> _lastMonitorPeaks = const [];
   late InstrumentsState _state;
   bool _limitSent = false;
   int? _lastLate;
@@ -62,7 +116,13 @@ class InstrumentRepository {
   /// "Polyphony reduced to N to keep audio running".
   Stream<int> get polyphonyReductions => _reductions.stream;
   SynthCatalogue? _catalogue;
-  Map<String, int> _ports = const {};
+
+  /// The engine input port each device holds (device id to port).
+  final _ports = <String, int>{};
+
+  /// The capture generation each port was last attached with; emptied by a
+  /// new synth epoch so every port is attached again.
+  final _attached = <String, int>{};
   final _sent = List<_SlotImage?>.filled(kMaxInstruments, null);
   List<InstrumentRoute>? _publishedRoutes;
   int _epoch = 0;
@@ -74,6 +134,83 @@ class InstrumentRepository {
   /// engine has no such sound.
   List<double>? soundDefaults(String soundId) =>
       _sounds.byId(soundId)?.defaults;
+
+  /// Every sound this build plays, in catalogue order.
+  List<InstrumentSound> get sounds => [
+    for (final patch in _sounds.patches)
+      InstrumentSound(
+        id: patch.id,
+        family: SoundFamily.values[patch.family.index],
+        defaults: patch.defaults,
+      ),
+  ];
+
+  /// The three parameters of the sound [soundId], or empty when this build
+  /// has no such sound.
+  List<SoundParameter> parametersOf(String soundId) {
+    final patch = _sounds.byId(soundId);
+    if (patch == null) return const [];
+    return [
+      for (final p in _sounds.paramsOf(patch.family))
+        SoundParameter(
+          key: p.key,
+          unit: SoundUnit.values[p.unit.index],
+          atMin: p.atMin,
+          atMax: p.atMax,
+          exponential: p.exponential,
+        ),
+    ];
+  }
+
+  /// Whether this build plays [sound]: a patch it defines, or a device it
+  /// has whose values are exactly that device's parameters.
+  bool plays(Sound sound) => switch (sound) {
+    PatchSound(:final id) => _sounds.byId(id) != null,
+    final AbletonSound sound =>
+      abletonDevices[sound.device]?.engineValues(sound) != null,
+  };
+
+  /// The parameters of Live device [device] (its element name, `Drift`) in
+  /// the order the engine takes them, or empty when this build does not play
+  /// it.
+  List<AbletonParameter> parametersOfDevice(String device) =>
+      abletonDevices[device]?.editable ?? const [];
+
+  /// Each instrument slot's live monitor peak, `0..1`, on every snapshot
+  /// that changes one; zero while its Hear live is off or muted.
+  Stream<List<double>> get monitorPeaks => _monitorPeaks.stream;
+
+  /// The latest [monitorPeaks].
+  List<double> get latestMonitorPeaks => _lastMonitorPeaks;
+
+  /// Clears [id]'s audio failure and sends its slot to the engine again; a
+  /// note that is then refused marks it again.
+  void retryAudio(String id) {
+    final instrument = workingCopy.byId(id);
+    if (instrument == null) return;
+    _sent[instrument.slot] = null;
+    _state = _state.copyWith(audioFailed: {..._state.audioFailed}..remove(id));
+    _reconcile();
+  }
+
+  /// What the engine answered a note start on [id]: a refusal while the
+  /// sound is available is an audio failure, a start clears one.
+  void _noteStarted(String id, le.EngineResult result) {
+    final failed = switch (result) {
+      le.EngineResult.ok => false,
+      le.EngineResult.notRunning ||
+      le.EngineResult.capacity ||
+      le.EngineResult.noInstrument => !_state.unavailable.contains(id),
+      _ => null,
+    };
+    if (failed == null || failed == _state.audioFailed.contains(id)) return;
+    _state = _state.copyWith(
+      audioFailed: failed
+          ? {..._state.audioFailed, id}
+          : ({..._state.audioFailed}..remove(id)),
+    );
+    _reconcile();
+  }
 
   /// The current state.
   InstrumentsState get state => _state;
@@ -90,9 +227,12 @@ class InstrumentRepository {
   /// cannot take yet retried on later snapshots.
   EngineResult apply(InstrumentsWorkingCopy next) {
     final valid = next.instruments.every(
-      (i) =>
-          i.params.length == kSynthFamilyParams &&
-          i.params.every((v) => v >= 0 && v <= 100),
+      (i) => switch (i.sound) {
+        PatchSound(:final params) =>
+          params.length == kSynthFamilyParams &&
+              params.every((v) => v >= 0 && v <= 100),
+        AbletonSound(:final values) => values.values.every((v) => v.isFinite),
+      },
     );
     if (!valid) return EngineResult.invalid;
     // An audition or draft survives only while its instrument's saved sound
@@ -100,17 +240,14 @@ class InstrumentRepository {
     bool unchanged(String id) {
       final before = workingCopy.byId(id);
       final after = next.byId(id);
-      return before != null &&
-          after != null &&
-          before.soundId == after.soundId &&
-          _listEquals(before.params, after.params);
+      return before != null && after != null && before.sound == after.sound;
     }
 
     _state = _state.copyWith(
       workingCopy: next,
       unavailable: {
         for (final i in next.instruments)
-          if (_sounds.byId(i.soundId) == null) i.id,
+          if (!plays(i.sound)) i.id,
       },
       auditions: {
         for (final e in _state.auditions.entries)
@@ -120,15 +257,13 @@ class InstrumentRepository {
         for (final e in _state.drafts.entries)
           if (unchanged(e.key)) e.key: e.value,
       },
+      deviceDrafts: {
+        for (final e in _state.deviceDrafts.entries)
+          if (unchanged(e.key)) e.key: e.value,
+      },
     );
     _reconcile();
     return EngineResult.ok;
-  }
-
-  /// The engine ports each MIDI device is attached to (device id to port).
-  void setPorts(Map<String, int> ports) {
-    _ports = Map.unmodifiable(ports);
-    _reconcile();
   }
 
   /// Previews [soundId] on instrument [id] without saving it; [cancelAudition]
@@ -142,6 +277,36 @@ class InstrumentRepository {
     return EngineResult.ok;
   }
 
+  /// The id [notes] play an unsaved new instrument by ([auditionNew]).
+  static const String newAuditionId = '#new';
+
+  /// The unsaved new instrument being auditioned, or null.
+  ({int slot, String soundId})? _newAudition;
+
+  /// The slot [auditionNew] previews in, or null when nothing is previewed.
+  int? get newAuditionSlot => _newAudition?.slot;
+
+  /// Previews [soundId] with its defaults as a new instrument that is never
+  /// saved: loaded in the first free slot (the one a preview already holds),
+  /// played through [notes] as [newAuditionId], and gone with
+  /// [discardNewAudition], or when a definition takes the slot. Returns the
+  /// slot, or null for an unknown sound or no free slot.
+  int? auditionNew(String soundId) {
+    if (_sounds.byId(soundId) == null) return null;
+    final slot = _newAudition?.slot ?? workingCopy.freeSlot;
+    if (slot == null) return null;
+    _newAudition = (slot: slot, soundId: soundId);
+    _reconcile();
+    return slot;
+  }
+
+  /// Ends the [auditionNew] preview: its slot is empty again.
+  void discardNewAudition() {
+    if (_newAudition == null) return;
+    _newAudition = null;
+    _reconcile();
+  }
+
   /// Ends [id]'s audition: the saved sound plays again.
   void cancelAudition(String id) =>
       _runtime(auditions: {..._state.auditions}..remove(id), dropDraft: id);
@@ -152,19 +317,56 @@ class InstrumentRepository {
   EngineResult setParamDraft(String id, int param, double value) {
     final current = _image(id);
     if (current == null ||
+        current.patch == null ||
         param < 0 ||
         param >= kSynthFamilyParams ||
         !(value >= 0 && value <= 100)) {
       return EngineResult.invalid;
     }
-    final params = List<double>.of(current.params)..[param] = value;
+    final params = List<double>.of(current.values)..[param] = value;
     _runtime(drafts: {..._state.drafts, id: List.unmodifiable(params)});
     return EngineResult.ok;
   }
 
-  /// Drops [id]'s parameter draft: the saved values play again.
-  void discardDraft(String id) =>
-      _runtime(drafts: {..._state.drafts}..remove(id));
+  /// Sets parameter [name] of the device sound [id] plays to [value] as a
+  /// draft: audible at once (that one parameter is sent), not saved until
+  /// the definition is written. The value is kept within the parameter's
+  /// range, and whole for a stepped one. [EngineResult.invalid] for an
+  /// unknown instrument, one that plays no device sound this build plays or
+  /// is auditioning a patch, a parameter the device does not offer, or a
+  /// value that is not finite. An audition drops the draft, as it drops a
+  /// patch's.
+  EngineResult setDeviceParamDraft(String id, String name, double value) {
+    final instrument = workingCopy.byId(id);
+    final sound = _state.deviceDrafts[id] ?? instrument?.sound;
+    if (sound is! AbletonSound ||
+        !plays(sound) ||
+        !value.isFinite ||
+        _state.auditions.containsKey(id)) {
+      return EngineResult.invalid;
+    }
+    final parameter = parametersOfDevice(sound.device)
+        .where((p) => p.name == name)
+        .firstOrNull;
+    if (parameter == null) return EngineResult.invalid;
+    _state = _state.copyWith(
+      deviceDrafts: {
+        ..._state.deviceDrafts,
+        id: sound.withValue(name, parameter.settle(value)),
+      },
+    );
+    _reconcile();
+    return EngineResult.ok;
+  }
+
+  /// Drops [id]'s parameter draft, a patch's or a device's: the saved values
+  /// play again.
+  void discardDraft(String id) {
+    _state = _state.copyWith(
+      deviceDrafts: {..._state.deviceDrafts}..remove(id),
+    );
+    _runtime(drafts: {..._state.drafts}..remove(id));
+  }
 
   /// Returns the voice limit to its default after the overload policy
   /// lowered it.
@@ -177,11 +379,17 @@ class InstrumentRepository {
     _reconcile();
   }
 
-  /// Stops observing snapshots.
+  /// Stops observing snapshots and captures, and detaches every port this
+  /// attached.
   Future<void> dispose() async {
+    await _captureChanges.cancel();
+    _ports.values.forEach(_engine.detachMidiInput);
+    _ports.clear();
+    _attached.clear();
     await _subscription.cancel();
     await _states.close();
     await _reductions.close();
+    await _monitorPeaks.close();
   }
 
   void _runtime({
@@ -192,24 +400,50 @@ class InstrumentRepository {
     _state = _state.copyWith(
       auditions: auditions,
       drafts: {...drafts ?? _state.drafts}..remove(dropDraft),
+      deviceDrafts: {..._state.deviceDrafts}..remove(dropDraft),
     );
     _reconcile();
   }
 
   /// What instrument [id]'s slot should play: the audition's sound with its
-  /// defaults, else the saved sound with the draft or saved parameters.
+  /// defaults, else the saved sound with the draft or saved values; silent
+  /// for a sound this build does not play.
   _SlotImage? _image(String id) {
     final instrument = workingCopy.byId(id);
     if (instrument == null) return null;
     final audition = _state.auditions[id];
     if (audition != null) {
       final patch = _sounds.byId(audition)!;
-      return (patch: patch.index, params: _state.drafts[id] ?? patch.defaults);
+      return (
+        patch: patch.index,
+        device: null,
+        saved: null,
+        values: _state.drafts[id] ?? patch.defaults,
+      );
     }
-    return (
-      patch: _sounds.byId(instrument.soundId)?.index,
-      params: _state.drafts[id] ?? instrument.params,
-    );
+    switch (instrument.sound) {
+      case PatchSound(:final id, :final params):
+        final patch = _sounds.byId(id);
+        if (patch == null) return _silent;
+        return (
+          patch: patch.index,
+          device: null,
+          saved: null,
+          values: _state.drafts[instrument.id] ?? params,
+        );
+      case final AbletonSound saved:
+        // A device draft only ever drafts the saved device sound.
+        final sound = _state.deviceDrafts[id] ?? saved;
+        final table = abletonDevices[sound.device];
+        final values = table?.engineValues(sound);
+        if (table == null || values == null) return _silent;
+        return (
+          patch: null,
+          device: table.engine,
+          saved: saved,
+          values: values,
+        );
+    }
   }
 
   void _onSnapshot(EngineSnapshot snapshot) {
@@ -220,12 +454,14 @@ class InstrumentRepository {
       _epoch = instruments.synthEpoch;
       _sent.fillRange(0, kMaxInstruments, null);
       _publishedRoutes = null;
+      _attached.clear();
       _limitSent = false;
       _lastLate = null;
       notes.reset();
       _state = _state.copyWith(
         auditions: const {},
         drafts: const {},
+        deviceDrafts: const {},
         voiceLimit: _defaultLimit,
         voiceLimitReduced: false,
       );
@@ -236,6 +472,10 @@ class InstrumentRepository {
           i.id: instruments.voices[i.slot],
       },
     );
+    if (!_listEquals(instruments.monitorPeaks, _lastMonitorPeaks)) {
+      _lastMonitorPeaks = instruments.monitorPeaks;
+      _monitorPeaks.add(instruments.monitorPeaks);
+    }
     _watchOverload(instruments.totalVoices > 0);
     notes.retry();
     _reconcile();
@@ -265,25 +505,68 @@ class InstrumentRepository {
   /// is retried on the next snapshot; before the first configure (epoch 0)
   /// nothing is sent, the first epoch sends it all.
   void _reconcile() {
+    if (_newAudition case (:final slot, soundId: _)
+        when workingCopy.bySlot(slot) != null) {
+      _newAudition = null;
+    }
     if (_epoch != 0 && !_limitSent) {
       _limitSent = _engine.setVoiceLimit(_state.voiceLimit).isOk;
     }
     if (_epoch != 0) {
       for (var slot = 0; slot < kMaxInstruments; slot++) {
         final owner = workingCopy.bySlot(slot);
+        final preview = _newAudition?.slot == slot
+            ? _sounds.byId(_newAudition!.soundId)
+            : null;
         _sendSlot(
           slot,
-          owner == null ? (patch: null, params: const []) : _image(owner.id)!,
+          owner != null
+              ? _image(owner.id)!
+              : preview != null
+              ? (
+                  patch: preview.index,
+                  device: null,
+                  saved: null,
+                  values: preview.defaults,
+                )
+              : _silent,
         );
       }
     }
-    final compiled = compileRoutes(workingCopy, _ports);
+    final attached = _attachPorts();
+    final compiled = compileRoutes(workingCopy, attached);
     if (_epoch != 0 && !_listEquals(compiled.routes, _publishedRoutes)) {
       if (_engine.setInstrumentRoutes(compiled.routes).isOk) {
         _publishedRoutes = compiled.routes;
       }
     }
-    final next = _state.copyWith(problems: compiled.problems);
+    final open = _captures.byDevice;
+    final sustainedSlots = notes.sustainedSlots;
+    final next = _state.copyWith(
+      problems: [
+        ...compiled.problems,
+        for (final i in workingCopy.instruments)
+          if (i.midi.enabled &&
+              open.containsKey(i.midi.deviceId) &&
+              !_ports.containsKey(i.midi.deviceId))
+            RouteProblem(i.id, RouteProblemKind.noPort),
+      ],
+      sustained: {
+        for (final i in workingCopy.instruments)
+          if (sustainedSlots.contains(i.slot)) i.id,
+      },
+      audioFailed: {
+        for (final id in _state.audioFailed)
+          if (workingCopy.byId(id) != null) id,
+      },
+      disconnected: {
+        for (final i in workingCopy.instruments)
+          if (i.midi.enabled &&
+              i.midi.deviceId != null &&
+              !open.containsKey(i.midi.deviceId))
+            i.id,
+      },
+    );
     if (next != _lastEmitted) {
       _lastEmitted = next;
       _states.add(next);
@@ -293,29 +576,104 @@ class InstrumentRepository {
 
   InstrumentsState? _lastEmitted;
 
+  /// Gives each open device an instrument plays from an engine port and
+  /// attaches its capture there; detaches the ports of devices that closed
+  /// or that no instrument plays from any more. Returns the ports attached
+  /// now (device id to port). Attaching waits for the first epoch, as every
+  /// other send does.
+  ///
+  /// A port the engine's current table still routes is not given to another
+  /// device: until a table without it is taken, the new device's notes
+  /// would play the old route's instrument. A device that finds no port
+  /// gets one on a later pass, after that table is published.
+  Map<String, int> _attachPorts() {
+    final open = _captures.byDevice;
+    final wanted = <String>{
+      for (final i in workingCopy.instruments)
+        if (i.midi.enabled && open.containsKey(i.midi.deviceId))
+          i.midi.deviceId!,
+    };
+    for (final id in [..._ports.keys]) {
+      if (wanted.contains(id)) continue;
+      // A closing capture is told here before its client closes it.
+      _engine.detachMidiInput(_ports.remove(id)!);
+      _attached.remove(id);
+    }
+    final busy = {
+      ..._ports.values,
+      for (final route in _publishedRoutes ?? const <InstrumentRoute>[])
+        if (route.midiEnabled) ...[
+          route.port,
+          for (final remap in route.remaps) remap.port,
+        ],
+    };
+    for (final id in wanted) {
+      if (_ports.containsKey(id)) continue;
+      var port = 0;
+      while (busy.contains(port)) {
+        port++;
+      }
+      if (port >= kMaxMidiPorts) break;
+      _ports[id] = port;
+      busy.add(port);
+    }
+    if (_epoch == 0) return const {};
+    for (final MapEntry(key: id, value: port) in _ports.entries) {
+      final capture = open[id]!;
+      if (_attached[id] == capture.generation) continue;
+      if (_engine.attachMidiInput(capture.handle, port: port).isOk) {
+        _attached[id] = capture.generation;
+      }
+    }
+    return {
+      for (final MapEntry(key: id, value: port) in _ports.entries)
+        if (_attached[id] == open[id]!.generation) id: port,
+    };
+  }
+
+  /// Sends [want] to [slot]: nothing when the slot already plays those
+  /// values; only the parameters that changed for a patch's, or for a
+  /// draft of the saved device sound the slot was loaded with; else whole
+  /// (every parameter with it): another patch or device, or another saved
+  /// device sound, whatever its preset's name.
   void _sendSlot(int slot, _SlotImage want) {
     final sent = _sent[slot];
-    if (sent != null &&
-        sent.patch == want.patch &&
-        _listEquals(sent.params, want.params)) {
+    final playing =
+        sent != null && sent.patch == want.patch && sent.device == want.device;
+    if (playing && _listEquals(sent.values, want.values)) {
+      // A committed draft: the saved sound is now what the slot plays.
+      _sent[slot] = want;
       return;
     }
-    if (sent == null || sent.patch != want.patch || want.patch == null) {
-      final result = _engine.setInstrument(
-        slot: slot,
-        patch: want.patch,
-        params: want.patch == null ? null : want.params,
-      );
+    final same = playing && sent.saved == want.saved;
+    if (!same || (want.patch == null && want.device == null)) {
+      final device = want.device;
+      final result = device != null
+          ? _engine.setInstrumentDevice(
+              slot: slot,
+              device: device,
+              values: want.values,
+            )
+          : _engine.setInstrument(
+              slot: slot,
+              patch: want.patch,
+              params: want.patch == null ? null : want.values,
+            );
       if (result.isOk) _sent[slot] = want;
       return;
     }
     var all = true;
-    for (var p = 0; p < kSynthFamilyParams; p++) {
-      if (sent.params[p] == want.params[p]) continue;
-      final ok = _engine
-          .setInstrumentParam(slot: slot, param: p, value: want.params[p])
-          .isOk;
-      all &= ok;
+    for (var p = 0; p < want.values.length; p++) {
+      final value = want.values[p];
+      if (sent.values[p] == value) continue;
+      final result = want.device == null
+          ? _engine.setInstrumentParam(slot: slot, param: p, value: value)
+          : _engine.setInstrumentDeviceParam(
+              slot: slot,
+              param: p,
+              value: value,
+            );
+      all &= result.isOk;
     }
     if (all) _sent[slot] = want;
   }

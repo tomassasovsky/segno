@@ -111,6 +111,7 @@ class App extends StatefulWidget {
     required this.console,
     required this.fxCatalogue,
     this.instrumentRepository,
+    this.abletonLibrary,
     this.audioRecoveryConfig,
     this.appliance = false,
     super.key,
@@ -205,6 +206,10 @@ class App extends StatefulWidget {
   /// The instruments' engine side (#1197), sharing the engine; null runs
   /// the app without instruments (tests that do not need them).
   final InstrumentRepository? instrumentRepository;
+
+  /// The Live device presets on Internal and the mounted drives (SEG-109);
+  /// null runs the app without them (tests that do not need them).
+  final AbletonLibraryRepository? abletonLibrary;
 
   @override
   State<App> createState() => _AppState();
@@ -568,6 +573,12 @@ class _AppState extends State<App> {
         RepositoryProvider.value(value: widget.consoleFacts),
         RepositoryProvider.value(value: widget.cpuLoad),
         RepositoryProvider.value(value: _storage),
+        // The instruments' settings, for the Instruments page; absent in a
+        // build without instruments.
+        if (_runtime.instruments case final instruments?)
+          RepositoryProvider.value(value: instruments),
+        if (widget.abletonLibrary case final library?)
+          RepositoryProvider.value(value: library),
         // The one guard table (#1198), for the owners the views build: the
         // Library's exports and backups enter transfer guards on what
         // they read, and touch calibration holds its own guard.

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
@@ -26,8 +28,36 @@ enum RemoveRefusal {
 /// player's edits so neither supersedes the other.
 const Object _releaseLabel = #releaseLabel;
 
+/// A failed recall could not put the previous instruments back (#1197 D7):
+/// they are not the ones the restored mix routes and monitors.
+class InstrumentsRecoveryException implements Exception {
+  /// Wraps the failure that left them apart.
+  const new(this.error);
+
+  /// The failure.
+  final Object error;
+
+  @override
+  String toString() => 'Instruments recovery required: $error';
+}
+
 /// A new instrument's Hear live level (D9: On at 75 %, to outputs 1-2).
 const double kNewInstrumentLevel = 0.75;
+
+/// How [InstrumentSettings.auditionNew] went.
+enum NewAudition {
+  /// The sound plays.
+  playing,
+
+  /// Every slot holds an instrument.
+  full,
+
+  /// The free slots hold removed instruments' recorded material.
+  tombstoned,
+
+  /// The sound is unknown or the engine refused it: nothing plays.
+  refused,
+}
 
 /// The instruments' edits (#1197): each computes the next working copy and
 /// writes it through the `instruments` settings owner, which applies it to
@@ -89,7 +119,41 @@ class InstrumentSettings {
   Future<void> load() => owner.load();
 
   /// Adds an instrument named [name] playing [soundId] with its defaults in
-  /// the first free slot, or says why it cannot. New instruments start with
+  /// the first free slot, or says why it cannot; [_addSound] says how.
+  Future<
+    ({AddRefusal? refusal, SettingOutcome? outcome, SettingOutcome? hearLive})
+  >
+  add({required String soundId, required String name}) {
+    final defaults = repository.soundDefaults(soundId);
+    if (defaults == null) return Future.value(_addRejected);
+    return _addSound(PatchSound(id: soundId, params: defaults), name);
+  }
+
+  /// Adds an instrument named [name] playing a Live device preset's [sound]
+  /// (every value it holds) in the first free slot, as [add] does. Rejected
+  /// when this build cannot play it ([InstrumentRepository.plays]). The
+  /// instrument keeps the values, not the preset file.
+  Future<
+    ({AddRefusal? refusal, SettingOutcome? outcome, SettingOutcome? hearLive})
+  >
+  addAbletonPreset({required AbletonSound sound, required String name}) {
+    if (!repository.plays(sound)) return Future.value(_addRejected);
+    return _addSound(sound, name);
+  }
+
+  static const ({
+    AddRefusal? refusal,
+    SettingOutcome? outcome,
+    SettingOutcome? hearLive,
+  })
+  _addRejected = (
+    refusal: null,
+    outcome: SettingOutcome(SettingStatus.rejected),
+    hearLive: null,
+  );
+
+  /// Adds an instrument named [name] playing [sound] in the first free
+  /// slot, or says why it cannot. New instruments start with
   /// their MIDI and computer keys off, and Hear live On at 75 % to outputs
   /// 1-2 (D9), saved like every live monitor; `hearLive` says whether that
   /// took (null when no instrument was added). Every removed instrument's
@@ -99,50 +163,99 @@ class InstrumentSettings {
   Future<
     ({AddRefusal? refusal, SettingOutcome? outcome, SettingOutcome? hearLive})
   >
-  add({required String soundId, required String name}) async {
-    final defaults = repository.soundDefaults(soundId);
-    if (defaults == null) {
-      return (
-        refusal: null,
-        outcome: const SettingOutcome(SettingStatus.rejected),
-        hearLive: null,
-      );
-    }
+  _addSound(Sound sound, String name) async {
     final id = _mintId();
-    final released = <int>{};
+    final released = <Tombstone>{};
     for (final label in owner.live.tombstones) {
       if (!_retiring.add(label.slot)) continue;
       try {
-        if ((await _retire(label.slot)).free) released.add(label.slot);
+        if ((await _retire(label)).free) released.add(label);
       } finally {
         _retiring.remove(label.slot);
       }
     }
     InstrumentsWorkingCopy withNew(InstrumentsWorkingCopy live) {
       var next = live;
-      for (final slot in released) {
-        next = next.clearTombstone(slot);
+      for (final label in released) {
+        next = _withoutLabel(next, label);
       }
       return next;
     }
 
-    final probe = withNew(owner.live)
-        .add(id: id, name: name, soundId: soundId, params: defaults);
+    final probe = withNew(owner.live).add(id: id, name: name, sound: sound);
     if (probe.refusal != null) {
       return (refusal: probe.refusal, outcome: null, hearLive: null);
     }
     final outcome = await owner.update(
       (live) =>
-          withNew(live)
-              .add(id: id, name: name, soundId: soundId, params: defaults)
-              .copy ??
-          live,
+          withNew(live).add(id: id, name: name, sound: sound).copy ?? live,
     );
     final source = confirmed.byId(id)?.source;
     if (!outcome.isOk || source == null) {
       return (refusal: null, outcome: outcome, hearLive: null);
     }
     return (refusal: null, outcome: outcome, hearLive: await _hearLive(source));
+  }
+
+  /// The source of the new instrument [auditionNew] plays, and the note it
+  /// holds, while it plays.
+  ({int source, int? token})? _audition;
+
+  /// Whether [auditionNew]'s audition plays now.
+  bool get auditioningNew => _audition != null;
+
+  /// Auditions [soundId] as a new instrument, saving nothing, holding [note]
+  /// until [discardNewAudition]: the repository loads it in the first free
+  /// slot ([InstrumentRepository.auditionNew]) and the looper opens that
+  /// source's live monitor to outputs 1-2 in the engine alone
+  /// ([LooperRepository.setAuditionMonitor]), so no monitor owner sees or
+  /// saves it. The level stays the source's own (unity on a free slot), as
+  /// it is the mix's and the mix saves what it is given. A refusal leaves
+  /// nothing playing.
+  NewAudition auditionNew(String soundId, {required int note}) {
+    discardNewAudition();
+    final slot = repository.auditionNew(soundId);
+    if (slot == null) {
+      if (repository.soundDefaults(soundId) == null) return NewAudition.refused;
+      // The rule [add] answers with (`InstrumentsWorkingCopy.add`).
+      return owner.live.tombstones.isEmpty
+          ? NewAudition.full
+          : NewAudition.tombstoned;
+    }
+    final source = kInstrumentSourceBase + slot;
+    _audition = (source: source, token: null);
+    if (!_looper.setAuditionMonitor(source, open: true).isOk) {
+      discardNewAudition();
+      return NewAudition.refused;
+    }
+    _audition = (
+      source: source,
+      token: repository.notes.press(InstrumentRepository.newAuditionId, [note]),
+    );
+    return NewAudition.playing;
+  }
+
+  /// Ends [auditionNew]'s audition, if any: its note stops, the slot is
+  /// empty, the engine's monitor for that source is what the looper holds
+  /// for it again, and, while the slot is still free, any saved monitor
+  /// for it is forgotten.
+  void discardNewAudition() {
+    final audition = _audition;
+    if (audition == null) return;
+    _audition = null;
+    if (audition.token case final token?) repository.notes.release(token);
+    repository.discardNewAudition();
+    final source = audition.source;
+    _looper.setAuditionMonitor(source, open: false);
+    final slot = source - kInstrumentSourceBase;
+    bool free() =>
+        owner.live.bySlot(slot) == null &&
+        !owner.live.tombstones.any((t) => t.slot == slot);
+    if (free()) {
+      unawaited(
+        _fxPersistence.forgetMonitor(source, _settings, stillOwned: free),
+      );
+    }
   }
 
   /// Starts [source]'s Hear live from a clean monitor: the level first, so a
@@ -196,27 +309,50 @@ class InstrumentSettings {
     return const SettingOutcome(SettingStatus.applied);
   }
 
-  /// Retires [slot]'s source (D7), each part only if it is not clear yet, so
-  /// it can be run again: the mix's routes (except on tracks holding a take
-  /// from it), level and pan; the engine's monitor; the saved monitor.
+  /// Retires the source of [label]'s slot (D7), each part only if it is not
+  /// clear yet, so it can be run again: the mix's routes (except on tracks
+  /// holding a take from it), level and pan; the engine's monitor; the
+  /// saved monitor.
   /// `cleared` when every part is clear, `free` when nothing names the slot
-  /// either ([LooperRepository.sourceNamed]) and its label may go.
-  Future<({bool cleared, bool free})> _retire(int slot) async {
-    final source = kInstrumentSourceBase + slot;
+  /// either ([LooperRepository.sourceNamed]) and its label may go. Each part
+  /// runs only while the slot still holds [label]: a recalled Session can
+  /// give the slot to one of its own instruments between the steps, and
+  /// what that instrument has is not retired (nothing is left to clear).
+  Future<({bool cleared, bool free})> _retire(Tombstone label) async {
+    const gone = (cleared: true, free: false);
+    final source = kInstrumentSourceBase + label.slot;
     var cleared = true;
+    if (!_holds(label)) return gone;
     if (!_looper.sourceMixRetired(source)) {
       cleared = (await _mix.retireSource(source: source)).isOk;
     }
+    if (!_holds(label)) return gone;
     if (_looper.hasMonitor(source)) {
       cleared &= _looper.retireSourceMonitor(source).isOk;
     }
     try {
-      await _fxPersistence.forgetMonitor(source, _settings);
+      await _fxPersistence.forgetMonitor(
+        source,
+        _settings,
+        stillOwned: () => _holds(label),
+      );
     } on Object {
       cleared = false;
     }
+    if (!_holds(label)) return gone;
     return (cleared: cleared, free: cleared && !_looper.sourceNamed(source));
   }
+
+  /// Whether [label]'s slot still holds it and no instrument.
+  bool _holds(Tombstone label) =>
+      owner.live.tombstones.contains(label) &&
+      owner.live.bySlot(label.slot) == null;
+
+  /// [live] without [label], when its slot still holds it.
+  static InstrumentsWorkingCopy _withoutLabel(
+    InstrumentsWorkingCopy live,
+    Tombstone label,
+  ) => live.tombstones.contains(label) ? live.clearTombstone(label.slot) : live;
 
   /// Renames [id].
   Future<SettingOutcome> rename(String id, String name) =>
@@ -229,18 +365,54 @@ class InstrumentSettings {
     if (defaults == null) {
       return Future.value(const SettingOutcome(SettingStatus.rejected));
     }
-    return _edit(id, (i) => i.copyWith(soundId: soundId, params: defaults));
+    return _edit(
+      id,
+      (i) => i.copyWith(
+        sound: PatchSound(id: soundId, params: defaults),
+      ),
+    );
   }
 
-  /// Writes [id]'s parameter draft, which ends with the write; without a
-  /// draft nothing changes.
+  /// Commits a Live device preset's [sound] for [id]: every value it holds
+  /// is applied. Rejected when this build cannot play it.
+  Future<SettingOutcome> chooseAbletonPreset(String id, AbletonSound sound) {
+    if (!repository.plays(sound)) {
+      return Future.value(const SettingOutcome(SettingStatus.rejected));
+    }
+    return _edit(id, (i) => i.copyWith(sound: sound));
+  }
+
+  /// Writes [id]'s parameter draft, a patch's parameters or a device's
+  /// values, which ends with the write; without a draft nothing changes.
+  /// A draft is only kept while the instrument plays the sound it was
+  /// drafted on ([InstrumentRepository.apply]).
   Future<SettingOutcome> commitParams(String id) {
-    final draft = repository.state.drafts[id];
-    if (draft == null) {
+    final patch = repository.state.drafts[id];
+    final values = repository.state.deviceDrafts[id];
+    if (patch == null && values == null) {
       return Future.value(const SettingOutcome(SettingStatus.applied));
     }
-    return _edit(id, (i) => i.copyWith(params: draft));
+    return _edit(
+      id,
+      (i) => switch (i.sound) {
+        PatchSound(:final id) when patch != null => i.copyWith(
+          sound: PatchSound(id: id, params: patch),
+        ),
+        AbletonSound(:final device, :final presetName)
+            when values != null &&
+                values.device == device &&
+                values.presetName == presetName =>
+          i.copyWith(sound: values),
+        _ => i,
+      },
+    );
   }
+
+  /// Drafts [id]'s device parameter [name] at [value], heard at once and
+  /// written by [commitParams]; refused unless [id] plays a device that
+  /// has that parameter ([InstrumentRepository.setDeviceParamDraft]).
+  EngineResult setDeviceParam(String id, String name, double value) =>
+      repository.setDeviceParamDraft(id, name, value);
 
   /// Sets [id]'s MIDI input.
   Future<SettingOutcome> setMidiInput(String id, MidiNoteInput midi) =>
@@ -280,14 +452,17 @@ class InstrumentSettings {
       });
       if (capturing) return (refusal: RemoveRefusal.capturing, outcome: null);
       if (!outcome.isOk) return (refusal: null, outcome: outcome);
-      final retired = await _retire(slot);
+      final retired = await _retire(
+        Tombstone(slot: slot, name: instrument.name),
+      );
       if (!retired.cleared) {
         return (refusal: RemoveRefusal.notCleared, outcome: outcome);
       }
       if (retired.free) {
         // A failed write leaves the label for the next add to drop.
         await owner.update(
-          (live) => live.clearTombstone(slot),
+          (live) =>
+              _withoutLabel(live, Tombstone(slot: slot, name: instrument.name)),
           edit: _releaseLabel,
         );
       }
@@ -295,6 +470,27 @@ class InstrumentSettings {
     } finally {
       _retiring.remove(slot);
     }
+  }
+
+  /// Installs a recalled Session's instruments (#1197 D7) inside the
+  /// registry's Session exclusion: stored, then applied to the engine and
+  /// reported to the looper as its sources, before the Session routes its
+  /// lanes. Each slot stands on its own: a sound this build lacks leaves
+  /// that slot silent with its definition and routes (D6), and a device that
+  /// is not plugged in leaves it disconnected until it returns. A failed
+  /// write, or a copy the engine refuses, restores what was stored, leaves
+  /// the engine on the instruments it had, and throws; a record that cannot
+  /// be put back is owed, and the owner asks for recovery. Returns the names
+  /// of the instruments that need a sound.
+  Future<List<String>> installSession(InstrumentsWorkingCopy copy) async {
+    // The session may give the audition's slot to one of its instruments.
+    discardNewAudition();
+    await owner.installSession(copy);
+    final unavailable = repository.state.unavailable;
+    return [
+      for (final i in confirmed.instruments)
+        if (unavailable.contains(i.id)) i.name,
+    ];
   }
 
   /// Ends the owner.
