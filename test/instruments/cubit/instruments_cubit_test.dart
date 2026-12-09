@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:looper_repository/looper_repository.dart'
@@ -7,6 +9,7 @@ import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:segno_engine/segno_engine.dart'
     show CallbackTelemetry, CallbackWindowStats;
 
+import '../helpers/ableton_presets.dart';
 import '../helpers/instruments_rig.dart';
 
 void main() {
@@ -197,7 +200,10 @@ void main() {
     cubit
       ..pickSound('clav')
       ..toggleListen();
-    expect(rig.instruments.state.auditions[id], 'clav');
+    expect(
+      rig.instruments.state.auditions[id],
+      PatchSound(id: 'clav', params: rig.instruments.soundDefaults('clav')!),
+    );
     expect(rig.stored.byId(id)!.soundId, 'keys');
     cubit.cancelDialog();
     expect(rig.instruments.state.auditions, isEmpty);
@@ -521,4 +527,314 @@ void main() {
       cubit.cancelDialog();
     },
   );
+
+  group('the Ableton section', () {
+    late AbletonLibraryRepository library;
+    late StreamController<List<DrivePresets>> drives;
+    late InstrumentsCubit ableton;
+    late List<AbletonParameter> drift;
+
+    setUp(() async {
+      drift = rig.instruments.parametersOfDevice('Drift');
+      drives = StreamController<List<DrivePresets>>();
+      library = fixtureLibrary(drift, penLibrary(), drives: drives.stream);
+      drives.add([stageKit]);
+      while (library.library.scanning || library.library.devices.isEmpty) {
+        await settle();
+      }
+      ableton = InstrumentsCubit(
+        settings: rig.settings,
+        midi: rig.midi,
+        ableton: library,
+      );
+    });
+
+    tearDown(() async {
+      await ableton.close();
+      await library.dispose();
+      await drives.close();
+    });
+
+    String path(String name, {String root = internalPresetsRoot}) =>
+        bassPresets.firstWhere((p) => p.name == name && p.root == root).path;
+
+    test('a build without a library shows no section', () {
+      expect(cubit.state.ableton, isNull);
+      cubit
+        ..openAdd()
+        ..openAbleton();
+      expect(cubit.state.dialog!.ableton, isNull);
+      cubit
+        ..lookAgain()
+        ..cancelDialog();
+    });
+
+    test('device, folder, preset; Listen and Add play the preset', () async {
+      expect(ableton.state.ableton!.devices.first.device, 'Drift');
+      ableton
+        ..openAdd()
+        ..openAbleton()
+        ..openAbleton();
+      expect(ableton.state.dialog!.ableton, const AbletonBrowse());
+      expect(ableton.state.dialogSound, isNull);
+      ableton
+        ..browseAbleton(device: 'Drift')
+        ..pickPreset(path('Glass Sub'));
+      // Nothing is picked outside a folder.
+      expect(ableton.state.dialog!.ableton!.pick, isNull);
+      ableton
+        ..browseAbleton(device: 'Drift', folder: 'Bass')
+        ..browseAbleton(device: 'Drift', folder: 'Bass')
+        ..pickPreset(path('Glass Sub'))
+        ..pickPreset(path('Glass Sub'));
+      final glassSub = driftSoundOf(drift, bassPresets[2]);
+      expect(ableton.state.pickedPreset!.name, 'Glass Sub');
+      expect(ableton.state.dialogSound, glassSub);
+      ableton.toggleListen();
+      expect(ableton.state.dialog!.listening, isTrue);
+      expect(rig.instruments.newAuditionSlot, isNotNull);
+      // Moving away stops the audition.
+      ableton.browseAbleton(device: 'Drift');
+      expect(ableton.state.dialog!.listening, isFalse);
+      ableton
+        ..browseAbleton(device: 'Drift', folder: 'Bass')
+        ..pickPreset(path('Glass Sub'));
+      await ableton.confirmDialog(name: 'Glass Sub');
+      await settle();
+      final added = rig.stored.instruments.single;
+      expect(added.sound, glassSub);
+      expect(added.name, 'Glass Sub');
+    });
+
+    test('an unplayable preset can be picked, but not heard or added', () {
+      ableton
+        ..openAdd()
+        ..openAbleton()
+        ..browseAbleton(device: 'Drift', folder: 'Bass')
+        ..pickPreset(path('Rubber Low', root: stageKit.path));
+      expect(
+        ableton.state.pickedPreset!.unplayable,
+        PresetUnplayable.valuesUnreadable,
+      );
+      expect(ableton.state.dialogSound, isNull);
+      ableton.toggleListen();
+      expect(ableton.state.dialog!.listening, isFalse);
+      unawaited(ableton.confirmDialog(name: 'Rubber Low'));
+      expect(ableton.state.dialog, isNotNull);
+      // A Segno family leaves the section.
+      ableton.pickFamily(ableton.state.dialog!.family);
+      expect(ableton.state.dialog!.ableton, isNull);
+      ableton.cancelDialog();
+    });
+
+    test('choosing a sound opens at the preset the instrument plays, and '
+        'gives a patch instrument a preset', () async {
+      final id = await addKeys();
+      ableton
+        ..select(id)
+        ..openChooseSound();
+      expect(ableton.state.dialog!.ableton, isNull);
+      ableton
+        ..openAbleton()
+        ..browseAbleton(device: 'Drift', folder: 'Bass')
+        ..pickPreset(path('Wide Mono', root: stageKit.path))
+        ..toggleListen();
+      expect(
+        rig.instruments.state.auditions[id],
+        driftSoundOf(drift, bassPresets[5]),
+      );
+      await ableton.confirmDialog(name: 'Wide Mono');
+      await settle();
+      expect(rig.stored.byId(id)!.sound, driftSoundOf(drift, bassPresets[5]));
+      expect(rig.stored.byId(id)!.name, 'Electric keys');
+
+      ableton.openChooseSound();
+      expect(
+        ableton.state.dialog!.ableton,
+        AbletonBrowse(
+          device: 'Drift',
+          folder: 'Bass',
+          pick: path('Wide Mono', root: stageKit.path),
+        ),
+      );
+      // The same preset again changes nothing.
+      await ableton.confirmDialog(name: 'Wide Mono');
+      await settle();
+      expect(rig.stored.byId(id)!.sound, driftSoundOf(drift, bassPresets[5]));
+    });
+
+    Future<String> editedPreset(int fixture) async {
+      final id = await addKeys();
+      ableton.select(id);
+      await rig.settings.chooseAbletonPreset(
+        id,
+        driftSoundOf(drift, bassPresets[fixture]),
+      );
+      await settle();
+      // The player edits it in the editor.
+      rig.settings.setDeviceParam(id, 'Filter_Resonance', 0.9);
+      await rig.settings.commitParams(id);
+      await settle();
+      return id;
+    }
+
+    test('an edited preset with a name of its own opens on that entry, '
+        'which changes nothing; another entry loads in full', () async {
+      final id = await editedPreset(5);
+      final edited = rig.stored.byId(id)!.sound;
+      expect(edited, isNot(driftSoundOf(drift, bassPresets[5])));
+
+      ableton.openChooseSound();
+      final wideMono = path('Wide Mono', root: stageKit.path);
+      expect(ableton.state.dialog!.ableton!.pick, wideMono);
+      expect(ableton.state.dialog!.openedOn, wideMono);
+      expect(ableton.state.dialogConfirms, isFalse);
+      await ableton.confirmDialog(name: 'Wide Mono');
+      await settle();
+      expect(ableton.state.dialog, isNotNull, reason: 'nothing to confirm');
+      expect(rig.stored.byId(id)!.sound, edited);
+
+      ableton.pickPreset(path('Glass Sub'));
+      expect(ableton.state.dialogConfirms, isTrue);
+      // Back on the one it opened on, nothing would change again.
+      ableton.pickPreset(wideMono);
+      expect(ableton.state.dialogConfirms, isFalse);
+      // An instrument whose sound cannot play may take its own preset
+      // again, which retries it.
+      expect(
+        ableton.state
+            .copyWith(
+              runtime: ableton.state.runtime.copyWith(unavailable: {id}),
+            )
+            .dialogConfirms,
+        isTrue,
+      );
+      ableton.pickPreset(path('Glass Sub'));
+      await ableton.confirmDialog(name: 'Glass Sub');
+      await settle();
+      expect(rig.stored.byId(id)!.sound, driftSoundOf(drift, bassPresets[2]));
+    });
+
+    test('an edited preset whose name several entries share opens at its '
+        'folder with nothing picked; either entry loads in full', () async {
+      final id = await editedPreset(0);
+      ableton.openChooseSound();
+      expect(
+        ableton.state.dialog!.ableton,
+        const AbletonBrowse(device: 'Drift', folder: 'Bass'),
+      );
+      expect(ableton.state.dialog!.openedOn, isNull);
+      expect(ableton.state.dialogConfirms, isFalse);
+      ableton.pickPreset(path('Deep Round'));
+      expect(ableton.state.dialogConfirms, isTrue);
+      // The same name on the drive is another preset.
+      ableton.pickPreset(path('Deep Round', root: stageKit.path));
+      expect(ableton.state.dialogConfirms, isTrue);
+      await ableton.confirmDialog(name: 'Deep Round');
+      await settle();
+      expect(rig.stored.byId(id)!.sound, driftSoundOf(drift, bassPresets[1]));
+    });
+
+    test('the preset the dialog opened on is a pick like any other once the '
+        "instrument's sound changes", () async {
+      final id = await editedPreset(5);
+      ableton.openChooseSound();
+      expect(ableton.state.dialog!.openedOn, isNotNull);
+      // Edited again under the dialog (another session's recall, say).
+      rig.settings.setDeviceParam(id, 'Filter_Resonance', 0.2);
+      await rig.settings.commitParams(id);
+      await settle();
+      expect(ableton.state.dialog!.openedOn, isNull);
+      expect(ableton.state.dialogConfirms, isTrue);
+      await ableton.confirmDialog(name: 'Wide Mono');
+      await settle();
+      expect(rig.stored.byId(id)!.sound, driftSoundOf(drift, bassPresets[5]));
+    });
+
+    test('a drive pulled while its preset is heard stops Listen, and the '
+        'section steps back to what is still listed', () async {
+      ableton
+        ..openAdd()
+        ..openAbleton()
+        ..browseAbleton(device: 'Drift', folder: 'Bass')
+        ..pickPreset(path('Wide Mono', root: stageKit.path))
+        ..toggleListen();
+      expect(ableton.state.dialog!.listening, isTrue);
+      drives.add([]);
+      while (ableton.state.pickedPreset != null ||
+          ableton.state.dialog!.ableton!.pick != null) {
+        await settle();
+      }
+      expect(ableton.state.dialog!.listening, isFalse);
+      expect(rig.instruments.newAuditionSlot, isNull);
+      expect(
+        ableton.state.dialog!.ableton,
+        const AbletonBrowse(device: 'Drift', folder: 'Bass'),
+      );
+      // Deeper levels that went step back too.
+      ableton.browseAbleton(device: 'Analog', folder: 'Gone');
+      await settle();
+      ableton.lookAgain();
+      while (ableton.state.dialog!.ableton!.folder != null) {
+        await settle();
+      }
+      expect(
+        ableton.state.dialog!.ableton,
+        const AbletonBrowse(device: 'Analog'),
+      );
+      ableton
+        ..browseAbleton(device: 'Gone')
+        ..lookAgain();
+      while (ableton.state.dialog!.ableton!.device != null) {
+        await settle();
+      }
+      ableton.cancelDialog();
+    });
+
+    test(
+      'a preset no longer listed opens by name, else at its device',
+      () async {
+        final id = await addKeys();
+        ableton.select(id);
+        Future<void> give(AbletonSound sound) async {
+          await rig.settings.chooseAbletonPreset(id, sound);
+          await settle();
+        }
+
+        await give(
+          driftSoundOf(drift, const FixturePreset('Glass Sub', shift: 0.4)),
+        );
+        ableton.openChooseSound();
+        expect(ableton.state.dialog!.ableton!.pick, path('Glass Sub'));
+        ableton.cancelDialog();
+
+        await give(
+          driftSoundOf(drift, const FixturePreset('Gone', shift: 0.4)),
+        );
+        ableton.openChooseSound();
+        expect(
+          ableton.state.dialog!.ableton,
+          const AbletonBrowse(device: 'Drift'),
+        );
+        ableton.cancelDialog();
+      },
+    );
+
+    test('Look again reads every place again', () async {
+      final seen = <bool>[];
+      final watching = ableton.stream.listen(
+        (state) => seen.add(state.ableton!.scanning),
+      );
+      ableton.lookAgain();
+      expect(library.library.scanning, isTrue);
+      while (library.library.scanning) {
+        await settle();
+      }
+      await settle();
+      await watching.cancel();
+      expect(seen, containsAllInOrder([true, false]));
+      expect(seen.last, isFalse);
+      expect(ableton.state.ableton!.devices, hasLength(7));
+    });
+  });
 }

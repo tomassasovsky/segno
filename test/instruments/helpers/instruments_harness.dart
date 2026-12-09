@@ -8,7 +8,6 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/appliance/appliance_host.dart';
 import 'package:segno/audio_setup/cubit/monitor_cubit.dart';
-import 'package:segno/instruments/application/instrument_settings.dart';
 import 'package:segno/instruments/view/computer_keys_host.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
@@ -49,12 +48,14 @@ MonitorCubit rigMonitors(InstrumentsRig rig) => MonitorCubit(
 )..projectFromRepository();
 
 /// Pumps Audio routing opened on Instruments over [rig] at console size,
-/// the appliance's build when [appliance].
+/// the appliance's build when [appliance], with the Live presets of
+/// [ableton] when given.
 Future<void> pumpInstruments(
   WidgetTester tester,
   InstrumentsRig rig, {
   bool appliance = false,
   MonitorCubit? monitors,
+  AbletonLibraryRepository? ableton,
   bool computerKeys = false,
 }) async {
   tester.view
@@ -73,45 +74,42 @@ Future<void> pumpInstruments(
   final notices = NoticesCubit();
   addTearDown(() => unawaited(monitorCubit.close()));
   addTearDown(() => unawaited(notices.close()));
+  // The providers sit above the app, as the app's own do, so a route the
+  // page pushes (the device editor) reads them too.
   await tester.pumpWidget(
     MultiRepositoryProvider(
       providers: [
-        RepositoryProvider<InstrumentSettings?>.value(
-          value: computerKeys ? rig.settings : null,
-        ),
+        RepositoryProvider<LooperRepository>.value(value: rig.looper),
+        RepositoryProvider.value(value: rig.settings),
+        RepositoryProvider.value(value: rig.midi),
         RepositoryProvider.value(value: ApplianceHost(isConsole: appliance)),
+        if (ableton != null) RepositoryProvider.value(value: ableton),
       ],
-      child: MaterialApp(
-        builder: (_, child) => ComputerKeysHost(child: child!),
-        debugShowCheckedModeBanner: false,
-        localizationsDelegates: appLocalizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        theme: ThemeData(
-          fontFamily: SurfaceTheme.displayFont,
-          extensions: [
-            SurfaceTheme.dark,
-            routingGraphThemeFromSurface(SurfaceTheme.dark),
-            SpacingTheme.standard,
-            NoticeTheme.standard,
-          ],
-        ),
-        home: MultiRepositoryProvider(
-          providers: [
-            RepositoryProvider<LooperRepository>.value(value: rig.looper),
-            RepositoryProvider.value(value: rig.settings),
-            RepositoryProvider.value(value: rig.midi),
-            RepositoryProvider.value(
-              value: ApplianceHost(isConsole: appliance),
-            ),
-          ],
-          child: MultiBlocProvider(
-            providers: [
-              BlocProvider<LooperBloc>.value(value: bloc),
-              BlocProvider.value(value: monitorCubit),
-              BlocProvider.value(value: notices),
+      child: MultiBlocProvider(
+        providers: [
+          BlocProvider<LooperBloc>.value(value: bloc),
+          BlocProvider.value(value: monitorCubit),
+          BlocProvider.value(value: notices),
+        ],
+        child: MaterialApp(
+          // The computer-key host only when a test asks for it, so key
+          // presses reach the page's own handlers otherwise.
+          builder: computerKeys
+              ? (_, child) => ComputerKeysHost(child: child!)
+              : null,
+          debugShowCheckedModeBanner: false,
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          theme: ThemeData(
+            fontFamily: SurfaceTheme.displayFont,
+            extensions: [
+              SurfaceTheme.dark,
+              routingGraphThemeFromSurface(SurfaceTheme.dark),
+              SpacingTheme.standard,
+              NoticeTheme.standard,
             ],
-            child: const AudioRoutingPage(instruments: true),
           ),
+          home: const AudioRoutingPage(instruments: true),
         ),
       ),
     ),

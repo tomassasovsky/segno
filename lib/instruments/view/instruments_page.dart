@@ -40,6 +40,7 @@ class InstrumentsPage extends StatelessWidget {
     create: (context) => InstrumentsCubit(
       settings: context.read<InstrumentSettings>(),
       midi: context.read<MidiDeviceRepository>(),
+      ableton: context.read<AbletonLibraryRepository?>(),
     ),
     child: _ReleaseOnPause(
       child: InstrumentsView(

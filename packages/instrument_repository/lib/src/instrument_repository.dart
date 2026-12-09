@@ -75,16 +75,8 @@ class InstrumentRepository {
       engine: engine,
       instruments: () => [
         ...workingCopy.instruments,
-        if (_newAudition case (:final slot, :final soundId))
-          Instrument(
-            id: newAuditionId,
-            slot: slot,
-            name: '',
-            sound: PatchSound(
-              id: soundId,
-              params: _sounds.byId(soundId)!.defaults,
-            ),
-          ),
+        if (_newAudition case (:final slot, :final sound))
+          Instrument(id: newAuditionId, slot: slot, name: '', sound: sound),
       ],
       started: _noteStarted,
       sustainChanged: _reconcile,
@@ -270,14 +262,16 @@ class InstrumentRepository {
     return EngineResult.ok;
   }
 
-  /// Previews [soundId] on instrument [id] without saving it; [cancelAudition]
-  /// returns to the saved sound, and writing the definition commits it.
-  /// [EngineResult.invalid] for an unknown instrument or sound.
-  EngineResult listen(String id, String soundId) {
-    if (workingCopy.byId(id) == null || _sounds.byId(soundId) == null) {
+  /// Previews [sound] (a patch with its values, or a device sound) on
+  /// instrument [id] without saving it; [cancelAudition] returns to the
+  /// saved sound, and writing the definition commits it.
+  /// [EngineResult.invalid] for an unknown instrument or a sound this build
+  /// does not play ([plays]).
+  EngineResult listen(String id, Sound sound) {
+    if (workingCopy.byId(id) == null || !plays(sound)) {
       return EngineResult.invalid;
     }
-    _runtime(auditions: {..._state.auditions, id: soundId}, dropDraft: id);
+    _runtime(auditions: {..._state.auditions, id: sound}, dropDraft: id);
     return EngineResult.ok;
   }
 
@@ -285,21 +279,21 @@ class InstrumentRepository {
   static const String newAuditionId = '#new';
 
   /// The unsaved new instrument being auditioned, or null.
-  ({int slot, String soundId})? _newAudition;
+  ({int slot, Sound sound})? _newAudition;
 
   /// The slot [auditionNew] previews in, or null when nothing is previewed.
   int? get newAuditionSlot => _newAudition?.slot;
 
-  /// Previews [soundId] with its defaults as a new instrument that is never
-  /// saved: loaded in the first free slot (the one a preview already holds),
-  /// played through [notes] as [newAuditionId], and gone with
-  /// [discardNewAudition], or when a definition takes the slot. Returns the
-  /// slot, or null for an unknown sound or no free slot.
-  int? auditionNew(String soundId) {
-    if (_sounds.byId(soundId) == null) return null;
+  /// Previews [sound] as a new instrument that is never saved: loaded in
+  /// the first free slot (the one a preview already holds), played through
+  /// [notes] as [newAuditionId], and gone with [discardNewAudition], or when
+  /// a definition takes the slot. Returns the slot, or null for a sound this
+  /// build does not play ([plays]) or no free slot.
+  int? auditionNew(Sound sound) {
+    if (!plays(sound)) return null;
     final slot = _newAudition?.slot ?? workingCopy.freeSlot;
     if (slot == null) return null;
-    _newAudition = (slot: slot, soundId: soundId);
+    _newAudition = (slot: slot, sound: sound);
     _reconcile();
     return slot;
   }
@@ -397,7 +391,7 @@ class InstrumentRepository {
   }
 
   void _runtime({
-    Map<String, String>? auditions,
+    Map<String, Sound>? auditions,
     Map<String, List<double>>? drafts,
     String? dropDraft,
   }) {
@@ -409,23 +403,31 @@ class InstrumentRepository {
     _reconcile();
   }
 
-  /// What instrument [id]'s slot should play: the audition's sound with its
-  /// defaults, else the saved sound with the draft or saved values; silent
-  /// for a sound this build does not play.
+  /// What instrument [id]'s slot should play: the audition's sound, else
+  /// the saved sound, either with its draft or its own values; silent for a
+  /// sound this build does not play.
   _SlotImage? _image(String id) {
     final instrument = workingCopy.byId(id);
     if (instrument == null) return null;
-    final audition = _state.auditions[id];
-    if (audition != null) {
-      final patch = _sounds.byId(audition)!;
-      return (
-        patch: patch.index,
-        device: null,
-        saved: null,
-        values: _state.drafts[id] ?? patch.defaults,
-      );
-    }
-    switch (instrument.sound) {
+    return _imageOf(
+      _state.auditions[id] ?? instrument.sound,
+      patchDraft: _state.drafts[id],
+      // A device draft only ever drafts the saved device sound.
+      deviceDraft: _state.auditions.containsKey(id)
+          ? null
+          : _state.deviceDrafts[id],
+    );
+  }
+
+  /// What a slot playing [sound] is given: a patch with [patchDraft] or its
+  /// own values, or a device with [deviceDraft]'s values or its own, loaded
+  /// from [sound]; silent when this build does not play it.
+  _SlotImage _imageOf(
+    Sound sound, {
+    List<double>? patchDraft,
+    AbletonSound? deviceDraft,
+  }) {
+    switch (sound) {
       case PatchSound(:final id, :final params):
         final patch = _sounds.byId(id);
         if (patch == null) return _silent;
@@ -433,13 +435,11 @@ class InstrumentRepository {
           patch: patch.index,
           device: null,
           saved: null,
-          values: _state.drafts[instrument.id] ?? params,
+          values: patchDraft ?? params,
         );
       case final AbletonSound saved:
-        // A device draft only ever drafts the saved device sound.
-        final sound = _state.deviceDrafts[id] ?? saved;
-        final table = abletonDevices[sound.device];
-        final values = table?.engineValues(sound);
+        final table = abletonDevices[saved.device];
+        final values = table?.engineValues(deviceDraft ?? saved);
         if (table == null || values == null) return _silent;
         return (
           patch: null,
@@ -510,7 +510,7 @@ class InstrumentRepository {
   /// is retried on the next snapshot; before the first configure (epoch 0)
   /// nothing is sent, the first epoch sends it all.
   void _reconcile() {
-    if (_newAudition case (:final slot, soundId: _)
+    if (_newAudition case (:final slot, sound: _)
         when workingCopy.bySlot(slot) != null) {
       _newAudition = null;
     }
@@ -520,20 +520,13 @@ class InstrumentRepository {
     if (_epoch != 0) {
       for (var slot = 0; slot < kMaxInstruments; slot++) {
         final owner = workingCopy.bySlot(slot);
-        final preview = _newAudition?.slot == slot
-            ? _sounds.byId(_newAudition!.soundId)
-            : null;
+        final preview = _newAudition;
         _sendSlot(
           slot,
           owner != null
               ? _image(owner.id)!
-              : preview != null
-              ? (
-                  patch: preview.index,
-                  device: null,
-                  saved: null,
-                  values: preview.defaults,
-                )
+              : preview != null && preview.slot == slot
+              ? _imageOf(preview.sound)
               : _silent,
         );
       }

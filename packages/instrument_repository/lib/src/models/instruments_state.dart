@@ -32,8 +32,9 @@ class InstrumentsState extends Equatable {
   /// Sounding voices per instrument id.
   final Map<String, int> voices;
 
-  /// The sound each auditioning instrument is previewing (not saved).
-  final Map<String, String> auditions;
+  /// The sound each auditioning instrument is previewing (not saved): a
+  /// patch with its values, or a device sound.
+  final Map<String, Sound> auditions;
 
   /// Parameter drafts per instrument id: audible, not saved.
   final Map<String, List<double>> drafts;
@@ -71,7 +72,7 @@ class InstrumentsState extends Equatable {
     InstrumentsWorkingCopy? workingCopy,
     Set<String>? unavailable,
     Map<String, int>? voices,
-    Map<String, String>? auditions,
+    Map<String, Sound>? auditions,
     Map<String, List<double>>? drafts,
     Map<String, AbletonSound>? deviceDrafts,
     List<RouteProblem>? problems,
