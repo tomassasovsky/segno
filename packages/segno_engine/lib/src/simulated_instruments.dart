@@ -74,6 +74,10 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
     synthEpoch: _epoch,
     eventsRefused: _eventsRefused,
     sustainRefused: _sustainRefused,
+    sustainMask: [
+      for (var k = 0; k < kMaxInstruments; k++)
+        if (_sustains(k)) 1 << k,
+    ].fold(0, (mask, bit) => mask | bit),
   );
 
   /// What the snapshot reports for the MIDI input ports.

@@ -56,8 +56,8 @@ class InstrumentsState extends Equatable {
   /// note that starts, or the repository's `retryAudio`, clears it.
   final Set<String> audioFailed;
 
-  /// Instruments a sustain contributor Dart owns (a pedal or a control)
-  /// holds.
+  /// Instruments a sustain contributor holds: one Dart owns (a pedal or a
+  /// control), or one the engine took from the MIDI device (its CC64).
   final Set<String> sustained;
 
   /// This state with the named fields replaced.
