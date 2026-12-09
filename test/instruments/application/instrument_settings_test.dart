@@ -74,7 +74,11 @@ class _Store extends FakeKeyValueStore {
 /// The instrument repository, whose engine refuses every copy while
 /// [refuse] is set.
 class _RefusingInstruments extends InstrumentRepository {
-  new({required super.engine, required super.snapshots});
+  new({
+    required super.engine,
+    required super.snapshots,
+    required super.midiCaptures,
+  });
 
   bool refuse = false;
 
@@ -416,6 +420,7 @@ void main() {
     final refusing = _RefusingInstruments(
       engine: engine,
       snapshots: const Stream.empty(),
+      midiCaptures: OpenMidiCaptures(),
     )..refuse = true;
     addTearDown(refusing.dispose);
     settings = InstrumentSettings(
