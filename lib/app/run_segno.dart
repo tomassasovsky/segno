@@ -173,9 +173,13 @@ Future<void> runSegno(
     decoder: backingDecoder,
     store: backingStoreFor(backingDecoder),
   );
+  // Each device's capture lists itself here while open, so instruments play
+  // from the capture the controls read, never a second one (#1197 D8).
+  final openMidiCaptures = OpenMidiCaptures();
   final instruments = InstrumentRepository(
     engine: audio,
     snapshots: engineSnapshots.stream,
+    midiCaptures: openMidiCaptures,
   );
 
   // One native MIDI capture per plugged-in device; null when no MIDI backend
@@ -183,7 +187,7 @@ Future<void> runSegno(
   // without MIDI. The readout screen already returned above, so it never
   // opens MIDI.
   final midiCaptures = nativeMidiCaptures(
-    client: openNativeMidiClient,
+    client: () => openNativeMidiClient(captures: openMidiCaptures),
     onFailure: (error, stackTrace) {
       FlutterError.reportError(
         FlutterErrorDetails(

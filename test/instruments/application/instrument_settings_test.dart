@@ -126,6 +126,7 @@ void main() {
     instruments = InstrumentRepository(
       engine: engine,
       snapshots: snapshots.stream,
+      midiCaptures: OpenMidiCaptures(),
     );
     settings = build();
     await settings.load();
