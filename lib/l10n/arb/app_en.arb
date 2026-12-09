@@ -6919,6 +6919,22 @@
             }
         }
     },
+    "footMixerInstrumentsPage": "Instruments",
+    "@footMixerInstrumentsPage": {
+        "description": "Foot Mixer performance surface: the next-page pedal's title when the Inputs page holds only instrument sources (#1197)."
+    },
+    "footMixerInputsInstrumentsPage": "Inputs {first}–{last} + instruments",
+    "@footMixerInputsInstrumentsPage": {
+        "description": "Foot Mixer performance surface: the next-page pedal's title when the Inputs page holds the last jacks, numbered first to last, and then instrument sources (#1197).",
+        "placeholders": {
+            "first": {
+                "type": "int"
+            },
+            "last": {
+                "type": "int"
+            }
+        }
+    },
     "footMixerPercent": "{value}%",
     "@footMixerPercent": {
         "description": "Foot Mixer performance surface: footMixerPercent.",

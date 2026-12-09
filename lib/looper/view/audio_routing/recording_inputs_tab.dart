@@ -15,6 +15,7 @@ typedef _RecordValues = ({
   int channel,
   List<Lane> lanes,
   int trackCount,
+  bool present,
   int inputCount,
   List<int> strayInputs,
   List<int> instruments,
@@ -48,6 +49,7 @@ _RecordValues _recordValues(LooperState state, int chosen) {
     channel: channel,
     lanes: lanes,
     trackCount: trackCount,
+    present: present,
     inputCount: inputCount,
     // Sources this track records that are neither the open device's jacks nor
     // a listed instrument, so a lane saved on a wider rig keeps a card to
@@ -137,6 +139,10 @@ class _RecordingInputsTabState extends State<RecordingInputsTab> {
                 source.source == input &&
                 source.kind == LiveSourceKind.instrument,
           );
+    // Whether the instrument report names the slot [input], held or removed.
+    bool listed(int input) =>
+        input >= kInstrumentSourceBase &&
+        values.sources.any((source) => source.source == input);
     final width = LoopSettingsFrame.contentWidthOf(context);
     final cardWidth = fillingCardWidth(
       width: width,
@@ -202,14 +208,18 @@ class _RecordingInputsTabState extends State<RecordingInputsTab> {
                     ordinal: instrument
                         ? l10n.routingInstrumentLabel
                         : '${input + 1}',
-                    // A removed instrument names itself as removed.
-                    name: instrument || routable(input)
+                    // A removed instrument names itself as removed; a slot
+                    // no instrument report lists is unavailable, as a jack
+                    // the device lacks is.
+                    name: routable(input) || listed(input)
                         ? l10n.inputName(names, input, sources: values.sources)
                         : '${l10n.inputName(names, input)} · '
                               '${l10n.routingInputUnavailable}',
                     selected: on,
+                    // An open device admits an instrument even when it has
+                    // no input jacks of its own.
                     enabled:
-                        values.inputCount > 0 &&
+                        values.present &&
                         !values.locked &&
                         !full &&
                         (on || routable(input)),

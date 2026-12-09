@@ -6311,11 +6311,21 @@ class LooperRepository {
     return true;
   }
 
-  List<LiveSource> _liveSources(EngineSnapshot s) => List.unmodifiable([
-    for (var c = 0; c < s.inputChannels && c < kMaxChannels; c++)
-      if ((s.excludedInputMask & (1 << c)) == 0) LiveSource.device(c),
-    ..._instrumentSources,
-  ]);
+  /// The sources the last projection published. A projection whose sources
+  /// have not changed reuses this list, so a view that selects
+  /// [LooperState.liveSources] sees the same object and does not rebuild on
+  /// every poll while a take grows.
+  List<LiveSource> _publishedSources = const [];
+
+  List<LiveSource> _liveSources(EngineSnapshot s) {
+    final next = [
+      for (var c = 0; c < s.inputChannels && c < kMaxChannels; c++)
+        if ((s.excludedInputMask & (1 << c)) == 0) LiveSource.device(c),
+      ..._instrumentSources,
+    ];
+    if (_sameSources(next, _publishedSources)) return _publishedSources;
+    return _publishedSources = List.unmodifiable(next);
+  }
 
   /// Whether a track fed by [source] is waiting to launch or capturing, so
   /// the source cannot be retired or re-paired under it.

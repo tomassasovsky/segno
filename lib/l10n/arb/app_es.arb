@@ -2546,6 +2546,8 @@
     "footMixerEmptyInputs": "No hay entradas disponibles",
     "footMixerTracksPage": "Pistas {first}–{last}",
     "footMixerInputsPage": "Entradas {first}–{last}",
+    "footMixerInstrumentsPage": "Instrumentos",
+    "footMixerInputsInstrumentsPage": "Entradas {first}–{last} + instrumentos",
     "footMixerPercent": "{value}%",
     "footMixerBank": "BANCO",
     "footMixerMode": "MODO",

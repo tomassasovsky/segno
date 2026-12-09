@@ -1011,14 +1011,18 @@ class _InputStrip extends StatelessWidget {
       context.select<LooperBloc, int>((b) => b.state.status.inputChannels),
       1,
     );
-    // The instruments beside the jacks (#1197); a removed one has no live
-    // sound to process.
+    // The instruments beside the jacks while a device is open, as Output
+    // routing lists them (#1197); a removed one has no live sound to process.
+    final present = context.select<LooperBloc, bool>(
+      (b) => b.state.status.isConnected && b.state.status.devicePresent,
+    );
     final sources = context.select<LooperBloc, List<LiveSource>>(
       (b) => b.state.liveSources,
     );
     final instruments = [
-      for (final source in sources)
-        if (source.kind == LiveSourceKind.instrument) source.source,
+      if (present)
+        for (final source in sources)
+          if (source.kind == LiveSourceKind.instrument) source.source,
     ];
     final inputs = [
       for (var input = 0; input < jacks; input++) input,
