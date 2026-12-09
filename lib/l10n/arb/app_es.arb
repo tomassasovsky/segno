@@ -2057,6 +2057,7 @@
     "a11yMixerBackingClick": "Volumen y paneo del acompañamiento y el clic",
     "routingInputOrdinal": "Entrada {number}",
     "routingInstrumentOrdinal": "Instrumento {number}",
+    "routingInstrumentLabel": "Instrumento",
     "routingRemovedInstrument": "Instrumento eliminado ({name})",
     "bindingRemovedInstrument": "Instrumento eliminado",
     "fxTitle": "Efectos",

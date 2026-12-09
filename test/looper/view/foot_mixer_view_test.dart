@@ -398,6 +398,36 @@ void main() {
     expect(find.text('Limit · Hold reset'), findsOneWidget);
   });
 
+  testWidgets('an instrument has a pedal after the jacks and is named '
+      '(#1197)', (tester) async {
+    const keys = LiveSource.instrument(
+      slot: 0,
+      instrument: 'keys',
+      name: 'Electric keys',
+    );
+    when(() => control.state).thenReturn(
+      ControlState(
+        mode: InteractionMode.mixer,
+        footMixer: FootMixerSelection(
+          domain: FootMixerDomain.inputs,
+          channel: keys.source,
+        ),
+      ),
+    );
+    when(() => looper.state).thenReturn(
+      const LooperState(
+        status: EngineStatus(inputChannels: 2),
+        liveSources: [keys],
+      ),
+    );
+    await pump(tester);
+    expect(find.text('Inputs 1–3'), findsOneWidget);
+    // The selected channel's title and its pedal both name it; the slot past
+    // the instrument is the only inert one.
+    expect(find.text('Electric keys'), findsNWidgets(2));
+    expect(find.text('—'), findsOneWidget);
+  });
+
   testWidgets('Auto closed readout stays truthful at the partial-step limit', (
     tester,
   ) async {

@@ -435,6 +435,7 @@ void main() {
           outputBusCount: rig.outputBusCount,
           laneInputs: rig.laneInputs,
           laneCounts: rig.laneCounts,
+          liveSources: rig.liveSources,
           outputChains: {
             for (final entry in outputEntries.entries)
               entry.key: FxChainEnvelope(entries: entry.value),
@@ -777,6 +778,47 @@ void main() {
       expect(find.byKey(const Key('fx_output_strip')), findsOneWidget);
     });
 
+    testWidgets('lists each instrument after the jacks, with "Instrument" '
+        'where a jack shows its number (#1197)', (tester) async {
+      const keys = LiveSource.instrument(
+        slot: 0,
+        instrument: 'keys',
+        name: 'Electric keys',
+      );
+      const pad = LiveSource.removedInstrument(slot: 1, name: 'Old pad');
+      await pump(
+        tester,
+        destination: const FxDestination.liveInput(0),
+        state: LooperState(
+          tracks: _rig.tracks,
+          status: _rig.status,
+          outputBusCount: _rig.outputBusCount,
+          liveSources: const [keys, pad],
+        ),
+      );
+      final card = find.byKey(Key('fx_input_card_${keys.source}'));
+      expect(card, findsOneWidget);
+      // A removed instrument has no live chain.
+      expect(find.byKey(Key('fx_input_card_${pad.source}')), findsNothing);
+      final drawn = tester.widget<RoutingSourceCard>(card);
+      expect(drawn.ordinal, l10nOf(tester).routingInstrumentLabel);
+      expect(drawn.name, 'Electric keys');
+
+      await tapKey(tester, 'fx_input_card_${keys.source}');
+      expect(tester.widget<RoutingSourceCard>(card).selected, isTrue);
+    });
+
+    testWidgets('with no instrument the strip is the jacks alone', (
+      tester,
+    ) async {
+      await pump(tester, destination: const FxDestination.liveInput(0));
+      expect(
+        find.byKey(const Key('fx_input_card_$kInstrumentSourceBase')),
+        findsNothing,
+      );
+      expect(find.text(l10nOf(tester).routingInstrumentLabel), findsNothing);
+    });
+
     testWidgets('each strip keeps its own place across a switch', (
       tester,
     ) async {
@@ -1062,6 +1104,39 @@ void main() {
           state: rigWith(const [Lane(inputChannel: 2)], [2]),
         );
         expect(await parts(tester), ['Keyboard left']);
+      });
+
+      testWidgets('a part recorded from an instrument names it, and a '
+          'removed one as removed (#1197)', (tester) async {
+        const keys = LiveSource.instrument(
+          slot: 0,
+          instrument: 'keys',
+          name: 'Electric keys',
+        );
+        const pad = LiveSource.removedInstrument(slot: 1, name: 'Old pad');
+        final rig = rigWith(
+          [
+            Lane(inputChannel: keys.source, lengthFrames: 48000),
+            Lane(inputChannel: pad.source, lengthFrames: 48000),
+          ],
+          [keys.source, pad.source],
+        );
+        await pump(
+          tester,
+          destination: const FxDestination.recordedTrack(0),
+          state: LooperState(
+            tracks: rig.tracks,
+            laneCounts: rig.laneCounts,
+            laneInputs: rig.laneInputs,
+            status: rig.status,
+            outputBusCount: rig.outputBusCount,
+            liveSources: const [keys, pad],
+          ),
+        );
+        expect(await parts(tester), [
+          'Electric keys',
+          l10nOf(tester).routingRemovedInstrument('Old pad'),
+        ]);
       });
     });
 

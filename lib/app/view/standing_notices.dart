@@ -5,7 +5,13 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart'
-    show EngineReopened, FxAddress, FxStage, LooperState, ReopenOutcome;
+    show
+        EngineReopened,
+        FxAddress,
+        FxStage,
+        LiveSource,
+        LooperState,
+        ReopenOutcome;
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
@@ -198,6 +204,7 @@ class _StandingNoticesState extends State<StandingNotices> {
       outputs: context.read<OutputsCubit>().state.names,
       outputChannels: looper.status.outputChannels,
     );
+    final sources = looper.liveSources;
     List<String> labels(AppLocalizations l10n) {
       final labels = <String>[];
       for (final address in held) {
@@ -206,6 +213,7 @@ class _StandingNoticesState extends State<StandingNotices> {
           address,
           trackNames: names.tracks,
           inputNames: names.inputs,
+          sources: sources,
           outputNames: names.outputs,
           outputChannels: names.outputChannels,
         );
@@ -346,8 +354,9 @@ String? audioLossLine(AppLocalizations l10n, AudioSetupState state) =>
     };
 
 /// What the effects-off message calls the chain at [address]: a live
-/// input's chain by the input's name, a take's or a track's chain by the
-/// track's, a destination's by its name (#1515).
+/// input's chain by the input's name (an instrument's by its own, from
+/// [sources]), a take's or a track's chain by the track's, a destination's by
+/// its name (#1515).
 String fxHeldChainLabel(
   AppLocalizations l10n,
   FxAddress address, {
@@ -355,9 +364,10 @@ String fxHeldChainLabel(
   required Map<int, String> inputNames,
   required Map<int, String> outputNames,
   required int outputChannels,
+  List<LiveSource> sources = const [],
 }) => switch (address.stage) {
   FxStage.input => l10n.fxHeldInputChain(
-    l10n.inputName(inputNames, address.index),
+    l10n.inputName(inputNames, address.index, sources: sources),
   ),
   FxStage.loop || FxStage.track => l10n.trackName(trackNames, address.index),
   FxStage.allTracks => l10n.fxAllTracks,

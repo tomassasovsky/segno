@@ -47,6 +47,7 @@ typedef _RoutingValues = ({
   int input,
   int channel,
   int inputCount,
+  List<LiveSource> instruments,
   int outputChannels,
   int deviceBuses,
   int trackCount,
@@ -66,7 +67,19 @@ _RoutingValues _routingValues(
   // jack while the row beside it draws another.
   final present = state.status.isConnected && state.status.devicePresent;
   final inputCount = present ? state.status.inputChannels : 0;
-  final input = selectedInput < inputCount ? selectedInput : 0;
+  // The instruments beside the jacks (#1197). A removed one has no live
+  // sound to route.
+  final instruments = present
+      ? [
+          for (final source in state.liveSources)
+            if (source.kind == LiveSourceKind.instrument) source,
+        ]
+      : const <LiveSource>[];
+  final input =
+      selectedInput < inputCount ||
+          instruments.any((source) => source.source == selectedInput)
+      ? selectedInput
+      : 0;
   final trackCount = state.tracks.length;
   final channel = selectedChannel < trackCount ? selectedChannel : 0;
   final track = channel < trackCount ? state.tracks[channel] : null;
@@ -74,6 +87,7 @@ _RoutingValues _routingValues(
     input: input,
     channel: channel,
     inputCount: inputCount,
+    instruments: instruments,
     outputChannels: present ? state.status.outputChannels : 0,
     deviceBuses: present ? state.outputBusCount : 0,
     trackCount: trackCount,
@@ -367,30 +381,52 @@ class _Sources extends StatelessWidget {
       gap: _cardGap,
       minWidth: _cardWidth,
     );
+    final count = values.inputCount + values.instruments.length;
     return switch (kind) {
       RoutingSourceKind.live => SizedBox(
         width: width,
         height: 112,
         child: ListView.separated(
+          key: const Key('routing_live_sources'),
           scrollDirection: Axis.horizontal,
-          itemCount: values.inputCount,
+          itemCount: count,
           separatorBuilder: (_, _) => const SizedBox(width: _cardGap),
-          itemBuilder: (context, input) => RoutingSourceCard(
-            key: Key('routing_source_input_$input'),
-            width: cardWidth(values.inputCount),
-            ordinal: l10n.routingInputOrdinal(input + 1),
-            name: l10n.inputName(
-              context.read<LooperBloc>().state.status.isConnected &&
-                      context.read<LooperBloc>().state.status.devicePresent &&
-                      context.watch<InputsCubit>().state.device ==
-                          context.read<LooperBloc>().state.status.deviceName
-                  ? context.watch<InputsCubit>().state.names
-                  : const <int, String>{},
-              input,
-            ),
-            selected: input == values.input,
-            onTap: () => onInput(input),
-          ),
+          itemBuilder: (context, index) {
+            // The jacks, then the instruments, each one source card; an
+            // instrument says what it is where a jack shows its number.
+            if (index >= values.inputCount) {
+              final instrument = values.instruments[index - values.inputCount];
+              return RoutingSourceCard(
+                key: Key('routing_source_input_${instrument.source}'),
+                width: cardWidth(count),
+                ordinal: l10n.routingInstrumentLabel,
+                name: l10n.inputName(
+                  const {},
+                  instrument.source,
+                  sources: values.instruments,
+                ),
+                selected: instrument.source == values.input,
+                onTap: () => onInput(instrument.source),
+              );
+            }
+            final input = index;
+            return RoutingSourceCard(
+              key: Key('routing_source_input_$input'),
+              width: cardWidth(count),
+              ordinal: l10n.routingInputOrdinal(input + 1),
+              name: l10n.inputName(
+                context.read<LooperBloc>().state.status.isConnected &&
+                        context.read<LooperBloc>().state.status.devicePresent &&
+                        context.watch<InputsCubit>().state.device ==
+                            context.read<LooperBloc>().state.status.deviceName
+                    ? context.watch<InputsCubit>().state.names
+                    : const <int, String>{},
+                input,
+              ),
+              selected: input == values.input,
+              onTap: () => onInput(input),
+            );
+          },
         ),
       ),
       RoutingSourceKind.tracks => RoutingTrackScope(
@@ -469,8 +505,8 @@ class _SourceKinds extends StatelessWidget {
   }
 }
 
-/// The pen's `Hear live` row: whether a jack is heard now, never, or whenever
-/// a track that records it is armed.
+/// The pen's `Hear live` row: whether a jack or an instrument is heard now,
+/// never, or whenever a track that records it is armed.
 class _HearLive extends StatelessWidget {
   const new({required this.input, required this.busy});
 

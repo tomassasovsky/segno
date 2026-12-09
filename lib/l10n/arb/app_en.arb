@@ -4522,6 +4522,10 @@
         },
         "description": "An instrument source no instrument names (its slot number, from 1)."
     },
+    "routingInstrumentLabel": "Instrument",
+    "@routingInstrumentLabel": {
+        "description": "The line where an input card shows its port number, on an instrument source's card: instruments have no port."
+    },
     "routingRemovedInstrument": "Removed instrument ({name})",
     "@routingRemovedInstrument": {
         "placeholders": {
