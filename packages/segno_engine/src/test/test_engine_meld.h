@@ -194,6 +194,30 @@ static void test_meld_envelopes(void) {
   CHECK(le_meld_active(&g_meld) == 0);
 }
 
+/* The Amp Sustain gain is (knob^(1/2) x the matrix's product)^2 through
+ * le_powf: at 0.081 it is 0.081 exactly, where sqrtf and p * p give one
+ * unit in the last place more (0x1.4bc6aap-4); at 0.555, where the root
+ * differs too, 0x1.1c28f4p-1 (sqrtf and p * p: 0x1.1c28f8p-1). */
+static void test_meld_amp_sustain_powers(void) {
+  printf("test_meld_amp_sustain_powers\n");
+  static const float knob[2] = {0x1.4bc6a8p-4f, 0x1.1c28f6p-1f};
+  static const float gain[2] = {0x1.4bc6a8p-4f, 0x1.1c28f4p-1f};
+  static float l[480], r[480];
+  for (int32_t k = 0; k < 2; ++k) {
+    meld_reference(&g_meld);
+    meld_eng(&g_meld, 0, LE_MELD_E_AMP_SUSTAIN, knob[k]);
+    CHECK(le_meld_note_on(&g_meld, 1, 60, 127, 0) == 0);
+    le_meld_render(&g_meld, l, r, 480);
+    int32_t found = 0;
+    for (int32_t i = 0; i < LE_MELD_VOICE_SLOTS; ++i) {
+      if (le_meld_voice_state(&g_meld, i) == 0) continue;
+      found++;
+      CHECK(g_meld.voices[i].c[0].e[0].amp_sustain == gain[k]);
+    }
+    CHECK(found == 1);
+  }
+}
+
 /* Unison copies sum coherently at 1 / sqrt(N); Spread fans them by the
  * matrix. */
 static void test_meld_unison(void) {
@@ -1034,6 +1058,7 @@ static void run_meld_tests(void) {
   test_meld_every_osc_and_filter();
   test_meld_matrix();
   test_meld_envelopes();
+  test_meld_amp_sustain_powers();
   test_meld_unison();
   test_meld_voices();
   test_meld_seventeen_keys();
