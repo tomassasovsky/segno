@@ -1387,6 +1387,62 @@ void main() {
       );
     });
 
+    testWidgets('a device with no input jacks still records an instrument', (
+      tester,
+    ) async {
+      const outputOnly = LooperState(
+        tracks: [Track(), Track(channel: 1)],
+        status: EngineStatus(
+          isConnected: true,
+          devicePresent: true,
+          deviceName: 'Fake Device',
+          outputChannels: 4,
+        ),
+        outputBusCount: 2,
+      );
+      await pump(tester, state: outputOnly.copyWithSources(const [keys]));
+      await openRecord(tester);
+
+      expect(find.byKey(const Key('routing_record_card_0')), findsNothing);
+      expect(cardEnabled(tester, keys.source), isTrue);
+      await tester.tap(find.byKey(Key('routing_record_card_${keys.source}')));
+      await tester.pump();
+      verify(
+        () => bloc.add(
+          LooperRecordingInputChanged(0, keys.source, selected: true),
+        ),
+      ).called(1);
+    });
+
+    testWidgets('a route to a slot no report lists shows as unavailable, and '
+        'its card only switches it off', (tester) async {
+      const unlisted = kInstrumentSourceBase + 3;
+      await pump(
+        tester,
+        state: _rig.copyWithSources(
+          const [keys],
+          lanes: [const Lane(inputChannel: unlisted)],
+        ),
+      );
+      await openRecord(tester);
+      final l10n = l10nOf(tester);
+
+      await showRecordCard(tester, unlisted);
+      expect(
+        find.text('Instrument 4 · ${l10n.routingInputUnavailable}'),
+        findsOneWidget,
+      );
+      expect(cardSelected(tester, unlisted), isTrue);
+      expect(cardEnabled(tester, unlisted), isTrue);
+      await tester.tap(find.byKey(const Key('routing_record_card_$unlisted')));
+      await tester.pump();
+      verify(
+        () => bloc.add(
+          const LooperRecordingInputChanged(0, unlisted, selected: false),
+        ),
+      ).called(1);
+    });
+
     testWidgets('an armed or capturing track holds its instruments exactly '
         'as its jacks', (tester) async {
       await pump(

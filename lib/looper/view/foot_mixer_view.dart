@@ -255,11 +255,18 @@ class _FootMixerPedal extends StatelessWidget {
           );
     final first = projection.selection.page * 4 + 1;
     final last = (first + 3).clamp(0, projection.channelCount);
+    // Inputs pages name what they hold: the jacks by number, the instruments
+    // that follow them by kind (#1197).
+    final lastJack = last.clamp(0, projection.jackCount);
     final pageLabel = projection.channelCount == 0
         ? l10n.footMixerEmptyInputs
-        : isInput
-        ? l10n.footMixerInputsPage(first, last)
-        : l10n.footMixerTracksPage(first, last);
+        : !isInput
+        ? l10n.footMixerTracksPage(first, last)
+        : first > projection.jackCount
+        ? l10n.footMixerInstrumentsPage
+        : last > projection.jackCount
+        ? l10n.footMixerInputsInstrumentsPage(first, lastJack)
+        : l10n.footMixerInputsPage(first, last);
     final role = FootMixerProjection.pedalRoles[button]!;
     final channel = role.slot == null ? null : projection.channels[role.slot!];
     // Whether this pedal's slot holds a channel of the inventory: positions,

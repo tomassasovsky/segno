@@ -1418,6 +1418,8 @@ attaches the capture once the first epoch is seen, detaches the port when
 the capture closes or no instrument plays from it any more, attaches every
 port again on a new synth epoch, and projects
 `InstrumentsState.disconnected` from whether the device's capture is open.
+An open device that found no free port yet is reported as a
+`RouteProblemKind.noPort` problem until a later pass gives it one.
 `setPorts` is gone. Neither repository imports the other, and neither
 repository's main library exposes `MidiCaptureHandle`. The handle is
 reachable as `OpenMidiCapture.handle` through `midi_device_repository`'s

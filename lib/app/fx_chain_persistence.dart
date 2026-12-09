@@ -335,14 +335,20 @@ class FxChainPersistence {
   /// outputs, mute and chain are removed from [settings], so the next
   /// restore finds nothing saved for it. The caller has forgotten the
   /// monitor in the repository first (`LooperRepository.retireSourceMonitor`),
-  /// so no later save brings it back.
-  Future<void> forgetMonitor(int input, SettingsRepository settings) {
+  /// so no later save brings it back. Nothing is removed once [stillOwned]
+  /// says the input has another owner.
+  Future<void> forgetMonitor(
+    int input,
+    SettingsRepository settings, {
+    bool Function()? stillOwned,
+  }) {
     final address = FxAddress(stage: FxStage.input, index: input);
     _scheduled.remove(address)?.cancel();
     _dirty.remove(address);
     final writing = _writing[address];
     return trackSave(() async {
       if (writing != null) await writing;
+      if (stillOwned?.call() == false) return;
       await settings.clearMonitor(input);
     }());
   }

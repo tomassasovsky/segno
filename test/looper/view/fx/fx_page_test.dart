@@ -808,6 +808,27 @@ void main() {
       expect(tester.widget<RoutingSourceCard>(card).selected, isTrue);
     });
 
+    testWidgets('with no device open the strip leaves the instruments out, '
+        'as Output routing does (#1197)', (tester) async {
+      const keys = LiveSource.instrument(
+        slot: 0,
+        instrument: 'keys',
+        name: 'Electric keys',
+      );
+      await pump(
+        tester,
+        destination: const FxDestination.liveInput(0),
+        state: LooperState(
+          tracks: _rig.tracks,
+          status: const EngineStatus(inputChannels: 2),
+          outputBusCount: _rig.outputBusCount,
+          liveSources: const [keys],
+        ),
+      );
+      expect(find.byKey(const Key('fx_input_card_0')), findsOneWidget);
+      expect(find.byKey(Key('fx_input_card_${keys.source}')), findsNothing);
+    });
+
     testWidgets('with no instrument the strip is the jacks alone', (
       tester,
     ) async {

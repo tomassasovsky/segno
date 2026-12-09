@@ -397,7 +397,11 @@ void main() {
     );
     // Four jacks fill page 1; the instrument is the first channel of page 2.
     const looper = LooperState(
-      status: EngineStatus(inputChannels: 4),
+      status: EngineStatus(
+        inputChannels: 4,
+        isConnected: true,
+        devicePresent: true,
+      ),
       liveSources: [keys],
     );
     final overlay = ControlState(

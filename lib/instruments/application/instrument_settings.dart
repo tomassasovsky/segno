@@ -26,8 +26,8 @@ enum RemoveRefusal {
 /// player's edits so neither supersedes the other.
 const Object _releaseLabel = #releaseLabel;
 
-/// The stored instruments and the engine's no longer agree, or a recall
-/// could not put the previous instruments back (#1197 D7).
+/// A failed recall could not put the previous instruments back (#1197 D7):
+/// they are not the ones the restored mix routes and monitors.
 class InstrumentsRecoveryException implements Exception {
   /// Wraps the failure that left them apart.
   const new(this.error);
@@ -122,19 +122,19 @@ class InstrumentSettings {
       );
     }
     final id = _mintId();
-    final released = <int>{};
+    final released = <Tombstone>{};
     for (final label in owner.live.tombstones) {
       if (!_retiring.add(label.slot)) continue;
       try {
-        if ((await _retire(label.slot)).free) released.add(label.slot);
+        if ((await _retire(label)).free) released.add(label);
       } finally {
         _retiring.remove(label.slot);
       }
     }
     InstrumentsWorkingCopy withNew(InstrumentsWorkingCopy live) {
       var next = live;
-      for (final slot in released) {
-        next = next.clearTombstone(slot);
+      for (final label in released) {
+        next = _withoutLabel(next, label);
       }
       return next;
     }
@@ -209,27 +209,50 @@ class InstrumentSettings {
     return const SettingOutcome(SettingStatus.applied);
   }
 
-  /// Retires [slot]'s source (D7), each part only if it is not clear yet, so
-  /// it can be run again: the mix's routes (except on tracks holding a take
-  /// from it), level and pan; the engine's monitor; the saved monitor.
+  /// Retires the source of [label]'s slot (D7), each part only if it is not
+  /// clear yet, so it can be run again: the mix's routes (except on tracks
+  /// holding a take from it), level and pan; the engine's monitor; the
+  /// saved monitor.
   /// `cleared` when every part is clear, `free` when nothing names the slot
-  /// either ([LooperRepository.sourceNamed]) and its label may go.
-  Future<({bool cleared, bool free})> _retire(int slot) async {
-    final source = kInstrumentSourceBase + slot;
+  /// either ([LooperRepository.sourceNamed]) and its label may go. Each part
+  /// runs only while the slot still holds [label]: a recalled Session can
+  /// give the slot to one of its own instruments between the steps, and
+  /// what that instrument has is not retired (nothing is left to clear).
+  Future<({bool cleared, bool free})> _retire(Tombstone label) async {
+    const gone = (cleared: true, free: false);
+    final source = kInstrumentSourceBase + label.slot;
     var cleared = true;
+    if (!_holds(label)) return gone;
     if (!_looper.sourceMixRetired(source)) {
       cleared = (await _mix.retireSource(source: source)).isOk;
     }
+    if (!_holds(label)) return gone;
     if (_looper.hasMonitor(source)) {
       cleared &= _looper.retireSourceMonitor(source).isOk;
     }
     try {
-      await _fxPersistence.forgetMonitor(source, _settings);
+      await _fxPersistence.forgetMonitor(
+        source,
+        _settings,
+        stillOwned: () => _holds(label),
+      );
     } on Object {
       cleared = false;
     }
+    if (!_holds(label)) return gone;
     return (cleared: cleared, free: cleared && !_looper.sourceNamed(source));
   }
+
+  /// Whether [label]'s slot still holds it and no instrument.
+  bool _holds(Tombstone label) =>
+      owner.live.tombstones.contains(label) &&
+      owner.live.bySlot(label.slot) == null;
+
+  /// [live] without [label], when its slot still holds it.
+  static InstrumentsWorkingCopy _withoutLabel(
+    InstrumentsWorkingCopy live,
+    Tombstone label,
+  ) => live.tombstones.contains(label) ? live.clearTombstone(label.slot) : live;
 
   /// Renames [id].
   Future<SettingOutcome> rename(String id, String name) =>
@@ -293,14 +316,17 @@ class InstrumentSettings {
       });
       if (capturing) return (refusal: RemoveRefusal.capturing, outcome: null);
       if (!outcome.isOk) return (refusal: null, outcome: outcome);
-      final retired = await _retire(slot);
+      final retired = await _retire(
+        Tombstone(slot: slot, name: instrument.name),
+      );
       if (!retired.cleared) {
         return (refusal: RemoveRefusal.notCleared, outcome: outcome);
       }
       if (retired.free) {
         // A failed write leaves the label for the next add to drop.
         await owner.update(
-          (live) => live.clearTombstone(slot),
+          (live) =>
+              _withoutLabel(live, Tombstone(slot: slot, name: instrument.name)),
           edit: _releaseLabel,
         );
       }
@@ -318,26 +344,10 @@ class InstrumentSettings {
   /// is not plugged in leaves it disconnected until it returns. A failed
   /// write, or a copy the engine refuses, restores what was stored, leaves
   /// the engine on the instruments it had, and throws; a record that cannot
-  /// be put back throws [InstrumentsRecoveryException]. Returns the names of
-  /// the instruments that need a sound.
+  /// be put back is owed, and the owner asks for recovery. Returns the names
+  /// of the instruments that need a sound.
   Future<List<String>> installSession(InstrumentsWorkingCopy copy) async {
-    String? record;
-    try {
-      record = await _settings.readInstrumentsCheckpoint();
-    } on Object {
-      record = null; // the owner repairs an unreadable record the same way
-    }
     await owner.installSession(copy);
-    if (confirmed != copy) {
-      // The owner stores the copy before the engine takes it, and does not
-      // look at the engine's answer.
-      try {
-        await _settings.restoreInstrumentsCheckpoint(record);
-      } on Object catch (error) {
-        throw InstrumentsRecoveryException(error);
-      }
-      throw StateError('the engine refused the recalled instruments');
-    }
     final unavailable = repository.state.unavailable;
     return [
       for (final i in confirmed.instruments)

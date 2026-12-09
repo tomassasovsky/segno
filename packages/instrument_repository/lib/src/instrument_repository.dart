@@ -380,7 +380,14 @@ class InstrumentRepository {
     final open = _captures.byDevice;
     final sustainedSlots = notes.sustainedSlots;
     final next = _state.copyWith(
-      problems: compiled.problems,
+      problems: [
+        ...compiled.problems,
+        for (final i in workingCopy.instruments)
+          if (i.midi.enabled &&
+              open.containsKey(i.midi.deviceId) &&
+              !_ports.containsKey(i.midi.deviceId))
+            RouteProblem(i.id, RouteProblemKind.noPort),
+      ],
       sustained: {
         for (final i in workingCopy.instruments)
           if (sustainedSlots.contains(i.slot)) i.id,

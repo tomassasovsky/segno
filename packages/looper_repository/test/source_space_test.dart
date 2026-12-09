@@ -143,6 +143,24 @@ void main() {
     expect(repo.state.liveSources.last.source, kInstrumentSourceBase + 1);
   });
 
+  test('a projection whose sources are unchanged reuses the same list, so a '
+      'growing take does not change what a view selects', () async {
+    final repo = start()..setInstrumentSources(const [_keys]);
+    final first = repo.state.liveSources;
+    engine.nextSnapshot = _rig(capturing: {0});
+    ticker.add(null);
+    await Future<void>.delayed(Duration.zero);
+    expect(repo.state.tracks.first.isCapturing, isTrue);
+    expect(identical(repo.state.liveSources, first), isTrue);
+
+    repo.setInstrumentSources(const [
+      _keys,
+      LiveSource.instrument(slot: 1, instrument: 'kit', name: 'Kit'),
+    ]);
+    expect(identical(repo.state.liveSources, first), isFalse);
+    expect(repo.state.liveSources.length, first.length + 1);
+  });
+
   group('the recording-input guard', () {
     test('routes an instrument source, and refuses an empty slot', () {
       final repo = start();
