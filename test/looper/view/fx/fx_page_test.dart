@@ -829,6 +829,36 @@ void main() {
       expect(find.byKey(Key('fx_input_card_${keys.source}')), findsNothing);
     });
 
+    testWidgets('the selected instrument keeps its card when the device goes, '
+        'so the strip names the chain on screen (#1197)', (tester) async {
+      const keys = LiveSource.instrument(
+        slot: 0,
+        instrument: 'keys',
+        name: 'Electric keys',
+      );
+      const kit = LiveSource.instrument(
+        slot: 1,
+        instrument: 'kit',
+        name: 'Kit',
+      );
+      await pump(
+        tester,
+        destination: FxDestination.liveInput(keys.source),
+        state: LooperState(
+          tracks: _rig.tracks,
+          status: const EngineStatus(inputChannels: 2),
+          outputBusCount: _rig.outputBusCount,
+          liveSources: const [keys, kit],
+        ),
+      );
+      final card = find.byKey(Key('fx_input_card_${keys.source}'));
+      expect(card, findsOneWidget);
+      expect(tester.widget<RoutingSourceCard>(card).selected, isTrue);
+      expect(tester.widget<RoutingSourceCard>(card).name, 'Electric keys');
+      // Only the selected one stays: the others follow the device.
+      expect(find.byKey(Key('fx_input_card_${kit.source}')), findsNothing);
+    });
+
     testWidgets('with no instrument the strip is the jacks alone', (
       tester,
     ) async {

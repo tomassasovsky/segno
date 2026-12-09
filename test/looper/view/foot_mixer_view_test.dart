@@ -466,6 +466,49 @@ void main() {
     expect(find.text('—'), findsNWidgets(2));
   });
 
+  for (final (instruments, label) in const [
+    (<LiveSource>[], 'Input 5'),
+    (
+      [LiveSource.instrument(slot: 0, instrument: 'keys', name: 'Keys')],
+      'Input 5 + instruments',
+    ),
+  ]) {
+    testWidgets('a page with one jack names it alone: "$label" (#1197)', (
+      tester,
+    ) async {
+      LooperState rig(List<LiveSource> sources) => LooperState(
+        status: const EngineStatus(
+          inputChannels: 5,
+          isConnected: true,
+          devicePresent: true,
+        ),
+        liveSources: sources,
+      );
+      when(() => control.state).thenReturn(
+        const ControlState(
+          mode: InteractionMode.mixer,
+          footMixer: FootMixerSelection(
+            domain: FootMixerDomain.inputs,
+            page: 1,
+            channel: 4,
+          ),
+        ),
+      );
+      when(() => looper.state).thenReturn(rig(instruments));
+      await pump(tester);
+      // The Bank pedal turns the page; its title is the page label (the jack
+      // itself is also called "Input 5" elsewhere on screen).
+      expect(
+        find.descendant(
+          of: pedal(PedalButton.bank),
+          matching: find.text(label),
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Inputs 5'), findsNothing);
+    });
+  }
+
   testWidgets('a page of jacks keeps its jack numbers beside instruments '
       '(#1197)', (tester) async {
     const keys = LiveSource.instrument(

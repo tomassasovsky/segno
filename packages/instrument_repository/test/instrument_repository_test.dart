@@ -343,6 +343,72 @@ void main() {
     },
   );
 
+  group('a new instrument audition', () {
+    test('plays in the first free slot and is never written', () async {
+      repository.apply(two);
+      await pump();
+      expect(repository.auditionNew('lead'), 1);
+      expect(repository.newAuditionSlot, 1);
+      expect(patches(), [pad, lead, -1, keys, -1, -1, -1, -1]);
+      expect(engine.simulatedParams(1), [72, 2, 25]);
+      expect(repository.workingCopy, two);
+      final token = repository.notes.press(InstrumentRepository.newAuditionId, [
+        60,
+      ]);
+      expect(token, isNotNull);
+      expect(engine.snapshot().instruments.voices[1], 1);
+      repository.notes.release(token!);
+      // Another pick replaces the sound in the same slot.
+      expect(repository.auditionNew('keys'), 1);
+      expect(patches()[1], keys);
+      repository.discardNewAudition();
+      expect(repository.newAuditionSlot, isNull);
+      expect(patches()[1], -1);
+      expect(
+        repository.notes.press(InstrumentRepository.newAuditionId, [60]),
+        isNull,
+      );
+      repository.discardNewAudition(); // nothing to discard
+    });
+
+    test('refuses an unknown sound and a full set', () async {
+      expect(repository.auditionNew('theremin'), isNull);
+      repository.apply(
+        InstrumentsWorkingCopy(
+          instruments: [
+            for (var slot = 0; slot < kMaxInstruments; slot++)
+              Instrument(
+                id: 'i$slot',
+                slot: slot,
+                name: 'I$slot',
+                sound: const PatchSound(id: 'pad', params: [42, 60, 72]),
+              ),
+          ],
+        ),
+      );
+      expect(repository.auditionNew('lead'), isNull);
+    });
+
+    test('ends when a definition takes its slot', () async {
+      await pump();
+      expect(repository.auditionNew('lead'), 0);
+      repository.apply(
+        const InstrumentsWorkingCopy(
+          instruments: [
+            Instrument(
+              id: 'a',
+              slot: 0,
+              name: 'Pad',
+              sound: PatchSound(id: 'pad', params: [42, 60, 72]),
+            ),
+          ],
+        ),
+      );
+      expect(repository.newAuditionSlot, isNull);
+      expect(patches()[0], pad);
+    });
+  });
+
   test('Listen previews a sound, Cancel sends the saved one back', () async {
     repository.apply(two);
     await pump();

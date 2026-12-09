@@ -6919,6 +6919,24 @@
             }
         }
     },
+    "footMixerInputPage": "Input {number}",
+    "@footMixerInputPage": {
+        "description": "Foot Mixer performance surface: the next-page pedal's title when the Inputs page holds a single jack (#1197).",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "footMixerInputInstrumentsPage": "Input {number} + instruments",
+    "@footMixerInputInstrumentsPage": {
+        "description": "Foot Mixer performance surface: the next-page pedal's title when the Inputs page holds the last jack and then instrument sources (#1197).",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
     "footMixerInstrumentsPage": "Instruments",
     "@footMixerInstrumentsPage": {
         "description": "Foot Mixer performance surface: the next-page pedal's title when the Inputs page holds only instrument sources (#1197)."
@@ -9526,5 +9544,9 @@
     "instrumentsNoticeNotCleared": "Removed, but its routing could not all be cleared. Adding an instrument tries again.",
     "@instrumentsNoticeNotCleared": {
         "description": "Removed, but some of its routing stayed."
+    },
+    "instrumentsNoticeAuditionFailed": "Could not play this sound. Try Listen again.",
+    "@instrumentsNoticeAuditionFailed": {
+        "description": "Listen in Add instrument could not open the sound's live monitor."
     }
 }

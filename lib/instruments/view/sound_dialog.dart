@@ -23,9 +23,7 @@ Future<void> showSoundDialog(BuildContext context) async {
     builder: (_) =>
         BlocProvider.value(value: cubit, child: const SoundDialogView()),
   );
-  if (!cubit.isClosed && cubit.state.dialog != null) {
-    await cubit.cancelDialog();
-  }
+  if (!cubit.isClosed && cubit.state.dialog != null) cubit.cancelDialog();
 }
 
 /// The sound dialog: the families, the chosen family's sounds with their
@@ -74,7 +72,7 @@ class SoundDialogView extends StatelessWidget {
     }
 
     void cancel() {
-      unawaited(cubit.cancelDialog());
+      cubit.cancelDialog();
       Navigator.of(context).pop();
     }
 
@@ -172,13 +170,7 @@ class SoundDialogView extends StatelessWidget {
                             label: dialog.listening
                                 ? l10n.instrumentsStopListening
                                 : l10n.instrumentsListen,
-                            onTap: choice == null
-                                ? null
-                                : () => unawaited(
-                                    cubit.toggleListen(
-                                      name: soundName(l10n, choice),
-                                    ),
-                                  ),
+                            onTap: choice == null ? null : cubit.toggleListen,
                           ),
                         ],
                       ),

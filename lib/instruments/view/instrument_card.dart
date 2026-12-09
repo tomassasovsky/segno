@@ -66,6 +66,7 @@ class InstrumentCard extends StatelessWidget {
                 width: 387,
                 child: _ParameterControl(
                   key: Key('instruments_param_$i'),
+                  instrumentId: instrument.id,
                   index: i,
                   family: sound.family,
                   parameter: parameters[i],
@@ -197,6 +198,7 @@ class _CardHead extends StatelessWidget {
 /// tap returns it to the sound's default.
 class _ParameterControl extends StatelessWidget {
   const new({
+    required this.instrumentId,
     required this.index,
     required this.family,
     required this.parameter,
@@ -204,6 +206,7 @@ class _ParameterControl extends StatelessWidget {
     super.key,
   });
 
+  final String instrumentId;
   final int index;
   final SoundFamily family;
   final SoundParameter parameter;
@@ -239,13 +242,14 @@ class _ParameterControl extends StatelessWidget {
           value: value / 100,
           semanticLabel: name,
           semanticValueBuilder: (v) => parameterValue(parameter, v * 100),
-          onChanged: (v) => cubit.setParam(index, v * 100),
+          onChanged: (v) => cubit.setParam(instrumentId, index, v * 100),
           onChangeEnd: (v) {
-            cubit.setParam(index, v * 100);
-            unawaited(cubit.commitParams());
+            cubit.setParam(instrumentId, index, v * 100);
+            unawaited(cubit.commitParams(instrumentId));
           },
-          onEditCancel: (_) => unawaited(cubit.commitParams()),
-          onDoubleTap: () => unawaited(cubit.resetParam(index)),
+          // Back during an encoder edit restores the saved value.
+          onEditCancel: (_) => cubit.discardParams(instrumentId),
+          onDoubleTap: () => unawaited(cubit.resetParam(instrumentId, index)),
         ),
       ],
     );
@@ -301,21 +305,25 @@ class _FeedbackLine extends StatelessWidget {
           ),
         )
         .join(' · ');
+    // Idle with a reason it may be silent: the reasons speak, not Ready.
+    final showActivity = voices > 0 || sustained || reasons.isEmpty;
     return Row(
       children: [
-        Container(
-          width: 10,
-          height: 10,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: voices > 0 || sustained
-                ? surface.panelSelectedLine
-                : surface.frameControlLine,
+        if (showActivity) ...[
+          Container(
+            width: 10,
+            height: 10,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: voices > 0 || sustained
+                  ? surface.panelSelectedLine
+                  : surface.frameControlLine,
+            ),
           ),
-        ),
-        const SizedBox(width: 12),
-        PanelText(activity, key: const Key('instruments_activity'), size: 21),
-        const SizedBox(width: 32),
+          const SizedBox(width: 12),
+          PanelText(activity, key: const Key('instruments_activity'), size: 21),
+          const SizedBox(width: 32),
+        ],
         Expanded(
           child: PanelText(
             reasonText,

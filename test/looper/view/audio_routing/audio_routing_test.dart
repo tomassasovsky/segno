@@ -1503,6 +1503,44 @@ void main() {
           .called(1);
     });
 
+    testWidgets('a device with no input jacks starts Output routing on the '
+        'first instrument', (tester) async {
+      const outputOnly = LooperState(
+        tracks: [Track(), Track(channel: 1)],
+        status: EngineStatus(
+          isConnected: true,
+          devicePresent: true,
+          deviceName: 'Fake Device',
+          outputChannels: 4,
+        ),
+        outputBusCount: 2,
+      );
+      await pump(tester, state: outputOnly.copyWithSources(const [keys, kit]));
+      await openOutputs(tester);
+
+      expect(find.byKey(const Key('routing_source_input_0')), findsNothing);
+      expect(
+        tester
+            .widget<RoutingSourceCard>(
+              find.byKey(Key('routing_source_input_${keys.source}')),
+            )
+            .selected,
+        isTrue,
+      );
+      await tester.tap(find.byKey(const Key('routing_monitor_on')));
+      await tester.pump();
+      verify(
+        () => repository.setMonitorInputMode(
+          input: keys.source,
+          mode: MonitorMode.on,
+        ),
+      ).called(1);
+      verifyNever(
+        () =>
+            repository.setMonitorInputMode(input: 0, mode: any(named: 'mode')),
+      );
+    });
+
     testWidgets('with no instrument Output routing offers the jacks alone', (
       tester,
     ) async {
