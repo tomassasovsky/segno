@@ -31,14 +31,52 @@ import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/test_log.dart';
 
-/// The test store, with writes to [failing] keys refused.
+/// The test store, with writes to [failing] keys refused, after
+/// [writesBeforeFailing] more writes to them succeed.
 class _Store extends FakeKeyValueStore {
   final Set<String> failing = {};
+  int writesBeforeFailing = 0;
 
   @override
   Future<void> setString(String key, String value) async {
-    if (failing.contains(key)) throw StateError('storage refused $key');
+    if (failing.contains(key)) {
+      if (writesBeforeFailing == 0) throw StateError('storage refused $key');
+      writesBeforeFailing--;
+    }
     await super.setString(key, value);
+  }
+}
+
+/// The instrument repository, whose engine refuses every copy while
+/// [refuse] is set.
+class _InstrumentRepository extends InstrumentRepository {
+  new({required super.engine, required super.snapshots});
+
+  bool refuse = false;
+
+  @override
+  EngineResult apply(InstrumentsWorkingCopy next) =>
+      refuse ? EngineResult.invalid : super.apply(next);
+}
+
+/// The looper, whose session import fails while [failApply] is set.
+class _Looper extends LooperRepository {
+  new({required super.engine});
+
+  bool failApply = false;
+
+  @override
+  Future<void> applySession(
+    SessionRig rig, {
+    Duration clearPollInterval = const Duration(milliseconds: 8),
+    int clearPollAttempts = 64,
+  }) {
+    if (failApply) throw StateError('session import refused');
+    return super.applySession(
+      rig,
+      clearPollInterval: clearPollInterval,
+      clearPollAttempts: clearPollAttempts,
+    );
   }
 }
 
@@ -53,8 +91,8 @@ void main() {
   late MockAudioEngine engine;
   late MockAudioEngine synth;
   late StreamController<EngineSnapshot> snapshots;
-  late LooperRepository looper;
-  late InstrumentRepository repository;
+  late _Looper looper;
+  late _InstrumentRepository repository;
   late InstrumentSettings instruments;
   late MixSettingsCoordinator mix;
   late FxChainPersistence fx;
@@ -82,11 +120,11 @@ void main() {
     store = _Store();
     settings = SettingsRepository(store: store);
     engine = MockAudioEngine();
-    looper = LooperRepository(engine: engine)
+    looper = _Looper(engine: engine)
       ..startEngine(const EngineConfig(sampleRate: 48000));
     synth = MockAudioEngine()..start(MockAudioEngine().defaultConfig);
     snapshots = StreamController<EngineSnapshot>();
-    repository = InstrumentRepository(
+    repository = _InstrumentRepository(
       engine: synth,
       snapshots: snapshots.stream,
     );
@@ -369,5 +407,104 @@ void main() {
       patchOf('synth-bass'),
       patchOf('lead'),
     ]);
+  });
+
+  /// Three instruments live, with session One holding only the first.
+  Future<InstrumentsWorkingCopy> threeAfterOne() async {
+    await add('pad', 'Pad');
+    await session.saveAs('One');
+    await add('synth-bass', 'Bass');
+    await add('lead', 'Lead');
+    await session.saveAs('Three');
+    return instruments.confirmed;
+  }
+
+  void expectThree(InstrumentsWorkingCopy before, Object? record) {
+    expect(instruments.confirmed, before);
+    expect(repository.workingCopy, before);
+    expect(store.values[key], record);
+    for (final i in before.instruments) {
+      expect(looper.isSource(i.source), isTrue);
+    }
+    expect(synth.snapshot().instruments.patches.take(3), [
+      patchOf('pad'),
+      patchOf('synth-bass'),
+      patchOf('lead'),
+    ]);
+  }
+
+  test('instruments the engine refuses are not stored, and the recall '
+      'fails with the instruments as they were', () async {
+    final before = await threeAfterOne();
+    final record = store.values[key];
+    repository.refuse = true;
+
+    await session.open(await idOf('One'));
+    await tick();
+
+    expect(session.state.status, SessionStatus.failure);
+    expect(session.state.currentSessionName, 'Three');
+    expectThree(before, record);
+  });
+
+  test('a failed import puts the previous instruments back with the mix',
+      () async {
+    final before = await threeAfterOne();
+    final record = store.values[key];
+    looper.failApply = true;
+
+    await session.open(await idOf('One'));
+    await tick();
+
+    expect(session.state.status, SessionStatus.failure);
+    expect(session.state.errorMessage, contains('session import refused'));
+    expectThree(before, record);
+  });
+
+  test('a failed import whose instruments cannot be put back asks for '
+      'recovery', () async {
+    await threeAfterOne();
+    looper.failApply = true;
+    // The recalled instruments are stored; putting the previous ones back
+    // is refused.
+    store
+      ..failing.add(key)
+      ..writesBeforeFailing = 1;
+
+    await session.open(await idOf('One'));
+    await tick();
+
+    expect(session.state.status, SessionStatus.failure);
+    expect(
+      session.state.errorMessage,
+      contains('Instruments recovery required'),
+    );
+  });
+
+  test('a recall whose boot fails names the unavailable instruments when '
+      'Retry completes it', () async {
+    await add('pad', 'Pad');
+    await session.saveAs('Odd');
+    await rewrite('Odd', (m) {
+      final definitions =
+          (m['instruments'] as Map<String, dynamic>)['definitions'] as List;
+      (definitions.single as Map<String, dynamic>)['soundId'] = 'theremin';
+    });
+    await session.saveAs('Other');
+    store.failing.add('monitor_input_mode.$kInstrumentSourceBase');
+
+    await session.open(await idOf('Odd'));
+    await tick();
+    expect(session.state.status, SessionStatus.failure);
+    expect(session.state.bootRecoveryRequired, isTrue);
+    expect(session.state.unavailableInstruments, isEmpty);
+
+    store.failing.clear();
+    await session.retryLoadedSession();
+
+    expect(session.state.status, SessionStatus.success);
+    expect(session.state.outcome, SessionOutcome.loaded);
+    expect(session.state.currentSessionName, 'Odd');
+    expect(session.state.unavailableInstruments, ['Pad']);
   });
 }

@@ -7,6 +7,8 @@ import 'package:operation_guards/operation_guards.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
+import 'package:segno/instruments/application/instrument_settings.dart'
+    show InstrumentsRecoveryException;
 import 'package:segno/logging/log_sink.dart';
 import 'package:segno/session/application/session_settings_coordinator.dart';
 import 'package:segno/session/new_loop_template.dart';
@@ -97,6 +99,7 @@ class SessionCubit({
   FadeDurations? _pendingLoadedFade;
   ({SessionBacking backing, double clickPan})? _pendingLoadedBacking;
   SessionConversionNotice? _pendingConversion;
+  List<String> _pendingUnavailable = const [];
   final _activeOperations = <Future<void>>{};
   Future<void>? _closingFuture;
   bool _closing = false;
@@ -849,6 +852,21 @@ class SessionCubit({
           _looper
             ..stopEngine()
             ..clearSessionBootStartBlock();
+          // The previous instruments first: the mix goes back to routes and
+          // monitors on their sources.
+          Object? instrumentsNotRestored;
+          if (instruments != null) {
+            try {
+              await _captureSettings.installInstruments(previousInstruments);
+            } on Object catch (error, stack) {
+              instrumentsNotRestored = error;
+              _log.error(
+                'session: instruments not restored',
+                error: error,
+                stack: stack,
+              );
+            }
+          }
           final rollback = await _mixSettings.rollbackExclusive(
             device: device,
             checkpoint: checkpoint,
@@ -856,17 +874,12 @@ class SessionCubit({
           if (rollback.status == MixSettingsStatus.recoveryRequired) {
             throw MixSettingsRecoveryException(rollback);
           }
-          if (instruments != null) {
-            // The mix went back to the routes the previous instruments
-            // name; so do the instruments. A failure here is logged: the
-            // apply's own failure is the one reported.
-            try {
-              await _captureSettings.installInstruments(previousInstruments);
-            } on Object catch (error) {
-              _log.error('session: instruments not restored', error: error);
-            }
-          }
           restartAudio = true;
+          if (instrumentsNotRestored != null) {
+            throw instrumentsNotRestored is InstrumentsRecoveryException
+                ? instrumentsNotRestored
+                : InstrumentsRecoveryException(instrumentsNotRestored);
+          }
           rethrow;
         }
         applied = true;
@@ -880,6 +893,7 @@ class SessionCubit({
         _pendingLoadedFade = fade;
         _pendingLoadedBacking = backing;
         _pendingConversion = notice;
+        _pendingUnavailable = unavailable;
         // The live rig is the new session, even if boot keys fail later.
         // Do not publish loaded or enable its bindings until persistence
         // and readback of the full image have finished.
@@ -906,6 +920,7 @@ class SessionCubit({
         _pendingLoadedFade = null;
         _pendingLoadedBacking = null;
         _pendingConversion = null;
+        _pendingUnavailable = const [];
         return (sessions: sessions, notice: notice, unavailable: unavailable);
       } on Object catch (error, stack) {
         if (!identical(error, applyFailure)) {
@@ -993,6 +1008,7 @@ class SessionCubit({
       final fade = _pendingLoadedFade;
       final backing = _pendingLoadedBacking;
       final conversion = _pendingConversion;
+      final unavailable = _pendingUnavailable;
       if (id == null ||
           name == null ||
           bindings == null ||
@@ -1015,6 +1031,7 @@ class SessionCubit({
         _pendingLoadedFade = null;
         _pendingLoadedBacking = null;
         _pendingConversion = null;
+        _pendingUnavailable = const [];
         await _recordOpenedFingerprint();
         return _ActionResult(
           SessionOutcome.loaded,
@@ -1022,6 +1039,7 @@ class SessionCubit({
           currentName: name,
           sessions: sessions,
           conversion: conversion,
+          unavailableInstruments: unavailable,
         );
       } on Object catch (error) {
         throw _SessionBootException(error);

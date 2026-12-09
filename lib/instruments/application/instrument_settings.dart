@@ -26,6 +26,19 @@ enum RemoveRefusal {
 /// player's edits so neither supersedes the other.
 const Object _releaseLabel = #releaseLabel;
 
+/// The stored instruments and the engine's no longer agree, or a recall
+/// could not put the previous instruments back (#1197 D7).
+class InstrumentsRecoveryException implements Exception {
+  /// Wraps the failure that left them apart.
+  const new(this.error);
+
+  /// The failure.
+  final Object error;
+
+  @override
+  String toString() => 'Instruments recovery required: $error';
+}
+
 /// A new instrument's Hear live level (D9: On at 75 %, to outputs 1-2).
 const double kNewInstrumentLevel = 0.75;
 
@@ -303,11 +316,28 @@ class InstrumentSettings {
   /// lanes. Each slot stands on its own: a sound this build lacks leaves
   /// that slot silent with its definition and routes (D6), and a device that
   /// is not plugged in leaves it disconnected until it returns. A failed
-  /// write restores what was stored, leaves the engine on the instruments it
-  /// had, and rethrows. Returns the names of the instruments that need a
-  /// sound.
+  /// write, or a copy the engine refuses, restores what was stored, leaves
+  /// the engine on the instruments it had, and throws; a record that cannot
+  /// be put back throws [InstrumentsRecoveryException]. Returns the names of
+  /// the instruments that need a sound.
   Future<List<String>> installSession(InstrumentsWorkingCopy copy) async {
+    String? record;
+    try {
+      record = await _settings.readInstrumentsCheckpoint();
+    } on Object {
+      record = null; // the owner repairs an unreadable record the same way
+    }
     await owner.installSession(copy);
+    if (confirmed != copy) {
+      // The owner stores the copy before the engine takes it, and does not
+      // look at the engine's answer.
+      try {
+        await _settings.restoreInstrumentsCheckpoint(record);
+      } on Object catch (error) {
+        throw InstrumentsRecoveryException(error);
+      }
+      throw StateError('the engine refused the recalled instruments');
+    }
     final unavailable = repository.state.unavailable;
     return [
       for (final i in confirmed.instruments)

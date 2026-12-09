@@ -542,6 +542,56 @@ void main() {
       );
     });
 
+    test('schema 19 drops the monitors, pans and lane routes on an '
+        'instrument source, with no instrument behind them (#1197)', () async {
+      final dir = copyFixture('v19_heard');
+      final file = File('$dir/${Session.manifestName}');
+      final written = manifestOf(dir);
+      final monitors = written['monitors'] as List<dynamic>;
+      final hardware = jsonDecode(jsonEncode(monitors.first)) as Map;
+      written
+        ..['monitors'] = [
+          ...monitors,
+          {...hardware, 'input': 32},
+          {...hardware, 'input': 39},
+        ]
+        ..['inputSetup'] = {
+          ...written['inputSetup'] as Map<String, dynamic>,
+          'pan': {'1': 0.25, '33': -0.5},
+        }
+        ..['laneInputs'] = {'3.0': 1, '3.1': 34};
+      file.writeAsStringSync(jsonEncode(written));
+
+      final (:bundle, :conversion) = await repo().open(
+        dir,
+        liveSettings: () => _live,
+      );
+
+      expect(conversion!.notes, [
+        'instruments: defaulted',
+        'monitors: dropped those on an instrument source',
+        'inputSetup.pan: dropped those on an instrument source',
+        'laneInputs: dropped routes from an instrument source',
+      ]);
+      final session = bundle.session;
+      expect(session.monitors.map((m) => m.input), [0, 1]);
+      expect(session.inputSetup.pan, {1: 0.25});
+      expect(session.laneInputs, {(3, 0): 1});
+
+      // Only a pan on an instrument source: the setup has no pan left.
+      final only = copyFixture('v19_heard');
+      final manifest = manifestOf(only)
+        ..['inputSetup'] = {
+          'pan': {'33': -0.5},
+        };
+      File(
+        '$only/${Session.manifestName}',
+      ).writeAsStringSync(jsonEncode(manifest));
+      final opened = await repo().open(only, liveSettings: () => _live);
+      expect(opened.conversion!.manifest.containsKey('inputSetup'), isFalse);
+      expect(opened.bundle.session.inputSetup, const SessionInputSetup());
+    });
+
     test('the current schema opens with no conversion', () async {
       final dir = copyFixture('v20_instruments');
       final before = snapshotOf(dir);
