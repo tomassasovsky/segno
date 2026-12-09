@@ -80,45 +80,73 @@ class _StageTempoPanelLayerState extends State<StageTempoPanelLayer> {
     super.dispose();
   }
 
+  /// Keeps a key the panel does not use from the stage under it, whose
+  /// shortcuts would run behind the scrim (C clears every track, Space
+  /// plays). A Command or Control chord goes to the system.
+  KeyEventResult _keepKey(FocusNode _, KeyEvent event) {
+    final keyboard = HardwareKeyboard.instance;
+    return keyboard.isMetaPressed || keyboard.isControlPressed
+        ? KeyEventResult.skipRemainingHandlers
+        : KeyEventResult.handled;
+  }
+
   @override
   Widget build(BuildContext context) {
     final surface = context.surface;
-    return CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.escape): widget.onClose,
-      },
-      child: FocusScope(
-        node: _scope,
-        child: SafeArea(
-          child: Stack(
-            children: [
-              Positioned.fill(
-                child: GestureDetector(
-                  key: const Key('stage_tempo_panel_scrim'),
-                  behavior: HitTestBehavior.opaque,
-                  onTap: widget.onClose,
-                  child: ColoredBox(
-                    color: surface.scrim.withValues(alpha: 0.35),
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: _keepKey,
+      // The app's own shortcuts, which sit above the stage and so above
+      // [_keepKey]: Tab and the arrows move the focus, Enter and Space
+      // press the focused control, and Escape closes the panel.
+      child: Shortcuts(
+        shortcuts: WidgetsApp.defaultShortcuts,
+        child: Actions(
+          actions: <Type, Action<Intent>>{
+            DismissIntent: CallbackAction<DismissIntent>(
+              onInvoke: (_) => widget.onClose(),
+            ),
+          },
+          child: FocusScope(
+            node: _scope,
+            child: Stack(
+              children: [
+                // The whole screen, also outside the safe area.
+                Positioned.fill(
+                  child: GestureDetector(
+                    key: const Key('stage_tempo_panel_scrim'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: widget.onClose,
+                    child: ColoredBox(
+                      color: surface.scrim.withValues(alpha: 0.35),
+                    ),
                   ),
                 ),
-              ),
-              // On the stage's side inset, where the footer's tempo starts.
-              // Scaled down as one piece in a window too small for it.
-              Positioned(
-                left: StageTopBar.sideInset,
-                right: StageTopBar.sideInset,
-                top: StageTopBar.height,
-                bottom: StageTempoPanelLayer.bottomInset,
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: AlignmentDirectional.bottomStart,
-                  child: StageTempoPanel(
-                    onDone: widget.onClose,
-                    onAllSettings: widget.onAllSettings,
+                // On the stage's side inset, where the footer's tempo starts.
+                // Scaled down as one piece in a window too small for it.
+                Positioned.fill(
+                  child: SafeArea(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        StageTopBar.sideInset,
+                        StageTopBar.height,
+                        StageTopBar.sideInset,
+                        StageTempoPanelLayer.bottomInset,
+                      ),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: AlignmentDirectional.bottomStart,
+                        child: StageTempoPanel(
+                          onDone: widget.onClose,
+                          onAllSettings: widget.onAllSettings,
+                        ),
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -448,9 +476,23 @@ class _StepButtonState extends State<_StepButton> {
     step();
   }
 
-  void _stop([PointerEvent? _]) {
+  void _stop() {
     _hold?.cancel();
     _hold = null;
+  }
+
+  /// The release. The tap it makes, if it makes one, runs later in this
+  /// same pointer event, and reads [_repeated]; after it the hold is over,
+  /// so the encoder's next press steps.
+  void _up(PointerUpEvent _) {
+    _stop();
+    if (_repeated) scheduleMicrotask(() => _repeated = false);
+  }
+
+  /// A cancelled touch makes no tap.
+  void _cancel(PointerCancelEvent _) {
+    _stop();
+    _repeated = false;
   }
 
   /// A finger that slides off the button ends the hold.
@@ -488,8 +530,8 @@ class _StepButtonState extends State<_StepButton> {
   Widget build(BuildContext context) => Listener(
     onPointerDown: _down,
     onPointerMove: _move,
-    onPointerUp: _stop,
-    onPointerCancel: _stop,
+    onPointerUp: _up,
+    onPointerCancel: _cancel,
     child: LoopOutlinedButton(
       width: _StepButton.size,
       height: _StepButton.size,

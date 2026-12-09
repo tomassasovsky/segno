@@ -1814,6 +1814,89 @@ void main() {
       expect(control.state.mode, isNot(before));
     });
 
+    testWidgets("the stage's shortcuts do not run under it", (tester) async {
+      seed(
+        const LooperState(
+          transport: manual,
+          tracks: [
+            Track(state: TrackState.stopped, lengthFrames: 100),
+            Track(channel: 1),
+          ],
+        ),
+      );
+      await pump(tester);
+      await open(tester);
+      final mode = control.state.mode;
+
+      for (final shortcut in [
+        LogicalKeyboardKey.keyC,
+        LogicalKeyboardKey.keyM,
+        LogicalKeyboardKey.space,
+        LogicalKeyboardKey.digit2,
+        LogicalKeyboardKey.keyR,
+        LogicalKeyboardKey.keyU,
+      ]) {
+        await tester.sendKeyEvent(shortcut);
+      }
+      await tester.pump();
+      verifyNever(() => repository.clearAll(any()));
+      verifyNever(() => bloc.add(const LooperPlayAllPressed()));
+      verifyNever(() => bloc.add(const LooperRecordPressed(0)));
+      verifyNever(() => bloc.add(const LooperUndoPressed(0)));
+      expect(control.state.mode, mode);
+      expect(control.state.cursor, 0);
+      expect(key('stage_tempo_panel'), findsOneWidget);
+    });
+
+    testWidgets('Enter takes the focused choice', (tester) async {
+      seed(const LooperState(transport: manual, tracks: [Track()]));
+      await pump(tester);
+      await open(tester);
+
+      // The choice's focus stop is the one above its ink well.
+      Focus.of(
+        tester.element(
+          find.descendant(
+            of: key('stage_count_in_2'),
+            matching: find.byType(InkWell),
+          ),
+        ),
+      ).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      verify(() => tempo.setCountInBars(2)).called(1);
+    });
+
+    testWidgets('a hold that slides off the button leaves the next press of '
+        'the encoder whole', (tester) async {
+      seed(const LooperState(transport: manual, tracks: [Track()]));
+      await pump(tester);
+      await open(tester);
+
+      final plus = tester.getCenter(key('stage_tempo_plus'));
+      final hold = await tester.startGesture(plus);
+      await tester.pump(const Duration(milliseconds: 400));
+      verify(() => tempo.setTempo(85)).called(1);
+      // Off the button, past the tap's slop: the release makes no tap.
+      await hold.moveBy(const Offset(0, -200));
+      await hold.up();
+      // Past the second the last step stands in for the live tempo.
+      await tester.pump(const Duration(seconds: 2));
+      verifyNever(() => tempo.setTempo(any()));
+
+      // The encoder's press is an ActivateIntent on the focused control.
+      final node = Focus.of(
+        tester.element(
+          find.descendant(
+            of: key('stage_tempo_plus'),
+            matching: find.byType(InkWell),
+          ),
+        ),
+      );
+      Actions.invoke(node.context!, const ActivateIntent());
+      verify(() => tempo.setTempo(85)).called(1);
+    });
+
     testWidgets('the panel goes with the stage when a foot mode takes it', (
       tester,
     ) async {
@@ -3718,6 +3801,70 @@ void main() {
       );
       expect(find.byKey(const Key('stage_session_name')), findsNothing);
       expect(find.text('4/4'), findsOneWidget);
+    });
+
+    testWidgets('a count-in shows over a standing must-act message, and a '
+        'passing message takes the line for its time (SEG-194)', (
+      tester,
+    ) async {
+      seed(
+        const LooperState(
+          transport: TransportState(
+            tempoBpm: 120,
+            tempoSource: TempoSource.manual,
+            countingIn: true,
+            countInBeatsLeft: 3,
+          ),
+          tracks: [Track()],
+        ),
+      );
+      await pump(tester);
+      notices.raise(
+        Notice(
+          id: 'lost',
+          tone: NoticeTone.critical,
+          title: (_) => 'Audio device lost',
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byKey(const Key('stage_count_in')), findsOneWidget);
+      expect(find.text('Audio device lost'), findsNothing);
+
+      notices.show(
+        Notice(id: 'saved', tone: NoticeTone.success, title: (_) => 'Saved'),
+      );
+      // One pump delivers the cubit's state; the next two run the fade.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('Saved'), findsOneWidget);
+      expect(find.byKey(const Key('stage_count_in')), findsNothing);
+      // Let the message run out, so no timer outlives the test.
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byKey(const Key('stage_count_in')), findsOneWidget);
+      notices.clear('lost');
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('with no count-in a standing must-act message keeps the '
+        'line', (tester) async {
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester);
+      notices.raise(
+        Notice(
+          id: 'lost',
+          tone: NoticeTone.critical,
+          title: (_) => 'Audio device lost',
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Audio device lost'), findsOneWidget);
+      expect(find.byKey(const Key('stage_count_in')), findsNothing);
+      notices.clear('lost');
+      await tester.pump(const Duration(seconds: 1));
     });
 
     testWidgets('the footer flags output clipping in red', (tester) async {

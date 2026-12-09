@@ -154,17 +154,26 @@ class _StageMessage extends StatelessWidget {
       }
       return mask;
     });
+    final countingIn = context.select<LooperBloc, bool>((bloc) {
+      final transport = bloc.state.transport;
+      return transport.countingIn && transport.countInBeatsLeft > 0;
+    });
     return NoticeBarMessage(
       fallback: const _CountInOrSessionName(),
+      // A count-in shows over a standing must-act message, which comes back
+      // when the take starts: the count is over in a few beats.
+      fallbackOverMustAct: countingIn,
       trackCards: (channel) => cards & (1 << channel) != 0,
     );
   }
 }
 
-/// The centre line with no message on it: the beats left of a running
-/// count-in (SEG-194), else the session name. The footer names the count-in
-/// that is set, so the running count is here, on the line the player reads
-/// for what the stage is doing now.
+/// The centre line with no passing message on it: the beats left of a
+/// running count-in (SEG-194), else the session name. The footer names the
+/// count-in that is set, so the running count is here, on the line the
+/// player reads for what the stage is doing now. The count also shows over
+/// a standing must-act message; a passing message takes the line for its
+/// time.
 class _CountInOrSessionName extends StatelessWidget {
   const new();
 

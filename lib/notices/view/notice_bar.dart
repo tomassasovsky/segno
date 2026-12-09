@@ -88,11 +88,22 @@ class NoticeBar extends StatelessWidget {
 /// Laid out by `TopBarLayout` at the bar's full height.
 class NoticeBarMessage extends StatelessWidget {
   /// Creates a [NoticeBarMessage].
-  const new({this.fallback, this.trackCards, super.key});
+  const new({
+    this.fallback,
+    this.fallbackOverMustAct = false,
+    this.trackCards,
+    super.key,
+  });
 
   /// What the centre shows when nothing is said: the session name on the
   /// stage, nothing elsewhere.
   final Widget? fallback;
+
+  /// Whether [fallback] takes the centre from a standing must-act message
+  /// too: the stage's running count-in, which is over in a few beats while
+  /// the must-act message stays. A passing message still takes the centre
+  /// for its time.
+  final bool fallbackOverMustAct;
 
   /// Whether a track's card is on this screen to say its own messages; null
   /// on a screen with no track cards, where the bar says every track's.
@@ -111,7 +122,7 @@ class NoticeBarMessage extends StatelessWidget {
         shown: shown,
         channel: channel,
       );
-    } else if (banner != null) {
+    } else if (banner != null && !fallbackOverMustAct) {
       current = _MustActMessage(
         key: ValueKey('banner_${banner.notice.id}'),
         notice: banner.notice,

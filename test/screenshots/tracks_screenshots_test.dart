@@ -2079,6 +2079,38 @@ void main() {
       await shoot(tester, 'must_act_critical');
     }, skip: !rendersScreenshots);
 
+    // SEG-194: a running count-in takes the centre from a standing
+    // must-act message for its beats; the bar keeps the message's tint.
+    testWidgets('a count-in over a critical must-act', (tester) async {
+      seed(
+        const LooperState(
+          status: EngineStatus(
+            isConnected: true,
+            devicePresent: true,
+            deviceName: 'Segno',
+            sampleRate: 48000,
+            inputChannels: 2,
+            outputChannels: 2,
+          ),
+          transport: TransportState(
+            tempoBpm: 84,
+            tempoSource: TempoSource.manual,
+            countingIn: true,
+            countInBeatsLeft: 4,
+          ),
+          tracks: [
+            Track(state: TrackState.playing, lengthFrames: 96000),
+            Track(channel: 1),
+            Track(channel: 2),
+            Track(channel: 3),
+          ],
+        ),
+      );
+      await pump(tester);
+      notices.raise(lost());
+      await shoot(tester, 'must_act_count_in');
+    }, skip: !rendersScreenshots);
+
     testWidgets('warning must-act: the whole bar', (tester) async {
       await stage(tester);
       notices.raise(

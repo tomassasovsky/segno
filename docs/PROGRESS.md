@@ -76,7 +76,10 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
   (`lib/looper/view/stage_tempo_panel.dart`) over the stage, above the
   footer. No route is pushed: the footer's tempo block shows it through an
   `OverlayPortal`, so it leaves with the stage when a foot mode takes the
-  screen. Done, a tap outside it and Escape close it.
+  screen. Done, a tap outside it and Escape close it. While it is open the
+  stage's keyboard shortcuts do not run (C, Space, M, the digits): the
+  panel's layer keeps the keys, with the app's default shortcuts for Tab,
+  the arrows, Enter and Space.
 - The panel has the tempo with minus and plus (1 BPM a press, repeating
   while held, 30 to 300, starting from 120 with no tempo), Tap tempo,
   Count-in (Off, 1, 2, 4 bars), Hear click (the Tempo & click tab's four
@@ -96,10 +99,12 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
   longest pair in Spanish shows in full at 1920 px; a narrower window
   shortens them with an ellipsis.
 - A running count-in counts down in the top bar in place of the session
-  name (`Count-in 4`, in the record colour). The footer's signature no
+  name (`Count-in 4`, in the record colour). It also shows over a standing
+  must-act message for its beats (`NoticeBarMessage.fallbackOverMustAct`);
+  a passing message takes the line for its time. The footer's signature no
   longer turns into the count.
-- Screenshots: `tracks_tempo_panel_{open,locked,sound,spanish}.png` and
-  `tracks_count_in.png`.
+- Screenshots: `tracks_tempo_panel_{open,locked,sound,spanish}.png`,
+  `tracks_count_in.png` and `notice_must_act_count_in.png`.
 - Owed: the Penpot frames (Stage footer, the panel, the count-in state, each
   with a `c/` note) and the segno-design snapshot PR. No Penpot tab with the
   MCP plugin was connected on 2026-12-09.
