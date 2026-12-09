@@ -69,6 +69,18 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 ---
 
+## December 2026 Console firmware reads MODE on GP5 again (firmware 2.9)
+
+- The built v3 console board wires SW_MODE to GP5 (Pico pin 7). Firmware 2.4
+  read it on GP12 (#1388) after GP5 died on one Pico 2, with a jumper from
+  socket pin 7 to pin 16. Firmware 2.9 reads GP5 again, for a healthy Pico
+  on that board with the jumper removed and pin 7 restored.
+- segno-hardware's console v3.2 still routes SW_MODE to GP12. That revision
+  was never ordered. Its floorplan keeps GP12: J13 is the rightmost
+  footswitch header, GP5 is left off the board (a track from pad 7 to J22
+  does not fit), and the footswitch clamps from #1391 sit on that placement.
+  Ordering a v3.2 board needs firmware that reads GP12.
+
 ## December 2026 The Dub Rack's Dub-Verb and Amb-Verb match the Looper X (SEG-131)
 
 - `LE_FX_DUB_VERB` and `LE_FX_AMB_VERB` run the Room reverb's kernel
