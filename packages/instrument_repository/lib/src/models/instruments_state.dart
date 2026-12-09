@@ -1,4 +1,5 @@
 import 'package:equatable/equatable.dart';
+import 'package:instrument_repository/src/models/sound.dart';
 import 'package:instrument_repository/src/models/working_copy.dart';
 import 'package:instrument_repository/src/route_compiler.dart';
 
@@ -12,6 +13,7 @@ class InstrumentsState extends Equatable {
     this.voices = const {},
     this.auditions = const {},
     this.drafts = const {},
+    this.deviceDrafts = const {},
     this.problems = const [],
     this.disconnected = const {},
     this.voiceLimit = 32,
@@ -35,6 +37,10 @@ class InstrumentsState extends Equatable {
 
   /// Parameter drafts per instrument id: audible, not saved.
   final Map<String, List<double>> drafts;
+
+  /// Device sounds with edited parameters per instrument id: audible, not
+  /// saved until the definition is written.
+  final Map<String, AbletonSound> deviceDrafts;
 
   /// What the routing table could not carry as defined.
   final List<RouteProblem> problems;
@@ -67,6 +73,7 @@ class InstrumentsState extends Equatable {
     Map<String, int>? voices,
     Map<String, String>? auditions,
     Map<String, List<double>>? drafts,
+    Map<String, AbletonSound>? deviceDrafts,
     List<RouteProblem>? problems,
     Set<String>? disconnected,
     int? voiceLimit,
@@ -79,6 +86,7 @@ class InstrumentsState extends Equatable {
     voices: voices ?? this.voices,
     auditions: auditions ?? this.auditions,
     drafts: drafts ?? this.drafts,
+    deviceDrafts: deviceDrafts ?? this.deviceDrafts,
     problems: problems ?? this.problems,
     disconnected: disconnected ?? this.disconnected,
     voiceLimit: voiceLimit ?? this.voiceLimit,
@@ -94,6 +102,7 @@ class InstrumentsState extends Equatable {
     voices,
     auditions,
     drafts,
+    deviceDrafts,
     problems,
     disconnected,
     voiceLimit,

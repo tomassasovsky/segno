@@ -497,10 +497,10 @@ void main() {
       );
     });
 
-    test('serializes the manifest version (v20) and the grid in beats', () {
+    test('serializes the manifest version (v21) and the grid in beats', () {
       final json = session.toJson();
       expect(json['version'], Session.formatVersion);
-      expect(json['version'], 20);
+      expect(json['version'], 21);
       // Constructed with bars only, the beats are the bars' (#1168).
       expect(json['loopBeats'], session.loopBars * session.tsNum);
       expect(json['baseLengthFrames'], 96000);
@@ -632,8 +632,7 @@ void main() {
         id: 'a1-0',
         slot: 1,
         name: 'Pad',
-        soundId: 'pad',
-        params: [42, 60, 72.5],
+        sound: SessionPatchSound(soundId: 'pad', params: [42, 60, 72.5]),
         midi: SessionMidiInput(
           enabled: true,
           deviceId: 'usb:1234:5678:Keystation',
@@ -662,8 +661,10 @@ void main() {
         id: 'a1-1',
         slot: 0,
         name: 'Bass',
-        soundId: 'a sound this build lacks',
-        params: [0, 100, 50],
+        sound: SessionPatchSound(
+          soundId: 'a sound this build lacks',
+          params: [0, 100, 50],
+        ),
         midi: SessionMidiInput(enabled: false, low: 0, high: 127),
         keys: SessionComputerKeys(enabled: false, mappings: []),
       );
@@ -706,8 +707,7 @@ void main() {
                 id: bass.id,
                 slot: bass.slot,
                 name: bass.name,
-                soundId: bass.soundId,
-                params: bass.params,
+                sound: bass.sound,
                 midi: const SessionMidiInput(
                   enabled: false,
                   low: 0,
@@ -869,6 +869,116 @@ void main() {
             () => Session.fromJson({...session.toJson(), 'instruments': block}),
             throwsFormatException,
             reason: '$block',
+          );
+        }
+      });
+    });
+
+    group("a device's sound (schema 21, SEG-109)", () {
+      const drift = SessionInstrument(
+        id: 'a1-2',
+        slot: 2,
+        name: 'Drift bass',
+        sound: SessionAbletonSound(
+          device: 'Drift',
+          preset: 'Bass One',
+          values: {'Filter_Frequency': 440, 'Oscillator1_Type': 2},
+        ),
+        midi: SessionMidiInput(enabled: false, low: 0, high: 127),
+        keys: SessionComputerKeys(enabled: false, mappings: []),
+      );
+      const unknown = SessionInstrument(
+        id: 'a1-3',
+        slot: 3,
+        name: 'Glass',
+        sound: SessionAbletonSound(
+          device: 'A device this build lacks',
+          preset: 'Glass',
+          values: {},
+        ),
+        midi: SessionMidiInput(enabled: false, low: 0, high: 127),
+        keys: SessionComputerKeys(enabled: false, mappings: []),
+      );
+      const instruments = SessionInstruments(definitions: [drift, unknown]);
+
+      test('round-trips its device, preset and values as written, a device '
+          'this build lacks included', () {
+        final json = jsonDecode(jsonEncode(drift.toJson())) as Map;
+        expect(json.containsKey('soundId'), isFalse);
+        expect(json.containsKey('params'), isFalse);
+        expect(json['ableton'], {
+          'device': 'Drift',
+          'preset': 'Bass One',
+          'values': {'Filter_Frequency': 440.0, 'Oscillator1_Type': 2.0},
+        });
+        final reloaded = Session.fromJson({
+          ...session.toJson(),
+          'instruments': jsonDecode(jsonEncode(instruments.toJson())),
+        });
+        expect(reloaded.instruments, instruments);
+        expect(
+          SessionInstruments.fromJson(
+            jsonDecode(jsonEncode(instruments.toJson())),
+          ).hashCode,
+          instruments.hashCode,
+        );
+        expect(
+          drift,
+          isNot(
+            SessionInstrument(
+              id: drift.id,
+              slot: drift.slot,
+              name: drift.name,
+              sound: const SessionAbletonSound(
+                device: 'Drift',
+                preset: 'Bass One',
+                values: {'Filter_Frequency': 880, 'Oscillator1_Type': 2},
+              ),
+              midi: drift.midi,
+              keys: drift.keys,
+            ),
+          ),
+        );
+      });
+
+      test('refuses a malformed sound at decode', () {
+        Map<String, dynamic> written(Map<String, dynamic> edit) => {
+          ...jsonDecode(jsonEncode(drift.toJson())) as Map<String, dynamic>,
+          ...edit,
+        };
+        Map<String, dynamic> ableton(Map<String, dynamic> edit) => written({
+          'ableton': {
+            ...(drift.sound as SessionAbletonSound).toJson()['ableton']
+                as Map<String, dynamic>,
+            ...edit,
+          },
+        });
+        for (final definition in [
+          // A patch's keys beside a device's sound.
+          written({'soundId': 'pad'}),
+          written({
+            'params': <Object>[1, 2, 3],
+          }),
+          written({'ableton': 'Drift'}),
+          ableton({'preset': 3}),
+          ableton({'device': null}),
+          ableton({'values': <Object>[]}),
+          ableton({
+            'values': {'Filter_Frequency': 'high'},
+          }),
+          ableton({'extra': true}),
+          {...ableton({})}..['ableton'] = <String, dynamic>{'device': 'Drift'},
+        ]) {
+          expect(
+            () => Session.fromJson({
+              ...session.toJson(),
+              'instruments': {
+                'definitions': [definition],
+                'tombstones': const <Object>[],
+              },
+            }),
+            throwsFormatException,
+            reason: '$definition',
           );
         }
       });

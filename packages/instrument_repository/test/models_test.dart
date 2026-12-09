@@ -8,7 +8,11 @@ void main() {
     var copy = const InstrumentsWorkingCopy();
     for (var n = 0; n < count; n++) {
       copy = copy
-          .add(id: 'i$n', name: 'Keys $n', soundId: 'keys', params: [1, 2, 3])
+          .add(
+            id: 'i$n',
+            name: 'Keys $n',
+            sound: const PatchSound(id: 'keys', params: [1, 2, 3]),
+          )
           .copy!;
     }
     return copy;
@@ -18,7 +22,11 @@ void main() {
     test('add fills the first free slot with its controllers off', () {
       final copy = addAll(2).remove('i0', keepLabel: false);
       final added = copy
-          .add(id: 'x', name: 'Pad', soundId: 'pad', params: [4, 5, 6])
+          .add(
+            id: 'x',
+            name: 'Pad',
+            sound: const PatchSound(id: 'pad', params: [4, 5, 6]),
+          )
           .copy!;
       final x = added.byId('x')!;
       expect(x.slot, 0);
@@ -34,8 +42,7 @@ void main() {
       final result = full.add(
         id: 'z',
         name: 'Z',
-        soundId: 'pad',
-        params: [0, 0, 0],
+        sound: const PatchSound(id: 'pad', params: [0, 0, 0]),
       );
       expect(result.copy, isNull);
       expect(result.refusal, AddRefusal.full);
@@ -45,7 +52,13 @@ void main() {
       final copy = addAll(8).remove('i3', keepLabel: true);
       expect(copy.tombstones, [const Tombstone(slot: 3, name: 'Keys 3')]);
       expect(
-        copy.add(id: 'z', name: 'Z', soundId: 'pad', params: [0, 0, 0]).refusal,
+        copy
+            .add(
+              id: 'z',
+              name: 'Z',
+              sound: const PatchSound(id: 'pad', params: [0, 0, 0]),
+            )
+            .refusal,
         AddRefusal.tombstoned,
       );
       final cleared = copy.clearTombstone(3);
@@ -70,8 +83,7 @@ void main() {
               id: 'i1',
               slot: 1,
               name: 'Pads',
-              soundId: 'pad',
-              params: [10, 20.5, 30],
+              sound: PatchSound(id: 'pad', params: [10, 20.5, 30]),
               midi: MidiNoteInput(
                 enabled: true,
                 deviceId: 'dev',

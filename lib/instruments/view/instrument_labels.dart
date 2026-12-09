@@ -13,6 +13,14 @@ String _selectKey(String id) =>
 String soundName(AppLocalizations l10n, String soundId) =>
     l10n.instrumentsSound(_selectKey(soundId));
 
+/// The name of what [sound] plays: a patch's name, or a Live device
+/// preset's own name.
+String instrumentSoundName(AppLocalizations l10n, Sound sound) =>
+    switch (sound) {
+      PatchSound(:final id) => soundName(l10n, id),
+      AbletonSound(:final presetName) => presetName,
+    };
+
 /// The name of [family].
 String familyName(AppLocalizations l10n, SoundFamily family) =>
     l10n.instrumentsFamily(family.name);

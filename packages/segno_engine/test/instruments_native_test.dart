@@ -118,6 +118,57 @@ void main() {
     expect(instruments.synthEpoch, greaterThan(0));
   });
 
+  test('a slot plays a device, takes one parameter, and a patch ends it', () {
+    final engine = configured();
+    // Zero is clamped into every Drift parameter's range.
+    final values = List<double>.filled(InstrumentDevice.drift.params, 0);
+    expect(
+      engine.setInstrumentDevice(
+        slot: 0,
+        device: InstrumentDevice.drift,
+        values: values.sublist(1),
+      ),
+      EngineResult.invalid,
+    );
+    expect(
+      engine.setInstrumentDeviceParam(slot: 0, param: 0, value: 1),
+      EngineResult.noInstrument,
+    );
+    expect(
+      engine.setInstrumentDevice(
+        slot: 0,
+        device: InstrumentDevice.drift,
+        values: values,
+      ),
+      EngineResult.ok,
+    );
+    expect(
+      engine.instrumentNoteOn(slot: 0, origin: 1, note: 60, velocity: 100),
+      EngineResult.ok,
+    );
+    engine.pump(frames: 256);
+    expect(engine.snapshot().instruments.patches[0], -1);
+    expect(engine.snapshot().instruments.voices[0], greaterThan(0));
+    expect(
+      engine.setInstrumentDeviceParam(slot: 0, param: 0, value: 4),
+      EngineResult.ok,
+    );
+    expect(
+      engine.setInstrumentDeviceParam(
+        slot: 0,
+        param: InstrumentDevice.drift.params,
+        value: 0,
+      ),
+      EngineResult.invalid,
+    );
+    final pad = engine.synthCatalogue().byId('pad')!.index;
+    expect(engine.setInstrument(slot: 0, patch: pad), EngineResult.ok);
+    expect(
+      engine.setInstrumentDeviceParam(slot: 0, param: 0, value: 1),
+      EngineResult.noInstrument,
+    );
+  });
+
   test('sustain holds a released note on until the contributor lets go', () {
     final engine = configured();
     final pad = engine.synthCatalogue().byId('pad')!.index;

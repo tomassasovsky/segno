@@ -1,4 +1,5 @@
 import 'package:equatable/equatable.dart';
+import 'package:instrument_repository/src/models/sound.dart';
 import 'package:segno_engine/segno_engine.dart' show kInstrumentSourceBase;
 
 /// What a remap matches on the instrument's MIDI device.
@@ -206,26 +207,35 @@ class Instrument extends Equatable {
     required this.id,
     required this.slot,
     required this.name,
-    required this.soundId,
-    required this.params,
+    required this.sound,
     this.midi = const MidiNoteInput(),
     this.keys = const ComputerKeys(),
   });
 
-  /// Decodes [json]; throws [FormatException] when it is malformed.
+  /// Decodes [json]; throws [FormatException] when it is malformed. A patch
+  /// is stored as `soundId` and `params`, a device sound as `ableton`.
   factory fromJson(Map<String, dynamic> json) {
-    final params = (json['params'] as List<dynamic>? ?? const [])
-        .map((v) => (v as num).toDouble())
-        .toList(growable: false);
-    if (params.length != 3) {
-      throw FormatException('An instrument needs three parameters', json);
+    final Sound sound;
+    final ableton = json['ableton'];
+    if (ableton != null) {
+      if (ableton is! Map<String, dynamic>) {
+        throw FormatException('Malformed Ableton sound', json);
+      }
+      sound = AbletonSound.fromJson(ableton);
+    } else {
+      final params = (json['params'] as List<dynamic>? ?? const [])
+          .map((v) => (v as num).toDouble())
+          .toList(growable: false);
+      if (params.length != 3) {
+        throw FormatException('An instrument needs three parameters', json);
+      }
+      sound = PatchSound(id: _string(json, 'soundId'), params: params);
     }
     return Instrument(
       id: _string(json, 'id'),
       slot: _int(json, 'slot'),
       name: _string(json, 'name'),
-      soundId: _string(json, 'soundId'),
-      params: params,
+      sound: sound,
       midi: MidiNoteInput.fromJson(
         json['midi'] as Map<String, dynamic>? ?? const {},
       ),
@@ -244,12 +254,22 @@ class Instrument extends Equatable {
   /// The player's name for it.
   final String name;
 
-  /// The sound's patch id (`piano`, `synth-bass`, …). A build that lacks it
-  /// shows the sound as unavailable and keeps the definition.
-  final String soundId;
+  /// What it plays: a patch or a Live device's sound.
+  final Sound sound;
 
-  /// The sound family's three parameters, 0..100 each.
-  final List<double> params;
+  /// The patch it plays (`piano`, `synth-bass`, …), or null when it plays a
+  /// device's sound.
+  String? get soundId => switch (sound) {
+    PatchSound(:final id) => id,
+    AbletonSound() => null,
+  };
+
+  /// The patch's three parameters, 0..100 each; empty when it plays a
+  /// device's sound.
+  List<double> get params => switch (sound) {
+    PatchSound(:final params) => params,
+    AbletonSound() => const [],
+  };
 
   /// The MIDI input.
   final MidiNoteInput midi;
@@ -264,16 +284,14 @@ class Instrument extends Equatable {
   /// This instrument with the named fields replaced.
   Instrument copyWith({
     String? name,
-    String? soundId,
-    List<double>? params,
+    Sound? sound,
     MidiNoteInput? midi,
     ComputerKeys? keys,
   }) => Instrument(
     id: id,
     slot: slot,
     name: name ?? this.name,
-    soundId: soundId ?? this.soundId,
-    params: params ?? this.params,
+    sound: sound ?? this.sound,
     midi: midi ?? this.midi,
     keys: keys ?? this.keys,
   );
@@ -283,14 +301,16 @@ class Instrument extends Equatable {
     'id': id,
     'slot': slot,
     'name': name,
-    'soundId': soundId,
-    'params': params,
+    ...switch (sound) {
+      PatchSound(:final id, :final params) => {'soundId': id, 'params': params},
+      final AbletonSound sound => {'ableton': sound.toJson()},
+    },
     'midi': midi.toJson(),
     'keys': keys.toJson(),
   };
 
   @override
-  List<Object?> get props => [id, slot, name, soundId, params, midi, keys];
+  List<Object?> get props => [id, slot, name, sound, midi, keys];
 }
 
 /// A removed instrument whose slot still names recorded material: its name

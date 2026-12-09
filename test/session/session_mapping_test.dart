@@ -6,12 +6,14 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:instrument_repository/instrument_repository.dart'
     show
+        AbletonSound,
         ComputerKeys,
         Instrument,
         InstrumentsWorkingCopy,
         KeyMapping,
         MidiNoteInput,
         NoteRemap,
+        PatchSound,
         RemapTrigger,
         Tombstone;
 import 'package:looper_repository/looper_repository.dart';
@@ -1802,8 +1804,7 @@ void main() {
           id: 'a-0',
           slot: 0,
           name: 'Bass',
-          soundId: 'synth-bass',
-          params: [30, 55, 70],
+          sound: PatchSound(id: 'synth-bass', params: [30, 55, 70]),
           keys: ComputerKeys(
             enabled: true,
             mappings: [
@@ -1815,8 +1816,10 @@ void main() {
           id: 'a-1',
           slot: 2,
           name: 'Pad',
-          soundId: 'a sound this build lacks',
-          params: [42, 60, 72.5],
+          sound: PatchSound(
+            id: 'a sound this build lacks',
+            params: [42, 60, 72.5],
+          ),
           midi: MidiNoteInput(
             enabled: true,
             deviceId: 'usb:1234',
@@ -1834,14 +1837,43 @@ void main() {
             ],
           ),
         ),
+        // A Live device's sound (SEG-109): its values, not the preset file.
+        Instrument(
+          id: 'a-2',
+          slot: 3,
+          name: 'Drift bass',
+          sound: AbletonSound(
+            device: 'Drift',
+            presetName: 'Bass One',
+            values: {'Filter_Frequency': 640, 'Oscillator1_Type': 4},
+          ),
+        ),
+        Instrument(
+          id: 'a-3',
+          slot: 4,
+          name: 'Glass',
+          sound: AbletonSound(
+            device: 'A device this build lacks',
+            presetName: 'Glass',
+            values: {},
+          ),
+        ),
       ],
       tombstones: [Tombstone(slot: 1, name: 'Electric keys')],
     );
 
     test('a working copy maps to the manifest and back, every field', () {
       final manifest = sessionInstrumentsOf(copy);
-      expect(manifest.definitions.map((i) => i.slot), [0, 2]);
-      expect(manifest.definitions.last.midi.remaps.first.trigger, 'controller');
+      expect(manifest.definitions.map((i) => i.slot), [0, 2, 3, 4]);
+      expect(
+        manifest.definitions[2].sound,
+        const SessionAbletonSound(
+          device: 'Drift',
+          preset: 'Bass One',
+          values: {'Filter_Frequency': 640, 'Oscillator1_Type': 4},
+        ),
+      );
+      expect(manifest.definitions[1].midi.remaps.first.trigger, 'controller');
       expect(manifest.tombstones.single.name, 'Electric keys');
       final reread = SessionInstruments.fromJson(
         jsonDecode(jsonEncode(manifest.toJson())),
@@ -1860,7 +1892,7 @@ void main() {
           definitions: sessionInstrumentsOf(copy).definitions.reversed.toList(),
         ),
       );
-      expect(recalled.instruments.map((i) => i.slot), [0, 2]);
+      expect(recalled.instruments.map((i) => i.slot), [0, 2, 3, 4]);
     });
   });
 }

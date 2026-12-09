@@ -91,16 +91,14 @@ void main() {
         id: 'a',
         slot: 0,
         name: 'Pad',
-        soundId: 'pad',
-        params: [42, 60, 72],
+        sound: PatchSound(id: 'pad', params: [42, 60, 72]),
         midi: MidiNoteInput(enabled: true, deviceId: 'kb', channel: 1),
       ),
       Instrument(
         id: 'b',
         slot: 3,
         name: 'Keys',
-        soundId: 'keys',
-        params: [10, 20, 30],
+        sound: PatchSound(id: 'keys', params: [10, 20, 30]),
       ),
     ],
   );
@@ -238,8 +236,7 @@ void main() {
               id: 'gone',
               slot: 2,
               name: 'Gone',
-              soundId: 'no such sound',
-              params: [0, 0, 0],
+              sound: PatchSound(id: 'no such sound', params: [0, 0, 0]),
             ),
           ],
         ),
@@ -329,7 +326,11 @@ void main() {
     'a sound this build lacks loads as unavailable and keeps the rest',
     () async {
       final rolledBack = two.replace(
-        two.byId('a')!.copyWith(soundId: 'theremin'),
+        two
+            .byId('a')!
+            .copyWith(
+              sound: PatchSound(id: 'theremin', params: two.byId('a')!.params),
+            ),
       );
       plug('kb');
       repository.apply(rolledBack);
@@ -380,8 +381,7 @@ void main() {
                 id: 'i$slot',
                 slot: slot,
                 name: 'I$slot',
-                soundId: 'pad',
-                params: const [42, 60, 72],
+                sound: const PatchSound(id: 'pad', params: [42, 60, 72]),
               ),
           ],
         ),
@@ -399,8 +399,7 @@ void main() {
               id: 'a',
               slot: 0,
               name: 'Pad',
-              soundId: 'pad',
-              params: [42, 60, 72],
+              sound: PatchSound(id: 'pad', params: [42, 60, 72]),
             ),
           ],
         ),
@@ -431,7 +430,11 @@ void main() {
       await pump();
       repository.listen('a', 'lead');
       final chosen = two.replace(
-        two.byId('a')!.copyWith(soundId: 'lead', params: [72, 2, 25]),
+        two
+            .byId('a')!
+            .copyWith(
+              sound: const PatchSound(id: 'lead', params: [72, 2, 25]),
+            ),
       );
       expect(repository.apply(chosen), EngineResult.ok);
       expect(repository.state.auditions, isEmpty);
@@ -501,7 +504,13 @@ void main() {
   });
 
   test('refuses parameters out of range and changes nothing', () async {
-    final bad = two.replace(two.byId('a')!.copyWith(params: [1, 2, 300]));
+    final bad = two.replace(
+      two
+          .byId('a')!
+          .copyWith(
+            sound: const PatchSound(id: 'pad', params: [1, 2, 300]),
+          ),
+    );
     expect(repository.apply(bad), EngineResult.invalid);
     expect(repository.workingCopy, const InstrumentsWorkingCopy());
   });
@@ -690,8 +699,7 @@ void main() {
                 id: 'i$k',
                 slot: k,
                 name: 'I$k',
-                soundId: 'pad',
-                params: const [42, 60, 72],
+                sound: const PatchSound(id: 'pad', params: [42, 60, 72]),
                 midi: MidiNoteInput(enabled: true, deviceId: 'd$k'),
               ),
           ],

@@ -90,6 +90,7 @@ const Map<int, SessionMigrationStep> sessionMigrationSteps = {
   17: _addRecordedInputs,
   18: _addHeardImages,
   19: _addInstruments,
+  20: _addDeviceSounds,
 };
 
 /// A manifest written by an older schema, converted in memory: the exact
@@ -548,6 +549,11 @@ void _addInstruments(Map<String, dynamic> m, SessionMigrationContext c) {
     }
   }
 }
+
+/// 20 → 21: an instrument may play a Live device's sound (SEG-109), stored
+/// as `ableton` in place of `soundId` and `params`. Every schema-20
+/// instrument played a patch, which keeps its keys, so nothing changes.
+void _addDeviceSounds(Map<String, dynamic> m, SessionMigrationContext c) {}
 
 // ---- shared pieces ----
 

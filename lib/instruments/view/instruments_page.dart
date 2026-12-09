@@ -210,7 +210,7 @@ class _InstrumentStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cubit = context.read<InstrumentsCubit>();
-    SoundFamily? familyOf(String soundId) {
+    SoundFamily? familyOf(String? soundId) {
       for (final group in sounds) {
         if (group.sounds.any((s) => s.id == soundId)) return group.family;
       }

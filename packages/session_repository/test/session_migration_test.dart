@@ -528,7 +528,7 @@ void main() {
       // the new version and the new field.
       expect({...conversion.manifest}..remove('instruments'), {
         ...original,
-        'version': 20,
+        'version': Session.formatVersion,
       });
       // And the session writes back byte for byte what schema 19 wrote,
       // apart from the version and the new field, which comes last.
@@ -536,7 +536,7 @@ void main() {
         jsonEncode(bundle.session.toJson()),
         jsonEncode({
           ...original,
-          'version': 20,
+          'version': Session.formatVersion,
           'instruments': {'definitions': <Object>[], 'tombstones': <Object>[]},
         }),
       );
@@ -591,8 +591,32 @@ void main() {
       expect(opened.bundle.session.inputSetup, const SessionInputSetup());
     });
 
-    test('the current schema opens with no conversion', () async {
+    test('schema 20 opens with its instruments as they were: every one '
+        'played a patch, which keeps its keys (SEG-109)', () async {
       final dir = copyFixture('v20_instruments');
+      final original = manifestOf(dir);
+      final (:bundle, :conversion) = await repo().open(
+        dir,
+        liveSettings: () => _live,
+      );
+      expect(conversion!.fromVersion, 20);
+      expect(conversion.notes, isEmpty);
+      expect(conversion.changes, isEmpty);
+      expect(conversion.manifest, {...original, 'version': 21});
+      final definitions = bundle.session.instruments.definitions;
+      expect(definitions.map((i) => i.sound), const [
+        SessionPatchSound(soundId: 'synth-bass', params: [30, 55, 70]),
+        SessionPatchSound(soundId: 'pad', params: [42, 60, 72]),
+      ]);
+      // It writes back byte for byte what schema 20 wrote, but the version.
+      expect(
+        jsonEncode(bundle.session.toJson()),
+        jsonEncode({...original, 'version': 21}),
+      );
+    });
+
+    test('the current schema opens with no conversion', () async {
+      final dir = copyFixture('v21_ableton');
       final before = snapshotOf(dir);
       final (:bundle, :conversion) = await repo().open(dir);
       expect(conversion, isNull);
@@ -651,7 +675,24 @@ void main() {
       // The instruments, and a lane and a live monitor on the pad's source
       // (#1197).
       final instruments = bundle.session.instruments;
-      expect(instruments.definitions.map((i) => i.name), ['Bass', 'Pad']);
+      expect(instruments.definitions.map((i) => i.name), [
+        'Bass',
+        'Pad',
+        'Drift bass',
+      ]);
+      // A Live device's sound, with the values Segno plays (SEG-109).
+      expect(
+        instruments.definitions[2].sound,
+        const SessionAbletonSound(
+          device: 'Drift',
+          preset: 'Bass One',
+          values: {
+            'Oscillator1_Type': 4,
+            'Filter_Frequency': 640,
+            'Envelope1_Release': 0.25,
+          },
+        ),
+      );
       expect(instruments.definitions[1].midi.deviceId, isNotNull);
       expect(instruments.definitions[1].midi.remaps.single.notes, [60, 64, 67]);
       expect(instruments.tombstones, const [
@@ -677,7 +718,7 @@ void main() {
             .remove('recordedInput'),
         (m) => m.remove('instruments'),
       ]) {
-        final manifest = manifestOf(copyFixture('v20_instruments'));
+        final manifest = manifestOf(copyFixture('v21_ableton'));
         edit(manifest);
         expect(
           () => decodeSessionManifest(jsonEncode(manifest)),
