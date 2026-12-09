@@ -77,7 +77,19 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
 
   void _onRuntime(InstrumentsState runtime) {
     if (isClosed) return;
-    emit(state.copyWith(runtime: runtime));
+    // A session recall can end a new instrument's audition under the dialog.
+    final dialog = state.dialog;
+    final ended =
+        dialog != null &&
+        dialog.adding &&
+        dialog.listening &&
+        !_settings.auditioningNew;
+    emit(
+      state.copyWith(
+        runtime: runtime,
+        dialog: ended ? () => dialog.copyWith(listening: false) : null,
+      ),
+    );
   }
 
   void _onMidi(MidiConnection midi) {
@@ -193,22 +205,22 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
       _stopListening();
       return;
     }
-    final String id;
+    final note = auditionNote(state.sound(choice));
     if (dialog.targetId case final target?) {
       if (!_instruments.listen(target, choice).isOk) return;
-      id = target;
+      _auditionToken = _instruments.notes.press(target, [note]);
     } else {
-      if (!_settings.auditionNew(choice)) {
-        final full = _instruments.newAuditionSlot == null;
-        _settings.discardNewAudition();
-        if (full) _tell(InstrumentsNotice.full);
+      final refused = switch (_settings.auditionNew(choice, note: note)) {
+        NewAudition.playing => null,
+        NewAudition.full => InstrumentsNotice.full,
+        NewAudition.tombstoned => InstrumentsNotice.tombstoned,
+        NewAudition.refused => InstrumentsNotice.auditionFailed,
+      };
+      if (refused != null) {
+        _tell(refused);
         return;
       }
-      id = InstrumentRepository.newAuditionId;
     }
-    _auditionToken = _instruments.notes.press(id, [
-      auditionNote(state.sound(choice)),
-    ]);
     emit(state.copyWith(dialog: () => dialog.copyWith(listening: true)));
   }
 

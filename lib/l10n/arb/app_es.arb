@@ -3073,5 +3073,6 @@
     "instrumentsNoticeTombstoned": "Los loops grabados de instrumentos quitados ocupan los lugares libres",
     "instrumentsNoticeCapturing": "Una pista está grabando desde este instrumento",
     "instrumentsNoticeKeepsLabel": "Quitado. Los loops grabados conservan su nombre.",
-    "instrumentsNoticeNotCleared": "Quitado, pero no se pudo limpiar todo su ruteo. Al agregar un instrumento se vuelve a intentar."
+    "instrumentsNoticeNotCleared": "Quitado, pero no se pudo limpiar todo su ruteo. Al agregar un instrumento se vuelve a intentar.",
+    "instrumentsNoticeAuditionFailed": "No se pudo reproducir este sonido. Vuelve a probar Escuchar."
 }

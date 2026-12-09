@@ -282,36 +282,43 @@ void main() {
     expect(find.text('52%'), findsOneWidget);
   });
 
-  testPage('the app going to the background stops the touch notes', (
-    tester,
-  ) async {
-    await tester.runAsync(() => seedPenInstruments(rig));
-    await pumpInstruments(tester, rig);
-    late TestGesture gesture;
-    await act(tester, () async {
-      gesture = await tester.startGesture(
-        tester.getCenter(find.byKey(const Key('instruments_key_64'))),
-      );
-    });
-    expect(text(tester, 'instruments_playing_note'), 'E3');
-    await act(tester, () async {
-      const [
+  for (final (name, down) in const [
+    // A desktop window minimised or hidden: the appliance and macOS.
+    ('hidden', [AppLifecycleState.inactive, AppLifecycleState.hidden]),
+    // The phones' background.
+    (
+      'paused',
+      [
         AppLifecycleState.inactive,
         AppLifecycleState.hidden,
         AppLifecycleState.paused,
+      ],
+    ),
+  ]) {
+    testPage('the app $name stops the touch notes', (tester) async {
+      await tester.runAsync(() => seedPenInstruments(rig));
+      await pumpInstruments(tester, rig);
+      late TestGesture gesture;
+      await act(tester, () async {
+        gesture = await tester.startGesture(
+          tester.getCenter(find.byKey(const Key('instruments_key_64'))),
+        );
+      });
+      expect(text(tester, 'instruments_playing_note'), 'E3');
+      await act(tester, () async {
+        down.forEach(tester.binding.handleAppLifecycleStateChanged);
+      });
+      expect(rig.engine.snapshot().instruments.voices.first, 0);
+      // A hidden app draws no frames; back in front, nothing is held.
+      [
+        ...down.reversed.skip(1),
+        AppLifecycleState.resumed,
       ].forEach(tester.binding.handleAppLifecycleStateChanged);
+      await tester.pumpAndSettle();
+      expect(text(tester, 'instruments_playing_note'), '–');
+      await act(tester, () => gesture.up());
     });
-    expect(rig.engine.snapshot().instruments.voices.first, 0);
-    // A paused app draws no frames; back in front, nothing is held.
-    const [
-      AppLifecycleState.hidden,
-      AppLifecycleState.inactive,
-      AppLifecycleState.resumed,
-    ].forEach(tester.binding.handleAppLifecycleStateChanged);
-    await tester.pumpAndSettle();
-    expect(text(tester, 'instruments_playing_note'), '–');
-    await act(tester, () => gesture.up());
-  });
+  }
 
   testPage('Back returns from Instruments to the routing tasks', (
     tester,

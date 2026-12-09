@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
@@ -41,6 +43,21 @@ class InstrumentsRecoveryException implements Exception {
 
 /// A new instrument's Hear live level (D9: On at 75 %, to outputs 1-2).
 const double kNewInstrumentLevel = 0.75;
+
+/// How [InstrumentSettings.auditionNew] went.
+enum NewAudition {
+  /// The sound plays.
+  playing,
+
+  /// Every slot holds an instrument.
+  full,
+
+  /// The free slots hold removed instruments' recorded material.
+  tombstoned,
+
+  /// The sound is unknown or the engine refused it: nothing plays.
+  refused,
+}
 
 /// The instruments' edits (#1197): each computes the next working copy and
 /// writes it through the `instruments` settings owner, which applies it to
@@ -158,32 +175,65 @@ class InstrumentSettings {
     return (refusal: null, outcome: outcome, hearLive: await _hearLive(source));
   }
 
-  /// Auditions [soundId] as a new instrument, saving nothing: the
-  /// repository loads it in the first free slot ([InstrumentRepository
-  /// .auditionNew]) and its live monitor opens to outputs 1-2, unmuted, in
-  /// the engine only. The level stays the source's own (unity on a free
-  /// slot), as it is the mix's and the mix saves what it is given. Returns
-  /// whether it can be heard; [discardNewAudition] clears it all again.
-  bool auditionNew(String soundId) {
+  /// The source of the new instrument [auditionNew] plays, and the note it
+  /// holds, while it plays.
+  ({int source, int? token})? _audition;
+
+  /// Whether [auditionNew]'s audition plays now.
+  bool get auditioningNew => _audition != null;
+
+  /// Auditions [soundId] as a new instrument, saving nothing, holding [note]
+  /// until [discardNewAudition]: the repository loads it in the first free
+  /// slot ([InstrumentRepository.auditionNew]) and the looper opens that
+  /// source's live monitor to outputs 1-2 in the engine alone
+  /// ([LooperRepository.setAuditionMonitor]), so no monitor owner sees or
+  /// saves it. The level stays the source's own (unity on a free slot), as
+  /// it is the mix's and the mix saves what it is given. A refusal leaves
+  /// nothing playing.
+  NewAudition auditionNew(String soundId, {required int note}) {
+    discardNewAudition();
     final slot = repository.auditionNew(soundId);
-    if (slot == null) return false;
+    if (slot == null) {
+      if (repository.soundDefaults(soundId) == null) return NewAudition.refused;
+      // The rule [add] answers with (`InstrumentsWorkingCopy.add`).
+      return owner.live.tombstones.isEmpty
+          ? NewAudition.full
+          : NewAudition.tombstoned;
+    }
     final source = kInstrumentSourceBase + slot;
-    final results = [
-      _looper.setMonitorMute(input: source, muted: false),
-      _looper.setMonitorOutput(input: source, mask: 0x3),
-      _looper.setMonitorInputMode(input: source, mode: MonitorMode.on),
-    ];
-    return results.every((result) => result.isOk);
+    _audition = (source: source, token: null);
+    if (!_looper.setAuditionMonitor(source, open: true).isOk) {
+      discardNewAudition();
+      return NewAudition.refused;
+    }
+    _audition = (
+      source: source,
+      token: repository.notes.press(InstrumentRepository.newAuditionId, [note]),
+    );
+    return NewAudition.playing;
   }
 
-  /// Ends [auditionNew]'s audition: the slot is empty and its live monitor
-  /// cleared, as a free slot's is.
+  /// Ends [auditionNew]'s audition, if any: its note stops, the slot is
+  /// empty, the engine's monitor for that source is what the looper holds
+  /// for it again, and, while the slot is still free, any saved monitor
+  /// for it is forgotten.
   void discardNewAudition() {
-    final slot = repository.newAuditionSlot;
-    if (slot == null) return;
+    final audition = _audition;
+    if (audition == null) return;
+    _audition = null;
+    if (audition.token case final token?) repository.notes.release(token);
     repository.discardNewAudition();
-    final source = kInstrumentSourceBase + slot;
-    if (_looper.hasMonitor(source)) _looper.retireSourceMonitor(source);
+    final source = audition.source;
+    _looper.setAuditionMonitor(source, open: false);
+    final slot = source - kInstrumentSourceBase;
+    bool free() =>
+        owner.live.bySlot(slot) == null &&
+        !owner.live.tombstones.any((t) => t.slot == slot);
+    if (free()) {
+      unawaited(
+        _fxPersistence.forgetMonitor(source, _settings, stillOwned: free),
+      );
+    }
   }
 
   /// Starts [source]'s Hear live from a clean monitor: the level first, so a
@@ -375,6 +425,8 @@ class InstrumentSettings {
   /// be put back is owed, and the owner asks for recovery. Returns the names
   /// of the instruments that need a sound.
   Future<List<String>> installSession(InstrumentsWorkingCopy copy) async {
+    // The session may give the audition's slot to one of its instruments.
+    discardNewAudition();
     await owner.installSession(copy);
     final unavailable = repository.state.unavailable;
     return [

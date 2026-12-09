@@ -68,7 +68,12 @@ class _ReleaseOnPauseState extends State<_ReleaseOnPause> {
   @override
   void initState() {
     super.initState();
-    _lifecycle = AppLifecycleListener(onPause: () => _cubit.pause());
+    // Hidden is what a desktop window reaches when minimised (the
+    // appliance and macOS); paused is the phones' background.
+    _lifecycle = AppLifecycleListener(
+      onHide: () => _cubit.pause(),
+      onPause: () => _cubit.pause(),
+    );
   }
 
   @override
@@ -130,6 +135,8 @@ class InstrumentsView extends StatelessWidget {
               InstrumentsNotice.removedKeepsLabel =>
                 l10n.instrumentsNoticeKeepsLabel,
               InstrumentsNotice.notCleared => l10n.instrumentsNoticeNotCleared,
+              InstrumentsNotice.auditionFailed =>
+                l10n.instrumentsNoticeAuditionFailed,
               InstrumentsNotice.saveFailed => l10n.storageActionFailed,
             },
           ),

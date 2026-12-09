@@ -384,6 +384,31 @@ void main() {
       expect(announced, contains(_slot0));
     });
 
+    test('an audition monitor lives in the engine alone', () async {
+      final repo = start();
+      final announced = <int>[];
+      final watch = repo.monitorChanges.listen(announced.add);
+      addTearDown(watch.cancel);
+      expect(repo.setAuditionMonitor(_slot0, open: true), EngineResult.ok);
+      expect(engine.monitorInputEnabled[_slot0], isTrue);
+      expect(engine.monitorOutput[_slot0], 0x3);
+      expect(engine.monitorMute[_slot0], isFalse);
+      expect(repo.hasMonitor(_slot0), isFalse);
+      expect(repo.monitorMode(_slot0), MonitorMode.off);
+      expect(repo.setAuditionMonitor(_slot0, open: false), EngineResult.ok);
+      expect(engine.monitorInputEnabled[_slot0], isFalse);
+      await pumpEventQueue();
+      expect(announced, isEmpty);
+      expect(repo.setAuditionMonitor(0, open: true), EngineResult.invalid);
+      engine.monitorMuteResult = le.EngineResult.invalid;
+      expect(repo.setAuditionMonitor(_slot0, open: true), EngineResult.invalid);
+      repo.stopEngine();
+      expect(
+        repo.setAuditionMonitor(_slot0, open: true),
+        EngineResult.notRunning,
+      );
+    });
+
     test('keeps the monitor when the engine refuses to clear it', () {
       final repo = start()
         ..setInstrumentSources(const [_keys])

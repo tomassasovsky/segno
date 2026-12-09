@@ -83,7 +83,12 @@ void main() {
       expect(cubit.state.dialog!.listening, isTrue);
       expect(rig.instruments.newAuditionSlot, 0);
       expect(sounding(), 1);
-      expect(rig.looper.monitorMode(kInstrumentSourceBase), MonitorMode.on);
+      // Heard live in the engine alone: the looper holds no monitor.
+      expect(
+        rig.looperEngine.monitorInputEnabled[kInstrumentSourceBase],
+        isTrue,
+      );
+      expect(rig.looper.hasMonitor(kInstrumentSourceBase), isFalse);
       // Nothing is defined or stored, so a process death keeps nothing.
       expect(cubit.state.instruments, isEmpty);
       expect(rig.stored.instruments, isEmpty);
@@ -424,6 +429,69 @@ void main() {
     cubit.restoreVoiceLimit();
     await settle();
     expect(cubit.state.runtime.voiceLimitReduced, isFalse);
+  });
+
+  test(
+    'Listen says the free slots hold recorded material, as Add does',
+    () async {
+      await addKeys();
+      await rig.routeFirstLane(0, 32);
+      rig.looper.record();
+      rig.looperEngine.nextSnapshot = rig.routed(input: 32);
+      await cubit.remove();
+      await settle();
+      for (var i = 0; i < 7; i++) {
+        await addKeys();
+      }
+      expect(rig.stored.tombstones, hasLength(1));
+      cubit
+        ..openAdd()
+        ..toggleListen();
+      expect(cubit.state.notice, InstrumentsNotice.tombstoned);
+      expect(cubit.state.dialog!.listening, isFalse);
+      await cubit.confirmDialog(name: 'Electric keys');
+      await settle();
+      expect(cubit.state.notice, InstrumentsNotice.tombstoned);
+    },
+  );
+
+  test('Listen says so when the sound cannot be played', () async {
+    rig.looperEngine.monitorMuteResult = le.EngineResult.invalid;
+    cubit
+      ..openAdd()
+      ..toggleListen();
+    expect(cubit.state.notice, InstrumentsNotice.auditionFailed);
+    expect(cubit.state.dialog!.listening, isFalse);
+    expect(sounding(), 0);
+    rig.looperEngine.monitorMuteResult = le.EngineResult.ok;
+    cubit.cancelDialog();
+  });
+
+  test('a session recall under the dialog ends the audition', () async {
+    cubit
+      ..openAdd()
+      ..toggleListen();
+    expect(sounding(), 1);
+    await rig.settings.owner.runExclusive(
+      () => rig.settings.installSession(
+        const InstrumentsWorkingCopy(
+          instruments: [
+            Instrument(
+              id: 'recalled',
+              slot: 0,
+              name: 'Pad',
+              soundId: 'pad',
+              params: [42, 60, 72],
+            ),
+          ],
+        ),
+      ),
+    );
+    await settle();
+    expect(cubit.state.dialog!.listening, isFalse);
+    expect(sounding(), 0);
+    cubit.cancelDialog();
+    expect(rig.stored.byId('recalled'), isNotNull);
   });
 
   test('a full set of eight refuses another add', () async {

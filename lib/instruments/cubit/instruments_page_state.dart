@@ -82,6 +82,9 @@ enum InstrumentsNotice {
 
   /// A change could not be saved.
   saveFailed,
+
+  /// Listen could not play the new instrument's sound.
+  auditionFailed,
 }
 
 /// The Instruments page's state.
