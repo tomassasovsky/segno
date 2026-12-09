@@ -75,10 +75,14 @@ _RoutingValues _routingValues(
             if (source.kind == LiveSourceKind.instrument) source,
         ]
       : const <LiveSource>[];
+  // With no jacks the first source is the first instrument, so Hear live and
+  // Send to never act on a jack the device has not got.
   final input =
       selectedInput < inputCount ||
           instruments.any((source) => source.source == selectedInput)
       ? selectedInput
+      : inputCount == 0 && instruments.isNotEmpty
+      ? instruments.first.source
       : 0;
   final trackCount = state.tracks.length;
   final channel = selectedChannel < trackCount ? selectedChannel : 0;

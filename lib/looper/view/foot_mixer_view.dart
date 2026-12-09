@@ -265,7 +265,11 @@ class _FootMixerPedal extends StatelessWidget {
         : first > projection.jackCount
         ? l10n.footMixerInstrumentsPage
         : last > projection.jackCount
-        ? l10n.footMixerInputsInstrumentsPage(first, lastJack)
+        ? first == lastJack
+              ? l10n.footMixerInputInstrumentsPage(first)
+              : l10n.footMixerInputsInstrumentsPage(first, lastJack)
+        : first == last
+        ? l10n.footMixerInputPage(first)
         : l10n.footMixerInputsPage(first, last);
     final role = FootMixerProjection.pedalRoles[button]!;
     final channel = role.slot == null ? null : projection.channels[role.slot!];
