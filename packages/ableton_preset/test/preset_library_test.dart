@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:ableton_preset/ableton_preset.dart';
@@ -145,6 +146,59 @@ void main() {
       throwsA(isA<PresetScanStopped>()),
     );
   });
+
+  test(
+    'a stop during a decode does not wait for it: the batch is dropped',
+    () async {
+      for (var i = 0; i < 70; i++) {
+        write('Drift/${i.toString().padLeft(2, '0')}.adv', drift());
+      }
+      final decoding = Completer<void>();
+      final gate = Completer<void>();
+      final stop = Completer<void>();
+      final scan = PresetLibrary.scan(
+        root,
+        stopRequested: stop.future,
+        runElsewhere: (decode) async {
+          if (!decoding.isCompleted) decoding.complete();
+          await gate.future;
+          return decode();
+        },
+      );
+      await decoding.future;
+      stop.complete();
+      await expectLater(scan, throwsA(isA<PresetScanStopped>()));
+      expect(gate.isCompleted, isFalse, reason: 'the decode is still running');
+      gate.complete();
+    },
+  );
+
+  test(
+    'says when the last file is read, before the last batch is decoded',
+    () async {
+      write('Drift/One.adv', drift());
+      write('Drift/Two.adv', drift());
+      final gate = Completer<void>();
+      var read = false;
+      var readBeforeDecoded = false;
+      final scan = PresetLibrary.scan(
+        root,
+        filesRead: () => read = true,
+        runElsewhere: (decode) async {
+          await gate.future;
+          return decode();
+        },
+      );
+      for (var i = 0; i < 500 && !read; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 2));
+      }
+      readBeforeDecoded = read;
+      gate.complete();
+      final entries = (await scan).entries;
+      expect(readBeforeDecoded, isTrue);
+      expect([for (final entry in entries) entry.name], ['One', 'Two']);
+    },
+  );
 
   test('does not follow links', () async {
     write('Real/Keep.adv', drift());

@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:ableton_preset/src/ableton_preset.dart';
 import 'package:ableton_preset/src/preset_reader.dart';
+import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 
 /// One preset file in a library.
@@ -44,9 +46,6 @@ final class LibraryEntry {
 final class PresetScanStopped implements Exception {
   /// A stopped scan.
   const new();
-
-  @override
-  String toString() => 'PresetScanStopped';
 }
 
 /// The presets under one folder (a USB drive, Internal, or Live's own
@@ -78,13 +77,30 @@ final class PresetLibrary {
   /// bytes are unzipped and parsed on another, a batch at a time. [stopped]
   /// is asked before each listing, each file and each batch: once it says
   /// true the walk lets go of the folder it lists and throws
-  /// [PresetScanStopped], holding nothing open.
+  /// [PresetScanStopped], holding nothing open. [stopRequested] completing
+  /// does the same at once, even while a batch is being decoded: that
+  /// batch's result is dropped. [filesRead] is called once the last file
+  /// has been read, before the last batch is decoded, so the caller can let
+  /// go of the folder's volume early.
+  ///
+  /// [runElsewhere] runs a batch's decoding; a new isolate unless a test
+  /// gives another.
   static Future<PresetLibrary> scan(
     Directory root, {
     bool Function()? stopped,
+    Future<void>? stopRequested,
+    void Function()? filesRead,
+    @visibleForTesting DecodeRunner runElsewhere = _onNewIsolate,
   }) async {
-    final walk = _Walk(stopped ?? () => false);
+    var asked = false;
+    unawaited(stopRequested?.then((_) => asked = true));
+    final walk = _Walk(
+      () => asked || (stopped?.call() ?? false),
+      stopRequested,
+      runElsewhere,
+    );
     await walk.folder(root, const []);
+    filesRead?.call();
     await walk.flush();
     return PresetLibrary(List.unmodifiable(walk.entries));
   }
@@ -104,6 +120,15 @@ final class PresetLibrary {
   }
 }
 
+/// Runs [decode], a batch's decoding, away from the caller's isolate.
+typedef DecodeRunner = Future<List<LibraryEntry>> Function(
+  List<LibraryEntry> Function() decode,
+);
+
+Future<List<LibraryEntry>> _onNewIsolate(
+  List<LibraryEntry> Function() decode,
+) => Isolate.run(decode);
+
 /// One file read, waiting to be decoded: its bytes, or why they could not
 /// be read.
 typedef _Read = ({
@@ -117,9 +142,11 @@ typedef _Read = ({
 /// One walk of a library: what was found so far, and the files read but
 /// not yet decoded.
 final class _Walk {
-  new(this._stopped);
+  new(this._stopped, this._stopRequested, this._runElsewhere);
 
   final bool Function() _stopped;
+  final Future<void>? _stopRequested;
+  final DecodeRunner _runElsewhere;
   final entries = <LibraryEntry>[];
   final _pending = <_Read>[];
   var _pendingBytes = 0;
@@ -192,15 +219,29 @@ final class _Walk {
     final batch = List.of(_pending);
     _pending.clear();
     _pendingBytes = 0;
-    entries.addAll(await _decodeElsewhere(batch));
+    final decoded = _decodeElsewhere(batch, _runElsewhere);
+    final stop = _stopRequested;
+    // A stop does not wait for the batch: its result is dropped.
+    entries.addAll(
+      stop == null
+          ? await decoded
+          : await Future.any([
+              decoded,
+              stop.then<List<LibraryEntry>>(
+                (_) => throw const PresetScanStopped(),
+              ),
+            ]),
+    );
     _check();
   }
 }
 
-/// [batch] decoded on a new isolate. Kept apart from the walk, so the
-/// closure sent there holds the batch and nothing else.
-Future<List<LibraryEntry>> _decodeElsewhere(List<_Read> batch) =>
-    Isolate.run(() => [for (final read in batch) _decode(read)]);
+/// [batch] decoded by [run]. Kept apart from the walk, so the closure sent
+/// to another isolate holds the batch and nothing else.
+Future<List<LibraryEntry>> _decodeElsewhere(
+  List<_Read> batch,
+  DecodeRunner run,
+) => run(() => [for (final read in batch) _decode(read)]);
 
 LibraryEntry _decode(_Read read) {
   if (read.bytes case final bytes?) {

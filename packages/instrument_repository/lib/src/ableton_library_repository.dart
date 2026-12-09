@@ -5,11 +5,14 @@ import 'package:ableton_preset/ableton_preset.dart';
 import 'package:instrument_repository/src/ableton_devices.dart';
 import 'package:instrument_repository/src/models/ableton_library.dart';
 
-/// Lists every preset file under a folder (`PresetLibrary.scan`), and
-/// stops, throwing, once [stopped] says so.
+/// Lists every preset file under a folder (`PresetLibrary.scan`). It
+/// stops, throwing, once `stopped` says so or `stopRequested` completes,
+/// and calls `filesRead` once it has read the last file.
 typedef PresetScan = Future<PresetLibrary> Function(
   Directory root, {
   required bool Function() stopped,
+  Future<void>? stopRequested,
+  void Function()? filesRead,
 });
 
 /// A read of one drive that gives way to its eject: `stopRequested`
@@ -127,9 +130,13 @@ class AbletonLibraryRepository {
       final where = place is DrivePresets
           ? place
           : InternalPresets(await _internalRoot());
+      // The drive is let go once its last file is read, while the last
+      // batch is still decoded.
       final found = await _scan(
         Directory(where.path),
         stopped: () => stopAsked || !current(),
+        stopRequested: hold?.stopRequested,
+        filesRead: hold?.release,
       );
       if (!current()) return;
       _entries[key] = [

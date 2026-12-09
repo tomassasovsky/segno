@@ -421,7 +421,7 @@ class InstrumentRepository {
         values: _state.drafts[id] ?? patch.defaults,
       );
     }
-    switch (_state.deviceDrafts[id] ?? instrument.sound) {
+    switch (instrument.sound) {
       case PatchSound(:final id, :final params):
         final patch = _sounds.byId(id);
         if (patch == null) return _silent;
@@ -431,17 +431,16 @@ class InstrumentRepository {
           saved: null,
           values: _state.drafts[instrument.id] ?? params,
         );
-      case final AbletonSound sound:
+      case final AbletonSound saved:
+        // A device draft only ever drafts the saved device sound.
+        final sound = _state.deviceDrafts[id] ?? saved;
         final table = abletonDevices[sound.device];
         final values = table?.engineValues(sound);
         if (table == null || values == null) return _silent;
         return (
           patch: null,
           device: table.engine,
-          saved: switch (instrument.sound) {
-            final AbletonSound saved => saved,
-            PatchSound() => null,
-          },
+          saved: saved,
           values: values,
         );
     }

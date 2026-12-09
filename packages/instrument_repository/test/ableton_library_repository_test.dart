@@ -171,12 +171,17 @@ void main() {
     final reading = Completer<void>();
     final stops = <bool>[];
     await start(
-      scan: (root, {required stopped}) async {
+      scan: (root, {required stopped, stopRequested, filesRead}) async {
         if (root.path == usb.path) {
           await reading.future;
           stops.add(stopped());
         }
-        return await PresetLibrary.scan(root, stopped: stopped);
+        return await PresetLibrary.scan(
+          root,
+          stopped: stopped,
+          stopRequested: stopRequested,
+          filesRead: filesRead,
+        );
       },
     );
     drives.add([mounted()]);
@@ -195,9 +200,14 @@ void main() {
       'go, listing nothing from it', () async {
     final reading = Completer<void>();
     await start(
-      scan: (root, {required stopped}) async {
+      scan: (root, {required stopped, stopRequested, filesRead}) async {
         if (root.path == usb.path) await reading.future;
-        return await PresetLibrary.scan(root, stopped: stopped);
+        return await PresetLibrary.scan(
+          root,
+          stopped: stopped,
+          stopRequested: stopRequested,
+          filesRead: filesRead,
+        );
       },
     );
     drives.add([mounted()]);
@@ -242,7 +252,8 @@ void main() {
     'a scan that throws lists nothing, is logged, and ends the scan',
     () async {
       final library = await start(
-        scan: (root, {required stopped}) async => throw StateError('broken'),
+        scan: (root, {required stopped, stopRequested, filesRead}) async =>
+            throw StateError('broken'),
       );
       expect(library.scanning, isFalse);
       expect(library.devices, isEmpty);
@@ -265,6 +276,91 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(announced.first.scanning, isTrue);
     expect(announced.last, repository.library);
+  });
+
+  test('presets with one name in one Live folder are listed Internal '
+      'first, then by drive, then by path', () async {
+    writePreset(
+      internal,
+      'Other/Bass/Acid.adv',
+      devicePreset('Drift', driftStored()),
+    );
+    writePreset(
+      internal,
+      'Instruments/Drift/Bass/Acid.adv',
+      devicePreset('Drift', driftStored()),
+    );
+    await start();
+    drives.add([mounted()]);
+    final bass = (await settled()).byDevice('Drift')!.folders.first;
+    expect(bass.name, 'Bass');
+    expect(
+      [for (final p in bass.presets) (p.name, p.place, p.path)],
+      [
+        (
+          'Acid',
+          InternalPresets(internal.path),
+          '${internal.path}/Instruments/Drift/Bass/Acid.adv',
+        ),
+        (
+          'Acid',
+          InternalPresets(internal.path),
+          '${internal.path}/Other/Bass/Acid.adv',
+        ),
+        (
+          'Acid',
+          mounted(),
+          '${usb.path}/Ableton Live Devices/Instruments/Drift/Bass/Acid.adv',
+        ),
+        (
+          'Bass One',
+          InternalPresets(internal.path),
+          '${internal.path}/Instruments/Drift/Bass/Bass One.adv',
+        ),
+      ],
+    );
+  });
+
+  test(
+    'a rescan that finds nothing new leaves the library as it was',
+    () async {
+      final before = await start();
+      final announced = <AbletonLibrary>[];
+      final sub = repository.libraries.listen(announced.add);
+      addTearDown(sub.cancel);
+      await repository.rescan();
+      await Future<void>.delayed(Duration.zero);
+      expect(repository.library, before);
+      expect(announced.map((l) => l.scanning), [true, false]);
+    },
+  );
+
+  test('a drive is let go once its last file is read, while the last batch '
+      'is still decoded', () async {
+    final decoded = Completer<void>();
+    await start(
+      scan: (root, {required stopped, stopRequested, filesRead}) async {
+        final found = await PresetLibrary.scan(
+          root,
+          stopped: stopped,
+          stopRequested: stopRequested,
+          filesRead: filesRead,
+        );
+        if (root.path == usb.path) await decoded.future;
+        return found;
+      },
+    );
+    drives.add([mounted()]);
+    while (holds[drive] == null || !holds[drive]!.single.released) {
+      await Future<void>.delayed(const Duration(milliseconds: 2));
+    }
+    expect(repository.library.scanning, isTrue);
+    decoded.complete();
+    expect(presetNames(await settled(), 'Drift'), [
+      'Bass/Acid',
+      'Bass/Bass One',
+      'Pad/Broken',
+    ]);
   });
 
   test('a missing Internal folder lists nothing', () async {

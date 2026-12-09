@@ -68,8 +68,9 @@ final class AbletonDeviceTable {
   }
 
   /// [preset]'s sound, or null when the preset does not store every
-  /// parameter the engine takes in a form the schema reads. The values are
-  /// the stored ones, unconverted, each kept in the engine's range.
+  /// parameter the engine takes in a form the schema reads, as a finite
+  /// number. The values are the stored ones, as written: [engineValues]
+  /// keeps each in the engine's range when it is sent.
   AbletonSound? soundOf(AbletonPreset preset) {
     if (preset.kind != PresetKind.device || preset.device != schema.device) {
       return null;
@@ -87,7 +88,7 @@ final class AbletonDeviceTable {
       if (!typed.containsKey(range.name) || value == null || !value.isFinite) {
         return null;
       }
-      values[range.name] = settleIn(range, value);
+      values[range.name] = value;
     }
     return AbletonSound(
       device: schema.device,

@@ -4,7 +4,8 @@ import 'package:ableton_preset/ableton_preset.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:instrument_repository/src/ableton_devices.dart';
-import 'package:segno_engine/segno_engine.dart' show InstrumentDevice;
+import 'package:segno_engine/segno_engine.dart'
+    show InstrumentDevice, MockAudioEngine, OpenMidiCaptures;
 
 import 'helpers/presets.dart';
 
@@ -76,21 +77,23 @@ void main() {
     expect((bend.min, bend.max), (0, 12));
   });
 
-  test("a preset's values are kept in the engine's ranges", () {
+  test("a preset's values are kept as written, and sent within the "
+      "engine's ranges", () {
     final stored = driftStored()
       ..['Global_PitchBendRange'] = '48'
       ..['Global_SerialNumber'] = '-2147483648'
       ..['Oscillator1_Transpose'] = '-2.5';
     final sound = drift.soundOf(preset(stored))!;
-    expect(sound.values['Global_PitchBendRange'], 12);
-    expect(sound.values['Global_SerialNumber'], 0);
+    expect(sound.values['Global_PitchBendRange'], 48);
+    expect(sound.values['Global_SerialNumber'], -2147483648);
+    expect(sound.values['Oscillator1_Transpose'], -2.5);
+    final sent = drift.engineValues(sound)!;
+    expect(sent[names.indexOf('Global_PitchBendRange')], 12);
+    expect(sent[names.indexOf('Global_SerialNumber')], 0);
     // Rounded half up, as the engine rounds.
-    expect(sound.values['Oscillator1_Transpose'], -2);
-    final wide = sound.withValue('Global_PitchBendRange', 30);
-    expect(
-      drift.engineValues(wide)![names.indexOf('Global_PitchBendRange')],
-      12,
-    );
+    expect(sent[names.indexOf('Oscillator1_Transpose')], -2);
+    // A value that is not a finite number does not play.
+    expect(drift.soundOf(preset(driftStored()..['Lfo_Rate'] = 'NaN')), isNull);
   });
 
   test('a preset plays its stored values unconverted: switches as 0 and 1, '
@@ -140,6 +143,17 @@ void main() {
       isNull,
     );
     expect(drift.engineValues(sound.withValue('Unknown', 1)), isNull);
+  });
+
+  test("the repository offers the table's editable parameters", () {
+    final repository = InstrumentRepository(
+      engine: MockAudioEngine(),
+      snapshots: const Stream.empty(),
+      midiCaptures: OpenMidiCaptures(),
+    );
+    addTearDown(repository.dispose);
+    expect(repository.parametersOfDevice('Drift'), drift.editable);
+    expect(repository.parametersOfDevice('Operator'), isEmpty);
   });
 
   test('a parameter settles a value within its range, whole when stepped', () {

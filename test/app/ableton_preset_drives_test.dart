@@ -81,13 +81,18 @@ void main() {
     final reading = Completer<void>();
     final atDrive = Completer<void>();
     var stoppedWhenResumed = false;
-    build((root, {required stopped}) async {
+    build((root, {required stopped, stopRequested, filesRead}) async {
       if (root.path == drive.path) {
         atDrive.complete();
         await reading.future;
         stoppedWhenResumed = stopped();
       }
-      return await PresetLibrary.scan(root, stopped: stopped);
+      return await PresetLibrary.scan(
+        root,
+        stopped: stopped,
+        stopRequested: stopRequested,
+        filesRead: filesRead,
+      );
     });
     await atDrive.future;
     expect(storage.readersOn(1).single.purpose, ReadPurpose.presetScan);
@@ -112,8 +117,13 @@ void main() {
     'a finished scan lets the drive go, so an eject files at once',
     () async {
       var driveScans = 0;
-      build((root, {required stopped}) async {
-        final found = await PresetLibrary.scan(root, stopped: stopped);
+      build((root, {required stopped, stopRequested, filesRead}) async {
+        final found = await PresetLibrary.scan(
+          root,
+          stopped: stopped,
+          stopRequested: stopRequested,
+          filesRead: filesRead,
+        );
         if (root.path == drive.path) driveScans++;
         return found;
       });

@@ -138,8 +138,12 @@ class StorageRepository implements ActiveOperationSource {
   final _readers = <YieldingRead>[];
 
   /// The volume whose readers an eject is stopping before it files its
-  /// request; it reads `ejecting` meanwhile.
+  /// request; it reads `ejecting` meanwhile, and the guard table sees an
+  /// eject of it.
   int? _quieting;
+
+  /// Whether [cancelEject] withdrew the eject while its readers stopped.
+  bool _quietCancelled = false;
   final _settledWaiters = <Completer<void>>[];
   final _liveParts = <String>{};
   final _sweptDirectories = <String>{};
@@ -474,19 +478,32 @@ class StorageRepository implements ActiveOperationSource {
     if (_refusedEject(generation) case final refused?) return refused;
     if (readersOn(generation).isNotEmpty) {
       _quieting = generation;
+      _quietCancelled = false;
       _publishPhase();
       _publishVolumes();
-      try {
-        await _stopReaders(generation);
-      } finally {
-        _quieting = null;
+      await _stopReaders(generation);
+      // From here to `_eject` below runs in one step, so no listener sees
+      // the eject end between the wait and the request.
+      _quieting = null;
+      void ended() {
         _publishPhase();
         _publishVolumes();
         _notifySettled();
       }
-      // The drive may have been pulled, or something else may have begun,
-      // while the readers stopped.
-      if (_refusedEject(generation) case final refused?) return refused;
+
+      if (_quietCancelled) {
+        // Withdrawn while the readers stopped: nothing was filed, and the
+        // drive is readable again.
+        ended();
+        return const EjectOutcome.cancelled();
+      }
+      // The drive may have been pulled while the readers stopped. Nothing
+      // else can begin on it meanwhile: it reads `ejecting`, so a lease or
+      // a guard that conflicts with an eject is refused.
+      if (!_records.containsKey(generation)) {
+        ended();
+        return const EjectOutcome.failed('removed');
+      }
     }
     final eject = _Eject(generation, _client.requestEject(generation));
     _eject = eject;
@@ -527,12 +544,18 @@ class StorageRepository implements ActiveOperationSource {
   }
 
   /// Withdraws the eject in flight if the helper has not taken it yet, and
-  /// says whether it did; the eject then completes cancelled. `false` when
+  /// says whether it did; the eject then completes cancelled. An eject still
+  /// waiting for its volume's readers to stop has filed nothing, so it is
+  /// always withdrawn: it completes cancelled once they have. `false` when
   /// nothing is in flight, and when the helper has already taken the request:
   /// it is syncing and unmounting, the eject carries on and completes with
   /// the helper's answer, and a caller should say so rather than look as if
   /// the cancel worked.
   Future<bool> cancelEject() async {
+    if (_eject == null && _quieting != null) {
+      _quietCancelled = true;
+      return true;
+    }
     final eject = _eject;
     if (eject == null) return false;
     final String requestId;
@@ -580,8 +603,9 @@ class StorageRepository implements ActiveOperationSource {
     return null;
   }
 
-  /// The leases (as `transfer`) and the eject in flight or still unanswered
-  /// (as `eject`), for the guard table. Recording leases are left out: the
+  /// The leases (as `transfer`) and the eject in flight, waiting for its
+  /// volume's readers, or still unanswered (as `eject`), for the guard
+  /// table. Recording leases are left out: the
   /// take reports itself as `capture`.
   @override
   Iterable<ActiveOperation> get activeOperations => [
@@ -592,7 +616,11 @@ class StorageRepository implements ActiveOperationSource {
           scope: _scopeOf(held.target),
           purpose: held.purpose.name,
         ),
-    for (final generation in {?_eject?.generation, ..._unanswered.keys})
+    for (final generation in {
+      ?_eject?.generation,
+      ?_quieting,
+      ..._unanswered.keys,
+    })
       ActiveOperation(
         kind: GuardKind.eject,
         scope: GuardScope.removable(generation),

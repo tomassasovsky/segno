@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:instrument_repository/instrument_repository.dart';
@@ -143,6 +144,27 @@ void main() {
     repository.setDeviceParamDraft('a', 'Lfo_Rate', 12);
     expect(deviceCalls(), ['setInstrumentDeviceParam']);
   });
+
+  test(
+    'a value outside its range is kept as written and sent within it',
+    () async {
+      await pump();
+      deviceCalls();
+      final sound = driftSound().withValue('Global_PitchBendRange', 48);
+      repository.apply(copyOf(sound));
+      final stored = jsonDecode(jsonEncode(copyOf(sound).toJson()));
+      expect(
+        (((stored as Map)['instruments'] as List).single as Map)['ableton'],
+        containsPair('values', containsPair('Global_PitchBendRange', 48)),
+      );
+      expect(
+        engine.simulatedDeviceValues(2)[driftEngineNames.indexOf(
+          'Global_PitchBendRange',
+        )],
+        12,
+      );
+    },
+  );
 
   test('an audition drops a device draft, and none is taken while it '
       'plays', () async {
