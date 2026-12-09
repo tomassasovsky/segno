@@ -15,7 +15,7 @@ ENGINE_SRC="src/core/engine*.c src/core/lockfree_ring.c src/core/loop_clock.c \
   src/core/tempo_grid.c \
   src/core/halfband.c \
   src/core/le_aubio.c \
-  src/core/synth_voice.c src/core/synth_patch.c src/core/drift_voice.c src/core/operator_voice.c src/core/meld_voice.c src/core/meld_osc.c src/core/meld_filter.c src/core/meld_mix.c src/core/analog_voice.c src/core/electric_voice.c src/core/instrument_devices.c \
+  src/core/synth_voice.c src/core/synth_patch.c src/core/drift_voice.c src/core/operator_voice.c src/core/meld_voice.c src/core/meld_osc.c src/core/meld_filter.c src/core/meld_mix.c src/core/analog_voice.c src/core/electric_voice.c src/core/tension_voice.c src/core/collision_voice.c src/core/le_math.c src/core/instrument_devices.c \
   src/core/audio_ring.c src/core/rt_alloc.c src/core/perf_drain.c src/core/perf_checkpoint.c src/core/perf_log_ring.c src/core/layer_staging_ring.c src/core/json_read.c src/core/perf_render.c src/core/plugin_disabled.c \
   src/platform/engine_*.c src/miniaudio/miniaudio_impl.c src/midi/le_midi_clock.c \
   src/midi/le_clock_follow.c"
@@ -50,8 +50,9 @@ queue_compile() {
 # compiled with COMPILER FLAGS into DIR, and sets VAR to the objects in
 # ENGINE_SRC order. Linking them in that order gives the binary the
 # one-command build (`$CC FLAGS main.c $ENGINE_SRC ...`) gave, which also
-# compiles each TU on its own. The device TUs take -ffp-contract=off, as
-# src/CMakeLists.txt gives them (SEG-109): GCC ignores the FP_CONTRACT pragma.
+# compiles each TU on its own. The device TUs and le_math.c take
+# -ffp-contract=off, as src/CMakeLists.txt gives them (SEG-109): GCC ignores
+# the FP_CONTRACT pragma.
 engine_objects() {
   local var=$1 dir=$2
   shift 2
@@ -61,7 +62,7 @@ engine_objects() {
     obj="$dir/$(engine_object_name "$src")"
     objs="$objs $obj"
     case "$src" in
-      src/core/drift_voice.c|src/core/operator_voice.c|src/core/meld_*.c|src/core/analog_voice.c|src/core/electric_voice.c) queue_compile "$obj" "$@" -ffp-contract=off "$src" ;;
+      src/core/drift_voice.c|src/core/operator_voice.c|src/core/meld_*.c|src/core/analog_voice.c|src/core/electric_voice.c|src/core/tension_voice.c|src/core/collision_voice.c|src/core/le_math.c) queue_compile "$obj" "$@" -ffp-contract=off "$src" ;;
       *) queue_compile "$obj" "$@" "$src" ;;
     esac
   done

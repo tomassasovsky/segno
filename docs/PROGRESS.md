@@ -1,4 +1,4 @@
-<!-- cspell:words heatsinks Omron lofi powf aubio BLEP BLAMP unnormalised Clob Sallen linearised transconductance unmodulated Bandpass Lowpass Metalic Wurli MKII Perc halvings retrigger retriggers unsynced Quantizer autocorrelation tfz unmeasured retriggered isolations penv Unisono pul Geigerzaehler Bellatine Keystrike Numan uncentred dfit Grimer Tesseract Tesseract's auxenv fdrive fltkey keyscale lfofree minatt noteoff penvd rndpan Bassic Bitgrunge's Catchem Filther's Kaneda Werkstuecktraeger Whley Whley's filt nloop avel fleg unmodulated Basscycle spr prewarping prewarp Floot Halfstep Gametal Plucks Neurotimbre sqperc fenv restruck fmdrive oscvol unsmoothed colfm rand elwork circ nornd retunes Detuned Cardano baselined prewarped unnormalized nulled fmaf mt19937 Cytomic diodeshaper buffershaper sqrt opbass tess basscycle -->
+<!-- cspell:words heatsinks Omron lofi powf aubio BLEP BLAMP unnormalised Clob Sallen linearised transconductance unmodulated Bandpass Lowpass Metalic Wurli MKII Schroeder Fretless Balafon Glockenspiel Perc halvings Inharmonicity travelled Inharmonics atan Freq bilinearly penv mvol retrigger retriggers unsynced Quantizer autocorrelation tfz unmeasured retriggered isolations filt voicecut Unisono pul Geigerzaehler Bellatine Keystrike Numan uncentred dfit Grimer Tesseract Tesseract's auxenv fdrive fltkey keyscale lfofree minatt noteoff penvd rndpan Bassic Bitgrunge's Catchem Filther's Kaneda Werkstuecktraeger Whley Whley's filt nloop avel fleg unmodulated retunes Basscycle rvol mnoise lr spr ccg Clav restruck restrikes restrike prewarping prewarp Floot Halfstep Gametal Plucks Neurotimbre sqperc unstepped fenv scalings fmdrive oscvol unsmoothed relc colfm rand elwork sidebands rescaling lphp circ nornd Detuned Cardano baselined prewarped unnormalized wavenumbers nulled fmaf mt19937 Cytomic diodeshaper buffershaper sqrt glibc libm expf expm logf sinf cosf sincos sincosf tanf tanhf sinhf atanf cbrt acos sinh cosh tanh twiddles clang Ubuntu denormals opbass tess basscycle -->
 # Segno — Progress & Roadmap
 
 <!-- cspell:words hashlib manufacturability unassembled Axicom Mbps raucs multicore smarttune -->
@@ -64,9 +64,132 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-48 | Effects budget from the app's measured headroom: 10-minute untraced in-app ladder at 48 kHz / 32 (build 279); track job 200 → 300 ns, chains on the callback charged 2.5× (`kFxSerialFactor`); 4 inputs + 7 tracks or + 1 output rack fit | in-review | agent-merges | `claude/fx-headroom-1724-p3` |
 | SEG-22 | Effects on more than one core: plan merged (#1517); part 1 merged (#1521); effects that do not fit switch off at record and when the rig comes up (owner's R1, R2) in review; part 2 (track and lane chains) is #1729 | build | needs-plan-approval | `claude/fx-multicore-1515-p1b` |
 | SEG-63 | Console WiFi against an ASUS RT-AX89X with 802.11ax on: firmware already matches Pi OS; brcmfmac options aligned with Pi OS and a troubleshooting note; failure not reproduced, issue stays open until it recurs | in-review | agent-merges | `claude/wifi-firmware-1816` |
-| SEG-109 | Ableton Live device presets on the pedal, Drift first: presets read from the user's own copy; Drift rebuilt to match Live 12.2.7's device, Segno's own implementation with no Ableton code or presets in the repo: every filter II render reaches the floor of Live's own noise, which Live seeds per instance and never switches off, and filter I reaches its floor on 274 of 287. Plan approved 2026-11-25 (P1-P6); P1 stereo buses, P2 preset reader, P3 the Drift device and P4 its fit in review; the Operator (P7), Meld (P8), Analog (P9) and Electric (P10) devices in review | in-review | needs-merge | `claude/ableton-devices-SEG-109`, `claude/ableton-operator-SEG-109-p7`, `claude/ableton-meld-SEG-109-p8`, `claude/ableton-analog-SEG-109-p9`, `claude/ableton-electric-SEG-109-p10` |
+| SEG-109 | Ableton Live device presets on the pedal, Drift first: presets read from the user's own copy; Drift rebuilt to match Live 12.2.7's device, Segno's own implementation with no Ableton code or presets in the repo: every filter II render reaches the floor of Live's own noise, which Live seeds per instance and never switches off, and filter I reaches its floor on 274 of 287. Plan approved 2026-11-25 (P1-P6); P1 stereo buses, P2 preset reader, P3 the Drift device and P4 its fit in review; the Operator (P7), Meld (P8), Analog (P9), Electric (P10), Tension (P11) and Collision (P12) devices in review; P13, the devices' own math functions (every verification render the same on the pedal as on the Mac), in review | in-review | needs-merge | `claude/ableton-devices-SEG-109`, `claude/ableton-operator-SEG-109-p7`, `claude/ableton-meld-SEG-109-p8`, `claude/ableton-analog-SEG-109-p9`, `claude/ableton-electric-SEG-109-p10`, `claude/ableton-tension-SEG-109-p11`, `claude/ableton-collision-SEG-109-p12`, `feat/engine-own-math-p13` |
 
 ---
+
+## December 2026 The devices' own math functions (SEG-109 P13)
+
+- The devices were matched with Live on the Mac, so they need macOS's libm
+  values; the pedal's glibc differs in the last bit on some inputs of every
+  function they call, and 914 of the 4910 verification renders differed on
+  the pedal. `core/le_math.c` holds Segno's own versions (an `le_` prefix),
+  each computing what macOS's libm computes: in float `expf`, `exp2f`,
+  `exp10f`, `expm1f`, `logf`, `log2f`, `log10f`, `sinf`, `cosf`, `sincosf`,
+  `tanf`, `tanhf`, `sinhf`, `atanf`, `atan2f` and `powf`; in double `exp`,
+  `exp10`, `log`, `log2`, `log10`, `cbrt`, `sin`, `cos`, `sincos`, `tan`,
+  `atan`, `acos`, `sinh`, `cosh`, `tanh` and `pow`. Drift, Operator, Meld,
+  Analog, Electric, Tension and Collision call them.
+- Checked against macOS's libm: every one-argument float function on all
+  2^32 inputs, `powf` with each exponent the devices use on all 2^32 bases
+  and on 1.66e9 random pairs, `atan2f` on 1.6e9 pairs, and each double
+  function on 1.0e9 to 1.5e9 arguments weighted to the devices' call sites
+  plus the edge cases: identical, NaN results included. Builds with Ubuntu
+  clang 18 (arm64) and gcc 13 (x86-64) give the same results; on x86 a NaN
+  argument can come back with another sign.
+- Where Apple clang changed a call (`pow(10, x)` to exp10, a sine and a
+  cosine of one argument to one sincos, `powf` with exponent 1, 2 or 1/2 to
+  x, x x, sqrt x), the device now writes that itself, so every compiler
+  calls the same functions. fft.h takes Operator's twiddles from
+  `le_sincos` and the effects' from the C library, as before.
+- Every verification render of the seven devices is the same on the pedal
+  as on the Mac, bit for bit (3996 of 4910 before), and the Mac's renders
+  are unchanged. The functions cost 5 to 27 ns a call on the pedal, most as
+  fast as glibc's or faster (`expm1f` 1.5 times, `powf`, `pow` and `exp`
+  1.2 to 1.4 times); the renders take the same CPU time as before.
+  `test_engine_le_math.h` checks each function's results on every platform
+  against the Mac's.
+
+## November 2026 The Collision device plays on an instrument slot (SEG-109 P12)
+
+- Live 12.2.7's Collision is described as "Collision: behavior" in the
+  Ableton devices brainstorm;
+  `collision_voice.c` is written from it. `LE_INST_DEVICE_COLLISION` takes
+  a Collision preset's 139 values (`le_collision_param`, each in its own
+  unit), one more entry in the device table.
+- Per voice a mallet and a noise source strike two resonators (beam,
+  marimba, string, membrane, plate as banks of up to 70 modes; pipe and
+  tube as waveguides) in series or parallel, with two LFOs and the
+  per-voice modulation matrix; 16 voices.
+- December 2026: rewritten with no fitting: the engine's 1 ms blocks and
+  their order, every module's arithmetic in its order and precision, the
+  mode tables rebuilt from their rules, the allocator and MIDI cleaner, and
+  the engine's `rand()` generator with its construction draws. Against
+  Live's renders, 122 of 454 fit renders null below -60 dB (4 before) and 2
+  of 157 held out (none before); the rest differ by Live's random draws,
+  which come from one clock-seeded stream shared across the Live Set and
+  cannot be reproduced. The marimba's first five wavenumbers are a stored
+  table with no rule; Segno rebuilds them from the bar's measured partial
+  ratios at four figures, which gives the same values.
+- December 2026, the output stage: Live's device zeroes denormals in its
+  output and limits it to full scale with a linked look-ahead peak limiter
+  (64 samples at 48 kHz, release 5 ms below a gain of 0.85 and 250 ms above
+  0.92, two 33-sample averages on the gain), and a call that ends with the
+  voices stopped hands out silence. Segno does both; its output runs 64
+  samples (1.3 ms) late, which Live hides by delay compensation. The 46
+  renders Segno took above full scale (up to 17.6) now peak at exactly 1,
+  as Live's do; 143 of 454 fit renders null below -60 dB (122 before, 3
+  below -90 both times), held out 2 of 157, and none got worse. Open: the
+  four renders with the fewest random draws reach -87 to -93 dB against
+  Live, a few dB above their seed floor, from a strike a few 1e-5 apart;
+  and Live's noise source renders spread in level far more than Segno's
+  seeds (most 3 to 7 dB louder), likely from the stream the Live Set's
+  instances share.
+- A voice with two 70-mode resonators costs 1.8 to 6.4 us per
+  millisecond on the dev machine (the string the most), 16 of them 57 to
+  67; a device is 0.8 MB.
+
+## November 2026 The Tension device plays on an instrument slot (SEG-109 P11)
+
+- `LE_INST_DEVICE_TENSION` takes a Tension preset's 107 values
+  (`le_tension_param`), one more entry in the device table. Per voice a
+  two-rail waveguide string struck by a hammer (or one that bounces),
+  plucked or bowed, with a damper, a finger on a fret, a pickup and a
+  pitch shifter for pitches above the strike; Analog's filter, envelope,
+  LFO and amp; the voices' sum through the body and its soundboard; 32
+  voices in 1 ms blocks as Live runs them.
+- 2026-12-02: rebuilt part by part to match Live 12.2.7's Tension
+  ("Tension: behavior" in the Ableton devices brainstorm), replacing the
+  model fitted from renders; the generic modules are Analog's, the same
+  code in both devices.
+  `aas_parts.h` goes.
+- Against Live's renders: 376 of 436 fit renders and 100 of 201 held out
+  below -90 dB (373 of 377 and 96 of 100 with no random source); the fitted
+  model nulled 61 and none. What stays
+  apart is Live's random draws (Keyboard and Vibrato Error, the LFO's
+  random waves) and eight renders: one mono chord whose simultaneous
+  releases reach the device in another order, and two gliding presets
+  whose notes above C4 differ slightly (open).
+- 2026-12-08: the check now runs ten 512-sample calls between the
+  engine's build and the render, as Live's renders show: the transport's
+  clock and the idle voices' round robin count from the build, so the
+  synced LFOs and the idle voices' vibrato now null (11 more renders).
+- 2026-12-08, from the PR's review: a note below the rail's range (under
+  about 11.8 Hz at 48 kHz) or a bend down past it keeps the longest string
+  the rail holds, the pitch shifter's period stays inside its history and
+  its delay wraps into the period (the top keys bent far up no longer sit
+  at the clip), the shifter's tables are built once under pthread_once,
+  any waiting event wakes an idle device so expression moves no longer
+  crowd out the next note, the event queue keeps room for every release,
+  a new key past 128 is refused, and a seed of 2^31 - 1 no longer stops
+  the random stream. No render of the check moves.
+- 2026-12-08, from the review's second round: the voice budget fades only
+  the oldest note with its unison copies, over 3 ms (it cut the whole
+  device, held keys included); a released note counts as let go while
+  other keys are down; the voice limit caps the notes and the unison
+  copies. A chord's notes, which share one origin, each hold their key
+  until the origin's note-off. A delayed unison copy's queue makes room
+  instead of dropping a release, and Cut fades over 3 ms. A delayed copy
+  whose first copy goes quiet before the copy's strike stays silent, as in
+  Live. No render of the check moves: 637 of 637 the same as before.
+- Details the fit had missed: the engine rebuilds itself at load
+  for any rate but 44.1 kHz and keeps a value on a whole step as its own
+  six-figure text; the filter's adapter keeps its own knobs; a voice ends
+  on a follower after its filter; the engine never stops, so the body runs
+  from load on; the soundboard's lengths and the formant vowels are Live's
+  data, with no rule behind them.
+- A voice costs about 1.3 to 1.6 us per millisecond on the dev machine,
+  the body 0.4 more, an idle device 0.45. A device is 3.3 MB.
 
 ## November 2026 The Electric device plays on an instrument slot (SEG-109 P10)
 
