@@ -2176,85 +2176,190 @@ static void test_vinyl_image_hand_back_has_no_thump(void) {
   le_engine_destroy(e);
 }
 
-/* A take recorded through an input chain records its Pre run (#1741), and
- * where its lane has a Post entry the take is tapped there. A Vinyl taken
- * out of the chain mid-take lets its DC go where it was:
+/* An input chain edit mid-take (SEG-130), with the take tapped at the
+ * chain's Pre run (#1741: its lane has a Post entry) and untapped (it
+ * records the whole chain). Each case edits a chain of Vinyls (V),
+ * depth-0 Tremolos (T) and a high-pass at 0.35 (H):
  *
- * - out of [Vinyl | Tremolo] by a recipe, or retyped: ahead of the tap, so
- *   the take fades it as an untapped take does, rather than dropping it in
- *   one frame;
- * - out of [Tremolo | Vinyl] by a count drop, which leaves no Post entry:
- *   after the tap, kept while the DC fades, so the take, which never had
- *   it, does not take its fade.
+ * - an entry taken out lets its DC go where it was: a Pre Vinyl's ahead of
+ *   the tap, a Post one's after it, kept while it fades (a count drop can
+ *   leave no Post entry);
+ * - an edit that moves the tap across a Vinyl (the Pre run moved, or an
+ *   entry deleted with it) fades the low band of what crosses out of the
+ *   take, which takes the part above 20 Hz in one sample, as a delete does;
+ * - a high-pass after a Pre Vinyl, deleted, lets the DC it blocked into
+ *   the monitor's output as it does untapped.
  *
- * The untapped take records the whole chain; after the edit its 20-150 Hz
- * peak is the Vinyl's own cut above 20 Hz. The tapped one reads no louder. */
+ * Each take's 20-150 Hz peak after the edit is under the larger of the
+ * untapped take's and the delete's, the Vinyl's own cut above 20 Hz, by
+ * 25 % at most; so is the monitor's output against its untapped twin's. */
+typedef struct {
+  const char* name;
+  int bn, bpre;
+  int32_t bt[4];
+  int kind; /* 0 recipe to [nn, npre, nt, ni], 1 retype slot [arg] to a
+             * Tremolo, 2 count to [arg] */
+  int arg;
+  int nn, npre;
+  int32_t nt[4];
+  uint64_t ni[4];
+} lofi_take_case;
+
+static void lofi_take_recipe(le_engine* e, int n, int pre, const int32_t* t,
+                             const uint64_t* ids, uint32_t rev) {
+  le_fx_recipe r;
+  memset(&r, 0, sizeof(r));
+  r.enabled = 1;
+  r.count = n;
+  r.pre_count = pre;
+  for (int s = 0; s < n; ++s) lofi_recipe_slot(&r, s, t[s], ids[s]);
+  CHECK(le_engine_set_fx_recipe(e, LE_FX_OWNER_MONITOR, 0, 0, rev, &r) ==
+        LE_OK);
+}
+
 static void test_monitor_take_lets_a_vinyl_go_where_it_was(void) {
   printf("test_monitor_take_lets_a_vinyl_go_where_it_was\n");
-  enum { N = 48000, EDIT = 24000 };
+  enum { V = LE_FX_VINYL, T = LE_FX_TREMOLO, H = LE_FX_HP_GATE };
+  static const lofi_take_case cases[] = {
+      {"recipe deletes Pre V [V|T]->[|T]", 2, 1, {V, T}, 0, 0, 1, 0, {T},
+       {2}},
+      {"Pre V retyped [V|T]", 2, 1, {V, T}, 1, 0, 0, 0, {0}, {0}},
+      {"count drops Post V [T|V]->[T]", 2, 1, {T, V}, 2, 1, 0, 0, {0}, {0}},
+      {"Pre run moved [V|T]->[|V,T]", 2, 1, {V, T}, 0, 0, 2, 0, {V, T},
+       {1, 2}},
+      {"Pre run moved [|V,T]->[V|T]", 2, 0, {V, T}, 0, 0, 2, 1, {V, T},
+       {1, 2}},
+      {"count drop [T|V,V]->[T,V]", 3, 1, {T, V, V}, 2, 2, 0, 0, {0}, {0}},
+      {"delete Post V, Pre run moved [T|V,T]->[T,T|]", 3, 1, {T, V, T}, 0,
+       0, 2, 2, {T, T}, {1, 3}},
+      {"delete Pre V, Pre run moved [T,T,V,T|]->[T|T,T]", 4, 4, {T, T, V, T},
+       0, 0, 3, 1, {T, T, T}, {1, 2, 4}},
+      {"recipe deletes Post H [V|H]->[V|]", 2, 1, {V, H}, 0, 0, 1, 1, {V},
+       {1}},
+      {"count drops Post H [V|H]->[V]", 2, 1, {V, H}, 2, 1, 0, 0, {0}, {0}},
+  };
+  enum { N = 48000, EDIT = 24000, CASES = sizeof(cases) / sizeof(cases[0]) };
   static float y[N];
-  static const char* const names[3] = {
-      "recipe deletes the Pre Vinyl", "the Pre Vinyl retyped",
-      "count drops the Post Vinyl"};
-  for (int edit = 0; edit < 3; ++edit) {
-  double pk[2];
-  for (int tapped = 0; tapped < 2; ++tapped) {
-    le_engine* e = heard_engine(96000);
-    le_fx_recipe r;
-    memset(&r, 0, sizeof(r));
-    r.enabled = 1;
-    r.count = 2;
-    r.pre_count = 1;
-    lofi_recipe_slot(&r, edit == 2, LE_FX_VINYL, 1);
-    lofi_recipe_slot(&r, edit != 2, LE_FX_TREMOLO, 2);
-    CHECK(le_engine_set_fx_recipe(e, LE_FX_OWNER_MONITOR, 0, 0, 1, &r) ==
-          LE_OK);
-    if (tapped) {
-      CHECK(le_engine_set_lane_fx(e, 0, 0, 0, LE_FX_TREMOLO) == LE_OK);
-      CHECK(le_engine_set_lane_fx_param(e, 0, 0, 0, 1, 0.0f) == LE_OK);
-      CHECK(le_engine_set_lane_fx_count(e, 0, 0, 1, 0) == LE_OK);
+  static float mo[N];
+  double cut = 0.0;
+  for (int k = 0; k < CASES; ++k) {
+    const lofi_take_case* c = &cases[k];
+    /* Entry s has id s + 1; a recipe's entries name the ones they keep. */
+    uint64_t bi[4];
+    for (int s = 0; s < c->bn; ++s) bi[s] = (uint64_t)(1 + s);
+    double pk[2];
+    double pm[2];
+    for (int tapped = 0; tapped < 2; ++tapped) {
+      le_engine* e = heard_engine(96000);
+      lofi_take_recipe(e, c->bn, c->bpre, c->bt, bi, 1);
+      if (tapped) {
+        CHECK(le_engine_set_lane_fx(e, 0, 0, 0, LE_FX_TREMOLO) == LE_OK);
+        CHECK(le_engine_set_lane_fx_param(e, 0, 0, 0, 1, 0.0f) == LE_OK);
+        CHECK(le_engine_set_lane_fx_count(e, 0, 0, 1, 0) == LE_OK);
+      }
+      drain(e);
+      lofi_feed_stereo(e, 0, 48000, 1, NULL); /* the Vinyls settle */
+      le_record_image image = heard_image(51, 1);
+      CHECK(le_engine_record_with_image(e, 0, &image) == LE_OK);
+      lofi_feed_stereo(e, 48000, EDIT, 1, mo);
+      if (c->kind == 0) {
+        lofi_take_recipe(e, c->nn, c->npre, c->nt, c->ni, 2);
+      } else if (c->kind == 1) {
+        CHECK(le_engine_set_monitor_input_fx(e, 0, c->arg, LE_FX_TREMOLO) ==
+              LE_OK);
+        CHECK(le_engine_set_monitor_input_fx_param(e, 0, c->arg, 1, 0.0f) ==
+              LE_OK);
+      } else {
+        CHECK(le_engine_set_monitor_input_fx_count(e, 0, c->arg) == LE_OK);
+      }
+      lofi_feed_stereo(e, 48000 + EDIT, N - EDIT, 1, mo + EDIT);
+      pm[tapped] = lofi_band_peak(mo, N, EDIT, N - 2400, 48000);
+      CHECK(le_engine_record(e, 0) == LE_OK);
+      CHECK(le_engine_set_monitor_input_mute(e, 0, 1) == LE_OK);
+      heard_silence(e, 960, 64, NULL);
+      float* pl = NULL;
+      float* pr = NULL;
+      CHECK(le_heard_planes(e, 0, 0,
+                            load_i32(&e->tracks[0].lanes[0].a_live), &pl,
+                            &pr));
+      const int32_t len = load_i32(&e->tracks[0].lanes[0].a_len);
+      CHECK(pl != NULL && len >= N);
+      pk[tapped] = 1.0;
+      if (pl != NULL && len >= N) {
+        memcpy(y, pl, sizeof(y));
+        pk[tapped] = lofi_band_peak(y, N, EDIT, N - 2400, 48000);
+      }
+      le_engine_destroy(e);
     }
+    if (k == 0) cut = pk[0];
+    printf("  %-48s take %.2e tapped, %.2e untapped; monitor %.2e, "
+           "%.2e\n", c->name, pk[1], pk[0], pm[1], pm[0]);
+    CHECK(pk[1] < 1.25 * (pk[0] > cut ? pk[0] : cut));
+    CHECK(pm[1] < 1.25 * pm[0] + 1e-4);
+  }
+}
+
+/* A reopen resets every chain (le_engine_reset_runtime), and what an edit
+ * left fading goes with it: a lane whose Vinyl was removed within 100 ms
+ * of a retained reopen plays nothing of that Vinyl after it, as a lane
+ * whose fade had ended does. */
+static void test_reopen_drops_a_fading_low_band(void) {
+  printf("test_reopen_drops_a_fading_low_band\n");
+  static float y[48000];
+  double pk[2];
+  for (int done = 0; done < 2; ++done) {
+    le_engine* a = lofi_vinyl_loop(0);
+    pump_frames(a, 0.0f, 24000);
+    CHECK(le_engine_set_lane_fx_count(a, 0, 0, 0, 0) == LE_OK);
+    drain(a);
+    lofi_play(a, y, done ? 9600 : 64);
+    CHECK((a->tracks[0].lanes[0].fx.ghost_slots != 0ull) == !done);
+    int32_t outcome = -1;
+    int32_t mask = -1;
+    CHECK(le_engine_reopen_configured(a, 48000, 1, 1, 20000, &outcome,
+                                      &mask) == LE_OK);
+    CHECK(a->tracks[0].lanes[0].fx.ghost_slots == 0ull);
+    CHECK(le_engine_play(a, 0) == LE_OK);
+    drain(a);
+    lofi_play(a, y, 48000);
+    pk[done] = lofi_band_peak(y, 48000, 0, 24000, 48000);
+    le_engine_destroy(a);
+  }
+  printf("  Vinyl removed, then a reopen: 20-150 Hz peak %.2e while it "
+         "faded, %.2e after\n", pk[0], pk[1]);
+  CHECK(pk[0] < 2.0 * pk[1] + 1e-4);
+}
+
+/* A Cut clears every chain's tails, and a monitor's input sounds on
+ * through it. A monitor Vinyl removed 128 frames before the Cut lets its
+ * DC go over LE_FX_LOW_FADE_MS as it would have without the Cut: its
+ * 20-150 Hz peak from the delete on is under twice the same Cut's with the
+ * Vinyl kept, which is the Cut's own. */
+static void test_monitor_cut_lets_a_vinyl_fade(void) {
+  printf("test_monitor_cut_lets_a_vinyl_fade\n");
+  enum { PRE = 24000, N = PRE + 24000 };
+  static float y[N];
+  double pk[2];
+  for (int del = 0; del < 2; ++del) {
+    le_engine* e = heard_engine(96000);
+    CHECK(le_engine_set_monitor_input_fx(e, 0, 0, LE_FX_VINYL) == LE_OK);
+    CHECK(le_engine_set_monitor_input_fx_param(e, 0, 0, 0, 1.0f) == LE_OK);
+    CHECK(le_engine_set_monitor_input_fx_param(e, 0, 0, 2, 0.0f) == LE_OK);
+    CHECK(le_engine_set_monitor_input_fx_count(e, 0, 1) == LE_OK);
     drain(e);
     lofi_feed_stereo(e, 0, 48000, 1, NULL); /* the Vinyl settles */
-    le_record_image image = heard_image(51, 1);
-    CHECK(le_engine_record_with_image(e, 0, &image) == LE_OK);
-    lofi_feed_stereo(e, 48000, EDIT, 1, NULL);
-    CHECK(e->heard_tap_mask == (tapped ? 1u : 0u));
-    if (edit == 0) {
-      le_fx_recipe d;
-      memset(&d, 0, sizeof(d));
-      d.enabled = 1;
-      d.count = 1;
-      d.pre_count = 0;
-      lofi_recipe_slot(&d, 0, LE_FX_TREMOLO, 2);
-      CHECK(le_engine_set_fx_recipe(e, LE_FX_OWNER_MONITOR, 0, 0, 2, &d) ==
-            LE_OK);
-    } else if (edit == 1) {
-      CHECK(le_engine_set_monitor_input_fx(e, 0, 0, LE_FX_TREMOLO) == LE_OK);
-    } else {
-      CHECK(le_engine_set_monitor_input_fx_count(e, 0, 1) == LE_OK);
-    }
-    lofi_feed_stereo(e, 48000 + EDIT, N - EDIT, 1, NULL);
-    CHECK(le_engine_record(e, 0) == LE_OK);
-    CHECK(le_engine_set_monitor_input_mute(e, 0, 1) == LE_OK);
-    heard_silence(e, 960, 64, NULL);
-    float* pl = NULL;
-    float* pr = NULL;
-    CHECK(le_heard_planes(e, 0, 0, load_i32(&e->tracks[0].lanes[0].a_live),
-                          &pl, &pr));
-    const int32_t len = load_i32(&e->tracks[0].lanes[0].a_len);
-    CHECK(pl != NULL && len >= N);
-    pk[tapped] = 1.0;
-    if (pl != NULL && len >= N) {
-      memcpy(y, pl, sizeof(y));
-      pk[tapped] = lofi_band_peak(y, N, EDIT, N - 2400, 48000);
-    }
+    lofi_feed_stereo(e, 48000, PRE, 1, y);
+    if (del) CHECK(le_engine_set_monitor_input_fx_count(e, 0, 0) == LE_OK);
+    lofi_feed_stereo(e, 48000 + PRE, 128, 1, y + PRE);
+    CHECK(le_engine_cut_sound(e) == LE_OK);
+    lofi_feed_stereo(e, 48000 + PRE + 128, N - PRE - 128, 1,
+                     y + PRE + 128);
+    pk[del] = lofi_band_peak(y, N, PRE, N, 48000);
     le_engine_destroy(e);
   }
-  printf("  %s mid-take: 20-150 Hz peak %.2e tapped, %.2e untapped\n",
-         names[edit], pk[1], pk[0]);
-  CHECK(pk[1] < 1.25 * pk[0]);
-  }
+  printf("  monitor Cut: 20-150 Hz peak %.2e, %.2e with the Vinyl removed "
+         "128 frames before\n", pk[0], pk[1]);
+  CHECK(pk[1] < 2.0 * pk[0] + 1e-4);
 }
 
 /* A Vinyl taken out of the chain while it plays, or replaced by another
@@ -2503,6 +2608,8 @@ static void run_lofi_tests(void) {
   test_undo_under_a_print_plays_the_undo();
   test_vinyl_image_hand_back_has_no_thump();
   test_monitor_take_lets_a_vinyl_go_where_it_was();
+  test_reopen_drops_a_fading_low_band();
+  test_monitor_cut_lets_a_vinyl_fade();
   test_vinyl_track_print_hand_back_has_no_thump();
   test_vinyl_edit_lets_its_low_band_go();
   test_vinyl_low_band_is_its_entrys();

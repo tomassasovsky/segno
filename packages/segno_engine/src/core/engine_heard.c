@@ -15,6 +15,7 @@
  */
 #include "engine_heard.h"
 
+#include <math.h>
 #include <stdatomic.h>
 #include <stdint.h>
 #include <string.h>
@@ -544,19 +545,55 @@ static void le_heard_add_jobs(
    * Post entries its job notes the signal after the run for the post-pass. */
   for (int c = 0; c < LE_MAX_MONITORED_INPUTS; ++c) {
     const uint64_t bit = UINT64_C(1) << c;
-    if (!(e->heard_post_inputs & ran & bit)) continue;
+    if (!(e->heard_inputs & ran & bit)) {
+      e->heard_tap_last_ok[c] = 0;
+      e->heard_tap_fix_mix[c] = 0.0f;
+      continue;
+    }
+    if (!(e->heard_post_inputs & bit)) {
+      /* No lane reads the tap: what records is the chain's output. */
+      e->heard_tap_fix_mix[c] = 0.0f;
+      continue;
+    }
+    const le_fx_state* fx = &e->monitors[c].fx;
+    const int32_t n = mon_fx_count[c];
     int32_t pre = atomic_load_explicit(&e->heard_mon_pre[c],
                                        memory_order_relaxed);
     if (pre < 0) pre = 0;
-    /* A chain left with no Post entry keeps its tap, at its end, while the
-     * ghost of one it let go still fades: that ghost is added after the
-     * tap, as the entry was. */
-    const le_fx_state* fx = &e->monitors[c].fx;
-    if (pre >= mon_fx_count[c]) {
-      if ((fx->ghost_slots & ~fx->ghost_pre) == 0ull) continue;
-      pre = mon_fx_count[c];
+    /* -1: the take reads the whole chain. A chain left with no Post entry
+     * keeps its tap, at its end, while the ghost of one it let go still
+     * fades (that ghost is added after the tap, as the entry was), or
+     * while the tap's own fix does. */
+    int32_t at = pre < n ? pre : -1;
+    if (at < 0 && ((fx->ghost_slots & ~fx->ghost_pre) != 0ull ||
+                   e->heard_tap_fix_mix[c] > 0.0f)) {
+      at = n;
     }
-    e->heard_tap_at[c] = pre;
+    /* What the take read at the end of the last block against what it
+     * reads now: an edit since (a recipe, a count, a retype, the Pre run)
+     * that moved its low band moves the difference into the fix. An edit
+     * the ghosts carry leaves none. */
+    if (e->heard_tap_last_ok[c]) {
+      float now[2];
+      le_fx_take_low(fx, at, n, now);
+      float d[2] = {e->heard_tap_last[c][0] - now[0],
+                    e->heard_tap_last[c][1] - now[1]};
+      if (fabsf(d[0]) > 1e-6f || fabsf(d[1]) > 1e-6f) {
+        if (at < 0) {
+          at = n; /* the fix needs the tap */
+          le_fx_take_low(fx, at, n, now);
+          d[0] = e->heard_tap_last[c][0] - now[0];
+          d[1] = e->heard_tap_last[c][1] - now[1];
+        }
+        const float fm = e->heard_tap_fix_mix[c];
+        const float g = fm * fm * (3.0f - 2.0f * fm);
+        e->heard_tap_fix[c][0] = g * e->heard_tap_fix[c][0] + d[0];
+        e->heard_tap_fix[c][1] = g * e->heard_tap_fix[c][1] + d[1];
+        e->heard_tap_fix_mix[c] = 1.0f;
+      }
+    }
+    if (at < 0) continue;
+    e->heard_tap_at[c] = at;
     e->heard_tap_mask |= bit;
   }
 }
@@ -569,6 +606,13 @@ int le_heard_block_begin(le_engine* e, int tc, const int32_t* lane_n,
    * (the monitored ones): le_heard_add_jobs adds the rest, and a chain it
    * adds that did not run last block comes back through its ramp. */
   const uint64_t ran_prev = e->heard_jobs;
+  /* A take's last reading (heard_tap_last) is of the block before only. */
+  for (int c = 0; c < LE_MAX_MONITORED_INPUTS; ++c) {
+    if (!((ran_prev >> c) & 1u)) {
+      e->heard_tap_last_ok[c] = 0;
+      e->heard_tap_fix_mix[c] = 0.0f;
+    }
+  }
   uint64_t ran = 0u;
   for (int k = 0; k < par->jobs; ++k) ran |= UINT64_C(1) << par->job_mon[k];
   e->heard_jobs = ran;

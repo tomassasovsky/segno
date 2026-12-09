@@ -7980,6 +7980,27 @@ static inline int fx_ghost_key(const le_fx_state* fx, int k, int gain_at) {
   return 2 * at + post;
 }
 
+void le_fx_take_low(const le_fx_state* fx, int split, int count,
+                    float lo[2]) {
+  lo[0] = lo[1] = 0.0f;
+  if (count > LE_FX_MAX) count = LE_FX_MAX;
+  const int n = split < 0 || split > count ? count : split;
+  for (int s = 0; s < n; ++s) {
+    float w;
+    if (!fx_low_weight(fx, s, &w)) continue;
+    lo[0] += w * fx->enable_low[s][0];
+    lo[1] += w * fx->enable_low[s][1];
+  }
+  for (uint64_t m = fx->ghost_slots, k = 0; m != 0ull; ++k, m >>= 1) {
+    if (!(m & 1ull)) continue;
+    if (split >= 0 && fx_ghost_key(fx, (int)k, 0) > 2 * split) continue;
+    const float gm = fx->ghost_mix[k];
+    const float g = gm * gm * (3.0f - 2.0f * gm);
+    lo[0] += g * fx->ghost_low[k][0];
+    lo[1] += g * fx->ghost_low[k][1];
+  }
+}
+
 /* Every ghost whose key (fx_ghost_key) is in [lo, hi] and, for [side] 0 or
  * 1, has that parity (Pre, Post), lowest first: a Pre one past [gain_at]
  * scaled by [gain]. */
@@ -8545,27 +8566,43 @@ static void fx_walk_full(le_fx_state* fx, int sr, int cap, float* l, float* r,
                gain, klo, khi, g_at, g, 1);
 }
 
-/* fx_walk_body, the full walk only where it is needed: a ghost, or a
- * slow-low kind among the entries. */
+/* Whether chain [fx] of [count] entries of [types] (the whole chain, not
+ * a part of it a split walk runs) needs the full walk: a ghost, or a
+ * slow-low kind among the entries. Both parts of a split walk take this
+ * one answer, so each tracks its entries' low bands as the whole walk
+ * does: a part with no slow-low kind of its own still carries the DC of
+ * one in the other part. */
+static inline int fx_walk_full_for(const le_fx_state* fx, int count,
+                                   const int32_t* types) {
+  if (fx->ghost_slots != 0ull) return 1;
+  if (count > LE_FX_MAX) count = LE_FX_MAX;
+  for (int s = 0; s < count; ++s) {
+    const int32_t ty = types[s];
+    if (ty > LE_FX_NONE && ty < LE_FX_TYPE_COUNT &&
+        (LE_FX[ty].flags & LE_FX_F_SLOW_LOW) != 0) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+/* fx_walk_body, the full walk only where it is needed ([full],
+ * fx_walk_full_for). */
 static inline void fx_walk(le_fx_state* fx, int sr, int cap, float* l, float* r,
                     int count, const int32_t* types,
                     const float params[LE_FX_MAX][LE_FX_PARAMS],
                     const int32_t* enabled, int gain_at, float gain,
-                    int klo, int khi, int g_at, float g) {
-  int full = fx->ghost_slots != 0ull;
-  uint64_t ran = 0ull;
-  for (int s = 0; s < count && !full; ++s) {
-    const int32_t ty = types[s];
-    full = ty > LE_FX_NONE && ty < LE_FX_TYPE_COUNT &&
-           (LE_FX[ty].flags & LE_FX_F_SLOW_LOW) != 0;
-    if (ty != LE_FX_NONE) ran |= 1ull << s;
-  }
+                    int klo, int khi, int g_at, float g, int full) {
   if (full) {
     fx_walk_full(fx, sr, cap, l, r, count, types, params, enabled, gain_at,
                  gain, klo, khi, g_at, g);
   } else {
     /* The plain walk tracks no low band: the slots it runs, none of them
      * slow-low, no longer have one. */
+    uint64_t ran = 0ull;
+    for (int s = 0; s < count; ++s) {
+      if (types[s] != LE_FX_NONE) ran |= 1ull << s;
+    }
     fx->low_slots &= ~ran;
     fx_walk_plain(fx, sr, cap, l, r, count, types, params, enabled, gain_at,
                   gain);
@@ -8578,7 +8615,7 @@ LE_AUDIO_HOT_AT(4) void fx_apply_chain_with_gain(le_fx_state* fx, int sr, int ca
                     const int32_t* enabled, int gain_at, float gain) {
   /* The whole chain: every ghost, each where it belongs. */
   fx_walk(fx, sr, cap, l, r, count, types, params, enabled, gain_at, gain, 0,
-          INT_MAX, gain_at, gain);
+          INT_MAX, gain_at, gain, fx_walk_full_for(fx, count, types));
 }
 
 LE_AUDIO_HOT_AT(8) void fx_apply_chain(le_fx_state* fx, int sr, int cap, float* l, float* r,
@@ -8599,9 +8636,10 @@ static void fx_chain_from(le_fx_state* fx, int sr, int cap, float* l,
   const int32_t cooldown = fx->enable_clear_cooldown;
   if (count > LE_FX_MAX) count = LE_FX_MAX;
   if (from < 0) from = 0;
+  const int full = fx_walk_full_for(fx, count, types);
   if (from == 0 && !counted) {
     fx_walk(fx, sr, cap, l, r, count, types, params, enabled, -1, 1.0f, 0,
-            INT_MAX, g_at, g);
+            INT_MAX, g_at, g, full);
     return;
   }
   /* The ghosts this walk adds: with no walk over [0, from) this frame, the
@@ -8621,7 +8659,7 @@ static void fx_chain_from(le_fx_state* fx, int sr, int cap, float* l,
   }
   if (from == 0) {
     fx_walk(fx, sr, cap, l, r, count, types, params, enabled, -1, 1.0f, klo,
-            INT_MAX, g_at, g);
+            INT_MAX, g_at, g, full);
     if (fx->enable_clear_cooldown == (cooldown > 0 ? cooldown - 1 : 0)) {
       fx->enable_clear_cooldown = cooldown;
     }
@@ -8640,7 +8678,7 @@ static void fx_chain_from(le_fx_state* fx, int sr, int cap, float* l,
     fx->chan[s].rack = 0;
   }
   fx_walk(fx, sr, cap, l, r, count, ty, params, enabled, -1, 1.0f, klo,
-          INT_MAX, g_at, g);
+          INT_MAX, g_at, g, full);
   if (counted && fx->enable_clear_cooldown == (cooldown > 0 ? cooldown - 1 : 0)) {
     fx->enable_clear_cooldown = cooldown;
   }
@@ -8657,19 +8695,20 @@ void fx_apply_chain_from(le_fx_state* fx, int sr, int cap, float* l,
 
 /* fx_apply_chain_to, in a chain whose whole-track gain sits at [g_at]. */
 static void fx_chain_to(le_fx_state* fx, int sr, int cap, float* l, float* r,
-                        int split, const int32_t* types,
+                        int split, int count, const int32_t* types,
                         const float params[LE_FX_MAX][LE_FX_PARAMS],
                         const int32_t* enabled, int g_at, float g) {
   /* The ghosts up to the split, the Pre ones there included. */
   fx_walk(fx, sr, cap, l, r, split, types, params, enabled, -1, 1.0f, 0,
-          2 * split, g_at, g);
+          2 * split, g_at, g, fx_walk_full_for(fx, count, types));
 }
 
 void fx_apply_chain_to(le_fx_state* fx, int sr, int cap, float* l, float* r,
-                       int split, const int32_t* types,
+                       int split, int count, const int32_t* types,
                        const float params[LE_FX_MAX][LE_FX_PARAMS],
                        const int32_t* enabled) {
-  fx_chain_to(fx, sr, cap, l, r, split, types, params, enabled, 0, 1.0f);
+  fx_chain_to(fx, sr, cap, l, r, split, count, types, params, enabled, 0,
+              1.0f);
 }
 
 int le_fx_type_slow_low(int32_t type) {
@@ -8776,8 +8815,8 @@ int le_fx_hand_back_walk(le_fx_hand_back* hb, le_fx_state* fx, int sr,
   /* The Pre run, with the ghosts up to the split where the whole walk
    * adds them: before the blend, so they come in at the chain's weight as
    * the render's share of that DC goes out, and are not counted twice. */
-  fx_chain_to(fx, sr, cap, l, r, split, types, params, enabled, gain_at,
-              gain);
+  fx_chain_to(fx, sr, cap, l, r, split, count, types, params, enabled,
+              gain_at, gain);
   const int on = le_fx_hand_back_frame(hb, sr, p, heard, l, r);
   *l *= gain;
   *r *= gain;

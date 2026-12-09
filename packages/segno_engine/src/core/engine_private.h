@@ -3877,6 +3877,20 @@ struct le_engine {
    * mixer reads moves. */
   le_audio_ring perf_raw_ring[LE_MAX_MONITORED_INPUTS];
   uint64_t perf_raw_mask;
+  /* The low band of what each input's take reads (SEG-130): heard_tap_last
+   * is the low band of what the take read of the chain as its job's block
+   * ended (le_fx_take_low; heard_tap_last_ok[c] 1 when it read one), and
+   * an edit that changes what it reads (an entry moved across the tap, a
+   * tap that comes or goes, a ghost on the other side of it) moves the
+   * difference into heard_tap_fix, fading out over LE_FX_LOW_FADE_MS as
+   * heard_tap_fix_mix falls from 1. The fix is added to the tap alone, so
+   * the take's low band does not step and the monitor's output is the
+   * chain's. Set by the callback before the block's jobs, run and read
+   * back by input c's job. */
+  float heard_tap_last[LE_MAX_MONITORED_INPUTS][2];
+  int8_t heard_tap_last_ok[LE_MAX_MONITORED_INPUTS];
+  float heard_tap_fix[LE_MAX_MONITORED_INPUTS][2];
+  float heard_tap_fix_mix[LE_MAX_MONITORED_INPUTS];
 };
 
 /* Points every chain owner at its rows of fx_param_store and fx_slot_meta, in

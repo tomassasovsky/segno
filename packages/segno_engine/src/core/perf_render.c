@@ -3034,7 +3034,7 @@ static void le_pr_wet_render(le_pr_wet_run* w, const le_pr_manifest* m,
                      chain->type, chain->params, effective);
     } else if (heard_mix < 1.0f) {
       fx_apply_chain_to(fx, m->sample_rate, m->sample_rate, &l, &r, post_from,
-                        chain->type, chain->params, effective);
+                        chain->count, chain->type, chain->params, effective);
     }
     if (heard_mix > 0.0f) {
       /* Fading out because the render cannot play the image: the

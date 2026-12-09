@@ -409,13 +409,15 @@ void fx_apply_chain(le_fx_state* fx, int sr, int cap, float* l, float* r,
                     const float params[LE_FX_MAX][LE_FX_PARAMS],
                     const int32_t* enabled);
 
-/* fx_apply_chain over entries [0, split) alone, where the caller blends
- * something in before walking on (fx_apply_chain_from). The ghosts what an
- * edit left fading (le_fx_state::ghost_slots) come in where the whole walk
- * adds them: those at the input of an entry it walks, and the Pre ones at
- * the split; the walk on adds the rest. */
+/* fx_apply_chain over entries [0, split) of a chain of [count] alone,
+ * where the caller blends something in before walking on
+ * (fx_apply_chain_from). The ghosts what an edit left fading
+ * (le_fx_state::ghost_slots) come in where the whole walk adds them: those
+ * at the input of an entry it walks, and the Pre ones at the split; the
+ * walk on adds the rest. Both walks track their entries' low bands as the
+ * whole walk does. */
 void fx_apply_chain_to(le_fx_state* fx, int sr, int cap, float* l, float* r,
-                       int split, const int32_t* types,
+                       int split, int count, const int32_t* types,
                        const float params[LE_FX_MAX][LE_FX_PARAMS],
                        const int32_t* enabled);
 
@@ -720,6 +722,14 @@ int le_fx_slot_carries(const le_fx_state* fx, int32_t type, int from,
 /* Stops every low band fading out of chain [fx] at once: Cut all sound, or
  * a chain that will not run again. */
 void le_fx_ghosts_stop(le_fx_state* fx);
+
+/* The low band of what a walk of chain [fx] (no whole-track gain) over its
+ * first [split] entries reads: each entry's tracked low band, at the weight
+ * it adds it (enable_low_mix), and the ghosts that walk adds
+ * (fx_apply_chain_to). [split] -1 is the whole chain of [count] entries
+ * and every ghost. A take tapped there reads this at its low band. */
+void le_fx_take_low(const le_fx_state* fx, int split, int count,
+                    float lo[2]);
 
 /* The octaver's formant envelope: the low-quefrency cepstrum of log|X|
  * (quefrencies below LE_PV_LIFTER) turned back into a magnitude, for the

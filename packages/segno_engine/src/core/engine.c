@@ -312,6 +312,10 @@ void le_lane_reset_settings(le_lane* ln, int32_t input_channel) {
         atomic_load_explicit(&ln->fx.plugin[s], memory_order_relaxed));
     atomic_store_explicit(&ln->fx.plugin[s], NULL, memory_order_relaxed);
   }
+  /* What an edit left fading was the old chain's (le_fx_low_let_go): a
+   * reset chain has no ghost and no Pre run. */
+  le_fx_ghosts_stop(&ln->fx);
+  ln->fx.pre_n = 0;
 }
 
 /* Resets a lane entirely — its settings (le_lane_reset_settings) AND its
@@ -372,6 +376,8 @@ static void le_monitor_input_reset(le_monitor_input* m) {
         atomic_load_explicit(&m->fx.plugin[s], memory_order_relaxed));
     atomic_store_explicit(&m->fx.plugin[s], NULL, memory_order_relaxed);
   }
+  le_fx_ghosts_stop(&m->fx); /* see le_lane_reset_settings */
+  m->fx.pre_n = 0;
 }
 
 /* Resets a bus-stage chain owner (a track's Track-stage chain or the engine's
@@ -415,6 +421,8 @@ static void le_fx_bus_reset(le_fx_bus* b) {
         atomic_load_explicit(&b->fx.plugin[s], memory_order_relaxed));
     atomic_store_explicit(&b->fx.plugin[s], NULL, memory_order_relaxed);
   }
+  le_fx_ghosts_stop(&b->fx); /* see le_lane_reset_settings */
+  b->fx.pre_n = 0;
 }
 
 /* Resets one output bus (slice 3b): unity, unmuted, stereo, centred, empty
@@ -1094,6 +1102,8 @@ static void le_engine_reset_runtime(le_engine* engine, int32_t sample_rate,
       le_fx_free_slot(&engine->all_tracks_fx[k], s);
     }
     engine->all_tracks_fx[k].enable_clear_cooldown = 0;
+    le_fx_ghosts_stop(&engine->all_tracks_fx[k]); /* le_lane_reset_settings */
+    engine->all_tracks_fx[k].pre_n = 0;
   }
   /* a_perf_follow_output is a preference, not device state: it survives a
    * (re)configure and is zero only from le_engine_create's zeroed allocation. */

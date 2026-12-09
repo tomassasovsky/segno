@@ -3565,14 +3565,17 @@ static void le_park(le_engine* e, int32_t ch, uint32_t spare, uint64_t frame) {
  * and the work is bounded by the allocated rings. Worst-case callback
  * latency still requires device validation. */
 static void le_fx_state_clear_tails(le_fx_state* fx, _Atomic int32_t* types,
-                                    int fx_cap) {
+                                    int fx_cap, int stop_ghosts) {
   for (int s = 0; s < LE_FX_MAX; ++s) {
     const int32_t type = load_i32(&types[s]);
     if (type == LE_FX_NONE) continue;
     le_fx_entry_reset(fx, s, type);
     le_fx_entry_clear_rings(fx, s, fx_cap, type);
   }
-  le_fx_ghosts_stop(fx); /* a low band an edit left fading stops too */
+  /* A low band an edit left fading stops too, where the Cut silences what
+   * the chain carries. A monitor's input sounds on, so its low band fades
+   * out as the entry it stands for would have gone on sounding. */
+  if (stop_ghosts) le_fx_ghosts_stop(fx);
 }
 
 /* Clears the tails of chain slots [first, last) on [fx] (slice 3e).
@@ -3885,23 +3888,23 @@ static void handle_cut_sound(le_engine* e, uint64_t frame) {
     for (int l = 0; l < LE_MAX_LANES; ++l) {
       le_lane* ln = &t->lanes[l];
       le_lane_book_drop(ln);
-      le_fx_state_clear_tails(&ln->fx, ln->a_fx_type, fx_cap);
+      le_fx_state_clear_tails(&ln->fx, ln->a_fx_type, fx_cap, 1);
     }
-    le_fx_state_clear_tails(&t->bus.fx, t->bus.a_fx_type, fx_cap);
+    le_fx_state_clear_tails(&t->bus.fx, t->bus.a_fx_type, fx_cap, 1);
   }
   if (e->count_in_total > 0) le_count_in_reset(e);
   for (int c = 0; c < LE_MAX_MONITORED_INPUTS; ++c) {
     le_fx_state_clear_tails(&e->monitors[c].fx, e->monitors[c].a_fx_type,
-                            fx_cap);
+                            fx_cap, 0);
   }
   const int bus_n = (e->out_channels + 1) / 2;
   for (int k = 0; k < bus_n && k < LE_MAX_OUTPUT_BUSES; ++k) {
     le_fx_state_clear_tails(&e->outputs[k].fx.fx, e->outputs[k].fx.a_fx_type,
-                            fx_cap);
+                            fx_cap, 1);
     /* The All tracks instance on the same destination (slice 3e): one config,
      * so every instance reads the same types. */
     le_fx_state_clear_tails(&e->all_tracks_fx[k], e->all_tracks.a_fx_type,
-                            fx_cap);
+                            fx_cap, 1);
   }
   atomic_fetch_add_explicit(&e->a_tail_reset_rev, 1u, memory_order_relaxed);
 }
@@ -9924,8 +9927,8 @@ static LE_BRIDGE_NOINLINE le_heard_pair le_heard_lane_wet(
   if (post_from < fx_n) {
     /* The clean side's Pre run, the two sides blended where the image
      * stands for it, and the Post entries once over the blend. */
-    fx_apply_chain_to(&ln->fx, sr, fx_cap, &cl, &cr, post_from, fx_type,
-                      fx_params, fx_enabled);
+    fx_apply_chain_to(&ln->fx, sr, fx_cap, &cl, &cr, post_from, fx_n,
+                      fx_type, fx_params, fx_enabled);
     out.l = m * out.l + (1.0f - m) * cl;
     out.r = m * out.r + (1.0f - m) * cr;
     fx_apply_chain_from(&ln->fx, sr, fx_cap, &out.l, &out.r, post_from, fx_n,

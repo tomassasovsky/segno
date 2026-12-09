@@ -94,6 +94,8 @@ static void le_fx_monitor_job(le_engine* e, int32_t c) {
   float* orr = p->mon_r[c];
   int32_t tev = 0;
   t->tempo = p->tempo0;
+  const float fix_step =
+      p->sr > 0 ? 1000.0f / ((float)LE_FX_LOW_FADE_MS * (float)p->sr) : 1.0f;
   for (uint32_t i = 0; i < p->n; ++i) {
     while (tev < p->tev_n && p->tev_at[tev] <= (int32_t)i) {
       t->tempo = p->tev[tev++];
@@ -111,10 +113,21 @@ static void le_fx_monitor_job(le_engine* e, int32_t c) {
        * signal between them noted. */
       const int32_t at = e->heard_tap_at[c];
       fx_apply_chain_to(&m->fx, p->sr, p->fx_cap, &l, &r, at,
-                        snap->mon_type[c], snap->mon_params[c],
-                        snap->mon_enabled[c]);
-      e->heard_tap_l[c][i] = l;
-      e->heard_tap_r[c][i] = r;
+                        snap->mon_count[c], snap->mon_type[c],
+                        snap->mon_params[c], snap->mon_enabled[c]);
+      /* The take's fix (le_engine.heard_tap_fix) goes to the take alone. */
+      float fl = 0.0f;
+      float fr = 0.0f;
+      const float fm = e->heard_tap_fix_mix[c];
+      if (fm > 0.0f) {
+        const float g = fm * fm * (3.0f - 2.0f * fm);
+        fl = g * e->heard_tap_fix[c][0];
+        fr = g * e->heard_tap_fix[c][1];
+        const float next = fm - fix_step;
+        e->heard_tap_fix_mix[c] = next > 0.0f ? next : 0.0f;
+      }
+      e->heard_tap_l[c][i] = l + fl;
+      e->heard_tap_r[c][i] = r + fr;
       fx_apply_chain_from(&m->fx, p->sr, p->fx_cap, &l, &r, at,
                           snap->mon_count[c], snap->mon_type[c],
                           snap->mon_params[c], snap->mon_enabled[c], 1);
@@ -128,6 +141,16 @@ static void le_fx_monitor_job(le_engine* e, int32_t c) {
   }
   while (tev < p->tev_n) t->tempo = p->tev[tev++];
   atomic_store_explicit(&t->a_frame, p->clock + p->n, memory_order_relaxed);
+  /* What the take read of the chain as the block ends, for the next
+   * block's edits (le_heard_add_jobs): the tap, or the whole chain. */
+  const uint64_t bit = UINT64_C(1) << c;
+  if (e->heard_inputs & e->heard_post_inputs & bit) {
+    le_fx_take_low(&m->fx, (e->heard_tap_mask & bit) ? e->heard_tap_at[c] : -1,
+                   snap->mon_count[c], e->heard_tap_last[c]);
+    e->heard_tap_last_ok[c] = 1;
+  } else {
+    e->heard_tap_last_ok[c] = 0;
+  }
 }
 
 #ifdef LE_NATIVE_TESTS
