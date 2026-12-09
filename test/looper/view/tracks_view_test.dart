@@ -33,9 +33,11 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/model/fx_destination.dart';
+import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/looper/view/foot_mixer_view.dart';
 import 'package:segno/looper/view/fx/fx_page.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
+import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/looper/view/mixer_column.dart';
 import 'package:segno/looper/view/stage_db_scale.dart';
 import 'package:segno/looper/view/stage_top_bar.dart';
@@ -77,6 +79,8 @@ class _MockPerformanceRecorderCubit extends MockCubit<PerformanceRecorderState>
 class _MockAudioSetupCubit extends MockCubit<AudioSetupState>
     implements AudioSetupCubit;
 
+class _MockTempoCubit extends MockCubit<TempoState> implements TempoCubit;
+
 /// The rebuild probe for the `rebuild scope` group: a widget `TracksView.build`
 /// creates unconditionally, in console and desktop layouts alike.
 final Finder _chromeProbe = find.byKey(
@@ -96,6 +100,7 @@ void main() {
   setUpAll(() {
     registerFallbackValue(const LooperRecordPressed(0));
     registerFallbackValue(LengthEdit.doubled);
+    registerFallbackValue(ClickMode.off);
   });
 
   late LooperBloc bloc;
@@ -115,6 +120,7 @@ void main() {
   late OutputLevelCubit outputLevel;
   late StreamController<MeterLevels> meterLevels;
   late AudioSetupCubit audioSetup;
+  late TempoCubit tempo;
   late PedalRepository pedalRepo;
   // The top bar's CPU readout; hidden unless a test gives it a figure.
   late CpuLoadRepository cpuLoad;
@@ -143,6 +149,22 @@ void main() {
       const Stream<AudioSetupState>.empty(),
       initialState: const AudioSetupState(),
     );
+    // The footer names the count-in and click, and its tempo panel writes
+    // them: one bar and Recording, both ready, unless a test seeds another.
+    tempo = _MockTempoCubit();
+    whenListen(
+      tempo,
+      const Stream<TempoState>.empty(),
+      initialState: const TempoState(
+        countInBars: 1,
+        recordStartReady: true,
+        clickMode: ClickMode.rec,
+        clickModeReady: true,
+      ),
+    );
+    when(() => tempo.setTempo(any())).thenAnswer((_) async {});
+    when(() => tempo.setCountInBars(any())).thenAnswer((_) async {});
+    when(() => tempo.setClickMode(any())).thenAnswer((_) async {});
     tracks = TracksCubit(settings: settings);
     repository = _MockLooperRepository();
     registerFallbackValue(<FxControlReach>[]);
@@ -281,6 +303,9 @@ void main() {
     meterLevels.add(levels);
   }
 
+  void seedTempo(TempoState state) =>
+      whenListen(tempo, const Stream<TempoState>.empty(), initialState: state);
+
   void seed(LooperState state) {
     when(() => bloc.state).thenReturn(state);
     // Keep the repository snapshot (what ControlIntents reads) in step with
@@ -378,6 +403,7 @@ void main() {
                 // The device-lost banner and the not-running gate read the
                 // audio setup cubit (#453).
                 BlocProvider<AudioSetupCubit>.value(value: audioSetup),
+                BlocProvider<TempoCubit>.value(value: tempo),
                 BlocProvider<TunerCubit>(
                   create: (_) => TunerCubit(
                     repository: repository,
@@ -1375,13 +1401,22 @@ void main() {
   });
 
   group('the footer opens the Loop settings tabs (#1653, #1659)', () {
-    Future<LoopSettingsTab> opened(WidgetTester tester, String key) async {
+    // [keys] are tapped in order; the last one pushes the route.
+    Future<LoopSettingsTab> opened(
+      WidgetTester tester,
+      List<String> keys,
+    ) async {
       seed(const LooperState(tracks: [Track()]));
       final pushed = <Route<dynamic>>[];
       await pump(tester, navigatorObservers: [_PushObserver(pushed.add)]);
       pushed.clear();
 
-      await tester.tap(find.byKey(Key(key)));
+      for (final key in keys) {
+        // A frame between taps, so the panel a tap opens is there for the
+        // next; none after the last, which pushes the route.
+        await tester.pump();
+        await tester.tap(find.byKey(Key(key)));
+      }
       expect(pushed, hasLength(1));
       final route = pushed.single as PageRouteBuilder<void>;
       expect(route.settings.name, segnoLoopSettingsRouteName);
@@ -1397,12 +1432,17 @@ void main() {
       return page.initial;
     }
 
-    testWidgets('the BPM opens the Tempo & click tab', (tester) async {
-      expect(await opened(tester, 'stage_footer_bpm'), LoopSettingsTab.tempo);
+    testWidgets("the tempo panel's All loop settings closes the panel and "
+        'opens the Tempo & click tab (SEG-194)', (tester) async {
+      expect(
+        await opened(tester, ['stage_footer_bpm', 'stage_tempo_all_settings']),
+        LoopSettingsTab.tempo,
+      );
+      expect(find.byKey(const Key('stage_tempo_panel')), findsNothing);
     });
 
     testWidgets('the mode pill opens the Loop mode tab', (tester) async {
-      expect(await opened(tester, 'stage_footer_mode'), LoopSettingsTab.mode);
+      expect(await opened(tester, ['stage_footer_mode']), LoopSettingsTab.mode);
     });
 
     testWidgets('both are named buttons', (tester) async {
@@ -1418,6 +1458,423 @@ void main() {
         expect(node, isSemantics(isButton: true, hasTapAction: true));
         expect(node.label, isNotEmpty);
       }
+    });
+  });
+
+  group("the footer's tempo opens the tempo panel (SEG-194)", () {
+    const manual = TransportState(
+      tempoBpm: 84,
+      tempoSource: TempoSource.manual,
+    );
+    final surface = AppTheme.neon.extension<SurfaceTheme>()!;
+
+    Finder key(String name) => find.byKey(Key(name));
+
+    Future<void> open(WidgetTester tester) async {
+      await tester.tap(key('stage_footer_bpm'));
+      await tester.pump();
+    }
+
+    testWidgets('above the footer, over the stage, and no route is pushed', (
+      tester,
+    ) async {
+      seed(const LooperState(transport: manual, tracks: [Track()]));
+      final pushed = <Route<dynamic>>[];
+      await pump(tester, navigatorObservers: [_PushObserver(pushed.add)]);
+      pushed.clear();
+      expect(key('stage_tempo_panel'), findsNothing);
+
+      await open(tester);
+
+      expect(pushed, isEmpty);
+      expect(key('stage_tempo_panel'), findsOneWidget);
+      // The stage is still drawn behind it.
+      expect(key('stage_track_run'), findsOneWidget);
+      final panel = tester.getRect(key('stage_tempo_panel'));
+      final footer = tester.getRect(key('stage_footer'));
+      expect(panel.left, footer.left);
+      expect(panel.bottom, lessThan(footer.top));
+      expect(panel.top, greaterThan(StageTopBar.height));
+      expect(find.text('84.0'), findsNWidgets(2));
+      expect(find.text('BPM · 4/4'), findsOneWidget);
+    });
+
+    testWidgets('minus and plus set the tempo a BPM down and up', (
+      tester,
+    ) async {
+      seed(const LooperState(transport: manual, tracks: [Track()]));
+      await pump(tester);
+      await open(tester);
+
+      await tester.tap(key('stage_tempo_plus'));
+      verify(() => tempo.setTempo(85)).called(1);
+      // The live tempo still reads 84: the next step builds on the 85 the
+      // last one asked for.
+      await tester.tap(key('stage_tempo_plus'));
+      verify(() => tempo.setTempo(86)).called(1);
+      await tester.tap(key('stage_tempo_minus'));
+      verify(() => tempo.setTempo(85)).called(1);
+    });
+
+    testWidgets('a step whose result never arrives stops standing in after '
+        'a second', (tester) async {
+      seed(const LooperState(transport: manual, tracks: [Track()]));
+      await pump(tester);
+      await open(tester);
+
+      await tester.tap(key('stage_tempo_plus'));
+      await tester.pump(const Duration(seconds: 2));
+      await tester.tap(key('stage_tempo_plus'));
+      verify(() => tempo.setTempo(85)).called(2);
+    });
+
+    testWidgets('a held step repeats, and its release adds none', (
+      tester,
+    ) async {
+      seed(const LooperState(transport: manual, tracks: [Track()]));
+      await pump(tester);
+      await open(tester);
+
+      final hold = await tester.startGesture(
+        tester.getCenter(key('stage_tempo_plus')),
+      );
+      await tester.pump(const Duration(milliseconds: 399));
+      verifyNever(() => tempo.setTempo(any()));
+      await tester.pump(const Duration(milliseconds: 1));
+      verify(() => tempo.setTempo(85)).called(1);
+      await tester.pump(const Duration(milliseconds: 100));
+      verify(() => tempo.setTempo(86)).called(1);
+      await tester.pump(const Duration(milliseconds: 100));
+      verify(() => tempo.setTempo(87)).called(1);
+      await hold.up();
+      await tester.pump(const Duration(seconds: 1));
+      verifyNever(() => tempo.setTempo(any()));
+    });
+
+    testWidgets('a step from no tempo starts at 120', (tester) async {
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester);
+      await open(tester);
+      expect(tester.widget<AppText>(key('stage_tempo_figure')).data, '—');
+
+      await tester.tap(key('stage_tempo_plus'));
+      verify(() => tempo.setTempo(121)).called(1);
+    });
+
+    testWidgets('the steps stop at 30 and 300', (tester) async {
+      for (final (bpm, stopped) in [
+        (300.0, 'stage_tempo_plus'),
+        (30.0, 'stage_tempo_minus'),
+      ]) {
+        seed(
+          LooperState(
+            transport: TransportState(
+              tempoBpm: bpm,
+              tempoSource: TempoSource.manual,
+            ),
+            tracks: const [Track()],
+          ),
+        );
+        await pump(tester);
+        await open(tester);
+        await tester.tap(key(stopped), warnIfMissed: false);
+        verifyNever(() => tempo.setTempo(any()));
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets("Tap tempo, Count-in and Hear click make the Tempo tab's "
+        'calls', (tester) async {
+      seed(const LooperState(transport: manual, tracks: [Track()]));
+      await pump(tester);
+      await open(tester);
+
+      await tester.tap(key('stage_tempo_tap'));
+      verify(() => tempo.tapTempo()).called(1);
+      await tester.tap(key('stage_count_in_2'));
+      verify(() => tempo.setCountInBars(2)).called(1);
+      await tester.tap(key('stage_click_playRec'));
+      verify(() => tempo.setClickMode(ClickMode.playRec)).called(1);
+      // The confirmed choices are the selected ones, named as on the tab.
+      expect(
+        tester.widget<LoopChoiceButton>(key('stage_count_in_1')).selected,
+        isTrue,
+      );
+      expect(
+        tester.widget<LoopChoiceButton>(key('stage_click_rec')).selected,
+        isTrue,
+      );
+      for (final name in [
+        'Off',
+        'First recording',
+        'Recording',
+        'Play & record',
+      ]) {
+        expect(
+          find.descendant(
+            of: key('stage_tempo_panel'),
+            matching: find.text(name),
+          ),
+          findsWidgets,
+        );
+      }
+    });
+
+    for (final (name, looper, reason) in [
+      (
+        'no track follows the tempo',
+        const LooperState(
+          transport: manual,
+          tempoFollow: TempoFollowState.noFollower,
+          tracks: [Track()],
+        ),
+        'Locked: no track follows the tempo.',
+      ),
+      (
+        'the loops have no bar grid',
+        const LooperState(
+          transport: manual,
+          tempoFollow: TempoFollowState.noGrid,
+          tracks: [Track()],
+        ),
+        'Locked: the loops have no bar grid.',
+      ),
+      (
+        'a take is armed or recording',
+        const LooperState(
+          transport: manual,
+          tempoFollow: TempoFollowState.busy,
+          tracks: [Track()],
+        ),
+        'Locked while a take is armed or recording.',
+      ),
+    ]) {
+      testWidgets('a tempo locked because $name is dimmed, says why, and a '
+          'touch writes nothing', (tester) async {
+        seed(looper);
+        await pump(tester);
+        await open(tester);
+
+        expect(
+          tester.widget<Opacity>(key('stage_tempo_controls')).opacity,
+          surface.disabledOpacity,
+        );
+        expect(find.text(reason), findsOneWidget);
+        for (final control in [
+          'stage_tempo_minus',
+          'stage_tempo_plus',
+          'stage_tempo_tap',
+        ]) {
+          await tester.tap(key(control), warnIfMissed: false);
+        }
+        final hold = await tester.startGesture(
+          tester.getCenter(key('stage_tempo_plus')),
+        );
+        await tester.pump(const Duration(seconds: 1));
+        await hold.up();
+        verifyNever(() => tempo.setTempo(any()));
+        verifyNever(() => tempo.tapTempo());
+      });
+    }
+
+    testWidgets('a tempo a MIDI clock sets is locked', (tester) async {
+      seed(
+        const LooperState(
+          transport: TransportState(
+            tempoBpm: 84,
+            tempoSource: TempoSource.external,
+          ),
+          tracks: [Track()],
+        ),
+      );
+      await pump(tester);
+      await open(tester);
+
+      expect(
+        tester.widget<Opacity>(key('stage_tempo_controls')).opacity,
+        surface.disabledOpacity,
+      );
+      await tester.tap(key('stage_tempo_plus'), warnIfMissed: false);
+      verifyNever(() => tempo.setTempo(any()));
+    });
+
+    testWidgets('while recorded loops follow, the tempo stays live under '
+        'the retime line', (tester) async {
+      seed(
+        const LooperState(
+          transport: manual,
+          tempoFollow: TempoFollowState.retimes,
+          tracks: [Track()],
+        ),
+      );
+      await pump(tester);
+      await open(tester);
+
+      expect(tester.widget<Opacity>(key('stage_tempo_controls')).opacity, 1);
+      final note = tester.widget<AppText>(key('stage_tempo_note'));
+      expect(note.data, 'Changing the tempo retimes the recorded loops.');
+      expect(note.style!.color, surface.warning);
+      await tester.tap(key('stage_tempo_plus'));
+      verify(() => tempo.setTempo(85)).called(1);
+    });
+
+    testWidgets('with Start recording on Sound, Count-in says a count-in '
+        'switches it to Pedal', (tester) async {
+      seed(const LooperState(transport: manual, tracks: [Track()]));
+      seedTempo(
+        const TempoState(
+          soundStart: true,
+          recordStartReady: true,
+          clickModeReady: true,
+        ),
+      );
+      await pump(tester);
+      await open(tester);
+
+      expect(key('stage_count_in_sound_note'), findsOneWidget);
+      expect(
+        find.text(
+          'Start recording is set to Sound. Choosing a count-in switches it '
+          'to Pedal.',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a capture locks Count-in and Hear click with the reason, '
+        'and a touch writes nothing', (tester) async {
+      seed(const LooperState(transport: manual, tracks: [Track()]));
+      seedTempo(
+        const TempoState(
+          countInBars: 1,
+          recordStartReady: true,
+          recordStartCaptureLocked: true,
+          clickMode: ClickMode.rec,
+          clickModeReady: true,
+          clickModeCaptureLocked: true,
+        ),
+      );
+      await pump(tester);
+      await open(tester);
+
+      expect(
+        find.text('Recording start cannot change during capture.'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Finish recording to change Hear click.'),
+        findsOneWidget,
+      );
+      await tester.tap(key('stage_count_in_2'), warnIfMissed: false);
+      await tester.tap(key('stage_click_off'), warnIfMissed: false);
+      verifyNever(() => tempo.setCountInBars(any()));
+      verifyNever(() => tempo.setClickMode(any()));
+    });
+
+    testWidgets('Done closes it', (tester) async {
+      seed(const LooperState(transport: manual, tracks: [Track()]));
+      await pump(tester);
+      await open(tester);
+
+      await tester.tap(key('stage_tempo_done'));
+      await tester.pump();
+      expect(key('stage_tempo_panel'), findsNothing);
+      // And it opens again.
+      await open(tester);
+      expect(key('stage_tempo_panel'), findsOneWidget);
+    });
+
+    testWidgets('a tap on the scrim closes it, and reaches nothing under it', (
+      tester,
+    ) async {
+      seed(const LooperState(transport: manual, tracks: [Track()]));
+      final pushed = <Route<dynamic>>[];
+      await pump(tester, navigatorObservers: [_PushObserver(pushed.add)]);
+      pushed.clear();
+      await open(tester);
+
+      // The top bar's Library button is under the scrim.
+      await tester.tapAt(tester.getCenter(key('stage_library')));
+      await tester.pump();
+      expect(key('stage_tempo_panel'), findsNothing);
+      expect(pushed, isEmpty);
+    });
+
+    testWidgets('Escape closes it', (tester) async {
+      seed(const LooperState(transport: manual, tracks: [Track()]));
+      await pump(tester);
+      await open(tester);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(key('stage_tempo_panel'), findsNothing);
+      // The stage has the keys again: M changes its mode.
+      final before = control.state.mode;
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyM);
+      expect(control.state.mode, isNot(before));
+    });
+
+    testWidgets('the panel goes with the stage when a foot mode takes it', (
+      tester,
+    ) async {
+      seed(const LooperState(transport: manual, tracks: [Track()]));
+      await pump(tester);
+      await open(tester);
+
+      control.setMode(InteractionMode.mixer);
+      await tester.pump();
+      expect(key('stage_tempo_panel'), findsNothing);
+      control.setMode(InteractionMode.record);
+      await tester.pump();
+      expect(key('stage_tempo_panel'), findsNothing);
+    });
+
+    testWidgets('the footer names the count-in and the click', (tester) async {
+      seed(const LooperState(transport: manual, tracks: [Track()]));
+      await pump(tester);
+      expect(
+        tester.widget<AppText>(key('stage_footer_setup')).data,
+        '  ·  Count-in 1 bar  ·  Click: Recording',
+      );
+
+      seedTempo(
+        const TempoState(
+          recordStartReady: true,
+          clickMode: ClickMode.playRec,
+          clickModeReady: true,
+        ),
+      );
+      await tester.pumpWidget(const SizedBox());
+      await pump(tester);
+      expect(
+        tester.widget<AppText>(key('stage_footer_setup')).data,
+        '  ·  Count-in off  ·  Click: Play & record',
+      );
+
+      seedTempo(
+        const TempoState(
+          countInBars: 4,
+          recordStartReady: true,
+          clickMode: ClickMode.recFirst,
+          clickModeReady: true,
+        ),
+      );
+      await tester.pumpWidget(const SizedBox());
+      await pump(tester, locale: const Locale('es'));
+      expect(
+        tester.widget<AppText>(key('stage_footer_setup')).data,
+        '  ·  Cuenta 4 compases  ·  Clic: Primera grabación',
+      );
+    });
+
+    testWidgets('settings not loaded yet are left out of the footer', (
+      tester,
+    ) async {
+      seed(const LooperState(transport: manual, tracks: [Track()]));
+      seedTempo(const TempoState());
+      await pump(tester);
+      expect(key('stage_footer_setup'), findsNothing);
+      expect(find.text('4/4'), findsOneWidget);
     });
   });
 
@@ -3231,8 +3688,10 @@ void main() {
       expect(find.text('SYNC'), findsOneWidget);
     });
 
-    testWidgets('the footer counts a count-in down in place of the '
-        'signature', (tester) async {
+    testWidgets('the top bar counts a count-in down in place of the '
+        'session name, and the footer keeps the signature (SEG-194)', (
+      tester,
+    ) async {
       seed(
         const LooperState(
           transport: TransportState(
@@ -3246,8 +3705,19 @@ void main() {
       );
       await pump(tester);
 
-      expect(find.text('Count-in 3'), findsOneWidget);
-      expect(find.text('4/4'), findsNothing);
+      final count = tester.widget<AppText>(
+        find.byKey(const Key('stage_count_in')),
+      );
+      expect(count.data, 'Count-in 3');
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('stage_top_bar')),
+          matching: find.byKey(const Key('stage_count_in')),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('stage_session_name')), findsNothing);
+      expect(find.text('4/4'), findsOneWidget);
     });
 
     testWidgets('the footer flags output clipping in red', (tester) async {

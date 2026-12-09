@@ -1862,6 +1862,28 @@
     "a11yStageElapsed": "Transcurrido desde la primera grabación, {time}",
     "a11yStageLoopMode": "Modo de loop {mode}",
     "a11yStageTempo": "{bpm} pulsos por minuto, {signature}",
+    "stageFooterCountInOff": "Sin cuenta",
+    "stageFooterCountInBars": "Cuenta {bars, plural, =1{1 compás} other{{bars} compases}}",
+    "@stageFooterCountInBars": {
+        "placeholders": {
+            "bars": {
+                "type": "int"
+            }
+        }
+    },
+    "stageFooterClick": "Clic: {mode}",
+    "@stageFooterClick": {
+        "placeholders": {
+            "mode": {
+                "type": "String"
+            }
+        }
+    },
+    "stageTempoPanelLabel": "Tempo, cuenta y clic",
+    "stageTempoHeading": "Tempo",
+    "stageTempoSlower": "1 BPM más lento",
+    "stageTempoFaster": "1 BPM más rápido",
+    "stageTempoAllSettings": "Todos los ajustes de loop",
     "stageQueueRecord": "Grabar",
     "stageQueueOverdub": "Overdub",
     "stageQueueLoopStart": "Inicio del loop",

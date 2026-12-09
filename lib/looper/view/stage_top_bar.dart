@@ -155,8 +155,36 @@ class _StageMessage extends StatelessWidget {
       return mask;
     });
     return NoticeBarMessage(
-      fallback: const _SessionName(),
+      fallback: const _CountInOrSessionName(),
       trackCards: (channel) => cards & (1 << channel) != 0,
+    );
+  }
+}
+
+/// The centre line with no message on it: the beats left of a running
+/// count-in (SEG-194), else the session name. The footer names the count-in
+/// that is set, so the running count is here, on the line the player reads
+/// for what the stage is doing now.
+class _CountInOrSessionName extends StatelessWidget {
+  const new();
+
+  @override
+  Widget build(BuildContext context) {
+    final beatsLeft = context.select<LooperBloc, int>((bloc) {
+      final transport = bloc.state.transport;
+      return transport.countingIn ? transport.countInBeatsLeft : 0;
+    });
+    if (beatsLeft <= 0) return const _SessionName();
+    return AppText(
+      context.l10n.countingInLabel(beatsLeft),
+      key: const Key('stage_count_in'),
+      textAlign: TextAlign.center,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: context.noticeTheme.barTitle.copyWith(
+        color: context.surface.rec,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
     );
   }
 }
