@@ -71,8 +71,8 @@ The owner answered these on 2026-12-09.
 
 1. **Tempo changes while loops play.** Minus, plus and Tap act at once while
    recorded loops follow the tempo, as on the readout. The panel shows the
-   readout's sentence for this (`readoutPanelRetimes`) in amber under the
-   tempo.
+   readout's sentence for this, that the change alters the timing of the
+   recorded loops, in amber under the tempo.
 2. **Step size.** 1 BPM a press. Holding repeats (after 400 ms, then every
    100 ms, the readout's timing) and stops at 30 and 300. Tenths and an
    exact tempo stay in All loop settings. This does not depend on SEG-146.
