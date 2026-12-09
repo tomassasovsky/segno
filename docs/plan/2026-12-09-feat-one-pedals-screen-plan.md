@@ -3,6 +3,7 @@ title: "One Pedals screen for the console pedals and both jacks"
 type: feat
 date: 2026-12-09
 issue: SEG-197
+status: approved
 ---
 
 # One Pedals screen for the console pedals and both jacks
@@ -15,8 +16,9 @@ work: SEG-65 (session-owned mappings), SEG-173 (Hold time), SEG-150 and
 SEG-155 (default Custom map), SEG-39 (assignable actions), SEG-140 (ask
 before dropping a draft).
 
-**This plan stops for the owner.** Six points under "Open points" need an
-answer before any part is built. Each has a recommendation.
+**Approved by the owner on 2026-12-09.** The six points under "Open
+points" were all answered as recommended. The build follows the parts
+below.
 
 ## Owner decisions, 2026-12-09
 
@@ -107,8 +109,7 @@ Stated once, so nobody is surprised by it later.
   press and another on a hold. A Controls list has no Hold gesture. Its
   Held and Released conditions cover "on while my foot is down". Nothing
   replaces press-one-thing, hold-another in FX mode.
-- **A session's own FX pedal map**, if open point O1 is answered as
-  recommended.
+- **A session's own FX pedal map** (O1).
 - **The big jack drawing** on the External pedals page. The same drawing
   is small, on the jack's tile on the pedal map, and a switch is selected
   with the Button 1 and Button 2 chips, not by touching the drawing.
@@ -201,11 +202,11 @@ old store.
   `load()` today uses "no stored bindings" as one of its signs of a first
   install when it decides whether to show the FX Stop notice. That decision
   will read the stored setup and the retired boot mode only.
-- The session field `pedalBindings`, under open point O1.
+- The session field `pedalBindings` (O1).
 
 ### The session file
 
-If O1 is answered as recommended, `Session.pedalBindings` is removed.
+`Session.pedalBindings` is removed (O1).
 `Session.formatVersion` goes from 19 to 20, and the new step in
 `session_migration.dart` deletes the key. The session format has its own
 version chain with one step per bump and a test that checks the chain is
@@ -294,8 +295,8 @@ pins that (see Parts).
 
 ### Whether a list is on
 
-Open point O5. The recommendation, and what the rest of this plan assumes:
-**a built-in pedal's list has no stored on/off flag. It reads the rig.**
+**A built-in pedal's list has no stored on/off flag. It reads the rig**
+(O5).
 
 - A list "reads on" when its first On/Off control, in the order the list
   shows, is at its On side. For an activation: the target's enabled state
@@ -354,7 +355,8 @@ latching switch has to be compared with something that survives a restart.
   carries the list's first control and how many more there are, in place of
   `binding`, `target` and `holdEntries`. A pedal with an empty list has the
   role `inert`. `bank` and `exit` stay.
-- What the face draws for a pedal with several controls is open point O6.
+- For a pedal with several controls the face draws the first control's
+  name and "+N" (O6).
 
 ### Where each piece lives
 
@@ -441,7 +443,7 @@ file, as `_SetupActions` and `_GestureEditor` are today.
 | `PedalJackEditor` | new (from `_ActionsPanel`, `_HardwareChoice`, `_ButtonPicker`, `_ExpressionWorkspace`) | Pedal type, button chips, Press and Hold or On change, Switch type; or the position meter and Calibrate |
 | `PedalControlsGrid` | new (from `ControlRowList`, `ControlRowTile`) | The heading with Add control, and the nine places |
 | `PedalControlDialog` | new (from `_ActivationRule`, `_ParameterRule`) | The control dialog |
-| `PedalField` | new | The 72 px value field, if O3 is answered as recommended |
+| `PedalField` | new | The 72 px value field (O3) |
 
 The "more" place is what the accepted demo draws. A grid that scrolls would
 be less code, but it hides controls with no sign that they exist. The
@@ -550,9 +552,10 @@ Each part ends with a check that no key in the arb files is left without a
 use (`grep` of the generated getter name in `lib/`), because the table
 above was made by reading and a key may have a use it missed.
 
-## Open points
+## Open points, answered 2026-12-09
 
-Each needs the owner's answer. The recommendation is first.
+The owner approved all six recommendations as written. Each point keeps its
+reasoning and the alternatives that were not chosen.
 
 ### O1. Who owns an assignment
 
@@ -726,7 +729,7 @@ changes, so the contract on master is never behind the app.
 | --- | --- | --- |
 | 1 | One editor for the built-in pedals | Design round 1 |
 | 2 | The jacks on the map; External pedals page removed | Part 1 |
-| 3 | The console owns the FX pedal map; session field removed (if O1) | nothing |
+| 3 | The console owns the FX pedal map; session field removed | nothing |
 | 4 | The Controls write path takes a key and a list | nothing |
 | 5 | The Controls list on the built-in pedals; old model and page removed | Parts 2, 3, 4 |
 
@@ -837,7 +840,7 @@ Tests:
   The `external_pedals_*` goldens for the main page are removed; the ones
   for the Calibrate, destination and control pages stay under their names.
 
-### Part 3: the console owns the FX pedal map (only if O1 is answered as recommended)
+### Part 3: the console owns the FX pedal map
 
 `feat/one-pedals-screen-p3`
 
