@@ -726,6 +726,7 @@ class _SetupActions extends StatelessWidget {
     final l10n = context.l10n;
     final surface = context.surface;
     final canSave = (dirty || pending) && !saving;
+    final restoreShown = canRestore && setupContext == PedalSetupContext.pedals;
     return SizedBox(
       width: LoopSettingsFrame.contentWidthOf(context) - _titleWidth,
       child: Row(
@@ -737,13 +738,13 @@ class _SetupActions extends StatelessWidget {
                 warning,
                 key: Key(warningKey!),
                 color: surface.warning,
-                narrow: canRestore,
+                narrow: restoreShown,
               ),
               _ when saved && !dirty && !pending => _SetupMessage(
                 l10n.pedalSetupSaved,
                 key: const Key('pedal_setup_saved'),
                 color: surface.textSecondary,
-                narrow: canRestore,
+                narrow: restoreShown,
               ),
               _ => const SizedBox.shrink(),
             },
@@ -759,7 +760,7 @@ class _SetupActions extends StatelessWidget {
             const SizedBox(width: 16),
           ],
           if (setupContext == PedalSetupContext.pedals) ...[
-            if (canRestore) ...[
+            if (restoreShown) ...[
               LoopOutlinedButton(
                 key: const Key('pedal_setup_restore_custom'),
                 width: 300,

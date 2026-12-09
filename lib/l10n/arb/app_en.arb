@@ -5857,7 +5857,7 @@
     "@pedalSetupClearScope": {
         "description": "What the clear covers."
     },
-    "pedalSetupClearKeeps": "MODE keeps its mode assignments and BANK keeps switching banks. Track controls stay as set.",
+    "pedalSetupClearKeeps": "MODE keeps its mode assignments and BANK keeps switching banks. Record and Mute settings, FX mode controls and external pedals stay as set.",
     "@pedalSetupClearKeeps": {
         "description": "What the clear leaves alone."
     },

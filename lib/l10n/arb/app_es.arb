@@ -2338,7 +2338,7 @@
     "pedalSetupRestoreCustom": "Restaurar asignaciones",
     "pedalSetupClearTitle": "¿Borrar asignaciones personalizadas?",
     "pedalSetupClearScope": "Bancos A y B · Pulsar y Mantener de cada pedal configurable.",
-    "pedalSetupClearKeeps": "MODE conserva sus modos y BANK sigue cambiando bancos. Los controles de pista no cambian.",
+    "pedalSetupClearKeeps": "MODE conserva sus modos y BANK sigue cambiando bancos. Los ajustes de grabación y silencio, los controles del modo FX y los pedales externos no cambian.",
     "pedalSetupClearDraft": "Esto modifica el borrador. Guardar lo aplica; Restaurar asignaciones recupera el mapa anterior.",
     "pedalSetupClearDefault": "Usar asignaciones predeterminadas reemplaza ambos bancos por las asignaciones con las que empieza una consola nueva.",
     "pedalSetupUseDefault": "Usar asignaciones predeterminadas",
