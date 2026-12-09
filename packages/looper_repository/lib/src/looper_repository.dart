@@ -6230,17 +6230,7 @@ class LooperRepository {
   ///
   /// No projection yet means nothing can be armed, so `auto` reads closed —
   /// which is also the right answer while the engine is stopped.
-  bool _autoArms(int input) {
-    final state = _last;
-    if (state == null) return false;
-    for (final track in state.tracks) {
-      if (!track.pending && !track.isCapturing) continue;
-      for (final lane in track.lanes) {
-        if (lane.inputChannel == input) return true;
-      }
-    }
-    return false;
-  }
+  bool _autoArms(int input) => _last?.autoMonitorArms(input) ?? false;
 
   /// Immediate record/arm fence, including accepted requests not yet published.
   bool recordingInputsLocked(int channel) {

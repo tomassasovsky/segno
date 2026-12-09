@@ -25,6 +25,39 @@ class _RefusingEngine extends MockAudioEngine {
     return super.setInstrument(slot: slot, patch: patch, params: params);
   }
 
+  /// What every note start answers, when set.
+  le.EngineResult? noteResult;
+
+  @override
+  le.EngineResult instrumentNoteOn({
+    required int slot,
+    required int origin,
+    required int note,
+    required int velocity,
+  }) =>
+      noteResult ??
+      super.instrumentNoteOn(
+        slot: slot,
+        origin: origin,
+        note: note,
+        velocity: velocity,
+      );
+
+  @override
+  le.EngineResult instrumentChordOn({
+    required int slot,
+    required int origin,
+    required List<int> notes,
+    required int velocity,
+  }) =>
+      noteResult ??
+      super.instrumentChordOn(
+        slot: slot,
+        origin: origin,
+        notes: notes,
+        velocity: velocity,
+      );
+
   @override
   le.EngineResult setInstrumentRoutes(List<InstrumentRoute> routes) {
     if (refuseRoutes > 0) {
@@ -99,6 +132,133 @@ void main() {
     addTearDown(client.dispose);
     return (client: client, bindings: bindings);
   }
+
+  group('sound library', () {
+    test('lists every sound in catalogue order with its family', () {
+      final sounds = repository.sounds;
+      final catalogue = engine.synthCatalogue();
+      expect(sounds.map((s) => s.id), catalogue.patches.map((p) => p.id));
+      expect(sounds, hasLength(19));
+      final piano = sounds.first;
+      expect(piano.id, 'piano');
+      expect(piano.family, SoundFamily.keys);
+      expect(piano.defaults, catalogue.byId('piano')!.defaults);
+      expect(piano.isDrums, isFalse);
+      expect(sounds.firstWhere((s) => s.id == 'drums').isDrums, isTrue);
+      expect(
+        sounds.first,
+        InstrumentSound(
+          id: 'piano',
+          family: SoundFamily.keys,
+          defaults: piano.defaults,
+        ),
+      );
+    });
+
+    test("gives a sound's three parameters with their units", () {
+      final keys = repository.parametersOf('keys');
+      expect(keys.map((p) => p.key), ['brightness', 'decay', 'character']);
+      expect(keys.map((p) => p.unit), [
+        SoundUnit.percent,
+        SoundUnit.seconds,
+        SoundUnit.percent,
+      ]);
+      expect(keys[1].valueAt(60), closeTo(1.52, 1e-9));
+      final cutoff = repository.parametersOf('lead').first;
+      expect(cutoff.unit, SoundUnit.hertz);
+      expect(cutoff.exponential, isTrue);
+      expect(cutoff.valueAt(0), closeTo(cutoff.atMin, 1e-6));
+      expect(cutoff.valueAt(100), closeTo(cutoff.atMax, 1e-6));
+      expect(cutoff.valueAt(double.nan), closeTo(cutoff.atMin, 1e-6));
+      expect(cutoff.valueAt(150), closeTo(cutoff.atMax, 1e-6));
+      expect(
+        keys.first,
+        const SoundParameter(
+          key: 'brightness',
+          unit: SoundUnit.percent,
+          atMin: 0,
+          atMax: 100,
+        ),
+      );
+      expect(repository.parametersOf('no such sound'), isEmpty);
+    });
+  });
+
+  group('live feedback', () {
+    test('reports the monitor peaks on the first snapshot', () async {
+      expect(repository.latestMonitorPeaks, isEmpty);
+      final peaks = repository.monitorPeaks.first;
+      await pump();
+      expect(await peaks, hasLength(kMaxInstruments));
+      expect(repository.latestMonitorPeaks, everyElement(0.0));
+      await pump();
+    });
+
+    test('marks a refused note as an audio failure until one starts, or '
+        'until Retry', () async {
+      repository.apply(two);
+      await pump();
+      engine.noteResult = le.EngineResult.notRunning;
+      repository.notes.press('b', [60]);
+      expect(repository.state.audioFailed, {'b'});
+      engine.noteResult = le.EngineResult.capacity;
+      repository.notes.press('b', [60, 64]);
+      expect(repository.state.audioFailed, {'b'});
+      engine.noteResult = null;
+      repository.notes.press('b', [60]);
+      expect(repository.state.audioFailed, isEmpty);
+
+      engine.noteResult = le.EngineResult.noInstrument;
+      repository.notes.press('b', [62]);
+      expect(repository.state.audioFailed, {'b'});
+      repository
+        ..retryAudio('nope')
+        ..retryAudio('b');
+      expect(repository.state.audioFailed, isEmpty);
+
+      // A note the engine calls invalid is the caller's, not the audio's.
+      engine.noteResult = le.EngineResult.invalid;
+      repository.notes.press('b', [60]);
+      expect(repository.state.audioFailed, isEmpty);
+
+      // A removed instrument's failure goes with it.
+      engine.noteResult = le.EngineResult.capacity;
+      repository.notes.press('b', [60]);
+      repository.apply(
+        InstrumentsWorkingCopy(instruments: [two.instruments.first]),
+      );
+      expect(repository.state.audioFailed, isEmpty);
+    });
+
+    test('an unavailable sound is never an audio failure', () async {
+      repository.apply(
+        const InstrumentsWorkingCopy(
+          instruments: [
+            Instrument(
+              id: 'gone',
+              slot: 2,
+              name: 'Gone',
+              soundId: 'no such sound',
+              params: [0, 0, 0],
+            ),
+          ],
+        ),
+      );
+      await pump();
+      engine.noteResult = le.EngineResult.noInstrument;
+      repository.notes.press('gone', [60]);
+      expect(repository.state.audioFailed, isEmpty);
+    });
+
+    test('says which instruments a sustain contributor holds', () async {
+      repository.apply(two);
+      await pump();
+      repository.notes.sustain('pedal', 'a', on: true);
+      expect(repository.state.sustained, {'a'});
+      repository.notes.sustain('pedal', 'a', on: false);
+      expect(repository.state.sustained, isEmpty);
+    });
+  });
 
   test("reads a sound's defaults from the engine's catalogue", () {
     expect(

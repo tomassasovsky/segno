@@ -16,6 +16,8 @@ class InstrumentsState extends Equatable {
     this.disconnected = const {},
     this.voiceLimit = 32,
     this.voiceLimitReduced = false,
+    this.audioFailed = const {},
+    this.sustained = const {},
   });
 
   /// The definitions the engine is driven from.
@@ -49,6 +51,15 @@ class InstrumentsState extends Equatable {
   /// offers Restore.
   final bool voiceLimitReduced;
 
+  /// Instruments whose last note the engine could not start (audio not
+  /// running, or its event ring full) while their sound is available. A
+  /// note that starts, or the repository's `retryAudio`, clears it.
+  final Set<String> audioFailed;
+
+  /// Instruments a sustain contributor Dart owns (a pedal or a control)
+  /// holds.
+  final Set<String> sustained;
+
   /// This state with the named fields replaced.
   InstrumentsState copyWith({
     InstrumentsWorkingCopy? workingCopy,
@@ -60,6 +71,8 @@ class InstrumentsState extends Equatable {
     Set<String>? disconnected,
     int? voiceLimit,
     bool? voiceLimitReduced,
+    Set<String>? audioFailed,
+    Set<String>? sustained,
   }) => InstrumentsState(
     workingCopy: workingCopy ?? this.workingCopy,
     unavailable: unavailable ?? this.unavailable,
@@ -70,6 +83,8 @@ class InstrumentsState extends Equatable {
     disconnected: disconnected ?? this.disconnected,
     voiceLimit: voiceLimit ?? this.voiceLimit,
     voiceLimitReduced: voiceLimitReduced ?? this.voiceLimitReduced,
+    audioFailed: audioFailed ?? this.audioFailed,
+    sustained: sustained ?? this.sustained,
   );
 
   @override
@@ -83,5 +98,7 @@ class InstrumentsState extends Equatable {
     disconnected,
     voiceLimit,
     voiceLimitReduced,
+    audioFailed,
+    sustained,
   ];
 }

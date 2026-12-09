@@ -9198,5 +9198,317 @@
                 "type": "String"
             }
         }
+    },
+    "instrumentsTitle": "Instruments",
+    "@instrumentsTitle": {
+        "description": "The Instruments page's title, and the Audio routing header action that opens it."
+    },
+    "instrumentsAdd": "Add instrument",
+    "@instrumentsAdd": {
+        "description": "Adds an instrument: the page's button, the sound dialog's title and its confirm button while adding."
+    },
+    "instrumentsChooseSound": "Choose sound",
+    "@instrumentsChooseSound": {
+        "description": "The sound dialog's title for an existing instrument."
+    },
+    "instrumentsUseSound": "Use sound",
+    "@instrumentsUseSound": {
+        "description": "Confirms the sound picked for an existing instrument."
+    },
+    "instrumentsListen": "Listen",
+    "@instrumentsListen": {
+        "description": "Auditions the picked sound in the sound dialog."
+    },
+    "instrumentsStopListening": "Stop audition",
+    "@instrumentsStopListening": {
+        "description": "Stops the sound dialog's audition."
+    },
+    "instrumentsLibraryStatus": "Segno sounds · {status}",
+    "@instrumentsLibraryStatus": {
+        "description": "The sound dialog's status line.",
+        "placeholders": {
+            "status": {
+                "type": "String"
+            }
+        }
+    },
+    "instrumentsLibraryChoose": "Choose a sound to audition",
+    "@instrumentsLibraryChoose": {
+        "description": "The sound dialog's status before Listen."
+    },
+    "instrumentsLibraryAuditioning": "Auditioning {name}",
+    "@instrumentsLibraryAuditioning": {
+        "description": "The sound dialog's status while Listen plays a sound.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "instrumentsLibraryUnavailable": "Sound not available in this version",
+    "@instrumentsLibraryUnavailable": {
+        "description": "The sound dialog's status for an instrument whose sound this build does not have."
+    },
+    "instrumentsChooseAnother": "Choose another sound",
+    "@instrumentsChooseAnother": {
+        "description": "The sound button of an instrument whose sound this build does not have."
+    },
+    "instrumentsRename": "Rename instrument",
+    "@instrumentsRename": {
+        "description": "The rename button's accessible name."
+    },
+    "instrumentsRenameTitle": "Name instrument",
+    "@instrumentsRenameTitle": {
+        "description": "The rename sheet's title."
+    },
+    "instrumentsNameField": "Instrument name",
+    "@instrumentsNameField": {
+        "description": "The rename sheet's field label."
+    },
+    "instrumentsRemove": "Remove instrument",
+    "@instrumentsRemove": {
+        "description": "The remove button's accessible name and the confirmation's button."
+    },
+    "instrumentsRemoveTitle": "Remove {name}?",
+    "@instrumentsRemoveTitle": {
+        "description": "The remove confirmation's title.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "instrumentsRemoveBody": "Its controls and input effects will be removed. Recorded loops are kept.",
+    "@instrumentsRemoveBody": {
+        "description": "The remove confirmation's body."
+    },
+    "instrumentsEmptyTitle": "Add your first instrument",
+    "@instrumentsEmptyTitle": {
+        "description": "The page's heading when there is no instrument."
+    },
+    "instrumentsEmptyBody": "Choose a sound, then use it as a recording input.",
+    "@instrumentsEmptyBody": {
+        "description": "The page's text when there is no instrument."
+    },
+    "instrumentsReady": "Ready",
+    "@instrumentsReady": {
+        "description": "The activity line when nothing sounds."
+    },
+    "instrumentsNotes": "{count, plural, =1{1 note} other{{count} notes}}",
+    "@instrumentsNotes": {
+        "description": "The activity line: how many notes sound.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "instrumentsSustain": "Sustain",
+    "@instrumentsSustain": {
+        "description": "The activity line while sustain holds the instrument."
+    },
+    "instrumentsActivityWithSustain": "{notes} · Sustain",
+    "@instrumentsActivityWithSustain": {
+        "description": "The activity line: notes sounding while sustain holds.",
+        "placeholders": {
+            "notes": {
+                "type": "String"
+            }
+        }
+    },
+    "instrumentsReasonAudioFailed": "Audio could not start · try playing again",
+    "@instrumentsReasonAudioFailed": {
+        "description": "Silent reason: the engine refused the last note."
+    },
+    "instrumentsReasonUnavailable": "Sound not available in this version · choose another sound",
+    "@instrumentsReasonUnavailable": {
+        "description": "Silent reason: this build has no such sound."
+    },
+    "instrumentsReasonMonitoringOff": "Live monitoring off",
+    "@instrumentsReasonMonitoringOff": {
+        "description": "Silent reason: Hear live is Off."
+    },
+    "instrumentsReasonMuted": "Muted in Mixer",
+    "@instrumentsReasonMuted": {
+        "description": "Silent reason: the live monitor is muted."
+    },
+    "instrumentsReasonNoOutput": "No audible output",
+    "@instrumentsReasonNoOutput": {
+        "description": "Silent reason: the live monitor reaches no output."
+    },
+    "instrumentsReasonWaiting": "Live monitoring waiting",
+    "@instrumentsReasonWaiting": {
+        "description": "Silent reason: Hear live is Auto and no track fed by it is armed."
+    },
+    "instrumentsReasonNoController": "No controller assigned",
+    "@instrumentsReasonNoController": {
+        "description": "Silent reason: no MIDI input or computer keys play it."
+    },
+    "instrumentsReasonDisconnected": "{device} disconnected",
+    "@instrumentsReasonDisconnected": {
+        "description": "Silent reason: its MIDI device is not connected.",
+        "placeholders": {
+            "device": {
+                "type": "String"
+            }
+        }
+    },
+    "instrumentsRetry": "Retry",
+    "@instrumentsRetry": {
+        "description": "Sends an instrument whose audio could not start to the engine again."
+    },
+    "instrumentsPolyphonyReduced": "Voices limited to {count} to keep audio steady",
+    "@instrumentsPolyphonyReduced": {
+        "description": "The line shown after late audio periods lowered the voice limit.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "instrumentsRestore": "Restore",
+    "@instrumentsRestore": {
+        "description": "Returns the voice limit to its default."
+    },
+    "instrumentsPlayedBy": "Played by",
+    "@instrumentsPlayedBy": {
+        "description": "The panel listing what plays the instrument."
+    },
+    "instrumentsMidiInput": "MIDI input",
+    "@instrumentsMidiInput": {
+        "description": "The MIDI row's title when no device is chosen."
+    },
+    "instrumentsMidiChannel": "Channel {channel}",
+    "@instrumentsMidiChannel": {
+        "description": "The MIDI row's channel.",
+        "placeholders": {
+            "channel": {
+                "type": "int"
+            }
+        }
+    },
+    "instrumentsMidiAllChannels": "All channels",
+    "@instrumentsMidiAllChannels": {
+        "description": "The MIDI row when every channel plays."
+    },
+    "instrumentsComputerKeys": "Computer keys",
+    "@instrumentsComputerKeys": {
+        "description": "The computer keys row's title."
+    },
+    "instrumentsKeyMappings": "{count, plural, =1{1 mapping} other{{count} mappings}}",
+    "@instrumentsKeyMappings": {
+        "description": "The computer keys row: how many keys play notes.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "instrumentsUseMidi": "Play from MIDI",
+    "@instrumentsUseMidi": {
+        "description": "The MIDI row's toggle, accessible name."
+    },
+    "instrumentsUseComputerKeys": "Play from computer keys",
+    "@instrumentsUseComputerKeys": {
+        "description": "The computer keys row's toggle, accessible name."
+    },
+    "instrumentsPedals": "Pedals & controls",
+    "@instrumentsPedals": {
+        "description": "Opens the pedal assignments."
+    },
+    "instrumentsPedalsDetail": "Assign notes, sustain or sound controls",
+    "@instrumentsPedalsDetail": {
+        "description": "The pedals button's second line."
+    },
+    "instrumentsLiveSound": "Live sound",
+    "@instrumentsLiveSound": {
+        "description": "The panel with the instrument's live monitor."
+    },
+    "instrumentsHearLive": "Hear live",
+    "@instrumentsHearLive": {
+        "description": "The live monitor mode's label."
+    },
+    "instrumentsLevel": "Level",
+    "@instrumentsLevel": {
+        "description": "The live monitor's level."
+    },
+    "instrumentsPan": "Pan",
+    "@instrumentsPan": {
+        "description": "The live monitor's balance."
+    },
+    "instrumentsOutputs": "Outputs",
+    "@instrumentsOutputs": {
+        "description": "Opens Output routing."
+    },
+    "instrumentsEffects": "Effects",
+    "@instrumentsEffects": {
+        "description": "Opens the instrument's input effects."
+    },
+    "instrumentsRecordingInputs": "Recording inputs",
+    "@instrumentsRecordingInputs": {
+        "description": "Opens Recording inputs."
+    },
+    "instrumentsPlayKeyboard": "Play the keyboard",
+    "@instrumentsPlayKeyboard": {
+        "description": "The touch keyboard's legend."
+    },
+    "instrumentsPlayPads": "Play the pads",
+    "@instrumentsPlayPads": {
+        "description": "The touch pads' legend."
+    },
+    "instrumentsLowerOctave": "Lower octave",
+    "@instrumentsLowerOctave": {
+        "description": "Shows the keyboard an octave lower."
+    },
+    "instrumentsHigherOctave": "Higher octave",
+    "@instrumentsHigherOctave": {
+        "description": "Shows the keyboard an octave higher."
+    },
+    "instrumentsFamily": "{family, select, keys{Keys} organs{Organs} synths{Synths} bass{Bass} strings{Strings} drums{Drums} percussion{Percussion} other{Sounds}}",
+    "@instrumentsFamily": {
+        "description": "A sound family's name.",
+        "placeholders": {
+            "family": {
+                "type": "String"
+            }
+        }
+    },
+    "instrumentsSound": "{id, select, piano{Grand piano} keys{Electric keys} clav{Clavinet} organ{Tonewheel organ} reed{Reed organ} lead{Analog lead} pad{Warm pad} pluck{Synth pluck} bass{Fingered bass} synthBass{Synth bass} sub{Sub bass} strings{String ensemble} violin{Solo violin} cello{Cello} drums{Acoustic kit} electronicDrums{Electronic kit} marimba{Marimba} vibes{Vibraphone} bells{Bells} other{Sound}}",
+    "@instrumentsSound": {
+        "description": "A sound's name, by its id (hyphens removed and the next letter capitalised).",
+        "placeholders": {
+            "id": {
+                "type": "String"
+            }
+        }
+    },
+    "instrumentsParam": "{key, select, brightness{Brightness} decay{Decay} character{Character} harmonics{Harmonics} rotary{Rotary} release{Release} cutoff{Cutoff} attack{Attack} punch{Punch} bowAttack{Bow attack} vibrato{Vibrato} tone{Tone} body{Body} hardness{Mallet hardness} tremolo{Tremolo} other{Parameter}}",
+    "@instrumentsParam": {
+        "description": "A sound parameter's name, by its key (a string family's attack reads bowAttack).",
+        "placeholders": {
+            "key": {
+                "type": "String"
+            }
+        }
+    },
+    "instrumentsNoticeFull": "All eight instruments are in use",
+    "@instrumentsNoticeFull": {
+        "description": "Add refused: every slot holds an instrument."
+    },
+    "instrumentsNoticeTombstoned": "Recorded loops of removed instruments hold the free slots",
+    "@instrumentsNoticeTombstoned": {
+        "description": "Add refused: the free slots are held by recordings of removed instruments."
+    },
+    "instrumentsNoticeCapturing": "A track is recording from this instrument",
+    "@instrumentsNoticeCapturing": {
+        "description": "Remove refused while a track records from it."
+    },
+    "instrumentsNoticeKeepsLabel": "Removed. Recorded loops keep its name.",
+    "@instrumentsNoticeKeepsLabel": {
+        "description": "Removed while recordings still name it."
+    },
+    "instrumentsNoticeNotCleared": "Removed, but its routing could not all be cleared. Adding an instrument tries again.",
+    "@instrumentsNoticeNotCleared": {
+        "description": "Removed, but some of its routing stayed."
     }
 }

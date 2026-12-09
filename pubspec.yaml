@@ -35,6 +35,9 @@ dependencies:
     sdk: flutter
   fx_catalogue_repository:
     path: packages/fx_catalogue_repository
+  # The instrument sounds' pictures, drawn on the Instruments page.
+  instrument_art:
+    path: packages/instrument_art
   instrument_repository:
     path: packages/instrument_repository
   intl: ^0.20.2
