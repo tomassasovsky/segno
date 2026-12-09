@@ -79,7 +79,7 @@ dev_dependencies:
   # tool/check_no_widget_methods.dart resolves the app with it.
   analyzer: ^14.7.0
   bloc_lint: ^0.4.1
-  bloc_test: ^10.0.0
+  bloc_test: ^10.0.1
   bloc_tools: ^0.1.0-dev.26
   # The data clients below are test-only (fakes and integration tests import
   # them); production code reaches them through the repositories, and
