@@ -1,6 +1,8 @@
 import 'package:flutter/services.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/common/encoder_intents.dart';
+import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/theme/theme.dart';
 
@@ -460,6 +462,14 @@ class _PanelNumberFieldState extends State<PanelNumberField> {
   bool _fresh = true;
 
   @override
+  void didUpdateWidget(PanelNumberField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // A value committed from outside the field (a stepper's minus or plus)
+    // replaces an open draft, which would otherwise commit the old number.
+    if (oldWidget.value != widget.value && _draft != null) _draft = null;
+  }
+
+  @override
   void dispose() {
     _focus.dispose();
     super.dispose();
@@ -605,6 +615,76 @@ class _PanelNumberFieldState extends State<PanelNumberField> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// A [PanelNumberField] between minus and plus, for touch (pens `kole9`
+/// and `t00H3H`): each commits [value] one lower or higher through
+/// [onCommit], and is off at [lowest] or [highest]. The field's own
+/// entry, the encoder and the keys, is unchanged.
+class PanelNumberStepper extends StatelessWidget {
+  /// Creates a [PanelNumberStepper] around [child].
+  const new({
+    required this.value,
+    required this.lowest,
+    required this.highest,
+    required this.onCommit,
+    required this.semanticLabel,
+    required this.child,
+    super.key,
+  });
+
+  /// The width of minus and of plus.
+  static const buttonWidth = 48.0;
+
+  /// The space between each button and the field.
+  static const gap = 8.0;
+
+  /// The committed value.
+  final int value;
+
+  /// The value at which minus is off.
+  final int lowest;
+
+  /// The value at which plus is off.
+  final int highest;
+
+  /// Commits the stepped value.
+  final ValueChanged<int> onCommit;
+
+  /// The field's accessible name, which each button's name follows.
+  final String semanticLabel;
+
+  /// The number field.
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        PanelButton(
+          key: const Key('panel_step_down'),
+          width: buttonWidth,
+          tone: PanelButtonTone.quiet,
+          icon: LucideIcons.minus,
+          semanticLabel: '$semanticLabel, ${l10n.instrumentsStepDown}',
+          onTap: value > lowest ? () => onCommit(value - 1) : null,
+        ),
+        const SizedBox(width: gap),
+        child,
+        const SizedBox(width: gap),
+        PanelButton(
+          key: const Key('panel_step_up'),
+          width: buttonWidth,
+          tone: PanelButtonTone.quiet,
+          icon: LucideIcons.plus,
+          semanticLabel: '$semanticLabel, ${l10n.instrumentsStepUp}',
+          onTap: value < highest ? () => onCommit(value + 1) : null,
+        ),
+      ],
     );
   }
 }

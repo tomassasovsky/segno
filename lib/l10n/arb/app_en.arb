@@ -9760,6 +9760,14 @@
     "@instrumentsNoteNumber": {
         "description": "The accessible name of the note number entry."
     },
+    "instrumentsStepDown": "Decrease",
+    "@instrumentsStepDown": {
+        "description": "Screen reader name of a controller editor number field's minus button, after the field's name."
+    },
+    "instrumentsStepUp": "Increase",
+    "@instrumentsStepUp": {
+        "description": "Screen reader name of a controller editor number field's plus button, after the field's name."
+    },
     "instrumentsAddNote": "Add note",
     "@instrumentsAddNote": {
         "description": "Adds the note number entry's note."
