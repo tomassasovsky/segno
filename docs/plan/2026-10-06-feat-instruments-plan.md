@@ -1412,14 +1412,17 @@ in `run_segno.dart`): listed after a successful open with a new generation,
 removed before the close, reopen or dispose that ends it, delivered
 synchronously. `InstrumentRepository` takes that object through its
 constructor, gives each open device an enabled instrument names the lowest
-free engine port (eight ports, eight instruments, so one is always free),
+engine port that no device holds and the engine's current table does not
+still route (so a new device never plays an old route's instrument),
 attaches the capture once the first epoch is seen, detaches the port when
 the capture closes or no instrument plays from it any more, attaches every
 port again on a new synth epoch, and projects
-`InstrumentsState.disconnected`. `setPorts` is gone. Neither repository
-imports the other and neither repository's library exposes
-`MidiCaptureHandle`; `MidiDeviceRepository` is unchanged apart from
-`system.dart` exporting `OpenMidiCaptures` for the composition root.
+`InstrumentsState.disconnected` from whether the device's capture is open.
+`setPorts` is gone. Neither repository imports the other, and neither
+repository's main library exposes `MidiCaptureHandle`. The handle is
+reachable as `OpenMidiCapture.handle` through `midi_device_repository`'s
+`system.dart`, which exports `OpenMidiCaptures` for the composition root
+only; `MidiDeviceRepository` itself is unchanged.
 
 **Update (#1040, 2026-11-03).** The registry below now exists:
 `MidiDeviceRepository` captures every plugged-in device, one

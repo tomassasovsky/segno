@@ -303,13 +303,14 @@ class InstrumentRepository {
         _publishedRoutes = compiled.routes;
       }
     }
+    final open = _captures.byDevice;
     final next = _state.copyWith(
       problems: compiled.problems,
       disconnected: {
         for (final i in workingCopy.instruments)
           if (i.midi.enabled &&
               i.midi.deviceId != null &&
-              !attached.containsKey(i.midi.deviceId))
+              !open.containsKey(i.midi.deviceId))
             i.id,
       },
     );
@@ -327,6 +328,11 @@ class InstrumentRepository {
   /// or that no instrument plays from any more. Returns the ports attached
   /// now (device id to port). Attaching waits for the first epoch, as every
   /// other send does.
+  ///
+  /// A port the engine's current table still routes is not given to another
+  /// device: until a table without it is taken, the new device's notes
+  /// would play the old route's instrument. A device that finds no port
+  /// gets one on a later pass, after that table is published.
   Map<String, int> _attachPorts() {
     final open = _captures.byDevice;
     final wanted = <String>{
@@ -340,17 +346,23 @@ class InstrumentRepository {
       _engine.detachMidiInput(_ports.remove(id)!);
       _attached.remove(id);
     }
-    // Each instrument names one device and there are as many ports as
-    // instruments, so a wanted device always finds a free port.
-    assert(kMaxMidiPorts >= kMaxInstruments, 'a port per instrument');
+    final busy = {
+      ..._ports.values,
+      for (final route in _publishedRoutes ?? const <InstrumentRoute>[])
+        if (route.midiEnabled) ...[
+          route.port,
+          for (final remap in route.remaps) remap.port,
+        ],
+    };
     for (final id in wanted) {
       if (_ports.containsKey(id)) continue;
-      final used = _ports.values.toSet();
       var port = 0;
-      while (used.contains(port)) {
+      while (busy.contains(port)) {
         port++;
       }
+      if (port >= kMaxMidiPorts) break;
       _ports[id] = port;
+      busy.add(port);
     }
     if (_epoch == 0) return const {};
     for (final MapEntry(key: id, value: port) in _ports.entries) {

@@ -127,7 +127,11 @@ class OpenMidiCaptures {
   /// The open captures, by the device id each opened.
   Map<String, OpenMidiCapture> get byDevice => Map.unmodifiable(_byDevice);
 
-  /// Fires after every open and before every close.
+  /// Fires after every open and before every close, synchronously inside
+  /// the client's call. A listener must not open, close or dispose a
+  /// [MidiClient] from its callback: the nested event would be added while
+  /// this one is still being delivered, which throws before the native
+  /// close runs.
   Stream<void> get changes => _changes.stream;
 
   void _opened(String deviceId, MidiCaptureHandle handle) {

@@ -350,10 +350,13 @@ void main() {
         snapshots: stream.stream,
         midiCaptures: captures,
       )..apply(playsB);
-      plug('B');
+      final b = plug('B');
       stream.add(fresh.snapshot());
       await Future<void>.delayed(Duration.zero);
       expect(fresh.simulatedAttached, isEmpty);
+      // B is open, so its instrument is not disconnected, engine or not.
+      expect(repo.state.disconnected, isEmpty);
+      b.client.close();
       expect(repo.state.disconnected, {'a'});
       await repo.dispose();
       await stream.close();
@@ -393,6 +396,59 @@ void main() {
         const InstrumentRoute(midiEnabled: true, channel: 1),
       );
       expect(repository.state.disconnected, isEmpty);
+    });
+
+    test("a port the engine's table still routes is not given to another "
+        'device', () async {
+      final a = plug('A');
+      final c = plug('C');
+      final xOnA = two.replace(
+        two
+            .byId('a')!
+            .copyWith(midi: const MidiNoteInput(enabled: true, deviceId: 'A')),
+      );
+      repository.apply(xOnA);
+      await pump();
+      expect(engine.simulatedAttached, {0: handleOf(a.bindings)});
+
+      // Instrument a leaves A and instrument b plays from C, in one write,
+      // while the engine has not taken the next table yet.
+      final yOnC = xOnA
+          .replace(
+            xOnA.byId('a')!.copyWith(midi: const MidiNoteInput(deviceId: 'A')),
+          )
+          .replace(
+            xOnA
+                .byId('b')!
+                .copyWith(
+                  midi: const MidiNoteInput(enabled: true, deviceId: 'C'),
+                ),
+          );
+      // C never shares a port with a route other than b's.
+      void cPlaysOnlyB() {
+        final port = engine.simulatedAttached.entries
+            .where((e) => e.value == handleOf(c.bindings))
+            .map((e) => e.key)
+            .single;
+        final routes = engine.simulatedRoutes;
+        for (var slot = 0; slot < routes.length; slot++) {
+          if (slot == 3 || !routes[slot].midiEnabled) continue;
+          expect(routes[slot].port, isNot(port), reason: 'slot $slot');
+        }
+      }
+
+      engine.refuseRoutes = 1;
+      repository.apply(yOnC);
+      expect(engine.simulatedRoutes[0].midiEnabled, isTrue); // still a on 0
+      cPlaysOnlyB();
+      expect(engine.simulatedAttached, {1: handleOf(c.bindings)});
+      await pump();
+      cPlaysOnlyB();
+      expect(engine.simulatedRoutes[0].midiEnabled, isFalse);
+      expect(
+        engine.simulatedRoutes[3],
+        const InstrumentRoute(midiEnabled: true, port: 1),
+      );
     });
 
     test('a device no instrument plays from any more is detached', () async {

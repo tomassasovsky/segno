@@ -37,8 +37,9 @@ class InstrumentsState extends Equatable {
   /// What the routing table could not carry as defined.
   final List<RouteProblem> problems;
 
-  /// Instruments with MIDI enabled whose device is not attached (unplugged
-  /// or not open): their MIDI plays nothing until it is back.
+  /// Instruments with MIDI enabled whose device has no open capture
+  /// (unplugged, or its port would not open): their MIDI plays nothing until
+  /// it is back.
   final Set<String> disconnected;
 
   /// The sounding-voice limit asked of the engine.
