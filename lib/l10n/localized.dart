@@ -1,3 +1,5 @@
+import 'package:looper_repository/looper_repository.dart'
+    show LiveSource, LiveSourceKind, kInstrumentSourceBase;
 import 'package:segno/l10n/gen/app_localizations.dart';
 import 'package:segno/looper/model/stored_track_name.dart';
 
@@ -167,7 +169,29 @@ extension EngineLocalizations on AppLocalizations {
   /// An unnamed socket falls back to its full ordinal (`Input 2`). A session
   /// saved on an eight-in rig still names Input 6 when reopened on a two-in
   /// one, where that source is unavailable.
-  String inputName(Map<int, String> names, int input) {
+  ///
+  /// An instrument source (#1197) is named from [sources]
+  /// (`LooperState.liveSources`): an instrument by its name, a removed one
+  /// whose recording a track still routes as `Removed instrument (name)`, and
+  /// a slot neither names by its ordinal (`Instrument 3`).
+  String inputName(
+    Map<int, String> names,
+    int input, {
+    List<LiveSource> sources = const [],
+  }) {
+    if (input >= kInstrumentSourceBase) {
+      final slot = input - kInstrumentSourceBase;
+      for (final source in sources) {
+        if (source.source != input || source.name.isEmpty) continue;
+        return switch (source.kind) {
+          LiveSourceKind.removedInstrument => routingRemovedInstrument(
+            source.name,
+          ),
+          LiveSourceKind.instrument || LiveSourceKind.device => source.name,
+        };
+      }
+      return routingInstrumentOrdinal(slot + 1);
+    }
     final given = names[input] ?? '';
     return given.isNotEmpty ? given : routingInputOrdinal(input + 1);
   }

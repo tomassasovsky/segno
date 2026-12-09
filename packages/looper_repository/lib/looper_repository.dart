@@ -61,6 +61,7 @@ export 'src/models/input_setup.dart';
 export 'src/models/interface_inputs.dart' hide interfaceInputsFromEngine;
 export 'src/models/lane.dart';
 export 'src/models/latency_result.dart';
+export 'src/models/live_source.dart';
 export 'src/models/looper_state.dart';
 export 'src/models/looper_values.dart';
 export 'src/models/meter_levels.dart';

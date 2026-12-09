@@ -52,7 +52,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-50 | Replay audio-history changes in performance stems | build | needs-merge | `claude/stem-history-replay-1143` |
 | SEG-53 | Appliance USB storage service | build | needs-merge | `claude/usb-storage-1177-*` |
 | SEG-56 | Pitch and time DSP core | build | needs-merge | `claude/pitch-time-1179-*` |
-| SEG-57 | Instruments | plan | needs-merge | `claude/instruments-1197-*` |
+| SEG-57 | Instruments: the engine side, the Dart seam and the instrument repository are in (Parts 1-3b). Parts 3c through 7a are on master. Part 7b, the controller editors (MIDI input with its note and pad remaps, computer key mappings on desktop, Learn) with the computer-key handler and the engine's held sustain on the feedback line, is in build; its appliance hardware check is not run. Then shared actions (8). The Pi 5 bench gate from Part 1 was never run | build | needs-merge | `feat/instruments-controller-editors-p7b` |
 | SEG-58, SEG-47 | Recording to USB and long recordings: Parts 1-5 and 11 on master; durability and bounded recovery (Part 8's finalize and recovery, fixes #1078) in build | build | needs-merge | `claude/recording-durability-1198-p*` |
 | SEG-60 | Backing player | plan | needs-merge | `claude/backing-1200-*` |
 | SEG-64 | Shared render recipe, Bounce, Save selected | plan | needs-merge | `claude/render-1202-*` |
@@ -66,9 +66,21 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-48 | Effects budget from the app's measured headroom: 10-minute untraced in-app ladder at 48 kHz / 32 (build 279); track job 200 → 300 ns, chains on the callback charged 2.5× (`kFxSerialFactor`); 4 inputs + 7 tracks or + 1 output rack fit | in-review | agent-merges | `claude/fx-headroom-1724-p3` |
 | SEG-22 | Effects on more than one core: plan merged (#1517); part 1 merged (#1521); effects that do not fit switch off at record and when the rig comes up (owner's R1, R2) in review; part 2 (track and lane chains) is #1729 | build | needs-plan-approval | `claude/fx-multicore-1515-p1b` |
 | SEG-63 | Console WiFi against an ASUS RT-AX89X with 802.11ax on: firmware already matches Pi OS; brcmfmac options aligned with Pi OS and a troubleshooting note; failure not reproduced, issue stays open until it recurs | in-review | agent-merges | `claude/wifi-firmware-1816` |
-| SEG-109 | Ableton Live device presets on the pedal: presets read from the user's own copy, and the Drift, Operator, Meld, Analog, Electric, Tension and Collision devices rebuilt to match Live 12.2.7's, Segno's own implementation with no Ableton code or presets in the repo, the same to the bit on the pedal as on the Mac. Plan approved 2026-11-25 (P1-P6); P1-P4 and P7-P13 merged (#1986). Next: P5, the devices' sounds in the instrument library and in sessions, and P6, the Ableton library section and the Drift editor (Penpot first); then Live's other instruments and the effects | build | needs-merge | none |
+| SEG-109 | Ableton Live device presets on the pedal: presets read from the user's own copy, and the Drift, Operator, Meld, Analog, Electric, Tension and Collision devices rebuilt to match Live 12.2.7's, Segno's own implementation with no Ableton code or presets in the repo, the same to the bit on the pedal as on the Mac. Plan approved 2026-11-25 (P1-P6); P1-P4 and P7-P13 merged (#1986). P5 on `feat/ableton-sounds-library-p5`: an instrument plays a Drift preset's values, sessions keep them (schema 21), and the Ableton library lists Internal and the mounted USB drives. P6 on `feat/ableton-section-drift-editor-p6`, stacked on P5: the sound dialog's Ableton section (device, Live folder, preset), Edit sound on a Drift instrument, the Drift editor's seven tabs with named rate modes, synced rates, LFO shapes and voice counts, and a preset scan named on the Storage page; design in segno-design#46. Next: Live's other instruments and the effects | build | needs-merge | none |
 
 ---
+
+## December 2026 Console firmware reads MODE on GP5 again (firmware 2.9)
+
+- The built v3 console board wires SW_MODE to GP5 (Pico pin 7). Firmware 2.4
+  read it on GP12 (#1388) after GP5 died on one Pico 2, with a jumper from
+  socket pin 7 to pin 16. Firmware 2.9 reads GP5 again, for a healthy Pico
+  on that board with the jumper removed and pin 7 restored.
+- segno-hardware's console v3.2 still routes SW_MODE to GP12. That revision
+  was never ordered. Its floorplan keeps GP12: J13 is the rightmost
+  footswitch header, GP5 is left off the board (a track from pad 7 to J22
+  does not fit), and the footswitch clamps from #1391 sit on that placement.
+  Ordering a v3.2 board needs firmware that reads GP12.
 
 ## December 2026 Tempo, count-in and click in a panel above the stage footer (SEG-194)
 

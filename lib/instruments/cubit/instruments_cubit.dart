@@ -1,0 +1,639 @@
+import 'dart:async';
+
+import 'package:bloc/bloc.dart';
+import 'package:instrument_repository/instrument_repository.dart';
+import 'package:midi_device_repository/midi_device_repository.dart';
+import 'package:segno/instruments/application/instrument_settings.dart';
+import 'package:segno/instruments/cubit/instruments_page_state.dart';
+import 'package:segno/looper/model/owned_setting.dart';
+
+export 'package:segno/instruments/cubit/instruments_page_state.dart';
+
+/// The note Listen holds while auditioning a sound: C1 on a kit (the kick),
+/// else C3 (D11).
+int auditionNote(InstrumentSound? sound) => sound?.isDrums ?? false ? 36 : 60;
+
+/// The Instruments page (#1197 Part 7a): the strip, the selected
+/// instrument's sound card, the sound dialog with Listen and its Ableton
+/// section (SEG-109 P6), and the touch keyboard.
+///
+/// Definitions change through [InstrumentSettings], which saves them; drafts,
+/// auditions and notes go to its repository, which never saves them.
+class InstrumentsCubit extends Cubit<InstrumentsPageState> {
+  /// Creates an [InstrumentsCubit]; [ableton] lists the Live presets of
+  /// the dialog's Ableton section, which a build without it does not show.
+  new({
+    required InstrumentSettings settings,
+    required MidiDeviceRepository midi,
+    AbletonLibraryRepository? ableton,
+  }) : _settings = settings,
+       _instruments = settings.repository,
+       _ableton = ableton,
+       super(_initial(settings.repository, midi.connection, ableton)) {
+    _subscriptions.addAll([
+      _instruments.states.listen(_onRuntime),
+      midi.connections.listen(_onMidi),
+      ?ableton?.libraries.listen(_onAbleton),
+    ]);
+  }
+
+  static InstrumentsPageState _initial(
+    InstrumentRepository repository,
+    MidiConnection midi,
+    AbletonLibraryRepository? ableton,
+  ) {
+    final sounds = repository.sounds;
+    return InstrumentsPageState(
+      runtime: repository.state,
+      ableton: ableton?.library,
+      library: [
+        for (final family in SoundFamily.values)
+          if (sounds.any((s) => s.family == family))
+            SoundGroup(
+              family: family,
+              sounds: [
+                for (final s in sounds)
+                  if (s.family == family) s,
+              ],
+            ),
+      ],
+      parameters: {for (final s in sounds) s.id: repository.parametersOf(s.id)},
+      deviceNames: _names(midi),
+    );
+  }
+
+  static Map<String, String> _names(MidiConnection midi) => {
+    for (final d in midi.devices) d.id: d.name,
+    ...midi.names,
+  };
+
+  final InstrumentSettings _settings;
+  final InstrumentRepository _instruments;
+  final AbletonLibraryRepository? _ableton;
+  final _subscriptions = <StreamSubscription<Object?>>[];
+
+  /// Touch notes sounding, by pointer: the note's token.
+  final _tokens = <int, int>{};
+
+  /// The Listen note's token.
+  int? _auditionToken;
+
+  /// The add or sound change Use sound started, while it runs: one at a
+  /// time, and Listen and the dialog wait for it.
+  Future<void>? _pending;
+
+  void _onRuntime(InstrumentsState runtime) {
+    if (isClosed) return;
+    // A session recall can end a new instrument's audition under the dialog.
+    final dialog = state.dialog;
+    final ended =
+        dialog != null &&
+        dialog.adding &&
+        dialog.listening &&
+        !_settings.auditioningNew;
+    // The preset the dialog opened on stands for the sound the instrument
+    // had then: once that sound changes, it is a pick like any other.
+    final target = dialog?.targetId;
+    final stale =
+        dialog?.openedOn != null &&
+        target != null &&
+        runtime.workingCopy.byId(target)?.sound !=
+            state.runtime.workingCopy.byId(target)?.sound;
+    emit(
+      state.copyWith(
+        runtime: runtime,
+        dialog: ended || stale
+            ? () => dialog!.copyWith(
+                listening: ended ? false : null,
+                openedOn: stale ? () => null : null,
+              )
+            : null,
+      ),
+    );
+  }
+
+  void _onAbleton(AbletonLibrary library) {
+    if (isClosed) return;
+    emit(state.copyWith(ableton: () => library));
+    final at = state.dialog?.ableton;
+    if (at == null) return;
+    final still = _listed(at, library);
+    if (still == at) return;
+    // What the dialog shows went (its drive was pulled): Listen stops, and
+    // the section steps back to the deepest level still listed.
+    _stopListening();
+    emit(
+      state.copyWith(
+        dialog: () => state.dialog!.copyWith(ableton: () => still),
+      ),
+    );
+  }
+
+  /// The deepest level of [at] that [library] still lists.
+  AbletonBrowse _listed(AbletonBrowse at, AbletonLibrary library) {
+    final device = at.device == null ? null : library.byDevice(at.device!);
+    if (device == null) return const AbletonBrowse();
+    final folder = device.folders.where((f) => f.name == at.folder).firstOrNull;
+    if (folder == null) return AbletonBrowse(device: at.device);
+    if (at.pick != null && !folder.presets.any((p) => p.path == at.pick)) {
+      return AbletonBrowse(device: at.device, folder: at.folder);
+    }
+    return at;
+  }
+
+  void _onMidi(MidiConnection midi) {
+    if (isClosed) return;
+    emit(state.copyWith(deviceNames: _names(midi)));
+  }
+
+  void _tell(InstrumentsNotice notice) {
+    if (!isClosed) emit(state.copyWith(notice: notice));
+  }
+
+  void _told(SettingOutcome outcome) {
+    if (!outcome.isOk && outcome.status != SettingStatus.superseded) {
+      _tell(InstrumentsNotice.saveFailed);
+    }
+  }
+
+  /// Shows instrument [id] on the card; the card it leaves drops its
+  /// parameter drafts.
+  void select(String id) {
+    if (state.dialog != null) return;
+    _releaseAll();
+    _discardDrafts();
+    emit(state.copyWith(selectedId: () => id));
+  }
+
+  // The repository's own state: the page's copy arrives a turn later.
+  void _discardDrafts() => _instruments.state.drafts.keys.toList().forEach(
+    _instruments.discardDraft,
+  );
+
+  // ---- the sound dialog ----
+
+  /// Opens the sound dialog to add an instrument, on Electric keys (the
+  /// reference's default).
+  void openAdd() {
+    if (state.dialog != null || _pending != null) return;
+    _releaseAll();
+    final keys = state.sound('keys') ?? _firstSound;
+    if (keys == null) return;
+    emit(
+      state.copyWith(
+        dialog: () => SoundDialog(family: keys.family, choice: keys.id),
+      ),
+    );
+  }
+
+  /// Opens the sound dialog for the selected instrument, on its sound; an
+  /// instrument whose sound this build lacks opens with nothing picked. One
+  /// playing a Live preset opens in the Ableton section ([_browseTo]).
+  void openChooseSound() {
+    final instrument = state.selected;
+    if (state.dialog != null ||
+        _pending != null ||
+        instrument == null ||
+        state.library.isEmpty) {
+      return;
+    }
+    _releaseAll();
+    final sound = state.sound(instrument.soundId);
+    final family = sound?.family ?? state.library.first.family;
+    final ableton = switch (instrument.sound) {
+      final AbletonSound preset when state.ableton != null => _browseTo(preset),
+      _ => null,
+    };
+    emit(
+      state.copyWith(
+        dialog: () => SoundDialog(
+          targetId: instrument.id,
+          family: family,
+          choice: sound?.id,
+          ableton: ableton,
+          openedOn: ableton?.pick,
+        ),
+      ),
+    );
+  }
+
+  /// Where the Ableton section opens for [sound]: the folder of the listed
+  /// preset holding exactly its values, picked; else (its values were
+  /// edited) the one preset of its name, picked, or, when several share
+  /// the name, the first one's folder with nothing picked, since which
+  /// file it came from is unknown; its device when none is listed; the
+  /// device list when its device has no presets listed.
+  AbletonBrowse _browseTo(AbletonSound sound) {
+    final device = state.ableton?.byDevice(sound.device);
+    if (device == null) return const AbletonBrowse();
+    final named = <AbletonPresetEntry>[];
+    for (final folder in device.folders) {
+      for (final entry in folder.presets) {
+        if (entry.sound == sound) {
+          return AbletonBrowse(
+            device: device.device,
+            folder: folder.name,
+            pick: entry.path,
+          );
+        }
+        if (entry.name == sound.presetName) named.add(entry);
+      }
+    }
+    return switch (named) {
+      [] => AbletonBrowse(device: device.device),
+      [final entry] => AbletonBrowse(
+        device: device.device,
+        folder: entry.folder,
+        pick: entry.path,
+      ),
+      [final first, ...] => AbletonBrowse(
+        device: device.device,
+        folder: first.folder,
+      ),
+    };
+  }
+
+  InstrumentSound? get _firstSound =>
+      state.library.isEmpty ? null : state.library.first.sounds.first;
+
+  /// Shows [family]'s sounds and picks its first (the reference's choice).
+  void pickFamily(SoundFamily family) {
+    final dialog = state.dialog;
+    if (dialog == null || (dialog.family == family && dialog.ableton == null)) {
+      return;
+    }
+    final group = state.library.where((g) => g.family == family).firstOrNull;
+    if (group == null) return;
+    _stopListening();
+    emit(
+      state.copyWith(
+        dialog: () => state.dialog!.copyWith(
+          family: family,
+          choice: () => group.sounds.first.id,
+          ableton: () => null,
+        ),
+      ),
+    );
+  }
+
+  /// Shows the Ableton section's device list, with nothing picked; ignored
+  /// where it is shown already, or in a build that reads no presets.
+  void openAbleton() {
+    final dialog = state.dialog;
+    if (dialog == null || dialog.ableton != null || state.ableton == null) {
+      return;
+    }
+    _stopListening();
+    emit(
+      state.copyWith(
+        dialog: () =>
+            state.dialog!.copyWith(ableton: () => const AbletonBrowse()),
+      ),
+    );
+  }
+
+  /// Goes to a level of the Ableton section: the device list, [device]'s
+  /// folders, or its [folder]'s presets, with nothing picked.
+  void browseAbleton({String? device, String? folder}) {
+    final dialog = state.dialog;
+    final at = AbletonBrowse(device: device, folder: folder);
+    if (dialog == null || dialog.ableton == null || dialog.ableton == at) {
+      return;
+    }
+    _stopListening();
+    emit(
+      state.copyWith(dialog: () => state.dialog!.copyWith(ableton: () => at)),
+    );
+  }
+
+  /// Picks the preset at [path] in the open folder. A preset that cannot
+  /// play is picked too, so the status line says why, but Listen and the
+  /// confirm stay off.
+  void pickPreset(String path) {
+    final dialog = state.dialog;
+    final at = dialog?.ableton;
+    if (dialog == null || at == null || at.folder == null || at.pick == path) {
+      return;
+    }
+    _stopListening();
+    emit(
+      state.copyWith(
+        dialog: () => state.dialog!.copyWith(
+          ableton: () =>
+              AbletonBrowse(device: at.device, folder: at.folder, pick: path),
+        ),
+      ),
+    );
+  }
+
+  /// Reads Internal and every plugged-in drive for presets again (Look
+  /// again).
+  void lookAgain() {
+    if (_ableton case final library?) unawaited(library.rescan());
+  }
+
+  /// Picks [soundId]. Picking only picks: Listen auditions it.
+  void pickSound(String soundId) {
+    final dialog = state.dialog;
+    if (dialog == null || dialog.choice == soundId) return;
+    _stopListening();
+    emit(
+      state.copyWith(
+        dialog: () => state.dialog!.copyWith(choice: () => soundId),
+      ),
+    );
+  }
+
+  /// Starts or stops the audition of the picked sound, holding
+  /// [auditionNote] until stopped (C3 for a Live preset). Choosing a sound
+  /// plays it on the instrument; adding plays it as a new instrument that
+  /// is never saved ([InstrumentSettings.auditionNew]). Ignored while Use
+  /// sound runs, and with nothing playable picked; stopping always works.
+  void toggleListen() {
+    final dialog = state.dialog;
+    if (dialog == null) return;
+    if (dialog.listening) {
+      _stopListening();
+      return;
+    }
+    final sound = state.dialogSound;
+    if (sound == null || _pending != null) return;
+    final note = switch (sound) {
+      PatchSound(:final id) => auditionNote(state.sound(id)),
+      AbletonSound() => auditionNote(null),
+    };
+    if (dialog.targetId case final target?) {
+      if (!_instruments.listen(target, sound).isOk) return;
+      _auditionToken = _instruments.notes.press(target, [note]);
+    } else {
+      final refused = switch (_settings.auditionNew(sound, note: note)) {
+        NewAudition.playing => null,
+        NewAudition.full => InstrumentsNotice.full,
+        NewAudition.tombstoned => InstrumentsNotice.tombstoned,
+        NewAudition.refused => InstrumentsNotice.auditionFailed,
+      };
+      if (refused != null) {
+        _tell(refused);
+        return;
+      }
+    }
+    emit(state.copyWith(dialog: () => dialog.copyWith(listening: true)));
+  }
+
+  /// Adds an instrument playing [sound] named [name] (numbered when the
+  /// name is taken) and returns its id, or tells why it could not.
+  Future<String?> _add(Sound sound, String name) async {
+    final before = {for (final i in _settings.confirmed.instruments) i.id};
+    final unique = _unique(name);
+    final added = await switch (sound) {
+      PatchSound(:final id) => _settings.add(soundId: id, name: unique),
+      final AbletonSound preset => _settings.addAbletonPreset(
+        sound: preset,
+        name: unique,
+      ),
+    };
+    if (isClosed) return null;
+    if (added.refusal != null) {
+      _tell(
+        added.refusal == AddRefusal.full
+            ? InstrumentsNotice.full
+            : InstrumentsNotice.tombstoned,
+      );
+      return null;
+    }
+    if (added.outcome case final outcome?) _told(outcome);
+    if (added.hearLive case final hearLive?) _told(hearLive);
+    for (final i in _settings.confirmed.instruments) {
+      if (!before.contains(i.id)) return i.id;
+    }
+    return null;
+  }
+
+  /// Ends the audition, if any: the note stops, the instrument plays its
+  /// saved sound again, and a new instrument's audition is discarded.
+  void _stopListening() {
+    final token = _auditionToken;
+    if (token != null) _instruments.notes.release(token);
+    _auditionToken = null;
+    final dialog = state.dialog;
+    final target = dialog?.targetId;
+    if (target != null && _instruments.state.auditions.containsKey(target)) {
+      _instruments.cancelAudition(target);
+    }
+    _settings.discardNewAudition();
+    if (dialog != null && dialog.listening) {
+      emit(state.copyWith(dialog: () => dialog.copyWith(listening: false)));
+    }
+  }
+
+  /// Closes the dialog with nothing changed: the audition ends and nothing
+  /// was saved.
+  void cancelDialog() {
+    if (state.dialog == null) return;
+    _stopListening();
+    emit(state.copyWith(dialog: () => null));
+  }
+
+  /// Adds an instrument named [name] playing the picked sound, or gives the
+  /// selected instrument the picked sound: a Segno sound with its defaults,
+  /// or a Live preset's values. One at a time: the dialog and Listen wait
+  /// until it is done. Ignored on the Live preset the dialog opened on
+  /// ([InstrumentsPageState.dialogConfirms]).
+  Future<void> confirmDialog({required String name}) {
+    final dialog = state.dialog;
+    final sound = state.dialogSound;
+    if (dialog == null ||
+        sound == null ||
+        !state.dialogConfirms ||
+        _pending != null) {
+      return Future<void>.value();
+    }
+    _stopListening();
+    emit(state.copyWith(dialog: () => null, saving: true));
+    return _pending = _confirm(dialog, sound, name).whenComplete(() {
+      _pending = null;
+      if (!isClosed) emit(state.copyWith(saving: false));
+    });
+  }
+
+  Future<void> _confirm(SoundDialog dialog, Sound sound, String name) async {
+    final target = dialog.targetId;
+    if (target == null) {
+      final id = await _add(sound, name);
+      if (id != null && !isClosed) emit(state.copyWith(selectedId: () => id));
+      return;
+    }
+    final instrument = _settings.confirmed.byId(target);
+    if (instrument == null) return;
+    final same = switch (sound) {
+      PatchSound(:final id) => instrument.soundId == id,
+      AbletonSound() => instrument.sound == sound,
+    };
+    if (same && !state.runtime.unavailable.contains(target)) return;
+    _told(await switch (sound) {
+      PatchSound(:final id) => _settings.chooseSound(target, id),
+      final AbletonSound preset => _settings.chooseAbletonPreset(
+        target,
+        preset,
+      ),
+    });
+  }
+
+  /// [base], or [base] with the next free number when another instrument
+  /// has that name.
+  String _unique(String base) {
+    final taken = {
+      for (final i in state.runtime.workingCopy.instruments) i.name,
+    };
+    if (!taken.contains(base)) return base;
+    for (var n = 2; ; n++) {
+      final candidate = '$base $n';
+      if (!taken.contains(candidate)) return candidate;
+    }
+  }
+
+  // ---- the selected instrument ----
+
+  /// Renames the selected instrument.
+  Future<void> rename(String name) async {
+    final instrument = state.selected;
+    final trimmed = name.trim();
+    if (instrument == null || trimmed.isEmpty || trimmed == instrument.name) {
+      return;
+    }
+    _told(await _settings.rename(instrument.id, trimmed));
+  }
+
+  /// Removes the selected instrument, or says why it cannot.
+  Future<void> remove() async {
+    final instrument = state.selected;
+    if (instrument == null) return;
+    _releaseAll();
+    final result = await _settings.remove(instrument.id);
+    if (isClosed) return;
+    switch (result.refusal) {
+      case RemoveRefusal.capturing:
+        _tell(InstrumentsNotice.capturing);
+        return;
+      case RemoveRefusal.notCleared:
+        _tell(InstrumentsNotice.notCleared);
+      case RemoveRefusal.unknown:
+        return;
+      case null:
+        final outcome = result.outcome;
+        if (outcome != null && !outcome.isOk) {
+          _told(outcome);
+          return;
+        }
+        if (_settings.confirmed.tombstones.any(
+          (t) => t.slot == instrument.slot,
+        )) {
+          _tell(InstrumentsNotice.removedKeepsLabel);
+        }
+    }
+    final rest = state.instruments;
+    emit(state.copyWith(selectedId: () => rest.isEmpty ? null : rest.first.id));
+  }
+
+  /// Sets instrument [id]'s parameter [index] to [value] (0..100) as a
+  /// draft: audible, not saved until [commitParams].
+  void setParam(String id, int index, double value) {
+    _instruments.setParamDraft(id, index, value.clamp(0, 100));
+  }
+
+  /// Saves instrument [id]'s parameter draft.
+  Future<void> commitParams(String id) async {
+    if (!_instruments.state.drafts.containsKey(id)) return;
+    _told(await _settings.commitParams(id));
+  }
+
+  /// Drops instrument [id]'s parameter draft: the saved values play again.
+  void discardParams(String id) => _instruments.discardDraft(id);
+
+  /// Returns instrument [id]'s parameter [index] to the sound's default and
+  /// saves it.
+  Future<void> resetParam(String id, int index) async {
+    final instrument = state.runtime.workingCopy.byId(id);
+    final defaults = instrument == null
+        ? null
+        : state.sound(instrument.soundId)?.defaults;
+    if (defaults == null) return;
+    setParam(id, index, defaults[index]);
+    await commitParams(id);
+  }
+
+  /// Turns the selected instrument's MIDI input on or off.
+  Future<void> setMidiEnabled({required bool enabled}) async {
+    final instrument = state.selected;
+    if (instrument == null) return;
+    _told(
+      await _settings.setMidiInput(
+        instrument.id,
+        instrument.midi.copyWith(enabled: enabled),
+      ),
+    );
+  }
+
+  /// Turns the selected instrument's computer keys on or off.
+  Future<void> setComputerKeysEnabled({required bool enabled}) async {
+    final instrument = state.selected;
+    if (instrument == null) return;
+    _told(
+      await _settings.setComputerKeys(
+        instrument.id,
+        ComputerKeys(enabled: enabled, mappings: instrument.keys.mappings),
+      ),
+    );
+  }
+
+  /// Sends the selected instrument's slot to the engine again after its
+  /// audio could not start.
+  void retryAudio() {
+    final instrument = state.selected;
+    if (instrument != null) _instruments.retryAudio(instrument.id);
+  }
+
+  /// Returns the voice limit to its default.
+  void restoreVoiceLimit() => _instruments.restoreVoiceLimit();
+
+  // ---- the touch keyboard ----
+
+  /// Starts [note] on the selected instrument for [pointer].
+  void press(int pointer, int note) {
+    final instrument = state.selected;
+    if (instrument == null || state.dialog != null) return;
+    release(pointer);
+    final token = _instruments.notes.press(instrument.id, [note]);
+    if (token == null) return;
+    _tokens[pointer] = token;
+    emit(state.copyWith(held: {...state.held, pointer: note}));
+  }
+
+  /// Ends [pointer]'s note.
+  void release(int pointer) {
+    final token = _tokens.remove(pointer);
+    if (token == null) return;
+    _instruments.notes.release(token);
+    emit(state.copyWith(held: {...state.held}..remove(pointer)));
+  }
+
+  void _releaseAll() => _tokens.keys.toList().forEach(release);
+
+  /// The app went to the background: every note Dart holds here stops and
+  /// the audition ends, a new instrument's discarded.
+  void pause() {
+    _releaseAll();
+    _stopListening();
+  }
+
+  @override
+  Future<void> close() async {
+    _releaseAll();
+    _stopListening();
+    _discardDrafts();
+    for (final s in _subscriptions) {
+      await s.cancel();
+    }
+    await super.close();
+  }
+}

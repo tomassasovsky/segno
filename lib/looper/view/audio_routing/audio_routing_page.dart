@@ -1,4 +1,7 @@
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/instruments/application/instrument_settings.dart';
+import 'package:segno/instruments/view/instruments_page.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/view/audio_routing/audio_routing_tabs.dart';
 import 'package:segno/looper/view/audio_routing/input_setup_tab.dart';
@@ -8,6 +11,7 @@ import 'package:segno/looper/view/audio_routing/recording_inputs_tab.dart';
 import 'package:segno/looper/view/audio_routing/routing_names_page.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_frame.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
+import 'package:segno/theme/theme.dart';
 
 /// Which Audio routing task the page is showing.
 ///
@@ -32,10 +36,17 @@ enum AudioRoutingTab {
 /// `21 Audio routing` section, four tasks behind one frame.
 class AudioRoutingPage extends StatefulWidget {
   /// Creates an [AudioRoutingPage] opened on [initial].
-  const new({this.initial = AudioRoutingTab.setup, super.key});
+  const new({
+    this.initial = AudioRoutingTab.setup,
+    this.instruments = false,
+    super.key,
+  });
 
   /// The task the page opens on.
   final AudioRoutingTab initial;
+
+  /// Whether the page opens on Instruments, over [initial].
+  final bool instruments;
 
   @override
   State<AudioRoutingPage> createState() => _AudioRoutingPageState();
@@ -51,6 +62,15 @@ class _AudioRoutingPageState extends State<AudioRoutingPage> {
   /// task it was opened from rather than out to Settings.
   RoutingNames? _names;
 
+  /// Whether the Instruments page is shown over the tasks: a page state
+  /// like the names list, so its Back returns to the task it came from.
+  late bool _instruments = widget.instruments;
+
+  void _openTab(AudioRoutingTab tab) => setState(() {
+    _instruments = false;
+    _tab = tab;
+  });
+
   /// Which side the header action names, given the task in view.
   RoutingNames get _side => switch (_tab) {
     AudioRoutingTab.setup || AudioRoutingTab.record => RoutingNames.inputs,
@@ -59,6 +79,10 @@ class _AudioRoutingPageState extends State<AudioRoutingPage> {
   };
 
   void _back() {
+    if (_instruments) {
+      setState(() => _instruments = false);
+      return;
+    }
     if (_names != null) {
       setState(() => _names = null);
       return;
@@ -75,17 +99,35 @@ class _AudioRoutingPageState extends State<AudioRoutingPage> {
     // its children in its content box under the top bar — so every `top`
     // below is the pen's screen y minus the 96 px top bar.
     final names = _names;
+    // Instruments need their settings, which a build without instruments
+    // (and a test that gives none) does not provide.
+    final instruments = context.read<InstrumentSettings?>() != null;
     return Scaffold(
       body: LoopSettingsFrame(
-        crumb: l10n.loopSettingsCrumb,
-        title: switch (names) {
-          null => l10n.routingTitle,
-          RoutingNames.inputs => l10n.routingInputNames,
-          RoutingNames.outputs => l10n.routingOutputNames,
-        },
+        crumb: _instruments
+            ? l10n.settingsCrumb(l10n.routingTitle)
+            : l10n.loopSettingsCrumb,
+        title: _instruments
+            ? l10n.instrumentsTitle
+            : switch (names) {
+                null => l10n.routingTitle,
+                RoutingNames.inputs => l10n.routingInputNames,
+                RoutingNames.outputs => l10n.routingOutputNames,
+              },
+        // The Instruments page puts its strip in the title row.
+        titleRight: _instruments ? 1856 - 250 : 0,
         onBack: _back,
         onStage: _stage,
-        children: names != null
+        children: _instruments
+            ? [
+                Positioned.fill(
+                  child: InstrumentsPage(
+                    onOutputs: () => _openTab(AudioRoutingTab.outputs),
+                    onRecordingInputs: () => _openTab(AudioRoutingTab.record),
+                  ),
+                ),
+              ]
+            : names != null
             ? [RoutingNamesList(side: names)]
             : [
                 Positioned(
@@ -109,6 +151,21 @@ class _AudioRoutingPageState extends State<AudioRoutingPage> {
                     onTap: () => setState(() => _names = _side),
                   ),
                 ),
+                if (instruments)
+                  Positioned(
+                    // The quiet Instruments action, beside the names.
+                    right:
+                        (_side == RoutingNames.inputs ? 182 : 201) +
+                        context.spacing.md,
+                    top: 32,
+                    child: LoopOutlinedButton(
+                      key: const Key('routing_instruments_action'),
+                      width: 170,
+                      fitLabel: true,
+                      label: l10n.instrumentsTitle,
+                      onTap: () => setState(() => _instruments = true),
+                    ),
+                  ),
                 Positioned.fill(
                   child: KeyedSubtree(
                     key: ValueKey(_tab),

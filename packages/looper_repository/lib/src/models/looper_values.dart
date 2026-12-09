@@ -182,6 +182,16 @@ const double kMinInputTrimDb = engine.kMinInputTrimDb;
 /// Hardware channels the engine can open per direction.
 const int kMaxChannels = engine.kMaxChannels;
 
+/// The source index of instrument slot 0 (#1197): slot `k` is source
+/// `kInstrumentSourceBase + k` wherever a source is named.
+const int kInstrumentSourceBase = engine.kInstrumentSourceBase;
+
+/// The size of the source index space: the device channels
+/// `[0, kMaxChannels)` and the instrument slots
+/// `[kInstrumentSourceBase, kMaxSources)`. Lane inputs, live monitors and
+/// input pan take any source; trim and stereo pairs stay physical.
+const int kMaxSources = engine.kMaxSources;
+
 /// Lanes one track can hold.
 const int kMaxLanes = engine.kMaxLanes;
 

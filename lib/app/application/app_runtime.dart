@@ -111,6 +111,8 @@ class AppRuntime {
             looper: repository,
             instruments: instruments,
             settings: settings,
+            mix: mix,
+            fxPersistence: fxPersistence,
           );
     owners = SettingsOwners([
       ...tempo.owners,
@@ -218,6 +220,7 @@ class AppRuntime {
           player: backingPlayer,
           settings: backingSettings,
         ),
+        instruments: this.instruments,
       ),
       controls: sessions.controls,
       renameTracks: (names) async {

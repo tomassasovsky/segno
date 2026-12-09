@@ -8,8 +8,7 @@ void main() {
     id: id,
     slot: slot,
     name: id,
-    soundId: 'pad',
-    params: const [0, 0, 0],
+    sound: const PatchSound(id: 'pad', params: [0, 0, 0]),
     midi: midi,
   );
 

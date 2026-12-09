@@ -18,12 +18,14 @@ String controlValueReadout(
   ),
   TrackPanTarget() ||
   InputPanTarget() ||
+  InstrumentPanTarget() ||
   PairBalanceTarget() ||
   OutputBalanceTarget() => routingPlacementLabel(
     l10n,
     (target as MixValueTarget).toDomain(normalized),
   ),
-  MonitorVolumeTarget() => '${(target.toDomain(normalized) * 100).round()}%',
+  MonitorVolumeTarget() || InstrumentLevelTarget() =>
+    '${((target as MixValueTarget).toDomain(normalized) * 100).round()}%',
   OutputLevelTarget() || FxParamTarget() => '${(normalized * 100).round()}%',
   ClickVolumeTarget() => l10n.loopClickVolumeReadout(
     (target.toDomain(normalized) * 100).round(),

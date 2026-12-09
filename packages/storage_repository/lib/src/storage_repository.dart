@@ -16,6 +16,7 @@ import 'package:storage_repository/src/models/storage_destination.dart';
 import 'package:storage_repository/src/models/storage_failure.dart';
 import 'package:storage_repository/src/models/storage_volume.dart';
 import 'package:storage_repository/src/write_lease.dart';
+import 'package:storage_repository/src/yielding_read.dart';
 import 'package:usb_storage_client/usb_storage_client.dart';
 
 /// An update package file [StorageRepository.listUpdatePackages] found: the
@@ -85,6 +86,7 @@ class StorageRepository implements ActiveOperationSource {
     this.ejectTimeout = const Duration(seconds: 20),
     this.ejectServedTimeout = const Duration(minutes: 2),
     this.volumeLossGrace = const Duration(seconds: 10),
+    this.readerStopTimeout = const Duration(seconds: 5),
     @visibleForTesting CopyBytes? copyBytes,
   }) : _guards = guards,
        _copyBytes = copyBytes ?? copyChunks {
@@ -118,6 +120,10 @@ class StorageRepository implements ActiveOperationSource {
   /// detach runs, which can queue behind another drive's attach.
   final Duration volumeLossGrace;
 
+  /// How long an eject waits for the [YieldingRead]s on its volume to let
+  /// go before it asks the helper to unmount anyway.
+  final Duration readerStopTimeout;
+
   final UsbStorageClient _client;
   final Future<String> Function() _exportsRoot;
   final StorageVolume? Function(String path) _volumeSpace;
@@ -128,7 +134,17 @@ class StorageRepository implements ActiveOperationSource {
   late final StreamSubscription<List<RemovableVolumeRecord>> _subscription;
   final _volumeListeners = <StreamController<List<RemovableVolume>>>{};
   final _phaseListeners = <StreamController<EjectPhase>>{};
+  final _readerListeners = <StreamController<Map<int, Set<ReadPurpose>>>>{};
   final _leases = <HeldLease>[];
+  final _readers = <YieldingRead>[];
+
+  /// The volume whose readers an eject is stopping before it files its
+  /// request; it reads `ejecting` meanwhile, and the guard table sees an
+  /// eject of it.
+  int? _quieting;
+
+  /// Whether [cancelEject] withdrew the eject while its readers stopped.
+  bool _quietCancelled = false;
   final _settledWaiters = <Completer<void>>[];
   final _liveParts = <String>{};
   final _sweptDirectories = <String>{};
@@ -163,13 +179,32 @@ class StorageRepository implements ActiveOperationSource {
   // In flight now, or taken by the helper and still unanswered after the
   // eject gave up waiting: either way the drive may be unmounting.
   bool _ejecting(int generation) =>
-      _eject?.generation == generation || _unanswered.containsKey(generation);
+      _eject?.generation == generation ||
+      _quieting == generation ||
+      _unanswered.containsKey(generation);
 
   /// Whether an eject is in flight: the current phase for each new listener,
   /// then every change.
   Stream<EjectPhase> get ejectPhase => _replaying(_phaseListeners, _phase);
 
-  EjectPhase _phase() => _eject == null ? EjectPhase.idle : EjectPhase.ejecting;
+  /// What each volume is being read for by reads that give way
+  /// ([beginYieldingRead]), by generation, for the Storage page: the
+  /// current map for each new listener, then every read beginning or
+  /// ending. A volume nobody reads is absent.
+  Stream<Map<int, Set<ReadPurpose>>> get readers =>
+      _replaying(_readerListeners, _readPurposes);
+
+  Map<int, Set<ReadPurpose>> _readPurposes() {
+    final purposes = <int, Set<ReadPurpose>>{};
+    for (final read in _readers) {
+      (purposes[read.generation] ??= {}).add(read.purpose);
+    }
+    return purposes;
+  }
+
+  EjectPhase _phase() => _eject == null && _quieting == null
+      ? EjectPhase.idle
+      : EjectPhase.ejecting;
 
   // One controller per listener, seeded inside onListen: nothing that
   // happens between subscribing and the first event can be missed.
@@ -208,6 +243,14 @@ class StorageRepository implements ActiveOperationSource {
         held.markLost(StorageFailure.volumeLost(target.generation));
       }
     }
+    // A read that gives way stops once its volume cannot be read.
+    for (final read in List.of(_readers)) {
+      final status = next[read.generation]?.status;
+      if (status != RemovableVolumeRecordStatus.mounted &&
+          status != RemovableVolumeRecordStatus.readOnly) {
+        read.requestStop();
+      }
+    }
     _records = next;
     // A taken eject that outlived the wait is over once the drive answers
     // (its record names the request, or turns ejected) or goes.
@@ -225,6 +268,14 @@ class StorageRepository implements ActiveOperationSource {
     final list = current;
     for (final listener in _volumeListeners) {
       listener.add(list);
+    }
+  }
+
+  void _publishReaders() {
+    final purposes = _readPurposes();
+    for (final listener in _readerListeners) {
+      // A read let go after [dispose] finds its listeners closed.
+      if (!listener.isClosed) listener.add(purposes);
     }
   }
 
@@ -248,7 +299,10 @@ class StorageRepository implements ActiveOperationSource {
 
   /// Whether a write or an eject is in progress (shutdown's guard, §7.8).
   bool get transferInFlight =>
-      _leases.isNotEmpty || _eject != null || _unanswered.isNotEmpty;
+      _leases.isNotEmpty ||
+      _eject != null ||
+      _quieting != null ||
+      _unanswered.isNotEmpty;
 
   /// Completes once no lease is held and no eject is in flight; at once when
   /// none is. Restart and shutdown wait on it before they halt (§7.8).
@@ -308,6 +362,48 @@ class StorageRepository implements ActiveOperationSource {
     );
     _leases.add(held);
     return held;
+  }
+
+  // ---- reads that give way ------------------------------------------------
+
+  /// The reads that give way held on volume [generation], for the Storage
+  /// page to name beside Eject (they never disable it).
+  List<YieldingRead> readersOn(int generation) => [
+    for (final read in _readers)
+      if (read.generation == generation) read,
+  ];
+
+  /// Begins a read of volume [generation] for [purpose] that gives way to
+  /// its eject ([YieldingRead]): no eject is refused for it. Null when the
+  /// volume cannot be read now: it is gone, not mounted or being ejected.
+  /// The reader must stop when [YieldingRead.stopRequested] completes and
+  /// [YieldingRead.release] it in every case.
+  YieldingRead? beginYieldingRead(int generation, ReadPurpose purpose) {
+    if (_ejecting(generation) || _mountedPath(generation) == null) {
+      return null;
+    }
+    final read = YieldingRead(
+      generation: generation,
+      purpose: purpose,
+      onRelease: (read) {
+        _readers.remove(read);
+        _publishReaders();
+      },
+    );
+    _readers.add(read);
+    _publishReaders();
+    return read;
+  }
+
+  /// Asks every reader on [generation] to stop and waits for them to let
+  /// go, for [readerStopTimeout] at most.
+  Future<void> _stopReaders(int generation) async {
+    final readers = readersOn(generation);
+    for (final read in readers) {
+      read.requestStop();
+    }
+    await Future.wait([for (final read in readers) read.released])
+        .timeout(readerStopTimeout, onTimeout: () => const []);
   }
 
   /// Runs [body] under a lease on [target] for [purpose], with the
@@ -382,7 +478,10 @@ class StorageRepository implements ActiveOperationSource {
   ///
   /// Refused with [EjectRefused] while any lease holds the volume, before any
   /// request is written, and with a [StateError] while another eject is in
-  /// flight. Otherwise files the request, reports [EjectPhase.ejecting], and
+  /// flight. A [YieldingRead] on the volume never refuses it: the eject
+  /// reports [EjectPhase.ejecting], asks the read to stop and waits for it
+  /// to let go ([readerStopTimeout] at most) before it files the request.
+  /// Otherwise files the request, reports [EjectPhase.ejecting], and
   /// completes with the outcome: safe to remove once the helper reports the
   /// volume ejected; failed with the helper's reason (`busy`, `error`), with
   /// `removed` if the drive is pulled first, with `error` if the request
@@ -404,22 +503,36 @@ class StorageRepository implements ActiveOperationSource {
   /// shutdown); the eject in flight is then reported through
   /// [activeOperations].
   Future<EjectOutcome> eject(int generation) async {
-    final holders = leasesOn(StorageDestination.removable(generation));
-    if (holders.isNotEmpty) throw EjectRefused(holders);
-    if (_eject != null) throw StateError('an eject is already in flight');
-    if (!_records.containsKey(generation)) {
-      return const EjectOutcome.failed('removed');
+    if (_refusedEject(generation) case final refused?) return refused;
+    if (readersOn(generation).isNotEmpty) {
+      _quieting = generation;
+      _quietCancelled = false;
+      _publishPhase();
+      _publishVolumes();
+      await _stopReaders(generation);
+      // From here to `_eject` below runs in one step, so no listener sees
+      // the eject end between the wait and the request.
+      _quieting = null;
+      void ended() {
+        _publishPhase();
+        _publishVolumes();
+        _notifySettled();
+      }
+
+      if (_quietCancelled) {
+        // Withdrawn while the readers stopped: nothing was filed, and the
+        // drive is readable again.
+        ended();
+        return const EjectOutcome.cancelled();
+      }
+      // The drive may have been pulled while the readers stopped. Nothing
+      // else can begin on it meanwhile: it reads `ejecting`, so a lease or
+      // a guard that conflicts with an eject is refused.
+      if (!_records.containsKey(generation)) {
+        ended();
+        return const EjectOutcome.failed('removed');
+      }
     }
-    if (_unanswered.containsKey(generation)) {
-      return const EjectOutcome.failed(stillEjecting);
-    }
-    _guards
-        .enter(
-          GuardKind.eject,
-          GuardScope.removable(generation),
-          purpose: ejectPurpose,
-        )
-        .release();
     final eject = _Eject(generation, _client.requestEject(generation));
     _eject = eject;
     _publishPhase();
@@ -459,12 +572,18 @@ class StorageRepository implements ActiveOperationSource {
   }
 
   /// Withdraws the eject in flight if the helper has not taken it yet, and
-  /// says whether it did; the eject then completes cancelled. `false` when
+  /// says whether it did; the eject then completes cancelled. An eject still
+  /// waiting for its volume's readers to stop has filed nothing, so it is
+  /// always withdrawn: it completes cancelled once they have. `false` when
   /// nothing is in flight, and when the helper has already taken the request:
   /// it is syncing and unmounting, the eject carries on and completes with
   /// the helper's answer, and a caller should say so rather than look as if
   /// the cancel worked.
   Future<bool> cancelEject() async {
+    if (_eject == null && _quieting != null) {
+      _quietCancelled = true;
+      return true;
+    }
     final eject = _eject;
     if (eject == null) return false;
     final String requestId;
@@ -487,8 +606,34 @@ class StorageRepository implements ActiveOperationSource {
   /// What an eject is called in the guard table.
   static const String ejectPurpose = 'eject';
 
-  /// The leases (as `transfer`) and the eject in flight or still unanswered
-  /// (as `eject`), for the guard table. Recording leases are left out: the
+  /// Why [eject] cannot go ahead for [generation] now, as it answers:
+  /// thrown when a lease, another eject or the guard table refuses it, an
+  /// outcome when the drive is gone or still ejecting; null when it may.
+  EjectOutcome? _refusedEject(int generation) {
+    final holders = leasesOn(StorageDestination.removable(generation));
+    if (holders.isNotEmpty) throw EjectRefused(holders);
+    if (_eject != null || _quieting != null) {
+      throw StateError('an eject is already in flight');
+    }
+    if (!_records.containsKey(generation)) {
+      return const EjectOutcome.failed('removed');
+    }
+    if (_unanswered.containsKey(generation)) {
+      return const EjectOutcome.failed(stillEjecting);
+    }
+    _guards
+        .enter(
+          GuardKind.eject,
+          GuardScope.removable(generation),
+          purpose: ejectPurpose,
+        )
+        .release();
+    return null;
+  }
+
+  /// The leases (as `transfer`) and the eject in flight, waiting for its
+  /// volume's readers, or still unanswered (as `eject`), for the guard
+  /// table. Recording leases are left out: the
   /// take reports itself as `capture`.
   @override
   Iterable<ActiveOperation> get activeOperations => [
@@ -499,7 +644,11 @@ class StorageRepository implements ActiveOperationSource {
           scope: _scopeOf(held.target),
           purpose: held.purpose.name,
         ),
-    for (final generation in {?_eject?.generation, ..._unanswered.keys})
+    for (final generation in {
+      ?_eject?.generation,
+      ?_quieting,
+      ..._unanswered.keys,
+    })
       ActiveOperation(
         kind: GuardKind.eject,
         scope: GuardScope.removable(generation),
@@ -1107,7 +1256,11 @@ class StorageRepository implements ActiveOperationSource {
   /// left to their holders.
   Future<void> dispose() async {
     await _subscription.cancel();
-    for (final listener in [..._volumeListeners, ..._phaseListeners]) {
+    for (final listener in [
+      ..._volumeListeners,
+      ..._phaseListeners,
+      ..._readerListeners,
+    ]) {
       await listener.close();
     }
   }

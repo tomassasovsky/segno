@@ -178,6 +178,47 @@ void main() {
     },
   );
 
+  test("an instrument's level and pan exist only while it does (#1197)", () {
+    const level = InstrumentLevelTarget('keys-1');
+    const pan = InstrumentPanTarget('keys-1');
+    expect(readControlRig(looper).valueResolves(level), isFalse);
+    looper.setInstrumentSources(const [
+      LiveSource.instrument(
+        slot: 0,
+        instrument: 'keys-1',
+        name: 'Electric keys',
+      ),
+    ]);
+    expect(
+      looper.setMonitorVolume(input: kInstrumentSourceBase, volume: .75),
+      EngineResult.ok,
+    );
+    var rig = readControlRig(looper);
+    expect(rig.valueResolves(level), isTrue);
+    expect(rig.valueResolves(pan), isTrue);
+    expect(rig.instrumentNames, {'keys-1': 'Electric keys'});
+    expect(LooperRigReads(looper).value(level), .75);
+    // Removed, and a new instrument of the same sound in the same slot: the
+    // old binding stays unavailable rather than driving the new one.
+    looper.setInstrumentSources(const [
+      LiveSource.instrument(
+        slot: 0,
+        instrument: 'keys-2',
+        name: 'Electric keys',
+      ),
+    ]);
+    rig = readControlRig(looper);
+    expect(rig.valueResolves(level), isFalse);
+    expect(rig.valueResolves(pan), isFalse);
+    expect(LooperRigReads(looper).value(level), isNull);
+    expect(rig.valueResolves(const InstrumentLevelTarget('keys-2')), isTrue);
+    // The slot's index form is never offered for an instrument.
+    expect(
+      rig.valueResolves(const MonitorVolumeTarget(kInstrumentSourceBase)),
+      isFalse,
+    );
+  });
+
   test("the live reads give a parameter in its rack's range, a Mixer value "
       'and the master gain', () {
     final live = LooperRigReads(looper);

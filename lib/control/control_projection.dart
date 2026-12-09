@@ -478,9 +478,13 @@ List<PedalLedState?> projectPedalLights(
           : null,
     _ when mode == InteractionMode.mixer =>
       FootMixerProjection.pedalRoles[button]!.slot != null &&
+              overlay.footMixer.channel != null &&
               overlay.footMixer.channel ==
-                  overlay.footMixer.page * 4 +
-                      FootMixerProjection.pedalRoles[button]!.slot!
+                  footMixerSlotChannel(
+                    looper,
+                    overlay.footMixer,
+                    FootMixerProjection.pedalRoles[button]!.slot!,
+                  )
           ? PedalLedState.selected
           : null,
     PedalButton.bank =>

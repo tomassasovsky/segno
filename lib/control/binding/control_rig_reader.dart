@@ -30,6 +30,10 @@ ControlRig readControlRig(LooperRepository looper) {
     bindingTargets: looper.availableBindingTargets(),
     paramTargets: looper.availableFxParamTargets(),
     mixTargets: looper.availableMixValueTargets(),
+    instrumentNames: {
+      for (final source in looper.state.liveSources)
+        ?source.instrument: source.name,
+    },
   );
 }
 
@@ -64,7 +68,13 @@ final class LooperRigReads implements RigReads {
     },
     MixValueTarget() =>
       hasMixControl(target)
-          ? mixValueIn(_looper.mixSettingsSnapshot, target)
+          ? switch (_looper.resolveMixTarget(target)) {
+              final resolved? => mixValueIn(
+                _looper.mixSettingsSnapshot,
+                resolved,
+              ),
+              null => null,
+            }
           : null,
     MasterGainTarget() => _looper.masterGain,
     OwnedValueTarget() => null,

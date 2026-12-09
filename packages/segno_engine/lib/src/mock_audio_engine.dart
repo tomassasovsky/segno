@@ -205,8 +205,12 @@ class MockAudioEngine with SimulatedInstruments implements AudioEngine {
   double inputTrimOf({required int input}) =>
       input < 0 || input >= LE_MAX_CHANNELS ? 1 : _inputTrim[input];
 
-  /// Per-input monitor pan (`setMonitorInputPan`), `-1..1`, default centre.
-  final List<double> _monitorPan = List<double>.filled(LE_MAX_CHANNELS, 0);
+  /// Per-source monitor pan (`setMonitorInputPan`), `-1..1`, default centre:
+  /// every monitored source, the instrument slots included (#1197).
+  final List<double> _monitorPan = List<double>.filled(
+    LE_MAX_MONITORED_INPUTS,
+    0,
+  );
 
   /// Output bus facts (slice 3b), one slot per bus the engine can address;
   /// the snapshot publishes the first `(outputs + 1) ~/ 2`. Reset to their
@@ -235,7 +239,7 @@ class MockAudioEngine with SimulatedInstruments implements AudioEngine {
   /// out-of-range input. A read-back seam: the engine snapshot carries no
   /// per-monitor pan, so tests read the mock directly.
   double monitorInputPan({required int input}) =>
-      input < 0 || input >= LE_MAX_CHANNELS ? 0 : _monitorPan[input];
+      input < 0 || input >= LE_MAX_MONITORED_INPUTS ? 0 : _monitorPan[input];
 
   int get _negotiatedInputs {
     final requested = _activeConfig?.inputChannels ?? 0;
@@ -681,7 +685,7 @@ class MockAudioEngine with SimulatedInstruments implements AudioEngine {
         lane >= 8 ||
         channel < 0 ||
         (owner == FxOwner.lane || owner == FxOwner.track) && channel >= 8 ||
-        owner == FxOwner.monitor && channel >= 32 ||
+        owner == FxOwner.monitor && channel >= kMaxMonitoredInputs ||
         owner == FxOwner.output && channel >= 16 ||
         owner == FxOwner.allTracks && channel != 0 ||
         owner != FxOwner.lane && lane != 0 ||

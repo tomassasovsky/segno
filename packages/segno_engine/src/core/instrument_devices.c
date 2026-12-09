@@ -54,7 +54,10 @@
   }                                                                                  \
   static int32_t P##_active_v(const void* d) { return P##_active((const T*)d); }     \
   static int32_t P##_fading_v(const void* d) { return P##_fading((const T*)d); }     \
-  static uint32_t P##_stolen_v(const void* d) { return ((const T*)d)->stolen; }
+  static uint32_t P##_stolen_v(const void* d) { return ((const T*)d)->stolen; }    \
+  static int32_t P##_sustained_v(const void* d) {                                    \
+    return ((const T*)d)->sustain_n > 0;                                             \
+  }
 
 #define LE_DEVICE_ENTRY(ID, T, P, N) LE_DEVICE_ENTRY_SPLIT(ID, T, P, N, P##_set_values_v, NULL)
 
@@ -67,7 +70,7 @@
    P##_held_v,            P##_cut_v,                  P##_set_voice_limit_v, P##_share_clock_v, \
    P##_oldest_v,          P##_fade_oldest_v,                                                \
    P##_set_tempo_v,       P##_render_v,               P##_active_v,    P##_fading_v,        \
-   P##_stolen_v,          PREP}
+   P##_stolen_v,          PREP,                       P##_sustained_v}
 
 LE_DEVICE_FUNCTIONS(le_drift, le_drift)
 LE_DEVICE_FUNCTIONS_BASE(le_operator, le_operator)

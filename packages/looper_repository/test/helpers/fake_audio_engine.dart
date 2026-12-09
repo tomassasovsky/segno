@@ -1620,8 +1620,13 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
   /// Per-input monitor mute passed to [setMonitorInputMute].
   final Map<int, bool> monitorMute = {};
 
+  /// What [setMonitorInputMute] answers; anything but ok is a refusal that
+  /// changes nothing.
+  EngineResult monitorMuteResult = EngineResult.ok;
+
   @override
   EngineResult setMonitorInputMute({required int input, required bool muted}) {
+    if (!monitorMuteResult.isOk) return monitorMuteResult;
     monitorMute[input] = muted;
     calls.add('setMonitorInputMute');
     return EngineResult.ok;

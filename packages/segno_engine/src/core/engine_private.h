@@ -2858,6 +2858,8 @@ struct le_engine {
   _Atomic uint32_t a_inst_events_refused;
   _Atomic uint32_t a_inst_fallback_blocks;
   _Atomic uint32_t a_inst_sustain_refused;
+  /* bit k: a sustain contributor holds slot k (a CC64, a pedal ...) */
+  _Atomic uint32_t a_inst_sustain_mask;
   /* MIDI routes (#1197 Part 2c): two tables, the control thread writes the
    * one the callback is not using and flips `a_inst_routes_live`; the
    * callback acknowledges in `a_inst_routes_seen` at block start. */
