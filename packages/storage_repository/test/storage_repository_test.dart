@@ -310,6 +310,36 @@ void main() {
   });
 
   group('a read that gives way to an eject (SEG-109)', () {
+    test('the volumes stream tells when one begins and when it ends, so '
+        'the Storage page names it at once', () async {
+      repo = h.build(initial: [h.record(1)]);
+      final events = <List<RemovableVolume>>[];
+      final sub = repo.volumes.listen(events.add);
+      await pumpEventQueue();
+      final before = events.length;
+
+      final read = repo.beginYieldingRead(1, ReadPurpose.presetScan)!;
+      await pumpEventQueue();
+      expect(events, hasLength(before + 1));
+      read.release();
+      await pumpEventQueue();
+      expect(events, hasLength(before + 2));
+      expect(events.last, repo.current);
+      expect(repo.readersOn(1), isEmpty);
+      await sub.cancel();
+    });
+
+    test('one let go after dispose tells nobody', () async {
+      repo = h.build(initial: [h.record(1)]);
+      final sub = repo.volumes.listen((_) {});
+      await pumpEventQueue();
+      final read = repo.beginYieldingRead(1, ReadPurpose.presetScan)!;
+      await repo.dispose();
+      read.release();
+      expect(read.isHeld, isFalse);
+      await sub.cancel();
+    });
+
     test('never refuses an eject: the eject asks it to stop, waits for it '
         'to let go, and only then files its request', () async {
       repo = h.build(initial: [h.record(1)]);
@@ -349,6 +379,8 @@ void main() {
       addTearDown(volumeSub.cancel);
       await pumpEventQueue();
       final read = repo.beginYieldingRead(1, ReadPurpose.presetScan)!;
+      // The read beginning is told as a change of the volumes too.
+      await pumpEventQueue();
       phases.clear();
       statuses.clear();
 

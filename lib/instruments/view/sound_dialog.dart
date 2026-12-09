@@ -215,7 +215,9 @@ class SoundDialogView extends StatelessWidget {
                             label: dialog.listening
                                 ? l10n.instrumentsStopListening
                                 : l10n.instrumentsListen,
-                            onTap: playable ? cubit.toggleListen : null,
+                            onTap: playable || dialog.listening
+                                ? cubit.toggleListen
+                                : null,
                           ),
                         ],
                       ),
@@ -238,7 +240,7 @@ class SoundDialogView extends StatelessWidget {
                             padding: 24,
                             tone: PanelButtonTone.selected,
                             label: confirmLabel,
-                            onTap: playable ? confirm : null,
+                            onTap: state.dialogConfirms ? confirm : null,
                           ),
                         ],
                       ),

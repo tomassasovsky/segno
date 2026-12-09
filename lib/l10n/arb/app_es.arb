@@ -3141,6 +3141,8 @@
     "instrumentsAbletonLookAgain": "Buscar de nuevo",
     "instrumentsEditSound": "Editar sonido",
     "instrumentsEditSoundDetail": "{device} · {groups}",
+    "driftStepDown": "Disminuir",
+    "driftStepUp": "Aumentar",
     "driftEditorKeyboard": "Teclado",
     "driftEditorSubtitle": "{device} · {instrument}",
     "driftEditorSaved": "Guardado",

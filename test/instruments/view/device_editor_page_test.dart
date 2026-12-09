@@ -211,4 +211,72 @@ void main() {
     );
     expect(find.byType(DeviceEditorPage), findsNothing);
   });
+
+  testPage('removing the instrument with an option list open closes both', (
+    tester,
+  ) async {
+    await openEditor(tester);
+    await tapKey(tester, 'drift_tab_lfo');
+    await tapKey(tester, 'drift_control_Lfo_Shape');
+    expect(find.byKey(const Key('pedal_choice_0')), findsOneWidget);
+    await act(
+      tester,
+      () => rig.settings.chooseSound(rig.stored.instruments.single.id, 'keys'),
+    );
+    expect(find.byKey(const Key('pedal_choice_0')), findsNothing);
+    expect(find.byType(DeviceEditorPage), findsNothing);
+    expect(find.byKey(const Key('instruments_add')), findsOneWidget);
+  });
+
+  testPage('a slider dragged when its tab or rate mode changes is dropped', (
+    tester,
+  ) async {
+    await openEditor(tester);
+    final before = stored('Oscillator1_Shape');
+    Future<TestGesture> drag(String parameter) async {
+      final gesture = await tester.startGesture(
+        tester.getCenter(
+          find.descendant(
+            of: control(parameter),
+            matching: find.byType(LoopSlider),
+          ),
+        ),
+      );
+      await gesture.moveBy(const Offset(80, 0));
+      await tester.pump();
+      return gesture;
+    }
+
+    final shape = await drag('Oscillator1_Shape');
+    expect(rig.instruments.state.deviceDrafts, isNotEmpty);
+    await tapKey(tester, 'drift_tab_mixer');
+    expect(rig.instruments.state.deviceDrafts, isEmpty);
+    expect(text(tester, 'drift_feedback'), 'Saved');
+    await act(tester, shape.up);
+    expect(stored('Oscillator1_Shape'), before);
+
+    await tapKey(tester, 'drift_tab_lfo');
+    final time = stored('Lfo_Time');
+    final rate = await drag('Lfo_Time');
+    await tapKey(tester, 'drift_option_Lfo_Mode_0');
+    await act(tester, rate.up);
+    expect(stored('Lfo_Mode'), 0);
+    expect(stored('Lfo_Time'), time);
+    expect(rig.instruments.state.deviceDrafts, isEmpty);
+  });
+
+  testPage('steppers read as decrease and increase', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await openEditor(tester);
+    await tapKey(tester, 'drift_tab_voice');
+    for (final label in [
+      'Transpose, Decrease',
+      'Transpose, Increase',
+      'Pitch bend range, Decrease',
+      'Pitch bend range, Increase',
+    ]) {
+      expect(find.bySemanticsLabel(label), findsOneWidget, reason: label);
+    }
+    semantics.dispose();
+  });
 }

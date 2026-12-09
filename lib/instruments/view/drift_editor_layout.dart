@@ -587,6 +587,17 @@ bool driftShows(DriftControl control, Map<String, double> values) {
   return when == null || (values[when.name] ?? 0).round() == when.value;
 }
 
+/// Whether changing [control] shows or hides other controls: a rate mode.
+bool driftSwitchesControls(DriftControl control) =>
+    _modeParameters.contains(control.parameter);
+
+final Set<String> _modeParameters = {
+  for (final tab in DriftTab.values)
+    for (final row in driftRows(tab))
+      for (final c in row.controls)
+        if (c.shownWhen case final shown?) shown.name,
+};
+
 /// [value] of a parameter over [min]..[max] as [control]'s slider
 /// position, 0..1.
 double driftPosition(

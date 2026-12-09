@@ -50,6 +50,7 @@ class SoundDialog extends Equatable {
     this.targetId,
     this.choice,
     this.ableton,
+    this.openedOn,
     this.listening = false,
   });
 
@@ -65,6 +66,12 @@ class SoundDialog extends Equatable {
 
   /// The Ableton section in view, or null while [family]'s sounds are.
   final AbletonBrowse? ableton;
+
+  /// The path of the Live preset the dialog opened on (the instrument's
+  /// own, found in the library), or null. Confirming it changes nothing:
+  /// the instrument may play edited values of it, which a reload would
+  /// wipe, as confirming a patch's own sound keeps its values.
+  final String? openedOn;
 
   /// Whether Listen is playing what is picked.
   final bool listening;
@@ -83,11 +90,19 @@ class SoundDialog extends Equatable {
     family: family ?? this.family,
     choice: choice != null ? choice() : this.choice,
     ableton: ableton != null ? ableton() : this.ableton,
+    openedOn: openedOn,
     listening: listening ?? this.listening,
   );
 
   @override
-  List<Object?> get props => [targetId, family, choice, ableton, listening];
+  List<Object?> get props => [
+    targetId,
+    family,
+    choice,
+    ableton,
+    openedOn,
+    listening,
+  ];
 }
 
 /// What the page tells the player once, as a passing message.
@@ -220,6 +235,14 @@ class InstrumentsPageState extends Equatable {
     return picked == null
         ? null
         : PatchSound(id: picked.id, params: picked.defaults);
+  }
+
+  /// Whether the dialog's confirm would change anything: something
+  /// playable is picked, and it is not the Live preset the dialog opened
+  /// on ([SoundDialog.openedOn]).
+  bool get dialogConfirms {
+    final pick = dialog?.ableton?.pick;
+    return dialogSound != null && (pick == null || pick != dialog?.openedOn);
   }
 
   /// The parameter values [instrument] plays now: its draft, else saved.

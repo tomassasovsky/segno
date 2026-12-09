@@ -119,14 +119,16 @@ void main() {
         'held', () async {
       build(volumes: [usbRecord(1)]);
       await pumpEventQueue();
+      // No refresh is asked for: the read beginning and ending reach the
+      // page at once, not at the next timed read.
       final read = rig.repository.beginYieldingRead(1, ReadPurpose.presetScan)!;
-      await cubit.refresh();
+      await pumpEventQueue();
       expect(cubit.state.readers, {
         1: {ReadPurpose.presetScan},
       });
       expect(cubit.state.holders, isEmpty);
       read.release();
-      await cubit.refresh();
+      await pumpEventQueue();
       expect(cubit.state.readers, isEmpty);
     });
 

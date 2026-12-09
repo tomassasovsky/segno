@@ -84,7 +84,15 @@ class _DeviceEditorPageState extends State<DeviceEditorPage> {
       listenWhen: (a, b) => a.instrument != null && b.instrument == null,
       // The instrument was removed or given another sound: nothing is
       // left to edit.
-      listener: (context, _) => Navigator.of(context).maybePop(),
+      // The editor's own route goes, with anything open over it (an option
+      // list).
+      listener: (context, _) {
+        final route = ModalRoute.of(context);
+        if (route == null || !route.isActive) return;
+        Navigator.of(context)
+          ..popUntil((r) => r == route)
+          ..pop();
+      },
       child: Scaffold(
         body: LoopSettingsFrame(
           crumb: l10n.settingsCrumb(l10n.instrumentsTitle),
@@ -124,7 +132,12 @@ class _DeviceEditorPageState extends State<DeviceEditorPage> {
                 top: 148,
                 child: _Tabs(
                   selected: _tab,
-                  onSelected: (tab) => setState(() => _tab = tab),
+                  onSelected: (tab) {
+                    // A slider dragged on the tab being left would never be
+                    // let go.
+                    cubit.dropMove();
+                    setState(() => _tab = tab);
+                  },
                 ),
               ),
               Positioned(
@@ -486,7 +499,12 @@ class _Selector extends StatelessWidget {
       labelOf: (i) => driftOptionName(l10n, control, i),
       keyOf: (i) => Key('drift_option_${control.parameter}_$i'),
       selected: value.round(),
-      onSelected: (i) => unawaited(cubit.commit(control.parameter, i * 1)),
+      onSelected: (i) {
+        // A rate mode hides the controls of the others: one being dragged
+        // would never be let go.
+        if (driftSwitchesControls(control)) cubit.dropMove();
+        unawaited(cubit.commit(control.parameter, i * 1));
+      },
     );
   }
 }
@@ -556,7 +574,7 @@ class _Stepper extends StatelessWidget {
           height: 48,
           tone: PanelButtonTone.quiet,
           icon: LucideIcons.minus,
-          semanticLabel: '$label, ${l10n.instrumentsLowerOctave}',
+          semanticLabel: '$label, ${l10n.driftStepDown}',
           onTap: step > parameter.min
               ? () => unawaited(cubit.commit(control.parameter, step - 1))
               : null,
@@ -576,7 +594,7 @@ class _Stepper extends StatelessWidget {
           height: 48,
           tone: PanelButtonTone.quiet,
           icon: LucideIcons.plus,
-          semanticLabel: '$label, ${l10n.instrumentsHigherOctave}',
+          semanticLabel: '$label, ${l10n.driftStepUp}',
           onTap: step < parameter.max
               ? () => unawaited(cubit.commit(control.parameter, step + 1))
               : null,

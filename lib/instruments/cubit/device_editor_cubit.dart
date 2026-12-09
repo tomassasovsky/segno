@@ -35,6 +35,9 @@ class DeviceEditorCubit extends Cubit<DeviceEditorState> {
   final InstrumentSettings _settings;
   late final StreamSubscription<InstrumentsState> _subscription;
 
+  /// The parameters whose writes are under way.
+  final _committing = <String>{};
+
   InstrumentRepository get _instruments => _settings.repository;
 
   String get _id => state.instrumentId;
@@ -81,14 +84,25 @@ class DeviceEditorCubit extends Cubit<DeviceEditorState> {
   Future<void> commit(String name, double value) async {
     if (!_settings.setDeviceParam(_id, name, value).isOk) return;
     emit(state.copyWith(moving: () => name));
+    _committing.add(name);
     final outcome = await _settings.commitParams(_id);
+    _committing.remove(name);
     if (isClosed) return;
     emit(
       state.copyWith(
-        moving: () => null,
+        // Another control moving meanwhile keeps its feedback.
+        moving: () => state.moving == name ? null : state.moving,
         saveFailed: !outcome.isOk && outcome.status != SettingStatus.superseded,
       ),
     );
+  }
+
+  /// Drops a move not yet let go ([cancel]), because its control is about
+  /// to go (another tab, or a rate mode that hides it) and would never let
+  /// go. A write under way is left alone.
+  void dropMove() {
+    final moving = state.moving;
+    if (moving != null && !_committing.contains(moving)) cancel();
   }
 
   /// Drops the draft of an unfinished edit (Back during an encoder edit):

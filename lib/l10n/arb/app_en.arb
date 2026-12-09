@@ -9903,6 +9903,14 @@
             }
         }
     },
+    "driftStepDown": "Decrease",
+    "@driftStepDown": {
+        "description": "Screen reader name of a device editor stepper's minus button, after the control's name."
+    },
+    "driftStepUp": "Increase",
+    "@driftStepUp": {
+        "description": "Screen reader name of a device editor stepper's plus button, after the control's name."
+    },
     "driftEditorKeyboard": "Keyboard",
     "@driftEditorKeyboard": {
         "description": "Shows or hides the touch keyboard under the device editor."

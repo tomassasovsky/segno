@@ -160,7 +160,8 @@ class StorageRepository implements ActiveOperationSource {
   // ---- volumes -------------------------------------------------------------
 
   /// The removable volumes: the current list for each new listener, then
-  /// every change (a plug, an unplug, a probe landing, an eject served).
+  /// every change (a plug, an unplug, a probe landing, an eject served, a
+  /// read that gives way beginning or ending, so [readersOn] is current).
   /// Sorted by generation. An ejected volume stays listed until it is pulled,
   /// so "Safe to remove" can be drawn.
   Stream<List<RemovableVolume>> get volumes =>
@@ -251,7 +252,8 @@ class StorageRepository implements ActiveOperationSource {
   void _publishVolumes() {
     final list = current;
     for (final listener in _volumeListeners) {
-      listener.add(list);
+      // A read let go after [dispose] finds its listeners closed.
+      if (!listener.isClosed) listener.add(list);
     }
   }
 
@@ -361,9 +363,13 @@ class StorageRepository implements ActiveOperationSource {
     final read = YieldingRead(
       generation: generation,
       purpose: purpose,
-      onRelease: _readers.remove,
+      onRelease: (read) {
+        _readers.remove(read);
+        _publishVolumes();
+      },
     );
     _readers.add(read);
+    _publishVolumes();
     return read;
   }
 

@@ -117,6 +117,40 @@ void main() {
     },
   );
 
+  blocTest<DeviceEditorCubit, DeviceEditorState>(
+    'a write finishing keeps the feedback of another control moving',
+    build: build,
+    act: (cubit) async {
+      final write = cubit.commit('Filter_Resonance', 0.7);
+      cubit.move('Lfo_Amount', 0.5);
+      await write;
+    },
+    verify: (cubit) => expect(cubit.state.moving, 'Lfo_Amount'),
+  );
+
+  blocTest<DeviceEditorCubit, DeviceEditorState>(
+    'a move whose control goes is dropped; a write under way is not',
+    build: build,
+    act: (cubit) async {
+      cubit
+        ..dropMove()
+        ..move('Lfo_Amount', 0.5)
+        ..dropMove();
+      expect(cubit.state.moving, isNull);
+      expect(rig.instruments.state.deviceDrafts, isEmpty);
+      final write = cubit.commit('Filter_Resonance', 0.7);
+      cubit.dropMove();
+      expect(cubit.state.moving, 'Filter_Resonance');
+      await write;
+      await settle();
+    },
+    verify: (cubit) {
+      expect(cubit.state.moving, isNull);
+      expect(cubit.state.values['Lfo_Amount'], glassSub.values['Lfo_Amount']);
+      expect(cubit.state.values['Filter_Resonance'], 0.7);
+    },
+  );
+
   test('closing mid-move drops the draft', () async {
     final cubit = build()..move('Global_Volume', 0.1);
     await settle();

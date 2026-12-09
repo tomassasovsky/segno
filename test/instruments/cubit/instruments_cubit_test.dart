@@ -663,6 +663,81 @@ void main() {
       expect(rig.stored.byId(id)!.sound, driftSoundOf(drift, bassPresets[5]));
     });
 
+    test('an edited preset opens on its own entry, which changes nothing; '
+        'another entry, even of the same name, loads in full', () async {
+      final id = await addKeys();
+      ableton.select(id);
+      final internal = driftSoundOf(drift, bassPresets[0]);
+      await rig.settings.chooseAbletonPreset(id, internal);
+      await settle();
+      // The player edits it in the editor.
+      rig.settings.setDeviceParam(id, 'Filter_Resonance', 0.9);
+      await rig.settings.commitParams(id);
+      await settle();
+      final edited = rig.stored.byId(id)!.sound;
+      expect(edited, isNot(internal));
+
+      ableton.openChooseSound();
+      expect(ableton.state.dialog!.ableton!.pick, path('Deep Round'));
+      expect(ableton.state.dialogSound, internal);
+      expect(ableton.state.dialogConfirms, isFalse);
+      await ableton.confirmDialog(name: 'Deep Round');
+      await settle();
+      expect(ableton.state.dialog, isNotNull, reason: 'nothing to confirm');
+      expect(rig.stored.byId(id)!.sound, edited);
+
+      // The same name on the drive is another preset.
+      ableton.pickPreset(path('Deep Round', root: stageKit.path));
+      expect(ableton.state.dialogConfirms, isTrue);
+      // Back on the one it opened on, nothing would change again.
+      ableton.pickPreset(path('Deep Round'));
+      expect(ableton.state.dialogConfirms, isFalse);
+      ableton.pickPreset(path('Deep Round', root: stageKit.path));
+      await ableton.confirmDialog(name: 'Deep Round');
+      await settle();
+      expect(rig.stored.byId(id)!.sound, driftSoundOf(drift, bassPresets[1]));
+    });
+
+    test('a drive pulled while its preset is heard stops Listen, and the '
+        'section steps back to what is still listed', () async {
+      ableton
+        ..openAdd()
+        ..openAbleton()
+        ..browseAbleton(device: 'Drift', folder: 'Bass')
+        ..pickPreset(path('Wide Mono', root: stageKit.path))
+        ..toggleListen();
+      expect(ableton.state.dialog!.listening, isTrue);
+      drives.add([]);
+      while (ableton.state.pickedPreset != null ||
+          ableton.state.dialog!.ableton!.pick != null) {
+        await settle();
+      }
+      expect(ableton.state.dialog!.listening, isFalse);
+      expect(rig.instruments.newAuditionSlot, isNull);
+      expect(
+        ableton.state.dialog!.ableton,
+        const AbletonBrowse(device: 'Drift', folder: 'Bass'),
+      );
+      // Deeper levels that went step back too.
+      ableton.browseAbleton(device: 'Analog', folder: 'Gone');
+      await settle();
+      ableton.lookAgain();
+      while (ableton.state.dialog!.ableton!.folder != null) {
+        await settle();
+      }
+      expect(
+        ableton.state.dialog!.ableton,
+        const AbletonBrowse(device: 'Analog'),
+      );
+      ableton
+        ..browseAbleton(device: 'Gone')
+        ..lookAgain();
+      while (ableton.state.dialog!.ableton!.device != null) {
+        await settle();
+      }
+      ableton.cancelDialog();
+    });
+
     test(
       'a preset no longer listed opens by name, else at its device',
       () async {

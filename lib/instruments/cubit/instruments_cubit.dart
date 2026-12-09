@@ -100,7 +100,32 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
   }
 
   void _onAbleton(AbletonLibrary library) {
-    if (!isClosed) emit(state.copyWith(ableton: () => library));
+    if (isClosed) return;
+    emit(state.copyWith(ableton: () => library));
+    final at = state.dialog?.ableton;
+    if (at == null) return;
+    final still = _listed(at, library);
+    if (still == at) return;
+    // What the dialog shows went (its drive was pulled): Listen stops, and
+    // the section steps back to the deepest level still listed.
+    _stopListening();
+    emit(
+      state.copyWith(
+        dialog: () => state.dialog!.copyWith(ableton: () => still),
+      ),
+    );
+  }
+
+  /// The deepest level of [at] that [library] still lists.
+  AbletonBrowse _listed(AbletonBrowse at, AbletonLibrary library) {
+    final device = at.device == null ? null : library.byDevice(at.device!);
+    if (device == null) return const AbletonBrowse();
+    final folder = device.folders.where((f) => f.name == at.folder).firstOrNull;
+    if (folder == null) return AbletonBrowse(device: at.device);
+    if (at.pick != null && !folder.presets.any((p) => p.path == at.pick)) {
+      return AbletonBrowse(device: at.device, folder: at.folder);
+    }
+    return at;
   }
 
   void _onMidi(MidiConnection midi) {
@@ -162,18 +187,18 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
     _releaseAll();
     final sound = state.sound(instrument.soundId);
     final family = sound?.family ?? state.library.first.family;
+    final ableton = switch (instrument.sound) {
+      final AbletonSound preset when state.ableton != null => _browseTo(preset),
+      _ => null,
+    };
     emit(
       state.copyWith(
         dialog: () => SoundDialog(
           targetId: instrument.id,
           family: family,
           choice: sound?.id,
-          ableton: switch (instrument.sound) {
-            final AbletonSound preset when state.ableton != null => _browseTo(
-              preset,
-            ),
-            _ => null,
-          },
+          ableton: ableton,
+          openedOn: ableton?.pick,
         ),
       ),
     );
@@ -304,15 +329,16 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
   /// [auditionNote] until stopped (C3 for a Live preset). Choosing a sound
   /// plays it on the instrument; adding plays it as a new instrument that
   /// is never saved ([InstrumentSettings.auditionNew]). Ignored while Use
-  /// sound runs, and with nothing playable picked.
+  /// sound runs, and with nothing playable picked; stopping always works.
   void toggleListen() {
     final dialog = state.dialog;
-    final sound = state.dialogSound;
-    if (dialog == null || sound == null || _pending != null) return;
+    if (dialog == null) return;
     if (dialog.listening) {
       _stopListening();
       return;
     }
+    final sound = state.dialogSound;
+    if (sound == null || _pending != null) return;
     final note = switch (sound) {
       PatchSound(:final id) => auditionNote(state.sound(id)),
       AbletonSound() => auditionNote(null),
@@ -392,11 +418,15 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
   /// Adds an instrument named [name] playing the picked sound, or gives the
   /// selected instrument the picked sound: a Segno sound with its defaults,
   /// or a Live preset's values. One at a time: the dialog and Listen wait
-  /// until it is done.
+  /// until it is done. Ignored on the Live preset the dialog opened on
+  /// ([InstrumentsPageState.dialogConfirms]).
   Future<void> confirmDialog({required String name}) {
     final dialog = state.dialog;
     final sound = state.dialogSound;
-    if (dialog == null || sound == null || _pending != null) {
+    if (dialog == null ||
+        sound == null ||
+        !state.dialogConfirms ||
+        _pending != null) {
       return Future<void>.value();
     }
     _stopListening();
