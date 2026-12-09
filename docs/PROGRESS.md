@@ -66,7 +66,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-22 | Effects on more than one core: plan merged (#1517); part 1 merged (#1521); effects that do not fit switch off at record and when the rig comes up (owner's R1, R2) in review; part 2 (track and lane chains) is #1729 | build | needs-plan-approval | `claude/fx-multicore-1515-p1b` |
 | SEG-63 | Console WiFi against an ASUS RT-AX89X with 802.11ax on: firmware already matches Pi OS; brcmfmac options aligned with Pi OS and a troubleshooting note; failure not reproduced, issue stays open until it recurs | in-review | agent-merges | `claude/wifi-firmware-1816` |
 | SEG-109 | Ableton Live device presets on the pedal: presets read from the user's own copy, and the Drift, Operator, Meld, Analog, Electric, Tension and Collision devices rebuilt to match Live 12.2.7's, Segno's own implementation with no Ableton code or presets in the repo, the same to the bit on the pedal as on the Mac. Plan approved 2026-11-25 (P1-P6); P1-P4 and P7-P13 merged (#1986). Next: P5, the devices' sounds in the instrument library and in sessions, and P6, the Ableton library section and the Drift editor (Penpot first); then Live's other instruments and the effects | build | needs-merge | none |
-| SEG-195, SEG-158 | Loop mode: a blocked card is drawn as blocked and opens a panel that names the cause and offers the one action that clears it; the Penpot frames and the segno-design snapshot are owed (no Penpot tab with the MCP plugin on 2026-12-09) | in-review | needs-merge | `feat/blocked-loop-mode-panel` |
+| SEG-195, SEG-158 | Loop mode: a blocked card is drawn as blocked and opens a panel that names the cause and offers the one action that clears it; the Penpot frames are written and the snapshot is tomassasovsky/segno-design#42 | in-review | needs-merge | `feat/blocked-loop-mode-panel` |
 
 ---
 
@@ -107,9 +107,12 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 - Scenes: `loop_settings_mode`, `_lengths`, `_lengths_eight`, `_take`,
   `_take_finishing`, `_queued`, `_stop` and `_switched`, in English and
   Spanish. `loop_settings_mode_confirm` is removed.
-- Owed: the Penpot frames (Loop setup, Loop mode) and the segno-design
-  snapshot PR. No Penpot tab with the MCP plugin was connected on
-  2026-12-09.
+- Design: Penpot page 01 CURRENT UX / 05 Loop setup. Frames 03 (the
+  refused card) and 10 (the stop-and-switch question, in the panel) are
+  redrawn, frames 12 to 15 are the panel for lengths, a take and a queued
+  record and the line after a switch, and a `c/` note records the
+  reasoning. The confirm dialog frame is removed. Snapshot:
+  tomassasovsky/segno-design#42.
 - Plan: `docs/plan/2026-12-09-feat-blocked-loop-mode-panel-plan.md`.
 
 ---
