@@ -30,6 +30,11 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
   final List<String> instrumentCalls = [];
 
   final List<int> _patch = List.filled(kMaxInstruments, -1);
+  final List<InstrumentDevice?> _device = List.filled(kMaxInstruments, null);
+  final List<List<double>> _deviceValues = List.generate(
+    kMaxInstruments,
+    (_) => const [],
+  );
   final List<List<double>> _params = List.generate(
     kMaxInstruments,
     (_) => const [],
@@ -52,6 +57,13 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
 
   /// Slot [slot]'s three parameter settings (empty for an empty slot).
   List<double> simulatedParams(int slot) => _params[slot];
+
+  /// The device slot [slot] plays, or null for a patch or nothing.
+  InstrumentDevice? simulatedDevice(int slot) => _device[slot];
+
+  /// The values of the device slot [slot] plays, in the device's order
+  /// (empty when it plays none). The engine's clamping is not modelled.
+  List<double> simulatedDeviceValues(int slot) => _deviceValues[slot];
 
   /// The sustain contributors holding [slot].
   List<int> simulatedSustain(int slot) => List.unmodifiable(_sustain[slot]);
@@ -90,8 +102,10 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
   /// stay attached, as on the engine.
   void resetSimulatedInstruments() {
     _patch.fillRange(0, kMaxInstruments, -1);
+    _device.fillRange(0, kMaxInstruments, null);
     for (var k = 0; k < kMaxInstruments; k++) {
       _params[k] = const [];
+      _deviceValues[k] = const [];
       _sustain[k].clear();
     }
     _voices.clear();
@@ -128,8 +142,10 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
       return patch < 0 ? EngineResult.invalid : EngineResult.unknownPatch;
     }
     if (!simulatedInstrumentsConfigured) return EngineResult.notRunning;
-    if (_patch[slot] != (patch ?? -1)) _endSlot(slot);
+    if (_patch[slot] != (patch ?? -1) || _device[slot] != null) _endSlot(slot);
     _patch[slot] = patch ?? -1;
+    _device[slot] = null;
+    _deviceValues[slot] = const [];
     _params[slot] = info == null
         ? const []
         : List.unmodifiable([
@@ -152,6 +168,48 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
     if (_patch[slot] < 0) return EngineResult.noInstrument;
     _params[slot] = List.unmodifiable(
       List<double>.of(_params[slot])..[param] = value.clamp(0.0, 100.0),
+    );
+    return EngineResult.ok;
+  }
+
+  @override
+  EngineResult setInstrumentDevice({
+    required int slot,
+    required InstrumentDevice device,
+    required List<double> values,
+  }) {
+    instrumentCalls.add('setInstrumentDevice');
+    if (!_validSlot(slot) ||
+        values.length != device.params ||
+        values.any((v) => v.isNaN)) {
+      return EngineResult.invalid;
+    }
+    if (!simulatedInstrumentsConfigured) return EngineResult.notRunning;
+    // The engine fades the slot's voices out whatever it played before.
+    _endSlot(slot);
+    _patch[slot] = -1;
+    _params[slot] = const [];
+    _device[slot] = device;
+    _deviceValues[slot] = List.unmodifiable(values);
+    return EngineResult.ok;
+  }
+
+  @override
+  EngineResult setInstrumentDeviceParam({
+    required int slot,
+    required int param,
+    required double value,
+  }) {
+    instrumentCalls.add('setInstrumentDeviceParam');
+    if (!_validSlot(slot) || param < 0 || value.isNaN) {
+      return EngineResult.invalid;
+    }
+    if (!simulatedInstrumentsConfigured) return EngineResult.notRunning;
+    final device = _device[slot];
+    if (device == null) return EngineResult.noInstrument;
+    if (param >= device.params) return EngineResult.invalid;
+    _deviceValues[slot] = List.unmodifiable(
+      List<double>.of(_deviceValues[slot])..[param] = value,
     );
     return EngineResult.ok;
   }
@@ -193,7 +251,7 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
       return EngineResult.invalid;
     }
     if (!simulatedInstrumentsConfigured) return EngineResult.notRunning;
-    if (_patch[slot] < 0) return EngineResult.noInstrument;
+    if (!_plays(slot)) return EngineResult.noInstrument;
     _start(slot, origin, note, velocity, restrike: true);
     return EngineResult.ok;
   }
@@ -215,7 +273,7 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
       return EngineResult.invalid;
     }
     if (!simulatedInstrumentsConfigured) return EngineResult.notRunning;
-    if (_patch[slot] < 0) return EngineResult.noInstrument;
+    if (!_plays(slot)) return EngineResult.noInstrument;
     for (var n = 0; n < notes.length; n++) {
       _start(slot, origin, notes[n], velocity, restrike: n == 0);
     }
@@ -289,7 +347,7 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
       }
       return EngineResult.ok;
     }
-    if (_patch[slot] < 0) return EngineResult.noInstrument;
+    if (!_plays(slot)) return EngineResult.noInstrument;
     final family = simulatedCatalogue.byIndex(_patch[slot])?.family;
     if (family == SynthFamily.drums || held.contains(origin)) {
       return EngineResult.ok;
@@ -332,6 +390,8 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
   }
 
   bool _validSlot(int slot) => slot >= 0 && slot < kMaxInstruments;
+
+  bool _plays(int slot) => _patch[slot] >= 0 || _device[slot] != null;
 
   bool _sustains(int slot) =>
       _sustain[slot].isNotEmpty &&

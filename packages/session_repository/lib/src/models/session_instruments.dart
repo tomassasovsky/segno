@@ -2,15 +2,17 @@ import 'package:meta/meta.dart';
 import 'package:segno_engine/segno_engine.dart'
     show kMaxInstruments, kSynthFamilyParams;
 
-/// The instruments a session owns (#1197 D7, schema 20): every definition
+/// The instruments a session owns (#1197 D7, schema 20; device sounds from
+/// schema 21, SEG-109): every definition
 /// and every removed instrument's label (tombstone), as the instruments'
 /// working copy holds them.
 ///
 /// Plain values rather than the instrument domain's models: this package does
 /// not know that domain (the rule the chain strings and the backing follow).
-/// The app maps between the two. A sound id is kept as written even when this
-/// build has no such sound: the recall leaves that slot silent and keeps the
-/// definition (D6), so it is never a reason to refuse a bundle.
+/// The app maps between the two. A sound is kept as written even when this
+/// build cannot play it (a patch id it lacks, a device it does not have, or
+/// values that device does not take): the recall leaves that slot silent and
+/// keeps the definition (D6), so it is never a reason to refuse a bundle.
 ///
 /// Always written, both keys present; the current schema refuses a manifest
 /// without it.
@@ -66,8 +68,101 @@ class SessionInstruments {
       Object.hash(Object.hashAll(definitions), Object.hashAll(tombstones));
 }
 
-/// One instrument definition: its identity, engine slot, name, sound and
-/// the sound family's three parameters, its MIDI input and its computer keys.
+/// What a session instrument plays.
+@immutable
+sealed class SessionSound {
+  const new();
+
+  /// Serializes the sound's keys, which sit in its definition.
+  Map<String, dynamic> toJson();
+}
+
+/// A Segno patch: its id and the family's three parameters, `0..100` each.
+/// Stored as the definition's `soundId` and `params`.
+final class SessionPatchSound extends SessionSound {
+  /// Creates a [SessionPatchSound].
+  const new({required this.soundId, required this.params});
+
+  /// The patch id, kept even when this build lacks it.
+  final String soundId;
+
+  /// The sound family's three parameters.
+  final List<double> params;
+
+  @override
+  Map<String, dynamic> toJson() => {'soundId': soundId, 'params': params};
+
+  @override
+  bool operator ==(Object other) =>
+      other is SessionPatchSound &&
+      other.soundId == soundId &&
+      _listEquals(params, other.params);
+
+  @override
+  int get hashCode => Object.hash(soundId, Object.hashAll(params));
+}
+
+/// A Live device's sound (schema 21): the device, the preset it was read
+/// from and every parameter's value by its name in the preset, the values
+/// Segno plays (the preset file itself is not needed). Stored as the
+/// definition's `ableton` object with exactly `device`, `preset` and
+/// `values`.
+final class SessionAbletonSound extends SessionSound {
+  /// Creates a [SessionAbletonSound].
+  const new({required this.device, required this.preset, required this.values});
+
+  factory _fromJson(Object? json) {
+    final m = _object(json, const {'device', 'preset', 'values'});
+    final values = m['values'];
+    if (values is! Map<String, dynamic>) {
+      throw const FormatException('invalid session device values');
+    }
+    return SessionAbletonSound(
+      device: _string(m['device']),
+      preset: _string(m['preset']),
+      values: Map.unmodifiable({
+        for (final MapEntry(:key, :value) in values.entries)
+          key: value is num && value.isFinite
+              ? value.toDouble()
+              : throw const FormatException('invalid session device value'),
+      }),
+    );
+  }
+
+  /// The device's element name in its presets (`Drift`), kept even when
+  /// this build does not play it.
+  final String device;
+
+  /// The preset's name.
+  final String preset;
+
+  /// Every parameter's value, by name, as written.
+  final Map<String, double> values;
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'ableton': {'device': device, 'preset': preset, 'values': values},
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is SessionAbletonSound &&
+      other.device == device &&
+      other.preset == preset &&
+      _mapEquals(values, other.values);
+
+  @override
+  int get hashCode => Object.hash(
+    device,
+    preset,
+    Object.hashAllUnordered(
+      values.entries.map((e) => Object.hash(e.key, e.value)),
+    ),
+  );
+}
+
+/// One instrument definition: its identity, engine slot, name, sound, its
+/// MIDI input and its computer keys.
 @immutable
 class SessionInstrument {
   /// Creates a [SessionInstrument].
@@ -75,40 +170,43 @@ class SessionInstrument {
     required this.id,
     required this.slot,
     required this.name,
-    required this.soundId,
-    required this.params,
+    required this.sound,
     required this.midi,
     required this.keys,
   });
 
-  /// Reads exactly the seven keys; three parameters in `0..100`.
+  /// Reads exactly `id`, `slot`, `name`, `midi`, `keys` and the sound: a
+  /// patch's `soundId` and `params` (three in `0..100`), or a device's
+  /// `ableton`.
   factory fromJson(Object? json) {
-    final m = _object(json, const {
-      'id',
-      'slot',
-      'name',
-      'soundId',
-      'params',
-      'midi',
-      'keys',
-    });
-    final params = List<double>.unmodifiable(
-      _list(m['params']).map((v) {
-        if (v is! num || !v.isFinite || v < 0 || v > 100) {
-          throw const FormatException('invalid session instrument parameter');
-        }
-        return v.toDouble();
-      }),
+    const common = {'id', 'slot', 'name', 'midi', 'keys'};
+    final device = json is Map<String, dynamic> && json.containsKey('ableton');
+    final m = _object(
+      json,
+      device ? {...common, 'ableton'} : {...common, 'soundId', 'params'},
     );
-    if (params.length != kSynthFamilyParams) {
-      throw const FormatException('invalid session instrument parameters');
+    final SessionSound sound;
+    if (device) {
+      sound = SessionAbletonSound._fromJson(m['ableton']);
+    } else {
+      final params = List<double>.unmodifiable(
+        _list(m['params']).map((v) {
+          if (v is! num || !v.isFinite || v < 0 || v > 100) {
+            throw const FormatException('invalid session instrument parameter');
+          }
+          return v.toDouble();
+        }),
+      );
+      if (params.length != kSynthFamilyParams) {
+        throw const FormatException('invalid session instrument parameters');
+      }
+      sound = SessionPatchSound(soundId: _string(m['soundId']), params: params);
     }
     return SessionInstrument(
       id: _string(m['id']),
       slot: _int(m['slot']),
       name: _string(m['name']),
-      soundId: _string(m['soundId']),
-      params: params,
+      sound: sound,
       midi: SessionMidiInput.fromJson(m['midi']),
       keys: SessionComputerKeys.fromJson(m['keys']),
     );
@@ -123,11 +221,8 @@ class SessionInstrument {
   /// The player's name for it.
   final String name;
 
-  /// The sound's patch id, kept even when this build lacks it.
-  final String soundId;
-
-  /// The sound family's three parameters, `0..100` each.
-  final List<double> params;
+  /// What it plays.
+  final SessionSound sound;
 
   /// The MIDI input.
   final SessionMidiInput midi;
@@ -140,8 +235,7 @@ class SessionInstrument {
     'id': id,
     'slot': slot,
     'name': name,
-    'soundId': soundId,
-    'params': params,
+    ...sound.toJson(),
     'midi': midi.toJson(),
     'keys': keys.toJson(),
   };
@@ -152,14 +246,12 @@ class SessionInstrument {
       other.id == id &&
       other.slot == slot &&
       other.name == name &&
-      other.soundId == soundId &&
-      _listEquals(params, other.params) &&
+      other.sound == sound &&
       other.midi == midi &&
       other.keys == keys;
 
   @override
-  int get hashCode =>
-      Object.hash(id, slot, name, soundId, Object.hashAll(params), midi, keys);
+  int get hashCode => Object.hash(id, slot, name, sound, midi, keys);
 }
 
 /// How an instrument plays its MIDI device. A device that is not plugged in
@@ -451,3 +543,7 @@ bool _listEquals<T>(List<T> a, List<T> b) {
   }
   return true;
 }
+
+bool _mapEquals<K, V>(Map<K, V> a, Map<K, V> b) =>
+    a.length == b.length &&
+    a.entries.every((e) => b.containsKey(e.key) && b[e.key] == e.value);

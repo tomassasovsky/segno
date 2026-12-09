@@ -105,48 +105,56 @@ typedef SessionLaneMix = ({
 });
 
 /// [instruments] with every list copied and unmodifiable, down to each
-/// instrument's parameters, remaps and notes, so a caller's later edits do
-/// not reach a Save in flight.
-SessionInstruments _detachedInstruments(SessionInstruments instruments) =>
-    SessionInstruments(
-      definitions: List.unmodifiable([
-        for (final i in instruments.definitions)
-          SessionInstrument(
-            id: i.id,
-            slot: i.slot,
-            name: i.name,
-            soundId: i.soundId,
-            params: List.unmodifiable(i.params),
-            midi: SessionMidiInput(
-              enabled: i.midi.enabled,
-              low: i.midi.low,
-              high: i.midi.high,
-              deviceId: i.midi.deviceId,
-              channel: i.midi.channel,
-              remaps: List.unmodifiable([
-                for (final r in i.midi.remaps)
-                  SessionNoteRemap(
-                    trigger: r.trigger,
-                    number: r.number,
-                    channel: r.channel,
-                    notes: List.unmodifiable(r.notes),
-                  ),
-              ]),
-            ),
-            keys: SessionComputerKeys(
-              enabled: i.keys.enabled,
-              mappings: List.unmodifiable([
-                for (final k in i.keys.mappings)
-                  SessionKeyMapping(
-                    key: k.key,
-                    notes: List.unmodifiable(k.notes),
-                  ),
-              ]),
-            ),
+/// instrument's parameters or device values, remaps and notes, so a caller's
+/// later edits do not reach a Save in flight.
+SessionInstruments _detachedInstruments(
+  SessionInstruments instruments,
+) => SessionInstruments(
+  definitions: List.unmodifiable([
+    for (final i in instruments.definitions)
+      SessionInstrument(
+        id: i.id,
+        slot: i.slot,
+        name: i.name,
+        sound: switch (i.sound) {
+          SessionPatchSound(:final soundId, :final params) => SessionPatchSound(
+            soundId: soundId,
+            params: List.unmodifiable(params),
           ),
-      ]),
-      tombstones: List.unmodifiable(instruments.tombstones),
-    );
+          SessionAbletonSound(:final device, :final preset, :final values) =>
+            SessionAbletonSound(
+              device: device,
+              preset: preset,
+              values: Map.unmodifiable(values),
+            ),
+        },
+        midi: SessionMidiInput(
+          enabled: i.midi.enabled,
+          low: i.midi.low,
+          high: i.midi.high,
+          deviceId: i.midi.deviceId,
+          channel: i.midi.channel,
+          remaps: List.unmodifiable([
+            for (final r in i.midi.remaps)
+              SessionNoteRemap(
+                trigger: r.trigger,
+                number: r.number,
+                channel: r.channel,
+                notes: List.unmodifiable(r.notes),
+              ),
+          ]),
+        ),
+        keys: SessionComputerKeys(
+          enabled: i.keys.enabled,
+          mappings: List.unmodifiable([
+            for (final k in i.keys.mappings)
+              SessionKeyMapping(key: k.key, notes: List.unmodifiable(k.notes)),
+          ]),
+        ),
+      ),
+  ]),
+  tombstones: List.unmodifiable(instruments.tombstones),
+);
 
 /// Desired musical settings supplied by the app layer when saving.
 ///

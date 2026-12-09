@@ -1,0 +1,237 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:ableton_preset/ableton_preset.dart';
+import 'package:instrument_repository/src/ableton_devices.dart';
+import 'package:instrument_repository/src/models/ableton_library.dart';
+
+/// Lists every preset file under a folder (`PresetLibrary.scan`). It
+/// stops, throwing, once `stopped` says so or `stopRequested` completes,
+/// and calls `filesRead` once it has read the last file.
+typedef PresetScan = Future<PresetLibrary> Function(
+  Directory root, {
+  required bool Function() stopped,
+  Future<void>? stopRequested,
+  void Function()? filesRead,
+});
+
+/// A read of one drive that gives way to its eject: `stopRequested`
+/// completes when the eject (or the drive going) asks the read to stop, and
+/// `release` ends it. The storage owner's read that gives way.
+typedef PresetDriveRead = ({
+  Future<void> stopRequested,
+  void Function() release,
+});
+
+/// Begins a [PresetDriveRead] of drive `generation`, or null when that
+/// drive cannot be read now (being ejected, gone).
+typedef BeginPresetDriveRead = PresetDriveRead? Function(int generation);
+
+/// The Ableton section of the instruments' sound library (SEG-109): the Live
+/// presets on Internal and on every mounted USB drive, read with [PresetScan]
+/// and listed device, Live folder, preset.
+///
+/// Internal is read when the repository starts and on [rescan]; a drive
+/// when it is mounted. A drive is read under a read that gives way to its
+/// eject ([BeginPresetDriveRead]): an eject never fails because of it, the
+/// walk stops as soon as the eject asks (or the drive leaves `drives`) and
+/// lets go of the drive. A drive that goes takes its presets out of the
+/// listing at once; an instrument that plays one of them keeps its values
+/// and plays on. A read that fails lists no presets for that place and is
+/// logged.
+class AbletonLibraryRepository {
+  /// Reads Internal's presets under `internalRoot` and those of each drive
+  /// [drives] lists (the readable mounted drives, on every change).
+  /// Each drive is read under a read [_beginDriveRead] begins; [_log]
+  /// receives one line for each read that failed.
+  new({
+    required this._scan,
+    required this._internalRoot,
+    required Stream<List<DrivePresets>> drives,
+    required this._beginDriveRead,
+    this._log,
+  }) {
+    _drives = drives.listen(_onDrives);
+    unawaited(_read(const _Internal()));
+  }
+
+  final PresetScan _scan;
+  final Future<String> Function() _internalRoot;
+  final BeginPresetDriveRead _beginDriveRead;
+  final void Function(String message)? _log;
+  late final StreamSubscription<List<DrivePresets>> _drives;
+  final _libraries = StreamController<AbletonLibrary>.broadcast();
+
+  /// The entries read from each place, by its key.
+  final _entries = <Object, List<AbletonPresetEntry>>{};
+
+  /// The mounted drives, by generation.
+  var _mounted = <int, DrivePresets>{};
+
+  /// Each place's latest read: an older one that finishes later is dropped.
+  final _reads = <Object, int>{};
+  var _readCount = 0;
+  var _library = const AbletonLibrary();
+  bool _disposed = false;
+
+  /// The library now.
+  AbletonLibrary get library => _library;
+
+  /// Every change of [library].
+  Stream<AbletonLibrary> get libraries => _libraries.stream;
+
+  /// Reads Internal and every mounted drive again (presets were copied in).
+  Future<void> rescan() => Future.wait([
+    _read(const _Internal()),
+    for (final drive in _mounted.values) _read(drive),
+  ]);
+
+  /// Stops following the drives.
+  Future<void> dispose() async {
+    _disposed = true;
+    await _drives.cancel();
+    await _libraries.close();
+  }
+
+  void _onDrives(List<DrivePresets> drives) {
+    final next = {for (final d in drives) d.generation: d};
+    final gone = _mounted.keys.where((g) => next[g] != _mounted[g]).toList();
+    final added = [
+      for (final d in drives)
+        if (_mounted[d.generation] != d) d,
+    ];
+    _mounted = next;
+    for (final generation in gone) {
+      _entries.remove(generation);
+      _reads.remove(generation);
+    }
+    if (gone.isNotEmpty) _publish();
+    added.forEach(_read);
+  }
+
+  Future<void> _read(Object place) async {
+    final key = switch (place) {
+      DrivePresets(:final generation) => generation,
+      _ => place,
+    };
+    final read = ++_readCount;
+    _reads[key] = read;
+    _publish();
+    bool current() => !_disposed && _reads[key] == read;
+    PresetDriveRead? hold;
+    var stopAsked = false;
+    try {
+      if (place is DrivePresets) {
+        hold = _beginDriveRead(place.generation);
+        // Being ejected or gone: it leaves the listing on its own.
+        if (hold == null) return;
+        unawaited(hold.stopRequested.then((_) => stopAsked = true));
+      }
+      final where = place is DrivePresets
+          ? place
+          : InternalPresets(await _internalRoot());
+      // The drive is let go once its last file is read, while the last
+      // batch is still decoded.
+      final found = await _scan(
+        Directory(where.path),
+        stopped: () => stopAsked || !current(),
+        stopRequested: hold?.stopRequested,
+        filesRead: hold?.release,
+      );
+      if (!current()) return;
+      _entries[key] = [
+        for (final entry in found.entries)
+          if (entry.preset case final preset?) _entryOf(entry, preset, where),
+      ];
+    } on PresetScanStopped {
+      // Asked to stop: an eject, the drive going, or a newer read.
+    } on Object catch (error) {
+      if (current()) {
+        _entries.remove(key);
+        _log?.call('Ableton presets: reading ${_nameOf(place)} failed: $error');
+      }
+    } finally {
+      hold?.release();
+      if (_reads[key] == read) _reads.remove(key);
+      _publish();
+    }
+  }
+
+  static String _nameOf(Object place) => switch (place) {
+    DrivePresets(:final generation) => 'drive $generation',
+    _ => 'Internal',
+  };
+
+  static AbletonPresetEntry _entryOf(
+    LibraryEntry entry,
+    AbletonPreset preset,
+    PresetPlace where,
+  ) {
+    final table = abletonDevices[preset.device];
+    final sound = table?.soundOf(preset);
+    return AbletonPresetEntry(
+      name: entry.name,
+      device: preset.device,
+      folderPath: entry.folderPath,
+      place: where,
+      path: entry.path,
+      sound: sound,
+      unplayable: sound != null
+          ? null
+          : table == null || preset.kind != PresetKind.device
+          ? PresetUnplayable.deviceNotSupported
+          : PresetUnplayable.valuesUnreadable,
+    );
+  }
+
+  void _publish() {
+    if (_disposed) return;
+    final byDevice = <String, Map<String, List<AbletonPresetEntry>>>{};
+    for (final entries in _entries.values) {
+      for (final entry in entries) {
+        ((byDevice[entry.device] ??= {})[entry.folder] ??= []).add(entry);
+      }
+    }
+    int byPlace(AbletonPresetEntry a, AbletonPresetEntry b) {
+      int rank(PresetPlace place) => switch (place) {
+        InternalPresets() => -1,
+        DrivePresets(:final generation) => generation,
+      };
+      final byName = a.name.compareTo(b.name);
+      if (byName != 0) return byName;
+      final byRank = rank(a.place).compareTo(rank(b.place));
+      return byRank != 0 ? byRank : a.path.compareTo(b.path);
+    }
+
+    final devices =
+        [
+          for (final MapEntry(key: device, value: folders) in byDevice.entries)
+            AbletonDeviceGroup(
+              device: device,
+              playable: abletonDevices.containsKey(device),
+              folders: [
+                for (final name in folders.keys.toList()..sort())
+                  AbletonFolder(
+                    name: name,
+                    presets: List.unmodifiable(folders[name]!..sort(byPlace)),
+                  ),
+              ],
+            ),
+        ]..sort((a, b) {
+          if (a.playable != b.playable) return a.playable ? -1 : 1;
+          return a.device.compareTo(b.device);
+        });
+    final next = AbletonLibrary(
+      devices: List.unmodifiable(devices),
+      scanning: _reads.isNotEmpty,
+    );
+    if (next == _library) return;
+    _library = next;
+    _libraries.add(next);
+  }
+}
+
+/// Internal's key among the places read.
+final class _Internal {
+  const new();
+}

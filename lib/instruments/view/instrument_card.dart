@@ -119,7 +119,7 @@ class _CardHead extends StatelessWidget {
     final name = await showConsoleRenameSheet(
       context,
       title: l10n.instrumentsRenameTitle,
-      subtitle: soundName(l10n, instrument.soundId),
+      subtitle: instrumentSoundName(l10n, instrument.sound),
       current: instrument.name,
       fieldLabel: l10n.instrumentsNameField,
     );
@@ -172,7 +172,7 @@ class _CardHead extends StatelessWidget {
           padding: 25,
           label: unavailable
               ? l10n.instrumentsChooseAnother
-              : soundName(l10n, instrument.soundId),
+              : instrumentSoundName(l10n, instrument.sound),
           trailingIcon: LucideIcons.chevronRight,
           onTap: () {
             context.read<InstrumentsCubit>().openChooseSound();

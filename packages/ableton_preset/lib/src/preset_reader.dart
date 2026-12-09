@@ -92,20 +92,25 @@ abstract final class AbletonPresetReader {
   static Future<AbletonPreset> read(
     File file, {
     List<String> folderPath = const [],
-  }) async {
-    final List<int> bytes;
+  }) async => decode(
+    await load(file),
+    name: p.basenameWithoutExtension(file.path),
+    folderPath: folderPath,
+  );
+
+  /// The bytes of the preset file at [file], for [decode]: the file is open
+  /// only while they are read.
+  ///
+  /// Throws an [AbletonPresetException] when the file cannot be read or is
+  /// more than [maxPresetFileBytes].
+  static Future<Uint8List> load(File file) async {
     try {
       final length = await file.length();
       if (length > maxPresetFileBytes) throw _fileTooLarge(length);
-      bytes = await file.readAsBytes();
+      return await file.readAsBytes();
     } on FileSystemException catch (error) {
       throw AbletonPresetException(PresetFailure.file, error.toString());
     }
-    return decode(
-      bytes,
-      name: p.basenameWithoutExtension(file.path),
-      folderPath: folderPath,
-    );
   }
 
   /// Reads a preset from the gzip-compressed bytes of its file.
