@@ -32,14 +32,14 @@
 #include "engine_instruments.h"
 
 #include <math.h>
+#include <stddef.h> /* offsetof */
 #include <stdlib.h>
 #include <string.h>
 
 #include "engine_core.h"
-#include "rt_alloc.h" /* le_rt_alloc_prefaulted / le_rt_free */
+#include "rt_alloc.h" /* le_rt_alloc(_prefaulted) / le_rt_prefault / le_rt_free */
 #include "segno_engine_api.h"
-#include "drift_voice.h"
-#include "operator_voice.h"
+#include "instrument_devices.h"
 #include "synth_voice.h"
 
 enum {
@@ -111,28 +111,43 @@ static void ring_pop(le_inst_ring* r) {
   atomic_store_explicit(&r->head, head + 1u, memory_order_release);
 }
 
+/* Slot k's instance of device entry i. */
+static void* dev_at(le_engine* e, int i, int32_t k) {
+  return (char*)e->dev[i] + (size_t)k * le_inst_devices[i].size;
+}
+
+void* le_instruments_device(le_engine* e, int32_t device, int32_t slot) {
+  const le_inst_device* dv = le_inst_device_find(device);
+  if (dv == NULL || slot < 0 || slot >= LE_MAX_INSTRUMENTS) return NULL;
+  return dev_at(e, (int)(dv - le_inst_devices), slot);
+}
+
 /* ---- lifecycle (no callback running) ---- */
 
 int le_instruments_create(le_engine* e) {
   /* Both are written by the callback every block once a patch plays, so they
    * are fork-shielded and prefaulted here, on the control thread (rt_alloc.h). */
   e->synth = (struct le_synth*)le_rt_alloc_prefaulted(sizeof(le_synth));
-  e->drift = (struct le_drift*)le_rt_alloc_prefaulted(
-      (size_t)LE_MAX_INSTRUMENTS * sizeof(le_drift));
-  e->op = (struct le_operator*)le_rt_alloc_prefaulted(
-      (size_t)LE_MAX_INSTRUMENTS * sizeof(le_operator));
   e->inst_bus = (float*)le_rt_alloc_prefaulted(
       (size_t)LE_MAX_INSTRUMENTS * LE_INST_BUS_CHANNELS *
       (size_t)LE_INST_BUS_FRAMES * sizeof(float));
-  if (e->synth == NULL || e->inst_bus == NULL || e->drift == NULL || e->op == NULL) {
+  int ok = e->synth != NULL && e->inst_bus != NULL;
+  for (int i = 0; i < LE_INST_DEVICE_COUNT; ++i) {
+    e->dev[i] = le_rt_alloc((size_t)LE_MAX_INSTRUMENTS * le_inst_devices[i].size);
+    ok = ok && e->dev[i] != NULL;
+    for (int k = 0; e->dev[i] != NULL && k < LE_MAX_INSTRUMENTS; ++k) {
+      le_rt_prefault(dev_at(e, i, k), le_inst_device_prefault(&le_inst_devices[i]));
+    }
+  }
+  if (!ok) {
     le_instruments_destroy(e);
     return 0;
   }
-  for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) {
-    le_drift_init(&e->drift[k], 48000); /* configure re-initialises them */
-    le_operator_init(&e->op[k], 48000);
-    le_drift_share_clock(&e->drift[k], &e->inst_clock);
-    le_operator_share_clock(&e->op[k], &e->inst_clock);
+  for (int i = 0; i < LE_INST_DEVICE_COUNT; ++i) {
+    for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) {
+      le_inst_devices[i].init(dev_at(e, i, k), 48000); /* configure re-initialises them */
+      le_inst_devices[i].share_clock(dev_at(e, i, k), &e->inst_clock);
+    }
   }
   memset(e->inst_dev_used, 0, sizeof(e->inst_dev_used));
   e->inst_dev_rate = 48000;
@@ -151,12 +166,12 @@ int le_instruments_create(le_engine* e) {
 void le_instruments_destroy(le_engine* e) {
   le_rt_free(e->synth);
   le_rt_free(e->inst_bus);
-  le_rt_free(e->drift);
-  le_rt_free(e->op);
   e->synth = NULL;
   e->inst_bus = NULL;
-  e->drift = NULL;
-  e->op = NULL;
+  for (int i = 0; i < LE_INST_DEVICE_COUNT; ++i) {
+    le_rt_free(e->dev[i]);
+    e->dev[i] = NULL;
+  }
 }
 
 void le_instruments_reset(le_engine* e, int32_t sample_rate) {
@@ -185,19 +200,14 @@ void le_instruments_reset(le_engine* e, int32_t sample_rate) {
      * state (notes, parameters, render, the voice budget), and a cut on it
      * writes what is already there. The voice limit, which
      * LE_CMD_SET_VOICE_LIMIT sets on every instance, is restored on each. */
-    uint8_t* used = e->inst_dev_used[k];
-    const int rate_changed = sample_rate != e->inst_dev_rate;
-    if (rate_changed || used[LE_INST_DEVICE_DRIFT - LE_INST_DEVICE_DRIFT]) {
-      le_drift_init(&e->drift[k], sample_rate);
-      le_drift_share_clock(&e->drift[k], &e->inst_clock);
+    for (int i = 0; i < LE_INST_DEVICE_COUNT; ++i) {
+      if (e->inst_dev_used[k][i] || sample_rate != e->inst_dev_rate) {
+        le_inst_devices[i].init(dev_at(e, i, k), sample_rate);
+        le_inst_devices[i].share_clock(dev_at(e, i, k), &e->inst_clock);
+        e->inst_dev_used[k][i] = 0;
+      }
+      le_inst_devices[i].set_voice_limit(dev_at(e, i, k), LE_INST_DEFAULT_VOICE_LIMIT);
     }
-    if (rate_changed || used[LE_INST_DEVICE_OPERATOR - LE_INST_DEVICE_DRIFT]) {
-      le_operator_init(&e->op[k], sample_rate);
-      le_operator_share_clock(&e->op[k], &e->inst_clock);
-    }
-    memset(used, 0, LE_INST_DEVICE_COUNT);
-    le_drift_set_voice_limit(&e->drift[k], LE_INST_DEFAULT_VOICE_LIMIT);
-    le_operator_set_voice_limit(&e->op[k], LE_INST_DEFAULT_VOICE_LIMIT);
     e->inst_device[k] = LE_INST_DEVICE_NONE;
     e->inst_device_requested[k] = LE_INST_DEVICE_NONE;
     e->inst_device_request[k] = 0;
@@ -290,18 +300,18 @@ LE_EXPORT int32_t le_engine_set_instrument(le_engine* engine, int32_t slot,
   return LE_OK;
 }
 
-/* Each device's parameter count, default and range. */
-static int32_t device_params(int32_t device) {
-  return device == LE_INST_DEVICE_OPERATOR ? LE_OPERATOR_PARAMS : LE_DRIFT_PARAMS;
-}
+/* Each device's parameter count, default and range (a known device). */
+static int32_t device_params(int32_t device) { return le_inst_device_find(device)->params; }
 
 static float device_clamp(int32_t device, int32_t p, float v) {
-  return device == LE_INST_DEVICE_OPERATOR ? le_operator_clamp(p, v) : le_drift_clamp(p, v);
+  return le_inst_device_find(device)->clamp(p, v);
 }
 
 static float device_default(int32_t device, int32_t p) {
-  return device == LE_INST_DEVICE_OPERATOR ? le_operator_default(p) : le_drift_default(p);
+  return le_inst_device_find(device)->def(p);
 }
+
+static int known_device(int32_t device) { return le_inst_device_find(device) != NULL; }
 
 /* Stores the first `n` of a slot's device parameters stamped with
  * `request`, then bumps its
@@ -310,7 +320,10 @@ static float device_default(int32_t device, int32_t p) {
  * callback takes them with the values and builds nothing. */
 static void publish_device_params(le_engine* e, int32_t slot, int32_t device, uint32_t request,
                                   const float* v, int32_t n) {
-  if (device == LE_INST_DEVICE_OPERATOR) le_operator_prepare_values(&e->op[slot], v);
+  const le_inst_device* dv = le_inst_device_find(device);
+  if (dv->prepare_values != NULL) {
+    dv->prepare_values(dev_at(e, (int)(dv - le_inst_devices), slot), v);
+  }
   for (int p = 0; p < n; ++p) {
     store_f32(&e->a_dev_param_bits[slot][p], v[p]);
   }
@@ -323,7 +336,7 @@ LE_EXPORT int32_t le_engine_set_instrument_device(le_engine* engine,
                                                   int32_t slot, int32_t device,
                                                   const float* values) {
   if (engine == NULL || slot < 0 || slot >= LE_MAX_INSTRUMENTS ||
-      (device != LE_INST_DEVICE_DRIFT && device != LE_INST_DEVICE_OPERATOR)) {
+      !known_device(device)) {
     return LE_ERR_INVALID;
   }
   if (!configured(engine)) return LE_ERR_NOT_RUNNING;
@@ -576,35 +589,19 @@ LE_EXPORT int32_t le_engine_set_instrument_routes(le_engine* engine,
 
 /* ---- audio thread ---- */
 
-/* The Drift or Operator device slot k plays, or NULL when it plays another
- * device, a patch or nothing. */
-static le_drift* slot_drift(le_engine* e, int32_t k) {
-  return e->inst_device[k] == LE_INST_DEVICE_DRIFT ? &e->drift[k] : NULL;
-}
-
-static le_operator* slot_op(le_engine* e, int32_t k) {
-  return e->inst_device[k] == LE_INST_DEVICE_OPERATOR ? &e->op[k] : NULL;
-}
-
-/* Slot k's Drift or Operator when the slot was given it since its last
- * init (inst_dev_used), the only way it can hold, fade or steal a voice;
- * NULL (no voices: the devices' active, fading and fade_oldest give 0)
- * otherwise, so the per-block scans never touch an unused instance. */
-static le_drift* used_drift(le_engine* e, int32_t k) {
-  return e->inst_dev_used[k][LE_INST_DEVICE_DRIFT - LE_INST_DEVICE_DRIFT]
-             ? &e->drift[k]
-             : NULL;
-}
-
-static le_operator* used_op(le_engine* e, int32_t k) {
-  return e->inst_dev_used[k][LE_INST_DEVICE_OPERATOR - LE_INST_DEVICE_DRIFT]
-             ? &e->op[k]
-             : NULL;
+/* The device slot k plays (its entry and instance in `inst`), or NULL when
+ * it plays a patch or nothing. */
+static const le_inst_device* slot_device(le_engine* e, int32_t k, void** inst) {
+  const le_inst_device* dv = le_inst_device_find(e->inst_device[k]);
+  if (dv != NULL) *inst = dev_at(e, (int)(dv - le_inst_devices), k);
+  return dv;
 }
 
 /* The fading voices of the device instance slot k plays. */
 static int32_t slot_device_fading(le_engine* e, int32_t k) {
-  return le_drift_fading(slot_drift(e, k)) + le_operator_fading(slot_op(e, k));
+  void* d = NULL;
+  const le_inst_device* dv = slot_device(e, k, &d);
+  return dv != NULL ? dv->fading(d) : 0;
 }
 
 /* Whether slot k plays anything (a patch or a device). */
@@ -617,12 +614,10 @@ static void apply_device_params(le_engine* e, int k);
 static void slot_note_on(le_engine* e, le_synth* s, int32_t k, uint32_t origin,
                          int32_t note, int32_t velocity, int chord) {
   if (e->dev_values_wait[k]) apply_device_params(e, k);
-  le_drift* d = slot_drift(e, k);
-  le_operator* o = slot_op(e, k);
-  if (d != NULL) {
-    le_drift_note_on(d, origin, note, velocity, chord);
-  } else if (o != NULL) {
-    le_operator_note_on(o, origin, note, velocity, chord);
+  void* d = NULL;
+  const le_inst_device* dv = slot_device(e, k, &d);
+  if (dv != NULL) {
+    dv->note_on(d, origin, note, velocity, chord);
   } else if (chord) {
     le_synth_note_on_chord(s, k, origin, note, velocity);
   } else {
@@ -634,19 +629,18 @@ static void slot_note_on(le_engine* e, le_synth* s, int32_t k, uint32_t origin,
 static void all_note_off(le_engine* e, le_synth* s, uint32_t origin) {
   le_synth_note_off(s, origin);
   for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) {
-    le_drift* d = slot_drift(e, k);
-    if (d != NULL) le_drift_note_off(d, origin);
-    le_operator* o = slot_op(e, k);
-    if (o != NULL) le_operator_note_off(o, origin);
+    void* d = NULL;
+    const le_inst_device* dv = slot_device(e, k, &d);
+    if (dv != NULL) dv->note_off(d, origin);
   }
 }
 
 static int slot_sustain(le_engine* e, le_synth* s, int32_t k, uint32_t origin,
                         int on) {
-  le_drift* d = slot_drift(e, k);
-  le_operator* o = slot_op(e, k);
-  if (d == NULL && o == NULL) return le_synth_sustain(s, k, origin, on);
-  const int r = d != NULL ? le_drift_sustain(d, origin, on) : le_operator_sustain(o, origin, on);
+  void* d = NULL;
+  const le_inst_device* dv = slot_device(e, k, &d);
+  if (dv == NULL) return le_synth_sustain(s, k, origin, on);
+  const int r = dv->sustain(d, origin, on);
   if (r != 0) s->sustain_refused++; /* one count for every instrument */
   return r;
 }
@@ -654,21 +648,18 @@ static int slot_sustain(le_engine* e, le_synth* s, int32_t k, uint32_t origin,
 static void all_sustain_off(le_engine* e, le_synth* s, uint32_t origin) {
   le_synth_sustain_off(s, origin);
   for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) {
-    le_drift* d = slot_drift(e, k);
-    if (d != NULL) le_drift_sustain(d, origin, 0);
-    le_operator* o = slot_op(e, k);
-    if (o != NULL) le_operator_sustain(o, origin, 0);
+    void* d = NULL;
+    const le_inst_device* dv = slot_device(e, k, &d);
+    if (dv != NULL) dv->sustain(d, origin, 0);
   }
 }
 
 static void slot_expression(le_engine* e, le_synth* s, int32_t k, int32_t kind,
                             float value) {
-  le_drift* d = slot_drift(e, k);
-  le_operator* o = slot_op(e, k);
-  if (d != NULL) {
-    le_drift_expression(d, kind, value);
-  } else if (o != NULL) {
-    le_operator_expression(o, kind, value);
+  void* d = NULL;
+  const le_inst_device* dv = slot_device(e, k, &d);
+  if (dv != NULL) {
+    dv->expression(d, kind, value);
   } else {
     le_synth_expression(s, k, kind, value);
   }
@@ -680,10 +671,9 @@ static void slot_release_matching(le_engine* e, le_synth* s, int32_t k,
   le_synth_release_matching(s, k, mask, value);
   for (int j = 0; j < LE_MAX_INSTRUMENTS; ++j) {
     if (k >= 0 && j != k) continue;
-    le_drift* d = slot_drift(e, j);
-    if (d != NULL) le_drift_release_matching(d, mask, value);
-    le_operator* o = slot_op(e, j);
-    if (o != NULL) le_operator_release_matching(o, mask, value);
+    void* d = NULL;
+    const le_inst_device* dv = slot_device(e, j, &d);
+    if (dv != NULL) dv->release_matching(d, mask, value);
   }
 }
 
@@ -693,12 +683,27 @@ static int slot_held(le_engine* e, const le_synth* s, int32_t k,
   if (le_synth_held(s, k, origin)) return 1;
   for (int j = 0; j < LE_MAX_INSTRUMENTS; ++j) {
     if (k >= 0 && j != k) continue;
-    le_drift* d = slot_drift(e, j);
-    if (d != NULL && le_drift_held(d, origin)) return 1;
-    le_operator* o = slot_op(e, j);
-    if (o != NULL && le_operator_held(o, origin)) return 1;
+    void* d = NULL;
+    const le_inst_device* dv = slot_device(e, j, &d);
+    if (dv != NULL && dv->held(d, origin)) return 1;
   }
   return 0;
+}
+
+/* Every device instance of slot k stops (its voices fade). */
+static void cut_devices(le_engine* e, int32_t k) {
+  for (int i = 0; i < LE_INST_DEVICE_COUNT; ++i) le_inst_devices[i].cut(dev_at(e, i, k));
+}
+
+/* The voices every device of slot k holds. Only an instance the slot was
+ * given since its last init (inst_dev_used) can hold, fade or steal a
+ * voice, so this and the other per-block scans never touch an unused one. */
+static int32_t devices_active(le_engine* e, int32_t k) {
+  int32_t n = 0;
+  for (int i = 0; i < LE_INST_DEVICE_COUNT; ++i) {
+    if (e->inst_dev_used[k][i]) n += le_inst_devices[i].active(dev_at(e, i, k));
+  }
+  return n;
 }
 
 void le_instruments_apply_command(le_engine* e, const le_command* cmd) {
@@ -710,8 +715,9 @@ void le_instruments_apply_command(le_engine* e, const le_command* cmd) {
         /* a device slot sizes its pool to it; the limit on every
          * instrument together is enforce_voice_budget's */
         for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) {
-          le_drift_set_voice_limit(&e->drift[k], cmd->arg_i);
-          le_operator_set_voice_limit(&e->op[k], cmd->arg_i);
+          for (int i = 0; i < LE_INST_DEVICE_COUNT; ++i) {
+            le_inst_devices[i].set_voice_limit(dev_at(e, i, k), cmd->arg_i);
+          }
         }
         store_i32(&e->a_voice_limit, cmd->arg_i);
       }
@@ -719,8 +725,7 @@ void le_instruments_apply_command(le_engine* e, const le_command* cmd) {
     case LE_CMD_INSTRUMENT_RESET:
       if (cmd->arg_i >= 0 && cmd->arg_i < LE_MAX_INSTRUMENTS) {
         le_synth_cut(s, cmd->arg_i);
-        le_drift_cut(&e->drift[cmd->arg_i]);
-        le_operator_cut(&e->op[cmd->arg_i]);
+        cut_devices(e, cmd->arg_i);
       }
       break;
     default:
@@ -901,11 +906,10 @@ void le_instruments_midi_event(le_engine* e, int32_t port,
 
 void le_instruments_cut(le_engine* e) {
   if (e->synth != NULL) le_synth_cut((le_synth*)e->synth, -1);
-  if (e->drift == NULL || e->op == NULL) return;
-  for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) {
-    le_drift_cut(&e->drift[k]);
-    le_operator_cut(&e->op[k]);
+  for (int i = 0; i < LE_INST_DEVICE_COUNT; ++i) {
+    if (e->dev[i] == NULL) return;
   }
+  for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) cut_devices(e, k);
 }
 
 /* Applies slot k's stamped values when they belong to the patch it plays. */
@@ -936,11 +940,8 @@ static void apply_device_params(le_engine* e, int k) {
   for (int p = 0; p < device_params(device); ++p) {
     v[p] = load_f32(&e->a_dev_param_bits[k][p]);
   }
-  if (device == LE_INST_DEVICE_OPERATOR) {
-    le_operator_apply_values(&e->op[k], v);
-  } else {
-    le_drift_set_values(&e->drift[k], v);
-  }
+  void* d = NULL;
+  slot_device(e, k, &d)->set_values(d, v);
 }
 
 static void apply_params(le_engine* e, le_synth* s) {
@@ -961,8 +962,7 @@ static void apply_params(le_engine* e, le_synth* s) {
 /* Slot k stops playing its device (its voices fade). */
 static void end_device(le_engine* e, int32_t k) {
   if (e->inst_device[k] == LE_INST_DEVICE_NONE) return;
-  le_drift_cut(&e->drift[k]);
-  le_operator_cut(&e->op[k]);
+  cut_devices(e, k);
   e->inst_device[k] = LE_INST_DEVICE_NONE;
   e->dev_request[k] = 0;
   e->dev_values_wait[k] = 0;
@@ -1005,19 +1005,16 @@ static void apply_event(le_engine* e, le_synth* s, const le_inst_event* ev) {
     }
     case LE_INST_SET_DEVICE: {
       if (ev->slot >= LE_MAX_INSTRUMENTS ||
-          (ev->note != LE_INST_DEVICE_DRIFT && ev->note != LE_INST_DEVICE_OPERATOR)) {
+          !known_device(ev->note)) {
         break;
       }
       /* the slot's patch voices fade, as at a patch change */
       le_synth_set_instrument(s, ev->slot, -1);
       store_i32(&e->a_inst_patch[ev->slot], -1);
+      /* a device given again starts over, and another device's voices fade */
+      cut_devices(e, ev->slot);
       /* the next configure re-initialises it */
       e->inst_dev_used[ev->slot][ev->note - LE_INST_DEVICE_DRIFT] = 1;
-      /* a device given again starts over, and another device's voices fade,
-       * in the values they played; the request's values wait for that fade
-       * to end, or for the next note on the slot, which starts in them */
-      le_drift_cut(&e->drift[ev->slot]);
-      le_operator_cut(&e->op[ev->slot]);
       e->inst_device[ev->slot] = ev->note;
       e->dev_request[ev->slot] = ev->seq;
       store_i32(&e->a_inst_device[ev->slot], ev->note);
@@ -1058,37 +1055,6 @@ void le_instruments_block(le_engine* e, uint32_t frames) {
   le_instruments_render(e, frames);
 }
 
-/* The device instances the voice budget reaches: slot k's Drift and Operator, each
- * NULL (no voices) while the slot has not played it. */
-enum { BUDGET_DEVICES = 2 };
-
-static int32_t budget_active(le_engine* e, int i, int32_t k) {
-  switch (i) {
-    case 0:
-      return le_drift_active(used_drift(e, k));
-    default:
-      return le_operator_active(used_op(e, k));
-  }
-}
-
-static uint64_t budget_oldest(le_engine* e, int i, int32_t k, int released) {
-  switch (i) {
-    case 0:
-      return le_drift_oldest(used_drift(e, k), released);
-    default:
-      return le_operator_oldest(used_op(e, k), released);
-  }
-}
-
-static int32_t budget_fade_oldest(le_engine* e, int i, int32_t k, int released) {
-  switch (i) {
-    case 0:
-      return le_drift_fade_oldest(used_drift(e, k), released);
-    default:
-      return le_operator_fade_oldest(used_op(e, k), released);
-  }
-}
-
 /* The voice limit bounds every instrument together (le_engine_set_voice_
  * limit): while the total of sounding voices (patch voices and every
  * device's) is over, one of them fades, whichever instrument plays it,
@@ -1096,31 +1062,36 @@ static int32_t budget_fade_oldest(le_engine* e, int i, int32_t k, int released) 
  * sustained voice, and the oldest held voice only when none of those is
  * left. Every instrument numbers its voice starts from one counter
  * (inst_clock), so their ages compare. A fade may end more than one voice
- * (a Drift slot's lanes, an Operator Spread pair), so each counts what it
- * removed. Once a block, after all of the block's notes (the rings and
- * MIDI), so the newest notes sound. */
+ * (a device's whole note, or all of a device that fades as a cut), so each
+ * counts what it removed. Once a block, after all of the block's notes (the
+ * rings and MIDI), so the newest notes sound. */
 static void enforce_voice_budget(le_engine* e, le_synth* s) {
   int32_t synth_active = le_synth_active(s, -1);
   int32_t total = synth_active;
-  int32_t active[LE_MAX_INSTRUMENTS][BUDGET_DEVICES];
-  /* an instance counts while it holds a voice the budget can fade */
+  int32_t active[LE_MAX_INSTRUMENTS][LE_INST_DEVICE_COUNT];
+  /* an instance counts while it holds a voice the budget can fade: not
+   * one only fading (a device may count a voice as active until its fade
+   * ends), ringing out or waiting for its next block */
   for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) {
-    for (int i = 0; i < BUDGET_DEVICES; ++i) {
-      active[k][i] =
-          budget_oldest(e, i, k, 0) != UINT64_MAX ? budget_active(e, i, k) : 0;
+    for (int i = 0; i < LE_INST_DEVICE_COUNT; ++i) {
+      const void* d = dev_at(e, i, k);
+      active[k][i] = e->inst_dev_used[k][i] && le_inst_devices[i].oldest(d, 0) != UINT64_MAX
+                         ? le_inst_devices[i].active(d)
+                         : 0;
       total += active[k][i];
     }
   }
   for (int released = 1; released >= 0; --released) {
     while (total > s->voice_limit) {
-      /* the oldest of the class across the synth and every device instance */
+      /* the oldest of the class across the synth and every device instance;
+       * -1: the synth */
       uint64_t oldest = UINT64_MAX;
       int from_k = -1, from_i = -1;
       if (synth_active > 0) oldest = le_synth_oldest(s, released);
       for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) {
-        for (int i = 0; i < BUDGET_DEVICES; ++i) {
+        for (int i = 0; i < LE_INST_DEVICE_COUNT; ++i) {
           if (active[k][i] == 0) continue;
-          const uint64_t start = budget_oldest(e, i, k, released);
+          const uint64_t start = le_inst_devices[i].oldest(dev_at(e, i, k), released);
           if (start < oldest) {
             oldest = start;
             from_k = k;
@@ -1136,9 +1107,10 @@ static void enforce_voice_budget(le_engine* e, le_synth* s) {
         continue;
       }
       /* what the device reports faded, at least what its count fell by */
-      int32_t faded = budget_fade_oldest(e, from_i, from_k, released);
+      void* d = dev_at(e, from_i, from_k);
+      int32_t faded = le_inst_devices[from_i].fade_oldest(d, released);
       if (faded == 0) return;
-      const int32_t fell = active[from_k][from_i] - budget_active(e, from_i, from_k);
+      const int32_t fell = active[from_k][from_i] - le_inst_devices[from_i].active(d);
       if (fell > faded) faded = fell;
       if (faded > active[from_k][from_i]) faded = active[from_k][from_i];
       active[from_k][from_i] -= faded;
@@ -1169,11 +1141,12 @@ void le_instruments_render(le_engine* e, uint32_t frames) {
   int any = le_synth_fading(s) > 0;
   for (int k = 0; k < LE_MAX_INSTRUMENTS && !any; ++k) {
     any = (s->inst[k].patch >= 0 && le_synth_active(s, k) > 0) ||
-          e->inst_device[k] != LE_INST_DEVICE_NONE ||
-          le_drift_active(used_drift(e, k)) > 0 ||
-          le_drift_fading(used_drift(e, k)) > 0 ||
-          le_operator_active(used_op(e, k)) > 0 ||
-          le_operator_fading(used_op(e, k)) > 0;
+          e->inst_device[k] != LE_INST_DEVICE_NONE;
+    for (int i = 0; i < LE_INST_DEVICE_COUNT && !any; ++i) {
+      if (!e->inst_dev_used[k][i]) continue;
+      const void* d = dev_at(e, i, k);
+      any = le_inst_devices[i].active(d) > 0 || le_inst_devices[i].fading(d) > 0;
+    }
   }
   if (!any) {
     /* Nothing sounds: no render and no cost; a bus that last carried audio
@@ -1219,31 +1192,19 @@ void le_instruments_render(le_engine* e, uint32_t frames) {
     /* A device renders in stereo on top of whatever patch voices of the
      * slot are still fading out; a device that was ended fades out the
      * same way. The slot's own device renders every block. */
-    le_drift* d = used_drift(e, k);
-    if (d != NULL && (e->inst_device[k] == LE_INST_DEVICE_DRIFT ||
-                      le_drift_active(d) > 0 || le_drift_fading(d) > 0)) {
-      if (bpm > 0.0f) le_drift_set_tempo(d, bpm);
+    for (int i = 0; i < LE_INST_DEVICE_COUNT; ++i) {
+      if (!e->inst_dev_used[k][i]) continue;
+      const le_inst_device* dv = &le_inst_devices[i];
+      void* d = dev_at(e, i, k);
+      if (e->inst_device[k] != dv->id && dv->active(d) == 0 && dv->fading(d) == 0) continue;
+      if (bpm > 0.0f) dv->set_tempo(d, bpm);
       float dl[256], dr[256];
       for (uint32_t f0 = 0; f0 < frames; f0 += 256) {
         const uint32_t n = frames - f0 < 256 ? frames - f0 : 256;
-        le_drift_render(d, dl, dr, (int32_t)n);
-        for (uint32_t i = 0; i < n; ++i) {
-          bus[k][f0 + i] += dl[i];
-          right[f0 + i] += dr[i];
-        }
-      }
-    }
-    le_operator* o = used_op(e, k);
-    if (o != NULL && (e->inst_device[k] == LE_INST_DEVICE_OPERATOR ||
-                      le_operator_active(o) > 0 || le_operator_fading(o) > 0)) {
-      if (bpm > 0.0f) le_operator_set_tempo(o, bpm);
-      float ol[256], orr[256];
-      for (uint32_t f0 = 0; f0 < frames; f0 += 256) {
-        const uint32_t n = frames - f0 < 256 ? frames - f0 : 256;
-        le_operator_render(o, ol, orr, (int32_t)n);
-        for (uint32_t i = 0; i < n; ++i) {
-          bus[k][f0 + i] += ol[i];
-          right[f0 + i] += orr[i];
+        dv->render(d, dl, dr, (int32_t)n);
+        for (uint32_t j = 0; j < n; ++j) {
+          bus[k][f0 + j] += dl[j];
+          right[f0 + j] += dr[j];
         }
       }
     }
@@ -1256,12 +1217,13 @@ void le_instruments_render(le_engine* e, uint32_t frames) {
     }
     store_f32(&e->a_inst_peak_bits[k], peak);
     store_i32(&e->a_inst_voices[k],
-              le_synth_active(s, k) + le_drift_active(d) + le_operator_active(o));
+              le_synth_active(s, k) + devices_active(e, k));
   }
   uint32_t stolen = s->stolen;
   for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) {
-    if (used_drift(e, k) != NULL) stolen += e->drift[k].stolen;
-    if (used_op(e, k) != NULL) stolen += e->op[k].stolen;
+    for (int i = 0; i < LE_INST_DEVICE_COUNT; ++i) {
+      if (e->inst_dev_used[k][i]) stolen += le_inst_devices[i].stolen(dev_at(e, i, k));
+    }
   }
   atomic_store_explicit(&e->a_voices_stolen, stolen, memory_order_relaxed);
   atomic_store_explicit(&e->a_voices_stolen_hard, s->stolen_hard,
