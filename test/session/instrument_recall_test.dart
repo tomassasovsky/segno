@@ -28,16 +28,30 @@ import 'package:settings_repository/settings_repository.dart';
 import '../helpers/test_log.dart';
 
 /// The test store, with writes to [failing] keys refused, after
-/// [writesBeforeFailing] more writes to them succeed.
+/// [writesBeforeFailing] more writes to them succeed; the next write of a
+/// [hold]-ed key waits until the test lets it go.
 class _Store extends FakeKeyValueStore {
   final Set<String> failing = {};
   int writesBeforeFailing = 0;
+  final Map<String, Completer<void>> _gates = {};
+  final Map<String, Completer<void>> reached = {};
+
+  /// Holds the next write of [key]; [reached] says when.
+  Completer<void> hold(String key) {
+    reached[key] = Completer<void>();
+    return _gates[key] = Completer<void>();
+  }
 
   @override
   Future<void> setString(String key, String value) async {
     if (failing.contains(key)) {
       if (writesBeforeFailing == 0) throw StateError('storage refused $key');
       writesBeforeFailing--;
+    }
+    final gate = _gates.remove(key);
+    if (gate != null) {
+      reached[key]!.complete();
+      await gate.future;
     }
     await super.setString(key, value);
   }
@@ -504,5 +518,31 @@ void main() {
     expect(session.state.outcome, SessionOutcome.loaded);
     expect(session.state.currentSessionName, 'Odd');
     expect(session.state.unavailableInstruments, ['Pad']);
+  });
+
+  test('a removal whose label write waits does not retire the instrument a '
+      'recall puts in its slot', () async {
+    await add('pad', 'Pad');
+    await session.saveAs('Pad');
+    await session.saveAs('Other');
+    final slot = source('id0');
+    final gate = store.hold(key);
+    final removing = instruments.remove('id0');
+    await store.reached[key]!.future;
+    final opening = session.open(await idOf('Pad'));
+    await pumpEventQueue();
+    gate.complete();
+    await removing;
+    await opening;
+    await tick();
+    await fx.flush();
+
+    expect(session.state.status, SessionStatus.success);
+    expect(instruments.confirmed.byId('id0')!.source, slot);
+    expect(instruments.confirmed.tombstones, isEmpty);
+    expect(looper.isSource(slot), isTrue);
+    expect(looper.monitorMode(slot), MonitorMode.on);
+    expect(looper.mixSettingsSnapshot.monitorLevels[slot], kNewInstrumentLevel);
+    expect(await settings.loadMonitorInputMode(slot), 'on');
   });
 }
