@@ -279,16 +279,32 @@ Sources:
 
 ## 4. Built-in, custom, external, expression and MIDI controls
 
-1. Pedals lives in Settings alongside Loop settings. Layout A is the sole accepted
-   setup layout: hardware map remains visible while editing the chosen pedal's
-   Press and Hold together. In Track controls, fixed Stop/Undo/Clear/Bank actions
-   are dimmed and unavailable; the four track pedals edit as one group. Mode
-   defaults to Mute on Press and Custom on Hold. Custom fixes Mode to Exit and
-   Bank to paging; shared transport assignments do not duplicate across banks,
-   while the four track positions have A/B assignments.
-2. Save/Cancel applies to setup drafts. Clear custom assignments covers both banks
-   and gestures, preserves fixed controls and LED colors, and offers Restore
-   within the draft. Unrelated saves cannot apply unfinished assignments.
+1. Pedals lives in Settings alongside Loop settings. It has two tabs, Pedals
+   and LED colors (SEG-197). On the Pedals tab the pedal map, at three
+   quarters of the LED colors size, stays visible above the editor of the
+   pedal tapped on it, and every pedal can be tapped. The editor shows what
+   that pedal does: an assignable pedal (Rec/Play, Stop, Undo, Clear and the
+   four track pedals) has its Custom mode Press and Hold, its Active and
+   Pressed colours, and a Record and Mute place under its name. There the
+   track pedals share one field for the hold all four do in Record and Mute
+   (Arm overdub by default), Rec/Play has a field for its own hold, and Stop,
+   Undo and Clear say their action is fixed. MODE has the modes its Press and
+   its Hold enter, defaulting to Mute on Press and Custom on Hold, and a note
+   that in Custom, FX and the other modes it exits. BANK has a note that it
+   switches the track pedals between bank A and bank B and, outside Custom
+   mode, held, starts and stops performance recording; neither can be changed.
+   Tapping BANK again while it is selected shows the other bank; a track
+   pedal then edits that bank's pair. Shared transport assignments do not
+   duplicate across banks, while the four track positions have A/B
+   assignments. The External pedals page opens from a button in the title
+   row.
+2. Save/Cancel in the title row applies to the one draft of every setting on
+   both tabs; one Save stores the whole setup. The title row shows one
+   message at a time beside them: a Save that failed or whose result is not
+   known, a saved setup that cannot be read, or Saved. Clear custom
+   assignments covers both banks and gestures, preserves fixed controls and
+   LED colors, and offers Restore within the draft. Unrelated saves cannot
+   apply unfinished assignments.
    A console that has never saved a pedal setup starts with the default Custom
    map (bank A: Record / Play; Stop; Undo, Hold Redo; Clear as Mute, Hold Clear
    all; 1 Reverse; 2 FX, Hold Tuner; 3 Fade, Hold Peel; 4 Mixer, Hold Record
@@ -322,7 +338,7 @@ Sources:
    except Clear, which keeps the red it always showed while held. In Custom
    mode MODE and Bank follow the Custom map, and every assignable pedal takes
    its own colour for Active (its function is on) and Pressed, set beside its
-   Press/Hold in Custom controls and keyed like the assignment (track pedals
+   Press/Hold on the Pedals tab and keyed like the assignment (track pedals
    per bank). Changing a colour never resets active state. Selection feedback
    in setup must not masquerade as a saved performance latch.
 5. Performance functions retain the same physical map and a foot Exit. Their
