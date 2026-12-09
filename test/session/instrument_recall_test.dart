@@ -21,11 +21,7 @@ import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/session/application/session_settings_coordinator.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show
-        EngineSnapshot,
-        InstrumentRoute,
-        MockAudioEngine,
-        NativeStorageIo;
+    show EngineSnapshot, InstrumentRoute, MockAudioEngine, NativeStorageIo;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
@@ -447,19 +443,21 @@ void main() {
     expectThree(before, record);
   });
 
-  test('a failed import puts the previous instruments back with the mix',
-      () async {
-    final before = await threeAfterOne();
-    final record = store.values[key];
-    looper.failApply = true;
+  test(
+    'a failed import puts the previous instruments back with the mix',
+    () async {
+      final before = await threeAfterOne();
+      final record = store.values[key];
+      looper.failApply = true;
 
-    await session.open(await idOf('One'));
-    await tick();
+      await session.open(await idOf('One'));
+      await tick();
 
-    expect(session.state.status, SessionStatus.failure);
-    expect(session.state.errorMessage, contains('session import refused'));
-    expectThree(before, record);
-  });
+      expect(session.state.status, SessionStatus.failure);
+      expect(session.state.errorMessage, contains('session import refused'));
+      expectThree(before, record);
+    },
+  );
 
   test('a failed import whose instruments cannot be put back asks for '
       'recovery', () async {

@@ -1857,9 +1857,7 @@ void main() {
     test('a recalled copy is in slot order', () {
       final recalled = instrumentsFromSession(
         SessionInstruments(
-          definitions: sessionInstrumentsOf(
-            copy,
-          ).definitions.reversed.toList(),
+          definitions: sessionInstrumentsOf(copy).definitions.reversed.toList(),
         ),
       );
       expect(recalled.instruments.map((i) => i.slot), [0, 2]);
