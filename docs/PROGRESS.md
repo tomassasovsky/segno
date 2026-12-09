@@ -38,6 +38,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 | Issue | Thread | Stage | Gate | Branch |
 |-------|--------|-------|----------|--------|
+| SEG-197 | One Pedals screen: design round 1 drawn (segno-design#45); Part 1, one editor for the built-in pedals, in review; Parts 2-5 (jacks on the map, the External pedals page goes, FX mode controls) to follow | in-review | needs-merge | `feat/one-pedals-screen-p1` |
 | SEG-121 | The Guitar, Drum and Dub delays match the Looper X (one delay, three racks' settings) | in-review | needs-merge | `feat/fx-delay-looperx-match` |
 | SEG-131 | The Dub Rack's Dub-Verb and Amb-Verb match the Looper X: the Room reverb's kernel at the rack's settings, -134.7 and -129.9 dB mean on the captures | in-review | needs-merge | `feat/fx-dub-verbs-looperx-match` |
 | SEG-122 | The Reverb and Spring match the Looper X: -130.5 dB mean on the 104 reverb captures, -103.2 dB on the 12 spring captures | in-review | needs-merge | `feat/fx-reverb-looperx-match` |

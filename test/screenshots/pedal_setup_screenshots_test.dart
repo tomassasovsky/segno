@@ -29,7 +29,19 @@ import '../helpers/test_log.dart';
 
 class _MockLooperRepository extends Mock implements LooperRepository;
 
-/// The accepted Pedals setup, drawn at the console's own size.
+/// A store whose write of the pedal setup waits for [saving] to complete
+/// once it is set, so a Save can be drawn while it is in flight.
+class _HeldStore extends FakeKeyValueStore {
+  Completer<void>? saving;
+
+  @override
+  Future<void> setString(String key, String value) async {
+    if (key == 'pedal.setup') await saving?.future;
+    await super.setString(key, value);
+  }
+}
+
+/// Settings > Pedals, drawn at the console's own size.
 void main() {
   setUpAll(() async {
     if (!rendersScreenshots) return;
@@ -91,8 +103,9 @@ void main() {
     WidgetTester tester, {
     bool unreadable = false,
     Locale? locale,
+    FakeKeyValueStore? heldStore,
   }) async {
-    final store = FakeKeyValueStore();
+    final store = heldStore ?? FakeKeyValueStore();
     if (unreadable) {
       store.values['pedal.setup'] = '{"trackHold":"unknown-hold"}';
     }
@@ -181,24 +194,66 @@ void main() {
     matchesGoldenFile('goldens/pedal_setup_$name.png'),
   );
 
-  testWidgets('Track controls, the fixed plate with MODE selected', (
-    tester,
-  ) async {
+  Future<void> tapCap(WidgetTester tester, String button) async {
+    await tester.tap(find.byKey(Key('pedal_setup_cap_$button')));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> choose(
+    WidgetTester tester, {
+    required String field,
+    required String group,
+    required String choice,
+  }) async {
+    await tester.tap(find.byKey(Key(field)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key('pedal_choice_group_$group')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key('pedal_choice_$choice')));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('a track pedal, as the Pedals tab opens', (tester) async {
     await pump(tester);
-    await shot(tester, 'tracks');
+    await shot(tester, 'track');
   }, skip: !rendersScreenshots);
 
-  testWidgets('Track controls, the four track caps as one group', (
-    tester,
-  ) async {
+  testWidgets('a track pedal in bank B', (tester) async {
     await pump(tester);
-    await tester.tap(find.byKey(const Key('pedal_setup_cap_track2')));
-    await tester.pumpAndSettle();
-    await shot(tester, 'tracks_group');
+    // The first tap selects BANK, the second shows the other bank.
+    await tapCap(tester, 'bank');
+    await tapCap(tester, 'bank');
+    await tapCap(tester, 'track1');
+    await shot(tester, 'track_bank_b');
+  }, skip: !rendersScreenshots);
+
+  testWidgets('REC / PLAY, with its hold in Record and Mute', (tester) async {
+    await pump(tester);
+    await tapCap(tester, 'recPlay');
+    await shot(tester, 'rec_play');
+  }, skip: !rendersScreenshots);
+
+  testWidgets('STOP, fixed in Record and Mute', (tester) async {
+    await pump(tester);
+    await tapCap(tester, 'stop');
+    await shot(tester, 'stop');
+  }, skip: !rendersScreenshots);
+
+  testWidgets('MODE, its two modes and its note', (tester) async {
+    await pump(tester);
+    await tapCap(tester, 'mode');
+    await shot(tester, 'mode');
+  }, skip: !rendersScreenshots);
+
+  testWidgets('BANK, its note', (tester) async {
+    await pump(tester);
+    await tapCap(tester, 'bank');
+    await shot(tester, 'bank');
   }, skip: !rendersScreenshots);
 
   testWidgets('Mode choices', (tester) async {
     await pump(tester);
+    await tapCap(tester, 'mode');
     await tester.tap(find.byKey(const Key('pedal_setup_hold')));
     await tester.pumpAndSettle();
     await expectLater(
@@ -214,27 +269,40 @@ void main() {
     await shot(tester, 'unavailable');
   }, skip: !rendersScreenshots);
 
-  testWidgets('Custom controls on bank B', (tester) async {
-    await pump(tester);
-    await tester.tap(find.byKey(const Key('pedal_setup_context_custom')));
+  testWidgets('Saving: Save reads Saving until storage answers', (
+    tester,
+  ) async {
+    final store = _HeldStore();
+    await pump(tester, heldStore: store);
+    await choose(
+      tester,
+      field: 'pedal_setup_press',
+      group: 'transport',
+      choice: 'command:stop',
+    );
+    final saving = store.saving = Completer<void>();
+    await tester.tap(find.byKey(const Key('pedal_setup_save')));
+    await tester.pump();
+    await shot(tester, 'saving');
+    saving.complete();
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('pedal_setup_cap_bank')));
-    await tester.pumpAndSettle();
-    await shot(tester, 'custom_bank_b');
+  }, skip: !rendersScreenshots);
+
+  testWidgets('a track pedal, Spanish', (tester) async {
+    await pump(tester, locale: const Locale('es'));
+    await shot(tester, 'track_es');
   }, skip: !rendersScreenshots);
 
   testWidgets('Clear custom assignments asks before it empties the draft', (
     tester,
   ) async {
     await pump(tester);
-    await tester.tap(find.byKey(const Key('pedal_setup_context_custom')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('pedal_setup_press')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('pedal_choice_group_transport')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('pedal_choice_command:stop')));
-    await tester.pumpAndSettle();
+    await choose(
+      tester,
+      field: 'pedal_setup_press',
+      group: 'transport',
+      choice: 'command:stop',
+    );
     await tester.tap(find.byKey(const Key('pedal_setup_clear_custom')));
     await tester.pumpAndSettle();
     await expectLater(
@@ -243,19 +311,10 @@ void main() {
     );
   }, skip: !rendersScreenshots);
 
-  // The default map (#1908): bank A as a console starts with it, and the
-  // dialog that puts it back, in Spanish for its longer labels.
-  testWidgets('Custom controls with the default map', (tester) async {
-    await pump(tester);
-    await tester.tap(find.byKey(const Key('pedal_setup_context_custom')));
-    await tester.pumpAndSettle();
-    await shot(tester, 'custom_default');
-  }, skip: !rendersScreenshots);
-
+  // The dialog that puts the default map back (#1908), in Spanish for its
+  // longer labels.
   testWidgets('Clear custom assignments, Spanish', (tester) async {
     await pump(tester, locale: const Locale('es'));
-    await tester.tap(find.byKey(const Key('pedal_setup_context_custom')));
-    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('pedal_setup_clear_custom')));
     await tester.pumpAndSettle();
     await expectLater(
@@ -292,10 +351,14 @@ void main() {
     );
   }, skip: !rendersScreenshots);
 
-  testWidgets('Custom controls colour each assignment', (tester) async {
+  // A Custom assignment's own colours, mixed from the Pedals tab.
+  testWidgets('The colour editor on a Custom assignment', (tester) async {
     await pump(tester);
-    await tester.tap(find.byKey(const Key('pedal_setup_context_custom')));
+    await tester.tap(find.byKey(const Key('pedal_setup_color_lit')));
     await tester.pumpAndSettle();
-    await shot(tester, 'leds_custom');
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/pedal_setup_leds_custom.png'),
+    );
   }, skip: !rendersScreenshots);
 }

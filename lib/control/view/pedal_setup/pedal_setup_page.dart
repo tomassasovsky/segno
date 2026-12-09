@@ -13,10 +13,10 @@ import 'package:segno/control/binding/pedal_led_map.dart';
 import 'package:segno/control/binding/pedal_setup.dart';
 import 'package:segno/control/binding/pedal_switch_names.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
+import 'package:segno/control/view/pedal_setup/pedal_built_in_editor.dart';
 import 'package:segno/control/view/pedal_setup/pedal_choice_picker.dart';
 import 'package:segno/control/view/pedal_setup/pedal_color_dialog.dart';
 import 'package:segno/control/view/pedal_setup/pedal_led_editor.dart';
-import 'package:segno/control/view/pedal_setup/pedal_setup_editor.dart';
 import 'package:segno/control/view/pedal_setup/pedal_setup_map.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
@@ -26,21 +26,19 @@ import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
 import 'package:segno/theme/theme.dart';
 
-/// Which half of the plate the setup is editing.
+/// Which tab of the Pedals page is open.
 enum PedalSetupContext {
-  /// The fixed plate, and the few gestures configurable on it.
-  tracks,
-
-  /// The free map: eight switches, each with its own Press and Hold.
-  custom,
+  /// What each of the ten pedals does: Press, Hold and colours in Custom
+  /// mode, the holds Record and Mute leave open, and MODE's two modes.
+  pedals,
 
   /// The LED colour map: per mode, a colour for every state each pedal group
   /// can show. The four track pedals are one group.
   leds,
 }
 
-/// The accepted Pedals setup (Layout A): the hardware map stays on screen
-/// while the chosen switch's Press and Hold are edited together.
+/// Settings > Pedals: the pedal map stays on screen, and the pedal selected
+/// on it is edited under it (SEG-197).
 ///
 /// One draft for assignments and colors, one Save. Every edit stays local and
 /// nothing reaches the rig until Save, which is what lets Clear custom
@@ -82,13 +80,12 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
   /// replaced its Custom map, until the draft is saved or cancelled.
   PedalSetup? _replaced;
 
-  PedalSetupContext _context = PedalSetupContext.tracks;
+  PedalSetupContext _context = PedalSetupContext.pedals;
 
-  /// The switch being edited. MODE in Track controls (the only one there with
-  /// both gestures free) and the first track switch in Custom controls, which
-  /// is where the study opens each of them.
-  PedalButton _selected = PedalButton.mode;
+  /// The pedal being edited. The Pedals tab opens on the first track pedal.
+  PedalButton _selected = PedalButton.track1;
 
+  /// The bank the Pedals tab shows the track pedals in.
   int _bank = 0;
 
   /// The mode whose colours LED colors is showing: the console's mode when
@@ -99,13 +96,18 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
   bool _saving = false;
   bool _saveFailed = false;
 
-  /// The offsets inside the frame's content box. The LED colors mode tabs
+  /// The offsets inside the frame's content box on LED colors. The mode tabs
   /// take the row at [_modeTabsTop]; the map starts an xl gap under it, and
   /// the editor box ends at the content box's bottom edge.
   static const double _modeTabsTop = 120;
   static const double _modeTabHeight = 64;
   static const double _mapTop = 208;
   static const double _editorTop = 772;
+
+  /// The same offsets on the Pedals tab, where the map is three quarters of
+  /// that size and starts right under the title row.
+  static const double _pedalsMapTop = 108;
+  static const double _pedalsEditorTop = 526;
 
   @override
   Widget build(BuildContext context) {
@@ -155,6 +157,25 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
             control.state.pedalSetupPersistenceUncertain ||
             control.state.pedalSetupUnavailable ||
             control.state.pedalSetupRuntimeUnsaved;
+        final pedals = _context == PedalSetupContext.pedals;
+        // One message place, so the latest thing to act on is the one said:
+        // a save whose result is not known, then a save that failed, then a
+        // saved setup that could not be read.
+        final (warning, warningKey) = switch (control.state) {
+          final state when state.pedalSetupPersistenceUncertain => (
+            l10n.pedalSetupSaveUncertain,
+            'pedal_setup_save_uncertain',
+          ),
+          final state when _saveFailed || state.pedalSetupRuntimeUnsaved => (
+            l10n.pedalSetupSaveFailed,
+            'pedal_setup_save_failed',
+          ),
+          final state when state.pedalSetupUnavailable => (
+            l10n.pedalSetupUnavailable,
+            'pedal_setup_unavailable',
+          ),
+          _ => (null, null),
+        };
         return PopScope(
           canPop: !_saving,
           child: AbsorbPointer(
@@ -174,9 +195,9 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
                     saving: _saving,
                     saved: _saved,
                     pending: pending,
-                    ledsEdited:
-                        _context == PedalSetupContext.leds &&
-                        setup.leds.isEdited(_ledMode),
+                    warning: warning,
+                    warningKey: warningKey,
+                    ledsEdited: !pedals && setup.leds.isEdited(_ledMode),
                     canRestore: _replaced != null,
                     onResetLeds: _resetLeds,
                     onClearCustom: () => unawaited(_confirmClear(setup)),
@@ -186,7 +207,7 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
                     onSave: () => unawaited(_save(control, setup)),
                   ),
                   children: [
-                    if (_context == PedalSetupContext.leds)
+                    if (!pedals)
                       Positioned(
                         left: 0,
                         right: 0,
@@ -198,81 +219,37 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
                           height: _modeTabHeight,
                         ),
                       ),
-                    // The pedal map keeps its drawn geometry, centred on the
-                    // page as on the console.
+                    // The pedal map, centred on the page as on the console.
                     Positioned(
                       left: 0,
                       right: 0,
-                      top: _mapTop,
+                      top: pedals ? _pedalsMapTop : _mapTop,
                       child: Center(
                         child: PedalSetupMap(
                           frame: frame,
                           // LED colors previews the shown mode's draft
-                          // colours; every other context shows what the pedal
+                          // colours; the Pedals tab shows what the pedal
                           // lights now.
-                          preview: _context == PedalSetupContext.leds
-                              ? _ledPreview(setup)
-                              : null,
-                          physicalLabels: _context == PedalSetupContext.leds,
+                          preview: pedals ? null : _ledPreview(setup),
+                          physicalLabels: !pedals,
+                          compact: pedals,
                           selected: _selectedGroup,
                           editable: _editable,
-                          onSelect: (button) =>
-                              setState(() => _selected = button),
-                          bank: _mapBank,
-                          bankSelectable: _context == PedalSetupContext.custom,
-                          onToggleBank: () => setState(() => _bank = 1 - _bank),
+                          onSelect: _select,
+                          bank: _bank,
                         ),
                       ),
                     ),
-                    if (pending || _saveFailed)
-                      Positioned(
-                        left: 0,
-                        right: 0,
-                        top: 464,
-                        height: 64,
-                        child: Center(
-                          child: AppText(
-                            [
-                              if (control.state.pedalSetupUnavailable)
-                                l10n.pedalSetupUnavailable,
-                              if (control.state.pedalSetupPersistenceUncertain)
-                                l10n.pedalSetupSaveUncertain
-                              else if (_saveFailed ||
-                                  control.state.pedalSetupRuntimeUnsaved)
-                                l10n.pedalSetupSaveFailed,
-                            ].join('\n'),
-                            key: Key(
-                              control.state.pedalSetupUnavailable
-                                  ? 'pedal_setup_unavailable'
-                                  : control.state.pedalSetupPersistenceUncertain
-                                  ? 'pedal_setup_save_uncertain'
-                                  : 'pedal_setup_save_failed',
-                            ),
-                            maxLines: 2,
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: context.surface.warning,
-                              fontSize: 24,
-                              height: 1.25,
-                            ),
-                          ),
-                        ),
-                      ),
                     Positioned(
                       left: 0,
                       right: 0,
-                      top: _editorTop,
+                      top: pedals ? _pedalsEditorTop : _editorTop,
                       child: switch (_context) {
-                        // One widget for both, so switching between them
-                        // updates the same fields rather than rebuilding them.
-                        PedalSetupContext.tracks ||
-                        PedalSetupContext.custom => _GestureEditor(
-                          title: _controlName(context),
-                          custom: _context == PedalSetupContext.custom,
+                        PedalSetupContext.pedals => PedalBuiltInEditor(
                           selected: _selected,
                           setup: setup,
                           bank: _bank,
-                          customLeds: {
+                          colors: {
                             for (final state in PedalLedMap.customStates)
                               state: setup.leds.customColorFor(
                                 _customKey,
@@ -292,7 +269,10 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
                               unawaited(_editCustomColor(state)),
                         ),
                         PedalSetupContext.leds => PedalLedEditor(
-                          title: _controlName(context),
+                          title: pedalLedGroupLabel(
+                            l10n,
+                            PedalLedMap.groupOf(_selected),
+                          ),
                           colors: {
                             for (final state in PedalLedMap.schema(
                               _ledMode,
@@ -371,8 +351,8 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
     if (choice == null || !mounted) return;
     setState(() {
       // Restore keeps the Custom draft from before this Clear or default,
-      // edits made since an earlier one included. Later edits to Track
-      // controls remain independent of restoring this map.
+      // edits made since an earlier one included. Later edits to MODE and to
+      // the Record and Mute holds remain independent of restoring this map.
       _replaced = setup;
       _draft = switch (choice) {
         PedalClearChoice.clear => setup.clearedCustom(),
@@ -383,22 +363,32 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
   }
 
   // ---------------------------------------------------------------------------
-  // Contexts
+  // Tabs and selection
   // ---------------------------------------------------------------------------
 
   void _openContext(PedalSetupContext next) {
     if (next == _context) return;
     setState(() {
       _context = next;
-      // Land on a switch this context can actually edit: keeping the old
-      // selection would open on a dimmed cap with nothing under it.
+      // Land on a pedal this tab can edit: LED colors dims the pedals the
+      // shown mode does not colour.
       _selected = switch (next) {
-        PedalSetupContext.tracks => PedalButton.mode,
-        PedalSetupContext.custom => PedalButton.track1,
+        PedalSetupContext.pedals => PedalButton.track1,
         PedalSetupContext.leds => _firstLedButton(_ledMode),
       };
     });
   }
+
+  /// Selects [button] on the map. On the Pedals tab a second tap on BANK
+  /// shows the other bank, as a press of BANK does on the console.
+  void _select(PedalButton button) => setState(() {
+    if (_context == PedalSetupContext.pedals &&
+        button == PedalButton.bank &&
+        _selected == PedalButton.bank) {
+      _bank = 1 - _bank;
+    }
+    _selected = button;
+  });
 
   /// The first pedal [mode] colours: Track 1 wherever the track pedals have a
   /// state, MODE in Custom, where only MODE and Bank are the mode's own.
@@ -408,15 +398,10 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
             PedalLedMap.groupOf(button) == PedalLedMap.schema(mode).keys.first,
       );
 
-  /// The bank the MAP is showing.
-  ///
-  /// Always A in Track controls: nothing there is per-bank — one hold covers
-  /// all four track switches — so a map reading TRACK 5-8 would name a bank
-  /// that context has no way to leave, since BANK is dimmed there.
-  int get _mapBank => _context == PedalSetupContext.custom ? _bank : 0;
-
-  /// The switches this context can edit.
+  /// The pedals this tab can select.
   Set<PedalButton> get _editable => switch (_context) {
+    // Every pedal has an editor on the Pedals tab, BANK's note included.
+    PedalSetupContext.pedals => PedalButton.values.toSet(),
     // Colour is the performer's only where the function is: Record, Mute and
     // FX light in fixed state colours, so only the switches Custom mode can
     // assign take a colour.
@@ -426,26 +411,15 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
             .containsKey(PedalLedMap.groupOf(button)))
           button,
     },
-    PedalSetupContext.custom => {
-      for (final button in PedalButton.values)
-        if (!PedalBindingKey.unbindable.contains(button)) button,
-    },
-    // Stop, Undo, Clear and Bank do one thing here and keep it: the accepted
-    // design dims them rather than offering an assignment it would refuse.
-    PedalSetupContext.tracks => {
-      PedalButton.mode,
-      PedalButton.recPlay,
-      ...kTrackSwitches,
-    },
   };
 
-  /// The switches drawn as selected.
+  /// The pedals drawn as selected.
   ///
-  /// In Track controls the four track caps light together, because one hold
-  /// setting covers all four and marking only the tapped one would promise a
-  /// per-switch assignment that does not exist.
+  /// On LED colors the four track caps light together, because one colour
+  /// map covers all four and marking only the tapped one would promise a
+  /// colour per pedal that does not exist.
   Set<PedalButton> get _selectedGroup =>
-      _context != PedalSetupContext.custom && kTrackSwitches.contains(_selected)
+      _context == PedalSetupContext.leds && kTrackSwitches.contains(_selected)
       ? kTrackSwitches.toSet()
       : {_selected};
 
@@ -527,25 +501,16 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
     });
   }
 
-  String _controlName(BuildContext context) {
-    final l10n = context.l10n;
-    if (_context == PedalSetupContext.leds) {
-      return pedalLedGroupLabel(l10n, PedalLedMap.groupOf(_selected));
-    }
-    if (_context == PedalSetupContext.tracks &&
-        kTrackSwitches.contains(_selected)) {
-      return l10n.pedalSetupTrackGroup;
-    }
-    return pedalSwitchLabel(l10n, _selected, _mapBank);
-  }
-
-  String _pickerTitle(BuildContext context, {required bool hold}) {
+  /// The title of the picker for [control]'s Press or Hold.
+  String _pickerTitle(String control, {required bool hold}) {
     final l10n = context.l10n;
     return l10n.pedalSetupChooser(
-      _controlName(context),
+      control,
       hold ? l10n.pedalSetupHold : l10n.pedalSetupPress,
     );
   }
+
+  String get _selectedName => pedalSwitchLabel(context.l10n, _selected, _bank);
 
   // ---------------------------------------------------------------------------
   // Pickers
@@ -556,7 +521,7 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
     final names = context.read<TracksCubit>().state.names;
     final chosen = await showPedalChoicePicker<InteractionMode>(
       context,
-      title: _pickerTitle(context, hold: false),
+      title: _pickerTitle(_selectedName, hold: false),
       current: setup.modePress,
       groups: [
         PedalChoiceGroup(
@@ -582,7 +547,7 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
     final names = context.read<TracksCubit>().state.names;
     final chosen = await showPedalChoicePicker<InteractionMode?>(
       context,
-      title: _pickerTitle(context, hold: true),
+      title: _pickerTitle(_selectedName, hold: true),
       current: setup.modeHold,
       groups: [
         PedalChoiceGroup(
@@ -613,7 +578,7 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
     final l10n = context.l10n;
     final chosen = await showPedalChoicePicker<RecordHold>(
       context,
-      title: _pickerTitle(context, hold: true),
+      title: _pickerTitle(_selectedName, hold: true),
       current: setup.recordHold,
       groups: [
         PedalChoiceGroup(
@@ -638,7 +603,8 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
     final l10n = context.l10n;
     final chosen = await showPedalChoicePicker<TrackHold>(
       context,
-      title: _pickerTitle(context, hold: true),
+      // One hold for all four track pedals, so the picker names the group.
+      title: _pickerTitle(l10n.pedalSetupTrackGroup, hold: true),
       current: setup.trackHold,
       groups: [
         PedalChoiceGroup(
@@ -665,7 +631,7 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
     final pair = setup.customFor(_selected, bank: _bank);
     final chosen = await showPedalChoicePicker<ControlAction?>(
       context,
-      title: _pickerTitle(context, hold: hold),
+      title: _pickerTitle(_selectedName, hold: hold),
       current: hold ? pair.hold : pair.press,
       groups: [
         for (final group in controlActionGroups())
@@ -698,8 +664,8 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
   }
 }
 
-/// The titlebar's actions: the context's own buttons, External pedals, and
-/// Cancel and Save for the draft.
+/// The title row, right of the title: the message place, the tab's own
+/// buttons, External pedals, and Cancel and Save for the draft.
 class _SetupActions extends StatelessWidget {
   const new({
     required this.setupContext,
@@ -707,6 +673,8 @@ class _SetupActions extends StatelessWidget {
     required this.saving,
     required this.saved,
     required this.pending,
+    required this.warning,
+    required this.warningKey,
     required this.ledsEdited,
     required this.canRestore,
     required this.onResetLeds,
@@ -731,6 +699,12 @@ class _SetupActions extends StatelessWidget {
   /// unsaved at runtime.
   final bool pending;
 
+  /// What is wrong with the saved setup or the last Save, or `null`.
+  final String? warning;
+
+  /// The widget key [warning] is found by.
+  final String? warningKey;
+
   /// Whether the shown mode's LED colours differ from the defaults.
   final bool ledsEdited;
 
@@ -744,241 +718,123 @@ class _SetupActions extends StatelessWidget {
   final VoidCallback onCancel;
   final VoidCallback onSave;
 
+  /// The title's own share of the row, which the actions leave free.
+  static const double _titleWidth = 200;
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final surface = context.surface;
     final canSave = (dirty || pending) && !saving;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (saved && !dirty && !pending)
-          Padding(
-            padding: const EdgeInsets.only(right: 24),
-            child: AppText(
-              l10n.pedalSetupSaved,
-              key: const Key('pedal_setup_saved'),
-              style: TextStyle(
-                color: surface.textSecondary,
-                fontSize: 24,
-                height: 1,
+    final restoreShown = canRestore && setupContext == PedalSetupContext.pedals;
+    return SizedBox(
+      width: LoopSettingsFrame.contentWidthOf(context) - _titleWidth,
+      child: Row(
+        children: [
+          // The message place takes what the buttons leave.
+          Expanded(
+            child: switch (warning) {
+              final warning? => _SetupMessage(
+                warning,
+                key: Key(warningKey!),
+                color: surface.warning,
+                narrow: restoreShown,
               ),
-            ),
+              _ when saved && !dirty && !pending => _SetupMessage(
+                l10n.pedalSetupSaved,
+                key: const Key('pedal_setup_saved'),
+                color: surface.textSecondary,
+                narrow: restoreShown,
+              ),
+              _ => const SizedBox.shrink(),
+            },
           ),
-        if (setupContext == PedalSetupContext.leds) ...[
-          LoopOutlinedButton(
-            key: const Key('pedal_led_reset'),
-            width: 300,
-            label: l10n.pedalLedReset,
-            onTap: ledsEdited ? onResetLeds : null,
-          ),
-          const SizedBox(width: 16),
-        ],
-        if (setupContext == PedalSetupContext.custom) ...[
-          LoopOutlinedButton(
-            key: const Key('pedal_setup_clear_custom'),
-            width: 380,
-            label: l10n.pedalSetupClearCustom,
-            onTap: onClearCustom,
-          ),
-          const SizedBox(width: 16),
-          if (canRestore) ...[
+          const SizedBox(width: 24),
+          if (setupContext == PedalSetupContext.leds) ...[
             LoopOutlinedButton(
-              key: const Key('pedal_setup_restore_custom'),
+              key: const Key('pedal_led_reset'),
               width: 300,
-              label: l10n.pedalSetupRestoreCustom,
-              onTap: onRestoreCustom,
+              label: l10n.pedalLedReset,
+              onTap: ledsEdited ? onResetLeds : null,
             ),
             const SizedBox(width: 16),
           ],
+          if (setupContext == PedalSetupContext.pedals) ...[
+            if (restoreShown) ...[
+              LoopOutlinedButton(
+                key: const Key('pedal_setup_restore_custom'),
+                width: 300,
+                label: l10n.pedalSetupRestoreCustom,
+                onTap: onRestoreCustom,
+              ),
+              const SizedBox(width: 16),
+            ],
+            LoopOutlinedButton(
+              key: const Key('pedal_setup_clear_custom'),
+              width: 380,
+              label: l10n.pedalSetupClearCustom,
+              onTap: onClearCustom,
+            ),
+            const SizedBox(width: 16),
+          ],
+          LoopOutlinedButton(
+            key: const Key('pedal_setup_external'),
+            width: 268,
+            label: l10n.externalPedalsTitle,
+            onTap: onExternal,
+          ),
+          const SizedBox(width: 24),
+          Opacity(
+            opacity: dirty && !saving ? 1 : surface.disabledOpacity,
+            child: LoopOutlinedButton(
+              key: const Key('pedal_setup_cancel'),
+              width: 125,
+              label: l10n.pedalSetupCancel,
+              onTap: dirty && !saving ? onCancel : null,
+            ),
+          ),
+          const SizedBox(width: 16),
+          Opacity(
+            opacity: canSave ? 1 : surface.disabledOpacity,
+            child: LoopOutlinedButton(
+              key: const Key('pedal_setup_save'),
+              width: 125,
+              tone: LoopButtonTone.accent,
+              label: saving ? l10n.pedalSetupSaving : l10n.pedalSetupSave,
+              onTap: canSave ? onSave : null,
+            ),
+          ),
         ],
-        LoopOutlinedButton(
-          key: const Key('pedal_setup_external'),
-          width: 268,
-          label: l10n.externalPedalsTitle,
-          onTap: onExternal,
-        ),
-        const SizedBox(width: 24),
-        Opacity(
-          opacity: dirty && !saving ? 1 : surface.disabledOpacity,
-          child: LoopOutlinedButton(
-            key: const Key('pedal_setup_cancel'),
-            width: 125,
-            label: l10n.pedalSetupCancel,
-            onTap: dirty && !saving ? onCancel : null,
-          ),
-        ),
-        const SizedBox(width: 16),
-        Opacity(
-          opacity: canSave ? 1 : surface.disabledOpacity,
-          child: LoopOutlinedButton(
-            key: const Key('pedal_setup_save'),
-            width: 125,
-            tone: LoopButtonTone.accent,
-            label: saving ? l10n.pedalSetupSaving : l10n.pedalSetupSave,
-            onTap: canSave ? onSave : null,
-          ),
-        ),
-      ],
+      ),
     );
   }
 }
 
-/// The selected switch's Press and Hold, in Track controls or Custom
-/// controls.
-class _GestureEditor extends StatelessWidget {
-  const new({
-    required this.title,
-    required this.custom,
-    required this.selected,
-    required this.setup,
-    required this.bank,
-    required this.customLeds,
-    required this.onEditModePress,
-    required this.onEditModeHold,
-    required this.onEditRecordHold,
-    required this.onEditTrackHold,
-    required this.onEditCustom,
-    required this.onEditColor,
-  });
+/// The title row's message: that the draft was saved, or what is wrong with
+/// the saved setup or the last Save. Right-aligned against the buttons.
+class _SetupMessage extends StatelessWidget {
+  const new(this.text, {required this.color, required this.narrow, super.key});
 
-  final String title;
+  final String text;
+  final Color color;
 
-  /// Whether this is Custom controls rather than Track controls.
-  final bool custom;
-
-  /// The switch being edited.
-  final PedalButton selected;
-
-  final PedalSetup setup;
-
-  /// The bank Custom controls is editing.
-  final int bank;
-
-  /// The selected Custom assignment's colour for each state.
-  final Map<PedalLedState, PedalColor> customLeds;
-
-  final VoidCallback onEditModePress;
-  final VoidCallback onEditModeHold;
-  final VoidCallback onEditRecordHold;
-  final VoidCallback onEditTrackHold;
-  final void Function({required bool hold}) onEditCustom;
-  final ValueChanged<PedalLedState> onEditColor;
+  /// Whether Restore assignments is in the row too. The message place is
+  /// then about half as wide, and the longest message needs three smaller
+  /// lines to fit the row's height.
+  final bool narrow;
 
   @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final names = context.watch<TracksCubit>().state.names;
-    if (custom) {
-      // Custom controls: both gestures, both from the shared catalogue.
-      final pair = setup.customFor(selected, bank: bank);
-      String label(ControlAction? action) => action == null
-          ? controlActionNone(l10n)
-          : controlActionLabel(l10n, names, action);
-      return PedalSetupEditor(
-        title: title,
-        press: PedalSetupField(
-          key: const Key('pedal_setup_press'),
-          label: l10n.pedalSetupPress,
-          value: label(pair.press),
-          width: PedalSetupField.compactWidth,
-          onTap: () => onEditCustom(hold: false),
-        ),
-        hold: PedalSetupField(
-          key: const Key('pedal_setup_hold'),
-          label: l10n.pedalSetupHold,
-          value: label(pair.hold),
-          width: PedalSetupField.compactWidth,
-          onTap: () => onEditCustom(hold: true),
-        ),
-        // The pedal's own colours, beside the assignment they light for.
-        trailing: [
-          for (final MapEntry(key: state, value: color) in customLeds.entries)
-            PedalColorField(
-              key: Key('pedal_setup_color_${state.name}'),
-              label: pedalLedStateLabel(l10n, state),
-              color: color,
-              width: PedalColorField.compactWidth,
-              onTap: () => onEditColor(state),
-            ),
-        ],
-      );
-    }
-    // Track controls: the fixed plate's three configurable gestures.
-    //
-    // Press is shown on every one of them and editable on none but MODE. A
-    // field that simply disappeared on the fixed switches would leave the
-    // performer guessing what the press does; the accepted design shows it
-    // and dims it.
-    final (press, hold) = switch (selected) {
-      PedalButton.mode => (
-        PedalSetupField(
-          key: const Key('pedal_setup_press'),
-          label: l10n.pedalSetupPress,
-          value: controlActionLabel(l10n, names, ModeAction(setup.modePress)),
-          onTap: onEditModePress,
-        ),
-        PedalSetupField(
-          key: const Key('pedal_setup_hold'),
-          label: l10n.pedalSetupHold,
-          value: setup.modeHold == null
-              ? controlActionNone(l10n)
-              : controlActionLabel(l10n, names, ModeAction(setup.modeHold!)),
-          onTap: onEditModeHold,
-        ),
-      ),
-      PedalButton.recPlay => (
-        PedalSetupField(
-          key: const Key('pedal_setup_press'),
-          label: l10n.pedalSetupPress,
-          value: controlActionLabel(
-            l10n,
-            names,
-            const CommandAction(ControlCommand.recordPlay),
-          ),
-          onTap: null,
-        ),
-        PedalSetupField(
-          key: const Key('pedal_setup_hold'),
-          label: l10n.pedalSetupHold,
-          value: recordHoldLabel(l10n, setup.recordHold),
-          onTap: onEditRecordHold,
-        ),
-      ),
-      _ when kTrackSwitches.contains(selected) => (
-        PedalSetupField(
-          key: const Key('pedal_setup_press'),
-          label: l10n.pedalSetupPress,
-          // The track press is the mode's own track action — select and
-          // advance in Tracks, mute in Mute, stomp the chain in FX — which is
-          // exactly what this catalogue entry names.
-          value: l10n.pedalSetupTrackPress,
-          onTap: null,
-        ),
-        PedalSetupField(
-          key: const Key('pedal_setup_hold'),
-          label: l10n.pedalSetupHold,
-          value: trackHoldLabel(l10n, setup.trackHold),
-          onTap: onEditTrackHold,
-        ),
-      ),
-      _ => (
-        PedalSetupField(
-          key: const Key('pedal_setup_press'),
-          label: l10n.pedalSetupPress,
-          value: l10n.pedalSetupFixedNote,
-          onTap: null,
-        ),
-        PedalSetupField(
-          key: const Key('pedal_setup_hold'),
-          label: l10n.pedalSetupHold,
-          value: controlActionNone(l10n),
-          onTap: null,
-        ),
-      ),
-    };
-    return PedalSetupEditor(title: title, press: press, hold: hold);
-  }
+  Widget build(BuildContext context) => AppText(
+    text,
+    maxLines: narrow ? 3 : 2,
+    overflow: TextOverflow.ellipsis,
+    textAlign: TextAlign.right,
+    style: TextStyle(
+      color: color,
+      fontSize: narrow ? 20 : 24,
+      height: narrow ? 1.05 : 1.25,
+    ),
+  );
 }
 
 /// What the Clear custom assignments dialog was asked to do.
@@ -1121,8 +977,8 @@ class _PedalClearDialog extends StatelessWidget {
   }
 }
 
-/// The three contexts as the top bar's section tabs: peers, not a path, as
-/// the Library draws Sessions and Audio.
+/// The two tabs as the top bar's section tabs: peers, not a path, as the
+/// Library draws Sessions and Audio.
 ///
 /// While the setup loads they are drawn but not [enabled], so the top bar
 /// does not change when the page arrives.
@@ -1137,9 +993,8 @@ class _ContextTabs extends StatelessWidget {
   final ValueChanged<PedalSetupContext> onOpen;
   final bool enabled;
 
-  /// Each tab's size: "Custom controls", the longest English label, at its
-  /// full 24 px with the button's padding, and the top bar's height less its
-  /// margins.
+  /// Each tab's size: the label at its full 24 px with the button's
+  /// padding, and the top bar's height less its margins.
   static const double _width = 216;
   static const double _height = 64;
 
@@ -1150,8 +1005,7 @@ class _ContextTabs extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         for (final (i, (value, label)) in [
-          (PedalSetupContext.tracks, l10n.pedalSetupContextTracks),
-          (PedalSetupContext.custom, l10n.pedalSetupContextCustom),
+          (PedalSetupContext.pedals, l10n.pedalSetupTitle),
           (PedalSetupContext.leds, l10n.pedalSetupContextLeds),
         ].indexed) ...[
           if (i > 0) SizedBox(width: context.spacing.md),

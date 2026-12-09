@@ -23,10 +23,9 @@ class PedalSetupMap extends StatelessWidget {
     required this.editable,
     required this.onSelect,
     required this.bank,
-    required this.bankSelectable,
-    required this.onToggleBank,
     this.preview,
     this.physicalLabels = false,
+    this.compact = false,
     super.key,
   });
 
@@ -42,7 +41,7 @@ class PedalSetupMap extends StatelessWidget {
   final bool physicalLabels;
 
   /// The switches drawn as a group with the selected one — the four track
-  /// caps, when Track controls is editing them as one.
+  /// caps, when LED colors is editing them as one.
   final Set<PedalButton> selected;
 
   /// The switches that can be edited in this context; everything else is
@@ -55,16 +54,19 @@ class PedalSetupMap extends StatelessWidget {
   /// The bank the track caps are showing.
   final int bank;
 
-  /// Whether BANK pages the map here. It does in Custom controls, where the
-  /// four track caps carry a pair per bank; it does not in Track controls,
-  /// where the one track hold covers both.
-  final bool bankSelectable;
-
-  /// Pages the bank.
-  final VoidCallback onToggleBank;
+  /// Whether the map is drawn at three quarters with its rows closer
+  /// together. The Pedals tab draws it so, to leave room for the editor and
+  /// the control tiles under it (SEG-197). LED colors keeps the full size.
+  final bool compact;
 
   /// The pen's map with its raised row included in the hit-test bounds.
   static const Size penSize = Size(1720, 566);
+
+  /// The [compact] map's size.
+  static const Size compactSize = Size(1290, 390);
+
+  /// How much smaller than the pen's the [compact] map draws each pedal.
+  static const double _compactScale = 0.75;
 
   /// The pen's front-row cap slot.
   static const Size _frontSlot = Size(201, 216);
@@ -79,9 +81,19 @@ class PedalSetupMap extends StatelessWidget {
   /// Where the front row sits.
   static const double _frontTop = 350;
 
+  /// The same two offsets on the [compact] map. Its rows are 206 apart, not
+  /// three quarters of the pen's 320.
+  static const double _compactRearTop = 22;
+  static const double _compactFrontTop = 228;
+
+  /// The map's size as drawn.
+  Size get size => compact ? compactSize : penSize;
+
+  double get _scale => compact ? _compactScale : 1;
+
   @override
   Widget build(BuildContext context) => SizedBox.fromSize(
-    size: penSize,
+    size: size,
     child: Stack(
       clipBehavior: Clip.none,
       children: [
@@ -119,21 +131,25 @@ class _MapCap extends StatelessWidget {
       :selected,
       :editable,
       :bank,
-      :bankSelectable,
+      :compact,
       :onSelect,
-      :onToggleBank,
     ) = map;
     final channel = pedalTrackChannel(button, physicalLabels ? 0 : bank);
-    final live =
-        editable.contains(button) ||
-        (button == PedalButton.bank && bankSelectable);
+    final live = editable.contains(button);
+    final scale = map._scale;
     return Positioned(
-      left: ConsolePedalLayout.left(
-        button,
-        PedalSetupMap.penSize.width,
-        slot.width,
-      ),
-      top: rear ? PedalSetupMap._rearTop : PedalSetupMap._frontTop,
+      // Rounded to a whole pixel, so the pedal art's hairlines stay sharp.
+      left:
+          (map.size.width / 2 +
+                  (ConsolePedalLayout.centreOffset(button) - slot.width / 2) *
+                      scale)
+              .roundToDouble(),
+      top: switch ((compact, rear)) {
+        (false, true) => PedalSetupMap._rearTop,
+        (false, false) => PedalSetupMap._frontTop,
+        (true, true) => PedalSetupMap._compactRearTop,
+        (true, false) => PedalSetupMap._compactFrontTop,
+      },
       child: PedalSetupCap(
         key: Key('pedal_setup_cap_${button.name}'),
         // The cap's own silkscreen. A track cap prints the channel its bank
@@ -146,6 +162,7 @@ class _MapCap extends StatelessWidget {
             ? map._bankLetter
             : null,
         slot: slot,
+        scale: scale,
         selected: selected.contains(button),
         ledColor:
             preview?[button] ??
@@ -160,11 +177,7 @@ class _MapCap extends StatelessWidget {
                       channel == null ||
                       frame?.activeBank == bank),
         enabled: live,
-        onTap: !live
-            ? null
-            : button == PedalButton.bank && bankSelectable
-            ? onToggleBank
-            : () => onSelect(button),
+        onTap: live ? () => onSelect(button) : null,
       ),
     );
   }
@@ -182,6 +195,7 @@ class PedalSetupCap extends StatelessWidget {
     required this.enabled,
     required this.onTap,
     this.badge,
+    this.scale = 1,
     super.key,
   });
 
@@ -197,8 +211,11 @@ class PedalSetupCap extends StatelessWidget {
   /// The current bank, when this is the Bank pedal.
   final String? badge;
 
-  /// The accepted layout's allocation for this pedal.
+  /// The accepted layout's allocation for this pedal, before [scale].
   final Size slot;
+
+  /// How large the pedal is drawn against the pen's drawing.
+  final double scale;
 
   /// Whether this pedal belongs to the group being edited.
   final bool selected;
@@ -212,22 +229,23 @@ class PedalSetupCap extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final surface = context.surface;
+    final slot = this.slot * scale;
     return SizedBox.fromSize(
       size: slot,
       child: Stack(
         clipBehavior: Clip.none,
         children: [
           Positioned(
-            left: (slot.width - 114) / 2,
-            top: -30,
-            width: 114,
-            height: 12,
+            left: (slot.width - 114 * scale) / 2,
+            top: -30 * scale,
+            width: 114 * scale,
+            height: 12 * scale,
             child: DecoratedBox(
               decoration: BoxDecoration(
                 color: ledActive
                     ? Color.fromARGB(255, ledColor.r, ledColor.g, ledColor.b)
                     : surface.cardHigh,
-                borderRadius: BorderRadius.circular(6),
+                borderRadius: BorderRadius.circular(6 * scale),
               ),
             ),
           ),
@@ -242,8 +260,8 @@ class PedalSetupCap extends StatelessWidget {
                 borderRadius: 8,
                 child: Center(
                   child: SizedBox(
-                    width: 159.16,
-                    height: 216,
+                    width: 159.16 * scale,
+                    height: 216 * scale,
                     child: PedalHardwareFace(
                       label: legend.startsWith('TRACK ')
                           ? legend.substring(6)
@@ -263,7 +281,11 @@ class PedalSetupCap extends StatelessWidget {
               child: IgnorePointer(
                 child: AppText(
                   badge!,
-                  style: TextStyle(color: surface.textPrimary, fontSize: 20),
+                  style: TextStyle(
+                    color: surface.textPrimary,
+                    // 20 at full size, 18 on the three-quarter map.
+                    fontSize: 12 + 8 * scale,
+                  ),
                 ),
               ),
             ),

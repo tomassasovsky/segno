@@ -5752,14 +5752,6 @@
     "@pedalSetupCrumb": {
         "description": "Breadcrumb over the Pedals setup page title."
     },
-    "pedalSetupContextTracks": "Track controls",
-    "@pedalSetupContextTracks": {
-        "description": "The Pedals setup context that edits the fixed plate."
-    },
-    "pedalSetupContextCustom": "Custom controls",
-    "@pedalSetupContextCustom": {
-        "description": "The Pedals setup context that edits the free footswitch map."
-    },
     "pedalSetupSave": "Save",
     "@pedalSetupSave": {
         "description": "Applies the Pedals setup draft."
@@ -5794,7 +5786,57 @@
     "@pedalSetupHold": {
         "description": "Label over a control's hold assignment."
     },
-    "pedalSetupTrackPress": "Track control",
+    "pedalSetupSubCustom": "Custom mode",
+    "@pedalSetupSubCustom": {
+        "description": "Under a built-in pedal's name on the Pedals tab: the mode its Press and Hold apply in."
+    },
+    "pedalSetupSubCustomBank": "Custom mode · Bank {bank}",
+    "@pedalSetupSubCustomBank": {
+        "description": "Under a track pedal's name on the Pedals tab: the mode its Press and Hold apply in, and the bank being edited.",
+        "placeholders": {
+            "bank": {
+                "type": "String"
+            }
+        }
+    },
+    "pedalSetupSubRecordMute": "Record and Mute",
+    "@pedalSetupSubRecordMute": {
+        "description": "Under MODE's name on the Pedals tab, and over a pedal's Record and Mute setting: the modes that setting applies in."
+    },
+    "pedalSetupSubBankShowing": "Bank {bank} is showing",
+    "@pedalSetupSubBankShowing": {
+        "description": "Under BANK's name on the Pedals tab: the bank the track pedals on the map show.",
+        "placeholders": {
+            "bank": {
+                "type": "String"
+            }
+        }
+    },
+    "pedalSetupRecordMuteTracks": "Record and Mute · all track pedals",
+    "@pedalSetupRecordMuteTracks": {
+        "description": "Over the track pedals' hold setting on the Pedals tab: it applies in Record and Mute, and to all four track pedals."
+    },
+    "pedalSetupHoldValue": "Hold · {action}",
+    "@pedalSetupHoldValue": {
+        "description": "The value of a pedal's Record and Mute field: the gesture and what it does.",
+        "placeholders": {
+            "action": {
+                "type": "String"
+            }
+        }
+    },
+    "pedalSetupModeNote": "In Custom, FX and the other modes, MODE exits. That cannot be changed.",
+    "@pedalSetupModeNote": {
+        "description": "Under MODE's Press and Hold on the Pedals tab."
+    },
+    "pedalSetupBankNote": "BANK switches the four track pedals between bank A and bank B. Outside Custom mode, holding it starts and stops performance recording. Neither can be changed.",
+    "@pedalSetupBankNote": {
+        "description": "What BANK does, shown on the Pedals tab when BANK is selected."
+    },
+    "pedalSetupBankNoteAgain": "Press it here again to see the other bank.",
+    "@pedalSetupBankNoteAgain": {
+        "description": "Under the BANK note on the Pedals tab: a second tap on BANK on the map shows the other bank."
+    },
     "pedalSetupTrackGroup": "Track pedals",
     "@pedalSetupTrackGroup": {
         "description": "What the editor calls the four track footswitches, which are edited as one group in Track controls."
@@ -5815,7 +5857,7 @@
     "@pedalSetupClearScope": {
         "description": "What the clear covers."
     },
-    "pedalSetupClearKeeps": "MODE keeps its mode assignments and BANK keeps switching banks. Track controls stay as set.",
+    "pedalSetupClearKeeps": "MODE keeps its mode assignments and BANK keeps switching banks. Record and Mute settings, FX mode controls and external pedals stay as set.",
     "@pedalSetupClearKeeps": {
         "description": "What the clear leaves alone."
     },
