@@ -2173,6 +2173,17 @@ class NativeAudioEngine implements AudioEngine {
   }
 
   @override
+  List<int> looperModeUnfit(LooperMode mode) {
+    _checkAlive();
+    // A stopped engine reports an error code: it holds no takes to clear.
+    final mask = le_engine_looper_mode_unfit(_engine, mode.code);
+    return [
+      for (var channel = 0; channel < LE_MAX_TRACKS; channel++)
+        if (mask > 0 && mask & (1 << channel) != 0) channel,
+    ];
+  }
+
+  @override
   EngineResult setLooperMode(LooperMode mode) {
     _checkAlive();
     return EngineResult.fromCode(le_engine_set_looper_mode(_engine, mode.code));

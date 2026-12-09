@@ -973,6 +973,126 @@ void main() {
         expect(repo.looperModeGate(LooperMode.multi), LooperModeGate.spans);
       });
 
+      group('what blocks a mode and the action that clears it (SEG-195)', () {
+        int calls(String name) => engine.calls.where((c) => c == name).length;
+
+        /// Three playing takes; once the engine runs, track [channel]
+        /// reads as [track].
+        LooperRepository rigWith(int channel, TrackSnapshot track) {
+          final rig = _playingTracksSnapshot(3);
+          engine.nextSnapshot = rig;
+          final repo = buildRepo()..startEngine(const EngineConfig());
+          engine.nextSnapshot = rig.copyWith(
+            tracks: [
+              for (final (i, slot) in rig.tracks.indexed)
+                if (i == channel) track else slot,
+            ],
+          );
+          return repo;
+        }
+
+        test('lengths that do not fit name the tracks the engine would '
+            'clear', () {
+          engine.nextSnapshot = _playingTracksSnapshot(3);
+          final repo = buildRepo()..startEngine(const EngineConfig());
+          engine
+            ..nextLooperModeGate = le.LooperModeGate.spans
+            ..nextLooperModeUnfit = [2];
+          expect(
+            repo.looperModeBlock(LooperMode.multi),
+            const LooperModeBlock(LooperModeGate.spans, channels: [2]),
+          );
+        });
+
+        test('clearing them is one clear: one Undo restores them all', () {
+          engine.nextSnapshot = _playingTracksSnapshot(3);
+          final repo = buildRepo()..startEngine(const EngineConfig());
+          engine
+            ..nextLooperModeGate = le.LooperModeGate.spans
+            ..nextLooperModeUnfit = [1, 2]
+            ..undoRestoresClearChannels = {1, 2};
+          expect(repo.clearLooperModeBlock(LooperMode.multi).channels, [1, 2]);
+          expect(calls('clearUndoable'), 2);
+          engine.nextLooperModeGate = le.LooperModeGate.open;
+          expect(repo.undo(channel: 1), EngineResult.ok);
+          expect(calls('undo'), 2);
+        });
+
+        test('a take names the capturing tracks and ends as the record '
+            "control's Stop ends it", () {
+          final repo = rigWith(
+            1,
+            const TrackSnapshot(
+              state: le.TrackState.overdubbing,
+              volume: 0.8,
+              muted: false,
+              lengthFrames: 96000,
+              undoDepth: 0,
+              rms: 0,
+              peak: 0,
+            ),
+          );
+          engine.nextLooperModeGate = le.LooperModeGate.capturing;
+          expect(
+            repo.clearLooperModeBlock(LooperMode.song),
+            const LooperModeBlock(LooperModeGate.capturing, channels: [1]),
+          );
+          expect(calls('cancelCountIn'), 1);
+          expect(calls('stopRecordControl'), 1);
+          expect(calls('clearUndoable'), 0);
+        });
+
+        test('a count-in alone names no track and is cancelled', () {
+          engine.nextSnapshot = _playingTracksSnapshot(3);
+          final repo = buildRepo()..startEngine(const EngineConfig());
+          engine.nextLooperModeGate = le.LooperModeGate.capturing;
+          expect(repo.clearLooperModeBlock(LooperMode.song).channels, isEmpty);
+          expect(calls('cancelCountIn'), 1);
+          expect(calls('stopRecordControl'), 0);
+        });
+
+        test('an armed action names its tracks and each arm is withdrawn', () {
+          final repo = rigWith(
+            2,
+            const TrackSnapshot(
+              state: le.TrackState.empty,
+              volume: 0.8,
+              muted: false,
+              lengthFrames: 0,
+              undoDepth: 0,
+              rms: 0,
+              peak: 0,
+              pending: true,
+              pendingTrigger: 0,
+            ),
+          );
+          engine.nextLooperModeGate = le.LooperModeGate.queued;
+          expect(
+            repo.clearLooperModeBlock(LooperMode.song),
+            const LooperModeBlock(LooperModeGate.queued, channels: [2]),
+          );
+          expect(engine.cancelledArms, [2]);
+        });
+
+        test('an open or a playing gate has nothing to clear', () {
+          engine.nextSnapshot = _playingTracksSnapshot(3);
+          final repo = buildRepo()..startEngine(const EngineConfig());
+          for (final gate in [
+            le.LooperModeGate.open,
+            le.LooperModeGate.playing,
+          ]) {
+            engine.nextLooperModeGate = gate;
+            expect(
+              repo.clearLooperModeBlock(LooperMode.free).channels,
+              isEmpty,
+            );
+          }
+          expect(calls('clearUndoable'), 0);
+          expect(calls('cancelCountIn'), 0);
+          expect(engine.cancelledArms, isEmpty);
+        });
+      });
+
       test('a refused change leaves the remembered mode alone', () {
         final repo = buildRepo()..startEngine(const EngineConfig());
         engine.nextLooperModeGate = le.LooperModeGate.capturing;

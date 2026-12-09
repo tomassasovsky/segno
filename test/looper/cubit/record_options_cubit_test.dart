@@ -67,126 +67,268 @@ void main() {
       await states.close();
     });
 
-    test('measures each looper mode, and keeps it through a new option', () {
-      registerFallbackValue(LooperMode.multi);
-      when(() => owner.looperModeGate(any())).thenAnswer(
-        (call) => call.positionalArguments.first == LooperMode.free
-            ? LooperModeGate.playing
-            : LooperModeGate.open,
-      );
-      expect(cubit.state.looperModeGates, isEmpty);
-      cubit.measureLooperModes();
-      expect(cubit.state.looperModeGates, {
-        for (final mode in LooperMode.values)
-          mode: mode == LooperMode.free
-              ? LooperModeGate.playing
-              : LooperModeGate.open,
-      });
-      states.add(const RecordOptions(recDub: true));
-      expect(cubit.state.options.recDub, isTrue);
-      expect(
-        cubit.state.looperModeGates[LooperMode.free],
-        LooperModeGate.playing,
-      );
-    });
+    group('looper modes', () {
+      const open = LooperModeBlock(LooperModeGate.open);
+      const playing = LooperModeBlock(LooperModeGate.playing);
+      const spans = LooperModeBlock(LooperModeGate.spans, channels: [2]);
+      const take = LooperModeBlock(LooperModeGate.capturing, channels: [1]);
+      const queued = LooperModeBlock(LooperModeGate.queued, channels: [0]);
 
-    group('a looper mode request', () {
-      late LooperModeGate gate;
+      /// What the engine reads for every mode, and what the panel's action
+      /// leaves behind.
+      late LooperModeBlock block;
+      late LooperModeBlock afterClear;
+      late RecordLengthOutcome switchOutcome;
 
       setUp(() {
         registerFallbackValue(LooperMode.multi);
-        gate = LooperModeGate.open;
-        when(() => owner.looperModeGate(any())).thenAnswer((_) => gate);
-        when(() => owner.setLooperMode(any())).thenAnswer(
-          (_) async => const RecordLengthOutcome(RecordLengthStatus.applied),
+        block = open;
+        afterClear = open;
+        switchOutcome = const RecordLengthOutcome(RecordLengthStatus.applied);
+        when(() => owner.looperModeBlock(any())).thenAnswer((_) => block);
+        when(() => owner.clearLooperModeBlock(any())).thenAnswer((_) {
+          final cleared = block;
+          block = afterClear;
+          return cleared;
+        });
+        when(() => owner.setLooperMode(any()))
+            .thenAnswer((_) async => switchOutcome);
+      });
+
+      test('measures each mode, and keeps it through a new option', () {
+        when(() => owner.looperModeBlock(any())).thenAnswer(
+          (call) =>
+              call.positionalArguments.first == LooperMode.free ? spans : open,
+        );
+        expect(cubit.state.looperModeBlocks, isEmpty);
+        cubit.measureLooperModes();
+        expect(cubit.state.looperModeBlocks, {
+          for (final mode in LooperMode.values)
+            mode: mode == LooperMode.free ? spans : open,
+        });
+        states.add(const RecordOptions(recDub: true));
+        expect(cubit.state.options.recDub, isTrue);
+        expect(cubit.state.looperModeBlocks[LooperMode.free], spans);
+      });
+
+      test('a mode nothing blocks switches at once, with no panel', () async {
+        cubit.chooseLooperMode(LooperMode.free);
+        expect(cubit.state.modeChoice, isNull);
+        await pumpEventQueue();
+        verify(() => owner.setLooperMode(LooperMode.free)).called(1);
+        verifyNever(() => owner.clearLooperModeBlock(any()));
+        expect(
+          cubit.state.modeSwitched,
+          const LooperModeSwitched(mode: LooperMode.free, block: open),
         );
       });
 
-      test('switches at once over a stopped rig', () {
-        cubit.requestLooperMode(LooperMode.free);
-        expect(cubit.state.modeRequest?.outcome, LooperModeOutcome.switched);
-        expect(cubit.state.modeRequest?.mode, LooperMode.free);
-        verify(() => owner.setLooperMode(LooperMode.free)).called(1);
-      });
-
-      test('over playing loops asks first, and switches once confirmed', () {
-        gate = LooperModeGate.playing;
-        cubit.requestLooperMode(LooperMode.free);
-        expect(cubit.state.modeRequest?.outcome, LooperModeOutcome.confirm);
-        verifyNever(() => owner.setLooperMode(any()));
-        cubit.requestLooperMode(LooperMode.free, confirmed: true);
-        expect(cubit.state.modeRequest?.outcome, LooperModeOutcome.switched);
-        verify(() => owner.setLooperMode(LooperMode.free)).called(1);
-      });
-
-      test('is refused by a capture, even once confirmed', () {
-        gate = LooperModeGate.capturing;
-        cubit.requestLooperMode(LooperMode.free, confirmed: true);
-        expect(cubit.state.modeRequest?.outcome, LooperModeOutcome.refused);
-        expect(cubit.state.modeRequest?.gate, LooperModeGate.capturing);
-        verifyNever(() => owner.setLooperMode(any()));
-      });
-
-      // Every gate, asked and confirmed: what the request answers.
-      const outcomes = {
-        LooperModeGate.open: (
-          asked: LooperModeOutcome.switched,
-          confirmed: LooperModeOutcome.switched,
-        ),
-        LooperModeGate.playing: (
-          asked: LooperModeOutcome.confirm,
-          confirmed: LooperModeOutcome.switched,
-        ),
-        LooperModeGate.capturing: (
-          asked: LooperModeOutcome.refused,
-          confirmed: LooperModeOutcome.refused,
-        ),
-        LooperModeGate.queued: (
-          asked: LooperModeOutcome.refused,
-          confirmed: LooperModeOutcome.refused,
-        ),
-        LooperModeGate.spans: (
-          asked: LooperModeOutcome.refused,
-          confirmed: LooperModeOutcome.refused,
-        ),
-      };
-
-      test('covers every gate', () {
-        expect(outcomes.keys, unorderedEquals(LooperModeGate.values));
-      });
-
-      for (final MapEntry(key: measured, value: expected) in outcomes.entries) {
-        for (final confirmed in [false, true]) {
-          final outcome = confirmed ? expected.confirmed : expected.asked;
-          test('${measured.name}, ${confirmed ? 'confirmed' : 'asked'}: '
-              '${outcome.name}', () {
-            gate = measured;
-            cubit.requestLooperMode(LooperMode.band, confirmed: confirmed);
-            expect(
-              cubit.state.modeRequest,
-              isA<LooperModeRequest>()
-                  .having((r) => r.mode, 'mode', LooperMode.band)
-                  .having((r) => r.gate, 'gate', measured)
-                  .having((r) => r.outcome, 'outcome', outcome),
-            );
-            if (outcome == LooperModeOutcome.switched) {
-              verify(() => owner.setLooperMode(LooperMode.band)).called(1);
-            } else {
-              verifyNever(() => owner.setLooperMode(any()));
-            }
-          });
-        }
+      for (final cause in [playing, spans, take, queued]) {
+        test('${cause.gate.name} opens the panel and changes nothing', () {
+          block = cause;
+          cubit.chooseLooperMode(LooperMode.band);
+          expect(
+            cubit.state.modeChoice,
+            const LooperModeChoice(LooperMode.band),
+          );
+          expect(cubit.state.looperModeBlocks[LooperMode.band], cause);
+          verifyNever(() => owner.clearLooperModeBlock(any()));
+          verifyNever(() => owner.setLooperMode(any()));
+        });
       }
 
-      test('says each request apart, and nothing once closed', () async {
-        cubit.requestLooperMode(LooperMode.free);
-        final first = cubit.state.modeRequest!;
-        cubit.requestLooperMode(LooperMode.free);
-        expect(cubit.state.modeRequest, isNot(first));
+      test('picking the open card again, or Keep, closes the panel', () {
+        block = spans;
+        cubit
+          ..chooseLooperMode(LooperMode.band)
+          ..chooseLooperMode(LooperMode.band);
+        expect(cubit.state.modeChoice, isNull);
+        cubit
+          ..chooseLooperMode(LooperMode.band)
+          ..dismissLooperModeChoice();
+        expect(cubit.state.modeChoice, isNull);
+        verifyNever(() => owner.clearLooperModeBlock(any()));
+        verifyNever(() => owner.setLooperMode(any()));
+      });
+
+      test('another card moves the panel to it', () {
+        block = spans;
+        cubit
+          ..chooseLooperMode(LooperMode.band)
+          ..chooseLooperMode(LooperMode.sync);
+        expect(cubit.state.modeChoice, const LooperModeChoice(LooperMode.sync));
+      });
+
+      test(
+        'playing loops: the action switches, and says they stopped',
+        () async {
+          block = playing;
+          afterClear = playing;
+          cubit
+            ..chooseLooperMode(LooperMode.free)
+            ..resolveLooperMode();
+          await pumpEventQueue();
+          verify(() => owner.setLooperMode(LooperMode.free)).called(1);
+          expect(cubit.state.modeChoice, isNull);
+          expect(
+            cubit.state.modeSwitched,
+            const LooperModeSwitched(mode: LooperMode.free, block: playing),
+          );
+        },
+      );
+
+      test('lengths: the action clears the tracks, then switches', () async {
+        block = spans;
+        cubit
+          ..chooseLooperMode(LooperMode.multi)
+          ..resolveLooperMode();
+        verifyInOrder([
+          () => owner.clearLooperModeBlock(LooperMode.multi),
+          () => owner.setLooperMode(LooperMode.multi),
+        ]);
+        await pumpEventQueue();
+        expect(cubit.state.modeChoice, isNull);
+        expect(
+          cubit.state.modeSwitched,
+          const LooperModeSwitched(mode: LooperMode.multi, block: spans),
+        );
+        expect(cubit.state.modeRefusal, isNull);
+      });
+
+      test('lengths: a clear the engine refuses says so and switches '
+          'nothing', () {
+        block = spans;
+        afterClear = spans;
+        cubit
+          ..chooseLooperMode(LooperMode.multi)
+          ..resolveLooperMode();
+        verifyNever(() => owner.setLooperMode(any()));
+        expect(
+          cubit.state.modeChoice,
+          const LooperModeChoice(LooperMode.multi),
+        );
+        expect(
+          cubit.state.modeRefusal,
+          const LooperModeRefusal(
+            serial: 1,
+            mode: LooperMode.multi,
+            gate: LooperModeGate.spans,
+          ),
+        );
+      });
+
+      for (final cause in [take, queued]) {
+        test('${cause.gate.name}: the switch waits for the engine, then goes '
+            'through', () async {
+          block = cause;
+          afterClear = cause;
+          cubit
+            ..chooseLooperMode(LooperMode.sync)
+            ..resolveLooperMode();
+          verify(() => owner.clearLooperModeBlock(LooperMode.sync)).called(1);
+          verifyNever(() => owner.setLooperMode(any()));
+          expect(
+            cubit.state.modeChoice,
+            LooperModeChoice(LooperMode.sync, resolving: cause),
+          );
+          // The action is not run a second time while it is held.
+          cubit
+            ..resolveLooperMode()
+            ..measureLooperModes();
+          verifyNever(() => owner.clearLooperModeBlock(any()));
+          verifyNever(() => owner.setLooperMode(any()));
+
+          // The take ended with loops playing: the switch stops them.
+          block = playing;
+          cubit.measureLooperModes();
+          await pumpEventQueue();
+          verify(() => owner.setLooperMode(LooperMode.sync)).called(1);
+          expect(cubit.state.modeChoice, isNull);
+          expect(
+            cubit.state.modeSwitched,
+            LooperModeSwitched(mode: LooperMode.sync, block: cause),
+          );
+        });
+      }
+
+      test('a held switch that meets another cause shows it and waits for '
+          'the player', () {
+        block = take;
+        afterClear = take;
+        cubit
+          ..chooseLooperMode(LooperMode.sync)
+          ..resolveLooperMode();
+        // The take ended at a length Sync does not take.
+        block = spans;
+        cubit.measureLooperModes();
+        expect(cubit.state.modeChoice, const LooperModeChoice(LooperMode.sync));
+        verifyNever(() => owner.setLooperMode(any()));
+      });
+
+      test('an action that uncovers another cause shows it', () {
+        block = queued;
+        afterClear = spans;
+        cubit
+          ..chooseLooperMode(LooperMode.sync)
+          ..resolveLooperMode();
+        expect(cubit.state.modeChoice, const LooperModeChoice(LooperMode.sync));
+        expect(cubit.state.looperModeBlocks[LooperMode.sync], spans);
+        expect(cubit.state.modeRefusal, isNull);
+        verifyNever(() => owner.setLooperMode(any()));
+      });
+
+      test('Keep drops a held switch', () {
+        block = take;
+        afterClear = take;
+        cubit
+          ..chooseLooperMode(LooperMode.sync)
+          ..resolveLooperMode()
+          ..dismissLooperModeChoice();
+        block = open;
+        cubit.measureLooperModes();
+        verifyNever(() => owner.setLooperMode(any()));
+        expect(cubit.state.modeSwitched, isNull);
+      });
+
+      test('a switch the engine rejects names the mode (SEG-158)', () async {
+        switchOutcome = const RecordLengthOutcome(RecordLengthStatus.rejected);
+        cubit.chooseLooperMode(LooperMode.free);
+        await pumpEventQueue();
+        expect(cubit.state.modeSwitched, isNull);
+        expect(
+          cubit.state.modeRefusal,
+          const LooperModeRefusal(
+            serial: 1,
+            mode: LooperMode.free,
+            gate: LooperModeGate.open,
+          ),
+        );
+        cubit.chooseLooperMode(LooperMode.free);
+        await pumpEventQueue();
+        expect(cubit.state.modeRefusal?.serial, 2);
+      });
+
+      test('a switch a newer change replaced says nothing', () async {
+        switchOutcome = const RecordLengthOutcome(
+          RecordLengthStatus.superseded,
+        );
+        cubit.chooseLooperMode(LooperMode.free);
+        await pumpEventQueue();
+        expect(cubit.state.modeSwitched, isNull);
+        expect(cubit.state.modeRefusal, isNull);
+      });
+
+      test('does nothing once closed', () async {
+        block = spans;
+        cubit.chooseLooperMode(LooperMode.free);
         await cubit.close();
-        cubit.requestLooperMode(LooperMode.band);
-        verify(() => owner.setLooperMode(LooperMode.free)).called(2);
-        verifyNever(() => owner.setLooperMode(LooperMode.band));
+        cubit
+          ..resolveLooperMode()
+          ..chooseLooperMode(LooperMode.band)
+          ..dismissLooperModeChoice()
+          ..measureLooperModes();
+        verifyNever(() => owner.clearLooperModeBlock(any()));
+        verifyNever(() => owner.setLooperMode(any()));
       });
     });
 

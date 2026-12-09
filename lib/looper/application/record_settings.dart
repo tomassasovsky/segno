@@ -197,9 +197,16 @@ class RecordSettings implements RecordLengthControl {
     ),
   );
 
-  /// What switching to [mode] would do right now.
-  LooperModeGate looperModeGate(LooperMode mode) =>
-      _repository.looperModeGate(mode);
+  /// What switching to [mode] would do right now, and the tracks behind a
+  /// refusal.
+  LooperModeBlock looperModeBlock(LooperMode mode) =>
+      _repository.looperModeBlock(mode);
+
+  /// Runs the one action that clears what blocks [mode]: clears the tracks
+  /// whose lengths do not fit, ends the take, or withdraws the armed action.
+  /// Returns the block it acted on.
+  LooperModeBlock clearLooperModeBlock(LooperMode mode) =>
+      _repository.clearLooperModeBlock(mode);
 
   /// Entering Multi retires the held track presets to their Released values.
   @override

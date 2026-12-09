@@ -1521,6 +1521,9 @@ class MockAudioEngine with SimulatedInstruments implements AudioEngine {
   LooperModeGate looperModeGate(LooperMode mode) => LooperModeGate.open;
 
   @override
+  List<int> looperModeUnfit(LooperMode mode) => const [];
+
+  @override
   EngineResult setLooperMode(LooperMode mode) {
     final result = _requireRunning();
     if (!result.isOk) return result;

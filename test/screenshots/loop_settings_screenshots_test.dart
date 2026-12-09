@@ -227,8 +227,8 @@ void main() {
     });
     when(() => repository.settleLengthSettings())
         .thenAnswer((_) async => EngineResult.ok);
-    when(() => repository.looperModeGate(any()))
-        .thenReturn(LooperModeGate.open);
+    when(() => repository.looperModeBlock(any()))
+        .thenReturn(const LooperModeBlock(LooperModeGate.open));
     when(() => repository.looperState)
         .thenAnswer((_) => const Stream<LooperState>.empty());
     when(() => repository.rigReplaced)
@@ -283,6 +283,7 @@ void main() {
     WidgetTester tester, {
     required LoopSettingsTab page,
     LooperState state = _rig,
+    Stream<LooperState> states = const Stream<LooperState>.empty(),
     Future<void> Function(TempoSettings tempo, RecordSettings options)? prepare,
     InheritSnapshot<bool>? followTempo,
     InheritSnapshot<PitchMode>? pitchMode,
@@ -295,7 +296,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     recordStartCaptureLocked = state.tracks.any((track) => track.isCapturing);
     when(() => bloc.state).thenReturn(state);
-    whenListen(bloc, const Stream<LooperState>.empty(), initialState: state);
+    whenListen(bloc, states, initialState: state);
     // The Click checkpoint and its initial writer must share testWidgets' zone.
     final store = FakeKeyValueStore()
       ..values['looper.mode'] = LooperMode.song.code
@@ -393,25 +394,189 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('Loop mode with a refused card and the stop dialog', (
-    tester,
-  ) async {
-    when(() => repository.looperModeGate(LooperMode.multi))
-        .thenReturn(LooperModeGate.spans);
-    when(() => repository.looperModeGate(LooperMode.free))
-        .thenReturn(LooperModeGate.playing);
-    await pump(tester, page: LoopSettingsTab.mode);
-    await expectLater(
-      find.byType(LoopSettingsPage),
-      matchesGoldenFile('goldens/loop_settings_mode.png'),
+  // Loop mode (SEG-195, SEG-158): a refused card drawn as refused, the panel
+  // under the cards for each cause, and the line after a switch.
+  group('Loop mode', () {
+    // Tracks 1 and 2 hold four bars and track 3 three, at 120 BPM.
+    LooperState takes({
+      Track third = const Track(
+        channel: 2,
+        state: TrackState.playing,
+        lengthFrames: 288000,
+      ),
+      LooperMode mode = LooperMode.song,
+    }) => LooperState(
+      tracks: [
+        const Track(state: TrackState.playing, lengthFrames: 384000),
+        const Track(
+          channel: 1,
+          state: TrackState.playing,
+          lengthFrames: 384000,
+        ),
+        third,
+        const Track(channel: 3),
+      ],
+      transport: TransportState(
+        deviceRunning: true,
+        tempoBpm: 120,
+        tempoSource: TempoSource.manual,
+        looperMode: mode,
+      ),
+      status: const EngineStatus(sampleRate: 48000),
     );
-    await tester.tap(find.byKey(const Key('loop_mode_free')));
-    await tester.pumpAndSettle();
-    await expectLater(
-      find.byType(MaterialApp),
-      matchesGoldenFile('goldens/loop_settings_mode_confirm.png'),
-    );
-  }, skip: !rendersScreenshots);
+
+    void blocked(LooperMode mode, LooperModeBlock block) {
+      when(() => repository.looperModeBlock(mode)).thenReturn(block);
+      when(() => repository.clearLooperModeBlock(mode)).thenAnswer((_) {
+        when(() => repository.looperModeBlock(mode))
+            .thenReturn(const LooperModeBlock(LooperModeGate.open));
+        return block;
+      });
+    }
+
+    for (final locale in const [Locale('en'), Locale('es')]) {
+      final suffix = locale.languageCode == 'en' ? '' : '_es';
+      testWidgets('refused cards, and lengths that do not fit $locale', (
+        tester,
+      ) async {
+        blocked(
+          LooperMode.multi,
+          const LooperModeBlock(LooperModeGate.spans, channels: [2]),
+        );
+        blocked(
+          LooperMode.sync,
+          const LooperModeBlock(LooperModeGate.spans, channels: [2]),
+        );
+        final states = StreamController<LooperState>.broadcast();
+        addTearDown(states.close);
+        await pump(
+          tester,
+          page: LoopSettingsTab.mode,
+          state: takes(),
+          states: states.stream,
+          locale: locale,
+        );
+        await expectLater(
+          find.byType(LoopSettingsPage),
+          matchesGoldenFile('goldens/loop_settings_mode$suffix.png'),
+        );
+        await tester.tap(find.byKey(const Key('loop_mode_multi')));
+        await tester.pumpAndSettle();
+        await expectLater(
+          find.byType(LoopSettingsPage),
+          matchesGoldenFile('goldens/loop_settings_mode_lengths$suffix.png'),
+        );
+        await tester.tap(find.byKey(const Key('loop_mode_panel_fix')));
+        await tester.pumpAndSettle();
+        states.add(
+          takes(third: const Track(channel: 2), mode: LooperMode.multi),
+        );
+        await tester.pumpAndSettle();
+        await expectLater(
+          find.byType(LoopSettingsPage),
+          matchesGoldenFile('goldens/loop_settings_mode_switched$suffix.png'),
+        );
+      }, skip: !rendersScreenshots);
+
+      testWidgets('a take in progress, and the switch waiting for it '
+          '$locale', (tester) async {
+        const take = LooperModeBlock(LooperModeGate.capturing, channels: [2]);
+        when(() => repository.looperModeBlock(any())).thenReturn(take);
+        when(() => repository.clearLooperModeBlock(any())).thenReturn(take);
+        await pump(
+          tester,
+          page: LoopSettingsTab.mode,
+          state: takes(
+            third: const Track(channel: 2, state: TrackState.recording),
+          ),
+          locale: locale,
+        );
+        await tester.tap(find.byKey(const Key('loop_mode_band')));
+        await tester.pumpAndSettle();
+        await expectLater(
+          find.byType(LoopSettingsPage),
+          matchesGoldenFile('goldens/loop_settings_mode_take$suffix.png'),
+        );
+        await tester.tap(find.byKey(const Key('loop_mode_panel_fix')));
+        await tester.pumpAndSettle();
+        await expectLater(
+          find.byType(LoopSettingsPage),
+          matchesGoldenFile(
+            'goldens/loop_settings_mode_take_finishing$suffix.png',
+          ),
+        );
+      }, skip: !rendersScreenshots);
+
+      testWidgets('a queued action $locale', (tester) async {
+        when(() => repository.looperModeBlock(any())).thenReturn(
+          const LooperModeBlock(LooperModeGate.queued, channels: [2]),
+        );
+        await pump(
+          tester,
+          page: LoopSettingsTab.mode,
+          state: takes(
+            third: const Track(
+              channel: 2,
+              pending: true,
+              pendingTrigger: ArmTrigger.grid,
+            ),
+          ),
+          locale: locale,
+        );
+        await tester.tap(find.byKey(const Key('loop_mode_free')));
+        await tester.pumpAndSettle();
+        await expectLater(
+          find.byType(LoopSettingsPage),
+          matchesGoldenFile('goldens/loop_settings_mode_queued$suffix.png'),
+        );
+      }, skip: !rendersScreenshots);
+
+      testWidgets('playing loops ask in the panel $locale', (tester) async {
+        when(() => repository.looperModeBlock(any()))
+            .thenReturn(const LooperModeBlock(LooperModeGate.playing));
+        await pump(tester, page: LoopSettingsTab.mode, locale: locale);
+        await tester.tap(find.byKey(const Key('loop_mode_free')));
+        await tester.pumpAndSettle();
+        await expectLater(
+          find.byType(LoopSettingsPage),
+          matchesGoldenFile('goldens/loop_settings_mode_stop$suffix.png'),
+        );
+      }, skip: !rendersScreenshots);
+    }
+
+    testWidgets('eight tracks, four of them to clear', (tester) async {
+      when(() => repository.looperModeBlock(LooperMode.multi)).thenReturn(
+        const LooperModeBlock(LooperModeGate.spans, channels: [1, 3, 5, 7]),
+      );
+      await pump(
+        tester,
+        page: LoopSettingsTab.mode,
+        state: LooperState(
+          tracks: [
+            for (var channel = 0; channel < 8; channel++)
+              Track(
+                channel: channel,
+                state: TrackState.stopped,
+                lengthFrames: channel.isEven ? 384000 : 288000,
+              ),
+          ],
+          transport: const TransportState(
+            deviceRunning: true,
+            tempoBpm: 120,
+            tempoSource: TempoSource.manual,
+            looperMode: LooperMode.free,
+          ),
+          status: const EngineStatus(sampleRate: 48000),
+        ),
+      );
+      await tester.tap(find.byKey(const Key('loop_mode_multi')));
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(LoopSettingsPage),
+        matchesGoldenFile('goldens/loop_settings_mode_lengths_eight.png'),
+      );
+    }, skip: !rendersScreenshots);
+  });
 
   // The merged Recording tab (#1659), in English and Spanish: Defaults with a
   // fixed length, then locked while a take records.

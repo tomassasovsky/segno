@@ -119,6 +119,24 @@ shows that cause instead of switching.
    ends, then the mode switches.
 4. **SEG-158.** Built in the same PR. The PR closes both issues.
 
+## As built
+
+- The lengths panel's title is "Multi cannot start with these lengths", not
+  "Multi needs every track the same length": the engine takes whole
+  multiples in Multi (4 and 8 bars fit), so the prototype's sentence would
+  be wrong for some rigs.
+- Tracks are named as the app names them ("TRACK 3", or the name the player
+  gave).
+- `RecordOptionsCubit` keeps which card's panel is open, not the page: the
+  switch it holds for a take's end belongs to that panel, and one owner
+  keeps them from disagreeing.
+- While the switch waits, the action button is a status ("Finishing the
+  take") and Keep reads "Keep Song": the take is already ending, so what
+  Keep still decides is the mode.
+- With more than two tracks to clear the button counts them ("Clear 4
+  tracks and switch"); the sentence and the rows still name each one.
+- The result line stays until the player picks a card or leaves the tab.
+
 ## Parts
 
 1. Engine query, binding, repository method and their tests.

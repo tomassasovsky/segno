@@ -314,12 +314,13 @@ final _messages = <_Copy>[
     (l) => l.perfStoppedLengthLimit,
     body: (l) => l.perfStoppedKept,
   ),
-  for (final gate in [
-    LooperModeGate.capturing,
-    LooperModeGate.queued,
-    LooperModeGate.spans,
-  ])
-    _copy('mode ${gate.name}', (l) => looperModeRefusal(l, gate)!),
+  // The longest mode name in each language is measured with every reason.
+  for (final gate in LooperModeGate.values)
+    for (final mode in LooperMode.values)
+      _copy(
+        'mode ${mode.name} ${gate.name}',
+        (l) => looperModeRefusal(l, mode, gate),
+      ),
   _copy(
     'loop settings',
     (l) => l.loopSettingsRefused,

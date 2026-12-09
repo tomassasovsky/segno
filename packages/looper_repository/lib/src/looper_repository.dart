@@ -4494,7 +4494,12 @@ class LooperRepository {
   ///
   /// With no [channels] (a second Clear all on a rig already empty) nothing
   /// is erased, so the last group stays undoable (#1642).
-  EngineResult clearAll(Iterable<int> channels) {
+  EngineResult clearAll(Iterable<int> channels) =>
+      _clearTracks(channels, all: true);
+
+  /// Clears [channels] as one undoable clear: a Clear all's ([all]), or the
+  /// tracks a looper mode cannot take ([clearLooperModeBlock]).
+  EngineResult _clearTracks(Iterable<int> channels, {required bool all}) {
     if (_transportReserved) return EngineResult.notReady;
     _pendingClearGroupUndo = const {};
     if (channels.isEmpty) return EngineResult.ok;
@@ -4510,7 +4515,7 @@ class LooperRepository {
       }
       cleared.add(channel);
     }
-    _formClearGroup(cleared, all: true, refused: refused);
+    _formClearGroup(cleared, all: all, refused: refused);
     return result;
   }
 
@@ -10550,6 +10555,59 @@ class LooperRepository {
   LooperModeGate looperModeGate(LooperMode mode) => _intendRunning
       ? _engine.looperModeGate(mode.toEngine).toRepo
       : LooperModeGate.open;
+
+  /// [looperModeGate] with the tracks behind it: the tracks to clear when
+  /// the lengths do not fit (the engine's fewest), the tracks capturing, or
+  /// the tracks with an armed action.
+  LooperModeBlock looperModeBlock(LooperMode mode) {
+    final gate = looperModeGate(mode);
+    return LooperModeBlock(
+      gate,
+      channels: switch (gate) {
+        LooperModeGate.spans => _engine.looperModeUnfit(mode.toEngine),
+        LooperModeGate.capturing => [
+          for (final track in state.tracks)
+            if (track.isCapturing) track.channel,
+        ],
+        LooperModeGate.queued => [
+          for (final track in state.tracks)
+            if (track.pending) track.channel,
+        ],
+        LooperModeGate.open || LooperModeGate.playing => const [],
+      },
+    );
+  }
+
+  /// Runs the one action that clears what blocks [mode], and returns the
+  /// block it acted on.
+  ///
+  /// Lengths that do not fit: the block's tracks are cleared as one clear,
+  /// so one [undo] restores them together (refused by the engine while the
+  /// mode they do not fit is in force). A take: a count-in is cancelled and
+  /// each capture ends as the record control's Stop ends it, kept, where
+  /// Record timing puts its end. An armed action: every arm is withdrawn.
+  /// An open or playing gate has nothing to clear. The mode is not switched
+  /// here: a capture ends later, so the caller switches once
+  /// [looperModeGate] opens.
+  LooperModeBlock clearLooperModeBlock(LooperMode mode) {
+    final block = looperModeBlock(mode);
+    switch (block.gate) {
+      case LooperModeGate.spans:
+        _clearTracks(block.channels, all: false);
+      case LooperModeGate.capturing:
+        cancelCountIn();
+        for (final channel in block.channels) {
+          stopRecordControl(channel: channel);
+        }
+      case LooperModeGate.queued:
+        for (final channel in block.channels) {
+          cancelArm(channel: channel);
+        }
+      case LooperModeGate.open || LooperModeGate.playing:
+        break;
+    }
+    return block;
+  }
 
   /// Crowns [channel] the primary track — the explicit timing handoff (D18).
   /// Held until the next start when the engine is not running (see

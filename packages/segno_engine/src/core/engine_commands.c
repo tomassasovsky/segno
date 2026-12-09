@@ -4436,6 +4436,78 @@ static int le_spans_fit_mode(le_engine* engine, int32_t mode) {
   return 1;
 }
 
+/* Which of two clearings of the same size le_engine_looper_mode_unfit
+ * offers. Sync and Band keep the timing track when only one of them does
+ * (`timing` is its bit, 0 for Multi); otherwise the lowest-numbered track the
+ * two disagree on is kept. */
+static int le_unfit_preferred(uint32_t clear, uint32_t best, uint32_t timing) {
+  if ((clear & timing) != (best & timing)) return (clear & timing) == 0;
+  const uint32_t differ = clear ^ best;
+  const uint32_t lowest = differ & (~differ + 1u);
+  return (clear & lowest) == 0;
+}
+
+int32_t le_engine_looper_mode_unfit(le_engine* engine, int32_t mode) {
+  if (engine == NULL) return LE_ERR_INVALID;
+  if (mode < LE_LOOPER_MODE_MULTI || mode > LE_LOOPER_MODE_FREE) {
+    return LE_ERR_INVALID;
+  }
+  if (!atomic_load_explicit(&engine->a_configured, memory_order_acquire)) {
+    return LE_ERR_NOT_RUNNING;
+  }
+  if (mode == LE_LOOPER_MODE_SONG || mode == LE_LOOPER_MODE_FREE) return 0;
+  /* One read of each length, as le_ctl_mode_base takes it: the candidates
+   * below are measured against spans that cannot change under them. */
+  int32_t lens[LE_MAX_TRACKS] = {0};
+  uint32_t recorded = 0;
+  for (int32_t c = 0; c < engine->track_count; ++c) {
+    lens[c] = le_effective_len(&engine->tracks[c]);
+    if (lens[c] > 0) recorded |= 1u << c;
+  }
+  if (recorded == 0) return 0;
+  /* The track Sync and Band measure against today: the crowned one when it
+   * holds a take, else the lowest recorded. Multi has none: its base is the
+   * shortest take that stays. */
+  int32_t timing = -1;
+  if (mode != LE_LOOPER_MODE_MULTI) {
+    const int32_t crowned = load_i32(&engine->a_primary_track);
+    if (crowned >= 0 && crowned < engine->track_count && lens[crowned] > 0) {
+      timing = crowned;
+    } else {
+      for (int32_t c = 0; c < engine->track_count && timing < 0; ++c) {
+        if (lens[c] > 0) timing = c;
+      }
+    }
+  }
+  const uint32_t timing_bit = timing < 0 ? 0u : 1u << timing;
+  uint32_t best = 0;
+  int32_t best_count = -1;
+  /* Each recorded track in turn is the base the others are measured
+   * against. What must go for it to be the base: every take that does not
+   * fit it and, for another track than today's timing track, that track and
+   * every recorded track below the candidate (le_ctl_mode_base then picks
+   * it). In Multi a shorter take never fits, so the candidate is the
+   * shortest that stays. */
+  for (int32_t p = 0; p < engine->track_count; ++p) {
+    if (lens[p] <= 0) continue;
+    uint32_t clear = 0;
+    for (int32_t c = 0; c < engine->track_count; ++c) {
+      if (!le_mode_span_fits(mode, lens[p], lens[c])) clear |= 1u << c;
+    }
+    if (timing >= 0 && p != timing) {
+      clear |= timing_bit | (recorded & ((1u << p) - 1u));
+    }
+    int32_t count = 0;
+    for (uint32_t bits = clear; bits != 0; bits &= bits - 1u) ++count;
+    if (best_count < 0 || count < best_count ||
+        (count == best_count && le_unfit_preferred(clear, best, timing_bit))) {
+      best = clear;
+      best_count = count;
+    }
+  }
+  return (int32_t)best;
+}
+
 int32_t le_engine_looper_mode_gate(le_engine* engine, int32_t mode) {
   if (engine == NULL) return LE_ERR_INVALID;
   if (mode < LE_LOOPER_MODE_MULTI || mode > LE_LOOPER_MODE_FREE) {

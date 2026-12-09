@@ -3038,6 +3038,22 @@ LE_EXPORT int32_t le_engine_set_sync_tempo(le_engine* engine, int32_t on);
  * confirmation stands for. */
 LE_EXPORT int32_t le_engine_looper_mode_gate(le_engine* engine, int32_t mode);
 
+/* The tracks to clear so that the recorded spans fit [mode]: a channel mask
+ * (bit c is track c, >= 0), 0 when they fit already, when nothing is
+ * recorded, and for SONG and FREE. LE_ERR_INVALID for a bad handle/mode and
+ * LE_ERR_NOT_RUNNING for an unconfigured engine.
+ *
+ * It is the smallest clearing: every recorded track in turn is tried as the
+ * base the others are measured against (the shortest take for MULTI, the
+ * timing track for SYNC and BAND), and the base that leaves the most takes
+ * wins. Of two clearings of the same size, SYNC and BAND keep today's timing
+ * track; otherwise the lowest-numbered track the two disagree on is kept, so
+ * tracks 0-1 of one length against tracks 2-3 of another clears 2 and 3.
+ * Lengths are the effective ones le_engine_looper_mode_gate measures, so the
+ * gate stops reading LE_MODE_GATE_SPANS once these tracks are cleared. It
+ * only measures: nothing is posted. */
+LE_EXPORT int32_t le_engine_looper_mode_unfit(le_engine* engine, int32_t mode);
+
 /* Sets the looper mode (le_looper_mode, 0..4). Values outside the enum
  * return LE_ERR_INVALID without posting. Refused with LE_ERR_INVALID while
  * the gate above reads CAPTURING, QUEUED or SPANS; with PLAYING every

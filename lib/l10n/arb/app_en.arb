@@ -1477,9 +1477,42 @@
     },
     "modeChangeStopBody": "Playing loops will stop. Recordings stay intact.",
     "modeChangeStopConfirm": "Stop loops and switch",
-    "modeChangeBlockedCapturing": "Finish the take first.",
-    "modeChangeBlockedQueued": "A queued action must fire or be cancelled first.",
-    "modeChangeBlockedSpans": "The recorded loop lengths do not fit this mode.",
+    "modeChangeBlockedCapturing": "{mode}: finish the take first.",
+    "@modeChangeBlockedCapturing": {
+        "description": "Notice when a looper mode switch is refused because a take is being captured.",
+        "placeholders": {
+            "mode": {
+                "type": "String"
+            }
+        }
+    },
+    "modeChangeBlockedQueued": "{mode}: a queued action must fire or be cancelled first.",
+    "@modeChangeBlockedQueued": {
+        "description": "Notice when a looper mode switch is refused because an action is armed.",
+        "placeholders": {
+            "mode": {
+                "type": "String"
+            }
+        }
+    },
+    "modeChangeBlockedSpans": "{mode}: the recorded loop lengths do not fit.",
+    "@modeChangeBlockedSpans": {
+        "description": "Notice when a looper mode switch is refused because the recorded lengths do not fit the mode.",
+        "placeholders": {
+            "mode": {
+                "type": "String"
+            }
+        }
+    },
+    "modeChangeRefused": "{mode}: the switch was refused. Try again.",
+    "@modeChangeRefused": {
+        "description": "Notice when the engine refuses a looper mode switch without a reason the app can name.",
+        "placeholders": {
+            "mode": {
+                "type": "String"
+            }
+        }
+    },
     "loopTempoUnset": "not set",
     "@loopTempoUnset": {
         "description": "Shown where the tempo would be when none has been established. The console never draws an unknown fact as a zero."
@@ -3872,6 +3905,343 @@
         "placeholders": {
             "track": {
                 "type": "int"
+            }
+        }
+    },
+    "loopModeReasonCapturing": "Finish the take first.",
+    "@loopModeReasonCapturing": {
+        "description": "Loop mode card: why the mode is unavailable while a take is captured."
+    },
+    "loopModeReasonQueued": "An action is queued.",
+    "@loopModeReasonQueued": {
+        "description": "Loop mode card: why the mode is unavailable while an action is armed."
+    },
+    "loopModeSeeHow": "See how",
+    "@loopModeSeeHow": {
+        "description": "Loop mode card: opens the panel that says what blocks the mode and how to clear it."
+    },
+    "loopModeBlockedSemantics": "Unavailable",
+    "@loopModeBlockedSemantics": {
+        "description": "Loop mode card: the lock mark, read aloud."
+    },
+    "loopModeTrackList": "{head} and {last}",
+    "@loopModeTrackList": {
+        "description": "Joins track names: the comma-separated first ones and the last.",
+        "placeholders": {
+            "head": {
+                "type": "String"
+            },
+            "last": {
+                "type": "String"
+            }
+        }
+    },
+    "loopModeKeepMode": "Keep {mode}",
+    "@loopModeKeepMode": {
+        "description": "Loop mode panel: keeps the current looper mode.",
+        "placeholders": {
+            "mode": {
+                "type": "String"
+            }
+        }
+    },
+    "loopModeSwitchTo": "Switch to {mode}",
+    "@loopModeSwitchTo": {
+        "description": "Loop mode panel: switches to a mode nothing stands in the way of.",
+        "placeholders": {
+            "mode": {
+                "type": "String"
+            }
+        }
+    },
+    "loopModeStopsLoops": "Playing loops will stop.",
+    "@loopModeStopsLoops": {
+        "description": "Loop mode panel: added when the switch stops playing loops."
+    },
+    "loopModeLengthsTitle": "{mode} cannot start with these lengths",
+    "@loopModeLengthsTitle": {
+        "description": "Loop mode panel title when the recorded lengths do not fit the mode.",
+        "placeholders": {
+            "mode": {
+                "type": "String"
+            }
+        }
+    },
+    "loopModeLengthsBody": "{count, plural, =1{{tracks} does not fit the other tracks. Clearing it lets {mode} start, and you can record it again.} other{{tracks} do not fit the other tracks. Clearing them lets {mode} start, and you can record them again.}}",
+    "@loopModeLengthsBody": {
+        "description": "Loop mode panel: the tracks whose lengths do not fit, and what clearing them does.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            },
+            "tracks": {
+                "type": "String"
+            },
+            "mode": {
+                "type": "String"
+            }
+        }
+    },
+    "loopModeLengthsUndo": "{count, plural, =1{To get it back, switch back to {mode} and press Undo.} other{To get them back, switch back to {mode} and press Undo.}}",
+    "@loopModeLengthsUndo": {
+        "description": "Loop mode panel: how a cleared track comes back. The mode is the one in force now.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            },
+            "mode": {
+                "type": "String"
+            }
+        }
+    },
+    "loopModeLengthsFix": "Clear {tracks} and switch",
+    "@loopModeLengthsFix": {
+        "description": "Loop mode panel: clears the tracks that do not fit and switches.",
+        "placeholders": {
+            "tracks": {
+                "type": "String"
+            }
+        }
+    },
+    "loopModeLengthsFixMany": "Clear {count} tracks and switch",
+    "@loopModeLengthsFixMany": {
+        "description": "Loop mode panel: clears the tracks that do not fit and switches, when there are more than two of them.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "loopModeLengthSeconds": "{seconds} s",
+    "@loopModeLengthSeconds": {
+        "description": "Loop mode panel: a track length in seconds, when it is not a whole number of bars.",
+        "placeholders": {
+            "seconds": {
+                "type": "String"
+            }
+        }
+    },
+    "loopModeLengthClears": "Clears",
+    "@loopModeLengthClears": {
+        "description": "Loop mode panel: marks a track row the action would clear."
+    },
+    "loopModeRecordingTitle": "{count, plural, =1{{tracks} is recording} other{{tracks} are recording}}",
+    "@loopModeRecordingTitle": {
+        "description": "Loop mode panel title while a first take is recorded.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            },
+            "tracks": {
+                "type": "String"
+            }
+        }
+    },
+    "loopModeOverdubbingTitle": "{count, plural, =1{{tracks} is overdubbing} other{{tracks} are overdubbing}}",
+    "@loopModeOverdubbingTitle": {
+        "description": "Loop mode panel title while an overdub is recorded.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            },
+            "tracks": {
+                "type": "String"
+            }
+        }
+    },
+    "loopModeCountInTitle": "The count-in is running",
+    "@loopModeCountInTitle": {
+        "description": "Loop mode panel title while only a count-in runs."
+    },
+    "loopModeTakeBody": "Finish the take first. You can stop it here: the take is kept and the loops stop, then {mode} starts.",
+    "@loopModeTakeBody": {
+        "description": "Loop mode panel: what stopping the take does.",
+        "placeholders": {
+            "mode": {
+                "type": "String"
+            }
+        }
+    },
+    "loopModeCountInBody": "You can cancel it here. Nothing is recorded, then {mode} starts.",
+    "@loopModeCountInBody": {
+        "description": "Loop mode panel: what cancelling the count-in does.",
+        "placeholders": {
+            "mode": {
+                "type": "String"
+            }
+        }
+    },
+    "loopModeTakeKeep": "Keep recording",
+    "@loopModeTakeKeep": {
+        "description": "Loop mode panel: leaves the take running and keeps the current mode."
+    },
+    "loopModeTakeFix": "Stop the take and switch to {mode}",
+    "@loopModeTakeFix": {
+        "description": "Loop mode panel: ends the take, keeps it, and switches.",
+        "placeholders": {
+            "mode": {
+                "type": "String"
+            }
+        }
+    },
+    "loopModeCountInFix": "Cancel the count-in and switch to {mode}",
+    "@loopModeCountInFix": {
+        "description": "Loop mode panel: cancels the count-in and switches.",
+        "placeholders": {
+            "mode": {
+                "type": "String"
+            }
+        }
+    },
+    "loopModeTakeFinishing": "Finishing the take",
+    "@loopModeTakeFinishing": {
+        "description": "Loop mode panel: shown on the action while the take runs to its end."
+    },
+    "loopModeChipRecording": "{track} · Recording",
+    "@loopModeChipRecording": {
+        "description": "Loop mode panel: the chip for a track recording a first take.",
+        "placeholders": {
+            "track": {
+                "type": "String"
+            }
+        }
+    },
+    "loopModeChipOverdubbing": "{track} · Overdubbing",
+    "@loopModeChipOverdubbing": {
+        "description": "Loop mode panel: the chip for a track recording an overdub.",
+        "placeholders": {
+            "track": {
+                "type": "String"
+            }
+        }
+    },
+    "loopModeQueuedTitle": "{count, plural, =1{{tracks} is queued to record} other{{tracks} are queued to record}}",
+    "@loopModeQueuedTitle": {
+        "description": "Loop mode panel title while a record is armed.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            },
+            "tracks": {
+                "type": "String"
+            }
+        }
+    },
+    "loopModeQueuedBody": "A queued action must fire or be cancelled first. You can cancel it here, then {mode} starts.",
+    "@loopModeQueuedBody": {
+        "description": "Loop mode panel: what cancelling the armed action does.",
+        "placeholders": {
+            "mode": {
+                "type": "String"
+            }
+        }
+    },
+    "loopModeQueuedFix": "{count, plural, =1{Cancel it and switch to {mode}} other{Cancel them and switch to {mode}}}",
+    "@loopModeQueuedFix": {
+        "description": "Loop mode panel: withdraws the armed action and switches.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            },
+            "mode": {
+                "type": "String"
+            }
+        }
+    },
+    "loopModeQueuedCancelling": "Cancelling",
+    "@loopModeQueuedCancelling": {
+        "description": "Loop mode panel: shown on the action while the armed action is withdrawn."
+    },
+    "loopModeChipGrid": "{track} · Record on the grid",
+    "@loopModeChipGrid": {
+        "description": "Loop mode panel: the chip for a record armed for the next loop top or grid step.",
+        "placeholders": {
+            "track": {
+                "type": "String"
+            }
+        }
+    },
+    "loopModeChipSound": "{track} · Record on sound",
+    "@loopModeChipSound": {
+        "description": "Loop mode panel: the chip for a record armed for the first sound at the input.",
+        "placeholders": {
+            "track": {
+                "type": "String"
+            }
+        }
+    },
+    "loopModeChipHandoff": "{track} · Record after this section",
+    "@loopModeChipHandoff": {
+        "description": "Loop mode panel: the chip for a Song or Band record waiting for the playing section to end.",
+        "placeholders": {
+            "track": {
+                "type": "String"
+            }
+        }
+    },
+    "loopModeSwitched": "Switched to {mode}.",
+    "@loopModeSwitched": {
+        "description": "Loop mode result line after a switch nothing stood in the way of.",
+        "placeholders": {
+            "mode": {
+                "type": "String"
+            }
+        }
+    },
+    "loopModeSwitchedStopped": "Switched to {mode}. Loops stopped, recordings intact.",
+    "@loopModeSwitchedStopped": {
+        "description": "Loop mode result line after playing loops were stopped for the switch.",
+        "placeholders": {
+            "mode": {
+                "type": "String"
+            }
+        }
+    },
+    "loopModeSwitchedCleared": "{count, plural, =1{Switched to {mode}. {tracks} cleared, ready to record again.} other{Switched to {mode}. {tracks} cleared, ready to record again.}}",
+    "@loopModeSwitchedCleared": {
+        "description": "Loop mode result line after tracks were cleared for the switch.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            },
+            "mode": {
+                "type": "String"
+            },
+            "tracks": {
+                "type": "String"
+            }
+        }
+    },
+    "loopModeSwitchedTake": "Take kept on {tracks}. Switched to {mode}.",
+    "@loopModeSwitchedTake": {
+        "description": "Loop mode result line after a take was ended for the switch.",
+        "placeholders": {
+            "tracks": {
+                "type": "String"
+            },
+            "mode": {
+                "type": "String"
+            }
+        }
+    },
+    "loopModeSwitchedCountIn": "Count-in cancelled. Switched to {mode}.",
+    "@loopModeSwitchedCountIn": {
+        "description": "Loop mode result line after a count-in was cancelled for the switch.",
+        "placeholders": {
+            "mode": {
+                "type": "String"
+            }
+        }
+    },
+    "loopModeSwitchedQueued": "Queued record on {tracks} cancelled. Switched to {mode}.",
+    "@loopModeSwitchedQueued": {
+        "description": "Loop mode result line after an armed record was withdrawn for the switch.",
+        "placeholders": {
+            "tracks": {
+                "type": "String"
+            },
+            "mode": {
+                "type": "String"
             }
         }
     },
