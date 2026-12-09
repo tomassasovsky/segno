@@ -11,6 +11,11 @@
 #include <sys/mman.h> /* mincore */
 #endif
 
+/* Slot k's Meld instance in engine e. */
+static le_meld* eng_meld(le_engine* e, int32_t k) {
+  return (le_meld*)le_instruments_device(e, LE_INST_DEVICE_MELD, k);
+}
+
 static le_meld g_meld;
 
 static void meld_init_ref(le_meld* d) {
@@ -187,6 +192,30 @@ static void test_meld_envelopes(void) {
   le_meld_note_off(&g_meld, 1);
   le_meld_render(&g_meld, l, r, 960);
   CHECK(le_meld_active(&g_meld) == 0);
+}
+
+/* The Amp Sustain gain is (knob^(1/2) x the matrix's product)^2 through
+ * le_powf: at 0.081 it is 0.081 exactly, where sqrtf and p * p give one
+ * unit in the last place more (0x1.4bc6aap-4); at 0.555, where the root
+ * differs too, 0x1.1c28f4p-1 (sqrtf and p * p: 0x1.1c28f8p-1). */
+static void test_meld_amp_sustain_powers(void) {
+  printf("test_meld_amp_sustain_powers\n");
+  static const float knob[2] = {0x1.4bc6a8p-4f, 0x1.1c28f6p-1f};
+  static const float gain[2] = {0x1.4bc6a8p-4f, 0x1.1c28f4p-1f};
+  static float l[480], r[480];
+  for (int32_t k = 0; k < 2; ++k) {
+    meld_reference(&g_meld);
+    meld_eng(&g_meld, 0, LE_MELD_E_AMP_SUSTAIN, knob[k]);
+    CHECK(le_meld_note_on(&g_meld, 1, 60, 127, 0) == 0);
+    le_meld_render(&g_meld, l, r, 480);
+    int32_t found = 0;
+    for (int32_t i = 0; i < LE_MELD_VOICE_SLOTS; ++i) {
+      if (le_meld_voice_state(&g_meld, i) == 0) continue;
+      found++;
+      CHECK(g_meld.voices[i].c[0].e[0].amp_sustain == gain[k]);
+    }
+    CHECK(found == 1);
+  }
 }
 
 /* Unison copies sum coherently at 1 / sqrt(N); Spread fans them by the
@@ -586,7 +615,7 @@ static void test_engine_meld_limit_below_unison(void) {
   drift_run(e, 64, 64, 0, NULL, NULL);
   CHECK(le_engine_instrument_note_on(e, 0, 1, 57, 100) == LE_OK);
   drift_run(e, N, 64, 0, l, r);
-  CHECK(le_meld_active(&e->meld[0]) == 2 && le_meld_fading(&e->meld[0]) == 0);
+  CHECK(le_meld_active(eng_meld(e, 0)) == 2 && le_meld_fading(eng_meld(e, 0)) == 0);
   CHECK(opr_peak(l + N / 2, N / 2) > 0.05f);
   le_engine_destroy(e);
 }
@@ -597,28 +626,28 @@ static void test_engine_meld_params_and_switching(void) {
   CHECK(le_engine_set_instrument_device(e, 1, LE_INST_DEVICE_MELD, NULL) == LE_OK);
   CHECK(le_engine_instrument_note_on(e, 1, 1, 60, 100) == LE_OK);
   drift_run(e, 256, 64, 1, NULL, NULL);
-  CHECK(le_meld_active(&e->meld[1]) == 1);
+  CHECK(le_meld_active(eng_meld(e, 1)) == 1);
   CHECK(le_engine_set_instrument_device_param(e, 1, LE_MELD_ENGINE(0, LE_MELD_E_OSC_TYPE), 99.0f) ==
         LE_OK);
   drift_run(e, 64, 64, 1, NULL, NULL);
-  CHECK(e->meld[1].values[LE_MELD_ENGINE(0, LE_MELD_E_OSC_TYPE)] == 24.0f);
+  CHECK(eng_meld(e, 1)->values[LE_MELD_ENGINE(0, LE_MELD_E_OSC_TYPE)] == 24.0f);
   CHECK(le_engine_set_instrument_device_param(e, 1, LE_MELD_PARAMS, 0.0f) == LE_ERR_INVALID);
   CHECK(le_engine_set_instrument_device_param(e, 1, LE_MELD_VOLUME, NAN) == LE_ERR_INVALID);
   /* a matrix amount reaches the device's routes */
   CHECK(le_engine_set_instrument_device_param(e, 1, LE_MELD_MOD_AMOUNT(1, 24, 10), 0.5f) == LE_OK);
   drift_run(e, 64, 64, 1, NULL, NULL);
-  CHECK(e->meld[1].route_n[1] == 1);
+  CHECK(eng_meld(e, 1)->route_n[1] == 1);
   /* Operator ends Meld */
   CHECK(le_engine_set_instrument_device(e, 1, LE_INST_DEVICE_OPERATOR, NULL) == LE_OK);
   drift_run(e, 960, 64, 1, NULL, NULL);
   le_snapshot snap;
   le_engine_get_snapshot(e, &snap);
   CHECK(snap.instrument_device[1] == LE_INST_DEVICE_OPERATOR);
-  CHECK(le_meld_active(&e->meld[1]) == 0 && le_meld_fading(&e->meld[1]) == 0);
+  CHECK(le_meld_active(eng_meld(e, 1)) == 0 && le_meld_fading(eng_meld(e, 1)) == 0);
   CHECK(le_engine_set_instrument_device_param(e, 1, LE_OPERATOR_PARAMS, 0.0f) == LE_ERR_INVALID);
   CHECK(le_engine_set_instrument_device(e, 1, LE_INST_DEVICE_MELD, NULL) == LE_OK);
   CHECK(le_engine_set_instrument_device_param(e, 1, LE_OPERATOR_PARAMS, 0.0f) == LE_OK);
-  CHECK(le_engine_set_instrument_device(e, 1, LE_INST_DEVICE_MELD + 1, NULL) == LE_ERR_INVALID);
+  CHECK(le_engine_set_instrument_device(e, 1, LE_INST_DEVICE_COLLISION + 1, NULL) == LE_ERR_INVALID);
   le_engine_destroy(e);
 }
 
@@ -635,17 +664,17 @@ static void test_engine_meld_midi(void) {
   drift_run(e, 64, 64, 2, NULL, NULL);
   ins_send(&cap, 0x90, 60, 100);
   drift_run(e, 64, 64, 2, NULL, NULL);
-  CHECK(le_meld_active(&e->meld[2]) == 1);
+  CHECK(le_meld_active(eng_meld(e, 2)) == 1);
   ins_send(&cap, 0xB0, 64, 127);
   ins_send(&cap, 0x80, 60, 0);
   drift_run(e, 64, 64, 2, NULL, NULL);
-  CHECK(le_meld_voice_state(&e->meld[2], 0) == 3); /* sustained */
+  CHECK(le_meld_voice_state(eng_meld(e, 2), 0) == 3); /* sustained */
   ins_send(&cap, 0xB0, 64, 0);
   drift_run(e, 64, 64, 2, NULL, NULL);
-  CHECK(le_meld_voice_state(&e->meld[2], 0) == 2 || le_meld_voice_state(&e->meld[2], 0) == 0);
+  CHECK(le_meld_voice_state(eng_meld(e, 2), 0) == 2 || le_meld_voice_state(eng_meld(e, 2), 0) == 0);
   CHECK(le_engine_cut_sound(e) == LE_OK);
   drift_run(e, 4800, 64, 2, NULL, NULL);
-  CHECK(le_meld_active(&e->meld[2]) == 0 && le_meld_fading(&e->meld[2]) == 0);
+  CHECK(le_meld_active(eng_meld(e, 2)) == 0 && le_meld_fading(eng_meld(e, 2)) == 0);
   le_engine_destroy(e);
 }
 
@@ -983,9 +1012,9 @@ static void test_engine_meld_loops_not_prefaulted(void) {
   le_engine* e = ins_engine(INS_SR);
   for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) {
     size_t pages = 0;
-    const size_t front = meld_resident(&e->meld[k], offsetof(le_meld, loops), &pages);
+    const size_t front = meld_resident(eng_meld(e, k), offsetof(le_meld, loops), &pages);
     CHECK(front == pages);
-    const size_t loops = meld_resident(e->meld[k].loops, sizeof(e->meld[k].loops), &pages);
+    const size_t loops = meld_resident(eng_meld(e, k)->loops, sizeof(eng_meld(e, k)->loops), &pages);
     CHECK(loops <= 2 + 2 * huge && loops < pages);
   }
   le_engine_destroy(e);
@@ -999,7 +1028,7 @@ static void gap_meld_off(void* d, uint32_t o) { le_meld_note_off(d, o); }
 static void gap_meld_render(void* d, float* l, float* r, int32_t n) {
   le_meld_render(d, l, r, n);
 }
-static void* gap_meld_inst(le_engine* e) { return &e->meld[1]; }
+static void* gap_meld_inst(le_engine* e) { return eng_meld(e, 1); }
 static int32_t gap_meld_silent(const void* d) {
   return le_meld_active(d) == 0 && le_meld_fading(d) == 0;
 }
@@ -1029,6 +1058,7 @@ static void run_meld_tests(void) {
   test_meld_every_osc_and_filter();
   test_meld_matrix();
   test_meld_envelopes();
+  test_meld_amp_sustain_powers();
   test_meld_unison();
   test_meld_voices();
   test_meld_seventeen_keys();

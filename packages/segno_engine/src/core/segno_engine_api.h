@@ -5298,6 +5298,10 @@ LE_EXPORT int32_t le_engine_instrument_sustain(le_engine* engine, int32_t slot,
 #define LE_INST_DEVICE_DRIFT 1
 #define LE_INST_DEVICE_OPERATOR 2
 #define LE_INST_DEVICE_MELD 3
+#define LE_INST_DEVICE_ANALOG 4
+#define LE_INST_DEVICE_ELECTRIC 5
+#define LE_INST_DEVICE_TENSION 6
+#define LE_INST_DEVICE_COLLISION 7
 
 typedef enum le_drift_param {
   LE_DRIFT_OSC1_TYPE = 0,      /* 0..6: Sine, Triangle, Shark Tooth, Saturated,
@@ -5629,15 +5633,421 @@ typedef enum le_meld_param {
 #define LE_MELD_MOD_AMOUNT(e, target, source) \
   (LE_MELD_MOD + ((e) * LE_MELD_MOD_TARGETS + (target)) * LE_MELD_MOD_SOURCES + (source))
 
+/* Analog (docs/brainstorm/2026-11-24-ableton-devices-brainstorm-doc.md,
+ * "Analog: behavior"): two chains, each an oscillator, a filter with drive,
+ * an amplifier, an LFO and a filter and an amp envelope, plus noise, glide,
+ * vibrato and unison, in the values its presets store: knob positions 0..1
+ * (bipolar amounts -1..1), switches 0/1 and enum indices in Live's order.
+ * The parameters are the device's own, then two chain blocks
+ * (LE_ANALOG_CHAIN). */
+
+enum {
+  LE_ANALOG_ENV_EXP = 0,      /* 0/1: exponential segments */
+  LE_ANALOG_ENV_LOOP,         /* 0..3 */
+  LE_ANALOG_ENV_FREE_RUN,     /* 0/1 */
+  LE_ANALOG_ENV_LEGATO,       /* 0/1 */
+  LE_ANALOG_ENV_ATTACK_VEL,   /* 0..1: velocity shortens the attack */
+  LE_ANALOG_ENV_ATTACK,       /* 0..1: 5 ms .. 15 s */
+  LE_ANALOG_ENV_DECAY,
+  LE_ANALOG_ENV_VEL,          /* 0..1: velocity scales the levels */
+  LE_ANALOG_ENV_SUSTAIN,      /* 0..1 */
+  LE_ANALOG_ENV_SUSTAIN_TIME, /* 0..1: 0.1 s .. held */
+  LE_ANALOG_ENV_RELEASE,
+  LE_ANALOG_ENV_FIELDS
+};
+
+/* One chain's fields. */
+enum {
+  LE_ANALOG_OSC_ON = 0,         /* 0/1 */
+  LE_ANALOG_OSC_SHAPE,          /* 0..3: Sine, Saw, Rectangle, Noise */
+  LE_ANALOG_OSC_OCT,            /* -3..3 */
+  LE_ANALOG_OSC_SEMI,           /* -12..12 */
+  LE_ANALOG_OSC_MODE,           /* 0: Sub, 1: Sync */
+  LE_ANALOG_OSC_ENV_TIME,       /* 0..1: the pitch envelope's time */
+  LE_ANALOG_OSC_DETUNE,         /* 0..1, 0.5 in tune */
+  LE_ANALOG_OSC_MOD1,           /* 0..1: pitch tracking, 0.5 = 1 */
+  LE_ANALOG_OSC_PW,             /* 0..1 */
+  LE_ANALOG_OSC_SUB,            /* 0..1: sub level or sync ratio */
+  LE_ANALOG_OSC_BALANCE,        /* 0..1: filter 2 .. filter 1 */
+  LE_ANALOG_OSC_ENV_AMOUNT,     /* -1..1: the pitch envelope's depth */
+  LE_ANALOG_OSC_LFO_PITCH,      /* -1..1 */
+  LE_ANALOG_OSC_LFO_PW,         /* -1..1 */
+  LE_ANALOG_OSC_LEVEL,          /* 0..1 */
+  LE_ANALOG_FILTER_ON,          /* 0/1 */
+  LE_ANALOG_FILTER_TYPE,        /* 0..9: LP12, LP24, BP6, BP12, Notch2, Notch4,
+                                 * HP12, HP24, Formant6, Formant12 */
+  LE_ANALOG_FILTER_DRIVE,       /* 0..6: Off, Sym 1..3, Asym 1..3 */
+  LE_ANALOG_FILTER_KEY_CUTOFF,  /* -1..1 */
+  LE_ANALOG_FILTER_CUTOFF,      /* 0..1: 30 Hz .. 22 kHz */
+  LE_ANALOG_FILTER_KEY_Q,       /* -1..1 */
+  LE_ANALOG_FILTER_Q,           /* 0..1: Q 0.1 .. 120 */
+  LE_ANALOG_FILTER_LFO_CUTOFF,  /* -1..1 */
+  LE_ANALOG_FILTER_ENV_CUTOFF,  /* -1..1 */
+  LE_ANALOG_FILTER_LFO_Q,       /* -1..1 */
+  LE_ANALOG_FILTER_ENV_Q,       /* -1..1 */
+  LE_ANALOG_AMP_ON,             /* 0/1 */
+  LE_ANALOG_AMP_KEY_VOL,        /* -1..1 */
+  LE_ANALOG_AMP_LEVEL,          /* 0..1 */
+  LE_ANALOG_AMP_KEY_PAN,        /* -1..1 */
+  LE_ANALOG_AMP_PAN,            /* 0..1, 0.5 centre */
+  LE_ANALOG_AMP_LFO_VOL,        /* -1..1 */
+  LE_ANALOG_AMP_LFO_PAN,        /* -1..1 */
+  LE_ANALOG_AMP_ENV_PAN,        /* -1..1 */
+  LE_ANALOG_LFO_ON,             /* 0/1 */
+  LE_ANALOG_LFO_WAVE,           /* 0..4: Sine, Triangle, Rectangle, S&H, Noise */
+  LE_ANALOG_LFO_SYNC,           /* 0..23: tempo division */
+  LE_ANALOG_LFO_SYNC_ON,        /* 0/1 */
+  LE_ANALOG_LFO_GATE_RESET,     /* 0/1: each note restarts it */
+  LE_ANALOG_LFO_PW,             /* 0..1 */
+  LE_ANALOG_LFO_SPEED,          /* 0..1: 0.05 .. 16.7 Hz */
+  LE_ANALOG_LFO_PHASE,          /* 0..1 */
+  LE_ANALOG_LFO_DELAY,          /* 0..1 */
+  LE_ANALOG_LFO_FADE,           /* 0..1 */
+  LE_ANALOG_FILTER_ENV,         /* LE_ANALOG_ENV_FIELDS fields */
+  LE_ANALOG_AMP_ENV = LE_ANALOG_FILTER_ENV + LE_ANALOG_ENV_FIELDS,
+  LE_ANALOG_CHAIN_LINK = LE_ANALOG_AMP_ENV + LE_ANALOG_ENV_FIELDS,
+                                /* chain 1: filter 1 into filter 2, 0..1;
+                                 * chain 2: filter 2 follows filter 1, 0/1 */
+  LE_ANALOG_CHAIN_FIELDS
+};
+
+typedef enum le_analog_param {
+  LE_ANALOG_POLYPHONY = 0,      /* 0..9: Mono, 2, 4, 8, 12 .. 32 */
+  LE_ANALOG_BEND_RANGE,         /* octaves, 0..1 */
+  LE_ANALOG_VOLUME,             /* 0..1 */
+  LE_ANALOG_NOTE_BEND_RANGE,    /* semitones, 0..48 (MPE, stored) */
+  LE_ANALOG_PRESSURE_TARGET1,   /* 0..46 (stored) */
+  LE_ANALOG_PRESSURE_AMOUNT1,
+  LE_ANALOG_PRESSURE_TARGET2,
+  LE_ANALOG_PRESSURE_AMOUNT2,
+  LE_ANALOG_SLIDE_TARGET1,
+  LE_ANALOG_SLIDE_AMOUNT1,
+  LE_ANALOG_SLIDE_TARGET2,
+  LE_ANALOG_SLIDE_AMOUNT2,
+  LE_ANALOG_OCTAVE,             /* -3..3 */
+  LE_ANALOG_TRANSPOSE,          /* -12..12 */
+  LE_ANALOG_FINE_TUNE,          /* 0..1, 0.5 in tune */
+  LE_ANALOG_UNISON_ON,          /* 0/1 */
+  LE_ANALOG_UNISON,             /* 0: 2 voices, 1: 4 */
+  LE_ANALOG_UNISON_DETUNE,      /* 0..1 */
+  LE_ANALOG_UNISON_DELAY,       /* 0..1 */
+  LE_ANALOG_PRIORITY,           /* 0..2: High, Low, Last */
+  LE_ANALOG_STRETCH,            /* 0..1 (stored) */
+  LE_ANALOG_ERROR,              /* 0..1 (stored) */
+  LE_ANALOG_VIBRATO_ON,         /* 0/1 */
+  LE_ANALOG_VIBRATO_SPEED,      /* 0..1 */
+  LE_ANALOG_VIBRATO_FADE,
+  LE_ANALOG_VIBRATO_AMOUNT,
+  LE_ANALOG_VIBRATO_ERROR,
+  LE_ANALOG_VIBRATO_DELAY,
+  LE_ANALOG_VIBRATO_WHEEL,
+  LE_ANALOG_GLIDE_ON,           /* 0/1 */
+  LE_ANALOG_GLIDE_TIME,         /* 0..1 */
+  LE_ANALOG_GLIDE_MODE,         /* 0: Prop, 1: Const */
+  LE_ANALOG_GLIDE_LEGATO,       /* 0/1 */
+  LE_ANALOG_NOISE_ON,           /* 0/1 */
+  LE_ANALOG_NOISE_COLOR,        /* 0..1: 20 Hz .. 22 kHz */
+  LE_ANALOG_NOISE_BALANCE,      /* 0..1: filter 2 .. filter 1 */
+  LE_ANALOG_NOISE_LEVEL,        /* 0..1 */
+  LE_ANALOG_CHAINS,             /* two LE_ANALOG_CHAIN_FIELDS blocks */
+  LE_ANALOG_PARAMS = LE_ANALOG_CHAINS + 2 * LE_ANALOG_CHAIN_FIELDS
+} le_analog_param;
+
+/* Chain `c` (0, 1), field `field`. */
+#define LE_ANALOG_CHAIN(c, field) (LE_ANALOG_CHAINS + (c) * LE_ANALOG_CHAIN_FIELDS + (field))
+
+/* Electric (docs/brainstorm/2026-11-24-ableton-devices-brainstorm-doc.md,
+ * "Electric: behavior"): a mallet strikes a fork of four resonators (the
+ * tone bar, two tine partials and a fixed-pitch "mallet noise"), a damper
+ * thumps it at note-on and note-off, and a pickup turns it into the output,
+ * in the values its presets store: knob positions 0..1, Semitone 0..24
+ * (12 in tune), Voices 0..30 and the pickup model 0/1, in the presets'
+ * order. */
+
+typedef enum le_electric_param {
+  LE_ELECTRIC_VOICES = 0,            /* 0..30: 2..32 voices */
+  LE_ELECTRIC_BEND_RANGE,            /* octaves, 0..1 */
+  LE_ELECTRIC_NOTE_BEND_RANGE,       /* semitones, 0..48 (MPE, stored) */
+  LE_ELECTRIC_VOLUME,                /* 0..1 */
+  LE_ELECTRIC_SEMITONE,              /* 0..24, 12 in tune */
+  LE_ELECTRIC_DETUNE,                /* 0..1, 0.5 in tune: +-50 cents */
+  LE_ELECTRIC_STRETCH,               /* 0..1 */
+  LE_ELECTRIC_MALLET_STIFFNESS,      /* 0..1: 10 Hz .. 7.6 kHz */
+  LE_ELECTRIC_STIFFNESS_KEY,         /* 0..1 */
+  LE_ELECTRIC_STIFFNESS_VEL,         /* 0..1 */
+  LE_ELECTRIC_MALLET_FORCE,          /* 0..1 */
+  LE_ELECTRIC_FORCE_KEY,             /* 0..1 */
+  LE_ELECTRIC_FORCE_VEL,             /* 0..1 */
+  LE_ELECTRIC_NOISE_PITCH,           /* 0..1 */
+  LE_ELECTRIC_NOISE_DECAY,           /* 0..1 */
+  LE_ELECTRIC_NOISE_AMOUNT,          /* 0..1 */
+  LE_ELECTRIC_NOISE_KEY,             /* 0..1 */
+  LE_ELECTRIC_RELEASE,               /* 0..1: the fork's release time */
+  LE_ELECTRIC_TINE_DECAY,            /* 0..1 */
+  LE_ELECTRIC_TINE_VOLUME,           /* 0..1 */
+  LE_ELECTRIC_TINE_KEY,              /* 0..1 */
+  LE_ELECTRIC_TINE_COLOR,            /* 0..1 */
+  LE_ELECTRIC_TONE_DECAY,            /* 0..1 */
+  LE_ELECTRIC_TONE_VOLUME,           /* 0..1 */
+  LE_ELECTRIC_PICKUP_SYMMETRY,       /* 0..1 */
+  LE_ELECTRIC_PICKUP_DISTANCE,       /* 0..1 */
+  LE_ELECTRIC_PICKUP_MODEL,          /* 0: R (electromagnetic), 1: W */
+  LE_ELECTRIC_PICKUP_IN,             /* 0..1 */
+  LE_ELECTRIC_PICKUP_OUT,            /* 0..1 */
+  LE_ELECTRIC_PICKUP_KEY,            /* 0..1 */
+  LE_ELECTRIC_DAMPER_TONE,           /* 0..1 */
+  LE_ELECTRIC_DAMPER_AMOUNT,         /* 0..1 */
+  LE_ELECTRIC_DAMPER_BALANCE,        /* 0..1: note-on .. note-off */
+  LE_ELECTRIC_PARAMS
+} le_electric_param;
+
+/* Tension (docs/brainstorm/2026-11-24-ableton-devices-brainstorm-doc.md,
+ * "Tension: behavior"): a physically modelled string, struck, plucked or
+ * bowed, with a damper, a finger on a fret, a pickup, Analog's filter with
+ * its envelope and LFO, and a body, in the values its presets store: knob
+ * positions 0..1, key and velocity amounts -1..1, switches 0/1 and enum
+ * indices, in the presets' order. */
+
+typedef enum le_tension_param {
+  LE_TENSION_POLYPHONY = 0,          /* 0..9: Mono, 2, 4, 8, 12 .. 32 */
+  LE_TENSION_BEND_RANGE,             /* semitones, 0..12 */
+  LE_TENSION_OCTAVE,                 /* -3..3 */
+  LE_TENSION_TRANSPOSE,              /* -12..12 */
+  LE_TENSION_FINE_TUNE,              /* 0..1, 0.5 in tune */
+  LE_TENSION_PRIORITY,               /* 0..2: High, Low, Last */
+  LE_TENSION_UNISON_ON,              /* 0/1 */
+  LE_TENSION_UNISON,                 /* 0: 2 voices, 1: 4 */
+  LE_TENSION_UNISON_DETUNE,          /* 0..1 */
+  LE_TENSION_UNISON_DELAY,           /* 0..1 */
+  LE_TENSION_STRETCH,                /* 0..1: the key 0.992..1.008 times about A4 */
+  LE_TENSION_ERROR,                  /* 0..1: a random rise up to 0.02 octave */
+  LE_TENSION_VIBRATO_ON,             /* 0/1 */
+  LE_TENSION_VIBRATO_SPEED,          /* 0..1 */
+  LE_TENSION_VIBRATO_FADE,
+  LE_TENSION_VIBRATO_AMOUNT,
+  LE_TENSION_VIBRATO_ERROR,
+  LE_TENSION_VIBRATO_DELAY,
+  LE_TENSION_VIBRATO_WHEEL,
+  LE_TENSION_GLIDE_ON,               /* 0/1 */
+  LE_TENSION_GLIDE_TIME,             /* 0..1 */
+  LE_TENSION_GLIDE_PROP,             /* 0/1 */
+  LE_TENSION_GLIDE_LEGATO,           /* 0/1 */
+  LE_TENSION_EXC_POS,                /* 0..1: 5 % .. 50 % of the string */
+  LE_TENSION_EXC_POS_ABS,            /* 0/1 */
+  LE_TENSION_EXC_POS_KEY,            /* -1..1 */
+  LE_TENSION_EXC_POS_VEL,            /* -1..1 */
+  LE_TENSION_DAMPER_POS,             /* 0..1 */
+  LE_TENSION_DAMPER_POS_ABS,         /* 0/1 */
+  LE_TENSION_DAMPER_POS_KEY,         /* -1..1 */
+  LE_TENSION_DAMPER_POS_VEL,         /* -1..1 */
+  LE_TENSION_EXC_ON,                 /* 0/1 */
+  LE_TENSION_EXC_TYPE,               /* 0..3: Bow, Hammer, Bouncing Hammer, Plectrum */
+  LE_TENSION_EXC_X,                  /* 0..1: force, mass or protrusion */
+  LE_TENSION_EXC_X_KEY,              /* -1..1 */
+  LE_TENSION_EXC_X_VEL,              /* -1..1 */
+  LE_TENSION_EXC_STIFF,              /* 0..1: friction or stiffness */
+  LE_TENSION_EXC_STIFF_KEY,
+  LE_TENSION_EXC_STIFF_VEL,
+  LE_TENSION_EXC_VEL,                /* 0..1: the exciter's velocity */
+  LE_TENSION_EXC_VEL_KEY,
+  LE_TENSION_EXC_VEL_VEL,
+  LE_TENSION_EXC_DAMPING,            /* 0..1 */
+  LE_TENSION_PICKUP_ON,              /* 0/1 */
+  LE_TENSION_PICKUP_POS,             /* 0..1 */
+  LE_TENSION_DAMPER_ON,              /* 0/1 */
+  LE_TENSION_DAMPER_MASS,            /* 0..1 */
+  LE_TENSION_DAMPER_MASS_KEY,        /* -1..1 */
+  LE_TENSION_DAMPER_STIFF,
+  LE_TENSION_DAMPER_STIFF_KEY,
+  LE_TENSION_DAMPER_VEL,
+  LE_TENSION_DAMPER_VEL_KEY,
+  LE_TENSION_DAMPER_DAMPING,
+  LE_TENSION_DAMPER_GATED,           /* 0/1 */
+  LE_TENSION_STRING_DAMPING,         /* 0..1 */
+  LE_TENSION_STRING_DAMPING_KEY,     /* -1..1 */
+  LE_TENSION_STRING_DECAY,           /* 0..1 */
+  LE_TENSION_STRING_DECAY_KEY,       /* -1..1 */
+  LE_TENSION_STRING_RATIO,           /* 0..1: the release's decay ratio */
+  LE_TENSION_STRING_INHARM,          /* 0..1 */
+  LE_TENSION_TERM_ON,                /* 0/1 */
+  LE_TENSION_TERM_FINGER_STIFF,      /* 0..1 */
+  LE_TENSION_TERM_FINGER_FORCE,      /* 0..1 */
+  LE_TENSION_TERM_FINGER_FORCE_KEY,  /* -1..1 */
+  LE_TENSION_TERM_FINGER_FORCE_VEL,  /* -1..1 */
+  LE_TENSION_TERM_FRET_STIFF,        /* 0..1 */
+  LE_TENSION_LFO_ON,                 /* 0/1 */
+  LE_TENSION_LFO_WAVE,               /* 0..4 */
+  LE_TENSION_LFO_SYNC,               /* 0..23 */
+  LE_TENSION_LFO_SYNC_ON,            /* 0/1 */
+  LE_TENSION_LFO_DELAY,              /* 0..1 */
+  LE_TENSION_LFO_SPEED,              /* 0..1 */
+  LE_TENSION_LFO_FADE,               /* 0..1 */
+  LE_TENSION_FILTER_ON,              /* 0/1 */
+  LE_TENSION_FILTER_TYPE,            /* 0..9, as Analog's */
+  LE_TENSION_FILTER_CUTOFF,          /* 0..1 */
+  LE_TENSION_FILTER_KEY_CUTOFF,      /* -1..1 */
+  LE_TENSION_FILTER_LFO_CUTOFF,      /* -1..1 */
+  LE_TENSION_FILTER_ENV_CUTOFF,      /* -1..1 */
+  LE_TENSION_FILTER_Q,               /* 0..1 */
+  LE_TENSION_FILTER_KEY_Q,           /* -1..1 */
+  LE_TENSION_FILTER_LFO_Q,           /* -1..1 */
+  LE_TENSION_FILTER_ENV_Q,           /* -1..1 */
+  LE_TENSION_FENV_ON,                /* 0/1 */
+  LE_TENSION_FENV_ATTACK,            /* 0..1 */
+  LE_TENSION_FENV_DECAY,
+  LE_TENSION_FENV_SUSTAIN,
+  LE_TENSION_FENV_RELEASE,
+  LE_TENSION_FENV_ATTACK_VEL,
+  LE_TENSION_FENV_VEL,
+  LE_TENSION_BODY_ON,                /* 0/1 */
+  LE_TENSION_BODY_TYPE,              /* 0..3 */
+  LE_TENSION_BODY_SIZE,              /* 0..4 */
+  LE_TENSION_BODY_DECAY,             /* 0..1 */
+  LE_TENSION_BODY_LOW_CUT,           /* 0..1 */
+  LE_TENSION_BODY_HIGH_CUT,          /* 0..1 */
+  LE_TENSION_BODY_LEVEL,             /* 0..1: the device's volume */
+  LE_TENSION_BODY_MIX,               /* 0..1: string .. body */
+  LE_TENSION_NOTE_BEND_RANGE,        /* semitones, 0..48 (MPE, stored) */
+  LE_TENSION_PRESSURE_TARGET1,       /* (stored) */
+  LE_TENSION_PRESSURE_AMOUNT1,
+  LE_TENSION_PRESSURE_TARGET2,
+  LE_TENSION_PRESSURE_AMOUNT2,
+  LE_TENSION_SLIDE_TARGET1,
+  LE_TENSION_SLIDE_AMOUNT1,
+  LE_TENSION_SLIDE_TARGET2,
+  LE_TENSION_SLIDE_AMOUNT2,
+  LE_TENSION_PARAMS
+} le_tension_param;
+
+/* Collision (docs/brainstorm/2026-11-24-ableton-devices-brainstorm-doc.md,
+ * "Collision: behavior"): a mallet and a noise source strike two
+ * resonators (beam, marimba, string, membrane, plate, pipe, tube), with two
+ * LFOs and a modulation matrix, in the values its presets store, each in
+ * its own unit (semitones, cents, degrees, -5..5 amounts), in the presets'
+ * order: the exciters, two resonator blocks (LE_COLLISION_RES), the
+ * structure, two LFO blocks (LE_COLLISION_LFO), then the device's own. */
+
+/* One resonator's fields. */
+enum {
+  LE_COLLISION_R_ON = 0,             /* 0/1 */
+  LE_COLLISION_R_TYPE,               /* 0..6: Beam, Marimba, String, Membrane, Plate, Pipe, Tube */
+  LE_COLLISION_R_QUALITY,            /* 0..3: 4, 16, 30, 70 modes */
+  LE_COLLISION_R_TUNE,               /* -48..48 semitones */
+  LE_COLLISION_R_FINE,               /* -50..50 cents */
+  LE_COLLISION_R_TUNE_KEY,           /* -2..2 */
+  LE_COLLISION_R_PITCH_ENV,          /* -1..1 octaves */
+  LE_COLLISION_R_PITCH_ENV_VEL,      /* -5..5 */
+  LE_COLLISION_R_PITCH_ENV_TIME,     /* 0..1 */
+  LE_COLLISION_R_DECAY,              /* 0..1 */
+  LE_COLLISION_R_DECAY_VEL,          /* -5..5 */
+  LE_COLLISION_R_DECAY_KEY,          /* -2..2 */
+  LE_COLLISION_R_OFF_DECAY,          /* 0..1 */
+  LE_COLLISION_R_MATERIAL,           /* -1..1 */
+  LE_COLLISION_R_MATERIAL_VEL,       /* -5..5 */
+  LE_COLLISION_R_MATERIAL_KEY,       /* -2..2 */
+  LE_COLLISION_R_RADIUS,             /* 0..1 */
+  LE_COLLISION_R_RADIUS_VEL,         /* -5..5 */
+  LE_COLLISION_R_RADIUS_KEY,         /* -2..2 */
+  LE_COLLISION_R_RATIO,              /* 0..1 */
+  LE_COLLISION_R_BRIGHTNESS,         /* -1..1 */
+  LE_COLLISION_R_BLEED,              /* 0..1 */
+  LE_COLLISION_R_INHARMONICS,        /* -1..1 */
+  LE_COLLISION_R_INHARMONICS_VEL,    /* -5..5 */
+  LE_COLLISION_R_OPENING,            /* 0..1 */
+  LE_COLLISION_R_OPENING_VEL,        /* -5..5 */
+  LE_COLLISION_R_HIT,                /* 0..1 */
+  LE_COLLISION_R_HIT_RANDOM,         /* 0..1 */
+  LE_COLLISION_R_LISTEN_L,           /* 0..1 */
+  LE_COLLISION_R_LISTEN_R,           /* 0..1 */
+  LE_COLLISION_R_PAN,                /* -1..1 */
+  LE_COLLISION_R_PAN_KEY,            /* -1..1 */
+  LE_COLLISION_R_VOLUME,             /* 0..1 */
+  LE_COLLISION_R_FIELDS
+};
+
+/* One LFO's fields. */
+enum {
+  LE_COLLISION_L_ON = 0,             /* 0/1 */
+  LE_COLLISION_L_SHAPE,              /* 0..6: Sine, Square, Triangle, Ramp Up, Ramp Down, S&H, Random */
+  LE_COLLISION_L_RETRIGGER,          /* 0/1 */
+  LE_COLLISION_L_SYNC,               /* 0/1 */
+  LE_COLLISION_L_RATE,               /* 0..1: 0.01 .. 10 Hz */
+  LE_COLLISION_L_SYNC_RATE,          /* 0..21 */
+  LE_COLLISION_L_RATE_KEY,           /* -2..2 */
+  LE_COLLISION_L_PHASE,              /* 0..360 degrees */
+  LE_COLLISION_L_DEPTH,              /* 0..1 */
+  LE_COLLISION_L_DEPTH_VEL,          /* -5..5 */
+  LE_COLLISION_L_TARGET1,            /* 0..16 */
+  LE_COLLISION_L_AMOUNT1,            /* -5..5 */
+  LE_COLLISION_L_TARGET2,
+  LE_COLLISION_L_AMOUNT2,
+  LE_COLLISION_L_FIELDS
+};
+
+typedef enum le_collision_param {
+  LE_COLLISION_MALLET_ON = 0,        /* 0/1 */
+  LE_COLLISION_MALLET_VOLUME,        /* 0..1 */
+  LE_COLLISION_MALLET_VOLUME_VEL,    /* -5..5 */
+  LE_COLLISION_MALLET_VOLUME_KEY,    /* -2..2 */
+  LE_COLLISION_MALLET_STIFFNESS,     /* 0..1 */
+  LE_COLLISION_MALLET_STIFFNESS_VEL, /* -5..5 */
+  LE_COLLISION_MALLET_STIFFNESS_KEY, /* -2..2 */
+  LE_COLLISION_MALLET_NOISE,         /* 0..1 */
+  LE_COLLISION_MALLET_NOISE_VEL,     /* -5..5 */
+  LE_COLLISION_MALLET_NOISE_KEY,     /* -2..2 */
+  LE_COLLISION_MALLET_NOISE_COLOR,   /* 0..1 */
+  LE_COLLISION_NOISE_ON,             /* 0/1 */
+  LE_COLLISION_NOISE_VOLUME,         /* 0..1 */
+  LE_COLLISION_NOISE_VOLUME_VEL,     /* -5..5 */
+  LE_COLLISION_NOISE_VOLUME_KEY,     /* -2..2 */
+  LE_COLLISION_NOISE_FILTER,         /* 0..3: LP, HP, BP, LP+HP */
+  LE_COLLISION_NOISE_FREQ,           /* 0..1 */
+  LE_COLLISION_NOISE_FREQ_VEL,       /* -8..8 */
+  LE_COLLISION_NOISE_FREQ_KEY,       /* -2..2 */
+  LE_COLLISION_NOISE_FREQ_ENV,       /* -5..5 */
+  LE_COLLISION_NOISE_Q,              /* 0..1 */
+  LE_COLLISION_NOISE_ATTACK,         /* 0..1 */
+  LE_COLLISION_NOISE_DECAY,          /* 0..1 */
+  LE_COLLISION_NOISE_SUSTAIN,        /* 0..1 */
+  LE_COLLISION_NOISE_RELEASE,        /* 0..1 */
+  LE_COLLISION_RES1,                 /* two LE_COLLISION_R_FIELDS blocks */
+  LE_COLLISION_STRUCTURE = LE_COLLISION_RES1 + 2 * LE_COLLISION_R_FIELDS, /* 0: 1 > 2, 1: 1 + 2 */
+  LE_COLLISION_LFO1,                 /* two LE_COLLISION_L_FIELDS blocks */
+  LE_COLLISION_BEND_RANGE = LE_COLLISION_LFO1 + 2 * LE_COLLISION_L_FIELDS, /* 0..24 semitones */
+  LE_COLLISION_BEND_TARGET,          /* 0..17 */
+  LE_COLLISION_BEND_AMOUNT,          /* -5..5 */
+  LE_COLLISION_WHEEL_TARGET1,
+  LE_COLLISION_WHEEL_AMOUNT1,
+  LE_COLLISION_WHEEL_TARGET2,
+  LE_COLLISION_WHEEL_AMOUNT2,
+  LE_COLLISION_PRESSURE_TARGET1,
+  LE_COLLISION_PRESSURE_AMOUNT1,
+  LE_COLLISION_PRESSURE_TARGET2,
+  LE_COLLISION_PRESSURE_AMOUNT2,
+  LE_COLLISION_POLYPHONY,            /* 0..8: 2p voices (0: mono) */
+  LE_COLLISION_RETRIGGER,            /* 0/1 */
+  LE_COLLISION_VOLUME,               /* 0..1 */
+  LE_COLLISION_NOTE_BEND_RANGE,      /* 0..48 semitones (MPE, stored) */
+  LE_COLLISION_SLIDE_TARGET1,        /* (stored) */
+  LE_COLLISION_SLIDE_AMOUNT1,
+  LE_COLLISION_SLIDE_TARGET2,
+  LE_COLLISION_SLIDE_AMOUNT2,
+  LE_COLLISION_PARAMS
+} le_collision_param;
+
+/* Resonator `r` (0, 1), field `field`; LFO `l` (0, 1), field `field`. */
+#define LE_COLLISION_RES(r, field) (LE_COLLISION_RES1 + (r) * LE_COLLISION_R_FIELDS + (field))
+#define LE_COLLISION_LFO(l, field) (LE_COLLISION_LFO1 + (l) * LE_COLLISION_L_FIELDS + (field))
+
 /* The most parameters any device takes. */
 #define LE_INST_DEVICE_MAX_PARAMS LE_MELD_PARAMS
 
-/* Gives `slot` device `device` (LE_INST_DEVICE_DRIFT,
- * LE_INST_DEVICE_OPERATOR or LE_INST_DEVICE_MELD) with `values` (the
- * device's parameter count of them: LE_DRIFT_PARAMS in le_drift_param
- * order, LE_OPERATOR_PARAMS in le_operator_param order, LE_MELD_PARAMS in
- * le_meld_param order; NULL: the device's defaults; each clamped to its
- * range). Ends a patch or device the slot
+/* Gives `slot` device `device` (LE_INST_DEVICE_DRIFT, _OPERATOR, _MELD,
+ * _ANALOG, _ELECTRIC, _TENSION or _COLLISION) with `values` (the device's
+ * parameter count of them, in its le_<device>_param order:
+ * LE_DRIFT_PARAMS, LE_OPERATOR_PARAMS, LE_MELD_PARAMS, LE_ANALOG_PARAMS,
+ * LE_ELECTRIC_PARAMS, LE_TENSION_PARAMS or LE_COLLISION_PARAMS; NULL: the
+ * device's defaults; each clamped to its range). Ends a patch or device the slot
  * played (its voices fade). Returns LE_OK, LE_ERR_INVALID (a bad slot,
  * device or NaN value), LE_ERR_CAPACITY (the note-on ring is full: nothing
  * changed, retry) or LE_ERR_NOT_RUNNING before configure. */

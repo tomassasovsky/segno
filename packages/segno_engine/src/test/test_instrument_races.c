@@ -391,7 +391,8 @@ static int user_wave_scenario(void) {
   le_engine_process(g_engine, out, in, 32); /* takes the last values */
   le_operator_init(&fresh, 48000);
   le_operator_set_values(&fresh, values);
-  const le_operator* d = &g_engine->op[0];
+  const le_operator* d =
+      (const le_operator*)le_instruments_device(g_engine, LE_INST_DEVICE_OPERATOR, 0);
   const int played = memcmp(d->user_tables[0][d->user_live[0]],
                             fresh.user_tables[0][fresh.user_live[0]],
                             sizeof(float) * LE_OPERATOR_WAVE_FLOATS) == 0;
