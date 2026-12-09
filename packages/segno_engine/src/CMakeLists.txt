@@ -57,6 +57,18 @@ add_library(segno_engine SHARED
   # explicitly in ENGINE_SRC (src/test/engine_build.sh) too.
   core/synth_voice.c         # instrument voice pool (synth_voice.h)
   core/synth_patch.c         # the 19 patches + le_synth_patch_info & co.
+  core/drift_voice.c         # the Drift device (drift_voice.h, SEG-109)
+  core/operator_voice.c      # the Operator device (operator_voice.h, SEG-109)
+  core/meld_voice.c          # the Meld device (meld_voice.h, SEG-109)
+  core/meld_osc.c            # Meld's oscillators
+  core/meld_filter.c         # Meld's filters
+  core/analog_voice.c        # the Analog device (analog_voice.h, SEG-109)
+  core/electric_voice.c      # the Electric device (electric_voice.h, SEG-109)
+  core/tension_voice.c       # the Tension device (tension_voice.h, SEG-109)
+  core/collision_voice.c     # the Collision device (collision_voice.h, SEG-109)
+  core/instrument_devices.c  # the device table (instrument_devices.h)
+  core/meld_mix.c            # Meld's output stage (tone, gains)
+  core/le_math.c             # the devices' math functions (le_math.h, SEG-109)
   # The miniaudio device backend (le_device_backend.h), compiled unconditionally
   # — the only device backend this build ships; another backend slots in behind
   # le_select_backend.
@@ -173,6 +185,22 @@ endif()
 if(UNIX AND NOT APPLE)
   set_source_files_properties(stretch/le_stretch.cpp
     PROPERTIES COMPILE_OPTIONS "-fvisibility=hidden;-fvisibility-inlines-hidden")
+endif()
+
+# The device ports and the engine's own math functions (SEG-109): their fused
+# multiply-adds are written out as fmaf, and every other product and sum
+# rounds on its own, so the compiler must not fuse any other (GCC fuses by
+# default). test/engine_build.sh passes the same flag to the scripts' builds.
+if(NOT MSVC)
+  set_source_files_properties(core/drift_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+  set_source_files_properties(core/operator_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+  set_source_files_properties(core/meld_voice.c core/meld_osc.c core/meld_filter.c core/meld_mix.c
+    PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+  set_source_files_properties(core/analog_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+  set_source_files_properties(core/electric_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+  set_source_files_properties(core/tension_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+  set_source_files_properties(core/collision_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+  set_source_files_properties(core/le_math.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 endif()
 
 # --- VST3 + CLAP plugin hosting (vendored SDK include roots) ----------------
