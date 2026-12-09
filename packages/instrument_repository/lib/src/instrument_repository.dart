@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:audio_values/audio_values.dart';
+import 'package:instrument_repository/src/models/instrument.dart';
 import 'package:instrument_repository/src/models/instruments_state.dart';
 import 'package:instrument_repository/src/models/sound_library.dart';
 import 'package:instrument_repository/src/models/working_copy.dart';
@@ -50,7 +51,17 @@ class InstrumentRepository {
     _state = InstrumentsState(voiceLimit: defaultVoiceLimit);
     notes = NoteDispatcher(
       engine: engine,
-      instruments: () => workingCopy.instruments,
+      instruments: () => [
+        ...workingCopy.instruments,
+        if (_newAudition case (:final slot, :final soundId))
+          Instrument(
+            id: newAuditionId,
+            slot: slot,
+            name: '',
+            soundId: soundId,
+            params: _sounds.byId(soundId)!.defaults,
+          ),
+      ],
       started: _noteStarted,
       sustainChanged: _reconcile,
     );
@@ -224,6 +235,36 @@ class InstrumentRepository {
     return EngineResult.ok;
   }
 
+  /// The id [notes] play an unsaved new instrument by ([auditionNew]).
+  static const String newAuditionId = '#new';
+
+  /// The unsaved new instrument being auditioned, or null.
+  ({int slot, String soundId})? _newAudition;
+
+  /// The slot [auditionNew] previews in, or null when nothing is previewed.
+  int? get newAuditionSlot => _newAudition?.slot;
+
+  /// Previews [soundId] with its defaults as a new instrument that is never
+  /// saved: loaded in the first free slot (the one a preview already holds),
+  /// played through [notes] as [newAuditionId], and gone with
+  /// [discardNewAudition], or when a definition takes the slot. Returns the
+  /// slot, or null for an unknown sound or no free slot.
+  int? auditionNew(String soundId) {
+    if (_sounds.byId(soundId) == null) return null;
+    final slot = _newAudition?.slot ?? workingCopy.freeSlot;
+    if (slot == null) return null;
+    _newAudition = (slot: slot, soundId: soundId);
+    _reconcile();
+    return slot;
+  }
+
+  /// Ends the [auditionNew] preview: its slot is empty again.
+  void discardNewAudition() {
+    if (_newAudition == null) return;
+    _newAudition = null;
+    _reconcile();
+  }
+
   /// Ends [id]'s audition: the saved sound plays again.
   void cancelAudition(String id) =>
       _runtime(auditions: {..._state.auditions}..remove(id), dropDraft: id);
@@ -358,15 +399,26 @@ class InstrumentRepository {
   /// is retried on the next snapshot; before the first configure (epoch 0)
   /// nothing is sent, the first epoch sends it all.
   void _reconcile() {
+    if (_newAudition case (:final slot, soundId: _)
+        when workingCopy.bySlot(slot) != null) {
+      _newAudition = null;
+    }
     if (_epoch != 0 && !_limitSent) {
       _limitSent = _engine.setVoiceLimit(_state.voiceLimit).isOk;
     }
     if (_epoch != 0) {
       for (var slot = 0; slot < kMaxInstruments; slot++) {
         final owner = workingCopy.bySlot(slot);
+        final preview = _newAudition?.slot == slot
+            ? _sounds.byId(_newAudition!.soundId)
+            : null;
         _sendSlot(
           slot,
-          owner == null ? (patch: null, params: const []) : _image(owner.id)!,
+          owner != null
+              ? _image(owner.id)!
+              : preview != null
+              ? (patch: preview.index, params: preview.defaults)
+              : (patch: null, params: const []),
         );
       }
     }

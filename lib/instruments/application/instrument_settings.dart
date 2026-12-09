@@ -158,6 +158,34 @@ class InstrumentSettings {
     return (refusal: null, outcome: outcome, hearLive: await _hearLive(source));
   }
 
+  /// Auditions [soundId] as a new instrument, saving nothing: the
+  /// repository loads it in the first free slot ([InstrumentRepository
+  /// .auditionNew]) and its live monitor opens to outputs 1-2, unmuted, in
+  /// the engine only. The level stays the source's own (unity on a free
+  /// slot), as it is the mix's and the mix saves what it is given. Returns
+  /// whether it can be heard; [discardNewAudition] clears it all again.
+  bool auditionNew(String soundId) {
+    final slot = repository.auditionNew(soundId);
+    if (slot == null) return false;
+    final source = kInstrumentSourceBase + slot;
+    final results = [
+      _looper.setMonitorMute(input: source, muted: false),
+      _looper.setMonitorOutput(input: source, mask: 0x3),
+      _looper.setMonitorInputMode(input: source, mode: MonitorMode.on),
+    ];
+    return results.every((result) => result.isOk);
+  }
+
+  /// Ends [auditionNew]'s audition: the slot is empty and its live monitor
+  /// cleared, as a free slot's is.
+  void discardNewAudition() {
+    final slot = repository.newAuditionSlot;
+    if (slot == null) return;
+    repository.discardNewAudition();
+    final source = kInstrumentSourceBase + slot;
+    if (_looper.hasMonitor(source)) _looper.retireSourceMonitor(source);
+  }
+
   /// Starts [source]'s Hear live from a clean monitor: the level first, so a
   /// refused level never leaves the monitor on at unity, then On to outputs
   /// 1-2, unmuted, with no effects, whatever was there before, saved through

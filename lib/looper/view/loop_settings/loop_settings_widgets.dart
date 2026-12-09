@@ -1134,8 +1134,6 @@ class _LoopStepperState extends State<LoopStepper> {
   }
 }
 
-/// The pen's 56 px slider. Touch commits on release; Enter begins a
-/// keyboard/encoder draft, arrows preview it, Enter commits, and Back cancels.
 /// The fills a [LoopSlider] is drawn in.
 enum LoopSliderTone {
   /// The surface fill with a hairline, for a page of the settings frame.
@@ -1146,6 +1144,8 @@ enum LoopSliderTone {
   panel,
 }
 
+/// The pen's 56 px slider. Touch commits on release; Enter begins a
+/// keyboard/encoder draft, arrows preview it, Enter commits, and Back cancels.
 class LoopSlider extends StatefulWidget {
   /// Creates a [LoopSlider].
   const new({

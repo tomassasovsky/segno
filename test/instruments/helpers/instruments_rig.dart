@@ -30,6 +30,13 @@ class RefusingInstrumentsEngine extends MockAudioEngine {
   /// What every note start answers, when set.
   le.EngineResult? noteResult;
 
+  /// Whether the engine reports no sounds at all.
+  bool noSounds = false;
+
+  @override
+  SynthCatalogue synthCatalogue() =>
+      noSounds ? SynthCatalogue.empty : super.synthCatalogue();
+
   @override
   le.EngineResult instrumentNoteOn({
     required int slot,
@@ -44,6 +51,28 @@ class RefusingInstrumentsEngine extends MockAudioEngine {
         note: note,
         velocity: velocity,
       );
+}
+
+/// A store whose writes of the [failing] keys are refused.
+class FailingStore extends FakeKeyValueStore {
+  /// The keys whose writes throw.
+  final Set<String> failing = {};
+
+  void _pass(String key) {
+    if (failing.contains(key)) throw StateError('storage refused $key');
+  }
+
+  @override
+  Future<void> setString(String key, String value) async {
+    _pass(key);
+    await super.setString(key, value);
+  }
+
+  @override
+  Future<void> setDouble(String key, double value) async {
+    _pass(key);
+    await super.setDouble(key, value);
+  }
 }
 
 /// The instruments' real application stack on fakes: a looper over a fake
@@ -89,7 +118,7 @@ class InstrumentsRig {
   }
 
   /// The store the settings write.
-  final store = FakeKeyValueStore();
+  final store = FailingStore();
 
   /// The MIDI captures open now.
   final captures = OpenMidiCaptures();

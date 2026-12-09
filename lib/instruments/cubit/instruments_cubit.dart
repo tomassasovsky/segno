@@ -71,6 +71,10 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
   /// The Listen note's token.
   int? _auditionToken;
 
+  /// The add or sound change Use sound started, while it runs: one at a
+  /// time, and Listen and the dialog wait for it.
+  Future<void>? _pending;
+
   void _onRuntime(InstrumentsState runtime) {
     if (isClosed) return;
     emit(state.copyWith(runtime: runtime));
@@ -91,19 +95,26 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
     }
   }
 
-  /// Shows instrument [id] on the card.
+  /// Shows instrument [id] on the card; the card it leaves drops its
+  /// parameter drafts.
   void select(String id) {
     if (state.dialog != null) return;
     _releaseAll();
+    _discardDrafts();
     emit(state.copyWith(selectedId: () => id));
   }
+
+  // The repository's own state: the page's copy arrives a turn later.
+  void _discardDrafts() => _instruments.state.drafts.keys.toList().forEach(
+    _instruments.discardDraft,
+  );
 
   // ---- the sound dialog ----
 
   /// Opens the sound dialog to add an instrument, on Electric keys (the
   /// reference's default).
   void openAdd() {
-    if (state.dialog != null) return;
+    if (state.dialog != null || _pending != null) return;
     _releaseAll();
     final keys = state.sound('keys') ?? _firstSound;
     if (keys == null) return;
@@ -118,7 +129,12 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
   /// instrument whose sound this build lacks opens with nothing picked.
   void openChooseSound() {
     final instrument = state.selected;
-    if (state.dialog != null || instrument == null) return;
+    if (state.dialog != null ||
+        _pending != null ||
+        instrument == null ||
+        state.library.isEmpty) {
+      return;
+    }
     _releaseAll();
     final sound = state.sound(instrument.soundId);
     final family = sound?.family ?? state.library.first.family;
@@ -165,38 +181,35 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
     );
   }
 
-  /// Starts or stops the audition of the picked sound: the sound plays on
-  /// the instrument (unsaved) and holds [auditionNote] until stopped. While
-  /// adding there is no instrument yet, so the first Listen adds one named
-  /// [name] (Cancel removes it again).
-  Future<void> toggleListen({required String name}) async {
+  /// Starts or stops the audition of the picked sound, holding
+  /// [auditionNote] until stopped. Choosing a sound plays it on the
+  /// instrument; adding plays it as a new instrument that is never saved
+  /// ([InstrumentSettings.auditionNew]). Ignored while Use sound runs.
+  void toggleListen() {
     final dialog = state.dialog;
     final choice = dialog?.choice;
-    if (dialog == null || choice == null) return;
+    if (dialog == null || choice == null || _pending != null) return;
     if (dialog.listening) {
       _stopListening();
-      emit(
-        state.copyWith(dialog: () => state.dialog?.copyWith(listening: false)),
-      );
       return;
     }
-    var id = dialog.auditionId;
-    if (id == null) {
-      id = await _add(choice, name);
-      if (id == null || state.dialog == null) return;
-      emit(
-        state.copyWith(
-          dialog: () => state.dialog!.copyWith(provisionalId: () => id),
-        ),
-      );
+    final String id;
+    if (dialog.targetId case final target?) {
+      if (!_instruments.listen(target, choice).isOk) return;
+      id = target;
+    } else {
+      if (!_settings.auditionNew(choice)) {
+        final full = _instruments.newAuditionSlot == null;
+        _settings.discardNewAudition();
+        if (full) _tell(InstrumentsNotice.full);
+        return;
+      }
+      id = InstrumentRepository.newAuditionId;
     }
-    final current = state.dialog;
-    if (current == null || current.choice != choice) return;
-    _instruments.listen(id, choice);
     _auditionToken = _instruments.notes.press(id, [
       auditionNote(state.sound(choice)),
     ]);
-    emit(state.copyWith(dialog: () => current.copyWith(listening: true)));
+    emit(state.copyWith(dialog: () => dialog.copyWith(listening: true)));
   }
 
   /// Adds an instrument playing [soundId] named [name] (numbered when the
@@ -213,48 +226,58 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
       );
       return null;
     }
-    final outcome = added.outcome;
-    if (outcome != null) _told(outcome);
+    if (added.outcome case final outcome?) _told(outcome);
+    if (added.hearLive case final hearLive?) _told(hearLive);
     for (final i in _settings.confirmed.instruments) {
       if (!before.contains(i.id)) return i.id;
     }
     return null;
   }
 
+  /// Ends the audition, if any: the note stops, the instrument plays its
+  /// saved sound again, and a new instrument's audition is discarded.
   void _stopListening() {
     final token = _auditionToken;
     if (token != null) _instruments.notes.release(token);
     _auditionToken = null;
-    final id = state.dialog?.auditionId;
-    if (id != null && _instruments.state.auditions.containsKey(id)) {
-      _instruments.cancelAudition(id);
-    }
     final dialog = state.dialog;
+    final target = dialog?.targetId;
+    if (target != null && _instruments.state.auditions.containsKey(target)) {
+      _instruments.cancelAudition(target);
+    }
+    _settings.discardNewAudition();
     if (dialog != null && dialog.listening) {
       emit(state.copyWith(dialog: () => dialog.copyWith(listening: false)));
     }
   }
 
-  /// Closes the dialog with nothing changed: the audition ends, the saved
-  /// sound plays again, and an instrument Listen added is removed.
-  Future<void> cancelDialog() async {
-    final dialog = state.dialog;
-    if (dialog == null) return;
+  /// Closes the dialog with nothing changed: the audition ends and nothing
+  /// was saved.
+  void cancelDialog() {
+    if (state.dialog == null) return;
     _stopListening();
     emit(state.copyWith(dialog: () => null));
-    final provisional = dialog.provisionalId;
-    if (provisional != null) await _settings.remove(provisional);
   }
 
   /// Adds an instrument named [name] playing the picked sound, or gives the
-  /// selected instrument the picked sound with its defaults.
-  Future<void> confirmDialog({required String name}) async {
+  /// selected instrument the picked sound with its defaults. One at a time:
+  /// the dialog and Listen wait until it is done.
+  Future<void> confirmDialog({required String name}) {
     final dialog = state.dialog;
     final choice = dialog?.choice;
-    if (dialog == null || choice == null) return;
+    if (dialog == null || choice == null || _pending != null) {
+      return Future<void>.value();
+    }
     _stopListening();
-    emit(state.copyWith(dialog: () => null));
-    final target = dialog.targetId ?? dialog.provisionalId;
+    emit(state.copyWith(dialog: () => null, saving: true));
+    return _pending = _confirm(dialog, choice, name).whenComplete(() {
+      _pending = null;
+      if (!isClosed) emit(state.copyWith(saving: false));
+    });
+  }
+
+  Future<void> _confirm(SoundDialog dialog, String choice, String name) async {
+    final target = dialog.targetId;
     if (target == null) {
       final id = await _add(choice, name);
       if (id != null && !isClosed) emit(state.copyWith(selectedId: () => id));
@@ -262,16 +285,6 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
     }
     final instrument = _settings.confirmed.byId(target);
     if (instrument == null) return;
-    if (dialog.adding) {
-      // The instrument Listen added keeps its place; it takes the pick
-      // and the pick's name if the player listened to another first.
-      if (instrument.soundId != choice) {
-        _told(await _settings.chooseSound(target, choice));
-        _told(await _settings.rename(target, _unique(name, except: target)));
-      }
-      if (!isClosed) emit(state.copyWith(selectedId: () => target));
-      return;
-    }
     if (instrument.soundId == choice &&
         !state.runtime.unavailable.contains(target)) {
       return;
@@ -281,10 +294,9 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
 
   /// [base], or [base] with the next free number when another instrument
   /// has that name.
-  String _unique(String base, {String? except}) {
+  String _unique(String base) {
     final taken = {
-      for (final i in state.runtime.workingCopy.instruments)
-        if (i.id != except) i.name,
+      for (final i in state.runtime.workingCopy.instruments) i.name,
     };
     if (!taken.contains(base)) return base;
     for (var n = 2; ; n++) {
@@ -336,30 +348,31 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
     emit(state.copyWith(selectedId: () => rest.isEmpty ? null : rest.first.id));
   }
 
-  /// Sets the selected instrument's parameter [index] to [value] (0..100)
-  /// as a draft: audible, not saved until [commitParams].
-  void setParam(int index, double value) {
-    final instrument = state.selected;
-    if (instrument == null) return;
-    _instruments.setParamDraft(instrument.id, index, value.clamp(0, 100));
+  /// Sets instrument [id]'s parameter [index] to [value] (0..100) as a
+  /// draft: audible, not saved until [commitParams].
+  void setParam(String id, int index, double value) {
+    _instruments.setParamDraft(id, index, value.clamp(0, 100));
   }
 
-  /// Saves the selected instrument's parameter draft.
-  Future<void> commitParams() async {
-    final instrument = state.selected;
-    if (instrument == null) return;
-    _told(await _settings.commitParams(instrument.id));
+  /// Saves instrument [id]'s parameter draft.
+  Future<void> commitParams(String id) async {
+    if (!_instruments.state.drafts.containsKey(id)) return;
+    _told(await _settings.commitParams(id));
   }
 
-  /// Returns parameter [index] to the sound's default and saves it.
-  Future<void> resetParam(int index) async {
-    final instrument = state.selected;
+  /// Drops instrument [id]'s parameter draft: the saved values play again.
+  void discardParams(String id) => _instruments.discardDraft(id);
+
+  /// Returns instrument [id]'s parameter [index] to the sound's default and
+  /// saves it.
+  Future<void> resetParam(String id, int index) async {
+    final instrument = state.runtime.workingCopy.byId(id);
     final defaults = instrument == null
         ? null
         : state.sound(instrument.soundId)?.defaults;
-    if (instrument == null || defaults == null) return;
-    setParam(index, defaults[index]);
-    await commitParams();
+    if (defaults == null) return;
+    setParam(id, index, defaults[index]);
+    await commitParams(id);
   }
 
   /// Turns the selected instrument's MIDI input on or off.
@@ -419,16 +432,21 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
 
   void _releaseAll() => _tokens.keys.toList().forEach(release);
 
+  /// The app went to the background: every note Dart holds here stops and
+  /// the audition ends, a new instrument's discarded.
+  void pause() {
+    _releaseAll();
+    _stopListening();
+  }
+
   @override
   Future<void> close() async {
     _releaseAll();
-    final dialog = state.dialog;
     _stopListening();
+    _discardDrafts();
     for (final s in _subscriptions) {
       await s.cancel();
     }
-    final provisional = dialog?.provisionalId;
     await super.close();
-    if (provisional != null) await _settings.remove(provisional);
   }
 }

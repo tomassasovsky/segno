@@ -210,6 +210,23 @@ void main() {
     expect(looper.isSource(kInstrumentSourceBase), isTrue);
   });
 
+  test('a new instrument audition is heard live and saves nothing', () async {
+    expect(settings.auditionNew('lead'), isTrue);
+    expect(instruments.newAuditionSlot, 0);
+    expect(looper.monitorMode(kInstrumentSourceBase), MonitorMode.on);
+    expect(looper.monitorOutput(kInstrumentSourceBase), 0x3);
+    expect(looper.monitorMuted(kInstrumentSourceBase), isFalse);
+    expect(store.values.containsKey(key), isFalse);
+    final saved = SettingsRepository(store: store);
+    expect(await saved.loadMonitorInputMode(kInstrumentSourceBase), isNull);
+    settings.discardNewAudition();
+    expect(instruments.newAuditionSlot, isNull);
+    expect(looper.hasMonitor(kInstrumentSourceBase), isFalse);
+    settings.discardNewAudition(); // nothing to discard
+    expect(settings.auditionNew('theremin'), isFalse);
+    expect(settings.confirmed, const InstrumentsWorkingCopy());
+  });
+
   test('a refused level is reported, and Hear live is not switched on at '
       'unity', () async {
     store.failing.add('mix_settings');

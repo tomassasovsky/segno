@@ -41,11 +41,44 @@ class InstrumentsPage extends StatelessWidget {
       settings: context.read<InstrumentSettings>(),
       midi: context.read<MidiDeviceRepository>(),
     ),
-    child: InstrumentsView(
-      onOutputs: onOutputs,
-      onRecordingInputs: onRecordingInputs,
+    child: _ReleaseOnPause(
+      child: InstrumentsView(
+        onOutputs: onOutputs,
+        onRecordingInputs: onRecordingInputs,
+      ),
     ),
   );
+}
+
+/// Stops the page's notes and audition when the app goes to the
+/// background ([InstrumentsCubit.pause]).
+class _ReleaseOnPause extends StatefulWidget {
+  const new({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_ReleaseOnPause> createState() => _ReleaseOnPauseState();
+}
+
+class _ReleaseOnPauseState extends State<_ReleaseOnPause> {
+  late final InstrumentsCubit _cubit = context.read<InstrumentsCubit>();
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(onPause: () => _cubit.pause());
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 /// The page's content, positioned in the frame's content box (pen x less
@@ -217,10 +250,13 @@ class _AddButton extends StatelessWidget {
     tone: PanelButtonTone.selected,
     leadingIcon: LucideIcons.plus,
     label: context.l10n.instrumentsAdd,
-    onTap: () {
-      context.read<InstrumentsCubit>().openAdd();
-      unawaited(showSoundDialog(context));
-    },
+    // One add at a time: the button waits while the last one is saved.
+    onTap: context.select<InstrumentsCubit, bool>((c) => c.state.saving)
+        ? null
+        : () {
+            context.read<InstrumentsCubit>().openAdd();
+            unawaited(showSoundDialog(context));
+          },
   );
 }
 

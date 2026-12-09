@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:instrument_art/instrument_art.dart';
 import 'package:instrument_repository/instrument_repository.dart';
@@ -126,6 +127,8 @@ void main() {
     await tester.runAsync(() => monitors.setMode(keys.source, MonitorMode.off));
     await pumpInstruments(tester, rig, monitors: monitors);
     expect(text(tester, 'instruments_reasons'), 'Live monitoring off');
+    // Idle with a reason: no Ready beside it.
+    expect(find.byKey(const Key('instruments_activity')), findsNothing);
 
     await act(tester, () => monitors.setMode(keys.source, MonitorMode.auto));
     expect(text(tester, 'instruments_reasons'), 'Live monitoring waiting');
@@ -251,6 +254,63 @@ void main() {
     await act(tester, () => tester.tap(find.text('Remove instrument').last));
     expect(rig.stored.instruments.single.name, 'Acoustic kit');
     expect(text(tester, 'instruments_card_name'), 'Acoustic kit');
+  });
+
+  testPage('Back during an encoder edit restores the saved value', (
+    tester,
+  ) async {
+    await tester.runAsync(() => seedPenInstruments(rig));
+    await pumpInstruments(tester, rig);
+    final saved = rig.stored.instruments.first.params;
+    final inside = find
+        .descendant(
+          of: find.byKey(const Key('instruments_param_0')),
+          matching: find.byType(Opacity),
+        )
+        .first;
+    Focus.of(tester.element(inside)).requestFocus();
+    await tester.pump();
+    await act(tester, () async {
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    });
+    expect(rig.instruments.state.drafts, isNotEmpty);
+    await act(tester, () => tester.sendKeyEvent(LogicalKeyboardKey.escape));
+    expect(rig.instruments.state.drafts, isEmpty);
+    expect(rig.stored.instruments.first.params, saved);
+    expect(find.text('52%'), findsOneWidget);
+  });
+
+  testPage('the app going to the background stops the touch notes', (
+    tester,
+  ) async {
+    await tester.runAsync(() => seedPenInstruments(rig));
+    await pumpInstruments(tester, rig);
+    late TestGesture gesture;
+    await act(tester, () async {
+      gesture = await tester.startGesture(
+        tester.getCenter(find.byKey(const Key('instruments_key_64'))),
+      );
+    });
+    expect(text(tester, 'instruments_playing_note'), 'E3');
+    await act(tester, () async {
+      const [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+      ].forEach(tester.binding.handleAppLifecycleStateChanged);
+    });
+    expect(rig.engine.snapshot().instruments.voices.first, 0);
+    // A paused app draws no frames; back in front, nothing is held.
+    const [
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ].forEach(tester.binding.handleAppLifecycleStateChanged);
+    await tester.pumpAndSettle();
+    expect(text(tester, 'instruments_playing_note'), '–');
+    await act(tester, () => gesture.up());
   });
 
   testPage('Back returns from Instruments to the routing tasks', (

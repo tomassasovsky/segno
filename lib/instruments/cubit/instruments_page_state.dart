@@ -27,7 +27,6 @@ class SoundDialog extends Equatable {
     this.targetId,
     this.choice,
     this.listening = false,
-    this.provisionalId,
   });
 
   /// The instrument whose sound is being chosen, or null when adding.
@@ -43,38 +42,23 @@ class SoundDialog extends Equatable {
   /// Whether Listen is playing [choice].
   final bool listening;
 
-  /// The instrument Listen added to audition on while adding, removed
-  /// again by Cancel and kept by Add instrument.
-  final String? provisionalId;
-
   /// Whether the dialog adds an instrument.
   bool get adding => targetId == null;
-
-  /// The instrument the audition plays on, if any.
-  String? get auditionId => targetId ?? provisionalId;
 
   /// A copy with the given fields replaced.
   SoundDialog copyWith({
     SoundFamily? family,
     String? Function()? choice,
     bool? listening,
-    String? Function()? provisionalId,
   }) => SoundDialog(
     targetId: targetId,
     family: family ?? this.family,
     choice: choice != null ? choice() : this.choice,
     listening: listening ?? this.listening,
-    provisionalId: provisionalId != null ? provisionalId() : this.provisionalId,
   );
 
   @override
-  List<Object?> get props => [
-    targetId,
-    family,
-    choice,
-    listening,
-    provisionalId,
-  ];
+  List<Object?> get props => [targetId, family, choice, listening];
 }
 
 /// What the page tells the player once, as a passing message.
@@ -109,6 +93,7 @@ class InstrumentsPageState extends Equatable {
     this.parameters = const {},
     this.selectedId,
     this.dialog,
+    this.saving = false,
     this.held = const {},
     this.deviceNames = const {},
     this.notice,
@@ -131,6 +116,10 @@ class InstrumentsPageState extends Equatable {
   /// The open sound dialog, or null.
   final SoundDialog? dialog;
 
+  /// Whether Use sound's add or sound change is being saved: the dialog
+  /// does not open again until it is done.
+  final bool saving;
+
   /// Notes held on the touch keyboard, by pointer.
   final Map<int, int> held;
 
@@ -143,12 +132,8 @@ class InstrumentsPageState extends Equatable {
   /// Counts [notice]s, so the same message twice is told twice.
   final int noticeSerial;
 
-  /// The instruments in the strip: every definition except the one Listen
-  /// added while adding.
-  List<Instrument> get instruments => [
-    for (final i in runtime.workingCopy.instruments)
-      if (i.id != dialog?.provisionalId) i,
-  ];
+  /// The instruments in the strip.
+  List<Instrument> get instruments => runtime.workingCopy.instruments;
 
   /// The instrument the card shows, or null when there is none.
   Instrument? get selected {
@@ -180,6 +165,7 @@ class InstrumentsPageState extends Equatable {
     Map<String, List<SoundParameter>>? parameters,
     String? Function()? selectedId,
     SoundDialog? Function()? dialog,
+    bool? saving,
     Map<int, int>? held,
     Map<String, String>? deviceNames,
     InstrumentsNotice? notice,
@@ -189,6 +175,7 @@ class InstrumentsPageState extends Equatable {
     parameters: parameters ?? this.parameters,
     selectedId: selectedId != null ? selectedId() : this.selectedId,
     dialog: dialog != null ? dialog() : this.dialog,
+    saving: saving ?? this.saving,
     held: held ?? this.held,
     deviceNames: deviceNames ?? this.deviceNames,
     notice: notice ?? this.notice,
@@ -202,6 +189,7 @@ class InstrumentsPageState extends Equatable {
     parameters,
     selectedId,
     dialog,
+    saving,
     held,
     deviceNames,
     notice,

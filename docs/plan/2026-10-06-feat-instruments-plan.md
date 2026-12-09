@@ -1598,6 +1598,12 @@ atomic and Cancel discards nested edits (`:373-376`). Learn reads the
 device's messages from the registry (Part 4). The computer-key handler and
 its stuck-key rules (D9, M8).
 
+Known gap from Part 7a: a MIDI controller's sustain pedal (CC64) is held
+in the engine, so the Instruments card's feedback line does not show
+"Sustain" for it; only Dart's own sustain contributors (touch, computer
+keys, actions) reach `InstrumentsState.sustained`. Part 7b reports the
+engine's held sustain per slot to that line.
+
 Tests: sheet cubits (Cancel discards a remap added inside, Done publishes one
 compiled table, out-of-range fields clamp with the encoder); Learn of a pad
 note and of a three-note chord; the default 13 rows; the key-claim rule
