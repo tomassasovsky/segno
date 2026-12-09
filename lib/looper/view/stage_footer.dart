@@ -182,8 +182,10 @@ class _TempoBlockState extends State<_TempoBlock> {
               maxLines: 1,
               style: secondary,
             ),
-            // The count-in and click the next take starts with. What does
-            // not fit its slot is shortened here, not the tempo.
+            // The count-in and click the next take starts with, at 20 so
+            // the longest pair in Spanish shows in full on the console's
+            // screen. In a narrower window what does not fit its slot is
+            // shortened here, not the tempo.
             if (setupParts.isNotEmpty)
               Flexible(
                 child: AppText(
@@ -191,7 +193,7 @@ class _TempoBlockState extends State<_TempoBlock> {
                   key: const Key('stage_footer_setup'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: secondary,
+                  style: secondary.copyWith(fontSize: 20),
                 ),
               ),
           ],

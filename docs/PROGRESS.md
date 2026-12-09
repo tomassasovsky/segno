@@ -38,6 +38,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 | Issue | Thread | Stage | Gate | Branch |
 |-------|--------|-------|----------|--------|
+| SEG-194 | Tapping the stage footer's tempo opens a panel above the footer (tempo, Tap tempo, Count-in, Hear click); the footer names the count-in and click; the Penpot frames and the segno-design snapshot are owed (no Penpot tab with the MCP plugin on 2026-12-09) | in-review | needs-merge | `feat/stage-tempo-panel` |
 | SEG-121 | The Guitar, Drum and Dub delays match the Looper X (one delay, three racks' settings) | in-review | needs-merge | `feat/fx-delay-looperx-match` |
 | SEG-131 | The Dub Rack's Dub-Verb and Amb-Verb match the Looper X: the Room reverb's kernel at the rack's settings, -134.7 and -129.9 dB mean on the captures | in-review | needs-merge | `feat/fx-dub-verbs-looperx-match` |
 | SEG-122 | The Reverb and Spring match the Looper X: -130.5 dB mean on the 104 reverb captures, -103.2 dB on the 12 spring captures | in-review | needs-merge | `feat/fx-reverb-looperx-match` |
@@ -68,6 +69,40 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-109 | Ableton Live device presets on the pedal: presets read from the user's own copy, and the Drift, Operator, Meld, Analog, Electric, Tension and Collision devices rebuilt to match Live 12.2.7's, Segno's own implementation with no Ableton code or presets in the repo, the same to the bit on the pedal as on the Mac. Plan approved 2026-11-25 (P1-P6); P1-P4 and P7-P13 merged (#1986). Next: P5, the devices' sounds in the instrument library and in sessions, and P6, the Ableton library section and the Drift editor (Penpot first); then Live's other instruments and the effects | build | needs-merge | none |
 
 ---
+
+## December 2026 Tempo, count-in and click in a panel above the stage footer (SEG-194)
+
+- Tapping the tempo in the stage footer opens `StageTempoPanel`
+  (`lib/looper/view/stage_tempo_panel.dart`) over the stage, above the
+  footer. No route is pushed: the footer's tempo block shows it through an
+  `OverlayPortal`, so it leaves with the stage when a foot mode takes the
+  screen. Done, a tap outside it and Escape close it.
+- The panel has the tempo with minus and plus (1 BPM a press, repeating
+  while held, 30 to 300, starting from 120 with no tempo), Tap tempo,
+  Count-in (Off, 1, 2, 4 bars), Hear click (the Tempo & click tab's four
+  names) and All loop settings, which opens Loop settings at Tempo & click.
+- Every control calls what the Tempo & click tab calls on `TempoCubit`
+  (`setTempo`, `tapTempo`, `setCountInBars`, `setClickMode`). No cubit was
+  added. A tempo change acts at once, also while loops play.
+- A tempo that cannot change is dimmed with the reason under it, and a
+  press does nothing. The rule is `tempoLocked` in
+  `lib/looper/model/tempo_lock.dart`, shared with the readout's commands:
+  an external clock, loops with no bar grid, no track following the tempo,
+  or a take armed or recording. Count-in and Hear click keep the tab's own
+  locks and reasons.
+- The footer reads `84.0 BPM  4/4  ·  Count-in 1 bar  ·  Click: Recording`.
+  The tempo's slot is two of the footer's five shares, so the clock sits on
+  the stage's centre line. The count-in and click are at 20 px so the
+  longest pair in Spanish shows in full at 1920 px; a narrower window
+  shortens them with an ellipsis.
+- A running count-in counts down in the top bar in place of the session
+  name (`Count-in 4`, in the record colour). The footer's signature no
+  longer turns into the count.
+- Screenshots: `tracks_tempo_panel_{open,locked,sound,spanish}.png` and
+  `tracks_count_in.png`.
+- Owed: the Penpot frames (Stage footer, the panel, the count-in state, each
+  with a `c/` note) and the segno-design snapshot PR. No Penpot tab with the
+  MCP plugin was connected on 2026-12-09.
 
 ## December 2026 The Dub Rack's Dub-Verb and Amb-Verb match the Looper X (SEG-131)
 
