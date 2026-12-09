@@ -24,8 +24,11 @@ import 'package:segno_engine/segno_engine.dart'
     show
         EngineSnapshot,
         InstrumentRoute,
+        MidiClient,
         MockAudioEngine,
-        NativeStorageIo;
+        NativeStorageIo,
+        OpenMidiCaptures;
+import 'package:segno_engine/testing.dart' show FakeMidiBindings;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
@@ -50,7 +53,11 @@ class _Store extends FakeKeyValueStore {
 /// The instrument repository, whose engine refuses every copy while
 /// [refuse] is set.
 class _InstrumentRepository extends InstrumentRepository {
-  new({required super.engine, required super.snapshots});
+  new({
+    required super.engine,
+    required super.snapshots,
+    required super.midiCaptures,
+  });
 
   bool refuse = false;
 
@@ -91,6 +98,7 @@ void main() {
   late MockAudioEngine engine;
   late MockAudioEngine synth;
   late StreamController<EngineSnapshot> snapshots;
+  late OpenMidiCaptures captures;
   late _Looper looper;
   late _InstrumentRepository repository;
   late InstrumentSettings instruments;
@@ -124,9 +132,11 @@ void main() {
       ..startEngine(const EngineConfig(sampleRate: 48000));
     synth = MockAudioEngine()..start(MockAudioEngine().defaultConfig);
     snapshots = StreamController<EngineSnapshot>();
+    captures = OpenMidiCaptures();
     repository = _InstrumentRepository(
       engine: synth,
       snapshots: snapshots.stream,
+      midiCaptures: captures,
     );
     directory = Directory.systemTemp.createTempSync('segno-instruments-');
     final tempo = TempoSettings(
@@ -376,10 +386,15 @@ void main() {
     expect(midi.deviceId, 'usb:gone');
     expect(midi.enabled, isTrue);
     expect(synth.simulatedRoutes[0], InstrumentRoute.disabled);
+    expect(repository.state.disconnected, {'id0'});
     // Plugged in again, it plays the instrument.
-    repository.setPorts({'usb:gone': 1});
+    final client = MidiClient(bindings: FakeMidiBindings(), captures: captures)
+      ..open('usb:gone', (_, _, _, _) {});
+    addTearDown(client.dispose);
+    await tick();
+    await tick();
+    expect(repository.state.disconnected, isEmpty);
     expect(synth.simulatedRoutes[0].midiEnabled, isTrue);
-    expect(synth.simulatedRoutes[0].port, 1);
   });
 
   test('a failed write of the instruments during a recall leaves the '
@@ -447,19 +462,21 @@ void main() {
     expectThree(before, record);
   });
 
-  test('a failed import puts the previous instruments back with the mix',
-      () async {
-    final before = await threeAfterOne();
-    final record = store.values[key];
-    looper.failApply = true;
+  test(
+    'a failed import puts the previous instruments back with the mix',
+    () async {
+      final before = await threeAfterOne();
+      final record = store.values[key];
+      looper.failApply = true;
 
-    await session.open(await idOf('One'));
-    await tick();
+      await session.open(await idOf('One'));
+      await tick();
 
-    expect(session.state.status, SessionStatus.failure);
-    expect(session.state.errorMessage, contains('session import refused'));
-    expectThree(before, record);
-  });
+      expect(session.state.status, SessionStatus.failure);
+      expect(session.state.errorMessage, contains('session import refused'));
+      expectThree(before, record);
+    },
+  );
 
   test('a failed import whose instruments cannot be put back asks for '
       'recovery', () async {
