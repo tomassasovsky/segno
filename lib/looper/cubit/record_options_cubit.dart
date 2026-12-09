@@ -45,8 +45,9 @@ class RecordOptionsCubit({required RecordSettings settings})
   /// [RecordOptionsViewState.looperModeBlocks].
   ///
   /// A switch [resolveLooperMode] holds goes through here: once its gate
-  /// opens the mode switches, and when the gate reads another cause the hold
-  /// is dropped and the panel shows that cause.
+  /// opens the mode switches. When the gate reads another cause, or the same
+  /// cause on a track the action did not reach (a take that started behind
+  /// a count-in), the hold is dropped and the panel shows that cause.
   void measureLooperModes() {
     if (isClosed) return;
     final blocks = _measure();
@@ -58,15 +59,15 @@ class RecordOptionsCubit({required RecordSettings settings})
       _emitMode(blocks, choice, switched: state.modeSwitched);
       return;
     }
-    final gate = blocks[choice.mode]!.gate;
+    final block = blocks[choice.mode]!;
+    final gate = block.gate;
     if (gate == LooperModeGate.open || gate == LooperModeGate.playing) {
       _emitMode(blocks, choice);
       unawaited(_switch(choice.mode, held));
     } else {
-      _emitMode(
-        blocks,
-        gate == held.gate ? choice : LooperModeChoice(choice.mode),
-      );
+      final ending =
+          gate == held.gate && block.channels.every(held.channels.contains);
+      _emitMode(blocks, ending ? choice : LooperModeChoice(choice.mode));
     }
   }
 

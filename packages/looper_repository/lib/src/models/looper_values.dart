@@ -81,8 +81,8 @@ final class LooperModeBlock extends Equatable {
   /// The tracks behind [gate], lowest first. For [LooperModeGate.spans] the
   /// fewest tracks whose clearing lets the mode take the recorded lengths;
   /// for [LooperModeGate.capturing] the tracks recording or overdubbing
-  /// (none while only a count-in runs); for [LooperModeGate.queued] the
-  /// tracks with an armed action. Empty for an open or playing gate.
+  /// (none while a count-in runs); for [LooperModeGate.queued] the tracks
+  /// with an armed action. Empty for an open or playing gate.
   final List<int> channels;
 
   @override

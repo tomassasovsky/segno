@@ -10557,7 +10557,8 @@ class LooperRepository {
       : LooperModeGate.open;
 
   /// [looperModeGate] with the tracks behind it: the tracks to clear when
-  /// the lengths do not fit (the engine's fewest), the tracks capturing, or
+  /// the lengths do not fit (the engine's fewest), the tracks capturing
+  /// (none while a count-in runs: it is cancelled before any take ends), or
   /// the tracks with an armed action.
   LooperModeBlock looperModeBlock(LooperMode mode) {
     final gate = looperModeGate(mode);
@@ -10565,6 +10566,7 @@ class LooperRepository {
       gate,
       channels: switch (gate) {
         LooperModeGate.spans => _engine.looperModeUnfit(mode.toEngine),
+        LooperModeGate.capturing when state.transport.countingIn => const [],
         LooperModeGate.capturing => [
           for (final track in state.tracks)
             if (track.isCapturing) track.channel,
@@ -10583,9 +10585,11 @@ class LooperRepository {
   ///
   /// Lengths that do not fit: the block's tracks are cleared as one clear,
   /// so one [undo] restores them together (refused by the engine while the
-  /// mode they do not fit is in force). A take: a count-in is cancelled and
-  /// each capture ends as the record control's Stop ends it, kept, where
-  /// Record timing puts its end. An armed action: every arm is withdrawn.
+  /// mode they do not fit is in force). A take: a count-in is cancelled, and
+  /// with none running each capture ends as the record control's Stop ends
+  /// it, kept, where Record timing puts its end (a take whose end is already
+  /// armed is left to end: a second Stop would drop that end). An armed
+  /// action: every arm is withdrawn.
   /// An open or playing gate has nothing to clear. The mode is not switched
   /// here: a capture ends later, so the caller switches once
   /// [looperModeGate] opens.
@@ -10596,8 +10600,10 @@ class LooperRepository {
         _clearTracks(block.channels, all: false);
       case LooperModeGate.capturing:
         cancelCountIn();
-        for (final channel in block.channels) {
-          stopRecordControl(channel: channel);
+        for (final track in state.tracks) {
+          if (block.channels.contains(track.channel) && !track.pending) {
+            stopRecordControl(channel: track.channel);
+          }
         }
       case LooperModeGate.queued:
         for (final channel in block.channels) {

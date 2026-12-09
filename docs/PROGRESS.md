@@ -93,6 +93,14 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
   otherwise the lowest-numbered track the two choices disagree on is kept.
   `LooperRepository.looperModeBlock` and `clearLooperModeBlock` carry it;
   `RecordOptionsCubit` owns the open panel, the held switch and the result.
+- The mode gate no longer reads an arm that has fired as a queued action.
+  The control-side arm flag is only reset by the next arm on that track, so
+  after a quantized take every other mode read "an action is queued", and a
+  switch held for a take's end never went through. The flag now counts only
+  while a posted command is unapplied.
+- The take's action leaves a take whose end is already armed to end (a
+  second Stop drops that end), and while a count-in runs it only cancels the
+  count-in: the panel then asks about a take that is still running.
 - A switch the engine rejects after its gate passed raises the looper-mode
   notice with the mode's name ("Free: the switch was refused. Try again."),
   in place of the Loop settings length advice (SEG-158).

@@ -1042,6 +1042,62 @@ void main() {
           expect(calls('clearUndoable'), 0);
         });
 
+        test('a take whose end is already armed is left to end', () {
+          final repo = rigWith(
+            1,
+            const TrackSnapshot(
+              state: le.TrackState.overdubbing,
+              volume: 0.8,
+              muted: false,
+              lengthFrames: 96000,
+              undoDepth: 0,
+              rms: 0,
+              peak: 0,
+              pending: true,
+              pendingTrigger: 0,
+            ),
+          );
+          engine.nextLooperModeGate = le.LooperModeGate.capturing;
+          // A second Stop would drop the armed end and the take would go on.
+          expect(
+            repo.clearLooperModeBlock(LooperMode.song),
+            const LooperModeBlock(LooperModeGate.capturing, channels: [1]),
+          );
+          expect(calls('stopRecordControl'), 0);
+        });
+
+        test('a count-in beside a take is cancelled first and names no '
+            'track', () {
+          final rig = _playingTracksSnapshot(3);
+          engine.nextSnapshot = rig;
+          final repo = buildRepo()..startEngine(const EngineConfig());
+          engine
+            ..nextSnapshot = rig.copyWith(
+              countingIn: true,
+              tracks: [
+                for (final (i, slot) in rig.tracks.indexed)
+                  if (i == 1)
+                    const TrackSnapshot(
+                      state: le.TrackState.overdubbing,
+                      volume: 0.8,
+                      muted: false,
+                      lengthFrames: 96000,
+                      undoDepth: 0,
+                      rms: 0,
+                      peak: 0,
+                    )
+                  else
+                    slot,
+              ],
+            )
+            ..nextLooperModeGate = le.LooperModeGate.capturing;
+          // The record control's Stop only cancels a count-in while one
+          // runs, so the take is asked about once the count-in is gone.
+          expect(repo.clearLooperModeBlock(LooperMode.song).channels, isEmpty);
+          expect(calls('cancelCountIn'), 1);
+          expect(calls('stopRecordControl'), 0);
+        });
+
         test('a count-in alone names no track and is cancelled', () {
           engine.nextSnapshot = _playingTracksSnapshot(3);
           final repo = buildRepo()..startEngine(const EngineConfig());

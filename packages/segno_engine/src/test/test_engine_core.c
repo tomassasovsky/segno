@@ -31198,6 +31198,36 @@ static void test_looper_mode_gate_queued_arm(void) {
   le_engine_destroy(e);
 }
 
+/* An arm that has fired is not a queued action: the gate opens once the
+ * armed start, and the armed end the record control's Stop posts, have
+ * landed. */
+static void test_looper_mode_gate_opens_after_fired_arm(void) {
+  printf("test_looper_mode_gate_opens_after_fired_arm\n");
+  le_engine* e = make_configured_engine();
+  le_snapshot s;
+  float out[64];
+  CHECK(timing_gate(e, 1) == LE_OK);
+  drain(e);
+  record_loop_on(e, 0);
+  CHECK(le_engine_record(e, 1) == LE_OK); /* armed for the loop top */
+  process_const(e, 0.5f, SB_BASE, out);
+  process_const(e, 0.5f, SB_BASE / 2, out);
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.tracks[1].state == LE_TRACK_RECORDING);
+  CHECK(s.tracks[1].pending == 0);
+  CHECK(le_engine_looper_mode_gate(e, LE_LOOPER_MODE_FREE) ==
+        LE_MODE_GATE_CAPTURING);
+  CHECK(le_engine_stop_record_control(e, 1) == LE_OK); /* ends on the grid */
+  process_const(e, 0.5f, SB_BASE, out);
+  process_const(e, 0.5f, SB_BASE, out);
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.tracks[1].state == LE_TRACK_PLAYING);
+  CHECK(s.tracks[1].pending == 0);
+  CHECK(le_engine_looper_mode_gate(e, LE_LOOPER_MODE_FREE) ==
+        LE_MODE_GATE_PLAYING);
+  le_engine_destroy(e);
+}
+
 /* A queued crown changes Sync/Band's base before the mode command lands.
  * Recheck the actual spans there: thirds do not become invented halves. */
 static void test_mode_switch_rechecks_spans_after_queued_crown(void) {
@@ -41220,6 +41250,7 @@ int main(void) {
   SHARD(test_freeze_void_take_keeps_nothing);
   SHARD(test_looper_mode_gate_multiples_and_divisions);
   SHARD(test_looper_mode_unfit_names_the_fewest_tracks);
+  SHARD(test_looper_mode_gate_opens_after_fired_arm);
   SHARD(test_redo_reclears);
   SHARD(test_record_behind_cancel_defines_its_own_grid);
   SHARD(test_undo_behind_freeze_of_a_take_restores);

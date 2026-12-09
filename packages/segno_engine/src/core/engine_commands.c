@@ -4527,14 +4527,23 @@ int32_t le_engine_looper_mode_gate(le_engine* engine, int32_t mode) {
       return LE_MODE_GATE_CAPTURING;
     }
   }
+  /* Read before a_pending: with nothing in flight, every arm posted so far
+   * has been applied and what it published is visible below. */
+  const int in_flight =
+      engine->commands_posted > atomic_load_explicit(&engine->a_commands_published,
+                                                     memory_order_acquire);
   for (int32_t c = 0; c < engine->track_count; ++c) {
-    /* EITHER, not both. The audio thread blocks the switch on pending_record
-     * alone, so an arm posted but not yet applied — armed here, not yet
-     * published there — would pass a both-sides test and then be dropped on
-     * the audio thread with the caller already told LE_OK. The reverse pair
-     * (a disarm posted but not applied) reports QUEUED for the length of one
-     * block; a refusal the next poll clears beats a switch that vanishes. */
-    if (engine->armed[c] || load_i32(&engine->tracks[c].a_pending)) {
+    /* EITHER, not both, while a command is in flight. The audio thread blocks
+     * the switch on pending_record alone, so an arm posted but not yet
+     * applied — armed here, not yet published there — would pass a both-sides
+     * test and then be dropped on the audio thread with the caller already
+     * told LE_OK. The reverse pair (a disarm posted but not applied) reports
+     * QUEUED for the length of one block; a refusal the next poll clears
+     * beats a switch that vanishes. Once every command has been applied,
+     * `armed` without a published pending is an arm that fired (the control
+     * flag is only reset by the next arm on that track): nothing is queued. */
+    if (load_i32(&engine->tracks[c].a_pending) ||
+        (engine->armed[c] && in_flight)) {
       return LE_MODE_GATE_QUEUED;
     }
   }

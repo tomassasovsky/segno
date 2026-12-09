@@ -265,6 +265,40 @@ void main() {
         verifyNever(() => owner.setLooperMode(any()));
       });
 
+      test('a held switch drops when a track the action did not reach is '
+          'capturing', () {
+        // Only the count-in was cancelled; a take had started behind it.
+        const countIn = LooperModeBlock(LooperModeGate.capturing);
+        block = countIn;
+        afterClear = countIn;
+        cubit
+          ..chooseLooperMode(LooperMode.sync)
+          ..resolveLooperMode();
+        expect(
+          cubit.state.modeChoice,
+          const LooperModeChoice(LooperMode.sync, resolving: countIn),
+        );
+        block = const LooperModeBlock(LooperModeGate.capturing, channels: [1]);
+        cubit.measureLooperModes();
+        expect(cubit.state.modeChoice, const LooperModeChoice(LooperMode.sync));
+        verifyNever(() => owner.setLooperMode(any()));
+      });
+
+      test('a held switch stands while fewer of its takes are left', () {
+        const two = LooperModeBlock(LooperModeGate.capturing, channels: [1, 2]);
+        block = two;
+        afterClear = two;
+        cubit
+          ..chooseLooperMode(LooperMode.sync)
+          ..resolveLooperMode();
+        block = const LooperModeBlock(LooperModeGate.capturing, channels: [2]);
+        cubit.measureLooperModes();
+        expect(
+          cubit.state.modeChoice,
+          const LooperModeChoice(LooperMode.sync, resolving: two),
+        );
+      });
+
       test('an action that uncovers another cause shows it', () {
         block = queued;
         afterClear = spans;
