@@ -78,6 +78,8 @@
 #include "le_midi_port.h"
 #include "segno_engine_api.h"
 #include "drift_voice.h"
+#include "instrument_devices.h"
+#include "operator_voice.h"
 #include "synth_voice.h"
 
 #include "bench_common.h"
@@ -157,6 +159,7 @@ static stats run_drift(const bench_opts* o, int32_t mode, int32_t voices,
   v[LE_DRIFT_VOICE_COUNT] = 4.0f; /* 32 */
   v[LE_DRIFT_ENV1_SUSTAIN] = 1.0f;
   v[LE_DRIFT_NOISE_ON] = 1.0f; /* every block of the voice runs */
+  v[LE_DRIFT_FILTER_TYPE] = 1.0f; /* filter II, the heavier of the two */
   v[LE_DRIFT_NOISE_GAIN] = 0.2f;
   v[LE_DRIFT_LFO_AMOUNT] = 1.0f;
   v[LE_DRIFT_FILTER_MOD_AMOUNT2] = 0.2f;
@@ -172,6 +175,87 @@ static stats run_drift(const bench_opts* o, int32_t mode, int32_t voices,
   for (size_t k = 0; k < periods; ++k) {
     const double a = now_us();
     le_drift_render(&g_drift, g_drift_l, g_drift_r, o->period);
+    t[k] = now_us() - a;
+  }
+  rt_leave();
+  const stats s = stats_of(t, periods);
+  free(t);
+  return s;
+}
+
+/* SEG-109: an idle loaded device slot, as the engine renders it every
+ * block between notes: table entry `i` at its defaults, one render call per
+ * period with no voice sounding. `played`: a note was played and released
+ * first, and the device rendered until it reported no voice active or
+ * fading (and 5 s more, for the devices that ring on), so its idle path
+ * runs from the state a note leaves. Informational. */
+static stats run_idle_device(const bench_opts* o, int i, int played, double seconds) {
+  const le_inst_device* dv = &le_inst_devices[i];
+  void* d = malloc(dv->size);
+  float* v = (float*)malloc(sizeof(float) * (size_t)dv->params);
+  dv->init(d, o->rate);
+  for (int32_t p = 0; p < dv->params; ++p) v[p] = dv->def(p);
+  dv->set_values(d, v);
+  dv->set_voice_limit(d, 32);
+  if (played) {
+    dv->note_on(d, 1u, 57, 100, 0);
+    for (int k = 0; k < o->rate / o->period / 10; ++k) dv->render(d, g_drift_l, g_drift_r, o->period);
+    dv->note_off(d, 1u);
+    for (int k = 0; k < 5 * o->rate / o->period; ++k) dv->render(d, g_drift_l, g_drift_r, o->period);
+  }
+  for (int k = 0; k < 50; ++k) dv->render(d, g_drift_l, g_drift_r, o->period);
+  const size_t periods = (size_t)(seconds * o->rate / o->period);
+  double* t = (double*)malloc(sizeof(double) * (periods ? periods : 1));
+  rt_enter();
+  for (size_t k = 0; k < periods; ++k) {
+    const double a = now_us();
+    dv->render(d, g_drift_l, g_drift_r, o->period);
+    t[k] = now_us() - a;
+  }
+  rt_leave();
+  const stats s = stats_of(t, periods);
+  free(t);
+  free(v);
+  free(d);
+  return s;
+}
+
+/* SEG-109: one Operator slot holding `voices` notes of four operators in
+ * algorithm 1 (a stack and a pair: every operator runs) with the Clean
+ * filter and the LFO on, Antialias `aa`, timed one le_operator_render per
+ * period. Informational, like Drift's. */
+static le_operator g_op;
+
+static stats run_operator(const bench_opts* o, int32_t aa, int32_t voices, double seconds) {
+  le_operator_init(&g_op, o->rate);
+  static float v[LE_OPERATOR_PARAMS];
+  for (int p = 0; p < LE_OPERATOR_PARAMS; ++p) v[p] = le_operator_default(p);
+  v[LE_OPERATOR_ALGORITHM] = 1.0f;
+  v[LE_OPERATOR_VOICES] = 15.0f; /* 48 */
+  v[LE_OPERATOR_ANTIALIAS] = (float)aa;
+  v[LE_OPERATOR_FILTER_ON] = 1.0f;
+  v[LE_OPERATOR_FILTER_FREQ] = 2000.0f;
+  v[LE_OPERATOR_FILTER_RES] = 0.4f;
+  v[LE_OPERATOR_LFO_ON] = 1.0f;
+  for (int op = 0; op < 4; ++op) {
+    v[LE_OPERATOR_OP(op, LE_OPERATOR_OP_ON)] = 1.0f;
+    v[LE_OPERATOR_OP(op, LE_OPERATOR_OP_COARSE)] = (float)(op + 1);
+    v[LE_OPERATOR_OP(op, LE_OPERATOR_OP_VOLUME)] = 0.5f;
+    v[LE_OPERATOR_OP(op, LE_OPERATOR_OP_LFO_ON)] = 1.0f;
+  }
+  le_operator_set_values(&g_op, v);
+  le_operator_set_voice_limit(&g_op, LE_OPERATOR_VOICE_SLOTS);
+  for (int k = 0; k < 8; ++k) le_operator_render(&g_op, g_drift_l, g_drift_r, o->period);
+  for (int32_t n = 0; n < voices; ++n) {
+    le_operator_note_on(&g_op, (uint32_t)n + 1u, 40 + n * 2, 100, 0);
+  }
+  for (int k = 0; k < 50; ++k) le_operator_render(&g_op, g_drift_l, g_drift_r, o->period);
+  const size_t periods = (size_t)(seconds * o->rate / o->period);
+  double* t = (double*)malloc(sizeof(double) * (periods ? periods : 1));
+  rt_enter();
+  for (size_t k = 0; k < periods; ++k) {
+    const double a = now_us();
+    le_operator_render(&g_op, g_drift_l, g_drift_r, o->period);
     t[k] = now_us() - a;
   }
   rt_leave();
@@ -533,6 +617,39 @@ int main(int argc, char** argv) {
         printf("  (%s: %.2f us per voice per period at p50)\n",
                mode == 0 ? "Poly" : "Unison", s.p50 / drift_counts[c]);
       }
+    }
+  }
+  printf("\n");
+
+  /* Operator (SEG-109) */
+  printf("## Operator (one slot, le_operator_render per period; informational)\n\n");
+  print_tail_header();
+  static const int32_t op_counts[] = {1, 8, 16, 32};
+  for (int aa = 0; aa < 2; ++aa) {
+    for (int c = 0; c < 4; ++c) {
+      char label[64];
+      const stats s = run_operator(&o, aa, op_counts[c], o.seconds);
+      snprintf(label, sizeof(label), "Operator%s x %d voices", aa ? " Antialias" : "", op_counts[c]);
+      print_tail_row(label, s);
+      if (c == 3) {
+        printf("  (%s: %.2f us per voice per period at p50)\n", aa ? "Antialias" : "plain",
+               s.p50 / op_counts[c]);
+      }
+    }
+  }
+  printf("\n");
+
+  /* idle devices (SEG-109) */
+  printf("## idle device slots (one render per period, no voice sounding; informational)\n\n");
+  print_tail_header();
+  static const char* dev_names[LE_INST_DEVICE_COUNT] = {"Drift", "Operator", "Meld", "Analog",
+                                                        "Electric", "Tension", "Collision"};
+  for (int i = 0; i < LE_INST_DEVICE_COUNT; ++i) {
+    for (int played = 0; played < 2; ++played) {
+      char label[64];
+      const stats s = run_idle_device(&o, i, played, o.seconds);
+      snprintf(label, sizeof(label), "%s idle%s", dev_names[i], played ? ", after a note" : "");
+      print_tail_row(label, s);
     }
   }
   printf("\n");
