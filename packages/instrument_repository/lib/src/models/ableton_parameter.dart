@@ -44,13 +44,14 @@ class AbletonParameter extends Equatable {
   /// A choice's option names, by stored index; empty for other kinds.
   final List<String> options;
 
-  /// [value] as this parameter takes it: within [min]..[max], and a whole
-  /// number for an integer, a toggle or a choice.
+  /// [value] as this parameter takes it, as the engine keeps it: within
+  /// [min]..[max], and rounded half up to a whole number for an integer, a
+  /// toggle or a choice.
   double settle(double value) {
     final inRange = math.min(math.max(value, min), max);
     return kind == AbletonParameterKind.number
         ? inRange
-        : inRange.roundToDouble();
+        : (inRange + 0.5).floorToDouble();
   }
 
   @override

@@ -321,6 +321,8 @@ void main() {
       presetName: preset,
       values: {
         for (final p in instruments.parametersOfDevice('Drift')) p.name: p.min,
+        // Kept as the preset stores it, never edited.
+        'Global_SerialNumber': 0,
       },
     );
 

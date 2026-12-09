@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:instrument_repository/instrument_repository.dart';
+import 'package:instrument_repository/src/ableton_devices.dart';
 import 'package:segno_engine/segno_engine.dart'
     show MockAudioEngine, OpenMidiCaptures;
 
@@ -16,6 +17,12 @@ final List<AbletonParameter> driftParameters = InstrumentRepository(
   midiCaptures: OpenMidiCaptures(),
 ).parametersOfDevice('Drift');
 
+/// Every Drift parameter's name in the engine's order, the fixed serial
+/// number included.
+final List<String> driftEngineNames = [
+  for (final range in abletonDevices['Drift']!.parameters) range.name,
+];
+
 /// An invented value for [p], a quarter of the way up its range ([shift]
 /// moves it), as the preset stores it.
 String storedValue(AbletonParameter p, {double shift = 0}) => switch (p.kind) {
@@ -23,10 +30,21 @@ String storedValue(AbletonParameter p, {double shift = 0}) => switch (p.kind) {
   _ => p.settle(p.min + (p.max - p.min) * (0.25 + shift)).toString(),
 };
 
-/// Every Drift parameter's stored text, invented.
-Map<String, String> driftStored({double shift = 0}) => {
-  for (final p in driftParameters) p.name: storedValue(p, shift: shift),
-};
+/// Every Drift parameter's stored text, invented: the editable ones by
+/// [storedValue], the fixed one (the serial number) a quarter up its range.
+Map<String, String> driftStored({double shift = 0}) {
+  final editable = {for (final p in driftParameters) p.name: p};
+  return {
+    for (final range in abletonDevices['Drift']!.parameters)
+      range.name: switch (editable[range.name]) {
+        final p? => storedValue(p, shift: shift),
+        null => settleIn(
+          range,
+          range.min + (range.max - range.min) * (0.25 + shift),
+        ).toString(),
+      },
+  };
+}
 
 /// The sound [driftStored] reads as.
 AbletonSound driftSound({String preset = 'Bass One', double shift = 0}) =>

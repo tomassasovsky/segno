@@ -29,6 +29,7 @@ import 'package:pedal_repository/system.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:readout_repository/readout_repository.dart';
 import 'package:readout_repository/system.dart';
+import 'package:segno/app/ableton_preset_drives.dart';
 import 'package:segno/app/audio_bootstrap.dart';
 import 'package:segno/app/font_licenses.dart';
 import 'package:segno/app/fx_catalogue_bundle.dart';
@@ -271,20 +272,13 @@ Future<void> runSegno(
   // The Live device presets on Internal and on every readable USB drive,
   // read again when a drive is mounted or removed (SEG-109). An instrument
   // keeps a preset's values, so it plays on after its drive is removed.
+  final presetDrives = abletonPresetDrives(storage);
   final abletonLibrary = AbletonLibraryRepository(
     scan: PresetLibrary.scan,
     internalRoot: defaultPresetsRoot,
-    drives: storage.volumes.map(
-      (volumes) => [
-        for (final volume in volumes)
-          if (volume.readable)
-            DrivePresets(
-              generation: volume.generation,
-              label: volume.label,
-              path: volume.mountPoint!,
-            ),
-      ],
-    ),
+    drives: presetDrives.drives,
+    beginDriveRead: presetDrives.beginDriveRead,
+    log: AppLog.warn,
   );
   // Captures every plugged-in MIDI input (hotplug, persistence of the page's
   // controller). Held independent of the engine so MIDI changes never

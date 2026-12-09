@@ -100,6 +100,52 @@ void main() {
     expect([for (final entry in entries) entry.name], ['Keep']);
   });
 
+  test("skips a drive's and a system's housekeeping folders", () async {
+    write('Drift/Keep.adv', drift());
+    for (final folder in [
+      r'$RECYCLE.BIN/S-1-5-21',
+      'RECYCLER',
+      'System Volume Information',
+      'lost+found',
+      'FOUND.000',
+    ]) {
+      write('$folder/Gone.adv', drift());
+    }
+    final entries = (await PresetLibrary.scan(root)).entries;
+    expect(
+      [for (final entry in entries) entry.path],
+      [p.join(root.path, 'Drift/Keep.adv')],
+    );
+  });
+
+  test('reads a library larger than one batch, in path order', () async {
+    for (var i = 0; i < 70; i++) {
+      write('Drift/${i.toString().padLeft(2, '0')}.adv', drift());
+    }
+    final entries = (await PresetLibrary.scan(root)).entries;
+    expect(entries, hasLength(70));
+    expect(entries.every((entry) => entry.device == 'Drift'), isTrue);
+    expect(entries.first.name, '00');
+    expect(entries.last.name, '69');
+  });
+
+  test('stops when asked, between files, and returns nothing', () async {
+    for (var i = 0; i < 10; i++) {
+      write('Drift/$i.adv', drift());
+    }
+    var asked = 0;
+    await expectLater(
+      PresetLibrary.scan(root, stopped: () => ++asked > 6),
+      throwsA(isA<PresetScanStopped>()),
+    );
+    // Asked again before every file, so it stopped well before the end.
+    expect(asked, lessThan(12));
+    await expectLater(
+      PresetLibrary.scan(root, stopped: () => true),
+      throwsA(isA<PresetScanStopped>()),
+    );
+  });
+
   test('does not follow links', () async {
     write('Real/Keep.adv', drift());
     Link(p.join(root.path, 'Loop')).createSync(root.path);

@@ -37,6 +37,17 @@ final class DrivePresets extends PresetPlace {
   List<Object?> get props => [generation, label, path];
 }
 
+/// Why an instrument cannot play a preset.
+enum PresetUnplayable {
+  /// This build does not play its device yet (every device but Drift, and
+  /// every rack): "This device is not supported yet".
+  deviceNotSupported,
+
+  /// Its device plays, but the preset does not store every parameter in a
+  /// form this build reads.
+  valuesUnreadable,
+}
+
 /// One preset file the library found.
 class AbletonPresetEntry extends Equatable {
   /// Creates an [AbletonPresetEntry].
@@ -47,7 +58,11 @@ class AbletonPresetEntry extends Equatable {
     required this.place,
     required this.path,
     this.sound,
-  });
+    this.unplayable,
+  }) : assert(
+         (sound == null) != (unplayable == null),
+         'a preset either plays or says why not',
+       );
 
   /// The preset's name as Live's browser shows it.
   final String name;
@@ -74,11 +89,22 @@ class AbletonPresetEntry extends Equatable {
   /// drive is removed.
   final AbletonSound? sound;
 
+  /// Why an instrument cannot play it; null when it can.
+  final PresetUnplayable? unplayable;
+
   /// Whether an instrument can play it.
   bool get playable => sound != null;
 
   @override
-  List<Object?> get props => [name, device, folderPath, place, path, sound];
+  List<Object?> get props => [
+    name,
+    device,
+    folderPath,
+    place,
+    path,
+    sound,
+    unplayable,
+  ];
 }
 
 /// One of Live's folders within a device: its presets, by name.

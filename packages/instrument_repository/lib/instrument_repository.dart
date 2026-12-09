@@ -7,7 +7,11 @@ library;
 export 'package:audio_values/audio_values.dart' show EngineResult;
 
 export 'src/ableton_library_repository.dart'
-    show AbletonLibraryRepository, PresetScan;
+    show
+        AbletonLibraryRepository,
+        BeginPresetDriveRead,
+        PresetDriveRead,
+        PresetScan;
 export 'src/instrument_repository.dart';
 export 'src/models/ableton_library.dart';
 export 'src/models/ableton_parameter.dart';

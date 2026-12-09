@@ -37,7 +37,7 @@ void main() {
   );
 
   List<double> engineOrder(AbletonSound sound) => [
-    for (final p in driftParameters) sound.values[p.name]!,
+    for (final name in driftEngineNames) sound.values[name]!,
   ];
 
   /// The device calls since the last look.
@@ -77,9 +77,7 @@ void main() {
         EngineResult.ok,
       );
       expect(deviceCalls(), ['setInstrumentDeviceParam']);
-      final at = driftParameters.indexWhere(
-        (p) => p.name == 'Filter_Frequency',
-      );
+      final at = driftEngineNames.indexOf('Filter_Frequency');
       expect(engine.simulatedDeviceValues(2)[at], 880);
       expect(
         repository.state.deviceDrafts['a']!.values['Filter_Frequency'],
@@ -125,6 +123,44 @@ void main() {
     expect(deviceCalls(), ['setInstrument']);
     expect(engine.simulatedDevice(2), isNull);
     expect(engine.snapshot().instruments.patches[2], 6);
+  });
+
+  test('two presets with one name are two sounds: a saved change loads '
+      'whole, and only a draft sends single values', () async {
+    final first = driftSound(preset: 'Init');
+    repository.apply(copyOf(first));
+    await pump();
+    deviceCalls();
+    // Another preset called Init, from another folder or drive.
+    final second = driftSound(preset: 'Init', shift: 0.25);
+    repository.apply(copyOf(second));
+    expect(deviceCalls(), ['setInstrumentDevice']);
+    expect(engine.simulatedDeviceValues(2), engineOrder(second));
+    // A saved value changed by a write (a recall, another owner): whole.
+    repository.apply(copyOf(second.withValue('Lfo_Rate', 9)));
+    expect(deviceCalls(), ['setInstrumentDevice']);
+    // A draft of that saved sound: one value.
+    repository.setDeviceParamDraft('a', 'Lfo_Rate', 12);
+    expect(deviceCalls(), ['setInstrumentDeviceParam']);
+  });
+
+  test('an audition drops a device draft, and none is taken while it '
+      'plays', () async {
+    final sound = driftSound();
+    repository.apply(copyOf(sound));
+    await pump();
+    repository.setDeviceParamDraft('a', 'Lfo_Rate', 9);
+    expect(repository.listen('a', 'pad'), EngineResult.ok);
+    expect(repository.state.deviceDrafts, isEmpty);
+    expect(
+      repository.setDeviceParamDraft('a', 'Lfo_Rate', 9),
+      EngineResult.invalid,
+    );
+    repository.cancelAudition('a');
+    await pump();
+    expect(repository.state.deviceDrafts, isEmpty);
+    expect(engine.simulatedDevice(2), InstrumentDevice.drift);
+    expect(engine.simulatedDeviceValues(2), engineOrder(sound));
   });
 
   test('a device this build lacks, or values it cannot take, leave the '

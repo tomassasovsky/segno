@@ -13,19 +13,20 @@ import 'package:segno_engine/segno_engine.dart' hide EngineResult;
 import 'package:segno_engine/segno_engine.dart' as le show EngineResult;
 
 /// What one engine slot was last given: a patch index and its three
-/// parameters, a device, the preset its values were loaded from and its
-/// values in the engine's order, or neither (silent).
+/// parameters, a device, the saved sound its values come from and its
+/// values in the engine's order (a draft's, or the saved ones), or neither
+/// (silent).
 typedef _SlotImage = ({
   int? patch,
   InstrumentDevice? device,
-  String? preset,
+  AbletonSound? saved,
   List<double> values,
 });
 
 const _SlotImage _silent = (
   patch: null,
   device: null,
-  preset: null,
+  saved: null,
   values: <double>[],
 );
 
@@ -288,12 +289,17 @@ class InstrumentRepository {
   /// draft: audible at once (that one parameter is sent), not saved until
   /// the definition is written. The value is kept within the parameter's
   /// range, and whole for a stepped one. [EngineResult.invalid] for an
-  /// unknown instrument, one that plays no device sound this build plays,
-  /// a parameter the device does not have, or a value that is not finite.
+  /// unknown instrument, one that plays no device sound this build plays or
+  /// is auditioning a patch, a parameter the device does not offer, or a
+  /// value that is not finite. An audition drops the draft, as it drops a
+  /// patch's.
   EngineResult setDeviceParamDraft(String id, String name, double value) {
     final instrument = workingCopy.byId(id);
     final sound = _state.deviceDrafts[id] ?? instrument?.sound;
-    if (sound is! AbletonSound || !plays(sound) || !value.isFinite) {
+    if (sound is! AbletonSound ||
+        !plays(sound) ||
+        !value.isFinite ||
+        _state.auditions.containsKey(id)) {
       return EngineResult.invalid;
     }
     final parameter = parametersOfDevice(sound.device)
@@ -351,6 +357,7 @@ class InstrumentRepository {
     _state = _state.copyWith(
       auditions: auditions,
       drafts: {...drafts ?? _state.drafts}..remove(dropDraft),
+      deviceDrafts: {..._state.deviceDrafts}..remove(dropDraft),
     );
     _reconcile();
   }
@@ -367,7 +374,7 @@ class InstrumentRepository {
       return (
         patch: patch.index,
         device: null,
-        preset: null,
+        saved: null,
         values: _state.drafts[id] ?? patch.defaults,
       );
     }
@@ -378,7 +385,7 @@ class InstrumentRepository {
         return (
           patch: patch.index,
           device: null,
-          preset: null,
+          saved: null,
           values: _state.drafts[instrument.id] ?? params,
         );
       case final AbletonSound sound:
@@ -388,7 +395,10 @@ class InstrumentRepository {
         return (
           patch: null,
           device: table.engine,
-          preset: sound.presetName,
+          saved: switch (instrument.sound) {
+            final AbletonSound saved => saved,
+            PatchSound() => null,
+          },
           values: values,
         );
     }
@@ -560,17 +570,21 @@ class InstrumentRepository {
     };
   }
 
-  /// Sends [want] to [slot]: whole when the slot was given another patch,
-  /// device or preset (every parameter with it), else only the parameters
-  /// that changed.
+  /// Sends [want] to [slot]: nothing when the slot already plays those
+  /// values; only the parameters that changed for a patch's, or for a
+  /// draft of the saved device sound the slot was loaded with; else whole
+  /// (every parameter with it): another patch or device, or another saved
+  /// device sound, whatever its preset's name.
   void _sendSlot(int slot, _SlotImage want) {
     final sent = _sent[slot];
-    final same =
-        sent != null &&
-        sent.patch == want.patch &&
-        sent.device == want.device &&
-        sent.preset == want.preset;
-    if (same && _listEquals(sent.values, want.values)) return;
+    final playing =
+        sent != null && sent.patch == want.patch && sent.device == want.device;
+    if (playing && _listEquals(sent.values, want.values)) {
+      // A committed draft: the saved sound is now what the slot plays.
+      _sent[slot] = want;
+      return;
+    }
+    final same = playing && sent.saved == want.saved;
     if (!same || (want.patch == null && want.device == null)) {
       final device = want.device;
       final result = device != null

@@ -387,6 +387,8 @@ void main() {
       presetName: 'Bass One',
       values: {
         for (final p in repository.parametersOfDevice('Drift')) p.name: p.min,
+        // Kept as the preset stores it, never edited.
+        'Global_SerialNumber': 0,
       },
     );
     for (final name in ['Drift', 'Glass']) {

@@ -14,6 +14,9 @@ void main() {
   late Directory usb;
   late StreamController<List<DrivePresets>> drives;
   late AbletonLibraryRepository repository;
+  // Each drive read taken, by generation, and whether it was let go.
+  late Map<int, List<_Hold>> holds;
+  late List<String> logged;
 
   setUp(() {
     internal = Directory.systemTemp.createTempSync('presets-internal-');
@@ -23,6 +26,8 @@ void main() {
       usb.deleteSync(recursive: true);
     });
     drives = StreamController<List<DrivePresets>>();
+    holds = {};
+    logged = [];
     writePreset(
       internal,
       'Instruments/Drift/Bass/Bass One.adv',
@@ -59,11 +64,20 @@ void main() {
   }
 
   /// Starts the repository and waits until it has read every place.
-  Future<AbletonLibrary> start({PresetScan scan = PresetLibrary.scan}) async {
+  Future<AbletonLibrary> start({
+    PresetScan scan = PresetLibrary.scan,
+    Future<String> Function()? internalRoot,
+  }) async {
     repository = AbletonLibraryRepository(
       scan: scan,
-      internalRoot: () async => internal.path,
+      internalRoot: internalRoot ?? () async => internal.path,
       drives: drives.stream,
+      beginDriveRead: (generation) {
+        final hold = _Hold();
+        (holds[generation] ??= []).add(hold);
+        return (stopRequested: hold.stop.future, release: hold.release);
+      },
+      log: logged.add,
     );
     return await settled();
   }
@@ -90,6 +104,7 @@ void main() {
       expect(entry.folderPath, ['Instruments', 'Drift', 'Bass']);
       expect(entry.place, InternalPresets(internal.path));
       expect(entry.playable, isTrue);
+      expect(entry.unplayable, isNull);
       expect(entry.sound, driftSound());
     },
   );
@@ -114,10 +129,22 @@ void main() {
     final acid = drift.folders.first.presets.first;
     expect(acid.place, mounted());
     expect(acid.sound, driftSound(preset: 'Acid', shift: 0.25));
-    expect(drift.folders.last.presets.single.playable, isFalse);
+    final broken = drift.folders.last.presets.single;
+    expect(broken.playable, isFalse);
+    expect(broken.unplayable, PresetUnplayable.valuesUnreadable);
+    // Every device but Drift, and every rack: not supported yet.
     final operator = library.byDevice('Operator')!;
-    expect(operator.folders.single.presets.single.playable, isFalse);
+    final tine = operator.folders.single.presets.single;
+    expect(tine.playable, isFalse);
+    expect(tine.unplayable, PresetUnplayable.deviceNotSupported);
     expect(presetNames(library, 'InstrumentGroupDevice'), ['Racks/Layer']);
+    final rack = library.byDevice('InstrumentGroupDevice')!;
+    expect(
+      rack.folders.single.presets.single.unplayable,
+      PresetUnplayable.deviceNotSupported,
+    );
+    // The drive's read was let go once it was read.
+    expect(holds[drive]!.single.released, isTrue);
   });
 
   test('a removed drive takes its presets out at once; an instrument keeps '
@@ -139,12 +166,17 @@ void main() {
     expect(sound.values, driftSound(shift: 0.25).values);
   });
 
-  test('a drive removed while it is read never appears', () async {
+  test('a drive removed while it is read never appears: the walk is told '
+      'to stop and the drive is let go', () async {
     final reading = Completer<void>();
+    final stops = <bool>[];
     await start(
-      scan: (root) async {
-        if (root.path == usb.path) await reading.future;
-        return await PresetLibrary.scan(root);
+      scan: (root, {required stopped}) async {
+        if (root.path == usb.path) {
+          await reading.future;
+          stops.add(stopped());
+        }
+        return await PresetLibrary.scan(root, stopped: stopped);
       },
     );
     drives.add([mounted()]);
@@ -153,8 +185,70 @@ void main() {
     drives.add(const []);
     reading.complete();
     final library = await settled();
+    expect(stops, [true]);
+    expect(presetNames(library, 'Drift'), ['Bass/Bass One']);
+    expect(holds[drive]!.single.released, isTrue);
+    expect(logged, isEmpty);
+  });
+
+  test('an eject asking the read to stop ends the walk and lets the drive '
+      'go, listing nothing from it', () async {
+    final reading = Completer<void>();
+    await start(
+      scan: (root, {required stopped}) async {
+        if (root.path == usb.path) await reading.future;
+        return await PresetLibrary.scan(root, stopped: stopped);
+      },
+    );
+    drives.add([mounted()]);
+    await Future<void>.delayed(Duration.zero);
+    final hold = holds[drive]!.single;
+    expect(hold.released, isFalse);
+    hold.stop.complete(); // the eject asks
+    await Future<void>.delayed(Duration.zero);
+    reading.complete();
+    final library = await settled();
+    expect(hold.released, isTrue);
+    expect(presetNames(library, 'Drift'), ['Bass/Bass One']);
+    expect(logged, isEmpty);
+  });
+
+  test('a drive that cannot be read now is skipped', () async {
+    repository = AbletonLibraryRepository(
+      scan: PresetLibrary.scan,
+      internalRoot: () async => internal.path,
+      drives: drives.stream,
+      beginDriveRead: (_) => null,
+    );
+    await settled();
+    drives.add([mounted()]);
+    final library = await settled();
     expect(presetNames(library, 'Drift'), ['Bass/Bass One']);
   });
+
+  test('a read that fails lists nothing there, is logged, and ends the '
+      'scan', () async {
+    final library = await start(
+      internalRoot: () async => throw const FileSystemException('no home'),
+    );
+    expect(library.scanning, isFalse);
+    expect(library.devices, isEmpty);
+    expect(logged.single, contains('Internal'));
+    drives.add([mounted()]);
+    expect(presetNames(await settled(), 'Drift'), ['Bass/Acid', 'Pad/Broken']);
+  });
+
+  test(
+    'a scan that throws lists nothing, is logged, and ends the scan',
+    () async {
+      final library = await start(
+        scan: (root, {required stopped}) async => throw StateError('broken'),
+      );
+      expect(library.scanning, isFalse);
+      expect(library.devices, isEmpty);
+      expect(logged.single, contains('broken'));
+    },
+  );
 
   test('a rescan reads presets copied in since, and every change is '
       'announced', () async {
@@ -179,4 +273,14 @@ void main() {
     internal.createSync(); // for the tear-down
     expect(library.devices, isEmpty);
   });
+}
+
+/// A drive read the test hands out: the eject's stop, and whether the
+/// library let go.
+final class _Hold {
+  final stop = Completer<void>();
+  bool released = false;
+  void release() {
+    released = true;
+  }
 }
