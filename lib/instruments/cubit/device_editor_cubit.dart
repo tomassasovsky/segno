@@ -1,0 +1,116 @@
+import 'dart:async';
+
+import 'package:bloc/bloc.dart';
+import 'package:instrument_repository/instrument_repository.dart';
+import 'package:segno/instruments/application/instrument_settings.dart';
+import 'package:segno/instruments/cubit/device_editor_state.dart';
+import 'package:segno/looper/model/owned_setting.dart';
+
+export 'package:segno/instruments/cubit/device_editor_state.dart';
+
+/// The device editor (SEG-109 P6): every parameter of the Live device an
+/// instrument plays, drafted while a control moves and written when it is
+/// let go, as the Instruments page's patch parameters are.
+///
+/// Drafts go to the instruments repository, which plays them at once and
+/// never saves them; [InstrumentSettings.commitParams] writes them.
+class DeviceEditorCubit extends Cubit<DeviceEditorState> {
+  /// Edits instrument [instrumentId] through [settings]; the keyboard shows
+  /// as it was last left ([InstrumentSettings.editorKeyboard]).
+  new({required InstrumentSettings settings, required String instrumentId})
+    : _settings = settings,
+      super(
+        _project(
+          DeviceEditorState(
+            instrumentId: instrumentId,
+            keyboard: settings.editorKeyboard,
+          ),
+          settings.repository,
+          settings.repository.state,
+        ),
+      ) {
+    _subscription = settings.repository.states.listen(_onRuntime);
+  }
+
+  final InstrumentSettings _settings;
+  late final StreamSubscription<InstrumentsState> _subscription;
+
+  InstrumentRepository get _instruments => _settings.repository;
+
+  String get _id => state.instrumentId;
+
+  /// [state] following [runtime]: the instrument while it plays a device
+  /// sound, its parameters, and the values it plays (its draft, else
+  /// saved).
+  static DeviceEditorState _project(
+    DeviceEditorState state,
+    InstrumentRepository repository,
+    InstrumentsState runtime,
+  ) {
+    final instrument = runtime.workingCopy.byId(state.instrumentId);
+    final sound = instrument?.sound;
+    if (sound is! AbletonSound) {
+      return state.copyWith(
+        instrument: () => null,
+        parameters: const [],
+        values: const {},
+        moving: () => null,
+      );
+    }
+    final playing = runtime.deviceDrafts[state.instrumentId] ?? sound;
+    return state.copyWith(
+      instrument: () => instrument,
+      parameters: repository.parametersOfDevice(sound.device),
+      values: playing.values,
+    );
+  }
+
+  void _onRuntime(InstrumentsState runtime) {
+    if (!isClosed) emit(_project(state, _instruments, runtime));
+  }
+
+  /// Moves parameter [name] to [value]: drafted and heard at once, not
+  /// saved; the feedback line names it until it is let go.
+  void move(String name, double value) {
+    if (!_settings.setDeviceParam(_id, name, value).isOk) return;
+    emit(state.copyWith(moving: () => name));
+  }
+
+  /// Lets parameter [name] go at [value] (or sets a switch, a choice or a
+  /// step there): drafted, then written with the rest of the sound.
+  Future<void> commit(String name, double value) async {
+    if (!_settings.setDeviceParam(_id, name, value).isOk) return;
+    emit(state.copyWith(moving: () => name));
+    final outcome = await _settings.commitParams(_id);
+    if (isClosed) return;
+    emit(
+      state.copyWith(
+        moving: () => null,
+        saveFailed: !outcome.isOk && outcome.status != SettingStatus.superseded,
+      ),
+    );
+  }
+
+  /// Drops the draft of an unfinished edit (Back during an encoder edit):
+  /// the saved values play again.
+  void cancel() {
+    _instruments.discardDraft(_id);
+    emit(state.copyWith(moving: () => null));
+  }
+
+  /// Shows or hides the touch keyboard, remembered while the console is on.
+  void toggleKeyboard() {
+    _settings.editorKeyboard = !state.keyboard;
+    emit(state.copyWith(keyboard: _settings.editorKeyboard));
+  }
+
+  @override
+  Future<void> close() async {
+    // A draft left behind (the editor closed mid-move) is not saved.
+    if (_instruments.state.deviceDrafts.containsKey(_id)) {
+      _instruments.discardDraft(_id);
+    }
+    await _subscription.cancel();
+    await super.close();
+  }
+}

@@ -166,13 +166,67 @@ void main() {
     },
   );
 
+  test('Listen previews a device sound on a patch instrument, whole, and '
+      'Cancel sends the patch back', () async {
+    const pad = PatchSound(id: 'pad', params: [42, 60, 72]);
+    final sound = driftSound();
+    repository.apply(copyOf(pad));
+    await pump();
+    deviceCalls();
+    expect(repository.listen('a', sound), EngineResult.ok);
+    expect(repository.state.auditions, {'a': sound});
+    expect(deviceCalls(), ['setInstrumentDevice']);
+    expect(engine.simulatedDeviceValues(2), engineOrder(sound));
+    // A device draft is never taken on an audition.
+    expect(
+      repository.setDeviceParamDraft('a', 'Lfo_Rate', 9),
+      EngineResult.invalid,
+    );
+    repository.cancelAudition('a');
+    expect(engine.simulatedDevice(2), isNull);
+    expect(engine.simulatedParams(2), [42, 60, 72]);
+  });
+
+  test('Listen refuses a device sound this build cannot play', () async {
+    repository.apply(copyOf(const PatchSound(id: 'pad', params: [1, 2, 3])));
+    const unknown = AbletonSound(
+      device: 'InstrumentVector',
+      presetName: 'Glass',
+      values: {'Volume': 0.5},
+    );
+    expect(repository.listen('a', unknown), EngineResult.invalid);
+    expect(repository.auditionNew(unknown), isNull);
+  });
+
+  test('a new instrument audition plays a device sound in the first free '
+      'slot, and its notes reach it', () async {
+    await pump();
+    deviceCalls();
+    final sound = driftSound();
+    expect(repository.auditionNew(sound), 0);
+    expect(engine.simulatedDevice(0), InstrumentDevice.drift);
+    expect(engine.simulatedDeviceValues(0), engineOrder(sound));
+    expect(
+      repository.notes.press(InstrumentRepository.newAuditionId, [60]),
+      isNotNull,
+    );
+    repository.discardNewAudition();
+    expect(engine.simulatedDevice(0), isNull);
+  });
+
   test('an audition drops a device draft, and none is taken while it '
       'plays', () async {
     final sound = driftSound();
     repository.apply(copyOf(sound));
     await pump();
     repository.setDeviceParamDraft('a', 'Lfo_Rate', 9);
-    expect(repository.listen('a', 'pad'), EngineResult.ok);
+    expect(
+      repository.listen(
+        'a',
+        PatchSound(id: 'pad', params: repository.soundDefaults('pad')!),
+      ),
+      EngineResult.ok,
+    );
     expect(repository.state.deviceDrafts, isEmpty);
     expect(
       repository.setDeviceParamDraft('a', 'Lfo_Rate', 9),

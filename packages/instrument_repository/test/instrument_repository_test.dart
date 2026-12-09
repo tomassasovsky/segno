@@ -78,6 +78,13 @@ void main() {
   late OpenMidiCaptures captures;
   late InstrumentRepository repository;
 
+  /// Patch [id] with its defaults, as Listen previews it (an unknown id
+  /// with zeros).
+  PatchSound patch(String id) => PatchSound(
+    id: id,
+    params: repository.soundDefaults(id) ?? const [0, 0, 0],
+  );
+
   void tick() => snapshots.add(engine.snapshot());
 
   Future<void> pump() async {
@@ -306,7 +313,7 @@ void main() {
       repository.apply(two);
       await pump();
       repository
-        ..listen('a', 'lead')
+        ..listen('a', patch('lead'))
         ..setParamDraft('b', 0, 99);
       expect(patches()[0], lead);
       engine
@@ -339,7 +346,7 @@ void main() {
       expect(patches()[0], -1);
       expect(repository.workingCopy.byId('a')!.midi.enabled, isTrue);
       expect(engine.simulatedRoutes[0].midiEnabled, isTrue);
-      expect(repository.listen('a', 'theremin'), EngineResult.invalid);
+      expect(repository.listen('a', patch('theremin')), EngineResult.invalid);
     },
   );
 
@@ -347,7 +354,7 @@ void main() {
     test('plays in the first free slot and is never written', () async {
       repository.apply(two);
       await pump();
-      expect(repository.auditionNew('lead'), 1);
+      expect(repository.auditionNew(patch('lead')), 1);
       expect(repository.newAuditionSlot, 1);
       expect(patches(), [pad, lead, -1, keys, -1, -1, -1, -1]);
       expect(engine.simulatedParams(1), [72, 2, 25]);
@@ -359,7 +366,7 @@ void main() {
       expect(engine.snapshot().instruments.voices[1], 1);
       repository.notes.release(token!);
       // Another pick replaces the sound in the same slot.
-      expect(repository.auditionNew('keys'), 1);
+      expect(repository.auditionNew(patch('keys')), 1);
       expect(patches()[1], keys);
       repository.discardNewAudition();
       expect(repository.newAuditionSlot, isNull);
@@ -372,7 +379,7 @@ void main() {
     });
 
     test('refuses an unknown sound and a full set', () async {
-      expect(repository.auditionNew('theremin'), isNull);
+      expect(repository.auditionNew(patch('theremin')), isNull);
       repository.apply(
         InstrumentsWorkingCopy(
           instruments: [
@@ -386,12 +393,12 @@ void main() {
           ],
         ),
       );
-      expect(repository.auditionNew('lead'), isNull);
+      expect(repository.auditionNew(patch('lead')), isNull);
     });
 
     test('ends when a definition takes its slot', () async {
       await pump();
-      expect(repository.auditionNew('lead'), 0);
+      expect(repository.auditionNew(patch('lead')), 0);
       repository.apply(
         const InstrumentsWorkingCopy(
           instruments: [
@@ -412,15 +419,15 @@ void main() {
   test('Listen previews a sound, Cancel sends the saved one back', () async {
     repository.apply(two);
     await pump();
-    expect(repository.listen('a', 'lead'), EngineResult.ok);
+    expect(repository.listen('a', patch('lead')), EngineResult.ok);
     expect(patches()[0], lead);
     expect(engine.simulatedParams(0), [72, 2, 25]); // the lead's defaults
-    expect(repository.state.auditions, {'a': 'lead'});
+    expect(repository.state.auditions, {'a': patch('lead')});
     expect(repository.workingCopy, two);
     repository.cancelAudition('a');
     expect(patches()[0], pad);
     expect(engine.simulatedParams(0), [42, 60, 72]);
-    expect(repository.listen('zz', 'lead'), EngineResult.invalid);
+    expect(repository.listen('zz', patch('lead')), EngineResult.invalid);
   });
 
   test(
@@ -428,7 +435,7 @@ void main() {
     () async {
       repository.apply(two);
       await pump();
-      repository.listen('a', 'lead');
+      repository.listen('a', patch('lead'));
       final chosen = two.replace(
         two
             .byId('a')!

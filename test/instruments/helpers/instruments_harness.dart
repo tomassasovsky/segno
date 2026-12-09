@@ -45,12 +45,14 @@ MonitorCubit rigMonitors(InstrumentsRig rig) => MonitorCubit(
 )..projectFromRepository();
 
 /// Pumps Audio routing opened on Instruments over [rig] at console size,
-/// the appliance's build when [appliance].
+/// the appliance's build when [appliance], with the Live presets of
+/// [ableton] when given.
 Future<void> pumpInstruments(
   WidgetTester tester,
   InstrumentsRig rig, {
   bool appliance = false,
   MonitorCubit? monitors,
+  AbletonLibraryRepository? ableton,
 }) async {
   tester.view
     ..physicalSize = const Size(1920, 1080)
@@ -68,34 +70,37 @@ Future<void> pumpInstruments(
   final notices = NoticesCubit();
   addTearDown(() => unawaited(monitorCubit.close()));
   addTearDown(() => unawaited(notices.close()));
+  // The providers sit above the app, as the app's own do, so a route the
+  // page pushes (the device editor) reads them too.
   await tester.pumpWidget(
-    MaterialApp(
-      debugShowCheckedModeBanner: false,
-      localizationsDelegates: appLocalizationsDelegates,
-      supportedLocales: AppLocalizations.supportedLocales,
-      theme: ThemeData(
-        fontFamily: SurfaceTheme.displayFont,
-        extensions: [
-          SurfaceTheme.dark,
-          routingGraphThemeFromSurface(SurfaceTheme.dark),
-          SpacingTheme.standard,
-          NoticeTheme.standard,
-        ],
-      ),
-      home: MultiRepositoryProvider(
+    MultiRepositoryProvider(
+      providers: [
+        RepositoryProvider<LooperRepository>.value(value: rig.looper),
+        RepositoryProvider.value(value: rig.settings),
+        RepositoryProvider.value(value: rig.midi),
+        RepositoryProvider.value(value: ApplianceHost(isConsole: appliance)),
+        if (ableton != null) RepositoryProvider.value(value: ableton),
+      ],
+      child: MultiBlocProvider(
         providers: [
-          RepositoryProvider<LooperRepository>.value(value: rig.looper),
-          RepositoryProvider.value(value: rig.settings),
-          RepositoryProvider.value(value: rig.midi),
-          RepositoryProvider.value(value: ApplianceHost(isConsole: appliance)),
+          BlocProvider<LooperBloc>.value(value: bloc),
+          BlocProvider.value(value: monitorCubit),
+          BlocProvider.value(value: notices),
         ],
-        child: MultiBlocProvider(
-          providers: [
-            BlocProvider<LooperBloc>.value(value: bloc),
-            BlocProvider.value(value: monitorCubit),
-            BlocProvider.value(value: notices),
-          ],
-          child: const AudioRoutingPage(instruments: true),
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          theme: ThemeData(
+            fontFamily: SurfaceTheme.displayFont,
+            extensions: [
+              SurfaceTheme.dark,
+              routingGraphThemeFromSurface(SurfaceTheme.dark),
+              SpacingTheme.standard,
+              NoticeTheme.standard,
+            ],
+          ),
+          home: const AudioRoutingPage(instruments: true),
         ),
       ),
     ),

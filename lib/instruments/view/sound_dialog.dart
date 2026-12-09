@@ -5,6 +5,7 @@ import 'package:instrument_art/instrument_art.dart';
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/instruments/cubit/instruments_cubit.dart';
+import 'package:segno/instruments/view/ableton_section.dart';
 import 'package:segno/instruments/view/instrument_labels.dart';
 import 'package:segno/instruments/view/instrument_panel_widgets.dart';
 import 'package:segno/l10n/l10n.dart';
@@ -27,8 +28,9 @@ Future<void> showSoundDialog(BuildContext context) async {
 }
 
 /// The sound dialog: the families, the chosen family's sounds with their
-/// art, the audition row with Listen, and Cancel with Add instrument or
-/// Use sound. Picking a sound only picks it.
+/// art (or the Ableton section's Live presets, SEG-109 P6), the audition
+/// row with Listen, and Cancel with Add instrument or Use sound. Picking a
+/// sound only picks it.
 class SoundDialogView extends StatelessWidget {
   /// Creates a [SoundDialogView].
   const new({super.key});
@@ -52,22 +54,39 @@ class SoundDialogView extends StatelessWidget {
     final cubit = context.read<InstrumentsCubit>();
     final group = state.library.where((g) => g.family == dialog.family);
     final choice = dialog.choice;
+    final ableton = dialog.ableton;
+    final library = state.ableton;
+    final picked = state.pickedPreset;
     final unavailable =
         choice == null &&
         dialog.targetId != null &&
         state.runtime.unavailable.contains(dialog.targetId);
-    final status = unavailable
-        ? l10n.instrumentsLibraryUnavailable
-        : dialog.listening && choice != null
-        ? l10n.instrumentsLibraryAuditioning(soundName(l10n, choice))
-        : l10n.instrumentsLibraryChoose;
+    final status = ableton != null && library != null
+        ? l10n.instrumentsAbletonStatus(
+            abletonStatus(
+              l10n,
+              library,
+              ableton,
+              picked,
+              listening: dialog.listening,
+            ),
+          )
+        : l10n.instrumentsLibraryStatus(
+            unavailable
+                ? l10n.instrumentsLibraryUnavailable
+                : dialog.listening && choice != null
+                ? l10n.instrumentsLibraryAuditioning(soundName(l10n, choice))
+                : l10n.instrumentsLibraryChoose,
+          );
     final confirmLabel = dialog.adding
         ? l10n.instrumentsAdd
         : l10n.instrumentsUseSound;
+    final playable = state.dialogSound != null;
     void confirm() {
-      unawaited(
-        cubit.confirmDialog(name: soundName(l10n, dialog.choice ?? '')),
-      );
+      final name = ableton != null
+          ? picked?.name ?? ''
+          : soundName(l10n, dialog.choice ?? '');
+      unawaited(cubit.confirmDialog(name: name));
       Navigator.of(context).pop();
     }
 
@@ -118,37 +137,63 @@ class SoundDialogView extends StatelessWidget {
                                 width: 240,
                                 padding: 25,
                                 alignStart: true,
-                                autofocus: i == 0,
-                                selected: g.family == dialog.family,
-                                tone: g.family == dialog.family
+                                autofocus: i == 0 && ableton == null,
+                                selected:
+                                    ableton == null &&
+                                    g.family == dialog.family,
+                                tone:
+                                    ableton == null && g.family == dialog.family
                                     ? PanelButtonTone.selected
                                     : PanelButtonTone.plain,
                                 label: familyName(l10n, g.family),
                                 onTap: () => cubit.pickFamily(g.family),
                               ),
                             ),
-                        ],
-                      ),
-                    ),
-                    Positioned(
-                      left: 305,
-                      top: 104,
-                      width: 2 * 417 + 20,
-                      child: Wrap(
-                        spacing: 20,
-                        runSpacing: 20,
-                        children: [
-                          for (final sound
-                              in group.firstOrNull?.sounds ??
-                                  const <InstrumentSound>[])
-                            _SoundCard(
-                              sound: sound,
-                              selected: sound.id == choice,
-                              onTap: () => cubit.pickSound(sound.id),
+                          if (library != null)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 12),
+                              child: PanelButton(
+                                key: const Key('instruments_family_ableton'),
+                                width: 240,
+                                padding: 25,
+                                alignStart: true,
+                                selected: ableton != null,
+                                tone: ableton != null
+                                    ? PanelButtonTone.selected
+                                    : PanelButtonTone.plain,
+                                label: l10n.instrumentsAbletonFamily,
+                                onTap: cubit.openAbleton,
+                              ),
                             ),
                         ],
                       ),
                     ),
+                    if (ableton != null && library != null)
+                      Positioned(
+                        left: 305,
+                        top: 104,
+                        child: AbletonSection(library: library, at: ableton),
+                      )
+                    else
+                      Positioned(
+                        left: 305,
+                        top: 104,
+                        width: 2 * 417 + 20,
+                        child: Wrap(
+                          spacing: 20,
+                          runSpacing: 20,
+                          children: [
+                            for (final sound
+                                in group.firstOrNull?.sounds ??
+                                    const <InstrumentSound>[])
+                              _SoundCard(
+                                sound: sound,
+                                selected: sound.id == choice,
+                                onTap: () => cubit.pickSound(sound.id),
+                              ),
+                          ],
+                        ),
+                      ),
                     Positioned(
                       left: pad,
                       right: pad,
@@ -158,7 +203,7 @@ class SoundDialogView extends StatelessWidget {
                         children: [
                           Expanded(
                             child: PanelText(
-                              l10n.instrumentsLibraryStatus(status),
+                              status,
                               key: const Key('instruments_library_status'),
                               size: 22,
                             ),
@@ -170,7 +215,7 @@ class SoundDialogView extends StatelessWidget {
                             label: dialog.listening
                                 ? l10n.instrumentsStopListening
                                 : l10n.instrumentsListen,
-                            onTap: choice == null ? null : cubit.toggleListen,
+                            onTap: playable ? cubit.toggleListen : null,
                           ),
                         ],
                       ),
@@ -193,7 +238,7 @@ class SoundDialogView extends StatelessWidget {
                             padding: 24,
                             tone: PanelButtonTone.selected,
                             label: confirmLabel,
-                            onTap: choice == null ? null : confirm,
+                            onTap: playable ? confirm : null,
                           ),
                         ],
                       ),

@@ -14,32 +14,38 @@ export 'package:segno/instruments/cubit/instruments_page_state.dart';
 int auditionNote(InstrumentSound? sound) => sound?.isDrums ?? false ? 36 : 60;
 
 /// The Instruments page (#1197 Part 7a): the strip, the selected
-/// instrument's sound card, the sound dialog with Listen, and the touch
-/// keyboard.
+/// instrument's sound card, the sound dialog with Listen and its Ableton
+/// section (SEG-109 P6), and the touch keyboard.
 ///
 /// Definitions change through [InstrumentSettings], which saves them; drafts,
 /// auditions and notes go to its repository, which never saves them.
 class InstrumentsCubit extends Cubit<InstrumentsPageState> {
-  /// Creates an [InstrumentsCubit].
+  /// Creates an [InstrumentsCubit]; [ableton] lists the Live presets of
+  /// the dialog's Ableton section, which a build without it does not show.
   new({
     required InstrumentSettings settings,
     required MidiDeviceRepository midi,
+    AbletonLibraryRepository? ableton,
   }) : _settings = settings,
        _instruments = settings.repository,
-       super(_initial(settings.repository, midi.connection)) {
+       _ableton = ableton,
+       super(_initial(settings.repository, midi.connection, ableton)) {
     _subscriptions.addAll([
       _instruments.states.listen(_onRuntime),
       midi.connections.listen(_onMidi),
+      ?ableton?.libraries.listen(_onAbleton),
     ]);
   }
 
   static InstrumentsPageState _initial(
     InstrumentRepository repository,
     MidiConnection midi,
+    AbletonLibraryRepository? ableton,
   ) {
     final sounds = repository.sounds;
     return InstrumentsPageState(
       runtime: repository.state,
+      ableton: ableton?.library,
       library: [
         for (final family in SoundFamily.values)
           if (sounds.any((s) => s.family == family))
@@ -63,6 +69,7 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
 
   final InstrumentSettings _settings;
   final InstrumentRepository _instruments;
+  final AbletonLibraryRepository? _ableton;
   final _subscriptions = <StreamSubscription<Object?>>[];
 
   /// Touch notes sounding, by pointer: the note's token.
@@ -90,6 +97,10 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
         dialog: ended ? () => dialog.copyWith(listening: false) : null,
       ),
     );
+  }
+
+  void _onAbleton(AbletonLibrary library) {
+    if (!isClosed) emit(state.copyWith(ableton: () => library));
   }
 
   void _onMidi(MidiConnection midi) {
@@ -138,7 +149,8 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
   }
 
   /// Opens the sound dialog for the selected instrument, on its sound; an
-  /// instrument whose sound this build lacks opens with nothing picked.
+  /// instrument whose sound this build lacks opens with nothing picked. One
+  /// playing a Live preset opens in the Ableton section ([_browseTo]).
   void openChooseSound() {
     final instrument = state.selected;
     if (state.dialog != null ||
@@ -156,9 +168,45 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
           targetId: instrument.id,
           family: family,
           choice: sound?.id,
+          ableton: switch (instrument.sound) {
+            final AbletonSound preset when state.ableton != null => _browseTo(
+              preset,
+            ),
+            _ => null,
+          },
         ),
       ),
     );
+  }
+
+  /// Where the Ableton section opens for [sound]: the folder of the listed
+  /// preset holding exactly its values (else the first of its name),
+  /// picked; its device when none is listed; the device list when its
+  /// device has no presets listed.
+  AbletonBrowse _browseTo(AbletonSound sound) {
+    final device = state.ableton?.byDevice(sound.device);
+    if (device == null) return const AbletonBrowse();
+    AbletonPresetEntry? named;
+    for (final folder in device.folders) {
+      for (final entry in folder.presets) {
+        if (entry.sound == sound) {
+          return AbletonBrowse(
+            device: device.device,
+            folder: folder.name,
+            pick: entry.path,
+          );
+        }
+        if (entry.name == sound.presetName) named ??= entry;
+      }
+    }
+    if (named case final entry?) {
+      return AbletonBrowse(
+        device: device.device,
+        folder: entry.folder,
+        pick: entry.path,
+      );
+    }
+    return AbletonBrowse(device: device.device);
   }
 
   InstrumentSound? get _firstSound =>
@@ -167,7 +215,9 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
   /// Shows [family]'s sounds and picks its first (the reference's choice).
   void pickFamily(SoundFamily family) {
     final dialog = state.dialog;
-    if (dialog == null || dialog.family == family) return;
+    if (dialog == null || (dialog.family == family && dialog.ableton == null)) {
+      return;
+    }
     final group = state.library.where((g) => g.family == family).firstOrNull;
     if (group == null) return;
     _stopListening();
@@ -176,9 +226,66 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
         dialog: () => state.dialog!.copyWith(
           family: family,
           choice: () => group.sounds.first.id,
+          ableton: () => null,
         ),
       ),
     );
+  }
+
+  /// Shows the Ableton section's device list, with nothing picked; ignored
+  /// where it is shown already, or in a build that reads no presets.
+  void openAbleton() {
+    final dialog = state.dialog;
+    if (dialog == null || dialog.ableton != null || state.ableton == null) {
+      return;
+    }
+    _stopListening();
+    emit(
+      state.copyWith(
+        dialog: () =>
+            state.dialog!.copyWith(ableton: () => const AbletonBrowse()),
+      ),
+    );
+  }
+
+  /// Goes to a level of the Ableton section: the device list, [device]'s
+  /// folders, or its [folder]'s presets, with nothing picked.
+  void browseAbleton({String? device, String? folder}) {
+    final dialog = state.dialog;
+    final at = AbletonBrowse(device: device, folder: folder);
+    if (dialog == null || dialog.ableton == null || dialog.ableton == at) {
+      return;
+    }
+    _stopListening();
+    emit(
+      state.copyWith(dialog: () => state.dialog!.copyWith(ableton: () => at)),
+    );
+  }
+
+  /// Picks the preset at [path] in the open folder. A preset that cannot
+  /// play is picked too, so the status line says why, but Listen and the
+  /// confirm stay off.
+  void pickPreset(String path) {
+    final dialog = state.dialog;
+    final at = dialog?.ableton;
+    if (dialog == null || at == null || at.folder == null || at.pick == path) {
+      return;
+    }
+    _stopListening();
+    emit(
+      state.copyWith(
+        dialog: () => state.dialog!.copyWith(
+          ableton: () =>
+              AbletonBrowse(device: at.device, folder: at.folder, pick: path),
+        ),
+      ),
+    );
+  }
+
+  /// Reads Internal and every plugged-in drive for presets again (Look
+  /// again).
+  void lookAgain() {
+    if (_ableton case final library?) unawaited(library.rescan());
   }
 
   /// Picks [soundId]. Picking only picks: Listen auditions it.
@@ -194,23 +301,27 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
   }
 
   /// Starts or stops the audition of the picked sound, holding
-  /// [auditionNote] until stopped. Choosing a sound plays it on the
-  /// instrument; adding plays it as a new instrument that is never saved
-  /// ([InstrumentSettings.auditionNew]). Ignored while Use sound runs.
+  /// [auditionNote] until stopped (C3 for a Live preset). Choosing a sound
+  /// plays it on the instrument; adding plays it as a new instrument that
+  /// is never saved ([InstrumentSettings.auditionNew]). Ignored while Use
+  /// sound runs, and with nothing playable picked.
   void toggleListen() {
     final dialog = state.dialog;
-    final choice = dialog?.choice;
-    if (dialog == null || choice == null || _pending != null) return;
+    final sound = state.dialogSound;
+    if (dialog == null || sound == null || _pending != null) return;
     if (dialog.listening) {
       _stopListening();
       return;
     }
-    final note = auditionNote(state.sound(choice));
+    final note = switch (sound) {
+      PatchSound(:final id) => auditionNote(state.sound(id)),
+      AbletonSound() => auditionNote(null),
+    };
     if (dialog.targetId case final target?) {
-      if (!_instruments.listen(target, choice).isOk) return;
+      if (!_instruments.listen(target, sound).isOk) return;
       _auditionToken = _instruments.notes.press(target, [note]);
     } else {
-      final refused = switch (_settings.auditionNew(choice, note: note)) {
+      final refused = switch (_settings.auditionNew(sound, note: note)) {
         NewAudition.playing => null,
         NewAudition.full => InstrumentsNotice.full,
         NewAudition.tombstoned => InstrumentsNotice.tombstoned,
@@ -224,11 +335,18 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
     emit(state.copyWith(dialog: () => dialog.copyWith(listening: true)));
   }
 
-  /// Adds an instrument playing [soundId] named [name] (numbered when the
+  /// Adds an instrument playing [sound] named [name] (numbered when the
   /// name is taken) and returns its id, or tells why it could not.
-  Future<String?> _add(String soundId, String name) async {
+  Future<String?> _add(Sound sound, String name) async {
     final before = {for (final i in _settings.confirmed.instruments) i.id};
-    final added = await _settings.add(soundId: soundId, name: _unique(name));
+    final unique = _unique(name);
+    final added = await switch (sound) {
+      PatchSound(:final id) => _settings.add(soundId: id, name: unique),
+      final AbletonSound preset => _settings.addAbletonPreset(
+        sound: preset,
+        name: unique,
+      ),
+    };
     if (isClosed) return null;
     if (added.refusal != null) {
       _tell(
@@ -272,36 +390,44 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
   }
 
   /// Adds an instrument named [name] playing the picked sound, or gives the
-  /// selected instrument the picked sound with its defaults. One at a time:
-  /// the dialog and Listen wait until it is done.
+  /// selected instrument the picked sound: a Segno sound with its defaults,
+  /// or a Live preset's values. One at a time: the dialog and Listen wait
+  /// until it is done.
   Future<void> confirmDialog({required String name}) {
     final dialog = state.dialog;
-    final choice = dialog?.choice;
-    if (dialog == null || choice == null || _pending != null) {
+    final sound = state.dialogSound;
+    if (dialog == null || sound == null || _pending != null) {
       return Future<void>.value();
     }
     _stopListening();
     emit(state.copyWith(dialog: () => null, saving: true));
-    return _pending = _confirm(dialog, choice, name).whenComplete(() {
+    return _pending = _confirm(dialog, sound, name).whenComplete(() {
       _pending = null;
       if (!isClosed) emit(state.copyWith(saving: false));
     });
   }
 
-  Future<void> _confirm(SoundDialog dialog, String choice, String name) async {
+  Future<void> _confirm(SoundDialog dialog, Sound sound, String name) async {
     final target = dialog.targetId;
     if (target == null) {
-      final id = await _add(choice, name);
+      final id = await _add(sound, name);
       if (id != null && !isClosed) emit(state.copyWith(selectedId: () => id));
       return;
     }
     final instrument = _settings.confirmed.byId(target);
     if (instrument == null) return;
-    if (instrument.soundId == choice &&
-        !state.runtime.unavailable.contains(target)) {
-      return;
-    }
-    _told(await _settings.chooseSound(target, choice));
+    final same = switch (sound) {
+      PatchSound(:final id) => instrument.soundId == id,
+      AbletonSound() => instrument.sound == sound,
+    };
+    if (same && !state.runtime.unavailable.contains(target)) return;
+    _told(await switch (sound) {
+      PatchSound(:final id) => _settings.chooseSound(target, id),
+      final AbletonSound preset => _settings.chooseAbletonPreset(
+        target,
+        preset,
+      ),
+    });
   }
 
   /// [base], or [base] with the next free number when another instrument

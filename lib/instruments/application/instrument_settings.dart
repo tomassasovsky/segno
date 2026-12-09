@@ -109,6 +109,10 @@ class InstrumentSettings {
   /// The instruments transaction.
   final SettingsOwner<InstrumentsWorkingCopy, String?> owner;
 
+  /// Whether the device editor shows its touch keyboard: remembered while
+  /// the console is on, never saved (hidden at start).
+  bool editorKeyboard = false;
+
   /// The owners in the registry's fixed order.
   List<SettingsOwner<Object, Object?>> get owners => [owner];
 
@@ -204,7 +208,7 @@ class InstrumentSettings {
   /// Whether [auditionNew]'s audition plays now.
   bool get auditioningNew => _audition != null;
 
-  /// Auditions [soundId] as a new instrument, saving nothing, holding [note]
+  /// Auditions [sound] as a new instrument, saving nothing, holding [note]
   /// until [discardNewAudition]: the repository loads it in the first free
   /// slot ([InstrumentRepository.auditionNew]) and the looper opens that
   /// source's live monitor to outputs 1-2 in the engine alone
@@ -212,11 +216,11 @@ class InstrumentSettings {
   /// saves it. The level stays the source's own (unity on a free slot), as
   /// it is the mix's and the mix saves what it is given. A refusal leaves
   /// nothing playing.
-  NewAudition auditionNew(String soundId, {required int note}) {
+  NewAudition auditionNew(Sound sound, {required int note}) {
     discardNewAudition();
-    final slot = repository.auditionNew(soundId);
+    final slot = repository.auditionNew(sound);
     if (slot == null) {
-      if (repository.soundDefaults(soundId) == null) return NewAudition.refused;
+      if (!repository.plays(sound)) return NewAudition.refused;
       // The rule [add] answers with (`InstrumentsWorkingCopy.add`).
       return owner.live.tombstones.isEmpty
           ? NewAudition.full

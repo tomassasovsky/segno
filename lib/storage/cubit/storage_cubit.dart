@@ -86,6 +86,7 @@ class StorageCubit({
         : null;
     final spaces = <int, StorageVolume>{};
     final holders = <int, Set<WritePurpose>>{};
+    final readers = <int, Set<ReadPurpose>>{};
     for (final volume in state.volumes) {
       final destination = StorageDestination.removable(volume.generation);
       if (await _repository.space(destination) case final space?) {
@@ -94,6 +95,10 @@ class StorageCubit({
       final leases = _repository.leasesOn(destination);
       if (leases.isNotEmpty) {
         holders[volume.generation] = {for (final l in leases) l.purpose};
+      }
+      final reads = _repository.readersOn(volume.generation);
+      if (reads.isNotEmpty) {
+        readers[volume.generation] = {for (final r in reads) r.purpose};
       }
     }
     if (isClosed) return;
@@ -105,6 +110,7 @@ class StorageCubit({
         recordingTime: () => time,
         lowInternalSpace: StorageRepository.isLowInternalSpace(internal),
         holders: holders,
+        readers: readers,
       ),
     );
   }

@@ -13,8 +13,12 @@ class PanelText extends StatelessWidget {
     this.color,
     this.mono = false,
     this.align,
+    this.maxLines = 1,
     super.key,
   });
+
+  /// The most lines it wraps to.
+  final int maxLines;
 
   /// The text.
   final String text;
@@ -34,7 +38,7 @@ class PanelText extends StatelessWidget {
   @override
   Widget build(BuildContext context) => AppText(
     text,
-    maxLines: 1,
+    maxLines: maxLines,
     overflow: TextOverflow.ellipsis,
     textAlign: align,
     style: TextStyle(
@@ -85,6 +89,7 @@ class PanelButton extends StatelessWidget {
     this.selected,
     this.lineColor,
     this.autofocus = false,
+    this.focusNode,
     super.key,
   });
 
@@ -93,6 +98,9 @@ class PanelButton extends StatelessWidget {
 
   /// Whether the encoder starts on this button when its dialog opens.
   final bool autofocus;
+
+  /// The node it focuses with, when its owner moves focus to it.
+  final FocusNode? focusNode;
 
   /// The pen's width, or null for the face's width plus [padding].
   final double? width;
@@ -188,6 +196,7 @@ class PanelButton extends StatelessWidget {
       child: LoopFocusable(
         enabled: enabled,
         autofocus: autofocus,
+        focusNode: focusNode,
         radius: radius,
         onActivate: onTap ?? () {},
         child: Material(
@@ -270,8 +279,12 @@ class PanelSegment<T> extends StatelessWidget {
     required this.keyOf,
     required this.selected,
     required this.onSelected,
+    this.height = 72,
     super.key,
   });
+
+  /// The box's height, its 4 px inset included.
+  final double height;
 
   /// The options, in order.
   final List<T> values;
@@ -318,7 +331,7 @@ class PanelSegment<T> extends StatelessWidget {
                   onTap: () => onSelected(values[i]),
                   child: Container(
                     width: widths[i],
-                    height: 64,
+                    height: height - 8,
                     alignment: Alignment.center,
                     decoration: values[i] == selected
                         ? BoxDecoration(

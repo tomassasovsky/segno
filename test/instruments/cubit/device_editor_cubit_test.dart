@@ -1,0 +1,149 @@
+import 'package:bloc_test/bloc_test.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:instrument_repository/instrument_repository.dart';
+import 'package:segno/instruments/cubit/device_editor_cubit.dart';
+
+import '../helpers/ableton_presets.dart';
+import '../helpers/instruments_rig.dart';
+
+void main() {
+  late InstrumentsRig rig;
+  late List<AbletonParameter> drift;
+  late AbletonSound glassSub;
+  late String id;
+
+  Future<void> settle() => Future<void>.delayed(Duration.zero);
+
+  setUp(() async {
+    rig = InstrumentsRig();
+    await rig.start();
+    drift = rig.instruments.parametersOfDevice('Drift');
+    glassSub = driftSoundOf(drift, bassPresets[2]);
+    await rig.settings.addAbletonPreset(sound: glassSub, name: 'Glass Sub');
+    await settle();
+    id = rig.stored.instruments.single.id;
+  });
+
+  tearDown(() => rig.dispose());
+
+  DeviceEditorCubit build() =>
+      DeviceEditorCubit(settings: rig.settings, instrumentId: id);
+
+  test('starts on the instrument, its parameters and its values', () async {
+    final cubit = build();
+    expect(cubit.state.sound, glassSub);
+    expect(cubit.state.parameters, drift);
+    expect(cubit.state.values, glassSub.values);
+    expect(cubit.state.parameter('Filter_Frequency'), isNotNull);
+    expect(cubit.state.parameter('Nope'), isNull);
+    expect(cubit.state.keyboard, isFalse);
+    await cubit.close();
+  });
+
+  blocTest<DeviceEditorCubit, DeviceEditorState>(
+    'a move is heard and named, not saved; letting go saves it',
+    build: build,
+    act: (cubit) async {
+      cubit.move('Filter_Resonance', 0.6);
+      await settle();
+      expect(rig.stored.byId(id)!.sound, glassSub);
+      expect(rig.instruments.state.deviceDrafts[id], isNotNull);
+      await cubit.commit('Filter_Resonance', 0.7);
+      await settle();
+    },
+    verify: (cubit) {
+      expect(cubit.state.moving, isNull);
+      expect(cubit.state.saveFailed, isFalse);
+      expect(cubit.state.values['Filter_Resonance'], 0.7);
+      expect(
+        (rig.stored.byId(id)!.sound as AbletonSound).values['Filter_Resonance'],
+        0.7,
+      );
+      expect(rig.instruments.state.deviceDrafts, isEmpty);
+    },
+  );
+
+  blocTest<DeviceEditorCubit, DeviceEditorState>(
+    'a move names its control until it is let go',
+    build: build,
+    act: (cubit) => cubit.move('Lfo_Amount', 0.5),
+    verify: (cubit) {
+      expect(cubit.state.moving, 'Lfo_Amount');
+      expect(cubit.state.values['Lfo_Amount'], 0.5);
+    },
+  );
+
+  blocTest<DeviceEditorCubit, DeviceEditorState>(
+    'a parameter the device lacks is refused',
+    build: build,
+    act: (cubit) async {
+      cubit.move('Nope', 1);
+      await cubit.commit('Nope', 1);
+    },
+    expect: () => <DeviceEditorState>[],
+  );
+
+  blocTest<DeviceEditorCubit, DeviceEditorState>(
+    'a write that fails says so; the edit still plays',
+    build: build,
+    act: (cubit) async {
+      rig.store.failing.add('instruments.working_copy');
+      await cubit.commit('Lfo_Amount', 0.9);
+      await settle();
+    },
+    verify: (cubit) {
+      expect(cubit.state.saveFailed, isTrue);
+      expect(cubit.state.moving, isNull);
+      expect(
+        (rig.stored.byId(id)!.sound as AbletonSound).values['Lfo_Amount'],
+        glassSub.values['Lfo_Amount'],
+      );
+    },
+  );
+
+  blocTest<DeviceEditorCubit, DeviceEditorState>(
+    'cancel drops the draft: the saved values play again',
+    build: build,
+    act: (cubit) async {
+      cubit.move('Global_Volume', 0.1);
+      await settle();
+      cubit.cancel();
+      await settle();
+    },
+    verify: (cubit) {
+      expect(cubit.state.moving, isNull);
+      expect(cubit.state.values, glassSub.values);
+      expect(rig.instruments.state.deviceDrafts, isEmpty);
+    },
+  );
+
+  test('closing mid-move drops the draft', () async {
+    final cubit = build()..move('Global_Volume', 0.1);
+    await settle();
+    expect(rig.instruments.state.deviceDrafts, contains(id));
+    await cubit.close();
+    expect(rig.instruments.state.deviceDrafts, isEmpty);
+    expect(rig.stored.byId(id)!.sound, glassSub);
+  });
+
+  test('the keyboard is remembered while the console is on', () async {
+    final first = build()..toggleKeyboard();
+    expect(first.state.keyboard, isTrue);
+    await first.close();
+    final second = build();
+    expect(second.state.keyboard, isTrue);
+    second.toggleKeyboard();
+    expect(rig.settings.editorKeyboard, isFalse);
+    await second.close();
+  });
+
+  test('an instrument given a Segno sound leaves nothing to edit', () async {
+    final cubit = build();
+    await rig.settings.chooseSound(id, 'keys');
+    await settle();
+    expect(cubit.state.instrument, isNull);
+    expect(cubit.state.sound, isNull);
+    expect(cubit.state.parameters, isEmpty);
+    await cubit.close();
+  });
+}

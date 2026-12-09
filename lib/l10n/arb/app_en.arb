@@ -9548,5 +9548,236 @@
     "instrumentsNoticeAuditionFailed": "Could not play this sound. Try Listen again.",
     "@instrumentsNoticeAuditionFailed": {
         "description": "Listen in Add instrument could not open the sound's live monitor."
+    },
+    "instrumentsAbletonFamily": "Ableton",
+    "@instrumentsAbletonFamily": {
+        "description": "The sound library's section of Live device presets, after the Segno families."
+    },
+    "instrumentsAbletonStatus": "Ableton presets · {status}",
+    "@instrumentsAbletonStatus": {
+        "description": "The sound dialog's status line in the Ableton section.",
+        "placeholders": {
+            "status": {
+                "type": "String"
+            }
+        }
+    },
+    "instrumentsAbletonChooseDevice": "Choose a device",
+    "@instrumentsAbletonChooseDevice": {
+        "description": "Status in the Ableton section while the device list shows."
+    },
+    "instrumentsAbletonChooseFolder": "Choose a folder",
+    "@instrumentsAbletonChooseFolder": {
+        "description": "Status in the Ableton section while a device's folders show."
+    },
+    "instrumentsAbletonChoosePreset": "Choose a preset",
+    "@instrumentsAbletonChoosePreset": {
+        "description": "Status in the Ableton section while a folder's presets show and none is picked."
+    },
+    "instrumentsAbletonPicked": "{name} · {detail}",
+    "@instrumentsAbletonPicked": {
+        "description": "Status for a picked preset: its name, then where it is or why it cannot play.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "detail": {
+                "type": "String"
+            }
+        }
+    },
+    "instrumentsAbletonNoPresetsStatus": "No presets found",
+    "@instrumentsAbletonNoPresetsStatus": {
+        "description": "Status in the Ableton section when no preset was found anywhere."
+    },
+    "instrumentsAbletonScanning": "Looking for presets…",
+    "@instrumentsAbletonScanning": {
+        "description": "Shown at the right of the breadcrumb while Internal or a drive is being read."
+    },
+    "instrumentsAbletonPresetCount": "{count, plural, =1{1 preset} other{{count} presets}}",
+    "@instrumentsAbletonPresetCount": {
+        "description": "How many presets a device or a folder holds.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "instrumentsAbletonOtherPresets": "Other presets",
+    "@instrumentsAbletonOtherPresets": {
+        "description": "The folder row for presets at the top of Internal or a drive, outside any folder."
+    },
+    "instrumentsAbletonDeviceNotSupported": "This device is not supported yet",
+    "@instrumentsAbletonDeviceNotSupported": {
+        "description": "Why a device, a rack or a preset cannot play: this version has no such device yet."
+    },
+    "instrumentsAbletonPresetUnreadable": "This preset could not be read",
+    "@instrumentsAbletonPresetUnreadable": {
+        "description": "Why a preset of a supported device cannot play: a value is missing or unreadable."
+    },
+    "instrumentsAbletonPlaceInternal": "Internal",
+    "@instrumentsAbletonPlaceInternal": {
+        "description": "The chip of a preset found in Internal's presets folder."
+    },
+    "instrumentsAbletonPlaceUsb": "USB · {label}",
+    "@instrumentsAbletonPlaceUsb": {
+        "description": "The chip of a preset found on a USB drive; label is the drive's name.",
+        "placeholders": {
+            "label": {
+                "type": "String"
+            }
+        }
+    },
+    "instrumentsAbletonEmptyTitle": "No Ableton presets found",
+    "@instrumentsAbletonEmptyTitle": {
+        "description": "Title of the Ableton section when no preset was found."
+    },
+    "instrumentsAbletonEmptyWhere": "Put Live device presets (.adv files) in the presets folder on Internal, or on a USB drive and plug the drive in. Segno looks in every folder on the drive.",
+    "@instrumentsAbletonEmptyWhere": {
+        "description": "Where to put Live presets, in the empty Ableton section."
+    },
+    "instrumentsAbletonEmptyDevices": "Presets of Drift play now. Presets of other devices are listed and marked as not supported yet.",
+    "@instrumentsAbletonEmptyDevices": {
+        "description": "Which presets play, in the empty Ableton section."
+    },
+    "instrumentsAbletonLookAgain": "Look again",
+    "@instrumentsAbletonLookAgain": {
+        "description": "Reads Internal and every plugged-in drive for presets again."
+    },
+    "instrumentsEditSound": "Edit sound",
+    "@instrumentsEditSound": {
+        "description": "The card row of an instrument playing a Live device preset; opens the device editor."
+    },
+    "instrumentsEditSoundDetail": "{device} · {groups}",
+    "@instrumentsEditSoundDetail": {
+        "description": "Under Edit sound: the device's name, then the editor's groups joined with commas.",
+        "placeholders": {
+            "device": {
+                "type": "String"
+            },
+            "groups": {
+                "type": "String"
+            }
+        }
+    },
+    "driftEditorKeyboard": "Keyboard",
+    "@driftEditorKeyboard": {
+        "description": "Shows or hides the touch keyboard under the device editor."
+    },
+    "driftEditorSubtitle": "{device} · {instrument}",
+    "@driftEditorSubtitle": {
+        "description": "Under the device editor's title: the device, then the instrument's name.",
+        "placeholders": {
+            "device": {
+                "type": "String"
+            },
+            "instrument": {
+                "type": "String"
+            }
+        }
+    },
+    "driftEditorSaved": "Saved",
+    "@driftEditorSaved": {
+        "description": "The device editor's feedback line once a change is written."
+    },
+    "driftEditorNotSaved": "Not saved · the change plays until you leave",
+    "@driftEditorNotSaved": {
+        "description": "The device editor's feedback line when a change could not be written."
+    },
+    "driftEditorChanging": "Changing {control} · heard now",
+    "@driftEditorChanging": {
+        "description": "The device editor's feedback line while a control moves.",
+        "placeholders": {
+            "control": {
+                "type": "String"
+            }
+        }
+    },
+    "driftEditorHint": "Moving a control is heard at once. The sound is saved when you let go.",
+    "@driftEditorHint": {
+        "description": "The device editor's hint at the right of the feedback line."
+    },
+    "driftTab": "{tab, select, oscillators{Oscillators} mixer{Mixer} filter{Filter} envelopes{Envelopes} lfo{LFO} modMatrix{Mod matrix} voice{Voice} other{Group}}",
+    "@driftTab": {
+        "description": "A tab of the Drift editor, one per group of Drift's controls.",
+        "placeholders": {
+            "tab": {
+                "type": "String"
+            }
+        }
+    },
+    "driftRow": "{row, select, osc1{Oscillator 1} osc2{Oscillator 2} pitchMod{Pitch mod} noise{Noise} lowPass{Low-pass} highPass{High-pass} modulation{Modulation} env1{Envelope 1} env2{Envelope 2} cycling{Cycling envelope} cycleShape{Cycle shape} lfo{LFO} rate{Rate} slot1{Slot 1} slot2{Slot 2} slot3{Slot 3} voices{Voices} depth{Depth} pitchLevel{Pitch and level} engine{Engine} other{Controls}}",
+    "@driftRow": {
+        "description": "The name of a row of controls in the Drift editor.",
+        "placeholders": {
+            "row": {
+                "type": "String"
+            }
+        }
+    },
+    "driftControl": "{control, select, wave{Wave} shape{Shape} shapeMod{Shape mod} shapeModSource{Shape mod source} octave{Octave} detune{Detune} source1{Source 1} amount1{Amount 1} source2{Source 2} amount2{Amount 2} enabled{Enabled} level{Level} intoFilter{Into filter} type{Type} frequency{Frequency} resonance{Resonance} keyTracking{Key tracking} attack{Attack} decay{Decay} sustain{Sustain} release{Release} mode{Mode} rateMode{Rate mode} rate{Rate} ratio{Ratio} period{Time} syncedRate{Synced rate} midPoint{Mid point} hold{Hold} amount{Amount} retrigger{Retrigger} source{Source} target{Target} voiceMode{Voice mode} voiceCount{Voice count} glide{Glide} legato{Legato} monoDepth{Mono depth} stereoDepth{Stereo depth} unisonDepth{Unison depth} drift{Drift} transpose{Transpose} pitchBendRange{Pitch bend range} volume{Volume} velocityToVolume{Velocity to volume} resetPhase{Reset oscillator phase} highQuality{High quality} other{Control}}",
+    "@driftControl": {
+        "description": "The name of one control in the Drift editor.",
+        "placeholders": {
+            "control": {
+                "type": "String"
+            }
+        }
+    },
+    "driftOption": "{option, select, sine{Sine} triangle{Triangle} sharkTooth{Shark tooth} saturated{Saturated} saw{Saw} pulse{Pulse} rectangle{Rectangle} env1{Env 1} env2Cyc{Env 2 / Cyc} lfo{LFO} key{Key} velocity{Velocity} modwheel{Modwheel} pressure{Pressure} slide{Slide} none{None} osc1Gain{Osc 1 Gain} osc1Shape{Osc 1 Shape} osc2Gain{Osc 2 Gain} osc2Detune{Osc 2 Detune} noiseGain{Noise Gain} lpFrequency{LP Frequency} lpResonance{LP Resonance} hpFrequency{HP Frequency} lfoRate{LFO Rate} cycEnvRate{Cyc Env Rate} mainVolume{Main Volume} poly{Poly} mono{Mono} stereo{Stereo} unison{Unison} filterOne{I} filterTwo{II} envelope{Envelope} cycling{Cycling} frequency{Frequency} timeMode{Time} ratio{Ratio} sync{Sync} sawUp{Saw up} sawDown{Saw down} square{Square} randomSteps{Random steps} randomSmooth{Random smooth} fallOnce{Fall once} fallOnceCurved{Fall once, curved} other{Option}}",
+    "@driftOption": {
+        "description": "One option of a Drift editor picker or selector, in Segno's words for what the engine does.",
+        "placeholders": {
+            "option": {
+                "type": "String"
+            }
+        }
+    },
+    "driftSyncBars": "{count, plural, =1{1 bar} other{{count} bars}}",
+    "@driftSyncBars": {
+        "description": "A synced rate of whole bars.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "driftSyncBarAndHalf": "1.5 bars",
+    "@driftSyncBarAndHalf": {
+        "description": "A synced rate of a bar and a half (a dotted whole note)."
+    },
+    "driftSyncDotted": "{note} D",
+    "@driftSyncDotted": {
+        "description": "A dotted note division, such as 1/4 D; note is the plain division.",
+        "placeholders": {
+            "note": {
+                "type": "String"
+            }
+        }
+    },
+    "driftSyncTriplet": "{note} T",
+    "@driftSyncTriplet": {
+        "description": "A triplet note division, such as 1/8 T; note is the plain division.",
+        "placeholders": {
+            "note": {
+                "type": "String"
+            }
+        }
+    },
+    "storagePurposePresetScan": "looking for presets",
+    "@storagePurposePresetScan": {
+        "description": "What reads a drive without holding it: the Ableton library looking for Live presets (Eject stays available)."
+    },
+    "storageUsbReading": "{label} · {purpose}",
+    "@storageUsbReading": {
+        "description": "Under a drive something reads without holding it; label is the drive line, purpose what reads it.",
+        "placeholders": {
+            "label": {
+                "type": "String"
+            },
+            "purpose": {
+                "type": "String"
+            }
+        }
     }
 }
