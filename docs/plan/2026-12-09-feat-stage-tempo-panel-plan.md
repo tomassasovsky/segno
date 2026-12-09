@@ -34,14 +34,17 @@ layout and the wording; the app's own widgets, theme and notices draw it.
    same reasons. With Start recording on Sound, the Count-in row carries
    `loopTempoCountInSoundNote`.
 4. **The footer.** The tempo block reads
-   `84.0 BPM  4/4 · Count-in 1 bar · Click: Recording`. Its slot takes half
-   the strip and the clock, the output level and the mode pill share the
-   other half, so the longer text fits in English and Spanish; what does not
-   fit is ellipsized inside the slot.
+   `84.0 BPM  4/4 · Count-in 1 bar · Click: Recording`. Its slot takes two
+   of the strip's five shares and the clock, the output level and the mode
+   pill one each, which keeps the clock on the stage's centre line. The
+   count-in and click are at 20 px, so the longest pair in Spanish fits at
+   1920 px; in a narrower window what does not fit is shortened with an
+   ellipsis inside the slot.
 5. **The count-in while it runs.** The top bar's centre shows `Count-in 4` in
-   place of the session name for the count-in's beats. The footer no longer
-   swaps the signature for the count, since it now names the count-in
-   setting.
+   place of the session name for the count-in's beats, and over a standing
+   must-act message; a passing message takes the line for its time. The
+   footer no longer swaps the signature for the count, since it now names
+   the count-in setting.
 
 ## Files
 
@@ -67,8 +70,8 @@ layout and the wording; the app's own widgets, theme and notices draw it.
 The owner answered these on 2026-12-09.
 
 1. **Tempo changes while loops play.** Minus, plus and Tap act at once while
-   recorded loops follow the tempo, as on the readout. The panel shows
-   "Changing the tempo retimes the recorded loops." in amber under the
+   recorded loops follow the tempo, as on the readout. The panel shows the
+   readout's sentence for this (`readoutPanelRetimes`) in amber under the
    tempo.
 2. **Step size.** 1 BPM a press. Holding repeats (after 400 ms, then every
    100 ms, the readout's timing) and stops at 30 and 300. Tenths and an
