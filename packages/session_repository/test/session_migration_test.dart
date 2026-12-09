@@ -526,10 +526,10 @@ void main() {
       });
       // Nothing else changed: the converted manifest is the original with
       // the new version and the new field.
-      expect(
-        {...conversion.manifest}..remove('instruments'),
-        {...original, 'version': 20},
-      );
+      expect({...conversion.manifest}..remove('instruments'), {
+        ...original,
+        'version': 20,
+      });
       // And the session writes back byte for byte what schema 19 wrote,
       // apart from the version and the new field, which comes last.
       expect(
@@ -584,9 +584,8 @@ void main() {
         ..['inputSetup'] = {
           'pan': {'33': -0.5},
         };
-      File(
-        '$only/${Session.manifestName}',
-      ).writeAsStringSync(jsonEncode(manifest));
+      File('$only/${Session.manifestName}')
+          .writeAsStringSync(jsonEncode(manifest));
       final opened = await repo().open(only, liveSettings: () => _live);
       expect(opened.conversion!.manifest.containsKey('inputSetup'), isFalse);
       expect(opened.bundle.session.inputSetup, const SessionInputSetup());

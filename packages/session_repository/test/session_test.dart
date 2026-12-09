@@ -685,8 +685,10 @@ void main() {
         );
         expect(reloaded, withInstruments);
         expect(jsonEncode(reloaded.toJson()), written);
-        expect(reloaded.instruments.definitions.first.midi.remaps.last.channel,
-            isNull);
+        expect(
+          reloaded.instruments.definitions.first.midi.remaps.last.channel,
+          isNull,
+        );
       });
 
       test('take part in equality, field by field', () {
@@ -781,13 +783,13 @@ void main() {
         for (final block in <Object?>[
           null,
           <String, dynamic>{'definitions': <Object>[]},
+          {'definitions': <Object>[], 'tombstones': <Object>[], 'extra': 1},
           {
-            'definitions': <Object>[],
-            'tombstones': <Object>[],
-            'extra': 1,
-          },
-          {
-            'definitions': [instrument({'params': <Object>[1, 2]})],
+            'definitions': [
+              instrument({
+                'params': <Object>[1, 2],
+              }),
+            ],
             'tombstones': <Object>[],
           },
           {
@@ -799,15 +801,21 @@ void main() {
             'tombstones': <Object>[],
           },
           {
-            'definitions': [instrument({'slot': 8})],
+            'definitions': [
+              instrument({'slot': 8}),
+            ],
             'tombstones': <Object>[],
           },
           {
-            'definitions': [instrument({'id': 7})],
+            'definitions': [
+              instrument({'id': 7}),
+            ],
             'tombstones': <Object>[],
           },
           {
-            'definitions': [instrument({'colour': 'red'})],
+            'definitions': [
+              instrument({'colour': 'red'}),
+            ],
             'tombstones': <Object>[],
           },
           {
@@ -815,7 +823,9 @@ void main() {
             'tombstones': <Object>[],
           },
           {
-            'definitions': [midi({'channel': '2'})],
+            'definitions': [
+              midi({'channel': '2'}),
+            ],
             'tombstones': <Object>[],
           },
           {
@@ -834,7 +844,10 @@ void main() {
           },
           // Two instruments in one slot, or an instrument and a label.
           {
-            'definitions': [instrument({}), instrument({'id': 'b'})],
+            'definitions': [
+              instrument({}),
+              instrument({'id': 'b'}),
+            ],
             'tombstones': <Object>[],
           },
           {
@@ -845,15 +858,15 @@ void main() {
           },
           // One id twice.
           {
-            'definitions': [instrument({}), instrument({'slot': 2})],
+            'definitions': [
+              instrument({}),
+              instrument({'slot': 2}),
+            ],
             'tombstones': <Object>[],
           },
         ]) {
           expect(
-            () => Session.fromJson({
-              ...session.toJson(),
-              'instruments': block,
-            }),
+            () => Session.fromJson({...session.toJson(), 'instruments': block}),
             throwsFormatException,
             reason: '$block',
           );
