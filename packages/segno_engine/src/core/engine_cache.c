@@ -2122,9 +2122,9 @@ void le_cache_shutdown(le_engine* engine) {
       /* No hand-back reads a freed print either: the lane plays live. */
       ln->print_ent = NULL;
       ln->back_ent = NULL;
-      ln->back_w = 0.0f;
+      memset(&ln->back, 0, sizeof(ln->back));
+      ln->run.book = 0;
       atomic_store_explicit(&ln->a_back_pin, NULL, memory_order_release);
-      le_fx_hand_back_cancel(&ln->fx, LE_FX_MAX);
     }
     /* The whole-track print too, or a restart would observe a dangling
      * pointer the free above already released. */
@@ -2133,10 +2133,11 @@ void le_cache_shutdown(le_engine* engine) {
     store_i32(&engine->tracks[t].a_track_cache_active, 0);
     engine->tracks[t].track_print_ent = NULL;
     engine->tracks[t].track_back_ent = NULL;
-    engine->tracks[t].track_back_w = 0.0f;
+    memset(&engine->tracks[t].track_back, 0,
+           sizeof(engine->tracks[t].track_back));
+    engine->tracks[t].bus_run.book = 0;
     atomic_store_explicit(&engine->tracks[t].a_track_back_pin, NULL,
                           memory_order_release);
-    le_fx_hand_back_cancel(&engine->tracks[t].bus.fx, LE_FX_MAX);
     /* Transpose's views of the renders just freed (#1179): the audio thread
      * is stopped, so these are plain resets; the track plays dry on restart
      * until its render lands again. */

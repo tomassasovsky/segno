@@ -68,13 +68,13 @@ const Map<TrackEffectType, int> kFxKindCostNs = {
   // --kind`, the heavier of its chain and moving runs, at 44.1, 48 and
   // 96 kHz, twice), until the console measures them: the Wah 2.91, the
   // Doubler 1.43 (the Degrade's 1.25 is in [kFxSettingCostNs]). The Vinyl
-  // no longer oversamples, so it
-  // does the same work a frame at every rate: its largest old setting
-  // figure times that setting's ratio (179 at 96 kHz times 0.60).
+  // no longer oversamples, so it does the same work a frame at every rate:
+  // its largest old setting figure times that setting's ratio (179 at
+  // 96 kHz times 0.60, 107.4), rounded up as the others are.
   TrackEffectType.doubler: 75,
   TrackEffectType.chorus: 78,
   TrackEffectType.wah: 175,
-  TrackEffectType.vinyl: 107,
+  TrackEffectType.vinyl: 108,
   TrackEffectType.lpf: 200,
   // SEG-122's Spring, matched to the Looper X's captures, does about 2.2
   // times the old fit's work (601 against 279 ns a frame on an M4 Pro, one

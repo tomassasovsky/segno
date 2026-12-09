@@ -405,6 +405,14 @@ void fx_apply_chain(le_fx_state* fx, int sr, int cap, float* l, float* r,
                     const float params[LE_FX_MAX][LE_FX_PARAMS],
                     const int32_t* enabled);
 
+/* fx_apply_chain over entries [0, split) alone, where the caller blends
+ * something in before walking on (fx_apply_chain_from): the walk that
+ * reaches the chain's end adds what an edit left fading there. */
+void fx_apply_chain_to(le_fx_state* fx, int sr, int cap, float* l, float* r,
+                       int split, const int32_t* types,
+                       const float params[LE_FX_MAX][LE_FX_PARAMS],
+                       const int32_t* enabled);
+
 /* Entries [from, count) of the chain alone (#1741): the earlier ones neither
  * run nor have their state touched. With fx_apply_chain over [0, from)
  * first ([counted] 1: that walk counted the frame), the two are the whole
@@ -433,6 +441,13 @@ void fx_apply_chain_from(le_fx_state* fx, int sr, int cap, float* l,
  * le_fx_enable_seed_settled). Runs on the audio thread (SET_*_FX ring
  * handlers) and the control thread (lane/monitor reset). */
 void le_fx_entry_reset(le_fx_state* fx, int slot, int32_t type);
+
+/* A live edit puts [type] in slot [slot] (a SET_*_FX command, or its replay
+ * in perf_render): le_fx_entry_reset, with the low band a sounding slow-low
+ * entry was adding left to fade out at the chain's end (le_fx_low_let_go).
+ * A reset that arms a fresh state leaves none: le_fx_entry_reset forgets
+ * the slot's low band. */
+void le_fx_entry_retype(le_fx_state* fx, int slot, int32_t type);
 
 /* Zeroes the delay rings chain slot [slot] runs on as [type] ([cap] floats
  * each) when allocated: the audio-thread half of "start clean" that
@@ -592,39 +607,53 @@ void le_fx_octaver_settings(int32_t type, const float* params, float* out);
  * less than the published bit the sweep would otherwise load. */
 int le_fx_enable_settled_bypassed(const le_fx_state* fx, int slot);
 void le_fx_enable_force_bypass(le_fx_state* fx, int slot);
-/* A print or a heard image takes the slot over (force bypass, the rack
- * side reset) while the player still has it on, and stands for it. When the
- * chain plays the slot again, that engage is the same sound coming back,
- * not a switch: the slot warms as an engage does (its latency, and a
- * slow-low kind's LE_FX_LOW_WARM_MS), its output unheard, and then comes in
- * at full at once. The caller keeps playing its render over that warm-up,
- * while le_fx_hand_back_pending says so, and then crossfades from the render
- * to the chain. The mark lasts until that engage settles, until the player
- * switches the slot off (the per-buffer snapshots clear it) or until the
- * slot is renewed. */
-void le_fx_enable_hand_off(le_fx_state* fx, int slot);
-/* Whether any of slots [0, n) is still coming back from a hand-off: the
- * render that stood for it must keep playing. */
-int le_fx_hand_back_pending(const le_fx_state* fx, int n);
-/* Takes the hand-off marks off slots [0, n), where no render will cover
- * their return: they come back as a switch does. */
-void le_fx_hand_back_cancel(le_fx_state* fx, int n);
-/* Slot [slot], of [type], is switched off or emptied: its hand-off mark
- * ends. A slow-low slot still warming under the render that played it
- * leaves as a running slot does: the mark, and the render with it, stays
- * until its low band is found, and it then fades out from full. */
-void le_fx_hand_off_end(le_fx_state* fx, int slot, int32_t type);
-/* A slot leaves live play with nothing standing for it (a heard image gone
- * at once): it stops at once, and comes back as a switch does. */
+/* A render (a print, a heard image) takes the slot over, or the slot leaves
+ * live play with nothing standing for it: it stops at once (force bypass,
+ * the rack side reset), and comes back through its re-enable edge as a
+ * switch does. A render that stops covers that return itself
+ * (le_fx_hand_back_frame). */
 void le_fx_enable_restart(le_fx_state* fx, int slot);
+/* Whether [type] carries a DC that follows its input (LE_FX_F_SLOW_LOW). */
+int le_fx_type_slow_low(int32_t type);
+/* How long a render handing slots [0, n) of [fx] (as [types], [enabled]
+ * NULL for all on) back to live play plays on alone: what those slots need
+ * to warm and switch in (their latency, a slow-low kind's
+ * LE_FX_LOW_WARM_MS, the LE_FX_ENABLE_RAMP_MS ramp), in frames. */
+int32_t le_fx_hand_back_hold(le_fx_state* fx, int n, const int32_t* types,
+                             const int32_t* enabled, int sr);
+/* Starts [hb] (le_fx_hand_back): the render plays on alone for [hold]
+ * frames and then crossfades out, its low band [hb->lo] as it stands (the
+ * caller has followed it, le_fx_hand_back_track, or zeroed it). [read] 0:
+ * the render can no longer be read (its content is gone), so only that low
+ * band is left, at full for [hold] and then fading out. */
+void le_fx_hand_back_begin(le_fx_hand_back* hb, int32_t hold, int read);
+/* One step of [hb]'s low band on the pair [l, r] (a printed slow-low
+ * chain's output, so a hand-back that cannot read the print still knows
+ * the DC it carried). */
+/* At the end of [hb]'s hold (SEG-130): the warmed slow-low slots of chain
+ * slots [0, n) take their low band at full, and [hb]'s low band gives up
+ * what they now add, so the output does not move. The DC the render
+ * carried is then the chain's own, and a switch off or an edit after lets
+ * it go as any slot's; the hand-back fades only what differs. */
+void le_fx_hand_back_take_low(le_fx_hand_back* hb, le_fx_state* fx, int n,
+                              const int32_t* types, const int32_t* enabled);
+void le_fx_hand_back_track(le_fx_hand_back* hb, int sr, float l, float r);
+/* One frame of [hb] at the point where the render stands for the chain:
+ * [l, r] is the chain's pair there, [p] the render's (NULL when it can no
+ * longer be read). Writes the blend to [l, r]. Returns 0 once the chain
+ * plays alone, [hb] idle again. */
+int le_fx_hand_back_frame(le_fx_hand_back* hb, int sr, const float* p,
+                          float* l, float* r);
 /* The chain stops running slot [slot] while it may still sound (an edit
  * took it out): the low band a slow-low kind was adding fades out over
  * LE_FX_LOW_FADE_MS at the chain's end instead of stopping in a sample, and
  * the slot settles to bypass. Any other slot just settles. */
 void le_fx_low_let_go(le_fx_state* fx, int slot);
-/* Whether the chain still has a low band fading out of it (le_fx_low_let_go):
- * its owner keeps running it, empty or not, until it has. */
-int le_fx_ghost_fading(const le_fx_state* fx);
+/* le_fx_low_let_go for every slot from [n] on that has tracked a low band
+ * (one load when none has). Returns whether the chain still has a low band
+ * fading out of it: its owner keeps running it, empty or not, until it
+ * has. */
+int le_fx_let_go_from(le_fx_state* fx, int n);
 
 /* The octaver's formant envelope: the low-quefrency cepstrum of log|X|
  * (quefrencies below LE_PV_LIFTER) turned back into a magnitude, for the

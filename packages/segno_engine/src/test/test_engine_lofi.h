@@ -895,13 +895,13 @@ static int lofi_vinyl_engage(le_engine* a) {
   return cache_engaged(a, 0, 0) == 1;
 }
 
-/* A print handing the vinyl back to live play (SEG-130). The print stood for
- * the slot, so its return is not a switch: the print plays on while the
- * slot warms under it, its low band found (LE_FX_LOW_WARM_MS), and then
- * crossfades to the slot in at full. A volume step too small to hear drops
- * the print. Through a 20-150 Hz band, the hand-back stays 25 dB under a
- * plain 5 ms switch of the same Vinyl. A switch the player makes still
- * warms with the output dry. */
+/* A print handing the vinyl back to live play (SEG-130). A volume step too
+ * small to hear drops the print, which plays on while the slot warms under
+ * it (its low band found, LE_FX_LOW_WARM_MS, and its 5 ms ramp), then
+ * crossfades to the chain, the part above LE_FX_LOW_HZ over 5 ms and the
+ * DC below it over LE_FX_LOW_FADE_MS. Through a 20-150 Hz band the
+ * hand-back stays 25 dB under a plain 5 ms switch of the same Vinyl. A
+ * switch the player makes still warms with the output dry. */
 static void test_vinyl_print_hand_back_has_no_thump(void) {
   printf("test_vinyl_print_hand_back_has_no_thump\n");
   const double bar = lofi_vinyl_hand_back_bar();
@@ -909,19 +909,22 @@ static void test_vinyl_print_hand_back_has_no_thump(void) {
   CHECK(lofi_vinyl_engage(a));
   const le_lane* ln = &a->tracks[0].lanes[0];
   const le_fx_state* fx = &ln->fx;
-  CHECK(fx->enable_handoff[0] == 1);
-  enum { PRE = 24000, POST = 19200, AT_MAX = 19200 };
-  static float y[PRE + AT_MAX + POST];
+  enum { PRE = 24000, POST = 19200 };
+  static float y[PRE + POST];
   lofi_play(a, y, PRE);
+  /* The book holds the print, a slow-low one whose DC it follows. */
+  CHECK(ln->print_ent != NULL && ln->print_slow == 1 && ln->run.book == 1);
+  CHECK(fabsf(ln->back.lo[0]) > 0.05f);
   CHECK(le_engine_set_lane_volume(a, 0, 0, 0.999f) == LE_OK);
   drain(a);
   lofi_play(a, y + PRE, 64);
   CHECK(cache_engaged(a, 0, 0) == 0);
   /* Warming under the print, which plays on. */
   CHECK(ln->back_ent != NULL && fx->enable_warmup[0] > 0);
-  CHECK(ln->back_w == 1.0f);
+  CHECK(ln->back.w == 1.0f && ln->back.hold > 0);
   lofi_play(a, y + PRE + 64, POST - 64);
-  CHECK(ln->back_ent == NULL && fx->enable_handoff[0] == 0);
+  CHECK(ln->back_ent == NULL && ln->run.book == 0);
+  CHECK(atomic_load(&ln->a_back_pin) == NULL);
   CHECK(fx->enable_mix[0] == 1.0f && fx->enable_low_mix[0] == 1.0f);
   const int sr = 48000;
   const double steady = lofi_band_peak(y, PRE + POST, PRE - sr / 4, PRE, sr);
@@ -939,13 +942,25 @@ static void test_vinyl_print_hand_back_has_no_thump(void) {
   CHECK(cache_engaged(a, 0, 0) == 0);
   CHECK(fx->enable_warmup[0] > 0 && fx->enable_mix[0] == 0.0f);
   CHECK(ln->back_ent == NULL);
+  le_engine_destroy(a);
+}
 
-  /* Switched off at [delay] ms after a print hands it back: no louder in
-   * the band than switching off a slot that has run for long. The first
-   * three land while it still warms under the print. */
-  const int delays[5] = {5, 20, 35, 60, 400};
-  double off[5];
-  for (int d = 0; d < 5; ++d) {
+/* Switched off at [delays] frames after a print hands its Vinyl back
+ * (SEG-130): no louder in the 20-150 Hz band than switching off a slot that
+ * has run for long, and under the hand-back bar, wherever it lands: while
+ * the slot warms under the print, on the block where that warm-up ends
+ * (1920 frames at 48 kHz) or where the print's hold does, or during the
+ * crossfades after. */
+static void test_vinyl_switch_off_during_hand_back(void) {
+  printf("test_vinyl_switch_off_during_hand_back\n");
+  const double bar = lofi_vinyl_hand_back_bar();
+  le_engine* a = lofi_vinyl_loop(LE_CACHE_DEFAULT_CAP_BYTES);
+  enum { PRE = 24000, POST = 19200, AT_MAX = 19200, N = 12 };
+  static float y[PRE + AT_MAX + POST];
+  const int delays[N] = {240,  1856, 1888, 1920, 1952, 1984,
+                         2048, 2112, 2160, 2208, 2880, 19200};
+  double off[N];
+  for (int d = 0; d < N; ++d) {
     /* Each round its own volumes: a print is made for the run it engages
      * on (le_run_matches_print). */
     CHECK(le_engine_set_lane_volume(a, 0, 0, 0.99f - 0.002f * (float)d) ==
@@ -956,20 +971,246 @@ static void test_vinyl_print_hand_back_has_no_thump(void) {
     CHECK(le_engine_set_lane_volume(a, 0, 0, 0.989f - 0.002f * (float)d) ==
           LE_OK);
     drain(a);
-    const int at = 48 * delays[d];
+    const int at = delays[d];
     lofi_play(a, y + PRE, at);
     CHECK(le_engine_set_lane_fx_enabled(a, 0, 0, 0, 0) == LE_OK);
     drain(a);
     lofi_play(a, y + PRE + at, POST);
-    off[d] = lofi_band_peak(y, PRE + at + POST, PRE, PRE + at + POST, sr);
+    off[d] = lofi_band_peak(y, PRE + at + POST, PRE, PRE + at + POST, 48000);
     CHECK(le_engine_set_lane_fx_enabled(a, 0, 0, 0, 1) == LE_OK);
     drain(a);
     pump_frames(a, 0.0f, 48000 / 2);
   }
-  printf("  switched off 5/20/35/60/400 ms after a hand-back: %.2e %.2e "
-         "%.2e %.2e %.2e\n", off[0], off[1], off[2], off[3], off[4]);
-  for (int d = 0; d < 4; ++d) CHECK(off[d] < 1.5 * off[4]);
+  printf("  bar %.2e; switched off at", bar);
+  for (int d = 0; d < N; ++d) printf(" %d: %.2e", delays[d], off[d]);
+  printf("\n");
+  for (int d = 0; d < N; ++d) {
+    CHECK(off[d] < bar);
+    CHECK(off[d] < 1.5 * off[N - 1]);
+  }
   le_engine_destroy(a);
+}
+
+/* A printed Vinyl switched off, removed, retyped or its chain emptied while
+ * the print plays (SEG-130): the print stood for it, so its DC leaves as a
+ * switched-off slot's does, over LE_FX_LOW_FADE_MS, under the hand-back
+ * bar. A volume step that drops the print is the reference. */
+static void test_printed_vinyl_edits_have_no_thump(void) {
+  printf("test_printed_vinyl_edits_have_no_thump\n");
+  const double bar = lofi_vinyl_hand_back_bar();
+  enum { PRE = 24000, POST = 19200 };
+  static float y[PRE + POST];
+  const char* names[5] = {"switched off", "chain emptied", "retyped",
+                          "removed mid-chain", "volume (ref)"};
+  for (int edit = 0; edit < 5; ++edit) {
+    le_engine* a = lofi_vinyl_loop(LE_CACHE_DEFAULT_CAP_BYTES);
+    if (edit == 3) {
+      /* [Vinyl, Tremolo at depth 0]: the Vinyl goes, the Tremolo moves up. */
+      CHECK(le_engine_set_lane_fx(a, 0, 0, 1, LE_FX_TREMOLO) == LE_OK);
+      CHECK(le_engine_set_lane_fx_param(a, 0, 0, 1, 1, 0.0f) == LE_OK);
+      CHECK(le_engine_set_lane_fx_count(a, 0, 0, 2, 2) == LE_OK);
+      drain(a);
+    }
+    CHECK(lofi_vinyl_engage(a));
+    lofi_play(a, y, PRE);
+    if (edit == 0) {
+      CHECK(le_engine_set_lane_fx_enabled(a, 0, 0, 0, 0) == LE_OK);
+    } else if (edit == 1) {
+      CHECK(le_engine_set_lane_fx_count(a, 0, 0, 0, 0) == LE_OK);
+    } else if (edit == 2) {
+      CHECK(le_engine_set_lane_fx(a, 0, 0, 0, LE_FX_TREMOLO) == LE_OK);
+      CHECK(le_engine_set_lane_fx_param(a, 0, 0, 0, 1, 0.0f) == LE_OK);
+    } else if (edit == 3) {
+      CHECK(le_engine_set_lane_fx(a, 0, 0, 0, LE_FX_TREMOLO) == LE_OK);
+      CHECK(le_engine_set_lane_fx_param(a, 0, 0, 0, 1, 0.0f) == LE_OK);
+      CHECK(le_engine_set_lane_fx_count(a, 0, 0, 1, 1) == LE_OK);
+    } else {
+      CHECK(le_engine_set_lane_volume(a, 0, 0, 0.999f) == LE_OK);
+    }
+    drain(a);
+    lofi_play(a, y + PRE, 64);
+    const le_lane* ln = &a->tracks[0].lanes[0];
+    CHECK(ln->back_ent != NULL);
+    lofi_play(a, y + PRE + 64, POST - 64);
+    CHECK(ln->run.book == 0 && ln->fx.ghost_mix == 0.0f);
+    const double peak = lofi_band_peak(y, PRE + POST, PRE, PRE + POST, 48000);
+    printf("  %s: 20-150 Hz peak %.2e (bar %.2e)\n", names[edit], peak, bar);
+    CHECK(peak < bar);
+    le_engine_destroy(a);
+  }
+}
+
+/* Waits for track 0's whole-track print and for it to engage. */
+static int lofi_track_engage(le_engine* a) {
+  le_track* tr = &a->tracks[0];
+  /* Polling the telemetry drives the cache (le_engine_get_track_cache). */
+  for (int f = 0; f < 12 * LOFI_LOOP; f += 256) {
+    le_lane_cache_info info;
+    for (int k = 0; k < 3000; ++k) {
+      le_engine_get_track_cache(a, 0, &info);
+      if (info.state != LE_CACHE_RENDERING) break;
+      test_sleep_ms(1);
+    }
+    if (info.engaged) break;
+    pump_frames(a, 0.0f, 256);
+  }
+  pump_frames(a, 0.0f, 64);
+  return load_i32(&tr->a_track_cache_active);
+}
+
+/* The track's Vinyl switched off while the whole-track print plays: as
+ * test_printed_vinyl_edits_have_no_thump's lane edits. */
+static void test_track_printed_vinyl_off_has_no_thump(void) {
+  printf("test_track_printed_vinyl_off_has_no_thump\n");
+  const double bar = lofi_vinyl_hand_back_bar();
+  enum { PRE = 24000, POST = 19200 };
+  static float y[PRE + POST];
+  le_engine* a = lofi_vinyl_loop_on(LE_CACHE_DEFAULT_CAP_BYTES, 1);
+  CHECK(lofi_track_engage(a));
+  lofi_play(a, y, PRE);
+  CHECK(le_engine_set_track_fx_enabled(a, 0, 0, 0) == LE_OK);
+  drain(a);
+  lofi_play(a, y + PRE, POST);
+  const le_track* tr = &a->tracks[0];
+  CHECK(tr->bus_run.book == 0 && tr->track_back_ent == NULL);
+  const double peak = lofi_band_peak(y, PRE + POST, PRE, PRE + POST, 48000);
+  printf("  track Vinyl off under its print: 20-150 Hz peak %.2e (bar %.2e)\n",
+         peak, bar);
+  CHECK(peak < bar);
+  le_engine_destroy(a);
+}
+
+/* A whole-track print that stops while a part keeps its own print holds
+ * only for the chains that come back live (SEG-130). Here the part's Vinyl
+ * goes on in its own print and the track's Pre run is a Tremolo, so no
+ * chain the print stood for carries a slow DC: the track print stops at
+ * once, the part's print carrying the DC on, under the hand-back bar. */
+static void test_track_hand_back_hold_skips_printed_parts(void) {
+  printf("test_track_hand_back_hold_skips_printed_parts\n");
+  const double bar = lofi_vinyl_hand_back_bar();
+  le_engine* a = lofi_vinyl_loop(LE_CACHE_DEFAULT_CAP_BYTES);
+  CHECK(lofi_vinyl_engage(a));
+  CHECK(le_engine_set_track_fx(a, 0, 0, LE_FX_TREMOLO) == LE_OK);
+  CHECK(le_engine_set_track_fx_param(a, 0, 0, 1, 0.0f) == LE_OK);
+  CHECK(le_engine_set_track_fx_count(a, 0, 1, 1) == LE_OK);
+  drain(a);
+  le_track* tr = &a->tracks[0];
+  for (int f = 0; f < 20 * LOFI_LOOP; f += 256) {
+    le_lane_cache_info info;
+    for (int k = 0; k < 3000; ++k) {
+      le_engine_get_track_cache(a, 0, &info);
+      if (info.state != LE_CACHE_RENDERING) break;
+      test_sleep_ms(1);
+    }
+    if (load_i32(&tr->a_track_cache_active) && cache_engaged(a, 0, 0)) break;
+    pump_frames(a, 0.0f, 256);
+  }
+  CHECK(load_i32(&tr->a_track_cache_active) && cache_engaged(a, 0, 0) == 1);
+  enum { PRE = 24000, POST = 19200 };
+  static float y[PRE + POST];
+  lofi_play(a, y, PRE);
+  CHECK(le_engine_set_track_fx_param(a, 0, 0, 1, 0.001f) == LE_OK);
+  drain(a);
+  lofi_play(a, y + PRE, 64);
+  CHECK(!load_i32(&tr->a_track_cache_active));
+  CHECK(tr->track_back_ent == NULL && tr->bus_run.book == 0);
+  lofi_play(a, y + PRE + 64, POST - 64);
+  const double peak = lofi_band_peak(y, PRE + POST, PRE, PRE + POST, 48000);
+  printf("  track print stopped at once; lane print engaged %d; 20-150 Hz peak "
+         "%.2e (bar %.2e)\n", cache_engaged(a, 0, 0), peak, bar);
+  CHECK(cache_engaged(a, 0, 0) == 1);
+  CHECK(peak < bar);
+  le_engine_destroy(a);
+}
+
+/* The amplitude at [hz] of [n] frames of [y] at 48 kHz, Hann-windowed (one
+ * Goertzel bin). */
+static double lofi_bin(const float* y, int n, double hz) {
+  const double w = 2.0 * M_PI * hz / 48000.0;
+  const double c = 2.0 * cos(w);
+  double s1 = 0.0;
+  double s2 = 0.0;
+  for (int i = 0; i < n; ++i) {
+    const double h = 1.0 - cos(2.0 * M_PI * i / n);
+    const double v = h * y[i] + c * s1 - s2;
+    s2 = s1;
+    s1 = v;
+  }
+  return sqrt(s1 * s1 + s2 * s2 - c * s1 * s2) * 2.0 / n;
+}
+
+/* An undo while a lane print plays (SEG-130): the print no longer has the
+ * lane's content, so it is not read on, and the undone layer (a 300 Hz
+ * tone) is gone as soon as it is from the same lane played live. A printed
+ * Vinyl's DC still fades out, under the hand-back bar. With a Vinyl and
+ * with a Drive. */
+static void test_undo_under_a_print_plays_the_undo(void) {
+  printf("test_undo_under_a_print_plays_the_undo\n");
+  const double bar = lofi_vinyl_hand_back_bar();
+  const int32_t kinds[2] = {LE_FX_VINYL, LE_FX_DRIVE};
+  for (int k = 0; k < 2; ++k) {
+    le_engine* ab[2];
+    for (int i = 0; i < 2; ++i) {
+      ab[i] = lofi_vinyl_loop(i == 0 ? LE_CACHE_DEFAULT_CAP_BYTES : 0);
+      if (kinds[k] != LE_FX_VINYL) {
+        CHECK(le_engine_set_lane_fx(ab[i], 0, 0, 0, kinds[k]) == LE_OK);
+        drain(ab[i]);
+      }
+      CHECK(le_engine_record(ab[i], 0) == LE_OK);
+      drain(ab[i]);
+    }
+    float in[64];
+    float out[128];
+    for (int f = 0; f < LOFI_LOOP; f += 64) {
+      for (int i = 0; i < 64; ++i) {
+        in[i] = (float)(0.25 * sin(2.0 * M_PI * 300.0 * (double)(f + i) /
+                                   48000.0));
+      }
+      for (int i = 0; i < 2; ++i) le_engine_process(ab[i], out, in, 64);
+    }
+    for (int i = 0; i < 2; ++i) {
+      CHECK(le_engine_record(ab[i], 0) == LE_OK);
+      drain(ab[i]);
+      pump_frames(ab[i], 0.0f, 4000);
+      drain(ab[i]);
+      settle_layers(ab[i]);
+    }
+    for (int lap = 0; lap < 40; ++lap) {
+      le_lane_cache_info info;
+      le_engine_get_lane_cache(ab[0], 0, 0, &info);
+      for (int i = 0; i < 2; ++i) pump_frames(ab[i], 0.0f, LOFI_LOOP / 4);
+      if (lap > 8 && cache_engaged(ab[0], 0, 0) == 1) break;
+      test_sleep_ms(5);
+    }
+    CHECK(cache_engaged(ab[0], 0, 0) == 1 && cache_engaged(ab[1], 0, 0) == 0);
+    enum { PRE = 24000, N = 19200 };
+    static float ya[PRE + N];
+    static float yb[PRE + N];
+    lofi_play(ab[0], ya, PRE);
+    lofi_play(ab[1], yb, PRE);
+    for (int i = 0; i < 2; ++i) {
+      le_snapshot sn;
+      le_engine_get_snapshot(ab[i], &sn);
+      for (int u = 0; u < sn.tracks[0].undo_depth; ++u) le_engine_undo(ab[i], 0);
+    }
+    lofi_play(ab[0], ya + PRE, N);
+    lofi_play(ab[1], yb + PRE, N);
+    const le_lane* ln = &ab[0]->tracks[0].lanes[0];
+    CHECK(ln->back_ent == NULL && ln->run.book == 0);
+    /* 300 Hz over the 30 ms before the undo and the 30 ms after it, against
+     * live play: 1 kHz and 300 Hz each fall on whole bins of 1440 frames. */
+    const double before = lofi_bin(ya + PRE - 1440, 1440, 300.0);
+    const double ta = lofi_bin(ya + PRE, 1440, 300.0);
+    const double tb = lofi_bin(yb + PRE, 1440, 300.0);
+    const double peak = lofi_band_peak(ya, PRE + N, PRE, PRE + N, 48000);
+    printf("  %s: 300 Hz before the undo %.4f, in 30 ms after it %.4f (live "
+           "%.4f); 20-150 Hz peak %.2e (bar %.2e)\n",
+           k == 0 ? "Vinyl" : "Drive", before, ta, tb, peak, bar);
+    CHECK(before > 0.005);
+    CHECK(ta <= tb + 0.02 * before);
+    if (kinds[k] == LE_FX_VINYL) CHECK(peak < bar);
+    for (int i = 0; i < 2; ++i) le_engine_destroy(ab[i]);
+  }
 }
 
 /* A whole-track print handing the track's Vinyl back (SEG-130), as
@@ -994,7 +1235,7 @@ static void test_vinyl_track_print_hand_back_has_no_thump(void) {
   }
   pump_frames(a, 0.0f, 64);
   CHECK(load_i32(&tr->a_track_cache_active));
-  CHECK(tr->bus.fx.enable_handoff[0] == 1);
+  CHECK(tr->track_print_ent != NULL && tr->track_print_slow == 1);
   enum { PRE = 24000, POST = 19200 };
   static float y[PRE + POST];
   lofi_play(a, y, PRE);
@@ -1002,10 +1243,10 @@ static void test_vinyl_track_print_hand_back_has_no_thump(void) {
   drain(a);
   lofi_play(a, y + PRE, 64);
   CHECK(!load_i32(&tr->a_track_cache_active));
-  CHECK(tr->track_back_ent != NULL && tr->track_back_w == 1.0f);
-  CHECK(tr->bus.fx.enable_handoff[0] == 1 && tr->bus.fx.enable_warmup[0] > 0);
+  CHECK(tr->track_back_ent != NULL && tr->track_back.w == 1.0f);
+  CHECK(tr->track_back.hold > 0 && tr->bus.fx.enable_warmup[0] > 0);
   lofi_play(a, y + PRE + 64, POST - 64);
-  CHECK(tr->track_back_ent == NULL && tr->bus.fx.enable_handoff[0] == 0);
+  CHECK(tr->track_back_ent == NULL && tr->bus_run.book == 0);
   CHECK(tr->bus.fx.enable_mix[0] == 1.0f);
   const int sr = 48000;
   const double steady = lofi_band_peak(y, PRE + POST, PRE - sr / 4, PRE, sr);
@@ -1039,7 +1280,7 @@ static void lofi_feed_stereo(le_engine* e, int64_t k, int n, int tone,
 /* The heard image handing the vinyl back (SEG-130): a take recorded through
  * a monitor Vinyl plays its image, the lane's own Vinyl idle in its Pre
  * run. Switched to the clean take, the image plays on while that Vinyl
- * warms under it, then crossfades to it over 10 ms. Through a 20-150 Hz
+ * warms under it, then crossfades to it as a print does. Through a 20-150 Hz
  * band the switch stays 25 dB under a plain 5 ms switch of the Vinyl. */
 static void test_vinyl_image_hand_back_has_no_thump(void) {
   printf("test_vinyl_image_hand_back_has_no_thump\n");
@@ -1079,10 +1320,10 @@ static void test_vinyl_image_hand_back_has_no_thump(void) {
   lofi_feed_stereo(e, 0, 64, 0, y + PRE);
   /* The image plays on while the lane's Vinyl warms under it. */
   CHECK(h->mix == 1.0f && h->leaving == 1);
-  CHECK(fx->enable_handoff[0] == 1 && fx->enable_warmup[0] > 0);
+  CHECK(h->back.hold > 0 && fx->enable_warmup[0] > 0);
   lofi_feed_stereo(e, 0, POST - 64, 0, y + PRE + 64);
   CHECK(h->mix == 0.0f && h->leaving == 0);
-  CHECK(fx->enable_handoff[0] == 0 && fx->enable_mix[0] == 1.0f);
+  CHECK(fx->enable_mix[0] == 1.0f);
   const int sr = 48000;
   const double steady = lofi_band_peak(y, PRE + POST, PRE - sr / 4, PRE, sr);
   const double peak = lofi_band_peak(y, PRE + POST, PRE, PRE + POST, sr);
@@ -1100,18 +1341,38 @@ static void test_vinyl_image_hand_back_has_no_thump(void) {
 static void test_vinyl_edit_lets_its_low_band_go(void) {
   printf("test_vinyl_edit_lets_its_low_band_go\n");
   const int sr = 48000;
-  enum { PRE = 24000, POST = 19200 };
+  enum { PRE = 24000, POST = 19200, EDITS = 5 };
   static float y[PRE + POST];
-  double peak[2];
-  for (int edit = 0; edit < 2; ++edit) {
+  double peak[EDITS];
+  for (int edit = 0; edit < EDITS; ++edit) {
     le_engine* a = lofi_vinyl_loop(0); /* no print: the chain plays */
-    pump_frames(a, 0.0f, sr / 2);
-    lofi_play(a, y, PRE);
-    if (edit == 0) {
-      CHECK(le_engine_set_lane_fx_count(a, 0, 0, 0, 0) == LE_OK);
-    } else {
+    if (edit >= 2) {
+      /* [Tremolo, Vinyl, Tremolo], both Tremolos at depth 0. */
       CHECK(le_engine_set_lane_fx(a, 0, 0, 0, LE_FX_TREMOLO) == LE_OK);
       CHECK(le_engine_set_lane_fx_param(a, 0, 0, 0, 1, 0.0f) == LE_OK);
+      CHECK(le_engine_set_lane_fx(a, 0, 0, 1, LE_FX_VINYL) == LE_OK);
+      CHECK(le_engine_set_lane_fx_param(a, 0, 0, 1, 0, 1.0f) == LE_OK);
+      CHECK(le_engine_set_lane_fx_param(a, 0, 0, 1, 2, 0.0f) == LE_OK);
+      CHECK(le_engine_set_lane_fx(a, 0, 0, 2, LE_FX_TREMOLO) == LE_OK);
+      CHECK(le_engine_set_lane_fx_param(a, 0, 0, 2, 1, 0.0f) == LE_OK);
+      CHECK(le_engine_set_lane_fx_count(a, 0, 0, 3, 3) == LE_OK);
+      drain(a);
+    }
+    pump_frames(a, 0.0f, sr / 2);
+    lofi_play(a, y, PRE);
+    if (edit == 0 || edit == 4) {
+      CHECK(le_engine_set_lane_fx_count(a, 0, 0, 0, 0) == LE_OK);
+    } else if (edit == 1) {
+      CHECK(le_engine_set_lane_fx(a, 0, 0, 0, LE_FX_TREMOLO) == LE_OK);
+      CHECK(le_engine_set_lane_fx_param(a, 0, 0, 0, 1, 0.0f) == LE_OK);
+    } else {
+      /* Mid-chain: retyped in place (2), or removed, the entries after it
+       * moving up (3). */
+      CHECK(le_engine_set_lane_fx(a, 0, 0, 1, LE_FX_TREMOLO) == LE_OK);
+      CHECK(le_engine_set_lane_fx_param(a, 0, 0, 1, 1, 0.0f) == LE_OK);
+      if (edit == 3) {
+        CHECK(le_engine_set_lane_fx_count(a, 0, 0, 2, 2) == LE_OK);
+      }
     }
     drain(a);
     lofi_play(a, y + PRE, 64);
@@ -1131,60 +1392,89 @@ static void test_vinyl_edit_lets_its_low_band_go(void) {
   }
   le_engine_destroy(a);
   const double cut = lofi_band_peak(y, PRE + POST, PRE, PRE + POST, sr);
-  printf("  taken out: 20-150 Hz peak %.2e; retyped %.2e (a cut: %.2e, "
-         "%.1f and %.1f dB under)\n", peak[0], peak[1], cut,
-         20.0 * log10(cut / peak[0]), 20.0 * log10(cut / peak[1]));
-  CHECK(peak[0] < pow(10.0, -20.0 / 20.0) * cut);
-  CHECK(peak[1] < pow(10.0, -20.0 / 20.0) * cut);
+  printf("  20-150 Hz peak, a cut being %.2e: taken out %.2e, retyped %.2e; "
+         "mid-chain retyped %.2e, removed %.2e, chain emptied %.2e\n", cut,
+         peak[0], peak[1], peak[2], peak[3], peak[4]);
+  for (int edit = 0; edit < EDITS; ++edit) {
+    CHECK(peak[edit] < pow(10.0, -20.0 / 20.0) * cut);
+  }
 }
 
-/* A hand-off mark is the entry's it was put on: a slot that settles at
- * full drops it, whatever its kind, and so does an entry reset or renewed
- * there. A Wah printed and then retyped to a Vinyl engages as a switch,
- * warming with the output dry. */
-static void test_hand_off_mark_ends_with_its_entry(void) {
-  printf("test_hand_off_mark_ends_with_its_entry\n");
+/* A slot's low band is its entry's (SEG-130). A Vinyl switched off and
+ * faded out, its slot retyped to a Chorus that runs and then reset (a Stop,
+ * an arm), leaves no ghost: what it tracked went with its entry, and only a
+ * sounding slow-low entry an edit takes out leaves one. A Stop with a lane
+ * Vinyl running makes none either. A non-finite frame of input does not
+ * stay in the low band. */
+static void test_vinyl_low_band_is_its_entrys(void) {
+  printf("test_vinyl_low_band_is_its_entrys\n");
   const int sr = 48000;
   static int32_t types[LE_FX_MAX];
   static float params[LE_FX_MAX][LE_FX_PARAMS];
-  le_fx_state* fx = dyn_state(LE_FX_WAH, sr);
-  CHECK(le_fx_prepare(fx, 0, LE_FX_VINYL, sr) == LE_OK);
+  le_fx_state* fx = dyn_state(LE_FX_VINYL, sr);
+  CHECK(le_fx_prepare(fx, 0, LE_FX_CHORUS, sr) == LE_OK);
   fx->clocked = 1;
-  types[0] = LE_FX_WAH;
-  le_fx_defaults(LE_FX_WAH, params[0]);
-  le_fx_enable_hand_off(fx, 0);
-  float l = 0.1f;
-  float r = 0.1f;
-  for (int i = 0; i < 1024; ++i) { /* past its block's latency */
-    fx->clock = (uint32_t)i;
-    fx_apply_chain(fx, sr, sr, &l, &r, 1, types, params, NULL);
-  }
-  CHECK(fx->enable_mix[0] == 1.0f && fx->enable_handoff[0] == 0);
-  le_fx_enable_hand_off(fx, 0);
-  le_fx_entry_reset(fx, 0, LE_FX_VINYL);
-  CHECK(fx->enable_handoff[0] == 0);
   types[0] = LE_FX_VINYL;
   le_fx_defaults(LE_FX_VINYL, params[0]);
-  fx->clock = 1024;
-  fx_apply_chain(fx, sr, sr, &l, &r, 1, types, params, NULL);
-  CHECK(fx->enable_warmup[0] > 0 && fx->enable_mix[0] == 0.0f);
-  le_fx_enable_hand_off(fx, 0);
-  le_fx_entry_renew(fx, 0, LE_FX_VINYL, 1);
-  CHECK(fx->enable_handoff[0] == 0);
+  params[0][0] = 1.0f;
+  params[0][2] = 0.0f;
+  int k = 0;
+  for (; k < sr; ++k) {
+    float l = 0.25f * sinf(2.0f * 3.14159265f * 1000.0f * k / sr);
+    float r = l;
+    fx->clock = (uint32_t)k;
+    const int32_t en = k < sr / 2;
+    fx_apply_chain(fx, sr, sr, &l, &r, 1, types, params, &en);
+  }
+  CHECK(fx->enable_low_mix[0] == 0.0f && (fx->low_slots & 1u));
+  le_fx_entry_renew(fx, 0, LE_FX_CHORUS, 1);
+  CHECK(fx->ghost_mix == 0.0f && !(fx->low_slots & 1u));
+  CHECK(fx->enable_low[0][0] == 0.0f && fx->enable_low[0][1] == 0.0f);
+  types[0] = LE_FX_CHORUS;
+  le_fx_defaults(LE_FX_CHORUS, params[0]);
+  for (int i = 0; i < sr / 2; ++i, ++k) {
+    float l = 0.25f * sinf(2.0f * 3.14159265f * 1000.0f * k / sr);
+    float r = l;
+    fx->clock = (uint32_t)k;
+    fx_apply_chain(fx, sr, sr, &l, &r, 1, types, params, NULL);
+  }
+  CHECK(fx->enable_low_mix[0] == 1.0f && !(fx->low_slots & 1u));
+  le_fx_entry_retype(fx, 0, LE_FX_CHORUS);
+  le_fx_entry_reset(fx, 0, LE_FX_CHORUS);
+  CHECK(fx->ghost_mix == 0.0f);
   /* A non-finite frame of input does not stay in the low band: switched
    * off after it, the fade out plays finite samples. */
+  types[0] = LE_FX_VINYL;
+  le_fx_defaults(LE_FX_VINYL, params[0]);
+  le_fx_entry_reset(fx, 0, LE_FX_VINYL);
   le_fx_enable_seed_settled(fx, 0);
   int finite = 1;
-  for (int i = 0; i < sr / 4; ++i) {
+  for (int i = 0; i < sr / 4; ++i, ++k) {
     const float x = i == 64 ? NAN : 0.25f * sinf(0.13f * (float)i);
-    l = r = x;
-    fx->clock = (uint32_t)(i + 1088);
+    float l = x;
+    float r = x;
+    fx->clock = (uint32_t)k;
     const int32_t en = i < 128;
     fx_apply_chain(fx, sr, sr, &l, &r, 1, types, params, &en);
     if (i > 64) finite &= isfinite(l) && isfinite(r);
   }
   CHECK(finite);
   dyn_free(fx);
+
+  /* A Stop with the lane's Vinyl running, no print. */
+  le_engine* a = lofi_vinyl_loop(0);
+  pump_frames(a, 0.0f, sr);
+  CHECK(le_engine_stop_track(a, 0) == LE_OK);
+  float gmax = 0.0f;
+  float out[64];
+  for (int f = 0; f < sr; f += 64) {
+    process_const(a, 0.0f, 64, out);
+    const float gm = a->tracks[0].lanes[0].fx.ghost_mix;
+    if (gm > gmax) gmax = gm;
+  }
+  printf("  Stop: ghost %.3f\n", gmax);
+  CHECK(gmax == 0.0f);
+  le_engine_destroy(a);
 }
 
 /* ---- all ---- */
@@ -1281,10 +1571,15 @@ static void run_lofi_tests(void) {
   test_vinyl_limiter_release();
   test_vinyl_switch_no_thump();
   test_vinyl_print_hand_back_has_no_thump();
+  test_vinyl_switch_off_during_hand_back();
+  test_printed_vinyl_edits_have_no_thump();
+  test_track_printed_vinyl_off_has_no_thump();
+  test_track_hand_back_hold_skips_printed_parts();
+  test_undo_under_a_print_plays_the_undo();
   test_vinyl_image_hand_back_has_no_thump();
   test_vinyl_track_print_hand_back_has_no_thump();
   test_vinyl_edit_lets_its_low_band_go();
-  test_hand_off_mark_ends_with_its_entry();
+  test_vinyl_low_band_is_its_entrys();
   test_degrade();
   test_degrade_no_latency();
   test_lpf_rates();

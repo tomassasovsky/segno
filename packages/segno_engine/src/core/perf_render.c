@@ -2376,14 +2376,25 @@ static void le_pr_fx_chain_init_from_lane(le_pr_fx_chain* c,
 }
 
 /* What a live slot goes through when a type lands on it: its buffers (control
- * side, before the command), then the ring handler's reset. The one sequence
- * the arm set-up and the logged type changes both replay. Returns 0 on an
- * allocation failure. */
+ * side, before the command), then the ring handler's reset. The arm set-up
+ * replays it; a logged type change replays le_pr_retype_slot. Returns 0 on
+ * an allocation failure. */
 static int le_pr_reset_slot(le_fx_state* fx, int s, int32_t type,
                             int32_t sample_rate) {
   const int ok = type == LE_FX_NONE ||
                  le_fx_prepare(fx, s, type, sample_rate) == LE_OK;
   le_fx_entry_reset(fx, s, type);
+  return ok;
+}
+
+/* What the callback does to a live slot when a logged SET_*_FX lands on it
+ * (le_fx_entry_retype): its buffers, then the retype. Returns 0 on an
+ * allocation failure. */
+static int le_pr_retype_slot(le_fx_state* fx, int s, int32_t type,
+                             int32_t sample_rate) {
+  const int ok = type == LE_FX_NONE ||
+                 le_fx_prepare(fx, s, type, sample_rate) == LE_OK;
+  le_fx_entry_retype(fx, s, type);
   return ok;
 }
 
@@ -2817,8 +2828,8 @@ static void le_pr_wet_render(le_pr_wet_run* w, const le_pr_manifest* m,
               chain->enabled[cmd->fx.index] = 1;
             }
             chain->type[cmd->fx.index] = cmd->fx.type;
-            if (!le_pr_reset_slot(fx, cmd->fx.index, cmd->fx.type,
-                                  m->sample_rate)) {
+            if (!le_pr_retype_slot(fx, cmd->fx.index, cmd->fx.type,
+                                   m->sample_rate)) {
               w->prepare_failed = 1;
             }
           }
@@ -3013,10 +3024,12 @@ static void le_pr_wet_render(le_pr_wet_run* w, const le_pr_manifest* m,
       }
     }
     const float heard_mix = w->heard_mix;
-    if (heard_mix < 1.0f) {
-      fx_apply_chain(fx, m->sample_rate, m->sample_rate, &l, &r,
-                     heard_mix > 0.0f ? post_from : chain->count, chain->type,
-                     chain->params, effective);
+    if (heard_mix <= 0.0f) {
+      fx_apply_chain(fx, m->sample_rate, m->sample_rate, &l, &r, chain->count,
+                     chain->type, chain->params, effective);
+    } else if (heard_mix < 1.0f) {
+      fx_apply_chain_to(fx, m->sample_rate, m->sample_rate, &l, &r, post_from,
+                        chain->type, chain->params, effective);
     }
     if (heard_mix > 0.0f) {
       /* Fading out because the render cannot play the image: the
