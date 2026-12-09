@@ -25,15 +25,25 @@ typedef _SlotImage = ({int? patch, List<double> params});
 /// The overload policy (plan D2): while any instrument sounds, a new late
 /// period in the callback telemetry lowers the voice limit to three
 /// quarters (never below 8) and reports it on [polyphonyReductions].
+///
+/// MIDI devices (plan D8): each device an instrument with MIDI enabled names
+/// is attached to an engine input port while its capture is open, the same
+/// capture the controls read. A capture that closes (the device went, or its
+/// client closed) gives its port back and its instruments read
+/// [InstrumentsState.disconnected]; one that opens again is attached again.
+/// A new synth epoch attaches every port again.
 class InstrumentRepository {
   /// Creates an [InstrumentRepository] over [engine], observing [snapshots]
-  /// (the caller's engine poll). [defaultVoiceLimit] is the limit a fresh
-  /// session and every engine reset start from.
+  /// (the caller's engine poll) and the MIDI captures open in [midiCaptures].
+  /// [defaultVoiceLimit] is the limit a fresh session and every engine reset
+  /// start from.
   new({
     required AudioEngine engine,
     required Stream<EngineSnapshot> snapshots,
+    required OpenMidiCaptures midiCaptures,
     int defaultVoiceLimit = 32,
   }) : _engine = engine,
+       _captures = midiCaptures,
        _defaultLimit = defaultVoiceLimit {
     _state = InstrumentsState(voiceLimit: defaultVoiceLimit);
     notes = NoteDispatcher(
@@ -41,14 +51,17 @@ class InstrumentRepository {
       instruments: () => workingCopy.instruments,
     );
     _subscription = snapshots.listen(_onSnapshot);
+    _captureChanges = midiCaptures.changes.listen((_) => _reconcile());
   }
 
   /// The lowest limit the overload policy goes to.
   static const int minimumVoiceLimit = 8;
 
   final AudioEngine _engine;
+  final OpenMidiCaptures _captures;
   final int _defaultLimit;
   late final StreamSubscription<EngineSnapshot> _subscription;
+  late final StreamSubscription<void> _captureChanges;
   final _states = StreamController<InstrumentsState>.broadcast();
   final _reductions = StreamController<int>.broadcast();
   late InstrumentsState _state;
@@ -62,7 +75,13 @@ class InstrumentRepository {
   /// "Polyphony reduced to N to keep audio running".
   Stream<int> get polyphonyReductions => _reductions.stream;
   SynthCatalogue? _catalogue;
-  Map<String, int> _ports = const {};
+
+  /// The engine input port each device holds (device id to port).
+  final _ports = <String, int>{};
+
+  /// The capture generation each port was last attached with; emptied by a
+  /// new synth epoch so every port is attached again.
+  final _attached = <String, int>{};
   final _sent = List<_SlotImage?>.filled(kMaxInstruments, null);
   List<InstrumentRoute>? _publishedRoutes;
   int _epoch = 0;
@@ -125,12 +144,6 @@ class InstrumentRepository {
     return EngineResult.ok;
   }
 
-  /// The engine ports each MIDI device is attached to (device id to port).
-  void setPorts(Map<String, int> ports) {
-    _ports = Map.unmodifiable(ports);
-    _reconcile();
-  }
-
   /// Previews [soundId] on instrument [id] without saving it; [cancelAudition]
   /// returns to the saved sound, and writing the definition commits it.
   /// [EngineResult.invalid] for an unknown instrument or sound.
@@ -177,8 +190,13 @@ class InstrumentRepository {
     _reconcile();
   }
 
-  /// Stops observing snapshots.
+  /// Stops observing snapshots and captures, and detaches every port this
+  /// attached.
   Future<void> dispose() async {
+    await _captureChanges.cancel();
+    _ports.values.forEach(_engine.detachMidiInput);
+    _ports.clear();
+    _attached.clear();
     await _subscription.cancel();
     await _states.close();
     await _reductions.close();
@@ -220,6 +238,7 @@ class InstrumentRepository {
       _epoch = instruments.synthEpoch;
       _sent.fillRange(0, kMaxInstruments, null);
       _publishedRoutes = null;
+      _attached.clear();
       _limitSent = false;
       _lastLate = null;
       notes.reset();
@@ -277,13 +296,23 @@ class InstrumentRepository {
         );
       }
     }
-    final compiled = compileRoutes(workingCopy, _ports);
+    final attached = _attachPorts();
+    final compiled = compileRoutes(workingCopy, attached);
     if (_epoch != 0 && !_listEquals(compiled.routes, _publishedRoutes)) {
       if (_engine.setInstrumentRoutes(compiled.routes).isOk) {
         _publishedRoutes = compiled.routes;
       }
     }
-    final next = _state.copyWith(problems: compiled.problems);
+    final next = _state.copyWith(
+      problems: compiled.problems,
+      disconnected: {
+        for (final i in workingCopy.instruments)
+          if (i.midi.enabled &&
+              i.midi.deviceId != null &&
+              !attached.containsKey(i.midi.deviceId))
+            i.id,
+      },
+    );
     if (next != _lastEmitted) {
       _lastEmitted = next;
       _states.add(next);
@@ -292,6 +321,50 @@ class InstrumentRepository {
   }
 
   InstrumentsState? _lastEmitted;
+
+  /// Gives each open device an instrument plays from an engine port and
+  /// attaches its capture there; detaches the ports of devices that closed
+  /// or that no instrument plays from any more. Returns the ports attached
+  /// now (device id to port). Attaching waits for the first epoch, as every
+  /// other send does.
+  Map<String, int> _attachPorts() {
+    final open = _captures.byDevice;
+    final wanted = <String>{
+      for (final i in workingCopy.instruments)
+        if (i.midi.enabled && open.containsKey(i.midi.deviceId))
+          i.midi.deviceId!,
+    };
+    for (final id in [..._ports.keys]) {
+      if (wanted.contains(id)) continue;
+      // A closing capture is told here before its client closes it.
+      _engine.detachMidiInput(_ports.remove(id)!);
+      _attached.remove(id);
+    }
+    // Each instrument names one device and there are as many ports as
+    // instruments, so a wanted device always finds a free port.
+    assert(kMaxMidiPorts >= kMaxInstruments, 'a port per instrument');
+    for (final id in wanted) {
+      if (_ports.containsKey(id)) continue;
+      final used = _ports.values.toSet();
+      var port = 0;
+      while (used.contains(port)) {
+        port++;
+      }
+      _ports[id] = port;
+    }
+    if (_epoch == 0) return const {};
+    for (final MapEntry(key: id, value: port) in _ports.entries) {
+      final capture = open[id]!;
+      if (_attached[id] == capture.generation) continue;
+      if (_engine.attachMidiInput(capture.handle, port: port).isOk) {
+        _attached[id] = capture.generation;
+      }
+    }
+    return {
+      for (final MapEntry(key: id, value: port) in _ports.entries)
+        if (_attached[id] == open[id]!.generation) id: port,
+    };
+  }
 
   void _sendSlot(int slot, _SlotImage want) {
     final sent = _sent[slot];

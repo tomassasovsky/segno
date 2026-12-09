@@ -18,6 +18,7 @@ void main() {
       final repository = InstrumentRepository(
         engine: engine,
         snapshots: snapshots.stream,
+        midiCaptures: OpenMidiCaptures(),
       );
       addTearDown(() async {
         await repository.dispose();

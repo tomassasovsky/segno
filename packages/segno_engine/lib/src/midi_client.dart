@@ -1,6 +1,7 @@
 // The bindings' methods keep the C names of the calls they make.
 // ignore_for_file: non_constant_identifier_names
 
+import 'dart:async';
 import 'dart:ffi';
 
 import 'package:ffi/ffi.dart';
@@ -10,6 +11,7 @@ import 'package:segno_engine/src/generated/segno_engine_bindings.dart'
     as native;
 import 'package:segno_engine/src/generated/segno_engine_bindings.dart'
     show le_midi, le_midi_event_cb, le_midi_event_cbFunction, le_midi_info;
+import 'package:segno_engine/src/instruments.dart' show MidiCaptureHandle;
 
 /// A MIDI input port `MidiClient.enumerate` reports. `id` is the per-OS
 /// stable token that re-selects the same device across replug (the CoreMIDI
@@ -82,9 +84,67 @@ class NativeMidiBindings implements MidiBindings {
   int le_midi_close(Pointer<le_midi> m) => native.le_midi_close(m);
 }
 
-/// A [MidiClient] bound to the engine library's MIDI capture.
-MidiClient openNativeMidiClient() =>
-    MidiClient(bindings: const NativeMidiBindings());
+/// A [MidiClient] bound to the engine library's MIDI capture, recording its
+/// open capture in [captures] when given.
+MidiClient openNativeMidiClient({OpenMidiCaptures? captures}) =>
+    MidiClient(bindings: const NativeMidiBindings(), captures: captures);
+
+/// One open MIDI capture, as [OpenMidiCaptures] lists it.
+@immutable
+class OpenMidiCapture {
+  /// Creates an [OpenMidiCapture].
+  const new({required this.handle, required this.generation});
+
+  /// The handle an engine attaches (`MidiInputSink.attachMidiInput`).
+  final MidiCaptureHandle handle;
+
+  /// Which open this is, counted across every device: a device closed and
+  /// opened again has a new one, so a consumer knows to attach it again.
+  final int generation;
+
+  @override
+  bool operator ==(Object other) =>
+      other is OpenMidiCapture &&
+      other.handle == handle &&
+      other.generation == generation;
+
+  @override
+  int get hashCode => Object.hash(handle, generation);
+}
+
+/// The MIDI captures open now, by device id (#1197 D8).
+///
+/// Every [MidiClient] given this records here the port it opens and removes
+/// it before the port closes, so an engine can attach the capture the
+/// controls already read instead of opening a second one. [changes] fires
+/// synchronously, inside the open or close, so a listener detaches a capture
+/// before its client closes or frees it.
+class OpenMidiCaptures {
+  final _byDevice = <String, OpenMidiCapture>{};
+  final _changes = StreamController<void>.broadcast(sync: true);
+  var _generation = 0;
+
+  /// The open captures, by the device id each opened.
+  Map<String, OpenMidiCapture> get byDevice => Map.unmodifiable(_byDevice);
+
+  /// Fires after every open and before every close.
+  Stream<void> get changes => _changes.stream;
+
+  void _opened(String deviceId, MidiCaptureHandle handle) {
+    _byDevice[deviceId] = OpenMidiCapture(
+      handle: handle,
+      generation: ++_generation,
+    );
+    _changes.add(null);
+  }
+
+  void _closing(String deviceId, MidiCaptureHandle handle) {
+    // Another client may have opened the same device since.
+    if (_byDevice[deviceId]?.handle != handle) return;
+    _byDevice.remove(deviceId);
+    _changes.add(null);
+  }
+}
 
 /// A thin, typed wrapper over the native `le_midi_*` capture seam.
 ///
@@ -95,12 +155,15 @@ MidiClient openNativeMidiClient() =>
 /// [open] takes a Dart callback and owns the native callable that carries the
 /// messages to it, from the open to the [close] or [dispose] that ends the
 /// capture.
+///
+/// With [OpenMidiCaptures], the open port is listed there from a successful
+/// [open] until the [open], [close] or [dispose] that ends it.
 class MidiClient {
   /// Creates a [MidiClient], allocating the native MIDI handle.
   ///
   /// Throws a [MidiException] when the platform has no MIDI backend or the
   /// handle cannot be allocated.
-  new({required this._bindings}) {
+  new({required this._bindings, this._captures}) {
     _handle = _bindings.le_midi_create();
     if (_handle == nullptr) {
       throw const MidiException('failed to allocate native MIDI handle');
@@ -112,8 +175,10 @@ class MidiClient {
   static const int _maxDevices = 64;
 
   final MidiBindings _bindings;
+  final OpenMidiCaptures? _captures;
   late final Pointer<le_midi> _handle;
   NativeCallable<le_midi_event_cbFunction>? _callback;
+  String? _openId;
   bool _disposed = false;
 
   void _checkAlive() {
@@ -165,6 +230,8 @@ class MidiClient {
     onMessage,
   ) {
     _checkAlive();
+    // The native open closes the current port first.
+    _unlist();
     final previous = _callback;
     final callback = NativeCallable<le_midi_event_cbFunction>.listener(
       onMessage,
@@ -172,11 +239,16 @@ class MidiClient {
     _callback = callback;
     final idPtr = id.toNativeUtf8();
     try {
-      return _bindings.le_midi_open(
+      final result = _bindings.le_midi_open(
         _handle,
         idPtr.cast<Char>(),
         callback.nativeFunction,
       );
+      if (result == 0) {
+        _openId = id;
+        _captures?._opened(id, MidiCaptureHandle(_handle));
+      }
+      return result;
     } finally {
       calloc.free(idPtr);
       previous?.close();
@@ -189,6 +261,7 @@ class MidiClient {
   /// the native result code.
   int close() {
     _checkAlive();
+    _unlist();
     final result = _bindings.le_midi_close(_handle);
     // Native close joins the producer. Closing the listener closes its
     // receive port, dropping callbacks already queued for Dart delivery.
@@ -200,8 +273,17 @@ class MidiClient {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    _unlist();
     _bindings.le_midi_destroy(_handle);
     _releaseCallback();
+  }
+
+  /// Removes the open port from [OpenMidiCaptures] before it closes.
+  void _unlist() {
+    final id = _openId;
+    if (id == null) return;
+    _openId = null;
+    _captures?._closing(id, MidiCaptureHandle(_handle));
   }
 
   void _releaseCallback() {

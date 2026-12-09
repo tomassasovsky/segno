@@ -13,6 +13,7 @@ class InstrumentsState extends Equatable {
     this.auditions = const {},
     this.drafts = const {},
     this.problems = const [],
+    this.disconnected = const {},
     this.voiceLimit = 32,
     this.voiceLimitReduced = false,
   });
@@ -36,6 +37,10 @@ class InstrumentsState extends Equatable {
   /// What the routing table could not carry as defined.
   final List<RouteProblem> problems;
 
+  /// Instruments with MIDI enabled whose device is not attached (unplugged
+  /// or not open): their MIDI plays nothing until it is back.
+  final Set<String> disconnected;
+
   /// The sounding-voice limit asked of the engine.
   final int voiceLimit;
 
@@ -51,6 +56,7 @@ class InstrumentsState extends Equatable {
     Map<String, String>? auditions,
     Map<String, List<double>>? drafts,
     List<RouteProblem>? problems,
+    Set<String>? disconnected,
     int? voiceLimit,
     bool? voiceLimitReduced,
   }) => InstrumentsState(
@@ -60,6 +66,7 @@ class InstrumentsState extends Equatable {
     auditions: auditions ?? this.auditions,
     drafts: drafts ?? this.drafts,
     problems: problems ?? this.problems,
+    disconnected: disconnected ?? this.disconnected,
     voiceLimit: voiceLimit ?? this.voiceLimit,
     voiceLimitReduced: voiceLimitReduced ?? this.voiceLimitReduced,
   );
@@ -72,6 +79,7 @@ class InstrumentsState extends Equatable {
     auditions,
     drafts,
     problems,
+    disconnected,
     voiceLimit,
     voiceLimitReduced,
   ];

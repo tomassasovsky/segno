@@ -1404,7 +1404,22 @@ NON-GOALS:
 VERIFICATION COMMAND: /Users/Tomas/development/flutter/bin/flutter test && dart analyze --fatal-infos lib test packages && bloc lint lib test packages
 ```
 
-### Part 4. One capture per device (about 350 production lines)
+### Part 4. One capture per device (built: branch `feat/instruments-midi-capture-p4`)
+
+**Built (2026-12-09).** Each `MidiClient` the composition root builds
+records its open port in one `OpenMidiCaptures` (segno_engine, constructed
+in `run_segno.dart`): listed after a successful open with a new generation,
+removed before the close, reopen or dispose that ends it, delivered
+synchronously. `InstrumentRepository` takes that object through its
+constructor, gives each open device an enabled instrument names the lowest
+free engine port (eight ports, eight instruments, so one is always free),
+attaches the capture once the first epoch is seen, detaches the port when
+the capture closes or no instrument plays from it any more, attaches every
+port again on a new synth epoch, and projects
+`InstrumentsState.disconnected`. `setPorts` is gone. Neither repository
+imports the other and neither repository's library exposes
+`MidiCaptureHandle`; `MidiDeviceRepository` is unchanged apart from
+`system.dart` exporting `OpenMidiCaptures` for the composition root.
 
 **Update (#1040, 2026-11-03).** The registry below now exists:
 `MidiDeviceRepository` captures every plugged-in device, one
