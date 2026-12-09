@@ -478,13 +478,15 @@ static const le_wet_entry* le_print_stops(le_fx_hand_back* hb,
   const int32_t n = le_print_low_pairs(w->len);
   if (w->low != NULL && n > 0) {
     /* Between the two pairs around [rp]; past the last, towards the
-     * first, as the loop wraps. */
+     * first, as the loop wraps: the last pair's span ends at the loop's
+     * end, short of a step when the length is not a multiple of one. */
     if (rp < 0) rp = 0;
     if (rp >= w->len) rp = w->len - 1;
     const int32_t i = rp / LE_PRINT_LOW_STEP;
     const int32_t j = i + 1 < n ? i + 1 : 0;
-    const float x =
-        (float)(rp - i * LE_PRINT_LOW_STEP) / (float)LE_PRINT_LOW_STEP;
+    const int32_t span =
+        j != 0 ? LE_PRINT_LOW_STEP : w->len - i * LE_PRINT_LOW_STEP;
+    const float x = (float)(rp - i * LE_PRINT_LOW_STEP) / (float)span;
     hb->lo[0] = w->low[2 * i] + x * (w->low[2 * j] - w->low[2 * i]);
     hb->lo[1] = w->low[2 * i + 1] + x * (w->low[2 * j + 1] - w->low[2 * i + 1]);
   }
@@ -8505,8 +8507,13 @@ static inline LE_AUDIO_HOT_AT(12) void snapshot_monitor_fx(
     /* An entry it no longer holds lets its low band go (snapshot_lane_fx).
      * An input that is off or muted runs no chain and plays nothing, so
      * what an edit left fading goes at once rather than sounding when the
-     * input is back. */
-    if (le_fx_let_go_from(&m->fx, n, 0)) mon_has_fx[c] = 1;
+     * input is back. Its Pre run is what a take records (heard_mon_pre):
+     * the ghost of a Pre entry is added ahead of the take's tap, as the
+     * entry was. */
+    int32_t pre = load_i32(&e->heard_mon_pre[c]);
+    if (pre < 0) pre = 0;
+    if (pre > n) pre = n;
+    if (le_fx_let_go_from(&m->fx, n, pre)) mon_has_fx[c] = 1;
     if (!mon_on[c] || mon_mut[c]) le_fx_ghosts_stop(&m->fx);
     /* Settle unprocessed disabled slots (see snapshot_lane_fx). The monitor
      * chain additionally stops running while the input is off or muted
@@ -9702,8 +9709,8 @@ static LE_BRIDGE_NOINLINE le_heard_pair le_heard_lane_wet(
        * most (a pitch fallback); below it the image stood at back.w_lo,
        * and what the two still differ by there, once the run has warmed,
        * is small: a return at any point of the crossfade reads under
-       * 1.3e-3 through 20-150 Hz, and the mix is back at 1 within
-       * od_fade_frames either way. */
+       * 1.6e-3 through 20-150 Hz (the bar is 5e-3), and the mix is back
+       * at 1 within od_fade_frames either way. */
       h->leaving = 0;
       m = h->back.w;
     }

@@ -2176,6 +2176,87 @@ static void test_vinyl_image_hand_back_has_no_thump(void) {
   le_engine_destroy(e);
 }
 
+/* A take recorded through an input chain records its Pre run (#1741), and
+ * where its lane has a Post entry the take is tapped there. A Vinyl taken
+ * out of the chain mid-take lets its DC go where it was:
+ *
+ * - out of [Vinyl | Tremolo] by a recipe, or retyped: ahead of the tap, so
+ *   the take fades it as an untapped take does, rather than dropping it in
+ *   one frame;
+ * - out of [Tremolo | Vinyl] by a count drop, which leaves no Post entry:
+ *   after the tap, kept while the DC fades, so the take, which never had
+ *   it, does not take its fade.
+ *
+ * The untapped take records the whole chain; after the edit its 20-150 Hz
+ * peak is the Vinyl's own cut above 20 Hz. The tapped one reads no louder. */
+static void test_monitor_take_lets_a_vinyl_go_where_it_was(void) {
+  printf("test_monitor_take_lets_a_vinyl_go_where_it_was\n");
+  enum { N = 48000, EDIT = 24000 };
+  static float y[N];
+  static const char* const names[3] = {
+      "recipe deletes the Pre Vinyl", "the Pre Vinyl retyped",
+      "count drops the Post Vinyl"};
+  for (int edit = 0; edit < 3; ++edit) {
+  double pk[2];
+  for (int tapped = 0; tapped < 2; ++tapped) {
+    le_engine* e = heard_engine(96000);
+    le_fx_recipe r;
+    memset(&r, 0, sizeof(r));
+    r.enabled = 1;
+    r.count = 2;
+    r.pre_count = 1;
+    lofi_recipe_slot(&r, edit == 2, LE_FX_VINYL, 1);
+    lofi_recipe_slot(&r, edit != 2, LE_FX_TREMOLO, 2);
+    CHECK(le_engine_set_fx_recipe(e, LE_FX_OWNER_MONITOR, 0, 0, 1, &r) ==
+          LE_OK);
+    if (tapped) {
+      CHECK(le_engine_set_lane_fx(e, 0, 0, 0, LE_FX_TREMOLO) == LE_OK);
+      CHECK(le_engine_set_lane_fx_param(e, 0, 0, 0, 1, 0.0f) == LE_OK);
+      CHECK(le_engine_set_lane_fx_count(e, 0, 0, 1, 0) == LE_OK);
+    }
+    drain(e);
+    lofi_feed_stereo(e, 0, 48000, 1, NULL); /* the Vinyl settles */
+    le_record_image image = heard_image(51, 1);
+    CHECK(le_engine_record_with_image(e, 0, &image) == LE_OK);
+    lofi_feed_stereo(e, 48000, EDIT, 1, NULL);
+    CHECK(e->heard_tap_mask == (tapped ? 1u : 0u));
+    if (edit == 0) {
+      le_fx_recipe d;
+      memset(&d, 0, sizeof(d));
+      d.enabled = 1;
+      d.count = 1;
+      d.pre_count = 0;
+      lofi_recipe_slot(&d, 0, LE_FX_TREMOLO, 2);
+      CHECK(le_engine_set_fx_recipe(e, LE_FX_OWNER_MONITOR, 0, 0, 2, &d) ==
+            LE_OK);
+    } else if (edit == 1) {
+      CHECK(le_engine_set_monitor_input_fx(e, 0, 0, LE_FX_TREMOLO) == LE_OK);
+    } else {
+      CHECK(le_engine_set_monitor_input_fx_count(e, 0, 1) == LE_OK);
+    }
+    lofi_feed_stereo(e, 48000 + EDIT, N - EDIT, 1, NULL);
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    CHECK(le_engine_set_monitor_input_mute(e, 0, 1) == LE_OK);
+    heard_silence(e, 960, 64, NULL);
+    float* pl = NULL;
+    float* pr = NULL;
+    CHECK(le_heard_planes(e, 0, 0, load_i32(&e->tracks[0].lanes[0].a_live),
+                          &pl, &pr));
+    const int32_t len = load_i32(&e->tracks[0].lanes[0].a_len);
+    CHECK(pl != NULL && len >= N);
+    pk[tapped] = 1.0;
+    if (pl != NULL && len >= N) {
+      memcpy(y, pl, sizeof(y));
+      pk[tapped] = lofi_band_peak(y, N, EDIT, N - 2400, 48000);
+    }
+    le_engine_destroy(e);
+  }
+  printf("  %s mid-take: 20-150 Hz peak %.2e tapped, %.2e untapped\n",
+         names[edit], pk[1], pk[0]);
+  CHECK(pk[1] < 1.25 * pk[0]);
+  }
+}
+
 /* A Vinyl taken out of the chain while it plays, or replaced by another
  * kind, stops in a sample, as any entry an edit takes out does; its low
  * band fades out over LE_FX_LOW_FADE_MS instead (le_fx_low_let_go). Through
@@ -2421,6 +2502,7 @@ static void run_lofi_tests(void) {
   test_track_hand_back_hold_skips_printed_parts();
   test_undo_under_a_print_plays_the_undo();
   test_vinyl_image_hand_back_has_no_thump();
+  test_monitor_take_lets_a_vinyl_go_where_it_was();
   test_vinyl_track_print_hand_back_has_no_thump();
   test_vinyl_edit_lets_its_low_band_go();
   test_vinyl_low_band_is_its_entrys();

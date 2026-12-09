@@ -548,7 +548,14 @@ static void le_heard_add_jobs(
     int32_t pre = atomic_load_explicit(&e->heard_mon_pre[c],
                                        memory_order_relaxed);
     if (pre < 0) pre = 0;
-    if (pre >= mon_fx_count[c]) continue;
+    /* A chain left with no Post entry keeps its tap, at its end, while the
+     * ghost of one it let go still fades: that ghost is added after the
+     * tap, as the entry was. */
+    const le_fx_state* fx = &e->monitors[c].fx;
+    if (pre >= mon_fx_count[c]) {
+      if ((fx->ghost_slots & ~fx->ghost_pre) == 0ull) continue;
+      pre = mon_fx_count[c];
+    }
     e->heard_tap_at[c] = pre;
     e->heard_tap_mask |= bit;
   }
