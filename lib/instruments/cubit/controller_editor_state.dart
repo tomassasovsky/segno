@@ -1,0 +1,300 @@
+import 'package:equatable/equatable.dart';
+import 'package:instrument_repository/instrument_repository.dart';
+
+/// Which of an instrument's `Played by` editors a sheet holds.
+enum ControllerKind {
+  /// The MIDI input sheet (pen `kole9`), with its note and pad remaps.
+  midi,
+
+  /// The computer key mappings (pen `Uv25f`), on desktop builds only (D9).
+  keys,
+}
+
+/// What the mapping editor's Learn waits for.
+enum MappingLearn {
+  /// The control: a computer key, or a MIDI note or controller.
+  source,
+
+  /// The notes to play, one per MIDI note played.
+  notes,
+}
+
+/// What plays a mapping.
+sealed class MappingSource extends Equatable {
+  const new();
+}
+
+/// A computer key, by the label the keyboard reports (`A`, `;`, `1`).
+final class KeySource extends MappingSource {
+  /// Creates a [KeySource].
+  const new(this.key);
+
+  /// The key's label, upper case.
+  final String key;
+
+  @override
+  List<Object?> get props => [key];
+}
+
+/// A note or controller on the instrument's MIDI device.
+final class MidiSource extends MappingSource {
+  /// Creates a [MidiSource].
+  const new({required this.trigger, required this.number, this.channel});
+
+  /// Note or controller.
+  final RemapTrigger trigger;
+
+  /// The note or controller number, 0..127.
+  final int number;
+
+  /// The channel it arrived on, 1..16, or null for any.
+  final int? channel;
+
+  @override
+  List<Object?> get props => [trigger, number, channel];
+}
+
+/// The source of [remap].
+MidiSource sourceOfRemap(NoteRemap remap) => MidiSource(
+  trigger: remap.trigger,
+  number: remap.number,
+  channel: remap.channel,
+);
+
+/// One mapping being added or edited (pen `t00H3H`): its source, the notes
+/// it plays, the touch keyboard's view and the number being entered.
+class MappingDraft extends Equatable {
+  /// Creates a [MappingDraft].
+  const new({
+    this.index,
+    this.source,
+    this.notes = const [],
+    this.viewBase = 60,
+    this.entry = 60,
+    this.learning,
+    this.keyRefused = false,
+  });
+
+  /// The row it replaces, or null for a new one.
+  final int? index;
+
+  /// What plays it, or null before Learn.
+  final MappingSource? source;
+
+  /// The notes it plays, ascending.
+  final List<int> notes;
+
+  /// The touch keyboard's lowest note: a C, C3 (60) at first (D11).
+  final int viewBase;
+
+  /// The note number entry's value.
+  final int entry;
+
+  /// What Learn waits for, or null.
+  final MappingLearn? learning;
+
+  /// Whether Learn was last given a key it cannot map (Enter, a modifier).
+  final bool keyRefused;
+
+  /// A copy with the given fields replaced.
+  MappingDraft copyWith({
+    MappingSource? source,
+    List<int>? notes,
+    int? viewBase,
+    int? entry,
+    MappingLearn? Function()? learning,
+    bool? keyRefused,
+  }) => MappingDraft(
+    index: index,
+    source: source ?? this.source,
+    notes: notes ?? this.notes,
+    viewBase: viewBase ?? this.viewBase,
+    entry: entry ?? this.entry,
+    learning: learning != null ? learning() : this.learning,
+    keyRefused: keyRefused ?? this.keyRefused,
+  );
+
+  @override
+  List<Object?> get props => [
+    index,
+    source,
+    notes,
+    viewBase,
+    entry,
+    learning,
+    keyRefused,
+  ];
+}
+
+/// A MIDI device the sheet offers, from the shared inventory.
+class MidiPort extends Equatable {
+  /// Creates a [MidiPort].
+  const new({required this.id, required this.name, required this.online});
+
+  /// The device's inventory id.
+  final String id;
+
+  /// Its name.
+  final String name;
+
+  /// Whether it is plugged in now.
+  final bool online;
+
+  @override
+  List<Object?> get props => [id, name, online];
+}
+
+/// The page of the sheet in view.
+enum ControllerPage {
+  /// MIDI input, or the computer key mappings.
+  main,
+
+  /// The note and pad remaps of the MIDI input.
+  remaps,
+
+  /// One mapping's editor.
+  mapping,
+}
+
+/// An instrument's controller editor: one draft of its MIDI input or its
+/// computer keys, nested pages included, saved as one on Done.
+class ControllerEditorState extends Equatable {
+  /// Creates a [ControllerEditorState].
+  const new({
+    required this.kind,
+    required this.instrumentId,
+    this.midi = const MidiNoteInput(),
+    this.keys = const [],
+    this.remapsOpen = false,
+    this.remapsBefore = const [],
+    this.editor,
+    this.ports = const [],
+    this.layered = const [],
+    this.saving = false,
+    this.finished = false,
+    this.failures = 0,
+  });
+
+  /// Which editor this is.
+  final ControllerKind kind;
+
+  /// The instrument edited.
+  final String instrumentId;
+
+  /// The MIDI input draft.
+  final MidiNoteInput midi;
+
+  /// The computer key rows draft.
+  final List<KeyMapping> keys;
+
+  /// Whether the remap list is open over the MIDI input.
+  final bool remapsOpen;
+
+  /// The remaps as they were when the list opened: its Cancel restores
+  /// them.
+  final List<NoteRemap> remapsBefore;
+
+  /// The mapping being edited, or null.
+  final MappingDraft? editor;
+
+  /// The devices to choose from.
+  final List<MidiPort> ports;
+
+  /// The other instruments the MIDI input draft layers with: same device,
+  /// overlapping channel and range.
+  final List<String> layered;
+
+  /// Whether Done's save runs.
+  final bool saving;
+
+  /// Whether Done saved: the sheet closes.
+  final bool finished;
+
+  /// Counts failed saves, so each is told.
+  final int failures;
+
+  /// The page in view.
+  ControllerPage get page => editor != null
+      ? ControllerPage.mapping
+      : remapsOpen
+      ? ControllerPage.remaps
+      : ControllerPage.main;
+
+  /// The sources of the rows the mapping editor adds to, in order.
+  List<MappingSource> get sources => kind == ControllerKind.keys
+      ? [for (final k in keys) KeySource(k.key.toUpperCase())]
+      : [for (final r in midi.remaps) sourceOfRemap(r)];
+
+  /// The notes each row plays, in order.
+  List<List<int>> get rowNotes => kind == ControllerKind.keys
+      ? [for (final k in keys) k.notes]
+      : [for (final r in midi.remaps) r.notes];
+
+  /// Whether another row already has the editor's source.
+  bool get conflict {
+    final draft = editor;
+    final source = draft?.source;
+    if (draft == null || source == null) return false;
+    final all = sources;
+    for (var i = 0; i < all.length; i++) {
+      if (i != draft.index && all[i] == source) return true;
+    }
+    return false;
+  }
+
+  /// Whether Use mapping can keep the editor's mapping.
+  bool get canKeep {
+    final draft = editor;
+    return draft != null &&
+        draft.source != null &&
+        draft.notes.isNotEmpty &&
+        !conflict;
+  }
+
+  /// Whether another row can be added.
+  bool get canAdd =>
+      kind == ControllerKind.keys || midi.remaps.length < maxRemaps;
+
+  /// A copy with the given fields replaced.
+  ControllerEditorState copyWith({
+    MidiNoteInput? midi,
+    List<KeyMapping>? keys,
+    bool? remapsOpen,
+    List<NoteRemap>? remapsBefore,
+    MappingDraft? Function()? editor,
+    List<MidiPort>? ports,
+    List<String>? layered,
+    bool? saving,
+    bool? finished,
+    int? failures,
+  }) => ControllerEditorState(
+    kind: kind,
+    instrumentId: instrumentId,
+    midi: midi ?? this.midi,
+    keys: keys ?? this.keys,
+    remapsOpen: remapsOpen ?? this.remapsOpen,
+    remapsBefore: remapsBefore ?? this.remapsBefore,
+    editor: editor != null ? editor() : this.editor,
+    ports: ports ?? this.ports,
+    layered: layered ?? this.layered,
+    saving: saving ?? this.saving,
+    finished: finished ?? this.finished,
+    failures: failures ?? this.failures,
+  );
+
+  @override
+  List<Object?> get props => [
+    kind,
+    instrumentId,
+    midi,
+    keys,
+    remapsOpen,
+    remapsBefore,
+    editor,
+    ports,
+    layered,
+    saving,
+    finished,
+    failures,
+  ];
+}

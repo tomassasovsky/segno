@@ -1,0 +1,233 @@
+import 'package:controller_repository/controller_repository.dart'
+    show ControllerSourceKind, RawControllerInput;
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:instrument_repository/instrument_repository.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../helpers/instruments_harness.dart';
+import '../helpers/instruments_rig.dart';
+
+void main() {
+  late InstrumentsRig rig;
+
+  setUp(() async {
+    rig = InstrumentsRig();
+    await rig.start();
+  });
+
+  tearDown(() => rig.dispose());
+
+  void testPage(String description, Future<void> Function(WidgetTester) body) =>
+      testWidgets(description, (tester) async {
+        try {
+          await body(tester);
+        } finally {
+          await unmount(tester);
+        }
+      });
+
+  String keysId() => rig.settings.confirmed.instruments.first.id;
+
+  Finder row(String played) => find.descendant(
+    of: find.byKey(Key('instruments_played_by_$played')),
+    matching: find.byKey(const Key('instruments_source_edit')),
+  );
+
+  Future<void> tap(WidgetTester tester, String key) async {
+    await tester.tap(find.byKey(Key(key)));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> done(WidgetTester tester) => act(tester, () async {
+    await tester.tap(find.byKey(const Key('instruments_editor_done')));
+  });
+
+  group('MIDI input', () {
+    testPage('opens from Played by and saves the device, channel and range '
+        'on Done', (tester) async {
+      await act(tester, () => seedPenInstruments(rig));
+      rig.connectDevice('MIDI In', 'MIDI In');
+      await pumpInstruments(tester, rig);
+      await tester.tap(row('midi'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('instruments_midi_input_sheet')), findsOne);
+      expect(find.text('MIDI input'), findsOneWidget);
+      expect(
+        find.text(
+          'Incoming pitch and velocity pass through the full selected range.',
+        ),
+        findsOneWidget,
+      );
+      await tap(tester, 'instruments_midi_port_MIDI In');
+      // The channel field takes encoder entry: press, turn, press.
+      await tap(tester, 'instruments_midi_channel');
+      for (var i = 0; i < 3; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      }
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      // The highest note takes typed digits, kept within MIDI.
+      await tap(tester, 'instruments_midi_high');
+      for (final key in [
+        LogicalKeyboardKey.digit9,
+        LogicalKeyboardKey.digit6,
+      ]) {
+        await tester.sendKeyEvent(key);
+      }
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(rig.stored.byId(keysId())!.midi.deviceId, 'USB controller');
+      await done(tester);
+      expect(
+        find.byKey(const Key('instruments_midi_input_sheet')),
+        findsNothing,
+      );
+      final midi = rig.stored.byId(keysId())!.midi;
+      expect(midi.deviceId, 'MIDI In');
+      expect(midi.channel, 4);
+      expect(midi.high, 96);
+      expect(midi.enabled, isTrue);
+    });
+
+    testPage('Cancel saves nothing, nested edits included', (tester) async {
+      await act(tester, () => seedPenInstruments(rig));
+      await pumpInstruments(tester, rig);
+      await tester.tap(row('midi'));
+      await tester.pumpAndSettle();
+      await tap(tester, 'instruments_midi_remapping');
+      expect(find.text('MIDI note mappings'), findsOneWidget);
+      expect(find.text('No custom mappings.'), findsOneWidget);
+      await tap(tester, 'instruments_mapping_add');
+      expect(find.text('Add MIDI mapping'), findsOneWidget);
+      await tap(tester, 'instruments_mapping_learn');
+      expect(find.text('Waiting for MIDI'), findsOneWidget);
+      await act(
+        tester,
+        () => rig.sendMidi(
+          'USB controller',
+          const RawControllerInput(
+            kind: ControllerSourceKind.midiNote,
+            id: 36,
+            value: 90,
+          ),
+        ),
+      );
+      expect(find.text('MIDI C1'), findsOneWidget);
+      expect(find.text('USB controller · Channel 1'), findsOneWidget);
+      await tap(tester, 'instruments_mapping_key_62');
+      await tap(tester, 'instruments_mapping_keep');
+      expect(find.byKey(const Key('instruments_mapping_row_0')), findsOne);
+      await tap(tester, 'instruments_editor_done');
+      expect(find.byKey(const Key('instruments_midi_input_sheet')), findsOne);
+      // Back closes the sheet; the remap never reaches the store.
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('instruments_midi_input_sheet')),
+        findsNothing,
+      );
+      expect(rig.stored.byId(keysId())!.midi.remaps, isEmpty);
+    });
+
+    testPage('Back on a nested page goes back one page', (tester) async {
+      await act(tester, () => seedPenInstruments(rig));
+      await pumpInstruments(tester, rig);
+      await tester.tap(row('midi'));
+      await tester.pumpAndSettle();
+      await tap(tester, 'instruments_midi_remapping');
+      await tap(tester, 'instruments_mapping_add');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('MIDI note mappings'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('MIDI input'), findsOneWidget);
+    });
+  });
+
+  group('computer keys', () {
+    testPage('the list shows the 13 default rows; Learn takes the next key '
+        'and Done saves', (tester) async {
+      await act(tester, () => seedPenInstruments(rig));
+      await pumpInstruments(tester, rig);
+      await tester.tap(row('keys'));
+      await tester.pumpAndSettle();
+      expect(find.text('Computer key mappings'), findsOneWidget);
+      final rows = rig.stored.byId(keysId())!.keys.mappings;
+      expect(rows, hasLength(13));
+      await tap(tester, 'instruments_mapping_edit_0');
+      expect(find.text('Edit computer key mapping'), findsOneWidget);
+      expect(find.text('View C3–C5'), findsOneWidget);
+      await tap(tester, 'instruments_mapping_learn');
+      expect(find.text('Press a key'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(
+        find.text('Choose a letter, number or punctuation key.'),
+        findsOneWidget,
+      );
+      // A mapped key conflicts; Use mapping waits for another.
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyW);
+      await tester.pump();
+      expect(
+        find.text(
+          'This source already has a mapping. Edit its existing notes.',
+        ),
+        findsOneWidget,
+      );
+      await tap(tester, 'instruments_mapping_learn');
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+      await tester.pump();
+      await tap(tester, 'instruments_mapping_view_up');
+      expect(find.text('View C4–C6'), findsOneWidget);
+      await tap(tester, 'instruments_mapping_key_76');
+      await tap(tester, 'instruments_mapping_keep');
+      await done(tester);
+      final saved = rig.stored.byId(keysId())!.keys;
+      expect(saved.enabled, isTrue);
+      expect(saved.mappings.first, const KeyMapping(key: 'Z', notes: [60, 76]));
+    });
+
+    testPage('the appliance has no computer keys, and MIDI input still opens', (
+      tester,
+    ) async {
+      await act(tester, () => seedPenInstruments(rig));
+      await pumpInstruments(tester, rig, appliance: true);
+      expect(find.byKey(const Key('instruments_played_by_keys')), findsNothing);
+      await tester.tap(row('midi'));
+      await tester.pumpAndSettle();
+      expect(find.text('MIDI input'), findsOneWidget);
+    });
+  });
+
+  testPage('the feedback line shows a sustain pedal the engine holds', (
+    tester,
+  ) async {
+    await act(tester, () => seedPenInstruments(rig));
+    await pumpInstruments(tester, rig);
+    final slot = rig.settings.confirmed.instruments.first.slot;
+    await act(tester, () async {
+      rig.engine.instrumentSustain(slot: slot, origin: 0x8000, on: true);
+      await rig.tick();
+    });
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('instruments_activity')),
+        matching: find.text('Sustain'),
+      ),
+      findsOneWidget,
+    );
+    await act(tester, () async {
+      rig.engine.instrumentSustain(slot: slot, origin: 0x8000, on: false);
+      await rig.tick();
+    });
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('instruments_activity')),
+        matching: find.text('Sustain'),
+      ),
+      findsNothing,
+    );
+  });
+}

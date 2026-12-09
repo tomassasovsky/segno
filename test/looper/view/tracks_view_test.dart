@@ -29,6 +29,7 @@ import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/common/console_surface.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_mixer.dart';
+import 'package:segno/instruments/cubit/computer_keys_cubit.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/looper.dart';
@@ -89,6 +90,9 @@ final Finder _chromeProbe = find.byKey(
 Finder _column(int channel) => find.byWidgetPredicate(
   (widget) => widget is TrackColumn && widget.track.channel == channel,
 );
+
+class _MockComputerKeys extends MockCubit<ComputerKeysState>
+    implements ComputerKeysCubit;
 
 void main() {
   late MixSettingsCoordinator mixSettings;
@@ -298,6 +302,7 @@ void main() {
   Future<void> pumpStage(
     WidgetTester tester, {
     KeyEventResult Function(FocusNode, KeyEvent)? onAncestorKey,
+    ComputerKeysCubit? computerKeys,
     Locale? locale,
     List<NavigatorObserver> navigatorObservers = const [],
     bool standing = false,
@@ -387,14 +392,17 @@ void main() {
               ],
               child: switch ((
                 onAncestorKey,
+                computerKeys,
                 standing
                     ? const StandingNotices(child: TracksView())
                     : const TracksView(),
               )) {
-                (null, final stage) => stage,
-                (final onKey?, final stage) => Focus(
+                (null, null, final stage) => stage,
+                (final onKey, final keys, final stage) => Focus(
                   onKeyEvent: onKey,
-                  child: stage,
+                  child: keys == null
+                      ? stage
+                      : BlocProvider.value(value: keys, child: stage),
                 ),
               },
             ),
@@ -407,6 +415,7 @@ void main() {
   Future<void> pump(
     WidgetTester tester, {
     KeyEventResult Function(FocusNode, KeyEvent)? onAncestorKey,
+    ComputerKeysCubit? computerKeys,
     Locale? locale,
     Size size = const Size(1920, 1080),
     List<NavigatorObserver> navigatorObservers = const [],
@@ -422,6 +431,7 @@ void main() {
     return pumpStage(
       tester,
       onAncestorKey: onAncestorKey,
+      computerKeys: computerKeys,
       locale: locale,
       navigatorObservers: navigatorObservers,
       standing: standing,
@@ -3959,6 +3969,49 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
       await tester.pump();
       verify(performanceRecorder.toggleArm).called(1);
+    });
+
+    testWidgets('a key an instrument plays is not a shortcut, and says so '
+        'once (#1197 D9)', (tester) async {
+      final keys = _MockComputerKeys();
+      var state = const ComputerKeysState(claims: {'A': 'Electric keys'});
+      when(() => keys.state).thenAnswer((_) => state);
+      when(() => keys.markTold(any())).thenAnswer((call) {
+        state = state.copyWith(
+          told: {call.positionalArguments.first as String},
+        );
+      });
+      final passed = <LogicalKeyboardKey>[];
+      seed(const LooperState(tracks: [Track()]));
+      await pump(
+        tester,
+        computerKeys: keys,
+        onAncestorKey: (_, event) {
+          if (event is KeyDownEvent) passed.add(event.logicalKey);
+          return KeyEventResult.ignored;
+        },
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.pump();
+      verifyNever(performanceRecorder.toggleArm);
+      expect(passed, [LogicalKeyboardKey.keyA, LogicalKeyboardKey.keyA]);
+      verify(() => keys.markTold('A')).called(1);
+      const told =
+          'The A key plays Electric keys, so it is not a Tracks shortcut '
+          'while its computer keys are on.';
+      expect(said.titles.where((t) => t == told), hasLength(1));
+      // With Cmd held, the key is the shortcut's again.
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      // Unclaimed keys stay shortcuts.
+      state = const ComputerKeysState();
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.pump();
+      verify(performanceRecorder.toggleArm).called(1);
+      await tester.pump(const Duration(seconds: 10));
     });
 
     testWidgets(

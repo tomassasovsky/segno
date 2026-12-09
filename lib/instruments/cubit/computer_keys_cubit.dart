@@ -1,0 +1,85 @@
+import 'dart:async';
+
+import 'package:bloc/bloc.dart';
+import 'package:equatable/equatable.dart';
+import 'package:instrument_repository/instrument_repository.dart';
+import 'package:segno/instruments/application/instrument_settings.dart';
+
+/// Which computer keys play an instrument now, and which of them Tracks
+/// has already said so for.
+class ComputerKeysState extends Equatable {
+  /// Creates a [ComputerKeysState].
+  const new({this.claims = const {}, this.told = const {}});
+
+  /// Each key label an instrument with its computer keys on maps, with the
+  /// first such instrument's name.
+  final Map<String, String> claims;
+
+  /// The keys whose claim Tracks has told once this run.
+  final Set<String> told;
+
+  /// A copy with the given fields replaced.
+  ComputerKeysState copyWith({
+    Map<String, String>? claims,
+    Set<String>? told,
+  }) =>
+      ComputerKeysState(claims: claims ?? this.claims, told: told ?? this.told);
+
+  @override
+  List<Object?> get props => [claims, told];
+}
+
+/// Plays instruments from the computer keyboard (#1197 D9, desktop builds
+/// only): a key down plays every instrument whose computer keys are on and
+/// map it, a key up ends what that key started whatever the mappings say
+/// by then, and [releaseAll] lets go of every key.
+///
+/// The keys it claims are not Tracks shortcuts while claimed: Tracks reads
+/// [ComputerKeysState.claims] and tells the player once per key
+/// ([markTold]).
+class ComputerKeysCubit extends Cubit<ComputerKeysState> {
+  /// Creates a [ComputerKeysCubit] over [settings]' instruments.
+  new({required InstrumentSettings settings})
+    : _notes = settings.repository.notes,
+      super(ComputerKeysState(claims: _claims(settings.repository.state))) {
+    _subscription = settings.repository.states.listen((runtime) {
+      if (!isClosed) emit(state.copyWith(claims: _claims(runtime)));
+    });
+  }
+
+  static Map<String, String> _claims(InstrumentsState runtime) {
+    final claims = <String, String>{};
+    for (final instrument in runtime.workingCopy.instruments) {
+      if (!instrument.keys.enabled) continue;
+      for (final mapping in instrument.keys.mappings) {
+        claims.putIfAbsent(mapping.key.toUpperCase(), () => instrument.name);
+      }
+    }
+    return claims;
+  }
+
+  final NoteDispatcher _notes;
+  late final StreamSubscription<InstrumentsState> _subscription;
+
+  /// The key labelled [label] went down: what maps it plays. A repeat of a
+  /// held key plays nothing more.
+  void keyDown(String label) => _notes.keyDown(label);
+
+  /// The key labelled [label] went up: what it started ends.
+  void keyUp(String label) => _notes.keyUp(label);
+
+  /// Focus left the app, the window deactivated or the app paused: every
+  /// key lets go.
+  void releaseAll() => _notes.releaseAllKeys();
+
+  /// Tracks told the player that [label] plays an instrument.
+  void markTold(String label) =>
+      emit(state.copyWith(told: {...state.told, label.toUpperCase()}));
+
+  @override
+  Future<void> close() async {
+    releaseAll();
+    await _subscription.cancel();
+    await super.close();
+  }
+}

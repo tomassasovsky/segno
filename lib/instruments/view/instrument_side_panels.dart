@@ -9,7 +9,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/audio_setup/cubit/monitor_cubit.dart';
 import 'package:segno/instruments/application/instrument_settings.dart';
+import 'package:segno/instruments/cubit/controller_editor_state.dart';
 import 'package:segno/instruments/cubit/instruments_cubit.dart';
+import 'package:segno/instruments/view/controller_editor_dialog.dart';
 import 'package:segno/instruments/view/instrument_panel_widgets.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/live_cubit.dart';
@@ -72,6 +74,13 @@ class PlayedByPanel extends StatelessWidget {
                   : l10n.instrumentsMidiChannel(channel),
               onToggle: () =>
                   unawaited(cubit.setMidiEnabled(enabled: !midi.enabled)),
+              onEdit: () => unawaited(
+                showControllerEditor(
+                  context,
+                  instrumentId: instrument.id,
+                  kind: ControllerKind.midi,
+                ),
+              ),
             ),
             if (computerKeys) ...[
               const SizedBox(height: 10),
@@ -86,6 +95,13 @@ class PlayedByPanel extends StatelessWidget {
                 onToggle: () => unawaited(
                   cubit.setComputerKeysEnabled(
                     enabled: !instrument.keys.enabled,
+                  ),
+                ),
+                onEdit: () => unawaited(
+                  showControllerEditor(
+                    context,
+                    instrumentId: instrument.id,
+                    kind: ControllerKind.keys,
                   ),
                 ),
               ),
@@ -120,6 +136,7 @@ class _SourceRow extends StatelessWidget {
     required this.title,
     required this.detail,
     required this.onToggle,
+    required this.onEdit,
     super.key,
   });
 
@@ -129,9 +146,11 @@ class _SourceRow extends StatelessWidget {
   final String detail;
   final VoidCallback onToggle;
 
+  /// Opens the source's editor.
+  final VoidCallback onEdit;
+
   @override
   Widget build(BuildContext context) {
-    final surface = context.surface;
     return Row(
       children: [
         PanelButton(
@@ -145,20 +164,19 @@ class _SourceRow extends StatelessWidget {
           onTap: onToggle,
         ),
         const SizedBox(width: 10),
-        Container(
+        PanelButton(
+          key: const Key('instruments_source_edit'),
           width: 416,
-          height: 64,
-          padding: const EdgeInsets.only(left: 15, right: 18),
-          decoration: BoxDecoration(
-            color: surface.frameControlFill,
-            borderRadius: BorderRadius.circular(7),
-            border: Border.all(color: surface.menuArtLine),
-          ),
-          child: _TwoLines(
-            title: title,
-            detail: detail,
-            titleSize: 22,
-            detailSize: 17,
+          semanticLabel: '$title, $detail',
+          onTap: onEdit,
+          child: Padding(
+            padding: const EdgeInsets.only(left: 15, right: 18),
+            child: _TwoLines(
+              title: title,
+              detail: detail,
+              titleSize: 22,
+              detailSize: 17,
+            ),
           ),
         ),
       ],

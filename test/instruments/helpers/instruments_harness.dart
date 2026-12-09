@@ -27,7 +27,9 @@ Future<void> seedPenInstruments(InstrumentsRig rig) async {
   await rig.settings.add(soundId: 'keys', name: 'Electric keys');
   await rig.settings.add(soundId: 'drums', name: 'Acoustic kit');
   final keys = rig.settings.confirmed.instruments.first.id;
-  rig.plug('USB controller');
+  rig
+    ..plug('USB controller')
+    ..connectDevice('USB controller', 'USB controller');
   await rig.settings.setMidiInput(
     keys,
     const MidiNoteInput(enabled: true, deviceId: 'USB controller', channel: 1),
