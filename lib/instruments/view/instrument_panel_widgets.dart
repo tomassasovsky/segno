@@ -1,4 +1,6 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/common/encoder_intents.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/theme/theme.dart';
 
@@ -398,6 +400,210 @@ class PanelMeter extends StatelessWidget {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// A number field of the controller editors (pens `kole9` and `t00H3H`):
+/// the value in a dark box. Enter, a tap or the encoder's press opens a
+/// draft; the encoder's turn or the arrows step it, digits type it;
+/// Enter or the press commits it through [onCommit], Escape or leaving
+/// the field drops it. The draft stays within [min] and [max].
+class PanelNumberField extends StatefulWidget {
+  /// Creates a [PanelNumberField].
+  const new({
+    required this.value,
+    required this.min,
+    required this.max,
+    required this.onCommit,
+    required this.semanticLabel,
+    this.width = 358,
+    this.display,
+    this.trailingIcon,
+    super.key,
+  });
+
+  /// The committed value.
+  final int value;
+
+  /// The lowest value.
+  final int min;
+
+  /// The highest value.
+  final int max;
+
+  /// Commits a draft.
+  final ValueChanged<int> onCommit;
+
+  /// The field's accessible name.
+  final String semanticLabel;
+
+  /// The pen's width.
+  final double width;
+
+  /// The text a value reads as, when not its number.
+  final String Function(int value)? display;
+
+  /// A glyph at the right end (the channel field's chevron).
+  final IconData? trailingIcon;
+
+  @override
+  State<PanelNumberField> createState() => _PanelNumberFieldState();
+}
+
+class _PanelNumberFieldState extends State<PanelNumberField> {
+  final _focus = FocusNode();
+  int? _draft;
+
+  /// Whether the next digit starts the number over.
+  bool _fresh = true;
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _press() {
+    final draft = _draft;
+    if (draft == null) {
+      setState(() {
+        _draft = widget.value;
+        _fresh = true;
+      });
+    } else {
+      setState(() => _draft = null);
+      widget.onCommit(draft);
+    }
+  }
+
+  void _step(int delta) {
+    final draft = _draft;
+    if (draft == null) return;
+    setState(() {
+      _draft = (draft + delta).clamp(widget.min, widget.max);
+      _fresh = true;
+    });
+  }
+
+  void _type(int digit) {
+    final draft = _draft ?? widget.value;
+    final typed = _fresh ? digit : draft * 10 + digit;
+    setState(() {
+      _draft = typed > widget.max ? digit.clamp(widget.min, widget.max) : typed;
+      _fresh = false;
+    });
+  }
+
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter ||
+        key == LogicalKeyboardKey.space) {
+      if (event is KeyDownEvent) _press();
+      return KeyEventResult.handled;
+    }
+    if (_draft == null) return KeyEventResult.ignored;
+    if (key == LogicalKeyboardKey.escape) {
+      setState(() => _draft = null);
+      return KeyEventResult.handled;
+    }
+    final digit = int.tryParse(key.keyLabel);
+    if (digit != null && key.keyLabel.length == 1) {
+      _type(digit);
+      return KeyEventResult.handled;
+    }
+    final delta = switch (key) {
+      LogicalKeyboardKey.arrowRight || LogicalKeyboardKey.arrowUp => 1,
+      LogicalKeyboardKey.arrowLeft || LogicalKeyboardKey.arrowDown => -1,
+      _ => 0,
+    };
+    if (delta == 0) return KeyEventResult.ignored;
+    _step(delta);
+    return KeyEventResult.handled;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final surface = context.surface;
+    final drafting = _draft != null;
+    final shown = _draft ?? widget.value;
+    final text = widget.display?.call(shown) ?? '$shown';
+    return Semantics(
+      textField: true,
+      label: widget.semanticLabel,
+      value: text,
+      onTap: _press,
+      child: Actions(
+        actions: <Type, Action<Intent>>{
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              _press();
+              return null;
+            },
+          ),
+          EncoderTurnIntent: EncoderDraftAction(
+            isDrafting: () => _draft != null,
+            onTurn: _step,
+          ),
+        },
+        child: Focus(
+          focusNode: _focus,
+          onKeyEvent: _onKey,
+          onFocusChange: (focused) {
+            if (!focused && _draft != null) setState(() => _draft = null);
+          },
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              _focus.requestFocus();
+              if (_draft == null) _press();
+            },
+            child: ListenableBuilder(
+              listenable: _focus,
+              builder: (context, _) => Container(
+                width: widget.width,
+                height: 64,
+                padding: const EdgeInsets.only(left: 17, right: 15),
+                decoration: BoxDecoration(
+                  color: drafting
+                      ? surface.panelSelectedFill
+                      : surface.panelChipFill,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: drafting
+                        ? surface.panelSelectedLine
+                        : surface.menuArtLine,
+                  ),
+                ),
+                foregroundDecoration: _focus.hasFocus
+                    ? BoxDecoration(
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: surface.encoderFocus,
+                          width: 3,
+                        ),
+                      )
+                    : null,
+                child: Row(
+                  children: [
+                    Expanded(child: PanelText(text, size: 23)),
+                    if (widget.trailingIcon != null)
+                      Icon(
+                        widget.trailingIcon,
+                        size: 18,
+                        color: surface.frameText,
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

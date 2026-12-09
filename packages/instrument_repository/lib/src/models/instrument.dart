@@ -1,6 +1,20 @@
 import 'package:equatable/equatable.dart';
 import 'package:instrument_repository/src/models/sound.dart';
-import 'package:segno_engine/segno_engine.dart' show kInstrumentSourceBase;
+import 'package:segno_engine/segno_engine.dart'
+    show
+        kInstrumentSourceBase,
+        kMaxChordNotes,
+        kMaxInstrumentRemaps,
+        kMaxRemapNotes;
+
+/// The most notes one mapping plays: a computer key's chord or a remap's,
+/// whichever the engine holds fewer of.
+const int maxMappingNotes = kMaxChordNotes < kMaxRemapNotes
+    ? kMaxChordNotes
+    : kMaxRemapNotes;
+
+/// The most remaps one instrument's routing table holds.
+const int maxRemaps = kMaxInstrumentRemaps;
 
 /// What a remap matches on the instrument's MIDI device.
 enum RemapTrigger {

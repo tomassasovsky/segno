@@ -8,6 +8,7 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/appliance/appliance_host.dart';
 import 'package:segno/audio_setup/cubit/monitor_cubit.dart';
+import 'package:segno/instruments/view/computer_keys_host.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/view/audio_routing/audio_routing_page.dart';
@@ -27,7 +28,9 @@ Future<void> seedPenInstruments(InstrumentsRig rig) async {
   await rig.settings.add(soundId: 'keys', name: 'Electric keys');
   await rig.settings.add(soundId: 'drums', name: 'Acoustic kit');
   final keys = rig.settings.confirmed.instruments.first.id;
-  rig.plug('USB controller');
+  rig
+    ..plug('USB controller')
+    ..connectDevice('USB controller', 'USB controller');
   await rig.settings.setMidiInput(
     keys,
     const MidiNoteInput(enabled: true, deviceId: 'USB controller', channel: 1),
@@ -53,6 +56,7 @@ Future<void> pumpInstruments(
   bool appliance = false,
   MonitorCubit? monitors,
   AbletonLibraryRepository? ableton,
+  bool computerKeys = false,
 }) async {
   tester.view
     ..physicalSize = const Size(1920, 1080)
@@ -88,6 +92,11 @@ Future<void> pumpInstruments(
           BlocProvider.value(value: notices),
         ],
         child: MaterialApp(
+          // The computer-key host only when a test asks for it, so key
+          // presses reach the page's own handlers otherwise.
+          builder: computerKeys
+              ? (_, child) => ComputerKeysHost(child: child!)
+              : null,
           debugShowCheckedModeBanner: false,
           localizationsDelegates: appLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,

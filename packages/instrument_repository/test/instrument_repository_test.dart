@@ -262,6 +262,19 @@ void main() {
       repository.notes.sustain('pedal', 'a', on: false);
       expect(repository.state.sustained, isEmpty);
     });
+
+    test("reports a sustain the engine holds from a device's CC64", () async {
+      repository.apply(two);
+      await pump();
+      final b = repository.workingCopy.byId('b')!;
+      // the engine's own contributor: a CC64 from b's MIDI device
+      engine.instrumentSustain(slot: b.slot, origin: 0x8000, on: true);
+      await pump();
+      expect(repository.state.sustained, {'b'});
+      engine.instrumentSustain(slot: b.slot, origin: 0x8000, on: false);
+      await pump();
+      expect(repository.state.sustained, isEmpty);
+    });
   });
 
   test("reads a sound's defaults from the engine's catalogue", () {

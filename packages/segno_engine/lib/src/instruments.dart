@@ -237,6 +237,7 @@ class InstrumentsSnapshot {
     this.eventsRefused = 0,
     this.fallbackBlocks = 0,
     this.sustainRefused = 0,
+    this.sustainMask = 0,
   });
 
   /// Projects the instrument fields of a native snapshot.
@@ -261,6 +262,7 @@ class InstrumentsSnapshot {
     eventsRefused: native.instrument_events_refused,
     fallbackBlocks: native.instrument_fallback_blocks,
     sustainRefused: native.instrument_sustain_refused,
+    sustainMask: native.instrument_sustain_mask,
   );
 
   /// No instruments: every slot empty and silent.
@@ -307,6 +309,13 @@ class InstrumentsSnapshot {
   /// Sustain contributors refused because an instrument had sixteen.
   final int sustainRefused;
 
+  /// Bit k is set while a sustain contributor holds slot k: a CC64 from its
+  /// MIDI device as much as a pedal or control. A kit takes none.
+  final int sustainMask;
+
+  /// Whether a sustain contributor holds [slot].
+  bool sustained(int slot) => (sustainMask >> slot) & 1 == 1;
+
   /// The total sounding voices.
   int get totalVoices => voices.fold(0, (a, b) => a + b);
 
@@ -323,7 +332,8 @@ class InstrumentsSnapshot {
       other.synthEpoch == synthEpoch &&
       other.eventsRefused == eventsRefused &&
       other.fallbackBlocks == fallbackBlocks &&
-      other.sustainRefused == sustainRefused;
+      other.sustainRefused == sustainRefused &&
+      other.sustainMask == sustainMask;
 
   @override
   int get hashCode => Object.hash(
@@ -338,6 +348,7 @@ class InstrumentsSnapshot {
     eventsRefused,
     fallbackBlocks,
     sustainRefused,
+    sustainMask,
   );
 }
 

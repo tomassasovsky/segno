@@ -119,6 +119,10 @@ class InstrumentRepository {
   List<InstrumentRoute>? _publishedRoutes;
   int _epoch = 0;
 
+  /// The slots a sustain contributor held at the last snapshot: a CC64 the
+  /// engine took from a MIDI device as much as Dart's own.
+  int _engineSustain = 0;
+
   /// The engine's sounds.
   SynthCatalogue get _sounds => _catalogue ??= _engine.synthCatalogue();
 
@@ -466,6 +470,7 @@ class InstrumentRepository {
         voiceLimitReduced: false,
       );
     }
+    _engineSustain = instruments.sustainMask;
     _state = _state.copyWith(
       voices: {
         for (final i in workingCopy.instruments)
@@ -546,7 +551,9 @@ class InstrumentRepository {
       ],
       sustained: {
         for (final i in workingCopy.instruments)
-          if (sustainedSlots.contains(i.slot)) i.id,
+          if (sustainedSlots.contains(i.slot) ||
+              (_engineSustain >> i.slot) & 1 == 1)
+            i.id,
       },
       audioFailed: {
         for (final id in _state.audioFailed)
