@@ -2,7 +2,9 @@ import 'dart:math' as math;
 
 import 'package:audio_values/audio_values.dart';
 import 'package:meta/meta.dart';
+import 'package:segno_engine/segno_engine.dart' show kMaxSources;
 import 'package:session_repository/src/engine_contract.dart';
+import 'package:session_repository/src/models/session_instruments.dart';
 import 'package:session_repository/src/session_exception.dart';
 
 /// One captured audio buffer within a [SessionLane]: a single overdub layer,
@@ -995,6 +997,7 @@ class Session {
     this.trackFollowTempoOverrides = const {},
     this.defaultPitchMode = PitchMode.unchanged,
     this.trackPitchModeOverrides = const {},
+    this.instruments = const SessionInstruments(),
   }) : loopBeats = loopBeats ?? loopBars * tsNum;
 
   /// Projects a [Session] from a decoded JSON map.
@@ -1081,7 +1084,12 @@ class Session {
         (value) => (value! as num).toDouble(),
       ),
       trackLevels: _readTrackLevels(json['trackLevels']),
-      laneInputs: _laneMapFromJson(json['laneInputs'], min: -1, max: 31),
+      // Any source (#1197): a device channel or an instrument slot.
+      laneInputs: _laneMapFromJson(
+        json['laneInputs'],
+        min: -1,
+        max: kMaxSources - 1,
+      ),
       laneOutputs: _laneMapFromJson(
         json['laneOutputs'],
         min: 0,
@@ -1113,6 +1121,7 @@ class Session {
         json['trackPitchModeOverrides'] as Map<String, dynamic>,
         (value) => _readEnum(value, PitchMode.values),
       ),
+      instruments: SessionInstruments.fromJson(json['instruments']),
     );
   }
 
@@ -1124,8 +1133,9 @@ class Session {
   /// recorded tempo, each take's span and the Audio & tempo settings, and
   /// since 17 (#854) the lap each take was played on, and since 18 (#1678)
   /// the input each lane's take was captured from, and since 19 (#1713)
-  /// each layer's heard image.
-  static const int formatVersion = 19;
+  /// each layer's heard image, and since 20 (#1197) the instruments, with
+  /// lane routes and live monitors on their sources.
+  static const int formatVersion = 20;
 
   /// The manifest filename within a session bundle.
   static const String manifestName = 'session.json';
@@ -1332,6 +1342,10 @@ class Session {
   /// Explicit Pitch choices; missing tracks follow [defaultPitchMode].
   final Map<int, PitchMode> trackPitchModeOverrides;
 
+  /// The instruments' definitions and removed-instrument labels (schema 20,
+  /// #1197 D7). Lane routes and monitors name their sources like any input's.
+  final SessionInstruments instruments;
+
   /// Explicit source choices retained for inactive lanes and empty tracks.
   final Map<(int, int), int> laneInputs;
 
@@ -1352,8 +1366,8 @@ class Session {
   /// takes): tempo, signature, mode, defaults and their
   /// per-track overrides, click, count-in, Fade durations, levels, pans,
   /// lane routing, input and output setup, all four chain stages, the
-  /// pedal remap, and the backing setup and click pan (#1200; New session only
-  /// stops the backing, plan D9).
+  /// pedal remap, the backing setup and click pan (#1200; New session only
+  /// stops the backing, plan D9), and the instruments (#1197 D7).
   ///
   /// Each field is named here on purpose, with no copy helper: a field added
   /// to [Session] later reads its default until its New session fate is written
@@ -1414,6 +1428,8 @@ class Session {
     trackFollowTempoOverrides: trackFollowTempoOverrides,
     defaultPitchMode: defaultPitchMode,
     trackPitchModeOverrides: trackPitchModeOverrides,
+    // The instruments are settings and stay (#1197 D7).
+    instruments: instruments,
   );
 
   /// Serializes this session manifest to a JSON map. Always writes the
@@ -1499,6 +1515,7 @@ class Session {
       for (final entry in trackPitchModeOverrides.entries)
         '${entry.key}': entry.value.name,
     },
+    'instruments': instruments.toJson(),
   };
 
   @override
@@ -1573,7 +1590,8 @@ class Session {
             other.trackFollowTempoOverrides,
           ) &&
           defaultPitchMode == other.defaultPitchMode &&
-          _mapEquals(trackPitchModeOverrides, other.trackPitchModeOverrides);
+          _mapEquals(trackPitchModeOverrides, other.trackPitchModeOverrides) &&
+          instruments == other.instruments;
 
   // hashAll, not hash: the field count passed v6's addition of
   // [pedalBindings], and `Object.hash` caps at 20 positional arguments.
@@ -1632,6 +1650,7 @@ class Session {
     _mapHash(trackFollowTempoOverrides),
     defaultPitchMode,
     _mapHash(trackPitchModeOverrides),
+    instruments,
   ]);
 }
 

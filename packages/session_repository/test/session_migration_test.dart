@@ -499,7 +499,8 @@ void main() {
         liveSettings: () => _live,
       );
       expect(conversion!.fromVersion, 18);
-      expect(conversion.notes, isEmpty);
+      // Schema 19 filled nothing in; schema 20 adds no instruments.
+      expect(conversion.notes, ['instruments: defaulted']);
       expect(bundle.heardStems, isEmpty);
       for (final track in bundle.session.tracks) {
         for (final lane in track.lanes) {
@@ -508,8 +509,41 @@ void main() {
       }
     });
 
-    test('the current schema opens with no conversion', () async {
+    test('schema 19 opens with no instruments, and its routes and monitors '
+        'as they were (#1197)', () async {
       final dir = copyFixture('v19_heard');
+      final original = manifestOf(dir);
+      final (:bundle, :conversion) = await repo().open(
+        dir,
+        liveSettings: () => _live,
+      );
+      expect(conversion!.fromVersion, 19);
+      expect(conversion.notes, ['instruments: defaulted']);
+      expect(bundle.session.instruments, const SessionInstruments());
+      expect(conversion.manifest['instruments'], {
+        'definitions': <Object>[],
+        'tombstones': <Object>[],
+      });
+      // Nothing else changed: the converted manifest is the original with
+      // the new version and the new field.
+      expect(
+        {...conversion.manifest}..remove('instruments'),
+        {...original, 'version': 20},
+      );
+      // And the session writes back byte for byte what schema 19 wrote,
+      // apart from the version and the new field, which comes last.
+      expect(
+        jsonEncode(bundle.session.toJson()),
+        jsonEncode({
+          ...original,
+          'version': 20,
+          'instruments': {'definitions': <Object>[], 'tombstones': <Object>[]},
+        }),
+      );
+    });
+
+    test('the current schema opens with no conversion', () async {
+      final dir = copyFixture('v20_instruments');
       final before = snapshotOf(dir);
       final (:bundle, :conversion) = await repo().open(dir);
       expect(conversion, isNull);
@@ -565,13 +599,24 @@ void main() {
       expect(heard[1], isEmpty);
       expect(heard[2].take(2), [0.125, -0.125]);
       expect(bundle.heardStems.keys, [(0, 0)]);
+      // The instruments, and a lane and a live monitor on the pad's source
+      // (#1197).
+      final instruments = bundle.session.instruments;
+      expect(instruments.definitions.map((i) => i.name), ['Bass', 'Pad']);
+      expect(instruments.definitions[1].midi.deviceId, isNotNull);
+      expect(instruments.definitions[1].midi.remaps.single.notes, [60, 64, 67]);
+      expect(instruments.tombstones, const [
+        SessionTombstone(slot: 3, name: 'Electric keys'),
+      ]);
+      expect(bundle.session.laneInputs[(3, 1)], 33);
+      expect(bundle.session.monitors.last.input, 33);
       expect(snapshotOf(dir), before);
     });
 
     test('the current schema stays strict: a track without a direction, a '
         'span or an anchor, a grid without its beats, a manifest without '
-        'its Audio & tempo settings, or a lane without its recorded input, '
-        'is refused, not defaulted', () {
+        'its Audio & tempo settings, a lane without its recorded input, or a '
+        'manifest without its instruments, is refused, not defaulted', () {
       for (final edit in <void Function(Map<String, dynamic>)>[
         (m) => ((m['tracks'] as List)[1] as Map).remove('reversed'),
         (m) => ((m['tracks'] as List)[1] as Map).remove('spanFrames'),
@@ -581,8 +626,9 @@ void main() {
         (m) => m.remove('recordedTempoBpm'),
         (m) => ((((m['tracks'] as List)[1] as Map)['lanes'] as List)[1] as Map)
             .remove('recordedInput'),
+        (m) => m.remove('instruments'),
       ]) {
-        final manifest = manifestOf(copyFixture('v19_heard'));
+        final manifest = manifestOf(copyFixture('v20_instruments'));
         edit(manifest);
         expect(
           () => decodeSessionManifest(jsonEncode(manifest)),

@@ -181,10 +181,16 @@ class FxChainPersistence {
     const allTracks = FxAddress(stage: FxStage.allTracks);
     chains[allTracks] = encoded(allTracks, _looper.allTracksChainEnvelope());
 
-    final inputs = <int, _SessionBootMonitor>{};
-    // Hardware inputs; instrument sources (#1197) persist with their
-    // instrument in a later part.
-    for (var input = 0; input < kMaxChannels; input++) {
+    final inputs = <int, _SessionBootMonitor?>{};
+    // Every source: the hardware inputs, then the instrument slots (#1197),
+    // whose Hear live a session stores like a jack's. An instrument slot the
+    // rig has no monitor for has nothing saved (null): a disabled record
+    // would come back for the next instrument to take the slot.
+    for (var input = 0; input < kMaxSources; input++) {
+      if (input >= kMaxChannels && monitors[input] == null) {
+        inputs[input] = null;
+        continue;
+      }
       final monitor = monitors[input] ?? InputMonitor(input: input);
       final address = FxAddress(stage: FxStage.input, index: input);
       inputs[input] = _SessionBootMonitor(
@@ -262,6 +268,13 @@ class FxChainPersistence {
     for (final entry in image.monitors.entries) {
       final input = entry.key;
       final value = entry.value;
+      if (value == null) {
+        await settings.clearMonitor(input);
+        if (await settings.loadMonitorInputMode(input) != null) {
+          throw StateError('session monitor was not cleared');
+        }
+        continue;
+      }
       await settings.saveMonitorInputMode(input, mode: value.mode);
       if (await settings.loadMonitorInputMode(input) != value.mode) {
         throw StateError('session monitor mode was not confirmed');
@@ -895,7 +908,8 @@ class _SessionBootImage {
   final String device;
   final Map<FxAddress, String?> chains;
   final Map<(int, int), bool> laneMutes;
-  final Map<int, _SessionBootMonitor> monitors;
+  /// Every source's live monitor; null for an instrument slot with none.
+  final Map<int, _SessionBootMonitor?> monitors;
 }
 
 class _SessionBootMonitor {

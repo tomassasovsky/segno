@@ -108,6 +108,7 @@ void main() {
     'v17_anchor',
     'v18_recorded_input',
     'v19_heard',
+    'v20_instruments',
   ]) {
     test('$name maps to a valid rig', () async {
       final opened = await SessionRepository(
@@ -119,7 +120,7 @@ void main() {
       expect(MixSettingsSnapshot.fromRig(rig).isValid, isTrue);
       expect(
         opened.conversion?.fromVersion,
-        name.startsWith('v19') ? isNull : isNotNull,
+        name.startsWith('v20') ? isNull : isNotNull,
       );
     });
   }

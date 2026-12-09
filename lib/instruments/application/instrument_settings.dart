@@ -297,6 +297,24 @@ class InstrumentSettings {
     }
   }
 
+  /// Installs a recalled Session's instruments (#1197 D7) inside the
+  /// registry's Session exclusion: stored, then applied to the engine and
+  /// reported to the looper as its sources, before the Session routes its
+  /// lanes. Each slot stands on its own: a sound this build lacks leaves
+  /// that slot silent with its definition and routes (D6), and a device that
+  /// is not plugged in leaves it disconnected until it returns. A failed
+  /// write restores what was stored, leaves the engine on the instruments it
+  /// had, and rethrows. Returns the names of the instruments that need a
+  /// sound.
+  Future<List<String>> installSession(InstrumentsWorkingCopy copy) async {
+    await owner.installSession(copy);
+    final unavailable = repository.state.unavailable;
+    return [
+      for (final i in confirmed.instruments)
+        if (unavailable.contains(i.id)) i.name,
+    ];
+  }
+
   /// Ends the owner.
   Future<void> close() => owner.close();
 

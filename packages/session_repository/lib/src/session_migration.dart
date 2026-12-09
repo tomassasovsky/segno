@@ -89,6 +89,7 @@ const Map<int, SessionMigrationStep> sessionMigrationSteps = {
   16: _addAnchors,
   17: _addRecordedInputs,
   18: _addHeardImages,
+  19: _addInstruments,
 };
 
 /// A manifest written by an older schema, converted in memory: the exact
@@ -493,6 +494,16 @@ void _addRecordedInputs(Map<String, dynamic> m, SessionMigrationContext c) {
 /// and a layer without one plays its clean take through its lane's chain, as
 /// every take played before, so there is nothing to fill in.
 void _addHeardImages(Map<String, dynamic> m, SessionMigrationContext c) {}
+
+/// 19 → 20: the instruments (#1197). No earlier schema had any, and no
+/// earlier build could route a lane or a monitor to an instrument source, so
+/// the session has none.
+void _addInstruments(Map<String, dynamic> m, SessionMigrationContext c) {
+  _fill(m, c, 'instruments', <String, dynamic>{
+    'definitions': <dynamic>[],
+    'tombstones': <dynamic>[],
+  });
+}
 
 // ---- shared pieces ----
 

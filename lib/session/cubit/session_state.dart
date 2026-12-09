@@ -139,6 +139,7 @@ class SessionState extends Equatable {
     this.failureCount = 0,
     this.trackNamesNotSaved = false,
     this.keptSessionName,
+    this.unavailableInstruments = const [],
   });
 
   /// The current action status.
@@ -201,6 +202,12 @@ class SessionState extends Equatable {
   /// [conversion].
   final String? keptSessionName;
 
+  /// The instruments a just-opened session names whose sound this build
+  /// lacks (#1197 D6): each one's slot is silent, with its definition and
+  /// routes kept, and the rest of the session recalled. A per-transition
+  /// result, like [conversion].
+  final List<String> unavailableInstruments;
+
   /// How many actions have failed so far. Durable: a later emit that only
   /// re-lists the catalog keeps it, so a view can tell a failure it has
   /// already seen from a new one.
@@ -210,7 +217,7 @@ class SessionState extends Equatable {
   ///
   /// The **result** fields ([outcome] / [error] / [errorMessage] /
   /// [failedSessionId] / [conversion] / [trackNamesNotSaved] /
-  /// [keptSessionName]) are
+  /// [keptSessionName] / [unavailableInstruments]) are
   /// per-transition: they default to `null` or false (cleared) unless passed,
   /// so a fresh status never carries a stale result. The **durable** fields
   /// ([currentSessionId] / [currentSessionName] / [sessions] / [folders] /
@@ -232,6 +239,7 @@ class SessionState extends Equatable {
     int? failureCount,
     bool trackNamesNotSaved = false,
     String? keptSessionName,
+    List<String> unavailableInstruments = const [],
   }) => SessionState(
     status: status ?? this.status,
     outcome: outcome,
@@ -249,6 +257,7 @@ class SessionState extends Equatable {
     failureCount: failureCount ?? this.failureCount,
     trackNamesNotSaved: trackNamesNotSaved,
     keptSessionName: keptSessionName,
+    unavailableInstruments: unavailableInstruments,
   );
 
   @override
@@ -269,6 +278,7 @@ class SessionState extends Equatable {
     failureCount,
     trackNamesNotSaved,
     keptSessionName,
+    unavailableInstruments,
   ];
 }
 

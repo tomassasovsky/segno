@@ -1,3 +1,4 @@
+import 'package:instrument_repository/instrument_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
@@ -118,6 +119,7 @@ SessionSettings settingsFromLooper(
   MixSettingsSnapshot? mix,
   SessionBacking backing = const SessionBacking(),
   double clickPan = 0,
+  SessionInstruments instruments = const SessionInstruments(),
 }) {
   final transport = looper.sessionTransport;
   final snapshot = mix ?? looper.mixSettingsSnapshot;
@@ -180,8 +182,97 @@ SessionSettings settingsFromLooper(
     primaryTrack: transport.primaryTrack,
     backing: backing,
     clickPan: clickPan,
+    instruments: instruments,
   );
 }
+
+/// The manifest form of the instruments' working [copy] (#1197 D7): every
+/// definition and every removed instrument's label.
+SessionInstruments sessionInstrumentsOf(InstrumentsWorkingCopy copy) =>
+    SessionInstruments(
+      definitions: [
+        for (final i in copy.instruments)
+          SessionInstrument(
+            id: i.id,
+            slot: i.slot,
+            name: i.name,
+            soundId: i.soundId,
+            params: i.params,
+            midi: SessionMidiInput(
+              enabled: i.midi.enabled,
+              deviceId: i.midi.deviceId,
+              channel: i.midi.channel,
+              low: i.midi.low,
+              high: i.midi.high,
+              remaps: [
+                for (final r in i.midi.remaps)
+                  SessionNoteRemap(
+                    trigger: r.trigger.name,
+                    number: r.number,
+                    channel: r.channel,
+                    notes: r.notes,
+                  ),
+              ],
+            ),
+            keys: SessionComputerKeys(
+              enabled: i.keys.enabled,
+              mappings: [
+                for (final m in i.keys.mappings)
+                  SessionKeyMapping(key: m.key, notes: m.notes),
+              ],
+            ),
+          ),
+      ],
+      tombstones: [
+        for (final t in copy.tombstones)
+          SessionTombstone(slot: t.slot, name: t.name),
+      ],
+    );
+
+/// The instruments' working copy a recalled session's [instruments] define,
+/// in slot order. A sound this build lacks and a device that is not plugged
+/// in are kept as written: the instruments' owner leaves that slot silent
+/// or its device disconnected.
+InstrumentsWorkingCopy instrumentsFromSession(SessionInstruments instruments) =>
+    InstrumentsWorkingCopy(
+      instruments: [
+        for (final i in instruments.definitions)
+          Instrument(
+            id: i.id,
+            slot: i.slot,
+            name: i.name,
+            soundId: i.soundId,
+            params: i.params,
+            midi: MidiNoteInput(
+              enabled: i.midi.enabled,
+              deviceId: i.midi.deviceId,
+              channel: i.midi.channel,
+              low: i.midi.low,
+              high: i.midi.high,
+              remaps: [
+                for (final r in i.midi.remaps)
+                  NoteRemap(
+                    trigger: RemapTrigger.values.byName(r.trigger),
+                    number: r.number,
+                    channel: r.channel,
+                    notes: r.notes,
+                  ),
+              ],
+            ),
+            keys: ComputerKeys(
+              enabled: i.keys.enabled,
+              mappings: [
+                for (final m in i.keys.mappings)
+                  KeyMapping(key: m.key, notes: m.notes),
+              ],
+            ),
+          ),
+      ]..sort((a, b) => a.slot.compareTo(b.slot)),
+      tombstones: [
+        for (final t in instruments.tombstones)
+          Tombstone(slot: t.slot, name: t.name),
+      ],
+    );
 
 /// The manifest form of the looper domain's [setup].
 SessionOutputSetup _sessionOutputSetup(OutputSetup setup) {

@@ -27,6 +27,7 @@ import 'package:segno_engine/segno_engine.dart' as engine show TrackState;
 import 'package:session_repository/src/engine_contract.dart';
 import 'package:session_repository/src/models/audition_state.dart';
 import 'package:session_repository/src/models/session.dart';
+import 'package:session_repository/src/models/session_instruments.dart';
 import 'package:session_repository/src/models/session_mixdown.dart';
 import 'package:session_repository/src/models/session_preview.dart';
 import 'package:session_repository/src/models/session_summary.dart';
@@ -153,6 +154,7 @@ class SessionSettings {
     this.trackFollowTempoOverrides = const {},
     this.defaultPitchMode = PitchMode.unchanged,
     this.trackPitchModeOverrides = const {},
+    this.instruments = const SessionInstruments(),
   }) : loopBeats = loopBeats ?? loopBars * tsNum;
 
   new _detached(SessionSettings source)
@@ -224,6 +226,10 @@ class SessionSettings {
       defaultPitchMode = source.defaultPitchMode,
       trackPitchModeOverrides = Map.unmodifiable(
         source.trackPitchModeOverrides,
+      ),
+      instruments = SessionInstruments(
+        definitions: List.unmodifiable(source.instruments.definitions),
+        tombstones: List.unmodifiable(source.instruments.tombstones),
       );
 
   /// Denominator-note beats per minute; zero means unset.
@@ -349,6 +355,9 @@ class SessionSettings {
 
   /// The click's balance, `-1..1` (#1200).
   final double clickPan;
+
+  /// The instruments' definitions and removed-instrument labels (#1197 D7).
+  final SessionInstruments instruments;
 }
 
 /// Saves Segno sessions, reads them back, keeps their catalog, and exports a
@@ -2582,6 +2591,7 @@ class SessionRepository {
       pedalBindings: pedalBindings,
       backing: settings.backing,
       clickPan: settings.clickPan,
+      instruments: settings.instruments,
     );
   }
 
