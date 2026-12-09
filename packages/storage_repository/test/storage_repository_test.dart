@@ -310,28 +310,42 @@ void main() {
   });
 
   group('a read that gives way to an eject (SEG-109)', () {
-    test('the volumes stream tells when one begins and when it ends, so '
-        'the Storage page names it at once', () async {
-      repo = h.build(initial: [h.record(1)]);
-      final events = <List<RemovableVolume>>[];
-      final sub = repo.volumes.listen(events.add);
+    test('the readers stream names what each volume is read for, as reads '
+        'begin and end; the volumes stream says nothing', () async {
+      repo = h.build(initial: [h.record(1), h.record(2)]);
+      final volumes = <List<RemovableVolume>>[];
+      final readers = <Map<int, Set<ReadPurpose>>>[];
+      final volumeSub = repo.volumes.listen(volumes.add);
+      final readerSub = repo.readers.listen(readers.add);
       await pumpEventQueue();
-      final before = events.length;
+      final before = volumes.length;
+      expect(readers, [<int, Set<ReadPurpose>>{}]);
 
-      final read = repo.beginYieldingRead(1, ReadPurpose.presetScan)!;
+      final first = repo.beginYieldingRead(1, ReadPurpose.presetScan)!;
+      final second = repo.beginYieldingRead(1, ReadPurpose.presetScan)!;
+      final other = repo.beginYieldingRead(2, ReadPurpose.presetScan)!;
       await pumpEventQueue();
-      expect(events, hasLength(before + 1));
-      read.release();
+      expect(readers.last, {
+        1: {ReadPurpose.presetScan},
+        2: {ReadPurpose.presetScan},
+      });
+      first.release();
+      other.release();
       await pumpEventQueue();
-      expect(events, hasLength(before + 2));
-      expect(events.last, repo.current);
-      expect(repo.readersOn(1), isEmpty);
-      await sub.cancel();
+      expect(readers.last, {
+        1: {ReadPurpose.presetScan},
+      });
+      second.release();
+      await pumpEventQueue();
+      expect(readers.last, isEmpty);
+      expect(volumes, hasLength(before));
+      await volumeSub.cancel();
+      await readerSub.cancel();
     });
 
     test('one let go after dispose tells nobody', () async {
       repo = h.build(initial: [h.record(1)]);
-      final sub = repo.volumes.listen((_) {});
+      final sub = repo.readers.listen((_) {});
       await pumpEventQueue();
       final read = repo.beginYieldingRead(1, ReadPurpose.presetScan)!;
       await repo.dispose();
@@ -379,8 +393,6 @@ void main() {
       addTearDown(volumeSub.cancel);
       await pumpEventQueue();
       final read = repo.beginYieldingRead(1, ReadPurpose.presetScan)!;
-      // The read beginning is told as a change of the volumes too.
-      await pumpEventQueue();
       phases.clear();
       statuses.clear();
 

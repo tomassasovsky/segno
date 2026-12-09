@@ -84,13 +84,14 @@ class SoundDialog extends Equatable {
     SoundFamily? family,
     String? Function()? choice,
     AbletonBrowse? Function()? ableton,
+    String? Function()? openedOn,
     bool? listening,
   }) => SoundDialog(
     targetId: targetId,
     family: family ?? this.family,
     choice: choice != null ? choice() : this.choice,
     ableton: ableton != null ? ableton() : this.ableton,
-    openedOn: openedOn,
+    openedOn: openedOn != null ? openedOn() : this.openedOn,
     listening: listening ?? this.listening,
   );
 
@@ -239,10 +240,15 @@ class InstrumentsPageState extends Equatable {
 
   /// Whether the dialog's confirm would change anything: something
   /// playable is picked, and it is not the Live preset the dialog opened
-  /// on ([SoundDialog.openedOn]).
+  /// on ([SoundDialog.openedOn]), unless the instrument's sound is
+  /// unavailable, which confirming its own sound retries.
   bool get dialogConfirms {
-    final pick = dialog?.ableton?.pick;
-    return dialogSound != null && (pick == null || pick != dialog?.openedOn);
+    final dialog = this.dialog;
+    if (dialog == null || dialogSound == null) return false;
+    final pick = dialog.ableton?.pick;
+    return pick == null ||
+        pick != dialog.openedOn ||
+        runtime.unavailable.contains(dialog.targetId);
   }
 
   /// The parameter values [instrument] plays now: its draft, else saved.

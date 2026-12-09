@@ -263,6 +263,18 @@ void main() {
     expect(stored('Lfo_Mode'), 0);
     expect(stored('Lfo_Time'), time);
     expect(rig.instruments.state.deviceDrafts, isEmpty);
+
+    // A control the new mode keeps goes on moving, and is saved when let go.
+    final amount = stored('Lfo_Amount');
+    final kept = await drag('Lfo_Amount');
+    await tapKey(tester, 'drift_option_Lfo_Mode_2');
+    expect(stored('Lfo_Mode'), 2);
+    await kept.moveBy(const Offset(10, 0));
+    await tester.pump();
+    expect(text(tester, 'drift_feedback'), 'Changing Amount · heard now');
+    await act(tester, kept.up);
+    expect(stored('Lfo_Amount'), isNot(amount));
+    expect(rig.instruments.state.deviceDrafts, isEmpty);
   });
 
   testPage('steppers read as decrease and increase', (tester) async {

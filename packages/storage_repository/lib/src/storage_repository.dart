@@ -134,6 +134,7 @@ class StorageRepository implements ActiveOperationSource {
   late final StreamSubscription<List<RemovableVolumeRecord>> _subscription;
   final _volumeListeners = <StreamController<List<RemovableVolume>>>{};
   final _phaseListeners = <StreamController<EjectPhase>>{};
+  final _readerListeners = <StreamController<Map<int, Set<ReadPurpose>>>>{};
   final _leases = <HeldLease>[];
   final _readers = <YieldingRead>[];
 
@@ -160,8 +161,7 @@ class StorageRepository implements ActiveOperationSource {
   // ---- volumes -------------------------------------------------------------
 
   /// The removable volumes: the current list for each new listener, then
-  /// every change (a plug, an unplug, a probe landing, an eject served, a
-  /// read that gives way beginning or ending, so [readersOn] is current).
+  /// every change (a plug, an unplug, a probe landing, an eject served).
   /// Sorted by generation. An ejected volume stays listed until it is pulled,
   /// so "Safe to remove" can be drawn.
   Stream<List<RemovableVolume>> get volumes =>
@@ -186,6 +186,21 @@ class StorageRepository implements ActiveOperationSource {
   /// Whether an eject is in flight: the current phase for each new listener,
   /// then every change.
   Stream<EjectPhase> get ejectPhase => _replaying(_phaseListeners, _phase);
+
+  /// What each volume is being read for by reads that give way
+  /// ([beginYieldingRead]), by generation, for the Storage page: the
+  /// current map for each new listener, then every read beginning or
+  /// ending. A volume nobody reads is absent.
+  Stream<Map<int, Set<ReadPurpose>>> get readers =>
+      _replaying(_readerListeners, _readPurposes);
+
+  Map<int, Set<ReadPurpose>> _readPurposes() {
+    final purposes = <int, Set<ReadPurpose>>{};
+    for (final read in _readers) {
+      (purposes[read.generation] ??= {}).add(read.purpose);
+    }
+    return purposes;
+  }
 
   EjectPhase _phase() => _eject == null && _quieting == null
       ? EjectPhase.idle
@@ -252,8 +267,15 @@ class StorageRepository implements ActiveOperationSource {
   void _publishVolumes() {
     final list = current;
     for (final listener in _volumeListeners) {
+      listener.add(list);
+    }
+  }
+
+  void _publishReaders() {
+    final purposes = _readPurposes();
+    for (final listener in _readerListeners) {
       // A read let go after [dispose] finds its listeners closed.
-      if (!listener.isClosed) listener.add(list);
+      if (!listener.isClosed) listener.add(purposes);
     }
   }
 
@@ -365,11 +387,11 @@ class StorageRepository implements ActiveOperationSource {
       purpose: purpose,
       onRelease: (read) {
         _readers.remove(read);
-        _publishVolumes();
+        _publishReaders();
       },
     );
     _readers.add(read);
-    _publishVolumes();
+    _publishReaders();
     return read;
   }
 
@@ -1234,7 +1256,11 @@ class StorageRepository implements ActiveOperationSource {
   /// left to their holders.
   Future<void> dispose() async {
     await _subscription.cancel();
-    for (final listener in [..._volumeListeners, ..._phaseListeners]) {
+    for (final listener in [
+      ..._volumeListeners,
+      ..._phaseListeners,
+      ..._readerListeners,
+    ]) {
       await listener.close();
     }
   }

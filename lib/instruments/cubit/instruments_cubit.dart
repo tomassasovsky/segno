@@ -91,10 +91,23 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
         dialog.adding &&
         dialog.listening &&
         !_settings.auditioningNew;
+    // The preset the dialog opened on stands for the sound the instrument
+    // had then: once that sound changes, it is a pick like any other.
+    final target = dialog?.targetId;
+    final stale =
+        dialog?.openedOn != null &&
+        target != null &&
+        runtime.workingCopy.byId(target)?.sound !=
+            state.runtime.workingCopy.byId(target)?.sound;
     emit(
       state.copyWith(
         runtime: runtime,
-        dialog: ended ? () => dialog.copyWith(listening: false) : null,
+        dialog: ended || stale
+            ? () => dialog!.copyWith(
+                listening: ended ? false : null,
+                openedOn: stale ? () => null : null,
+              )
+            : null,
       ),
     );
   }
@@ -205,13 +218,15 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
   }
 
   /// Where the Ableton section opens for [sound]: the folder of the listed
-  /// preset holding exactly its values (else the first of its name),
-  /// picked; its device when none is listed; the device list when its
-  /// device has no presets listed.
+  /// preset holding exactly its values, picked; else (its values were
+  /// edited) the one preset of its name, picked, or, when several share
+  /// the name, the first one's folder with nothing picked, since which
+  /// file it came from is unknown; its device when none is listed; the
+  /// device list when its device has no presets listed.
   AbletonBrowse _browseTo(AbletonSound sound) {
     final device = state.ableton?.byDevice(sound.device);
     if (device == null) return const AbletonBrowse();
-    AbletonPresetEntry? named;
+    final named = <AbletonPresetEntry>[];
     for (final folder in device.folders) {
       for (final entry in folder.presets) {
         if (entry.sound == sound) {
@@ -221,17 +236,21 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
             pick: entry.path,
           );
         }
-        if (entry.name == sound.presetName) named ??= entry;
+        if (entry.name == sound.presetName) named.add(entry);
       }
     }
-    if (named case final entry?) {
-      return AbletonBrowse(
+    return switch (named) {
+      [] => AbletonBrowse(device: device.device),
+      [final entry] => AbletonBrowse(
         device: device.device,
         folder: entry.folder,
         pick: entry.path,
-      );
-    }
-    return AbletonBrowse(device: device.device);
+      ),
+      [final first, ...] => AbletonBrowse(
+        device: device.device,
+        folder: first.folder,
+      ),
+    };
   }
 
   InstrumentSound? get _firstSound =>

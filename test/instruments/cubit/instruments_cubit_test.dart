@@ -663,39 +663,92 @@ void main() {
       expect(rig.stored.byId(id)!.sound, driftSoundOf(drift, bassPresets[5]));
     });
 
-    test('an edited preset opens on its own entry, which changes nothing; '
-        'another entry, even of the same name, loads in full', () async {
+    Future<String> editedPreset(int fixture) async {
       final id = await addKeys();
       ableton.select(id);
-      final internal = driftSoundOf(drift, bassPresets[0]);
-      await rig.settings.chooseAbletonPreset(id, internal);
+      await rig.settings.chooseAbletonPreset(
+        id,
+        driftSoundOf(drift, bassPresets[fixture]),
+      );
       await settle();
       // The player edits it in the editor.
       rig.settings.setDeviceParam(id, 'Filter_Resonance', 0.9);
       await rig.settings.commitParams(id);
       await settle();
+      return id;
+    }
+
+    test('an edited preset with a name of its own opens on that entry, '
+        'which changes nothing; another entry loads in full', () async {
+      final id = await editedPreset(5);
       final edited = rig.stored.byId(id)!.sound;
-      expect(edited, isNot(internal));
+      expect(edited, isNot(driftSoundOf(drift, bassPresets[5])));
 
       ableton.openChooseSound();
-      expect(ableton.state.dialog!.ableton!.pick, path('Deep Round'));
-      expect(ableton.state.dialogSound, internal);
+      final wideMono = path('Wide Mono', root: stageKit.path);
+      expect(ableton.state.dialog!.ableton!.pick, wideMono);
+      expect(ableton.state.dialog!.openedOn, wideMono);
       expect(ableton.state.dialogConfirms, isFalse);
-      await ableton.confirmDialog(name: 'Deep Round');
+      await ableton.confirmDialog(name: 'Wide Mono');
       await settle();
       expect(ableton.state.dialog, isNotNull, reason: 'nothing to confirm');
       expect(rig.stored.byId(id)!.sound, edited);
 
+      ableton.pickPreset(path('Glass Sub'));
+      expect(ableton.state.dialogConfirms, isTrue);
+      // Back on the one it opened on, nothing would change again.
+      ableton.pickPreset(wideMono);
+      expect(ableton.state.dialogConfirms, isFalse);
+      // An instrument whose sound cannot play may take its own preset
+      // again, which retries it.
+      expect(
+        ableton.state
+            .copyWith(
+              runtime: ableton.state.runtime.copyWith(unavailable: {id}),
+            )
+            .dialogConfirms,
+        isTrue,
+      );
+      ableton.pickPreset(path('Glass Sub'));
+      await ableton.confirmDialog(name: 'Glass Sub');
+      await settle();
+      expect(rig.stored.byId(id)!.sound, driftSoundOf(drift, bassPresets[2]));
+    });
+
+    test('an edited preset whose name several entries share opens at its '
+        'folder with nothing picked; either entry loads in full', () async {
+      final id = await editedPreset(0);
+      ableton.openChooseSound();
+      expect(
+        ableton.state.dialog!.ableton,
+        const AbletonBrowse(device: 'Drift', folder: 'Bass'),
+      );
+      expect(ableton.state.dialog!.openedOn, isNull);
+      expect(ableton.state.dialogConfirms, isFalse);
+      ableton.pickPreset(path('Deep Round'));
+      expect(ableton.state.dialogConfirms, isTrue);
       // The same name on the drive is another preset.
       ableton.pickPreset(path('Deep Round', root: stageKit.path));
       expect(ableton.state.dialogConfirms, isTrue);
-      // Back on the one it opened on, nothing would change again.
-      ableton.pickPreset(path('Deep Round'));
-      expect(ableton.state.dialogConfirms, isFalse);
-      ableton.pickPreset(path('Deep Round', root: stageKit.path));
       await ableton.confirmDialog(name: 'Deep Round');
       await settle();
       expect(rig.stored.byId(id)!.sound, driftSoundOf(drift, bassPresets[1]));
+    });
+
+    test('the preset the dialog opened on is a pick like any other once the '
+        "instrument's sound changes", () async {
+      final id = await editedPreset(5);
+      ableton.openChooseSound();
+      expect(ableton.state.dialog!.openedOn, isNotNull);
+      // Edited again under the dialog (another session's recall, say).
+      rig.settings.setDeviceParam(id, 'Filter_Resonance', 0.2);
+      await rig.settings.commitParams(id);
+      await settle();
+      expect(ableton.state.dialog!.openedOn, isNull);
+      expect(ableton.state.dialogConfirms, isTrue);
+      await ableton.confirmDialog(name: 'Wide Mono');
+      await settle();
+      expect(rig.stored.byId(id)!.sound, driftSoundOf(drift, bassPresets[5]));
     });
 
     test('a drive pulled while its preset is heard stops Listen, and the '

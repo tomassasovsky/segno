@@ -500,9 +500,12 @@ class _Selector extends StatelessWidget {
       keyOf: (i) => Key('drift_option_${control.parameter}_$i'),
       selected: value.round(),
       onSelected: (i) {
-        // A rate mode hides the controls of the others: one being dragged
-        // would never be let go.
-        if (driftSwitchesControls(control)) cubit.dropMove();
+        // A rate mode hides the other modes' controls: one of them being
+        // dragged would never be let go.
+        if (cubit.state.moving case final moving?
+            when driftHides(control, i, moving)) {
+          cubit.dropMove();
+        }
         unawaited(cubit.commit(control.parameter, i * 1));
       },
     );
