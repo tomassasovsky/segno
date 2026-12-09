@@ -174,7 +174,8 @@ static void put_le32(uint8_t *b, uint32_t v) {
 uint8_t pd_trigger_renegotiate(const pd_trigger_bus *bus) {
   pd_trigger_contract c;
   if (pd_trigger_read_contract(bus, &c)) return PD_TRIGGER_RENEGOTIATE_NOT_READ;
-  if (c.millivolts != 20000u || c.milliamps >= c.max_milliamps)
+  /* With a mismatch the RDO's maximum is what the sink wants, not an offer. */
+  if (c.millivolts != 20000u || c.mismatch || c.milliamps >= c.max_milliamps)
     return PD_TRIGGER_RENEGOTIATE_NOT_NEEDED;
   const uint16_t offer = c.max_milliamps < FULL_MILLIAMPS ? c.max_milliamps : FULL_MILLIAMPS;
 
@@ -185,9 +186,6 @@ uint8_t pd_trigger_renegotiate(const pd_trigger_bus *bus) {
   put_le32(&want[0], pdo(le32(&found[0]), 5000u, 500u) & ~PDO1_PROFILE_FLAGS);
   put_le32(&want[4], pdo(le32(&found[4]), 20000u, 3000u));
   put_le32(&want[8], pdo(le32(&found[8]), 20000u, offer));
-  if ((count & 0x07u) == 3u && memcmp(found, want, sizeof(want)) == 0)
-    return PD_TRIGGER_RENEGOTIATE_NOT_NEEDED;
-
   if (put(bus, REG_DPM_PDO_NUMB, (uint8_t)((count & ~0x07u) | 3u)) ||
       bus->write(bus->ctx, REG_DPM_SNK_PDO1, want, sizeof(want)) ||
       put(bus, REG_TX_HEADER_LOW, MSG_SOFT_RESET) || put(bus, REG_PD_COMMAND_CTRL, CMD_SEND))

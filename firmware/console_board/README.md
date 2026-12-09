@@ -85,8 +85,11 @@ console's and reports what was negotiated:
   20 V. `REQ_SRC_CURRENT` has no live register, so PDO3 asks for the offer
   itself: 20 V at the RDO's maximum operating current, up to 5 A. The board
   waits up to a second for the new contract before the link starts.
-  It sends nothing when the live registers already hold that profile, so a
-  source that ignores the soft reset gets one, not one per boot.
+  It does this only on the boot that wrote the NVM: the chip reloads its live
+  PDOs from NVM at every power-up, so a soft reset on every boot could
+  restart the console in a loop behind a source that answers with a hard
+  reset. A mismatch contract is left alone. A board provisioned by firmware
+  2.3 to 2.8 with a short contract still needs one power cycle.
 
 A source that answers the soft reset with a hard reset drops VBUS, and the
 console restarts once; the chip then powers up on the new NVM and takes the

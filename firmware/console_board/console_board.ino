@@ -244,14 +244,15 @@ static uint8_t g_pdProfile = PEDAL_PD_PROFILE_NOT_READ;
 static uint8_t g_pdQuietHellos = 0;
 static const uint8_t PD_RETRY_HELLOS = 10;
 
-// Makes the NVM hold the console profile and, once it does, takes the rest of
-// the source's offer now instead of at the next power-up. A write takes about
-// a second, a renegotiation up to another.
+// Makes the NVM hold the console profile and, when it just wrote it, takes
+// the rest of the source's offer now instead of at the next power-up. Only
+// after a write: the chip reloads its live PDOs from NVM at each power-up, so
+// a soft reset on every boot could restart the console in a loop behind a
+// source that answers it with a hard reset. A write takes about a second, a
+// renegotiation up to another.
 static void provisionPdTrigger() {
   g_pdProfile = pd_trigger_provision(&PD_BUS);
-  if (g_pdProfile == PEDAL_PD_PROFILE_MATCHES || g_pdProfile == PEDAL_PD_PROFILE_WRITTEN) {
-    (void)pd_trigger_renegotiate(&PD_BUS);
-  }
+  if (g_pdProfile == PEDAL_PD_PROFILE_WRITTEN) (void)pd_trigger_renegotiate(&PD_BUS);
 }
 
 // The contract is read live: a multi-port charger can renegotiate under us. A

@@ -82,20 +82,20 @@ int pd_trigger_read_contract(const pd_trigger_bus *bus, pd_trigger_contract *out
 #define PD_TRIGGER_RENEGOTIATE_NO_CONTRACT 2u /* sent; no such contract within 1 s */
 #define PD_TRIGGER_RENEGOTIATE_NOT_READ 3u   /* the chip did not answer */
 
-/* Takes the rest of the source's offer without a power cycle. Call it once
- * the NVM holds the console profile. When the contract is at 20 V and takes
- * less than the source offers (a contract from before the profile), it loads
- * the profile into the chip's live PDO registers and sends a soft reset, and
- * the chip negotiates again from those registers. REQ_SRC_CURRENT has no live
- * register, so PDO3 asks for the offer itself: 20 V at the RDO's maximum
- * operating current, the source's offer for the matched object, up to 5 A.
- * Then it waits up to a second for the new contract.
+/* Takes the rest of the source's offer without a power cycle. Call it right
+ * after pd_trigger_provision has written the NVM. When the contract is at
+ * 20 V and takes less than the source offers, it loads the profile into the
+ * chip's live PDO registers and sends a soft reset, and the chip negotiates
+ * again from those registers. REQ_SRC_CURRENT has no live register, so PDO3
+ * asks for the offer itself: 20 V at the RDO's maximum operating current, the
+ * source's offer for the matched object, up to 5 A. A mismatch contract is
+ * left alone: its maximum is the sink's, not an offer. Then it waits up to a
+ * second for the new contract.
  *
- * It sends nothing when the live registers already hold that profile: a soft
- * reset that did not get the offer is not repeated, even by a board that
- * restarted while the chip kept power. A source that answers the soft reset
- * with a hard reset drops VBUS; the chip then powers up on its NVM, whose
- * REQ_SRC_CURRENT takes the offer. */
+ * A source may answer the soft reset with a hard reset, which drops VBUS; the
+ * chip then powers up on its NVM, whose REQ_SRC_CURRENT takes the offer. The
+ * caller runs this only on the boot that wrote the NVM, so whatever the source
+ * does, there is one soft reset per write and never a restart loop. */
 uint8_t pd_trigger_renegotiate(const pd_trigger_bus *bus);
 
 #ifdef __cplusplus

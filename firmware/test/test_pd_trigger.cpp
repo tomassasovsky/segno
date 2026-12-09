@@ -176,15 +176,12 @@ void takesTheOfferWithoutAPowerCycle() {
   assert(pd_trigger_read_contract(&bus, &c) == 0 && c.milliamps == 5000);
 }
 
-void aSoftResetIsNotRepeated() {
-  // A source that never answers: the wait ends within a second, and the next
-  // call (or a restarted board's) finds the profile in the live registers.
+void aSourceThatNeverAnswers() {
+  // The wait ends within a second.
   onSource(4700, 3u << 28 | 100u << 10 | 470u, shippedLive);
   chip.ignoresSoftReset = true;
   assert(pd_trigger_renegotiate(&bus) == PD_TRIGGER_RENEGOTIATE_NO_CONTRACT);
-  assert(slept >= 1000 && slept <= 1100);
-  assert(pd_trigger_renegotiate(&bus) == PD_TRIGGER_RENEGOTIATE_NOT_NEEDED);
-  assert(chip.softResets == 1);
+  assert(slept >= 1000 && slept <= 1100 && chip.softResets == 1);
 }
 
 void leavesOtherContractsAlone() {
@@ -196,6 +193,10 @@ void leavesOtherContractsAlone() {
   assert(pd_trigger_renegotiate(&bus) == PD_TRIGGER_RENEGOTIATE_NOT_NEEDED);
   assert(chip.writes == 0);
   onSource(4700, 0x400759D6u, shippedLive);  // already the whole offer
+  assert(pd_trigger_renegotiate(&bus) == PD_TRIGGER_RENEGOTIATE_NOT_NEEDED);
+  assert(chip.writes == 0);
+  // A mismatch: the RDO's maximum is the sink's 5 A, not an offer.
+  onSource(2000, 1u << 26 | 2u << 28 | 200u << 10 | 500u, shippedLive);
   assert(pd_trigger_renegotiate(&bus) == PD_TRIGGER_RENEGOTIATE_NOT_NEEDED);
   assert(chip.writes == 0);
   chip.present = false;
@@ -210,7 +211,7 @@ int main() {
   failures();
   decodesTheContract();
   takesTheOfferWithoutAPowerCycle();
-  aSoftResetIsNotRepeated();
+  aSourceThatNeverAnswers();
   leavesOtherContractsAlone();
   std::puts("PD trigger: provisioning, failures, contract decoding and renegotiation: ALL PASSED");
 }
