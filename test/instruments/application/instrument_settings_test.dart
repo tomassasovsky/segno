@@ -71,6 +71,18 @@ class _Store extends FakeKeyValueStore {
   }
 }
 
+/// The instrument repository, whose engine refuses every copy while
+/// [refuse] is set.
+class _RefusingInstruments extends InstrumentRepository {
+  new({required super.engine, required super.snapshots});
+
+  bool refuse = false;
+
+  @override
+  EngineResult apply(InstrumentsWorkingCopy next) =>
+      refuse ? EngineResult.invalid : super.apply(next);
+}
+
 void main() {
   const key = 'instruments.working_copy';
   const pad = 6;
@@ -358,6 +370,90 @@ void main() {
     settings = build();
     await settings.load();
     expect(settings.owner.ready, isFalse);
+  });
+
+  test('a recall that cannot be valid after a failed load is refused before '
+      'it is stored, and the recovery stands', () async {
+    await settings.close();
+    const unreadable = '{"version": 99}';
+    store.values[key] = unreadable;
+    settings = build();
+    final failures = <SettingOutcome>[];
+    final listening = settings.owner.failures.listen(failures.add);
+    addTearDown(listening.cancel);
+    await settings.load();
+    expect(settings.owner.ready, isFalse);
+    expect(failures.last.status, SettingStatus.recoveryRequired);
+
+    // Parameters out of range.
+    const invalid = InstrumentsWorkingCopy(
+      instruments: [
+        Instrument(
+          id: 'a',
+          slot: 0,
+          name: 'Pad',
+          soundId: 'pad',
+          params: [200, 0, 0],
+        ),
+      ],
+    );
+    await expectLater(
+      settings.owner.runExclusive(() => settings.installSession(invalid)),
+      throwsArgumentError,
+    );
+
+    expect(store.values[key], unreadable);
+    expect(settings.owner.ready, isFalse);
+    expect(failures.last.status, SettingStatus.recoveryRequired);
+    expect(engine.snapshot().instruments.patches[0], -1);
+  });
+
+  test('a recall the engine refuses after a failed load keeps the recovery '
+      'and leaves the stored record untouched', () async {
+    await settings.add(soundId: 'pad', name: 'Pad');
+    final record = store.values[key];
+    await settings.close();
+    final refusing = _RefusingInstruments(
+      engine: engine,
+      snapshots: const Stream.empty(),
+    )..refuse = true;
+    addTearDown(refusing.dispose);
+    settings = InstrumentSettings(
+      log: silentLog,
+      looper: looper,
+      instruments: refusing,
+      settings: SettingsRepository(store: store),
+      mix: mix,
+      fxPersistence: fx,
+    );
+    final failures = <SettingOutcome>[];
+    final listening = settings.owner.failures.listen(failures.add);
+    addTearDown(listening.cancel);
+    // The boot load: the engine refuses the stored instruments.
+    await settings.load();
+    expect(settings.owner.ready, isFalse);
+    expect(failures.last.status, SettingStatus.recoveryRequired);
+
+    final recalled = InstrumentsWorkingCopy(
+      instruments: [
+        Instrument(
+          id: 'r0',
+          slot: 1,
+          name: 'Keys',
+          soundId: 'keys',
+          params: refusing.soundDefaults('keys')!,
+        ),
+      ],
+    );
+    await expectLater(
+      settings.owner.runExclusive(() => settings.installSession(recalled)),
+      throwsStateError,
+    );
+
+    expect(store.values[key], record);
+    expect(settings.owner.ready, isFalse);
+    expect(failures.last.status, SettingStatus.recoveryRequired);
+    expect(looper.isSource(kInstrumentSourceBase + 1), isFalse);
   });
 
   group('remove', () {
@@ -757,6 +853,42 @@ void main() {
         expect(stored().byId('id1')!.slot, 0);
       },
     );
+
+    test('a recall that gives the slot to its own instrument while the '
+        'removal retires it keeps that instrument and its monitor', () async {
+      const source = kInstrumentSourceBase;
+      await settings.add(soundId: 'pad', name: 'Pad');
+      // The removal waits in the mix's write, after its label is stored.
+      final gate = store.hold('mix_settings');
+      final removing = settings.remove('id0');
+      await store.reached['mix_settings']!.future;
+      final recalled = InstrumentsWorkingCopy(
+        instruments: [
+          Instrument(
+            id: 'r0',
+            slot: 0,
+            name: 'Keys',
+            soundId: 'keys',
+            params: instruments.soundDefaults('keys')!,
+          ),
+        ],
+      );
+      await settings.owner.runExclusive(
+        () => settings.installSession(recalled),
+      );
+      expect(
+        looper.setMonitorInputMode(input: source, mode: MonitorMode.on).isOk,
+        isTrue,
+      );
+      gate.complete();
+      final result = await removing;
+
+      expect(result.refusal, isNull);
+      expect(settings.confirmed, recalled);
+      expect(stored(), recalled);
+      expect(looper.isSource(source), isTrue);
+      expect(looper.monitorMode(source), MonitorMode.on);
+    });
 
     test(
       "dropping a label never supersedes the player's queued edit",
