@@ -51,7 +51,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-50 | Replay audio-history changes in performance stems | build | needs-merge | `claude/stem-history-replay-1143` |
 | SEG-53 | Appliance USB storage service | build | needs-merge | `claude/usb-storage-1177-*` |
 | SEG-56 | Pitch and time DSP core | build | needs-merge | `claude/pitch-time-1179-*` |
-| SEG-57 | Instruments | plan | needs-merge | `claude/instruments-1197-*` |
+| SEG-57 | Instruments: the engine side, the Dart seam and the instrument repository are in (Parts 1-3b). Part 3c, instrument slots in the looper's source space, in review; then session recall (5), one capture per device (4), instruments in routing, FX and Mixer (6), the Instruments page (7a), controller editors (7b) and shared actions (8). The Pi 5 bench gate from Part 1 was never run | build | needs-merge | `feat/instruments-source-space-p3c` |
 | SEG-58, SEG-47 | Recording to USB and long recordings: Parts 1-5 and 11 on master; durability and bounded recovery (Part 8's finalize and recovery, fixes #1078) in build | build | needs-merge | `claude/recording-durability-1198-p*` |
 | SEG-60 | Backing player | plan | needs-merge | `claude/backing-1200-*` |
 | SEG-64 | Shared render recipe, Bounce, Save selected | plan | needs-merge | `claude/render-1202-*` |
