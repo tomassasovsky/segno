@@ -3137,6 +3137,8 @@
     "instrumentsLearnNotes": "Aprender notas",
     "instrumentsPlayNotesNow": "Toca las notas ahora",
     "instrumentsNoteNumber": "Número de nota MIDI",
+    "instrumentsStepDown": "Disminuir",
+    "instrumentsStepUp": "Aumentar",
     "instrumentsAddNote": "Agregar nota",
     "instrumentsNotesToPlay": "Notas a tocar · elige una o más",
     "instrumentsViewRange": "Ver {low}–{high}",
