@@ -340,10 +340,11 @@ static void le_prefault_around(le_engine* e, float* buf, int32_t wrap,
  * has covered it). With a fixed multiple K its write head wraps at K loops
  * (engine_process.c, rec_w), so a press near that point writes [0, ...)
  * within the second: the window wraps with it, and the rest of the K loops
- * is filled in the order the head reaches it. In Auto it runs on linearly
- * toward the cap, and the background follows it; what lies before the
- * playhead is only read (silence) once the take is a loop, so it is a
- * separate fill job, never something the follow job walks first. */
+ * is filled in the order the head reaches it. Multi Auto is that same wrap
+ * at one master loop. Outside Multi, Auto runs on linearly toward the cap,
+ * and the background follows it; what lies before the playhead is only read
+ * (silence) once the take is a loop, so it is a separate fill job, never
+ * something the follow job walks first. */
 static void le_track_prefault_take(le_engine* e, int32_t channel,
                                    int loop_top) {
   le_track* t = &e->tracks[channel];
@@ -352,7 +353,8 @@ static void le_track_prefault_take(le_engine* e, int32_t channel,
   const int32_t master = load_i32(&e->a_master_len);
   const int over = master > 0 && !loop_top;
   const int32_t at = over ? load_i32(&e->a_master_pos) : 0;
-  const int32_t k = le_effective_multiple(e, channel);
+  int32_t k = le_effective_multiple(e, channel);
+  if (le_multi_auto_span(e)) k = 1;
   const int64_t wrap64 = over && k >= 1 ? (int64_t)k * master : 0;
   int32_t from = over ? at - le_write_margin(e) : 0;
   if (from < 0) from = 0;
@@ -741,6 +743,8 @@ static int le_capture_may_overdub(le_engine* engine, int32_t channel,
                                   int has_master) {
   if (engine->rec_dub) return 1;
   if (!has_master) return 0;
+  /* Multi Auto waits for the press, so it does not pre-arm an overdub. */
+  if (le_multi_auto_span(engine)) return 0;
   return le_effective_multiple(engine, channel) > 0;
 }
 
@@ -3735,15 +3739,24 @@ static int le_length_busy(le_engine* e, int32_t ch) {
 static int32_t le_length_fit_ctl(le_engine* e, int32_t ch, int32_t len,
                                  le_length_fit* fit) {
   int others = 0;
+  int32_t multi_span = 0;
+  int span_split = 0;
   for (int32_t c = 0; c < e->track_count; ++c) {
-    if (c != ch && le_effective_state(&e->tracks[c]) != LE_TRACK_EMPTY) {
-      others = 1;
-    }
+    const int32_t st = le_effective_state(&e->tracks[c]);
+    if (c == ch || st == LE_TRACK_EMPTY) continue;
+    others = 1;
+    /* A capture publishes its position, not a finished length. */
+    if (st == LE_TRACK_RECORDING) continue;
+    const int32_t sibling = le_effective_len(&e->tracks[c]);
+    if (sibling <= 0) continue;
+    if (multi_span == 0) multi_span = sibling;
+    else if (multi_span != sibling) span_split = 1;
   }
+  if (span_split) multi_span = -1;
   const int32_t rc = le_length_fit_check(
       load_i32(&e->a_looper_mode), le_rig_effective_master_len(e),
       load_i32(&e->a_loop_beats), others, load_i32(&e->a_primary_track) == ch,
-      len, e->max_loop_frames, fit);
+      multi_span, len, e->max_loop_frames, fit);
   if (rc != LE_OK || fit->reclock == 0) return rc;
   if (load_i32(&e->a_counting_in)) return LE_ERR_NOT_READY;
   for (int32_t c = 0; c < e->track_count; ++c) {

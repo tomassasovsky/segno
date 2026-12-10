@@ -3483,10 +3483,13 @@ struct le_engine {
    * cancel only its own arms. */
   int armed_trigger[LE_MAX_TRACKS];
 
-  /* Loop length. The global default (0 auto-rounds up to whole base loops on
-   * stop; K >= 1 fixes K base loops) applies to tracks that inherit. A track's
-   * target_multiple is 0 to inherit the global default, or K >= 1 to fix it.
-   * Control-thread-owned. */
+  /* Loop length. In Multi every later track shares default_multiple: 0
+   * (Auto) is exactly one base loop, the master's span, and K >= 1 is K
+   * base loops on every later track. Outside Multi, 0 auto-rounds up to
+   * whole base loops and a track's target_multiple (0 = inherit, K >= 1 =
+   * that track only) wins. Sync and Band with an established primary do
+   * not consult either. Stored for every mode; Multi does not apply
+   * target_multiple. Control-thread-owned. */
   int default_multiple;
   int target_multiple[LE_MAX_TRACKS];
 
@@ -4006,7 +4009,25 @@ static inline int32_t le_track_want_out(le_engine* e, le_track* t) {
   return follows_speed ? len : play;
 }
 
+/* Multi Auto: every later take stays on the master's span. The write head
+ * wraps there, and a press finalizes at one base loop. It does not end the
+ * take by itself (an explicit ×N does). */
+static inline int le_multi_auto_span(const le_engine* e) {
+  const int32_t mode = atomic_load_explicit(
+      (_Atomic int32_t*)&e->a_looper_mode, memory_order_relaxed);
+  return mode == LE_LOOPER_MODE_MULTI && e->default_multiple <= 0;
+}
+
 static inline int32_t le_effective_multiple(const le_engine* e, int32_t ch) {
+  const int32_t mode = atomic_load_explicit(
+      (_Atomic int32_t*)&e->a_looper_mode, memory_order_relaxed);
+  /* Multi shares one multiple. A saved per-track override stays stored for
+   * other modes and is not applied. Auto reports 0 here so a press still
+   * chooses play or overdub; the span itself is one base loop
+   * (le_multi_auto_span). */
+  if (mode == LE_LOOPER_MODE_MULTI) {
+    return e->default_multiple > 0 ? e->default_multiple : 0;
+  }
   const int32_t ov = e->target_multiple[ch];
   return ov > 0 ? ov : e->default_multiple;
 }
@@ -4207,9 +4228,10 @@ static inline int le_restored_tempo_valid(float bpm, int32_t source) {
 /* The track a looper-mode switch measures the other spans against (accepted
  * design, slice 2), from the audio-thread view. The control gate uses the
  * same choice with effective lengths for commands that have not landed yet:
- *   - MULTI: the shortest populated take. Multi records longer takes as whole
- *     multiples of the base (finalize_new_track rounds up), so the base is
- *     the shortest span and every other must be a whole multiple of it.
+ *   - MULTI: the shortest populated take. Auto records every later take at
+ *     that span; an explicit shared multiple records that many base loops
+ *     on every later track. A whole multiple of the shortest still fits
+ *     (a session saved at ×2, or that explicit multiple).
  *   - SYNC / BAND: the crowned primary when it holds a take, else the lowest
  *     populated track (le_primary_reconcile's own choice); other spans must
  *     be whole multiples of it or the divisions the engine plays (1/2, 1/4).
