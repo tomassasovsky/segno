@@ -422,13 +422,13 @@ enum TrackEffectType {
   /// The Looper X's high-pass gate (#887 part 5).
   hpGate(12),
 
-  /// The Looper X's doubler (#887 part 6).
+  /// The Looper X's doubler, matched to its output (SEG-130).
   doubler(13),
 
   /// The Looper X's chorus (#887 part 6).
   chorus(14),
 
-  /// The Looper X's wah (#887 part 6).
+  /// The Looper X's wah, matched to its output (SEG-130). No latency.
   wah(15),
 
   /// The Looper X's overdrive (#887 part 7).
@@ -438,10 +438,14 @@ enum TrackEffectType {
   /// builds it since #1737 and #1743; chains saved with it keep it.
   distortion(17),
 
-  /// The Looper X's vinyl (#887 part 7).
+  /// The Looper X's vinyl, matched to its output (SEG-130). It keeps its
+  /// rectifier's DC, as the pedal does, and switching it fades that DC over
+  /// 100 ms. No latency.
   vinyl(18),
 
-  /// The Looper X's degrade (#887 part 7).
+  /// The Looper X's degrade, matched to its output (SEG-130). No latency at
+  /// 44.1 and 48 kHz; at 96 kHz it runs at 48 kHz between half-band filters
+  /// and adds 7 frames.
   degrade(19),
 
   /// The Looper X's low-pass filter (#887 part 7).

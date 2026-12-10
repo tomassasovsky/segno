@@ -8,11 +8,11 @@
  * waveshaper's harmonics above 24 kHz fold back below it as inharmonic
  * tones. This measures how much, per kind, at the settings the factory
  * presets use and at a high-gain setting, so the measurement can be rerun
- * after any oversampling change. Since #1552 the Distortion and the Vinyl
- * run their curves oversampled (le_os_stages, engine_fx.c), so their two
- * rates read alike; the built-in Drive does not (#1540). The Overdrive and
- * the Amp+Cab match the Looper X's since SEG-120, so they alias as it does
- * (the Overdrive at twice the rate, the amp at the rate).
+ * after any oversampling change. Since #1552 the Distortion runs its curve
+ * oversampled (le_os_stages, engine_fx.c), so its two rates read alike; the
+ * built-in Drive does not (#1540). The Overdrive, the Amp+Cab and the Vinyl
+ * match the Looper X's since SEG-120 and SEG-130, so they alias as it does
+ * (the Overdrive at twice the rate, the amp and the vinyl at the rate).
  *
  * Each case runs one effect through fx_apply_chain (the kernel the engine
  * and the offline renders call) on a sine at -12 dBFS peak (--level), at

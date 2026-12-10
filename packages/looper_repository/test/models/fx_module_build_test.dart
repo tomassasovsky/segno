@@ -957,7 +957,7 @@ void main() {
         FxPreset(family: family, name: 'p', id: 'p', type: 0, params: params);
 
     test("the Dub Rack's doubler shows mix and separation, the others the "
-        'mix alone, at half separation', () {
+        'mix alone, at the 50 ms separation', () {
       final dub = fxModuleEntry(
         _module('Doubler'),
         preset('Dub Rack', const {
@@ -975,7 +975,7 @@ void main() {
           preset(family, const {'Doubler': 1, 'Doubler Mix': 0.4}),
         );
         expect(fxEntryBuild(e)!.exposed, [0], reason: family);
-        expect(e.params.take(2), [0.4, 0.5], reason: family);
+        expect(e.params.take(2), [0.4, 0.49], reason: family);
       }
     });
 

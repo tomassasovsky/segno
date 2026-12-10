@@ -11245,8 +11245,8 @@ static int poll_file_reaches_size_for_test(const char* path, long min_bytes,
  * on-disk format, not just the in-memory ring. ---- */
 #define LE_TEST_EVENTS_HEADER_BYTES 12
 #define LE_TEST_EVENTS_ENTRY_BYTES 28
-/* The version perf_drain.c writes today. 18 = the snapshot source's 323
- * (#1170); 9 = LE_PLOG_TRANSPOSE and 8 =
+/* The version perf_drain.c writes today. 19 = an output recipe's moves
+ * (334, 335); 18 = the snapshot source's 323 (#1170); 9 = LE_PLOG_TRANSPOSE and 8 =
  * LE_PLOG_SPEED (#1179); 7 =
  * Reverse and Peel (#1162, #1164); 6 = every callback-applied history
  * image logs 322 and LE_CMD_UNDO_TO_EMPTY is raw-logged (#1143); 5 = applied
@@ -11255,7 +11255,7 @@ static int poll_file_reaches_size_for_test(const char* path, long min_bytes,
  * (#405); 2 = an aborted take logs LE_PLOG_RECORD_ABORT; 1 = it logged a
  * RECORD_END (every capture written before #264). See the format doc's "What
  * `version` means". */
-#define LE_TEST_EVENTS_VERSION 18
+#define LE_TEST_EVENTS_VERSION 19
 
 static size_t read_binary_file_for_test(const char* path, unsigned char* out,
                                         size_t cap) {
@@ -38153,9 +38153,11 @@ static void test_cache_toggle_round_trip_cache_hot(void) {
   pump_frames(a, 0.0f, CACHE_SETTLE);
   CHECK(cache_wait_state(a, 0, 0, LE_CACHE_CACHED, 3000));
   CHECK(cache_renders(a, 0, 0) == 2);
-  /* [B2] the retained pair counts TWICE against the cap. */
+  /* [B2] the retained pair counts TWICE against the cap: each its stereo
+   * pairs and its low band (le_wet_entry.low). */
   CHECK(le_engine_fx_cache_used_bytes(a) ==
-        2ll * 2ll * CACHE_LOOP * (int64_t)sizeof(float));
+        2ll * 2ll * (CACHE_LOOP + le_print_low_pairs(CACHE_LOOP)) *
+            (int64_t)sizeof(float));
   /* Both directions are now retained: flips republish with no render and no
    * settle wait (the match path bypasses the debounce). */
   CHECK(le_engine_set_lane_fx_enabled(a, 0, 0, 0, 1) == LE_OK);
@@ -38299,7 +38301,9 @@ static void test_cache_eviction_lru_and_recover(void) {
   pump_frames(a, 0.0f, CACHE_SETTLE);
   CHECK(cache_wait_state(a, 0, 0, LE_CACHE_CACHED, 3000));
   CHECK(cache_wait_state(a, 1, 0, LE_CACHE_CACHED, 3000));
-  const int64_t entry = 2ll * CACHE_LOOP * (int64_t)sizeof(float);
+  /* An entry: its stereo pairs and its low band (le_wet_entry.low). */
+  const int64_t entry = 2ll * (CACHE_LOOP + le_print_low_pairs(CACHE_LOOP)) *
+                        (int64_t)sizeof(float);
   CHECK(le_engine_fx_cache_used_bytes(a) == 2 * entry);
   /* Room for one entry but NOT for one entry + a new render's footprint:
    * eviction must settle at exactly one survivor with no render thrash. */
@@ -40323,6 +40327,7 @@ static void test_session_commit_stays_stopped_until_play(void) {
 #include "test_engine_dual_octaver.h"
 #include "test_engine_amp_cab.h"
 #include "test_engine_modulation.h"
+#include "test_engine_color.h"
 #include "test_engine_room_verb.h"
 #include "test_engine_pitch.h"
 #include "test_engine_fx_publish.h"
@@ -40542,6 +40547,7 @@ int main(void) {
   SHARD(test_octaver_mono_pair_matches_stereo);
   SHARD(run_amp_cab_tests);
   SHARD(run_modulation_tests);
+  SHARD(run_color_tests);
   SHARD(run_room_verb_tests);
   SHARD(run_pitch_tests);
   SHARD(run_fx_publish_tests);

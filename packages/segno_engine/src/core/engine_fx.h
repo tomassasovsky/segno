@@ -186,6 +186,40 @@ static inline int32_t le_fx_all_tracks_hop_seed(int32_t bus) {
   return le_fx_quarter_seed((uint32_t)bus + 2u);
 }
 
+/* Each chain owner's own number (le_fx_state::owner_id). The hop seeds
+ * above take four values, so owners share them; this one no two live
+ * owners share. It seeds the random draws of the owner's effects (the
+ * Doubler's, the Vinyl's and the Degrade's generators, le_fx_kind_seed),
+ * so two owners never draw alike. Lane l of track t is t LE_MAX_LANES + l,
+ * then the track buses, the monitors, the all-tracks instances and the
+ * output buses, one number each. le_engine_create numbers every owner
+ * through these functions and the offline renderers copy the number of the
+ * owner they reproduce, as they copy its hop seed. Unsigned arithmetic, as
+ * above. The bases are LE_FX_OWNER_ID_*: the API's le_fx_owner names
+ * (LE_FX_OWNER_ALL_TRACKS and the rest) are another thing. */
+#define LE_FX_OWNER_ID_BUSES ((uint32_t)LE_MAX_TRACKS * (uint32_t)LE_MAX_LANES)
+#define LE_FX_OWNER_ID_MONITORS \
+  (LE_FX_OWNER_ID_BUSES + (uint32_t)LE_MAX_TRACKS)
+#define LE_FX_OWNER_ID_ALL_TRACKS \
+  (LE_FX_OWNER_ID_MONITORS + (uint32_t)LE_MAX_MONITORED_INPUTS)
+#define LE_FX_OWNER_ID_OUTPUTS \
+  (LE_FX_OWNER_ID_ALL_TRACKS + (uint32_t)LE_MAX_OUTPUT_BUSES)
+static inline int32_t le_fx_lane_owner_id(int32_t track, int32_t lane) {
+  return (int32_t)((uint32_t)track * (uint32_t)LE_MAX_LANES + (uint32_t)lane);
+}
+static inline int32_t le_fx_bus_owner_id(int32_t track) {
+  return (int32_t)(LE_FX_OWNER_ID_BUSES + (uint32_t)track);
+}
+static inline int32_t le_fx_monitor_owner_id(int32_t source) {
+  return (int32_t)(LE_FX_OWNER_ID_MONITORS + (uint32_t)source);
+}
+static inline int32_t le_fx_all_tracks_owner_id(int32_t bus) {
+  return (int32_t)(LE_FX_OWNER_ID_ALL_TRACKS + (uint32_t)bus);
+}
+static inline int32_t le_fx_output_owner_id(int32_t bus) {
+  return (int32_t)(LE_FX_OWNER_ID_OUTPUTS + (uint32_t)bus);
+}
+
 /* --- PSOLA octaver (mode p3 >= 0.5) tuning ---------------------------------- */
 #define LE_PSOLA_AHOP 256    /* re-run pitch detection every this many samples */
 #define LE_PSOLA_MAXLAG 800  /* the YIN detector's longest lag (le_yin_begin) */
@@ -294,6 +328,19 @@ static inline le_oct_aux* le_oa(le_octaver_state* o) {
  * transition, in milliseconds. Short enough to feel instant on a pedal stomp,
  * long enough to be click-free. */
 #define LE_FX_ENABLE_RAMP_MS 5
+/* A kind whose output carries a DC that follows its input (the Vinyl's
+ * rectifier, LE_FX_F_SLOW_LOW) switches its low band slowly: what it adds
+ * below LE_FX_LOW_HZ fades over LE_FX_LOW_FADE_MS, the rest over
+ * LE_FX_ENABLE_RAMP_MS. An engage from a settled bypass first runs the kind
+ * for LE_FX_LOW_WARM_MS with the output still dry, so the split has found
+ * the low band before anything fades in. */
+#define LE_FX_LOW_HZ 20.0f
+/* The one-pole coefficient at LE_FX_LOW_HZ for [sr] (1 when [sr] is not
+ * positive): what a slow-low slot, a hand-back and a print's kept low band
+ * follow a DC with. */
+float le_fx_low_coeff(int sr);
+#define LE_FX_LOW_FADE_MS 100
+#define LE_FX_LOW_WARM_MS 40
 /* Bypassed tail-owning slots settle only after a complete delay-ring
  * horizon below the floor, with this minimum quiet window. */
 #define LE_FX_DRAIN_QUIET_MS 50
@@ -362,6 +409,18 @@ void fx_apply_chain(le_fx_state* fx, int sr, int cap, float* l, float* r,
                     const float params[LE_FX_MAX][LE_FX_PARAMS],
                     const int32_t* enabled);
 
+/* fx_apply_chain over entries [0, split) of a chain of [count] alone,
+ * where the caller blends something in before walking on
+ * (fx_apply_chain_from). The ghosts what an edit left fading
+ * (le_fx_state::ghost_slots) come in where the whole walk adds them: those
+ * at the input of an entry it walks, and the Pre ones at the split; the
+ * walk on adds the rest. Both walks track their entries' low bands as the
+ * whole walk does. */
+void fx_apply_chain_to(le_fx_state* fx, int sr, int cap, float* l, float* r,
+                       int split, int count, const int32_t* types,
+                       const float params[LE_FX_MAX][LE_FX_PARAMS],
+                       const int32_t* enabled);
+
 /* Entries [from, count) of the chain alone (#1741): the earlier ones neither
  * run nor have their state touched. With fx_apply_chain over [0, from)
  * first ([counted] 1: that walk counted the frame), the two are the whole
@@ -391,6 +450,14 @@ void fx_apply_chain_from(le_fx_state* fx, int sr, int cap, float* l,
  * handlers) and the control thread (lane/monitor reset). */
 void le_fx_entry_reset(le_fx_state* fx, int slot, int32_t type);
 
+/* A live edit puts [type] in slot [slot] (a SET_*_FX command, or its replay
+ * in perf_render): le_fx_entry_reset, with the low band a sounding slow-low
+ * entry was adding left to fade out where the slot's output was
+ * (le_fx_low_let_go). A slow-low kind enters through the enable edge.
+ * A reset that arms a fresh state leaves none: le_fx_entry_reset forgets
+ * the slot's low band. */
+void le_fx_entry_retype(le_fx_state* fx, int slot, int32_t type);
+
 /* Zeroes the delay rings chain slot [slot] runs on as [type] ([cap] floats
  * each) when allocated: the audio-thread half of "start clean" that
  * le_fx_entry_reset deliberately leaves out. Of the delay rings, only those
@@ -412,8 +479,12 @@ void le_fx_entry_clear_rings(le_fx_state* fx, int slot, int cap,
  * count keeps its ramp: a slot leaving the chain dropped its enabled bit, so
  * the per-buffer sweep parked it at bypass, and a slot that never held an
  * entry takes the new one settled from its first frame, as a render seeds it.
- * Audio thread (le_fx_recipe_apply). */
-void le_fx_entry_renew(le_fx_state* fx, int slot, int32_t type, int sounding);
+ * The entry the slot held was at [old] in the chain the last snapshot read
+ * (a recipe may have moved its state here, le_fx_slot_swap): the low band
+ * it was adding fades out after that place. Audio thread
+ * (le_fx_recipe_apply). */
+void le_fx_entry_renew(le_fx_state* fx, int slot, int32_t type, int sounding,
+                       int old);
 
 /* Whether a bypassed slot of [type] drains its tail (a ring-owning type with
  * no reported latency: delay, echo, reverb) rather than crossfading out
@@ -549,6 +620,116 @@ void le_fx_octaver_settings(int32_t type, const float* params, float* out);
  * less than the published bit the sweep would otherwise load. */
 int le_fx_enable_settled_bypassed(const le_fx_state* fx, int slot);
 void le_fx_enable_force_bypass(le_fx_state* fx, int slot);
+/* A render (a print, a heard image) takes the slot over, or the slot leaves
+ * live play with nothing standing for it: it stops at once (force bypass,
+ * the rack side reset), and comes back through its re-enable edge as a
+ * switch does. A render that stops covers that return itself
+ * (le_fx_hand_back_frame). */
+void le_fx_enable_restart(le_fx_state* fx, int slot);
+/* Whether [type] carries a DC that follows its input (LE_FX_F_SLOW_LOW). */
+int le_fx_type_slow_low(int32_t type);
+/* How long a render handing slots [0, n) of [fx] (as [types], [enabled]
+ * NULL for all on) back to live play plays on alone: what those slots need
+ * to warm and switch in (their latency, a slow-low kind's
+ * LE_FX_LOW_WARM_MS, the LE_FX_ENABLE_RAMP_MS ramp), in frames. */
+int32_t le_fx_hand_back_hold(le_fx_state* fx, int n, const int32_t* types,
+                             const int32_t* enabled, int sr);
+/* Starts [hb] (le_fx_hand_back): the render plays on alone for [hold]
+ * frames and then crossfades out, its low band [hb->lo] as it stands (the
+ * DC a print carried, le_wet_entry.low, or zero). [read] 0:
+ * the render can no longer be read (its content is gone), so only that low
+ * band is left, at full for [hold] and then fading out. */
+void le_fx_hand_back_begin(le_fx_hand_back* hb, int32_t hold, int read);
+/* At the end of [hb]'s hold (SEG-130): the warmed slow-low slots of chain
+ * slots [0, n) take their low band at full, and [hb]'s low band gives up
+ * what they now add, so the output does not move. The DC the render
+ * carried is then the chain's own, and a switch off or an edit after lets
+ * it go as any slot's; the hand-back fades only what differs. */
+void le_fx_hand_back_take_low(le_fx_hand_back* hb, le_fx_state* fx, int n,
+                              const int32_t* types, const int32_t* enabled);
+/* One step of [hb]'s low band towards [l, r], the render minus the chain
+ * (le_fx_hand_back_frame, while the hold lasts). */
+void le_fx_hand_back_track(le_fx_hand_back* hb, int sr, float l, float r);
+/* One frame of [hb] at the point where the render stands for the chain:
+ * [l, r] is the chain's pair there, [p] the render's (NULL when it can no
+ * longer be read), [heard] the weight the transport reads the render at
+ * now (1 while it plays, falling over a Stop's fade). [hb->lo] is the low
+ * band at full weight: it goes out at [heard], as the render's share does,
+ * and follows the difference only while [heard] is 1. Writes the blend to
+ * [l, r]. Returns 0 once the chain plays alone, [hb] idle again. */
+int le_fx_hand_back_frame(le_fx_hand_back* hb, int sr, const float* p,
+                          float heard, float* l, float* r);
+/* One frame of chain [fx] over [l, r] while [hb] hands slots [0, split)
+ * back from a render whose pair is [p] (NULL: its low band alone), read
+ * at [heard] (le_fx_hand_back_frame): at the
+ * end of the hold the warmed slots take their low band
+ * (le_fx_hand_back_take_low), then the walk over [0, split) with the
+ * ghosts the whole walk adds there, the blend (le_fx_hand_back_frame),
+ * [gain], and the walk over [split, count) with the rest. [gain_at] is
+ * where the whole walk applies [gain] (fx_apply_chain_with_gain): [split]
+ * for a track, 0 for a chain with no gain of its own. Returns
+ * le_fx_hand_back_frame's answer. */
+int le_fx_hand_back_walk(le_fx_hand_back* hb, le_fx_state* fx, int sr,
+                         int cap, float* l, float* r, const float* p,
+                         float heard, int32_t split, int32_t count,
+                         const int32_t* types,
+                         const float params[LE_FX_MAX][LE_FX_PARAMS],
+                         const int32_t* enabled, int32_t gain_at,
+                         float gain);
+/* The chain stops running slot [slot] while it may still sound (an edit
+ * took it out): the low band it was adding fades out over
+ * LE_FX_LOW_FADE_MS instead of stopping in a sample, added at the input
+ * of entry [at] (le_fx_state::ghost_low), and the slot settles to bypass.
+ * [old] is the place the entry held in the chain the last snapshot read,
+ * which decides its side of the whole-track gain. A slot with no low band
+ * sounding is left as it is. Either way the slot no longer counts as
+ * having tracked one (low_slots). */
+void le_fx_low_let_go(le_fx_state* fx, int slot, int at, int old);
+/* The chain's count is [n]: the ghosts placed past it are added at its
+ * end, and le_fx_low_let_go at [n] for every slot from [n] on that has
+ * tracked a low band (one load when none has); then [pre], the chain's Pre
+ * count, as the one the next let-go classes its slots by. Returns whether
+ * the chain still has a low band fading out of it: its owner keeps
+ * running it, empty or not, until it has. */
+int le_fx_let_go_from(le_fx_state* fx, int n, int pre);
+/* A recipe left [n] entries, and slot s now holds the state of the one
+ * that was at [from][s] (le_fx_slot_swap): le_fx_low_let_go for every slot
+ * from [n] on that has tracked a low band, each after the place its entry
+ * held. */
+void le_fx_recipe_let_go(le_fx_state* fx, int n, const int8_t* from);
+/* A recipe replaced the chain (le_fx_recipe_apply): of the [was] entries
+ * it held, the one at i is now at [now][i] (-1: gone, or replaced), and
+ * the chain has [n]. Each ghost goes to the input of the first entry after
+ * its place that is still there (the chain's end when none is). */
+void le_fx_ghosts_remap(le_fx_state* fx, int was, const int8_t* now, int n);
+/* Swaps the DSP state of chain slots [a] and [b]: every per-slot field,
+ * its delay rings, its octaver buffers, its heap-state kind's blocks, its
+ * Mode delay line and its hosted plugin, as pointers. A recipe moves an
+ * entry's state with it this way (le_fx_recipe_apply, and its replay in
+ * perf_render). Bounded and lock-free: no allocation, no copy of a ring.
+ * The ghosts stay (le_fx_state::ghost_slots). */
+void le_fx_slot_swap(le_fx_state* fx, int a, int b);
+/* The swaps (le_fx_slot_swap, in order) that give each slot s the state
+ * slot [from][s] holds, [from] a permutation of the LE_FX_MAX slots, into
+ * [swaps]; returns how many (fewer than LE_FX_MAX). */
+int le_fx_move_swaps(const int8_t* from, int8_t (*swaps)[2]);
+/* Whether an entry of [type] can take its state from slot [from] to slot
+ * [to] and go on as it was: everything but a kind on the octaver's hop
+ * between slots of different hop phases, which would restart its analysis
+ * on the new slot's schedule (le_fx_type_hops). */
+int le_fx_slot_carries(const le_fx_state* fx, int32_t type, int from,
+                       int to);
+/* Stops every low band fading out of chain [fx] at once: Cut all sound, or
+ * a chain that will not run again. */
+void le_fx_ghosts_stop(le_fx_state* fx);
+
+/* The low band of what a walk of chain [fx] (no whole-track gain) over its
+ * first [split] entries reads: each entry's tracked low band, at the weight
+ * it adds it (enable_low_mix), and the ghosts that walk adds
+ * (fx_apply_chain_to). [split] -1 is the whole chain of [count] entries
+ * and every ghost. A take tapped there reads this at its low band. */
+void le_fx_take_low(const le_fx_state* fx, int split, int count,
+                    float lo[2]);
 
 /* The octaver's formant envelope: the low-quefrency cepstrum of log|X|
  * (quefrencies below LE_PV_LIFTER) turned back into a magnitude, for the

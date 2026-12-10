@@ -713,16 +713,18 @@ typedef enum le_fx_type {
    * at its lowest). The Looper X's high-pass and gate; the gate keys on the
    * high-passed signal. */
   LE_FX_HP_GATE = 12,
-  /* DOUBLER: p0 mix, p1 separation (0 to 100 %). Two slowly drifting
-   * delayed copies of the input, panned apart by the separation and added
-   * to the dry signal. Not wet-cached (free-running). */
+  /* DOUBLER: p0 mix, p1 separation (0 to 100 %). The Looper X's doubler
+   * (SEG-130): a copy of the input at randomly moving delays, added to the
+   * dry signal. The mix spreads the delays, from all near 0 to evenly up to
+   * the longest; the separation sets the longest, 1 to 101 ms. Not
+   * wet-cached (free-running). */
   LE_FX_DOUBLER = 13,
   /* CHORUS: p0 rate, p1 depth, p2 mix (0 to 100 %). One triangle-modulated
    * voice per channel about 1.9 ms, low-passed, mixed with the dry signal.
    * Not wet-cached (free-running). */
   LE_FX_CHORUS = 14,
-  /* WAH: p0 pedal (0 to 100 %). A resonant band-pass from 350 Hz (heel) to
-   * 2.5 kHz (toe). */
+  /* WAH: p0 pedal (0 to 100 %). The Looper X's wah (SEG-130), from heel to
+   * toe; the pedal glides to a new position. No latency. */
   LE_FX_WAH = 15,
   /* OVERDRIVE: p0 drive, p1 tone (0 to 100 %), p2 level (0 to +12 dB). The
    * Looper X's Overdrive, a Tube Screamer kind of pedal, matched to its
@@ -735,11 +737,16 @@ typedef enum le_fx_type {
    * chains saved with it keep it. */
   LE_FX_DISTORTION = 17,
   /* VINYL: p0 drive, p1 frequency (50 to 5000 Hz), p2 noise, p3 noise tone.
-   * A high-pass at the frequency, a 7 kHz roll-off, soft saturation, then
-   * hiss and crackle. Not wet-cached while the noise is up. */
+   * The Looper X's vinyl (SEG-130): a resonant filter at the frequency
+   * feeds a rectifier at the drive, then hiss, pops and crackle that open
+   * with the input, and a limiter. Its rectifier's DC stays in the output,
+   * as the pedal's does; switching it on or off fades that DC over 100 ms.
+   * No latency. Not wet-cached while the noise is up. */
   LE_FX_VINYL = 18,
-  /* DEGRADE: p0 frequency (500 to 50000 Hz), p1 filter, p2 mix. The input
-   * held at the frequency, low-passed, mixed with the dry signal. Not
+  /* DEGRADE: p0 frequency (500 to 50000 Hz), p1 filter, p2 mix. The Looper
+   * X's degrade (SEG-130): the input held at the frequency, anti-aliased,
+   * low-passed, mixed with the dry signal. No latency at 44.1 and 48 kHz;
+   * at 96 kHz it runs at 48 kHz between half-bands and adds 7 frames. Not
    * wet-cached while it holds. */
   LE_FX_DEGRADE = 19,
   /* LPF: p0 cutoff (20 to 20000 Hz), p1 resonance. A resonant
@@ -1674,8 +1681,9 @@ typedef struct le_snapshot {
    * largest chain taken. The octaver family adds LE_PV_LATENCY frames at
    * 48 kHz (engine_fx.h; both PV and PSOLA modes); at any other rate its
    * kernel runs at 48 kHz between two resamplers, whose filters add to it
-   * (1188 frames at 44.1 kHz, 2568 at 96 kHz). The oversampled waveshapers
-   * (Distortion, Vinyl) add 2 to 4 frames, depending on the rate (#1547).
+   * (1188 frames at 44.1 kHz, 2568 at 96 kHz). The oversampled Distortion
+   * adds 2 to 4 frames, depending on the rate (#1547). The Degrade adds 7
+   * at 96 kHz, where it runs at 48 kHz between half-bands.
    * The Whammy adds 404 frames at 48 kHz (371 at 44.1 kHz, 806 at 96 kHz),
    * its delay at unison, the least it delays; Smart Tune adds 898 at
    * 48 kHz (826 at 44.1 kHz, 1787 at 96 kHz). Every other effect adds 0.

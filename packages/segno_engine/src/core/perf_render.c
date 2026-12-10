@@ -2376,9 +2376,9 @@ static void le_pr_fx_chain_init_from_lane(le_pr_fx_chain* c,
 }
 
 /* What a live slot goes through when a type lands on it: its buffers (control
- * side, before the command), then the ring handler's reset. The one sequence
- * the arm set-up and the logged type changes both replay. Returns 0 on an
- * allocation failure. */
+ * side, before the command), then the ring handler's reset. The arm set-up
+ * replays it; a logged type change replays le_pr_retype_slot. Returns 0 on
+ * an allocation failure. */
 static int le_pr_reset_slot(le_fx_state* fx, int s, int32_t type,
                             int32_t sample_rate) {
   const int ok = type == LE_FX_NONE ||
@@ -2387,14 +2387,25 @@ static int le_pr_reset_slot(le_fx_state* fx, int s, int32_t type,
   return ok;
 }
 
+/* What the callback does to a live slot when a logged SET_*_FX lands on it
+ * (le_fx_entry_retype): its buffers, then the retype. Returns 0 on an
+ * allocation failure. */
+static int le_pr_retype_slot(le_fx_state* fx, int s, int32_t type,
+                             int32_t sample_rate) {
+  const int ok = type == LE_FX_NONE ||
+                 le_fx_prepare(fx, s, type, sample_rate) == LE_OK;
+  le_fx_entry_retype(fx, s, type);
+  return ok;
+}
+
 /* What the callback does to a live slot when a logged type command lands on
  * it (le_fx_entry_renew): its buffers, then the renewal, which clears its
  * rings through the enable edge. Returns 0 on an allocation failure. */
 static int le_pr_renew_slot(le_fx_state* fx, int s, int32_t type,
-                            int sounding, int32_t sample_rate) {
+                            int sounding, int old, int32_t sample_rate) {
   const int ok = type == LE_FX_NONE ||
                  le_fx_prepare(fx, s, type, sample_rate) == LE_OK;
-  le_fx_entry_renew(fx, s, type, sounding);
+  le_fx_entry_renew(fx, s, type, sounding, old);
   return ok;
 }
 
@@ -2699,6 +2710,7 @@ static le_pr_wet_run* le_pr_wet_open(const le_pr_manifest* m,
    * approximated, like every arm-time slot here (an empty delay ring, a cold
    * reverb). */
   fx->hop_seed = le_fx_lane_hop_seed(channel, lane);
+  fx->owner_id = le_fx_lane_owner_id(channel, lane);
   /* ...and its FX clock at capture frame 0 (#941), so arm-time resets
    * anchor octaver hops where the live chain did. */
   fx->clock = m->perf_arm_fx_clock;
@@ -2816,8 +2828,8 @@ static void le_pr_wet_render(le_pr_wet_run* w, const le_pr_manifest* m,
               chain->enabled[cmd->fx.index] = 1;
             }
             chain->type[cmd->fx.index] = cmd->fx.type;
-            if (!le_pr_reset_slot(fx, cmd->fx.index, cmd->fx.type,
-                                  m->sample_rate)) {
+            if (!le_pr_retype_slot(fx, cmd->fx.index, cmd->fx.type,
+                                   m->sample_rate)) {
               w->prepare_failed = 1;
             }
           }
@@ -2834,6 +2846,10 @@ static void le_pr_wet_render(le_pr_wet_run* w, const le_pr_manifest* m,
               chain->enabled[s] = 1;
             }
             chain->count = count;
+            /* The entries the chain no longer holds let their low band go,
+             * as the callback's snapshot does (le_fx_let_go_from). */
+            (void)le_fx_let_go_from(
+                fx, count, chain->pre < count ? chain->pre : count);
           }
           break;
         case LE_PLOG_SET_LANE_FX_PARAM:
@@ -2891,6 +2907,7 @@ static void le_pr_wet_render(le_pr_wet_run* w, const le_pr_manifest* m,
             le_fx_entry_reset(fx, s, chain->type[s]);
             le_fx_entry_clear_rings(fx, s, m->sample_rate, chain->type[s]);
           }
+          le_fx_ghosts_stop(fx); /* a low band left fading stops too */
           break;
         case LE_CMD_SET_LANE_VOLUME:
           if (cmd->lanef.channel == channel && cmd->lanef.lane == lane) {
@@ -3012,10 +3029,12 @@ static void le_pr_wet_render(le_pr_wet_run* w, const le_pr_manifest* m,
       }
     }
     const float heard_mix = w->heard_mix;
-    if (heard_mix < 1.0f) {
-      fx_apply_chain(fx, m->sample_rate, m->sample_rate, &l, &r,
-                     heard_mix > 0.0f ? post_from : chain->count, chain->type,
-                     chain->params, effective);
+    if (heard_mix <= 0.0f) {
+      fx_apply_chain(fx, m->sample_rate, m->sample_rate, &l, &r, chain->count,
+                     chain->type, chain->params, effective);
+    } else if (heard_mix < 1.0f) {
+      fx_apply_chain_to(fx, m->sample_rate, m->sample_rate, &l, &r, post_from,
+                        chain->count, chain->type, chain->params, effective);
     }
     if (heard_mix > 0.0f) {
       /* Fading out because the render cannot play the image: the
@@ -3064,6 +3083,12 @@ typedef struct le_pr_master_run {
   int muted;
   int at;
   int ok; /* 0 once a slot could not be prepared or a count read wrong */
+  /* A logged output recipe in flight (LE_PLOG_SET_OUTPUT_FX_RECIPE, up to
+   * its count): the slot each slot's state came from through its moves,
+   * and the slots whose entry it kept. */
+  int recipe;
+  int8_t from[LE_FX_MAX];
+  uint64_t kept;
 } le_pr_master_run;
 
 static void le_pr_master_close(le_pr_master_run* run) {
@@ -3114,6 +3139,7 @@ static le_pr_master_run* le_pr_master_open(const le_pr_manifest* m,
   /* The captured output bus's hop-stagger seed (#915), and the reset each
    * arm-time slot got when its type landed (see le_pr_wet_open). */
   fx->hop_seed = le_fx_output_hop_seed(m->arm_capture_bus);
+  fx->owner_id = le_fx_output_owner_id(m->arm_capture_bus);
   fx->clock = m->perf_arm_fx_clock; /* see le_pr_wet_open */
   fx->clocked = 1;
   le_pr_tempo_init(&run->tempo, m);
@@ -3159,24 +3185,73 @@ static void le_pr_master_render(le_pr_master_run* run, const le_pr_manifest* m,
         run->level = cmd->lanef.value;
       else if (cmd->code == LE_CMD_SET_OUTPUT_MUTE && cmd->lanef.channel == m->arm_capture_bus)
         run->muted = cmd->lanef.value != 0;
-      else if (cmd->code == LE_CMD_SET_OUTPUT_FX && cmd->fx.channel == m->arm_capture_bus && cmd->fx.index >= 0 && cmd->fx.index < LE_FX_MAX) {
+      else if (cmd->code == LE_PLOG_SET_OUTPUT_FX_RECIPE && cmd->fx.channel == m->arm_capture_bus) {
+        run->recipe = 1;
+        run->kept = 0;
+        for (int i = 0; i < LE_FX_MAX; ++i) run->from[i] = (int8_t)i;
+      } else if (cmd->code == LE_PLOG_SET_OUTPUT_FX_MOVE && cmd->fx.channel == m->arm_capture_bus) {
+        /* The recipe's moves, as live made them (le_fx_recipe_apply): the
+         * state and the entry the slot describes go together. */
+        const int a = cmd->fx.index, b = cmd->fx.type;
+        if (!run->recipe || a < 0 || a >= LE_FX_MAX || b < 0 || b >= LE_FX_MAX) {
+          run->ok = 0;
+          continue;
+        }
+        le_fx_slot_swap(fx, a, b);
+        const int32_t ty = chain->type[a];
+        chain->type[a] = chain->type[b];
+        chain->type[b] = ty;
+        const int32_t on = chain->enabled[a];
+        chain->enabled[a] = chain->enabled[b];
+        chain->enabled[b] = on;
+        float q[LE_FX_PARAMS];
+        memcpy(q, chain->params[a], sizeof q);
+        memcpy(chain->params[a], chain->params[b], sizeof q);
+        memcpy(chain->params[b], q, sizeof q);
+        const int8_t o = run->from[a];
+        run->from[a] = run->from[b];
+        run->from[b] = o;
+      } else if (cmd->code == LE_CMD_SET_OUTPUT_FX && cmd->fx.channel == m->arm_capture_bus && cmd->fx.index >= 0 && cmd->fx.index < LE_FX_MAX) {
         int i = cmd->fx.index;
         if (chain->type[i] != cmd->fx.type) {
           le_fx_defaults(cmd->fx.type, chain->params[i]);
           chain->enabled[i] = 1;
         }
         chain->type[i] = cmd->fx.type;
-        /* lane 1: a recipe kept the entry there (same identity and type),
-         * so its state goes on; otherwise the slot renews, as live. */
-        if (cmd->fx.lane != 1 &&
-            !le_pr_renew_slot(fx, i, chain->type[i], i < chain->count,
-                              m->sample_rate)) {
+        /* lane 1: a recipe kept the entry (same identity and type), moved
+         * here with its state, so it goes on; otherwise the slot renews, as
+         * live, after the place its state's entry held. */
+        const int old = run->recipe ? run->from[i] : i;
+        if (cmd->fx.lane == 1 && run->recipe) {
+          run->kept |= 1ull << i;
+        } else if (cmd->fx.lane != 1 &&
+                   !le_pr_renew_slot(fx, i, chain->type[i], old < chain->count,
+                                     old, m->sample_rate)) {
           run->ok = 0;
         }
       } else if (cmd->code == LE_CMD_SET_OUTPUT_FX_COUNT && cmd->fxcount.channel == m->arm_capture_bus) {
         int count = cmd->fxcount.count;
         if (count < 0 || count > LE_FX_MAX) { run->ok = 0; continue; }
         for (int i = chain->count; i < count; ++i) chain->enabled[i] = 1;
+        if (run->recipe) {
+          /* As live ends a recipe (le_fx_recipe_apply): the removed
+           * entries' low bands let go after their places, and the ghosts
+           * go where the entries around them now are. */
+          int8_t now[LE_FX_MAX];
+          for (int i = 0; i < LE_FX_MAX; ++i) now[i] = -1;
+          for (int i = 0; i < count; ++i) {
+            if (((run->kept >> i) & 1ull) && run->from[i] < chain->count) {
+              now[run->from[i]] = (int8_t)i;
+            }
+          }
+          le_fx_recipe_let_go(fx, count, run->from);
+          if (fx->ghost_slots != 0ull) {
+            le_fx_ghosts_remap(fx, chain->count, now, count);
+          }
+          run->recipe = 0;
+        } else {
+          (void)le_fx_let_go_from(fx, count, 0); /* as the lane's, above */
+        }
         chain->count = count;
       } else if (cmd->code == LE_PLOG_SET_OUTPUT_FX_PARAM && cmd->fx.channel == m->arm_capture_bus) {
         int i = LE_PLOG_FX_PARAM_INDEX(cmd->fx.index), p = LE_PLOG_FX_PARAM_PARAM(cmd->fx.index);
@@ -3194,6 +3269,7 @@ static void le_pr_master_render(le_pr_master_run* run, const le_pr_manifest* m,
           le_fx_entry_reset(fx, i, chain->type[i]);
           le_fx_entry_clear_rings(fx, i, m->sample_rate, chain->type[i]);
         }
+      if (cmd->code == LE_CMD_CUT_SOUND) le_fx_ghosts_stop(fx);
     }
     int32_t effective[LE_FX_MAX];
     for (int i = 0; i < LE_FX_MAX; ++i) effective[i] = chain->chain_enabled && chain->enabled[i];

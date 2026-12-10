@@ -108,6 +108,9 @@ typedef struct le_fx_frozen_chain {
    * state with it so it updates on the live owner's frames, and an
    * octaver (the render recipe, the stems) renders on its hop phases. */
   int32_t hop_seed;
+  /* The frozen owner's le_fx_state::owner_id: a render's effects draw what
+   * the live owner's draw. */
+  int32_t owner_id;
   /* The live FX clock (le_fx_state::clock) of the first rendered frame: a
    * print's pass 1 runs at clock0 + f and the kept pass at clock0 + len + f,
    * so its clock LFOs (#1620) land on the frames the live chain's will.
@@ -117,14 +120,15 @@ typedef struct le_fx_frozen_chain {
 } le_fx_frozen_chain;
 
 /* Fills a frozen chain from snapshotted locals (the cache schedulers').
- * [hop_seed] is the frozen owner's le_fx_state::hop_seed, required so no
- * producer can leave a render on another owner's octaver phases. */
+ * [hop_seed] and [owner_id] are the frozen owner's le_fx_state::hop_seed
+ * and owner_id, required so no producer can leave a render on another
+ * owner's octaver phases or random draws. */
 void le_fx_frozen_fill(le_fx_frozen_chain* c, int32_t count, int32_t pre,
                        int32_t chain_on, const int32_t* types,
                        const int32_t* enabled,
                        const float params[LE_FX_MAX][LE_FX_PARAMS],
                        const le_fx_chan* chan, int32_t chan_any,
-                       int32_t hop_seed);
+                       int32_t hop_seed, int32_t owner_id);
 
 /* Freezes a lane's or a bus's whole chain from its published atomics (the
  * two owners share the field names). */
@@ -135,7 +139,8 @@ void le_fx_frozen_fill(le_fx_frozen_chain* c, int32_t count, int32_t pre,
                        (owner)->a_fx_chan_in, (owner)->a_fx_chan_out,         \
                        (owner)->a_fx_chan_gl_bits, (owner)->a_fx_chan_gr_bits, \
                        (owner)->a_fx_chan_level_bits,                  \
-                       (owner)->a_fx_chan_rack, (owner)->fx.hop_seed)
+                       (owner)->a_fx_chan_rack, (owner)->fx.hop_seed,  \
+                       (owner)->fx.owner_id)
 void le_fx_frozen_capture(le_fx_frozen_chain* c, _Atomic int32_t* count,
                           _Atomic int32_t* pre, _Atomic int32_t* chain_on,
                           _Atomic int32_t* type, _Atomic int32_t* enabled,
@@ -143,7 +148,7 @@ void le_fx_frozen_capture(le_fx_frozen_chain* c, _Atomic int32_t* count,
                           _Atomic int32_t* chan_in, _Atomic int32_t* chan_out,
                           _Atomic uint32_t* gl, _Atomic uint32_t* gr,
                           _Atomic uint32_t* level, _Atomic int32_t* rack,
-                          int32_t hop_seed);
+                          int32_t hop_seed, int32_t owner_id);
 
 /* 1 when any entry in [from, to) has `type` (LE_FX_NONE: any real entry, or
  * any entry with a rack edge, whose rack applies its output side). */
@@ -165,11 +170,14 @@ int32_t le_fx_frozen_state_init(le_fx_state* fx, const le_fx_frozen_chain* c,
 /* The print: `len` frames of `src` (mono x `vol`, or interleaved stereo when
  * `stereo`) through entries [0, count) of `c`, rendered twice back to back
  * with the second pass kept (RENDER-TWICE-KEEP-SECOND), into `out` (2 x len
- * interleaved). `abort_fn` (may be NULL) is polled every 4096 frames.
- * Returns LE_OK, LE_ERR_INVALID (allocation) or LE_ERR_NOT_READY (aborted). */
+ * interleaved). `low` (may be NULL) gets the low band (LE_FX_LOW_HZ) of what
+ * the chain adds to `src`, every LE_PRINT_LOW_STEP frames of the kept pass
+ * (le_wet_entry.low, le_print_low_pairs pairs). `abort_fn` (may be NULL) is
+ * polled every 4096 frames. Returns LE_OK, LE_ERR_INVALID (allocation) or
+ * LE_ERR_NOT_READY (aborted). */
 int32_t le_fx_print(const le_fx_frozen_chain* c, int32_t count,
                     const float* src, int stereo, float vol, int32_t len,
-                    int32_t sample_rate, int32_t cap, float* out,
+                    int32_t sample_rate, int32_t cap, float* out, float* low,
                     int (*abort_fn)(void*), void* arg);
 
 /* ---- The render recipe's seams into the cache (engine_render.c) ---- */

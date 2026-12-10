@@ -142,12 +142,15 @@ _Static_assert(LE_CACHE_ENTRIES_PER_LANE == LE_SRC_CANDIDATES,
  * leak. The last term is Transpose's pins (#1179): a retracted source
  * render a lane still selects (a_src_pin) or a turn window still reads
  * (a_turn_src) waits here until the callback lets go, which with the device
- * stopped is the next callback, while its book slot is already refilled. */
+ * stopped is the next callback, while its book slot is already refilled.
+ * The last two are the prints a lane or a track plays or is handing back
+ * from (a_back_pin, a_track_back_pin, SEG-130): one each at most. */
 #define LE_CACHE_QUIESCE_BOUNDARIES 2
 #define LE_CACHE_GRAVEYARD                                             \
   (2 * LE_MAX_TRACKS * LE_MAX_LANES * LE_CACHE_ENTRIES_PER_LANE +       \
    LE_MAX_TRACKS * LE_CACHE_ENTRIES_PER_LANE + LE_CACHE_JOB_SLOTS +     \
-   2 * LE_MAX_TRACKS * LE_MAX_LANES)
+   2 * LE_MAX_TRACKS * LE_MAX_LANES + LE_MAX_TRACKS * LE_MAX_LANES +    \
+   LE_MAX_TRACKS)
 
 
 /* Consecutive render failures (allocation, prepare OOM) before a lane stops
@@ -269,7 +272,10 @@ static int64_t le_ca_job_bytes(int32_t kind, int32_t len, int32_t lanes,
     return (int64_t)lanes * ((int64_t)len + (int64_t)out_len) *
            (int64_t)sizeof(float);
   }
-  return (int64_t)(le_ca_src_channels(kind) + 2) * (int64_t)len *
+  /* A print keeps its low band after its pairs (le_wet_entry.low); a
+   * whole-track job stages its parts' beside its source. */
+  return ((int64_t)(le_ca_src_channels(kind) + 2) * (int64_t)len +
+          (kind == LE_CACHE_KIND_TRACK ? 4ll : 2ll) * le_print_low_pairs(len)) *
          (int64_t)sizeof(float);
 }
 
@@ -380,7 +386,9 @@ static int64_t le_ca_entry_bytes(const le_wet_entry* ent) {
     return (int64_t)ent->out_len * (ent->planes > 1 ? ent->planes : 1) *
            (int64_t)sizeof(float);
   }
-  return 2ll * (int64_t)ent->len * (int64_t)sizeof(float); /* stereo [R5] */
+  /* stereo [R5], and its low band (le_wet_entry.low) */
+  return (2ll * (int64_t)ent->len + 2ll * le_print_low_pairs(ent->len)) *
+         (int64_t)sizeof(float);
 }
 
 /* Whether a turn window still reads this render (E4): the audio thread
@@ -396,7 +404,12 @@ static int le_ca_pinned(le_engine* e, const le_wet_entry* ent) {
                                memory_order_acquire) == ent ||
           atomic_load_explicit(&e->tracks[t].a_src_pin[l],
                                memory_order_acquire) == ent) return 1;
+      /* a print the lane plays or is handing back from (SEG-130) */
+      if (atomic_load_explicit(&e->tracks[t].lanes[l].a_back_pin,
+                               memory_order_acquire) == ent) return 1;
     }
+    if (atomic_load_explicit(&e->tracks[t].a_track_back_pin,
+                             memory_order_acquire) == ent) return 1;
   }
   return 0;
 }
@@ -647,6 +660,7 @@ static void le_cache_install_entry(le_engine* e, struct le_fx_cache* c,
   }
   *ent = *key;
   ent->pcm = *pcm;
+  if (ent->kind == 0) ent->low = ent->pcm + 2 * (size_t)ent->len;
   ent->last_used = c->lru_clock;
   *pcm = NULL; /* ownership moved */
   lc->entries[slot] = ent;
@@ -1150,7 +1164,7 @@ static void le_cache_schedule_lane(le_engine* e, struct le_fx_cache* c,
   /* The channel handling the fingerprint above was taken over, not a fresh
    * read: the job must render exactly the chain its key names. */
   le_fx_frozen_fill(&job->chain, count, count, chain_on, types, raw_en, params,
-                    chan, chan_any, ln->fx.hop_seed);
+                    chan, chan_any, ln->fx.hop_seed, ln->fx.owner_id);
   /* Rendered as the lap that began at the last loop top, the one before the
    * top the print is expected to engage at: a clock LFO's phase follows
    * the clock it is rendered at (#1620). */
@@ -1359,7 +1373,9 @@ static void le_cache_schedule_track(le_engine* e, struct le_fx_cache* c,
     return;
   }
 
-  float* src = (float*)malloc((size_t)len * 2 * sizeof(float));
+  /* The combination, then its parts' low band (le_cache_assemble_chunk). */
+  float* src = (float*)malloc(
+      ((size_t)len + (size_t)le_print_low_pairs(len)) * 2 * sizeof(float));
   if (src == NULL) {
     lc->fail_count++;
     lc->state = lc->fail_count >= LE_CACHE_FAIL_GIVE_UP
@@ -1383,7 +1399,7 @@ static void le_cache_schedule_track(le_engine* e, struct le_fx_cache* c,
   job->sample_rate = sr;
   job->fx_cap = e->fx_delay_frames;
   le_fx_frozen_fill(&job->chain, count, count, chain_on, types, raw_en, params,
-                    chan, chan_any, b->fx.hop_seed);
+                    chan, chan_any, b->fx.hop_seed, b->fx.owner_id);
   /* Rendered as the lap that began at the last loop top, the one before the
    * top the print is expected to engage at: a clock LFO's phase follows
    * the clock it is rendered at (#1620). */
@@ -1555,6 +1571,11 @@ static int le_cache_assemble_chunk(le_engine* e, le_cache_job* job,
   le_track* tr = &e->tracks[job->channel];
   const int32_t lanes = le_lanes_active(tr);
   memset(job->dry + 2 * (size_t)from, 0, (size_t)n * 2 * sizeof(float));
+  /* The parts' prints' low band, at the steps in this chunk. */
+  float* low = job->dry + 2 * (size_t)job->len;
+  const int32_t k0 = (from + LE_PRINT_LOW_STEP - 1) / LE_PRINT_LOW_STEP;
+  const int32_t k1 = (from + n + LE_PRINT_LOW_STEP - 1) / LE_PRINT_LOW_STEP;
+  for (int32_t k = k0; k < k1; ++k) low[2 * k] = low[2 * k + 1] = 0.0f;
   for (int32_t l = 0; l < lanes; ++l) {
     le_lane* ln = &tr->lanes[l];
     if (load_i32(&ln->a_muted)) continue;
@@ -1587,6 +1608,10 @@ static int le_cache_assemble_chunk(le_engine* e, le_cache_job* job,
       for (int32_t f = from; f < from + n; ++f) {
         job->dry[2 * f] += ent->pcm[2 * f] * gl;
         job->dry[2 * f + 1] += ent->pcm[2 * f + 1] * gr;
+      }
+      for (int32_t k = k0; ent->low != NULL && k < k1; ++k) {
+        low[2 * k] += ent->low[2 * k] * gl;
+        low[2 * k + 1] += ent->low[2 * k + 1] * gr;
       }
       continue;
     }
@@ -1720,9 +1745,10 @@ void le_fx_frozen_fill(le_fx_frozen_chain* c, int32_t count, int32_t pre,
                        const int32_t* enabled,
                        const float params[LE_FX_MAX][LE_FX_PARAMS],
                        const le_fx_chan* chan, int32_t chan_any,
-                       int32_t hop_seed) {
+                       int32_t hop_seed, int32_t owner_id) {
   memset(c, 0, sizeof(*c));
   c->hop_seed = hop_seed;
+  c->owner_id = owner_id;
   if (count < 0) count = 0;
   if (count > LE_FX_MAX) count = LE_FX_MAX;
   if (pre < 0) pre = 0;
@@ -1746,7 +1772,7 @@ void le_fx_frozen_capture(le_fx_frozen_chain* c, _Atomic int32_t* count,
                           _Atomic int32_t* chan_in, _Atomic int32_t* chan_out,
                           _Atomic uint32_t* gl, _Atomic uint32_t* gr,
                           _Atomic uint32_t* level, _Atomic int32_t* rack,
-                          int32_t hop_seed) {
+                          int32_t hop_seed, int32_t owner_id) {
   int32_t n = load_i32(count);
   if (n < 0) n = 0;
   if (n > LE_FX_MAX) n = LE_FX_MAX;
@@ -1765,7 +1791,7 @@ void le_fx_frozen_capture(le_fx_frozen_chain* c, _Atomic int32_t* count,
   le_fx_chan_snapshot(chan, &chan_any, n, chan_in, chan_out, gl, gr, level,
                       rack);
   le_fx_frozen_fill(c, n, load_i32(pre), load_i32(chain_on), types, en, params,
-                    chan, chan_any, hop_seed);
+                    chan, chan_any, hop_seed, owner_id);
 }
 
 int le_fx_frozen_has(const le_fx_frozen_chain* c, int32_t from, int32_t to,
@@ -1803,6 +1829,7 @@ int32_t le_fx_frozen_state_init(le_fx_state* fx, const le_fx_frozen_chain* c,
    * more passes, an LFO further on), so the audio thread swaps a print in
    * only where the live chain's run matches it (le_run_matches_print). */
   fx->hop_seed = c->hop_seed;
+  fx->owner_id = c->owner_id;
   fx->clock = c->clock0;
   fx->clocked = 1;
   fx->steady = ~(uint64_t)0;
@@ -1839,7 +1866,7 @@ int32_t le_fx_frozen_state_init(le_fx_state* fx, const le_fx_frozen_chain* c,
 
 int32_t le_fx_print(const le_fx_frozen_chain* c, int32_t count,
                     const float* src, int stereo, float vol, int32_t len,
-                    int32_t sample_rate, int32_t cap, float* out,
+                    int32_t sample_rate, int32_t cap, float* out, float* low,
                     int (*abort_fn)(void*), void* arg) {
   le_fx_state* fx = (le_fx_state*)calloc(1, sizeof(le_fx_state));
   if (fx == NULL) return LE_ERR_INVALID;
@@ -1847,6 +1874,11 @@ int32_t le_fx_print(const le_fx_frozen_chain* c, int32_t count,
   int32_t rc = le_fx_frozen_state_init(fx, c, 0, count, cap);
   int32_t bits[LE_FX_MAX];
   le_fx_frozen_bits(c, 0, count, bits);
+  /* The DC of what the chain adds (SEG-130), followed over both passes
+   * through two poles at LE_FX_LOW_HZ: one leaves a ripple of the audio
+   * band that the pairs kept every LE_PRINT_LOW_STEP frames would alias. */
+  const float low_a = le_fx_low_coeff(sample_rate);
+  float lp[4] = {0.0f, 0.0f, 0.0f, 0.0f};
   /* RENDER-TWICE-KEEP-SECOND: pass 1 is exactly the chain's first live lap,
    * so the kept pass matches a live chain that engaged at the previous loop
    * top, with tails that wrap the loop boundary baked in. The audio thread
@@ -1868,11 +1900,25 @@ int32_t le_fx_print(const le_fx_frozen_chain* c, int32_t count,
         r = l;
       }
       fx->clock = c->clock0 + (uint32_t)(pass * len + f);
+      const float dl = l;
+      const float dr = r;
       fx_apply_chain(fx, sample_rate, cap, &l, &r, count, c->type, c->params,
                      bits);
+      if (low != NULL) {
+        lp[0] += low_a * ((l - dl) - lp[0]);
+        lp[1] += low_a * ((r - dr) - lp[1]);
+        lp[2] += low_a * (lp[0] - lp[2]);
+        lp[3] += low_a * (lp[1] - lp[3]);
+      }
       if (pass == 1) {
         out[2 * f] = l;
         out[2 * f + 1] = r;
+        if (low != NULL && f % LE_PRINT_LOW_STEP == 0) {
+          /* The DC the chain adds here: what a hand-back that cannot read
+           * the print fades out. */
+          low[2 * (f / LE_PRINT_LOW_STEP)] = lp[2];
+          low[2 * (f / LE_PRINT_LOW_STEP) + 1] = lp[3];
+        }
       }
     }
   }
@@ -1983,7 +2029,9 @@ static void le_cache_render(le_engine* e, struct le_fx_cache* c,
     le_cache_render_source(e, c, job);
     return;
   }
-  float* wet = (float*)malloc(2u * (size_t)job->len * sizeof(float));
+  const int32_t pairs = le_print_low_pairs(job->len);
+  float* wet = (float*)malloc(
+      ((size_t)job->len + (size_t)pairs) * 2 * sizeof(float));
   if (wet == NULL) {
     atomic_store_explicit(&job->a_state, LE_CACHE_JOB_FAILED,
                           memory_order_release);
@@ -1993,9 +2041,10 @@ static void le_cache_render(le_engine* e, struct le_fx_cache* c,
    * the chain (D-VOL); a whole-track job stages the already-combined stereo
    * pair, with every part's level already inside it. */
   le_cache_abort_ctx abort_ctx = {c, &e->tracks[job->channel], job->audio_rev};
+  float* low = wet + 2 * (size_t)job->len;
   const int32_t rc = le_fx_print(
       &job->chain, job->chain.count, job->dry, job->kind == LE_CACHE_KIND_TRACK,
-      job->vol, job->len, job->sample_rate, job->fx_cap, wet,
+      job->vol, job->len, job->sample_rate, job->fx_cap, wet, low,
       le_cache_job_aborted, &abort_ctx);
   if (rc != LE_OK) {
     free(wet);
@@ -2006,6 +2055,11 @@ static void le_cache_render(le_engine* e, struct le_fx_cache* c,
     return;
   }
   job->wet = wet;
+  if (job->kind == LE_CACHE_KIND_TRACK) {
+    /* A whole-track print carries its parts' prints' DC as well. */
+    const float* parts = job->dry + 2 * (size_t)job->len;
+    for (int32_t k = 0; k < 2 * pairs; ++k) low[k] += parts[k];
+  }
   atomic_store_explicit(&job->a_state, LE_CACHE_JOB_DONE,
                         memory_order_release);
 }
@@ -2109,12 +2163,25 @@ void le_cache_shutdown(le_engine* engine) {
       le_lane* ln = &engine->tracks[t].lanes[l];
       atomic_store_explicit(&ln->a_wet, NULL, memory_order_release);
       store_i32(&ln->a_cache_active, 0);
+      /* No hand-back reads a freed print either: the lane plays live. */
+      ln->print_ent = NULL;
+      ln->back_ent = NULL;
+      memset(&ln->back, 0, sizeof(ln->back));
+      ln->run.book = 0;
+      atomic_store_explicit(&ln->a_back_pin, NULL, memory_order_release);
     }
     /* The whole-track print too, or a restart would observe a dangling
      * pointer the free above already released. */
     atomic_store_explicit(&engine->tracks[t].a_track_wet, NULL,
                           memory_order_release);
     store_i32(&engine->tracks[t].a_track_cache_active, 0);
+    engine->tracks[t].track_print_ent = NULL;
+    engine->tracks[t].track_back_ent = NULL;
+    memset(&engine->tracks[t].track_back, 0,
+           sizeof(engine->tracks[t].track_back));
+    engine->tracks[t].bus_run.book = 0;
+    atomic_store_explicit(&engine->tracks[t].a_track_back_pin, NULL,
+                          memory_order_release);
     /* Transpose's views of the renders just freed (#1179): the audio thread
      * is stopped, so these are plain resets; the track plays dry on restart
      * until its render lands again. */

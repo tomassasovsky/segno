@@ -644,6 +644,8 @@ typedef struct le_fx_par {
 #define LE_TJ_GATE_OK 8u /* its gate is open */
 #define LE_TJ_TRK_FX 1u      /* the track's own chain is non-empty */
 #define LE_TJ_TRK_PRINTED 2u /* the whole-track print plays */
+#define LE_TJ_TRK_BACK 4u /* the whole-track print hands back */
+#define LE_TJ_TRK_READ 8u /* and reads its print (print_l) */
 
 typedef struct le_trk_job_lane {
   /* In: the lane's pair before its chain (the mixer's wl, wr), or its heard
@@ -666,8 +668,11 @@ typedef struct le_trk_job {
   le_trk_job_lane lane[LE_MAX_LANES];
   /* In: the track's facts at each frame. */
   uint8_t flags[LE_FX_BLOCK]; /* LE_TJ_TRK_* */
-  float print_l[LE_FX_BLOCK]; /* the whole-track print's pair, when printed */
+  /* the whole-track print's pair, when printed or handing back */
+  float print_l[LE_FX_BLOCK];
   float print_r[LE_FX_BLOCK];
+  /* the weight the transport reads it at (le_print_heard), for a hand-back */
+  float back_heard[LE_FX_BLOCK];
   float bus_gain[LE_FX_BLOCK]; /* the track's gain x fade, for its chain */
   float sg[LE_FX_BLOCK];       /* the track's solo gain */
   /* Out: the track chain's pair after its gates, and its outputs. */
@@ -739,6 +744,20 @@ typedef struct le_fx_rhythm {
   } kind;
 } le_fx_rhythm;
 
+/* A render (a print, a heard image) handing a chain back to live play
+ * (SEG-130, le_fx_hand_back_frame): the render plays on alone for [hold]
+ * frames while the chain warms under it, then the two crossfade, the part
+ * of their difference above LE_FX_LOW_HZ as [w] falls over
+ * LE_FX_ENABLE_RAMP_MS and the part below, [lo], as [w_lo] falls over
+ * LE_FX_LOW_FADE_MS, so a DC the render carried (a printed Vinyl's) leaves
+ * as slowly as a switched-off slot's does. Zeroed, it is idle. */
+typedef struct le_fx_hand_back {
+  float lo[2];
+  float w;
+  float w_lo;
+  int32_t hold;
+} le_fx_hand_back;
+
 typedef struct le_fx_state {
   /* Octaver hop-stagger seed (#915): this CHAIN's quarter of the octaver
    * hop, in samples (0, 64, 128 or 192). le_engine_create gives each chain
@@ -748,6 +767,10 @@ typedef struct le_fx_state {
    * The offline renderers stand in for a live owner and copy its seed. Written once by
    * the control thread before any audio runs; read-only afterwards. */
   int32_t hop_seed;
+  /* This chain owner's own number (le_fx_*_owner_id, engine_fx.h), which
+   * seeds its effects' random draws (le_fx_kind_seed). 0, the calloc'd
+   * default, is also track 0's lane 0. Set and copied as [hop_seed] is. */
+  int32_t owner_id;
   /* The clock an octaver's hop is anchored to (#941): the engine frame
    * (mod 2^32) of the sample being processed, so its heavy ticks fall on
    * absolute frames whatever instant it was reset at. A live owner reads the
@@ -857,6 +880,13 @@ typedef struct le_fx_state {
    * read with a relaxed load. */
   int32_t enable_drain[LE_FX_MAX];
   int32_t enable_quiet[LE_FX_MAX];
+  /* The slow low-band fade of an LE_FX_F_SLOW_LOW slot (fx_apply_chain):
+   * enable_low_mix is its position (1.0 = all in, 0.0 = all out), ramped
+   * over LE_FX_LOW_FADE_MS; enable_low[s][ch] is the low band of what the
+   * slot adds to its input (wet - dry), a one-pole low-pass at LE_FX_LOW_HZ
+   * kept while the slot runs. Seeded and settled with enable_mix. */
+  float enable_low_mix[LE_FX_MAX];
+  float enable_low[LE_FX_MAX][2];
   /* 1 once a lane chain's output has reached LE_FX_DRAIN_FLOOR since the
    * lane's snapshot last cleared it (#1870): le_fx_note_output sets it
    * wherever the lane's chain runs, whichever thread runs it, and the
@@ -918,6 +948,45 @@ typedef struct le_fx_state {
    * whether the two states are, and goes mono if they are. Audio thread only.
    * After kinds, so nothing the mixer reads moves. */
   uint8_t oct_mono[LE_FX_MAX];
+  /* The entries' Pre run as the last snapshot read it (the whole-track
+   * gain's place): a ghost out of a slot below it is a Pre one
+   * (ghost_pre). */
+  int32_t pre_n;
+  /* The Pre run a print of this chain stands for (SEG-130): what it was
+   * when the owner booked the print (le_lane_print_book,
+   * le_track_print_book), then the slots that hold its entries' state
+   * after each recipe (le_fx_recipe_apply). A hand-back runs that run under
+   * the print, whatever the Pre run became since. Written by the mixer at
+   * the book, after flushing the job that runs the chain, and by the
+   * callback's recipe apply; read when the print stops and by whoever runs
+   * its hand-back. */
+  int32_t book_pre;
+  /* Bit s set once slot s has tracked a low band (fx_apply_chain), until
+   * its entry is reset or let go: only a slot with the bit set leaves a
+   * ghost, and the per-buffer let-go sweep reads this alone. One bit per
+   * slot, LE_FX_MAX of them. */
+  uint64_t low_slots;
+  /* The chain's effective bits as this block's snapshot read them, one a
+   * slot, written by the snapshot only: a print that stops mid-block puts
+   * back the bits it masked for the rest of the block (SEG-130,
+   * le_print_unmask). */
+  uint64_t on_bits;
+  /* The low bands sounding entries were adding when edits took them out
+   * (le_fx_entry_retype, le_fx_low_let_go, a recipe), one a ghost k, bit k
+   * of ghost_slots set while it fades: ghost_low[k], fading out over
+   * LE_FX_LOW_FADE_MS as ghost_mix[k] falls from 1. Each is added once a
+   * frame where its entry's output was, at the input of entry ghost_at[k]
+   * (the chain's count: its end), so what follows carries it as it carried
+   * the entry's own: a recipe moves the place with the entries around it
+   * (le_fx_ghosts_remap). Its side of the whole-track gain is ghost_pre's
+   * bit k (fx_ghost_key). A ghost belongs to no slot: a recipe that moves
+   * the entries (le_fx_slot_swap) leaves them where they are. Last, so
+   * nothing the mixer reads moves. */
+  uint64_t ghost_slots;
+  uint64_t ghost_pre;
+  float ghost_mix[LE_FX_MAX];
+  float ghost_low[LE_FX_MAX][2];
+  int8_t ghost_at[LE_FX_MAX];
 } le_fx_state;
 
 /* le_fx_state.oct_mono's values. A zeroed state is LE_OCT_STEREO: only a
@@ -1009,7 +1078,22 @@ typedef struct le_wet_entry {
    * else 1 + that place (le_fx_lap_position) for the top it was rendered
    * from: a clock LFO in the printed chain (#1620). */
   uint32_t lap_tag;
+  /* A print's DC along the loop (SEG-130, le_fx_print): the low band
+   * (LE_FX_LOW_HZ) of what its chain adds to its input, one stereo pair
+   * every LE_PRINT_LOW_STEP frames (le_print_low_pairs of them), and for a
+   * whole-track print its parts' prints' too. Stored in pcm's allocation,
+   * after the pairs; NULL for a source render. A hand-back that can no
+   * longer read the print fades out the DC where it stopped. */
+  const float* low;
 } le_wet_entry;
+
+/* A print keeps its low band every LE_PRINT_LOW_STEP frames: below
+ * LE_FX_LOW_HZ it moves little over that span, and it costs 1/64 of the
+ * print's memory. */
+#define LE_PRINT_LOW_STEP 64
+static inline int32_t le_print_low_pairs(int32_t len) {
+  return len > 0 ? (len + LE_PRINT_LOW_STEP - 1) / LE_PRINT_LOW_STEP : 0;
+}
 
 /* THE wet-cache key predicate: whether [ent] was rendered for exactly the
  * key {audio_rev, chain_fp, vol_bits, len}. The single definition every
@@ -1115,6 +1199,10 @@ typedef struct le_chain_run {
   int32_t at_top;
   int32_t restart;
   int32_t live;
+  /* 1 while the chain's owner keeps a print book (SEG-130): a print played
+   * or being handed back. Here, beside [live], so a chain with neither
+   * costs the mixer no other load. */
+  int32_t book;
 } le_chain_run;
 
 typedef struct le_lane {
@@ -1282,6 +1370,22 @@ typedef struct le_lane {
   uint32_t fx_quiet_gen;
   int32_t fx_asleep;
   int32_t fx_quiet_need;
+  /* Last, so nothing the mixer reads every frame moves. A print handing the
+   * lane back to live play (SEG-130, le_lane_print_book): print_ent is the
+   * print the lane plays, and print_slow 1 when its chain held a slow-low
+   * kind, whose low band [back.lo] then follows while it plays. back_ent is
+   * the print the lane is handing back from, read while [back] holds and
+   * crossfades it; a hand-back whose print no longer has the lane's content
+   * reads nothing and fades out only the low band it had (back_ent NULL,
+   * back.w_lo > 0). The callback owns all of it (run.book says whether any
+   * of it is set); a_back_pin publishes whichever print it reads, so the
+   * cache defers its free (le_ca_pinned). The Pre run the print stands
+   * for is the chain's book_pre (le_fx_state). */
+  const le_wet_entry* print_ent;
+  const le_wet_entry* back_ent;
+  le_fx_hand_back back;
+  int32_t print_slow;
+  le_wet_entry* _Atomic a_back_pin;
 } le_lane;
 
 /* Bumps a lane's chain-edit generation (see a_fx_gen above). Both threads
@@ -2160,9 +2264,23 @@ typedef struct le_track {
    * the overdub's armed grid end (pending_record, trigger 0) parks the
    * transport when it fires. Lane bits: the next mute of that lane is the
    * Rec-mode Stop's own, and waits for the park instead of punching the pass
-   * out. Every new arm and every disarm clears it. In the struct's tail
-   * padding, so le_track keeps its size. */
+   * out. Every new arm and every disarm clears it. */
   uint32_t park;
+  /* Last, so nothing the mixer reads every frame moves. The whole-track
+   * print's hand-back to live play, as le_lane's print_ent, back_ent, back,
+   * print_slow and a_back_pin are the lane print's (bus_run.book says
+   * whether any is set). The mixer owns track_print_ent, track_back_ent and
+   * track_print_slow; track_back belongs to whoever runs the track's chain
+   * (the job, with the chains as jobs), and the mixer writes it only after
+   * flushing the job and reads it only between blocks. */
+  const le_wet_entry* track_print_ent;
+  const le_wet_entry* track_back_ent;
+  le_fx_hand_back track_back;
+  int32_t track_print_slow;
+  le_wet_entry* _Atomic a_track_back_pin;
+  /* The print's pair this frame while it hands back (the mixer's, written
+   * by le_track_back_step). */
+  float track_back_p[2];
 } le_track;
 /* Performance-recording capture state (le_perf_arm / le_perf_disarm,
  * segno_engine_api.h). Rings are allocated CONTROL-side at arm and freed
@@ -2491,6 +2609,10 @@ typedef struct le_heard {
   /* Callback: the source crossfade, 1 playing the image, 0 the clean take
    * through the chain. */
   float mix;
+  /* Callback: 1 from the frame the lane starts leaving its image through
+   * its Pre run until [back] has handed the run back (SEG-130). */
+  int32_t leaving;
+  le_fx_hand_back back;
   /* Control-owned spares, the clean slot's twins (le_lane_spares). */
   float* standby[LE_HEARD_PLANES];
   int32_t standby_cap;
@@ -3819,6 +3941,20 @@ struct le_engine {
    * mixer reads moves. */
   le_audio_ring perf_raw_ring[LE_MAX_MONITORED_INPUTS];
   uint64_t perf_raw_mask;
+  /* The low band of what each input's take reads (SEG-130): heard_tap_last
+   * is the low band of what the take read of the chain as its job's block
+   * ended (le_fx_take_low; heard_tap_last_ok[c] 1 when it read one), and
+   * an edit that changes what it reads (an entry moved across the tap, a
+   * tap that comes or goes, a ghost on the other side of it) moves the
+   * difference into heard_tap_fix, fading out over LE_FX_LOW_FADE_MS as
+   * heard_tap_fix_mix falls from 1. The fix is added to the tap alone, so
+   * the take's low band does not step and the monitor's output is the
+   * chain's. Set by the callback before the block's jobs, run and read
+   * back by input c's job. */
+  float heard_tap_last[LE_MAX_MONITORED_INPUTS][2];
+  int8_t heard_tap_last_ok[LE_MAX_MONITORED_INPUTS];
+  float heard_tap_fix[LE_MAX_MONITORED_INPUTS][2];
+  float heard_tap_fix_mix[LE_MAX_MONITORED_INPUTS];
 };
 
 /* Points every chain owner at its rows of fx_param_store and fx_slot_meta, in

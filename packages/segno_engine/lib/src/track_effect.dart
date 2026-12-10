@@ -422,8 +422,9 @@ enum TrackEffectType {
   /// then a gate keyed on what it passes.
   hpGate(12, 'HP / Gate'),
 
-  /// The Looper X's doubler (#887 part 6): two slowly drifting delayed
-  /// copies of the input, panned apart by the separation.
+  /// The Looper X's doubler (#887 part 6, SEG-130): one copy a side at a
+  /// random delay redrawn every 125 to 187.5 ms, up to the separation's
+  /// longest delay.
   doubler(13, 'Doubler'),
 
   /// The Looper X's chorus (#887 part 6): one triangle-modulated voice per
@@ -908,9 +909,8 @@ enum TrackEffectType {
         off: FxParamOff.atMin,
       ),
     ],
-    // Shown as the Looper X shows them; what each percent does is measured
-    // (the doubler and the wah in #1445, the doubler's mix at 0, 50 and
-    // 100 % with the line between chosen), except the chorus's, measured on
+    // Shown as the Looper X shows them. The doubler's and the wah's percents
+    // are the Looper X's own controls (SEG-130); the chorus's are measured on
     // the Guitar Rack's at 0, 25, 50, 75 and 100 % (#891). The Dub Rack's
     // doubler, Ed's chorus and Ed's wah defaults.
     TrackEffectType.doubler => const [
