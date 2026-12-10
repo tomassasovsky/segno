@@ -7370,9 +7370,10 @@ class LooperRepository {
   /// Finalizes track [channel]'s live non-defining recording take NOW —
   /// [cancelArm]'s counterpart for the LIVE take (#405): the cancel retires
   /// an arm that has not fired, this ends a take already capturing, exactly
-  /// as a quantize-off record press would (rounded up to whole base loops,
-  /// the tail staying silence — never off-grid) and without touching any
-  /// arm machinery.
+  /// as a quantize-off record press would. Outside Multi, Auto rounds up
+  /// to whole base loops and the tail stays silence. In Multi, Auto ends
+  /// on the master's span. Neither lands off-grid. The call does not touch
+  /// any arm machinery.
   ///
   /// The engine refuses for the DEFINING take (ending it would let a mode
   /// switch set the session's bar length mid-gesture) and while a pending

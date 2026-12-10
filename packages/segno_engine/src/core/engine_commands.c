@@ -3742,13 +3742,12 @@ static int32_t le_length_fit_ctl(le_engine* e, int32_t ch, int32_t len,
   int32_t multi_span = 0;
   int span_split = 0;
   for (int32_t c = 0; c < e->track_count; ++c) {
-    if (c == ch || le_effective_state(&e->tracks[c]) == LE_TRACK_EMPTY) {
-      continue;
-    }
+    const int32_t st = le_effective_state(&e->tracks[c]);
+    if (c == ch || st == LE_TRACK_EMPTY) continue;
     others = 1;
+    /* A capture publishes its position, not a finished length. */
+    if (st == LE_TRACK_RECORDING) continue;
     const int32_t sibling = le_effective_len(&e->tracks[c]);
-    /* No length yet: a capture still in flight. Leave the span unset so a
-     * sole-content admission is rechecked as not ready, not a mode mismatch. */
     if (sibling <= 0) continue;
     if (multi_span == 0) multi_span = sibling;
     else if (multi_span != sibling) span_split = 1;

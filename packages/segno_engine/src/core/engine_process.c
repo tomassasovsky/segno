@@ -1872,8 +1872,34 @@ static int le_take_taper_ends(const le_engine* e, le_track* t, int32_t len,
   /* Linear writes past the rounded length are outside the loop. */
   if (wrap == 0 && end > len) end = len;
   const int32_t span = end - start;
-  if (span <= 0 || span >= len) return 0;
+  if (span <= 0) return 0;
   const int32_t f = seam_xfade_frames(e);
+  /* A wrapped take past one loop holds the last revolution. Where that
+   * revolution stopped, the newest audio meets audio from a loop earlier.
+   * An exact number of laps meets on the boundary and is left to the seam. */
+  if (span >= len) {
+    if (span % len == 0) return 0;
+    const int32_t extra = span % len;
+    const int32_t older = len - extra;
+    if (f <= 0 || extra < 4 * f || older < 4 * f) return 1;
+    const int32_t last = (end - 1) % len;
+    const int32_t join = end % len;
+    *out_tail_end = last + 1;
+    const int32_t n = le_lanes_active(t);
+    for (int32_t l = 0; l < n; ++l) {
+      le_lane* ln = &t->lanes[l];
+      const int32_t live = load_i32(&ln->a_live);
+      float* b = ln->pool[live];
+      if (b == NULL || ln->pool_cap[live] < len) continue;
+      le_plane_fade_in_at(b, join, len, f);
+    }
+    le_heard_op((le_engine*)e, t,
+                (le_heard_rec){.kind = LE_HEARD_REC_FADE_IN,
+                               .slot = (int16_t)load_i32(&t->lanes[0].a_live),
+                               .slot2 = -1, .a = join, .b = len, .c = f});
+    le_lanes_fade_out_to((le_engine*)e, t, -1, last, len, f);
+    return 1;
+  }
   if (f <= 0 || span < 4 * f) return 1;
   start %= len;
   const int32_t last = (end - 1) % len;
@@ -5964,10 +5990,11 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
         int32_t multi_span = 0;
         int span_split = 0;
         for (int32_t c = 0; c < e->track_count; ++c) {
-          if (c == ch || load_i32(&e->tracks[c].a_state) == LE_TRACK_EMPTY) {
-            continue;
-          }
+          const int32_t st_c = load_i32(&e->tracks[c].a_state);
+          if (c == ch || st_c == LE_TRACK_EMPTY) continue;
           others = 1;
+          /* A capture publishes its position, not a finished length. */
+          if (st_c == LE_TRACK_RECORDING) continue;
           const int32_t sibling = load_i32(&e->tracks[c].lanes[0].a_len);
           if (sibling <= 0) continue;
           if (multi_span == 0) multi_span = sibling;
@@ -10043,11 +10070,12 @@ LE_AUDIO_HOT_AT(4) void mix_tracks_frame_heard(
      * position) and latency-compensated by dropping the first `offset`
      * frames so it aligns with what the player heard. With a fixed multiple
      * the final length (K*base) is already known, so the head wraps into it:
-     * audio captured past the loop top lands at its heard phase instead of
-     * beyond the final length, where finalize would silently orphan it (a
-     * mid-loop take used to lose everything recorded after the top). Auto
-     * (K == 0) stays linear — finalize rounds the length up instead, so
-     * nothing is dropped. A negative head (capture inside the latency window
+ * audio captured past the loop top lands at its heard phase instead of
+ * beyond the final length, where finalize would silently orphan it (a
+ * mid-loop take used to lose everything recorded after the top). Multi
+ * Auto wraps at one master loop the same way. Outside Multi, Auto
+ * (K == 0) stays linear and finalize rounds the length up, so nothing
+ * is dropped. A negative head (capture inside the latency window
      * of a press near the top) stays dropped: the pre-press slice is silent
      * by design. */
     int32_t rec_w = -1;

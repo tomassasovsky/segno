@@ -3741,6 +3741,63 @@ static void test_take_stops_early_no_silence_cut(void) {
   le_engine_destroy(e);
 }
 
+/* Multi Auto wraps a take that runs past one loop. The newest audio meets
+ * the earlier pass where the extra lap stopped; that splice is faded, and
+ * the track stays one loop long. */
+static void test_multi_auto_wrap_fades_the_extra_lap(void) {
+  printf("test_multi_auto_wrap_fades_the_extra_lap\n");
+  le_engine* e = le_engine_create();
+  le_engine_configure(e, 48000, 1, 1, 48000);
+  const int N = 4800;
+  le_test_osc osc = make_osc(36.25, 48000.0);
+  osc.phase = 3.14159265358979323846 / 2.0;
+
+  le_engine_record(e, 0);
+  feed_const(e, 0.0f, N, NULL, NULL);
+  le_engine_record(e, 0);
+  feed_const(e, 0.0f, 512, NULL, NULL);
+  drain(e);
+  feed_to_loop_top(e);
+  le_engine_set_track_mute(e, 0, 1);
+
+  const int recorded = (3 * N) / 2;
+  le_engine_record(e, 1);
+  drain(e);
+  feed_osc(e, &osc, recorded, NULL, NULL);
+  le_engine_record(e, 1);
+  feed_const(e, 0.0f, 512, NULL, NULL);
+  drain(e);
+  settle_layers(e);
+
+  le_snapshot s;
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.tracks[1].state == LE_TRACK_PLAYING);
+  CHECK(s.tracks[1].multiple == 1);
+  CHECK(s.tracks[1].length_frames == N);
+
+  float* pcm = (float*)malloc(sizeof(float) * (size_t)N);
+  CHECK(le_engine_export_track(e, 1, pcm, N) == N);
+  const int join = recorded % N;
+  const double step = fabs((double)pcm[join] - (double)pcm[join - 1]);
+  printf("  splice @%d: %.5f\n", join, step);
+  CHECK(step < 1e-3);
+  /* The fade is local: each side still holds the take away from the join. */
+  double peak_new = 0.0;
+  double peak_old = 0.0;
+  for (int i = 0; i < join - 500; ++i) {
+    const double a = fabs((double)pcm[i]);
+    if (a > peak_new) peak_new = a;
+  }
+  for (int i = join + 500; i < N; ++i) {
+    const double a = fabs((double)pcm[i]);
+    if (a > peak_old) peak_old = a;
+  }
+  CHECK(peak_new > 0.4);
+  CHECK(peak_old > 0.4);
+  free(pcm);
+  le_engine_destroy(e);
+}
+
 /* One #730 fixture run at a chosen take length; returns the worst step in the
  * looped output. Split out so the taper's 4F threshold is measured on both
  * sides of itself rather than asserted from the constant. */
@@ -4972,8 +5029,7 @@ static void test_loop_multiple_rounds_up_partial(void) {
   le_engine_set_track_mute(e, 0, 1);
 
   /* Track 1 records 1.5 base loops of 2.0. Multi Auto stays on the master's
-   * span: the take auto-finalizes at one loop and the extra half overdubs,
-   * instead of rounding the track up to two loops. */
+   * span and waits for the press: the extra half wraps into the loop. */
   le_engine_record(e, 1);
   process_const(e, 2.0f, LOOP_N, out);     /* full first loop: auto-finalize */
   process_const(e, 2.0f, LOOP_N / 2, out); /* half of the next lap, overdubbed */
@@ -5066,6 +5122,16 @@ static void test_multi_length_edit_keeps_one_span(void) {
   CHECK(le_engine_clear(e, 0) == LE_OK);
   drain(e);
   process_const(e, 0.0f, LOOP_N, out);
+  /* The only other track is still capturing, so it has no length to join. */
+  le_engine_record(e, 2);
+  drain(e);
+  process_const(e, 0.25f, 2, out);
+  CHECK(le_engine_edit_length(e, 1, LE_LENGTH_DOUBLE, &id) == LE_ERR_NOT_READY);
+  CHECK(id == 0);
+  le_engine_record(e, 2);
+  drain(e);
+  CHECK(le_engine_clear(e, 2) == LE_OK);
+  drain(e);
   CHECK(le_engine_edit_length(e, 1, LE_LENGTH_DOUBLE, &id) == LE_OK);
   drain(e);
   int32_t verdict = 99;
@@ -40820,6 +40886,7 @@ int main(void) {
   SHARD(test_latency_compensation);
   SHARD(test_overdub_punch_no_click);
   SHARD(test_take_stops_early_no_silence_cut);
+  SHARD(test_multi_auto_wrap_fades_the_extra_lap);
   SHARD(test_take_taper_threshold_leaves_short_takes_alone);
   SHARD(test_take_taper_follows_a_wrapped_fixed_multiple_take);
   SHARD(test_take_taper_rec_dub_continues_without_a_dip);

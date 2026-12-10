@@ -272,9 +272,10 @@ static inline int32_t le_reclock_whole_beats(int32_t base, int32_t beats,
  * effective view) and the callback recheck (the applied rig), so the two can
  * only disagree when the rig changed in between. `others`: another track holds
  * or is capturing content; `primary`: this track is the crowned primary.
- * `multi_span`: in Multi with other content, the length those tracks share,
- * or <= 0 when they do not share one length (a capture with no length yet,
- * or tracks that already differ). Ignored in every other mode.
+ * `multi_span`: in Multi with other content, the length those tracks share.
+ * 0 means a sibling is populated but has no length yet (a capture in
+ * flight): the edit is not ready. A negative value means the settled
+ * lengths already differ. Ignored in every other mode.
  * Free/Song spans are independent. With no other content the master follows
  * the track, keeping the tempo, under le_reclock_whole_beats (`beats` is the
  * grid's beat count, 0 for none). A crowned Sync/Band primary with
@@ -310,13 +311,17 @@ static inline int32_t le_length_fit_check(int32_t mode, int32_t base,
   }
   /* Multi: one length. Joining the length the other tracks already share
    * is allowed (halving a ×2 take back onto the master). Leaving it is not.
-   * multi_span 0 means a sibling has no length yet; the span rule below
-   * still applies, and a reclock disagreement is not ready. */
-  if (mode == LE_LOOPER_MODE_MULTI && multi_span != 0 &&
-      (multi_span < 0 || len != multi_span)) {
+   * A sibling with no length yet has not settled, so a length that could
+   * still fit waits; one the mode can never hold is a mismatch. A negative
+   * span means the settled lengths already differ. */
+  if (mode == LE_LOOPER_MODE_MULTI && others &&
+      (multi_span < 0 || (multi_span > 0 && len != multi_span))) {
     return LE_ERR_MODE_MISMATCH;
   }
   if (!le_mode_span_fits(mode, base, len)) return LE_ERR_MODE_MISMATCH;
+  if (mode == LE_LOOPER_MODE_MULTI && others && multi_span == 0) {
+    return LE_ERR_NOT_READY;
+  }
   if (len >= base) {
     out->multiple = len / base;
   } else {
