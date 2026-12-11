@@ -1195,16 +1195,20 @@ String encodeTrackEffects(List<TrackEffect> effects) =>
 /// The one conversion step for chains saved before a rack entry stored its
 /// variant: such an entry takes the variant its keys point to
 /// ([fxLegacyEntryVariant]) here, and is saved with it the next time its
-/// chain is saved; an entry that has one is never guessed.
+/// chain is saved; an entry that has one is never guessed. Every entry with
+/// a variant then takes that variant's fixed rows ([fxEntryWithFixedRows]).
 List<TrackEffect> decodeTrackEffects(String? encoded) => [
   for (final e in engine.decodeTrackEffects(encoded))
-    _withStoredVariant(_trackEffectFromEngine(e)),
+    _withVariantRows(_trackEffectFromEngine(e)),
 ];
 
-TrackEffect _withStoredVariant(TrackEffect effect) {
-  if (effect is! BuiltInEffect || effect.variant != null) return effect;
-  final variant = fxLegacyEntryVariant(effect);
-  return variant == null ? effect : effect.copyWith(variant: variant);
+TrackEffect _withVariantRows(TrackEffect effect) {
+  if (effect is! BuiltInEffect) return effect;
+  final variant = effect.variant ?? fxLegacyEntryVariant(effect);
+  final entry = variant == null || variant == effect.variant
+      ? effect
+      : effect.copyWith(variant: variant);
+  return fxEntryWithFixedRows(entry);
 }
 
 /// An order-sensitive 64-bit fingerprint of [chain], computed with the SAME

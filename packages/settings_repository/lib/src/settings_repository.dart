@@ -1358,6 +1358,16 @@ class SettingsRepository {
   Future<void> saveMonitorEffects(int input, String encoded) =>
       _store.setString(_monitorFxKey(input), encoded);
 
+  /// Forgets [input]'s saved live monitor: its mode, outputs, mute and
+  /// effect chain, so a restore finds nothing saved for it. The level is the
+  /// mix settings' and is not touched here.
+  Future<void> clearMonitor(int input) async {
+    await _store.remove(_monitorInputModeKey(input));
+    await _store.remove(_monitorOutKey(input));
+    await _store.remove(_monitorMuteKey(input));
+    await _store.remove(_monitorFxKey(input));
+  }
+
   // ---- structural output gate ----
 
   /// Loads hardware [output]'s gate flag on [device]. `null` means the key was
@@ -1778,10 +1788,19 @@ class SettingsRepository {
     }
   }
 
+  /// Device channels: trim and stereo pairs key these (the engine's
+  /// `LE_MAX_CHANNELS`).
+  static const int _channelCount = 32;
+
+  /// Every source a route, a live level or a pan can name: the device
+  /// channels, then the eight instrument slots (#1197, the engine's
+  /// `LE_MAX_SOURCES`).
+  static const int _sourceCount = 40;
+
   bool _validMonitorLevels(Map<int, double> levels) => levels.entries.every(
     (e) =>
         e.key >= 0 &&
-        e.key < 32 &&
+        e.key < _sourceCount &&
         e.value.isFinite &&
         e.value >= 0 &&
         e.value <= 1,
@@ -1801,7 +1820,7 @@ class SettingsRepository {
     bool lane((int, int) key) =>
         key.$1 >= 0 && key.$1 < 8 && key.$2 >= 0 && key.$2 < 8;
     if (inputs.entries.any(
-          (e) => !lane(e.key) || e.value < -1 || e.value >= 32,
+          (e) => !lane(e.key) || e.value < -1 || e.value >= _sourceCount,
         ) ||
         outputs.entries.any(
           (e) => !lane(e.key) || e.value < 0 || e.value > 0xffffffff,
@@ -1814,17 +1833,21 @@ class SettingsRepository {
   }
 
   void _validateInputSetup(StoredInputSetup setup) {
-    bool inRange(Map<int, double> values, double min, double max) =>
-        values.entries.every(
-          (e) =>
-              e.key >= 0 &&
-              e.key < 32 &&
-              e.value.isFinite &&
-              e.value >= min &&
-              e.value <= max,
-        );
+    bool inRange(
+      Map<int, double> values,
+      double min,
+      double max, {
+      int keys = _channelCount,
+    }) => values.entries.every(
+      (e) =>
+          e.key >= 0 &&
+          e.key < keys &&
+          e.value.isFinite &&
+          e.value >= min &&
+          e.value <= max,
+    );
     if (!inRange(setup.trimDb, -24, 12) ||
-        !inRange(setup.pan, -1, 1) ||
+        !inRange(setup.pan, -1, 1, keys: _sourceCount) ||
         !inRange(setup.pairs, -1, 1) ||
         setup.pairs.keys.any((input) => input.isOdd || input >= 31)) {
       throw ArgumentError('invalid input setup');

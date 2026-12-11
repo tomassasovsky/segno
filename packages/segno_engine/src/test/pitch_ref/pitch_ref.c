@@ -5,16 +5,17 @@
  * GENERATED, NOT EDITED: a verbatim copy of the pitch family's kernels from
  * engine_fx.c and fft.h at 65f85a3b4 (the phase vocoder and its stages, YIN and
  * the refinement, PSOLA, the Dual Octaver's low band, fx_octaver, the
- * resamplers' read and fx_octaver_run, and the Octaver, Whammy, Dual
- * Octaver and Smart Tune process functions), with every function and table
- * renamed ref_*. It runs on the live le_fx_state, prepared and reset by the
- * live engine; Smart Tune's per-tick settings (le_st_tick) are the live
- * ones, since #1755 does not touch them. A change that is meant to change
+ * resamplers' read and fx_octaver_run, and the Octaver and Dual Octaver
+ * process functions), with every function and table renamed ref_*. It runs
+ * on the live le_fx_state, prepared and reset by the live engine. A change
+ * that is meant to change
  * the sound of a pitch kind changes this file with it, in the same PR, and
  * says so. Changed since: the Dual Octaver's second voice takes the low
  * band's share by owner (#1616, ref_le_pv_stage_shift2); PSOLA's grain/dry
  * crossfade follows its gate in 10 ms a sample, so a note sung from silence
- * does not click (SEG-98, ref_le_psola_tick).
+ * does not click (SEG-98, ref_le_psola_tick); the Whammy and Smart Tune
+ * left the octaver's kernel, and their process functions this file
+ * (SEG-132).
  */
 #ifdef LE_NATIVE_TESTS
 
@@ -359,10 +360,6 @@ static void ref_le_pv_reset_runtime(le_fx_state* fx, int slot, int chan,
   o->frame_low_kc = 1.0f;
   le_oct_low* low = atomic_load_explicit(&o->low, memory_order_acquire);
   if (low != NULL) ref_le_low_reset_runtime(low);
-  o->tune_c = 0.0f;
-  o->tune_at[0] = -1.0f;
-  o->tune_at[1] = -1.0f;
-  o->tune_held = 0;
   if (o->last_phase != NULL) memset(o->last_phase, 0, sizeof(float) * LE_PV_BINS);
   if (o->sum_phase != NULL) memset(o->sum_phase, 0, sizeof(float) * LE_PV_BINS);
   if (o->scratch != NULL) {
@@ -1650,26 +1647,17 @@ static void ref_le_oct_rs_read(const float* a, const float* b, int64_t num,
 }
 
 
-/* A kind's settings for each kernel tick (Smart Tune's correction moves
- * with what the kernel detects); NULL for settings fixed for the frame. */
-typedef void (*ref_le_oct_tick_fn)(le_fx_state* fx, int slot, const float* p,
-                               float* q);
-
 /* The octaver's kernel on its nine settings (le_fx_octaver_settings):
  * shift, tone, mix, mode, formants, the wet voice's cut (0: none), 1 for
  * the Dual Octaver (an equal-power mix, a switched shift, and a second
  * voice two octaves out) or 0, that second voice's level (0: none), and
  * the first voice's level before its trim (the Dual Octaver's low band,
  * #1467) — so a zeroed tail is the plain octaver. At rates other than
- * LE_OCT_RATE the kernel runs at it, between two resamplers (above);
- * [tick], when set, works the settings out for each kernel tick from the
- * kind's own [p]. */
+ * LE_OCT_RATE the kernel runs at it, between two resamplers (above). */
 static void ref_fx_octaver_run(le_fx_state* fx, int slot, int sr, int cap,
-                           float* l, float* r, float* q, const float* p,
-                           ref_le_oct_tick_fn tick) {
+                           float* l, float* r, const float* q) {
   if (sr == LE_OCT_RATE || sr <= 0) {
     fx->oct_rs[slot] = 0;
-    if (tick != NULL) tick(fx, slot, p, q);
     *l = ref_fx_octaver(fx, slot, 0, cap, *l, q);
     *r = ref_fx_octaver(fx, slot, 1, cap, *r, q);
     return;
@@ -1735,7 +1723,6 @@ static void ref_fx_octaver_run(le_fx_state* fx, int slot, int sr, int cap,
         if (low != NULL) ref_le_low_forget(low);
       }
     }
-    if (tick != NULL) tick(fx, slot, p, q);
     float in_l;
     float in_r;
     ref_le_oct_rs_read(o[0].rs_in, o[1].rs_in, heard * sr, LE_OCT_RATE, t->gin,
@@ -1753,22 +1740,7 @@ static void ref_fx_octaver_run(le_fx_state* fx, int slot, int sr, int cap,
 static void ref_fx_octaver_process(le_fx_state* fx, int slot, int sr, int cap,
                                float* l, float* r, const float* p) {
   float q[9] = {p[0], p[1], p[2], p[3], p[4], 0.0f, 0.0f, 0.0f, 0.0f};
-  ref_fx_octaver_run(fx, slot, sr, cap, l, r, q, p, NULL);
-}
-
-/* The Whammy's taper: the pedal's share of the range, pedal^1.39. The
- * captures put 50 % at 4.57 of the 12 semitones (-4.57 / -4.52 down, +4.61 /
- * +4.57 up), and 0 and 100 % at the ends (#891). The earlier 1 kHz pass read
- * 99.8 % as -11.8 semitones, where the taper gives -11.97; one point, read
- * off a single tone, so the fit keeps the three-point sweep. */
-#define LE_WHAMMY_TAPER 1.39f
-
-/* The Whammy's shift as the octaver's shift setting: -24 + 48 v semitones
- * for range x pedal^taper. */
-static float ref_le_whammy_shift(const float* p) {
-  const float pedal = p[0] < 0.0f ? 0.0f : p[0] > 1.0f ? 1.0f : p[0];
-  const float range = p[1] >= 0.5f ? 12.0f : -12.0f;
-  return 0.5f + range * powf(pedal, LE_WHAMMY_TAPER) / 48.0f;
+  ref_fx_octaver_run(fx, slot, sr, cap, l, r, q);
 }
 
 /* The Dual Octaver's first voice (#891, s5/4-7 and s6v 25-28): one octave
@@ -1801,39 +1773,12 @@ static void ref_le_doct_settings(const float* p, float* out) {
   out[8] = vol;
 }
 
-/* The octaver settings Smart Tune runs (LE_FX_SMART_TUNE, its kernel with
- * the parameter tables below): PSOLA, fully wet with the tone open, at
- * unison until it hears a pitch. */
-static void ref_le_st_settings(float* out) {
-  out[0] = 0.5f;
-  out[1] = 1.0f;
-  out[2] = 1.0f;
-  out[3] = 1.0f;
-  out[4] = 0.0f;
-}
-
-static void ref_fx_whammy_process(le_fx_state* fx, int slot, int sr, int cap,
-                              float* l, float* r, const float* p) {
-  /* The nine settings the octaver's kernel reads (le_fx_octaver_settings). */
-  float q[9] = {ref_le_whammy_shift(p), 1.0f, 1.0f, 0.0f, 1.0f,
-                0.0f, 0.0f, 0.0f, 0.0f};
-  ref_fx_octaver_run(fx, slot, sr, cap, l, r, q, p, NULL);
-}
-
 static void ref_fx_dual_octaver_process(le_fx_state* fx, int slot, int sr,
                                     int cap, float* l, float* r,
                                     const float* p) {
   float q[9];
   ref_le_doct_settings(p, q);
-  ref_fx_octaver_run(fx, slot, sr, cap, l, r, q, p, NULL);
-}
-
-static void ref_fx_smart_tune_process(le_fx_state* fx, int slot, int sr, int cap,
-                                  float* l, float* r, const float* p) {
-  float q[9] = {0.0f};
-  ref_le_st_settings(q);
-  /* The correction is worked out each kernel tick, at the kernel's rate. */
-  ref_fx_octaver_run(fx, slot, sr, cap, l, r, q, p, le_fx_test_st_tick);
+  ref_fx_octaver_run(fx, slot, sr, cap, l, r, q);
 }
 
 int le_pitch_ref_process(le_fx_state* fx, int slot, int32_t type, int sr,
@@ -1843,14 +1788,8 @@ int le_pitch_ref_process(le_fx_state* fx, int slot, int32_t type, int sr,
     case LE_FX_OCTAVER:
       ref_fx_octaver_process(fx, slot, sr, cap, l, r, p);
       return 1;
-    case LE_FX_WHAMMY:
-      ref_fx_whammy_process(fx, slot, sr, cap, l, r, p);
-      return 1;
     case LE_FX_DUAL_OCTAVER:
       ref_fx_dual_octaver_process(fx, slot, sr, cap, l, r, p);
-      return 1;
-    case LE_FX_SMART_TUNE:
-      ref_fx_smart_tune_process(fx, slot, sr, cap, l, r, p);
       return 1;
     default:
       return 0;

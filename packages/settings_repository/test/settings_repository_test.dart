@@ -850,6 +850,25 @@ void main() {
       expect(await repository.loadMonitorEffects(1), isNull);
     });
 
+    test("clearMonitor forgets one input's mode, outputs, mute and chain, "
+        'and leaves its level and the other inputs', () async {
+      for (final input in [32, 33]) {
+        await repository.saveMonitorInputMode(input, mode: 'on');
+        await repository.saveMonitorOutput(input, 0x3);
+        await repository.saveMonitorMute(input, muted: true);
+        await repository.saveMonitorEffects(input, '[{"type":1}]');
+        await repository.saveMonitorVolume(input, 0.75);
+      }
+      await repository.clearMonitor(32);
+      expect(await repository.loadMonitorInputMode(32), isNull);
+      expect(await repository.loadMonitorOutput(32), isNull);
+      expect(await repository.loadMonitorMute(32), isNull);
+      expect(await repository.loadMonitorEffects(32), isNull);
+      expect(await repository.loadMonitorVolume(32), 0.75);
+      expect(await repository.loadMonitorInputMode(33), 'on');
+      expect(await repository.loadMonitorEffects(33), '[{"type":1}]');
+    });
+
     test('the v2 migration flag defaults to false and round-trips', () async {
       expect(await repository.loadMonitorMigratedV2(), isFalse);
       await repository.saveMonitorMigratedV2();
@@ -1798,6 +1817,47 @@ void main() {
         });
       },
     );
+
+    test('an instrument source keeps its route, level and pan, but has no '
+        'trim (#1197)', () async {
+      const source = 32;
+      final base = mix(
+        monitors: {source: 0.75},
+        input: (trimDb: {}, pan: {source: -0.4}, pairs: {}),
+      );
+      await repository.replaceMixSettings(
+        device: scarlett,
+        mix: (
+          trackLevels: base.trackLevels,
+          trackPans: base.trackPans,
+          laneLevels: base.laneLevels,
+          monitorLevels: base.monitorLevels,
+          laneInputs: const {(1, 0): source},
+          laneOutputs: base.laneOutputs,
+          laneCounts: base.laneCounts,
+          inputSetup: base.inputSetup,
+          outputSetup: base.outputSetup,
+        ),
+      );
+      final loaded = await repository.loadMixSettings(scarlett);
+      expect(loaded.laneInputs, {(1, 0): source});
+      expect(loaded.monitorLevels, {source: 0.75});
+      expect(loaded.inputSetup.pan, {source: -0.4});
+      await expectLater(
+        repository.replaceMixSettings(
+          device: scarlett,
+          mix: mix(input: (trimDb: {source: 3}, pan: {}, pairs: {})),
+        ),
+        throwsArgumentError,
+      );
+      await expectLater(
+        repository.replaceMixSettings(
+          device: scarlett,
+          mix: mix(monitors: {40: 1}),
+        ),
+        throwsArgumentError,
+      );
+    });
 
     test(
       'failed full write and exact checkpoint restore keep prior mix',

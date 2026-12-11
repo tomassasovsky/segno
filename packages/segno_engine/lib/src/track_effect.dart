@@ -434,9 +434,8 @@ enum TrackEffectType {
   /// pedal.
   wah(15, 'Wah'),
 
-  /// The Looper X's overdrive (#887 part 7): a clean part plus a clipped
-  /// part whose gain the drive sets, then a tone filter; fit to the Guitar
-  /// Rack's OvDrive.
+  /// The Looper X's Overdrive, matched to its output (SEG-120): the
+  /// Guitar Rack's OvDrive, and the Lo-Fi Rack's Distort at +4.08 dB.
   overdrive(16, 'Overdrive'),
 
   /// An amp simulator (#887 part 7): an asymmetric curve, then the 4x12"
@@ -460,18 +459,20 @@ enum TrackEffectType {
   /// Rack's captures (SEG-122).
   spring(21, 'Spring reverb'),
 
-  /// The Looper X's Dub-Verb (#1430): a bright, slowly thickening reverb with
-  /// a decay and a volume; fit to the Dub Rack's.
+  /// The Looper X's Dub-Verb (#1430): the room reverb's kernel at the Dub
+  /// Rack's settings, with a decay and a volume; matched to the Dub Rack's
+  /// captures (SEG-131).
   dubVerb(22, 'Dub reverb'),
 
-  /// The Looper X's Amb-Verb (#1430): a reverb with a strong early echo and
-  /// shorter lows; its third parameter is the Dub Rack's Amb-Dub Mix, which
-  /// sets the rack's parallel paths. Fit to the Dub Rack's.
+  /// The Looper X's Amb-Verb (#1430): the room reverb's kernel at the Dub
+  /// Rack's settings for its ambience; its third parameter is the Dub Rack's
+  /// Amb-Dub Mix, which sets the rack's parallel paths. Matched to the Dub
+  /// Rack's captures (SEG-131).
   ambVerb(23, 'Ambience'),
 
-  /// The Looper X's Whammy (#1433): the octaver's phase vocoder, fully wet,
-  /// shifted by the range times pedal^1.39 with the formants moving; fit to
-  /// the Guitar Rack's.
+  /// The Looper X's Whammy, sample for sample (SEG-132): one octave voice a
+  /// side, fully wet, the pitch moving with the pedal from 20 % up to the
+  /// whole range.
   whammy(24, 'Whammy'),
 
   /// The Looper X's Pumper (#887 part 10): a duck on every note value at the
@@ -493,8 +494,9 @@ enum TrackEffectType {
   /// both from one analysis, mixed equal-power.
   dualOctaver(28, 'Dual octaver'),
 
-  /// The Looper X's Amp with its cabinet (#887 part 12), fit to the
-  /// captures: drive, Bass, Treble, Modern and twelve cabinets.
+  /// The Looper X's Amp with its cabinets, matched to its output
+  /// (SEG-120): drive, Bass, Treble, Modern, twelve cabinets, and the
+  /// voicing (the Guitar Rack's Amp or the Studio Rack's Dist).
   ampCab(29, 'Amp'),
 
   /// The Looper X's Mod pedal (#887 part 13), fit to the captures: the
@@ -506,8 +508,8 @@ enum TrackEffectType {
   /// the Drum Rack's twelve ER rooms with Lo/Hi, Tail/ER and Density.
   roomVerb(31, 'Room reverb'),
 
-  /// The Looper X's Smart Tune (#1480), fit to the captures: a voice
-  /// retuned to the nearest note of a scale, gliding there at its speed.
+  /// The Looper X's Smart Tune, sample for sample (SEG-132): a voice retuned
+  /// to the nearest note of a scale, gliding there at its speed.
   smartTune(32, 'Smart Tune');
 
   new(this.code, this.label);
@@ -675,8 +677,9 @@ enum TrackEffectType {
         defaultValue: 0.35,
       ),
     ],
-    // The values the Looper X applies, as measured (#891): the rack variants
-    // convert the racks' own scales. Ed's 4-band EQ's defaults.
+    // The Looper X's own controls, on its ranges (engine_fx.c). As shelves
+    // the outer bands apply +-12 dB and Q 0.4..2 from these rows. Ed's
+    // 4-band EQ's defaults.
     TrackEffectType.eq => const [
       FxParamInfo(
         key: 'low_cut',
@@ -719,10 +722,10 @@ enum TrackEffectType {
       FxParamInfo(
         key: 'lo_mid_freq',
         unit: FxParamUnit.hz,
-        atMin: 20,
-        atMax: 20000,
+        atMin: 40,
+        atMax: 8000,
         curve: FxParamCurve.exponential,
-        defaultValue: 0.235138,
+        defaultValue: 0.17575,
       ),
       FxParamInfo(
         key: 'lo_mid_q',
@@ -742,10 +745,10 @@ enum TrackEffectType {
       FxParamInfo(
         key: 'hi_mid_freq',
         unit: FxParamUnit.hz,
-        atMin: 20,
-        atMax: 20000,
+        atMin: 120,
+        atMax: 16000,
         curve: FxParamCurve.exponential,
-        defaultValue: 0.727302,
+        defaultValue: 0.66058,
       ),
       FxParamInfo(
         key: 'hi_mid_q',
@@ -797,10 +800,9 @@ enum TrackEffectType {
         defaultValue: 0.5,
       ),
     ],
-    // The Looper X ranges and tapers (#887 part 5); the ratio's is its own
-    // reciprocal taper. The make-up is the gain applied, which the rack
-    // variants convert from the Looper X's display (#891). Ed's Rack's
-    // defaults.
+    // The Looper X's controls, on its ranges and tapers; the ratio's is its
+    // own reciprocal taper. The make-up is its 0..30 dB control, which
+    // applies 0 to 21.08 dB. Ed's Rack's defaults.
     TrackEffectType.compressor => const [
       FxParamInfo(
         key: 'threshold',
@@ -820,7 +822,7 @@ enum TrackEffectType {
       FxParamInfo(
         key: 'attack',
         unit: FxParamUnit.ms,
-        atMin: 0.01,
+        atMin: 0.1,
         atMax: 300,
         curve: FxParamCurve.exponential,
         defaultValue: 0.5,
@@ -828,7 +830,7 @@ enum TrackEffectType {
       FxParamInfo(
         key: 'release',
         unit: FxParamUnit.ms,
-        atMin: 5,
+        atMin: 10,
         atMax: 4000,
         curve: FxParamCurve.exponential,
         defaultValue: 0.5,
@@ -838,7 +840,7 @@ enum TrackEffectType {
         unit: FxParamUnit.db,
         atMin: 0,
         atMax: 30,
-        defaultValue: 0.10833334,
+        defaultValue: 0.06,
       ),
     ],
     // Shown as the Looper X shows them; what each percent does is measured
@@ -866,18 +868,17 @@ enum TrackEffectType {
         defaultValue: 0.5,
       ),
     ],
-    // The corner the high-pass applies, half the Looper X's display, and off
-    // at its lowest, which the Looper X shows as 1 Hz (#891). The Vocal
-    // Rack's defaults: the high-pass off, the gate at -120 dB. The release
-    // and detector are segno's (#1644), each at its lowest the Looper X's
-    // measured gate: a 3.2 ms close, keyed on each sample's peak (the
-    // detector off).
+    // The Looper X's high-pass control, off at its lowest, and its gate's
+    // threshold and release (the time to fall 20 dB). The Vocal Rack's
+    // defaults: the high-pass off, the gate at -120 dB. The detector is
+    // segno's (#1644): off, the gate keys on each sample's level, as the
+    // Looper X's does.
     TrackEffectType.hpGate => const [
       FxParamInfo(
         key: 'highpass',
         unit: FxParamUnit.hz,
-        atMin: 0.5,
-        atMax: 500,
+        atMin: 1,
+        atMax: 1000,
         curve: FxParamCurve.exponential,
         defaultValue: 0,
         off: FxParamOff.atMin,
@@ -892,10 +893,10 @@ enum TrackEffectType {
       FxParamInfo(
         key: 'gate_release',
         unit: FxParamUnit.ms,
-        atMin: 3.2,
-        atMax: 2000,
+        atMin: 1,
+        atMax: 3000,
         curve: FxParamCurve.exponential,
-        defaultValue: 0,
+        defaultValue: 0.25,
       ),
       FxParamInfo(
         key: 'gate_detector',
@@ -994,9 +995,9 @@ enum TrackEffectType {
         defaultValue: 0.619,
       ),
     ],
-    // Fit to the Guitar Rack's OvDrive (#891, #1663): the drive's and the
-    // tone's laws are measured. The level is a gain after it, 0 dB at
-    // setting 0; the Lo-Fi Rack's Distort is this at +4.08 dB (#1737). Ed's
+    // The Looper X's OvDrive (SEG-120): its drive and tone knobs. The level
+    // is a gain after it, 0 dB at setting 0; the Lo-Fi Rack's Distort is
+    // this at +4.08 dB (#1737). Ed's
     // Rack's defaults.
     TrackEffectType.overdrive => const [
       FxParamInfo(
@@ -1097,9 +1098,9 @@ enum TrackEffectType {
         defaultValue: 1,
       ),
     ],
-    // Fit to the Lo-Fi and Rhythmic racks' (#1445). The cutoff is off at
-    // the top of its range (a fresh filter is transparent, though the Looper
-    // X's default resonance is 100 %).
+    // The Lo-Fi and Rhythmic racks' LPF, matching the Looper X's (SEG-123).
+    // The cutoff is off at the top of its range (a fresh filter is
+    // transparent, though the Looper X's default resonance is 100 %).
     TrackEffectType.lpf => const [
       FxParamInfo(
         key: 'cutoff',
@@ -1213,7 +1214,7 @@ enum TrackEffectType {
         defaultValue: 1,
       ),
     ],
-    // Fit to the Dub Rack's Dub-Verb (#891); the Looper X's ranges.
+    // The Dub Rack's Dub-Verb (SEG-131); the Looper X's ranges.
     TrackEffectType.dubVerb => const [
       FxParamInfo(
         key: 'decay',
@@ -1231,8 +1232,9 @@ enum TrackEffectType {
         defaultValue: 0.2,
       ),
     ],
-    // The Rhythmic Rack's Pumper (#891): the rate a note value (Bar, 1/2,
-    // 1/2T, 1/4, 1/4T, 1/8, 1/8T, 1/16, 1/16T, 1/32, 1/32T), the depth.
+    // The Rhythmic Rack's Pumper, matching the Looper X's (SEG-123): the
+    // rate a note value (Bar, the time signature's; 1/2, 1/2T, 1/4, 1/4T,
+    // 1/8, 1/8T, 1/16, 1/16T, 1/32, 1/32T), the depth.
     TrackEffectType.pumper => const [
       FxParamInfo(
         key: 'pumper_rate',
@@ -1250,9 +1252,9 @@ enum TrackEffectType {
         defaultValue: 0.7,
       ),
     ],
-    // The Rhythmic Rack's Slicer (#891): the pattern (AABB, ABCC, AACD,
-    // ABC_, A_C_, A_CC, A___C___, ABcccc, AAccdd, AB__dd, AA__dd, ABC<, AB_<,
-    // AA_<, A_B_C<, AB<<, <<<<), the step (1/4,
+    // The Rhythmic Rack's Slicer, matching the Looper X's (SEG-123): the
+    // pattern (AABB, ABCC, AACD, ABC_, A_C_, A_CC, A___C___, ABcccc, AAccdd,
+    // AB__dd, AA__dd, ABC<, AB_<, AA_<, A_B_C<, AB<<, <<<<), the step (1/4,
     // 1/4T, 1/8, 1/8T, 1/16, 1/16T, 1/32, 1/32T, 1/64), the mix.
     // The Looper X's delay (SEG-121): the time a note value (1/32, 1/16T,
     // 1/32D, 1/16, 1/8T, 1/16D, 1/8, 1/4T, 1/8D, 1/4, 2/4T, 1/4D, 2/4, 5/8,
@@ -1333,9 +1335,10 @@ enum TrackEffectType {
         defaultValue: 0.35,
       ),
     ],
-    // The Looper X's Amp (#891): drive, Bass, Treble and Modern (each
-    // captured at 0, 25, 50, 75 and 100 %), and the cabinet (D.I., BRIT,
-    // 1x8", 1x12", 2x10", 2x12", 4x10", 4x12", 1x15", BASS, 4x10", RADIO).
+    // The Looper X's Amp (SEG-120): drive, Bass, Treble and Modern, the
+    // cabinet (D.I., BRIT, 1x8", 1x12", 2x10", 2x12", 4x10", 4x12", 1x15",
+    // BASS, 4x10", RADIO), and the voicing (AMP, STUDIO: the Studio Rack's
+    // Dist, which reads the drive alone).
     TrackEffectType.ampCab => const [
       FxParamInfo(
         key: 'drive',
@@ -1372,6 +1375,14 @@ enum TrackEffectType {
         atMin: 0,
         atMax: 1,
         defaultValue: 7 / 11,
+      ),
+      FxParamInfo(
+        key: 'voicing',
+        unit: FxParamUnit.choice,
+        steps: 2,
+        atMin: 0,
+        atMax: 1,
+        defaultValue: 0,
       ),
     ],
     // Ed's Rack's Dual Octaver (#891): high mode (off, on), Octave 1's
@@ -1433,9 +1444,9 @@ enum TrackEffectType {
         defaultValue: 1,
       ),
     ],
-    // The Vocal Tuner's Smart Tune (#1480): the speed (6, 32, 179 and 994 ms
-    // on the Looper X's screen at 25, 50, 75 and 100 %), the scale root C to
-    // B, the scale type, and the reference (459.9 Hz at 99.6 %).
+    // The Vocal Tuner's Smart Tune (SEG-132): the speed (32 ms by default,
+    // the Looper X's), the scale root C to B, the scale type, and the
+    // reference.
     TrackEffectType.smartTune => const [
       FxParamInfo(
         key: 'speed',
@@ -1443,7 +1454,7 @@ enum TrackEffectType {
         atMin: 1,
         atMax: 1000,
         curve: FxParamCurve.exponential,
-        defaultValue: 0.5,
+        defaultValue: 0.50171665,
       ),
       FxParamInfo(
         key: 'scale_root',
@@ -1469,8 +1480,8 @@ enum TrackEffectType {
         defaultValue: 0.5,
       ),
     ],
-    // The Guitar Rack's Whammy (#891): the pedal, and the range (position 0
-    // -12 semitones, 1 +12).
+    // The Guitar Rack's Whammy (SEG-132): the pedal (no shift up to 20 %),
+    // and the range (position 0 -12 semitones, 1 +12).
     TrackEffectType.whammy => const [
       FxParamInfo(
         key: 'pedal',
@@ -1488,7 +1499,7 @@ enum TrackEffectType {
         defaultValue: 0,
       ),
     ],
-    // Fit to the Dub Rack's Amb-Verb (#891); the Looper X's ranges.
+    // The Dub Rack's Amb-Verb (SEG-131); the Looper X's ranges.
     TrackEffectType.ambVerb => const [
       FxParamInfo(
         key: 'decay',

@@ -155,8 +155,8 @@ static void dynamics_entry(le_fx_recipe* r, int s, int32_t kind) {
     r->params[s][0] = 0.935f;
     r->params[s][4] = 7.0f / 11.0f;
   } else if (kind == LE_FX_MOD) {
-    /* The phaser, its heaviest mode: its corners redesigned every 16
-     * samples, at full depth. */
+    /* The phaser, its heaviest mode (by a little): eight allpass stages
+     * and two expf every 64 samples, at full depth. */
     r->params[s][1] = 1.0f;
     r->params[s][3] = 1.0f / 3.0f;
   } else if (kind == LE_FX_DUAL_OCTAVER) {

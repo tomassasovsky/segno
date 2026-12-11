@@ -572,6 +572,27 @@ static void test_audio_thread_takes_no_page_faults_with_track_jobs(void) {
   CHECK(g_rt_workers_tm.rounds > 0);
 }
 
+/* The same performance with the workers and a fork before each step. With
+ * the tracks as jobs the callback still writes only the engine's own memory,
+ * which fork() skips: a static it wrote (le_trk_jobs_begin's count of job
+ * blocks was one) would take a fault on its first write after each fork
+ * unless another thread had written that page first, which no thread does
+ * where the static's page holds nothing else that is written. */
+static void test_audio_thread_takes_no_page_faults_with_track_jobs_across_forks(void) {
+  printf("test_audio_thread_takes_no_page_faults_with_track_jobs_across_forks\n");
+  long worst = 0;
+  long blocks = 0;
+  const long faults = rt_run_performance_on(1, 1, &worst, &blocks, 2);
+  printf("  %ld blocks, a fork before each of 26 steps: %ld faults on the "
+         "audio thread (worst block %ld), %llu rounds\n",
+         blocks, faults, worst,
+         (unsigned long long)g_rt_workers_tm.rounds);
+  CHECK(blocks > 0);
+  CHECK(faults == 0);
+  CHECK(g_rt_workers_tm.running == 2);
+  CHECK(g_rt_workers_tm.rounds > 0);
+}
+
 static void test_audio_thread_takes_no_page_faults(void) {
   printf("test_audio_thread_takes_no_page_faults\n");
   long worst = 0;
@@ -766,16 +787,18 @@ static void test_prefaulter_paces_and_follows_first(void) {
   const float* b = e->tracks[1].lanes[0].pool[0];
   const size_t head = (size_t)rate * LE_PREFAULT_HEAD_SECONDS;
   const size_t chunk = (size_t)64 << 10; /* LE_PREFAULT_CHUNK_BYTES */
-  /* the follow job's first chunk, a second past the playhead */
+  /* Multi Auto wraps at one master loop, so the first paced pass faults the
+   * two arcs around the playhead (ahead to the loop end, then from the start).
+   * That is the chunk a second past the playhead. */
   CHECK(rt_resident_pages(b + p + head, chunk / 2) ==
         rt_pages(b + p + head, chunk / 2));
-  /* the fill (the frames before the playhead; at 20 s, past what earlier
-   * takes left faulted in) waits for it */
+  /* the arc before the playhead (at 20 s, past what earlier takes left
+   * faulted in) waits for it */
   const float* fill = b + (size_t)rate * 20;
   CHECK(rt_resident_pages(fill, chunk) == 0);
-  /* one chunk at 64 MB/s or more is a millisecond at most */
+  /* two chunks at 64 MB/s are about two milliseconds */
   printf("  the pass asks for %.0f us\n", (double)wait_ns / 1000.0);
-  CHECK(wait_ns > 0 && wait_ns <= 1000000);
+  CHECK(wait_ns > 0 && wait_ns <= 2500000);
   rt_run_paced(&a, 3 * sec_blocks, 0.25f, rate); /* the real thread only */
   CHECK(rt_resident_pages(fill, chunk) == rt_pages(fill, chunk)); /* after */
   CHECK(le_engine_record(e, 1) == LE_OK);
@@ -861,7 +884,7 @@ static void test_take_pressed_at_the_loop_end_wraps_faulted_in(void) {
   le_engine* e = le_engine_create();
   CHECK(le_engine_configure(e, rate, 2, 2, rate * 60) == LE_OK);
   CHECK(set_lane_count_and_publish(e, 1, 2) == LE_OK);
-  CHECK(le_engine_set_track_multiple(e, 1, 1) == LE_OK);
+  CHECK(le_engine_set_default_multiple(e, 1) == LE_OK);
   rt_audio_thread a;
   CHECK(rt_audio_start(&a, e));
   CHECK(le_engine_record(e, 0) == LE_OK);
@@ -1194,6 +1217,7 @@ static void run_rt_memory_tests(void) {
   test_audio_thread_takes_no_page_faults();
   test_audio_thread_takes_no_page_faults_across_forks();
   test_audio_thread_takes_no_page_faults_with_track_jobs();
+  test_audio_thread_takes_no_page_faults_with_track_jobs_across_forks();
   test_long_take_is_followed_by_the_prefaulter();
   test_late_take_is_walked_from_the_playhead();
   test_prefaulter_paces_and_follows_first();

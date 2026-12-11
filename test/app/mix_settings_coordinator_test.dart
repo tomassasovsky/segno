@@ -622,6 +622,128 @@ void main() {
     expect(audio.calls, isNot(contains('setMix')));
   });
 
+  group('instrument sources (#1197)', () {
+    const keys = LiveSource.instrument(
+      slot: 0,
+      instrument: 'keys-1',
+      name: 'Electric keys',
+    );
+    const slot0 = kInstrumentSourceBase;
+
+    test('level, pan and routes accept a slot holding an instrument', () async {
+      repository.setInstrumentSources(const [keys]);
+      expect(
+        (await coordinator.setMonitorVolume(input: slot0, volume: .75)).isOk,
+        isTrue,
+      );
+      expect(
+        (await coordinator.setInputPan(input: slot0, pan: -.4)).isOk,
+        isTrue,
+      );
+      expect(
+        (await coordinator.setRecordingInput(
+          channel: 1,
+          input: slot0,
+          selected: true,
+        )).isOk,
+        isTrue,
+      );
+      final saved = persistence.candidates.last;
+      expect(saved.monitorLevels[slot0], .75);
+      expect(saved.inputSetup.panOf(slot0), -.4);
+      expect(saved.laneInputs.values, contains(slot0));
+      expect(audio.monitorVolume[slot0], .75);
+      expect(audio.monitorPan[slot0], -.4);
+    });
+
+    test('an empty slot is refused; a device channel is still bounded by '
+        'the device', () async {
+      expect(
+        (await coordinator.setMonitorVolume(input: slot0, volume: .75)).isOk,
+        isFalse,
+      );
+      expect(
+        (await coordinator.setInputPan(input: slot0, pan: .2)).isOk,
+        isFalse,
+      );
+      expect(
+        (await coordinator.setRecordingInput(
+          channel: 0,
+          input: slot0,
+          selected: true,
+        )).isOk,
+        isFalse,
+      );
+      expect(
+        (await coordinator.setRecordingInput(
+          channel: 0,
+          input: kMaxChannels - 1,
+          selected: true,
+        )).isOk,
+        isFalse,
+      );
+      expect(persistence.candidates, isEmpty);
+    });
+
+    test('trim, pairs and balance stay physical', () async {
+      repository.setInstrumentSources(const [keys]);
+      expect(
+        (await coordinator.setInputTrimDb(input: slot0, db: 3)).isOk,
+        isFalse,
+      );
+      expect(
+        (await coordinator.setInputPair(input: slot0, paired: true)).isOk,
+        isFalse,
+      );
+      expect(
+        (await coordinator.setPairBalance(input: slot0, balance: .5)).isOk,
+        isFalse,
+      );
+    });
+
+    test('a binding keyed by the instrument writes the slot that holds it, '
+        'and nothing once it is gone', () async {
+      const level = InstrumentLevelTarget('keys-1');
+      const pan = InstrumentPanTarget('keys-1');
+      repository.setInstrumentSources(const [keys]);
+      final written = await coordinator.setControllerValues({
+        level: .5,
+        pan: pan.fromDomain(-.5),
+      });
+      expect(written.isOk, isTrue);
+      expect(repository.mixSettingsSnapshot.monitorLevels[slot0], .5);
+      expect(repository.inputSetup.panOf(slot0), -.5);
+      // Another instrument now holds slot 0: the old binding does not
+      // follow the slot.
+      repository.setInstrumentSources(const [
+        LiveSource.instrument(slot: 0, instrument: 'keys-2', name: 'Keys'),
+      ]);
+      expect((await coordinator.setControllerValues({level: 1})).isOk, isFalse);
+      expect(repository.mixSettingsSnapshot.monitorLevels[slot0], .5);
+    });
+
+    test('retiring clears the level, the pan and an empty track route, in '
+        'one saved revision', () async {
+      repository.setInstrumentSources(const [keys]);
+      await coordinator.setMonitorVolume(input: slot0, volume: .75);
+      await coordinator.setInputPan(input: slot0, pan: .3);
+      await coordinator.setRecordingInput(
+        channel: 2,
+        input: slot0,
+        selected: true,
+      );
+      final saves = persistence.candidates.length;
+      final result = await coordinator.retireSource(source: slot0);
+      expect(result.isOk, isTrue);
+      expect(persistence.candidates, hasLength(saves + 1));
+      final saved = persistence.candidates.last;
+      expect(saved.monitorLevels.containsKey(slot0), isFalse);
+      expect(saved.inputSetup.pan.containsKey(slot0), isFalse);
+      expect(saved.laneInputs.values, isNot(contains(slot0)));
+      expect((await coordinator.retireSource(source: 0)).isOk, isFalse);
+    });
+  });
+
   test('whole-track destination commits future slots in one mix', () async {
     final result = await coordinator.setTrackOutput(channel: 0, mask: 1);
     expect(result.isOk, isTrue);

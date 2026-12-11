@@ -18,10 +18,6 @@ eq_rate_fit.py (whose fitting machinery it reuses):
   corner), fitted as a biquad: the kinds run them as biquads.
   These four store, like the EQ's tables, how the fitted biquad's
   coefficients differ from the plain design.
-- 'ladder': the LPF kind's four-pole ladder, linear (its feedback k below
-  oscillation), over its corner and k. A ladder is not one biquad, so this
-  fits a correction biquad that runs after it, and stores the correction's
-  own coefficients (the identity where none is needed).
 
 The bells and high shelves the kinds use are already covered by the EQ's
 'bell' and 'hs' tables (an RBJ peak is a bell at another Q; le_rate_design
@@ -41,12 +37,10 @@ RATES = (44100,)
 # The fits stop at the top of the effects matrix's highest band (the 16 kHz
 # third, 18.1 kHz). Above it a 44.1 kHz design falls into its zeros at
 # 22.05 kHz faster than one biquad can follow the 48 kHz response: chasing
-# it to 20 kHz left the ladder's correction 2 dB short at 16 kHz, and the
-# low-pass's fits near the top on separate branches, whose interpolation
-# pruned most of its table.
+# it to 20 kHz left the low-pass's fits near the top on separate branches,
+# whose interpolation pruned most of its table.
 FIT_TOP = 18100.0
 CONTINUITY_DB = 0.05  # how much better another start must be (fit())
-TAME_DB = 12.0  # the most a ladder's correction may add anywhere (tame())
 NE = eq.NE
 
 GRIDS = {
@@ -54,7 +48,6 @@ GRIDS = {
     'hpq': dict(f=(20.0, 8000.0, 12), q=(0.3, 2.0, 7), g=(0.0, 0.0, 1)),
     'lp1': dict(f=(100.0, 20000.0, 12), q=(0.70710678118654752,) * 2 + (1,), g=(0.0, 0.0, 1)),
     'hp1': dict(f=(20.0, 8000.0, 12), q=(0.70710678118654752,) * 2 + (1,), g=(0.0, 0.0, 1)),
-    'ladder': dict(f=(20.0, 20000.0, 24), q=(0.2, 3.99, 17), g=(0.0, 0.0, 1)),
 }
 # How much worse than the plain design the interpolated design may be
 # between grid points before prune drops the corrections around it: the
@@ -87,30 +80,12 @@ def design(shape, hz, db, q, sr):
         return onepole(False, hz, sr)
     if shape == 'hp1':
         return onepole(True, hz, sr)
-    if shape == 'ladder':
-        return np.array([1.0, 0.0, 0.0, 0.0, 0.0])  # the correction's identity
     return eq.design(shape, hz, db, q, sr)
 
 
-def ladder_db(hz, k, f, sr):
-    """The LPF kind's ladder, linear, at [sr]: four bilinear one-poles at
-    [hz] in a loop of gain [k], its input scaled by 1 + k (fx_lpf_kprocess)."""
-    g = prewarp(hz, sr)
-    z = np.exp(-1j * 2 * np.pi * f / sr)
-    h1 = g * (1 + z) / ((1 + g) + (g - 1) * z)
-    h4 = h1 ** 4
-    h = (1 + k) * h4 / (1 + k * h4)
-    return 20 * np.log10(np.maximum(np.abs(h), 1e-15))
-
-
 def target(shape, f0, db, q, sr, n=eq.NF):
-    """What the filter at [sr] should read: its 48 kHz response; for the
-    ladder, what its correction should add to the ladder at [sr]."""
+    """What the filter at [sr] should read: its 48 kHz response."""
     f = np.geomspace(20.0, min(FIT_TOP, 0.49 * sr), n)
-    if shape == 'ladder':
-        t48 = ladder_db(f0, q, f, 48000)
-        sel = t48 > -40.0
-        return f[sel], t48[sel] - ladder_db(f0, q, f[sel], sr)
     t = eq.mag_db(design(shape, f0, db, q, 48000), f, 48000)
     sel = t > -40.0
     return f[sel], t[sel]
@@ -121,17 +96,6 @@ def score(c, shape, f0, db, q, sr):
     return np.abs(eq.mag_db(c, f, sr) - t).max() if len(f) else 0.0
 
 
-def tame(c, sr):
-    """Whether a ladder's correction is one to run on a swept, possibly
-    oscillating filter: its poles well inside the unit circle (radius at
-    most 0.97) and its gain nowhere above +12 dB up to the Nyquist
-    frequency."""
-    if abs(c[4]) > 0.94 or abs(c[3]) > 1.0 + c[4] - 0.03:
-        return False
-    f = np.linspace(10.0, 0.5 * sr, 256)
-    return bool(np.all(eq.mag_db(c, f, sr) <= TAME_DB))
-
-
 def fit(shape, f0, db, q, sr, neighbours):
     f, t = target(shape, f0, db, q, sr)
     plain = design(shape, f0, db, q, sr)
@@ -140,26 +104,13 @@ def fit(shape, f0, db, q, sr, neighbours):
     e_plain = score(plain, shape, f0, db, q, sr)
     v = eq.uof(f, sr) ** 2
 
-    # The ladder's correction, above the fit and up to the Nyquist frequency:
-    # held a little under tame()'s +12 dB, or the fit runs its poles out to it.
-    vt = eq.uof(np.linspace(min(FIT_TOP, 0.45 * sr), 0.499 * sr, 16), sr) ** 2
-
     def residual(y, w):
-        r = w * (eq.amag_db(y, v) - t)
-        if shape == 'ladder':
-            r = np.concatenate([r, 10.0 * np.maximum(eq.amag_db(y, vt) - (TAME_DB - 0.2), 0.0)])
-        return r
-    starts = list(neighbours)
-    if shape != 'ladder':
-        xp = eq.from_digital(plain)
-        xz = xp.copy()  # the plain design with its zeros at 24 kHz
-        xz[1] = xz[0] - np.log(eq.uof(24000.0, sr) ** 2)
-        xz[2] = np.log(1e-8)
-        starts = [xp, xz] + starts
-    else:
-        # the identity, and a gentle shelf either way
-        starts = [np.log([1.0, 1e-3, 2.0, 1e-3, 2.0]), np.log([1.0, 0.5, 2.0, 1.0, 2.0]),
-                  np.log([1.0, 1.0, 2.0, 0.5, 2.0])] + starts
+        return w * (eq.amag_db(y, v) - t)
+    xp = eq.from_digital(plain)
+    xz = xp.copy()  # the plain design with its zeros at 24 kHz
+    xz[1] = xz[0] - np.log(eq.uof(24000.0, sr) ** 2)
+    xz[2] = np.log(1e-8)
+    starts = [xp, xz] + list(neighbours)
     first_nb = len(starts) - len(neighbours)
     best = (e_plain, plain)
     best_nb = (np.inf, plain)
@@ -178,8 +129,6 @@ def fit(shape, f0, db, q, sr, neighbours):
         if not np.all(np.isfinite(c)):
             continue
         e = score(c, shape, f0, db, q, sr)
-        if shape == 'ladder' and not tame(c, sr):
-            continue
         if e < best[0] - 1e-4:
             best = (e, c)
         if si >= first_nb and e < best_nb[0]:
@@ -286,8 +235,7 @@ HEADER = ('/* Generated by tool/rate_fit.py (#1547): do not edit.\n'
           ' *\n'
           ' * Per-rate coefficient corrections for the kinds\' filters, so each\n'
           ' * reproduces its 48 kHz response at the running rate, in\n'
-          ' * le_eq_rate_table\'s layout. The ladder\'s holds a correction\n'
-          ' * biquad\'s own coefficients less the identity. */\n\n')
+          ' * le_eq_rate_table\'s layout. */\n\n')
 
 
 def table(shape, sr):

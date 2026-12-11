@@ -101,6 +101,7 @@ controller_repository flutter 89
 controller_source         dart    100
 spawn_process         dart    88
 daw_export            dart    100
+ableton_preset        dart    100
 usb_storage_client    dart    100
 touch_calibration_client dart 99
 backing_repository    flutter 97
@@ -111,6 +112,7 @@ uart_client           dart    89
 update_repository     flutter 98
 appliance_client      dart    100
 fx_catalogue          flutter 100
+instrument_art        flutter 100
 fx_catalogue_repository dart  100
 brightness_client     dart    82
 console_facts_repository dart 100

@@ -59,12 +59,15 @@ class _FootMixerContent extends StatelessWidget {
     );
     final tracks = context.watch<TracksCubit>().state;
     final inputs = context.watch<InputsCubit>().state;
+    final sources = context.select<LooperBloc, List<LiveSource>>(
+      (bloc) => bloc.state.liveSources,
+    );
     final l10n = context.l10n;
     final surface = context.surface;
     final isInput = projection.selection.domain == FootMixerDomain.inputs;
     final selected = projection.selected;
     String name(FootMixerChannel channel) => isInput
-        ? l10n.inputName(inputs.names, channel.channel)
+        ? l10n.inputName(inputs.names, channel.channel, sources: sources)
         : l10n.displayTrackName(
             tracks.nameOf(channel.channel),
             channel.channel,
@@ -238,24 +241,43 @@ class _FootMixerPedal extends StatelessWidget {
     final cursor = context.select<ControlCubit, int>(
       (cubit) => cubit.state.cursor,
     );
+    final sources = context.select<LooperBloc, List<LiveSource>>(
+      (bloc) => bloc.state.liveSources,
+    );
     final l10n = context.l10n;
     final isInput = projection.selection.domain == FootMixerDomain.inputs;
     final selected = projection.selected;
     String name(FootMixerChannel channel) => isInput
-        ? l10n.inputName(inputs.names, channel.channel)
+        ? l10n.inputName(inputs.names, channel.channel, sources: sources)
         : l10n.displayTrackName(
             tracks.nameOf(channel.channel),
             channel.channel,
           );
     final first = projection.selection.page * 4 + 1;
     final last = (first + 3).clamp(0, projection.channelCount);
+    // Inputs pages name what they hold: the jacks by number, the instruments
+    // that follow them by kind (#1197).
+    final lastJack = last.clamp(0, projection.jackCount);
     final pageLabel = projection.channelCount == 0
         ? l10n.footMixerEmptyInputs
-        : isInput
-        ? l10n.footMixerInputsPage(first, last)
-        : l10n.footMixerTracksPage(first, last);
+        : !isInput
+        ? l10n.footMixerTracksPage(first, last)
+        : first > projection.jackCount
+        ? l10n.footMixerInstrumentsPage
+        : last > projection.jackCount
+        ? first == lastJack
+              ? l10n.footMixerInputInstrumentsPage(first)
+              : l10n.footMixerInputsInstrumentsPage(first, lastJack)
+        : first == last
+        ? l10n.footMixerInputPage(first)
+        : l10n.footMixerInputsPage(first, last);
     final role = FootMixerProjection.pedalRoles[button]!;
     final channel = role.slot == null ? null : projection.channels[role.slot!];
+    // Whether this pedal's slot holds a channel of the inventory: positions,
+    // not channel numbers, since an instrument's channel is its source.
+    final inInventory =
+        role.slot != null &&
+        projection.selection.page * 4 + role.slot! < projection.channelCount;
     final title = switch (role.press) {
       FootMixerAction.recordPlay => l10n.actionRecordPlay,
       FootMixerAction.stop => l10n.actionStop,
@@ -263,8 +285,7 @@ class _FootMixerPedal extends StatelessWidget {
       FootMixerAction.decrease => l10n.footMixerVolumeDown,
       FootMixerAction.increase => l10n.footMixerVolumeUp,
       FootMixerAction.nextPage => pageLabel,
-      FootMixerAction.selectChannel =>
-        channel!.channel < projection.channelCount ? name(channel) : '—',
+      FootMixerAction.selectChannel => inInventory ? name(channel!) : '—',
       FootMixerAction.toggleMute ||
       FootMixerAction.reset ||
       FootMixerAction.switchDomain => '',
@@ -288,7 +309,7 @@ class _FootMixerPedal extends StatelessWidget {
               ? channel.muted
                     ? l10n.footMixerMutedLevel((channel.gain * 100).round())
                     : l10n.footMixerPercent((channel.gain * 100).round())
-              : channel.channel < projection.channelCount
+              : inInventory
               ? l10n.readoutStateEmpty
               : ''
         : switch (role.press) {

@@ -25,6 +25,8 @@
 #include <string.h>
 
 #include "audio_ring.h"        /* le_audio_ring (performance-recording taps) */
+#include "engine_fx_lx_pumper.h" /* le_lx_pumper (the Looper X's Pumper) */
+#include "engine_fx_lx_slicer.h" /* le_lx_slicer (the Looper X's Slicer) */
 #include "layer_staging_ring.h" /* le_layer_staging_ring (retired-layer persistence) */
 #include "le_device_backend.h" /* le_device_backend (the device-backend seam) */
 #include "le_midi_clock.h"     /* le_midi_clock_gen (C1 24-PPQN clock-send emitter) */
@@ -49,6 +51,7 @@ typedef enum le_midi_dispatch_kind {
                                 * LE_MAX_CHANNELS / LE_MAX_TRACKS / LE_MAX_LANES
                                 * / LE_MAX_MONITORED_INPUTS / LE_FX_MAX /
                                 * LE_FX_PARAMS / LE_VIZ_POINTS */
+#include "instrument_devices.h" /* LE_INST_DEVICE_COUNT */
 #include "miniaudio.h"         /* ma_device, ma_context, ma_device_id */
 #include "perf_log_ring.h"     /* le_perf_log_ring (performance event log) */
 
@@ -475,16 +478,6 @@ typedef struct le_octaver_state {
   float frame_low_w;
   float frame_low_g;
   float frame_low_kc; /* the crossover, in bins */
-  /* Smart Tune (LE_FX_SMART_TUNE): the correction it applies and the one
-   * its target note asks for, in cents; the glide's per-sample step; and
-   * the period and settings those two were worked out at (the period, then
-   * the four settings; -1: not yet). */
-  float tune_c;
-  float tune_want;
-  float tune_a;
-  float tune_at[5];
-  int32_t tune_note; /* the note it holds, semitones above the root */
-  int32_t tune_held; /* whether it holds one (none after silence) */
   /* At rates other than 48 kHz the kernel runs at 48 kHz (#1547): the
    * input at the rate and the kernel's output at 48 kHz, each
    * LE_OCT_RS_RING samples, indexed by their absolute frame (fx_octaver_run;
@@ -714,32 +707,37 @@ typedef struct le_fx_round_tm {
   _Atomic uint32_t a_join_ns_max;
 } le_fx_round_tm;
 
-/* A Slicer voice (fx_slicer_process): what it reads and how loud. */
-enum { LE_SLICE_SILENT = 0, LE_SLICE_BACK = 1, LE_SLICE_MIRROR = 2 };
-typedef struct le_fx_slice_voice {
-  int32_t mode; /* LE_SLICE_* */
-  int32_t arg;  /* BACK: the frames back; MIRROR: the ring index it mirrors */
-  int32_t len;  /* MIRROR: the frames it was latched for */
-  float gain;   /* the gain it last played at */
-  float step;   /* the gain it loses each frame fading out (its crossfade's) */
-} le_fx_slice_voice;
-
-/* A slot's Slicer runtime: the slice playing (id 0: none) and up to two
- * fading out (the slice before, or one cut short), the pattern and step in
- * force (a new one waits for the slice playing to end), the gliding mix,
- * how far the output has crossfaded to the input (with no tempo) and the
- * beat last seen. */
-typedef struct le_fx_slice_state {
-  double id;
-  double last_beat;
-  le_fx_slice_voice cur;
-  le_fx_slice_voice out[2];
+/* Where one of the Looper X's beat-locked kinds is (engine_fx.c, the
+ * block): whether it is set up, the rate and tempo it was set up at, the
+ * block it is in with the beat at that block's first frame, the beat the
+ * next block starts on if the beat keeps its line, and how far it left it
+ * entering this one. */
+typedef struct le_fx_lx_beat {
   int32_t primed;
-  int32_t patt;
-  int32_t step;
-  float mix;
-  float pass;
-} le_fx_slice_state;
+  int32_t sr;
+  float qpf;
+  int32_t started;
+  uint32_t block;
+  uint32_t clock; /* the last frame it ran */
+  double beat;
+  double next;
+  double jump;    /* how far the beat left its line at the last frame */
+  float line_qpf; /* the tempo the block's line is drawn at */
+} le_fx_lx_beat;
+
+/* A slot's Pumper or Slicer runtime (fx_pumper_process, fx_slicer_process):
+ * the kind's state, where it is, the settings it last saw and (the Pumper)
+ * the time signature its Bar is for. Zeroed when a kind lands on the slot,
+ * so the kind sets itself up on its first frame. */
+typedef struct le_fx_rhythm {
+  le_fx_lx_beat at;
+  float knob[3];
+  int32_t sig;
+  union {
+    le_lx_pumper pump;
+    le_lx_slicer slice;
+  } kind;
+} le_fx_rhythm;
 
 typedef struct le_fx_state {
   /* Octaver hop-stagger seed (#915): this CHAIN's quarter of the octaver
@@ -769,6 +767,23 @@ typedef struct le_fx_state {
    * checks its counter against it as a live chain does; 0 for a state
    * nobody clocks. */
   int32_t clocked;
+  /* The slots that stand for an effect that has been running: a frozen
+   * render's every slot (a print, Bounce, a heard tail:
+   * le_fx_frozen_state_init), a performance render's slots engaged at arm.
+   * A kind whose state takes longer than a lap to settle lands in its
+   * steady state when the slot's block is first made (LE_FX_DYN_STEADY),
+   * which uses the slot's bit up: a later reset (an enable, a retype) starts
+   * from power-on, as live. 0 on a live chain. */
+  uint64_t steady;
+  _Static_assert(LE_FX_MAX <= 64, "le_fx_state::steady holds a bit a slot");
+  /* Per slot, a steady start worked out ahead on a control thread
+   * (le_fx_steady_prepare): what it is for (the Amp's bias target; 0 for
+   * none) and the value (its bias where the glide from power-on stalls). */
+  float steady_hint[LE_FX_MAX][2];
+  /* 1 for a state that runs on an audio thread (a plugin's): a steady start
+   * only copies a prepared value and never works one out; without one that
+   * fits, the kind starts from power-on. */
+  int32_t steady_rt;
   float svf_ic1[LE_FX_MAX][2];
   float svf_ic2[LE_FX_MAX][2];
   float lfo[LE_FX_MAX][2];
@@ -806,14 +821,12 @@ typedef struct le_fx_state {
   uint32_t oct_frame[LE_FX_MAX];
   uint32_t oct_n0[LE_FX_MAX];
   int32_t oct_run[LE_FX_MAX];
-  /* The Slicer's runtime (fx_slicer_process). */
-  le_fx_slice_state slice[LE_FX_MAX];
+  /* The Pumper's and the Slicer's runtime. */
+  le_fx_rhythm rhythm[LE_FX_MAX];
   /* The Mode delay's line (fx_mode_delay_process): its own seconds-long
    * ring and runtime, allocated by its prepare for the slots that hold
    * one; NULL elsewhere. */
   struct le_fx_line *_Atomic line[LE_FX_MAX];
-  /* The Amp+Cab's instance (engine_fx.c), allocated only for that kind. */
-  struct le_fx_amp *_Atomic amp[LE_FX_MAX];
   /* Per-slot enable-crossfade runtime (fx_apply_chain). DSP state — owned by
    * whichever thread runs the chain (the audio thread live; the render thread
    * offline), NOT published config: the published flags live on the chain
@@ -1332,12 +1345,16 @@ typedef struct le_monitor_input {
   le_fx_state fx;
 } le_monitor_input;
 
-/* Instrument bus capacity in FRAMES (#1197): each instrument slot's mono bus
- * holds one device callback's worth of frames. 8192 comfortably exceeds any
- * real device/backend period (64-4096 typical); a larger block (only the
- * native tests' synthetic mega-blocks ever exceed this) leaves the instrument
- * sources silent for that block (RT-safe, no allocation). */
+/* Instrument bus capacity in FRAMES (#1197): each channel of an instrument
+ * slot's stereo bus holds one device callback's worth of frames. 8192
+ * comfortably exceeds any real device/backend period (64-4096 typical); a
+ * larger block (only the native tests' synthetic mega-blocks ever exceed
+ * this) leaves the instrument sources silent for that block (RT-safe, no
+ * allocation). */
 #define LE_INST_BUS_FRAMES 8192
+/* An instrument bus is a stereo pair (SEG-109 P1): two planes, left then
+ * right, of LE_INST_BUS_FRAMES each. */
+#define LE_INST_BUS_CHANNELS 2
 
 /* A bus-stage effect chain owner (FX v3 part 1b): the exact chain block shape
  * of le_lane / le_monitor_input — published config atomics, the two-level
@@ -2580,6 +2597,10 @@ typedef struct le_heard_log {
  * current run of frames started (earlier clocks hold an older run). */
 typedef struct le_heard_ring {
   float* _Atomic buf;
+  /* An instrument source's right channel (SEG-109 P1), at the same indices
+   * as [buf] (its left), mapped with it; NULL for a device input, whose
+   * window feeds the chain on both sides. */
+  float* _Atomic buf_r;
   int32_t cap;
   _Atomic int32_t a_started;
   _Atomic uint32_t a_begin;
@@ -2757,10 +2778,35 @@ struct le_engine {
   /* ---- Instruments (#1197; engine_instruments.c) ----
    * `synth` is allocated at create and re-initialised by every configure or
    * reopen (device closed); afterwards only the audio thread touches it.
-   * `inst_bus` holds LE_MAX_INSTRUMENTS mono buses of LE_INST_BUS_FRAMES,
-   * slot-major, allocated with the engine. */
+   * `inst_bus` holds LE_MAX_INSTRUMENTS stereo buses, slot-major: slot k's
+   * left plane is LE_INST_BUS_FRAMES floats at k * LE_INST_BUS_CHANNELS *
+   * LE_INST_BUS_FRAMES, its right plane follows (le_instrument_bus).
+   * Allocated with the engine. */
   struct le_synth* synth;
   float* inst_bus;
+  /* SEG-109: each device of le_inst_devices (instrument_devices.h) keeps
+   * one instance per slot, LE_MAX_INSTRUMENTS of them in one allocation,
+   * like `synth`; dev[i] is entry i's. A slot renders a device while it
+   * plays it, and while the voices it leaves at a change fade. */
+  void* dev[LE_INST_DEVICE_COUNT];
+  /* Whether slot k's instance of entry i may differ from a freshly
+   * initialised one: set on the audio thread when the slot is given that
+   * device (a plain store; nothing reaches an instance's state before
+   * that), cleared by the reset that re-initialises it. Only an instance
+   * used since its last init, or every one when the rate changes, is
+   * re-initialised by a configure (a device's init is costly), and the
+   * callback's per-block scans (voice budget, render, counters) skip an
+   * unused one: it holds no voice. `inst_dev_rate` is the rate they were
+   * last initialised at. Cleared only with no callback (create, configure,
+   * reopen). */
+  uint8_t inst_dev_used[LE_MAX_INSTRUMENTS][LE_INST_DEVICE_COUNT];
+  int32_t inst_dev_rate;
+  /* audio thread: the device each slot plays (LE_INST_DEVICE_*) */
+  int32_t inst_device[LE_MAX_INSTRUMENTS];
+  /* audio thread: the start counter every instrument numbers its voices
+   * from (le_synth_share_clock, le_drift_share_clock), so the voice budget
+   * can find the oldest voice across them */
+  uint64_t inst_clock;
   /* audio thread: whether this block's buses hold this block's audio (0 for
    * a block larger than the scratch, whose instrument sources then read
    * silence) */
@@ -2768,6 +2814,10 @@ struct le_engine {
   /* control thread: the patch last requested per slot (-1: none), the
    * posting sequence, and the event rings' storage */
   int32_t inst_patch_requested[LE_MAX_INSTRUMENTS];
+  /* and the device (LE_INST_DEVICE_*; 0: none), SEG-109, with the sequence
+   * number of the LE_INST_SET_DEVICE that asked for it */
+  int32_t inst_device_requested[LE_MAX_INSTRUMENTS];
+  uint32_t inst_device_request[LE_MAX_INSTRUMENTS];
   uint32_t inst_seq;
   /* the highest posted sequence, published after each push (release): the
    * callback applies only events at or below it, so both rings give it one
@@ -2784,6 +2834,19 @@ struct le_engine {
   _Atomic int32_t a_inst_param_patch[LE_MAX_INSTRUMENTS]; /* the stamp */
   _Atomic uint32_t a_inst_param_rev[LE_MAX_INSTRUMENTS];
   uint32_t inst_param_seen[LE_MAX_INSTRUMENTS]; /* audio thread */
+  /* a device's parameters (SEG-109), the same way: the bits, the device
+   * request they are for (its LE_INST_SET_DEVICE's sequence number), the
+   * revision */
+  _Atomic uint32_t a_dev_param_bits[LE_MAX_INSTRUMENTS][LE_INST_DEVICE_MAX_PARAMS];
+  _Atomic uint32_t a_dev_param_request[LE_MAX_INSTRUMENTS];
+  _Atomic uint32_t a_dev_param_rev[LE_MAX_INSTRUMENTS];
+  uint32_t dev_param_seen[LE_MAX_INSTRUMENTS]; /* audio thread */
+  /* audio thread: the request each slot's device plays, and whether its
+   * values wait for the fade of the voices the request cut */
+  uint32_t dev_request[LE_MAX_INSTRUMENTS];
+  int dev_values_wait[LE_MAX_INSTRUMENTS];
+  /* published by the callback, read by the snapshot */
+  _Atomic int32_t a_inst_device[LE_MAX_INSTRUMENTS];
   /* published by the callback, read by the snapshot */
   _Atomic int32_t a_inst_patch[LE_MAX_INSTRUMENTS];
   _Atomic int32_t a_inst_voices[LE_MAX_INSTRUMENTS];
@@ -2795,6 +2858,8 @@ struct le_engine {
   _Atomic uint32_t a_inst_events_refused;
   _Atomic uint32_t a_inst_fallback_blocks;
   _Atomic uint32_t a_inst_sustain_refused;
+  /* bit k: a sustain contributor holds slot k (a CC64, a pedal ...) */
+  _Atomic uint32_t a_inst_sustain_mask;
   /* MIDI routes (#1197 Part 2c): two tables, the control thread writes the
    * one the callback is not using and flips `a_inst_routes_live`; the
    * callback acknowledges in `a_inst_routes_seen` at block start. */
@@ -3418,10 +3483,13 @@ struct le_engine {
    * cancel only its own arms. */
   int armed_trigger[LE_MAX_TRACKS];
 
-  /* Loop length. The global default (0 auto-rounds up to whole base loops on
-   * stop; K >= 1 fixes K base loops) applies to tracks that inherit. A track's
-   * target_multiple is 0 to inherit the global default, or K >= 1 to fix it.
-   * Control-thread-owned. */
+  /* Loop length. In Multi every later track shares default_multiple: 0
+   * (Auto) is exactly one base loop, the master's span, and K >= 1 is K
+   * base loops on every later track. Outside Multi, 0 auto-rounds up to
+   * whole base loops and a track's target_multiple (0 = inherit, K >= 1 =
+   * that track only) wins. Sync and Band with an established primary do
+   * not consult either. Stored for every mode; Multi does not apply
+   * target_multiple. Control-thread-owned. */
   int default_multiple;
   int target_multiple[LE_MAX_TRACKS];
 
@@ -3733,6 +3801,14 @@ struct le_engine {
   int32_t trk_job_tc;
   int32_t trk_job_at_tev;
   le_fx_time at_time;
+  /* Native tests only: the blocks whose track chains ran as jobs, counted by
+   * le_trk_jobs_begin with or without callback telemetry (the workers' job
+   * counts are telemetry). It lives here, not in a static, because the
+   * callback writes it in every such block: a static's page is neither
+   * prefaulted nor fork-shielded (rt_alloc.h), and its first write after a
+   * fork faults on the audio thread unless another thread wrote the page
+   * first. */
+  uint64_t trk_job_blocks;
   /* Each captured input's raw recording (#1805): one mono ring per input
    * in perf.input_mask, the clean sample before its monitor chain, gate,
    * volume and pan, pushed every frame while armed (mix_monitors_frame).
@@ -3933,7 +4009,25 @@ static inline int32_t le_track_want_out(le_engine* e, le_track* t) {
   return follows_speed ? len : play;
 }
 
+/* Multi Auto: every later take stays on the master's span. The write head
+ * wraps there, and a press finalizes at one base loop. It does not end the
+ * take by itself (an explicit ×N does). */
+static inline int le_multi_auto_span(const le_engine* e) {
+  const int32_t mode = atomic_load_explicit(
+      (_Atomic int32_t*)&e->a_looper_mode, memory_order_relaxed);
+  return mode == LE_LOOPER_MODE_MULTI && e->default_multiple <= 0;
+}
+
 static inline int32_t le_effective_multiple(const le_engine* e, int32_t ch) {
+  const int32_t mode = atomic_load_explicit(
+      (_Atomic int32_t*)&e->a_looper_mode, memory_order_relaxed);
+  /* Multi shares one multiple. A saved per-track override stays stored for
+   * other modes and is not applied. Auto reports 0 here so a press still
+   * chooses play or overdub; the span itself is one base loop
+   * (le_multi_auto_span). */
+  if (mode == LE_LOOPER_MODE_MULTI) {
+    return e->default_multiple > 0 ? e->default_multiple : 0;
+  }
   const int32_t ov = e->target_multiple[ch];
   return ov > 0 ? ov : e->default_multiple;
 }
@@ -4134,9 +4228,10 @@ static inline int le_restored_tempo_valid(float bpm, int32_t source) {
 /* The track a looper-mode switch measures the other spans against (accepted
  * design, slice 2), from the audio-thread view. The control gate uses the
  * same choice with effective lengths for commands that have not landed yet:
- *   - MULTI: the shortest populated take. Multi records longer takes as whole
- *     multiples of the base (finalize_new_track rounds up), so the base is
- *     the shortest span and every other must be a whole multiple of it.
+ *   - MULTI: the shortest populated take. Auto records every later take at
+ *     that span; an explicit shared multiple records that many base loops
+ *     on every later track. A whole multiple of the shortest still fits
+ *     (a session saved at ×2, or that explicit multiple).
  *   - SYNC / BAND: the crowned primary when it holds a take, else the lowest
  *     populated track (le_primary_reconcile's own choice); other spans must
  *     be whole multiples of it or the divisions the engine plays (1/2, 1/4).

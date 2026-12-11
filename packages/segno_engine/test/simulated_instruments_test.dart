@@ -166,10 +166,12 @@ void main() {
       ..instrumentRelease(1);
     expect(voices()[0], 1);
     expect(engine.simulatedVoices.single.sustained, isTrue);
+    expect(engine.snapshot().instruments.sustained(0), isTrue);
     engine.instrumentSustain(slot: 0, origin: 100, on: false);
     expect(voices()[0], 1);
     engine.instrumentSustain(slot: 0, origin: 101, on: false);
     expect(voices()[0], 0);
+    expect(engine.snapshot().instruments.sustainMask, 0);
   });
 
   test('a seventeenth contributor is refused and counted', () {
@@ -188,11 +190,71 @@ void main() {
       ..instrumentNoteOn(slot: 0, origin: 1, note: 36, velocity: 90)
       ..instrumentRelease(1);
     expect(engine.simulatedSustain(0), isEmpty);
+    expect(engine.snapshot().instruments.sustainMask, 0);
     expect(voices()[0], 0);
     expect(
       engine.instrumentSustain(slot: 1, origin: 1, on: true),
       EngineResult.noInstrument,
     );
+  });
+
+  test('a slot plays a device in place of a patch, and back', () {
+    final drift = List<double>.filled(InstrumentDevice.drift.params, 0.5);
+    expect(
+      engine.setInstrumentDevice(
+        slot: 0,
+        device: InstrumentDevice.drift,
+        values: const [1, 2],
+      ),
+      EngineResult.invalid,
+    );
+    expect(
+      engine.setInstrumentDeviceParam(slot: 0, param: 0, value: 1),
+      EngineResult.noInstrument,
+    );
+    engine
+      ..setInstrument(slot: 0, patch: pad)
+      ..instrumentNoteOn(slot: 0, origin: 1, note: 60, velocity: 100);
+    expect(
+      engine.setInstrumentDevice(
+        slot: 0,
+        device: InstrumentDevice.drift,
+        values: drift,
+      ),
+      EngineResult.ok,
+    );
+    // The patch's voice ends; the device plays notes.
+    expect(voices()[0], 0);
+    expect(engine.snapshot().instruments.patches[0], -1);
+    expect(engine.simulatedDevice(0), InstrumentDevice.drift);
+    expect(engine.simulatedParams(0), isEmpty);
+    expect(
+      engine.setInstrumentParam(slot: 0, param: 0, value: 1),
+      EngineResult.noInstrument,
+    );
+    expect(
+      engine.instrumentNoteOn(slot: 0, origin: 2, note: 60, velocity: 100),
+      EngineResult.ok,
+    );
+    expect(voices()[0], 1);
+    expect(
+      engine.setInstrumentDeviceParam(slot: 0, param: 3, value: 0.25),
+      EngineResult.ok,
+    );
+    expect(engine.simulatedDeviceValues(0)[3], 0.25);
+    expect(
+      engine.setInstrumentDeviceParam(
+        slot: 0,
+        param: InstrumentDevice.drift.params,
+        value: 0,
+      ),
+      EngineResult.invalid,
+    );
+    // A patch ends the device.
+    engine.setInstrument(slot: 0, patch: pad);
+    expect(engine.simulatedDevice(0), isNull);
+    expect(engine.simulatedDeviceValues(0), isEmpty);
+    expect(voices()[0], 0);
   });
 
   test('the voice limit steals the oldest voice, sustained ones first', () {

@@ -1,5 +1,6 @@
 import 'package:equatable/equatable.dart';
 import 'package:instrument_repository/src/models/instrument.dart';
+import 'package:instrument_repository/src/models/sound.dart';
 import 'package:segno_engine/segno_engine.dart';
 
 /// Why [InstrumentsWorkingCopy.add] refused.
@@ -89,8 +90,7 @@ class InstrumentsWorkingCopy extends Equatable {
   ({InstrumentsWorkingCopy? copy, AddRefusal? refusal}) add({
     required String id,
     required String name,
-    required String soundId,
-    required List<double> params,
+    required Sound sound,
   }) {
     final slot = freeSlot;
     if (slot == null) {
@@ -99,13 +99,7 @@ class InstrumentsWorkingCopy extends Equatable {
         refusal: tombstones.isEmpty ? AddRefusal.full : AddRefusal.tombstoned,
       );
     }
-    final added = Instrument(
-      id: id,
-      slot: slot,
-      name: name,
-      soundId: soundId,
-      params: params,
-    );
+    final added = Instrument(id: id, slot: slot, name: name, sound: sound);
     return (
       copy: InstrumentsWorkingCopy(
         instruments: [...instruments, added]
