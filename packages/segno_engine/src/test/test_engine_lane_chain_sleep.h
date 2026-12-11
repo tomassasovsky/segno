@@ -52,16 +52,16 @@ static void test_lane_chain_sleeps_on_empty_track(void) {
     pts_lane_post(e, LE_FX_REVERB);
     const int32_t need = lcs_need(e);
     CHECK(need == 48000 * LE_FX_DRAIN_QUIET_MS / 1000 + e->fx_delay_frames);
-    le_test_trk_jobs_blocks = 0;
+    e->trk_job_blocks = 0;
     heard_silence(e, need / 2, 64, NULL);
     CHECK(!lcs_lane(e)->fx_asleep);
-    if (mode == 2) CHECK(le_test_trk_jobs_blocks > 0);
+    if (mode == 2) CHECK(e->trk_job_blocks > 0);
     heard_silence(e, need, 64, NULL);
     CHECK(lcs_lane(e)->fx_asleep);
     CHECK(e->tracks[1].lanes[0].fx_asleep); /* pts_mode's EQ, no tail */
-    le_test_trk_jobs_blocks = 0;
+    e->trk_job_blocks = 0;
     heard_silence(e, 4800, 64, NULL);
-    CHECK(le_test_trk_jobs_blocks == 0);
+    CHECK(e->trk_job_blocks == 0);
     le_test_trk_jobs_force = 0;
     le_engine_destroy(e);
   }

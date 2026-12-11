@@ -209,6 +209,86 @@ void main() {
     },
   );
 
+  test('save freezes the instruments down to their lists (#1197)', () async {
+    final engine = FakeSessionEngine()
+      ..seedTrack(0, Float32List.fromList([1, 1, 1, 1]))
+      ..layerInFlightPolls = 1;
+    final params = <double>[10, 20, 30];
+    final chord = <int>[60, 64];
+    final keyNotes = <int>[36];
+    final remaps = [
+      SessionNoteRemap(trigger: 'note', number: 36, notes: chord),
+    ];
+    final pending = repoFor(engine).save(
+      '${tempDir.path}/instruments',
+      settings: SessionSettings(
+        instruments: SessionInstruments(
+          definitions: [
+            SessionInstrument(
+              id: 'a',
+              slot: 0,
+              name: 'Pad',
+              sound: SessionPatchSound(soundId: 'pad', params: params),
+              midi: SessionMidiInput(
+                enabled: true,
+                low: 0,
+                high: 127,
+                remaps: remaps,
+              ),
+              keys: SessionComputerKeys(
+                enabled: true,
+                mappings: [SessionKeyMapping(key: 'A', notes: keyNotes)],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    params[0] = 99;
+    chord.add(67);
+    keyNotes[0] = 48;
+    remaps.clear();
+    final saved = (await pending).instruments.definitions.single;
+    final sound = saved.sound as SessionPatchSound;
+    expect(sound.params, [10, 20, 30]);
+    expect(saved.midi.remaps.single.notes, [60, 64]);
+    expect(saved.keys.mappings.single.notes, [36]);
+    expect(() => sound.params[0] = 0, throwsUnsupportedError);
+  });
+
+  test("save freezes a device's values (SEG-109)", () async {
+    final engine = FakeSessionEngine()
+      ..seedTrack(0, Float32List.fromList([1, 1, 1, 1]))
+      ..layerInFlightPolls = 1;
+    final values = <String, double>{'Filter_Frequency': 440};
+    final pending = repoFor(engine).save(
+      '${tempDir.path}/device',
+      settings: SessionSettings(
+        instruments: SessionInstruments(
+          definitions: [
+            SessionInstrument(
+              id: 'a',
+              slot: 0,
+              name: 'Drift',
+              sound: SessionAbletonSound(
+                device: 'Drift',
+                preset: 'Bass One',
+                values: values,
+              ),
+              midi: const SessionMidiInput(enabled: false, low: 0, high: 127),
+              keys: const SessionComputerKeys(enabled: false, mappings: []),
+            ),
+          ],
+        ),
+      ),
+    );
+    values['Filter_Frequency'] = 880;
+    final saved = (await pending).instruments.definitions.single;
+    final sound = saved.sound as SessionAbletonSound;
+    expect(sound.values, {'Filter_Frequency': 440});
+    expect(() => sound.values['Lfo_Rate'] = 1, throwsUnsupportedError);
+  });
+
   test(
     'save waits for commands and captures one newer tempo-grid report',
     () async {

@@ -58,7 +58,7 @@ class PedalPowerSupply extends Equatable {
 
   /// The trigger holds the profile that takes all the current the source
   /// offers, but the contract in force predates it: the source offers more
-  /// than was requested. Console firmware 2.9 renegotiates such a contract
+  /// than was requested. Console firmware 2.10 renegotiates such a contract
   /// at boot (SEG-136); one that is still short takes the rest at the
   /// trigger's next power-up.
   bool get needsPowerCycle =>

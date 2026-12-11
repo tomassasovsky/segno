@@ -194,6 +194,60 @@ void main() {
     unawaited(sub.cancel());
   });
 
+  check('Sound start admits a take on an instrument source (#1197)', (
+    clock,
+    engine,
+    repository,
+  ) {
+    expect(
+      repository.setRecordStartSettings(
+        countInBars: 0,
+        soundStart: true,
+        editKind: RecordStartEditKind.sound,
+      ),
+      EngineResult.ok,
+    );
+    unawaited(repository.settleRecordStartSettings());
+    clock.flushMicrotasks();
+    // Track 0 records only instrument slot 0 (source 32), on a device with
+    // no inputs of its own.
+    engine.nextSnapshot = engine.nextSnapshot.copyWith(
+      inputChannels: 0,
+      tracks: [
+        const TrackSnapshot(
+          state: le.TrackState.empty,
+          volume: 1,
+          muted: false,
+          lengthFrames: 0,
+          undoDepth: 0,
+          rms: 0,
+          peak: 0,
+          lanes: [
+            LaneSnapshot(
+              inputChannel: kInstrumentSourceBase,
+              outputMask: 0x3,
+              volume: 1,
+              muted: false,
+              lengthFrames: 0,
+              rms: 0,
+              peak: 0,
+            ),
+          ],
+        ),
+        ...engine.nextSnapshot.tracks.skip(1),
+      ],
+    );
+    // An empty slot is no usable input.
+    expect(repository.record(), EngineResult.invalid);
+    expect(
+      repository.setInstrumentSources(const [
+        LiveSource.instrument(slot: 0, instrument: 'keys', name: 'Keys'),
+      ]),
+      EngineResult.ok,
+    );
+    expect(repository.record(), EngineResult.ok);
+  });
+
   check('accepted stopped pair and restart keep the exact Sound choice', (
     clock,
     engine,

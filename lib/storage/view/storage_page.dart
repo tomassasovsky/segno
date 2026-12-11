@@ -66,6 +66,7 @@ class _StoragePageState extends State<StoragePage> {
             volume: volume,
             space: state.volumeSpace[volume.generation],
             holders: state.holders[volume.generation] ?? const {},
+            readers: state.readers[volume.generation] ?? const {},
             ejectTaken: state.ejectTaken,
           ),
           if (state.ejectFailed == volume.generation)
@@ -201,6 +202,7 @@ class _UsbCard extends StatelessWidget {
     required this.volume,
     required this.space,
     required this.holders,
+    required this.readers,
     required this.ejectTaken,
     super.key,
   });
@@ -208,6 +210,9 @@ class _UsbCard extends StatelessWidget {
   final RemovableVolume volume;
   final StorageVolume? space;
   final Set<WritePurpose> holders;
+
+  /// What reads the drive without holding it; Eject stops it.
+  final Set<ReadPurpose> readers;
 
   /// The helper has the eject; Cancel can no longer stop it.
   final bool ejectTaken;
@@ -236,13 +241,19 @@ class _UsbCard extends StatelessWidget {
           ? () => unawaited(cubit.eject(volume.generation))
           : null,
     );
+    final inUse = holders.isEmpty
+        ? label
+        : l10n.storageUsbInUse(
+            label,
+            [for (final p in holders) _purposeWords(l10n, p)].join(', '),
+          );
     final (subtitle, body, actions) = switch (volume.status) {
       RemovableVolumeStatus.mounted => (
-        holders.isEmpty
-            ? label
-            : l10n.storageUsbInUse(
-                label,
-                [for (final p in holders) _purposeWords(l10n, p)].join(', '),
+        readers.isEmpty
+            ? inUse
+            : l10n.storageUsbReading(
+                inUse,
+                [for (final p in readers) _readWords(l10n, p)].join(', '),
               ),
         _Capacity(space: space),
         [eject],
@@ -300,6 +311,11 @@ class _UsbCard extends StatelessWidget {
       actions: actions,
     );
   }
+
+  static String _readWords(AppLocalizations l10n, ReadPurpose purpose) =>
+      switch (purpose) {
+        ReadPurpose.presetScan => l10n.storagePurposePresetScan,
+      };
 
   static String _purposeWords(AppLocalizations l10n, WritePurpose purpose) =>
       switch (purpose) {

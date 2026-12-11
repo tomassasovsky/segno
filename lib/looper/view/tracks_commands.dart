@@ -10,6 +10,9 @@ import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/instruments/cubit/computer_keys_cubit.dart';
+import 'package:segno/instruments/view/computer_keys_host.dart'
+    show computerKeyLabel;
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
@@ -173,6 +176,25 @@ class TracksCommands {
     );
   }
 
+  /// Whether an instrument plays [key] from the computer keyboard; the
+  /// first time per key, a passing message says which one.
+  bool _claimedByInstrument(LogicalKeyboardKey key) {
+    final keys = context.read<ComputerKeysCubit?>();
+    final label = computerKeyLabel(key);
+    final owner = label == null ? null : keys?.state.claims[label];
+    if (keys == null || label == null || owner == null) return false;
+    if (keys.state.untold(label)) {
+      keys.markTold(label);
+      context.read<NoticesCubit>().show(
+        Notice(
+          id: AppNoticeId.instruments,
+          title: (l10n) => l10n.instrumentsKeyClaimed(label, owner.name),
+        ),
+      );
+    }
+    return true;
+  }
+
   /// The tracks keyboard map. Plain keys are consumed (so macOS does not
   /// beep) and dispatched to the looper; modifier combos other than undo/redo
   /// pass through to OS / menu shortcuts.
@@ -196,6 +218,15 @@ class TracksCommands {
     // — otherwise the catch-all "swallow plain keys" below would trap focus.
     if (key == LogicalKeyboardKey.tab) return KeyEventResult.ignored;
     final keyboard = HardwareKeyboard.instance;
+    // A key an instrument plays from the computer keyboard (#1197 D9) is not
+    // a shortcut while it plays one: it goes on to the instruments' handler
+    // above, and the first press says which instrument has it.
+    if (!keyboard.isMetaPressed &&
+        !keyboard.isControlPressed &&
+        !keyboard.isAltPressed &&
+        _claimedByInstrument(key)) {
+      return KeyEventResult.ignored;
+    }
     final bloc = context.read<LooperBloc>();
     final overlay = context.read<ControlCubit>();
     final mode = overlay.state.mode;

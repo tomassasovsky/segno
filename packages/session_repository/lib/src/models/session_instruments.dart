@@ -1,0 +1,549 @@
+import 'package:meta/meta.dart';
+import 'package:segno_engine/segno_engine.dart'
+    show kMaxInstruments, kSynthFamilyParams;
+
+/// The instruments a session owns (#1197 D7, schema 20; device sounds from
+/// schema 21, SEG-109): every definition
+/// and every removed instrument's label (tombstone), as the instruments'
+/// working copy holds them.
+///
+/// Plain values rather than the instrument domain's models: this package does
+/// not know that domain (the rule the chain strings and the backing follow).
+/// The app maps between the two. A sound is kept as written even when this
+/// build cannot play it (a patch id it lacks, a device it does not have, or
+/// values that device does not take): the recall leaves that slot silent and
+/// keeps the definition (D6), so it is never a reason to refuse a bundle.
+///
+/// Always written, both keys present; the current schema refuses a manifest
+/// without it.
+@immutable
+class SessionInstruments {
+  /// Creates a [SessionInstruments]; the default is no instruments.
+  const new({this.definitions = const [], this.tombstones = const []});
+
+  /// Reads the current schema's block strictly: exactly `definitions` and
+  /// `tombstones`, each entry well formed, no slot held twice, every slot an
+  /// engine slot, and no instrument id twice. A slot recalls on its own, so
+  /// nothing here depends on another slot or on this build's sounds.
+  factory fromJson(Object? json) {
+    final block = _object(json, const {'definitions', 'tombstones'});
+    final definitions = List<SessionInstrument>.unmodifiable(
+      _list(block['definitions']).map(SessionInstrument.fromJson),
+    );
+    final tombstones = List<SessionTombstone>.unmodifiable(
+      _list(block['tombstones']).map(SessionTombstone.fromJson),
+    );
+    final slots = [
+      ...definitions.map((i) => i.slot),
+      ...tombstones.map((t) => t.slot),
+    ];
+    if (slots.any((s) => s < 0 || s >= kMaxInstruments) ||
+        slots.toSet().length != slots.length ||
+        definitions.map((i) => i.id).toSet().length != definitions.length) {
+      throw const FormatException('conflicting session instrument slots');
+    }
+    return SessionInstruments(definitions: definitions, tombstones: tombstones);
+  }
+
+  /// The instrument definitions.
+  final List<SessionInstrument> definitions;
+
+  /// The removed instruments whose names still label recorded material.
+  final List<SessionTombstone> tombstones;
+
+  /// Serializes the block, both keys present.
+  Map<String, dynamic> toJson() => {
+    'definitions': [for (final i in definitions) i.toJson()],
+    'tombstones': [for (final t in tombstones) t.toJson()],
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is SessionInstruments &&
+      _listEquals(definitions, other.definitions) &&
+      _listEquals(tombstones, other.tombstones);
+
+  @override
+  int get hashCode =>
+      Object.hash(Object.hashAll(definitions), Object.hashAll(tombstones));
+}
+
+/// What a session instrument plays.
+@immutable
+sealed class SessionSound {
+  const new();
+
+  /// Serializes the sound's keys, which sit in its definition.
+  Map<String, dynamic> toJson();
+}
+
+/// A Segno patch: its id and the family's three parameters, `0..100` each.
+/// Stored as the definition's `soundId` and `params`.
+final class SessionPatchSound extends SessionSound {
+  /// Creates a [SessionPatchSound].
+  const new({required this.soundId, required this.params});
+
+  /// The patch id, kept even when this build lacks it.
+  final String soundId;
+
+  /// The sound family's three parameters.
+  final List<double> params;
+
+  @override
+  Map<String, dynamic> toJson() => {'soundId': soundId, 'params': params};
+
+  @override
+  bool operator ==(Object other) =>
+      other is SessionPatchSound &&
+      other.soundId == soundId &&
+      _listEquals(params, other.params);
+
+  @override
+  int get hashCode => Object.hash(soundId, Object.hashAll(params));
+}
+
+/// A Live device's sound (schema 21): the device, the preset it was read
+/// from and every parameter's value by its name in the preset, the values
+/// Segno plays (the preset file itself is not needed). Stored as the
+/// definition's `ableton` object with exactly `device`, `preset` and
+/// `values`.
+final class SessionAbletonSound extends SessionSound {
+  /// Creates a [SessionAbletonSound].
+  const new({required this.device, required this.preset, required this.values});
+
+  factory _fromJson(Object? json) {
+    final m = _object(json, const {'device', 'preset', 'values'});
+    final values = m['values'];
+    if (values is! Map<String, dynamic>) {
+      throw const FormatException('invalid session device values');
+    }
+    return SessionAbletonSound(
+      device: _string(m['device']),
+      preset: _string(m['preset']),
+      values: Map.unmodifiable({
+        for (final MapEntry(:key, :value) in values.entries)
+          key: value is num && value.isFinite
+              ? value.toDouble()
+              : throw const FormatException('invalid session device value'),
+      }),
+    );
+  }
+
+  /// The device's element name in its presets (`Drift`), kept even when
+  /// this build does not play it.
+  final String device;
+
+  /// The preset's name.
+  final String preset;
+
+  /// Every parameter's value, by name, as written.
+  final Map<String, double> values;
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'ableton': {'device': device, 'preset': preset, 'values': values},
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is SessionAbletonSound &&
+      other.device == device &&
+      other.preset == preset &&
+      _mapEquals(values, other.values);
+
+  @override
+  int get hashCode => Object.hash(
+    device,
+    preset,
+    Object.hashAllUnordered(
+      values.entries.map((e) => Object.hash(e.key, e.value)),
+    ),
+  );
+}
+
+/// One instrument definition: its identity, engine slot, name, sound, its
+/// MIDI input and its computer keys.
+@immutable
+class SessionInstrument {
+  /// Creates a [SessionInstrument].
+  const new({
+    required this.id,
+    required this.slot,
+    required this.name,
+    required this.sound,
+    required this.midi,
+    required this.keys,
+  });
+
+  /// Reads exactly `id`, `slot`, `name`, `midi`, `keys` and the sound: a
+  /// patch's `soundId` and `params` (three in `0..100`), or a device's
+  /// `ableton`.
+  factory fromJson(Object? json) {
+    const common = {'id', 'slot', 'name', 'midi', 'keys'};
+    final device = json is Map<String, dynamic> && json.containsKey('ableton');
+    final m = _object(
+      json,
+      device ? {...common, 'ableton'} : {...common, 'soundId', 'params'},
+    );
+    final SessionSound sound;
+    if (device) {
+      sound = SessionAbletonSound._fromJson(m['ableton']);
+    } else {
+      final params = List<double>.unmodifiable(
+        _list(m['params']).map((v) {
+          if (v is! num || !v.isFinite || v < 0 || v > 100) {
+            throw const FormatException('invalid session instrument parameter');
+          }
+          return v.toDouble();
+        }),
+      );
+      if (params.length != kSynthFamilyParams) {
+        throw const FormatException('invalid session instrument parameters');
+      }
+      sound = SessionPatchSound(soundId: _string(m['soundId']), params: params);
+    }
+    return SessionInstrument(
+      id: _string(m['id']),
+      slot: _int(m['slot']),
+      name: _string(m['name']),
+      sound: sound,
+      midi: SessionMidiInput.fromJson(m['midi']),
+      keys: SessionComputerKeys.fromJson(m['keys']),
+    );
+  }
+
+  /// The identity bindings name; never reused.
+  final String id;
+
+  /// The engine slot, `0..7`.
+  final int slot;
+
+  /// The player's name for it.
+  final String name;
+
+  /// What it plays.
+  final SessionSound sound;
+
+  /// The MIDI input.
+  final SessionMidiInput midi;
+
+  /// The computer keys.
+  final SessionComputerKeys keys;
+
+  /// Serializes the definition.
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'slot': slot,
+    'name': name,
+    ...sound.toJson(),
+    'midi': midi.toJson(),
+    'keys': keys.toJson(),
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is SessionInstrument &&
+      other.id == id &&
+      other.slot == slot &&
+      other.name == name &&
+      other.sound == sound &&
+      other.midi == midi &&
+      other.keys == keys;
+
+  @override
+  int get hashCode => Object.hash(id, slot, name, sound, midi, keys);
+}
+
+/// How an instrument plays its MIDI device. A device that is not plugged in
+/// stays named: the instrument shows it disconnected until it returns.
+///
+/// Note numbers and channels are kept as written; the instruments' route
+/// compiler reports a field the engine cannot take for that instrument alone.
+@immutable
+class SessionMidiInput {
+  /// Creates a [SessionMidiInput].
+  const new({
+    required this.enabled,
+    required this.low,
+    required this.high,
+    this.deviceId,
+    this.channel,
+    this.remaps = const [],
+  });
+
+  /// Reads `enabled`, `low`, `high`, `remaps` and, when set, `deviceId` and
+  /// `channel`.
+  factory fromJson(Object? json) {
+    final m = _object(
+      json,
+      const {'enabled', 'low', 'high', 'remaps'},
+      optional: const {'deviceId', 'channel'},
+    );
+    return SessionMidiInput(
+      enabled: _bool(m['enabled']),
+      deviceId: m.containsKey('deviceId') ? _string(m['deviceId']) : null,
+      channel: m.containsKey('channel') ? _int(m['channel']) : null,
+      low: _int(m['low']),
+      high: _int(m['high']),
+      remaps: List.unmodifiable(
+        _list(m['remaps']).map(SessionNoteRemap.fromJson),
+      ),
+    );
+  }
+
+  /// Whether the device plays the instrument.
+  final bool enabled;
+
+  /// The device's inventory id, or null for none chosen.
+  final String? deviceId;
+
+  /// The MIDI channel `1..16`, or null for All.
+  final int? channel;
+
+  /// The lowest note played.
+  final int low;
+
+  /// The highest note played.
+  final int high;
+
+  /// Pad remaps.
+  final List<SessionNoteRemap> remaps;
+
+  /// Serializes the input; [deviceId] and [channel] only when set.
+  Map<String, dynamic> toJson() => {
+    'enabled': enabled,
+    if (deviceId != null) 'deviceId': deviceId,
+    if (channel != null) 'channel': channel,
+    'low': low,
+    'high': high,
+    'remaps': [for (final r in remaps) r.toJson()],
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is SessionMidiInput &&
+      other.enabled == enabled &&
+      other.deviceId == deviceId &&
+      other.channel == channel &&
+      other.low == low &&
+      other.high == high &&
+      _listEquals(remaps, other.remaps);
+
+  @override
+  int get hashCode => Object.hash(
+    enabled,
+    deviceId,
+    channel,
+    low,
+    high,
+    Object.hashAll(remaps),
+  );
+}
+
+/// A pad remap: one incoming note or controller plays [notes] as a chord.
+@immutable
+class SessionNoteRemap {
+  /// Creates a [SessionNoteRemap].
+  const new({
+    required this.trigger,
+    required this.number,
+    required this.notes,
+    this.channel,
+  });
+
+  /// Reads `trigger` (`note` or `controller`), `number`, `notes` and, when
+  /// set, `channel`.
+  factory fromJson(Object? json) {
+    final m = _object(
+      json,
+      const {'trigger', 'number', 'notes'},
+      optional: const {'channel'},
+    );
+    final trigger = _string(m['trigger']);
+    if (!triggers.contains(trigger)) {
+      throw const FormatException('invalid session remap trigger');
+    }
+    return SessionNoteRemap(
+      trigger: trigger,
+      number: _int(m['number']),
+      channel: m.containsKey('channel') ? _int(m['channel']) : null,
+      notes: _ints(m['notes']),
+    );
+  }
+
+  /// The trigger names a remap may carry.
+  static const Set<String> triggers = {'note', 'controller'};
+
+  /// What the remap matches, by name: `note` or `controller`.
+  final String trigger;
+
+  /// The note or controller number.
+  final int number;
+
+  /// The MIDI channel `1..16`, or null for any.
+  final int? channel;
+
+  /// The notes played.
+  final List<int> notes;
+
+  /// Serializes the remap; [channel] only when set.
+  Map<String, dynamic> toJson() => {
+    'trigger': trigger,
+    'number': number,
+    if (channel != null) 'channel': channel,
+    'notes': notes,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is SessionNoteRemap &&
+      other.trigger == trigger &&
+      other.number == number &&
+      other.channel == channel &&
+      _listEquals(notes, other.notes);
+
+  @override
+  int get hashCode =>
+      Object.hash(trigger, number, channel, Object.hashAll(notes));
+}
+
+/// Computer-key playing: whether it is on and the rows.
+@immutable
+class SessionComputerKeys {
+  /// Creates a [SessionComputerKeys].
+  const new({required this.enabled, required this.mappings});
+
+  /// Reads exactly `enabled` and `mappings`.
+  factory fromJson(Object? json) {
+    final m = _object(json, const {'enabled', 'mappings'});
+    return SessionComputerKeys(
+      enabled: _bool(m['enabled']),
+      mappings: List.unmodifiable(
+        _list(m['mappings']).map(SessionKeyMapping.fromJson),
+      ),
+    );
+  }
+
+  /// Whether the keys play the instrument.
+  final bool enabled;
+
+  /// The rows.
+  final List<SessionKeyMapping> mappings;
+
+  /// Serializes the keys.
+  Map<String, dynamic> toJson() => {
+    'enabled': enabled,
+    'mappings': [for (final m in mappings) m.toJson()],
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is SessionComputerKeys &&
+      other.enabled == enabled &&
+      _listEquals(mappings, other.mappings);
+
+  @override
+  int get hashCode => Object.hash(enabled, Object.hashAll(mappings));
+}
+
+/// One computer-key row: a key and the notes it plays.
+@immutable
+class SessionKeyMapping {
+  /// Creates a [SessionKeyMapping].
+  const new({required this.key, required this.notes});
+
+  /// Reads exactly `key` and `notes`.
+  factory fromJson(Object? json) {
+    final m = _object(json, const {'key', 'notes'});
+    return SessionKeyMapping(key: _string(m['key']), notes: _ints(m['notes']));
+  }
+
+  /// The key's label as the keyboard reports it.
+  final String key;
+
+  /// The notes the key plays.
+  final List<int> notes;
+
+  /// Serializes the row.
+  Map<String, dynamic> toJson() => {'key': key, 'notes': notes};
+
+  @override
+  bool operator ==(Object other) =>
+      other is SessionKeyMapping &&
+      other.key == key &&
+      _listEquals(notes, other.notes);
+
+  @override
+  int get hashCode => Object.hash(key, Object.hashAll(notes));
+}
+
+/// A removed instrument whose slot still names recorded material: its name
+/// labels the source, and no later instrument takes the slot while it stands.
+@immutable
+class SessionTombstone {
+  /// Creates a [SessionTombstone].
+  const new({required this.slot, required this.name});
+
+  /// Reads exactly `slot` and `name`.
+  factory fromJson(Object? json) {
+    final m = _object(json, const {'slot', 'name'});
+    return SessionTombstone(slot: _int(m['slot']), name: _string(m['name']));
+  }
+
+  /// The slot it holds.
+  final int slot;
+
+  /// The removed instrument's name.
+  final String name;
+
+  /// Serializes the label.
+  Map<String, dynamic> toJson() => {'slot': slot, 'name': name};
+
+  @override
+  bool operator ==(Object other) =>
+      other is SessionTombstone && other.slot == slot && other.name == name;
+
+  @override
+  int get hashCode => Object.hash(slot, name);
+}
+
+/// [json] as an object holding every key of [required], any of [optional],
+/// and nothing else.
+Map<String, dynamic> _object(
+  Object? json,
+  Set<String> required, {
+  Set<String> optional = const {},
+}) {
+  if (json is! Map<String, dynamic> ||
+      !required.every(json.containsKey) ||
+      !json.keys.every((k) => required.contains(k) || optional.contains(k))) {
+    throw const FormatException('invalid session instruments');
+  }
+  return json;
+}
+
+List<dynamic> _list(Object? raw) =>
+    raw is List ? raw : throw const FormatException('expected a list');
+
+String _string(Object? raw) =>
+    raw is String ? raw : throw const FormatException('expected a string');
+
+int _int(Object? raw) =>
+    raw is int ? raw : throw const FormatException('expected an integer');
+
+bool _bool(Object? raw) =>
+    raw is bool ? raw : throw const FormatException('expected a boolean');
+
+List<int> _ints(Object? raw) => List<int>.unmodifiable(_list(raw).map(_int));
+
+bool _listEquals<T>(List<T> a, List<T> b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
+}
+
+bool _mapEquals<K, V>(Map<K, V> a, Map<K, V> b) =>
+    a.length == b.length &&
+    a.entries.every((e) => b.containsKey(e.key) && b[e.key] == e.value);

@@ -17,12 +17,24 @@ static void len_run(le_engine* e, const float* in, float* out, int n,
   }
 }
 
-/* A take of `n` frames of `pcm` (NULL: silence) on [ch], started now. */
+/* A take of `n` frames of `pcm` (NULL: silence) on [ch], started now.
+ * Over a master, a take longer than one loop uses the shared multiple that
+ * covers those frames. Multi Auto would stay on the master's span. */
 static void len_take(le_engine* e, int32_t ch, const float* pcm, int n) {
+  const int32_t base = e->clock.length;
+  int32_t restore = -1;
+  if (base > 0 && n > base) {
+    const int32_t k = (n + base - 1) / base;
+    restore = e->default_multiple;
+    CHECK(le_engine_set_default_multiple(e, k) == LE_OK);
+  }
   CHECK(le_engine_record(e, ch) == LE_OK);
   len_run(e, pcm, NULL, n, 64);
   CHECK(le_engine_record(e, ch) == LE_OK);
   drain(e);
+  if (restore >= 0) {
+    CHECK(le_engine_set_default_multiple(e, restore) == LE_OK);
+  }
 }
 
 /* Lets the callback apply what was posted, then files it (the snapshot read
@@ -101,12 +113,10 @@ static void len_expect_image(le_engine* e, int32_t ch, const float* want,
   len_expect_out(pcm, want, n);
 }
 
-/* Plan section 1.7: positional PCM i + 1 over 8 frames on track 1 under a
- * silent 8-frame master (Multi). Double keeps the playhead and repeats the
- * image; First half keeps the first; a second First half would make a half
- * base in Multi and is refused; Undo and Redo walk the exact images; an
- * overdub above the edit peels, the edit itself does not; and once track 1
- * is the only content its First half re-clocks the master. */
+/* Plan section 1.7, on Multi's shared span: positional PCM on track 1 under
+ * a silent master of the same length. Double and a half are refused while
+ * the other track holds that span. An overdub peels. Once track 1 is the
+ * only content, First half re-clocks the master. */
 static void test_length_worked_example(void) {
   printf("test_length_worked_example\n");
   le_engine* e = len_engine();
@@ -119,66 +129,20 @@ static void test_length_worked_example(void) {
   len_run(e, NULL, out, 5, 64);
   len_expect_out(out, pcm, 5);
 
-  /* 1. Double at index 5: 6, 7, 8 continue, then both copies. */
+  /* 1. Double would make this track twice the master while track 0 still
+   * holds the shared span. Multi refuses it and changes nothing. */
   const int32_t original = load_i32(&t->lanes[0].a_live);
-  CHECK(len_edit(e, 1, LE_LENGTH_DOUBLE) == LE_OK);
-  len_expect(e, 1, 16, 2, 0, 1, 0);
-  CHECK(t->undo_stack[0].kind == LE_HIST_LENGTH &&
-        t->undo_stack[0].slot == original && t->undo_stack[0].len == 8);
-  CHECK(t->outstanding_count == 0);
-  len_run(e, NULL, out, 11, 64);
-  for (int i = 0; i < 11; ++i) want[i] = pcm[(5 + i) % 8];
-  len_expect_out(out, want, 11);
-  le_engine_get_snapshot(e, &s);
-  CHECK(s.tracks[1].position_frames == 15); /* the copy, segment 1 */
-  CHECK(s.tracks[1].peel_depth == 0);       /* a Double is not a layer */
-  float doubled[16];
-  for (int i = 0; i < 16; ++i) doubled[i] = pcm[i % 8];
-  len_expect_image(e, 1, doubled, 16);
-  /* Export names each image at its own length. */
-  float img[32];
-  CHECK(le_engine_export_layer(e, 1, 0, 0, img, 32) == 8);
-  len_expect_out(img, pcm, 8);
-  CHECK(le_engine_export_layer(e, 1, 0, 1, img, 32) == 16);
-
-  /* 2. First half of the doubled image, at index 0 of its first copy. */
-  CHECK(len_edit(e, 1, LE_LENGTH_FIRST_HALF) == LE_OK);
-  len_expect(e, 1, 8, 1, 0, 2, 0);
-  CHECK(t->undo_stack[1].kind == LE_HIST_LENGTH && t->undo_stack[1].len == 16);
-  len_run(e, NULL, out, 16, 64);
-  for (int i = 0; i < 16; ++i) want[i] = pcm[i % 8];
-  len_expect_out(out, want, 16);
-
-  /* 3. A half base is not a Multi span while track 0 holds content. */
-  peel_history_image h = peel_history_snapshot(t);
+  peel_history_image held = peel_history_snapshot(t);
+  CHECK(len_edit(e, 1, LE_LENGTH_DOUBLE) == LE_ERR_MODE_MISMATCH);
+  peel_expect_unchanged(t, &held);
+  len_expect(e, 1, 8, 1, 0, 0, 0);
+  CHECK(load_i32(&t->lanes[0].a_live) == original);
+  /* A half would leave a shorter span than track 0. Refused the same way. */
   CHECK(len_edit(e, 1, LE_LENGTH_FIRST_HALF) == LE_ERR_MODE_MISMATCH);
   CHECK(len_edit(e, 1, LE_LENGTH_LAST_HALF) == LE_ERR_MODE_MISMATCH);
-  peel_expect_unchanged(t, &h);
-  CHECK(t->outstanding_count == 0);
+  len_expect(e, 1, 8, 1, 0, 0, 0);
 
-  /* 4. Undo, Undo, Redo, Redo through the command, each image exact. */
-  CHECK(le_engine_undo(e, 1) == LE_OK);
-  len_settle(e);
-  len_expect(e, 1, 16, 2, 0, 1, 1);
-  len_expect_image(e, 1, doubled, 16);
-  CHECK(t->redo_stack[0].kind == LE_HIST_LENGTH && t->redo_stack[0].len == 8);
-  CHECK(le_engine_export_layer(e, 1, 0, 2, img, 32) == 8); /* the redo image */
-  CHECK(le_engine_undo(e, 1) == LE_OK);
-  len_settle(e);
-  len_expect(e, 1, 8, 1, 0, 0, 2);
-  CHECK(load_i32(&t->lanes[0].a_live) == original);
-  len_expect_image(e, 1, pcm, 8);
-  CHECK(le_engine_export_layer(e, 1, 0, 1, img, 32) == 16);
-  CHECK(le_engine_export_layer(e, 1, 0, 2, img, 32) == 8);
-  CHECK(le_engine_redo(e, 1) == LE_OK);
-  len_settle(e);
-  len_expect(e, 1, 16, 2, 0, 1, 1);
-  CHECK(le_engine_redo(e, 1) == LE_OK);
-  len_settle(e);
-  len_expect(e, 1, 8, 1, 0, 2, 0);
-  len_expect_image(e, 1, pcm, 8);
-
-  /* 5. An overdub above the edits peels; the edit beneath it does not. */
+  /* An overdub peels; there is no length edit beneath it. */
   CHECK(le_engine_record(e, 1) == LE_OK);
   float half[8];
   for (int i = 0; i < 8; ++i) half[i] = .5f;
@@ -201,7 +165,7 @@ static void test_length_worked_example(void) {
   CHECK(len_edit(e, 1, LE_LENGTH_FIRST_HALF) == LE_OK);
   le_engine_get_snapshot(e, &s);
   CHECK(s.master_length_frames == 4);
-  len_expect(e, 1, 4, 1, 0, 4, 0); /* [LEN, LEN, PEEL, LEN] */
+  len_expect(e, 1, 4, 1, 0, 2, 0); /* [PEEL, LEN] */
   len_run(e, NULL, out, 12, 64);
   for (int i = 0; i < 12; ++i) want[i] = pcm[(next % 4 + i) % 4];
   len_expect_out(out, want, 12);
@@ -229,107 +193,43 @@ static void test_length_multiple_segments(void) {
         want[i] = pcm[start + (((skip - start) % 4 + 4) % 4 + i) % 4];
       }
       len_expect_out(out, want, 10);
-      /* Undo maps back into the full image: the kept region continues
-       * where the half was about to read. */
-      const int next = (((skip - start) % 4 + 4) % 4 + 10) % 4;
-      CHECK(le_engine_undo(e, 1) == LE_OK);
-      len_settle(e);
-      len_expect(e, 1, 8, 2, 0, 0, 1);
-      len_run(e, NULL, out, 12, 64);
-      for (int i = 0; i < 12; ++i) want[i] = pcm[(start + next + i) % 8];
-      len_expect_out(out, want, 12);
+      /* Undo would put the ×2 take back beside the 1× master. Refused. */
+      CHECK(le_engine_undo(e, 1) == LE_ERR_MODE_MISMATCH);
+      len_expect(e, 1, 4, 1, 0, 1, 0);
       le_engine_destroy(e);
     }
   }
-  /* Double at index 6 (segment 1): 7, 8, then the 16-frame image runs on. */
+  /* Double would leave a 4× take beside the 1× master. Refused. */
   le_engine* e = len_engine();
   len_take(e, 0, NULL, 4);
   float seq[8] = {1, 2, 3, 4, 5, 6, 7, 8};
   len_take(e, 1, seq, 8);
-  len_run(e, NULL, out, 6, 64);
-  CHECK(len_edit(e, 1, LE_LENGTH_DOUBLE) == LE_OK);
-  len_expect(e, 1, 16, 4, 0, 1, 0);
-  len_run(e, NULL, out, 2, 64);
-  CHECK(out[0] == 7 && out[1] == 8);
-  le_snapshot s;
-  le_engine_get_snapshot(e, &s);
-  CHECK(s.tracks[1].position_frames == 7);
-  len_run(e, NULL, out, 8, 64);
-  le_engine_get_snapshot(e, &s);
-  CHECK(s.tracks[1].position_frames == 15);
-  for (int i = 0; i < 8; ++i) CHECK(out[i] == seq[i]);
+  CHECK(len_edit(e, 1, LE_LENGTH_DOUBLE) == LE_ERR_MODE_MISMATCH);
+  len_expect(e, 1, 8, 2, 0, 0, 0);
   le_engine_destroy(e);
 }
 
-/* Multi, base 4, a k = 4 track: Last half keeps segments 2-3 as k = 2, so a
- * playhead in segment 1 or 3 must land in the kept segment at the same phase
- * (the new segment origin, start_iter). And a reversed track keeps its read
- * index through a Double: the origin is re-derived for the new length. */
+/* Multi refuses a length edit that would leave one track off the span the
+ * others already share: halving a ×4 take to ×2, or doubling a take that
+ * already matches the master. Sync still allows those ratios. */
 static void test_length_segment_and_origin(void) {
   printf("test_length_segment_and_origin\n");
-  float pcm[16], out[64], want[64];
+  float pcm[16];
   for (int i = 0; i < 16; ++i) pcm[i] = (float)(i + 1);
-  for (int next = 5; next <= 13; next += 8) {
-    for (int lead = 0; lead < 2; ++lead) {
-      le_engine* e = len_engine();
-      len_take(e, 0, NULL, 4);
-      len_run(e, NULL, NULL, 4 * lead, 64); /* vary the loop iteration */
-      len_take(e, 1, pcm, 16);
-      len_expect(e, 1, 16, 4, 0, 0, 0);
-      le_snapshot s;
-      for (int guard = 0; guard < 64; ++guard) {
-        len_run(e, NULL, NULL, 1, 1);
-        le_engine_get_snapshot(e, &s);
-        if ((s.tracks[1].position_frames + 1) % 16 == next) break;
-      }
-      CHECK((s.tracks[1].position_frames + 1) % 16 == next);
-      CHECK(len_edit(e, 1, LE_LENGTH_LAST_HALF) == LE_OK);
-      len_expect(e, 1, 8, 2, 0, 1, 0);
-      /* The segment moved, not the origin: the read stays on the segment
-       * grid the overdub write head uses. */
-      CHECK(e->tracks[1].head.origin == 0.0);
-      len_run(e, NULL, out, 12, 64);
-      for (int i = 0; i < 12; ++i) want[i] = pcm[8 + ((next - 8 + 8) % 8 + i) % 8];
-      len_expect_out(out, want, 12);
-      le_engine_destroy(e);
-    }
-  }
-  /* A forward Double from k = 1 after an odd or even number of base loops:
-   * the copy follows the current segment, with the origin still zero. */
-  for (int lead = 0; lead < 2; ++lead) {
-    le_engine* e = len_engine();
-    len_take(e, 0, NULL, 4);
-    len_take(e, 1, pcm, 4);
-    len_run(e, NULL, NULL, 4 * lead + 2, 64);
-    le_snapshot s;
-    le_engine_get_snapshot(e, &s);
-    const int cur = (s.tracks[1].position_frames + 1) % 4;
-    CHECK(len_edit(e, 1, LE_LENGTH_DOUBLE) == LE_OK);
-    CHECK(e->tracks[1].head.origin == 0.0);
-    len_run(e, NULL, out, 1, 64);
-    le_engine_get_snapshot(e, &s);
-    CHECK(s.tracks[1].position_frames == cur);
-    le_engine_destroy(e);
-  }
-  /* Reversed Double: the next read index is kept, in the first copy. */
-  for (int steps = 1; steps <= 7; steps += 2) {
-    le_engine* e = len_engine();
-    len_take(e, 0, NULL, 8);
-    len_take(e, 1, pcm, 8);
-    uint64_t rid = 0;
-    CHECK(le_engine_toggle_reverse(e, 1, &rid) == LE_OK);
-    drain(e);
-    len_run(e, NULL, NULL, steps, 64);
-    le_snapshot s;
-    le_engine_get_snapshot(e, &s);
-    const int cur = (s.tracks[1].position_frames + 7) % 8; /* reading down */
-    CHECK(len_edit(e, 1, LE_LENGTH_DOUBLE) == LE_OK);
-    len_run(e, NULL, out, 1, 64);
-    le_engine_get_snapshot(e, &s);
-    CHECK(s.tracks[1].position_frames == cur);
-    CHECK(out[0] == pcm[cur]);
-    le_engine_destroy(e);
-  }
+  le_engine* e = len_engine();
+  len_take(e, 0, NULL, 4);
+  len_take(e, 1, pcm, 16);
+  len_expect(e, 1, 16, 4, 0, 0, 0);
+  CHECK(len_edit(e, 1, LE_LENGTH_LAST_HALF) == LE_ERR_MODE_MISMATCH);
+  len_expect(e, 1, 16, 4, 0, 0, 0);
+  le_engine_destroy(e);
+
+  e = len_engine();
+  len_take(e, 0, NULL, 4);
+  len_take(e, 1, pcm, 4);
+  CHECK(len_edit(e, 1, LE_LENGTH_DOUBLE) == LE_ERR_MODE_MISMATCH);
+  len_expect(e, 1, 4, 1, 0, 0, 0);
+  le_engine_destroy(e);
 }
 
 /* Sync, silent 16-frame primary: a division 2 halves to a division 4 that
@@ -659,8 +559,12 @@ static void test_length_callback_refusals(void) {
   len_expect(e, 1, 1000, 1, 0, 0, 0);
   len_run(e, NULL, NULL, 2 * 480, 64);
   CHECK(t->seam_capture == 0);
+  /* The other track holds the same span, so Double is refused. Alone, it
+   * re-clocks. */
+  CHECK(le_engine_clear(e, 0) == LE_OK);
+  drain(e);
   CHECK(len_edit(e, 1, LE_LENGTH_DOUBLE) == LE_OK);
-  len_expect(e, 1, 2000, 2, 0, 1, 0);
+  len_expect(e, 1, 2000, 1, 0, 1, 0);
   le_engine_destroy(e);
 
   /* A sibling's capture posted just before the edit: control still counts
@@ -886,6 +790,9 @@ static void test_length_perf_fact(void) {
   CHECK(perf_arm_dir(e, dir) == LE_OK);
   drain(e);
   len_run(e, NULL, NULL, 8, 64);
+  /* Sync allows a 2× take. Multi would refuse it beside the master. */
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  drain(e);
   CHECK(len_edit(e, 1, LE_LENGTH_DOUBLE) == LE_OK);
   const int32_t doubled = load_i32(&e->tracks[1].lanes[0].a_live);
   len_run(e, NULL, NULL, 8, 64);
@@ -952,6 +859,9 @@ static void test_length_seam_race(void) {
   le_snapshot s;
   le_engine_get_snapshot(e, &s);
   len_run(e, NULL, NULL, (1000 - s.master_position_frames) % 1000, 64);
+  /* Sync admits a 2× take. Multi would refuse it beside this master. */
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  drain(e);
   CHECK(le_engine_record(e, 1) == LE_OK);
   len_run(e, pcm, NULL, 1000, 64);
   CHECK(le_engine_record(e, 1) == LE_OK);
@@ -1260,6 +1170,8 @@ static void test_length_session_round_trip(void) {
   le_engine* live = len_engine();
   len_take(live, 0, NULL, 8);
   len_take(live, 1, pcm, 8);
+  CHECK(le_engine_set_looper_mode(live, LE_LOOPER_MODE_SYNC) == LE_OK);
+  drain(live);
   CHECK(len_edit(live, 1, LE_LENGTH_DOUBLE) == LE_OK);
   float doubled[16];
   CHECK(le_engine_export_track(live, 1, doubled, 16) == 16);
@@ -1282,6 +1194,10 @@ static void test_length_session_round_trip(void) {
   CHECK(len_recall(e, 1, &h) == LE_OK);
   CHECK(le_engine_commit_session(e, 8, 0) == LE_OK);
   len_settle(e);
+  /* The history was made in Sync: a 16-frame undo beside the 8-frame master
+   * is not a Multi span. */
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  drain(e);
   len_expect(e, 1, 16, 2, 0, 1, 1);
   len_expect_image(e, 1, doubled, 16);
   CHECK(t->undo_stack[0].kind == LE_HIST_LENGTH && t->undo_stack[0].len == 8 &&

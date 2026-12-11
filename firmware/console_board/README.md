@@ -12,7 +12,7 @@ runs the encoder and the ring. segno runs the behavior machine.
 | Signal | GPIO | Notes |
 |---|---|---|
 | Link TX / RX | GP16 / GP17 | UART0 → Pi uart3 (GPIO8/9, `/dev/ttyAMA3`), 115200 8N1 |
-| Footswitches | GP2–GP4, GP12, GP6–GP11 | REC/PLAY (GP2), STOP (GP3), UNDO (GP4), MODE (GP12), TRACK1–4 (GP6–GP9), CLEAR (GP10), BANK (GP11). Internal pull-up, active low, 8 ms stable-edge debounce. MODE moved from GP5 in firmware 2.4 (#1388): GP5 died on the first unit, and the board design moves SW_MODE to GP12 too. GP5 is left unconfigured |
+| Footswitches | GP2–GP11 | REC/PLAY (GP2), STOP (GP3), UNDO (GP4), MODE (GP5), TRACK1–4 (GP6–GP9), CLEAR (GP10), BANK (GP11). Internal pull-up, active low, 8 ms stable-edge debounce. Firmware 2.9 reads MODE on GP5 again, which is where the built v3 board wires SW_MODE. Firmware 2.4 had moved that read to GP12 after one Pico's GP5 died (#1388) |
 | Ring link | GP13 / GP14 | J6 pins 3/4: PIO UART to the ring carrier's XIAO RP2350, 115200 — GP13 drives, GP14 listens. R11/R12 pull both lines up to the Pico's own 3V3, so the link idles high while the Pi is off. Private protocol: `firmware/libraries/SegnoRing/src/ring_link.h` |
 | Indicator data | GP18 | via 74AHCT125 → J24 (`PILLS`) pin 2, **80** GRB WS2812 pixels, eight per pill, sent with PIO/DMA |
 | CTRL1 / CTRL2 tip | GP26 / GP27 | ADC0 / ADC1: a footswitch at the rails, an expression pedal's wiper between them. The first press on a jack the board has not yet classified is held 200 ms (a plug sliding in drags the tip low the same way); once the jack is known to hold a footswitch, edges are debounced at 8 ms and sent at once |
@@ -73,7 +73,7 @@ console's and reports what was negotiated:
   (not read, matches, written, write failed) and the live contract from the
   chip's RDO and negotiated-voltage register.
 
-- **Then, at 20 V, it takes the rest of the offer** (firmware 2.9, SEG-136).
+- **Then, at 20 V, it takes the rest of the offer** (firmware 2.10, SEG-136).
   The chip reads its NVM only at power-up, so a contract from before the
   profile (the shipped 20 V / 1 A, or PDO2's 3 A) stays until the trigger
   loses power. `pd_trigger_renegotiate` does not wait for that: when the
@@ -89,7 +89,7 @@ console's and reports what was negotiated:
   PDOs from NVM at every power-up, so a soft reset on every boot could
   restart the console in a loop behind a source that answers with a hard
   reset. A mismatch contract is left alone. A board provisioned by firmware
-  2.3 to 2.8 with a short contract still needs one power cycle.
+  2.3 to 2.9 with a short contract still needs one power cycle.
 
 A source that answers the soft reset with a hard reset drops VBUS, and the
 console restarts once; the chip then powers up on the new NVM and takes the
@@ -381,7 +381,7 @@ without the app, watch the hellos arrive:
 
 ```sh
 stty -F /dev/ttyAMA3 115200 raw -echo
-od -An -tx1 -w7 -v /dev/ttyAMA3    # a5 03 03 0c 02 09 07 (HELLO, protocol 12, fw 2.9), once a second
+od -An -tx1 -w7 -v /dev/ttyAMA3    # a5 03 03 0c 02 0a 04 (HELLO, protocol 12, fw 2.10), once a second
 ```
 
 ## Bring-up record

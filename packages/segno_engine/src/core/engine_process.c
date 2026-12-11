@@ -1862,7 +1862,8 @@ static int le_take_taper_ends(const le_engine* e, le_track* t, int32_t len,
   /* The write head's wrap (mix_tracks_frame, le_truncate_capture_tail). A
    * wrap onto a length other than the loop's is not a layout this can reason
    * about, so it is left as recorded. */
-  const int32_t k = le_effective_multiple(e, ch);
+  int32_t k = le_effective_multiple(e, ch);
+  if (le_multi_auto_span(e)) k = 1;
   const int32_t wrap = (k >= 1 && e->clock.length > 0) ? k * e->clock.length : 0;
   if (wrap > 0 && wrap != len) return 0;
   int32_t start = t->record_start - offset;
@@ -1871,8 +1872,34 @@ static int le_take_taper_ends(const le_engine* e, le_track* t, int32_t len,
   /* Linear writes past the rounded length are outside the loop. */
   if (wrap == 0 && end > len) end = len;
   const int32_t span = end - start;
-  if (span <= 0 || span >= len) return 0;
+  if (span <= 0) return 0;
   const int32_t f = seam_xfade_frames(e);
+  /* A wrapped take past one loop holds the last revolution. Where that
+   * revolution stopped, the newest audio meets audio from a loop earlier.
+   * An exact number of laps meets on the boundary and is left to the seam. */
+  if (span >= len) {
+    if (span % len == 0) return 0;
+    const int32_t extra = span % len;
+    const int32_t older = len - extra;
+    if (f <= 0 || extra < 4 * f || older < 4 * f) return 1;
+    const int32_t last = (end - 1) % len;
+    const int32_t join = end % len;
+    *out_tail_end = last + 1;
+    const int32_t n = le_lanes_active(t);
+    for (int32_t l = 0; l < n; ++l) {
+      le_lane* ln = &t->lanes[l];
+      const int32_t live = load_i32(&ln->a_live);
+      float* b = ln->pool[live];
+      if (b == NULL || ln->pool_cap[live] < len) continue;
+      le_plane_fade_in_at(b, join, len, f);
+    }
+    le_heard_op((le_engine*)e, t,
+                (le_heard_rec){.kind = LE_HEARD_REC_FADE_IN,
+                               .slot = (int16_t)load_i32(&t->lanes[0].a_live),
+                               .slot2 = -1, .a = join, .b = len, .c = f});
+    le_lanes_fade_out_to((le_engine*)e, t, -1, last, len, f);
+    return 1;
+  }
   if (f <= 0 || span < 4 * f) return 1;
   start %= len;
   const int32_t last = (end - 1) % len;
@@ -2195,10 +2222,10 @@ static inline int le_is_reestablishing_primary(le_engine* e, int32_t ch) {
  *   - Sync/Band, but [t] IS the crowned primary re-recording into an
  *     e->clock a sibling keeps alive (le_is_reestablishing_primary, BUG 4):
  *     forced to exactly one base loop — see that predicate's doc.
- *   - Otherwise (today's behavior, unchanged): rounds the length UP to the
- *     nearest whole base loop (the locked #4 behaviour), per
- *     le_effective_multiple (engine_private.h — shared with the control
- *     thread's first-wrap pre-arm gate, which predicts this finalize). */
+ *   - Otherwise: le_effective_multiple. In Multi that is the one shared
+ *     multiple (Auto is exactly one base loop, so a later take stays on the
+ *     master's span). Outside Multi, a per-track override or the global
+ *     default fixes K, and 0 rounds the length UP to whole base loops. */
 static void finalize_new_track(le_engine* e, le_track* t, int32_t end_state,
                                uint64_t frame, int allow_fold) {
   const int32_t ch = (int32_t)(t - e->tracks);
@@ -2249,9 +2276,12 @@ static void finalize_new_track(le_engine* e, le_track* t, int32_t end_state,
     store_i32(&t->a_multiple, 1);
     le_track_set_len(t, base);
   } else {
-    /* A forced multiple fixes the length to exactly K base loops; 0 (auto)
-     * rounds up to whole base loops based on how much was recorded. */
-    const int32_t forced = le_effective_multiple(e, ch);
+    /* A positive le_effective_multiple fixes the length to exactly K base
+     * loops. Multi Auto is one base loop, the span every track shares, not
+     * a round-up past it. Outside Multi, 0 rounds up from how far the
+     * phase-locked head reached. */
+    int32_t forced = le_effective_multiple(e, ch);
+    if (le_multi_auto_span(e)) forced = 1;
     int32_t k = forced > 0 ? forced : (t->record_pos + base - 1) / base;
     const int32_t maxk = e->max_loop_frames / base;
     if (k < 1) k = 1;
@@ -4338,7 +4368,8 @@ static void le_truncate_capture_tail(le_engine* e, le_track* t, int32_t drop) {
   if (drop <= 0 || drop > t->record_pos) return;
   const int32_t ch = (int32_t)(t - e->tracks);
   const int32_t offset = load_i32(&e->a_record_offset);
-  const int32_t k = le_effective_multiple(e, ch);
+  int32_t k = le_effective_multiple(e, ch);
+  if (le_multi_auto_span(e)) k = 1;
   const int32_t known_len =
       (k >= 1 && e->clock.length > 0) ? k * e->clock.length : 0;
   const int32_t lanes = le_lanes_active(t);
@@ -5956,17 +5987,26 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
           atomic_load_explicit(&t->a_audio_rev, memory_order_relaxed) ==
               cmd->length.audio_rev) {
         int others = 0;
+        int32_t multi_span = 0;
+        int span_split = 0;
         for (int32_t c = 0; c < e->track_count; ++c) {
-          if (c != ch && load_i32(&e->tracks[c].a_state) != LE_TRACK_EMPTY) {
-            others = 1;
-          }
+          const int32_t st_c = load_i32(&e->tracks[c].a_state);
+          if (c == ch || st_c == LE_TRACK_EMPTY) continue;
+          others = 1;
+          /* A capture publishes its position, not a finished length. */
+          if (st_c == LE_TRACK_RECORDING) continue;
+          const int32_t sibling = load_i32(&e->tracks[c].lanes[0].a_len);
+          if (sibling <= 0) continue;
+          if (multi_span == 0) multi_span = sibling;
+          else if (multi_span != sibling) span_split = 1;
         }
+        if (span_split) multi_span = -1;
         verdict = le_length_fit_check(load_i32(&e->a_looper_mode),
                                       e->clock.length,
                                       load_i32(&e->a_loop_beats), others,
                                       load_i32(&e->a_primary_track) == ch,
-                                      cmd->length.len, e->max_loop_frames,
-                                      &fit);
+                                      multi_span, cmd->length.len,
+                                      e->max_loop_frames, &fit);
         if (verdict == LE_OK && (fit.multiple != cmd->length.multiple ||
                                  fit.divisor != cmd->length.divisor ||
                                  fit.reclock != cmd->length.reclock)) {
@@ -7199,7 +7239,8 @@ static void perf_tap_raw_block(le_engine* e, uint32_t frames) {
     const int device = !instrument && in != NULL && c < ch_in;
     le_audio_ring* ring = &e->perf_raw_ring[c];
     for (uint32_t f = 0; f < frames; ++f) {
-      const float x = instrument ? le_instrument_source_sample(e, c, f)
+      /* The raw tap is one channel per source: an instrument's mono sum. */
+      const float x = instrument ? le_instrument_source_mono(e, c, f)
                       : device   ? in[(size_t)f * (size_t)ch_in + (size_t)c]
                                  : 0.0f;
       if (!le_audio_ring_push_frame(ring, &x, 1)) {
@@ -7721,7 +7762,10 @@ static inline LE_AUDIO_HOT_AT(1) void advance_transport_frame(le_engine* e, int 
       tr->record_pos++;
       const int32_t eff = le_effective_multiple(e, t);
       const int32_t base = e->clock.length;
-      if (eff >= 1 && tr->record_pos - tr->record_start >= eff * base) {
+      /* Multi Auto wraps inside the span and waits for the press. An
+       * explicit shared multiple ends on its own and continues into overdub. */
+      if (!le_multi_auto_span(e) && eff >= 1 &&
+          tr->record_pos - tr->record_start >= eff * base) {
         finalize_new_track(e, tr, LE_TRACK_OVERDUBBING, frame, 1);
       } else if (tr->record_pos >= e->max_loop_frames) {
         finalize_new_track(e, tr, LE_TRACK_OVERDUBBING, frame, 1);
@@ -8805,8 +8849,11 @@ static inline int process_input_frame(le_engine* e, const float* in,
       const int source = load_i32(&t->lanes[l].a_input_channel);
       float value;
       if (le_source_is_instrument(source)) {
-        /* An instrument arms the take like a jack (#1197). */
-        value = fabsf(le_instrument_source_sample(e, source, f));
+        /* An instrument arms the take like a jack (#1197), on its louder
+         * channel. */
+        float il, ir;
+        le_instrument_source_frame(e, source, f, &il, &ir);
+        value = fabsf(il) > fabsf(ir) ? fabsf(il) : fabsf(ir);
       } else {
         if (source < 0 || source >= ch_in || source >= LE_MAX_CHANNELS ||
             (excluded & (1u << source))) continue;
@@ -8922,9 +8969,10 @@ static inline void mix_monitors_frame(
     if (mon_has_fx[c]) {
       ml = par->mon_l[c][i];
       mr = par->mon_r[c][i];
+    } else if (instrument) {
+      le_instrument_source_frame(e, c, f, &ml, &mr);
     } else {
-      ml = instrument ? le_instrument_source_sample(e, c, f)
-                      : in[f * ch_in + c];
+      ml = in[f * ch_in + c];
       mr = ml;
     }
     ml *= mon_vol[c] * mon_gl[c];
@@ -10022,11 +10070,12 @@ LE_AUDIO_HOT_AT(4) void mix_tracks_frame_heard(
      * position) and latency-compensated by dropping the first `offset`
      * frames so it aligns with what the player heard. With a fixed multiple
      * the final length (K*base) is already known, so the head wraps into it:
-     * audio captured past the loop top lands at its heard phase instead of
-     * beyond the final length, where finalize would silently orphan it (a
-     * mid-loop take used to lose everything recorded after the top). Auto
-     * (K == 0) stays linear — finalize rounds the length up instead, so
-     * nothing is dropped. A negative head (capture inside the latency window
+ * audio captured past the loop top lands at its heard phase instead of
+ * beyond the final length, where finalize would silently orphan it (a
+ * mid-loop take used to lose everything recorded after the top). Multi
+ * Auto wraps at one master loop the same way. Outside Multi, Auto
+ * (K == 0) stays linear and finalize rounds the length up, so nothing
+ * is dropped. A negative head (capture inside the latency window
      * of a press near the top) stays dropped: the pre-press slice is silent
      * by design. */
     int32_t rec_w = -1;
@@ -10035,7 +10084,8 @@ LE_AUDIO_HOT_AT(4) void mix_tracks_frame_heard(
         rec_w = tr->record_pos;
       } else {
         rec_w = tr->record_pos - offset;
-        const int32_t k = le_effective_multiple(e, t);
+        int32_t k = le_effective_multiple(e, t);
+        if (le_multi_auto_span(e)) k = 1;
         const int32_t known_len = k >= 1 ? k * e->clock.length : 0;
         if (known_len > 0 && rec_w >= known_len) rec_w %= known_len;
       }
@@ -10289,8 +10339,9 @@ LE_AUDIO_HOT_AT(4) void mix_tracks_frame_heard(
          * path, the meters and the trigger read the untrimmed input. */
         insample = in[f * ch_in + ic] * in_trim[ic];
       } else if (le_source_is_instrument(ic)) {
-        /* An instrument source (#1197): its bus, no trim. */
-        insample = le_instrument_source_sample(e, ic, f);
+        /* An instrument source (#1197): its bus's mono sum, no trim. The
+         * heard image keeps its stereo (le_heard_input). */
+        insample = le_instrument_source_mono(e, ic, f);
       }
 
       /* Real-time null-guard: a lane whose buffer is not yet allocated (the
@@ -11018,7 +11069,7 @@ uint32_t le_trk_jobs_begin(le_engine* e, int tc, const int32_t* lane_n,
   e->trk_job_tc = tc;
   e->trk_jobs_live = (uint32_t)((1u << tc) - 1u);
 #ifdef LE_NATIVE_TESTS
-  ++le_test_trk_jobs_blocks;
+  ++e->trk_job_blocks;
 #endif
   return chained;
 }
@@ -11522,8 +11573,8 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
 
   /* Instruments (#1197): parameter changes and the note rings in posting
    * order before the MIDI drain, so a MIDI note meets a patch posted ahead
-   * of it (review L2); then this block of every instrument's bus, ahead of
-   * the frame loop. */
+   * of it (review L2); then the voice limit over all of the block's notes
+   * and this block of every instrument's bus, ahead of the frame loop. */
   le_instruments_apply(e);
   le_midi_ports_drain(e);
   le_instruments_render(e, frames);
@@ -12221,7 +12272,8 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
         } else {
           captured = rp - tr->record_start;
           const int32_t eff = le_effective_multiple(e, t);
-          if (eff >= 1) target = eff * e->clock.length;
+          if (le_multi_auto_span(e)) target = e->clock.length;
+          else if (eff >= 1) target = eff * e->clock.length;
         }
         if (captured < 0) captured = 0;
       }

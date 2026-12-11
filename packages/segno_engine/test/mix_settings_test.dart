@@ -27,6 +27,50 @@ void main() {
     expect(payload.ref.input_trim[1], LE_MAX_INPUT_TRIM);
   });
 
+  group('the source space (#1197)', () {
+    test('lane inputs and monitors take every source, an instrument slot '
+        'included', () {
+      const last = kMaxSources - 1;
+      expect(kMaxSources, kInstrumentSourceBase + kMaxInstruments);
+      expect(
+        EngineMixSettings(
+          revision: 1,
+          laneInputs: {(0, 0): kInstrumentSourceBase, (0, 1): last},
+          monitors: {kInstrumentSourceBase: (gain: 0.75, pan: -0.5)},
+        ).isValid,
+        isTrue,
+      );
+      expect(
+        EngineMixSettings(
+          revision: 1,
+          laneInputs: {(0, 0): kMaxSources},
+        ).isValid,
+        isFalse,
+      );
+      expect(
+        EngineMixSettings(
+          revision: 1,
+          monitors: {kMaxSources: (gain: 1, pan: 0)},
+        ).isValid,
+        isFalse,
+      );
+    });
+
+    test('trim stays on the device channels', () {
+      expect(
+        EngineMixSettings(revision: 1, trims: {kMaxChannels - 1: 1}).isValid,
+        isTrue,
+      );
+      expect(
+        EngineMixSettings(
+          revision: 1,
+          trims: {kInstrumentSourceBase: 1},
+        ).isValid,
+        isFalse,
+      );
+    });
+  });
+
   test('the next Float32 above the native trim maximum is rejected', () {
     final bits = ByteData(4)..setFloat32(0, LE_MAX_INPUT_TRIM);
     bits.setUint32(0, bits.getUint32(0) + 1);

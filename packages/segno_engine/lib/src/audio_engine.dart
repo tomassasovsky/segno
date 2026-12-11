@@ -1914,6 +1914,30 @@ abstract interface class InstrumentHost {
     required double value,
   });
 
+  /// Gives instrument [slot] [device] with [values] (exactly
+  /// [InstrumentDevice.params] of them, in the device's native parameter
+  /// order and the units its presets store; each clamped to its range), in
+  /// place of a patch or another device, whose voices fade out. Returns
+  /// [EngineResult.invalid] for a wrong count or a NaN value,
+  /// [EngineResult.capacity] when the event ring is full (nothing changed:
+  /// retry), [EngineResult.notRunning] before the engine is configured.
+  EngineResult setInstrumentDevice({
+    required int slot,
+    required InstrumentDevice device,
+    required List<double> values,
+  });
+
+  /// Sets parameter [param] (an index in the device's native order) of the
+  /// device [slot] plays to [value] (clamped to its range), applied from the
+  /// next block. [EngineResult.noInstrument] when the slot plays no device,
+  /// [EngineResult.invalid] for a parameter the device does not have or a
+  /// NaN value.
+  EngineResult setInstrumentDeviceParam({
+    required int slot,
+    required int param,
+    required double value,
+  });
+
   /// Limits the sounding voices of all instruments together to [limit]
   /// (`1..kMaxVoiceLimit`); lowering it fades the excess. 32 after configure.
   EngineResult setVoiceLimit(int limit);

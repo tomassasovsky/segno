@@ -48,6 +48,7 @@ import 'package:segno/common/on_screen_keyboard/on_screen_keyboard_host.dart';
 import 'package:segno/console_leds/cubit/console_leds_cubit.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_sessions.dart';
+import 'package:segno/instruments/view/computer_keys_host.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/application/record_settings.dart';
@@ -111,6 +112,7 @@ class App extends StatefulWidget {
     required this.console,
     required this.fxCatalogue,
     this.instrumentRepository,
+    this.abletonLibrary,
     this.audioRecoveryConfig,
     this.appliance = false,
     super.key,
@@ -205,6 +207,10 @@ class App extends StatefulWidget {
   /// The instruments' engine side (#1197), sharing the engine; null runs
   /// the app without instruments (tests that do not need them).
   final InstrumentRepository? instrumentRepository;
+
+  /// The Live device presets on Internal and the mounted drives (SEG-109);
+  /// null runs the app without them (tests that do not need them).
+  final AbletonLibraryRepository? abletonLibrary;
 
   @override
   State<App> createState() => _AppState();
@@ -568,6 +574,12 @@ class _AppState extends State<App> {
         RepositoryProvider.value(value: widget.consoleFacts),
         RepositoryProvider.value(value: widget.cpuLoad),
         RepositoryProvider.value(value: _storage),
+        // The instruments' settings, for the Instruments page; absent in a
+        // build without instruments.
+        if (_runtime.instruments case final instruments?)
+          RepositoryProvider.value(value: instruments),
+        if (widget.abletonLibrary case final library?)
+          RepositoryProvider.value(value: library),
         // The one guard table (#1198), for the owners the views build: the
         // Library's exports and backups enter transfer guards on what
         // they read, and touch calibration holds its own guard.
@@ -1432,9 +1444,13 @@ class _AppViewState extends State<_AppView> {
         // this every TextField on it is dead — including the Wi-Fi password
         // field. Inside the brightness wrapper so the keys dim with
         // everything else.
+        // Desktop builds play instruments from the computer keyboard, on
+        // every route (#1197 D9).
         final typed = EncoderNavigation(
-          child: OnScreenKeyboardHost(
-            child: AppTextDefaults(child: child ?? const SizedBox.shrink()),
+          child: ComputerKeysHost(
+            child: OnScreenKeyboardHost(
+              child: AppTextDefaults(child: child ?? const SizedBox.shrink()),
+            ),
           ),
         );
         return BlocBuilder<DisplayBrightnessCubit, DisplayBrightnessState>(

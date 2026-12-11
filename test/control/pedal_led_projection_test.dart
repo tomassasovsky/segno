@@ -389,6 +389,34 @@ void main() {
     );
   });
 
+  test("Mixer lights an instrument's pedal on the page it sits on (#1197)", () {
+    const keys = LiveSource.instrument(
+      slot: 0,
+      instrument: 'keys',
+      name: 'Electric keys',
+    );
+    // Four jacks fill page 1; the instrument is the first channel of page 2.
+    const looper = LooperState(
+      status: EngineStatus(
+        inputChannels: 4,
+        isConnected: true,
+        devicePresent: true,
+      ),
+      liveSources: [keys],
+    );
+    final overlay = ControlState(
+      mode: InteractionMode.mixer,
+      footMixer: FootMixerSelection(
+        domain: FootMixerDomain.inputs,
+        page: 1,
+        channel: keys.source,
+      ),
+    );
+    final lights = _lights(looper, overlay);
+    expect(lights[PedalButton.track1], PedalLedState.selected);
+    expect(lights[PedalButton.track2], isNull);
+  });
+
   test('Tuner lights the tuned input, Stop while muted, a later page', () {
     const overlay = ControlState(mode: InteractionMode.tuner);
     final lights = _lights(
