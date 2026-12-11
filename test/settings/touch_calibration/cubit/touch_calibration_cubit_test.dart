@@ -1,11 +1,15 @@
 import 'dart:async';
 
+import 'package:bloc_test/bloc_test.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:operation_guards/operation_guards.dart';
+import 'package:readout_repository/readout_repository.dart';
+import 'package:screen_link_client/screen_link_client.dart';
 import 'package:segno/settings/touch_calibration/cubit/touch_calibration_cubit.dart';
-import 'package:touch_calibration_client/touch_calibration_client.dart';
+import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 
+import '../../../helpers/link_streams.dart';
 import '../fake_touch_calibration_client.dart';
 
 const _capture = <TouchPoint>[
@@ -17,6 +21,22 @@ const _capture = <TouchPoint>[
 ];
 const _test = <TouchPoint>[(x: 0.3, y: 0.3), (x: 0.7, y: 0.7)];
 
+/// A Track display link that records the targets drawn on it, and answers
+/// whether it is reachable.
+class _Link extends NoopMainScreenLink with LinkStreams {
+  bool linked = true;
+  final shown = <({TouchPoint? target, String label})>[];
+
+  @override
+  Future<bool> showCalibrationTarget(
+    TouchPoint? target, {
+    String label = '',
+  }) async {
+    shown.add((target: target, label: label));
+    return linked;
+  }
+}
+
 /// Taps that land shifted right and down from where they were aimed.
 const _skew = TouchMatrix(1, 0, 0.05, 0, 1, 0.03);
 
@@ -25,7 +45,7 @@ void main() {
   late GuardRegistry guards;
 
   TouchCalibrationCubit cubit() => TouchCalibrationCubit(
-    client: client,
+    calibration: TouchCalibrationRepository(client: client),
     guards: guards,
     screen: TouchScreen.readout,
     captureTargets: _capture,
@@ -535,6 +555,83 @@ void main() {
       _close(async, c);
       expect(client.calls.last, 'restore readout');
       expect(client.inForce, isNull);
+    });
+  });
+  group('the Track display', () {
+    late _Link link;
+
+    setUp(() => link = _Link());
+
+    TouchCalibrationCubit onTrackDisplay() => TouchCalibrationCubit(
+      calibration: TouchCalibrationRepository(client: client),
+      guards: guards,
+      screen: TouchScreen.readout,
+      captureTargets: _capture,
+      testTargets: _test,
+      readout: ReadoutRepository(link: link),
+    );
+
+    blocTest<TouchCalibrationCubit, TouchCalibrationState>(
+      'a tap there reaches the calibration',
+      build: onTrackDisplay,
+      act: (c) async {
+        c.start();
+        await pumpEventQueue();
+        link.taps.add(_capture.first);
+      },
+      skip: 1,
+      expect: () => [
+        TouchCalibrationState(
+          phase: TouchCalibrationPhase.capture,
+          step: 1,
+          steps: _capture.length,
+          target: _capture[1],
+        ),
+      ],
+    );
+
+    blocTest<TouchCalibrationCubit, TouchCalibrationState>(
+      'mirrors the target and its label there',
+      build: onTrackDisplay,
+      act: (c) async {
+        c.mirror(_capture.first, label: '1 of 5');
+        await pumpEventQueue();
+      },
+      expect: () => <TouchCalibrationState>[],
+      verify: (_) => expect(link.shown, [
+        (target: _capture.first, label: '1 of 5'),
+        // And clears it when the calibration closes.
+        (target: null, label: ''),
+      ]),
+    );
+
+    blocTest<TouchCalibrationCubit, TouchCalibrationState>(
+      'a Track display that cannot be reached ends the calibration',
+      build: onTrackDisplay,
+      act: (c) async {
+        c.start();
+        await pumpEventQueue();
+        link.linked = false;
+        c.mirror(_capture.first, label: '1 of 5');
+        await pumpEventQueue();
+      },
+      verify: (c) => expect(c.state.phase, TouchCalibrationPhase.reverted),
+    );
+
+    test('close clears the target there and stops taking its taps', () async {
+      final c = onTrackDisplay();
+      expect(link.taps.hasListener, isTrue);
+      await c.close();
+      expect(link.taps.hasListener, isFalse);
+      expect(link.shown.last, (target: null, label: ''));
+    });
+
+    test('the main display draws nothing on the Track display', () async {
+      final c = cubit()..mirror(_capture.first, label: '1 of 5');
+      await pumpEventQueue();
+      await c.close();
+      expect(link.shown, isEmpty);
+      expect(link.taps.hasListener, isFalse);
     });
   });
 }

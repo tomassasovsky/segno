@@ -11,7 +11,9 @@ app needs to build one (`createWifiClient`, `WifiStatus`, `WifiNetwork`,
 ```dart
 import 'package:wifi_repository/wifi_repository.dart';
 
-final wifi = WifiRepository(client: createWifiClient());
+final wifi = WifiRepository(
+  client: createWifiClient(run: runProcess, start: startHelper),
+);
 
 if (wifi.isSupported) {
   final status = await wifi.status();

@@ -64,7 +64,11 @@ void main() {
     expect(looper.record(), EngineResult.notReady);
     engine.pump(frames: 0);
     expect(await looper.settleMixSettings(), EngineResult.ok);
-    session = SessionRepository(guards: GuardRegistry(), engine: engine);
+    session = SessionRepository(
+      guards: GuardRegistry(),
+      engine: engine,
+      syncDirectory: (_) {},
+    );
     tempDir = Directory.systemTemp.createTempSync('segno_layers_session');
     pumpDriver = Timer.periodic(poll, (_) => engine.pump(frames: 0));
   });
@@ -226,6 +230,8 @@ void main() {
     engine.pump(frames: loopFrames, input: 0.25);
     expect(looper.record(), EngineResult.ok); // the one-loop master
     engine.pump(frames: loopFrames); // into the master's second lap
+    // Multi Auto stays on one loop. This take is an explicit two.
+    expect(looper.setDefaultMultiple(multiple: 2), EngineResult.ok);
     expect(looper.record(channel: 1), EngineResult.ok);
     for (var lap = 0; lap < 2; lap++) {
       engine.pump(frames: loopFrames, input: 0.75);

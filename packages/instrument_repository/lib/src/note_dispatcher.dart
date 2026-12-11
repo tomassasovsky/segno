@@ -1,4 +1,5 @@
 import 'package:instrument_repository/src/models/instrument.dart';
+import 'package:meta/meta.dart';
 import 'package:segno_engine/segno_engine.dart';
 
 /// A release the engine could not take yet: retried until accepted.
@@ -11,11 +12,23 @@ typedef _Owed = ({int token, int? sustainSlot});
 /// and its release is then a harmless no-op.
 class NoteDispatcher {
   /// Creates a [NoteDispatcher] over [_engine]; [_instruments] reads the
-  /// current definitions.
-  new({required this._engine, required this._instruments});
+  /// current definitions. Only the instrument repository makes one.
+  @internal
+  new({
+    required this._engine,
+    required this._instruments,
+    this._started,
+    this._sustainChanged,
+  });
 
   final InstrumentHost _engine;
   final List<Instrument> Function() _instruments;
+
+  /// Told what the engine answered each note start, by instrument id.
+  final void Function(String id, EngineResult result)? _started;
+
+  /// Told when a sustain contributor starts or ends.
+  final void Function()? _sustainChanged;
   int _lastToken = 0;
   final List<_Owed> _owed = [];
   final Map<String, List<int>> _keysDown = {};
@@ -44,8 +57,9 @@ class NoteDispatcher {
     final instrument = _find(id);
     if (instrument == null) return null;
     final token = _token();
+    EngineResult? result;
     if (notes.length == 1) {
-      _engine.instrumentNoteOn(
+      result = _engine.instrumentNoteOn(
         slot: instrument.slot,
         origin: token,
         note: notes.single,
@@ -53,13 +67,14 @@ class NoteDispatcher {
       );
     } else if (notes.isNotEmpty) {
       // one origin, one sounding note: a chord goes as one
-      _engine.instrumentChordOn(
+      result = _engine.instrumentChordOn(
         slot: instrument.slot,
         origin: token,
         notes: notes.take(kMaxChordNotes).toList(growable: false),
         velocity: velocity,
       );
     }
+    if (result != null) _started?.call(id, result);
     return token;
   }
 
@@ -87,12 +102,18 @@ class NoteDispatcher {
   /// Whether [key] holds a latch.
   bool isLatched(Object key) => _latched.containsKey(key);
 
+  /// The slots a sustain contributor Dart owns holds.
+  Set<int> get sustainedSlots => {for (final s in _sustains.values) s.slot};
+
   /// Holds ([on]) or lets go of sustain on instrument [id] for [key], one
   /// contributor among the engine's others.
   void sustain(Object key, String id, {required bool on}) {
     if (!on) {
       final held = _sustains.remove(key);
-      if (held != null) _settle((token: held.token, sustainSlot: held.slot));
+      if (held != null) {
+        _settle((token: held.token, sustainSlot: held.slot));
+        _sustainChanged?.call();
+      }
       return;
     }
     final instrument = _find(id);
@@ -103,7 +124,10 @@ class NoteDispatcher {
       origin: token,
       on: true,
     );
-    if (result.isOk) _sustains[key] = (token: token, slot: instrument.slot);
+    if (result.isOk) {
+      _sustains[key] = (token: token, slot: instrument.slot);
+      _sustainChanged?.call();
+    }
   }
 
   /// A computer key went down: every instrument whose keys are enabled and

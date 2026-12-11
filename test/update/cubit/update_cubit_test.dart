@@ -23,6 +23,7 @@ final _v2 = UpdateManifest(
 void main() {
   late UpdateRepository updates;
   late SettingsRepository settings;
+  late StreamController<UsbInstallReport> usbReports;
 
   setUpAll(() {
     registerFallbackValue(_v2);
@@ -32,6 +33,9 @@ void main() {
   setUp(() {
     updates = _MockUpdateRepository();
     settings = _MockSettingsRepository();
+    usbReports = StreamController<UsbInstallReport>.broadcast(sync: true);
+    addTearDown(usbReports.close);
+    when(() => updates.usbInstallReports).thenAnswer((_) => usbReports.stream);
     // Sensible defaults; individual tests override.
     when(() => updates.isSupported).thenReturn(true);
     when(() => updates.channel).thenReturn('experimental');
@@ -747,9 +751,9 @@ void main() {
       'holds while a USB package is copied or installed, staged or not',
       seed: () => UpdateState(phase: UpdatePhase.staged, available: _v2),
       build: build,
-      act: (cubit) => cubit
-        ..setUsbInstalling(working: true)
-        ..setUsbInstalling(working: false),
+      act: (_) => usbReports
+        ..add(UsbInstallReport.started)
+        ..add(UsbInstallReport.ended),
       expect: () => [
         isA<UpdateState>().having((s) => s.installInFlight, 'in flight', true),
         isA<UpdateState>().having((s) => s.installInFlight, 'in flight', false),
@@ -854,9 +858,9 @@ void main() {
       },
       build: polling,
       act: (cubit) async {
-        cubit
-          ..setUsbInstalling(working: true)
-          ..setUsbInstalling(working: false);
+        usbReports
+          ..add(UsbInstallReport.started)
+          ..add(UsbInstallReport.ended);
         await pumpEventQueue();
       },
       expect: () => [
@@ -999,9 +1003,9 @@ void main() {
       build: polling,
       act: (cubit) async {
         // A USB run that ends while RAUC writes starts the follow.
-        cubit
-          ..setUsbInstalling(working: true)
-          ..setUsbInstalling(working: false);
+        usbReports
+          ..add(UsbInstallReport.started)
+          ..add(UsbInstallReport.ended);
         await pumpEventQueue();
       },
       skip: 2,

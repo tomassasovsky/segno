@@ -2,6 +2,7 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:readout_repository/readout_repository.dart';
 import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
@@ -9,7 +10,6 @@ import 'package:segno/looper/model/record_length.dart';
 import 'package:segno/looper/model/record_timing.dart';
 import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/visualizer/application/readout_commands.dart';
-import 'package:segno/visualizer/readout_command.dart';
 
 class _Looper extends Mock implements LooperRepository;
 

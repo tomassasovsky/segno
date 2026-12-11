@@ -5,14 +5,19 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart'
-    show EngineReopened, FxAddress, FxStage, LooperState, ReopenOutcome;
-import 'package:lucide_icons_flutter/lucide_icons.dart';
+    show
+        EngineReopened,
+        FxAddress,
+        FxStage,
+        LiveSource,
+        LooperState,
+        ReopenOutcome;
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/logging/app_log.dart';
-import 'package:segno/looper/bloc/looper_bloc.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/notices/notices.dart';
@@ -86,7 +91,7 @@ class _StandingNoticesState extends State<StandingNotices> {
           : null,
       () => Notice(
         id: AppNoticeId.audioStarting,
-        icon: LucideIcons.hourglass,
+        icon: NoticeIcon.hourglass,
         title: (l10n) => l10n.audioStartingBanner,
       ),
     );
@@ -126,7 +131,7 @@ class _StandingNoticesState extends State<StandingNotices> {
           waiting.length,
         ),
         secondary: NoticeAction(
-          key: const Key(AppNoticeId.outputFxWaitingDismiss),
+          id: AppNoticeId.outputFxWaitingDismiss,
           label: (l10n) => l10n.dismiss,
           onPressed: () => context.read<LooperBloc>().add(
             const LooperOutputFxWaitingDismissed(),
@@ -176,7 +181,7 @@ class _StandingNoticesState extends State<StandingNotices> {
                 reopen?.previousSampleRate ?? 0,
               ),
         action: NoticeAction(
-          key: const Key('${AppNoticeId.deviceMaterialCleared}_library'),
+          id: '${AppNoticeId.deviceMaterialCleared}_library',
           label: (l10n) => l10n.stageLibrary,
           onPressed: () {
             context.read<AudioSetupCubit>().dismissReopenNotice();
@@ -199,6 +204,7 @@ class _StandingNoticesState extends State<StandingNotices> {
       outputs: context.read<OutputsCubit>().state.names,
       outputChannels: looper.status.outputChannels,
     );
+    final sources = looper.liveSources;
     List<String> labels(AppLocalizations l10n) {
       final labels = <String>[];
       for (final address in held) {
@@ -207,6 +213,7 @@ class _StandingNoticesState extends State<StandingNotices> {
           address,
           trackNames: names.tracks,
           inputNames: names.inputs,
+          sources: sources,
           outputNames: names.outputs,
           outputChannels: names.outputChannels,
         );
@@ -228,14 +235,14 @@ class _StandingNoticesState extends State<StandingNotices> {
         },
         // The fix: the Effects page at the first chain that is off.
         action: NoticeAction(
-          key: const Key(AppNoticeId.fxHeldOpen),
+          id: AppNoticeId.fxHeldOpen,
           label: (l10n) => l10n.fxHeldOpen,
           onPressed: () =>
               unawaited(openFx(destination: fxDestinationOf(held.first))),
         ),
         // The chains stay off; only the message goes.
         secondary: NoticeAction(
-          key: const Key(AppNoticeId.fxHeldDismiss),
+          id: AppNoticeId.fxHeldDismiss,
           label: (l10n) => l10n.dismiss,
           onPressed: () => context.read<LooperBloc>().add(
             const LooperFxHoldNoticeDismissed(),
@@ -246,7 +253,7 @@ class _StandingNoticesState extends State<StandingNotices> {
   }
 
   NoticeAction _openSetup(String id) => NoticeAction(
-    key: Key('${id}_setup'),
+    id: '${id}_setup',
     label: (l10n) => l10n.deviceLostBannerAction,
     onPressed: () => unawaited(openDeviceSettings()),
   );
@@ -332,10 +339,8 @@ class _FxHeld extends Equatable {
   List<Object?> get props => [held, names];
 }
 
-/// The line the must-act message says for [state]'s interface condition,
-/// and the readout's band echoes word for word, so the two screens never
-/// disagree (#1270 Part 5); `null` when it is not about a missing
-/// interface.
+/// The line the must-act message says for [state]'s interface condition
+/// (#1270 Part 5); `null` when it is not about a missing interface.
 String? audioLossLine(AppLocalizations l10n, AudioSetupState state) =>
     switch (state.deviceConnectivity) {
       DeviceConnectivity.lost => l10n.deviceLostNamedBanner(
@@ -351,8 +356,9 @@ String? audioLossLine(AppLocalizations l10n, AudioSetupState state) =>
     };
 
 /// What the effects-off message calls the chain at [address]: a live
-/// input's chain by the input's name, a take's or a track's chain by the
-/// track's, a destination's by its name (#1515).
+/// input's chain by the input's name (an instrument's by its own, from
+/// [sources]), a take's or a track's chain by the track's, a destination's by
+/// its name (#1515).
 String fxHeldChainLabel(
   AppLocalizations l10n,
   FxAddress address, {
@@ -360,9 +366,10 @@ String fxHeldChainLabel(
   required Map<int, String> inputNames,
   required Map<int, String> outputNames,
   required int outputChannels,
+  List<LiveSource> sources = const [],
 }) => switch (address.stage) {
   FxStage.input => l10n.fxHeldInputChain(
-    l10n.inputName(inputNames, address.index),
+    l10n.inputName(inputNames, address.index, sources: sources),
   ),
   FxStage.loop || FxStage.track => l10n.trackName(trackNames, address.index),
   FxStage.allTracks => l10n.fxAllTracks,

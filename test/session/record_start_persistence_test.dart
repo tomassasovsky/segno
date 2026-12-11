@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:local_storage_client/testing.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:performance_repository/performance_repository.dart';
@@ -18,11 +19,13 @@ import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/looper/model/record_start.dart';
 import 'package:segno/session/application/session_settings_coordinator.dart';
 import 'package:segno/session/session.dart';
-import 'package:segno_engine/segno_engine.dart' show PumpedNativeEngine;
+import 'package:segno_engine/segno_engine.dart'
+    show NativeStorageIo, PumpedNativeEngine;
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
-import '../helpers/fake_key_value_store.dart';
+import '../helpers/test_log.dart';
 
 class _RecordStartSaveStore extends FakeKeyValueStore {
   Completer<void>? pendingWrite;
@@ -95,16 +98,33 @@ void main() {
       );
       store = _RecordStartSaveStore();
       settings = SettingsRepository(store: store);
-      tempo = TempoSettings(repository: looper, settings: settings);
+      tempo = TempoSettings(
+        log: silentLog,
+        repository: looper,
+        settings: settings,
+      );
       await tempo.load();
       expect((await tempo.recordStartControl.setCountInBars(0)).isOk, isTrue);
-      playback = PlaybackSettings(repository: looper, settings: settings);
+      playback = PlaybackSettings(
+        log: silentLog,
+        repository: looper,
+        settings: settings,
+      );
       await playback.load();
-      record = RecordSettings(repository: looper, settings: settings);
+      record = RecordSettings(
+        log: silentLog,
+        repository: looper,
+        settings: settings,
+      );
       await record.load();
-      timing = RecordTimingSettings(repository: looper, settings: settings);
+      timing = RecordTimingSettings(
+        log: silentLog,
+        repository: looper,
+        settings: settings,
+      );
       await timing.load();
       final fade = FadeSettings(
+        log: silentLog,
         repository: looper,
         settings: settings,
         blocked: () => false,
@@ -114,6 +134,7 @@ void main() {
       addTearDown(fade.close);
       projection = FxChainPersistence(looper: looper);
       mix = MixSettingsCoordinator(
+        log: silentLog,
         repository: looper,
         persistence: SettingsMixPersistence(settings),
         device: () => looper.state.status.deviceName,
@@ -122,13 +143,18 @@ void main() {
         guards: GuardRegistry(),
         engine: engine,
         sessionsRoot: () async => directory.path,
+        syncDirectory: (_) {},
       );
       performance = PerformanceRepository(
+        bootId: () => '',
+        storageIo: NativeStorageIo.new,
         guards: GuardRegistry(),
         engine: engine,
         exportsRoot: () async => directory.path,
       );
       session = SessionCubit(
+        controls: SessionControls(),
+        log: silentLog,
         guards: GuardRegistry(),
         settings: settings,
         repository: sessions,
@@ -159,7 +185,7 @@ void main() {
       engine.pump(frames: 256, input: .5);
       expect(looper.record(), EngineResult.ok);
       engine.pump();
-      expect(engine.snapshot().tracks.first.state, TrackState.playing);
+      expect(engine.snapshot().tracks.first.state, le.TrackState.playing);
     });
 
     tearDown(() async {
@@ -366,12 +392,12 @@ void main() {
         json[bad.field] = bad.value;
         await manifest.writeAsString(jsonEncode(json));
         final before = engine.snapshot().tracks.first;
-        expect(before.state, TrackState.playing);
+        expect(before.state, le.TrackState.playing);
         await session.open(await idOf('Bad'));
         expect(session.state.status, isNot(SessionStatus.success));
         // The live take is untouched: the decode refused the file.
         final after = engine.snapshot().tracks.first;
-        expect(after.state, TrackState.playing);
+        expect(after.state, le.TrackState.playing);
         expect(after.lengthFrames, before.lengthFrames);
       });
     }

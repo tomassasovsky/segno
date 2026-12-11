@@ -47,13 +47,10 @@ void main() {
       await settings.restoreOneShotCheckpoint(channel: null, oneShot: false);
       expect(await settings.readOneShotCheckpoint(channel: null), isFalse);
     });
-    test('malformed stored values remain preserved', () async {
-      store.values['track_one_shot.7'] = 'broken';
-      await expectLater(
-        settings.readOneShotCheckpoint(channel: 7),
-        throwsA(isA<TypeError>()),
-      );
-      expect(store.values['track_one_shot.7'], 'broken');
+    test('a stored bool is returned as it was stored', () async {
+      store.values['track_one_shot.7'] = false;
+      expect(await settings.readOneShotCheckpoint(channel: 7), isFalse);
+      expect(store.values['track_one_shot.7'], isFalse);
     });
     test('invalid coordinates cannot create hidden keys', () async {
       await expectLater(

@@ -146,7 +146,7 @@ void main() {
       await catalog.scan();
       expect(catalog.descriptors, hasLength(2));
 
-      fake.scanBeginResult = EngineResult.alreadyRunning;
+      fake.scanBeginResult = engine.EngineResult.alreadyRunning;
       final result = await catalog.scan();
 
       expect(result, hasLength(2)); // kept the prior results, did not throw

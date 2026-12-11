@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:controller_repository/controller_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:midi_device_repository/midi_device_repository.dart';
 import 'package:segno/audio_setup/cubit/midi_setup_cubit.dart';
@@ -135,7 +134,7 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
         : switch (_view) {
             _MidiView.list || _MidiView.editor => null,
             _MidiView.destinations => ExpressionDestinationPicker(
-              destinations: controlDestinations(
+              destinations: expressionDestinations(
                 l10n,
                 context.watch<TracksCubit>().state.names,
                 availability,
@@ -736,7 +735,8 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
         )) {
       return;
     }
-    if (!controlAvailability(context).canAssign(target)) return;
+    final available = controlAvailability(context);
+    if (!available.canAssign(target)) return;
     final key = switch (target) {
       ControlValueTarget() => target.canonicalString(),
       FxBindingTarget() => target.canonicalString(),
@@ -745,9 +745,7 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
     final replacing = _replacing;
     // A repair is only kept by Save; the editor says so, since a card that
     // looks whole again reads as already done.
-    final repaired =
-        replacing != null &&
-        !controlAvailability(context).resolvesKey(replacing);
+    final repaired = replacing != null && !available.resolvesKey(replacing);
     final l10n = context.l10n;
     setState(() {
       _draft = replacing == null
@@ -915,17 +913,17 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
             ? l10n.midiUnavailableAction
             : controlActionLabel(l10n, names, action);
       case MidiParameterControl(:final key):
-        final looper = context.read<LooperRepository>();
+        final rig = context.read<ControlCubit>().state.rig;
         final target = ControlValueTarget.tryParse(key);
         if (target != null) {
-          final name = expressionTargetName(l10n, names, looper, target);
+          final name = expressionTargetName(l10n, names, rig, target);
           return '${name.destination} · '
-              '${expressionRowName(l10n, names, looper, target)}';
+              '${expressionRowName(l10n, names, rig, target)}';
         }
         final activation = FxBindingTarget.tryParse(key);
         if (activation != null) {
           return '${fxStageLabel(l10n, names, activation.address)} · '
-              '${expressionActivationName(l10n, looper, activation)}';
+              '${expressionActivationName(l10n, rig, activation)}';
         }
         return l10n.midiMissingControl;
     }

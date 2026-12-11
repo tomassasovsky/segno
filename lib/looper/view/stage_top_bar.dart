@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:cpu_load_repository/cpu_load_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:looper_repository/looper_repository.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
@@ -12,8 +11,8 @@ import 'package:segno/common/pen_icons.dart';
 import 'package:segno/common/top_bar_layout.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';
-import 'package:segno/looper/bloc/looper_bloc.dart';
 import 'package:segno/looper/cubit/cpu_load_cubit.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/backing_click_dialog.dart';
@@ -155,9 +154,46 @@ class _StageMessage extends StatelessWidget {
       }
       return mask;
     });
+    final countingIn = context.select<LooperBloc, bool>((bloc) {
+      final transport = bloc.state.transport;
+      return transport.countingIn && transport.countInBeatsLeft > 0;
+    });
     return NoticeBarMessage(
-      fallback: const _SessionName(),
+      fallback: const _CountInOrSessionName(),
+      // A count-in shows over a standing must-act message, which comes back
+      // when the take starts: the count is over in a few beats.
+      fallbackOverMustAct: countingIn,
       trackCards: (channel) => cards & (1 << channel) != 0,
+    );
+  }
+}
+
+/// The centre line with no passing message on it: the beats left of a
+/// running count-in (SEG-194), else the session name. The footer names the
+/// count-in that is set, so the running count is here, on the line the
+/// player reads for what the stage is doing now. The count also shows over
+/// a standing must-act message; a passing message takes the line for its
+/// time.
+class _CountInOrSessionName extends StatelessWidget {
+  const new();
+
+  @override
+  Widget build(BuildContext context) {
+    final beatsLeft = context.select<LooperBloc, int>((bloc) {
+      final transport = bloc.state.transport;
+      return transport.countingIn ? transport.countInBeatsLeft : 0;
+    });
+    if (beatsLeft <= 0) return const _SessionName();
+    return AppText(
+      context.l10n.countingInLabel(beatsLeft),
+      key: const Key('stage_count_in'),
+      textAlign: TextAlign.center,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: context.noticeTheme.barTitle.copyWith(
+        color: context.surface.rec,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
     );
   }
 }
@@ -275,19 +311,14 @@ class _ResetMixerButton extends StatelessWidget {
 
   Future<void> _confirmReset(BuildContext context) async {
     final l10n = context.l10n;
-    final repository = context.read<LooperRepository>();
-    final generation = repository.mixGeneration;
+    final bloc = context.read<LooperBloc>()..add(const LooperMixerResetAsked());
     final confirmed = await showConsoleConfirmDialog(
       context,
       title: l10n.mixerReset,
       body: l10n.mixerResetConfirmBody,
       confirmLabel: l10n.mixerReset,
     );
-    if (confirmed &&
-        context.mounted &&
-        repository.mixGeneration == generation) {
-      context.read<LooperBloc>().add(const LooperMixerReset());
-    }
+    bloc.add(LooperMixerResetAnswered(confirmed: confirmed && context.mounted));
   }
 
   @override
@@ -519,14 +550,27 @@ class _CpuLoad extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final repository = context.read<CpuLoadRepository>();
-    if (!repository.isSupported) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.only(left: StageTopBar._gap),
-      child: BlocProvider(
-        create: (_) => CpuLoadCubit(repository: repository),
-        child: const _CpuLoadFigure(),
-      ),
+    return BlocProvider(
+      create: (context) =>
+          CpuLoadCubit(repository: context.read<CpuLoadRepository>()),
+      child: const _CpuLoadBody(),
+    );
+  }
+}
+
+/// Hides the CPU figure on a build that cannot measure the load.
+class _CpuLoadBody extends StatelessWidget {
+  const new();
+
+  @override
+  Widget build(BuildContext context) {
+    final supported = context.select<CpuLoadCubit, bool>(
+      (cubit) => cubit.supported,
+    );
+    if (!supported) return const SizedBox.shrink();
+    return const Padding(
+      padding: EdgeInsets.only(left: StageTopBar._gap),
+      child: _CpuLoadFigure(),
     );
   }
 }

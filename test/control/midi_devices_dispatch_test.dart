@@ -4,9 +4,10 @@ import 'dart:io';
 import 'package:controller_repository/controller_repository.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:local_storage_client/testing.dart';
 import 'package:looper_repository/looper_repository.dart';
-import 'package:midi_client/testing.dart';
 import 'package:midi_device_repository/midi_device_repository.dart';
+import 'package:midi_device_repository/testing.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:pedal_repository/testing.dart';
@@ -19,18 +20,20 @@ import 'package:segno/control/control.dart';
 import 'package:segno/looper/application/playback_settings.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/looper/model/overdub_decay.dart';
-import 'package:segno/pedal/console_ctrl_source.dart';
+import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show EngineSnapshot, TrackSnapshot;
+    show EngineSnapshot, NativeStorageIo, TrackSnapshot;
+import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/fake_audio_engine.dart';
 import '../helpers/fake_click_mode_control.dart';
-import '../helpers/fake_key_value_store.dart';
+
 import '../helpers/fake_record_length_control.dart';
 import '../helpers/fake_record_start_control.dart';
 import '../helpers/fake_record_timing_control.dart';
 import '../helpers/test_fade_settings.dart';
+import '../helpers/test_log.dart';
 
 const _pedal = MidiDevice(id: 'pedal', name: 'Foot controller');
 const _keys = MidiDevice(id: 'keys', name: 'Keyboard');
@@ -41,9 +44,17 @@ const _keys = MidiDevice(id: 'keys', name: 'Keyboard');
 class _Rig {
   new(this.clock, this.engine, this.looper) {
     settings = SettingsRepository(store: store);
-    owner = PlaybackSettings(repository: looper, settings: settings);
+    owner = PlaybackSettings(
+      log: silentLog,
+      repository: looper,
+      settings: settings,
+    );
     unawaited(owner.load());
-    tempo = TempoSettings(repository: looper, settings: settings);
+    tempo = TempoSettings(
+      log: silentLog,
+      repository: looper,
+      settings: settings,
+    );
     unawaited(tempo.load());
     pump();
     midi = MidiDeviceRepository(
@@ -52,10 +63,12 @@ class _Rig {
         captures.add(capture);
         return capture;
       },
-      settings: settings,
+      loadSavedDevice: settings.loadMidiDevice,
+      saveSavedDevice: settings.saveMidiDevice,
       pollInterval: Duration.zero,
     );
     mix = MixSettingsCoordinator(
+      log: silentLog,
       repository: looper,
       persistence: SettingsMixPersistence(settings),
       device: () => 'devices rig',
@@ -63,12 +76,16 @@ class _Rig {
     pedal = PedalRepository(link, clock: () => clock.elapsed);
     controller = ControllerRepository(sources: [ConsoleCtrlSource(pedal)]);
     performance = PerformanceRepository(
+      bootId: () => '',
+      storageIo: NativeStorageIo.new,
       guards: GuardRegistry(),
       engine: engine,
       exportsRoot: () async => Directory.systemTemp.path,
     );
     final ownedFade = testFadeSettings();
     cubit = ControlCubit(
+      sessions: SessionControls(),
+      log: silentLog,
       looper: looper,
       pedal: pedal,
       settings: settings,
@@ -90,6 +107,7 @@ class _Rig {
         recordTiming: FakeRecordTimingControl(),
         fade: ownedFade,
       ),
+      tunerSettings: TunerSettings(settings: settings),
     );
     link.hello();
     unawaited(cubit.load());

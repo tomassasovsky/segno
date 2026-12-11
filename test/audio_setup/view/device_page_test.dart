@@ -7,7 +7,6 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
-import 'package:routing_graph/routing_graph.dart';
 import 'package:segno/audio_setup/cubit/audio_setup_cubit.dart';
 import 'package:segno/audio_setup/cubit/inputs_cubit.dart';
 import 'package:segno/audio_setup/view/device_page.dart';
@@ -21,6 +20,7 @@ import 'package:segno/theme/theme.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/test_log.dart';
 
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
     implements LooperBloc;
@@ -260,6 +260,7 @@ void main() {
 
     settings = SettingsRepository(store: FakeKeyValueStore());
     audio = AudioSetupCubit(
+      log: silentLog,
       repository: repository,
       settings: settings,
       guards: GuardRegistry(),
@@ -270,14 +271,23 @@ void main() {
     );
     inputs = InputsCubit(settings: settings, repository: repository);
     final quantizeOwner = RecordTimingSettings(
+      log: silentLog,
       repository: repository,
       settings: settings,
     );
     addTearDown(() => unawaited(quantizeOwner.close()));
     quantize = RecordTimingCubit(settings: quantizeOwner);
     await quantizeOwner.load();
-    options = RecordSettings(repository: repository, settings: settings);
-    tempoOwner = TempoSettings(repository: repository, settings: settings);
+    options = RecordSettings(
+      log: silentLog,
+      repository: repository,
+      settings: settings,
+    );
+    tempoOwner = TempoSettings(
+      log: silentLog,
+      repository: repository,
+      settings: settings,
+    );
     final closeTempoOwner = tempoOwner.close;
     addTearDown(() => unawaited(closeTempoOwner()));
     tempo = TempoCubit(settings: tempoOwner);

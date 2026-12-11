@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:looper_repository/looper_repository.dart';
+import 'package:segno/logging/log_sink.dart';
 import 'package:segno/looper/application/settings_families.dart';
 import 'package:segno/looper/application/settings_owner.dart';
 import 'package:segno/looper/model/owned_setting.dart';
@@ -17,9 +18,11 @@ class FadeSettings {
   new({
     required LooperRepository repository,
     required SettingsRepository settings,
+    required LogSink log,
     required this._blocked,
     required this._sessionBlocked,
   }) : owner = SettingsOwner(
+         log: log,
          repository: repository,
          family: FadeFamily(settings: settings),
        );

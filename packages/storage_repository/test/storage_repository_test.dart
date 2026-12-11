@@ -309,6 +309,213 @@ void main() {
     });
   });
 
+  group('a read that gives way to an eject (SEG-109)', () {
+    test('the readers stream names what each volume is read for, as reads '
+        'begin and end; the volumes stream says nothing', () async {
+      repo = h.build(initial: [h.record(1), h.record(2)]);
+      final volumes = <List<RemovableVolume>>[];
+      final readers = <Map<int, Set<ReadPurpose>>>[];
+      final volumeSub = repo.volumes.listen(volumes.add);
+      final readerSub = repo.readers.listen(readers.add);
+      await pumpEventQueue();
+      final before = volumes.length;
+      expect(readers, [<int, Set<ReadPurpose>>{}]);
+
+      final first = repo.beginYieldingRead(1, ReadPurpose.presetScan)!;
+      final second = repo.beginYieldingRead(1, ReadPurpose.presetScan)!;
+      final other = repo.beginYieldingRead(2, ReadPurpose.presetScan)!;
+      await pumpEventQueue();
+      expect(readers.last, {
+        1: {ReadPurpose.presetScan},
+        2: {ReadPurpose.presetScan},
+      });
+      first.release();
+      other.release();
+      await pumpEventQueue();
+      expect(readers.last, {
+        1: {ReadPurpose.presetScan},
+      });
+      second.release();
+      await pumpEventQueue();
+      expect(readers.last, isEmpty);
+      expect(volumes, hasLength(before));
+      await volumeSub.cancel();
+      await readerSub.cancel();
+    });
+
+    test('one let go after dispose tells nobody', () async {
+      repo = h.build(initial: [h.record(1)]);
+      final sub = repo.readers.listen((_) {});
+      await pumpEventQueue();
+      final read = repo.beginYieldingRead(1, ReadPurpose.presetScan)!;
+      await repo.dispose();
+      read.release();
+      expect(read.isHeld, isFalse);
+      await sub.cancel();
+    });
+
+    test('never refuses an eject: the eject asks it to stop, waits for it '
+        'to let go, and only then files its request', () async {
+      repo = h.build(initial: [h.record(1)]);
+      await pumpEventQueue();
+      final read = repo.beginYieldingRead(1, ReadPurpose.presetScan)!;
+      expect(repo.readersOn(1), [read]);
+      expect(repo.leasesOn(usb1), isEmpty);
+      expect(repo.transferInFlight, isFalse);
+
+      final outcome = repo.eject(1);
+      await read.stopRequested;
+      await pumpEventQueue();
+      expect(read.isStopRequested, isTrue);
+      expect(h.client.pendingRequests, isEmpty, reason: 'still reading');
+      expect(repo.current.single.status, RemovableVolumeStatus.ejecting);
+      expect(repo.beginYieldingRead(1, ReadPurpose.presetScan), isNull);
+      expect(() => repo.eject(1), throwsStateError);
+
+      read.release();
+      await pumpEventQueue();
+      expect(repo.readersOn(1), isEmpty);
+      expect(h.client.pendingRequests, {'req-1': 1});
+      h.client.settleEject('req-1', ok: true);
+      expect(await outcome, const EjectOutcome.safeToRemove());
+    });
+
+    test('the wait never reads as finished: the volume stays ejecting and '
+        'the phase busy until the request is filed', () async {
+      repo = h.build(initial: [h.record(1)]);
+      final phases = <EjectPhase>[];
+      final statuses = <RemovableVolumeStatus>[];
+      final phaseSub = repo.ejectPhase.listen(phases.add);
+      final volumeSub = repo.volumes.listen(
+        (volumes) => statuses.addAll(volumes.map((v) => v.status)),
+      );
+      addTearDown(phaseSub.cancel);
+      addTearDown(volumeSub.cancel);
+      await pumpEventQueue();
+      final read = repo.beginYieldingRead(1, ReadPurpose.presetScan)!;
+      phases.clear();
+      statuses.clear();
+
+      final outcome = repo.eject(1);
+      await pumpEventQueue();
+      read.release();
+      await pumpEventQueue();
+      expect(h.client.pendingRequests, {'req-1': 1});
+      expect(phases, everyElement(EjectPhase.ejecting));
+      expect(statuses, everyElement(RemovableVolumeStatus.ejecting));
+      h.client.settleEject('req-1', ok: true);
+      expect(await outcome, const EjectOutcome.safeToRemove());
+    });
+
+    test('a cancel while the readers stop withdraws the eject: nothing is '
+        'filed and the drive is readable again', () async {
+      repo = h.build(initial: [h.record(1)]);
+      await pumpEventQueue();
+      final read = repo.beginYieldingRead(1, ReadPurpose.presetScan)!;
+      final outcome = repo.eject(1);
+      await pumpEventQueue();
+      expect(await repo.cancelEject(), isTrue);
+      read.release();
+      expect(await outcome, const EjectOutcome.cancelled());
+      await pumpEventQueue();
+      expect(h.client.pendingRequests, isEmpty);
+      expect(repo.current.single.status, RemovableVolumeStatus.mounted);
+      expect(repo.transferInFlight, isFalse);
+      final again = repo.beginYieldingRead(1, ReadPurpose.presetScan);
+      expect(again, isNotNull);
+      again!.release();
+    });
+
+    test('a drive pulled while the readers stop fails the eject as removed, '
+        'and files nothing', () async {
+      repo = h.build(initial: [h.record(1)]);
+      await pumpEventQueue();
+      final read = repo.beginYieldingRead(1, ReadPurpose.presetScan)!;
+      final outcome = repo.eject(1);
+      await pumpEventQueue();
+      h.client.detach(1);
+      await pumpEventQueue();
+      read.release();
+      expect(await outcome, const EjectOutcome.failed('removed'));
+      expect(h.client.pendingRequests, isEmpty);
+      expect(repo.transferInFlight, isFalse);
+    });
+
+    test('the guard table sees the wait as an eject: a shutdown is refused '
+        'meanwhile', () async {
+      final guards = GuardRegistry();
+      repo = h.build(initial: [h.record(1)], guards: guards);
+      await pumpEventQueue();
+      final read = repo.beginYieldingRead(1, ReadPurpose.presetScan)!;
+      final outcome = repo.eject(1);
+      await pumpEventQueue();
+      expect(
+        guards.active,
+        contains(
+          const ActiveOperation(
+            kind: GuardKind.eject,
+            scope: GuardScope.removable(1),
+            purpose: StorageRepository.ejectPurpose,
+          ),
+        ),
+      );
+      expect(
+        () => guards.enter(
+          GuardKind.restart,
+          const GuardScope.internal(),
+          purpose: 'power off',
+        ),
+        throwsA(isA<GuardRefused>()),
+      );
+      read.release();
+      await pumpEventQueue();
+      h.client.settleEject('req-1', ok: true);
+      await outcome;
+    });
+
+    test('a reader that does not let go holds the eject for the timeout '
+        'at most', () {
+      fakeAsync((async) {
+        repo = h.build(initial: [h.record(1)]);
+        async.flushMicrotasks();
+        final read = repo.beginYieldingRead(1, ReadPurpose.presetScan)!;
+        EjectOutcome? outcome;
+        unawaited(repo.eject(1).then((o) => outcome = o));
+        async.elapse(const Duration(seconds: 4));
+        expect(h.client.pendingRequests, isEmpty);
+        async.elapse(const Duration(seconds: 2));
+        expect(h.client.pendingRequests, {'req-1': 1});
+        h.client.settleEject('req-1', ok: true);
+        async.flushMicrotasks();
+        expect(outcome, const EjectOutcome.safeToRemove());
+        read.release();
+        unawaited(repo.dispose());
+        disposed = true;
+        async.flushMicrotasks();
+      });
+    });
+
+    test('is asked to stop when its volume goes, and none begins on a '
+        'volume that cannot be read', () async {
+      repo = h.build(initial: [h.record(1), h.record(2)]);
+      await pumpEventQueue();
+      final read = repo.beginYieldingRead(1, ReadPurpose.presetScan)!;
+      h.client.detach(1);
+      await pumpEventQueue();
+      expect(read.isStopRequested, isTrue);
+      read.release();
+      expect(read.isHeld, isFalse);
+      expect(repo.beginYieldingRead(1, ReadPurpose.presetScan), isNull);
+      expect(repo.beginYieldingRead(9, ReadPurpose.presetScan), isNull);
+      final other = repo.beginYieldingRead(2, ReadPurpose.presetScan)!;
+      expect(other.isStopRequested, isFalse);
+      other
+        ..release()
+        ..release();
+      expect(repo.readersOn(2), isEmpty);
+    });
+  });
+
   group('eject', () {
     test('is refused while a lease holds the volume, naming the purpose, and '
         'files no request', () async {
@@ -606,15 +813,15 @@ void main() {
     test('Internal is measured at the exports root, or its nearest existing '
         'parent before the first capture', () async {
       repo = h.build(createExports: false);
-      h.spaces[h.root.path] = const VolumeSpace(
+      h.spaces[h.root.path] = const (
         totalBytes: 128 * gib,
         freeBytes: 64 * gib,
       );
 
-      expect(
-        await repo.space(internal),
-        const VolumeSpace(totalBytes: 128 * gib, freeBytes: 64 * gib),
-      );
+      expect(await repo.space(internal), const (
+        totalBytes: 128 * gib,
+        freeBytes: 64 * gib,
+      ));
     });
 
     test('a removable volume is measured at its mount point only while it is '
@@ -633,10 +840,7 @@ void main() {
       );
       await pumpEventQueue();
       for (final g in [1, 2, 3]) {
-        h.spaces[h.mountPoint(g)] = VolumeSpace(
-          totalBytes: 32 * gib,
-          freeBytes: g * gib,
-        );
+        h.spaces[h.mountPoint(g)] = (totalBytes: 32 * gib, freeBytes: g * gib);
       }
 
       expect((await repo.space(usb1))?.freeBytes, 1 * gib);
@@ -654,7 +858,7 @@ void main() {
     test('recording time on Internal keeps the 1 GB reserve back: the '
         "pen's 64.0 GB free at 48 kHz 24-bit stereo is 60 hr 45 min", () async {
       repo = h.build();
-      h.spaces[h.exports] = const VolumeSpace(
+      h.spaces[h.exports] = const (
         totalBytes: 128000000000,
         freeBytes: 64000000000,
       );
@@ -675,7 +879,7 @@ void main() {
       );
       await pumpEventQueue();
       for (final g in [1, 2]) {
-        h.spaces[h.mountPoint(g)] = const VolumeSpace(
+        h.spaces[h.mountPoint(g)] = const (
           totalBytes: 32 * gib,
           freeBytes: 24 * gib,
         );
@@ -698,7 +902,7 @@ void main() {
     test('recording time on a removable volume applies no reserve', () async {
       repo = h.build(initial: [h.record(1)]);
       await pumpEventQueue();
-      h.spaces[h.mountPoint(1)] = const VolumeSpace(
+      h.spaces[h.mountPoint(1)] = const (
         totalBytes: 32 * gib,
         freeBytes: 24 * gib,
       );
@@ -714,7 +918,7 @@ void main() {
       repo = h.build();
       expect(await repo.recordingTimeRemaining(internal, 288000), isNull);
 
-      h.spaces[h.exports] = const VolumeSpace(
+      h.spaces[h.exports] = const (
         totalBytes: 128 * gib,
         freeBytes: StorageRepository.internalReserveBytes ~/ 2,
       );
@@ -733,13 +937,13 @@ void main() {
       repo = h.build();
       expect(await repo.lowInternalSpace(), isFalse);
 
-      h.spaces[h.exports] = const VolumeSpace(
+      h.spaces[h.exports] = const (
         totalBytes: 128 * gib,
         freeBytes: StorageRepository.internalReserveBytes - 1,
       );
       expect(await repo.lowInternalSpace(), isTrue);
 
-      h.spaces[h.exports] = const VolumeSpace(
+      h.spaces[h.exports] = const (
         totalBytes: 128 * gib,
         freeBytes: StorageRepository.internalReserveBytes,
       );

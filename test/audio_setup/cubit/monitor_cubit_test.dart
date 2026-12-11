@@ -9,6 +9,7 @@ import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/app/monitor_mute.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:segno_engine/segno_engine.dart' show FxOwner;
 import 'package:settings_repository/settings_repository.dart';
 
@@ -63,7 +64,7 @@ class _RefusingMuteEngine extends FakeAudioEngine {
   bool refuseMute = false;
   final monitorSteps = <({bool enabled, bool muted, int output})>[];
 
-  EngineResult _sampleMonitor(int input, EngineResult result) {
+  le.EngineResult _sampleMonitor(int input, le.EngineResult result) {
     if (result.isOk) {
       monitorSteps.add((
         enabled: monitorInputEnabled[input] ?? false,
@@ -75,8 +76,11 @@ class _RefusingMuteEngine extends FakeAudioEngine {
   }
 
   @override
-  EngineResult setMonitorInputMute({required int input, required bool muted}) {
-    if (refuseMute) return EngineResult.invalid;
+  le.EngineResult setMonitorInputMute({
+    required int input,
+    required bool muted,
+  }) {
+    if (refuseMute) return le.EngineResult.invalid;
     return _sampleMonitor(
       input,
       super.setMonitorInputMute(input: input, muted: muted),
@@ -84,7 +88,7 @@ class _RefusingMuteEngine extends FakeAudioEngine {
   }
 
   @override
-  EngineResult setMonitorInputEnabled({
+  le.EngineResult setMonitorInputEnabled({
     required int input,
     required bool enabled,
   }) => _sampleMonitor(
@@ -93,11 +97,13 @@ class _RefusingMuteEngine extends FakeAudioEngine {
   );
 
   @override
-  EngineResult setMonitorInputOutput({required int input, required int mask}) =>
-      _sampleMonitor(
-        input,
-        super.setMonitorInputOutput(input: input, mask: mask),
-      );
+  le.EngineResult setMonitorInputOutput({
+    required int input,
+    required int mask,
+  }) => _sampleMonitor(
+    input,
+    super.setMonitorInputOutput(input: input, mask: mask),
+  );
 }
 
 class _FailingMuteStore extends FakeKeyValueStore {
@@ -759,6 +765,22 @@ void main() {
     settings: settings,
     fxPersistDebounce: Duration.zero,
   );
+
+  test('follows whether a session replacement holds the FX storage', () async {
+    final fx = FxChainPersistence(looper: repository);
+    final cubit = MonitorCubit(
+      fxPersistence: fx,
+      mixSettings: testMixSettings(repository, settings: settings),
+      repository: repository,
+      settings: settings,
+    );
+    addTearDown(cubit.close);
+    expect(cubit.state.sessionTransitionActive, isFalse);
+    fx.reserveSessionLoad();
+    expect(cubit.state.sessionTransitionActive, isTrue);
+    fx.cancelSessionLoad();
+    expect(cubit.state.sessionTransitionActive, isFalse);
+  });
 
   test('after a failed restore, envelope edits are refused and saved '
       'settings stay intact', () async {
@@ -1545,6 +1567,34 @@ void main() {
             allowUnavailable: true,
           ),
         ).called(greaterThanOrEqualTo(1));
+      },
+    );
+
+    blocTest<MonitorCubit, MonitorState>(
+      "load restores an instrument source's Hear live and level (#1197)",
+      setUp: () async {
+        await settings.saveMonitorInputMode(kMaxSources - 1, mode: 'on');
+        await settings.saveMonitorVolume(kMaxSources - 1, 0.75);
+      },
+      build: build,
+      act: (cubit) => cubit.load(),
+      verify: (cubit) {
+        final monitor = cubit.state.forInput(kMaxSources - 1);
+        expect(monitor.mode, MonitorMode.on);
+        expect(monitor.volume, 0.75);
+        verify(
+          () => repository.setMonitorInputMode(
+            input: kMaxSources - 1,
+            mode: MonitorMode.on,
+          ),
+        ).called(1);
+        verify(
+          () => repository.setMixSettings(
+            trackPans: const {},
+            inputSetup: const InputSetup.empty(),
+            monitorLevels: const {kMaxSources - 1: 0.75},
+          ),
+        ).called(1);
       },
     );
 

@@ -19,13 +19,18 @@ import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/looper.dart';
+import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/theme/theme.dart';
+import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno/tuner/cubit/tuner_cubit.dart';
+import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
+import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/test_log.dart';
 import '../../helpers/text_fit.dart';
 
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
@@ -48,6 +53,8 @@ class _MockAudioSetupCubit extends MockCubit<AudioSetupState>
     implements AudioSetupCubit;
 
 class _MockTunerCubit extends MockCubit<TunerState> implements TunerCubit;
+
+class _MockTempoCubit extends MockCubit<TempoState> implements TempoCubit;
 
 /// Every text on the stage shows in full on the console's main screen, in
 /// the faces the app bundles (#1524). The test font's square glyphs would
@@ -84,6 +91,14 @@ void main() {
     when(() => repository.state).thenReturn(const LooperState());
     when(() => repository.looperState)
         .thenAnswer((_) => const Stream<LooperState>.empty());
+    when(() => repository.rigReplaced).thenAnswer((_) => const Stream.empty());
+    when(() => repository.allLaneChains()).thenReturn(const {});
+    when(() => repository.allTrackChains()).thenReturn(const {});
+    when(() => repository.allTracksEffects).thenReturn(const []);
+    when(() => repository.outputEffects(any())).thenReturn(const []);
+    when(() => repository.mixSettingsSnapshot)
+        .thenReturn(MixSettingsSnapshot());
+    when(() => repository.masterGain).thenReturn(1);
     when(() => repository.mixSettingsFailures)
         .thenAnswer((_) => const Stream.empty());
     when(() => repository.monitorChanges)
@@ -95,6 +110,7 @@ void main() {
     final pedal = PedalRepository(NoopPedalLink());
     addTearDown(pedal.dispose);
     final fade = FadeSettings(
+      log: silentLog,
       repository: repository,
       settings: settings,
       blocked: () => false,
@@ -103,12 +119,16 @@ void main() {
     mixSettings = testMixSettings(repository, settings: settings);
     addTearDown(() => unawaited(mixSettings.close()));
     control = ControlCubit(
+      sessions: SessionControls(),
+      log: silentLog,
       fxPersistence: FxChainPersistence(looper: repository),
       looper: repository,
       mixSettings: mixSettings,
       pedal: pedal,
       settings: settings,
       performance: PerformanceRepository(
+        bootId: () => '',
+        storageIo: NativeStorageIo.new,
         guards: GuardRegistry(),
         engine: FakeAudioEngine(),
         exportsRoot: () async => '.',
@@ -125,6 +145,7 @@ void main() {
         recordTiming: FakeRecordTimingControl(),
         fade: fade,
       ),
+      tunerSettings: TunerSettings(settings: settings),
     );
     addTearDown(control.close);
   });
@@ -163,7 +184,13 @@ void main() {
     whenListen(bloc, const Stream<LooperState>.empty(), initialState: state);
   }
 
-  Future<void> pump(WidgetTester tester, Locale locale) async {
+  /// Pumps the stage with a four-bar count-in, the longest the footer
+  /// names, and [click] as the click.
+  Future<void> pump(
+    WidgetTester tester,
+    Locale locale, {
+    ClickMode click = ClickMode.recFirst,
+  }) async {
     // The console's main screen: 1920 x 1080 at a device pixel ratio of 1.
     tester.view
       ..physicalSize = const Size(1920, 1080)
@@ -197,6 +224,17 @@ void main() {
       const Stream<TunerState>.empty(),
       initialState: const TunerState(),
     );
+    final tempo = _MockTempoCubit();
+    whenListen(
+      tempo,
+      const Stream<TempoState>.empty(),
+      initialState: TempoState(
+        countInBars: 4,
+        recordStartReady: true,
+        clickMode: click,
+        clickModeReady: true,
+      ),
+    );
     await tester.pumpWidget(
       MaterialApp(
         locale: locale,
@@ -225,6 +263,7 @@ void main() {
                     InputsCubit(settings: settings, repository: repository),
               ),
               BlocProvider<TunerCubit>.value(value: tuner),
+              BlocProvider<TempoCubit>.value(value: tempo),
               BlocProvider<MonitorCubit>(
                 create: (_) => MonitorCubit(
                   fxPersistence: FxChainPersistence(looper: repository),
@@ -266,6 +305,44 @@ void main() {
         },
       );
     }
+
+    // SEG-194: the footer names the count-in and the click beside the
+    // tempo, and the tempo panel opens over the stage.
+    for (final click in ClickMode.values) {
+      testWidgets(
+        'the footer names a four-bar count-in and the ${click.name} click '
+        'in full ($language)',
+        (tester) async {
+          seedLongCounts();
+          await pump(tester, locale, click: click);
+          final footer = find.byKey(const Key('stage_footer'));
+          expect(
+            find.descendant(
+              of: footer,
+              matching: find.byKey(const Key('stage_footer_setup')),
+            ),
+            findsOneWidget,
+          );
+          expect(clippedTexts(tester, within: footer), isEmpty);
+          expect(await unbundledTexts(tester, within: footer), isEmpty);
+        },
+      );
+    }
+
+    testWidgets('the tempo panel shows every text in full ($language)', (
+      tester,
+    ) async {
+      seedLongCounts();
+      await pump(tester, locale);
+      await tester.tap(find.byKey(const Key('stage_footer_bpm')));
+      await tester.pump();
+      await tester.pump();
+      final panel = find.byKey(const Key('stage_tempo_panel'));
+      expect(panel, findsOneWidget);
+      expect(tester.takeException(), isNull);
+      expect(clippedTexts(tester, within: panel), isEmpty);
+      expect(await unbundledTexts(tester, within: panel), isEmpty);
+    });
 
     testWidgets('the view menu names every view in a bundled face '
         '($language)', (tester) async {

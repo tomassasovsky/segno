@@ -1,0 +1,22 @@
+name: readout_repository
+description: >-
+  The 7" readout on the Track display: the performance readout, the waveform
+  frames and the touch calibration steps the main screen sends it, the
+  commands and touches a player makes on it, and both ends of the screen
+  link that carries them, over screen_link_client.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  audio_values:
+    path: ../audio_values
+  equatable: ^3.0.0
+  screen_link_client:
+    path: ../screen_link_client
+
+dev_dependencies:
+  test: ^1.25.0
+  very_good_analysis: ^11.0.0

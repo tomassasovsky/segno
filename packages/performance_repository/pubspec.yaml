@@ -13,8 +13,12 @@ environment:
   flutter: ^3.50.0
 
 dependencies:
-  flutter:
-    sdk: flutter
+  audio_values:
+    path: ../audio_values
+  audio_values_engine:
+    path: ../audio_values_engine
+  daw_export:
+    path: ../daw_export
   meta: ^1.16.0
   operation_guards:
     path: ../operation_guards

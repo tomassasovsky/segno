@@ -1,8 +1,8 @@
 import 'dart:async';
 
+import 'package:console_services_repository/console_services_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/app/console_audio_devices.dart';
-import 'package:segno/appliance/systemd_notify.dart';
 import 'package:segno/logging/app_log.dart';
 
 /// The audio side of the boot health heartbeat, as `segno-mark-good` reads it.
@@ -73,7 +73,7 @@ BootAudio bootAudioOf({
 class BootReadiness {
   /// Creates a [BootReadiness]; nothing is sent until [start].
   new({
-    required this._notify,
+    required this._console,
     required this._firstFrame,
     required this._audio,
     required this._audioFrames,
@@ -82,7 +82,8 @@ class BootReadiness {
     this.interval = const Duration(seconds: 5),
   });
 
-  final SystemdNotify _notify;
+  /// Where the notifications go to systemd.
+  final ConsoleServicesRepository _console;
   final Future<void> _firstFrame;
   final BootAudio Function() _audio;
   final int Function() _audioFrames;
@@ -189,7 +190,7 @@ class BootReadiness {
 
   void _send(String status) {
     final state = 'READY=1\nSTATUS=$status';
-    final sent = _notify(state);
+    final sent = _console.notifySystemd(state);
     // Once per change, not every beat: a socket that stays unreachable would
     // otherwise fill the log.
     if (sent == !_sendFailed) return;

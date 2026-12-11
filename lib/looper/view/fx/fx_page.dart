@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:fx_catalogue/fx_catalogue.dart';
+import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -15,12 +15,14 @@ import 'package:segno/audio_setup/cubit/monitor_cubit.dart';
 import 'package:segno/audio_setup/cubit/outputs_cubit.dart';
 import 'package:segno/common/console_rename_sheet.dart';
 import 'package:segno/common/console_surface.dart';
+import 'package:segno/control/binding/fx_assignment_names.dart';
 import 'package:segno/control/binding/fx_assignments.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
 import 'package:segno/l10n/l10n.dart';
-import 'package:segno/looper/bloc/looper_bloc.dart';
+import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/cubit/fx_cubit.dart';
 import 'package:segno/looper/cubit/fx_presets_cubit.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/fx_art.dart';
 import 'package:segno/looper/model/fx_destination.dart';
@@ -31,6 +33,7 @@ import 'package:segno/looper/view/fx/fx_chain_power.dart';
 import 'package:segno/looper/view/fx/fx_chain_strip.dart';
 import 'package:segno/looper/view/fx/fx_editor_parts.dart';
 import 'package:segno/looper/view/fx/fx_effect_editor.dart';
+import 'package:segno/looper/view/fx/fx_library_additions.dart';
 import 'package:segno/looper/view/fx/fx_library_page.dart';
 import 'package:segno/looper/view/fx/fx_options_sheet.dart';
 import 'package:segno/looper/view/fx/fx_rack_editor.dart';
@@ -51,14 +54,10 @@ import 'package:settings_repository/settings_repository.dart';
 /// a whole track, All tracks and an output all arrive at the same editor.
 class FxPage extends StatelessWidget {
   /// Creates an [FxPage] opened on [initial].
-  const new({this.initial, this.catalogue, this.onStage, super.key});
+  const new({this.initial, this.onStage, super.key});
 
   /// Where the page opens, or the first live input when absent.
   final FxDestination? initial;
-
-  /// The catalogue Add effects offers. Injected so a test and a screenshot
-  /// need no asset bundle, and so the app loads it once rather than per open.
-  final FxCatalogue? catalogue;
 
   /// Runs when Stage is chosen, after the route's navigation ends.
   final VoidCallback? onStage;
@@ -71,7 +70,7 @@ class FxPage extends StatelessWidget {
       persistence: context.read<FxChainPersistence>(),
       initial: initial,
     ),
-    child: FxView(catalogue: catalogue, onStage: onStage),
+    child: FxView(onStage: onStage),
   );
 }
 
@@ -79,10 +78,7 @@ class FxPage extends StatelessWidget {
 @visibleForTesting
 class FxView extends StatefulWidget {
   /// Creates an [FxView].
-  const new({this.catalogue, this.onStage, super.key});
-
-  /// The catalogue Add effects offers, or the bundled one when absent.
-  final FxCatalogue? catalogue;
+  const new({this.onStage, super.key});
 
   /// Clears the tray when this route is left for Stage.
   final VoidCallback? onStage;
@@ -404,21 +400,34 @@ class _FxViewState extends State<FxView> {
     if (rack == null) return;
     final chain = group.chain;
     final presets = context.read<FxPresetsCubit>();
+    final fx = context.read<FxCubit>();
+    // Read before the page opened (openFx waits for it).
+    final catalogue =
+        context.read<FxCatalogueCubit>().state.catalogue ?? FxCatalogue.empty;
+    final entries = _entriesOf(context, address);
+    fx.weighAdditions(
+      address,
+      entries,
+      fxLibraryAdditions(catalogue, presets.state),
+    );
     final choice = await Navigator.push<FxLibraryChoice>(
       context,
       MaterialPageRoute(
         // My presets lives inside the library, and the library's route sits
-        // above the page's providers, so the saved list is carried in by
-        // value rather than looked up.
-        builder: (_) => BlocProvider<FxPresetsCubit>.value(
-          value: presets,
+        // above the page's providers, so the saved list and the weighing are
+        // carried in by value rather than looked up.
+        builder: (_) => MultiBlocProvider(
+          providers: [
+            BlocProvider<FxPresetsCubit>.value(value: presets),
+            BlocProvider<FxCubit>.value(value: fx),
+          ],
           child: FxLibraryPage(
             onStage: _stage,
-            catalogue: widget.catalogue ?? FxCatalogue.empty,
+            catalogue: catalogue,
             destinationLabel: rack.name,
             freeSlots: kTrackEffectMax - chain.length,
-            roomNs: context.read<LooperRepository>().fxRoomNs,
-            costOf: _costOf(context, address, _entriesOf(context, address)),
+            address: address,
+            chain: entries,
           ),
         ),
       ),
@@ -557,19 +566,6 @@ class _FxViewState extends State<FxView> {
         ),
       );
 
-  /// What adding entries to [chain], the chain at [address], would cost
-  /// ([LooperRepository.fxGrowthNs]).
-  static int Function(List<TrackEffect>) _costOf(
-    BuildContext context,
-    FxAddress address,
-    List<TrackEffect> chain,
-  ) {
-    final repository = context.read<LooperRepository>();
-    return (added) => repository.fxGrowthNs({
-      address: [...chain, ...added],
-    });
-  }
-
   static bool _committed(FxEditResult result) =>
       result.status == FxEditStatus.applied ||
       result.status == FxEditStatus.unsaved;
@@ -640,20 +636,31 @@ class _FxViewState extends State<FxView> {
     final selection = context.read<FxCubit>();
     final entries = _entriesOf(context, address);
     final presets = context.read<FxPresetsCubit>();
+    // Read before the page opened (openFx waits for it).
+    final catalogue =
+        context.read<FxCatalogueCubit>().state.catalogue ?? FxCatalogue.empty;
+    selection.weighAdditions(
+      address,
+      entries,
+      fxLibraryAdditions(catalogue, presets.state),
+    );
     final choice = await Navigator.push<FxLibraryChoice>(
       context,
       MaterialPageRoute(
         // See the in-rack add: the library's route is above this page's
         // providers, and My presets lives inside it.
-        builder: (_) => BlocProvider<FxPresetsCubit>.value(
-          value: presets,
+        builder: (_) => MultiBlocProvider(
+          providers: [
+            BlocProvider<FxPresetsCubit>.value(value: presets),
+            BlocProvider<FxCubit>.value(value: selection),
+          ],
           child: FxLibraryPage(
             onStage: _stage,
-            catalogue: widget.catalogue ?? FxCatalogue.empty,
+            catalogue: catalogue,
             destinationLabel: _destinationLabel(destination),
             freeSlots: kTrackEffectMax - entries.length,
-            roomNs: context.read<LooperRepository>().fxRoomNs,
-            costOf: _costOf(context, address, entries),
+            address: address,
+            chain: entries,
           ),
         ),
       ),
@@ -813,6 +820,7 @@ class _FxViewState extends State<FxView> {
       FxDestinationKind.liveInput => l10n.inputName(
         context.read<InputsCubit>().state.names,
         destination.index,
+        sources: context.read<LooperBloc>().state.liveSources,
       ),
       FxDestinationKind.recordedTrack when destination.isAllTracks =>
         l10n.fxAllTracks,
@@ -999,27 +1007,56 @@ class _InputStrip extends StatelessWidget {
     final l10n = context.l10n;
     final cubit = context.read<FxCubit>();
     final names = context.watch<InputsCubit>().state;
-    final count = math.max(
+    final jacks = math.max(
       context.select<LooperBloc, int>((b) => b.state.status.inputChannels),
       1,
     );
+    // The instruments beside the jacks while a device is open, as Output
+    // routing lists them (#1197); a removed one has no live sound to process.
+    // The selected one keeps its card when the device goes or the instrument
+    // is removed, as the first jack keeps its card with no device, so the
+    // strip always shows whose chain the page is drawing.
+    final present = context.select<LooperBloc, bool>(
+      (b) => b.state.status.isConnected && b.state.status.devicePresent,
+    );
+    final sources = context.select<LooperBloc, List<LiveSource>>(
+      (b) => b.state.liveSources,
+    );
+    final instruments = [
+      for (final source in sources)
+        if (source.kind != LiveSourceKind.device &&
+            ((present && source.kind == LiveSourceKind.instrument) ||
+                source.source == selected))
+          source.source,
+    ];
+    final inputs = [
+      for (var input = 0; input < jacks; input++) input,
+      ...instruments,
+    ];
     // The cards share the row (#1590); eighteen jacks do not fit at a
     // legible width, so past that the row scrolls rather than shrinking
     // them — the same answer Input setup gives.
     return ListView.separated(
       key: const Key('fx_input_strip'),
       scrollDirection: Axis.horizontal,
-      itemCount: count,
+      itemCount: inputs.length,
       separatorBuilder: (_, _) => const SizedBox(width: _sourceGap),
-      itemBuilder: (context, input) => _FxSourceCard(
-        cardKey: Key('fx_input_card_$input'),
-        width: _sourceCardWidth(context, count),
-        address: FxDestination.liveInput(input).address!,
-        ordinal: l10n.routingInputOrdinal(input + 1),
-        name: l10n.inputName(names.names, input),
-        selected: input == selected,
-        onTap: () => cubit.selectSource(input),
-      ),
+      itemBuilder: (context, index) {
+        final input = inputs[index];
+        return _FxSourceCard(
+          cardKey: Key('fx_input_card_$input'),
+          width: _sourceCardWidth(context, inputs.length),
+          address: FxDestination.liveInput(input).address!,
+          // An instrument has no port: its card says what it is where a
+          // jack's shows its number.
+          ordinal: input >= kInstrumentSourceBase
+              ? l10n.routingInstrumentLabel
+              : l10n.routingInputOrdinal(input + 1),
+          name: l10n.inputName(names.names, input, sources: sources),
+          selected: input == selected,
+          onTap: () => cubit.selectSource(input),
+        );
+      },
     );
   }
 }
@@ -1292,8 +1329,12 @@ class _PartPicker extends StatelessWidget {
         },
       ),
     );
+    // A part recorded from an instrument says which (#1197).
+    final sources = context.select<LooperBloc, List<LiveSource>>(
+      (b) => b.state.liveSources,
+    );
     String nameOf(int input) =>
-        input < 0 ? '' : l10n.inputName(names.names, input);
+        input < 0 ? '' : l10n.inputName(names.names, input, sources: sources);
     // Two parts can share an input (a take from the guitar, and an empty
     // lane now set to the guitar): those say which part they are.
     final shared = <String>{

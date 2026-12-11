@@ -1,11 +1,10 @@
-import 'dart:async';
-
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/l10n/l10n.dart';
-import 'package:segno/looper/bloc/looper_bloc.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
+import 'package:segno/looper/cubit/record_options_cubit.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_frame.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/looper/view/looper_mode_change.dart';
@@ -16,20 +15,48 @@ import 'package:segno/theme/theme.dart';
 /// engine refuses right now shows its reason in place of its description;
 /// choosing a mode over playing loops asks "Stop loops and switch" in the
 /// pen's own dialog (accepted design, Loop mode transitions).
-class LoopModePage extends StatelessWidget {
+class LoopModePage extends StatefulWidget {
   /// Creates a [LoopModePage].
   const new({super.key});
+
+  @override
+  State<LoopModePage> createState() => _LoopModePageState();
+
+  /// What the gate reads off a projection: whether the audio device is open
+  /// (with it closed every change applies as posted), the count-in, the
+  /// mode and the primary track, and every track's state, queued trigger,
+  /// in-flight layer and length. A change in any of them can open or close a
+  /// card.
+  static int _gateSignature(LooperState state) => Object.hashAll([
+    state.transport.deviceRunning,
+    state.transport.countingIn,
+    state.transport.looperMode,
+    state.transport.primaryTrack,
+    for (final track in state.tracks) ...[
+      track.state,
+      track.pendingTrigger,
+      track.layerInFlight,
+      track.lengthFrames,
+    ],
+  ]);
+}
+
+class _LoopModePageState extends State<LoopModePage> {
+  @override
+  void initState() {
+    super.initState();
+    context.read<RecordOptionsCubit>().measureLooperModes();
+  }
 
   @override
   Widget build(BuildContext context) {
     final current = context.select<LooperBloc, LooperMode>(
       (bloc) => bloc.state.transport.looperMode,
     );
-    // The reasons change when a take starts or ends, a queued action lands
-    // or a length moves, so the cards rebuild on the state the gate reads,
-    // not only on the mode.
-    context.select<LooperBloc, int>((bloc) => _gateSignature(bloc.state));
-    final repository = context.read<LooperRepository>();
+    final gates = context
+        .select<RecordOptionsCubit, Map<LooperMode, LooperModeGate>>(
+          (cubit) => cubit.state.looperModeGates,
+        );
     final l10n = context.l10n;
     final primary = context.select<LooperBloc, int>(
       (bloc) => bloc.state.transport.primaryTrack,
@@ -40,34 +67,46 @@ class LoopModePage extends StatelessWidget {
       left: 0,
       right: 0,
       top: kLoopTabContentTop,
-      child: Row(
-        children: [
-          for (final (i, mode) in LooperMode.values.indexed) ...[
-            if (i > 0) const SizedBox(width: 24),
-            Expanded(
-              child: _ModeCard(
-                key: Key('loop_mode_${mode.name}'),
-                mode: mode,
-                selected: mode == current,
-                reason: _reason(
-                  l10n,
-                  mode,
-                  mode == current
-                      ? LooperModeGate.open
-                      : repository.looperModeGate(mode),
-                  primary,
-                ),
-                onTap: () => unawaited(
-                  requestLooperModeChange(
-                    context,
-                    current: current,
-                    next: mode,
+      // The reasons change when a take starts or ends, a queued action lands,
+      // a length moves or the mode or the primary track changes, so the
+      // gates are measured again on the state the gate reads.
+      child: BlocListener<LooperBloc, LooperState>(
+        listenWhen: (before, after) =>
+            LoopModePage._gateSignature(before) !=
+            LoopModePage._gateSignature(after),
+        listener: (context, _) =>
+            context.read<RecordOptionsCubit>().measureLooperModes(),
+        child: LooperModeRequests(
+          child: Row(
+            children: [
+              for (final (i, mode) in LooperMode.values.indexed) ...[
+                if (i > 0) const SizedBox(width: 24),
+                Expanded(
+                  child: _ModeCard(
+                    key: Key('loop_mode_${mode.name}'),
+                    mode: mode,
+                    selected: mode == current,
+                    reason: _reason(
+                      l10n,
+                      mode,
+                      mode == current
+                          ? LooperModeGate.open
+                          : gates[mode] ?? LooperModeGate.open,
+                      primary,
+                    ),
+                    onTap: () {
+                      if (mode != current) {
+                        context.read<RecordOptionsCubit>().requestLooperMode(
+                          mode,
+                        );
+                      }
+                    },
                   ),
                 ),
-              ),
-            ),
-          ],
-        ],
+              ],
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -94,21 +133,6 @@ class LoopModePage extends StatelessWidget {
       _ => l10n.loopModeReasonFollowPrimary(primary < 0 ? 1 : primary + 1),
     },
   };
-
-  /// What the gate reads off a projection: whether the audio device is open
-  /// (with it closed every change applies as posted), the count-in, and
-  /// every track's state, queued trigger, in-flight layer and length. A
-  /// change in any of them can open or close a card.
-  static int _gateSignature(LooperState state) => Object.hashAll([
-    state.transport.deviceRunning,
-    state.transport.countingIn,
-    for (final track in state.tracks) ...[
-      track.state,
-      track.pendingTrigger,
-      track.layerInFlight,
-      track.lengthFrames,
-    ],
-  ]);
 }
 
 /// One mode card: 330 x 420, the name and a check when selected, the

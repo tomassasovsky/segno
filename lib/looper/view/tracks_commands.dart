@@ -4,15 +4,17 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/instruments/cubit/computer_keys_cubit.dart';
+import 'package:segno/instruments/view/computer_keys_host.dart'
+    show computerKeyLabel;
 import 'package:segno/l10n/l10n.dart';
-import 'package:segno/looper/bloc/looper_bloc.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/shortcuts_help_sheet.dart';
 import 'package:segno/notices/notices.dart';
@@ -136,18 +138,24 @@ class TracksCommands {
 
   /// Announces the state an FX-chain toggle on [channel] lands in.
   ///
-  /// Reads the repository's remembered intent — the SAME value
-  /// `LooperTrackChainToggled`'s handler negates — rather than the polled
-  /// `LooperState` the widgets render from. Those two disagree for a poll
-  /// after any other surface flips the same chain, and naming the flip from
-  /// the stale one would announce the opposite of what the bloc then does.
+  /// Reads the chain power the bloc's state holds, which the repository
+  /// republishes as soon as any surface flips the chain, so it is the value
+  /// `LooperTrackChainToggled`'s handler then negates.
   ///
   /// Call BEFORE dispatching: the event is queued, so this reads the
   /// pre-flip value either way, and announcing its negation is the landing
   /// state. Shared by the number keys and the track tiles so the two cannot
   /// drift.
   void announceFxChainToggle(int channel) {
-    final enabled = context.read<LooperRepository>().trackChainEnabled(channel);
+    final enabled =
+        context
+            .read<LooperBloc>()
+            .state
+            .tracks
+            .where((track) => track.channel == channel)
+            .firstOrNull
+            ?.chainEnabled ??
+        true;
     _announce(
       enabled
           ? context.l10n.a11yTrackFxChainOff
@@ -166,6 +174,25 @@ class TracksCommands {
         Directionality.of(context),
       ),
     );
+  }
+
+  /// Whether an instrument plays [key] from the computer keyboard; the
+  /// first time per key, a passing message says which one.
+  bool _claimedByInstrument(LogicalKeyboardKey key) {
+    final keys = context.read<ComputerKeysCubit?>();
+    final label = computerKeyLabel(key);
+    final owner = label == null ? null : keys?.state.claims[label];
+    if (keys == null || label == null || owner == null) return false;
+    if (keys.state.untold(label)) {
+      keys.markTold(label);
+      context.read<NoticesCubit>().show(
+        Notice(
+          id: AppNoticeId.instruments,
+          title: (l10n) => l10n.instrumentsKeyClaimed(label, owner.name),
+        ),
+      );
+    }
+    return true;
   }
 
   /// The tracks keyboard map. Plain keys are consumed (so macOS does not
@@ -191,6 +218,15 @@ class TracksCommands {
     // — otherwise the catch-all "swallow plain keys" below would trap focus.
     if (key == LogicalKeyboardKey.tab) return KeyEventResult.ignored;
     final keyboard = HardwareKeyboard.instance;
+    // A key an instrument plays from the computer keyboard (#1197 D9) is not
+    // a shortcut while it plays one: it goes on to the instruments' handler
+    // above, and the first press says which instrument has it.
+    if (!keyboard.isMetaPressed &&
+        !keyboard.isControlPressed &&
+        !keyboard.isAltPressed &&
+        _claimedByInstrument(key)) {
+      return KeyEventResult.ignored;
+    }
     final bloc = context.read<LooperBloc>();
     final overlay = context.read<ControlCubit>();
     final mode = overlay.state.mode;
@@ -459,8 +495,8 @@ Notice? sessionOutcomeNotice(
             title: (l10n) => l10n.sessionSavedWithoutAudio,
             action: undoable
                 ? NoticeAction(
-                    key: const Key(AppNoticeId.sessionAudioDroppedUndo),
-                    icon: LucideIcons.undo2,
+                    id: AppNoticeId.sessionAudioDroppedUndo,
+                    icon: NoticeIcon.undo,
                     label: (l10n) => l10n.sessionSavedWithoutAudioUndo,
                     onPressed: undoDroppedAudio,
                   )
@@ -526,7 +562,7 @@ Notice? sessionOutcomeNotice(
           loadFailed,
           body: (l10n) => l10n.sessionLoadSampleRate,
           action: NoticeAction(
-            key: const Key(AppNoticeId.sessionOpenSetup),
+            id: AppNoticeId.sessionOpenSetup,
             label: (l10n) => l10n.deviceLostBannerAction,
             onPressed: () => unawaited(openDeviceSettings()),
           ),

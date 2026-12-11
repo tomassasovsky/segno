@@ -89,6 +89,7 @@ export 'src/fx_recipe.dart'
 export 'src/history_entry.dart' show HistoryEntry, HistoryKind, TrackHistory;
 export 'src/instruments.dart'
     show
+        InstrumentDevice,
         InstrumentRemap,
         InstrumentRoute,
         InstrumentsSnapshot,
@@ -101,6 +102,7 @@ export 'src/instruments.dart'
         kMaxInstruments,
         kMaxMidiPorts,
         kMaxRemapNotes,
+        kMaxSources,
         kMaxVoiceLimit;
 export 'src/interface_inputs.dart'
     show
@@ -111,6 +113,15 @@ export 'src/interface_inputs.dart'
         PhantomSwitchInfo;
 export 'src/lane_cache.dart' show LaneCacheState;
 export 'src/loopback_info.dart' show LoopbackInfo, LoopbackKind;
+export 'src/midi_client.dart'
+    show
+        MidiBindings,
+        MidiClient,
+        MidiException,
+        MidiInputPort,
+        OpenMidiCapture,
+        OpenMidiCaptures,
+        openNativeMidiClient;
 export 'src/mix_settings.dart'
     show
         EngineMixSettings,
@@ -153,6 +164,7 @@ export 'src/simulated_instruments.dart'
     show SimulatedInstruments, SimulatedVoice;
 export 'src/storage_io.dart'
     show
+        DartIoEntries,
         FileDigest,
         FileDigested,
         FileMissing,
@@ -195,5 +207,4 @@ export 'src/track_effect.dart'
         kPluginFxCode,
         kTrackEffectMax,
         kTrackEffectParams;
-export 'src/vendored_licenses.dart' show registerVendoredLicenses;
 export 'src/volume_space.dart' show VolumeSpace;

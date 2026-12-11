@@ -35,6 +35,23 @@ void main() {
     expect(text, contains('stack-here'));
   });
 
+  test('the sink writes info, warn and error at their levels', () {
+    AppLog.sink.info('sink info');
+    AppLog.sink.warn('sink warn');
+    AppLog.sink.error(
+      'sink error',
+      error: StateError('sink cause'),
+      stack: StackTrace.fromString('sink-stack'),
+    );
+    final text = File('${dir.path}/segno.log').readAsStringSync();
+    expect(text, contains(' I sink info\n'));
+    expect(text, contains(' W sink warn\n'));
+    expect(
+      text,
+      contains(' E sink error\nBad state: sink cause\nsink-stack\n'),
+    );
+  });
+
   test('rotates when the counted size reaches maxBytes', () async {
     final path = '${dir.path}/segno.log';
     // Seed past the threshold BEFORE the handle opens, so the byte counter is

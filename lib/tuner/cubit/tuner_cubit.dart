@@ -21,11 +21,13 @@ part 'tuner_state.dart';
 /// moment and then is not, so a needle wired straight to the snapshot would
 /// snap back to "no signal" between picks — the reading is what the player
 /// last played, until it is old enough not to be.
-class TunerCubit extends Cubit<TunerState> {
+class TunerCubit({
+  required final LooperRepository _repository,
+  required TunerSettings settings,
+}) extends Cubit<TunerState> {
   /// Creates a [TunerCubit] following [_repository] and [settings].
-  new({required this._repository, required TunerSettings settings})
-    : _settings = settings,
-      super(
+  this
+    : super(
         TunerState(
           input: settings.live.input < 0 ? 0 : settings.live.input,
           referenceHz: settings.live.referenceHz,
@@ -35,8 +37,7 @@ class TunerCubit extends Cubit<TunerState> {
     _settingsSubscription = _settings.changes.listen(_onPreferences);
   }
 
-  final LooperRepository _repository;
-  final TunerSettings _settings;
+  final TunerSettings _settings = settings;
   late final StreamSubscription<LooperState> _subscription;
   late final StreamSubscription<TunerPreferences> _settingsSubscription;
 

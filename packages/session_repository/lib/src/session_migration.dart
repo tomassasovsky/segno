@@ -89,6 +89,8 @@ const Map<int, SessionMigrationStep> sessionMigrationSteps = {
   16: _addAnchors,
   17: _addRecordedInputs,
   18: _addHeardImages,
+  19: _addInstruments,
+  20: _addDeviceSounds,
 };
 
 /// A manifest written by an older schema, converted in memory: the exact
@@ -493,6 +495,65 @@ void _addRecordedInputs(Map<String, dynamic> m, SessionMigrationContext c) {
 /// and a layer without one plays its clean take through its lane's chain, as
 /// every take played before, so there is nothing to fill in.
 void _addHeardImages(Map<String, dynamic> m, SessionMigrationContext c) {}
+
+/// 19 → 20: the instruments (#1197). No schema-19 session had any. A build
+/// with instrument sources but no instruments in its sessions (#1197 Part
+/// 3c) could still write a live monitor, a pan or a lane route on an
+/// instrument source; with no instrument behind it, each is dropped.
+void _addInstruments(Map<String, dynamic> m, SessionMigrationContext c) {
+  _fill(m, c, 'instruments', <String, dynamic>{
+    'definitions': <dynamic>[],
+    'tombstones': <dynamic>[],
+  });
+  // The first instrument source as schema 19 numbered them.
+  const firstInstrumentSource = 32;
+  bool instrumentSource(Object? source) =>
+      source is num && source >= firstInstrumentSource;
+  final monitors = m['monitors'];
+  if (monitors is List) {
+    final kept = [
+      for (final monitor in monitors)
+        if (!(monitor is Map && instrumentSource(monitor['input']))) monitor,
+    ];
+    if (kept.length != monitors.length) {
+      m['monitors'] = kept;
+      c.note('monitors', 'dropped those on an instrument source');
+    }
+  }
+  final pan = switch (m['inputSetup']) {
+    final Map<String, dynamic> setup => setup['pan'],
+    _ => null,
+  };
+  if (pan is Map<String, dynamic>) {
+    final dropped = pan.keys
+        .where((k) => instrumentSource(int.tryParse(k)))
+        .toList();
+    if (dropped.isNotEmpty) {
+      dropped.forEach(pan.remove);
+      // An empty map, and then an empty setup, is left out, as written.
+      final setup = m['inputSetup'] as Map<String, dynamic>;
+      if (pan.isEmpty) setup.remove('pan');
+      if (setup.isEmpty) m.remove('inputSetup');
+      c.note('inputSetup.pan', 'dropped those on an instrument source');
+    }
+  }
+  final lanes = m['laneInputs'];
+  if (lanes is Map<String, dynamic>) {
+    final dropped = [
+      for (final e in lanes.entries)
+        if (instrumentSource(e.value)) e.key,
+    ];
+    if (dropped.isNotEmpty) {
+      dropped.forEach(lanes.remove);
+      c.note('laneInputs', 'dropped routes from an instrument source');
+    }
+  }
+}
+
+/// 20 → 21: an instrument may play a Live device's sound (SEG-109), stored
+/// as `ableton` in place of `soundId` and `params`. Every schema-20
+/// instrument played a patch, which keeps its keys, so nothing changes.
+void _addDeviceSounds(Map<String, dynamic> m, SessionMigrationContext c) {}
 
 // ---- shared pieces ----
 

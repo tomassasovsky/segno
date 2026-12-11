@@ -18,12 +18,12 @@ part 'outputs_state.dart';
 /// patches, names and sends a track to. Naming the jacks separately would ask
 /// for two names for one cable pair and leave every routing surface to guess
 /// which of them to show.
-class OutputsCubit extends Cubit<OutputsState> {
+class OutputsCubit({
+  required SettingsRepository settings,
+  required LooperRepository repository,
+}) extends Cubit<OutputsState> {
   /// Creates an [OutputsCubit] that follows [repository]'s open device.
-  new({
-    required SettingsRepository settings,
-    required LooperRepository repository,
-  }) : super(const OutputsState()) {
+  this : super(const OutputsState()) {
     _aliases = PortAliases(
       settings: settings,
       repository: repository,

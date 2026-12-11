@@ -3,8 +3,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
-import 'package:segno/notices/cubit/notices_cubit.dart';
 import 'package:segno/notices/model/notice.dart';
+import 'package:segno/notices/notice_types.dart';
+import 'package:segno/notices/view/notice_countdown.dart';
 import 'package:segno/notices/view/notice_palette.dart';
 import 'package:segno/notices/view/notice_sentence.dart';
 import 'package:segno/notices/view/select_notices.dart';
@@ -73,7 +74,9 @@ class NoticeBar extends StatelessWidget {
 ///
 /// - A passing message: its icon, the sentence, its one action, and a line
 ///   on the bar's bottom edge, exactly as wide as the message, that shrinks
-///   to its centre as the time runs out.
+///   to its centre as the time runs out. A brief confirmation's line is
+///   [NoticeTheme.confirmationLineWidth], centred on the message, and the
+///   value keeps one slot so a shorter reading does not move the title.
 /// - A must-act message: the dot or icon, the sentence and the one fix,
 ///   while [NoticeBar] tints the bar. A passing message still takes the
 ///   centre for its time, then the must-act message comes back.
@@ -85,11 +88,22 @@ class NoticeBar extends StatelessWidget {
 /// Laid out by `TopBarLayout` at the bar's full height.
 class NoticeBarMessage extends StatelessWidget {
   /// Creates a [NoticeBarMessage].
-  const new({this.fallback, this.trackCards, super.key});
+  const new({
+    this.fallback,
+    this.fallbackOverMustAct = false,
+    this.trackCards,
+    super.key,
+  });
 
   /// What the centre shows when nothing is said: the session name on the
   /// stage, nothing elsewhere.
   final Widget? fallback;
+
+  /// Whether [fallback] takes the centre from a standing must-act message
+  /// too: the stage's running count-in, which is over in a few beats while
+  /// the must-act message stays. A passing message still takes the centre
+  /// for its time.
+  final bool fallbackOverMustAct;
 
   /// Whether a track's card is on this screen to say its own messages; null
   /// on a screen with no track cards, where the bar says every track's.
@@ -98,7 +112,7 @@ class NoticeBarMessage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final passing = context.selectNotices<({int? channel, ShownNotice shown})?>(
-      (state) => state.passing(onCard: trackCards),
+      (state) => state.passing(onCard: trackCards, includeDetailCards: false),
     );
     final banner = context.selectNotices<ShownNotice?>((state) => state.banner);
     final Widget current;
@@ -108,7 +122,7 @@ class NoticeBarMessage extends StatelessWidget {
         shown: shown,
         channel: channel,
       );
-    } else if (banner != null) {
+    } else if (banner != null && !fallbackOverMustAct) {
       current = _MustActMessage(
         key: ValueKey('banner_${banner.notice.id}'),
         notice: banner.notice,
@@ -150,28 +164,55 @@ class _PassingMessage extends StatelessWidget {
     final notice = shown.notice;
     final colors = NoticePalette.resolve(context, notice.tone);
     final theme = context.noticeTheme;
-    return Stack(
-      alignment: Alignment.center,
-      children: [
-        _MessageRow(
-          notice: notice,
-          lead: noticeIcon(notice) == null
-              ? null
-              : _Icon(notice: notice, color: colors.mark),
-          channel: channel,
-        ),
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: 0,
-          height: theme.timeLineThickness,
-          child: _TimeLeft(
-            key: ValueKey(shown.serial),
-            shown: shown,
-            color: colors.line,
+    final row = _MessageRow(
+      notice: notice,
+      lead: noticeIcon(notice) == null
+          ? null
+          : _Icon(notice: notice, color: colors.mark),
+      channel: channel,
+    );
+    final timeLeft = _TimeLeft(
+      key: ValueKey(shown.serial),
+      shown: shown,
+      color: colors.line,
+    );
+    if (!notice.brief) {
+      return Stack(
+        alignment: Alignment.center,
+        children: [
+          row,
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: theme.timeLineThickness,
+            child: timeLeft,
           ),
-        ),
-      ],
+        ],
+      );
+    }
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final room = constraints.maxWidth;
+        final lineWidth = room < theme.confirmationLineWidth
+            ? room
+            : theme.confirmationLineWidth;
+        return Stack(
+          alignment: Alignment.center,
+          children: [
+            SizedBox(
+              width: lineWidth,
+              child: Center(child: row),
+            ),
+            Positioned(
+              bottom: 0,
+              width: lineWidth,
+              height: theme.timeLineThickness,
+              child: timeLeft,
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -236,6 +277,7 @@ class _MessageRow extends StatelessWidget {
     final title = notice.title(l10n);
     final body = notice.body?.call(l10n);
     final titleStyle = theme.barTitle.copyWith(color: surface.textPrimary);
+    final bodyStyle = theme.barBody.copyWith(color: surface.textSecondary);
     // The buttons take at most half of the room: in a bar too narrow for
     // that (a small desktop window) the message keeps its words and drops
     // the buttons, the put-off one first. A button is never the only way.
@@ -272,9 +314,10 @@ class _MessageRow extends StatelessWidget {
                   title: title,
                   titleStyle: titleStyle,
                   body: body,
-                  bodyStyle: theme.barBody.copyWith(
-                    color: surface.textSecondary,
-                  ),
+                  bodyStyle: bodyStyle,
+                  bodyMinWidth: notice.brief && body != null
+                      ? noticeValueSlotWidth(context, bodyStyle)
+                      : null,
                   source: trackName,
                   sourceStyle: theme.barTitle.copyWith(
                     color: surface.textSecondary,
@@ -361,7 +404,10 @@ class _ActionButton extends StatelessWidget {
     final icon = action.icon;
     final labelColor = quiet ? surface.textSecondary : surface.textPrimary;
     return FocusableTapTarget(
-      key: action.key,
+      key: switch (action.id) {
+        final id? => Key(id),
+        null => null,
+      },
       semanticLabel: label,
       borderRadius: theme.barActionRadius,
       onTap: action.onPressed,
@@ -377,7 +423,11 @@ class _ActionButton extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (icon != null) ...[
-              Icon(icon, size: theme.barAction.fontSize, color: labelColor),
+              Icon(
+                noticeIconData(icon),
+                size: theme.barAction.fontSize,
+                color: labelColor,
+              ),
               SizedBox(width: spacing.sm),
             ],
             AppText(
@@ -393,33 +443,24 @@ class _ActionButton extends StatelessWidget {
 }
 
 /// The time-left line: as wide as the message when it appears, shrinking to
-/// its centre at a steady rate until the message goes.
-class _TimeLeft extends StatefulWidget {
+/// its centre at a steady rate until the message goes. A brief confirmation
+/// is [NoticeTheme.confirmationLineWidth] wide instead, and holds that width
+/// until its value has settled.
+class _TimeLeft extends StatelessWidget {
   const new({required this.shown, required this.color, super.key});
 
   final ShownNotice shown;
   final Color color;
 
   @override
-  State<_TimeLeft> createState() => _TimeLeftState();
-}
-
-/// Starts from the time the message has left, read once when the line is
-/// built, so a bar that comes up while the message is already going by (a
-/// screen change) picks the line up where it is.
-class _TimeLeftState extends State<_TimeLeft> {
-  late final double _left = widget.shown.left;
-
-  @override
-  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
-    tween: Tween(begin: _left, end: 0),
-    duration: widget.shown.notice.duration * _left,
-    builder: (context, left, _) => Center(
+  Widget build(BuildContext context) => NoticeCountdown(
+    shown: shown,
+    builder: (context, left) => Center(
       child: FractionallySizedBox(
         key: const Key('notice_bar_time_left'),
         widthFactor: left,
         heightFactor: 1,
-        child: ColoredBox(color: widget.color),
+        child: ColoredBox(color: color),
       ),
     ),
   );

@@ -76,6 +76,8 @@ static void anchor_play_all(le_engine* e, int32_t tracks) {
 static le_engine* anchor_rig(void) {
   le_engine* e = make_configured_engine();
   record_base_loop(e, 0.0f);
+  /* The 4-bar takes share ×4. Auto would keep them on the 1-bar master. */
+  CHECK(le_engine_set_default_multiple(e, 4) == LE_OK);
   anchor_to_bar(e, 0);
   anchor_record_4(e, 1, anchor_chords);
   anchor_to_bar(e, 2);
@@ -244,8 +246,10 @@ static void test_anchor_mode_switch_recounts_laps(void) {
   le_engine* e = anchor_rig();
   float out[2 * LOOP_N];
   le_snapshot s;
-  /* A silent 2-bar take on track 3, crowned: SYNC's base. */
+  /* A silent 2-bar take on track 3, crowned: SYNC's base. The rig's
+   * shared multiple is ×4 for the other takes; this one is ×2. */
   anchor_to_bar(e, 0);
+  CHECK(le_engine_set_default_multiple(e, 2) == LE_OK);
   CHECK(le_engine_record(e, 3) == LE_OK);
   process_const(e, 0.0f, 2 * LOOP_N, out);
   CHECK(le_engine_record(e, 3) == LE_OK);
@@ -340,6 +344,7 @@ static void test_anchor_perf_render_arm_image(void) {
   le_engine* e = make_configured_engine();
   record_base_loop(e, 0.0f);
   anchor_to_bar(e, 1);
+  CHECK(le_engine_set_default_multiple(e, 2) == LE_OK);
   CHECK(le_engine_record(e, 1) == LE_OK);
   process_const(e, 0.25f, LOOP_N, out);
   process_const(e, 0.5f, LOOP_N, out);

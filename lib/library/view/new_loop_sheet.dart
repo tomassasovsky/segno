@@ -1,5 +1,6 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:looper_repository/looper_repository.dart';
+import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
+import 'package:looper_repository/looper_repository.dart' show LooperRepository;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/l10n/l10n.dart';
@@ -7,8 +8,9 @@ import 'package:segno/library/application/eds_setup.dart';
 import 'package:segno/library/cubit/library_cubit.dart';
 import 'package:segno/library/cubit/new_loop_cubit.dart';
 import 'package:segno/library/view/library_sessions_tab.dart';
-import 'package:segno/looper/bloc/looper_bloc.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
+import 'package:segno/looper/model/stored_track_name.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/theme/theme.dart';
@@ -23,15 +25,13 @@ typedef NewLoopConfirmation = ({NewLoopTemplate? template});
 Future<void> startNewLoop(BuildContext context) async {
   final session = context.read<SessionCubit>();
   final library = context.read<LibraryCubit>();
-  final looper = context.read<LooperRepository>();
-  final assets = DefaultAssetBundle.of(context);
   final confirmed = await showDialog<NewLoopConfirmation>(
     context: context,
     barrierColor: context.surface.scrim,
     builder: (_) => BlocProvider(
       create: (_) => NewLoopCubit(
-        loadEdsSetup: () => loadEdsSetup(assets),
-        fits: (template) => newLoopTemplateFits(looper, template),
+        catalogue: context.read<FxCatalogueRepository>(),
+        looper: context.read<LooperRepository>(),
       ),
       child: NewLoopSheet(
         currentName: session.state.currentSessionName,

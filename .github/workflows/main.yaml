@@ -10,7 +10,7 @@ concurrency:
 # no job can save anything. The caches the jobs here restore are saved on
 # master by ci-caches.yaml, under the keys these jobs compute. The mode
 # is enforced by the cache service, so it also covers the actions that have
-# no restore-only switch (subosito/flutter-action, cache-apt-pkgs-action)
+# no restore-only switch (subosito/flutter-action)
 # and the Very Good workflows called below. A job that misses downloads
 # what it needs and skips the save.
 cache-mode: read
@@ -66,13 +66,13 @@ jobs:
               - 'firmware/**'
             # The appliance shell suites also build the console and ring
             # firmware's link code, read the engine's real-time priorities,
-            # and compare exit codes with the app's appliance_env.dart.
+            # and compare exit codes with appliance_client's appliance_env.dart.
             deploy:
               - '.github/workflows/main.yaml'
               - 'deploy/**'
               - 'firmware/**'
               - 'packages/segno_engine/src/**'
-              - 'lib/update/appliance/**'
+              - 'packages/appliance_client/lib/src/appliance_env.dart'
 
   semantic-pull-request:
     uses: VeryGoodOpenSource/very_good_workflows/.github/workflows/semantic_pull_request.yml@v2
@@ -111,10 +111,8 @@ jobs:
       # segno_engine's compiles the engine; its Linux MIDI backend needs the
       # ALSA headers (#1783).
       - name: Install the ALSA headers
-        uses: awalsh128/cache-apt-pkgs-action@v1
-        with:
-          packages: libasound2-dev
-          version: "1"
+        # The apt cache action restores nothing usable on the ubuntu-26.04 image (SEG-127).
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends libasound2-dev
       - name: Resolve the app's and every package's dependencies
         run: |
           dart pub global activate very_good_cli 1.5.0
@@ -170,10 +168,8 @@ jobs:
       # segno_engine's build hook compiles the engine for every flutter test
       # run; its Linux MIDI backend needs the ALSA headers (#1783).
       - name: Install the ALSA headers
-        uses: awalsh128/cache-apt-pkgs-action@v1
-        with:
-          packages: libasound2-dev
-          version: "1"
+        # The apt cache action restores nothing usable on the ubuntu-26.04 image (SEG-127).
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends libasound2-dev
       - name: Resolve the app's dependencies
         run: |
           dart pub global activate very_good_cli 1.5.0
@@ -181,7 +177,7 @@ jobs:
       - name: Run the app's tests against the coverage floor
         run: >
           very_good test -j 4 --optimization --coverage --min-coverage 90
-          --exclude-coverage "**/waveform_window*.dart **/run_segno.dart **/bootstrap.dart **/session_directory.dart **/system_appliance_env.dart"
+          --exclude-coverage "**/waveform_window*.dart **/run_segno.dart **/bootstrap.dart **/session_directory.dart"
           --report-on lib --show-uncovered
           --test-randomize-ordering-seed random
 
@@ -203,10 +199,8 @@ jobs:
       # segno_engine's build hook compiles the engine for every flutter test
       # run; its Linux MIDI backend needs the ALSA headers (#1783).
       - name: Install the ALSA headers
-        uses: awalsh128/cache-apt-pkgs-action@v1
-        with:
-          packages: libasound2-dev
-          version: "1"
+        # The apt cache action restores nothing usable on the ubuntu-26.04 image (SEG-127).
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends libasound2-dev
       - name: Resolve the app's and every package's dependencies
         run: |
           dart pub global activate very_good_cli 1.5.0
@@ -250,10 +244,8 @@ jobs:
       # segno_engine's build hook compiles the engine for every flutter test
       # run; its Linux MIDI backend needs the ALSA headers (#1783).
       - name: Install the ALSA headers
-        uses: awalsh128/cache-apt-pkgs-action@v1
-        with:
-          packages: libasound2-dev
-          version: "1"
+        # The apt cache action restores nothing usable on the ubuntu-26.04 image (SEG-127).
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends libasound2-dev
       - name: Resolve the app's dependencies
         id: pub-get
         run: flutter pub get
@@ -536,10 +528,8 @@ jobs:
       # them, so the job does not need Ubuntu's mirrors (#1771); the
       # compilers are the runner image's own.
       - name: Install the ALSA headers and libpulse0
-        uses: awalsh128/cache-apt-pkgs-action@v1
-        with:
-          packages: libasound2-dev libpulse0
-          version: "1"
+        # The apt cache action restores nothing usable on the ubuntu-26.04 image (SEG-127).
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends libasound2-dev libpulse0
       # ccache (#1771), downloaded from its GitHub release: a TU that several
       # of the run's binaries build with the same flags is compiled once. The
       # cache is not kept between runs: this workflow only restores caches
@@ -684,10 +674,8 @@ jobs:
       # them, so the job does not need Ubuntu's mirrors (#1771); the
       # compilers are the runner image's own.
       - name: Install the ALSA headers and libpulse0
-        uses: awalsh128/cache-apt-pkgs-action@v1
-        with:
-          packages: libasound2-dev libpulse0
-          version: "1"
+        # The apt cache action restores nothing usable on the ubuntu-26.04 image (SEG-127).
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends libasound2-dev libpulse0
       # ccache (#1771), downloaded from its GitHub release: a TU that several
       # of the run's binaries build with the same flags is compiled once. The
       # cache is not kept between runs: this workflow only restores caches
@@ -736,10 +724,8 @@ jobs:
       # tests skip rather than run. This job is not about them, but a job
       # that silently skips tests is worse than one that does not have them.
       - name: Install the ALSA headers and libpulse0
-        uses: awalsh128/cache-apt-pkgs-action@v1
-        with:
-          packages: libasound2-dev libpulse0
-          version: "1"
+        # The apt cache action restores nothing usable on the ubuntu-26.04 image (SEG-127).
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends libasound2-dev libpulse0
       # ccache (#1771), downloaded from its GitHub release: a TU that several
       # of the run's binaries build with the same flags is compiled once. The
       # cache is not kept between runs: this workflow only restores caches
@@ -797,35 +783,6 @@ jobs:
           NATIVE_TESTS_ONLY=races
           EXTRA_CFLAGS="-fsanitize=thread -g"
           bash packages/segno_engine/src/test/run_native_tests.sh
-
-  # segno_engine's own Dart suite. app-tests runs only the app's, and
-  # tool/run_package_tests.sh does not list this package, so it runs here.
-  # Since #1783 every native-backed suite runs wherever its package is
-  # tested: the build hook compiles the engine for each `flutter test` run,
-  # so the control-sequence fuzzer (test/fuzz/) runs in app-tests, and the
-  # repositories' native suites in `packages`.
-  segno-engine-tests:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: "3.50.x"
-          channel: stable
-          cache: true
-      # segno_engine's build hook compiles the engine for every flutter test
-      # run; its Linux MIDI backend needs the ALSA headers (#1783).
-      - name: Install the ALSA headers
-        uses: awalsh128/cache-apt-pkgs-action@v1
-        with:
-          packages: libasound2-dev
-          version: "1"
-      - name: Run the segno_engine package tests
-        working-directory: packages/segno_engine
-        run: |
-          flutter pub get
-          flutter test
 
   # The appliance shell suites (wifi, mark-good, journal persist, the kernel
   # cmdline, reconcile-staged, the update attempt marker), which share one

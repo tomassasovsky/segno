@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:performance_repository/performance_repository.dart';
-import 'package:segno_engine/segno_engine.dart';
+import 'package:segno_engine/segno_engine.dart' hide TrackState;
 
 void main() {
   test('capture facts survive alongside the configured destination map', () {
@@ -15,7 +15,10 @@ void main() {
       limiterCeiling: 0.99,
       latencyOffsetFrames: 0,
       outputChains: [
-        PerformanceOutputChain(bus: 1, effects: [configured]),
+        PerformanceOutputChain(
+          bus: 1,
+          effects: [EffectSnapshot(configured.toJson())],
+        ),
       ],
     );
     final finalArm = before.withCapture(
@@ -25,13 +28,16 @@ void main() {
       outputEnabledMask: 12,
       outputLevel: 0.7,
       outputMuted: false,
-      outputEffects: [captured],
+      outputEffects: [EffectSnapshot(captured.toJson())],
       outputChainEnabled: false,
     );
     final decoded = PerformanceArmSnapshot.fromJson(finalArm.toJson());
     expect(decoded.outputChains.single.bus, 1);
-    expect(decoded.outputChains.single.effects.single, configured);
-    expect(decoded.outputEffects.single, captured);
+    expect(
+      decoded.outputChains.single.effects.single.toJson(),
+      configured.toJson(),
+    );
+    expect(decoded.outputEffects.single.toJson(), captured.toJson());
     expect(decoded.outputChainEnabled, isFalse);
     expect(decoded.captureMask, 12);
   });
@@ -43,14 +49,19 @@ void main() {
         lengthFrames: 480,
         deferred: false,
         pcmFile: 'loops/track0-lane1.wav',
-        effects: [BuiltInEffect(type: TrackEffectType.reverb)],
+        effects: [
+          EffectSnapshot(BuiltInEffect(type: TrackEffectType.reverb).toJson()),
+        ],
       );
       final decoded = PerformanceLaneSnapshot.fromJson(lane.toJson());
       expect(decoded.lane, 1);
       expect(decoded.lengthFrames, 480);
       expect(decoded.deferred, isFalse);
       expect(decoded.pcmFile, 'loops/track0-lane1.wav');
-      expect(decoded.effects.single.typeCode, TrackEffectType.reverb.code);
+      expect(
+        TrackEffect.fromJson(decoded.effects.single.toJson()).typeCode,
+        TrackEffectType.reverb.code,
+      );
     });
 
     test('round-trips a deferred lane (no pcmFile, no effects key)', () {
@@ -433,10 +444,12 @@ void main() {
                 // both bits must survive so a replay seeds bypass state.
                 chainEnabled: false,
                 effects: [
-                  BuiltInEffect(
-                    type: TrackEffectType.delay,
-                    enabled: false,
-                    slotId: 'ab-1',
+                  EffectSnapshot(
+                    BuiltInEffect(
+                      type: TrackEffectType.delay,
+                      enabled: false,
+                      slotId: 'ab-1',
+                    ).toJson(),
                   ),
                 ],
               ),
@@ -448,13 +461,23 @@ void main() {
             channel: 0,
             chainEnabled: false,
             effects: [
-              BuiltInEffect(type: TrackEffectType.reverb, slotId: 'ab-2'),
+              EffectSnapshot(
+                BuiltInEffect(
+                  type: TrackEffectType.reverb,
+                  slotId: 'ab-2',
+                ).toJson(),
+              ),
             ],
           ),
           const PerformanceTrackChain(channel: 1),
         ],
         outputEffects: [
-          BuiltInEffect(type: TrackEffectType.filter, enabled: false),
+          EffectSnapshot(
+            BuiltInEffect(
+              type: TrackEffectType.filter,
+              enabled: false,
+            ).toJson(),
+          ),
         ],
         outputChainEnabled: false,
       );
@@ -463,21 +486,29 @@ void main() {
 
       final lane = decoded.tracks.single.lanes.single;
       expect(lane.chainEnabled, isFalse);
-      final laneFx = lane.effects.single as BuiltInEffect;
+      final laneFx =
+          TrackEffect.fromJson(lane.effects.single.toJson()) as BuiltInEffect;
       expect(laneFx.enabled, isFalse);
       // Slot ids ride the entries, so a replay can address the same slot.
       expect(laneFx.slotId, 'ab-1');
       expect(decoded.trackChains, hasLength(2));
       expect(decoded.trackChains[0].channel, 0);
       expect(decoded.trackChains[0].chainEnabled, isFalse);
-      final busFx = decoded.trackChains[0].effects.single as BuiltInEffect;
+      final busFx = TrackEffect.fromJson(
+        decoded.trackChains[0].effects.single.toJson(),
+      ) as BuiltInEffect;
       expect(busFx.typeCode, TrackEffectType.reverb.code);
       expect(busFx.slotId, 'ab-2');
       // A track that is only in the list because it exists reads as dry +
       // engaged.
       expect(decoded.trackChains[1].effects, isEmpty);
       expect(decoded.trackChains[1].chainEnabled, isTrue);
-      expect((decoded.outputEffects.single as BuiltInEffect).enabled, isFalse);
+      expect(
+        (TrackEffect.fromJson(
+          decoded.outputEffects.single.toJson(),
+        ) as BuiltInEffect).enabled,
+        isFalse,
+      );
       expect(decoded.outputChainEnabled, isFalse);
     });
 
@@ -541,7 +572,8 @@ void main() {
       // audible — the pre-FX-v3 world had no other possibility.
       final lane = decoded.tracks.single.lanes.single;
       expect(lane.chainEnabled, isTrue);
-      final laneFx = lane.effects.single as BuiltInEffect;
+      final laneFx =
+          TrackEffect.fromJson(lane.effects.single.toJson()) as BuiltInEffect;
       expect(laneFx.enabled, isTrue);
       expect(laneFx.slotId, isNull);
     });
@@ -738,7 +770,9 @@ void main() {
     test('round-trips through JSON, omitting the engaged flag', () {
       final chain = PerformanceTrackChain(
         channel: 3,
-        effects: [BuiltInEffect(type: TrackEffectType.drive)],
+        effects: [
+          EffectSnapshot(BuiltInEffect(type: TrackEffectType.drive).toJson()),
+        ],
       );
 
       final json = chain.toJson();
@@ -747,7 +781,10 @@ void main() {
       final decoded = PerformanceTrackChain.fromJson(json);
       expect(decoded.channel, 3);
       expect(decoded.chainEnabled, isTrue);
-      expect(decoded.effects.single.typeCode, TrackEffectType.drive.code);
+      expect(
+        TrackEffect.fromJson(decoded.effects.single.toJson()).typeCode,
+        TrackEffectType.drive.code,
+      );
     });
   });
 

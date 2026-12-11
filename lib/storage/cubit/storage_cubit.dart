@@ -16,18 +16,19 @@ export 'storage_state.dart';
 /// five seconds while the page is open. There is no app-wide timer.
 /// Shutdown asks the repository itself whether a transfer is in flight: a
 /// lease can be taken between two of this cubit's reads.
-class StorageCubit extends Cubit<StorageState> {
+class StorageCubit({
+  required StorageRepository repository,
+  required final int Function() _sampleRate,
+
+  /// How often the open page re-reads capacity.
+  final Duration _refreshInterval = const Duration(seconds: 5),
+}) extends Cubit<StorageState> {
   /// Creates a [StorageCubit]. [_sampleRate] reads the applied engine rate the
   /// recording estimate is made at.
-  new({
-    required StorageRepository repository,
-    required this._sampleRate,
-    this._refreshInterval = const Duration(seconds: 5),
-  }) : _repository = repository,
-       super(
-         StorageState(removableSupported: repository.isRemovableSupported),
-       ) {
+  this
+    : super(StorageState(removableSupported: repository.isRemovableSupported)) {
     _volumes = repository.volumes.listen(_onVolumes);
+    _readers = repository.readers.listen(_onReaders);
   }
 
   /// The recording estimate's frozen format: stereo 24-bit PCM at the
@@ -37,12 +38,9 @@ class StorageCubit extends Cubit<StorageState> {
   /// Bytes per sample of [recordingChannels].
   static const int recordingBytesPerSample = 3;
 
-  /// How often the open page re-reads capacity.
-  final Duration _refreshInterval;
-
-  final StorageRepository _repository;
-  final int Function() _sampleRate;
+  final StorageRepository _repository = repository;
   late final StreamSubscription<List<RemovableVolume>> _volumes;
+  late final StreamSubscription<Map<int, Set<ReadPurpose>>> _readers;
   Timer? _watch;
 
   void _onVolumes(List<RemovableVolume> volumes) {
@@ -73,6 +71,12 @@ class StorageCubit extends Cubit<StorageState> {
     unawaited(refresh());
   }
 
+  // What each drive is read for comes as reads begin and end, not with the
+  // timed capacity reads.
+  void _onReaders(Map<int, Set<ReadPurpose>> readers) {
+    if (!isClosed) emit(state.copyWith(readers: readers));
+  }
+
   static bool _isEjecting(RemovableVolume volume) =>
       volume.status == RemovableVolumeStatus.ejecting;
 
@@ -88,7 +92,7 @@ class StorageCubit extends Cubit<StorageState> {
             rate * recordingChannels * recordingBytesPerSample,
           )
         : null;
-    final spaces = <int, VolumeSpace>{};
+    final spaces = <int, StorageVolume>{};
     final holders = <int, Set<WritePurpose>>{};
     for (final volume in state.volumes) {
       final destination = StorageDestination.removable(volume.generation);
@@ -188,6 +192,7 @@ class StorageCubit extends Cubit<StorageState> {
   Future<void> close() async {
     _watch?.cancel();
     await _volumes.cancel();
+    await _readers.cancel();
     return await super.close();
   }
 }

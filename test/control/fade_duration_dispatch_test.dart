@@ -20,33 +20,41 @@ import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
-import 'package:segno/pedal/console_ctrl_source.dart';
+import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show EngineSnapshot, RequestAdmission, TrackSnapshot;
+    show EngineSnapshot, NativeStorageIo, RequestAdmission, TrackSnapshot;
+import 'package:segno_engine/segno_engine.dart' as le;
+import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/test_log.dart';
 
 /// Records the duration Control asks the engine to fade with.
 class _Engine extends FakeAudioEngine {
   final toggles = <(int, double)>[];
-  final _results = <int, EngineResult>{};
+  final _results = <int, le.EngineResult>{};
 
   @override
   RequestAdmission toggleFade({required int channel, required double seconds}) {
     toggles.add((channel, seconds));
-    _results[toggles.length] = EngineResult.ok;
-    return (result: EngineResult.ok, request: toggles.length);
+    _results[toggles.length] = le.EngineResult.ok;
+    return (result: le.EngineResult.ok, request: toggles.length);
   }
 
   @override
-  EngineResult? readRequestResult(int request) =>
+  le.EngineResult? readRequestResult(int request) =>
       _results.remove(request) ?? super.readRequestResult(request);
 }
 
 class _Midi extends MidiDeviceRepository {
   new(SettingsRepository settings)
-    : super(captures: null, settings: settings, pollInterval: Duration.zero);
+    : super(
+        captures: null,
+        loadSavedDevice: settings.loadMidiDevice,
+        saveSavedDevice: settings.saveMidiDevice,
+        pollInterval: Duration.zero,
+      );
   final inputs = StreamController<MidiInputMessage>.broadcast();
   MidiInputSession get session => const MidiInputSession('fade-test', 1);
   @override
@@ -78,7 +86,7 @@ class _Rig {
     engine.nextSnapshot = const EngineSnapshot.initial().copyWith(
       tracks: [
         const TrackSnapshot(
-          state: TrackState.playing,
+          state: le.TrackState.playing,
           volume: 1,
           muted: false,
           lengthFrames: 48000,
@@ -99,6 +107,7 @@ class _Rig {
         .encode();
     settings = SettingsRepository(store: store);
     fade = FadeSettings(
+      log: silentLog,
       repository: looper,
       settings: settings,
       blocked: () => false,
@@ -110,12 +119,16 @@ class _Rig {
     pedal = PedalRepository(link, clock: () => clock.elapsed);
     controller = ControllerRepository(sources: [ConsoleCtrlSource(pedal)]);
     performance = PerformanceRepository(
+      bootId: () => '',
+      storageIo: NativeStorageIo.new,
       guards: GuardRegistry(),
       engine: engine,
       exportsRoot: () async => Directory.systemTemp.path,
     );
     persistence = FxChainPersistence(looper: looper);
     cubit = ControlCubit(
+      sessions: SessionControls(),
+      log: silentLog,
       looper: looper,
       pedal: pedal,
       settings: settings,
@@ -137,6 +150,7 @@ class _Rig {
         recordTiming: FakeRecordTimingControl(),
         fade: fade,
       ),
+      tunerSettings: TunerSettings(settings: settings),
     );
     link.hello();
     unawaited(cubit.load());

@@ -19,12 +19,73 @@
 # never rounded up (a blind 100 blocks every later part) and never silently
 # lowered (raise-only). Notes on the floors that are below 100:
 #   touch_calibration_client: the factory's return of the real helper, which
-#     only the appliance has installed.
+#     only the appliance has installed; 97.1% on macOS, 100% in dart:3.14.0
+#     on Linux.
 #   brightness_client: the two factories, which pick the real client only on
-#     the appliance.
+#     the appliance; 82.8% on macOS and in dart:3.14.0 on Linux.
 #   spawn_process: its macOS branches and the libc failures a test cannot
-#     provoke; the tests force the EPIPE and ECHILD paths (#1457), so the
-#     figure is 89.3% on every run.
+#     provoke; the tests force the EPIPE and ECHILD paths (#1457). 88.1% on
+#     macOS; the dart:3.14.0 image runs it under amd64 emulation, where
+#     posix_spawn reports a missing program differently, so it gives no
+#     Linux figure.
+#   uart_client: moved out of pedal_repository, whose 96 counted it with the
+#     coverage:ignore comments honored. The Dart runner counts those lines
+#     (the device open, a failed read, a spawn failure), and no test can
+#     provoke the fcntl, cfsetspeed and driver refusals: 89.3% in CI's
+#     very_good run on ubuntu (91.1% from a plain dart test in dart:3.14.0;
+#     the termios tests need pseudo-terminals and stty, so macOS runs far
+#     less).
+#   screen_capture_client: the delete that finds its file already gone,
+#     which no test can time; 96.8%.
+#   power_key_client: the reader's by-path and name scan of /dev/input,
+#     which needs the console's node, and an isolate that fails to start;
+#     77.9% on Linux and on macOS, where the tests point the reader at a
+#     file.
+#   update_repository: the appliance branch of createPlatformUpdateBackend,
+#     which only a Linux host takes; 98.7% on macOS.
+#   session_repository: the typed exceptions' messages, the lane-map JSON
+#     writer, and the parse and filesystem failures of listing, duplicating
+#     and migrating a bundle that the tests do not provoke; 98.0% on macOS.
+#   looper_repository: the engine refusals the fake engine never returns
+#     (chain, plugin and retime calls), the poll timer's teardown, and the
+#     plugin and track-effect value classes' equality; 96.3% on macOS.
+#   performance_repository: the arm failures the fake engine does not
+#     return, filesystem failures while recovering, moving and converting a
+#     take, and the take-being-recorded guards; 99.2% on macOS.
+#   controller_repository: the mapping model's JSON round trip for action
+#     and parameter controls, copyWith, and the enum name lookups; 89.6% on
+#     macOS.
+#   backing_repository: the forEngine factory and store getter, a decoder
+#     refusal mid-load, and the play after a reload; 97.2% on macOS.
+#   pedal_repository: the CTRL and power value classes' toString and props
+#     and the board-less link's override; 97.9% on macOS.
+#   screen_link_client: the unlinked readout's StateError; 99.5% on macOS
+#     and on Linux (dart:3.14.0).
+#   readout_repository: two command classes' equality overrides; 99.3% on
+#     macOS and on Linux (dart:3.14.0).
+#   console_facts_client: the fake factory behind kFakeConsoleFacts, the
+#     fake's retired-pairings answer, and the FileSystemException catches of
+#     the size and capture walks; 92.2% on macOS and in dart:3.14.0 on Linux.
+#   local_storage_client: nothing on macOS (100%).
+#   midi_device_repository: MidiConnection.hasSelection and the testing
+#     FakeMidiCapture's defaults and its send-while-closed error; 98.3% on
+#     macOS.
+#   routing_graph: one focus wrapper branch, a straight edge's line, and a
+#     geometry constructor; 99.0% on macOS.
+#   segno_engine: NativeAudioEngine's device, plugin and render calls that
+#     need an audio interface or a plugin, MockAudioEngine (the app's mock
+#     flavor and suite drive it), and the snapshot and value classes'
+#     equality; 78.6% on macOS.
+#   settings_repository: the save failures' messages, the value classes'
+#     hashCode, the checkpoint-not-restored throws, and load and save pairs
+#     no test reads back (pedal bindings, recent plugins, lane volumes);
+#     88.9% on macOS.
+#   wav_codec: the close of a part whose write failed; 99.5% on macOS and in
+#     dart:3.14.0 on Linux.
+#   wifi_client: SystemWifiClient's status, scan, disconnect and radio
+#     verbs and the monitor's error and late-kill paths, the unsupported
+#     client, and WifiNetwork.fromJson; 80.6% on macOS, 81.5% in dart:3.14.0
+#     on Linux, which this floor follows.
 # The native-backed suites (fuzz-tagged) run here too: segno_engine's build
 # hook builds the engine for each package's test run (#1783).
 set -euo pipefail
@@ -33,21 +94,49 @@ cd "$(dirname "$0")/.."
 # package  runner  floor
 PACKAGES="
 cpu_load_repository   flutter 100
-session_repository    flutter 89
+session_repository    flutter 97
 looper_repository     flutter 95
 performance_repository flutter 99
-controller_repository flutter 82
+controller_repository flutter 89
+controller_source         dart    100
 spawn_process         dart    88
 daw_export            dart    100
+ableton_preset        dart    100
 usb_storage_client    dart    100
-touch_calibration_client dart 98
-backing_repository    flutter 95
+touch_calibration_client dart 99
+backing_repository    flutter 97
 storage_repository    flutter 100
 instrument_repository flutter 100
-pedal_repository      flutter 96
+pedal_repository      flutter 97
+uart_client           dart    89
+update_repository     flutter 98
+appliance_client      dart    100
 fx_catalogue          flutter 100
-brightness_client     dart    80
+instrument_art        flutter 100
+fx_catalogue_repository dart  100
+brightness_client     dart    82
+console_facts_repository dart 100
+touch_calibration_repository dart 100
 operation_guards      flutter 100
+audio_values          dart    100
+audio_values_engine   flutter 100
+screen_capture_client dart    96
+power_key_client      dart    77
+console_services_repository dart 100
+screen_link_client    dart    99
+readout_repository    dart    99
+systemd_notify_client dart    100
+brightness_repository dart    100
+console_facts_client  dart    92
+kernel_facts_client   dart    100
+local_storage_client  flutter 99
+midi_device_repository flutter 98
+routing_graph         flutter 98
+segno_engine          flutter 78
+settings_repository   flutter 88
+wav_codec             dart    99
+wifi_client           dart    81
+wifi_repository       dart    100
 "
 
 CPUS="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)"

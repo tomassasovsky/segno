@@ -1,5 +1,5 @@
 import 'package:equatable/equatable.dart';
-import 'package:segno_engine/segno_engine.dart' show kMaxOutputBuses;
+import 'package:looper_repository/src/models/looper_values.dart';
 
 /// The first output destination — the one the retiring Signal surfaces still
 /// pin their single output chain to.

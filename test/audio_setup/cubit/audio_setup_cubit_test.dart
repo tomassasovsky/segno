@@ -7,9 +7,11 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
+import 'package:segno/logging/log_sink.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/test_log.dart';
 
 class _MockLooperRepository extends Mock implements LooperRepository;
 
@@ -19,8 +21,23 @@ class _MockBackingRepository extends Mock implements BackingRepository;
 class _CountingStore extends FakeKeyValueStore {
   int intWrites = 0;
 
+  /// Thrown by every read of a saved record offset, when set.
+  Error? offsetReadError;
+
+  /// Thrown by every write of a record offset, when set.
+  Error? offsetWriteError;
+
+  @override
+  Future<int?> getInt(String key) {
+    final error = offsetReadError;
+    if (error != null && key.startsWith('latency_offset.')) throw error;
+    return super.getInt(key);
+  }
+
   @override
   Future<void> setInt(String key, int value) {
+    final error = offsetWriteError;
+    if (error != null && key.startsWith('latency_offset.')) throw error;
     intWrites++;
     return super.setInt(key, value);
   }
@@ -66,7 +83,9 @@ void main() {
 
   AudioSetupCubit buildCubit({
     Duration deviceRefreshInterval = const Duration(seconds: 1),
+    LogSink log = silentLog,
   }) => AudioSetupCubit(
+    log: log,
     repository: repository,
     settings: settings,
     guards: guards,
@@ -961,8 +980,11 @@ void main() {
           .thenAnswer((_) => measurement.future);
     });
 
-    Future<AudioSetupCubit> owe(LooperState next) async {
-      final cubit = buildCubit();
+    Future<AudioSetupCubit> owe(
+      LooperState next, {
+      LogSink log = silentLog,
+    }) async {
+      final cubit = buildCubit(log: log);
       addTearDown(cubit.close);
       live = next;
       stateController.add(next);
@@ -1078,6 +1100,54 @@ void main() {
       expect(await saved(), isNull);
       verify(() => repository.setRecordOffset(0)).called(1);
       expect(cubit.state.loopbackMeasure, LoopbackMeasure.failed);
+    });
+
+    test('a saved offset that cannot be read is logged, and the profile is '
+        'measured as if none were saved', () async {
+      final log = RecordingLog();
+      counting.offsetReadError = StateError('store unreadable');
+
+      final cubit = await owe(scarlett(), log: log.sink);
+
+      expect(log.lines, [
+        'E record offset: saved offset unreadable: Bad state: store unreadable',
+      ]);
+      verify(() => repository.measureLoopbackLatency()).called(1);
+      expect(cubit.state.loopbackMeasure, LoopbackMeasure.measuring);
+    });
+
+    test(
+      'a measured offset that cannot be saved is logged, and still set',
+      () async {
+        final log = RecordingLog();
+        counting.offsetWriteError = StateError('store full');
+        await owe(scarlett(), log: log.sink);
+
+        measurement.complete(
+          const LatencyResult.done(offsetFrames: 292, latencyMs: 6.08),
+        );
+        await pumpEventQueue();
+
+        verify(() => repository.setRecordOffset(292)).called(1);
+        expect(
+          log.lines.last,
+          'E record offset: measured offset not saved: Bad state: store full',
+        );
+        expect(log.lines.where((line) => line.startsWith('E ')), hasLength(1));
+      },
+    );
+
+    test('a settle that fails is logged, and the owed offset is 0', () async {
+      final log = RecordingLog();
+      await owe(scarlett(), log: log.sink);
+
+      measurement.completeError(StateError('measurement lost'));
+      await pumpEventQueue();
+
+      expect(log.lines, [
+        'E record offset: not settled: Bad state: measurement lost',
+      ]);
+      verify(() => repository.setRecordOffset(0)).called(1);
     });
 
     test('an owed offset with no device name to key it is 0', () async {

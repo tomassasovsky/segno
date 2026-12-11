@@ -353,6 +353,71 @@ void main() {
       }
     });
 
+    group('an instrument source (#1197)', () {
+      const level = InstrumentLevelTarget('keys-1');
+      const pan = InstrumentPanTarget('keys-1');
+
+      test('names the instrument, never the slot', () {
+        expect(
+          level.canonicalString(),
+          '{"ctl":"monitorVolume","instrument":"keys-1"}',
+        );
+        expect(
+          pan.canonicalString(),
+          '{"ctl":"inputPan","instrument":"keys-1"}',
+        );
+        expect(ControlValueTarget.tryParse(level.canonicalString()), level);
+        expect(ControlValueTarget.tryParse(pan.canonicalString()), pan);
+        expect(level, isNot(const MonitorVolumeTarget(kInstrumentSourceBase)));
+        expect(level.isStructurallyValid, isTrue);
+        expect(const InstrumentLevelTarget('').isStructurallyValid, isFalse);
+      });
+
+      test('a malformed instrument key decodes to null', () {
+        for (final raw in [
+          '{"ctl":"monitorVolume","instrument":""}',
+          '{"ctl":"monitorVolume","instrument":3}',
+          '{"ctl":"monitorVolume","instrument":"a","index":0}',
+          '{"ctl":"trackVolume","instrument":"a"}',
+        ]) {
+          expect(ControlValueTarget.tryParse(raw), isNull, reason: raw);
+        }
+      });
+
+      test('travels like the live level and the pan it drives', () {
+        expect(level.toDomain(0.75), 0.75);
+        expect(pan.toDomain(0.25), -0.5);
+        expect(pan.fromDomain(-0.5), 0.25);
+        expect(level.relativeStep, const MonitorVolumeTarget(0).relativeStep);
+      });
+
+      test('resolves to the slot that holds the instrument, and to nothing '
+          'once it is removed', () {
+        const live = [
+          LiveSource.instrument(slot: 2, instrument: 'keys-1', name: 'Keys'),
+        ];
+        expect(
+          level.bySource(live),
+          const MonitorVolumeTarget(kInstrumentSourceBase + 2),
+        );
+        expect(
+          pan.bySource(live),
+          const InputPanTarget(kInstrumentSourceBase + 2),
+        );
+        expect(
+          level.bySource(const [
+            LiveSource.removedInstrument(slot: 2, name: 'Keys'),
+            LiveSource.instrument(slot: 0, instrument: 'keys-2', name: 'Keys'),
+          ]),
+          isNull,
+        );
+        expect(
+          const TrackPanTarget(1).bySource(const []),
+          const TrackPanTarget(1),
+        );
+      });
+    });
+
     test('equal targets encode byte-identically', () {
       const a = FxParamTarget(
         address: FxAddress(stage: FxStage.output),

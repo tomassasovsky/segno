@@ -2,11 +2,12 @@
 
 Repository for the MIDI inputs Segno listens to. `MidiDeviceRepository` lists
 the host's MIDI inputs and captures every plugged-in one at once, one
-`midi_client` `MidiControllerSource` per device, so any connected controller
+`MidiControllerSource` per device, so any connected controller
 can feed the mappings learned from it. Each message on `messages` carries its
 device's capture lifetime (`MidiInputSession`). The repository checks for
-unplug and replug, saves which controller the MIDI page shows through
-`settings_repository`, and publishes the result as a `MidiConnection` stream.
+unplug and replug, saves which controller the MIDI page shows through the
+load and save callbacks the caller passes, and publishes the result as a
+`MidiConnection` stream.
 It has no audio dependency, so losing a MIDI device never restarts audio. The
 app creates it in `lib/app/run_segno.dart`; the MIDI setup cubit, the control
 cubit and the idle dimming host read it.
@@ -15,12 +16,17 @@ cubit and the idle dimming host read it.
 
 ```dart
 import 'package:midi_device_repository/midi_device_repository.dart';
-import 'package:settings_repository/settings_repository.dart';
+import 'package:midi_device_repository/system.dart';
 
-Future<void> showFirstDevice(SettingsRepository settings) async {
+Future<void> showFirstDevice({
+  required Future<({String id, String name})?> Function() loadSavedDevice,
+  required Future<void> Function({required String id, required String name})
+  saveSavedDevice,
+}) async {
   final midi = MidiDeviceRepository(
-    captures: nativeMidiCaptures(),
-    settings: settings,
+    captures: nativeMidiCaptures(client: openNativeMidiClient),
+    loadSavedDevice: loadSavedDevice,
+    saveSavedDevice: saveSavedDevice,
   );
 
   midi.connections.listen((connection) {

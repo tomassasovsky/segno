@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:meta/meta.dart';
 
 /// Confirmed setup for the next Fade gesture, independent of running envelopes.
 @immutable
@@ -75,7 +75,7 @@ class FadeDurations {
   bool operator ==(Object other) =>
       other is FadeDurations &&
       defaultMs == other.defaultMs &&
-      mapEquals(overrides, other.overrides);
+      _mapEquals(overrides, other.overrides);
 
   @override
   int get hashCode => Object.hash(
@@ -85,3 +85,7 @@ class FadeDurations {
     ),
   );
 }
+
+bool _mapEquals(Map<int, int> a, Map<int, int> b) =>
+    a.length == b.length &&
+    a.entries.every((entry) => b[entry.key] == entry.value);

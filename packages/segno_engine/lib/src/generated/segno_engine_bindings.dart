@@ -2036,6 +2036,44 @@ external int le_engine_set_instrument(
   ffi.Pointer<ffi.Float> params,
 );
 
+/// Gives `slot` device `device` (LE_INST_DEVICE_DRIFT, _OPERATOR, _MELD,
+/// _ANALOG, _ELECTRIC, _TENSION or _COLLISION) with `values` (the device's
+/// parameter count of them, in its le_<device>_param order:
+/// LE_DRIFT_PARAMS, LE_OPERATOR_PARAMS, LE_MELD_PARAMS, LE_ANALOG_PARAMS,
+/// LE_ELECTRIC_PARAMS, LE_TENSION_PARAMS or LE_COLLISION_PARAMS; NULL: the
+/// device's defaults; each clamped to its range). Ends a patch or device the slot
+/// played (its voices fade). Returns LE_OK, LE_ERR_INVALID (a bad slot,
+/// device or NaN value), LE_ERR_CAPACITY (the note-on ring is full: nothing
+/// changed, retry) or LE_ERR_NOT_RUNNING before configure.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<le_engine>,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Pointer<ffi.Float>,
+  )
+>()
+external int le_engine_set_instrument_device(
+  ffi.Pointer<le_engine> engine,
+  int slot,
+  int device,
+  ffi.Pointer<ffi.Float> values,
+);
+
+/// Sets parameter `param` (the device's le_*_param) of the device `slot` plays to
+/// `value` (clamped to its range), applied from the next block. Returns LE_OK,
+/// LE_ERR_INVALID, LE_ERR_NO_INSTRUMENT (the slot plays no device) or
+/// LE_ERR_NOT_RUNNING.
+@ffi.Native<
+  ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Int32, ffi.Float)
+>()
+external int le_engine_set_instrument_device_param(
+  ffi.Pointer<le_engine> engine,
+  int slot,
+  int param,
+  double value,
+);
+
 /// Sets family parameter `param` (0..2) of `slot` to `value` (0..100, clamped),
 /// applied from the next block. Returns LE_OK, LE_ERR_INVALID,
 /// LE_ERR_NO_INSTRUMENT (the slot has no patch) or LE_ERR_NOT_RUNNING.
@@ -4066,6 +4104,126 @@ external int le_wav_patch_sizes(
   ffi.Pointer<ffi.Uint64> kept,
 );
 
+const int LE_ANALOG_AMP_ENV = 55;
+
+const int LE_ANALOG_AMP_ENV_PAN = 33;
+
+const int LE_ANALOG_AMP_KEY_PAN = 29;
+
+const int LE_ANALOG_AMP_KEY_VOL = 27;
+
+const int LE_ANALOG_AMP_LEVEL = 28;
+
+const int LE_ANALOG_AMP_LFO_PAN = 32;
+
+const int LE_ANALOG_AMP_LFO_VOL = 31;
+
+const int LE_ANALOG_AMP_ON = 26;
+
+const int LE_ANALOG_AMP_PAN = 30;
+
+const int LE_ANALOG_CHAIN_FIELDS = 67;
+
+const int LE_ANALOG_CHAIN_LINK = 66;
+
+const int LE_ANALOG_ENV_ATTACK = 5;
+
+const int LE_ANALOG_ENV_ATTACK_VEL = 4;
+
+const int LE_ANALOG_ENV_DECAY = 6;
+
+const int LE_ANALOG_ENV_EXP = 0;
+
+const int LE_ANALOG_ENV_FIELDS = 11;
+
+const int LE_ANALOG_ENV_FREE_RUN = 2;
+
+const int LE_ANALOG_ENV_LEGATO = 3;
+
+const int LE_ANALOG_ENV_LOOP = 1;
+
+const int LE_ANALOG_ENV_RELEASE = 10;
+
+const int LE_ANALOG_ENV_SUSTAIN = 8;
+
+const int LE_ANALOG_ENV_SUSTAIN_TIME = 9;
+
+const int LE_ANALOG_ENV_VEL = 7;
+
+const int LE_ANALOG_FILTER_CUTOFF = 19;
+
+const int LE_ANALOG_FILTER_DRIVE = 17;
+
+const int LE_ANALOG_FILTER_ENV = 44;
+
+const int LE_ANALOG_FILTER_ENV_CUTOFF = 23;
+
+const int LE_ANALOG_FILTER_ENV_Q = 25;
+
+const int LE_ANALOG_FILTER_KEY_CUTOFF = 18;
+
+const int LE_ANALOG_FILTER_KEY_Q = 20;
+
+const int LE_ANALOG_FILTER_LFO_CUTOFF = 22;
+
+const int LE_ANALOG_FILTER_LFO_Q = 24;
+
+const int LE_ANALOG_FILTER_ON = 15;
+
+const int LE_ANALOG_FILTER_Q = 21;
+
+const int LE_ANALOG_FILTER_TYPE = 16;
+
+const int LE_ANALOG_LFO_DELAY = 42;
+
+const int LE_ANALOG_LFO_FADE = 43;
+
+const int LE_ANALOG_LFO_GATE_RESET = 38;
+
+const int LE_ANALOG_LFO_ON = 34;
+
+const int LE_ANALOG_LFO_PHASE = 41;
+
+const int LE_ANALOG_LFO_PW = 39;
+
+const int LE_ANALOG_LFO_SPEED = 40;
+
+const int LE_ANALOG_LFO_SYNC = 36;
+
+const int LE_ANALOG_LFO_SYNC_ON = 37;
+
+const int LE_ANALOG_LFO_WAVE = 35;
+
+const int LE_ANALOG_OSC_BALANCE = 10;
+
+const int LE_ANALOG_OSC_DETUNE = 6;
+
+const int LE_ANALOG_OSC_ENV_AMOUNT = 11;
+
+const int LE_ANALOG_OSC_ENV_TIME = 5;
+
+const int LE_ANALOG_OSC_LEVEL = 14;
+
+const int LE_ANALOG_OSC_LFO_PITCH = 12;
+
+const int LE_ANALOG_OSC_LFO_PW = 13;
+
+const int LE_ANALOG_OSC_MOD1 = 7;
+
+const int LE_ANALOG_OSC_MODE = 4;
+
+const int LE_ANALOG_OSC_OCT = 2;
+
+const int LE_ANALOG_OSC_ON = 0;
+
+const int LE_ANALOG_OSC_PW = 8;
+
+const int LE_ANALOG_OSC_SEMI = 3;
+
+const int LE_ANALOG_OSC_SHAPE = 1;
+
+const int LE_ANALOG_OSC_SUB = 9;
+
 const int LE_AUDITION_MAX_BUFFERS = 2;
 
 const int LE_AUDITION_MAX_SECONDS = 120;
@@ -4088,6 +4246,104 @@ const double LE_CLIP_LEVEL = 0.9990000128746033;
 
 const int LE_CLIP_RUN = 4;
 
+const int LE_COLLISION_L_AMOUNT1 = 11;
+
+const int LE_COLLISION_L_AMOUNT2 = 13;
+
+const int LE_COLLISION_L_DEPTH = 8;
+
+const int LE_COLLISION_L_DEPTH_VEL = 9;
+
+const int LE_COLLISION_L_FIELDS = 14;
+
+const int LE_COLLISION_L_ON = 0;
+
+const int LE_COLLISION_L_PHASE = 7;
+
+const int LE_COLLISION_L_RATE = 4;
+
+const int LE_COLLISION_L_RATE_KEY = 6;
+
+const int LE_COLLISION_L_RETRIGGER = 2;
+
+const int LE_COLLISION_L_SHAPE = 1;
+
+const int LE_COLLISION_L_SYNC = 3;
+
+const int LE_COLLISION_L_SYNC_RATE = 5;
+
+const int LE_COLLISION_L_TARGET1 = 10;
+
+const int LE_COLLISION_L_TARGET2 = 12;
+
+const int LE_COLLISION_R_BLEED = 21;
+
+const int LE_COLLISION_R_BRIGHTNESS = 20;
+
+const int LE_COLLISION_R_DECAY = 9;
+
+const int LE_COLLISION_R_DECAY_KEY = 11;
+
+const int LE_COLLISION_R_DECAY_VEL = 10;
+
+const int LE_COLLISION_R_FIELDS = 33;
+
+const int LE_COLLISION_R_FINE = 4;
+
+const int LE_COLLISION_R_HIT = 26;
+
+const int LE_COLLISION_R_HIT_RANDOM = 27;
+
+const int LE_COLLISION_R_INHARMONICS = 22;
+
+const int LE_COLLISION_R_INHARMONICS_VEL = 23;
+
+const int LE_COLLISION_R_LISTEN_L = 28;
+
+const int LE_COLLISION_R_LISTEN_R = 29;
+
+const int LE_COLLISION_R_MATERIAL = 13;
+
+const int LE_COLLISION_R_MATERIAL_KEY = 15;
+
+const int LE_COLLISION_R_MATERIAL_VEL = 14;
+
+const int LE_COLLISION_R_OFF_DECAY = 12;
+
+const int LE_COLLISION_R_ON = 0;
+
+const int LE_COLLISION_R_OPENING = 24;
+
+const int LE_COLLISION_R_OPENING_VEL = 25;
+
+const int LE_COLLISION_R_PAN = 30;
+
+const int LE_COLLISION_R_PAN_KEY = 31;
+
+const int LE_COLLISION_R_PITCH_ENV = 6;
+
+const int LE_COLLISION_R_PITCH_ENV_TIME = 8;
+
+const int LE_COLLISION_R_PITCH_ENV_VEL = 7;
+
+const int LE_COLLISION_R_QUALITY = 2;
+
+const int LE_COLLISION_R_RADIUS = 16;
+
+const int LE_COLLISION_R_RADIUS_KEY = 18;
+
+const int LE_COLLISION_R_RADIUS_VEL = 17;
+
+const int LE_COLLISION_R_RATIO = 19;
+
+const int LE_COLLISION_R_TUNE = 3;
+
+const int LE_COLLISION_R_TUNE_KEY = 5;
+
+const int LE_COLLISION_R_TYPE = 1;
+
+const int LE_COLLISION_R_VOLUME = 32;
+
 const int LE_COUNT_IN_MAX_BARS = 4;
 
 const int LE_DIGEST_STATE_BYTES = 128;
@@ -4109,6 +4365,24 @@ const int LE_FX_WORKERS_MAX = 3;
 const int LE_INSTRUMENT_SOURCE_BASE = 32;
 
 const int LE_INST_CHORD_NOTES = 8;
+
+const int LE_INST_DEVICE_ANALOG = 4;
+
+const int LE_INST_DEVICE_COLLISION = 7;
+
+const int LE_INST_DEVICE_DRIFT = 1;
+
+const int LE_INST_DEVICE_ELECTRIC = 5;
+
+const int LE_INST_DEVICE_MAX_PARAMS = 1082;
+
+const int LE_INST_DEVICE_MELD = 3;
+
+const int LE_INST_DEVICE_NONE = 0;
+
+const int LE_INST_DEVICE_OPERATOR = 2;
+
+const int LE_INST_DEVICE_TENSION = 6;
 
 const int LE_INST_EVENT_CAPACITY = 256;
 
@@ -4156,7 +4430,213 @@ const int LE_MAX_SOURCES = 40;
 
 const int LE_MAX_TRACKS = 8;
 
+const int LE_MELD_ENGINE_FIELDS = 60;
+
+const int LE_MELD_E_AMP_ATTACK = 36;
+
+const int LE_MELD_E_AMP_ATTACK_SLOPE = 39;
+
+const int LE_MELD_E_AMP_DECAY = 37;
+
+const int LE_MELD_E_AMP_DECAY_SLOPE = 40;
+
+const int LE_MELD_E_AMP_LOOP = 43;
+
+const int LE_MELD_E_AMP_RELEASE = 38;
+
+const int LE_MELD_E_AMP_RELEASE_SLOPE = 41;
+
+const int LE_MELD_E_AMP_SUSTAIN = 42;
+
+const int LE_MELD_E_DETUNE = 8;
+
+const int LE_MELD_E_FILTER_FREQ = 14;
+
+const int LE_MELD_E_FILTER_MACRO1 = 15;
+
+const int LE_MELD_E_FILTER_MACRO2 = 16;
+
+const int LE_MELD_E_FILTER_ON = 12;
+
+const int LE_MELD_E_FILTER_TYPE = 13;
+
+const int LE_MELD_E_FILTER_USE_SCALE = 17;
+
+const int LE_MELD_E_GLIDE_MODE = 58;
+
+const int LE_MELD_E_GLIDE_TIME = 59;
+
+const int LE_MELD_E_KEYTRACK = 4;
+
+const int LE_MELD_E_LFO1_FX1_MACRO = 27;
+
+const int LE_MELD_E_LFO1_FX1_TYPE = 26;
+
+const int LE_MELD_E_LFO1_FX2_MACRO = 29;
+
+const int LE_MELD_E_LFO1_FX2_TYPE = 28;
+
+const int LE_MELD_E_LFO1_MACRO1 = 24;
+
+const int LE_MELD_E_LFO1_MACRO2 = 25;
+
+const int LE_MELD_E_LFO1_PHASE = 23;
+
+const int LE_MELD_E_LFO1_RATE = 21;
+
+const int LE_MELD_E_LFO1_RETRIGGER = 20;
+
+const int LE_MELD_E_LFO1_SYNC = 19;
+
+const int LE_MELD_E_LFO1_SYNCED_RATE = 22;
+
+const int LE_MELD_E_LFO1_TYPE = 18;
+
+const int LE_MELD_E_LFO2_PHASE = 35;
+
+const int LE_MELD_E_LFO2_RATE = 33;
+
+const int LE_MELD_E_LFO2_RETRIGGER = 32;
+
+const int LE_MELD_E_LFO2_SYNC = 31;
+
+const int LE_MELD_E_LFO2_SYNCED_RATE = 34;
+
+const int LE_MELD_E_LFO2_WAVE = 30;
+
+const int LE_MELD_E_MOD_ATTACK = 44;
+
+const int LE_MELD_E_MOD_ATTACK_SLOPE = 51;
+
+const int LE_MELD_E_MOD_DECAY = 45;
+
+const int LE_MELD_E_MOD_DECAY_SLOPE = 52;
+
+const int LE_MELD_E_MOD_FINAL = 50;
+
+const int LE_MELD_E_MOD_INITIAL = 47;
+
+const int LE_MELD_E_MOD_LOOP = 54;
+
+const int LE_MELD_E_MOD_PEAK = 48;
+
+const int LE_MELD_E_MOD_RELEASE = 46;
+
+const int LE_MELD_E_MOD_RELEASE_SLOPE = 53;
+
+const int LE_MELD_E_MOD_SUSTAIN = 49;
+
+const int LE_MELD_E_OCTAVES = 7;
+
+const int LE_MELD_E_ON = 0;
+
+const int LE_MELD_E_OSC_MACRO1 = 2;
+
+const int LE_MELD_E_OSC_MACRO2 = 3;
+
+const int LE_MELD_E_OSC_TYPE = 1;
+
+const int LE_MELD_E_OSC_USE_SCALE = 9;
+
+const int LE_MELD_E_PAN = 56;
+
+const int LE_MELD_E_RESET = 10;
+
+const int LE_MELD_E_RESET_OFFSET = 11;
+
+const int LE_MELD_E_SCALE_DEGREES = 6;
+
+const int LE_MELD_E_TONE = 55;
+
+const int LE_MELD_E_TRANSPOSE = 5;
+
+const int LE_MELD_E_VOLUME = 57;
+
+const int LE_MELD_MOD_SOURCES = 19;
+
+const int LE_MELD_MOD_TARGETS = 25;
+
 const int LE_MEM_RESERVE_BYTES = 536870912;
+
+const int LE_OPERATOR_DESTS = 24;
+
+const int LE_OPERATOR_ENV_ATTACK_LEVEL = 1;
+
+const int LE_OPERATOR_ENV_ATTACK_SLOPE = 2;
+
+const int LE_OPERATOR_ENV_ATTACK_TIME = 0;
+
+const int LE_OPERATOR_ENV_DECAY_LEVEL = 4;
+
+const int LE_OPERATOR_ENV_DECAY_SLOPE = 5;
+
+const int LE_OPERATOR_ENV_DECAY_TIME = 3;
+
+const int LE_OPERATOR_ENV_FIELDS = 14;
+
+const int LE_OPERATOR_ENV_LOOP_MODE = 10;
+
+const int LE_OPERATOR_ENV_LOOP_TIME = 11;
+
+const int LE_OPERATOR_ENV_RELEASE_LEVEL = 8;
+
+const int LE_OPERATOR_ENV_RELEASE_SLOPE = 9;
+
+const int LE_OPERATOR_ENV_RELEASE_TIME = 7;
+
+const int LE_OPERATOR_ENV_REPEAT = 12;
+
+const int LE_OPERATOR_ENV_SUSTAIN = 6;
+
+const int LE_OPERATOR_ENV_TIME_VEL = 13;
+
+const int LE_OPERATOR_OP_COARSE = 3;
+
+const int LE_OPERATOR_OP_ENV = 17;
+
+const int LE_OPERATOR_OP_FEEDBACK = 16;
+
+const int LE_OPERATOR_OP_FIELDS = 98;
+
+const int LE_OPERATOR_OP_FINE = 4;
+
+const int LE_OPERATOR_OP_FIXED_FREQ = 6;
+
+const int LE_OPERATOR_OP_FIXED_MULTI = 7;
+
+const int LE_OPERATOR_OP_FIXED_ON = 5;
+
+const int LE_OPERATOR_OP_KEY_SCALE = 15;
+
+const int LE_OPERATOR_OP_LFO_ON = 12;
+
+const int LE_OPERATOR_OP_ON = 0;
+
+const int LE_OPERATOR_OP_PHASE = 10;
+
+const int LE_OPERATOR_OP_PITCH_ENV_ON = 13;
+
+const int LE_OPERATOR_OP_RETRIGGER = 11;
+
+const int LE_OPERATOR_OP_USER_COUNT = 31;
+
+const int LE_OPERATOR_OP_USER_EXPANSION = 32;
+
+const int LE_OPERATOR_OP_USER_HARMONIC = 34;
+
+const int LE_OPERATOR_OP_USER_NORMALIZE = 33;
+
+const int LE_OPERATOR_OP_VEL_COARSE = 8;
+
+const int LE_OPERATOR_OP_VEL_COARSE_QUANTIZED = 9;
+
+const int LE_OPERATOR_OP_VEL_SCALE = 14;
+
+const int LE_OPERATOR_OP_VOLUME = 2;
+
+const int LE_OPERATOR_OP_WAVE = 1;
+
+const int LE_OPERATOR_ROUTE_SOURCES = 5;
 
 const double LE_PERF_ACTIVITY_DBFS = -40.0;
 
@@ -4187,6 +4667,145 @@ const int LE_SYNTH_PATCHES = 19;
 const int LE_VIZ_POINTS = 512;
 
 const int LE_XRUN_KINDS = 4;
+
+enum le_analog_param {
+  /// 0..9: Mono, 2, 4, 8, 12 .. 32
+  LE_ANALOG_POLYPHONY(0),
+
+  /// octaves, 0..1
+  LE_ANALOG_BEND_RANGE(1),
+
+  /// 0..1
+  LE_ANALOG_VOLUME(2),
+
+  /// semitones, 0..48 (MPE, stored)
+  LE_ANALOG_NOTE_BEND_RANGE(3),
+
+  /// 0..46 (stored)
+  LE_ANALOG_PRESSURE_TARGET1(4),
+  LE_ANALOG_PRESSURE_AMOUNT1(5),
+  LE_ANALOG_PRESSURE_TARGET2(6),
+  LE_ANALOG_PRESSURE_AMOUNT2(7),
+  LE_ANALOG_SLIDE_TARGET1(8),
+  LE_ANALOG_SLIDE_AMOUNT1(9),
+  LE_ANALOG_SLIDE_TARGET2(10),
+  LE_ANALOG_SLIDE_AMOUNT2(11),
+
+  /// -3..3
+  LE_ANALOG_OCTAVE(12),
+
+  /// -12..12
+  LE_ANALOG_TRANSPOSE(13),
+
+  /// 0..1, 0.5 in tune
+  LE_ANALOG_FINE_TUNE(14),
+
+  /// 0/1
+  LE_ANALOG_UNISON_ON(15),
+
+  /// 0: 2 voices, 1: 4
+  LE_ANALOG_UNISON(16),
+
+  /// 0..1
+  LE_ANALOG_UNISON_DETUNE(17),
+
+  /// 0..1
+  LE_ANALOG_UNISON_DELAY(18),
+
+  /// 0..2: High, Low, Last
+  LE_ANALOG_PRIORITY(19),
+
+  /// 0..1 (stored)
+  LE_ANALOG_STRETCH(20),
+
+  /// 0..1 (stored)
+  LE_ANALOG_ERROR(21),
+
+  /// 0/1
+  LE_ANALOG_VIBRATO_ON(22),
+
+  /// 0..1
+  LE_ANALOG_VIBRATO_SPEED(23),
+  LE_ANALOG_VIBRATO_FADE(24),
+  LE_ANALOG_VIBRATO_AMOUNT(25),
+  LE_ANALOG_VIBRATO_ERROR(26),
+  LE_ANALOG_VIBRATO_DELAY(27),
+  LE_ANALOG_VIBRATO_WHEEL(28),
+
+  /// 0/1
+  LE_ANALOG_GLIDE_ON(29),
+
+  /// 0..1
+  LE_ANALOG_GLIDE_TIME(30),
+
+  /// 0: Prop, 1: Const
+  LE_ANALOG_GLIDE_MODE(31),
+
+  /// 0/1
+  LE_ANALOG_GLIDE_LEGATO(32),
+
+  /// 0/1
+  LE_ANALOG_NOISE_ON(33),
+
+  /// 0..1: 20 Hz .. 22 kHz
+  LE_ANALOG_NOISE_COLOR(34),
+
+  /// 0..1: filter 2 .. filter 1
+  LE_ANALOG_NOISE_BALANCE(35),
+
+  /// 0..1
+  LE_ANALOG_NOISE_LEVEL(36),
+
+  /// two LE_ANALOG_CHAIN_FIELDS blocks
+  LE_ANALOG_CHAINS(37),
+  LE_ANALOG_PARAMS(171);
+
+  final int value;
+  const le_analog_param(this.value);
+
+  static le_analog_param fromValue(int value) => switch (value) {
+    0 => LE_ANALOG_POLYPHONY,
+    1 => LE_ANALOG_BEND_RANGE,
+    2 => LE_ANALOG_VOLUME,
+    3 => LE_ANALOG_NOTE_BEND_RANGE,
+    4 => LE_ANALOG_PRESSURE_TARGET1,
+    5 => LE_ANALOG_PRESSURE_AMOUNT1,
+    6 => LE_ANALOG_PRESSURE_TARGET2,
+    7 => LE_ANALOG_PRESSURE_AMOUNT2,
+    8 => LE_ANALOG_SLIDE_TARGET1,
+    9 => LE_ANALOG_SLIDE_AMOUNT1,
+    10 => LE_ANALOG_SLIDE_TARGET2,
+    11 => LE_ANALOG_SLIDE_AMOUNT2,
+    12 => LE_ANALOG_OCTAVE,
+    13 => LE_ANALOG_TRANSPOSE,
+    14 => LE_ANALOG_FINE_TUNE,
+    15 => LE_ANALOG_UNISON_ON,
+    16 => LE_ANALOG_UNISON,
+    17 => LE_ANALOG_UNISON_DETUNE,
+    18 => LE_ANALOG_UNISON_DELAY,
+    19 => LE_ANALOG_PRIORITY,
+    20 => LE_ANALOG_STRETCH,
+    21 => LE_ANALOG_ERROR,
+    22 => LE_ANALOG_VIBRATO_ON,
+    23 => LE_ANALOG_VIBRATO_SPEED,
+    24 => LE_ANALOG_VIBRATO_FADE,
+    25 => LE_ANALOG_VIBRATO_AMOUNT,
+    26 => LE_ANALOG_VIBRATO_ERROR,
+    27 => LE_ANALOG_VIBRATO_DELAY,
+    28 => LE_ANALOG_VIBRATO_WHEEL,
+    29 => LE_ANALOG_GLIDE_ON,
+    30 => LE_ANALOG_GLIDE_TIME,
+    31 => LE_ANALOG_GLIDE_MODE,
+    32 => LE_ANALOG_GLIDE_LEGATO,
+    33 => LE_ANALOG_NOISE_ON,
+    34 => LE_ANALOG_NOISE_COLOR,
+    35 => LE_ANALOG_NOISE_BALANCE,
+    36 => LE_ANALOG_NOISE_LEVEL,
+    37 => LE_ANALOG_CHAINS,
+    171 => LE_ANALOG_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_analog_param: $value'),
+  };
+}
 
 final class le_audition_state extends ffi.Struct {
   /// bumps at configure and at every reopen
@@ -4633,6 +5252,183 @@ final class le_cb_window_snapshot extends ffi.Struct {
   /// happens (#1515). Every late period is one of these too.
   @ffi.Uint64()
   external int over_share_periods;
+}
+
+enum le_collision_param {
+  /// 0/1
+  LE_COLLISION_MALLET_ON(0),
+
+  /// 0..1
+  LE_COLLISION_MALLET_VOLUME(1),
+
+  /// -5..5
+  LE_COLLISION_MALLET_VOLUME_VEL(2),
+
+  /// -2..2
+  LE_COLLISION_MALLET_VOLUME_KEY(3),
+
+  /// 0..1
+  LE_COLLISION_MALLET_STIFFNESS(4),
+
+  /// -5..5
+  LE_COLLISION_MALLET_STIFFNESS_VEL(5),
+
+  /// -2..2
+  LE_COLLISION_MALLET_STIFFNESS_KEY(6),
+
+  /// 0..1
+  LE_COLLISION_MALLET_NOISE(7),
+
+  /// -5..5
+  LE_COLLISION_MALLET_NOISE_VEL(8),
+
+  /// -2..2
+  LE_COLLISION_MALLET_NOISE_KEY(9),
+
+  /// 0..1
+  LE_COLLISION_MALLET_NOISE_COLOR(10),
+
+  /// 0/1
+  LE_COLLISION_NOISE_ON(11),
+
+  /// 0..1
+  LE_COLLISION_NOISE_VOLUME(12),
+
+  /// -5..5
+  LE_COLLISION_NOISE_VOLUME_VEL(13),
+
+  /// -2..2
+  LE_COLLISION_NOISE_VOLUME_KEY(14),
+
+  /// 0..3: LP, HP, BP, LP+HP
+  LE_COLLISION_NOISE_FILTER(15),
+
+  /// 0..1
+  LE_COLLISION_NOISE_FREQ(16),
+
+  /// -8..8
+  LE_COLLISION_NOISE_FREQ_VEL(17),
+
+  /// -2..2
+  LE_COLLISION_NOISE_FREQ_KEY(18),
+
+  /// -5..5
+  LE_COLLISION_NOISE_FREQ_ENV(19),
+
+  /// 0..1
+  LE_COLLISION_NOISE_Q(20),
+
+  /// 0..1
+  LE_COLLISION_NOISE_ATTACK(21),
+
+  /// 0..1
+  LE_COLLISION_NOISE_DECAY(22),
+
+  /// 0..1
+  LE_COLLISION_NOISE_SUSTAIN(23),
+
+  /// 0..1
+  LE_COLLISION_NOISE_RELEASE(24),
+
+  /// two LE_COLLISION_R_FIELDS blocks
+  LE_COLLISION_RES1(25),
+
+  /// 0: 1 > 2, 1: 1 + 2
+  LE_COLLISION_STRUCTURE(91),
+
+  /// two LE_COLLISION_L_FIELDS blocks
+  LE_COLLISION_LFO1(92),
+
+  /// 0..24 semitones
+  LE_COLLISION_BEND_RANGE(120),
+
+  /// 0..17
+  LE_COLLISION_BEND_TARGET(121),
+
+  /// -5..5
+  LE_COLLISION_BEND_AMOUNT(122),
+  LE_COLLISION_WHEEL_TARGET1(123),
+  LE_COLLISION_WHEEL_AMOUNT1(124),
+  LE_COLLISION_WHEEL_TARGET2(125),
+  LE_COLLISION_WHEEL_AMOUNT2(126),
+  LE_COLLISION_PRESSURE_TARGET1(127),
+  LE_COLLISION_PRESSURE_AMOUNT1(128),
+  LE_COLLISION_PRESSURE_TARGET2(129),
+  LE_COLLISION_PRESSURE_AMOUNT2(130),
+
+  /// 0..8: 2p voices (0: mono)
+  LE_COLLISION_POLYPHONY(131),
+
+  /// 0/1
+  LE_COLLISION_RETRIGGER(132),
+
+  /// 0..1
+  LE_COLLISION_VOLUME(133),
+
+  /// 0..48 semitones (MPE, stored)
+  LE_COLLISION_NOTE_BEND_RANGE(134),
+
+  /// (stored)
+  LE_COLLISION_SLIDE_TARGET1(135),
+  LE_COLLISION_SLIDE_AMOUNT1(136),
+  LE_COLLISION_SLIDE_TARGET2(137),
+  LE_COLLISION_SLIDE_AMOUNT2(138),
+  LE_COLLISION_PARAMS(139);
+
+  final int value;
+  const le_collision_param(this.value);
+
+  static le_collision_param fromValue(int value) => switch (value) {
+    0 => LE_COLLISION_MALLET_ON,
+    1 => LE_COLLISION_MALLET_VOLUME,
+    2 => LE_COLLISION_MALLET_VOLUME_VEL,
+    3 => LE_COLLISION_MALLET_VOLUME_KEY,
+    4 => LE_COLLISION_MALLET_STIFFNESS,
+    5 => LE_COLLISION_MALLET_STIFFNESS_VEL,
+    6 => LE_COLLISION_MALLET_STIFFNESS_KEY,
+    7 => LE_COLLISION_MALLET_NOISE,
+    8 => LE_COLLISION_MALLET_NOISE_VEL,
+    9 => LE_COLLISION_MALLET_NOISE_KEY,
+    10 => LE_COLLISION_MALLET_NOISE_COLOR,
+    11 => LE_COLLISION_NOISE_ON,
+    12 => LE_COLLISION_NOISE_VOLUME,
+    13 => LE_COLLISION_NOISE_VOLUME_VEL,
+    14 => LE_COLLISION_NOISE_VOLUME_KEY,
+    15 => LE_COLLISION_NOISE_FILTER,
+    16 => LE_COLLISION_NOISE_FREQ,
+    17 => LE_COLLISION_NOISE_FREQ_VEL,
+    18 => LE_COLLISION_NOISE_FREQ_KEY,
+    19 => LE_COLLISION_NOISE_FREQ_ENV,
+    20 => LE_COLLISION_NOISE_Q,
+    21 => LE_COLLISION_NOISE_ATTACK,
+    22 => LE_COLLISION_NOISE_DECAY,
+    23 => LE_COLLISION_NOISE_SUSTAIN,
+    24 => LE_COLLISION_NOISE_RELEASE,
+    25 => LE_COLLISION_RES1,
+    91 => LE_COLLISION_STRUCTURE,
+    92 => LE_COLLISION_LFO1,
+    120 => LE_COLLISION_BEND_RANGE,
+    121 => LE_COLLISION_BEND_TARGET,
+    122 => LE_COLLISION_BEND_AMOUNT,
+    123 => LE_COLLISION_WHEEL_TARGET1,
+    124 => LE_COLLISION_WHEEL_AMOUNT1,
+    125 => LE_COLLISION_WHEEL_TARGET2,
+    126 => LE_COLLISION_WHEEL_AMOUNT2,
+    127 => LE_COLLISION_PRESSURE_TARGET1,
+    128 => LE_COLLISION_PRESSURE_AMOUNT1,
+    129 => LE_COLLISION_PRESSURE_TARGET2,
+    130 => LE_COLLISION_PRESSURE_AMOUNT2,
+    131 => LE_COLLISION_POLYPHONY,
+    132 => LE_COLLISION_RETRIGGER,
+    133 => LE_COLLISION_VOLUME,
+    134 => LE_COLLISION_NOTE_BEND_RANGE,
+    135 => LE_COLLISION_SLIDE_TARGET1,
+    136 => LE_COLLISION_SLIDE_AMOUNT1,
+    137 => LE_COLLISION_SLIDE_TARGET2,
+    138 => LE_COLLISION_SLIDE_AMOUNT2,
+    139 => LE_COLLISION_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_collision_param: $value'),
+  };
 }
 
 /// Command codes posted into the engine's SPSC ring.
@@ -5261,6 +6057,471 @@ final class le_device_info extends ffi.Struct {
   external int output_channels;
 }
 
+enum le_drift_param {
+  /// 0..6: Sine, Triangle, Shark Tooth, Saturated,
+  /// Saw, Pulse, Rectangle
+  LE_DRIFT_OSC1_TYPE(0),
+
+  /// 0..1
+  LE_DRIFT_OSC1_SHAPE(1),
+
+  /// -1..1
+  LE_DRIFT_OSC1_SHAPE_MOD(2),
+
+  /// 0..7, le_drift mod sources
+  LE_DRIFT_OSC1_SHAPE_MOD_SOURCE(3),
+
+  /// octaves, -2..3
+  LE_DRIFT_OSC1_TRANSPOSE(4),
+
+  /// 0..4: Sine, Triangle, Saturated, Saw,
+  /// Rectangle
+  LE_DRIFT_OSC2_TYPE(5),
+
+  /// semitones, -7..7
+  LE_DRIFT_OSC2_DETUNE(6),
+
+  /// octaves, -3..2
+  LE_DRIFT_OSC2_TRANSPOSE(7),
+
+  /// linear, 0..1.995
+  LE_DRIFT_OSC1_GAIN(8),
+
+  /// 0/1
+  LE_DRIFT_OSC1_ON(9),
+
+  /// linear, 0..1.995
+  LE_DRIFT_OSC2_GAIN(10),
+
+  /// 0/1
+  LE_DRIFT_OSC2_ON(11),
+
+  /// linear, 0..1.995
+  LE_DRIFT_NOISE_GAIN(12),
+
+  /// 0/1
+  LE_DRIFT_NOISE_ON(13),
+
+  /// 0: I (12 dB), 1: II
+  LE_DRIFT_FILTER_TYPE(14),
+
+  /// Hz, 20..20000
+  LE_DRIFT_FILTER_FREQ(15),
+
+  /// 0..1.01
+  LE_DRIFT_FILTER_RES(16),
+
+  /// 0..1
+  LE_DRIFT_FILTER_TRACKING(17),
+
+  /// Hz, 10..20480
+  LE_DRIFT_FILTER_HP_FREQ(18),
+
+  /// 0..7
+  LE_DRIFT_FILTER_MOD_SOURCE1(19),
+
+  /// -1..1
+  LE_DRIFT_FILTER_MOD_AMOUNT1(20),
+
+  /// 0..7
+  LE_DRIFT_FILTER_MOD_SOURCE2(21),
+
+  /// -1..1
+  LE_DRIFT_FILTER_MOD_AMOUNT2(22),
+
+  /// 0/1: oscillator 1 passes the filters
+  LE_DRIFT_FILTER_OSC1_THROUGH(23),
+
+  /// 0/1
+  LE_DRIFT_FILTER_OSC2_THROUGH(24),
+
+  /// 0/1
+  LE_DRIFT_FILTER_NOISE_THROUGH(25),
+
+  /// seconds, 0..60
+  LE_DRIFT_ENV1_ATTACK(26),
+
+  /// seconds, 0.005..60
+  LE_DRIFT_ENV1_DECAY(27),
+
+  /// 0..1
+  LE_DRIFT_ENV1_SUSTAIN(28),
+
+  /// seconds, 0.01..60
+  LE_DRIFT_ENV1_RELEASE(29),
+  LE_DRIFT_ENV2_ATTACK(30),
+  LE_DRIFT_ENV2_DECAY(31),
+  LE_DRIFT_ENV2_SUSTAIN(32),
+  LE_DRIFT_ENV2_RELEASE(33),
+
+  /// 0/1: Envelope 2 is the cycling envelope
+  LE_DRIFT_ENV2_CYCLING(34),
+
+  /// 0..3: rate in Hz, ratio, time, sync
+  LE_DRIFT_CYC_MODE(35),
+
+  /// Hz, 0.17..1700
+  LE_DRIFT_CYC_RATE(36),
+
+  /// x note frequency, 0.25..16
+  LE_DRIFT_CYC_RATIO(37),
+
+  /// seconds per cycle, 0.1..60
+  LE_DRIFT_CYC_TIME(38),
+
+  /// 0..21: tempo division
+  LE_DRIFT_CYC_SYNCED_RATE(39),
+
+  /// 0..1 (Tilt)
+  LE_DRIFT_CYC_MIDPOINT(40),
+
+  /// 0..1
+  LE_DRIFT_CYC_HOLD(41),
+
+  /// 0..3: rate in Hz, ratio, time, sync
+  LE_DRIFT_LFO_MODE(42),
+
+  /// 0..8
+  LE_DRIFT_LFO_SHAPE(43),
+
+  /// Hz, 0.17..1700
+  LE_DRIFT_LFO_RATE(44),
+
+  /// x note frequency, 0.25..16
+  LE_DRIFT_LFO_RATIO(45),
+
+  /// seconds per cycle, 0.1..60
+  LE_DRIFT_LFO_TIME(46),
+
+  /// 0..21
+  LE_DRIFT_LFO_SYNCED_RATE(47),
+
+  /// 0..1
+  LE_DRIFT_LFO_AMOUNT(48),
+
+  /// 0..7
+  LE_DRIFT_LFO_MOD_SOURCE(49),
+
+  /// -1..1
+  LE_DRIFT_LFO_MOD_AMOUNT(50),
+
+  /// 0/1
+  LE_DRIFT_LFO_RETRIGGER(51),
+
+  /// 0..7
+  LE_DRIFT_PITCH_MOD_SOURCE1(52),
+
+  /// -1..1
+  LE_DRIFT_PITCH_MOD_AMOUNT1(53),
+
+  /// 0..7
+  LE_DRIFT_PITCH_MOD_SOURCE2(54),
+
+  /// -1..1
+  LE_DRIFT_PITCH_MOD_AMOUNT2(55),
+
+  /// 0..7
+  LE_DRIFT_MATRIX_SOURCE1(56),
+
+  /// 0..11, 0 = none
+  LE_DRIFT_MATRIX_TARGET1(57),
+
+  /// -1..1
+  LE_DRIFT_MATRIX_AMOUNT1(58),
+  LE_DRIFT_MATRIX_SOURCE2(59),
+  LE_DRIFT_MATRIX_TARGET2(60),
+  LE_DRIFT_MATRIX_AMOUNT2(61),
+  LE_DRIFT_MATRIX_SOURCE3(62),
+  LE_DRIFT_MATRIX_TARGET3(63),
+  LE_DRIFT_MATRIX_AMOUNT3(64),
+
+  /// 0..3: Poly, Mono, Stereo, Unison
+  LE_DRIFT_VOICE_MODE(65),
+
+  /// 0..4
+  LE_DRIFT_VOICE_COUNT(66),
+
+  /// 0..1 (Thickness)
+  LE_DRIFT_MONO_DEPTH(67),
+
+  /// 0..1 (Spread)
+  LE_DRIFT_STEREO_DEPTH(68),
+
+  /// 0..1 (Strength)
+  LE_DRIFT_UNISON_DEPTH(69),
+
+  /// 0..1
+  LE_DRIFT_DRIFT_DEPTH(70),
+
+  /// seconds, 0..2
+  LE_DRIFT_GLIDE(71),
+
+  /// 0/1
+  LE_DRIFT_LEGATO(72),
+
+  /// semitones, 0..12
+  LE_DRIFT_PITCH_BEND_RANGE(73),
+
+  /// 0..1
+  LE_DRIFT_VOL_VEL(74),
+
+  /// 0..1
+  LE_DRIFT_VOLUME(75),
+
+  /// semitones, -48..48
+  LE_DRIFT_TRANSPOSE(76),
+
+  /// 0/1
+  LE_DRIFT_RESET_OSC_PHASE(77),
+
+  /// 0/1
+  LE_DRIFT_HIQUALITY(78),
+
+  /// 0..8388607: the preset's SerialNumber,
+  /// which picks Drift Depth's per-voice
+  /// tuning
+  LE_DRIFT_SERIAL_NUMBER(79),
+  LE_DRIFT_PARAMS(80);
+
+  final int value;
+  const le_drift_param(this.value);
+
+  static le_drift_param fromValue(int value) => switch (value) {
+    0 => LE_DRIFT_OSC1_TYPE,
+    1 => LE_DRIFT_OSC1_SHAPE,
+    2 => LE_DRIFT_OSC1_SHAPE_MOD,
+    3 => LE_DRIFT_OSC1_SHAPE_MOD_SOURCE,
+    4 => LE_DRIFT_OSC1_TRANSPOSE,
+    5 => LE_DRIFT_OSC2_TYPE,
+    6 => LE_DRIFT_OSC2_DETUNE,
+    7 => LE_DRIFT_OSC2_TRANSPOSE,
+    8 => LE_DRIFT_OSC1_GAIN,
+    9 => LE_DRIFT_OSC1_ON,
+    10 => LE_DRIFT_OSC2_GAIN,
+    11 => LE_DRIFT_OSC2_ON,
+    12 => LE_DRIFT_NOISE_GAIN,
+    13 => LE_DRIFT_NOISE_ON,
+    14 => LE_DRIFT_FILTER_TYPE,
+    15 => LE_DRIFT_FILTER_FREQ,
+    16 => LE_DRIFT_FILTER_RES,
+    17 => LE_DRIFT_FILTER_TRACKING,
+    18 => LE_DRIFT_FILTER_HP_FREQ,
+    19 => LE_DRIFT_FILTER_MOD_SOURCE1,
+    20 => LE_DRIFT_FILTER_MOD_AMOUNT1,
+    21 => LE_DRIFT_FILTER_MOD_SOURCE2,
+    22 => LE_DRIFT_FILTER_MOD_AMOUNT2,
+    23 => LE_DRIFT_FILTER_OSC1_THROUGH,
+    24 => LE_DRIFT_FILTER_OSC2_THROUGH,
+    25 => LE_DRIFT_FILTER_NOISE_THROUGH,
+    26 => LE_DRIFT_ENV1_ATTACK,
+    27 => LE_DRIFT_ENV1_DECAY,
+    28 => LE_DRIFT_ENV1_SUSTAIN,
+    29 => LE_DRIFT_ENV1_RELEASE,
+    30 => LE_DRIFT_ENV2_ATTACK,
+    31 => LE_DRIFT_ENV2_DECAY,
+    32 => LE_DRIFT_ENV2_SUSTAIN,
+    33 => LE_DRIFT_ENV2_RELEASE,
+    34 => LE_DRIFT_ENV2_CYCLING,
+    35 => LE_DRIFT_CYC_MODE,
+    36 => LE_DRIFT_CYC_RATE,
+    37 => LE_DRIFT_CYC_RATIO,
+    38 => LE_DRIFT_CYC_TIME,
+    39 => LE_DRIFT_CYC_SYNCED_RATE,
+    40 => LE_DRIFT_CYC_MIDPOINT,
+    41 => LE_DRIFT_CYC_HOLD,
+    42 => LE_DRIFT_LFO_MODE,
+    43 => LE_DRIFT_LFO_SHAPE,
+    44 => LE_DRIFT_LFO_RATE,
+    45 => LE_DRIFT_LFO_RATIO,
+    46 => LE_DRIFT_LFO_TIME,
+    47 => LE_DRIFT_LFO_SYNCED_RATE,
+    48 => LE_DRIFT_LFO_AMOUNT,
+    49 => LE_DRIFT_LFO_MOD_SOURCE,
+    50 => LE_DRIFT_LFO_MOD_AMOUNT,
+    51 => LE_DRIFT_LFO_RETRIGGER,
+    52 => LE_DRIFT_PITCH_MOD_SOURCE1,
+    53 => LE_DRIFT_PITCH_MOD_AMOUNT1,
+    54 => LE_DRIFT_PITCH_MOD_SOURCE2,
+    55 => LE_DRIFT_PITCH_MOD_AMOUNT2,
+    56 => LE_DRIFT_MATRIX_SOURCE1,
+    57 => LE_DRIFT_MATRIX_TARGET1,
+    58 => LE_DRIFT_MATRIX_AMOUNT1,
+    59 => LE_DRIFT_MATRIX_SOURCE2,
+    60 => LE_DRIFT_MATRIX_TARGET2,
+    61 => LE_DRIFT_MATRIX_AMOUNT2,
+    62 => LE_DRIFT_MATRIX_SOURCE3,
+    63 => LE_DRIFT_MATRIX_TARGET3,
+    64 => LE_DRIFT_MATRIX_AMOUNT3,
+    65 => LE_DRIFT_VOICE_MODE,
+    66 => LE_DRIFT_VOICE_COUNT,
+    67 => LE_DRIFT_MONO_DEPTH,
+    68 => LE_DRIFT_STEREO_DEPTH,
+    69 => LE_DRIFT_UNISON_DEPTH,
+    70 => LE_DRIFT_DRIFT_DEPTH,
+    71 => LE_DRIFT_GLIDE,
+    72 => LE_DRIFT_LEGATO,
+    73 => LE_DRIFT_PITCH_BEND_RANGE,
+    74 => LE_DRIFT_VOL_VEL,
+    75 => LE_DRIFT_VOLUME,
+    76 => LE_DRIFT_TRANSPOSE,
+    77 => LE_DRIFT_RESET_OSC_PHASE,
+    78 => LE_DRIFT_HIQUALITY,
+    79 => LE_DRIFT_SERIAL_NUMBER,
+    80 => LE_DRIFT_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_drift_param: $value'),
+  };
+}
+
+/// Electric (docs/brainstorm/2026-11-24-ableton-devices-brainstorm-doc.md,
+/// "Electric: behavior"): a mallet strikes a fork of four resonators (the
+/// tone bar, two tine partials and a fixed-pitch "mallet noise"), a damper
+/// thumps it at note-on and note-off, and a pickup turns it into the output,
+/// in the values its presets store: knob positions 0..1, Semitone 0..24
+/// (12 in tune), Voices 0..30 and the pickup model 0/1, in the presets'
+/// order.
+enum le_electric_param {
+  /// 0..30: 2..32 voices
+  LE_ELECTRIC_VOICES(0),
+
+  /// octaves, 0..1
+  LE_ELECTRIC_BEND_RANGE(1),
+
+  /// semitones, 0..48 (MPE, stored)
+  LE_ELECTRIC_NOTE_BEND_RANGE(2),
+
+  /// 0..1
+  LE_ELECTRIC_VOLUME(3),
+
+  /// 0..24, 12 in tune
+  LE_ELECTRIC_SEMITONE(4),
+
+  /// 0..1, 0.5 in tune: +-50 cents
+  LE_ELECTRIC_DETUNE(5),
+
+  /// 0..1
+  LE_ELECTRIC_STRETCH(6),
+
+  /// 0..1: 10 Hz .. 7.6 kHz
+  LE_ELECTRIC_MALLET_STIFFNESS(7),
+
+  /// 0..1
+  LE_ELECTRIC_STIFFNESS_KEY(8),
+
+  /// 0..1
+  LE_ELECTRIC_STIFFNESS_VEL(9),
+
+  /// 0..1
+  LE_ELECTRIC_MALLET_FORCE(10),
+
+  /// 0..1
+  LE_ELECTRIC_FORCE_KEY(11),
+
+  /// 0..1
+  LE_ELECTRIC_FORCE_VEL(12),
+
+  /// 0..1
+  LE_ELECTRIC_NOISE_PITCH(13),
+
+  /// 0..1
+  LE_ELECTRIC_NOISE_DECAY(14),
+
+  /// 0..1
+  LE_ELECTRIC_NOISE_AMOUNT(15),
+
+  /// 0..1
+  LE_ELECTRIC_NOISE_KEY(16),
+
+  /// 0..1: the fork's release time
+  LE_ELECTRIC_RELEASE(17),
+
+  /// 0..1
+  LE_ELECTRIC_TINE_DECAY(18),
+
+  /// 0..1
+  LE_ELECTRIC_TINE_VOLUME(19),
+
+  /// 0..1
+  LE_ELECTRIC_TINE_KEY(20),
+
+  /// 0..1
+  LE_ELECTRIC_TINE_COLOR(21),
+
+  /// 0..1
+  LE_ELECTRIC_TONE_DECAY(22),
+
+  /// 0..1
+  LE_ELECTRIC_TONE_VOLUME(23),
+
+  /// 0..1
+  LE_ELECTRIC_PICKUP_SYMMETRY(24),
+
+  /// 0..1
+  LE_ELECTRIC_PICKUP_DISTANCE(25),
+
+  /// 0: R (electromagnetic), 1: W
+  LE_ELECTRIC_PICKUP_MODEL(26),
+
+  /// 0..1
+  LE_ELECTRIC_PICKUP_IN(27),
+
+  /// 0..1
+  LE_ELECTRIC_PICKUP_OUT(28),
+
+  /// 0..1
+  LE_ELECTRIC_PICKUP_KEY(29),
+
+  /// 0..1
+  LE_ELECTRIC_DAMPER_TONE(30),
+
+  /// 0..1
+  LE_ELECTRIC_DAMPER_AMOUNT(31),
+
+  /// 0..1: note-on .. note-off
+  LE_ELECTRIC_DAMPER_BALANCE(32),
+  LE_ELECTRIC_PARAMS(33);
+
+  final int value;
+  const le_electric_param(this.value);
+
+  static le_electric_param fromValue(int value) => switch (value) {
+    0 => LE_ELECTRIC_VOICES,
+    1 => LE_ELECTRIC_BEND_RANGE,
+    2 => LE_ELECTRIC_NOTE_BEND_RANGE,
+    3 => LE_ELECTRIC_VOLUME,
+    4 => LE_ELECTRIC_SEMITONE,
+    5 => LE_ELECTRIC_DETUNE,
+    6 => LE_ELECTRIC_STRETCH,
+    7 => LE_ELECTRIC_MALLET_STIFFNESS,
+    8 => LE_ELECTRIC_STIFFNESS_KEY,
+    9 => LE_ELECTRIC_STIFFNESS_VEL,
+    10 => LE_ELECTRIC_MALLET_FORCE,
+    11 => LE_ELECTRIC_FORCE_KEY,
+    12 => LE_ELECTRIC_FORCE_VEL,
+    13 => LE_ELECTRIC_NOISE_PITCH,
+    14 => LE_ELECTRIC_NOISE_DECAY,
+    15 => LE_ELECTRIC_NOISE_AMOUNT,
+    16 => LE_ELECTRIC_NOISE_KEY,
+    17 => LE_ELECTRIC_RELEASE,
+    18 => LE_ELECTRIC_TINE_DECAY,
+    19 => LE_ELECTRIC_TINE_VOLUME,
+    20 => LE_ELECTRIC_TINE_KEY,
+    21 => LE_ELECTRIC_TINE_COLOR,
+    22 => LE_ELECTRIC_TONE_DECAY,
+    23 => LE_ELECTRIC_TONE_VOLUME,
+    24 => LE_ELECTRIC_PICKUP_SYMMETRY,
+    25 => LE_ELECTRIC_PICKUP_DISTANCE,
+    26 => LE_ELECTRIC_PICKUP_MODEL,
+    27 => LE_ELECTRIC_PICKUP_IN,
+    28 => LE_ELECTRIC_PICKUP_OUT,
+    29 => LE_ELECTRIC_PICKUP_KEY,
+    30 => LE_ELECTRIC_DAMPER_TONE,
+    31 => LE_ELECTRIC_DAMPER_AMOUNT,
+    32 => LE_ELECTRIC_DAMPER_BALANCE,
+    33 => LE_ELECTRIC_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_electric_param: $value'),
+  };
+}
+
 final class le_engine extends ffi.Opaque {}
 
 /// Per-track state published in le_snapshot.tracks.
@@ -5861,6 +7122,69 @@ enum le_loopback_kind {
   };
 }
 
+enum le_meld_param {
+  /// 0..1
+  LE_MELD_DRIVE(120),
+
+  /// 0/1
+  LE_MELD_LIMITER(121),
+
+  /// 0/1: engine B's envelopes follow A's
+  LE_MELD_LINK_ENVELOPES(122),
+
+  /// 0/1: a looping Mod envelope releases
+  LE_MELD_LEGACY_LOOP(123),
+
+  /// 0/1, stored: Segno sends no scale
+  LE_MELD_USE_SCALE(124),
+
+  /// 0..1: the Spread source's depth
+  LE_MELD_SPREAD(125),
+
+  /// seconds, 0..10
+  LE_MELD_ENGINE_B_DELAY(126),
+
+  /// 0: Mono, 1: Poly
+  LE_MELD_MONO_POLY(127),
+
+  /// 0..6: 2, 3, 4, 5, 6, 8, 12
+  LE_MELD_POLY_VOICES(128),
+
+  /// 0..2: 1..3 copies per note
+  LE_MELD_UNISON(129),
+
+  /// 0/1
+  LE_MELD_MONO_LEGATO(130),
+
+  /// linear, 0..1.995
+  LE_MELD_VOLUME(131),
+
+  /// the matrix: LE_MELD_MOD_AMOUNT
+  LE_MELD_MOD(132),
+  LE_MELD_PARAMS(1082);
+
+  final int value;
+  const le_meld_param(this.value);
+
+  static le_meld_param fromValue(int value) => switch (value) {
+    120 => LE_MELD_DRIVE,
+    121 => LE_MELD_LIMITER,
+    122 => LE_MELD_LINK_ENVELOPES,
+    123 => LE_MELD_LEGACY_LOOP,
+    124 => LE_MELD_USE_SCALE,
+    125 => LE_MELD_SPREAD,
+    126 => LE_MELD_ENGINE_B_DELAY,
+    127 => LE_MELD_MONO_POLY,
+    128 => LE_MELD_POLY_VOICES,
+    129 => LE_MELD_UNISON,
+    130 => LE_MELD_MONO_LEGATO,
+    131 => LE_MELD_VOLUME,
+    132 => LE_MELD_MOD,
+    1082 => LE_MELD_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_meld_param: $value'),
+  };
+}
+
 /// Opaque MIDI capture handle (one open input port at a time).
 final class le_midi extends ffi.Opaque {}
 
@@ -6004,6 +7328,242 @@ final class le_mix_settings extends ffi.Struct {
 
   @ffi.Array.multi([8])
   external ffi.Array<ffi.Int32> lane_count;
+}
+
+enum le_operator_param {
+  /// 0..10
+  LE_OPERATOR_ALGORITHM(392),
+
+  /// 0..15: 1..8, 10, 12, 14, 16, 20, 24, 32, 48
+  LE_OPERATOR_VOICES(393),
+
+  /// 0/1: a repeated note takes its own voice
+  LE_OPERATOR_RETRIGGER_MODE(394),
+
+  /// 0/1: linear wave lookup
+  LE_OPERATOR_INTERPOLATION(395),
+
+  /// 0/1
+  LE_OPERATOR_ANTIALIAS(396),
+
+  /// semitones, -48..48
+  LE_OPERATOR_TRANSPOSE(397),
+
+  /// semitones, 0..24
+  LE_OPERATOR_PITCH_BEND_RANGE(398),
+
+  /// linear, 0..1.995
+  LE_OPERATOR_VOLUME(399),
+
+  /// -1..1
+  LE_OPERATOR_PAN(400),
+
+  /// %, 0..100
+  LE_OPERATOR_PAN_KEY(401),
+
+  /// %, 0..100
+  LE_OPERATOR_PAN_RANDOM(402),
+
+  /// 0..1
+  LE_OPERATOR_TONE(403),
+
+  /// %, 0..100
+  LE_OPERATOR_SPREAD(404),
+
+  /// 0/1
+  LE_OPERATOR_GLIDE_ON(405),
+
+  /// ms, 0.1..10000
+  LE_OPERATOR_GLIDE_TIME(406),
+
+  /// 0/1
+  LE_OPERATOR_LFO_ON(407),
+
+  /// 0..6: Sine, Square, Triangle, Saw Up, Saw
+  /// Down, S&H, Noise
+  LE_OPERATOR_LFO_TYPE(408),
+
+  /// 0..2: Low, High, Sync
+  LE_OPERATOR_LFO_RANGE(409),
+
+  /// note-like 0..127
+  LE_OPERATOR_LFO_RATE(410),
+
+  /// 0..14: 1/48 .. 4 bars
+  LE_OPERATOR_LFO_SYNCED_RATE(411),
+
+  /// 0..1
+  LE_OPERATOR_LFO_RATE_KEY(412),
+
+  /// 0/1
+  LE_OPERATOR_LFO_RETRIGGER(413),
+
+  /// 0..1
+  LE_OPERATOR_LFO_AMOUNT(414),
+
+  /// %, 0..100
+  LE_OPERATOR_LFO_AMOUNT_A(415),
+
+  /// -1..1
+  LE_OPERATOR_LFO_AMOUNT_VEL(416),
+
+  /// 0/1: the rate follows the pitch envelope
+  LE_OPERATOR_LFO_PITCH_ENV_ON(417),
+
+  /// 0..23
+  LE_OPERATOR_LFO_DEST(418),
+
+  /// %, -100..100
+  LE_OPERATOR_LFO_DEST_AMOUNT(419),
+
+  /// LE_OPERATOR_ENV_FIELDS fields
+  LE_OPERATOR_LFO_ENV(420),
+  LE_OPERATOR_PITCH_ENV_ON(434),
+
+  /// -1..1
+  LE_OPERATOR_PITCH_ENV_AMOUNT(435),
+
+  /// %, 0..100
+  LE_OPERATOR_PITCH_ENV_AMOUNT_A(436),
+
+  /// 0..23
+  LE_OPERATOR_PITCH_ENV_DEST(437),
+
+  /// %, -100..100
+  LE_OPERATOR_PITCH_ENV_DEST_AMOUNT(438),
+
+  /// levels in semitones, -48..48
+  LE_OPERATOR_PITCH_ENV(439),
+  LE_OPERATOR_ENV_TIME(453),
+
+  /// %, -100..100
+  LE_OPERATOR_ENV_TIME_KEY(454),
+
+  /// 0/1, stored without effect: Live scales the
+  /// attack either way
+  LE_OPERATOR_ENV_TIME_ATTACK(455),
+
+  /// 0/1 (off bypasses the shaper too)
+  LE_OPERATOR_FILTER_ON(456),
+
+  /// 0..4: LP, HP, BP, Notch, Morph
+  LE_OPERATOR_FILTER_TYPE(457),
+
+  /// 0..4: Clean, OSR, MS2, SMP, PRD
+  LE_OPERATOR_FILTER_CIRCUIT_LPHP(458),
+
+  /// 0..1: Clean, OSR
+  LE_OPERATOR_FILTER_CIRCUIT_BPNOMO(459),
+
+  /// 0/1: 12 or 24 dB
+  LE_OPERATOR_FILTER_SLOPE(460),
+
+  /// Hz, 30..18500
+  LE_OPERATOR_FILTER_FREQ(461),
+
+  /// 0..1.25
+  LE_OPERATOR_FILTER_RES(462),
+
+  /// 0..1
+  LE_OPERATOR_FILTER_MORPH(463),
+
+  /// dB, 0..24
+  LE_OPERATOR_FILTER_DRIVE(464),
+
+  /// %, -100..100
+  LE_OPERATOR_FILTER_VEL(465),
+
+  /// %, -200..100
+  LE_OPERATOR_FILTER_KEY(466),
+
+  /// %, -100..100
+  LE_OPERATOR_FILTER_ENV_AMOUNT(467),
+
+  /// 0/1
+  LE_OPERATOR_FILTER_LFO_ON(468),
+
+  /// LE_OPERATOR_ENV_FIELDS fields
+  LE_OPERATOR_FILTER_ENV(469),
+  LE_OPERATOR_SHAPER_TYPE(483),
+
+  /// %, 0..100
+  LE_OPERATOR_SHAPER_DRY_WET(484),
+
+  /// dB, -12..12
+  LE_OPERATOR_SHAPER_DRIVE(485),
+
+  /// 0..127
+  LE_OPERATOR_ROUTE_NEUTRAL_KEY(486),
+
+  /// per source, two routes of (destination,
+  /// amount %), 20 fields
+  LE_OPERATOR_ROUTE(487),
+  LE_OPERATOR_PARAMS(507);
+
+  final int value;
+  const le_operator_param(this.value);
+
+  static le_operator_param fromValue(int value) => switch (value) {
+    392 => LE_OPERATOR_ALGORITHM,
+    393 => LE_OPERATOR_VOICES,
+    394 => LE_OPERATOR_RETRIGGER_MODE,
+    395 => LE_OPERATOR_INTERPOLATION,
+    396 => LE_OPERATOR_ANTIALIAS,
+    397 => LE_OPERATOR_TRANSPOSE,
+    398 => LE_OPERATOR_PITCH_BEND_RANGE,
+    399 => LE_OPERATOR_VOLUME,
+    400 => LE_OPERATOR_PAN,
+    401 => LE_OPERATOR_PAN_KEY,
+    402 => LE_OPERATOR_PAN_RANDOM,
+    403 => LE_OPERATOR_TONE,
+    404 => LE_OPERATOR_SPREAD,
+    405 => LE_OPERATOR_GLIDE_ON,
+    406 => LE_OPERATOR_GLIDE_TIME,
+    407 => LE_OPERATOR_LFO_ON,
+    408 => LE_OPERATOR_LFO_TYPE,
+    409 => LE_OPERATOR_LFO_RANGE,
+    410 => LE_OPERATOR_LFO_RATE,
+    411 => LE_OPERATOR_LFO_SYNCED_RATE,
+    412 => LE_OPERATOR_LFO_RATE_KEY,
+    413 => LE_OPERATOR_LFO_RETRIGGER,
+    414 => LE_OPERATOR_LFO_AMOUNT,
+    415 => LE_OPERATOR_LFO_AMOUNT_A,
+    416 => LE_OPERATOR_LFO_AMOUNT_VEL,
+    417 => LE_OPERATOR_LFO_PITCH_ENV_ON,
+    418 => LE_OPERATOR_LFO_DEST,
+    419 => LE_OPERATOR_LFO_DEST_AMOUNT,
+    420 => LE_OPERATOR_LFO_ENV,
+    434 => LE_OPERATOR_PITCH_ENV_ON,
+    435 => LE_OPERATOR_PITCH_ENV_AMOUNT,
+    436 => LE_OPERATOR_PITCH_ENV_AMOUNT_A,
+    437 => LE_OPERATOR_PITCH_ENV_DEST,
+    438 => LE_OPERATOR_PITCH_ENV_DEST_AMOUNT,
+    439 => LE_OPERATOR_PITCH_ENV,
+    453 => LE_OPERATOR_ENV_TIME,
+    454 => LE_OPERATOR_ENV_TIME_KEY,
+    455 => LE_OPERATOR_ENV_TIME_ATTACK,
+    456 => LE_OPERATOR_FILTER_ON,
+    457 => LE_OPERATOR_FILTER_TYPE,
+    458 => LE_OPERATOR_FILTER_CIRCUIT_LPHP,
+    459 => LE_OPERATOR_FILTER_CIRCUIT_BPNOMO,
+    460 => LE_OPERATOR_FILTER_SLOPE,
+    461 => LE_OPERATOR_FILTER_FREQ,
+    462 => LE_OPERATOR_FILTER_RES,
+    463 => LE_OPERATOR_FILTER_MORPH,
+    464 => LE_OPERATOR_FILTER_DRIVE,
+    465 => LE_OPERATOR_FILTER_VEL,
+    466 => LE_OPERATOR_FILTER_KEY,
+    467 => LE_OPERATOR_FILTER_ENV_AMOUNT,
+    468 => LE_OPERATOR_FILTER_LFO_ON,
+    469 => LE_OPERATOR_FILTER_ENV,
+    483 => LE_OPERATOR_SHAPER_TYPE,
+    484 => LE_OPERATOR_SHAPER_DRY_WET,
+    485 => LE_OPERATOR_SHAPER_DRIVE,
+    486 => LE_OPERATOR_ROUTE_NEUTRAL_KEY,
+    487 => LE_OPERATOR_ROUTE,
+    507 => LE_OPERATOR_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_operator_param: $value'),
+  };
 }
 
 final class le_output_fx_snapshot extends ffi.Struct {
@@ -6637,8 +8197,11 @@ final class le_snapshot extends ffi.Struct {
   /// 48 kHz (engine_fx.h; both PV and PSOLA modes); at any other rate its
   /// kernel runs at 48 kHz between two resamplers, whose filters add to it
   /// (1188 frames at 44.1 kHz, 2568 at 96 kHz). The oversampled waveshapers
-  /// (Overdrive, Distortion, Vinyl, Amp+Cab) add 2 to 4 frames, depending on
-  /// the rate (#1547); every other effect adds 0. The Dart layer
+  /// (Distortion, Vinyl) add 2 to 4 frames, depending on the rate (#1547).
+  /// The Whammy adds 404 frames at 48 kHz (371 at 44.1 kHz, 806 at 96 kHz),
+  /// its delay at unison, the least it delays; Smart Tune adds 898 at
+  /// 48 kHz (826 at 44.1 kHz, 1787 at 96 kHz). Every other effect adds 0.
+  /// The Dart layer
   /// divides by sample_rate to show milliseconds and warn a performer
   /// monitoring through such a chain. PURELY informational: this
   /// does NOT feed record_offset_frames or any compensation — it only surfaces
@@ -6996,6 +8559,12 @@ final class le_snapshot extends ffi.Struct {
   @ffi.Uint32()
   external int instrument_sustain_refused;
 
+  /// instrument_device[k]: the device slot k plays (LE_INST_DEVICE_*; 0:
+  /// none, then instrument_patch[k] says what it plays), as applied by the
+  /// callback (SEG-109).
+  @ffi.Array.multi([8])
+  external ffi.Array<ffi.Int32> instrument_device;
+
   /// ---- native MIDI input (#1228 Part 1; trailing). Totals across all
   /// LE_MAX_MIDI_PORTS ports since the engine was created: events delivered
   /// from the current binding, events dropped as stale (pushed by a binding
@@ -7215,6 +8784,12 @@ final class le_snapshot extends ffi.Struct {
   /// none; another track recording at the same time has no estimate.
   @ffi.Int32()
   external int tempo_estimate_track;
+
+  /// Trailing (#1197 Part 7b): bit k is set while a sustain contributor
+  /// holds instrument slot k (a CC64 from its MIDI device, a pedal or
+  /// control), as the callback last applied it. A kit takes none.
+  @ffi.Uint32()
+  external int instrument_sustain_mask;
 }
 
 /// Instrument families, in catalogue order.
@@ -7297,6 +8872,399 @@ final class le_synth_patch_desc extends ffi.Struct {
 
   @ffi.Array.multi([3])
   external ffi.Array<ffi.Float> defaults;
+}
+
+/// Tension (docs/brainstorm/2026-11-24-ableton-devices-brainstorm-doc.md,
+/// "Tension: behavior"): a physically modelled string, struck, plucked or
+/// bowed, with a damper, a finger on a fret, a pickup, Analog's filter with
+/// its envelope and LFO, and a body, in the values its presets store: knob
+/// positions 0..1, key and velocity amounts -1..1, switches 0/1 and enum
+/// indices, in the presets' order.
+enum le_tension_param {
+  /// 0..9: Mono, 2, 4, 8, 12 .. 32
+  LE_TENSION_POLYPHONY(0),
+
+  /// semitones, 0..12
+  LE_TENSION_BEND_RANGE(1),
+
+  /// -3..3
+  LE_TENSION_OCTAVE(2),
+
+  /// -12..12
+  LE_TENSION_TRANSPOSE(3),
+
+  /// 0..1, 0.5 in tune
+  LE_TENSION_FINE_TUNE(4),
+
+  /// 0..2: High, Low, Last
+  LE_TENSION_PRIORITY(5),
+
+  /// 0/1
+  LE_TENSION_UNISON_ON(6),
+
+  /// 0: 2 voices, 1: 4
+  LE_TENSION_UNISON(7),
+
+  /// 0..1
+  LE_TENSION_UNISON_DETUNE(8),
+
+  /// 0..1
+  LE_TENSION_UNISON_DELAY(9),
+
+  /// 0..1: the key 0.992..1.008 times about A4
+  LE_TENSION_STRETCH(10),
+
+  /// 0..1: a random rise up to 0.02 octave
+  LE_TENSION_ERROR(11),
+
+  /// 0/1
+  LE_TENSION_VIBRATO_ON(12),
+
+  /// 0..1
+  LE_TENSION_VIBRATO_SPEED(13),
+  LE_TENSION_VIBRATO_FADE(14),
+  LE_TENSION_VIBRATO_AMOUNT(15),
+  LE_TENSION_VIBRATO_ERROR(16),
+  LE_TENSION_VIBRATO_DELAY(17),
+  LE_TENSION_VIBRATO_WHEEL(18),
+
+  /// 0/1
+  LE_TENSION_GLIDE_ON(19),
+
+  /// 0..1
+  LE_TENSION_GLIDE_TIME(20),
+
+  /// 0/1
+  LE_TENSION_GLIDE_PROP(21),
+
+  /// 0/1
+  LE_TENSION_GLIDE_LEGATO(22),
+
+  /// 0..1: 5 % .. 50 % of the string
+  LE_TENSION_EXC_POS(23),
+
+  /// 0/1
+  LE_TENSION_EXC_POS_ABS(24),
+
+  /// -1..1
+  LE_TENSION_EXC_POS_KEY(25),
+
+  /// -1..1
+  LE_TENSION_EXC_POS_VEL(26),
+
+  /// 0..1
+  LE_TENSION_DAMPER_POS(27),
+
+  /// 0/1
+  LE_TENSION_DAMPER_POS_ABS(28),
+
+  /// -1..1
+  LE_TENSION_DAMPER_POS_KEY(29),
+
+  /// -1..1
+  LE_TENSION_DAMPER_POS_VEL(30),
+
+  /// 0/1
+  LE_TENSION_EXC_ON(31),
+
+  /// 0..3: Bow, Hammer, Bouncing Hammer, Plectrum
+  LE_TENSION_EXC_TYPE(32),
+
+  /// 0..1: force, mass or protrusion
+  LE_TENSION_EXC_X(33),
+
+  /// -1..1
+  LE_TENSION_EXC_X_KEY(34),
+
+  /// -1..1
+  LE_TENSION_EXC_X_VEL(35),
+
+  /// 0..1: friction or stiffness
+  LE_TENSION_EXC_STIFF(36),
+  LE_TENSION_EXC_STIFF_KEY(37),
+  LE_TENSION_EXC_STIFF_VEL(38),
+
+  /// 0..1: the exciter's velocity
+  LE_TENSION_EXC_VEL(39),
+  LE_TENSION_EXC_VEL_KEY(40),
+  LE_TENSION_EXC_VEL_VEL(41),
+
+  /// 0..1
+  LE_TENSION_EXC_DAMPING(42),
+
+  /// 0/1
+  LE_TENSION_PICKUP_ON(43),
+
+  /// 0..1
+  LE_TENSION_PICKUP_POS(44),
+
+  /// 0/1
+  LE_TENSION_DAMPER_ON(45),
+
+  /// 0..1
+  LE_TENSION_DAMPER_MASS(46),
+
+  /// -1..1
+  LE_TENSION_DAMPER_MASS_KEY(47),
+  LE_TENSION_DAMPER_STIFF(48),
+  LE_TENSION_DAMPER_STIFF_KEY(49),
+  LE_TENSION_DAMPER_VEL(50),
+  LE_TENSION_DAMPER_VEL_KEY(51),
+  LE_TENSION_DAMPER_DAMPING(52),
+
+  /// 0/1
+  LE_TENSION_DAMPER_GATED(53),
+
+  /// 0..1
+  LE_TENSION_STRING_DAMPING(54),
+
+  /// -1..1
+  LE_TENSION_STRING_DAMPING_KEY(55),
+
+  /// 0..1
+  LE_TENSION_STRING_DECAY(56),
+
+  /// -1..1
+  LE_TENSION_STRING_DECAY_KEY(57),
+
+  /// 0..1: the release's decay ratio
+  LE_TENSION_STRING_RATIO(58),
+
+  /// 0..1
+  LE_TENSION_STRING_INHARM(59),
+
+  /// 0/1
+  LE_TENSION_TERM_ON(60),
+
+  /// 0..1
+  LE_TENSION_TERM_FINGER_STIFF(61),
+
+  /// 0..1
+  LE_TENSION_TERM_FINGER_FORCE(62),
+
+  /// -1..1
+  LE_TENSION_TERM_FINGER_FORCE_KEY(63),
+
+  /// -1..1
+  LE_TENSION_TERM_FINGER_FORCE_VEL(64),
+
+  /// 0..1
+  LE_TENSION_TERM_FRET_STIFF(65),
+
+  /// 0/1
+  LE_TENSION_LFO_ON(66),
+
+  /// 0..4
+  LE_TENSION_LFO_WAVE(67),
+
+  /// 0..23
+  LE_TENSION_LFO_SYNC(68),
+
+  /// 0/1
+  LE_TENSION_LFO_SYNC_ON(69),
+
+  /// 0..1
+  LE_TENSION_LFO_DELAY(70),
+
+  /// 0..1
+  LE_TENSION_LFO_SPEED(71),
+
+  /// 0..1
+  LE_TENSION_LFO_FADE(72),
+
+  /// 0/1
+  LE_TENSION_FILTER_ON(73),
+
+  /// 0..9, as Analog's
+  LE_TENSION_FILTER_TYPE(74),
+
+  /// 0..1
+  LE_TENSION_FILTER_CUTOFF(75),
+
+  /// -1..1
+  LE_TENSION_FILTER_KEY_CUTOFF(76),
+
+  /// -1..1
+  LE_TENSION_FILTER_LFO_CUTOFF(77),
+
+  /// -1..1
+  LE_TENSION_FILTER_ENV_CUTOFF(78),
+
+  /// 0..1
+  LE_TENSION_FILTER_Q(79),
+
+  /// -1..1
+  LE_TENSION_FILTER_KEY_Q(80),
+
+  /// -1..1
+  LE_TENSION_FILTER_LFO_Q(81),
+
+  /// -1..1
+  LE_TENSION_FILTER_ENV_Q(82),
+
+  /// 0/1
+  LE_TENSION_FENV_ON(83),
+
+  /// 0..1
+  LE_TENSION_FENV_ATTACK(84),
+  LE_TENSION_FENV_DECAY(85),
+  LE_TENSION_FENV_SUSTAIN(86),
+  LE_TENSION_FENV_RELEASE(87),
+  LE_TENSION_FENV_ATTACK_VEL(88),
+  LE_TENSION_FENV_VEL(89),
+
+  /// 0/1
+  LE_TENSION_BODY_ON(90),
+
+  /// 0..3
+  LE_TENSION_BODY_TYPE(91),
+
+  /// 0..4
+  LE_TENSION_BODY_SIZE(92),
+
+  /// 0..1
+  LE_TENSION_BODY_DECAY(93),
+
+  /// 0..1
+  LE_TENSION_BODY_LOW_CUT(94),
+
+  /// 0..1
+  LE_TENSION_BODY_HIGH_CUT(95),
+
+  /// 0..1: the device's volume
+  LE_TENSION_BODY_LEVEL(96),
+
+  /// 0..1: string .. body
+  LE_TENSION_BODY_MIX(97),
+
+  /// semitones, 0..48 (MPE, stored)
+  LE_TENSION_NOTE_BEND_RANGE(98),
+
+  /// (stored)
+  LE_TENSION_PRESSURE_TARGET1(99),
+  LE_TENSION_PRESSURE_AMOUNT1(100),
+  LE_TENSION_PRESSURE_TARGET2(101),
+  LE_TENSION_PRESSURE_AMOUNT2(102),
+  LE_TENSION_SLIDE_TARGET1(103),
+  LE_TENSION_SLIDE_AMOUNT1(104),
+  LE_TENSION_SLIDE_TARGET2(105),
+  LE_TENSION_SLIDE_AMOUNT2(106),
+  LE_TENSION_PARAMS(107);
+
+  final int value;
+  const le_tension_param(this.value);
+
+  static le_tension_param fromValue(int value) => switch (value) {
+    0 => LE_TENSION_POLYPHONY,
+    1 => LE_TENSION_BEND_RANGE,
+    2 => LE_TENSION_OCTAVE,
+    3 => LE_TENSION_TRANSPOSE,
+    4 => LE_TENSION_FINE_TUNE,
+    5 => LE_TENSION_PRIORITY,
+    6 => LE_TENSION_UNISON_ON,
+    7 => LE_TENSION_UNISON,
+    8 => LE_TENSION_UNISON_DETUNE,
+    9 => LE_TENSION_UNISON_DELAY,
+    10 => LE_TENSION_STRETCH,
+    11 => LE_TENSION_ERROR,
+    12 => LE_TENSION_VIBRATO_ON,
+    13 => LE_TENSION_VIBRATO_SPEED,
+    14 => LE_TENSION_VIBRATO_FADE,
+    15 => LE_TENSION_VIBRATO_AMOUNT,
+    16 => LE_TENSION_VIBRATO_ERROR,
+    17 => LE_TENSION_VIBRATO_DELAY,
+    18 => LE_TENSION_VIBRATO_WHEEL,
+    19 => LE_TENSION_GLIDE_ON,
+    20 => LE_TENSION_GLIDE_TIME,
+    21 => LE_TENSION_GLIDE_PROP,
+    22 => LE_TENSION_GLIDE_LEGATO,
+    23 => LE_TENSION_EXC_POS,
+    24 => LE_TENSION_EXC_POS_ABS,
+    25 => LE_TENSION_EXC_POS_KEY,
+    26 => LE_TENSION_EXC_POS_VEL,
+    27 => LE_TENSION_DAMPER_POS,
+    28 => LE_TENSION_DAMPER_POS_ABS,
+    29 => LE_TENSION_DAMPER_POS_KEY,
+    30 => LE_TENSION_DAMPER_POS_VEL,
+    31 => LE_TENSION_EXC_ON,
+    32 => LE_TENSION_EXC_TYPE,
+    33 => LE_TENSION_EXC_X,
+    34 => LE_TENSION_EXC_X_KEY,
+    35 => LE_TENSION_EXC_X_VEL,
+    36 => LE_TENSION_EXC_STIFF,
+    37 => LE_TENSION_EXC_STIFF_KEY,
+    38 => LE_TENSION_EXC_STIFF_VEL,
+    39 => LE_TENSION_EXC_VEL,
+    40 => LE_TENSION_EXC_VEL_KEY,
+    41 => LE_TENSION_EXC_VEL_VEL,
+    42 => LE_TENSION_EXC_DAMPING,
+    43 => LE_TENSION_PICKUP_ON,
+    44 => LE_TENSION_PICKUP_POS,
+    45 => LE_TENSION_DAMPER_ON,
+    46 => LE_TENSION_DAMPER_MASS,
+    47 => LE_TENSION_DAMPER_MASS_KEY,
+    48 => LE_TENSION_DAMPER_STIFF,
+    49 => LE_TENSION_DAMPER_STIFF_KEY,
+    50 => LE_TENSION_DAMPER_VEL,
+    51 => LE_TENSION_DAMPER_VEL_KEY,
+    52 => LE_TENSION_DAMPER_DAMPING,
+    53 => LE_TENSION_DAMPER_GATED,
+    54 => LE_TENSION_STRING_DAMPING,
+    55 => LE_TENSION_STRING_DAMPING_KEY,
+    56 => LE_TENSION_STRING_DECAY,
+    57 => LE_TENSION_STRING_DECAY_KEY,
+    58 => LE_TENSION_STRING_RATIO,
+    59 => LE_TENSION_STRING_INHARM,
+    60 => LE_TENSION_TERM_ON,
+    61 => LE_TENSION_TERM_FINGER_STIFF,
+    62 => LE_TENSION_TERM_FINGER_FORCE,
+    63 => LE_TENSION_TERM_FINGER_FORCE_KEY,
+    64 => LE_TENSION_TERM_FINGER_FORCE_VEL,
+    65 => LE_TENSION_TERM_FRET_STIFF,
+    66 => LE_TENSION_LFO_ON,
+    67 => LE_TENSION_LFO_WAVE,
+    68 => LE_TENSION_LFO_SYNC,
+    69 => LE_TENSION_LFO_SYNC_ON,
+    70 => LE_TENSION_LFO_DELAY,
+    71 => LE_TENSION_LFO_SPEED,
+    72 => LE_TENSION_LFO_FADE,
+    73 => LE_TENSION_FILTER_ON,
+    74 => LE_TENSION_FILTER_TYPE,
+    75 => LE_TENSION_FILTER_CUTOFF,
+    76 => LE_TENSION_FILTER_KEY_CUTOFF,
+    77 => LE_TENSION_FILTER_LFO_CUTOFF,
+    78 => LE_TENSION_FILTER_ENV_CUTOFF,
+    79 => LE_TENSION_FILTER_Q,
+    80 => LE_TENSION_FILTER_KEY_Q,
+    81 => LE_TENSION_FILTER_LFO_Q,
+    82 => LE_TENSION_FILTER_ENV_Q,
+    83 => LE_TENSION_FENV_ON,
+    84 => LE_TENSION_FENV_ATTACK,
+    85 => LE_TENSION_FENV_DECAY,
+    86 => LE_TENSION_FENV_SUSTAIN,
+    87 => LE_TENSION_FENV_RELEASE,
+    88 => LE_TENSION_FENV_ATTACK_VEL,
+    89 => LE_TENSION_FENV_VEL,
+    90 => LE_TENSION_BODY_ON,
+    91 => LE_TENSION_BODY_TYPE,
+    92 => LE_TENSION_BODY_SIZE,
+    93 => LE_TENSION_BODY_DECAY,
+    94 => LE_TENSION_BODY_LOW_CUT,
+    95 => LE_TENSION_BODY_HIGH_CUT,
+    96 => LE_TENSION_BODY_LEVEL,
+    97 => LE_TENSION_BODY_MIX,
+    98 => LE_TENSION_NOTE_BEND_RANGE,
+    99 => LE_TENSION_PRESSURE_TARGET1,
+    100 => LE_TENSION_PRESSURE_AMOUNT1,
+    101 => LE_TENSION_PRESSURE_TARGET2,
+    102 => LE_TENSION_PRESSURE_AMOUNT2,
+    103 => LE_TENSION_SLIDE_TARGET1,
+    104 => LE_TENSION_SLIDE_AMOUNT1,
+    105 => LE_TENSION_SLIDE_TARGET2,
+    106 => LE_TENSION_SLIDE_AMOUNT2,
+    107 => LE_TENSION_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_tension_param: $value'),
+  };
 }
 
 final class le_track_snapshot extends ffi.Struct {

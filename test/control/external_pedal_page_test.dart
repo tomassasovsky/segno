@@ -3,13 +3,13 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:local_storage_client/testing.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:performance_repository/performance_repository.dart';
-import 'package:routing_graph/routing_graph.dart';
 import 'package:segno/app/application/owned_value_port.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/control/binding/external_pedal.dart';
@@ -20,6 +20,7 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
+import 'package:segno/looper/cubit/fade_durations_cubit.dart';
 import 'package:segno/looper/cubit/playback_options_cubit.dart';
 import 'package:segno/looper/cubit/record_options_cubit.dart';
 import 'package:segno/looper/cubit/record_timing_cubit.dart';
@@ -28,16 +29,19 @@ import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
 import 'package:segno/theme/theme.dart';
+import 'package:segno/tuner/application/tuner_settings.dart';
+import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
+import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/fake_audio_engine.dart';
 import '../helpers/fake_click_mode_control.dart';
 import '../helpers/fake_click_volume_control.dart';
-import '../helpers/fake_key_value_store.dart';
 import '../helpers/fake_record_start_control.dart';
 import '../helpers/mock_click_tempo_settings.dart';
 import '../helpers/mock_decay_playback_settings.dart';
 import '../helpers/test_fade_settings.dart';
+import '../helpers/test_log.dart';
 import '../helpers/test_mix_settings.dart';
 
 class _MockLooperRepository extends Mock implements LooperRepository;
@@ -77,6 +81,12 @@ void main() {
     when(() => looper.laneCount(any())).thenReturn(1);
     looperStates = StreamController<LooperState>.broadcast();
     when(() => looper.looperState).thenAnswer((_) => looperStates.stream);
+    when(() => looper.monitorChanges).thenAnswer((_) => const Stream.empty());
+    when(() => looper.monitorParamChanges)
+        .thenAnswer((_) => const Stream.empty());
+    when(() => looper.rigReplaced).thenAnswer((_) => const Stream.empty());
+    when(() => looper.mixSettingsSnapshot).thenReturn(MixSettingsSnapshot());
+    when(() => looper.masterGain).thenReturn(1);
     when(() => looper.mixSettingsFailures)
         .thenAnswer((_) => const Stream.empty());
     when(() => looper.state).thenReturn(
@@ -205,6 +215,8 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     final performance = PerformanceRepository(
+      bootId: () => '',
+      storageIo: NativeStorageIo.new,
       guards: GuardRegistry(),
       engine: FakeAudioEngine(),
       exportsRoot: () async => '.',
@@ -218,10 +230,15 @@ void main() {
     addTearDown(() => unawaited(pedalCubit.close()));
     final playback = MockDecayPlaybackSettings();
     addTearDown(playback.close);
-    record = RecordSettings(repository: looper, settings: settings);
+    record = RecordSettings(
+      log: silentLog,
+      repository: looper,
+      settings: settings,
+    );
     addTearDown(() => unawaited(record.close()));
     await record.load();
     final timingOwner = RecordTimingSettings(
+      log: silentLog,
       repository: looper,
       settings: settings,
     );
@@ -235,6 +252,8 @@ void main() {
     final fade = testFadeSettings();
     addTearDown(() => unawaited(fade.close()));
     control = ControlCubit(
+      sessions: SessionControls(),
+      log: silentLog,
       fxPersistence: FxChainPersistence(looper: looper),
       looper: looper,
       mixSettings: mixSettings,
@@ -253,6 +272,7 @@ void main() {
         recordTiming: timingOwner,
         fade: fade,
       ),
+      tunerSettings: TunerSettings(settings: settings),
     );
     tracks = TracksCubit(settings: settings);
     // unawaited: awaiting a cubit close inside a testWidgets body deadlocks
@@ -288,6 +308,9 @@ void main() {
               BlocProvider.value(value: control),
               BlocProvider.value(value: tracks),
               BlocProvider.value(value: pedalCubit),
+              BlocProvider<FadeDurationsCubit>(
+                create: (_) => FadeDurationsCubit(settings: fade),
+              ),
               BlocProvider<TempoCubit>(
                 create: (_) => TempoCubit(settings: tempoOwner),
               ),

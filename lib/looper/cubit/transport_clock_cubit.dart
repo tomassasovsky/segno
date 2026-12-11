@@ -41,19 +41,20 @@ part 'transport_clock_state.dart';
 /// it truncated to whole seconds. Equal states are dropped by the cubit, so
 /// subscribers rebuild once per displayed second regardless of the tick
 /// rate.
-class TransportClockCubit extends Cubit<TransportClockState> {
+class TransportClockCubit({
+  required LooperRepository repository,
+  // The editor's bloc parser reads this nullable parameter as a method.
+  // ignore: prefer_void_public_cubit_methods
+  Stopwatch? stopwatch,
+  final Duration _tickInterval = const Duration(milliseconds: 250),
+}) extends Cubit<TransportClockState> {
   /// Creates a [TransportClockCubit] following [repository].
   ///
   /// [stopwatch] supplies the monotonic run timer; injectable for
   /// deterministic tests (`fake_async` fakes `Timer`, not [Stopwatch]).
   /// [_tickInterval] paces the running re-read; shorter than a second so a
   /// displayed second never lags a full second behind the wall.
-  new({
-    required LooperRepository repository,
-    Stopwatch? stopwatch,
-    this._tickInterval = const Duration(milliseconds: 250),
-  }) : _watch = stopwatch ?? Stopwatch(),
-       super(const TransportClockState()) {
+  this : super(const TransportClockState()) {
     // Seed from the live snapshot rather than waiting for the first
     // projection: created while the transport is already running (a lazy
     // read mid-set), the clock must start counting now, not on the next
@@ -71,8 +72,7 @@ class TransportClockCubit extends Cubit<TransportClockState> {
     );
   }
 
-  final Stopwatch _watch;
-  final Duration _tickInterval;
+  final Stopwatch _watch = stopwatch ?? Stopwatch();
   late final StreamSubscription<LooperState> _subscription;
   late final StreamSubscription<void> _rigReplacedSubscription;
 

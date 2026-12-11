@@ -8,6 +8,7 @@ import 'package:segno/looper/model/tempo_state.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/test_log.dart';
 
 class _MockLooperRepository extends Mock implements LooperRepository;
 
@@ -49,6 +50,7 @@ void main() {
       when(() => repository.recordStartSettingsFailures)
           .thenAnswer((_) => startFailures.stream);
       final owner = TempoSettings(
+        log: silentLog,
         repository: repository,
         settings: SettingsRepository(store: store),
       );
@@ -203,7 +205,11 @@ void main() {
 
   group('TempoSettings', () {
     test('defaults to the tempo-free grid-off state', () {
-      final cubit = TempoSettings(repository: repository, settings: settings);
+      final cubit = TempoSettings(
+        log: silentLog,
+        repository: repository,
+        settings: settings,
+      );
       expect(cubit.state, const TempoState());
     });
 
@@ -220,8 +226,11 @@ void main() {
           soundStart: false,
         );
       })();
-      final owner = (() =>
-          TempoSettings(repository: repository, settings: settings))();
+      final owner = (() => TempoSettings(
+        log: silentLog,
+        repository: repository,
+        settings: settings,
+      ))();
       addTearDown(owner.close);
       await ((TempoSettings cubit) => cubit.load())(owner);
       await Future<void>.delayed(Duration.zero);
@@ -260,8 +269,11 @@ void main() {
     test(
       'load with an unset (0) tempo does not push it to the engine',
       () async {
-        final owner = (() =>
-            TempoSettings(repository: repository, settings: settings))();
+        final owner = (() => TempoSettings(
+          log: silentLog,
+          repository: repository,
+          settings: settings,
+        ))();
         addTearDown(owner.close);
         await ((TempoSettings cubit) => cubit.load())(owner);
         await Future<void>.delayed(Duration.zero);
@@ -274,8 +286,11 @@ void main() {
     test(
       'load is single-flight — a second call restores nothing new',
       () async {
-        final owner = (() =>
-            TempoSettings(repository: repository, settings: settings))();
+        final owner = (() => TempoSettings(
+          log: silentLog,
+          repository: repository,
+          settings: settings,
+        ))();
         addTearDown(owner.close);
         await ((TempoSettings cubit) async {
           await cubit.load();
@@ -315,8 +330,11 @@ void main() {
             ),
           ).thenReturn(EngineResult.invalid);
         })();
-        final owner = (() =>
-            TempoSettings(repository: repository, settings: settings))();
+        final owner = (() => TempoSettings(
+          log: silentLog,
+          repository: repository,
+          settings: settings,
+        ))();
         addTearDown(owner.close);
         final states = <TempoState>[];
         final subscription = owner.stream.listen(states.add);
@@ -368,8 +386,11 @@ void main() {
     );
 
     test('setTempo emits, persists, and applies the new value', () async {
-      final owner = (() =>
-          TempoSettings(repository: repository, settings: settings))();
+      final owner = (() => TempoSettings(
+        log: silentLog,
+        repository: repository,
+        settings: settings,
+      ))();
       addTearDown(owner.close);
       final states = <TempoState>[];
       final subscription = owner.stream.listen(states.add);
@@ -386,8 +407,11 @@ void main() {
 
     test('setTempo to the same value as the cache still calls the repository '
         '(no stale-cache-based early return)', () async {
-      final owner = (() =>
-          TempoSettings(repository: repository, settings: settings))();
+      final owner = (() => TempoSettings(
+        log: silentLog,
+        repository: repository,
+        settings: settings,
+      ))();
       addTearDown(owner.close);
       await ((TempoSettings cubit) => cubit.setTempo(0))(owner);
       await Future<void>.delayed(Duration.zero);
@@ -399,8 +423,11 @@ void main() {
     test('a setter still calls the repository when its target value matches '
         "the cubit's cache but a bypass writer moved the LIVE state away from "
         'it in between (regression: pedal-toggle no-op bug)', () async {
-      final owner = (() =>
-          TempoSettings(repository: repository, settings: settings))();
+      final owner = (() => TempoSettings(
+        log: silentLog,
+        repository: repository,
+        settings: settings,
+      ))();
       addTearDown(owner.close);
       await ((TempoSettings cubit) async {
         // The cache now holds ClickMode.rec.
@@ -429,8 +456,11 @@ void main() {
     test(
       'setTimeSignature emits, persists, and applies the new signature',
       () async {
-        final owner = (() =>
-            TempoSettings(repository: repository, settings: settings))();
+        final owner = (() => TempoSettings(
+          log: silentLog,
+          repository: repository,
+          settings: settings,
+        ))();
         addTearDown(owner.close);
         final states = <TempoState>[];
         final subscription = owner.stream.listen(states.add);
@@ -447,8 +477,11 @@ void main() {
     );
 
     test('setClickMode emits, persists, and applies the new mode', () async {
-      final owner = (() =>
-          TempoSettings(repository: repository, settings: settings))();
+      final owner = (() => TempoSettings(
+        log: silentLog,
+        repository: repository,
+        settings: settings,
+      ))();
       addTearDown(owner.close);
       final states = <TempoState>[];
       final subscription = owner.stream.listen(states.add);
@@ -471,8 +504,11 @@ void main() {
     });
 
     test('setClickOutput emits, persists, and applies the new mask', () async {
-      final owner = (() =>
-          TempoSettings(repository: repository, settings: settings))();
+      final owner = (() => TempoSettings(
+        log: silentLog,
+        repository: repository,
+        settings: settings,
+      ))();
       addTearDown(owner.close);
       final states = <TempoState>[];
       final subscription = owner.stream.listen(states.add);
@@ -490,8 +526,11 @@ void main() {
     test(
       'setClickVolume emits, persists, and applies the new volume',
       () async {
-        final owner = (() =>
-            TempoSettings(repository: repository, settings: settings))();
+        final owner = (() => TempoSettings(
+          log: silentLog,
+          repository: repository,
+          settings: settings,
+        ))();
         addTearDown(owner.close);
         final states = <TempoState>[];
         final subscription = owner.stream.listen(states.add);
@@ -518,8 +557,11 @@ void main() {
     test(
       'setCountInBars confirms and persists the full recording-start pair',
       () async {
-        final owner = (() =>
-            TempoSettings(repository: repository, settings: settings))();
+        final owner = (() => TempoSettings(
+          log: silentLog,
+          repository: repository,
+          settings: settings,
+        ))();
         addTearDown(owner.close);
         await ((TempoSettings cubit) =>
             cubit.recordStartControl.setCountInBars(2))(owner);
@@ -547,8 +589,11 @@ void main() {
     test(
       'setCountInBars rejects an unsupported value without a write',
       () async {
-        final owner = (() =>
-            TempoSettings(repository: repository, settings: settings))();
+        final owner = (() => TempoSettings(
+          log: silentLog,
+          repository: repository,
+          settings: settings,
+        ))();
         addTearDown(owner.close);
         await ((TempoSettings cubit) =>
             cubit.recordStartControl.setCountInBars(-3))(owner);
@@ -574,7 +619,11 @@ void main() {
     test('clearTempo emits and persists the unset tempo', () async {
       when(repository.clearTempo).thenReturn(EngineResult.ok);
       await settings.saveTempoBpm(96);
-      final owner = TempoSettings(repository: repository, settings: settings);
+      final owner = TempoSettings(
+        log: silentLog,
+        repository: repository,
+        settings: settings,
+      );
       addTearDown(owner.close);
       await owner.setTempo(96);
       expect(await owner.clearTempo(), EngineResult.ok);
@@ -585,7 +634,11 @@ void main() {
 
     test('a refused clearTempo keeps and saves nothing new', () async {
       when(repository.clearTempo).thenReturn(EngineResult.notReady);
-      final owner = TempoSettings(repository: repository, settings: settings);
+      final owner = TempoSettings(
+        log: silentLog,
+        repository: repository,
+        settings: settings,
+      );
       addTearDown(owner.close);
       await owner.setTempo(96);
       expect(await owner.clearTempo(), EngineResult.notReady);
@@ -594,7 +647,11 @@ void main() {
     });
 
     test('tapTempo forwards to the repository and is never persisted', () {
-      final cubit = TempoSettings(repository: repository, settings: settings);
+      final cubit = TempoSettings(
+        log: silentLog,
+        repository: repository,
+        settings: settings,
+      );
 
       final result = cubit.tapTempo();
 
@@ -625,8 +682,11 @@ void main() {
     () async {
       await (() =>
           settings.saveRecordStartSettings(countInBars: 0, soundStart: true))();
-      final owner = (() =>
-          TempoSettings(repository: repository, settings: settings))();
+      final owner = (() => TempoSettings(
+        log: silentLog,
+        repository: repository,
+        settings: settings,
+      ))();
       addTearDown(owner.close);
       await ((TempoSettings cubit) =>
           cubit.recordStartControl.setCountInBars(2))(owner);
@@ -653,8 +713,11 @@ void main() {
         countInBars: 2,
         soundStart: false,
       ))();
-      final owner = (() =>
-          TempoSettings(repository: repository, settings: settings))();
+      final owner = (() => TempoSettings(
+        log: silentLog,
+        repository: repository,
+        settings: settings,
+      ))();
       addTearDown(owner.close);
       await ((TempoSettings cubit) async {
         await cubit.load();
@@ -677,8 +740,11 @@ void main() {
   test(
     'follows all recalled musical settings and a subsequent reset',
     () async {
-      final owner = (() =>
-          TempoSettings(repository: repository, settings: settings))();
+      final owner = (() => TempoSettings(
+        log: silentLog,
+        repository: repository,
+        settings: settings,
+      ))();
       addTearDown(owner.close);
       await ((TempoSettings cubit) async {
         await cubit.load();

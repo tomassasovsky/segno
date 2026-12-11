@@ -55,10 +55,10 @@ void main() {
       build();
       await cubit.refresh();
 
-      expect(
-        cubit.state.internalSpace,
-        const VolumeSpace(totalBytes: internalTotal, freeBytes: internalFree),
-      );
+      expect(cubit.state.internalSpace, const (
+        totalBytes: internalTotal,
+        freeBytes: internalFree,
+      ));
       expect(cubit.state.sampleRate, 48000);
       expect(
         cubit.state.recordingTime,
@@ -95,7 +95,7 @@ void main() {
     test('each mounted volume is measured, and its lease holders are '
         'named, each purpose once', () async {
       build(volumes: [usbRecord(1), usbRecord(2)]);
-      rig.spaces[mountPoint(1)] = const VolumeSpace(
+      rig.spaces[mountPoint(1)] = const (
         totalBytes: usbTotal,
         freeBytes: usbFree,
       );
@@ -108,11 +108,28 @@ void main() {
 
       expect(cubit.state.volumes.map((v) => v.generation), [1, 2]);
       expect(cubit.state.volumeSpace, {
-        1: const VolumeSpace(totalBytes: usbTotal, freeBytes: usbFree),
+        1: const (totalBytes: usbTotal, freeBytes: usbFree),
       });
       expect(cubit.state.holders, {
         2: {WritePurpose.copy, WritePurpose.export},
       });
+    });
+
+    test('a read that gives way to Eject is named, and its drive is not '
+        'held', () async {
+      build(volumes: [usbRecord(1)]);
+      await pumpEventQueue();
+      // No refresh is asked for: the read beginning and ending reach the
+      // page at once, not at the next timed read.
+      final read = rig.repository.beginYieldingRead(1, ReadPurpose.presetScan)!;
+      await pumpEventQueue();
+      expect(cubit.state.readers, {
+        1: {ReadPurpose.presetScan},
+      });
+      expect(cubit.state.holders, isEmpty);
+      read.release();
+      await pumpEventQueue();
+      expect(cubit.state.readers, isEmpty);
     });
 
     test('statvfs is read on open, on every volume event and every 5 s while '
@@ -256,6 +273,27 @@ void main() {
       final ejecting = cubit.eject(1);
       await pumpEventQueue();
       await cubit.cancelEject();
+      await ejecting;
+      await pumpEventQueue();
+
+      expect(rig.client.pendingRequests, isEmpty);
+      expect(cubit.state.volumes.single.status, RemovableVolumeStatus.mounted);
+      expect(cubit.state.ejectFailed, isNull);
+      expect(cubit.state.ejectTaken, isFalse);
+    });
+
+    test('a cancel while the eject waits for a preset scan to stop '
+        'withdraws it: Cancel stays, and the drive is not unmounted', () async {
+      build(volumes: [usbRecord(1)]);
+      await pumpEventQueue();
+      final scan = rig.repository.beginYieldingRead(1, ReadPurpose.presetScan)!;
+
+      final ejecting = cubit.eject(1);
+      await pumpEventQueue();
+      expect(cubit.state.volumes.single.status, RemovableVolumeStatus.ejecting);
+      await cubit.cancelEject();
+      expect(cubit.state.ejectTaken, isFalse);
+      scan.release();
       await ejecting;
       await pumpEventQueue();
 

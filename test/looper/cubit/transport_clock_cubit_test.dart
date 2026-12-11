@@ -324,7 +324,7 @@ void main() {
           masterPositionFrames: 24000,
           tracks: [
             engine.TrackSnapshot(
-              state: TrackState.playing,
+              state: engine.TrackState.playing,
               volume: 1,
               muted: false,
               lengthFrames: 96000,

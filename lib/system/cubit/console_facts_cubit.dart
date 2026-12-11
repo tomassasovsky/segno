@@ -1,5 +1,5 @@
 import 'package:bloc/bloc.dart';
-import 'package:console_facts_client/console_facts_client.dart';
+import 'package:console_facts_repository/console_facts_repository.dart';
 import 'package:equatable/equatable.dart';
 import 'package:settings_repository/settings_repository.dart';
 
@@ -12,14 +12,14 @@ part 'console_facts_state.dart';
 /// about the box, not about a screen, and the About tab must not be the only
 /// thing that can ask. [load] runs on create; the Storage face re-reads on
 /// open, because a USB stick may have arrived since.
-class ConsoleFactsCubit extends Cubit<ConsoleFactsState> {
+class ConsoleFactsCubit({
+  required ConsoleFactsRepository facts,
+  required final SettingsRepository _settings,
+}) extends Cubit<ConsoleFactsState> {
   /// Creates a [ConsoleFactsCubit].
-  new({required ConsoleFactsClient client, required this._settings})
-    : _client = client,
-      super(ConsoleFactsState(supported: client.isSupported));
+  this : super(ConsoleFactsState(supported: facts.isSupported));
 
-  final ConsoleFactsClient _client;
-  final SettingsRepository _settings;
+  final ConsoleFactsRepository _facts = facts;
 
   /// Reads the disk, the box's own facts and the export destination.
   ///
@@ -31,8 +31,8 @@ class ConsoleFactsCubit extends Cubit<ConsoleFactsState> {
       state.copyWith(status: ConsoleFactsStatus.loading, actionFailed: false),
     );
     try {
-      final storage = await _client.storage();
-      final facts = await _client.facts();
+      final storage = await _facts.storage();
+      final facts = await _facts.facts();
       // Keyed off the serial, so a settings store carried to a second console
       // does not arrive claiming to be the first one.
       final given = facts.serial.isEmpty
@@ -58,13 +58,13 @@ class ConsoleFactsCubit extends Cubit<ConsoleFactsState> {
   /// what the face shows afterwards is measured, not the figures it held minus
   /// what the delete claimed to remove.
   ///
-  /// Returns nothing, and the client's own count is dropped on the floor here
+  /// Returns nothing, and the delete's count is dropped on the floor here
   /// deliberately: a cubit's output is its state, and no face draws "14
   /// captures removed". The figures after the re-read are the answer.
   Future<void> deleteCapturesOlderThan(int days) async {
     emit(state.copyWith(busy: true, actionFailed: false));
     try {
-      await _client.deleteCapturesOlderThan(days);
+      await _facts.deleteCapturesOlderThan(days);
       if (isClosed) return;
       emit(state.copyWith(busy: false));
       await load();

@@ -1,5 +1,6 @@
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/model/fx_labels.dart';
 
 /// The display name for chain entry [effect], the one every surface names it
 /// by: a rack pedal's catalogue module, localized (the Lo-Fi Rack's

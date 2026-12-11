@@ -6,7 +6,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
-import 'package:routing_graph/routing_graph.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/audio_setup/cubit/inputs_cubit.dart';
@@ -16,7 +15,7 @@ import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/backing/model/backing_mix.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
-import 'package:segno/looper/bloc/looper_bloc.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tempo_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/view/audio_routing/audio_routing_page.dart';
@@ -28,6 +27,7 @@ import 'package:segno/theme/theme.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../../helpers/helpers.dart';
+import '../../../helpers/test_log.dart';
 
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
     implements LooperBloc;
@@ -181,7 +181,11 @@ void main() {
       mixSettings: testMixSettings(repository, settings: settings),
     );
     addTearDown(() => unawaited(monitors.close()));
-    tempoOwner = TempoSettings(repository: repository, settings: settings);
+    tempoOwner = TempoSettings(
+      log: silentLog,
+      repository: repository,
+      settings: settings,
+    );
     final closeTempoOwner = tempoOwner.close;
     addTearDown(() => unawaited(closeTempoOwner()));
     tempo = TempoCubit(settings: tempoOwner);
@@ -1288,6 +1292,287 @@ void main() {
     expect(find.byType(AudioRoutingPage), findsOneWidget);
   });
 
+  group('instrument sources (#1197)', () {
+    const keys = LiveSource.instrument(
+      slot: 0,
+      instrument: 'keys',
+      name: 'Electric keys',
+    );
+    const kit = LiveSource.instrument(
+      slot: 1,
+      instrument: 'kit',
+      name: 'Acoustic kit',
+    );
+    const pad = LiveSource.removedInstrument(slot: 2, name: 'Old pad');
+
+    testWidgets('Recording inputs puts each instrument beside the jacks, '
+        'named, with "Instrument" where a jack shows its number', (
+      tester,
+    ) async {
+      await pump(tester, state: _rig.copyWithSources(const [keys, kit]));
+      await openRecord(tester);
+      final l10n = l10nOf(tester);
+
+      for (final input in [0, 1, 2, 3, keys.source, kit.source]) {
+        await showRecordCard(tester, input);
+        expect(find.byKey(Key('routing_record_card_$input')), findsOneWidget);
+      }
+      await showRecordCard(tester, keys.source);
+      expect(
+        find.descendant(
+          of: find.byKey(Key('routing_record_card_${keys.source}')),
+          matching: find.text(l10n.routingInstrumentLabel),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Electric keys'), findsOneWidget);
+      expect(cardEnabled(tester, keys.source), isTrue);
+
+      await tester.tap(find.byKey(Key('routing_record_card_${keys.source}')));
+      await tester.pump();
+      verify(
+        () => bloc.add(
+          LooperRecordingInputChanged(0, keys.source, selected: true),
+        ),
+      ).called(1);
+    });
+
+    testWidgets('with no instrument Recording inputs shows the jacks alone', (
+      tester,
+    ) async {
+      await pump(tester);
+      await openRecord(tester);
+      expect(
+        find.byKey(const Key('routing_record_card_$kInstrumentSourceBase')),
+        findsNothing,
+      );
+      expect(find.text(l10nOf(tester).routingInstrumentLabel), findsNothing);
+    });
+
+    testWidgets('a removed instrument this track records shows as removed '
+        'and can be switched off, and nowhere else', (tester) async {
+      await pump(
+        tester,
+        state: _rig.copyWithSources(
+          const [keys, pad],
+          lanes: [Lane(inputChannel: pad.source)],
+        ),
+      );
+      await openRecord(tester);
+      final l10n = l10nOf(tester);
+
+      await showRecordCard(tester, pad.source);
+      expect(find.text(l10n.routingRemovedInstrument('Old pad')), findsOne);
+      expect(cardSelected(tester, pad.source), isTrue);
+      expect(cardEnabled(tester, pad.source), isTrue);
+      await tester.tap(find.byKey(Key('routing_record_card_${pad.source}')));
+      await tester.pump();
+      verify(
+        () => bloc.add(
+          LooperRecordingInputChanged(0, pad.source, selected: false),
+        ),
+      ).called(1);
+
+      // Track 2 does not record it: no card offers a source that is gone.
+      await tester.tap(find.byKey(const Key('routing_track_1')));
+      await tester.pump();
+      expect(
+        find.byKey(Key('routing_record_card_${pad.source}')),
+        findsNothing,
+      );
+      await showRecordCard(tester, keys.source);
+      expect(
+        find.byKey(Key('routing_record_card_${keys.source}')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a device with no input jacks still records an instrument', (
+      tester,
+    ) async {
+      const outputOnly = LooperState(
+        tracks: [Track(), Track(channel: 1)],
+        status: EngineStatus(
+          isConnected: true,
+          devicePresent: true,
+          deviceName: 'Fake Device',
+          outputChannels: 4,
+        ),
+        outputBusCount: 2,
+      );
+      await pump(tester, state: outputOnly.copyWithSources(const [keys]));
+      await openRecord(tester);
+
+      expect(find.byKey(const Key('routing_record_card_0')), findsNothing);
+      expect(cardEnabled(tester, keys.source), isTrue);
+      await tester.tap(find.byKey(Key('routing_record_card_${keys.source}')));
+      await tester.pump();
+      verify(
+        () => bloc.add(
+          LooperRecordingInputChanged(0, keys.source, selected: true),
+        ),
+      ).called(1);
+    });
+
+    testWidgets('a route to a slot no report lists shows as unavailable, and '
+        'its card only switches it off', (tester) async {
+      const unlisted = kInstrumentSourceBase + 3;
+      await pump(
+        tester,
+        state: _rig.copyWithSources(
+          const [keys],
+          lanes: [const Lane(inputChannel: unlisted)],
+        ),
+      );
+      await openRecord(tester);
+      final l10n = l10nOf(tester);
+
+      await showRecordCard(tester, unlisted);
+      expect(
+        find.text('Instrument 4 · ${l10n.routingInputUnavailable}'),
+        findsOneWidget,
+      );
+      expect(cardSelected(tester, unlisted), isTrue);
+      expect(cardEnabled(tester, unlisted), isTrue);
+      await tester.tap(find.byKey(const Key('routing_record_card_$unlisted')));
+      await tester.pump();
+      verify(
+        () => bloc.add(
+          const LooperRecordingInputChanged(0, unlisted, selected: false),
+        ),
+      ).called(1);
+    });
+
+    testWidgets('an armed or capturing track holds its instruments exactly '
+        'as its jacks', (tester) async {
+      await pump(
+        tester,
+        state: _rig.copyWithSources(
+          const [keys],
+          lanes: [Lane(inputChannel: keys.source)],
+          recording: true,
+        ),
+      );
+      await openRecord(tester);
+      expect(find.text(l10nOf(tester).routingLockedInputs), findsOneWidget);
+      expect(cardEnabled(tester, keys.source), isFalse);
+      expect(cardEnabled(tester, 1), isFalse);
+      await tester.tap(find.byKey(Key('routing_record_card_${keys.source}')));
+      await tester.pump();
+      verifyNever(
+        () => bloc.add(any(that: isA<LooperRecordingInputChanged>())),
+      );
+    });
+
+    testWidgets('Output routing lists the instruments as live sources, and '
+        'Hear live and Send to act on the one picked', (tester) async {
+      await pump(tester, state: _rig.copyWithSources(const [keys, pad]));
+      await openOutputs(tester);
+      final l10n = l10nOf(tester);
+
+      expect(
+        find.byKey(Key('routing_source_input_${keys.source}')),
+        findsOneWidget,
+      );
+      // A removed instrument has no live sound to route.
+      expect(
+        find.byKey(Key('routing_source_input_${pad.source}')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(Key('routing_source_input_${keys.source}')),
+          matching: find.text(l10n.routingInstrumentLabel),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(Key('routing_source_input_${keys.source}')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('routing_monitor_on')));
+      await tester.pump();
+      verify(
+        () => repository.setMonitorInputMode(
+          input: keys.source,
+          mode: MonitorMode.on,
+        ),
+      ).called(1);
+      await tester.tap(find.byKey(const Key('routing_destination_1')));
+      await tester.pump();
+      verify(() => repository.setMonitorOutput(input: keys.source, mask: 0xF))
+          .called(1);
+    });
+
+    testWidgets('a device with no input jacks starts Output routing on the '
+        'first instrument', (tester) async {
+      const outputOnly = LooperState(
+        tracks: [Track(), Track(channel: 1)],
+        status: EngineStatus(
+          isConnected: true,
+          devicePresent: true,
+          deviceName: 'Fake Device',
+          outputChannels: 4,
+        ),
+        outputBusCount: 2,
+      );
+      await pump(tester, state: outputOnly.copyWithSources(const [keys, kit]));
+      await openOutputs(tester);
+
+      expect(find.byKey(const Key('routing_source_input_0')), findsNothing);
+      expect(
+        tester
+            .widget<RoutingSourceCard>(
+              find.byKey(Key('routing_source_input_${keys.source}')),
+            )
+            .selected,
+        isTrue,
+      );
+      await tester.tap(find.byKey(const Key('routing_monitor_on')));
+      await tester.pump();
+      verify(
+        () => repository.setMonitorInputMode(
+          input: keys.source,
+          mode: MonitorMode.on,
+        ),
+      ).called(1);
+      verifyNever(
+        () =>
+            repository.setMonitorInputMode(input: 0, mode: any(named: 'mode')),
+      );
+    });
+
+    testWidgets('with no instrument Output routing offers the jacks alone', (
+      tester,
+    ) async {
+      await pump(tester);
+      await openOutputs(tester);
+      expect(
+        find.byKey(const Key('routing_source_input_$kInstrumentSourceBase')),
+        findsNothing,
+      );
+      expect(find.byKey(const Key('routing_source_input_3')), findsOneWidget);
+    });
+
+    testWidgets('Input setup and Input names list the device channels only', (
+      tester,
+    ) async {
+      await pump(tester, state: _rig.copyWithSources(const [keys, kit]));
+      for (final input in [0, 1, 2, 3]) {
+        expect(find.byKey(Key('routing_input_card_$input')), findsOneWidget);
+      }
+      expect(
+        find.byKey(Key('routing_input_card_${keys.source}')),
+        findsNothing,
+      );
+      expect(find.text('Electric keys'), findsNothing);
+
+      await tester.tap(find.byKey(const Key('routing_names_action')));
+      await tester.pumpAndSettle();
+      expect(find.text('Electric keys'), findsNothing);
+      expect(find.text(l10nOf(tester).routingInstrumentLabel), findsNothing);
+    });
+  });
+
   group('routingPlacementLabel', () {
     late AppLocalizations l10n;
 
@@ -1389,6 +1674,21 @@ bool cardSelected(WidgetTester tester, int input) => tester
     .properties
     .selected!;
 
+/// Scrolls the Recording inputs row until the card for [input] is built.
+Future<void> showRecordCard(WidgetTester tester, int input) async {
+  final card = find.byKey(Key('routing_record_card_$input'));
+  await tester.scrollUntilVisible(
+    card,
+    200,
+    scrollable: find.descendant(
+      of: find.byKey(const Key('routing_record_cards')),
+      matching: find.byType(Scrollable),
+    ),
+  );
+  await tester.ensureVisible(card);
+  await tester.pump();
+}
+
 /// Switches to the Recording inputs task.
 Future<void> openRecord(WidgetTester tester) async {
   await tester.tap(find.byKey(const Key('routing_tab_record')));
@@ -1396,6 +1696,29 @@ Future<void> openRecord(WidgetTester tester) async {
 }
 
 extension on LooperState {
+  /// [_rig] with the instrument [sources] beside its jacks, track 0 holding
+  /// [lanes], recording when [recording].
+  LooperState copyWithSources(
+    List<LiveSource> sources, {
+    List<Lane> lanes = const [],
+    bool recording = false,
+  }) => LooperState(
+    tracks: [
+      Track(
+        state: recording ? TrackState.recording : TrackState.empty,
+        lanes: lanes,
+      ),
+      const Track(channel: 1),
+    ],
+    status: status,
+    outputBusCount: outputBusCount,
+    liveSources: [
+      for (var input = 0; input < status.inputChannels; input++)
+        LiveSource.device(input),
+      ...sources,
+    ],
+  );
+
   /// [_rig] with the master destination set to [bus].
   LooperState copyWithOutput(OutputBus bus) => LooperState(
     tracks: tracks,

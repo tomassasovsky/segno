@@ -1,6 +1,8 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:looper_repository/looper_repository.dart'
+    show LiveSource, kInstrumentSourceBase;
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/l10n/l10n.dart';
 
@@ -163,6 +165,42 @@ void main() {
         l10n.inputName(const {0: 'guitar'}, -1),
         l10n.routingInputOrdinal(0),
       );
+    });
+
+    group('an instrument source (#1197)', () {
+      const sources = [
+        LiveSource.device(0),
+        LiveSource.instrument(slot: 1, instrument: 'pad-1', name: 'Pad'),
+        LiveSource.removedInstrument(slot: 0, name: 'Electric keys'),
+      ];
+
+      test('is named by its instrument', () {
+        expect(
+          l10n.inputName(const {}, kInstrumentSourceBase + 1, sources: sources),
+          'Pad',
+        );
+      });
+
+      test('a removed one a track still routes keeps its recorded label', () {
+        expect(
+          l10n.inputName(const {}, kInstrumentSourceBase, sources: sources),
+          'Removed instrument (Electric keys)',
+        );
+      });
+
+      test('a slot nothing names falls back to its ordinal', () {
+        expect(
+          l10n.inputName(const {}, kInstrumentSourceBase + 4),
+          l10n.routingInstrumentOrdinal(5),
+        );
+      });
+
+      test("never reads a jack's stored name", () {
+        expect(
+          l10n.inputName(const {kInstrumentSourceBase: 'mic'}, 32),
+          l10n.routingInstrumentOrdinal(1),
+        );
+      });
     });
   });
 

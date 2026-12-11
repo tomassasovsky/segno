@@ -9,14 +9,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
-import 'package:routing_graph/routing_graph.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/audio_setup/cubit/inputs_cubit.dart';
 import 'package:segno/audio_setup/cubit/monitor_cubit.dart';
 import 'package:segno/audio_setup/cubit/outputs_cubit.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
-import 'package:segno/looper/bloc/looper_bloc.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tempo_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/view/audio_routing/audio_routing_page.dart';
@@ -24,6 +23,7 @@ import 'package:segno/theme/theme.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/test_log.dart';
 
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
     implements LooperBloc;
@@ -93,6 +93,75 @@ const _fourI4Gen4 = InterfaceInputs(
     PhantomSwitch(firstInput: 1, lastInput: 1, on: false),
   ],
 );
+
+/// The instruments the routing goldens show (#1197), in slot order.
+const _instrumentNames = [
+  'Electric keys',
+  'Acoustic kit',
+  'Warm pad',
+  'Bass synth',
+  'Strings',
+  'Lead synth',
+  'Organ',
+  'Bells',
+];
+
+/// [count] instruments in the first slots.
+List<LiveSource> _instruments(int count) => [
+  for (var slot = 0; slot < count; slot++)
+    LiveSource.instrument(
+      slot: slot,
+      instrument: 'instrument-$slot',
+      name: _instrumentNames[slot],
+    ),
+];
+
+/// A removed instrument whose recording track 0 still names.
+const _removedPad = LiveSource.removedInstrument(slot: 2, name: 'Old pad');
+
+/// A rig on an interface with [inputs] jacks and [sources] instruments,
+/// track 0 recording from [lanes], capturing when [recording].
+LooperState _instrumentRig({
+  required int inputs,
+  required List<LiveSource> sources,
+  List<Lane> lanes = const [Lane(inputChannel: 0), Lane(inputChannel: 1)],
+  bool recording = false,
+}) => LooperState(
+  tracks: [
+    Track(
+      state: recording ? TrackState.recording : TrackState.playing,
+      lanes: lanes,
+    ),
+    const Track(channel: 1, lanes: [Lane(inputChannel: 2, outputMask: 0xC)]),
+  ],
+  status: EngineStatus(
+    isConnected: true,
+    devicePresent: true,
+    deviceName: 'Scarlett 18i20',
+    inputChannels: inputs,
+    outputChannels: 4,
+  ),
+  outputBusCount: 2,
+  liveSources: [
+    for (var input = 0; input < inputs; input++) LiveSource.device(input),
+    ...sources,
+  ],
+);
+
+/// Scrolls the row [row] until the card [card] is wholly on screen.
+Future<void> _showCard(WidgetTester tester, String row, String card) async {
+  final target = find.byKey(Key(card));
+  await tester.scrollUntilVisible(
+    target,
+    300,
+    scrollable: find.descendant(
+      of: find.byKey(Key(row)),
+      matching: find.byType(Scrollable),
+    ),
+  );
+  await tester.ensureVisible(target);
+  await tester.pumpAndSettle();
+}
 
 void main() {
   late TempoSettings tempoOwner;
@@ -167,6 +236,15 @@ void main() {
     interfaceInputs = _fourI4;
     when(() => repository.readInterfaceInputs())
         .thenAnswer((_) async => interfaceInputs);
+    when(
+      () => repository.setMonitorInputMode(
+        input: any(named: 'input'),
+        mode: any(named: 'mode'),
+      ),
+    ).thenReturn(EngineResult.ok);
+    when(() => repository.fxRecipesSettled).thenReturn(true);
+    when(() => repository.monitorEffects(any())).thenReturn(const []);
+    when(() => repository.monitorChainEnabled(any())).thenReturn(true);
   });
 
   Future<void> pump(
@@ -189,7 +267,11 @@ void main() {
       repository: repository,
       settings: settings,
     );
-    tempoOwner = TempoSettings(repository: repository, settings: settings);
+    tempoOwner = TempoSettings(
+      log: silentLog,
+      repository: repository,
+      settings: settings,
+    );
     final closeTempoOwner = tempoOwner.close;
     addTearDown(() => unawaited(closeTempoOwner()));
     final tempo = TempoCubit(settings: tempoOwner);
@@ -372,6 +454,150 @@ void main() {
     await expectLater(
       find.byType(AudioRoutingPage),
       matchesGoldenFile('goldens/audio_routing_output_routing.png'),
+    );
+  }, skip: !rendersScreenshots);
+
+  // Instruments (#1197). The pen's section 21 draws no instrument; the cards
+  // follow `audio-routing-study.js`, "Instrument" where a port number shows.
+  testWidgets('Recording inputs, instruments', (tester) async {
+    await pump(
+      tester,
+      tab: AudioRoutingTab.record,
+      state: _instrumentRig(
+        inputs: 4,
+        sources: [..._instruments(2), _removedPad],
+        lanes: [
+          const Lane(inputChannel: 0),
+          const Lane(inputChannel: kInstrumentSourceBase),
+          Lane(inputChannel: _removedPad.source),
+        ],
+      ),
+    );
+    await _showCard(
+      tester,
+      'routing_record_cards',
+      'routing_record_card_${_removedPad.source}',
+    );
+    await expectLater(
+      find.byType(AudioRoutingPage),
+      matchesGoldenFile(
+        'goldens/audio_routing_recording_inputs_instruments.png',
+      ),
+    );
+  }, skip: !rendersScreenshots);
+
+  testWidgets('Recording inputs, 18 inputs and eight instruments', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      tab: AudioRoutingTab.record,
+      state: _instrumentRig(
+        inputs: 18,
+        sources: _instruments(8),
+        lanes: [
+          const Lane(inputChannel: 17),
+          const Lane(inputChannel: kInstrumentSourceBase + 5),
+        ],
+      ),
+    );
+    await _showCard(
+      tester,
+      'routing_record_cards',
+      'routing_record_card_${kInstrumentSourceBase + 7}',
+    );
+    await expectLater(
+      find.byType(AudioRoutingPage),
+      matchesGoldenFile(
+        'goldens/audio_routing_recording_inputs_18_instruments.png',
+      ),
+    );
+  }, skip: !rendersScreenshots);
+
+  testWidgets('Recording inputs, locked, instruments', (tester) async {
+    await pump(
+      tester,
+      tab: AudioRoutingTab.record,
+      state: _instrumentRig(
+        inputs: 4,
+        sources: _instruments(2),
+        lanes: [
+          const Lane(inputChannel: 0),
+          const Lane(inputChannel: kInstrumentSourceBase),
+        ],
+        recording: true,
+      ),
+    );
+    await _showCard(
+      tester,
+      'routing_record_cards',
+      'routing_record_card_${kInstrumentSourceBase + 1}',
+    );
+    await expectLater(
+      find.byType(AudioRoutingPage),
+      matchesGoldenFile(
+        'goldens/audio_routing_recording_locked_instruments.png',
+      ),
+    );
+  }, skip: !rendersScreenshots);
+
+  testWidgets('Output routing, instrument', (tester) async {
+    await pump(
+      tester,
+      tab: AudioRoutingTab.outputs,
+      state: _instrumentRig(inputs: 4, sources: _instruments(2)),
+    );
+    await tester.tap(
+      find.byKey(const Key('routing_source_input_$kInstrumentSourceBase')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('routing_monitor_on')));
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(AudioRoutingPage),
+      matchesGoldenFile('goldens/audio_routing_output_routing_instrument.png'),
+    );
+  }, skip: !rendersScreenshots);
+
+  testWidgets('Output routing, 18 inputs and eight instruments', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      tab: AudioRoutingTab.outputs,
+      state: _instrumentRig(inputs: 18, sources: _instruments(8)),
+    );
+    const last = 'routing_source_input_${kInstrumentSourceBase + 7}';
+    await _showCard(tester, 'routing_live_sources', last);
+    await tester.tap(
+      find.byKey(
+        const Key('routing_source_input_${kInstrumentSourceBase + 6}'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('routing_monitor_on')));
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(AudioRoutingPage),
+      matchesGoldenFile('goldens/audio_routing_live_inputs_18_instruments.png'),
+    );
+  }, skip: !rendersScreenshots);
+
+  testWidgets('Output routing, Auto monitoring an instrument', (tester) async {
+    await pump(
+      tester,
+      tab: AudioRoutingTab.outputs,
+      state: _instrumentRig(inputs: 4, sources: _instruments(2)),
+    );
+    await tester.tap(
+      find.byKey(const Key('routing_source_input_$kInstrumentSourceBase')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('routing_monitor_auto')));
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(AudioRoutingPage),
+      matchesGoldenFile('goldens/audio_routing_auto_monitoring_instrument.png'),
     );
   }, skip: !rendersScreenshots);
 

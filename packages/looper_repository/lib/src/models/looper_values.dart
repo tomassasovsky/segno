@@ -1,0 +1,205 @@
+import 'package:equatable/equatable.dart';
+import 'package:segno_engine/segno_engine.dart' as engine;
+
+/// Which recording-start edit was requested.
+enum RecordStartEditKind {
+  /// Count-in edits cancel countdowns, including a same-value edit.
+  countIn,
+
+  /// Sound-on cancels countdowns; Sound-off cancels waiting signal arms.
+  sound,
+
+  /// Startup or session restoration clears recording-start transients.
+  restore,
+}
+
+/// The global playback speed.
+enum SpeedFactor {
+  /// Half speed, an octave down.
+  half,
+
+  /// The recorded speed.
+  normal,
+
+  /// Double speed, an octave up.
+  twice,
+
+  /// Four times the speed, two octaves up.
+  fourfold,
+
+  /// Eight times the speed, three octaves up.
+  eightfold,
+}
+
+/// What a song-tempo change does to recorded tracks.
+enum TempoFollowState {
+  /// No recorded material: the tempo changes freely.
+  free,
+
+  /// A change retimes the recorded tracks that follow the tempo.
+  retimes,
+
+  /// Locked: the loop has no bar grid to follow.
+  noGrid,
+
+  /// Locked: no track follows the tempo.
+  noFollower,
+
+  /// Locked while a track records, overdubs, is armed, or a count-in runs.
+  busy,
+}
+
+/// A track's stored and sounding transpose, in semitones.
+typedef TransposePitch = ({int stored, int effective});
+
+/// Whether a looper-mode change can apply now.
+enum LooperModeGate {
+  /// The change applies as posted.
+  open,
+
+  /// A take or an overdub is being captured, or a count-in runs.
+  capturing,
+
+  /// An armed action has neither fired nor been cancelled.
+  queued,
+
+  /// The recorded spans do not fit the target mode.
+  spans,
+
+  /// Loops are playing: the change stops them first.
+  playing,
+}
+
+/// An action waiting for the shared count-in.
+enum PendingLaunchAction {
+  /// Starts a fresh recording.
+  record,
+
+  /// Resumes existing audio.
+  play,
+
+  /// Starts an overdub over existing audio.
+  overdub,
+}
+
+/// One coherent Fade envelope and its material identity.
+class FadeImage extends Equatable {
+  /// Creates one coherent envelope image.
+  const new({
+    this.amount = 1,
+    this.target = 1,
+    this.fullTravelSeconds = 0,
+    this.lifetime = 0,
+    this.generation = 0,
+  });
+
+  /// Current multiplier, independent of saved Mixer gain.
+  final double amount;
+
+  /// Destination multiplier.
+  final double target;
+
+  /// Seconds for a full traversal; zero denotes a stationary image.
+  final double fullTravelSeconds;
+
+  /// Native configuration identity.
+  final int lifetime;
+
+  /// Native recorded-material identity within that configuration.
+  final int generation;
+
+  /// Fading or faded below full level.
+  bool get attenuated => amount < 1 || amount != target;
+
+  @override
+  List<Object?> get props => [
+    amount,
+    target,
+    fullTravelSeconds,
+    lifetime,
+    generation,
+  ];
+}
+
+/// One length edit of a track.
+enum LengthEdit {
+  /// Repeats the material: twice the length.
+  doubled,
+
+  /// Keeps the first half.
+  firstHalf,
+
+  /// Keeps the last half.
+  lastHalf,
+}
+
+/// What a device reopen did with recorded material.
+enum ReopenOutcome {
+  /// Loops, history and Fade envelopes kept.
+  retained,
+
+  /// The device negotiated a different sample rate.
+  clearedRate,
+
+  /// The requested loop cap differs from the buffers the material lives in.
+  clearedCap,
+
+  /// Retained, except the tracks named by the reopen.
+  retainedPartial;
+
+  /// Whether any recorded material survived the reopen.
+  bool get keepsMaterial =>
+      this == ReopenOutcome.retained || this == ReopenOutcome.retainedPartial;
+}
+
+/// A lane's offline-render cache state.
+enum LaneCacheState {
+  /// No valid entry; the lane is processed live.
+  live,
+
+  /// A render for the lane's current cache key is in flight.
+  rendering,
+
+  /// A published entry matches the current key.
+  cached,
+
+  /// The last render failed and will be retried.
+  failedRetrying,
+
+  /// The lane stays live until its chain or loop changes.
+  gaveUp,
+}
+
+/// The input-trim step, in dB.
+const double kInputTrimStepDb = engine.kInputTrimStepDb;
+
+/// The highest input trim, in dB.
+const double kMaxInputTrimDb = engine.kMaxInputTrimDb;
+
+/// The lowest input trim, in dB.
+const double kMinInputTrimDb = engine.kMinInputTrimDb;
+
+/// Hardware channels the engine can open per direction.
+const int kMaxChannels = engine.kMaxChannels;
+
+/// The source index of instrument slot 0 (#1197): slot `k` is source
+/// `kInstrumentSourceBase + k` wherever a source is named.
+const int kInstrumentSourceBase = engine.kInstrumentSourceBase;
+
+/// The size of the source index space: the device channels
+/// `[0, kMaxChannels)` and the instrument slots
+/// `[kInstrumentSourceBase, kMaxSources)`. Lane inputs, live monitors and
+/// input pan take any source; trim and stereo pairs stay physical.
+const int kMaxSources = engine.kMaxSources;
+
+/// Lanes one track can hold.
+const int kMaxLanes = engine.kMaxLanes;
+
+/// Output buses the engine can sum to.
+const int kMaxOutputBuses = engine.kMaxOutputBuses;
+
+/// Tracks the engine can hold.
+const int kMaxTracks = engine.kMaxTracks;
+
+/// Effect entries one chain can hold.
+const int kTrackEffectMax = engine.kTrackEffectMax;

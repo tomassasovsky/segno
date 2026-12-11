@@ -59,7 +59,7 @@ void main() {
       expect(notice.tone, NoticeTone.warning);
       expect(notice.title(l10n), 'Session saved without its audio');
       final action = notice.action!;
-      expect(action.key, const Key(AppNoticeId.sessionAudioDroppedUndo));
+      expect(action.id, AppNoticeId.sessionAudioDroppedUndo);
       expect(action.label(l10n), 'Undo');
       action.onPressed();
       expect(undone, 1);

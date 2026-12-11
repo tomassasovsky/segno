@@ -29,3 +29,17 @@ class PerformanceCaptureBusy extends PerformanceException {
   @override
   String toString() => 'a take is being recorded or rendered';
 }
+
+/// The take in [dir] has no rendered stems, so
+/// `PerformanceRepository.writeDawProject` did not replace its project with
+/// one that has none.
+class StemsNotRendered implements Exception {
+  /// Creates a [StemsNotRendered] for the take in [dir].
+  const new(this.dir);
+
+  /// The take's directory.
+  final String dir;
+
+  @override
+  String toString() => 'StemsNotRendered: $dir has no stems/stems.json';
+}

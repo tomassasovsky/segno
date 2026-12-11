@@ -1,29 +1,30 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:instrument_repository/instrument_repository.dart';
-import 'package:segno_engine/segno_engine.dart';
+import 'package:segno_engine/segno_engine.dart' hide EngineResult;
+import 'package:segno_engine/segno_engine.dart' as le;
 
 /// A mock engine whose release lane refuses the next few releases.
 class _FullLaneEngine extends MockAudioEngine {
   int refuseReleases = 0;
 
   @override
-  EngineResult instrumentRelease(int origin) {
+  le.EngineResult instrumentRelease(int origin) {
     if (refuseReleases > 0) {
       refuseReleases--;
-      return EngineResult.capacity;
+      return le.EngineResult.capacity;
     }
     return super.instrumentRelease(origin);
   }
 
   @override
-  EngineResult instrumentSustain({
+  le.EngineResult instrumentSustain({
     required int slot,
     required int origin,
     required bool on,
   }) {
     if (!on && refuseReleases > 0) {
       refuseReleases--;
-      return EngineResult.capacity;
+      return le.EngineResult.capacity;
     }
     return super.instrumentSustain(slot: slot, origin: origin, on: on);
   }
@@ -42,8 +43,7 @@ void main() {
         id: id,
         slot: slot,
         name: id,
-        soundId: 'pad',
-        params: const [0, 0, 0],
+        sound: const PatchSound(id: 'pad', params: [0, 0, 0]),
         keys: computer ?? const ComputerKeys(),
       );
 

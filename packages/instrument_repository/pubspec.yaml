@@ -11,9 +11,12 @@ environment:
   flutter: ^3.50.0
 
 dependencies:
+  ableton_preset:
+    path: ../ableton_preset
+  audio_values:
+    path: ../audio_values
   equatable: ^3.0.0
-  flutter:
-    sdk: flutter
+  meta: ^1.16.0
   segno_engine:
     path: ../segno_engine
 

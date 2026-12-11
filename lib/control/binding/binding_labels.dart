@@ -1,5 +1,6 @@
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/control/binding/control_availability.dart';
+import 'package:segno/control/binding/control_rig.dart';
 import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/control/binding/fx_binding_target.dart';
 import 'package:segno/l10n/l10n.dart';
@@ -66,16 +67,31 @@ String bindingTargetLabel(
   };
 }
 
+/// What a bound switch says it points at: [bindingTargetLabel], with a rack
+/// named by its own name when [rig] still has it.
+String boundTargetLabel(
+  AppLocalizations l10n,
+  List<String> trackNames,
+  ControlRig rig,
+  FxBindingTarget target,
+) => switch (target) {
+  final FxRackTarget rack => switch (fxRackName(rig, rack)) {
+    final name? => '${fxStageLabel(l10n, trackNames, rack.address)} · $name',
+    null => bindingTargetLabel(l10n, trackNames, rack),
+  },
+  _ => bindingTargetLabel(l10n, trackNames, target),
+};
+
 /// Names a continuous (value-writing) [target].
 ///
-/// [looper] is consulted for an FX parameter's own label, which only the live
+/// [rig] is consulted for an FX parameter's own label, which only the live
 /// chain knows; a target whose slot is gone falls back to the bare parameter
 /// index rather than vanishing, since a stale row still has to say what it
 /// used to drive.
 String valueTargetLabel(
   AppLocalizations l10n,
   List<String> trackNames,
-  LooperRepository looper,
+  ControlRig rig,
   ControlValueTarget target,
 ) => switch (target) {
   TrackVolumeTarget(:final channel) => l10n.midiLearnTargetVolume(
@@ -90,6 +106,12 @@ String valueTargetLabel(
   MonitorVolumeTarget(:final input) =>
     '${l10n.pedalAssignStageInput(input + 1)} · '
         '${l10n.expressionControlVolume}',
+  InstrumentLevelTarget(:final instrument) =>
+    '${rig.instrumentNames[instrument] ?? l10n.bindingRemovedInstrument} · '
+        '${l10n.expressionControlVolume}',
+  InstrumentPanTarget(:final instrument) =>
+    '${rig.instrumentNames[instrument] ?? l10n.bindingRemovedInstrument} · '
+        '${l10n.routingPan}',
   TrackPanTarget(:final channel) =>
     '${l10n.trackName(trackNames, channel)} · ${l10n.routingPan}',
   InputPanTarget(:final input) =>
@@ -133,7 +155,7 @@ String valueTargetLabel(
     l10n.midiLearnTargetParam(
       fxStageLabel(l10n, trackNames, address),
       slotId,
-      fxParamName(l10n, looper, target) ?? '#$param',
+      fxParamName(l10n, rig, target) ?? '#$param',
     ),
 };
 
@@ -157,12 +179,8 @@ String _laneVolumeLabel(
 /// The effect's own name, not its slot id: a list of `slot-7f2a` rows names
 /// nothing a performer recognises. The id stays the binding's identity — it is
 /// what survives a reorder — and this is only what the row says.
-String? fxSlotName(
-  AppLocalizations l10n,
-  LooperRepository looper,
-  FxSlotTarget target,
-) {
-  final entries = looper.chainEntriesAt(target.address);
+String? fxSlotName(AppLocalizations l10n, ControlRig rig, FxSlotTarget target) {
+  final entries = rig.chainEntriesAt(target.address);
   if (entries == null) return null;
   for (final fx in entries) {
     if (fx.slotId == target.slotId) return fxBlockName(l10n, fx);
@@ -174,9 +192,9 @@ String? fxSlotName(
 ///
 /// The rack's own name, which the player may have changed, never its id: the
 /// id is the binding's identity, and this is what the row says.
-String? fxRackName(LooperRepository looper, FxRackTarget target) {
+String? fxRackName(ControlRig rig, FxRackTarget target) {
   for (final fx
-      in looper.chainEntriesAt(target.address) ?? const <TrackEffect>[]) {
+      in rig.chainEntriesAt(target.address) ?? const <TrackEffect>[]) {
     if (fx.rack case final rack? when rack.id == target.rackId) {
       return rack.name;
     }
@@ -196,10 +214,10 @@ String? fxRackName(LooperRepository looper, FxRackTarget target) {
 /// there (A9).
 String? fxParamName(
   AppLocalizations l10n,
-  LooperRepository looper,
+  ControlRig rig,
   FxParamTarget target,
 ) {
-  final entries = looper.chainEntriesAt(target.address);
+  final entries = rig.chainEntriesAt(target.address);
   if (entries == null) return null;
   for (final fx in entries) {
     if (fx.slotId != target.slotId) continue;

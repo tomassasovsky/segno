@@ -13,22 +13,17 @@ import 'package:bloc/bloc.dart';
 /// it to what the widget can show (`meterPeak` in `meter_scale.dart`). Equal
 /// values are not emitted, so a change that does not change the drawing
 /// rebuilds nothing.
-class LiveCubit<S, T extends Object> extends Cubit<T> {
-  /// Creates a [LiveCubit] following [_values] through [select], starting
-  /// from [latest].
-  new({
-    required this._values,
-    required S Function() latest,
-    required T Function(S value) select,
-  }) : _latest = latest,
-       _select = select,
-       super(select(latest())) {
+class LiveCubit<S, T extends Object>({
+  required final Stream<S> _values,
+  required final S Function() _latest,
+  required final T Function(S value) _select,
+}) extends Cubit<T> {
+  /// Creates a [LiveCubit] following [_values] through [_select], starting
+  /// from [_latest].
+  this : super(_select(_latest())) {
     _subscription = _listen();
   }
 
-  final Stream<S> _values;
-  final S Function() _latest;
-  final T Function(S value) _select;
   StreamSubscription<S>? _subscription;
 
   StreamSubscription<S> _listen() => _values.listen(_show);

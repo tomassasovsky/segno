@@ -13,11 +13,19 @@ cmake_minimum_required(VERSION 3.16)
 # le_stretch.cpp, #1179) and, when SEGNO_ENABLE_PLUGINS is on, the plugin host.
 project(segno_engine_core VERSION 0.1.0 LANGUAGES C CXX)
 
+# The kinds that match the Looper X's (SEG-120..124): one TU per kind
+# beside engine_fx.c, which calls them. A glob, so each kind's PR adds
+# its files without touching the others' lines; ENGINE_SRC's engine*.c in
+# src/test/engine_build.sh matches them too.
+file(GLOB LE_FX_LX_SRC CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/core/engine_fx_lx_*.c")
+
 add_library(segno_engine SHARED
   # ---- core/: the portable engine (S1 split into per-concern TUs) ----
   core/engine.c              # residual control-thread core + shared helpers
   core/engine_digest.c       # SHA-256, file digests, directory fsync (engine-free)
   core/engine_fx.c           # the effects DSP (the FX chain kernels)
+  ${LE_FX_LX_SRC}            # the Looper X kinds engine_fx.c runs
   core/rt_alloc.c            # the audio-thread allocator (rt_alloc.h)
   core/engine_session.c      # session export / import / commit
   core/engine_devices.c      # device discovery, loopback, id resolution, backend
@@ -53,6 +61,18 @@ add_library(segno_engine SHARED
   # explicitly in ENGINE_SRC (src/test/engine_build.sh) too.
   core/synth_voice.c         # instrument voice pool (synth_voice.h)
   core/synth_patch.c         # the 19 patches + le_synth_patch_info & co.
+  core/drift_voice.c         # the Drift device (drift_voice.h, SEG-109)
+  core/operator_voice.c      # the Operator device (operator_voice.h, SEG-109)
+  core/meld_voice.c          # the Meld device (meld_voice.h, SEG-109)
+  core/meld_osc.c            # Meld's oscillators
+  core/meld_filter.c         # Meld's filters
+  core/analog_voice.c        # the Analog device (analog_voice.h, SEG-109)
+  core/electric_voice.c      # the Electric device (electric_voice.h, SEG-109)
+  core/tension_voice.c       # the Tension device (tension_voice.h, SEG-109)
+  core/collision_voice.c     # the Collision device (collision_voice.h, SEG-109)
+  core/instrument_devices.c  # the device table (instrument_devices.h)
+  core/meld_mix.c            # Meld's output stage (tone, gains)
+  core/le_math.c             # the devices' math functions (le_math.h, SEG-109)
   # The miniaudio device backend (le_device_backend.h), compiled unconditionally
   # — the only device backend this build ships; another backend slots in behind
   # le_select_backend.
@@ -169,6 +189,22 @@ endif()
 if(UNIX AND NOT APPLE)
   set_source_files_properties(stretch/le_stretch.cpp
     PROPERTIES COMPILE_OPTIONS "-fvisibility=hidden;-fvisibility-inlines-hidden")
+endif()
+
+# The device ports and the engine's own math functions (SEG-109): their fused
+# multiply-adds are written out as fmaf, and every other product and sum
+# rounds on its own, so the compiler must not fuse any other (GCC fuses by
+# default). test/engine_build.sh passes the same flag to the scripts' builds.
+if(NOT MSVC)
+  set_source_files_properties(core/drift_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+  set_source_files_properties(core/operator_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+  set_source_files_properties(core/meld_voice.c core/meld_osc.c core/meld_filter.c core/meld_mix.c
+    PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+  set_source_files_properties(core/analog_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+  set_source_files_properties(core/electric_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+  set_source_files_properties(core/tension_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+  set_source_files_properties(core/collision_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+  set_source_files_properties(core/le_math.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 endif()
 
 # --- VST3 + CLAP plugin hosting (vendored SDK include roots) ----------------

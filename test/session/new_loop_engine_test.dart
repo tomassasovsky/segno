@@ -13,6 +13,7 @@ import 'package:segno/looper/model/record_length.dart';
 import 'package:segno/looper/model/record_start.dart';
 import 'package:segno/looper/model/record_timing.dart';
 import 'package:segno/session/session_mapping.dart';
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:segno_engine/segno_engine.dart' show PumpedNativeEngine;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
@@ -56,7 +57,11 @@ void main() {
     await pollingStarted.future;
     engine.pump(frames: 0);
     expect(await looper.settleMixSettings(), EngineResult.ok);
-    session = SessionRepository(engine: engine, guards: GuardRegistry());
+    session = SessionRepository(
+      engine: engine,
+      guards: GuardRegistry(),
+      syncDirectory: (_) {},
+    );
     tempDir = Directory.systemTemp.createTempSync('segno_new_loop');
     pumpDriver = Timer.periodic(poll, (_) => engine.pump(frames: 0));
   });
@@ -167,7 +172,7 @@ void main() {
 
       final fresh = engine.snapshot();
       for (final track in fresh.tracks) {
-        expect(track.state, TrackState.empty);
+        expect(track.state, le.TrackState.empty);
         expect(track.undoDepth, 0);
         expect(track.redoDepth, 0);
         expect(track.reversed, isFalse);

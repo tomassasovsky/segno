@@ -1,5 +1,5 @@
 import 'package:performance_repository/performance_repository.dart';
-import 'package:segno/l10n/localized.dart' show storedDefaultTrackName;
+import 'package:segno/looper/model/stored_track_name.dart';
 
 /// What the player calls each track and hardware input, as a take's manifest
 /// records them (#1799): [tracks] is `TracksCubit`'s list, where an unnamed

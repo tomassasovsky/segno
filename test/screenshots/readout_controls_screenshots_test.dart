@@ -6,11 +6,9 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:looper_repository/looper_repository.dart'
-    show RecordTiming, TempoFollowState;
+import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:segno/visualizer/performance_readout.dart';
-import 'package:segno/visualizer/readout_command.dart';
+import 'package:readout_repository/readout_repository.dart';
 import 'package:segno/visualizer/waveform_window.dart';
 
 import '../helpers/helpers.dart';
@@ -34,7 +32,7 @@ void main() {
 
   PerformanceReadout readout({
     String state = 'playing',
-    TempoFollowState follow = TempoFollowState.free,
+    ReadoutTempoFollow follow = ReadoutTempoFollow.free,
     ReadoutLoopSettings loop = const ReadoutLoopSettings(
       lengthBars: 4,
       timing: RecordTiming.bar,
@@ -118,7 +116,7 @@ void main() {
     await pump(
       tester,
       readout(
-        follow: TempoFollowState.retimes,
+        follow: ReadoutTempoFollow.retimes,
         loop: const ReadoutLoopSettings(
           lengthBars: 4,
           trackLengthBars: 8,
@@ -136,7 +134,7 @@ void main() {
       tester,
       readout(
         state: 'recording',
-        follow: TempoFollowState.busy,
+        follow: ReadoutTempoFollow.busy,
         loop: const ReadoutLoopSettings(
           lengthBars: 4,
           timing: RecordTiming.bar,
@@ -155,7 +153,7 @@ void main() {
       tester,
       readout(
         state: 'recording',
-        follow: TempoFollowState.busy,
+        follow: ReadoutTempoFollow.busy,
         loop: const ReadoutLoopSettings(
           lengthBars: 4,
           trackLengthBars: 8,
@@ -212,7 +210,7 @@ void main() {
       addTearDown(refusals.close);
       await pump(
         tester,
-        readout(follow: TempoFollowState.retimes),
+        readout(follow: ReadoutTempoFollow.retimes),
         locale: locale,
         refusals: refusals.stream,
       );

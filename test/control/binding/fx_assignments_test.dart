@@ -6,6 +6,7 @@ import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/control/binding/external_controls.dart';
 import 'package:segno/control/binding/external_expression.dart';
 import 'package:segno/control/binding/external_pedal.dart';
+import 'package:segno/control/binding/fx_assignment_names.dart';
 import 'package:segno/control/binding/fx_assignments.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';
@@ -404,6 +405,93 @@ void main() {
       expect(pair.alternations, [
         FxControlReach(whenOn: {rackA.switchKey}, whenOff: {rackB.switchKey}),
       ]);
+    });
+  });
+
+  group('fxReachOf moves (SEG-129)', () {
+    const input = FxAddress(stage: FxStage.input);
+    const gain = FxParamTarget(address: input, slotId: 'eq', param: 4);
+    const layout = FxParamTarget(address: input, slotId: 'eq', param: 14);
+    const rack = FxRackTarget(address: input, rackId: 'a');
+    const gainKey = FxParamKey(input, 'eq', 4);
+    const layoutKey = FxParamKey(input, 'eq', 14);
+
+    Set<FxParamKey> moved(ControlState state) => {
+      for (final control in fxReachOf(state)) ...control.moves,
+    };
+
+    ControlState jack(ExternalJackSetup setup) => ControlState(
+      pedalSetup: PedalSetup(
+        external: ExternalPedalSetup(jacks: {PedalCtrlJack.ctrl1: setup}),
+      ),
+    );
+
+    test('a MIDI control on a setting moves it, beside what it switches', () {
+      final state = ControlState(
+        midiMappings: MidiMappingSet(
+          mappings: [
+            MidiMapping(
+              id: 'm',
+              source: MidiSource(
+                device: 'knobs',
+                kind: ControllerSourceKind.midiCc,
+                number: 21,
+              ),
+              behavior: MidiBehavior.continuous,
+              controls: [
+                MidiParameterControl(
+                  key: gain.canonicalString(),
+                  low: 0,
+                  high: 1,
+                ),
+                MidiParameterControl(
+                  key: rack.canonicalString(),
+                  low: 0,
+                  high: 1,
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+      final midi = fxReachOf(state).where((c) => c.moves.isNotEmpty).single;
+      expect(midi.moves, {gainKey});
+      expect(midi.whenOn, contains(rack.switchKey));
+    });
+
+    test("an external switch's parameter rows and an expression pedal's "
+        'mappings move their settings', () {
+      final switched = jack(
+        ExternalJackSetup(
+          single: ExternalSwitchSetup(
+            controls: ExternalControls(
+              parameters: [
+                ExternalParameter(target: layout, active: 1, inactive: 0.5),
+              ],
+            ),
+          ),
+        ),
+      );
+      expect(moved(switched), {layoutKey});
+      final pedal = jack(
+        ExternalJackSetup(
+          type: ExternalJackType.expression,
+          expression: ExternalExpressionSetup(
+            mappings: [ExpressionMapping(target: gain)],
+          ),
+        ),
+      );
+      expect(moved(pedal), {gainKey});
+      // Kept for an expression pedal, but a switch is plugged in.
+      final unplugged = jack(
+        ExternalJackSetup(
+          expression: ExternalExpressionSetup(
+            mappings: [ExpressionMapping(target: gain)],
+          ),
+        ),
+      );
+      expect(moved(unplugged), isEmpty);
+      expect(moved(const ControlState()), isEmpty);
     });
   });
 

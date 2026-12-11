@@ -10,10 +10,10 @@ import 'package:segno/library/cubit/library_audio_cubit.dart';
 import 'package:segno/library/cubit/library_cubit.dart';
 import 'package:session_repository/session_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
+import 'package:storage_repository/testing.dart';
 import 'package:usb_storage_client/usb_storage_client.dart';
 
 import '../../helpers/fake_storage_io.dart';
-import '../helpers/fake_drive.dart';
 
 class _MockPerformance extends Mock implements PerformanceRepository;
 
@@ -57,7 +57,7 @@ void main() {
     temp = Directory.systemTemp.createTempSync('segno_audio_cubit');
     exports = '${temp.path}/exports';
     Directory('${temp.path}/usb').createSync();
-    drive = FakeDrive('${temp.path}/usb');
+    drive = FakeDrive('${temp.path}/usb', storageIo: FakeStorageIo());
     performance = _MockPerformance();
     guards = GuardRegistry();
     when(() => performance.rendering).thenReturn(false);
@@ -73,6 +73,23 @@ void main() {
         .thenAnswer((_) async => Float32List.fromList([0.25]));
     when(() => sessions.stopAudition()).thenReturn(EngineResult.ok);
     when(() => sessions.auditionState()).thenReturn(const AuditionState());
+    // A session export's scratch directory stays real, so the files the
+    // export stubs write land in it and a test can see it deleted.
+    when(() => sessions.createExportScratch())
+        .thenAnswer((_) => temp.createTempSync('scratch').path);
+    when(() => sessions.exportedFiles(any())).thenAnswer(
+      (call) => [
+        for (final entity in Directory(
+          call.positionalArguments.single as String,
+        ).listSync())
+          if (entity is File) entity.uri.pathSegments.last,
+      ]..sort(),
+    );
+    when(() => sessions.deleteExportScratch(any())).thenAnswer(
+      (call) =>
+          Directory(call.positionalArguments.single as String)
+              .deleteSync(recursive: true),
+    );
   });
 
   tearDown(() async {
@@ -693,7 +710,11 @@ void main() {
     test('a file of 4 GiB for a FAT32 drive is refused before anything is '
         'written, and says so (#1794)', () async {
       await drive.close();
-      drive = FakeDrive('${temp.path}/usb', fsType: 'vfat');
+      drive = FakeDrive(
+        '${temp.path}/usb',
+        storageIo: FakeStorageIo(),
+        fsType: 'vfat',
+      );
       final capture = take('Evening loop');
       // Sparse: 4 GiB long, nothing written.
       final stem = File('${capture.path}/stems/wet/master.wav')

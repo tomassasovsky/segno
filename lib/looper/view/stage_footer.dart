@@ -6,20 +6,23 @@ import 'package:material_ui/material_ui.dart';
 import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/l10n/l10n.dart';
-import 'package:segno/looper/bloc/looper_bloc.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/output_level_cubit.dart';
+import 'package:segno/looper/cubit/tempo_cubit.dart';
 import 'package:segno/looper/cubit/transport_clock_cubit.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
 import 'package:segno/looper/view/slot_row.dart';
+import 'package:segno/looper/view/stage_tempo_panel.dart';
 import 'package:segno/looper/view/stage_top_bar.dart';
 import 'package:segno/theme/theme.dart';
 
 /// The session strip under the track run (the accepted stage): tempo and time
-/// signature, the elapsed transport time, the output level with its clip
-/// warning, and the loop mode. Each readout is subscribed to its own slice so
-/// a level tick redraws one figure and a beat nothing at all. The tempo opens
-/// Loop settings on its Tempo & click tab and the loop mode on its Loop mode
-/// tab (#1653, #1659).
+/// signature with the count-in and click beside them, the elapsed transport
+/// time, the output level with its clip warning, and the loop mode. Each
+/// readout is subscribed to its own slice so a level tick redraws one figure
+/// and a beat nothing at all. The tempo opens the tempo panel above the strip
+/// (SEG-194) and the loop mode opens Loop settings on its Loop mode tab
+/// (#1653, #1659).
 class StageFooter extends StatelessWidget {
   /// Creates a [StageFooter].
   const new({super.key});
@@ -45,13 +48,15 @@ class StageFooter extends StatelessWidget {
     child: ConstrainedBox(
       constraints: const BoxConstraints(minHeight: height),
       // Four fixed slots across the strip (#1308): a readout changing value
-      // or length moves neither itself nor its neighbours. Scaled down as
-      // one strip in a window narrower than [minWidth].
+      // or length moves neither itself nor its neighbours. The tempo's slot
+      // is two of the five shares, for the count-in and click beside it
+      // (SEG-194), which puts the clock on the stage's centre line. Scaled
+      // down as one strip in a window narrower than [minWidth].
       child: const SlotRow(
         key: Key('stage_footer'),
         minWidth: minWidth,
         slots: [
-          RowSlot(child: _TempoBlock()),
+          RowSlot(flex: 2, child: _TempoBlock()),
           RowSlot(alignment: Alignment.center, child: _ElapsedClock()),
           RowSlot(alignment: Alignment.center, child: _OutputLevel()),
           RowSlot(
@@ -67,22 +72,33 @@ class StageFooter extends StatelessWidget {
 /// The tempo slice the strip renders. A record, so `context.select` compares
 /// it structurally and a per-poll engine tick rebuilds nothing until a drawn
 /// fact changes.
-typedef _TempoFacts = ({
-  double bpm,
-  bool hasTempo,
-  int tsNum,
-  int tsDen,
-  int countInBeatsLeft,
-});
+typedef _TempoFacts = ({double bpm, bool hasTempo, int tsNum, int tsDen});
 
-/// `84.0 BPM  4/4`, or `84.0 BPM  Count-in 3` while a count-in runs. The
-/// bpm figure reads `—` on the tempo-free path (`TempoSource.none`): drawing
-/// `0.0` over a grid that does not exist would state a wrong fact.
-class _TempoBlock extends StatelessWidget {
+/// The count-in and click the strip names beside the tempo; null until the
+/// setting has loaded.
+typedef _SetupFacts = ({int? countInBars, ClickMode? click});
+
+/// `84.0 BPM  4/4  ·  Count-in 1 bar  ·  Click: Recording`. The bpm figure
+/// reads `—` on the tempo-free path (`TempoSource.none`): drawing `0.0` over
+/// a grid that does not exist would state a wrong fact. A tap opens the tempo
+/// panel above the strip (SEG-194), which sets all three.
+class _TempoBlock extends StatefulWidget {
   const new();
 
   /// The bpm figure's box: five tabular Inter figures at 32.
   static const double bpmWidth = 96;
+
+  @override
+  State<_TempoBlock> createState() => _TempoBlockState();
+}
+
+class _TempoBlockState extends State<_TempoBlock> {
+  final OverlayPortalController _panel = OverlayPortalController();
+
+  void _openAllSettings() {
+    _panel.hide();
+    unawaited(openLoopSettings(initial: LoopSettingsTab.tempo));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -95,62 +111,93 @@ class _TempoBlock extends StatelessWidget {
         hasTempo: transport.tempoSource != TempoSource.none,
         tsNum: transport.tsNum,
         tsDen: transport.tsDen,
-        countInBeatsLeft: transport.countingIn ? transport.countInBeatsLeft : 0,
       );
     });
+    final setup = context.select<TempoCubit, _SetupFacts>(
+      (cubit) => (
+        countInBars: cubit.state.confirmedRecordStart?.countInBars,
+        click: cubit.state.confirmedClickMode,
+      ),
+    );
     final bpm = tempo.hasTempo ? tempo.bpm.toStringAsFixed(1) : '—';
-    // A count-in replaces the signature for its beats: the one moment the
-    // footer's tempo block says something the performer must act on.
-    final signature = tempo.countInBeatsLeft > 0
-        ? l10n.countingInLabel(tempo.countInBeatsLeft)
-        : '${tempo.tsNum}/${tempo.tsDen}';
+    final signature = '${tempo.tsNum}/${tempo.tsDen}';
+    final setupParts = [
+      if (setup.countInBars case final bars?)
+        if (bars == 0)
+          l10n.stageFooterCountInOff
+        else
+          l10n.stageFooterCountInBars(bars),
+      if (setup.click case final click?)
+        l10n.stageFooterClick(hearClickLabel(l10n, click)),
+    ];
     final secondary = TextStyle(
       fontFamily: SurfaceTheme.displayFont,
       color: surface.textSecondary,
       fontSize: 24,
       height: 1,
     );
-    return _FooterTarget(
-      semanticLabel: l10n.a11yStageTempo(bpm, signature),
-      onTap: () => unawaited(openLoopSettings(initial: LoopSettingsTab.tempo)),
-      child: Row(
-        key: const Key('stage_footer_tempo'),
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.baseline,
-        textBaseline: TextBaseline.alphabetic,
-        children: [
-          // A fixed box for the figure, sized for `999.9`: `—`, `84.0`
-          // and `120.0` all leave BPM and the signature where they are.
-          SizedBox(
-            width: bpmWidth,
-            child: AppText(
-              bpm,
-              key: const Key('stage_footer_bpm'),
-              textAlign: TextAlign.end,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontFamily: SurfaceTheme.displayFont,
-                color: surface.textPrimary,
-                fontSize: 32,
-                fontFeatures: const [FontFeature.tabularFigures()],
-                height: 1,
+    return OverlayPortal(
+      controller: _panel,
+      overlayChildBuilder: (_) => StageTempoPanelLayer(
+        onClose: _panel.hide,
+        onAllSettings: _openAllSettings,
+      ),
+      child: _FooterTarget(
+        semanticLabel: [
+          l10n.a11yStageTempo(bpm, signature),
+          ...setupParts,
+        ].join(', '),
+        onTap: _panel.show,
+        child: Row(
+          key: const Key('stage_footer_tempo'),
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: [
+            // A fixed box for the figure, sized for `999.9`: `—`, `84.0`
+            // and `120.0` all leave BPM and the signature where they are.
+            SizedBox(
+              width: _TempoBlock.bpmWidth,
+              child: AppText(
+                bpm,
+                key: const Key('stage_footer_bpm'),
+                textAlign: TextAlign.end,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontFamily: SurfaceTheme.displayFont,
+                  color: surface.textPrimary,
+                  fontSize: 32,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                  height: 1,
+                ),
               ),
             ),
-          ),
-          const SizedBox(width: 6),
-          AppText(l10n.stageBpmUnit, style: secondary),
-          const SizedBox(width: 22),
-          Flexible(
-            child: AppText(
+            const SizedBox(width: 6),
+            AppText(l10n.stageBpmUnit, style: secondary),
+            const SizedBox(width: 22),
+            AppText(
               signature,
               key: const Key('stage_footer_signature'),
               maxLines: 1,
-              overflow: TextOverflow.ellipsis,
               style: secondary,
             ),
-          ),
-        ],
+            // The count-in and click the next take starts with, at 20 so
+            // the longest pair in Spanish shows in full on the console's
+            // screen. In a narrower window what does not fit its slot is
+            // shortened here, not the tempo.
+            if (setupParts.isNotEmpty)
+              Flexible(
+                child: AppText(
+                  [for (final part in setupParts) '  ·  $part'].join(),
+                  key: const Key('stage_footer_setup'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: secondary.copyWith(fontSize: 20),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

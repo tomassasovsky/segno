@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:segno_engine/segno_engine.dart'
     as engine
-    show FileDigest, RenameOutcome, StorageIo;
+    show DartIoEntries, FileDigest, RenameOutcome, StorageIo;
 import 'package:storage_repository/storage_repository.dart';
 import 'package:usb_storage_client/usb_storage_client.dart';
 
@@ -17,7 +17,7 @@ class Harness {
   new() : root = Directory.systemTemp.createTempSync('storage_repository');
 
   final Directory root;
-  final spaces = <String, VolumeSpace?>{};
+  final spaces = <String, StorageVolume?>{};
 
   /// The engine's storage primitives, over the real filesystem.
   final io = FakeStorageIo();
@@ -101,7 +101,7 @@ class Harness {
 /// replacement is check-then-rename (enough for one isolate), and it can
 /// play a filesystem that cannot refuse a replacement, and a directory or a
 /// volume whose sync fails.
-class FakeStorageIo implements engine.StorageIo {
+class FakeStorageIo with engine.DartIoEntries implements engine.StorageIo {
   /// Every directory synced, in order.
   final synced = <String>[];
 

@@ -11,17 +11,21 @@ import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/application/owned_value_port.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
+import 'package:segno/control/binding/control_rig.dart';
+import 'package:segno/control/binding/control_rig_reader.dart';
 import 'package:segno/control/binding/external_controls.dart';
 import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/cubit/fx_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
-import 'package:segno/pedal/console_ctrl_source.dart';
-import 'package:segno_engine/segno_engine.dart' show FxOwner;
+import 'package:segno/tuner/application/tuner_settings.dart';
+import 'package:segno_engine/segno_engine.dart' show FxOwner, NativeStorageIo;
+import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/test_log.dart';
 
 /// Input 1's chain from #1711: Reverb + Delay (its second pedal switched off
 /// on its own) and Soft Chords.
@@ -58,17 +62,22 @@ class _Rig {
     pedal = PedalRepository(link);
     controller = ControllerRepository(sources: [ConsoleCtrlSource(pedal)]);
     performance = PerformanceRepository(
+      bootId: () => '',
+      storageIo: NativeStorageIo.new,
       guards: GuardRegistry(),
       engine: engine,
       exportsRoot: () async => Directory.systemTemp.path,
     );
     fade = FadeSettings(
+      log: silentLog,
       repository: looper,
       settings: settings,
       blocked: () => false,
       sessionBlocked: () => false,
     );
     control = ControlCubit(
+      sessions: SessionControls(),
+      log: silentLog,
       looper: looper,
       pedal: pedal,
       settings: settings,
@@ -88,6 +97,7 @@ class _Rig {
         fade: fade,
       ),
       controller: controller,
+      tunerSettings: TunerSettings(settings: settings),
     );
     link.hello();
   }
@@ -433,7 +443,10 @@ void main() {
 
         await rig.stomp(PedalButton.track1);
 
-        expect(rig.looper.bindingResolves(_reverbRack), isFalse);
+        expect(
+          LooperRigReads(rig.looper).bindingResolves(_reverbRack),
+          isFalse,
+        );
         expect(rig.looper.bindingEnabled(_chordsRack), isTrue);
         expect(rig.looper.monitorChainEnabled(0), isTrue);
         expect(rig.lit(PedalButton.track1), isFalse);

@@ -2,6 +2,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fx_catalogue/fx_catalogue.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:segno/control/binding/control_availability.dart';
+import 'package:segno/control/binding/control_rig.dart';
+import 'package:segno/control/binding/control_rig_reader.dart';
 import 'package:segno/control/binding/control_value_resolver.dart';
 import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/control/binding/owned_value_control.dart';
@@ -28,8 +31,22 @@ void main() {
   late InputSetup inputs;
   late MixSettingsSnapshot mix;
 
+  // What ControlCubit asks while it writes, and what the control pages list.
+  bool rigResolves(ControlValueTarget target, {OwnedValueReadout? owned}) =>
+      target is OwnedValueTarget
+      ? owned?.resolves(target) ?? false
+      : LooperRigReads(looper).valueResolves(target);
+  double? rigValue(ControlValueTarget target, {OwnedValueReadout? owned}) =>
+      target is OwnedValueTarget
+      ? owned?.read(target)
+      : LooperRigReads(looper).value(target);
+  List<ControlValueTarget> rigTargets({
+    OwnedValueSnapshots owned = const OwnedValueSnapshots(),
+  }) => ControlAvailability(rig: readControlRig(looper), owned: owned).targets;
+
   setUp(() {
     looper = _MockLooperRepository();
+    when(() => looper.masterGain).thenReturn(1);
     monitorChains = {
       2: [_drive('m-1')],
     };
@@ -151,13 +168,13 @@ void main() {
 
     test('reads the shift as a setting of the shown range', () {
       // +7 semitones: 19/24 of -12..+12.
-      expect(looper.readValueTarget(shift), closeTo(19 / 24, 1e-6));
+      expect(rigValue(shift), closeTo(19 / 24, 1e-6));
     });
   });
 
   group('availableValueTargets', () {
     test('offers every built-in param, the track volumes, and master gain', () {
-      final targets = looper.availableValueTargets();
+      final targets = rigTargets();
 
       expect(
         targets.whereType<FxParamTarget>().where((t) => t.slotId == 'l-1'),
@@ -178,7 +195,7 @@ void main() {
     });
 
     test('never offers a hosted plugin slot', () {
-      final targets = looper.availableValueTargets().whereType<FxParamTarget>();
+      final targets = rigTargets().whereType<FxParamTarget>();
 
       expect(targets.where((t) => t.slotId == 'plug-1'), isEmpty);
     });
@@ -186,46 +203,28 @@ void main() {
     test('Click needs a confirmed owner, including silent zero, not a bus', () {
       when(() => looper.state).thenAnswer((_) => const LooperState());
       const target = ClickVolumeTarget();
+      expect(rigTargets().whereType<ClickVolumeTarget>(), isEmpty);
+      expect(rigResolves(target), isFalse);
+      expect(rigValue(target), isNull);
       expect(
-        looper.availableValueTargets().whereType<ClickVolumeTarget>(),
-        isEmpty,
-      );
-      expect(looper.valueTargetResolves(target), isFalse);
-      expect(looper.readValueTarget(target), isNull);
-      expect(
-        looper
-            .availableValueTargets(
-              owned: const OwnedValueSnapshots(clickVolume: 0),
-            )
+        rigTargets(owned: const OwnedValueSnapshots(clickVolume: 0))
             .whereType<ClickVolumeTarget>(),
         [target],
       );
       expect(
-        looper.valueTargetResolves(
-          target,
-          owned: const OwnedValueSnapshots(clickVolume: 0),
-        ),
+        rigResolves(target, owned: const OwnedValueSnapshots(clickVolume: 0)),
         isTrue,
       );
       expect(
-        looper.readValueTarget(
-          target,
-          owned: const OwnedValueSnapshots(clickVolume: 0),
-        ),
+        rigValue(target, owned: const OwnedValueSnapshots(clickVolume: 0)),
         0,
       );
       expect(
-        looper.readValueTarget(
-          target,
-          owned: const OwnedValueSnapshots(clickVolume: 1),
-        ),
+        rigValue(target, owned: const OwnedValueSnapshots(clickVolume: 1)),
         0.5,
       );
       expect(
-        looper.readValueTarget(
-          target,
-          owned: const OwnedValueSnapshots(clickVolume: 2),
-        ),
+        rigValue(target, owned: const OwnedValueSnapshots(clickVolume: 2)),
         1,
       );
     });
@@ -237,43 +236,37 @@ void main() {
         mode: ClickMode.recFirst,
         captureLocked: true,
       );
+      expect(rigTargets().whereType<ClickModeValueTarget>(), isEmpty);
+      expect(rigResolves(target), isFalse);
+      expect(rigValue(target), isNull);
       expect(
-        looper.availableValueTargets().whereType<ClickModeValueTarget>(),
-        isEmpty,
-      );
-      expect(looper.valueTargetResolves(target), isFalse);
-      expect(looper.readValueTarget(target), isNull);
-      expect(
-        looper
-            .availableValueTargets(
-              owned: const OwnedValueSnapshots(clickModeSnapshot: off),
-            )
+        rigTargets(owned: const OwnedValueSnapshots(clickModeSnapshot: off))
             .whereType<ClickModeValueTarget>(),
         [target],
       );
       expect(
-        looper.valueTargetResolves(
+        rigResolves(
           target,
           owned: const OwnedValueSnapshots(clickModeSnapshot: off),
         ),
         isTrue,
       );
       expect(
-        looper.readValueTarget(
+        rigValue(
           target,
           owned: const OwnedValueSnapshots(clickModeSnapshot: off),
         ),
         0,
       );
       expect(
-        looper.valueTargetResolves(
+        rigResolves(
           target,
           owned: const OwnedValueSnapshots(clickModeSnapshot: locked),
         ),
         isTrue,
       );
       expect(
-        looper.readValueTarget(
+        rigValue(
           target,
           owned: const OwnedValueSnapshots(clickModeSnapshot: locked),
         ),
@@ -291,43 +284,34 @@ void main() {
         settings: RecordStartSettings(countInBars: 4, soundStart: false),
         captureLocked: true,
       );
+      expect(rigTargets().whereType<CountInValueTarget>(), isEmpty);
+      expect(rigResolves(target), isFalse);
+      expect(rigValue(target), isNull);
       expect(
-        looper.availableValueTargets().whereType<CountInValueTarget>(),
-        isEmpty,
-      );
-      expect(looper.valueTargetResolves(target), isFalse);
-      expect(looper.readValueTarget(target), isNull);
-      expect(
-        looper
-            .availableValueTargets(
-              owned: OwnedValueSnapshots(recordStartSnapshot: off),
-            )
+        rigTargets(owned: OwnedValueSnapshots(recordStartSnapshot: off))
             .whereType<CountInValueTarget>(),
         [target],
       );
       expect(
-        looper.valueTargetResolves(
+        rigResolves(
           target,
           owned: OwnedValueSnapshots(recordStartSnapshot: off),
         ),
         isTrue,
       );
       expect(
-        looper.readValueTarget(
-          target,
-          owned: OwnedValueSnapshots(recordStartSnapshot: off),
-        ),
+        rigValue(target, owned: OwnedValueSnapshots(recordStartSnapshot: off)),
         0,
       );
       expect(
-        looper.valueTargetResolves(
+        rigResolves(
           target,
           owned: OwnedValueSnapshots(recordStartSnapshot: locked),
         ),
         isTrue,
       );
       expect(
-        looper.readValueTarget(
+        rigValue(
           target,
           owned: OwnedValueSnapshots(recordStartSnapshot: locked),
         ),
@@ -340,60 +324,54 @@ void main() {
         defaultPercent: 50,
         trackOverrides: const {0: 0, 7: 80},
       );
-      expect(
-        looper.availableValueTargets().whereType<DecayValueTarget>(),
-        isEmpty,
-      );
-      expect(looper.valueTargetResolves(const DefaultDecayTarget()), isFalse);
-      expect(looper.readValueTarget(const TrackDecayTarget(0)), isNull);
-      final offered = looper
-          .availableValueTargets(
-            owned: OwnedValueSnapshots(decaySnapshot: snapshot),
-          )
-          .whereType<DecayValueTarget>()
-          .toList();
+      expect(rigTargets().whereType<DecayValueTarget>(), isEmpty);
+      expect(rigResolves(const DefaultDecayTarget()), isFalse);
+      expect(rigValue(const TrackDecayTarget(0)), isNull);
+      final offered = rigTargets(
+        owned: OwnedValueSnapshots(decaySnapshot: snapshot),
+      ).whereType<DecayValueTarget>().toList();
       expect(offered.first, const DefaultDecayTarget());
       expect(
         offered.whereType<TrackDecayTarget>().map((t) => t.channel),
         List.generate(8, (index) => index),
       );
       expect(
-        looper.valueTargetResolves(
+        rigResolves(
           const TrackDecayTarget(7),
           owned: OwnedValueSnapshots(decaySnapshot: snapshot),
         ),
         isTrue,
       );
       expect(
-        looper.valueTargetResolves(
+        rigResolves(
           const TrackDecayTarget(8),
           owned: OwnedValueSnapshots(decaySnapshot: snapshot),
         ),
         isFalse,
       );
       expect(
-        looper.readValueTarget(
+        rigValue(
           const DefaultDecayTarget(),
           owned: OwnedValueSnapshots(decaySnapshot: snapshot),
         ),
         0.5,
       );
       expect(
-        looper.readValueTarget(
+        rigValue(
           const TrackDecayTarget(0),
           owned: OwnedValueSnapshots(decaySnapshot: snapshot),
         ),
         0,
       );
       expect(
-        looper.readValueTarget(
+        rigValue(
           const TrackDecayTarget(1),
           owned: OwnedValueSnapshots(decaySnapshot: snapshot),
         ),
         0.5,
       );
       expect(
-        looper.readValueTarget(
+        rigValue(
           const TrackDecayTarget(7),
           owned: OwnedValueSnapshots(decaySnapshot: snapshot),
         ),
@@ -406,24 +384,18 @@ void main() {
         defaultMs: 8000,
         overrides: const {2: 500},
       );
-      expect(
-        looper.availableValueTargets().whereType<FadeValueTarget>(),
-        isEmpty,
-      );
-      expect(looper.valueTargetResolves(const DefaultFadeTarget()), isFalse);
-      expect(looper.readValueTarget(const TrackFadeTarget(0)), isNull);
-      final offered = looper
-          .availableValueTargets(
-            owned: OwnedValueSnapshots(fadeDurations: durations),
-          )
-          .whereType<FadeValueTarget>()
-          .toList();
+      expect(rigTargets().whereType<FadeValueTarget>(), isEmpty);
+      expect(rigResolves(const DefaultFadeTarget()), isFalse);
+      expect(rigValue(const TrackFadeTarget(0)), isNull);
+      final offered = rigTargets(
+        owned: OwnedValueSnapshots(fadeDurations: durations),
+      ).whereType<FadeValueTarget>().toList();
       expect(offered, [
         const DefaultFadeTarget(),
         for (var channel = 0; channel < 8; channel++) TrackFadeTarget(channel),
       ]);
       expect(
-        looper.valueTargetResolves(
+        rigResolves(
           const TrackFadeTarget(8),
           owned: OwnedValueSnapshots(fadeDurations: durations),
         ),
@@ -437,7 +409,7 @@ void main() {
         (const TrackFadeTarget(2), 0),
       ]) {
         expect(
-          looper.readValueTarget(
+          rigValue(
             target,
             owned: OwnedValueSnapshots(fadeDurations: durations),
           ),
@@ -451,46 +423,40 @@ void main() {
         defaultOneShot: true,
         trackOverrides: const {0: false, 7: true},
       );
-      expect(
-        looper.availableValueTargets().whereType<OneShotValueTarget>(),
-        isEmpty,
-      );
-      expect(looper.valueTargetResolves(const DefaultOneShotTarget()), isFalse);
-      expect(looper.readValueTarget(const TrackOneShotTarget(0)), isNull);
-      final offered = looper
-          .availableValueTargets(
-            owned: OwnedValueSnapshots(oneShotSnapshot: snapshot),
-          )
-          .whereType<OneShotValueTarget>()
-          .toList();
+      expect(rigTargets().whereType<OneShotValueTarget>(), isEmpty);
+      expect(rigResolves(const DefaultOneShotTarget()), isFalse);
+      expect(rigValue(const TrackOneShotTarget(0)), isNull);
+      final offered = rigTargets(
+        owned: OwnedValueSnapshots(oneShotSnapshot: snapshot),
+      ).whereType<OneShotValueTarget>().toList();
       expect(offered.first, const DefaultOneShotTarget());
       expect(
         offered.whereType<TrackOneShotTarget>().map((t) => t.channel),
         List.generate(8, (index) => index),
       );
       expect(
-        looper.valueTargetResolves(
+        rigResolves(
           const TrackOneShotTarget(8),
           owned: OwnedValueSnapshots(oneShotSnapshot: snapshot),
         ),
         isFalse,
       );
       expect(
-        looper.readValueTarget(
+        rigValue(
           const DefaultOneShotTarget(),
           owned: OwnedValueSnapshots(oneShotSnapshot: snapshot),
         ),
         1,
       );
       expect(
-        looper.readValueTarget(
+        rigValue(
           const TrackOneShotTarget(0),
           owned: OwnedValueSnapshots(oneShotSnapshot: snapshot),
         ),
         0,
       );
       expect(
-        looper.readValueTarget(
+        rigValue(
           const TrackOneShotTarget(1),
           owned: OwnedValueSnapshots(oneShotSnapshot: snapshot),
         ),
@@ -502,24 +468,18 @@ void main() {
       const defaults = DefaultRecordLengthTarget();
       const first = TrackRecordLengthTarget(0);
       const last = TrackRecordLengthTarget(7);
-      expect(
-        looper.availableValueTargets().whereType<RecordLengthValueTarget>(),
-        isEmpty,
-      );
-      expect(looper.valueTargetResolves(defaults), isFalse);
-      expect(looper.readValueTarget(first), isNull);
+      expect(rigTargets().whereType<RecordLengthValueTarget>(), isEmpty);
+      expect(rigResolves(defaults), isFalse);
+      expect(rigValue(first), isNull);
       final snapshot = RecordLengthSnapshot(
         defaultBars: 0,
         trackOverrides: const {0: 1, 7: 64},
         mode: LooperMode.song,
         captureLocked: true,
       );
-      final offered = looper
-          .availableValueTargets(
-            owned: OwnedValueSnapshots(recordLengthSnapshot: snapshot),
-          )
-          .whereType<RecordLengthValueTarget>()
-          .toList();
+      final offered = rigTargets(
+        owned: OwnedValueSnapshots(recordLengthSnapshot: snapshot),
+      ).whereType<RecordLengthValueTarget>().toList();
       expect(offered.first, defaults);
       expect(
         offered.whereType<TrackRecordLengthTarget>().map((t) => t.channel),
@@ -527,35 +487,35 @@ void main() {
       );
       expect(snapshot.canEdit(first.address), isFalse);
       expect(
-        looper.valueTargetResolves(
+        rigResolves(
           last,
           owned: OwnedValueSnapshots(recordLengthSnapshot: snapshot),
         ),
         isTrue,
       );
       expect(
-        looper.valueTargetResolves(
+        rigResolves(
           const TrackRecordLengthTarget(8),
           owned: OwnedValueSnapshots(recordLengthSnapshot: snapshot),
         ),
         isFalse,
       );
       expect(
-        looper.readValueTarget(
+        rigValue(
           defaults,
           owned: OwnedValueSnapshots(recordLengthSnapshot: snapshot),
         ),
         0,
       );
       expect(
-        looper.readValueTarget(
+        rigValue(
           first,
           owned: OwnedValueSnapshots(recordLengthSnapshot: snapshot),
         ),
         1 / 64,
       );
       expect(
-        looper.readValueTarget(
+        rigValue(
           last,
           owned: OwnedValueSnapshots(recordLengthSnapshot: snapshot),
         ),
@@ -570,7 +530,7 @@ void main() {
       expect(multi.canEdit(defaults.address), isTrue);
       expect(multi.canEdit(first.address), isFalse);
       expect(
-        looper.readValueTarget(
+        rigValue(
           first,
           owned: OwnedValueSnapshots(recordLengthSnapshot: multi),
         ),
@@ -582,7 +542,7 @@ void main() {
       trackChains[5] = [BuiltInEffect(type: TrackEffectType.filter)];
 
       expect(
-        looper.availableValueTargets().whereType<FxParamTarget>().where(
+        rigTargets().whereType<FxParamTarget>().where(
           (t) => t.address.stage == FxStage.track,
         ),
         isEmpty,
@@ -592,35 +552,35 @@ void main() {
 
   group('resolution', () {
     test('the rig-level targets always resolve', () {
-      expect(looper.valueTargetResolves(const MasterGainTarget()), isTrue);
-      expect(looper.valueTargetResolves(const TrackVolumeTarget(0)), isTrue);
-      expect(looper.valueTargetResolves(const LaneVolumeTarget(1, 0)), isTrue);
-      expect(looper.valueTargetResolves(const MonitorVolumeTarget(2)), isTrue);
-      expect(looper.valueTargetResolves(const TrackPanTarget(1)), isTrue);
-      expect(looper.valueTargetResolves(const InputPanTarget(2)), isTrue);
-      expect(looper.valueTargetResolves(const PairBalanceTarget(0)), isTrue);
-      expect(looper.valueTargetResolves(const OutputLevelTarget(0)), isTrue);
-      expect(looper.valueTargetResolves(const OutputBalanceTarget(0)), isTrue);
+      expect(rigResolves(const MasterGainTarget()), isTrue);
+      expect(rigResolves(const TrackVolumeTarget(0)), isTrue);
+      expect(rigResolves(const LaneVolumeTarget(1, 0)), isTrue);
+      expect(rigResolves(const MonitorVolumeTarget(2)), isTrue);
+      expect(rigResolves(const TrackPanTarget(1)), isTrue);
+      expect(rigResolves(const InputPanTarget(2)), isTrue);
+      expect(rigResolves(const PairBalanceTarget(0)), isTrue);
+      expect(rigResolves(const OutputLevelTarget(0)), isTrue);
+      expect(rigResolves(const OutputBalanceTarget(0)), isTrue);
     });
 
     test('missing lanes, jacks, pairs, and buses stay unavailable', () {
-      expect(looper.valueTargetResolves(const LaneVolumeTarget(1, 1)), isFalse);
-      expect(looper.valueTargetResolves(const InputPanTarget(0)), isFalse);
-      expect(looper.valueTargetResolves(const PairBalanceTarget(2)), isFalse);
-      expect(looper.valueTargetResolves(const MonitorVolumeTarget(3)), isFalse);
-      expect(looper.valueTargetResolves(const OutputLevelTarget(1)), isFalse);
-      expect(looper.readValueTarget(const OutputBalanceTarget(1)), isNull);
+      expect(rigResolves(const LaneVolumeTarget(1, 1)), isFalse);
+      expect(rigResolves(const InputPanTarget(0)), isFalse);
+      expect(rigResolves(const PairBalanceTarget(2)), isFalse);
+      expect(rigResolves(const MonitorVolumeTarget(3)), isFalse);
+      expect(rigResolves(const OutputLevelTarget(1)), isFalse);
+      expect(rigValue(const OutputBalanceTarget(1)), isNull);
     });
 
     test('a live FX param resolves', () {
-      expect(looper.valueTargetResolves(laneParam), isTrue);
+      expect(rigResolves(laneParam), isTrue);
     });
 
     test('a target whose slot is gone goes inert — it never retargets', () {
       laneChains[(1, 0)] = [_drive('l-9')];
 
-      expect(looper.valueTargetResolves(laneParam), isFalse);
-      expect(looper.readValueTarget(laneParam), isNull);
+      expect(rigResolves(laneParam), isFalse);
+      expect(rigValue(laneParam), isNull);
     });
 
     test('a lane-less Loop address never coerces onto lane 0', () {
@@ -630,7 +590,7 @@ void main() {
         param: 0,
       );
 
-      expect(looper.valueTargetResolves(laneless), isFalse);
+      expect(rigResolves(laneless), isFalse);
     });
 
     test('a param index past the effect type goes inert', () {
@@ -640,7 +600,7 @@ void main() {
         param: 99,
       );
 
-      expect(looper.valueTargetResolves(past), isFalse);
+      expect(rigResolves(past), isFalse);
     });
 
     test(
@@ -652,8 +612,8 @@ void main() {
           param: 0,
         );
 
-        expect(looper.valueTargetResolves(plugin), isFalse);
-        expect(looper.readValueTarget(plugin), isNull);
+        expect(rigResolves(plugin), isFalse);
+        expect(rigValue(plugin), isNull);
       },
     );
   });
@@ -670,16 +630,16 @@ void main() {
         );
         const defaultTarget = DefaultRecordTimingTarget();
         const trackTarget = TrackRecordTimingTarget(7);
-        expect(looper.availableValueTargets(), isNot(contains(defaultTarget)));
-        expect(looper.valueTargetResolves(trackTarget), isFalse);
-        final offered = looper.availableValueTargets(
+        expect(rigTargets(), isNot(contains(defaultTarget)));
+        expect(rigResolves(trackTarget), isFalse);
+        final offered = rigTargets(
           owned: OwnedValueSnapshots(recordTimingSnapshot: timing),
         );
         expect(offered.whereType<RecordTimingValueTarget>(), hasLength(9));
         expect(offered, contains(defaultTarget));
         expect(offered, contains(trackTarget));
         expect(
-          looper.valueTargetResolves(
+          rigResolves(
             trackTarget,
             owned: OwnedValueSnapshots(recordTimingSnapshot: timing),
           ),
@@ -688,14 +648,14 @@ void main() {
               'capture locks edits but does not erase saved target identity',
         );
         expect(
-          looper.readValueTarget(
+          rigValue(
             defaultTarget,
             owned: OwnedValueSnapshots(recordTimingSnapshot: timing),
           ),
           2 / 6,
         );
         expect(
-          looper.readValueTarget(
+          rigValue(
             trackTarget,
             owned: OwnedValueSnapshots(recordTimingSnapshot: timing),
           ),
@@ -703,14 +663,14 @@ void main() {
           reason: 'explicit Immediately is not inheritance',
         );
         expect(
-          looper.readValueTarget(
+          rigValue(
             const TrackRecordTimingTarget(6),
             owned: OwnedValueSnapshots(recordTimingSnapshot: timing),
           ),
           2 / 6,
         );
         expect(
-          looper.readValueTarget(
+          rigValue(
             const TrackRecordTimingTarget(8),
             owned: OwnedValueSnapshots(recordTimingSnapshot: timing),
           ),
@@ -719,16 +679,16 @@ void main() {
       },
     );
     test('an effect parameter reads its current value', () {
-      expect(looper.readValueTarget(laneParam), 0.2);
+      expect(rigValue(laneParam), 0.2);
     });
 
     test('a track fader and the master read theirs', () {
       when(() => looper.masterGain).thenReturn(0.8);
       expect(
-        looper.readValueTarget(const TrackVolumeTarget(0)),
+        rigValue(const TrackVolumeTarget(0)),
         closeTo(const TrackVolumeTarget(0).fromDomain(0.5), 1e-12),
       );
-      expect(looper.readValueTarget(const MasterGainTarget()), 0.8);
+      expect(rigValue(const MasterGainTarget()), 0.8);
     });
 
     test('new Mixer assignment reads the accepted sound without a jump', () {
@@ -744,16 +704,16 @@ void main() {
       ];
       const physical = <double>[0.5, 1.25, 1, 0.25, -0.4, 0.2, 0.6, -0.2];
       for (var i = 0; i < targets.length; i++) {
-        final position = looper.readValueTarget(targets[i]);
+        final position = rigValue(targets[i]);
         expect(position, isNotNull);
         expect(targets[i].toDomain(position!), closeTo(physical[i], 1e-10));
       }
     });
 
     test('a target that does not resolve reads nothing', () {
-      expect(looper.readValueTarget(const TrackVolumeTarget(9)), isNull);
+      expect(rigValue(const TrackVolumeTarget(9)), isNull);
       expect(
-        looper.readValueTarget(
+        rigValue(
           const FxParamTarget(
             address: FxAddress(stage: FxStage.loop, index: 1, lane: 0),
             slotId: 'gone',

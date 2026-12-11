@@ -67,18 +67,16 @@ final class FxEditResult {
 /// Live inputs after a look at Outputs lands on the input that was open, not
 /// on the first one (accepted design, "Back and context switches preserve each
 /// strip's position").
-class FxCubit extends Cubit<FxState> {
+class FxCubit({
+  required final LooperRepository _repository,
+  required final SettingsRepository _settings,
+  required final FxChainPersistence _persistence,
+  // The editor's bloc parser reads this nullable parameter as a method.
+  // ignore: prefer_void_public_cubit_methods
+  FxDestination? initial,
+}) extends Cubit<FxState> {
   /// Creates an [FxCubit] pointed at [initial].
-  new({
-    required this._repository,
-    required this._settings,
-    required this._persistence,
-    FxDestination? initial,
-  }) : super(initial == null ? const FxState() : FxState.at(initial));
-
-  final LooperRepository _repository;
-  final SettingsRepository _settings;
-  final FxChainPersistence _persistence;
+  this : super(initial == null ? const FxState() : FxState.at(initial));
 
   /// Reads an editable destination, including its empty default chain. The
   /// binding lookup deliberately omits default chains, so it cannot answer
@@ -89,10 +87,7 @@ class FxCubit extends Cubit<FxState> {
     final trackExists = rig.tracks.any((track) => track.channel == index);
     return switch (address.stage) {
       FxStage.input =>
-        !_persistence.inputRestoreFailed &&
-                index >= 0 &&
-                index < rig.status.inputChannels &&
-                (rig.status.excludedInputMask & (1 << index)) == 0
+        !_persistence.inputRestoreFailed && _isLiveInput(rig, index)
             ? _repository.monitorEffects(index)
             : null,
       FxStage.loop =>
@@ -109,6 +104,21 @@ class FxCubit extends Cubit<FxState> {
             ? _repository.outputEffects(index)
             : null,
     };
+  }
+
+  /// Whether [index] is a live source the rig has: a jack of the open device
+  /// that is not a loopback capture, or an instrument slot that holds an
+  /// instrument (#1197). A removed instrument has no live chain to edit.
+  static bool _isLiveInput(LooperState rig, int index) {
+    if (index < 0) return false;
+    if (index < kMaxChannels) {
+      return index < rig.status.inputChannels &&
+          (rig.status.excludedInputMask & (1 << index)) == 0;
+    }
+    return rig.liveSources.any(
+      (source) =>
+          source.source == index && source.kind == LiveSourceKind.instrument,
+    );
   }
 
   bool _sameRig(int generation, int session) =>
@@ -711,6 +721,30 @@ class FxCubit extends Cubit<FxState> {
       case FxRackChoice(:final preset):
         return fxFactoryRack(preset, placement: placement, into: into);
     }
+  }
+
+  /// Weighs what appending each of [additions] to [chain], the entries at
+  /// [address] now, would cost ([LooperRepository.fxGrowthNs]) against the
+  /// processing left ([LooperRepository.fxRoomNs]), into
+  /// [FxState.fitsRoom] by each addition's key.
+  void weighAdditions(
+    FxAddress address,
+    List<TrackEffect> chain,
+    Map<String, List<TrackEffect>> additions,
+  ) {
+    final room = _repository.fxRoomNs;
+    emit(
+      state.copyWith(
+        fitsRoom: {
+          for (final MapEntry(:key, value: added) in additions.entries)
+            key:
+                _repository.fxGrowthNs({
+                  address: [...chain, ...added],
+                }) <=
+                room,
+        },
+      ),
+    );
   }
 
   /// Moves to [kind], landing on the source that kind was left on.

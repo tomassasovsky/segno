@@ -69,7 +69,7 @@ class PerformanceRecordDone extends PerformanceRecordResult {
 
 /// The bundle finalized, but at least one stem failed to render — the
 /// captures themselves (master/inputs/loops) are still delivered intact
-/// (partial success, matching `PerformanceRenderTrackStatus`'s own posture).
+/// (partial success, matching `PerformanceRepository.renderTrackStatuses`).
 class PerformanceRecordPartial extends PerformanceRecordResult {
   /// Creates a [PerformanceRecordPartial] pointing at the still-usable bundle.
   const new(this.path);

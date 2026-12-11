@@ -6,8 +6,9 @@ import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/settings/touch_calibration/cubit/touch_calibration_cubit.dart';
-import 'package:touch_calibration_client/touch_calibration_client.dart';
+import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 
+import '../../helpers/test_log.dart';
 import '../../settings/touch_calibration/fake_touch_calibration_client.dart';
 
 class _MockLooperRepository extends Mock implements LooperRepository;
@@ -34,14 +35,8 @@ LooperState _state({
   ),
 );
 
-CallbackTelemetry _telemetry({int late = 0, int gaps = 0, int xruns = 0}) =>
-    CallbackTelemetry(
-      session: CallbackWindowStats(
-        latePeriods: late,
-        gapEvents: gaps,
-        xruns: [xruns, 0, 0, 0],
-      ),
-    );
+CallbackWindowStats _telemetry({int late = 0, int gaps = 0, int xruns = 0}) =>
+    CallbackWindowStats(latePeriods: late, gapEvents: gaps, xrunTotal: xruns);
 
 /// The warm-up's settle rule (#1533): it watches from `ready` on, switches
 /// once the callback has run a quiet window with no new fault, and switches
@@ -54,7 +49,7 @@ void main() {
     late StreamController<void> ticker;
     late StreamController<LooperState> states;
     late LooperState state;
-    late CallbackTelemetry telemetry;
+    late CallbackWindowStats telemetry;
     late List<String> calls;
     late AudioApplyResult finishResult;
 
@@ -101,6 +96,7 @@ void main() {
 
     Future<AudioWarmUpCubit> build({Future<void> Function()? ready}) async {
       final cubit = AudioWarmUpCubit(
+        log: silentLog,
         looper: looper,
         guards: guards,
         ready: ready,
@@ -135,6 +131,7 @@ void main() {
     test('ticks only while a warm-up runs', () async {
       state = _state(warmingUp: false);
       final cubit = AudioWarmUpCubit(
+        log: silentLog,
         looper: looper,
         guards: guards,
         interval: const Duration(milliseconds: 10),
@@ -153,6 +150,7 @@ void main() {
     test('watches only once the startup work is done', () async {
       final ready = Completer<void>();
       final cubit = AudioWarmUpCubit(
+        log: silentLog,
         looper: looper,
         guards: guards,
         ready: () => ready.future,
@@ -196,6 +194,7 @@ void main() {
 
     test('a screen that never draws still lets the switch happen', () async {
       final cubit = AudioWarmUpCubit(
+        log: silentLog,
         looper: looper,
         guards: guards,
         ready: () => Completer<void>().future,
@@ -275,7 +274,9 @@ void main() {
     test('a touch calibration in progress does not defer the switch '
         '(#1375)', () async {
       final calibration = TouchCalibrationCubit(
-        client: FakeTouchCalibrationClient(),
+        calibration: TouchCalibrationRepository(
+          client: FakeTouchCalibrationClient(),
+        ),
         guards: guards,
         screen: TouchScreen.main,
         captureTargets: const [

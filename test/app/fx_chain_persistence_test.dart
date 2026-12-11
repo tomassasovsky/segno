@@ -2,14 +2,13 @@ import 'dart:async';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:local_storage_client/testing.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/control/binding/fx_binding_target.dart';
 import 'package:settings_repository/settings_repository.dart';
-
-import '../helpers/fake_key_value_store.dart';
 
 class _Looper extends Mock implements LooperRepository;
 
@@ -127,6 +126,50 @@ void main() {
     },
   );
 
+  test("session boot image saves an instrument source's Hear live and "
+      'clears one the session has none for (#1197)', () async {
+    stubLoadedRig();
+    when(looper.allMonitors).thenReturn({
+      33: const InputMonitor(
+        input: 33,
+        mode: MonitorMode.on,
+        outputMask: 0x2,
+        muted: true,
+      ),
+    });
+    for (final source in [33, 39]) {
+      await settings.saveMonitorInputMode(source, mode: 'auto');
+      await settings.saveMonitorOutput(source, 1);
+    }
+
+    projection.reserveSessionLoad();
+    await projection.beginSessionLoad();
+    await projection.persistLoadedSession(settings);
+
+    expect(await settings.loadMonitorInputMode(33), 'on');
+    expect(await settings.loadMonitorOutput(33), 2);
+    expect(await settings.loadMonitorMute(33), isTrue);
+    expect(await settings.loadMonitorInputMode(39), isNull);
+    expect(await settings.loadMonitorOutput(39), isNull);
+    // An empty instrument slot is not saved as a disabled monitor.
+    expect(await settings.loadMonitorInputMode(34), isNull);
+    projection.completeSessionBoot();
+  });
+
+  test('announces each change of the session transition, once', () async {
+    final changes = <bool>[];
+    final subscription = projection.sessionTransitions.listen(changes.add);
+    addTearDown(subscription.cancel);
+    projection.reserveSessionLoad();
+    await projection.beginSessionLoad();
+    expect(changes, [true]);
+    projection.cancelSessionLoad();
+    expect(changes, [true, false]);
+    // A cancel with nothing reserved changes nothing.
+    projection.cancelSessionLoad();
+    expect(changes, [true, false]);
+  });
+
   test('mutated boot write retains the exact image for retry', () async {
     stubLoadedRig(withTrackFx: true);
     final store = _BootStore()..failAfterTrackWrite = true;
@@ -206,6 +249,28 @@ void main() {
     await projection.flush();
     expect(store.writes, 3);
     expect(await settings.loadTrackFxChain(0), isNotNull);
+  });
+
+  test('forgetting a monitor drops its queued save and clears what was '
+      'saved for it (#1197)', () async {
+    const source = 32;
+    final store = FakeKeyValueStore();
+    final saved = SettingsRepository(store: store);
+    await saved.saveMonitorInputMode(source, mode: 'on');
+    await saved.saveMonitorOutput(source, 0x3);
+    await saved.saveMonitorEffects(source, '[]');
+    await saved.saveMonitorInputMode(0, mode: 'on');
+    projection.scheduleSave(
+      const FxAddress(stage: FxStage.input, index: source),
+      saved,
+      debounce: const Duration(minutes: 1),
+    );
+    await projection.forgetMonitor(source, saved);
+    await projection.flush();
+    expect(await saved.loadMonitorInputMode(source), isNull);
+    expect(await saved.loadMonitorOutput(source), isNull);
+    expect(await saved.loadMonitorEffects(source), isNull);
+    expect(await saved.loadMonitorInputMode(0), 'on');
   });
 
   test('session replacement retires scheduled old-session edits', () async {

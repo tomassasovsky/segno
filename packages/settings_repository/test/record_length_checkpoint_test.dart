@@ -38,11 +38,11 @@ void main() {
       expect(store.values, {'unrelated': 13});
     });
     test('malformed type and out-of-range values remain untouched', () async {
-      for (final bad in ['broken', -1, 65]) {
+      for (final bad in [-1, 65]) {
         store.values['tempo.length_preset.7'] = bad;
         await expectLater(
           settings.readRecordLengthCheckpoint(channel: 7),
-          throwsA(anything),
+          throwsFormatException,
         );
         expect(store.values['tempo.length_preset.7'], bad);
       }

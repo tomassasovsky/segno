@@ -132,6 +132,18 @@ void main() {
     addTearDown(cubit.close);
   });
 
+  test('weighs each addition against the processing left', () {
+    const address = FxAddress(stage: FxStage.track);
+    final small = [_effect('small')];
+    final large = [_effect('a'), _effect('b'), _effect('c')];
+    room = fxChainCostNs([...chain, ...small]);
+    cubit.weighAdditions(address, chain, {'small': small, 'large': large});
+    expect(cubit.state.fitsRoom, {'small': true, 'large': false});
+    room = fxChainCostNs([...chain, ...large]);
+    cubit.weighAdditions(address, chain, {'small': small, 'large': large});
+    expect(cubit.state.fitsRoom, {'small': true, 'large': true});
+  });
+
   test(
     'an added single effect is on, saved only after its native receipt',
     () async {
@@ -264,6 +276,89 @@ void main() {
       expect(decodeFxChain(persisted).entries, hasLength(3));
     },
   );
+
+  group('an instrument source (#1197)', () {
+    const keys = LiveSource.instrument(
+      slot: 0,
+      instrument: 'keys',
+      name: 'Electric keys',
+    );
+    const pad = LiveSource.removedInstrument(slot: 1, name: 'Old pad');
+
+    void stubSource(int input) {
+      when(() => repository.monitorEffects(input)).thenReturn(const []);
+      when(() => repository.monitorChainEnabled(input)).thenReturn(true);
+      when(
+        () => repository.setMonitorEffects(
+          input: input,
+          effects: any(named: 'effects'),
+          chainEnabled: any(named: 'chainEnabled'),
+          allowUnavailable: any(named: 'allowUnavailable'),
+        ),
+      ).thenReturn(EngineResult.ok);
+    }
+
+    Future<FxEditStatus> append(int input) async {
+      final live = FxCubit(
+        repository: repository,
+        settings: settings,
+        persistence: persistence,
+        initial: FxDestination.liveInput(input),
+      );
+      addTearDown(live.close);
+      final result = await live.appendChoice(
+        FxDestination.liveInput(input),
+        const FxSingleChoice(TrackEffectType.reverb),
+      );
+      return result.status;
+    }
+
+    setUp(() {
+      when(() => persistence.inputRestoreFailed).thenReturn(false);
+      when(() => repository.state).thenReturn(
+        const LooperState(
+          tracks: [Track(), Track(channel: 1)],
+          status: EngineStatus(inputChannels: 4),
+          outputBusCount: 2,
+          liveSources: [
+            LiveSource.device(0),
+            LiveSource.device(1),
+            LiveSource.device(2),
+            LiveSource.device(3),
+            keys,
+            pad,
+          ],
+        ),
+      );
+      [keys.source, pad.source, keys.source + 2].forEach(stubSource);
+    });
+
+    test('takes an effect on its live chain, as a jack does', () async {
+      expect(await append(keys.source), isNot(FxEditStatus.refused));
+      verify(
+        () => repository.setMonitorEffects(
+          input: keys.source,
+          effects: any(named: 'effects'),
+          chainEnabled: any(named: 'chainEnabled'),
+          allowUnavailable: any(named: 'allowUnavailable'),
+        ),
+      ).called(greaterThan(0));
+    });
+
+    test('a removed instrument and an empty slot have no live chain', () async {
+      for (final input in [pad.source, keys.source + 2]) {
+        expect(await append(input), FxEditStatus.refused);
+        verifyNever(
+          () => repository.setMonitorEffects(
+            input: input,
+            effects: any(named: 'effects'),
+            chainEnabled: any(named: 'chainEnabled'),
+            allowUnavailable: any(named: 'allowUnavailable'),
+          ),
+        );
+      }
+    });
+  });
 
   test('a valid empty track accepts its first effect', () async {
     chain = [];

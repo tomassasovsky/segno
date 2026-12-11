@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:isolate';
 
+import 'package:backing_repository/src/engine_contract.dart';
 import 'package:backing_repository/src/models/backing_asset.dart';
 import 'package:backing_repository/src/models/backing_failure.dart';
 import 'package:segno_engine/segno_engine.dart';
@@ -36,10 +36,11 @@ class BackingAssetStore {
     required this._root,
     required this._decoder,
     required this._copier,
-    BackingDigester? digester,
-    BackingDirSync? syncDirectory,
-  }) : _digester = digester ?? _nativeDigest,
-       _sync = syncDirectory ?? const NativeStorageIo().syncDirectory;
+    required BackingDigester digester,
+    required BackingDirSync syncDirectory,
+    // ignore: prefer_initializing_formals, public names for private fields
+  }) : _digester = digester,
+       _sync = syncDirectory;
 
   /// The store's directory name under the root.
   static const String folder = 'Backing tracks';
@@ -52,13 +53,6 @@ class BackingAssetStore {
   final BackingCopier _copier;
   final BackingDigester _digester;
   final BackingDirSync _sync;
-
-  static Future<String?> _nativeDigest(String path) => Isolate.run(
-    () => switch (const NativeStorageIo().digestFile(path)) {
-      FileDigested(:final sha256) => sha256,
-      _ => null,
-    },
-  );
 
   Future<Directory> _store() async => Directory('${await _root()}/$folder');
 
@@ -205,7 +199,7 @@ class BackingAssetStore {
       return await _decoder.probe(path); // 512 peaks, the decoder's default
     } on EngineException catch (e) {
       throw BackingFailure(
-        BackingFailureReason.fromEngine(e.result),
+        BackingFailureReason.fromEngine(e.result.toRepo),
         name: name,
         digest: digest,
       );

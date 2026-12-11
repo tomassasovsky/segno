@@ -4,15 +4,17 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show EngineSnapshot, LaneSnapshot, TrackSnapshot;
-import 'package:segno_engine/segno_engine.dart' as le show LatencyState;
+    show EngineSnapshot, LaneSnapshot, TrackSnapshot, inputTrimGainOfDb;
+import 'package:segno_engine/segno_engine.dart'
+    as le
+    show EngineResult, LatencyState, TrackState;
 
 import 'helpers/fake_audio_engine.dart';
 
 /// A fixed-eight-track rig with [count] tracks in the authored state.
 EngineSnapshot _rig(
   int count, {
-  TrackState state = TrackState.empty,
+  le.TrackState state = le.TrackState.empty,
   bool pending = false,
   int outputBusCount = 0,
   int lanes = 1,
@@ -222,7 +224,7 @@ void main() {
         ..publishMixCommands = false
         ..commandsAreSettled = false;
       expect(repo.setMonitorVolume(input: 0, volume: .5), EngineResult.ok);
-      engine.nextSnapshot = _rig(2, state: TrackState.recording);
+      engine.nextSnapshot = _rig(2, state: le.TrackState.recording);
       expect(repo.record(), EngineResult.ok);
       engine.nextSnapshot = _rig(2, pending: true);
       expect(repo.record(), EngineResult.ok);
@@ -258,7 +260,7 @@ void main() {
       expect(repo.setInputPan(input: 0, pan: 1), EngineResult.ok);
       engine
         ..publishImage(0)
-        ..nextSnapshot = _rig(2, state: TrackState.playing);
+        ..nextSnapshot = _rig(2, state: le.TrackState.playing);
       ticker.add(null); // image published while a later mix command is held
       await Future<void>.delayed(Duration.zero);
       expect(repo.trackPan(0), .25);
@@ -295,7 +297,7 @@ void main() {
 
     test('refused record cannot seed an image', () {
       final repo = start()..setInputPan(input: 0, pan: -1);
-      engine.recordResult = EngineResult.notReady;
+      engine.recordResult = le.EngineResult.notReady;
       expect(repo.record(), EngineResult.notReady);
       expect(engine.imageRevisions, isEmpty);
       repo
@@ -966,7 +968,7 @@ void main() {
       expect(await repo.settleMixSettings(), EngineResult.ok);
       expect(repo.outputSetup, next);
       expect(repo.mixSettingsSnapshot.outputSetup, next);
-      engine.mixResult = EngineResult.invalid;
+      engine.mixResult = le.EngineResult.invalid;
       expect(repo.setOutputSetup(const OutputSetup()), EngineResult.invalid);
       expect(repo.outputSetup, next);
     });

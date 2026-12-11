@@ -13,7 +13,8 @@ import 'package:segno/library/view/library_audio_tab.dart';
 import 'package:segno/library/view/library_backup_view.dart';
 import 'package:segno/library/view/library_sessions_tab.dart';
 import 'package:segno/library/view/new_loop_sheet.dart';
-import 'package:segno/looper/bloc/looper_bloc.dart';
+import 'package:segno/logging/app_log.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_frame.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/session/session.dart';
@@ -40,6 +41,7 @@ class LibraryPage extends StatelessWidget {
           final session = context.read<SessionCubit>();
           unawaited(session.refreshSessions());
           final cubit = LibraryCubit(
+            log: AppLog.sink,
             sessions: context.read<SessionRepository>(),
             storage: context.read<StorageRepository>(),
             pedal: context.read<PedalRepository>(),

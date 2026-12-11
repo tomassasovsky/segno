@@ -77,6 +77,19 @@ class SurfaceTheme extends ThemeExtension<SurfaceTheme> {
     required this.frameText,
     required this.frameCrumb,
     required this.frameIcon,
+    required this.panelSelectedFill,
+    required this.panelSelectedLine,
+    required this.panelSelectedText,
+    required this.panelChipFill,
+    required this.panelChipLine,
+    required this.panelValue,
+    required this.panelQuiet,
+    required this.panelSliderGround,
+    required this.panelSliderFill,
+    required this.panelSliderEdge,
+    required this.panelDialogLine,
+    required this.panelMeterCell,
+    required this.panelWell,
     required this.touchTarget,
     required this.touchTargetLine,
     required this.knobFaceTop,
@@ -341,6 +354,29 @@ class SurfaceTheme extends ThemeExtension<SurfaceTheme> {
   final Color frameCrumb;
   final Color frameIcon;
 
+  /// The panels drawn on the settings frame (the Instruments page, pen 54):
+  /// a selected control's fill, `#2c3c52`, line, `#91abcd`, and text,
+  /// `#edf3fc`; an unselected chip's fill, `#191f29`, and line, `#404b5d`;
+  /// a value readout or second line, `#b4c5de`; a quiet legend, `#99a8be`;
+  /// a slider's ground, `#14161b`, fill, `#7187a5`, and edge, `#d1e0f4`; a
+  /// dialog's line, `#657893`; an unlit meter cell, `#273446`; and the well
+  /// a touch keyboard sits in, `#090b0e`. The panels themselves are
+  /// [frameControlFill] lined with [menuArtLine]. Those are the dark
+  /// flavour's; high contrast strengthens them.
+  final Color panelSelectedFill;
+  final Color panelSelectedLine;
+  final Color panelSelectedText;
+  final Color panelChipFill;
+  final Color panelChipLine;
+  final Color panelValue;
+  final Color panelQuiet;
+  final Color panelSliderGround;
+  final Color panelSliderFill;
+  final Color panelSliderEdge;
+  final Color panelDialogLine;
+  final Color panelMeterCell;
+  final Color panelWell;
+
   /// Touch calibration's target (pen 30, "Displays & touch calibration"): the
   /// ring, `#d8e8fa`, and [touchTargetLine] its crosshair, `#afc8e8`. Bright
   /// and cool on the calibration area so the eye finds the centre at once.
@@ -458,6 +494,19 @@ class SurfaceTheme extends ThemeExtension<SurfaceTheme> {
     Color? frameText,
     Color? frameCrumb,
     Color? frameIcon,
+    Color? panelSelectedFill,
+    Color? panelSelectedLine,
+    Color? panelSelectedText,
+    Color? panelChipFill,
+    Color? panelChipLine,
+    Color? panelValue,
+    Color? panelQuiet,
+    Color? panelSliderGround,
+    Color? panelSliderFill,
+    Color? panelSliderEdge,
+    Color? panelDialogLine,
+    Color? panelMeterCell,
+    Color? panelWell,
     Color? touchTarget,
     Color? touchTargetLine,
     Color? knobFaceTop,
@@ -525,6 +574,19 @@ class SurfaceTheme extends ThemeExtension<SurfaceTheme> {
     frameText: frameText ?? this.frameText,
     frameCrumb: frameCrumb ?? this.frameCrumb,
     frameIcon: frameIcon ?? this.frameIcon,
+    panelSelectedFill: panelSelectedFill ?? this.panelSelectedFill,
+    panelSelectedLine: panelSelectedLine ?? this.panelSelectedLine,
+    panelSelectedText: panelSelectedText ?? this.panelSelectedText,
+    panelChipFill: panelChipFill ?? this.panelChipFill,
+    panelChipLine: panelChipLine ?? this.panelChipLine,
+    panelValue: panelValue ?? this.panelValue,
+    panelQuiet: panelQuiet ?? this.panelQuiet,
+    panelSliderGround: panelSliderGround ?? this.panelSliderGround,
+    panelSliderFill: panelSliderFill ?? this.panelSliderFill,
+    panelSliderEdge: panelSliderEdge ?? this.panelSliderEdge,
+    panelDialogLine: panelDialogLine ?? this.panelDialogLine,
+    panelMeterCell: panelMeterCell ?? this.panelMeterCell,
+    panelWell: panelWell ?? this.panelWell,
     touchTarget: touchTarget ?? this.touchTarget,
     touchTargetLine: touchTargetLine ?? this.touchTargetLine,
     knobFaceTop: knobFaceTop ?? this.knobFaceTop,
@@ -597,6 +659,19 @@ class SurfaceTheme extends ThemeExtension<SurfaceTheme> {
       frameText: c(frameText, other.frameText),
       frameCrumb: c(frameCrumb, other.frameCrumb),
       frameIcon: c(frameIcon, other.frameIcon),
+      panelSelectedFill: c(panelSelectedFill, other.panelSelectedFill),
+      panelSelectedLine: c(panelSelectedLine, other.panelSelectedLine),
+      panelSelectedText: c(panelSelectedText, other.panelSelectedText),
+      panelChipFill: c(panelChipFill, other.panelChipFill),
+      panelChipLine: c(panelChipLine, other.panelChipLine),
+      panelValue: c(panelValue, other.panelValue),
+      panelQuiet: c(panelQuiet, other.panelQuiet),
+      panelSliderGround: c(panelSliderGround, other.panelSliderGround),
+      panelSliderFill: c(panelSliderFill, other.panelSliderFill),
+      panelSliderEdge: c(panelSliderEdge, other.panelSliderEdge),
+      panelDialogLine: c(panelDialogLine, other.panelDialogLine),
+      panelMeterCell: c(panelMeterCell, other.panelMeterCell),
+      panelWell: c(panelWell, other.panelWell),
       touchTarget: c(touchTarget, other.touchTarget),
       touchTargetLine: c(touchTargetLine, other.touchTargetLine),
       knobFaceTop: c(knobFaceTop, other.knobFaceTop),
@@ -702,6 +777,19 @@ class SurfaceTheme extends ThemeExtension<SurfaceTheme> {
     frameText: Color(0xFFE7EDF6),
     frameCrumb: Color(0xFFB5B5B5),
     frameIcon: Color(0xFFF5F1E9),
+    panelSelectedFill: Color(0xFF2C3C52),
+    panelSelectedLine: Color(0xFF91ABCD),
+    panelSelectedText: Color(0xFFEDF3FC),
+    panelChipFill: Color(0xFF191F29),
+    panelChipLine: Color(0xFF404B5D),
+    panelValue: Color(0xFFB4C5DE),
+    panelQuiet: Color(0xFF99A8BE),
+    panelSliderGround: Color(0xFF14161B),
+    panelSliderFill: Color(0xFF7187A5),
+    panelSliderEdge: Color(0xFFD1E0F4),
+    panelDialogLine: Color(0xFF657893),
+    panelMeterCell: Color(0xFF273446),
+    panelWell: Color(0xFF090B0E),
     touchTarget: Color(0xFFD8E8FA),
     touchTargetLine: Color(0xFFAFC8E8),
     knobFaceTop: Color(0xFF232325),
@@ -818,6 +906,19 @@ class SurfaceTheme extends ThemeExtension<SurfaceTheme> {
     frameText: Color(0xFFFFFFFF),
     frameCrumb: Color(0xFFD8D8D8),
     frameIcon: Color(0xFFFFFFFF),
+    panelSelectedFill: Color(0xFF34507A),
+    panelSelectedLine: Color(0xFFC4D7F0),
+    panelSelectedText: Color(0xFFFFFFFF),
+    panelChipFill: Color(0xFF0A0D12),
+    panelChipLine: Color(0xFF8A9AB0),
+    panelValue: Color(0xFFD8E4F4),
+    panelQuiet: Color(0xFFC8D2E0),
+    panelSliderGround: Color(0xFF000000),
+    panelSliderFill: Color(0xFF9AB4D8),
+    panelSliderEdge: Color(0xFFFFFFFF),
+    panelDialogLine: Color(0xFF9AAAC2),
+    panelMeterCell: Color(0xFF3A4A60),
+    panelWell: Color(0xFF000000),
     touchTarget: Color(0xFFFFFFFF),
     touchTargetLine: Color(0xFFFFFFFF),
     knobFaceTop: Color(0xFF2E2E30),

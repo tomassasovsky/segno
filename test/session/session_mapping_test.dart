@@ -4,6 +4,18 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:instrument_repository/instrument_repository.dart'
+    show
+        AbletonSound,
+        ComputerKeys,
+        Instrument,
+        InstrumentsWorkingCopy,
+        KeyMapping,
+        MidiNoteInput,
+        NoteRemap,
+        PatchSound,
+        RemapTrigger,
+        Tombstone;
 import 'package:looper_repository/looper_repository.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
@@ -19,15 +31,8 @@ import 'package:segno/session/session_mapping.dart';
 // (the manifest embeds them as canonical JSON), so the assertions on them name
 // the engine types under an `le` prefix — everything else here is domain.
 import 'package:segno_engine/segno_engine.dart'
-    as le
-    show
-        BuiltInEffect,
-        LatencyState,
-        PluginEffect,
-        PluginFormat,
-        TrackEffectType;
-import 'package:segno_engine/segno_engine.dart'
-    show EngineSnapshot, HistoryEntry, HistoryKind, LaneSnapshot, TrackSnapshot;
+    show EngineSnapshot, LaneSnapshot, TrackSnapshot;
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
@@ -89,7 +94,7 @@ void main() {
         masterLengthFrames: 4,
         tracks: [
           const TrackSnapshot(
-            state: TrackState.playing,
+            state: le.TrackState.playing,
             volume: 0.5,
             muted: false,
             lengthFrames: 4,
@@ -119,7 +124,11 @@ void main() {
       final live = looper.state.tracks.first.lanes.single;
       expect(live.volume, 1);
       expect(live.balance, closeTo(0.5, 1e-6));
-      final files = SessionRepository(guards: GuardRegistry(), engine: engine);
+      final files = SessionRepository(
+        guards: GuardRegistry(),
+        engine: engine,
+        syncDirectory: (_) {},
+      );
       await files.save(
         directory.path,
         chains: chainsFromLooper(
@@ -341,6 +350,7 @@ void main() {
         final repository = SessionRepository(
           guards: GuardRegistry(),
           engine: engine,
+          syncDirectory: (_) {},
         );
         await repository.save(directory.path, settings: settings);
         final rig = rigFromBundle(await repository.read(directory.path));
@@ -766,7 +776,8 @@ void main() {
           .single
           .effects;
 
-      final effect = effects.single as le.BuiltInEffect;
+      final effect =
+          le.TrackEffect.fromJson(effects.single.toJson()) as le.BuiltInEffect;
       expect(effect.type, le.TrackEffectType.octaver);
       expect(effect.params.take(2), [7, 0.5]);
     });
@@ -794,7 +805,8 @@ void main() {
           .single
           .effects;
 
-      final effect = effects.single as le.PluginEffect;
+      final effect =
+          le.TrackEffect.fromJson(effects.single.toJson()) as le.PluginEffect;
       expect(effect.ref.format, le.PluginFormat.vst3);
       expect(effect.ref.id, 'com.example.chorus');
       expect(effect.ref.version, 0x00020100);
@@ -823,7 +835,9 @@ void main() {
       expect(monitor.volume, 0.75);
       expect(monitor.muted, isTrue);
       expect(
-        (monitor.effects.single as le.BuiltInEffect).type,
+        (le.TrackEffect.fromJson(
+          monitor.effects.single.toJson(),
+        ) as le.BuiltInEffect).type,
         le.TrackEffectType.reverb,
       );
     });
@@ -875,7 +889,9 @@ void main() {
       expect(chains.trackChains.single.channel, 1);
       expect(chains.trackChains.single.chainEnabled, isFalse);
       expect(
-        (chains.trackChains.single.effects.single as le.BuiltInEffect).type,
+        (le.TrackEffect.fromJson(
+          chains.trackChains.single.effects.single.toJson(),
+        ) as le.BuiltInEffect).type,
         le.TrackEffectType.reverb,
       );
     });
@@ -1645,6 +1661,9 @@ void main() {
       trackFollowTempoOverrides: const {1: true},
       defaultPitchMode: PitchMode.followsSpeed,
       trackPitchModeOverrides: const {2: PitchMode.unchanged},
+      instruments: const SessionInstruments(
+        tombstones: [SessionTombstone(slot: 0, name: 'Keys')],
+      ),
     );
 
     test('the source session sets every manifest field away from its '
@@ -1708,6 +1727,7 @@ void main() {
         'trackFollowTempoOverrides',
         'defaultPitchMode',
         'trackPitchModeOverrides',
+        'instruments',
       });
       final defaults = const Session(
         sampleRate: 48000,
@@ -1774,6 +1794,105 @@ void main() {
       expect(rig.trackChains.keys, [3]);
       expect(rig.outputChains.keys, [1]);
       expect(rig.allTracksChain, opened.allTracksChain);
+    });
+  });
+
+  group('instruments (#1197 D7)', () {
+    const copy = InstrumentsWorkingCopy(
+      instruments: [
+        Instrument(
+          id: 'a-0',
+          slot: 0,
+          name: 'Bass',
+          sound: PatchSound(id: 'synth-bass', params: [30, 55, 70]),
+          keys: ComputerKeys(
+            enabled: true,
+            mappings: [
+              KeyMapping(key: 'A', notes: [36]),
+            ],
+          ),
+        ),
+        Instrument(
+          id: 'a-1',
+          slot: 2,
+          name: 'Pad',
+          sound: PatchSound(
+            id: 'a sound this build lacks',
+            params: [42, 60, 72.5],
+          ),
+          midi: MidiNoteInput(
+            enabled: true,
+            deviceId: 'usb:1234',
+            channel: 2,
+            low: 48,
+            high: 84,
+            remaps: [
+              NoteRemap(
+                trigger: RemapTrigger.controller,
+                number: 64,
+                channel: 2,
+                notes: [60, 64, 67],
+              ),
+              NoteRemap(trigger: RemapTrigger.note, number: 36, notes: [48]),
+            ],
+          ),
+        ),
+        // A Live device's sound (SEG-109): its values, not the preset file.
+        Instrument(
+          id: 'a-2',
+          slot: 3,
+          name: 'Drift bass',
+          sound: AbletonSound(
+            device: 'Drift',
+            presetName: 'Bass One',
+            values: {'Filter_Frequency': 640, 'Oscillator1_Type': 4},
+          ),
+        ),
+        Instrument(
+          id: 'a-3',
+          slot: 4,
+          name: 'Glass',
+          sound: AbletonSound(
+            device: 'A device this build lacks',
+            presetName: 'Glass',
+            values: {},
+          ),
+        ),
+      ],
+      tombstones: [Tombstone(slot: 1, name: 'Electric keys')],
+    );
+
+    test('a working copy maps to the manifest and back, every field', () {
+      final manifest = sessionInstrumentsOf(copy);
+      expect(manifest.definitions.map((i) => i.slot), [0, 2, 3, 4]);
+      expect(
+        manifest.definitions[2].sound,
+        const SessionAbletonSound(
+          device: 'Drift',
+          preset: 'Bass One',
+          values: {'Filter_Frequency': 640, 'Oscillator1_Type': 4},
+        ),
+      );
+      expect(manifest.definitions[1].midi.remaps.first.trigger, 'controller');
+      expect(manifest.tombstones.single.name, 'Electric keys');
+      final reread = SessionInstruments.fromJson(
+        jsonDecode(jsonEncode(manifest.toJson())),
+      );
+      expect(instrumentsFromSession(reread), copy);
+      // The manifest spells each definition as the working copy stores it.
+      expect(
+        jsonEncode(manifest.toJson()['definitions']),
+        jsonEncode(copy.toJson()['instruments']),
+      );
+    });
+
+    test('a recalled copy is in slot order', () {
+      final recalled = instrumentsFromSession(
+        SessionInstruments(
+          definitions: sessionInstrumentsOf(copy).definitions.reversed.toList(),
+        ),
+      );
+      expect(recalled.instruments.map((i) => i.slot), [0, 2, 3, 4]);
     });
   });
 }

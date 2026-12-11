@@ -11,19 +11,27 @@ import 'package:cpu_load_repository/cpu_load_repository.dart';
 /// only while the bar is on screen. Emits only when the displayed figure
 /// changes, the way `LiveCubit` does for the meters (#1304): a steady load
 /// rebuilds nothing.
-class CpuLoadCubit extends Cubit<int?> {
+class CpuLoadCubit({required CpuLoadRepository repository})
+    extends Cubit<int?> {
   /// Creates a [CpuLoadCubit] following [repository].
-  new({required CpuLoadRepository repository}) : super(null) {
+  ///
+  /// A build that cannot measure the load ([CpuLoadRepository.isSupported]
+  /// false) is not sampled.
+  this : super(null) {
+    if (!repository.isSupported) return;
     _subscription = repository.watch().listen((load) {
       if (load != state) emit(load);
     });
   }
 
-  late final StreamSubscription<int> _subscription;
+  /// Whether this build can measure the load at all.
+  final bool supported = repository.isSupported;
+
+  StreamSubscription<int>? _subscription;
 
   @override
   Future<void> close() {
-    unawaited(_subscription.cancel());
+    unawaited(_subscription?.cancel());
     return super.close();
   }
 }

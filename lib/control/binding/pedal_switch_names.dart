@@ -1,0 +1,33 @@
+import 'package:pedal_repository/pedal_repository.dart';
+import 'package:segno/control/binding/pedal_button_legend.dart';
+import 'package:segno/l10n/l10n.dart';
+
+/// What a list row calls [button] in [bank] — `REC / PLAY`, or `Track 5`.
+///
+/// Sentence case for the track switches: a column of list items shouting in
+/// upper case reads as four headings rather than four rows.
+String pedalSwitchLabel(AppLocalizations l10n, PedalButton button, int bank) {
+  final channel = pedalTrackChannel(button, bank);
+  if (channel == null) return pedalButtonLegend(button);
+  return l10n.controlTrackSwitchName(channel + 1);
+}
+
+/// What a caption calls [button] in [bank] — the upper-case form of
+/// [pedalSwitchLabel], since it sits among other upper-case captions.
+///
+/// A second string rather than `toUpperCase()` on the first: a locale where a
+/// caption is not upper-cased has to be able to say so, and casing a
+/// translated string in code takes that away.
+String pedalSwitchLegend(AppLocalizations l10n, PedalButton button, int bank) {
+  final channel = pedalTrackChannel(button, bank);
+  if (channel == null) return pedalButtonLegend(button);
+  return l10n.controlTrackSwitchLegend(channel + 1);
+}
+
+/// What the console calls the CTRL [jack]: `CTRL 1`, on the External pedals
+/// page and wherever an assignment names it.
+String externalJackName(AppLocalizations l10n, PedalCtrlJack jack) =>
+    switch (jack) {
+      PedalCtrlJack.ctrl1 => l10n.externalJackCtrl1,
+      PedalCtrlJack.ctrl2 => l10n.externalJackCtrl2,
+    };

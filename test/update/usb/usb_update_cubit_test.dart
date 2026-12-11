@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
-import 'package:segno/update/usb/usb_update_cubit.dart';
+import 'package:segno/update/usb/cubit/usb_update_cubit.dart';
 import 'package:segno/update/usb/usb_update_package.dart';
 import 'package:storage_repository/storage_repository.dart';
 import 'package:update_repository/update_repository.dart';
@@ -40,9 +40,18 @@ void main() {
     );
   }
 
-  File file(String path, {int bytes = 2048}) => File('${root.path}/$path')
-    ..createSync(recursive: true)
-    ..writeAsBytesSync(List<int>.filled(bytes, 1));
+  /// The package files the drive listing returns.
+  late List<UpdatePackageFile> onDrive;
+
+  /// Puts a package at [path] under the test root on drive [generation].
+  void file(String path, {int bytes = 2048, int generation = 1}) => onDrive.add(
+    (generation: generation, path: '${root.path}/$path', sizeBytes: bytes),
+  );
+
+  setUpAll(() {
+    registerFallbackValue(const <RemovableVolume>[]);
+    registerFallbackValue(UsbInstallReport.started);
+  });
 
   setUp(() {
     root = Directory.systemTemp.createTempSync('usb_update');
@@ -53,11 +62,26 @@ void main() {
     onlineBusy = false;
     workingLog = [];
     staged = 0;
+    // What the cubit tells the online flow, and what it reads of it.
+    when(() => updates.onlineInstallBusy).thenAnswer((_) => onlineBusy);
+    when(() => updates.reportUsbInstall(any())).thenAnswer((invocation) {
+      switch (invocation.positionalArguments.single as UsbInstallReport) {
+        case UsbInstallReport.started:
+          workingLog.add(true);
+        case UsbInstallReport.ended:
+          workingLog.add(false);
+        case UsbInstallReport.staged:
+          staged++;
+      }
+    });
+    onDrive = [];
+    when(() => storage.listUpdatePackages(any()))
+        .thenAnswer((_) async => List.of(onDrive));
     when(() => storage.volumes).thenAnswer((_) => volumes.stream);
     when(() => storage.current).thenReturn(const []);
-    when(() => storage.space(const StorageDestination.internal())).thenAnswer(
-      (_) async => const VolumeSpace(totalBytes: 1 << 34, freeBytes: 1 << 33),
-    );
+    when(
+      () => storage.space(const StorageDestination.internal()),
+    ).thenAnswer((_) async => const (totalBytes: 1 << 34, freeBytes: 1 << 33));
     when(() => updates.stagingDirectory).thenReturn('${root.path}/staging');
     when(() => updates.currentVersion())
         .thenAnswer((_) async => Version(1, 0, 0));
@@ -73,9 +97,6 @@ void main() {
       storage: storage,
       updates: updates,
       takeRunning: () => takeRunning,
-      onlineBusy: () => onlineBusy,
-      onWorking: ({required working}) => workingLog.add(working),
-      onStaged: () => staged++,
     );
     addTearDown(cubit.close);
     return cubit;
@@ -104,20 +125,35 @@ void main() {
       expect(cubit.state.phase, UsbUpdatePhase.noDrive);
     });
 
-    test('finds packages at the root and in segno-updates, and nothing '
-        'else', () async {
+    test('lists the packages the drive has, with the version a name '
+        'carries', () async {
       final usb = volume();
-      file('usb1/a-1.1.0.raucb');
+      file('usb1/a-1.1.0.raucb', bytes: 4096);
       file('usb1/segno-updates/b.raucb');
-      file('usb1/c.txt');
       final cubit = await listed([usb]);
       expect(cubit.state.phase, UsbUpdatePhase.list);
-      expect(cubit.state.packages.map((p) => p.name), [
-        'a-1.1.0.raucb',
-        'b.raucb',
+      expect(cubit.state.packages, [
+        UsbUpdatePackage(
+          generation: 1,
+          path: '${root.path}/usb1/a-1.1.0.raucb',
+          sizeBytes: 4096,
+          version: Version(1, 1, 0),
+        ),
+        UsbUpdatePackage(
+          generation: 1,
+          path: '${root.path}/usb1/segno-updates/b.raucb',
+          sizeBytes: 2048,
+        ),
       ]);
-      expect(cubit.state.packages.first.version, Version(1, 1, 0));
-      expect(cubit.state.packages.first.sizeBytes, 2048);
+      expect(cubit.state.packages.first.name, 'a-1.1.0.raucb');
+      verify(() => storage.listUpdatePackages([usb])).called(1);
+    });
+
+    test('a name with no version, or a malformed one, carries none', () async {
+      file('usb1/segno-1.2.raucb');
+      file('usb1/segno-1.2.3-a..b.raucb');
+      final cubit = await listed([volume()]);
+      expect(cubit.state.packages.map((p) => p.version), [null, null]);
     });
 
     test('a drive with no package says so, naming it', () async {
@@ -131,6 +167,7 @@ void main() {
       file('usb1/a.raucb');
       final cubit = await listed([usb]);
       expect(cubit.state.packages, hasLength(1));
+      verify(() => storage.listUpdatePackages([usb])).called(1);
     });
   });
 
@@ -288,9 +325,9 @@ void main() {
     test('too little room is refused with what it needs, before a byte is '
         'written', () async {
       final cubit = await ready();
-      when(() => storage.space(const StorageDestination.internal())).thenAnswer(
-        (_) async => const VolumeSpace(totalBytes: 1 << 34, freeBytes: 1000),
-      );
+      when(
+        () => storage.space(const StorageDestination.internal()),
+      ).thenAnswer((_) async => const (totalBytes: 1 << 34, freeBytes: 1000));
       cubit.choose(package);
       await pumpEventQueue();
       expect(cubit.state.error, UsbUpdateError.noSpace);
@@ -385,6 +422,29 @@ void main() {
       // Back to the list re-reads the drive.
       await read(cubit);
       expect(cubit.state.phase, UsbUpdatePhase.list);
+      verifyNever(() => updates.installPackage(any()));
+    });
+
+    test('a copy that lands just as Cancel comes is discarded, not '
+        'installed', () async {
+      final cubit = await ready();
+      final copy = Completer<String>();
+      when(
+        () => storage.copyUpdatePackage(
+          generation: any(named: 'generation'),
+          sourcePath: any(named: 'sourcePath'),
+          stagingDirectory: any(named: 'stagingDirectory'),
+          cancelled: any(named: 'cancelled'),
+        ),
+      ).thenAnswer((_) => copy.future);
+      cubit.choose(package);
+      await pumpEventQueue();
+      cubit.cancel();
+      when(() => storage.current).thenReturn([volume()]);
+      copy.complete('/staging/segno.raucb');
+      await read(cubit);
+      expect(cubit.state.phase, UsbUpdatePhase.list);
+      verify(() => updates.discardPackage('/staging/segno.raucb')).called(1);
       verifyNever(() => updates.installPackage(any()));
     });
   });

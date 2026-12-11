@@ -24,42 +24,43 @@ part 'notices_state.dart';
 ///
 /// While the Power screen is up ([setHeld]) passing messages are dropped,
 /// and the must-act ones and the one-time explanations wait behind it.
-class NoticesCubit extends Cubit<NoticesState> {
-  /// Creates a [NoticesCubit] with nothing on screen.
+class NoticesCubitOf<L>({Stopwatch Function()? stopwatch})
+    extends Cubit<NoticesStateOf<L>> {
+  /// Creates a [NoticesCubitOf] with nothing on screen.
   ///
   /// [stopwatch] times each message's age. The default runs on the zone's
   /// clock, which a test fakes; the app passes [Stopwatch.new], the
   /// monotonic one the console's clock steps cannot bend.
-  new({Stopwatch Function()? stopwatch})
-    : _stopwatch = stopwatch ?? (() => clock.stopwatch()),
-      super(const NoticesState());
+  this : super(NoticesStateOf<L>());
 
-  final Stopwatch Function() _stopwatch;
+  final Stopwatch Function() _stopwatch =
+      stopwatch ?? (() => clock.stopwatch());
 
   int _serial = 0;
   Timer? _messageTimer;
 
   /// One-time explanations waiting for the one on screen to go by.
-  final _waiting = <Notice>[];
+  final _waiting = <NoticeOf<L>>[];
   final _trackTimers = <int, Timer>{};
 
-  ShownNotice _shown(Notice notice) => ShownNotice(
+  ShownNoticeOf<L> _shown(NoticeOf<L> notice) => ShownNoticeOf<L>(
     notice: notice,
     serial: ++_serial,
     age: _stopwatch()..start(),
   );
 
-  /// Shows [notice] in the top bar for its [Notice.duration].
+  /// Shows [notice] in the top bar for its [NoticeOf.duration].
   ///
-  /// The same id again restarts the time in place. Anything else replaces
-  /// whatever is up, except a one-time explanation ([Notice.explains]): each
+  /// The same id again restarts the time in place, including a brief
+  /// confirmation's settle. Anything else replaces
+  /// whatever is up, except a one-time explanation ([NoticeOf.explains]): each
   /// is said once in the console's life, so none is ever lost. One that
   /// arrives while another is up, or while the Power screen holds the
   /// notices, waits its turn; one that another message replaces is said
-  /// again, whole, after it. A detailed message ([Notice.detailed]) goes up
+  /// again, whole, after it. A detailed message ([NoticeOf.detailed]) goes up
   /// at once like any other, and is kept the same way: cut short, it is
   /// said again after.
-  void show(Notice notice) {
+  void show(NoticeOf<L> notice) {
     assert(
       notice.tone != NoticeTone.critical,
       'A message that goes by itself is never critical; raise it instead.',
@@ -83,9 +84,10 @@ class NoticesCubit extends Cubit<NoticesState> {
   }
 
   /// A message never lost to another: an explanation, or detail to read.
-  static bool _kept(Notice notice) => notice.explains || notice.detailed;
+  static bool _kept(NoticeOf<Object?> notice) =>
+      notice.explains || notice.detailed;
 
-  void _wait(Notice notice, {bool first = false}) {
+  void _wait(NoticeOf<L> notice, {bool first = false}) {
     _waiting.removeWhere((waiting) => waiting.id == notice.id);
     if (first) {
       _waiting.insert(0, notice);
@@ -94,10 +96,10 @@ class NoticesCubit extends Cubit<NoticesState> {
     }
   }
 
-  void _present(Notice notice) {
+  void _present(NoticeOf<L> notice) {
     final shown = _shown(notice);
     _messageTimer?.cancel();
-    _messageTimer = Timer(notice.duration, () {
+    _messageTimer = Timer(notice.onScreen, () {
       if (state.message?.serial != shown.serial) return;
       emit(state._copyWith(message: () => null));
       _presentWaiting();
@@ -111,8 +113,8 @@ class NoticesCubit extends Cubit<NoticesState> {
     _present(_waiting.removeAt(0));
   }
 
-  /// Shows [notice] on [channel]'s card for its [Notice.duration].
-  void showOnTrack(int channel, Notice notice) {
+  /// Shows [notice] on [channel]'s card for its [NoticeOf.duration].
+  void showOnTrack(int channel, NoticeOf<L> notice) {
     assert(
       notice.tone != NoticeTone.critical,
       'A message that goes by itself is never critical; raise it instead.',
@@ -120,7 +122,7 @@ class NoticesCubit extends Cubit<NoticesState> {
     if (state.held || _standing(notice.id)) return;
     final shown = _shown(notice);
     _trackTimers[channel]?.cancel();
-    _trackTimers[channel] = Timer(notice.duration, () {
+    _trackTimers[channel] = Timer(notice.onScreen, () {
       if (state.tracks[channel]?.serial != shown.serial) return;
       _trackTimers.remove(channel);
       emit(state._copyWith(tracks: Map.of(state.tracks)..remove(channel)));
@@ -131,7 +133,7 @@ class NoticesCubit extends Cubit<NoticesState> {
   /// Makes [notice] a must-act message until [clear] is called with its id.
   ///
   /// Raising an id that stands replaces it and makes it the newest.
-  void raise(Notice notice) {
+  void raise(NoticeOf<L> notice) {
     final shown = _shown(notice);
     _waiting.removeWhere((waiting) => waiting.id == notice.id);
     final message = state.message?.notice.id == notice.id
@@ -197,8 +199,8 @@ class NoticesCubit extends Cubit<NoticesState> {
   bool _standing(String id) =>
       state.banners.any((banner) => banner.notice.id == id);
 
-  Map<int, ShownNotice> _tracksWithout(String id) {
-    final kept = <int, ShownNotice>{};
+  Map<int, ShownNoticeOf<L>> _tracksWithout(String id) {
+    final kept = <int, ShownNoticeOf<L>>{};
     for (final entry in state.tracks.entries) {
       if (entry.value.notice.id == id) {
         _trackTimers.remove(entry.key)?.cancel();

@@ -1,5 +1,5 @@
 import 'package:console_facts_client/src/console_facts_client.dart';
-import 'package:console_facts_client/src/console_facts_models.dart';
+import 'package:console_facts_client/src/console_facts_reading.dart';
 
 /// The rig the mockups draw, down to the numbers.
 ///
@@ -33,9 +33,9 @@ class FakeConsoleFactsClient implements ConsoleFactsClient {
   /// What [retiredBluetoothPairings] answers.
   final int bluetoothPairings;
 
-  /// Captures younger than this are kept by [deleteCapturesOlderThan] at the
-  /// 30-day setting the face offers — so the delete has something left to
-  /// report and the re-read has something different to show.
+  /// Captures younger than this are kept by [removeCaptures] at the 30-day
+  /// setting the face offers — so the delete has something left to report
+  /// and the re-read has something different to show.
   static const _recentCaptureBytes = 2100000000;
 
   var _captureBytes = 6200000000;
@@ -50,9 +50,10 @@ class FakeConsoleFactsClient implements ConsoleFactsClient {
   bool get isSupported => true;
 
   @override
-  Future<StorageUsage> storage() async {
+  Future<StorageReading> storage() async {
     await _wait();
-    return StorageUsage(
+    return (
+      known: true,
       sessionBytes: 41600000000,
       captureBytes: _captureBytes,
       pluginBytes: 1100000000,
@@ -63,19 +64,19 @@ class FakeConsoleFactsClient implements ConsoleFactsClient {
   }
 
   @override
-  Future<ConsoleFacts> facts() async {
+  Future<ConsoleFactsReading> facts() async {
     await _wait();
-    return const ConsoleFacts(
+    return (
       name: 'VAMP 16',
       serial: 'VMP-16-0042',
       systemImage: 'Yocto scarthgap · kernel 6.12-rt',
-      panels: ['Segno 15.6', 'Segno 7'],
-      lastFlashed: ConsoleBoardFlash(firmware: '1.4', protocol: 8),
+      panels: const ['Segno 15.6', 'Segno 7'],
+      lastFlashed: (firmware: '1.4', protocol: 8),
     );
   }
 
   @override
-  Future<int> deleteCapturesOlderThan(int days) async {
+  Future<int> removeCaptures(int days) async {
     await _wait();
     final removed = _staleCaptures;
     if (removed == 0) return 0;

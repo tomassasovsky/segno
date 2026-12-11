@@ -9,6 +9,9 @@ environment:
   sdk: ^3.14.0
 
 dependencies:
+  # Re-exported from lib/system.dart for the composition root only.
+  kernel_facts_client:
+    path: ../kernel_facts_client
   meta: ^1.16.0
 
 dev_dependencies:

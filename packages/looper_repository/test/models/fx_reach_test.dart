@@ -5,6 +5,8 @@ const _input = FxAddress(stage: FxStage.input);
 const _a = FxSwitchKey.rack(_input, 'a');
 const _b = FxSwitchKey.rack(_input, 'b');
 const _c = FxSwitchKey.slot(_input, 'c');
+const _gain = FxParamKey(_input, 'eq', 4);
+const _layout = FxParamKey(_input, 'eq', 14);
 
 void main() {
   group('FxReach', () {
@@ -88,6 +90,39 @@ void main() {
     });
   });
 
+  group('FxReach.moved (SEG-129)', () {
+    test("gathers every control's settings by the effect they are on", () {
+      final reach = FxReach([
+        FxControlReach(whenOn: {_a}, moves: {_gain}),
+        FxControlReach(moves: {_layout, const FxParamKey(_input, 'x', 2)}),
+      ]);
+      expect(reach.moved(_input, 'eq'), {4, 14});
+      expect(reach.moved(_input, 'x'), {2});
+      expect(reach.moved(_input, 'other'), isEmpty);
+      expect(
+        reach.moved(const FxAddress(stage: FxStage.output), 'eq'),
+        isEmpty,
+      );
+      expect(reach.moved(_input, null), isEmpty);
+      // Moving a setting switches nothing.
+      expect(reach.free, {_a});
+      expect(FxReach.none.moved(_input, 'eq'), isEmpty);
+    });
+
+    test('reaches that move different settings differ', () {
+      expect(
+        FxReach([
+          FxControlReach(moves: {_gain}),
+        ]),
+        isNot(
+          FxReach([
+            FxControlReach(moves: {_layout}),
+          ]),
+        ),
+      );
+    });
+  });
+
   group('fxReachShrinks', () {
     final pair = FxControlReach(whenOn: {_a}, whenOff: {_b});
     final console = FxControlReach(whenOn: {_c});
@@ -107,6 +142,41 @@ void main() {
       expect(fxReachShrinks([pair], const []), isTrue);
       // A switch set up with nothing on it takes no reach.
       expect(fxReachShrinks([pair], [const FxControlReach(), pair]), isTrue);
+      // A control that moves fewer settings (SEG-129).
+      expect(
+        fxReachShrinks(
+          [
+            FxControlReach(moves: {_gain, _layout}),
+          ],
+          [
+            FxControlReach(moves: {_gain}),
+          ],
+        ),
+        isTrue,
+      );
+    });
+
+    test('a control that moves a setting more adds reach (SEG-129)', () {
+      expect(
+        fxReachShrinks(
+          [pair],
+          [
+            FxControlReach(whenOn: {_a}, whenOff: {_b}, moves: {_gain}),
+          ],
+        ),
+        isFalse,
+      );
+      expect(
+        fxReachShrinks(
+          [
+            FxControlReach(moves: {_gain}),
+          ],
+          [
+            FxControlReach(moves: {_layout}),
+          ],
+        ),
+        isFalse,
+      );
     });
 
     test('a new control, or one more on a side, adds reach', () {

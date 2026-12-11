@@ -6,7 +6,8 @@ the settled loops and the monitor and master state, finalizes the take into a
 `{exports}/perf-YYYYMMDD-HHMMSS/` bundle, starts the offline render of stems,
 and recovers takes that a crash or power loss left unfinished. It depends on
 the `AudioEngine` interface from `segno_engine`, never on `NativeAudioEngine`,
-and on `wav_codec`. The app's performance recorder, session, control and
+on `wav_codec`, and on `daw_export` for the take's DAW project
+(`writeDawProject`). The app's performance recorder, session, control and
 Library cubits use it.
 
 ## Usage
@@ -18,6 +19,8 @@ final performance = PerformanceRepository(
   engine: engine,
   exportsRoot: () async => '$documents/exports',
   guards: guardRegistry,
+  storageIo: NativeStorageIo.new,
+  bootId: readBootId, // this boot's kernel id; '' trusts only the checkpoint
 );
 
 await performance.runBootRecovery(); // once, at startup

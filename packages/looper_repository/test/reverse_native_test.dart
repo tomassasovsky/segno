@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:segno_engine/segno_engine.dart' show PumpedNativeEngine;
 
 import 'helpers/output_peak.dart';
@@ -36,10 +37,10 @@ void main() {
         0,
         Float32List.fromList(List.generate(128, (i) => i / 128)),
       ),
-      EngineResult.ok,
+      le.EngineResult.ok,
     );
-    expect(engine.commitSession(128, loopBeats: 0), EngineResult.ok);
-    expect(engine.play(), EngineResult.ok);
+    expect(engine.commitSession(128, loopBeats: 0), le.EngineResult.ok);
+    expect(engine.play(), le.EngineResult.ok);
     engine.pump(frames: 0);
   });
   tearDown(() async {
@@ -72,7 +73,7 @@ void main() {
     ticks.add(null);
     expect(repository.state.tracks[0].reversed, isTrue);
     expect(repository.record(), EngineResult.reversed);
-    expect(engine.snapshot().tracks[0].state, TrackState.playing);
+    expect(engine.snapshot().tracks[0].state, le.TrackState.playing);
     final back = repository.toggleReverse(channel: 0);
     engine.pump(frames: 1);
     expect(await back, EngineResult.ok);
@@ -80,7 +81,7 @@ void main() {
     expect(repository.state.tracks[0].reversed, isFalse);
     expect(repository.record(), EngineResult.ok);
     engine.pump(frames: 1);
-    expect(engine.snapshot().tracks[0].state, TrackState.overdubbing);
+    expect(engine.snapshot().tracks[0].state, le.TrackState.overdubbing);
   });
 
   Future<void> reverseTrack0() async {
@@ -166,8 +167,8 @@ void main() {
         callback.cancel();
       }
       final recalled = engine.snapshot().tracks;
-      expect(recalled[0].state, TrackState.stopped);
-      expect(recalled[1].state, TrackState.stopped);
+      expect(recalled[0].state, le.TrackState.stopped);
+      expect(recalled[1].state, le.TrackState.stopped);
       expect(recalled[0].reversed, isTrue);
       expect(recalled[1].reversed, isFalse);
       expect(repository.play(), EngineResult.ok);

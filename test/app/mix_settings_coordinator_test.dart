@@ -4,13 +4,17 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
-import 'package:segno/control/binding/control_value_resolver.dart';
+import 'package:segno/control/binding/control_rig.dart';
+import 'package:segno/control/binding/control_rig_reader.dart';
 import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno_engine/segno_engine.dart'
     show EngineMixSettings, EngineSnapshot, TrackSnapshot;
-import 'package:segno_engine/segno_engine.dart' as engine show LatencyState;
+import 'package:segno_engine/segno_engine.dart'
+    as engine
+    show EngineResult, LatencyState, TrackState;
 
 import '../../packages/looper_repository/test/helpers/fake_audio_engine.dart';
+import '../helpers/test_log.dart';
 
 class _Persistence implements MixSettingsPersistence {
   String? durable = 'exact prior durable value';
@@ -60,7 +64,7 @@ EngineSnapshot _rig({int trackCount = 8}) => EngineSnapshot(
   tracks: [
     for (var channel = 0; channel < trackCount; channel++)
       const TrackSnapshot(
-        state: TrackState.empty,
+        state: engine.TrackState.empty,
         volume: 1,
         muted: false,
         lengthFrames: 0,
@@ -77,7 +81,7 @@ class _LifecycleAudio extends FakeAudioEngine {
   void Function()? afterMix;
 
   @override
-  EngineResult setMix(EngineMixSettings value) {
+  engine.EngineResult setMix(EngineMixSettings value) {
     final result = super.setMix(value);
     final action = afterMix;
     afterMix = null;
@@ -117,6 +121,7 @@ void main() {
     persistence = _Persistence();
     device = 'rig A';
     coordinator = MixSettingsCoordinator(
+      log: silentLog,
       repository: repository,
       persistence: persistence,
       device: () => device,
@@ -266,7 +271,7 @@ void main() {
       ];
       for (final target in targets) {
         expect(
-          repository.valueTargetResolves(target),
+          LooperRigReads(repository).valueResolves(target),
           isTrue,
           reason: target.toString(),
         );
@@ -617,6 +622,128 @@ void main() {
     expect(audio.calls, isNot(contains('setMix')));
   });
 
+  group('instrument sources (#1197)', () {
+    const keys = LiveSource.instrument(
+      slot: 0,
+      instrument: 'keys-1',
+      name: 'Electric keys',
+    );
+    const slot0 = kInstrumentSourceBase;
+
+    test('level, pan and routes accept a slot holding an instrument', () async {
+      repository.setInstrumentSources(const [keys]);
+      expect(
+        (await coordinator.setMonitorVolume(input: slot0, volume: .75)).isOk,
+        isTrue,
+      );
+      expect(
+        (await coordinator.setInputPan(input: slot0, pan: -.4)).isOk,
+        isTrue,
+      );
+      expect(
+        (await coordinator.setRecordingInput(
+          channel: 1,
+          input: slot0,
+          selected: true,
+        )).isOk,
+        isTrue,
+      );
+      final saved = persistence.candidates.last;
+      expect(saved.monitorLevels[slot0], .75);
+      expect(saved.inputSetup.panOf(slot0), -.4);
+      expect(saved.laneInputs.values, contains(slot0));
+      expect(audio.monitorVolume[slot0], .75);
+      expect(audio.monitorPan[slot0], -.4);
+    });
+
+    test('an empty slot is refused; a device channel is still bounded by '
+        'the device', () async {
+      expect(
+        (await coordinator.setMonitorVolume(input: slot0, volume: .75)).isOk,
+        isFalse,
+      );
+      expect(
+        (await coordinator.setInputPan(input: slot0, pan: .2)).isOk,
+        isFalse,
+      );
+      expect(
+        (await coordinator.setRecordingInput(
+          channel: 0,
+          input: slot0,
+          selected: true,
+        )).isOk,
+        isFalse,
+      );
+      expect(
+        (await coordinator.setRecordingInput(
+          channel: 0,
+          input: kMaxChannels - 1,
+          selected: true,
+        )).isOk,
+        isFalse,
+      );
+      expect(persistence.candidates, isEmpty);
+    });
+
+    test('trim, pairs and balance stay physical', () async {
+      repository.setInstrumentSources(const [keys]);
+      expect(
+        (await coordinator.setInputTrimDb(input: slot0, db: 3)).isOk,
+        isFalse,
+      );
+      expect(
+        (await coordinator.setInputPair(input: slot0, paired: true)).isOk,
+        isFalse,
+      );
+      expect(
+        (await coordinator.setPairBalance(input: slot0, balance: .5)).isOk,
+        isFalse,
+      );
+    });
+
+    test('a binding keyed by the instrument writes the slot that holds it, '
+        'and nothing once it is gone', () async {
+      const level = InstrumentLevelTarget('keys-1');
+      const pan = InstrumentPanTarget('keys-1');
+      repository.setInstrumentSources(const [keys]);
+      final written = await coordinator.setControllerValues({
+        level: .5,
+        pan: pan.fromDomain(-.5),
+      });
+      expect(written.isOk, isTrue);
+      expect(repository.mixSettingsSnapshot.monitorLevels[slot0], .5);
+      expect(repository.inputSetup.panOf(slot0), -.5);
+      // Another instrument now holds slot 0: the old binding does not
+      // follow the slot.
+      repository.setInstrumentSources(const [
+        LiveSource.instrument(slot: 0, instrument: 'keys-2', name: 'Keys'),
+      ]);
+      expect((await coordinator.setControllerValues({level: 1})).isOk, isFalse);
+      expect(repository.mixSettingsSnapshot.monitorLevels[slot0], .5);
+    });
+
+    test('retiring clears the level, the pan and an empty track route, in '
+        'one saved revision', () async {
+      repository.setInstrumentSources(const [keys]);
+      await coordinator.setMonitorVolume(input: slot0, volume: .75);
+      await coordinator.setInputPan(input: slot0, pan: .3);
+      await coordinator.setRecordingInput(
+        channel: 2,
+        input: slot0,
+        selected: true,
+      );
+      final saves = persistence.candidates.length;
+      final result = await coordinator.retireSource(source: slot0);
+      expect(result.isOk, isTrue);
+      expect(persistence.candidates, hasLength(saves + 1));
+      final saved = persistence.candidates.last;
+      expect(saved.monitorLevels.containsKey(slot0), isFalse);
+      expect(saved.inputSetup.pan.containsKey(slot0), isFalse);
+      expect(saved.laneInputs.values, isNot(contains(slot0)));
+      expect((await coordinator.retireSource(source: 0)).isOk, isFalse);
+    });
+  });
+
   test('whole-track destination commits future slots in one mix', () async {
     final result = await coordinator.setTrackOutput(channel: 0, mask: 1);
     expect(result.isOk, isTrue);
@@ -670,7 +797,7 @@ void main() {
   );
 
   test('output native refusal restores prior durable checkpoint', () async {
-    audio.mixResult = EngineResult.notReady;
+    audio.mixResult = engine.EngineResult.notReady;
     final result = await coordinator.setOutputMono(bus: 0, mono: true);
     expect(result.status, MixSettingsStatus.rejected);
     expect(repository.outputSetup, const OutputSetup());
@@ -682,7 +809,7 @@ void main() {
     'output native refusal restores a genuinely absent checkpoint',
     () async {
       persistence.durable = null;
-      audio.mixResult = EngineResult.notReady;
+      audio.mixResult = engine.EngineResult.notReady;
       final result = await coordinator.setOutputMute(bus: 0, muted: true);
       expect(result.status, MixSettingsStatus.rejected);
       expect(repository.outputSetup, const OutputSetup());
@@ -792,7 +919,7 @@ void main() {
 
   test('failed output rollback stops audio until recovery succeeds', () async {
     persistence.refuseRestore = true;
-    audio.mixResult = EngineResult.notReady;
+    audio.mixResult = engine.EngineResult.notReady;
     final result = await coordinator.setOutputBalance(bus: 0, balance: .7);
     expect(result.status, MixSettingsStatus.recoveryRequired);
     expect(repository.outputSetup, const OutputSetup());
@@ -801,7 +928,7 @@ void main() {
     persistence.refuseRestore = false;
     expect((await coordinator.recover()).isOk, isTrue);
     expect(persistence.durable, 'exact prior durable value');
-    audio.mixResult = EngineResult.ok;
+    audio.mixResult = engine.EngineResult.ok;
     expect(repository.startEngine(const EngineConfig()), EngineResult.ok);
   });
 
@@ -867,7 +994,7 @@ void main() {
   test(
     'native admission refusal restores the exact previous durable value',
     () async {
-      audio.mixResult = EngineResult.notReady;
+      audio.mixResult = engine.EngineResult.notReady;
       final result = await coordinator.setInputPan(input: 0, pan: .8);
       expect(result.status, MixSettingsStatus.rejected);
       expect(persistence.restores, 1);
@@ -898,7 +1025,7 @@ void main() {
 
   test('rollback failure reports recovery and stops audio', () async {
     persistence.refuseRestore = true;
-    audio.mixResult = EngineResult.notReady;
+    audio.mixResult = engine.EngineResult.notReady;
     final errors = <MixSettingsOutcome>[];
     final watch = coordinator.failures.listen(errors.add);
     addTearDown(watch.cancel);
@@ -1121,7 +1248,7 @@ void main() {
           persistence.throwAfterWrite = true;
         }
         if (refusal == 'native admission') {
-          audio.mixResult = EngineResult.notReady;
+          audio.mixResult = engine.EngineResult.notReady;
         }
         if (refusal == 'callback') {
           audio

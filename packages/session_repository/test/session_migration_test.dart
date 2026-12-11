@@ -4,7 +4,6 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:operation_guards/operation_guards.dart';
-import 'package:segno_engine/segno_engine.dart';
 import 'package:session_repository/session_repository.dart';
 
 import 'helpers/fake_session_engine.dart';
@@ -39,6 +38,7 @@ void main() {
     engine: FakeSessionEngine(),
     clearPollInterval: Duration.zero,
     clearPollAttempts: 4,
+    syncDirectory: (_) {},
   );
 
   /// Copies fixture [name] into a fresh bundle directory.
@@ -499,7 +499,8 @@ void main() {
         liveSettings: () => _live,
       );
       expect(conversion!.fromVersion, 18);
-      expect(conversion.notes, isEmpty);
+      // Schema 19 filled nothing in; schema 20 adds no instruments.
+      expect(conversion.notes, ['instruments: defaulted']);
       expect(bundle.heardStems, isEmpty);
       for (final track in bundle.session.tracks) {
         for (final lane in track.lanes) {
@@ -508,8 +509,114 @@ void main() {
       }
     });
 
-    test('the current schema opens with no conversion', () async {
+    test('schema 19 opens with no instruments, and its routes and monitors '
+        'as they were (#1197)', () async {
       final dir = copyFixture('v19_heard');
+      final original = manifestOf(dir);
+      final (:bundle, :conversion) = await repo().open(
+        dir,
+        liveSettings: () => _live,
+      );
+      expect(conversion!.fromVersion, 19);
+      expect(conversion.notes, ['instruments: defaulted']);
+      expect(bundle.session.instruments, const SessionInstruments());
+      expect(conversion.manifest['instruments'], {
+        'definitions': <Object>[],
+        'tombstones': <Object>[],
+      });
+      // Nothing else changed: the converted manifest is the original with
+      // the new version and the new field.
+      expect({...conversion.manifest}..remove('instruments'), {
+        ...original,
+        'version': Session.formatVersion,
+      });
+      // And the session writes back byte for byte what schema 19 wrote,
+      // apart from the version and the new field, which comes last.
+      expect(
+        jsonEncode(bundle.session.toJson()),
+        jsonEncode({
+          ...original,
+          'version': Session.formatVersion,
+          'instruments': {'definitions': <Object>[], 'tombstones': <Object>[]},
+        }),
+      );
+    });
+
+    test('schema 19 drops the monitors, pans and lane routes on an '
+        'instrument source, with no instrument behind them (#1197)', () async {
+      final dir = copyFixture('v19_heard');
+      final file = File('$dir/${Session.manifestName}');
+      final written = manifestOf(dir);
+      final monitors = written['monitors'] as List<dynamic>;
+      final hardware = jsonDecode(jsonEncode(monitors.first)) as Map;
+      written
+        ..['monitors'] = [
+          ...monitors,
+          {...hardware, 'input': 32},
+          {...hardware, 'input': 39},
+        ]
+        ..['inputSetup'] = {
+          ...written['inputSetup'] as Map<String, dynamic>,
+          'pan': {'1': 0.25, '33': -0.5},
+        }
+        ..['laneInputs'] = {'3.0': 1, '3.1': 34};
+      file.writeAsStringSync(jsonEncode(written));
+
+      final (:bundle, :conversion) = await repo().open(
+        dir,
+        liveSettings: () => _live,
+      );
+
+      expect(conversion!.notes, [
+        'instruments: defaulted',
+        'monitors: dropped those on an instrument source',
+        'inputSetup.pan: dropped those on an instrument source',
+        'laneInputs: dropped routes from an instrument source',
+      ]);
+      final session = bundle.session;
+      expect(session.monitors.map((m) => m.input), [0, 1]);
+      expect(session.inputSetup.pan, {1: 0.25});
+      expect(session.laneInputs, {(3, 0): 1});
+
+      // Only a pan on an instrument source: the setup has no pan left.
+      final only = copyFixture('v19_heard');
+      final manifest = manifestOf(only)
+        ..['inputSetup'] = {
+          'pan': {'33': -0.5},
+        };
+      File('$only/${Session.manifestName}')
+          .writeAsStringSync(jsonEncode(manifest));
+      final opened = await repo().open(only, liveSettings: () => _live);
+      expect(opened.conversion!.manifest.containsKey('inputSetup'), isFalse);
+      expect(opened.bundle.session.inputSetup, const SessionInputSetup());
+    });
+
+    test('schema 20 opens with its instruments as they were: every one '
+        'played a patch, which keeps its keys (SEG-109)', () async {
+      final dir = copyFixture('v20_instruments');
+      final original = manifestOf(dir);
+      final (:bundle, :conversion) = await repo().open(
+        dir,
+        liveSettings: () => _live,
+      );
+      expect(conversion!.fromVersion, 20);
+      expect(conversion.notes, isEmpty);
+      expect(conversion.changes, isEmpty);
+      expect(conversion.manifest, {...original, 'version': 21});
+      final definitions = bundle.session.instruments.definitions;
+      expect(definitions.map((i) => i.sound), const [
+        SessionPatchSound(soundId: 'synth-bass', params: [30, 55, 70]),
+        SessionPatchSound(soundId: 'pad', params: [42, 60, 72]),
+      ]);
+      // It writes back byte for byte what schema 20 wrote, but the version.
+      expect(
+        jsonEncode(bundle.session.toJson()),
+        jsonEncode({...original, 'version': 21}),
+      );
+    });
+
+    test('the current schema opens with no conversion', () async {
+      final dir = copyFixture('v21_ableton');
       final before = snapshotOf(dir);
       final (:bundle, :conversion) = await repo().open(dir);
       expect(conversion, isNull);
@@ -565,13 +672,41 @@ void main() {
       expect(heard[1], isEmpty);
       expect(heard[2].take(2), [0.125, -0.125]);
       expect(bundle.heardStems.keys, [(0, 0)]);
+      // The instruments, and a lane and a live monitor on the pad's source
+      // (#1197).
+      final instruments = bundle.session.instruments;
+      expect(instruments.definitions.map((i) => i.name), [
+        'Bass',
+        'Pad',
+        'Drift bass',
+      ]);
+      // A Live device's sound, with the values Segno plays (SEG-109).
+      expect(
+        instruments.definitions[2].sound,
+        const SessionAbletonSound(
+          device: 'Drift',
+          preset: 'Bass One',
+          values: {
+            'Oscillator1_Type': 4,
+            'Filter_Frequency': 640,
+            'Envelope1_Release': 0.25,
+          },
+        ),
+      );
+      expect(instruments.definitions[1].midi.deviceId, isNotNull);
+      expect(instruments.definitions[1].midi.remaps.single.notes, [60, 64, 67]);
+      expect(instruments.tombstones, const [
+        SessionTombstone(slot: 3, name: 'Electric keys'),
+      ]);
+      expect(bundle.session.laneInputs[(3, 1)], 33);
+      expect(bundle.session.monitors.last.input, 33);
       expect(snapshotOf(dir), before);
     });
 
     test('the current schema stays strict: a track without a direction, a '
         'span or an anchor, a grid without its beats, a manifest without '
-        'its Audio & tempo settings, or a lane without its recorded input, '
-        'is refused, not defaulted', () {
+        'its Audio & tempo settings, a lane without its recorded input, or a '
+        'manifest without its instruments, is refused, not defaulted', () {
       for (final edit in <void Function(Map<String, dynamic>)>[
         (m) => ((m['tracks'] as List)[1] as Map).remove('reversed'),
         (m) => ((m['tracks'] as List)[1] as Map).remove('spanFrames'),
@@ -581,8 +716,9 @@ void main() {
         (m) => m.remove('recordedTempoBpm'),
         (m) => ((((m['tracks'] as List)[1] as Map)['lanes'] as List)[1] as Map)
             .remove('recordedInput'),
+        (m) => m.remove('instruments'),
       ]) {
-        final manifest = manifestOf(copyFixture('v19_heard'));
+        final manifest = manifestOf(copyFixture('v21_ableton'));
         edit(manifest);
         expect(
           () => decodeSessionManifest(jsonEncode(manifest)),
@@ -666,6 +802,7 @@ void main() {
       final repository = SessionRepository(
         guards: GuardRegistry(),
         engine: engine ?? FakeSessionEngine(),
+        syncDirectory: (_) {},
       );
       await expectLater(
         repository.open(dir, liveSettings: () => _live),
@@ -753,6 +890,7 @@ void main() {
       await SessionRepository(
         guards: GuardRegistry(),
         engine: newTake(),
+        syncDirectory: (_) {},
       ).save(dir, settings: const SessionSettings());
 
       expect(File('$dir/session.v7.json').existsSync(), isFalse);
@@ -762,6 +900,7 @@ void main() {
       await SessionRepository(
         guards: GuardRegistry(),
         engine: newTake(),
+        syncDirectory: (_) {},
       ).save(dir, settings: const SessionSettings());
       await expectOriginalOpens('$dir/session.v7', 'v7_master_full');
     });
@@ -772,6 +911,7 @@ void main() {
       await SessionRepository(
         guards: GuardRegistry(),
         engine: newTake(),
+        syncDirectory: (_) {},
       ).save(dir, settings: const SessionSettings());
 
       await expectOriginalOpens('$dir/session.v7', 'v7_master_full');
@@ -784,6 +924,7 @@ void main() {
       await SessionRepository(
         guards: GuardRegistry(),
         engine: newTake(),
+        syncDirectory: (_) {},
       ).save(dir, settings: const SessionSettings());
 
       await expectOriginalOpens('$dir/session.v1', 'v1_loopy_8547affe7');
@@ -810,6 +951,7 @@ void main() {
         guards: GuardRegistry(),
         engine: FakeSessionEngine(),
         sessionsRoot: () async => root,
+        syncDirectory: (_) {},
       );
 
       test('the next catalog read finishes keeping the original', () async {
@@ -819,6 +961,7 @@ void main() {
         await SessionRepository(
           guards: GuardRegistry(),
           engine: newTake(),
+          syncDirectory: (_) {},
         ).save(bundle, settings: const SessionSettings());
 
         await catalog().listSessions();
@@ -840,6 +983,7 @@ void main() {
         await SessionRepository(
           guards: GuardRegistry(),
           engine: newTake(),
+          syncDirectory: (_) {},
         ).save(bundle, settings: const SessionSettings());
         expect(Directory('$bundle.old/session.v7').existsSync(), isTrue);
 
@@ -865,6 +1009,7 @@ void main() {
         SessionRepository(
           guards: GuardRegistry(),
           engine: newTake(),
+          syncDirectory: (_) {},
         ).save(dir, settings: const SessionSettings()),
         throwsA(isA<FileSystemException>()),
       );

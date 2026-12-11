@@ -2,8 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:spawn_process/spawn_process.dart';
 import 'package:wifi_client/src/fake_wifi_client.dart';
+import 'package:wifi_client/src/run_helper.dart';
 import 'package:wifi_client/src/unsupported_wifi_client.dart';
 import 'package:wifi_client/src/wifi_client.dart';
 import 'package:wifi_client/src/wifi_exception.dart';
@@ -12,7 +12,13 @@ import 'package:wifi_client/src/wifi_models.dart';
 /// Production [WifiClient]: shells out to `/usr/bin/segno-wifi-ctl`.
 class SystemWifiClient implements WifiClient {
   /// Creates a [SystemWifiClient].
+  ///
+  /// [run] starts a helper that runs to completion, and [start] starts the
+  /// long-lived monitor. The composition root passes `runProcess` and a
+  /// wrapper around `startProcess`.
   const new({
+    required this.run,
+    required this.start,
     this.helperPath = '/usr/bin/segno-wifi-ctl',
     this.holdPath = '/run/segno/wifi-hold',
   });
@@ -23,6 +29,14 @@ class SystemWifiClient implements WifiClient {
   /// The file `segno-wifi-retry` holds off on while it exists. It carries this
   /// process's PID, so a file left behind by a crashed app is ignored.
   final String holdPath;
+
+  /// How a one-shot helper is started. The composition root passes
+  /// `runProcess`.
+  final RunHelper run;
+
+  /// How the long-lived monitor is started. The composition root passes a
+  /// wrapper around `startProcess`.
+  final StartHelper start;
 
   @override
   bool get isSupported => File(helperPath).existsSync();
@@ -54,12 +68,12 @@ class SystemWifiClient implements WifiClient {
   @override
   Stream<void> changes() {
     if (!isSupported) return const Stream.empty();
-    SpawnedProcess? process;
+    RunningHelper? process;
     var cancelled = false;
     late final StreamController<void> controller;
     Future<void> run() async {
       try {
-        final started = await startProcess(helperPath, const ['monitor']);
+        final started = await start(helperPath, const ['monitor']);
         if (cancelled) {
           started.kill();
           return;
@@ -165,7 +179,7 @@ class SystemWifiClient implements WifiClient {
     String? stdin,
     String secret = '',
   }) async {
-    final result = await runProcess(helperPath, args, stdin: stdin);
+    final result = await run(helperPath, args, stdin: stdin);
     final stdout = result.stdout as String;
     if (result.exitCode == 0) return stdout;
     var err = (result.stderr as String).trim();
@@ -213,10 +227,16 @@ const kFakeRadios = bool.fromEnvironment('SEGNO_FAKE_RADIOS');
 
 /// Factory: fake stack when [kFakeRadios], else the real helper on Linux when
 /// present, else unsupported.
-WifiClient createWifiClient() {
+///
+/// [run] and [start] are how the real helper is started. They are ignored
+/// when this build uses the fake stack or has no helper.
+WifiClient createWifiClient({
+  required RunHelper run,
+  required StartHelper start,
+}) {
   if (kFakeRadios) return FakeWifiClient();
   if (!Platform.isLinux) return const UnsupportedWifiClient();
-  const system = SystemWifiClient();
+  final system = SystemWifiClient(run: run, start: start);
   if (!File(system.helperPath).existsSync()) {
     return const UnsupportedWifiClient();
   }

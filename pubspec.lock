@@ -9,6 +9,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "111.0.0"
+  ableton_preset:
+    dependency: "direct dev"
+    description:
+      path: "packages/ableton_preset"
+      relative: true
+    source: path
+    version: "0.1.0"
   analyzer:
     dependency: "direct dev"
     description:
@@ -17,6 +24,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "14.7.0"
+  appliance_client:
+    dependency: transitive
+    description:
+      path: "packages/appliance_client"
+      relative: true
+    source: path
+    version: "0.1.0"
   archive:
     dependency: transitive
     description:
@@ -41,6 +55,20 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.13.1"
+  audio_values:
+    dependency: transitive
+    description:
+      path: "packages/audio_values"
+      relative: true
+    source: path
+    version: "0.1.0"
+  audio_values_engine:
+    dependency: transitive
+    description:
+      path: "packages/audio_values_engine"
+      relative: true
+    source: path
+    version: "0.1.0"
   backing_repository:
     dependency: "direct main"
     description:
@@ -76,10 +104,10 @@ packages:
     dependency: "direct dev"
     description:
       name: bloc_tools
-      sha256: bd42320558783de232e7f9de291cfac0062664ece362179baec8a667acf819b8
+      sha256: "7de8a2053680b7e74bc6dec833fc8c328acc1b10c66e92dca03cc9705c60c66e"
       url: "https://pub.dev"
     source: hosted
-    version: "0.1.0-dev.25"
+    version: "0.1.0-dev.26"
   boolean_selector:
     dependency: transitive
     description:
@@ -89,9 +117,16 @@ packages:
     source: hosted
     version: "2.1.2"
   brightness_client:
-    dependency: "direct main"
+    dependency: "direct dev"
     description:
       path: "packages/brightness_client"
+      relative: true
+    source: path
+    version: "0.1.0"
+  brightness_repository:
+    dependency: "direct main"
+    description:
+      path: "packages/brightness_repository"
       relative: true
     source: path
     version: "0.1.0"
@@ -152,9 +187,23 @@ packages:
     source: hosted
     version: "1.19.1"
   console_facts_client:
-    dependency: "direct main"
+    dependency: "direct dev"
     description:
       path: "packages/console_facts_client"
+      relative: true
+    source: path
+    version: "0.1.0"
+  console_facts_repository:
+    dependency: "direct main"
+    description:
+      path: "packages/console_facts_repository"
+      relative: true
+    source: path
+    version: "0.1.0"
+  console_services_repository:
+    dependency: "direct main"
+    description:
+      path: "packages/console_services_repository"
       relative: true
     source: path
     version: "0.1.0"
@@ -162,6 +211,13 @@ packages:
     dependency: "direct main"
     description:
       path: "packages/controller_repository"
+      relative: true
+    source: path
+    version: "0.1.0"
+  controller_source:
+    dependency: transitive
+    description:
+      path: "packages/controller_source"
       relative: true
     source: path
     version: "0.1.0"
@@ -221,7 +277,7 @@ packages:
     source: hosted
     version: "3.1.14"
   daw_export:
-    dependency: "direct main"
+    dependency: "direct dev"
     description:
       path: "packages/daw_export"
       relative: true
@@ -252,7 +308,7 @@ packages:
     source: hosted
     version: "1.3.3"
   ffi:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: ffi
       sha256: "6d7fd89431262d8f3125e81b50d3847a091d846eafcd4fdb88dd06f36d705a45"
@@ -322,9 +378,16 @@ packages:
     source: sdk
     version: "0.0.0"
   fx_catalogue:
-    dependency: "direct main"
+    dependency: "direct dev"
     description:
       path: "packages/fx_catalogue"
+      relative: true
+    source: path
+    version: "0.1.0"
+  fx_catalogue_repository:
+    dependency: "direct main"
+    description:
+      path: "packages/fx_catalogue_repository"
       relative: true
     source: path
     version: "0.1.0"
@@ -368,6 +431,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "4.1.2"
+  instrument_art:
+    dependency: "direct main"
+    description:
+      path: "packages/instrument_art"
+      relative: true
+    source: path
+    version: "0.1.0"
   instrument_repository:
     dependency: "direct main"
     description:
@@ -436,6 +506,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.0.3"
+  kernel_facts_client:
+    dependency: transitive
+    description:
+      path: "packages/kernel_facts_client"
+      relative: true
+    source: path
+    version: "0.1.0"
   leak_tracker:
     dependency: transitive
     description:
@@ -469,7 +546,7 @@ packages:
     source: hosted
     version: "1.0.1"
   local_storage_client:
-    dependency: transitive
+    dependency: "direct dev"
     description:
       path: "packages/local_storage_client"
       relative: true
@@ -547,20 +624,13 @@ packages:
     source: hosted
     version: "1.11.1"
   meta:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: meta
       sha256: "307249ce4ff29d58a18e97f6345f539382eb9c9c29ecda628900f31de0443dd9"
       url: "https://pub.dev"
     source: hosted
     version: "1.19.0"
-  midi_client:
-    dependency: "direct dev"
-    description:
-      path: "packages/midi_client"
-      relative: true
-    source: path
-    version: "0.1.0"
   midi_device_repository:
     dependency: "direct main"
     description:
@@ -741,6 +811,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "6.5.4"
+  power_key_client:
+    dependency: "direct dev"
+    description:
+      path: "packages/power_key_client"
+      relative: true
+    source: path
+    version: "0.1.0"
   process:
     dependency: transitive
     description:
@@ -781,6 +858,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.2.0"
+  readout_repository:
+    dependency: "direct main"
+    description:
+      path: "packages/readout_repository"
+      relative: true
+    source: path
+    version: "0.1.0"
   record_use:
     dependency: transitive
     description:
@@ -793,6 +877,20 @@ packages:
     dependency: "direct main"
     description:
       path: "packages/routing_graph"
+      relative: true
+    source: path
+    version: "0.1.0"
+  screen_capture_client:
+    dependency: transitive
+    description:
+      path: "packages/screen_capture_client"
+      relative: true
+    source: path
+    version: "0.1.0"
+  screen_link_client:
+    dependency: "direct dev"
+    description:
+      path: "packages/screen_link_client"
       relative: true
     source: path
     version: "0.1.0"
@@ -935,7 +1033,7 @@ packages:
     source: hosted
     version: "1.10.2"
   spawn_process:
-    dependency: "direct main"
+    dependency: transitive
     description:
       path: "packages/spawn_process"
       relative: true
@@ -980,6 +1078,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.3.1"
+  systemd_notify_client:
+    dependency: transitive
+    description:
+      path: "packages/systemd_notify_client"
+      relative: true
+    source: path
+    version: "0.1.0"
   term_glyph:
     dependency: transitive
     description:
@@ -1021,9 +1126,16 @@ packages:
     source: hosted
     version: "0.18.0"
   touch_calibration_client:
-    dependency: "direct main"
+    dependency: "direct dev"
     description:
       path: "packages/touch_calibration_client"
+      relative: true
+    source: path
+    version: "0.1.0"
+  touch_calibration_repository:
+    dependency: "direct main"
+    description:
+      path: "packages/touch_calibration_repository"
       relative: true
     source: path
     version: "0.1.0"
@@ -1035,6 +1147,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.4.0"
+  uart_client:
+    dependency: transitive
+    description:
+      path: "packages/uart_client"
+      relative: true
+    source: path
+    version: "0.1.0"
   update_repository:
     dependency: "direct main"
     description:
@@ -1107,7 +1226,7 @@ packages:
     source: hosted
     version: "3.1.6"
   usb_storage_client:
-    dependency: "direct main"
+    dependency: "direct dev"
     description:
       path: "packages/usb_storage_client"
       relative: true

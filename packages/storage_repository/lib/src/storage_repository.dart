@@ -4,17 +4,24 @@ import 'dart:math';
 
 import 'package:meta/meta.dart';
 import 'package:operation_guards/operation_guards.dart';
-import 'package:segno_engine/segno_engine.dart' show VolumeSpace;
 import 'package:segno_engine/segno_engine.dart'
     as engine
-    show NativeStorageIo, RenameOutcome, StorageIo;
+    show RenameOutcome, StorageIo;
+import 'package:storage_repository/src/copy_names.dart';
+import 'package:storage_repository/src/drive_export.dart';
 import 'package:storage_repository/src/models/conflict_policy.dart';
 import 'package:storage_repository/src/models/eject_outcome.dart';
 import 'package:storage_repository/src/models/removable_volume.dart';
 import 'package:storage_repository/src/models/storage_destination.dart';
 import 'package:storage_repository/src/models/storage_failure.dart';
+import 'package:storage_repository/src/models/storage_volume.dart';
 import 'package:storage_repository/src/write_lease.dart';
+import 'package:storage_repository/src/yielding_read.dart';
 import 'package:usb_storage_client/usb_storage_client.dart';
+
+/// An update package file [StorageRepository.listUpdatePackages] found: the
+/// drive it is on, where it is, and its size.
+typedef UpdatePackageFile = ({int generation, String path, int sizeBytes});
 
 /// Copies [source] into [part] (created or truncated) and fsyncs it, so the
 /// bytes are on the device before the rename publishes the file. Polls
@@ -66,8 +73,7 @@ class StorageRepository implements ActiveOperationSource {
   /// local volume; null when the path cannot be measured). [_storageIo] is
   /// the engine's durable-publication primitives (#1198): a rename that never
   /// replaces and a directory sync, both things Dart cannot do itself (see
-  /// [copyFile]). It defaults to the engine's own, opened on the first copy,
-  /// so watching and measuring drives never needs the native library.
+  /// [copyFile]). The caller passes the engine's own.
   /// [guards] is the app's one guard table; the repository registers itself
   /// with it as a source, so the table sees its leases and eject however the
   /// table was made.
@@ -76,10 +82,11 @@ class StorageRepository implements ActiveOperationSource {
     required this._exportsRoot,
     required this._volumeSpace,
     required GuardRegistry guards,
-    this._storageIo,
+    required this._storageIo,
     this.ejectTimeout = const Duration(seconds: 20),
     this.ejectServedTimeout = const Duration(minutes: 2),
     this.volumeLossGrace = const Duration(seconds: 10),
+    this.readerStopTimeout = const Duration(seconds: 5),
     @visibleForTesting CopyBytes? copyBytes,
   }) : _guards = guards,
        _copyBytes = copyBytes ?? copyChunks {
@@ -113,18 +120,31 @@ class StorageRepository implements ActiveOperationSource {
   /// detach runs, which can queue behind another drive's attach.
   final Duration volumeLossGrace;
 
+  /// How long an eject waits for the [YieldingRead]s on its volume to let
+  /// go before it asks the helper to unmount anyway.
+  final Duration readerStopTimeout;
+
   final UsbStorageClient _client;
   final Future<String> Function() _exportsRoot;
-  final VolumeSpace? Function(String path) _volumeSpace;
-  engine.StorageIo? _storageIo;
-  engine.StorageIo get _io => _storageIo ??= const engine.NativeStorageIo();
+  final StorageVolume? Function(String path) _volumeSpace;
+  final engine.StorageIo _storageIo;
   final GuardRegistry _guards;
   final CopyBytes _copyBytes;
 
   late final StreamSubscription<List<RemovableVolumeRecord>> _subscription;
   final _volumeListeners = <StreamController<List<RemovableVolume>>>{};
   final _phaseListeners = <StreamController<EjectPhase>>{};
+  final _readerListeners = <StreamController<Map<int, Set<ReadPurpose>>>>{};
   final _leases = <HeldLease>[];
+  final _readers = <YieldingRead>[];
+
+  /// The volume whose readers an eject is stopping before it files its
+  /// request; it reads `ejecting` meanwhile, and the guard table sees an
+  /// eject of it.
+  int? _quieting;
+
+  /// Whether [cancelEject] withdrew the eject while its readers stopped.
+  bool _quietCancelled = false;
   final _settledWaiters = <Completer<void>>[];
   final _liveParts = <String>{};
   final _sweptDirectories = <String>{};
@@ -159,13 +179,32 @@ class StorageRepository implements ActiveOperationSource {
   // In flight now, or taken by the helper and still unanswered after the
   // eject gave up waiting: either way the drive may be unmounting.
   bool _ejecting(int generation) =>
-      _eject?.generation == generation || _unanswered.containsKey(generation);
+      _eject?.generation == generation ||
+      _quieting == generation ||
+      _unanswered.containsKey(generation);
 
   /// Whether an eject is in flight: the current phase for each new listener,
   /// then every change.
   Stream<EjectPhase> get ejectPhase => _replaying(_phaseListeners, _phase);
 
-  EjectPhase _phase() => _eject == null ? EjectPhase.idle : EjectPhase.ejecting;
+  /// What each volume is being read for by reads that give way
+  /// ([beginYieldingRead]), by generation, for the Storage page: the
+  /// current map for each new listener, then every read beginning or
+  /// ending. A volume nobody reads is absent.
+  Stream<Map<int, Set<ReadPurpose>>> get readers =>
+      _replaying(_readerListeners, _readPurposes);
+
+  Map<int, Set<ReadPurpose>> _readPurposes() {
+    final purposes = <int, Set<ReadPurpose>>{};
+    for (final read in _readers) {
+      (purposes[read.generation] ??= {}).add(read.purpose);
+    }
+    return purposes;
+  }
+
+  EjectPhase _phase() => _eject == null && _quieting == null
+      ? EjectPhase.idle
+      : EjectPhase.ejecting;
 
   // One controller per listener, seeded inside onListen: nothing that
   // happens between subscribing and the first event can be missed.
@@ -204,6 +243,14 @@ class StorageRepository implements ActiveOperationSource {
         held.markLost(StorageFailure.volumeLost(target.generation));
       }
     }
+    // A read that gives way stops once its volume cannot be read.
+    for (final read in List.of(_readers)) {
+      final status = next[read.generation]?.status;
+      if (status != RemovableVolumeRecordStatus.mounted &&
+          status != RemovableVolumeRecordStatus.readOnly) {
+        read.requestStop();
+      }
+    }
     _records = next;
     // A taken eject that outlived the wait is over once the drive answers
     // (its record names the request, or turns ejected) or goes.
@@ -221,6 +268,14 @@ class StorageRepository implements ActiveOperationSource {
     final list = current;
     for (final listener in _volumeListeners) {
       listener.add(list);
+    }
+  }
+
+  void _publishReaders() {
+    final purposes = _readPurposes();
+    for (final listener in _readerListeners) {
+      // A read let go after [dispose] finds its listeners closed.
+      if (!listener.isClosed) listener.add(purposes);
     }
   }
 
@@ -244,7 +299,10 @@ class StorageRepository implements ActiveOperationSource {
 
   /// Whether a write or an eject is in progress (shutdown's guard, §7.8).
   bool get transferInFlight =>
-      _leases.isNotEmpty || _eject != null || _unanswered.isNotEmpty;
+      _leases.isNotEmpty ||
+      _eject != null ||
+      _quieting != null ||
+      _unanswered.isNotEmpty;
 
   /// Completes once no lease is held and no eject is in flight; at once when
   /// none is. Restart and shutdown wait on it before they halt (§7.8).
@@ -304,6 +362,48 @@ class StorageRepository implements ActiveOperationSource {
     );
     _leases.add(held);
     return held;
+  }
+
+  // ---- reads that give way ------------------------------------------------
+
+  /// The reads that give way held on volume [generation], for the Storage
+  /// page to name beside Eject (they never disable it).
+  List<YieldingRead> readersOn(int generation) => [
+    for (final read in _readers)
+      if (read.generation == generation) read,
+  ];
+
+  /// Begins a read of volume [generation] for [purpose] that gives way to
+  /// its eject ([YieldingRead]): no eject is refused for it. Null when the
+  /// volume cannot be read now: it is gone, not mounted or being ejected.
+  /// The reader must stop when [YieldingRead.stopRequested] completes and
+  /// [YieldingRead.release] it in every case.
+  YieldingRead? beginYieldingRead(int generation, ReadPurpose purpose) {
+    if (_ejecting(generation) || _mountedPath(generation) == null) {
+      return null;
+    }
+    final read = YieldingRead(
+      generation: generation,
+      purpose: purpose,
+      onRelease: (read) {
+        _readers.remove(read);
+        _publishReaders();
+      },
+    );
+    _readers.add(read);
+    _publishReaders();
+    return read;
+  }
+
+  /// Asks every reader on [generation] to stop and waits for them to let
+  /// go, for [readerStopTimeout] at most.
+  Future<void> _stopReaders(int generation) async {
+    final readers = readersOn(generation);
+    for (final read in readers) {
+      read.requestStop();
+    }
+    await Future.wait([for (final read in readers) read.released])
+        .timeout(readerStopTimeout, onTimeout: () => const []);
   }
 
   /// Runs [body] under a lease on [target] for [purpose], with the
@@ -378,7 +478,10 @@ class StorageRepository implements ActiveOperationSource {
   ///
   /// Refused with [EjectRefused] while any lease holds the volume, before any
   /// request is written, and with a [StateError] while another eject is in
-  /// flight. Otherwise files the request, reports [EjectPhase.ejecting], and
+  /// flight. A [YieldingRead] on the volume never refuses it: the eject
+  /// reports [EjectPhase.ejecting], asks the read to stop and waits for it
+  /// to let go ([readerStopTimeout] at most) before it files the request.
+  /// Otherwise files the request, reports [EjectPhase.ejecting], and
   /// completes with the outcome: safe to remove once the helper reports the
   /// volume ejected; failed with the helper's reason (`busy`, `error`), with
   /// `removed` if the drive is pulled first, with `error` if the request
@@ -400,22 +503,36 @@ class StorageRepository implements ActiveOperationSource {
   /// shutdown); the eject in flight is then reported through
   /// [activeOperations].
   Future<EjectOutcome> eject(int generation) async {
-    final holders = leasesOn(StorageDestination.removable(generation));
-    if (holders.isNotEmpty) throw EjectRefused(holders);
-    if (_eject != null) throw StateError('an eject is already in flight');
-    if (!_records.containsKey(generation)) {
-      return const EjectOutcome.failed('removed');
+    if (_refusedEject(generation) case final refused?) return refused;
+    if (readersOn(generation).isNotEmpty) {
+      _quieting = generation;
+      _quietCancelled = false;
+      _publishPhase();
+      _publishVolumes();
+      await _stopReaders(generation);
+      // From here to `_eject` below runs in one step, so no listener sees
+      // the eject end between the wait and the request.
+      _quieting = null;
+      void ended() {
+        _publishPhase();
+        _publishVolumes();
+        _notifySettled();
+      }
+
+      if (_quietCancelled) {
+        // Withdrawn while the readers stopped: nothing was filed, and the
+        // drive is readable again.
+        ended();
+        return const EjectOutcome.cancelled();
+      }
+      // The drive may have been pulled while the readers stopped. Nothing
+      // else can begin on it meanwhile: it reads `ejecting`, so a lease or
+      // a guard that conflicts with an eject is refused.
+      if (!_records.containsKey(generation)) {
+        ended();
+        return const EjectOutcome.failed('removed');
+      }
     }
-    if (_unanswered.containsKey(generation)) {
-      return const EjectOutcome.failed(stillEjecting);
-    }
-    _guards
-        .enter(
-          GuardKind.eject,
-          GuardScope.removable(generation),
-          purpose: ejectPurpose,
-        )
-        .release();
     final eject = _Eject(generation, _client.requestEject(generation));
     _eject = eject;
     _publishPhase();
@@ -455,12 +572,18 @@ class StorageRepository implements ActiveOperationSource {
   }
 
   /// Withdraws the eject in flight if the helper has not taken it yet, and
-  /// says whether it did; the eject then completes cancelled. `false` when
+  /// says whether it did; the eject then completes cancelled. An eject still
+  /// waiting for its volume's readers to stop has filed nothing, so it is
+  /// always withdrawn: it completes cancelled once they have. `false` when
   /// nothing is in flight, and when the helper has already taken the request:
   /// it is syncing and unmounting, the eject carries on and completes with
   /// the helper's answer, and a caller should say so rather than look as if
   /// the cancel worked.
   Future<bool> cancelEject() async {
+    if (_eject == null && _quieting != null) {
+      _quietCancelled = true;
+      return true;
+    }
     final eject = _eject;
     if (eject == null) return false;
     final String requestId;
@@ -483,8 +606,34 @@ class StorageRepository implements ActiveOperationSource {
   /// What an eject is called in the guard table.
   static const String ejectPurpose = 'eject';
 
-  /// The leases (as `transfer`) and the eject in flight or still unanswered
-  /// (as `eject`), for the guard table. Recording leases are left out: the
+  /// Why [eject] cannot go ahead for [generation] now, as it answers:
+  /// thrown when a lease, another eject or the guard table refuses it, an
+  /// outcome when the drive is gone or still ejecting; null when it may.
+  EjectOutcome? _refusedEject(int generation) {
+    final holders = leasesOn(StorageDestination.removable(generation));
+    if (holders.isNotEmpty) throw EjectRefused(holders);
+    if (_eject != null || _quieting != null) {
+      throw StateError('an eject is already in flight');
+    }
+    if (!_records.containsKey(generation)) {
+      return const EjectOutcome.failed('removed');
+    }
+    if (_unanswered.containsKey(generation)) {
+      return const EjectOutcome.failed(stillEjecting);
+    }
+    _guards
+        .enter(
+          GuardKind.eject,
+          GuardScope.removable(generation),
+          purpose: ejectPurpose,
+        )
+        .release();
+    return null;
+  }
+
+  /// The leases (as `transfer`) and the eject in flight, waiting for its
+  /// volume's readers, or still unanswered (as `eject`), for the guard
+  /// table. Recording leases are left out: the
   /// take reports itself as `capture`.
   @override
   Iterable<ActiveOperation> get activeOperations => [
@@ -495,7 +644,11 @@ class StorageRepository implements ActiveOperationSource {
           scope: _scopeOf(held.target),
           purpose: held.purpose.name,
         ),
-    for (final generation in {?_eject?.generation, ..._unanswered.keys})
+    for (final generation in {
+      ?_eject?.generation,
+      ?_quieting,
+      ..._unanswered.keys,
+    })
       ActiveOperation(
         kind: GuardKind.eject,
         scope: GuardScope.removable(generation),
@@ -538,7 +691,7 @@ class StorageRepository implements ActiveOperationSource {
   /// `freeBytes` is the filesystem's available figure, with NO reserve taken
   /// off: the Internal reserve ([internalReserveBytes]) applies only to
   /// [recordingTimeRemaining] and [lowInternalSpace].
-  Future<VolumeSpace?> space(StorageDestination destination) async {
+  Future<StorageVolume?> space(StorageDestination destination) async {
     final path = switch (destination) {
       InternalDestination() => _nearestExisting(await _exportsRoot()),
       RemovableDestination(:final generation) => _mountedPath(generation),
@@ -580,7 +733,7 @@ class StorageRepository implements ActiveOperationSource {
   /// The rule [lowInternalSpace] applies, for a reading of Internal a caller
   /// already holds (the Storage page reads it every few seconds and must not
   /// measure twice, or keep its own copy of the rule).
-  static bool isLowInternalSpace(VolumeSpace? internal) =>
+  static bool isLowInternalSpace(StorageVolume? internal) =>
       internal != null && internal.freeBytes < internalReserveBytes;
 
   /// Refuses a write to [destination] of files of [fileBytes] when one is
@@ -674,7 +827,7 @@ class StorageRepository implements ActiveOperationSource {
     String relativePath, {
     required ConflictPolicy onConflict,
   }) async {
-    final segments = _insideRoot(relativePath);
+    final segments = segmentsInsideRoot(relativePath);
     final held = acquire(destination, WritePurpose.copy);
     try {
       checkFileSizes(destination, [_lengthOf(sourcePath)]);
@@ -695,7 +848,7 @@ class StorageRepository implements ActiveOperationSource {
         if (held.isLost) throw const FileSystemException('volume lost');
         final target = _publish(part, wanted, onConflict);
         try {
-          _io.syncVolume(root);
+          _storageIo.syncVolume(root);
         } on FileSystemException catch (e) {
           // The file is in place and complete; only its durability is in
           // doubt. A pulled drive is still a lost volume (the sync carries
@@ -739,7 +892,7 @@ class StorageRepository implements ActiveOperationSource {
     try {
       final root = await _writeRoot(destination);
       try {
-        _io.syncVolume(root);
+        _storageIo.syncVolume(root);
       } on FileSystemException catch (e) {
         throw await _classify(e, destination, held);
       }
@@ -748,18 +901,90 @@ class StorageRepository implements ActiveOperationSource {
     }
   }
 
-  /// [relativePath]'s segments, or an [ArgumentError] when it is empty,
-  /// absolute, or has an empty, `.` or `..` segment.
-  static List<String> _insideRoot(String relativePath) {
-    final segments = relativePath.split('/');
-    if (segments.any((s) => s.isEmpty || s == '.' || s == '..')) {
-      throw ArgumentError.value(
-        relativePath,
-        'relativePath',
-        'must be a relative path inside the destination',
-      );
+  /// The prefix of every hidden entry an [exportToDrive] keeps in a folder:
+  /// its staging directory `<prefix><name>` and its aside
+  /// `<prefix><name>.old`.
+  static const String exportStagingPrefix = '.segno-export-';
+
+  /// Exports [plan] to the drive [generation] under [policy], all or nothing
+  /// ([DriveExport]), under a lease whose [purpose] the Storage page names
+  /// beside a disabled Eject. [onProgress] gets the share of bytes copied
+  /// after every file; [cancelled] is asked before every file and before the
+  /// swap. Returns the export's path on the drive, relative to its root: the
+  /// package directory, or the first file.
+  ///
+  /// Throws [NameConflict] (only under [ConflictPolicy.ask]), a
+  /// [StorageFailure], or [DriveExportCancelled]. A file larger than the
+  /// drive's filesystem holds is refused ([StorageFileTooLarge]) before
+  /// anything on the drive is touched.
+  ///
+  /// [onSwapStep] is called at each step of the swap (`aside <entry>` before
+  /// each move aside, `aside` once they are all aside, `placed <entry>` per
+  /// entry, then `committed`), so a test can fail one or see the disk then.
+  Future<String> exportToDrive(
+    DriveExportPlan plan, {
+    required int generation,
+    required ConflictPolicy policy,
+    required WritePurpose purpose,
+    void Function(double fraction)? onProgress,
+    bool Function()? cancelled,
+    @visibleForTesting void Function(String step)? onSwapStep,
+  }) => DriveExport(this, _storageIo).run(
+    plan,
+    generation: generation,
+    policy: policy,
+    purpose: purpose,
+    onProgress: onProgress,
+    cancelled: cancelled,
+    onSwapStep: onSwapStep,
+  );
+
+  /// The paths [plan] takes on a drive under [name], relative to its root:
+  /// the package directory, or each file.
+  static List<String> targetsOf(DriveExportPlan plan, String name) =>
+      plan.package
+      ? ['${plan.folder}/$name']
+      : [
+          for (final f in plan.files)
+            '${plan.folder}/${f.target.replaceAll('{name}', name)}',
+        ];
+
+  /// Where on a drive [listUpdatePackages] looks for update packages, besides
+  /// its root.
+  static const updatePackageFolder = 'segno-updates';
+
+  /// The update packages on [volumes] that can be read (#1270 Part 8): every
+  /// `*.raucb` file at a drive's root and in its [updatePackageFolder],
+  /// sorted by file name. A volume that is not readable, or a folder that
+  /// cannot be read, lists nothing.
+  Future<List<UpdatePackageFile>> listUpdatePackages(
+    List<RemovableVolume> volumes,
+  ) async {
+    final found = <UpdatePackageFile>[];
+    for (final volume in volumes) {
+      final mount = volume.mountPoint;
+      if (!volume.readable || mount == null) continue;
+      for (final folder in [mount, '$mount/$updatePackageFolder']) {
+        final directory = Directory(folder);
+        try {
+          if (!directory.existsSync()) continue;
+          await for (final entity in directory.list(followLinks: false)) {
+            if (entity is! File || !entity.path.endsWith('.raucb')) continue;
+            found.add((
+              generation: volume.generation,
+              path: entity.path,
+              sizeBytes: await entity.length(),
+            ));
+          }
+        } on FileSystemException {
+          continue;
+        }
+      }
     }
-    return segments;
+    String name(UpdatePackageFile file) =>
+        file.path.substring(file.path.lastIndexOf('/') + 1);
+    found.sort((a, b) => name(a).compareTo(name(b)));
+    return found;
   }
 
   /// Copies the update package at [sourcePath], on removable volume
@@ -806,7 +1031,7 @@ class StorageRepository implements ActiveOperationSource {
           if (stop()) throw const StorageFailure.io('cancelled');
           final written = '${directory.path}/$name';
           part.renameSync(written);
-          _io.syncDirectory(directory.path);
+          _storageIo.syncDirectory(directory.path);
           return written;
         } on StorageFailure {
           _discard(part);
@@ -888,14 +1113,8 @@ class StorageRepository implements ActiveOperationSource {
         }
         return wanted;
       case ConflictPolicy.keepBoth:
-        final slash = wanted.lastIndexOf('/');
-        final dot = wanted.lastIndexOf('.');
-        // `.hidden` and `name` have no extension; `take.wav` does.
-        final split = dot > slash + 1 ? dot : wanted.length;
-        final stem = wanted.substring(0, split);
-        final extension = wanted.substring(split);
         for (var n = 1; ; n++) {
-          final candidate = n == 1 ? wanted : '$stem ($n)$extension';
+          final candidate = keepBothName(wanted, n);
           if (_publishWithoutReplacing(part, candidate)) return candidate;
         }
     }
@@ -905,7 +1124,7 @@ class StorageRepository implements ActiveOperationSource {
   /// did. Through the engine's no-replace rename; where the filesystem cannot
   /// refuse a replacement, through an exclusive-create claim instead.
   bool _publishWithoutReplacing(File part, String path) {
-    switch (_io.renameWithoutReplacing(part.path, path)) {
+    switch (_storageIo.renameWithoutReplacing(part.path, path)) {
       case engine.RenameOutcome.renamed:
         return true;
       case engine.RenameOutcome.nameTaken:
@@ -1037,7 +1256,11 @@ class StorageRepository implements ActiveOperationSource {
   /// left to their holders.
   Future<void> dispose() async {
     await _subscription.cancel();
-    for (final listener in [..._volumeListeners, ..._phaseListeners]) {
+    for (final listener in [
+      ..._volumeListeners,
+      ..._phaseListeners,
+      ..._readerListeners,
+    ]) {
       await listener.close();
     }
   }

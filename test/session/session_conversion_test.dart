@@ -56,6 +56,7 @@ void main() {
     final opened = await SessionRepository(
       guards: GuardRegistry(),
       engine: engine,
+      syncDirectory: (_) {},
     ).open(copyFixture('v7_master_full'));
     final rig = rigFromBundle(opened.bundle);
 
@@ -107,17 +108,20 @@ void main() {
     'v17_anchor',
     'v18_recorded_input',
     'v19_heard',
+    'v20_instruments',
+    'v21_ableton',
   ]) {
     test('$name maps to a valid rig', () async {
       final opened = await SessionRepository(
         guards: GuardRegistry(),
         engine: engine,
+        syncDirectory: (_) {},
       ).open(copyFixture(name));
       final rig = rigFromBundle(opened.bundle);
       expect(MixSettingsSnapshot.fromRig(rig).isValid, isTrue);
       expect(
         opened.conversion?.fromVersion,
-        name.startsWith('v19') ? isNull : isNotNull,
+        name.startsWith('v21') ? isNull : isNotNull,
       );
     });
   }
@@ -156,6 +160,7 @@ void main() {
       final opened = await SessionRepository(
         guards: GuardRegistry(),
         engine: native,
+        syncDirectory: (_) {},
       ).open(copyFixture('v7_master_full'));
 
       await nativeLooper.applySession(
@@ -197,6 +202,7 @@ void main() {
       final opened = await SessionRepository(
         guards: GuardRegistry(),
         engine: native,
+        syncDirectory: (_) {},
       ).open(dir);
 
       await nativeLooper.applySession(
@@ -224,6 +230,7 @@ void main() {
         final opened = await SessionRepository(
           guards: GuardRegistry(),
           engine: native,
+          syncDirectory: (_) {},
         ).open(copyFixture(name));
 
         await nativeLooper.applySession(

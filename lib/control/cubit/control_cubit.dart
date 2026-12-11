@@ -14,6 +14,8 @@ import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/app/track_mute.dart';
 import 'package:segno/control/binding/binding_scope.dart';
 import 'package:segno/control/binding/control_action.dart';
+import 'package:segno/control/binding/control_rig.dart';
+import 'package:segno/control/binding/control_rig_reader.dart';
 import 'package:segno/control/binding/control_value_resolver.dart';
 import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/control/binding/external_control_writer.dart';
@@ -36,6 +38,7 @@ import 'package:segno/control/foot_mixer_actions.dart';
 import 'package:segno/control/foot_peel_actions.dart';
 import 'package:segno/control/foot_reverse_actions.dart';
 import 'package:segno/control/foot_tuner_actions.dart';
+import 'package:segno/control/model/external_feedback.dart';
 import 'package:segno/control/model/foot_fade.dart';
 import 'package:segno/control/model/foot_fx.dart';
 import 'package:segno/control/model/foot_length.dart';
@@ -44,19 +47,25 @@ import 'package:segno/control/model/foot_peel.dart';
 import 'package:segno/control/model/foot_reverse.dart';
 import 'package:segno/control/model/foot_sessions.dart';
 import 'package:segno/control/model/foot_tuner.dart';
-import 'package:segno/logging/app_log.dart';
+import 'package:segno/logging/log_sink.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
-import 'package:segno/performance/cubit/performance_recorder_cubit.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
+import 'package:session_repository/session_repository.dart'
+    show
+        NewSessionCommand,
+        OpenSessionCommand,
+        RefreshSessionsCommand,
+        SaveSessionCommand,
+        SessionControls;
 import 'package:settings_repository/settings_repository.dart';
 
 part 'control_foot_fade.dart';
-part 'control_foot_reverse.dart';
-part 'control_foot_sessions.dart';
 part 'control_foot_length.dart';
 part 'control_foot_mixer.dart';
 part 'control_foot_peel.dart';
+part 'control_foot_reverse.dart';
+part 'control_foot_sessions.dart';
 part 'control_foot_tuner.dart';
 part 'control_midi.dart';
 part 'control_state.dart';
@@ -67,6 +76,88 @@ typedef _ControlOrigins = ({
   Map<MixValueTarget, int> mix,
   Map<OwnedValueTarget, Object> owned,
 });
+
+/// The parts of a [LooperState] the rig is read from: the shape of each
+/// track's, lane's, output's and the All tracks chain ([_shape]), the take
+/// state that moves a lane's chain provenance, and which tracks, lanes,
+/// inputs, pairs and buses there are, with the engine lifetime. Levels, pans,
+/// balances and effect settings are not: the rig's readers name, place,
+/// resolve and power targets, and read no values. The input chains are not
+/// in a LooperState; their own announces re-read the rig.
+final class _RigInputs extends Equatable {
+  new(LooperState state)
+    : props = [
+        for (final track in state.tracks)
+          [
+            track.channel,
+            track.state,
+            _shape(track.effects),
+            track.chainEnabled,
+            for (final lane in track.lanes)
+              [_shape(lane.effects), lane.chainEnabled],
+          ],
+        {
+          for (final MapEntry(:key, :value) in state.outputChains.entries)
+            key: [_shape(value.entries), value.chainEnabled],
+        },
+        [
+          _shape(state.allTracksChain.entries),
+          state.allTracksChain.chainEnabled,
+        ],
+        state.outputBusCount,
+        state.inputSetup.pairs.keys.toSet(),
+        state.laneCounts,
+        state.status.inputChannels,
+        state.status.excludedInputMask,
+        state.mixGeneration,
+      ];
+
+  @override
+  final List<Object?> props;
+
+  /// What a chain's entries are and whether each is on, without their
+  /// settings: a controller sweeping a parameter changes none of it.
+  static List<Object?> _shape(List<TrackEffect> entries) => [
+    for (final entry in entries) entry.shape,
+  ];
+}
+
+final class _ExternalFeedbackBatch {
+  new(this._report);
+
+  final void Function(ExternalFeedback feedback) _report;
+  final actions = <ExternalActionResult>[];
+  final powers = <FxBindingTarget, bool>{};
+  final values = <ControlValueTarget, double>{};
+  var _pending = 1;
+
+  void addAction(ControlAction action, List<int> channels) {
+    actions.add(ExternalActionResult(action, channels));
+  }
+
+  void beginWrite() => _pending++;
+
+  void finishWrite({
+    Map<FxBindingTarget, bool> powers = const {},
+    Map<ControlValueTarget, double> values = const {},
+  }) {
+    this
+      ..powers.addAll(powers)
+      ..values.addAll(values);
+    finish();
+  }
+
+  void finish() {
+    _pending--;
+    if (_pending != 0) return;
+    final feedback = ExternalFeedback(
+      actions: actions,
+      powers: powers,
+      values: values,
+    );
+    if (!feedback.isEmpty) _report(feedback);
+  }
+}
 
 /// Whether [target] is a shared value: a Mixer value or one an owner outside
 /// Control holds (Click, Decay, One-shot, Record length and timing, Click
@@ -207,7 +298,32 @@ class _OpenFill {
 /// function of `(LooperState × ControlState)`) diff-pushed via
 /// [PedalRepository]. Derived state is never stored, so it can never go
 /// stale.
-class ControlCubit extends Cubit<ControlState> {
+class ControlCubit({
+  required LooperRepository looper,
+  required final LogSink _log,
+  required final PedalRepository _pedal,
+  required SettingsRepository settings,
+  required PerformanceRepository performance,
+  required final MixSettingsCoordinator _mixSettings,
+  required final FxChainPersistence _fxPersistence,
+  required OwnedValueControl ownedValues,
+  required FadeSettings fadeSettings,
+  required final TunerSettings _tunerSettings,
+  required final SessionControls _sessions,
+  ControllerRepository? controller,
+  MidiDeviceRepository? midiDevices,
+  final Duration Function()? _midiClock,
+  final Duration _learnTimeout = const Duration(seconds: 15),
+  final PerformanceChains Function() _currentChains = _noChains,
+  final PerformanceNames Function() _currentNames = _noNames,
+  final bool Function() _takeLocked = _neverLocked,
+
+  /// Holds continuous writes (expression, External values, MIDI values)
+  /// during Session transitions and disposal. The power-off route does not
+  /// hold them: it blocks only takes, through [_takeLocked].
+  final bool Function() _inputLocked = _neverLocked,
+  Future<int?> Function(String path)? freeSpaceBytes,
+}) extends Cubit<ControlState> {
   /// Creates a [ControlCubit] over the shared repositories.
   ///
   /// [performance] backs the MODE-footswitch long-press gesture
@@ -240,53 +356,13 @@ class ControlCubit extends Cubit<ControlState> {
   /// values) during Session transitions and disposal only; the power-off
   /// route leaves them running until its flush suspends input.
   ///
-  /// [_startNewLoop] and [_saveSession] run the session commands a control
-  /// can be assigned (#1229, #1910), and [_openSession] and
-  /// [_refreshSessions] serve the Sessions face. They are injected because
-  /// the session belongs to `SessionCubit` and a cubit never calls a cubit;
-  /// each defaults to doing nothing. The session's own notices say how it
+  /// [_sessions] carries the session commands a control can be assigned
+  /// (#1229, #1910) and the Sessions face's Open and re-list to the
+  /// session layer, and brings back a loaded session's pedal bindings and
+  /// the release of held momentaries; this cubit keeps the bindings in force
+  /// set there for a session save. The session's own notices say how it
   /// went, and the catalogue comes back through [setSessionCatalogue].
-  new({
-    required LooperRepository looper,
-    required this._pedal,
-    required SettingsRepository settings,
-    required PerformanceRepository performance,
-    required this._mixSettings,
-    required this._fxPersistence,
-    required OwnedValueControl ownedValues,
-    required FadeSettings fadeSettings,
-    TunerSettings? tunerSettings,
-    ControllerRepository? controller,
-    MidiDeviceRepository? midiDevices,
-    this._midiClock,
-    this._learnTimeout = const Duration(seconds: 15),
-    this._currentChains = _noChains,
-    this._currentNames = _noNames,
-    this._takeLocked = _neverLocked,
-    this._inputLocked = _neverLocked,
-    this._startNewLoop = _noSessionCommand,
-    this._saveSession = _noSessionCommand,
-    this._openSession = _noSessionOpen,
-    this._refreshSessions = _noSessionCommand,
-    Future<int?> Function(String path)? freeSpaceBytes,
-  }) : _looper = looper,
-       _settings = settings,
-       _performance = performance,
-       _owned = ownedValues,
-       _footReverseActions = FootReverseActions(repository: looper),
-       _footPeelActions = FootPeelActions(repository: looper),
-       _ownsTunerSettings = tunerSettings == null,
-       _tunerSettings = tunerSettings ?? TunerSettings(settings: settings),
-       _footLengthActions = FootLengthActions(repository: looper),
-       _footFadeActions = FootFadeActions(
-         repository: looper,
-         settings: fadeSettings,
-       ),
-       _midiDevices = midiDevices,
-       _freeSpaceBytes =
-           freeSpaceBytes ??
-           ((path) async => performance.volumeSpace(path)?.freeBytes),
-       super(const ControlState()) {
+  this : super(const ControlState()) {
     _fxPersistence.onOrdinaryWrite = _onOrdinaryFxWrite;
     _mixSettings.onOrdinaryValues = _onOrdinaryMixValues;
     _mixSettings.onInvalidatedValues = _invalidateMixTargets;
@@ -300,6 +376,14 @@ class ControlCubit extends Cubit<ControlState> {
     _midiSession = _looper.sessionRevision;
     _midiCaptures = midiDevices?.sessions ?? const {};
     _looperSub = _looper.looperState.listen(_onLooperState);
+    // The input chains are not in a LooperState: every structural write to
+    // one (the chain, its power, an entry's power, a relink) is announced,
+    // and a session load replaces the rig without saying which inputs
+    // changed. A parameter write changes nothing the rig's readers use.
+    _rigSubs = [
+      _looper.monitorChanges.listen((_) => _refreshRig()),
+      _looper.rigReplaced.listen((_) => _refreshRig()),
+    ];
     _eventsSub = _pedal.events.listen(_handleEvent);
     _statusSub = _pedal.statusChanges.listen(_onLinkStatus);
     _perfStatusSub = _performance.captureStatus.listen(_onPerformanceStatus);
@@ -311,19 +395,31 @@ class ControlCubit extends Cubit<ControlState> {
     if (_tunerSettings.live != state.tunerPreferences) {
       emit(state.copyWith(tunerPreferences: _tunerSettings.live));
     }
+    _refreshRig();
+    _unfollowSessions = _sessions.follow(
+      loadedBindings: (encoded) =>
+          applySessionBindings(PedalBindingSet.decode(encoded)),
+      release: releaseAllMomentary,
+    );
+    _sessions.setBindingsInForce(state.bindings.encode());
   }
 
-  final MidiDeviceRepository? _midiDevices;
+  // Stops following a loaded session's bindings and the release of held
+  // momentaries.
+  late final void Function() _unfollowSessions;
+
+  final MidiDeviceRepository? _midiDevices = midiDevices;
 
   // The free room on the exports volume, for an assigned Record
   // performance's low-disk refusal.
-  final Future<int?> Function(String path) _freeSpaceBytes;
+  final Future<int?> Function(String path) _freeSpaceBytes =
+      freeSpaceBytes ??
+      ((path) async => performance.volumeSpace(path)?.freeBytes);
 
   // Refusals announced with their own words (by this cubit, or by the
   // recorder for a refused performance arm), so the generic assigned-action
   // notice can tell it was said.
   int _ownNotices = 0;
-  final Duration Function()? _midiClock;
   final _midiStopwatch = Stopwatch()..start();
   Duration _midiReadTime = Duration.zero;
   late final _midiDecoder = MidiDecoder(clock: () => _midiReadTime);
@@ -342,11 +438,33 @@ class ControlCubit extends Cubit<ControlState> {
   int _nextMidiId = 1;
   Timer? _midiLearnTimer;
   Timer? _midiLevelTimer;
+
+  final _externalFeedback = StreamController<ExternalFeedback>.broadcast();
+
+  /// What each external control (a CTRL-jack pedal or a MIDI control) did,
+  /// once it landed (SEG-116), for the top bar to say.
+  ///
+  /// A stream, not state: an expression pedal reports many times a second,
+  /// and nothing on screen rebuilds from it except the message itself.
+  // ignore: prefer_void_public_cubit_methods
+  Stream<ExternalFeedback> get externalFeedback => _externalFeedback.stream;
+
+  /// Reports [feedback] from work fired in [session], unless that rig is
+  /// gone or the cubit is closing.
+  void _reportExternal(ExternalFeedback feedback, int session) {
+    if (_closing || isClosed || _looper.sessionRevision != session) return;
+    if (feedback.isEmpty) return;
+    _externalFeedback.add(feedback);
+  }
+
+  _ExternalFeedbackBatch _newExternalFeedbackBatch(int session) =>
+      _ExternalFeedbackBatch((feedback) => _reportExternal(feedback, session));
+
   Map<MidiSource, MidiControlEvent> _midiLevels = {};
   Object? _midiRetryEligibility;
   Future<void> _midiWrites = Future<void>.value();
   int _midiIntentSequence = 0;
-  final OwnedValueControl _owned;
+  final OwnedValueControl _owned = ownedValues;
   late Object _ownedLifetimes;
   late final StreamSubscription<OwnedValueChange> _ownedOrdinarySub;
 
@@ -525,22 +643,26 @@ class ControlCubit extends Cubit<ControlState> {
       if (jack.type != ExternalJackType.expression) return;
       final position = jack.expression.calibration?.positionOf(raw.value);
       if (position == null) return;
-      final parameters = <ControlValueTarget, double>{
+      final values = <ControlValueTarget, double>{
         for (final mapping in jack.expression.mappings)
-          mapping.target: _bindingToChain(
-            mapping.target,
-            mapping.valueAt(position),
-          ),
+          mapping.target: mapping.valueAt(position),
       };
       final token = Object();
+      final feedbackEvent = _newExternalFeedbackBatch(session);
       _externalTokens[input] = token;
       _queueExternalWrite(
         input,
         const {},
-        parameters,
+        {
+          for (final entry in values.entries)
+            entry.key: _bindingToChain(entry.key, entry.value),
+        },
         token: token,
         session: session,
+        reported: values,
+        feedbackEvent: feedbackEvent,
       );
+      feedbackEvent.finish();
       return;
     }
     final closed = raw.value != 0;
@@ -564,9 +686,20 @@ class ControlCubit extends Cubit<ControlState> {
     if (closed) {
       _externalTokens.putIfAbsent(input, Object.new);
       _externalHeldSetups[input] = setup;
-      _queueExternalControls(input, setup, held: true);
+      final feedbackEvent = _newExternalFeedbackBatch(session);
+      _queueExternalControls(
+        input,
+        setup,
+        held: true,
+        feedbackEvent: feedbackEvent,
+      );
       if (setup.gestures.hold == null) {
-        _fireExternal(input, setup, setup.gestures.press);
+        _fireExternal(
+          input,
+          setup,
+          setup.gestures.press,
+          feedbackEvent: feedbackEvent,
+        );
       } else {
         _armGesture(
           _externalGestures.putIfAbsent(input, _HoldGesture.new),
@@ -574,12 +707,29 @@ class ControlCubit extends Cubit<ControlState> {
           onHold: () {
             final live = state.pedalSetup.external.switchFor(input);
             if (live != null) {
-              _fireExternal(input, live, live.gestures.hold, toggle: false);
+              _fireExternal(
+                input,
+                live,
+                live.gestures.hold,
+                toggle: false,
+                feedbackEvent: feedbackEvent,
+              );
+            } else {
+              feedbackEvent.finish();
             }
           },
           onTap: () {
             final live = state.pedalSetup.external.switchFor(input);
-            if (live != null) _fireExternal(input, live, live.gestures.press);
+            if (live != null) {
+              _fireExternal(
+                input,
+                live,
+                live.gestures.press,
+                feedbackEvent: feedbackEvent,
+              );
+            } else {
+              feedbackEvent.finish();
+            }
           },
         );
       }
@@ -598,15 +748,21 @@ class ControlCubit extends Cubit<ControlState> {
     ControlAction? action, {
     bool? on,
     bool toggle = true,
+    _ExternalFeedbackBatch? feedbackEvent,
   }) {
-    if (_takeLocked() || state.pedalSetupUnavailable) return;
     final session = _looper.sessionRevision;
+    final event = feedbackEvent ?? _newExternalFeedbackBatch(session);
+    if (_takeLocked() || state.pedalSetupUnavailable) {
+      event.finish();
+      return;
+    }
     final token = Object();
     _externalActions[input] = token;
     _externalTokens.putIfAbsent(input, Object.new);
-    final result = action == null
-        ? true
-        : _runAction(action, _channelsForAction(action));
+    final channels = action == null
+        ? const <int>[]
+        : List<int>.unmodifiable(_channelsForAction(action));
+    final result = action == null ? true : _runAction(action, channels);
     void finish({required bool accepted}) {
       if (!accepted ||
           _closing ||
@@ -616,6 +772,7 @@ class ControlCubit extends Cubit<ControlState> {
           state.pedalSetup.external.switchFor(input) != setup) {
         return;
       }
+      if (action != null) event.addAction(action, channels);
       if (!toggle && on == null) return;
       _queueExternalControls(
         input,
@@ -623,18 +780,22 @@ class ControlCubit extends Cubit<ControlState> {
         on: on ?? false,
         toggleLogical: on == null,
         actionAccepted: action != null,
+        feedbackEvent: event,
       );
     }
 
     if (result is Future<bool>) {
       unawaited(
-        result.then(
-          (accepted) => finish(accepted: accepted),
-          onError: addError,
-        ),
+        result
+            .then((accepted) => finish(accepted: accepted), onError: addError)
+            .whenComplete(event.finish),
       );
     } else {
-      finish(accepted: result);
+      try {
+        finish(accepted: result);
+      } finally {
+        event.finish();
+      }
     }
   }
 
@@ -646,9 +807,13 @@ class ControlCubit extends Cubit<ControlState> {
     bool restoring = false,
     bool toggleLogical = false,
     bool actionAccepted = false,
+    _ExternalFeedbackBatch? feedbackEvent,
   }) {
+    final session = _looper.sessionRevision;
+    final event = feedbackEvent ?? _newExternalFeedbackBatch(session);
     final activations = <FxBindingTarget, bool>{};
     final parameters = <ControlValueTarget, double>{};
+    final values = <ControlValueTarget, double>{};
     for (final row in setup.controls.activations) {
       final value = switch (row.condition) {
         ExternalCondition.on => on,
@@ -661,9 +826,10 @@ class ControlCubit extends Cubit<ControlState> {
     for (final row in setup.controls.parameters) {
       final value = row.condition == ExternalValueCondition.onOff ? on : held;
       if (value != null) {
+        values[row.target] = value ? row.active : row.inactive;
         parameters[row.target] = _bindingToChain(
           row.target,
-          value ? row.active : row.inactive,
+          values[row.target]!,
         );
       }
     }
@@ -673,7 +839,7 @@ class ControlCubit extends Cubit<ControlState> {
       activations,
       parameters,
       token: token,
-      session: _looper.sessionRevision,
+      session: session,
       held: held,
       restoring: restoring,
       requestedReleased: {
@@ -687,7 +853,10 @@ class ControlCubit extends Cubit<ControlState> {
       logicalOn: on,
       toggleLogical: toggleLogical,
       actionAccepted: actionAccepted,
+      reported: values,
+      feedbackEvent: event,
     );
+    if (feedbackEvent == null) event.finish();
   }
 
   bool _externalIsOn(PedalCtrlInput input) =>
@@ -707,7 +876,12 @@ class ControlCubit extends Cubit<ControlState> {
     bool? logicalOn,
     bool toggleLogical = false,
     bool actionAccepted = false,
+    Map<ControlValueTarget, double>? reported,
+    _ExternalFeedbackBatch? feedbackEvent,
   }) {
+    final feedbackPowers = <FxBindingTarget, bool>{};
+    final feedbackValues = <ControlValueTarget, double>{};
+    feedbackEvent?.beginWrite();
     final origins = _controlOrigins({
       ...requestedParameters.keys,
       for (final entry in _parameterHolders.entries)
@@ -737,6 +911,11 @@ class ControlCubit extends Cubit<ControlState> {
               : toggleLogical
               ? !_externalIsOn(input)
               : logicalOn;
+          // What the foot set, normalized as its editor shows it (SEG-116).
+          final shown = reported == null
+              ? null
+              : Map<ControlValueTarget, double>.of(reported);
+          final landed = <Object>{};
           if (logical != null && nextOn != null) {
             for (final row in logical.controls.activations) {
               if (!row.condition.readsContact) {
@@ -747,10 +926,9 @@ class ControlCubit extends Cubit<ControlState> {
             }
             for (final row in logical.controls.parameters) {
               if (row.condition == ExternalValueCondition.onOff) {
-                parameters[row.target] = _bindingToChain(
-                  row.target,
-                  nextOn ? row.active : row.inactive,
-                );
+                final value = nextOn ? row.active : row.inactive;
+                parameters[row.target] = _bindingToChain(row.target, value);
+                shown?[row.target] = value;
               }
             }
           }
@@ -825,7 +1003,7 @@ class ControlCubit extends Cubit<ControlState> {
                 !_originCurrent(target, origins),
           );
           activations.removeWhere(
-            (target, _) => !_looper.bindingResolves(target),
+            (target, _) => !_live.bindingResolves(target),
           );
           final fx = <FxParamTarget, double>{
             for (final e in parameters.entries)
@@ -952,6 +1130,12 @@ class ControlCubit extends Cubit<ControlState> {
             }
             _syncMidiDurableFx();
             applied = true;
+            landed.addAll([
+              for (final target in activations.keys)
+                if (accepted.contains(target.address)) target,
+              for (final target in fx.keys)
+                if (accepted.contains(target.address)) target,
+            ]);
             if (nextOn != null) _externalOn[input] = nextOn;
             for (final address in accepted) {
               if (cancelled()) return;
@@ -993,6 +1177,7 @@ class ControlCubit extends Cubit<ControlState> {
             if (outcome.isOk) mixValues.keys.forEach(heldApplied);
             if (outcome.isOk && !cancelled()) {
               applied = true;
+              landed.addAll(mixValues.keys);
               mixValues.keys.forEach(recordParameter);
             }
           }
@@ -1016,6 +1201,7 @@ class ControlCubit extends Cubit<ControlState> {
               if (cancelled()) return;
               if (accepted) {
                 applied = true;
+                landed.add(target);
                 recordParameter(target);
               }
             }
@@ -1026,10 +1212,26 @@ class ControlCubit extends Cubit<ControlState> {
                 if (_looper.setMasterGain(entry.value).isOk) {
                   _masterGain = entry.value;
                   applied = true;
+                  landed.add(entry.key);
                   recordParameter(entry.key);
                 }
             }
             if (cancelled()) return;
+          }
+          if (shown != null && !retiring) {
+            // Only what landed, and a value only as it was written: a
+            // Released that another holder outranks says nothing.
+            feedbackPowers.addAll({
+              for (final entry in activations.entries)
+                if (landed.contains(entry.key)) entry.key: entry.value,
+            });
+            feedbackValues.addAll({
+              for (final entry in shown.entries)
+                if (landed.contains(entry.key) &&
+                    parameters[entry.key] ==
+                        _bindingToChain(entry.key, entry.value))
+                  entry.key: entry.value,
+            });
           }
           if (applied && nextOn != null && !cancelled()) {
             _externalOn[input] = nextOn;
@@ -1063,7 +1265,12 @@ class ControlCubit extends Cubit<ControlState> {
           }
         });
     _externalQueues[input] = next;
-    _externalTail = next;
+    _externalTail = next.whenComplete(() {
+      feedbackEvent?.finishWrite(
+        powers: feedbackPowers,
+        values: feedbackValues,
+      );
+    });
   }
 
   Object get _releaseEligibility => (
@@ -1132,31 +1339,12 @@ class ControlCubit extends Cubit<ControlState> {
 
   static bool _neverLocked() => false;
 
-  /// The default session command: no session layer to reach.
-  static void _noSessionCommand() {}
+  final LooperRepository _looper = looper;
 
-  /// The default session Open: no session layer to reach.
-  static void _noSessionOpen(String _) {}
-
-  final LooperRepository _looper;
-  final PedalRepository _pedal;
-  final SettingsRepository _settings;
-  final PerformanceRepository _performance;
-  final MixSettingsCoordinator _mixSettings;
-  final FxChainPersistence _fxPersistence;
-  final Duration _learnTimeout;
-  final PerformanceChains Function() _currentChains;
-  final PerformanceNames Function() _currentNames;
-  final bool Function() _takeLocked;
-
-  /// Holds continuous writes (expression, External values, MIDI values)
-  /// during Session transitions and disposal. The power-off route does not
-  /// hold them: it blocks only takes, through [_takeLocked].
-  final bool Function() _inputLocked;
-  final void Function() _startNewLoop;
-  final void Function() _saveSession;
-  final void Function(String id) _openSession;
-  final void Function() _refreshSessions;
+  /// The rig as it is at each write, so a sweep reads back what it wrote.
+  late final _live = LooperRigReads(_looper);
+  final SettingsRepository _settings = settings;
+  final PerformanceRepository _performance = performance;
   bool _haltInputSuspended = false;
   bool _inputRetired = false;
   bool get _controlInputSuspended {
@@ -1165,6 +1353,10 @@ class ControlCubit extends Cubit<ControlState> {
   }
 
   late final StreamSubscription<LooperState> _looperSub;
+  late final List<StreamSubscription<void>> _rigSubs;
+
+  /// What the last LooperState that re-read the rig said about it.
+  _RigInputs? _rigInputs;
   late final StreamSubscription<PedalEvent> _eventsSub;
   late final StreamSubscription<PedalLinkStatus> _statusSub;
   late final StreamSubscription<PerformanceCaptureStatus> _perfStatusSub;
@@ -1183,14 +1375,15 @@ class ControlCubit extends Cubit<ControlState> {
   Duration _longPress = const Duration(milliseconds: 800);
   Object _surfaceVisit = Object();
   (int, int)? _footMixerSource;
-  final FootFadeActions _footFadeActions;
-  final FootReverseActions _footReverseActions;
-  final FootPeelActions _footPeelActions;
+  final FootFadeActions _footFadeActions = FootFadeActions(
+    repository: looper,
+    settings: fadeSettings,
+  );
+  final FootReverseActions _footReverseActions = FootReverseActions(
+    repository: looper,
+  );
+  final FootPeelActions _footPeelActions = FootPeelActions(repository: looper);
 
-  // The tuner preferences, shared with the reading (`TunerCubit`) when the
-  // app supplies them; a cubit built without them owns a private copy.
-  final TunerSettings _tunerSettings;
-  final bool _ownsTunerSettings;
   late final FootTunerActions _footTunerActions = FootTunerActions(
     repository: _looper,
     settings: _tunerSettings,
@@ -1200,7 +1393,9 @@ class ControlCubit extends Cubit<ControlState> {
   // What the tuner was last armed with, so a re-projection only re-arms on a
   // real change. Null while the mode is down.
   ({int source, Set<int> muted})? _tunerArmed;
-  final FootLengthActions _footLengthActions;
+  final FootLengthActions _footLengthActions = FootLengthActions(
+    repository: looper,
+  );
   int _footFadeSession = 0;
   late final _footMixerActions = FootMixerActions(
     repository: _looper,
@@ -1365,7 +1560,6 @@ class ControlCubit extends Cubit<ControlState> {
   Future<void> load() => _loadFuture ??= _restore();
 
   Future<void> _restore() async {
-    if (_ownsTunerSettings) await _tunerSettings.load();
     var fxStopNoticeShown = await _settings.loadFxStopChangeNoticeShown();
     _longPress = Duration(milliseconds: await _settings.loadPedalLongPressMs());
     final encodedBindings = await _settings.loadPedalBindings();
@@ -3003,7 +3197,7 @@ class ControlCubit extends Cubit<ControlState> {
 
   /// An encoder detent turn: accumulates into the master output gain.
   void encoderTurned(int delta) {
-    _log('encoder $delta');
+    _trace('encoder $delta');
     // A stage turn only: with a page or dialog open (the power-off dialog
     // included) EncoderNavigation moves focus instead. Stops once the flush
     // suspends input.
@@ -3082,7 +3276,7 @@ class ControlCubit extends Cubit<ControlState> {
     if (_pressedButtons.containsKey(button)) return;
     _pressedButtons[button] = owner;
     _customDispatchTokens.remove(button);
-    _log(
+    _trace(
       'press ${button.name}  [mode=${state.mode.name} '
       'cursor=${state.cursor}]',
     );
@@ -3248,7 +3442,7 @@ class ControlCubit extends Cubit<ControlState> {
       bank: PedalBindingKey.isBankKeyed(button) ? bank : null,
     );
     final channels = List<int>.unmodifiable(_channelsForAction(action));
-    _log('action ${action.key}');
+    _trace('action ${action.key}');
     final session = _looper.sessionRevision;
     final setup = state.pedalSetup;
     final token = Object();
@@ -3420,8 +3614,7 @@ class ControlCubit extends Cubit<ControlState> {
     try {
       final root = await _performance.exportsRoot();
       final free = await _freeSpaceBytes(root);
-      return free != null &&
-          free < PerformanceRecorderCubit.lowDiskThresholdBytes;
+      return free != null && free < PerformanceRepository.lowDiskThresholdBytes;
     } on Object {
       return false; // Not this gate's call to block.
     }
@@ -3538,11 +3731,11 @@ class ControlCubit extends Cubit<ControlState> {
       // it is handed over, so the two never give two notices for one press.
       case ControlCommand.newLoop:
         if (_takeLocked()) return false;
-        _startNewLoop();
+        _sessions.command(const NewSessionCommand());
         return true;
       case ControlCommand.saveSession:
         if (_takeLocked()) return false;
-        _saveSession();
+        _sessions.command(const SaveSessionCommand());
         return true;
     }
   }
@@ -3806,11 +3999,11 @@ class ControlCubit extends Cubit<ControlState> {
       _undoGesture,
       cue: PedalButton.undo,
       onHold: () {
-        _log('redo ch=$channel  (long-press)');
+        _trace('redo ch=$channel  (long-press)');
         _looper.redo(channel: channel);
       },
       onTap: () {
-        _log('undo ch=$channel  (tap)');
+        _trace('undo ch=$channel  (tap)');
         undo(channel);
       },
     );
@@ -4303,13 +4496,13 @@ class ControlCubit extends Cubit<ControlState> {
     );
     final prior = target == null ? null : _looper.bindingEnabled(target);
     if (target == null || prior == null) {
-      _log('binding on ${binding.key.button.name} is stale — no-op');
+      _trace('binding on ${binding.key.button.name} is stale — no-op');
       _reportFxRefusal(FootFxRefusal.unavailable);
       return false;
     }
     switch (hold ? binding.holdBehavior : binding.behavior) {
       case BindingBehavior.toggle:
-        _log('binding toggle ${binding.key.button.name} -> ${!prior}');
+        _trace('binding toggle ${binding.key.button.name} -> ${!prior}');
         if (!_looper.setBindingEnabled(target, enabled: !prior)) {
           _reportFxRefusal(FootFxRefusal.failed);
           return false;
@@ -4331,7 +4524,7 @@ class ControlCubit extends Cubit<ControlState> {
         }
       case BindingBehavior.momentary:
         if (_heldRestore.containsKey(binding.key)) return false;
-        _log('binding momentary ${binding.key.button.name} (was $prior)');
+        _trace('binding momentary ${binding.key.button.name} (was $prior)');
         // Capture on the FIRST press only. A repeated press with no release
         // between them — a dropped NoteOff, or the on-screen plate re-emitting
         // a down — would otherwise re-capture the state THIS binding just
@@ -4508,7 +4701,48 @@ class ControlCubit extends Cubit<ControlState> {
     _reduce(looperState, wasParked: wasParked);
     _syncTuner();
     _pendingRestore.toList().forEach(_tryRestoreBinding);
+    // Most LooperStates are a beat, a take's length or the tuner moving on:
+    // the rig is read again only when what it is read from changed.
+    final rigInputs = _RigInputs(looperState);
+    if (rigInputs != _rigInputs) {
+      _rigInputs = rigInputs;
+      _refreshRig();
+    }
     _pushProjected();
+  }
+
+  /// Adds [target] to an External button's [controls] with both its values
+  /// at what it holds now, so adding the mapping invents no sound change, or
+  /// points [replacing] at it instead, and hands the result to [onAdded].
+  /// Nothing happens when [target] holds no value now. An owned value is
+  /// read from [owned], the read models the page shows.
+  void addExternalParameter(
+    ExternalControls controls,
+    ControlValueTarget target, {
+    required OwnedValueSnapshots owned,
+    required void Function(ExternalControls next) onAdded,
+    ControlValueTarget? replacing,
+  }) {
+    if (isClosed) return;
+    final now = target is OwnedValueTarget
+        ? owned.read(target)
+        : _live.value(target);
+    if (now == null) return;
+    onAdded(
+      replacing != null
+          ? controls.repointParameter(replacing, target)
+          : controls.withParameter(
+              ExternalParameter(target: target, active: now, inactive: now),
+            ),
+    );
+  }
+
+  /// Re-reads [ControlState.rig] from the looper and publishes it when it
+  /// changed.
+  void _refreshRig() {
+    if (isClosed) return;
+    final rig = readControlRig(_looper);
+    if (rig != state.rig) super.emit(state.copyWith(rig: rig));
   }
 
   void _onLinkStatus(PedalLinkStatus status) {
@@ -4724,11 +4958,11 @@ class ControlCubit extends Cubit<ControlState> {
 
   int get _channelCount => ControlState.tracksPerBank * ControlState.bankCount;
 
-  void _log(String message) {
+  void _trace(String message) {
     dev.log(message, name: 'control');
     // Skip high-frequency encoder deltas — they would flood the rotating log.
     if (!message.startsWith('encoder ')) {
-      AppLog.info('control: $message');
+      _log.info('control: $message');
     }
   }
 
@@ -4742,7 +4976,12 @@ class ControlCubit extends Cubit<ControlState> {
         // A press's logical state is in the setup too, and reaches nothing.
         !identical(external, this.state.pedalSetup.external) &&
             !external.sameConfigurationAs(this.state.pedalSetup.external);
+    final bindingsChanged =
+        !identical(state.globalBindings, this.state.globalBindings) ||
+        !identical(state.sessionBindings, this.state.sessionBindings);
     super.emit(state);
+    // A session save captures the bindings in force as they are now.
+    if (bindingsChanged) _sessions.setBindingsInForce(state.bindings.encode());
     // What the controls can turn on is what the effects budget reserves room
     // for (#1723), so the repository hears every change to it.
     if (reachChanged) _looper.setFxReach(fxReachOf(state));
@@ -4769,6 +5008,8 @@ class ControlCubit extends Cubit<ControlState> {
   Future<void> close() => _closeFuture ??= _close().then((_) => super.close());
 
   Future<void> _close() async {
+    // A closing cubit follows no more session loads or releases.
+    _unfollowSessions();
     // Never leave the detector armed, or an input muted, for a mode that is
     // gone.
     if (state.mode == InteractionMode.tuner) _leaveTuner();
@@ -4793,6 +5034,9 @@ class ControlCubit extends Cubit<ControlState> {
     _openFillTicker?.cancel();
     _openFillTicker = null;
     await _looperSub.cancel();
+    for (final sub in _rigSubs) {
+      await sub.cancel();
+    }
     await _eventsSub.cancel();
     await _statusSub.cancel();
     await _perfStatusSub.cancel();
@@ -4803,7 +5047,6 @@ class ControlCubit extends Cubit<ControlState> {
     await _externalTail;
     await _ownedOrdinarySub.cancel();
     await _tunerSub.cancel();
-    if (_ownsTunerSettings) await _tunerSettings.close();
     await Future.wait(_bindingDecisions.values.toList());
     await _restoreWait;
     _heldRestore.clear();
@@ -4811,5 +5054,6 @@ class ControlCubit extends Cubit<ControlState> {
     _fxPersistence.onOrdinaryWrite = null;
     _mixSettings.onOrdinaryValues = null;
     _mixSettings.onInvalidatedValues = null;
+    await _externalFeedback.close();
   }
 }

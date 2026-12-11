@@ -1,6 +1,5 @@
 import 'dart:convert';
 
-import 'package:flutter/services.dart';
 import 'package:fx_catalogue/src/fx_family.dart';
 import 'package:fx_catalogue/src/fx_preset.dart';
 
@@ -33,22 +32,38 @@ class FxCatalogue {
   }
 }
 
-/// Reads the factory catalogue out of the bundled assets.
+/// Where the catalogue's files are read from.
 ///
-/// Driven by the asset MANIFEST rather than by a directory walk: a Flutter
-/// bundle has no directory listing at runtime, and the manifest is the source
-/// import's own record of what it copied, verified byte for byte when it was
-/// written.
-///
-/// What the bundle actually HOLDS is checked against Flutter's own asset
-/// manifest before any read, so a build that ships without these assets loads
-/// an empty catalogue rather than throwing: `loadString` raises a
-/// `FlutterError` for a missing key, and an Error is not a thing to catch.
-class FxCatalogueLoader {
-  /// Creates an [FxCatalogueLoader] reading through [bundle].
-  const new({required AssetBundle bundle}) : _assets = bundle;
+/// The package does not know about an asset bundle. The app supplies the
+/// Flutter bundle; tests supply the files on disk.
+abstract interface class FxCatalogueSource {
+  /// The keys this source holds.
+  ///
+  /// An [Exception] means the listing cannot be read. [FxCatalogueLoader]
+  /// turns that into [FxCatalogue.empty]. An [Error] is left to the caller:
+  /// a missing key is a programming failure, not an empty catalogue.
+  Future<Set<String>> listKeys();
 
-  final AssetBundle _assets;
+  /// The text stored at [key].
+  Future<String> loadString(String key);
+}
+
+/// Reads the factory catalogue from an [FxCatalogueSource].
+///
+/// Driven by the caller's key listing rather than by a directory walk: a
+/// Flutter bundle has no directory listing at runtime, and the manifest is
+/// the source import's own record of what it copied, verified byte for byte
+/// when it was written.
+///
+/// What the source actually holds is checked against that listing before any
+/// read, so a build that ships without these assets loads an empty catalogue
+/// rather than throwing.
+class FxCatalogueLoader {
+  /// Creates an [FxCatalogueLoader] reading through [source].
+  const new({required this.source});
+
+  /// Where the catalogue's files are read from.
+  final FxCatalogueSource source;
 
   /// The package the assets are bundled under.
   static const String package = 'fx_catalogue';
@@ -56,19 +71,18 @@ class FxCatalogueLoader {
   /// Resolves an in-package [asset] path to the key the bundle knows it by.
   static String assetKey(String asset) => 'packages/$package/$asset';
 
-  /// Loads the catalogue. Returns [FxCatalogue.empty] when the manifest is
-  /// missing or unreadable.
+  /// Loads the catalogue. Returns [FxCatalogue.empty] when the key listing
+  /// is missing or unreadable.
   Future<FxCatalogue> load() async {
-    final AssetManifest bundled;
+    final Set<String> present;
     try {
-      bundled = await AssetManifest.loadFromAssetBundle(_assets);
+      present = await source.listKeys();
     } on Exception {
       return FxCatalogue.empty;
     }
-    final present = bundled.listAssets().toSet();
     final manifestKey = assetKey('assets/manifest.json');
     if (!present.contains(manifestKey)) return FxCatalogue.empty;
-    final manifestText = await _assets.loadString(manifestKey);
+    final manifestText = await source.loadString(manifestKey);
     final Object? raw;
     try {
       raw = jsonDecode(manifestText);
@@ -97,11 +111,11 @@ class FxCatalogueLoader {
       final presets = <FxPreset>[];
       for (final dest in byFamily[name]!) {
         final key = assetKey('assets/$dest');
-        // A file the import manifest names but this bundle does not hold is
-        // skipped, so a partial bundle loads the presets it DOES have rather
+        // A file the import manifest names but this source does not hold is
+        // skipped, so a partial source loads the presets it DOES have rather
         // than failing whole.
         if (!present.contains(key)) continue;
-        final preset = FxPreset.tryParse(name, await _assets.loadString(key));
+        final preset = FxPreset.tryParse(name, await source.loadString(key));
         if (preset != null) presets.add(preset);
       }
       presets.sort((a, b) => a.name.compareTo(b.name));

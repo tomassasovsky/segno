@@ -31,15 +31,18 @@ add_compile_definitions(
   "$<$<NOT:$<CONFIG:Debug>>:RELEASE=1>")
 
 # --- the effects island ------------------------------------------------------
-# engine_fx.c and what it links against, as bench_fx_equiv.sh builds it. It
-# renders with the console's tanhf and powf (fx_console_libm.h), so on this
-# Mac a plugin computes what the console's engine computes; macOS's own
-# differ by an ulp here and there, which the drives' filters turn into a
-# residual near -90 dBFS. -fmath-errno keeps Clang from fusing a sinf and a
-# cosf into Apple's sincos, as on Linux.
+# engine_fx.c, its kernel files and what they link against, as
+# bench_fx_equiv.sh builds them. It renders with the console's tanhf and
+# powf (fx_console_libm.h), so on this Mac a plugin computes what the
+# console's engine computes; macOS's own differ by an ulp here and there,
+# which the drives' filters turn into a residual near -90 dBFS.
+# -fmath-errno keeps Clang from fusing a sinf and a cosf into Apple's
+# sincos, as on Linux.
+file(GLOB LE_FX_LX_SRC CONFIGURE_DEPENDS "${ENGINE_SRC}/core/engine_fx_lx_*.c")
 add_library(segno_fx_island STATIC
   fx_slot.c
   "${ENGINE_SRC}/core/engine_fx.c"
+  ${LE_FX_LX_SRC}
   "${ENGINE_SRC}/core/rt_alloc.c"
   "${ENGINE_SRC}/core/plugin_disabled.c")
 set_target_properties(segno_fx_island PROPERTIES
@@ -186,7 +189,7 @@ endif()
 # own library, built here with the console's tanhf and powf as the island
 # is), then reports the residual.
 add_subdirectory("${ENGINE_SRC}" engine EXCLUDE_FROM_ALL)
-set_source_files_properties("${ENGINE_SRC}/core/engine_fx.c"
+set_source_files_properties("${ENGINE_SRC}/core/engine_fx.c" ${LE_FX_LX_SRC}
   TARGET_DIRECTORY segno_engine
   PROPERTIES COMPILE_OPTIONS
     "-fmath-errno;-include;${ENGINE_SRC}/test/bench/fx_console_libm.h")

@@ -8,8 +8,6 @@
 /// parameters.
 library;
 
-export 'package:material_ui/material_ui.dart';
-
 export 'src/theme/routing_graph_theme.dart';
 export 'src/widgets/channel_chip.dart';
 export 'src/widgets/focusable_tap_target.dart';

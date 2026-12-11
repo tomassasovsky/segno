@@ -398,6 +398,147 @@ void main() {
     expect(find.text('Limit · Hold reset'), findsOneWidget);
   });
 
+  testWidgets('an instrument has a pedal after the jacks and is named '
+      '(#1197)', (tester) async {
+    const keys = LiveSource.instrument(
+      slot: 0,
+      instrument: 'keys',
+      name: 'Electric keys',
+    );
+    when(() => control.state).thenReturn(
+      ControlState(
+        mode: InteractionMode.mixer,
+        footMixer: FootMixerSelection(
+          domain: FootMixerDomain.inputs,
+          channel: keys.source,
+        ),
+      ),
+    );
+    when(() => looper.state).thenReturn(
+      const LooperState(
+        status: EngineStatus(
+          inputChannels: 2,
+          isConnected: true,
+          devicePresent: true,
+        ),
+        liveSources: [keys],
+      ),
+    );
+    await pump(tester);
+    // The page holds two jacks and an instrument: the label names both.
+    expect(find.text('Inputs 1–2 + instruments'), findsOneWidget);
+    // The selected channel's title and its pedal both name it; the slot past
+    // the instrument is the only inert one.
+    expect(find.text('Electric keys'), findsNWidgets(2));
+    expect(find.text('—'), findsOneWidget);
+  });
+
+  testWidgets('a page of instruments is labelled by what it holds, not by '
+      'position (#1197)', (tester) async {
+    final instruments = [
+      for (var slot = 0; slot < 2; slot++)
+        LiveSource.instrument(slot: slot, instrument: 'i$slot', name: 'I$slot'),
+    ];
+    when(() => control.state).thenReturn(
+      ControlState(
+        mode: InteractionMode.mixer,
+        footMixer: FootMixerSelection(
+          domain: FootMixerDomain.inputs,
+          page: 8,
+          channel: instruments.first.source,
+        ),
+      ),
+    );
+    when(() => looper.state).thenReturn(
+      LooperState(
+        status: const EngineStatus(
+          inputChannels: 32,
+          isConnected: true,
+          devicePresent: true,
+        ),
+        liveSources: instruments,
+      ),
+    );
+    await pump(tester);
+    expect(find.text('Instruments'), findsOneWidget);
+    expect(find.textContaining('Inputs 33'), findsNothing);
+    // Two instruments, two inert slots; neither inert slot is selected.
+    expect(find.text('—'), findsNWidgets(2));
+  });
+
+  for (final (instruments, label) in const [
+    (<LiveSource>[], 'Input 5'),
+    (
+      [LiveSource.instrument(slot: 0, instrument: 'keys', name: 'Keys')],
+      'Input 5 + instruments',
+    ),
+  ]) {
+    testWidgets('a page with one jack names it alone: "$label" (#1197)', (
+      tester,
+    ) async {
+      LooperState rig(List<LiveSource> sources) => LooperState(
+        status: const EngineStatus(
+          inputChannels: 5,
+          isConnected: true,
+          devicePresent: true,
+        ),
+        liveSources: sources,
+      );
+      when(() => control.state).thenReturn(
+        const ControlState(
+          mode: InteractionMode.mixer,
+          footMixer: FootMixerSelection(
+            domain: FootMixerDomain.inputs,
+            page: 1,
+            channel: 4,
+          ),
+        ),
+      );
+      when(() => looper.state).thenReturn(rig(instruments));
+      await pump(tester);
+      // The Bank pedal turns the page; its title is the page label (the jack
+      // itself is also called "Input 5" elsewhere on screen).
+      expect(
+        find.descendant(
+          of: pedal(PedalButton.bank),
+          matching: find.text(label),
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Inputs 5'), findsNothing);
+    });
+  }
+
+  testWidgets('a page of jacks keeps its jack numbers beside instruments '
+      '(#1197)', (tester) async {
+    const keys = LiveSource.instrument(
+      slot: 0,
+      instrument: 'keys',
+      name: 'Electric keys',
+    );
+    when(() => control.state).thenReturn(
+      const ControlState(
+        mode: InteractionMode.mixer,
+        footMixer: FootMixerSelection(
+          domain: FootMixerDomain.inputs,
+          channel: 0,
+        ),
+      ),
+    );
+    when(() => looper.state).thenReturn(
+      const LooperState(
+        status: EngineStatus(
+          inputChannels: 4,
+          isConnected: true,
+          devicePresent: true,
+        ),
+        liveSources: [keys],
+      ),
+    );
+    await pump(tester);
+    expect(find.text('Inputs 1–4'), findsOneWidget);
+  });
+
   testWidgets('Auto closed readout stays truthful at the partial-step limit', (
     tester,
   ) async {

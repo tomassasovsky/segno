@@ -15,6 +15,7 @@ class StorageState extends Equatable {
     this.recordingTime,
     this.lowInternalSpace = false,
     this.holders = const {},
+    this.readers = const {},
     this.ejectFailed,
     this.ejectTaken = false,
     this.ejectStuck,
@@ -28,11 +29,11 @@ class StorageState extends Equatable {
   final List<RemovableVolume> volumes;
 
   /// Internal's capacity, or null while unknown.
-  final VolumeSpace? internalSpace;
+  final StorageVolume? internalSpace;
 
   /// Each mounted volume's capacity by generation; a volume missing here has
   /// not been measured (or cannot be).
-  final Map<int, VolumeSpace> volumeSpace;
+  final Map<int, StorageVolume> volumeSpace;
 
   /// The applied sample rate, in Hz, the recording estimate is made at; 0
   /// while the engine has none.
@@ -48,6 +49,11 @@ class StorageState extends Equatable {
   /// What the leases holding each removable volume are for, by generation,
   /// each purpose once. A volume listed here cannot be ejected.
   final Map<int, Set<WritePurpose>> holders;
+
+  /// What reads each drive without holding it, by generation (the Ableton
+  /// library looking for presets): named under the drive, Eject stays
+  /// available and stops it.
+  final Map<int, Set<ReadPurpose>> readers;
 
   /// The generation whose last eject failed, while it is still connected and
   /// not ejected after all.
@@ -74,12 +80,13 @@ class StorageState extends Equatable {
   StorageState copyWith({
     bool? removableSupported,
     List<RemovableVolume>? volumes,
-    VolumeSpace? Function()? internalSpace,
-    Map<int, VolumeSpace>? volumeSpace,
+    StorageVolume? Function()? internalSpace,
+    Map<int, StorageVolume>? volumeSpace,
     int? sampleRate,
     Duration? Function()? recordingTime,
     bool? lowInternalSpace,
     Map<int, Set<WritePurpose>>? holders,
+    Map<int, Set<ReadPurpose>>? readers,
     int? Function()? ejectFailed,
     bool? ejectTaken,
     int? Function()? ejectStuck,
@@ -93,6 +100,7 @@ class StorageState extends Equatable {
     recordingTime: recordingTime != null ? recordingTime() : this.recordingTime,
     lowInternalSpace: lowInternalSpace ?? this.lowInternalSpace,
     holders: holders ?? this.holders,
+    readers: readers ?? this.readers,
     ejectFailed: ejectFailed != null ? ejectFailed() : this.ejectFailed,
     ejectTaken: ejectTaken ?? this.ejectTaken,
     ejectStuck: ejectStuck != null ? ejectStuck() : this.ejectStuck,
@@ -111,6 +119,7 @@ class StorageState extends Equatable {
     recordingTime,
     lowInternalSpace,
     holders,
+    readers,
     ejectFailed,
     ejectTaken,
     ejectStuck,

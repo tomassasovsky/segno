@@ -1,41 +1,61 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
+import 'dart:ui' show IsolateNameServer;
 
 import 'package:backing_repository/backing_repository.dart';
-import 'package:brightness_client/brightness_client.dart';
-import 'package:console_facts_client/console_facts_client.dart';
+import 'package:backing_repository/system.dart';
+import 'package:brightness_repository/brightness_repository.dart';
+import 'package:brightness_repository/system.dart';
+import 'package:console_facts_repository/console_facts_repository.dart';
+import 'package:console_facts_repository/system.dart';
+import 'package:console_services_repository/console_services_repository.dart';
+import 'package:console_services_repository/system.dart';
 import 'package:controller_repository/controller_repository.dart';
 import 'package:cpu_load_repository/cpu_load_repository.dart';
+import 'package:cpu_load_repository/system.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/widgets.dart';
+import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
 import 'package:instrument_repository/instrument_repository.dart';
+import 'package:instrument_repository/system.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:looper_repository/system.dart';
 import 'package:midi_device_repository/midi_device_repository.dart';
+import 'package:midi_device_repository/system.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
+import 'package:pedal_repository/system.dart';
 import 'package:performance_repository/performance_repository.dart';
+import 'package:readout_repository/readout_repository.dart';
+import 'package:readout_repository/system.dart';
+import 'package:segno/app/ableton_preset_drives.dart';
 import 'package:segno/app/audio_bootstrap.dart';
 import 'package:segno/app/font_licenses.dart';
+import 'package:segno/app/fx_catalogue_bundle.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/app/monitor_migration.dart';
 import 'package:segno/app/settings_mix_persistence.dart';
+import 'package:segno/app/vendored_licenses.dart';
 import 'package:segno/app/view/app.dart';
 import 'package:segno/appliance/boot_readiness.dart';
 import 'package:segno/appliance/screen_capture.dart';
-import 'package:segno/appliance/systemd_notify.dart';
 import 'package:segno/bootstrap.dart';
 import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/view/fx/stomp/fx_stomp_textures.dart';
-import 'package:segno/pedal/console_ctrl_source.dart';
 import 'package:segno/session_directory.dart';
-import 'package:segno/update/appliance/appliance_env.dart';
-import 'package:segno/update/update_backend.dart';
 import 'package:segno/visualizer/visualizer.dart';
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
+import 'package:settings_repository/system.dart';
 import 'package:storage_repository/storage_repository.dart';
-import 'package:touch_calibration_client/touch_calibration_client.dart';
+import 'package:storage_repository/system.dart';
+import 'package:touch_calibration_repository/system.dart';
+import 'package:touch_calibration_repository/touch_calibration_repository.dart';
+import 'package:update_repository/system.dart';
 import 'package:update_repository/update_repository.dart';
-import 'package:usb_storage_client/usb_storage_client.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'package:wifi_repository/system.dart';
 import 'package:wifi_repository/wifi_repository.dart';
 
 /// Shared entrypoint for every flavor: routes the secondary waveform window,
@@ -43,27 +63,18 @@ import 'package:wifi_repository/wifi_repository.dart';
 /// config or a first-run default), and runs the [App] straight on the looper.
 ///
 /// Native flavors call this with no overrides and get the native audio engine
-/// (constructed behind [createNativeAudioEngine], so this file never names or
-/// imports the engine package). The mock flavor injects both repositories
-/// (sharing one mock engine) plus the [startConfig] to open straight into the
-/// looper; injecting one repository requires the other.
+/// and decoder. The mock flavor passes its [engine] and [decoder], which every
+/// audio repository is wired over in their place, and the [startConfig] to
+/// open straight into the looper.
 Future<void> runSegno(
   List<String> args, {
-  LooperRepository? repository,
-  SessionRepository? sessionRepository,
-  PerformanceRepository? performanceRepository,
-  GuardRegistry? guards,
-  BackingRepository? backingRepository,
-  InstrumentRepository? instrumentRepository,
+  AudioEngine? engine,
+  AudioDecoder? decoder,
   EngineConfig? startConfig,
 }) async {
   assert(
-    (repository == null) == (sessionRepository == null) &&
-        (repository == null) == (performanceRepository == null) &&
-        (repository == null) == (guards == null) &&
-        (repository == null) == (backingRepository == null),
-    'inject all four repositories and the guard table they share together, '
-    'or none',
+    (engine == null) == (decoder == null),
+    'inject the engine and its decoder together, or neither',
   );
   WidgetsFlutterBinding.ensureInitialized();
   // The engine's vendored native code (Signalsmith Stretch, miniaudio, VST3,
@@ -72,12 +83,32 @@ Future<void> runSegno(
   // And the typefaces bundled with the app.
   registerFontLicenses();
 
+  // Whether this is the console: Linux, with the appliance image's update
+  // helper installed. Decided once, here: every appliance-only source (the
+  // FX workers' cores, the pedal link, the power key, screen captures) is
+  // gated on it.
+  final appliance = Platform.isLinux && File(kApplianceHelperPath).existsSync();
+
   // On the appliance ivi-homescreen runs one engine per screen and names each
   // one's role in its Dart arguments (homescreen.toml). With no screen named
   // (the macOS dev host) this is the main screen, with no Track display.
   final screen = segnoScreenFrom(args);
   if (screen == SegnoScreen.readout) {
-    await runReadoutScreen();
+    // The readout's end of the screen link, announced to the main screen.
+    final readout = ReadoutScreenRepository(
+      link: ReadoutScreenLink(directory: const IsolateNameServerDirectory()),
+    )..start();
+    runReadoutScreen(
+      readout: readout,
+      console: consoleServicesFor(SegnoScreen.readout, appliance: appliance),
+    );
+    // Pings are answered from the first raster on: an answer then says the
+    // 7" draws, which is what the boot health gate needs to know (#976).
+    unawaited(
+      WidgetsBinding.instance.waitUntilFirstFrameRasterized.then(
+        (_) => readout.markRastered(),
+      ),
+    );
     return;
   }
 
@@ -97,70 +128,88 @@ Future<void> runSegno(
   unawaited(FxStompTextures.instance.load());
 
   // One engine instance, shared by the looper (which owns its lifecycle) and
-  // the session repository (which only reads/writes its loop PCM). On the
-  // native path the engine is held by its [AudioEngine] interface — its
-  // concrete type is never named here, keeping segno_engine transitive.
-  final LooperRepository looper;
-  final SessionRepository session;
-  final PerformanceRepository performance;
+  // the other audio repositories. This composition root builds the native
+  // engine unless the mock flavor passed its own; feature code reaches it
+  // only through the repositories.
+  final audio = engine ?? NativeAudioEngine();
+  // Effects on more than one core (#1515): on the console two workers run
+  // the live inputs' chains on cores 1 and 2 beside the audio callback on
+  // core 3, and core 0 keeps the interrupts and the UI. Elsewhere, and on
+  // the mock flavor's engine, the callback runs every chain.
+  if (runsFxWorkers(appliance: appliance, nativeEngine: engine == null)) {
+    audio.setFxWorkers(count: 2, cores: const [3, 1, 2]);
+  }
   // One guard table for the whole app (accepted behaviour 6.12): the
   // repositories and the runtime's owners all check it at their commits.
-  final registry = guards ?? GuardRegistry();
-  final BackingRepository backing;
-  InstrumentRepository? instruments;
-  if (repository == null ||
-      sessionRepository == null ||
-      performanceRepository == null ||
-      backingRepository == null) {
-    final engine = createNativeAudioEngine();
-    // Effects on more than one core (#1515): on the console two workers run
-    // the live inputs' chains on cores 1 and 2 beside the audio callback on
-    // core 3, and core 0 keeps the interrupts and the UI. Elsewhere the
-    // callback runs every chain.
-    if (isAppliance()) engine.setFxWorkers(count: 2, cores: const [3, 1, 2]);
-    looper = LooperRepository(engine: engine);
-    session = SessionRepository(
-      engine: engine,
-      sessionsRoot: defaultSessionsRoot,
-      guards: registry,
-    );
-    performance = PerformanceRepository(
-      engine: engine,
-      exportsRoot: defaultExportDirectory,
-      guards: registry,
-      reserveBytes: StorageRepository.internalReserveBytes,
-      log: AppLog.warn,
-    );
-    final decoder = createNativeAudioDecoder();
-    backing = BackingRepository.forEngine(
-      engine,
-      decoder: decoder,
-      store: backingStoreFor(decoder),
-    );
-    // Instruments read the engine through the looper's poll (#1197).
-    instruments = InstrumentRepository(
-      engine: engine,
-      snapshots: looper.engineSnapshots,
-    );
-  } else {
-    looper = repository;
-    session = sessionRepository;
-    performance = performanceRepository;
-    backing = backingRepository;
-    instruments = instrumentRepository;
-  }
+  final registry = GuardRegistry();
+  // Instruments read the engine through the looper's poll (#1197).
+  final engineSnapshots = StreamController<EngineSnapshot>.broadcast(
+    sync: true,
+  );
+  final looper = LooperRepository(
+    engine: audio,
+    engineSnapshots: engineSnapshots,
+  );
+  final session = SessionRepository(
+    engine: audio,
+    sessionsRoot: defaultSessionsRoot,
+    guards: registry,
+    syncDirectory: syncSessionDirectory,
+  );
+  final performance = PerformanceRepository(
+    engine: audio,
+    exportsRoot: defaultExportDirectory,
+    guards: registry,
+    reserveBytes: StorageRepository.internalReserveBytes,
+    log: AppLog.warn,
+    storageIo: NativeStorageIo.new,
+    bootId: readKernelBootId,
+    // The completion sheet's Show in Finder: the host's file manager.
+    revealFolder: (path) => launchUrl(Uri.directory(path)),
+  );
+  // The engine's volume reading, for the Storage page and the console facts.
+  final volumes = performance.volumeSpace;
+  final backingDecoder = decoder ?? NativeAudioDecoder();
+  final backing = BackingRepository.forEngine(
+    audio,
+    decoder: backingDecoder,
+    store: backingStoreFor(backingDecoder),
+  );
+  // Each device's capture lists itself here while open, so instruments play
+  // from the capture the controls read, never a second one (#1197 D8).
+  final openMidiCaptures = OpenMidiCaptures();
+  final instruments = InstrumentRepository(
+    engine: audio,
+    snapshots: engineSnapshots.stream,
+    midiCaptures: openMidiCaptures,
+  );
 
   // One native MIDI capture per plugged-in device; null when no MIDI backend
   // is available (e.g. the mock flavor), in which case the looper runs
   // without MIDI. The readout screen already returned above, so it never
   // opens MIDI.
-  final midiCaptures = nativeMidiCaptures();
+  final midiCaptures = nativeMidiCaptures(
+    client: () => openNativeMidiClient(captures: openMidiCaptures),
+    onFailure: (error, stackTrace) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'segno',
+          context: ErrorDescription('creating the native MIDI source'),
+        ),
+      );
+    },
+  );
   // The console board's pedal link: the Pi's uart3 to the board's Pico 2 on
   // the appliance (the link owns the device node, retries until the overlay
   // lands, and reports every state change to the log), or a board-less link
   // everywhere else — a Linux desktop included, which has no board to find.
-  final pedalLink = isAppliance()
-      ? UartPedalLink(log: AppLog.info)
+  final pedalLink = appliance
+      ? UartPedalLink(
+          port: UartPort(io: const NativeUartPedalIo()),
+          log: AppLog.info,
+        )
       : NoopPedalLink();
   final pedalRepository = PedalRepository(pedalLink, log: AppLog.info);
   // The repository owns the console source and forwards exact console
@@ -182,32 +231,31 @@ Future<void> runSegno(
         : null,
   );
   final mixSettings = MixSettingsCoordinator(
+    log: AppLog.sink,
     repository: looper,
     persistence: SettingsMixPersistence(settings),
     device: () => looper.state.status.deviceName,
   );
   // In-app updates. The backend is inert until the appliance/desktop backends
   // are wired, so the update UI stays hidden on unsupported builds.
-  final updates = UpdateRepository(backend: createPlatformUpdateBackend());
-  final wifi = WifiRepository(client: createWifiClient());
-  final brightness = createBrightnessClient();
+  const applianceEnv = SystemApplianceEnv(run: runProcess, start: startHelper);
+  final updates = UpdateRepository(
+    backend: createPlatformUpdateBackend(env: applianceEnv),
+  );
+  final wifi = WifiRepository(
+    client: createWifiClient(run: runProcess, start: startHelper),
+  );
+  final brightness = createBrightnessClient(run: runProcess);
   // The same directory resolvers the session and performance repositories are
   // wired with, so the real client's disk accounting measures the app's own
   // data volume (`/data` on the appliance) by construction (#656).
-  // Capacity comes from the engine's statvfs through the performance
-  // repository, never from a `df` subprocess (#806); the client's own type is
-  // filled from the engine's reading so the client stays engine-free (#1177).
+  // Capacity comes from the engine's statvfs, never from a `df` subprocess
+  // (#806); the client's type is the same record, so the reading passes
+  // straight through (#1177).
   final consoleFacts = createConsoleFactsClient(
     sessionsRoot: defaultSessionsRoot,
     capturesRoot: defaultExportDirectory,
-    diskSpace: (path) async {
-      final space = performance.volumeSpace(path);
-      if (space == null) return null;
-      return DiskSpace(
-        totalBytes: space.totalBytes,
-        freeBytes: space.freeBytes,
-      );
-    },
+    diskSpace: (path) async => volumes(path),
   );
   // Where a write may go (#1177): Internal and the USB volumes the image's
   // helper mounts and describes. Capacity is the same engine statvfs; the
@@ -216,16 +264,29 @@ Future<void> runSegno(
   // eject whichever registry the entrypoint passed (#1177).
   final storage = StorageRepository(
     client: createUsbStorageClient(),
-    exportsRoot: performance.exportsRoot,
-    volumeSpace: performance.volumeSpace,
+    exportsRoot: defaultExportDirectory,
+    volumeSpace: volumes,
     guards: registry,
+    storageIo: const NativeStorageIo(),
+  );
+  // The Live device presets on Internal and on every readable USB drive,
+  // read again when a drive is mounted or removed (SEG-109). An instrument
+  // keeps a preset's values, so it plays on after its drive is removed.
+  final presetDrives = abletonPresetDrives(storage);
+  final abletonLibrary = AbletonLibraryRepository(
+    scan: PresetLibrary.scan,
+    internalRoot: defaultPresetsRoot,
+    drives: presetDrives.drives,
+    beginDriveRead: presetDrives.beginDriveRead,
+    log: AppLog.warn,
   );
   // Captures every plugged-in MIDI input (hotplug, persistence of the page's
   // controller). Held independent of the engine so MIDI changes never
   // restart audio.
   final midiDeviceRepository = MidiDeviceRepository(
     captures: midiCaptures,
-    settings: settings,
+    loadSavedDevice: settings.loadMidiDevice,
+    saveSavedDevice: settings.saveMidiDevice,
   );
 
   // One-time courtesy migration from the removed global passthrough monitor to
@@ -253,13 +314,22 @@ Future<void> runSegno(
 
   // The 7" readout's end of the screen link, on the appliance; the macOS dev
   // host has no readout.
-  final readoutLink = screen == null ? null : ScreenLinkWaveformService();
-  final displayOutputs = createDisplayOutputs();
+  final readout = ReadoutRepository(
+    link: screen == null
+        ? NoopMainScreenLink()
+        : ScreenLinkMain(directory: const IsolateNameServerDirectory()),
+  );
+  final displayOutputs = DisplayOutputsRepository(
+    client: createDisplayOutputs(),
+  );
+  // The console's services on the main screen: the rear power button, read
+  // here only, and systemd's notifications (segno.service is Type=notify)
+  // besides the captures.
+  final console = consoleServicesFor(SegnoScreen.main, appliance: appliance);
   await bootstrap(
     () => ScreenCapture(
-      // segno-capture's SIGUSR1 on the console; nothing elsewhere (#1555).
       screen: SegnoScreen.main,
-      requests: screenCaptureRequests(),
+      repository: console,
       child: App(
         repository: looper,
         controllerRepository: controllerRepository,
@@ -268,35 +338,43 @@ Future<void> runSegno(
         audioRecoveryConfig: audioRecoveryConfig,
         settings: settings,
         mixSettings: mixSettings,
-        waveformWindow: readoutLink ?? NoopWaveformWindowService(),
+        readout: readout,
         sessionRepository: session,
         performanceRepository: performance,
         backingRepository: backing,
         instrumentRepository: instruments,
+        abletonLibrary: abletonLibrary,
         updates: updates,
         wifi: wifi,
-        brightness: brightness,
+        brightness: BrightnessRepository(client: brightness),
         displayOutputs: displayOutputs,
-        touchCalibration: createTouchCalibrationClient(),
-        consoleFacts: consoleFacts,
-        cpuLoad: CpuLoadRepository.system(),
+        touchCalibration: TouchCalibrationRepository(
+          client: createTouchCalibrationClient(run: runProcess),
+        ),
+        consoleFacts: ConsoleFactsRepository(client: consoleFacts),
+        cpuLoad: systemCpuLoad(),
         guards: registry,
         storage: storage,
+        appliance: appliance,
+        console: console,
+        // The factory effects catalogue, through the app's asset bundle.
+        fxCatalogue: FxCatalogueRepository(
+          source: AssetBundleFxCatalogueSource(rootBundle),
+        ),
       ),
     ),
   );
 
-  // Under systemd (segno.service is Type=notify): READY=1 once the main
-  // screen draws, then the heartbeat segno-mark-good judges an update by
-  // (#976). Nothing is sent anywhere else.
-  final notify = systemdNotifyFromEnvironment(Platform.environment);
-  if (notify != null) {
-    final readoutConnector = readoutLink == null
+  // Under systemd: READY=1 once the main screen draws, then the heartbeat
+  // segno-mark-good judges an update by (#976). Nothing is sent anywhere
+  // else.
+  if (console.underSystemd) {
+    final readoutConnector = screen == null
         ? null
         : (await displayOutputs.screenConnectors())[SegnoScreen.readout.name];
     unawaited(
       BootReadiness(
-        notify: notify,
+        console: console,
         firstFrame: WidgetsBinding.instance.waitUntilFirstFrameRasterized,
         audio: () {
           final status = looper.state.status;
@@ -311,9 +389,71 @@ Future<void> runSegno(
         readoutConnected: () async =>
             readoutConnector != null &&
             (await displayOutputs.isConnected(readoutConnector) ?? false),
-        pingReadout: () async => await readoutLink?.ping() ?? false,
+        pingReadout: readout.ping,
       ).start(),
     );
+  }
+}
+
+/// Whether the engine runs its effects on worker cores (#1515): only the
+/// native engine, and only on the [appliance].
+bool runsFxWorkers({required bool appliance, required bool nativeEngine}) =>
+    appliance && nativeEngine;
+
+/// The console's services [screen] gets: both screens' captures, which
+/// segno-capture's SIGUSR1 requests on the [appliance] and nothing does
+/// elsewhere (#1555), and for the main screen alone the rear power button and
+/// systemd's notifier. The readout is a second engine in this process; the
+/// power button and the service's readiness are the main screen's.
+///
+/// [openPowerKey] and [notify] replace the real power key and notifier in
+/// tests.
+ConsoleServicesRepository consoleServicesFor(
+  SegnoScreen screen, {
+  required bool appliance,
+  @visibleForTesting PowerKeySource? Function()? openPowerKey,
+  @visibleForTesting SystemdNotify? Function()? notify,
+}) {
+  final openKey =
+      openPowerKey ??
+      () => openPowerKeySource(
+        appliance: appliance,
+        warn: AppLog.warn,
+        error: AppLog.error,
+      );
+  final openNotify =
+      notify ?? () => systemdNotifyFromEnvironment(Platform.environment);
+  final main = screen == SegnoScreen.main;
+  return ConsoleServicesRepository(
+    captureRequests: screenCaptureRequests(appliance: appliance),
+    saveCapture: saveScreenCapture,
+    powerKey: main ? openKey() : null,
+    notify: main ? openNotify() : null,
+  );
+}
+
+/// This machine's CPU load: `/proc/stat` and `/proc/uptime` under [proc]
+/// where the kernel has them, [CpuLoadRepository.unsupported] where it does
+/// not.
+///
+/// The core count is the cores online, which are the ones whose idle time
+/// the kernel advances.
+CpuLoadRepository systemCpuLoad({String proc = '/proc'}) {
+  final read = openCpuLoadReader(proc: proc);
+  if (read == null) return const CpuLoadRepository.unsupported();
+  return CpuLoadRepository(read: read, cores: Platform.numberOfProcessors);
+}
+
+/// Flushes the directory [path]'s own entries to disk, so a rename inside it
+/// is durable when this returns, not only once the filesystem next commits.
+///
+/// Best effort, as a session save wants it: when the sync fails the rename is
+/// still atomic, and only its durability waits for the filesystem.
+void syncSessionDirectory(String path) {
+  try {
+    const NativeStorageIo().syncDirectory(path);
+  } on FileSystemException {
+    // The rename stands; the filesystem commits it on its own.
   }
 }
 
@@ -324,4 +464,49 @@ BackingAssetStore backingStoreFor(AudioDecoder decoder) => BackingAssetStore(
   root: defaultExportDirectory,
   decoder: decoder,
   copier: internalBackingCopier(defaultExportDirectory),
+  digester: _digestBackingFile,
+  syncDirectory: const NativeStorageIo().syncDirectory,
 );
+
+/// The SHA-256 of a backing file, read off the UI isolate. Null when the
+/// file cannot be read.
+Future<String?> _digestBackingFile(String path) => Isolate.run(
+  () => switch (const NativeStorageIo().digestFile(path)) {
+    FileDigested(:final sha256) => sha256,
+    _ => null,
+  },
+);
+
+/// Starts a helper with posix_spawn and hands its pipes, its exit status and
+/// its kill to the client that asked: the update and Wi-Fi clients take the
+/// same shape.
+Future<RunningUpdateHelper> startHelper(
+  String executable,
+  List<String> arguments,
+) async {
+  final process = await startProcess(executable, arguments);
+  return (
+    stdout: process.stdout,
+    stderr: process.stderr,
+    exitCode: process.exitCode,
+    kill: process.kill,
+  );
+}
+
+/// [PortDirectory] over `dart:ui`'s [IsolateNameServer], which is one registry
+/// per Dart VM and therefore shared by every engine in the process.
+class IsolateNameServerDirectory implements PortDirectory {
+  /// Creates an [IsolateNameServerDirectory].
+  const new();
+
+  @override
+  SendPort? lookup(String name) => IsolateNameServer.lookupPortByName(name);
+
+  @override
+  void publish(String name, SendPort port) {
+    // Registering refuses a taken name, and a name outlives the isolate that
+    // took it, so a stale mapping has to be removed first.
+    IsolateNameServer.removePortNameMapping(name);
+    IsolateNameServer.registerPortWithName(port, name);
+  }
+}

@@ -21,4 +21,27 @@ void main() {
     await store.remove('offset');
     expect(await store.getInt('offset'), isNull);
   });
+
+  test('persists a string, a bool and a double', () async {
+    final store = SharedPreferencesKeyValueStore();
+
+    await store.setString('device', 'Scarlett 2i2');
+    await store.setBool('metronome_on', value: true);
+    await store.setDouble('master_db', -6.5);
+
+    expect(await store.getString('device'), 'Scarlett 2i2');
+    expect(await store.getBool('metronome_on'), isTrue);
+    expect(await store.getDouble('master_db'), -6.5);
+  });
+
+  test('clear removes every key', () async {
+    final store = SharedPreferencesKeyValueStore();
+    await store.setInt('offset', 480);
+    await store.setString('device', 'Scarlett 2i2');
+
+    await store.clear();
+
+    expect(await store.getInt('offset'), isNull);
+    expect(await store.getString('device'), isNull);
+  });
 }

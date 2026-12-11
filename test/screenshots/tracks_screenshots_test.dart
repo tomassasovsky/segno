@@ -10,34 +10,40 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/application/owned_value_port.dart';
+import 'package:segno/app/external_feedback_notices.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
+import 'package:segno/control/binding/mix_value_scale.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/control/model/external_feedback.dart';
 import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/control/model/foot_sessions.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/looper.dart';
+import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/looper/view/shortcuts_help_sheet.dart';
 import 'package:segno/looper/view/tracks_commands.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/theme/theme.dart';
+import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno/tuner/cubit/tuner_cubit.dart';
 import 'package:segno/tuner/pitch.dart';
+import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/test_log.dart';
 
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
     implements LooperBloc;
@@ -65,6 +71,8 @@ class _ScenePerformance extends PerformanceRepository {
         guards: GuardRegistry(),
         engine: FakeAudioEngine(),
         exportsRoot: () async => '.',
+        storageIo: NativeStorageIo.new,
+        bootId: () => '',
       );
 
   final status = StreamController<PerformanceCaptureStatus>.broadcast();
@@ -80,6 +88,8 @@ class _MockAudioSetupCubit extends MockCubit<AudioSetupState>
     implements AudioSetupCubit;
 
 class _MockTunerCubit extends MockCubit<TunerState> implements TunerCubit;
+
+class _MockTempoCubit extends MockCubit<TempoState> implements TempoCubit;
 
 class _MockInputsCubit extends MockCubit<InputsState> implements InputsCubit;
 
@@ -104,6 +114,10 @@ void main() {
   late TracksCubit tracks;
   late ControlCubit control;
   late LooperRepository repository;
+
+  /// Announces a whole new rig to the cubits that read it, as a session load
+  /// does.
+  late StreamController<void> rigReplaced;
   late SettingsRepository settings;
   late SessionCubit session;
   late SessionRepository sessionRepository;
@@ -120,11 +134,22 @@ void main() {
   var tunerReading = const TunerState();
   Map<int, String>? inputNames;
 
+  // The count-in and click the footer names and the tempo panel selects
+  // (SEG-194); reset for every test in setUp.
+  const loadedTempo = TempoState(
+    countInBars: 1,
+    recordStartReady: true,
+    clickMode: ClickMode.rec,
+    clickModeReady: true,
+  );
+  var tempoState = loadedTempo;
+
   setUp(() {
     notices = NoticesCubit();
     addTearDown(notices.close);
     tunerReading = const TunerState();
     inputNames = null;
+    tempoState = loadedTempo;
     settings = SettingsRepository(store: FakeKeyValueStore());
     bloc = _MockLooperBloc();
     // Nothing lost by default; the device-lost scene below re-stubs audio.
@@ -167,9 +192,17 @@ void main() {
     when(() => repository.mixGeneration).thenReturn(0);
     when(() => repository.looperState)
         .thenAnswer((_) => const Stream<LooperState>.empty());
+    when(() => repository.allLaneChains()).thenReturn(const {});
+    when(() => repository.allTrackChains()).thenReturn(const {});
+    when(() => repository.allTracksEffects).thenReturn(const []);
+    when(() => repository.outputEffects(any())).thenReturn(const []);
+    when(() => repository.mixSettingsSnapshot)
+        .thenReturn(MixSettingsSnapshot());
+    when(() => repository.masterGain).thenReturn(1);
     when(() => repository.mixSettingsFailures)
         .thenAnswer((_) => const Stream.empty());
     fade = FadeSettings(
+      log: silentLog,
       repository: repository,
       settings: settings,
       blocked: () => false,
@@ -185,6 +218,15 @@ void main() {
     when(() => repository.monitorEffects(any())).thenReturn(const []);
     when(() => repository.looperState)
         .thenAnswer((_) => const Stream<LooperState>.empty());
+    rigReplaced = StreamController<void>.broadcast(sync: true);
+    when(() => repository.rigReplaced).thenAnswer((_) => rigReplaced.stream);
+    when(() => repository.allLaneChains()).thenReturn(const {});
+    when(() => repository.allTrackChains()).thenReturn(const {});
+    when(() => repository.allTracksEffects).thenReturn(const []);
+    when(() => repository.outputEffects(any())).thenReturn(const []);
+    when(() => repository.mixSettingsSnapshot)
+        .thenReturn(MixSettingsSnapshot());
+    when(() => repository.masterGain).thenReturn(1);
     when(() => repository.mixSettingsFailures)
         .thenAnswer((_) => const Stream.empty());
     final pedalRepo = PedalRepository(NoopPedalLink());
@@ -195,6 +237,8 @@ void main() {
     mixSettings = testMixSettings(repository, settings: settings);
     addTearDown(() => unawaited(mixSettings.close()));
     control = ControlCubit(
+      sessions: SessionControls(),
+      log: silentLog,
       fxPersistence: fxPersistence,
       looper: repository,
       mixSettings: mixSettings,
@@ -213,6 +257,7 @@ void main() {
         recordTiming: FakeRecordTimingControl(),
         fade: fade,
       ),
+      tunerSettings: TunerSettings(settings: settings),
     );
     addTearDown(control.close);
     session = _MockSessionCubit();
@@ -244,10 +289,12 @@ void main() {
   void levels(MeterLevels levels) =>
       when(() => repository.meters).thenReturn(levels);
 
+  /// Makes [state] and the chains stubbed so far the engine's truth.
   void seed(LooperState state) {
     when(() => bloc.state).thenReturn(state);
     when(() => repository.state).thenReturn(state);
     whenListen(bloc, const Stream<LooperState>.empty(), initialState: state);
+    rigReplaced.add(null);
   }
 
   Future<void> pump(WidgetTester tester, {Locale? locale}) async {
@@ -256,6 +303,12 @@ void main() {
       tuner,
       const Stream<TunerState>.empty(),
       initialState: tunerReading,
+    );
+    final tempo = _MockTempoCubit();
+    whenListen(
+      tempo,
+      const Stream<TempoState>.empty(),
+      initialState: tempoState,
     );
     final names = inputNames;
     final namedInputs = names == null ? null : _MockInputsCubit();
@@ -310,6 +363,9 @@ void main() {
               BlocProvider<LooperBloc>.value(value: bloc),
               BlocProvider<TracksCubit>.value(value: tracks),
               BlocProvider<ControlCubit>.value(value: control),
+              BlocProvider<FadeDurationsCubit>(
+                create: (_) => FadeDurationsCubit(settings: fade),
+              ),
               BlocProvider<SessionCubit>.value(value: session),
               BlocProvider<PerformanceRecorderCubit>.value(
                 value: performanceRecorder,
@@ -328,6 +384,7 @@ void main() {
                       InputsCubit(settings: settings, repository: repository),
                 ),
               BlocProvider<TunerCubit>.value(value: tuner),
+              BlocProvider<TempoCubit>.value(value: tempo),
               BlocProvider<MonitorCubit>(
                 create: (_) => MonitorCubit(
                   fxPersistence: fxPersistence,
@@ -1350,6 +1407,107 @@ void main() {
     );
   }, skip: !rendersScreenshots);
 
+  // SEG-194: the tempo panel above the footer (STAGE / Tempo panel), with
+  // the footer naming the count-in and the click beside the tempo.
+  for (final scene in const ['open', 'locked', 'sound', 'spanish']) {
+    testWidgets('the tempo panel: $scene', (tester) async {
+      seed(
+        LooperState(
+          status: const EngineStatus(
+            isConnected: true,
+            devicePresent: true,
+            deviceName: 'Segno',
+            sampleRate: 48000,
+            inputChannels: 2,
+            outputChannels: 2,
+          ),
+          transport: const TransportState(
+            tempoBpm: 84,
+            tempoSource: TempoSource.manual,
+          ),
+          // Locked: loops recorded with no tempo have no bar grid to retime.
+          tempoFollow: scene == 'locked'
+              ? TempoFollowState.noGrid
+              : TempoFollowState.free,
+          tracks: [
+            if (scene == 'locked')
+              const Track(state: TrackState.playing, lengthFrames: 96000)
+            else
+              const Track(),
+            const Track(channel: 1),
+            const Track(channel: 2),
+            const Track(channel: 3),
+          ],
+        ),
+      );
+      if (scene == 'sound') {
+        tempoState = const TempoState(
+          soundStart: true,
+          recordStartReady: true,
+          clickMode: ClickMode.playRec,
+          clickModeReady: true,
+        );
+      }
+      if (scene == 'spanish') {
+        // The longest pair the footer names.
+        tempoState = const TempoState(
+          countInBars: 4,
+          recordStartReady: true,
+          clickMode: ClickMode.playRec,
+          clickModeReady: true,
+        );
+      }
+      await pump(
+        tester,
+        locale: scene == 'spanish' ? const Locale('es') : null,
+      );
+      await tester.tap(find.byKey(const Key('stage_footer_bpm')));
+      await tester.pump();
+      await tester.pump();
+      expect(find.byKey(const Key('stage_tempo_panel')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/tracks_tempo_panel_$scene.png'),
+      );
+    }, skip: !rendersScreenshots);
+  }
+
+  // SEG-194: a running count-in counts down in the top bar, in place of the
+  // session name (STAGE / Count-in).
+  testWidgets('a count-in in the top bar', (tester) async {
+    seed(
+      const LooperState(
+        status: EngineStatus(
+          isConnected: true,
+          devicePresent: true,
+          deviceName: 'Segno',
+          sampleRate: 48000,
+          inputChannels: 2,
+          outputChannels: 2,
+        ),
+        transport: TransportState(
+          tempoBpm: 84,
+          tempoSource: TempoSource.manual,
+          countingIn: true,
+          countInBeatsLeft: 4,
+        ),
+        tracks: [
+          Track(),
+          Track(channel: 1),
+          Track(channel: 2),
+          Track(channel: 3),
+        ],
+      ),
+    );
+    await pump(tester);
+    expect(find.byKey(const Key('stage_count_in')), findsOneWidget);
+    await expectLater(
+      find.byType(TracksView),
+      matchesGoldenFile('goldens/tracks_count_in.png'),
+    );
+  }, skip: !rendersScreenshots);
+
   // #1936: a track that records, or is the empty track Record/Play records
   // next, meters its input (MAIN VIEWS / First recording); an overdubbing
   // one meters the louder of its loop and its input (#1955).
@@ -1817,6 +1975,76 @@ void main() {
       await shoot(tester, 'confirm');
     }, skip: !rendersScreenshots);
 
+    // SEG-116: what a CTRL-jack pedal or a MIDI control did, said by the
+    // app's own presenter, as the Penpot frame "External pedal
+    // confirmation" draws it.
+    Future<void> confirm(WidgetTester tester, ExternalFeedback feedback) async {
+      final events = StreamController<ExternalFeedback>();
+      final presenter = ExternalFeedbackNotices(
+        feedback: events.stream,
+        notices: notices,
+        trackNames: () => tracks.state.names,
+        rig: () => control.state.rig,
+      );
+      addTearDown(() async {
+        await presenter.close();
+        await events.close();
+      });
+      events.add(feedback);
+      await tester.pump();
+    }
+
+    testWidgets('an external pedal press in the top bar', (tester) async {
+      await stage(tester);
+      await confirm(
+        tester,
+        ExternalFeedback(
+          actions: const [
+            ExternalActionResult(
+              TrackOperationAction(
+                operation: TrackOperation.mute,
+                scope: SelectedTrackScope(),
+              ),
+              [1],
+            ),
+          ],
+        ),
+      );
+      await shoot(tester, 'external_press');
+    }, skip: !rendersScreenshots);
+
+    testWidgets('an expression pedal value in the top bar', (tester) async {
+      await stage(tester);
+      await confirm(
+        tester,
+        ExternalFeedback(
+          values: {const TrackVolumeTarget(1): mixerTravelFor(0.5)},
+        ),
+      );
+      await shoot(tester, 'external_value');
+    }, skip: !rendersScreenshots);
+
+    testWidgets('a multi-target pedal event in the bottom card', (
+      tester,
+    ) async {
+      await stage(tester);
+      await confirm(
+        tester,
+        ExternalFeedback(
+          actions: const [
+            ExternalActionResult(CommandAction(ControlCommand.newLoop), []),
+          ],
+          powers: {const FxChainTarget(FxAddress(stage: FxStage.track)): true},
+          values: {
+            const TrackVolumeTarget(0): mixerTravelFor(0.5),
+            const TrackPanTarget(0): 0.25,
+            const TrackPanTarget(1): 0.75,
+          },
+        ),
+      );
+      await shoot(tester, 'external_multi_target');
+    }, skip: !rendersScreenshots);
+
     testWidgets('undo in the top bar', (tester) async {
       await stage(tester);
       notices.show(
@@ -1824,7 +2052,7 @@ void main() {
           id: 'undo',
           title: (l10n) => l10n.undoClearAllToast,
           action: NoticeAction(
-            icon: LucideIcons.undo2,
+            icon: NoticeIcon.undo,
             label: (l10n) => l10n.undoClearAllAction,
             onPressed: () {},
           ),
@@ -1865,6 +2093,38 @@ void main() {
       await stage(tester);
       notices.raise(lost());
       await shoot(tester, 'must_act_critical');
+    }, skip: !rendersScreenshots);
+
+    // SEG-194: a running count-in takes the centre from a standing
+    // must-act message for its beats; the bar keeps the message's tint.
+    testWidgets('a count-in over a critical must-act', (tester) async {
+      seed(
+        const LooperState(
+          status: EngineStatus(
+            isConnected: true,
+            devicePresent: true,
+            deviceName: 'Segno',
+            sampleRate: 48000,
+            inputChannels: 2,
+            outputChannels: 2,
+          ),
+          transport: TransportState(
+            tempoBpm: 84,
+            tempoSource: TempoSource.manual,
+            countingIn: true,
+            countInBeatsLeft: 4,
+          ),
+          tracks: [
+            Track(state: TrackState.playing, lengthFrames: 96000),
+            Track(channel: 1),
+            Track(channel: 2),
+            Track(channel: 3),
+          ],
+        ),
+      );
+      await pump(tester);
+      notices.raise(lost());
+      await shoot(tester, 'must_act_count_in');
     }, skip: !rendersScreenshots);
 
     testWidgets('warning must-act: the whole bar', (tester) async {

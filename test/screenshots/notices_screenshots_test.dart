@@ -9,14 +9,12 @@ import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_frame.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/theme/theme.dart';
-import 'package:segno/visualizer/console_readout_view.dart';
-import 'package:segno/visualizer/performance_readout.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
 
-/// The notice system (#1562) on the surfaces the stage suite does not draw:
-/// a settings page's top bar and the readout's band. Rendered with
+/// The notice system (#1562) on the settings page's top bar, the surface
+/// the stage suite does not draw. The 7" does not paint a notice. Rendered with
 ///
 ///   flutter test --tags screenshots --update-goldens \
 ///     test/screenshots/notices_screenshots_test.dart
@@ -124,61 +122,4 @@ void main() {
     );
     await shoot(tester, find.byType(LoopSettingsFrame), 'settings_must_act');
   }, skip: !rendersScreenshots);
-
-  for (final (name, size) in const [
-    ('1080', Size(1920, 1080)),
-    ('7in', Size(1024, 600)),
-  ]) {
-    for (final (kind, notice) in const [
-      (
-        'critical',
-        ReadoutNotice(
-          title: 'Scarlett 4i4 disconnected. Nothing is heard.',
-          tone: NoticeTone.critical,
-        ),
-      ),
-      (
-        'track',
-        ReadoutNotice(
-          title: 'Recording did not start',
-          body: 'Press Record again',
-          tone: NoticeTone.warning,
-          track: 'BOOM',
-        ),
-      ),
-    ]) {
-      testWidgets('the readout band, $kind, $name', (tester) async {
-        await canvas(tester, size);
-        await tester.pumpWidget(
-          MaterialApp(
-            debugShowCheckedModeBanner: false,
-            theme: AppTheme.readout,
-            localizationsDelegates: appLocalizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            home: Scaffold(
-              body: ConsoleReadoutView(
-                readout: PerformanceReadout(
-                  selected: const ReadoutTrack(
-                    channel: 0,
-                    name: 'GUITAR',
-                    state: 'empty',
-                  ),
-                  tempoBpm: 84,
-                  hasTempo: true,
-                  notice: notice,
-                ),
-                waveform: const SizedBox.expand(),
-              ),
-            ),
-          ),
-        );
-        await tester.pump();
-        expect(tester.takeException(), isNull);
-        await expectLater(
-          find.byType(ConsoleReadoutView),
-          matchesGoldenFile('goldens/notice_readout_${kind}_$name.png'),
-        );
-      }, skip: !rendersScreenshots);
-    }
-  }
 }

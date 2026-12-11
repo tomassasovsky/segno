@@ -3,12 +3,33 @@ library;
 
 import 'dart:io';
 
+import 'package:spawn_process/spawn_process.dart';
 import 'package:test/test.dart';
 import 'package:wifi_client/wifi_client.dart';
 
+Future<RunningHelper> _start(String executable, List<String> arguments) async {
+  final process = await startProcess(executable, arguments);
+  return (
+    stdout: process.stdout,
+    stderr: process.stderr,
+    exitCode: process.exitCode,
+    kill: process.kill,
+  );
+}
+
+SystemWifiClient _client({
+  String helperPath = '/usr/bin/segno-wifi-ctl',
+  String holdPath = '/run/segno/wifi-hold',
+}) => SystemWifiClient(
+  run: runProcess,
+  start: _start,
+  helperPath: helperPath,
+  holdPath: holdPath,
+);
+
 void main() {
   test('default helperPath is the appliance segno-wifi-ctl', () {
-    expect(const SystemWifiClient().helperPath, '/usr/bin/segno-wifi-ctl');
+    expect(_client().helperPath, '/usr/bin/segno-wifi-ctl');
   });
 
   group('against a stand-in helper', () {
@@ -37,7 +58,7 @@ printf '%s\\n' '$stderr' | sed "s/KEY/\$key/" >&2
 exit $exitCode
 ''');
       Process.runSync('chmod', ['+x', script.path]);
-      client = SystemWifiClient(helperPath: script.path);
+      client = _client(helperPath: script.path);
     }
 
     setUp(() {
@@ -227,7 +248,7 @@ ${lines.join('\n')}
 ${exitAfter ? 'exit 0' : 'exec sleep 30'}
 ''');
         Process.runSync('chmod', ['+x', script.path]);
-        client = SystemWifiClient(helperPath: script.path);
+        client = _client(helperPath: script.path);
       }
 
       test('one event per line from segno-wifi-ctl monitor', () async {
@@ -284,10 +305,7 @@ ${exitAfter ? 'exit 0' : 'exec sleep 30'}
       setUp(() {
         helper();
         hold = File('${dir.path}/wifi-hold');
-        client = SystemWifiClient(
-          helperPath: client.helperPath,
-          holdPath: hold.path,
-        );
+        client = _client(helperPath: client.helperPath, holdPath: hold.path);
       });
 
       test("holding writes this process's PID to the hold file", () async {
@@ -320,7 +338,7 @@ ${exitAfter ? 'exit 0' : 'exec sleep 30'}
     final dir = Directory.systemTemp.createTempSync('wifi-client-test');
     addTearDown(() => dir.deleteSync(recursive: true));
     final hold = File('${dir.path}/wifi-hold');
-    final client = SystemWifiClient(
+    final client = _client(
       helperPath: '${dir.path}/absent',
       holdPath: hold.path,
     );

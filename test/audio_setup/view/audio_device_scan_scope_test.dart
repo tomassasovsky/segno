@@ -11,6 +11,7 @@ import 'package:segno/audio_setup/view/audio_device_scan_scope.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/test_log.dart';
 
 class _MockLooperRepository extends Mock implements LooperRepository;
 
@@ -38,6 +39,7 @@ void main() {
     when(repository.detectLoopback).thenReturn(const LoopbackInfo.none());
     when(repository.devices).thenReturn(const []);
     cubit = AudioSetupCubit(
+      log: silentLog,
       repository: repository,
       settings: settings,
       guards: GuardRegistry(),

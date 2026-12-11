@@ -2,6 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno_engine/segno_engine.dart' as engine;
 
+import 'package:segno_engine/segno_engine.dart' show kTrackEffectParams;
+
 void main() {
   group('domain ↔ engine parity', () {
     test('mirrors every engine effect type with an identical code set', () {
@@ -588,6 +590,76 @@ void main() {
       // But a plugin differs from a built-in.
       final builtIn = [BuiltInEffect(type: TrackEffectType.drive)];
       expect(fxChainFingerprint(a), isNot(fxChainFingerprint(builtIn)));
+    });
+  });
+
+  group('shape', () {
+    test('a built-in effect keeps its shape over a settings change, which '
+        'equality still sees', () {
+      final drive = BuiltInEffect(type: TrackEffectType.drive, slotId: 'a');
+      final swept = drive.copyWith(params: [0.9, 0.1, 0.2, 0.3]);
+      expect(swept, isNot(drive));
+      expect(swept.shape, drive.shape);
+      for (final changed in [
+        drive.copyWith(type: TrackEffectType.reverb),
+        drive.copyWith(enabled: false),
+        drive.copyWith(slotId: 'b'),
+        drive.copyWith(placement: FxPlacement.pre),
+        drive.copyWith(channels: drive.channels.copyWith(level: 0.5)),
+        drive.copyWith(
+          rack: const FxRack(id: 'r', name: 'Rack'),
+        ),
+        drive.copyWith(module: 'Drive'),
+        drive.copyWith(presetId: 'p'),
+        drive.copyWith(variant: 'v'),
+        drive.copyWith(source: const {'Drive': 0.5}),
+      ]) {
+        expect(changed.shape, isNot(drive.shape), reason: '$changed');
+      }
+    });
+
+    test('a plugin keeps its shape over its values, metadata and state', () {
+      const plugin = PluginEffect(
+        ref: PluginRef(format: PluginFormat.clap, id: 'fx'),
+      );
+      final swept = plugin.copyWith(
+        paramValues: const {0: 0.5},
+        params: const [
+          PluginParamInfo(
+            id: 0,
+            name: 'Gain',
+            unit: 'dB',
+            min: -12,
+            max: 12,
+            def: 0,
+            stepCount: 0,
+            flags: 0,
+          ),
+        ],
+        state: 'AQ==',
+      );
+      expect(swept, isNot(plugin));
+      expect(swept.shape, plugin.shape);
+      for (final changed in [
+        plugin.copyWith(
+          ref: const PluginRef(format: PluginFormat.clap, id: 'other'),
+        ),
+        plugin.copyWith(name: 'Fx'),
+        plugin.copyWith(unavailable: true),
+        plugin.copyWith(unsupported: true),
+        plugin.copyWith(versionChanged: true),
+        plugin.copyWith(loading: true),
+        plugin.copyWith(enabled: false),
+        plugin.copyWith(slotId: 'b'),
+        plugin.copyWith(placement: FxPlacement.pre),
+        plugin.copyWith(channels: plugin.channels.copyWith(level: 0.5)),
+        plugin.copyWith(
+          rack: const FxRack(id: 'r', name: 'Rack'),
+        ),
+        plugin.copyWith(module: 'Fx'),
+      ]) {
+        expect(changed.shape, isNot(plugin.shape), reason: '$changed');
+      }
     });
   });
 }

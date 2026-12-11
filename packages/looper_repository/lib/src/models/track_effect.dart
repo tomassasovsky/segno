@@ -1,3 +1,4 @@
+import 'package:audio_values/audio_values.dart' show EffectSnapshot;
 import 'package:equatable/equatable.dart';
 import 'package:looper_repository/src/models/fx_module_build.dart';
 import 'package:looper_repository/src/models/plugin_descriptor.dart';
@@ -596,6 +597,12 @@ sealed class TrackEffect extends Equatable {
   /// chose: a pedal this build cannot process becomes a passthrough entry, and
   /// without its own name it would be indistinguishable from every other one.
   String? get module;
+
+  /// Every field but the settings a controller sweeps: what the entry is,
+  /// where it sits and whether it is on. A parameter write leaves it equal,
+  /// so a reader of the rig's structure can skip that write. Equality is
+  /// this plus the settings, so a new field joins one or the other here.
+  List<Object?> get shape;
 }
 
 /// A built-in DSP effect: a [type] with its normalized [params].
@@ -727,9 +734,8 @@ class BuiltInEffect extends TrackEffect {
         );
 
   @override
-  List<Object?> get props => [
+  List<Object?> get shape => [
     type,
-    params,
     enabled,
     slotId,
     placement,
@@ -740,6 +746,9 @@ class BuiltInEffect extends TrackEffect {
     variant,
     source,
   ];
+
+  @override
+  List<Object?> get props => [...shape, params];
 }
 
 /// A hosted VST3/CLAP plugin in a chain entry, identified by its [ref]. Carries
@@ -876,12 +885,9 @@ class PluginEffect extends TrackEffect {
   );
 
   @override
-  List<Object?> get props => [
+  List<Object?> get shape => [
     ref,
-    paramValues,
-    params,
     name,
-    state,
     unavailable,
     unsupported,
     versionChanged,
@@ -893,6 +899,9 @@ class PluginEffect extends TrackEffect {
     rack,
     module,
   ];
+
+  @override
+  List<Object?> get props => [...shape, paramValues, params, state];
 }
 
 /// Maps an engine parameter unit to its domain mirror.
@@ -1069,15 +1078,21 @@ FxRack? _rackFromEngine(engine.FxRack? rack) => rack == null
         bypassed: rack.bypassed,
       );
 
-/// Maps an ordered domain chain to its engine counterpart, for callers that
-/// must hand a chain to another engine-facing repository verbatim rather than
-/// persist it (`performance_repository`'s `PerformanceChains`, which embeds
-/// the engine models as canonical JSON in the arm snapshot).
-///
-/// The one public boundary mapper: every other domain↔engine conversion stays
-/// private behind [encodeTrackEffects] / [decodeTrackEffects]. Callers never
-/// need to name the engine types — and must not re-derive this mapping
-/// themselves, or the domain and engine models would silently drift.
+/// An ordered chain as a performance snapshot records it
+/// (`performance_repository`'s `PerformanceChains`): each entry mapped to the
+/// engine model ([trackEffectsToEngine]) and held as its canonical wire map,
+/// the record the arm snapshot embeds. Callers never name the engine types,
+/// and must not re-derive this mapping themselves, or the domain and engine
+/// models would silently drift.
+List<EffectSnapshot> trackEffectsSnapshot(List<TrackEffect> effects) => [
+  for (final effect in trackEffectsToEngine(effects))
+    EffectSnapshot(effect.toJson()),
+];
+
+/// Maps an ordered domain chain to its engine counterpart, as a performance
+/// snapshot records it ([trackEffectsSnapshot]). Package-internal, like
+/// every other domain↔engine conversion behind [encodeTrackEffects] /
+/// [decodeTrackEffects].
 ///
 /// Each entry carries the bit the engine holds for it,
 /// [TrackEffect.effectiveEnabled], not its own switch: the snapshot is what
@@ -1180,16 +1195,20 @@ String encodeTrackEffects(List<TrackEffect> effects) =>
 /// The one conversion step for chains saved before a rack entry stored its
 /// variant: such an entry takes the variant its keys point to
 /// ([fxLegacyEntryVariant]) here, and is saved with it the next time its
-/// chain is saved; an entry that has one is never guessed.
+/// chain is saved; an entry that has one is never guessed. Every entry with
+/// a variant then takes that variant's fixed rows ([fxEntryWithFixedRows]).
 List<TrackEffect> decodeTrackEffects(String? encoded) => [
   for (final e in engine.decodeTrackEffects(encoded))
-    _withStoredVariant(_trackEffectFromEngine(e)),
+    _withVariantRows(_trackEffectFromEngine(e)),
 ];
 
-TrackEffect _withStoredVariant(TrackEffect effect) {
-  if (effect is! BuiltInEffect || effect.variant != null) return effect;
-  final variant = fxLegacyEntryVariant(effect);
-  return variant == null ? effect : effect.copyWith(variant: variant);
+TrackEffect _withVariantRows(TrackEffect effect) {
+  if (effect is! BuiltInEffect) return effect;
+  final variant = effect.variant ?? fxLegacyEntryVariant(effect);
+  final entry = variant == null || variant == effect.variant
+      ? effect
+      : effect.copyWith(variant: variant);
+  return fxEntryWithFixedRows(entry);
 }
 
 /// An order-sensitive 64-bit fingerprint of [chain], computed with the SAME

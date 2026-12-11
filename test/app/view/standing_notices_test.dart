@@ -9,6 +9,7 @@ import 'package:looper_repository/looper_repository.dart'
         EngineStatus,
         FxAddress,
         FxStage,
+        LiveSource,
         LooperState,
         ReopenOutcome,
         Track,
@@ -20,7 +21,7 @@ import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/view/standing_notices.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/common/top_bar_layout.dart';
-import 'package:segno/looper/bloc/looper_bloc.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/notices/notices.dart';
@@ -319,6 +320,26 @@ void main() {
       expect(notices.state.banner?.notice.tone, NoticeTone.warning);
       expect(find.text('Some effects are off'), findsOneWidget);
       expect(find.text("Vox and Guitar's input chain are off"), findsOneWidget);
+    });
+
+    testWidgets("an instrument's live chain is named by the instrument "
+        '(#1197)', (tester) async {
+      const keys = LiveSource.instrument(
+        slot: 0,
+        instrument: 'keys',
+        name: 'Electric keys',
+      );
+      await pump(
+        tester,
+        looperState: LooperState(
+          status: const EngineStatus(isConnected: true, outputChannels: 4),
+          fxHeld: {FxAddress(stage: FxStage.input, index: keys.source)},
+          fxHoldNotice: [FxAddress(stage: FxStage.input, index: keys.source)],
+          liveSources: const [keys],
+        ),
+      );
+      expect(bannerId(), AppNoticeId.fxHeld);
+      expect(find.text("Electric keys's input chain is off"), findsOneWidget);
     });
 
     testWidgets('offers the fix, Open effects, beside Dismiss', (tester) async {
