@@ -65,6 +65,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-124 | The Mod's chorus, phaser, flanger and tremolo match the Looper X (`engine_fx_lx_mod.c`); against the rig's captures each mode's mean residual is -97 to -116 dB | build | needs-merge | `feat/fx-mod-looperx-match` |
 | SEG-48 | Effects budget from the app's measured headroom: 10-minute untraced in-app ladder at 48 kHz / 32 (build 279); track job 200 → 300 ns, chains on the callback charged 2.5× (`kFxSerialFactor`); 4 inputs + 7 tracks or + 1 output rack fit | in-review | agent-merges | `claude/fx-headroom-1724-p3` |
 | SEG-22 | Effects on more than one core: plan merged (#1517); part 1 merged (#1521); effects that do not fit switch off at record and when the rig comes up (owner's R1, R2) in review; part 2 (track and lane chains) is #1729 | build | needs-plan-approval | `claude/fx-multicore-1515-p1b` |
+| SEG-110 | A Save of an empty rig over a session with audio goes through, and its notice says the audio was dropped and offers Undo, which restores the Clear all and saves again | in-review | needs-hardware | `claude/save-undo-SEG-110` |
 | SEG-63 | Console WiFi against an ASUS RT-AX89X with 802.11ax on: firmware already matches Pi OS; brcmfmac options aligned with Pi OS and a troubleshooting note; failure not reproduced, issue stays open until it recurs | in-review | agent-merges | `claude/wifi-firmware-1816` |
 | SEG-109 | Ableton Live device presets on the pedal: presets read from the user's own copy, and the Drift, Operator, Meld, Analog, Electric, Tension and Collision devices rebuilt to match Live 12.2.7's, Segno's own implementation with no Ableton code or presets in the repo, the same to the bit on the pedal as on the Mac. Plan approved 2026-11-25 (P1-P6); P1-P4 and P7-P13 merged (#1986). P5 on `feat/ableton-sounds-library-p5`: an instrument plays a Drift preset's values, sessions keep them (schema 21), and the Ableton library lists Internal and the mounted USB drives. P6 on `feat/ableton-section-drift-editor-p6`, stacked on P5: the sound dialog's Ableton section (device, Live folder, preset), Edit sound on a Drift instrument, the Drift editor's seven tabs with named rate modes, synced rates, LFO shapes and voice counts, and a preset scan named on the Storage page; design in segno-design#46. Next: Live's other instruments and the effects | build | needs-merge | none |
 
@@ -1054,6 +1055,28 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
   both bundles' shapes on the native engine; both console bundles also
   opened through `SessionRepository.open` in a local check. On the console
   (build 296), both sessions opened and audio stayed up.
+
+## November 2026 A Save that drops the session's audio can be undone (SEG-110)
+
+- On the console (build 296), a pedal Save two minutes after a Clear all
+  wrote the empty rig over "New session 7", and the bundle writer deleted
+  its WAVs and mixdown. The open session stays open through a Clear all, and
+  Save writes the live rig back with no check.
+- A Save of an empty rig stays allowed: it keeps a session's settings to
+  loop live on (owner, 2026-11-26). When it writes a rig with no audio over
+  a session whose manifest named some, the stage's notice says "Session
+  saved without its audio" (`SessionState.droppedAudio`).
+- While Clear all can still be undone, the notice offers Undo
+  (`SessionCubit.undoDroppedAudio`): the takes come back through the same
+  whole-rig undo as `⌘⇧C` and the pedal, and the session is saved again
+  with them. Each track keeps the clear as a Redo, as that undo leaves it.
+  The save waits until every cleared track is back. When the engine refuses
+  the undo or the takes have not landed in 2 s, nothing is saved and the
+  stage says so (`SessionError.audioNotRestored`).
+- After a restart, a new take, a track cleared on its own or another
+  session opened, nothing can come back, and the notice has no Undo. The
+  notice ends when the Clear all can no longer be undone. No copy is kept
+  on disk.
 
 ## November 2026 A save of loops with unrelated lengths no longer runs out of memory (SEG-107)
 

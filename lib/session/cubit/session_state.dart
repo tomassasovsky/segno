@@ -58,6 +58,19 @@ enum SessionOutcome {
   faceListChanged,
 }
 
+/// What a [SessionOutcome.saved] did to the open session's audio when it
+/// wrote a rig with none over a session that held some (SEG-110). A Save of
+/// an empty rig is allowed: it keeps a session's settings to loop live on.
+enum DroppedAudio {
+  /// Clear all can still be undone: [SessionCubit.undoDroppedAudio] puts the
+  /// takes back and saves them again.
+  undoable,
+
+  /// Nothing can bring the takes back: they were cleared another way, or a
+  /// new take retired the restore point.
+  gone,
+}
+
 /// A classified failure kind, so the UI can show a localized, human-readable
 /// message instead of a raw `toString()`.
 enum SessionError {
@@ -105,6 +118,11 @@ enum SessionError {
   /// written yet: the first Save writes it.
   newLoopNotSaved,
 
+  /// The Undo on a Save that dropped the audio (SEG-110) did not bring
+  /// every cleared take back: the engine refused it, or it did not land in
+  /// time. The session was not saved again.
+  audioNotRestored,
+
   /// A New session with a template (#1513) was refused because the template
   /// would go over the effects budget. The take in progress has ended and
   /// the outgoing session is saved; no new session started.
@@ -139,6 +157,7 @@ class SessionState extends Equatable {
     this.failureCount = 0,
     this.trackNamesNotSaved = false,
     this.keptSessionName,
+    this.droppedAudio,
     this.unavailableInstruments = const [],
   });
 
@@ -202,6 +221,11 @@ class SessionState extends Equatable {
   /// [conversion].
   final String? keptSessionName;
 
+  /// Whether a Save wrote a rig with no audio over a session that held
+  /// some, and whether that can be undone, or null when it did not. A
+  /// per-transition result, like [conversion].
+  final DroppedAudio? droppedAudio;
+
   /// The instruments a just-opened session names whose sound this build
   /// lacks (#1197 D6): each one's slot is silent, with its definition and
   /// routes kept, and the rest of the session recalled. A per-transition
@@ -217,7 +241,8 @@ class SessionState extends Equatable {
   ///
   /// The **result** fields ([outcome] / [error] / [errorMessage] /
   /// [failedSessionId] / [conversion] / [trackNamesNotSaved] /
-  /// [keptSessionName] / [unavailableInstruments]) are
+  /// [keptSessionName] / [droppedAudio] /
+  /// [unavailableInstruments]) are
   /// per-transition: they default to `null` or false (cleared) unless passed,
   /// so a fresh status never carries a stale result. The **durable** fields
   /// ([currentSessionId] / [currentSessionName] / [sessions] / [folders] /
@@ -239,6 +264,7 @@ class SessionState extends Equatable {
     int? failureCount,
     bool trackNamesNotSaved = false,
     String? keptSessionName,
+    DroppedAudio? droppedAudio,
     List<String> unavailableInstruments = const [],
   }) => SessionState(
     status: status ?? this.status,
@@ -257,6 +283,7 @@ class SessionState extends Equatable {
     failureCount: failureCount ?? this.failureCount,
     trackNamesNotSaved: trackNamesNotSaved,
     keptSessionName: keptSessionName,
+    droppedAudio: droppedAudio,
     unavailableInstruments: unavailableInstruments,
   );
 
@@ -278,6 +305,7 @@ class SessionState extends Equatable {
     failureCount,
     trackNamesNotSaved,
     keptSessionName,
+    droppedAudio,
     unavailableInstruments,
   ];
 }
