@@ -20,7 +20,7 @@ runs the encoder and the ring. segno runs the behavior machine.
 | CTRL1 / CTRL2 present | GP19 / GP22 | The Neutrik NJ6FD-V's ring-normal contact through 4.7 kΩ (R21/R22): high only while the jack is empty, **present = low** against the internal pull-down. Read through `console_presence.h`, which keeps the pad's input buffer off between samples (RP2350-E9). An empty jack reports CTRL kind `NONE` and is classified afresh on the next plug |
 | SMPS mode | GP23 | Driven high: PWM mode, less ADC ripple |
 | Light sensor | GP28 | ADC2 on J22 pin 5, optional (#1564): a TEPT5600 phototransistor from J22's +3V3 (pin 1) through 100 Ω, its load resistor (2.2 kΩ as fitted) and 100 nF to ground (pin 6), all at the J22 end of the lead. Nothing fitted reads as no sensor: see [Light sensor](#light-sensor-and-led-level-firmware-27) |
-| PD trigger I2C | GP0 / GP1 | J23: I2C0, 100 kHz, to the STUSB4500 on the SparkFun PD board (its own pull-ups). Provisioned at boot and read once a second: see [PD trigger](#pd-trigger-firmware-23) |
+| PD trigger I2C | GP0 / GP1 | J23: I2C0, 100 kHz, to the STUSB4500 on the SparkFun PD board (its own pull-ups). Provisioned and renegotiated at boot, read once a second: see [PD trigger](#pd-trigger-firmware-23) |
 
 ## The ring carrier
 
@@ -73,10 +73,29 @@ console's and reports what was negotiated:
   (not read, matches, written, write failed) and the live contract from the
   chip's RDO and negotiated-voltage register.
 
-A profile written at boot governs the next negotiation, which happens only
-when the trigger loses power (the console is unplugged). Until then the
-contract takes less than the source offers, and the app asks for a power
-cycle: a banner on the stage, and a line on the Safe to switch off face.
+- **Then, at 20 V, it takes the rest of the offer** (firmware 2.10, SEG-136).
+  The chip reads its NVM only at power-up, so a contract from before the
+  profile (the shipped 20 V / 1 A, or PDO2's 3 A) stays until the trigger
+  loses power. `pd_trigger_renegotiate` does not wait for that: when the
+  contract is at 20 V and takes less than the source offers, it loads the
+  profile into the chip's live PDO registers (`DPM_PDO_NUMB` 0x70,
+  `DPM_SNK_PDO1..3` 0x85-0x90) and sends a USB PD soft reset (0x0D to
+  `TX_HEADER_LOW` 0x51, then 0x26 to `PD_COMMAND_CTRL` 0x1A; ST's UM2650,
+  1.3-1.5). The chip negotiates again from those registers, at the same
+  20 V. `REQ_SRC_CURRENT` has no live register, so PDO3 asks for the offer
+  itself: 20 V at the RDO's maximum operating current, up to 5 A. The board
+  waits up to a second for the new contract before the link starts.
+  It does this only on the boot that wrote the NVM: the chip reloads its live
+  PDOs from NVM at every power-up, so a soft reset on every boot could
+  restart the console in a loop behind a source that answers with a hard
+  reset. A mismatch contract is left alone. A board provisioned by firmware
+  2.3 to 2.9 with a short contract still needs one power cycle.
+
+A source that answers the soft reset with a hard reset drops VBUS, and the
+console restarts once; the chip then powers up on the new NVM and takes the
+offer. When the contract still takes less than the source offers, the app
+asks for a power cycle: a banner on the stage, and a line on the Safe to
+switch off face.
 
 A trigger that does not answer is asked again every tenth `HELLO`, and is
 provisioned when it does (J23 seated after boot). The write is ST's full-erase
@@ -362,7 +381,7 @@ without the app, watch the hellos arrive:
 
 ```sh
 stty -F /dev/ttyAMA3 115200 raw -echo
-od -An -tx1 -w7 -v /dev/ttyAMA3    # a5 03 03 0c 02 09 07 (HELLO, protocol 12, fw 2.9), once a second
+od -An -tx1 -w7 -v /dev/ttyAMA3    # a5 03 03 0c 02 0a 04 (HELLO, protocol 12, fw 2.10), once a second
 ```
 
 ## Bring-up record
