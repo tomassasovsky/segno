@@ -14,7 +14,9 @@ editing anything substantive.
    plus the status section for the area you are about to touch.
 2. Read `docs/TRACKING.md`.
 3. List what is already open, through the Atlassian connector
-   (`searchJiraIssuesUsingJql`) and `gh`:
+   (`searchJiraIssuesUsingJql`) and `gh`. With no Atlassian connector in
+   the session, stop here and tell the owner. Do not brainstorm, plan,
+   edit or open a PR until it is connected and the issue exists:
    ```
    JQL: project = SEG AND statusCategory != Done ORDER BY Rank
    gh pr list --state open --limit 200
