@@ -1911,8 +1911,9 @@ typedef struct le_track {
                                  * gates (0 on an EMPTY track) — #1164 */
   _Atomic int32_t a_multiple;   /* track length in whole base loops (>= 1) */
   /* Sync division (B3, D16, published): 0 = ordinary (this track's length is
-   * `a_multiple` whole base loops, the ubiquitous case); 2 or 4 = this
-   * track's OWN buffer holds exactly 1/2 or 1/4 of the primary's length and
+   * `a_multiple` whole base loops, the ubiquitous case); 2 = this track's
+   * OWN buffer holds exactly half the primary's length (the only division,
+   * SEG-200) and
    * loops at that own (faster) rate, phase-locked to the primary's loop top
    * (a_multiple reads 1, inertly, alongside a nonzero divisor). Set only by
    * finalize_new_track under le_sync_quantize_active; 0 everywhere else, so
@@ -2000,6 +2001,30 @@ typedef struct le_track {
    * provably fits every live lane buffer (seam_room). */
   int32_t seam_capture;
   int32_t seam_len;
+
+  /* The Sync fold (SEG-200), audio-thread-owned. A Sync take with a primary
+   * gets the length its played duration rounds to, and the part of it the
+   * phase-locked head wrote past that length moves into the length, as a
+   * fixed multiple's write head would have wrapped it. The move runs in
+   * bounded runs per block (le_fold_step), in the order playback and the
+   * dub's write head reach the destinations, and holds a_layer_in_flight
+   * until it is done, so nothing reads or edits the half-moved slot.
+   *   fold_left   destination positions still to visit (0: no fold);
+   *   fold_q      the next destination position, in [0, fold_len);
+   *   fold_len    the take's length L;
+   *   fold_src0   the take's first frame's index (record_start - offset);
+   *   fold_kept   how many of the take's frames L keeps (<= L);
+   *   fold_wrap   the write head's own wrap (a fixed multiple's), 0 for none;
+   *   fold_slot   the live slot it moves within;
+   *   fold_owns_flight  the fold set a_layer_in_flight, not a dub session. */
+  int32_t fold_left;
+  int32_t fold_q;
+  int32_t fold_len;
+  int32_t fold_src0;
+  int32_t fold_kept;
+  int32_t fold_wrap;
+  int32_t fold_slot;
+  int32_t fold_owns_flight;
 
   /* Audio-thread-owned shadow of a_state as of the previous frame that ran
    * mix_tracks_frame, used ONLY to spot the edge out of sounding (slice 3e).
@@ -2539,6 +2564,8 @@ enum {
                              * frames c */
   LE_HEARD_REC_COPY,        /* le_dub_stop_tail's copy: live slot -> shadow
                              * slot2, from a, k frames b, len c */
+  LE_HEARD_REC_MOVE,        /* the Sync fold's run (le_fold_step): slot,
+                             * from a to b, frames c */
 };
 
 typedef struct le_heard_rec {
@@ -3483,13 +3510,11 @@ struct le_engine {
    * cancel only its own arms. */
   int armed_trigger[LE_MAX_TRACKS];
 
-  /* Loop length. In Multi every later track shares default_multiple: 0
-   * (Auto) is exactly one base loop, the master's span, and K >= 1 is K
-   * base loops on every later track. Outside Multi, 0 auto-rounds up to
-   * whole base loops and a track's target_multiple (0 = inherit, K >= 1 =
-   * that track only) wins. Sync and Band with an established primary do
-   * not consult either. Stored for every mode; Multi does not apply
-   * target_multiple. Control-thread-owned. */
+  /* Loop length. The global default (0 auto-rounds up to whole base loops on
+   * stop; K >= 1 fixes K base loops) applies to tracks that inherit. A track's
+   * target_multiple is 0 to inherit the global default, or K >= 1 to fix it.
+   * Multi stores both and records every later take at ×1
+   * (le_effective_multiple). Control-thread-owned. */
   int default_multiple;
   int target_multiple[LE_MAX_TRACKS];
 
@@ -4009,27 +4034,25 @@ static inline int32_t le_track_want_out(le_engine* e, le_track* t) {
   return follows_speed ? len : play;
 }
 
-/* Multi Auto: every later take stays on the master's span. The write head
- * wraps there, and a press finalizes at one base loop. It does not end the
- * take by itself (an explicit ×N does). */
-static inline int le_multi_auto_span(const le_engine* e) {
-  const int32_t mode = atomic_load_explicit(
-      (_Atomic int32_t*)&e->a_looper_mode, memory_order_relaxed);
-  return mode == LE_LOOPER_MODE_MULTI && e->default_multiple <= 0;
-}
-
+/* The fixed multiple a later take records to, 0 for Auto. In Multi every
+ * track is one master loop long (song-mode-spec.md: "locked to the same
+ * length"), so every later take records as an explicit ×1: it finishes by
+ * itself after one loop, its write head wraps at the loop, and the Later
+ * tracks default and the per-track multiples stay stored but are not used.
+ * In Sync and Band a fixed multiple drops to 4, 2 or 1, the lengths those
+ * modes allow (SEG-200), so the take's auto-finish, its write head's wrap
+ * and its finalized length agree. Shared by the audio thread and the
+ * control thread's pre-arm gate. */
 static inline int32_t le_effective_multiple(const le_engine* e, int32_t ch) {
   const int32_t mode = atomic_load_explicit(
       (_Atomic int32_t*)&e->a_looper_mode, memory_order_relaxed);
-  /* Multi shares one multiple. A saved per-track override stays stored for
-   * other modes and is not applied. Auto reports 0 here so a press still
-   * chooses play or overdub; the span itself is one base loop
-   * (le_multi_auto_span). */
-  if (mode == LE_LOOPER_MODE_MULTI) {
-    return e->default_multiple > 0 ? e->default_multiple : 0;
-  }
+  if (mode == LE_LOOPER_MODE_MULTI) return 1;
   const int32_t ov = e->target_multiple[ch];
-  return ov > 0 ? ov : e->default_multiple;
+  const int32_t k = ov > 0 ? ov : e->default_multiple;
+  if (k > 0 && (mode == LE_LOOPER_MODE_SYNC || mode == LE_LOOPER_MODE_BAND)) {
+    return k >= 4 ? 4 : k >= 2 ? 2 : 1;
+  }
+  return k;
 }
 
 /* Sync/Band quantize gate (B3, D16/D18): whether channel [ch]'s finalize
@@ -4213,9 +4236,11 @@ static inline int le_fx_chan_snapshot(le_fx_chan* chan, int32_t* out_any,
 static inline int le_mode_span_fits(int32_t mode, int32_t base, int32_t len) {
   if (mode == LE_LOOPER_MODE_FREE || mode == LE_LOOPER_MODE_SONG) return 1;
   if (base <= 0 || len <= 0) return 1;
-  if (len >= base) return len % base == 0;
-  if (mode == LE_LOOPER_MODE_MULTI) return 0;
-  return base % len == 0 && (base / len == 2 || base / len == 4);
+  /* Multi: every track is one loop long (SEG-200). */
+  if (mode == LE_LOOPER_MODE_MULTI) return len == base;
+  /* Sync and Band: 1/2, 1, 2 or 4 primary loops, the Looper X's lengths. */
+  return (int64_t)len * 2 == base || len == base ||
+         (int64_t)base * 2 == len || (int64_t)base * 4 == len;
 }
 
 /* Comparisons reject non-finite values without accepting a partial pair. */
@@ -4228,13 +4253,11 @@ static inline int le_restored_tempo_valid(float bpm, int32_t source) {
 /* The track a looper-mode switch measures the other spans against (accepted
  * design, slice 2), from the audio-thread view. The control gate uses the
  * same choice with effective lengths for commands that have not landed yet:
- *   - MULTI: the shortest populated take. Auto records every later take at
- *     that span; an explicit shared multiple records that many base loops
- *     on every later track. A whole multiple of the shortest still fits
- *     (a session saved at ×2, or that explicit multiple).
+ *   - MULTI: the shortest populated take. Every Multi take is one loop
+ *     long (SEG-200), so every other span must equal it.
  *   - SYNC / BAND: the crowned primary when it holds a take, else the lowest
  *     populated track (le_primary_reconcile's own choice); other spans must
- *     be whole multiples of it or the divisions the engine plays (1/2, 1/4).
+ *     be 1/2, 1, 2 or 4 times it (le_mode_span_fits).
  * -1 when nothing is recorded. */
 static inline int32_t le_mode_base_channel(le_engine* e, int32_t mode) {
   if (mode == LE_LOOPER_MODE_MULTI) {

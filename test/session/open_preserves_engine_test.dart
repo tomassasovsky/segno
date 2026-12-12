@@ -258,9 +258,11 @@ void main() {
       await session.saveAs('Target');
       await session.saveAs('Recording');
       expect(looper.record(channel: 1), EngineResult.ok);
+      // Half the 256-frame master: in Multi a later take ends by itself
+      // after one loop.
       engine
-        ..pump(frames: 256, input: .25)
-        ..pump();
+        ..pump(frames: 128, input: .25)
+        ..pump(frames: 0);
       expect(engine.snapshot().tracks[1].state, le.TrackState.recording);
 
       await session.open(await idOf('Target'));

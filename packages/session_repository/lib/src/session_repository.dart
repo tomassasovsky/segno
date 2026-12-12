@@ -2208,8 +2208,8 @@ class SessionRepository {
           );
         }
         // The live image is a whole multiple of the base recall commits on
-        // (the recorded master of a retimed rig, #1179) or exactly half or a
-        // quarter of it (a Sync division); the engine would read past a
+        // (the recorded master of a retimed rig, #1179) or exactly half of it
+        // (a Sync division, SEG-200); the engine would read past a
         // shorter slot. A take a retimed rig saved with its own span reads
         // at its own rate over it, so any length laps it. Free and Song keep
         // independent lengths, and a bundle without a base commits no loop.
@@ -2225,14 +2225,13 @@ class SessionRepository {
             !spanned &&
             base > 0 &&
             live % base != 0 &&
-            live * 2 != base &&
-            live * 4 != base) {
+            live * 2 != base) {
           throw SessionCorruptLayers(
             channel: track.channel,
             lane: lane.lane,
             reason:
                 'live length $live is neither a whole multiple of the '
-                'base $base nor half or a quarter of it',
+                'base $base nor half of it',
           );
         }
         trackLengths ??= lengths;

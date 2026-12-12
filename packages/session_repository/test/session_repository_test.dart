@@ -1335,48 +1335,51 @@ void main() {
       );
     });
 
-    test('read refuses a live length that is neither a whole multiple of '
-        'the base nor half or a quarter of it (#1244 L1)', () async {
-      Float32List frames(int n) => Float32List.fromList(List.filled(n, .5));
-      for (final (live, refused) in [
-        (6, true),
-        (3, true),
-        (2, false),
-        (1, false),
-        (8, false),
-      ]) {
-        // The base is the last seeded track's length: 4 frames.
-        final source = FakeSessionEngine()
-          ..seedTrack(1, frames(live))
-          ..seedTrack(0, frames(4));
-        final dir = '${tempDir.path}/live_$live';
-        await repoFor(source).save(dir, settings: const SessionSettings());
-        final read = repoFor(FakeSessionEngine()).read(dir);
-        if (refused) {
-          await expectLater(
-            read,
-            throwsA(
-              isA<SessionCorruptLayers>()
-                  .having((e) => e.channel, 'channel', 1)
-                  .having((e) => e.reason, 'reason', contains('base 4')),
-            ),
-          );
-        } else {
-          expect((await read).laneStems[(1, 0)]!.single.length, live);
+    test(
+      'read refuses a live length that is neither a whole multiple of '
+      'the base nor half of it (#1244 L1; SEG-200 dropped the quarter)',
+      () async {
+        Float32List frames(int n) => Float32List.fromList(List.filled(n, .5));
+        for (final (live, refused) in [
+          (6, true),
+          (3, true),
+          (2, false),
+          (1, true),
+          (8, false),
+        ]) {
+          // The base is the last seeded track's length: 4 frames.
+          final source = FakeSessionEngine()
+            ..seedTrack(1, frames(live))
+            ..seedTrack(0, frames(4));
+          final dir = '${tempDir.path}/live_$live';
+          await repoFor(source).save(dir, settings: const SessionSettings());
+          final read = repoFor(FakeSessionEngine()).read(dir);
+          if (refused) {
+            await expectLater(
+              read,
+              throwsA(
+                isA<SessionCorruptLayers>()
+                    .having((e) => e.channel, 'channel', 1)
+                    .having((e) => e.reason, 'reason', contains('base 4')),
+              ),
+            );
+          } else {
+            expect((await read).laneStems[(1, 0)]!.single.length, live);
+          }
         }
-      }
-      // Free mode keeps independent lengths.
-      final free = FakeSessionEngine()
-        ..seedTrack(1, frames(6))
-        ..seedTrack(0, frames(4))
-        ..looperMode = le.LooperMode.free;
-      final dir = '${tempDir.path}/live_free';
-      await repoFor(free).save(dir, settings: const SessionSettings());
-      expect(
-        (await repoFor(FakeSessionEngine()).read(dir)).session.tracks,
-        hasLength(2),
-      );
-    });
+        // Free mode keeps independent lengths.
+        final free = FakeSessionEngine()
+          ..seedTrack(1, frames(6))
+          ..seedTrack(0, frames(4))
+          ..looperMode = le.LooperMode.free;
+        final dir = '${tempDir.path}/live_free';
+        await repoFor(free).save(dir, settings: const SessionSettings());
+        expect(
+          (await repoFor(FakeSessionEngine()).read(dir)).session.tracks,
+          hasLength(2),
+        );
+      },
+    );
 
     test('save then read keeps a sub-bar grid in beats; a bar count that '
         'disagrees with the beats is refused (#1168)', () async {
