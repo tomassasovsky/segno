@@ -3399,6 +3399,10 @@ struct le_engine {
   int32_t launch_order[LE_MAX_TRACKS];
   int32_t launch_count;
   int launch_committing;
+  /* 1 while a start fires after its frame was mixed: a grid-armed fire on the
+   * transport step and the count-in downbeat. Such a take captures from the
+   * NEXT frame, so handle_record stamps its RECORD_START one frame later. */
+  int fire_after_mix;
   uint32_t launch_stopped_mask; /* canceled Play stays stopped during unpark */
   /* One following command drain may cancel only these newly launched actions.
    * An ordinary stopped/playback track has no grace; its older audio survives. */
