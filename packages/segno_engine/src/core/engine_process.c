@@ -1996,7 +1996,7 @@ static int32_t le_sync_ratio_pow(int32_t len, int32_t base) {
 /* Sync/Band quantize decision (B3, D16), adversarial-review BUG 1 + BUG 2
  * fix: chooses BOTH the multiple/divisor AND validates it fits, so no
  * caller can apply an unsafe result. Writes *out_k (>= 1) and
- * *out_divisor (0 = ordinary multiple of *out_k base loops; 2 or 4 = a
+ * *out_divisor (0 = ordinary multiple of *out_k base loops; 2 = the half
  * division, *out_k inertly 1) for a track that captured [len] frames
  * against the primary's [base]-frame length, with the buffer physically
  * capped at [max_loop_frames] (a lane's pool is allocated ONCE at that
@@ -2019,8 +2019,8 @@ static int32_t le_sync_ratio_pow(int32_t len, int32_t base) {
  * write time (here) and read time (sync_division_positions_frame) with
  * nothing forcing n * div_len == base. Whenever the primary's length isn't
  * evenly divisible by n — the ORDINARY case for a freely-recorded primary,
- * not a rare edge case (e.g. base=17, n=4 -> div_len=llround(4.25)=4, but
- * 4*4=16=/=17) — the fixed-length `pos % div_len` read repeats or skips
+ * not a rare edge case (e.g. base=17, n=2 -> div_len=llround(8.5)=9, but
+ * 2*9=18=/=17) — the fixed-length `pos % div_len` read repeats or skips
  * exactly one buffer index every single primary cycle: a permanent,
  * audible stutter for the life of the track. Fixed by only ever OFFERING a
  * division that tiles EXACTLY: if the primary's length is odd (a half
@@ -6812,7 +6812,7 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
            * slipped one through leaves the track unpublished (#1168). */
           if (!le_session_length_fits(base, len)) continue;
           le_span_set(tr, 0);
-          /* A saved base/2 or base/4 track is the Sync division it was
+          /* A saved base/2 track is the Sync division it was
            * (#1168, closing the B5c gap a Divide would otherwise expose);
            * any other length is the whole multiple it always was. */
           le_restore_multiple_or_divisor(tr, base, len);
@@ -8976,8 +8976,8 @@ static inline void free_track_positions_frame(le_engine* e, int tc,
  * base / divisor is an EXACT integer division with NO remainder here —
  * adversarial-review BUG 2 fix: le_sync_choose_ratio (finalize_new_track)
  * now only ever publishes a divisor that tiles the primary's length
- * exactly (base % divisor == 0), stepping down (4 -> 2) or falling back to
- * an ordinary multiple otherwise, rather than this function's old
+ * exactly (base % divisor == 0), falling back to an ordinary multiple
+ * otherwise, rather than this function's old
  * `llround(base / n)` — which, whenever the primary's length wasn't evenly
  * divisible by n (the ORDINARY case for a freely-recorded primary, not a
  * rare edge case), silently repeated or skipped one buffer index every

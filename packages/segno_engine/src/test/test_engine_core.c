@@ -6285,22 +6285,39 @@ static void test_session_import_restores_musical_grid_without_resizing(void) {
 static void test_session_commit_refuses_lengths_the_mode_breaks(void) {
   printf("test_session_commit_refuses_lengths_the_mode_breaks\n");
   enum { N = 400 };
-  const int32_t mode[6] = {LE_LOOPER_MODE_MULTI, LE_LOOPER_MODE_MULTI,
-                           LE_LOOPER_MODE_SYNC,  LE_LOOPER_MODE_SYNC,
-                           LE_LOOPER_MODE_SYNC,  LE_LOOPER_MODE_SYNC};
-  const int32_t len[6] = {N, 2 * N, 2 * N, 3 * N, N / 2, N / 4};
-  const int32_t want[6] = {LE_OK, LE_ERR_MODE_MISMATCH, LE_OK,
-                           LE_ERR_MODE_MISMATCH, LE_OK, LE_ERR_INVALID};
-  static float pcm[3 * N];
-  for (int i = 0; i < 3 * N; ++i) pcm[i] = 0.25f;
-  for (int r = 0; r < 6; ++r) {
+  static const struct { int32_t mode, len, want; } rows[] = {
+      {LE_LOOPER_MODE_MULTI, N, LE_OK},
+      {LE_LOOPER_MODE_MULTI, 2 * N, LE_ERR_MODE_MISMATCH},
+      {LE_LOOPER_MODE_SYNC, N / 2, LE_OK},
+      {LE_LOOPER_MODE_SYNC, 2 * N, LE_OK},
+      {LE_LOOPER_MODE_SYNC, 4 * N, LE_OK},
+      {LE_LOOPER_MODE_SYNC, 3 * N, LE_ERR_MODE_MISMATCH},
+      {LE_LOOPER_MODE_SYNC, 8 * N, LE_ERR_MODE_MISMATCH},
+      {LE_LOOPER_MODE_SYNC, N / 4, LE_ERR_INVALID},
+      {LE_LOOPER_MODE_BAND, 2 * N, LE_OK},
+      {LE_LOOPER_MODE_BAND, 3 * N, LE_ERR_MODE_MISMATCH},
+  };
+  static float pcm[8 * N];
+  for (int i = 0; i < 8 * N; ++i) pcm[i] = 0.25f;
+  for (size_t r = 0; r < sizeof(rows) / sizeof(rows[0]); ++r) {
     le_engine* e = le_engine_create();
     le_engine_configure(e, 48000, 1, 1, 48000);
-    CHECK(le_engine_set_looper_mode(e, mode[r]) == LE_OK);
+    CHECK(le_engine_set_looper_mode(e, rows[r].mode) == LE_OK);
     drain(e);
     CHECK(le_engine_import_track(e, 0, pcm, N) == LE_OK);
-    CHECK(le_engine_import_track(e, 1, pcm, len[r]) == LE_OK);
-    CHECK(le_engine_commit_session(e, N, 0) == want[r]);
+    CHECK(le_engine_import_track(e, 1, pcm, rows[r].len) == LE_OK);
+    CHECK(le_engine_commit_session(e, N, 0) == rows[r].want);
+    drain(e);
+    le_snapshot s;
+    le_engine_get_snapshot(e, &s);
+    if (rows[r].want == LE_OK) {
+      CHECK(s.master_length_frames == N);
+      CHECK(s.tracks[1].length_frames == rows[r].len);
+    } else {
+      /* Refused before anything is posted: no loop, nothing published. */
+      CHECK(s.master_length_frames == 0);
+      CHECK(s.tracks[1].state == LE_TRACK_EMPTY);
+    }
     le_engine_destroy(e);
   }
 }
@@ -20404,6 +20421,16 @@ static void test_structural_record_fence_keeps_cancellation(void) {
        * (le_begin_empty_capture). */
       CHECK(e->tracks[ch].outstanding_count ==
             (image_aware && trigger == 2 ? 1 : 0));
+      if (image_aware && trigger == 2) {
+        /* The next arm reclaims the cancelled slot rather than adding one:
+         * one shadow is outstanding after it fires at the loop top. */
+        float silence[128] = {0}, out[128];
+        CHECK(le_engine_record_with_image(e, ch, &image) == LE_OK);
+        le_engine_process(e, out, silence, 128);
+        drain(e);
+        CHECK(load_i32(&e->tracks[ch].a_state) != LE_TRACK_EMPTY);
+        CHECK(e->tracks[ch].outstanding_count == 1);
+      }
       le_engine_destroy(e);
     }
   }
@@ -31050,32 +31077,32 @@ static void test_looper_mode_gate_measures_spans(void) {
  * asks the gate about Multi and Sync. */
 static void test_looper_mode_gate_follows_the_looper_x_lengths(void) {
   printf("test_looper_mode_gate_follows_the_looper_x_lengths\n");
-  const int32_t len[6] = {SB_BASE / 4, SB_BASE / 2, SB_BASE, 2 * SB_BASE,
-                          3 * SB_BASE, 8 * SB_BASE};
-  const int multi_open[6] = {0, 0, 1, 0, 0, 0};
-  const int sync_open[6] = {0, 1, 1, 1, 0, 0};
-  for (int r = 0; r < 6; ++r) {
+  static const struct { int32_t len; int multi_open, sync_open; } rows[] = {
+      {SB_BASE / 4, 0, 0}, {SB_BASE / 2, 0, 1}, {SB_BASE, 1, 1},
+      {2 * SB_BASE, 0, 1}, {3 * SB_BASE, 0, 0}, {4 * SB_BASE, 0, 1},
+      {8 * SB_BASE, 0, 0},
+  };
+  for (size_t r = 0; r < sizeof(rows) / sizeof(rows[0]); ++r) {
     le_engine* e = make_configured_engine();
-    float out[64];
     le_snapshot s;
     CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_FREE) == LE_OK);
     drain(e);
     record_loop_on(e, 0); /* SB_BASE */
     le_engine_record(e, 1);
-    for (int32_t left = len[r]; left > 0; left -= 64) {
-      process_const(e, 0.5f, left < 64 ? left : 64, out);
-    }
+    feed_const(e, 0.5f, rows[r].len, NULL, NULL);
     le_engine_record(e, 1);
     drain(e);
     le_engine_get_snapshot(e, &s);
-    CHECK(s.tracks[1].length_frames == len[r]);
+    CHECK(s.tracks[1].length_frames == rows[r].len);
     le_engine_stop_track(e, 0);
     le_engine_stop_track(e, 1);
     drain(e);
     CHECK(le_engine_looper_mode_gate(e, LE_LOOPER_MODE_MULTI) ==
-          (multi_open[r] ? LE_MODE_GATE_OPEN : LE_MODE_GATE_SPANS));
+          (rows[r].multi_open ? LE_MODE_GATE_OPEN : LE_MODE_GATE_SPANS));
     CHECK(le_engine_looper_mode_gate(e, LE_LOOPER_MODE_SYNC) ==
-          (sync_open[r] ? LE_MODE_GATE_OPEN : LE_MODE_GATE_SPANS));
+          (rows[r].sync_open ? LE_MODE_GATE_OPEN : LE_MODE_GATE_SPANS));
+    CHECK(le_engine_looper_mode_gate(e, LE_LOOPER_MODE_BAND) ==
+          (rows[r].sync_open ? LE_MODE_GATE_OPEN : LE_MODE_GATE_SPANS));
     le_engine_destroy(e);
   }
 }
@@ -32425,13 +32452,10 @@ static void sb_make_primary(le_engine* e, float value) {
  * mask BUG 2 entirely). */
 static void sb_make_primary_ex(le_engine* e, int32_t ch, int32_t base_len,
                                float value) {
-  float out[64];
   CHECK(le_engine_crown_primary(e, ch) == LE_OK);
   drain(e);
   le_engine_record(e, ch);
-  for (int32_t at = 0; at < base_len; at += 64) {
-    process_const(e, value, base_len - at < 64 ? base_len - at : 64, out);
-  }
+  feed_const(e, value, base_len, NULL, NULL);
   le_engine_record(e, ch);
   drain(e);
 }
@@ -32695,32 +32719,37 @@ static void test_one_shot_division_stops_after_its_own_lap(void) {
 static void test_sync_take_snaps_to_the_looper_x_lengths(void) {
   printf("test_sync_take_snaps_to_the_looper_x_lengths\n");
   const int32_t base = 160;
-  /* played:   0.2  0.6  0.875  1.5  1.7375 1.75  3.4875 3.5 (x base) */
-  const int32_t played[8] = {32, 96, 140, 240, 278, 280, 558, 560};
-  const int32_t want_k[8] = {1, 1, 1, 1, 1, 2, 2, 4};
-  const int32_t want_div[8] = {2, 2, 0, 0, 0, 0, 0, 0};
-  for (int r = 0; r < 8; ++r) {
-    le_engine* e = make_configured_engine();
-    float out[64];
-    CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
-    drain(e);
-    sb_make_primary_ex(e, 0, base, 0.0f);
-    sb_arm_and_start(e, 1);
-    for (int at = 0; at < played[r]; at += 64) {
-      process_const(e, 2.0f, played[r] - at < 64 ? played[r] - at : 64, out);
+  static const struct { int32_t played, k, div; } rows[] = {
+      {32, 1, 2},  /* 0.2 */
+      {96, 1, 2},  /* 0.6 */
+      {139, 1, 2}, /* just under 7/8 */
+      {140, 1, 0}, /* 0.875 */
+      {240, 1, 0}, /* 1.5 */
+      {278, 1, 0}, /* 1.7375 */
+      {280, 2, 0}, /* 1.75 */
+      {558, 2, 0}, /* 3.4875 */
+      {560, 4, 0}, /* 3.5 */
+      {960, 4, 0}, /* 6: no length past 4 */
+  };
+  const int32_t modes[2] = {LE_LOOPER_MODE_SYNC, LE_LOOPER_MODE_BAND};
+  for (int m = 0; m < 2; ++m) {
+    for (size_t r = 0; r < sizeof(rows) / sizeof(rows[0]); ++r) {
+      le_engine* e = make_configured_engine();
+      CHECK(le_engine_set_looper_mode(e, modes[m]) == LE_OK);
+      drain(e);
+      sb_make_primary_ex(e, 0, base, 0.0f);
+      sb_arm_and_start(e, 1);
+      feed_const(e, 2.0f, rows[r].played, NULL, NULL);
+      le_engine_record(e, 1);
+      drain(e);
+      le_snapshot s;
+      le_engine_get_snapshot(e, &s);
+      CHECK(s.tracks[1].sync_divisor == rows[r].div);
+      CHECK(s.tracks[1].multiple == rows[r].k);
+      CHECK(s.tracks[1].length_frames ==
+            (rows[r].div ? base / rows[r].div : rows[r].k * base));
+      le_engine_destroy(e);
     }
-    le_engine_record(e, 1);
-    drain(e);
-    le_snapshot s;
-    le_engine_get_snapshot(e, &s);
-    CHECK(s.tracks[1].sync_divisor == want_div[r]);
-    if (want_div[r] == 0) {
-      CHECK(s.tracks[1].multiple == want_k[r]);
-      CHECK(s.tracks[1].length_frames == want_k[r] * base);
-    } else {
-      CHECK(s.tracks[1].length_frames == base / want_div[r]);
-    }
-    le_engine_destroy(e);
   }
 }
 

@@ -244,6 +244,28 @@ static void test_reverse_sync_divisions(void) {
                           (float)(511 - p % 512))) < 1e-3f);
   }
   le_engine_destroy(e);
+
+  /* The half division, toggled while stopped and launched in the next
+   * block: it re-enters at index 0 and runs back; the primary keeps its
+   * direction. (Before SEG-200 the quarter took this toggle.) */
+  e = le_engine_create();
+  CHECK(le_engine_configure(e, 48000, 1, 1, 4000) == LE_OK);
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  drain(e);
+  CHECK(le_engine_import_track(e, 0, pcm, 1024) == LE_OK);
+  CHECK(le_engine_import_track(e, 1, pcm, 512) == LE_OK);
+  CHECK(le_engine_commit_session(e, 1024, 0) == LE_OK);
+  drain(e);
+  CHECK(le_engine_toggle_reverse(e, 1, &id) == LE_OK);
+  drain(e);
+  fade_result(e, id, LE_OK);
+  CHECK(le_engine_play(e, 1) == LE_OK);
+  rev_process(e, out, 600, 512);
+  for (int p = 0; p < 600; ++p) {
+    CHECK(fabsf(out[p] - ((float)p * rev_fade(48000, p, 0) +
+                          (float)((512 - p % 512) % 512))) < 1e-3f);
+  }
+  le_engine_destroy(e);
 }
 
 static void test_reverse_free_mode_and_once(void) {

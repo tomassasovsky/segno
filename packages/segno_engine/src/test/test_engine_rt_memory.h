@@ -1042,6 +1042,10 @@ static void test_compensated_punch_in_after_a_segment_start(void) {
   le_engine* e = le_engine_create();
   CHECK(le_engine_configure(e, rate, 2, 2, rate * 60) == LE_OK);
   CHECK(set_lane_count_and_publish(e, 1, 2) == LE_OK);
+  /* Sync: track 1 is 2x, which Multi does not hold (SEG-200). An overdub
+   * punch-in on a playing track is not quantized there. */
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  drain(e);
   float* pcm = (float*)calloc((size_t)base * 2, sizeof(float));
   CHECK(pcm != NULL);
   for (int32_t i = 0; i < base * 2; ++i) pcm[i] = 0.01f;
