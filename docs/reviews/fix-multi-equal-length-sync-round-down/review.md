@@ -44,3 +44,14 @@
 - **CR-3** The commit measures against the master while the gate measures against the crown. **No change:** a switch into Sync or Band sets the master to the crowned track, and every Sync take is measured against the master, so the two cannot disagree on a saved rig.
 - **CR-4** The Later tracks note still says Auto rounds up. **Skipped:** part 3 removes the row and its note, with Penpot.
 - **CR-5** Stale docs about the no-primary fallback. **Fixed**, and the bindings regenerated.
+
+## /code-review, round 2 (high, final), at 67103e0d5
+
+CI was green at this commit, the Linux prefaulter test included.
+
+- **R2-1 (important)** With a primary, a Sync take pressed late in the loop rounds down by its head position and loses what lies past the kept length. A take pressed at 55% and stopped at 80% becomes a half of silence. A take pressed at 90% and held for 0.8 loops becomes ×1 and loses 0.7 loops. **Open:** the owner chooses the fix.
+- **R2-2 (important)** Without a primary, an Auto take in Sync or Band keeps recording past 4 loops, and finalize keeps only the first 4. **Open.**
+- **R2-3 (nit)** The record-start comment says Sync and Band round up. That holds only without a primary. **Open.**
+- **R2-4 (nit)** The Later tracks note misdescribes Multi and Sync. Same as CR-4: part 3.
+- **R2-5 (nit)** A ¼ Sync session reports as corrupt layers. Part 3 maps it to the mode notice.
+- **R2-6 (nit)** The note's text changed without a Penpot edit. Part 3 removes the row with its design PR.
