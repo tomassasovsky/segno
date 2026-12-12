@@ -19,7 +19,7 @@ One correctness problem still blocks the merge. In Sync and Band, a later take f
     In each case later takes use `le_effective_multiple`. That returns the Auto round-up `ceil(record_pos/base)`, or a stored ×3 default or per-track multiple (`kDefaultMultiples` still offers ×3). Separately, `le_sync_choose_ratio` clamps k to `max_loop_frames / base`, which gives k = 3 when the base lies between cap/4 and cap/3. Every one of these paths leaves a track at 3×base. `le_engine_commit_session` now returns `LE_ERR_MODE_MISMATCH` for that track, so the user's newly saved session fails to open. Decision D3 accepts the loss of old sessions, not of sessions this engine writes after the change.
   - Fix: Make every later-take path in Sync and Band land in {½, 1, 2, 4}:
     - In Sync and Band, have `le_effective_multiple` snap K and the Auto round-up to 1, 2 or 4.
-    - Clamp the capacity case to the largest power of two that is at most `maxk`.
+    - Clamp the capacity case to the largest power of two that is at most the capacity in loops.
 
     Add native tests:
     - Clear the primary, record a three-loop take in Sync, then save and commit.

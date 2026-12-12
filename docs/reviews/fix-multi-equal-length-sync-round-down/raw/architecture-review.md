@@ -32,9 +32,9 @@ The recording paths still do not stay inside the rule, though. Two of them produ
 ### Critical
 
 **1. The Sync capacity clamp can make a ×3 track.** `engine_process.c:2041`
-- `le_sync_choose_ratio` clamps `k = 1 << p` to `maxk = max_loop_frames / base`. With p = 2 and `maxk == 3`, it publishes a ×3 Sync track.
+- `le_sync_choose_ratio` clamps `k = 1 << p` to the capacity in loops (`max_loop_frames / base`). With p = 2 and a capacity of three loops, it publishes a ×3 Sync track.
 - `le_mode_span_fits` now refuses ×3. The rig then breaks its own mode: the session saves but cannot reopen (`LE_ERR_MODE_MISMATCH` at commit), and a switch back into Sync is refused.
-- Fix: clamp to the largest power of two that is at most `maxk` (4 → 2 → 1).
+- Fix: clamp to the largest power of two that is at most the capacity in loops (4 → 2 → 1).
 
 **2. Sync and Band takes with quantize inactive still round up to any multiple.** `engine_process.c:2250`
 - `le_sync_quantize_active` returns 0 in three cases: the crowned primary was cleared or undone while a sibling kept audio (the crown stays, with length 0), the crowned primary is not ×1, or the primary is a division. The crown can be moved to any track (`LE_CMD_CROWN_PRIMARY`, `engine_process.c:6062`).
@@ -52,13 +52,13 @@ The recording paths still do not stay inside the rule, though. Two of them produ
 
 **4. Span-imported tracks skip the mode check at commit.** `engine_session.c:708`
 - `if (span > 0 && span != base_frames) continue;` skips both the structural check and the new `le_mode_span_fits` check.
-- On apply, the track gets `k = len / span` (`engine_process.c:6799-6806`). A retimed Multi session with a track two spans long therefore opens as a ×2 Multi track. That contradicts D7 ("a session with a longer Multi track does not open").
+- On apply, the track gets `k = len / span` (`engine_process.c:6799-6806`). A Multi session saved after a retime with a track two spans long therefore opens as a ×2 Multi track. That contradicts D7 ("a session with a longer Multi track does not open").
 - Fix: for a span track, check `le_mode_span_fits(mode, span, len)` before the `continue`, and add a commit row with `le_engine_import_span`.
 
 **5. The capacity-clamp test no longer reaches the clamp.** `test_engine_core.c:32627`
 - `test_sync_round_up_finalize_respects_max_loop_frames` relies on a 44-frame take over a 30-frame base ("~1.47x … nearest-ratio k=2", lines 32630 and 32650) to make the clamp step k down.
 - Under the 7/8 rule, 44/30 is below 1.75, so k is already 1 and the clamp never runs. The test passes without covering the code it is named for, and its comments describe the removed log2 rule.
-- Fix: capture at least 1.75× the base, and add a case where `maxk == 3` that expects ×2 (finding 1).
+- Fix: capture at least 1.75× the base, and add a case where a capacity of three loops that expects ×2 (finding 1).
 
 ### Suggestion
 

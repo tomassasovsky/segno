@@ -788,16 +788,19 @@ static void test_prefaulter_paces_and_follows_first(void) {
   const float* b = e->tracks[1].lanes[0].pool[0];
   const size_t head = (size_t)rate * LE_PREFAULT_HEAD_SECONDS;
   const size_t chunk = (size_t)64 << 10; /* LE_PREFAULT_CHUNK_BYTES */
-  /* the follow job's first chunk, a second past the playhead */
+  /* A Multi take is one loop (SEG-200): its head wraps at the master, so
+   * the first paced pass faults the two arcs around the playhead (ahead to
+   * the loop end, then from the start). That is the chunk a second past the
+   * playhead. */
   CHECK(rt_resident_pages(b + p + head, chunk / 2) ==
         rt_pages(b + p + head, chunk / 2));
-  /* the fill (the frames before the playhead; at 20 s, past what earlier
-   * takes left faulted in) waits for it */
+  /* the arc before the playhead (at 20 s, past what earlier takes left
+   * faulted in) waits for it */
   const float* fill = b + (size_t)rate * 20;
   CHECK(rt_resident_pages(fill, chunk) == 0);
-  /* one chunk at 64 MB/s or more is a millisecond at most */
+  /* two chunks at 64 MB/s are about two milliseconds */
   printf("  the pass asks for %.0f us\n", (double)wait_ns / 1000.0);
-  CHECK(wait_ns > 0 && wait_ns <= 1000000);
+  CHECK(wait_ns > 0 && wait_ns <= 2500000);
   rt_run_paced(&a, 3 * sec_blocks, 0.25f, rate); /* the real thread only */
   CHECK(rt_resident_pages(fill, chunk) == rt_pages(fill, chunk)); /* after */
   CHECK(le_engine_record(e, 1) == LE_OK);

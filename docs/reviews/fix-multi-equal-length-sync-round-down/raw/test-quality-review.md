@@ -10,7 +10,7 @@ Scope: `git diff 8ed0f087b HEAD` over `packages/segno_engine/src/test` (the SEG-
 - D7: `test_length_multi_refuses_other_lengths` is strong (three edits refused, history unchanged, image unchanged, alone case re-clocks). `test_bounce_multi_refuses_a_longer_take` pins the 2x refusal and the empty destination; no positive one-loop Multi bounce.
 
 ### Moved or deleted tests that lost behaviour
-- Deleted `test_perf_render_fresh_multiloop_second_track_phase` (#255): k>1 take with start_iter % k != 0 and the render epoch anchoring. The case is reachable in Sync and nothing else in test_engine_render.h/anchor covers it.
+- Deleted the render test of a fresh second track several loops long (#255): k>1 take with start_iter % k != 0 and the render epoch anchoring. The case is reachable in Sync and nothing else in test_engine_render.h/anchor covers it.
 - `test_reverse_sync_divisions`: the stopped-then-toggled division case (toggle on a stopped division, launched next block, re-enters at index 0) became a toggle of the primary. The division path is no longer exercised.
 - `test_follow_division_and_mode_switch`: dropped `master_length_frames == TF_LEN/2 && tempo_bpm == 120` after the switch; the "returns to recorded tempo" claim is no longer asserted (head_rate checks stay).
 - `test_looper_mode_gate_multiples_and_divisions`: dropped the real Multi switch with equal spans and `master_length_frames == shortest take`. Only the gate answer is checked now.
