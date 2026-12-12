@@ -38,7 +38,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 | Issue | Thread | Stage | Gate | Branch |
 |-------|--------|-------|----------|--------|
-| — (no issue yet: no Jira connector in the session) | Multi tracks are one loop long; Sync rounds a take down unless it reached 7/8 of the next length; #2075 reverted | in-review | needs-merge | `fix/multi-equal-length-sync-round-down` |
+| SEG-200 | Multi tracks are one loop long; Sync rounds a take down unless it reached 7/8 of the next length; #2075 reverted. Plan awaiting approval (five parts) | plan-review | needs-plan-approval | `fix/multi-equal-length-sync-round-down` |
 | SEG-194 | Tapping the stage footer's tempo opens a panel above the footer (tempo, Tap tempo, Count-in, Hear click); the footer names the count-in and click; the Penpot frames are written (page 25) and the snapshot is segno-design PR #43 | in-review | needs-merge | `feat/stage-tempo-panel` |
 | SEG-121 | The Guitar, Drum and Dub delays match the Looper X (one delay, three racks' settings) | in-review | needs-merge | `feat/fx-delay-looperx-match` |
 | SEG-131 | The Dub Rack's Dub-Verb and Amb-Verb match the Looper X: the Room reverb's kernel at the rack's settings, -134.7 and -129.9 dB mean on the captures | in-review | needs-merge | `feat/fx-dub-verbs-looperx-match` |
