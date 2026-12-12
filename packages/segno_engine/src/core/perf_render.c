@@ -1345,7 +1345,8 @@ static int le_pr_find_lock(const le_pr_log_entry* log, int log_count,
 
 /* This channel's latest LE_PLOG_RECORD_START at or before `end_frame` — the
  * frame its finalized take actually began capturing (engine_process.c logs
- * it at the exact press/trigger frame). Falls back to `end_frame` itself
+ * the first frame the take captures: the press or sound frame, or the frame
+ * after a grid or count-in fire). Falls back to `end_frame` itself
  * when none is logged (a defensive degenerate: zero-length take epoch). */
 static uint64_t le_pr_find_record_start(const le_pr_log_entry* log,
                                         int log_count, int32_t channel,
