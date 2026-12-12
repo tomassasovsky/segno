@@ -866,8 +866,6 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
   /// Every gain [setMasterGain] was sent, in order.
   final List<double> masterGains = [];
 
-
-
   @override
   EngineResult setRecDub({required bool enabled}) {
     lastRecDub = enabled;
