@@ -32705,9 +32705,9 @@ static void test_sync_capacity_clamp_stays_on_sync_lengths(void) {
 }
 
 /* SEG-200: with the primary cleared, Sync's quantize is off and a later
- * take does not wait for a loop top, but it still lands on a length Sync
- * allows: Auto follows the 7/8 rule (3 loops is x2, never x3) and a forced
- * x3 drops to x2. The rig it leaves then commits again. */
+ * take starts at the press, but it still lands on a length Sync allows.
+ * Auto rounds UP to 1, 2 or 4 loops (3 loops is x4, never x3) and a forced
+ * x3 drops to x2, ending after two loops. The rig it leaves commits again. */
 static void test_sync_take_without_a_primary_keeps_sync_lengths(void) {
   printf("test_sync_take_without_a_primary_keeps_sync_lengths\n");
   for (int forced = 0; forced < 2; ++forced) {
@@ -32730,14 +32730,53 @@ static void test_sync_take_without_a_primary_keeps_sync_lengths(void) {
     drain(e);
     le_snapshot s;
     le_engine_get_snapshot(e, &s);
+    const int32_t k = forced ? 2 : 4;
     CHECK(s.master_length_frames == SB_BASE);
     CHECK(s.tracks[2].sync_divisor == 0);
-    CHECK(s.tracks[2].multiple == 2);
-    CHECK(s.tracks[2].length_frames == 2 * SB_BASE);
+    CHECK(s.tracks[2].multiple == k);
+    CHECK(s.tracks[2].length_frames == k * SB_BASE);
     CHECK(le_mode_span_fits(LE_LOOPER_MODE_SYNC, SB_BASE,
                             s.tracks[2].length_frames));
     le_engine_destroy(e);
   }
+}
+
+/* SEG-200: a no-primary Sync take pressed late in the loop keeps all it
+ * recorded. Its head counts from the loop top, so 0.8 of a loop pressed at
+ * 0.9 reaches 1.7 loops: it rounds up to x2 rather than down to x1, which
+ * would drop everything played past the loop top. */
+static void test_sync_take_without_a_primary_keeps_a_late_press(void) {
+  printf("test_sync_take_without_a_primary_keeps_a_late_press\n");
+  const int32_t press = SB_BASE * 9 / 10, take = SB_BASE * 8 / 10;
+  le_engine* e = make_configured_engine();
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  drain(e);
+  sb_make_primary_ex(e, 0, SB_BASE, 0.0f);
+  sb_arm_and_start(e, 1);
+  feed_const(e, 0.0f, SB_BASE, NULL, NULL);
+  le_engine_record(e, 1);
+  drain(e);
+  CHECK(le_engine_clear(e, 0) == LE_OK);
+  drain(e);
+  le_snapshot s;
+  le_engine_get_snapshot(e, &s);
+  tg_advance(e, (press - s.master_position_frames + SB_BASE) % SB_BASE);
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.master_position_frames == press);
+  CHECK(le_engine_record(e, 2) == LE_OK);
+  feed_const(e, 0.75f, take, NULL, NULL);
+  CHECK(le_engine_record(e, 2) == LE_OK);
+  drain(e);
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.tracks[2].multiple == 2);
+  CHECK(s.tracks[2].length_frames == 2 * SB_BASE);
+  static float pcm[2 * SB_BASE];
+  CHECK(le_engine_export_track(e, 2, pcm, 2 * SB_BASE) == 2 * SB_BASE);
+  /* Everything played past the loop top survives. */
+  int kept = 0;
+  for (int i = SB_BASE; i < 2 * SB_BASE; ++i) kept += fabsf(pcm[i]) > 0.5f;
+  CHECK(kept >= take - (SB_BASE - press) - 4);
+  le_engine_destroy(e);
 }
 
 /* BUG 2 fix, GAP 1: an ODD primary length (17) can never tile a division
@@ -33079,15 +33118,15 @@ test_primary_cleared_dependent_track_keeps_playing_correctly(void) {
   }
 
   /* A third track no longer waits for a loop top: the primary is EMPTY,
-   * so le_sync_quantize_active reads "not established". Its length still
-   * follows Sync's 7/8 rule (SEG-200): 1.5 loops is x1, not Auto's x2. */
+   * so le_sync_quantize_active reads "not established". Auto rounds it up
+   * to a length Sync allows (SEG-200): 1.5 loops is x2. */
   le_engine_record(e, 2);
-  process_const(e, 3.0f, SB_BASE + SB_BASE / 2, out); /* 1.5x -> k=1 */
+  process_const(e, 3.0f, SB_BASE + SB_BASE / 2, out); /* 1.5x -> k=2 */
   le_engine_record(e, 2);
   drain(e);
   le_engine_get_snapshot(e, &s);
   CHECK(s.tracks[2].sync_divisor == 0);
-  CHECK(s.tracks[2].multiple == 1);
+  CHECK(s.tracks[2].multiple == 2);
 
   le_engine_destroy(e);
 }
@@ -41258,6 +41297,7 @@ int main(void) {
   SHARD(test_sync_round_up_finalize_respects_max_loop_frames);
   SHARD(test_sync_capacity_clamp_stays_on_sync_lengths);
   SHARD(test_sync_take_without_a_primary_keeps_sync_lengths);
+  SHARD(test_sync_take_without_a_primary_keeps_a_late_press);
   SHARD(test_sync_division_falls_back_on_indivisible_base);
   SHARD(test_sync_nonprimary_division_even_not_multiple_of_four_tiles_exactly);
   SHARD(test_crown_division_track_does_not_corrupt_downstream_quantize);

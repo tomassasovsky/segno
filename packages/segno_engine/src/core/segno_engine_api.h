@@ -3075,8 +3075,8 @@ LE_EXPORT int32_t le_engine_set_looper_mode_with_presets(
  * "section" tracks, one sounding at a time, that switch through ordinary
  * Play and Record (#1323). Both are inert until a primary is crowned AND
  * that primary already has an established (single-base-loop) length; until
- * then Sync/Band's non-primary tracks record exactly like Multi (D16
- * fallback). */
+ * then Sync/Band's non-primary tracks start at the press and round up to 1,
+ * 2 or 4 base loops (D16 fallback, SEG-200). */
 
 /* Crowns [channel] the primary track — the explicit timing handoff (D18).
  * Rejects only an out-of-range channel; accepted in every looper mode (the
@@ -3506,8 +3506,8 @@ LE_EXPORT int32_t le_engine_set_record_start(le_engine* engine, int32_t bars,
 /* Fixes track [channel]'s loop length to [multiple] whole base loops (>= 1), or
  * 0 to inherit the global default (le_engine_set_default_multiple). Applies to
  * the next recording; existing content is unchanged. Stored but not applied
- * in Multi (every track is one loop) or in Sync and Band with a primary (the
- * 7/8 rule); without a primary, Sync and Band drop it to 4, 2 or 1 (SEG-200). */
+ * in Multi (every track is one loop); Sync and Band drop it to 4, 2 or 1, the
+ * lengths they allow (SEG-200). */
 LE_EXPORT int32_t le_engine_set_track_multiple(le_engine* engine,
                                                int32_t channel,
                                                int32_t multiple);

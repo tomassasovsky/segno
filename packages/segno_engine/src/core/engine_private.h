@@ -4013,14 +4013,20 @@ static inline int32_t le_track_want_out(le_engine* e, le_track* t) {
  * length"), so every later take records as an explicit ×1: it finishes by
  * itself after one loop, its write head wraps at the loop, and the Later
  * tracks default and the per-track multiples stay stored but are not used.
- * Sync and Band with a primary do not consult this (le_sync_quantize_active).
- * Shared by the audio thread and the control thread's pre-arm gate. */
+ * In Sync and Band a fixed multiple drops to 4, 2 or 1, the lengths those
+ * modes allow (SEG-200), so the take's auto-finish, its write head's wrap
+ * and its finalized length agree. Shared by the audio thread and the
+ * control thread's pre-arm gate. */
 static inline int32_t le_effective_multiple(const le_engine* e, int32_t ch) {
   const int32_t mode = atomic_load_explicit(
       (_Atomic int32_t*)&e->a_looper_mode, memory_order_relaxed);
   if (mode == LE_LOOPER_MODE_MULTI) return 1;
   const int32_t ov = e->target_multiple[ch];
-  return ov > 0 ? ov : e->default_multiple;
+  const int32_t k = ov > 0 ? ov : e->default_multiple;
+  if (k > 0 && (mode == LE_LOOPER_MODE_SYNC || mode == LE_LOOPER_MODE_BAND)) {
+    return k >= 4 ? 4 : k >= 2 ? 2 : 1;
+  }
+  return k;
 }
 
 /* Sync/Band quantize gate (B3, D16/D18): whether channel [ch]'s finalize

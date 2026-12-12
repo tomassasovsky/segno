@@ -2187,7 +2187,7 @@ static inline int le_is_reestablishing_primary(le_engine* e, int32_t ch) {
 
 /* Finalizes a non-defining track that recorded freely across one or more base
  * loops. A track that captured nothing (never reached the loop top) returns
- * to EMPTY. Three length policies, mutually exclusive:
+ * to EMPTY. Four length policies, mutually exclusive:
  *   - Sync/Band with an established primary (le_sync_quantize_active, D16):
  *     snaps to the nearest valid multiple-or-division of the PRIMARY's
  *     length, chosen AND capacity/exactness-validated in one call
@@ -2200,6 +2200,8 @@ static inline int le_is_reestablishing_primary(le_engine* e, int32_t ch) {
  *   - Sync/Band, but [t] IS the crowned primary re-recording into an
  *     e->clock a sibling keeps alive (le_is_reestablishing_primary, BUG 4):
  *     forced to exactly one base loop — see that predicate's doc.
+ *   - Sync/Band with quantize off (no usable primary): 1, 2 or 4 base
+ *     loops, Auto rounding up to the first that holds the take (SEG-200).
  *   - Otherwise, le_effective_multiple (engine_private.h — shared with the
  *     control thread's first-wrap pre-arm gate, which predicts this
  *     finalize): K >= 1 is exactly K base loops, 0 (Auto) rounds UP to whole
@@ -2257,16 +2259,20 @@ static void finalize_new_track(le_engine* e, le_track* t, int32_t end_state,
              load_i32(&e->a_looper_mode) == LE_LOOPER_MODE_BAND) {
     /* Sync/Band with quantize off (the primary cleared or undone, or the
      * crown on a track that is not one loop): the take still lands on a
-     * length the mode allows, 1/2, 1, 2 or 4 base loops (SEG-200), so the
-     * rig it makes can be saved and opened again. Auto follows the 7/8
-     * rule but never makes a division: the take started at the press, not
-     * at a loop top, so a half would not line up. A forced multiple drops
-     * to the largest allowed one. */
+     * length the mode allows, 1, 2 or 4 base loops (SEG-200), so the rig it
+     * makes can be saved and opened again. It started at the press, not at
+     * a loop top, and its head is phase-locked (record_pos counts from the
+     * loop top), so Auto rounds UP to the first of 1, 2 or 4 loops that
+     * holds what was written: rounding down would drop audio, and a half
+     * would not line up. le_effective_multiple already drops a fixed
+     * multiple to 4, 2 or 1. */
     const int32_t forced = le_effective_multiple(e, ch);
-    const int32_t p = le_sync_ratio_pow(t->record_pos, base);
-    const int32_t k = le_sync_multiple_at_most(
-        forced > 0 ? forced : (p > 0 ? 1 << p : 1), e->max_loop_frames,
-        base);
+    int32_t want = forced;
+    if (want <= 0) {
+      want = 1;
+      while (want < 4 && (int64_t)want * base < t->record_pos) want *= 2;
+    }
+    const int32_t k = le_sync_multiple_at_most(want, e->max_loop_frames, base);
     store_i32(&t->a_sync_divisor, 0);
     store_i32(&t->a_multiple, k);
     le_track_set_len(t, k * base);
@@ -2980,9 +2986,10 @@ static void handle_record(le_engine* e, int32_t ch, uint64_t frame) {
          * the master position and start_iter to the current iteration, so it
          * stays equal to (loop_iteration - start_iter)*base + position; buffer
          * writes are therefore phase-locked to the master. Spans one or more
-         * base loops, rounded up on stop — or exactly K with a fixed multiple
-         * (auto-finalized), where the write head wraps into K*base so a
-         * mid-loop take keeps the audio played past the loop top. The slice
+         * base loops, rounded up on stop (to 1, 2 or 4 in Sync/Band) — or
+         * exactly K with a fixed multiple (auto-finalized), where the write
+         * head wraps into K*base so a mid-loop take keeps the audio played
+         * past the loop top. The slice
          * before the press stays silent (zeroed on the control thread) until
          * a fixed-multiple take wraps around and fills it. */
         t->record_pos = e->clock.position;
