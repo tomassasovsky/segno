@@ -307,9 +307,7 @@ void main() {
       addTearDown(subscription.cancel);
       await ((_) async {
         looperStates.add(
-          const LooperState(
-            transport: TransportState(recDub: true),
-          ),
+          const LooperState(transport: TransportState(recDub: true)),
         );
         await Future<void>.delayed(Duration.zero);
         looperStates.add(const LooperState());
@@ -319,10 +317,7 @@ void main() {
       await owner.close();
       expect(
         states,
-        (() => [
-          const RecordOptions(recDub: true),
-          const RecordOptions(),
-        ])(),
+        (() => [const RecordOptions(recDub: true), const RecordOptions()])(),
       );
       await ((_) async {
         expect(await settings.loadRecDub(), isFalse);

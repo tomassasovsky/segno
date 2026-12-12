@@ -601,9 +601,8 @@ void main() {
 
     blocTest<SessionCubit, SessionState>(
       'open classifies a quarter Sync track as a mode refusal (SEG-200)',
-      setUp: () => stubRead(
-        const SessionModeMismatch(channel: 1, reason: 'a quarter'),
-      ),
+      setUp: () =>
+          stubRead(const SessionModeMismatch(channel: 1, reason: 'a quarter')),
       build: build,
       act: (cubit) => cubit.open('X'),
       expect: () => [
@@ -797,9 +796,8 @@ void main() {
             ),
           ),
         );
-        when(
-          () => looper.applySession(any()),
-        ).thenThrow(const LooperModeMismatch('modeMismatch'));
+        when(() => looper.applySession(any()))
+            .thenThrow(const LooperModeMismatch('modeMismatch'));
       },
       build: build,
       act: (cubit) => cubit.open('A'),
