@@ -1908,7 +1908,8 @@ external int le_engine_set_clock_sync(
 );
 
 /// Sets the global default loop length used by tracks that inherit (target 0):
-/// [multiple] whole base loops (>= 1), or 0 to auto-round-up on stop.
+/// [multiple] whole base loops (>= 1), or 0 to auto-round-up on stop. Not
+/// applied where le_engine_set_track_multiple's is not (SEG-200).
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
 external int le_engine_set_default_multiple(
   ffi.Pointer<le_engine> engine,
@@ -3082,7 +3083,9 @@ external int le_engine_set_track_length_presets(
 
 /// Fixes track [channel]'s loop length to [multiple] whole base loops (>= 1), or
 /// 0 to inherit the global default (le_engine_set_default_multiple). Applies to
-/// the next recording; existing content is unchanged.
+/// the next recording; existing content is unchanged. Stored but not applied
+/// in Multi (every track is one loop) or in Sync and Band with a primary (the
+/// 7/8 rule); without a primary, Sync and Band drop it to 4, 2 or 1 (SEG-200).
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Int32)>()
 external int le_engine_set_track_multiple(
   ffi.Pointer<le_engine> engine,

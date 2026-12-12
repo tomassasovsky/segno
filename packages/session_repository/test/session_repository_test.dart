@@ -1336,13 +1336,14 @@ void main() {
     });
 
     test('read refuses a live length that is neither a whole multiple of '
-        'the base nor half or a quarter of it (#1244 L1)', () async {
+        'the base nor half of it (#1244 L1; SEG-200 dropped the quarter)',
+        () async {
       Float32List frames(int n) => Float32List.fromList(List.filled(n, .5));
       for (final (live, refused) in [
         (6, true),
         (3, true),
         (2, false),
-        (1, false),
+        (1, true),
         (8, false),
       ]) {
         // The base is the last seeded track's length: 4 frames.

@@ -1911,8 +1911,9 @@ typedef struct le_track {
                                  * gates (0 on an EMPTY track) — #1164 */
   _Atomic int32_t a_multiple;   /* track length in whole base loops (>= 1) */
   /* Sync division (B3, D16, published): 0 = ordinary (this track's length is
-   * `a_multiple` whole base loops, the ubiquitous case); 2 or 4 = this
-   * track's OWN buffer holds exactly 1/2 or 1/4 of the primary's length and
+   * `a_multiple` whole base loops, the ubiquitous case); 2 = this track's
+   * OWN buffer holds exactly half the primary's length (the only division,
+   * SEG-200) and
    * loops at that own (faster) rate, phase-locked to the primary's loop top
    * (a_multiple reads 1, inertly, alongside a nonzero divisor). Set only by
    * finalize_new_track under le_sync_quantize_active; 0 everywhere else, so

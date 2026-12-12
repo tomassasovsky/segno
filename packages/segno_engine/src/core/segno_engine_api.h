@@ -3505,13 +3505,16 @@ LE_EXPORT int32_t le_engine_set_record_start(le_engine* engine, int32_t bars,
 
 /* Fixes track [channel]'s loop length to [multiple] whole base loops (>= 1), or
  * 0 to inherit the global default (le_engine_set_default_multiple). Applies to
- * the next recording; existing content is unchanged. */
+ * the next recording; existing content is unchanged. Stored but not applied
+ * in Multi (every track is one loop) or in Sync and Band with a primary (the
+ * 7/8 rule); without a primary, Sync and Band drop it to 4, 2 or 1 (SEG-200). */
 LE_EXPORT int32_t le_engine_set_track_multiple(le_engine* engine,
                                                int32_t channel,
                                                int32_t multiple);
 
 /* Sets the global default loop length used by tracks that inherit (target 0):
- * [multiple] whole base loops (>= 1), or 0 to auto-round-up on stop. */
+ * [multiple] whole base loops (>= 1), or 0 to auto-round-up on stop. Not
+ * applied where le_engine_set_track_multiple's is not (SEG-200). */
 LE_EXPORT int32_t le_engine_set_default_multiple(le_engine* engine,
                                                  int32_t multiple);
 

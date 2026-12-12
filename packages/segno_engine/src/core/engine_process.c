@@ -2031,16 +2031,26 @@ static int32_t le_sync_ratio_pow(int32_t len, int32_t base) {
  * function ever hands back is now PROVABLY exact (base % divisor == 0),
  * not just "close", so sync_division_positions_frame's read needs no
  * rounding at all (see its updated doc). */
+/* The largest Sync/Band multiple (4, 2 or 1) at or below [k] that the
+ * lane's capacity holds: a clamp never makes a x3, which no Sync length
+ * allows (SEG-200). */
+static int32_t le_sync_multiple_at_most(int32_t k, int32_t max_loop_frames,
+                                        int32_t base) {
+  const int32_t maxk = max_loop_frames / base;
+  if (maxk >= 1 && k > maxk) k = maxk;
+  if (k >= 4) return 4;
+  if (k >= 2) return 2;
+  return 1;
+}
+
 static void le_sync_choose_ratio(int32_t len, int32_t base,
                                  int32_t max_loop_frames, int32_t* out_k,
                                  int32_t* out_divisor) {
   const int32_t p = le_sync_ratio_pow(len, base);
   if (p >= 0) {
-    int32_t k = 1 << p; /* 1, 2, or 4 base loops */
-    const int32_t maxk = max_loop_frames / base;
-    if (maxk >= 1 && k > maxk) k = maxk; /* BUG 1: identical to the below */
-    if (k < 1) k = 1;
-    *out_k = k;
+    /* 1, 2 or 4 base loops; BUG 1: clamped to the lane's capacity, down to
+     * a length Sync allows. */
+    *out_k = le_sync_multiple_at_most(1 << p, max_loop_frames, base);
     *out_divisor = 0;
     return;
   }
@@ -2243,6 +2253,23 @@ static void finalize_new_track(le_engine* e, le_track* t, int32_t end_state,
     store_i32(&t->a_sync_divisor, 0);
     store_i32(&t->a_multiple, 1);
     le_track_set_len(t, base);
+  } else if (load_i32(&e->a_looper_mode) == LE_LOOPER_MODE_SYNC ||
+             load_i32(&e->a_looper_mode) == LE_LOOPER_MODE_BAND) {
+    /* Sync/Band with quantize off (the primary cleared or undone, or the
+     * crown on a track that is not one loop): the take still lands on a
+     * length the mode allows, 1/2, 1, 2 or 4 base loops (SEG-200), so the
+     * rig it makes can be saved and opened again. Auto follows the 7/8
+     * rule but never makes a division: the take started at the press, not
+     * at a loop top, so a half would not line up. A forced multiple drops
+     * to the largest allowed one. */
+    const int32_t forced = le_effective_multiple(e, ch);
+    const int32_t p = le_sync_ratio_pow(t->record_pos, base);
+    const int32_t k = le_sync_multiple_at_most(
+        forced > 0 ? forced : (p > 0 ? 1 << p : 1), e->max_loop_frames,
+        base);
+    store_i32(&t->a_sync_divisor, 0);
+    store_i32(&t->a_multiple, k);
+    le_track_set_len(t, k * base);
   } else {
     /* A forced multiple fixes the length to exactly K base loops; 0 (auto)
      * rounds up to whole base loops based on how much was recorded. */

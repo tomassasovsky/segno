@@ -11,8 +11,9 @@ import 'package:segno_engine/segno_engine.dart' show PumpedNativeEngine;
 import 'package:segno_engine/segno_engine.dart' as le;
 
 /// One actual-native length edit through the repository (#1168 Part 1): two
-/// imported 128-frame tracks (Multi, so neither re-clocks the rig), the
-/// second positional so the kept image is identifiable.
+/// imported 128-frame tracks (Sync, so a Double can make a 2x track and
+/// neither re-clocks the rig), the second positional so the kept image is
+/// identifiable.
 void main() {
   late PumpedNativeEngine engine;
   late LooperRepository repository;
@@ -81,7 +82,8 @@ void main() {
     expect(doubled.sublist(0, 128), positional);
     expect(doubled.sublist(128), positional);
 
-    // A half base is not a Multi span next to track 0.
+    // Track 0 is the primary and track 1 depends on it: its length cannot
+    // change.
     expect(
       await repository.editLength(channel: 0, edit: LengthEdit.firstHalf),
       EngineResult.modeMismatch,

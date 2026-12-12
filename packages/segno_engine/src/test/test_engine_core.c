@@ -6320,6 +6320,18 @@ static void test_session_commit_refuses_lengths_the_mode_breaks(void) {
     }
     le_engine_destroy(e);
   }
+  /* A take with its own span (#1179 Part 4b) follows the rule over that
+   * span: in Multi one span long opens, two spans long is refused. */
+  for (int laps = 1; laps <= 2; ++laps) {
+    le_engine* e = le_engine_create();
+    le_engine_configure(e, 48000, 1, 1, 48000);
+    CHECK(le_engine_import_track(e, 0, pcm, N) == LE_OK);
+    CHECK(le_engine_import_track(e, 1, pcm, laps * 300) == LE_OK);
+    CHECK(le_engine_import_span(e, 1, 300) == LE_OK);
+    CHECK(le_engine_commit_session(e, N, 0) ==
+          (laps == 1 ? LE_OK : LE_ERR_MODE_MISMATCH));
+    le_engine_destroy(e);
+  }
 }
 
 static void test_session_import_preserves_actual_bar_count(void) {
@@ -32627,19 +32639,19 @@ static void test_sync_nonprimary_snaps_up_to_nearest_multiple(void) {
 static void test_sync_round_up_finalize_respects_max_loop_frames(void) {
   printf("test_sync_round_up_finalize_respects_max_loop_frames\n");
   /* Parameters are deliberately spread out, not just "base=SB_BASE
-   * scaled": the capture length (44) must (a) log2-round to k=2 relative
-   * to base (44/30 ~= 1.47, nearest to 2^1), (b) stay STRICTLY UNDER
+   * scaled": the capture length (53) must (a) reach 7/8 of 2x so the take
+   * snaps to k=2 (53/30 ~= 1.77 >= 1.75, SEG-200), (b) stay STRICTLY UNDER
    * max_frames so the pre-existing "record_pos >= max_loop_frames"
    * capacity safety valve (advance_transport_frame) never auto-finalizes
    * DURING the capture -- that path finalizes into OVERDUBBING and arms a
    * punch-in undo session, an unrelated interaction that would corrupt
    * this test's content if the two thresholds collided -- and (c) stay
-   * <= 64 (process_const's own fixed-size stack buffer). max_frames (50)
+   * <= 64 (process_const's own fixed-size stack buffer). max_frames (56)
    * sits strictly between the capture length and 2*base (60), so maxk =
    * max_frames/base = 1 clamps k down from the naturally-chosen 2. */
   const int32_t base = 30;
-  const int32_t max_frames = 50;
-  const int32_t capture = 44;
+  const int32_t max_frames = 56;
+  const int32_t capture = 53;
   le_engine* e = tg_make_engine_cap(48000, max_frames);
   float out[64];
   CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
@@ -32647,7 +32659,7 @@ static void test_sync_round_up_finalize_respects_max_loop_frames(void) {
   sb_make_primary_ex(e, 0, base, 0.0f); /* silent primary: isolates track 1 */
 
   sb_arm_and_start(e, 1);
-  process_const(e, 2.0f, capture, out); /* ~1.47x base -> nearest-ratio k=2 */
+  process_const(e, 2.0f, capture, out); /* ~1.77x base -> k=2 */
   le_engine_record(e, 1);
   drain(e);
 
@@ -32668,6 +32680,64 @@ static void test_sync_round_up_finalize_respects_max_loop_frames(void) {
   for (int i = 0; i < base; ++i) CHECK(fabsf(out[i] - 2.0f) < 1e-6f);
 
   le_engine_destroy(e);
+}
+
+/* SEG-200: a capacity of three base loops never makes a x3, which no Sync
+ * length allows: a take that reached 3.5 loops (k=4) clamps to x2. */
+static void test_sync_capacity_clamp_stays_on_sync_lengths(void) {
+  printf("test_sync_capacity_clamp_stays_on_sync_lengths\n");
+  const int32_t base = 20;
+  const int32_t max_frames = 79; /* maxk = 3 */
+  le_engine* e = tg_make_engine_cap(48000, max_frames);
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  drain(e);
+  sb_make_primary_ex(e, 0, base, 0.0f);
+  sb_arm_and_start(e, 1);
+  feed_const(e, 2.0f, 70, NULL, NULL); /* 3.5 loops: k=4 */
+  le_engine_record(e, 1);
+  drain(e);
+  le_snapshot s;
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.tracks[1].sync_divisor == 0);
+  CHECK(s.tracks[1].multiple == 2);
+  CHECK(s.tracks[1].length_frames == 2 * base);
+  le_engine_destroy(e);
+}
+
+/* SEG-200: with the primary cleared, Sync's quantize is off and a later
+ * take does not wait for a loop top, but it still lands on a length Sync
+ * allows: Auto follows the 7/8 rule (3 loops is x2, never x3) and a forced
+ * x3 drops to x2. The rig it leaves then commits again. */
+static void test_sync_take_without_a_primary_keeps_sync_lengths(void) {
+  printf("test_sync_take_without_a_primary_keeps_sync_lengths\n");
+  for (int forced = 0; forced < 2; ++forced) {
+    le_engine* e = make_configured_engine();
+    CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+    drain(e);
+    sb_make_primary_ex(e, 0, SB_BASE, 0.0f);
+    sb_arm_and_start(e, 1);
+    feed_const(e, 1.0f, SB_BASE, NULL, NULL);
+    le_engine_record(e, 1);
+    drain(e);
+    CHECK(le_engine_clear(e, 0) == LE_OK);
+    drain(e);
+    CHECK(!le_sync_quantize_active(e, 2));
+    if (forced) CHECK(le_engine_set_track_multiple(e, 2, 3) == LE_OK);
+    drain(e);
+    CHECK(le_engine_record(e, 2) == LE_OK);
+    feed_const(e, 0.5f, 3 * SB_BASE, NULL, NULL);
+    CHECK(le_engine_record(e, 2) == LE_OK);
+    drain(e);
+    le_snapshot s;
+    le_engine_get_snapshot(e, &s);
+    CHECK(s.master_length_frames == SB_BASE);
+    CHECK(s.tracks[2].sync_divisor == 0);
+    CHECK(s.tracks[2].multiple == 2);
+    CHECK(s.tracks[2].length_frames == 2 * SB_BASE);
+    CHECK(le_mode_span_fits(LE_LOOPER_MODE_SYNC, SB_BASE,
+                            s.tracks[2].length_frames));
+    le_engine_destroy(e);
+  }
 }
 
 /* BUG 2 fix, GAP 1: an ODD primary length (17) can never tile a division
@@ -33008,15 +33078,16 @@ test_primary_cleared_dependent_track_keeps_playing_correctly(void) {
     CHECK(fabsf(out[i] - pattern[i % 8]) < 1e-6f);
   }
 
-  /* A third track now falls back to ordinary Multi behavior: the primary
-   * is EMPTY, so le_sync_quantize_active reads "not established". */
+  /* A third track no longer waits for a loop top: the primary is EMPTY,
+   * so le_sync_quantize_active reads "not established". Its length still
+   * follows Sync's 7/8 rule (SEG-200): 1.5 loops is x1, not Auto's x2. */
   le_engine_record(e, 2);
-  process_const(e, 3.0f, SB_BASE + SB_BASE / 2, out); /* 1.5x -> AUTO k=2 */
+  process_const(e, 3.0f, SB_BASE + SB_BASE / 2, out); /* 1.5x -> k=1 */
   le_engine_record(e, 2);
   drain(e);
   le_engine_get_snapshot(e, &s);
   CHECK(s.tracks[2].sync_divisor == 0);
-  CHECK(s.tracks[2].multiple == 2);
+  CHECK(s.tracks[2].multiple == 1);
 
   le_engine_destroy(e);
 }
@@ -41185,6 +41256,8 @@ int main(void) {
   SHARD(test_sync_take_snaps_to_the_looper_x_lengths);
   SHARD(test_sync_nonprimary_snaps_up_to_nearest_multiple);
   SHARD(test_sync_round_up_finalize_respects_max_loop_frames);
+  SHARD(test_sync_capacity_clamp_stays_on_sync_lengths);
+  SHARD(test_sync_take_without_a_primary_keeps_sync_lengths);
   SHARD(test_sync_division_falls_back_on_indivisible_base);
   SHARD(test_sync_nonprimary_division_even_not_multiple_of_four_tiles_exactly);
   SHARD(test_crown_division_track_does_not_corrupt_downstream_quantize);

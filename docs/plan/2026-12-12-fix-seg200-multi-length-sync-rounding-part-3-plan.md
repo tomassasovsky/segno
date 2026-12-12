@@ -24,7 +24,8 @@ Branch `fix/multi-equal-length-sync-round-down-p3`, after part 1. The body says 
   - `lib/session/session_mapping.dart`
   - `lib/app/audio_bootstrap.dart`
 - Update their tests, and the screenshot tests that fake those calls.
-- **The refusal notice (D3).** After part 1, a session that breaks the mode's lengths fails at commit with `LE_ERR_MODE_MISMATCH`. `looper_repository.dart` (~5989) throws a plain `StateError`, so the app shows its generic open-failure notice. Give that refusal its own error from the repository and show the mode-gate refusal notice D3 promises. Add a test for it.
+- **Copy and diagrams that still describe the old rules.** The Sync card in `lib/looper/view/loop_settings/loop_mode_page.dart` (~253) still draws a ¼ track; redraw it as a half, in Penpot too. The Later tracks note (`app_en.arb` ~4105) says Auto rounds up to whole loops, which is wrong in Multi; it goes with the row.
+- **The refusal notice (D3).** After part 1, a session that breaks the mode's lengths fails at commit with `LE_ERR_MODE_MISMATCH`. `looper_repository.dart` (~5989) throws a plain `StateError`, so the app shows its generic open-failure notice. Give that refusal its own error from the repository and show the mode-gate refusal notice D3 promises. A saved ¼ Sync track fails earlier, at the structural length check, with `LE_ERR_INVALID`; treat a commit refusal of either code as the mode notice. Test it with the v1 and v2 fixtures that `test/session/session_conversion_test.dart` already expects to be refused.
 - **Penpot:** remove the row from the Recording page frame, with a `c/` note giving the reason. Open a segno-design snapshot PR and link the two PRs both ways.
 - **PR images:** before and after, attached with `gh --attach`.
 - The repositories and the engine still expose the setters, but nothing calls them, so the product works.

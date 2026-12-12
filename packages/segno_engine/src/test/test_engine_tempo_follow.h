@@ -664,6 +664,10 @@ static void test_follow_session_recall_spans(void) {
    * (a retried load) starts without one. */
   e = le_engine_create();
   CHECK(le_engine_configure(e, TF_SR, 1, 1, 4 * TF_LEN) == LE_OK);
+  /* Sync: track 1 is two laps of its span, which Multi does not hold
+   * (SEG-200). */
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  drain(e);
   CHECK(le_engine_restore_tempo(e, 120.0f, LE_TEMPO_SOURCE_MANUAL) == LE_OK);
   CHECK(le_engine_import_track(e, 0, take0, TF_LEN) == LE_OK);
   CHECK(le_engine_import_span(e, 0, TF_LEN90) == LE_OK);

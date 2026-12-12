@@ -696,8 +696,7 @@ int32_t le_engine_commit_session(le_engine* engine, int32_t base_frames,
   if (base_frames == 0) return LE_ERR_INVALID;
   /* Every staged track is a whole multiple of the base or exactly base/2 (a
    * Sync division, #1168): any other length would be recalled as a division
-   * and the mixer would read past its slot. This holds in every mode; Free
-   * and Song accept any span, so the check below does not cover it. A take imported with
+   * and the mixer would read past its slot. A take imported with
    * its own span (#1179 Part 4b) reads at its own rate over it instead, so
    * any length laps it. */
   for (int32_t t = 0; t < engine->track_count; ++t) {
@@ -705,7 +704,14 @@ int32_t le_engine_commit_session(le_engine* engine, int32_t base_frames,
     if (load_i32(&tr->a_state) != LE_TRACK_EMPTY) continue;
     const int32_t len = load_i32(&tr->lanes[0].a_len);
     const int32_t span = load_i32(&tr->a_import_span);
-    if (span > 0 && span != base_frames) continue;
+    if (span > 0 && span != base_frames) {
+      /* A take with its own span laps over that span: the mode's rule
+       * applies to its laps of it (a Multi take is one span long). */
+      if (len > 0 && !le_mode_span_fits(mode, span, len)) {
+        return LE_ERR_MODE_MISMATCH;
+      }
+      continue;
+    }
     if (len > 0 && !le_session_length_fits(base_frames, len)) {
       return LE_ERR_INVALID;
     }
