@@ -1310,38 +1310,6 @@ void main() {
       },
     );
 
-    test('ignores a saved Later tracks value on launch (SEG-200)', () async {
-      await settings.saveAudioConfig(
-        const StoredAudioConfig(sampleRate: 48000, bufferFrames: 128),
-      );
-      // The setting is gone: a stored value must not reach the engine.
-      await settings.saveDefaultMultiple(2);
-      await settings.saveTrackMultiple(0, 2);
-      engine.nextSnapshot = const EngineSnapshot(
-        isRunning: true,
-        sampleRate: 48000,
-        bufferFrames: 128,
-        framesProcessed: 0,
-        xrunCount: 0,
-        inputRms: 0,
-        inputPeak: 0,
-        outputRms: 0,
-        latencyState: le.LatencyState.idle,
-        measuredLatencyMs: -1,
-        tracks: _emptyTrackSlots,
-      );
-
-      final started = await tryAutoStartEngine(
-        mixSettings: testMixSettings(repository, settings: settings),
-        repository: repository,
-        settings: settings,
-      );
-
-      expect(started.started, isTrue);
-      expect(engine.lastDefaultMultiple, anyOf(isNull, 0));
-      expect(engine.trackMultiple, isEmpty);
-    });
-
     for (final key in [
       'looper.mode',
       'looper.default_length_bars',

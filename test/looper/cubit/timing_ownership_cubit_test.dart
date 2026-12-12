@@ -183,7 +183,6 @@ void main() {
       );
       expect(repository.sessionTransport.overdubDecay, 35);
       expect(repository.sessionTransport.defaultOneShot, isFalse);
-      expect(repository.sessionTransport.defaultMultiple, 0);
       expect(repository.sessionTransport.autoRecord, isTrue);
       expect(repository.sessionTransport.tempoBpm, 96);
     },
@@ -266,7 +265,6 @@ void main() {
       );
       expect(repository.sessionTransport.overdubDecay, 80);
       expect(repository.sessionTransport.defaultOneShot, isFalse);
-      expect(repository.sessionTransport.defaultMultiple, 0);
       expect(repository.sessionTransport.tempoBpm, 120);
     },
   );

@@ -189,7 +189,6 @@ class SessionSettings {
     this.countInBars = 0,
     this.recDub = false,
     this.autoRecord = false,
-    this.defaultMultiple = 0,
     this.looperMode = LooperMode.multi,
     this.primaryTrack = -1,
     this.trackLevels = const {},
@@ -242,7 +241,6 @@ class SessionSettings {
       countInBars = source.countInBars,
       recDub = source.recDub,
       autoRecord = source.autoRecord,
-      defaultMultiple = source.defaultMultiple,
       looperMode = source.looperMode,
       primaryTrack = source.primaryTrack,
       trackLevels = Map.unmodifiable(source.trackLevels),
@@ -353,9 +351,6 @@ class SessionSettings {
 
   /// Whether sound starts recording.
   final bool autoRecord;
-
-  /// Default track length in base loops; zero is automatic.
-  final int defaultMultiple;
 
   /// The session recording mode.
   final LooperMode looperMode;
@@ -2634,7 +2629,6 @@ class SessionRepository {
       countInBars: settings.countInBars,
       recDub: settings.recDub,
       autoRecord: settings.autoRecord,
-      defaultMultiple: settings.defaultMultiple,
       looperMode: snapshot.isRunning
           ? snapshot.looperMode.toRepo
           : settings.looperMode,
