@@ -128,6 +128,7 @@ Part plans: [part 1](2026-12-12-fix-seg200-multi-length-sync-rounding-part-1-pla
     - a Multi session with a ×2 or ×4 track;
     - a Sync or Band session with a ¼, ×3 or ×8 track.
   - **Risk:** sessions saved in Multi before this change may hold ×2 tracks, because Multi used to round up. Those stop opening.
+  - Part 1 refuses them at commit (`LE_ERR_MODE_MISMATCH`), and the app shows its generic open-failure notice until part 3 adds the mode notice.
   - The alternative is to rewrite their audio on open: cut a Multi track to its first loop, double a ¼ track to ½. That needs code that changes recordings when a session opens.
 - **D4. The export fix is part of SEG-200** (owner). The failing test decides whether the stamp or the renderer changes.
 - **D5. Five PRs.**
@@ -135,6 +136,8 @@ Part plans: [part 1](2026-12-12-fix-seg200-multi-length-sync-rounding-part-1-pla
   - Parts 3 to 5 remove the setting from the top layer down, so every PR compiles and runs.
   - The generated FFI change sits alone in part 5.
 - **D6. Where the setting used to apply, a take now records as Auto.** Today the multiples apply in Song and Free, and in Sync and Band before a primary is established (`engine_private.h:4017-4023`, `engine_process.c:2252`). After part 5, a take in those cases records as Auto, which is today's behaviour for a player who never set Later tracks. The Looper X has no such setting. A native test pins each case down. The change is visible only to a player who had set Later tracks.
+
+- **D7. Multi's one-loop rule covers every track, always** (owner, 2026-12-12, decided while building part 1). It applies to the gate, the session commit and length edits, not only to new takes. In Multi, Double and Multiply are refused while another track holds content, bouncing into a longer track is refused, and a session with a longer Multi track does not open. Engine tests that built Multi rigs with ×2 or ×4 tracks move to Sync (×2, ×4) or Free (other spans).
 
 ## Technical Considerations
 

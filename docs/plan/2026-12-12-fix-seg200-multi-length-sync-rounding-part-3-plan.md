@@ -9,7 +9,7 @@ status: approved 2026-12-12
 
 ## Overview
 
-Part 3 of 5 of the approved plan ([parent](2026-12-12-fix-seg200-multi-length-sync-rounding-plan.md)). The decisions D1 to D6 and the risks are there.
+Part 3 of 5 of the approved plan ([parent](2026-12-12-fix-seg200-multi-length-sync-rounding-plan.md)). The decisions D1 to D7 and the risks are there.
 
 ## Tasks
 
@@ -24,6 +24,7 @@ Branch `fix/multi-equal-length-sync-round-down-p3`, after part 1. The body says 
   - `lib/session/session_mapping.dart`
   - `lib/app/audio_bootstrap.dart`
 - Update their tests, and the screenshot tests that fake those calls.
+- **The refusal notice (D3).** After part 1, a session that breaks the mode's lengths fails at commit with `LE_ERR_MODE_MISMATCH`. `looper_repository.dart` (~5989) throws a plain `StateError`, so the app shows its generic open-failure notice. Give that refusal its own error from the repository and show the mode-gate refusal notice D3 promises. Add a test for it.
 - **Penpot:** remove the row from the Recording page frame, with a `c/` note giving the reason. Open a segno-design snapshot PR and link the two PRs both ways.
 - **PR images:** before and after, attached with `gh --attach`.
 - The repositories and the engine still expose the setters, but nothing calls them, so the product works.

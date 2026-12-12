@@ -9,7 +9,7 @@ status: approved 2026-12-12
 
 ## Overview
 
-Part 1 of 5 of the approved plan ([parent](2026-12-12-fix-seg200-multi-length-sync-rounding-plan.md)). The decisions D1 to D6 and the risks are there.
+Part 1 of 5 of the approved plan ([parent](2026-12-12-fix-seg200-multi-length-sync-rounding-plan.md)). The decisions D1 to D7 and the risks are there.
 
 ## Tasks
 
@@ -44,10 +44,12 @@ To add:
 
    That covers the gate, session open and import. See D3.
 3. **Tests.**
-   - `test_sync_take_rounds_down_unless_near_the_next` covers 0.2 and 0.6 → ½, 0.875 → 1, 1.74 → 1, 1.75 → 2, 3.49 → 2 and 3.5 → 4.
-   - Gate tests refuse Multi ×2, and Sync ¼, ×3 and ×8.
-   - Tests that build a ¼ division move to ½.
-4. **Tracking.** The PR title already ends `(SEG-200)`. Point the PROGRESS.md row and section at SEG-200.
+   - `test_sync_take_snaps_to_the_looper_x_lengths` covers 0.2 and 0.6 → ½, 0.875 → 1, 1.74 → 1, 1.75 → 2, 3.49 → 2 and 3.5 → 4.
+   - `test_looper_mode_gate_follows_the_looper_x_lengths` refuses Multi ×2, and Sync ¼, ×3 and ×8. `test_session_commit_refuses_lengths_the_mode_breaks` does the same at commit.
+   - Under D7, `test_length_multi_refuses_other_lengths` refuses Double and Half in Multi while another track holds content, and `test_bounce_multi_refuses_a_longer_take` refuses a 2× bounce.
+   - Tests that build a ¼ division move to ½. Tests that built Multi rigs with ×2 or ×4 tracks move to Sync, and unrelated spans move to Free.
+4. **Known gap.** A session that no longer fits fails at commit with `LE_ERR_MODE_MISMATCH`. The app shows its generic open-failure notice, not one that names the mode. Part 3 owns the notice.
+5. **Tracking.** The PR title already ends `(SEG-200)`. Point the PROGRESS.md row and section at SEG-200.
 
 ## Success Criteria
 

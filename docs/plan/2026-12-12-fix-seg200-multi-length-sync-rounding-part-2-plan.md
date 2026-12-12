@@ -9,7 +9,7 @@ status: approved 2026-12-12
 
 ## Overview
 
-Part 2 of 5 of the approved plan ([parent](2026-12-12-fix-seg200-multi-length-sync-rounding-plan.md)). The decisions D1 to D6 and the risks are there.
+Part 2 of 5 of the approved plan ([parent](2026-12-12-fix-seg200-multi-length-sync-rounding-plan.md)). The decisions D1 to D7 and the risks are there.
 
 ## Tasks
 

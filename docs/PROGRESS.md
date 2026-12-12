@@ -38,7 +38,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 | Issue | Thread | Stage | Gate | Branch |
 |-------|--------|-------|----------|--------|
-| SEG-200 | Multi tracks are one loop long; Sync rounds a take down unless it reached 7/8 of the next length; #2075 reverted. Plan awaiting approval (five parts) | plan-review | needs-plan-approval | `fix/multi-equal-length-sync-round-down` |
+| SEG-200 | Multi tracks are one loop long; Sync rounds a take down unless it reached 7/8 of the next length; #2075 reverted. Part 1 of 5 (engine rules) in build; part 2 (export stamp) in #2078 | build | needs-merge | `fix/multi-equal-length-sync-round-down` |
 | SEG-194 | Tapping the stage footer's tempo opens a panel above the footer (tempo, Tap tempo, Count-in, Hear click); the footer names the count-in and click; the Penpot frames are written (page 25) and the snapshot is segno-design PR #43 | in-review | needs-merge | `feat/stage-tempo-panel` |
 | SEG-121 | The Guitar, Drum and Dub delays match the Looper X (one delay, three racks' settings) | in-review | needs-merge | `feat/fx-delay-looperx-match` |
 | SEG-131 | The Dub Rack's Dub-Verb and Amb-Verb match the Looper X: the Room reverb's kernel at the rack's settings, -134.7 and -129.9 dB mean on the captures | in-review | needs-merge | `feat/fx-dub-verbs-looperx-match` |
@@ -73,24 +73,34 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 ## December 2026 Multi tracks are one loop long; Sync rounds down
 
+SEG-200, part 1 of 5 (plan:
+`docs/plan/2026-12-12-fix-seg200-multi-length-sync-rounding-plan.md`). The
+rules follow the Looper X.
+
 - #2075 is reverted; this is a new implementation of the same request.
-- **Multi**: every later take is one master loop long, as if every track had
-  ×1 selected. It finishes by itself after one loop and continues into
-  overdub. Later tracks and the per-track multiples are stored but ignored
-  in Multi (`le_effective_multiple` returns 1).
-- **Sync and Band**: a later take snaps to ¼, ½, 1, 2 or 4 primary loops by
-  rounding down, unless it reached 7/8 of the next length: 2× needs 1.75
-  loops, 1× needs 0.875, 4× needs 3.5 (`le_sync_ratio_pow`). Before, it
-  snapped to the nearest power of two.
-- Engine tests that recorded multi-loop takes in Multi now record them in
-  Sync. Two app session tests changed the same way.
-- Follow-ups: remove Later tracks and the per-track multiples (engine,
-  settings, sessions, the Recording page row and its Penpot frame), as on
-  the Looper X; the DAW export renders a Sync take of 2 or 4 loops that was
-  armed at a loop top one loop late, because RECORD_START is logged one
-  frame before the take starts (the render test of a second track several
-  loops long was removed until that is fixed). The Recording page's Later
-  tracks note no longer describes Multi.
+- **Multi**: every track is one master loop long, always. A later take
+  finishes by itself after one loop and continues into overdub; Later tracks
+  and the per-track multiples are ignored (`le_effective_multiple` returns
+  1). While another track holds content, Multi refuses a Double or Half of a
+  take and a bounce into a longer track, and the mode gate refuses a rig
+  with a longer track.
+- **Sync and Band**: a later take snaps to ½, 1, 2 or 4 primary loops. It
+  rounds down unless it reached 7/8 of the next length: 2× needs 1.75 loops,
+  1× needs 0.875, 4× needs 3.5 (`le_sync_ratio_pow`). Anything shorter than
+  7/8 of a loop is ½. The ¼ division is gone. Before, a take snapped to the
+  nearest power of two.
+- One predicate, `le_mode_span_fits`, decides all of this: the gate, length
+  edits, bounces and, new here, the session commit. A saved session that
+  breaks its mode's lengths (a Multi ×2 track, a Sync ¼ or ×3 track) no
+  longer opens; there is no migration. Until part 3 the app shows its
+  generic open-failure notice for it.
+- Engine and Dart tests that built Multi rigs with longer tracks now build
+  them in Sync (×2, ×4) or Free (other spans); quarter divisions became
+  halves.
+- Next: part 2 (#2078) fixes the DAW export of a Sync take armed at a loop
+  top. Parts 3 to 5 remove Later tracks and the per-track multiples (app and
+  Recording page with Penpot, repositories and session format, engine and
+  FFI) and add the mode refusal notice.
 
 ## December 2026 Console firmware reads MODE on GP5 again (firmware 2.9)
 

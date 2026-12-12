@@ -9,7 +9,7 @@ status: approved 2026-12-12
 
 ## Overview
 
-Part 4 of 5 of the approved plan ([parent](2026-12-12-fix-seg200-multi-length-sync-rounding-plan.md)). The decisions D1 to D6 and the risks are there.
+Part 4 of 5 of the approved plan ([parent](2026-12-12-fix-seg200-multi-length-sync-rounding-plan.md)). The decisions D1 to D7 and the risks are there.
 
 ## Tasks
 
@@ -23,6 +23,7 @@ Branch `fix/multi-equal-length-sync-round-down-p4`, after part 3. The body says 
   - Delete the `defaultMultiple` fill in `session_migration.dart:568`.
   - **No format version bump.** `fromJson` ignores keys it does not read, so a stored `defaultMultiple` is never read again. Bumping would require a new migration step, which AGENTS.md rules out.
   - Update the fixtures that carry the key, only where a test compares them byte for byte.
+- `session_repository.dart` (~2210): the recall check still accepts a live image a quarter of the base (`live * 4 != base`) and says so in its message and comment. Part 1 made the engine refuse it at commit, so drop the quarter here too.
 - `settings_repository`: remove the Later tracks key and the per-track `track_multiple.$channel` keys (`settings_repository.dart:920-928`).
 
 ## Success Criteria
