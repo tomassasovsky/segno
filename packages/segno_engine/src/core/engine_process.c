@@ -1971,26 +1971,24 @@ static void request_master_finalize(le_engine* e, le_track* t,
   }
 }
 
-/* Sync/Band quantize decision (B3, D16): the nearest valid ratio to how much
- * [len] was actually captured relative to the primary's [base] length,
- * returned as a power-of-two exponent p in [-2,2] over the supported set
- * {1/4, 1/2, 1, 2, 4} — p >= 0 means a multiple (k = 1<<p); p < 0 means a
- * division (n = 1<<-p). Log2-nearest, not linear-nearest: the ratio set is
- * geometric (equally spaced in log2), so this is genuinely the "closest"
- * match — and, deliberately unlike Multi's AUTO round-up-only rule, it can
- * round DOWN a take that ran long, truncating rather than padding with
- * silence. This matches the manual's "every later [Sync/Band] track is AUTO
- * (Bars)" (song-mode-spec.md §1): it snaps to the nearest grid point, not
- * always the next one up. A take far outside the set (near-zero or many
- * loops long) still clamps to the nearest END of the range rather than
- * being rejected. */
+/* Sync/Band quantize decision (B3, D16): the ratio of the primary's [base]
+ * length a take of [len] captured frames keeps, as a power-of-two exponent p
+ * in [-2,2] over the supported set {1/4, 1/2, 1, 2, 4}. p >= 0 is a multiple
+ * (k = 1<<p), p < 0 a division (n = 1<<-p).
+ *
+ * The take rounds DOWN to the largest ratio below it, and rounds up only
+ * once it has reached 7/8 of the next one: 1x needs 0.875 of the primary, 2x
+ * needs 1.75, 4x needs 3.5. A player who stops a little late keeps the
+ * shorter length and loses the extra tail instead of getting a doubled loop
+ * padded with silence; one who stops a little early still gets the length
+ * they were aiming at. A take shorter than 7/32 of the primary is 1/4. */
 static int32_t le_sync_ratio_pow(int32_t len, int32_t base) {
   if (len <= 0 || base <= 0) return 0;
-  const double p = log2((double)len / (double)base);
-  int32_t pi = (int32_t)llround(p);
-  if (pi < -2) pi = -2;
-  if (pi > 2) pi = 2;
-  return pi;
+  for (int32_t p = 2; p > -2; --p) {
+    /* len >= 7/8 * base * 2^p, times 32 so 2^p (p >= -2) stays whole. */
+    if ((int64_t)len * 32 >= (int64_t)base * 7 * (1 << (p + 2))) return p;
+  }
+  return -2;
 }
 
 /* Sync/Band quantize decision (B3, D16), adversarial-review BUG 1 + BUG 2
@@ -2195,10 +2193,10 @@ static inline int le_is_reestablishing_primary(le_engine* e, int32_t ch) {
  *   - Sync/Band, but [t] IS the crowned primary re-recording into an
  *     e->clock a sibling keeps alive (le_is_reestablishing_primary, BUG 4):
  *     forced to exactly one base loop — see that predicate's doc.
- *   - Otherwise (today's behavior, unchanged): rounds the length UP to the
- *     nearest whole base loop (the locked #4 behaviour), per
- *     le_effective_multiple (engine_private.h — shared with the control
- *     thread's first-wrap pre-arm gate, which predicts this finalize). */
+ *   - Otherwise, le_effective_multiple (engine_private.h — shared with the
+ *     control thread's first-wrap pre-arm gate, which predicts this
+ *     finalize): K >= 1 is exactly K base loops, 0 (Auto) rounds UP to whole
+ *     base loops. In Multi it is always 1, so every track is one loop. */
 static void finalize_new_track(le_engine* e, le_track* t, int32_t end_state,
                                uint64_t frame, int allow_fold) {
   const int32_t ch = (int32_t)(t - e->tracks);

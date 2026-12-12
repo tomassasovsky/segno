@@ -306,8 +306,11 @@ static void run_overdub_replay_case(const odr_case* c) {
     CHECK(e->clock.position == 0);
   }
   if (!c->before_arm) {
+    /* A take over the master is one loop and would finish by itself on its
+     * last frame, into overdub: the press one frame earlier is what ends it
+     * in the state the case asks for. */
     CHECK(le_engine_record(e, ch) == LE_OK);
-    odr_pump(e, &take, ODR_LEN);
+    odr_pump(e, &take, ch != 0 ? ODR_LEN - 1 : ODR_LEN);
     CHECK(le_engine_record(e, ch) == LE_OK); /* finalize */
   }
   if (c->before_arm == 2) {

@@ -65,13 +65,15 @@ static void test_reopen_same_rate_retains_material(void) {
   float out[64];
   le_snapshot before;
   le_snapshot s;
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  drain(e);
 
   record_base_loop(e, 1.0f);   /* track 0 = 1.0 x4 */
   reopen_overdub_pass(e, 0.5f); /* 1.5, layer 0 = 1.0 */
   reopen_overdub_pass(e, 0.25f); /* 1.75, layer 1 = 1.5 */
-  /* Track 1: two base loops of 2.0 over the 4-frame master (multiple 2). */
-  reopen_align_head(e);
-  CHECK(le_engine_record(e, 1) == LE_OK);
+  /* Track 1: two base loops of 2.0 over the 4-frame primary (multiple 2, a
+   * Sync take: a Multi track is one loop). */
+  sync_record_at_loop_top(e, 1);
   process_const(e, 2.0f, 2 * LOOP_N, out);
   CHECK(le_engine_record(e, 1) == LE_OK);
   drain(e);
@@ -257,16 +259,17 @@ static void test_reopen_reverts_partial_overdub_pass(void) {
   le_engine_destroy(e);
 }
 
-/* A pass of a multiple-2 track that straddles the segment boundary reverts
+/* A pass of a multiple-2 Sync track that straddles the segment boundary reverts
  * through the same trajectory walk (segment math, not just position). */
 static void test_reopen_reverts_partial_pass_across_segments(void) {
   printf("test_reopen_reverts_partial_pass_across_segments\n");
   le_engine* e = make_configured_engine();
   float out[64];
   le_snapshot s;
-  record_base_loop(e, 1.0f); /* 4-frame master on track 0 */
-  reopen_align_head(e);
-  CHECK(le_engine_record(e, 1) == LE_OK);
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  drain(e);
+  record_base_loop(e, 1.0f); /* 4-frame primary on track 0 */
+  sync_record_at_loop_top(e, 1);
   process_const(e, 2.0f, 2 * LOOP_N, out); /* track 1: 8 frames, k = 2 */
   CHECK(le_engine_record(e, 1) == LE_OK);
   drain(e);

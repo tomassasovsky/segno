@@ -19,10 +19,15 @@ static void anchor_to_bar(le_engine* e, int bar) {
   }
 }
 
-/* Records a 4-bar take on `ch` from the current lap top, one lap per value. */
-static void anchor_record_4(le_engine* e, int32_t ch, const float* laps) {
+/* Records a 4-bar Sync take on `ch` from the top of the lap whose count is
+ * `bar` mod 4, one lap per value: the press goes in a lap earlier and waits
+ * for the primary's top. */
+static void anchor_record_4(le_engine* e, int32_t ch, int bar,
+                            const float* laps) {
   float out[LOOP_N];
-  CHECK(le_engine_record(e, ch) == LE_OK);
+  anchor_to_bar(e, (bar + 3) % 4);
+  sync_record_at_loop_top(e, ch);
+  CHECK(e->loop_iteration % 4 == (uint64_t)bar);
   for (int lap = 0; lap < 4; ++lap) process_const(e, laps[lap], LOOP_N, out);
   CHECK(le_engine_record(e, ch) == LE_OK);
   drain(e);
@@ -72,14 +77,15 @@ static void anchor_play_all(le_engine* e, int32_t tracks) {
   drain(e);
 }
 
-/* The owner's two takes on a silent 1-bar master on track 0. */
+/* The owner's two takes on a silent 1-bar master on track 0, in Sync: a
+ * Multi track is one loop, so 4-bar takes over a 1-bar master are Sync's. */
 static le_engine* anchor_rig(void) {
   le_engine* e = make_configured_engine();
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  drain(e);
   record_base_loop(e, 0.0f);
-  anchor_to_bar(e, 0);
-  anchor_record_4(e, 1, anchor_chords);
-  anchor_to_bar(e, 2);
-  anchor_record_4(e, 2, anchor_melody);
+  anchor_record_4(e, 1, 0, anchor_chords);
+  anchor_record_4(e, 2, 2, anchor_melody);
   return e;
 }
 
@@ -238,21 +244,29 @@ static void test_anchor_once_take_restarts_at_its_top(void) {
 
 /* A mode switch that changes the base counts the anchor again in the new
  * base's laps (#854): the melody's two 1-bar laps are one 2-bar lap once a
- * 2-bar primary sets the base. */
+ * 2-bar primary sets the base. The rig is the owner's example recalled into
+ * Multi from a session, with a silent 2-bar take on track 3. */
 static void test_anchor_mode_switch_recounts_laps(void) {
   printf("test_anchor_mode_switch_recounts_laps\n");
-  le_engine* e = anchor_rig();
-  float out[2 * LOOP_N];
+  le_engine* e = make_configured_engine();
   le_snapshot s;
-  /* A silent 2-bar take on track 3, crowned: SYNC's base. */
-  anchor_to_bar(e, 0);
-  CHECK(le_engine_record(e, 3) == LE_OK);
-  process_const(e, 0.0f, 2 * LOOP_N, out);
-  CHECK(le_engine_record(e, 3) == LE_OK);
+  float master[LOOP_N] = {0};
+  float bars2[2 * LOOP_N] = {0};
+  float chords[4 * LOOP_N];
+  float melody[4 * LOOP_N];
+  for (int f = 0; f < 4 * LOOP_N; ++f) {
+    chords[f] = anchor_chords[f / LOOP_N];
+    melody[f] = anchor_melody[f / LOOP_N];
+  }
+  CHECK(le_engine_import_track(e, 0, master, LOOP_N) == LE_OK);
+  CHECK(le_engine_import_track(e, 1, chords, 4 * LOOP_N) == LE_OK);
+  CHECK(le_engine_import_track(e, 2, melody, 4 * LOOP_N) == LE_OK);
+  CHECK(le_engine_import_anchor(e, 2, 2) == LE_OK);
+  CHECK(le_engine_import_track(e, 3, bars2, 2 * LOOP_N) == LE_OK);
+  CHECK(le_engine_commit_session(e, LOOP_N, 0) == LE_OK);
   drain(e);
   CHECK(le_engine_crown_primary(e, 3) == LE_OK);
   drain(e);
-  anchor_stop_all(e, 4);
   CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
   drain(e);
   le_engine_get_snapshot(e, &s);
@@ -326,9 +340,9 @@ static void test_anchor_import_contract(void) {
   le_engine_destroy(e);
 }
 
-/* The DAW export places an arm-time image at its anchor (#854): a 2-bar take
- * played from bar 2 reads its first bar on odd laps, and the stem must too.
- * The master is silent, so the live mix is the take alone. */
+/* The DAW export places an arm-time image at its anchor (#854): a 2-bar Sync
+ * take played from bar 2 reads its first bar on odd laps, and the stem must
+ * too. The master is silent, so the live mix is the take alone. */
 static void test_anchor_perf_render_arm_image(void) {
   printf("test_anchor_perf_render_arm_image\n");
   const char* dir = render_test_dir("anchorarm");
@@ -338,9 +352,11 @@ static void test_anchor_perf_render_arm_image(void) {
   le_snapshot s;
 
   le_engine* e = make_configured_engine();
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  drain(e);
   record_base_loop(e, 0.0f);
-  anchor_to_bar(e, 1);
-  CHECK(le_engine_record(e, 1) == LE_OK);
+  anchor_to_bar(e, 0);
+  sync_record_at_loop_top(e, 1); /* starts on lap 1 */
   process_const(e, 0.25f, LOOP_N, out);
   process_const(e, 0.5f, LOOP_N, out);
   CHECK(le_engine_record(e, 1) == LE_OK);

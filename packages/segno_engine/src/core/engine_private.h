@@ -3486,7 +3486,8 @@ struct le_engine {
   /* Loop length. The global default (0 auto-rounds up to whole base loops on
    * stop; K >= 1 fixes K base loops) applies to tracks that inherit. A track's
    * target_multiple is 0 to inherit the global default, or K >= 1 to fix it.
-   * Control-thread-owned. */
+   * Multi stores both and records every later take at ×1
+   * (le_effective_multiple). Control-thread-owned. */
   int default_multiple;
   int target_multiple[LE_MAX_TRACKS];
 
@@ -4006,7 +4007,17 @@ static inline int32_t le_track_want_out(le_engine* e, le_track* t) {
   return follows_speed ? len : play;
 }
 
+/* The fixed multiple a later take records to, 0 for Auto. In Multi every
+ * track is one master loop long (song-mode-spec.md: "locked to the same
+ * length"), so every later take records as an explicit ×1: it finishes by
+ * itself after one loop, its write head wraps at the loop, and the Later
+ * tracks default and the per-track multiples stay stored but are not used.
+ * Sync and Band with a primary do not consult this (le_sync_quantize_active).
+ * Shared by the audio thread and the control thread's pre-arm gate. */
 static inline int32_t le_effective_multiple(const le_engine* e, int32_t ch) {
+  const int32_t mode = atomic_load_explicit(
+      (_Atomic int32_t*)&e->a_looper_mode, memory_order_relaxed);
+  if (mode == LE_LOOPER_MODE_MULTI) return 1;
   const int32_t ov = e->target_multiple[ch];
   return ov > 0 ? ov : e->default_multiple;
 }

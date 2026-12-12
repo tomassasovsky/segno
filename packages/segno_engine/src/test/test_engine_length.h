@@ -43,6 +43,24 @@ static le_engine* len_engine(void) {
   return e;
 }
 
+/* The fixture in Sync, for tracks longer than the primary: a Multi track is
+ * always one loop. */
+static le_engine* len_engine_sync(void) {
+  le_engine* e = len_engine();
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  drain(e);
+  return e;
+}
+
+/* A later Sync take of `n` frames of `pcm` on [ch], from the primary's next
+ * loop top, snapped by its press. */
+static void len_take_sync(le_engine* e, int32_t ch, const float* pcm, int n) {
+  sync_record_at_loop_top(e, ch);
+  len_run(e, pcm, NULL, n, 64);
+  CHECK(le_engine_record(e, ch) == LE_OK);
+  drain(e);
+}
+
 /* Admits an edit; on LE_OK lets the callback decide and returns its verdict,
  * otherwise the admission refusal. */
 static int32_t len_edit(le_engine* e, int32_t ch, int32_t edit) {
@@ -208,7 +226,7 @@ static void test_length_worked_example(void) {
   le_engine_destroy(e);
 }
 
-/* Multi, base 4: a k = 2 track keeps its segment through a Double, and a half
+/* Sync, base 4: a k = 2 track keeps its segment through a Double, and a half
  * maps a playhead in the omitted region to the same phase of the kept one. */
 static void test_length_multiple_segments(void) {
   printf("test_length_multiple_segments\n");
@@ -216,9 +234,9 @@ static void test_length_multiple_segments(void) {
   for (int i = 0; i < 8; ++i) pcm[i] = (float)(i + 1);
   for (int edit = LE_LENGTH_FIRST_HALF; edit <= LE_LENGTH_LAST_HALF; ++edit) {
     for (int skip = 2; skip <= 6; skip += 4) {
-      le_engine* e = len_engine();
+      le_engine* e = len_engine_sync();
       len_take(e, 0, NULL, 4);
-      len_take(e, 1, pcm, 8);
+      len_take_sync(e, 1, pcm, 8);
       len_expect(e, 1, 8, 2, 0, 0, 0);
       len_run(e, NULL, out, skip, 64); /* next index: skip (2 or 6) */
       CHECK(len_edit(e, 1, edit) == LE_OK);
@@ -242,10 +260,10 @@ static void test_length_multiple_segments(void) {
     }
   }
   /* Double at index 6 (segment 1): 7, 8, then the 16-frame image runs on. */
-  le_engine* e = len_engine();
+  le_engine* e = len_engine_sync();
   len_take(e, 0, NULL, 4);
   float seq[8] = {1, 2, 3, 4, 5, 6, 7, 8};
-  len_take(e, 1, seq, 8);
+  len_take_sync(e, 1, seq, 8);
   len_run(e, NULL, out, 6, 64);
   CHECK(len_edit(e, 1, LE_LENGTH_DOUBLE) == LE_OK);
   len_expect(e, 1, 16, 4, 0, 1, 0);
@@ -261,7 +279,7 @@ static void test_length_multiple_segments(void) {
   le_engine_destroy(e);
 }
 
-/* Multi, base 4, a k = 4 track: Last half keeps segments 2-3 as k = 2, so a
+/* Sync, base 4, a k = 4 track: Last half keeps segments 2-3 as k = 2, so a
  * playhead in segment 1 or 3 must land in the kept segment at the same phase
  * (the new segment origin, start_iter). And a reversed track keeps its read
  * index through a Double: the origin is re-derived for the new length. */
@@ -271,10 +289,10 @@ static void test_length_segment_and_origin(void) {
   for (int i = 0; i < 16; ++i) pcm[i] = (float)(i + 1);
   for (int next = 5; next <= 13; next += 8) {
     for (int lead = 0; lead < 2; ++lead) {
-      le_engine* e = len_engine();
+      le_engine* e = len_engine_sync();
       len_take(e, 0, NULL, 4);
       len_run(e, NULL, NULL, 4 * lead, 64); /* vary the loop iteration */
-      len_take(e, 1, pcm, 16);
+      len_take_sync(e, 1, pcm, 16);
       len_expect(e, 1, 16, 4, 0, 0, 0);
       le_snapshot s;
       for (int guard = 0; guard < 64; ++guard) {
@@ -829,10 +847,10 @@ static void test_length_lanes_fade_reverse_stopped(void) {
 
   /* Reverse: playing backward at index 12 (the omitted second half), First
    * half continues backward from index 4. */
-  e = len_engine();
+  e = len_engine_sync();
   t = &e->tracks[1];
   len_take(e, 0, NULL, 8);
-  len_take(e, 1, pcm, 16);
+  len_take_sync(e, 1, pcm, 16);
   len_expect(e, 1, 16, 2, 0, 0, 0);
   uint64_t rid = 0;
   CHECK(le_engine_toggle_reverse(e, 1, &rid) == LE_OK);
@@ -855,9 +873,9 @@ static void test_length_lanes_fade_reverse_stopped(void) {
   le_engine_destroy(e);
 
   /* STOPPED: silent before and after, the held position mapped. */
-  e = len_engine();
+  e = len_engine_sync();
   len_take(e, 0, NULL, 8);
-  len_take(e, 1, pcm, 16);
+  len_take_sync(e, 1, pcm, 16);
   len_run(e, NULL, NULL, 13, 64);
   CHECK(le_engine_stop_track(e, 1) == LE_OK);
   drain(e);

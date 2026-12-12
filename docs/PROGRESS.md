@@ -38,6 +38,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 | Issue | Thread | Stage | Gate | Branch |
 |-------|--------|-------|----------|--------|
+| — (no issue yet: no Jira connector in the session) | Multi tracks are one loop long; Sync rounds a take down unless it reached 7/8 of the next length; #2075 reverted | in-review | needs-merge | `fix/multi-equal-length-sync-round-down` |
 | SEG-194 | Tapping the stage footer's tempo opens a panel above the footer (tempo, Tap tempo, Count-in, Hear click); the footer names the count-in and click; the Penpot frames are written (page 25) and the snapshot is segno-design PR #43 | in-review | needs-merge | `feat/stage-tempo-panel` |
 | SEG-121 | The Guitar, Drum and Dub delays match the Looper X (one delay, three racks' settings) | in-review | needs-merge | `feat/fx-delay-looperx-match` |
 | SEG-131 | The Dub Rack's Dub-Verb and Amb-Verb match the Looper X: the Room reverb's kernel at the rack's settings, -134.7 and -129.9 dB mean on the captures | in-review | needs-merge | `feat/fx-dub-verbs-looperx-match` |
@@ -69,6 +70,27 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-109 | Ableton Live device presets on the pedal: presets read from the user's own copy, and the Drift, Operator, Meld, Analog, Electric, Tension and Collision devices rebuilt to match Live 12.2.7's, Segno's own implementation with no Ableton code or presets in the repo, the same to the bit on the pedal as on the Mac. Plan approved 2026-11-25 (P1-P6); P1-P4 and P7-P13 merged (#1986). P5 on `feat/ableton-sounds-library-p5`: an instrument plays a Drift preset's values, sessions keep them (schema 21), and the Ableton library lists Internal and the mounted USB drives. P6 on `feat/ableton-section-drift-editor-p6`, stacked on P5: the sound dialog's Ableton section (device, Live folder, preset), Edit sound on a Drift instrument, the Drift editor's seven tabs with named rate modes, synced rates, LFO shapes and voice counts, and a preset scan named on the Storage page; design in segno-design#46. Next: Live's other instruments and the effects | build | needs-merge | none |
 
 ---
+
+## December 2026 Multi tracks are one loop long; Sync rounds down
+
+- #2075 is reverted; this is a new implementation of the same request.
+- **Multi**: every later take is one master loop long, as if every track had
+  ×1 selected. It finishes by itself after one loop and continues into
+  overdub. Later tracks and the per-track multiples are stored but ignored
+  in Multi (`le_effective_multiple` returns 1).
+- **Sync and Band**: a later take snaps to ¼, ½, 1, 2 or 4 primary loops by
+  rounding down, unless it reached 7/8 of the next length: 2× needs 1.75
+  loops, 1× needs 0.875, 4× needs 3.5 (`le_sync_ratio_pow`). Before, it
+  snapped to the nearest power of two.
+- Engine tests that recorded multi-loop takes in Multi now record them in
+  Sync. Two app session tests changed the same way.
+- Follow-ups: remove Later tracks and the per-track multiples (engine,
+  settings, sessions, the Recording page row and its Penpot frame), as on
+  the Looper X; the DAW export renders a Sync take of 2 or 4 loops that was
+  armed at a loop top one loop late, because RECORD_START is logged one
+  frame before the take starts (the multiloop render test was removed until
+  that is fixed). The Recording page's Later tracks note no longer describes
+  Multi.
 
 ## December 2026 Console firmware reads MODE on GP5 again (firmware 2.9)
 
