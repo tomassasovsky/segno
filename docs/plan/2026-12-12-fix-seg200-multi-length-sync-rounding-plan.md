@@ -1,7 +1,7 @@
 ---
 issue: SEG-200
 brainstorm: docs/brainstorm/2026-12-12-seg200-multi-length-sync-rounding-brainstorm-doc.md
-status: revised after technical review, awaiting owner approval
+status: approved by the owner 2026-12-12
 ---
 
 ## SEG-200 Multi tracks are all one length, and Sync rounds a take down - Standard
@@ -114,6 +114,8 @@ Branch `fix/multi-equal-length-sync-round-down-p5`, after part 4. The body says 
 - `le_effective_multiple` becomes "1 in Multi, 0 (Auto) otherwise", or is folded into its callers if that is simpler. See D6 for the fallback cases.
 - Regenerate the bindings with `dart run tool/ffigen.dart` in `packages/segno_engine`, then format them.
 - Update `audio_engine.dart`, `native_audio_engine.dart`, `mock_audio_engine.dart` and the fakes in `looper_repository`, `performance_repository`, `session_repository` and `test/helpers`.
+
+Part plans: [part 1](2026-12-12-fix-seg200-multi-length-sync-rounding-part-1-plan.md), [part 2](2026-12-12-fix-seg200-multi-length-sync-rounding-part-2-plan.md), [part 3](2026-12-12-fix-seg200-multi-length-sync-rounding-part-3-plan.md), [part 4](2026-12-12-fix-seg200-multi-length-sync-rounding-part-4-plan.md), [part 5](2026-12-12-fix-seg200-multi-length-sync-rounding-part-5-plan.md).
 
 ## Decisions
 
