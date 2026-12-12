@@ -20,16 +20,19 @@ static le_engine* rr_engine(void) {
 }
 
 /* Imports A (16 frames, A[i] = i + 1) on track 0 and B (24 frames,
- * B[i] = 100 * (i + 1)) on track 1, committed on an 8-frame base. */
+ * B[i] = 100 * (i + 1)) on track 1, in Free: spans of 2 and 3 loops of a
+ * shared base fit no based mode (SEG-200), so each runs its own clock. */
 static le_engine* rr_fixture(void) {
   le_engine* e = rr_engine();
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_FREE) == LE_OK);
+  drain(e);
   float a[16];
   float b[24];
   for (int i = 0; i < 16; ++i) a[i] = (float)(i + 1);
   for (int i = 0; i < 24; ++i) b[i] = 100.0f * (float)(i + 1);
   CHECK(le_engine_import_track(e, 0, a, 16) == LE_OK);
   CHECK(le_engine_import_track(e, 1, b, 24) == LE_OK);
-  CHECK(le_engine_commit_session(e, 8, 0) == LE_OK);
+  CHECK(le_engine_commit_session(e, 0, 0) == LE_OK);
   drain(e);
   return e;
 }
@@ -151,9 +154,27 @@ static void test_render_levels_pans_gain(void) {
  * iteration the freeze lands in: the live pair continues exactly as the
  * render predicts, for a forward pair and after a mid-loop Reverse toggle
  * (a non-zero origin, review H1). */
+/* A based rig for the phase tests: A (16 frames, 2x) and C (32 frames of
+ * 100 (i + 1), 4x) over an 8-frame base, in Sync (Multi holds one loop,
+ * SEG-200). Their common cycle is 32 frames. */
+static le_engine* rr_sync_fixture(void) {
+  le_engine* e = rr_engine();
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  drain(e);
+  float a[16];
+  float c[32];
+  for (int i = 0; i < 16; ++i) a[i] = (float)(i + 1);
+  for (int i = 0; i < 32; ++i) c[i] = 100.0f * (float)(i + 1);
+  CHECK(le_engine_import_track(e, 0, a, 16) == LE_OK);
+  CHECK(le_engine_import_track(e, 1, c, 32) == LE_OK);
+  CHECK(le_engine_commit_session(e, 8, 0) == LE_OK);
+  drain(e);
+  return e;
+}
+
 static void test_render_live_phase_and_reverse_offset(void) {
   printf("test_render_live_phase_and_reverse_offset\n");
-  le_engine* e = rr_fixture();
+  le_engine* e = rr_sync_fixture();
   CHECK(le_engine_play(e, 0) == LE_OK);
   CHECK(le_engine_play(e, 1) == LE_OK);
   rr_pump(e, NULL, 37, 5);
@@ -164,13 +185,13 @@ static void test_render_live_phase_and_reverse_offset(void) {
   rr_pump(e, live, 96, 7); /* the first block applies the freeze at 37 */
   int32_t result;
   CHECK(rr_wait(e, id, &result) == LE_RENDER_DONE);
-  float out[2 * 48];
-  CHECK(le_engine_render_copy(e, id, out, 48) == 48);
+  float out[2 * 32];
+  CHECK(le_engine_render_copy(e, id, out, 32) == 32);
   le_snapshot s;
   le_engine_get_snapshot(e, &s);
   const int top = 37 % 8; /* frames since the iteration top at the freeze */
   for (int m = 0; m < 96; ++m) {
-    CHECK(live[2 * m] == out[2 * ((top + m) % 48)]);
+    CHECK(live[2 * m] == out[2 * ((top + m) % 32)]);
   }
   /* Reverse A mid-loop, past its turn window, then freeze again. */
   uint64_t rq;
@@ -183,9 +204,9 @@ static void test_render_live_phase_and_reverse_offset(void) {
   const int at = (37 + 96 + 1003) % 8;
   rr_pump(e, live, 96, 5);
   CHECK(rr_wait(e, id, &result) == LE_RENDER_DONE);
-  CHECK(le_engine_render_copy(e, id, out, 48) == 48);
+  CHECK(le_engine_render_copy(e, id, out, 32) == 32);
   for (int m = 0; m < 96; ++m) {
-    CHECK(live[2 * m] == out[2 * ((at + m) % 48)]);
+    CHECK(live[2 * m] == out[2 * ((at + m) % 32)]);
   }
   le_engine_destroy(e);
 }
@@ -263,8 +284,11 @@ static void test_render_fade_frozen_amount(void) {
 static void test_render_origin_phase_multiples(void) {
   printf("test_render_origin_phase_multiples\n");
   /* Two k = 2 tracks over a base of 8, the second started one loop later:
-   * frame 0 reads the first's segment 0 and the second's segment 1. */
+   * frame 0 reads the first's segment 0 and the second's segment 1. Sync:
+   * Multi holds no 2x track (SEG-200). */
   le_engine* e = rr_engine();
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  drain(e);
   float a[16];
   for (int i = 0; i < 16; ++i) a[i] = (float)(i + 1);
   float base[8];
@@ -736,6 +760,8 @@ static void test_render_reversed_pre_live_parity(void) {
 static void rr_once_fixture(le_engine** pe, int32_t base, int32_t span,
                             float* a) {
   le_engine* e = rr_engine();
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK); /* 2x */
+  drain(e);
   float* zeros = (float*)calloc((size_t)base, sizeof(float));
   for (int32_t i = 0; i < span; ++i) a[i] = (float)(i + 1);
   CHECK(le_engine_import_track(e, 0, zeros, base) == LE_OK);

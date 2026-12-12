@@ -4203,9 +4203,11 @@ static inline int le_fx_chan_snapshot(le_fx_chan* chan, int32_t* out_any,
 static inline int le_mode_span_fits(int32_t mode, int32_t base, int32_t len) {
   if (mode == LE_LOOPER_MODE_FREE || mode == LE_LOOPER_MODE_SONG) return 1;
   if (base <= 0 || len <= 0) return 1;
-  if (len >= base) return len % base == 0;
-  if (mode == LE_LOOPER_MODE_MULTI) return 0;
-  return base % len == 0 && (base / len == 2 || base / len == 4);
+  /* Multi: every track is one loop long (SEG-200). */
+  if (mode == LE_LOOPER_MODE_MULTI) return len == base;
+  /* Sync and Band: 1/2, 1, 2 or 4 primary loops, the Looper X's lengths. */
+  return (int64_t)len * 2 == base || len == base ||
+         (int64_t)base * 2 == len || (int64_t)base * 4 == len;
 }
 
 /* Comparisons reject non-finite values without accepting a partial pair. */
@@ -4218,12 +4220,11 @@ static inline int le_restored_tempo_valid(float bpm, int32_t source) {
 /* The track a looper-mode switch measures the other spans against (accepted
  * design, slice 2), from the audio-thread view. The control gate uses the
  * same choice with effective lengths for commands that have not landed yet:
- *   - MULTI: the shortest populated take. Multi records longer takes as whole
- *     multiples of the base (finalize_new_track rounds up), so the base is
- *     the shortest span and every other must be a whole multiple of it.
+ *   - MULTI: the shortest populated take. Every Multi take is one loop
+ *     long (SEG-200), so every other span must equal it.
  *   - SYNC / BAND: the crowned primary when it holds a take, else the lowest
  *     populated track (le_primary_reconcile's own choice); other spans must
- *     be whole multiples of it or the divisions the engine plays (1/2, 1/4).
+ *     be 1/2, 1, 2 or 4 times it (le_mode_span_fits).
  * -1 when nothing is recorded. */
 static inline int32_t le_mode_base_channel(le_engine* e, int32_t mode) {
   if (mode == LE_LOOPER_MODE_MULTI) {

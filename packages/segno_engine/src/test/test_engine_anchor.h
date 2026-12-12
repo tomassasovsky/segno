@@ -128,6 +128,8 @@ static void test_anchor_offset_survives_resets(void) {
   CHECK(len[0] == LOOP_N && len[1] == 4 * LOOP_N && len[2] == 4 * LOOP_N);
   le_engine_destroy(e);
   e = make_configured_engine();
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK); /* 4x */
+  drain(e);
   for (int32_t ch = 0; ch < 3; ++ch) {
     CHECK(le_engine_import_track(e, ch, pcm[ch], len[ch]) == LE_OK);
     CHECK(le_engine_import_anchor(e, ch, anchor[ch]) == LE_OK);
@@ -245,11 +247,15 @@ static void test_anchor_once_take_restarts_at_its_top(void) {
 /* A mode switch that changes the base counts the anchor again in the new
  * base's laps (#854): the melody's two 1-bar laps are one 2-bar lap once a
  * 2-bar primary sets the base. The rig is the owner's example recalled into
- * Multi from a session, with a silent 2-bar take on track 3. */
+ * Band from a session, with a silent 2-bar take on track 3 crowned before
+ * the switch to Sync. (It was recalled into Multi before SEG-200; Multi
+ * holds one loop.) */
 static void test_anchor_mode_switch_recounts_laps(void) {
   printf("test_anchor_mode_switch_recounts_laps\n");
   le_engine* e = make_configured_engine();
   le_snapshot s;
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_BAND) == LE_OK);
+  drain(e);
   float master[LOOP_N] = {0};
   float bars2[2 * LOOP_N] = {0};
   float chords[4 * LOOP_N];
@@ -308,6 +314,8 @@ static void test_anchor_import_contract(void) {
   printf("test_anchor_import_contract\n");
   le_engine* e = make_configured_engine();
   le_snapshot s;
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK); /* 2x */
+  drain(e);
   float master[LOOP_N] = {0};
   float take[2 * LOOP_N] = {0};
 
@@ -328,6 +336,8 @@ static void test_anchor_import_contract(void) {
    * gone. */
   le_engine_destroy(e);
   e = make_configured_engine();
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  drain(e);
   CHECK(le_engine_import_track(e, 0, master, LOOP_N) == LE_OK);
   CHECK(le_engine_import_track(e, 1, take, 2 * LOOP_N) == LE_OK);
   CHECK(le_engine_import_anchor(e, 1, 1) == LE_OK);

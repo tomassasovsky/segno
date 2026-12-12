@@ -1973,22 +1973,24 @@ static void request_master_finalize(le_engine* e, le_track* t,
 
 /* Sync/Band quantize decision (B3, D16): the ratio of the primary's [base]
  * length a take of [len] captured frames keeps, as a power-of-two exponent p
- * in [-2,2] over the supported set {1/4, 1/2, 1, 2, 4}. p >= 0 is a multiple
- * (k = 1<<p), p < 0 a division (n = 1<<-p).
+ * in [-1,2] over the supported set {1/2, 1, 2, 4} (the Looper X's: half,
+ * double or quadruple, SEG-200). p >= 0 is a multiple (k = 1<<p), p = -1
+ * the half division.
  *
  * The take rounds DOWN to the largest ratio below it, and rounds up only
  * once it has reached 7/8 of the next one: 1x needs 0.875 of the primary, 2x
  * needs 1.75, 4x needs 3.5. A player who stops a little late keeps the
  * shorter length and loses the extra tail instead of getting a doubled loop
  * padded with silence; one who stops a little early still gets the length
- * they were aiming at. A take shorter than 7/32 of the primary is 1/4. */
+ * they were aiming at. A take shorter than 7/8 of the primary is 1/2: there
+ * is no shorter length. */
 static int32_t le_sync_ratio_pow(int32_t len, int32_t base) {
   if (len <= 0 || base <= 0) return 0;
-  for (int32_t p = 2; p > -2; --p) {
-    /* len >= 7/8 * base * 2^p, times 32 so 2^p (p >= -2) stays whole. */
-    if ((int64_t)len * 32 >= (int64_t)base * 7 * (1 << (p + 2))) return p;
+  for (int32_t p = 2; p >= 0; --p) {
+    /* len >= 7/8 * base * 2^p, times 8 so the comparison stays whole. */
+    if ((int64_t)len * 8 >= (int64_t)base * 7 * (1 << p)) return p;
   }
-  return -2;
+  return -1;
 }
 
 /* Sync/Band quantize decision (B3, D16), adversarial-review BUG 1 + BUG 2
@@ -2021,9 +2023,8 @@ static int32_t le_sync_ratio_pow(int32_t len, int32_t base) {
  * 4*4=16=/=17) — the fixed-length `pos % div_len` read repeats or skips
  * exactly one buffer index every single primary cycle: a permanent,
  * audible stutter for the life of the track. Fixed by only ever OFFERING a
- * division that tiles EXACTLY: step the requested divisor down (4 -> 2)
- * and, if the primary's length is odd (no divisor in {2,4} can ever tile
- * it exactly), fall all the way back to an ordinary 1x multiple instead of
+ * division that tiles EXACTLY: if the primary's length is odd (a half
+ * can never tile it exactly), fall all the way back to an ordinary 1x multiple instead of
  * publishing an inexact division. This is the "reject and fall back"
  * option (vs. a remainder-distributing read mapping in the spirit of
  * le_grid_beat_at/tempo_grid.c) — simpler, and every division this
@@ -2043,14 +2044,12 @@ static void le_sync_choose_ratio(int32_t len, int32_t base,
     *out_divisor = 0;
     return;
   }
-  for (int32_t n = 1 << (-p); n >= 2; n /= 2) {
-    if (base % n == 0) { /* BUG 2: only ever offer an EXACT division */
-      *out_k = 1;
-      *out_divisor = n;
-      return;
-    }
+  if (base % 2 == 0) { /* BUG 2: only ever offer an EXACT division */
+    *out_k = 1;
+    *out_divisor = 2;
+    return;
   }
-  *out_k = 1; /* base doesn't divide evenly by 2 (let alone 4): no valid
+  *out_k = 1; /* base doesn't divide evenly by 2: no valid
                * division exists — fall back to an ordinary 1x multiple,
                * always exact and always within capacity (base itself is
                * already <= max_loop_frames, the invariant every defining
@@ -2068,10 +2067,9 @@ static void le_sync_choose_ratio(int32_t len, int32_t base,
  * path, byte-identical to before B3. len < base (k rounds to 0) means the
  * restored track was a B3 Sync/Band DIVISION: since le_sync_choose_ratio
  * (post-BUG-2-fix) only ever creates a division where base % divisor == 0
- * EXACTLY, the divisor is recovered exactly too (len == base/4 tests
- * first; anything else that got here — len < base — can only be base/2,
- * the sole remaining possibility the write side could have produced), not
- * guessed by a fuzzy log2 threshold. */
+ * EXACTLY, the divisor is recovered exactly too: anything that got here
+ * (len < base) can only be base/2, the one division the write side
+ * produces (SEG-200 dropped the quarter). */
 static void le_restore_multiple_or_divisor(le_track* t, int32_t base,
                                            int32_t len) {
   if (base <= 0) base = len > 0 ? len : 1;
@@ -2081,8 +2079,7 @@ static void le_restore_multiple_or_divisor(le_track* t, int32_t base,
     store_i32(&t->a_sync_divisor, 0);
     return;
   }
-  const int32_t n = (len > 0 && base % 4 == 0 && len * 4 == base) ? 4 : 2;
-  store_i32(&t->a_sync_divisor, n);
+  store_i32(&t->a_sync_divisor, 2);
   store_i32(&t->a_multiple, 1); /* inert alongside a nonzero divisor */
 }
 

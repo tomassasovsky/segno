@@ -6278,6 +6278,33 @@ static void test_session_import_restores_musical_grid_without_resizing(void) {
   le_engine_destroy(e);
 }
 
+/* SEG-200 (D3): a session whose takes break the mode's lengths is refused
+ * at the commit, never trimmed or repeated to fit. Each row imports a
+ * one-loop track 0 and a track 1 of `len` frames into a fresh engine in
+ * `mode`, then commits over one loop of N frames. */
+static void test_session_commit_refuses_lengths_the_mode_breaks(void) {
+  printf("test_session_commit_refuses_lengths_the_mode_breaks\n");
+  enum { N = 400 };
+  const int32_t mode[6] = {LE_LOOPER_MODE_MULTI, LE_LOOPER_MODE_MULTI,
+                           LE_LOOPER_MODE_SYNC,  LE_LOOPER_MODE_SYNC,
+                           LE_LOOPER_MODE_SYNC,  LE_LOOPER_MODE_SYNC};
+  const int32_t len[6] = {N, 2 * N, 2 * N, 3 * N, N / 2, N / 4};
+  const int32_t want[6] = {LE_OK, LE_ERR_MODE_MISMATCH, LE_OK,
+                           LE_ERR_MODE_MISMATCH, LE_OK, LE_ERR_INVALID};
+  static float pcm[3 * N];
+  for (int i = 0; i < 3 * N; ++i) pcm[i] = 0.25f;
+  for (int r = 0; r < 6; ++r) {
+    le_engine* e = le_engine_create();
+    le_engine_configure(e, 48000, 1, 1, 48000);
+    CHECK(le_engine_set_looper_mode(e, mode[r]) == LE_OK);
+    drain(e);
+    CHECK(le_engine_import_track(e, 0, pcm, N) == LE_OK);
+    CHECK(le_engine_import_track(e, 1, pcm, len[r]) == LE_OK);
+    CHECK(le_engine_commit_session(e, N, 0) == want[r]);
+    le_engine_destroy(e);
+  }
+}
+
 static void test_session_import_preserves_actual_bar_count(void) {
   printf("test_session_import_preserves_actual_bar_count\n");
   for (int variant = 0; variant < 3; ++variant) {
@@ -27746,14 +27773,14 @@ static void test_mode_presets_recheck_before_stopping(void) {
   for (int m = 0; m < 2; ++m) {
     le_engine* e = fm_make_free_engine(1000);
     fm_record_track_value(e, 0, 500, 0.25f);
-    fm_record_track_value(e, 1, 1500, 0.5f);
+    fm_record_track_value(e, 1, 2000, 0.5f);
     int32_t bars[LE_MAX_TRACKS];
     for (int c = 0; c < LE_MAX_TRACKS; ++c) bars[c] = 1;
     CHECK(le_engine_crown_primary(e, 1) == LE_OK);
     CHECK(le_engine_looper_mode_gate(e, modes[m]) == LE_MODE_GATE_PLAYING);
     CHECK(le_engine_set_looper_mode_with_presets(e, modes[m], bars,
                                                 LE_MAX_TRACKS) == LE_OK);
-    tg_advance(e, 1); /* queued crown makes 500/1500 an unsupported third */
+    tg_advance(e, 1); /* queued crown makes 500/2000 a quarter, no Sync length */
     le_snapshot s;
     le_engine_get_snapshot(e, &s);
     CHECK(s.primary_track == 1);
@@ -30132,7 +30159,7 @@ static void test_once_relaunch_reads_whole_audio_without_moving_sibling_clock(vo
   for (int m = 0; m < 3; ++m) {
     for (int l = 0; l < 3; ++l) {
       const int len = lengths[l];
-      if (m == 0 && len < 1000) continue;
+      if (m == 0 && len != 1000) continue; /* Multi: one loop (SEG-200) */
       le_engine* e = once_shared_pair(modes[m], len);
       float saved[2000];
       CHECK(le_engine_export_track_lane(e, 1, 0, saved, 2000) == len);
@@ -30227,7 +30254,7 @@ static void test_once_recovery_keeps_shared_phase(void) {
 
 static void test_once_relaunch_overdub_keeps_recoverable_layers(void) {
   printf("test_once_relaunch_overdub_keeps_recoverable_layers\n");
-  le_engine* e = once_shared_pair(LE_LOOPER_MODE_MULTI, 2000);
+  le_engine* e = once_shared_pair(LE_LOOPER_MODE_SYNC, 2000); /* 2x */
   float original[2000];
   CHECK(le_engine_export_track_lane(e, 1, 0, original, 2000) == 2000);
   CHECK(le_engine_set_one_shot(e, 1, 1) == LE_OK);
@@ -30998,8 +31025,9 @@ static void test_looper_mode_gate_measures_spans(void) {
   drain(e);
   CHECK(le_engine_looper_mode_gate(e, LE_LOOPER_MODE_SYNC) ==
         LE_MODE_GATE_OPEN);
+  /* Every Multi track is one loop long (SEG-200): a 2x take does not fit. */
   CHECK(le_engine_looper_mode_gate(e, LE_LOOPER_MODE_MULTI) ==
-        LE_MODE_GATE_OPEN);
+        LE_MODE_GATE_SPANS);
   CHECK(le_engine_looper_mode_gate(e, LE_LOOPER_MODE_SONG) ==
         LE_MODE_GATE_OPEN);
   /* Into Sync: the primary keeps one base loop, the other is a 2x multiple. */
@@ -31012,8 +31040,44 @@ static void test_looper_mode_gate_measures_spans(void) {
   CHECK(s.tracks[1].multiple == 2);
   CHECK(s.tracks[1].length_frames == 2 * SB_BASE); /* unchanged audio span */
   CHECK(le_engine_looper_mode_gate(e, LE_LOOPER_MODE_MULTI) ==
-        LE_MODE_GATE_OPEN);
+        LE_MODE_GATE_SPANS);
   le_engine_destroy(e);
+}
+
+/* SEG-200: the gate allows Multi only when every take is one loop, and Sync
+ * and Band only when every take is 1/2, 1, 2 or 4 primary loops. Each row
+ * records a SB_BASE take and a second take of `len` frames in Free, then
+ * asks the gate about Multi and Sync. */
+static void test_looper_mode_gate_follows_the_looper_x_lengths(void) {
+  printf("test_looper_mode_gate_follows_the_looper_x_lengths\n");
+  const int32_t len[6] = {SB_BASE / 4, SB_BASE / 2, SB_BASE, 2 * SB_BASE,
+                          3 * SB_BASE, 8 * SB_BASE};
+  const int multi_open[6] = {0, 0, 1, 0, 0, 0};
+  const int sync_open[6] = {0, 1, 1, 1, 0, 0};
+  for (int r = 0; r < 6; ++r) {
+    le_engine* e = make_configured_engine();
+    float out[64];
+    le_snapshot s;
+    CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_FREE) == LE_OK);
+    drain(e);
+    record_loop_on(e, 0); /* SB_BASE */
+    le_engine_record(e, 1);
+    for (int32_t left = len[r]; left > 0; left -= 64) {
+      process_const(e, 0.5f, left < 64 ? left : 64, out);
+    }
+    le_engine_record(e, 1);
+    drain(e);
+    le_engine_get_snapshot(e, &s);
+    CHECK(s.tracks[1].length_frames == len[r]);
+    le_engine_stop_track(e, 0);
+    le_engine_stop_track(e, 1);
+    drain(e);
+    CHECK(le_engine_looper_mode_gate(e, LE_LOOPER_MODE_MULTI) ==
+          (multi_open[r] ? LE_MODE_GATE_OPEN : LE_MODE_GATE_SPANS));
+    CHECK(le_engine_looper_mode_gate(e, LE_LOOPER_MODE_SYNC) ==
+          (sync_open[r] ? LE_MODE_GATE_OPEN : LE_MODE_GATE_SPANS));
+    le_engine_destroy(e);
+  }
 }
 
 /* The gate measures what the AUDIO thread will find, not what is published.
@@ -31104,13 +31168,14 @@ static void test_looper_mode_gate_queued_arm(void) {
 }
 
 /* A queued crown changes Sync/Band's base before the mode command lands.
- * Recheck the actual spans there: thirds do not become invented halves. */
+ * Recheck the actual spans there: a 4x take crowned over a 500 leaves it a
+ * quarter, which is no Sync length (SEG-200). */
 static void test_mode_switch_rechecks_spans_after_queued_crown(void) {
   printf("test_mode_switch_rechecks_spans_after_queued_crown\n");
   const int modes[] = {LE_LOOPER_MODE_SYNC, LE_LOOPER_MODE_BAND};
   for (int mode = 0; mode < 2; ++mode) {
     for (int compatible = 0; compatible < 2; ++compatible) {
-      const int longer = compatible ? 1000 : 1500;
+      const int longer = compatible ? 1000 : 2000;
       le_engine* e = tg_make_engine(1000);
       CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_FREE) == LE_OK);
       tg_advance(e, 1);
@@ -31119,7 +31184,7 @@ static void test_mode_switch_rechecks_spans_after_queued_crown(void) {
       CHECK(le_engine_stop_track(e, 0) == LE_OK);
       CHECK(le_engine_stop_track(e, 1) == LE_OK);
       tg_advance(e, 1);
-      float before[1500], after[1500];
+      float before[2000], after[2000];
       CHECK(le_engine_read_lane_live_for_test(e, 1, 0, before, longer) == longer);
       CHECK(le_engine_crown_primary(e, 1) == LE_OK);
       CHECK(le_engine_looper_mode_gate(e, modes[mode]) == LE_MODE_GATE_OPEN);
@@ -31514,14 +31579,15 @@ static void test_looper_mode_gate_multiples_and_divisions(void) {
   drain(e);
   le_engine_get_snapshot(e, &s);
   CHECK(s.tracks[1].length_frames == 2 * SB_BASE);
-  /* Free -> Multi: a whole multiple of the shortest take fits. */
+  /* Free -> Multi: a 2x take is not one loop (SEG-200). Free -> Sync: it
+   * is a 2x multiple of the primary. */
   CHECK(le_engine_looper_mode_gate(e, LE_LOOPER_MODE_MULTI) ==
-        LE_MODE_GATE_OPEN);
-  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_MULTI) == LE_OK);
+        LE_MODE_GATE_SPANS);
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
   drain(e);
   le_engine_get_snapshot(e, &s);
-  CHECK(s.looper_mode == LE_LOOPER_MODE_MULTI);
-  CHECK(s.master_length_frames == SB_BASE); /* the shortest take */
+  CHECK(s.looper_mode == LE_LOOPER_MODE_SYNC);
+  CHECK(s.master_length_frames == SB_BASE); /* the primary */
   CHECK(s.tracks[0].multiple == 1);
   CHECK(s.tracks[1].multiple == 2);
   le_engine_destroy(e);
@@ -31543,14 +31609,14 @@ static void test_looper_mode_gate_multiples_and_divisions(void) {
   le_engine_get_snapshot(e, &s);
   CHECK(s.tracks[0].length_frames == SB_BASE);
   CHECK(s.tracks[1].length_frames == SB_BASE / 2);
-  /* 16 and 8: Multi reads the 8 as the base (16 is its 2x), Sync reads the
-   * 8 as a division of the primary; both fit. */
+  /* 16 and 8: not one Multi length (SEG-200); Sync reads the 8 as the half
+   * division of the primary. */
   CHECK(le_engine_looper_mode_gate(e, LE_LOOPER_MODE_MULTI) ==
-        LE_MODE_GATE_OPEN);
+        LE_MODE_GATE_SPANS);
   CHECK(le_engine_looper_mode_gate(e, LE_LOOPER_MODE_SYNC) ==
         LE_MODE_GATE_OPEN);
-  /* A third take of 6 frames fits neither: not a multiple of 6 for Multi,
-   * not a played division of 16 for Sync. Free keeps it. */
+  /* A third take of 6 frames fits neither: not one Multi length, not a
+   * played division of 16 for Sync. Free keeps it. */
   le_engine_record(e, 2);
   process_const(e, 0.5f, 6, out);
   le_engine_record(e, 2);
@@ -31996,23 +32062,24 @@ static void test_history_gate_waits_for_unrelated_last_clear(void) {
   printf("test_history_gate_waits_for_unrelated_last_clear\n");
   le_engine* e = fm_make_free_engine(1000);
   fm_record_track(e, 0, 500);
-  fm_record_track(e, 1, 1500);
-  fm_record_track(e, 2, 1000);
+  fm_record_track(e, 1, 250);
+  fm_record_track(e, 2, 2000);
   CHECK(le_engine_clear_undoable(e, 1) == LE_OK);
   CHECK(le_engine_clear_undoable(e, 2) == LE_OK);
   CHECK(le_engine_stop_track(e, 0) == LE_OK);
   tg_advance(e, 1);
-  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_MULTI) == LE_OK);
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
   tg_advance(e, 1);
-  CHECK(le_engine_history_mode_gate(e, 6, 0) == LE_OK); /* both fit the 500 base */
+  CHECK(le_engine_history_mode_gate(e, 6, 0) == LE_OK); /* 1/2 and 4x of 500 */
   CHECK(le_engine_clear(e, 0) == LE_OK); /* will remove that base */
   CHECK(le_engine_history_mode_gate(e, 6, 0) == LE_ERR_NOT_READY);
   CHECK(le_engine_undo(e, 1) == LE_ERR_NOT_READY);
   CHECK(e->tracks[1].undo_count == 1);
   CHECK(e->tracks[2].undo_count == 1);
   tg_advance(e, 1);
-  /* With no master, ascending recovery would establish 1500 first, making
-   * the 1000-frame second member incompatible. No member was consumed. */
+  /* With no master, ascending recovery would establish 250 first, making
+   * the 2000-frame second member an 8x, no Sync length. No member was
+   * consumed. */
   CHECK(le_engine_history_mode_gate(e, 6, 0) == LE_ERR_MODE_MISMATCH);
   CHECK(e->tracks[1].undo_count == 1);
   CHECK(e->tracks[2].undo_count == 1);
@@ -32023,7 +32090,7 @@ static void test_history_gate_waits_for_defining_capture_clock(void) {
   printf("test_history_gate_waits_for_defining_capture_clock\n");
   le_engine* e = fm_make_free_engine(1000);
   fm_record_track(e, 0, 500);
-  fm_record_track(e, 1, 1000);
+  fm_record_track(e, 1, 500); /* one Multi length (SEG-200) */
   CHECK(le_engine_undo(e, 0) == LE_OK);
   CHECK(le_engine_undo(e, 1) == LE_OK);
   tg_advance(e, 1);
@@ -32362,7 +32429,9 @@ static void sb_make_primary_ex(le_engine* e, int32_t ch, int32_t base_len,
   CHECK(le_engine_crown_primary(e, ch) == LE_OK);
   drain(e);
   le_engine_record(e, ch);
-  process_const(e, value, base_len, out);
+  for (int32_t at = 0; at < base_len; at += 64) {
+    process_const(e, value, base_len - at < 64 ? base_len - at : 64, out);
+  }
   le_engine_record(e, ch);
   drain(e);
 }
@@ -32452,11 +32521,12 @@ static void test_sync_nonprimary_division_half_phase_correct_two_cycles(void) {
   le_engine_destroy(e);
 }
 
-/* The 1/4-division leg of the same D16 formula: 4 frames (log2(0.25) == -2
- * exactly) over one full primary cycle -- the 4-value pattern must repeat
- * exactly 4 times. */
-static void test_sync_nonprimary_division_quarter(void) {
-  printf("test_sync_nonprimary_division_quarter\n");
+/* A take shorter than a half no longer becomes a quarter (SEG-200: the
+ * Looper X's lengths are 1/2, 1, 2 and 4): a 4-frame take over a 16-frame
+ * primary is the half division, its 4 frames then the unplayed tail, and it
+ * tiles the primary exactly. */
+static void test_sync_short_take_is_a_half(void) {
+  printf("test_sync_short_take_is_a_half\n");
   le_engine* e = make_configured_engine();
   float out[64];
   CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
@@ -32471,19 +32541,19 @@ static void test_sync_nonprimary_division_quarter(void) {
 
   le_snapshot s;
   le_engine_get_snapshot(e, &s);
-  CHECK(s.tracks[1].sync_divisor == 4);
-  CHECK(s.tracks[1].length_frames == SB_BASE / 4);
+  CHECK(s.tracks[1].sync_divisor == 2);
+  CHECK(s.tracks[1].length_frames == SB_BASE / 2);
+  float buf[SB_BASE / 2];
+  CHECK(le_engine_export_track(e, 1, buf, SB_BASE / 2) == SB_BASE / 2);
+  for (int i = 0; i < 4; ++i) CHECK(fabsf(buf[i] - pattern[i]) < 1e-6f);
 
   tg_advance(e, (SB_BASE - s.master_position_frames) % SB_BASE);
   le_engine_get_snapshot(e, &s);
   CHECK(s.master_position_frames == 0);
 
-  /* GAP 6: two full primary cycles (like the half-division sibling test),
-   * not one -- proves re-alignment at the SECOND boundary too, not just
-   * the first. */
-  process_const(e, 0.0f, 2 * SB_BASE, out);
+  process_const(e, 0.0f, 2 * SB_BASE, out); /* two full primary cycles */
   for (int i = 0; i < 2 * SB_BASE; ++i) {
-    CHECK(fabsf(out[i] - pattern[i % 4]) < 1e-6f);
+    CHECK(fabsf(out[i] - buf[i % (SB_BASE / 2)]) < 1e-6f);
   }
 
   le_engine_destroy(e);
@@ -32592,19 +32662,19 @@ static void test_one_shot_division_stops_after_its_own_lap(void) {
   drain(e);
   sb_make_primary_ex(e, 0, SB_BASE, 0.0f);
   sb_arm_and_start(e, 1);
-  process_const(e, 2.0f, SB_BASE / 4, out);
+  process_const(e, 2.0f, SB_BASE / 2, out);
   le_engine_record(e, 1);
   drain(e);
   le_engine_get_snapshot(e, &s);
   CHECK(s.tracks[1].state == LE_TRACK_PLAYING);
-  CHECK(s.tracks[1].sync_divisor == 4);
+  CHECK(s.tracks[1].sync_divisor == 2);
 
   CHECK(le_engine_set_one_shot(e, 1, 1) == LE_OK);
   drain(e);
   int stopped_after = -1;
   /* Within two of its own laps: the first lap end after a whole lap of
    * sounding (the division finalized mid-lap). */
-  for (int i = 1; i <= SB_BASE / 2; ++i) {
+  for (int i = 1; i <= SB_BASE; ++i) {
     tg_advance(e, 1);
     le_engine_get_snapshot(e, &s);
     if (s.tracks[1].state == LE_TRACK_STOPPED) {
@@ -32613,10 +32683,45 @@ static void test_one_shot_division_stops_after_its_own_lap(void) {
     }
   }
   CHECK(stopped_after >= 1);
-  CHECK(s.master_position_frames % (SB_BASE / 4) == 0); /* at its top */
+  CHECK(s.master_position_frames % (SB_BASE / 2) == 0); /* at its top */
   CHECK(s.tracks[0].state == LE_TRACK_PLAYING);
 
   le_engine_destroy(e);
+}
+
+/* SEG-200: a Sync take snaps to 1/2, 1, 2 or 4 primary loops, rounding down
+ * unless it reached 7/8 of the next length. Each row records one take over a
+ * 160-frame primary; just below a threshold keeps the shorter length. */
+static void test_sync_take_snaps_to_the_looper_x_lengths(void) {
+  printf("test_sync_take_snaps_to_the_looper_x_lengths\n");
+  const int32_t base = 160;
+  /* played:   0.2  0.6  0.875  1.5  1.7375 1.75  3.4875 3.5 (x base) */
+  const int32_t played[8] = {32, 96, 140, 240, 278, 280, 558, 560};
+  const int32_t want_k[8] = {1, 1, 1, 1, 1, 2, 2, 4};
+  const int32_t want_div[8] = {2, 2, 0, 0, 0, 0, 0, 0};
+  for (int r = 0; r < 8; ++r) {
+    le_engine* e = make_configured_engine();
+    float out[64];
+    CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+    drain(e);
+    sb_make_primary_ex(e, 0, base, 0.0f);
+    sb_arm_and_start(e, 1);
+    for (int at = 0; at < played[r]; at += 64) {
+      process_const(e, 2.0f, played[r] - at < 64 ? played[r] - at : 64, out);
+    }
+    le_engine_record(e, 1);
+    drain(e);
+    le_snapshot s;
+    le_engine_get_snapshot(e, &s);
+    CHECK(s.tracks[1].sync_divisor == want_div[r]);
+    if (want_div[r] == 0) {
+      CHECK(s.tracks[1].multiple == want_k[r]);
+      CHECK(s.tracks[1].length_frames == want_k[r] * base);
+    } else {
+      CHECK(s.tracks[1].length_frames == base / want_div[r]);
+    }
+    le_engine_destroy(e);
+  }
 }
 
 static void test_sync_division_falls_back_on_indivisible_base(void) {
@@ -32629,7 +32734,7 @@ static void test_sync_division_falls_back_on_indivisible_base(void) {
   sb_make_primary_ex(e, 0, base, 1.0f);
 
   sb_arm_and_start(e, 1);
-  process_const(e, 2.0f, 4, out); /* ~1/4 of 17 -> would request n=4 */
+  process_const(e, 2.0f, 4, out); /* under 7/8 of 17 -> requests the half */
   le_engine_record(e, 1);
   drain(e);
 
@@ -32642,10 +32747,9 @@ static void test_sync_division_falls_back_on_indivisible_base(void) {
   le_engine_destroy(e);
 }
 
-/* BUG 2 fix, GAP 1 (the discriminating case): base=18 is EVEN but not a
- * multiple of 4 -- a request that naturally lands on n=4 (nearest-log2 to
- * a ~1/4 capture) must step DOWN to n=2 (18 % 2 == 0, 18 % 4 != 0) rather
- * than publish an inexact 4-way division. Verifies EXACT tiling with no
+/* BUG 2 fix, GAP 1: base=18 is EVEN but not a multiple of 4 -- a ~1/4
+ * capture is the half division (SEG-200 dropped the quarter), and 18 / 2
+ * tiles exactly. Verifies EXACT tiling with no
  * repeated or skipped index across 2 full primary cycles by comparing
  * playback against the division's OWN exported buffer (ground truth,
  * including whatever unwritten tail the short capture left) rather than a
@@ -32664,14 +32768,14 @@ test_sync_nonprimary_division_even_not_multiple_of_four_tiles_exactly(void) {
   sb_make_primary_ex(e, 0, base, 0.0f); /* silent primary: isolates track 1 */
 
   sb_arm_and_start(e, 1);
-  const float pattern[5] = {1, 2, 3, 4, 5}; /* ~1/4 of 18 -> requests n=4 */
+  const float pattern[5] = {1, 2, 3, 4, 5}; /* ~1/4 of 18 -> the half */
   process_seq(e, pattern, 5, out);
   le_engine_record(e, 1);
   drain(e);
 
   le_snapshot s;
   le_engine_get_snapshot(e, &s);
-  CHECK(s.tracks[1].sync_divisor == 2);         /* stepped DOWN from 4 */
+  CHECK(s.tracks[1].sync_divisor == 2);         /* the only division */
   CHECK(s.tracks[1].length_frames == base / 2); /* 9, exact */
 
   float buf[9];
@@ -40676,6 +40780,7 @@ int main(void) {
   SHARD(test_clear_tempo_follows_the_tempo_lock);
   SHARD(test_session_import_restores_musical_grid_without_resizing);
   SHARD(test_session_import_preserves_actual_bar_count);
+  SHARD(test_session_commit_refuses_lengths_the_mode_breaks);
   SHARD(test_loop_syncs_tempo);
   SHARD(test_loop_rounds_to_bar_keeps_tempo);
   SHARD(test_sync_off_keeps_free_form);
@@ -41006,6 +41111,7 @@ int main(void) {
   SHARD(test_non_defining_finalize_crowns);
   SHARD(test_snapshot_pending_trigger);
   SHARD(test_looper_mode_gate_measures_spans);
+  SHARD(test_looper_mode_gate_follows_the_looper_x_lengths);
   SHARD(test_looper_mode_gate_sees_an_unapplied_restore);
   SHARD(test_looper_mode_gate_queued_arm);
   SHARD(test_mode_switch_rechecks_spans_after_queued_crown);
@@ -41046,7 +41152,8 @@ int main(void) {
   SHARD(test_sync_first_completed_take_becomes_primary);
   SHARD(test_sync_nonprimary_snaps_down_to_nearest_multiple);
   SHARD(test_sync_nonprimary_division_half_phase_correct_two_cycles);
-  SHARD(test_sync_nonprimary_division_quarter);
+  SHARD(test_sync_short_take_is_a_half);
+  SHARD(test_sync_take_snaps_to_the_looper_x_lengths);
   SHARD(test_sync_nonprimary_snaps_up_to_nearest_multiple);
   SHARD(test_sync_round_up_finalize_respects_max_loop_frames);
   SHARD(test_sync_division_falls_back_on_indivisible_base);

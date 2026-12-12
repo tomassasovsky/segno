@@ -459,16 +459,17 @@ external int le_engine_commands_settled(ffi.Pointer<le_engine> engine);
 
 /// Establishes the master loop at `base_frames` and parks every imported track
 /// (EMPTY with a loaded length) STOPPED at its whole-loop multiple
-/// (length / base_frames, or length / its imported span; a base/2 or base/4
-/// track is that Sync division). Restores exactly `loop_beats` musical beats
+/// (length / base_frames, or length / its imported span; a base/2 track is
+/// the Sync half division). Restores exactly `loop_beats` musical beats
 /// (denominator notes; #1168: a sub-bar loop a Divide left keeps its beats)
 /// over that span; zero keeps the loop grid-free even when a tempo is known.
 /// The caller restores tempo/source/signature before this commit, so a
 /// whole-bar loop passes bars * ts_num. Does not infer beats from BPM or
 /// change audio length. Requires base_frames > 0 and loop_beats in
 /// 0..INT32_MAX/15, and every staged track a whole multiple of base_frames
-/// or exactly base/2 or base/4 (LE_ERR_INVALID otherwise, before anything is
-/// posted). Free and Song have no shared loop (SEG-108): there the commit
+/// or exactly base/2 (LE_ERR_INVALID otherwise, before anything is posted),
+/// and every such track must fit the mode's span rule against base_frames
+/// (le_engine_set_looper_mode; LE_ERR_MODE_MISMATCH otherwise). Free and Song have no shared loop (SEG-108): there the commit
 /// takes base_frames 0 and loop_beats 0 (LE_ERR_INVALID for any other pair),
 /// leaves the master dormant and parks every imported track STOPPED on its
 /// own clock at its own length, one lap, without span or anchor. Posts one
@@ -9352,8 +9353,8 @@ final class le_track_snapshot extends ffi.Struct {
 
   /// Trailing (B3, D16): 0 = this track's length is an ordinary multiple of
   /// the base loop (see `multiple` above — the common case in every mode,
-  /// including Sync/Band multiples). 2 or 4 = this track is a SYNC DIVISION:
-  /// it plays a repeating 1/2 or 1/4 slice of the primary track's length,
+  /// including Sync/Band multiples). 2 = this track is a SYNC DIVISION:
+  /// it plays a repeating half slice of the primary track's length,
   /// phase-locked to the primary's loop top (`multiple` reads 1, inertly, for
   /// a division track). Only ever nonzero in Sync/Band mode on a non-primary
   /// track. See le_sync_quantize_active (engine_private.h) for how it's set.

@@ -845,13 +845,14 @@ static void test_reopen_keeps_length_history(void) {
   reopen_check_track_pcm(e, 0, 0, pcm, 8);
   le_engine_destroy(e);
 
-  /* The edit posted, the device lost before it applied. */
+  /* The edit posted, the device lost before it applied. Sync: the Double
+   * makes a 2x track, which Multi does not hold (SEG-200). */
   e = make_configured_engine();
   CHECK(le_engine_set_sync_tempo(e, 0) == LE_OK);
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
   drain(e);
   record_base_loop(e, 1.0f);
-  reopen_align_head(e);
-  CHECK(le_engine_record(e, 1) == LE_OK);
+  sync_record_at_loop_top(e, 1);
   process_const(e, 2.0f, LOOP_N, out);
   CHECK(le_engine_record(e, 1) == LE_OK);
   drain(e);

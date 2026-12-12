@@ -37,6 +37,9 @@ void main() {
       EngineResult.ok,
     );
     engine.pump(frames: 0);
+    // Sync: a Double makes a 2x track, which Multi does not hold (SEG-200).
+    expect(engine.setLooperMode(le.LooperMode.sync), le.EngineResult.ok);
+    engine.pump(frames: 0);
     expect(
       engine.importTrack(0, Float32List.fromList(List.filled(128, .5))),
       le.EngineResult.ok,
@@ -161,6 +164,7 @@ void main() {
     await repository.applySession(
       SessionRig(
         baseLengthFrames: 128,
+        looperMode: LooperMode.sync,
         tracks: [
           SessionRigTrack(
             fadeAmount: 1,

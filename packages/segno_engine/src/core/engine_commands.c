@@ -4359,10 +4359,9 @@ int32_t le_engine_set_sync_tempo(le_engine* engine, int32_t on) {
  * queued commands can change the rig after this gate accepts the request. */
 
 /* Whether the recorded spans fit [mode] as they are (accepted design, slice
- * 2), measured against le_mode_base_channel's base: MULTI needs whole
- * multiples of the shortest take; SYNC/BAND need whole multiples of the
- * primary or the divisions the engine plays (1/2, 1/4); SONG/FREE take
- * anything. */
+ * 2), measured against le_mode_base_channel's base: MULTI needs every take
+ * to have the shortest one's span; SYNC/BAND need 1/2, 1, 2 or 4 times the
+ * primary (le_mode_span_fits); SONG/FREE take anything. */
 /* The control thread's base pick, and the span it picked, from ONE read each.
  *
  * Two things separate it from [le_mode_base_channel], which the audio thread

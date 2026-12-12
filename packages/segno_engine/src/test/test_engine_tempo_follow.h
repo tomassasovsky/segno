@@ -276,19 +276,21 @@ static void test_follow_guards(void) {
 }
 
 /* A Sync division keeps whole slices: 10667 rounds up to 10668, the half
- * reads 4000 / 5334 and laps twice per bar. A mode switch re-clocks every
- * take at its own length and returns the song to its recorded tempo. */
+ * reads 4000 / 5334 and laps twice per bar. A switch to Free re-clocks
+ * every take at its own length. */
 static void test_follow_division_and_mode_switch(void) {
   printf("test_follow_division_and_mode_switch\n");
   for (int i = 0; i < TF_LEN; ++i) tf_ramp[i] = (float)i;
   le_engine* e = le_engine_create();
   CHECK(le_engine_configure(e, TF_SR, 1, 1, 4 * TF_LEN) == LE_OK);
+  /* Sync before the import: Multi holds no division (SEG-200). */
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  drain(e);
   CHECK(le_engine_import_track(e, 0, tf_ramp, TF_LEN) == LE_OK);
   CHECK(le_engine_import_track(e, 1, tf_ramp, TF_LEN / 2) == LE_OK);
   CHECK(le_engine_commit_session(e, TF_LEN, 4) == LE_OK);
   CHECK(le_engine_restore_tempo(e, 120.0f, LE_TEMPO_SOURCE_MANUAL) == LE_OK);
   drain(e);
-  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
   tf_varispeed(e);
   uint64_t id = tf_follow(e, -1, 1);
   CHECK(le_engine_set_track_mute(e, 0, 1) == LE_OK);
@@ -308,16 +310,17 @@ static void test_follow_division_and_mode_switch(void) {
   }
   CHECK(bad == 0);
   CHECK(out[5334] == 0.0f && out[2 * 5334] == 0.0f); /* two laps a bar */
-  /* Stopped, a switch back to Multi re-clocks the takes at their own
-   * lengths (Multi's base is the shortest take, the half) and returns the
-   * song to its recorded tempo. */
+  /* Stopped, a switch to Free re-clocks the takes at their own lengths:
+   * each plays at its recorded rate again. (Before SEG-200 the switch went
+   * to Multi, which now refuses the half.) */
   CHECK(le_engine_stop_track(e, 0) == LE_OK);
   CHECK(le_engine_stop_track(e, 1) == LE_OK);
   tf_process(e, NULL, 64, 0.0f);
-  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_MULTI) == LE_OK);
+  CHECK(le_engine_looper_mode_gate(e, LE_LOOPER_MODE_MULTI) ==
+        LE_MODE_GATE_SPANS);
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_FREE) == LE_OK);
   drain(e);
   s = tf_snap(e);
-  CHECK(s.master_length_frames == TF_LEN / 2 && s.tempo_bpm == 120.0f);
   CHECK(s.tracks[0].head_rate_milli == 1000 && s.tracks[1].head_rate_milli == 1000);
   CHECK(le_engine_record(e, 0) == LE_OK); /* back on its span */
   le_engine_destroy(e);
