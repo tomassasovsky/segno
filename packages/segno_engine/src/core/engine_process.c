@@ -2999,13 +2999,16 @@ static void handle_record(le_engine* e, int32_t ch, uint64_t frame) {
         le_transform_reset(e, t, frame);
         store_i32(&t->a_state, LE_TRACK_RECORDING);
       }
-      /* The transport fact: this track actually began recording THIS frame —
-       * whether from an immediate press (frame == the buffer-start tag from
-       * apply_command) or a deferred quantized/sound-triggered fire (frame ==
-       * the exact sample index from inside the per-frame loop). Its take id is
-       * bumped here (#819): one new monotonic id per take begun on this track. */
+      /* The transport fact: the first frame this take captures. An immediate
+       * press (frame == the buffer-start tag from apply_command) and a
+       * sound-triggered fire (frame == the sample it heard) capture [frame]
+       * itself. A grid-armed fire and a count-in downbeat run after [frame]
+       * was mixed (fire_after_mix), so their take captures from the next
+       * frame, and the renderer anchors a multi-loop take's lap there. Its
+       * take id is bumped here (#819): one new monotonic id per take begun on
+       * this track. */
       t->take_seq++;
-      le_plog_push(e, frame,
+      le_plog_push(e, frame + (uint64_t)e->fire_after_mix,
                   (le_command){.code = LE_PLOG_RECORD_START, .arg_i = ch});
       /* Auto-unmute + unpark: a capture never starts silent, and starting one
        * from a held transport resumes the whole loop (except in Song, which
@@ -7397,7 +7400,9 @@ static inline void click_frame(le_engine* e, uint32_t i, int click_on,
     }
     e->count_in_elapsed++;
     if (e->count_in_elapsed >= e->count_in_total) {
+      e->fire_after_mix = 1;
       le_count_in_commit(e, frame); /* the downbeat: recording starts */
+      e->fire_after_mix = 0;
     }
   } else {
     /* Free-running scheduler: with no loop yet (the defining recording) and
@@ -7854,7 +7859,9 @@ static inline LE_AUDIO_HOT_AT(1) void advance_transport_frame(le_engine* e, int 
           if (pt->park & LE_PARK_ARMED) {
             parks |= 1u << qt;
           } else {
+            e->fire_after_mix = 1;
             handle_record(e, qt, frame);
+            e->fire_after_mix = 0;
           }
           fired[qt] = 1;
         }

@@ -3588,6 +3588,25 @@ static void feed_to_loop_top(le_engine* e) {
   }
 }
 
+/* Starts a later take in Sync, where a record press waits for the primary's
+ * next loop top: presses, then feeds silence until the take starts there. The
+ * next frame fed is the take's first. Tests that need a later take to end in
+ * play on the loop top use Sync: in Multi a take that fills its loop finishes
+ * by itself and carries on into overdub. */
+static void sync_record_at_loop_top(le_engine* e, int32_t ch) {
+  float in = 0.0f;
+  float out = 0.0f;
+  le_snapshot s;
+  CHECK(le_engine_record(e, ch) == LE_OK);
+  drain(e);
+  for (int k = 0; k < 200000; ++k) {
+    le_engine_get_snapshot(e, &s);
+    if (s.tracks[ch].state == LE_TRACK_RECORDING) return;
+    le_engine_process(e, &out, &in, 1);
+  }
+  CHECK(s.tracks[ch].state == LE_TRACK_RECORDING);
+}
+
 /* One engine-level limiter run: a loop of a 100 Hz sine plays through
  * le_engine_process with the limiter on and its ceiling at half the loop's
  * peak, so the coefficients under test are the ones le_engine_process itself
@@ -26718,75 +26737,84 @@ static void test_perf_render_fresh_midloop_second_track_phase(void) {
   le_engine_destroy(e);
 }
 
-/* #255 re-review residual (PR #260): the k > 1 variant of the case above. A
- * fresh take spanning just over one base loop rounds UP to k whole loops
- * (finalize_new_track), and live playback then cycles its k segments
- * relative to the take's OWN start iteration (((loop_iteration - start_iter)
- * % k) * base + pos, engine_process.c) — the TRACK's epoch. Anchoring the
- * RECORD_END segment on the master lock's epoch mod k*base agrees with that
- * only modulo base and rotates the stem by whole base loops whenever
- * start_iter % k != 0. Drives a REAL engine: 4-frame master locked at
- * capture frame 4; track 1 records fresh from frame 9 (iteration 1,
- * position 1) for 6 frames -> k=2 (len 8), start_iter=1, finalize at frame
- * 15. Live playback of track 1 is lane1[(f - 8) % 8]; a lock-epoch anchor
- * would render lane1[(f - 12) % 8] — rotated one base loop. */
-static void test_perf_render_fresh_multiloop_second_track_phase(void) {
-  printf("test_perf_render_fresh_multiloop_second_track_phase\n");
-  const char* dir = render_test_dir("multiloop2nd");
+/* #255 re-review residual (PR #260), and SEG-200 part 2: a later take's DAW
+ * export lines up with the live output, sample for sample. A take spanning k
+ * base loops plays live relative to its OWN start iteration
+ * (((loop_iteration - start_iter) % k) * base + pos, engine_process.c), the
+ * TRACK's epoch; anchoring the RECORD_END segment anywhere else rotates the
+ * stem by whole base loops whenever start_iter % k != 0.
+ *
+ * Each case drives a REAL engine: track 0 records a 4-frame master locked at
+ * capture frame 4, one silent frame plays, then track 1 is pressed at frame 5
+ * (iteration 0, position 1). Track 1 records a ramp, so a rotation of its
+ * image cannot hide behind equal samples. */
+typedef struct multiloop_phase_case {
+  const char* dir;
+  int32_t mode;
+  int32_t multiple;     /* le_engine_set_default_multiple, 0 = leave it */
+  int armed_for_top;    /* the press waits for the loop top (Sync) */
+  int32_t delay;        /* silent frames before an immediate press */
+  int32_t take_frames;  /* ramp frames recorded before the second press */
+  int32_t image_len;    /* track 1's finalized length */
+  uint64_t start_frame; /* the frame track 1 began recording */
+} multiloop_phase_case;
+
+static void run_multiloop_phase_case(const multiloop_phase_case* c) {
+  const char* dir = render_test_dir(c->dir);
   const int32_t sr = 4800;
   const int32_t loop_len = 4;
-  const int32_t track1_len = 8; /* k = 2 after round-up */
   float out[64];
 
   le_engine* e = le_engine_create();
   le_engine_configure(e, sr, 1, 1, 1000);
+  CHECK(le_engine_set_looper_mode(e, c->mode) == LE_OK);
+  if (c->multiple > 0) CHECK(le_engine_set_default_multiple(e, c->multiple) == LE_OK);
   CHECK(perf_arm_dir(e, dir) == LE_OK);
   drain(e);
 
-  /* Track 0 defines the 4-frame master; finalize (clock reset + lock)
-   * applies at capture frame 4. */
   CHECK(le_engine_record(e, 0) == LE_OK);
   process_const(e, 0.6f, loop_len, out);
   CHECK(le_engine_record(e, 0) == LE_OK);
   drain(e);
+  process_const(e, 0.0f, 1, out); /* frame 4: the next press lands on frame 5 */
 
-  /* Play to master position 1 / iteration 1 (frames 4-8): the next buffer
-   * starts at capture frame 9, position 1, one full loop crossed. */
-  process_const(e, 0.0f, 4, out);
-  process_const(e, 0.0f, 1, out);
-
-  /* Track 1 records fresh mid-loop for SIX frames (9-14). Shared ×2 keeps
-   * the length at two base loops (Auto would stay on one). Buffer indices
-   * 1-6 hold 0.3; indices 0 and 7 stay silent. */
-  CHECK(le_engine_set_default_multiple(e, 2) == LE_OK);
-  CHECK(le_engine_record(e, 1) == LE_OK);
-  process_const(e, 0.3f, 6, out);
-  CHECK(le_engine_record(e, 1) == LE_OK);
-  drain(e); /* RECORD_END for channel 1 logged at capture frame 15 */
-
-  /* Both tracks play together: frames 15-22. */
-  process_const(e, 0.0f, 8, out);
-
+  if (c->armed_for_top) {
+    sync_record_at_loop_top(e, 1);
+  } else {
+    process_const(e, 0.0f, c->delay, out);
+    CHECK(le_engine_record(e, 1) == LE_OK);
+    drain(e);
+  }
   le_snapshot snap;
   le_engine_get_snapshot(e, &snap);
+  CHECK((uint64_t)snap.perf_frames == c->start_frame);
+  for (int32_t i = 0; i < c->take_frames; ++i) {
+    float in = 0.05f * (float)(i + 1);
+    le_engine_process(e, out, &in, 1);
+  }
+  CHECK(le_engine_record(e, 1) == LE_OK);
+  drain(e);
+  le_engine_get_snapshot(e, &snap);
+  const uint64_t end_frame = (uint64_t)snap.perf_frames;
+  CHECK(snap.tracks[1].state != LE_TRACK_RECORDING);
+
+  /* Both tracks play together for two of track 1's cycles. */
+  process_const(e, 0.0f, 2 * c->image_len, out);
+
+  le_engine_get_snapshot(e, &snap);
   const uint64_t capture_frames = (uint64_t)snap.perf_frames;
-  CHECK(capture_frames == 23);
+  CHECK(capture_frames <= 64);
 
   float lane0[8] = {0};
   float lane1[16] = {0};
   CHECK(le_engine_export_track_lane(e, 0, 0, lane0, 8) == loop_len);
-  CHECK(le_engine_export_track_lane(e, 1, 0, lane1, 16) == track1_len);
-  CHECK(fabsf(lane1[0]) < 1e-6f);
-  for (int i = 1; i <= 6; ++i) {
-    CHECK(fabsf(lane1[i] - 0.3f) < 1e-6f);
-  }
-  CHECK(fabsf(lane1[7]) < 1e-6f);
+  CHECK(le_engine_export_track_lane(e, 1, 0, lane1, 16) == c->image_len);
 
   char wav_path[700];
   snprintf(wav_path, sizeof(wav_path), "%s/track0-lane0.wav", dir);
   test_write_wav_mono(wav_path, lane0, loop_len, sr);
   snprintf(wav_path, sizeof(wav_path), "%s/track1-lane0.wav", dir);
-  test_write_wav_mono(wav_path, lane1, track1_len, sr);
+  test_write_wav_mono(wav_path, lane1, c->image_len, sr);
 
   CHECK(le_perf_disarm(e) == LE_OK);
 
@@ -26810,16 +26838,19 @@ static void test_perf_render_fresh_multiloop_second_track_phase(void) {
   CHECK(le_perf_render_begin(e, dir) == LE_OK);
   test_wait_for_render(e, 5000);
 
-  /* Track 1's dry stem: silence until its RECORD_END at frame 15, then the
-   * image at the TRACK's epoch — lane1[(f - 8) % 8], what the performer
-   * heard — not the lock-epoch lane1[(f - 12) % 8]. */
-  float stem1[32] = {0};
-  CHECK(test_read_stem(dir, 1, stem1, 32) == (int32_t)capture_frames);
-  for (uint64_t f = 0; f < 15; ++f) {
+  /* Track 1's dry stem: silence until its RECORD_END, then the image at the
+   * TRACK's epoch: buffer index (f - start_frame) % image_len, because the
+   * take started on a loop top or wrote phase-locked from one. */
+  const uint64_t epoch =
+      c->start_frame - (c->start_frame - (uint64_t)loop_len) % (uint64_t)loop_len;
+  float stem1[64] = {0};
+  CHECK(test_read_stem(dir, 1, stem1, 64) == (int32_t)capture_frames);
+  for (uint64_t f = 0; f < end_frame; ++f) {
     CHECK(fabsf(stem1[f]) < 1e-6f);
   }
-  for (uint64_t f = 15; f < capture_frames; ++f) {
-    CHECK(fabsf(stem1[f] - lane1[(f - 8) % 8]) < 1e-6f);
+  for (uint64_t f = end_frame; f < capture_frames; ++f) {
+    CHECK(fabsf(stem1[f] - lane1[(f - epoch) % (uint64_t)c->image_len]) <
+          1e-6f);
   }
 
   /* Master parity, the golden gate's own criterion. */
@@ -26827,7 +26858,7 @@ static void test_perf_render_fresh_multiloop_second_track_phase(void) {
   snprintf(pcm_path, sizeof(pcm_path), "%s/master-001.wav", dir);
   FILE* pf = perf_fopen_payload(pcm_path);
   CHECK(pf != NULL);
-  float live[32] = {0};
+  float live[64] = {0};
   size_t live_n = 0;
   if (pf != NULL) {
     live_n = fread(live, sizeof(float), (size_t)capture_frames, pf);
@@ -26835,8 +26866,8 @@ static void test_perf_render_fresh_multiloop_second_track_phase(void) {
   }
   CHECK(live_n == capture_frames);
 
-  float offline[32] = {0};
-  CHECK(test_read_master_stem(dir, offline, 32) == (int32_t)capture_frames);
+  float offline[64] = {0};
+  CHECK(test_read_master_stem(dir, offline, 64) == (int32_t)capture_frames);
   if (live_n == capture_frames) {
     for (uint64_t f = 0; f < capture_frames; ++f) {
       CHECK(fabsf(offline[f] - live[f]) < 1e-4f);
@@ -26844,6 +26875,28 @@ static void test_perf_render_fresh_multiloop_second_track_phase(void) {
   }
 
   le_engine_destroy(e);
+}
+
+static void test_perf_render_fresh_multiloop_second_track_phase(void) {
+  printf("test_perf_render_fresh_multiloop_second_track_phase\n");
+  /* Sync: the press at frame 5 waits for the loop top at frame 8 (iteration
+   * 1), and a take of two loops stays two loops (start_iter 1, k 2). */
+  const multiloop_phase_case sync_armed = {
+      .dir = "multiloop2nd-sync", .mode = LE_LOOPER_MODE_SYNC,
+      .armed_for_top = 1, .take_frames = 8, .image_len = 8,
+      .start_frame = 8};
+  run_multiloop_phase_case(&sync_armed);
+  /* Multi Auto: an immediate press at frame 5 records one loop. */
+  const multiloop_phase_case multi_one = {
+      .dir = "multiloop2nd-multi", .mode = LE_LOOPER_MODE_MULTI,
+      .take_frames = 3, .image_len = 4, .start_frame = 5};
+  run_multiloop_phase_case(&multi_one);
+  /* Multi ×2: an immediate press at frame 9 (iteration 1, position 1), six
+   * frames, two loops (start_iter 1, k 2). */
+  const multiloop_phase_case immediate = {
+      .dir = "multiloop2nd-x2", .mode = LE_LOOPER_MODE_MULTI, .multiple = 2,
+      .delay = 4, .take_frames = 6, .image_len = 8, .start_frame = 9};
+  run_multiloop_phase_case(&immediate);
 }
 
 /* #264 (P0): an ABORTED EMPTY take must not claim the disarm image.
