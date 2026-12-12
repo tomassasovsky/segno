@@ -205,8 +205,13 @@
     "@sessionLoadUnconvertible": {
         "description": "Why a session did not load (#1562)."
     },
+    "sessionLoadModeMismatch": "Its track lengths don't fit its looper mode. It is unchanged.",
+    "@sessionLoadModeMismatch": {
+        "description": "Why a session did not load: a track is longer than one loop in Multi, or not a half, one, two or four loops in Sync or Band (SEG-200)."
+    },
     "sessionErrorUnsupportedVersion": "Couldn't load the session — it was saved by a newer version of Segno. Update the app, then try again.",
     "sessionErrorUnconvertible": "Couldn't load the session — it was saved by an older version of Segno that this version can't convert. The session was left unchanged.",
+    "sessionErrorModeMismatch": "Couldn't load the session — its track lengths don't fit its looper mode. The session was left unchanged.",
     "sessionBootRecoveryTitle": "Session settings need recovery",
     "sessionBootRecoveryBody": "The loaded session is stopped",
     "sessionErrorGeneric": "Session action failed: {details}",
@@ -221,14 +226,6 @@
     "audioStartingBanner": "Audio is starting…",
     "@audioStartingBanner": {
         "description": "Stage strip while the audio device warms up after a start, before the player's own audio settings open and anything is heard (#1533)."
-    },
-    "loopMultipleLabel": "×{multiple}",
-    "@loopMultipleLabel": {
-        "placeholders": {
-            "multiple": {
-                "type": "int"
-            }
-        }
     },
     "trackStateEmpty": "empty",
     "trackStateRecording": "recording",
@@ -4097,14 +4094,6 @@
                 "type": "int"
             }
         }
-    },
-    "loopDefaultMultipleLabel": "Later tracks",
-    "@loopDefaultMultipleLabel": {
-        "description": "Recording tab, Defaults scope: label of the row that sets how long tracks recorded after the first loop are, as a multiple of it (Auto, ×1, ×2, ×3)."
-    },
-    "loopDefaultMultipleNote": "Multiples of the first loop. Auto rounds up to whole loops.",
-    "@loopDefaultMultipleNote": {
-        "description": "Recording tab, Defaults scope: the note beside Later tracks, saying what ×2 is a multiple of and what Auto does."
     },
     "loopTimingLabel": "Record timing",
     "@loopTimingLabel": {

@@ -1310,12 +1310,13 @@ void main() {
       },
     );
 
-    test('restores the saved global default loop multiple on launch', () async {
+    test('ignores a saved Later tracks value on launch (SEG-200)', () async {
       await settings.saveAudioConfig(
         const StoredAudioConfig(sampleRate: 48000, bufferFrames: 128),
       );
-      // Forced ×1: loops must stay one base loop, not auto-round-up to ×2/×4.
-      await settings.saveDefaultMultiple(1);
+      // The setting is gone: a stored value must not reach the engine.
+      await settings.saveDefaultMultiple(2);
+      await settings.saveTrackMultiple(0, 2);
       engine.nextSnapshot = const EngineSnapshot(
         isRunning: true,
         sampleRate: 48000,
@@ -1337,7 +1338,8 @@ void main() {
       );
 
       expect(started.started, isTrue);
-      expect(engine.lastDefaultMultiple, 1);
+      expect(engine.lastDefaultMultiple, anyOf(isNull, 0));
+      expect(engine.trackMultiple, isEmpty);
     });
 
     for (final key in [

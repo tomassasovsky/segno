@@ -365,7 +365,8 @@ LibraryFailure? libraryFailureOf(SessionState state) {
     SessionError.bootPersistence => null,
     SessionError.sampleRateMismatch ||
     SessionError.unsupportedVersion ||
-    SessionError.unconvertible => LibraryFailure.actionFailed,
+    SessionError.unconvertible ||
+    SessionError.modeMismatch => LibraryFailure.actionFailed,
     SessionError.saveFailed => LibraryFailure.saveFailed,
     SessionError.currentSessionProtected => LibraryFailure.deleteCurrentRefused,
     SessionError.folderNotEmpty => LibraryFailure.folderNotEmpty,

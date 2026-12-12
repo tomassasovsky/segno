@@ -1337,7 +1337,8 @@ void main() {
 
     test(
       'read refuses a live length that is neither a whole multiple of '
-      'the base nor half of it (#1244 L1; SEG-200 dropped the quarter)',
+      'the base nor half of it (#1244 L1); a quarter no longer fits the '
+      'mode (SEG-200)',
       () async {
         Float32List frames(int n) => Float32List.fromList(List.filled(n, .5));
         for (final (live, refused) in [
@@ -1347,6 +1348,7 @@ void main() {
           (1, true),
           (8, false),
         ]) {
+          final quarter = live == 1;
           // The base is the last seeded track's length: 4 frames.
           final source = FakeSessionEngine()
             ..seedTrack(1, frames(live))
@@ -1354,7 +1356,16 @@ void main() {
           final dir = '${tempDir.path}/live_$live';
           await repoFor(source).save(dir, settings: const SessionSettings());
           final read = repoFor(FakeSessionEngine()).read(dir);
-          if (refused) {
+          if (quarter) {
+            await expectLater(
+              read,
+              throwsA(
+                isA<SessionModeMismatch>()
+                    .having((e) => e.channel, 'channel', 1)
+                    .having((e) => e.reason, 'reason', contains('quarter')),
+              ),
+            );
+          } else if (refused) {
             await expectLater(
               read,
               throwsA(

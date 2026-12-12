@@ -80,7 +80,6 @@ void main() {
       trackOverrides: {},
     ));
     await delayed.saveRecDub(value: true);
-    await delayed.saveDefaultMultiple(4);
     await delayed.saveTempoBpm(120);
     await delayed.saveRecordStartSettings(countInBars: 2, soundStart: false);
     return delayed;

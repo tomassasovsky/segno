@@ -23,6 +23,7 @@ import 'package:looper_repository/src/models/interface_inputs.dart';
 import 'package:looper_repository/src/models/lane.dart';
 import 'package:looper_repository/src/models/latency_result.dart';
 import 'package:looper_repository/src/models/live_source.dart';
+import 'package:looper_repository/src/models/looper_mode_mismatch.dart';
 import 'package:looper_repository/src/models/looper_state.dart';
 import 'package:looper_repository/src/models/looper_values.dart';
 import 'package:looper_repository/src/models/meter_levels.dart';
@@ -5985,6 +5986,14 @@ class LooperRepository {
           base,
           loopBeats: ownClocks ? 0 : rig.gridBeats,
         );
+        // The engine refuses a rig that breaks its mode's lengths
+        // (modeMismatch) and, at its structural check, a length no mode
+        // allows (invalid).
+        // Either way the session is refused as it is (SEG-200, D3).
+        if (committed == engine.EngineResult.modeMismatch ||
+            committed == engine.EngineResult.invalid) {
+          throw LooperModeMismatch(committed.name);
+        }
         if (!committed.isOk) {
           throw StateError('failed to commit the session: ${committed.name}');
         }

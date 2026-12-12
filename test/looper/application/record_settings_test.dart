@@ -57,8 +57,6 @@ void main() {
         .thenAnswer((_) async => EngineResult.ok);
     when(() => repository.setRecDub(enabled: any(named: 'enabled')))
         .thenReturn(EngineResult.ok);
-    when(() => repository.setDefaultMultiple(multiple: any(named: 'multiple')))
-        .thenReturn(EngineResult.ok);
     when(() => repository.setDefaultLengthPreset(any())).thenAnswer((call) {
       confirmedLength = call.positionalArguments.single as int;
       return EngineResult.ok;
@@ -145,21 +143,6 @@ void main() {
       })(owner);
     });
 
-    test('setDefaultMultiple emits, applies, and persists', () async {
-      final owner = build();
-      addTearDown(owner.close);
-      final states = <RecordOptions>[];
-      final subscription = owner.stream.listen(states.add);
-      addTearDown(subscription.cancel);
-      await ((RecordSettings cubit) => cubit.setDefaultMultiple(2))(owner);
-      await Future<void>.delayed(Duration.zero);
-      await owner.close();
-      expect(states, (() => [const RecordOptions(defaultMultiple: 2)])());
-      await ((_) async {
-        verify(() => repository.setDefaultMultiple(multiple: 2)).called(1);
-        expect(await settings.loadDefaultMultiple(), 2);
-      })(owner);
-    });
     test(
       'setDefaultLengthBars emits, persists and applies the clamped default',
       () async {
@@ -283,14 +266,12 @@ void main() {
       addTearDown(subscription.cancel);
       await ((RecordSettings cubit) async {
         await cubit.setRecDub(value: false);
-        await cubit.setDefaultMultiple(0);
       })(owner);
       await Future<void>.delayed(Duration.zero);
       await owner.close();
       expect(states, (() => [const RecordOptions()])());
       ((_) {
         verify(() => repository.setRecDub(enabled: false)).called(1);
-        verify(() => repository.setDefaultMultiple(multiple: 0)).called(1);
       })(owner);
     });
 
@@ -300,8 +281,6 @@ void main() {
         await (() {
           when(() => repository.setRecDub(enabled: true))
               .thenReturn(EngineResult.invalid);
-          when(() => repository.setDefaultMultiple(multiple: 2))
-              .thenReturn(EngineResult.invalid);
         })();
         final owner = build();
         addTearDown(owner.close);
@@ -310,14 +289,12 @@ void main() {
         addTearDown(subscription.cancel);
         await ((RecordSettings cubit) async {
           await cubit.setRecDub(value: true);
-          await cubit.setDefaultMultiple(2);
         })(owner);
         await Future<void>.delayed(Duration.zero);
         await owner.close();
         expect(states, (() => <RecordOptions>[])());
         await ((_) async {
           expect(await settings.loadRecDub(), isFalse);
-          expect(await settings.loadDefaultMultiple(), 0);
         })(owner);
       },
     );
@@ -331,7 +308,7 @@ void main() {
       await ((_) async {
         looperStates.add(
           const LooperState(
-            transport: TransportState(recDub: true, defaultMultiple: 3),
+            transport: TransportState(recDub: true),
           ),
         );
         await Future<void>.delayed(Duration.zero);
@@ -343,13 +320,12 @@ void main() {
       expect(
         states,
         (() => [
-          const RecordOptions(recDub: true, defaultMultiple: 3),
+          const RecordOptions(recDub: true),
           const RecordOptions(),
         ])(),
       );
       await ((_) async {
         expect(await settings.loadRecDub(), isFalse);
-        expect(await settings.loadDefaultMultiple(), 0);
       })(owner);
     });
   });

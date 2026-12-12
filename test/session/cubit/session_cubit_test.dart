@@ -600,6 +600,23 @@ void main() {
     );
 
     blocTest<SessionCubit, SessionState>(
+      'open classifies a quarter Sync track as a mode refusal (SEG-200)',
+      setUp: () => stubRead(
+        const SessionModeMismatch(channel: 1, reason: 'a quarter'),
+      ),
+      build: build,
+      act: (cubit) => cubit.open('X'),
+      expect: () => [
+        const SessionState(status: SessionStatus.working),
+        isA<SessionState>()
+            .having((s) => s.status, 'status', SessionStatus.failure)
+            .having((s) => s.error, 'error', SessionError.modeMismatch)
+            .having((s) => s.failedSessionId, 'failed', 'X'),
+      ],
+      verify: (_) => verifyNever(() => looper.applySession(any())),
+    );
+
+    blocTest<SessionCubit, SessionState>(
       'open classifies a corrupt overdub-layer stack',
       setUp: () => stubRead(
         const SessionCorruptLayers(
@@ -763,6 +780,35 @@ void main() {
         },
       );
     }
+
+    blocTest<SessionCubit, SessionState>(
+      'an engine mode refusal at commit is the mode notice (SEG-200)',
+      setUp: () {
+        stubCatalog();
+        when(
+          () =>
+              repository.open(any(), liveSettings: any(named: 'liveSettings')),
+        ).thenAnswer(
+          _opened(
+            (_) async => (
+              session: _session,
+              heardStems: const <(int, int), List<Float32List>>{},
+              laneStems: <(int, int), List<Float32List>>{},
+            ),
+          ),
+        );
+        when(
+          () => looper.applySession(any()),
+        ).thenThrow(const LooperModeMismatch('modeMismatch'));
+      },
+      build: build,
+      act: (cubit) => cubit.open('A'),
+      verify: (cubit) {
+        expect(cubit.state.status, SessionStatus.failure);
+        expect(cubit.state.error, SessionError.modeMismatch);
+        expect(cubit.state.failedSessionId, 'A');
+      },
+    );
 
     blocTest<SessionCubit, SessionState>(
       'failed apply cancels its boot admission block',

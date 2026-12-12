@@ -270,6 +270,11 @@ final _messages = <_Copy>[
     (l) => l.sessionLoadFailed,
     body: (l) => l.sessionLoadUnconvertible,
   ),
+  _copy(
+    'session mode mismatch',
+    (l) => l.sessionLoadFailed,
+    body: (l) => l.sessionLoadModeMismatch,
+  ),
   for (final kind in GuardKind.values)
     _copy('busy ${kind.name}', (l) => l.operationBusy(kind.name)),
   _copy('save failed', (l) => l.librarySaveFailed),
