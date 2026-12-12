@@ -11,10 +11,8 @@ import 'package:segno_engine/segno_engine.dart' show PumpedNativeEngine;
 import 'package:segno_engine/segno_engine.dart' as le;
 
 /// One actual-native length edit through the repository (#1168 Part 1): two
-/// imported 128-frame tracks. Multi refuses a length that would leave them
-/// different; the edits themselves run in Sync, where 2× of the other track
-/// is a legal ratio and neither re-clocks the rig. The second track is
-/// positional so the kept image is identifiable.
+/// imported 128-frame tracks (Multi, so neither re-clocks the rig), the
+/// second positional so the kept image is identifiable.
 void main() {
   late PumpedNativeEngine engine;
   late LooperRepository repository;
@@ -53,17 +51,6 @@ void main() {
       (_) => engine.pump(frames: 0),
     );
   });
-
-  // Multi keeps one length, so a 2× edit beside the other track is refused
-  // there. Sync admits it (a whole multiple of the other take) and the mode
-  // switch stops the takes, so they are played again before the edit.
-  void admitRatioEdits() {
-    expect(engine.setLooperMode(le.LooperMode.sync), le.EngineResult.ok);
-    engine.pump(frames: 0);
-    expect(engine.play(), le.EngineResult.ok);
-    engine.pump(frames: 0);
-  }
-
   tearDown(() async {
     callback.cancel();
     await repository.dispose();
@@ -75,17 +62,6 @@ void main() {
     final subscription = repository.looperState.listen((_) {});
     addTearDown(subscription.cancel);
     await Future<void>.delayed(Duration.zero);
-
-    // A half, and a double, leave the shared Multi length.
-    expect(
-      await repository.editLength(channel: 0, edit: LengthEdit.firstHalf),
-      EngineResult.modeMismatch,
-    );
-    expect(
-      await repository.editLength(channel: 1, edit: LengthEdit.doubled),
-      EngineResult.modeMismatch,
-    );
-    admitRatioEdits();
 
     expect(
       await repository.editLength(channel: 1, edit: LengthEdit.doubled),
@@ -101,6 +77,12 @@ void main() {
     final doubled = engine.exportTrack(1);
     expect(doubled.sublist(0, 128), positional);
     expect(doubled.sublist(128), positional);
+
+    // A half base is not a Multi span next to track 0.
+    expect(
+      await repository.editLength(channel: 0, edit: LengthEdit.firstHalf),
+      EngineResult.modeMismatch,
+    );
 
     expect(
       await repository.editLength(channel: 1, edit: LengthEdit.lastHalf),
@@ -131,7 +113,6 @@ void main() {
     final subscription = repository.looperState.listen((_) {});
     addTearDown(subscription.cancel);
     await Future<void>.delayed(Duration.zero);
-    admitRatioEdits();
     Future<void> settle(int lengthFrames) async {
       for (var i = 0; i < 50; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 2));
@@ -180,7 +161,6 @@ void main() {
     await repository.applySession(
       SessionRig(
         baseLengthFrames: 128,
-        looperMode: LooperMode.sync,
         tracks: [
           SessionRigTrack(
             fadeAmount: 1,
@@ -231,7 +211,6 @@ void main() {
     final reported = <int>[];
     final refusals = repository.lengthHistoryRefusals.listen(reported.add);
     addTearDown(refusals.cancel);
-    admitRatioEdits();
     expect(
       await repository.editLength(channel: 1, edit: LengthEdit.doubled),
       EngineResult.ok,

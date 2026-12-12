@@ -230,8 +230,6 @@ void main() {
     engine.pump(frames: loopFrames, input: 0.25);
     expect(looper.record(), EngineResult.ok); // the one-loop master
     engine.pump(frames: loopFrames); // into the master's second lap
-    // Multi Auto stays on one loop. This take is an explicit two.
-    expect(looper.setDefaultMultiple(multiple: 2), EngineResult.ok);
     expect(looper.record(channel: 1), EngineResult.ok);
     for (var lap = 0; lap < 2; lap++) {
       engine.pump(frames: loopFrames, input: 0.75);

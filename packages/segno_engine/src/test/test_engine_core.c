@@ -1746,8 +1746,8 @@ static void test_record_press_on_pending_arm_starts_when_parked(void) {
   drain(e);
   process_const(e, 0.5f, 8, out);
   le_engine_get_snapshot(e, &s);
-  /* Not a cancel: the track is recording. Multi Auto stays in the take
-   * until the press, which is why FX entry must call le_engine_cancel_arm. */
+  /* Not a cancel: the track is now capturing. This is precisely why FX entry
+   * must call le_engine_cancel_arm instead. */
   CHECK(s.tracks[1].state == LE_TRACK_RECORDING);
 
   le_engine_destroy(e);
@@ -3678,11 +3678,11 @@ static double splice_score(const float* buf, int n, double* out_step,
   return max_d / med;
 }
 
-/* #730: a take that STOPS EARLY. A fixed multiple rounds the length up to
- * that many base loops and everything past record_pos stays the digital
- * silence le_prepare_new_capture wrote, so without the taper the loop holds
- * material, a hard cut to 0.0, silence, then a step back into the material
- * at the wrap, once per lap for as long as the take lives.
+/* #730: a take that STOPS EARLY. Auto rounds the length up to whole base loops
+ * and everything past record_pos stays the digital silence
+ * le_prepare_new_capture wrote, so without the taper the loop holds material, a
+ * hard cut to 0.0, silence, then a step back into the material at the wrap,
+ * once per lap for as long as the take lives.
  *
  * The oscillator starts at its PEAK on purpose: a take begins wherever the
  * performer happens to be, so the buffer's first sample is arbitrary, and
@@ -3706,8 +3706,7 @@ static void test_take_stops_early_no_silence_cut(void) {
   drain(e);
   feed_to_loop_top(e);
 
-  /* Track 1: 1.3 laps, then stop. Explicit ×2 rounds 6240 up to 2×4800. */
-  CHECK(le_engine_set_default_multiple(e, 2) == LE_OK);
+  /* Track 1: 1.3 laps, then stop. Auto rounds 6240 up to 2 x 4800 = 9600. */
   const int recorded = (13 * N) / 10;
   le_engine_record(e, 1);
   drain(e);
@@ -3738,63 +3737,6 @@ static void test_take_stops_early_no_silence_cut(void) {
   CHECK(score < 25.0);
   free(loop);
 
-  le_engine_destroy(e);
-}
-
-/* Multi Auto wraps a take that runs past one loop. The newest audio meets
- * the earlier pass where the extra lap stopped; that splice is faded, and
- * the track stays one loop long. */
-static void test_multi_auto_wrap_fades_the_extra_lap(void) {
-  printf("test_multi_auto_wrap_fades_the_extra_lap\n");
-  le_engine* e = le_engine_create();
-  le_engine_configure(e, 48000, 1, 1, 48000);
-  const int N = 4800;
-  le_test_osc osc = make_osc(36.25, 48000.0);
-  osc.phase = 3.14159265358979323846 / 2.0;
-
-  le_engine_record(e, 0);
-  feed_const(e, 0.0f, N, NULL, NULL);
-  le_engine_record(e, 0);
-  feed_const(e, 0.0f, 512, NULL, NULL);
-  drain(e);
-  feed_to_loop_top(e);
-  le_engine_set_track_mute(e, 0, 1);
-
-  const int recorded = (3 * N) / 2;
-  le_engine_record(e, 1);
-  drain(e);
-  feed_osc(e, &osc, recorded, NULL, NULL);
-  le_engine_record(e, 1);
-  feed_const(e, 0.0f, 512, NULL, NULL);
-  drain(e);
-  settle_layers(e);
-
-  le_snapshot s;
-  le_engine_get_snapshot(e, &s);
-  CHECK(s.tracks[1].state == LE_TRACK_PLAYING);
-  CHECK(s.tracks[1].multiple == 1);
-  CHECK(s.tracks[1].length_frames == N);
-
-  float* pcm = (float*)malloc(sizeof(float) * (size_t)N);
-  CHECK(le_engine_export_track(e, 1, pcm, N) == N);
-  const int join = recorded % N;
-  const double step = fabs((double)pcm[join] - (double)pcm[join - 1]);
-  printf("  splice @%d: %.5f\n", join, step);
-  CHECK(step < 1e-3);
-  /* The fade is local: each side still holds the take away from the join. */
-  double peak_new = 0.0;
-  double peak_old = 0.0;
-  for (int i = 0; i < join - 500; ++i) {
-    const double a = fabs((double)pcm[i]);
-    if (a > peak_new) peak_new = a;
-  }
-  for (int i = join + 500; i < N; ++i) {
-    const double a = fabs((double)pcm[i]);
-    if (a > peak_old) peak_old = a;
-  }
-  CHECK(peak_new > 0.4);
-  CHECK(peak_old > 0.4);
-  free(pcm);
   le_engine_destroy(e);
 }
 
@@ -3881,7 +3823,7 @@ static void test_take_taper_follows_a_wrapped_fixed_multiple_take(void) {
   le_engine_record(e, 0);
   feed_const(e, 0.0f, 512, NULL, NULL);
   drain(e);
-  CHECK(le_engine_set_default_multiple(e, 2) == LE_OK);
+  CHECK(le_engine_set_track_multiple(e, 1, 2) == LE_OK);
   feed_to_loop_top(e);
   feed_const(e, 0.0f, start, NULL, NULL);
 
@@ -3956,7 +3898,6 @@ static void test_take_taper_rec_dub_continues_without_a_dip(void) {
   feed_const(e, 0.0f, 512, NULL, NULL);
   drain(e);
   le_engine_set_rec_dub(e, 1);
-  CHECK(le_engine_set_default_multiple(e, 2) == LE_OK);
   feed_to_loop_top(e);
 
   le_engine_record(e, 1);
@@ -4014,7 +3955,6 @@ static le_engine* rec_dub_early_stop_fixture(le_test_osc* osc) {
   feed_const(e, 0.0f, 512, NULL, NULL);
   drain(e);
   le_engine_set_rec_dub(e, 1);
-  CHECK(le_engine_set_default_multiple(e, 2) == LE_OK);
   feed_to_loop_top(e);
   le_engine_record(e, 1);
   drain(e);
@@ -4980,11 +4920,9 @@ static void test_loop_multiple_records_two_loops(void) {
   process_const(e, 1.0f, LOOP_N, out);
   le_engine_record(e, 0); /* finalize */
   drain(e);
-  /* Explicit ×2: every later track is two base loops. Auto would stay at one. */
-  CHECK(le_engine_set_default_multiple(e, 2) == LE_OK);
 
   /* Track 1 records a 2-base-loop pattern (2.0 then 3.0). It begins at the loop
-   * top; the shared ×2 finalizes it at k = 2. */
+   * top and records freely; a second press finalizes it, rounding to k = 2. */
   le_engine_record(e, 1);
   process_const(e, 2.0f, LOOP_N, out); /* first base loop */
   process_const(e, 3.0f, LOOP_N, out); /* second base loop */
@@ -5028,119 +4966,28 @@ static void test_loop_multiple_rounds_up_partial(void) {
   drain(e);
   le_engine_set_track_mute(e, 0, 1);
 
-  /* Track 1 records 1.5 base loops of 2.0. Multi Auto stays on the master's
-   * span and waits for the press: the extra half wraps into the loop. */
+  /* Track 1 records 1.5 base loops of 2.0; the length rounds UP to 2 loops. */
   le_engine_record(e, 1);
-  process_const(e, 2.0f, LOOP_N, out);     /* full first loop: auto-finalize */
-  process_const(e, 2.0f, LOOP_N / 2, out); /* half of the next lap, overdubbed */
-  le_engine_record(e, 1);                  /* punch out -> PLAYING */
+  process_const(e, 2.0f, LOOP_N, out);     /* full first loop */
+  process_const(e, 2.0f, LOOP_N / 2, out); /* half of the second loop */
+  le_engine_record(e, 1);                  /* finalize -> PLAYING */
   drain(e);
 
   le_engine_get_snapshot(e, &s);
-  CHECK(s.tracks[1].state == LE_TRACK_PLAYING);
-  CHECK(s.tracks[1].multiple == 1);
-  CHECK(s.tracks[1].length_frames == LOOP_N);
-  CHECK(s.tracks[0].multiple == 1);
-  CHECK(s.tracks[0].length_frames == LOOP_N);
-  float pcm[LOOP_N];
-  CHECK(le_engine_export_track(e, 1, pcm, LOOP_N) == LOOP_N);
-
-  le_engine_destroy(e);
-}
-
-/* Multi Auto: a take that runs past the downbeat stays on the master's span.
- * The audio played after the top wraps into the loop; the track does not
- * become two loops. A saved per-track multiple does not change that. */
-static void test_multi_cross_downbeat_stays_on_the_span(void) {
-  printf("test_multi_cross_downbeat_stays_on_the_span\n");
-  le_engine* e = make_configured_engine();
-  float out[64];
-  le_snapshot s;
-
-  le_engine_record(e, 0);
-  process_const(e, 1.0f, LOOP_N, out);
-  le_engine_record(e, 0);
-  drain(e);
-  le_engine_set_track_mute(e, 0, 1);
-  CHECK(le_engine_set_track_multiple(e, 1, 4) == LE_OK); /* stale, ignored */
-  drain(e);
-
-  process_const(e, 0.0f, LOOP_N - 1, out); /* position: last frame */
-  le_engine_get_snapshot(e, &s);
-  CHECK(s.master_position_frames == LOOP_N - 1);
-
-  le_engine_record(e, 1);
-  process_const(e, 2.0f, LOOP_N, out); /* one loop, across the downbeat */
-  le_engine_get_snapshot(e, &s);
-  CHECK(s.tracks[1].state == LE_TRACK_RECORDING); /* the press still ends it */
-  le_engine_record(e, 1);
-  drain(e);
-  le_engine_get_snapshot(e, &s);
-  CHECK(s.tracks[1].state == LE_TRACK_PLAYING);
-  CHECK(s.tracks[1].multiple == 1);
-  CHECK(s.tracks[1].length_frames == LOOP_N);
-
-  float pcm[LOOP_N];
-  CHECK(le_engine_export_track(e, 1, pcm, LOOP_N) == LOOP_N);
-  for (int i = 0; i < LOOP_N; ++i) CHECK(fabsf(pcm[i] - 2.0f) < 1e-5f);
-  le_engine_get_snapshot(e, &s);
-  CHECK(s.tracks[0].length_frames == LOOP_N);
-  CHECK(s.tracks[1].multiple == 1);
-
-  le_engine_destroy(e);
-}
-
-/* With another track in Multi, Multiply and Divide cannot pull one track
- * off the shared length. The only populated track may still re-clock. */
-static void test_multi_length_edit_keeps_one_span(void) {
-  printf("test_multi_length_edit_keeps_one_span\n");
-  le_engine* e = make_configured_engine();
-  float out[64];
-  le_snapshot s;
-  uint64_t id = 0;
-
-  le_engine_record(e, 0);
-  process_const(e, 1.0f, LOOP_N, out);
-  le_engine_record(e, 0);
-  drain(e);
-  le_engine_record(e, 1);
-  process_const(e, 0.5f, LOOP_N, out);
-  le_engine_record(e, 1);
-  drain(e);
-  process_const(e, 0.0f, LOOP_N, out);
-
-  CHECK(le_engine_edit_length(e, 1, LE_LENGTH_DOUBLE, &id) ==
-        LE_ERR_MODE_MISMATCH);
-  CHECK(id == 0);
-  CHECK(le_engine_edit_length(e, 1, LE_LENGTH_FIRST_HALF, &id) ==
-        LE_ERR_MODE_MISMATCH);
-  le_engine_get_snapshot(e, &s);
-  CHECK(s.tracks[0].length_frames == LOOP_N);
-  CHECK(s.tracks[1].length_frames == LOOP_N);
-  CHECK(s.tracks[1].multiple == 1);
-
-  CHECK(le_engine_clear(e, 0) == LE_OK);
-  drain(e);
-  process_const(e, 0.0f, LOOP_N, out);
-  /* The only other track is still capturing, so it has no length to join. */
-  le_engine_record(e, 2);
-  drain(e);
-  process_const(e, 0.25f, 2, out);
-  CHECK(le_engine_edit_length(e, 1, LE_LENGTH_DOUBLE, &id) == LE_ERR_NOT_READY);
-  CHECK(id == 0);
-  le_engine_record(e, 2);
-  drain(e);
-  CHECK(le_engine_clear(e, 2) == LE_OK);
-  drain(e);
-  CHECK(le_engine_edit_length(e, 1, LE_LENGTH_DOUBLE, &id) == LE_OK);
-  drain(e);
-  int32_t verdict = 99;
-  CHECK(le_engine_read_request_result(e, id, &verdict) == LE_OK);
-  CHECK(verdict == LE_OK);
-  le_engine_get_snapshot(e, &s);
-  CHECK(s.master_length_frames == 2 * LOOP_N);
+  CHECK(s.tracks[1].multiple == 2);
   CHECK(s.tracks[1].length_frames == 2 * LOOP_N);
-  CHECK(s.tracks[0].state == LE_TRACK_EMPTY);
+
+  /* Align to the loop top (also drains the mute), then read the two segments:
+   * segment 0 is the full 2.0 loop; segment 1 is the recorded half followed by
+   * the rounded-up silent tail (zeroed on the control thread at record start). */
+  process_const(e, 0.0f, LOOP_N / 2, out); /* pos 2..3 -> wrap to the top */
+  process_const(e, 0.0f, LOOP_N, out);     /* segment 0: all 2.0 */
+  for (int i = 0; i < LOOP_N; ++i) CHECK(fabsf(out[i] - 2.0f) < 1e-6f);
+  process_const(e, 0.0f, LOOP_N, out);     /* segment 1: 2.0, 2.0, 0, 0 */
+  for (int i = 0; i < LOOP_N; ++i) {
+    const float want = i < LOOP_N / 2 ? 2.0f : 0.0f;
+    CHECK(fabsf(out[i] - want) < 1e-6f);
+  }
 
   le_engine_destroy(e);
 }
@@ -6754,21 +6601,22 @@ static void test_capture_progress_free_take(void) {
 }
 
 /* #1936: a take over a master counts from its own press, not from the
- * master's phase. In Multi the target is the shared multiple: Auto is one
- * master loop, and ×2 is two, on every later track. */
+ * master's phase, and targets its fixed multiple of the master loop; an
+ * Auto multiple has no target. */
 static void test_capture_progress_over_master(void) {
   printf("test_capture_progress_over_master\n");
   le_engine* e = tg_make_engine_cap(1000, 100000);
   le_snapshot s;
 
   tg_record_defining_loop(e, 4000);
+  CHECK(le_engine_set_track_multiple(e, 1, 2) == LE_OK);
   tg_advance(e, 1000); /* the press lands mid-cycle */
 
   le_engine_record(e, 1);
   tg_advance(e, 1500);
   le_engine_get_snapshot(e, &s);
   CHECK(s.tracks[1].state == LE_TRACK_RECORDING);
-  CHECK(s.tracks[1].capture_target_frames == 4000);
+  CHECK(s.tracks[1].capture_target_frames == 8000);
   CHECK(s.tracks[1].capture_frames > 1500 - 64);
   CHECK(s.tracks[1].capture_frames <= 1500);
   /* The write head is phase-locked to the master: not frames captured. */
@@ -6776,13 +6624,11 @@ static void test_capture_progress_over_master(void) {
   le_engine_record(e, 1);
   tg_advance(e, 64);
 
-  CHECK(le_engine_set_default_multiple(e, 2) == LE_OK);
-  CHECK(le_engine_set_track_multiple(e, 2, 1) == LE_OK); /* stale, ignored */
-  le_engine_record(e, 2);
+  le_engine_record(e, 2); /* Auto: grows until the press */
   tg_advance(e, 640);
   le_engine_get_snapshot(e, &s);
   CHECK(s.tracks[2].state == LE_TRACK_RECORDING);
-  CHECK(s.tracks[2].capture_target_frames == 8000);
+  CHECK(s.tracks[2].capture_target_frames == 0);
   CHECK(s.tracks[2].capture_frames > 640 - 64);
   CHECK(s.tracks[2].capture_frames <= 640);
 
@@ -6922,7 +6768,7 @@ static void test_capture_viz_settles_over_master(void) {
   float viz[LE_VIZ_POINTS];
 
   tg_record_defining_loop(e, 4000);
-  CHECK(le_engine_set_default_multiple(e, 1) == LE_OK);
+  CHECK(le_engine_set_track_multiple(e, 1, 1) == LE_OK);
   tg_advance(e, 1000); /* the press lands a quarter into the cycle */
   le_engine_record(e, 1);
   tg_feed(e, 0.0f, 1000);
@@ -6945,8 +6791,8 @@ static void test_capture_viz_settles_over_master(void) {
   le_engine_destroy(e);
 }
 
-/* A shared ×2 take closed short of two cycles still lands at two: its
- * shape plays where the audio was written. */
+/* An Auto take over a master grows past one cycle and rounds up to two:
+ * its shape still lands where its audio plays. */
 static void test_capture_viz_settles_auto_multiple(void) {
   printf("test_capture_viz_settles_auto_multiple\n");
   le_engine* e = tg_make_engine_cap(1000, 100000);
@@ -6954,7 +6800,6 @@ static void test_capture_viz_settles_auto_multiple(void) {
 
   tg_record_defining_loop(e, 4000);
   tg_advance(e, 1000);
-  CHECK(le_engine_set_default_multiple(e, 2) == LE_OK);
   le_engine_record(e, 1);
   tg_feed(e, 0.0f, 1000);
   tg_feed(e, 0.8f, 5000);
@@ -15931,8 +15776,8 @@ static void test_quantize_track_override_inherits(void) {
   le_engine_destroy(e);
 }
 
-/* A saved per-track multiple does not apply in Multi. The shared default
- * does: Auto stays on the master span even when this track was saved at ×2. */
+/* A forced per-track multiple fixes the finalized length to exactly K base
+ * loops, regardless of how much was recorded. */
 static void test_target_multiple_forces_length(void) {
   printf("test_target_multiple_forces_length\n");
   le_engine* e = make_configured_engine();
@@ -15943,20 +15788,19 @@ static void test_target_multiple_forces_length(void) {
   CHECK(le_engine_set_track_multiple(e, 1, 2) == LE_OK);
 
   le_engine_record(e, 1);
-  process_const(e, 2.0f, LOOP_N, out); /* one base loop */
+  process_const(e, 2.0f, LOOP_N, out); /* record ~one base loop */
   le_engine_record(e, 1); /* finalize */
   drain(e);
 
   le_engine_get_snapshot(e, &s);
-  CHECK(s.tracks[1].multiple == 1);
-  CHECK(s.tracks[1].length_frames == LOOP_N);
-  CHECK(s.tracks[0].length_frames == LOOP_N);
+  CHECK(s.tracks[1].multiple == 2);
+  CHECK(s.tracks[1].length_frames == 2 * LOOP_N);
 
   le_engine_destroy(e);
 }
 
-/* In Multi the shared default applies to every later track. A per-track
- * override is stored and does not win. */
+/* The global default multiple applies to tracks that inherit (no per-track
+ * override), and a per-track override wins over it. */
 static void test_default_multiple_applies_to_inheriting_tracks(void) {
   printf("test_default_multiple_applies_to_inheriting_tracks\n");
   le_engine* e = make_configured_engine();
@@ -15966,8 +15810,7 @@ static void test_default_multiple_applies_to_inheriting_tracks(void) {
   establish_master(e, out); /* base loop length == LOOP_N */
   CHECK(le_engine_set_default_multiple(e, 2) == LE_OK);
 
-  /* Track 1 inherits (target 0) -> the shared ×2. Recording one loop still
-   * finalizes at two: the second press lands on the shared multiple. */
+  /* Track 1 inherits (target 0) -> uses the global default of 2. */
   le_engine_record(e, 1);
   process_const(e, 2.0f, LOOP_N, out);
   le_engine_record(e, 1); /* finalize */
@@ -15976,16 +15819,14 @@ static void test_default_multiple_applies_to_inheriting_tracks(void) {
   CHECK(s.tracks[1].multiple == 2);
   CHECK(s.tracks[1].length_frames == 2 * LOOP_N);
 
-  /* Track 2's saved ×1 does not beat the shared ×2. */
+  /* Track 2 overrides to x1, beating the global default of 2. */
   le_engine_set_track_multiple(e, 2, 1);
   le_engine_record(e, 2);
   process_const(e, 3.0f, LOOP_N, out);
   le_engine_record(e, 2); /* finalize */
   drain(e);
   le_engine_get_snapshot(e, &s);
-  CHECK(s.tracks[2].multiple == 2);
-  CHECK(s.tracks[2].length_frames == 2 * LOOP_N);
-  CHECK(s.tracks[1].multiple == 2);
+  CHECK(s.tracks[2].multiple == 1);
 
   le_engine_destroy(e);
 }
@@ -16002,7 +15843,7 @@ static void test_fixed_multiple_auto_finalizes(void) {
   /* x1, rec/dub off -> overdubs after one base loop (keeps layering). */
   le_engine* e = make_configured_engine();
   establish_master(e, out); /* base == LOOP_N, master at the loop top */
-  le_engine_set_default_multiple(e, 1);
+  le_engine_set_track_multiple(e, 1, 1);
   le_engine_record(e, 1);
   drain(e); /* RECORDING from position 0 */
   process_const(e, 2.0f, LOOP_N, out); /* exactly one base loop */
@@ -16016,7 +15857,7 @@ static void test_fixed_multiple_auto_finalizes(void) {
   le_engine* e2 = make_configured_engine();
   establish_master(e2, out);
   le_engine_set_rec_dub(e2, 1);
-  le_engine_set_default_multiple(e2, 2);
+  le_engine_set_track_multiple(e2, 1, 2);
   le_engine_record(e2, 1);
   drain(e2);
   process_const(e2, 2.0f, 2 * LOOP_N, out); /* two base loops */
@@ -16074,9 +15915,9 @@ static void test_new_track_autofinish_overdubs_with_rec_dub_off(void) {
   le_engine_get_snapshot(e, &s);
   CHECK(s.tracks[0].state == LE_TRACK_PLAYING);
 
-  /* tr1 is one shared base loop and auto-finishes with no second press: it
-   * must land in OVERDUBBING, not PLAYING. */
-  CHECK(le_engine_set_default_multiple(e, 1) == LE_OK);
+  /* tr1 is one base loop long and auto-finishes with no second press: it must
+   * land in OVERDUBBING, not PLAYING. */
+  le_engine_set_track_multiple(e, 1, 1);
   le_engine_record(e, 1);
   drain(e);
   process_const(e, 2.0f, LOOP_N, out); /* exactly one base loop -> auto-finish */
@@ -16150,8 +15991,8 @@ static void test_new_track_first_wrap_is_undoable_layer(void) {
   le_engine_record(e, 0);
   drain(e);
 
-  /* tr1: shared ×1, auto-finalizes into overdub with no second press. */
-  CHECK(le_engine_set_default_multiple(e, 1) == LE_OK);
+  /* tr1: one base loop, auto-finalizes into overdub with no second press. */
+  le_engine_set_track_multiple(e, 1, 1);
   le_engine_record(e, 1);              /* non-defining capture pre-arms a shadow */
   drain(e);
   process_const(e, 2.0f, LOOP_N, out); /* one base loop -> auto-finish into overdub */
@@ -19326,11 +19167,10 @@ static void test_session_export_import_roundtrip(void) {
   process_const(e, 1.0f, LOOP_N, out);
   le_engine_record(e, 0);
   drain(e);
-  CHECK(le_engine_set_default_multiple(e, 2) == LE_OK);
   le_engine_record(e, 1);
   process_const(e, 2.0f, LOOP_N, out);
   process_const(e, 3.0f, LOOP_N, out);
-  le_engine_record(e, 1); /* shared ×2 */
+  le_engine_record(e, 1); /* finalize -> k = 2 */
   drain(e);
 
   /* Export both tracks' PCM (mono here, so frames == samples). */
@@ -20629,7 +20469,7 @@ static void test_record_image_fresh_capture_admits_first_shadow(void) {
       }
       CHECK(le_engine_commit_session(e, 1024, 0) == LE_OK);
       CHECK(le_engine_play(e, 0) == LE_OK);
-      CHECK(le_engine_set_default_multiple(e, 1) == LE_OK);
+      CHECK(le_engine_set_track_multiple(e, 1, 1) == LE_OK);
       CHECK(le_engine_set_lane_input(e, 1, 0, 0) == LE_OK);
       drain(e);
       if (previous_take) {
@@ -21256,7 +21096,7 @@ static void test_record_image_deferred_shadow_survives_until_capture(void) {
       for (int i = 0; i < 1024; ++i) pcm[i] = .05f;
       CHECK(le_engine_import_track(e, 0, pcm, 1024) == LE_OK);
       CHECK(le_engine_commit_session(e, 1024, 0) == LE_OK);
-      CHECK(le_engine_set_default_multiple(e, 1) == LE_OK);
+      CHECK(le_engine_set_track_multiple(e, 1, 1) == LE_OK);
       CHECK(le_engine_set_lane_input(e, 1, 0, 0) == LE_OK);
       CHECK(le_engine_play(e, 0) == LE_OK);
       CHECK(timing_gate(e, !sound) == LE_OK);
@@ -21820,7 +21660,7 @@ static void test_multi_lane_loop_multiple(void) {
   le_engine_set_lane_input(e, 1, 1, 1);
   le_engine_set_lane_output(e, 1, 0, 0x1);
   le_engine_set_lane_output(e, 1, 1, 0x2);
-  le_engine_set_default_multiple(e, 2);
+  le_engine_set_track_multiple(e, 1, 2);
   drain(e);
 
   /* Record two base loops: segment 0 (ch0=2, ch1=5), segment 1 (ch0=3, ch1=6).
@@ -26755,10 +26595,11 @@ static void test_perf_render_fresh_multiloop_second_track_phase(void) {
   process_const(e, 0.0f, 4, out);
   process_const(e, 0.0f, 1, out);
 
-  /* Track 1 records fresh mid-loop for SIX frames (9-14). Shared ×2 keeps
-   * the length at two base loops (Auto would stay on one). Buffer indices
-   * 1-6 hold 0.3; indices 0 and 7 stay silent. */
-  CHECK(le_engine_set_default_multiple(e, 2) == LE_OK);
+  /* Track 1 records fresh mid-loop for SIX frames (9-14): record_pos seeds
+   * to 1 and runs to 7, spanning the loop top -> finalize_new_track rounds
+   * up to k=2 (len 8) with start_iter=1; the finalize press applies at
+   * capture frame 15, master position 3, iteration 2. Buffer indices 1-6
+   * hold 0.3; indices 0 and 7 stay silent. */
   CHECK(le_engine_record(e, 1) == LE_OK);
   process_const(e, 0.3f, 6, out);
   CHECK(le_engine_record(e, 1) == LE_OK);
@@ -27058,8 +26899,9 @@ static void test_perf_render_aborted_take_does_not_claim_disarm_image(void) {
  * lands at the CALL frame, not the loop top. The quantize-ON setup is the
  * plan's mutation check: an implementation routed through le_engine_record
  * would ARM a loop-top finalize here instead of ending the take, and every
- * assertion below would fail. The length is the shared span: a short take
- * finalizes at one base loop, the unfilled tail staying silence.
+ * assertion below would fail. The length is never off-grid: 5 captured
+ * frames round UP to 2 whole base loops, the unfilled tail staying the
+ * prepared digital silence — exactly what a quantize-off record press does.
  * events.log carries the one START..END pair, END at the call frame, and no
  * ABORT (content existed). */
 static void test_finalize_take_ends_live_take_at_call_frame(void) {
@@ -27087,12 +26929,12 @@ static void test_finalize_take_ends_live_take_at_call_frame(void) {
   process_const(e, 0.0f, 1, out);         /* frame 5, master position 1 */
   CHECK(le_engine_record(e, 1) == LE_OK); /* arm the start */
   process_const(e, 0.3f, 3, out);         /* crosses the top: fires */
-  process_const(e, 0.3f, 2, out);         /* still inside the shared span */
+  process_const(e, 0.3f, 5, out);         /* runs into the second lap */
   le_engine_get_snapshot(e, &s);
   CHECK(s.tracks[1].state == LE_TRACK_RECORDING);
   CHECK(s.tracks[1].pending == 0);
   const uint64_t call_frame = (uint64_t)s.perf_frames;
-  CHECK(call_frame == 10); /* inside the first loop, off the top */
+  CHECK(call_frame == 13); /* mid-loop, well off the top */
 
   /* THE CALL — and the take is over before another frame is processed. */
   CHECK(le_engine_finalize_take(e, 1) == LE_OK);
@@ -27100,27 +26942,20 @@ static void test_finalize_take_ends_live_take_at_call_frame(void) {
   le_engine_get_snapshot(e, &s);
   CHECK(s.tracks[1].state == LE_TRACK_PLAYING);
   CHECK(s.tracks[1].pending == 0);           /* nothing armed, nothing left */
-  CHECK(s.tracks[1].length_frames == loop_len); /* the shared span */
-  CHECK(s.tracks[1].multiple == 1);
+  CHECK(s.tracks[1].length_frames == 8);     /* rounded UP to whole loops */
+  CHECK(s.tracks[1].multiple == 2);
 
   /* Cross two more loop tops: nothing deferred ever fires; the loop holds. */
   process_const(e, 0.0f, 16, out);
   le_engine_get_snapshot(e, &s);
   CHECK(s.tracks[1].state == LE_TRACK_PLAYING);
-  CHECK(s.tracks[1].length_frames == loop_len);
+  CHECK(s.tracks[1].length_frames == 8);
 
-  /* On the shared span: some of the take is the captured 0.3, the rest the
-   * silence the short take did not fill. */
-  float pcm[4] = {0};
-  CHECK(le_engine_export_track_lane(e, 1, 0, pcm, loop_len) == loop_len);
-  int heard = 0;
-  int silent = 0;
-  for (int i = 0; i < loop_len; ++i) {
-    if (fabsf(pcm[i] - 0.3f) < 1e-6f) heard++;
-    if (fabsf(pcm[i]) < 1e-6f) silent++;
-  }
-  CHECK(heard > 0);
-  CHECK(silent > 0);
+  /* On-grid content: the captured audio, then the prepared silence tail. */
+  float pcm[8] = {0};
+  CHECK(le_engine_export_track_lane(e, 1, 0, pcm, 8) == 8);
+  CHECK(fabsf(pcm[1] - 0.3f) < 1e-6f);
+  CHECK(fabsf(pcm[7]) < 1e-6f);
 
   CHECK(le_perf_disarm(e) == LE_OK);
   char log_path[700];
@@ -30553,10 +30388,9 @@ static void test_one_shot_multiple_stops_after_its_own_laps(void) {
   float out[64];
   le_snapshot s;
   record_base_loop(e, 1.0f);
-  CHECK(le_engine_set_default_multiple(e, 2) == LE_OK);
   le_engine_record(e, 1);
   process_const(e, 2.0f, 2 * LOOP_N, out);
-  le_engine_record(e, 1); /* shared ×2, at the wrap */
+  le_engine_record(e, 1); /* finalize at a wrap -> a 2x take, segment 0 */
   drain(e);
   le_engine_get_snapshot(e, &s);
   CHECK(s.tracks[1].state == LE_TRACK_PLAYING);
@@ -30948,8 +30782,7 @@ static void test_one_shot_wrap_mid_overdub_logs_stop_no_record_end(void) {
  * non-primary tracks snap their DEFINING recording to the nearest of
  * {1/4, 1/2, 1, 2, 4} times the primary's length once a primary is crowned
  * AND established (has content, exactly one base loop); with no primary
- * yet, Sync still rounds a later take up to whole base loops. Multi does
- * not: Auto stays on the shared span. Band shares this
+ * yet, Sync behaves exactly like Multi (AUTO round-up). Band shares this
  * SAME primary/multiple-division machinery (le_sync_quantize_active checks
  * BAND too), but its ADDITIONAL independently start/stoppable section
  * tracks are a follow-on part (B3b) — see the B3 PR notes. */
@@ -31246,11 +31079,10 @@ static void test_looper_mode_gate_measures_spans(void) {
   float out[64];
   le_snapshot s;
   record_loop_on(e, 0); /* SB_BASE */
-  /* A second take at the shared ×2, not an Auto round-up. */
-  CHECK(le_engine_set_default_multiple(e, 2) == LE_OK);
+  /* A second take spanning two base loops. */
   le_engine_record(e, 1);
   process_const(e, 0.5f, SB_BASE + SB_BASE / 2, out);
-  le_engine_record(e, 1); /* shared ×2 */
+  le_engine_record(e, 1); /* auto rounds up to 2 loops */
   drain(e);
   le_engine_get_snapshot(e, &s);
   CHECK(s.tracks[1].length_frames == 2 * SB_BASE);
@@ -31273,7 +31105,7 @@ static void test_looper_mode_gate_measures_spans(void) {
   CHECK(s.tracks[0].multiple == 1);
   CHECK(s.tracks[1].multiple == 2);
   CHECK(s.tracks[1].length_frames == 2 * SB_BASE); /* unchanged audio span */
-  /* Back to Multi fits too: an explicit ×2 is a whole multiple of the span. */
+  /* Back to Multi fits too: a 2x take is what Multi itself records. */
   CHECK(le_engine_looper_mode_gate(e, LE_LOOPER_MODE_MULTI) ==
         LE_MODE_GATE_OPEN);
   le_engine_destroy(e);
@@ -31758,18 +31590,17 @@ static void test_freeze_void_take_keeps_nothing(void) {
   le_engine_destroy(e);
 }
 
-/* Multi takes whole multiples of its shortest take back (an explicit shared
- * multiple records them); Sync takes the played divisions. */
+/* Multi takes whole multiples of its shortest take back (its own finalize
+ * records them); Sync takes the played divisions. */
 static void test_looper_mode_gate_multiples_and_divisions(void) {
   printf("test_looper_mode_gate_multiples_and_divisions\n");
   le_engine* e = make_configured_engine();
   float out[64];
   le_snapshot s;
   record_loop_on(e, 0); /* SB_BASE */
-  CHECK(le_engine_set_default_multiple(e, 2) == LE_OK);
   le_engine_record(e, 1);
   process_const(e, 0.5f, SB_BASE + 1, out);
-  le_engine_record(e, 1); /* shared ×2 */
+  le_engine_record(e, 1); /* rounds up to 2 base loops */
   drain(e);
   le_engine_get_snapshot(e, &s);
   CHECK(s.tracks[1].length_frames == 2 * SB_BASE);
@@ -32515,8 +32346,10 @@ static void test_crown_primary_re_crown_changes_it(void) {
 }
 
 /* D16 fallback, inert-outside-Sync/Band leg: in MULTI mode a crowned
- * primary has NO effect on another track's finalize. 1.5 base loops stay
- * on the shared span (one base loop), and the track is not a Sync division. */
+ * primary has NO effect on another track's finalize -- it keeps today's
+ * AUTO round-up, never the nearest-ratio snap (which would behave
+ * differently here: 1.5 base loops rounds DOWN to 1 under nearest-log2
+ * matching, but Multi's AUTO always rounds UP to 2). */
 static void test_crown_primary_inert_outside_sync_band(void) {
   printf("test_crown_primary_inert_outside_sync_band\n");
   le_engine* e = make_configured_engine();
@@ -32537,9 +32370,9 @@ static void test_crown_primary_inert_outside_sync_band(void) {
   le_snapshot s;
   le_engine_get_snapshot(e, &s);
   CHECK(s.looper_mode == LE_LOOPER_MODE_MULTI);
-  CHECK(s.tracks[1].multiple == 1); /* shared span, not a Sync ratio */
+  CHECK(s.tracks[1].multiple == 2);          /* AUTO round-up, unaffected */
   CHECK(s.tracks[1].sync_divisor == 0);
-  CHECK(s.tracks[1].length_frames == SB_BASE);
+  CHECK(s.tracks[1].length_frames == 2 * SB_BASE);
 
   le_engine_destroy(e);
 }
@@ -40886,7 +40719,6 @@ int main(void) {
   SHARD(test_latency_compensation);
   SHARD(test_overdub_punch_no_click);
   SHARD(test_take_stops_early_no_silence_cut);
-  SHARD(test_multi_auto_wrap_fades_the_extra_lap);
   SHARD(test_take_taper_threshold_leaves_short_takes_alone);
   SHARD(test_take_taper_follows_a_wrapped_fixed_multiple_take);
   SHARD(test_take_taper_rec_dub_continues_without_a_dip);
@@ -40907,8 +40739,6 @@ int main(void) {
   SHARD(test_record_is_exclusive);
   SHARD(test_loop_multiple_records_two_loops);
   SHARD(test_loop_multiple_rounds_up_partial);
-  SHARD(test_multi_cross_downbeat_stays_on_the_span);
-  SHARD(test_multi_length_edit_keeps_one_span);
   SHARD(test_new_track_records_mid_loop);
   SHARD(test_fixed_multiple_mid_loop_take_keeps_wrap);
   SHARD(test_transport_resets_when_all_stopped);

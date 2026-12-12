@@ -70,25 +70,6 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 ---
 
-## December 2026 Multi tracks share one length
-
-- In Multi, every later track uses the one Later tracks multiple. Auto
-  (`default_multiple` 0) records on the master's span and waits for the
-  press: the write head wraps inside that span, and the take finalizes at
-  one base loop. An explicit ×1, ×2 or ×3 is that many base loops on every
-  later track, and still auto-finalizes into overdub. A saved
-  `track_multiple.N` stays stored and is not applied while the mode is
-  Multi.
-- Foot Multiply or Divide, and an undo that would restore another length,
-  is refused (`LE_ERR_MODE_MISMATCH`) when another populated track does not
-  already have that length. A sole track can still re-clock. Switching
-  into Multi still accepts a whole multiple of the shortest take, so an
-  explicit ×2 and a saved session still fit.
-- Sync and Band still snap later tracks to 1/4, 1/2, 1, 2 or 4 of the
-  primary and ignore the Later tracks control once that primary exists.
-  Song is one section at a time with its own lengths. Free keeps
-  independent clocks. Those paths are unchanged.
-
 ## December 2026 Console firmware reads MODE on GP5 again (firmware 2.9)
 
 - The built v3 console board wires SW_MODE to GP5 (Pico pin 7). Firmware 2.4

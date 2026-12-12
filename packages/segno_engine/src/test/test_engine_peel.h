@@ -490,7 +490,6 @@ static void test_peel_lanes_and_multiple(void) {
     process_const(e, 1.0f, LOOP_N, out);
     le_engine_record(e, 0);
     drain(e);
-    CHECK(le_engine_set_default_multiple(e, 2) == LE_OK);
     le_engine_record(e, 1);
     process_const(e, 2.0f, LOOP_N, out);
     process_const(e, 3.0f, LOOP_N, out);

@@ -18,10 +18,9 @@ import 'package:segno/looper/view/loop_settings/loop_track_names.dart';
 /// The most bars a fixed length preset can hold (the engine's 1..64).
 const int kMaxLengthPresetBars = 64;
 
-/// The later-track lengths the Defaults scope offers. In Multi every track
-/// shares this: `0` (Auto) is the first loop, and the rest are that many
-/// times the first loop on every later track. Three, because a longer
-/// multiple is a length set on the track itself outside Multi.
+/// The later-track lengths the Defaults scope offers: `0` is Auto (round up
+/// to whole base loops), the rest fixed multiples of the base loop. Three,
+/// because a longer multiple is a length set on the track itself.
 const List<int> kDefaultMultiples = [0, 1, 2, 3];
 
 /// What the Recording tab reads off the looper.
