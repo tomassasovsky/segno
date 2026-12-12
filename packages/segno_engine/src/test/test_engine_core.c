@@ -4951,9 +4951,6 @@ static void test_multi_take_is_one_loop(void) {
   process_const(e, 1.0f, LOOP_N, out);
   le_engine_record(e, 0);
   drain(e);
-  /* A saved Later tracks multiple and a track's own do not apply in Multi. */
-  CHECK(le_engine_set_default_multiple(e, 2) == LE_OK);
-  CHECK(le_engine_set_track_multiple(e, 1, 3) == LE_OK);
 
   le_engine_record(e, 1);
   process_const(e, 2.0f, LOOP_N, out); /* one loop: finishes by itself */
@@ -5123,7 +5120,6 @@ static void test_fixed_multiple_mid_loop_take_keeps_wrap(void) {
   le_engine_record(e, 0); /* finalize */
   drain(e);
   le_engine_set_track_mute(e, 0, 1);
-  CHECK(le_engine_set_default_multiple(e, 1) == LE_OK);
   drain(e);
 
   /* From mid-loop (pos 2), record exactly one base loop on track 1: 2.0 for
@@ -6897,7 +6893,6 @@ static void test_capture_viz_settles_over_master(void) {
   float viz[LE_VIZ_POINTS];
 
   tg_record_defining_loop(e, 4000);
-  CHECK(le_engine_set_track_multiple(e, 1, 1) == LE_OK);
   tg_advance(e, 1000); /* the press lands a quarter into the cycle */
   le_engine_record(e, 1);
   tg_feed(e, 0.0f, 1000);
@@ -15984,7 +15979,6 @@ static void test_new_track_autofinish_overdubs_with_rec_dub_off(void) {
 
   /* tr1 is one base loop long and auto-finishes with no second press: it must
    * land in OVERDUBBING, not PLAYING. */
-  le_engine_set_track_multiple(e, 1, 1);
   le_engine_record(e, 1);
   drain(e);
   process_const(e, 2.0f, LOOP_N, out); /* exactly one base loop -> auto-finish */
@@ -16059,7 +16053,6 @@ static void test_new_track_first_wrap_is_undoable_layer(void) {
   drain(e);
 
   /* tr1: one base loop, auto-finalizes into overdub with no second press. */
-  le_engine_set_track_multiple(e, 1, 1);
   le_engine_record(e, 1);              /* non-defining capture pre-arms a shadow */
   drain(e);
   process_const(e, 2.0f, LOOP_N, out); /* one base loop -> auto-finish into overdub */
@@ -16197,7 +16190,6 @@ static void test_first_wrap_prearm_footprint_bounded(void) {
    * atomic, which stays stale until the audio thread applies that CLEAR. */
   le_engine* e3 = le_engine_create();
   le_engine_configure(e3, 48000, 1, 1, cap);
-  le_engine_set_default_multiple(e3, 2); /* fixed multiple, rec/dub off */
   drain(e3);
   le_engine_record(e3, 0);
   process_const(e3, 1.0f, LOOP_N, out);
@@ -20554,7 +20546,6 @@ static void test_record_image_fresh_capture_admits_first_shadow(void) {
       }
       CHECK(le_engine_commit_session(e, 1024, 0) == LE_OK);
       CHECK(le_engine_play(e, 0) == LE_OK);
-      CHECK(le_engine_set_track_multiple(e, 1, 1) == LE_OK);
       CHECK(le_engine_set_lane_input(e, 1, 0, 0) == LE_OK);
       drain(e);
       if (previous_take) {
@@ -21183,7 +21174,6 @@ static void test_record_image_deferred_shadow_survives_until_capture(void) {
       for (int i = 0; i < 1024; ++i) pcm[i] = .05f;
       CHECK(le_engine_import_track(e, 0, pcm, 1024) == LE_OK);
       CHECK(le_engine_commit_session(e, 1024, 0) == LE_OK);
-      CHECK(le_engine_set_track_multiple(e, 1, 1) == LE_OK);
       CHECK(le_engine_set_lane_input(e, 1, 0, 0) == LE_OK);
       CHECK(le_engine_play(e, 0) == LE_OK);
       CHECK(timing_gate(e, !sound) == LE_OK);
@@ -30172,7 +30162,7 @@ static void test_one_shot_persists_through_clear_reset_by_configure(void) {
   CHECK(s.tracks[0].one_shot == 1);
 
   /* A full reconfigure DOES reset it, exactly like a_length_preset_bars /
-   * target_multiple / track_quantize -- the "fresh engine" boundary. */
+   * track_quantize -- the "fresh engine" boundary. */
   CHECK(le_engine_configure(e, 1000, 1, 1, 20000) == LE_OK);
   le_engine_get_snapshot(e, &s);
   CHECK(s.tracks[0].one_shot == 0);
@@ -32858,41 +32848,54 @@ static void test_sync_capacity_clamp_stays_on_sync_lengths(void) {
   le_engine_destroy(e);
 }
 
-/* SEG-200: with the primary cleared, Sync's quantize is off and a later
- * take starts at the press, but it still lands on a length Sync allows.
- * Auto rounds UP to 1, 2 or 4 loops (3 loops is x4, never x3) and a forced
- * x3 drops to x2, ending after two loops. The rig it leaves commits again. */
-static void test_sync_take_without_a_primary_keeps_sync_lengths(void) {
-  printf("test_sync_take_without_a_primary_keeps_sync_lengths\n");
-  for (int forced = 0; forced < 2; ++forced) {
+/* SEG-200 D6: there is no per-track multiple. A later take records one
+ * loop in Multi and Auto in every other mode, where the mode then decides
+ * its length. */
+static void test_later_take_multiple_follows_the_mode(void) {
+  printf("test_later_take_multiple_follows_the_mode\n");
+  static const int32_t modes[] = {LE_LOOPER_MODE_MULTI, LE_LOOPER_MODE_SYNC,
+                                  LE_LOOPER_MODE_SONG, LE_LOOPER_MODE_BAND,
+                                  LE_LOOPER_MODE_FREE};
+  for (size_t i = 0; i < sizeof modes / sizeof modes[0]; ++i) {
     le_engine* e = make_configured_engine();
-    CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+    CHECK(le_engine_set_looper_mode(e, modes[i]) == LE_OK);
     drain(e);
-    sb_make_primary_ex(e, 0, SB_BASE, 0.0f);
-    sb_arm_and_start(e, 1);
-    feed_const(e, 1.0f, SB_BASE, NULL, NULL);
-    le_engine_record(e, 1);
-    drain(e);
-    CHECK(le_engine_clear(e, 0) == LE_OK);
-    drain(e);
-    CHECK(!le_sync_quantize_active(e, 2));
-    if (forced) CHECK(le_engine_set_track_multiple(e, 2, 3) == LE_OK);
-    drain(e);
-    CHECK(le_engine_record(e, 2) == LE_OK);
-    feed_const(e, 0.5f, 3 * SB_BASE, NULL, NULL);
-    CHECK(le_engine_record(e, 2) == LE_OK);
-    drain(e);
-    le_snapshot s;
-    le_engine_get_snapshot(e, &s);
-    const int32_t k = forced ? 2 : 4;
-    CHECK(s.master_length_frames == SB_BASE);
-    CHECK(s.tracks[2].sync_divisor == 0);
-    CHECK(s.tracks[2].multiple == k);
-    CHECK(s.tracks[2].length_frames == k * SB_BASE);
-    CHECK(le_mode_span_fits(LE_LOOPER_MODE_SYNC, SB_BASE,
-                            s.tracks[2].length_frames));
+    CHECK(le_effective_multiple(e) ==
+          (modes[i] == LE_LOOPER_MODE_MULTI ? 1 : 0));
     le_engine_destroy(e);
   }
+}
+
+/* SEG-200: with the primary cleared, Sync's quantize is off and a later
+ * take starts at the press, but it still lands on a length Sync allows.
+ * Auto rounds UP to 1, 2 or 4 loops (3 loops is x4, never x3). The rig it
+ * leaves commits again. */
+static void test_sync_take_without_a_primary_keeps_sync_lengths(void) {
+  printf("test_sync_take_without_a_primary_keeps_sync_lengths\n");
+  le_engine* e = make_configured_engine();
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  drain(e);
+  sb_make_primary_ex(e, 0, SB_BASE, 0.0f);
+  sb_arm_and_start(e, 1);
+  feed_const(e, 1.0f, SB_BASE, NULL, NULL);
+  le_engine_record(e, 1);
+  drain(e);
+  CHECK(le_engine_clear(e, 0) == LE_OK);
+  drain(e);
+  CHECK(!le_sync_quantize_active(e, 2));
+  CHECK(le_engine_record(e, 2) == LE_OK);
+  feed_const(e, 0.5f, 3 * SB_BASE, NULL, NULL);
+  CHECK(le_engine_record(e, 2) == LE_OK);
+  drain(e);
+  le_snapshot s;
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.master_length_frames == SB_BASE);
+  CHECK(s.tracks[2].sync_divisor == 0);
+  CHECK(s.tracks[2].multiple == 4);
+  CHECK(s.tracks[2].length_frames == 4 * SB_BASE);
+  CHECK(le_mode_span_fits(LE_LOOPER_MODE_SYNC, SB_BASE,
+                          s.tracks[2].length_frames));
+  le_engine_destroy(e);
 }
 
 /* SEG-200: a no-primary Sync take pressed late in the loop keeps all it
@@ -33776,11 +33779,9 @@ static void test_band_handoff_grid_arms_and_closing_takes(void) {
     drain(e);
     CHECK(le_engine_stop_track(e, 2) == LE_OK);
     drain(e);
-    /* Section 1's first take, from a top, with a fixed multiple of one: it
-     * closes by itself on the next top, the frame its lap edge also reads,
-     * so the handoff must not take that edge as the take's end. */
-    CHECK(le_engine_set_track_multiple(e, 1, 1) == LE_OK);
-    drain(e);
+    /* Section 1's first take, from a top: an Auto take ends by itself at
+     * four loops (SEG-200), on a top, the frame its lap edge also reads, so
+     * the handoff must not take that edge as the take's end. */
     sb_arm_and_start(e, 1);
     CHECK(le_engine_play(e, 2) == LE_OK); /* waits for it */
     drain(e);
@@ -33788,21 +33789,21 @@ static void test_band_handoff_grid_arms_and_closing_takes(void) {
     CHECK(s.song_queued_track == 2 && s.song_queue_record == 0);
     int frames = 0;
     while (load_i32(&e->tracks[1].a_state) == LE_TRACK_RECORDING &&
-           frames < 2 * SB_BASE) {
+           frames < 8 * SB_BASE) {
       process_const(e, 2.0f, 1, out);
       ++frames;
     }
-    CHECK(frames == SB_BASE); /* closed by itself on the top */
+    CHECK(frames == 4 * SB_BASE); /* closed by itself on the top */
     CHECK(e->clock.position == 0);
     /* The closed take sounds a whole lap before section 2 replaces it. */
     int sounded = 0;
     while ((load_i32(&e->tracks[1].a_state) == LE_TRACK_PLAYING ||
             load_i32(&e->tracks[1].a_state) == LE_TRACK_OVERDUBBING) &&
-           sounded < 4 * SB_BASE) {
+           sounded < 16 * SB_BASE) {
       tg_advance(e, 1);
       ++sounded;
     }
-    CHECK(sounded == SB_BASE);
+    CHECK(sounded == 4 * SB_BASE);
     CHECK(load_i32(&e->tracks[1].a_state) == LE_TRACK_STOPPED);
     CHECK(load_i32(&e->tracks[2].a_state) == LE_TRACK_PLAYING);
     le_engine_destroy(e);
@@ -41635,6 +41636,7 @@ int main(void) {
   SHARD(test_sync_nonprimary_snaps_up_to_nearest_multiple);
   SHARD(test_sync_round_up_finalize_respects_max_loop_frames);
   SHARD(test_sync_capacity_clamp_stays_on_sync_lengths);
+  SHARD(test_later_take_multiple_follows_the_mode);
   SHARD(test_sync_take_without_a_primary_keeps_sync_lengths);
   SHARD(test_sync_take_without_a_primary_keeps_a_late_press);
   SHARD(test_sync_late_take_folds_into_one_loop);

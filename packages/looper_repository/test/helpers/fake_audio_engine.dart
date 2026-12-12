@@ -859,8 +859,6 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
     return EngineResult.ok;
   }
 
-  final Map<int, int> trackMultiple = {};
-  int? lastDefaultMultiple;
   bool? lastRecDub;
   bool? lastAutoRecord;
   double? lastMasterGain;
@@ -868,19 +866,7 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
   /// Every gain [setMasterGain] was sent, in order.
   final List<double> masterGains = [];
 
-  @override
-  EngineResult setTrackMultiple({required int channel, required int multiple}) {
-    trackMultiple[channel] = multiple;
-    calls.add('setTrackMultiple');
-    return EngineResult.ok;
-  }
 
-  @override
-  EngineResult setDefaultMultiple({required int multiple}) {
-    lastDefaultMultiple = multiple;
-    calls.add('setDefaultMultiple');
-    return EngineResult.ok;
-  }
 
   @override
   EngineResult setRecDub({required bool enabled}) {

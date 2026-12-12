@@ -886,7 +886,6 @@ static void test_take_pressed_at_the_loop_end_wraps_faulted_in(void) {
   le_engine* e = le_engine_create();
   CHECK(le_engine_configure(e, rate, 2, 2, rate * 60) == LE_OK);
   CHECK(set_lane_count_and_publish(e, 1, 2) == LE_OK);
-  CHECK(le_engine_set_track_multiple(e, 1, 1) == LE_OK);
   rt_audio_thread a;
   CHECK(rt_audio_start(&a, e));
   CHECK(le_engine_record(e, 0) == LE_OK);
