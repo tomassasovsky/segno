@@ -49,9 +49,9 @@
 
 CI was green at this commit, the Linux prefaulter test included.
 
-- **R2-1 (important)** With a primary, a Sync take pressed late in the loop rounds down by its head position and loses what lies past the kept length. A take pressed at 55% and stopped at 80% becomes a half of silence. A take pressed at 90% and held for 0.8 loops becomes ×1 and loses 0.7 loops. **Open:** the owner chooses the fix.
-- **R2-2 (important)** Without a primary, an Auto take in Sync or Band keeps recording past 4 loops, and finalize keeps only the first 4. **Open.**
-- **R2-3 (nit)** The record-start comment says Sync and Band round up. That holds only without a primary. **Open.**
+- **R2-1 (important)** With a primary, a Sync take started mid-loop rounds down by its head position and loses what lies past the kept length. A take in Sync with a primary waits for the primary's loop top, except a sound start, which begins at the first sounding frame. **Fixed:** the owner chose to wrap. The length now follows the played duration, and the fold moves what the head wrote past it to the loop's start, in bounded runs per block while the track holds `a_layer_in_flight`. Covered by `test_sync_late_take_folds_into_one_loop`, `test_sync_late_take_folds_into_a_half` and `test_sync_long_fold_stays_ahead_of_playback`.
+- **R2-2 (important)** Without a primary, an Auto take in Sync or Band kept recording past 4 loops, and finalize kept only the first 4. **Fixed:** an Auto take in Sync or Band ends at four loops, into overdub, as a fixed ×4 does. Covered by `test_sync_auto_take_ends_at_four_loops`, with and without a primary.
+- **R2-3 (nit)** The record-start comment said Sync and Band round up. **Fixed.**
 - **R2-4 (nit)** The Later tracks note is wrong for Multi and Sync. Same as CR-4: part 3.
 - **R2-5 (nit)** A ¼ Sync session reports as corrupt layers. Part 3 maps it to the mode notice.
 - **R2-6 (nit)** The note's text changed without a Penpot edit. Part 3 removes the row with its design PR.

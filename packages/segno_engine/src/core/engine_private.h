@@ -2002,6 +2002,30 @@ typedef struct le_track {
   int32_t seam_capture;
   int32_t seam_len;
 
+  /* The Sync fold (SEG-200), audio-thread-owned. A Sync take with a primary
+   * gets the length its played duration rounds to, and the part of it the
+   * phase-locked head wrote past that length moves into the length, as a
+   * fixed multiple's write head would have wrapped it. The move runs in
+   * bounded runs per block (le_fold_step), in the order playback and the
+   * dub's write head reach the destinations, and holds a_layer_in_flight
+   * until it is done, so nothing reads or edits the half-moved slot.
+   *   fold_left   destination positions still to visit (0: no fold);
+   *   fold_q      the next destination position, in [0, fold_len);
+   *   fold_len    the take's length L;
+   *   fold_src0   the take's first frame's index (record_start - offset);
+   *   fold_kept   how many of the take's frames L keeps (<= L);
+   *   fold_wrap   the write head's own wrap (a fixed multiple's), 0 for none;
+   *   fold_slot   the live slot it moves within;
+   *   fold_owns_flight  the fold set a_layer_in_flight, not a dub session. */
+  int32_t fold_left;
+  int32_t fold_q;
+  int32_t fold_len;
+  int32_t fold_src0;
+  int32_t fold_kept;
+  int32_t fold_wrap;
+  int32_t fold_slot;
+  int32_t fold_owns_flight;
+
   /* Audio-thread-owned shadow of a_state as of the previous frame that ran
    * mix_tracks_frame, used ONLY to spot the edge out of sounding (slice 3e).
    * The engine has no single place a track stops — a stop press, a finalize,
@@ -2540,6 +2564,8 @@ enum {
                              * frames c */
   LE_HEARD_REC_COPY,        /* le_dub_stop_tail's copy: live slot -> shadow
                              * slot2, from a, k frames b, len c */
+  LE_HEARD_REC_MOVE,        /* the Sync fold's run (le_fold_step): slot,
+                             * from a to b, frames c */
 };
 
 typedef struct le_heard_rec {

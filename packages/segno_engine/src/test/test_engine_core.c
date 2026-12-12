@@ -32779,6 +32779,190 @@ static void test_sync_take_without_a_primary_keeps_a_late_press(void) {
   le_engine_destroy(e);
 }
 
+/* SEG-200 fold fixture: a Sync rig at 1000 Hz whose crowned primary,
+ * track 0, is a silent [len]-frame loop, with Record start set to sound. A
+ * later take normally waits for the primary's loop top; a sound start does
+ * not, so it can begin mid-loop. */
+static le_engine* fold_make_engine(int32_t len, int32_t cap) {
+  le_engine* e = tg_make_engine_cap(1000, cap);
+  le_engine_set_tempo(e, 120.0f);
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  drain(e);
+  CHECK(le_engine_crown_primary(e, 0) == LE_OK);
+  drain(e);
+  tg_advance(e, 1);
+  tg_record_defining_loop(e, len);
+  CHECK(record_start_sound(e, 1) == LE_OK);
+  CHECK(le_sync_quantize_active(e, 1));
+  CHECK(load_i32(&e->a_record_offset) == 0);
+  return e;
+}
+
+/* Arms track 1's sound start at master position [at]; the next sounding
+ * frame starts the take. */
+static void fold_arm_at(le_engine* e, int32_t at) {
+  qa_advance_to(e, 0.0f, at);
+  CHECK(le_engine_record(e, 1) == LE_OK);
+  drain(e);
+  le_snapshot s;
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.tracks[1].pending == 1);
+}
+
+/* How many of dst[from, to) are [v]. */
+static int fold_count(const float* dst, int from, int to, float v) {
+  int n = 0;
+  for (int i = from; i < to; ++i) n += fabsf(dst[i] - v) < 1e-6f;
+  return n;
+}
+
+/* SEG-200, the fold: a Sync take started late in the loop gets the length
+ * it was PLAYED for, and what the phase-locked head wrote past that length
+ * moves to the loop's start. A whole loop played from 2250 of 3000 is x1
+ * (the head reached 1.75 loops, which the 7/8 rule on the head would have
+ * made x2), with the part played after the loop top at [0, 2250). */
+static void test_sync_late_take_folds_into_one_loop(void) {
+  printf("test_sync_late_take_folds_into_one_loop\n");
+  le_engine* e = fold_make_engine(3000, 20000);
+  le_snapshot s;
+  fold_arm_at(e, 2250);
+  qa_advance_to(e, 2.0f, 0);    /* sounds at once: 750 frames to the top */
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.tracks[1].state == LE_TRACK_RECORDING);
+  qa_advance_to(e, 3.0f, 2250); /* 2250 more: one whole loop played */
+  CHECK(le_engine_record(e, 1) == LE_OK);
+  drain(e);
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.tracks[1].state == LE_TRACK_PLAYING);
+  CHECK(s.tracks[1].sync_divisor == 0);
+  CHECK(s.tracks[1].multiple == 1);
+  CHECK(s.tracks[1].length_frames == 3000);
+  CHECK(e->tracks[1].fold_left == 0);
+  static float dst[3000];
+  qa_advance_to(e, 0.0f, 0);
+  qa_capture_out(e, dst, 3000);
+  CHECK(fold_count(dst, 2, 2248, 3.0f) == 2246);    /* moved */
+  CHECK(fold_count(dst, 2252, 3000, 2.0f) == 748);  /* in place */
+  le_engine_destroy(e);
+}
+
+/* SEG-200, the fold into a half: a take started at 1875 of 3000 and played
+ * for 375 frames is a half (1500 frames), but the head wrote it at
+ * [1875, 2250), wholly past the half. The fold moves it to [375, 750), so
+ * the half is not silence. */
+static void test_sync_late_take_folds_into_a_half(void) {
+  printf("test_sync_late_take_folds_into_a_half\n");
+  le_engine* e = fold_make_engine(3000, 20000);
+  le_snapshot s;
+  fold_arm_at(e, 1875);
+  qa_advance_to(e, 2.0f, 2250);
+  CHECK(le_engine_record(e, 1) == LE_OK);
+  drain(e);
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.tracks[1].state == LE_TRACK_PLAYING);
+  CHECK(s.tracks[1].sync_divisor == 2);
+  CHECK(s.tracks[1].length_frames == 1500);
+  static float dst[3000];
+  qa_advance_to(e, 0.0f, 0);
+  qa_capture_out(e, dst, 3000);
+  /* Inside #730's 10-frame fades, on both laps of the half. */
+  for (int lap = 0; lap < 2; ++lap) {
+    const int o = lap * 1500;
+    CHECK(fold_count(dst, o + 388, o + 737, 2.0f) == 349);
+    CHECK(fold_count(dst, o, o + 372, 0.0f) == 372);
+    CHECK(fold_count(dst, o + 753, o + 1500, 0.0f) == 747);
+  }
+  le_engine_destroy(e);
+}
+
+/* SEG-200, a fold longer than one callback's budget: it runs over several
+ * blocks, holds the track in flight until it is done, and playback never
+ * meets a destination it has not filled. 80000 frames, played from 70000:
+ * 70000 frames move to [0, 70000). */
+static void test_sync_long_fold_stays_ahead_of_playback(void) {
+  printf("test_sync_long_fold_stays_ahead_of_playback\n");
+  const int32_t len = 80000, at = 70000;
+  le_engine* e = fold_make_engine(len, 200000);
+  le_snapshot s;
+  fold_arm_at(e, at);
+  qa_advance_to(e, 2.0f, 0);
+  qa_advance_to(e, 3.0f, at);
+  CHECK(le_engine_record(e, 1) == LE_OK);
+  drain(e);
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.tracks[1].state == LE_TRACK_PLAYING);
+  CHECK(s.tracks[1].length_frames == len);
+  CHECK(e->tracks[1].fold_left > 0); /* still moving */
+  CHECK(load_i32(&e->tracks[1].a_layer_in_flight) == 1);
+  static float dst[80000];
+  qa_capture_out(e, dst, len); /* from 70000: its own part, then the moved */
+  CHECK(fold_count(dst, 2, len - at - 2, 2.0f) == len - at - 4);
+  CHECK(fold_count(dst, len - at + 2, len - 2, 3.0f) == at - 4);
+  CHECK(e->tracks[1].fold_left == 0);
+  CHECK(load_i32(&e->tracks[1].a_layer_in_flight) == 0);
+  le_engine_destroy(e);
+}
+
+/* SEG-200: four loops is the longest Sync length, so an Auto take ends
+ * there by itself, into overdub, as a fixed x4 does, instead of recording
+ * audio its finalize would drop. With a primary the four loops are played
+ * time (the fold places a take started at 1500); without one, the head
+ * must reach the fourth loop's end. */
+static void test_sync_auto_take_ends_at_four_loops(void) {
+  printf("test_sync_auto_take_ends_at_four_loops\n");
+  {
+    le_engine* e = fold_make_engine(3000, 20000);
+    le_snapshot s;
+    fold_arm_at(e, 1500);
+    feed_const(e, 2.0f, 4 * 3000 - 10, NULL, NULL);
+    le_engine_get_snapshot(e, &s);
+    CHECK(s.tracks[1].state == LE_TRACK_RECORDING);
+    feed_const(e, 2.0f, 20, NULL, NULL);
+    le_engine_get_snapshot(e, &s);
+    CHECK(s.tracks[1].state == LE_TRACK_OVERDUBBING);
+    CHECK(s.tracks[1].multiple == 4);
+    CHECK(s.tracks[1].length_frames == 4 * 3000);
+    feed_const(e, 0.0f, 64, NULL, NULL);
+    static float dst[12000];
+    qa_capture_out(e, dst, 12000);
+    int ok = 0;
+    /* No silence anywhere in the four loops: the take before the press
+     * position was folded to the start (the dub's own few frames of input
+     * add on top of it). */
+    for (int i = 0; i < 12000; ++i) ok += dst[i] > 1.9f;
+    printf("  four-loop frames sounding: %d of 12000\n", ok);
+    CHECK(ok >= 12000 - 2); /* the trigger's frame */
+    le_engine_destroy(e);
+  }
+  {
+    const int32_t press = SB_BASE / 2;
+    le_engine* e = make_configured_engine();
+    CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+    drain(e);
+    sb_make_primary_ex(e, 0, SB_BASE, 0.0f);
+    sb_arm_and_start(e, 1);
+    feed_const(e, 0.0f, SB_BASE, NULL, NULL);
+    le_engine_record(e, 1);
+    drain(e);
+    CHECK(le_engine_clear(e, 0) == LE_OK);
+    drain(e);
+    le_snapshot s;
+    le_engine_get_snapshot(e, &s);
+    tg_advance(e, (press - s.master_position_frames + SB_BASE) % SB_BASE);
+    CHECK(!le_sync_quantize_active(e, 2));
+    CHECK(le_engine_record(e, 2) == LE_OK);
+    feed_const(e, 0.5f, 4 * SB_BASE - press - 1, NULL, NULL);
+    le_engine_get_snapshot(e, &s);
+    CHECK(s.tracks[2].state == LE_TRACK_RECORDING);
+    feed_const(e, 0.5f, 1, NULL, NULL);
+    le_engine_get_snapshot(e, &s);
+    CHECK(s.tracks[2].state == LE_TRACK_OVERDUBBING);
+    CHECK(s.tracks[2].multiple == 4);
+    CHECK(s.tracks[2].length_frames == 4 * SB_BASE);
+    le_engine_destroy(e);
+  }
+}
+
 /* BUG 2 fix, GAP 1: an ODD primary length (17) can never tile a division
  * exactly (17 % 2 != 0, let alone % 4) -- le_sync_choose_ratio must fall
  * all the way back to an ordinary 1x multiple rather than ever publish a
@@ -41298,6 +41482,10 @@ int main(void) {
   SHARD(test_sync_capacity_clamp_stays_on_sync_lengths);
   SHARD(test_sync_take_without_a_primary_keeps_sync_lengths);
   SHARD(test_sync_take_without_a_primary_keeps_a_late_press);
+  SHARD(test_sync_late_take_folds_into_one_loop);
+  SHARD(test_sync_late_take_folds_into_a_half);
+  SHARD(test_sync_long_fold_stays_ahead_of_playback);
+  SHARD(test_sync_auto_take_ends_at_four_loops);
   SHARD(test_sync_division_falls_back_on_indivisible_base);
   SHARD(test_sync_nonprimary_division_even_not_multiple_of_four_tiles_exactly);
   SHARD(test_crown_division_track_does_not_corrupt_downstream_quantize);

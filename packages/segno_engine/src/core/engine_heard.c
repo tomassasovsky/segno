@@ -731,6 +731,13 @@ static void le_heard_apply_lane(le_engine* e, int32_t ch, int32_t l,
         }
         break;
       }
+      case LE_HEARD_REC_MOVE: {
+        const int32_t hi = r->a > r->b ? r->a : r->b;
+        if (r->c > 0 && r->a >= 0 && r->b >= 0 && cap - hi >= r->c) {
+          memmove(b + r->b, b + r->a, (size_t)r->c * sizeof(float));
+        }
+        break;
+      }
       default:
         break;
     }
