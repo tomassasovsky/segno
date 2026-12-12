@@ -36,3 +36,11 @@
   - renaming the fixed-multiple taper test;
   - the loosened ticket assertion and the ⅓ row;
   - squash-message hygiene.
+
+## /code-review, round 1 (high), at 594edc0fe
+
+- **CR-1** A Sync take with no primary, pressed mid-loop, rounded down by its phase-locked head and dropped what was played past the loop top. **Fixed** in a1b3c943a: Auto rounds up to 1, 2 or 4 loops. Covered by `test_sync_take_without_a_primary_keeps_a_late_press`.
+- **CR-2** A forced ×3 in Sync with no primary recorded three loops and kept two. **Fixed** in a1b3c943a: `le_effective_multiple` drops a fixed multiple to 4, 2 or 1 in Sync and Band.
+- **CR-3** The commit measures against the master while the gate measures against the crown. **No change:** a switch into Sync or Band sets the master to the crowned track, and every Sync take is measured against the master, so the two cannot disagree on a saved rig.
+- **CR-4** The Later tracks note still says Auto rounds up. **Skipped:** part 3 removes the row and its note, with Penpot.
+- **CR-5** Stale docs about the no-primary fallback. **Fixed**, and the bindings regenerated.
