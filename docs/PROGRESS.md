@@ -88,9 +88,9 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
   settings, sessions, the Recording page row and its Penpot frame), as on
   the Looper X; the DAW export renders a Sync take of 2 or 4 loops that was
   armed at a loop top one loop late, because RECORD_START is logged one
-  frame before the take starts (the multiloop render test was removed until
-  that is fixed). The Recording page's Later tracks note no longer describes
-  Multi.
+  frame before the take starts (the render test of a second track several
+  loops long was removed until that is fixed). The Recording page's Later
+  tracks note no longer describes Multi.
 
 ## December 2026 Console firmware reads MODE on GP5 again (firmware 2.9)
 

@@ -515,12 +515,13 @@ static long rt_run_performance_on(int fork_first, int shielded, long* worst,
   rt_step(&a, fork_first, loop_blocks / 2, 0.0f);
 
   /* A quantized take on track 1: armed now, fired by the callback at the
-   * next loop top, recorded for a loop, finished by the next press. */
+   * next loop top, recorded for one loop (Multi ends it by itself and goes
+   * on into overdub), then the next press ends the overdub. */
   CHECK(timing_gate(e, 1) == LE_OK);
   CHECK(le_engine_record(e, 1) == LE_OK);
   rt_step(&a, fork_first, 2 * loop_blocks, 0.4f);
   le_engine_get_snapshot(e, &s);
-  CHECK(s.tracks[1].state == LE_TRACK_RECORDING);
+  CHECK(s.tracks[1].state == LE_TRACK_OVERDUBBING);
   CHECK(le_engine_record(e, 1) == LE_OK);
   rt_step(&a, fork_first, 2 * loop_blocks, 0.0f);
   le_engine_get_snapshot(e, &s);
