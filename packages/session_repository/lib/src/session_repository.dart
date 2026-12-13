@@ -189,7 +189,6 @@ class SessionSettings {
     this.countInBars = 0,
     this.recDub = false,
     this.autoRecord = false,
-    this.defaultMultiple = 0,
     this.looperMode = LooperMode.multi,
     this.primaryTrack = -1,
     this.trackLevels = const {},
@@ -242,7 +241,6 @@ class SessionSettings {
       countInBars = source.countInBars,
       recDub = source.recDub,
       autoRecord = source.autoRecord,
-      defaultMultiple = source.defaultMultiple,
       looperMode = source.looperMode,
       primaryTrack = source.primaryTrack,
       trackLevels = Map.unmodifiable(source.trackLevels),
@@ -353,9 +351,6 @@ class SessionSettings {
 
   /// Whether sound starts recording.
   final bool autoRecord;
-
-  /// Default track length in base loops; zero is automatic.
-  final int defaultMultiple;
 
   /// The session recording mode.
   final LooperMode looperMode;
@@ -2226,6 +2221,14 @@ class SessionRepository {
             base > 0 &&
             live % base != 0 &&
             live * 2 != base) {
+          // A quarter was a Sync division before SEG-200 dropped it: the
+          // session is whole, it just no longer fits its mode.
+          if (live * 4 == base) {
+            throw SessionModeMismatch(
+              channel: track.channel,
+              reason: 'live length $live is a quarter of the base $base',
+            );
+          }
           throw SessionCorruptLayers(
             channel: track.channel,
             lane: lane.lane,
@@ -2626,7 +2629,6 @@ class SessionRepository {
       countInBars: settings.countInBars,
       recDub: settings.recDub,
       autoRecord: settings.autoRecord,
-      defaultMultiple: settings.defaultMultiple,
       looperMode: snapshot.isRunning
           ? snapshot.looperMode.toRepo
           : settings.looperMode,

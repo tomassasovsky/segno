@@ -3051,24 +3051,19 @@ void main() {
       expect(seen, [false, true]);
     });
 
-    test('rec/dub, auto-record and multiples re-apply on start', () {
+    test('rec/dub and auto-record re-apply on start', () {
       final repo = buildRepo()
         ..setRecDub(enabled: true)
         ..setRecordStartSettings(
           countInBars: 0,
           soundStart: true,
           editKind: RecordStartEditKind.sound,
-        )
-        ..setDefaultMultiple(multiple: 2)
-        ..setTrackMultiple(channel: 1, multiple: 3);
+        );
       expect(engine.lastRecDub, isNull); // not running yet
-      expect(engine.trackMultiple, isEmpty);
 
       repo.startEngine(const EngineConfig());
       expect(engine.lastRecDub, isTrue);
       expect(engine.lastAutoRecord, isTrue);
-      expect(engine.lastDefaultMultiple, 2);
-      expect(engine.trackMultiple[1], 3);
     });
 
     test('setMasterGain is deferred until running, then re-applied', () {
@@ -6048,20 +6043,6 @@ void main() {
       // The lane loaded its own instance and pushed the saved blob to it.
       expect(engine.stateSets, isNotEmpty);
       expect(engine.stateSets.last, [9, 8, 7]);
-    });
-
-    test('clearing a track multiple (0) drops the override', () {
-      final repo = buildRepo()
-        ..startEngine(const EngineConfig())
-        ..setTrackMultiple(channel: 1, multiple: 2);
-      expect(engine.trackMultiple[1], 2);
-
-      repo.setTrackMultiple(channel: 1, multiple: 0);
-      expect(engine.trackMultiple[1], 0);
-
-      engine.trackMultiple.clear();
-      repo.startEngine(const EngineConfig());
-      expect(engine.trackMultiple.containsKey(1), isFalse);
     });
 
     test(

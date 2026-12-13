@@ -238,10 +238,10 @@ void main() {
             clearPollInterval: const Duration(milliseconds: 1),
           ),
           throwsA(
-            isA<StateError>().having(
-              (e) => e.message,
-              'message',
-              contains('modeMismatch'),
+            isA<LooperModeMismatch>().having(
+              (e) => e.result,
+              'result',
+              'modeMismatch',
             ),
           ),
         );

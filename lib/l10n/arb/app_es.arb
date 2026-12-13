@@ -86,14 +86,15 @@
     "sessionLoadSampleRate": "Tiene otra frecuencia de muestreo",
     "sessionLoadNewer": "Es de un Segno más nuevo: actualiza la aplicación.",
     "sessionLoadUnconvertible": "Esta versión no puede convertirla. Quedó sin cambios.",
+    "sessionLoadModeMismatch": "Sus pistas no encajan en su modo. Quedó sin cambios.",
     "sessionErrorUnsupportedVersion": "No se pudo cargar la sesión: se guardó con una versión más reciente de Segno. Actualiza la aplicación e inténtalo de nuevo.",
     "sessionErrorUnconvertible": "No se pudo cargar la sesión: se guardó con una versión anterior de Segno que esta versión no puede convertir. La sesión quedó sin cambios.",
+    "sessionErrorModeMismatch": "No se pudo cargar la sesión: la duración de sus pistas no encaja con su modo de looper. La sesión quedó sin cambios.",
     "sessionBootRecoveryTitle": "Hay que recuperar los ajustes de la sesión",
     "sessionBootRecoveryBody": "La sesión está detenida",
     "sessionErrorGeneric": "La acción de sesión falló: {details}",
     "engineStoppedBanner": "Motor de audio detenido",
     "audioStartingBanner": "El audio se está iniciando…",
-    "loopMultipleLabel": "×{multiple}",
     "trackStateEmpty": "vacío",
     "trackStateRecording": "grabando",
     "trackStateOverdubbing": "sobregrabando",
@@ -543,13 +544,6 @@
         "placeholders": {
             "deviceName": {
                 "type": "String"
-            }
-        }
-    },
-    "@loopMultipleLabel": {
-        "placeholders": {
-            "multiple": {
-                "type": "int"
             }
         }
     },
@@ -1974,8 +1968,6 @@
     "loopLengthNotApplied": "No se aplicó. Duración actual: {current}. Prueba otro número de compases.",
     "loopLengthCapacityNotApplied": "No se aplicó: este ajuste supera la duración máxima del loop. Aumenta el límite en Ajustes, Dispositivo, o elige menos compases. Duración actual: {current}.",
     "loopLengthNoteBars": "{bars, plural, one{Termina tras 1 compás y reproduce.} other{Termina tras {bars} compases y reproduce.}}",
-    "loopDefaultMultipleLabel": "Pistas siguientes",
-    "loopDefaultMultipleNote": "Múltiplos del primer loop. Auto redondea a loops completos.",
     "loopTimingLabel": "Momento de grabación",
     "loopTimingNoteImmediately": "Grabar y overdub responden al pulsar.",
     "loopTimingNoteLoopStart": "Grabar y overdub esperan al próximo inicio del loop. El primer loop sigue a Iniciar grabación.",

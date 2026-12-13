@@ -805,7 +805,6 @@ static void le_engine_reset_runtime(le_engine* engine, int32_t sample_rate,
     atomic_store_explicit(&engine->a_record_timing_track[t], -1,
                           memory_order_seq_cst);
     engine->record_timing_cache.track_timing[t] = -1;
-    engine->target_multiple[t] = 0; /* inherit the global default multiple */
 
     for (int l = 0; l < LE_MAX_LANES; ++l) {
       /* Lane l defaults to recording hardware input channel l; lane 0 thus

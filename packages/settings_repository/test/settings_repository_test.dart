@@ -1680,22 +1680,6 @@ void main() {
     });
   });
 
-  group('track multiple', () {
-    test('defaults to 0 (auto) and round-trips a fixed value', () async {
-      expect(await repository.loadTrackMultiple(0), 0);
-      await repository.saveTrackMultiple(0, 3);
-      expect(await repository.loadTrackMultiple(0), 3);
-    });
-  });
-
-  group('default multiple', () {
-    test('defaults to 0 (auto) and round-trips a fixed value', () async {
-      expect(await repository.loadDefaultMultiple(), 0);
-      await repository.saveDefaultMultiple(2);
-      expect(await repository.loadDefaultMultiple(), 2);
-    });
-  });
-
   group('track record timing override', () {
     test('defaults to null (follow the default) when unset', () async {
       expect(

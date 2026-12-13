@@ -23,6 +23,7 @@ import 'package:looper_repository/src/models/interface_inputs.dart';
 import 'package:looper_repository/src/models/lane.dart';
 import 'package:looper_repository/src/models/latency_result.dart';
 import 'package:looper_repository/src/models/live_source.dart';
+import 'package:looper_repository/src/models/looper_mode_mismatch.dart';
 import 'package:looper_repository/src/models/looper_state.dart';
 import 'package:looper_repository/src/models/looper_values.dart';
 import 'package:looper_repository/src/models/meter_levels.dart';
@@ -528,10 +529,8 @@ class LooperRepository {
     publish: () => _reproject(forcePublication: true),
   );
 
-  /// Per-track forced loop multiples (absent => auto). The global rec/dub and
-  /// auto-record (sound-activated) flags. All re-applied on every (re)start.
-  final Map<int, int> _trackMultiple = {};
-  int _defaultMultiple = 0;
+  /// The global rec/dub and auto-record (sound-activated) flags. Both
+  /// re-applied on every (re)start.
   bool _recDub = false;
   late final _recordStart =
       SettingsReceipt<({int countInBars, bool soundStart})>(
@@ -1869,7 +1868,6 @@ class LooperRepository {
       overdubDecay: _overdubDecay,
       defaultOneShot: defaultOneShot,
       defaultLengthPresetBars: _defaultLengthPreset,
-      defaultMultiple: _defaultMultiple,
       looperMode: _looperMode,
       primaryTrack: live?.primaryTrack ?? _pendingCrown ?? -1,
     );
@@ -2847,7 +2845,6 @@ class LooperRepository {
       overdubDecay: _overdubDecay,
       defaultOneShot: defaultOneShot,
       defaultLengthPresetBars: _defaultLengthPreset,
-      defaultMultiple: _defaultMultiple,
       recordTiming: RecordTiming.of(
         quantize: _quantize,
         division: _quantizeDiv,
@@ -3390,7 +3387,6 @@ class LooperRepository {
       }
       _engine
         ..setRecDub(enabled: _recDub)
-        ..setDefaultMultiple(multiple: _defaultMultiple)
         ..setMasterGain(_engineMasterGain)
         // Master peak limiter on by default: a fresh start resets it to off, so
         // re-assert the cached state here (like the rest) to guard the summed
@@ -3451,10 +3447,6 @@ class LooperRepository {
         _pendingCrown = null;
         _engine.crownPrimary(channel: pendingCrown);
       }
-      _trackMultiple.forEach(
-        (channel, multiple) =>
-            _engine.setTrackMultiple(channel: channel, multiple: multiple),
-      );
       final onceResult = _oneShot.replay();
       if (!onceResult.isOk) {
         stopEngine();
@@ -5444,7 +5436,6 @@ class LooperRepository {
     requireCurrent();
     _requireSessionSetting(setOverdubDecay(rig.overdubDecay));
 
-    _requireSessionSetting(setDefaultMultiple(multiple: rig.defaultMultiple));
     _requireSessionSetting(setRecDub(enabled: rig.recDub));
     _requireSessionSetting(
       setRecordStartSettings(
@@ -5985,6 +5976,12 @@ class LooperRepository {
           base,
           loopBeats: ownClocks ? 0 : rig.gridBeats,
         );
+        // The engine refuses a rig that breaks its mode's lengths; the
+        // session is refused as it is (SEG-200, D3). A saved quarter track,
+        // which no mode allows, is refused earlier, when it is read.
+        if (committed == engine.EngineResult.modeMismatch) {
+          throw LooperModeMismatch(committed.name);
+        }
         if (!committed.isOk) {
           throw StateError('failed to commit the session: ${committed.name}');
         }
@@ -7386,23 +7383,6 @@ class LooperRepository {
   EngineResult finalizeTake({required int channel}) {
     if (!_intendRunning) return EngineResult.ok;
     return _engine.finalizeTake(channel: channel).toRepo;
-  }
-
-  /// Fixes track [channel]'s loop length to [multiple] base loops (`0` = auto).
-  /// Remembered and re-applied on every (re)start.
-  EngineResult setTrackMultiple({required int channel, required int multiple}) {
-    if (multiple <= 0) {
-      _trackMultiple.remove(channel);
-    } else {
-      _trackMultiple[channel] = multiple;
-    }
-    if (!_intendRunning) return EngineResult.ok;
-    return _engine
-        .setTrackMultiple(
-          channel: channel,
-          multiple: multiple <= 0 ? 0 : multiple,
-        )
-        .toRepo;
   }
 
   /// Replaces lane [lane] of track [channel]'s effect chain with [effects]
@@ -10130,20 +10110,6 @@ class LooperRepository {
     }
     _monitorChanged(input);
     return submitted.result;
-  }
-
-  /// Sets the global default loop length for inheriting tracks (`0` = auto).
-  /// Remembered and re-applied on every (re)start.
-  EngineResult setDefaultMultiple({required int multiple}) {
-    if (_intendRunning) {
-      final result = _engine.setDefaultMultiple(
-        multiple: multiple < 0 ? 0 : multiple,
-      );
-      if (!result.isOk) return result.toRepo;
-    }
-    _defaultMultiple = multiple < 0 ? 0 : multiple;
-    _reproject();
-    return EngineResult.ok;
   }
 
   /// Sets the global rec/dub second-press mode. Remembered and re-applied on

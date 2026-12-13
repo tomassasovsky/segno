@@ -352,7 +352,7 @@ static void le_track_prefault_take(le_engine* e, int32_t channel,
   const int32_t master = load_i32(&e->a_master_len);
   const int over = master > 0 && !loop_top;
   const int32_t at = over ? load_i32(&e->a_master_pos) : 0;
-  const int32_t k = le_effective_multiple(e, channel);
+  const int32_t k = le_effective_multiple(e);
   const int64_t wrap64 = over && k >= 1 ? (int64_t)k * master : 0;
   int32_t from = over ? at - le_write_margin(e) : 0;
   if (from < 0) from = 0;
@@ -741,7 +741,7 @@ static int le_capture_may_overdub(le_engine* engine, int32_t channel,
                                   int has_master) {
   if (engine->rec_dub) return 1;
   if (!has_master) return 0;
-  return le_effective_multiple(engine, channel) > 0;
+  return le_effective_multiple(engine) > 0;
 }
 
 /* Pushes onto the redo stack, refusing rather than running off the end.
@@ -4673,23 +4673,6 @@ int32_t le_engine_set_record_start(le_engine* engine, int32_t bars,
     engine->record_start_command = engine->commands_posted;
   }
   return result;
-}
-
-int32_t le_engine_set_track_multiple(le_engine* engine, int32_t channel,
-                                     int32_t multiple) {
-  if (engine == NULL) return LE_ERR_INVALID;
-  if (channel < 0 || channel >= engine->track_count) return LE_ERR_INVALID;
-  /* 0 = inherit the global default; >= 1 fixes the next recording to that many
-   * base loops. Applies to the next finalize; existing content is unchanged. */
-  engine->target_multiple[channel] = multiple < 0 ? 0 : multiple;
-  return LE_OK;
-}
-
-int32_t le_engine_set_default_multiple(le_engine* engine, int32_t multiple) {
-  if (engine == NULL) return LE_ERR_INVALID;
-  /* 0 = auto (round up on stop); >= 1 fixes inheriting tracks to K base loops. */
-  engine->default_multiple = multiple < 0 ? 0 : multiple;
-  return LE_OK;
 }
 
 /* ---- track length presets (A6, D17; see segno_engine_api.h's section doc for
