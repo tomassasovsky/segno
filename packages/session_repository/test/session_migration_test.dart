@@ -18,7 +18,6 @@ const _live = SessionSettings(
   syncTempo: false,
   recDub: true,
   autoRecord: true,
-  defaultMultiple: 4,
   recordTiming: RecordTiming.loopStart,
   trackRecordTimingOverrides: {3: RecordTiming.bar},
   defaultFollowTempo: false,
@@ -166,7 +165,6 @@ void main() {
         expect(session.syncTempo, isFalse);
         expect(session.recDub, isTrue);
         expect(session.autoRecord, isTrue);
-        expect(session.defaultMultiple, 4);
         expect(session.recordTiming, RecordTiming.loopStart);
         // Master had no per-track timing; the live session's does not leak.
         expect(session.trackRecordTimingOverrides, isEmpty);
@@ -288,7 +286,6 @@ void main() {
           // The slices saved record timing but kept the rest global.
           expect(session.recordTiming, RecordTiming.immediately);
           expect(session.recDub, _live.recDub);
-          expect(session.defaultMultiple, _live.defaultMultiple);
         }
       });
     }
@@ -531,14 +528,20 @@ void main() {
         'version': Session.formatVersion,
       });
       // And the session writes back byte for byte what schema 19 wrote,
-      // apart from the version and the new field, which comes last.
+      // apart from the version, the new field, which comes last, and Later
+      // tracks, which is no longer read (SEG-200).
       expect(
         jsonEncode(bundle.session.toJson()),
-        jsonEncode({
-          ...original,
-          'version': Session.formatVersion,
-          'instruments': {'definitions': <Object>[], 'tombstones': <Object>[]},
-        }),
+        jsonEncode(
+          {
+            ...original,
+            'version': Session.formatVersion,
+            'instruments': {
+              'definitions': <Object>[],
+              'tombstones': <Object>[],
+            },
+          }..remove('defaultMultiple'),
+        ),
       );
     });
 
@@ -608,10 +611,11 @@ void main() {
         SessionPatchSound(soundId: 'synth-bass', params: [30, 55, 70]),
         SessionPatchSound(soundId: 'pad', params: [42, 60, 72]),
       ]);
-      // It writes back byte for byte what schema 20 wrote, but the version.
+      // It writes back byte for byte what schema 20 wrote, but the version
+      // and Later tracks, which is no longer read (SEG-200).
       expect(
         jsonEncode(bundle.session.toJson()),
-        jsonEncode({...original, 'version': 21}),
+        jsonEncode({...original, 'version': 21}..remove('defaultMultiple')),
       );
     });
 

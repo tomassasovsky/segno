@@ -596,7 +596,6 @@ void main() {
         clickVolume: 0.4,
         countInBars: 2,
         recDub: true,
-        defaultMultiple: 2,
       );
       final dir = '${tempDir.path}/tempo';
       final session = await repoFor(source).save(dir, settings: settings);
@@ -626,7 +625,6 @@ void main() {
       expect(session.countInBars, 2);
       expect(session.recDub, isTrue);
       expect(session.autoRecord, isFalse);
-      expect(session.defaultMultiple, 2);
     },
   );
 

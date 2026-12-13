@@ -565,7 +565,6 @@ void _fillSessionSettings(Map<String, dynamic> m, SessionMigrationContext c) {
   _fill(m, c, 'syncTempo', live.syncTempo, live: true);
   _fill(m, c, 'recDub', live.recDub, live: true);
   _fill(m, c, 'autoRecord', live.autoRecord, live: true);
-  _fill(m, c, 'defaultMultiple', live.defaultMultiple, live: true);
   _fill(m, c, 'recordTiming', live.recordTiming.name, live: true);
   // Per-track timing did not exist before schema 8 (slices aside): every
   // track followed the global setting, which an empty map reproduces.
