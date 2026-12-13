@@ -18,11 +18,6 @@ import 'package:segno/looper/view/loop_settings/loop_track_names.dart';
 /// The most bars a fixed length preset can hold (the engine's 1..64).
 const int kMaxLengthPresetBars = 64;
 
-/// The later-track lengths the Defaults scope offers: `0` is Auto (round up
-/// to whole base loops), the rest fixed multiples of the base loop. Three,
-/// because a longer multiple is a length set on the track itself.
-const List<int> kDefaultMultiples = [0, 1, 2, 3];
-
 /// What the Recording tab reads off the looper.
 typedef _RecordingValues = ({int count, bool capturing});
 
@@ -83,19 +78,11 @@ class LoopRecordingPage extends StatefulWidget {
   /// The length note, under the length row.
   static const double lengthNoteTop = lengthTop + choiceHeight + 16;
 
-  /// The later-tracks row, under the length note.
-  static const double multipleTop = lengthNoteTop + 29 + 16;
-
-  /// The later-tracks choices' height: compact, so the locked layout still
-  /// ends inside the frame.
-  static const double multipleHeight = 60;
-
-  /// The record timing heading, 16 under the later-tracks row.
-  static const double timingTop = multipleTop + multipleHeight + 16;
+  /// The record timing heading, 16 under the length note.
+  static const double timingTop = lengthNoteTop + 29 + 16;
 
   /// The record timing choices, 16 under the heading. Use default ends on
-  /// the same line as the heading (#1672); on a track scope it rises into
-  /// the band the later-tracks row leaves empty.
+  /// the same line as the heading (#1672).
   static const double timingRowTop = timingTop + 28 + 16;
 
   @override
@@ -105,10 +92,6 @@ class LoopRecordingPage extends StatefulWidget {
 class _LoopRecordingPageState extends State<LoopRecordingPage> {
   /// Where the scoped fields' choices start, after their labels.
   static const double _controlsLeft = 328;
-
-  /// The later-tracks choices' width: four tokens, leaving the rest of the
-  /// row to the note that says what they are multiples of.
-  static const double _multipleWidth = 592;
 
   /// The last Bars choice for each scope, including the defaults (`null`).
   /// Visiting a different track must not rewrite another scope's Auto memory.
@@ -243,7 +226,6 @@ class _LoopRecordingPageState extends State<LoopRecordingPage> {
     final shift = locked ? LoopRecordingPage.lockShift : 0.0;
     const top = LoopRecordingPage.top;
     final lengthTop = LoopRecordingPage.lengthTop + shift;
-    final multipleTop = LoopRecordingPage.multipleTop + shift;
     final timingTop = LoopRecordingPage.timingTop + shift;
     final timingRowTop = LoopRecordingPage.timingRowTop + shift;
     return MultiBlocListener(
@@ -439,53 +421,6 @@ class _LoopRecordingPageState extends State<LoopRecordingPage> {
                 key: const Key('loop_length_note'),
               ),
             ),
-            // ---- later tracks (defaults only), the length of every take
-            // after the first: directly under Loop length.
-            if (scope == null) ...[
-              Positioned(
-                left: 0,
-                top: multipleTop,
-                height: LoopRecordingPage.multipleHeight,
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: LoopFieldLabel(title: l10n.loopDefaultMultipleLabel),
-                ),
-              ),
-              Positioned(
-                left: _controlsLeft,
-                top: multipleTop,
-                child: LoopChoiceRow<int>(
-                  key: const Key('loop_default_multiple'),
-                  values: kDefaultMultiples,
-                  labelOf: (multiple) => multiple == 0
-                      ? l10n.auto
-                      : l10n.loopMultipleLabel(multiple),
-                  keyOf: (multiple) => Key('loop_default_multiple_$multiple'),
-                  selected: record.defaultMultiple,
-                  enabled: !locked,
-                  onSelected: (multiple) => unawaited(
-                    context.read<RecordOptionsCubit>().setDefaultMultiple(
-                      multiple,
-                    ),
-                  ),
-                  width: _multipleWidth,
-                  height: LoopRecordingPage.multipleHeight,
-                ),
-              ),
-              Positioned(
-                left: _controlsLeft + _multipleWidth + 32,
-                top: multipleTop,
-                right: 0,
-                height: LoopRecordingPage.multipleHeight,
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: LoopNote(
-                    l10n.loopDefaultMultipleNote,
-                    key: const Key('loop_default_multiple_note'),
-                  ),
-                ),
-              ),
-            ],
             // ---- record timing: the heading and Use default end on one
             // line, 16 above the choices.
             Positioned(

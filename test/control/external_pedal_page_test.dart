@@ -179,8 +179,6 @@ void main() {
     });
     when(() => looper.setRecDub(enabled: any(named: 'enabled')))
         .thenReturn(EngineResult.ok);
-    when(() => looper.setDefaultMultiple(multiple: any(named: 'multiple')))
-        .thenReturn(EngineResult.ok);
   });
 
   setUpAll(() {
