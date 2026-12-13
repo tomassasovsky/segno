@@ -2442,13 +2442,13 @@ void main() {
 
       expect(repo.playhead.track(0), 0.75);
 
-      // Past the loop top the write head runs on past the master length.
+      // A take with no target (Sync) runs its write head on past the loop
+      // top; the bar wraps with the loop.
       engine.nextSnapshot = _playingAt(
         96000 + 12000,
         state: le.TrackState.recording,
         lengthFrames: 108000,
         captureFrames: 60000,
-        captureTargetFrames: 96000,
       );
       ticker.add(null);
       await Future<void>.delayed(Duration.zero);
