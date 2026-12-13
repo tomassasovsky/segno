@@ -270,8 +270,14 @@ class _Actions extends StatelessWidget {
   );
 }
 
+/// The width of a MIDI input number field between its minus and plus: the
+/// pen's 358 less the two buttons and their gaps.
+const double _midiFieldWidth =
+    358 - 2 * (PanelNumberStepper.buttonWidth + PanelNumberStepper.gap);
+
 /// The MIDI input sheet (pen `kole9`): the device, the channel, the
-/// range, what passes through, and the way to the remaps.
+/// range, what passes through, and the way to the remaps. Minus and plus
+/// step each number for touch, through the same cubit calls as the field.
 class MidiInputSheet extends StatelessWidget {
   /// Creates a [MidiInputSheet].
   const new({super.key});
@@ -332,39 +338,66 @@ class MidiInputSheet extends StatelessWidget {
         Positioned(
           left: 41,
           top: 260,
-          child: PanelNumberField(
-            key: const Key('instruments_midi_channel'),
+          child: PanelNumberStepper(
+            key: const Key('instruments_midi_channel_stepper'),
             value: midi.channel ?? 0,
-            min: 0,
-            max: 16,
+            lowest: 0,
+            highest: 16,
             semanticLabel: l10n.instrumentsReceiveChannel,
-            display: (v) => v == 0 ? l10n.instrumentsAllChannels : '$v',
-            trailingIcon: LucideIcons.chevronDown,
             onCommit: cubit.setChannel,
+            child: PanelNumberField(
+              key: const Key('instruments_midi_channel'),
+              width: _midiFieldWidth,
+              value: midi.channel ?? 0,
+              min: 0,
+              max: 16,
+              semanticLabel: l10n.instrumentsReceiveChannel,
+              display: (v) => v == 0 ? l10n.instrumentsAllChannels : '$v',
+              trailingIcon: LucideIcons.chevronDown,
+              onCommit: cubit.setChannel,
+            ),
           ),
         ),
         Positioned(
           left: 421,
           top: 260,
-          child: PanelNumberField(
-            key: const Key('instruments_midi_low'),
+          child: PanelNumberStepper(
+            key: const Key('instruments_midi_low_stepper'),
             value: midi.low,
-            min: 0,
-            max: 127,
+            lowest: 0,
+            highest: midi.high,
             semanticLabel: l10n.instrumentsLowestNote,
             onCommit: cubit.setLow,
+            child: PanelNumberField(
+              key: const Key('instruments_midi_low'),
+              width: _midiFieldWidth,
+              value: midi.low,
+              min: 0,
+              max: 127,
+              semanticLabel: l10n.instrumentsLowestNote,
+              onCommit: cubit.setLow,
+            ),
           ),
         ),
         Positioned(
           left: 801,
           top: 260,
-          child: PanelNumberField(
-            key: const Key('instruments_midi_high'),
+          child: PanelNumberStepper(
+            key: const Key('instruments_midi_high_stepper'),
             value: midi.high,
-            min: 0,
-            max: 127,
+            lowest: midi.low,
+            highest: 127,
             semanticLabel: l10n.instrumentsHighestNote,
             onCommit: cubit.setHigh,
+            child: PanelNumberField(
+              key: const Key('instruments_midi_high'),
+              width: _midiFieldWidth,
+              value: midi.high,
+              min: 0,
+              max: 127,
+              semanticLabel: l10n.instrumentsHighestNote,
+              onCommit: cubit.setHigh,
+            ),
           ),
         ),
         Positioned(
@@ -796,14 +829,22 @@ class MappingEditorSheet extends StatelessWidget {
                       onTap: cubit.learnNotes,
                     ),
                     const SizedBox(width: 12),
-                    PanelNumberField(
-                      key: const Key('instruments_mapping_entry'),
-                      width: 105,
+                    PanelNumberStepper(
+                      key: const Key('instruments_mapping_entry_stepper'),
                       value: draft.entry,
-                      min: 0,
-                      max: 127,
+                      lowest: 0,
+                      highest: 127,
                       semanticLabel: l10n.instrumentsNoteNumber,
                       onCommit: cubit.setEntry,
+                      child: PanelNumberField(
+                        key: const Key('instruments_mapping_entry'),
+                        width: 105,
+                        value: draft.entry,
+                        min: 0,
+                        max: 127,
+                        semanticLabel: l10n.instrumentsNoteNumber,
+                        onCommit: cubit.setEntry,
+                      ),
                     ),
                     const SizedBox(width: 12),
                     PanelButton(
