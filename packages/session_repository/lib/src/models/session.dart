@@ -294,9 +294,9 @@ class SessionTrack {
   /// Track length in whole base loops (`>= 1`); `1` for a Sync division.
   final int multiple;
 
-  /// Captured length in frames: [multiple] × the base length, or base/2 or
-  /// base/4 for a Sync division (#1168). Informational: recall takes each
-  /// image's length from its WAV.
+  /// Captured length in frames: [multiple] × the base length, or base/2 for
+  /// a Sync division (#1168). Informational: recall takes each image's
+  /// length from its WAV.
   final int lengthFrames;
 
   /// Captured Fade coefficient, recalled as a stationary amount.

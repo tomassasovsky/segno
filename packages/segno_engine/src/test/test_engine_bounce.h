@@ -70,7 +70,7 @@ static void test_bounce_into_empty_destination(void) {
   le_engine_get_track(e, 2, &s);
   CHECK(s.state == LE_TRACK_STOPPED); /* Keep sources: the destination waits */
   CHECK(s.length_frames == 48);
-  CHECK(s.multiple == 6); /* 48 over the 8-frame base */
+  CHECK(s.multiple == 1); /* Free: the take runs its own 48-frame clock */
   CHECK(s.lane_count == 2);
   CHECK(s.undo_depth == 1 && s.redo_depth == 0);
   const float* l = bb_live(e, 2, 0);
@@ -116,12 +116,15 @@ static void test_bounce_into_empty_destination(void) {
   le_engine_destroy(e);
 }
 
-/* A Multi rig whose spans fit (A: 16 frames, C: 32 frames of 100 (i + 1)),
- * so the replaced take passes the history gate on its way back. */
+/* A Sync rig whose spans fit (A: 16 frames, C: 32 frames of 100 (i + 1)),
+ * so the replaced take passes the history gate on its way back. Multi holds
+ * no 2x track (SEG-200). */
 static float bb_c(int64_t i) { return 100.0f * (float)(i % 32 + 1); }
 
 static le_engine* bb_fit_fixture(void) {
   le_engine* e = rr_engine();
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  drain(e);
   float a[16];
   float c[32];
   for (int i = 0; i < 16; ++i) a[i] = (float)(i + 1);
@@ -236,6 +239,36 @@ static void test_bounce_phase_continues(void) {
     const int f = (int)((since + m) % 48);
     CHECK(live[2 * m] == render[2 * f] * gl);
   }
+  le_engine_destroy(e);
+}
+
+/* Multi holds one loop length (SEG-200): a one-bar render over a half-bar
+ * loop is a 2x take, which an empty destination refuses while the loop
+ * plays. Before SEG-200 a whole multiple fitted. */
+static void test_bounce_multi_refuses_a_longer_take(void) {
+  printf("test_bounce_multi_refuses_a_longer_take\n");
+  le_engine* e = rr_engine();
+  static float a[48000];
+  for (int i = 0; i < 48000; ++i) a[i] = 0.25f;
+  CHECK(le_engine_import_track(e, 0, a, 48000) == LE_OK);
+  CHECK(le_engine_commit_session(e, 48000, 0) == LE_OK);
+  CHECK(le_engine_set_tempo(e, 120.0f) == LE_OK);
+  drain(e);
+  le_snapshot snap;
+  le_engine_get_snapshot(e, &snap);
+  CHECK(snap.looper_mode == LE_LOOPER_MODE_MULTI);
+  le_render_request q = rr_request(0x1, LE_RENDER_CUT);
+  q.length_bars = 1; /* 96,000 frames: twice the loop */
+  uint32_t id = 0;
+  CHECK(le_engine_render_begin(e, &q, &id) == LE_OK);
+  drain(e);
+  int32_t result;
+  CHECK(rr_wait(e, id, &result) == LE_RENDER_DONE);
+  const le_mix_settings two = bb_lanes(2, 2);
+  CHECK(bb_bounce(e, id, 2, &two) == LE_ERR_MODE_MISMATCH);
+  le_track_snapshot s;
+  le_engine_get_track(e, 2, &s);
+  CHECK(s.state == LE_TRACK_EMPTY);
   le_engine_destroy(e);
 }
 
@@ -649,6 +682,7 @@ static void run_bounce_tests(void) {
   test_bounce_into_empty_destination();
   test_bounce_replaces_and_restores();
   test_bounce_phase_continues();
+  test_bounce_multi_refuses_a_longer_take();
   test_bounce_mode_fit_and_reclock();
   test_bounce_refusals_and_history();
   test_bounce_export_cut();

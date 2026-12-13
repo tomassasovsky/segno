@@ -1975,7 +1975,7 @@
     "loopLengthCapacityNotApplied": "No se aplicó: este ajuste supera la duración máxima del loop. Aumenta el límite en Ajustes, Dispositivo, o elige menos compases. Duración actual: {current}.",
     "loopLengthNoteBars": "{bars, plural, one{Termina tras 1 compás y reproduce.} other{Termina tras {bars} compases y reproduce.}}",
     "loopDefaultMultipleLabel": "Pistas siguientes",
-    "loopDefaultMultipleNote": "En Multi, todas las pistas usan esta. Auto es el primer loop.",
+    "loopDefaultMultipleNote": "Múltiplos del primer loop. Auto redondea a loops completos.",
     "loopTimingLabel": "Momento de grabación",
     "loopTimingNoteImmediately": "Grabar y overdub responden al pulsar.",
     "loopTimingNoteLoopStart": "Grabar y overdub esperan al próximo inicio del loop. El primer loop sigue a Iniciar grabación.",
