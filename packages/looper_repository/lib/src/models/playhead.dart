@@ -19,9 +19,10 @@ class Playhead extends Equatable {
   });
 
   /// Each track's play position as a share of its loop, `0..1`, indexed by
-  /// channel. `0` while the track has no length or is recording its take:
-  /// the engine publishes the growing write head as both position and length
-  /// then, which is no position at all.
+  /// channel. `0` while the track has no length. A take recording over a
+  /// running master reads the master loop's position, so it moves in step
+  /// with the loop from the press; any other recording take reads its share
+  /// of its target ([TakeCapture.progress]).
   final List<double> tracks;
 
   /// Each track's take in flight, indexed by channel (#1936):

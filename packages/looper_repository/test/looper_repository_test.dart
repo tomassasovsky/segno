@@ -180,6 +180,7 @@ EngineSnapshot _playingAt(
   int captureFrames = 0,
   int captureTargetFrames = 0,
   int captureVizPoints = 0,
+  int masterLengthFrames = 96000,
 }) => EngineSnapshot(
   isRunning: true,
   sampleRate: 48000,
@@ -193,7 +194,7 @@ EngineSnapshot _playingAt(
   outputRms: 0,
   latencyState: le.LatencyState.idle,
   measuredLatencyMs: -1,
-  masterLengthFrames: 96000,
+  masterLengthFrames: masterLengthFrames,
   masterPositionFrames: masterPositionFrames,
   tracks: _nativeSlots([
     TrackSnapshot(
@@ -2368,14 +2369,15 @@ void main() {
       expect(order, ['state', 'playhead']);
     });
 
-    test('the playhead reads 0 for a recording take and an empty '
-        'track', () async {
-      // While a take records, the engine reports the growing write head as
-      // both position and length.
+    test('the playhead reads 0 for a first take with no target and an '
+        'empty track', () async {
+      // While the first take records, the engine reports the growing write
+      // head as both position and length, and there is no master yet.
       engine.nextSnapshot = _playingAt(
         4800,
         state: le.TrackState.recording,
         lengthFrames: 4800,
+        masterLengthFrames: 0,
       );
       final repo = buildRepo();
       addTearDown(repo.dispose);
@@ -2396,6 +2398,7 @@ void main() {
         lengthFrames: 4800,
         captureFrames: 2000,
         captureTargetFrames: 8000,
+        masterLengthFrames: 0,
       );
       final repo = buildRepo();
       addTearDown(repo.dispose);
@@ -2417,6 +2420,40 @@ void main() {
 
       expect(repo.playhead.capture(0), TakeCapture.none);
       expect(repo.playhead.track(0), 0.25);
+    });
+
+    test('a take over a running master reads the loop position, not its '
+        'share from the press', () async {
+      // Track 2 pressed at half way through a 96000-frame master: the
+      // engine's write head starts at the master position and adds a whole
+      // loop each lap.
+      engine.nextSnapshot = _playingAt(
+        48000 + 24000,
+        state: le.TrackState.recording,
+        lengthFrames: 72000,
+        captureFrames: 24000,
+        captureTargetFrames: 96000,
+      );
+      final repo = buildRepo();
+      addTearDown(repo.dispose);
+      final sub = repo.looperState.listen((_) {});
+      addTearDown(sub.cancel);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(repo.playhead.track(0), 0.75);
+
+      // Past the loop top the write head runs on past the master length.
+      engine.nextSnapshot = _playingAt(
+        96000 + 12000,
+        state: le.TrackState.recording,
+        lengthFrames: 108000,
+        captureFrames: 60000,
+        captureTargetFrames: 96000,
+      );
+      ticker.add(null);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(repo.playhead.track(0), 0.125);
     });
 
     group("a recording take's shape (#1936)", () {

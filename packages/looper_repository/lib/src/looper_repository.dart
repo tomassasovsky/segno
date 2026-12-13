@@ -231,7 +231,7 @@ class LooperRepository {
         if (importing != null)
           for (final _ in importing) 0
         else
-          for (final track in s.tracks) _progressOf(track),
+          for (final track in s.tracks) _progressOf(track, s),
       ],
       captures: [
         if (importing != null)
@@ -252,12 +252,20 @@ class LooperRepository {
     _playheads.add(next);
   }
 
-  /// [track]'s position as a share of its length ([Playhead.tracks]). While
-  /// the take records it is the share of the take's target, `0` with none
-  /// (#1936): the write head is no position to play against.
-  static double _progressOf(TrackSnapshot track) {
+  /// [track]'s position as a share of its length ([Playhead.tracks]).
+  ///
+  /// A take over a running master loop reads the loop's position: the
+  /// engine writes it at the master's phase (its write head is the master
+  /// position plus whole laps), so a take begun mid-loop shows where the
+  /// loop is rather than counting from its press. Free and Song keep no
+  /// master, so their takes, and a first take defining the loop, read the
+  /// share of the take's target, `0` with none (#1936).
+  static double _progressOf(TrackSnapshot track, EngineSnapshot s) {
     if (track.state == engine.TrackState.recording) {
-      return _captureOf(track).progress;
+      final loop = s.masterLengthFrames;
+      return loop > 0
+          ? (track.positionFrames % loop) / loop
+          : _captureOf(track).progress;
     }
     return track.lengthFrames > 0
         ? (track.positionFrames / track.lengthFrames).clamp(0.0, 1.0)
