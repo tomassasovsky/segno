@@ -226,13 +226,16 @@ void main() {
 
   test('a take of several loops keeps the lap it was played on through save '
       'and load (#854)', () async {
+    // Multi holds every take to one loop; Sync keeps a take of two.
+    expect(looper.setLooperMode(LooperMode.sync), EngineResult.ok);
+    engine.pump(frames: 0);
     expect(looper.record(), EngineResult.ok);
     engine.pump(frames: loopFrames, input: 0.25);
-    expect(looper.record(), EngineResult.ok); // the one-loop master
-    engine.pump(frames: loopFrames); // into the master's second lap
-    // Multi Auto stays on one loop. This take is an explicit two.
-    expect(looper.setDefaultMultiple(multiple: 2), EngineResult.ok);
+    expect(looper.record(), EngineResult.ok); // the one-loop primary
+    engine.pump(frames: loopFrames - 8); // into the primary's second lap
+    // Sync arms the take for the primary's next top.
     expect(looper.record(channel: 1), EngineResult.ok);
+    engine.pump(frames: 8);
     for (var lap = 0; lap < 2; lap++) {
       engine.pump(frames: loopFrames, input: 0.75);
     }

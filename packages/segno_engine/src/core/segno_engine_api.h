@@ -1273,8 +1273,8 @@ typedef struct le_track_snapshot {
   int32_t length_preset_bars;
   /* Trailing (B3, D16): 0 = this track's length is an ordinary multiple of
    * the base loop (see `multiple` above — the common case in every mode,
-   * including Sync/Band multiples). 2 or 4 = this track is a SYNC DIVISION:
-   * it plays a repeating 1/2 or 1/4 slice of the primary track's length,
+   * including Sync/Band multiples). 2 = this track is a SYNC DIVISION:
+   * it plays a repeating half slice of the primary track's length,
    * phase-locked to the primary's loop top (`multiple` reads 1, inertly, for
    * a division track). Only ever nonzero in Sync/Band mode on a non-primary
    * track. See le_sync_quantize_active (engine_private.h) for how it's set. */
@@ -3020,11 +3020,12 @@ LE_EXPORT int32_t le_engine_set_sync_tempo(le_engine* engine, int32_t on);
  * The five architectural looper modes (le_looper_mode). Mode is a
  * session-level choice. With recorded audio it changes only when the takes
  * fit the target and the rig is not capturing or waiting on an armed action:
- *   - MULTI needs whole multiples of the shortest populated track;
- *   - SYNC and BAND need every populated track to be a whole multiple of the
- *     primary's span, or one of the divisions the engine plays (a half or a
- *     quarter of it); the primary is the crowned track when it holds a take,
- *     else the lowest populated track;
+ *   - MULTI needs every populated track to have the shortest one's span
+ *     (every Multi track is one loop long, SEG-200);
+ *   - SYNC and BAND need every populated track to be 1/2, 1, 2 or 4 times
+ *     the primary's span (the Looper X's lengths, SEG-200); the primary is
+ *     the crowned track when it holds a take, else the lowest populated
+ *     track;
  *   - SONG and FREE take independent spans as they are.
  * No take is trimmed, repeated, stretched or padded to fit: an unfit set is
  * refused (LE_MODE_GATE_SPANS). Playing loops are stopped first — the
@@ -3065,16 +3066,17 @@ LE_EXPORT int32_t le_engine_set_looper_mode_with_presets(
 
 /* ---- primary track / Sync + Band (B3/B3b, decisions D16/D18) ----
  * Sync: one primary track; every other track's DEFINING recording is
- * auto-quantized (D16) to the nearest of {1/4, 1/2, 1, 2, 4} times the
- * primary's established length — a multiple (1/2/4) plays like today's
- * fixed-multiple tracks; a division (1/4, 1/2) plays a repeating slice of
+ * auto-quantized (D16) to one of {1/2, 1, 2, 4} times the primary's
+ * established length, rounding down unless the take reached 7/8 of the next
+ * (SEG-200) — a multiple (1/2/4) plays like a fixed-multiple track; the
+ * half division plays a repeating slice of
  * ITS OWN (shorter) buffer, phase-locked to the primary's loop top. Band
  * layers the SAME primary/multiple-division machinery, plus non-primary
  * "section" tracks, one sounding at a time, that switch through ordinary
  * Play and Record (#1323). Both are inert until a primary is crowned AND
  * that primary already has an established (single-base-loop) length; until
- * then Sync/Band's non-primary tracks record exactly like Multi (D16
- * fallback). */
+ * then Sync/Band's non-primary tracks start at the press and round up to 1,
+ * 2 or 4 base loops (D16 fallback, SEG-200). */
 
 /* Crowns [channel] the primary track — the explicit timing handoff (D18).
  * Rejects only an out-of-range channel; accepted in every looper mode (the
@@ -3503,15 +3505,16 @@ LE_EXPORT int32_t le_engine_set_record_start(le_engine* engine, int32_t bars,
 
 /* Fixes track [channel]'s loop length to [multiple] whole base loops (>= 1), or
  * 0 to inherit the global default (le_engine_set_default_multiple). Applies to
- * the next recording outside Multi; existing content is unchanged. In Multi
- * the value is stored and not applied: every track uses the shared default. */
+ * the next recording; existing content is unchanged. Stored but not applied
+ * in Multi (every track is one loop); Sync and Band drop it to 4, 2 or 1, the
+ * lengths they allow (SEG-200). */
 LE_EXPORT int32_t le_engine_set_track_multiple(le_engine* engine,
                                                int32_t channel,
                                                int32_t multiple);
 
-/* Sets the shared loop length. In Multi every later track uses it: [multiple]
- * whole base loops (>= 1), or 0 (Auto) for exactly one base loop, the master's
- * span. Outside Multi, 0 auto-rounds up on stop and a per-track override wins. */
+/* Sets the global default loop length used by tracks that inherit (target 0):
+ * [multiple] whole base loops (>= 1), or 0 to auto-round-up on stop. Not
+ * applied where le_engine_set_track_multiple's is not (SEG-200). */
 LE_EXPORT int32_t le_engine_set_default_multiple(le_engine* engine,
                                                  int32_t multiple);
 
@@ -4708,16 +4711,17 @@ LE_EXPORT int32_t le_engine_import_anchor(le_engine* engine, int32_t channel,
 
 /* Establishes the master loop at `base_frames` and parks every imported track
  * (EMPTY with a loaded length) STOPPED at its whole-loop multiple
- * (length / base_frames, or length / its imported span; a base/2 or base/4
- * track is that Sync division). Restores exactly `loop_beats` musical beats
+ * (length / base_frames, or length / its imported span; a base/2 track is
+ * the Sync half division). Restores exactly `loop_beats` musical beats
  * (denominator notes; #1168: a sub-bar loop a Divide left keeps its beats)
  * over that span; zero keeps the loop grid-free even when a tempo is known.
  * The caller restores tempo/source/signature before this commit, so a
  * whole-bar loop passes bars * ts_num. Does not infer beats from BPM or
  * change audio length. Requires base_frames > 0 and loop_beats in
  * 0..INT32_MAX/15, and every staged track a whole multiple of base_frames
- * or exactly base/2 or base/4 (LE_ERR_INVALID otherwise, before anything is
- * posted). Free and Song have no shared loop (SEG-108): there the commit
+ * or exactly base/2 (LE_ERR_INVALID otherwise, before anything is posted),
+ * and every such track must fit the mode's span rule against base_frames
+ * (le_engine_set_looper_mode; LE_ERR_MODE_MISMATCH otherwise). Free and Song have no shared loop (SEG-108): there the commit
  * takes base_frames 0 and loop_beats 0 (LE_ERR_INVALID for any other pair),
  * leaves the master dormant and parks every imported track STOPPED on its
  * own clock at its own length, one lap, without span or anchor. Posts one

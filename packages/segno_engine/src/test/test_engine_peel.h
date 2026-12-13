@@ -483,15 +483,17 @@ static void test_peel_lanes_and_multiple(void) {
     le_engine_destroy(e);
   }
   {
+    /* A two-loop track over a one-loop primary: a Sync take. */
     le_engine* e = make_configured_engine();
     float out[64];
     le_snapshot s;
+    CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+    drain(e);
     le_engine_record(e, 0);
     process_const(e, 1.0f, LOOP_N, out);
     le_engine_record(e, 0);
     drain(e);
-    CHECK(le_engine_set_default_multiple(e, 2) == LE_OK);
-    le_engine_record(e, 1);
+    sync_record_at_loop_top(e, 1);
     process_const(e, 2.0f, LOOP_N, out);
     process_const(e, 3.0f, LOOP_N, out);
     le_engine_record(e, 1);

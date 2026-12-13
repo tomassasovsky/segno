@@ -4102,9 +4102,9 @@
     "@loopDefaultMultipleLabel": {
         "description": "Recording tab, Defaults scope: label of the row that sets how long tracks recorded after the first loop are, as a multiple of it (Auto, ×1, ×2, ×3)."
     },
-    "loopDefaultMultipleNote": "In Multi, every track uses this. Auto is the first loop.",
+    "loopDefaultMultipleNote": "Multiples of the first loop. Auto rounds up to whole loops.",
     "@loopDefaultMultipleNote": {
-        "description": "Recording tab, Defaults scope: the note beside Later tracks. In Multi, Auto keeps every track at the first loop's length; ×2 and ×3 are that many times the first loop, on every later track."
+        "description": "Recording tab, Defaults scope: the note beside Later tracks, saying what ×2 is a multiple of and what Auto does."
     },
     "loopTimingLabel": "Record timing",
     "@loopTimingLabel": {
