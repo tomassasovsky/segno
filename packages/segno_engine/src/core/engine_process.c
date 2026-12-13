@@ -1891,7 +1891,7 @@ static void le_fold_plan(le_engine* e, le_track* t, int32_t len,
                          int32_t off) {
   t->fold_left = 0;
   const int32_t ch = (int32_t)(t - e->tracks);
-  const int32_t k = le_effective_multiple(e, ch);
+  const int32_t k = le_effective_multiple(e);
   const int32_t wrap = k >= 1 && e->clock.length > 0 ? k * e->clock.length : 0;
   /* A head that wrapped at len already put the take there. One that wrapped
    * at less is not a layout this can reason about (Sync takes end at their
@@ -2037,7 +2037,7 @@ static int le_take_taper_ends(const le_engine* e, le_track* t, int32_t len,
   /* The write head's wrap (mix_tracks_frame, le_truncate_capture_tail). A
    * wrap onto a length other than the loop's is not a layout this can reason
    * about, so it is left as recorded. */
-  const int32_t k = le_effective_multiple(e, ch);
+  const int32_t k = le_effective_multiple(e);
   const int32_t wrap = (k >= 1 && e->clock.length > 0) ? k * e->clock.length : 0;
   if (wrap > 0 && wrap != len) return 0;
   int32_t start = t->record_start - offset;
@@ -2449,7 +2449,7 @@ static void finalize_new_track(le_engine* e, le_track* t, int32_t end_state,
      * holds what was written: rounding down would drop audio, and a half
      * would not line up. le_effective_multiple already drops a fixed
      * multiple to 4, 2 or 1. */
-    const int32_t forced = le_effective_multiple(e, ch);
+    const int32_t forced = le_effective_multiple(e);
     int32_t want = forced;
     if (want <= 0) {
       want = 1;
@@ -2462,7 +2462,7 @@ static void finalize_new_track(le_engine* e, le_track* t, int32_t end_state,
   } else {
     /* A forced multiple fixes the length to exactly K base loops; 0 (auto)
      * rounds up to whole base loops based on how much was recorded. */
-    const int32_t forced = le_effective_multiple(e, ch);
+    const int32_t forced = le_effective_multiple(e);
     int32_t k = forced > 0 ? forced : (t->record_pos + base - 1) / base;
     const int32_t maxk = e->max_loop_frames / base;
     if (k < 1) k = 1;
@@ -4598,7 +4598,7 @@ static void le_truncate_capture_tail(le_engine* e, le_track* t, int32_t drop) {
   if (drop <= 0 || drop > t->record_pos) return;
   const int32_t ch = (int32_t)(t - e->tracks);
   const int32_t offset = load_i32(&e->a_record_offset);
-  const int32_t k = le_effective_multiple(e, ch);
+  const int32_t k = le_effective_multiple(e);
   const int32_t known_len =
       (k >= 1 && e->clock.length > 0) ? k * e->clock.length : 0;
   const int32_t lanes = le_lanes_active(t);
@@ -7982,7 +7982,7 @@ static inline LE_AUDIO_HOT_AT(1) void advance_transport_frame(le_engine* e, int 
       }
     } else {
       tr->record_pos++;
-      const int32_t eff = le_effective_multiple(e, t);
+      const int32_t eff = le_effective_multiple(e);
       const int32_t base = e->clock.length;
       if (eff >= 1 && tr->record_pos - tr->record_start >= eff * base) {
         finalize_new_track(e, tr, LE_TRACK_OVERDUBBING, frame, 1);
@@ -10310,7 +10310,7 @@ LE_AUDIO_HOT_AT(4) void mix_tracks_frame_heard(
         rec_w = tr->record_pos;
       } else {
         rec_w = tr->record_pos - offset;
-        const int32_t k = le_effective_multiple(e, t);
+        const int32_t k = le_effective_multiple(e);
         const int32_t known_len = k >= 1 ? k * e->clock.length : 0;
         if (known_len > 0 && rec_w >= known_len) rec_w %= known_len;
       }
@@ -12496,7 +12496,7 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
           target = tr->length_preset_target_frames;
         } else {
           captured = rp - tr->record_start;
-          const int32_t eff = le_effective_multiple(e, t);
+          const int32_t eff = le_effective_multiple(e);
           if (eff >= 1) target = eff * e->clock.length;
         }
         if (captured < 0) captured = 0;

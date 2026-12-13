@@ -1282,15 +1282,6 @@ class MockAudioEngine with SimulatedInstruments implements AudioEngine {
   EngineResult finalizeTake({required int channel}) => _requireRunning();
 
   @override
-  EngineResult setTrackMultiple({
-    required int channel,
-    required int multiple,
-  }) => _requireRunning();
-
-  @override
-  EngineResult setDefaultMultiple({required int multiple}) => _requireRunning();
-
-  @override
   EngineResult setRecDub({required bool enabled}) => _requireRunning();
 
   @override

@@ -1907,15 +1907,6 @@ external int le_engine_set_clock_sync(
   int loss_policy,
 );
 
-/// Sets the global default loop length used by tracks that inherit (target 0):
-/// [multiple] whole base loops (>= 1), or 0 to auto-round-up on stop. Not
-/// applied where le_engine_set_track_multiple's is not (SEG-200).
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
-external int le_engine_set_default_multiple(
-  ffi.Pointer<le_engine> engine,
-  int multiple,
-);
-
 /// Follow tempo (#1179 Part 4a). With content on a bar grid, a song-tempo
 /// change (le_engine_set_tempo, a tap pair) retimes the shared clock: the
 /// master length becomes the recorded length scaled by recorded / new tempo
@@ -2625,7 +2616,7 @@ external int le_engine_set_monitor_plugin(
 /// Sets track [channel]'s One Shot flag (0/1). Rejects only an out-of-range
 /// channel; accepted and live in every looper mode (see the class doc
 /// above). A SETTING, not content: like
-/// a_length_preset_bars and target_multiple, it is untouched by clear /
+/// a_length_preset_bars, it is untouched by clear /
 /// undo-to-empty / mode switches — handle_clear's per-track reset
 /// (engine_process.c) deliberately does not include it, the same "cleared
 /// content starts fresh, configured PREFERENCES survive" split every other
@@ -3079,18 +3070,6 @@ external int le_engine_set_track_length_presets(
   ffi.Pointer<le_engine> engine,
   ffi.Pointer<ffi.Int32> bars,
   int count,
-);
-
-/// Fixes track [channel]'s loop length to [multiple] whole base loops (>= 1), or
-/// 0 to inherit the global default (le_engine_set_default_multiple). Applies to
-/// the next recording; existing content is unchanged. Stored but not applied
-/// in Multi (every track is one loop); Sync and Band drop it to 4, 2 or 1, the
-/// lengths they allow (SEG-200).
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Int32)>()
-external int le_engine_set_track_multiple(
-  ffi.Pointer<le_engine> engine,
-  int channel,
-  int multiple,
 );
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Int32)>()

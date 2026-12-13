@@ -610,15 +610,6 @@ abstract interface class LooperTransport {
   /// launches are canceled explicitly with [cancelArm].
   EngineResult finalizeTake({required int channel});
 
-  /// Fixes track [channel]'s loop length to [multiple] whole base loops, or `0`
-  /// to inherit the global default ([setDefaultMultiple]). Applies to the next
-  /// recording.
-  EngineResult setTrackMultiple({required int channel, required int multiple});
-
-  /// Sets the global default loop length (used by tracks that inherit):
-  /// [multiple] whole base loops, or `0` to auto-round-up on stop.
-  EngineResult setDefaultMultiple({required int multiple});
-
   /// Sets the second-press "rec/dub" mode: when enabled, finalizing a recording
   /// with a record press continues into overdub instead of playback.
   EngineResult setRecDub({required bool enabled});
@@ -808,9 +799,8 @@ abstract interface class TempoControl {
   });
 
   /// Sets track [channel]'s length preset (A6, D17): `0` = AUTO, or `1..64`
-  /// to fix the DEFINING (first/master) recording to [bars] bars. Orthogonal
-  /// to [LooperTransport.setTrackMultiple], which governs a NON-defining
-  /// track once a master already exists.
+  /// to fix the DEFINING (first/master) recording to [bars] bars. A later
+  /// track's length follows the looper mode.
   ///
   /// Implements the manual's preset × click-mode matrix
   /// (`song-mode-spec.md` §1):

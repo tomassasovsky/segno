@@ -3514,14 +3514,6 @@ struct le_engine {
    * cancel only its own arms. */
   int armed_trigger[LE_MAX_TRACKS];
 
-  /* Loop length. The global default (0 auto-rounds up to whole base loops on
-   * stop; K >= 1 fixes K base loops) applies to tracks that inherit. A track's
-   * target_multiple is 0 to inherit the global default, or K >= 1 to fix it.
-   * Multi stores both and records every later take at ×1
-   * (le_effective_multiple). Control-thread-owned. */
-  int default_multiple;
-  int target_multiple[LE_MAX_TRACKS];
-
   /* When `rec_dub` is set, finalizing a recording with a record (second) press
    * continues into overdub instead of playback (the second-press "rec/dub"
    * mode). A stop still ends in playback/stopped. Independently of this flag, a
@@ -4041,22 +4033,15 @@ static inline int32_t le_track_want_out(le_engine* e, le_track* t) {
 /* The fixed multiple a later take records to, 0 for Auto. In Multi every
  * track is one master loop long (song-mode-spec.md: "locked to the same
  * length"), so every later take records as an explicit ×1: it finishes by
- * itself after one loop, its write head wraps at the loop, and the Later
- * tracks default and the per-track multiples stay stored but are not used.
- * In Sync and Band a fixed multiple drops to 4, 2 or 1, the lengths those
- * modes allow (SEG-200), so the take's auto-finish, its write head's wrap
- * and its finalized length agree. Shared by the audio thread and the
- * control thread's pre-arm gate. */
-static inline int32_t le_effective_multiple(const le_engine* e, int32_t ch) {
+ * itself after one loop and its write head wraps at the loop. Every other
+ * mode records Auto: Sync and Band choose the length when the take ends,
+ * Free and Song keep what was played (SEG-200; the Looper X has no
+ * per-track multiple). Shared by the audio thread and the control
+ * thread's pre-arm gate. */
+static inline int32_t le_effective_multiple(const le_engine* e) {
   const int32_t mode = atomic_load_explicit(
       (_Atomic int32_t*)&e->a_looper_mode, memory_order_relaxed);
-  if (mode == LE_LOOPER_MODE_MULTI) return 1;
-  const int32_t ov = e->target_multiple[ch];
-  const int32_t k = ov > 0 ? ov : e->default_multiple;
-  if (k > 0 && (mode == LE_LOOPER_MODE_SYNC || mode == LE_LOOPER_MODE_BAND)) {
-    return k >= 4 ? 4 : k >= 2 ? 2 : 1;
-  }
-  return k;
+  return mode == LE_LOOPER_MODE_MULTI ? 1 : 0;
 }
 
 /* Sync/Band quantize gate (B3, D16/D18): whether channel [ch]'s finalize
