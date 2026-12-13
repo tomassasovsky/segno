@@ -539,6 +539,10 @@ Notice? sessionOutcomeNotice(SessionState state) {
           loadFailed,
           body: (l10n) => l10n.sessionLoadUnconvertible,
         ),
+        SessionError.modeMismatch => refuse(
+          loadFailed,
+          body: (l10n) => l10n.sessionLoadModeMismatch,
+        ),
         // The boot recovery stands as a must-act message of its own.
         SessionError.bootPersistence => null,
         SessionError.busy => refuse((l10n) => l10n.operationBusy(busy)),

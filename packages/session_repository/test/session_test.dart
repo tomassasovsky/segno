@@ -111,7 +111,6 @@ void main() {
     syncTempo: false,
     recDub: true,
     autoRecord: true,
-    defaultMultiple: 3,
     // The pedal remap (schema v6) — opaque here exactly like the chain
     // strings above; a binding-set shape stands in for the real
     // `PedalBindingSet.encode()` output the control layer produces.
@@ -1291,7 +1290,6 @@ void main() {
       expect(loaded.syncTempo, isFalse);
       expect(loaded.recDub, isTrue);
       expect(loaded.autoRecord, isTrue);
-      expect(loaded.defaultMultiple, 3);
     });
 
     test('rejects invalid whole-track gain facts', () {
@@ -1344,7 +1342,6 @@ void main() {
         'syncTempo': true,
         'recDub': false,
         'autoRecord': false,
-        'defaultMultiple': 2,
         'trackRecordTimingOverrides': {'0': 'bar'},
         'trackOverdubDecayOverrides': {'0': 30},
         'trackOneShotOverrides': {'0': true},

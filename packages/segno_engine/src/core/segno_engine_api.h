@@ -395,11 +395,9 @@ typedef enum le_command_code {
                             * handshake once the audio thread acks this */
 
   /* ---- track length presets (A6, D17) ----
-   * A per-track DEFINING-recording length preset, orthogonal to the existing
-   * fixed-multiple machinery (le_effective_multiple / target_multiple,
-   * engine_private.h): the multiple mechanism fixes a NON-defining track's
-   * length in whole BASE loops once a master already exists; this preset
-   * governs the DEFINING (first/master) recording itself — before any base
+   * A per-track DEFINING-recording length preset. A later track's length
+   * follows the looper mode (le_effective_multiple, engine_private.h); this
+   * preset governs the DEFINING (first/master) recording itself — before any base
    * loop length exists — and drives whether tempo, bar count, or both are
    * derived from it (see le_arm_length_preset_target / finalize_master,
    * engine_process.c). Values 0 (AUTO) or 1..LE_LENGTH_PRESET_MAX_BARS
@@ -3115,7 +3113,7 @@ LE_EXPORT int32_t le_engine_crown_primary(le_engine* engine, int32_t channel);
 /* Sets track [channel]'s One Shot flag (0/1). Rejects only an out-of-range
  * channel; accepted and live in every looper mode (see the class doc
  * above). A SETTING, not content: like
- * a_length_preset_bars and target_multiple, it is untouched by clear /
+ * a_length_preset_bars, it is untouched by clear /
  * undo-to-empty / mode switches — handle_clear's per-track reset
  * (engine_process.c) deliberately does not include it, the same "cleared
  * content starts fresh, configured PREFERENCES survive" split every other
@@ -3503,26 +3501,10 @@ LE_EXPORT int32_t le_engine_audition_state(le_engine* engine,
 LE_EXPORT int32_t le_engine_set_record_start(le_engine* engine, int32_t bars,
     int32_t sound_start, int32_t edit_kind);
 
-/* Fixes track [channel]'s loop length to [multiple] whole base loops (>= 1), or
- * 0 to inherit the global default (le_engine_set_default_multiple). Applies to
- * the next recording; existing content is unchanged. Stored but not applied
- * in Multi (every track is one loop); Sync and Band drop it to 4, 2 or 1, the
- * lengths they allow (SEG-200). */
-LE_EXPORT int32_t le_engine_set_track_multiple(le_engine* engine,
-                                               int32_t channel,
-                                               int32_t multiple);
-
-/* Sets the global default loop length used by tracks that inherit (target 0):
- * [multiple] whole base loops (>= 1), or 0 to auto-round-up on stop. Not
- * applied where le_engine_set_track_multiple's is not (SEG-200). */
-LE_EXPORT int32_t le_engine_set_default_multiple(le_engine* engine,
-                                                 int32_t multiple);
-
 /* ---- track length presets (A6, D17) ----
- * A per-track preset governing the DEFINING (first/master) recording only —
- * orthogonal to le_engine_set_track_multiple above, which fixes a
- * NON-defining track's length once a master already exists. Implements the
- * Sheeran manual's preset x click-mode matrix (song-mode-spec.md §1):
+ * A per-track preset governing the DEFINING (first/master) recording only;
+ * a later track's length follows the looper mode (le_effective_multiple).
+ * Implements the Sheeran manual's preset x click-mode matrix (song-mode-spec.md §1):
  *   - AUTO (0) + click off: tempo AND bar count are both derived from the
  *     recording (unchanged A1 sync_grid_to_loop path).
  *   - AUTO (0) + click on: bar count only is derived; an already-set tempo is
