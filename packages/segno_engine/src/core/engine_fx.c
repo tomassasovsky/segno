@@ -193,7 +193,8 @@ static inline void le_svf_tick(float x, float a1, float a2, float a3,
  * holds there at the gain the 48 kHz design has at the mirror image, so a
  * curve's output first passes a half-band (le_hb). Only linear sections run
  * this way: a nonlinear kernel would run as two unrelated ones (the
- * Degrade runs at 48 kHz instead, between half-bands). The phases count the engine's frames,
+ * Degrade runs at 48 kHz instead, between half-bands). The phases count
+ * the engine's frames,
  * so a section's state never swaps phase; a new rate clears them.
  * LE_RS_PH is the most phases a section runs. */
 #define LE_RS_PH 2
@@ -4978,7 +4979,10 @@ static void fx_mod_kprocess(void* ks, float* l, float* r) {
  * The Looper X's wah (engine_fx_lx_wah.c), as the Guitar and Ed's racks
  * build it; against the rig's captures it scores -125 to -133 dB. The pedal
  * glides as the Looper X's does, a one-pole over fs / 8 samples; a new rate
- * prepares it afresh with the pedal where it was going. */
+ * prepares it afresh with the pedal where it was going.
+ * Its curve stage leaves DC in the output, as the Looper X's does: up to
+ * 0.05 for a 0.25 tone held at the filter's resonance. Switching it steps
+ * that DC over the entry's own 5 ms fade. */
 #include "engine_fx_lx_wah.h"
 
 typedef struct le_fx_wah {
@@ -5238,8 +5242,8 @@ static int le_hb_latency(int sr) {
  * le_os_path_run runs a path's sections one after another: every section
  * waits for the one before it, and run so, a channel's two paths one after
  * the other, the CPU spends most of the oversampler's time waiting. The
- * Distortion and the Vinyl run their half-bands in lanes instead. One four-float vector
- * holds the left channel's A0 and A1 and the right channel's (lanes 0 to
+ * Distortion, the Vinyl and the Degrade run their half-bands in lanes
+ * instead. One four-float vector holds the left channel's A0 and A1 and the right channel's (lanes 0 to
  * 3), so a section is one vector multiply-add for all four. Each lane does
  * what le_os_path_run does, in the same order and with the same expression
  * (so a compiler fuses the same multiply-adds), and the output is
@@ -6244,8 +6248,8 @@ static void fx_vinyl_kprocess(void* ks, float* l, float* r) {
  * first frame: a setting that moved steps at the next block's start, with
  * no glide. Each instance seeds its generator from its owner and slot
  * (le_fx_kind_rand_seed). With Noise and the LFO's depth at 0 nothing it
- * plays depends on the draws. The hold runs free, so a degrade that holds never
- * prints.
+ * plays depends on the draws. The hold runs free, so a degrade that holds
+ * never prints.
  * Its anti-aliased wet signal runs 8 frames behind its dry, as the Looper
  * X's does, and the kind reports no latency: the dry passes on time inside
  * the kind's own mix, and a reported 8 would hold the dry back with the

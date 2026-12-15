@@ -104,7 +104,8 @@ class EngineStatus extends Equatable {
   /// Added latency (frames) of the highest-latency audible or monitored lane
   /// chain: its engaged effects summed, the largest chain taken. The octaver
   /// family, the oversampled Distortion and Vinyl (#1547) and, at 96 kHz,
-  /// the Degrade (7 frames) contribute; `0` when none is engaged. Purely informational
+  /// the Degrade (7 frames) contribute; `0` when none is engaged. Purely
+  /// informational
   /// (see [fxAddedLatencyMs]); it never feeds [recordOffsetFrames] or any
   /// compensation.
   final int fxAddedLatencyFrames;
