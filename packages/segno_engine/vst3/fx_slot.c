@@ -75,9 +75,10 @@ segno_fx_slot* segno_fx_slot_new(const segno_fx_slot_config* c) {
   }
   s->sr = c->sr > 0 ? c->sr : 48000;
   s->at = c->slot;
-  /* le_pr_wet_open's order: the hop seed, the clock and the tempo, the
+  /* le_pr_wet_open's order: the owner's seed and number, the clock and the tempo, the
    * enable ramps, the channel handling, then the slot. */
   s->fx->hop_seed = c->hop_seed;
+  s->fx->owner_id = c->owner_id;
   s->fx->clock = c->clock;
   s->fx->clocked = 1;
   segno_fx_slot_set_tempo(s, c->clock, c->beat, c->qpf, c->num, c->den);
@@ -144,8 +145,9 @@ double segno_fx_slot_beat_at(const segno_fx_slot* s, uint32_t clock) {
          (double)(uint32_t)(clock - s->tempo.anchor_clock) * (double)s->tempo.qpf;
 }
 
-void segno_fx_slot_reseed(segno_fx_slot* s, int32_t hop_seed) {
+void segno_fx_slot_reseed(segno_fx_slot* s, int32_t hop_seed, int32_t owner_id) {
   s->fx->hop_seed = hop_seed;
+  s->fx->owner_id = owner_id;
   le_fx_entry_clear_rings(s->fx, s->at, s->sr, s->types[s->at]);
   arm_slot(s);
 }
@@ -174,6 +176,10 @@ int32_t segno_fx_drains(int32_t type) {
 
 int32_t segno_fx_lane_hop_seed(int32_t track, int32_t lane) {
   return le_fx_lane_hop_seed(track, lane);
+}
+
+int32_t segno_fx_lane_owner_id(int32_t track, int32_t lane) {
+  return le_fx_lane_owner_id(track, lane);
 }
 
 int32_t segno_fx_latency(int32_t type, int32_t sr) {

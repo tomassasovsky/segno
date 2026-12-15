@@ -40,6 +40,17 @@
 
 #define LE_LX_DEGRADE_PARAMS 17
 #define LE_LX_DEGRADE_BLOCK 64
+/* The phase a prepared degrade starts from. At a period of 1, where every
+ * sample is a take, the phase never moves by itself: it is the fraction of
+ * a sample each take reads at, and that sets the treble (at 15 kHz by up to
+ * 5 dB). The Looper X keeps the fraction its last sweep left. Here it goes
+ * back to the start's, LE_LX_DEGRADE_PHASE_STEP a sample (at most 85 ms at
+ * 48 kHz), so a degrade swept down and back plays what a print or a render
+ * of it, which start afresh, play. The step is the pitch moved by 0.2 cents
+ * for that long. One that starts at a period of 1 is there already, and one
+ * that holds longer is left alone. */
+#define LE_LX_DEGRADE_PHASE 0.5f
+#define LE_LX_DEGRADE_PHASE_STEP (1.0f / 8192.0f)
 
 typedef struct le_lx_degrade_lfo {
   int32_t wave;

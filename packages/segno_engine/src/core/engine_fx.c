@@ -4606,9 +4606,6 @@ static inline double le_lfo_step(double ph, double inc) {
  * slot, so two owners' draws differ and an owner's are the same from every
  * fresh block. */
 static uint32_t le_fx_kind_seed(const void* ks);
-/* le_fx_kind_seed for slot 0 of owner 0 (track 0's lane 0, and a
- * standalone state). */
-#define LE_FX_KIND_SEED_FIRST 2654435761u
 /* The seed of the C library generator a Degrade draws from (le_lx_srand),
  * from its slot's seed: 1 for slot 0 of owner 0, the seed rand() runs from
  * unseeded and the Looper X's captures start from, and another for each
@@ -6249,7 +6246,9 @@ static void fx_vinyl_kprocess(void* ks, float* l, float* r) {
  * no glide. Each instance seeds its generator from its owner and slot
  * (le_fx_kind_rand_seed). With Noise and the LFO's depth at 0 nothing it
  * plays depends on the draws. The hold runs free, so a degrade that holds
- * never prints.
+ * never prints. One at the top of its range, which takes every sample, does
+ * print: there the kernel brings its phase back to where a print starts
+ * (LE_LX_DEGRADE_PHASE).
  * Its anti-aliased wet signal runs 8 frames behind its dry, as the Looper
  * X's does, and the kind reports no latency: the dry passes on time inside
  * the kind's own mix, and a reported 8 would hold the dry back with the
@@ -7548,9 +7547,10 @@ static void* fx_kind_state(le_fx_state* fx, int s, int32_t ty, int sr,
     memset(le_fx_kind_payload(b), 0, LE_FX[ty].state_size);
     memset(&b->h, 0, sizeof(b->h)); /* sees no settings yet */
     b->settle = 1;
-    b->seed = ((uint32_t)(ty == LE_FX_VINYL ? fx->hop_seed : fx->owner_id) +
-               1u) * LE_FX_KIND_SEED_FIRST +
-              (uint32_t)s * 0x9E3779B9u;
+    b->seed = ty == LE_FX_VINYL
+                  ? ((uint32_t)fx->hop_seed + 1u) * LE_FX_KIND_SEED_FIRST +
+                        (uint32_t)s * 0x9E3779B9u
+                  : le_fx_owner_seed(fx->owner_id, s);
   }
   void* st = le_fx_kind_payload(b);
   if (b->settle ||

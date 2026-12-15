@@ -268,6 +268,12 @@ struct Case {
   /* The host's pre-roll leaves the plugin on, and its first playing block
    * sets the state's switch at frame 0. */
   bool presetSwitch = false;
+  /* The console lane the chain is on. [changes] are lane 0 of track 0's. */
+  int32_t track = 0;
+  int32_t lane = 0;
+  /* More entries of the kind after [state], in slot order, each a plugin
+   * after it. */
+  std::vector<segno_vst3::FxPluginState> more;
 };
 
 std::string paramsJson(const segno_vst3::FxPluginState& s) {
@@ -281,6 +287,15 @@ std::string paramsJson(const segno_vst3::FxPluginState& s) {
 }
 
 
+/* The state [s] on slot [slot] of track [track]'s lane [lane]. */
+segno_vst3::FxPluginState onLane(segno_vst3::FxPluginState s, int32_t track,
+                                 int32_t lane, int32_t slot) {
+  s.hopSeed = segno_fx_lane_hop_seed(track, lane);
+  s.owner = segno_fx_lane_owner_id(track, lane);
+  s.slot = slot;
+  return s;
+}
+
 /* The engine's wet stem of [c] over [dry] (written as the lane's loop), and
  * the dry stem the render made of it. Empty when the render fails. */
 bool renderEngine(const std::string& dir, int32_t type, const Case& c,
@@ -288,21 +303,36 @@ bool renderEngine(const std::string& dir, int32_t type, const Case& c,
                   std::vector<float>& wetOut) {
   mkdir(dir.c_str(), 0755);
   mkdir((dir + "/loops").c_str(), 0755);
-  writeWavMono(dir + "/loops/track0-lane0.wav", input);
-  std::string empties;
-  for (int i = 0; i < c.state.slot; ++i) empties += "{\"type\": 0, \"params\": []}, ";
+  const std::string stem =
+      "track" + std::to_string(c.track) + "-lane" + std::to_string(c.lane) + ".wav";
+  writeWavMono(dir + "/loops/" + stem, input);
+  std::vector<segno_vst3::FxPluginState> chain{c.state};
+  chain.insert(chain.end(), c.more.begin(), c.more.end());
+  std::string effects;
+  int32_t at = 0;
+  for (const auto& s : chain) {
+    for (; at < s.slot; ++at) effects += "{\"type\": 0, \"params\": []}, ";
+    effects += "{\"type\": " + std::to_string(type) + ", \"params\": " + paramsJson(s);
+    if (c.channelsJson[0]) effects += std::string(", \"channels\": ") + c.channelsJson;
+    if (!s.enabled) effects += ", \"enabled\": false";
+    effects += "}, ";
+    ++at;
+  }
+  effects.resize(effects.size() - 2);
+  /* A track's length is its lane 0's: another lane plays beside it. */
+  const std::string first =
+      c.lane == 0 ? ""
+                  : "{\"lane\": 0, \"deferred\": false, \"pcmRef\": \"loops/" + stem +
+                        "\", \"effects\": []}, ";
   char manifest[8192];
   std::snprintf(
       manifest, sizeof(manifest),
       "{\"sample_rate\": %d, \"capture_frames\": %d, \"armSnapshot\": "
       "{\"followOutput\": false, \"captureMask\": 1, \"fxStagesVersion\": 1, "
-      "\"tracks\": [{\"channel\": 0, \"lanes\": [{\"lane\": 0, \"deferred\": "
-      "false, \"pcmRef\": \"loops/track0-lane0.wav\", \"effects\": [%s{\"type\": "
-      "%d, \"params\": %s%s%s%s}]}]}]}, \"disarmSnapshot\": {\"tracks\": []}, "
-      "\"layers\": []}",
-      gRate, gFrames, empties.c_str(), type, paramsJson(c.state).c_str(),
-      c.channelsJson[0] ? ", \"channels\": " : "", c.channelsJson,
-      c.state.enabled ? "" : ", \"enabled\": false");
+      "\"tracks\": [{\"channel\": %d, \"lanes\": [%s{\"lane\": %d, \"deferred\": "
+      "false, \"pcmRef\": \"loops/%s\", \"effects\": [%s]}]}]}, "
+      "\"disarmSnapshot\": {\"tracks\": []}, \"layers\": []}",
+      gRate, gFrames, c.track, first.c_str(), c.lane, stem.c_str(), effects.c_str());
   FILE* mf = std::fopen((dir + "/performance.json").c_str(), "wb");
   std::fputs(manifest, mf);
   std::fclose(mf);
@@ -331,17 +361,21 @@ bool renderEngine(const std::string& dir, int32_t type, const Case& c,
   le_perf_render_track_status(e, 0, &channel, &ok);
   le_engine_destroy(e);
   if (!done || !ok) return false;
-  dryOut = readWavMono(dir + "/stems/dry/track0-lane0.wav");
-  wetOut = readWavMono(dir + "/stems/wet/track0-lane0.wav");
-  return !dryOut.empty() && dryOut.size() == wetOut.size();
+  dryOut = readWavMono(dir + "/stems/dry/" + stem);
+  wetOut = readWavMono(dir + "/stems/wet/" + stem);
+  float heard = 0.0f;
+  for (const float v : dryOut) heard = std::fmax(heard, std::fabs(v));
+  /* A silent stem would null against anything. */
+  return heard > 0.1f && dryOut.size() == wetOut.size();
 }
 
-/* [input] through the plugin of [kind] in [block]-frame blocks, folded to
- * mono. */
+/* [l] and [r] through the plugin of [kind] at [state] in [block]-frame
+ * blocks, in place, with [c]'s changes. */
 bool renderPlugin(const VST3::Hosting::Module::Ptr& module,
                   const segno_vst3::FxKind& kind, const Case& c,
-                  const std::vector<float>& input, int block,
-                  std::vector<float>& out, int& latency, std::string& why) {
+                  const segno_vst3::FxPluginState& state, int block,
+                  std::vector<float>& l, std::vector<float>& r, int& latency,
+                  std::string& why) {
   const uint32_t* p = kind.processor;
   TUID tuid = INLINE_UID(p[0], p[1], p[2], p[3]);
   const VST3::UID uid = VST3::UID::fromTUID(tuid);
@@ -358,7 +392,7 @@ bool renderPlugin(const VST3::Hosting::Module::Ptr& module,
   FUnknownPtr<IAudioProcessor> processor(component);
 
   uint8_t bytes[segno_vst3::kStateHeaderBytes + 4 * segno_vst3::kStateMaxParams];
-  const int n = segno_vst3::encodeState(c.state, bytes);
+  const int n = segno_vst3::encodeState(state, bytes);
   MemoryStream stream(bytes, n);
   if (component->setState(&stream) != kResultOk) {
     why = "setState";
@@ -379,8 +413,8 @@ bool renderPlugin(const VST3::Hosting::Module::Ptr& module,
     why = "setComponentState";
     return false;
   }
-  for (int i = 0; i < c.state.paramCount; ++i) {
-    if ((float)controller->getParamNormalized((ParamID)i) != c.state.params[i]) {
+  for (int i = 0; i < state.paramCount; ++i) {
+    if ((float)controller->getParamNormalized((ParamID)i) != state.params[i]) {
       why = "controller value";
       return false;
     }
@@ -452,10 +486,12 @@ bool renderPlugin(const VST3::Hosting::Module::Ptr& module,
       processor->process(data);
     }
   }
-  out.assign(input.size(), 0.0f);
-  for (size_t f0 = 0; f0 < input.size(); f0 += block) {
-    const int len = (int)std::min<size_t>(block, input.size() - f0);
-    for (int i = 0; i < len; ++i) inL[i] = inR[i] = input[f0 + i];
+  for (size_t f0 = 0; f0 < l.size(); f0 += block) {
+    const int len = (int)std::min<size_t>(block, l.size() - f0);
+    for (int i = 0; i < len; ++i) {
+      inL[i] = l[f0 + i];
+      inR[i] = r[f0 + i];
+    }
     ParameterChanges changes;
     auto at = [&](int32_t frame, ParamID id, double value) {
       if (frame < (int32_t)f0 || frame >= (int32_t)f0 + len) return;
@@ -463,9 +499,9 @@ bool renderPlugin(const VST3::Hosting::Module::Ptr& module,
       IParamValueQueue* q = changes.addParameterData(id, index);
       q->addPoint(frame - (int32_t)f0, value, index);
     };
-    if (c.presetSwitch) at(0, segno_vst3::kEnabledId, c.state.enabled);
+    if (c.presetSwitch) at(0, segno_vst3::kEnabledId, state.enabled);
     for (const Change& k : c.changes) {
-      if (k.param < c.state.paramCount) {
+      if (k.param < state.paramCount) {
         at(k.frame, k.param < 0 ? segno_vst3::kEnabledId : (ParamID)k.param, k.value);
       }
     }
@@ -485,7 +521,10 @@ bool renderPlugin(const VST3::Hosting::Module::Ptr& module,
       why = "process";
       return false;
     }
-    for (int i = 0; i < len; ++i) out[f0 + i] = 0.5f * (outL[i] + outR[i]);
+    for (int i = 0; i < len; ++i) {
+      l[f0 + i] = outL[i];
+      r[f0 + i] = outR[i];
+    }
   }
   processor->setProcessing(false);
   component->setActive(false);
@@ -496,7 +535,7 @@ bool renderPlugin(const VST3::Hosting::Module::Ptr& module,
 std::vector<Case> casesFor(int32_t type, int32_t width, int32_t block) {
   segno_vst3::FxPluginState base;
   base.kind = type;
-  base.hopSeed = segno_fx_lane_hop_seed(0, 0);
+  base = onLane(base, 0, 0, 0);
   base.clockOffset = kArmClock;
   base.beatOffset = kArmBeat;
   base.paramCount = width;
@@ -536,6 +575,12 @@ std::vector<Case> casesFor(int32_t type, int32_t width, int32_t block) {
         {offAgain, -1, 0.0f},
         {offAgain + gRate / 1000, -1, 1.0f}}},
       {"starts-off", off, "", {{near(1.0, inside), -1, 1.0f}}, true},
+      /* Other owners, and each entry of a longer chain: a kind that draws
+       * at random draws from its owner and slot, and one that staggers its
+       * work does so by them. Track 4 shares track 0's hop seed. */
+      {"owner", onLane(base, 4, 0, 0), "", {}, false, 4, 0},
+      {"chain", onLane(base, 3, 2, 0), "", {}, false, 3, 2,
+       {onLane(base, 3, 2, 1), onLane(base, 3, 2, 4)}},
   };
 }
 
@@ -610,7 +655,18 @@ int main(int argc, char** argv) {
         }
         std::string why;
         int reported = 0;
-        if (!renderPlugin(module, kind, c, dry, block, plugin, reported, why)) {
+        std::vector<float> right = dry;
+        plugin = dry;
+        bool ran = renderPlugin(module, kind, c, c.state, block, plugin, right,
+                                reported, why);
+        for (const auto& s : c.more) {
+          ran = ran && renderPlugin(module, kind, c, s, block, plugin, right,
+                                    reported, why);
+        }
+        for (size_t i = 0; ran && i < plugin.size(); ++i) {
+          plugin[i] = 0.5f * (plugin[i] + right[i]);
+        }
+        if (!ran) {
           std::printf("%-22s %-10s plugin failed: %s\n", kind.name, c.name, why.c_str());
           ++failures;
           continue;

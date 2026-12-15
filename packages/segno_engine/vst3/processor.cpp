@@ -102,6 +102,7 @@ bool Processor::build() {
   c.slot = state_.slot;
   c.sr = sr_;
   c.hop_seed = state_.hopSeed;
+  c.owner_id = state_.owner;
   c.clock = nextClock_;
   c.beat = state_.beatOffset;
   c.qpf = qpf_;
@@ -226,6 +227,7 @@ tresult PLUGIN_API Processor::process(ProcessData& data) {
     if (hasPending_) {
       const bool rebuilt = pending_.slot != state_.slot;
       const bool moved = pending_.hopSeed != state_.hopSeed ||
+                         pending_.owner != state_.owner ||
                          pending_.clockOffset != state_.clockOffset ||
                          pending_.beatOffset != state_.beatOffset;
       state_ = pending_;
@@ -241,7 +243,7 @@ tresult PLUGIN_API Processor::process(ProcessData& data) {
           segno_fx_slot_set_param(slot_, p, state_.params[p]);
         }
         applyChannels();
-        if (moved) segno_fx_slot_reseed(slot_, state_.hopSeed);
+        if (moved) segno_fx_slot_reseed(slot_, state_.hopSeed, state_.owner);
       }
     }
     pendingLock_.unlock();

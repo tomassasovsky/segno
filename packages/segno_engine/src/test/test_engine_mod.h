@@ -362,7 +362,7 @@ static void test_doubler_survives_a_rate_change(void) {
 /* The wah against the Guitar and Ed's racks' captures (#1445): the peak's
  * level at the captured pedal positions, and the skirt at 10 kHz; a pedal
  * swept heel to toe in 20 ms moves the output smoothly. The 50 Hz floor
- * is printed only: from pedal 75 % up the Looper X's own wah (SEG-130,
+ * is checked below pedal 75 %: from there up the Looper X's own wah (SEG-130,
  * which scores -125 to -133 dB against the full captures) sits 3 to 9 dB
  * under what the Phase 0 reading gave. */
 static void test_wah_matches_the_capture(void) {
@@ -392,6 +392,7 @@ static void test_wah_matches_the_capture(void) {
            cases[k][0], cases[k][1], pk, cases[k][2], lo, cases[k][3], hi,
            cases[k][4]);
     CHECK(fabs(pk - cases[k][2]) < 0.7);
+    if (cases[k][0] < 0.75) CHECK(fabs(lo - cases[k][3]) < 1.5);
     CHECK(fabs(hi - cases[k][4]) < 1.5);
     /* The peak is the peak: an eighth of an octave either side is lower. */
     CHECK(eq_measured_db(h, n, cases[k][1] * 1.09, sr) < pk);

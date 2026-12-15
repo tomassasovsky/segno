@@ -11,7 +11,12 @@ DawPluginDevice _plugin(DawDevice d) => d as DawPluginDevice;
 DawRackDevice _rack(DawDevice d) => d as DawRackDevice;
 
 void main() {
-  const origin = ChainOrigin(hopSeed: 64, clockOffset: 1000, beatOffset: 2.5);
+  const origin = ChainOrigin(
+    hopSeed: 64,
+    owner: 8,
+    clockOffset: 1000,
+    beatOffset: 2.5,
+  );
 
   group('devicesOfChain', () {
     test('makes each built-in effect its plugin, on its chain slot', () {
@@ -42,6 +47,7 @@ void main() {
       expect(delay.switching, isNull);
       expect(delay.parameters, isEmpty);
       expect(delay.state.hopSeed, 64);
+      expect(delay.state.owner, 8);
       expect(delay.state.clockOffset, 1000);
       expect(delay.state.beatOffset, 2.5);
       final drive = _plugin(devices[1]);
@@ -242,6 +248,18 @@ void main() {
       expect(ChainOrigin.monitor(0).hopSeed, 64);
       expect(ChainOrigin.monitor(3).hopSeed, 0);
     });
+
+    test('numbers a lane, a bus and a monitor as the engine does', () {
+      // le_fx_lane_owner_id, le_fx_bus_owner_id, le_fx_monitor_owner_id
+      // (test_fx_owner_ids_differ checks the same numbers).
+      expect(ChainOrigin.lane(0, 0).owner, 0);
+      expect(ChainOrigin.lane(3, 2).owner, 26);
+      expect(ChainOrigin.lane(7, 7).owner, 63);
+      expect(ChainOrigin.bus(0).owner, 64);
+      expect(ChainOrigin.bus(3).owner, 67);
+      expect(ChainOrigin.monitor(0).owner, 72);
+      expect(ChainOrigin.monitor(3).owner, 75);
+    });
   });
 
   group('devicesOfChain with what changed during the take (#1836)', () {
@@ -278,6 +296,7 @@ void main() {
       expect(values(delay.switching), [1, 0]);
       expect(values(delay.parameters[2]), [0.5, 0.75]);
       expect(delay.state.hopSeed, 64);
+      expect(delay.state.owner, 8);
     });
 
     test('an A/B press is the switches of both racks, each rack on with its '

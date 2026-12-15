@@ -63,14 +63,16 @@ const Map<TrackEffectType, int> kFxKindCostNs = {
   TrackEffectType.transient: 73,
   TrackEffectType.hpGate: 122,
   // SEG-130's Wah, Doubler and Degrade, matched to the Looper X's
-  // captures, each charge its old figure times the median of the new to old
-  // ratios of one instance's p50 increment on an M4 Pro (`bench_fx_cpu
-  // --kind`, the heavier of its chain and moving runs, at 44.1, 48 and
-  // 96 kHz, twice), until the console measures them: the Wah 2.91, the
-  // Doubler 1.43 (the Degrade's 1.25 is in [kFxSettingCostNs]).
-  TrackEffectType.doubler: 75,
+  // captures, each charge its old figure times the new to old ratio of one
+  // instance's p50 increment on an M4 Pro (`bench_fx_cpu --kind`, the
+  // heavier of its chain and moving runs, at 44.1, 48 and 96 kHz), until
+  // the console measures them: the Wah 2.91, the Doubler 1.7, the Degrade 1.5.
+  // At 96 kHz the Degrade runs at 48 kHz between the oversampler's
+  // half-bands and costs as much a frame as at 48 kHz (29 ns).
+  TrackEffectType.doubler: 88,
   TrackEffectType.chorus: 78,
   TrackEffectType.wah: 175,
+  TrackEffectType.degrade: 155,
   TrackEffectType.lpf: 200,
   // SEG-122's Spring, matched to the Looper X's captures, does about 2.2
   // times the old fit's work (601 against 279 ns a frame on an M4 Pro, one
@@ -130,13 +132,6 @@ const Map<TrackEffectType, int> kFxKindCostNs = {
 /// whammy`, its moving run against its chain run) cost 13 ns a frame more,
 /// which its figures carry. The Distortion and the Vinyl run fewer times over
 /// at 88.2 kHz and up (#1547), so they cost less a frame there.
-/// The Degrade (SEG-130) charges its old figure times 1.25, as the other
-/// SEG-130 kinds in [kFxKindCostNs] do, where it runs at the rate. At
-/// 96 kHz it runs at 48 kHz between the oversampler's half-bands, which on
-/// an M4 Pro cost 1.5 times its earlier 96 kHz path a frame (`bench_fx_cpu
-/// --kind degrade --rate 96000 --blocks 30000`, one instance's share of
-/// the 1- to 8-instance chains' p50, twice each), so it charges that much
-/// more there.
 const Map<TrackEffectType, List<int>> kFxSettingCostNs = {
   TrackEffectType.octaver: [1118, 1118, 617, 641, 788, 685, 590, 533],
   TrackEffectType.whammy: [968, 968, 686, 546, 710, 618, 653, 548],
@@ -145,7 +140,6 @@ const Map<TrackEffectType, List<int>> kFxSettingCostNs = {
   TrackEffectType.distortion: [322, 257, 322, 249, 244, 197, 307, 206],
   TrackEffectType.vinyl: [297, 296, 292, 293, 173, 177, 168, 179],
   TrackEffectType.ampCab: [451, 361, 438, 361, 400, 322, 454, 355],
-  TrackEffectType.degrade: [129, 129, 129, 129, 129, 129, 194, 194],
 };
 
 /// What the EQ charges at each of [kFxCostSettings], in nanoseconds per

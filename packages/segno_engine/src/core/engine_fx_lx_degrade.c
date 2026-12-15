@@ -175,7 +175,7 @@ void le_lx_degrade_prepare(le_lx_degrade* d, float fs, const float* p,
   d->inv_fs = 1.0f / fs;
   d->rate = d->inv_fs * 32.0f;
   d->env_cnt = 1;
-  d->ph = 0.5f;
+  d->ph = LE_LX_DEGRADE_PHASE;
   d->per_max = d->fs * 0.0022727272f;
   d->env_per = (int)(d->fs * 0.000730000029f);
   d->dc_k = d->inv_fs * 100.0f;
@@ -428,7 +428,16 @@ static void le_lx_degrade_tick_aa(le_lx_degrade* d, float* l, float* r) {
     d->qprev[0] = ql;
     le_lx_degrade_step(d->ring[1], d->ri[1], ip, fr, qr - d->qprev[1]);
     d->qprev[1] = qr;
-    d->ph = d->per + ph1;
+    float next = d->per + ph1;
+    /* Every sample a take (or so nearly that the rounding of the period's
+     * exponential is the difference): the phase back to the start's. */
+    if (d->per <= 1.000001f) {
+      const float off = LE_LX_DEGRADE_PHASE - next;
+      next = fabsf(off) <= LE_LX_DEGRADE_PHASE_STEP ? LE_LX_DEGRADE_PHASE
+             : off > 0.0f ? next + LE_LX_DEGRADE_PHASE_STEP
+                          : next - LE_LX_DEGRADE_PHASE_STEP;
+    }
+    d->ph = next;
   }
   /* the rings out, the leaky integrators, the post filter, the wet path's
    * DC, the mix */

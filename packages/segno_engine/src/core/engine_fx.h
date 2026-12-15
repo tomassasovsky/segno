@@ -220,6 +220,23 @@ static inline int32_t le_fx_output_owner_id(int32_t bus) {
   return (int32_t)(LE_FX_OWNER_ID_OUTPUTS + (uint32_t)bus);
 }
 
+/* The seed of slot 0 of owner 0 (track 0's lane 0, and a standalone
+ * state). */
+#define LE_FX_KIND_SEED_FIRST 2654435761u
+/* The seed of slot [slot] of owner [owner] for a kind that draws from its
+ * owner's number: LE_FX_KIND_SEED_FIRST plus the slot's place among every
+ * owner's slots, mixed (MurmurHash3's finaliser, one to one, 0 to 0), so
+ * neighbouring slots and owners start their generators far apart. */
+static inline uint32_t le_fx_owner_seed(int32_t owner, int slot) {
+  uint32_t n = (uint32_t)owner * (uint32_t)LE_FX_MAX + (uint32_t)slot;
+  n ^= n >> 16;
+  n *= 0x85ebca6bu;
+  n ^= n >> 13;
+  n *= 0xc2b2ae35u;
+  n ^= n >> 16;
+  return LE_FX_KIND_SEED_FIRST + n;
+}
+
 /* --- PSOLA octaver (mode p3 >= 0.5) tuning ---------------------------------- */
 #define LE_PSOLA_AHOP 256    /* re-run pitch detection every this many samples */
 #define LE_PSOLA_MAXLAG 800  /* the YIN detector's longest lag (le_yin_begin) */

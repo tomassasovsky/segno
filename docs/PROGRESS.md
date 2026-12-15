@@ -1655,8 +1655,8 @@ a take's chains, where it used to hold each effect as it stood at arm.
   compensates no effect's latency: a kind that delays its output plays
   late by it while on and on time while off. The Octaver, Dual octaver,
   Whammy and Smart Tune delay theirs by 1188 to 2568 frames from 44.1 to
-  96 kHz (about 25 ms); the Amp, Overdrive, Distortion, Vinyl, LPF and
-  Degrade by 2 to 27 frames at some rates (the null test prints each). Unreported, Live plays each lane exactly as the console
+  96 kHz (about 25 ms); the Distortion, Vinyl and Degrade by 2 to
+  7 frames at some rates (the null test prints each). Unreported, Live plays each lane exactly as the console
   did in both states, and a render nulls against "as heard" at offset 0
   for every chain. A plugin added by hand in Live behaves the same: the
   octaver family sounds about 25 ms late while on, uncompensated. The
