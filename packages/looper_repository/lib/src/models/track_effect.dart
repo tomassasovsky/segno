@@ -484,7 +484,10 @@ enum TrackEffectType {
   roomVerb(31),
 
   /// The Looper X's Smart Tune (#1480).
-  smartTune(32);
+  smartTune(32),
+
+  /// The Looper X's Studio Rack Pitch Shift (SEG-135).
+  studioPitch(33);
 
   new(this.code);
 

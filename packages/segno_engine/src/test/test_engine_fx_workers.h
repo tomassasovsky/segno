@@ -34,13 +34,14 @@ static float fxw_input(int32_t ch, int32_t i) {
 }
 
 /* Every kind but the hosted plugin, half on each monitor: kinds 1..16 on
- * monitor 0 and 17..32 on monitor 1, each at its defaults. */
+ * monitor 0 and the rest on monitor 1, each at its defaults. */
 static void fxw_recipe(le_fx_recipe* r, int32_t monitor) {
   memset(r, 0, sizeof(*r));
   r->enabled = 1;
   int32_t n = 0;
   const int32_t first = monitor == 0 ? 1 : 17;
-  for (int32_t k = first; k < first + 16 && k <= LE_FX_SMART_TUNE; ++k) {
+  const int32_t end = monitor == 0 ? 17 : LE_FX_WIDTHS;
+  for (int32_t k = first; k < end; ++k) {
     if (k == LE_FX_PLUGIN) continue;
     r->type[n] = k;
     r->slot_enabled[n] = 1;

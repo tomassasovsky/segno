@@ -157,6 +157,26 @@ rules follow the Looper X.
   The other tiles there still draw the earlier footer. Snapshot:
   tomassasovsky/segno-design#43.
 
+## December 2026 The Studio Rack's Pitch Shift matches the Looper X (SEG-135)
+
+- `LE_FX_STUDIO_PITCH` (33, `core/engine_fx_lx_pitch.c`) is a kind of its
+  own, in place of the octaver's phase vocoder: the Whammy's octave voice a
+  side, the shift over -12 to +12 semitones in the Looper X's 0.1 semitone
+  steps, gliding to a new setting over 125 ms, and an equal-power mix that
+  lands at once. The voice moved out of the Whammy's file into
+  `core/engine_fx_lx_octave.c`, which both link.
+- The Vocal Rack's Pitch Shift stays on the octaver until SEG-208. A chain
+  saved with the Studio Rack's pedal on the octaver keeps the octaver.
+- 0 frames differ from the reference model at 48 kHz on the twelve captures'
+  inputs, and 0 from the captures themselves on the eight whose start state a
+  silent lead-in reaches. The octaver scored -0.2 to -0.5 dB.
+- The right side reads at the left side's delays, as on the Looper X, in the
+  Whammy too: both spliced each side on its own before, which differs only
+  when the sides do. 0 frames differ on either side at 44.1, 48 and 96 kHz.
+- It adds the Whammy's latency (404 frames at 48 kHz), always plays live and
+  never sleeps, as the Whammy does. The CPU budget charges it the Whammy's
+  figures, which over-charge both until the console measures them.
+
 ## December 2026 The Dub Rack's Dub-Verb and Amb-Verb match the Looper X (SEG-131)
 
 - `LE_FX_DUB_VERB` and `LE_FX_AMB_VERB` run the Room reverb's kernel

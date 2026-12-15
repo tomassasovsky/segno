@@ -846,6 +846,12 @@ typedef enum le_fx_type {
    * retuned to the nearest note of the scale, fully wet, both sides the
    * same. Switching it off and on keeps what the Looper X keeps. */
   LE_FX_SMART_TUNE = 32,
+  /* STUDIO_PITCH: p0 shift (-12 to +12 semitones, in the Looper X's steps of
+   * 0.1), p1 mix. The Studio Rack's Pitch Shift, matching the Looper X
+   * sample for sample: the WHAMMY's octave voice a side, the shift gliding
+   * to its setting over 125 ms, the mix an equal-power crossfade. The
+   * formants move with the pitch. */
+  LE_FX_STUDIO_PITCH = 33,
 } le_fx_type;
 
 /* ---- Built-in effect parameter descriptors (#1378) ----
@@ -1680,8 +1686,9 @@ typedef struct le_snapshot {
    * (Distortion, Vinyl) add 2 to 4 frames, depending on the rate (#1547).
    * The Degrade adds 7 at 96 kHz, where it runs at 48 kHz between
    * half-bands.
-   * The Whammy adds 404 frames at 48 kHz (371 at 44.1 kHz, 806 at 96 kHz),
-   * its delay at unison, the least it delays; Smart Tune adds 898 at
+   * The Whammy and the Studio Pitch Shift add 404 frames at 48 kHz (371 at
+   * 44.1 kHz, 806 at 96 kHz), their delay at unison, the least they delay;
+   * Smart Tune adds 898 at
    * 48 kHz (826 at 44.1 kHz, 1787 at 96 kHz). Every other effect adds 0.
    * The Dart layer
    * divides by sample_rate to show milliseconds and warn a performer

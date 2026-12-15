@@ -130,7 +130,7 @@ static const eqv_kind k_kinds[] = {
     {LE_FX_SLICER, "slicer"},       {LE_FX_MODE_DELAY, "modedelay"},
     {LE_FX_DUAL_OCTAVER, "dualoct"}, {LE_FX_AMP_CAB, "ampcab"},
     {LE_FX_MOD, "mod"},             {LE_FX_ROOM_VERB, "roomverb"},
-    {LE_FX_SMART_TUNE, "smarttune"},
+    {LE_FX_SMART_TUNE, "smarttune"}, {LE_FX_STUDIO_PITCH, "studiopitch"},
 };
 #define EQV_NKINDS (int)(sizeof(k_kinds) / sizeof(k_kinds[0]))
 
@@ -178,6 +178,9 @@ static const char* const k_moved[] = {
     /* SEG-131: the Dub Rack's reverbs are the Room reverb's kernel. */
     "dubverb",
     "ambverb",
+    /* SEG-135: the Looper X's Studio Pitch Shift, a kind the reference does
+     * not have. */
+    "studiopitch",
     NULL,
 };
 

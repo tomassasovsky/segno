@@ -20,12 +20,12 @@ BuiltInEffect _drive(String slotId) => BuiltInEffect(
   params: const [0.3, 0.5, 0.5, 0.5],
 );
 
-/// A Studio Rack Pitch Shift: a rack variant whose shown range is narrower
+/// A Vocal Rack Pitch Shift: a rack variant whose shown range is narrower
 /// than its kind's.
 BuiltInEffect _pitch(String slotId) => fxModuleEntry(
   kFxModules.firstWhere((module) => module.name == 'Pitch shift'),
   const FxPreset(
-    family: 'Studio Rack',
+    family: 'Vocal Rack',
     name: 'p',
     id: 'p',
     type: 0,

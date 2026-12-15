@@ -7,12 +7,12 @@ import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 
 import '../../../helpers/helpers.dart';
 
-/// A Studio Rack Pitch Shift entry at +7 semitones: the octaver, shown on the
+/// A Vocal Rack Pitch Shift entry at +7 semitones: the octaver, shown on the
 /// rack's -12..+12.
 BuiltInEffect _pitchShift() => fxModuleEntry(
   kFxModules.firstWhere((m) => m.name == 'Pitch shift'),
   const FxPreset(
-    family: 'Studio Rack',
+    family: 'Vocal Rack',
     name: 'p',
     id: 'p',
     type: 0,

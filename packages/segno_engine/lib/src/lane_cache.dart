@@ -20,8 +20,8 @@ enum LaneCacheState {
 
   /// The lane is live until its chain or loop changes: its chain can never be
   /// rendered offline (it hosts a plugin slot), renders failed repeatedly, or
-  /// it holds a kind on the octaver's kernel (an octaver, Whammy, Dual
-  /// Octaver or Smart Tune), whose voice is phased differently each lap, or
+  /// it holds a pitch kind (an octaver, Whammy, Dual Octaver, Smart Tune or
+  /// Studio pitch shift), whose voice is phased differently each lap, or
   /// a free-running modulator (a chorus or a doubler), which sounds
   /// different each lap.
   gaveUp;

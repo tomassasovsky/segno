@@ -198,7 +198,7 @@ static const mx_kind k_kinds[] = {
     {LE_FX_SLICER, "slicer", 0},       {LE_FX_MODE_DELAY, "modedelay", 0},
     {LE_FX_DUAL_OCTAVER, "dualoct", 0}, {LE_FX_AMP_CAB, "ampcab", 1},
     {LE_FX_MOD, "mod", 0},             {LE_FX_ROOM_VERB, "roomverb", 0},
-    {LE_FX_SMART_TUNE, "smarttune", 0},
+    {LE_FX_SMART_TUNE, "smarttune", 0}, {LE_FX_STUDIO_PITCH, "studiopitch", 0},
 };
 #define MX_NKINDS (int)(sizeof(k_kinds) / sizeof(k_kinds[0]))
 
@@ -311,9 +311,12 @@ static const mx_known k_known[] = {
      * reads lower and higher than at 48 kHz: whammy 2.72 and 7.67 dB,
      * Smart Tune 1.84 and 2.45 dB (Retune Fast Dry the worst at 96 kHz).
      * The filters stay as the Looper X designs them, so the 48 kHz render
-     * matches it to the bit. */
+     * matches it to the bit. The Studio Pitch Shift (SEG-135) runs the
+     * Whammy's voices and reads as it does. */
     {"whammy", MX_RESPONSE, 44100, 3.8},
     {"whammy", MX_RESPONSE, 96000, 8.7},
+    {"studiopitch", MX_RESPONSE, 44100, 3.8},
+    {"studiopitch", MX_RESPONSE, 96000, 8.7},
     {"smarttune", MX_RESPONSE, 44100, 2.9},
     {"smarttune", MX_RESPONSE, 96000, 3.5},
     /* The Dub-Verb and the Amb-Verb (SEG-131) are the Room reverb's kernel,

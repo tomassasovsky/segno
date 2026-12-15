@@ -1216,10 +1216,19 @@ void main() {
           ),
         );
 
-    test('runs on the octaver with the shift in semitones and the mix', () {
-      // The Studio Rack's Bass Amp preset: 0.7917 is +7 semitones on the
-      // rack's -12..+12.
+    test("the Studio Rack's is the whole Studio pitch shift", () {
+      // The Bass Amp preset: 0.7917 is +7 semitones on the rack's -12..+12,
+      // which is the kind's own range.
       final e = entry('Studio Rack', 0.791666686534882, 0.402);
+      expect(e.type, TrackEffectType.studioPitch);
+      expect(e.params.take(2), [0.791666686534882, 0.402]);
+      expect(e.type.params[0].valueAt(e.params[0]), closeTo(7, 1e-4));
+      expect(fxEntryControls(e).params, [0, 1]);
+      expect(fxEntryParam(e, 0), e.type.params[0]);
+    });
+
+    test("the Vocal Rack's runs on the octaver, shift and mix", () {
+      final e = entry('Vocal Rack', 0.791666686534882, 0.402);
       expect(e.type, TrackEffectType.octaver);
       expect(e.type.params[0].valueAt(e.params[0]), closeTo(7, 1e-4));
       expect(e.params[2], closeTo(0.402, 1e-9));
@@ -1230,32 +1239,36 @@ void main() {
       expect(e.params[4], 1);
     });
 
-    test('shows the shift and the mix, the shift on the rack range', () {
-      for (final family in ['Studio Rack', 'Vocal Rack']) {
-        final e = entry(family, 0.5, 1);
-        expect(fxEntryControls(e).params, [0, 2]);
-        final shown = fxEntryParam(e, 0);
-        expect(shown.steps, 25);
-        expect(shown.atMin, -12);
-        expect(shown.atMax, 12);
-        expect(fxEntryShownSetting(e, 0), closeTo(0.5, 1e-9));
-        // The mix shows as the kind's own.
-        expect(fxEntryParam(e, 2), e.type.params[2]);
-      }
+    test("the Vocal Rack's shows the shift on the rack range", () {
+      final e = entry('Vocal Rack', 0.5, 1);
+      expect(fxEntryControls(e).params, [0, 2]);
+      final shown = fxEntryParam(e, 0);
+      expect(shown.steps, 25);
+      expect(shown.atMin, -12);
+      expect(shown.atMax, 12);
+      expect(fxEntryShownSetting(e, 0), closeTo(0.5, 1e-9));
+      // The mix shows as the kind's own.
+      expect(fxEntryParam(e, 2), e.type.params[2]);
     });
 
     test('a preset without the shift starts at unison', () {
-      final e = fxModuleEntry(
-        _module('Pitch shift'),
-        const FxPreset(
-          family: 'Vocal Rack',
-          name: 'p',
-          id: 'p',
-          type: 0,
-          params: {'Pitch': 1, 'Pitch Mix': 1},
-        ),
-      );
-      expect(e.type.params[0].valueAt(e.params[0]), closeTo(0, 1e-9));
+      for (final family in ['Studio Rack', 'Vocal Rack']) {
+        final e = fxModuleEntry(
+          _module('Pitch shift'),
+          FxPreset(
+            family: family,
+            name: 'p',
+            id: 'p',
+            type: 0,
+            params: const {'Pitch': 1, 'Pitch Mix': 1},
+          ),
+        );
+        expect(
+          e.type.params[0].valueAt(e.params[0]),
+          closeTo(0, 1e-9),
+          reason: family,
+        );
+      }
     });
 
     test('a shown setting writes the kind setting for the same value', () {

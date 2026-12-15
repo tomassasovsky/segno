@@ -557,6 +557,8 @@ void main() {
         TrackEffectType.roomVerb: [0.4, 0.15, 0.0, 0.8, 0.5, 0.3, 1.0],
         // Smart Tune: 32 ms (log10(32) / 3), C major, A at 440 Hz.
         TrackEffectType.smartTune: [0.50171665, 0.0, 0.0, 0.5],
+        // The Studio Rack's Pitch Shift: unison, all wet.
+        TrackEffectType.studioPitch: [0.5, 1.0],
       };
       for (final type in TrackEffectType.values) {
         expect(type.defaultParams, cells(expected[type]!), reason: type.name);

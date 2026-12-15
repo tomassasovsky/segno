@@ -119,7 +119,7 @@ class FxModuleBuild {
   final Map<int, String> labels;
 
   /// The parameter as the rack shows it, by index, where its range is
-  /// narrower than the kind's (the Pitch Shift's -12..+12 semitones in 25
+  /// narrower than the kind's (the Vocal Pitch Shift's -12..+12 semitones in 25
   /// steps on the octaver's -24..+24). It is also the rack's own scale: a
   /// preset value is read on it (its [FxParamInfo.defaultValue] when the
   /// preset lacks the key), so it needs no entry in [scales]. Where the
@@ -175,9 +175,10 @@ class FxSourceScale {
 }
 
 /// The rack variants of the Looper X modules, by module and family: each an
-/// engine kind (a Looper X kind, or for the Pitch Shift the octaver; one per
-/// module, except the Distortion, whose Lo-Fi variant is the Overdrive,
-/// #1737, and Studio variant the Amp, #1743), each variant exposing the
+/// engine kind (a Looper X kind, or for the Vocal Pitch Shift the octaver; one
+/// per module, except the Pitch shift, whose racks differ, and the
+/// Distortion, whose Lo-Fi variant is the Overdrive, #1737, and Studio
+/// variant the Amp, #1743), each variant exposing the
 /// controls its racks show
 /// (docs/plan/2026-10-20-looperx-derived-tables.md) and fixing the rest:
 /// - the EQ: the Looper X's own controls, each rack fixing the bands it
@@ -252,7 +253,7 @@ const Map<String, Map<String, FxModuleBuild>> kFxModuleVariants = {
     'Vocal Rack': _modeDelay,
     'Vocal Tuner Rack': _modeDelay,
   },
-  'Pitch shift': {'Studio Rack': _pitchShift, 'Vocal Rack': _pitchShift},
+  'Pitch shift': {'Studio Rack': _studioPitch, 'Vocal Rack': _vocalPitch},
   'Smart tune': {'Vocal Tuner Rack': _smartTune},
   // Vocal and Ed's reverbs carry the same keys: an entry saved outside its
   // rack before entries stored their variant takes neither
@@ -339,16 +340,17 @@ const FxModuleBuild _drumVerb = FxModuleBuild(
   labels: {2: 'er_room'},
 );
 
-// Studio and Vocal racks: the shift and the mix, on the octaver's phase
-// vocoder with the tone open. The shift reads -12..+12 semitones in whole
-// steps (linear), the rack's own range, inside the octaver's +-24, and
-// starts at unison. The formants move with the pitch: measured on the Looper
-// X (#891, docs/plan/2026-10-23-looperx-gaps-measured.md), the Studio Rack's
-// Pitch pedal and the Whammy move the spectral envelope by the pitch ratio to
-// within 1 % at 0, +-6 and +-12 semitones, a resampling-type shifter; the
-// Vocal Rack's pedal is the same Pitch shift module. Its +12 lands 8 cents
-// sharp there (ratio 2.009), which this keeps at the display's 2.0.
-const FxModuleBuild _pitchShift = FxModuleBuild(
+// Studio Rack: the whole Pitch Shift, the shift and the mix.
+const FxModuleBuild _studioPitch = FxModuleBuild(
+  type: TrackEffectType.studioPitch,
+  params: ['Pitch Shift', 'Pitch Mix'],
+);
+
+// Vocal Rack: the shift and the mix, on the octaver's phase vocoder with the
+// tone open. The shift reads -12..+12 semitones in whole steps (linear), the
+// rack's own range, inside the octaver's +-24, and starts at unison. The
+// formants move with the pitch, as on the Looper X.
+const FxModuleBuild _vocalPitch = FxModuleBuild(
   type: TrackEffectType.octaver,
   params: ['Pitch Shift', null, 'Pitch Mix'],
   fixed: {1: 100, 3: 0, 4: 1},
@@ -882,7 +884,7 @@ String? fxModuleVariant(FxModule module, {String? family}) {
 /// The rack variant [entry] was built as, or `null` when it is not one: its
 /// stored [BuiltInEffect.variant] of its [BuiltInEffect.module] in
 /// [kFxModuleVariants], when that variant runs on the entry's own type (a
-/// Looper X kind, or the octaver a Pitch Shift runs on).
+/// Looper X kind, or the octaver the Vocal Pitch Shift runs on).
 ///
 /// What a surface shows for a rack pedal: [FxModuleBuild.exposed], under
 /// [FxModuleBuild.labels]. Any other entry shows every parameter of its type.

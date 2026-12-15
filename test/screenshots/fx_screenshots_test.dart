@@ -111,7 +111,7 @@ final _rackRig = LooperState(
 
 /// A rack whose pedals the catalogue names in words Spanish translates: the
 /// Lo-Fi Rack's Distortion (on the Overdrive), its low-pass filter and vinyl,
-/// and the Studio Rack's Pitch shift (on the octaver) (#1752).
+/// and the Studio Rack's Pitch shift (#1752).
 final _loFiRig = LooperState(
   tracks: [
     Track(
@@ -141,7 +141,7 @@ final _loFiRig = LooperState(
         ),
         _module(
           'g4',
-          TrackEffectType.octaver,
+          TrackEffectType.studioPitch,
           rackId: 'G',
           module: 'Pitch shift',
           rackName: 'Grubby',
