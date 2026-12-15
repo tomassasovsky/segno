@@ -1,6 +1,7 @@
 /* The chord the Harmonizer's Auto mode sings on: see engine_fx_lx_chord.h. */
 #include "engine_fx_lx_chord.h"
 
+#include <limits.h>
 #include <math.h>
 #include <stddef.h>
 #include <string.h>
@@ -60,7 +61,7 @@ static int chord_shape(const bool used[12], int* root) {
   return LE_LX_CHORD_NONE;
 }
 
-static uint32_t chord_word(int type, int root, const float recent[12]) {
+static uint32_t chord_word(int type, int root, bool minor) {
   switch (type) {
     case LE_LX_CHORD_MAJ3:
     case LE_LX_CHORD_MAJ:
@@ -73,71 +74,132 @@ static uint32_t chord_word(int type, int root, const float recent[12]) {
       return root * 3 + 1;
     case LE_LX_CHORD_SUS:
       return root * 3 + 2;
-    /* No third in the chord: take the one heard last. */
+    /* No third in the chord: [minor] says which was heard last. */
     default:
-      return root * 3 + (recent[(root + 3) % 12] > recent[(root + 4) % 12]);
+      return root * 3 + minor;
   }
 }
 
-void le_lx_midi_chord_update(le_lx_midi_chord* c, const uint8_t* notes,
-                             int count) {
-  static const float kClash[7] = {0,    5,    4, 1.5f,
-                                  1.5f, 0.1f, 8}; /* by distance in semitones */
-  bool held[12] = {0}, used[12];
-  float doubled[12] = {0};
-  int n = 0;
-  for (int i = 0; i < count; i++) {
-    int pc = (notes[i] + 3) % 12;
-    n += !held[pc];
-    held[pc] = true;
-    doubled[pc] += 1;
+/* A pitch class fades by 1 % with every update after it is let go, and is gone
+ * after this many. */
+enum { LE_LX_CHORD_FADED = 8690 };
+
+/* The notes of [held], five or six pitch classes, without the ones that clash
+ * most: three are left. */
+static unsigned midi_chord_best(unsigned held, const float doubled[12]) {
+  /* By how far apart two pitch classes are, from 11 below to 11 above. */
+  static const float kClash[23] = {5,    4, 1.5f, 1.5f, 0.1f, 8, 0.1f, 1.5f,
+                                   1.5f, 4, 5,    0,    5,    4, 1.5f, 1.5f,
+                                   0.1f, 8, 0.1f, 1.5f, 1.5f, 4, 5};
+  float clash[12] = {0}, of[6] = {-1, -1, -1, -1, -1, -1};
+  int pcs[6] = {0}, above[6] = {0}, n = 0;
+  for (unsigned s = held; s != 0; s &= s - 1) {
+    const int k = __builtin_ctz(s);
+    const float *from = kClash + 11 - k, times = doubled[k];
+    for (int i = 0; i < 12; i++) clash[i] += times * from[i];
+    pcs[n++] = k;
   }
+  for (int i = 0; i < n; i++) of[i] = clash[pcs[i]];
+  /* How many clash more than each; of two that clash the same, the lower one
+   * goes first. */
+  for (int i = 0; i < 5; i++)
+    for (int k = i + 1; k < 6; k++) {
+      const int more = of[k] > of[i];
+      above[i] += more;
+      above[k] += !more;
+    }
+  unsigned kept = 0;
+  for (int i = 0; i < n; i++) kept |= (unsigned)(above[i] >= n - 3) << pcs[i];
+  return kept;
+}
+
+void le_lx_midi_chord_init(le_lx_midi_chord* c) {
+  memset(c, 0, sizeof *c);
+  c->at = LE_LX_CHORD_FADED;
+  float once[12];
+  for (int i = 0; i < 12; i++) once[i] = 1;
+  for (int set = 1; set < 4096; set++) {
+    bool used[12];
+    for (int i = 0; i < 12; i++) used[i] = set >> i & 1;
+    int root, type = chord_shape(used, &root);
+    if (type == LE_LX_CHORD_SUS) type = LE_LX_CHORD_NONE, root = 0;
+    c->shapes[set] = (uint8_t)(type | root << 4);
+    const int n = __builtin_popcount((unsigned)set);
+    c->best[set] =
+        (uint16_t)(n > 4 && n < 7 ? midi_chord_best((unsigned)set, once)
+                                  : (unsigned)set);
+  }
+}
+
+void le_lx_midi_chord_hold(le_lx_midi_chord* c, int note, bool on) {
+  const int pc = (note + 3) % 12;
+  c->doubled[pc] += on ? 1.0f : -1.0f;
+  if (on ? c->doubled[pc] == 2 : c->doubled[pc] == 1) c->more += on ? 1 : -1;
+  if (c->doubled[pc] > 0)
+    c->held |= (uint16_t)(1u << pc);
+  else
+    c->held &= (uint16_t)~(1u << pc);
+  c->settled = false;
+}
+
+static uint64_t midi_chord_age(const le_lx_midi_chord* c, int pc) {
+  if (c->held >> pc & 1) return 0;
+  const uint64_t age = c->at - c->left[pc];
+  return age < LE_LX_CHORD_FADED ? age : LE_LX_CHORD_FADED;
+}
+
+/* A chord with no third takes the one heard last, the major one if neither was.
+ */
+static bool midi_chord_minor(const le_lx_midi_chord* c, int root) {
+  return midi_chord_age(c, (root + 3) % 12) <
+         midi_chord_age(c, (root + 4) % 12);
+}
+
+void le_lx_midi_chord_update(le_lx_midi_chord* c) {
+  if (c->settled) {
+    c->at++;
+    return;
+  }
+  const unsigned held = c->held;
+  const int n = __builtin_popcount(held);
   if (n > 6) {
     c->type = LE_LX_CHORD_NONE;
     c->root = 0;
     return;
   }
-  memcpy(used, held, sizeof used);
-  if (n > 4) { /* keep the three that clash least */
-    float clash[12] = {0};
-    for (int i = 0; i < 12; i++)
-      for (int k = 0; used[i] && k < 12; k++)
-        if (k != i && used[k]) {
-          int d = i > k ? i - k : k - i;
-          clash[i] += doubled[k] * kClash[d > 6 ? 12 - d : d];
-        }
-    for (; n > 3; n--) {
-      int worst = -1;
-      for (int i = 0; i < 12; i++)
-        if (used[i] && (worst < 0 || clash[i] > clash[worst])) worst = i;
-      used[worst] = false;
-    }
-  }
-  int root, type = chord_shape(used, &root);
-  if (type == LE_LX_CHORD_SUS) type = LE_LX_CHORD_NONE, root = 0;
-  for (int i = 0; i < 12; i++)
-    c->recent[i] = held[i] ? 1 : c->recent[i] * 0.99f;
+  const unsigned used =
+      n > 4 && c->more > 0 ? midi_chord_best(held, c->doubled) : c->best[held];
+  const int type = c->shapes[used] & 15, root = c->shapes[used] >> 4;
+  for (unsigned s = c->heldBefore & ~held; s != 0; s &= s - 1)
+    c->left[__builtin_ctz(s)] = c->at;
+  c->heldBefore = (uint16_t)held;
+  c->at++;
 
-  bool sameRoot = root == c->root,
-       richer = kChordRank[type] != kChordRank[c->type] && kChordRank[type] > 0;
+  const bool sameRoot = root == c->root,
+             richer = kChordRank[type] != kChordRank[c->type] &&
+                      kChordRank[type] > 0;
   if (sameRoot && n >= 3) {
+    const bool named = type != c->type && richer;
+    c->settled =
+        !named && (c->accepted == held ||
+                   (type == LE_LX_CHORD_NONE && c->type != LE_LX_CHORD_NONE));
     if (type == LE_LX_CHORD_NONE && c->type != LE_LX_CHORD_NONE) return;
-    if (type != c->type && richer) {
+    if (named) {
       c->type = type;
-      c->word = chord_word(type, root, c->recent);
+      c->word = chord_word(type, root, midi_chord_minor(c, root));
     }
-    memcpy(c->accepted, held, sizeof held);
+    c->accepted = (uint16_t)held;
     return;
   }
-  bool added = false; /* letting go of a note does not name a new chord */
-  for (int i = 0; i < 12; i++) added |= used[i] && !c->accepted[i];
-  if (!added || type == LE_LX_CHORD_NONE ||
-      (sameRoot && (type == c->type || !richer)))
-    return;
+  /* Letting go of a note does not name a new chord. */
+  const bool added = (used & ~(unsigned)c->accepted) != 0;
+  c->settled = !added || type == LE_LX_CHORD_NONE ||
+               (sameRoot && (type == c->type || !richer));
+  if (c->settled) return;
   c->type = type;
   c->root = root;
-  c->word = chord_word(type, root, c->recent);
-  memcpy(c->accepted, sameRoot ? held : used, sizeof used);
+  c->word = chord_word(type, root, midi_chord_minor(c, root));
+  c->accepted = (uint16_t)(sameRoot ? held : used);
 }
 
 void le_lx_chord_tables_init(le_lx_chord_tables* t) {
@@ -226,7 +288,7 @@ static void cd_input(le_lx_chord_detector* d, const float* x) {
     float size = fabsf(y);
     if (d->noise < gate * size) d->noise = gate * size;
     if (d->noise > 0.002f) d->noise += (0.002f - d->noise) * 0.0005f;
-    d->quiet = size < d->noise ? d->quiet + 1 : 0;
+    d->quiet = size < d->noise ? d->quiet + (d->quiet < INT_MAX) : 0;
 
     d->at = d->at < 1 ? LE_LX_CD_RECENT - 1 : d->at - 1;
     d->recent[d->at] = y;
@@ -1917,7 +1979,8 @@ static void cd_name_chord(le_lx_chord_detector* d) {
     if (root != nowRoot ||
         (type != nowType && kChordRank[type] != kChordRank[nowType] &&
          kChordRank[type] > 0)) {
-      d->word = chord_word(type, root, d->heard);
+      d->word = chord_word(
+          type, root, d->heard[(root + 3) % 12] > d->heard[(root + 4) % 12]);
       memcpy(d->named, used, sizeof used);
     }
     d->near = d->far = d->steadyFrames = 0;

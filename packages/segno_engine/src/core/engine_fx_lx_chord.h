@@ -12,8 +12,8 @@
  * sorted into notes, strongest first. The notes found are followed from frame
  * to frame, reduced to three or four pitch classes, and named.
  *
- * Every operation runs in a fixed order, as on the Looper X, so the same signal
- * names the same chords in the same blocks. */
+ * Every operation runs in a fixed order, so the same signal names the same
+ * chords in the same blocks. */
 #ifndef ENGINE_FX_LX_CHORD_H
 #define ENGINE_FX_LX_CHORD_H
 
@@ -23,15 +23,28 @@
 #define LE_LX_CHORD_RATE 48000
 
 typedef struct le_lx_midi_chord {
-  bool accepted[12]; /* the pitch classes the current chord was named from */
-  float recent[12];  /* 1 while a pitch class is held, fading after */
-  int type, root;    /* the last chord named, root 0 is A */
+  /* The notes held now, and the ones the last update saw. */
+  uint16_t held, heldBefore; /* pitch classes, bit 0 is A */
+  float doubled[12];         /* how many notes of each pitch class */
+  int more;                  /* pitch classes with more than one */
+  uint16_t accepted; /* the pitch classes the current chord was named from */
+  uint64_t at, left[12]; /* updates so far, and the one before each pitch class
+                            was let go */
+  bool
+      settled; /* another update with the same notes changes nothing but [at] */
+  int type, root; /* the last chord named, root 0 is A */
   uint32_t word;
+  uint8_t shapes[4096]; /* the type and root of every pitch class set */
+  uint16_t
+      best[4096]; /* what midi_chord_best makes of it when no note is doubled */
 } le_lx_midi_chord;
 
-/* Call when the held notes change, with the [count] notes now held. */
-void le_lx_midi_chord_update(le_lx_midi_chord* c, const uint8_t* notes,
-                             int count);
+void le_lx_midi_chord_init(le_lx_midi_chord* c);
+/* A note 0 to 127 is pressed, or let go after it was pressed. */
+void le_lx_midi_chord_hold(le_lx_midi_chord* c, int note, bool on);
+/* Names the chord again. Call after every message about a note, also one that
+ * changed nothing: the order the notes came in decides the chord. */
+void le_lx_midi_chord_update(le_lx_midi_chord* c);
 
 enum {
   LE_LX_CD_BLOCK = 64,

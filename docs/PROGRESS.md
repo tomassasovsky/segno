@@ -176,6 +176,9 @@ rules follow the Looper X.
   model's chords, in the same blocks at 48 kHz (`test_engine_chords.h`). They
   start on A major and keep the last chord through silence and once the notes
   are let go, as on the Looper X, which ignores the sustain pedal too.
+- MIDI notes are tracked per port, not per channel: the same note held on two
+  channels of one port is let go by either. A new sample rate or longest loop
+  puts Auto back on A major and forgets the notes held.
 - The input detector runs on a thread of its own (`core/engine_chords.c`) and
   only for inputs a Harmonizer in Auto asks for. The chords travel with the
   chains' musical time (`le_fx_tempo`), and a capture logs them

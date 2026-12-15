@@ -2,7 +2,6 @@
  * see engine_chords.h. */
 #include "engine_chords.h"
 
-#include <math.h>
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
@@ -36,6 +35,7 @@ struct le_chords {
   le_chord_input input[LE_CHORD_INPUTS];
   /* The audio thread's. */
   uint64_t notes[LE_MAX_MIDI_PORTS][2]; /* the notes each port holds */
+  uint8_t ports[128];                   /* how many ports hold each note */
   le_lx_midi_chord midi;
   /* The worker's. */
   pthread_t thread;
@@ -60,10 +60,8 @@ static float le_chords_between(const float p[4], float t) {
 }
 
 static void le_chords_hear(le_chords* c, le_chord_input* in, float x) {
-  if (!isfinite(x)) x = 0.0f;
-  x = x > 8.0f ? 8.0f : x < -8.0f ? -8.0f : x;
   memmove(in->past, in->past + 1, 3 * sizeof(float));
-  in->past[3] = x;
+  in->past[3] = le_chords_sample(x);
   for (; in->at < 1.0; in->at += c->step) {
     in->block[in->fill++] = le_chords_between(in->past, (float)in->at);
     if (in->fill == LE_LX_CD_BLOCK) {
@@ -106,6 +104,7 @@ le_chords* le_chords_create(int32_t sample_rate) {
   memset(c, 0, sizeof(le_chords));
   c->step = (double)sample_rate / LE_LX_CHORD_RATE;
   le_lx_chord_tables_init(&c->tables);
+  le_lx_midi_chord_init(&c->midi);
   int ok = 1;
   for (int i = 0; i < LE_CHORD_INPUTS; ++i) {
     le_lx_chord_init(&c->input[i].heard);
@@ -144,50 +143,52 @@ void le_chords_push(le_chords* c, int source, const float* in, int32_t stride,
   }
 }
 
-static void le_chords_notes_changed(le_chords* c) {
-  uint8_t held[128];
-  int n = 0;
+/* [port] holds [note] or not. A note that several ports hold counts once, and
+ * is let go when the last of them does. */
+static void le_chords_hold(le_chords* c, int32_t port, int note, int on) {
+  uint64_t* half = &c->notes[port][note >> 6];
+  const uint64_t bit = (uint64_t)1 << (note & 63);
+  if (((*half & bit) != 0) == on) return;
+  *half ^= bit;
+  if (on ? c->ports[note]++ == 0 : --c->ports[note] == 0) {
+    le_lx_midi_chord_hold(&c->midi, note, on);
+  }
+}
+
+static void le_chords_let_go(le_chords* c, int32_t port) {
   for (int half = 0; half < 2; ++half) {
-    uint64_t on = 0;
-    for (int p = 0; p < LE_MAX_MIDI_PORTS; ++p) on |= c->notes[p][half];
-    for (int i = 0; on != 0; ++i, on >>= 1) {
-      if (on & 1u) held[n++] = (uint8_t)(64 * half + i);
+    while (c->notes[port][half] != 0) {
+      le_chords_hold(c, port, 64 * half + __builtin_ctzll(c->notes[port][half]),
+                     0);
     }
   }
-  le_lx_midi_chord_update(&c->midi, held, n);
 }
 
 void le_chords_midi(le_chords* c, int32_t port, uint8_t status, uint8_t data1,
                     uint8_t data2) {
   if (c == NULL || port < 0 || port >= LE_MAX_MIDI_PORTS || data1 > 127) return;
-  uint64_t* half = &c->notes[port][data1 >> 6];
-  const uint64_t bit = (uint64_t)1 << (data1 & 63);
   switch (status & 0xF0u) {
     case 0x90u:
-      if (data2 > 0) {
-        *half |= bit;
-      } else {
-        *half &= ~bit;
-      }
+      le_chords_hold(c, port, data1, data2 > 0);
       break;
     case 0x80u:
-      *half &= ~bit;
+      le_chords_hold(c, port, data1, 0);
       break;
     case 0xB0u:
       if (data1 != 123) return;
-      c->notes[port][0] = c->notes[port][1] = 0;
+      le_chords_let_go(c, port);
       break;
     default:
       return;
   }
-  le_chords_notes_changed(c);
+  le_lx_midi_chord_update(&c->midi);
 }
 
 void le_chords_midi_gone(le_chords* c, int32_t port) {
   if (c == NULL || port < 0 || port >= LE_MAX_MIDI_PORTS) return;
   if ((c->notes[port][0] | c->notes[port][1]) == 0) return;
-  c->notes[port][0] = c->notes[port][1] = 0;
-  le_chords_notes_changed(c);
+  le_chords_let_go(c, port);
+  le_lx_midi_chord_update(&c->midi);
 }
 
 uint32_t le_chords_now(const le_chords* c) {

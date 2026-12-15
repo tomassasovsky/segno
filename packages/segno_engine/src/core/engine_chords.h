@@ -19,6 +19,7 @@
 #ifndef SEGNO_ENGINE_CHORDS_H
 #define SEGNO_ENGINE_CHORDS_H
 
+#include <math.h>
 #include <stdatomic.h>
 #include <stdint.h>
 
@@ -46,10 +47,18 @@ static inline void le_chords_ask(_Atomic uint32_t* asked, int source) {
   }
 }
 
+/* A sample the detector can take: silence for one that is no number, and
+ * never past +-8. */
+static inline float le_chords_sample(float x) {
+  if (!isfinite(x)) return 0.0f;
+  return x > 8.0f ? 8.0f : x < -8.0f ? -8.0f : x;
+}
+
 typedef struct le_chords le_chords;
 
-/* NULL when it cannot be made: the chords then stay where they start, on
- * A major. */
+/* On A major with no notes held, so a configure (a new sample rate or longest
+ * loop) starts the chords over. NULL when it cannot be made: they then stay
+ * there. */
 le_chords* le_chords_create(int32_t sample_rate);
 void le_chords_destroy(le_chords* c);
 
@@ -60,7 +69,8 @@ void le_chords_push(le_chords* c, int source, const float* in, int32_t stride,
 
 /* One message from MIDI port [port], on any channel: a Note On or Off, or
  * CC 123 (All Notes Off). Anything else changes nothing, the sustain pedal
- * included. */
+ * included. Channels are not told apart: a note held on two channels of one
+ * port is let go by either. */
 void le_chords_midi(le_chords* c, int32_t port, uint8_t status, uint8_t data1,
                     uint8_t data2);
 /* [port] went away or lost messages: the notes it held are over. The chord
