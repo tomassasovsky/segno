@@ -52,7 +52,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-50 | Replay audio-history changes in performance stems | build | needs-merge | `claude/stem-history-replay-1143` |
 | SEG-53 | Appliance USB storage service | build | needs-merge | `claude/usb-storage-1177-*` |
 | SEG-56 | Pitch and time DSP core | build | needs-merge | `claude/pitch-time-1179-*` |
-| SEG-57 | Instruments: Parts 1 through 7b are on master, with the steppers of the editors, and Part 8's shared note, chord and sustain actions on the footswitches, CTRL jacks and MIDI controls. Part 8's last piece, an instrument's own parameters as targets for expression pedals, CTRL buttons and MIDI, is in review. Not run: the Pi 5 bench gate from Part 1 and Part 7b's appliance hardware check | build | needs-merge | `feat/instruments-param-target-p8b` |
+| SEG-57 | Instruments: every part of the build is on master, Part 8's pedal and MIDI targets included. Left, on the hardware: the Pi 5 bench gate from Part 1, Part 7b's appliance check, and Part 8's assignments on the pedals | build | needs-hardware | none |
 | SEG-58, SEG-47 | Recording to USB and long recordings: Parts 1-5 and 11 on master; durability and bounded recovery (Part 8's finalize and recovery, fixes #1078) in build | build | needs-merge | `claude/recording-durability-1198-p*` |
 | SEG-60 | Backing player | plan | needs-merge | `claude/backing-1200-*` |
 | SEG-64 | Shared render recipe, Bounce, Save selected | plan | needs-merge | `claude/render-1202-*` |
