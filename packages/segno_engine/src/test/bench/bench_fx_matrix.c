@@ -199,6 +199,7 @@ static const mx_kind k_kinds[] = {
     {LE_FX_MOD, "mod", 0},             {LE_FX_ROOM_VERB, "roomverb", 0},
     {LE_FX_SMART_TUNE, "smarttune", 0}, {LE_FX_STUDIO_PITCH, "studiopitch", 0},
     {LE_FX_VOCAL_PITCH, "vocalpitch", 0},
+    {LE_FX_HARMONIZER, "harmonizer", 0},
 };
 #define MX_NKINDS (int)(sizeof(k_kinds) / sizeof(k_kinds[0]))
 
@@ -327,6 +328,17 @@ static const mx_known k_known[] = {
     {"vocalpitch", MX_ENVELOPE, 96000, 3.2},
     {"smarttune", MX_RESPONSE, 44100, 2.9},
     {"smarttune", MX_RESPONSE, 96000, 3.5},
+    /* The Harmonizer (SEG-85) cuts its voices' grains where the note's
+     * period puts them and draws its spreading delays at random, so at each
+     * rate they land elsewhere and the voices beat against the lead at
+     * other moments. The notes sung are the same at every rate
+     * (test_harmonizer_follows_the_sung_note), and so is the level
+     * (test_harmonizer_runs_at_every_rate). The worst factory setting reads
+     * 3.2 dB at 40 Hz and 7.7 dB in a window of the phrase. */
+    {"harmonizer", MX_RESPONSE, 44100, 4.2},
+    {"harmonizer", MX_RESPONSE, 96000, 3.7},
+    {"harmonizer", MX_ENVELOPE, 44100, 8.3},
+    {"harmonizer", MX_ENVELOPE, 96000, 8.7},
     /* The Dub-Verb and the Amb-Verb (SEG-131) are the Room reverb's kernel,
      * so their lines round the same way. Long Roller's Dub reverb reads
      * 5.5 dB at 44.1 kHz and 6.1 at 96 kHz; Big Clouds 3's Ambience 5.2 and

@@ -3143,6 +3143,427 @@
           "baseline": 361.93
         }
       ]
+    },
+    {
+      "type": 35,
+      "look": "Harmonizer",
+      "size": [1360, 993],
+      "led": [146, 31, 48, 47],
+      "controls": [
+        {
+          "control": "knob",
+          "param": 0,
+          "rect": [55, 87, 48, 47],
+          "frames": 2,
+          "display": true
+        },
+        {
+          "control": "knob",
+          "param": 1,
+          "rect": [116, 87, 47, 47],
+          "frames": 12,
+          "display": true
+        },
+        {
+          "control": "knob",
+          "param": 2,
+          "rect": [177, 87, 47, 47],
+          "frames": 9,
+          "display": true
+        },
+        {
+          "control": "knob",
+          "param": 3,
+          "rect": [237, 87, 48, 47],
+          "frames": 2,
+          "display": true
+        },
+        {
+          "control": "footswitch",
+          "param": 1100,
+          "rect": [41, 219, 257, 223]
+        },
+        {
+          "control": "buttons",
+          "param": 0,
+          "rect": [340, 20, 320, 70],
+          "frames": 2,
+          "buttons": [
+            [340, 47, 157, 43],
+            [503, 47, 157, 43]
+          ]
+        },
+        {
+          "control": "select",
+          "param": 1,
+          "rect": [340, 116, 320, 70],
+          "frames": 12,
+          "names": [
+            "A",
+            "A#",
+            "B",
+            "C",
+            "C#",
+            "D",
+            "D#",
+            "E",
+            "F",
+            "F#",
+            "G",
+            "G#"
+          ]
+        },
+        {
+          "control": "select",
+          "param": 2,
+          "rect": [340, 212, 320, 70],
+          "frames": 9,
+          "names": [
+            "Major",
+            "Minor",
+            "Harm Min",
+            "Melo Min",
+            "Dorian",
+            "Phrygian",
+            "Lydian",
+            "Mixo",
+            "Locrian"
+          ]
+        },
+        {
+          "control": "buttons",
+          "param": 3,
+          "rect": [340, 308, 320, 70],
+          "frames": 2,
+          "buttons": [
+            [340, 335, 157, 43],
+            [503, 335, 157, 43]
+          ]
+        },
+        {
+          "control": "slider",
+          "param": 4,
+          "rect": [340, 404, 320, 65],
+          "frames": 128,
+          "track": [340, 431, 320, 37],
+          "readout": [417, 404, 243, 18],
+          "baseline": 417.93
+        },
+        {
+          "control": "slider",
+          "param": 5,
+          "rect": [340, 494, 320, 66],
+          "frames": 128,
+          "track": [340, 522, 320, 37],
+          "readout": [446, 495, 214, 18],
+          "baseline": 508.6
+        },
+        {
+          "control": "slider",
+          "param": 6,
+          "rect": [340, 585, 320, 65],
+          "frames": 128,
+          "track": [340, 613, 320, 37],
+          "readout": [374, 585, 286, 18],
+          "baseline": 599.27
+        },
+        {
+          "control": "slider",
+          "param": 7,
+          "rect": [340, 676, 320, 65],
+          "frames": 128,
+          "track": [340, 703, 320, 37],
+          "readout": [407, 676, 253, 18],
+          "baseline": 689.93
+        },
+        {
+          "control": "slider",
+          "param": 8,
+          "rect": [340, 766, 320, 66],
+          "frames": 128,
+          "track": [340, 794, 320, 37],
+          "readout": [371, 767, 289, 18],
+          "baseline": 780.6
+        },
+        {
+          "control": "slider",
+          "param": 9,
+          "rect": [340, 857, 320, 65],
+          "frames": 128,
+          "track": [340, 885, 320, 37],
+          "readout": [404, 857, 256, 18],
+          "baseline": 871.27
+        },
+        {
+          "control": "slider",
+          "param": 10,
+          "rect": [680, 20, 320, 65],
+          "frames": 128,
+          "track": [680, 47, 320, 37],
+          "readout": [718, 20, 282, 18],
+          "baseline": 33.93
+        },
+        {
+          "control": "slider",
+          "param": 11,
+          "rect": [680, 110, 320, 66],
+          "frames": 128,
+          "track": [680, 138, 320, 37],
+          "readout": [751, 111, 249, 18],
+          "baseline": 124.6
+        },
+        {
+          "control": "buttons",
+          "param": 12,
+          "rect": [680, 201, 320, 71],
+          "frames": 2,
+          "buttons": [
+            [680, 229, 157, 43],
+            [843, 229, 157, 43]
+          ]
+        },
+        {
+          "control": "select",
+          "param": 13,
+          "rect": [680, 297, 320, 71],
+          "frames": 14,
+          "names": [
+            "+Oct",
+            "+7th",
+            "+6th",
+            "+5th",
+            "+4th",
+            "+3rd",
+            "+2nd",
+            "-2nd",
+            "-3rd",
+            "-4th",
+            "-5th",
+            "-6th",
+            "-7th",
+            "-Oct"
+          ]
+        },
+        {
+          "control": "select",
+          "param": 14,
+          "rect": [680, 393, 320, 71],
+          "frames": 7,
+          "names": [
+            "+Oct",
+            "+5th",
+            "+3rd",
+            "Unison",
+            "-3rd",
+            "-5th",
+            "-Oct"
+          ]
+        },
+        {
+          "control": "slider",
+          "param": 15,
+          "rect": [680, 489, 320, 65],
+          "frames": 128,
+          "track": [680, 517, 320, 37],
+          "readout": [772, 489, 228, 18],
+          "baseline": 503.27
+        },
+        {
+          "control": "slider",
+          "param": 16,
+          "rect": [680, 580, 320, 65],
+          "frames": 128,
+          "track": [680, 607, 320, 37],
+          "readout": [789, 581, 211, 18],
+          "baseline": 594.6
+        },
+        {
+          "control": "slider",
+          "param": 17,
+          "rect": [680, 670, 320, 66],
+          "frames": 128,
+          "track": [680, 698, 320, 37],
+          "readout": [766, 671, 234, 18],
+          "baseline": 685.27
+        },
+        {
+          "control": "select",
+          "param": 18,
+          "rect": [680, 761, 320, 71],
+          "frames": 23,
+          "names": [
+            "Off",
+            "1/128",
+            "1/64T",
+            "1/128D",
+            "1/64",
+            "1/32T",
+            "1/64D",
+            "1/32",
+            "1/16T",
+            "1/32D",
+            "1/16",
+            "1/8T",
+            "1/16D",
+            "1/8",
+            "1/4T",
+            "1/8D",
+            "1/4",
+            "2/4T",
+            "1/4D",
+            "2/4",
+            "5/8",
+            "3/4",
+            "4/4"
+          ]
+        },
+        {
+          "control": "buttons",
+          "param": 19,
+          "rect": [680, 857, 320, 71],
+          "frames": 2,
+          "buttons": [
+            [680, 885, 157, 43],
+            [843, 885, 157, 43]
+          ]
+        },
+        {
+          "control": "select",
+          "param": 20,
+          "rect": [1020, 20, 320, 70],
+          "frames": 14,
+          "names": [
+            "+Oct",
+            "+7th",
+            "+6th",
+            "+5th",
+            "+4th",
+            "+3rd",
+            "+2nd",
+            "-2nd",
+            "-3rd",
+            "-4th",
+            "-5th",
+            "-6th",
+            "-7th",
+            "-Oct"
+          ]
+        },
+        {
+          "control": "select",
+          "param": 21,
+          "rect": [1020, 116, 320, 70],
+          "frames": 7,
+          "names": [
+            "+Oct",
+            "+5th",
+            "+3rd",
+            "Unison",
+            "-3rd",
+            "-5th",
+            "-Oct"
+          ]
+        },
+        {
+          "control": "slider",
+          "param": 22,
+          "rect": [1020, 212, 320, 65],
+          "frames": 128,
+          "track": [1020, 239, 320, 37],
+          "readout": [1115, 212, 225, 18],
+          "baseline": 225.93
+        },
+        {
+          "control": "slider",
+          "param": 23,
+          "rect": [1020, 302, 320, 66],
+          "frames": 128,
+          "track": [1020, 330, 320, 37],
+          "readout": [1132, 303, 208, 18],
+          "baseline": 317.27
+        },
+        {
+          "control": "slider",
+          "param": 24,
+          "rect": [1020, 393, 320, 65],
+          "frames": 128,
+          "track": [1020, 421, 320, 37],
+          "readout": [1109, 394, 231, 18],
+          "baseline": 407.93
+        },
+        {
+          "control": "select",
+          "param": 25,
+          "rect": [1020, 484, 320, 70],
+          "frames": 23,
+          "names": [
+            "Off",
+            "1/128",
+            "1/64T",
+            "1/128D",
+            "1/64",
+            "1/32T",
+            "1/64D",
+            "1/32",
+            "1/16T",
+            "1/32D",
+            "1/16",
+            "1/8T",
+            "1/16D",
+            "1/8",
+            "1/4T",
+            "1/8D",
+            "1/4",
+            "2/4T",
+            "1/4D",
+            "2/4",
+            "5/8",
+            "3/4",
+            "4/4"
+          ]
+        },
+        {
+          "control": "select",
+          "param": 1000,
+          "rect": [1020, 580, 140, 78],
+          "frames": 4,
+          "names": [
+            "Stereo",
+            "Left only",
+            "Right only",
+            "Mono sum"
+          ]
+        },
+        {
+          "control": "buttons",
+          "param": 1001,
+          "rect": [1020, 684, 144, 78],
+          "frames": 2,
+          "buttons": [
+            [1020, 719, 73, 43],
+            [1098, 719, 66, 43]
+          ]
+        },
+        {
+          "control": "slider",
+          "param": 1002,
+          "rect": [1020, 788, 320, 94],
+          "frames": 128,
+          "by": 1001,
+          "track": [1020, 827, 320, 37],
+          "readout": [1081, 802, 259, 18],
+          "baseline": 815.93
+        },
+        {
+          "control": "slider",
+          "param": 1003,
+          "rect": [1020, 908, 320, 65],
+          "frames": 128,
+          "track": [1020, 935, 320, 37],
+          "readout": [1110, 908, 230, 18],
+          "baseline": 921.93
+        }
+      ]
     }
   ]
 }

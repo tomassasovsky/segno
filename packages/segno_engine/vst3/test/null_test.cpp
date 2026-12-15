@@ -196,7 +196,7 @@ std::map<int, DartParameters> dartPlugins() {
     DartParameters out;
     ParamID id = first;
     const std::string tail =
-        R"(SegnoParameter\('([^']+)'(?:, steps: (\d+))?(?:, defaultValue: ([-0-9.e]+))?(, list: true)?\))";
+        R"(SegnoParameter\(\s*'([^']+)'(?:,\s*steps: (\d+))?(?:,\s*defaultValue: ([-0-9.e]+))?(,\s*list: true)?,?\s*\))";
     const std::regex entry(keyed ? R"((\d+): )" + tail : tail);
     for (std::sregex_iterator i(body.begin(), body.end(), entry), end; i != end; ++i) {
       const std::smatch& m = *i;
