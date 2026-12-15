@@ -116,8 +116,13 @@ void main() {
       );
 
       Future<void> pick(int mode) async {
-        await tester.tap(find.byKey(const Key('fx_choice_harm_mode')));
-        await tester.pumpAndSettle();
+        // Buttons when the names fit, else a dropdown: the test font is wide,
+        // and another suite in the same run may have loaded the real one.
+        final dropdown = find.byKey(const Key('fx_choice_harm_mode'));
+        if (dropdown.evaluate().isNotEmpty) {
+          await tester.tap(dropdown);
+          await tester.pumpAndSettle();
+        }
         await tester.tap(find.byKey(Key('fx_choice_harm_mode_$mode')));
         await tester.pumpAndSettle();
       }
