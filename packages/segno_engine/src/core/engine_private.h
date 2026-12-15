@@ -443,6 +443,11 @@ typedef struct le_fx_tempo {
   double anchor_beat;
   float qpf;
   int32_t num, den;
+  /* The chords the Harmonizer's Auto mode sings on from this frame, one of
+   * each source (engine_chords.h), and where a chain asks for one: NULL in a
+   * render, which sings on the chords it is given. */
+  uint32_t chords;
+  _Atomic uint32_t* chords_asked;
 } le_fx_tempo;
 
 /* The FX clock and musical time of a chain that does not run inside the
@@ -3483,6 +3488,14 @@ struct le_engine {
   le_fx_tempo fx_tempo;
   int32_t fx_tempo_set;
   int32_t fx_tempo_log;
+  /* The chords of the current block (engine_chords.h), which
+   * le_fx_tempo_tick hands the chains; the ones the capture's log holds; and
+   * the sources the chains asked for since the block started. A bounce
+   * starts from a_fx_chords. */
+  uint32_t fx_chords;
+  uint32_t fx_chords_logged;
+  _Atomic uint32_t a_fx_chords;
+  _Atomic uint32_t a_chords_asked;
 
   /* Latency harness (audio-thread-local + published state). The measurement
    * captures the input-magnitude envelope into lat_buf for a fixed window after
@@ -3535,6 +3548,9 @@ struct le_engine {
    * counting ana_wait_frames against a second, for the loop of
    * ana_wait_len frames. a_tempo_settling publishes ana_wait. */
   struct le_analysis* analysis;
+  /* SEG-85: the chords the Harmonizer sings on, made by le_engine_configure;
+   * NULL when they could not be. */
+  struct le_chords* chords;
   int32_t ana_on;
   int32_t ana_track;
   int32_t ana_wait;

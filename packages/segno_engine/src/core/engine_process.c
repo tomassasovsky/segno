@@ -25,6 +25,7 @@
 #include <string.h>
 
 #include "engine_analysis.h"
+#include "engine_chords.h"   /* the chords Auto sings on (SEG-85) */
 #include "audio_ring.h"      /* le_audio_ring_push_frame (performance capture) */
 #include "engine_core.h"     /* valid_channel, le_track_set_len, le_mask_to_channel */
 #include "engine_fx.h"       /* fx_apply_chain, le_fx_entry_reset */
@@ -1240,7 +1241,7 @@ static void le_apply_length_preset_tempo(le_engine* e, int32_t len,
  * when it leaves its line, so the beat is anchor + frames * qpf in every
  * frame, the very sum a render computes from the logged anchors. Returns 1
  * when it re-anchored, which the frame loop records for the chains that run
- * after it (le_fx_par). */
+ * after it (le_fx_par), or when the block brought other chords. */
 static inline LE_AUDIO_HOT_AT(0) int le_fx_tempo_tick(le_engine* e, uint32_t clock,
                                    uint64_t frame, int free_or_song) {
   const int32_t sr = e->sample_rate > 0 ? e->sample_rate : 48000;
@@ -1284,6 +1285,16 @@ static inline LE_AUDIO_HOT_AT(0) int le_fx_tempo_tick(le_engine* e, uint32_t clo
     e->fx_tempo_set = 1;
     e->fx_tempo_log = 1;
     moved = 1;
+  }
+  if (e->fx_chords != t->chords) {
+    t->chords = e->fx_chords;
+    moved = 1;
+  }
+  if (t->chords != e->fx_chords_logged) {
+    le_plog_push(e, frame,
+                 (le_command){.code = LE_PLOG_FX_CHORDS,
+                              .arg_i = (int32_t)t->chords});
+    e->fx_chords_logged = t->chords;
   }
   if (e->fx_tempo_log) {
     /* Re-expressed at this frame, so a render anchors where the log does. */
@@ -6955,6 +6966,7 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
       {
         const int32_t mode = load_i32(&e->a_looper_mode);
         e->fx_tempo_log = 1;
+        e->fx_chords_logged = 0; /* what a render starts on */
         (void)le_fx_tempo_tick(e, e->fx_clock_base, frame,
                          mode == LE_LOOPER_MODE_FREE ||
                              mode == LE_LOOPER_MODE_SONG);
@@ -11555,21 +11567,25 @@ static void le_midi_port_dispatch(le_engine* e, int port, int kind,
     case LE_MIDI_DISPATCH_EVENT:
       n->events++;
       le_instruments_midi_event(e, port, ev);
+      le_chords_midi(e->chords, port, ev->status, ev->data1, ev->data2);
       if (source) n->clock |= le_clock_dispatch(e, ev, n->now_ns);
       break;
     case LE_MIDI_DISPATCH_GAP:
       n->gaps++;
       le_instruments_midi_gone(e, port);
+      le_chords_midi_gone(e->chords, port);
       if (source) le_clock_follow_gap(&e->clock_follow);
       break;
     case LE_MIDI_DISPATCH_LOST:
       n->lost++;
       le_instruments_midi_gone(e, port);
+      le_chords_midi_gone(e->chords, port);
       if (source) n->clock |= le_clock_follow_lost(&e->clock_follow);
       break;
     case LE_MIDI_DISPATCH_REBOUND:
       n->rebinds++;
       le_instruments_midi_gone(e, port);
+      le_chords_midi_gone(e->chords, port);
       /* The binding that fed the source port ended: a Synced follower has
        * lost its clock (counted, LOST, tempo and readout kept), a Lost one
        * stays Lost, and no acquisition line spans the two bindings (PR #1259
@@ -11802,6 +11818,10 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
    * and this block of every instrument's bus, ahead of the frame loop. */
   le_instruments_apply(e);
   le_midi_ports_drain(e);
+  /* The Harmonizer's chords for this block (SEG-85): the ones heard so far,
+   * and MIDI's with the notes just drained. */
+  e->fx_chords = le_chords_now(e->chords);
+  atomic_store_explicit(&e->a_fx_chords, e->fx_chords, memory_order_relaxed);
   le_instruments_render(e, frames);
 
   /* Close the count-in cancel-race grace window (code-review fix) right
@@ -12111,6 +12131,17 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
   float in_trim[LE_MAX_CHANNELS];
   for (int c = 0; c < ch_in && c < LE_MAX_CHANNELS; ++c) {
     in_trim[c] = load_f32(&e->a_in_trim_bits[c]);
+  }
+  /* The inputs a Harmonizer asked for while the last block ran go to the
+   * worker that names their chords (SEG-85). */
+  if (frames > 0) {
+    const uint32_t asked = atomic_exchange_explicit(&e->a_chords_asked, 0u,
+                                                    memory_order_relaxed);
+    for (int c = 0; c < LE_CHORD_INPUTS && asked != 0u; ++c) {
+      if (!((asked >> c) & 1u) || in == NULL || c >= ch_in) continue;
+      if ((excluded >> c) & 1u) continue;
+      le_chords_push(e->chords, c, in + c, ch_in, in_trim[c], (int32_t)frames);
+    }
   }
   int solo[LE_MAX_TRACKS];
   int any_solo = 0;

@@ -868,12 +868,13 @@ typedef enum le_fx_type {
    * 14, an octave up to an octave down), how many chord notes away it sings
    * in Auto (a choice of 7, 3 up to 3 down), level (-60 to 6 dB), gender,
    * pan (-100 to 100 %) and delay (a choice of 23 note values at the song
-   * tempo, off to a bar).
+   * tempo, off to a bar). p26 is where Auto finds its chord (a choice of 5:
+   * device inputs 1 to 4, before any effect, or the notes held on MIDI).
    * The Vocal Tuner Rack's Harmonizer (SEG-85): one or two voices sung with
    * the input, in a key or on a chord. It follows the sung note, which the
    * Looper X stops doing shortly after the effect loads; the rest matches
-   * it sample for sample. Auto sings on an A major chord until chords are
-   * detected. */
+   * it sample for sample. Auto starts on A major and keeps the last chord
+   * through silence and once the notes are let go. */
   LE_FX_HARMONIZER = 35,
 } le_fx_type;
 

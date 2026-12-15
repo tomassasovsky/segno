@@ -142,6 +142,8 @@ extension FxLabels on AppLocalizations {
     // The Harmonizer's choices, as the Looper X names them.
     ('harm_mode', 0) => 'Auto',
     ('harm_mode', _) => 'Scale',
+    ('harm_source', 4) => 'MIDI',
+    ('harm_source', final i) => routingInputOrdinal(i + 1),
     ('harm_key', final i) => _notes[(i + 9) % 12],
     ('harm_scale', final i) => _scaleTypes[i],
     ('harm_stereo' || 'voice_1' || 'voice_2', 0) => toggleOff,

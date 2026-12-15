@@ -33,6 +33,7 @@
 #include <string.h>
 
 #include "engine_analysis.h"
+#include "engine_chords.h" /* the chords Auto sings on (SEG-85) */
 #include "audio_ring.h" /* le_audio_ring_release (capture-ring teardown) */
 #include "engine_cache.h" /* le_cache_init/shutdown (wet-cache lifecycle) */
 #include "engine_render.h" /* le_render_destroy (render recipe jobs) */
@@ -1106,6 +1107,10 @@ int32_t le_engine_configure(le_engine* engine, int32_t sample_rate,
    * longest take; configure runs with no callback, so it is safe to swap. */
   le_analysis_destroy(engine->analysis);
   engine->analysis = le_analysis_create(sample_rate, max_loop_frames);
+  /* The Harmonizer's chords (SEG-85), likewise. */
+  le_chords_destroy(engine->chords);
+  engine->chords = le_chords_create(sample_rate);
+  engine->fx_tempo.chords_asked = &engine->a_chords_asked;
   return LE_OK;
 }
 
@@ -1564,6 +1569,8 @@ void le_engine_destroy(le_engine* engine) {
   le_prefault_shutdown(engine); /* its jobs name the pool buffers below */
   le_analysis_destroy(engine->analysis); /* #1936: joins its worker */
   engine->analysis = NULL;
+  le_chords_destroy(engine->chords); /* SEG-85: likewise */
+  engine->chords = NULL;
   le_collect_retired(engine, 1);
   le_backing_release(engine, 0); /* #1200: no audio thread any more */
   le_audition_release(engine);   /* #1178: likewise */

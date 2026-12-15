@@ -11216,7 +11216,8 @@ static int poll_file_reaches_size_for_test(const char* path, long min_bytes,
  * on-disk format, not just the in-memory ring. ---- */
 #define LE_TEST_EVENTS_HEADER_BYTES 12
 #define LE_TEST_EVENTS_ENTRY_BYTES 28
-/* The version perf_drain.c writes today. 18 = the snapshot source's 323
+/* The version perf_drain.c writes today. 19 = the chords
+ * Auto sings on (SEG-85); 18 = the snapshot source's 323
  * (#1170); 9 = LE_PLOG_TRANSPOSE and 8 =
  * LE_PLOG_SPEED (#1179); 7 =
  * Reverse and Peel (#1162, #1164); 6 = every callback-applied history
@@ -11226,7 +11227,7 @@ static int poll_file_reaches_size_for_test(const char* path, long min_bytes,
  * (#405); 2 = an aborted take logs LE_PLOG_RECORD_ABORT; 1 = it logged a
  * RECORD_END (every capture written before #264). See the format doc's "What
  * `version` means". */
-#define LE_TEST_EVENTS_VERSION 18
+#define LE_TEST_EVENTS_VERSION 19
 
 static size_t read_binary_file_for_test(const char* path, unsigned char* out,
                                         size_t cap) {
@@ -23310,7 +23311,7 @@ static void test_fx_param_descriptors_match_kernels(void) {
   /* Counts: the parameters each kernel reads; none for NONE and PLUGIN. */
   const int32_t counts[] = {0, 2, 2, 3, 2, 5, 3, 3, 0, 15, 5, 3,
                             4, 2, 3, 1, 3, 2, 4, 3, 4, 2, 2, 3, 2, 2, 3, 9, 4,
-                            6, 4, 7, 4, 2, 2, 26};
+                            6, 4, 7, 4, 2, 2, 27};
   for (int32_t t = 0; t < LE_FX_WIDTHS; ++t) CHECK(le_fx_param_count(t) == counts[t]);
   CHECK(le_fx_param_count(LE_FX_WIDTHS) == LE_ERR_INVALID);
   CHECK(le_fx_param_count(-1) == LE_ERR_INVALID);
@@ -39674,6 +39675,7 @@ static void test_plog_codes_are_distinct(void) {
       LE_PLOG_SOURCE_LEN,
       LE_PLOG_FX_TEMPO,
       LE_PLOG_HEARD_SOURCE,
+      LE_PLOG_FX_CHORDS,
   };
   const int n = (int)(sizeof(codes) / sizeof(codes[0]));
   for (int i = 0; i < n; ++i) {
@@ -40644,6 +40646,7 @@ static void test_session_commit_stays_stopped_until_play(void) {
 #include "test_engine_octaver.h"
 #include "test_engine_vocal_pitch.h"
 #include "test_engine_harmonizer.h"
+#include "test_engine_chords.h"
 #include "test_engine_fx_publish.h"
 #include "test_engine_bounce.h"
 #include "test_engine_clock.h"
@@ -40865,6 +40868,7 @@ int main(void) {
   SHARD(run_octaver_tests);
   SHARD(run_vocal_pitch_tests);
   SHARD(run_harmonizer_tests);
+  SHARD(run_chords_tests);
   SHARD(run_fx_publish_tests);
   SHARD(run_bounce_tests);
   if (getenv("SEGNO_PEEL_TESTS_ONLY")) return g_failures ? 1 : 0;

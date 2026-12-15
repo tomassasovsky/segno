@@ -489,6 +489,9 @@ int32_t le_engine_render_begin(le_engine* engine,
             : (float)((double)bpm / 60.0 / (double)sr * 4.0 / (double)den);
     j->tempo.num = num;
     j->tempo.den = den;
+    /* An Auto Harmonizer sings on the chord it is on now. */
+    j->tempo.chords =
+        atomic_load_explicit(&engine->a_fx_chords, memory_order_relaxed);
   }
   j->cap = engine->fx_delay_frames;
   j->passes = request->tails == LE_RENDER_WRAP ? 2 : 1;

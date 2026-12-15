@@ -79,6 +79,7 @@ extension EngineLocalizations on AppLocalizations {
     'scale_type' => paramScaleType,
     'reference' => paramReference,
     'harm_mode' => paramMode,
+    'harm_source' => paramChordSource,
     'harm_key' => paramKey,
     'harm_scale' => paramScale,
     'harm_stereo' => paramStereo,

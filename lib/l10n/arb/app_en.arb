@@ -957,6 +957,10 @@
     "@effectHarmonizer": {
         "description": "The Vocal Tuner's Harmonizer: one or two voices sung with the input, in a key or on a chord."
     },
+    "paramChordSource": "Chords from",
+    "@paramChordSource": {
+        "description": "Where the Harmonizer's Auto mode finds the chord it sings on: an input or the notes held on MIDI. The value follows it."
+    },
     "paramKey": "Key",
     "@paramKey": {
         "description": "The key the Harmonizer's scale starts on."
@@ -4951,10 +4955,6 @@
     "fxModulePartial": "Some controls do not reach the sound yet",
     "@fxModulePartial": {
         "description": "Readiness note for an effect the engine builds only partly."
-    },
-    "fxHarmonizerAutoChord": "Sings on an A major chord. It does not follow chords yet.",
-    "@fxHarmonizerAutoChord": {
-        "description": "Under the Harmonizer's Mode while it is on Auto: its voices stay on one chord until the app can detect chords."
     },
     "fxModuleUnavailable": "This build does not process this effect yet",
     "@fxModuleUnavailable": {

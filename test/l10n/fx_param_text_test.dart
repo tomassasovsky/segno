@@ -154,6 +154,7 @@ const _english = <String, List<String>>{
   'harmonizer.voice_2_gender': ['-50%', '0%', '50%'],
   'harmonizer.voice_2_pan': ['-100%', '0%', '100%'],
   'harmonizer.voice_2_delay': ['Off', 'Off', '4/4'],
+  'harmonizer.harm_source': ['Input 1', 'Input 1', 'MIDI'],
 };
 
 /// The same in Spanish: a decimal comma, and the Spanish mode name.
@@ -305,6 +306,7 @@ const _spanish = <String, List<String>>{
   'harmonizer.voice_2_gender': ['-50%', '0%', '50%'],
   'harmonizer.voice_2_pan': ['-100%', '0%', '100%'],
   'harmonizer.voice_2_delay': ['No', 'No', '4/4'],
+  'harmonizer.harm_source': ['Entrada 1', 'Entrada 1', 'MIDI'],
 };
 
 void main() {
