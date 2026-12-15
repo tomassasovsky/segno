@@ -2,8 +2,9 @@
  * 48 kHz (test_engine_harmonizer_ref.inc), and the engine's slot renders
  * what the kernel does. The reference's detector hears the input
  * throughout and its voices take up a new octave as they do a new name, as
- * ours do and the Looper X's do not, so the voices follow the sung note. Included by test_engine_core.c after the pitch
- * tests, whose stimulus and runners it uses. */
+ * ours do and the Looper X's do not, so the voices follow the sung note.
+ * Included by test_engine_core.c after the pitch tests, whose stimulus and
+ * runners it uses. */
 
 #include "engine_fx_lx_harmonizer.h"
 #include "engine_fx_lx_math.h"
@@ -134,9 +135,10 @@ static void harm_lines(int16_t* line[LE_LX_HARM_VOICES], int sr) {
 
 /* Every reference row to the bit, both sides, every frame: the defaults,
  * the factory presets' kinds of setting (Scale, a delayed voice, Auto on a
- * chord), everything off its default, and settings moved while it plays. */
-static void test_harmonizer_matches_the_reference(void) {
-  printf("test_harmonizer_matches_the_reference\n");
+ * chord), everything off its default, and settings moved while it plays.
+ * [held] stops the detector's input line, so it hears nothing new, as on the
+ * Looper X. */
+static void harm_matches_the_reference(int held) {
   static le_lx_harm h;
   int16_t* line[LE_LX_HARM_VOICES];
   harm_lines(line, PITCH_SR);
@@ -150,6 +152,7 @@ static void test_harmonizer_matches_the_reference(void) {
     for (int i = 0; i < HARM_PRE * HARM_BLOCK; ++i) {
       float a = 0.0f, b = 0.0f;
       le_lx_harm_process(&h, line, &a, &b, 1);
+      if (held) h.det.in_head = 0;
     }
     pitch_ref_input(l, HARM_LEN, PITCH_SR);
     memcpy(r, l, sizeof(float) * HARM_LEN);
@@ -160,10 +163,17 @@ static void test_harmonizer_matches_the_reference(void) {
         le_lx_harm_set(&h, &p);
       }
       const int n = HARM_LEN - i < HARM_BLOCK ? HARM_LEN - i : HARM_BLOCK;
-      le_lx_harm_process(&h, line, l + i, r + i, n);
+      if (!held) {
+        le_lx_harm_process(&h, line, l + i, r + i, n);
+        continue;
+      }
+      for (int k = i; k < i + n; ++k) {
+        le_lx_harm_process(&h, line, l + k, r + k, 1);
+        h.det.in_head = 0;
+      }
     }
     int miss = 0;
-    for (int k = 0; k < PITCH_REF_N; ++k) {
+    for (int k = 0; k < PITCH_REF_N && !held; ++k) {
       const int at = PITCH_REF_FROM + k * PITCH_REF_STEP;
       miss += (k % 2 ? r : l)[at] != HARM_REF_OUT[row][k];
     }
@@ -171,15 +181,23 @@ static void test_harmonizer_matches_the_reference(void) {
     for (int i = 0; i < HARM_LEN; ++i) {
       hash = harm_hash(harm_hash(hash, l[i]), r[i]);
     }
-    printf("  row %d: %d of %d frames differ, every frame %s\n", row, miss,
-           PITCH_REF_N, hash == HARM_REF_HASH[row] ? "equal" : "NOT equal");
+    const uint64_t want = (held ? HARM_REF_HELD_HASH : HARM_REF_HASH)[row];
+    printf("  row %d%s: %d frames differ, every frame %s\n", row,
+           held ? ", detector held" : "", miss,
+           hash == want ? "equal" : "NOT equal");
     CHECK(miss == 0);
-    CHECK(hash == HARM_REF_HASH[row]);
+    CHECK(hash == want);
   }
   free(l);
   free(r);
   free(line[0]);
   free(line[1]);
+}
+
+static void test_harmonizer_matches_the_reference(void) {
+  printf("test_harmonizer_matches_the_reference\n");
+  harm_matches_the_reference(0);
+  harm_matches_the_reference(1);
 }
 
 /* ---- The engine's slot ---- */

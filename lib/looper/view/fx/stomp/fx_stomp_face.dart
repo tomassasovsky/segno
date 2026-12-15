@@ -75,8 +75,8 @@ class FxStompKnob extends Equatable {
 /// [room], as positions into [controls] (an entry's [fxEntryControls]).
 ///
 /// Every control while they fit. A variant with more shows the first [room]
-/// in the order the rack editor lists them, except where [kFxStompKnobKeys]
-/// names the ones a look's pedal shows instead.
+/// in the order of [controls], except where [kFxStompKnobKeys] names the ones
+/// a look's pedal shows instead.
 List<int> fxStompKnobs(
   String look,
   ({List<int> params, List<String> keys}) controls, {

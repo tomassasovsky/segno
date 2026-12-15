@@ -167,8 +167,9 @@ rules follow the Looper X.
 - It follows the sung note, which the Looper X does not: there the pitch
   detector stops hearing new input shortly after the effect loads. With the
   detector held the same way the kernel gives the reference model's output
-  bit for bit, and with it listening it gives the model's with that one
-  change (`test_engine_harmonizer.h`, every frame at 48 kHz).
+  bit for bit. With it listening it gives the model's with one rule added:
+  a leap to the same note in another octave moves the voices too
+  (`test_engine_harmonizer.h`, every frame at 48 kHz, both ways).
 - **Not built yet:** nothing detects chords, so the 12 Auto and MIDI presets
   sing on A major, the chord the Looper X starts with. `Auto Source` picks
   where chords are heard and waits for that. `Tightness` changes nothing in

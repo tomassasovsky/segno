@@ -981,9 +981,11 @@ String? fxLegacyEntryVariant(BuiltInEffect entry) {
 
 /// The controls [entry] shows: the parameters, in order, and the key each is
 /// named by. Its rack variant's ([fxEntryBuild]), or every parameter of its
-/// type under its own key. What every surface that lists or names an entry's
-/// controls goes through (the pedal, the effect editor, the control
-/// bindings), so they agree.
+/// type under its own key. Every surface that lists or names an entry's
+/// controls starts from these (the pedal, the two editors, the control
+/// bindings), so a control has one name everywhere. The rack editor lists a
+/// Harmonizer's in its own order and leaves out the ones its mode does not
+/// read.
 ({List<int> params, List<String> keys}) fxEntryControls(BuiltInEffect entry) {
   final build = fxEntryBuild(entry);
   final params =
