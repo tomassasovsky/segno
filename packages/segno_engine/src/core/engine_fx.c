@@ -663,7 +663,6 @@ void le_octaver_envelope(const float* mag, float* env) {
  *   mag  [LE_PV_BINS] magnitude
  *   freq [LE_PV_BINS] each bin's phase, then its true frequency, in bins
  *   env  [LE_PV_BINS] the formant envelope
- *   re2, im2, phase2   a second voice's (LE_PV_S_RE2 ...)
  *
  * The frame shifts the harmonic structure by `ratio`, holding the cepstral
  * formant envelope fixed in frequency or, with p4 (formants) moved, letting
@@ -2236,7 +2235,7 @@ static void le_oct_rs_read(const float* a, const float* b, int64_t num,
  * it gives equal outputs and leaves equal states. So while the pair is mono
  * and the states are equal, the right channel's work repeats the left's.
  * Its state is also the octaver's largest (a frame's arrays held across the
- * hop's slots, the overlap-add and the phases, the low band), and ten of
+ * hop's slots, the overlap-add and the phases), and ten of
  * Ed's Racks held more of it than the console's caches: the effects then
  * read about 0.5 MB a period from memory, which every other user of the
  * memory bus slowed (#1914). On a mono pair the left channel alone runs

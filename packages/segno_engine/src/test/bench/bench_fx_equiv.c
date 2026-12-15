@@ -144,7 +144,7 @@ static const char* const k_reordered[] = {
 
 /* The kinds whose sound a commit after the reference changed on purpose. */
 static const char* const k_moved[] = {
-    /* #1616: the second voice takes the low band's share by owner. */
+    /* SEG-207: the Dual Octaver matches the Looper X's. */
     "dualoct",
     /* SEG-123: the LPF, Pumper and Slicer match the Looper X's. */
     "lpf",
