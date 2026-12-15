@@ -451,11 +451,12 @@ void fx_apply_chain_from(le_fx_state* fx, int sr, int cap, float* l,
 void le_fx_entry_reset(le_fx_state* fx, int slot, int32_t type);
 
 /* A live edit puts [type] in slot [slot] (a SET_*_FX command, or its replay
- * in perf_render): le_fx_entry_reset, with the low band a sounding slow-low
- * entry was adding left to fade out where the slot's output was
- * (le_fx_low_let_go). A slow-low kind enters through the enable edge.
- * A reset that arms a fresh state leaves none: le_fx_entry_reset forgets
- * the slot's low band. */
+ * in perf_render): le_fx_entry_reset, with the low band a sounding entry
+ * was adding left to fade out where the slot's output was
+ * (le_fx_low_let_go). The new entry then enters through the enable edge as
+ * a slow-low kind does, warming with the output dry and fading its low band
+ * in, so the two cross over. In a chain that tracks no low band the slot just
+ * resets, and a kind that is not slow-low plays on at once. */
 void le_fx_entry_retype(le_fx_state* fx, int slot, int32_t type);
 
 /* Zeroes the delay rings chain slot [slot] runs on as [type] ([cap] floats
@@ -634,6 +635,12 @@ int le_fx_type_slow_low(int32_t type);
  * LE_FX_LOW_WARM_MS, the LE_FX_ENABLE_RAMP_MS ramp), in frames. */
 int32_t le_fx_hand_back_hold(le_fx_state* fx, int n, const int32_t* types,
                              const int32_t* enabled, int sr);
+/* How long a heard image handing chain slots [0, n) back plays on alone, in
+ * live play and in perf_render alike: 0 when none that is on ([enabled]) is
+ * slow-low (the image then just crossfades out), else le_fx_hand_back_hold,
+ * at least long enough to find a DC the image may carry. */
+int32_t le_fx_image_hold(le_fx_state* fx, int n, const int32_t* types,
+                         const int32_t* enabled, int sr);
 /* Starts [hb] (le_fx_hand_back): the render plays on alone for [hold]
  * frames and then crossfades out, its low band [hb->lo] as it stands (the
  * DC a print carried, le_wet_entry.low, or zero). [read] 0:
@@ -641,7 +648,8 @@ int32_t le_fx_hand_back_hold(le_fx_state* fx, int n, const int32_t* types,
  * band is left, at full for [hold] and then fading out. */
 void le_fx_hand_back_begin(le_fx_hand_back* hb, int32_t hold, int read);
 /* At the end of [hb]'s hold (SEG-130): the warmed slow-low slots of chain
- * slots [0, n) take their low band at full, and [hb]'s low band gives up
+ * slots [0, n) (as [types], [enabled] NULL for all on) take their low band
+ * at full, and [hb]'s low band gives up
  * what they now add, so the output does not move. The DC the render
  * carried is then the chain's own, and a switch off or an edit after lets
  * it go as any slot's; the hand-back fades only what differs. */

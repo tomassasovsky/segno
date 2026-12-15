@@ -446,13 +446,14 @@ static inline int le_print_can_hand_back(const le_engine* e, const le_track* tr,
          (tr->transpose_st == 0 || e->transpose_bypass);
 }
 
-/* Whether chain slots [0, n) (as [types], [enabled]) hold a slow-low kind
- * that is on, whose DC a print of them carries. */
-static int le_chain_slow(int32_t n, const int32_t* types,
-                         const int32_t* enabled) {
+/* Whether chain slots [0, n) (as [types]) hold a slow-low kind that is on,
+ * whose DC a print of them carries. From the snapshot's bits ([on_bits],
+ * le_fx_state::on_bits): a print book may open mid-block, after a print has
+ * masked the slots it stands for. */
+static int le_chain_slow(int32_t n, const int32_t* types, uint64_t on_bits) {
   if (n > LE_FX_MAX) n = LE_FX_MAX;
   for (int32_t s = 0; s < n; ++s) {
-    if (enabled[s] && le_fx_type_slow_low(types[s])) return 1;
+    if (((on_bits >> s) & 1u) && le_fx_type_slow_low(types[s])) return 1;
   }
   return 0;
 }
@@ -535,7 +536,10 @@ static LE_BRIDGE_NOINLINE int le_lane_print_book(
       ln->print_ent = printed;
       ln->back_ent = NULL;
       memset(&ln->back, 0, sizeof(ln->back));
-      ln->print_slow = le_chain_slow(pre, types, enabled);
+      /* The book may open mid-block (a queued Play), where this block's
+       * printed slots read masked: the snapshot's bits are what the print
+       * stands for. */
+      ln->print_slow = le_chain_slow(pre, types, ln->fx.on_bits);
       ln->fx.book_pre = pre;
       ln->run.book = 1;
       atomic_store_explicit(&ln->a_back_pin, (le_wet_entry*)printed,
@@ -680,9 +684,19 @@ static LE_BRIDGE_NOINLINE int le_track_print_book(
     tr->track_print_ent = printed;
     tr->track_back_ent = NULL;
     memset(&tr->track_back, 0, sizeof(tr->track_back));
-    int slow = le_chain_slow(trk_pre, trk_type, trk_enabled);
+    /* From the snapshot's bits, as the lane's book (le_lane_print_book):
+     * this block's may read masked already. A part playing its own print
+     * carries its Pre run's DC on in it, so only the rest of its chain
+     * counts. */
+    int slow = le_chain_slow(trk_pre, trk_type, tr->bus.fx.on_bits);
     for (int32_t l = 0; l < lane_n && !slow; ++l) {
-      slow = le_chain_slow(fx_count[l], fx_type[l], fx_enabled[l]);
+      const le_lane* ln = &tr->lanes[l];
+      uint64_t bits = ln->fx.on_bits;
+      if (ln->print_ent != NULL) {
+        const int32_t p = ln->fx.book_pre;
+        bits &= p <= 0 ? ~0ull : p >= 64 ? 0ull : ~((1ull << p) - 1ull);
+      }
+      slow = le_chain_slow(fx_count[l], fx_type[l], bits);
     }
     tr->track_print_slow = slow;
     tr->bus.fx.book_pre = trk_pre;
@@ -6703,10 +6717,13 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
       }
       le_plog_push(e, frame, *cmd);
       le_lane* ln = &e->tracks[ch].lanes[lane];
+      const int32_t was = load_i32(&ln->a_fx_type[index]);
       store_i32(&ln->a_fx_type[index], cmd->fx.type);
       le_fx_slot_forget(ln->fx_meta, index);
-      /* Reset the entry's DSP state so a freshly engaged effect starts clean. */
-      le_fx_entry_retype(&ln->fx, index, cmd->fx.type);
+      /* A new type resets the entry's DSP state so a freshly engaged effect
+       * starts clean. The type the slot already holds changes nothing, as
+       * on the control side (le_fx_prepare_entry): the entry plays on. */
+      if (cmd->fx.type != was) le_fx_entry_retype(&ln->fx, index, cmd->fx.type);
       /* Wet-cache fast path: the published type just moved, so the chain
        * identity did too. The control setter already bumped, but a raw
        * le_engine_post_command bypasses it — this bump covers that hatch. */
@@ -6839,10 +6856,11 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
       }
       le_plog_push(e, frame, *cmd);
       le_monitor_input* m = &e->monitors[input];
+      const int32_t was = load_i32(&m->a_fx_type[index]);
       store_i32(&m->a_fx_type[index], cmd->fx.type);
       le_fx_slot_forget(m->fx_meta, index);
-      /* Reset the entry's DSP state so a freshly engaged effect starts clean. */
-      le_fx_entry_retype(&m->fx, index, cmd->fx.type);
+      /* A new type resets the entry; the one it holds changes nothing. */
+      if (cmd->fx.type != was) le_fx_entry_retype(&m->fx, index, cmd->fx.type);
       break;
     }
     case LE_CMD_SET_MONITOR_INPUT_FX_COUNT: {
@@ -6868,10 +6886,11 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
       const int32_t index = cmd->fx.index;
       if (!valid_channel(e, ch) || index < 0 || index >= LE_FX_MAX) break;
       le_fx_bus* b = &e->tracks[ch].bus;
+      const int32_t was = load_i32(&b->a_fx_type[index]);
       store_i32(&b->a_fx_type[index], cmd->fx.type);
       le_fx_slot_forget(b->fx_meta, index);
-      /* Reset the entry's DSP state so a freshly engaged effect starts clean. */
-      le_fx_entry_retype(&b->fx, index, cmd->fx.type);
+      /* A new type resets the entry; the one it holds changes nothing. */
+      if (cmd->fx.type != was) le_fx_entry_retype(&b->fx, index, cmd->fx.type);
       break;
     }
     case LE_CMD_SET_TRACK_FX_COUNT: {
@@ -6892,11 +6911,13 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
     case LE_CMD_SET_ALL_TRACKS_FX: {
       const int32_t index = cmd->fx.index;
       if (index < 0 || index >= LE_FX_MAX) break;
+      const int32_t was = load_i32(&e->all_tracks.a_fx_type[index]);
       store_i32(&e->all_tracks.a_fx_type[index], cmd->fx.type);
       le_fx_slot_forget(e->all_tracks.fx_meta, index);
-      /* One config, one instance per bus: every instance's DSP state resets,
-       * or a destination would keep the previous effect's filter memory. */
-      for (int k = 0; k < LE_MAX_OUTPUT_BUSES; ++k) {
+      /* One config, one instance per bus: on a new type every instance's DSP
+       * state resets, or a destination would keep the previous effect's
+       * filter memory. The type the slot holds changes nothing. */
+      for (int k = 0; cmd->fx.type != was && k < LE_MAX_OUTPUT_BUSES; ++k) {
         le_fx_entry_retype(&e->all_tracks_fx[k], index, cmd->fx.type);
       }
       break;
@@ -6913,14 +6934,22 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
       const int32_t index = cmd->fx.index;
       if (bus < 0 || bus >= LE_MAX_OUTPUT_BUSES) break;
       if (index < 0 || index >= LE_FX_MAX) break;
-      le_plog_push(e, frame, *cmd);
+      /* The type the slot holds changes nothing: logged as kept, as a
+       * recipe logs an entry that stayed (lane 1). A new one renews the slot
+       * as a recipe does (le_fx_entry_renew), so perf_render can answer
+       * every logged output type the one way. */
+      const int kept =
+          cmd->fx.type == load_i32(&e->outputs[bus].fx.a_fx_type[index]);
+      le_command fact = *cmd;
+      fact.fx.lane = kept;
+      le_plog_push(e, frame, fact);
       store_i32(&e->outputs[bus].fx.a_fx_type[index], cmd->fx.type);
       le_fx_slot_forget(e->outputs[bus].fx.fx_meta, index);
-      /* As a recipe renews a slot (le_fx_entry_renew), so perf_render can
-       * answer every logged output type the one way. */
-      le_fx_entry_renew(&e->outputs[bus].fx.fx, index, cmd->fx.type,
-                        index < load_i32(&e->outputs[bus].fx.a_fx_count),
-                        index);
+      if (!kept) {
+        le_fx_entry_renew(&e->outputs[bus].fx.fx, index, cmd->fx.type,
+                          index < load_i32(&e->outputs[bus].fx.a_fx_count),
+                          index);
+      }
       break;
     }
     case LE_CMD_SET_OUTPUT_FX_COUNT: {
@@ -9740,15 +9769,13 @@ static LE_BRIDGE_NOINLINE le_heard_pair le_heard_lane_wet(
        * may carry. Any other run comes back through its ramp under the
        * 10 ms crossfade. A print on the clean side keeps that run bypassed:
        * the image fades to the print. */
-      if (audible && chain_live && post_from > 0 &&
-          le_chain_slow(post_from, fx_type, fx_enabled) &&
-          !(wce != NULL && load_i32(&ln->a_cache_active))) {
-        const int32_t hold =
-            le_fx_hand_back_hold(&ln->fx, post_from, fx_type, fx_enabled, sr);
-        const int32_t floor =
-            sr * (LE_FX_LOW_WARM_MS + LE_FX_ENABLE_RAMP_MS) / 1000;
+      const int32_t hold =
+          audible && chain_live && !(wce != NULL && load_i32(&ln->a_cache_active))
+              ? le_fx_image_hold(&ln->fx, post_from, fx_type, fx_enabled, sr)
+              : 0;
+      if (hold > 0) {
         memset(&h->back, 0, sizeof(h->back));
-        le_fx_hand_back_begin(&h->back, hold > floor ? hold : floor, 1);
+        le_fx_hand_back_begin(&h->back, hold, 1);
         h->leaving = 1;
       }
     }

@@ -932,8 +932,9 @@ external int le_engine_get_lane_cache(
 );
 
 /// Bus [bus]'s chain, the bus twin of the Track-stage family: the type
-/// change resets that entry's DSP state, buffers allocate on this calling
-/// thread, defaults are seeded on an actual change; count clamps to
+/// change resets that entry's DSP state (the type it already holds changes
+/// nothing), buffers allocate on this calling thread, defaults are seeded on
+/// an actual change; count clamps to
 /// 0..LE_FX_MAX; params and the enable flags are direct stores that work
 /// while stopped. While a chain is EMPTY its bus passes bit-identical. FX
 /// kernels are strict stereo; a single-channel last bus processes l == r.
@@ -2079,10 +2080,11 @@ external int le_engine_set_lane_count(
 );
 
 /// Sets chain entry [index] (0..LE_FX_MAX-1) on lane [lane] of track [channel] to
-/// [type]. Changing the type resets that entry's DSP state; LE_FX_DELAY lazily
-/// allocates the entry's delay line (on this calling thread) and seeds the type's
-/// default parameters. Every active entry colors playback in order. This sets
-/// the entry's value only; use le_engine_set_lane_fx_count to make entries
+/// [type]. Changing the type resets that entry's DSP state; the type it already
+/// holds changes nothing, and the entry plays on. LE_FX_DELAY lazily allocates
+/// the entry's delay line (on this calling thread) and seeds the type's default
+/// parameters. Every active entry colors playback in order. This sets the
+/// entry's value only; use le_engine_set_lane_fx_count to make entries
 /// active.
 @ffi.Native<
   ffi.Int32 Function(
@@ -2438,10 +2440,10 @@ external int le_engine_set_monitor_input(
 );
 
 /// Sets chain entry [index] (0..LE_FX_MAX-1) on hardware input [input]'s monitor
-/// chain to [type]. Changing the type resets that entry's DSP state; LE_FX_DELAY
-/// lazily allocates the entry's delay line (on this calling thread) and seeds the
-/// type's default parameters. Use le_engine_set_monitor_input_fx_count to make
-/// entries active.
+/// chain to [type]. Changing the type resets that entry's DSP state; the type it
+/// already holds changes nothing. LE_FX_DELAY lazily allocates the entry's
+/// delay line (on this calling thread) and seeds the type's default parameters.
+/// Use le_engine_set_monitor_input_fx_count to make entries active.
 @ffi.Native<
   ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Int32, ffi.Int32)
 >()
@@ -2894,10 +2896,10 @@ external int le_engine_set_time_signature(
 );
 
 /// Sets Track-stage chain entry [index] (0..LE_FX_MAX-1) of track [channel] to
-/// [type]. Changing the type resets that entry's DSP state; delay-lined types
-/// lazily allocate their buffers on this calling thread and seed the type's
-/// default parameters. Use le_engine_set_track_fx_count to make entries
-/// active.
+/// [type]. Changing the type resets that entry's DSP state; the type it already
+/// holds changes nothing. Delay-lined types lazily allocate their buffers on
+/// this calling thread and seed the type's default parameters. Use
+/// le_engine_set_track_fx_count to make entries active.
 @ffi.Native<
   ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Int32, ffi.Int32)
 >()
@@ -6636,8 +6638,9 @@ final class le_snapshot extends ffi.Struct {
   /// largest chain taken. The octaver family adds LE_PV_LATENCY frames at
   /// 48 kHz (engine_fx.h; both PV and PSOLA modes); at any other rate its
   /// kernel runs at 48 kHz between two resamplers, whose filters add to it
-  /// (1188 frames at 44.1 kHz, 2568 at 96 kHz). The oversampled waveshapers
-  /// (Distortion, Vinyl) add 2 to 4 frames, depending on the rate (#1547).
+  /// (1188 frames at 44.1 kHz, 2568 at 96 kHz). The oversampled Distortion
+  /// adds 2 to 4 frames, depending on the rate (#1547). The Degrade adds 7
+  /// at 96 kHz, where it runs at 48 kHz between half-bands.
   /// The Whammy adds 404 frames at 48 kHz (371 at 44.1 kHz, 806 at 96 kHz),
   /// its delay at unison, the least it delays; Smart Tune adds 898 at
   /// 48 kHz (826 at 44.1 kHz, 1787 at 96 kHz). Every other effect adds 0.

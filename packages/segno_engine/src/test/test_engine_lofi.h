@@ -2469,6 +2469,200 @@ static void test_muted_monitor_take_lets_a_vinyl_fade(void) {
  * Vinyl was removed 64 frames before a Clear plays nothing of it after a
  * session import (Clear, import into lane 0, commit, Play) or after the
  * Clear's undo, as a lane whose fade had ended does. */
+/* A lane [Vinyl, [k]] playing live, settled, then slot 1 edited at once:
+ * [how] 0 re-sends [k] (le_engine_set_lane_fx), 1 leaves it, 2 retypes it
+ * to [to]; [y] gets 9600 frames up to the edit and the 24000 after it. */
+static void lofi_retype_run(int32_t k, int how, int32_t to, float* y) {
+  le_engine* a = lofi_vinyl_loop_on(0, 0);
+  CHECK(le_engine_set_lane_fx(a, 0, 0, 1, k) == LE_OK);
+  CHECK(le_engine_set_lane_fx_count(a, 0, 0, 2, 2) == LE_OK);
+  drain(a);
+  lofi_play(a, y, 14400);
+  lofi_play(a, y, 9600);
+  if (how != 1) {
+    CHECK(le_engine_set_lane_fx(a, 0, 0, 1, how == 2 ? to : k) == LE_OK);
+    drain(a);
+  }
+  lofi_play(a, y + 9600, 24000);
+  le_engine_destroy(a);
+}
+
+/* A track (0), all-tracks (1) or output (2) chain [Vinyl, Drive] over the
+ * tone loop; the Drive's type set again after 9600 frames if [resend]. */
+static void lofi_resend_run(int owner, int resend, float* y) {
+  le_engine* a = lofi_tone_loop(0);
+  for (int s = 0; s < 2; ++s) {
+    const int32_t ty = s ? LE_FX_DRIVE : LE_FX_VINYL;
+    CHECK((owner == 0   ? le_engine_set_track_fx(a, 0, s, ty)
+           : owner == 1 ? le_engine_set_all_tracks_fx(a, s, ty)
+                        : le_engine_set_output_fx(a, 0, s, ty)) == LE_OK);
+  }
+  CHECK((owner == 0   ? le_engine_set_track_fx_count(a, 0, 2, 2)
+         : owner == 1 ? le_engine_set_all_tracks_fx_count(a, 2)
+                      : le_engine_set_output_fx_count(a, 0, 2)) == LE_OK);
+  drain(a);
+  lofi_play(a, y, 14400);
+  lofi_play(a, y, 9600);
+  if (resend) {
+    CHECK((owner == 0   ? le_engine_set_track_fx(a, 0, 1, LE_FX_DRIVE)
+           : owner == 1 ? le_engine_set_all_tracks_fx(a, 1, LE_FX_DRIVE)
+                        : le_engine_set_output_fx(a, 0, 1, LE_FX_DRIVE)) ==
+          LE_OK);
+    drain(a);
+  }
+  lofi_play(a, y + 9600, 24000);
+  le_engine_destroy(a);
+}
+
+/* A granular type set counts the low band behind it once (SEG-130). The
+ * type a slot already holds changes nothing: the entry plays on, frame for
+ * frame. A new type after a Vinyl, where the old entry was adding a low
+ * band (taking the DC out, or driving it), crosses over to the new one's:
+ * the new entry warms with the output dry while the old one's fades, then
+ * fades its own in, and steps less than the same retype on master. At full
+ * at once beside the fading copy, it added the low band twice. */
+static void test_granular_retype_counts_a_low_band_once(void) {
+  printf("test_granular_retype_counts_a_low_band_once\n");
+  enum { N = 9600 + 24000 };
+  static float y[N];
+  static float r[N];
+  static const int32_t kinds[] = {LE_FX_DRIVE,     LE_FX_EQ,
+                                  LE_FX_COMPRESSOR, LE_FX_OVERDRIVE,
+                                  LE_FX_FILTER,    LE_FX_VINYL};
+  for (size_t i = 0; i < sizeof(kinds) / sizeof(kinds[0]); ++i) {
+    lofi_retype_run(kinds[i], 0, 0, y);
+    lofi_retype_run(kinds[i], 1, 0, r);
+    double d = 0.0;
+    for (int f = 0; f < N; ++f) d = fmax(d, fabs((double)y[f] - r[f]));
+    printf("  re-send kind %d: |y - no edit| %.2e\n", (int)kinds[i], d);
+    CHECK(d == 0.0);
+  }
+  for (int owner = 0; owner < 3; ++owner) {
+    lofi_resend_run(owner, 0, y);
+    lofi_resend_run(owner, 1, r);
+    double d = 0.0;
+    double level = 0.0;
+    for (int f = 0; f < N; ++f) {
+      d = fmax(d, fabs((double)y[f] - r[f]));
+      level = fmax(level, fabs((double)y[f]));
+    }
+    printf("  re-send, %s chain: |y - no edit| %.2e\n",
+           owner == 0 ? "track" : owner == 1 ? "all-tracks" : "output", d);
+    CHECK(level > 0.1);
+    CHECK(d == 0.0);
+  }
+  /* Each retype's step on master, where the Vinyl leaves almost no DC in
+   * the chain. The LPF adds nothing at its default, so nothing of it is left
+   * to fade; a delay, an echo and a doubler repeat what they are first fed. */
+  static const struct {
+    int32_t from, to;
+    double master;
+  } re[] = {{LE_FX_DRIVE, LE_FX_OVERDRIVE, 1.870e-2},
+            {LE_FX_DRIVE, LE_FX_DISTORTION, 2.364e-2},
+            {LE_FX_DRIVE, LE_FX_TREMOLO, 1.713e-2},
+            {LE_FX_DRIVE, LE_FX_DELAY, 1.708e-2},
+            {LE_FX_DRIVE, LE_FX_ECHO, 1.708e-2},
+            {LE_FX_DRIVE, LE_FX_DOUBLER, 1.758e-2},
+            {LE_FX_LPF, LE_FX_DRIVE, 1.656e-2}};
+  for (size_t i = 0; i < sizeof(re) / sizeof(re[0]); ++i) {
+    lofi_retype_run(re[i].from, 2, re[i].to, y);
+    const double pk = lofi_band_peak(y, N, 9600, N, 48000);
+    printf("  retype kind %d to %d: 20-150 Hz peak %.2e (master %.2e)\n",
+           (int)re[i].from, (int)re[i].to, pk, re[i].master);
+    CHECK(pk < re[i].master);
+  }
+}
+
+/* Records [n] frames of the 1 kHz tone into track [t] (from [k]), closes the
+ * loop and stops the track. */
+static void lofi_song_take(le_engine* a, int t, int64_t* k, int n) {
+  float in[64];
+  float out[128];
+  le_engine_record(a, t);
+  drain(a);
+  for (int pass = 0; pass < 2; ++pass) {
+    const int len = pass ? 600 : n;
+    for (int f = 0; f < len; f += 64) {
+      const int m = len - f < 64 ? len - f : 64;
+      for (int i = 0; i < m; ++i, ++*k) {
+        in[i] = (float)(0.25 * sin(2.0 * M_PI * 1000.0 * (double)*k / 48000.0));
+      }
+      le_engine_process(a, out, in, (uint32_t)m);
+    }
+    if (!pass) {
+      le_engine_record(a, t);
+      drain(a);
+    }
+  }
+  CHECK(le_engine_stop_track(a, t) == LE_OK);
+  drain(a);
+  pump_frames(a, 0.0f, 960);
+}
+
+/* A print book that opens mid-buffer keeps its Vinyl's DC (SEG-130). In
+ * Song mode a section whose lane (or, [track], whole track) plays an
+ * engaged Vinyl print hands over to another and back, each Play queued to
+ * the other's lap end: the 10000-frame section ends partway through a
+ * buffer, where the print's slots already read masked for the buffer. The
+ * book reads the snapshot's bits, so it knows the print carries the DC, and
+ * when the print later stops its hand-back fades that DC instead of
+ * dropping it in a sample. */
+static void lofi_song_queued_play(int track) {
+  enum { LEAD = 4800, POST = 24000 };
+  static float y[LEAD + POST];
+  le_engine* a = cache_engine(LE_CACHE_DEFAULT_CAP_BYTES);
+  CHECK(le_engine_set_looper_mode(a, LE_LOOPER_MODE_SONG) == LE_OK);
+  drain(a);
+  int64_t k = 0;
+  lofi_song_take(a, 0, &k, LOFI_LOOP);
+  lofi_song_take(a, 1, &k, 10000);
+  if (track) {
+    CHECK(le_engine_set_track_fx(a, 0, 0, LE_FX_VINYL) == LE_OK);
+    CHECK(le_engine_set_track_fx_param(a, 0, 0, 0, 1.0f) == LE_OK);
+    CHECK(le_engine_set_track_fx_param(a, 0, 0, 2, 0.0f) == LE_OK);
+    CHECK(le_engine_set_track_fx_count(a, 0, 1, 1) == LE_OK);
+  } else {
+    CHECK(le_engine_set_lane_fx(a, 0, 0, 0, LE_FX_VINYL) == LE_OK);
+    CHECK(le_engine_set_lane_fx_param(a, 0, 0, 0, 0, 1.0f) == LE_OK);
+    CHECK(le_engine_set_lane_fx_param(a, 0, 0, 0, 2, 0.0f) == LE_OK);
+    CHECK(le_engine_set_lane_fx_count(a, 0, 0, 1, 1) == LE_OK);
+  }
+  CHECK(le_engine_play(a, 0) == LE_OK);
+  drain(a);
+  CHECK(track ? lofi_track_engage(a) : lofi_vinyl_engage(a));
+  const le_track* tr = &a->tracks[0];
+  const le_lane* ln = &tr->lanes[0];
+  CHECK((track ? tr->track_print_slow : ln->print_slow) == 1);
+  CHECK(le_engine_play(a, 1) == LE_OK); /* at track 0's lap end */
+  drain(a);
+  pump_frames(a, 0.0f, LOFI_LOOP + 4800);
+  CHECK(load_i32(track ? &tr->a_track_cache_active : &ln->a_cache_active));
+  CHECK(le_engine_play(a, 0) == LE_OK); /* at track 1's, mid-buffer */
+  drain(a);
+  pump_frames(a, 0.0f, 10000 + 4800);
+  CHECK(load_i32(&tr->a_state) == LE_TRACK_PLAYING);
+  CHECK(track ? tr->track_print_ent != NULL : ln->print_ent != NULL);
+  const int slow = track ? tr->track_print_slow : ln->print_slow;
+  lofi_play(a, y, LEAD);
+  CHECK((track ? le_engine_set_track_volume(a, 0, 0.999f)
+               : le_engine_set_lane_volume(a, 0, 0, 0.999f)) == LE_OK);
+  drain(a);
+  lofi_play(a, y + LEAD, POST);
+  const double bar = lofi_vinyl_hand_back_bar();
+  const double pk = lofi_band_peak(y, LEAD + POST, LEAD, LEAD + POST, 48000);
+  printf("  %s print after the queued Play: slow %d; it stops: 20-150 Hz peak "
+         "%.2e (bar %.2e)\n", track ? "track" : "lane ", slow, pk, bar);
+  CHECK(slow == 1);
+  CHECK(pk < bar);
+  le_engine_destroy(a);
+}
+
+static void test_song_queued_play_keeps_a_slow_print(void) {
+  printf("test_song_queued_play_keeps_a_slow_print\n");
+  lofi_song_queued_play(0);
+  lofi_song_queued_play(1);
+}
+
 static void test_clear_drops_a_fading_low_band(void) {
   printf("test_clear_drops_a_fading_low_band\n");
   static float pcm[LOFI_LOOP];
@@ -2760,6 +2954,8 @@ static void run_lofi_tests(void) {
   test_monitor_cut_mid_take_keeps_the_take();
   test_muted_monitor_take_lets_a_vinyl_fade();
   test_clear_drops_a_fading_low_band();
+  test_granular_retype_counts_a_low_band_once();
+  test_song_queued_play_keeps_a_slow_print();
   test_vinyl_track_print_hand_back_has_no_thump();
   test_vinyl_edit_lets_its_low_band_go();
   test_vinyl_low_band_is_its_entrys();

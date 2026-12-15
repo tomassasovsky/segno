@@ -2393,15 +2393,25 @@ static void fx_entry_retype_from(le_fx_state* fx, int slot, int32_t type,
   /* The entry the slot held stops here, in a sample: the low band a
    * sounding one was adding fades out where its output was instead
    * (le_fx_low_let_go). */
+  const uint64_t bit = 1ull << slot;
+  const int tracked =
+      (fx->low_slots & bit) != 0ull && fx->enable_low_mix[slot] > 0.0f;
   (void)fx_low_to_ghost(fx, slot, old + 1, old);
   le_fx_entry_reset(fx, slot, type);
+  fx->low_enter &= ~bit;
   /* A slow-low kind enters through the enable edge, as a recipe's does
    * (le_fx_entry_renew): it warms its low band with the output dry, then
    * fades it in from nothing. Handed the slot's settled ramp, it would add
-   * its whole DC in one sample. A slot past the chain's count stays so
-   * until the count brings it in. Any other kind has one fade, which
-   * enable_low_mix follows (le_fx_enable_settled_bypassed reads both). */
+   * its whole DC in one sample. Another kind enters the same way when the
+   * old entry sounded in a chain that tracks low bands (low_enter): at
+   * once, it would add its own low band beside the old one's, or where the
+   * old one added none. A slot past the chain's count stays so until the
+   * count brings it in. Any other kind has one fade, which enable_low_mix
+   * follows (le_fx_enable_settled_bypassed reads both). */
   if (le_fx_type_slow_low(type)) {
+    le_fx_enable_force_bypass(fx, slot);
+  } else if (tracked && type != LE_FX_NONE) {
+    fx->low_enter |= bit;
     le_fx_enable_force_bypass(fx, slot);
   } else {
     fx->enable_low_mix[slot] = fx->enable_mix[slot];
@@ -2611,6 +2621,7 @@ static int fx_low_to_ghost(le_fx_state* fx, int slot, int at, int old) {
 void le_fx_low_let_go(le_fx_state* fx, int slot, int at, int old) {
   if (fx_low_to_ghost(fx, slot, at, old)) le_fx_enable_force_bypass(fx, slot);
   fx->low_slots &= ~(1ull << slot);
+  fx->low_enter &= ~(1ull << slot);
 }
 
 int le_fx_let_go_from(le_fx_state* fx, int n, int pre) {
@@ -2691,6 +2702,7 @@ void le_fx_slot_swap(le_fx_state* fx, int a, int b) {
   }
   fx->steady = fx_swap_bits(fx->steady, a, b);
   fx->low_slots = fx_swap_bits(fx->low_slots, a, b);
+  fx->low_enter = fx_swap_bits(fx->low_enter, a, b);
   fx->on_bits = fx_swap_bits(fx->on_bits, a, b);
   FX_SWAP_SLOT(steady_hint);
   FX_SWAP_SLOT(svf_ic1);
@@ -7927,6 +7939,20 @@ static inline void fx_chan_output(const le_fx_chan* c, float* l, float* r) {
   *r *= c->gr * c->level;
 }
 
+/* How far the feed of slot [s], warming as an entering [type]
+ * (le_fx_state::low_enter), has eased in: over all but the last 10 ms of its
+ * warm, which its low band's tracker settles in. */
+static float fx_enter_ease(const le_fx_state* fx, int s, int32_t type,
+                           int sr) {
+  const int32_t warm = sr * LE_FX_LOW_WARM_MS / 1000;
+  const int32_t span = warm - sr / 100;
+  if (span <= 0) return 1.0f;
+  const int32_t done =
+      le_fx_added_latency(fx, s, type, sr) + warm - fx->enable_warmup[s];
+  const float x = done >= span ? 1.0f : (float)done / (float)span;
+  return x * x * (3.0f - 2.0f * x);
+}
+
 /* One step of a slow-low slot's low-band tracker [lo] (fx_apply_chain): a
  * one-pole at coefficient [a] on what the slot adds, [dl, dr]. A
  * non-finite step (a non-finite dry) is taken as 0, so the tracker never
@@ -8309,7 +8335,8 @@ LE_FX_WALK_INLINE void fx_walk_body(le_fx_state* fx, int sr, int cap, float* l, 
         fx->enable_quiet[s] = 0;
       }
       const int32_t want = enabled == NULL || enabled[s] != 0;
-      const int slow = full && (LE_FX[ty].flags & LE_FX_F_SLOW_LOW) != 0;
+      const int slow = full && ((LE_FX[ty].flags & LE_FX_F_SLOW_LOW) != 0 ||
+                                ((fx->low_enter >> s) & 1u));
       if (want != fx->enable_target[s]) {
         if (want && fx->enable_mix[s] <= 0.0f &&
             (!slow || fx->enable_low_mix[s] <= 0.0f) &&
@@ -8354,7 +8381,9 @@ LE_FX_WALK_INLINE void fx_walk_body(le_fx_state* fx, int sr, int cap, float* l, 
           /* Bypass edge: mark the tail draining once the feed has
            * ramped to silence; none for a latency-bearing slot, which
            * crossfades out instead (see above). */
-          LE_FX_DRAIN_STORE(fx, s, le_fx_type_drains(ty) ? 1 : 0);
+          const int drains =
+              le_fx_type_drains(ty) && !((fx->low_enter >> s) & 1u);
+          LE_FX_DRAIN_STORE(fx, s, drains ? 1 : 0);
           fx->enable_quiet[s] = 0;
         }
         if (want) {
@@ -8389,6 +8418,13 @@ LE_FX_WALK_INLINE void fx_walk_body(le_fx_state* fx, int sr, int cap, float* l, 
         float wl = xl;
         float wr = xr;
         fx_entry_feed(fx, s, &wl, &wr);
+        if ((fx->low_enter >> s) & 1u) {
+          /* An entry taking another's place: a delay or a reverb repeats
+           * what it is first fed, so a DC in it eases in. */
+          const float ease = fx_enter_ease(fx, s, ty, sr);
+          wl *= ease;
+          wr *= ease;
+        }
         fx_run(fx, s, ty, sr, cap, &wl, &wr, params[s]);
         if (slow) {
           /* Measured where the playing slot measures it: after the entry's
@@ -8442,9 +8478,15 @@ LE_FX_WALK_INLINE void fx_walk_body(le_fx_state* fx, int sr, int cap, float* l, 
           fx->enable_low_mix[s] = low_mix;
         }
       } else if (fx->enable_drain[s] <= 0) {
+        fx->low_enter &= ~(1ull << s); /* nothing left to enter */
         goto slot_done; /* settled bypassed, tail drained: skip (D-BITEXACT) */
       }
       if (!slow) low_mix = mix; /* one fade */
+      if (mix >= 1.0f && low_mix >= 1.0f) {
+        /* In at full: a kind that only entered as slow-low (low_enter) has
+         * one fade from here on, at 1 as its low band's. */
+        fx->low_enter &= ~(1ull << s);
+      }
       float il = xl;
       float ir = xr;
       fx_entry_feed(fx, s, &il, &ir);
@@ -8452,7 +8494,11 @@ LE_FX_WALK_INLINE void fx_walk_body(le_fx_state* fx, int sr, int cap, float* l, 
        * a crossfading type), a scaled copy while a draining type ramps,
        * exact silence while it drains. */
       const int settled = mix >= 1.0f && low_mix >= 1.0f;
-      const int fades = !settled && !le_fx_type_drains(ty);
+      /* An entering slot (low_enter) crossfades whatever its kind: it has
+       * warmed on the whole dry signal, and a feed ramped from nothing
+       * would move the low band it found. */
+      const int fades =
+          !settled && (!le_fx_type_drains(ty) || ((fx->low_enter >> s) & 1u));
       float wl = settled || fades ? il : il * mix;
       float wr = settled || fades ? ir : ir * mix;
       fx_run(fx, s, ty, sr, cap, &wl, &wr, params[s]);
@@ -8574,7 +8620,7 @@ static void fx_walk_full(le_fx_state* fx, int sr, int cap, float* l, float* r,
  * one in the other part. */
 static inline int fx_walk_full_for(const le_fx_state* fx, int count,
                                    const int32_t* types) {
-  if (fx->ghost_slots != 0ull) return 1;
+  if (fx->ghost_slots != 0ull || fx->low_enter != 0ull) return 1;
   if (count > LE_FX_MAX) count = LE_FX_MAX;
   for (int s = 0; s < count; ++s) {
     const int32_t ty = types[s];
@@ -8724,11 +8770,24 @@ int32_t le_fx_hand_back_hold(le_fx_state* fx, int n, const int32_t* types,
   for (int s = 0; s < n; ++s) {
     if (enabled != NULL && !enabled[s]) continue;
     hold += le_fx_added_latency(fx, s, types[s], sr);
-    slow |= le_fx_type_slow_low(types[s]);
+    slow |= le_fx_type_slow_low(types[s]) || ((fx->low_enter >> s) & 1u);
   }
   if (sr <= 0) return hold;
   if (slow) hold += sr * LE_FX_LOW_WARM_MS / 1000;
   return hold + sr * LE_FX_ENABLE_RAMP_MS / 1000;
+}
+
+int32_t le_fx_image_hold(le_fx_state* fx, int n, const int32_t* types,
+                         const int32_t* enabled, int sr) {
+  if (n > LE_FX_MAX) n = LE_FX_MAX;
+  int slow = 0;
+  for (int s = 0; s < n; ++s) {
+    slow |= enabled[s] && le_fx_type_slow_low(types[s]);
+  }
+  if (!slow) return 0;
+  const int32_t hold = le_fx_hand_back_hold(fx, n, types, enabled, sr);
+  const int32_t floor = sr * (LE_FX_LOW_WARM_MS + LE_FX_ENABLE_RAMP_MS) / 1000;
+  return hold > floor ? hold : floor;
 }
 
 void le_fx_hand_back_begin(le_fx_hand_back* hb, int32_t hold, int read) {
@@ -8741,7 +8800,9 @@ void le_fx_hand_back_take_low(le_fx_hand_back* hb, le_fx_state* fx, int n,
                               const int32_t* types, const int32_t* enabled) {
   if (n > LE_FX_MAX) n = LE_FX_MAX;
   for (int s = 0; s < n; ++s) {
-    if (!enabled[s] || !le_fx_type_slow_low(types[s]) ||
+    const int slow =
+        le_fx_type_slow_low(types[s]) || ((fx->low_enter >> s) & 1u);
+    if ((enabled != NULL && !enabled[s]) || !slow ||
         !((fx->low_slots >> s) & 1u) || fx->enable_warmup[s] > 0) {
       continue;
     }

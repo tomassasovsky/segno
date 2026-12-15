@@ -965,6 +965,12 @@ typedef struct le_fx_state {
    * ghost, and the per-buffer let-go sweep reads this alone. One bit per
    * slot, LE_FX_MAX of them. */
   uint64_t low_slots;
+  /* Bit s set while slot s holds an entry that is not slow-low but enters
+   * as one (fx_apply_chain): it took the place of an entry whose low band
+   * now fades as a ghost (fx_entry_retype_from), so it warms with the
+   * output dry and fades its own low band in. Cleared once it has, or once
+   * it settles bypassed. */
+  uint64_t low_enter;
   /* The chain's effective bits as this block's snapshot read them, one a
    * slot, written by the snapshot only: a print that stops mid-block puts
    * back the bits it masked for the rest of the block (SEG-130,
