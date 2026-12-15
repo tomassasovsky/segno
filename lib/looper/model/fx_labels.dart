@@ -37,6 +37,7 @@ extension FxLabels on AppLocalizations {
     TrackEffectType.roomVerb => effectRoomVerb,
     TrackEffectType.smartTune => effectSmartTune,
     TrackEffectType.studioPitch => effectStudioPitch,
+    TrackEffectType.vocalPitch => effectVocalPitch,
   };
 
   /// The name of a built-in effect parameter, by its stable key. An unknown

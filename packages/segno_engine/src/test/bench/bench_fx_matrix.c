@@ -198,6 +198,7 @@ static const mx_kind k_kinds[] = {
     {LE_FX_DUAL_OCTAVER, "dualoct", 0}, {LE_FX_AMP_CAB, "ampcab", 1},
     {LE_FX_MOD, "mod", 0},             {LE_FX_ROOM_VERB, "roomverb", 0},
     {LE_FX_SMART_TUNE, "smarttune", 0}, {LE_FX_STUDIO_PITCH, "studiopitch", 0},
+    {LE_FX_VOCAL_PITCH, "vocalpitch", 0},
 };
 #define MX_NKINDS (int)(sizeof(k_kinds) / sizeof(k_kinds[0]))
 
@@ -316,6 +317,14 @@ static const mx_known k_known[] = {
     {"dualoct", MX_RESPONSE, 96000, 21.6},
     {"dualoct", MX_ENVELOPE, 44100, 6.4},
     {"dualoct", MX_ENVELOPE, 96000, 4.1},
+    /* The Vocal Pitch Shift (SEG-208), the same at 48 kHz. Even at unison it
+     * reads its line a quarter of a frame off, on a straight line, which
+     * takes the top off; a quarter of a longer or shorter frame takes more
+     * or less: 3.82 dB at 16 kHz at 44.1 kHz, 2.70 at 96. Envelope: the
+     * heads splice at other places, 2.13 dB on Low Octave at 96 kHz. */
+    {"vocalpitch", MX_RESPONSE, 44100, 4.9},
+    {"vocalpitch", MX_RESPONSE, 96000, 3.7},
+    {"vocalpitch", MX_ENVELOPE, 96000, 3.2},
     {"smarttune", MX_RESPONSE, 44100, 2.9},
     {"smarttune", MX_RESPONSE, 96000, 3.5},
     /* The Dub-Verb and the Amb-Verb (SEG-131) are the Room reverb's kernel,

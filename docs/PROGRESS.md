@@ -157,6 +157,28 @@ rules follow the Looper X.
   The other tiles there still draw the earlier footer. Snapshot:
   tomassasovsky/segno-design#43.
 
+## December 2026 The Vocal Rack's Pitch Shift matches the Looper X (SEG-208)
+
+- `LE_FX_VOCAL_PITCH` (34, `core/engine_fx_lx_vocal_pitch.c`) is a kind of
+  its own, in place of the octaver: one read head moving along 40 ms of sound
+  at the shift's rate, splicing a whole number of tracked periods away. A
+  change of the shift's direction passes through the dry sound.
+- The period tracker flushes denormals to zero in code, not by the FPU's
+  mode: a crossing that small in silence would set another period.
+- 0 frames differ from the reference model at 48 kHz on the twelve captures'
+  inputs, and 0 from nine of the captures themselves, replayed with the pass
+  before them; the other three start from a head position that replay does
+  not reach. The octaver scored -0.2 to -0.8 dB, and
+  -34.9 at unison.
+- It adds 1536 frames at 48 kHz at unison (32 ms, the Looper X's own delay),
+  always plays live and never sleeps.
+- A knob turned back through unison within 50 ms moves the head off the line,
+  where the Looper X reads outside its buffer; here the read wraps inside it.
+- The octaver's phase vocoder and PSOLA stay: the plain Octaver, which can be
+  added on its own, is their only user. A Vocal Rack saved on the octaver
+  keeps it.
+- The CPU budget charges the Wah's figure until the console measures it.
+
 ## December 2026 Ed's Rack's Dual Octaver matches the Looper X (SEG-207)
 
 - `LE_FX_DUAL_OCTAVER` (28) runs a kernel of its own,
@@ -176,8 +198,7 @@ rules follow the Looper X.
   (SEG-12), and -100 dB of noise no longer moves the two voices' level
   (SEG-86). Below about 60 Hz the Looper X shifts nothing, nor does this.
 - The vocoder's second voice and low band are gone. The vocoder and PSOLA
-  stay for the plain Octaver, which the Vocal Rack's Pitch Shift uses until
-  SEG-208.
+  stay for the plain Octaver.
 - The CPU budget still charges the earlier kernel's figures; on an M4 Pro the
   new one costs under half of them, and the console has not measured it.
 
@@ -189,7 +210,7 @@ rules follow the Looper X.
   steps, gliding to a new setting over 125 ms, and an equal-power mix that
   lands at once. The voice moved out of the Whammy's file into
   `core/engine_fx_lx_octave.c`, which both link.
-- The Vocal Rack's Pitch Shift stays on the octaver until SEG-208. A chain
+- The Vocal Rack's Pitch Shift is another shifter (SEG-208). A chain
   saved with the Studio Rack's pedal on the octaver keeps the octaver.
 - 0 frames differ from the reference model at 48 kHz on the twelve captures'
   inputs, and 0 from the captures themselves on the eight whose start state a

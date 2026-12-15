@@ -36,6 +36,7 @@
 #include "engine_fx_lx_tune.h"   /* LE_FX_SMART_TUNE's kernel (SEG-132) */
 #include "engine_fx_lx_octaver.h" /* LE_FX_DUAL_OCTAVER's (SEG-207) */
 #include "engine_fx_lx_pitch.h"  /* le_lx_pitch_* (SEG-135) */
+#include "engine_fx_lx_vocal_pitch.h" /* le_lx_vocal_pitch_* (SEG-208) */
 #include "engine_fx_lx_whammy.h" /* LE_FX_WHAMMY's kernel (SEG-132) */
 #include "engine_hot.h"      /* LE_AUDIO_HOT_AT (#1718) */
 #include "engine_internal.h" /* le_psola_detect_band prototype (below) */
@@ -3113,6 +3114,13 @@ static const le_fx_param_desc LE_FX_STUDIO_PITCH_PARAMS[] = {
      0},
     {"mix", LE_FX_UNIT_PERCENT, 0, 0.0f, 100.0f, LE_FX_CURVE_LINEAR, 1.0f, 0},
 };
+/* The Vocal Rack's Pitch Shift (SEG-208): the shift, unison by default, and
+ * the mix. */
+static const le_fx_param_desc LE_FX_VOCAL_PITCH_PARAMS[] = {
+    {"shift", LE_FX_UNIT_SEMITONES, 25, -12.0f, 12.0f, LE_FX_CURVE_LINEAR, 0.5f,
+     0},
+    {"mix", LE_FX_UNIT_PERCENT, 0, 0.0f, 100.0f, LE_FX_CURVE_LINEAR, 1.0f, 0},
+};
 /* The Rhythmic Rack's Pumper (#891): the rate a note value (positions in
  * LE_PUMP_PERIOD's order), the depth the dip. */
 static const le_fx_param_desc LE_FX_PUMPER_PARAMS[] = {
@@ -6142,6 +6150,7 @@ LE_FX_ROWS_FIT(LE_FX_AMB_VERB_PARAMS);
 LE_FX_ROWS_FIT(LE_FX_ROOM_VERB_PARAMS);
 LE_FX_ROWS_FIT(LE_FX_WHAMMY_PARAMS);
 LE_FX_ROWS_FIT(LE_FX_STUDIO_PITCH_PARAMS);
+LE_FX_ROWS_FIT(LE_FX_VOCAL_PITCH_PARAMS);
 LE_FX_ROWS_FIT(LE_FX_PUMPER_PARAMS);
 LE_FX_ROWS_FIT(LE_FX_SLICER_PARAMS);
 LE_FX_ROWS_FIT(LE_FX_MODE_DELAY_PARAMS);
@@ -6330,6 +6339,50 @@ static void fx_studio_pitch_kprocess(void* ks, float* l, float* r) {
   *l = fx_sanitize(*l);
   *r = fx_sanitize(*r);
   le_lx_pitch_process(&q->k, l, r);
+}
+
+/* ---- Vocal Pitch Shift (LE_FX_VOCAL_PITCH) ----
+ *
+ * The Looper X Vocal Rack's Pitch Shift, sample for sample
+ * (engine_fx_lx_vocal_pitch.c). */
+typedef struct le_fx_vocal_pitch {
+  int32_t ok; /* prepared at a rate the kernel's line holds */
+  le_lx_vocal_pitch k;
+} le_fx_vocal_pitch;
+
+static void fx_vocal_pitch_update(void* ks, le_fx_dyn_head* h, const float* p,
+                                  int sr, int f) {
+  le_fx_vocal_pitch* q = (le_fx_vocal_pitch*)ks;
+  h->moving = 0; /* the glides run in the kernel, a step a block */
+  if (!f) return;
+  const float shift = le_fx_clamp01(p[0]);
+  const float mix = le_fx_clamp01(p[1]);
+  if (f & (LE_FX_DYN_NEW_RATE | LE_FX_DYN_SETTLE)) {
+    q->ok = sr > 0 && sr <= LE_LX_VOCAL_PITCH_MAX_RATE;
+    if (q->ok) le_lx_vocal_pitch_prepare(&q->k, (float)sr, shift, mix);
+    return;
+  }
+  if (q->ok) le_lx_vocal_pitch_set(&q->k, shift, mix);
+}
+
+static void fx_vocal_pitch_kprocess(void* ks, float* l, float* r) {
+  le_fx_vocal_pitch* q = (le_fx_vocal_pitch*)ks;
+  if (!q->ok) return;
+  *l = fx_sanitize(*l);
+  *r = fx_sanitize(*r);
+  le_lx_vocal_pitch_process(&q->k, l, r);
+}
+
+/* Its added latency: the delay at unison. Shifting, the delay moves between
+ * next to none and the line's length. None at a rate the kernel does not run
+ * at, which passes its input. */
+static int fx_vocal_pitch_latency(const le_fx_state* fx, int slot,
+                                  int32_t type, int sr) {
+  (void)fx;
+  (void)slot;
+  (void)type;
+  if (sr <= 0 || sr > LE_LX_VOCAL_PITCH_MAX_RATE) return 0;
+  return le_lx_vocal_pitch_latency((float)sr);
 }
 
 #ifdef LE_NATIVE_TESTS
@@ -6702,11 +6755,13 @@ typedef struct le_fx_vtable {
 #define LE_FX_F_DRAINS 1u
 /* A free-running modulator (an LFO that runs on whatever the loop does), or
  * a pitch kind, whose voice a loop leaves elsewhere each lap (the octaver's
- * running synthesis phases, #1624; an octave voice's read point): the kind sounds different each lap, so a chain holding it is
- * never printed (le_fx_type_free_running). */
+ * running synthesis phases, #1624; the read point of an octave voice or of
+ * the Vocal Pitch Shift): the kind sounds different each lap, so a chain
+ * holding it is never printed (le_fx_type_free_running). */
 #define LE_FX_F_FREE_RUNNING 2u
 /* A kind whose state goes on moving on silence, as the Looper X's does
- * between passes (the octave voices, Smart Tune's history and detector):
+ * between passes (the octave voices, the Vocal Pitch Shift's heads and
+ * period, Smart Tune's history and detector):
  * a chain holding it never sleeps (le_fx_chain_quiet_frames), so what it
  * plays after a gap is what the pedal plays after the same gap. */
 #define LE_FX_F_RUNS_ON_SILENCE 4u
@@ -6844,6 +6899,14 @@ static const le_fx_vtable LE_FX[] = {
                             .state_size = sizeof(le_fx_studio_pitch),
                             .update = fx_studio_pitch_update,
                             .kprocess = fx_studio_pitch_kprocess},
+    /* Its line in the block; its heads drift lap to lap. */
+    [LE_FX_VOCAL_PITCH] = {.latency = fx_vocal_pitch_latency,
+                           .params = LE_FX_VOCAL_PITCH_PARAMS,
+                           .flags =
+                               LE_FX_F_FREE_RUNNING | LE_FX_F_RUNS_ON_SILENCE,
+                           .state_size = sizeof(le_fx_vocal_pitch),
+                           .update = fx_vocal_pitch_update,
+                           .kprocess = fx_vocal_pitch_kprocess},
 };
 #define LE_FX_TYPE_COUNT ((int32_t)(sizeof(LE_FX) / sizeof(LE_FX[0])))
 
@@ -6887,6 +6950,7 @@ const uint8_t le_fx_widths[LE_FX_WIDTHS] = {
     [LE_FX_ROOM_VERB] = LE_FX_ROW_COUNT(LE_FX_ROOM_VERB_PARAMS),
     [LE_FX_SMART_TUNE] = LE_FX_ROW_COUNT(LE_FX_SMART_TUNE_PARAMS),
     [LE_FX_STUDIO_PITCH] = LE_FX_ROW_COUNT(LE_FX_STUDIO_PITCH_PARAMS),
+    [LE_FX_VOCAL_PITCH] = LE_FX_ROW_COUNT(LE_FX_VOCAL_PITCH_PARAMS),
 };
 
 /* ---- per-kind state (le_fx_kinds, engine_private.h) ---- */
@@ -7188,6 +7252,7 @@ int le_fx_entry_free_running(int32_t type, const float* p, int sr) {
     case LE_FX_DUAL_OCTAVER:
     case LE_FX_SMART_TUNE:
     case LE_FX_STUDIO_PITCH:
+    case LE_FX_VOCAL_PITCH:
       return 1;
     default:
       return p[2] > 0.0f; /* the chorus's mix */

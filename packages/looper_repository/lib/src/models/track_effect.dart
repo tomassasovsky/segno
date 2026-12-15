@@ -487,7 +487,10 @@ enum TrackEffectType {
   smartTune(32),
 
   /// The Looper X's Studio Rack Pitch Shift (SEG-135).
-  studioPitch(33);
+  studioPitch(33),
+
+  /// The Looper X's Vocal Rack Pitch Shift (SEG-208).
+  vocalPitch(34);
 
   new(this.code);
 

@@ -559,6 +559,8 @@ void main() {
         TrackEffectType.smartTune: [0.50171665, 0.0, 0.0, 0.5],
         // The Studio Rack's Pitch Shift: unison, all wet.
         TrackEffectType.studioPitch: [0.5, 1.0],
+        // The Vocal Rack's, the same.
+        TrackEffectType.vocalPitch: [0.5, 1.0],
       };
       for (final type in TrackEffectType.values) {
         expect(type.defaultParams, cells(expected[type]!), reason: type.name);

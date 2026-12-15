@@ -1227,28 +1227,13 @@ void main() {
       expect(fxEntryParam(e, 0), e.type.params[0]);
     });
 
-    test("the Vocal Rack's runs on the octaver, shift and mix", () {
+    test("the Vocal Rack's is the whole Vocal pitch shift", () {
       final e = entry('Vocal Rack', 0.791666686534882, 0.402);
-      expect(e.type, TrackEffectType.octaver);
+      expect(e.type, TrackEffectType.vocalPitch);
+      expect(e.params.take(2), [0.791666686534882, 0.402]);
       expect(e.type.params[0].valueAt(e.params[0]), closeTo(7, 1e-4));
-      expect(e.params[2], closeTo(0.402, 1e-9));
-      // Tone open, the phase vocoder, the formants moving with the pitch
-      // (measured, #891).
-      expect(e.params[1], 1);
-      expect(e.params[3], 0);
-      expect(e.params[4], 1);
-    });
-
-    test("the Vocal Rack's shows the shift on the rack range", () {
-      final e = entry('Vocal Rack', 0.5, 1);
-      expect(fxEntryControls(e).params, [0, 2]);
-      final shown = fxEntryParam(e, 0);
-      expect(shown.steps, 25);
-      expect(shown.atMin, -12);
-      expect(shown.atMax, 12);
-      expect(fxEntryShownSetting(e, 0), closeTo(0.5, 1e-9));
-      // The mix shows as the kind's own.
-      expect(fxEntryParam(e, 2), e.type.params[2]);
+      expect(fxEntryControls(e).params, [0, 1]);
+      expect(fxEntryParam(e, 0), e.type.params[0]);
     });
 
     test('a preset without the shift starts at unison', () {
@@ -1267,22 +1252,6 @@ void main() {
           e.type.params[0].valueAt(e.params[0]),
           closeTo(0, 1e-9),
           reason: family,
-        );
-      }
-    });
-
-    test('a shown setting writes the kind setting for the same value', () {
-      final e = entry('Vocal Rack', 0.5, 1);
-      for (var step = 0; step < 25; step++) {
-        final shown = step / 24;
-        final kind = fxEntryKindSetting(e, 0, shown);
-        expect(e.type.params[0].valueAt(kind), closeTo(step - 12, 1e-4));
-        expect(
-          fxEntryShownSetting(
-            e.copyWith(params: [kind, ...e.params.skip(1)]),
-            0,
-          ),
-          closeTo(shown, 1e-9),
         );
       }
     });
