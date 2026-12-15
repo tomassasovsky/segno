@@ -158,6 +158,12 @@ void main() {
                           toe: 1,
                         ),
                         ExpressionMapping(
+                          target: InstrumentParamTarget(
+                            id,
+                            rig.instruments.parametersOf('keys').first.key,
+                          ),
+                        ),
+                        ExpressionMapping(
                           target: InstrumentLevelTarget(other),
                           heel: 0,
                           toe: 1,
@@ -204,6 +210,8 @@ void main() {
       'Sustain · While held',
       'CTRL 2 · Expression',
       'Volume',
+      'CTRL 2 · Expression',
+      'Brightness',
       'Note 36 · Ch 10',
       'Sustain · While held',
     ]);

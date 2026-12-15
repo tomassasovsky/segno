@@ -1,4 +1,6 @@
 import 'package:equatable/equatable.dart';
+import 'package:instrument_repository/instrument_repository.dart'
+    show SoundFamily;
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/control/binding/control_action.dart';
 import 'package:segno/control/binding/control_value_resolver.dart';
@@ -66,6 +68,7 @@ final class ControlRig extends Equatable implements RigReads {
     this.mixTargets = const [],
     this.instrumentNames = const {},
     this.instrumentNotes = const {},
+    this.instrumentParams = const {},
   });
 
   /// Every chain the rig has, by address, with its entries in processing
@@ -93,6 +96,11 @@ final class ControlRig extends Equatable implements RigReads {
   /// The notes each instrument's buttons play by its id: what the action
   /// catalogue offers, in the instruments' order.
   final Map<String, List<int>> instrumentNotes;
+
+  /// Every parameter the instruments' patches have, in their order, with the
+  /// family that names it. A parameter's value is not here: moving one
+  /// changes nothing a control page offers.
+  final Map<InstrumentParamTarget, SoundFamily> instrumentParams;
 
   /// Whether [action] names something the rig has: an instrument action
   /// needs its instrument, and a key this build cannot read names nothing.
@@ -125,5 +133,6 @@ final class ControlRig extends Equatable implements RigReads {
     mixTargets,
     instrumentNames,
     instrumentNotes,
+    instrumentParams,
   ];
 }

@@ -69,6 +69,7 @@ class ExpressionDestinationPicker extends StatelessWidget {
                   onTap: () => onKind(value),
                   width: switch (value) {
                     ExpressionDestinationKind.liveInput => 177,
+                    ExpressionDestinationKind.instruments => 189,
                     ExpressionDestinationKind.recordedTrack => 237,
                     ExpressionDestinationKind.output => 147,
                     ExpressionDestinationKind.loopControls => 207,

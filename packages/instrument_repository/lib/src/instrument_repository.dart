@@ -231,15 +231,6 @@ class InstrumentRepository {
   /// is adopted and every slot and the table are reconciled, those the engine
   /// cannot take yet retried on later snapshots.
   EngineResult apply(InstrumentsWorkingCopy next) {
-    final valid = next.instruments.every(
-      (i) => switch (i.sound) {
-        PatchSound(:final params) =>
-          params.length == kSynthFamilyParams &&
-              params.every((v) => v >= 0 && v <= 100),
-        AbletonSound(:final values) => values.values.every((v) => v.isFinite),
-      },
-    );
-    if (!valid) return EngineResult.invalid;
     // An audition or draft survives only while its instrument's saved sound
     // and parameters stay as they were: writing them commits or replaces it.
     bool unchanged(String id) {
@@ -248,12 +239,8 @@ class InstrumentRepository {
       return before != null && after != null && before.sound == after.sound;
     }
 
-    _state = _state.copyWith(
-      workingCopy: next,
-      unavailable: {
-        for (final i in next.instruments)
-          if (!plays(i.sound)) i.id,
-      },
+    return _adopt(
+      next,
       auditions: {
         for (final e in _state.auditions.entries)
           if (unchanged(e.key)) e.key: e.value,
@@ -266,6 +253,64 @@ class InstrumentRepository {
         for (final e in _state.deviceDrafts.entries)
           if (unchanged(e.key)) e.key: e.value,
       },
+    );
+  }
+
+  /// Adopts [next], which differs from the working copy only in patch
+  /// parameters a controller moved. Unlike [apply], it does not end what is
+  /// being previewed: an audition stays, and a draft keeps the parameters it
+  /// changed and takes the rest from [next]. Returns as [apply] does.
+  EngineResult applyParams(InstrumentsWorkingCopy next) {
+    List<double> rebased(String id, List<double> draft) {
+      final before = workingCopy.byId(id)?.sound;
+      final after = next.byId(id)?.sound;
+      // A draft made on an audition is that sound's, not the saved one's.
+      if (_state.auditions.containsKey(id) ||
+          before is! PatchSound ||
+          after is! PatchSound) {
+        return draft;
+      }
+      return List.unmodifiable([
+        for (final (p, value) in draft.indexed)
+          if (value == before.params[p]) after.params[p] else value,
+      ]);
+    }
+
+    return _adopt(
+      next,
+      auditions: _state.auditions,
+      drafts: {
+        for (final MapEntry(key: id, value: draft) in _state.drafts.entries)
+          id: rebased(id, draft),
+      },
+      deviceDrafts: _state.deviceDrafts,
+    );
+  }
+
+  EngineResult _adopt(
+    InstrumentsWorkingCopy next, {
+    required Map<String, Sound> auditions,
+    required Map<String, List<double>> drafts,
+    required Map<String, AbletonSound> deviceDrafts,
+  }) {
+    final valid = next.instruments.every(
+      (i) => switch (i.sound) {
+        PatchSound(:final params) =>
+          params.length == kSynthFamilyParams &&
+              params.every((v) => v >= 0 && v <= 100),
+        AbletonSound(:final values) => values.values.every((v) => v.isFinite),
+      },
+    );
+    if (!valid) return EngineResult.invalid;
+    _state = _state.copyWith(
+      workingCopy: next,
+      unavailable: {
+        for (final i in next.instruments)
+          if (!plays(i.sound)) i.id,
+      },
+      auditions: auditions,
+      drafts: drafts,
+      deviceDrafts: deviceDrafts,
     );
     notes.letGoWhere((_, id) => next.byId(id) == null);
     _reconcile();

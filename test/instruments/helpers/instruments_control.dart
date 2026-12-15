@@ -53,6 +53,7 @@ class InstrumentsControl {
         recordLength: FakeRecordLengthControl(),
         recordTiming: FakeRecordTimingControl(),
         fade: fade,
+        instruments: rig.settings,
       ),
       controller: controller,
       midiDevices: rig.midi,

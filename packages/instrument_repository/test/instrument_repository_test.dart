@@ -479,6 +479,36 @@ void main() {
     expect(repository.setParamDraft('zz', 0, 1), EngineResult.invalid);
   });
 
+  test('a parameter a controller moves leaves the audition and the rest of '
+      'the draft alone', () async {
+    repository.apply(two);
+    await pump();
+    InstrumentsWorkingCopy at(List<double> params) =>
+        repository.workingCopy.replace(
+          two
+              .byId('a')!
+              .copyWith(
+                sound: PatchSound(id: 'pad', params: params),
+              ),
+        );
+    repository.setParamDraft('a', 1, 5);
+    expect(repository.applyParams(at([42, 60, 10])), EngineResult.ok);
+    expect(repository.workingCopy.byId('a')!.params, [42, 60, 10]);
+    expect(repository.state.drafts['a'], [42, 5, 10]);
+    expect(engine.simulatedParams(0), [42, 5, 10]);
+    repository.discardDraft('a');
+    expect(engine.simulatedParams(0), [42, 60, 10]);
+
+    repository.listen('a', const PatchSound(id: 'lead', params: [72, 2, 25]));
+    expect(repository.applyParams(at([42, 60, 20])), EngineResult.ok);
+    expect(patches()[0], lead);
+    repository.cancelAudition('a');
+    expect(engine.simulatedParams(0), [42, 60, 20]);
+
+    expect(repository.applyParams(at([42, 60, 101])), EngineResult.invalid);
+    expect(engine.simulatedParams(0), [42, 60, 20]);
+  });
+
   test('a refused patch change is retried until accepted', () async {
     engine.refusePatches = 3;
     repository.apply(two);
