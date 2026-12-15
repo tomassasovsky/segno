@@ -34,7 +34,7 @@
  * time).
  *
  * The Dual Octaver runs on a harmonic bass line instead of the shared
- * source, in every mode and in Ed's rack, so its low band (#1467) works.
+ * source, in every mode and in Ed's rack: what its presets are for.
  *
  * Reported per scenario: p50 / p99 / p99.9 / max per callback, the callbacks
  * over the period's deadline, and the mean cost of the blocks starting in
@@ -203,11 +203,9 @@ static void kind_entry(le_fx_recipe* r, int s, int32_t kind) {
 static void fx_entry(le_fx_recipe* r, int s) { kind_entry(r, s, g_kind); }
 
 /* A harmonic bass line (82, 110, 147 and 98 Hz, a quarter second each,
- * harmonics 1 to 10 at 1/k, -12 dBFS peak) for the Dual Octaver: its low
- * band (#1467) plays only on a pitched note below its crossover, so the
- * shared source (inharmonic partials over noise bursts) would time it with
- * the band idle. Each note change makes the band detect and hand over
- * again. */
+ * harmonics 1 to 10 at 1/k, -12 dBFS peak) for the Dual Octaver: its
+ * voices splice at the note's period, which the shared source (inharmonic
+ * partials over noise bursts) does not have. */
 static float* make_bass_source(int32_t frames, int32_t sr) {
   float* s = (float*)calloc((size_t)frames, sizeof(float));
   if (s == NULL) return NULL;

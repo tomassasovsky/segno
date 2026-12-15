@@ -138,7 +138,10 @@ const Map<TrackEffectType, int> kFxKindCostNs = {
 /// --only whammy,studiopitch,octaver`, on a loaded machine) the two cost the
 /// same within the runs' spread, about a third of the octaver's phase
 /// vocoder. The Whammy's figures are its earlier kernel's, on that vocoder,
-/// so both are over-charged until the console measures them.
+/// so both are over-charged until the console measures them. The Dual
+/// Octaver (SEG-207) runs two of those voices a side on one line: 87 ns a
+/// frame there against the Whammy's 72 and the octaver's 189, and it too
+/// still charges its earlier kernel's figures.
 const Map<TrackEffectType, List<int>> kFxSettingCostNs = {
   TrackEffectType.octaver: [1118, 1118, 617, 641, 788, 685, 590, 533],
   TrackEffectType.whammy: [968, 968, 686, 546, 710, 618, 653, 548],

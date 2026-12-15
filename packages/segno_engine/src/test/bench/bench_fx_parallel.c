@@ -272,8 +272,8 @@ static void eds_rack(le_fx_recipe* r) {
   }
 }
 
-/* A harmonic bass line (bench_fx_cpu's), so the Dual Octaver's low band
- * works. */
+/* A harmonic bass line (bench_fx_cpu's), what Ed's Rack's presets with the
+ * Dual Octaver are for. */
 static float* make_bass(int32_t frames, int32_t sr) {
   float* s = (float*)calloc((size_t)frames, sizeof(float));
   if (s == NULL) return NULL;

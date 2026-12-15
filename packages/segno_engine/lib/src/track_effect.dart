@@ -490,9 +490,8 @@ enum TrackEffectType {
   /// to 4 s.
   modeDelay(27, 'Mode delay'),
 
-  /// The Looper X's Dual Octaver (#887 part 11) on the octaver's phase
-  /// vocoder: Octave 1 one octave down, or up in high mode, Octave 2 two,
-  /// both from one analysis, mixed equal-power.
+  /// The Looper X's Dual Octaver, matching its output (SEG-207): Octave 1
+  /// one octave down, or up in high mode, Octave 2 two, mixed equal-power.
   dualOctaver(28, 'Dual octaver'),
 
   /// The Looper X's Amp with its cabinets, matched to its output
@@ -1390,9 +1389,8 @@ enum TrackEffectType {
         defaultValue: 0,
       ),
     ],
-    // Ed's Rack's Dual Octaver (#891): high mode (off, on), Octave 1's
-    // level (linear, measured at 11 to 100 %, #1731), the mix, Octave 2's
-    // level (linear, measured at 50 and 100 %).
+    // Ed's Rack's Dual Octaver (SEG-207): high mode (off, on), Octave 1's
+    // level, the mix, Octave 2's level, both levels linear.
     TrackEffectType.dualOctaver => const [
       FxParamInfo(
         key: 'oct_high_mode',
