@@ -22082,7 +22082,8 @@ static void test_whammy_pedal_and_pitch(void) {
   /* None of these runs on the octaver's kernel. */
   CHECK(!le_fx_type_hops(LE_FX_WHAMMY) && !le_fx_type_hops(LE_FX_SMART_TUNE));
   CHECK(!le_fx_type_hops(LE_FX_STUDIO_PITCH));
-  CHECK(le_fx_type_hops(LE_FX_OCTAVER) && le_fx_type_hops(LE_FX_DUAL_OCTAVER));
+  CHECK(!le_fx_type_hops(LE_FX_DUAL_OCTAVER));
+  CHECK(le_fx_type_hops(LE_FX_OCTAVER));
   CHECK(!le_fx_type_hops(LE_FX_DELAY));
 
   /* The sound: a 220 Hz harmonic tone. */
@@ -23043,7 +23044,7 @@ static void test_octaver_psola_voice_and_fallback(void) {
 /* An octaver engaged on PSOLA starts on it (#1482): the reset left the
  * runtime empty, so its first sample takes the mode its settings select,
  * with no mode-switch gain dip, which took the wet voice out for 30 ms on
- * every engage. The same for the Dual Octaver's switched shift. Engaged
+ * every engage. Engaged
  * fresh, and again mid-stream through le_fx_entry_reset (the re-enable
  * edge), with a 440 Hz tone running. */
 static void test_octaver_psola_engages_without_a_dip(void) {
@@ -23057,7 +23058,6 @@ static void test_octaver_psola_engages_without_a_dip(void) {
   } cases[] = {
       {LE_FX_OCTAVER, {0.75f, 1.0f, 1.0f, 1.0f}, 0},      /* PSOLA, up 12 */
       {LE_FX_OCTAVER, {0.75f, 1.0f, 1.0f, 1.0f}, 1},      /* the same, late */
-      {LE_FX_DUAL_OCTAVER, {1.0f, 1.0f, 1.0f, 0.0f}, 0},  /* up an octave */
   };
   for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); ++c) {
     le_fx_state* fx = (le_fx_state*)calloc(1, sizeof(le_fx_state));
@@ -23072,11 +23072,9 @@ static void test_octaver_psola_engages_without_a_dip(void) {
     types[0] = cases[c].type;
     for (int q = 0; q < LE_FX_PARAMS; ++q) params[0][q] = 0.0f;
     for (int q = 0; q < 4; ++q) params[0][q] = cases[c].params[q];
-    float q8[LE_FX_PARAMS];
-    le_fx_octaver_settings(cases[c].type, params[0], q8);
-    const int mode = q8[3] >= 0.5f ? 1 : 0;
+    const int mode = params[0][3] >= 0.5f ? 1 : 0;
     float min_xfade = 1.0f;
-    int on_mode = 1, on_shift = 1;
+    int on_mode = 1;
     const int n = OCT_SR;
     for (int i = 0; i < n; ++i) {
       fx->clock = (uint32_t)i;
@@ -23094,7 +23092,6 @@ static void test_octaver_psola_engages_without_a_dip(void) {
           const le_octaver_state* o = &fx->oct[0][ch];
           min_xfade = fminf(min_xfade, o->xfade);
           on_mode &= o->cur_mode == (cases[c].late && since < 256 ? 0 : mode);
-          on_shift &= q8[6] < 0.5f || o->sm_shift == q8[0];
         }
       }
     }
@@ -23103,7 +23100,6 @@ static void test_octaver_psola_engages_without_a_dip(void) {
            (double)min_xfade);
     CHECK(min_xfade == 1.0f);
     CHECK(on_mode);
-    CHECK(on_shift);
     le_fx_state_free_buffers(fx);
     free(fx);
   }
@@ -25929,20 +25925,19 @@ static void test_perf_render_wet_fx_sweep(void) {
  * le_fx_state seeded with `hop_seed`, as le_pr_render_wet_track does (unity
  * volume, unmuted, all-effective bits), and returns the wet. The engine's own
  * DSP: the only things this controls are the seed and whether the octaver
- * runtime is settled at the mapped `params4` or left at le_fx_entry_reset's
+ * runtime is settled at `raw` or left at le_fx_entry_reset's
  * state. */
 static float* oct_reference_wet(const float* dry, int32_t n, int32_t sr,
-                                int32_t hop_seed, int32_t type,
-                                const float* raw, const float* params4,
+                                int32_t hop_seed, const float* raw,
                                 int settle) {
   le_fx_state* fx = (le_fx_state*)calloc(1, sizeof(le_fx_state));
   CHECK(fx != NULL);
   if (fx == NULL) return NULL;
   fx->hop_seed = hop_seed;
   fx->clock = 0; /* capture frame 0 of a log without a PERF_ARMED clock */
-  le_fx_entry_reset(fx, 0, type);
-  CHECK(le_fx_prepare(fx, 0, type, sr) == LE_OK);
-  if (settle) le_fx_octaver_seed_settled(fx, 0, params4);
+  le_fx_entry_reset(fx, 0, LE_FX_OCTAVER);
+  CHECK(le_fx_prepare(fx, 0, LE_FX_OCTAVER, sr) == LE_OK);
+  if (settle) le_fx_octaver_seed_settled(fx, 0, raw);
   for (int s = 0; s < LE_FX_MAX; ++s) le_fx_enable_seed_settled(fx, s);
   static int32_t types[LE_FX_MAX];
   static int32_t enabled[LE_FX_MAX];
@@ -25952,7 +25947,7 @@ static float* oct_reference_wet(const float* dry, int32_t n, int32_t sr,
     enabled[s] = 1;
     for (int q = 0; q < LE_FX_PARAMS; ++q) params[s][q] = 0.0f;
   }
-  types[0] = type;
+  types[0] = LE_FX_OCTAVER;
   for (int q = 0; q < LE_FX_PARAMS; ++q) params[0][q] = raw[q];
   float* wet = (float*)malloc((size_t)n * sizeof(float));
   CHECK(wet != NULL);
@@ -25980,21 +25975,17 @@ static float* oct_reference_wet(const float* dry, int32_t n, int32_t sr,
  * over the render's own dry stem with the lane's seed. The wrong-seed and
  * unsettled references are asserted to differ, so the comparison cannot pass
  * by being insensitive to either. */
-static void run_perf_render_octaver_case(const char* name, int32_t type,
-                                         const float* raw4,
-                                         float unsettled_min) {
+static void run_perf_render_octaver_case(const char* name,
+                                         const float* raw4) {
   const char* dir = render_test_dir(name);
   const int32_t sr = 48000;
   const int32_t channel = 3;
   const int32_t loop_len = 1024;
   const int32_t capture_frames = 8192; /* well past the LE_PV_LATENCY warmup */
-  /* The manifest carries [type]'s own settings ([raw4]); the reference runs
-   * [type] on them, seeded at the settings they map to
-   * (le_fx_octaver_settings), as the render does. */
+  /* The manifest carries the settings ([raw4]); the reference runs on them,
+   * seeded at them, as the render does. */
   float raw[LE_FX_PARAMS] = {0};
   for (int q = 0; q < 4; ++q) raw[q] = raw4[q];
-  float params4[LE_FX_PARAMS];
-  le_fx_octaver_settings(type, raw, params4);
 
   char loops_dir[700];
   snprintf(loops_dir, sizeof(loops_dir), "%s/loops", dir);
@@ -26026,7 +26017,7 @@ static void run_perf_render_octaver_case(const char* name, int32_t type,
            "\"deferred\": false, \"pcmRef\": \"loops/track%d-lane0.wav\", "
            "\"effects\": [{\"type\": %d, \"params\": [%f, %f, %f, %f]}]}]}]}, "
            "\"disarmSnapshot\": {\"tracks\": []}, \"layers\": []}",
-           sr, capture_frames, channel, channel, type, (double)raw[0],
+           sr, capture_frames, channel, channel, LE_FX_OCTAVER, (double)raw[0],
            (double)raw[1], (double)raw[2], (double)raw[3]);
   test_write_manifest(dir, manifest);
 
@@ -26062,13 +26053,12 @@ static void run_perf_render_octaver_case(const char* name, int32_t type,
         capture_frames);
 
   float* ref = oct_reference_wet(dry, capture_frames, sr,
-                                 le_fx_lane_hop_seed(channel, 0), type, raw,
-                                 params4, 1);
+                                 le_fx_lane_hop_seed(channel, 0), raw, 1);
   float* wrong_seed =
-      oct_reference_wet(dry, capture_frames, sr, 0, type, raw, params4, 1);
+      oct_reference_wet(dry, capture_frames, sr, 0, raw, 1);
   float* unsettled =
       oct_reference_wet(dry, capture_frames, sr,
-                        le_fx_lane_hop_seed(channel, 0), type, raw, params4, 0);
+                        le_fx_lane_hop_seed(channel, 0), raw, 0);
   CHECK(ref != NULL && wrong_seed != NULL && unsettled != NULL);
   if (ref != NULL && wrong_seed != NULL && unsettled != NULL) {
     float d_ref = 0.0f;
@@ -26088,10 +26078,9 @@ static void run_perf_render_octaver_case(const char* name, int32_t type,
     CHECK(d_ref < 1e-6f);       /* the render used THIS lane's hop phase */
     CHECK(d_seed > 0.01f);      /* and can tell a wrong seed */
     /* and a start-up state the lane was not in. A slot just reset lands on
-     * its mode and switched shift at once (#1482), so the Dual Octaver's
-     * start differs only by its 5 ms mix and level smoothers, and Smart
-     * Tune, which holds its fixed tone, mix and level, not at all. */
-    if (unsettled_min > 0.0f) CHECK(d_unsettled > unsettled_min);
+     * its mode at once (#1482), so the start differs by its 5 ms
+     * smoothers. */
+    CHECK(d_unsettled > 0.01f);
   }
   free(ref);
   free(wrong_seed);
@@ -26109,15 +26098,8 @@ static void test_perf_render_wet_octaver_matches_lane_hop_phase(void) {
   /* -1 octave, tone open, full wet, in each mode. */
   const float pv[4] = {0.25f, 1.0f, 1.0f, 0.0f};
   const float psola[4] = {0.25f, 1.0f, 1.0f, 1.0f};
-  run_perf_render_octaver_case("wet-octaver-phase", LE_FX_OCTAVER, pv, 0.01f);
-  run_perf_render_octaver_case("wet-octaver-psola", LE_FX_OCTAVER, psola, 0.01f);
-  /* The Dual Octaver down, half mixed: the render seeds its mapped level
-   * and law, and its switched shift. */
-  const float dual[4] = {0.0f, 1.0f, 0.5f, 0.0f};
-  run_perf_render_octaver_case("wet-dual-octaver", LE_FX_DUAL_OCTAVER, dual, 1e-3f);
-  /* With Octave 2 at 60 %: both voices from the one analysis (#1464). */
-  const float dual2[4] = {1.0f, 0.5f, 0.5f, 0.6f};
-  run_perf_render_octaver_case("wet-dual-octaver-2", LE_FX_DUAL_OCTAVER, dual2, 1e-3f);
+  run_perf_render_octaver_case("wet-octaver-phase", pv);
+  run_perf_render_octaver_case("wet-octaver-psola", psola);
 }
 
 /* The stem render settles each arm-time slot at its EFFECTIVE bit, as the
@@ -40645,12 +40627,12 @@ static void test_session_commit_stays_stopped_until_play(void) {
 #include "test_engine_rack_paths.h"
 #include "test_engine_rhythmic.h"
 #include "test_engine_mode_delay.h"
-#include "test_engine_dual_octaver.h"
 #include "test_engine_amp_cab.h"
 #include "test_engine_modulation.h"
 #include "test_engine_color.h"
 #include "test_engine_room_verb.h"
 #include "test_engine_pitch.h"
+#include "test_engine_octaver.h"
 #include "test_engine_fx_publish.h"
 #include "test_engine_bounce.h"
 #include "test_engine_clock.h"
@@ -40864,13 +40846,12 @@ int main(void) {
   SHARD(run_rack_path_tests);
   SHARD(run_rhythmic_tests);
   SHARD(run_mode_delay_tests);
-  SHARD(run_dual_octaver_tests);
-  SHARD(test_octaver_mono_pair_matches_stereo);
   SHARD(run_amp_cab_tests);
   SHARD(run_modulation_tests);
   SHARD(run_color_tests);
   SHARD(run_room_verb_tests);
   SHARD(run_pitch_tests);
+  SHARD(run_octaver_tests);
   SHARD(run_fx_publish_tests);
   SHARD(run_bounce_tests);
   if (getenv("SEGNO_PEEL_TESTS_ONLY")) return g_failures ? 1 : 0;

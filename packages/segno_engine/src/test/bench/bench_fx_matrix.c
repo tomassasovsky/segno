@@ -126,8 +126,7 @@
 #define MX_RESPONSE_DB 1.0
 /* Bands more than this far below the loudest are not judged: they are a
  * filter's stopband or a notch, which is not the sound, and their level
- * rests on rounding. The Dual Octaver's top bands, 40 to 50 dB down, read
- * 12 dB apart on macOS and 22 dB on Linux from the same code. */
+ * rests on rounding. */
 #define MX_RESPONSE_FLOOR_DB 40.0
 /* envelope: 1.5 dB on all but 2 % of the frames that matter. The kinds that
  * keep their times in milliseconds stay within 0.8 dB on every frame; the
@@ -239,19 +238,6 @@ typedef struct {
 /* What fails today, each with why it is allowed. The full run's table
  * names the worst setting of each. */
 static const mx_known k_known[] = {
-    /* The Dual Octaver at 96 kHz with Octave 2 up (Bass Octave Layer at
-     * 60 %, Bass Amp Dirty at 15 %; #1884). Envelope: 2.24 dB, from the
-     * notes' onsets (6.1 dB at 105 ms) and from the two vocoder voices'
-     * sum: each voice's level holds under a small change in the input
-     * (#1616 took the second's share by owner, #1580 the first's), but
-     * their phases do not, and the second voice's even harmonics land on
-     * the first's. Response: the 12.8 kHz band, the vocoder's splatter 38
-     * to 44 dB down where the input has nothing to shift, reads 4.4 dB
-     * over 48 kHz's on macOS and 3.6 on Linux. It read 4.6 dB over before
-     * #1616 too, under MX_RESPONSE_FLOOR_DB; judging each bin's contest on
-     * the whole partials lifted both rates' about 3 dB. */
-    {"dualoct", MX_ENVELOPE, 96000, 3.0},
-    {"dualoct", MX_RESPONSE, 96000, 5.0},
     /* The Overdrive and the Amp+Cab match the Looper X (SEG-120), which
      * aliases: it runs the Overdrive at twice the rate and the amp at the
      * rate, and the rig's captures fold as these do. Worst over the
@@ -317,6 +303,19 @@ static const mx_known k_known[] = {
     {"whammy", MX_RESPONSE, 96000, 8.7},
     {"studiopitch", MX_RESPONSE, 44100, 3.8},
     {"studiopitch", MX_RESPONSE, 96000, 8.7},
+    /* The Dual Octaver (SEG-207) is sample for sample the Looper X's at
+     * 48 kHz, the one rate the Looper X runs at. Shifting down, its voices
+     * read the line between samples on a straight line, and the images that
+     * leaves land in the top bands at 44.1 and 48 kHz (a 16 kHz tone's
+     * 8 kHz voice at 14 and 16 kHz); at 96 kHz they sit above 20 kHz.
+     * Response: 9.87 dB at 12.8 kHz at
+     * 44.1 kHz, 20.59 dB at 16 kHz at 96. Envelope: each rate splices at
+     * other places, so the voices' partials add differently: 5.38 dB at
+     * 44.1 kHz and 3.02 at 96, Bass Octave Layer the worst. */
+    {"dualoct", MX_RESPONSE, 44100, 10.9},
+    {"dualoct", MX_RESPONSE, 96000, 21.6},
+    {"dualoct", MX_ENVELOPE, 44100, 6.4},
+    {"dualoct", MX_ENVELOPE, 96000, 4.1},
     {"smarttune", MX_RESPONSE, 44100, 2.9},
     {"smarttune", MX_RESPONSE, 96000, 3.5},
     /* The Dub-Verb and the Amb-Verb (SEG-131) are the Room reverb's kernel,

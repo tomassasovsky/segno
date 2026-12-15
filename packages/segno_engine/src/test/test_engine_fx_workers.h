@@ -20,7 +20,7 @@
 #define FXW_FRAMES (FXW_SR * 3)
 
 /* A harmonic bass line with a little noise on input 0, its octave on input
- * 1: the Dual Octaver's low band and the gates have something to work on. */
+ * 1: the Dual Octaver and the gates have something to work on. */
 static float fxw_input(int32_t ch, int32_t i) {
   static const float notes[4] = {82.41f, 110.0f, 146.83f, 98.0f};
   const int32_t len = FXW_SR / 4;

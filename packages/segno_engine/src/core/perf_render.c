@@ -2410,9 +2410,7 @@ static int le_pr_arm_slot(le_fx_state* fx, int s, int32_t type,
   const int ok = le_pr_reset_slot(fx, s, type, sample_rate);
   if (type == LE_FX_PUMPER) le_fx_pumper_seed_settled(fx, s, params, sample_rate);
   if (le_fx_type_hops(type)) {
-    float q[LE_FX_PARAMS];
-    le_fx_octaver_settings(type, params, q);
-    le_fx_octaver_seed_settled(fx, s, q);
+    le_fx_octaver_seed_settled(fx, s, params);
   }
   return ok;
 }

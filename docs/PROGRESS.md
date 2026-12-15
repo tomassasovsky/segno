@@ -157,6 +157,30 @@ rules follow the Looper X.
   The other tiles there still draw the earlier footer. Snapshot:
   tomassasovsky/segno-design#43.
 
+## December 2026 Ed's Rack's Dual Octaver matches the Looper X (SEG-207)
+
+- `LE_FX_DUAL_OCTAVER` (28) runs a kernel of its own,
+  `core/engine_fx_lx_octaver.c`, in place of the octaver's phase vocoder and
+  its low band: two of the Whammy's octave voices a side on one line
+  (`core/engine_fx_lx_octave.c`). The levels and the mix glide over 125 ms;
+  High Mode switches at once.
+- 0 frames differ from the reference model at 48 kHz on the fourteen
+  captures' inputs, and 0 from the captures themselves on the seven whose
+  start state a silent lead-in reaches. The vocoder scored 0.0 to -1.9 dB.
+- Latency 404 frames at 48 kHz (371 at 44.1, 806 at 96), from 1216. It
+  always plays live, never sleeps and starts afresh when switched on.
+- Switched on, the octave voices' kinds (the Whammy, the Studio Pitch Shift
+  and this one) now pass the dry input for twice their latency: shifting
+  down, they fell silent for about 3 ms at 48 kHz before.
+- The down voices hold 82 Hz and up within 0.5 dB at 44.1, 48 and 96 kHz
+  (SEG-12), and -100 dB of noise no longer moves the two voices' level
+  (SEG-86). Below about 60 Hz the Looper X shifts nothing, nor does this.
+- The vocoder's second voice and low band are gone. The vocoder and PSOLA
+  stay for the plain Octaver, which the Vocal Rack's Pitch Shift uses until
+  SEG-208.
+- The CPU budget still charges the earlier kernel's figures; on an M4 Pro the
+  new one costs under half of them, and the console has not measured it.
+
 ## December 2026 The Studio Rack's Pitch Shift matches the Looper X (SEG-135)
 
 - `LE_FX_STUDIO_PITCH` (33, `core/engine_fx_lx_pitch.c`) is a kind of its

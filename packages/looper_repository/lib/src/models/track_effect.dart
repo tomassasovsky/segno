@@ -471,7 +471,7 @@ enum TrackEffectType {
   /// The Looper X's delay (#887 part 10).
   modeDelay(27),
 
-  /// The Looper X's Dual Octaver (#887 part 11).
+  /// The Looper X's Dual Octaver (SEG-207).
   dualOctaver(28),
 
   /// The Looper X's Amp with its cabinet (#887 part 12).

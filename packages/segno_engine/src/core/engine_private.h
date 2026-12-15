@@ -339,74 +339,6 @@ typedef struct le_psola_pass {
   double yin_sums[LE_YIN_GROUP]; /* the pass's lags worked out ahead */
 } le_psola_pass;
 
-/* The Dual Octaver's low band (#1467): its sizes (the tuning is in
- * engine_fx.h). The detection window, in samples at the band's decimated
- * rate (3 kHz: 43 ms, two periods of the 60 Hz floor and more). */
-#define LE_OCT_LOW_DWIN 128
-/* The band's ring, samples at the kernel's rate (a power of two): the
- * deepest tap, the centre plus two of the longest period, and more. */
-#define LE_OCT_LOW_RING 4096
-
-/* One of the low band's two voices (Octave 1, Octave 2): a read tap on the
- * band's ring, moving at the voice's ratio, and the tap it is fading from
- * after a jump of one input period (le_low_voice, engine_fx.c). */
-typedef struct le_oct_low_voice {
-  float d;      /* the tap's delay behind the ring head, kernel samples */
-  float d_old;  /* the tap fading out */
-  int32_t fade; /* samples left in the fade (0: none) */
-  int32_t fade_len;
-} le_oct_low_voice;
-
-/* The Dual Octaver's low band for one channel (#1467): the input below the
- * crossover, shifted down in the time domain (le_low_write, le_low_follow
- * and le_low_play, engine_fx.c). A
- * heap block the control thread allocates for a Dual Octaver slot
- * (le_rt_alloc_prefaulted), its ring trailing it, and publishes through
- * le_octaver_state::low; the audio thread owns every field after that. */
-typedef struct le_oct_low {
-  /* The crossover: one 2nd-order Butterworth low-pass section, run twice
-   * (a Linkwitz-Riley low-pass). */
-  float lp[5]; /* b0 b1 b2 a1 a2, as le_biquad_tick takes them */
-  float z[2][2];
-  /* The tap delay the voices centre on: the octaver's latency less the
-   * low-pass's group delay. */
-  float centre;
-  int32_t head; /* the ring index written last */
-  /* Detection: the band decimated by LE_OCT_LOW_DECIM (boxcar) into a ring
-   * of LE_OCT_LOW_DWIN, a YIN pass over a frozen copy every hop, spread
-   * over the ticks by a credit. */
-  int32_t dn;
-  float dacc;
-  int32_t dhead;
-  int32_t busy; /* a pass in flight */
-  int32_t credit;
-  int32_t work; /* the credit a tick adds */
-  /* The input's power and the band's (50 ms one-poles), so a band that
-   * holds no note of its own is not searched. */
-  float e_in;
-  float e_low;
-  le_yin_pass yin;
-  float period; /* kernel samples (0: none heard yet) */
-  float f0;     /* the same as a frequency, Hz (0: none) */
-  float voiced; /* the smoothed confidence */
-  float gate;   /* the band's weight, per sample (0: the vocoder plays it) */
-  float boost;  /* its gain over the crossover's loss at the pitch */
-  float ramp;   /* the voices' level above the band's floor */
-  float level1; /* Octave 1's level, smoothed */
-  float level2; /* Octave 2's level, smoothed */
-  /* The band's weight (gate x boost x ramp) at the vocoder's last four
-   * analysis ticks, newest at hold_at: the voices play it as late as the
-   * vocoder's frames do theirs (le_low_play). */
-  float hold[4];
-  int32_t hold_at;
-  le_oct_low_voice v[2];
-  float dring[LE_OCT_LOW_DWIN];
-  float win[LE_OCT_LOW_DWIN];
-  float dp[LE_OCT_LOW_DWIN / 2 + 1];
-  float ring[LE_OCT_LOW_RING];
-  double yin_sums[LE_YIN_GROUP]; /* the pass's lags worked out ahead */
-} le_oct_low;
-
 /* The OCTAVER's phase-vocoder (and, in part 4, PSOLA) working set for one chain
  * slot on one channel. The three pointers are heap buffers the control thread
  * allocates when the slot becomes OCTAVER (sized by the LE_PV_* constants in
@@ -444,14 +376,10 @@ typedef struct le_octaver_state {
   float sm_shift;
   float sm_tone;
   float sm_mix;
-  float sm_level; /* the wet voice's level (the Dual Octaver's Octave 1 Vol) */
-  /* The equal-power mix's gains, for the sm_mix they were computed at. */
-  float ep_mix, ep_dry, ep_wet;
   int32_t cur_mode; /* 0 = phase vocoder, 1 = PSOLA */
   /* Ticks left in the window after le_fx_entry_reset (LE_PV_LATENCY long)
-   * in which the wet voice has played nothing yet, so the mode (and the
-   * Dual Octaver's shift) follows the settings at once, with no gain dip
-   * (#1482). */
+   * in which the wet voice has played nothing yet, so the mode
+   * follows the settings at once, with no gain dip (#1482). */
   int32_t fresh;
   float xfade;      /* equal-power gain-dip envelope during a mode switch (1 = steady) */
   /* The hop split's frame state (LE_PV_SCRATCH floats, engine_fx.h; PSOLA's
@@ -464,23 +392,9 @@ typedef struct le_octaver_state {
   float frame_ratio;
   int32_t frame_formants_move;
   int32_t analysed;
-  /* The second voice's ratio and both voices' levels, read with the frame
-   * (the phase vocoder's synthesis applies the levels; 0 skips voice 2). */
-  float frame_ratio2;
-  float frame_level1;
-  float frame_level2;
-  /* The Dual Octaver's low band (#1467; NULL for the other kinds), and its
-   * weight and boost read with the frame (le_pv_shift_into; a weight of 0
-   * hands nothing over). Published with release ordering, as fx->line is:
-   * the audio thread may be running the slot as another kind while the
-   * control thread prepares it. */
-  le_oct_low *_Atomic low;
-  float frame_low_w;
-  float frame_low_g;
-  float frame_low_kc; /* the crossover, in bins */
   /* At rates other than 48 kHz the kernel runs at 48 kHz (#1547): the
    * input at the rate and the kernel's output at 48 kHz, each
-   * LE_OCT_RS_RING samples, indexed by their absolute frame (fx_octaver_run;
+   * LE_OCT_RS_RING samples, indexed by their absolute frame (fx_octaver_process;
    * heap, made in fx_octaver_prepare). */
   float* rs_in;
   float* rs_out;
@@ -809,7 +723,7 @@ typedef struct le_fx_state {
   int32_t delay_pos[LE_FX_MAX][2];
   float fx_lp[LE_FX_MAX][2];
   le_octaver_state oct[LE_FX_MAX][2];
-  /* The octaver kinds at rates other than 48 kHz (fx_octaver_run, #1547):
+  /* The octaver at rates other than 48 kHz (fx_octaver_process, #1547):
    * whether the slot's kernel is resampled; the kernel tick it is on (its
    * hop keeps to these, as it keeps to the clock at 48 kHz); the last frame
    * it ran (the clock's, or its own count in a state nobody clocks); the
@@ -914,7 +828,7 @@ typedef struct le_fx_state {
    * then that table for good. Published with release; see le_fx_kinds.
    * Last in the struct so nothing before it moves. */
   struct le_fx_kinds *_Atomic kinds;
-  /* The octaver family on a mono pair (#1914): LE_OCT_STEREO runs both
+  /* The octaver on a mono pair (#1914): LE_OCT_STEREO runs both
    * channels; LE_OCT_MONO runs the left alone and copies it to the right,
    * whose state (but for its input ring, kept written) then stands for the
    * left's and is brought up to it (le_oct_leave_mono) before anything else

@@ -40,7 +40,7 @@ void le_lx_whammy_set(le_lx_whammy* w, float semitones, float pedal) {
 
 void le_lx_whammy_process(le_lx_whammy* w, float* l, float* r, int n) {
   for (int i = 0; i < n; i++) {
-    le_lx_octave_follow(&w->v[1], &w->v[0]);
+    le_lx_octave_tap_follow(&w->v[1].tap, &w->v[0].tap);
     l[i] = le_lx_octave_tick(&w->v[0], l[i]);
     r[i] = le_lx_octave_tick(&w->v[1], r[i]);
   }

@@ -56,9 +56,9 @@ extern "C" {
 
 /* --- Phase-vocoder octaver (LE_FX_OCTAVER, mode p3 < 0.5) tuning ------------- */
 /* The rate the octaver's kernel runs at, whatever the engine's: at other
- * rates fx_octaver_run resamples to and from it (#1547). */
+ * rates fx_octaver_process resamples to and from it (#1547). */
 #define LE_OCT_RATE 48000
-/* Each of fx_octaver_run's two rings, samples (a power of two). */
+/* Each of fx_octaver_process's two rings, samples (a power of two). */
 #define LE_OCT_RS_RING 512
 #define LE_PV_N 1024             /* STFT window (power of two) */
 #define LE_PV_HOP 256            /* 4x overlap (HOP = N/4: the clean-PV minimum);
@@ -84,10 +84,8 @@ extern "C" {
 #define LE_PV_OUT LE_PV_LATENCY
 /* A frame's state between stages, per channel: the window (reused for the
  * inverse transform), the spectrum, magnitude, true frequency and envelope;
- * then a second voice's synthesis spectrum and its running phases (the Dual
- * Octaver's Octave 2, #1464), which persist from frame to frame; then the
- * shift's own, carried between its two steps (#1755). */
-#define LE_PV_SCRATCH (LE_PV_N + 11 * LE_PV_BINS)
+ * then the shift's own, carried between its two steps (#1755). */
+#define LE_PV_SCRATCH (LE_PV_N + 7 * LE_PV_BINS)
 
 /* Analysis-hop stagger (#915). Every octaver instance used to start its hop
  * counter at 0, so all instances ran their four length-LE_PV_N FFTs on the
@@ -302,37 +300,6 @@ static inline le_oct_aux* le_oa(le_octaver_state* o) {
  * so fx_octaver passes such a slot through dry. */
 #define LE_OCT_REACH (LE_PSOLA_LAG + LE_PSOLA_RAW + LE_PSOLA_AHOP)
 
-/* --- The Dual Octaver's low band (#1467) -------------------------------------
- * The vocoder's 1024-point frame cannot part a bass note from the octave
- * below it (a bin is 93.75 Hz at 96 kHz), so its down voices fell 25 to 40
- * dB short on bass where the Looper X's sit at 0 dB. Below the crossover the
- * Dual Octaver's down voices come from the time domain instead: the input
- * low-passed (a Linkwitz-Riley pair at LE_OCT_LOW_HZ), read back at the
- * voice's ratio by a tap that jumps forward one detected period whenever it
- * falls a period behind, a short fade covering each jump (pitch-synchronous
- * grains, resampled so the formants move with the pitch, as the vocoder's
- * do here). The vocoder hands over the regions below the crossover in the
- * same proportion, so the two bands sum to one voice. Detection is YIN on
- * the band decimated by LE_OCT_LOW_DECIM, from LE_OCT_LOW_MIN_HZ to
- * LE_OCT_LOW_MAX_HZ (1.25 x the crossover; the band fades out by 1.15 x);
- * a band it hears no pitch in (silence, a chord) fades out and the vocoder
- * plays it as before. The taps centre on the octaver's latency less the
- * crossover's group delay, so the effect's latency stays LE_PV_LATENCY.
- *
- * Fit to the s15bass and s7oct captures (#891, #1467). The Looper X's down
- * voices sit at 0.0 dB from 110 Hz to 4 kHz, 1.3 dB down (Octave 1) and 3.0
- * dB down (Octave 2) at 82 Hz, and it shifts nothing at 41 or 55 Hz (it
- * plays the input as it is). So the band starts at 60 Hz and comes in over
- * a smoothstep to LE_OCT_LOW_FULL_HZ, which puts Octave 1 at -1.3 dB at 82
- * Hz; below 60 Hz the vocoder plays the down voices as before. The
- * crossover splits the error on the voice's second harmonic evenly between
- * the 82 and 110 Hz harmonic tones (the capture: -11.3 and -6.0 dB; 200 Hz
- * gave -9.0 and -13.2, 250 Hz -7.4 and -9.9, 300 Hz -6.7 and -8.1). */
-#define LE_OCT_LOW_HZ 250.0
-#define LE_OCT_LOW_DECIM 16 /* 3 kHz */
-#define LE_OCT_LOW_MIN_HZ 60
-#define LE_OCT_LOW_FULL_HZ 89.0f
-#define LE_OCT_LOW_MAX_HZ 312
 
 /* The cadence of a heap-state kind's update hook (le_fx_kinds), in engine
  * frames: it runs once per this many frames of the engine clock, at a phase
@@ -427,7 +394,7 @@ void fx_apply_chain_from(le_fx_state* fx, int sr, int cap, float* l,
  * phase, delay heads, one-pole memory, octaver runtime, reverb lines) so a
  * freshly engaged effect starts clean. [type] is the kind the slot runs from
  * here on: the octaver runtime and its heap buffers are touched only for a
- * kind of the octaver family (le_fx_type_hops), because the control thread
+ * kind on the hop clock (le_fx_type_hops), because the control thread
  * may be preparing those buffers for a coming retype while the slot runs
  * another kind (#1522), and the kind's delay rings, when allocated, become
  * known to the calling thread (le_fx_state::ring_known). A live slot's
@@ -484,9 +451,9 @@ int le_fx_type_free_running(int32_t type);
  * vinyl's noise, the degrade's hold below [sr], the LPF's resonance past
  * its oscillation point or its LFO depth above 0; the Mod's depth and mix,
  * or the depth alone for its tremolo) actually doing something; the
- * doubler always is. On the octaver's kernel (#1624): the octaver's mix,
- * the Dual Octaver's mix with a voice up. The Whammy, the Studio Pitch
- * Shift and Smart Tune always, at every setting: their voices keep running between passes.
+ * doubler always is. The octaver with its mix up (#1624). The Whammy, the Dual
+ * Octaver, the Studio Pitch Shift and Smart Tune always, at every setting:
+ * their voices keep running between passes.
  * Any thread. */
 int le_fx_entry_free_running(int32_t type, const float* p, int sr);
 
@@ -534,20 +501,17 @@ void le_fx_rack_reset(le_fx_state* fx, int slot);
  * standing in for a lane whose octaver has been running since before the
  * capture: from
  * le_fx_entry_reset's state the shift, tone and mix smoothers ramp for
- * ~5 ms from unison and dry, which the live lane was not doing. The mode,
- * and the Dual Octaver's switched shift, need no seeding: a slot just reset
- * takes them within a latency (fx_octaver, #1482).
+ * ~5 ms from unison and dry, which the live lane was not doing. The mode
+ * needs no seeding: a slot just reset takes it within a latency (fx_octaver,
+ * #1482).
  *
  * The analysis-hop schedule needs no settling: it follows the clock the
  * render sets (le_fx_state::clock), which reproduces the live one. Caller
- * passes a slot on the hop (le_fx_type_hops) and the octaver settings it
- * runs (le_fx_octaver_settings, whose cell 5 sets the wet voice's level as
- * 1 minus it, below 0 for a boost, so raw octaver params, zero there, seed
- * it at full level); no type check.
+ * passes a slot on the hop (le_fx_type_hops); no type check.
  * Control thread / offline only, after le_fx_entry_reset. */
 void le_fx_octaver_seed_settled(le_fx_state* fx, int slot, const float* params);
-/* Whether [type] runs the octaver's kernel on the hop clock (the octaver
- * and the Dual Octaver): the kinds an offline render (the render recipe,
+/* Whether [type] runs the octaver's kernel on the hop clock (the
+ * octaver): the kinds an offline render (the render recipe,
  * the stems) seeds on the live owner's hop. */
 int le_fx_type_hops(int32_t type);
 #ifdef LE_NATIVE_TESTS
@@ -559,7 +523,7 @@ typedef int (*le_fx_test_process_fn)(le_fx_state* fx, int slot, int32_t type,
                                      int sr, int cap, float* l, float* r,
                                      const float* p);
 extern le_fx_test_process_fn le_fx_test_process_hook;
-/* Non-zero runs the octaver family's two channels on a mono pair too
+/* Non-zero runs the octaver's two channels on a mono pair too
  * (#1914), for the tests that check the mono path against it. */
 extern int le_fx_test_oct_stereo;
 #endif
@@ -576,15 +540,6 @@ void le_fx_steady_prepare(le_fx_state* fx, int slot, int32_t type,
  * its tempo and clock are set, so its first duck is the live one's. */
 void le_fx_pumper_seed_settled(le_fx_state* fx, int slot, const float* params,
                                int sr);
-/* The octaver settings slot [s] of [type] runs: [params] themselves for the
- * octaver (cells 5 to 8 zero: no cut, a linear mix, no second voice, no low
- * band), and the Dual Octaver's high mode, Octave 1 level, mix and Octave 2 level mapped for it
- * (the voice's level as 1 minus cell 5, which goes below 0 where its trim
- * boosts; 1 in cell 6: an equal-power mix, a switched shift and a second
- * voice, Octave 2's level in cell 7, and Octave 1's level untrimmed in
- * cell 8, for the low band, #1467). [out] holds LE_FX_PARAMS. */
-void le_fx_octaver_settings(int32_t type, const float* params, float* out);
-
 /* Settles chain slot [slot]'s enable-crossfade runtime at fully BYPASSED.
  * For a slot the chain will NOT process while its effective enabled bit is 0
  * (per-buffer snapshots, le_engine_stop, the offline render's count/type
@@ -611,11 +566,7 @@ void le_octaver_envelope(const float* mag, float* env);
 /* Frees a chain slot's octaver phase-vocoder heap buffers (both channels) and
  * nulls them. Control-thread only (lane/monitor reset, engine destroy). */
 void le_fx_free_octaver(le_fx_state* fx, int slot);
-/* The heap a Dual Octaver slot's low band (#1467) takes, both channels, on
- * top of the octaver's buffers: its kernel runs at LE_OCT_RATE at every
- * rate. Any thread. */
-size_t le_fx_low_band_bytes(void);
-/* The heap an octaver kind's slot takes at [sr] on top of its input ring:
+/* The heap an octaver slot takes at [sr] on top of its input ring:
  * its kernel's buffers and, away from LE_OCT_RATE, its resamplers' rings,
  * both channels. Any thread. */
 size_t le_fx_octaver_bytes(int sr);
@@ -730,10 +681,9 @@ int le_yin_step(le_yin_pass* p, long budget);
  * (#1755). [sums] must be the same LE_YIN_GROUP doubles, untouched between
  * calls, for the whole pass (a group is worked out only at its first lag);
  * NULL takes the lags one at a time, which is le_yin_step. The PSOLA
- * octaver's and the Dual Octaver's passes run it with sums in their heap
- * state; the tuner keeps le_yin_step, so the callback's le_engine_process,
- * which inlines its slice and calls these in this unit, is the code it
- * was. */
+ * octaver's passes run it with sums in their heap state; the tuner keeps
+ * le_yin_step, so the callback's le_engine_process, which inlines its slice
+ * and calls these in this unit, is the code it was. */
 int le_yin_step_lanes(le_yin_pass* p, long budget, double* sums);
 
 /* Peak-picks a COMPLETED pass: writes the parabolic-interpolated period in

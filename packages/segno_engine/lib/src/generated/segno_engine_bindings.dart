@@ -8176,17 +8176,17 @@ final class le_snapshot extends ffi.Struct {
 
   /// Added latency (frames) of the highest-latency audible or monitored lane
   /// chain: each chain's enabled effects summed (they run in series), the
-  /// largest chain taken. The octaver family adds LE_PV_LATENCY frames at
+  /// largest chain taken. The octaver adds LE_PV_LATENCY frames at
   /// 48 kHz (engine_fx.h; both PV and PSOLA modes); at any other rate its
   /// kernel runs at 48 kHz between two resamplers, whose filters add to it
   /// (1188 frames at 44.1 kHz, 2568 at 96 kHz). The oversampled waveshapers
   /// (Distortion, Vinyl) add 2 to 4 frames, depending on the rate (#1547).
   /// The Degrade adds 7 at 96 kHz, where it runs at 48 kHz between
   /// half-bands.
-  /// The Whammy and the Studio Pitch Shift add 404 frames at 48 kHz (371 at
-  /// 44.1 kHz, 806 at 96 kHz), their delay at unison, the least they delay;
-  /// Smart Tune adds 898 at
-  /// 48 kHz (826 at 44.1 kHz, 1787 at 96 kHz). Every other effect adds 0.
+  /// The Whammy, the Dual Octaver and the Studio Pitch Shift add 404 frames
+  /// at 48 kHz (371 at 44.1 kHz, 806 at 96 kHz), their delay at unison, the
+  /// least they delay; Smart Tune adds 898 at 48 kHz (826 at 44.1 kHz, 1787
+  /// at 96 kHz). Every other effect adds 0.
   /// The Dart layer
   /// divides by sample_rate to show milliseconds and warn a performer
   /// monitoring through such a chain. PURELY informational: this

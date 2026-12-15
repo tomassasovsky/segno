@@ -6,6 +6,7 @@
  * exact. Included by test_engine_core.c after the Mod tests; reuses the
  * dynamics tests' helpers (dyn_state, dyn_run, dyn_free). */
 
+#include "engine_fx_lx_octaver.h"
 #include "engine_fx_lx_pitch.h"
 #include "engine_fx_lx_tune.h"
 #include "engine_fx_lx_whammy.h"
@@ -66,25 +67,35 @@ static void pitch_studio_params(float* p, const float* v) {
   p[1] = v[1];
 }
 
-/* The first reference setting of [type]. */
+static void pitch_dual_params(float* p, const float* v) {
+  memset(p, 0, sizeof(float) * LE_FX_PARAMS);
+  for (int k = 0; k < 4; ++k) p[k] = v[k];
+}
+
+/* The first reference setting of [type] (the Dual Octaver's: Octave 1 down,
+ * all wet; with both voices, how they add depends on the splices). */
 static void pitch_first_params(int32_t type, float* p) {
   if (type == LE_FX_SMART_TUNE) {
     pitch_tune_params(p, PITCH_REF_TUNE[0]);
   } else if (type == LE_FX_WHAMMY) {
     pitch_whammy_params(p, PITCH_REF_WHAMMY[0]);
+  } else if (type == LE_FX_DUAL_OCTAVER) {
+    pitch_dual_params(p, (const float[4]){0.0f, 1.0f, 1.0f, 0.0f});
   } else {
     pitch_studio_params(p, STUDIO_REF[0]);
   }
 }
 
 static const char* pitch_kind_name(int32_t type) {
-  return type == LE_FX_SMART_TUNE ? "smart tune"
-         : type == LE_FX_WHAMMY   ? "whammy"
-                                  : "studio pitch";
+  return type == LE_FX_SMART_TUNE     ? "smart tune"
+         : type == LE_FX_WHAMMY       ? "whammy"
+         : type == LE_FX_DUAL_OCTAVER ? "dual octaver"
+                                      : "studio pitch";
 }
 
-static const int32_t PITCH_KINDS[3] = {LE_FX_SMART_TUNE, LE_FX_WHAMMY,
-                                       LE_FX_STUDIO_PITCH};
+#define PITCH_NKINDS 4
+static const int32_t PITCH_KINDS[PITCH_NKINDS] = {
+    LE_FX_SMART_TUNE, LE_FX_WHAMMY, LE_FX_STUDIO_PITCH, LE_FX_DUAL_OCTAVER};
 
 /* [n] frames of [in], on both sides, through a fresh slot of [type] at
  * [p] and [sr]: the left output to [l], the right to [r]. */
@@ -143,8 +154,8 @@ static void test_smart_tune_matches_the_reference(void) {
   free(r);
 }
 
-/* Each setting renders what the reference renders, to the bit, each side
- * its own voice. The last is below the pedal's 20 %, where the pitch
+/* Each setting renders what the reference renders, to the bit, on both
+ * sides. The last is below the pedal's 20 %, where the pitch
  * stays. */
 static void test_whammy_matches_the_reference(void) {
   printf("test_whammy_matches_the_reference\n");
@@ -169,8 +180,8 @@ static void test_whammy_matches_the_reference(void) {
   free(r);
 }
 
-/* Each setting renders what the reference renders, to the bit, each side its
- * own voice: an octave up, +7 semitones at half mix, -4.9 (a step between
+/* Each setting renders what the reference renders, to the bit, on both
+ * sides: an octave up, +7 semitones at half mix, -4.9 (a step between
  * semitones), an octave down, and unison, where the voice only delays. */
 static void test_studio_pitch_matches_the_reference(void) {
   printf("test_studio_pitch_matches_the_reference\n");
@@ -302,7 +313,7 @@ static void test_studio_pitch_lands_on_the_steps(void) {
 static void test_pitch_kinds_run_at_every_rate(void) {
   printf("test_pitch_kinds_run_at_every_rate\n");
   const int rates[4] = {48000, 44100, 96000, 192000};
-  for (int t = 0; t < 3; ++t) {
+  for (int t = 0; t < PITCH_NKINDS; ++t) {
     const int32_t type = PITCH_KINDS[t];
     double at48 = 0.0;
     for (int k = 0; k < 4; ++k) {
@@ -367,11 +378,18 @@ static int pitch_fade_frames(int sr) {
   return k;
 }
 
+/* How long a slot of [type] switched on passes the dry input: its latency,
+ * twice over for the octave voices, which shifting down reach the input
+ * late. */
+static int pitch_warmup(int32_t type, int sr) {
+  return le_fx_added_latency(NULL, 0, type, sr) *
+         (type == LE_FX_SMART_TUNE ? 1 : 2);
+}
+
 /* The first frame a slot of [type] switched on at frame [on] plays its
- * kernel alone: the warm-up over its latency, then the crossfade in. */
+ * kernel alone: the warm-up, then the crossfade in. */
 static int pitch_faded_in(int32_t type, int on) {
-  return on + le_fx_added_latency(NULL, 0, type, PITCH_SR) +
-         pitch_fade_frames(PITCH_SR);
+  return on + pitch_warmup(type, PITCH_SR) + pitch_fade_frames(PITCH_SR);
 }
 
 /* Switched off and on, Smart Tune goes on from what the Looper X keeps
@@ -414,7 +432,7 @@ static void test_smart_tune_keeps_its_state_through_off_and_on(void) {
   free(w);
 }
 
-/* Switched off and on, the Whammy and the Studio Pitch Shift start afresh:
+/* Switched off and on, the octave voices' kinds start afresh:
  * once faded in, the output is a fresh kernel's from the switch. */
 static void test_octave_voices_start_afresh_after_off_and_on(void) {
   printf("test_octave_voices_start_afresh_after_off_and_on\n");
@@ -424,7 +442,7 @@ static void test_octave_voices_start_afresh_after_off_and_on(void) {
   float* z = (float*)malloc(sizeof(float) * (size_t)n);
   float* w = (float*)malloc(sizeof(float) * (size_t)n);
   pitch_ref_input(x, n, PITCH_SR);
-  for (int k = 1; k < 3; ++k) {
+  for (int k = 1; k < PITCH_NKINDS; ++k) {
     const int32_t type = PITCH_KINDS[k];
     float p[LE_FX_PARAMS];
     pitch_first_params(type, p);
@@ -438,6 +456,12 @@ static void test_octave_voices_start_afresh_after_off_and_on(void) {
       le_lx_whammy_prepare(&fresh, (float)PITCH_SR, 12.0f, p[0]);
       for (int i = on; i < n; ++i) {
         le_lx_whammy_process(&fresh, &z[i], &w[i], 1);
+      }
+    } else if (type == LE_FX_DUAL_OCTAVER) {
+      static le_lx_octaver fresh;
+      le_lx_octaver_prepare(&fresh, (float)PITCH_SR, 0, p[1], p[3], p[2]);
+      for (int i = on; i < n; ++i) {
+        le_lx_octaver_process(&fresh, &z[i], &w[i]);
       }
     } else {
       static le_lx_pitch fresh;
@@ -463,7 +487,7 @@ static void test_octave_voices_start_afresh_after_off_and_on(void) {
 static void test_pitch_kinds_keep_running(void) {
   printf("test_pitch_kinds_keep_running\n");
   const int32_t* const kinds = PITCH_KINDS;
-  for (int k = 0; k < 3; ++k) {
+  for (int k = 0; k < PITCH_NKINDS; ++k) {
     float p[LE_FX_PARAMS];
     le_fx_defaults(kinds[k], p);
     CHECK(le_fx_entry_free_running(kinds[k], p, PITCH_SR));
@@ -490,30 +514,44 @@ static void test_pitch_kinds_keep_running(void) {
  * kernels run at. */
 static void test_pitch_kinds_switch_on_without_a_gap(void) {
   printf("test_pitch_kinds_switch_on_without_a_gap\n");
-  const int32_t* const kinds = PITCH_KINDS;
+  static const struct {
+    int32_t type;
+    float p[4];
+  } cases[] = {
+      {LE_FX_SMART_TUNE, {0.501716673f, 0.0f, 0.0f, 0.5f}},
+      {LE_FX_WHAMMY, {1.0f, 1.0f}},                   /* an octave up */
+      {LE_FX_WHAMMY, {1.0f, 0.0f}},                   /* and down */
+      {LE_FX_STUDIO_PITCH, {1.0f, 1.0f}},             /* up */
+      {LE_FX_STUDIO_PITCH, {0.0f, 1.0f}},             /* down */
+      {LE_FX_DUAL_OCTAVER, {0.0f, 1.0f, 1.0f, 0.0f}}, /* an octave down */
+      {LE_FX_DUAL_OCTAVER, {0.0f, 0.0f, 1.0f, 1.0f}}, /* two down */
+      {LE_FX_DUAL_OCTAVER, {1.0f, 0.0f, 1.0f, 1.0f}}, /* two up */
+  };
   const int rates[3] = {44100, 48000, 96000};
-  for (int k = 0; k < 3; ++k) {
+  for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); ++c) {
+    const int32_t type = cases[c].type;
     for (int ri = 0; ri < 3; ++ri) {
       const int sr = rates[ri];
-      const int lat = le_fx_added_latency(NULL, 0, kinds[k], sr);
+      const int lat = le_fx_added_latency(NULL, 0, type, sr);
       CHECK(lat > sr / 200 && lat < sr / 40);
       const int n = sr, off = sr / 2, on = off + sr / 10;
       float* x = (float*)malloc(sizeof(float) * (size_t)n);
       float* y = (float*)malloc(sizeof(float) * (size_t)n);
       pitch_ref_input(x, n, sr);
-      float p[LE_FX_PARAMS];
-      pitch_first_params(kinds[k], p);
-      le_fx_state* fx = dyn_state(kinds[k], sr);
-      pitch_run_off_on(fx, kinds[k], p, sr, x, y, n, off, on);
+      float p[LE_FX_PARAMS] = {0.0f};
+      memcpy(p, cases[c].p, sizeof(cases[c].p));
+      le_fx_state* fx = dyn_state(type, sr);
+      pitch_run_off_on(fx, type, p, sr, x, y, n, off, on);
       dyn_free(fx);
       int run = 0, longest = 0;
-      const int end = on + lat + 4 * pitch_fade_frames(sr);
+      const int end = on + pitch_warmup(type, sr) + 4 * pitch_fade_frames(sr);
       for (int i = on; i < end; ++i) {
         run = fabsf(y[i]) < 1e-3f ? run + 1 : 0;
         if (run > longest) longest = run;
       }
-      printf("  %s at %d Hz: latency %d, longest quiet stretch %d frames\n",
-             pitch_kind_name(kinds[k]), sr, lat, longest);
+      printf("  %s (case %d) at %d Hz: latency %d, longest quiet stretch %d "
+             "frames\n",
+             pitch_kind_name(type), (int)c, sr, lat, longest);
       CHECK(longest < sr / 4000);
       free(x);
       free(y);

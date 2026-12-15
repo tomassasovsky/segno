@@ -805,10 +805,11 @@ typedef enum le_fx_type {
    * printed. */
   LE_FX_MODE_DELAY = 27,
   /* DUAL_OCTAVER: p0 high mode (a choice of 2: off, on), p1 Octave 1 level,
-   * p2 mix, p3 Octave 2 level. The Looper X's Dual Octaver on the octaver's
-   * phase vocoder (#891): Octave 1 one octave down (off) or up (on),
-   * Octave 2 two octaves down or up (#1464), both voices
-   * from one analysis, the mix an equal-power crossfade. */
+   * p2 mix, p3 Octave 2 level. The Looper X's Dual Octaver, sample for
+   * sample (SEG-207): Octave 1 one octave down (off) or up (on), Octave 2
+   * two octaves down or up, the right side reading at the left's delays, the
+   * mix an equal-power crossfade. The levels and the mix glide to a new setting
+   * over an eighth of a second; high mode switches at once. */
   LE_FX_DUAL_OCTAVER = 28,
   /* AMP_CAB: p0 drive, p1 bass, p2 treble, p3 modern, p4 cabinet (a choice
    * of 12: D.I., BRIT, 1x8", 1x12", 2x10", 2x12", 4x10", 4x12", 1x15",
@@ -1679,17 +1680,17 @@ typedef struct le_snapshot {
 
   /* Added latency (frames) of the highest-latency audible or monitored lane
    * chain: each chain's enabled effects summed (they run in series), the
-   * largest chain taken. The octaver family adds LE_PV_LATENCY frames at
+   * largest chain taken. The octaver adds LE_PV_LATENCY frames at
    * 48 kHz (engine_fx.h; both PV and PSOLA modes); at any other rate its
    * kernel runs at 48 kHz between two resamplers, whose filters add to it
    * (1188 frames at 44.1 kHz, 2568 at 96 kHz). The oversampled waveshapers
    * (Distortion, Vinyl) add 2 to 4 frames, depending on the rate (#1547).
    * The Degrade adds 7 at 96 kHz, where it runs at 48 kHz between
    * half-bands.
-   * The Whammy and the Studio Pitch Shift add 404 frames at 48 kHz (371 at
-   * 44.1 kHz, 806 at 96 kHz), their delay at unison, the least they delay;
-   * Smart Tune adds 898 at
-   * 48 kHz (826 at 44.1 kHz, 1787 at 96 kHz). Every other effect adds 0.
+   * The Whammy, the Dual Octaver and the Studio Pitch Shift add 404 frames
+   * at 48 kHz (371 at 44.1 kHz, 806 at 96 kHz), their delay at unison, the
+   * least they delay; Smart Tune adds 898 at 48 kHz (826 at 44.1 kHz, 1787
+   * at 96 kHz). Every other effect adds 0.
    * The Dart layer
    * divides by sample_rate to show milliseconds and warn a performer
    * monitoring through such a chain. PURELY informational: this
