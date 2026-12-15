@@ -45,6 +45,13 @@ const List<({int rate, int period})> kFxCostSettings = [
 /// it measured at a setting the Device page offers (44.1, 48 and 96 kHz,
 /// AudioSetupState.sampleRates), the console did run that block. The kinds
 /// whose work depends on the setting are in [kFxSettingCostNs].
+///
+/// The Harmonizer (SEG-85) is not measured on the console yet. On an M4 Pro
+/// (`bench_fx_cpu --table --only harmonizer,octaver,distortion,vinyl,reverb`,
+/// on a loaded machine, so only the readings that agreed) it costs about
+/// 165 ns a frame at 44.1 and 48 kHz and 140 at 88.2 and 96 kHz. The kinds
+/// the console did measure charge up to 5.5 and 6.8 times their reading
+/// there, which puts it at 910 and 950 at most: it charges the larger.
 const Map<TrackEffectType, int> kFxKindCostNs = {
   TrackEffectType.none: 0,
   TrackEffectType.drive: 35,
@@ -98,6 +105,7 @@ const Map<TrackEffectType, int> kFxKindCostNs = {
   TrackEffectType.modeDelay: 171,
   TrackEffectType.mod: 110,
   TrackEffectType.roomVerb: 552,
+  TrackEffectType.harmonizer: 950,
 };
 
 /// What the kinds whose work depends on the setting charge, in nanoseconds

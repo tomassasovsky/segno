@@ -240,6 +240,10 @@ enum FxParamCurve {
   /// `(v + atMin) / (1 - v)`, at most `atMax`: the Looper X's reverb time
   /// display.
   reverbTime,
+
+  /// `atMax + 60 log10(v)`, at least `atMin`: the decibels of a level that
+  /// follows the cube of its setting.
+  cubeDb,
 }
 
 /// One built-in effect parameter: what its normalized `0..1` setting means.
@@ -358,6 +362,7 @@ class FxParamInfo extends Equatable {
       FxParamCurve.exponential => engine.FxParamCurve.exponential,
       FxParamCurve.reciprocal => engine.FxParamCurve.reciprocal,
       FxParamCurve.reverbTime => engine.FxParamCurve.reverbTime,
+      FxParamCurve.cubeDb => engine.FxParamCurve.cubeDb,
     },
     off: switch (off) {
       FxParamOff.none => engine.FxParamOff.none,
@@ -490,7 +495,10 @@ enum TrackEffectType {
   studioPitch(33),
 
   /// The Looper X's Vocal Rack Pitch Shift (SEG-208).
-  vocalPitch(34);
+  vocalPitch(34),
+
+  /// The Looper X's Harmonizer (SEG-85).
+  harmonizer(35);
 
   new(this.code);
 
@@ -932,6 +940,7 @@ FxParamCurve _curveFromEngine(engine.FxParamCurve curve) => switch (curve) {
   engine.FxParamCurve.exponential => FxParamCurve.exponential,
   engine.FxParamCurve.reciprocal => FxParamCurve.reciprocal,
   engine.FxParamCurve.reverbTime => FxParamCurve.reverbTime,
+  engine.FxParamCurve.cubeDb => FxParamCurve.cubeDb,
 };
 
 /// Maps a domain [FxChannels] to the engine value at the boundary.

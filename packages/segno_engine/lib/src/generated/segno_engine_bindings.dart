@@ -8187,7 +8187,9 @@ final class le_snapshot extends ffi.Struct {
   /// at 48 kHz (371 at 44.1 kHz, 806 at 96 kHz), their delay at unison, the
   /// least they delay; Smart Tune adds 898 at 48 kHz (826 at 44.1 kHz, 1787
   /// at 96 kHz). The Vocal Pitch Shift adds 1536 at 48 kHz (1411 at 44.1 kHz,
-  /// 3072 at 96 kHz), its delay at unison. Every other effect adds 0.
+  /// 3072 at 96 kHz), its delay at unison. The Harmonizer adds 815 at 48 kHz
+  /// (748 at 44.1 kHz, 1631 at 96 kHz), counted also with a Voice Delay of
+  /// 18 ms or more, when its lead is on time. Every other effect adds 0.
   /// The Dart layer
   /// divides by sample_rate to show milliseconds and warn a performer
   /// monitoring through such a chain. PURELY informational: this

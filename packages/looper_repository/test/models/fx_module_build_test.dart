@@ -21,24 +21,14 @@ FxModule _module(String name) => kFxModules.firstWhere((m) => m.name == name);
 
 void main() {
   group('readiness', () {
-    test('a module the engine has no effect for is unavailable', () {
-      // The Looper X kinds land part by part (#887); until one has, its
-      // module is shown and processes nothing. The accepted design forbids
-      // substituting another effect and calling that parity.
-      expect(
-        fxModuleBuild(_module('Harmonizer')).readiness,
-        FxModuleReadiness.unavailable,
-      );
-      expect(fxModuleBuild(_module('Harmonizer')).type, isNull);
-
-      expect(
-        [
-          for (final m in kFxModules)
-            if (fxModuleBuild(m).readiness == FxModuleReadiness.unavailable)
-              m.name,
-        ],
-        ['Harmonizer'],
-      );
+    test('the engine builds every catalogue module', () {
+      for (final module in kFxModules) {
+        expect(
+          fxModuleBuild(module).type,
+          isNot(TrackEffectType.none),
+          reason: module.name,
+        );
+      }
     });
 
     test('a module the engine builds but cannot carry every control of is '
@@ -107,45 +97,6 @@ void main() {
       expect(fxEntryBuild(entry)?.exposed, [0, 1, 5, 6, 7, 8]);
       expect(dub.path, FxModulePath.dub);
     });
-
-    test(
-      'of the add-an-effect rows, only the kinds this engine builds play',
-      () {
-        final playable = [
-          for (final row in kFxAddableEffects)
-            if (fxModuleBuild(fxModuleNamed(row.module)!).type != null)
-              row.module,
-        ];
-
-        expect(playable, [
-          'Amp',
-          'Chorus',
-          'Compressor',
-          'Degrade',
-          'Delay',
-          'Distortion',
-          'Doubler',
-          'Dub delay',
-          'Four-band EQ',
-          'High-pass gate',
-          'Low-pass filter',
-          'Modulation',
-          'Octaver',
-          'Overdrive',
-          'Parametric EQ',
-          'Pitch shift',
-          'Pumper',
-          'Reverb',
-          'Slicer',
-          'Smart tune',
-          'Spring reverb',
-          'Transient',
-          'Vinyl',
-          'Wah',
-          'Whammy',
-        ]);
-      },
-    );
 
     test("each rack's reverb carries the controls its rack shows", () {
       Map<String, List<String?>> params(String family) => {
@@ -254,19 +205,6 @@ void main() {
       expect(entry.params[1], engineDefault.params[1]);
       expect(entry.params[1], 1.0);
       expect(entry.params[2], 1.0);
-    });
-
-    test('an unavailable module still takes its place in the chain, passing '
-        'signal through', () {
-      // A rack is what the player loaded, not what this build can run — so
-      // the pedal is there, and it is a passthrough rather than absent.
-      final entry = fxModuleEntry(
-        _module('Harmonizer'),
-        _preset(const {'Harmonize': 1}),
-      );
-
-      expect(entry.type, TrackEffectType.none);
-      expect(entry.enabled, isTrue);
     });
 
     test("keeps the preset's id and every value it gives the module, "
@@ -1484,6 +1422,79 @@ void main() {
       );
     });
 
+    group('the Harmonizer', () {
+      BuiltInEffect harmonizer(Map<String, double> params) => fxModuleEntry(
+        _module('Harmonizer'),
+        FxPreset(
+          family: 'Vocal Tuner Rack',
+          name: 'p',
+          id: 'p',
+          type: 7,
+          params: {'Harmonize': 1, ...params},
+        ),
+      );
+      int position(BuiltInEffect e, String key) {
+        final i = e.type.params.indexWhere((p) => p.key == key);
+        return e.type.params[i].positionOf(e.params[i]);
+      }
+
+      test('builds on its kind, Tightness and Auto Source unmapped', () {
+        final e = harmonizer(const {'Mode': 1, 'Key': 3 / 11, 'Scale': 1 / 8});
+        expect(e.type, TrackEffectType.harmonizer);
+        expect(e.enabled, isTrue);
+        expect(position(e, 'harm_mode'), 1);
+        expect(position(e, 'harm_key'), 3); // C, from A
+        expect(position(e, 'harm_scale'), 1); // minor
+        final build = fxEntryBuild(e)!;
+        expect(build.readiness, FxModuleReadiness.partial);
+        expect(build.unmapped, ['Tightness', 'Auto Source']);
+        expect(build.params, hasLength(e.type.params.length));
+      });
+
+      test("a voice's stored pitch is a position in its own mode's list", () {
+        // Scale Harm Lo's 9 of 13, and an Auto preset's 1 of 6.
+        final scale = harmonizer(const {'Mode': 1, 'Voice 1 Pitch': 9 / 13});
+        expect(position(scale, 'voice_1_interval'), 9);
+        final auto = harmonizer(const {'Mode': 0, 'Voice 2 Pitch': 1 / 6});
+        expect(position(auto, 'voice_2_chord_interval'), 1);
+      });
+
+      test('21 factory presets switch it on, each at its stored values', () {
+        final directory = Directory(
+          '../fx_catalogue/assets/presets/Vocal Tuner Rack',
+        );
+        final presets = [
+          for (final f in directory.listSync().whereType<File>())
+            if (f.path.endsWith('.fxpreset'))
+              FxPreset.tryParse('Vocal Tuner Rack', f.readAsStringSync())!,
+        ];
+        expect(presets, hasLength(25));
+        var on = 0;
+        var auto = 0;
+        for (final preset in presets) {
+          final e = fxModuleEntry(_module('Harmonizer'), preset);
+          if (!e.enabled) continue;
+          on++;
+          if (position(e, 'harm_mode') == 0) auto++;
+          final build = fxEntryBuild(e)!;
+          for (var i = 0; i < build.params.length; i++) {
+            expect(
+              e.params[i],
+              closeTo(preset.params[build.params[i]]!, 1e-9),
+              reason: '${preset.name}: ${build.params[i]}',
+            );
+          }
+          // Each voice's pitch is a whole position in its mode's list.
+          final last = preset.params['Mode']! >= 0.5 ? 13 : 6;
+          for (final key in ['Voice 1 Pitch', 'Voice 2 Pitch']) {
+            final at = preset.params[key]! * last;
+            expect(at, closeTo(at.roundToDouble(), 1e-4), reason: preset.name);
+          }
+        }
+        expect((on, auto), (21, 12));
+      });
+    });
+
     group('the Room reverb', () {
       BuiltInEffect verb(String family, Map<String, double> params) =>
           fxModuleEntry(
@@ -1878,7 +1889,7 @@ void main() {
     // every fixed row at a stale setting no control reaches.
     String savedChain(String module, String family) {
       final build = kFxModuleVariants[module]![family]!;
-      final type = build.type!;
+      final type = build.type;
       final params = List<double>.of(type.defaultParams);
       for (final row in build.fixed.keys) {
         params[row] = 0.123;
@@ -1897,14 +1908,14 @@ void main() {
       for (final MapEntry(key: module, value: variants)
           in kFxModuleVariants.entries) {
         for (final MapEntry(key: family, value: build) in variants.entries) {
-          if (build.type == null || build.fixed.isEmpty) continue;
+          if (build.fixed.isEmpty) continue;
           final entry =
               decodeTrackEffects(savedChain(module, family)).single
                   as BuiltInEffect;
           for (final MapEntry(key: row, :value) in build.fixed.entries) {
             expect(
               entry.params[row],
-              closeTo(build.type!.params[row].settingFor(value), 1e-6),
+              closeTo(build.type.params[row].settingFor(value), 1e-6),
               reason: '$family $module row $row',
             );
           }

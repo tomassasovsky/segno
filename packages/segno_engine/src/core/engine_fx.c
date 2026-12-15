@@ -35,6 +35,8 @@
 #include "engine_fx_lx_spring.h" /* LE_FX_SPRING's kernel (SEG-122) */
 #include "engine_fx_lx_tune.h"   /* LE_FX_SMART_TUNE's kernel (SEG-132) */
 #include "engine_fx_lx_octaver.h" /* LE_FX_DUAL_OCTAVER's (SEG-207) */
+#include "engine_fx_lx_harmonizer.h" /* LE_FX_HARMONIZER's kernel (SEG-85) */
+#include "engine_fx_lx_math.h" /* le_lx_expf */
 #include "engine_fx_lx_pitch.h"  /* le_lx_pitch_* (SEG-135) */
 #include "engine_fx_lx_vocal_pitch.h" /* le_lx_vocal_pitch_* (SEG-208) */
 #include "engine_fx_lx_whammy.h" /* LE_FX_WHAMMY's kernel (SEG-132) */
@@ -3120,6 +3122,57 @@ static const le_fx_param_desc LE_FX_VOCAL_PITCH_PARAMS[] = {
      0},
     {"mix", LE_FX_UNIT_PERCENT, 0, 0.0f, 100.0f, LE_FX_CURVE_LINEAR, 1.0f, 0},
 };
+
+/* The Vocal Tuner Rack's Harmonizer (SEG-85), at the Looper X's ranges and
+ * defaults. Each voice has two intervals: the one it sings in Scale, and
+ * how many chord notes away it sings in Auto. */
+#define LE_HARM_DELAYS 23
+static const le_fx_param_desc LE_FX_HARMONIZER_PARAMS[] = {
+    {"harm_mode", LE_FX_UNIT_CHOICE, 2, 0.0f, 1.0f, LE_FX_CURVE_LINEAR, 1.0f,
+     0},
+    {"harm_key", LE_FX_UNIT_CHOICE, 12, 0.0f, 1.0f, LE_FX_CURVE_LINEAR, 0.0f, 0},
+    {"harm_scale", LE_FX_UNIT_CHOICE, 9, 0.0f, 1.0f, LE_FX_CURVE_LINEAR, 0.0f,
+     0},
+    {"harm_stereo", LE_FX_UNIT_CHOICE, 2, 0.0f, 1.0f, LE_FX_CURVE_LINEAR, 1.0f,
+     0},
+    {"lead_level", LE_FX_UNIT_DB, 0, -200.0f, 6.0f, LE_FX_CURVE_CUBE_DB,
+     0.7943282f, 0},
+    {"harm_level", LE_FX_UNIT_DB, 0, -200.0f, 6.0f, LE_FX_CURVE_CUBE_DB,
+     0.7943282f, 0},
+    {"low_gain", LE_FX_UNIT_DB, 0, -12.0f, 12.0f, LE_FX_CURVE_LINEAR, 0.5f, 0},
+    {"low_freq", LE_FX_UNIT_HZ, 0, 20.0f, 800.0f, LE_FX_CURVE_LINEAR, 0.5f, 0},
+    {"mid_gain", LE_FX_UNIT_DB, 0, -12.0f, 12.0f, LE_FX_CURVE_LINEAR, 0.5f, 0},
+    {"mid_freq", LE_FX_UNIT_HZ, 0, 200.0f, 4000.0f, LE_FX_CURVE_LINEAR, 0.5f, 0},
+    {"high_gain", LE_FX_UNIT_DB, 0, -12.0f, 12.0f, LE_FX_CURVE_LINEAR, 0.5f, 0},
+    {"high_freq", LE_FX_UNIT_HZ, 0, 1000.0f, 20000.0f, LE_FX_CURVE_LINEAR, 0.5f,
+     0},
+    {"voice_1", LE_FX_UNIT_CHOICE, 2, 0.0f, 1.0f, LE_FX_CURVE_LINEAR, 1.0f, 0},
+    {"voice_1_interval", LE_FX_UNIT_CHOICE, 14, 0.0f, 1.0f, LE_FX_CURVE_LINEAR,
+     3.0f / 13.0f, 0},
+    {"voice_1_chord_interval", LE_FX_UNIT_CHOICE, 7, 0.0f, 1.0f,
+     LE_FX_CURVE_LINEAR, 1.0f / 6.0f, 0},
+    {"voice_1_level", LE_FX_UNIT_DB, 0, -60.0f, 6.0f, LE_FX_CURVE_LINEAR,
+     60.0f / 66.0f, 0},
+    {"voice_1_gender", LE_FX_UNIT_PERCENT, 0, -50.0f, 50.0f,
+     LE_FX_CURVE_LINEAR, 0.5f, 0},
+    {"voice_1_pan", LE_FX_UNIT_PERCENT, 0, -100.0f, 100.0f, LE_FX_CURVE_LINEAR,
+     0.5f, 0},
+    {"voice_1_delay", LE_FX_UNIT_CHOICE, LE_HARM_DELAYS, 0.0f, 1.0f,
+     LE_FX_CURVE_LINEAR, 0.0f, 0},
+    {"voice_2", LE_FX_UNIT_CHOICE, 2, 0.0f, 1.0f, LE_FX_CURVE_LINEAR, 1.0f, 0},
+    {"voice_2_interval", LE_FX_UNIT_CHOICE, 14, 0.0f, 1.0f, LE_FX_CURVE_LINEAR,
+     5.0f / 13.0f, 0},
+    {"voice_2_chord_interval", LE_FX_UNIT_CHOICE, 7, 0.0f, 1.0f,
+     LE_FX_CURVE_LINEAR, 2.0f / 6.0f, 0},
+    {"voice_2_level", LE_FX_UNIT_DB, 0, -60.0f, 6.0f, LE_FX_CURVE_LINEAR,
+     60.0f / 66.0f, 0},
+    {"voice_2_gender", LE_FX_UNIT_PERCENT, 0, -50.0f, 50.0f,
+     LE_FX_CURVE_LINEAR, 0.5f, 0},
+    {"voice_2_pan", LE_FX_UNIT_PERCENT, 0, -100.0f, 100.0f, LE_FX_CURVE_LINEAR,
+     0.5f, 0},
+    {"voice_2_delay", LE_FX_UNIT_CHOICE, LE_HARM_DELAYS, 0.0f, 1.0f,
+     LE_FX_CURVE_LINEAR, 0.0f, 0},
+};
 /* The Rhythmic Rack's Pumper (#891): the rate a note value (positions in
  * LE_PUMP_PERIOD's order), the depth the dip. */
 static const le_fx_param_desc LE_FX_PUMPER_PARAMS[] = {
@@ -3356,6 +3409,10 @@ static double le_fx_desc_value(const le_fx_param_desc* d, float v) {
     const double t =
         v >= 1.0f ? (double)d->at_max : ((double)v + d->at_min) / (1.0 - v);
     return t < (double)d->at_max ? t : (double)d->at_max;
+  }
+  if (d->curve == LE_FX_CURVE_CUBE_DB) {
+    const double db = (double)d->at_max + 60.0 * log10((double)v);
+    return db > (double)d->at_min ? db : (double)d->at_min;
   }
   return (double)d->at_min + ((double)d->at_max - (double)d->at_min) * v;
 }
@@ -6150,6 +6207,7 @@ LE_FX_ROWS_FIT(LE_FX_ROOM_VERB_PARAMS);
 LE_FX_ROWS_FIT(LE_FX_WHAMMY_PARAMS);
 LE_FX_ROWS_FIT(LE_FX_STUDIO_PITCH_PARAMS);
 LE_FX_ROWS_FIT(LE_FX_VOCAL_PITCH_PARAMS);
+LE_FX_ROWS_FIT(LE_FX_HARMONIZER_PARAMS);
 LE_FX_ROWS_FIT(LE_FX_PUMPER_PARAMS);
 LE_FX_ROWS_FIT(LE_FX_SLICER_PARAMS);
 LE_FX_ROWS_FIT(LE_FX_MODE_DELAY_PARAMS);
@@ -6382,6 +6440,145 @@ static int fx_vocal_pitch_latency(const le_fx_state* fx, int slot,
   (void)type;
   if (sr <= 0 || sr > LE_LX_VOCAL_PITCH_MAX_RATE) return 0;
   return le_lx_vocal_pitch_latency((float)sr);
+}
+
+/* ---- Harmonizer (LE_FX_HARMONIZER) ----
+ *
+ * The Looper X Vocal Tuner Rack's Harmonizer (engine_fx_lx_harmonizer.c).
+ * Each voice's delay line is one of the slot's rings, read as 16-bit
+ * samples: a second of floats holds its two seconds. Until chords are
+ * detected, Auto sings on the chord the Looper X starts with, A major. */
+typedef struct le_fx_harmonizer {
+  int32_t ok;       /* prepared at a rate the kernel's buffers hold */
+  int32_t sr;
+  int32_t changed;  /* the settings moved since the kernel last took them */
+  int32_t prepare;  /* ... or the kernel starts afresh */
+  float qpf;        /* the tempo the delays are at */
+  float p[LE_FX_PARAMS];
+  le_lx_harm h;
+} le_fx_harmonizer;
+
+#define LE_HARM_AUTO_CHORD 0 /* A major */
+/* The Voice Delay's note values, in quarter notes: off, then 1/128, 1/64T,
+ * 1/128D and so on up to a 4/4 bar. */
+static const float LE_HARM_DELAY_BEATS[LE_HARM_DELAYS] = {
+    0.0f,         0.03125f,     0.0416666679f, 0.046875f, 0.0625f,
+    0.0833333358f, 0.09375f,    0.125f,        0.166666672f, 0.1875f,
+    0.25f,        0.333333343f, 0.375f,        0.5f,      0.666666687f,
+    0.75f,        1.0f,         1.33333337f,   1.5f,      2.0f,
+    2.5f,         3.0f,         4.0f};
+
+static int le_harm_at(const le_fx_harmonizer* q, int i) {
+  const int last = LE_FX_HARMONIZER_PARAMS[i].steps - 1;
+  return (int)(le_fx_clamp01(q->p[i]) * (float)last + 0.5f);
+}
+
+/* Parameter [i]'s value, in its own unit, for the straight-line ones. */
+static float le_harm_value(const le_fx_harmonizer* q, int i) {
+  const le_fx_param_desc* d = &LE_FX_HARMONIZER_PARAMS[i];
+  return (d->at_max - d->at_min) * le_fx_clamp01(q->p[i]) + d->at_min;
+}
+
+static float le_harm_gain(const le_fx_harmonizer* q, int i) {
+  return le_lx_expf(le_harm_value(q, i) * 0.115129255f);
+}
+
+/* The Lead's and the harmonies' level: 2 v^3. */
+static float le_harm_level(const le_fx_harmonizer* q, int i) {
+  const float v = le_fx_clamp01(q->p[i]);
+  const float s = v * v;
+  return (s + s) * v;
+}
+
+static float le_harm_delay_ms(const le_fx_harmonizer* q, int i) {
+  const double beat_ms = le_mdly_spb(q->qpf, q->sr) * 1000.0 / q->sr;
+  return (float)((double)LE_HARM_DELAY_BEATS[le_harm_at(q, i)] * beat_ms);
+}
+
+static le_lx_harm_params le_harm_settings(const le_fx_harmonizer* q) {
+  le_lx_harm_params s = {
+      .mode = le_harm_at(q, 0) ? LE_LX_HARM_SCALE : LE_LX_HARM_AUTO,
+      .key = le_harm_at(q, 1),
+      .scale = le_harm_at(q, 2),
+      .chord = LE_HARM_AUTO_CHORD,
+      .stereo = le_harm_at(q, 3),
+      .lead = le_harm_level(q, 4),
+      .harmony = le_harm_level(q, 5),
+      .low = le_harm_gain(q, 6),
+      .low_hz = le_harm_value(q, 7),
+      .mid = le_harm_gain(q, 8),
+      .mid_hz = le_harm_value(q, 9),
+      .high = le_harm_gain(q, 10),
+      .high_hz = le_harm_value(q, 11),
+  };
+  for (int v = 0; v < LE_LX_HARM_VOICES; ++v) {
+    const int at = 12 + 7 * v;
+    s.voice[v] = (le_lx_harm_voice_params){
+        .on = le_harm_at(q, at),
+        .pitch = le_harm_at(q, s.mode == LE_LX_HARM_SCALE ? at + 1 : at + 2),
+        .volume = le_harm_gain(q, at + 3),
+        .gender = le_fx_clamp01(q->p[at + 4]),
+        .pan = le_fx_clamp01(q->p[at + 5]),
+        .delay_ms = le_harm_delay_ms(q, at + 6),
+    };
+  }
+  return s;
+}
+
+/* The kernel takes the settings in fx_harmonizer_beat, which runs next and
+ * brings the tempo the delays need. */
+static void fx_harmonizer_update(void* ks, le_fx_dyn_head* h, const float* p,
+                                 int sr, int f) {
+  le_fx_harmonizer* q = (le_fx_harmonizer*)ks;
+  h->moving = 0;
+  if (!f) return;
+  memcpy(q->p, p, sizeof(LE_FX_HARMONIZER_PARAMS) /
+                      sizeof(LE_FX_HARMONIZER_PARAMS[0]) * sizeof(float));
+  q->changed = 1;
+  if (f & (LE_FX_DYN_NEW_RATE | LE_FX_DYN_SETTLE)) {
+    q->ok = sr > 0 && sr <= LE_LX_HARM_MAX_RATE;
+    q->sr = sr;
+    q->prepare = 1;
+  }
+}
+
+static void fx_harmonizer_beat(void* ks, double beat, float qpf,
+                               uint32_t clock) {
+  (void)beat;
+  (void)clock;
+  le_fx_harmonizer* q = (le_fx_harmonizer*)ks;
+  if (!q->ok || (!q->changed && qpf == q->qpf)) return;
+  q->qpf = qpf;
+  const le_lx_harm_params s = le_harm_settings(q);
+  if (q->prepare) {
+    le_lx_harm_prepare(&q->h, (float)q->sr, &s, le_fx_kind_rand_seed(ks));
+  } else if (q->changed ||
+             s.voice[0].delay_ms != q->h.p.voice[0].delay_ms ||
+             s.voice[1].delay_ms != q->h.p.voice[1].delay_ms) {
+    le_lx_harm_set(&q->h, &s);
+  }
+  q->changed = q->prepare = 0;
+}
+
+static void fx_harmonizer_rkprocess(void* ks, float* r0, float* r1, int cap,
+                                    float* l, float* r) {
+  le_fx_harmonizer* q = (le_fx_harmonizer*)ks;
+  if (!q->ok || r1 == NULL || cap < q->sr) return;
+  int16_t* const line[LE_LX_HARM_VOICES] = {(int16_t*)r0, (int16_t*)r1};
+  *l = fx_sanitize(*l);
+  *r = fx_sanitize(*r);
+  le_lx_harm_process(&q->h, line, l, r, 1);
+}
+
+/* The lead's lateness with no Voice Delay. With one of 18 ms or more the
+ * lead is on time, and this still reports the 17 ms. */
+static int fx_harmonizer_latency(const le_fx_state* fx, int slot, int32_t type,
+                                 int sr) {
+  (void)fx;
+  (void)slot;
+  (void)type;
+  if (sr <= 0 || sr > LE_LX_HARM_MAX_RATE) return 0;
+  return le_lx_harm_latency((float)sr);
 }
 
 #ifdef LE_NATIVE_TESTS
@@ -6906,6 +7103,17 @@ static const le_fx_vtable LE_FX[] = {
                            .state_size = sizeof(le_fx_vocal_pitch),
                            .update = fx_vocal_pitch_update,
                            .kprocess = fx_vocal_pitch_kprocess},
+    /* Its voices' delay lines are the rings; its grains and its random
+     * delays run on through silence. */
+    [LE_FX_HARMONIZER] = {.latency = fx_harmonizer_latency,
+                          .prepare = fx_stereo_ring_prepare,
+                          .params = LE_FX_HARMONIZER_PARAMS,
+                          .flags =
+                              LE_FX_F_FREE_RUNNING | LE_FX_F_RUNS_ON_SILENCE,
+                          .state_size = sizeof(le_fx_harmonizer),
+                          .update = fx_harmonizer_update,
+                          .rkprocess = fx_harmonizer_rkprocess,
+                          .beat = fx_harmonizer_beat},
 };
 #define LE_FX_TYPE_COUNT ((int32_t)(sizeof(LE_FX) / sizeof(LE_FX[0])))
 
@@ -6950,6 +7158,7 @@ const uint8_t le_fx_widths[LE_FX_WIDTHS] = {
     [LE_FX_SMART_TUNE] = LE_FX_ROW_COUNT(LE_FX_SMART_TUNE_PARAMS),
     [LE_FX_STUDIO_PITCH] = LE_FX_ROW_COUNT(LE_FX_STUDIO_PITCH_PARAMS),
     [LE_FX_VOCAL_PITCH] = LE_FX_ROW_COUNT(LE_FX_VOCAL_PITCH_PARAMS),
+    [LE_FX_HARMONIZER] = LE_FX_ROW_COUNT(LE_FX_HARMONIZER_PARAMS),
 };
 
 /* ---- per-kind state (le_fx_kinds, engine_private.h) ---- */
@@ -7252,6 +7461,7 @@ int le_fx_entry_free_running(int32_t type, const float* p, int sr) {
     case LE_FX_SMART_TUNE:
     case LE_FX_STUDIO_PITCH:
     case LE_FX_VOCAL_PITCH:
+    case LE_FX_HARMONIZER:
       return 1;
     default:
       return p[2] > 0.0f; /* the chorus's mix */

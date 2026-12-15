@@ -623,6 +623,43 @@ void main() {
     }, skip: !rendersScreenshots);
   }
 
+  // The Harmonizer's column, scrolled to its first voice (SEG-85).
+  testWidgets("The rack editor, a Harmonizer's voice", (tester) async {
+    final preset = factoryPresets().firstWhere(
+      (p) => p.family == 'Vocal Tuner Rack' && p.name == 'Scale Harm Lo Dry',
+    );
+    await pump(
+      tester,
+      destination: const FxDestination.recordedTrack(0),
+      state: _chainRig([
+        for (final (i, entry) in fxFactoryRack(
+          preset,
+          placement: FxPlacement.post,
+          into: FxRack(
+            id: 'R1',
+            name: preset.name,
+            art: kFxFamilySlugs['Vocal Tuner Rack'],
+          ),
+          onlyEnabled: true,
+        ).indexed)
+          entry.copyWith(slotId: 'r$i'),
+      ]),
+    );
+    await tester.tap(find.byKey(const Key('fx_card_R1')));
+    await tester.pumpAndSettle();
+    await settleArtwork(tester);
+    // Parameter 12 is the first voice's switch.
+    await Scrollable.ensureVisible(
+      tester.element(find.byKey(const Key('fx_pedal_param_12')).first),
+    );
+    await tester.pumpAndSettle();
+
+    await expectLater(
+      find.byType(FxRackEditor),
+      matchesGoldenFile('goldens/fx_rack_harmonizer.png'),
+    );
+  }, skip: !rendersScreenshots);
+
   testWidgets('A chain of racks', (tester) async {
     await pump(
       tester,
