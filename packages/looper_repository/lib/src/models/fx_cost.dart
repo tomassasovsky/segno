@@ -72,6 +72,11 @@ const Map<TrackEffectType, int> kFxKindCostNs = {
   TrackEffectType.doubler: 88,
   TrackEffectType.chorus: 78,
   TrackEffectType.wah: 175,
+  // SEG-208's Vocal pitch shift costs a little less than the Wah on an M4
+  // Pro (`bench_fx_cpu --kind`, the p50 of eight in one chain against the
+  // empty chain at 48 kHz: 20 against 23 us a block), so it charges the
+  // Wah's figure until the console measures it.
+  TrackEffectType.vocalPitch: 175,
   TrackEffectType.degrade: 155,
   TrackEffectType.lpf: 200,
   // SEG-122's Spring, matched to the Looper X's captures, does about 2.2

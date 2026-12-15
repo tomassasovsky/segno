@@ -129,8 +129,8 @@ extension ControlValueResolver on LooperRepository {
   ///
   /// A binding's endpoints and a controller's value (MIDI, an expression
   /// pedal, an External button) are points of the range the rack shows, which
-  /// for a rack variant can be narrower than the kind's (the Pitch Shift's
-  /// -12..+12 on the octaver's -24..+24), as is what `RigRules.value`
+  /// for a rack variant can be narrower than the kind's (the Drum Rack's
+  /// ER rooms, 12 of the Reverb's 16 modes), as is what `RigRules.value`
   /// reports. The control layer converts each controller value with this as
   /// it comes in; holders, persistence and the chain hold the kind's setting.
   /// A target that does not resolve passes through.

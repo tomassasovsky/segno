@@ -15,9 +15,6 @@ void main() {
     rack: rack,
     params: const [0.3, 0.5, 0.5, 0.5],
   );
-  // A Vocal Rack Pitch Shift: the octaver's -24..+24 semitones, shown as
-  // the rack's -12..+12 (#1442). The preset's +6 is 0.75 of the rack's range
-  // and 0.625 of the kind's.
   final pitch = fxModuleEntry(
     kFxModules.firstWhere((module) => module.name == 'Pitch shift'),
     const FxPreset(

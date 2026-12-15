@@ -480,6 +480,7 @@
     "paramDensity": "Densidad",
     "effectSmartTune": "Smart Tune",
     "effectStudioPitch": "Cambio de tono de estudio",
+    "effectVocalPitch": "Cambio de tono vocal",
     "fxModuleAmbience": "Ambiente",
     "fxModuleAmp": "Amplificador",
     "fxModuleChorus": "Chorus",

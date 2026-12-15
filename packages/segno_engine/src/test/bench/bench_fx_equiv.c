@@ -131,6 +131,7 @@ static const eqv_kind k_kinds[] = {
     {LE_FX_DUAL_OCTAVER, "dualoct"}, {LE_FX_AMP_CAB, "ampcab"},
     {LE_FX_MOD, "mod"},             {LE_FX_ROOM_VERB, "roomverb"},
     {LE_FX_SMART_TUNE, "smarttune"}, {LE_FX_STUDIO_PITCH, "studiopitch"},
+    {LE_FX_VOCAL_PITCH, "vocalpitch"},
 };
 #define EQV_NKINDS (int)(sizeof(k_kinds) / sizeof(k_kinds[0]))
 
@@ -143,7 +144,7 @@ static const char* const k_reordered[] = {
 
 /* The kinds whose sound a commit after the reference changed on purpose. */
 static const char* const k_moved[] = {
-    /* #1616: the second voice takes the low band's share by owner. */
+    /* SEG-207: the Dual Octaver matches the Looper X's. */
     "dualoct",
     /* SEG-123: the LPF, Pumper and Slicer match the Looper X's. */
     "lpf",
@@ -181,6 +182,8 @@ static const char* const k_moved[] = {
     /* SEG-135: the Looper X's Studio Pitch Shift, a kind the reference does
      * not have. */
     "studiopitch",
+    /* SEG-208: and the Vocal one. */
+    "vocalpitch",
     NULL,
 };
 

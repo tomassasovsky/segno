@@ -3,12 +3,11 @@ import 'package:fx_catalogue/fx_catalogue.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/looper/view/fx/fx_editor_parts.dart';
-import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
+import 'package:segno/looper/view/loop_settings/loop_select.dart';
 
 import '../../../helpers/helpers.dart';
 
-/// A Vocal Rack Pitch Shift entry at +7 semitones: the octaver, shown on the
-/// rack's -12..+12.
+/// A Vocal Rack Pitch Shift entry at +7 semitones.
 BuiltInEffect _pitchShift() => fxModuleEntry(
   kFxModules.firstWhere((m) => m.name == 'Pitch shift'),
   const FxPreset(
@@ -92,26 +91,37 @@ void main() {
       expect(await _valueText(tester, _pitchShift(), 0), '+7 st');
     });
 
-    testWidgets('a Pitch Shift works on the rack range and reports the '
-        "octaver's setting", (tester) async {
-      final effect = _pitchShift();
+    testWidgets("a Drum Rack Reverb's ER room works on the rack's rooms and "
+        "reports the kind's setting", (tester) async {
+      final effect = fxModuleEntry(
+        kFxModules.firstWhere((m) => m.name == 'Reverb'),
+        const FxPreset(
+          family: 'Drum Rack',
+          name: 'p',
+          id: 'p',
+          type: 0,
+          params: {'Rev ER': 5 / 14},
+        ),
+      );
       final reported = <double>[];
       await tester.pumpApp(
         Material(
           child: FxBuiltInParamControl(
             effect: effect,
-            index: 0,
+            index: 2,
             width: 493,
             onChanged: reported.add,
           ),
         ),
       );
 
-      final slider = tester.widget<LoopSlider>(find.byType(LoopSlider));
-      expect(slider.value, closeTo(19 / 24, 1e-6)); // +7 of -12..+12
-      slider.onChanged(1); // +12 semitones
-      expect(reported, hasLength(1));
-      expect(effect.type.params[0].valueAt(reported.single), closeTo(12, 1e-4));
+      final select = tester.widget<LoopSelect<int>>(
+        find.byType(LoopSelect<int>),
+      );
+      expect(select.items, hasLength(12));
+      expect(select.value, 5);
+      select.onSelected(0); // the rack's first room
+      expect(reported.single, closeTo(4 / 15, 1e-9));
     });
   });
 }
