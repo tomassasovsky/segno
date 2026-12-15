@@ -47,33 +47,34 @@ const _param = FxParamTarget(
   param: 0,
 );
 
-/// A Vocal Rack Pitch Shift's shift on track 0: the octaver's -24..+24
-/// shown as the rack's -12..+12 (#1442).
-const _pitch = FxParamTarget(
+/// A Drum Rack Reverb's ER room on track 0: positions 4 to 15 of the kind's
+/// 16, shown as the rack's 12 rooms.
+const _room = FxParamTarget(
   address: FxAddress(stage: FxStage.track),
-  slotId: 'pitch',
-  param: 0,
+  slotId: 'reverb',
+  param: 2,
 );
 
-BuiltInEffect _pitchShift() => fxModuleEntry(
-  kFxModules.firstWhere((m) => m.name == 'Pitch shift'),
+/// On its sixth room, position 9.
+BuiltInEffect _reverb() => fxModuleEntry(
+  kFxModules.firstWhere((m) => m.name == 'Reverb'),
   const FxPreset(
-    family: 'Vocal Rack',
+    family: 'Drum Rack',
     name: 'p',
     id: 'p',
     type: 0,
-    params: {'Pitch': 1, 'Pitch Shift': 0.5, 'Pitch Mix': 1},
+    params: {'Rev ER': 5 / 14},
   ),
-).copyWith(slotId: 'pitch');
+).copyWith(slotId: 'reverb');
 
-/// The semitones track 0's Pitch Shift plays.
-double _pitchSemitones(LooperRepository looper) {
-  final pitch = looper
-      .trackEffects(0)
-      .whereType<BuiltInEffect>()
-      .firstWhere((e) => e.slotId == 'pitch');
-  return pitch.type.params[0].valueAt(pitch.params[0]);
-}
+/// The position track 0's Reverb plays, of the kind's 16.
+double _roomPosition(LooperRepository looper) =>
+    looper
+        .trackEffects(0)
+        .whereType<BuiltInEffect>()
+        .firstWhere((e) => e.slotId == 'reverb')
+        .params[2] *
+    15;
 
 class _RefusingEngine extends PumpedNativeEngine {
   int taps = 0;
@@ -1487,17 +1488,17 @@ void main() {
     },
   );
   check(
-    "an expression pedal sweeps a Pitch Shift over the rack's -12..+12",
+    "an expression pedal sweeps a Reverb over the rack's 12 ER rooms",
     ExternalJackSetup(
       type: ExternalJackType.expression,
       expression: ExternalExpressionSetup(
         calibration: ExpressionCalibration(heel: 0, toe: 255),
-        mappings: [ExpressionMapping(target: _pitch)],
+        mappings: [ExpressionMapping(target: _room)],
       ),
     ),
     (r) {
       expect(
-        looper.setTrackEffects(channel: 0, effects: [_pitchShift()]),
+        looper.setTrackEffects(channel: 0, effects: [_reverb()]),
         EngineResult.ok,
       );
       r
@@ -1505,36 +1506,34 @@ void main() {
         ..sample(0, kind: PedalCtrlKind.expression)
         ..sample(255, kind: PedalCtrlKind.expression)
         ..settle();
-      expect(_pitchSemitones(looper), closeTo(12, 1e-3));
+      expect(_roomPosition(looper), closeTo(15, 1e-3));
       r
         ..sample(0, kind: PedalCtrlKind.expression)
         ..settle();
-      expect(_pitchSemitones(looper), closeTo(-12, 1e-3));
+      expect(_roomPosition(looper), closeTo(4, 1e-3));
     },
   );
   check(
-    'a MIDI value lands a Pitch Shift on whole semitones of -12..+12',
+    "a MIDI value lands a Reverb on one of the rack's 12 ER rooms",
     ExternalJackSetup.empty,
     (r) {
       expect(
-        looper.setTrackEffects(channel: 0, effects: [_pitchShift()]),
+        looper.setTrackEffects(channel: 0, effects: [_reverb()]),
         EngineResult.ok,
       );
       r
         ..settle()
         ..bindMidi(
-          target: _pitch.canonicalString(),
+          target: _room.canonicalString(),
           behavior: MidiBehavior.continuous,
         )
-        // The knob picks up at the shift's own unison, in the middle of the
-        // shown range (where the octaver's whole range would put +/-0 too,
-        // so pickup alone cannot tell the ranges apart).
-        ..midiValue(64);
-      expect(_pitchSemitones(looper), closeTo(0, 1e-3));
-      r.midiValue(70); // 70 / 127 x 24 - 12 = 1.2: one semitone
-      expect(_pitchSemitones(looper), closeTo(1, 1e-3));
+        // The knob picks up at the room's own setting, 5 of the 11 steps.
+        ..midiValue(58);
+      expect(_roomPosition(looper), closeTo(9, 1e-3));
+      r.midiValue(71); // 71 / 127 x 11 = 6.1: the seventh room
+      expect(_roomPosition(looper), closeTo(10, 1e-3));
       r.midiValue(127);
-      expect(_pitchSemitones(looper), closeTo(12, 1e-3));
+      expect(_roomPosition(looper), closeTo(15, 1e-3));
     },
   );
   check(
@@ -2756,12 +2755,12 @@ void main() {
         type: ExternalJackType.expression,
         expression: ExternalExpressionSetup(
           calibration: ExpressionCalibration(heel: 0, toe: 255),
-          mappings: [ExpressionMapping(target: _pitch)],
+          mappings: [ExpressionMapping(target: _room)],
         ),
       ),
       (r) {
         expect(
-          looper.setTrackEffects(channel: 0, effects: [_pitchShift()]),
+          looper.setTrackEffects(channel: 0, effects: [_reverb()]),
           EngineResult.ok,
         );
         r.settle();
@@ -2771,12 +2770,12 @@ void main() {
           ..sample(255, kind: PedalCtrlKind.expression)
           ..settle();
         expect(seen, [
-          ExternalFeedback(values: {_pitch: 1}),
+          ExternalFeedback(values: {_room: 1}),
         ]);
         r
           ..sample(0, kind: PedalCtrlKind.expression)
           ..settle();
-        expect(seen.last, ExternalFeedback(values: {_pitch: 0}));
+        expect(seen.last, ExternalFeedback(values: {_room: 0}));
       },
     );
 

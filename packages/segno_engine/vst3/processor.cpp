@@ -142,10 +142,10 @@ tresult PLUGIN_API Processor::setActive(TBool state) {
 
 uint32 PLUGIN_API Processor::getLatencySamples() {
   /* None, for every kind (#1836): the console compensates no effect's
-   * latency, so a kind that delays its output (the octaver family by about
-   * 25 ms, a few others by a few frames at some rates) plays late by it
-   * while on and on time while off, and a host that compensated a reported
-   * latency would play the lane early.
+   * latency, so a kind that delays its output (the Vocal pitch shift by
+   * 32 ms, the Octaver by about 25, the other pitch kinds by less) plays
+   * late by it while on and on time while off, and a host that compensated
+   * a reported latency would play the lane early.
    * Unreported, a host plays the plugin as the console played the entry,
    * in both states, and a render nulls against the engine's at lag 0. */
   return 0;

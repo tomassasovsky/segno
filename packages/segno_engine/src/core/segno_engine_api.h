@@ -853,6 +853,11 @@ typedef enum le_fx_type {
    * to its setting over 125 ms, the mix an equal-power crossfade. The
    * formants move with the pitch. */
   LE_FX_STUDIO_PITCH = 33,
+  /* VOCAL_PITCH: p0 shift (-12 to +12 semitones), p1 mix. The Vocal Rack's
+   * Pitch Shift, matching the Looper X sample for sample: a read head moving
+   * at the shift's rate along 40 ms of sound, splicing a whole number of
+   * tracked periods away. The formants move with the pitch. */
+  LE_FX_VOCAL_PITCH = 34,
 } le_fx_type;
 
 /* ---- Built-in effect parameter descriptors (#1378) ----
@@ -1690,7 +1695,8 @@ typedef struct le_snapshot {
    * The Whammy, the Dual Octaver and the Studio Pitch Shift add 404 frames
    * at 48 kHz (371 at 44.1 kHz, 806 at 96 kHz), their delay at unison, the
    * least they delay; Smart Tune adds 898 at 48 kHz (826 at 44.1 kHz, 1787
-   * at 96 kHz). Every other effect adds 0.
+   * at 96 kHz). The Vocal Pitch Shift adds 1536 at 48 kHz (1411 at 44.1 kHz,
+   * 3072 at 96 kHz), its delay at unison. Every other effect adds 0.
    * The Dart layer
    * divides by sample_rate to show milliseconds and warn a performer
    * monitoring through such a chain. PURELY informational: this

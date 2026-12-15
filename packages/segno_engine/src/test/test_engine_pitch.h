@@ -8,6 +8,7 @@
 
 #include "engine_fx_lx_octaver.h"
 #include "engine_fx_lx_pitch.h"
+#include "engine_fx_lx_vocal_pitch.h"
 #include "engine_fx_lx_tune.h"
 #include "engine_fx_lx_whammy.h"
 #include "test_engine_pitch_ref.inc"
@@ -90,12 +91,14 @@ static const char* pitch_kind_name(int32_t type) {
   return type == LE_FX_SMART_TUNE     ? "smart tune"
          : type == LE_FX_WHAMMY       ? "whammy"
          : type == LE_FX_DUAL_OCTAVER ? "dual octaver"
+         : type == LE_FX_VOCAL_PITCH  ? "vocal pitch"
                                       : "studio pitch";
 }
 
-#define PITCH_NKINDS 4
+#define PITCH_NKINDS 5
 static const int32_t PITCH_KINDS[PITCH_NKINDS] = {
-    LE_FX_SMART_TUNE, LE_FX_WHAMMY, LE_FX_STUDIO_PITCH, LE_FX_DUAL_OCTAVER};
+    LE_FX_SMART_TUNE, LE_FX_WHAMMY, LE_FX_STUDIO_PITCH, LE_FX_DUAL_OCTAVER,
+    LE_FX_VOCAL_PITCH};
 
 /* [n] frames of [in], on both sides, through a fresh slot of [type] at
  * [p] and [sr]: the left output to [l], the right to [r]. */
@@ -383,7 +386,7 @@ static int pitch_fade_frames(int sr) {
  * late. */
 static int pitch_warmup(int32_t type, int sr) {
   return le_fx_added_latency(NULL, 0, type, sr) *
-         (type == LE_FX_SMART_TUNE ? 1 : 2);
+         (type == LE_FX_SMART_TUNE || type == LE_FX_VOCAL_PITCH ? 1 : 2);
 }
 
 /* The first frame a slot of [type] switched on at frame [on] plays its
@@ -432,10 +435,10 @@ static void test_smart_tune_keeps_its_state_through_off_and_on(void) {
   free(w);
 }
 
-/* Switched off and on, the octave voices' kinds start afresh:
+/* Switched off and on, every pitch kind but Smart Tune starts afresh:
  * once faded in, the output is a fresh kernel's from the switch. */
-static void test_octave_voices_start_afresh_after_off_and_on(void) {
-  printf("test_octave_voices_start_afresh_after_off_and_on\n");
+static void test_pitch_kinds_start_afresh_after_off_and_on(void) {
+  printf("test_pitch_kinds_start_afresh_after_off_and_on\n");
   const int n = PITCH_REF_LEN, off = 36000, on = 40800;
   float* x = (float*)malloc(sizeof(float) * (size_t)n);
   float* y = (float*)malloc(sizeof(float) * (size_t)n);
@@ -462,6 +465,12 @@ static void test_octave_voices_start_afresh_after_off_and_on(void) {
       le_lx_octaver_prepare(&fresh, (float)PITCH_SR, 0, p[1], p[3], p[2]);
       for (int i = on; i < n; ++i) {
         le_lx_octaver_process(&fresh, &z[i], &w[i]);
+      }
+    } else if (type == LE_FX_VOCAL_PITCH) {
+      static le_lx_vocal_pitch fresh;
+      le_lx_vocal_pitch_prepare(&fresh, (float)PITCH_SR, p[0], p[1]);
+      for (int i = on; i < n; ++i) {
+        le_lx_vocal_pitch_process(&fresh, &z[i], &w[i]);
       }
     } else {
       static le_lx_pitch fresh;
@@ -507,7 +516,7 @@ static void test_pitch_kinds_keep_running(void) {
 /* ---- Switching on ----
  *
  * Each delays its input (the octave voices by about 8 ms at 48 kHz,
- * Smart Tune's grains by about 19 ms) and starts silent after its reset.
+ * Smart Tune's grains by about 19 ms, the Vocal Pitch Shift by 32 ms) and starts silent after its reset.
  * Switched on, the slot passes the dry input while the kernel fills, then
  * crossfades, so the output never falls silent: no stretch of the switch
  * stays under -60 dBFS for a quarter of a millisecond, at any rate the
@@ -526,6 +535,9 @@ static void test_pitch_kinds_switch_on_without_a_gap(void) {
       {LE_FX_DUAL_OCTAVER, {0.0f, 1.0f, 1.0f, 0.0f}}, /* an octave down */
       {LE_FX_DUAL_OCTAVER, {0.0f, 0.0f, 1.0f, 1.0f}}, /* two down */
       {LE_FX_DUAL_OCTAVER, {1.0f, 0.0f, 1.0f, 1.0f}}, /* two up */
+      {LE_FX_VOCAL_PITCH, {1.0f, 1.0f}},              /* up */
+      {LE_FX_VOCAL_PITCH, {0.5f, 1.0f}},              /* unison */
+      {LE_FX_VOCAL_PITCH, {0.0f, 1.0f}},              /* down */
   };
   const int rates[3] = {44100, 48000, 96000};
   for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); ++c) {
@@ -533,7 +545,7 @@ static void test_pitch_kinds_switch_on_without_a_gap(void) {
     for (int ri = 0; ri < 3; ++ri) {
       const int sr = rates[ri];
       const int lat = le_fx_added_latency(NULL, 0, type, sr);
-      CHECK(lat > sr / 200 && lat < sr / 40);
+      CHECK(lat > sr / 200 && lat < sr / 30);
       const int n = sr, off = sr / 2, on = off + sr / 10;
       float* x = (float*)malloc(sizeof(float) * (size_t)n);
       float* y = (float*)malloc(sizeof(float) * (size_t)n);
@@ -568,7 +580,7 @@ static void run_pitch_tests(void) {
   test_studio_pitch_lands_on_the_steps();
   test_pitch_kinds_run_at_every_rate();
   test_smart_tune_keeps_its_state_through_off_and_on();
-  test_octave_voices_start_afresh_after_off_and_on();
+  test_pitch_kinds_start_afresh_after_off_and_on();
   test_pitch_kinds_keep_running();
   test_pitch_kinds_switch_on_without_a_gap();
 }

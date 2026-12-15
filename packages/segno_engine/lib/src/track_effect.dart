@@ -515,7 +515,12 @@ enum TrackEffectType {
   /// The Looper X's Studio Rack Pitch Shift, sample for sample (SEG-135):
   /// the Whammy's octave voice a side, the shift gliding to its setting, the
   /// mix equal-power.
-  studioPitch(33, 'Studio pitch shift');
+  studioPitch(33, 'Studio pitch shift'),
+
+  /// The Looper X's Vocal Rack Pitch Shift, sample for sample (SEG-208): a
+  /// read head moving along a short line at the shift's rate, splicing whole
+  /// periods of the sound away.
+  vocalPitch(34, 'Vocal pitch shift');
 
   new(this.code, this.label);
 
@@ -1502,9 +1507,9 @@ enum TrackEffectType {
         defaultValue: 0,
       ),
     ],
-    // The Studio Rack's Pitch Shift (SEG-135): the shift, unison by default,
-    // and the mix.
-    TrackEffectType.studioPitch => const [
+    // The Studio Rack's Pitch Shift (SEG-135) and the Vocal Rack's
+    // (SEG-208): the shift, unison by default, and the mix.
+    TrackEffectType.studioPitch || TrackEffectType.vocalPitch => const [
       FxParamInfo(
         key: 'shift',
         unit: FxParamUnit.semitones,

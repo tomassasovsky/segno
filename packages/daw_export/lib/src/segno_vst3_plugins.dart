@@ -385,6 +385,14 @@ const Map<int, SegnoPlugin> segnoPlugins = {
       SegnoParameter('Mix', defaultValue: 1),
     ],
   ),
+  34: SegnoPlugin(
+    name: 'Segno Vocal pitch shift',
+    processorId: [0xEB06C546, 0x87B34924, 0xAB2F32A7, 0x2B093EC8],
+    parameters: [
+      SegnoParameter('Shift', steps: 24, defaultValue: 0.5),
+      SegnoParameter('Mix', defaultValue: 1),
+    ],
+  ),
 };
 
 /// A Segno plugin's saved state: the bytes its `getState` writes and

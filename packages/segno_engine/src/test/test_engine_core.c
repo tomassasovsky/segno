@@ -21845,7 +21845,7 @@ static void test_fx_params_past_count_are_inert(void) {
                            LE_FX_WHAMMY,     LE_FX_PUMPER,    LE_FX_SLICER,
                            LE_FX_MODE_DELAY, LE_FX_DUAL_OCTAVER, LE_FX_AMP_CAB,
                            LE_FX_MOD,        LE_FX_ROOM_VERB, LE_FX_SMART_TUNE,
-                           LE_FX_STUDIO_PITCH};
+                           LE_FX_STUDIO_PITCH, LE_FX_VOCAL_PITCH};
   for (int t = 0; t < (int)(sizeof(types) / sizeof(types[0])); ++t) {
     le_engine* a = make_configured_engine();
     le_engine* b = make_configured_engine();
@@ -22082,6 +22082,7 @@ static void test_whammy_pedal_and_pitch(void) {
   /* None of these runs on the octaver's kernel. */
   CHECK(!le_fx_type_hops(LE_FX_WHAMMY) && !le_fx_type_hops(LE_FX_SMART_TUNE));
   CHECK(!le_fx_type_hops(LE_FX_STUDIO_PITCH));
+  CHECK(!le_fx_type_hops(LE_FX_VOCAL_PITCH));
   CHECK(!le_fx_type_hops(LE_FX_DUAL_OCTAVER));
   CHECK(le_fx_type_hops(LE_FX_OCTAVER));
   CHECK(!le_fx_type_hops(LE_FX_DELAY));
@@ -23303,9 +23304,9 @@ static void test_fx_param_descriptors_match_kernels(void) {
   /* Counts: the parameters each kernel reads; none for NONE and PLUGIN. */
   const int32_t counts[] = {0, 2, 2, 3, 2, 5, 3, 3, 0, 15, 5, 3,
                             4, 2, 3, 1, 3, 2, 4, 3, 4, 2, 2, 3, 2, 2, 3, 9, 4,
-                            6, 4, 7, 4, 2};
-  for (int32_t t = 0; t < 34; ++t) CHECK(le_fx_param_count(t) == counts[t]);
-  CHECK(le_fx_param_count(34) == LE_ERR_INVALID);
+                            6, 4, 7, 4, 2, 2};
+  for (int32_t t = 0; t < 35; ++t) CHECK(le_fx_param_count(t) == counts[t]);
+  CHECK(le_fx_param_count(35) == LE_ERR_INVALID);
   CHECK(le_fx_param_count(-1) == LE_ERR_INVALID);
   le_fx_param_desc scratch;
   CHECK(le_fx_param_info(LE_FX_DELAY, 3, &scratch) == LE_ERR_INVALID);
@@ -37881,6 +37882,7 @@ static void test_cache_pitch_kinds_play_live(void) {
   cache_pitch_stays_live(LE_FX_WHAMMY, 0, 1.0f, 1); /* the pedal at full */
   cache_pitch_stays_live(LE_FX_SMART_TUNE, -1, 0.0f, 1);
   cache_pitch_stays_live(LE_FX_STUDIO_PITCH, -1, 0.0f, 1); /* at unison */
+  cache_pitch_stays_live(LE_FX_VOCAL_PITCH, -1, 0.0f, 1);
   /* The Whammy plays live at unison too (its pedal at 0): its voice runs on
    * from lap to lap, as the Looper X's does between passes. */
   cache_pitch_stays_live(LE_FX_WHAMMY, 0, 0.0f, 1);
@@ -40633,6 +40635,7 @@ static void test_session_commit_stays_stopped_until_play(void) {
 #include "test_engine_room_verb.h"
 #include "test_engine_pitch.h"
 #include "test_engine_octaver.h"
+#include "test_engine_vocal_pitch.h"
 #include "test_engine_fx_publish.h"
 #include "test_engine_bounce.h"
 #include "test_engine_clock.h"
@@ -40854,6 +40857,7 @@ int main(void) {
   SHARD(run_room_verb_tests);
   SHARD(run_pitch_tests);
   SHARD(run_octaver_tests);
+  SHARD(run_vocal_pitch_tests);
   SHARD(run_fx_publish_tests);
   SHARD(run_bounce_tests);
   if (getenv("SEGNO_PEEL_TESTS_ONLY")) return g_failures ? 1 : 0;

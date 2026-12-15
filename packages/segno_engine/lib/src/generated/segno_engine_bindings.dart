@@ -8186,7 +8186,8 @@ final class le_snapshot extends ffi.Struct {
   /// The Whammy, the Dual Octaver and the Studio Pitch Shift add 404 frames
   /// at 48 kHz (371 at 44.1 kHz, 806 at 96 kHz), their delay at unison, the
   /// least they delay; Smart Tune adds 898 at 48 kHz (826 at 44.1 kHz, 1787
-  /// at 96 kHz). Every other effect adds 0.
+  /// at 96 kHz). The Vocal Pitch Shift adds 1536 at 48 kHz (1411 at 44.1 kHz,
+  /// 3072 at 96 kHz), its delay at unison. Every other effect adds 0.
   /// The Dart layer
   /// divides by sample_rate to show milliseconds and warn a performer
   /// monitoring through such a chain. PURELY informational: this

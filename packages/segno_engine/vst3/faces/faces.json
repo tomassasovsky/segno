@@ -3075,6 +3075,74 @@
           "baseline": 361.93
         }
       ]
+    },
+    {
+      "type": 34,
+      "look": "Pitch shift",
+      "size": [680, 547],
+      "led": [146, 346, 48, 48],
+      "controls": [
+        {
+          "control": "knob",
+          "param": 0,
+          "rect": [100, 126, 54, 54],
+          "frames": 25,
+          "value": [95, 199, 64, 17]
+        },
+        {
+          "control": "knob",
+          "param": 1,
+          "rect": [186, 126, 54, 54],
+          "frames": 128,
+          "value": [194, 199, 39, 17]
+        },
+        {
+          "control": "footswitch",
+          "param": 1100,
+          "rect": [138, 409, 64, 64]
+        },
+        {
+          "control": "select",
+          "param": 1000,
+          "rect": [340, 20, 140, 78],
+          "frames": 4,
+          "names": [
+            "Stereo",
+            "Left only",
+            "Right only",
+            "Mono sum"
+          ]
+        },
+        {
+          "control": "buttons",
+          "param": 1001,
+          "rect": [340, 124, 144, 78],
+          "frames": 2,
+          "buttons": [
+            [340, 159, 73, 43],
+            [418, 159, 66, 43]
+          ]
+        },
+        {
+          "control": "slider",
+          "param": 1002,
+          "rect": [340, 228, 320, 94],
+          "frames": 128,
+          "by": 1001,
+          "track": [340, 267, 320, 37],
+          "readout": [401, 242, 259, 18],
+          "baseline": 255.93
+        },
+        {
+          "control": "slider",
+          "param": 1003,
+          "rect": [340, 348, 320, 65],
+          "frames": 128,
+          "track": [340, 375, 320, 37],
+          "readout": [430, 348, 230, 18],
+          "baseline": 361.93
+        }
+      ]
     }
   ]
 }

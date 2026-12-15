@@ -183,7 +183,7 @@ static void dynamics_entry(le_fx_recipe* r, int s, int32_t kind) {
   } else if (kind == LE_FX_WHAMMY) {
     r->params[s][0] = 0.5f; /* half the pedal */
     r->params[s][1] = 1.0f; /* up */
-  } else if (kind == LE_FX_STUDIO_PITCH) {
+  } else if (kind == LE_FX_STUDIO_PITCH || kind == LE_FX_VOCAL_PITCH) {
     r->params[s][0] = 0.75f; /* +6 semitones, as the Whammy above */
   } /* the doubler, chorus, wah, drives, delay and reverb run at their
      * defaults */
@@ -276,7 +276,7 @@ static const rack_spec k_racks[] = {
      {LE_FX_STUDIO_PITCH, LE_FX_AMP_CAB, LE_FX_DOUBLER, LE_FX_MOD,
       LE_FX_MODE_DELAY, LE_FX_ROOM_VERB, LE_FX_COMPRESSOR, LE_FX_EQ}},
     {"vocal", 200.0,
-     {LE_FX_HP_GATE, LE_FX_OCTAVER, LE_FX_DOUBLER, LE_FX_MODE_DELAY, LE_FX_ROOM_VERB,
+     {LE_FX_HP_GATE, LE_FX_VOCAL_PITCH, LE_FX_DOUBLER, LE_FX_MODE_DELAY, LE_FX_ROOM_VERB,
       LE_FX_COMPRESSOR, LE_FX_EQ}},
     {"vtuner", 300.0,
      {LE_FX_HP_GATE, LE_FX_SMART_TUNE, LE_FX_DOUBLER, LE_FX_MODE_DELAY, LE_FX_ROOM_VERB,
@@ -410,6 +410,7 @@ static const char* kind_name(void) {
     case LE_FX_ROOM_VERB: return "roomverb";
     case LE_FX_SMART_TUNE: return "smarttune";
     case LE_FX_STUDIO_PITCH: return "studiopitch";
+    case LE_FX_VOCAL_PITCH: return "vocalpitch";
     default: return "octaver";
   }
 }
@@ -565,6 +566,7 @@ static const table_kind k_table[] = {
     {"ampcab", LE_FX_AMP_CAB, 0},       {"mod", LE_FX_MOD, 0},
     {"roomverb", LE_FX_ROOM_VERB, 0},  {"smarttune", LE_FX_SMART_TUNE, 0},
     {"studiopitch", LE_FX_STUDIO_PITCH, 0},
+    {"vocalpitch", LE_FX_VOCAL_PITCH, 0},
 };
 
 /* --only: a comma-separated list of the table's kind names to run (all
@@ -762,6 +764,8 @@ int main(int argc, char** argv) {
         g_kind = LE_FX_SMART_TUNE;
       } else if (!strcmp(kind, "studiopitch")) {
         g_kind = LE_FX_STUDIO_PITCH;
+      } else if (!strcmp(kind, "vocalpitch")) {
+        g_kind = LE_FX_VOCAL_PITCH;
       } else if (!strcmp(kind, "modedelay")) {
         g_kind = LE_FX_MODE_DELAY;
         g_mdly_own = 0;
@@ -780,7 +784,8 @@ int main(int argc, char** argv) {
                 "degrade, lpf, lpflfo, spring, drive, filter, delay, tremolo, echo, "
                 "reverb, dubverb, ambverb, whammy, pumper, slicer, "
                 "modedelay, drumdelay, dubdelay, dualoct, ampcab, mod, "
-                "roomverb, smarttune, studiopitch)\n",
+                "roomverb, smarttune, studiopitch, "
+                "vocalpitch)\n",
                 kind);
         return 2;
       }
@@ -811,7 +816,7 @@ int main(int argc, char** argv) {
               "wah|overdrive|distortion|vinyl|degrade|lpf|lpflfo|spring|drive|filter|"
               "delay|tremolo|echo|reverb|dubverb|ambverb|whammy|"
               "pumper|slicer|modedelay|drumdelay|dubdelay|dualoct|roomverb|"
-              "smarttune|studiopitch] "
+              "smarttune|studiopitch|vocalpitch] "
               "[--table [--only KIND,KIND...]]\n",
               argv[0]);
       return 2;
