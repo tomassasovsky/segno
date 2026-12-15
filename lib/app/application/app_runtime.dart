@@ -174,6 +174,7 @@ class AppRuntime {
         recordTiming: timing,
         fade: fade,
         backing: backingSettings,
+        instruments: this.instruments,
       ),
       fadeSettings: fade,
       tunerSettings: tuner,

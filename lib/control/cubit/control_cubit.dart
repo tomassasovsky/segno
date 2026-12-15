@@ -400,9 +400,15 @@ class ControlCubit({
     _rigSubs = [
       _looper.monitorChanges.listen((_) => _refreshRig()),
       _looper.rigReplaced.listen((_) => _refreshRig()),
-      // An instrument added, renamed or removed, or its button notes.
+      // An instrument added, renamed or removed, its button notes or its
+      // sound. A parameter moving is none of these.
       ?_instruments?.states
-          .map((instruments) => instruments.workingCopy)
+          .map(
+            (instruments) => [
+              for (final i in instruments.workingCopy.instruments)
+                (i.id, i.name, i.buttonNotes.join(','), i.soundId),
+            ].join(),
+          )
           .distinct()
           .listen((_) => _refreshRig()),
       // A latch lights its switch, whoever ended it.
@@ -4832,7 +4838,8 @@ class ControlCubit({
   /// at what it holds now, so adding the mapping invents no sound change, or
   /// points [replacing] at it instead, and hands the result to [onAdded].
   /// Nothing happens when [target] holds no value now. An owned value is
-  /// read from [owned], the read models the page shows.
+  /// read from [owned], the read models the page shows, and an instrument's
+  /// parameter, which no page holds, from its owner.
   void addExternalParameter(
     ExternalControls controls,
     ControlValueTarget target, {
@@ -4841,9 +4848,11 @@ class ControlCubit({
     ControlValueTarget? replacing,
   }) {
     if (isClosed) return;
-    final now = target is OwnedValueTarget
-        ? owned.read(target)
-        : _live.value(target);
+    final now = switch (target) {
+      InstrumentParamTarget() => _owned.read(target),
+      OwnedValueTarget() => owned.read(target),
+      _ => _live.value(target),
+    };
     if (now == null) return;
     onAdded(
       replacing != null
@@ -4858,10 +4867,7 @@ class ControlCubit({
   /// changed.
   void _refreshRig() {
     if (isClosed) return;
-    final rig = readControlRig(
-      _looper,
-      instruments: _instruments?.workingCopy ?? const InstrumentsWorkingCopy(),
-    );
+    final rig = readControlRig(_looper, instruments: _instruments);
     if (rig != state.rig) super.emit(state.copyWith(rig: rig));
   }
 

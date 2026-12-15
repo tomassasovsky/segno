@@ -5,6 +5,7 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/instruments/application/instruments_family.dart';
+import 'package:segno/instruments/model/instrument_param.dart';
 import 'package:segno/logging/log_sink.dart';
 import 'package:segno/looper/application/settings_owner.dart';
 import 'package:segno/looper/model/owned_setting.dart';
@@ -396,12 +397,23 @@ class InstrumentSettings {
     if (patch == null && values == null) {
       return Future.value(const SettingOutcome(SettingStatus.applied));
     }
+    final drafted = repository.workingCopy.byId(id)?.sound;
     return _edit(
       id,
       (i) => switch (i.sound) {
-        PatchSound(:final id) when patch != null => i.copyWith(
-          sound: PatchSound(id: id, params: patch),
-        ),
+        // Only what the draft changed: a controller may have moved another
+        // parameter since.
+        PatchSound(:final id, :final params)
+            when patch != null && drafted is PatchSound && drafted.id == id =>
+          i.copyWith(
+            sound: PatchSound(
+              id: id,
+              params: List.unmodifiable([
+                for (final (p, value) in patch.indexed)
+                  if (value == drafted.params[p]) params[p] else value,
+              ]),
+            ),
+          ),
         AbletonSound(:final device, :final presetName)
             when values != null &&
                 values.device == device &&
@@ -417,6 +429,32 @@ class InstrumentSettings {
   /// has that parameter ([InstrumentRepository.setDeviceParamDraft]).
   EngineResult setDeviceParam(String id, String name, double value) =>
       repository.setDeviceParamDraft(id, name, value);
+
+  /// The setting (0..100) of [at] as it plays, without drafts and auditions;
+  /// null when its instrument is gone, plays a sound without that parameter,
+  /// or the instruments cannot be edited now.
+  double? paramOf(InstrumentParam at) =>
+      owner.ready ? instrumentParamIn(repository, owner.live, at) : null;
+
+  /// Sets [at] to [setting] (0..100) from a controller, fenced by the
+  /// [lifetime] and [revision] it read. While a button holds [setting],
+  /// [released] is what stays saved. Drafts and auditions go on.
+  Future<SettingOutcome> setControllerParam(
+    InstrumentParam at,
+    double setting, {
+    required SettingLifetime lifetime,
+    required int revision,
+    double? released,
+  }) => owner.updateController(
+    (live) => withInstrumentParam(repository, live, at, setting),
+    address: at,
+    edit: InstrumentsFamily.controllerEdit,
+    lifetime: lifetime,
+    revision: revision,
+    released: released == null
+        ? null
+        : (held) => withInstrumentParam(repository, held, at, released),
+  );
 
   /// Sets [id]'s MIDI input.
   Future<SettingOutcome> setMidiInput(String id, MidiNoteInput midi) =>

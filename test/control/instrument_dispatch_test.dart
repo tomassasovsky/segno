@@ -1,8 +1,20 @@
 import 'package:controller_repository/controller_repository.dart';
+import 'package:flutter/widgets.dart' show Locale;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:instrument_repository/instrument_repository.dart'
+    show SoundFamily;
+import 'package:looper_repository/looper_repository.dart' show EngineConfig;
 import 'package:pedal_repository/pedal_repository.dart';
+import 'package:segno/control/binding/control_availability.dart';
+import 'package:segno/control/binding/control_rig.dart';
+import 'package:segno/control/binding/expression_catalogue.dart';
+import 'package:segno/control/binding/external_controls.dart';
+import 'package:segno/control/binding/external_expression.dart';
 import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/control/view/control_value_readout.dart';
+import 'package:segno/instruments/view/instrument_labels.dart';
+import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 
 import '../instruments/helpers/instruments_control.dart';
@@ -307,6 +319,209 @@ void main() {
       await control.cubit.deleteMidiMapping(mapping.id);
       await pump();
       expect(voices(), 0);
+    });
+  });
+
+  group("an instrument's parameter", () {
+    late String pad;
+    late int index;
+    late InstrumentParamTarget cutoff;
+
+    setUp(() async {
+      await rig.settings.add(soundId: 'pad', name: 'Pad');
+      await rig.tick();
+      pad = rig.settings.confirmed.instruments.last.id;
+      index = rig.instruments
+          .parametersOf('pad')
+          .indexWhere((p) => p.key == 'cutoff');
+      cutoff = InstrumentParamTarget(pad, 'cutoff');
+      await pump();
+    });
+
+    double playing() => rig.engine.simulatedParams(1)[index];
+    double saved() => rig.stored.byId(pad)!.params[index];
+
+    Future<void> plug(ExternalJackSetup setup) async {
+      await control.cubit.setPedalSetup(
+        const PedalSetup().copyWith(
+          external: ExternalPedalSetup(jacks: {PedalCtrlJack.ctrl1: setup}),
+        ),
+      );
+      await pump(40);
+    }
+
+    Future<void> sweep(int value) async {
+      control.link.emit(
+        CtrlMessage(
+          jack: PedalCtrlJack.ctrl1,
+          kind: PedalCtrlKind.expression,
+          value: value,
+        ),
+      );
+      await pump(40);
+    }
+
+    Future<void> button({required bool down}) async {
+      control.ctrl(closed: down);
+      await pump(40);
+    }
+
+    Future<void> holdAt(double active, {required double inactive}) async {
+      await plug(
+        ExternalJackSetup(
+          single: ExternalSwitchSetup(
+            controls: ExternalControls(
+              parameters: [
+                ExternalParameter(
+                  target: cutoff,
+                  active: active,
+                  inactive: inactive,
+                  condition: ExternalValueCondition.heldReleased,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await button(down: false);
+    }
+
+    test('an expression pedal and the slider share its range and default, '
+        'and the pedal saves where it stops', () async {
+      expect(playing(), rig.instruments.soundDefaults('pad')![index]);
+      await plug(
+        ExternalJackSetup(
+          type: ExternalJackType.expression,
+          expression: ExternalExpressionSetup(
+            calibration: ExpressionCalibration(heel: 0, toe: 255),
+            mappings: [ExpressionMapping(target: cutoff)],
+          ),
+        ),
+      );
+      await sweep(0);
+      await sweep(255);
+      expect(playing(), 100);
+      expect(saved(), 100);
+      await sweep(0);
+      expect(playing(), 0);
+      expect(saved(), 0);
+      rig.instruments.setParamDraft(pad, index, 100);
+      await rig.settings.commitParams(pad);
+      expect(playing(), 100);
+    });
+
+    test('a held button plays its value and saves the released one', () async {
+      await holdAt(1, inactive: .2);
+      await button(down: true);
+      expect(playing(), 100);
+      expect(saved(), closeTo(20, 1e-9));
+      // Another edit made meanwhile does not save the held value.
+      await rig.settings.rename(pad, 'Warm pad');
+      expect(playing(), 100);
+      expect(saved(), closeTo(20, 1e-9));
+      await button(down: false);
+      expect(playing(), closeTo(20, 1e-9));
+      expect(rig.stored.byId(pad)!.name, 'Warm pad');
+    });
+
+    test(
+      'moving its slider while the button is held keeps the slider',
+      () async {
+        await holdAt(1, inactive: .2);
+        await button(down: true);
+        rig.instruments.setParamDraft(pad, index, 64);
+        await rig.settings.commitParams(pad);
+        await pump(40);
+        expect((playing(), saved()), (64, 64));
+        await button(down: false);
+        expect((playing(), saved()), (64, 64));
+      },
+    );
+
+    test('a restarted device ends what a button held', () async {
+      await holdAt(1, inactive: .2);
+      await button(down: true);
+      expect(playing(), 100);
+      rig.looper
+        ..stopEngine()
+        ..startEngine(const EngineConfig());
+      await pump(40);
+      expect(playing(), closeTo(20, 1e-9));
+      expect(saved(), closeTo(20, 1e-9));
+    });
+
+    test('it goes with its instrument and with its sound', () async {
+      final rigNow = control.cubit.state.rig;
+      expect(rigNow.instrumentParams.keys, contains(cutoff));
+      await rig.settings.chooseSound(pad, 'bass');
+      await pump(40);
+      final has = rig.instruments
+          .parametersOf('bass')
+          .any((p) => p.key == 'cutoff');
+      expect(control.cubit.state.rig.instrumentParams.containsKey(cutoff), has);
+      await rig.settings.remove(pad);
+      await pump(40);
+      expect(control.cubit.state.rig.instrumentParams, isNot(contains(cutoff)));
+      expect(rig.settings.paramOf((instrument: pad, key: 'cutoff')), isNull);
+    });
+
+    test('the target picker offers it under its instrument, named as its '
+        'slider', () {
+      final l10n = lookupAppLocalizations(const Locale('en'));
+      final place = expressionDestinations(
+        l10n,
+        const [],
+        ControlAvailability(rig: control.cubit.state.rig),
+      ).singleWhere((d) => d.label == 'Pad');
+      expect(place.kind, ExpressionDestinationKind.instruments);
+      expect(place.controls.map((c) => c.label), [
+        'Volume',
+        'Pan',
+        for (final p in rig.instruments.parametersOf('pad'))
+          parameterName(l10n, SoundFamily.synths, p.key),
+      ]);
+      expect(controlValueReadout(l10n, cutoff, .42), '42%');
+      expect(
+        valueTargetLabel(l10n, const [], control.cubit.state.rig, cutoff),
+        'Pad · Cutoff',
+      );
+      expect(
+        valueTargetLabel(l10n, const [], const ControlRig(), cutoff),
+        'Removed instrument · Cutoff',
+      );
+    });
+
+    test('MIDI learn moves it with a CC', () async {
+      rig.connectDevice('usb', 'USB pads');
+      await control.addMapping(
+        MidiMapping(
+          id: 'draft',
+          source: MidiSource(
+            device: 'usb',
+            kind: ControllerSourceKind.midiCc,
+            number: 21,
+            channel: 0,
+          ),
+          behavior: MidiBehavior.momentary,
+          controls: [
+            MidiParameterControl(
+              key: cutoff.canonicalString(),
+              high: 1,
+              low: 0,
+            ),
+          ],
+        ),
+      );
+      await rig.sendMidi(
+        'usb',
+        const RawControllerInput(
+          kind: ControllerSourceKind.midiCc,
+          id: 21,
+          value: 127,
+        ),
+      );
+      await pump(40);
+      expect(playing(), 100);
     });
   });
 

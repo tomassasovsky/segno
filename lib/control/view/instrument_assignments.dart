@@ -29,7 +29,8 @@ List<InstrumentAssignment> instrumentAssignments(
       : null;
   String? value(ControlValueTarget? target) => switch (target) {
     InstrumentLevelTarget(instrument: final id) ||
-    InstrumentPanTarget(instrument: final id) when id == instrument =>
+    InstrumentPanTarget(instrument: final id) ||
+    InstrumentParamTarget(instrument: final id) when id == instrument =>
       expressionTargetName(l10n, const [], control.rig, target!).control,
     _ => null,
   };
