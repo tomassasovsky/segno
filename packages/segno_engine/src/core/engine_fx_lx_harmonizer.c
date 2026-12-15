@@ -184,7 +184,7 @@ static void push(le_lx_harm_mem* m, float w) {
   m->w1 = w;
 }
 
-/* [x] through sections [from] .. [n] of a chain, after [y], what the
+/* The [n] sections of a chain that follow another, after [y], what the
  * section before them fed forward, and [w] x [b0], its new input. */
 static float chain_on(const le_lx_harm_section* k, le_lx_harm_mem* m, int n,
                       float y, float w, float b0) {
@@ -386,17 +386,44 @@ static void find_peak(le_lx_harm* h) {
   memset(d->acc, 0, sizeof d->acc);
 }
 
-/* The tracked period as a note: 0 is C. */
-static void read_note(le_lx_harm* h, float level) {
-  le_lx_harm_detector* const d = &h->det;
-  float period = d->tracked / h->ratio;
+static int32_t pitch_class(int32_t n) { return ((n % 12) + 12) % 12; }
+
+/* The period the last three peaks agree on. */
+static float heard_period(const le_lx_harm* h) {
+  const float p = h->det.median;
+  return h->period_min > p ? p + p : p;
+}
+
+/* The sung note, counted from A 55 Hz: its name from the tracked period,
+ * its octave from the heard one. The Looper X reads the octave only when
+ * the name changes; read with every name, an octave leap is a new note. */
+static int32_t sung_note(const le_lx_harm* h) {
+  float period = h->det.tracked / h->ratio;
   float low = 755.37738f;
   while (period < low) period += period;
   low += low;
   while (period > low) period *= 0.5f;
   const float curve = (period * period) * 7.23082667e-06f -
                       period * 0.0320141017f;
-  d->note = (int32_t)(curve + 31.8605404f);
+  const int32_t name = pitch_class((int32_t)(curve + 31.8605404f) + 3);
+
+  const float hz = h->fs / heard_period(h);
+  float top = 53.4342995f;
+  int32_t octave = -1;
+  while (hz > top) {
+    top += top;
+    octave++;
+  }
+  /* Octaves part between G# and A, where the two readings can fall on
+   * either side. */
+  if (name == 11 && hz < 0.75f * top) octave--;
+  if (name == 0 && hz > 0.75f * top) octave++;
+  return name + octave * 12;
+}
+
+static void read_note(le_lx_harm* h, float level) {
+  le_lx_harm_detector* const d = &h->det;
+  d->note = sung_note(h);
 
   /* Not a note when little of it is low. */
   const float body = fabsf(level);
@@ -505,8 +532,7 @@ static void detect(le_lx_harm* h, float mono) {
  * within a sample and a half. */
 static void track(le_lx_harm* h) {
   le_lx_harm_detector* const d = &h->det;
-  float p = d->median;
-  if (h->period_min > p) p = p + p;
+  const float p = heard_period(h);
   d->period = p;
   const float slack = 1.5f * h->ratio;
   if (p - d->tracked > slack) {
@@ -517,20 +543,6 @@ static void track(le_lx_harm* h) {
 }
 
 /* --- notes ------------------------------------------------------------- */
-
-static int32_t pitch_class(int32_t n) { return ((n % 12) + 12) % 12; }
-
-/* The sung note, counted from A 55 Hz. */
-static int32_t sung_note(const le_lx_harm* h) {
-  const float hz = h->fs / h->det.period;
-  float top = 53.4342995f;
-  int32_t octave = -1;
-  while (hz > top) {
-    top += top;
-    octave++;
-  }
-  return pitch_class(h->det.note + 3) + octave * 12;
-}
 
 static void aim(le_lx_harm* h, le_lx_harm_voice* v, int32_t note) {
   if (note < 0) {
@@ -619,7 +631,7 @@ static void aim_voices(le_lx_harm* h) {
   const int32_t moved = h->det.note != h->note;
   const int32_t chord = h->p.chord != h->chord;
   if (!moved && !chord && !h->retune) return;
-  const int32_t base = sung_note(h);
+  const int32_t base = h->det.note;
   if (moved || chord) {
     for (int i = 0; i < LE_LX_HARM_VOICES; i++) {
       if (!h->voice[i].scale) aim_auto(h, &h->voice[i], base);
@@ -934,6 +946,7 @@ void le_lx_harm_prepare(le_lx_harm* h, float fs, const le_lx_harm_params* p,
   d->lag = h->delay_max + 1.0f;
   d->last[0] = d->last[1] = d->last[2] = d->median = 1.0f;
   d->tracked = d->period = 200.0f * h->ratio;
+  d->note = h->note = 27; /* C4, until the first reading */
   d->tap.delay = h->det_delay;
 
   take_delays(h);

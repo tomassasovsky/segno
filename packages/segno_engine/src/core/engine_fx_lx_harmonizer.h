@@ -21,7 +21,8 @@
  * Every operation runs in float32 in a fixed order, as on the Looper X at
  * 48 kHz, with one departure: there the detector stops hearing new input
  * shortly after the effect loads, so its harmonies do not follow the
- * singer. Here the detector keeps listening. */
+ * singer. Here the detector keeps listening, and a leap to the same note
+ * in another octave moves the voices as any new note does. */
 #ifndef ENGINE_FX_LX_HARMONIZER_H
 #define ENGINE_FX_LX_HARMONIZER_H
 

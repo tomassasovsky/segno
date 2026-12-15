@@ -1,8 +1,8 @@
 /* The Harmonizer (SEG-85). Its kernel renders the reference to the bit at
  * 48 kHz (test_engine_harmonizer_ref.inc), and the engine's slot renders
  * what the kernel does. The reference's detector hears the input
- * throughout, as ours does and the Looper X's does not, so the voices
- * follow the sung note. Included by test_engine_core.c after the pitch
+ * throughout and its voices take up a new octave as they do a new name, as
+ * ours do and the Looper X's do not, so the voices follow the sung note. Included by test_engine_core.c after the pitch
  * tests, whose stimulus and runners it uses. */
 
 #include "engine_fx_lx_harmonizer.h"
@@ -343,56 +343,135 @@ static double harm_tone_db(const float* x, int n, double hz, int sr) {
   return top;
 }
 
-/* Steady notes, 1.5 s each, sung one after another in A major: the voices
- * sing the third and the fifth the key has above each, and go on doing so
- * however long the effect has run. On B and F# the third is a minor one. */
+/* Plain tones, 1.5 s each, sung one after another in A major: the voices
+ * sing the interval the key has above each, in the right octave, and go on
+ * doing so however long the effect has run. Octave leaps keep the note's
+ * name and come with and without a gap; G# after a silence is the name the
+ * silent detector already reads. In Auto, on an A major chord, the A's get
+ * its other two tones. */
 static void test_harmonizer_follows_the_sung_note(void) {
   printf("test_harmonizer_follows_the_sung_note\n");
   static const struct {
     double hz;
-    int third, not_third;
+    int gap_ms, third, fifth;
   } kNotes[] = {
-      {110.0, 4, 3},  {220.0, 4, 3},         {246.941650628, 3, 4},
-      {440.0, 4, 3},  {184.997211356, 3, 4}, {146.832383959, 4, 3},
-      {220.0, 4, 3},
+      {415.304697580, 1000, 3, 6}, {110.0, 0, 4, 7},
+      {220.0, 0, 4, 7},            {440.0, 20, 4, 7},
+      {220.0, 300, 4, 7},          {246.941650628, 0, 3, 7},
+      {493.883301256, 300, 3, 7},  {184.997211356, 0, 3, 7},
+      {146.832383959, 0, 4, 7},    {440.0, 0, 4, 7},
+      {110.0, 20, 4, 7},
   };
   const int notes = (int)(sizeof kNotes / sizeof kNotes[0]);
   const int rates[3] = {44100, 48000, 96000};
   for (int ri = 0; ri < 3; ++ri) {
-    const int sr = rates[ri], each = sr + sr / 2, n = notes * each;
-    float* x = (float*)malloc(sizeof(float) * (size_t)n);
-    float* y = (float*)malloc(sizeof(float) * (size_t)n);
-    double phase = 0.0;
-    for (int i = 0; i < n; ++i) {
-      phase += kNotes[i / each].hz / sr;
-      double v = 0.0;
-      for (int k = 1; k <= 6; ++k) v += sin(2.0 * M_PI * k * phase) / k;
-      x[i] = (float)(0.2 * v);
-    }
-    float p[LE_FX_PARAMS];
-    le_fx_defaults(LE_FX_HARMONIZER, p);
-    p[3] = 0.0f; /* the sides as one, without the random delays */
-    p[4] = 0.0f; /* the voices alone */
-    harm_run(p, sr, x, y, NULL, n);
-    for (int k = 0; k < notes; ++k) {
-      const float* tail = y + (k + 1) * each - sr / 2;
-      double at[8];
-      for (int s = 0; s < 8; ++s) {
-        at[s] = harm_tone_db(tail, sr / 2, kNotes[k].hz * pow(2.0, s / 12.0), sr);
+    for (int is_auto = 0; is_auto < 2; ++is_auto) {
+      const int sr = rates[ri], each = sr + sr / 2;
+      int end[16], n = 0;
+      for (int k = 0; k < notes; ++k) {
+        n += kNotes[k].gap_ms * (sr / 100) / 10 + each;
+        end[k] = n;
       }
-      const double third = at[kNotes[k].third], fifth = at[7];
-      printf("  %d Hz, sung %.0f Hz: third %.1f dB, fifth %.1f dB, "
-             "other third %.1f, itself %.1f\n",
-             sr, kNotes[k].hz, third, fifth, at[kNotes[k].not_third], at[0]);
-      CHECK(third > -30.0);
-      CHECK(fifth > -30.0);
-      CHECK(third > at[kNotes[k].not_third] + 12.0);
-      CHECK(third > at[0] + 12.0);
-      CHECK(fifth > at[6] + 12.0);
+      float* x = (float*)calloc((size_t)n, sizeof(float));
+      float* y = (float*)malloc(sizeof(float) * (size_t)n);
+      double phase = 0.0;
+      for (int k = 0; k < notes; ++k) {
+        for (int i = end[k] - each; i < end[k]; ++i) {
+          phase += kNotes[k].hz / sr;
+          x[i] = (float)(0.3 * sin(2.0 * M_PI * phase));
+        }
+      }
+      float p[LE_FX_PARAMS];
+      le_fx_defaults(LE_FX_HARMONIZER, p);
+      p[3] = 0.0f; /* the sides as one, without the random delays */
+      p[4] = 0.0f; /* the voices alone */
+      if (is_auto) {
+        p[0] = 0.0f;
+        p[14] = 2.0f / 6.0f;
+        p[21] = 1.0f / 6.0f;
+      }
+      harm_run(p, sr, x, y, NULL, n);
+      for (int k = 0; k < notes; ++k) {
+        const double hz = kNotes[k].hz;
+        if (is_auto && hz != 110.0 && hz != 220.0 && hz != 440.0) continue;
+        const float* tail = y + end[k] - sr / 2;
+        const int semis[2] = {kNotes[k].third, kNotes[k].fifth};
+        for (int v = 0; v < 2; ++v) {
+          const double at = hz * pow(2.0, semis[v] / 12.0);
+          const double voice = harm_tone_db(tail, sr / 2, at, sr);
+          const double below = harm_tone_db(tail, sr / 2, at / 2.0, sr);
+          const double above = harm_tone_db(tail, sr / 2, at * 2.0, sr);
+          printf("  %d Hz, %s, sung %.0f Hz: %+d at %.1f dB, "
+                 "octave below %.1f, above %.1f\n",
+                 sr, is_auto ? "auto" : "scale", hz, semis[v], voice, below,
+                 above);
+          CHECK(voice > -30.0);
+          CHECK(voice > below + 12.0);
+          CHECK(voice > above + 12.0);
+        }
+        CHECK(harm_tone_db(tail, sr / 2, hz, sr) < -30.0);
+      }
+      free(x);
+      free(y);
     }
-    free(x);
-    free(y);
   }
+}
+
+/* Sings [n] frames from [hz] to [to], wavering [cents] either way at 5.5 Hz:
+ * how often the note it aims from moves by half an octave or more. */
+static int harm_sing(le_lx_harm* h, int16_t* line[LE_LX_HARM_VOICES],
+                     double* phase, double hz, double to, double cents, int n) {
+  int leaps = 0;
+  for (int i = 0; i < n; ++i) {
+    const double waver = cents * sin(2.0 * M_PI * 5.5 * i / PITCH_SR);
+    *phase += hz * pow(to / hz, (double)i / n) * pow(2.0, waver / 1200.0) /
+              PITCH_SR;
+    float l = (float)(0.3 * sin(2.0 * M_PI * *phase)), r = l;
+    const int32_t was = h->det.note;
+    le_lx_harm_process(h, line, &l, &r, 1);
+    leaps += abs(h->det.note - was) >= 6;
+  }
+  return leaps;
+}
+
+/* A note held or wavering where the octaves part, between G# and A, stays
+ * in its octave; a slide of an octave ends in the new one. */
+static void test_harmonizer_keeps_the_octave(void) {
+  printf("test_harmonizer_keeps_the_octave\n");
+  static le_lx_harm h;
+  int16_t* line[LE_LX_HARM_VOICES];
+  harm_lines(line, PITCH_SR);
+  const le_lx_harm_params p = harm_defaults();
+  double phase = 0.0;
+  for (int octave = 1; octave <= 3; ++octave) {
+    const double edge = 55.0 * pow(2.0, octave - 0.5 / 12.0);
+    int off = 0, leaps = 0;
+    for (int cents = -12; cents <= 12; ++cents) {
+      const double hz = edge * pow(2.0, cents / 1200.0);
+      le_lx_harm_prepare(&h, (float)PITCH_SR, &p, 1u);
+      harm_sing(&h, line, &phase, hz, hz, 0.0, PITCH_SR / 4);
+      leaps += harm_sing(&h, line, &phase, hz, hz, 0.0, PITCH_SR / 4);
+      off += h.det.note != 12 * octave && h.det.note != 12 * octave - 1;
+    }
+    for (int cents = 10; cents <= 90; cents += 20) {
+      leaps += harm_sing(&h, line, &phase, edge, edge, cents, PITCH_SR);
+    }
+    printf("  %.1f Hz: %d of 25 off, %d leaps\n", edge, off, leaps);
+    CHECK(off == 0);
+    CHECK(leaps == 0);
+  }
+  for (int ms = 20; ms <= 80; ms += 20) {
+    const int slide = ms * PITCH_SR / 1000;
+    harm_sing(&h, line, &phase, 220.0, 220.0, 0.0, PITCH_SR / 2);
+    harm_sing(&h, line, &phase, 220.0, 440.0, 0.0, slide);
+    harm_sing(&h, line, &phase, 440.0, 440.0, 0.0, PITCH_SR / 2);
+    CHECK(h.det.note == 36);
+    harm_sing(&h, line, &phase, 440.0, 220.0, 0.0, slide);
+    harm_sing(&h, line, &phase, 220.0, 220.0, 0.0, PITCH_SR / 2);
+    CHECK(h.det.note == 24);
+  }
+  free(line[0]);
+  free(line[1]);
 }
 
 /* The loudest frame of [y] from [from] on. */
@@ -555,6 +634,7 @@ static void run_harmonizer_tests(void) {
   test_harmonizer_matches_the_reference();
   test_harmonizer_slot_runs_the_kernel();
   test_harmonizer_follows_the_sung_note();
+  test_harmonizer_keeps_the_octave();
   test_harmonizer_delay_follows_the_tempo();
   test_harmonizer_runs_at_every_rate();
   test_harmonizer_switches_on_without_a_gap();
