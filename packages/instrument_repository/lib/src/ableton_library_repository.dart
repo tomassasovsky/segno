@@ -139,10 +139,19 @@ class AbletonLibraryRepository {
         filesRead: hold?.release,
       );
       if (!current()) return;
-      _entries[key] = [
-        for (final entry in found.entries)
-          if (entry.preset case final preset?) _entryOf(entry, preset, where),
-      ];
+      final entries = <AbletonPresetEntry>[];
+      for (final entry in found.entries) {
+        final preset = entry.preset;
+        if (preset == null) continue;
+        entries.add(_entryOf(entry, preset, where));
+        // A whole library takes long enough to hold up the screen: frames
+        // and taps get their turn after each preset it types.
+        if (abletonDevices.containsKey(preset.device)) {
+          await Future<void>.delayed(Duration.zero);
+          if (!current()) return;
+        }
+      }
+      _entries[key] = entries;
     } on PresetScanStopped {
       // Asked to stop: an eject, the drive going, or a newer read.
     } on Object catch (error) {

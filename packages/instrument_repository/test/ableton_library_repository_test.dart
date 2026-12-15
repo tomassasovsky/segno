@@ -401,6 +401,70 @@ void main() {
     ]);
   });
 
+  test('the screen gets a turn between presets while a library is typed, '
+      'and a removed drive ends it', () async {
+    final preset = AbletonPresetReader.decode(
+      devicePreset('Operator', deviceStored('Operator')),
+      name: 'Tine',
+    );
+    const count = 20;
+    const drive = DrivePresets(generation: 1, label: 'KIT', path: '/kit');
+    var scanned = 0;
+    repository = AbletonLibraryRepository(
+      scan: (root, {required stopped, stopRequested, filesRead}) async {
+        filesRead?.call();
+        if (root.path != drive.path) return const PresetLibrary([]);
+        scanned++;
+        return PresetLibrary([
+          for (var i = 0; i < count; i++)
+            LibraryEntry(
+              path: '/kit/$i.adv',
+              name: '$i',
+              folderPath: const [],
+              preset: preset,
+            ),
+        ]);
+      },
+      internalRoot: () async => '/presets',
+      drives: drives.stream,
+      beginDriveRead: (_) =>
+          (release: () {}, stopRequested: Completer<void>().future),
+    );
+    Future<void> turn() => Future<void>.delayed(Duration.zero);
+    drives.add(const [drive]);
+    while (scanned == 0) {
+      await turn();
+    }
+    var turns = 0;
+    while (repository.library.scanning) {
+      await turn();
+      turns++;
+    }
+    expect(turns, greaterThanOrEqualTo(count - 1));
+    expect(
+      repository.library.byDevice('Operator')!.folders.single.presets,
+      hasLength(count),
+    );
+
+    // Read again, and pulled out half way through.
+    unawaited(repository.rescan());
+    while (scanned == 1) {
+      await turn();
+    }
+    for (var i = 0; i < count ~/ 2; i++) {
+      await turn();
+    }
+    expect(repository.library.scanning, isTrue);
+    drives.add(const []);
+    while (repository.library.scanning) {
+      await turn();
+    }
+    for (var i = 0; i < count; i++) {
+      await turn();
+    }
+    expect(repository.library.devices, isEmpty);
+  });
+
   test('a missing Internal folder lists nothing', () async {
     internal.deleteSync(recursive: true);
     final library = await start();

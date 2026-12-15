@@ -1,8 +1,9 @@
 # The range each instrument device keeps its parameters in: device, first and
 # last parameter (in its le_<device>_param order), lowest, highest, and 1 when
 # it steps in whole numbers. test_device_ranges checks these lines against the
-# devices' own clamps; packages/instrument_repository's ableton_devices_test
-# checks the tables that name the presets' parameters against them.
+# devices' own clamps; packages/instrument_repository's
+# ableton_device_tables_test checks the tables that name the presets'
+# parameters against them.
 operator 0 0 0 1 1
 operator 1 1 0 22 1
 operator 2 2 0 1 0
