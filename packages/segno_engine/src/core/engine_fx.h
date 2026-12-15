@@ -186,6 +186,57 @@ static inline int32_t le_fx_all_tracks_hop_seed(int32_t bus) {
   return le_fx_quarter_seed((uint32_t)bus + 2u);
 }
 
+/* Each chain owner's own number (le_fx_state::owner_id). The hop seeds
+ * above take four values, so owners share them; this one no two live
+ * owners share. It seeds the random draws of the owner's effects (the
+ * Doubler's and the Degrade's generators, le_fx_kind_seed), so two owners
+ * never draw alike. Lane l of track t is t LE_MAX_LANES + l,
+ * then the track buses, the monitors, the all-tracks instances and the
+ * output buses, one number each. le_engine_create numbers every owner
+ * through these functions and the offline renderers copy the number of the
+ * owner they reproduce, as they copy its hop seed. Unsigned arithmetic, as
+ * above. The bases are LE_FX_OWNER_ID_*: the API's le_fx_owner names
+ * (LE_FX_OWNER_ALL_TRACKS and the rest) are another thing. */
+#define LE_FX_OWNER_ID_BUSES ((uint32_t)LE_MAX_TRACKS * (uint32_t)LE_MAX_LANES)
+#define LE_FX_OWNER_ID_MONITORS \
+  (LE_FX_OWNER_ID_BUSES + (uint32_t)LE_MAX_TRACKS)
+#define LE_FX_OWNER_ID_ALL_TRACKS \
+  (LE_FX_OWNER_ID_MONITORS + (uint32_t)LE_MAX_MONITORED_INPUTS)
+#define LE_FX_OWNER_ID_OUTPUTS \
+  (LE_FX_OWNER_ID_ALL_TRACKS + (uint32_t)LE_MAX_OUTPUT_BUSES)
+static inline int32_t le_fx_lane_owner_id(int32_t track, int32_t lane) {
+  return (int32_t)((uint32_t)track * (uint32_t)LE_MAX_LANES + (uint32_t)lane);
+}
+static inline int32_t le_fx_bus_owner_id(int32_t track) {
+  return (int32_t)(LE_FX_OWNER_ID_BUSES + (uint32_t)track);
+}
+static inline int32_t le_fx_monitor_owner_id(int32_t source) {
+  return (int32_t)(LE_FX_OWNER_ID_MONITORS + (uint32_t)source);
+}
+static inline int32_t le_fx_all_tracks_owner_id(int32_t bus) {
+  return (int32_t)(LE_FX_OWNER_ID_ALL_TRACKS + (uint32_t)bus);
+}
+static inline int32_t le_fx_output_owner_id(int32_t bus) {
+  return (int32_t)(LE_FX_OWNER_ID_OUTPUTS + (uint32_t)bus);
+}
+
+/* The seed of slot 0 of owner 0 (track 0's lane 0, and a standalone
+ * state). */
+#define LE_FX_KIND_SEED_FIRST 2654435761u
+/* The seed of slot [slot] of owner [owner] for a kind that draws from its
+ * owner's number: LE_FX_KIND_SEED_FIRST plus the slot's place among every
+ * owner's slots, mixed (MurmurHash3's finaliser, one to one, 0 to 0), so
+ * neighbouring slots and owners start their generators far apart. */
+static inline uint32_t le_fx_owner_seed(int32_t owner, int slot) {
+  uint32_t n = (uint32_t)owner * (uint32_t)LE_FX_MAX + (uint32_t)slot;
+  n ^= n >> 16;
+  n *= 0x85ebca6bu;
+  n ^= n >> 13;
+  n *= 0xc2b2ae35u;
+  n ^= n >> 16;
+  return LE_FX_KIND_SEED_FIRST + n;
+}
+
 /* --- PSOLA octaver (mode p3 >= 0.5) tuning ---------------------------------- */
 #define LE_PSOLA_AHOP 256    /* re-run pitch detection every this many samples */
 #define LE_PSOLA_MAXLAG 800  /* the YIN detector's longest lag (le_yin_begin) */

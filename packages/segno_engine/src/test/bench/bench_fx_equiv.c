@@ -165,6 +165,10 @@ static const char* const k_moved[] = {
      * captures. */
     "roomverb",
     "spring",
+    /* SEG-130: the Wah, Doubler and Degrade match the Looper X. */
+    "wah",
+    "doubler",
+    "degrade",
     /* SEG-129: the EQ, Compressor, Transient and HP/Gate match the Looper
      * X's. */
     "eq",

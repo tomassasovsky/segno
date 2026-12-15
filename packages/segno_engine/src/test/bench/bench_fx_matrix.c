@@ -289,6 +289,20 @@ static const mx_known k_known[] = {
      * 0.1 dB; test_room_verb_at_44k_and_96k). */
     {"roomverb", MX_ENVELOPE, 44100, 5.2},
     {"roomverb", MX_ENVELOPE, 96000, 5.1},
+    /* The Wah and Degrade (SEG-130) are the Looper X's own, which runs at
+     * 48 kHz, and the Wah keeps its arithmetic at every rate.
+     * - The Wah: its curve stage puts the Looper X's DC on a loud input
+     *   (-40 dBFS); its filter's corner is 2 pi f / fs, unwarped, so at
+     *   96 kHz the top octave reads 1.8 dB over 48 kHz's.
+     * - The Degrade: its hold and post filter work in samples, so at
+     *   44.1 kHz the anti-aliased hold's images and the filter's corner
+     *   land elsewhere against the band. At 96 kHz it runs at 48 kHz
+     *   between half-bands. */
+    {"wah", MX_RESPONSE, 96000, 2.8},
+    {"wah", MX_DC, 44100, -39.0},
+    {"wah", MX_DC, 48000, -39.1},
+    {"wah", MX_DC, 96000, -38.7},
+    {"degrade", MX_RESPONSE, 44100, 2.1},
     /* The Whammy and Smart Tune at 44.1 and 96 kHz (SEG-132): the 16 kHz
      * band. Each ends in the Looper X's output low-pass (the Whammy's at
      * 10 kHz, Smart Tune's at 8 kHz), whose coefficients come from the

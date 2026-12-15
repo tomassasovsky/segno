@@ -8181,6 +8181,8 @@ final class le_snapshot extends ffi.Struct {
   /// kernel runs at 48 kHz between two resamplers, whose filters add to it
   /// (1188 frames at 44.1 kHz, 2568 at 96 kHz). The oversampled waveshapers
   /// (Distortion, Vinyl) add 2 to 4 frames, depending on the rate (#1547).
+  /// The Degrade adds 7 at 96 kHz, where it runs at 48 kHz between
+  /// half-bands.
   /// The Whammy adds 404 frames at 48 kHz (371 at 44.1 kHz, 806 at 96 kHz),
   /// its delay at unison, the least it delays; Smart Tune adds 898 at
   /// 48 kHz (826 at 44.1 kHz, 1787 at 96 kHz). Every other effect adds 0.

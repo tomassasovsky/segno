@@ -380,7 +380,7 @@ const Map<int, SegnoPlugin> segnoPlugins = {
 };
 
 /// A Segno plugin's saved state: the bytes its `getState` writes and
-/// `setState` reads (`segno_fx_state.h`, version 1), which Live keeps as the
+/// `setState` reads (`segno_fx_state.h`, version 2), which Live keeps as the
 /// device's `ProcessorState`.
 class SegnoPluginState {
   /// Creates a [SegnoPluginState].
@@ -389,6 +389,7 @@ class SegnoPluginState {
     required this.params,
     this.slot = 0,
     this.hopSeed = 0,
+    this.owner = 0,
     this.clockOffset = 0,
     this.beatOffset = 0,
     this.input = 0,
@@ -409,6 +410,9 @@ class SegnoPluginState {
 
   /// The chain owner's octaver hop quarter.
   final int hopSeed;
+
+  /// The chain owner's number, which seeds its effects' random draws.
+  final int owner;
 
   /// The engine frame Live's sample 0 stands for.
   final int clockOffset;
@@ -433,13 +437,13 @@ class SegnoPluginState {
 
   /// The state's bytes.
   Uint8List encode() {
-    final data = ByteData(56 + 4 * params.length);
+    final data = ByteData(60 + 4 * params.length);
     const magic = [0x53, 0x47, 0x46, 0x58]; // "SGFX"
     for (var i = 0; i < 4; i++) {
       data.setUint8(i, magic[i]);
     }
     data
-      ..setUint32(4, 1, Endian.little)
+      ..setUint32(4, 2, Endian.little)
       ..setInt32(8, type, Endian.little)
       ..setInt32(12, slot, Endian.little)
       ..setInt32(16, hopSeed, Endian.little)
@@ -450,9 +454,10 @@ class SegnoPluginState {
       ..setFloat32(40, placement, Endian.little)
       ..setFloat32(44, level, Endian.little)
       ..setInt32(48, enabled ? 1 : 0, Endian.little)
-      ..setInt32(52, params.length, Endian.little);
+      ..setInt32(52, owner, Endian.little)
+      ..setInt32(56, params.length, Endian.little);
     for (var i = 0; i < params.length; i++) {
-      data.setFloat32(56 + 4 * i, params[i], Endian.little);
+      data.setFloat32(60 + 4 * i, params[i], Endian.little);
     }
     return data.buffer.asUint8List();
   }

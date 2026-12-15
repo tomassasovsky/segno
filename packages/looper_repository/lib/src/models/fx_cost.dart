@@ -62,10 +62,17 @@ const Map<TrackEffectType, int> kFxKindCostNs = {
   TrackEffectType.compressor: 76,
   TrackEffectType.transient: 73,
   TrackEffectType.hpGate: 122,
-  TrackEffectType.doubler: 52,
+  // SEG-130's Wah, Doubler and Degrade, matched to the Looper X's
+  // captures, each charge its old figure times the new to old ratio of one
+  // instance's p50 increment on an M4 Pro (`bench_fx_cpu --kind`, the
+  // heavier of its chain and moving runs, at 44.1, 48 and 96 kHz), until
+  // the console measures them: the Wah 2.91, the Doubler 1.7, the Degrade 1.5.
+  // At 96 kHz the Degrade runs at 48 kHz between the oversampler's
+  // half-bands and costs as much a frame as at 48 kHz (29 ns).
+  TrackEffectType.doubler: 88,
   TrackEffectType.chorus: 78,
-  TrackEffectType.wah: 60,
-  TrackEffectType.degrade: 103,
+  TrackEffectType.wah: 175,
+  TrackEffectType.degrade: 155,
   TrackEffectType.lpf: 200,
   // SEG-122's Spring, matched to the Looper X's captures, does about 2.2
   // times the old fit's work (601 against 279 ns a frame on an M4 Pro, one

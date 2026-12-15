@@ -395,7 +395,7 @@ static le_heard_tail* le_heard_tail_build(le_engine* e, int32_t t,
                          m->a_fx_param, m->a_fx_chan_in, m->a_fx_chan_out,
                          m->a_fx_chan_gl_bits, m->a_fx_chan_gr_bits,
                          m->a_fx_chan_level_bits, m->a_fx_chan_rack,
-                         m->fx.hop_seed);
+                         m->fx.hop_seed, m->fx.owner_id);
     /* Where the lane runs Post entries live, what the take recorded of the
      * chain is its Pre run (#1741, le_heard_post), and the Post entries
      * ring out on the lane: the tail is the Pre run's alone. */
