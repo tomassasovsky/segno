@@ -479,6 +479,7 @@
     "paramTailEr": "Cola/ER",
     "paramDensity": "Densidad",
     "effectSmartTune": "Smart Tune",
+    "effectStudioPitch": "Cambio de tono de estudio",
     "fxModuleAmbience": "Ambiente",
     "fxModuleAmp": "Amplificador",
     "fxModuleChorus": "Chorus",

@@ -141,7 +141,7 @@ static void run_at(int sr) {
   static const int32_t retypes[] = {
       LE_FX_DRIVE,   LE_FX_DELAY,   LE_FX_CHORUS,       LE_FX_TREMOLO,
       LE_FX_PUMPER,  LE_FX_REVERB,  LE_FX_OCTAVER,      LE_FX_WHAMMY,
-      LE_FX_DUAL_OCTAVER, LE_FX_SMART_TUNE};
+      LE_FX_DUAL_OCTAVER, LE_FX_SMART_TUNE, LE_FX_STUDIO_PITCH};
   const int retype_count = (int)(sizeof(retypes) / sizeof(retypes[0]));
   int posted = 0, in_flight = 0, polls = 0, mutes = 0, cuts = 0;
   int refused_mutes = 0, refused_cuts = 0;

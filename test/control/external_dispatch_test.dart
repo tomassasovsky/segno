@@ -47,7 +47,7 @@ const _param = FxParamTarget(
   param: 0,
 );
 
-/// A Studio Rack Pitch Shift's shift on track 0: the octaver's -24..+24
+/// A Vocal Rack Pitch Shift's shift on track 0: the octaver's -24..+24
 /// shown as the rack's -12..+12 (#1442).
 const _pitch = FxParamTarget(
   address: FxAddress(stage: FxStage.track),
@@ -58,7 +58,7 @@ const _pitch = FxParamTarget(
 BuiltInEffect _pitchShift() => fxModuleEntry(
   kFxModules.firstWhere((m) => m.name == 'Pitch shift'),
   const FxPreset(
-    family: 'Studio Rack',
+    family: 'Vocal Rack',
     name: 'p',
     id: 'p',
     type: 0,

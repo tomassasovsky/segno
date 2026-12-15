@@ -124,6 +124,8 @@ const _english = <String, List<String>>{
   'smartTune.scale_root': ['C', 'C', 'B'],
   'smartTune.scale_type': ['Major', 'Major', 'Root'],
   'smartTune.reference': ['420.0 Hz', '440.0 Hz', '460.0 Hz'],
+  'studioPitch.shift': ['-1 oct', 'Unison', '+1 oct'],
+  'studioPitch.mix': ['0%', '100%', '100%'],
 };
 
 /// The same in Spanish: a decimal comma, and the Spanish mode name.
@@ -245,6 +247,8 @@ const _spanish = <String, List<String>>{
   'smartTune.scale_root': ['C', 'C', 'B'],
   'smartTune.scale_type': ['Major', 'Major', 'Root'],
   'smartTune.reference': ['420,0 Hz', '440,0 Hz', '460,0 Hz'],
+  'studioPitch.shift': ['-1 oct', 'Unísono', '+1 oct'],
+  'studioPitch.mix': ['0%', '100%', '100%'],
 };
 
 void main() {

@@ -945,6 +945,10 @@
     "@effectSmartTune": {
         "description": "The Vocal Tuner's pitch correction: it retunes a voice to the nearest note of a scale."
     },
+    "effectStudioPitch": "Studio pitch shift",
+    "@effectStudioPitch": {
+        "description": "The Studio Rack's pitch shifter: it moves the sound up or down by up to an octave and mixes it with the original."
+    },
     "fxModuleAmbience": "Ambience",
     "@fxModuleAmbience": {
         "description": "The name of the factory racks' Ambience pedal (the catalogue module 'Ambience'), on every surface that names it."

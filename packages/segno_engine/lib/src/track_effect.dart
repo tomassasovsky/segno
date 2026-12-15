@@ -511,7 +511,12 @@ enum TrackEffectType {
 
   /// The Looper X's Smart Tune, sample for sample (SEG-132): a voice retuned
   /// to the nearest note of a scale, gliding there at its speed.
-  smartTune(32, 'Smart Tune');
+  smartTune(32, 'Smart Tune'),
+
+  /// The Looper X's Studio Rack Pitch Shift, sample for sample (SEG-135):
+  /// the Whammy's octave voice a side, the shift gliding to its setting, the
+  /// mix equal-power.
+  studioPitch(33, 'Studio pitch shift');
 
   new(this.code, this.label);
 
@@ -1497,6 +1502,25 @@ enum TrackEffectType {
         atMin: 0,
         atMax: 1,
         defaultValue: 0,
+      ),
+    ],
+    // The Studio Rack's Pitch Shift (SEG-135): the shift, unison by default,
+    // and the mix.
+    TrackEffectType.studioPitch => const [
+      FxParamInfo(
+        key: 'shift',
+        unit: FxParamUnit.semitones,
+        steps: 25,
+        atMin: -12,
+        atMax: 12,
+        defaultValue: 0.5,
+      ),
+      FxParamInfo(
+        key: 'mix',
+        unit: FxParamUnit.percent,
+        atMin: 0,
+        atMax: 100,
+        defaultValue: 1,
       ),
     ],
     // The Dub Rack's Amb-Verb (SEG-131); the Looper X's ranges.
