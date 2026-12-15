@@ -135,7 +135,8 @@ static void splice_down(le_lx_vocal_pitch* p, float from) {
   const float room = window * 2.1f;
   if (length - to < room) to = length - room;
   p->next = to > 0.0f ? to : p->shortest;
-  p->blend_step = 1.0f / window;
+  /* From the line's end on there is no window left: see read_heads. */
+  p->blend_step = window != 0.0f ? 1.0f / window : -1.0f;
   p->blend = p->blend_step;
 }
 
@@ -168,6 +169,9 @@ static void read_heads(le_lx_vocal_pitch* p, float wet[2]) {
    * then reads alone for the frame. */
   if (!(p->blend < 1.0f) || (p->up && !(p->blend_step > 0.0f))) return;
   p->next = p->next - p->rate;
+  /* Moving down too, where the Looper X crosses over all the same: its gain
+   * can reach hundreds for the frame, so this departs from it. */
+  if (p->blend_step < 0.0f) return;
   const float left = 1.0f - p->blend;
   const float gain = (3.0f - (left + left)) * (left * left);
   for (int c = 0; c < 2; c++) {

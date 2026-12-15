@@ -97,9 +97,6 @@ static void test_vocal_pitch_shifts_a_tone_at_every_rate(void) {
   }
 }
 
-/* A shift that comes back through unison before its turn is over moves the
- * heads off the end of the line: what they read stays in it, so the output
- * stays within the input's range. */
 /* A crossing so small that the product of its two sides is a denormal is no
  * crossing, whatever mode the FPU is in: the period stays. */
 static void test_vocal_pitch_flushes_the_tracker(void) {
@@ -124,6 +121,9 @@ static void test_vocal_pitch_flushes_the_tracker(void) {
   }
 }
 
+/* A shift that comes back through unison before its turn is over moves the
+ * heads off the end of the line: what they read stays in it, so the output
+ * stays within the input's range. */
 static void test_vocal_pitch_turned_back_stays_in_range(void) {
   printf("test_vocal_pitch_turned_back_stays_in_range\n");
   static le_lx_vocal_pitch k;
@@ -158,11 +158,64 @@ static void test_vocal_pitch_turned_back_stays_in_range(void) {
   }
 }
 
+/* Turned back below unison, the head can end its turn just past the end of
+ * the line, with no window left to splice over. The crossover's gain would
+ * reach hundreds for a frame (159 at 44.1 kHz and 237 at 48 here, from 0.5),
+ * and with the head on the end exactly it would divide by zero. */
+static void test_vocal_pitch_splices_past_the_end_in_range(void) {
+  printf("test_vocal_pitch_splices_past_the_end_in_range\n");
+  static le_lx_vocal_pitch k;
+  static const struct {
+    int sr, up, down;
+    float back;
+  } turns[3] = {{44100, 5733, 968, 0.233102024f},
+                {48000, 6192, 1056, 0.231316015f},
+                {96000, 12384, 2112, 0.222120002f}};
+  for (int t = 0; t < 3; ++t) {
+    const int sr = turns[t].sr, down = turns[t].up + turns[t].down;
+    uint32_t seed = 1;
+    float peak = 0.0f;
+    int past = 0;
+    le_lx_vocal_pitch_prepare(&k, (float)sr, 0.0767f, 1.0f);
+    for (int i = 0; i < down + sr / 10; ++i) {
+      if (i == turns[t].up) le_lx_vocal_pitch_set(&k, 0.8533f, 1.0f);
+      if (i == down) le_lx_vocal_pitch_set(&k, turns[t].back, 1.0f);
+      /* A triangle and noise: the two heads read different values. */
+      seed = seed * 1664525u + 1013904223u;
+      const float phase = (float)(i * 220 % sr) / (float)sr;
+      float l = 0.35f * (fabsf(phase - 0.5f) * 4.0f - 1.0f) +
+                0.15f * ((float)(seed >> 16) / 32768.0f - 1.0f);
+      float r = -l;
+      le_lx_vocal_pitch_process(&k, &l, &r);
+      if (!(fabsf(l) <= peak)) peak = fabsf(l);
+      if (!(fabsf(r) <= peak)) peak = fabsf(r);
+      past += i > turns[t].up && !k.up && k.blend_step < 0.0f;
+    }
+    printf("  %d Hz: peak %.3f, %d splices past the end\n", sr, peak, past);
+    CHECK(past > 0);
+    CHECK(peak < 1.0f);
+  }
+  /* The head on the end exactly. */
+  le_lx_vocal_pitch_prepare(&k, 48000.0f, 0.25f, 1.0f);
+  k.frame = 1; /* no new block: the settings below hold */
+  k.up = 0;
+  k.rate = -0.25f;
+  k.head = (float)(k.last - 1) - 0.25f;
+  for (int i = 0; i < 8; ++i) {
+    float l = 0.5f, r = -0.5f;
+    le_lx_vocal_pitch_process(&k, &l, &r);
+    CHECK(fabsf(l) <= 1.0f && fabsf(r) <= 1.0f);
+    CHECK(isfinite(k.blend) && isfinite(k.blend_step));
+    if (i == 0) CHECK(k.head == (float)(k.last - 1) && k.blend_step < 0.0f);
+  }
+}
+
 static void run_vocal_pitch_tests(void) {
   test_vocal_pitch_matches_the_reference();
   test_vocal_pitch_shifts_a_tone_at_every_rate();
   test_vocal_pitch_flushes_the_tracker();
   test_vocal_pitch_turned_back_stays_in_range();
+  test_vocal_pitch_splices_past_the_end_in_range();
 }
 
 #endif

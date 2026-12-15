@@ -174,6 +174,9 @@ rules follow the Looper X.
   always plays live and never sleeps.
 - A knob turned back through unison within 50 ms moves the head off the line,
   where the Looper X reads outside its buffer; here the read wraps inside it.
+  A turn back below unison can also end with no room left to crossfade, and
+  the Looper X then puts out one frame up to about 60 dB too loud. This plays
+  that frame from the old head alone, a deliberate departure.
 - The octaver's phase vocoder and PSOLA stay: the plain Octaver, which can be
   added on its own, is their only user. A Vocal Rack saved on the octaver
   keeps it.
