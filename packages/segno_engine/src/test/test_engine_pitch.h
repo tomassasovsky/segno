@@ -10,6 +10,7 @@
 #include "engine_fx_lx_tune.h"
 #include "engine_fx_lx_whammy.h"
 #include "test_engine_pitch_ref.inc"
+#include "test_engine_pitch_sides_ref.inc"
 #include "test_engine_studio_pitch_ref.inc"
 
 #define PITCH_SR 48000
@@ -195,6 +196,57 @@ static void test_studio_pitch_matches_the_reference(void) {
   free(x);
   free(l);
   free(r);
+}
+
+/* [x], and for the right side the same 2400 frames later at half the
+ * level, so the sides' voices would splice at different places. */
+static void pitch_sides_input(float* x, float* right, int n) {
+  pitch_ref_input(x, n, PITCH_SR);
+  for (int i = 0; i < n; ++i) right[i] = i < 2400 ? 0.0f : 0.5f * x[i - 2400];
+}
+
+/* With the sides different, the right reads where the left does, as the
+ * reference's does, to the bit; the left is what it is with the sides
+ * the same. */
+static void pitch_check_sides(int32_t type, const float* p, const float* ref) {
+  const int n = PITCH_REF_LEN;
+  float* x = (float*)malloc(sizeof(float) * (size_t)n);
+  float* right = (float*)malloc(sizeof(float) * (size_t)n);
+  float* alone = (float*)malloc(sizeof(float) * (size_t)n);
+  pitch_sides_input(x, right, n);
+  pitch_run(type, p, PITCH_SR, x, alone, NULL, n);
+  static float params[LE_FX_MAX][LE_FX_PARAMS];
+  memcpy(params[0], p, sizeof(float) * LE_FX_PARAMS);
+  const int32_t types[1] = {type};
+  le_fx_state* fx = dyn_state(type, PITCH_SR);
+  fx->clocked = 1;
+  int left_miss = 0;
+  for (int i = 0; i < n; ++i) {
+    fx->clock = (uint32_t)i;
+    float l = x[i];
+    fx_apply_chain(fx, PITCH_SR, PITCH_SR, &l, &right[i], 1, types, params,
+                   NULL);
+    left_miss += l != alone[i];
+  }
+  dyn_free(fx);
+  double db;
+  const int miss = pitch_ref_misses(right, ref, &db);
+  printf("  kind %d: %d of %d right frames differ (%.1f dB)\n", (int)type, miss,
+         PITCH_REF_N, db);
+  CHECK(miss == 0);
+  CHECK(left_miss == 0);
+  free(x);
+  free(right);
+  free(alone);
+}
+
+static void test_octave_voices_right_follows_the_left(void) {
+  printf("test_octave_voices_right_follows_the_left\n");
+  float p[LE_FX_PARAMS];
+  pitch_whammy_params(p, PITCH_REF_WHAMMY[0]);
+  pitch_check_sides(LE_FX_WHAMMY, p, PITCH_SIDES_OUT[0]);
+  pitch_studio_params(p, STUDIO_REF[1]);
+  pitch_check_sides(LE_FX_STUDIO_PITCH, p, PITCH_SIDES_OUT[1]);
 }
 
 /* Moved while it plays, the shift glides and the mix lands at once, as the
@@ -473,6 +525,7 @@ static void run_pitch_tests(void) {
   test_smart_tune_matches_the_reference();
   test_whammy_matches_the_reference();
   test_studio_pitch_matches_the_reference();
+  test_octave_voices_right_follows_the_left();
   test_studio_pitch_glides_as_the_reference();
   test_studio_pitch_lands_on_the_steps();
   test_pitch_kinds_run_at_every_rate();

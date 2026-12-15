@@ -170,6 +170,9 @@ rules follow the Looper X.
 - 0 frames differ from the reference model at 48 kHz on the twelve captures'
   inputs, and 0 from the captures themselves on the eight whose start state a
   silent lead-in reaches. The octaver scored -0.2 to -0.5 dB.
+- The right side reads at the left side's delays, as on the Looper X, in the
+  Whammy too: both spliced each side on its own before, which differs only
+  when the sides do. 0 frames differ on either side at 44.1, 48 and 96 kHz.
 - It adds the Whammy's latency (404 frames at 48 kHz), always plays live and
   never sleeps, as the Whammy does. The CPU budget charges it the Whammy's
   figures, which over-charge both until the console measures them.

@@ -321,6 +321,11 @@ float le_lx_octave_tick(le_lx_octave* v, float x) {
   return out;
 }
 
+void le_lx_octave_follow(le_lx_octave* right, const le_lx_octave* left) {
+  right->d = left->d;
+  right->d_old = left->d_old;
+}
+
 void le_lx_glide_prepare(le_lx_glide* g, float fs, float value) {
   g->target = g->value = g->last = value;
   g->left = 0;

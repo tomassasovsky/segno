@@ -61,6 +61,10 @@ int le_lx_octave_latency(float fs);
 void le_lx_octave_prepare(le_lx_octave* v, float fs, float ratio);
 void le_lx_octave_set_ratio(le_lx_octave* v, float ratio);
 float le_lx_octave_tick(le_lx_octave* v, float x);
+/* Puts [right]'s read delays where [left]'s are, before a frame's ticks: on
+ * the Looper X the left side's read points lead and the right side reads at
+ * the same, each side choosing its own crossfade. */
+void le_lx_octave_follow(le_lx_octave* right, const le_lx_octave* left);
 
 /* A setting that glides to its target: one pole over an eighth of a
  * second, the last step landing on it. */

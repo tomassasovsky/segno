@@ -1,5 +1,5 @@
 /* The Looper X Studio Rack's Pitch Shift (SEG-135), matching the Looper X
- * sample for sample: each side runs its own octave voice
+ * sample for sample: each side runs an octave voice
  * (engine_fx_lx_octave.h), mixed with the dry at equal power.
  *
  * The shift runs over -12 to +12 semitones in the 0.1 semitone steps the
