@@ -180,7 +180,7 @@ rules follow the Looper X.
   never sleeps. Its CPU charge is estimated from a Mac's readings until the
   console measures it (`bench_fx_cpu --kind harmonizer`).
 - The rack editor lists the controls the mode reads, the voices before the
-  levels and the equaliser (`fxEditorControls`, part 2). A pedal or MIDI
+  levels and the equalizer (`fxEditorControls`, part 2). A pedal or MIDI
   control keeps any of them while the mode hides it. The pedal's four knobs
   are the levels, which count in both modes.
 - Next: chords from the audio and MIDI (part 3).
