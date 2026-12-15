@@ -16,9 +16,7 @@ import 'package:looper_repository/looper_repository.dart';
   ({List<int> params, List<String> keys}) controls,
 ) {
   if (entry.type != TrackEffectType.harmonizer) return controls;
-  final mode = entry.type.params.indexWhere((p) => p.key == 'harm_mode');
-  // A choice of two, Auto and Scale.
-  final scale = entry.params[mode] >= 0.5;
+  final scale = !fxHarmonizerInAuto(entry);
   final listed = [
     'harm_mode',
     if (scale) ...['harm_key', 'harm_scale'],
@@ -42,4 +40,13 @@ import 'package:looper_repository/looper_repository.dart';
     ],
     keys: listed,
   );
+}
+
+/// Whether [entry] is a Harmonizer in Auto, whose voices stay on an A major
+/// chord: nothing detects chords yet (SEG-85).
+bool fxHarmonizerInAuto(BuiltInEffect entry) {
+  if (entry.type != TrackEffectType.harmonizer) return false;
+  final mode = entry.type.params.indexWhere((p) => p.key == 'harm_mode');
+  // A choice of two, Auto and Scale.
+  return entry.params[mode] < 0.5;
 }

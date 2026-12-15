@@ -4952,6 +4952,10 @@
     "@fxModulePartial": {
         "description": "Readiness note for an effect the engine builds only partly."
     },
+    "fxHarmonizerAutoChord": "Sings on an A major chord. It does not follow chords yet.",
+    "@fxHarmonizerAutoChord": {
+        "description": "Under the Harmonizer's Mode while it is on Auto: its voices stay on one chord until the app can detect chords."
+    },
     "fxModuleUnavailable": "This build does not process this effect yet",
     "@fxModuleUnavailable": {
         "description": "Readiness note for an effect the engine cannot build."

@@ -2143,6 +2143,7 @@
     "fxHeldListAnd": "{head} y {last}",
     "fxNoRoom": "{name} necesita más procesamiento del que queda",
     "fxModulePartial": "Algunos controles todavía no llegan al sonido",
+    "fxHarmonizerAutoChord": "Canta sobre un acorde de La mayor. Todavía no sigue los acordes.",
     "fxModuleUnavailable": "Esta versión todavía no procesa este efecto",
     "fxEffectOptions": "Opciones del efecto",
     "fxSavePreset": "Guardar preset",

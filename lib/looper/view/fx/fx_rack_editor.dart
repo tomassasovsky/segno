@@ -431,6 +431,9 @@ class _FxPedalColumnState extends State<FxPedalColumn> {
                               onChanged: (value) =>
                                   widget.onParam(shown[j], value),
                             ),
+                            if (controls.keys[j] == 'harm_mode' &&
+                                fxHarmonizerInAuto(built))
+                              const _HarmonizerAutoNote(),
                           ],
                         ],
                       ),
@@ -441,6 +444,28 @@ class _FxPedalColumnState extends State<FxPedalColumn> {
       ),
     );
   }
+}
+
+/// Says under the Harmonizer's Mode that Auto does not follow chords yet.
+class _HarmonizerAutoNote extends StatelessWidget {
+  const new();
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 14),
+    child: SizedBox(
+      width: 250,
+      child: AppText(
+        context.l10n.fxHarmonizerAutoChord,
+        key: const Key('fx_harmonizer_auto_note'),
+        style: TextStyle(
+          color: context.surface.textTertiary,
+          fontSize: 18,
+          height: 1.2,
+        ),
+      ),
+    ),
+  );
 }
 
 /// The app's own mark, drawn where a pedal has no artwork.

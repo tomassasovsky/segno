@@ -66,6 +66,9 @@ void main() {
       expect(param('harm_key'), findsOneWidget);
       expect(param('voice_1_interval'), findsOneWidget);
       expect(param('voice_1_chord_interval'), findsNothing);
+      // Only Auto is short of something: it does not follow chords yet.
+      const note = Key('fx_harmonizer_auto_note');
+      expect(find.byKey(note), findsNothing);
 
       await pump(
         tester,
@@ -80,6 +83,7 @@ void main() {
       expect(param('harm_scale'), findsNothing);
       expect(param('voice_1_interval'), findsNothing);
       expect(param('voice_1_chord_interval'), findsOneWidget);
+      expect(find.byKey(note), findsOneWidget);
     });
 
     testWidgets('an EQ that is not a rack module shows every parameter', (
