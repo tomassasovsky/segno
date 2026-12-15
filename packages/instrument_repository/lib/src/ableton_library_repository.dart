@@ -180,6 +180,8 @@ class AbletonLibraryRepository {
           ? null
           : table == null || preset.kind != PresetKind.device
           ? PresetUnplayable.deviceNotSupported
+          : table.needsUnplayed(preset)
+          ? PresetUnplayable.partNotSupported
           : PresetUnplayable.valuesUnreadable,
     );
   }
@@ -219,7 +221,8 @@ class AbletonLibraryRepository {
             ),
         ]..sort((a, b) {
           if (a.playable != b.playable) return a.playable ? -1 : 1;
-          return a.device.compareTo(b.device);
+          return abletonDeviceName(a.device)
+              .compareTo(abletonDeviceName(b.device));
         });
     final next = AbletonLibrary(
       devices: List.unmodifiable(devices),

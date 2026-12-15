@@ -1,0 +1,117 @@
+// cspell:words Inharmonics
+
+import 'package:ableton_preset/src/device_schema.dart';
+
+/// Every parameter Segno's Collision plays, typed: the mallet, the noise, two
+/// resonators, two LFOs and the device's own. Knobs are stored as positions
+/// 0..1, velocity and key amounts over their own ranges, the LFO phase in
+/// degrees, and choices by index.
+///
+/// The parameters are in the order Segno's device takes them, each over the
+/// range it keeps. What else a preset stores (the device's own On switch, how
+/// Live draws it) is not here, so reading one lists it as unmapped.
+final class CollisionSchema extends DeviceSchema {
+  /// Collision's schema.
+  new() : super(device: 'Collision', parameters: _parameters);
+
+  static final List<ParameterSpec> _parameters = List.unmodifiable(
+    <ParameterSpec>[
+      const SwitchSpec('Mallet/OnOff'),
+      const NumberSpec('Mallet/Volume', 0, 1),
+      const NumberSpec('Mallet/VelToVolume', -5, 5),
+      const NumberSpec('Mallet/KeyToVolume', -2, 2),
+      const NumberSpec('Mallet/Stiffness', 0, 1),
+      const NumberSpec('Mallet/VelToStiffness', -5, 5),
+      const NumberSpec('Mallet/KeyToStiffness', -2, 2),
+      const NumberSpec('Mallet/NoiseAmount', 0, 1),
+      const NumberSpec('Mallet/VelToNoiseAmount', -5, 5),
+      const NumberSpec('Mallet/KeyToNoiseAmount', -2, 2),
+      const NumberSpec('Mallet/NoiseColor', 0, 1),
+      const SwitchSpec('Noise/OnOff'),
+      const NumberSpec('Noise/Volume', 0, 1),
+      const NumberSpec('Noise/VelToVolume', -5, 5),
+      const NumberSpec('Noise/KeyToVolume', -2, 2),
+      const IndexSpec('Noise/FilterType', 4),
+      const NumberSpec('Noise/Freq', 0, 1),
+      const NumberSpec('Noise/VelToFreq', -8, 8),
+      const NumberSpec('Noise/KeyToFreq', -2, 2),
+      const NumberSpec('Noise/EnvToFreq', -5, 5),
+      const NumberSpec('Noise/Q', 0, 1),
+      const NumberSpec('Noise/Attack', 0, 1),
+      const NumberSpec('Noise/Decay', 0, 1),
+      const NumberSpec('Noise/Sustain', 0, 1),
+      const NumberSpec('Noise/Release', 0, 1),
+      for (final resonator in ['Resonator1', 'Resonator2']) ...[
+        SwitchSpec('$resonator/OnOff'),
+        IndexSpec('$resonator/Type', 7),
+        IndexSpec('$resonator/Quality', 4),
+        IntegerSpec('$resonator/Transpose', -48, 48),
+        NumberSpec('$resonator/FineTranspose', -50, 50),
+        NumberSpec('$resonator/KeyToTranspose', -2, 2),
+        NumberSpec('$resonator/StartTranspose', -1, 1),
+        NumberSpec('$resonator/VelToStartTranspose', -5, 5),
+        NumberSpec('$resonator/StartTime', 0, 1),
+        NumberSpec('$resonator/Decay', 0, 1),
+        NumberSpec('$resonator/VelToDecay', -5, 5),
+        NumberSpec('$resonator/KeyToDecay', -2, 2),
+        NumberSpec('$resonator/DecayOnNoteOff', 0, 1),
+        NumberSpec('$resonator/Damp', -1, 1),
+        NumberSpec('$resonator/VelToDamp', -5, 5),
+        NumberSpec('$resonator/KeyToDamp', -2, 2),
+        NumberSpec('$resonator/Radius', 0, 1),
+        NumberSpec('$resonator/VelToRadius', -5, 5),
+        NumberSpec('$resonator/KeyToRadius', -2, 2),
+        NumberSpec('$resonator/Ratio', 0, 1),
+        NumberSpec('$resonator/AmpFreq', -1, 1),
+        NumberSpec('$resonator/Bleed', 0, 1),
+        NumberSpec('$resonator/Inharmonics', -1, 1),
+        NumberSpec('$resonator/VelToInharmonics', -5, 5),
+        NumberSpec('$resonator/TubeOpening', 0, 1),
+        NumberSpec('$resonator/VelToTubeOpening', -5, 5),
+        NumberSpec('$resonator/HitX', 0, 1),
+        NumberSpec('$resonator/RandomToHitX', 0, 1),
+        NumberSpec('$resonator/ListeningXL', 0, 1),
+        NumberSpec('$resonator/ListeningXR', 0, 1),
+        NumberSpec('$resonator/Pan', -1, 1),
+        NumberSpec('$resonator/KeyToPan', -1, 1),
+        NumberSpec('$resonator/Volume', 0, 1),
+      ],
+      const IndexSpec('ResonatorOrder', 2),
+      for (final lfo in ['Lfo1', 'Lfo2']) ...[
+        SwitchSpec('$lfo/OnOff'),
+        IndexSpec('$lfo/Type', 7),
+        SwitchSpec('$lfo/Retrigger'),
+        IndexSpec('$lfo/Sync', 2),
+        NumberSpec('$lfo/Rate', 0, 1),
+        IndexSpec('$lfo/SyncRate', 22),
+        NumberSpec('$lfo/KeyToRate', -2, 2),
+        NumberSpec('$lfo/Phase', 0, 360),
+        NumberSpec('$lfo/Amount', 0, 1),
+        NumberSpec('$lfo/VelToAmount', -5, 5),
+        IndexSpec('$lfo/Target1/Target', 17),
+        NumberSpec('$lfo/Target1/Amount', -5, 5),
+        IndexSpec('$lfo/Target2/Target', 17),
+        NumberSpec('$lfo/Target2/Amount', -5, 5),
+      ],
+      const IntegerSpec('PitchBendRange', 0, 24),
+      const IndexSpec('PitchBendTarget1/Target', 18),
+      const NumberSpec('PitchBendTarget1/Amount', -5, 5),
+      const IndexSpec('ModWheelTarget1/Target', 18),
+      const NumberSpec('ModWheelTarget1/Amount', -5, 5),
+      const IndexSpec('ModWheelTarget2/Target', 18),
+      const NumberSpec('ModWheelTarget2/Amount', -5, 5),
+      const IndexSpec('ChannelPressureTarget1/Target', 18),
+      const NumberSpec('ChannelPressureTarget1/Amount', -5, 5),
+      const IndexSpec('ChannelPressureTarget2/Target', 18),
+      const NumberSpec('ChannelPressureTarget2/Amount', -5, 5),
+      const IndexSpec('Polyphony', 9),
+      const SwitchSpec('Retrigger'),
+      const NumberSpec('Volume', 0, 1),
+      const IntegerSpec('PerNotePitchBendRange', 0, 48),
+      const IndexSpec('MpeCC74Target1/Target', 18),
+      const NumberSpec('MpeCC74Target1/Amount', -5, 5),
+      const IndexSpec('MpeCC74Target2/Target', 18),
+      const NumberSpec('MpeCC74Target2/Amount', -5, 5),
+    ],
+  );
+}

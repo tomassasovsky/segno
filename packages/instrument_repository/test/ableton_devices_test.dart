@@ -153,7 +153,7 @@ void main() {
     );
     addTearDown(repository.dispose);
     expect(repository.parametersOfDevice('Drift'), drift.editable);
-    expect(repository.parametersOfDevice('Operator'), isEmpty);
+    expect(repository.parametersOfDevice('InstrumentVector'), isEmpty);
   });
 
   test('a parameter settles a value within its range, whole when stepped', () {

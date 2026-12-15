@@ -46,7 +46,25 @@ void main() {
     writePreset(
       usb,
       'Instruments/Operator/Keys/Tine.adv',
-      devicePreset('Operator', const {'Volume': '0.5'}),
+      devicePreset('Operator', deviceStored('Operator')),
+    );
+    writePreset(
+      usb,
+      'Instruments/Operator/Keys/Vintage.adv',
+      devicePreset(
+        'Operator',
+        deviceStored('Operator')..['Globals/LegacyMode'] = 'true',
+      ),
+    );
+    writePreset(
+      usb,
+      'Instruments/Analog/Bass/Round.adv',
+      devicePreset('UltraAnalog', deviceStored('UltraAnalog')),
+    );
+    writePreset(
+      usb,
+      'Instruments/Wavetable/Pad/Glide.adv',
+      devicePreset('InstrumentVector', const {'Volume': '0.5'}),
     );
     writePreset(usb, 'Racks/Layer.adg', rackPreset());
   });
@@ -115,11 +133,20 @@ void main() {
     drives.add([mounted()]);
     final library = await settled();
     expect(library.devices.map((d) => d.device), [
+      // By the names Live shows: Analog, Drift, Operator; then the rest.
+      'UltraAnalog',
       'Drift',
-      'InstrumentGroupDevice',
       'Operator',
+      'InstrumentGroupDevice',
+      'InstrumentVector',
     ]);
-    expect(library.devices.map((d) => d.playable), [true, false, false]);
+    expect(library.devices.map((d) => d.playable), [
+      true,
+      true,
+      true,
+      false,
+      false,
+    ]);
     expect(presetNames(library, 'Drift'), [
       'Bass/Acid',
       'Bass/Bass One',
@@ -132,11 +159,22 @@ void main() {
     final broken = drift.folders.last.presets.single;
     expect(broken.playable, isFalse);
     expect(broken.unplayable, PresetUnplayable.valuesUnreadable);
-    // Every device but Drift, and every rack: not supported yet.
-    final operator = library.byDevice('Operator')!;
-    final tine = operator.folders.single.presets.single;
-    expect(tine.playable, isFalse);
-    expect(tine.unplayable, PresetUnplayable.deviceNotSupported);
+    final [tine, vintage] = library
+        .byDevice('Operator')!
+        .folders
+        .single
+        .presets;
+    expect(tine.sound!.device, 'Operator');
+    expect(vintage.unplayable, PresetUnplayable.partNotSupported);
+    // A device this build does not have, and every rack: not supported yet.
+    final glide = library
+        .byDevice('InstrumentVector')!
+        .folders
+        .single
+        .presets
+        .single;
+    expect(glide.playable, isFalse);
+    expect(glide.unplayable, PresetUnplayable.deviceNotSupported);
     expect(presetNames(library, 'InstrumentGroupDevice'), ['Racks/Layer']);
     final rack = library.byDevice('InstrumentGroupDevice')!;
     expect(
