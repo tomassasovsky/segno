@@ -527,6 +527,47 @@ void main() {
       );
     });
 
+    testWidgets('a While held note refuses a Hold beside it, and says why', (
+      tester,
+    ) async {
+      await pump(tester);
+      await control.setPedalSetup(
+        const PedalSetup().copyWith(
+          external: ExternalPedalSetup(
+            jacks: const {
+              PedalCtrlJack.ctrl1: ExternalJackSetup(
+                single: ExternalSwitchSetup(
+                  gestures: ControlGesturePair(
+                    press: InstrumentSustainAction(
+                      instrument: 'a',
+                      hold: InstrumentHold.held,
+                    ),
+                  ),
+                ),
+              ),
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await choose(
+        tester,
+        field: 'external_hold',
+        group: 'transport',
+        choice: 'command:stop',
+      );
+      expect(
+        find.text('CTRL 1 · Button 1: While held needs Hold set to None.'),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<LoopOutlinedButton>(find.byKey(const Key('external_save')))
+            .onTap,
+        isNull,
+      );
+    });
+
     testWidgets('an assignment is a draft until Save, and persists with it', (
       tester,
     ) async {

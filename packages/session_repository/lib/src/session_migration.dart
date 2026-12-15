@@ -91,6 +91,7 @@ const Map<int, SessionMigrationStep> sessionMigrationSteps = {
   18: _addHeardImages,
   19: _addInstruments,
   20: _addDeviceSounds,
+  21: _addButtonNotes,
 };
 
 /// A manifest written by an older schema, converted in memory: the exact
@@ -554,6 +555,20 @@ void _addInstruments(Map<String, dynamic> m, SessionMigrationContext c) {
 /// as `ableton` in place of `soundId` and `params`. Every schema-20
 /// instrument played a patch, which keeps its keys, so nothing changes.
 void _addDeviceSounds(Map<String, dynamic> m, SessionMigrationContext c) {}
+
+/// 21 → 22: the notes each instrument's buttons play (#1197). No earlier
+/// schema had them, so every instrument takes the C3 a new one starts with.
+void _addButtonNotes(Map<String, dynamic> m, SessionMigrationContext c) {
+  final instruments = m['instruments'];
+  if (instruments is! Map<String, dynamic>) return;
+  for (final definition in _list(
+    instruments,
+    'definitions',
+  ).cast<Map<String, dynamic>>()) {
+    definition['buttonNotes'] = [60];
+    c.note('instruments[${definition['slot']}].buttonNotes', 'defaulted');
+  }
+}
 
 // ---- shared pieces ----
 

@@ -151,6 +151,7 @@ SessionInstruments _detachedInstruments(
               SessionKeyMapping(key: k.key, notes: List.unmodifiable(k.notes)),
           ]),
         ),
+        buttonNotes: List.unmodifiable(i.buttonNotes),
       ),
   ]),
   tombstones: List.unmodifiable(instruments.tombstones),

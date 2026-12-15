@@ -230,6 +230,7 @@ SessionInstruments sessionInstrumentsOf(InstrumentsWorkingCopy copy) =>
                   SessionKeyMapping(key: m.key, notes: m.notes),
               ],
             ),
+            buttonNotes: i.buttonNotes,
           ),
       ],
       tombstones: [
@@ -284,6 +285,7 @@ InstrumentsWorkingCopy instrumentsFromSession(
               KeyMapping(key: m.key, notes: m.notes),
           ],
         ),
+        buttonNotes: i.buttonNotes,
       ),
   ]..sort((a, b) => a.slot.compareTo(b.slot)),
   tombstones: [

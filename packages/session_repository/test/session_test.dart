@@ -496,10 +496,10 @@ void main() {
       );
     });
 
-    test('serializes the manifest version (v21) and the grid in beats', () {
+    test('serializes the manifest version (v22) and the grid in beats', () {
       final json = session.toJson();
       expect(json['version'], Session.formatVersion);
-      expect(json['version'], 21);
+      expect(json['version'], 22);
       // Constructed with bars only, the beats are the bars' (#1168).
       expect(json['loopBeats'], session.loopBars * session.tsNum);
       expect(json['baseLengthFrames'], 96000);
@@ -655,6 +655,7 @@ void main() {
             SessionKeyMapping(key: 'S', notes: [62, 66]),
           ],
         ),
+        buttonNotes: [48, 55, 64],
       );
       const bass = SessionInstrument(
         id: 'a1-1',
@@ -666,6 +667,7 @@ void main() {
         ),
         midi: SessionMidiInput(enabled: false, low: 0, high: 127),
         keys: SessionComputerKeys(enabled: false, mappings: []),
+        buttonNotes: [60],
       );
       const instruments = SessionInstruments(
         definitions: [pad, bass],
@@ -714,6 +716,7 @@ void main() {
                   deviceId: 'other',
                 ),
                 keys: bass.keys,
+                buttonNotes: bass.buttonNotes,
               ),
             ],
             tombstones: instruments.tombstones,
@@ -822,6 +825,18 @@ void main() {
             'tombstones': <Object>[],
           },
           {
+            'definitions': [instrument({})..remove('buttonNotes')],
+            'tombstones': <Object>[],
+          },
+          {
+            'definitions': [
+              instrument({
+                'buttonNotes': <Object>['C3'],
+              }),
+            ],
+            'tombstones': <Object>[],
+          },
+          {
             'definitions': [
               midi({'channel': '2'}),
             ],
@@ -885,6 +900,7 @@ void main() {
         ),
         midi: SessionMidiInput(enabled: false, low: 0, high: 127),
         keys: SessionComputerKeys(enabled: false, mappings: []),
+        buttonNotes: [60],
       );
       const unknown = SessionInstrument(
         id: 'a1-3',
@@ -897,6 +913,7 @@ void main() {
         ),
         midi: SessionMidiInput(enabled: false, low: 0, high: 127),
         keys: SessionComputerKeys(enabled: false, mappings: []),
+        buttonNotes: [60],
       );
       const instruments = SessionInstruments(definitions: [drift, unknown]);
 
@@ -935,6 +952,7 @@ void main() {
               ),
               midi: drift.midi,
               keys: drift.keys,
+              buttonNotes: drift.buttonNotes,
             ),
           ),
         );

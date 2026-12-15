@@ -135,4 +135,67 @@ void main() {
     );
     expect(lane.mappingTop, unity);
   });
+
+  group('a While held instrument action', () {
+    MidiMappingDraft draft(
+      MidiSource source, {
+      String hold = 'held',
+      MidiEdge trigger = MidiEdge.press,
+      MidiBehavior behavior = MidiBehavior.momentary,
+    }) => MidiMappingDraft.of(
+      MidiMapping(
+        id: 'm1',
+        source: source,
+        behavior: behavior,
+        controls: [
+          MidiActionControl(
+            key: 'instrument:a:sustain:$hold',
+            trigger: trigger,
+          ),
+        ],
+      ),
+    );
+    bool conflicts(MidiMappingDraft draft) {
+      final conflict = draft.heldConflict(draft.controls.single);
+      expect(draft.canSaveIn(MidiMappingSet.empty), !conflict);
+      return conflict;
+    }
+
+    test('needs a momentary Note or CC, on the press', () {
+      expect(conflicts(draft(_source())), isFalse);
+      expect(
+        conflicts(draft(_source(kind: ControllerSourceKind.midiNote))),
+        isFalse,
+      );
+      expect(
+        conflicts(draft(_source(), behavior: MidiBehavior.toggle)),
+        isTrue,
+      );
+      expect(conflicts(draft(_source(), trigger: MidiEdge.release)), isTrue);
+      expect(
+        conflicts(
+          draft(
+            _source(kind: ControllerSourceKind.midiProgram),
+            behavior: MidiBehavior.trigger,
+          ),
+        ),
+        isTrue,
+      );
+    });
+
+    test('Latch has no such need', () {
+      expect(
+        conflicts(
+          draft(_source(), hold: 'latch', behavior: MidiBehavior.toggle),
+        ),
+        isFalse,
+      );
+    });
+
+    test('says nothing until Learn has heard a control', () {
+      final blank = MidiMappingDraft(device: 'usb')
+          .withControl(MidiActionControl(key: 'instrument:a:sustain:held'));
+      expect(blank.heldConflict(blank.controls.single), isFalse);
+    });
+  });
 }

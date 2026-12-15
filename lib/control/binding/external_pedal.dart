@@ -128,6 +128,22 @@ class ExternalSwitchSetup extends Equatable {
   ControlAction? get closureAction =>
       hardware == ExternalSwitchHardware.latching ? change : gestures.press;
 
+  /// The actions the ACTIVE hardware can run.
+  List<ControlAction> get activeActions => [
+    if (hardware == ExternalSwitchHardware.latching)
+      ?change
+    else ...[
+      ?gestures.press,
+      ?gestures.hold,
+    ],
+  ];
+
+  /// Whether the active Press is a While held action with a Hold beside it
+  /// ([ControlGesturePair.heldPressConflict]).
+  bool get heldPressConflict =>
+      hardware == ExternalSwitchHardware.momentary &&
+      gestures.heldPressConflict;
+
   /// Returns a copy with the given fields replaced; [clearChange] drops the
   /// latching action, which `change: null` cannot express.
   ExternalSwitchSetup copyWith({
@@ -411,6 +427,12 @@ class ExternalPedalSetup extends Equatable {
     }
     return true;
   }
+
+  /// The first switch in use that cannot be saved as it is
+  /// ([ExternalSwitchSetup.heldPressConflict]), or `null`.
+  PedalCtrlInput? get heldPressConflict => PedalCtrlInput.values
+      .where((input) => switchFor(input)?.heldPressConflict ?? false)
+      .firstOrNull;
 
   /// Whether either jack carries anything.
   bool get isEmpty => jacks.isEmpty && logicalOn.isEmpty;

@@ -79,7 +79,7 @@ class InstrumentRepository {
           Instrument(id: newAuditionId, slot: slot, name: '', sound: sound),
       ],
       started: _noteStarted,
-      sustainChanged: _reconcile,
+      holdsChanged: _onHoldsChanged,
     );
     _subscription = snapshots.listen(_onSnapshot);
     _captureChanges = midiCaptures.changes.listen((_) => _reconcile());
@@ -96,6 +96,7 @@ class InstrumentRepository {
   final _states = StreamController<InstrumentsState>.broadcast();
   final _reductions = StreamController<int>.broadcast();
   final _monitorPeaks = StreamController<List<double>>.broadcast();
+  final _holdChanges = StreamController<void>.broadcast();
   List<double> _lastMonitorPeaks = const [];
   late InstrumentsState _state;
   bool _limitSent = false;
@@ -107,6 +108,11 @@ class InstrumentRepository {
   /// Each voice limit the overload policy lowered to, for the toast
   /// "Polyphony reduced to N to keep audio running".
   Stream<int> get polyphonyReductions => _reductions.stream;
+
+  /// Fires when what controls hold through [notes] changes, whoever ended
+  /// it: the control, a removed instrument, Cut all sound or a new synth
+  /// epoch.
+  Stream<void> get holdChanges => _holdChanges.stream;
   SynthCatalogue? _catalogue;
 
   /// The engine input port each device holds (device id to port).
@@ -118,6 +124,9 @@ class InstrumentRepository {
   final _sent = List<_SlotImage?>.filled(kMaxInstruments, null);
   List<InstrumentRoute>? _publishedRoutes;
   int _epoch = 0;
+
+  /// The engine's count of Cut all sound at the last snapshot.
+  int? _cuts;
 
   /// The slots a sustain contributor held at the last snapshot: a CC64 the
   /// engine took from a MIDI device as much as Dart's own.
@@ -258,8 +267,14 @@ class InstrumentRepository {
           if (unchanged(e.key)) e.key: e.value,
       },
     );
+    notes.letGoWhere((_, id) => next.byId(id) == null);
     _reconcile();
     return EngineResult.ok;
+  }
+
+  void _onHoldsChanged() {
+    _reconcile();
+    if (!_holdChanges.isClosed) _holdChanges.add(null);
   }
 
   /// Previews [sound] (a patch with its values, or a device sound) on
@@ -388,6 +403,7 @@ class InstrumentRepository {
     await _states.close();
     await _reductions.close();
     await _monitorPeaks.close();
+    await _holdChanges.close();
   }
 
   void _runtime({
@@ -470,6 +486,11 @@ class InstrumentRepository {
         voiceLimitReduced: false,
       );
     }
+    // Cut all sound ended every voice, so no control holds one on.
+    if (_cuts case final before? when before != snapshot.tailResetRev) {
+      notes.letGoWhere((_, _) => true);
+    }
+    _cuts = snapshot.tailResetRev;
     _engineSustain = instruments.sustainMask;
     _state = _state.copyWith(
       voices: {
