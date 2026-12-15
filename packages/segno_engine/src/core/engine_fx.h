@@ -502,7 +502,8 @@ void le_fx_rack_reset(le_fx_state* fx, int slot);
  * capture: from
  * le_fx_entry_reset's state the shift, tone and mix smoothers ramp for
  * ~5 ms from unison and dry, which the live lane was not doing. The mode
- * needs no seeding: a slot just reset takes it within a latency (fx_octaver, #1482).
+ * needs no seeding: a slot just reset takes it within a latency (fx_octaver,
+ * #1482).
  *
  * The analysis-hop schedule needs no settling: it follows the clock the
  * render sets (le_fx_state::clock), which reproduces the live one. Caller
