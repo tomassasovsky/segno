@@ -52,6 +52,36 @@ void main() {
       expect(find.text('0.0 dB'), findsNWidgets(3));
     });
 
+    testWidgets('the Harmonizer shows what its mode reads, and follows the '
+        'mode', (tester) async {
+      final params = TrackEffectType.harmonizer.params;
+      Finder param(String key) {
+        final index = params.indexWhere((p) => p.key == key);
+        return find.byKey(Key('fx_pedal_param_$index'));
+      }
+
+      final scale = BuiltInEffect(type: TrackEffectType.harmonizer);
+      await pump(tester, scale);
+
+      expect(param('harm_key'), findsOneWidget);
+      expect(param('voice_1_interval'), findsOneWidget);
+      expect(param('voice_1_chord_interval'), findsNothing);
+
+      await pump(
+        tester,
+        BuiltInEffect(
+          type: TrackEffectType.harmonizer,
+          params: [0, ...scale.params.skip(1)],
+        ),
+      );
+
+      expect(param('harm_mode'), findsOneWidget);
+      expect(param('harm_key'), findsNothing);
+      expect(param('harm_scale'), findsNothing);
+      expect(param('voice_1_interval'), findsNothing);
+      expect(param('voice_1_chord_interval'), findsOneWidget);
+    });
+
     testWidgets('an EQ that is not a rack module shows every parameter', (
       tester,
     ) async {

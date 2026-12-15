@@ -107,7 +107,8 @@ List<int> fxStompKnobs(
 /// Ed's Rack's four-band EQ lists every band's cut, gain, frequency and Q,
 /// so its first six are the low band and a mid. Its module face shows the
 /// four band gains, which is what every other four-band EQ variant shows,
-/// and the two cuts.
+/// and the two cuts. The Harmonizer lists its choices first; its pedal shows
+/// the levels, which count in both of its modes.
 const Map<String, Set<String>> kFxStompKnobKeys = {
   'Four-band EQ': {
     'low_cut',
@@ -117,6 +118,7 @@ const Map<String, Set<String>> kFxStompKnobKeys = {
     'high_gain',
     'high_cut',
   },
+  'Harmonizer': {'lead_level', 'harm_level', 'voice_1_level', 'voice_2_level'},
 };
 
 /// Where a knob points when the pedal does not show its settings
