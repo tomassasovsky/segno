@@ -33,6 +33,7 @@
 #include "engine_core.h" /* le_push, valid_channel, le_lanes_active, le_*_reset */
 #include "engine_fx.h"   /* LE_PV_N / LE_PV_BINS */
 #include "engine_heard.h" /* the heard image (#1713) */
+#include "engine_instruments.h" /* le_instrument_requested (SEG-109) */
 #include "engine_private.h"
 #include "engine_internal.h"
 #include "engine_prefault.h" /* the background prefaulter (#900) */
@@ -351,7 +352,7 @@ static void le_track_prefault_take(le_engine* e, int32_t channel,
   const int32_t master = load_i32(&e->a_master_len);
   const int over = master > 0 && !loop_top;
   const int32_t at = over ? load_i32(&e->a_master_pos) : 0;
-  const int32_t k = le_effective_multiple(e, channel);
+  const int32_t k = le_effective_multiple(e);
   const int64_t wrap64 = over && k >= 1 ? (int64_t)k * master : 0;
   int32_t from = over ? at - le_write_margin(e) : 0;
   if (from < 0) from = 0;
@@ -740,7 +741,7 @@ static int le_capture_may_overdub(le_engine* engine, int32_t channel,
                                   int has_master) {
   if (engine->rec_dub) return 1;
   if (!has_master) return 0;
-  return le_effective_multiple(engine, channel) > 0;
+  return le_effective_multiple(engine) > 0;
 }
 
 /* Pushes onto the redo stack, refusing rather than running off the end.
@@ -2255,9 +2256,10 @@ static int32_t le_record_preflight(le_engine* e, int channel,
       const int input = load_i32(&e->tracks[channel].lanes[l].a_input_channel);
       if (input >= 0 && input < e->in_channels && input < LE_MAX_CHANNELS &&
           !(excluded & (1u << input))) source = 1;
-      /* An instrument slot with a patch is a usable source (#1197). */
+      /* An instrument slot with a patch or a device is a usable source
+       * (#1197, SEG-109). */
       if (input >= LE_INSTRUMENT_SOURCE_BASE && input < LE_MAX_SOURCES &&
-          e->inst_patch_requested[input - LE_INSTRUMENT_SOURCE_BASE] >= 0) source = 1;
+          le_instrument_requested(e, input - LE_INSTRUMENT_SOURCE_BASE)) source = 1;
     }
     if (!source) return LE_ERR_INVALID;
   }
@@ -4357,10 +4359,9 @@ int32_t le_engine_set_sync_tempo(le_engine* engine, int32_t on) {
  * queued commands can change the rig after this gate accepts the request. */
 
 /* Whether the recorded spans fit [mode] as they are (accepted design, slice
- * 2), measured against le_mode_base_channel's base: MULTI needs whole
- * multiples of the shortest take; SYNC/BAND need whole multiples of the
- * primary or the divisions the engine plays (1/2, 1/4); SONG/FREE take
- * anything. */
+ * 2), measured against le_mode_base_channel's base: MULTI needs every take
+ * to have the shortest one's span; SYNC/BAND need 1/2, 1, 2 or 4 times the
+ * primary (le_mode_span_fits); SONG/FREE take anything. */
 /* The control thread's base pick, and the span it picked, from ONE read each.
  *
  * Two things separate it from [le_mode_base_channel], which the audio thread
@@ -4672,23 +4673,6 @@ int32_t le_engine_set_record_start(le_engine* engine, int32_t bars,
     engine->record_start_command = engine->commands_posted;
   }
   return result;
-}
-
-int32_t le_engine_set_track_multiple(le_engine* engine, int32_t channel,
-                                     int32_t multiple) {
-  if (engine == NULL) return LE_ERR_INVALID;
-  if (channel < 0 || channel >= engine->track_count) return LE_ERR_INVALID;
-  /* 0 = inherit the global default; >= 1 fixes the next recording to that many
-   * base loops. Applies to the next finalize; existing content is unchanged. */
-  engine->target_multiple[channel] = multiple < 0 ? 0 : multiple;
-  return LE_OK;
-}
-
-int32_t le_engine_set_default_multiple(le_engine* engine, int32_t multiple) {
-  if (engine == NULL) return LE_ERR_INVALID;
-  /* 0 = auto (round up on stop); >= 1 fixes inheriting tracks to K base loops. */
-  engine->default_multiple = multiple < 0 ? 0 : multiple;
-  return LE_OK;
 }
 
 /* ---- track length presets (A6, D17; see segno_engine_api.h's section doc for
@@ -5942,7 +5926,7 @@ void le_perf_capture_sets(le_engine* e, uint64_t* heard, uint64_t* raw) {
   for (int32_t c = 0; c < LE_MAX_SOURCES; ++c) {
     if (c < LE_INSTRUMENT_SOURCE_BASE
             ? c >= limit || (excluded & (1u << c)) != 0
-            : e->inst_patch_requested[c - LE_INSTRUMENT_SOURCE_BASE] < 0) {
+            : !le_instrument_requested(e, c - LE_INSTRUMENT_SOURCE_BASE)) {
       continue;
     }
     *raw |= UINT64_C(1) << c;

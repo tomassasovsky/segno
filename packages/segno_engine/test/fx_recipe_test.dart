@@ -17,6 +17,35 @@ void main() {
     expect(image.laneFx.clear, throwsUnsupportedError);
   });
 
+  test('a monitor chain takes every monitored source, an instrument slot '
+      'included (#1197)', () {
+    final engine = MockAudioEngine()..start(const EngineConfig());
+    addTearDown(engine.dispose);
+    final recipe = FxRecipe(
+      slots: [
+        FxRecipeSlot(type: TrackEffectType.drive, params: [0, 0.5]),
+      ],
+    );
+    expect(
+      engine.setFxRecipe(
+        owner: FxOwner.monitor,
+        recipe: recipe,
+        revision: 1,
+        channel: kInstrumentSourceBase,
+      ),
+      EngineResult.ok,
+    );
+    expect(
+      engine.setFxRecipe(
+        owner: FxOwner.monitor,
+        recipe: recipe,
+        revision: 2,
+        channel: kMaxMonitoredInputs,
+      ),
+      EngineResult.invalid,
+    );
+  });
+
   test(
     'invalid channel gain refuses a replacement and retains its revision',
     () {

@@ -235,11 +235,11 @@ static inline void le_plane_copy_wrapped(float* dst, const float* src,
 }
 
 /* Whether a recalled track of `len` frames fits a Session's `base`: a whole
- * multiple, or exactly half or a quarter of it (a Sync division, #1168). */
+ * multiple, or exactly half of it (a Sync division, #1168; SEG-200 dropped
+ * the quarter). The commit then checks the mode's own span rule. */
 static inline int le_session_length_fits(int32_t base, int32_t len) {
   if (base <= 0 || len <= 0) return 0;
-  return len % base == 0 || (int64_t)len * 2 == base ||
-         (int64_t)len * 4 == base;
+  return len % base == 0 || (int64_t)len * 2 == base;
 }
 
 /* What a length edit or its Undo/Redo (#1168) makes of one track: the new

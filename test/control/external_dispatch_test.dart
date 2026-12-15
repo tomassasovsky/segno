@@ -623,6 +623,8 @@ void main() {
         PairBalanceTarget(:final input) => mix.inputSetup.pairs[input] ?? 0,
         OutputLevelTarget(:final bus) => mix.outputSetup.of(bus).level,
         OutputBalanceTarget(:final bus) => mix.outputSetup.of(bus).balance,
+        InstrumentLevelTarget() ||
+        InstrumentPanTarget() => throw StateError('not a physical control'),
       };
 
   for (final target in const <MixValueTarget>[

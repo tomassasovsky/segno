@@ -85,6 +85,7 @@ enum _Control {
   soloOff,
   soloToggle,
   clearSolo,
+  retire,
 }
 
 typedef _Target = (_Control, int, int);
@@ -354,13 +355,17 @@ class MixSettingsCoordinator {
     });
   }
 
-  static MixSettingsSnapshot _withValue(
+  MixSettingsSnapshot _withValue(
     MixSettingsSnapshot snapshot,
     MixValueTarget target,
     double normalized,
   ) {
     final value = target.toDomain(normalized);
-    return switch (target) {
+    // An instrument's level or pan writes the slot that holds it now; a
+    // removed instrument's writes nothing (#1197, D7).
+    final resolved = _repository.resolveMixTarget(target);
+    if (resolved == null) return snapshot;
+    return switch (resolved) {
       TrackVolumeTarget(:final channel) => snapshot.copyWith(
         trackLevels: {...snapshot.trackLevels, channel: value},
       ),
@@ -391,32 +396,38 @@ class MixSettingsCoordinator {
           snapshot.outputSetup.of(bus).copyWith(balance: value),
         ),
       ),
+      InstrumentLevelTarget() || InstrumentPanTarget() => snapshot,
     };
   }
 
-  static double _readValue(
-    MixSettingsSnapshot snapshot,
-    MixValueTarget target,
-  ) => target.fromDomain(switch (target) {
-    TrackVolumeTarget(:final channel) => snapshot.trackLevels[channel] ?? 1,
-    LaneVolumeTarget(:final channel, :final lane) =>
-      snapshot.laneLevels[(channel, lane)] ?? 1,
-    MonitorVolumeTarget(:final input) => snapshot.monitorLevels[input] ?? 1,
-    TrackPanTarget(:final channel) => snapshot.trackPans[channel] ?? 0,
-    InputPanTarget(:final input) => snapshot.inputSetup.panOf(input),
-    PairBalanceTarget(:final input) => snapshot.inputSetup.balanceOf(input),
-    OutputLevelTarget(:final bus) => snapshot.outputSetup.of(bus).level,
-    OutputBalanceTarget(:final bus) => snapshot.outputSetup.of(bus).balance,
-  });
+  /// A removed instrument's control reads as the bottom of its travel: it
+  /// has no value, and nothing writes it.
+  double _readValue(MixSettingsSnapshot snapshot, MixValueTarget target) =>
+      switch (_repository.resolveMixTarget(target)) {
+        final resolved? => mixValueIn(snapshot, resolved) ?? 0,
+        null => 0,
+      };
 
   Set<MixValueTarget> _ordinaryTargets(List<_Target> targets) => {
     for (final target in targets)
       ...switch (target.$1) {
         _Control.trackLevel => {TrackVolumeTarget(target.$2)},
         _Control.laneLevel => {LaneVolumeTarget(target.$2, target.$3)},
-        _Control.monitor => {MonitorVolumeTarget(target.$2)},
+        _Control.monitor => {
+          ?_sourceTarget(
+            target.$2,
+            MonitorVolumeTarget.new,
+            InstrumentLevelTarget.new,
+          ),
+        },
         _Control.pan => {TrackPanTarget(target.$2)},
-        _Control.inputPan => {InputPanTarget(target.$2)},
+        _Control.inputPan => {
+          ?_sourceTarget(
+            target.$2,
+            InputPanTarget.new,
+            InstrumentPanTarget.new,
+          ),
+        },
         _Control.balance => {PairBalanceTarget(target.$2)},
         _Control.outputLevel => {OutputLevelTarget(target.$2)},
         _Control.outputBalance => {OutputBalanceTarget(target.$2)},
@@ -429,6 +440,23 @@ class MixSettingsCoordinator {
         _ => <MixValueTarget>{},
       },
   };
+
+  /// The binding target an ordinary edit of [source] moves: a device
+  /// channel's own, or the target of the instrument its slot holds (#1197,
+  /// D7), so a controller bound to the instrument picks the edit up.
+  MixValueTarget? _sourceTarget(
+    int source,
+    MixValueTarget Function(int source) device,
+    MixValueTarget Function(String instrument) instrument,
+  ) {
+    if (source < kInstrumentSourceBase) return device(source);
+    for (final live in _repository.state.liveSources) {
+      if (live.source == source) {
+        if (live.instrument case final id?) return instrument(id);
+      }
+    }
+    return null;
+  }
 
   static const _applied = MixSettingsOutcome(MixSettingsStatus.applied);
 
@@ -929,7 +957,7 @@ class MixSettingsCoordinator {
     required int input,
     required int direction,
   }) {
-    if (!_input(input) || (direction != -1 && direction != 1)) {
+    if (!_source(input) || (direction != -1 && direction != 1)) {
       return _reject();
     }
     final gain = _GainEdit((_Control.monitor, input, 0), direction: direction);
@@ -989,7 +1017,7 @@ class MixSettingsCoordinator {
     required int input,
     required double pan,
   }) {
-    if (!_input(input) || !pan.isFinite) return _reject();
+    if (!_source(input) || !pan.isFinite) return _reject();
     return _submit(
       (_Control.inputPan, input, 0),
       (value) => value.copyWith(
@@ -1019,7 +1047,9 @@ class MixSettingsCoordinator {
     required int input,
     required bool selected,
   }) {
-    if (!_track(channel) || !_input(input)) return _reject();
+    if (!_track(channel) || input < 0 || input >= kMaxSources) {
+      return _reject();
+    }
     return _submit(
       (_Control.recordingInput, channel, input),
       (value) => _repository.prepareRecordingInputs(
@@ -1027,6 +1057,28 @@ class MixSettingsCoordinator {
         channel: channel,
         input: input,
         selected: selected,
+      ),
+    );
+  }
+
+  /// Retires instrument [source] (#1197, D7) in one durable/native revision:
+  /// its live level and pan are forgotten, and its routes are cleared except
+  /// on tracks that hold material from it, which keep labelling it (every
+  /// route, without [keepMaterialRoutes]). Refused while a track it feeds is
+  /// waiting to launch or capturing.
+  Future<MixSettingsOutcome> retireSource({
+    required int source,
+    bool keepMaterialRoutes = true,
+  }) {
+    if (source < kInstrumentSourceBase || source >= kMaxSources) {
+      return _reject();
+    }
+    return _submit(
+      (_Control.retire, source, 0),
+      (value) => _repository.prepareRetireSource(
+        value,
+        source: source,
+        keepMaterialRoutes: keepMaterialRoutes,
       ),
     );
   }
@@ -1068,7 +1120,7 @@ class MixSettingsCoordinator {
     required int input,
     required double volume,
   }) {
-    if (!_input(input) || !volume.isFinite || volume < 0 || volume > 1) {
+    if (!_source(input) || !volume.isFinite || volume < 0 || volume > 1) {
       return _reject();
     }
     final gain = _GainEdit((_Control.monitor, input, 0), absolute: volume);
@@ -1223,6 +1275,13 @@ class MixSettingsCoordinator {
   ), (value) => value.copyWith(trackSolos: const {}));
 
   static bool _track(int channel) => channel >= 0 && channel < 8;
+
+  /// A device channel: trim, pairs and balance stay physical (#1197, D3).
   static bool _input(int input) => input >= 0 && input < kMaxChannels;
+
+  /// A source a live level or pan may name: any device channel (a jack the
+  /// device lacks keeps its preferences), or an instrument slot that holds an
+  /// instrument.
+  bool _source(int input) => _input(input) || _repository.isSource(input);
   static bool _output(int bus) => bus >= 0 && bus < kMaxOutputBuses;
 }

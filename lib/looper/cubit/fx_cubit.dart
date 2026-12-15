@@ -87,10 +87,7 @@ class FxCubit({
     final trackExists = rig.tracks.any((track) => track.channel == index);
     return switch (address.stage) {
       FxStage.input =>
-        !_persistence.inputRestoreFailed &&
-                index >= 0 &&
-                index < rig.status.inputChannels &&
-                (rig.status.excludedInputMask & (1 << index)) == 0
+        !_persistence.inputRestoreFailed && _isLiveInput(rig, index)
             ? _repository.monitorEffects(index)
             : null,
       FxStage.loop =>
@@ -107,6 +104,21 @@ class FxCubit({
             ? _repository.outputEffects(index)
             : null,
     };
+  }
+
+  /// Whether [index] is a live source the rig has: a jack of the open device
+  /// that is not a loopback capture, or an instrument slot that holds an
+  /// instrument (#1197). A removed instrument has no live chain to edit.
+  static bool _isLiveInput(LooperState rig, int index) {
+    if (index < 0) return false;
+    if (index < kMaxChannels) {
+      return index < rig.status.inputChannels &&
+          (rig.status.excludedInputMask & (1 << index)) == 0;
+    }
+    return rig.liveSources.any(
+      (source) =>
+          source.source == index && source.kind == LiveSourceKind.instrument,
+    );
   }
 
   bool _sameRig(int generation, int session) =>

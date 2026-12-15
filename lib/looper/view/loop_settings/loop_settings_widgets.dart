@@ -1134,6 +1134,16 @@ class _LoopStepperState extends State<LoopStepper> {
   }
 }
 
+/// The fills a [LoopSlider] is drawn in.
+enum LoopSliderTone {
+  /// The surface fill with a hairline, for a page of the settings frame.
+  surface,
+
+  /// The panel slider (the Instruments page, pen 54): the panel slider's
+  /// ground lined with the panel line, its fill, and its bright edge.
+  panel,
+}
+
 /// The pen's 56 px slider. Touch commits on release; Enter begins a
 /// keyboard/encoder draft, arrows preview it, Enter commits, and Back cancels.
 class LoopSlider extends StatefulWidget {
@@ -1150,11 +1160,15 @@ class LoopSlider extends StatefulWidget {
     this.keyboardStep = 0.01,
     this.max = 1,
     this.enabled = true,
+    this.tone = LoopSliderTone.surface,
     super.key,
   });
 
   /// The track's height, for a page that lines a label up with it.
   static const double height = 56;
+
+  /// The fills the slider is drawn in.
+  final LoopSliderTone tone;
 
   /// Position in `0..1`.
   final double value;
@@ -1312,6 +1326,7 @@ class _LoopSliderState extends State<LoopSlider> {
     final surface = context.surface;
     final width = widget.width;
     final enabled = widget.enabled;
+    final panel = widget.tone == LoopSliderTone.panel;
     final clamped = (_keyboardDraft ?? _touchPreview ?? widget.value).clamp(
       0.0,
       widget.max,
@@ -1388,11 +1403,15 @@ class _LoopSliderState extends State<LoopSlider> {
                     width: width,
                     height: LoopSlider.height,
                     decoration: BoxDecoration(
-                      color: surface.surface,
-                      borderRadius: BorderRadius.circular(12),
+                      color: panel
+                          ? surface.panelSliderGround
+                          : surface.surface,
+                      borderRadius: BorderRadius.circular(panel ? 5 : 12),
                       border: Border.all(
                         color: focused
                             ? surface.encoderFocus
+                            : panel
+                            ? surface.menuArtLine
                             : surface.borderHairline,
                         width: focused ? 3 : 1,
                       ),
@@ -1405,14 +1424,22 @@ class _LoopSliderState extends State<LoopSlider> {
                           top: 0,
                           bottom: 0,
                           width: (width - 2) * clamped,
-                          child: ColoredBox(color: surface.controlStrong),
+                          child: ColoredBox(
+                            color: panel
+                                ? surface.panelSliderFill
+                                : surface.controlStrong,
+                          ),
                         ),
                         Positioned(
                           left: (width - 2) * clamped,
                           top: 0,
                           bottom: 0,
                           width: 2,
-                          child: ColoredBox(color: surface.textSecondary),
+                          child: ColoredBox(
+                            color: panel
+                                ? surface.panelSliderEdge
+                                : surface.textSecondary,
+                          ),
                         ),
                       ],
                     ),

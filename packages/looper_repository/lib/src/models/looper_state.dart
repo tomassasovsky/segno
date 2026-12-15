@@ -4,6 +4,7 @@ import 'package:looper_repository/src/models/engine_status.dart';
 import 'package:looper_repository/src/models/fx_address.dart';
 import 'package:looper_repository/src/models/fx_chain_envelope.dart';
 import 'package:looper_repository/src/models/input_setup.dart';
+import 'package:looper_repository/src/models/live_source.dart';
 import 'package:looper_repository/src/models/looper_values.dart';
 import 'package:looper_repository/src/models/output_setup.dart';
 import 'package:looper_repository/src/models/track.dart';
@@ -55,6 +56,7 @@ class LooperState extends Equatable {
     this.undoableClear = UndoableClear.none,
     this.editedSinceClear = const {},
     this.outputFxWaiting = const [],
+    this.liveSources = const [],
   });
 
   /// Master loop transport.
@@ -102,6 +104,13 @@ class LooperState extends Equatable {
   /// with that output opens (#1421). Empty while no device is open, and for
   /// those the player dismissed the notice about since the device opened.
   final List<int> outputFxWaiting;
+
+  /// Every source a lane or a live monitor can name (#1197): the open
+  /// device's channels, then the instrument slots that hold an instrument,
+  /// with their names, then the removed instruments a lane still routes, as
+  /// unavailable. Empty sources (an unused slot, a jack the device lacks) are
+  /// not listed.
+  final List<LiveSource> liveSources;
 
   /// What the chromatic tuner hears on its armed input. Disarmed by default,
   /// and disarmed costs nothing — the engine gates detection on the arm.
@@ -210,6 +219,19 @@ class LooperState extends Equatable {
   /// The first track (back-compat convenience for single-track callers).
   Track get track => tracks.isNotEmpty ? tracks.first : const Track();
 
+  /// Whether an Auto live monitor on source [input] opens now: a lane fed
+  /// by it sits on a track that is armed (`pending`) or capturing. One input
+  /// can feed lanes on several tracks, so any of them opens it.
+  bool autoMonitorArms(int input) {
+    for (final track in tracks) {
+      if (!track.pending && !track.isCapturing) continue;
+      for (final lane in track.lanes) {
+        if (lane.inputChannel == input) return true;
+      }
+    }
+    return false;
+  }
+
   /// Whether any track holds recorded audio.
   bool get hasContent => tracks.any((t) => t.hasContent);
 
@@ -314,5 +336,6 @@ class LooperState extends Equatable {
     undoableClear,
     editedSinceClear,
     outputFxWaiting,
+    liveSources,
   ];
 }

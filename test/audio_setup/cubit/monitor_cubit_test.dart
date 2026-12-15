@@ -1571,6 +1571,34 @@ void main() {
     );
 
     blocTest<MonitorCubit, MonitorState>(
+      "load restores an instrument source's Hear live and level (#1197)",
+      setUp: () async {
+        await settings.saveMonitorInputMode(kMaxSources - 1, mode: 'on');
+        await settings.saveMonitorVolume(kMaxSources - 1, 0.75);
+      },
+      build: build,
+      act: (cubit) => cubit.load(),
+      verify: (cubit) {
+        final monitor = cubit.state.forInput(kMaxSources - 1);
+        expect(monitor.mode, MonitorMode.on);
+        expect(monitor.volume, 0.75);
+        verify(
+          () => repository.setMonitorInputMode(
+            input: kMaxSources - 1,
+            mode: MonitorMode.on,
+          ),
+        ).called(1);
+        verify(
+          () => repository.setMixSettings(
+            trackPans: const {},
+            inputSetup: const InputSetup.empty(),
+            monitorLevels: const {kMaxSources - 1: 0.75},
+          ),
+        ).called(1);
+      },
+    );
+
+    blocTest<MonitorCubit, MonitorState>(
       'load restores multiple monitor levels in one confirmed mix request',
       setUp: () async {
         await settings.saveMonitorVolume(0, 0.4);

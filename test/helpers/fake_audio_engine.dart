@@ -780,30 +780,12 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
     return EngineResult.ok;
   }
 
-  /// Per-track forced multiples passed to [setTrackMultiple].
-  final Map<int, int> trackMultiple = {};
-
-  /// The last value passed to [setDefaultMultiple].
-  int? lastDefaultMultiple;
-
   /// The last values passed to [setRecDub] / [setRecordStartSettings].
   bool? lastRecDub;
   bool? lastAutoRecord;
 
   /// The last value passed to [setMasterGain].
   double? lastMasterGain;
-
-  @override
-  EngineResult setTrackMultiple({required int channel, required int multiple}) {
-    trackMultiple[channel] = multiple;
-    return EngineResult.ok;
-  }
-
-  @override
-  EngineResult setDefaultMultiple({required int multiple}) {
-    lastDefaultMultiple = multiple;
-    return EngineResult.ok;
-  }
 
   @override
   EngineResult setRecDub({required bool enabled}) {
@@ -1482,8 +1464,13 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
   /// Per-input monitor mute passed to [setMonitorInputMute].
   final Map<int, bool> monitorMute = {};
 
+  /// What [setMonitorInputMute] answers; anything but ok is a refusal that
+  /// changes nothing.
+  EngineResult monitorMuteResult = EngineResult.ok;
+
   @override
   EngineResult setMonitorInputMute({required int input, required bool muted}) {
+    if (!monitorMuteResult.isOk) return monitorMuteResult;
     monitorMute[input] = muted;
     return EngineResult.ok;
   }

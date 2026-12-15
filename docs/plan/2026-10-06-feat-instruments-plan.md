@@ -1404,7 +1404,27 @@ NON-GOALS:
 VERIFICATION COMMAND: /Users/Tomas/development/flutter/bin/flutter test && dart analyze --fatal-infos lib test packages && bloc lint lib test packages
 ```
 
-### Part 4. One capture per device (about 350 production lines)
+### Part 4. One capture per device (built: branch `feat/instruments-midi-capture-p4`)
+
+**Built (2026-12-09).** Each `MidiClient` the composition root builds
+records its open port in one `OpenMidiCaptures` (segno_engine, constructed
+in `run_segno.dart`): listed after a successful open with a new generation,
+removed before the close, reopen or dispose that ends it, delivered
+synchronously. `InstrumentRepository` takes that object through its
+constructor, gives each open device an enabled instrument names the lowest
+engine port that no device holds and the engine's current table does not
+still route (so a new device never plays an old route's instrument),
+attaches the capture once the first epoch is seen, detaches the port when
+the capture closes or no instrument plays from it any more, attaches every
+port again on a new synth epoch, and projects
+`InstrumentsState.disconnected` from whether the device's capture is open.
+An open device that found no free port yet is reported as a
+`RouteProblemKind.noPort` problem until a later pass gives it one.
+`setPorts` is gone. Neither repository imports the other, and neither
+repository's main library exposes `MidiCaptureHandle`. The handle is
+reachable as `OpenMidiCapture.handle` through `midi_device_repository`'s
+`system.dart`, which exports `OpenMidiCaptures` for the composition root
+only; `MidiDeviceRepository` itself is unchanged.
 
 **Update (#1040, 2026-11-03).** The registry below now exists:
 `MidiDeviceRepository` captures every plugged-in device, one
@@ -1446,6 +1466,18 @@ VERIFICATION COMMAND: /Users/Tomas/development/flutter/bin/flutter test && dart 
 ```
 
 ### Part 5. Session recall (about 500 production lines; before Parts 6 and 7a, review H5)
+
+**Built (`feat/instruments-session-recall-p5`, session schema 20).** The
+session stores `instruments` as `{definitions, tombstones}`
+(`SessionInstruments`, plain values in `session_repository`, mapped in
+`session_mapping.dart`); the 19 → 20 step fills it empty. An Open installs the
+instruments through their owner after the mix is written and before
+`applySession`; a failed write rolls the mix back and leaves the instruments
+as they were, and a failed apply puts the previous instruments back with the
+mix. Instruments whose sound the build lacks are named in
+`SessionState.unavailableInstruments`. The session boot image now covers
+every source: an instrument slot the rig has no monitor for has its saved
+monitor cleared. New session keeps the instruments (`Session.forNewLoop`).
 
 D7. `Session.instruments` (definitions and tombstones as in §3); lane routes
 and monitors accept sources up to 39 (`session.dart:825` and the monitor
@@ -1565,6 +1597,12 @@ numeric entry or the touch keyboard, View C3–C5 paging. Outer Done/Cancel is
 atomic and Cancel discards nested edits (`:373-376`). Learn reads the
 device's messages from the registry (Part 4). The computer-key handler and
 its stuck-key rules (D9, M8).
+
+Known gap from Part 7a: a MIDI controller's sustain pedal (CC64) is held
+in the engine, so the Instruments card's feedback line does not show
+"Sustain" for it; only Dart's own sustain contributors (touch, computer
+keys, actions) reach `InstrumentsState.sustained`. Part 7b reports the
+engine's held sustain per slot to that line.
 
 Tests: sheet cubits (Cancel discards a remap added inside, Done publishes one
 compiled table, out-of-range fields clamp with the encoder); Learn of a pad

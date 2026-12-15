@@ -1,0 +1,274 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:isolate';
+import 'dart:typed_data';
+
+import 'package:ableton_preset/src/ableton_preset.dart';
+import 'package:ableton_preset/src/preset_reader.dart';
+import 'package:meta/meta.dart';
+import 'package:path/path.dart' as p;
+
+/// One preset file in a library.
+final class LibraryEntry {
+  /// An entry for the file at [path].
+  const new({
+    required this.path,
+    required this.name,
+    required this.folderPath,
+    this.preset,
+    this.error,
+  });
+
+  /// The file's path.
+  final String path;
+
+  /// The preset's name (the file name without its extension).
+  final String name;
+
+  /// The folders between the library's root and the file, outermost first.
+  final List<String> folderPath;
+
+  /// The preset as read; null when the file could not be read.
+  final AbletonPreset? preset;
+
+  /// Why the file could not be read; null when [preset] was read.
+  final AbletonPresetException? error;
+
+  /// The preset's device; null when unreadable.
+  String? get device => preset?.device;
+
+  /// Whether the preset is one device or a rack; null when unreadable.
+  PresetKind? get kind => preset?.kind;
+}
+
+/// Thrown by [PresetLibrary.scan] when it was asked to stop: nothing it
+/// read is returned.
+final class PresetScanStopped implements Exception {
+  /// A stopped scan.
+  const new();
+}
+
+/// The presets under one folder (a USB drive, Internal, or Live's own
+/// `Ableton Live Devices`).
+final class PresetLibrary {
+  /// A library of [entries].
+  const new(this.entries);
+
+  /// Folders a drive's or a system's own housekeeping keeps, never presets:
+  /// Windows' recycle bins and restore data, and the folder `fsck` fills.
+  /// Matched without regard to case.
+  static const Set<String> systemFolders = {
+    r'$recycle.bin',
+    'recycler',
+    'recycled',
+    'system volume information',
+    'lost+found',
+    'found.000',
+  };
+
+  /// Walks [root] and reads every `.adv` and `.adg` under it, each file
+  /// once. Hidden files and folders (names starting with `.`, such as the
+  /// `._` files macOS leaves on FAT drives), [systemFolders], links,
+  /// folders that cannot be listed, and entries a listing reports as an
+  /// error are skipped; the rest of that folder is still walked. Entries
+  /// come in path order.
+  ///
+  /// Each file is open only while its bytes are read, on this isolate; the
+  /// bytes are unzipped and parsed on another, a batch at a time. [stopped]
+  /// is asked before each listing, each file and each batch: once it says
+  /// true the walk lets go of the folder it lists and throws
+  /// [PresetScanStopped], holding nothing open. [stopRequested] completing
+  /// does the same at once, even while a batch is being decoded: that
+  /// batch's result is dropped. [filesRead] is called once the last file
+  /// has been read, before the last batch is decoded, so the caller can let
+  /// go of the folder's volume early.
+  ///
+  /// [runElsewhere] runs a batch's decoding; a new isolate unless a test
+  /// gives another.
+  static Future<PresetLibrary> scan(
+    Directory root, {
+    bool Function()? stopped,
+    Future<void>? stopRequested,
+    void Function()? filesRead,
+    @visibleForTesting DecodeRunner runElsewhere = _onNewIsolate,
+  }) async {
+    var asked = false;
+    unawaited(stopRequested?.then((_) => asked = true));
+    final walk = _Walk(
+      () => asked || (stopped?.call() ?? false),
+      stopRequested,
+      runElsewhere,
+    );
+    await walk.folder(root, const []);
+    filesRead?.call();
+    await walk.flush();
+    return PresetLibrary(List.unmodifiable(walk.entries));
+  }
+
+  /// Every preset file found, in path order.
+  final List<LibraryEntry> entries;
+
+  /// The readable entries grouped by device, each group in path order (so
+  /// Live's folders stay together).
+  Map<String, List<LibraryEntry>> get byDevice {
+    final groups = <String, List<LibraryEntry>>{};
+    for (final entry in entries) {
+      final device = entry.device;
+      if (device != null) (groups[device] ??= []).add(entry);
+    }
+    return groups;
+  }
+}
+
+/// Runs [decode], a batch's decoding, away from the caller's isolate.
+typedef DecodeRunner = Future<List<LibraryEntry>> Function(
+  List<LibraryEntry> Function() decode,
+);
+
+Future<List<LibraryEntry>> _onNewIsolate(
+  List<LibraryEntry> Function() decode,
+) => Isolate.run(decode);
+
+/// One file read, waiting to be decoded: its bytes, or why they could not
+/// be read.
+typedef _Read = ({
+  String path,
+  String name,
+  List<String> folders,
+  Uint8List? bytes,
+  AbletonPresetException? error,
+});
+
+/// One walk of a library: what was found so far, and the files read but
+/// not yet decoded.
+final class _Walk {
+  new(this._stopped, this._stopRequested, this._runElsewhere);
+
+  final bool Function() _stopped;
+  final Future<void>? _stopRequested;
+  final DecodeRunner _runElsewhere;
+  final entries = <LibraryEntry>[];
+  final _pending = <_Read>[];
+  var _pendingBytes = 0;
+
+  /// The most files, and bytes, decoded in one batch.
+  static const _batchFiles = 64;
+  static const int _batchBytes = 8 << 20;
+
+  void _check() {
+    if (_stopped()) throw const PresetScanStopped();
+  }
+
+  Future<void> folder(Directory directory, List<String> folders) async {
+    _check();
+    // A listing reports a folder it cannot open, or an entry it cannot
+    // stat, as an error event and goes on; the entries it did list are
+    // walked. A stop ends the listing, which closes the folder.
+    final children = <FileSystemEntity>[];
+    await directory
+        .list(followLinks: false)
+        .handleError(
+          (Object _) {},
+          test: (error) => error is FileSystemException,
+        )
+        .takeWhile((_) => !_stopped())
+        .forEach(children.add);
+    _check();
+    children.sort((a, b) => a.path.compareTo(b.path));
+    for (final child in children) {
+      final base = p.basename(child.path);
+      if (base.startsWith('.')) continue;
+      if (child is Directory) {
+        if (PresetLibrary.systemFolders.contains(base.toLowerCase())) continue;
+        // Shared by every entry in that folder, so no one can change it.
+        await folder(child, List.unmodifiable([...folders, base]));
+      } else if (child is File) {
+        final extension = p.extension(base).toLowerCase();
+        if (extension != '.adv' && extension != '.adg') continue;
+        await _file(child, folders);
+      }
+    }
+  }
+
+  Future<void> _file(File file, List<String> folders) async {
+    _check();
+    Uint8List? bytes;
+    AbletonPresetException? error;
+    try {
+      bytes = await AbletonPresetReader.load(file);
+    } on AbletonPresetException catch (failure) {
+      error = failure;
+    }
+    _pending.add((
+      path: file.path,
+      name: p.basenameWithoutExtension(file.path),
+      folders: folders,
+      bytes: bytes,
+      error: error,
+    ));
+    _pendingBytes += bytes?.length ?? 0;
+    if (_pending.length >= _batchFiles || _pendingBytes >= _batchBytes) {
+      await flush();
+    }
+  }
+
+  /// Decodes the files read so far, off this isolate.
+  Future<void> flush() async {
+    _check();
+    if (_pending.isEmpty) return;
+    final batch = List.of(_pending);
+    _pending.clear();
+    _pendingBytes = 0;
+    final decoded = _decodeElsewhere(batch, _runElsewhere);
+    final stop = _stopRequested;
+    // A stop does not wait for the batch: its result is dropped.
+    entries.addAll(
+      stop == null
+          ? await decoded
+          : await Future.any([
+              decoded,
+              stop.then<List<LibraryEntry>>(
+                (_) => throw const PresetScanStopped(),
+              ),
+            ]),
+    );
+    _check();
+  }
+}
+
+/// [batch] decoded by [run]. Kept apart from the walk, so the closure sent
+/// to another isolate holds the batch and nothing else.
+Future<List<LibraryEntry>> _decodeElsewhere(
+  List<_Read> batch,
+  DecodeRunner run,
+) => run(() => [for (final read in batch) _decode(read)]);
+
+LibraryEntry _decode(_Read read) {
+  if (read.bytes case final bytes?) {
+    try {
+      return LibraryEntry(
+        path: read.path,
+        name: read.name,
+        folderPath: read.folders,
+        preset: AbletonPresetReader.decode(
+          bytes,
+          name: read.name,
+          folderPath: read.folders,
+        ),
+      );
+    } on AbletonPresetException catch (error) {
+      return LibraryEntry(
+        path: read.path,
+        name: read.name,
+        folderPath: read.folders,
+        error: error,
+      );
+    }
+  }
+  return LibraryEntry(
+    path: read.path,
+    name: read.name,
+    folderPath: read.folders,
+    error: read.error,
+  );
+}

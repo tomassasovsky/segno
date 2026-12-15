@@ -111,7 +111,6 @@ void main() {
     syncTempo: false,
     recDub: true,
     autoRecord: true,
-    defaultMultiple: 3,
     // The pedal remap (schema v6) — opaque here exactly like the chain
     // strings above; a binding-set shape stands in for the real
     // `PedalBindingSet.encode()` output the control layer produces.
@@ -497,10 +496,10 @@ void main() {
       );
     });
 
-    test('serializes the manifest version (v19) and the grid in beats', () {
+    test('serializes the manifest version (v22) and the grid in beats', () {
       final json = session.toJson();
       expect(json['version'], Session.formatVersion);
-      expect(json['version'], 19);
+      expect(json['version'], 22);
       // Constructed with bars only, the beats are the bars' (#1168).
       expect(json['loopBeats'], session.loopBars * session.tsNum);
       expect(json['baseLengthFrames'], 96000);
@@ -622,6 +621,381 @@ void main() {
             () => Session.fromJson({...withBacking.toJson(), 'clickPan': pan}),
             throwsFormatException,
             reason: '$pan',
+          );
+        }
+      });
+    });
+
+    group('instruments (schema 20, #1197)', () {
+      const pad = SessionInstrument(
+        id: 'a1-0',
+        slot: 1,
+        name: 'Pad',
+        sound: SessionPatchSound(soundId: 'pad', params: [42, 60, 72.5]),
+        midi: SessionMidiInput(
+          enabled: true,
+          deviceId: 'usb:1234:5678:Keystation',
+          channel: 2,
+          low: 48,
+          high: 84,
+          remaps: [
+            SessionNoteRemap(
+              trigger: 'controller',
+              number: 64,
+              channel: 2,
+              notes: [60, 64, 67],
+            ),
+            SessionNoteRemap(trigger: 'note', number: 36, notes: [48]),
+          ],
+        ),
+        keys: SessionComputerKeys(
+          enabled: true,
+          mappings: [
+            SessionKeyMapping(key: 'A', notes: [60]),
+            SessionKeyMapping(key: 'S', notes: [62, 66]),
+          ],
+        ),
+        buttonNotes: [48, 55, 64],
+      );
+      const bass = SessionInstrument(
+        id: 'a1-1',
+        slot: 0,
+        name: 'Bass',
+        sound: SessionPatchSound(
+          soundId: 'a sound this build lacks',
+          params: [0, 100, 50],
+        ),
+        midi: SessionMidiInput(enabled: false, low: 0, high: 127),
+        keys: SessionComputerKeys(enabled: false, mappings: []),
+        buttonNotes: [60],
+      );
+      const instruments = SessionInstruments(
+        definitions: [pad, bass],
+        tombstones: [SessionTombstone(slot: 7, name: 'Electric keys')],
+      );
+      final withInstruments = Session.fromJson({
+        ...session.toJson(),
+        'instruments': jsonDecode(jsonEncode(instruments.toJson())),
+      });
+
+      test('round-trip every instrument and tombstone field, a sound this '
+          'build lacks included', () {
+        expect(withInstruments.instruments, instruments);
+        final written = jsonEncode(withInstruments.toJson());
+        final reloaded = Session.fromJson(
+          jsonDecode(written) as Map<String, dynamic>,
+        );
+        expect(reloaded, withInstruments);
+        expect(jsonEncode(reloaded.toJson()), written);
+        expect(
+          reloaded.instruments.definitions.first.midi.remaps.last.channel,
+          isNull,
+        );
+      });
+
+      test('take part in equality, field by field', () {
+        expect(withInstruments, isNot(session));
+        for (final other in [
+          const SessionInstruments(definitions: [pad]),
+          const SessionInstruments(
+            definitions: [pad, bass],
+            tombstones: [SessionTombstone(slot: 7, name: 'Keys')],
+          ),
+          SessionInstruments(
+            definitions: [
+              pad,
+              SessionInstrument(
+                id: bass.id,
+                slot: bass.slot,
+                name: bass.name,
+                sound: bass.sound,
+                midi: const SessionMidiInput(
+                  enabled: false,
+                  low: 0,
+                  high: 127,
+                  deviceId: 'other',
+                ),
+                keys: bass.keys,
+                buttonNotes: bass.buttonNotes,
+              ),
+            ],
+            tombstones: instruments.tombstones,
+          ),
+        ]) {
+          expect(other, isNot(instruments));
+        }
+        expect(
+          SessionInstruments.fromJson(
+            jsonDecode(jsonEncode(instruments.toJson())),
+          ).hashCode,
+          instruments.hashCode,
+        );
+      });
+
+      test('the default is none, written with both keys', () {
+        expect(session.instruments, const SessionInstruments());
+        expect(session.toJson()['instruments'], {
+          'definitions': <Object>[],
+          'tombstones': <Object>[],
+        });
+      });
+
+      test('a lane route and a live monitor on source 33 round-trip', () {
+        final routed = Session.fromJson({
+          ...withInstruments.toJson(),
+          'laneInputs': const {'0.1': 33, '1.0': 39},
+          'monitors': const [
+            {
+              'input': 33,
+              'mode': 'on',
+              'outputMask': 3,
+              'volume': 0.75,
+              'muted': false,
+              'encoded': '',
+            },
+          ],
+          'inputSetup': const {
+            'pan': {'33': -0.5},
+          },
+        });
+        final reloaded = Session.fromJson(
+          jsonDecode(jsonEncode(routed.toJson())) as Map<String, dynamic>,
+        );
+        expect(reloaded.laneInputs, {(0, 1): 33, (1, 0): 39});
+        expect(reloaded.monitors.single.input, 33);
+        expect(reloaded.inputSetup.pan, {33: -0.5});
+        expect(reloaded, routed);
+        expect(
+          () => Session.fromJson({
+            ...session.toJson(),
+            'laneInputs': const {'0.0': 40},
+          }),
+          throwsFormatException,
+        );
+      });
+
+      test('refuse a malformed block at decode', () {
+        Map<String, dynamic> instrument(Map<String, dynamic> edit) => {
+          ...jsonDecode(jsonEncode(pad.toJson())) as Map<String, dynamic>,
+          ...edit,
+        };
+        Map<String, dynamic> midi(Map<String, dynamic> edit) => instrument({
+          'midi': {...pad.midi.toJson(), ...edit},
+        });
+        for (final block in <Object?>[
+          null,
+          <String, dynamic>{'definitions': <Object>[]},
+          {'definitions': <Object>[], 'tombstones': <Object>[], 'extra': 1},
+          {
+            'definitions': [
+              instrument({
+                'params': <Object>[1, 2],
+              }),
+            ],
+            'tombstones': <Object>[],
+          },
+          {
+            'definitions': [
+              instrument({
+                'params': <Object>[1, 2, 101],
+              }),
+            ],
+            'tombstones': <Object>[],
+          },
+          {
+            'definitions': [
+              instrument({'slot': 8}),
+            ],
+            'tombstones': <Object>[],
+          },
+          {
+            'definitions': [
+              instrument({'id': 7}),
+            ],
+            'tombstones': <Object>[],
+          },
+          {
+            'definitions': [
+              instrument({'colour': 'red'}),
+            ],
+            'tombstones': <Object>[],
+          },
+          {
+            'definitions': [instrument({})..remove('keys')],
+            'tombstones': <Object>[],
+          },
+          {
+            'definitions': [instrument({})..remove('buttonNotes')],
+            'tombstones': <Object>[],
+          },
+          {
+            'definitions': [
+              instrument({
+                'buttonNotes': <Object>['C3'],
+              }),
+            ],
+            'tombstones': <Object>[],
+          },
+          {
+            'definitions': [
+              midi({'channel': '2'}),
+            ],
+            'tombstones': <Object>[],
+          },
+          {
+            'definitions': [
+              midi({
+                'remaps': [
+                  {
+                    'trigger': 'pitchBend',
+                    'number': 1,
+                    'notes': [60],
+                  },
+                ],
+              }),
+            ],
+            'tombstones': <Object>[],
+          },
+          // Two instruments in one slot, or an instrument and a label.
+          {
+            'definitions': [
+              instrument({}),
+              instrument({'id': 'b'}),
+            ],
+            'tombstones': <Object>[],
+          },
+          {
+            'definitions': [instrument({})],
+            'tombstones': [
+              {'slot': 1, 'name': 'Old'},
+            ],
+          },
+          // One id twice.
+          {
+            'definitions': [
+              instrument({}),
+              instrument({'slot': 2}),
+            ],
+            'tombstones': <Object>[],
+          },
+        ]) {
+          expect(
+            () => Session.fromJson({...session.toJson(), 'instruments': block}),
+            throwsFormatException,
+            reason: '$block',
+          );
+        }
+      });
+    });
+
+    group("a device's sound (schema 21, SEG-109)", () {
+      const drift = SessionInstrument(
+        id: 'a1-2',
+        slot: 2,
+        name: 'Drift bass',
+        sound: SessionAbletonSound(
+          device: 'Drift',
+          preset: 'Bass One',
+          values: {'Filter_Frequency': 440, 'Oscillator1_Type': 2},
+        ),
+        midi: SessionMidiInput(enabled: false, low: 0, high: 127),
+        keys: SessionComputerKeys(enabled: false, mappings: []),
+        buttonNotes: [60],
+      );
+      const unknown = SessionInstrument(
+        id: 'a1-3',
+        slot: 3,
+        name: 'Glass',
+        sound: SessionAbletonSound(
+          device: 'A device this build lacks',
+          preset: 'Glass',
+          values: {},
+        ),
+        midi: SessionMidiInput(enabled: false, low: 0, high: 127),
+        keys: SessionComputerKeys(enabled: false, mappings: []),
+        buttonNotes: [60],
+      );
+      const instruments = SessionInstruments(definitions: [drift, unknown]);
+
+      test('round-trips its device, preset and values as written, a device '
+          'this build lacks included', () {
+        final json = jsonDecode(jsonEncode(drift.toJson())) as Map;
+        expect(json.containsKey('soundId'), isFalse);
+        expect(json.containsKey('params'), isFalse);
+        expect(json['ableton'], {
+          'device': 'Drift',
+          'preset': 'Bass One',
+          'values': {'Filter_Frequency': 440.0, 'Oscillator1_Type': 2.0},
+        });
+        final reloaded = Session.fromJson({
+          ...session.toJson(),
+          'instruments': jsonDecode(jsonEncode(instruments.toJson())),
+        });
+        expect(reloaded.instruments, instruments);
+        expect(
+          SessionInstruments.fromJson(
+            jsonDecode(jsonEncode(instruments.toJson())),
+          ).hashCode,
+          instruments.hashCode,
+        );
+        expect(
+          drift,
+          isNot(
+            SessionInstrument(
+              id: drift.id,
+              slot: drift.slot,
+              name: drift.name,
+              sound: const SessionAbletonSound(
+                device: 'Drift',
+                preset: 'Bass One',
+                values: {'Filter_Frequency': 880, 'Oscillator1_Type': 2},
+              ),
+              midi: drift.midi,
+              keys: drift.keys,
+              buttonNotes: drift.buttonNotes,
+            ),
+          ),
+        );
+      });
+
+      test('refuses a malformed sound at decode', () {
+        Map<String, dynamic> written(Map<String, dynamic> edit) => {
+          ...jsonDecode(jsonEncode(drift.toJson())) as Map<String, dynamic>,
+          ...edit,
+        };
+        Map<String, dynamic> ableton(Map<String, dynamic> edit) => written({
+          'ableton': {
+            ...(drift.sound as SessionAbletonSound).toJson()['ableton']
+                as Map<String, dynamic>,
+            ...edit,
+          },
+        });
+        for (final definition in [
+          // A patch's keys beside a device's sound.
+          written({'soundId': 'pad'}),
+          written({
+            'params': <Object>[1, 2, 3],
+          }),
+          written({'ableton': 'Drift'}),
+          ableton({'preset': 3}),
+          ableton({'device': null}),
+          ableton({'values': <Object>[]}),
+          ableton({
+            'values': {'Filter_Frequency': 'high'},
+          }),
+          ableton({'extra': true}),
+          {...ableton({})}..['ableton'] = <String, dynamic>{'device': 'Drift'},
+        ]) {
+          expect(
+            () => Session.fromJson({
+              ...session.toJson(),
+              'instruments': {
+                'definitions': [definition],
+                'tombstones': const <Object>[],
+              },
+            }),
+            throwsFormatException,
+            reason: '$definition',
           );
         }
       });
@@ -934,7 +1308,6 @@ void main() {
       expect(loaded.syncTempo, isFalse);
       expect(loaded.recDub, isTrue);
       expect(loaded.autoRecord, isTrue);
-      expect(loaded.defaultMultiple, 3);
     });
 
     test('rejects invalid whole-track gain facts', () {
@@ -987,7 +1360,6 @@ void main() {
         'syncTempo': true,
         'recDub': false,
         'autoRecord': false,
-        'defaultMultiple': 2,
         'trackRecordTimingOverrides': {'0': 'bar'},
         'trackOverdubDecayOverrides': {'0': 30},
         'trackOneShotOverrides': {'0': true},
@@ -1517,6 +1889,12 @@ void main() {
         'tempoSource': 'manual',
         'countInBars': 2,
         'pedalBindings': 'remap',
+        'instruments': const {
+          'definitions': <Object>[],
+          'tombstones': [
+            {'slot': 2, 'name': 'Keys'},
+          ],
+        },
       });
 
       final json = source.toJson()

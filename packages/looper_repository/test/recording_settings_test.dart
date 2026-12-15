@@ -501,7 +501,6 @@ void main() {
       ..setTempo(97.5)
       ..setTimeSignature(7, 8)
       ..setRecordTiming(RecordTiming.quarter)
-      ..setDefaultMultiple(multiple: 4)
       ..setDefaultOneShot(oneShot: true)
       ..setOverdubDecay(25)
       ..setRecDub(enabled: true)
@@ -518,7 +517,6 @@ void main() {
     expect(settings.tempoSource, TempoSource.manual);
     expect((settings.tsNum, settings.tsDen), (7, 8));
     expect(settings.recordTiming, RecordTiming.quarter);
-    expect(settings.defaultMultiple, 4);
     expect(settings.defaultOneShot, isTrue);
     expect(settings.overdubDecay, 25);
     expect(settings.recDub, isTrue);

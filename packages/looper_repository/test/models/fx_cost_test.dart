@@ -157,6 +157,7 @@ void main() {
       for (final type in [
         TrackEffectType.overdrive,
         TrackEffectType.distortion,
+        TrackEffectType.vinyl,
       ]) {
         for (final period in [32, 64]) {
           expect(

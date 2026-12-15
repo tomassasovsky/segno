@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 
+import 'package:segno_engine/src/engine_snapshot.dart' show kMaxChannels;
 import 'package:segno_engine/src/fx_recipe.dart';
+import 'package:segno_engine/src/instruments.dart' show kMaxSources;
 
 /// The lowest capture trim, in dB.
 const double kMinInputTrimDb = -24;
@@ -62,10 +64,12 @@ class EngineMixSettings {
   /// Recorded source balance (0..1) and pan, separate from live faders.
   final Map<(int, int), StereoMix> images;
 
-  /// Hardware-input addressed live mix.
+  /// Source addressed live mix: a device channel or an instrument slot
+  /// (#1197, below [kMaxSources]).
   final Map<int, StereoMix> monitors;
 
-  /// Hardware-input addressed capture gain.
+  /// Device-channel addressed capture gain (physical only, below
+  /// [kMaxChannels]).
   final Map<int, double> trims;
 
   /// Whole-track gain after Pre and before Post, independent of part levels.
@@ -77,7 +81,8 @@ class EngineMixSettings {
   /// Destination controls applied at the same publication boundary.
   final Map<int, OutputMix> outputs;
 
-  /// Future capture sources, including inactive lane slots.
+  /// Future capture sources, including inactive lane slots: any source below
+  /// [kMaxSources] (an empty instrument slot records silence), or -1.
   final Map<(int, int), int> laneInputs;
 
   /// Playback destinations, retaining unavailable physical identities.
@@ -94,7 +99,7 @@ class EngineMixSettings {
       revision > 0 &&
       revision <= 0xffffffff &&
       laneInputs.entries.every(
-        (e) => _validLane(e.key) && e.value >= -1 && e.value < 32,
+        (e) => _validLane(e.key) && e.value >= -1 && e.value < kMaxSources,
       ) &&
       laneOutputs.entries.every(
         (e) => _validLane(e.key) && e.value >= 0 && e.value <= 0xffffffff,
@@ -121,12 +126,12 @@ class EngineMixSettings {
             e.value.gain <= 1,
       ) &&
       monitors.entries.every(
-        (e) => e.key >= 0 && e.key < 32 && _validMix(e.value),
+        (e) => e.key >= 0 && e.key < kMaxSources && _validMix(e.value),
       ) &&
       trims.entries.every(
         (e) =>
             e.key >= 0 &&
-            e.key < 32 &&
+            e.key < kMaxChannels &&
             e.value.isFinite &&
             e.value >= 0 &&
             e.value <= _maxInputTrimGain,

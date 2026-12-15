@@ -51,13 +51,18 @@ class FakeMidiBindings implements MidiBindings {
   void Function(int status, int data1, int data2, int timestampMicros)?
   lastOpenedCallback;
 
-  /// The sentinel handle from [le_midi_create] (non-null when allocated).
-  static final Pointer<le_midi> _handle = Pointer<le_midi>.fromAddress(0x4D);
+  static var _created = 0;
+
+  /// The sentinel handle [le_midi_create] returns, one per bindings object,
+  /// so clients built on different bindings hold different captures.
+  final Pointer<le_midi> handle = Pointer<le_midi>.fromAddress(
+    0x4D + 0x10 * _created++,
+  );
 
   @override
   Pointer<le_midi> le_midi_create() {
     calls.add('create');
-    return createReturnsNull ? nullptr : _handle;
+    return createReturnsNull ? nullptr : handle;
   }
 
   @override

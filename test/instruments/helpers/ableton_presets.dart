@@ -1,0 +1,180 @@
+// Live preset listings for the app's tests: presets made here with invented
+// values, never read from a Live preset file (SEG-109's boundary).
+
+import 'dart:async';
+
+import 'package:ableton_preset/ableton_preset.dart';
+import 'package:instrument_repository/instrument_repository.dart';
+
+/// Internal's presets folder in these tests.
+const String internalPresetsRoot = '/presets';
+
+/// The USB drive the tests plug in.
+const DrivePresets stageKit = DrivePresets(
+  generation: 3,
+  label: 'STAGE KIT',
+  path: '/media/stage-kit',
+);
+
+/// One preset a test lists: [device]'s preset [name] in Live folder
+/// [folder] ('' at the top), found at [root] (Internal's, or a drive's
+/// path).
+class FixturePreset {
+  /// Creates a [FixturePreset].
+  const new(
+    this.name, {
+    this.device = 'Drift',
+    this.folder = 'Bass',
+    this.root = internalPresetsRoot,
+    this.rack = false,
+    this.unreadable = false,
+    this.shift = 0,
+  });
+
+  /// The preset's name.
+  final String name;
+
+  /// The device it is for.
+  final String device;
+
+  /// Its Live folder.
+  final String folder;
+
+  /// Where it was found.
+  final String root;
+
+  /// Whether it is a rack (which never plays).
+  final bool rack;
+
+  /// Whether one of its values cannot be read.
+  final bool unreadable;
+
+  /// Moves every invented value up from a quarter of its range.
+  final double shift;
+
+  /// The path it is listed under.
+  String get path => [
+    root,
+    if (folder.isNotEmpty) folder,
+    '$name.${rack ? 'adg' : 'adv'}',
+  ].join('/');
+}
+
+/// Every Drift value [parameters] lists a quarter up its range ([shift]
+/// moves it), as a preset stores it, with the serial number Drift keeps.
+Map<String, StoredValue> driftStored(
+  List<AbletonParameter> parameters, {
+  double shift = 0,
+}) => {
+  for (final p in parameters)
+    p.name: StoredValue(switch (p.kind) {
+      AbletonParameterKind.toggle => shift == 0 ? 'true' : 'false',
+      _ => '${p.settle(p.min + (p.max - p.min) * (0.25 + shift))}',
+    }),
+  'Global_SerialNumber': const StoredValue('1234'),
+};
+
+/// The sound a Drift [FixturePreset] plays.
+AbletonSound driftSoundOf(
+  List<AbletonParameter> parameters,
+  FixturePreset preset,
+) => AbletonSound(
+  device: 'Drift',
+  presetName: preset.name,
+  values: {
+    for (final MapEntry(:key, :value) in driftStored(
+      parameters,
+      shift: preset.shift,
+    ).entries)
+      key: switch (value.raw) {
+        'true' => 1.0,
+        'false' => 0.0,
+        final raw => double.parse(raw),
+      },
+  },
+);
+
+/// A scan that lists [presets] under each root it is given; a root in
+/// [held] is listed once its completer completes.
+PresetScan fixtureScan(
+  List<AbletonParameter> parameters,
+  List<FixturePreset> presets, {
+  Map<String, Completer<void>> held = const {},
+}) => (root, {required stopped, stopRequested, filesRead}) async {
+  await held[root.path]?.future;
+  filesRead?.call();
+  return PresetLibrary([
+    for (final p in presets)
+      if (p.root == root.path)
+        LibraryEntry(
+          path: p.path,
+          name: p.name,
+          folderPath: [if (p.folder.isNotEmpty) p.folder],
+          preset: AbletonPreset(
+            device: p.device,
+            kind: p.rack ? PresetKind.rack : PresetKind.device,
+            name: p.name,
+            folderPath: [if (p.folder.isNotEmpty) p.folder],
+            values: p.device != 'Drift'
+                ? const {}
+                : {
+                    ...driftStored(parameters, shift: p.shift),
+                    if (p.unreadable)
+                      'Filter_Frequency': const StoredValue('loud'),
+                  },
+            unread: const [],
+          ),
+        ),
+  ]);
+};
+
+/// An Ableton library listing [presets] on Internal and, while [drives]
+/// lists it, on [stageKit].
+AbletonLibraryRepository fixtureLibrary(
+  List<AbletonParameter> parameters,
+  List<FixturePreset> presets, {
+  Stream<List<DrivePresets>> drives = const Stream.empty(),
+  Map<String, Completer<void>> held = const {},
+}) => AbletonLibraryRepository(
+  scan: fixtureScan(parameters, presets, held: held),
+  internalRoot: () async => internalPresetsRoot,
+  drives: drives,
+  beginDriveRead: (_) =>
+      (stopRequested: Completer<void>().future, release: () {}),
+);
+
+/// The Bass folder of pen 54's `Ableton presets` card: two of one name in
+/// two places, one rack, one that cannot be read.
+const List<FixturePreset> bassPresets = [
+  FixturePreset('Deep Round'),
+  FixturePreset('Deep Round', root: '/media/stage-kit', shift: 0.1),
+  FixturePreset('Glass Sub', shift: 0.2),
+  FixturePreset('Low Stack', rack: true),
+  FixturePreset('Rubber Low', root: '/media/stage-kit', unreadable: true),
+  FixturePreset('Wide Mono', root: '/media/stage-kit', shift: 0.3),
+];
+
+/// Pen 54's library: Drift's 54 presets in five folders (Bass's from
+/// [bassPresets]), and one preset of each device not supported yet;
+/// [morePlucks] adds Internal presets, so a listing still reading the
+/// drive counts 54 too.
+List<FixturePreset> penLibrary({int morePlucks = 0}) => [
+  ...bassPresets,
+  for (final (folder, count) in [
+    ('Keys', 12),
+    ('Leads', 14),
+    ('Pads', 12),
+    ('Plucks', 10 + morePlucks),
+  ])
+    for (var i = 1; i <= count; i++)
+      FixturePreset('$folder $i', folder: folder, shift: i / 100),
+  for (final device in const [
+    'Analog',
+    'Collision',
+    'Electric',
+    'Meld',
+    'Operator',
+    'Tension',
+  ])
+    FixturePreset('$device One', device: device, folder: ''),
+];

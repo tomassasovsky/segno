@@ -35,6 +35,9 @@ dependencies:
     sdk: flutter
   fx_catalogue_repository:
     path: packages/fx_catalogue_repository
+  # The instrument sounds' pictures, drawn on the Instruments page.
+  instrument_art:
+    path: packages/instrument_art
   instrument_repository:
     path: packages/instrument_repository
   intl: ^0.20.2
@@ -71,6 +74,11 @@ dependencies:
     path: packages/wifi_repository
 
 dev_dependencies:
+  # Tool-only: tool/check_no_widget_methods.dart resolves every package's
+  # lib/ with the app's package config. No app code imports it; the app
+  # reaches it through `package:instrument_repository/system.dart`.
+  ableton_preset:
+    path: packages/ableton_preset
   # tool/check_no_widget_methods.dart resolves the app with it.
   analyzer: ^14.7.0
   bloc_lint: ^0.4.1

@@ -477,6 +477,7 @@ void le_engine_get_snapshot(le_engine* engine, le_snapshot* out) {
   /* Instruments (#1197). */
   for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) {
     out->instrument_patch[k] = load_i32(&engine->a_inst_patch[k]);
+    out->instrument_device[k] = load_i32(&engine->a_inst_device[k]);
     out->instrument_voices[k] = load_i32(&engine->a_inst_voices[k]);
     out->instrument_peaks[k] = load_f32(&engine->a_inst_peak_bits[k]);
   }
@@ -493,6 +494,8 @@ void le_engine_get_snapshot(le_engine* engine, le_snapshot* out) {
       atomic_load_explicit(&engine->a_inst_fallback_blocks, memory_order_relaxed);
   out->instrument_sustain_refused =
       atomic_load_explicit(&engine->a_inst_sustain_refused, memory_order_relaxed);
+  out->instrument_sustain_mask =
+      atomic_load_explicit(&engine->a_inst_sustain_mask, memory_order_relaxed);
   out->running = atomic_load_explicit(&engine->a_running, memory_order_acquire);
   out->device_present =
       atomic_load_explicit(&engine->a_device_present, memory_order_acquire);

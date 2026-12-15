@@ -438,9 +438,7 @@ enum TrackEffectType {
   /// builds it since #1737 and #1743; chains saved with it keep it.
   distortion(17),
 
-  /// The Looper X's vinyl, matched to its output (SEG-130). It keeps its
-  /// rectifier's DC, as the pedal does, and switching it fades that DC over
-  /// 100 ms. No latency.
+  /// The Looper X's vinyl (#887 part 7).
   vinyl(18),
 
   /// The Looper X's degrade, matched to its output (SEG-130). No latency at

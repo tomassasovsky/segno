@@ -24,6 +24,7 @@ class FootCustomPedal extends Equatable {
     this.press,
     this.hold,
     this.lit = false,
+    this.unavailable = false,
   });
 
   /// The physical switch.
@@ -48,11 +49,12 @@ class FootCustomPedal extends Equatable {
   /// Whether the switch carries a Press or a Hold.
   bool get assigned => press != null || hold != null;
 
-  /// Whether the Press is a saved assignment this build cannot run.
-  bool get unavailable => press is UnavailableAction;
+  /// Whether the Press is a saved assignment that cannot run: one this build
+  /// cannot read, or one for an instrument that was removed.
+  final bool unavailable;
 
   @override
-  List<Object?> get props => [button, role, press, hold, lit];
+  List<Object?> get props => [button, role, press, hold, lit, unavailable];
 }
 
 /// The Custom face for the bank in view.
@@ -114,6 +116,10 @@ FootCustomProjection projectFootCustom(ControlState control) {
           press: pair.press,
           hold: pair.hold,
           lit: control.customLit[button] ?? false,
+          unavailable: switch (pair.press) {
+            final press? => !control.rig.actionResolves(press),
+            null => false,
+          },
         );
     }
   }

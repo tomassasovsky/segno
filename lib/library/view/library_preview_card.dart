@@ -276,6 +276,7 @@ class LibraryPreviewTracks extends StatelessWidget {
             SessionError.unsupportedVersion =>
               l10n.sessionErrorUnsupportedVersion,
             SessionError.unconvertible => l10n.sessionErrorUnconvertible,
+            SessionError.modeMismatch => l10n.sessionErrorModeMismatch,
             // Saving the outgoing rig failed: the 19/05 line says so.
             SessionError.bootPersistence ||
             SessionError.saveFailed ||

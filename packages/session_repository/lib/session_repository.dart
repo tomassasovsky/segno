@@ -20,6 +20,7 @@ export 'package:audio_values/audio_values.dart'
 
 export 'src/models/audition_state.dart';
 export 'src/models/session.dart';
+export 'src/models/session_instruments.dart';
 export 'src/models/session_mixdown.dart';
 export 'src/models/session_preview.dart';
 export 'src/models/session_summary.dart';

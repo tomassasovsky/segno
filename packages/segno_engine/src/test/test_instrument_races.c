@@ -21,7 +21,13 @@
  * held.
  *
  * Built by run_native_tests.sh in every configuration, including the
- * ThreadSanitizer job (fewer iterations there). */
+ * ThreadSanitizer job (fewer iterations there).
+ *
+ * The fourth hands Operator's user waves over: the control thread changes
+ * one harmonic at a time, so each change builds a wave on that thread,
+ * while the audio thread plays a held note on that wave. TSAN checks that
+ * no set is written while the callback plays it, and at the end the set
+ * played is the wave of the last values. */
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -31,6 +37,7 @@
 
 #include "engine_instruments.h"
 #include "engine_private.h"
+#include "operator_voice.h"
 #include "le_midi_port.h"
 #include "segno_engine_api.h"
 #include "synth_voice.h"
@@ -45,9 +52,11 @@
 #ifdef RACE_TSAN
 #define RACE_PAIRS 20000
 #define ROUTE_PUBLISHES 2000
+#define USER_WAVE_SETS 300
 #else
 #define RACE_PAIRS 300000
 #define ROUTE_PUBLISHES 40000
+#define USER_WAVE_SETS 3000
 #endif
 
 static le_engine* g_engine;
@@ -345,9 +354,61 @@ static int stopped_publish_scenario(void) {
   return 0;
 }
 
+/* ---- Operator user waves built by the control thread ---- */
+
+static int user_wave_scenario(void) {
+  static float values[LE_OPERATOR_PARAMS];
+  static le_operator fresh;
+  for (int p = 0; p < LE_OPERATOR_PARAMS; ++p) values[p] = le_operator_default(p);
+  values[LE_OPERATOR_OP(0, LE_OPERATOR_OP_WAVE)] = 22.0f;
+  g_engine = le_engine_create();
+  if (g_engine == NULL ||
+      le_engine_configure(g_engine, 48000, 2, 2, 48000) != LE_OK ||
+      le_engine_set_instrument_device(g_engine, 0, LE_INST_DEVICE_OPERATOR, values) != LE_OK ||
+      le_engine_instrument_note_on(g_engine, 0, 1, 48, 127) != LE_OK) {
+    printf("FAIL: user wave setup\n");
+    return 1;
+  }
+  float in[64] = {0}, out[64];
+  for (int b = 0; b < 40; ++b) le_engine_process(g_engine, out, in, 32);
+  atomic_store(&g_stop, 0);
+  atomic_store(&g_engine->a_running, 1);
+  pthread_t audio;
+  pthread_create(&audio, NULL, audio_main, NULL);
+  for (int i = 0; i < USER_WAVE_SETS; ++i) {
+    const int32_t p = LE_OPERATOR_OP(0, LE_OPERATOR_OP_USER_HARMONIC + i % 16);
+    values[p] = (float)((i * 7) % 11) / 10.0f;
+    if (le_engine_set_instrument_device_param(g_engine, 0, p, values[p]) != LE_OK) {
+      printf("FAIL: user wave set %d refused\n", i);
+      atomic_store(&g_stop, 1);
+      pthread_join(audio, NULL);
+      return 1;
+    }
+  }
+  atomic_store(&g_stop, 1);
+  pthread_join(audio, NULL);
+  atomic_store(&g_engine->a_running, 0);
+  le_engine_process(g_engine, out, in, 32); /* takes the last values */
+  le_operator_init(&fresh, 48000);
+  le_operator_set_values(&fresh, values);
+  const le_operator* d =
+      (const le_operator*)le_instruments_device(g_engine, LE_INST_DEVICE_OPERATOR, 0);
+  const int played = memcmp(d->user_tables[0][d->user_live[0]],
+                            fresh.user_tables[0][fresh.user_live[0]],
+                            sizeof(float) * LE_OPERATOR_WAVE_FLOATS) == 0;
+  printf("operator user waves: %d sets, %s\n", USER_WAVE_SETS,
+         played ? "the last one plays" : "a stale wave plays");
+  le_engine_destroy(g_engine);
+  if (!played) {
+    printf("FAIL: the set played is not the last values' wave\n");
+    return 1;
+  }
+  return 0;
+}
+
 int main(void) {
   if (rings_scenario() != 0 || routing_scenario() != 0 ||
-      stopped_publish_scenario() != 0) {
+      stopped_publish_scenario() != 0 || user_wave_scenario() != 0) {
     return 1;
   }
   printf("ALL PASSED\n");

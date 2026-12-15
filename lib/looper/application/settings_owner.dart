@@ -371,9 +371,22 @@ class SettingsOwner<V extends Object, C> {
   /// family whose Session value no repository receipt applies: stores it at
   /// every storage address and makes it live and durable. The Session load
   /// already moved the lifetime, so older controller work is superseded.
-  /// A failed write restores what was stored, or owes it, and rethrows.
+  /// A value the family does not validate is refused before anything is
+  /// written. A failed write, or a value the family then refuses, restores
+  /// what was stored, or owes it, and throws; the owner is left as it was,
+  /// a pending recovery included.
   Future<void> installSession(V value) async {
     if (_exclusive == 0) throw StateError('Session exclusion is required');
+    // A value the family cannot take never reaches storage.
+    if (!_family.validate(value)) {
+      throw ArgumentError.value(value, 'value', 'not a valid Session value');
+    }
+    // A refusal while a recovery stands, a load that never confirmed a
+    // value included, keeps its Retry.
+    final refused = _recoveryPending || !_initialized
+        ? SettingStatus.recoveryRequired
+        : SettingStatus.rejected;
+    final written = <({Object? address, C stored})>[];
     for (final address in _family.addresses) {
       C stored;
       try {
@@ -387,11 +400,20 @@ class SettingsOwner<V extends Object, C> {
           _family.checkpointOf(value, address, stored),
         );
       } on Object {
-        await _rollback(address, stored, SettingStatus.rejected);
+        await _rollback(address, stored, refused);
         rethrow;
       }
+      written.add((address: address, stored: stored));
     }
-    _family.request(value, value, null);
+    final result = _family.request(value, value, null);
+    if (!result.isOk) {
+      for (final (:address, :stored) in written.reversed) {
+        await _rollback(address, stored, refused, engineResult: result);
+      }
+      throw StateError(
+        '${_family.key.name}: the Session value was refused: ${result.name}',
+      );
+    }
     _unreadable = null;
     _loadError = null;
     _owedRollback = null;

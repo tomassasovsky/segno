@@ -820,6 +820,7 @@ class _FxViewState extends State<FxView> {
       FxDestinationKind.liveInput => l10n.inputName(
         context.read<InputsCubit>().state.names,
         destination.index,
+        sources: context.read<LooperBloc>().state.liveSources,
       ),
       FxDestinationKind.recordedTrack when destination.isAllTracks =>
         l10n.fxAllTracks,
@@ -1006,27 +1007,56 @@ class _InputStrip extends StatelessWidget {
     final l10n = context.l10n;
     final cubit = context.read<FxCubit>();
     final names = context.watch<InputsCubit>().state;
-    final count = math.max(
+    final jacks = math.max(
       context.select<LooperBloc, int>((b) => b.state.status.inputChannels),
       1,
     );
+    // The instruments beside the jacks while a device is open, as Output
+    // routing lists them (#1197); a removed one has no live sound to process.
+    // The selected one keeps its card when the device goes or the instrument
+    // is removed, as the first jack keeps its card with no device, so the
+    // strip always shows whose chain the page is drawing.
+    final present = context.select<LooperBloc, bool>(
+      (b) => b.state.status.isConnected && b.state.status.devicePresent,
+    );
+    final sources = context.select<LooperBloc, List<LiveSource>>(
+      (b) => b.state.liveSources,
+    );
+    final instruments = [
+      for (final source in sources)
+        if (source.kind != LiveSourceKind.device &&
+            ((present && source.kind == LiveSourceKind.instrument) ||
+                source.source == selected))
+          source.source,
+    ];
+    final inputs = [
+      for (var input = 0; input < jacks; input++) input,
+      ...instruments,
+    ];
     // The cards share the row (#1590); eighteen jacks do not fit at a
     // legible width, so past that the row scrolls rather than shrinking
     // them — the same answer Input setup gives.
     return ListView.separated(
       key: const Key('fx_input_strip'),
       scrollDirection: Axis.horizontal,
-      itemCount: count,
+      itemCount: inputs.length,
       separatorBuilder: (_, _) => const SizedBox(width: _sourceGap),
-      itemBuilder: (context, input) => _FxSourceCard(
-        cardKey: Key('fx_input_card_$input'),
-        width: _sourceCardWidth(context, count),
-        address: FxDestination.liveInput(input).address!,
-        ordinal: l10n.routingInputOrdinal(input + 1),
-        name: l10n.inputName(names.names, input),
-        selected: input == selected,
-        onTap: () => cubit.selectSource(input),
-      ),
+      itemBuilder: (context, index) {
+        final input = inputs[index];
+        return _FxSourceCard(
+          cardKey: Key('fx_input_card_$input'),
+          width: _sourceCardWidth(context, inputs.length),
+          address: FxDestination.liveInput(input).address!,
+          // An instrument has no port: its card says what it is where a
+          // jack's shows its number.
+          ordinal: input >= kInstrumentSourceBase
+              ? l10n.routingInstrumentLabel
+              : l10n.routingInputOrdinal(input + 1),
+          name: l10n.inputName(names.names, input, sources: sources),
+          selected: input == selected,
+          onTap: () => cubit.selectSource(input),
+        );
+      },
     );
   }
 }
@@ -1299,8 +1329,12 @@ class _PartPicker extends StatelessWidget {
         },
       ),
     );
+    // A part recorded from an instrument says which (#1197).
+    final sources = context.select<LooperBloc, List<LiveSource>>(
+      (b) => b.state.liveSources,
+    );
     String nameOf(int input) =>
-        input < 0 ? '' : l10n.inputName(names.names, input);
+        input < 0 ? '' : l10n.inputName(names.names, input, sources: sources);
     // Two parts can share an input (a take from the guitar, and an empty
     // lane now set to the guitar): those say which part they are.
     final shared = <String>{

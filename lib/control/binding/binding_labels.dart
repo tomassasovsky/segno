@@ -106,6 +106,12 @@ String valueTargetLabel(
   MonitorVolumeTarget(:final input) =>
     '${l10n.pedalAssignStageInput(input + 1)} · '
         '${l10n.expressionControlVolume}',
+  InstrumentLevelTarget(:final instrument) =>
+    '${rig.instrumentNames[instrument] ?? l10n.bindingRemovedInstrument} · '
+        '${l10n.expressionControlVolume}',
+  InstrumentPanTarget(:final instrument) =>
+    '${rig.instrumentNames[instrument] ?? l10n.bindingRemovedInstrument} · '
+        '${l10n.routingPan}',
   TrackPanTarget(:final channel) =>
     '${l10n.trackName(trackNames, channel)} · ${l10n.routingPan}',
   InputPanTarget(:final input) =>

@@ -246,12 +246,9 @@ void le_lane_reset_settings(le_lane* ln, int32_t input_channel) {
    * published entry pointer. Never a leak: the entry object itself stays
    * owned (and eventually freed) by engine_cache.c's per-lane bookkeeping —
    * configure's reset runs after le_cache_shutdown already freed and nulled
-   * everything, and a mid-session (re)activation by a session import
-   * (le_lane_reset) leaves the entry in the cache's tables for the tick's
-   * deactivated-lane reclaim / LRU to collect. The lane's print book is the
-   * callback's, and not this function's: the runtime reset clears it with
-   * the device closed (le_engine_reset_runtime), and the callback closed it
-   * when the lane left play. */
+   * everything, and a mid-session (re)activation via le_engine_set_lane_count
+   * leaves the entry in the cache's tables for the tick's deactivated-lane
+   * reclaim / LRU to collect. */
   atomic_store_explicit(&ln->a_wet, NULL, memory_order_release);
   store_i32(&ln->a_cache_active, 0);
   le_lane_fx_gen_bump(ln); /* the reset rewrites the whole chain below */
@@ -312,10 +309,6 @@ void le_lane_reset_settings(le_lane* ln, int32_t input_channel) {
         atomic_load_explicit(&ln->fx.plugin[s], memory_order_relaxed));
     atomic_store_explicit(&ln->fx.plugin[s], NULL, memory_order_relaxed);
   }
-  /* What an edit left fading was the old chain's (le_fx_low_let_go): a
-   * reset chain has no ghost and no Pre run. */
-  le_fx_ghosts_stop(&ln->fx);
-  ln->fx.pre_n = 0;
 }
 
 /* Resets a lane entirely — its settings (le_lane_reset_settings) AND its
@@ -376,8 +369,6 @@ static void le_monitor_input_reset(le_monitor_input* m) {
         atomic_load_explicit(&m->fx.plugin[s], memory_order_relaxed));
     atomic_store_explicit(&m->fx.plugin[s], NULL, memory_order_relaxed);
   }
-  le_fx_ghosts_stop(&m->fx); /* see le_lane_reset_settings */
-  m->fx.pre_n = 0;
 }
 
 /* Resets a bus-stage chain owner (a track's Track-stage chain or the engine's
@@ -421,8 +412,6 @@ static void le_fx_bus_reset(le_fx_bus* b) {
         atomic_load_explicit(&b->fx.plugin[s], memory_order_relaxed));
     atomic_store_explicit(&b->fx.plugin[s], NULL, memory_order_relaxed);
   }
-  le_fx_ghosts_stop(&b->fx); /* see le_lane_reset_settings */
-  b->fx.pre_n = 0;
 }
 
 /* Resets one output bus (slice 3b): unity, unmuted, stereo, centred, empty
@@ -816,7 +805,6 @@ static void le_engine_reset_runtime(le_engine* engine, int32_t sample_rate,
     atomic_store_explicit(&engine->a_record_timing_track[t], -1,
                           memory_order_seq_cst);
     engine->record_timing_cache.track_timing[t] = -1;
-    engine->target_multiple[t] = 0; /* inherit the global default multiple */
 
     for (int l = 0; l < LE_MAX_LANES; ++l) {
       /* Lane l defaults to recording hardware input channel l; lane 0 thus
@@ -825,25 +813,6 @@ static void le_engine_reset_runtime(le_engine* engine, int32_t sample_rate,
        * is not this function's to touch. */
       le_lane_reset_settings(&tr->lanes[l], l);
     }
-    /* The print books (SEG-130) name cache entries le_cache_shutdown has
-     * freed. They are the callback's, and the device is closed here. */
-    for (int l = 0; l < LE_MAX_LANES; ++l) {
-      le_lane* ln = &tr->lanes[l];
-      ln->print_ent = NULL;
-      ln->back_ent = NULL;
-      memset(&ln->back, 0, sizeof(ln->back));
-      ln->print_slow = 0;
-      ln->fx.book_pre = 0;
-      ln->run.book = 0;
-      atomic_store_explicit(&ln->a_back_pin, NULL, memory_order_release);
-    }
-    tr->track_print_ent = NULL;
-    tr->track_back_ent = NULL;
-    memset(&tr->track_back, 0, sizeof(tr->track_back));
-    tr->track_print_slow = 0;
-    tr->bus.fx.book_pre = 0;
-    tr->bus_run.book = 0;
-    atomic_store_explicit(&tr->a_track_back_pin, NULL, memory_order_release);
     /* Track-stage chain (part 1b): defaults empty/enabled alongside the
      * lanes, so a reconfigured engine is dry at every stage. */
     le_fx_bus_reset(&tr->bus);
@@ -1102,8 +1071,6 @@ static void le_engine_reset_runtime(le_engine* engine, int32_t sample_rate,
       le_fx_free_slot(&engine->all_tracks_fx[k], s);
     }
     engine->all_tracks_fx[k].enable_clear_cooldown = 0;
-    le_fx_ghosts_stop(&engine->all_tracks_fx[k]); /* le_lane_reset_settings */
-    engine->all_tracks_fx[k].pre_n = 0;
   }
   /* a_perf_follow_output is a preference, not device state: it survives a
    * (re)configure and is zero only from le_engine_create's zeroed allocation. */

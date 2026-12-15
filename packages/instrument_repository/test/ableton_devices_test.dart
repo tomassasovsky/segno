@@ -1,0 +1,179 @@
+import 'dart:io';
+
+import 'package:ableton_preset/ableton_preset.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:instrument_repository/instrument_repository.dart';
+import 'package:instrument_repository/src/ableton_devices.dart';
+import 'package:segno_engine/segno_engine.dart'
+    show InstrumentDevice, MockAudioEngine, OpenMidiCaptures;
+
+import 'helpers/presets.dart';
+
+void main() {
+  final drift = abletonDevices['Drift']!;
+
+  AbletonPreset preset(
+    Map<String, String> stored, {
+    String device = 'Drift',
+    PresetKind kind = PresetKind.device,
+  }) => AbletonPreset(
+    device: device,
+    kind: kind,
+    name: 'Bass One',
+    folderPath: const ['Bass'],
+    values: {for (final e in stored.entries) e.key: StoredValue(e.value)},
+    unread: const [],
+  );
+
+  final names = [for (final range in drift.parameters) range.name];
+
+  test('Drift lists one parameter per engine value, each one its schema '
+      'types; the serial number is kept and not offered', () {
+    expect(drift.engine, InstrumentDevice.drift);
+    expect(drift.parameters, hasLength(InstrumentDevice.drift.params));
+    expect(names.toSet(), hasLength(names.length));
+    final schema = {for (final s in DriftSchema().parameters) s.name};
+    expect(schema.containsAll(names), isTrue);
+    expect(drift.fixed, {'Global_SerialNumber'});
+    expect(
+      drift.editable.map((p) => p.name),
+      names.where((n) => n != 'Global_SerialNumber'),
+    );
+  });
+
+  test("every Drift range is the engine's: its clamp table, in "
+      '`le_drift_param` order', () {
+    // The engine's table, read from its source: `[LE_DRIFT_X] = {default,
+    // lo, hi, step}` per parameter, in enum order.
+    final source = File('../segno_engine/src/core/drift_voice.c')
+        .readAsStringSync();
+    final rows = RegExp(
+      r'\[LE_DRIFT_\w+\] = \{([^,]+), ([^,]+), ([^,]+), (\d)\}',
+    ).allMatches(source).toList();
+    double number(String text) =>
+        double.parse(text.trim().replaceFirst(RegExp(r'f$'), ''));
+    expect(rows, hasLength(drift.parameters.length));
+    for (final (i, row) in rows.indexed) {
+      final range = drift.parameters[i];
+      expect(range.min, number(row[2]!), reason: range.name);
+      expect(range.max, number(row[3]!), reason: range.name);
+      expect(range.whole, row[4] == '1', reason: range.name);
+    }
+    // An editor's range is the engine's, and a choice has one option per
+    // whole step.
+    for (final p in drift.editable) {
+      final range = drift.parameters.firstWhere((r) => r.name == p.name);
+      expect((p.min, p.max), (range.min, range.max), reason: p.name);
+      if (p.kind == AbletonParameterKind.choice) {
+        expect(p.options, hasLength(p.max - p.min + 1), reason: p.name);
+      }
+      if (p.kind == AbletonParameterKind.toggle) {
+        expect((p.min, p.max), (0, 1), reason: p.name);
+      }
+    }
+    final bend = drift.editable.firstWhere(
+      (p) => p.name == 'Global_PitchBendRange',
+    );
+    expect((bend.min, bend.max), (0, 12));
+  });
+
+  test("a preset's values are kept as written, and sent within the "
+      "engine's ranges", () {
+    final stored = driftStored()
+      ..['Global_PitchBendRange'] = '48'
+      ..['Global_SerialNumber'] = '-2147483648'
+      ..['Oscillator1_Transpose'] = '-2.5';
+    final sound = drift.soundOf(preset(stored))!;
+    expect(sound.values['Global_PitchBendRange'], 48);
+    expect(sound.values['Global_SerialNumber'], -2147483648);
+    expect(sound.values['Oscillator1_Transpose'], -2.5);
+    final sent = drift.engineValues(sound)!;
+    expect(sent[names.indexOf('Global_PitchBendRange')], 12);
+    expect(sent[names.indexOf('Global_SerialNumber')], 0);
+    // Rounded half up, as the engine rounds.
+    expect(sent[names.indexOf('Oscillator1_Transpose')], -2);
+    // A value that is not a finite number does not play.
+    expect(drift.soundOf(preset(driftStored()..['Lfo_Rate'] = 'NaN')), isNull);
+  });
+
+  test('a preset plays its stored values unconverted: switches as 0 and 1, '
+      'choices as their stored index', () {
+    final stored = driftStored()
+      ..['Oscillator1_Type'] = '2'
+      ..['Filter_Frequency'] = '440.0000061'
+      ..['Mixer_OscillatorOn1'] = 'true'
+      ..['Global_Legato'] = 'false';
+    final sound = drift.soundOf(preset(stored))!;
+    expect(sound.device, 'Drift');
+    expect(sound.presetName, 'Bass One');
+    expect(sound.values.keys, names);
+    expect(sound.values['Oscillator1_Type'], 2);
+    expect(sound.values['Filter_Frequency'], 440.0000061);
+    expect(sound.values['Mixer_OscillatorOn1'], 1);
+    expect(sound.values['Global_Legato'], 0);
+    expect(drift.engineValues(sound), [
+      for (final name in names) sound.values[name],
+    ]);
+  });
+
+  test('a preset missing a parameter, or storing one the schema cannot read, '
+      'a rack and another device do not play', () {
+    expect(drift.soundOf(preset(driftStored()..remove('Lfo_Rate'))), isNull);
+    expect(drift.soundOf(preset(driftStored()..['Filter_Type'] = '9')), isNull);
+    expect(drift.soundOf(preset(driftStored(), kind: PresetKind.rack)), isNull);
+    expect(drift.soundOf(preset(driftStored(), device: 'Operator')), isNull);
+    // A parameter Segno does not play is left out of the sound.
+    final extra = drift.soundOf(
+      preset(driftStored()..['Global_NotePitchBend'] = 'true'),
+    )!;
+    expect(extra.values.containsKey('Global_NotePitchBend'), isFalse);
+  });
+
+  test('values that are not exactly the device parameters do not play', () {
+    final sound = driftSound();
+    expect(drift.engineValues(sound), isNotNull);
+    expect(
+      drift.engineValues(
+        AbletonSound(
+          device: 'Drift',
+          presetName: 'x',
+          values: {...sound.values}..remove('Lfo_Rate'),
+        ),
+      ),
+      isNull,
+    );
+    expect(drift.engineValues(sound.withValue('Unknown', 1)), isNull);
+  });
+
+  test("the repository offers the table's editable parameters", () {
+    final repository = InstrumentRepository(
+      engine: MockAudioEngine(),
+      snapshots: const Stream.empty(),
+      midiCaptures: OpenMidiCaptures(),
+    );
+    addTearDown(repository.dispose);
+    expect(repository.parametersOfDevice('Drift'), drift.editable);
+    expect(repository.parametersOfDevice('Operator'), isEmpty);
+  });
+
+  test('a parameter settles a value within its range, whole when stepped', () {
+    AbletonParameter named(String name) =>
+        drift.editable.firstWhere((p) => p.name == name);
+    final frequency = named('Filter_Frequency');
+    expect(frequency.kind, AbletonParameterKind.number);
+    expect(frequency.settle(5), 20);
+    expect(frequency.settle(440.5), 440.5);
+    final transpose = named('Oscillator1_Transpose');
+    expect(transpose.kind, AbletonParameterKind.integer);
+    expect(transpose.settle(1.6), 2);
+    expect(transpose.settle(-1.5), -1);
+    expect(transpose.settle(9), 3);
+    final type = named('Oscillator1_Type');
+    expect(type.kind, AbletonParameterKind.choice);
+    expect(type.options, hasLength(7));
+    expect(type.settle(7), 6);
+    final on = named('Mixer_OscillatorOn1');
+    expect(on.kind, AbletonParameterKind.toggle);
+    expect(on.settle(0.7), 1);
+  });
+}

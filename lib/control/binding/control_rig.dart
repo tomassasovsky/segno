@@ -1,5 +1,6 @@
 import 'package:equatable/equatable.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:segno/control/binding/control_action.dart';
 import 'package:segno/control/binding/control_value_resolver.dart';
 import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/control/binding/fx_binding_resolver.dart';
@@ -63,6 +64,8 @@ final class ControlRig extends Equatable implements RigReads {
     this.bindingTargets = const [],
     this.paramTargets = const [],
     this.mixTargets = const [],
+    this.instrumentNames = const {},
+    this.instrumentNotes = const {},
   });
 
   /// Every chain the rig has, by address, with its entries in processing
@@ -83,6 +86,24 @@ final class ControlRig extends Equatable implements RigReads {
   /// Every Mixer control the rig has, in signal order.
   final List<MixValueTarget> mixTargets;
 
+  /// Each instrument's name by its id (#1197), so a binding keyed by an
+  /// instrument names it. A removed instrument is absent.
+  final Map<String, String> instrumentNames;
+
+  /// The notes each instrument's buttons play by its id: what the action
+  /// catalogue offers, in the instruments' order.
+  final Map<String, List<int>> instrumentNotes;
+
+  /// Whether [action] names something the rig has: an instrument action
+  /// needs its instrument, and a key this build cannot read names nothing.
+  bool actionResolves(ControlAction action) => switch (action) {
+    UnavailableAction() => false,
+    InstrumentAction(:final instrument) => instrumentNames.containsKey(
+      instrument,
+    ),
+    _ => true,
+  };
+
   /// Answers as `LooperRepository.chainEntriesAt` does: a Loop address needs
   /// its lane, and any other stage ignores one.
   @override
@@ -97,5 +118,12 @@ final class ControlRig extends Equatable implements RigReads {
   bool hasMixControl(MixValueTarget target) => mixTargets.contains(target);
 
   @override
-  List<Object?> get props => [chains, bindingTargets, paramTargets, mixTargets];
+  List<Object?> get props => [
+    chains,
+    bindingTargets,
+    paramTargets,
+    mixTargets,
+    instrumentNames,
+    instrumentNotes,
+  ];
 }

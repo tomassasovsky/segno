@@ -610,15 +610,6 @@ abstract interface class LooperTransport {
   /// launches are canceled explicitly with [cancelArm].
   EngineResult finalizeTake({required int channel});
 
-  /// Fixes track [channel]'s loop length to [multiple] whole base loops, or `0`
-  /// to inherit the global default ([setDefaultMultiple]). Applies to the next
-  /// recording.
-  EngineResult setTrackMultiple({required int channel, required int multiple});
-
-  /// Sets the global default loop length (used by tracks that inherit):
-  /// [multiple] whole base loops, or `0` to auto-round-up on stop.
-  EngineResult setDefaultMultiple({required int multiple});
-
   /// Sets the second-press "rec/dub" mode: when enabled, finalizing a recording
   /// with a record press continues into overdub instead of playback.
   EngineResult setRecDub({required bool enabled});
@@ -808,9 +799,8 @@ abstract interface class TempoControl {
   });
 
   /// Sets track [channel]'s length preset (A6, D17): `0` = AUTO, or `1..64`
-  /// to fix the DEFINING (first/master) recording to [bars] bars. Orthogonal
-  /// to [LooperTransport.setTrackMultiple], which governs a NON-defining
-  /// track once a master already exists.
+  /// to fix the DEFINING (first/master) recording to [bars] bars. A later
+  /// track's length follows the looper mode.
   ///
   /// Implements the manual's preset × click-mode matrix
   /// (`song-mode-spec.md` §1):
@@ -1909,6 +1899,30 @@ abstract interface class InstrumentHost {
   /// clamped), applied from the next block. [EngineResult.noInstrument] when
   /// the slot has no patch.
   EngineResult setInstrumentParam({
+    required int slot,
+    required int param,
+    required double value,
+  });
+
+  /// Gives instrument [slot] [device] with [values] (exactly
+  /// [InstrumentDevice.params] of them, in the device's native parameter
+  /// order and the units its presets store; each clamped to its range), in
+  /// place of a patch or another device, whose voices fade out. Returns
+  /// [EngineResult.invalid] for a wrong count or a NaN value,
+  /// [EngineResult.capacity] when the event ring is full (nothing changed:
+  /// retry), [EngineResult.notRunning] before the engine is configured.
+  EngineResult setInstrumentDevice({
+    required int slot,
+    required InstrumentDevice device,
+    required List<double> values,
+  });
+
+  /// Sets parameter [param] (an index in the device's native order) of the
+  /// device [slot] plays to [value] (clamped to its range), applied from the
+  /// next block. [EngineResult.noInstrument] when the slot plays no device,
+  /// [EngineResult.invalid] for a parameter the device does not have or a
+  /// NaN value.
+  EngineResult setInstrumentDeviceParam({
     required int slot,
     required int param,
     required double value,

@@ -28,6 +28,7 @@ class StorageCubit({
   this
     : super(StorageState(removableSupported: repository.isRemovableSupported)) {
     _volumes = repository.volumes.listen(_onVolumes);
+    _readers = repository.readers.listen(_onReaders);
   }
 
   /// The recording estimate's frozen format: stereo 24-bit PCM at the
@@ -39,6 +40,7 @@ class StorageCubit({
 
   final StorageRepository _repository = repository;
   late final StreamSubscription<List<RemovableVolume>> _volumes;
+  late final StreamSubscription<Map<int, Set<ReadPurpose>>> _readers;
   Timer? _watch;
 
   void _onVolumes(List<RemovableVolume> volumes) {
@@ -67,6 +69,12 @@ class StorageCubit({
       ),
     );
     unawaited(refresh());
+  }
+
+  // What each drive is read for comes as reads begin and end, not with the
+  // timed capacity reads.
+  void _onReaders(Map<int, Set<ReadPurpose>> readers) {
+    if (!isClosed) emit(state.copyWith(readers: readers));
   }
 
   static bool _isEjecting(RemovableVolume volume) =>
@@ -184,6 +192,7 @@ class StorageCubit({
   Future<void> close() async {
     _watch?.cancel();
     await _volumes.cancel();
+    await _readers.cancel();
     return await super.close();
   }
 }

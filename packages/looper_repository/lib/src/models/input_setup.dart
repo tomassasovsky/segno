@@ -7,7 +7,10 @@ import 'package:looper_repository/src/models/looper_values.dart';
 /// (Mono input · Pan & trim, Stereo pair · Balance & trim): appliance-wide
 /// like the input names, saved with a session and carried into New session.
 ///
-/// Inputs are hardware channels, `0`-based. A stereo pair is two adjacent
+/// Inputs are sources, `0`-based. Trim and stereo pairs are physical: they
+/// key hardware channels below [kMaxChannels]. Pan keys any source below
+/// [kMaxSources], so an instrument source (#1197) has its pan here too, as
+/// every live input does. A stereo pair is two adjacent
 /// jacks, the even lower one Left and the odd upper one Right (jacks 1/2,
 /// 3/4 ... 17/18 in the pen's numbering); [pairs] holds the lower member of
 /// every pair with the pair's balance. A paired input has no pan of its own:
@@ -31,7 +34,7 @@ class InputSetup extends Equatable {
       trimDb.entries.every(
         (e) =>
             e.key >= 0 &&
-            e.key < 32 &&
+            e.key < kMaxChannels &&
             e.value.isFinite &&
             e.value >= kMinInputTrimDb &&
             e.value <= kMaxInputTrimDb,
@@ -39,7 +42,7 @@ class InputSetup extends Equatable {
       pan.entries.every(
         (e) =>
             e.key >= 0 &&
-            e.key < 32 &&
+            e.key < kMaxSources &&
             e.value.isFinite &&
             e.value >= -1 &&
             e.value <= 1,
@@ -47,7 +50,7 @@ class InputSetup extends Equatable {
       pairs.entries.every(
         (e) =>
             e.key >= 0 &&
-            e.key < 31 &&
+            e.key < kMaxChannels - 1 &&
             e.key.isEven &&
             e.value.isFinite &&
             e.value >= -1 &&
@@ -58,7 +61,8 @@ class InputSetup extends Equatable {
   /// [kMinInputTrimDb]..[kMaxInputTrimDb] by the repository.
   final Map<int, double> trimDb;
 
-  /// Pan per mono input, `-1` (left) .. `1` (right) (absent = centre). Kept
+  /// Pan per mono source, an instrument's included, `-1` (left) .. `1`
+  /// (right) (absent = centre). Kept
   /// for a paired input too, so unlinking brings it back.
   final Map<int, double> pan;
 

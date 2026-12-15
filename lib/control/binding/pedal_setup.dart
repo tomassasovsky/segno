@@ -100,6 +100,11 @@ class ControlGesturePair extends Equatable {
   /// Whether either gesture carries an action.
   bool get isEmpty => press == null && hold == null;
 
+  /// Whether [press] sounds While held with a [hold] beside it. A Hold moves
+  /// the press to the release, so the note could never be held: the pair
+  /// cannot be saved.
+  bool get heldPressConflict => hold != null && soundsWhileHeld(press);
+
   /// Returns a copy with [press] replaced, `null` clearing it.
   ControlGesturePair withPress(ControlAction? press) =>
       ControlGesturePair(press: press, hold: hold);
@@ -371,6 +376,13 @@ class PedalSetup extends Equatable {
   /// Whether any Custom control carries an assignment — what enables the
   /// accepted Clear custom assignments action.
   bool get hasCustomAssignments => custom.values.any((p) => !p.isEmpty);
+
+  /// The first Custom switch that cannot be saved as it is
+  /// ([ControlGesturePair.heldPressConflict]), or `null`.
+  PedalBindingKey? get heldPressConflict => custom.entries
+      .where((entry) => entry.value.heldPressConflict)
+      .firstOrNull
+      ?.key;
 
   /// Returns a copy with [pair] on [button] within [bank]; an empty pair
   /// removes the entry, so a cleared switch and a never-touched one encode
