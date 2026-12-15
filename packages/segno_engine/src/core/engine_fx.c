@@ -2494,7 +2494,57 @@ LE_AUDIO_HOT_AT(12) int le_fx_enable_settled_bypassed(const le_fx_state* fx, int
          fx->enable_quiet[slot] == 0;
 }
 
+/* A crossing's step over a frame. */
+static inline float fx_low_step(int sr) {
+  return sr > 0 ? 1000.0f / ((float)LE_FX_LOW_MS * (float)sr) : 1.0f;
+}
+
+/* Where a glide from [v0] moving at [s0] to [v1] is at [k], and how fast it
+ * moves there. */
+static inline float fx_low_glide_at(float v0, float s0, float v1, float k) {
+  const float e = k * k * (3.0f - 2.0f * k);
+  return v0 + (v1 - v0) * e + s0 * k * (1.0f - k) * (1.0f - k);
+}
+static inline float fx_low_glide_slope(float v0, float s0, float v1, float k) {
+  return (v1 - v0) * 6.0f * k * (1.0f - k) +
+         s0 * (1.0f - k) * (1.0f - 3.0f * k);
+}
+static inline float fx_low_glide_now(const le_low_glide* g) {
+  return fx_low_glide_at(g->v0, g->s0, g->v1, g->k);
+}
+static void fx_low_glide_to(le_low_glide* g, float v1) {
+  const float v = fx_low_glide_now(g);
+  g->s0 = fx_low_glide_slope(g->v0, g->s0, g->v1, g->k);
+  g->v0 = v;
+  g->v1 = v1;
+  g->k = 0.0f;
+}
+static inline void fx_low_glide_set(le_low_glide* g, float v) {
+  *g = (le_low_glide){v, 0.0f, v, 1.0f};
+}
+
+/* Slot [s]'s entry goes: what it adds below 20 Hz now joins what is already
+ * on its way out of the slot. */
+static void fx_low_leave(le_fx_low* low, int s) {
+  le_fx_low_slot* q = &low->slot[s];
+  low->busy = 1;
+  const float in = fx_low_glide_now(&q->in);
+  const float slope = fx_low_glide_slope(q->in.v0, q->in.s0, q->in.v1, q->in.k);
+  fx_low_glide_set(&q->in, 0.0f);
+  if (in == 0.0f && slope == 0.0f) return;
+  for (int c = 0; c < 2; ++c) {
+    const float going =
+        fx_low_glide_slope(q->held[c], q->slope[c], 0.0f, q->h);
+    /* An entry crossing at its feed has the glide in its output already. */
+    const float t = q->at_feed && in > 0.0f ? q->t[c] / in : q->t[c];
+    q->slope[c] = going + slope * t;
+    q->held[c] = q->now[c];
+  }
+  q->h = 0.0f;
+}
+
 void le_fx_enable_force_bypass(le_fx_state* fx, int slot) {
+  if (fx->low.on && fx->enable_target[slot]) fx_low_leave(&fx->low, slot);
   fx->enable_mix[slot] = 0.0f;
   fx->enable_target[slot] = 0;
   fx->enable_warmup[slot] = 0;
@@ -4440,15 +4490,6 @@ static inline float le_gain_of_db(float db) {
   return exp2f(db * (1.0f / LE_DB_PER_OCTAVE));
 }
 
-/* The coefficient of a one-pole smoother with time constant [tau_s] at
- * [sr]: each sample keeps this share of the distance to the target, so the
- * smoother covers 1 - 1/e of a step in tau_s. */
-static float le_one_pole(double tau_s, int sr) {
-  const double n = tau_s * (double)(sr > 0 ? sr : 48000);
-  return n <= 0.0 ? 0.0f : (float)exp(-1.0 / n);
-}
-
-
 /* ---- Compressor (LE_FX_COMPRESSOR, SEG-129) ----
  *
  * The Looper X's compressor (engine_fx_lx_dynamics.c; against the rig's
@@ -4610,34 +4651,18 @@ static inline double le_lfo_step(double ph, double inc) {
 }
 
 /* The seed a kind's fresh block was given (fx_kind_state): the owner's
- * number (le_fx_state::owner_id; the Vinyl's hop-stagger seed) and the
- * slot, so two owners' draws differ and an owner's are the same from every
- * fresh block. */
+ * number (le_fx_state::owner_id) and the slot, so two owners' draws differ
+ * and an owner's are the same from every fresh block. */
 static uint32_t le_fx_kind_seed(const void* ks);
-/* The seed of the C library generator a Degrade draws from (le_lx_srand),
- * from its slot's seed: 1 for slot 0 of owner 0, the seed rand() runs from
- * unseeded and the Looper X's captures start from, and another for each
- * other slot and owner. */
+/* The seed of the C library generator a Vinyl or a Degrade draws from
+ * (le_lx_srand), from its slot's seed: 1 for slot 0 of owner 0, the seed
+ * rand() runs from unseeded and the Looper X's captures start from, and
+ * another for each other slot and owner. */
 static uint32_t le_fx_kind_rand_seed(const void* ks) {
   return le_lx_rand_seed(le_fx_kind_seed(ks) - LE_FX_KIND_SEED_FIRST + 1u);
 }
 /* The clock LFO phase the chain handed the kind this sample (lfo_hz). */
 static float le_fx_kind_lfo(const void* ks);
-
-/* xorshift32: the next state, never 0 from a nonzero one. */
-static inline uint32_t le_xorshift(uint32_t* s) {
-  uint32_t x = *s;
-  x ^= x << 13;
-  x ^= x >> 17;
-  x ^= x << 5;
-  *s = x;
-  return x;
-}
-
-/* A uniform sample in [-1, 1). */
-static inline float le_noise(uint32_t* s) {
-  return (float)(int32_t)le_xorshift(s) * (1.0f / 2147483648.0f);
-}
 
 /* ---- Doubler (LE_FX_DOUBLER, SEG-130) ----
  *
@@ -5018,29 +5043,27 @@ static void fx_wah_kprocess(void* ks, float* l, float* r) {
 /* ---- Oversampling the waveshapers (#1547) ----
  *
  * A waveshaper's harmonics above the rate's Nyquist fold back under it as
- * inharmonic tones (#1540). The Overdrive, Distortion, Vinyl and Amp+Cab
- * run their curves at a multiple of the rate: each 2x stage is a polyphase
- * IIR half-band, up before the curve and down after it, cascaded for 4x
- * and 8x. The linear filters around a curve stay at the rate.
+ * inharmonic tones (#1540). The Distortion runs its curve at twice the
+ * rate at 44.1 and 48 kHz (le_os_stages): a polyphase IIR half-band, up
+ * before the curve and down after it. The linear filters around the curve
+ * stay at the rate.
  *
  * The half-band is Laurent de Soras's (HIIR): two paths of first-order
  * allpass sections in z^2, H(z) = (A0(z^2) + z^-1 A1(z^2)) / 2, its
  * coefficients from his elliptic design (PolyphaseIir2Designer). Each
  * stage is designed when the rate is set: flat to LE_OS_PASS_HZ (or 0.42
  * of a lower rate), at least LE_OS_ATT_DB down from the image of that
- * edge, with as few coefficients as that takes (6 for the first stage at
- * 44.1 and 48 kHz, 3 or 4 after it). It is minimum phase: the whole path
- * runs about 4 frames late at 48 kHz, where a linear-phase FIR of the same
- * stopband ran 33. Its delay grows toward the top of the band: the 8x path
- * at 44.1 kHz holds 1 kHz 4.5 frames, 10 kHz 5.3 and 15 kHz 7.2 (at
- * 96 kHz, 3.5 to 3.8). The kind reports the low-frequency figure as its
- * latency (le_os_latency).
+ * edge, with as few coefficients as that takes (6 at 44.1 and 48 kHz). It
+ * is minimum phase, so it runs a few frames late where a linear-phase FIR
+ * of the same stopband ran 33, and its delay grows toward the top of the
+ * band. The kind reports the low-frequency figure as its latency
+ * (le_os_latency).
  *
- * State per channel and stage: each section's last input and output, for
- * the way up and the way down. Nothing is allocated: the arrays are sized
- * for LE_OS_MAX_STAGES stages of LE_OS_MAX_COEFS sections, inside the
- * kind's block. */
-#define LE_OS_MAX_STAGES 2 /* up to 4x: the Vinyl at 44.1 and 48 kHz */
+ * State per section: its last input and output, for the way up and the
+ * way down (le_os_path; le_os4 holds them in lanes). Nothing is allocated:
+ * the arrays are sized for LE_OS_MAX_STAGES stages of LE_OS_MAX_COEFS
+ * sections, inside the kind's block. */
+#define LE_OS_MAX_STAGES 1 /* up to 2x: the Distortion at 44.1 and 48 kHz */
 #define LE_OS_MAX_COEFS 8
 #define LE_OS_PASS_HZ 20000.0
 #define LE_OS_ATT_DB 70.0
@@ -5247,8 +5270,8 @@ static int le_hb_latency(int sr) {
  * le_os_path_run runs a path's sections one after another: every section
  * waits for the one before it, and run so, a channel's two paths one after
  * the other, the CPU spends most of the oversampler's time waiting. The
- * Distortion, the Vinyl and the Degrade run their half-bands in lanes
- * instead. One four-float vector holds the left channel's A0 and A1 and the right channel's (lanes 0 to
+ * Distortion runs its half-bands in lanes instead. One four-float vector
+ * holds the left channel's A0 and A1 and the right channel's (lanes 0 to
  * 3), so a section is one vector multiply-add for all four. Each lane does
  * what le_os_path_run does, in the same order and with the same expression
  * (so a compiler fuses the same multiply-adds), and the output is
@@ -5292,72 +5315,48 @@ static void le_lanes_design(le_lanes* d, const float* c, int n) {
 /* The [m] samples in [v] through every lane's path, in place: each section
  * y = c (x - y') + x', as le_os_path_run. The states stay in registers over
  * the [m] samples; [full] and [odd] are constants where le_lanes_block
- * calls it, so the sections unroll. With [sets] 2, a second stream on the
- * same design ([v2], its own states [st2]) runs beside the first, a section
- * of each in turn: the two chains do not wait on each other, so the CPU
- * overlaps them. Each stream's arithmetic is what it is alone. */
+ * calls it, so the sections unroll. */
 static inline void le_lanes_run(const le_lanes* d, le_lanes_state* st,
-                                le_f4* v, le_lanes_state* st2, le_f4* v2,
-                                int m, const int full, const int odd,
-                                const int sets) {
-  le_lanes_state* sts[2] = {st, st2};
-  le_f4* vs[2] = {v, v2};
-  le_f4 x[2][LE_LANES_MAX], y[2][LE_LANES_MAX];
-  for (int k = 0; k < sets; ++k) {
-    for (int j = 0; j < full + odd; ++j) {
-      x[k][j] = sts[k]->x[j];
-      y[k][j] = sts[k]->y[j];
-    }
+                                le_f4* v, int m, const int full,
+                                const int odd) {
+  le_f4 x[LE_LANES_MAX], y[LE_LANES_MAX];
+  for (int j = 0; j < full + odd; ++j) {
+    x[j] = st->x[j];
+    y[j] = st->y[j];
   }
   for (int i = 0; i < m; ++i) {
-    le_f4 in[2];
-    for (int k = 0; k < sets; ++k) in[k] = vs[k][i];
+    le_f4 in = v[i];
     for (int j = 0; j < full; ++j) {
-      for (int k = 0; k < sets; ++k) {
-        const le_f4 out = d->c[j] * (in[k] - y[k][j]) + x[k][j];
-        x[k][j] = in[k];
-        y[k][j] = out;
-        in[k] = out;
-      }
+      const le_f4 out = d->c[j] * (in - y[j]) + x[j];
+      x[j] = in;
+      y[j] = out;
+      in = out;
     }
     if (odd) {
-      for (int k = 0; k < sets; ++k) {
-        const le_f4 out = d->c[full] * (in[k] - y[k][full]) + x[k][full];
-        x[k][full] = in[k];
-        y[k][full] = out;
-        in[k] = le_f4_sel(d->keep, out, in[k]);
-      }
+      const le_f4 out = d->c[full] * (in - y[full]) + x[full];
+      x[full] = in;
+      y[full] = out;
+      in = le_f4_sel(d->keep, out, in);
     }
-    for (int k = 0; k < sets; ++k) vs[k][i] = in[k];
+    v[i] = in;
   }
-  for (int k = 0; k < sets; ++k) {
-    for (int j = 0; j < full + odd; ++j) {
-      sts[k]->x[j] = x[k][j];
-      sts[k]->y[j] = y[k][j];
-    }
-  }
-}
-
-/* le_lanes_run on [sets] streams ([st2] and [v2] unused with 1). */
-static inline void le_lanes_blocks(const le_lanes* d, le_lanes_state* st,
-                                   le_f4* v, le_lanes_state* st2, le_f4* v2,
-                                   int m, const int sets) {
-  switch (d->full * 2 + d->odd) {
-    case 3: le_lanes_run(d, st, v, st2, v2, m, 1, 1, sets); break;
-    case 4: le_lanes_run(d, st, v, st2, v2, m, 2, 0, sets); break;
-    case 5: le_lanes_run(d, st, v, st2, v2, m, 2, 1, sets); break;
-    case 6: le_lanes_run(d, st, v, st2, v2, m, 3, 0, sets); break;
-    case 7: le_lanes_run(d, st, v, st2, v2, m, 3, 1, sets); break;
-    case 8: le_lanes_run(d, st, v, st2, v2, m, 4, 0, sets); break;
-    default:
-      le_lanes_run(d, st, v, st2, v2, m, d->full, d->odd, sets);
-      break;
+  for (int j = 0; j < full + odd; ++j) {
+    st->x[j] = x[j];
+    st->y[j] = y[j];
   }
 }
 
 static inline void le_lanes_block(const le_lanes* d, le_lanes_state* st,
                                   le_f4* v, int m) {
-  le_lanes_blocks(d, st, v, NULL, NULL, m, 1);
+  switch (d->full * 2 + d->odd) {
+    case 3: le_lanes_run(d, st, v, m, 1, 1); break;
+    case 4: le_lanes_run(d, st, v, m, 2, 0); break;
+    case 5: le_lanes_run(d, st, v, m, 2, 1); break;
+    case 6: le_lanes_run(d, st, v, m, 3, 0); break;
+    case 7: le_lanes_run(d, st, v, m, 3, 1); break;
+    case 8: le_lanes_run(d, st, v, m, 4, 0); break;
+    default: le_lanes_run(d, st, v, m, d->full, d->odd); break;
+  }
 }
 
 /* The oversampler for a pair of channels, in lanes. */
@@ -5409,53 +5408,29 @@ static inline int le_os4_up(le_os4* o, float l, float r, le_f4* p) {
 }
 
 /* The pairs in [p] (as le_os4_up gave them; used as scratch) down to one
- * sample each, into [l] and [r]. Each
- * pair goes in newer sample first (A0 takes it), and comes out as
- * 0.5 (A0 + A1) per channel. With [sets] 2, a second stream's pairs [p2]
- * go down beside them through the same design on their own states [down2]
- * (one per stage), into [l2] and [r2] (le_lanes_run). */
-static inline void le_os4_downs(le_os4* o, le_f4* p, float* l, float* r,
-                                le_lanes_state* down2, le_f4* p2, float* l2,
-                                float* r2, const int sets) {
-  le_f4* ps[2] = {p, p2};
-  float* outs[2][2] = {{l, r}, {l2, r2}};
+ * sample each, into [l] and [r]. Each pair goes in newer sample first (A0
+ * takes it), and comes out as 0.5 (A0 + A1) per channel. */
+static inline void le_os4_down(le_os4* o, le_f4* p, float* l, float* r) {
   int m = o->stages > 0 ? 1 << (o->stages - 1) : 1; /* pairs into the stage */
   /* The paths are recursive: a sample that is not finite would stay in
    * them, so it goes in as 0 (with no stages too). */
-  for (int k = 0; k < sets; ++k) {
-    for (int i = 0; i < m; ++i) ps[k][i] = le_f4_sanitize(ps[k][i]);
-  }
+  for (int i = 0; i < m; ++i) p[i] = le_f4_sanitize(p[i]);
   for (int s = o->stages - 1; s >= 0; --s) {
-    for (int k = 0; k < sets; ++k) {
-      for (int i = 0; i < m; ++i) {
-        ps[k][i] = __builtin_shufflevector(ps[k][i], ps[k][i], 1, 0, 3, 2);
-      }
+    for (int i = 0; i < m; ++i) {
+      p[i] = __builtin_shufflevector(p[i], p[i], 1, 0, 3, 2);
     }
-    le_lanes_blocks(&o->d[s], &o->down[s], p,
-                    sets > 1 ? &down2[s] : NULL, p2, m, sets);
-    for (int k = 0; k < sets; ++k) {
-      for (int i = 0; i < m; ++i) {
-        ps[k][i] = 0.5f * (ps[k][i] + __builtin_shufflevector(
-                                          ps[k][i], ps[k][i], 1, 0, 3, 2));
-      }
+    le_lanes_block(&o->d[s], &o->down[s], p, m);
+    for (int i = 0; i < m; ++i) {
+      p[i] = 0.5f * (p[i] + __builtin_shufflevector(p[i], p[i], 1, 0, 3, 2));
     }
     if (s == 0) break;
     m /= 2;
-    for (int k = 0; k < sets; ++k) {
-      for (int i = 0; i < m; ++i) {
-        ps[k][i] = __builtin_shufflevector(ps[k][2 * i], ps[k][2 * i + 1], 0,
-                                           4, 2, 6);
-      }
+    for (int i = 0; i < m; ++i) {
+      p[i] = __builtin_shufflevector(p[2 * i], p[2 * i + 1], 0, 4, 2, 6);
     }
   }
-  for (int k = 0; k < sets; ++k) {
-    *outs[k][0] = ps[k][0][0];
-    *outs[k][1] = ps[k][0][2];
-  }
-}
-
-static inline void le_os4_down(le_os4* o, le_f4* p, float* l, float* r) {
-  le_os4_downs(o, p, l, r, NULL, NULL, NULL, NULL, 1);
+  *l = p[0][0];
+  *r = p[0][2];
 }
 
 /* le_hb for a pair of channels in lanes. */
@@ -5496,17 +5471,15 @@ static inline void le_hb4_tick(le_hb4* h, int ph, float* l, float* r) {
  * push it past the limit. The worst setting's aliasing at 1x, 2x and 4x, at
  * 44.1 / 48 / 96 kHz:
  *
- *   Vinyl       -44.5 -58.2 -70.4 / -45.9 -59.8 -72.0 / -59.9 -72.4
  *   Distortion  -53.8 -77.2 / -55.7 -80.5 / -80.3
  *
- * A rate past 96 kHz runs the 96 kHz factor. The Overdrive and the Amp+Cab
- * do not use it: they match the Looper X, which runs its Overdrive at twice
- * the rate and its amp at the rate, so they alias as it does (SEG-120). */
+ * A rate past 96 kHz runs the 96 kHz factor. The Overdrive, the Amp+Cab
+ * and the Vinyl do not use it: they match the Looper X, which runs its
+ * Overdrive at twice the rate and its amp and its vinyl at the rate, so
+ * they alias as it does (SEG-120, SEG-130). */
 static int le_os_stages(int32_t type, int sr) {
   const int low = sr < 88200; /* 44.1 and 48 kHz */
   switch (type) {
-    case LE_FX_VINYL:
-      return low ? 2 : 1; /* 4x, 2x */
     case LE_FX_DISTORTION:
       return low ? 1 : 0; /* 2x, 1x */
     default:
@@ -5516,29 +5489,14 @@ static int le_os_stages(int32_t type, int sr) {
 
 /* The latency of a kind that oversamples, for the effect table: the
  * oversampler's, and at 96 kHz the half-band its curve's output passes on
- * the way to the 48 kHz sections (le_hb; the Vinyl has none). */
+ * the way to the 48 kHz sections (le_hb). */
 static int fx_os_latency_vt(const le_fx_state* fx, int slot, int32_t type,
                             int sr) {
   (void)fx;
   (void)slot;
   int lat = le_os_latency(sr, le_os_stages(type, sr));
-  if (type != LE_FX_VINYL) lat += le_hb_latency(sr);
+  lat += le_hb_latency(sr);
   return lat;
-}
-
-/* A one-pole high-pass's coefficients (bilinear, prewarped). */
-static void le_hp1_design(double hz, int sr, float* b0, float* a1) {
-  const double k = le_prewarp(hz, sr);
-  *b0 = (float)(1.0 / (1.0 + k));
-  *a1 = (float)((k - 1.0) / (k + 1.0));
-}
-
-static inline float le_hp1_tick(float b0, float a1, float* z, float x) {
-  /* y[n] = b0 (x[n] - x[n-1]) - a1 y[n-1]; z = {x[n-1], y[n-1]} */
-  const float y = b0 * (x - z[0]) - a1 * z[1];
-  z[0] = x;
-  z[1] = y;
-  return y;
 }
 
 /* ---- Overdrive (LE_FX_OVERDRIVE, SEG-120) ----
@@ -5999,44 +5957,27 @@ static void fx_distortion_kprocess(void* ks, float* l, float* r) {
  * (#1445, docs/plan/2026-10-23-looperx-gaps-measured.md). The ranges and
  * tapers are the Looper X's; each kind says what its fit covers. */
 
-/* ---- Vinyl (LE_FX_VINYL) ----
+/* ---- Vinyl (LE_FX_VINYL, SEG-206) ----
  *
- * Fit to the Lo-Fi Rack's vinyl (1 kHz ladders from -48 to 0 dBFS at four
- * drives and four frequencies, and the noise bed in silence at five noise
- * settings):
- * - the whole input passes at 0.5 (-6.0 dB at every setting);
- * - the drive adds an even-harmonic copy above Freq: h, the input through
- *   a 12 dB/octave high-pass at Freq (Q 1.1), gives c (|h| + 4.3 h^2), a
- *   full-wave rectifier and a square law, with c = 3.75 drive^2 (0.60 at
- *   the default 40 %). The rectifier's share at 1 kHz was 0.621, 0.600,
- *   0.471 and 0.024 at Freq 251, 50, 1256 and 5000 Hz (the high-pass gives
- *   0.621, 0.601, 0.469 and 0.025), 3.88 at Drive 100 %; the square law's
- *   was 4.4 and 4.5 times the rectifier's at 40 and 100 % (4.3 times with
- *   the high-pass's 1.035 at 1 kHz taken out). The Looper X's output
- *   carries the rectifier's DC (here up to -11 dBFS at Drive 100 %); a
- *   LE_VIN_DC_HZ high-pass after the copy takes it out of what plays
- *   (#1547, the owner's call, a departure from the capture), so bypassing
- *   the vinyl never steps by it. The limiter below still reads the copy
- *   with its DC, so its gain, and every level the capture fitted, stay
- *   as they were;
- * - a stereo-linked limiter holds the output's peaks to 0.5: at once on the
- *   way down, back up through a 57 ms release on its peak and 145 ms on its
- *   gain (fit to the recovery after a loud tone within 0.055 of gain);
- * - the noise bed, at Noise 100 %: white hiss at -65.7 dBFS, a rumble that
- *   is the same white noise through a 12 dB/octave low-pass at 80 Hz,
- *   33 dB up (the Looper X's loudest band is 63 Hz), and clicks 1/48000 s
- *   long at 10 a second whose sizes fall off as a power law from 0.04
- *   (3 a second over 0.1, up to 0.5). The tone is a 12 dB/octave low-pass
- *   from 5 kHz (0 %) to 21.6 kHz (100 %) over all three. The whole bed
- *   scales as noise^3 (the captured bands fell 20 dB at 50 % and 33 dB at
- *   30 %). Between the clicks, the octave bands from 63 Hz to 16 kHz fall
- *   within 3.7 dB of the capture's at all five settings; the clicks over
- *   0.1 come at the capture's rate (1.5 a second against 1.1 to 1.6). The
- *   Looper X's crackle also has a low thump in it that these clicks lack.
- *   The hiss is 90 % shared between the sides, the rumble and the clicks
- *   fully: the sides correlate at 0.99 (the Looper X's 0.89 to 0.99).
- * The noise runs on whatever the loop does, so a vinyl with noise up never
- * prints. */
+ * The Looper X's vinyl (engine_fx_lx_vinyl.c), as the Lo-Fi rack builds
+ * it. Its four controls are the vinyl's Drive, Freq, Noise and Tone; the
+ * rack fixes Reso at 20 % and Saturation at 70 %, and leaves the rest where
+ * the vinyl starts (Wide off, Density 50 %, Pops 33 %, Hold 0.1 s, Release
+ * 66.7 %).
+ * Against the rig's captures it scores -121 to -139 dB. Its output carries
+ * its rectifier's DC, as the Looper X's does (about -10 dBFS at Drive
+ * 100 %), and the DC follows the input's level, so it is part of the
+ * sound and stays in; a chain that holds a vinyl makes its changes slowly
+ * below 20 Hz, so none of them steps the DC (LE_FX_F_DC). It aliases as the
+ * Looper X's does, with no oversampling, to match the pedal: at 48 kHz the
+ * folds of a 1320 Hz tone's harmonics are about -44 dB of its output, -37 dB
+ * at 2640 Hz.
+ * It runs in the Looper X's 64-frame blocks, the first at the block's first
+ * frame: a setting that moved takes effect at the next block's start, in
+ * one step with no glide, as on the pedal. A vinyl never prints: its noise
+ * bed runs on whatever the loop does, and its DC cannot hand over to a print
+ * and back without a thump. Each instance seeds its generator from its owner and slot
+ * (le_fx_kind_rand_seed). */
 static const le_fx_param_desc LE_FX_VINYL_PARAMS[] = {
     {"drive", LE_FX_UNIT_PERCENT, 0, 0.0f, 100.0f, LE_FX_CURVE_LINEAR, 0.4f,
      0},
@@ -6047,197 +5988,53 @@ static const le_fx_param_desc LE_FX_VINYL_PARAMS[] = {
     {"noise_tone", LE_FX_UNIT_PERCENT, 0, 0.0f, 100.0f, LE_FX_CURVE_LINEAR,
      0.9f, 0},
 };
-#define LE_VIN_DRY 0.5f
-#define LE_VIN_RECT 3.75f   /* the rectifier at 100 % drive, x drive^2 */
-#define LE_VIN_SQUARE 4.3f  /* the square law, x the rectifier */
-#define LE_VIN_SPLIT_Q 1.1
-#define LE_VIN_DC_HZ 5.0 /* the DC blocker, as the amp's coupling */
-#define LE_VIN_CEIL 0.5f
-#define LE_VIN_PEAK_S 0.057
-#define LE_VIN_GAIN_S 0.145
-#define LE_VIN_HISS 9.0e-4f   /* the hiss's peak at 48 kHz: -65.7 dBFS rms */
-#define LE_VIN_OWN 0.33f      /* each side's own share of the hiss */
-#define LE_VIN_RUMBLE_HZ 80.0
-#define LE_VIN_RUMBLE 45.0f   /* the rumble over the hiss it filters */
-#define LE_VIN_CLICK_MIN 0.04f /* clicks are this size or more ... */
-#define LE_VIN_CLICK_MAX 0.5f
-#define LE_VIN_CLICK_POW (-0.8f) /* ... size = min u^this, u in (0, 1] */
-#define LE_VIN_CLICK_HZ 10.0
-#define LE_VIN_NOISE_POW 3.0
-#define LE_VIN_TONE_LO_HZ 5000.0
-#define LE_VIN_TONE_HI_HZ 21600.0
+#include "engine_fx_lx_vinyl.h"
+
+/* The vinyl's params each control sets. */
+static const int LE_VIN_PARAM[4] = {0, 1, 5, 7};
 
 typedef struct le_fx_vinyl {
-  le_fx_glide gain;  /* the copy's gain c */
-  le_fx_glide noise; /* the bed's level, noise^3 */
-  float hz_l2, hz_tgt; /* the high-pass corner, log2 Hz */
-  float tone_l2, tone_tgt;
-  float hp[5];
-  float click_odds; /* a click per sample */
-  float z_hp[2][2];
-  uint32_t rng[2];
-  float tone[5]; /* the tone's low-pass */
-  float rumble[5];
-  float hiss; /* the hiss's peak at this rate */
-  float peak_rel, gain_rel; /* the limiter's release coefficients */
-  float peak, lim;
-  int32_t tone_open; /* the tone at or past 0.45 of the rate: no filter */
-  float z_tone[2][2];
-  float z_rumble[2];
-  uint32_t rng_shared;
-  float click;       /* the click under way */
-  int32_t click_left; /* its samples still to come */
-  int32_t click_len;  /* a click's samples: 1/48000 s at this rate */
-  le_os4 os; /* the copy's oversampling, both channels in lanes: its
-               * high-pass runs inside it */
-  /* the dry share's way down, in step with the copy's: os's design, its
-   * own states */
-  le_lanes_state dry_down[LE_OS_MAX_STAGES];
-  float dc_b0, dc_a1; /* the DC blocker after the copy */
-  float z_dc[2][2];
+  le_lx_vinyl v;
+  float want[4]; /* the controls, for the next block */
+  int32_t left;  /* frames of the block still to run */
 } le_fx_vinyl;
 
 static void fx_vinyl_update(void* ks, le_fx_dyn_head* h, const float* p, int sr,
                             int f) {
-  le_fx_vinyl* v = (le_fx_vinyl*)ks;
-  const int settle = (f & LE_FX_DYN_SETTLE) != 0;
+  le_fx_vinyl* q = (le_fx_vinyl*)ks;
   if (!f) return;
-  const int rate = sr > 0 ? sr : 48000;
-  const float k = settle ? 1.0f : h->k;
-  if (settle) {
-    const uint32_t seed = le_fx_kind_seed(ks);
-    v->rng[0] = seed | 1u;
-    v->rng[1] = (seed * 2654435761u) | 1u;
-    v->rng_shared = (seed * 40503u + 0x9E3779B9u) | 1u;
-    v->lim = 1.0f;
+  for (int k = 0; k < 4; ++k) {
+    q->want[k] = le_fx_clamp01(p[k]);
   }
-  if (f & LE_FX_DYN_NEW_RATE) {
-    le_os4_design(&v->os, rate, le_os_stages(LE_FX_VINYL, rate));
-    memset(v->dry_down, 0, sizeof(v->dry_down));
-    memset(v->z_hp, 0, sizeof(v->z_hp));
-    le_hp1_design(LE_VIN_DC_HZ, rate, &v->dc_b0, &v->dc_a1);
-    double c[5];
-    le_eq_design(LE_EQ_HIGHCUT, LE_VIN_RUMBLE_HZ, 0.0, 0.70710678, rate, c);
-    for (int i = 0; i < 5; ++i) v->rumble[i] = (float)c[i];
-    v->peak_rel = le_one_pole(LE_VIN_PEAK_S, rate);
-    v->gain_rel = le_one_pole(LE_VIN_GAIN_S, rate);
-    /* The hiss keeps its density per Hz at any rate. */
-    v->hiss = (float)(LE_VIN_HISS * sqrt((double)rate / 48000.0));
-    v->click_odds = (float)(4294967295.0 * LE_VIN_CLICK_HZ / (double)rate);
-    v->click_len = (int32_t)((double)rate / 48000.0 + 0.5);
-    if (v->click_len < 1) v->click_len = 1;
+  if (f & (LE_FX_DYN_NEW_RATE | LE_FX_DYN_SETTLE)) {
+    float v[LE_LX_VINYL_PARAMS] = {0.0f,         0.5f,         0.200000003f,
+                                   0.699999988f, 0.0f,         0.5f,
+                                   0.5f,         1.0f,         0.330000013f,
+                                   0.333999991f, 0.666999996f};
+    for (int k = 0; k < 4; ++k) v[LE_VIN_PARAM[k]] = q->want[k];
+    le_lx_vinyl_prepare(&q->v, (float)(sr > 0 ? sr : 48000), v,
+                        le_fx_kind_rand_seed(ks));
+    q->left = 0;
   }
-  const le_fx_param_desc* d = LE_FX_VINYL_PARAMS;
-  const float drive = p[0] < 0.0f ? 0.0f : p[0] > 1.0f ? 1.0f : p[0];
-  const float noise = p[2] < 0.0f ? 0.0f : p[2] > 1.0f ? 1.0f : p[2];
-  if (f & LE_FX_DYN_CHANGED) {
-    v->hz_tgt = (float)log2(le_fx_desc_value(&d[1], p[1]));
-    const float t = p[3] < 0.0f ? 0.0f : p[3] > 1.0f ? 1.0f : p[3];
-    v->tone_tgt = (float)log2(LE_VIN_TONE_LO_HZ *
-                              pow(LE_VIN_TONE_HI_HZ / LE_VIN_TONE_LO_HZ, t));
-  }
-  int moving = le_fx_glide_step(&v->gain, LE_VIN_RECT * drive * drive, k);
-  moving |= le_fx_glide_step(&v->noise,
-                             (float)pow((double)noise, LE_VIN_NOISE_POW), k);
-  if (v->hz_l2 != v->hz_tgt || (f & LE_FX_DYN_NEW_RATE)) {
-    le_fx_step_toward(&v->hz_l2, v->hz_tgt, k);
-    double c[5];
-    le_eq_design(LE_EQ_LOWCUT, exp2((double)v->hz_l2), 0.0, LE_VIN_SPLIT_Q,
-                 rate << v->os.stages, c);
-    for (int i = 0; i < 5; ++i) v->hp[i] = (float)c[i];
-  }
-  if (v->tone_l2 != v->tone_tgt || (f & LE_FX_DYN_NEW_RATE)) {
-    le_fx_step_toward(&v->tone_l2, v->tone_tgt, k);
-    const double hz = exp2((double)v->tone_l2);
-    const int32_t open = hz >= 0.45 * (double)rate;
-    /* Back from open, the filter starts clean rather than from old state. */
-    if (open != v->tone_open) memset(v->z_tone, 0, sizeof(v->z_tone));
-    v->tone_open = open;
-    double c[5];
-    le_eq_design(LE_EQ_HIGHCUT, hz, 0.0, 0.70710678, rate, c);
-    for (int i = 0; i < 5; ++i) v->tone[i] = (float)c[i];
-  }
-  moving |= v->hz_l2 != v->hz_tgt || v->tone_l2 != v->tone_tgt;
-  h->moving = moving;
+  h->moving = 0;
 }
 
 static void fx_vinyl_kprocess(void* ks, float* l, float* r) {
-  le_fx_vinyl* v = (le_fx_vinyl*)ks;
-  const float c = le_fx_glide_next(&v->gain);
-  const float n = le_fx_glide_next(&v->noise);
-  float io[2] = {fx_sanitize(*l), fx_sanitize(*r)};
-  float det[2]; /* what the limiter reads: the output with the copy's DC */
-  float shared = 0.0f;
-  if (n <= 0.0f) {
-    /* Silent: nothing left to come back when the noise is raised. */
-    v->z_rumble[0] = v->z_rumble[1] = 0.0f;
-    v->z_tone[0][0] = v->z_tone[0][1] = v->z_tone[1][0] = v->z_tone[1][1] = 0.0f;
-  } else {
-    const float w = v->hiss * le_noise(&v->rng_shared);
-    shared = w + LE_VIN_RUMBLE * le_biquad_tick(v->rumble, v->z_rumble, w);
-    /* A click when the draw falls under the odds, at a random sign and a
-     * size from the power law. It lasts 1/48000 s at any rate (the
-     * captured clicks were single samples at 48 kHz), so its level under
-     * the tone does not fall as the rate rises. */
-    if (le_xorshift(&v->rng_shared) < (uint32_t)v->click_odds) {
-      const uint32_t draw = le_xorshift(&v->rng_shared);
-      const float u = (float)((draw >> 8) + 1u) * (1.0f / 16777216.0f);
-      float size = LE_VIN_CLICK_MIN * powf(u, LE_VIN_CLICK_POW);
-      if (size > LE_VIN_CLICK_MAX) size = LE_VIN_CLICK_MAX;
-      v->click = (draw & 1u) ? size : -size;
-      v->click_left = v->click_len;
-    }
-    if (v->click_left > 0) {
-      shared += v->click;
-      --v->click_left;
-    }
-  }
-  /* Both channels go up and down together (le_os4, #1755): lane 2 ch + k
-   * of pair i is channel ch's sample 2 i + k. Per sample the arithmetic is
-   * what le_os gave, so the output is bit-identical. The dry share goes up
-   * and down too, on its own way down, so it stays in step with the copy
-   * while only the copy is DC-blocked. */
-  le_f4 os[1 << (LE_OS_MAX_STAGES - 1)], dry[1 << (LE_OS_MAX_STAGES - 1)];
-  const int m = le_os4_up(&v->os, io[0], io[1], os);
-  for (int i = 0; i < m; ++i) {
-    for (int k = 0; k < 2; ++k) {
-      for (int ch = 0; ch < 2; ++ch) {
-        const float x = os[i][2 * ch + k];
-        const float hcopy = le_biquad_tick(v->hp, v->z_hp[ch], x);
-        dry[i][2 * ch + k] = LE_VIN_DRY * x;
-        os[i][2 * ch + k] = c * (fabsf(hcopy) + LE_VIN_SQUARE * hcopy * hcopy);
+  le_fx_vinyl* q = (le_fx_vinyl*)ks;
+  if (q->left == 0) {
+    for (int k = 0; k < 4; ++k) {
+      if (q->v.p[LE_VIN_PARAM[k]] != q->want[k]) {
+        le_lx_vinyl_set(&q->v, LE_VIN_PARAM[k], q->want[k]);
       }
     }
+    le_lx_vinyl_begin(&q->v);
+    q->left = LE_LX_VINYL_BLOCK;
   }
-  float copy[2], through[2];
-  le_os4_downs(&v->os, os, &copy[0], &copy[1], v->dry_down, dry, &through[0],
-               &through[1], 2);
-  for (int ch = 0; ch < 2; ++ch) {
-    /* The limiter reads the copy with its DC, as fitted; what it scales is
-     * the copy without it. */
-    float d = through[ch] + copy[ch];
-    float y = through[ch] +
-              le_hp1_tick(v->dc_b0, v->dc_a1, v->z_dc[ch], copy[ch]);
-    if (n > 0.0f) {
-      float bed = n * (shared + LE_VIN_OWN * v->hiss * le_noise(&v->rng[ch]));
-      if (!v->tone_open) bed = le_biquad_tick(v->tone, v->z_tone[ch], bed);
-      y += bed;
-      d += bed;
-    }
-    io[ch] = y;
-    det[ch] = d;
-  }
-  /* The limiter: the peak follows the louder side at once and falls back
-   * through its release; the gain drops to the ceiling at once and rises
-   * through its own. */
-  const float a0 = fabsf(det[0]);
-  const float a1 = fabsf(det[1]);
-  const float a = a0 > a1 ? a0 : a1;
-  v->peak = a > v->peak ? a : a + v->peak_rel * (v->peak - a);
-  const float want = v->peak > LE_VIN_CEIL ? LE_VIN_CEIL / v->peak : 1.0f;
-  v->lim = want < v->lim ? want : want + v->gain_rel * (v->lim - want);
-  *l = v->lim * io[0];
-  *r = v->lim * io[1];
+  --q->left;
+  float x[2] = {fx_sanitize(*l), fx_sanitize(*r)};
+  le_lx_vinyl_tick(&q->v, &x[0], &x[1]);
+  *l = x[0];
+  *r = x[1];
 }
 
 /* ---- Degrade (LE_FX_DEGRADE, SEG-130) ----
@@ -7311,6 +7108,14 @@ typedef struct le_fx_vtable {
  * a chain holding it never sleeps (le_fx_chain_quiet_frames), so what it
  * plays after a gap is what the pedal plays after the same gap. */
 #define LE_FX_F_RUNS_ON_SILENCE 4u
+/* LE_FX_F_DC: the kind's output carries a DC offset that follows its input,
+ * so a chain holding it makes its changes slowly below 20 Hz
+ * (fx_slow_slot). */
+#define LE_FX_F_DC 8u
+/* LE_FX_F_LINEAR: the kind gives a sum what it gives its parts, whatever its
+ * gains and delays are doing, so fx_slow_slot can bring an offset in at its
+ * feed. The kinds that drain are linear too. */
+#define LE_FX_F_LINEAR 16u
 
 /* Indexed by le_fx_type — one row per effect. Adding an effect is adding its
  * kernels above + one row here. LE_FX_NONE is the all-NULL no-op (the empty-chain
@@ -7318,10 +7123,12 @@ typedef struct le_fx_vtable {
 static const le_fx_vtable LE_FX[] = {
     [LE_FX_NONE] = {NULL, NULL, NULL, NULL},
     [LE_FX_DRIVE] = {fx_drive_process, NULL, NULL, LE_FX_DRIVE_PARAMS},
-    [LE_FX_FILTER] = {fx_filter_process, NULL, NULL, LE_FX_FILTER_PARAMS},
+    [LE_FX_FILTER] = {fx_filter_process, NULL, NULL, LE_FX_FILTER_PARAMS,
+                      LE_FX_F_LINEAR},
     [LE_FX_DELAY] =
         {fx_delay_process, NULL, fx_stereo_ring_prepare, LE_FX_DELAY_PARAMS, LE_FX_F_DRAINS},
-    [LE_FX_TREMOLO] = {fx_tremolo_process, NULL, NULL, LE_FX_TREMOLO_PARAMS},
+    [LE_FX_TREMOLO] = {fx_tremolo_process, NULL, NULL, LE_FX_TREMOLO_PARAMS,
+                       LE_FX_F_LINEAR},
     [LE_FX_OCTAVER] = {fx_octaver_process, fx_octaver_latency_vt,
                        fx_octaver_prepare, LE_FX_OCTAVER_PARAMS,
                        LE_FX_F_FREE_RUNNING},
@@ -7338,22 +7145,24 @@ static const le_fx_vtable LE_FX[] = {
      * boundary in fx_apply_chain. */
     [LE_FX_PLUGIN] = {fx_plugin_process, NULL, NULL, NULL},
     /* The EQ: linear but with no tail worth draining, so it crossfades. */
-    [LE_FX_EQ] = {NULL, NULL, NULL, LE_FX_EQ_PARAMS, 0, sizeof(le_fx_eq),
-                  fx_eq_update, le_lx_eq_kprocess},
+    [LE_FX_EQ] = {NULL, NULL, NULL, LE_FX_EQ_PARAMS, LE_FX_F_LINEAR,
+                  sizeof(le_fx_eq), fx_eq_update, le_lx_eq_kprocess},
     /* The dynamics kinds hold no tail worth draining: they crossfade. */
     [LE_FX_COMPRESSOR] = {NULL, NULL, NULL, LE_FX_COMPRESSOR_PARAMS, 0,
                           sizeof(le_fx_comp), fx_comp_update, le_lx_comp_kprocess},
     [LE_FX_TRANSIENT] = {NULL, NULL, NULL, LE_FX_TRANSIENT_PARAMS, 0,
                          sizeof(le_fx_transient), fx_transient_update,
                          le_lx_transient_kprocess},
-    [LE_FX_HP_GATE] = {NULL, NULL, NULL, LE_FX_HP_GATE_PARAMS, 0,
+    [LE_FX_HP_GATE] = {NULL, NULL, NULL, LE_FX_HP_GATE_PARAMS, LE_FX_F_LINEAR,
                        sizeof(le_fx_hp_gate), fx_hp_gate_update,
                        le_lx_hp_gate_kprocess},
     [LE_FX_DOUBLER] = {NULL, NULL, NULL, LE_FX_DOUBLER_PARAMS,
-                       LE_FX_F_FREE_RUNNING, sizeof(le_fx_doubler),
+                       LE_FX_F_FREE_RUNNING | LE_FX_F_LINEAR,
+                       sizeof(le_fx_doubler),
                        fx_doubler_update, fx_doubler_kprocess},
     [LE_FX_CHORUS] = {NULL, NULL, NULL, LE_FX_CHORUS_PARAMS,
-                      LE_FX_F_FREE_RUNNING, sizeof(le_fx_chorus),
+                      LE_FX_F_FREE_RUNNING | LE_FX_F_LINEAR,
+                      sizeof(le_fx_chorus),
                       fx_chorus_update, fx_chorus_kprocess},
     [LE_FX_WAH] = {NULL, NULL, NULL, LE_FX_WAH_PARAMS, 0, sizeof(le_fx_wah),
                    fx_wah_update, fx_wah_kprocess},
@@ -7365,8 +7174,8 @@ static const le_fx_vtable LE_FX[] = {
     [LE_FX_DISTORTION] = {NULL, fx_os_latency_vt, NULL, LE_FX_DISTORTION_PARAMS, 0,
                           sizeof(le_fx_distortion), fx_distortion_update,
                           fx_distortion_kprocess},
-    [LE_FX_VINYL] = {NULL, fx_os_latency_vt, NULL, LE_FX_VINYL_PARAMS,
-                     LE_FX_F_FREE_RUNNING,
+    [LE_FX_VINYL] = {NULL, NULL, NULL, LE_FX_VINYL_PARAMS,
+                     LE_FX_F_FREE_RUNNING | LE_FX_F_DC,
                      sizeof(le_fx_vinyl), fx_vinyl_update, fx_vinyl_kprocess},
     [LE_FX_DEGRADE] = {NULL, fx_degrade_latency_vt, NULL, LE_FX_DEGRADE_PARAMS,
                        LE_FX_F_FREE_RUNNING, sizeof(le_fx_degrade),
@@ -7406,7 +7215,7 @@ static const le_fx_vtable LE_FX[] = {
                        fx_amp_cab_kprocess},
     /* Locked to the beat: a print could not stand for it lap after lap. */
     [LE_FX_PUMPER] = {fx_pumper_process, NULL, NULL, LE_FX_PUMPER_PARAMS,
-                      LE_FX_F_FREE_RUNNING},
+                      LE_FX_F_FREE_RUNNING | LE_FX_F_LINEAR},
     /* Its input history in the slot's rings; locked to the beat. */
     [LE_FX_SLICER] = {fx_slicer_process, NULL, fx_stereo_ring_prepare,
                       LE_FX_SLICER_PARAMS, LE_FX_F_FREE_RUNNING},
@@ -7414,8 +7223,9 @@ static const le_fx_vtable LE_FX[] = {
     [LE_FX_MODE_DELAY] = {fx_mode_delay_process, NULL, fx_mode_delay_prepare,
                           LE_FX_MODE_DELAY_PARAMS,
                           LE_FX_F_DRAINS | LE_FX_F_FREE_RUNNING},
-    [LE_FX_MOD] = {NULL, NULL, NULL, LE_FX_MOD_PARAMS, LE_FX_F_FREE_RUNNING,
-                   sizeof(le_fx_mod), fx_mod_update, fx_mod_kprocess},
+    [LE_FX_MOD] = {NULL, NULL, NULL, LE_FX_MOD_PARAMS,
+                   LE_FX_F_FREE_RUNNING | LE_FX_F_LINEAR, sizeof(le_fx_mod),
+                   fx_mod_update, fx_mod_kprocess},
     [LE_FX_ROOM_VERB] = {NULL, NULL, fx_stereo_ring_prepare,
                          LE_FX_ROOM_VERB_PARAMS, LE_FX_F_DRAINS,
                          sizeof(le_fx_rverb), fx_room_verb_update, NULL,
@@ -7600,10 +7410,7 @@ static void* fx_kind_state(le_fx_state* fx, int s, int32_t ty, int sr,
     memset(le_fx_kind_payload(b), 0, LE_FX[ty].state_size);
     memset(&b->h, 0, sizeof(b->h)); /* sees no settings yet */
     b->settle = 1;
-    b->seed = ty == LE_FX_VINYL
-                  ? ((uint32_t)fx->hop_seed + 1u) * LE_FX_KIND_SEED_FIRST +
-                        (uint32_t)s * 0x9E3779B9u
-                  : le_fx_owner_seed(fx->owner_id, s);
+    b->seed = le_fx_owner_seed(fx->owner_id, s);
   }
   void* st = le_fx_kind_payload(b);
   if (b->settle ||
@@ -7731,7 +7538,7 @@ static void le_fx_entry_rearm(le_fx_state* fx, int s, int32_t type) {
 }
 
 void le_fx_entry_renew(le_fx_state* fx, int slot, int32_t type, int sounding) {
-  le_fx_entry_reset(fx, slot, type);
+  le_fx_entry_land(fx, slot, type);
   /* An entry replacing one the chain was running enters through the enable
    * edge: handed the old entry's settled ramp, it would switch in at full in
    * one sample (#1452). */
@@ -7749,7 +7556,9 @@ int le_fx_entry_free_running(int32_t type, const float* p, int sr) {
   if (!le_fx_type_free_running(type)) return 0;
   switch (type) {
     case LE_FX_VINYL:
-      return p[2] > 0.0f; /* the noise */
+      /* Its noise, and its offset: an offset cannot hand over to a print of
+       * itself, or back, without a thump (fx_slow_slot). */
+      return 1;
     case LE_FX_DEGRADE: /* holding (below its kernel's rate), and heard */
       return le_fx_desc_value(&LE_FX_DEGRADE_PARAMS[0], p[0]) <
                  (double)le_deg_rate(sr) &&
@@ -7890,6 +7699,13 @@ static inline void fx_chan_output(const le_fx_chan* c, float* l, float* r) {
   *r *= c->gr * c->level;
 }
 
+/* The step of a rack's or a section's crossfade: the enable rate, or the slow
+ * crossing's while the chain carries an offset (fx_slow_slot). */
+static inline float fx_side_step(const le_fx_state* fx, int sr) {
+  const float ms = (float)(fx->low.on ? LE_FX_LOW_MS : LE_FX_ENABLE_RAMP_MS);
+  return sr > 0 ? 1000.0f / (ms * (float)sr) : 1.0f;
+}
+
 /* A rack's head, reached at its FIRST entry [s] (fx_apply_chain).
  *
  * Finds the rack's LAST entry (where the rack's crossfade lives) and whether
@@ -7918,8 +7734,7 @@ static inline int fx_rack_head(le_fx_state* fx, int s, int count,
     m = target;
     fx->rack_primed[tail] = 1;
   } else if (m != target) {
-    const float step =
-        sr > 0 ? 1000.0f / ((float)LE_FX_ENABLE_RAMP_MS * (float)sr) : 1.0f;
+    const float step = fx_side_step(fx, sr);
     m = on ? m + step : m - step;
     if (m > 1.0f) m = 1.0f;
     if (m < 0.0f) m = 0.0f;
@@ -8046,8 +7861,7 @@ static inline void fx_section_merge(le_fx_state* fx, const fx_section* sec,
     g[1] = tgt[1];
     fx->path_primed[sec->at] = 1;
   } else if (g[0] != tgt[0] || g[1] != tgt[1]) {
-    const float step =
-        sr > 0 ? 1000.0f / ((float)LE_FX_ENABLE_RAMP_MS * (float)sr) : 1.0f;
+    const float step = fx_side_step(fx, sr);
     for (int i = 0; i < 2; ++i) {
       const float d = tgt[i] - g[i];
       g[i] = d > step ? g[i] + step : d < -step ? g[i] - step : tgt[i];
@@ -8093,6 +7907,466 @@ int32_t le_fx_chain_quiet_frames(const le_fx_state* fx, int count,
   return n > INT32_MAX ? INT32_MAX : (int32_t)n;
 }
 
+/* The re-enable edge of slot [s] from a SETTLED bypass: start clean so nothing
+ * stale ever sounds. A re-enable that lands mid-fade-out or mid-drain keeps
+ * the state instead (no call): the slot never stopped processing, so nothing
+ * is stale, and resetting would discontinue a still-audible tail.
+ * Only ring-OWNING types (vtable `prepare` non-NULL) pay the ring clear, and
+ * those are spaced by the cooldown: a deferred slot (0 returned) simply stays
+ * bypassed and retries next sample. A draining heap-state kind, or one with a
+ * large block (LE_FX_SPACED_CLEAR_BYTES), is spaced the same way: the reset
+ * clears its block (the spring's ring, the doubler's and the chorus's delay
+ * lines live there). A ring kernel (`rkprocess`: the echo and the reverbs)
+ * skips the ring clear: its cleared block marks every structure unwrapped, so
+ * it reads silence until it has written there again. */
+static inline int fx_slot_engage(le_fx_state* fx, int s, int32_t ty, int sr,
+                                 int cap) {
+  /* The Mode delay reads only its own line, which the reset empties at once:
+   * no ring to clear, no spacing to wait on, and any 1 s rings an earlier
+   * kind left stay as they are, unread. */
+  const int needs_clear =
+      ty != LE_FX_MODE_DELAY && le_fx_holds_tail(fx, s, ty);
+  if (needs_clear && fx->enable_clear_cooldown > 0) return 0;
+  le_fx_entry_rearm(fx, s, ty);
+  if (needs_clear) {
+    if (LE_FX[ty].prepare != NULL && LE_FX[ty].rkprocess == NULL)
+      le_fx_entry_clear_rings(fx, s, cap, ty);
+    fx->enable_clear_cooldown = LE_FX_ENABLE_CLEAR_SPACING;
+  }
+  fx->enable_warmup[s] = le_fx_added_latency(fx, s, ty, sr);
+  return 1;
+}
+
+/* ---- the slow crossing (SEG-206) ----
+ *
+ * The Vinyl's output carries a DC offset of up to -10 dBFS that follows its
+ * input, as the Looper X's does. Every fast fade of it is a thump, and so is
+ * every fast fade of an effect after it that passes, blocks or bends it. So
+ * while a chain carries an offset, each slot keeps the band below
+ * LE_FX_LOW_HZ of what it adds to its signal (its output less its input),
+ * and a change at the slot moves that band apart from the rest:
+ *
+ *   out = in + high(add) * enable_mix + low
+ *
+ * The rest of the sound leaves over the enable ramp and comes in over
+ * LE_FX_LOW_REST_MS. `low` takes LE_FX_LOW_MS:
+ *
+ * - Leaving (switched off, deleted, replaced): what the slot adds there is
+ *   held and glides out, since the entry it came from may be gone. What a
+ *   dropped entry leaves behind goes out after the chain's last entry
+ *   (fx_low_settle), so nothing it did reaches the entries that moved up.
+ * - Coming in, a linear kind (it drains, or LE_FX_F_LINEAR): the low band of
+ *   its feed glides in and the part it is not fed passes beside it. Its
+ *   delays would repeat a step at their output.
+ * - Coming in, any other kind: it runs unheard past its latency and
+ *   LE_FX_LOW_WARM_MS, so the band knows its offset before any of it is
+ *   heard, and waits for the slots before it to finish crossing.
+ *
+ * Once a crossing is done the slot is its effect verbatim, or bypassed, as in
+ * a chain with no offset.
+ *
+ * A chain carries an offset (le_fx_low.on) while an entry makes one
+ * (LE_FX_F_DC) or its input has one (fx_low_listen); the rest never come
+ * here. */
+
+/* One-pole coefficient of a low-pass at [hz]. */
+static inline float fx_low_coeff(float hz, int sr) {
+  const float w = sr > 0 ? 6.2831853f * hz / (float)sr : 1.0f;
+  return w < 1.0f ? w : 1.0f;
+}
+
+/* The chain starts carrying an offset: every slot is where its enable ramp
+ * is, with no crossing under way. The chains after it listen from the next
+ * block on. */
+static void fx_low_start(le_fx_state* fx) {
+  if (fx->offset != NULL) {
+    atomic_store_explicit(&fx->offset->made, 1, memory_order_relaxed);
+  }
+  fx->low.on = 1;
+  fx->low.busy = 0;
+  fx->low.count = 0;
+  memset(fx->low.slot, 0, sizeof(fx->low.slot));
+  for (int s = 0; s <= LE_FX_MAX; ++s) {
+    le_fx_low_slot* q = &fx->low.slot[s];
+    q->h = 1.0f;
+    const float in = s < LE_FX_MAX && fx->enable_target[s] ? 1.0f : 0.0f;
+    fx_low_glide_set(&q->in, in);
+    q->feed = q->fed = in;
+    for (int c = 0; c < 2; ++c) q->x[c] = fx->low.in[c][1];
+  }
+}
+
+/* What the rack around slot [s] does to what the slot adds, on side [c]. */
+static float fx_rack_gain(const le_fx_state* fx, int s, int count, int c) {
+  if (!fx->chan_any) return 1.0f;
+  for (int t = s; t < count; ++t) {
+    const le_fx_chan* k = &fx->chan[t];
+    if (t > s && (k->rack & LE_FX_RACK_FIRST)) return 1.0f;
+    if (k->rack & LE_FX_RACK_LAST) return (c ? k->gr : k->gl) * k->level;
+  }
+  return 1.0f;
+}
+
+/* An edit put new entries in a chain of [count], or took some away. Where no
+ * entry from a slot on is in yet, what the old ones added below 20 Hz there
+ * moves after the chain's last entry, so none of it is fed to the new ones.
+ * Entries before [from] are another walk's; [gain] is applied at [gain_at]. */
+static void fx_low_settle(le_fx_state* fx, int from, int count, int gain_at,
+                          float gain) {
+  le_fx_low* low = &fx->low;
+  low->moved = 0;
+  int s = count;
+  while (s > from && fx->enable_target[s - 1] == 0 &&
+         fx->enable_mix[s - 1] <= 0.0f && fx->enable_drain[s - 1] == 0) {
+    --s;
+  }
+  le_fx_low_slot* end = &low->slot[LE_FX_MAX];
+  for (; s < LE_FX_MAX; ++s) {
+    le_fx_low_slot* q = &low->slot[s];
+    if (q->h >= 1.0f) continue;
+    for (int c = 0; c < 2; ++c) {
+      const float g =
+          (s < gain_at ? gain : 1.0f) * fx_rack_gain(fx, s, count, c);
+      end->slope[c] =
+          fx_low_glide_slope(end->held[c], end->slope[c], 0.0f, end->h) +
+          g * fx_low_glide_slope(q->held[c], q->slope[c], 0.0f, q->h);
+      end->now[c] += g * q->now[c];
+      end->held[c] = end->now[c];
+      q->now[c] = 0.0f;
+    }
+    end->h = 0.0f;
+    q->h = 1.0f;
+  }
+}
+
+int le_fx_low_pending(const le_fx_state* fx, int count) {
+  return fx->low.on && (fx->low.busy || fx->low.count > count);
+}
+
+void le_fx_low_drop(le_fx_state* fx) {
+  if (fx->low.on) memset(&fx->low, 0, sizeof(fx->low));
+}
+
+int le_fx_offset_in(const float* x, int32_t n, int32_t stride, int sr) {
+  const float a = fx_low_coeff(LE_FX_LOW_IN_HZ, sr);
+  float y0 = 0.0f;
+  float y1 = 0.0f;
+  for (int32_t i = 0; i < n; ++i) {
+    y0 += a * (x[(size_t)i * (size_t)stride] - y0);
+    y1 += a * (y0 - y1);
+    if (fabsf(y1) > LE_FX_LOW_IN_ON) return 1;
+  }
+  return 0;
+}
+
+void le_fx_slot_idle(le_fx_state* fx, int s) {
+  le_fx_enable_force_bypass(fx, s);
+  le_fx_rack_reset(fx, s);
+  if (!fx->low.on) return;
+  memset(&fx->low.slot[s], 0, sizeof(fx->low.slot[s]));
+  fx_low_glide_set(&fx->low.slot[s].in, 0.0f);
+  fx->low.slot[s].h = 1.0f;
+}
+
+void le_fx_low_sum(const le_fx_state* fx, int n, float out[2]) {
+  out[0] = out[1] = 0.0f;
+  if (!fx->low.on) return;
+  if (n > LE_FX_MAX) n = LE_FX_MAX;
+  for (int c = 0; c < 2; ++c) {
+    if (n <= 0) {
+      out[c] = fx->low.in[c][1];
+      continue;
+    }
+    const le_fx_low_slot* q = &fx->low.slot[n - 1];
+    out[c] = (q->x[c] + q->now[c]) * fx_rack_gain(fx, n - 1, n, c);
+  }
+}
+
+void le_heard_low_turn(le_heard_low* low, float m, int to,
+                       const float image[2], const float clean[2]) {
+  const float target = to ? 1.0f : 0.0f;
+  if (low->on) {
+    if (low->w.v1 != target) fx_low_glide_to(&low->w, target);
+    return;
+  }
+  float mag = 0.0f;
+  for (int c = 0; c < 2; ++c) {
+    mag = fmaxf(mag, fmaxf(fabsf(image[c]), fabsf(clean[c])));
+  }
+  if (mag <= LE_FX_LOW_IN_ON) return;
+  low->on = 1;
+  for (int c = 0; c < 2; ++c) {
+    low->image[c] = image[c];
+    low->clean[c] = clean[c];
+  }
+  fx_low_glide_set(&low->w, m);
+  fx_low_glide_to(&low->w, target);
+}
+
+void le_heard_low_mix(le_heard_low* low, float m, int sr, float* l, float* r,
+                      float cl, float cr) {
+  const float a = fx_low_coeff(LE_FX_LOW_HZ, sr);
+  low->w.k += fx_low_step(sr);
+  if (low->w.k >= 1.0f) {
+    low->w.k = 1.0f;
+    low->on = 0;
+  }
+  const float w = fx_low_glide_now(&low->w);
+  float* const out[2] = {l, r};
+  const float clean[2] = {cl, cr};
+  for (int c = 0; c < 2; ++c) {
+    low->image[c] += a * (*out[c] - low->image[c]);
+    low->clean[c] += a * (clean[c] - low->clean[c]);
+    *out[c] = m * *out[c] + (1.0f - m) * clean[c] +
+              (w - m) * (low->image[c] - low->clean[c]);
+  }
+}
+
+int le_fx_type_makes_dc(int32_t type) {
+  return type > LE_FX_NONE && type < LE_FX_TYPE_COUNT &&
+         (LE_FX[type].flags & LE_FX_F_DC) != 0;
+}
+
+void le_fx_entry_land(le_fx_state* fx, int slot, int32_t type) {
+  if (!fx->low.on && le_fx_type_makes_dc(type)) fx_low_start(fx);
+  if (fx->low.on) {
+    /* The old entry leaves: what it added below 20 Hz goes slowly, and the
+     * new one comes in through the enable edge. */
+    fx_low_leave(&fx->low, slot);
+    le_fx_enable_force_bypass(fx, slot);
+    fx->low.moved = 1;
+  }
+  le_fx_entry_reset(fx, slot, type);
+}
+
+/* The low band of the signal between two slots of a walk: what the last one
+ * handed on (`known` once there was one), whether a slot so far is still
+ * crossing, and whether the one being run is the chain's last. */
+typedef struct fx_low_band {
+  float x[2];
+  int known;
+  int moving;
+  int last; /* no slot comes after this one */
+} fx_low_band;
+
+/* What [q] held goes on its way out: `now` is what is left of it. */
+static inline void fx_low_go(le_fx_low* low, le_fx_low_slot* q, int sr) {
+  if (q->h >= 1.0f) {
+    q->now[0] = q->now[1] = 0.0f;
+    return;
+  }
+  low->busy = 1;
+  q->h += fx_low_step(sr);
+  if (q->h > 1.0f) q->h = 1.0f;
+  for (int c = 0; c < 2; ++c) {
+    q->now[c] = fx_low_glide_at(q->held[c], q->slope[c], 0.0f, q->h);
+  }
+}
+
+/* Slot [s] on one frame of a chain that carries an offset: what
+ * fx_apply_chain_with_gain does for an entry in one that does not, with the
+ * low band on its own crossing. [ty] is a kind with a kernel, or LE_FX_NONE
+ * (an empty slot). */
+static void fx_slow_slot(le_fx_state* fx, int s, int32_t ty, int sr, int cap,
+                         float* xl, float* xr, const float* p, int32_t want,
+                         fx_low_band* band) {
+  le_fx_low_slot* q = &fx->low.slot[s];
+  if (ty == LE_FX_NONE) {
+    want = 0;
+    if (!le_fx_enable_settled_bypassed(fx, s)) le_fx_enable_force_bypass(fx, s);
+  }
+  if (ty == LE_FX_PLUGIN) {
+    LE_FX_DRAIN_STORE(fx, s, 0);
+    fx->enable_quiet[s] = 0;
+  }
+  const int drains = le_fx_type_drains(ty);
+  if (drains) q->at_feed = 1;
+  const float in[2] = {*xl, *xr};
+  if (want != fx->enable_target[s]) {
+    int turn = 1; /* to come in: its rings are clear */
+    if (!want) {
+      fx->enable_warmup[s] = 0;
+      LE_FX_DRAIN_STORE(fx, s, drains ? 1 : 0);
+      fx->enable_quiet[s] = 0;
+      if (drains || (q->at_feed && q->in.k < 1.0f)) {
+        fx_low_glide_to(&q->in, 0.0f); /* it goes at its feed */
+      } else {
+        q->at_feed = 0;
+        fx_low_leave(&fx->low, s);
+      }
+    } else if (fx->enable_mix[s] <= 0.0f && fx->enable_drain[s] == 0) {
+      turn = fx_slot_engage(fx, s, ty, sr, cap);
+      if (turn) {
+        q->at_feed = drains || (LE_FX[ty].flags & LE_FX_F_LINEAR) != 0;
+        q->feed = q->fed = q->at_feed ? 0.0f : 1.0f;
+        if (!q->at_feed) { /* past what it delays, until its offset shows */
+          fx->enable_warmup[s] +=
+              (int32_t)((int64_t)sr * LE_FX_LOW_WARM_MS / 1000);
+          q->wait = (int32_t)((int64_t)sr * LE_FX_LOW_MS / 1000);
+        }
+        if (ty == LE_FX_PUMPER) le_fx_pumper_seed_settled(fx, s, p, sr);
+        for (int c = 0; c < 2; ++c) {
+          q->t[c] = 0.0f;
+          /* What the slot before it hands on now: this one may have been
+           * after another. */
+          if (band->known) q->x[c] = band->x[c];
+        }
+        fx_low_glide_set(&q->in, 0.0f);
+        fx_low_glide_to(&q->in, 1.0f);
+      }
+    } else {
+      LE_FX_DRAIN_STORE(fx, s, 0);
+      if (q->in.k >= 1.0f && !drains) q->at_feed = 0;
+      fx_low_glide_to(&q->in, 1.0f);
+    }
+    if (turn) {
+      fx->enable_target[s] = want;
+    } else {
+      want = 0;
+    }
+  }
+  fx_low_go(&fx->low, q, sr);
+  const int warming = want && fx->enable_warmup[s] > 0;
+  float mix = fx->enable_mix[s];
+  if (warming) {
+    /* While its input is still crossing, what it adds is not known yet: it
+     * waits for that, one crossing at the most. */
+    if (band->moving && q->wait > 0) {
+      q->wait--;
+    } else if (fx->enable_warmup[s] > 1 || q->h >= 1.0f || band->last) {
+      fx->enable_warmup[s]--;
+    } /* else the entry it replaced is still going: an entry after it that
+       * bends would bend the new sound around the old offset */
+  } else {
+    const float ms =
+        (float)(want ? LE_FX_LOW_REST_MS : LE_FX_ENABLE_RAMP_MS);
+    const float fast = sr > 0 ? 1000.0f / (ms * (float)sr) : 1.0f;
+    mix = want ? mix + fast : mix - fast;
+    if (mix > 1.0f) mix = 1.0f;
+    if (mix < 0.0f) mix = 0.0f;
+    fx->enable_mix[s] = mix;
+    if (q->in.k < 1.0f) {
+      q->in.k += fx_low_step(sr);
+      if (q->in.k >= 1.0f) {
+        q->in.k = 1.0f;
+        /* Gone at its feed: what its delays still hold of the offset goes
+         * from the slot's output. */
+        if (!want && !drains) {
+          for (int c = 0; c < 2; ++c) {
+            q->held[c] = q->now[c] + q->t[c];
+            q->slope[c] = 0.0f;
+          }
+          q->h = 0.0f;
+          q->at_feed = 0;
+        }
+      }
+    }
+  }
+  const float m = q->in.k >= 1.0f ? q->in.v1 : fx_low_glide_now(&q->in);
+  if (q->at_feed || q->feed < mix) q->feed = mix;
+  if (q->in.k < 1.0f) fx->low.busy = 1;
+  const float a = fx_low_coeff(LE_FX_LOW_HZ, sr);
+  for (int c = 0; c < 2; ++c) q->x[c] += a * (in[c] - q->x[c]);
+  if (!warming && mix <= 0.0f &&
+      !(drains && fx->enable_drain[s] > 0) &&
+      !(q->at_feed && q->in.k < 1.0f)) {
+    *xl = in[0] + q->now[0];
+    *xr = in[1] + q->now[1];
+    return; /* bypassed, but for what is on its way out */
+  }
+  const int own_in = fx->chan_any && !(fx->chan[s].rack & LE_FX_RACK_FIRST);
+  float w[2] = {in[0], in[1]};
+  if (own_in) fx_chan_input(fx->chan[s].in_mode, &w[0], &w[1]);
+  /* Crossing at its feed: the input goes to the entry by parts, and what it
+   * is not fed passes beside it. */
+  float dry[2] = {0.0f, 0.0f};
+  if (q->at_feed) q->fed = m;
+  const float fl = q->fed;
+  const int parts = fl != 1.0f || q->feed < 1.0f;
+  if (parts) {
+    float low[2] = {q->x[0], q->x[1]};
+    for (int c = 0; c < 2; ++c) {
+      dry[c] = (in[c] - low[c]) * (1.0f - q->feed) + low[c] * (1.0f - fl);
+    }
+    if (own_in) fx_chan_input(fx->chan[s].in_mode, &low[0], &low[1]);
+    for (int c = 0; c < 2; ++c) {
+      w[c] = (w[c] - low[c]) * q->feed + low[c] * fl;
+    }
+  }
+  fx_run(fx, s, ty, sr, cap, &w[0], &w[1], p);
+  if (ty == LE_FX_PLUGIN) {
+    w[0] = fx_sanitize(w[0]);
+    w[1] = fx_sanitize(w[1]);
+  }
+  if (fx->chan_any && !(fx->chan[s].rack & LE_FX_RACK_LAST)) {
+    fx_chan_output(&fx->chan[s], &w[0], &w[1]);
+  }
+  if (drains && !want && mix <= 0.0f && q->in.k >= 1.0f) {
+    const float al = fabsf(w[0]);
+    const float ar = fabsf(w[1]);
+    if ((al > ar ? al : ar) < LE_FX_DRAIN_FLOOR) {
+      fx->enable_quiet[s]++;
+    } else {
+      fx->enable_quiet[s] = 0;
+    }
+    if (fx->enable_quiet[s] >= le_fx_slot_quiet_frames(sr, cap)) {
+      LE_FX_DRAIN_STORE(fx, s, 0);
+    }
+  }
+  float out[2];
+  for (int c = 0; c < 2; ++c) {
+    const float y = parts ? dry[c] + w[c] : w[c];
+    const float d = y - in[c];
+    q->t[c] += a * (d - q->t[c]);
+    const float left = q->now[c];
+    if (q->at_feed) {
+      out[c] = y + left;
+      q->now[c] = left + q->t[c];
+    } else {
+      const float low = want ? q->t[c] * m : 0.0f;
+      out[c] = mix >= 1.0f && q->in.k >= 1.0f
+                   ? y + left
+                   : in[c] + (d - q->t[c]) * mix + low + left;
+      q->now[c] = left + low;
+    }
+  }
+  *xl = out[0];
+  *xr = out[1];
+}
+
+/* After the last entry of a chain of [count]: what the entries that left it
+ * added below 20 Hz, on its way out. */
+static void fx_low_end(le_fx_state* fx, int count, int sr, float* l, float* r) {
+  fx->low.count = count;
+  le_fx_low_slot* q = &fx->low.slot[LE_FX_MAX];
+  if (q->h >= 1.0f) return;
+  fx_low_go(&fx->low, q, sr);
+  *l += q->now[0];
+  *r += q->now[1];
+}
+
+/* Follows whether the chain's input [l, r] carries an offset: one from a
+ * chain before this one, under the two-pole follower at LE_FX_LOW_IN_HZ. */
+static inline void fx_low_listen(le_fx_state* fx, int sr, float l, float r) {
+  if (fx->offset == NULL || !fx->offset->listen) return;
+  le_fx_low* low = &fx->low;
+  const float a = fx_low_coeff(LE_FX_LOW_IN_HZ, sr);
+  const float in[2] = {l, r};
+  float mag = 0.0f;
+  for (int c = 0; c < 2; ++c) {
+    low->in[c][0] += a * (in[c] - low->in[c][0]);
+    low->in[c][1] += a * (low->in[c][0] - low->in[c][1]);
+    const float m = fabsf(low->in[c][1]);
+    if (m > mag) mag = m;
+  }
+  if (mag > (low->in_dc ? LE_FX_LOW_IN_OFF : LE_FX_LOW_IN_ON)) {
+    low->in_dc = 1;
+    if (!low->on) fx_low_start(fx);
+  } else {
+    low->in_dc = 0;
+  }
+}
+
 LE_AUDIO_HOT_AT(4) void fx_apply_chain_with_gain(le_fx_state* fx, int sr, int cap, float* l, float* r,
                     int count, const int32_t* types,
                     const float params[LE_FX_MAX][LE_FX_PARAMS],
@@ -8107,10 +8381,33 @@ LE_AUDIO_HOT_AT(4) void fx_apply_chain_with_gain(le_fx_state* fx, int sr, int ca
   fx_section sec;
   sec.at = -1;
   if (fx->enable_clear_cooldown > 0) fx->enable_clear_cooldown--;
+  /* A chain that carries an offset makes its changes slowly (fx_slow_slot).
+   * [makes_dc]: an entry here makes one. */
+  const int part = fx->low.part;
+  const int from = part == LE_FX_PART_REST ? fx->low.from : 0;
+  if (fx->low.follow_done) {
+    fx->low.follow_done = 0;
+  } else {
+    fx_low_listen(fx, sr, xl, xr);
+    fx->low.busy = 0;
+  }
+  int slow = fx->low.on;
+  if (slow && part != LE_FX_PART_HEAD) {
+    for (int s = count; s < fx->low.count; ++s) { /* dropped */
+      fx_low_leave(&fx->low, s);
+      le_fx_enable_force_bypass(fx, s);
+      fx->low.moved = 1;
+    }
+    if (fx->low.moved) fx_low_settle(fx, from, count, gain_at, gain);
+  }
+  int makes_dc = 0;
+  fx_low_band band = {{0.0f, 0.0f}, 0, 0, 0};
   for (int s = 0; s < count; ++s) {
     if (s == gain_at) {
       xl *= gain;
       xr *= gain;
+      band.x[0] *= gain;
+      band.x[1] *= gain;
       if (sec.at >= 0) { /* the merge is linear: scale what it will sum */
         for (int c = 0; c < 2; ++c) {
           sec.x[c] *= gain;
@@ -8130,8 +8427,27 @@ LE_AUDIO_HOT_AT(4) void fx_apply_chain_with_gain(le_fx_state* fx, int sr, int ca
     const int path = path_bits ? fx_section_enter(&sec, s, path_bits, ty,
                                                   params[s], &xl, &xr)
                                : -1;
-    if (ty > LE_FX_NONE && ty < LE_FX_TYPE_COUNT &&
-        (LE_FX[ty].process || LE_FX[ty].kprocess || LE_FX[ty].rkprocess)) {
+    const int has_kernel =
+        ty > LE_FX_NONE && ty < LE_FX_TYPE_COUNT &&
+        (LE_FX[ty].process || LE_FX[ty].kprocess || LE_FX[ty].rkprocess);
+    if (has_kernel && (LE_FX[ty].flags & LE_FX_F_DC) != 0) {
+      makes_dc = 1;
+      if (!slow) {
+        fx_low_start(fx);
+        slow = 1;
+      }
+    }
+    if (slow) {
+      if (s >= from) {
+        band.last = s + 1 >= count;
+        fx_slow_slot(fx, s, has_kernel ? ty : LE_FX_NONE, sr, cap, &xl, &xr,
+                     params[s], enabled == NULL || enabled[s] != 0, &band);
+        const le_fx_low_slot* q = &fx->low.slot[s];
+        for (int c = 0; c < 2; ++c) band.x[c] = q->x[c] + q->now[c];
+        band.known = 1;
+        if (q->h < 1.0f || q->in.k < 1.0f) band.moving = 1;
+      }
+    } else if (has_kernel) {
       /* Plugin installation can replace a draining built-in without a ring
        * command. Its obsolete tail state belongs to this callback, never
        * to the concurrent installer. Plugins use crossfade, not drain. */
@@ -8142,34 +8458,7 @@ LE_AUDIO_HOT_AT(4) void fx_apply_chain_with_gain(le_fx_state* fx, int sr, int ca
       const int32_t want = enabled == NULL || enabled[s] != 0;
       if (want != fx->enable_target[s]) {
         if (want && fx->enable_mix[s] <= 0.0f && fx->enable_drain[s] == 0) {
-          /* Re-enable edge from a SETTLED bypass: start clean so nothing
-           * stale ever sounds. A re-enable that lands mid-fade-out or
-           * mid-drain keeps the state instead — the slot never stopped
-           * processing, so nothing is stale, and resetting would
-           * discontinue a still-audible tail.
-           * Only ring-OWNING types (vtable `prepare` non-NULL) pay the ring
-           * clear, and those are spaced by the cooldown: a deferred slot
-           * simply stays bypassed and retries next sample. A draining
-           * heap-state kind, or one with a large block
-           * (LE_FX_SPACED_CLEAR_BYTES), is spaced the same way: the reset
-           * clears its block (the spring's ring, the doubler's and the
-           * chorus's delay lines live there). A ring kernel
-           * (`rkprocess`: the echo and the reverbs) skips the ring clear:
-           * its cleared block marks every structure unwrapped, so it reads
-           * silence until it has written there again. */
-          /* The Mode delay reads only its own line, which the reset
-           * empties at once: no ring to clear, no spacing to wait on, and
-           * any 1 s rings an earlier kind left stay as they are, unread. */
-          const int needs_clear =
-              ty != LE_FX_MODE_DELAY && le_fx_holds_tail(fx, s, ty);
-          if (needs_clear && fx->enable_clear_cooldown > 0) goto slot_done;
-          le_fx_entry_rearm(fx, s, ty);
-          if (needs_clear) {
-            if (LE_FX[ty].prepare != NULL && LE_FX[ty].rkprocess == NULL)
-              le_fx_entry_clear_rings(fx, s, cap, ty);
-            fx->enable_clear_cooldown = LE_FX_ENABLE_CLEAR_SPACING;
-          }
-          fx->enable_warmup[s] = le_fx_added_latency(fx, s, ty, sr);
+          if (!fx_slot_engage(fx, s, ty, sr, cap)) goto slot_done;
         } else if (!want) {
           fx->enable_warmup[s] = 0; /* an aborted warmup never resumes */
           /* Bypass edge: mark the tail draining once the feed has
@@ -8298,6 +8587,12 @@ LE_AUDIO_HOT_AT(4) void fx_apply_chain_with_gain(le_fx_state* fx, int sr, int ca
     }
   }
   if (gain_at == count) { xl *= gain; xr *= gain; }
+  if (slow) {
+    if (part != LE_FX_PART_HEAD) fx_low_end(fx, count, sr, &xl, &xr);
+    if (part == 0 && !fx->low.busy && !fx->low.in_dc && !makes_dc) {
+      fx->low.on = 0;
+    }
+  }
   *l = xl;
   *r = xr;
 }
@@ -8309,19 +8604,32 @@ LE_AUDIO_HOT_AT(8) void fx_apply_chain(le_fx_state* fx, int sr, int cap, float* 
   fx_apply_chain_with_gain(fx, sr, cap, l, r, count, types, params, enabled, 0, 1);
 }
 
+void fx_apply_chain_head(le_fx_state* fx, int sr, int cap, float* l, float* r,
+                         int to, const int32_t* types,
+                         const float params[LE_FX_MAX][LE_FX_PARAMS],
+                         const int32_t* enabled) {
+  fx->low.part = LE_FX_PART_HEAD;
+  fx_apply_chain(fx, sr, cap, l, r, to, types, params, enabled);
+  fx->low.part = 0;
+}
+
 void fx_apply_chain_from(le_fx_state* fx, int sr, int cap, float* l,
                          float* r, int from, int count, const int32_t* types,
                          const float params[LE_FX_MAX][LE_FX_PARAMS],
                          const int32_t* enabled, int counted) {
   const int32_t cooldown = fx->enable_clear_cooldown;
   if (from <= 0) {
+    fx->low.follow_done = counted;
     fx_apply_chain(fx, sr, cap, l, r, count, types, params, enabled);
     if (counted && fx->enable_clear_cooldown == (cooldown > 0 ? cooldown - 1 : 0)) {
       fx->enable_clear_cooldown = cooldown;
     }
     return;
   }
-  if (from >= count) return;
+  if (from >= count) {
+    if (!fx->low.on) return; /* nothing after the split */
+    from = count;
+  }
   if (count > LE_FX_MAX) count = LE_FX_MAX;
   /* The entries before [from] pass the signal on as an empty slot does,
    * their racks' edges out of the walk. The ring-clear cooldown counts a
@@ -8335,7 +8643,11 @@ void fx_apply_chain_from(le_fx_state* fx, int sr, int cap, float* l,
     racks[s] = fx->chan[s].rack;
     fx->chan[s].rack = 0;
   }
+  fx->low.part = LE_FX_PART_REST;
+  fx->low.from = from;
+  fx->low.follow_done = counted;
   fx_apply_chain_with_gain(fx, sr, cap, l, r, count, ty, params, enabled, 0, 1);
+  fx->low.part = 0;
   if (counted && fx->enable_clear_cooldown == (cooldown > 0 ? cooldown - 1 : 0)) {
     fx->enable_clear_cooldown = cooldown;
   }

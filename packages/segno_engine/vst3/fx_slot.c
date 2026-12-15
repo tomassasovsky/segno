@@ -156,6 +156,8 @@ void segno_fx_slot_rearm(segno_fx_slot* s, uint32_t clock) {
   s->fx->clock = clock;
   le_fx_entry_clear_rings(s->fx, s->at, s->sr, s->types[s->at]);
   arm_slot(s);
+  /* And none of what the last play left of an offset (a Vinyl's). */
+  le_fx_low_drop(s->fx);
   le_fx_enable_seed_at(s->fx, s->at, s->enabled[s->at]);
   s->fx->enable_clear_cooldown = 0;
 }

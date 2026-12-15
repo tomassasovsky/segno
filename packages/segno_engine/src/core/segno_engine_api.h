@@ -735,8 +735,10 @@ typedef enum le_fx_type {
    * chains saved with it keep it. */
   LE_FX_DISTORTION = 17,
   /* VINYL: p0 drive, p1 frequency (50 to 5000 Hz), p2 noise, p3 noise tone.
-   * A high-pass at the frequency, a 7 kHz roll-off, soft saturation, then
-   * hiss and crackle. Not wet-cached while the noise is up. */
+   * The Looper X's vinyl (SEG-130, SEG-206): above the frequency it adds a
+   * rectified copy of the input, then a noise bed, a limiter and half the
+   * level. Its output carries a DC offset that follows the input. No
+   * latency. Never wet-cached. */
   LE_FX_VINYL = 18,
   /* DEGRADE: p0 frequency (500 to 50000 Hz), p1 filter, p2 mix. The Looper
    * X's degrade (SEG-130): the input held at the frequency, anti-aliased,
@@ -1682,8 +1684,8 @@ typedef struct le_snapshot {
    * largest chain taken. The octaver family adds LE_PV_LATENCY frames at
    * 48 kHz (engine_fx.h; both PV and PSOLA modes); at any other rate its
    * kernel runs at 48 kHz between two resamplers, whose filters add to it
-   * (1188 frames at 44.1 kHz, 2568 at 96 kHz). The oversampled waveshapers
-   * (Distortion, Vinyl) add 2 to 4 frames, depending on the rate (#1547).
+   * (1188 frames at 44.1 kHz, 2568 at 96 kHz). The Distortion adds 2 to 4
+   * frames, depending on the rate (#1547).
    * The Degrade adds 7 at 96 kHz, where it runs at 48 kHz between
    * half-bands.
    * The Whammy and the Studio Pitch Shift add 404 frames at 48 kHz (371 at
@@ -3957,7 +3959,7 @@ typedef enum le_cache_reason {
                                * cap; the track plays dry (#1179) */
   LE_CACHE_REASON_FREE_RUNNING = 5, /* the print holds a free-running
                                      * modulator (a chorus or doubler LFO,
-                                     * vinyl noise, a degrade's hold), a
+                                     * a vinyl, a degrade's hold), a
                                      * kind on the song's beat (the Pumper,
                                      * Slicer, swept LPF, Mode delay), a
                                      * clock LFO that does not fit the lap

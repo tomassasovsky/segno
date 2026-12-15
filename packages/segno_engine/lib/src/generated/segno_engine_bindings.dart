@@ -5063,7 +5063,7 @@ enum le_cache_reason {
 
   /// the print holds a free-running
   /// modulator (a chorus or doubler LFO,
-  /// vinyl noise, a degrade's hold), a
+  /// a vinyl, a degrade's hold), a
   /// kind on the song's beat (the Pumper,
   /// Slicer, swept LPF, Mode delay), a
   /// clock LFO that does not fit the lap
@@ -8179,8 +8179,8 @@ final class le_snapshot extends ffi.Struct {
   /// largest chain taken. The octaver family adds LE_PV_LATENCY frames at
   /// 48 kHz (engine_fx.h; both PV and PSOLA modes); at any other rate its
   /// kernel runs at 48 kHz between two resamplers, whose filters add to it
-  /// (1188 frames at 44.1 kHz, 2568 at 96 kHz). The oversampled waveshapers
-  /// (Distortion, Vinyl) add 2 to 4 frames, depending on the rate (#1547).
+  /// (1188 frames at 44.1 kHz, 2568 at 96 kHz). The Distortion adds 2 to 4
+  /// frames, depending on the rate (#1547).
   /// The Degrade adds 7 at 96 kHz, where it runs at 48 kHz between
   /// half-bands.
   /// The Whammy and the Studio Pitch Shift add 404 frames at 48 kHz (371 at

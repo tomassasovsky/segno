@@ -345,6 +345,19 @@ static inline le_oct_aux* le_oa(le_octaver_state* o) {
  * transition, in milliseconds. Short enough to feel instant on a pedal stomp,
  * long enough to be click-free. */
 #define LE_FX_ENABLE_RAMP_MS 5
+/* A chain that carries a DC offset crosses the band below LE_FX_LOW_HZ over
+ * LE_FX_LOW_MS at every change, after running a new entry unheard for
+ * LE_FX_LOW_WARM_MS; the rest of that entry's sound comes in over
+ * LE_FX_LOW_REST_MS (fx_slow_slot). Its input carries one from LE_FX_LOW_IN_ON
+ * until LE_FX_LOW_IN_OFF, under a follower at LE_FX_LOW_IN_HZ: low enough
+ * that a full-scale bass note stays under it. */
+#define LE_FX_LOW_HZ 20.0f
+#define LE_FX_LOW_MS 120
+#define LE_FX_LOW_REST_MS 10
+#define LE_FX_LOW_WARM_MS 40
+#define LE_FX_LOW_IN_HZ 2.0f
+#define LE_FX_LOW_IN_ON 5e-3f
+#define LE_FX_LOW_IN_OFF 2e-3f
 /* Bypassed tail-owning slots settle only after a complete delay-ring
  * horizon below the floor, with this minimum quiet window. */
 #define LE_FX_DRAIN_QUIET_MS 50
@@ -413,8 +426,15 @@ void fx_apply_chain(le_fx_state* fx, int sr, int cap, float* l, float* r,
                     const float params[LE_FX_MAX][LE_FX_PARAMS],
                     const int32_t* enabled);
 
+/* Entries [0, to) of a chain whose rest fx_apply_chain_from runs on the same
+ * frame, with the signal between them in hand. */
+void fx_apply_chain_head(le_fx_state* fx, int sr, int cap, float* l, float* r,
+                         int to, const int32_t* types,
+                         const float params[LE_FX_MAX][LE_FX_PARAMS],
+                         const int32_t* enabled);
+
 /* Entries [from, count) of the chain alone (#1741): the earlier ones neither
- * run nor have their state touched. With fx_apply_chain over [0, from)
+ * run nor have their state touched. With fx_apply_chain_head over [0, from)
  * first ([counted] 1: that walk counted the frame), the two are the whole
  * chain with the signal between them in hand: the heard image's tap of an
  * input chain's Pre run, and a lane's Post run over its heard image. */
@@ -451,6 +471,42 @@ void le_fx_entry_reset(le_fx_state* fx, int slot, int32_t type);
 void le_fx_entry_clear_rings(le_fx_state* fx, int slot, int cap,
                              int32_t type);
 
+/* Slot [slot] takes an entry of [type] from a one-slot call: its DSP state is
+ * reset, as le_fx_entry_reset does. In a chain that carries a DC offset, or
+ * when [type] makes one, what the old entry added below 20 Hz goes slowly and
+ * the new one comes in through the enable edge (fx_slow_slot). Audio thread. */
+void le_fx_entry_land(le_fx_state* fx, int slot, int32_t type);
+
+/* Whether a chain of [count] still has low bands on their way out, so it must
+ * run even when it holds no entry. */
+int le_fx_low_pending(const le_fx_state* fx, int count);
+
+/* Whether [n] frames at [x], [stride] floats apart, carry a DC offset. */
+int le_fx_offset_in(const float* x, int32_t n, int32_t stride, int sr);
+
+/* Slot [s] stops running at once, with nothing of it left to fade: the Pre
+ * run of a lane whose heard image plays alone in its place. */
+void le_fx_slot_idle(le_fx_state* fx, int s);
+
+/* The band below LE_FX_LOW_HZ of what a chain's first [n] entries hand on;
+ * 0 for a chain with no offset. */
+void le_fx_low_sum(const le_fx_state* fx, int n, float out[2]);
+
+/* A lane at source mix [m] turns toward its heard image ([to] 1) or its
+ * clean take (0). Where a side carries an offset ([image], [clean]: each
+ * one's low band now), le_heard_low_mix crosses that band slowly. */
+void le_heard_low_turn(le_heard_low* low, float m, int to,
+                       const float image[2], const float clean[2]);
+
+/* One frame of that crossing: [l, r] goes from the image's pair to the
+ * lane's, [cl, cr] the clean take's. Clears low->on when it is done. */
+void le_heard_low_mix(le_heard_low* low, float m, int sr, float* l, float* r,
+                      float cl, float cr);
+
+/* Forgets a chain's crossings: its owner does not run it, so there is nothing
+ * to cross from when it runs again. */
+void le_fx_low_drop(le_fx_state* fx);
+
 /* Settles slot [slot] for an entry of [type] that has just replaced another
  * there (a recipe's renewed slot): its DSP state is reset, and the slot
  * re-enters through the enable edge when it was [sounding] (inside the chain's
@@ -471,6 +527,11 @@ void le_fx_entry_renew(le_fx_state* fx, int slot, int32_t type, int sounding);
  * (memoryless or latency-bearing types, and hosted plugins). */
 int le_fx_type_drains(int32_t type);
 
+/* Whether [type]'s output carries a DC offset that follows its input (the
+ * vinyl's): its chain makes its changes slowly below 20 Hz, and neither it
+ * nor what is rendered over it prints. Any thread. */
+int le_fx_type_makes_dc(int32_t type);
+
 /* Whether [type] runs a free-running modulator (the chorus's and the Mod's
  * LFOs, the doubler's random delays, the vinyl's noise, the degrade's hold, the
  * LPF's self-oscillation or its beat-locked LFO), which sounds different
@@ -481,12 +542,14 @@ int le_fx_type_free_running(int32_t type);
 /* Whether an entry of [type] at settings [p] (its first
  * le_fx_param_width(type) cells), at engine rate [sr], runs a free-running
  * modulator that is heard: le_fx_type_free_running, with its mix (or the
- * vinyl's noise, the degrade's hold below [sr], the LPF's resonance past
+ * degrade's hold below [sr], the LPF's resonance past
  * its oscillation point or its LFO depth above 0; the Mod's depth and mix,
  * or the depth alone for its tremolo) actually doing something; the
  * doubler always is. On the octaver's kernel (#1624): the octaver's mix,
  * the Dual Octaver's mix with a voice up. The Whammy, the Studio Pitch
- * Shift and Smart Tune always, at every setting: their voices keep running between passes.
+ * Shift and Smart Tune always, at every setting: their voices keep running
+ * between passes. The vinyl always: its offset cannot hand over to a print
+ * without a thump.
  * Any thread. */
 int le_fx_entry_free_running(int32_t type, const float* p, int sr);
 

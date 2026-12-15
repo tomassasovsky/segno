@@ -353,8 +353,12 @@ int le_track_pre_printable(le_engine* engine, int32_t channel) {
         le_heard_lane_plays(engine, channel, l)) {
       continue;
     }
-    for (int slot = 0; slot < count; ++slot)
-      if (load_i32(&ln->a_fx_type[slot]) == LE_FX_PLUGIN) return 0;
+    for (int slot = 0; slot < count; ++slot) {
+      const int32_t type = load_i32(&ln->a_fx_type[slot]);
+      /* A part whose chain makes a DC offset stays live, and so does all that
+       * is rendered over it (le_fx_entry_free_running). */
+      if (type == LE_FX_PLUGIN || le_fx_type_makes_dc(type)) return 0;
+    }
   }
   return 1;
 }

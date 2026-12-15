@@ -739,6 +739,72 @@ typedef struct le_fx_rhythm {
   } kind;
 } le_fx_rhythm;
 
+/* A value on its way from v0 to v1 over LE_FX_LOW_MS, level where it arrives
+ * and as fast as it was already moving where it starts (s0, per glide), so a
+ * change in the middle of a crossing makes no corner. k is how far it is. */
+typedef struct le_low_glide {
+  float v0;
+  float s0;
+  float v1;
+  float k;
+} le_low_glide;
+
+/* What a chain slot adds to its signal below 20 Hz, and how it is crossing
+ * from one entry to another there (fx_slow_slot, SEG-206). */
+typedef struct le_fx_low_slot {
+  float t[2];     /* the low band of the entry's output less its input */
+  float x[2];     /* the low band of its input */
+  float now[2];   /* what the slot adds below 20 Hz on this frame */
+  float held[2];  /* what it added at its last change, on its way out */
+  float slope[2]; /* and how fast that was moving */
+  float h;        /* how far that is: 0 at the change, 1 gone */
+  le_low_glide in; /* how much of the entry's low band is in */
+  float fed;      /* how much of the low band of its input it is fed */
+  float feed;     /* and of the rest of its input */
+  int32_t wait;    /* frames its warm-up may still wait for its input */
+  int32_t at_feed; /* it crosses at its feed, not at its output */
+} le_fx_low_slot;
+
+/* Whether a chain with a kind that makes an offset has run in an engine or a
+ * render. Until one has, a chain does not listen for an offset at its input.
+ * [made] is set where it happens, on any thread; [listen] is what the chains
+ * read, and takes it only between blocks (le_fx_offset_latch): chains run
+ * side by side on the effects workers, and which of them hears of it first
+ * must not depend on the workers. */
+typedef struct le_fx_offset {
+  _Atomic int32_t made;
+  int32_t listen;
+} le_fx_offset;
+
+static inline void le_fx_offset_latch(le_fx_offset* o) {
+  o->listen = atomic_load_explicit(&o->made, memory_order_relaxed);
+}
+
+/* A chain's slow crossings. `on` while the chain carries an offset: its
+ * input does (in_dc, from the follower `in`), it holds a kind that makes one
+ * (LE_FX_F_DC), or a crossing is under way (`busy`). A zeroed state is a
+ * chain with none. Owned by whichever thread runs the chain. */
+typedef struct le_fx_low {
+  float in[2][2];
+  int32_t in_dc;
+  int32_t on;
+  int32_t busy;
+  int32_t count; /* the entries the last walk ran */
+  int32_t moved; /* an edit changed which entries it holds since */
+  /* A chain run in two parts (fx_apply_chain_head, fx_apply_chain_from):
+   * which part this walk is (LE_FX_PART_*, 0 the whole chain), where the
+   * second starts, and whether the first followed this frame's input. */
+  int32_t part;
+  int32_t from;
+  int32_t follow_done;
+  /* One per slot, and the last for what entries no longer in the chain
+   * added, on its way out after the chain's last entry. */
+  le_fx_low_slot slot[LE_FX_MAX + 1];
+} le_fx_low;
+
+#define LE_FX_PART_HEAD 1
+#define LE_FX_PART_REST 2
+
 typedef struct le_fx_state {
   /* Octaver hop-stagger seed (#915): this CHAIN's quarter of the octaver
    * hop, in samples (0, 64, 128 or 192). le_engine_create gives each chain
@@ -922,6 +988,10 @@ typedef struct le_fx_state {
    * whether the two states are, and goes mono if they are. Audio thread only.
    * After kinds, so nothing the mixer reads moves. */
   uint8_t oct_mono[LE_FX_MAX];
+  /* The slow crossing of a chain that carries an offset (fx_slow_slot). */
+  le_fx_low low;
+  /* The engine's, or the render's (NULL: no other chain feeds this one). */
+  le_fx_offset* offset;
 } le_fx_state;
 
 /* le_fx_state.oct_mono's values. A zeroed state is LE_OCT_STEREO: only a
@@ -2499,6 +2569,17 @@ typedef struct le_lane_spares {
 #define LE_HEARD_SOURCE_HEARD 0
 #define LE_HEARD_SOURCE_CLEAN 1
 
+/* The band below LE_FX_LOW_HZ of a lane going from its image to its clean
+ * take or back, where either carries a DC offset (SEG-206): it crosses over
+ * LE_FX_LOW_MS, both sides running, while the rest crosses on the lane's
+ * plain crossfade (le_heard_low_mix). */
+typedef struct le_heard_low {
+  int32_t on;
+  float image[2]; /* each side's low band */
+  float clean[2];
+  le_low_glide w; /* 1 the image's band, 0 the clean take's */
+} le_heard_low;
+
 typedef struct le_heard {
   /* The planes, by plane and pool slot; NULL for a slot with no image.
    * Atomic (relaxed, through le_heard_plane / le_heard_plane_set) because
@@ -2520,6 +2601,7 @@ typedef struct le_heard {
   /* Callback: the source crossfade, 1 playing the image, 0 the clean take
    * through the chain. */
   float mix;
+  le_heard_low low;
   /* Control-owned spares, the clean slot's twins (le_lane_spares). */
   float* standby[LE_HEARD_PLANES];
   int32_t standby_cap;
@@ -3844,6 +3926,10 @@ struct le_engine {
    * mixer reads moves. */
   le_audio_ring perf_raw_ring[LE_MAX_MONITORED_INPUTS];
   uint64_t perf_raw_mask;
+  /* le_fx_state.offset of every live chain. A restored take that holds an
+   * offset sets it too. Never cleared: a take can hold the offset long after
+   * its effect is gone. */
+  le_fx_offset fx_offset;
 };
 
 /* Points every chain owner at its rows of fx_param_store and fx_slot_meta, in

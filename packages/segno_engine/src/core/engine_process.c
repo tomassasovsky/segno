@@ -1,3 +1,4 @@
+
 /*
  * engine_process.c — THE AUDIO-THREAD TU.
  *
@@ -6546,7 +6547,7 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
       store_i32(&ln->a_fx_type[index], cmd->fx.type);
       le_fx_slot_forget(ln->fx_meta, index);
       /* Reset the entry's DSP state so a freshly engaged effect starts clean. */
-      le_fx_entry_reset(&ln->fx, index, cmd->fx.type);
+      le_fx_entry_land(&ln->fx, index, cmd->fx.type);
       /* Wet-cache fast path: the published type just moved, so the chain
        * identity did too. The control setter already bumped, but a raw
        * le_engine_post_command bypasses it — this bump covers that hatch. */
@@ -6682,7 +6683,7 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
       store_i32(&m->a_fx_type[index], cmd->fx.type);
       le_fx_slot_forget(m->fx_meta, index);
       /* Reset the entry's DSP state so a freshly engaged effect starts clean. */
-      le_fx_entry_reset(&m->fx, index, cmd->fx.type);
+      le_fx_entry_land(&m->fx, index, cmd->fx.type);
       break;
     }
     case LE_CMD_SET_MONITOR_INPUT_FX_COUNT: {
@@ -6711,7 +6712,7 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
       store_i32(&b->a_fx_type[index], cmd->fx.type);
       le_fx_slot_forget(b->fx_meta, index);
       /* Reset the entry's DSP state so a freshly engaged effect starts clean. */
-      le_fx_entry_reset(&b->fx, index, cmd->fx.type);
+      le_fx_entry_land(&b->fx, index, cmd->fx.type);
       break;
     }
     case LE_CMD_SET_TRACK_FX_COUNT: {
@@ -6737,7 +6738,7 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
       /* One config, one instance per bus: every instance's DSP state resets,
        * or a destination would keep the previous effect's filter memory. */
       for (int k = 0; k < LE_MAX_OUTPUT_BUSES; ++k) {
-        le_fx_entry_reset(&e->all_tracks_fx[k], index, cmd->fx.type);
+        le_fx_entry_land(&e->all_tracks_fx[k], index, cmd->fx.type);
       }
       break;
     }
@@ -8276,6 +8277,7 @@ static inline LE_AUDIO_HOT_AT(0) void snapshot_lane_fx(
                               ln->a_fx_chan_level_bits, ln->a_fx_chan_rack)) {
         has_fx[t][l] = 1;
       }
+      if (le_fx_low_pending(&ln->fx, n)) has_fx[t][l] = 1;
       /* A chain that has rung out on an EMPTY track sleeps (#1870): not
        * processed, so the track can take the idle skip and needs no job. */
       if (has_fx[t][l] &&
@@ -8353,6 +8355,11 @@ static inline LE_AUDIO_HOT_AT(12) void snapshot_monitor_fx(
                             m->a_fx_chan_out, m->a_fx_chan_gl_bits,
                             m->a_fx_chan_gr_bits, m->a_fx_chan_level_bits,
                             m->a_fx_chan_rack)) {
+      mon_has_fx[c] = 1;
+    }
+    if (!mon_on[c] || mon_mut[c]) {
+      le_fx_low_drop(&m->fx);
+    } else if (le_fx_low_pending(&m->fx, n)) {
       mon_has_fx[c] = 1;
     }
     /* Settle unprocessed disabled slots (see snapshot_lane_fx). The monitor
@@ -8433,6 +8440,7 @@ static inline LE_AUDIO_HOT_AT(1) void snapshot_bus_fx(le_engine* e, le_fx_bus* b
                           b->a_fx_chan_rack)) {
     *bus_has_fx = 1;
   }
+  if (le_fx_low_pending(&b->fx, n)) *bus_has_fx = 1;
   /* Settle unprocessed disabled slots (see snapshot_lane_fx): an empty bus
    * chain runs nothing at all, so every disabled slot's ramp settles here. */
   for (int s = 0; s < LE_FX_MAX; ++s) {
@@ -9472,6 +9480,41 @@ typedef struct le_heard_pair {
   int chain;
 } le_heard_pair;
 
+/* The DC offset of an image's plane [x] ([len] frames of a lap of [src_n])
+ * around lap position [at]: its mean under a 100 ms smooth window, every
+ * fourth frame, which a bass note does not reach. */
+static LE_BRIDGE_NOINLINE float le_heard_low_at(const float* x, int32_t len,
+                                                int32_t src_n, double at,
+                                                int sr) {
+  if (x == NULL || len <= 0 || src_n <= 0 || !(at >= 0.0)) return 0.0f;
+  const int32_t half = sr / 20 > 0 ? sr / 20 : 1;
+  int64_t i = (int64_t)(at * (double)len / (double)src_n) - half;
+  i %= len;
+  if (i < 0) i += len;
+  float sum = 0.0f;
+  float weight = 0.0f;
+  for (int32_t k = 0; k < 2 * half; k += 4) {
+    const float u = (float)k / (float)half - 1.0f;
+    const float w = (1.0f - u * u) * (1.0f - u * u);
+    sum += w * x[i];
+    weight += w;
+    i = (i + 4) % len;
+  }
+  return sum / weight;
+}
+
+/* The lane's pair at source mix [m]: [out] holds the image's, [cl, cr] is
+ * the clean take's. */
+static inline void le_heard_blend(le_heard* h, float m, int sr,
+                                  le_heard_pair* out, float cl, float cr) {
+  if (h->low.on) {
+    le_heard_low_mix(&h->low, m, sr, &out->l, &out->r, cl, cr);
+    return;
+  }
+  out->l = m * out->l + (1.0f - m) * cl;
+  out->r = m * out->r + (1.0f - m) * cr;
+}
+
 /* One frame of a lane that holds a heard image (#1713), off the plain
  * mixer path (cold and noinline like the bridge, so the 64-lane mixer is
  * compiled as it was).
@@ -9535,21 +9578,49 @@ static LE_BRIDGE_NOINLINE le_heard_pair le_heard_lane_wet(
       le_trk_lane_flush(e, t, l); /* the job runs to here first (#1729) */
 #endif
       for (int32_t s = 0; s < post_from; ++s) {
-        le_fx_enable_force_bypass(&ln->fx, s);
-        le_fx_rack_reset(&ln->fx, s);
+        le_fx_slot_idle(&ln->fx, s);
       }
     }
     m = 0.0f;
+    h->low.on = 0;
   } else {
     target = pitched && h->src_blk; /* as the block started */
-    if (!target && m >= 1.0f) {
+    const int turns = h->low.on ? h->low.w.v1 != (float)target
+                                : m == (target ? 0.0f : 1.0f);
+    if (turns && audible) {
+      /* Each side's offset, read where the lane is now: the image's is in
+       * its planes, the clean take's in its chain, which idles under an
+       * image playing alone (le_heard_low_turn). */
+      float image[2] = {0.0f, 0.0f};
+      float clean[2] = {0.0f, 0.0f};
 #ifdef LE_MIX_JOBS_TU
       le_trk_lane_flush(e, t, l);
 #endif
-      for (int32_t s = 0; s < post_from; ++s) {
-        le_fx_enable_force_bypass(&ln->fx, s);
-        le_fx_rack_reset(&ln->fx, s);
+      if (!h->low.on) {
+        /* [src_n] is set only where the head reads (head_i >= 0), as below. */
+        const double at = head_i >= 0.0 ? head_i : (double)plain;
+        const float g = pg * vol;
+        const int32_t lap = head_i >= 0.0 ? src_n : load_i32(&ln->a_len);
+        const int32_t len = se != NULL ? se->out_len : lap;
+        const size_t plane = se != NULL && se->planes > 1 ? (size_t)len : 0u;
+        const float* il = se != NULL ? se->pcm + plane : pl;
+        const float* ir = se != NULL ? se->pcm + 2u * plane : pr;
+        const float* dry = se != NULL ? se->pcm : ln->pool[live];
+        image[0] = g * le_heard_low_at(il, len, lap, at, sr);
+        image[1] = g * le_heard_low_at(ir, len, lap, at, sr);
+        if (m < 1.0f && ln->fx.low.on) {
+          le_fx_low_sum(&ln->fx, post_from, clean);
+        } else {
+          clean[0] = clean[1] = g * le_heard_low_at(dry, len, lap, at, sr);
+        }
       }
+      le_heard_low_turn(&h->low, m, target, image, clean);
+    }
+    if (!target && m >= 1.0f && !(h->low.on && !turns)) {
+#ifdef LE_MIX_JOBS_TU
+      le_trk_lane_flush(e, t, l);
+#endif
+      for (int32_t s = 0; s < post_from; ++s) le_fx_slot_idle(&ln->fx, s);
     }
     if (!audible) {
       /* Nothing of the lane is heard (a recording track plays nothing, a
@@ -9558,6 +9629,7 @@ static LE_BRIDGE_NOINLINE le_heard_pair le_heard_lane_wet(
        * 10 ms. A take whose source render lands a few blocks after it
        * starts (a tempo stretch) moved its target twice so (#1914). */
       m = target ? 1.0f : 0.0f;
+      h->low.on = 0;
     } else if (target) {
       m += od_step;
       if (m > 1.0f) m = 1.0f;
@@ -9567,7 +9639,7 @@ static LE_BRIDGE_NOINLINE le_heard_pair le_heard_lane_wet(
     }
   }
   h->mix = m;
-  if (m <= 0.0f) return out; /* settled on the clean take */
+  if (m <= 0.0f && !h->low.on) return out; /* settled on the clean take */
   const int32_t cap = ln->pool_cap[live];
   /* The planes each head reads (#1713 part 2b): its source render's when it
    * has one (Transpose, a tempo stretch), else the live slot's own; through
@@ -9651,7 +9723,7 @@ static LE_BRIDGE_NOINLINE le_heard_pair le_heard_lane_wet(
   out.done = 1;
   const int32_t rp = plain;
   if (ln->run.restart) le_chain_run_begin(&ln->run, tr, sounding, rp);
-  if (m >= 1.0f) {
+  if (m >= 1.0f && !h->low.on) {
     /* The image alone: the print and the Pre run are idle; the Post entries
      * play over it. */
     if (load_i32(&ln->a_cache_active)) store_i32(&ln->a_cache_active, 0);
@@ -9667,8 +9739,7 @@ static LE_BRIDGE_NOINLINE le_heard_pair le_heard_lane_wet(
           le_trk_lane_flush(e, t, l);
           flushed = 1;
         }
-        le_fx_enable_force_bypass(&ln->fx, s);
-        le_fx_rack_reset(&ln->fx, s);
+        le_fx_slot_idle(&ln->fx, s);
       }
       if (!flushed && le_trk_bits_set(fx_enabled, post_from)) {
         le_trk_lane_flush(e, t, l);
@@ -9718,10 +9789,9 @@ static LE_BRIDGE_NOINLINE le_heard_pair le_heard_lane_wet(
   if (post_from < fx_n) {
     /* The clean side's Pre run, the two sides blended where the image
      * stands for it, and the Post entries once over the blend. */
-    fx_apply_chain(&ln->fx, sr, fx_cap, &cl, &cr, post_from, fx_type,
-                   fx_params, fx_enabled);
-    out.l = m * out.l + (1.0f - m) * cl;
-    out.r = m * out.r + (1.0f - m) * cr;
+    fx_apply_chain_head(&ln->fx, sr, fx_cap, &cl, &cr, post_from, fx_type,
+                        fx_params, fx_enabled);
+    le_heard_blend(h, m, sr, &out, cl, cr);
     fx_apply_chain_from(&ln->fx, sr, fx_cap, &out.l, &out.r, post_from, fx_n,
                         fx_type, fx_params, fx_enabled, 1);
     return out;
@@ -9730,8 +9800,7 @@ static LE_BRIDGE_NOINLINE le_heard_pair le_heard_lane_wet(
     fx_apply_chain(&ln->fx, sr, fx_cap, &cl, &cr, fx_n, fx_type, fx_params,
                    fx_enabled);
   }
-  out.l = m * out.l + (1.0f - m) * cl;
-  out.r = m * out.r + (1.0f - m) * cr;
+  le_heard_blend(h, m, sr, &out, cl, cr);
   return out;
 }
 #endif /* LE_MIX_HEARD_TU */
@@ -11767,6 +11836,8 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
   atomic_store_explicit(&e->obus_time.a_frame, e->fx_clock_base,
                         memory_order_relaxed);
 
+  le_fx_offset_latch(&e->fx_offset);
+
   le_command cmd;
 #if LE_PROFILE_SECTIONS
   uint32_t prof_ncmd = 0;
@@ -12013,6 +12084,11 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
   snapshot_bus_fx(e, &e->all_tracks, &snap->at_count, &snap->at_pre_count,
                   at_fx_type, at_fx_params, at_fx_enabled, &snap->at_has, -1,
                   0);
+  for (int k = 0; k < (ch_out + 1) / 2 && k < LE_MAX_OUTPUT_BUSES; ++k) {
+    if (le_fx_low_pending(&e->all_tracks_fx[k], snap->at_count)) {
+      snap->at_has = 1;
+    }
+  }
   const int32_t at_fx_count = snap->at_count;
   const int at_has_fx = snap->at_has;
   snapshot_all_tracks_instances(e, ch_out, at_fx_count, at_has_fx, at_fx_type);

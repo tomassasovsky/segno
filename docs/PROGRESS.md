@@ -42,6 +42,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-121 | The Guitar, Drum and Dub delays match the Looper X (one delay, three racks' settings) | in-review | needs-merge | `feat/fx-delay-looperx-match` |
 | SEG-131 | The Dub Rack's Dub-Verb and Amb-Verb match the Looper X: the Room reverb's kernel at the rack's settings, -134.7 and -129.9 dB mean on the captures | in-review | needs-merge | `feat/fx-dub-verbs-looperx-match` |
 | SEG-122 | The Reverb and Spring match the Looper X: -130.5 dB mean on the 104 reverb captures, -103.2 dB on the 12 spring captures | in-review | needs-merge | `feat/fx-reverb-looperx-match` |
+| SEG-206 | The Vinyl matches the Looper X, and an edit to a chain that carries its DC offset does not thump | in-review | needs-merge | `feat/fx-vinyl-no-thump` |
 | SEG-119 | Pin ivi-homescreen to upstream v3.1.0 (`090a134`) | in-review | needs-hardware | `chore/pin-ivi-homescreen-v310` |
 | SEG-61 | NVMe drive drops off the bus mid-recording: the Pi 5 cmdline turns off APST and PCIe ASPM on every link | in-review | needs-hardware | `claude/nvme-power-1795` |
 | SEG-62 | A finished export to a FAT stick is on the device: copies and the export end with a volume sync | in-review | needs-hardware | `claude/usb-export-durable-1797` |
@@ -156,6 +157,30 @@ rules follow the Looper X.
   tile and a `c/` note in a new row, and the Track frame's footer as built.
   The other tiles there still draw the earlier footer. Snapshot:
   tomassasovsky/segno-design#43.
+
+## December 2026 The Vinyl matches the Looper X, with no thump (SEG-206)
+
+- `LE_FX_VINYL` (`core/engine_fx_lx_vinyl.c`) is the Looper X's: bit for bit
+  the reference model's output at 44.1, 48 and 96 kHz, settings still or
+  moving, and -132.6 dB mean on the twelve captures. It runs at
+  the engine's rate, with no oversampling, and adds no latency.
+- Its output carries a DC offset, up to about -10 dBFS, that follows the
+  input, as the pedal's does. The offset stays in the running sound. Only the
+  changes are slow: while a chain carries an offset, each slot moves the band
+  below 20 Hz of what it adds over 120 ms, apart from the rest of the sound
+  (`fx_slow_slot`, `engine_fx.c`). That covers a switch, a delete, a retype, a
+  reorder and an emptied chain, on every owner, live and in the stems
+  rendered for export.
+- A chain after one with a Vinyl listens for an offset at its input (two
+  poles at 2 Hz). No chain listens until a kind that makes an offset has run
+  in the engine, or a restored take holds one, so a session without a Vinyl
+  plays exactly as before.
+- A chain with a Vinyl, and a track print over one, always plays live: an
+  offset cannot hand over to a print and back without a thump. A lane that
+  switches between its heard image and its clean take crosses the two
+  offsets over the same 120 ms.
+- `test_engine_dc_edits.h` runs every edit at every place and reads the 20 to
+  150 Hz peak after it. A new chain position or edit goes in its table.
 
 ## December 2026 The Studio Rack's Pitch Shift matches the Looper X (SEG-135)
 

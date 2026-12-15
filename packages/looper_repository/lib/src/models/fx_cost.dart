@@ -73,6 +73,11 @@ const Map<TrackEffectType, int> kFxKindCostNs = {
   TrackEffectType.chorus: 78,
   TrackEffectType.wah: 175,
   TrackEffectType.degrade: 155,
+  // SEG-206's Vinyl, matched to the Looper X's captures, does not oversample,
+  // so it does the same work a frame at every rate: the largest charge of the
+  // kernel it replaces (179 at 96 kHz) times the new to old ratio there
+  // (0.60), until the console measures it.
+  TrackEffectType.vinyl: 108,
   TrackEffectType.lpf: 200,
   // SEG-122's Spring, matched to the Looper X's captures, does about 2.2
   // times the old fit's work (601 against 279 ns a frame on an M4 Pro, one
@@ -116,12 +121,7 @@ const Map<TrackEffectType, int> kFxKindCostNs = {
 /// 48 kHz (a heavily loaded machine, so only the readings that agreed), so
 /// these figures over-charge them until they are measured on the console.
 /// The kinds on the hop changed in #1755 and charge its runs at all eight
-/// (the larger of two where it ran twice). So does the Vinyl, made cheaper
-/// in #1755 part 4 (bit-identical): the table, twice at each of the eight
-/// with the trunk's binary and the new one on the same day, each setting
-/// charging the larger of its largest new reading and its old charge scaled
-/// by that setting's after-to-before ratio (0.78 at 4x, 0.86 to 0.88 at
-/// 2x); its moving run cost no more than its table.
+/// (the larger of two where it ran twice).
 ///
 /// A kind on the hop (the octaver, the Whammy, the Dual Octaver) spreads a
 /// frame over thirteen slots of its 48 kHz hop (#1755), so a 32-frame block
@@ -130,8 +130,8 @@ const Map<TrackEffectType, int> kFxKindCostNs = {
 /// of their 64- and 32-frame figures (2,000 blocks do not always catch the
 /// heaviest one). The Whammy with its pedal moving (`bench_fx_cpu --kind
 /// whammy`, its moving run against its chain run) cost 13 ns a frame more,
-/// which its figures carry. The Distortion and the Vinyl run fewer times over
-/// at 88.2 kHz and up (#1547), so they cost less a frame there.
+/// which its figures carry. The Distortion runs fewer times over at
+/// 88.2 kHz and up (#1547), so it costs less a frame there.
 ///
 /// The Studio pitch shift (SEG-135) runs the voices the Whammy has run since
 /// SEG-132 and charges its figures. On an M4 Pro (`bench_fx_cpu --table
@@ -146,7 +146,6 @@ const Map<TrackEffectType, List<int>> kFxSettingCostNs = {
   TrackEffectType.dualOctaver: [1286, 1286, 702, 759, 872, 738, 681, 632],
   TrackEffectType.overdrive: [488, 449, 476, 443, 326, 291, 379, 336],
   TrackEffectType.distortion: [322, 257, 322, 249, 244, 197, 307, 206],
-  TrackEffectType.vinyl: [297, 296, 292, 293, 173, 177, 168, 179],
   TrackEffectType.ampCab: [451, 361, 438, 361, 400, 322, 454, 355],
 };
 

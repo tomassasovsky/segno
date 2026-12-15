@@ -158,18 +158,18 @@ static void test_heard_perf_wet_stem_plays_the_images(void) {
   le_engine_destroy(e);
 }
 
-/* A logged source switch crossfades the wet stem over 10 ms, as the rig
- * does: from the image to the clean take through its (empty) chain, and
- * back; an image its renders cannot play yet fades to the clean take the
- * same way. */
+/* A logged source switch crossfades the wet stem as the rig does: from the
+ * image to the clean take through its (empty) chain, and back; an image its
+ * renders cannot play yet fades to the clean take the same way. Both are all
+ * offset here, so they cross over LE_FX_LOW_MS (SEG-206). */
 static void test_heard_perf_source_switch(void) {
   printf("test_heard_perf_source_switch\n");
   enum {
-    CAP = 240,
-    TO_CLEAN = 16,
-    TO_HEARD = 120,
-    UNAVAILABLE = 200,
-    XF = HP_SR / 100
+    CAP = 8000,
+    TO_CLEAN = 4000, /* the offsets have been followed by then */
+    TO_HEARD = 5200,
+    UNAVAILABLE = 6400,
+    XF = HP_SR * LE_FX_LOW_MS / 1000 + 1
   };
   const char* dir = heard_perf_dir("heard-source");
   FILE* lf = heard_perf_fixture(dir, CAP, "");
@@ -197,7 +197,11 @@ static void test_heard_perf_source_switch(void) {
                f >= UNAVAILABLE + XF) {
       CHECK(fabsf(wet[f] - 0.5f) < 1e-5f);
     } else {
-      CHECK(wet[f] > 0.2f - 1e-5f && wet[f] < 0.5f + 1e-5f);
+      CHECK(wet[f] > 0.2f - 1e-4f && wet[f] < 0.5f + 1e-4f);
+      /* No step, but where the renders stop playing the image: the fading
+       * side reads the clean take from that frame. */
+      CHECK(f == UNAVAILABLE ||
+            fabsf(wet[f] - wet[f - 1]) < 2.5f * 0.3f / (float)XF);
     }
   }
   CHECK(wet[TO_CLEAN + XF / 2] > 0.3f && wet[TO_CLEAN + XF / 2] < 0.4f);
