@@ -257,9 +257,9 @@ void main() {
     test('says which instruments a sustain contributor holds', () async {
       repository.apply(two);
       await pump();
-      repository.notes.sustain('pedal', 'a', on: true);
+      repository.notes.holdSustain('pedal', 'a');
       expect(repository.state.sustained, {'a'});
-      repository.notes.sustain('pedal', 'a', on: false);
+      repository.notes.letGo('pedal');
       expect(repository.state.sustained, isEmpty);
     });
 
@@ -887,12 +887,39 @@ void main() {
     test('an epoch drops held notes and latches', () async {
       repository.apply(two);
       await pump();
-      repository.notes.toggleLatch('pad', 'a', const [60]);
+      repository.notes.holdNotes('pad', 'a', const [60]);
       engine
         ..stop()
         ..start(engine.defaultConfig);
       await pump();
-      expect(repository.notes.isLatched('pad'), isFalse);
+      expect(repository.notes.isHeld('pad'), isFalse);
+    });
+
+    test('Cut all sound and a removed instrument end their holds', () async {
+      repository.apply(two);
+      await pump();
+      var changes = 0;
+      final sub = repository.holdChanges.listen((_) => changes++);
+      repository.notes
+        ..holdNotes('pad', 'a', const [60])
+        ..holdSustain('pedal', 'b');
+      await pump();
+      expect(changes, 2);
+      repository.apply(
+        InstrumentsWorkingCopy(
+          instruments: [
+            for (final i in two.instruments)
+              if (i.id != 'a') i,
+          ],
+        ),
+      );
+      expect(repository.notes.isHeld('pad'), isFalse);
+      expect(repository.notes.isHeld('pedal'), isTrue);
+      engine.cutSound();
+      await pump();
+      expect(repository.notes.isHeld('pedal'), isFalse);
+      expect(changes, 4);
+      await sub.cancel();
     });
 
     test('an owed release is retried on the next snapshot', () async {

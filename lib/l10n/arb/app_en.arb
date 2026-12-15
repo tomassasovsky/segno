@@ -5775,6 +5775,35 @@
     "@actionGroupSessions": {
         "description": "Action picker heading."
     },
+    "actionGroupInstruments": "Instruments",
+    "@actionGroupInstruments": {
+        "description": "Action picker heading."
+    },
+    "actionSustain": "Sustain",
+    "@actionSustain": {
+        "description": "A catalogue action: holds an instrument's sustain. Follows the instrument's name."
+    },
+    "actionWhileHeld": "While held",
+    "@actionWhileHeld": {
+        "description": "An instrument action that sounds while its control is held down."
+    },
+    "actionLatch": "Latch",
+    "@actionLatch": {
+        "description": "An instrument action that sounds from one press to the next."
+    },
+    "pedalHeldPressConflict": "{control}: While held needs Hold set to None.",
+    "@pedalHeldPressConflict": {
+        "description": "Why a pedal setup cannot be saved: the switch holds an instrument note with its press and also has a Hold action.",
+        "placeholders": {
+            "control": {
+                "type": "String"
+            }
+        }
+    },
+    "midiHeldActionConflict": "While held needs a momentary Note or CC, on Pressed.",
+    "@midiHeldActionConflict": {
+        "description": "Why a MIDI mapping cannot be saved: its control cannot hold an instrument note."
+    },
     "pedalSetupTitle": "Pedals",
     "@pedalSetupTitle": {
         "description": "Title of the built-in footswitch setup page."
@@ -9484,6 +9513,26 @@
     "instrumentsPedalsDetail": "Assign notes, sustain or sound controls",
     "@instrumentsPedalsDetail": {
         "description": "The pedals button's second line."
+    },
+    "instrumentsButtonNotes": "Notes played by buttons",
+    "@instrumentsButtonNotes": {
+        "description": "Row and title: the notes pedals and MIDI buttons are offered for this instrument."
+    },
+    "instrumentsNoAssignments": "No shared assignments yet.",
+    "@instrumentsNoAssignments": {
+        "description": "The Pedals & controls list before any control names the instrument."
+    },
+    "instrumentsPedalsHint": "Choose this instrument in the shared picker. Notes and sustain offer While held or Latch.",
+    "@instrumentsPedalsHint": {
+        "description": "How an instrument is assigned to a control."
+    },
+    "instrumentsUseNotes": "Use notes",
+    "@instrumentsUseNotes": {
+        "description": "Saves the notes played by buttons."
+    },
+    "instrumentsBuiltInPedals": "Built-in pedals",
+    "@instrumentsBuiltInPedals": {
+        "description": "Opens the built-in footswitch setup from an instrument's Pedals & controls."
     },
     "instrumentsLiveSound": "Live sound",
     "@instrumentsLiveSound": {

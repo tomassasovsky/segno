@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:segno/instruments/model/instrument_feedback.dart';
 import 'package:segno/l10n/l10n.dart';
 
+export 'package:segno/common/note_name.dart';
+
 /// [id] as the ARB select key: hyphens dropped, the next letter capitalised
 /// (`synth-bass` reads `synthBass`).
 String _selectKey(String id) =>
@@ -48,24 +50,6 @@ IconData familyIcon(SoundFamily? family) => switch (family) {
   SoundFamily.drums => LucideIcons.layoutGrid,
   _ => LucideIcons.keyboardMusic,
 };
-
-const _noteNames = [
-  'C',
-  'C♯',
-  'D',
-  'D♯',
-  'E',
-  'F',
-  'F♯',
-  'G',
-  'G♯',
-  'A',
-  'A♯',
-  'B',
-];
-
-/// [note]'s name, C3 being 60 (D11).
-String noteName(int note) => '${_noteNames[note % 12]}${note ~/ 12 - 2}';
 
 /// The words for [reason]; [device] names a disconnected MIDI device.
 String silentReasonText(

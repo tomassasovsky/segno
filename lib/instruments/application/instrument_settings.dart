@@ -426,6 +426,11 @@ class InstrumentSettings {
   Future<SettingOutcome> setComputerKeys(String id, ComputerKeys keys) =>
       _edit(id, (i) => i.copyWith(keys: keys));
 
+  /// Sets the notes the shared action catalogue offers for [id]'s buttons.
+  /// Assignments already made keep theirs.
+  Future<SettingOutcome> setButtonNotes(String id, List<int> notes) =>
+      _edit(id, (i) => i.copyWith(buttonNotes: List.unmodifiable(notes)));
+
   /// Removes [id] (D7). Refused while a track captures from it or waits to
   /// ([LooperRepository.sourceCapturing], checked again when the write is
   /// made). The definitions are written first, with a label holding its

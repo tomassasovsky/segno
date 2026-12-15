@@ -216,6 +216,7 @@ void main() {
     final params = <double>[10, 20, 30];
     final chord = <int>[60, 64];
     final keyNotes = <int>[36];
+    final buttonNotes = [60, 67];
     final remaps = [
       SessionNoteRemap(trigger: 'note', number: 36, notes: chord),
     ];
@@ -239,6 +240,7 @@ void main() {
                 enabled: true,
                 mappings: [SessionKeyMapping(key: 'A', notes: keyNotes)],
               ),
+              buttonNotes: buttonNotes,
             ),
           ],
         ),
@@ -247,12 +249,14 @@ void main() {
     params[0] = 99;
     chord.add(67);
     keyNotes[0] = 48;
+    buttonNotes[0] = 72;
     remaps.clear();
     final saved = (await pending).instruments.definitions.single;
     final sound = saved.sound as SessionPatchSound;
     expect(sound.params, [10, 20, 30]);
     expect(saved.midi.remaps.single.notes, [60, 64]);
     expect(saved.keys.mappings.single.notes, [36]);
+    expect(saved.buttonNotes, [60, 67]);
     expect(() => sound.params[0] = 0, throwsUnsupportedError);
   });
 
@@ -277,6 +281,7 @@ void main() {
               ),
               midi: const SessionMidiInput(enabled: false, low: 0, high: 127),
               keys: const SessionComputerKeys(enabled: false, mappings: []),
+              buttonNotes: const [60],
             ),
           ],
         ),
