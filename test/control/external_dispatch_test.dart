@@ -25,6 +25,7 @@ import 'package:segno/control/control.dart';
 import 'package:segno/control/model/external_feedback.dart';
 import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/looper/cubit/fx_cubit.dart';
+import 'package:segno/looper/model/fx_editor_controls.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno_engine/segno_engine.dart'
@@ -75,6 +76,31 @@ double _roomPosition(LooperRepository looper) =>
         .firstWhere((e) => e.slotId == 'reverb')
         .params[2] *
     15;
+
+/// A voice's scale interval of a Harmonizer on track 0, which the rack editor
+/// hides while the Harmonizer is in Auto.
+final FxParamTarget _interval = FxParamTarget(
+  address: const FxAddress(stage: FxStage.track),
+  slotId: 'harmonizer',
+  param: TrackEffectType.harmonizer.params.indexWhere(
+    (p) => p.key == 'voice_1_interval',
+  ),
+);
+
+/// In Auto.
+BuiltInEffect _harmonizer() => BuiltInEffect(
+  type: TrackEffectType.harmonizer,
+  slotId: 'harmonizer',
+  params: [
+    0,
+    ...BuiltInEffect(type: TrackEffectType.harmonizer).params.skip(1),
+  ],
+);
+
+/// The position that interval holds, of 14.
+double _intervalPosition(LooperRepository looper) =>
+    (looper.trackEffects(0).single as BuiltInEffect).params[_interval.param] *
+    13;
 
 class _RefusingEngine extends PumpedNativeEngine {
   int taps = 0;
@@ -1534,6 +1560,57 @@ void main() {
       expect(_roomPosition(looper), closeTo(10, 1e-3));
       r.midiValue(127);
       expect(_roomPosition(looper), closeTo(15, 1e-3));
+    },
+  );
+  check(
+    "an expression pedal moves a Harmonizer's interval its mode hides",
+    ExternalJackSetup(
+      type: ExternalJackType.expression,
+      expression: ExternalExpressionSetup(
+        calibration: ExpressionCalibration(heel: 0, toe: 255),
+        mappings: [ExpressionMapping(target: _interval)],
+      ),
+    ),
+    (r) {
+      expect(
+        looper.setTrackEffects(channel: 0, effects: [_harmonizer()]),
+        EngineResult.ok,
+      );
+      expect(
+        fxEditorControls(_harmonizer(), fxEntryControls(_harmonizer())).params,
+        isNot(contains(_interval.param)),
+      );
+      r
+        ..settle()
+        ..sample(0, kind: PedalCtrlKind.expression)
+        ..sample(255, kind: PedalCtrlKind.expression)
+        ..settle();
+      expect(_intervalPosition(looper), closeTo(13, 1e-3));
+      r
+        ..sample(0, kind: PedalCtrlKind.expression)
+        ..settle();
+      expect(_intervalPosition(looper), closeTo(0, 1e-3));
+    },
+  );
+  check(
+    "a MIDI value moves a Harmonizer's interval its mode hides",
+    ExternalJackSetup.empty,
+    (r) {
+      expect(
+        looper.setTrackEffects(channel: 0, effects: [_harmonizer()]),
+        EngineResult.ok,
+      );
+      r
+        ..settle()
+        ..bindMidi(
+          target: _interval.canonicalString(),
+          behavior: MidiBehavior.continuous,
+        )
+        ..midiValue(0)
+        ..midiValue(127);
+      expect(_intervalPosition(looper), closeTo(13, 1e-3));
+      r.midiValue(0);
+      expect(_intervalPosition(looper), closeTo(0, 1e-3));
     },
   );
   check(

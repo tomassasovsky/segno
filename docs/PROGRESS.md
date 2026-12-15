@@ -39,7 +39,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | Issue | Thread | Stage | Gate | Branch |
 |-------|--------|-------|----------|--------|
 | SEG-194 | Tapping the stage footer's tempo opens a panel above the footer (tempo, Tap tempo, Count-in, Hear click); the footer names the count-in and click; the Penpot frames are written (page 25) and the snapshot is segno-design PR #43 | in-review | needs-merge | `feat/stage-tempo-panel` |
-| SEG-85 | The Vocal Tuner Rack's Harmonizer: part 1 (kernel, parameters, the 21 presets; follows the sung note) in review; part 2 its rack controls, part 3 chords from audio and MIDI | in-review | needs-merge | `feat/fx-harmonizer-looperx-match` |
+| SEG-85 | The Vocal Tuner Rack's Harmonizer: part 1 (kernel, parameters, the 21 presets; follows the sung note) and part 2 (its rack controls) in review; left is part 3, chords from audio and MIDI | in-review | needs-merge | `feat/fx-harmonizer-looperx-match` |
 | SEG-121 | The Guitar, Drum and Dub delays match the Looper X (one delay, three racks' settings) | in-review | needs-merge | `feat/fx-delay-looperx-match` |
 | SEG-131 | The Dub Rack's Dub-Verb and Amb-Verb match the Looper X: the Room reverb's kernel at the rack's settings, -134.7 and -129.9 dB mean on the captures | in-review | needs-merge | `feat/fx-dub-verbs-looperx-match` |
 | SEG-122 | The Reverb and Spring match the Looper X: -130.5 dB mean on the 104 reverb captures, -103.2 dB on the 12 spring captures | in-review | needs-merge | `feat/fx-reverb-looperx-match` |
@@ -167,8 +167,9 @@ rules follow the Looper X.
 - It follows the sung note, which the Looper X does not: there the pitch
   detector stops hearing new input shortly after the effect loads. With the
   detector held the same way the kernel gives the reference model's output
-  bit for bit, and with it listening it gives the model's with that one
-  change (`test_engine_harmonizer.h`, every frame at 48 kHz).
+  bit for bit. With it listening it gives the model's with one rule added:
+  a leap to the same note in another octave moves the voices too
+  (`test_engine_harmonizer.h`, every frame at 48 kHz, both ways).
 - **Not built yet:** nothing detects chords, so the 12 Auto and MIDI presets
   sing on A major, the chord the Looper X starts with. `Auto Source` picks
   where chords are heard and waits for that. `Tightness` changes nothing in
@@ -179,8 +180,13 @@ rules follow the Looper X.
 - It adds 815 frames at 48 kHz (748 at 44.1, 1631 at 96 kHz), plays live and
   never sleeps. Its CPU charge is estimated from a Mac's readings until the
   console measures it (`bench_fx_cpu --kind harmonizer`).
-- Next: the rack's controls by mode (part 2), then chords from the audio and
-  MIDI (part 3).
+- The rack editor lists the controls the mode reads, the voices before the
+  levels and the equalizer (`fxEditorControls`, part 2). A pedal or MIDI
+  control keeps any of them while the mode hides it. The pedal's four knobs
+  are the levels, which count in both modes.
+- Next: chords from the audio and MIDI (part 3).
+- In Auto the editor says under Mode that it sings on an A major chord and
+  does not follow chords yet. Part 3 removes the line.
 
 ## December 2026 The Vocal Rack's Pitch Shift matches the Looper X (SEG-208)
 

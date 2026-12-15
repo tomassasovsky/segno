@@ -1,8 +1,14 @@
-/* Reference renders of the Harmonizer, generated at 48 kHz with its
- * detector listening throughout: from silence (200 blocks of 256), then the
- * stimulus pitch_ref_input builds, at each HARM_REF row's settings. Every
- * 96 frames from frame 4800, the left and the right output in turn, and a
- * hash of every frame of both. */
+/* Reference renders of the Harmonizer, generated at 48 kHz by the reference
+ * model: from silence (200 blocks of 256), then the stimulus pitch_ref_input
+ * builds, at each HARM_REF row's settings.
+ *
+ * HARM_REF_OUT and HARM_REF_HASH have its detector listening throughout and
+ * one rule added: the voices take up a new octave as they do a new name. Out
+ * is every 96 frames from frame 4800, the left and the right output in turn;
+ * Hash covers every frame of both.
+ *
+ * HARM_REF_HELD_HASH is the same hash of the model as the Looper X runs it,
+ * its detector hearing no new input and no rule added. */
 #define HARM_REF_ROWS 6
 #define HARM_REF_SEED 4242u
 static const uint64_t HARM_REF_HASH[6] = {
@@ -12,6 +18,14 @@ static const uint64_t HARM_REF_HASH[6] = {
     0x61b22846b665f427ull,
     0xb045e840bab24f06ull,
     0x1f1ecb9b6bc603c6ull,
+};
+static const uint64_t HARM_REF_HELD_HASH[6] = {
+    0xb64166e8d8708768ull,
+    0xf963a8f3b175a95aull,
+    0xf71765f4b31ec6dbull,
+    0x3ab1afbcebcb4deeull,
+    0x58ae8a32d6045861ull,
+    0x69d7c15c6c452a6aull,
 };
 static const float HARM_REF_OUT[6][700] = {
     {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
