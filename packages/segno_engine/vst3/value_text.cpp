@@ -183,6 +183,9 @@ std::string choiceName(const char* key, int i) {
       {"slicer_step", [](int k) { return at(kSlicerSteps, k); }},
       {"lfo_rate", [](int k) { return at(kLfoRates, k); }},
       {"delay_time", [](int k) { return at(kDelayTimes, k); }},
+      {"lfo_time_mode", [](int k) { return at(kNoteOrTime, k); }},
+      {"pumper_time_mode", [](int k) { return at(kNoteOrTime, k); }},
+      {"slicer_time_mode", [](int k) { return at(kNoteOrTime, k); }},
       {"delay_time_mode", [](int k) { return at(kNoteOrTime, k); }},
       {"voice_1_delay_mode", [](int k) { return at(kNoteOrTime, k); }},
       {"voice_2_delay_mode", [](int k) { return at(kNoteOrTime, k); }},
@@ -242,6 +245,12 @@ std::string settingText(const le_fx_param_desc& d, double v) {
       }
       return fixed(tenths, 1) + " ms";
     case LE_FX_UNIT_HZ:
+      /* A rate set by time goes down to a twentieth of a hertz. */
+      if (std::strcmp(d.key, "lfo_hz") == 0 ||
+          std::strcmp(d.key, "pumper_hz") == 0) {
+        const double hundredths = (double)roundAway(value * 100) / 100;
+        if (hundredths < 10) return fixed(hundredths, 2) + " Hz";
+      }
       if (roundAway(value) >= 1000) return fixed(value / 1000, 1) + " kHz";
       if (tenths >= 100) return whole(value) + " Hz";
       return fixed(tenths, 1) + " Hz";
