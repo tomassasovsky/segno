@@ -47,15 +47,19 @@ void main() {
       ]);
     });
 
-    test('the Harmonizer in Auto lists the chord intervals and no key', () {
-      expect(controlsOf(harmonizer(scale: false)).keys, [
-        'harm_mode',
-        'harm_stereo',
-        ...voice(1, 'chord_interval'),
-        ...voice(2, 'chord_interval'),
-        ...mix,
-      ]);
-    });
+    test(
+      'the Harmonizer in Auto lists the chord source and intervals, no key',
+      () {
+        expect(controlsOf(harmonizer(scale: false)).keys, [
+          'harm_mode',
+          'harm_source',
+          'harm_stereo',
+          ...voice(1, 'chord_interval'),
+          ...voice(2, 'chord_interval'),
+          ...mix,
+        ]);
+      },
+    );
 
     test('each control is the parameter its key names, and every one is '
         'listed in one mode or the other', () {

@@ -35,6 +35,7 @@
 #include "engine_fx_lx_spring.h" /* LE_FX_SPRING's kernel (SEG-122) */
 #include "engine_fx_lx_tune.h"   /* LE_FX_SMART_TUNE's kernel (SEG-132) */
 #include "engine_fx_lx_octaver.h" /* LE_FX_DUAL_OCTAVER's (SEG-207) */
+#include "engine_chords.h" /* le_chords_ask (SEG-85) */
 #include "engine_fx_lx_harmonizer.h" /* LE_FX_HARMONIZER's kernel (SEG-85) */
 #include "engine_fx_lx_math.h" /* le_lx_expf */
 #include "engine_fx_lx_pitch.h"  /* le_lx_pitch_* (SEG-135) */
@@ -3125,7 +3126,8 @@ static const le_fx_param_desc LE_FX_VOCAL_PITCH_PARAMS[] = {
 
 /* The Vocal Tuner Rack's Harmonizer (SEG-85), at the Looper X's ranges and
  * defaults. Each voice has two intervals: the one it sings in Scale, and
- * how many chord notes away it sings in Auto. */
+ * how many chord notes away it sings in Auto. Auto Source is where Auto
+ * finds its chord: one of the first four inputs, or MIDI. */
 #define LE_HARM_DELAYS 23
 static const le_fx_param_desc LE_FX_HARMONIZER_PARAMS[] = {
     {"harm_mode", LE_FX_UNIT_CHOICE, 2, 0.0f, 1.0f, LE_FX_CURVE_LINEAR, 1.0f,
@@ -3171,6 +3173,8 @@ static const le_fx_param_desc LE_FX_HARMONIZER_PARAMS[] = {
     {"voice_2_pan", LE_FX_UNIT_PERCENT, 0, -100.0f, 100.0f, LE_FX_CURVE_LINEAR,
      0.5f, 0},
     {"voice_2_delay", LE_FX_UNIT_CHOICE, LE_HARM_DELAYS, 0.0f, 1.0f,
+     LE_FX_CURVE_LINEAR, 0.0f, 0},
+    {"harm_source", LE_FX_UNIT_CHOICE, LE_CHORD_SOURCES, 0.0f, 1.0f,
      LE_FX_CURVE_LINEAR, 0.0f, 0},
 };
 /* The Rhythmic Rack's Pumper (#891): the rate a note value (positions in
@@ -5886,7 +5890,9 @@ static void fx_lpf_update(void* ks, le_fx_dyn_head* h, const float* p, int sr,
   h->moving = le_fx_glide_step(&q->amount, p[0] >= 1.0f ? 0.0f : 1.0f, k);
 }
 
-static void fx_lpf_beat(void* ks, double beat, float qpf, uint32_t clock) {
+static void fx_lpf_beat(void* ks, double beat, float qpf, uint32_t clock,
+                        const le_fx_tempo* tempo) {
+  (void)tempo;
   le_fx_lpf* q = (le_fx_lpf*)ks;
   q->beat = beat;
   q->qpf = qpf;
@@ -6446,19 +6452,20 @@ static int fx_vocal_pitch_latency(const le_fx_state* fx, int slot,
  *
  * The Looper X Vocal Tuner Rack's Harmonizer (engine_fx_lx_harmonizer.c).
  * Each voice's delay line is one of the slot's rings, read as 16-bit
- * samples: a second of floats holds its two seconds. Until chords are
- * detected, Auto sings on the chord the Looper X starts with, A major. */
+ * samples: a second of floats holds its two seconds. Auto sings on its
+ * source's chord (engine_chords.h), which it asks for on every frame. */
 typedef struct le_fx_harmonizer {
   int32_t ok;       /* prepared at a rate the kernel's buffers hold */
   int32_t sr;
   int32_t changed;  /* the settings moved since the kernel last took them */
   int32_t prepare;  /* ... or the kernel starts afresh */
   float qpf;        /* the tempo the delays are at */
+  int32_t source;   /* where the chord comes from in Auto, -1 in Scale */
+  int32_t chord;
   float p[LE_FX_PARAMS];
   le_lx_harm h;
 } le_fx_harmonizer;
 
-#define LE_HARM_AUTO_CHORD 0 /* A major */
 /* The Voice Delay's note values, in quarter notes: off, then 1/128, 1/64T,
  * 1/128D and so on up to a 4/4 bar. */
 static const float LE_HARM_DELAY_BEATS[LE_HARM_DELAYS] = {
@@ -6500,7 +6507,7 @@ static le_lx_harm_params le_harm_settings(const le_fx_harmonizer* q) {
       .mode = le_harm_at(q, 0) ? LE_LX_HARM_SCALE : LE_LX_HARM_AUTO,
       .key = le_harm_at(q, 1),
       .scale = le_harm_at(q, 2),
-      .chord = LE_HARM_AUTO_CHORD,
+      .chord = q->chord,
       .stereo = le_harm_at(q, 3),
       .lead = le_harm_level(q, 4),
       .harmony = le_harm_level(q, 5),
@@ -6534,6 +6541,7 @@ static void fx_harmonizer_update(void* ks, le_fx_dyn_head* h, const float* p,
   if (!f) return;
   memcpy(q->p, p, sizeof(LE_FX_HARMONIZER_PARAMS) /
                       sizeof(LE_FX_HARMONIZER_PARAMS[0]) * sizeof(float));
+  q->source = le_harm_at(q, 0) ? -1 : le_harm_at(q, 26);
   q->changed = 1;
   if (f & (LE_FX_DYN_NEW_RATE | LE_FX_DYN_SETTLE)) {
     q->ok = sr > 0 && sr <= LE_LX_HARM_MAX_RATE;
@@ -6543,11 +6551,23 @@ static void fx_harmonizer_update(void* ks, le_fx_dyn_head* h, const float* p,
 }
 
 static void fx_harmonizer_beat(void* ks, double beat, float qpf,
-                               uint32_t clock) {
+                               uint32_t clock, const le_fx_tempo* tempo) {
   (void)beat;
   (void)clock;
   le_fx_harmonizer* q = (le_fx_harmonizer*)ks;
-  if (!q->ok || (!q->changed && qpf == q->qpf)) return;
+  if (!q->ok) return;
+  int32_t chord = q->chord;
+  if (q->source >= 0 && tempo != NULL) {
+    chord = le_chord_of(tempo->chords, q->source);
+    if (tempo->chords_asked != NULL) {
+      le_chords_ask(tempo->chords_asked, q->source);
+    }
+  }
+  if (chord != q->chord) {
+    q->chord = chord;
+    q->changed = 1;
+  }
+  if (!q->changed && qpf == q->qpf) return;
   q->qpf = qpf;
   const le_lx_harm_params s = le_harm_settings(q);
   if (q->prepare) {
@@ -6930,9 +6950,11 @@ typedef struct le_fx_vtable {
                     float* r);
   /* A heap-state kind locked to the beat (the LPF's LFO): given, every
    * frame between `update` and `kprocess`, the frame's beat in quarter
-   * notes, the quarter notes a frame advances and the FX clock's frame.
-   * NULL for the rest. */
-  void (*beat)(void* ks, double beat, float qpf, uint32_t clock);
+   * notes, the quarter notes a frame advances, the FX clock's frame and the
+   * chain's musical time (NULL for a chain with none), which holds the
+   * Harmonizer's chords. NULL for the rest. */
+  void (*beat)(void* ks, double beat, float qpf, uint32_t clock,
+               const le_fx_tempo* tempo);
   /* A heap-state kind with an LFO on the engine clock (the echo's wow): its
    * rate, Hz, whose phase the chain works out each sample through the
    * slot's clock LFO (le_clock_lfo) and hands the kernel in its block
@@ -7306,7 +7328,7 @@ static void* fx_kind_state(le_fx_state* fx, int s, int32_t ty, int sr,
     float qpf;
     int32_t num, den;
     const double now = le_fx_beat_now(fx, sr, &qpf, &num, &den);
-    LE_FX[ty].beat(st, now, qpf, le_fx_now(fx));
+    LE_FX[ty].beat(st, now, qpf, le_fx_now(fx), fx->tempo);
   }
   return st;
 }

@@ -704,6 +704,40 @@ void main() {
     );
   }, skip: !rendersScreenshots);
 
+  // In Auto, where its chords come from (SEG-85).
+  testWidgets('The rack editor, a Harmonizer in Auto', (tester) async {
+    final preset = factoryPresets().firstWhere(
+      (p) => p.family == 'Vocal Tuner Rack' && p.name == 'Midi Harm Mid',
+    );
+    await pump(
+      tester,
+      destination: const FxDestination.recordedTrack(0),
+      state: _chainRig([
+        for (final (i, entry) in fxFactoryRack(
+          preset,
+          placement: FxPlacement.post,
+          into: FxRack(
+            id: 'R1',
+            name: preset.name,
+            art: kFxFamilySlugs['Vocal Tuner Rack'],
+          ),
+          onlyEnabled: true,
+        ).indexed)
+          entry.copyWith(slotId: 'r$i'),
+      ]),
+    );
+    await tester.tap(find.byKey(const Key('fx_card_R1')));
+    await tester.pumpAndSettle();
+    await settleArtwork(tester);
+    // Parameter 26 is the chords' source.
+    expect(find.byKey(const Key('fx_pedal_param_26')), findsOneWidget);
+
+    await expectLater(
+      find.byType(FxRackEditor),
+      matchesGoldenFile('goldens/fx_rack_harmonizer_auto.png'),
+    );
+  }, skip: !rendersScreenshots);
+
   testWidgets('A chain of racks', (tester) async {
     await pump(
       tester,

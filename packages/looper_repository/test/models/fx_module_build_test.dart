@@ -1438,8 +1438,13 @@ void main() {
         return e.type.params[i].positionOf(e.params[i]);
       }
 
-      test('builds on its kind, Tightness and Auto Source unmapped', () {
-        final e = harmonizer(const {'Mode': 1, 'Key': 3 / 11, 'Scale': 1 / 8});
+      test('builds on its kind, Tightness unmapped', () {
+        final e = harmonizer(const {
+          'Mode': 1,
+          'Key': 3 / 11,
+          'Scale': 1 / 8,
+          'Auto Source': 1,
+        });
         expect(e.type, TrackEffectType.harmonizer);
         expect(e.enabled, isTrue);
         expect(position(e, 'harm_mode'), 1);
@@ -1447,7 +1452,8 @@ void main() {
         expect(position(e, 'harm_scale'), 1); // minor
         final build = fxEntryBuild(e)!;
         expect(build.readiness, FxModuleReadiness.partial);
-        expect(build.unmapped, ['Tightness', 'Auto Source']);
+        expect(position(e, 'harm_source'), 4); // MIDI
+        expect(build.unmapped, ['Tightness']);
         expect(build.params, hasLength(e.type.params.length));
       });
 
@@ -1471,11 +1477,17 @@ void main() {
         expect(presets, hasLength(25));
         var on = 0;
         var auto = 0;
+        var midi = 0;
         for (final preset in presets) {
           final e = fxModuleEntry(_module('Harmonizer'), preset);
           if (!e.enabled) continue;
           on++;
-          if (position(e, 'harm_mode') == 0) auto++;
+          if (position(e, 'harm_mode') == 0) {
+            auto++;
+            // Chords come from input 1 or from MIDI.
+            expect(position(e, 'harm_source'), anyOf(0, 4));
+            if (position(e, 'harm_source') == 4) midi++;
+          }
           final build = fxEntryBuild(e)!;
           for (var i = 0; i < build.params.length; i++) {
             expect(
@@ -1491,7 +1503,7 @@ void main() {
             expect(at, closeTo(at.roundToDouble(), 1e-4), reason: preset.name);
           }
         }
-        expect((on, auto), (21, 12));
+        expect((on, auto, midi), (21, 12, 7));
       });
     });
 

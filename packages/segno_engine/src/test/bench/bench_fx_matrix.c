@@ -498,7 +498,12 @@ static int render(const mx_setting* s, int sr, int block, const float* in,
            le_engine_set_monitor_input_output(e, 0, 3) == LE_OK &&
            le_engine_set_monitor_input_fx(e, 0, 0, s->type) == LE_OK;
   for (int p = 0; ok && p < le_fx_param_width(s->type); ++p) {
-    ok = le_engine_set_monitor_input_fx_param(e, 0, 0, p, s->p[p]) == LE_OK;
+    /* A Harmonizer in Auto sings on MIDI's chord here, A major with no note
+     * held: an input's is named on a thread of its own, so when it changes
+     * depends on the machine (test_engine_chords.h covers that path). */
+    const int chords = s->type == LE_FX_HARMONIZER && p == 26;
+    ok = le_engine_set_monitor_input_fx_param(e, 0, 0, p,
+                                              chords ? 1.0f : s->p[p]) == LE_OK;
   }
   ok = ok && le_engine_set_monitor_input_fx_count(e, 0, 1) == LE_OK;
   float* buf = (float*)malloc(sizeof(float) * 2 * (size_t)block);

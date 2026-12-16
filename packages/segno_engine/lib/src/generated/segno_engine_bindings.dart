@@ -1996,7 +1996,8 @@ external int le_engine_set_input_mask(
 
 /// Sets hardware input [input]'s capture trim (accepted design, slice 3):
 /// a linear gain, default 1, applied to the sample a lane RECORDS from that
-/// input and to nothing else — the monitor path, the input meters, the clip
+/// input and to what the Harmonizer's Auto mode hears its chord in (SEG-85),
+/// and to nothing else — the monitor path, the input meters, the clip
 /// detector, the sound-activated trigger and the tuner all read the
 /// untrimmed raw device input. Clamped to 0..LE_MAX_INPUT_TRIM. Takes effect
 /// on the next block (a direct store, so it works while stopped); reset to 1

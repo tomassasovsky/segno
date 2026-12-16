@@ -1533,7 +1533,7 @@ enum TrackEffectType {
     ],
     // The Vocal Tuner Rack's Harmonizer (SEG-85), at the Looper X's ranges
     // and defaults: the mode, key, scale and stereo, the levels, the
-    // harmonies' equaliser, then seven a voice.
+    // harmonies' equaliser, seven a voice, then where Auto finds its chord.
     TrackEffectType.harmonizer => const [
       FxParamInfo(
         key: 'harm_mode',
@@ -1727,6 +1727,14 @@ enum TrackEffectType {
         key: 'voice_2_delay',
         unit: FxParamUnit.choice,
         steps: 23,
+        atMin: 0,
+        atMax: 1,
+        defaultValue: 0,
+      ),
+      FxParamInfo(
+        key: 'harm_source',
+        unit: FxParamUnit.choice,
+        steps: 5,
         atMin: 0,
         atMax: 1,
         defaultValue: 0,

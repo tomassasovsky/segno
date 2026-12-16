@@ -153,6 +153,7 @@ const char* const kOffOn[] = {"Off", "On"};
 const char* const kEqLayouts[] = {"Shelves", "Bells, cuts", "Bells"};
 const char* const kVoicings[] = {"Amp", "Studio Dist"};
 const char* const kHarmonyModes[] = {"Auto", "Scale"};
+const char* const kChordSources[] = {"Input 1", "Input 2", "Input 3", "Input 4", "MIDI"};
 const char* const kHarmonyIntervals[] = {"+Oct", "+7th", "+6th", "+5th", "+4th", "+3rd", "+2nd",
                                          "-2nd", "-3rd", "-4th", "-5th", "-6th", "-7th", "-Oct"};
 const char* const kChordIntervals[] = {"+Oct", "+5th", "+3rd", "Unison", "-3rd", "-5th", "-Oct"};
@@ -187,6 +188,7 @@ std::string choiceName(const char* key, int i) {
       {"oct_high_mode", [](int k) { return at(kOffOn, k); }},
       {"layout", [](int k) { return at(kEqLayouts, k); }},
       {"harm_mode", [](int k) { return at(kHarmonyModes, k); }},
+      {"harm_source", [](int k) { return at(kChordSources, k); }},
       {"harm_key", [](int k) { return at(kNotes, (k + 9) % 12); }},
       {"harm_scale", [](int k) { return at(kScaleTypes, k); }},
       {"harm_stereo", [](int k) { return at(kOffOn, k); }},

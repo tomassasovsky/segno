@@ -486,8 +486,7 @@ const FxModuleBuild _smartTune = FxModuleBuild(
 // Vocal Tuner Rack: the Harmonizer (SEG-85). A voice's stored pitch is a
 // position in the list of the mode it was saved in, so it feeds both the
 // Scale interval and the Auto one, and the mode picks which plays. Tightness
-// changes nothing in the sound on the Looper X, and Auto Source picks where
-// chords are heard, which nothing does yet, so both stay unmapped.
+// changes nothing in the sound on the Looper X, so it stays unmapped.
 const FxModuleBuild _harmonizer = FxModuleBuild(
   type: TrackEffectType.harmonizer,
   params: [
@@ -517,8 +516,9 @@ const FxModuleBuild _harmonizer = FxModuleBuild(
     'Voice 2 Gender',
     'Voice 2 Pan',
     'Voice 2 Delay',
+    'Auto Source',
   ],
-  unmapped: ['Tightness', 'Auto Source'],
+  unmapped: ['Tightness'],
 );
 
 // Guitar Rack: the whole Whammy, pedal and range.

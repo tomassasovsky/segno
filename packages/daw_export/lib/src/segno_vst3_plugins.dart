@@ -431,6 +431,7 @@ const Map<int, SegnoPlugin> segnoPlugins = {
       SegnoParameter('Voice 2 gender', defaultValue: 0.5),
       SegnoParameter('Voice 2 pan', defaultValue: 0.5),
       SegnoParameter('Voice 2 delay', steps: 22),
+      SegnoParameter('Harm source', steps: 4),
     ],
   ),
 };
