@@ -24,15 +24,17 @@ const Map<String, Set<String>> _devices = {
     'SlideTarget2',
     'SlideRange2',
   },
+  'Collision': {
+    'PerNotePitchBendRange',
+    'MpeCC74Target1/Target',
+    'MpeCC74Target1/Amount',
+    'MpeCC74Target2/Target',
+    'MpeCC74Target2/Amount',
+  },
 };
 
 /// The devices whose editor shows their main settings only.
-const _mainSettings = [
-  'Operator',
-  'InstrumentMeld',
-  'UltraAnalog',
-  'Collision',
-];
+const _mainSettings = ['Operator', 'InstrumentMeld', 'UltraAnalog'];
 
 void main() {
   late InstrumentsRig rig;
@@ -155,6 +157,10 @@ void main() {
     expect(read('StringStudio', cutoff, 1), '22.00 kHz');
     expect(read('StringStudio', 'FilterEnvelopeAttack', 0), '5 ms');
     expect(read('StringStudio', 'FilterEnvelopeAttack', 1), '15.00 s');
+    expect(read('Collision', 'Noise/VelToFreq', -8), '-8.00');
+    expect(read('Collision', 'Noise/VelToFreq', 0), '0.00');
+    expect(read('Collision', 'Lfo1/Phase', 90), '90°');
+    expect(read('Collision', 'Resonator1/StartTime', 0), '1 ms');
     expect(read('StringStudio', 'LFODelay', 0), '0 ms');
     expect(read('StringStudio', 'LFODelay', 1), '5.00 s');
     expect(read('StringStudio', 'LFOFadeIn', 0), '200 ms');

@@ -84,6 +84,12 @@ enum EditorUnit {
   /// A plain whole number (octaves).
   count,
 
+  /// A signed amount to two places, with no unit.
+  amount,
+
+  /// Degrees of a cycle.
+  degrees,
+
   /// An option's name.
   option,
 }
@@ -481,6 +487,11 @@ String editorReadout(EditorUnit unit, double value) => switch (unit) {
   EditorUnit.percentPoints => '${value.round()}%',
   EditorUnit.signedPercentPoints => _signed(value.round(), '%'),
   EditorUnit.harmonic => value < 0.5 ? '0.5' : '${value.round()}',
+  EditorUnit.amount =>
+    value.abs() < 0.005
+        ? '0.00'
+        : '${value > 0 ? '+' : '-'}${value.abs().toStringAsFixed(2)}',
+  EditorUnit.degrees => '${value.round()}°',
   EditorUnit.count || EditorUnit.option => '${value.round()}',
 };
 
