@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -1159,6 +1161,7 @@ class LoopSlider extends StatefulWidget {
     this.semanticValueBuilder,
     this.keyboardStep = 0.01,
     this.max = 1,
+    this.fillFrom = 0,
     this.enabled = true,
     this.tone = LoopSliderTone.surface,
     super.key,
@@ -1176,6 +1179,10 @@ class LoopSlider extends StatefulWidget {
   /// The highest position the slider can reach, in `0..1`. A touch, a drag and
   /// a keyboard step all stop here, and a [value] above it is drawn here.
   final double max;
+
+  /// Where the fill starts, in `0..1`: the middle for an amount that goes both
+  /// ways.
+  final double fillFrom;
 
   /// Previews a position without persisting it.
   final ValueChanged<double> onChanged;
@@ -1429,10 +1436,12 @@ class _LoopSliderState extends State<LoopSlider> {
                     child: Stack(
                       children: [
                         Positioned(
-                          left: 0,
+                          left:
+                              (width - 2) * math.min(widget.fillFrom, clamped),
                           top: 0,
                           bottom: 0,
-                          width: (width - 2) * clamped,
+                          width:
+                              (width - 2) * (clamped - widget.fillFrom).abs(),
                           child: ColoredBox(
                             color: panel
                                 ? surface.panelSliderFill

@@ -6142,6 +6142,16 @@ LE_EXPORT int32_t le_engine_set_instrument_device_param(le_engine* engine,
                                                         int32_t param,
                                                         float value);
 
+/* Sets every parameter of the device `slot` plays to `values` (the device's
+ * parameter count of them, as le_engine_set_instrument_device takes them, each
+ * clamped to its range), applied together from the next block; its voices
+ * sound on. For several parameters at once: Operator builds a drawn wave once,
+ * not once per harmonic. Returns LE_OK, LE_ERR_INVALID (a bad slot, NULL or a
+ * NaN value: nothing changed), LE_ERR_NO_INSTRUMENT or LE_ERR_NOT_RUNNING. */
+LE_EXPORT int32_t le_engine_set_instrument_device_params(le_engine* engine,
+                                                         int32_t slot,
+                                                         const float* values);
+
 /* ---- Instrument MIDI routes (#1197 Part 2c) ---------------------------------
  * Which MIDI each instrument plays, from the ports of the shared input sink
  * (le_engine_attach_midi_input). Routing runs on the audio thread, in the

@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:segno/common/note_name.dart';
 import 'package:segno/l10n/l10n.dart';
 
 /// How a control shows its parameter.
@@ -94,6 +95,9 @@ enum EditorUnit {
   /// Degrees of a cycle.
   degrees,
 
+  /// A MIDI note by its name, 60 as C3 (Live's naming).
+  noteName,
+
   /// An option's name.
   option,
 }
@@ -168,7 +172,11 @@ class EditorControl {
     this.span = 1,
     this.options = _noOptions,
     this.shownWhen,
+    this.fromMiddle = false,
   });
+
+  /// Whether a slider fills from its middle, where the value is zero.
+  final bool fromMiddle;
 
   /// The parameter's name in the preset.
   final String parameter;
@@ -230,13 +238,37 @@ class EditorRow {
   ];
 }
 
+/// What a tab's panel shows.
+enum EditorTabPanel {
+  /// The tab's rows.
+  rows,
+
+  /// Meld's modulation: the rows of one source, or every amount in use.
+  modulation,
+
+  /// Operator's drawn wave: its harmonics as bars, over the row of the
+  /// oscillator shown.
+  drawnWave,
+}
+
 /// One tab: its name key ([AppLocalizations.deviceEditorTab]) and its rows.
 class EditorTab {
   /// Creates an [EditorTab].
-  const new(this.name, this.rows);
+  const new(
+    this.name,
+    this.rows, {
+    this.panel = EditorTabPanel.rows,
+    this.bars = const [],
+  });
 
   /// The name key.
   final String name;
+
+  /// What its panel shows.
+  final EditorTabPanel panel;
+
+  /// The controls it draws as bars, not in [rows].
+  final List<EditorControl> bars;
 
   /// Its rows, top to bottom.
   final List<EditorRow> rows;
@@ -261,9 +293,11 @@ class DeviceEditorLayout {
 
   /// Every control by the parameter it edits.
   late final Map<String, EditorControl> controls = {
-    for (final tab in tabs)
+    for (final tab in tabs) ...{
       for (final row in tab.rows)
         for (final control in row.shown(all: true)) control.parameter: control,
+      for (final bar in tab.bars) bar.parameter: bar,
+    },
   };
 
   /// Whether setting [mode] (a mode) to [value] hides the control of
@@ -351,6 +385,7 @@ EditorControl editorSlider(
   double curve = 1,
   EditorKnob? knob,
   EditorShownWhen? shownWhen,
+  bool fromMiddle = false,
 }) => EditorControl(
   parameter,
   label,
@@ -361,6 +396,7 @@ EditorControl editorSlider(
   curve: curve,
   knob: knob,
   shownWhen: shownWhen,
+  fromMiddle: fromMiddle,
 );
 
 /// A button opening a list of options, at [column].
@@ -496,6 +532,7 @@ String editorReadout(EditorUnit unit, double value) => switch (unit) {
         ? '0.00'
         : '${value > 0 ? '+' : '-'}${value.abs().toStringAsFixed(2)}',
   EditorUnit.degrees => '${value.round()}°',
+  EditorUnit.noteName => noteName(value.round()),
   EditorUnit.count || EditorUnit.option => '${value.round()}',
 };
 
