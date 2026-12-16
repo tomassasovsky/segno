@@ -444,14 +444,14 @@ static void le_span_set(le_track* t, int32_t span_clock) {
 
 /* The shared loop goes from `from` to `to` frames at the same tempo: each
  * take an Undo or Redo may bring back keeps its share of it (SEG-211). 0 for
- * `from` is a new loop, which they have no ratio to. */
+ * `from` is a new loop, which they have no ratio to: from here on their frames
+ * count against it, and they follow its tempo. */
 static void le_back_laps_move(le_engine* e, int32_t from, int32_t to) {
   for (int32_t c = 0; c < e->track_count; ++c) {
     le_track* t = &e->tracks[c];
     const int32_t lap = load_i32(&t->a_back_lap);
-    if (lap > 0) {
-      store_i32(&t->a_back_lap, from > 0 ? le_lap_move(lap, from, to) : 0);
-    }
+    store_i32(&t->a_back_lap,
+              from > 0 && lap > 0 ? le_lap_move(lap, from, to) : to);
   }
 }
 
@@ -2357,7 +2357,7 @@ static void le_restore_track_clock(le_engine* e, le_track* t, int32_t len,
     const int32_t from = load_i32(&e->a_dormant_len);
     const int32_t base = le_returning_loop(span, back, from);
     le_back_laps_move(e, from, base);
-    if (back > 0) store_i32(&t->a_back_lap, span); /* exact: no rounding */
+    store_i32(&t->a_back_lap, span); /* exact: no rounding */
     e->rec_master_len = le_lap_move(e->rec_master_len, from, base);
     le_plog_push(e, frame, (le_command){.code = LE_PLOG_LOOP_LENGTH_LOCKED,
                                        .arg_i = base});

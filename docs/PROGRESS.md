@@ -89,7 +89,8 @@ guessed it from lengths.
   switch can change the loop's length at the same tempo while the take is away.
   `le_track.a_back_lap` moves with them, so the take still returns at its
   share of the loop. A tempo change leaves it alone, which is what gives the
-  take its ratio. A new loop drops it: that take then compares in frames.
+  take its ratio. A new loop replaces it: the take's frames then count against
+  that one.
 - **Redo and grouped Undo** follow the same rule, and the mode check measures
   every returning take by it.
 

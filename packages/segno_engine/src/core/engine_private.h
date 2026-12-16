@@ -1880,9 +1880,9 @@ typedef struct le_track {
    * and moved with every change of the shared loop's length that keeps the
    * tempo (le_back_laps_move), so the take returns at its own ratio to the
    * song. An EMPTY track has at most one such take: its clear point or its
-   * undone base. 0: none, or one from another loop, whose frames count. It
-   * sits in the padding before start_iter, so it moves no other field
-   * (#1374). */
+   * undone base. A new loop replaces it: the take's frames then count against
+   * that one. 0 until a shared loop runs. It sits in the padding before
+   * start_iter, so it moves no other field (#1374). */
   _Atomic int32_t a_back_lap;
   uint64_t start_iter; /* loop_iteration when this track's recording began,
                         * or a lap at or below 0 with the same residue modulo

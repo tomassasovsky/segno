@@ -1259,6 +1259,13 @@ static void test_follow_redo_beside_a_new_loop(void) {
     if (loops[k] == TF_LEN) {
       tf_redo(e, 1);
       tf_check_take(e, 1, 1, 0, 1000);
+      tf_undo(e, 1);
+      tf_clear(e, 2);
+      tf_record_pulse(e, 2, TF_LEN);
+      tf_process(e, NULL, 64, 0.0f);
+      tf_tempo(e, 90.0f, TF_LEN90); /* it follows the new loop's tempo */
+      tf_redo(e, 1);
+      tf_check_take(e, 1, 1, 0, 749);
     } else {
       CHECK(le_engine_redo(e, 1) == LE_ERR_MODE_MISMATCH);
     }
