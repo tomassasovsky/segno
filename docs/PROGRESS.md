@@ -38,14 +38,13 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 | Issue | Thread | Stage | Gate | Branch |
 |-------|--------|-------|----------|--------|
-| SEG-197 | One Pedals screen: design round 1 drawn (segno-design#45); Part 1, one editor for the built-in pedals, in review; Parts 2-5 (jacks on the map, the External pedals page goes, FX mode controls) to follow | in-review | needs-merge | `feat/one-pedals-screen-p1` |
+| SEG-197 | One Pedals screen (`docs/plan/2026-12-09-feat-one-pedals-screen-plan.md`): design round 1 drawn (segno-design#45); Part 1, one editor for the built-in pedals, in review; Parts 2-5 (jacks on the map, the External pedals page goes, FX mode controls) to follow | in-review | needs-merge | `feat/one-pedals-screen-p1` |
 | SEG-194 | Tapping the stage footer's tempo opens a panel above the footer (tempo, Tap tempo, Count-in, Hear click); the footer names the count-in and click; the Penpot frames are written (page 25) and the snapshot is segno-design PR #43 | in-review | needs-merge | `feat/stage-tempo-panel` |
 | SEG-85 | The Vocal Tuner Rack's Harmonizer: its rack controls (part 2) and the chords Auto sings on, from an input or MIDI (part 3, closes the issue), in review | in-review | needs-merge | `feat/fx-harmonizer-looperx-match-p3` |
 | SEG-121 | The Guitar, Drum and Dub delays match the Looper X (one delay, three racks' settings) | in-review | needs-merge | `feat/fx-delay-looperx-match` |
 | SEG-131 | The Dub Rack's Dub-Verb and Amb-Verb match the Looper X: the Room reverb's kernel at the rack's settings, -134.7 and -129.9 dB mean on the captures | in-review | needs-merge | `feat/fx-dub-verbs-looperx-match` |
 | SEG-122 | The Reverb and Spring match the Looper X: -130.5 dB mean on the 104 reverb captures, -103.2 dB on the 12 spring captures | in-review | needs-merge | `feat/fx-reverb-looperx-match` |
 | SEG-119 | Pin ivi-homescreen to upstream v3.1.0 (`090a134`) | in-review | needs-hardware | `chore/pin-ivi-homescreen-v310` |
-| SEG-197 | One Settings > Pedals screen for the ten console pedals and both jacks, with a Controls list per pedal that runs in FX mode. Plan approved 2026-12-09, all six open points as recommended (`docs/plan/2026-12-09-feat-one-pedals-screen-plan.md`, #2066). Design round 1 (Penpot page 08) and Part 1 are in progress | build | needs-merge | `feat/one-pedals-screen-p1` |
 | SEG-61 | NVMe drive drops off the bus mid-recording: the Pi 5 cmdline turns off APST and PCIe ASPM on every link | in-review | needs-hardware | `claude/nvme-power-1795` |
 | SEG-62 | A finished export to a FAT stick is on the device: copies and the export end with a volume sync | in-review | needs-hardware | `claude/usb-export-durable-1797` |
 | SEG-8 | Start helper programs with posix_spawn, never fork the app | in-review | needs-merge | `claude/no-fork-1367` |
