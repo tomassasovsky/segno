@@ -292,4 +292,34 @@ void main() {
       );
     });
   });
+
+  group('loopBpm', () {
+    LooperState state({
+      TrackState track = TrackState.playing,
+      LooperMode mode = LooperMode.multi,
+      int beats = 4,
+    }) => LooperState(
+      status: const EngineStatus(sampleRate: 48000),
+      transport: TransportState(
+        tempoBpm: 120,
+        masterLengthFrames: 86400,
+        loopBeats: beats,
+        looperMode: mode,
+      ),
+      tracks: [Track(state: track)],
+    );
+
+    test("is the playing loop's own tempo", () {
+      expect(state().loopBpm, closeTo(133.333, .001));
+      expect(state(mode: LooperMode.sync).loopBpm, closeTo(133.333, .001));
+    });
+
+    test('is null where the effects follow the song tempo', () {
+      expect(state(track: TrackState.stopped).loopBpm, isNull);
+      expect(state(beats: 0).loopBpm, isNull);
+      expect(state(mode: LooperMode.free).loopBpm, isNull);
+      expect(state(mode: LooperMode.song).loopBpm, isNull);
+      expect(const LooperState().loopBpm, isNull);
+    });
+  });
 }

@@ -38,7 +38,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 | Issue | Thread | Stage | Gate | Branch |
 |-------|--------|-------|----------|--------|
-| SEG-214 | The racks show every Looper X control that is heard, and the Dub EQ's Mid Freq sets the gain as it does there | in-review | needs-merge | `feat/fx-looperx-control-parity` |
+| SEG-218 | The tempo-locked effects can be set by time (`docs/plan/2026-12-16-feat-fx-time-setting-plan.md`): Part 1, the delays, in review; Part 2, the filter, the Pumper and the Slicer | build | needs-merge | `feat/fx-time-setting-p1` |
 | SEG-197 | One Pedals screen (`docs/plan/2026-12-09-feat-one-pedals-screen-plan.md`): design round 1 drawn (segno-design#45); Part 1, one editor for the built-in pedals, in review; Parts 2-5 (jacks on the map, the External pedals page goes, FX mode controls) to follow | in-review | needs-merge | `feat/one-pedals-screen-p1` |
 | SEG-119 | Pin ivi-homescreen to upstream v3.1.0 (`090a134`) | in-review | needs-hardware | `chore/pin-ivi-homescreen-v310` |
 | SEG-61 | NVMe drive drops off the bus mid-recording: the Pi 5 cmdline turns off APST and PCIe ASPM on every link | in-review | needs-hardware | `claude/nvme-power-1795` |
@@ -247,6 +247,21 @@ rules follow the Looper X.
   tile and a `c/` note in a new row, and the Track frame's footer as built.
   The other tiles there still draw the earlier footer. Snapshot:
   tomassasovsky/segno-design#43.
+
+## December 2026 The delays can be set by time (SEG-218, Part 1)
+
+- The Looper X delay and the Harmonizer's two voice delays have two buttons,
+  Note and Time. Note is the list they had and the default. Time is a slider,
+  1 to 1000 ms for the delay and 0 to 2000 ms for a voice, that no tempo
+  change moves. The Looper X has only the notes.
+- Pressing Time copies the length the note has at the live tempo, so the
+  change is not heard (`FxNoteTime`, `_NoteTimeControl`). A pedal or MIDI
+  control can hold the choice and the time too; switched that way nothing is
+  copied.
+- Each is two parameters at the end of its kind's table, so a saved chain is
+  shorter and reads as Note. The Harmonizer holds 31 of the 32 a kind can have.
+- Engine: the delay runs a quarter note whose beat is the time
+  (`test_engine_mode_delay.h`, `test_engine_harmonizer.h`).
 
 ## December 2026 The racks show every Looper X control that is heard (SEG-214)
 

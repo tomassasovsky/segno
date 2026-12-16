@@ -4,8 +4,7 @@ import 'package:segno/looper/model/fx_editor_controls.dart';
 
 void main() {
   group('fxEditorControls', () {
-    ({List<int> params, List<String> keys}) controlsOf(BuiltInEffect fx) =>
-        fxEditorControls(fx, fxEntryControls(fx));
+    const controlsOf = fxEditorControls;
 
     BuiltInEffect harmonizer({required bool scale}) {
       final fx = BuiltInEffect(type: TrackEffectType.harmonizer);
@@ -70,22 +69,42 @@ void main() {
         expect([for (final p in controls.params) params[p].key], controls.keys);
         listed.addAll(controls.params);
       }
-      expect(listed, hasLength(params.length));
+      // Less each voice's Note or Time and its time, which its delay's row
+      // stands for.
+      expect(listed, hasLength(params.length - 4));
     });
 
-    test('every other kind lists its controls as they are', () {
+    test('every other kind lists its controls as they are, a time by note '
+        'or by time as one', () {
       for (final type in TrackEffectType.values) {
         if (type == TrackEffectType.none ||
             type == TrackEffectType.harmonizer) {
           continue;
         }
-        final controls = fxEntryControls(BuiltInEffect(type: type));
+        final effect = BuiltInEffect(type: type);
+        final all = fxEntryControls(effect).keys;
         expect(
-          fxEditorControls(BuiltInEffect(type: type), controls),
-          same(controls),
+          fxEditorControls(effect).keys,
+          type == TrackEffectType.modeDelay
+              ? [
+                  for (final key in all)
+                    if (key != 'delay_time_mode' && key != 'delay_ms') key,
+                ]
+              : all,
           reason: type.name,
         );
       }
+    });
+  });
+
+  group('fxPedalControls', () {
+    test('a time is one knob under the note’s name, at what plays', () {
+      final note = BuiltInEffect(type: TrackEffectType.modeDelay);
+      final time = note.copyWith(params: [...note.params]..[9] = 1);
+      expect(fxPedalControls(note).params, [0, 1, 2, 3, 4, 5, 6, 7, 8]);
+      expect(fxPedalControls(time).params, [10, 1, 2, 3, 4, 5, 6, 7, 8]);
+      expect(fxPedalControls(time).keys, fxPedalControls(note).keys);
+      expect(fxPedalControls(time).keys.first, 'delay_time');
     });
   });
 }

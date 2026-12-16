@@ -352,10 +352,7 @@ class _FxPedalColumnState extends State<FxPedalColumn> {
     final params = built?.type.params ?? const <FxParamInfo>[];
     // A rack variant shows the controls its rack shows, under its names; any
     // other entry shows every parameter of its type that is heard.
-    // The pedal's controls, worked out once with its picture.
-    final controls = built == null
-        ? null
-        : fxEditorControls(built, art?.controls ?? fxEntryControls(built));
+    final controls = built == null ? null : fxEditorControls(built);
     final shown = controls?.params ?? const <int>[];
     return SizedBox(
       width: kFxPedalWidth,
@@ -422,14 +419,13 @@ class _FxPedalColumnState extends State<FxPedalColumn> {
                         children: [
                           for (var j = 0; j < shown.length; j++) ...[
                             if (j > 0) const SizedBox(height: 14),
-                            FxBuiltInParamControl(
+                            FxEntryParamControl(
                               key: Key('fx_pedal_param_${shown[j]}'),
                               effect: built!,
                               index: shown[j],
                               labelKey: controls!.keys[j],
                               width: 250,
-                              onChanged: (value) =>
-                                  widget.onParam(shown[j], value),
+                              onParam: widget.onParam,
                             ),
                           ],
                         ],
