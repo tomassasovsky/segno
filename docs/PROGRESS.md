@@ -44,6 +44,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-121 | The Guitar, Drum and Dub delays match the Looper X (one delay, three racks' settings) | in-review | needs-merge | `feat/fx-delay-looperx-match` |
 | SEG-131 | The Dub Rack's Dub-Verb and Amb-Verb match the Looper X: the Room reverb's kernel at the rack's settings, -134.7 and -129.9 dB mean on the captures | in-review | needs-merge | `feat/fx-dub-verbs-looperx-match` |
 | SEG-122 | The Reverb and Spring match the Looper X: -130.5 dB mean on the 104 reverb captures, -103.2 dB on the 12 spring captures | in-review | needs-merge | `feat/fx-reverb-looperx-match` |
+| SEG-206 | The Vinyl matches the Looper X, then a 5 Hz high-pass takes out its DC offset so edits do not thump | in-review | needs-merge | `feat/fx-vinyl-no-thump` |
 | SEG-119 | Pin ivi-homescreen to upstream v3.1.0 (`090a134`) | in-review | needs-hardware | `chore/pin-ivi-homescreen-v310` |
 | SEG-61 | NVMe drive drops off the bus mid-recording: the Pi 5 cmdline turns off APST and PCIe ASPM on every link | in-review | needs-hardware | `claude/nvme-power-1795` |
 | SEG-62 | A finished export to a FAT stick is on the device: copies and the export end with a volume sync | in-review | needs-hardware | `claude/usb-export-durable-1797` |
@@ -322,6 +323,41 @@ rules follow the Looper X.
   stay for the plain Octaver.
 - The CPU budget still charges the earlier kernel's figures; on an M4 Pro the
   new one costs under half of them, and the console has not measured it.
+
+## December 2026 The Vinyl matches the Looper X, without its DC offset (SEG-206)
+
+- `LE_FX_VINYL` (`core/engine_fx_lx_vinyl.c`) is the Looper X's vinyl: bit for
+  bit the reference model's output at 44.1, 48 and 96 kHz. It runs at the
+  engine's rate, with no oversampling, and adds no latency. Segno departs
+  from it in two places, both on purpose and both in `engine_fx.c`.
+- First departure: a first-order 5 Hz high-pass follows it (`LE_VIN_DC_HZ`).
+  The Looper X's vinyl puts out a DC offset, up to about -10 dBFS, that follows its input, so edits to its chain
+  stepped the offset and thumped. Against the twelve captures the vinyl alone
+  scores -133.5 dB from 20 Hz to 20 kHz, and with the high-pass -38.2 dB.
+  Nearly all of that is phase (14 degrees at 20 Hz, 7 at 41 Hz). With the
+  captures through the same high-pass it scores -133.0 dB.
+- A Drive, Amp, Distortion or Compressor right after a Vinyl no longer gets
+  the offset, so that pair sounds different from the Looper X's.
+- After a reset the high-pass averages the output for 32 ms to learn the
+  offset, and a Vinyl switched on runs 50 ms unheard (`LE_VIN_WARM_MS`)
+  before it fades in. The dry signal passes meanwhile.
+- An entry that runs unheard before it fades in now hears its own input choice
+  (Left, Right or Mono) from its first frame. Before, it warmed up on the pair
+  as it arrived. This also corrects the Octaver, Distortion, Whammy, Dual
+  Octaver, Smart Tune, Studio and Vocal Pitch Shifts and Harmonizer.
+- Second departure: Drive and Freq glide, the full range in 250 ms at every
+  rate (`LE_VIN_GLIDE_MS`). The Looper X's take a setting in one step at the
+  next 64-frame block, which thumps. With the knobs still the output does not
+  change by a bit, and a Vinyl that is new, reset, loaded from a preset,
+  printed, bounced or exported starts at its settings. Noise and Tone still
+  step.
+- With its noise at 0 % a Vinyl prints, as before.
+- `test_engine_dc_edits.h` runs every edit at every place and reads the 20 to
+  150 Hz peak after it. The edits that are still over its bars are listed
+  there with their readings (`dce_over`); nearly all read the same or less
+  than before this change.
+- The CPU budget charges the Vinyl 130 ns a frame, scaled from the replaced
+  kernel's figure, until the console measures it.
 
 ## December 2026 The Studio Rack's Pitch Shift matches the Looper X (SEG-135)
 
