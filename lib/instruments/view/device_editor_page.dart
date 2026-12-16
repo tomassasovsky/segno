@@ -306,10 +306,20 @@ class _PanelScrollState extends State<_PanelScroll> {
   }
 
   @override
-  Widget build(BuildContext context) => Scrollbar(
-    controller: _scroll,
-    thumbVisibility: true,
-    child: SingleChildScrollView(controller: _scroll, child: widget.child),
+  Widget build(BuildContext context) => ScrollbarTheme(
+    // In the lane right of the last column, off the panel's border.
+    data: ScrollbarTheme.of(context).copyWith(
+      crossAxisMargin: 10,
+      mainAxisMargin: 16,
+      thickness: const WidgetStatePropertyAll(10),
+      radius: const Radius.circular(5),
+      thumbColor: WidgetStatePropertyAll(context.surface.panelSliderFill),
+    ),
+    child: Scrollbar(
+      controller: _scroll,
+      thumbVisibility: true,
+      child: SingleChildScrollView(controller: _scroll, child: widget.child),
+    ),
   );
 }
 
@@ -406,63 +416,78 @@ class _ControlView extends StatelessWidget {
         control.span * _TabPanel.columnWidth +
         (control.span - 1) * _TabPanel.gap;
     final label = l10n.deviceEditorControl(control.label);
-    return SizedBox(
-      width: width,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SizedBox(
-            height: 26,
-            child: Row(
-              children: [
-                Expanded(child: PanelText(label, size: 21)),
-                if (control.kind == EditorControlKind.slider)
-                  PanelText(
-                    control.readout(value),
-                    size: 20,
-                    mono: true,
-                    color: surface.panelValue,
-                  ),
-              ],
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      // The encoder's focus brings the name into sight too, not only the
+      // control under it.
+      onFocusChange: (focused) {
+        if (!focused) return;
+        for (final edge in const [
+          ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+          ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+        ]) {
+          Scrollable.ensureVisible(context, alignmentPolicy: edge);
+        }
+      },
+      child: SizedBox(
+        width: width,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              height: 26,
+              child: Row(
+                children: [
+                  Expanded(child: PanelText(label, size: 21)),
+                  if (control.kind == EditorControlKind.slider)
+                    PanelText(
+                      control.readout(value),
+                      size: 20,
+                      mono: true,
+                      color: surface.panelValue,
+                    ),
+                ],
+              ),
             ),
-          ),
-          const SizedBox(height: 9),
-          SizedBox(
-            height: LoopSlider.height,
-            child: switch (control.kind) {
-              EditorControlKind.slider => _Slider(
-                control: control,
-                parameter: parameter,
-                value: value,
-                width: width,
-                label: label,
-              ),
-              EditorControlKind.picker => _Picker(
-                control: control,
-                value: value,
-                width: width,
-                label: label,
-              ),
-              EditorControlKind.selector => _Selector(
-                layout: layout,
-                control: control,
-                value: value,
-                width: width,
-              ),
-              EditorControlKind.check => _Check(
-                control: control,
-                value: value,
-                label: label,
-              ),
-              EditorControlKind.stepper => _Stepper(
-                control: control,
-                parameter: parameter,
-                value: value,
-                label: label,
-              ),
-            },
-          ),
-        ],
+            const SizedBox(height: 9),
+            SizedBox(
+              height: LoopSlider.height,
+              child: switch (control.kind) {
+                EditorControlKind.slider => _Slider(
+                  control: control,
+                  parameter: parameter,
+                  value: value,
+                  width: width,
+                  label: label,
+                ),
+                EditorControlKind.picker => _Picker(
+                  control: control,
+                  value: value,
+                  width: width,
+                  label: label,
+                ),
+                EditorControlKind.selector => _Selector(
+                  layout: layout,
+                  control: control,
+                  value: value,
+                  width: width,
+                ),
+                EditorControlKind.check => _Check(
+                  control: control,
+                  value: value,
+                  label: label,
+                ),
+                EditorControlKind.stepper => _Stepper(
+                  control: control,
+                  parameter: parameter,
+                  value: value,
+                  label: label,
+                ),
+              },
+            ),
+          ],
+        ),
       ),
     );
   }

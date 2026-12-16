@@ -296,7 +296,7 @@ final DeviceEditorLayout tensionEditorLayout = DeviceEditorLayout([
       editorSlider('KeyboardUnisonDelay', 'delay', 3, EditorUnit.percent),
     ]),
     _analogVoiceRows[1].withMore([
-      editorCheck('PortamentoProportional', 'proportional', 2),
+      editorCheck('PortamentoProportional', 'constantTime', 2),
       editorCheck('PortamentoLegato', 'legato', 3),
     ]),
     EditorRow(

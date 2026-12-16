@@ -322,6 +322,8 @@ rules follow the Looper X.
   tab, and a tab with nothing more has no button.
 - `EditorRow.more` holds what it adds. The panel shows five rows, three with
   the keyboard, and scrolls with a scrollbar beyond that.
+- On every page, the encoder's focus now scrolls to the control it lands on
+  when it goes round from the last control to the first, or back.
 - Tension is the first device with it: every setting it plays can be edited.
   The MPE settings, which change nothing it plays, are not shown.
 

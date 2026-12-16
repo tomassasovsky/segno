@@ -395,4 +395,70 @@ void main() {
     expect(control('FilterQFactorEnvMod'), findsNothing);
     expect(stored('FilterQFactorEnvMod'), before);
   });
+
+  testPage('More settings scrolls by touch and follows the encoder', (
+    tester,
+  ) async {
+    await act(
+      tester,
+      () => rig.settings.chooseAbletonPreset(
+        rig.stored.instruments.single.id,
+        editorSound(
+          'StringStudio',
+          rig.instruments.parametersOfDevice('StringStudio'),
+        ),
+      ),
+    );
+    await openEditor(tester);
+    await tapKey(tester, 'editor_tab_string');
+    await tapKey(tester, 'editor_more');
+    final panel = tester.getRect(find.byType(SingleChildScrollView).last);
+    bool visible(Rect rect) =>
+        rect.top >= panel.top - 1 && rect.bottom <= panel.bottom + 1;
+    Rect last() => tester.getRect(control('GeoDamperVelModulation'));
+    expect(visible(last()), isFalse);
+
+    // A drag up that starts on a slider scrolls and leaves its value.
+    final decay = stored('StringDecay');
+    await tester.drag(
+      find.descendant(
+        of: control('StringDecay'),
+        matching: find.byType(LoopSlider),
+      ),
+      const Offset(0, -400),
+    );
+    await tester.pumpAndSettle();
+    expect(visible(last()), isTrue);
+    expect(stored('StringDecay'), decay);
+    await tapKey(tester, 'editor_tab_filter');
+    await tapKey(tester, 'editor_tab_string');
+
+    // The encoder steps through the controls, each in sight when focused.
+    final focused = <String>{};
+    for (var step = 0; step < 60; step++) {
+      FocusManager.instance.primaryFocus!.nextFocus();
+      await tester.pumpAndSettle();
+      final at = FocusManager.instance.primaryFocus!;
+      String? name;
+      at.context!.visitAncestorElements((e) {
+        final key = e.widget.key;
+        if (key is ValueKey<String> &&
+            key.value.startsWith('editor_control_')) {
+          name = key.value.substring('editor_control_'.length);
+        }
+        return name == null;
+      });
+      if (name == null) continue;
+      focused.add(name!);
+      expect(visible(tester.getRect(control(name!))), isTrue, reason: name);
+    }
+    expect(
+      focused,
+      containsAll([
+        'StringDecay',
+        'DamperMassKbdMod',
+        'GeoDamperVelModulation',
+      ]),
+    );
+  });
 }
