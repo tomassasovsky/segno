@@ -535,11 +535,11 @@ static int run_racks(const bench_opts* o, float* src, int32_t frames,
  * racks' p99.9: a share of eight is steadier there). Prints a row per kind,
  * then the charges (looper_repository, fx_cost.dart, #1508, #1724), each
  * per frame at this run's rate and period. The kinds whose work depends on
- * the setting (the phase vocoder's, the oversampled Overdrive, Distortion,
- * Vinyl and Amp+Cab, #1547) go to kFxSettingCostNs at this setting's
- * column, PSOLA and the Smart Tune to kFxPsolaCostNs; every other kind
- * charges kFxKindCostNs, the largest of its runs at the settings the Device
- * page offers. Run it paced on the console; elsewhere the numbers are only
+ * the setting (the phase vocoder's, the oversampled Overdrive, Distortion
+ * and Amp+Cab, #1547) go to kFxSettingCostNs at this setting's column, PSOLA
+ * and the Smart Tune to kFxPsolaCostNs; every other kind charges
+ * kFxKindCostNs, the largest of its runs at the settings the Device page
+ * offers. Run it paced on the console; elsewhere the numbers are only
  * a proxy. */
 typedef struct {
   const char* name;
@@ -671,7 +671,7 @@ static int run_table(const bench_opts* o, float* src, int32_t frames,
   for (size_t k = 0; k < sizeof(k_table) / sizeof(k_table[0]); ++k) {
     if (ns[k] >= 0.0) printf(" %s=%.0f", k_table[k].name, ns[k]);
   }
-  printf("\n(octaver, whammy, dualoct, overdrive, distortion, vinyl and "
+  printf("\n(octaver, whammy, dualoct, overdrive, distortion and "
          "ampcab: kFxSettingCostNs at %d Hz / %d; psola and smarttune: "
          "kFxPsolaCostNs)\n",
          o->rate, (int)o->period);

@@ -267,6 +267,10 @@ rules follow the Looper X.
 - After a reset the high-pass averages the output for 32 ms to learn the
   offset, and a Vinyl switched on runs 50 ms unheard (`LE_VIN_WARM_MS`)
   before it fades in. The dry signal passes meanwhile.
+- An entry that runs unheard before it fades in now hears its own input choice
+  (Left, Right or Mono) from its first frame. Before, it warmed up on the pair
+  as it arrived. This also corrects the Octaver, Distortion, Whammy, Dual
+  Octaver, Smart Tune, Studio and Vocal Pitch Shifts and Harmonizer.
 - Second departure: Drive and Freq glide, the full range in 250 ms at every
   rate (`LE_VIN_GLIDE_MS`). The Looper X's take a setting in one step at the
   next 64-frame block, which thumps. With the knobs still the output does not
@@ -278,7 +282,7 @@ rules follow the Looper X.
   150 Hz peak after it. The edits that are still over its bars are listed
   there with their readings (`dce_over`); nearly all read the same or less
   than before this change.
-- The CPU budget charges the Vinyl 124 ns a frame, scaled from the replaced
+- The CPU budget charges the Vinyl 130 ns a frame, scaled from the replaced
   kernel's figure, until the console measures it.
 
 ## December 2026 The Studio Rack's Pitch Shift matches the Looper X (SEG-135)

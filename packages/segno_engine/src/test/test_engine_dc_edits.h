@@ -46,15 +46,15 @@ static double dce_band_peak(const float* y, int n, int from) {
 }
 
 static int dce_live_input = 0; /* the tone plays at input 0 */
+static int64_t dce_live_at = 0; /* its frame, from 0 with each engine */
 
 static void dce_play(le_engine* e, float* y, int n) {
   static float scratch[64];
-  static int64_t at = 0;
   float in[64] = {0};
   for (int f = 0; f < n; f += 64) {
     const int k = n - f < 64 ? n - f : 64;
-    for (int i = 0; i < k && dce_live_input; ++i, ++at) {
-      in[i] = (float)(0.25 * sin(2.0 * M_PI * (double)(at % 48) / 48.0));
+    for (int i = 0; i < k && dce_live_input; ++i, ++dce_live_at) {
+      in[i] = (float)(0.25 * sin(2.0 * M_PI * (double)(dce_live_at % 48) / 48.0));
     }
     le_engine_process(e, y != NULL ? y + f : scratch, in, (uint32_t)k);
   }
@@ -62,6 +62,7 @@ static void dce_play(le_engine* e, float* y, int n) {
 
 /* A loop of a 1 kHz tone at 0.25, with [cap] bytes of print cache. */
 static le_engine* dce_engine(int64_t cap) {
+  dce_live_at = 0;
   le_engine* e = cache_engine(cap);
   float in[64];
   float out[64];
@@ -613,6 +614,7 @@ static double dce_third_run(int32_t type, int gap, int phase) {
 /* A loop through a lane Vinyl, bounced to track 1 and playing there alone.
  * [left], when it is given, takes the bounced take's left side. */
 static le_engine* dce_bounced(int64_t cap, float* left) {
+  dce_live_at = 0;
   le_engine* e = le_engine_create();
   CHECK(le_engine_configure(e, 48000, 1, 1, 40000) == LE_OK);
   CHECK(le_engine_set_fx_cache_cap(e, cap) == LE_OK);
@@ -696,14 +698,21 @@ static const char* const dce_move_names[DCE_MOVES] = {
     "entry level 100 to 30 %", "lane mute", "Cut", "Drive 100 to 0 %",
     "Drive 100 to 90 %", "Drive 40 to 100 %", "Freq 251 to 5000 Hz"};
 
-static double dce_move_run(int move, int phase) {
-  le_engine* e = dce_engine(0);
+/* [cap] over 0: the chain plays from its print when the move comes. */
+static double dce_move_run(int move, int64_t cap, int phase) {
+  le_engine* e = dce_engine(cap);
   le_fx_recipe r;
   dce_live_input = 0;
   dce_recipe(&r, LE_FX_OWNER_LANE, 1, dce_vinyl, 1);
   if (move == DCE_DRIVE_UP) r.params[0][0] = 0.4f;
   dce_put(e, LE_FX_OWNER_LANE, 0, 1, &r);
-  dce_play(e, NULL, 28800 + phase);
+  if (cap > 0) {
+    dce_print(e, 0, 1);
+    CHECK(dce_prints(e));
+    dce_play(e, NULL, phase);
+  } else {
+    dce_play(e, NULL, 28800 + phase);
+  }
   dce_play(e, dce_y, DCE_PRE);
   switch (move) {
     case DCE_ENTRY_LEVEL: r.level[0] = 0.3f; break;
@@ -722,12 +731,76 @@ static double dce_move_run(int move, int phase) {
   return dce_finish(e, 0);
 }
 
+/* [n] frames of [e], which has two outputs, each into its own [y]. */
+static void dce_play_sides(le_engine* e, float y[2][DCE_PRE + DCE_POST], int at,
+                           int n) {
+  static float lr[2 * 64];
+  const float in[64] = {0};
+  for (int f = 0; f < n; f += 64) {
+    const int k = n - f < 64 ? n - f : 64;
+    le_engine_process(e, lr, in, (uint32_t)k);
+    for (int i = 0; i < k && y != NULL; ++i) {
+      y[0][at + f + i] = lr[2 * i];
+      y[1][at + f + i] = lr[2 * i + 1];
+    }
+  }
+}
+
+/* A lane [EQ placed hard left, Vinyl], the Vinyl at Drive [drive] hearing
+ * [mode] (le_fx_chan_in) of that pair: it is switched on, or with [again] off
+ * and on again 60 ms later. The louder of the two outputs' peaks. */
+static double dce_input_run(int mode, float drive, int again, int phase) {
+  static const int32_t t[2] = {LE_FX_EQ, LE_FX_VINYL};
+  static float y[2][DCE_PRE + DCE_POST];
+  le_engine* e = le_engine_create();
+  CHECK(le_engine_configure(e, 48000, 1, 2, 40000) == LE_OK);
+  CHECK(le_engine_set_fx_cache_cap(e, 0) == LE_OK);
+  le_engine_record(e, 0);
+  for (int f = 0; f < DCE_LOOP + 640; f += 64) { /* past the end: the seam */
+    float in[64];
+    float out[2 * 64];
+    if (f == DCE_LOOP) {
+      le_engine_record(e, 0);
+      drain(e);
+    }
+    for (int i = 0; i < 64; ++i) {
+      in[i] = (float)(0.25 * sin(2.0 * M_PI * 1000.0 * (f + i) / 48000.0));
+    }
+    le_engine_process(e, out, in, 64);
+  }
+  le_fx_recipe r;
+  dce_recipe(&r, LE_FX_OWNER_LANE, 2, t, 1);
+  r.placement[0] = -1.0f;
+  r.input_mode[1] = mode;
+  r.params[1][0] = drive;
+  r.slot_enabled[1] = again;
+  uint32_t rev = 1;
+  int used = 0;
+  dce_put(e, LE_FX_OWNER_LANE, 0, rev, &r);
+  dce_play_sides(e, NULL, 0, 28800 + phase);
+  dce_play_sides(e, y, 0, DCE_PRE);
+  if (again) {
+    r.slot_enabled[1] = 0;
+    dce_put(e, LE_FX_OWNER_LANE, 0, ++rev, &r);
+    used = 2880;
+    dce_play_sides(e, y, DCE_PRE, used);
+  }
+  r.slot_enabled[1] = 1;
+  dce_put(e, LE_FX_OWNER_LANE, 0, ++rev, &r);
+  dce_play_sides(e, y, DCE_PRE + used, DCE_POST - used);
+  le_engine_destroy(e);
+  return fmax(dce_band_peak(y[0], DCE_PRE + DCE_POST, DCE_PRE),
+              dce_band_peak(y[1], DCE_PRE + DCE_POST, DCE_PRE));
+}
+
 /* ---- the tests ---- */
 
 /* When in the tone an edit lands, in frames: the readings move with it. Of
  * 64 timings 37 frames apart these four are the worst: on every case of the
  * live table that reads over 2.0e-3 they give at least 75 % of the worst of
- * the 64 (96 % on average). All 64 take too long for CI. */
+ * the 64 (96 % on average). Elsewhere they can read far less: 18 % on
+ * one heard image, 21 % on a monitor, 22 % on an export. The readings in `dce_over` are the worst of the 64, which take
+ * too long for CI. */
 static const int dce_timings[] = {1739, 370, 777, 962};
 enum { DCE_TIMINGS = (int)(sizeof(dce_timings) / sizeof(dce_timings[0])) };
 
@@ -880,6 +953,14 @@ static const struct {
     {"bounced, rendered [EQ]", "set2", 1.42e-02, 1.42e-02},
     {"lane [V]", "Drive 40 to 100 %", 7.69e-03, 6.11e-02},
     {"lane [V]", "Freq 251 to 5000 Hz", 1.16e-02, 7.83e-02},
+    {"bounced, Drive", "off, printed", 2.37e-02, 2.35e-02},
+    {"printed, lane [V]", "entry level 100 to 30 %", 9.87e-03, 2.75e-02},
+    {"printed, lane [V]", "Drive 100 to 0 %", 9.87e-03, 1.01e-02},
+    {"printed, lane [V]", "Drive 100 to 90 %", 9.87e-03, 8.00e-02},
+    {"printed, lane [V]", "Drive 40 to 100 %", 5.98e-03, 8.08e-02},
+    {"printed, lane [V]", "Freq 251 to 5000 Hz", 9.87e-03, 1.51e-02},
+    {"lane [EQ left, V] Mono, Drive 100 %", "on", 5.02e-03, 7.82e-02},
+    {"lane [EQ left, V] Mono, Drive 100 %", "off-on", 5.02e-03, 7.82e-02},
 };
 
 static double dce_bar(int edit) {
@@ -1084,10 +1165,10 @@ static void test_dc_edits_bounced(void) {
     /* A Drive off changes the sound itself. */
     dce_check(name, "off", off,
               kinds[k] == LE_FX_DRIVE ? DCE_DROP : DCE_SWITCH);
-    if (kinds[k] == LE_FX_DRIVE) continue;
     DCE_WORST(printed, dce_bounced_run(kinds[k], 1, LE_CACHE_DEFAULT_CAP_BYTES,
                                        phase));
-    dce_check(name, "off, printed", printed, DCE_SWITCH);
+    dce_check(name, "off, printed", printed,
+              kinds[k] == LE_FX_DRIVE ? DCE_DROP : DCE_SWITCH);
   }
   static float take[DCE_LOOP];
   le_engine_destroy(dce_bounced(0, take));
@@ -1211,7 +1292,27 @@ static void test_dc_edits_vinyl_export(void) {
 static void test_dc_edits_moves(void) {
   printf("test_dc_edits_moves\n");
   for (int k = 0; k < DCE_MOVES; ++k) {
-    DCE_WORST(got, dce_move_run(k, phase));
+    DCE_WORST(got, dce_move_run(k, 0, phase));
     dce_check("lane [V]", dce_move_names[k], got, DCE_SWITCH);
+    DCE_WORST(printed, dce_move_run(k, LE_CACHE_DEFAULT_CAP_BYTES, phase));
+    dce_check("printed, lane [V]", dce_move_names[k], printed, DCE_SWITCH);
+  }
+}
+
+/* A Vinyl that hears one side, or the two mixed, learns the offset of what it
+ * hears while it runs unheard, and fades in without a step. */
+static void test_dc_edits_input_choice(void) {
+  printf("test_dc_edits_input_choice\n");
+  static const char* const modes[] = {"Stereo", "Left", "Right", "Mono"};
+  for (int mode = 0; mode < 4; ++mode) {
+    for (int full = 0; full < 2; ++full) {
+      char name[64];
+      snprintf(name, sizeof(name), "lane [EQ left, V] %s, Drive %d %%",
+               modes[mode], full ? 100 : 40);
+      DCE_WORST(on, dce_input_run(mode, full ? 1.0f : 0.4f, 0, phase));
+      dce_check(name, "on", on, DCE_SWITCH);
+      DCE_WORST(again, dce_input_run(mode, full ? 1.0f : 0.4f, 1, phase));
+      dce_check(name, "off-on", again, DCE_SWITCH);
+    }
   }
 }

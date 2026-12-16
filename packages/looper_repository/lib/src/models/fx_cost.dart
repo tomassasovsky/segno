@@ -88,8 +88,8 @@ const Map<TrackEffectType, int> kFxKindCostNs = {
   // SEG-206's Vinyl, matched to the Looper X's captures, does not oversample,
   // so it does the same work a frame at every rate: the largest charge of the
   // kernel it replaces (179 at 96 kHz) times the new to old ratio there
-  // (0.69), until the console measures it.
-  TrackEffectType.vinyl: 124,
+  // (0.73), until the console measures it.
+  TrackEffectType.vinyl: 130,
   TrackEffectType.lpf: 200,
   // SEG-122's Spring, matched to the Looper X's captures, does about 2.2
   // times the old fit's work (601 against 279 ns a frame on an M4 Pro, one

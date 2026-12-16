@@ -19,8 +19,8 @@
  *   back toward 0.99; above 1 it divides the output by it.
  * The bed draws from the C library's rand(), the additive feedback
  * generator of degree 31 (glibc's TYPE_3). Each instance has its own,
- * seeded at prepare: with 1, as the Looper X seeds it at power-up, a fresh
- * instance plays what a freshly started Looper X plays.
+ * seeded at prepare, so that instances draw apart from each other and a
+ * reset or a render repeats what its instance played.
  *
  * It runs a block at a time: `begin` is a block's start, where the crackle
  * countdown and the rumble's level are checked, and `tick` one frame. The

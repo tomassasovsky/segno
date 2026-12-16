@@ -845,6 +845,56 @@ static void test_vinyl_starts_at_its_settings(void) {
   }
 }
 
+/* Every kind that runs unheard before it fades in hears the entry's input
+ * choice from its first frame: once it has faded in it plays, bit for bit,
+ * what it plays when the chosen pair is what arrives. The two sides differ,
+ * which is when the choice matters. */
+static void test_fx_warms_up_on_its_input_choice(void) {
+  printf("test_fx_warms_up_on_its_input_choice\n");
+  enum { N = 24000, ON = 4800, FADED = ON + 12000 };
+  static float params[LE_FX_MAX][LE_FX_PARAMS];
+  static float y[2][2 * N];
+  int warm = 0;
+  for (int32_t type = LE_FX_NONE + 1; le_fx_param_count(type) >= 0; ++type) {
+    if (type == LE_FX_PLUGIN) continue;
+    const int32_t types[1] = {type};
+    le_fx_defaults(type, params[0]);
+    for (int mode = LE_FX_CHAN_IN_LEFT; mode <= LE_FX_CHAN_IN_MONO; ++mode) {
+      for (int chosen = 0; chosen < 2; ++chosen) {
+        le_fx_state* fx = dyn_state(type, COLOR_SR);
+        if (mode == LE_FX_CHAN_IN_LEFT && chosen == 0) {
+          warm += le_fx_added_latency(fx, 0, type, COLOR_SR) > 0;
+        }
+        fx->clocked = 1;
+        fx->chan_any = 1;
+        fx->chan[0].gl = fx->chan[0].gr = fx->chan[0].level = 1.0f;
+        fx->chan[0].in_mode = chosen ? LE_FX_CHAN_IN_STEREO : mode;
+        for (int i = 0; i < N; ++i) {
+          const int32_t on[1] = {i >= ON};
+          fx->clock = (uint32_t)i;
+          float l = (float)(0.25 * sin(2.0 * M_PI * 1000.0 * i / COLOR_SR));
+          float r = (float)(0.1 * sin(2.0 * M_PI * 300.0 * i / COLOR_SR));
+          if (chosen) {
+            const float one = mode == LE_FX_CHAN_IN_LEFT    ? l
+                              : mode == LE_FX_CHAN_IN_RIGHT ? r
+                                                            : 0.5f * (l + r);
+            l = r = one;
+          }
+          fx_apply_chain(fx, COLOR_SR, COLOR_SR, &l, &r, 1, types, params, on);
+          y[chosen][2 * i] = l;
+          y[chosen][2 * i + 1] = r;
+        }
+        dyn_free(fx);
+      }
+      const int same = memcmp(y[0] + 2 * FADED, y[1] + 2 * FADED,
+                              sizeof(float) * 2 * (N - FADED)) == 0;
+      if (!same) printf("  type %d, input choice %d\n", type, mode);
+      CHECK(same);
+    }
+  }
+  CHECK(warm >= 8); /* and the Vinyl, whose warm-up is not a latency */
+}
+
 /* The vinyl's bed follows the input, as the Looper X's does: in digital
  * silence it stays shut; while |L + R| passes 0.003 it sounds, holds 0.1 s
  * after the input goes quiet, then falls away at the Release (about 15 dB
@@ -933,6 +983,7 @@ static void run_color_tests(void) {
   test_vinyl_is_high_passed();
   test_vinyl_drive_and_freq_glide();
   test_vinyl_starts_at_its_settings();
+  test_fx_warms_up_on_its_input_choice();
   test_vinyl_bed_follows_the_input();
   test_vinyl_limiter_survives_a_huge_sample();
 }

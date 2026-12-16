@@ -40774,6 +40774,7 @@ int main(void) {
     SHARD(test_dc_edits_third_switch);
     SHARD(test_dc_edits_bounced);
     SHARD(test_dc_edits_moves);
+    SHARD(test_dc_edits_input_choice);
     SHARD(test_dc_edits_vinyl_starts);
     SHARD(test_dc_edits_vinyl_export);
     if (getenv("SEGNO_HEARD_TESTS_ONLY")) return g_failures ? 1 : 0;

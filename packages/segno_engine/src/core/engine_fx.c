@@ -5373,8 +5373,9 @@ static void fx_distortion_kprocess(void* ks, float* l, float* r) {
  * last set, so a knob, a pedal or MIDI is never more than that behind. With
  * the settings still nothing of the glide runs, and a vinyl that was just
  * cleared starts at its settings. Noise and Tone step, as on the pedal. Its
- * noise bed runs on whatever the loop does, so a vinyl with noise up never prints. Each instance seeds
- * its generator from its owner and slot (le_fx_kind_rand_seed). */
+ * noise bed runs on whatever the loop does, so a vinyl with noise up never
+ * prints. Each instance seeds its generator from its owner and slot
+ * (le_fx_kind_rand_seed). */
 static const le_fx_param_desc LE_FX_VINYL_PARAMS[] = {
     {"drive", LE_FX_UNIT_PERCENT, 0, 0.0f, 100.0f, LE_FX_CURVE_LINEAR, 0.4f,
      0},
@@ -7683,9 +7684,13 @@ LE_AUDIO_HOT_AT(4) void fx_apply_chain_with_gain(le_fx_state* fx, int sr, int ca
       if (want && fx->enable_warmup[s] > 0) {
         /* Warm a latency-bearing slot: feed the kernel, discard its output,
          * pass the dry signal through bit-exact until the delay-matched tap
-         * holds real input, THEN ramp in. */
+         * holds real input, THEN ramp in. The kernel hears the entry's input
+         * choice here too, as it does once it sounds (below). */
         float wl = xl;
         float wr = xr;
+        if (fx->chan_any && !(fx->chan[s].rack & LE_FX_RACK_FIRST)) {
+          fx_chan_input(fx->chan[s].in_mode, &wl, &wr);
+        }
         fx_run(fx, s, ty, sr, cap, &wl, &wr, params[s]);
         fx->enable_warmup[s]--;
         goto slot_done;
