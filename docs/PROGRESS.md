@@ -39,7 +39,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | Issue | Thread | Stage | Gate | Branch |
 |-------|--------|-------|----------|--------|
 | SEG-214 | The racks show every Looper X control that is heard, and the Dub EQ's Mid Freq sets the gain as it does there | in-review | needs-merge | `feat/fx-looperx-control-parity` |
-| SEG-197 | One Pedals screen (`docs/plan/2026-12-09-feat-one-pedals-screen-plan.md`): design round 1 drawn (segno-design#45); Part 1, one editor for the built-in pedals, in review; Parts 2-5 (jacks on the map, the External pedals page goes, FX mode controls) to follow | in-review | needs-merge | `feat/one-pedals-screen-p1` |
+| SEG-197 | One Pedals screen (`docs/plan/2026-12-09-feat-one-pedals-screen-plan.md`): design round 1 drawn (segno-design#45); Part 1, one editor for the built-in pedals, merged; Part 2, the CTRL jacks on the map and the External pedals page removed, in review; Parts 3-5 to follow | in-review | needs-merge | `feat/one-pedals-screen-p2` |
 | SEG-119 | Pin ivi-homescreen to upstream v3.1.0 (`090a134`) | in-review | needs-hardware | `chore/pin-ivi-homescreen-v310` |
 | SEG-61 | NVMe drive drops off the bus mid-recording: the Pi 5 cmdline turns off APST and PCIe ASPM on every link | in-review | needs-hardware | `claude/nvme-power-1795` |
 | SEG-62 | A finished export to a FAT stick is on the device: copies and the export end with a volume sync | in-review | needs-hardware | `claude/usb-export-durable-1797` |
@@ -2944,7 +2944,7 @@ a take's chains, where it used to hold each effect as it stood at arm.
   slots (`LooperRepository.setRackEnabled`), so the callback, wet cache,
   fingerprints and performance log see it without knowing racks, and nothing
   native changed.
-- Offered in External pedals Controls, MIDI controls and FX pedal
+- Offered in a CTRL jack's Controls, MIDI controls and FX pedal
   assignments, each rack after its chain and before its own effects. A chain
   that is one rack end to end (`fxSoleRack`) offers that rack in place of
   its "Every effect" row, so the pedal switches what the rack's card

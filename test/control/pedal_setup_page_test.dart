@@ -11,7 +11,6 @@ import 'package:pedal_repository/pedal_repository.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/application/owned_value_port.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
-import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/binding/pedal_button_legend.dart';
 import 'package:segno/control/binding/pedal_led_labels.dart';
 import 'package:segno/control/binding/pedal_switch_names.dart';
@@ -329,8 +328,8 @@ void main() {
       expect(find.byKey(const Key('pedal_setup_context_leds')), findsOne);
       expect(find.byKey(const Key('pedal_setup_context_tracks')), findsNothing);
       expect(find.byKey(const Key('pedal_setup_context_custom')), findsNothing);
-      // External pedals keeps its own page until Part 2.
-      expect(find.byKey(const Key('pedal_setup_external')), findsOne);
+      expect(find.byKey(const Key('pedal_setup_jack_ctrl1')), findsOne);
+      expect(find.byKey(const Key('pedal_setup_jack_ctrl2')), findsOne);
     });
 
     testWidgets('opens on Track 1: its Custom pair, its colours and the '
@@ -1398,26 +1397,6 @@ void main() {
     expect(trayOpen, isFalse);
     expect(control.state.pedalSetup.modePress, InteractionMode.mute);
     expect(await settings.loadPedalSetup(), PedalSetup.fresh.encode());
-  });
-
-  testWidgets('saving built-in edits preserves a newer External save', (
-    tester,
-  ) async {
-    await pump(tester);
-    await selectMode(tester);
-    await choose(tester, field: press, group: 'modes', choice: 'mode_fx');
-    final external = control.state.pedalSetup.external.withJack(
-      PedalCtrlJack.ctrl2,
-      const ExternalJackSetup(type: ExternalJackType.dualSwitch),
-    );
-    await control.setPedalSetup(
-      control.state.pedalSetup.copyWith(external: external),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(save));
-    await tester.pumpAndSettle();
-    expect(control.state.pedalSetup.external, external);
-    expect(control.state.pedalSetup.modePress, InteractionMode.fx);
   });
 
   testWidgets('startup waits for the saved setup before the first edit', (
