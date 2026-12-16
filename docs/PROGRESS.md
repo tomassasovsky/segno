@@ -84,12 +84,11 @@ calls Bounce or Save selected yet.
   over now before its effects run: stretched at its own pitch with Pitch
   Unchanged (the same stretch render the live rig plays), else read faster or
   slower. A render starts each take on a whole frame, as before.
-- **Bounce compares laps**, with the mode switch's rule (`le_mode_take_fits`).
+- **Bounce compares laps**, as a mode switch does, not frames.
   A result rendered before a tempo change goes in at its ratio to the song.
 - **Undo and Redo of a Bounce** bring each side back at its ratio, also after
   the tempo or the loop mode changed in between. The history entry stores the
-  lap it counts against and the lap of the take that replaced it
-  (`le_bounce_side_lap`).
+  lap it counts against and the lap of the take that replaced it.
 - **A Bounce that re-clocks a lone take** makes its length the recorded one. It
   kept the old take's, so after a tempo change and back the result played at
   the wrong speed. Its Undo restores the loop and the recorded tempo.
