@@ -689,9 +689,10 @@ typedef enum le_fx_type {
    * EQ: p0 low cut, p1 low gain, p2 low frequency, p3 low Q, p4 low-mid
    * gain, p5 low-mid frequency, p6 low-mid Q, p7 high-mid gain, p8 high-mid
    * frequency, p9 high-mid Q, p10 high gain, p11 high frequency, p12 high Q,
-   * p13 high cut, p14 layout (shelves, cuts or bells). The Looper X's EQ: in
-   * series a 12 dB/octave high-pass, the low band, two bells, the high band
-   * and a 12 dB/octave low-pass. The layout sets whether the outer bands are
+   * p13 high cut, p14 layout (shelves, cuts or bells), p15 the Dub Rack's
+   * Mid Freq, which is not heard (its writer sets p7 with it). The Looper
+   * X's EQ: in series a 12 dB/octave high-pass, the low band, two bells, the
+   * high band and a 12 dB/octave low-pass. The layout sets whether the outer bands are
    * shelves or bells and whether the cuts run. A changed band crossfades
    * onto its new design. */
   LE_FX_EQ = 9,
@@ -781,9 +782,9 @@ typedef enum le_fx_type {
    * and 100 % depth that recovers by three quarters of the period (#891).
    * Locked to the beat, so a lane holding one is never printed. */
   LE_FX_PUMPER = 25,
-  /* SLICER: p0 pattern (a choice of 17, in the Looper X's order: AABB,
+  /* SLICER: p0 pattern (a choice of 20, in the Looper X's order: AABB,
    * ABCC, AACD, ABC_, A_C_, A_CC, A___C___, ABcccc, AAccdd, AB__dd, AA__dd,
-   * ABC<, AB_<, AA_<, A_B_C<, AB<<, <<<<),
+   * ABC<, AB_<, AA_<, A_B_C<, AB<<, <<<<, and AABB with three fades),
    * p1 step (a choice of 9 note values: 1/4, 1/4T, 1/8, 1/8T, 1/16, 1/16T,
    * 1/32, 1/32T, 1/64), p2 mix. Plays the pattern on the beat: a capital letter
    * is a step and a lower-case one half a step; a letter's first slice is
@@ -791,9 +792,7 @@ typedef enum le_fx_type {
    * step, or half a step in a pattern with a lower-case letter; < plays the
    * step before backwards. From one slice to the next the output crossfades
    * over 4 ms from the boundary, and the mix is the slices at m (2 - m) and
-   * the dry at 1 - m^2 (#891, #1447). The Looper X's three Fd patterns
-   * after <<<< are not modelled (no capture and no factory preset uses
-   * them), so the list stops before them. Locked to the beat, so a lane
+   * the dry at 1 - m^2 (#891, #1447). Locked to the beat, so a lane
    * holding one is never printed. */
   LE_FX_SLICER = 26,
   /* MODE_DELAY: p0 time (a choice of 20 note values: 1/32, 1/16T, 1/32D,
@@ -830,13 +829,12 @@ typedef enum le_fx_type {
    * crossfades over 1024 frames. */
   LE_FX_MOD = 30,
   /* ROOM_VERB: p0 length (the Looper X's 0.45 to 144 s display), p1 mix,
-   * p2 room (a choice of 16: HALL, STADIUM, ROOM, BOX, then the Drum
-   * Rack's ER rooms BOOTH, CLUB, ROOM, SMALL CHAMBER, Med CHAMBER,
+   * p2 room (a choice of 19: HALL, STADIUM, ROOM, BOX, then the Drum
+   * Rack's 15 ER rooms BOOTH, CLUB, ROOM, SMALL CHAMBER, Med CHAMBER,
    * LARGE CHAMBER, SMALL STUDIO, LARGE STUDIO, SCORING STAGE, PHILHARMONIC,
-   * CONCERT HALL, CHURCH; its last three, which the Looper X's screen
-   * cannot reach, are left out), p3 bright, p4 lo/hi, p5 tail/ER,
-   * p6 density. The Looper X's Reverb, matched to its captures (SEG-122),
-   * with each rack's knob mapping: the four modes load the racks' Rev Mode
+   * CONCERT HALL, CHURCH, OPERA HOUSE, VINTAGE 1, VINTAGE 2), p3 bright,
+   * p4 lo/hi, p5 tail/ER, p6 density. The Looper X's Reverb, matched to its captures
+   * (SEG-122), with each rack's knob mapping: the four modes load the racks' Rev Mode
    * table and read Bright (the High Cut); the ER rooms read Lo/Hi (the low
    * and high cuts and the decay corners), Tail/ER and Density, their Mix
    * over half the reverb's (its dry is 0.706 at 100 %). Its lines are the
@@ -845,7 +843,10 @@ typedef enum le_fx_type {
   /* SMART_TUNE: p0 speed (1 to 1000 ms), p1 scale root (a choice of 12, C
    * to B), p2 scale type (a choice of 14: Major, Minor, Harm Min, Melo Min,
    * Dorian, Phrygian, Lydian, Mixo, Locrian, Chromatic, Penta, Maj Triad,
-   * Min Triad, Root), p3 reference (420 to 460 Hz). The Vocal Tuner's
+   * Min Triad, Root), p3 reference (420 to 460 Hz), p4 tracking (a choice
+   * of 5: Unworried, Default, Selective, Picky, Blind), p5 audio type (a
+   * choice of 5: Very Low, Low, Mid, High, Very High), which also sets the
+   * latency it adds. The Vocal Tuner's
    * Smart Tune, matching the Looper X sample for sample: a voiced input
    * retuned to the nearest note of the scale, fully wet, both sides the
    * same. Switching it off and on keeps what the Looper X keeps. */
@@ -1440,10 +1441,13 @@ typedef struct le_track_snapshot {
   int32_t capture_frames;
   int32_t capture_target_frames;
   /* Trailing (#1936): how many of the track's LE_VIZ_POINTS waveform buckets
-   * hold the take in flight while RECORDING, 0 otherwise. Toward a target
-   * the buckets span the target and fill from the left; without one they
-   * span what is captured so far, the take compressing as it grows. When the
-   * take closes, its shape is mapped onto the finished loop. */
+   * hold the take in flight while RECORDING, 0 otherwise. A defining take
+   * fills them from the left: they span its target, or without one what is
+   * captured so far, the take compressing as it grows. Over a master all of
+   * them hold it, each frame at its place in the loop (SEG-202): they span
+   * the target, which the take wraps at, or without one 1, 2, 4 or 8 loops
+   * from the loop top, as many as the take has reached. When the take closes,
+   * its shape is mapped onto the finished loop. */
   int32_t capture_viz_points;
 } le_track_snapshot;
 
@@ -2833,8 +2837,10 @@ LE_EXPORT int32_t le_engine_set_output_mask(le_engine* engine, int32_t channel,
  * queues activation; LE_OK means accepted, not published. Await commandsSettled
  * before depending on the count or importing. A prior count command retains
  * its buffer lifetime through the end of the callback block. Shrinking refuses
- * recoverable lanes. Retained routing and effects remain attached to their
- * lane identities. User routing edits use the atomic mix transaction instead. */
+ * recoverable lanes. A track with a Bounce still to land refuses any count
+ * (LE_ERR_INVALID), also once the commands settled. Retained routing and
+ * effects remain attached to their lane identities. User routing edits use the
+ * atomic mix transaction instead. */
 LE_EXPORT int32_t le_engine_set_lane_count(le_engine* engine, int32_t channel,
                                            int32_t count);
 
@@ -4926,7 +4932,8 @@ LE_EXPORT int32_t le_engine_set_follow_tempo(le_engine* engine,
 LE_EXPORT int32_t le_engine_set_pitch_mode(le_engine* engine, int32_t channel,
                                           int32_t value, uint64_t* request);
 /* Consumes one completed Fade, Reverse, Speed, Transpose, length, Follow
- * tempo or Pitch result. Returns NOT_READY before callback publication,
+ * tempo, Pitch or Bounce result. Returns NOT_READY before callback publication
+ * (a Bounce over a sounding effect tail lands only when the tail has ended),
  * INVALID for an absent/consumed/retired id; otherwise OK and fills result. */
 LE_EXPORT int32_t le_engine_read_request_result(le_engine* engine,
                                                uint64_t request,

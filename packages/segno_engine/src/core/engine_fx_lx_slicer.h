@@ -18,7 +18,7 @@ enum {
   LE_LX_SLICE_KNOBS
 };
 
-/* The Looper X's pattern list (20, the engine offers the first 17) and step
+/* The Looper X's pattern list (20) and step
  * list (1/4, 1/4T, 1/8, 1/8T, 1/16, 1/16T, 1/32, 1/32T, 1/64). */
 #define LE_LX_SLICE_PATTERN_N 20
 #define LE_LX_SLICE_STEP_N 9

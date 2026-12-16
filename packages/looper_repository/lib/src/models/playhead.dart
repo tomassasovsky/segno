@@ -21,7 +21,8 @@ class Playhead extends Equatable {
   /// Each track's play position as a share of its loop, `0..1`, indexed by
   /// channel. `0` while the track has no length. A take recording over a
   /// running master reads the master loop's position, so it moves in step
-  /// with the loop from the press; any other recording take reads its share
+  /// with the loop from the press (past one loop with no target, its place
+  /// in 2, 4 or 8 loops); any other recording take reads its share
   /// of its target ([TakeCapture.progress]).
   final List<double> tracks;
 
@@ -83,7 +84,8 @@ class TakeCapture extends Equatable {
   final int targetFrames;
 
   /// How many of the track's waveform buckets hold the take so far: toward
-  /// a target they span the target, else what is captured.
+  /// a target they span the target, over a master the loops it has reached,
+  /// else what is captured.
   final int vizPoints;
 
   /// How much of [targetFrames] is captured, `0..1`; `0` without a target.

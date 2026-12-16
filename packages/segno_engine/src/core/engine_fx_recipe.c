@@ -393,13 +393,24 @@ void le_fx_recipe_apply(le_engine* e, struct le_prepared_fx* p, uint64_t frame) 
   atomic_store_explicit(&p->applied, 1, memory_order_release);
 }
 
+/* Whether a Bounce the callback has yet to install will apply [p]. Such an
+ * edit outlives its ticket: the Bounce may wait for a tail long after its
+ * command published (SEG-213). */
+static int recipe_bounce_pending(le_engine* e, const struct le_prepared_fx* p) {
+  if (p->owner != LE_FX_OWNER_LANE && p->owner != LE_FX_OWNER_TRACK) return 0;
+  le_bounce_bundle* b = e->tracks[p->channel].bounce_inflight;
+  return le_bounce_pending(b) && (b->lane_fx == p || b->track_fx == p);
+}
+
 void le_fx_recipe_collect(le_engine* e, int quiescent) {
   if (!e) return;
   const uint64_t published = atomic_load_explicit(&e->a_commands_published, memory_order_acquire);
   struct le_prepared_fx** link = &e->pending_fx_edits;
   while (*link) {
     struct le_prepared_fx* p = *link;
-    if (!quiescent && p->ticket > published) { link = &p->next; continue; }
+    if (!quiescent && (p->ticket > published || recipe_bounce_pending(e, p))) {
+      link = &p->next; continue;
+    }
     if (!quiescent && p->image_revision && atomic_load_explicit(
           &e->tracks[p->channel].a_pending_image_revision, memory_order_acquire) == p->image_revision) {
       link = &p->next; continue;

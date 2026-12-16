@@ -139,6 +139,8 @@ extension FxLabels on AppLocalizations {
     ('er_room', final i) => _rooms[4 + i],
     ('scale_root', final i) => _notes[i],
     ('scale_type', final i) => _scaleTypes[i],
+    ('tracking', final i) => _trackings[i],
+    ('audio_type', final i) => _audioTypes[i],
     // The Harmonizer's choices, as the Looper X names them.
     ('harm_mode', 0) => 'Auto',
     ('harm_mode', _) => 'Scale',
@@ -199,6 +201,9 @@ extension FxLabels on AppLocalizations {
     'A_B_C<',
     'AB<<',
     '<<<<',
+    'AABB Fd1',
+    'AABB Fd2',
+    'AABB Fd3',
   ];
 
   /// The Slicer's step note values, in its step's order.
@@ -363,6 +368,27 @@ extension FxLabels on AppLocalizations {
     'PHILHARMONIC',
     'CONCERT HALL',
     'CHURCH',
+    'OPERA HOUSE',
+    'VINTAGE 1',
+    'VINTAGE 2',
+  ];
+
+  /// How sure the Smart Tune has to be of a note, as the Looper X names it.
+  static const List<String> _trackings = [
+    'Unworried',
+    'Default',
+    'Selective',
+    'Picky',
+    'Blind',
+  ];
+
+  /// The range of notes the Smart Tune looks in, as the Looper X names it.
+  static const List<String> _audioTypes = [
+    'Very Low',
+    'Low',
+    'Mid',
+    'High',
+    'Very High',
   ];
 
   /// The Mod's modes, as the Looper X names them: the Guitar Rack's three,

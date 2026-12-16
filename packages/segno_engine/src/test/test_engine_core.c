@@ -78,6 +78,14 @@
 
 /* Ordinary musical setup awaits the pair's zero-frame publication. Tests of
  * admission, FIFO and pending receipts use the production entrypoint below. */
+/* The latency a slot of [type] adds at the type's defaults. */
+static int added_latency(const le_fx_state* fx, int slot, int32_t type,
+                         int sr) {
+  float p[LE_FX_PARAMS] = {0.0f};
+  le_fx_defaults(type, p);
+  return le_fx_added_latency(fx, slot, type, sr, p);
+}
+
 static int record_start_count(le_engine* e, int bars) {
   const int sound = e && bars == 0 && load_i32(&e->a_record_start) < 0;
   const int result = le_engine_set_record_start(e, bars, sound, LE_RECORD_START_COUNT_IN);
@@ -6913,6 +6921,47 @@ static void test_capture_viz_settles_over_master(void) {
   free(buf);
 
   le_engine_destroy(e);
+}
+
+/* While it records, a take over a master draws where it plays in the loop
+ * (SEG-202): pressed half way, it starts half way and wraps at the loop top,
+ * and closing it moves nothing. [off] is the record offset. */
+static void cap_viz_over_master_case(int off) {
+  le_engine* e = tg_make_engine_cap(1000, 100000);
+  float viz[LE_VIZ_POINTS];
+  if (off > 0) {
+    CHECK(le_engine_set_record_offset(e, off) == LE_OK);
+    drain(e);
+  }
+  tg_record_defining_loop(e, 4000);
+  le_snapshot s;
+  le_engine_get_snapshot(e, &s);
+  tg_advance(e, 2000 - s.master_position_frames);
+  le_engine_record(e, 1);
+  tg_feed(e, 0.8f, 1000); /* loop frames 2000..3000, less the offset */
+  CHECK(cap_viz_read(e, 1, viz) == LE_VIZ_POINTS);
+  const int shift = off * LE_VIZ_POINTS / 4000;
+  CHECK(viz[0] == 0.0f);
+  CHECK(viz[230 - shift] == 0.0f);
+  CHECK(fabsf(viz[280 - shift] - 0.8f) < 1e-6f);
+  CHECK(fabsf(viz[360 - shift] - 0.8f) < 1e-6f);
+  CHECK(viz[410 - shift] == 0.0f);
+
+  tg_feed(e, 0.0f, 1200); /* past the loop top, silent */
+  tg_feed(e, 0.4f, 1000); /* loop frames 200..1200 */
+  cap_viz_read(e, 1, viz);
+  CHECK(fabsf(viz[80 - shift] - 0.4f) < 1e-6f);
+  CHECK(viz[200] == 0.0f);
+  CHECK(fabsf(viz[300 - shift] - 0.8f) < 1e-6f);
+  CHECK(viz[450] == 0.0f);
+
+  le_engine_destroy(e);
+}
+
+static void test_capture_viz_over_master_follows_loop(void) {
+  printf("test_capture_viz_over_master_follows_loop\n");
+  cap_viz_over_master_case(0);
+  cap_viz_over_master_case(400);
 }
 
 /* A Sync take over a primary grows past one cycle and snaps up to two: its
@@ -22911,12 +22960,12 @@ static void test_octaver_resampled_hop_period(void) {
     CHECK(fx != NULL);
     if (fx == NULL) return;
     CHECK(le_fx_prepare(fx, 0, LE_FX_OCTAVER, 44100) == LE_OK);
-    CHECK(le_fx_added_latency(fx, 0, LE_FX_OCTAVER, 44100) == 1188);
-    CHECK(le_fx_added_latency(fx, 0, LE_FX_OCTAVER, 96000) == 0);
-    CHECK(le_fx_added_latency(fx, 0, LE_FX_OCTAVER, 48000) == LE_PV_LATENCY);
+    CHECK(added_latency(fx, 0, LE_FX_OCTAVER, 44100) == 1188);
+    CHECK(added_latency(fx, 0, LE_FX_OCTAVER, 96000) == 0);
+    CHECK(added_latency(fx, 0, LE_FX_OCTAVER, 48000) == LE_PV_LATENCY);
     le_fx_state_free_buffers(fx);
     CHECK(le_fx_prepare(fx, 0, LE_FX_OCTAVER, 96000) == LE_OK);
-    CHECK(le_fx_added_latency(fx, 0, LE_FX_OCTAVER, 96000) == 2568);
+    CHECK(added_latency(fx, 0, LE_FX_OCTAVER, 96000) == 2568);
     le_fx_state_free_buffers(fx);
     free(fx);
   }
@@ -23166,6 +23215,27 @@ static void test_octaver_psola_no_chatter(void) {
   free(out);
 }
 
+/* Smart Tune's delay follows its Audio Type (row 5), in the snapshot too. */
+static void test_smart_tune_added_latency(void) {
+  printf("test_smart_tune_added_latency\n");
+  le_engine* e = make_configured_engine();
+  le_engine_set_monitor_input(e, 0, 1);
+  le_engine_set_monitor_input_fx(e, 0, 0, LE_FX_SMART_TUNE);
+  le_engine_set_monitor_input_fx_count(e, 0, 1);
+  int32_t at[3];
+  for (int k = 0; k < 3; ++k) {
+    le_engine_set_monitor_input_fx_param(e, 0, 0, 5, (float)k / 2.0f);
+    drain(e);
+    le_snapshot s;
+    le_engine_get_snapshot(e, &s);
+    at[k] = s.fx_added_latency_frames;
+  }
+  printf("  %d, %d, %d frames\n", at[0], at[1], at[2]);
+  CHECK(at[1] > 0);
+  CHECK(at[0] != at[1] || at[1] != at[2]);
+  le_engine_destroy(e);
+}
+
 /* Part 5: the snapshot surfaces the octaver's added latency (frames) so the UI
  * can warn about monitoring lag. A PV octaver on a monitor lane reports
  * LE_PV_LATENCY (engine_fx.h); a chain with no octaver reports 0. Informational only — the
@@ -23308,10 +23378,10 @@ static void test_fx_param_descriptors_match_kernels(void) {
   printf("test_fx_param_descriptors_match_kernels\n");
   const int32_t sr = 48000;
 
-  /* Counts: the parameters each kernel reads; none for NONE and PLUGIN. */
-  const int32_t counts[] = {0, 2, 2, 3, 2, 5, 3, 3, 0, 15, 5, 3,
+  /* Counts: each kind's parameters; none for NONE and PLUGIN. */
+  const int32_t counts[] = {0, 2, 2, 3, 2, 5, 3, 3, 0, 16, 5, 3,
                             4, 2, 3, 1, 3, 2, 4, 3, 4, 2, 2, 3, 2, 2, 3, 9, 4,
-                            6, 4, 7, 4, 2, 2, 27};
+                            6, 4, 7, 6, 2, 2, 27};
   for (int32_t t = 0; t < LE_FX_WIDTHS; ++t) CHECK(le_fx_param_count(t) == counts[t]);
   CHECK(le_fx_param_count(LE_FX_WIDTHS) == LE_ERR_INVALID);
   CHECK(le_fx_param_count(-1) == LE_ERR_INVALID);
@@ -33112,6 +33182,33 @@ static void fold_arm_at(le_engine* e, int32_t at) {
   CHECK(s.tracks[1].pending == 1);
 }
 
+/* A Sync take has no end of its own: its buckets span one loop from the loop
+ * top, then two once it runs past it, each frame staying at its place. */
+static void test_capture_viz_sync_take_follows_loop(void) {
+  printf("test_capture_viz_sync_take_follows_loop\n");
+  le_engine* e = fold_make_engine(4000, 100000);
+  float viz[LE_VIZ_POINTS];
+  le_snapshot s;
+  fold_arm_at(e, 2000);
+  tg_feed(e, 0.8f, 1000);
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.tracks[1].state == LE_TRACK_RECORDING);
+  CHECK(s.tracks[1].capture_target_frames == 0);
+  CHECK(cap_viz_read(e, 1, viz) == LE_VIZ_POINTS);
+  CHECK(viz[230] == 0.0f);
+  CHECK(fabsf(viz[300] - 0.8f) < 1e-6f);
+  CHECK(viz[410] == 0.0f);
+
+  tg_feed(e, 0.0f, 2000); /* frame 5000 from the loop top: two loops now */
+  cap_viz_read(e, 1, viz);
+  CHECK(viz[115] == 0.0f);
+  CHECK(fabsf(viz[150] - 0.8f) < 1e-6f);
+  CHECK(viz[210] == 0.0f);
+  CHECK(viz[300] == 0.0f);
+
+  le_engine_destroy(e);
+}
+
 /* How many of dst[from, to) are [v]. */
 static int fold_count(const float* dst, int from, int to, float v) {
   int n = 0;
@@ -41460,6 +41557,8 @@ int main(void) {
   SHARD(test_capture_viz_target_take);
   SHARD(test_capture_viz_settles_defining_take);
   SHARD(test_capture_viz_settles_over_master);
+  SHARD(test_capture_viz_over_master_follows_loop);
+  SHARD(test_capture_viz_sync_take_follows_loop);
   SHARD(test_capture_viz_settles_auto_multiple);
   SHARD(test_analysis_chooses_bars);
   SHARD(test_analysis_no_beat);
@@ -41611,6 +41710,7 @@ int main(void) {
   SHARD(test_octaver_psola_no_chatter);
   SHARD(test_octaver_psola_engages_without_a_dip);
   SHARD(test_octaver_added_latency);
+  SHARD(test_smart_tune_added_latency);
   SHARD(test_fx_param_descriptors_match_kernels);
   SHARD(test_octaver_hop_stagger_alignment);
   SHARD(test_octaver_reset_mid_frame_is_silent);
