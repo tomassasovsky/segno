@@ -211,6 +211,25 @@ void main() {
     await shoot(tester, 'presets');
   }, skip: !rendersScreenshots);
 
+  testWidgets('3b Instruments, a Tension instrument', (tester) async {
+    await tester.runAsync(() async {
+      await rig.settings.addAbletonPreset(
+        sound: AbletonSound(
+          device: 'StringStudio',
+          presetName: 'Nylon Pluck',
+          values: {
+            for (final p in rig.instruments.parametersOfDevice('StringStudio'))
+              p.name: p.min,
+          },
+        ),
+        name: 'Nylon Pluck',
+      );
+      await rig.tick();
+    });
+    await pumpInstruments(tester, rig);
+    await shoot(tester, 'tension_instrument');
+  }, skip: !rendersScreenshots);
+
   testWidgets('2 no Ableton presets', (tester) async {
     await tester.runAsync(() => seedPenInstruments(rig));
     await listPresets(tester, const []);
@@ -237,9 +256,85 @@ void main() {
       await seedDrift(tester);
       await pumpInstruments(tester, rig);
       await tapKey(tester, 'instruments_edit_sound');
-      await tapKey(tester, 'drift_tab_$tab');
+      await tapKey(tester, 'editor_tab_$tab');
       await shoot(tester, 'editor_$tab');
     }, skip: !rendersScreenshots);
+  }
+
+  for (final tab in const ['mallet', 'fork', 'damperPickup', 'voice']) {
+    testWidgets('6 Electric editor, $tab', (tester) async {
+      await tester.runAsync(() async {
+        await rig.settings.addAbletonPreset(
+          sound: AbletonSound(
+            device: 'LoungeLizard',
+            presetName: 'Soft Tines',
+            values: {
+              for (final (i, p)
+                  in rig.instruments.parametersOfDevice('LoungeLizard').indexed)
+                p.name: p.settle(p.min + (p.max - p.min) * (0.3 + i % 5 / 10)),
+              'Polyphony': 14,
+              'KeyboardTranspose': 12,
+              'KeyboardFineTune': 0.5,
+              'KeyboardStretch': 0.5,
+              'PitchBendRange': 1 / 6,
+            },
+          ),
+          name: 'Electric piano',
+        );
+        await rig.tick();
+      });
+      await pumpInstruments(tester, rig);
+      await tapKey(tester, 'instruments_edit_sound');
+      await tapKey(tester, 'editor_tab_$tab');
+      await shoot(tester, 'editor_electric_$tab');
+    }, skip: !rendersScreenshots);
+  }
+
+  for (final (device, name, tabs) in const [
+    (
+      'Operator',
+      'operator',
+      ['oscillators', 'envelopes', 'filter', 'lfo', 'voice'],
+    ),
+    (
+      'InstrumentMeld',
+      'meld',
+      ['oscillators', 'filters', 'envelopes', 'lfos', 'voice'],
+    ),
+    (
+      'UltraAnalog',
+      'analog',
+      ['oscillators', 'filters', 'envelopes', 'lfos', 'voice'],
+    ),
+    (
+      'StringStudio',
+      'tension',
+      ['exciter', 'string', 'filter', 'body', 'voice'],
+    ),
+    (
+      'Collision',
+      'collision',
+      ['exciters', 'resonator1', 'resonator2', 'lfos', 'voice'],
+    ),
+  ]) {
+    for (final tab in tabs) {
+      testWidgets('7 $name editor, $tab', (tester) async {
+        await tester.runAsync(() async {
+          await rig.settings.addAbletonPreset(
+            sound: editorSound(
+              device,
+              rig.instruments.parametersOfDevice(device),
+            ),
+            name: 'Night Garden',
+          );
+          await rig.tick();
+        });
+        await pumpInstruments(tester, rig);
+        await tapKey(tester, 'instruments_edit_sound');
+        await tapKey(tester, 'editor_tab_$tab');
+        await shoot(tester, 'editor_${name}_$tab');
+      }, skip: !rendersScreenshots);
+    }
   }
 
   testWidgets('5 Drift editor, keyboard shown, a control moving', (
@@ -248,10 +343,10 @@ void main() {
     await seedDrift(tester);
     await pumpInstruments(tester, rig);
     await tapKey(tester, 'instruments_edit_sound');
-    await tapKey(tester, 'drift_keyboard');
-    await tapKey(tester, 'drift_tab_filter');
+    await tapKey(tester, 'editor_keyboard');
+    await tapKey(tester, 'editor_tab_filter');
     final slider = find.descendant(
-      of: find.byKey(const Key('drift_control_Filter_Frequency')),
+      of: find.byKey(const Key('editor_control_Filter_Frequency')),
       matching: find.byType(LoopSlider),
     );
     final gesture = await tester.startGesture(tester.getCenter(slider));

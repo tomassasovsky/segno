@@ -3,6 +3,8 @@ import 'package:segno/control/binding/control_availability.dart';
 import 'package:segno/control/binding/control_rig.dart';
 import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/control/binding/fx_binding_target.dart';
+import 'package:segno/instruments/view/instrument_labels.dart'
+    show parameterName;
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/model/fx_names.dart';
 
@@ -151,12 +153,26 @@ String valueTargetLabel(
   BackingLevelTarget() => l10n.mixerBackingVolume,
   BackingPanTarget() => l10n.mixerBackingPan,
   ClickPanTarget() => l10n.mixerClickPan,
+  InstrumentParamTarget(:final instrument) =>
+    '${rig.instrumentNames[instrument] ?? l10n.bindingRemovedInstrument} · '
+        '${instrumentParamName(l10n, rig, target)}',
   FxParamTarget(:final address, :final slotId, :final param) =>
     l10n.midiLearnTargetParam(
       fxStageLabel(l10n, trackNames, address),
       slotId,
       fxParamName(l10n, rig, target) ?? '#$param',
     ),
+};
+
+/// The name of an instrument's parameter, as its slider has it. One the
+/// instrument's sound does not have is named by its key alone.
+String instrumentParamName(
+  AppLocalizations l10n,
+  ControlRig rig,
+  InstrumentParamTarget target,
+) => switch (rig.instrumentParams[target]) {
+  final family? => parameterName(l10n, family, target.param),
+  null => l10n.instrumentsParam(target.param),
 };
 
 String _laneVolumeLabel(

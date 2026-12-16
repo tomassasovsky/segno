@@ -1,0 +1,186 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:instrument_repository/instrument_repository.dart';
+import 'package:segno/instruments/view/device_editor_layout.dart';
+import 'package:segno/instruments/view/device_editor_layouts.dart';
+import 'package:segno/l10n/gen/app_localizations_en.dart';
+import 'package:segno/l10n/gen/app_localizations_es.dart';
+
+import '../helpers/instruments_rig.dart';
+
+/// The devices with an editor, and the settings each keeps as stored and does
+/// not show.
+const Map<String, Set<String>> _devices = {
+  'Drift': {},
+  'LoungeLizard': {'PerNotePitchBendRange'},
+};
+
+/// The devices whose editor shows their main settings only.
+const _mainSettings = [
+  'Operator',
+  'InstrumentMeld',
+  'UltraAnalog',
+  'StringStudio',
+  'Collision',
+];
+
+void main() {
+  late InstrumentsRig rig;
+
+  setUp(() async {
+    rig = InstrumentsRig();
+    await rig.start();
+  });
+
+  tearDown(() => rig.dispose());
+
+  for (final device in [..._devices.keys, ..._mainSettings]) {
+    final notShown = _devices[device];
+    group(device, () {
+      test(
+        'each control edits its own setting, and none is missed unlisted',
+        () {
+          final layout = deviceEditorLayoutOf(device)!;
+          final placed = [
+            for (final tab in layout.tabs)
+              for (final row in tab.rows)
+                for (final control in row.controls) control.parameter,
+          ];
+          expect(placed.toSet(), hasLength(placed.length));
+          final settings = {
+            for (final p in rig.instruments.parametersOfDevice(device)) p.name,
+          };
+          expect(placed.toSet().difference(settings), isEmpty);
+          if (notShown != null) {
+            expect(settings.difference(placed.toSet()), notShown);
+          }
+        },
+      );
+
+      test('a choice names every value the setting takes', () {
+        final layout = deviceEditorLayoutOf(device)!;
+        for (final p in rig.instruments.parametersOfDevice(device)) {
+          final control = layout.controls[p.name];
+          if (control == null) continue;
+          final names = control.options(AppLocalizationsEn());
+          final choice =
+              control.kind == EditorControlKind.picker ||
+              control.kind == EditorControlKind.selector;
+          expect(
+            names,
+            hasLength(choice ? p.max.round() - p.min.round() + 1 : 0),
+            reason: p.name,
+          );
+          expect(names.toSet(), hasLength(names.length), reason: p.name);
+          if (control.kind == EditorControlKind.check) {
+            expect(p.kind, AbletonParameterKind.toggle, reason: p.name);
+          }
+        }
+      });
+
+      test('no two controls of a row share a column', () {
+        for (final tab in deviceEditorLayoutOf(device)!.tabs) {
+          for (final row in tab.rows) {
+            final taken = <(int, int?)>{};
+            for (final c in row.controls) {
+              for (var i = 0; i < c.span; i++) {
+                expect(c.column + i, lessThan(5), reason: c.parameter);
+                for (final mode in c.shownWhen?.values ?? const {null}) {
+                  expect(
+                    taken.add((c.column + i, mode)),
+                    isTrue,
+                    reason: c.parameter,
+                  );
+                }
+              }
+            }
+          }
+        }
+      });
+
+      for (final l10n in [AppLocalizationsEn(), AppLocalizationsEs()]) {
+        test('every name is translated (${l10n.localeName})', () {
+          for (final tab in deviceEditorLayoutOf(device)!.tabs) {
+            expect(
+              l10n.deviceEditorTab(tab.name),
+              isNot(l10n.deviceEditorTab('-')),
+              reason: tab.name,
+            );
+            for (final row in tab.rows) {
+              expect(
+                l10n.deviceEditorRow(row.label),
+                isNot(l10n.deviceEditorRow('-')),
+                reason: row.label,
+              );
+              for (final control in row.controls) {
+                expect(
+                  l10n.deviceEditorControl(control.label),
+                  isNot(l10n.deviceEditorControl('-')),
+                  reason: control.label,
+                );
+                expect(
+                  control.options(l10n),
+                  isNot(contains(l10n.deviceEditorOption('-'))),
+                  reason: control.parameter,
+                );
+              }
+            }
+          }
+        });
+      }
+    });
+  }
+
+  test('a device with no editor has no layout', () {
+    expect(deviceEditorLayoutOf('Nope'), isNull);
+  });
+
+  test('a 0..1 knob reads what it sets', () {
+    String read(String device, String parameter, double value) =>
+        deviceEditorLayoutOf(device)!.controls[parameter]!.readout(value);
+    const cutoff = 'FilterCutoffFrequency';
+    expect(read('StringStudio', cutoff, 0), '30 Hz');
+    // Half way is step 64 of 127.
+    expect(read('StringStudio', cutoff, 0.5), '834 Hz');
+    expect(read('StringStudio', cutoff, 1), '22.00 kHz');
+    expect(read('StringStudio', 'FilterEnvelopeAttack', 0), '5 ms');
+    expect(read('StringStudio', 'FilterEnvelopeAttack', 1), '15.00 s');
+    expect(read('UltraAnalog', 'SignalChain1/LFOSpeed', 1), '17 Hz');
+    expect(read('Collision', 'Noise/Freq', 1), '18.00 kHz');
+  });
+
+  test('the synced rates are named by their notes', () {
+    final l10n = AppLocalizationsEn();
+    expect(halvedRateOptions(l10n), hasLength(24));
+    expect(halvedRateOptions(l10n).take(3), [
+      '16 bars D',
+      '16 bars',
+      '16 bars T',
+    ]);
+    expect(halvedRateOptions(l10n).skip(21), ['1/8 D', '1/8', '1/8 T']);
+    expect(syncedRateOptions()(l10n).first, '8 bars');
+    expect(syncedRateOptions()(l10n).last, '1/64');
+  });
+
+  test('settings read in the units a player knows', () {
+    expect(editorReadout(EditorUnit.semitonesFrom12, 12), '0 st');
+    expect(editorReadout(EditorUnit.semitonesFrom12, 24), '+12 st');
+    expect(editorReadout(EditorUnit.semitonesFrom12, 0), '-12 st');
+    expect(editorReadout(EditorUnit.octavesInSemitones, 1 / 6), '2.0 st');
+    expect(editorReadout(EditorUnit.octavesInSemitones, 1), '12.0 st');
+    expect(editorReadout(EditorUnit.centsFromMiddle, 0.5), '0 ct');
+    expect(editorReadout(EditorUnit.centsFromMiddle, 1), '+50 ct');
+    expect(editorReadout(EditorUnit.percentFromMiddle, 0), '-100%');
+    expect(editorReadout(EditorUnit.percentFromMiddle, 0.5), '0%');
+    expect(editorReadout(EditorUnit.squaredDetune, 0.5), '0.00 st');
+    expect(editorReadout(EditorUnit.squaredDetune, 0.75), '+0.75 st');
+    expect(editorReadout(EditorUnit.squaredDetune, 0), '-3.00 st');
+    expect(editorReadout(EditorUnit.cents, -12), '-12 ct');
+    expect(editorReadout(EditorUnit.milliseconds, 1500), '1.50 s');
+    expect(editorReadout(EditorUnit.decibelValue, -50), '-50.0 dB');
+    expect(editorReadout(EditorUnit.decibelValue, 0), '0.0 dB');
+    expect(editorReadout(EditorUnit.percentPoints, 40), '40%');
+    expect(editorReadout(EditorUnit.signedPercentPoints, 40), '+40%');
+    expect(editorReadout(EditorUnit.harmonic, 0), '0.5');
+    expect(editorReadout(EditorUnit.harmonic, 3), '3');
+  });
+}

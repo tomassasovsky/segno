@@ -87,7 +87,7 @@ static op_param_def op_field(int32_t op, int32_t f) {
     case LE_OPERATOR_OP_COARSE: return (op_param_def){1.0f, 0.0f, 48.0f, 1};
     case LE_OPERATOR_OP_FINE: return (op_param_def){0.0f, 0.0f, 1000.0f, 0};
     case LE_OPERATOR_OP_FIXED_ON: return (op_param_def){0.0f, 0.0f, 1.0f, 1};
-    case LE_OPERATOR_OP_FIXED_FREQ: return (op_param_def){100.0f, 1.0f, 1000.0f, 0};
+    case LE_OPERATOR_OP_FIXED_FREQ: return (op_param_def){100.0f, 1.0f, 2000.0f, 0};
     case LE_OPERATOR_OP_FIXED_MULTI: return (op_param_def){4.0f, 0.0f, 5.0f, 1};
     case LE_OPERATOR_OP_VEL_COARSE: return (op_param_def){0.0f, -100.0f, 100.0f, 0};
     case LE_OPERATOR_OP_VEL_COARSE_QUANTIZED: return (op_param_def){1.0f, 0.0f, 1.0f, 1};
@@ -129,7 +129,7 @@ static op_param_def param_def(int32_t p) {
     case LE_OPERATOR_ANTIALIAS: return (op_param_def){1.0f, 0.0f, 1.0f, 1};
     case LE_OPERATOR_TRANSPOSE: return (op_param_def){0.0f, -48.0f, 48.0f, 1};
     case LE_OPERATOR_PITCH_BEND_RANGE: return (op_param_def){5.0f, 0.0f, 24.0f, 1};
-    case LE_OPERATOR_VOLUME: return (op_param_def){1.0f, 0.0f, 1.995f, 0};
+    case LE_OPERATOR_VOLUME: return (op_param_def){1.0f, 0.0f, 1.99526238f, 0};
     case LE_OPERATOR_PAN: return (op_param_def){0.0f, -1.0f, 1.0f, 0};
     case LE_OPERATOR_PAN_KEY: return (op_param_def){0.0f, 0.0f, 100.0f, 0};
     case LE_OPERATOR_PAN_RANDOM: return (op_param_def){0.0f, 0.0f, 100.0f, 0};

@@ -1,0 +1,610 @@
+/* The Wah, Doubler and Degrade (SEG-130): the Looper X's own. Each kind is
+ * checked against a reference render that matches the pedal's captures (the
+ * same arithmetic); the tables are test_engine_color_ref.inc. Also the
+ * generators the Doubler and Degrade draw from, and how each instance seeds its own.
+ * Included by test_engine_core.c after the Mod tests; reuses the dynamics
+ * tests' helpers (dyn_state, dyn_run, dyn_free). */
+
+#include "engine_fx_lx_degrade.h"
+#include "engine_fx_lx_doubler.h"
+#include "engine_fx_lx_rand.h"
+#include "test_engine_color_ref.inc"
+
+#define COLOR_SR 48000
+
+static const int32_t COLOR_KINDS[3] = {LE_FX_WAH, LE_FX_DOUBLER, LE_FX_DEGRADE};
+
+/* A uniform sample in [-1, 1) (xorshift32). */
+static float color_noise(uint32_t* s) {
+  *s ^= *s << 13;
+  *s ^= *s >> 17;
+  *s ^= *s << 5;
+  return (float)(int32_t)*s * (1.0f / 2147483648.0f);
+}
+
+/* The reference renders' stimulus at [sr]: a 440 Hz sine at 0.2 and noise
+ * at 0.05 (the reference renders, generated at 48 kHz, use the same). */
+static void color_ref_input(float* x, int n, int sr) {
+  uint32_t s = 7u;
+  for (int i = 0; i < n; ++i) {
+    x[i] = 0.2f * sinf(2.0f * 3.14159265f * 440.0f * (float)i / (float)sr) +
+           0.05f * color_noise(&s);
+  }
+}
+
+/* Kind [k]'s reference settings into [p]. */
+static void color_params(int k, float* p) {
+  memset(p, 0, sizeof(float) * LE_FX_PARAMS);
+  const float* v = k == 0   ? COLOR_REF_WAH
+                   : k == 1 ? COLOR_REF_DOUBLER
+                            : COLOR_REF_DEGRADE;
+  const int m = k == 0 ? 1 : k == 1 ? 2 : 3;
+  for (int i = 0; i < m; ++i) p[i] = v[i];
+}
+
+/* Runs [n] frames of [in] through a fresh kind [ty] at [p] and [sr]. */
+static void color_run(int32_t ty, const float* p, int sr, const float* in,
+                      float* out_l, float* out_r, int n) {
+  le_fx_state* fx = dyn_state(ty, sr);
+  uint32_t clock = 0;
+  dyn_run(fx, ty, p, sr, in, out_l, out_r, n, &clock);
+  dyn_free(fx);
+}
+
+/* Each kind at its reference settings renders what the reference renders,
+ * to -90 dB or better (the same arithmetic, so the only difference is the
+ * platform's sinf in the stimulus). The Doubler's generator starts where a
+ * fresh slot 0 seeds it. */
+static void test_color_matches_the_reference(void) {
+  printf("test_color_matches_the_reference\n");
+  const char* names[3] = {"wah", "doubler", "degrade"};
+  CHECK(le_lx_doubler_seed(2654435761u) == COLOR_REF_DOUBLER_RNG);
+  const int n = COLOR_SR;
+  float* x = (float*)malloc(sizeof(float) * (size_t)n);
+  float* y = (float*)malloc(sizeof(float) * (size_t)n);
+  color_ref_input(x, n, COLOR_SR);
+  for (int k = 0; k < 3; ++k) {
+    float p[LE_FX_PARAMS];
+    color_params(k, p);
+    color_run(COLOR_KINDS[k], p, COLOR_SR, x, y, NULL, n);
+    double e = 0.0, r = 0.0;
+    for (int i = 0; i < COLOR_REF_N; ++i) {
+      const double d =
+          (double)y[COLOR_REF_FROM + i * COLOR_REF_STEP] - COLOR_REF[k][i];
+      e += d * d;
+      r += (double)COLOR_REF[k][i] * COLOR_REF[k][i];
+    }
+    const double db = 10.0 * log10(e / r + 1e-30);
+    printf("  %s %.1f dB\n", names[k], db);
+    CHECK(db <= -90.0);
+  }
+  free(x);
+  free(y);
+}
+
+/* At 44.1 and 96 kHz each kind at the reference settings is finite and as
+ * loud as at 48 kHz (within 0.5 dB; each works its coefficients out from
+ * the rate). */
+static void test_color_holds_level_at_every_rate(void) {
+  printf("test_color_holds_level_at_every_rate\n");
+  const int rates[3] = {44100, 48000, 96000};
+  double rms[3][3];
+  for (int r = 0; r < 3; ++r) {
+    const int sr = rates[r], n = sr;
+    float* x = (float*)malloc(sizeof(float) * (size_t)n);
+    float* y = (float*)malloc(sizeof(float) * (size_t)n);
+    color_ref_input(x, n, sr);
+    for (int k = 0; k < 3; ++k) {
+      float p[LE_FX_PARAMS];
+      color_params(k, p);
+      color_run(COLOR_KINDS[k], p, sr, x, y, NULL, n);
+      double a = 0.0;
+      int finite = 1;
+      for (int i = sr / 10; i < n; ++i) {
+        finite &= isfinite(y[i]) != 0;
+        a += (double)y[i] * y[i];
+      }
+      CHECK(finite);
+      rms[k][r] = 10.0 * log10(a / (double)(n - sr / 10));
+    }
+    free(x);
+    free(y);
+  }
+  for (int k = 0; k < 3; ++k) {
+    printf("  kind %d: %.2f / %.2f / %.2f dB\n", COLOR_KINDS[k], rms[k][0],
+           rms[k][1], rms[k][2]);
+    CHECK(fabs(rms[k][0] - rms[k][1]) < 0.5);
+    CHECK(fabs(rms[k][2] - rms[k][1]) < 0.5);
+  }
+}
+
+/* The generators. The Degrade draws from the C library's rand() as glibc
+ * builds it: seeded with 1, its first draws are glibc's.
+ * Seeds reduce mod 2^31 - 1, 0 as 1, for both generators. Each instance
+ * seeds from its owner's number and its slot: the reference test's slot 0
+ * of owner 0 runs the Degrade from 1. A fresh instance
+ * renders the same each time; the doublers of two owners that share a hop seed
+ * differ. The Wah draws nothing,
+ * and the Degrade as the rack sets it plays nothing that depends on its
+ * draws, so their two owners sound alike. */
+static void test_color_generators(void) {
+  printf("test_color_generators\n");
+  le_lx_rand g;
+  le_lx_srand(&g, 1u);
+  const int32_t first[5] = {1804289383, 846930886, 1681692777, 1714636915,
+                            1957747793};
+  for (int i = 0; i < 5; ++i) CHECK(le_lx_rand_next(&g) == first[i]);
+  CHECK(le_lx_doubler_seed(0u) == 1u);
+  CHECK(le_lx_doubler_seed(0x7fffffffu) == 1u);
+  CHECK(le_lx_doubler_seed(5u) == 5u);
+  CHECK(le_lx_doubler_seed(0xffffffffu) == 1u);
+  CHECK(le_lx_rand_seed(0u) == 1u);
+  CHECK(le_lx_rand_seed(0x7fffffffu) == 1u);
+  CHECK(le_lx_rand_seed(5u) == 5u);
+  CHECK(le_lx_rand_seed(0xffffffffu) == 1u);
+  const int n = COLOR_SR / 2;
+  float* x = (float*)malloc(sizeof(float) * (size_t)n);
+  float* a = (float*)malloc(sizeof(float) * (size_t)n);
+  float* b = (float*)malloc(sizeof(float) * (size_t)n);
+  color_ref_input(x, n, COLOR_SR);
+  for (int k = 0; k < 3; ++k) {
+    float p[LE_FX_PARAMS];
+    color_params(k, p);
+    color_run(COLOR_KINDS[k], p, COLOR_SR, x, a, NULL, n);
+    color_run(COLOR_KINDS[k], p, COLOR_SR, x, b, NULL, n);
+    CHECK(memcmp(a, b, sizeof(float) * (size_t)n) == 0);
+    /* Track 0's lane 0 (the runs above: owner 0, hop seed 0) and track 4's
+     * share a hop seed, but not a number. */
+    CHECK(le_fx_lane_hop_seed(4, 0) == le_fx_lane_hop_seed(0, 0));
+    le_fx_state* fx = dyn_state(COLOR_KINDS[k], COLOR_SR);
+    fx->hop_seed = le_fx_lane_hop_seed(4, 0);
+    fx->owner_id = le_fx_lane_owner_id(4, 0);
+    uint32_t clock = 0;
+    dyn_run(fx, COLOR_KINDS[k], p, COLOR_SR, x, b, NULL, n, &clock);
+    dyn_free(fx);
+    const int same = memcmp(a, b, sizeof(float) * (size_t)n) == 0;
+    printf("  kind %d: another owner %s\n", COLOR_KINDS[k],
+           same ? "the same" : "differs");
+    CHECK(same == (COLOR_KINDS[k] == LE_FX_WAH ||
+                   COLOR_KINDS[k] == LE_FX_DEGRADE));
+  }
+  free(x);
+  free(a);
+  free(b);
+}
+
+/* The seeds (le_fx_owner_seed): every slot of every owner its own, after
+ * either generator's reduction too, and neighbours start far apart. The
+ * Doubler's first draw, which sets its first period, is the seed times
+ * 16807 mod 2^31 - 1: of the pairs of neighbouring slots, of neighbouring
+ * owners, and of one's next slot and the next one's slot, about 2 in 100
+ * fall within 1 % of each other, as unrelated draws do. */
+static int color_u32_cmp(const void* a, const void* b) {
+  const uint32_t x = *(const uint32_t*)a, y = *(const uint32_t*)b;
+  return x < y ? -1 : x > y;
+}
+
+static void test_color_seeds_are_apart(void) {
+  printf("test_color_seeds_are_apart\n");
+  enum {
+    OWNERS = LE_MAX_TRACKS * (LE_MAX_LANES + 1) + LE_MAX_MONITORED_INPUTS +
+             2 * LE_MAX_OUTPUT_BUSES,
+    N = OWNERS * LE_FX_MAX
+  };
+  CHECK(le_fx_owner_seed(0, 0) == 2654435761u);
+  uint32_t* d = (uint32_t*)malloc(sizeof(uint32_t) * (size_t)N);
+  uint32_t* r = (uint32_t*)malloc(sizeof(uint32_t) * (size_t)N);
+  for (int o = 0; o < OWNERS; ++o) {
+    for (int s = 0; s < LE_FX_MAX; ++s) {
+      const uint32_t seed = le_fx_owner_seed(o, s);
+      d[o * LE_FX_MAX + s] = (uint32_t)le_lx_doubler_seed(seed);
+      r[o * LE_FX_MAX + s] = (uint32_t)le_lx_rand_seed(
+          seed - LE_FX_KIND_SEED_FIRST + 1u);
+    }
+  }
+  const int to[3][2] = {{0, 1}, {1, 0}, {1, -1}}; /* owners on, slots on */
+  for (int k = 0; k < 3; ++k) {
+    int pairs = 0, close = 0;
+    for (int o = 0; o + to[k][0] < OWNERS; ++o) {
+      for (int s = k == 2; s + to[k][1] < LE_FX_MAX; ++s) {
+        const uint32_t a = d[o * LE_FX_MAX + s];
+        const uint32_t b = d[(o + to[k][0]) * LE_FX_MAX + s + to[k][1]];
+        const double m = 2147483647.0;
+        const double u = (double)((uint64_t)a * 16807u % 2147483647u) / m;
+        const double v = (double)((uint64_t)b * 16807u % 2147483647u) / m;
+        ++pairs;
+        close += fabs(u - v) < 0.01;
+      }
+    }
+    printf("  owner +%d slot %+d: %d of %d first draws within 1 %%\n",
+           to[k][0], to[k][1], close, pairs);
+    CHECK(close < pairs * 3 / 100);
+  }
+  qsort(d, (size_t)N, sizeof(uint32_t), color_u32_cmp);
+  qsort(r, (size_t)N, sizeof(uint32_t), color_u32_cmp);
+  int dup = 0;
+  for (int i = 1; i < N; ++i) dup += (d[i] == d[i - 1]) + (r[i] == r[i - 1]);
+  printf("  %d slots, %d seeds shared\n", N, dup);
+  CHECK(dup == 0);
+  free(d);
+  free(r);
+}
+
+/* A Degrade at the top of its range after its Frequency went down and back
+ * (the sweeps leave the hold at different fractions of a sample), against
+ * one that never moved: what the first plays live, a print or a render,
+ * which start afresh, play as the second. Within 150 ms of the return the
+ * two are the same to -80 dB, and the phase gets there with no step: across
+ * the return's 150 ms the tone's level in each 1 ms stays within 0.15 dB of
+ * the millisecond before it. */
+static double deg_tone_ms(const float* y, int from, int n, double w) {
+  double re = 0.0, im = 0.0;
+  for (int i = from; i < from + n; ++i) {
+    re += y[i] * cos(w * i);
+    im += y[i] * sin(w * i);
+  }
+  return 20.0 * log10(2.0 * sqrt(re * re + im * im) / n);
+}
+
+static void test_degrade_swept_to_the_top_plays_as_fresh(void) {
+  printf("test_degrade_swept_to_the_top_plays_as_fresh\n");
+  const int rates[3] = {44100, 48000, 96000};
+  for (int q = 0; q < 3; ++q) {
+    const int sr = rates[q], n = sr;
+    const double w = 2.0 * 3.14159265358979 * 15000.0 / (double)sr;
+    float* x = (float*)malloc(sizeof(float) * (size_t)n);
+    float* a = (float*)malloc(sizeof(float) * (size_t)n);
+    float* b = (float*)malloc(sizeof(float) * (size_t)n);
+    for (int i = 0; i < n; ++i) x[i] = (float)(0.25 * sin(w * i));
+    float p[LE_FX_PARAMS] = {1.0f, 1.0f, 1.0f};
+    color_run(LE_FX_DEGRADE, p, sr, x, a, NULL, n);
+    double worst = -200.0, step = 0.0;
+    for (int m = 0; m < 12; ++m) {
+      const int down = sr / 10, up = down + sr / 10 + 137 * m;
+      le_fx_state* fx = dyn_state(LE_FX_DEGRADE, sr);
+      uint32_t clock = 0;
+      p[0] = 1.0f;
+      dyn_run(fx, LE_FX_DEGRADE, p, sr, x, b, NULL, down, &clock);
+      p[0] = 0.2f + 0.06f * (float)m;
+      dyn_run(fx, LE_FX_DEGRADE, p, sr, x + down, b + down, NULL, up - down,
+              &clock);
+      p[0] = 1.0f;
+      dyn_run(fx, LE_FX_DEGRADE, p, sr, x + up, b + up, NULL, n - up, &clock);
+      dyn_free(fx);
+      const int from = up + sr * 3 / 20;
+      double e = 0.0, r = 0.0;
+      for (int i = from; i < n; ++i) {
+        const double d = (double)b[i] - a[i];
+        e += d * d;
+        r += (double)a[i] * a[i];
+      }
+      const double db = 10.0 * log10(e / r + 1e-30);
+      if (db > worst) worst = db;
+      /* from 20 ms after the return, the hold's last take and the wet
+       * path's DC over */
+      const int ms = sr / 1000;
+      double last = deg_tone_ms(b, up + 20 * ms, ms, w);
+      for (int k = 21; k < 170; ++k) {
+        const double now = deg_tone_ms(b, up + k * ms, ms, w);
+        if (fabs(now - last) > step) step = fabs(now - last);
+        last = now;
+      }
+    }
+    printf("  %d Hz: swept minus fresh %.1f dB, largest step %.3f dB\n", sr,
+           worst, step);
+    CHECK(worst < -80.0);
+    CHECK(step < 0.15);
+    free(x);
+    free(a);
+    free(b);
+  }
+}
+
+/* [e] looping CACHE_LOOP frames of a 15 kHz tone (a whole number of cycles)
+ * on track 0, through a Degrade at the top of its range before its volume. */
+static void deg_tone_lane(le_engine* e) {
+  le_engine_record(e, 0);
+  for (int i = 0, n; i < CACHE_LOOP + 640; i += n) {
+    float in[64], out[64];
+    n = i < CACHE_LOOP && CACHE_LOOP - i < 64 ? CACHE_LOOP - i : 64;
+    if (i == CACHE_LOOP) {
+      le_engine_record(e, 0);
+      drain(e);
+    }
+    for (int k = 0; k < n; ++k) {
+      in[k] = (float)(0.25 * sin(2.0 * 3.14159265358979 * 15000.0 *
+                                 (double)(i + k) / 48000.0));
+    }
+    le_engine_process(e, out, in, (uint32_t)n);
+  }
+  CHECK(le_engine_set_lane_fx(e, 0, 0, 0, LE_FX_DEGRADE) == LE_OK);
+  CHECK(le_engine_set_lane_fx_count(e, 0, 0, 1, 1) == LE_OK);
+  drain(e);
+}
+
+static void deg_set_frequency(le_engine* e, float v) {
+  CHECK(le_engine_set_lane_fx_param(e, 0, 0, 0, 0, v) == LE_OK);
+  drain(e);
+}
+
+/* A performance render of a take against what the lane played: the Degrade
+ * went down and back before the arm (the render starts afresh there) and
+ * again during the take. */
+static void test_degrade_renders_as_it_plays_after_a_sweep(void) {
+  printf("test_degrade_renders_as_it_plays_after_a_sweep\n");
+  enum { DOWN = 14400, UP = DOWN + 4937, N = 48000, SETTLED = 7200 };
+  static float live[N], wet[N], loop[CACHE_LOOP];
+  le_engine* e = cache_engine(0);
+  deg_tone_lane(e);
+  deg_set_frequency(e, 0.4f);
+  pump_frames(e, 0.0f, 4937);
+  deg_set_frequency(e, 1.0f);
+  pump_frames(e, 0.0f, 2 * CACHE_LOOP - cache_master_pos(e));
+  CHECK(le_engine_export_track(e, 0, loop, CACHE_LOOP) == CACHE_LOOP);
+  const char* dir = render_test_dir("degrade-sweep");
+  char path[700];
+  snprintf(path, sizeof(path), "%s/track.wav", dir);
+  test_write_wav_mono(path, loop, CACHE_LOOP, 48000);
+  CHECK(perf_arm_dir(e, dir) == LE_OK);
+  drain(e);
+  pump_capture(e, 0.0f, DOWN, live);
+  deg_set_frequency(e, 0.6f);
+  pump_capture(e, 0.0f, UP - DOWN, live + DOWN);
+  deg_set_frequency(e, 1.0f);
+  pump_capture(e, 0.0f, N - UP, live + UP);
+  CHECK(le_perf_disarm(e) == LE_OK);
+  fade_finalize_manifest(
+      dir,
+      "{\"followOutput\":false,\"captureMask\":1,\"fxStagesVersion\":1,"
+      "\"tracks\":[{\"channel\":0,\"volume\":1,\"lanes\":[{\"lane\":0,"
+      "\"deferred\":false,\"pcmRef\":\"track.wav\",\"effects\":[{\"type\":19,"
+      "\"params\":[1,1,1]}]}]}]}");
+  fade_render_status(e, dir, 1);
+  CHECK(test_read_wet_stem(dir, 0, wet, N) == N);
+  const double w = 2.0 * 3.14159265358979 * 15000.0 / 48000.0;
+  const float before = cache_max_diff(live, wet, DOWN, 2400);
+  const float after = cache_max_diff(live, wet, N, UP + SETTLED);
+  printf("  15 kHz live %.2f and %.2f dB; render minus live at most %g and %g\n",
+         deg_tone_ms(live, 2400, DOWN - 2400, w),
+         deg_tone_ms(live, UP + SETTLED, N - UP - SETTLED, w), before, after);
+  CHECK(deg_tone_ms(live, 2400, DOWN - 2400, w) > -20.0);
+  CHECK(before < CACHE_TOL);
+  CHECK(after < CACHE_TOL);
+  le_engine_destroy(e);
+}
+
+/* The same on a looping lane: the print that takes over a Degrade swept
+ * down and back plays what the lane played live (SEG-130). */
+static void test_degrade_prints_as_it_plays_after_a_sweep(void) {
+  printf("test_degrade_prints_as_it_plays_after_a_sweep\n");
+  static float live[CACHE_LOOP], print[CACHE_LOOP];
+  for (int m = 0; m < 4; ++m) {
+    le_engine* e = cache_engine(LE_CACHE_DEFAULT_CAP_BYTES);
+    deg_tone_lane(e);
+    /* back to the top just past a loop top, so a whole lap plays live before
+     * the print takes over at the second top after it (#1620) */
+    const int down = 4800 + 137 * m;
+    pump_frames(e, 0.0f, 2 * CACHE_LOOP + 64 - down - cache_master_pos(e));
+    deg_set_frequency(e, 0.2f + 0.2f * (float)m);
+    pump_frames(e, 0.0f, down);
+    deg_set_frequency(e, 1.0f);
+    CHECK(cache_engaged(e, 0, 0) == 0); /* a tick: sees the new key */
+    pump_frames(e, 0.0f, CACHE_SETTLE);
+    CHECK(cache_wait_state(e, 0, 0, LE_CACHE_CACHED, 3000));
+    pump_frames(e, 0.0f, CACHE_LOOP - cache_master_pos(e));
+    CHECK(cache_engaged(e, 0, 0) == 0);
+    pump_capture(e, 0.0f, CACHE_LOOP, live);
+    CHECK(cache_engaged(e, 0, 0) == 0);
+    pump_capture(e, 0.0f, CACHE_LOOP, print);
+    CHECK(cache_engaged(e, 0, 0) == 1);
+    const double w = 2.0 * 3.14159265358979 * 15000.0 / 48000.0;
+    const double a = deg_tone_ms(live, 0, CACHE_LOOP, w);
+    const double b = deg_tone_ms(print, 0, CACHE_LOOP, w);
+    printf("  sweep %d: 15 kHz live %.2f dB, printed %.2f dB, apart %g\n", m,
+           a, b, cache_max_diff(live, print, CACHE_LOOP, 0));
+    CHECK(a > -20.0);
+    CHECK(cache_max_diff(live, print, CACHE_LOOP, 0) < CACHE_TOL);
+    le_engine_destroy(e);
+  }
+}
+
+/* An input too large for the Degrade's envelope (its depth up, so the
+ * envelope moves the period) leaves the period at 1 and the phase a
+ * number, so every take reads inside the step table. */
+static void test_degrade_huge_input_keeps_its_period(void) {
+  printf("test_degrade_huge_input_keeps_its_period\n");
+  float v[LE_LX_DEGRADE_PARAMS] = {
+      1.0f, 0.0f, 0.0f, 0.0f, 0.5f, 1.0f, 0.5f, 0.75f, 0.0f,
+      0.5f, 0.0f, 0.5f, 0.33f, 0.33f, 1.0f, 1.0f, 0.5f};
+  static le_lx_degrade d;
+  le_lx_degrade_prepare(&d, 48000.0f, v, 1u);
+  int ok = 1;
+  for (int i = 0; i < 48000; ++i) {
+    if (i % LE_LX_DEGRADE_BLOCK == 0) le_lx_degrade_begin(&d);
+    float l = (i & 1) ? 3e38f : -3e38f, r = l;
+    le_lx_degrade_tick(&d, &l, &r);
+    ok &= d.per >= 1.0f && d.per <= d.per_max && d.ph == d.ph &&
+          d.ph >= -1.0f && d.ph <= d.per_max;
+  }
+  printf("  period %g, phase %g\n", d.per, d.ph);
+  CHECK(ok);
+}
+
+/* The degrade at 96 kHz sounds as it does at 48 kHz: it runs at 48 kHz
+ * between half-bands. A 1 kHz tone through it at each hold the tone
+ * passes, the top of the range (where 48 kHz holds every sample) too, is
+ * read in three parts against the 1 kHz it keeps: below 20 kHz the tone
+ * comes out within 0.5 dB of 48 kHz's and the rest (the hold's images and
+ * folds) within 1 dB, and above 20 kHz there is no more than 48 kHz has
+ * between 20 and 24 kHz, give or take 1 dB. Under -60 dB of the tone the
+ * half-bands' stopband sets the floor (-63 to -84 dB here), so the parts
+ * only need to be under it there. The holds put no strong image between
+ * 20 and 24 kHz, where the half-bands roll off. The dry path (mix 0) comes
+ * out the reported latency late, to a frame. */
+typedef struct deg_parts {
+  double tone; /* the 1 kHz component, dB */
+  double rest; /* the rest below 20 kHz, dB under the tone */
+  double above; /* above 20 kHz, dB under the tone */
+} deg_parts;
+
+/* [y] through a 4th-order Butterworth at 20 kHz (bilinear) run twice,
+ * high-pass with [hp], its power from frame [from] on. */
+static double deg_band(const float* y, int n, int from, int sr, int hp) {
+  double z[4][2] = {{0}};
+  const double k = tan(3.14159265358979 * 20000.0 / (double)sr);
+  const double q[2] = {0.5411961, 1.3065630};
+  double e = 0.0;
+  for (int i = 0; i < n; ++i) {
+    double v = y[i];
+    for (int s2 = 0; s2 < 4; ++s2) {
+      const double qq = q[s2 & 1];
+      const double nrm = 1.0 / (1.0 + k / qq + k * k);
+      const double b0 = hp ? nrm : k * k * nrm;
+      const double b1 = hp ? -2.0 * nrm : 2.0 * k * k * nrm;
+      const double a1 = 2.0 * (k * k - 1.0) * nrm;
+      const double a2 = (1.0 - k / qq + k * k) * nrm;
+      const double o = b0 * v + z[s2][0];
+      z[s2][0] = b1 * v - a1 * o + z[s2][1];
+      z[s2][1] = b0 * v - a2 * o;
+      v = o;
+    }
+    if (i >= from) e += v * v;
+  }
+  return e / (double)(n - from);
+}
+
+static deg_parts deg_tone(int sr, float hold) {
+  const int n = sr, from = sr / 10; /* 900 whole cycles from [from] */
+  float* x = (float*)malloc(sizeof(float) * (size_t)n);
+  float* y = (float*)malloc(sizeof(float) * (size_t)n);
+  for (int i = 0; i < n; ++i) {
+    x[i] = 0.3f * sinf(2.0f * 3.14159265f * 1000.0f * (float)i / (float)sr);
+  }
+  float p[LE_FX_PARAMS] = {0};
+  p[0] = hold;
+  p[1] = 1.0f;
+  p[2] = 1.0f;
+  color_run(LE_FX_DEGRADE, p, sr, x, y, NULL, n);
+  double re = 0.0, im = 0.0;
+  for (int i = from; i < n; ++i) {
+    const double w = 2.0 * 3.14159265358979 * 1000.0 * i / sr;
+    re += y[i] * cos(w);
+    im += y[i] * sin(w);
+  }
+  const double amp = 2.0 * sqrt(re * re + im * im) / (double)(n - from);
+  const double tone = amp * amp / 2.0;
+  const double below = deg_band(y, n, from, sr, 0);
+  const double above = deg_band(y, n, from, sr, 1);
+  deg_parts r;
+  r.tone = 10.0 * log10(tone + 1e-30);
+  r.rest = 10.0 * log10(fmax(below - tone, 0.0) / tone + 1e-30);
+  r.above = 10.0 * log10(above / tone + 1e-30);
+  free(x);
+  free(y);
+  return r;
+}
+
+static void test_degrade_at_96k_sounds_as_48k(void) {
+  printf("test_degrade_at_96k_sounds_as_48k\n");
+  const float holds[4] = {0.3f, 0.5f, 0.6f, 1.0f};
+  for (int h = 0; h < 4; ++h) {
+    const deg_parts a = deg_tone(48000, holds[h]);
+    const deg_parts b = deg_tone(96000, holds[h]);
+    printf("  hold %.1f: tone %.2f / %.2f dB, the rest below 20 kHz %.1f / "
+           "%.1f dB, above %.1f / %.1f dB\n",
+           holds[h], a.tone, b.tone, a.rest, b.rest, a.above, b.above);
+    CHECK(fabs(b.tone - a.tone) < 0.5);
+    CHECK(fabs(b.rest - a.rest) < 1.0 || (b.rest < -60.0 && a.rest < -60.0));
+    CHECK(b.above < a.above + 1.0 || b.above < -60.0);
+  }
+  /* the dry path's delay is the reported latency */
+  le_fx_state* fx = dyn_state(LE_FX_DEGRADE, 96000);
+  const int lat = le_fx_added_latency(fx, 0, LE_FX_DEGRADE, 96000);
+  dyn_free(fx);
+  enum { M = 256 };
+  float x[M] = {0}, y[M];
+  for (int i = 0; i < M; ++i) {
+    x[i] = 0.5f * sinf(2.0f * 3.14159265f * 500.0f * (float)i / 96000.0f);
+  }
+  float p[LE_FX_PARAMS] = {0};
+  color_run(LE_FX_DEGRADE, p, 96000, x, y, NULL, M);
+  int best = 0;
+  double bd = 1e30;
+  for (int d = 0; d < 32; ++d) {
+    double e = 0.0;
+    for (int i = 64; i < M; ++i) {
+      const double u = (double)y[i] - x[i - d];
+      e += u * u;
+    }
+    if (e < bd) {
+      bd = e;
+      best = d;
+    }
+  }
+  printf("  latency %d, the dry comes %d late\n", lat, best);
+  CHECK(lat > 0 && abs(best - lat) <= 1);
+  fx = dyn_state(LE_FX_DEGRADE, 48000);
+  CHECK(le_fx_added_latency(fx, 0, LE_FX_DEGRADE, 48000) == 0);
+  dyn_free(fx);
+}
+
+/* Every live chain owner has its own number, whatever hop seed it shares
+ * (le_fx_*_owner_id): the lanes, the buses, the monitors, the all-tracks
+ * instances and the output buses. */
+static void test_fx_owner_ids_differ(void) {
+  printf("test_fx_owner_ids_differ\n");
+  le_engine* e = le_engine_create();
+  enum {
+    N = LE_MAX_TRACKS * (LE_MAX_LANES + 1) + LE_MAX_MONITORED_INPUTS +
+        2 * LE_MAX_OUTPUT_BUSES
+  };
+  static int32_t ids[N];
+  int n = 0;
+  for (int t = 0; t < LE_MAX_TRACKS; ++t) {
+    for (int l = 0; l < LE_MAX_LANES; ++l) {
+      ids[n++] = e->tracks[t].lanes[l].fx.owner_id;
+    }
+    ids[n++] = e->tracks[t].bus.fx.owner_id;
+  }
+  for (int c = 0; c < LE_MAX_MONITORED_INPUTS; ++c) {
+    ids[n++] = e->monitors[c].fx.owner_id;
+  }
+  for (int k = 0; k < LE_MAX_OUTPUT_BUSES; ++k) {
+    ids[n++] = e->all_tracks_fx[k].owner_id;
+    ids[n++] = e->outputs[k].fx.fx.owner_id;
+  }
+  CHECK(n == N);
+  int dup = 0;
+  for (int i = 0; i < n; ++i) {
+    for (int j = i + 1; j < n; ++j) dup += ids[i] == ids[j];
+  }
+  printf("  %d owners, %d sharing a number\n", n, dup);
+  CHECK(dup == 0);
+  /* live input 0 and track 1's lane 0 share a hop seed */
+  CHECK(e->monitors[0].fx.hop_seed == e->tracks[1].lanes[0].fx.hop_seed);
+  CHECK(e->monitors[0].fx.owner_id != e->tracks[1].lanes[0].fx.owner_id);
+  /* daw_export writes these numbers into an exported plugin's state
+   * (device_chain_test.dart checks the same ones). */
+  CHECK(le_fx_lane_owner_id(3, 2) == 26 && le_fx_lane_owner_id(7, 7) == 63);
+  CHECK(le_fx_bus_owner_id(0) == 64 && le_fx_bus_owner_id(3) == 67);
+  CHECK(le_fx_monitor_owner_id(0) == 72 && le_fx_monitor_owner_id(3) == 75);
+  /* The owner numbers' names leave the API's le_fx_owner values alone: a
+   * caller outside C (the app) passes those as numbers. */
+  CHECK(LE_FX_OWNER_LANE == 0 && LE_FX_OWNER_TRACK == 1 &&
+        LE_FX_OWNER_MONITOR == 2 && LE_FX_OWNER_ALL_TRACKS == 3 &&
+        LE_FX_OWNER_OUTPUT == 4);
+  le_engine_destroy(e);
+}
+
+static void run_color_tests(void) {
+  test_color_matches_the_reference();
+  test_color_holds_level_at_every_rate();
+  test_color_generators();
+  test_fx_owner_ids_differ();
+  test_color_seeds_are_apart();
+  test_degrade_swept_to_the_top_plays_as_fresh();
+  test_degrade_prints_as_it_plays_after_a_sweep();
+  test_degrade_renders_as_it_plays_after_a_sweep();
+  test_degrade_huge_input_keeps_its_period();
+  test_degrade_at_96k_sounds_as_48k();
+}

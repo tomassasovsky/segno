@@ -8,6 +8,7 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/appliance/appliance_host.dart';
 import 'package:segno/audio_setup/cubit/monitor_cubit.dart';
+import 'package:segno/control/control.dart';
 import 'package:segno/instruments/view/computer_keys_host.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
@@ -49,7 +50,7 @@ MonitorCubit rigMonitors(InstrumentsRig rig) => MonitorCubit(
 
 /// Pumps Audio routing opened on Instruments over [rig] at console size,
 /// the appliance's build when [appliance], with the Live presets of
-/// [ableton] when given.
+/// [ableton] when given, and the pedal assignments of [control].
 Future<void> pumpInstruments(
   WidgetTester tester,
   InstrumentsRig rig, {
@@ -57,6 +58,7 @@ Future<void> pumpInstruments(
   MonitorCubit? monitors,
   AbletonLibraryRepository? ableton,
   bool computerKeys = false,
+  ControlCubit? control,
 }) async {
   tester.view
     ..physicalSize = const Size(1920, 1080)
@@ -90,6 +92,7 @@ Future<void> pumpInstruments(
           BlocProvider<LooperBloc>.value(value: bloc),
           BlocProvider.value(value: monitorCubit),
           BlocProvider.value(value: notices),
+          if (control != null) BlocProvider.value(value: control),
         ],
         child: MaterialApp(
           // The computer-key host only when a test asks for it, so key

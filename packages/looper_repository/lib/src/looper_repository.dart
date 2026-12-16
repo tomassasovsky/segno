@@ -231,7 +231,7 @@ class LooperRepository {
         if (importing != null)
           for (final _ in importing) 0
         else
-          for (final track in s.tracks) _progressOf(track),
+          for (final track in s.tracks) _progressOf(track, s),
       ],
       captures: [
         if (importing != null)
@@ -252,12 +252,20 @@ class LooperRepository {
     _playheads.add(next);
   }
 
-  /// [track]'s position as a share of its length ([Playhead.tracks]). While
-  /// the take records it is the share of the take's target, `0` with none
-  /// (#1936): the write head is no position to play against.
-  static double _progressOf(TrackSnapshot track) {
+  /// [track]'s position as a share of its length ([Playhead.tracks]).
+  ///
+  /// A take over a running master loop reads the loop's position: the
+  /// engine writes it at the master's phase (its write head is the master
+  /// position plus whole laps), so a take begun mid-loop shows where the
+  /// loop is rather than counting from its press. Free and Song keep no
+  /// master, so their takes, and a first take defining the loop, read the
+  /// share of the take's target, `0` with none (#1936).
+  static double _progressOf(TrackSnapshot track, EngineSnapshot s) {
     if (track.state == engine.TrackState.recording) {
-      return _captureOf(track).progress;
+      final loop = s.masterLengthFrames;
+      return loop > 0
+          ? (track.positionFrames % loop) / loop
+          : _captureOf(track).progress;
     }
     return track.lengthFrames > 0
         ? (track.positionFrames / track.lengthFrames).clamp(0.0, 1.0)
@@ -4489,7 +4497,12 @@ class LooperRepository {
   ///
   /// With no [channels] (a second Clear all on a rig already empty) nothing
   /// is erased, so the last group stays undoable (#1642).
-  EngineResult clearAll(Iterable<int> channels) {
+  EngineResult clearAll(Iterable<int> channels) =>
+      _clearTracks(channels, all: true);
+
+  /// Clears [channels] as one undoable clear: a Clear all's ([all]), or the
+  /// tracks a looper mode cannot take ([clearLooperModeBlock]).
+  EngineResult _clearTracks(Iterable<int> channels, {required bool all}) {
     if (_transportReserved) return EngineResult.notReady;
     _pendingClearGroupUndo = const {};
     if (channels.isEmpty) return EngineResult.ok;
@@ -4505,7 +4518,7 @@ class LooperRepository {
       }
       cleared.add(channel);
     }
-    _formClearGroup(cleared, all: true, refused: refused);
+    _formClearGroup(cleared, all: all, refused: refused);
     return result;
   }
 
@@ -10731,6 +10744,65 @@ class LooperRepository {
   LooperModeGate looperModeGate(LooperMode mode) => _intendRunning
       ? _engine.looperModeGate(mode.toEngine).toRepo
       : LooperModeGate.open;
+
+  /// [looperModeGate] with the tracks behind it: the tracks to clear when
+  /// the lengths do not fit (the engine's fewest), the tracks capturing
+  /// (none while a count-in runs: it is cancelled before any take ends), or
+  /// the tracks with an armed action.
+  LooperModeBlock looperModeBlock(LooperMode mode) {
+    final gate = looperModeGate(mode);
+    return LooperModeBlock(
+      gate,
+      channels: switch (gate) {
+        LooperModeGate.spans => _engine.looperModeUnfit(mode.toEngine),
+        LooperModeGate.capturing when state.transport.countingIn => const [],
+        LooperModeGate.capturing => [
+          for (final track in state.tracks)
+            if (track.isCapturing) track.channel,
+        ],
+        LooperModeGate.queued => [
+          for (final track in state.tracks)
+            if (track.pending) track.channel,
+        ],
+        LooperModeGate.open || LooperModeGate.playing => const [],
+      },
+    );
+  }
+
+  /// Runs the one action that clears what blocks [mode], and returns the
+  /// block it acted on.
+  ///
+  /// Lengths that do not fit: the block's tracks are cleared as one clear,
+  /// so one [undo] restores them together (refused by the engine while the
+  /// mode they do not fit is in force). A take: a count-in is cancelled, and
+  /// with none running each capture ends as the record control's Stop ends
+  /// it, kept, where Record timing puts its end (a take whose end is already
+  /// armed is left to end: a second Stop would drop that end). An armed
+  /// action: every arm is withdrawn.
+  /// An open or playing gate has nothing to clear. The mode is not switched
+  /// here: a capture ends later, so the caller switches once
+  /// [looperModeGate] opens.
+  LooperModeBlock clearLooperModeBlock(LooperMode mode) {
+    final block = looperModeBlock(mode);
+    switch (block.gate) {
+      case LooperModeGate.spans:
+        _clearTracks(block.channels, all: false);
+      case LooperModeGate.capturing:
+        cancelCountIn();
+        for (final track in state.tracks) {
+          if (block.channels.contains(track.channel) && !track.pending) {
+            stopRecordControl(channel: track.channel);
+          }
+        }
+      case LooperModeGate.queued:
+        for (final channel in block.channels) {
+          cancelArm(channel: channel);
+        }
+      case LooperModeGate.open || LooperModeGate.playing:
+        break;
+    }
+    return block;
+  }
 
   /// Crowns [channel] the primary track — the explicit timing handoff (D18).
   /// Held until the next start when the engine is not running (see

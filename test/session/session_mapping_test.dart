@@ -1832,6 +1832,7 @@ void main() {
               NoteRemap(trigger: RemapTrigger.note, number: 36, notes: [48]),
             ],
           ),
+          buttonNotes: [48, 55, 64],
         ),
         // A Live device's sound (SEG-109): its values, not the preset file.
         Instrument(

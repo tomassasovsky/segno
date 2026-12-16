@@ -52,6 +52,95 @@ void main() {
       expect(find.text('0.0 dB'), findsNWidgets(3));
     });
 
+    testWidgets('the Harmonizer shows what its mode reads, and follows the '
+        'mode', (tester) async {
+      final params = TrackEffectType.harmonizer.params;
+      Finder param(String key) {
+        final index = params.indexWhere((p) => p.key == key);
+        return find.byKey(Key('fx_pedal_param_$index'));
+      }
+
+      final scale = BuiltInEffect(type: TrackEffectType.harmonizer);
+      await pump(tester, scale);
+
+      expect(param('harm_key'), findsOneWidget);
+      expect(param('voice_1_interval'), findsOneWidget);
+      expect(param('voice_1_chord_interval'), findsNothing);
+      expect(param('harm_source'), findsNothing);
+
+      await pump(
+        tester,
+        BuiltInEffect(
+          type: TrackEffectType.harmonizer,
+          params: [0, ...scale.params.skip(1)],
+        ),
+      );
+
+      expect(param('harm_mode'), findsOneWidget);
+      expect(param('harm_key'), findsNothing);
+      expect(param('harm_scale'), findsNothing);
+      expect(param('voice_1_interval'), findsNothing);
+      expect(param('voice_1_chord_interval'), findsOneWidget);
+      expect(param('harm_source'), findsOneWidget);
+      expect(find.text('Chords from'), findsOneWidget);
+    });
+
+    testWidgets("a tap on the Harmonizer's mode keeps what the other mode "
+        'sings', (tester) async {
+      final params = TrackEffectType.harmonizer.params;
+      int indexOf(String key) => params.indexWhere((p) => p.key == key);
+      // Scale, with every control off its default.
+      var effect = BuiltInEffect(
+        type: TrackEffectType.harmonizer,
+        params: [
+          for (final p in params)
+            if (p.defaultValue > 0.5) 0.25 else 0.75,
+        ]..[indexOf('harm_mode')] = 1,
+      );
+      final start = effect.params;
+      await tester.pumpApp(
+        StatefulBuilder(
+          builder: (context, setState) => Center(
+            child: FxPedalColumn(
+              effect: effect,
+              onTogglePower: () {},
+              onParam: (index, value) => setState(
+                () => effect = effect.copyWith(
+                  params: [...effect.params]..[index] = value,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      Future<void> pick(int mode) async {
+        // Buttons when the names fit, else a dropdown: the test font is wide,
+        // and another suite in the same run may have loaded the real one.
+        final dropdown = find.byKey(const Key('fx_choice_harm_mode'));
+        if (dropdown.evaluate().isNotEmpty) {
+          await tester.tap(dropdown);
+          await tester.pumpAndSettle();
+        }
+        await tester.tap(find.byKey(Key('fx_choice_harm_mode_$mode')));
+        await tester.pumpAndSettle();
+      }
+
+      await pick(0);
+      expect(
+        find.byKey(Key('fx_pedal_param_${indexOf('voice_1_interval')}')),
+        findsNothing,
+      );
+      expect(effect.params, [...start]..[indexOf('harm_mode')] = 0);
+
+      await pick(1);
+      expect(
+        find.byKey(Key('fx_pedal_param_${indexOf('voice_1_interval')}')),
+        findsOneWidget,
+      );
+      expect(effect.params, start);
+    });
+
     testWidgets('an EQ that is not a rack module shows every parameter', (
       tester,
     ) async {

@@ -4,6 +4,8 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/backing/model/backing_mix.dart';
 import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/control/binding/owned_value_control.dart';
+import 'package:segno/instruments/application/instrument_settings.dart';
+import 'package:segno/instruments/model/instrument_param.dart';
 import 'package:segno/looper/application/backing_settings.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/model/click_mode.dart';
@@ -19,8 +21,8 @@ import 'package:segno/looper/model/record_timing.dart';
 /// its lifetime alone.
 typedef _Origin = ({SettingLifetime lifetime, int revision});
 
-/// The backing owners' origin; null fields when the port has no backing.
-typedef _BackingOrigin = ({SettingLifetime? lifetime, int? revision});
+/// The origin of an owner the port may be without; its fields are then null.
+typedef _OptionalOrigin = ({SettingLifetime? lifetime, int? revision});
 
 /// Every family's lifetime, in the order the targets are retired.
 typedef _Lifetimes = ({
@@ -34,6 +36,7 @@ typedef _Lifetimes = ({
   SettingLifetime clickVolume,
   SettingLifetime? backingMix,
   SettingLifetime? clickPan,
+  SettingLifetime? instruments,
 });
 
 /// [OwnedValueControl] over the owned families' controller ports: the one
@@ -51,6 +54,7 @@ class OwnedValuePort implements OwnedValueControl {
     required this._recordTiming,
     required this._fade,
     this._backing,
+    this._instruments,
   });
 
   final LooperRepository _looper;
@@ -67,6 +71,14 @@ class OwnedValuePort implements OwnedValueControl {
   /// backing targets never resolve.
   final BackingSettings? _backing;
 
+  /// The instruments' owner (#1197); without it their parameters never
+  /// resolve.
+  final InstrumentSettings? _instruments;
+
+  /// The instrument parameters a controller has read an origin for: what a
+  /// new lifetime retires, since a Session can take the instruments away.
+  final _instrumentOrigins = <InstrumentParamTarget>{};
+
   /// The families' accepted read models now.
   OwnedValueSnapshots get snapshots => OwnedValueSnapshots(
     clickVolume: _clickVolume.clickVolume,
@@ -82,7 +94,16 @@ class OwnedValuePort implements OwnedValueControl {
   );
 
   @override
-  double? read(OwnedValueTarget target) => snapshots.read(target);
+  double? read(OwnedValueTarget target) => switch (target) {
+    InstrumentParamTarget() => switch (_instruments?.paramOf(_at(target))) {
+      final setting? => target.fromDomain(setting),
+      null => null,
+    },
+    _ => snapshots.read(target),
+  };
+
+  static InstrumentParam _at(InstrumentParamTarget target) =>
+      (instrument: target.instrument, key: target.param);
 
   /// Fixed scopes stay structurally present during owner recovery: their
   /// refused release stays owed, while new acquisitions still need
@@ -97,10 +118,15 @@ class OwnedValuePort implements OwnedValueControl {
             RecordTimingValueTarget(:final address) => address.isValid,
             _ => false,
           }) ||
-      snapshots.resolves(target);
+      read(target) != null;
 
   @override
-  Object origin(OwnedValueTarget target) => switch (target) {
+  Object origin(OwnedValueTarget target) {
+    if (target is InstrumentParamTarget) _instrumentOrigins.add(target);
+    return _originOf(target);
+  }
+
+  Object _originOf(OwnedValueTarget target) => switch (target) {
     ClickVolumeTarget() => _clickVolume.clickVolumeLifetime,
     ClickModeValueTarget() => (
       lifetime: _clickMode.clickModeLifetime,
@@ -136,6 +162,10 @@ class OwnedValuePort implements OwnedValueControl {
       lifetime: _backing?.clickPanOwner.lifetime,
       revision: _backing?.clickPanOwner.revision,
     ),
+    InstrumentParamTarget() => (
+      lifetime: _instruments?.owner.lifetime,
+      revision: _instruments?.owner.revisionOf(_at(target)),
+    ),
   };
 
   Object _mixOrigin(BackingMixField field) => (
@@ -145,7 +175,7 @@ class OwnedValuePort implements OwnedValueControl {
 
   @override
   bool originCurrent(OwnedValueTarget target, Object origin) =>
-      origin == this.origin(target);
+      origin == _originOf(target);
 
   @override
   Future<bool> writeController(
@@ -249,6 +279,12 @@ class OwnedValuePort implements OwnedValueControl {
         released == null ? null : target.toDomain(released),
         origin,
       ),
+      InstrumentParamTarget() => _writeInstrument(
+        _at(target),
+        target.toDomain(value),
+        released == null ? null : target.toDomain(released),
+        origin,
+      ),
       FadeValueTarget() => _fade.setControllerDuration(
         target.channel,
         target.toDomain(value),
@@ -271,7 +307,7 @@ class OwnedValuePort implements OwnedValueControl {
   ) async {
     final owner = _backing?.mixOwner;
     if (owner == null) return false;
-    final (:lifetime, :revision) = origin as _BackingOrigin;
+    final (:lifetime, :revision) = origin as _OptionalOrigin;
     final outcome = await owner.updateController(
       (live) => set(live, value),
       address: field,
@@ -289,11 +325,30 @@ class OwnedValuePort implements OwnedValueControl {
   ) async {
     final owner = _backing?.clickPanOwner;
     if (owner == null) return false;
-    final (:lifetime, :revision) = origin as _BackingOrigin;
+    final (:lifetime, :revision) = origin as _OptionalOrigin;
     final outcome = await owner.setController(
       value,
       lifetime: lifetime!,
       revision: revision,
+      released: released,
+    );
+    return outcome.isOk;
+  }
+
+  Future<bool> _writeInstrument(
+    InstrumentParam at,
+    double setting,
+    double? released,
+    Object origin,
+  ) async {
+    final instruments = _instruments;
+    if (instruments == null) return false;
+    final (:lifetime, :revision) = origin as _OptionalOrigin;
+    final outcome = await instruments.setControllerParam(
+      at,
+      setting,
+      lifetime: lifetime!,
+      revision: revision!,
       released: released,
     );
     return outcome.isOk;
@@ -400,6 +455,13 @@ class OwnedValuePort implements OwnedValueControl {
             ),
           ),
         ],
+        if (_instruments case final instruments?)
+          instruments.owner.ordinaryChanges.listen((change) {
+            if (change.address case final InstrumentParam at) {
+              final target = InstrumentParamTarget(at.instrument, at.key);
+              add(target, read(target), superseded: true);
+            }
+          }),
         _fade.ordinaryChanges.listen((change) {
           final target = change.channel == null
               ? const DefaultFadeTarget()
@@ -450,6 +512,7 @@ class OwnedValuePort implements OwnedValueControl {
     clickVolume: _clickVolume.clickVolumeLifetime,
     backingMix: _backing?.mixOwner.lifetime,
     clickPan: _backing?.clickPanOwner.lifetime,
+    instruments: _instruments?.owner.lifetime,
   );
 
   /// Click volume's sources are reset as well, as before the port; the
@@ -477,6 +540,7 @@ class OwnedValuePort implements OwnedValueControl {
           BackingPanTarget(),
         ],
         if (before.clickPan != now.clickPan) const ClickPanTarget(),
+        if (before.instruments != now.instruments) ..._instrumentOrigins,
       ],
       invalidated: {
         if (before.clickVolume != now.clickVolume) const ClickVolumeTarget(),

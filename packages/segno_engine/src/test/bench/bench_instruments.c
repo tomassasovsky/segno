@@ -33,7 +33,9 @@
  *             port can carry. Run three ways: without instruments or MIDI
  *             (the base), as described, and with a ring-full burst in
  *             every period (255 messages on every port and 256 control
- *             note-offs). Reported with p99.9 and the count of periods over
+ *             note-offs). The last two again with a Harmonizer that sings on
+ *             MIDI's chord (SEG-85), where the burst's notes keep changing
+ *             the chord. Reported with p99.9 and the count of periods over
  *             the budget ("late").
  *   routing   8 instruments, one per port, each with 32 remaps: 24 note
  *             remaps on channel 16 that nothing matches and 8 CC 20 remaps,
@@ -50,7 +52,8 @@
  *
  * The proxy gates what this plan adds to the joint period (plan D2, "the
  * proxy gate"): the instruments' share (with dense MIDI, minus the base)
- * and the burst's increment, not the total, which is mostly the looper, the
+ * and the burst's increment, with and without a Harmonizer on MIDI (each
+ * against its own dense run), not the total, which is mostly the looper, the
  * monitors and the read head and moves with every change on master on a runner
  * that is not the appliance. The total is printed for reference; the Pi set
  * gates it.
@@ -74,6 +77,7 @@
 #include <sys/syscall.h>
 #endif
 
+#include "engine_private.h"
 #include "engine_read_head.h"
 #include "le_midi_port.h"
 #include "segno_engine_api.h"
@@ -395,15 +399,49 @@ static void route_load_setup(le_engine* e, bench_capture* caps, int32_t patch) {
 /* The MIDI a joint period carries. */
 typedef enum { kMidiNone, kMidiDense, kMidiBurst } midi_load;
 
+/* A burst's note messages on one port, below 0 for a Note Off: seven keys go
+ * down, then a loop of 24 presses and releases runs, in which every message
+ * changes the chord and leaves five or six different notes with some doubled
+ * (the most work a note can make), and at the end all keys go up, so the next
+ * port's do the same. Of a period's 1024, 928 change the chord and 936 leave
+ * such notes. */
+enum { kChordNotes = 128 };
+static void bench_chord_notes(int8_t notes[kChordNotes]) {
+  static const int8_t keys[7] = {48, 67, 63, 60, 76, 62, 52};
+  static const int8_t loop[24] = {58, 64,  -76, -63, 51,  -58, 70,  76,
+                                  -52, -51, 75, 52,  51,  -70, 58,  -51,
+                                  -52, -58, 70, 52,  -64, -75, 63,  -70};
+  int8_t down[128] = {0};
+  int n = 0, held = 0;
+  for (int at = 0; n < kChordNotes; ++at) {
+    int8_t note = at < 7 ? keys[at] : loop[(at - 7) % 24];
+    if (n + held + 2 > kChordNotes) { /* a key up for each message left */
+      for (note = 0; !down[note];) ++note;
+      note = (int8_t)-note;
+    }
+    down[note > 0 ? note : -note] = note > 0;
+    held += note > 0 ? 1 : -1;
+    notes[n++] = note;
+  }
+}
+
 /* One period's MIDI, queued before the callback (untimed: the MIDI threads
  * and the control thread carry the posting): `per_port` messages on every
  * port, cycling Note On, Note Off, CC 7 and CC 20 at 0, and `control`
- * control note-offs. */
+ * control note-offs. With [chords] the notes are those (bench_chord_notes)
+ * instead. */
 static void route_load_post(le_engine* e, bench_capture* caps, size_t k,
-                            int32_t per_port, uint32_t control) {
+                            int32_t per_port, uint32_t control,
+                            const int8_t* chords) {
   for (int32_t p = 0; p < kRoutePorts; ++p) {
     for (int32_t i = 0; i < per_port; ++i) {
       const uint8_t note = (uint8_t)(60 + (i % 40));
+      if (chords != NULL && i % 4 < 2) {
+        const int8_t key = chords[i / 4 * 2 + i % 4];
+        le_midi_sink_push(&caps[p].sink, key > 0 ? 0x90 : 0x80,
+                          (uint8_t)(key > 0 ? key : -key), 100, k);
+        continue;
+      }
       switch (i % 4) {
         case 0: le_midi_sink_push(&caps[p].sink, 0x90, note, 100, k); break;
         case 1: le_midi_sink_push(&caps[p].sink, 0x80, note, 0, k); break;
@@ -417,9 +455,12 @@ static void route_load_post(le_engine* e, bench_capture* caps, size_t k,
   }
 }
 
-/* The joint worst case: everything the period may have to carry at once. */
+/* The joint worst case: everything the period may have to carry at once. With
+ * [chords], input 1 also runs a Harmonizer that sings on MIDI's chord, and a
+ * burst's notes keep changing it. */
 static stats run_joint(const bench_opts* o, int32_t patch, int32_t voices,
-                       midi_load midi, const float* src, int32_t frames) {
+                       midi_load midi, int chords, const float* src,
+                       int32_t frames) {
   enum { kInputs = 8, kLanesPerTrack = 8 };
   rig r;
   if (!rig_create_io(&r, o, kLanesPerTrack, src, frames, kInputs)) {
@@ -433,6 +474,12 @@ static stats run_joint(const bench_opts* o, int32_t patch, int32_t voices,
       fprintf(stderr, "joint monitor %d failed\n", c);
       exit(3);
     }
+  }
+  if (chords) {
+    le_engine_set_monitor_input_fx(r.e, 0, 1, LE_FX_HARMONIZER);
+    le_engine_set_monitor_input_fx_param(r.e, 0, 1, 0, 0.0f);  /* Auto */
+    le_engine_set_monitor_input_fx_param(r.e, 0, 1, 26, 1.0f); /* MIDI */
+    le_engine_set_monitor_input_fx_count(r.e, 0, 2);
   }
   for (int k = 0; k < 50; ++k) le_engine_process(r.e, r.out, r.in, (uint32_t)o->period);
   /* the read head reads one copy per track (8 x frames floats), each lane of
@@ -457,13 +504,16 @@ static stats run_joint(const bench_opts* o, int32_t patch, int32_t voices,
                          : midi == kMidiDense ? 4
                                               : 0;
   const uint32_t control = midi == kMidiBurst ? 256u : midi == kMidiDense ? 8u : 0u;
+  int8_t chord_notes[kChordNotes];
+  bench_chord_notes(chord_notes);
   const size_t periods = (size_t)(o->seconds * o->rate / o->period);
   double* t = (double*)malloc(sizeof(double) * (periods ? periods : 1));
   le_snapshot* snap = (le_snapshot*)calloc(1, sizeof(le_snapshot));
   int64_t base = 0;
   rt_enter();
   for (size_t k = 0; k < periods; ++k) {
-    route_load_post(r.e, caps, k, per_port, control);
+    route_load_post(r.e, caps, k, per_port, control,
+                    chords && midi == kMidiBurst ? chord_notes : NULL);
     const double a = now_us();
     le_engine_process(r.e, r.out, r.in, (uint32_t)o->period);
     head_period(heads, lanes, kLanesPerTrack, frames, base, o->period, 8.0, acc);
@@ -477,6 +527,10 @@ static stats run_joint(const bench_opts* o, int32_t patch, int32_t voices,
   if (snap->instrument_voices[0] != voices || snap->midi_in_overflows != 0u) {
     fprintf(stderr, "routing load disturbed the voices (%d) or overflowed (%u)\n",
             snap->instrument_voices[0], snap->midi_in_overflows);
+    exit(3);
+  }
+  if (chords != (atomic_load(&r.e->a_chords_asked) != 0u)) {
+    fprintf(stderr, "the Harmonizer does not sing on MIDI\n");
     exit(3);
   }
   free(snap);
@@ -666,19 +720,27 @@ int main(int argc, char** argv) {
   printf("\n## joint (8 x 8 lanes + 8 monitored inputs with reverb + read head 8x\n"
          "## + 32 voices + dense MIDI; the burst adds a full ring on every port)\n\n");
   print_tail_header();
-  const stats joint_base = run_joint(&o, costliest_melodic, 0, kMidiNone, src, frames);
+  const stats joint_base = run_joint(&o, costliest_melodic, 0, kMidiNone, 0, src, frames);
   print_tail_row("joint without instruments", joint_base);
-  const stats joint = run_joint(&o, costliest_melodic, 32, kMidiDense, src, frames);
+  const stats joint = run_joint(&o, costliest_melodic, 32, kMidiDense, 0, src, frames);
   print_tail_row("joint worst case", joint);
-  const stats joint_burst = run_joint(&o, costliest_melodic, 32, kMidiBurst, src, frames);
+  const stats joint_burst = run_joint(&o, costliest_melodic, 32, kMidiBurst, 0, src, frames);
   print_tail_row("joint + ring-full MIDI burst", joint_burst);
+  const stats sung = run_joint(&o, costliest_melodic, 32, kMidiDense, 1, src, frames);
+  print_tail_row("joint + Harmonizer on MIDI", sung);
+  const stats sung_burst = run_joint(&o, costliest_melodic, 32, kMidiBurst, 1, src, frames);
+  print_tail_row("the same + ring-full burst", sung_burst);
   const double share_p50 = joint.p50 - joint_base.p50;
   const double burst_p50 = joint_burst.p50 - joint.p50;
   const double burst_p999 = joint_burst.p999 - joint.p999;
+  const double sung_p50 = sung_burst.p50 - sung.p50;
+  const double sung_p999 = sung_burst.p999 - sung.p999;
   printf("\n- instruments' share of the joint period, p50: %.1f us (%.1f%%)\n"
-         "- the MIDI burst's increment, p50: %.1f us (%.1f%%), p99.9: %.1f us\n",
+         "- the MIDI burst's increment, p50: %.1f us (%.1f%%), p99.9: %.1f us\n"
+         "- the same with a Harmonizer on MIDI, p50: %.1f us (%.1f%%), p99.9: %.1f us\n",
          share_p50, 100.0 * share_p50 / g_budget_us, burst_p50,
-         100.0 * burst_p50 / g_budget_us, burst_p999);
+         100.0 * burst_p50 / g_budget_us, burst_p999, sung_p50,
+         100.0 * sung_p50 / g_budget_us, sung_p999);
   free(src);
   printf("\n- peak RSS: %.0f MiB\n\n", peak_rss_bytes() / 1048576.0);
 
@@ -696,6 +758,8 @@ int main(int argc, char** argv) {
             100.0 * share_p50 / g_budget_us, 7.5, 1);
       judge("MIDI burst increment p50 <= 10% of period",
             100.0 * burst_p50 / g_budget_us, 10.0, 1);
+      judge("MIDI burst increment with a Harmonizer on MIDI p50 <= 10% of period",
+            100.0 * sung_p50 / g_budget_us, 10.0, 1);
     } else {
       judge("32 voices p99.9 <= 15% of period", 100.0 * p999_32 / g_budget_us, 15.0, 1);
       judge("64 voices p99.9 <= 30% of period", 100.0 * p999_64 / g_budget_us, 30.0, 1);
@@ -704,6 +768,8 @@ int main(int argc, char** argv) {
       judge("joint worst case: no period over the budget", (double)joint.over, 0.0, 1);
       judge("MIDI burst increment p99.9 <= 20% of period",
             100.0 * burst_p999 / g_budget_us, 20.0, 1);
+      judge("MIDI burst increment with a Harmonizer on MIDI p99.9 <= 20% of period",
+            100.0 * sung_p999 / g_budget_us, 20.0, 1);
     }
     printf("## verdict (%s thresholds)\n\n", o.proxy ? "arm64 proxy" : "Pi 5");
     int failed = 0;
