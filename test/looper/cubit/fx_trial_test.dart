@@ -107,6 +107,24 @@ void main() {
     expect(cubit.state.trying, isNull);
   });
 
+  test('Stop restores the chain when its room was used meanwhile', () async {
+    await audition(reverb);
+    when(() => repository.fxRoomNs).thenReturn(-1);
+    when(() => repository.fxGrowthNs(any())).thenAnswer(
+      (call) =>
+          (call.positionalArguments.first as Map<FxAddress, List<TrackEffect>>)
+                  .values
+                  .single
+                  .length ==
+              2
+          ? 100
+          : 0,
+    );
+
+    expect((await cubit.stopTrial()).status, FxEditStatus.applied);
+    expect(ids(), ['first', 'second']);
+  });
+
   test('a save during a trial writes the chain without it', () async {
     await audition(reverb);
     await persistence.saveConfirmed(address, settings);

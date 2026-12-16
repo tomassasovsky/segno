@@ -200,19 +200,24 @@ class FxCubit({
   /// Puts [next] on the engine in place of [live] at [address] and waits for
   /// the audio callback to take it: null once it has, else why it did not.
   /// The trials [next] leaves out are over then; [trial] is the one it
-  /// carries, if any.
+  /// carries, if any. [weigh] is false for a write that only takes a trial
+  /// off: the chain from before it always comes back, even when the room it
+  /// had was used meanwhile.
   Future<FxEditStatus?> _writeChain(
     FxAddress address,
     List<TrackEffect> live,
     List<TrackEffect> next, {
     FxTrial? trial,
     void Function()? onConfirmed,
+    bool weigh = true,
   }) async {
     final generation = _repository.mixGeneration;
     final session = _repository.sessionRevision;
     // Admission (#887, Architecture 10): an edit that adds processing must
     // fit what is left; one that removes it always lands.
-    if (_overBudget(address, live, next)) return FxEditStatus.overBudget;
+    if (weigh && _overBudget(address, live, next)) {
+      return FxEditStatus.overBudget;
+    }
     final ended = _persistence.trialsAt(address);
     final ticket = _persistence.beginPending();
     var confirmed = false;
@@ -336,7 +341,7 @@ class FxCubit({
       _showNoTrial(address);
       return const FxEditResult(FxEditStatus.unchanged);
     }
-    final failed = await _writeChain(address, live, current);
+    final failed = await _writeChain(address, live, current, weigh: false);
     return FxEditResult(failed ?? FxEditStatus.applied);
   }
 

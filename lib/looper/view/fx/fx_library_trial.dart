@@ -161,16 +161,27 @@ class FxTestStatus extends StatelessWidget {
         MonitorMode.on => null,
       };
     }
-    final playing = context.select<LooperBloc, bool>(
-      (bloc) => bloc.state.tracks.any(
-        (track) =>
-            (address.stage == FxStage.allTracks ||
-                track.channel == address.index) &&
-            track.hasContent &&
-            track.state != TrackState.stopped,
-      ),
-    );
-    if (playing) return null;
+    final (:playing, :heard) = context
+        .select<LooperBloc, ({bool playing, bool heard})>((bloc) {
+          final playing = bloc.state.tracks.where(
+            (track) =>
+                (address.stage == FxStage.allTracks ||
+                    track.channel == address.index) &&
+                track.hasContent &&
+                track.state != TrackState.stopped,
+          );
+          return (
+            playing: playing.isNotEmpty,
+            heard: playing.any(
+              (track) =>
+                  !track.muted &&
+                  !(address.stage == FxStage.loop &&
+                      (track.lanes.elementAtOrNull(address.lane ?? 0)?.muted ??
+                          false)),
+            ),
+          );
+        });
+    if (playing) return heard ? null : l10n.fxMutedInMixer;
     return address.stage == FxStage.allTracks
         ? l10n.fxTestTracksStopped
         : l10n.fxTestTrackStopped;

@@ -418,6 +418,7 @@ void main() {
                 channel: channel,
                 state: rig.tracks[channel].state,
                 lengthFrames: rig.tracks[channel].lengthFrames,
+                muted: rig.tracks[channel].muted,
                 lanes: [
                   for (
                     var lane = 0;
@@ -1587,6 +1588,47 @@ void main() {
         expect(find.byKey(const Key('fx_test_silence')), findsNothing);
         await tapKey(tester, 'fx_test_reverb');
         expect(find.text(l10nOf(tester).fxTestHearLiveOff), findsOneWidget);
+      });
+
+      testWidgets('a muted track says so', (tester) async {
+        await pump(
+          tester,
+          destination: const FxDestination.recordedTrack(0),
+          state: const LooperState(
+            tracks: [
+              Track(
+                state: TrackState.playing,
+                lengthFrames: 48000,
+                muted: true,
+                lanes: [Lane(inputChannel: 0, lengthFrames: 48000)],
+              ),
+            ],
+          ),
+        );
+        await tapKey(tester, 'fx_add_effects');
+        await tapKey(tester, 'fx_library_single');
+        await tapKey(tester, 'fx_test_reverb');
+        expect(find.text(l10nOf(tester).fxMutedInMixer), findsOneWidget);
+      });
+
+      testWidgets('deleting the saved sound being tested stops the test', (
+        tester,
+      ) async {
+        await pump(tester, destination: const FxDestination.recordedTrack(0));
+        await presets.save(
+          name: 'Mine',
+          entries: [_fx('x', TrackEffectType.echo)],
+        );
+        final before = track();
+        await tapKey(tester, 'fx_add_effects');
+        await tapKey(tester, 'fx_library_saved');
+        final id = presets.state.single.id;
+        await tapKey(tester, 'fx_test_$id');
+        expect(track(), hasLength(before.length + 1));
+        await tapKey(tester, 'fx_saved_delete_$id');
+        await tapKey(tester, 'console_confirm_confirm');
+        expect(presets.state, isEmpty);
+        expect(track(), before);
       });
 
       testWidgets('is not offered on an empty track or an output', (

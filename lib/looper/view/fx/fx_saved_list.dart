@@ -7,6 +7,7 @@ import 'package:segno/app/app_notices.dart';
 import 'package:segno/common/console_rename_sheet.dart';
 import 'package:segno/common/console_surface.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/cubit/fx_cubit.dart';
 import 'package:segno/looper/cubit/fx_presets_cubit.dart';
 import 'package:segno/looper/model/fx_art.dart';
 import 'package:segno/looper/model/fx_library_choice.dart';
@@ -112,6 +113,14 @@ class _SavedPreset extends StatelessWidget {
   final VoidCallback onChoose;
   final ValueChanged<FxLibraryChoice?>? onTest;
 
+  /// Stops a test of this sound before it changes: the button that stops it
+  /// belongs to the sound as it is now.
+  void _endTest(BuildContext context) {
+    if (context.read<FxCubit>().state.trying == FxSavedChoice(preset)) {
+      onTest?.call(null);
+    }
+  }
+
   Future<void> _rename(BuildContext context) async {
     final l10n = context.l10n;
     final presets = context.read<FxPresetsCubit>();
@@ -123,6 +132,7 @@ class _SavedPreset extends StatelessWidget {
       fieldLabel: l10n.fxPresetNameField,
     );
     if (name == null || !context.mounted) return;
+    _endTest(context);
     try {
       await presets.rename(preset.id, name);
     } on Object {
@@ -144,6 +154,7 @@ class _SavedPreset extends StatelessWidget {
       confirmLabel: l10n.fxPresetDelete,
     );
     if (!confirmed || !context.mounted) return;
+    _endTest(context);
     try {
       await presets.remove(preset.id);
     } on Object {
