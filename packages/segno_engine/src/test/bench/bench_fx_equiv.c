@@ -132,6 +132,7 @@ static const eqv_kind k_kinds[] = {
     {LE_FX_MOD, "mod"},             {LE_FX_ROOM_VERB, "roomverb"},
     {LE_FX_SMART_TUNE, "smarttune"}, {LE_FX_STUDIO_PITCH, "studiopitch"},
     {LE_FX_VOCAL_PITCH, "vocalpitch"},
+    {LE_FX_HARMONIZER, "harmonizer"},
 };
 #define EQV_NKINDS (int)(sizeof(k_kinds) / sizeof(k_kinds[0]))
 
@@ -184,6 +185,8 @@ static const char* const k_moved[] = {
     "studiopitch",
     /* SEG-208: and the Vocal one. */
     "vocalpitch",
+    /* SEG-85: the Looper X's Harmonizer, another one. */
+    "harmonizer",
     NULL,
 };
 

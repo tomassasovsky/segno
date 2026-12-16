@@ -48,6 +48,7 @@ add_library(segno_engine SHARED
   core/engine_instruments.c  # instrument slots, note rings, synth in the callback (#1197)
   core/engine_prefault.c    # background prefaulter ahead of the write head (#900)
   core/engine_analysis.c     # beat analysis of a free first take (#1936)
+  core/engine_chords.c       # the chords the Harmonizer sings on (SEG-85)
   # The vendored aubio subset (third_party/aubio, GPL-3.0-or-later) as one
   # TU behind le_aubio.h (#1936). Listed explicitly in ENGINE_SRC
   # (src/test/engine_build.sh) too.
@@ -205,6 +206,7 @@ if(NOT MSVC)
   set_source_files_properties(core/tension_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/collision_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/le_math.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+  set_source_files_properties(core/engine_fx_lx_chord.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 endif()
 
 # --- VST3 + CLAP plugin hosting (vendored SDK include roots) ----------------

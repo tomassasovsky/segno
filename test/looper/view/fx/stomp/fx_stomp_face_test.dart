@@ -277,13 +277,6 @@ void main() {
     expect(faceOf(turned, live: false).knobs, faceOf(entry, live: false).knobs);
   });
 
-  test('a module the engine cannot build has no knobs, never dead ones', () {
-    final face = faceOf(pedal('Harmonizer', 'Vocal Tuner Rack'));
-
-    expect(face.knobs, isEmpty);
-    expect(face.spec.name, 'Harmony');
-  });
-
   test(
     'a catalogue pedal this build runs as a plugin draws, without knobs',
     () {

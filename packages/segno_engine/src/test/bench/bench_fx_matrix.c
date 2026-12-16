@@ -199,6 +199,7 @@ static const mx_kind k_kinds[] = {
     {LE_FX_MOD, "mod", 0},             {LE_FX_ROOM_VERB, "roomverb", 0},
     {LE_FX_SMART_TUNE, "smarttune", 0}, {LE_FX_STUDIO_PITCH, "studiopitch", 0},
     {LE_FX_VOCAL_PITCH, "vocalpitch", 0},
+    {LE_FX_HARMONIZER, "harmonizer", 0},
 };
 #define MX_NKINDS (int)(sizeof(k_kinds) / sizeof(k_kinds[0]))
 
@@ -327,6 +328,17 @@ static const mx_known k_known[] = {
     {"vocalpitch", MX_ENVELOPE, 96000, 3.2},
     {"smarttune", MX_RESPONSE, 44100, 2.9},
     {"smarttune", MX_RESPONSE, 96000, 3.5},
+    /* The Harmonizer (SEG-85) cuts its voices' grains where the note's
+     * period puts them and draws its spreading delays at random, so at each
+     * rate they land elsewhere and the voices beat against the lead at
+     * other moments. The notes sung are the same at every rate
+     * (test_harmonizer_follows_the_sung_note), and so is the level
+     * (test_harmonizer_runs_at_every_rate). The worst factory setting reads
+     * 3.2 dB at 40 Hz and 7.7 dB in a window of the phrase. */
+    {"harmonizer", MX_RESPONSE, 44100, 4.2},
+    {"harmonizer", MX_RESPONSE, 96000, 3.7},
+    {"harmonizer", MX_ENVELOPE, 44100, 8.3},
+    {"harmonizer", MX_ENVELOPE, 96000, 8.7},
     /* The Dub-Verb and the Amb-Verb (SEG-131) are the Room reverb's kernel,
      * so their lines round the same way. Long Roller's Dub reverb reads
      * 5.5 dB at 44.1 kHz and 6.1 at 96 kHz; Big Clouds 3's Ambience 5.2 and
@@ -486,7 +498,12 @@ static int render(const mx_setting* s, int sr, int block, const float* in,
            le_engine_set_monitor_input_output(e, 0, 3) == LE_OK &&
            le_engine_set_monitor_input_fx(e, 0, 0, s->type) == LE_OK;
   for (int p = 0; ok && p < le_fx_param_width(s->type); ++p) {
-    ok = le_engine_set_monitor_input_fx_param(e, 0, 0, p, s->p[p]) == LE_OK;
+    /* A Harmonizer in Auto sings on MIDI's chord here, A major with no note
+     * held: an input's is named on a thread of its own, so when it changes
+     * depends on the machine (test_engine_chords.h covers that path). */
+    const int chords = s->type == LE_FX_HARMONIZER && p == 26;
+    ok = le_engine_set_monitor_input_fx_param(e, 0, 0, p,
+                                              chords ? 1.0f : s->p[p]) == LE_OK;
   }
   ok = ok && le_engine_set_monitor_input_fx_count(e, 0, 1) == LE_OK;
   float* buf = (float*)malloc(sizeof(float) * 2 * (size_t)block);

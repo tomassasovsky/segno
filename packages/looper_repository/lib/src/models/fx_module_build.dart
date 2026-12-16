@@ -21,11 +21,6 @@ enum FxModuleReadiness {
   /// it has no place for. Those values are kept and shown, and the surface
   /// says they do not reach the sound.
   partial,
-
-  /// The engine has no effect of this kind. The pedal is still shown with its
-  /// parameters — a rack is what the player loaded, not what this build can
-  /// run — and it processes nothing.
-  unavailable,
 }
 
 /// Which of the Dub Rack's two parallel paths a module runs on (#1430).
@@ -87,11 +82,8 @@ class FxModuleBuild {
     this.path,
   });
 
-  /// A module this engine cannot build at all.
-  const new unavailable() : this(type: null);
-
-  /// The engine effect this module becomes, or `null` when there is none.
-  final TrackEffectType? type;
+  /// The engine effect this module becomes.
+  final TrackEffectType type;
 
   /// The preset key feeding each engine parameter, in parameter order. A null
   /// entry is a parameter the preset says nothing about, which keeps the
@@ -143,12 +135,8 @@ class FxModuleBuild {
   ];
 
   /// How much of the module this build covers.
-  FxModuleReadiness get readiness {
-    if (type == null) return FxModuleReadiness.unavailable;
-    return unmapped.isEmpty
-        ? FxModuleReadiness.full
-        : FxModuleReadiness.partial;
-  }
+  FxModuleReadiness get readiness =>
+      unmapped.isEmpty ? FxModuleReadiness.full : FxModuleReadiness.partial;
 }
 
 /// What a rack control applies at each setting (see
@@ -254,6 +242,7 @@ const Map<String, Map<String, FxModuleBuild>> kFxModuleVariants = {
   },
   'Pitch shift': {'Studio Rack': _studioPitch, 'Vocal Rack': _vocalPitch},
   'Smart tune': {'Vocal Tuner Rack': _smartTune},
+  'Harmonizer': {'Vocal Tuner Rack': _harmonizer},
   // Vocal and Ed's reverbs carry the same keys: an entry saved outside its
   // rack before entries stored their variant takes neither
   // (fxLegacyEntryVariant).
@@ -492,6 +481,44 @@ const FxModuleBuild _smartTune = FxModuleBuild(
   type: TrackEffectType.smartTune,
   params: ['Speed', 'Scale Root', 'Scale Type', 'Reference'],
   unmapped: ['Tracking', 'Audio Type'],
+);
+
+// Vocal Tuner Rack: the Harmonizer (SEG-85). A voice's stored pitch is a
+// position in the list of the mode it was saved in, so it feeds both the
+// Scale interval and the Auto one, and the mode picks which plays. Tightness
+// changes nothing in the sound on the Looper X, so it stays unmapped.
+const FxModuleBuild _harmonizer = FxModuleBuild(
+  type: TrackEffectType.harmonizer,
+  params: [
+    'Mode',
+    'Key',
+    'Scale',
+    'Stereo',
+    'Lead Vol',
+    'Harm Vol',
+    'Low EQ',
+    'Low EQ Freq',
+    'Mid EQ',
+    'Mid EQ Freq',
+    'High EQ',
+    'High EQ Freq',
+    'Voice 1',
+    'Voice 1 Pitch',
+    'Voice 1 Pitch',
+    'Voice 1 Vol',
+    'Voice 1 Gender',
+    'Voice 1 Pan',
+    'Voice 1 Delay',
+    'Voice 2',
+    'Voice 2 Pitch',
+    'Voice 2 Pitch',
+    'Voice 2 Vol',
+    'Voice 2 Gender',
+    'Voice 2 Pan',
+    'Voice 2 Delay',
+    'Auto Source',
+  ],
+  unmapped: ['Tightness'],
 );
 
 // Guitar Rack: the whole Whammy, pedal and range.
@@ -849,21 +876,19 @@ List<BuiltInEffect> fxFactoryRack(
   ];
 }
 
-/// What this engine can build for [module], in [family]'s variant when the
-/// module has variants (its default variant without a family).
-FxModuleBuild fxModuleBuild(FxModule module, {String? family}) {
-  final variant = fxModuleVariant(module, family: family);
-  if (variant == null) return const FxModuleBuild.unavailable();
-  return kFxModuleVariants[module.name]![variant]!;
-}
+/// What this engine builds for [module]: [family]'s variant, or the module's
+/// default variant without a family.
+FxModuleBuild fxModuleBuild(FxModule module, {String? family}) =>
+    kFxModuleVariants[module.name]![fxModuleVariant(module, family: family)]!;
 
 /// The family whose variant [fxModuleBuild] gives for [module] and
 /// [family]: [family] when the module has that variant, its default
-/// variant's otherwise, `null` for a module without variants.
-String? fxModuleVariant(FxModule module, {String? family}) {
-  final variants = kFxModuleVariants[module.name];
-  if (variants == null) return null;
-  return variants.containsKey(family) ? family : variants.keys.first;
+/// variant's otherwise.
+String fxModuleVariant(FxModule module, {String? family}) {
+  final variants = kFxModuleVariants[module.name]!;
+  return family != null && variants.containsKey(family)
+      ? family
+      : variants.keys.first;
 }
 
 /// The rack variant [entry] was built as, or `null` when it is not one: its
@@ -956,9 +981,11 @@ String? fxLegacyEntryVariant(BuiltInEffect entry) {
 
 /// The controls [entry] shows: the parameters, in order, and the key each is
 /// named by. Its rack variant's ([fxEntryBuild]), or every parameter of its
-/// type under its own key. What every surface that lists or names an entry's
-/// controls goes through (the pedal, the effect editor, the control
-/// bindings), so they agree.
+/// type under its own key. Every surface that lists or names an entry's
+/// controls starts from these (the pedal, the two editors, the control
+/// bindings), so a control has one name everywhere. The rack editor lists a
+/// Harmonizer's in its own order and leaves out the ones its mode does not
+/// read.
 ({List<int> params, List<String> keys}) fxEntryControls(BuiltInEffect entry) {
   final build = fxEntryBuild(entry);
   final params =
@@ -1005,16 +1032,12 @@ double fxEntryKindSetting(BuiltInEffect entry, int index, double shownSetting) {
 
 /// Builds one chain entry for [module] out of [preset]'s values.
 ///
-/// Returns an entry whatever the readiness: a rack is what the player loaded,
-/// not what this build can run, so an unavailable module still takes its place
-/// in the chain and passes signal through untouched.
-///
 /// The entry's enabled bit follows the preset's own power key when it carries
 /// one, and an added rack keeps it: the pedals arrive on or off as the preset
 /// sets them, as the Looper X loads them.
 BuiltInEffect fxModuleEntry(FxModule module, FxPreset preset) {
   final build = fxModuleBuild(module, family: preset.family);
-  final type = build.type ?? TrackEffectType.none;
+  final type = build.type;
   assert(
     build.params.length <= type.params.length,
     '${module.name} maps more keys than ${type.name} reads',
@@ -1048,9 +1071,7 @@ BuiltInEffect fxModuleEntry(FxModule module, FxPreset preset) {
     type: type,
     params: params,
     enabled: enabled,
-    // The catalogue's own name for the pedal, kept whatever this engine could
-    // build for it. A module with no engine effect becomes a passthrough
-    // entry, and this is what still says which pedal it is.
+    // The catalogue's own name for the pedal.
     module: module.name,
     presetId: preset.id,
     // The rack variant it was built as, so every surface reads the same

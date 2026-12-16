@@ -323,9 +323,9 @@ static inline le_oct_aux* le_oa(le_octaver_state* o) {
  * (the horizon its own drain waits), summed because in series one entry's
  * tail feeds the next's. -1 for a chain with a hosted plugin, which owns a
  * tail the engine cannot see, or with a kind that runs on silence (the
- * Whammy, the Dual Octaver, the Studio and Vocal Pitch Shifts, Smart Tune)
- * and is switched on in [enabled] (NULL: every slot on), whose state moves on
- * through a gap as the Looper X's does. */
+ * Whammy, the Dual Octaver, the Studio and Vocal Pitch Shifts, Smart Tune,
+ * the Harmonizer) and is switched on in [enabled] (NULL: every slot on),
+ * whose state moves on through a gap as the Looper X's does. */
 int32_t le_fx_chain_quiet_frames(const le_fx_state* fx, int count,
                                  const int32_t* types, const int32_t* enabled,
                                  int sr, int cap);
@@ -453,8 +453,8 @@ int le_fx_type_free_running(int32_t type);
  * its oscillation point or its LFO depth above 0; the Mod's depth and mix,
  * or the depth alone for its tremolo) actually doing something; the
  * doubler always is. The octaver with its mix up (#1624). The Whammy, the Dual
- * Octaver, the Studio and Vocal Pitch Shifts and Smart Tune always, at every
- * setting: their voices keep running between passes.
+ * Octaver, the Studio and Vocal Pitch Shifts, Smart Tune and the Harmonizer
+ * always, at every setting: their voices keep running between passes.
  * Any thread. */
 int le_fx_entry_free_running(int32_t type, const float* p, int sr);
 
@@ -631,7 +631,7 @@ int32_t le_fx_prepare(le_fx_state* fx, int slot, int32_t type, int cap);
  *
  * LE_FX_WIDTHS is one past the last le_fx_type code; engine_fx.c checks it
  * against its effect table. */
-#define LE_FX_WIDTHS 35
+#define LE_FX_WIDTHS 36
 extern const uint8_t le_fx_widths[LE_FX_WIDTHS];
 static inline int32_t le_fx_param_width(int32_t type) {
   return type > 0 && type < LE_FX_WIDTHS ? (int32_t)le_fx_widths[type] : 0;

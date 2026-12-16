@@ -409,7 +409,7 @@ jobs:
           for kind in comp transient hpgate doubler chorus wah overdrive \
               distortion vinyl degrade lpf lpflfo spring dubverb ambverb whammy pumper \
               slicer modedelay drumdelay dubdelay dualoct ampcab mod roomverb smarttune \
-              studiopitch vocalpitch; do
+              studiopitch vocalpitch harmonizer; do
             packages/segno_engine/build/bench/bench_fx_cpu \
               --kind "$kind" --blocks 2000 >> bench-fx-kinds-arm64.md
           done

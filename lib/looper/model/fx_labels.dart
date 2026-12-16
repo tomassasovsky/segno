@@ -38,6 +38,7 @@ extension FxLabels on AppLocalizations {
     TrackEffectType.smartTune => effectSmartTune,
     TrackEffectType.studioPitch => effectStudioPitch,
     TrackEffectType.vocalPitch => effectVocalPitch,
+    TrackEffectType.harmonizer => effectHarmonizer,
   };
 
   /// The name of a built-in effect parameter, by its stable key. An unknown
@@ -108,42 +109,60 @@ extension FxLabels on AppLocalizations {
   /// mode or formants, the EQ's layout, the Whammy's range, the Pumper's
   /// rate, the Slicer's pattern or step, the LPF's LFO rate, the Mode
   /// delay's time or mode, the Dual Octaver's high mode, the Amp's cabinet
-  /// or voicing, the Mod's mode, the Room reverb's room, or Smart Tune's
-  /// scale root or type. Any other reads as its 1-based number.
-  String _choiceName(FxParamInfo p, int position) =>
-      switch ((p.key, position)) {
-        ('mode', 0) => octaverModePhaseVocoder,
-        ('mode', 1) => octaverModePsola,
-        ('formants', 0) => octaverFormantsHeld,
-        ('formants', 1) => octaverFormantsMoved,
-        ('whammy_range', 0) => pitchOctaves('-', 1),
-        ('whammy_range', 1) => pitchOctaves('+', 1),
-        ('pumper_rate', 0) => noteValueBar,
-        ('pumper_rate', final i) => _pumperRates[i - 1],
-        ('slicer_pattern', final i) => _slicerPatterns[i],
-        ('slicer_step', final i) => _slicerSteps[i],
-        ('lfo_rate', final i) => _lfoRates[i],
-        ('delay_time', final i) => _delayTimes[i],
-        ('delay_mode', final i) => _delayModes[i],
-        ('cabinet', final i) => _cabinets[i],
-        // The Looper X's rack modules, named as it names them, as the
-        // cabinets are.
-        ('voicing', 0) => 'Amp',
-        ('voicing', _) => 'Studio Dist',
-        ('mod_mode', final i) => _modModes[i],
-        ('room' || 'room_mode', final i) => _rooms[i],
-        ('er_room', final i) => _rooms[4 + i],
-        ('scale_root', final i) => _notes[i],
-        ('scale_type', final i) => _scaleTypes[i],
-        ('studio_mod_mode', 0) => 'Chorus',
-        ('studio_mod_mode', _) => 'Tremolo',
-        ('oct_high_mode', 0) => toggleOff,
-        ('oct_high_mode', _) => toggleOn,
-        ('layout', 0) => eqLayoutShelves,
-        ('layout', 1) => eqLayoutBellsCuts,
-        ('layout', 2) => eqLayoutBells,
-        _ => '${position + 1}',
-      };
+  /// or voicing, the Mod's mode, the Room reverb's room, Smart Tune's scale
+  /// root or type, or one of the Harmonizer's choices. Any other reads as
+  /// its 1-based number.
+  String _choiceName(FxParamInfo p, int position) => switch ((
+    p.key,
+    position,
+  )) {
+    ('mode', 0) => octaverModePhaseVocoder,
+    ('mode', 1) => octaverModePsola,
+    ('formants', 0) => octaverFormantsHeld,
+    ('formants', 1) => octaverFormantsMoved,
+    ('whammy_range', 0) => pitchOctaves('-', 1),
+    ('whammy_range', 1) => pitchOctaves('+', 1),
+    ('pumper_rate', 0) => noteValueBar,
+    ('pumper_rate', final i) => _pumperRates[i - 1],
+    ('slicer_pattern', final i) => _slicerPatterns[i],
+    ('slicer_step', final i) => _slicerSteps[i],
+    ('lfo_rate', final i) => _lfoRates[i],
+    ('delay_time', final i) => _delayTimes[i],
+    ('delay_mode', final i) => _delayModes[i],
+    ('cabinet', final i) => _cabinets[i],
+    // The Looper X's rack modules, named as it names them, as the
+    // cabinets are.
+    ('voicing', 0) => 'Amp',
+    ('voicing', _) => 'Studio Dist',
+    ('mod_mode', final i) => _modModes[i],
+    ('room' || 'room_mode', final i) => _rooms[i],
+    ('er_room', final i) => _rooms[4 + i],
+    ('scale_root', final i) => _notes[i],
+    ('scale_type', final i) => _scaleTypes[i],
+    // The Harmonizer's choices, as the Looper X names them.
+    ('harm_mode', 0) => 'Auto',
+    ('harm_mode', _) => 'Scale',
+    ('harm_source', 4) => 'MIDI',
+    ('harm_source', final i) => routingInputOrdinal(i + 1),
+    ('harm_key', final i) => _notes[(i + 9) % 12],
+    ('harm_scale', final i) => _scaleTypes[i],
+    ('harm_stereo' || 'voice_1' || 'voice_2', 0) => toggleOff,
+    ('harm_stereo' || 'voice_1' || 'voice_2', _) => toggleOn,
+    ('voice_1_interval' || 'voice_2_interval', final i) => _harmonyIntervals[i],
+    ('voice_1_chord_interval' || 'voice_2_chord_interval', 3) => pitchUnison,
+    ('voice_1_chord_interval' || 'voice_2_chord_interval', final i) =>
+      _chordIntervals[i],
+    ('voice_1_delay' || 'voice_2_delay', 0) => toggleOff,
+    ('voice_1_delay' || 'voice_2_delay', final i) => _voiceDelays[i - 1],
+    ('studio_mod_mode', 0) => 'Chorus',
+    ('studio_mod_mode', _) => 'Tremolo',
+    ('oct_high_mode', 0) => toggleOff,
+    ('oct_high_mode', _) => toggleOn,
+    ('layout', 0) => eqLayoutShelves,
+    ('layout', 1) => eqLayoutBellsCuts,
+    ('layout', 2) => eqLayoutBells,
+    _ => '${position + 1}',
+  };
 
   /// The Pumper's note values after Bar, in its rate's order.
   static const List<String> _pumperRates = [
@@ -267,6 +286,62 @@ extension FxLabels on AppLocalizations {
     'Maj Triad',
     'Min Triad',
     'Root',
+  ];
+
+  /// A Harmonizer voice's intervals in a scale, highest first.
+  static const List<String> _harmonyIntervals = [
+    '+Oct',
+    '+7th',
+    '+6th',
+    '+5th',
+    '+4th',
+    '+3rd',
+    '+2nd',
+    '-2nd',
+    '-3rd',
+    '-4th',
+    '-5th',
+    '-6th',
+    '-7th',
+    '-Oct',
+  ];
+
+  /// A Harmonizer voice's intervals on a chord, highest first; the middle
+  /// one is unison.
+  static const List<String> _chordIntervals = [
+    '+Oct',
+    '+5th',
+    '+3rd',
+    '',
+    '-3rd',
+    '-5th',
+    '-Oct',
+  ];
+
+  /// A Harmonizer voice's delays after Off, shortest first.
+  static const List<String> _voiceDelays = [
+    '1/128',
+    '1/64T',
+    '1/128D',
+    '1/64',
+    '1/32T',
+    '1/64D',
+    '1/32',
+    '1/16T',
+    '1/32D',
+    '1/16',
+    '1/8T',
+    '1/16D',
+    '1/8',
+    '1/4T',
+    '1/8D',
+    '1/4',
+    '2/4T',
+    '1/4D',
+    '2/4',
+    '5/8',
+    '3/4',
+    '4/4',
   ];
 
   /// The Room reverb's rooms, as the Looper X names them: the four modes,

@@ -2537,6 +2537,8 @@ static void le_pr_tempo_init(le_fx_tempo* t, const le_pr_manifest* m) {
   t->qpf = (float)((double)120.0f / 60.0 / (double)sr * 4.0 / 4.0);
   t->num = 4;
   t->den = 4;
+  t->chords = 0;
+  t->chords_asked = NULL;
 }
 
 /* Moves [t] to a logged anchor at the frame whose FX clock is [clock]. */
@@ -2550,6 +2552,8 @@ static void le_pr_tempo_at_zero(le_fx_tempo* t, const le_pr_manifest* m,
   for (int i = 0; i < log_count && log[i].frame == 0; ++i) {
     if (log[i].cmd.code == LE_PLOG_FX_TEMPO) {
       le_pr_tempo_apply(t, &log[i].cmd, m->perf_arm_fx_clock);
+    } else if (log[i].cmd.code == LE_PLOG_FX_CHORDS) {
+      t->chords = (uint32_t)log[i].cmd.arg_i;
     }
   }
 }
@@ -2920,6 +2924,9 @@ static void le_pr_wet_render(le_pr_wet_run* w, const le_pr_manifest* m,
         case LE_PLOG_FX_TEMPO:
           le_pr_tempo_apply(&w->tempo, cmd, fx->clock);
           break;
+        case LE_PLOG_FX_CHORDS:
+          w->tempo.chords = (uint32_t)cmd->arg_i;
+          break;
         case LE_PLOG_HEARD_SOURCE:
           if (cmd->lanei.channel == channel && cmd->lanei.lane == lane) {
             w->heard_src = cmd->lanei.value;
@@ -3156,6 +3163,8 @@ static void le_pr_master_render(le_pr_master_run* run, const le_pr_manifest* m,
       const le_log_command* cmd = &log[run->at++].cmd;
       if (cmd->code == LE_PLOG_FX_TEMPO)
         le_pr_tempo_apply(&run->tempo, cmd, fx->clock);
+      else if (cmd->code == LE_PLOG_FX_CHORDS)
+        run->tempo.chords = (uint32_t)cmd->arg_i;
       else if (cmd->code == LE_CMD_SET_OUTPUT_LEVEL && cmd->lanef.channel == m->arm_capture_bus)
         run->level = cmd->lanef.value;
       else if (cmd->code == LE_CMD_SET_OUTPUT_MUTE && cmd->lanef.channel == m->arm_capture_bus)
