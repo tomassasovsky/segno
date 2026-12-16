@@ -762,6 +762,28 @@ static void bt_check_track(le_engine* e, int32_t ch, int32_t len,
   CHECK(t.head_rate_milli == rate_milli);
 }
 
+/* `tracks` one-bar takes at 90 BPM in Sync, following the tempo, playing. */
+static le_engine* bt_sync_at_90(int tracks) {
+  static float bar[TF_LEN90];
+  for (int i = 0; i < TF_LEN90; ++i) bar[i] = 0.25f;
+  le_engine* e = le_engine_create();
+  CHECK(le_engine_configure(e, TF_SR, 1, 1, 4 * TF_LEN) == LE_OK);
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  drain(e);
+  for (int t = 0; t < tracks; ++t) {
+    CHECK(le_engine_import_track(e, t, bar, TF_LEN90) == LE_OK);
+  }
+  CHECK(le_engine_commit_session(e, TF_LEN90, 4) == LE_OK);
+  CHECK(le_engine_restore_tempo(e, 90.0f, LE_TEMPO_SOURCE_MANUAL) == LE_OK);
+  drain(e);
+  tf_varispeed(e);
+  const uint64_t id = tf_follow(e, -1, 1);
+  for (int t = 0; t < tracks; ++t) CHECK(le_engine_play(e, t) == LE_OK);
+  drain(e);
+  fade_result(e, id, LE_OK);
+  return e;
+}
+
 /* A reversed take over another span renders as it sounds, in the place it
  * has in the loop. */
 static void test_bounce_reversed_at_another_tempo(void) {
@@ -901,28 +923,139 @@ static void test_bounce_over_a_cleared_take_keeps_both_ratios(void) {
   }
 }
 
-/* A new loop recorded while a Bounce waits for its Redo: the result's frames
- * count against that loop, and it follows its tempo. */
-static void test_bounce_redo_beside_a_new_loop(void) {
-  printf("test_bounce_redo_beside_a_new_loop\n");
+/* The same with the Bounce undone in Free, where no take has a lap: the
+ * cleared take still returns at its own. */
+static void test_bounce_undone_in_free_keeps_the_cleared_ratio(void) {
+  printf("test_bounce_undone_in_free_keeps_the_cleared_ratio\n");
+  for (int clear_result = 0; clear_result < 2; ++clear_result) {
+    le_engine* e = tf_two_tempos();
+    const le_mix_settings two = bb_lanes(0, 2);
+    CHECK(le_engine_clear_undoable(e, 0) == LE_OK);
+    tf_process(e, NULL, 1024, 0.0f);
+    const uint32_t job = bb_render(e, 0x2);
+    CHECK(bb_bounce(e, job, 0, &two) == LE_OK);
+    if (clear_result) {
+      CHECK(le_engine_clear_undoable(e, 0) == LE_OK);
+      tf_process(e, NULL, 1024, 0.0f);
+      CHECK(le_engine_undo(e, 0) == LE_OK);
+      tf_process(e, NULL, 1024, 0.0f);
+    }
+    CHECK(le_engine_stop_track(e, 0) == LE_OK);
+    CHECK(le_engine_stop_track(e, 1) == LE_OK);
+    tf_process(e, NULL, 1024, 0.0f);
+    CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_FREE) == LE_OK);
+    tf_process(e, NULL, 64, 0.0f);
+    CHECK(bb_recover(e, 0, 0, NULL, 0, NULL) == LE_OK);
+    CHECK(le_engine_clear_undoable(e, 1) == LE_OK);
+    tf_process(e, NULL, 1024, 0.0f);
+    CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_MULTI) == LE_OK);
+    tf_process(e, NULL, 64, 0.0f);
+    CHECK(le_engine_undo(e, 0) == LE_OK);
+    tf_process(e, NULL, 1024, 0.0f);
+    CHECK(tf_snap(e).master_length_frames == TF_LEN90);
+    bt_check_track(e, 0, TF_LEN, 1, 749);
+    le_engine_destroy(e);
+  }
+}
+
+/* A Bounce made and undone in Free counts against the loop the next mode
+ * sets, and follows its tempo. */
+static void test_bounce_made_in_free_follows_the_next_loop(void) {
+  printf("test_bounce_made_in_free_follows_the_next_loop\n");
+  le_engine* e = tf_fixture(1, 1, 4 * TF_LEN);
+  CHECK(le_engine_stop_track(e, 0) == LE_OK);
+  tf_process(e, NULL, 1024, 0.0f);
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_FREE) == LE_OK);
+  tf_process(e, NULL, 64, 0.0f);
+  const uint32_t job = bb_render(e, 0x1);
+  const le_mix_settings two = bb_lanes(2, 2);
+  CHECK(bb_bounce(e, job, 2, &two) == LE_OK);
+  CHECK(bb_recover(e, 2, 0, NULL, 0, NULL) == LE_OK);
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_MULTI) == LE_OK);
+  tf_process(e, NULL, 64, 0.0f);
+  bt_tempo(e, 90.0f);
+  bt_check_track(e, 0, TF_LEN, 1, 749);
+  CHECK(bb_recover(e, 2, 1, NULL, 0, NULL) == LE_OK);
+  bt_check_track(e, 2, TF_LEN, 1, 749);
+  le_engine_destroy(e);
+}
+
+/* Redo of a Bounce into an empty rig brings the loop back at the tempo in
+ * force, with the result and the cleared takes at their ratios. */
+static void test_bounce_redo_into_an_empty_rig(void) {
+  printf("test_bounce_redo_into_an_empty_rig\n");
   le_engine* e = tf_two_tempos();
   const uint32_t job = bb_render(e, 0x3);
   const le_mix_settings two = bb_lanes(2, 2);
   CHECK(bb_bounce(e, job, 2, &two) == LE_OK);
+  bt_tempo(e, 100.0f);
+  CHECK(le_engine_clear_undoable(e, 0) == LE_OK);
+  CHECK(le_engine_clear_undoable(e, 1) == LE_OK);
+  tf_process(e, NULL, 1024, 0.0f);
+  CHECK(bb_recover(e, 2, 0, NULL, 0, NULL) == LE_OK);
+  CHECK(tf_snap(e).master_length_frames == 0);
+  /* Posted and not applied, the mode gate already sees where it lands. */
+  le_bounce_recover_request q = {2, 1, NULL, NULL, 0, NULL};
+  uint64_t receipt = 0;
+  CHECK(le_engine_bounce_recover(e, &q, &receipt) == LE_OK);
+  CHECK(le_engine_history_mode_gate(e, 0x1, 0) == LE_OK);
+  drain(e);
+  le_engine_drain_events(e);
+  const le_snapshot s = tf_snap(e);
+  CHECK(s.master_length_frames == 9600 && s.loop_bars == 1);
+  CHECK(s.recorded_length_frames == TF_LEN);
+  CHECK(s.recorded_tempo_bpm == 120.0f);
+  bt_check_track(e, 2, TF_LEN90, 1, 1111);
+  CHECK(le_engine_undo(e, 0) == LE_OK);
+  CHECK(le_engine_undo(e, 1) == LE_OK);
+  tf_process(e, NULL, 1024, 0.0f);
+  bt_check_track(e, 0, TF_LEN, 1, 833);
+  bt_check_track(e, 1, TF_LEN90, 1, 1111);
+  bt_tempo(e, 90.0f);
+  CHECK(le_engine_play(e, 2) == LE_OK);
+  drain(e);
+  tf_check_in_time(e, 3);
+  le_engine_destroy(e);
+}
+
+/* The loop changes while a Bounce waits for its Redo. Over a new loop twice
+ * as long the result is a half, and follows that loop's tempo. */
+static void test_bounce_redo_beside_a_new_loop(void) {
+  printf("test_bounce_redo_beside_a_new_loop\n");
+  le_engine* e = bt_sync_at_90(1);
+  const uint32_t job = bb_render(e, 0x1);
+  const le_mix_settings two = bb_lanes(2, 2);
+  CHECK(bb_bounce(e, job, 2, &two) == LE_OK);
   CHECK(bb_recover(e, 2, 0, NULL, 0, NULL) == LE_OK);
   CHECK(le_engine_clear(e, 0) == LE_OK);
-  CHECK(le_engine_clear(e, 1) == LE_OK);
   tf_process(e, NULL, 1024, 0.0f);
   CHECK(tf_snap(e).master_length_frames == 0);
-  CHECK(le_engine_set_tempo(e, 90.0f) == LE_OK);
-  tf_process(e, NULL, 64, 0.0f);
-  tf_record_pulse(e, 0, TF_LEN90);
+  tf_record_pulse(e, 0, 2 * TF_LEN90);
   tf_process(e, NULL, 1024, 0.0f);
-  CHECK(tf_snap(e).master_length_frames == TF_LEN90);
+  CHECK(tf_snap(e).master_length_frames == 2 * TF_LEN90);
   bt_tempo(e, 120.0f);
-  bt_check_track(e, 0, TF_LEN90, 1, 1333);
+  bt_check_track(e, 0, 2 * TF_LEN90, 1, 1333);
   CHECK(bb_recover(e, 2, 1, NULL, 0, NULL) == LE_OK);
   bt_check_track(e, 2, TF_LEN90, 1, 1333);
+  CHECK(tf_snap(e).tracks[2].sync_divisor == 2);
+  le_engine_destroy(e);
+}
+
+/* The same when the loop itself was doubled at the same tempo. */
+static void test_bounce_redo_after_a_doubled_loop(void) {
+  printf("test_bounce_redo_after_a_doubled_loop\n");
+  le_engine* e = bt_sync_at_90(1);
+  const uint32_t job = bb_render(e, 0x1);
+  const le_mix_settings two = bb_lanes(2, 2);
+  CHECK(bb_bounce(e, job, 2, &two) == LE_OK);
+  CHECK(bb_recover(e, 2, 0, NULL, 0, NULL) == LE_OK);
+  uint64_t id = 0;
+  CHECK(le_engine_edit_length(e, 0, LE_LENGTH_DOUBLE, &id) == LE_OK);
+  tf_process(e, NULL, 1024, 0.0f);
+  CHECK(tf_snap(e).master_length_frames == 2 * TF_LEN90);
+  CHECK(bb_recover(e, 2, 1, NULL, 0, NULL) == LE_OK);
+  bt_check_track(e, 2, TF_LEN90, 1, 1000); /* a half, not one lap at 500 */
+  CHECK(tf_snap(e).tracks[2].sync_divisor == 2);
   le_engine_destroy(e);
 }
 
@@ -948,28 +1081,6 @@ static void test_bounce_after_a_tempo_change(void) {
   drain(e);
   tf_check_in_time(e, 3);
   le_engine_destroy(e);
-}
-
-/* `tracks` one-bar takes at 90 BPM in Sync, following the tempo, playing. */
-static le_engine* bt_sync_at_90(int tracks) {
-  static float bar[TF_LEN90];
-  for (int i = 0; i < TF_LEN90; ++i) bar[i] = 0.25f;
-  le_engine* e = le_engine_create();
-  CHECK(le_engine_configure(e, TF_SR, 1, 1, 4 * TF_LEN) == LE_OK);
-  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
-  drain(e);
-  for (int t = 0; t < tracks; ++t) {
-    CHECK(le_engine_import_track(e, t, bar, TF_LEN90) == LE_OK);
-  }
-  CHECK(le_engine_commit_session(e, TF_LEN90, 4) == LE_OK);
-  CHECK(le_engine_restore_tempo(e, 90.0f, LE_TEMPO_SOURCE_MANUAL) == LE_OK);
-  drain(e);
-  tf_varispeed(e);
-  const uint64_t id = tf_follow(e, -1, 1);
-  for (int t = 0; t < tracks; ++t) CHECK(le_engine_play(e, t) == LE_OK);
-  drain(e);
-  fade_result(e, id, LE_OK);
-  return e;
 }
 
 /* One lap of a 10667-frame loop fits beside a half of a 9600-frame one,
@@ -1242,7 +1353,11 @@ static void run_bounce_tests(void) {
   test_bounce_undo_keeps_the_ratio();
   test_bounce_redo_into_empty_keeps_the_ratio();
   test_bounce_over_a_cleared_take_keeps_both_ratios();
+  test_bounce_undone_in_free_keeps_the_cleared_ratio();
+  test_bounce_made_in_free_follows_the_next_loop();
+  test_bounce_redo_into_an_empty_rig();
   test_bounce_redo_beside_a_new_loop();
+  test_bounce_redo_after_a_doubled_loop();
   test_bounce_after_a_tempo_change();
   test_bounce_beside_a_half_from_another_tempo();
   test_bounce_waiting_outlives_its_source();

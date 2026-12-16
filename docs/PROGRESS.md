@@ -89,7 +89,9 @@ guessed it from lengths.
 - **Redo and grouped Undo** follow the same rule, and the mode check measures
   every returning take by it.
 - **A Bounce onto an empty track** keeps its result's loop length the same way
-  for its Redo (`a_bounce_lap`), apart from the take cleared before it.
+  for its Redo (`a_bounce_lap`), apart from the take cleared before it. Into an
+  empty rig that Redo brings the loop back at the tempo in force, as Undo of a
+  clear does.
 
 ## December 2026 A Bounce that waits for an effect tail keeps what it needs (SEG-213)
 

@@ -3143,8 +3143,10 @@ struct le_engine {
   _Atomic int32_t a_dormant_len;
   /* a_back_lap for the Bounce result a Redo would bring back to an EMPTY
    * track. It has its own, because an Undo may bring back the take cleared
-   * before that Bounce instead. A track has at most one such Redo: a Clear
-   * drops the Redo branch. */
+   * before that Bounce instead. Only one such Redo can be reached: a Clear
+   * drops the Redo branch. While the result is live, its lap when it went
+   * onto the empty track, which le_hist_entry.over_lap is measured by in Free
+   * and Song. */
   _Atomic int32_t a_bounce_lap[LE_MAX_TRACKS];
   double retime_frac;
   uint32_t bypass_posted;
@@ -4291,6 +4293,24 @@ static inline int32_t le_render_ref_lap(le_engine* e, const le_render_ref* r) {
   return le_scaled_frames(clock, r->span, le_track_play_span(e, t));
 }
 
+/* The lap of a Bounce result that comes back to a rig without a shared loop,
+ * which that lap then sets: its own, or the whole result where the mode no
+ * longer allows its length over that. */
+static inline int32_t le_bounce_sole_lap(le_engine* e, const le_hist_entry* g) {
+  return g->lap > 0 && le_mode_span_fits(load_i32(&e->a_looper_mode), g->lap,
+                                         g->len)
+             ? g->lap
+             : g->len;
+}
+
+/* The same lap as a_bounce_lap counts it, on the loop the rig last had. */
+static inline int32_t le_bounce_sole_back(le_engine* e, int32_t ch,
+                                          const le_hist_entry* g) {
+  const int32_t back = load_i32(&e->a_bounce_lap[ch]);
+  return g->lap > 0 ? le_scaled_frames(back, le_bounce_sole_lap(e, g), g->lap)
+                    : back;
+}
+
 /* The loop length a filed side of a Bounce counts its laps against if it came
  * back to [t] now (SEG-212). The take that replaced it is live, and a mode
  * switch scales every lap alike, so the side's moves with that take's. Onto
@@ -4299,7 +4319,14 @@ static inline int32_t le_render_ref_lap(le_engine* e, const le_render_ref* r) {
 static inline int32_t le_bounce_side_lap(le_engine* e, le_track* t,
                                          const le_hist_entry* g) {
   const int32_t clock = load_i32(&e->a_master_len);
-  if (clock <= 0 || g->lap <= 0) return clock;
+  const int32_t mode = load_i32(&e->a_looper_mode);
+  if (clock <= 0) {
+    return mode == LE_LOOPER_MODE_FREE || mode == LE_LOOPER_MODE_SONG
+               ? 0
+               : le_bounce_sole_lap(e, g);
+  }
+  /* Filed in Free or Song over a take: no lap to return to. */
+  if (g->lap <= 0 && load_i32(&t->a_state) != LE_TRACK_EMPTY) return clock;
   if (g->master_len > 0) return g->lap;
   if (g->over_lap > 0) {
     return le_scaled_frames(g->lap, le_track_lap(e, t), g->over_lap);
@@ -4315,6 +4342,21 @@ static inline int32_t le_bounce_target_lap(le_engine* e,
     return le_bounce_side_lap(e, &e->tracks[b->channel], &b->target);
   }
   return b->reclock_to > 0 ? b->reclock_to : le_render_ref_lap(e, &b->render);
+}
+
+/* The loop a Redo of a Bounce sets in a rig without a shared one (as
+ * le_return_predict does for a cleared take); 0 where [b] is not that. */
+static inline int32_t le_bounce_return_loop(le_engine* e,
+                                            const le_bounce_bundle* b) {
+  const int32_t mode = load_i32(&e->a_looper_mode);
+  if (b->op != LE_BOUNCE_REDO || b->reclock_to > 0 || b->target.len <= 0 ||
+      load_i32(&e->a_master_len) > 0 || mode == LE_LOOPER_MODE_FREE ||
+      mode == LE_LOOPER_MODE_SONG) {
+    return 0;
+  }
+  return le_returning_loop(le_bounce_sole_lap(e, &b->target),
+                           le_bounce_sole_back(e, b->channel, &b->target),
+                           load_i32(&e->a_dormant_len));
 }
 
 /* The master a re-clocking [b] sets: reclock_to at the tempo in force. 0 when

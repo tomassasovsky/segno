@@ -2393,6 +2393,41 @@ static void le_restore_multiple_or_divisor(le_track* t, int32_t base,
   store_i32(&t->a_multiple, 1); /* inert alongside a nonzero divisor */
 }
 
+/* A take comes back to a rig without a shared loop and sets it again: one lap
+ * of its own (`span`), at the tempo the rig had when it went dormant. `a_lap`
+ * is the kept lap of that take (a_back_lap or a_bounce_lap). */
+static void le_shared_clock_return(le_engine* e, _Atomic int32_t* a_lap,
+                                   int32_t span, uint64_t frame) {
+  const int32_t from = load_i32(&e->a_dormant_len);
+  const int32_t base = le_returning_loop(span, load_i32(a_lap), from);
+  le_back_laps_move(e, from, base);
+  store_i32(a_lap, span); /* exact: no rounding */
+  e->rec_master_len = le_lap_move(e->rec_master_len, from, base);
+  le_plog_push(e, frame, (le_command){.code = LE_PLOG_LOOP_LENGTH_LOCKED,
+                                     .arg_i = base});
+  le_loop_clock_set_length(&e->clock, base);
+  e->loop_iteration = 0;
+  store_i32(&e->a_master_len, base);
+  /* The derived tempo the clear took away comes back with its takes
+   * (SEG-117), unless a tempo has been set since. */
+  if (e->cleared_bpm > 0.0f &&
+      load_i32(&e->a_tempo_source) == LE_TEMPO_SOURCE_NONE) {
+    store_f32(&e->a_tempo_bpm_bits, e->cleared_bpm);
+    store_i32(&e->a_tempo_source, LE_TEMPO_SOURCE_DERIVED);
+  }
+  e->cleared_bpm = 0.0f;
+  sync_grid_to_loop(e, base);
+  if (span != base) {
+    /* The retimed clock is back with a take from another tempo (4a H1): the
+     * recorded tempo is still the reference, not the tempo in force, so
+     * publish the kept one again. */
+    store_i32(&e->a_rec_master_len, e->rec_master_len);
+    store_f32(&e->a_recorded_tempo_bits, e->rec_bpm);
+  } else {
+    le_tempo_latch(e);
+  }
+}
+
 /* Both clear undo and base-take redo can cross an empty-rig mode change.
  * Historical audio keeps its length and its ratio to the song; the current
  * mode owns the clock model. `span` is the take's lap when the track emptied
@@ -2408,31 +2443,9 @@ static void le_restore_track_clock(le_engine* e, le_track* t, int32_t len,
     store_i32(&t->a_sync_divisor, 0);
     return;
   }
-  /* A surviving sibling keeps the grid. Otherwise the take sets it: one lap
-   * of its own, at the tempo the rig had when it went dormant. */
-  const int established = e->clock.length == 0;
-  if (established) {
-    if (span <= 0) span = len;
-    const int32_t back = load_i32(&t->a_back_lap);
-    const int32_t from = load_i32(&e->a_dormant_len);
-    const int32_t base = le_returning_loop(span, back, from);
-    le_back_laps_move(e, from, base);
-    store_i32(&t->a_back_lap, span); /* exact: no rounding */
-    e->rec_master_len = le_lap_move(e->rec_master_len, from, base);
-    le_plog_push(e, frame, (le_command){.code = LE_PLOG_LOOP_LENGTH_LOCKED,
-                                       .arg_i = base});
-    le_loop_clock_set_length(&e->clock, base);
-    e->loop_iteration = 0;
-    store_i32(&e->a_master_len, base);
-    /* The derived tempo the clear took away comes back with its takes
-     * (SEG-117), unless a tempo has been set since. */
-    if (e->cleared_bpm > 0.0f &&
-        load_i32(&e->a_tempo_source) == LE_TEMPO_SOURCE_NONE) {
-      store_f32(&e->a_tempo_bpm_bits, e->cleared_bpm);
-      store_i32(&e->a_tempo_source, LE_TEMPO_SOURCE_DERIVED);
-    }
-    e->cleared_bpm = 0.0f;
-    sync_grid_to_loop(e, base);
+  /* A surviving sibling keeps the grid. Otherwise the take sets it. */
+  if (e->clock.length == 0) {
+    le_shared_clock_return(e, &t->a_back_lap, span > 0 ? span : len, frame);
   }
   le_loop_clock_reset(&t->free_clock);
   t->free_iteration = 0;
@@ -2443,17 +2456,6 @@ static void le_restore_track_clock(le_engine* e, le_track* t, int32_t len,
   const int32_t lap = le_returning_lap(load_i32(&t->a_back_lap), clock, clock);
   le_span_set(t, lap == clock ? 0 : lap);
   le_restore_multiple_or_divisor(t, lap, len);
-  if (established) {
-    if (lap != clock) {
-      /* The retimed clock is back with a take from another tempo (4a H1):
-       * the recorded tempo is still the reference, not the tempo in force,
-       * so publish the kept one again. */
-      store_i32(&e->a_rec_master_len, e->rec_master_len);
-      store_f32(&e->a_recorded_tempo_bits, e->rec_bpm);
-    } else {
-      le_tempo_latch(e);
-    }
-  }
 }
 
 /* Adversarial-review BUG 4 fix: whether channel [ch] IS the crowned primary
@@ -5336,7 +5338,10 @@ static int32_t le_bounce_install(le_engine* e, le_bounce_bundle* b,
    * are before anything moves. */
   const int32_t lap = le_bounce_target_lap(e, b);
   const int32_t reclock = le_bounce_master(e, b);
-  if (reclock > e->max_loop_frames) return LE_ERR_NOT_READY;
+  if (reclock > e->max_loop_frames ||
+      le_bounce_return_loop(e, b) > e->max_loop_frames) {
+    return LE_ERR_NOT_READY;
+  }
   /* The other side, recorded before anything moves. */
   le_hist_entry prev = {LE_HIST_BOUNCE, load_i32(&t->lanes[0].a_live)};
   prev.len = st == LE_TRACK_EMPTY ? 0 : load_i32(&t->lanes[0].a_len);
@@ -5364,14 +5369,17 @@ static int32_t le_bounce_install(le_engine* e, le_bounce_bundle* b,
      * clocks, mutes, and the master when the rig is now empty), then its own
      * live slot again. An Undo may now bring back the take cleared before the
      * Bounce, at its ratio to the Bounce's result (a Clear of that result has
-     * overwritten a_back_lap since), and a Redo the result itself. */
-    const int32_t back =
-        e->clock.length > 0 && g->lap > 0 && g->over_lap > 0
-            ? le_scaled_frames(g->lap, prev.lap, g->over_lap)
-            : load_i32(&t->a_back_lap);
+     * overwritten a_back_lap since), and a Redo the result itself. Free and
+     * Song have no lap for a live take, so a_bounce_lap stands in. */
+    const int32_t now =
+        prev.lap > 0 ? prev.lap : load_i32(&e->a_bounce_lap[ch]);
+    const int32_t back = now > 0 && g->lap > 0 && g->over_lap > 0
+                             ? le_scaled_frames(g->lap, now, g->over_lap)
+                             : load_i32(&t->a_back_lap);
     handle_clear(e, ch, 0, frame);
     store_i32(&t->a_back_lap, back);
-    store_i32(&e->a_bounce_lap[ch], prev.lap);
+    store_i32(&e->a_bounce_lap[ch], now);
+    b->prev.lap = now;
     le_dub_drop_armed(t); /* control reclaims them when it files the result */
     if (g->slot >= 0) le_track_publish_live(t, g->slot, 0);
     return LE_OK;
@@ -5391,9 +5399,16 @@ static int32_t le_bounce_install(le_engine* e, le_bounce_bundle* b,
     store_i32(&t->a_multiple, 1);
     store_i32(&t->a_sync_divisor, 0);
   } else {
-    const int32_t master = reclock > 0 ? reclock
+    const int32_t back = le_bounce_return_loop(e, b);
+    const int32_t master = back > 0      ? back
+                           : reclock > 0 ? reclock
                            : e->clock.length > 0 ? 0 : g->len;
-    if (master > 0) {
+    if (back > 0) {
+      /* Redo into an empty rig: the result sets the loop again, as a cleared
+       * take does (SEG-211). */
+      store_i32(&e->a_bounce_lap[ch], le_bounce_sole_back(e, ch, g));
+      le_shared_clock_return(e, &e->a_bounce_lap[ch], lap, frame);
+    } else if (master > 0) {
       /* The rig keeps running at the same song position: only the master
        * length changes, and the iteration count carries on. */
       /* Frames since the top of the iteration the target's segment 0
@@ -5444,8 +5459,12 @@ static int32_t le_bounce_install(le_engine* e, le_bounce_bundle* b,
     le_reverse_log(e, t, frame, (int32_t)le_track_read_index(e, t), 0);
   }
   le_head_follow(e, t, frame, 0); /* its span's rate */
-  if (st == LE_TRACK_EMPTY) b->prev.lap = load_i32(&t->a_back_lap);
   b->prev.over_lap = le_track_lap(e, t);
+  if (st == LE_TRACK_EMPTY) {
+    b->prev.lap = load_i32(&t->a_back_lap);
+    if (b->prev.over_lap <= 0) b->prev.over_lap = load_i32(&e->a_dormant_len);
+    store_i32(&e->a_bounce_lap[ch], b->prev.over_lap);
+  }
   b->prev.over_clock = e->clock.length;
   t->fade = (le_fade){g->fade_amount, g->fade_amount, 0};
   t->fade_sample = g->fade_amount;

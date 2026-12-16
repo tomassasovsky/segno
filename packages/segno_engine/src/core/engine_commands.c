@@ -6525,9 +6525,10 @@ static int32_t le_bounce_post(le_engine* engine, le_bounce_bundle* b,
   } else {
     le_mark_state_cmd(t, b->target.state);
     t->pending_len = b->target.len;
-    t->pending_master_len = b->reclock_to > 0
-                                ? le_bounce_master(engine, b)
-                                : le_effective_master_len(engine, t);
+    const int32_t master = le_effective_master_len(engine, t);
+    t->pending_master_len = b->reclock_to > 0 ? le_bounce_master(engine, b)
+                            : master > 0 ? master
+                                         : le_bounce_return_loop(engine, b);
   }
   return LE_OK;
 }
@@ -6780,6 +6781,10 @@ int32_t le_engine_bounce_recover(le_engine* engine,
   b->op = redo ? LE_BOUNCE_REDO : LE_BOUNCE_UNDO;
   b->target = g;
   b->reclock_to = g.master_len;
+  if (le_bounce_return_loop(engine, b) > engine->max_loop_frames) {
+    le_rt_free(b);
+    return LE_ERR_MODE_MISMATCH;
+  }
   atomic_store_explicit(&b->a_result, 1, memory_order_relaxed);
   const int32_t rc = le_bounce_prepare(engine, b, request->topology,
                                        request->lane_fx, request->lane_fx_count,
