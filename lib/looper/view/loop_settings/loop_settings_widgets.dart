@@ -1161,11 +1161,16 @@ class LoopSlider extends StatefulWidget {
     this.max = 1,
     this.enabled = true,
     this.tone = LoopSliderTone.surface,
+    this.trackHeight = height,
     super.key,
   });
 
   /// The track's height, for a page that lines a label up with it.
   static const double height = 56;
+
+  /// This slider's track height: [height], or the 48 the Pedals page's
+  /// control dialog draws.
+  final double trackHeight;
 
   /// The fills the slider is drawn in.
   final LoopSliderTone tone;
@@ -1401,7 +1406,7 @@ class _LoopSliderState extends State<LoopSlider> {
                   opacity: enabled ? 1 : surface.disabledOpacity,
                   child: Container(
                     width: width,
-                    height: LoopSlider.height,
+                    height: widget.trackHeight,
                     decoration: BoxDecoration(
                       color: panel
                           ? surface.panelSliderGround
