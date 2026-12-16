@@ -521,7 +521,7 @@ void main() {
         // The Lo-Fi Rack's vinyl, degrade and low-pass filter.
         TrackEffectType.vinyl: [0.4, 0.35, 0.3, 0.9],
         TrackEffectType.degrade: [1.0, 1.0, 1.0],
-        TrackEffectType.lpf: [1.0, 1.0, 0.0, 0.4],
+        TrackEffectType.lpf: [1.0, 1.0, 0.0, 0.4, 0.0, 0.4683078],
         // The Guitar Rack's spring: 2.00 s, 50 %.
         TrackEffectType.spring: [0.30103, 0.5],
         // The Dub Rack's reverbs as a fresh rack has them: Dub-Verb Dec 0.7,
@@ -531,9 +531,9 @@ void main() {
         // The Guitar Rack's Whammy: heel down, range -12.
         TrackEffectType.whammy: [0.0, 0.0],
         // The Rhythmic Rack's Pumper: 1/4, 70 %.
-        TrackEffectType.pumper: [0.3, 0.7],
+        TrackEffectType.pumper: [0.3, 0.7, 0.0, 0.5766641],
         // The Rhythmic Rack's Slicer: AABB, 1/16, 100 %.
-        TrackEffectType.slicer: [0.0, 0.5, 1.0],
+        TrackEffectType.slicer: [0.0, 0.5, 1.0, 0.0, 0.5496546],
         // The Looper X's delay: 1/8D, 50 %, 20 %, DIGI.
         TrackEffectType.modeDelay: [
           8 / 19,

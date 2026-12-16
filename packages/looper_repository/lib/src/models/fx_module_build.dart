@@ -1016,6 +1016,7 @@ class FxNoteTime {
     required this.quarters,
     this.halves = false,
     this.wholeMs = false,
+    this.bar = false,
   });
 
   /// The note value's parameter.
@@ -1037,32 +1038,41 @@ class FxNoteTime {
   /// Whether the effect plays a note's length cut to whole milliseconds.
   final bool wholeMs;
 
+  /// Whether the first position is the signature's bar, whose length in
+  /// [quarters] is 4/4's.
+  final bool bar;
+
   /// Whether [entry] runs at its time.
   bool onTime(BuiltInEffect entry) => entry.params[choice] >= 0.5;
 
   /// The setting of [time] that lasts as long as [entry]'s note does at
   /// [bpm] in a signature over [tsDen], so a change to the time is not heard.
-  /// With no tempo (0) the note runs at 120 BPM.
+  /// With no tempo (0) the note runs at 120 BPM. [tsNum] is the signature's
+  /// beats, for a note that is its bar.
   double settingOfNote(
     BuiltInEffect entry, {
     required double bpm,
+    required int tsNum,
     required int tsDen,
   }) {
     final params = entry.type.params;
     final at = params[note].positionOf(entry.params[note]);
     // The tempo counts the signature's own beats.
     final quarterMs = 60000 / ((bpm > 0 ? bpm : 120) * 4 / tsDen);
-    var ms = quarters[at] * quarterMs;
+    var length =
+        (bar && at == 0 ? tsNum * 4 / tsDen : quarters[at]) * quarterMs;
+    // A rate is how many of the note a second holds.
+    if (params[time].unit == FxParamUnit.hz) length = 1000 / length;
     final longest = params[time].atMax;
     // A length a hair over plays at the longest: the effect cuts it to whole
     // frames first.
-    while (halves && ms > longest + .01) {
-      ms /= 2;
+    while (halves && length > longest + .01) {
+      length /= 2;
     }
     // A hair up first: a length that is whole can compute as just under it.
-    if (wholeMs) ms = (ms + 1e-6).floorToDouble();
+    if (wholeMs) length = (length + 1e-6).floorToDouble();
     return params[time]
-        .settingFor(ms.clamp(params[time].atMin, longest))
+        .settingFor(length.clamp(params[time].atMin, longest))
         .clamp(0.0, 1.0);
   }
 }
@@ -1072,6 +1082,15 @@ List<FxNoteTime> fxNoteTimes(TrackEffectType type) =>
     _kFxNoteTimes[type] ?? const [];
 
 const Map<TrackEffectType, List<FxNoteTime>> _kFxNoteTimes = {
+  TrackEffectType.lpf: [
+    FxNoteTime._(note: 3, choice: 4, quarters: _sweepQuarters),
+  ],
+  TrackEffectType.pumper: [
+    FxNoteTime._(note: 0, choice: 2, quarters: _duckQuarters, bar: true),
+  ],
+  TrackEffectType.slicer: [
+    FxNoteTime._(note: 1, choice: 3, quarters: _stepQuarters),
+  ],
   TrackEffectType.modeDelay: [
     FxNoteTime._(note: 0, choice: 9, quarters: _delayQuarters, halves: true),
   ],
@@ -1090,6 +1109,23 @@ const Map<TrackEffectType, List<FxNoteTime>> _kFxNoteTimes = {
     ),
   ],
 };
+
+// 8/4 to 1/16, the filter's sweeps.
+const List<double> _sweepQuarters = [
+  ...[8, 6, 5, 4, 3, 8 / 3, 2, 3 / 2, 4 / 3, 1, 3 / 4, 2 / 3, 1 / 2, 3 / 8],
+  ...[1 / 3, 1 / 4],
+];
+
+// Bar, then 1/2 to 1/32T, the Pumper's ducks.
+const List<double> _duckQuarters = [
+  ...[4, 2, 4 / 3, 1, 2 / 3, 1 / 2, 1 / 3, 1 / 4, 1 / 6, 1 / 8, 1 / 12],
+];
+
+// 1/4 to 1/64, a letter of the Slicer's pattern. Its triplets are twice as
+// long as their names, as the Looper X plays them.
+const List<double> _stepQuarters = [
+  ...[1, 4 / 3, 1 / 2, 2 / 3, 1 / 4, 1 / 3, 1 / 8, 1 / 6, 1 / 16],
+];
 
 // 1/32 to 8/4, the delay's list.
 const List<double> _delayQuarters = [

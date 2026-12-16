@@ -39,7 +39,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | Issue | Thread | Stage | Gate | Branch |
 |-------|--------|-------|----------|--------|
 | SEG-214 | The racks show every Looper X control that is heard, and the Dub EQ's Mid Freq sets the gain as it does there | in-review | needs-merge | `feat/fx-looperx-control-parity` |
-| SEG-218 | The tempo-locked effects can be set by time (`docs/plan/2026-12-16-feat-fx-time-setting-plan.md`): Part 1, the delays, in review; Part 2, the filter, the Pumper and the Slicer | build | needs-merge | `feat/fx-time-setting-p1` |
+| SEG-218 | The tempo-locked effects can be set by time (`docs/plan/2026-12-16-feat-fx-time-setting-plan.md`): Part 1, the delays, and Part 2, the filter, the Pumper and the Slicer, in review; the Penpot update to follow | in-review | needs-merge | `feat/fx-time-setting-p1`, `-p2` |
 | SEG-197 | One Pedals screen (`docs/plan/2026-12-09-feat-one-pedals-screen-plan.md`): design round 1 drawn (segno-design#45); Part 1, one editor for the built-in pedals, in review; Parts 2-5 (jacks on the map, the External pedals page goes, FX mode controls) to follow | in-review | needs-merge | `feat/one-pedals-screen-p1` |
 | SEG-119 | Pin ivi-homescreen to upstream v3.1.0 (`090a134`) | in-review | needs-hardware | `chore/pin-ivi-homescreen-v310` |
 | SEG-61 | NVMe drive drops off the bus mid-recording: the Pi 5 cmdline turns off APST and PCIe ASPM on every link | in-review | needs-hardware | `claude/nvme-power-1795` |
@@ -263,6 +263,20 @@ rules follow the Looper X.
   shorter and reads as Note. The Harmonizer holds 31 of the 32 a kind can have.
 - Engine: the delay runs a quarter note whose beat is the time
   (`test_engine_mode_delay.h`, `test_engine_harmonizer.h`).
+
+## December 2026 The filter, the Pumper and the Slicer can be set by time (SEG-218, Part 2)
+
+- The same two buttons: the LPF's sweep and the Pumper's ducks in Hz (0.05 to
+  30), the Slicer's step in ms (10 to 990). The Lo-Fi Rack's filter shows no
+  rate, so it has no time.
+- By time each runs on a cycle of its own on the engine clock, as the Tremolo
+  does, so neither the tempo nor a loop top moves it (`le_clock_cycles`,
+  `le_fx_own_beat`). A moved speed goes on from where the cycle is and is back
+  on the clock within a few seconds, longer for slow cycles. The Slicer gets
+  there only by running faster and the Pumper only slower.
+- The Pumper's dip keeps the shape it has at 120 BPM. The Slicer's long steps
+  can pass the input in the patterns that reach back more than a second.
+- Tests: `test_engine_rhythmic.h`, "Set by time".
 
 ## December 2026 The racks show every Looper X control that is heard (SEG-214)
 

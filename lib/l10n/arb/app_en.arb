@@ -1062,13 +1062,22 @@
             }
         }
     },
+    "paramInHz": "{name} in Hz",
+    "@paramInHz": {
+        "description": "The parameter that sets another one, by its name, in hertz instead of as a note value. Shown where pedal and MIDI controls pick a parameter.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
     "fxTimeByNote": "Note",
     "@fxTimeByNote": {
         "description": "A button: set an effect's time as a note value, which follows the tempo. Beside fxTimeByTime."
     },
     "fxTimeByTime": "Time",
     "@fxTimeByTime": {
-        "description": "A button: set an effect's time in milliseconds, which the tempo does not move. Beside fxTimeByNote."
+        "description": "A button: set an effect's time in milliseconds or hertz, which the tempo does not move. Beside fxTimeByNote."
     },
     "fxModuleAmbience": "Ambience",
     "@fxModuleAmbience": {
@@ -5499,6 +5508,19 @@
         "placeholders": {
             "hertz": {
                 "type": "int"
+            }
+        }
+    },
+    "fxValueHzFiner": "{hertz} Hz",
+    "@fxValueHzFiner": {
+        "description": "A built-in effect's rate below 10 Hz, with two decimals.",
+        "placeholders": {
+            "hertz": {
+                "type": "double",
+                "format": "decimalPatternDigits",
+                "optionalParameters": {
+                    "decimalDigits": 2
+                }
             }
         }
     },

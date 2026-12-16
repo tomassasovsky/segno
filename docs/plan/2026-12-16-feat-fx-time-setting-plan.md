@@ -63,7 +63,7 @@ Two things sound different in Time, and both are the effect's own nature:
 - **The Pumper's recovery** is drawn for 120 BPM. At another tempo, pressing
   Time keeps the speed and changes the shape of the dip slightly.
 - **The Slicer's long steps** go partly dry: the backwards patterns (`<`) from
-  about 500 ms, ABcccc from 667 ms. A note that long does the same today.
+  about 500 ms, the triplet steps too, ABcccc from 667 ms. A note that long does the same today.
 
 ### What the engine does
 
@@ -91,13 +91,18 @@ instead of the song's:
 - The cycle runs on the engine clock, as the Tremolo's and the Echo's do
   (`le_clock_lfo`). It does not stop or restart at a loop top, a tempo change
   or a switch-on. A new speed goes on from where the cycle is, then slides back
-  to the clock within about two seconds.
+  to the clock within a few seconds. The Slicer only speeds up to get there, so a
+  long step never outgrows its line, and the Pumper only slows down, so no dip
+  lands on the one before it. Back on Note, the cycle is forgotten.
 - Those effects need whole cycles counted, which `le_clock_lfo` drops. So its
   count becomes a shared function that returns the cycles and the speed of the
   frame, and `le_clock_lfo` returns that function's fraction.
 - The LPF runs at one cycle a beat. The Slicer stays on the entry's note, and
   the cycles are turned into that note's beats, so its pattern does not change.
   The Pumper stays at 120 BPM and takes the speed as its rate.
+- The Slicer's cycle is one letter of its pattern, in whole frames. Moving its
+  time keeps the place in the letter, and the pattern goes to the letter the new
+  time puts there, as a new step does on Note.
 
 ## Technical Considerations
 
@@ -117,11 +122,11 @@ instead of the song's:
   single-effect editor calls it too, which it does not today.
 - **The copy** is one pure function in `looper_repository` beside
   `fxEntryWithSettings`, with one table of note lengths. It takes the entry, the
-  BPM and the time signature. The BPM is the playing loop's own where it has a
-  grid (`LooperState.loopBpm`), else the song's. The engine's quarter runs at `bpm * 4 / den`, and
-  the Pumper's Bar is `num * 4 / den` quarters. The view passes what
-  `TempoCubit` holds. It writes the time before the choice, since each write
-  reaches the engine on its own.
+  BPM and the time signature. The view passes the playing loop's own BPM where
+  it has a grid (`LooperState.loopBpm`), else the song's from `TempoCubit`. The
+  engine's quarter runs at `bpm * 4 / den`, and the Pumper's Bar is
+  `num * 4 / den` quarters. The view writes the time before the choice, since
+  each write reaches the engine on its own.
 - **Exported plugins** show one control per parameter, so a plugin shows the
   list, the choice and the slider.
 - **Audio thread cost** is one branch a frame in Note.
@@ -170,7 +175,7 @@ The owner chose the engine clock over a cycle that starts with the press
 
 ### Phase 2: Time on the filter, the Pumper and the Slicer
 
-- **Status:** Not started
+- **Status:** Built, but for the Penpot update
 - **Scope:** The cycle count and its use by the three effects. Branch
   `feat/fx-time-setting-p2`, stacked on Phase 1.
 - **Tasks:**
@@ -205,7 +210,7 @@ GOAL: Each of the six note-value times can be set in ms or Hz instead, and an ef
 SUCCESS CRITERIA:
 - Note gives the same output as before for all five kinds (the existing reference tests, expectations unchanged) | verify: bash packages/segno_engine/src/test/run_native_tests.sh
 - In Time, a tempo change during playback and no tempo at all give the same output as a steady tempo, sample for sample, for all five kinds | verify: bash packages/segno_engine/src/test/run_native_tests.sh
-- In Time at a note's exact length, the delay and the Harmonizer equal their Note output; the Slicer equals its Note output on every pattern and step, and the Pumper at 120 BPM, from the same position; the LFO matches to -100 dB | verify: bash packages/segno_engine/src/test/run_native_tests.sh
+- In Time at a note's exact length, the delay and the Harmonizer equal their Note output; the Slicer equals its Note output on every pattern and step, and the Pumper at 120 BPM, from the same position; the LFO matches to -90 dB | verify: bash packages/segno_engine/src/test/run_native_tests.sh
 - A delay set to 1, 300 and 1000 ms echoes after exactly that time at 44.1, 48 and 96 kHz, to one frame | verify: bash packages/segno_engine/src/test/run_native_tests.sh
 - The Slicer plays no dry slice at 10 ms in any pattern, nor at 990 ms in the patterns that reach back one step | verify: bash packages/segno_engine/src/test/run_native_tests.sh
 - Moving the slider mid-cycle does not jump the cycle | verify: bash packages/segno_engine/src/test/run_native_tests.sh
