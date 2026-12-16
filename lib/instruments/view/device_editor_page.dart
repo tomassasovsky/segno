@@ -8,7 +8,8 @@ import 'package:segno/control/view/pedal_setup/pedal_choice_picker.dart';
 import 'package:segno/instruments/application/instrument_settings.dart';
 import 'package:segno/instruments/cubit/device_editor_cubit.dart';
 import 'package:segno/instruments/cubit/instruments_cubit.dart';
-import 'package:segno/instruments/view/drift_editor_layout.dart';
+import 'package:segno/instruments/view/device_editor_layout.dart';
+import 'package:segno/instruments/view/device_editor_layouts.dart';
 import 'package:segno/instruments/view/instrument_keyboard.dart';
 import 'package:segno/instruments/view/instrument_panel_widgets.dart';
 import 'package:segno/instruments/view/silent_reasons.dart';
@@ -18,8 +19,8 @@ import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/theme/theme.dart';
 
 /// The device editor (SEG-109 P6, pen 54 `Drift editor`): a full screen
-/// reached from Edit sound, with Drift's controls in seven tabs, the
-/// feedback line, and the touch keyboard on demand. Back returns to the
+/// reached from Edit sound, with the device's controls in tabs, the feedback
+/// line, and the touch keyboard on demand. Back returns to the
 /// Instruments page.
 class DeviceEditorPage extends StatefulWidget {
   /// Creates a [DeviceEditorPage].
@@ -65,7 +66,7 @@ class DeviceEditorPage extends StatefulWidget {
 }
 
 class _DeviceEditorPageState extends State<DeviceEditorPage> {
-  DriftTab _tab = DriftTab.oscillators;
+  int _tab = 0;
 
   @override
   Widget build(BuildContext context) {
@@ -74,7 +75,8 @@ class _DeviceEditorPageState extends State<DeviceEditorPage> {
     final instrument = state.instrument;
     final sound = state.sound;
     final cubit = context.read<DeviceEditorCubit>();
-    final rows = driftRows(_tab);
+    final layout = sound == null ? null : deviceEditorLayoutOf(sound.device);
+    final rows = layout?.tabs[_tab].rows ?? const <EditorRow>[];
     // With the keyboard shown a tab has room for three rows; a longer one
     // scrolls in its panel.
     final shownRows = state.keyboard && rows.length > 3 ? 3 : rows.length;
@@ -102,13 +104,16 @@ class _DeviceEditorPageState extends State<DeviceEditorPage> {
           onStage: () =>
               Navigator.of(context).popUntil((route) => route.isFirst),
           children: [
-            if (instrument != null && sound != null) ...[
+            if (instrument != null && sound != null && layout != null) ...[
               Positioned(
                 left: DeviceEditorPage.panelLeft,
                 top: 106,
                 child: PanelText(
-                  l10n.driftEditorSubtitle(sound.device, instrument.name),
-                  key: const Key('drift_subtitle'),
+                  l10n.deviceEditorSubtitle(
+                    abletonDeviceName(sound.device),
+                    instrument.name,
+                  ),
+                  key: const Key('editor_subtitle'),
                   size: 20,
                   color: context.surface.frameCrumb,
                 ),
@@ -117,13 +122,13 @@ class _DeviceEditorPageState extends State<DeviceEditorPage> {
                 right: 0,
                 top: 44,
                 child: PanelButton(
-                  key: const Key('drift_keyboard'),
+                  key: const Key('editor_keyboard'),
                   width: 200,
                   tone: state.keyboard
                       ? PanelButtonTone.selected
                       : PanelButtonTone.quiet,
                   selected: state.keyboard,
-                  label: l10n.driftEditorKeyboard,
+                  label: l10n.deviceEditorKeyboard,
                   onTap: cubit.toggleKeyboard,
                 ),
               ),
@@ -131,6 +136,7 @@ class _DeviceEditorPageState extends State<DeviceEditorPage> {
                 left: DeviceEditorPage.panelLeft,
                 top: 148,
                 child: _Tabs(
+                  tabs: layout.tabs,
                   selected: _tab,
                   onSelected: (tab) {
                     // A slider dragged on the tab being left would never be
@@ -148,7 +154,7 @@ class _DeviceEditorPageState extends State<DeviceEditorPage> {
                   width: DeviceEditorPage.panelWidth,
                   height: panelHeight,
                   child: SingleChildScrollView(
-                    child: _TabPanel(rows: rows, state: state),
+                    child: _TabPanel(layout: layout, rows: rows, state: state),
                   ),
                 ),
               ),
@@ -157,7 +163,11 @@ class _DeviceEditorPageState extends State<DeviceEditorPage> {
                 right: 33 - DeviceEditorPage.panelLeft,
                 top: panelBottom + (state.keyboard ? 14 : 26),
                 height: 40,
-                child: _EditorFeedback(instrument: instrument, state: state),
+                child: _EditorFeedback(
+                  instrument: instrument,
+                  state: state,
+                  layout: layout,
+                ),
               ),
               if (state.keyboard)
                 Positioned(
@@ -173,19 +183,26 @@ class _DeviceEditorPageState extends State<DeviceEditorPage> {
   }
 }
 
-/// The seven tabs, the selected one filled and focused.
+/// The device's tabs, the selected one filled and focused.
 class _Tabs extends StatefulWidget {
-  const new({required this.selected, required this.onSelected});
+  const new({
+    required this.tabs,
+    required this.selected,
+    required this.onSelected,
+  });
 
-  final DriftTab selected;
-  final ValueChanged<DriftTab> onSelected;
+  final List<EditorTab> tabs;
+
+  /// The selected tab's place in [tabs].
+  final int selected;
+  final ValueChanged<int> onSelected;
 
   @override
   State<_Tabs> createState() => _TabsState();
 }
 
 class _TabsState extends State<_Tabs> {
-  final _focus = FocusNode(debugLabel: 'drift_tab');
+  final _focus = FocusNode(debugLabel: 'editor_tab');
 
   @override
   void initState() {
@@ -215,19 +232,19 @@ class _TabsState extends State<_Tabs> {
     final selected = widget.selected;
     return Row(
       children: [
-        for (final (i, tab) in DriftTab.values.indexed)
+        for (final (i, tab) in widget.tabs.indexed)
           Padding(
             padding: EdgeInsets.only(left: i == 0 ? 0 : 12),
             child: PanelButton(
-              key: Key('drift_tab_${tab.name}'),
+              key: Key('editor_tab_${tab.name}'),
               padding: 30,
-              focusNode: tab == selected ? _focus : null,
-              selected: tab == selected,
-              tone: tab == selected
+              focusNode: i == selected ? _focus : null,
+              selected: i == selected,
+              tone: i == selected
                   ? PanelButtonTone.selected
                   : PanelButtonTone.plain,
-              label: l10n.driftTab(tab.name),
-              onTap: () => widget.onSelected(tab),
+              label: l10n.deviceEditorTab(tab.name),
+              onTap: () => widget.onSelected(i),
             ),
           ),
       ],
@@ -237,9 +254,10 @@ class _TabsState extends State<_Tabs> {
 
 /// One tab's rows: each named on the left, its controls in five columns.
 class _TabPanel extends StatelessWidget {
-  const new({required this.rows, required this.state});
+  const new({required this.layout, required this.rows, required this.state});
 
-  final List<DriftRow> rows;
+  final DeviceEditorLayout layout;
+  final List<EditorRow> rows;
   final DeviceEditorState state;
 
   /// The first column's left edge in the panel.
@@ -269,7 +287,7 @@ class _TabPanel extends StatelessWidget {
               child: Align(
                 alignment: Alignment.centerLeft,
                 child: PanelText(
-                  l10n.driftRow(row.label),
+                  l10n.deviceEditorRow(row.label),
                   size: 24,
                   color: surface.panelQuiet,
                 ),
@@ -277,12 +295,13 @@ class _TabPanel extends StatelessWidget {
             ),
             for (final control in row.controls)
               if (state.parameter(control.parameter) case final parameter?
-                  when driftShows(control, state.values))
+                  when editorShows(control, state.values))
                 Positioned(
                   left: columnsLeft - 1 + control.column * (columnWidth + gap),
                   top: 37 + i * DeviceEditorPage.rowPitch,
                   child: _ControlView(
-                    key: Key('drift_control_${control.parameter}'),
+                    key: Key('editor_control_${control.parameter}'),
+                    layout: layout,
                     control: control,
                     parameter: parameter,
                     value: state.values[control.parameter] ?? parameter.min,
@@ -298,13 +317,15 @@ class _TabPanel extends StatelessWidget {
 /// One control: its label (and a slider's readout) over the control.
 class _ControlView extends StatelessWidget {
   const new({
+    required this.layout,
     required this.control,
     required this.parameter,
     required this.value,
     super.key,
   });
 
-  final DriftControl control;
+  final DeviceEditorLayout layout;
+  final EditorControl control;
   final AbletonParameter parameter;
   final double value;
 
@@ -315,7 +336,7 @@ class _ControlView extends StatelessWidget {
     final width =
         control.span * _TabPanel.columnWidth +
         (control.span - 1) * _TabPanel.gap;
-    final label = l10n.driftControl(control.label);
+    final label = l10n.deviceEditorControl(control.label);
     return SizedBox(
       width: width,
       child: Column(
@@ -326,9 +347,9 @@ class _ControlView extends StatelessWidget {
             child: Row(
               children: [
                 Expanded(child: PanelText(label, size: 21)),
-                if (control.kind == DriftControlKind.slider)
+                if (control.kind == EditorControlKind.slider)
                   PanelText(
-                    driftReadout(control.unit, value),
+                    editorReadout(control.unit, value),
                     size: 20,
                     mono: true,
                     color: surface.panelValue,
@@ -340,30 +361,31 @@ class _ControlView extends StatelessWidget {
           SizedBox(
             height: LoopSlider.height,
             child: switch (control.kind) {
-              DriftControlKind.slider => _Slider(
+              EditorControlKind.slider => _Slider(
                 control: control,
                 parameter: parameter,
                 value: value,
                 width: width,
                 label: label,
               ),
-              DriftControlKind.picker => _Picker(
+              EditorControlKind.picker => _Picker(
                 control: control,
                 value: value,
                 width: width,
                 label: label,
               ),
-              DriftControlKind.selector => _Selector(
+              EditorControlKind.selector => _Selector(
+                layout: layout,
                 control: control,
                 value: value,
                 width: width,
               ),
-              DriftControlKind.check => _Check(
+              EditorControlKind.check => _Check(
                 control: control,
                 value: value,
                 label: label,
               ),
-              DriftControlKind.stepper => _Stepper(
+              EditorControlKind.stepper => _Stepper(
                 control: control,
                 parameter: parameter,
                 value: value,
@@ -388,14 +410,14 @@ class _Slider extends StatelessWidget {
     required this.label,
   });
 
-  final DriftControl control;
+  final EditorControl control;
   final AbletonParameter parameter;
   final double value;
   final double width;
   final String label;
 
   double _valueAt(double position) =>
-      driftValueAt(control, position, min: parameter.min, max: parameter.max);
+      editorValueAt(control, position, min: parameter.min, max: parameter.max);
 
   @override
   Widget build(BuildContext context) {
@@ -403,14 +425,14 @@ class _Slider extends StatelessWidget {
     return LoopSlider(
       tone: LoopSliderTone.panel,
       width: width,
-      value: driftPosition(
+      value: editorPosition(
         control,
         value,
         min: parameter.min,
         max: parameter.max,
       ),
       semanticLabel: label,
-      semanticValueBuilder: (p) => driftReadout(control.unit, _valueAt(p)),
+      semanticValueBuilder: (p) => editorReadout(control.unit, _valueAt(p)),
       onChanged: (p) => cubit.move(control.parameter, _valueAt(p)),
       onChangeEnd: (p) =>
           unawaited(cubit.commit(control.parameter, _valueAt(p))),
@@ -428,7 +450,7 @@ class _Picker extends StatelessWidget {
     required this.label,
   });
 
-  final DriftControl control;
+  final EditorControl control;
   final double value;
   final double width;
   final String label;
@@ -436,6 +458,7 @@ class _Picker extends StatelessWidget {
   Future<void> _choose(BuildContext context) async {
     final l10n = context.l10n;
     final cubit = context.read<DeviceEditorCubit>();
+    final names = control.options(l10n);
     final chosen = await showPedalChoicePicker<int>(
       context,
       title: label,
@@ -445,12 +468,8 @@ class _Picker extends StatelessWidget {
           label: label,
           id: control.parameter,
           choices: [
-            for (var i = 0; i < driftOptionCount(control); i++)
-              PedalChoice(
-                value: i,
-                label: driftOptionName(l10n, control, i),
-                id: '$i',
-              ),
+            for (var i = 0; i < names.length; i++)
+              PedalChoice(value: i, label: names[i], id: '$i'),
           ],
         ),
       ],
@@ -461,7 +480,8 @@ class _Picker extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final surface = context.surface;
-    final name = driftOptionName(context.l10n, control, value.round());
+    final names = control.options(context.l10n);
+    final name = names[value.round().clamp(0, names.length - 1)];
     return PanelButton(
       width: width,
       height: LoopSlider.height,
@@ -481,29 +501,35 @@ class _Picker extends StatelessWidget {
 
 /// A choice of four or fewer: the segmented selector.
 class _Selector extends StatelessWidget {
-  const new({required this.control, required this.value, required this.width});
+  const new({
+    required this.layout,
+    required this.control,
+    required this.value,
+    required this.width,
+  });
 
-  final DriftControl control;
+  final DeviceEditorLayout layout;
+  final EditorControl control;
   final double value;
   final double width;
 
   @override
   Widget build(BuildContext context) {
-    final l10n = context.l10n;
     final cubit = context.read<DeviceEditorCubit>();
-    final count = driftOptionCount(control);
+    final names = control.options(context.l10n);
+    final count = names.length;
     return PanelSegment<int>(
       height: LoopSlider.height,
       values: [for (var i = 0; i < count; i++) i],
       widths: [for (var i = 0; i < count; i++) (width - 10) / count],
-      labelOf: (i) => driftOptionName(l10n, control, i),
-      keyOf: (i) => Key('drift_option_${control.parameter}_$i'),
+      labelOf: (i) => names[i],
+      keyOf: (i) => Key('editor_option_${control.parameter}_$i'),
       selected: value.round(),
       onSelected: (i) {
         // A rate mode hides the other modes' controls: one of them being
         // dragged would never be let go.
         if (cubit.state.moving case final moving?
-            when driftHides(control, i, moving)) {
+            when layout.hides(control, i, moving)) {
           cubit.dropMove();
         }
         unawaited(cubit.commit(control.parameter, i * 1));
@@ -516,7 +542,7 @@ class _Selector extends StatelessWidget {
 class _Check extends StatelessWidget {
   const new({required this.control, required this.value, required this.label});
 
-  final DriftControl control;
+  final EditorControl control;
   final double value;
   final String label;
 
@@ -558,7 +584,7 @@ class _Stepper extends StatelessWidget {
     required this.label,
   });
 
-  final DriftControl control;
+  final EditorControl control;
   final AbletonParameter parameter;
   final double value;
   final String label;
@@ -572,19 +598,19 @@ class _Stepper extends StatelessWidget {
     return Row(
       children: [
         PanelButton(
-          key: const Key('drift_step_down'),
+          key: const Key('editor_step_down'),
           width: 48,
           height: 48,
           tone: PanelButtonTone.quiet,
           icon: LucideIcons.minus,
-          semanticLabel: '$label, ${l10n.driftStepDown}',
+          semanticLabel: '$label, ${l10n.deviceEditorStepDown}',
           onTap: step > parameter.min
               ? () => unawaited(cubit.commit(control.parameter, step - 1))
               : null,
         ),
         Expanded(
           child: PanelText(
-            driftReadout(control.unit, value),
+            editorReadout(control.unit, value),
             size: 20,
             mono: true,
             color: surface.panelValue,
@@ -592,12 +618,12 @@ class _Stepper extends StatelessWidget {
           ),
         ),
         PanelButton(
-          key: const Key('drift_step_up'),
+          key: const Key('editor_step_up'),
           width: 48,
           height: 48,
           tone: PanelButtonTone.quiet,
           icon: LucideIcons.plus,
-          semanticLabel: '$label, ${l10n.driftStepUp}',
+          semanticLabel: '$label, ${l10n.deviceEditorStepUp}',
           onTap: step < parameter.max
               ? () => unawaited(cubit.commit(control.parameter, step + 1))
               : null,
@@ -610,8 +636,13 @@ class _Stepper extends StatelessWidget {
 /// The feedback line: the control being moved, or Saved, on the left; why
 /// the instrument may be silent, else the hint, on the right.
 class _EditorFeedback extends StatelessWidget {
-  const new({required this.instrument, required this.state});
+  const new({
+    required this.instrument,
+    required this.state,
+    required this.layout,
+  });
 
+  final DeviceEditorLayout layout;
   final Instrument instrument;
   final DeviceEditorState state;
 
@@ -621,12 +652,12 @@ class _EditorFeedback extends StatelessWidget {
     final surface = context.surface;
     final reasons = watchSilentReasons(context, instrument);
     final moving = state.moving;
-    final control = moving == null ? null : _labelOf(moving);
+    final control = moving == null ? null : layout.controls[moving]?.label;
     final status = control != null
-        ? l10n.driftEditorChanging(l10n.driftControl(control))
+        ? l10n.deviceEditorChanging(l10n.deviceEditorControl(control))
         : state.saveFailed
-        ? l10n.driftEditorNotSaved
-        : l10n.driftEditorSaved;
+        ? l10n.deviceEditorNotSaved
+        : l10n.deviceEditorSaved;
     return Row(
       children: [
         Container(
@@ -644,7 +675,7 @@ class _EditorFeedback extends StatelessWidget {
         const SizedBox(width: 12),
         PanelText(
           status,
-          key: const Key('drift_feedback'),
+          key: const Key('editor_feedback'),
           size: 21,
           color: state.saveFailed && moving == null ? surface.warning : null,
         ),
@@ -652,9 +683,9 @@ class _EditorFeedback extends StatelessWidget {
         Expanded(
           child: PanelText(
             reasons.isEmpty
-                ? l10n.driftEditorHint
+                ? l10n.deviceEditorHint
                 : silentReasonsLine(context, instrument, reasons),
-            key: const Key('drift_reasons'),
+            key: const Key('editor_reasons'),
             size: 19,
             color: surface.frameCrumb,
             align: TextAlign.right,
@@ -662,17 +693,5 @@ class _EditorFeedback extends StatelessWidget {
         ),
       ],
     );
-  }
-
-  /// The label key of the control that edits [parameter].
-  static String? _labelOf(String parameter) {
-    for (final tab in DriftTab.values) {
-      for (final row in driftRows(tab)) {
-        for (final control in row.controls) {
-          if (control.parameter == parameter) return control.label;
-        }
-      }
-    }
-    return null;
   }
 }
