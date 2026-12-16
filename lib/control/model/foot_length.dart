@@ -48,8 +48,9 @@ enum FootLengthRefusal {
   /// Count-in, or another length change is still landing.
   busy,
 
-  /// The new length does not fit the other loops, or a sole loop's half
-  /// would leave half a beat at the current tempo.
+  /// The new length does not fit the other loops, a sole loop's half would
+  /// leave half a beat at the current tempo, or the song plays at another
+  /// tempo than the take's.
   incompatible,
 
   /// The doubled loop would not fit in the loop memory.

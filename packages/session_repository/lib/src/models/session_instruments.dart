@@ -3,7 +3,7 @@ import 'package:segno_engine/segno_engine.dart'
     show kMaxInstruments, kSynthFamilyParams;
 
 /// The instruments a session owns (#1197 D7, schema 20; device sounds from
-/// schema 21, SEG-109): every definition
+/// schema 21, SEG-109; button notes from schema 22): every definition
 /// and every removed instrument's label (tombstone), as the instruments'
 /// working copy holds them.
 ///
@@ -162,7 +162,7 @@ final class SessionAbletonSound extends SessionSound {
 }
 
 /// One instrument definition: its identity, engine slot, name, sound, its
-/// MIDI input and its computer keys.
+/// MIDI input, its computer keys and the notes its buttons play.
 @immutable
 class SessionInstrument {
   /// Creates a [SessionInstrument].
@@ -173,13 +173,15 @@ class SessionInstrument {
     required this.sound,
     required this.midi,
     required this.keys,
+    required this.buttonNotes,
   });
 
-  /// Reads exactly `id`, `slot`, `name`, `midi`, `keys` and the sound: a
-  /// patch's `soundId` and `params` (three in `0..100`), or a device's
+  /// Reads exactly `id`, `slot`, `name`, `midi`, `keys`, `buttonNotes` and
+  /// the sound: a patch's `soundId` and `params` (three in `0..100`), or a
+  /// device's
   /// `ableton`.
   factory fromJson(Object? json) {
-    const common = {'id', 'slot', 'name', 'midi', 'keys'};
+    const common = {'id', 'slot', 'name', 'midi', 'keys', 'buttonNotes'};
     final device = json is Map<String, dynamic> && json.containsKey('ableton');
     final m = _object(
       json,
@@ -209,6 +211,7 @@ class SessionInstrument {
       sound: sound,
       midi: SessionMidiInput.fromJson(m['midi']),
       keys: SessionComputerKeys.fromJson(m['keys']),
+      buttonNotes: _ints(m['buttonNotes']),
     );
   }
 
@@ -230,6 +233,9 @@ class SessionInstrument {
   /// The computer keys.
   final SessionComputerKeys keys;
 
+  /// The notes pedals and MIDI buttons are offered for it.
+  final List<int> buttonNotes;
+
   /// Serializes the definition.
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -238,6 +244,7 @@ class SessionInstrument {
     ...sound.toJson(),
     'midi': midi.toJson(),
     'keys': keys.toJson(),
+    'buttonNotes': buttonNotes,
   };
 
   @override
@@ -248,10 +255,19 @@ class SessionInstrument {
       other.name == name &&
       other.sound == sound &&
       other.midi == midi &&
-      other.keys == keys;
+      other.keys == keys &&
+      _listEquals(buttonNotes, other.buttonNotes);
 
   @override
-  int get hashCode => Object.hash(id, slot, name, sound, midi, keys);
+  int get hashCode => Object.hash(
+    id,
+    slot,
+    name,
+    sound,
+    midi,
+    keys,
+    Object.hashAll(buttonNotes),
+  );
 }
 
 /// How an instrument plays its MIDI device. A device that is not plugged in

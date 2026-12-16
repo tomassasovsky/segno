@@ -209,6 +209,7 @@ void le_instruments_reset(le_engine* e, int32_t sample_rate) {
       le_inst_devices[i].set_voice_limit(dev_at(e, i, k), LE_INST_DEFAULT_VOICE_LIMIT);
     }
     e->inst_device[k] = LE_INST_DEVICE_NONE;
+    e->inst_device_slots &= ~(1u << k);
     e->inst_device_requested[k] = LE_INST_DEVICE_NONE;
     e->inst_device_request[k] = 0;
     e->dev_param_seen[k] = 0;
@@ -629,7 +630,7 @@ static void slot_note_on(le_engine* e, le_synth* s, int32_t k, uint32_t origin,
 /* A note-off reaches every instrument, whatever it plays. */
 static void all_note_off(le_engine* e, le_synth* s, uint32_t origin) {
   le_synth_note_off(s, origin);
-  for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) {
+  for (int k = 0; (e->inst_device_slots >> k) != 0u; ++k) {
     void* d = NULL;
     const le_inst_device* dv = slot_device(e, k, &d);
     if (dv != NULL) dv->note_off(d, origin);
@@ -648,7 +649,7 @@ static int slot_sustain(le_engine* e, le_synth* s, int32_t k, uint32_t origin,
 
 static void all_sustain_off(le_engine* e, le_synth* s, uint32_t origin) {
   le_synth_sustain_off(s, origin);
-  for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) {
+  for (int k = 0; (e->inst_device_slots >> k) != 0u; ++k) {
     void* d = NULL;
     const le_inst_device* dv = slot_device(e, k, &d);
     if (dv != NULL) dv->sustain(d, origin, 0);
@@ -965,6 +966,7 @@ static void end_device(le_engine* e, int32_t k) {
   if (e->inst_device[k] == LE_INST_DEVICE_NONE) return;
   cut_devices(e, k);
   e->inst_device[k] = LE_INST_DEVICE_NONE;
+  e->inst_device_slots &= ~(1u << k);
   e->dev_request[k] = 0;
   e->dev_values_wait[k] = 0;
   store_i32(&e->a_inst_device[k], LE_INST_DEVICE_NONE);
@@ -1017,6 +1019,7 @@ static void apply_event(le_engine* e, le_synth* s, const le_inst_event* ev) {
       /* the next configure re-initialises it */
       e->inst_dev_used[ev->slot][ev->note - LE_INST_DEVICE_DRIFT] = 1;
       e->inst_device[ev->slot] = ev->note;
+      e->inst_device_slots |= 1u << ev->slot;
       e->dev_request[ev->slot] = ev->seq;
       store_i32(&e->a_inst_device[ev->slot], ev->note);
       e->dev_values_wait[ev->slot] = slot_device_fading(e, ev->slot) > 0;

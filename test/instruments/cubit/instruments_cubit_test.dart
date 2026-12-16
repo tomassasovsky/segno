@@ -570,7 +570,7 @@ void main() {
     });
 
     test('device, folder, preset; Listen and Add play the preset', () async {
-      expect(ableton.state.ableton!.devices.first.device, 'Drift');
+      expect(ableton.state.ableton!.devices.first.device, 'UltraAnalog');
       ableton
         ..openAdd()
         ..openAbleton()
@@ -772,7 +772,7 @@ void main() {
         const AbletonBrowse(device: 'Drift', folder: 'Bass'),
       );
       // Deeper levels that went step back too.
-      ableton.browseAbleton(device: 'Analog', folder: 'Gone');
+      ableton.browseAbleton(device: 'UltraAnalog', folder: 'Gone');
       await settle();
       ableton.lookAgain();
       while (ableton.state.dialog!.ableton!.folder != null) {
@@ -780,7 +780,7 @@ void main() {
       }
       expect(
         ableton.state.dialog!.ableton,
-        const AbletonBrowse(device: 'Analog'),
+        const AbletonBrowse(device: 'UltraAnalog'),
       );
       ableton
         ..browseAbleton(device: 'Gone')
@@ -834,7 +834,7 @@ void main() {
       await watching.cancel();
       expect(seen, containsAllInOrder([true, false]));
       expect(seen.last, isFalse);
-      expect(ableton.state.ableton!.devices, hasLength(7));
+      expect(ableton.state.ableton!.devices, hasLength(8));
     });
   });
 }

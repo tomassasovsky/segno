@@ -212,12 +212,14 @@ class _TracksBody extends StatelessWidget {
               final names = context.read<TracksCubit>().state.names;
               final action = state.assignedActionRefusal!;
               final lowDisk = state.assignedActionLowDisk;
+              final instruments = state.rig.instrumentNames;
               onRefused(
                 AppNoticeId.assignedActionRefused,
                 (l10n) => assignedActionRefusedText(
                   l10n,
                   names,
                   action,
+                  instruments: instruments,
                   lowDisk: lowDisk,
                 ),
               );

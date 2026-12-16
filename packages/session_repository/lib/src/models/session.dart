@@ -1133,8 +1133,9 @@ class Session {
   /// the input each lane's take was captured from, and since 19 (#1713)
   /// each layer's heard image, and since 20 (#1197) the instruments, with
   /// lane routes and live monitors on their sources, and since 21 (SEG-109)
-  /// an instrument may play a Live device's sound.
-  static const int formatVersion = 21;
+  /// an instrument may play a Live device's sound, and since 22 (#1197)
+  /// the notes each instrument's buttons play.
+  static const int formatVersion = 22;
 
   /// The manifest filename within a session bundle.
   static const String manifestName = 'session.json';

@@ -759,13 +759,16 @@ void main() {
         expect(delay.plugin.name, 'Segno Delay');
         expect(delay.state.params, [0.35, 0.35, 0.35]);
         expect(delay.state.hopSeed, 64); // lane 0 of track 1
+        expect(delay.state.owner, 8);
         final chorus = lane1.devices.single as DawPluginDevice;
         expect(chorus.plugin.name, 'Segno Chorus');
         expect(chorus.state.hopSeed, 128); // lane 1 of track 1
+        expect(chorus.state.owner, 9);
         final group = lane0.group!;
         final reverb = group.devices.single as DawPluginDevice;
         expect(reverb.plugin.name, 'Segno Reverb');
         expect(reverb.state.hopSeed, 192); // track 1's bus
+        expect(reverb.state.owner, 65);
         for (final p in [delay, chorus, reverb]) {
           expect(p.state.clockOffset, 1234567);
           expect(p.state.beatOffset, 37.25);
@@ -1123,6 +1126,7 @@ void _layoutTests() {
       final chorus = tracks[1].devices.single as DawPluginDevice;
       expect(chorus.plugin.name, 'Segno Chorus');
       expect(chorus.state.hopSeed, 64); // le_fx_monitor_hop_seed(0)
+      expect(chorus.state.owner, 72); // le_fx_monitor_owner_id(0)
       expect(tracks[2].devices, isEmpty);
       expect(tracks[3].devices, isEmpty);
       expect(

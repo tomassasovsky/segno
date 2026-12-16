@@ -224,6 +224,7 @@ class Instrument extends Equatable {
     required this.sound,
     this.midi = const MidiNoteInput(),
     this.keys = const ComputerKeys(),
+    this.buttonNotes = defaultButtonNotes,
   });
 
   /// Decodes [json]; throws [FormatException] when it is malformed. A patch
@@ -256,8 +257,14 @@ class Instrument extends Equatable {
       keys: ComputerKeys.fromJson(
         json['keys'] as Map<String, dynamic>? ?? const {},
       ),
+      buttonNotes: json.containsKey('buttonNotes')
+          ? _ints(json, 'buttonNotes')
+          : defaultButtonNotes,
     );
   }
+
+  /// What a new instrument's buttons play: C3 (60).
+  static const List<int> defaultButtonNotes = [60];
 
   /// The identity bindings and sessions name; never reused.
   final String id;
@@ -291,6 +298,10 @@ class Instrument extends Equatable {
   /// The computer keys.
   final ComputerKeys keys;
 
+  /// The notes the shared action catalogue offers for pedals and MIDI
+  /// buttons. An assignment keeps the notes it was made with.
+  final List<int> buttonNotes;
+
   /// The engine source this instrument plays into, wherever a source is
   /// named (lane inputs, monitors, meters).
   int get source => kInstrumentSourceBase + slot;
@@ -301,6 +312,7 @@ class Instrument extends Equatable {
     Sound? sound,
     MidiNoteInput? midi,
     ComputerKeys? keys,
+    List<int>? buttonNotes,
   }) => Instrument(
     id: id,
     slot: slot,
@@ -308,6 +320,7 @@ class Instrument extends Equatable {
     sound: sound ?? this.sound,
     midi: midi ?? this.midi,
     keys: keys ?? this.keys,
+    buttonNotes: buttonNotes ?? this.buttonNotes,
   );
 
   /// The JSON form.
@@ -321,10 +334,11 @@ class Instrument extends Equatable {
     },
     'midi': midi.toJson(),
     'keys': keys.toJson(),
+    'buttonNotes': buttonNotes,
   };
 
   @override
-  List<Object?> get props => [id, slot, name, sound, midi, keys];
+  List<Object?> get props => [id, slot, name, sound, midi, keys, buttonNotes];
 }
 
 /// A removed instrument whose slot still names recorded material: its name

@@ -11216,7 +11216,8 @@ static int poll_file_reaches_size_for_test(const char* path, long min_bytes,
  * on-disk format, not just the in-memory ring. ---- */
 #define LE_TEST_EVENTS_HEADER_BYTES 12
 #define LE_TEST_EVENTS_ENTRY_BYTES 28
-/* The version perf_drain.c writes today. 18 = the snapshot source's 323
+/* The version perf_drain.c writes today. 19 = the chords
+ * Auto sings on (SEG-85); 18 = the snapshot source's 323
  * (#1170); 9 = LE_PLOG_TRANSPOSE and 8 =
  * LE_PLOG_SPEED (#1179); 7 =
  * Reverse and Peel (#1162, #1164); 6 = every callback-applied history
@@ -11226,7 +11227,7 @@ static int poll_file_reaches_size_for_test(const char* path, long min_bytes,
  * (#405); 2 = an aborted take logs LE_PLOG_RECORD_ABORT; 1 = it logged a
  * RECORD_END (every capture written before #264). See the format doc's "What
  * `version` means". */
-#define LE_TEST_EVENTS_VERSION 18
+#define LE_TEST_EVENTS_VERSION 19
 
 static size_t read_binary_file_for_test(const char* path, unsigned char* out,
                                         size_t cap) {
@@ -21844,7 +21845,9 @@ static void test_fx_params_past_count_are_inert(void) {
                            LE_FX_SPRING,     LE_FX_DUB_VERB,  LE_FX_AMB_VERB,
                            LE_FX_WHAMMY,     LE_FX_PUMPER,    LE_FX_SLICER,
                            LE_FX_MODE_DELAY, LE_FX_DUAL_OCTAVER, LE_FX_AMP_CAB,
-                           LE_FX_MOD,        LE_FX_ROOM_VERB, LE_FX_SMART_TUNE};
+                           LE_FX_MOD,        LE_FX_ROOM_VERB, LE_FX_SMART_TUNE,
+                           LE_FX_STUDIO_PITCH, LE_FX_VOCAL_PITCH,
+                           LE_FX_HARMONIZER};
   for (int t = 0; t < (int)(sizeof(types) / sizeof(types[0])); ++t) {
     le_engine* a = make_configured_engine();
     le_engine* b = make_configured_engine();
@@ -22078,9 +22081,13 @@ static void whammy_run(float pedal, float range, const float* in, int total,
 
 static void test_whammy_pedal_and_pitch(void) {
   printf("test_whammy_pedal_and_pitch\n");
-  /* Neither runs on the octaver's kernel. */
+  /* None of these runs on the octaver's kernel. */
   CHECK(!le_fx_type_hops(LE_FX_WHAMMY) && !le_fx_type_hops(LE_FX_SMART_TUNE));
-  CHECK(le_fx_type_hops(LE_FX_OCTAVER) && le_fx_type_hops(LE_FX_DUAL_OCTAVER));
+  CHECK(!le_fx_type_hops(LE_FX_STUDIO_PITCH));
+  CHECK(!le_fx_type_hops(LE_FX_HARMONIZER));
+  CHECK(!le_fx_type_hops(LE_FX_VOCAL_PITCH));
+  CHECK(!le_fx_type_hops(LE_FX_DUAL_OCTAVER));
+  CHECK(le_fx_type_hops(LE_FX_OCTAVER));
   CHECK(!le_fx_type_hops(LE_FX_DELAY));
 
   /* The sound: a 220 Hz harmonic tone. */
@@ -23041,7 +23048,7 @@ static void test_octaver_psola_voice_and_fallback(void) {
 /* An octaver engaged on PSOLA starts on it (#1482): the reset left the
  * runtime empty, so its first sample takes the mode its settings select,
  * with no mode-switch gain dip, which took the wet voice out for 30 ms on
- * every engage. The same for the Dual Octaver's switched shift. Engaged
+ * every engage. Engaged
  * fresh, and again mid-stream through le_fx_entry_reset (the re-enable
  * edge), with a 440 Hz tone running. */
 static void test_octaver_psola_engages_without_a_dip(void) {
@@ -23055,7 +23062,6 @@ static void test_octaver_psola_engages_without_a_dip(void) {
   } cases[] = {
       {LE_FX_OCTAVER, {0.75f, 1.0f, 1.0f, 1.0f}, 0},      /* PSOLA, up 12 */
       {LE_FX_OCTAVER, {0.75f, 1.0f, 1.0f, 1.0f}, 1},      /* the same, late */
-      {LE_FX_DUAL_OCTAVER, {1.0f, 1.0f, 1.0f, 0.0f}, 0},  /* up an octave */
   };
   for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); ++c) {
     le_fx_state* fx = (le_fx_state*)calloc(1, sizeof(le_fx_state));
@@ -23070,11 +23076,9 @@ static void test_octaver_psola_engages_without_a_dip(void) {
     types[0] = cases[c].type;
     for (int q = 0; q < LE_FX_PARAMS; ++q) params[0][q] = 0.0f;
     for (int q = 0; q < 4; ++q) params[0][q] = cases[c].params[q];
-    float q8[LE_FX_PARAMS];
-    le_fx_octaver_settings(cases[c].type, params[0], q8);
-    const int mode = q8[3] >= 0.5f ? 1 : 0;
+    const int mode = params[0][3] >= 0.5f ? 1 : 0;
     float min_xfade = 1.0f;
-    int on_mode = 1, on_shift = 1;
+    int on_mode = 1;
     const int n = OCT_SR;
     for (int i = 0; i < n; ++i) {
       fx->clock = (uint32_t)i;
@@ -23092,7 +23096,6 @@ static void test_octaver_psola_engages_without_a_dip(void) {
           const le_octaver_state* o = &fx->oct[0][ch];
           min_xfade = fminf(min_xfade, o->xfade);
           on_mode &= o->cur_mode == (cases[c].late && since < 256 ? 0 : mode);
-          on_shift &= q8[6] < 0.5f || o->sm_shift == q8[0];
         }
       }
     }
@@ -23101,7 +23104,6 @@ static void test_octaver_psola_engages_without_a_dip(void) {
            (double)min_xfade);
     CHECK(min_xfade == 1.0f);
     CHECK(on_mode);
-    CHECK(on_shift);
     le_fx_state_free_buffers(fx);
     free(fx);
   }
@@ -23254,6 +23256,10 @@ static double fxd_value(const le_fx_param_desc* d, double v) {
     const double lo = 1.0 / (double)d->at_min;
     return 1.0 / (lo + (1.0 / (double)d->at_max - lo) * v);
   }
+  if (d->curve == LE_FX_CURVE_CUBE_DB) {
+    return v <= 0.0 ? (double)d->at_min
+                    : fmax((double)d->at_min, (double)d->at_max + 60.0 * log10(v));
+  }
   return (double)d->at_min + ((double)d->at_max - (double)d->at_min) * v;
 }
 
@@ -23305,9 +23311,9 @@ static void test_fx_param_descriptors_match_kernels(void) {
   /* Counts: the parameters each kernel reads; none for NONE and PLUGIN. */
   const int32_t counts[] = {0, 2, 2, 3, 2, 5, 3, 3, 0, 15, 5, 3,
                             4, 2, 3, 1, 3, 2, 4, 3, 4, 2, 2, 3, 2, 2, 3, 9, 4,
-                            6, 4, 7, 4};
-  for (int32_t t = 0; t < 33; ++t) CHECK(le_fx_param_count(t) == counts[t]);
-  CHECK(le_fx_param_count(33) == LE_ERR_INVALID);
+                            6, 4, 7, 4, 2, 2, 27};
+  for (int32_t t = 0; t < LE_FX_WIDTHS; ++t) CHECK(le_fx_param_count(t) == counts[t]);
+  CHECK(le_fx_param_count(LE_FX_WIDTHS) == LE_ERR_INVALID);
   CHECK(le_fx_param_count(-1) == LE_ERR_INVALID);
   le_fx_param_desc scratch;
   CHECK(le_fx_param_info(LE_FX_DELAY, 3, &scratch) == LE_ERR_INVALID);
@@ -25927,20 +25933,19 @@ static void test_perf_render_wet_fx_sweep(void) {
  * le_fx_state seeded with `hop_seed`, as le_pr_render_wet_track does (unity
  * volume, unmuted, all-effective bits), and returns the wet. The engine's own
  * DSP: the only things this controls are the seed and whether the octaver
- * runtime is settled at the mapped `params4` or left at le_fx_entry_reset's
+ * runtime is settled at `raw` or left at le_fx_entry_reset's
  * state. */
 static float* oct_reference_wet(const float* dry, int32_t n, int32_t sr,
-                                int32_t hop_seed, int32_t type,
-                                const float* raw, const float* params4,
+                                int32_t hop_seed, const float* raw,
                                 int settle) {
   le_fx_state* fx = (le_fx_state*)calloc(1, sizeof(le_fx_state));
   CHECK(fx != NULL);
   if (fx == NULL) return NULL;
   fx->hop_seed = hop_seed;
   fx->clock = 0; /* capture frame 0 of a log without a PERF_ARMED clock */
-  le_fx_entry_reset(fx, 0, type);
-  CHECK(le_fx_prepare(fx, 0, type, sr) == LE_OK);
-  if (settle) le_fx_octaver_seed_settled(fx, 0, params4);
+  le_fx_entry_reset(fx, 0, LE_FX_OCTAVER);
+  CHECK(le_fx_prepare(fx, 0, LE_FX_OCTAVER, sr) == LE_OK);
+  if (settle) le_fx_octaver_seed_settled(fx, 0, raw);
   for (int s = 0; s < LE_FX_MAX; ++s) le_fx_enable_seed_settled(fx, s);
   static int32_t types[LE_FX_MAX];
   static int32_t enabled[LE_FX_MAX];
@@ -25950,7 +25955,7 @@ static float* oct_reference_wet(const float* dry, int32_t n, int32_t sr,
     enabled[s] = 1;
     for (int q = 0; q < LE_FX_PARAMS; ++q) params[s][q] = 0.0f;
   }
-  types[0] = type;
+  types[0] = LE_FX_OCTAVER;
   for (int q = 0; q < LE_FX_PARAMS; ++q) params[0][q] = raw[q];
   float* wet = (float*)malloc((size_t)n * sizeof(float));
   CHECK(wet != NULL);
@@ -25978,21 +25983,17 @@ static float* oct_reference_wet(const float* dry, int32_t n, int32_t sr,
  * over the render's own dry stem with the lane's seed. The wrong-seed and
  * unsettled references are asserted to differ, so the comparison cannot pass
  * by being insensitive to either. */
-static void run_perf_render_octaver_case(const char* name, int32_t type,
-                                         const float* raw4,
-                                         float unsettled_min) {
+static void run_perf_render_octaver_case(const char* name,
+                                         const float* raw4) {
   const char* dir = render_test_dir(name);
   const int32_t sr = 48000;
   const int32_t channel = 3;
   const int32_t loop_len = 1024;
   const int32_t capture_frames = 8192; /* well past the LE_PV_LATENCY warmup */
-  /* The manifest carries [type]'s own settings ([raw4]); the reference runs
-   * [type] on them, seeded at the settings they map to
-   * (le_fx_octaver_settings), as the render does. */
+  /* The manifest carries the settings ([raw4]); the reference runs on them,
+   * seeded at them, as the render does. */
   float raw[LE_FX_PARAMS] = {0};
   for (int q = 0; q < 4; ++q) raw[q] = raw4[q];
-  float params4[LE_FX_PARAMS];
-  le_fx_octaver_settings(type, raw, params4);
 
   char loops_dir[700];
   snprintf(loops_dir, sizeof(loops_dir), "%s/loops", dir);
@@ -26024,7 +26025,7 @@ static void run_perf_render_octaver_case(const char* name, int32_t type,
            "\"deferred\": false, \"pcmRef\": \"loops/track%d-lane0.wav\", "
            "\"effects\": [{\"type\": %d, \"params\": [%f, %f, %f, %f]}]}]}]}, "
            "\"disarmSnapshot\": {\"tracks\": []}, \"layers\": []}",
-           sr, capture_frames, channel, channel, type, (double)raw[0],
+           sr, capture_frames, channel, channel, LE_FX_OCTAVER, (double)raw[0],
            (double)raw[1], (double)raw[2], (double)raw[3]);
   test_write_manifest(dir, manifest);
 
@@ -26060,13 +26061,12 @@ static void run_perf_render_octaver_case(const char* name, int32_t type,
         capture_frames);
 
   float* ref = oct_reference_wet(dry, capture_frames, sr,
-                                 le_fx_lane_hop_seed(channel, 0), type, raw,
-                                 params4, 1);
+                                 le_fx_lane_hop_seed(channel, 0), raw, 1);
   float* wrong_seed =
-      oct_reference_wet(dry, capture_frames, sr, 0, type, raw, params4, 1);
+      oct_reference_wet(dry, capture_frames, sr, 0, raw, 1);
   float* unsettled =
       oct_reference_wet(dry, capture_frames, sr,
-                        le_fx_lane_hop_seed(channel, 0), type, raw, params4, 0);
+                        le_fx_lane_hop_seed(channel, 0), raw, 0);
   CHECK(ref != NULL && wrong_seed != NULL && unsettled != NULL);
   if (ref != NULL && wrong_seed != NULL && unsettled != NULL) {
     float d_ref = 0.0f;
@@ -26086,10 +26086,9 @@ static void run_perf_render_octaver_case(const char* name, int32_t type,
     CHECK(d_ref < 1e-6f);       /* the render used THIS lane's hop phase */
     CHECK(d_seed > 0.01f);      /* and can tell a wrong seed */
     /* and a start-up state the lane was not in. A slot just reset lands on
-     * its mode and switched shift at once (#1482), so the Dual Octaver's
-     * start differs only by its 5 ms mix and level smoothers, and Smart
-     * Tune, which holds its fixed tone, mix and level, not at all. */
-    if (unsettled_min > 0.0f) CHECK(d_unsettled > unsettled_min);
+     * its mode at once (#1482), so the start differs by its 5 ms
+     * smoothers. */
+    CHECK(d_unsettled > 0.01f);
   }
   free(ref);
   free(wrong_seed);
@@ -26107,15 +26106,8 @@ static void test_perf_render_wet_octaver_matches_lane_hop_phase(void) {
   /* -1 octave, tone open, full wet, in each mode. */
   const float pv[4] = {0.25f, 1.0f, 1.0f, 0.0f};
   const float psola[4] = {0.25f, 1.0f, 1.0f, 1.0f};
-  run_perf_render_octaver_case("wet-octaver-phase", LE_FX_OCTAVER, pv, 0.01f);
-  run_perf_render_octaver_case("wet-octaver-psola", LE_FX_OCTAVER, psola, 0.01f);
-  /* The Dual Octaver down, half mixed: the render seeds its mapped level
-   * and law, and its switched shift. */
-  const float dual[4] = {0.0f, 1.0f, 0.5f, 0.0f};
-  run_perf_render_octaver_case("wet-dual-octaver", LE_FX_DUAL_OCTAVER, dual, 1e-3f);
-  /* With Octave 2 at 60 %: both voices from the one analysis (#1464). */
-  const float dual2[4] = {1.0f, 0.5f, 0.5f, 0.6f};
-  run_perf_render_octaver_case("wet-dual-octaver-2", LE_FX_DUAL_OCTAVER, dual2, 1e-3f);
+  run_perf_render_octaver_case("wet-octaver-phase", pv);
+  run_perf_render_octaver_case("wet-octaver-psola", psola);
 }
 
 /* The stem render settles each arm-time slot at its EFFECTIVE bit, as the
@@ -31350,6 +31342,36 @@ static void test_looper_mode_gate_queued_arm(void) {
   le_engine_destroy(e);
 }
 
+/* An arm that has fired is not a queued action: the gate opens once the
+ * armed start, and the armed end the record control's Stop posts, have
+ * landed. */
+static void test_looper_mode_gate_opens_after_fired_arm(void) {
+  printf("test_looper_mode_gate_opens_after_fired_arm\n");
+  le_engine* e = make_configured_engine();
+  le_snapshot s;
+  float out[64];
+  CHECK(timing_gate(e, 1) == LE_OK);
+  drain(e);
+  record_loop_on(e, 0);
+  CHECK(le_engine_record(e, 1) == LE_OK); /* armed for the loop top */
+  process_const(e, 0.5f, SB_BASE, out);
+  process_const(e, 0.5f, SB_BASE / 2, out);
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.tracks[1].state == LE_TRACK_RECORDING);
+  CHECK(s.tracks[1].pending == 0);
+  CHECK(le_engine_looper_mode_gate(e, LE_LOOPER_MODE_FREE) ==
+        LE_MODE_GATE_CAPTURING);
+  CHECK(le_engine_stop_record_control(e, 1) == LE_OK); /* ends on the grid */
+  process_const(e, 0.5f, SB_BASE, out);
+  process_const(e, 0.5f, SB_BASE, out);
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.tracks[1].state == LE_TRACK_PLAYING);
+  CHECK(s.tracks[1].pending == 0);
+  CHECK(le_engine_looper_mode_gate(e, LE_LOOPER_MODE_FREE) ==
+        LE_MODE_GATE_PLAYING);
+  le_engine_destroy(e);
+}
+
 /* A queued crown changes Sync/Band's base before the mode command lands.
  * Recheck the actual spans there: a 4x take crowned over a 500 leaves it a
  * quarter, which is no Sync length (SEG-200). */
@@ -31740,6 +31762,130 @@ static void test_freeze_void_take_keeps_nothing(void) {
   CHECK(s.tracks[0].clear_restore == 0);
   CHECK(s.master_length_frames == 0);
   CHECK(le_engine_undo_restores_clear(e, 0) == 0);
+  le_engine_destroy(e);
+}
+
+/* Records a Free-mode take of `frames` on `ch` and stops it. */
+static void record_free_take(le_engine* e, int32_t ch, int frames) {
+  float out[64];
+  le_engine_record(e, ch);
+  process_const(e, 0.5f, frames, out);
+  le_engine_record(e, ch);
+  drain(e);
+}
+
+static void stop_tracks(le_engine* e, int32_t count) {
+  for (int32_t c = 0; c < count; ++c) le_engine_stop_track(e, c);
+  drain(e);
+}
+
+/* SEG-195: the tracks to clear so a mode takes the recorded spans are the
+ * fewest that do it, and clearing them opens the gate. */
+static void test_looper_mode_unfit_names_the_fewest_tracks(void) {
+  printf("test_looper_mode_unfit_names_the_fewest_tracks\n");
+  le_engine* e = make_configured_engine();
+  CHECK(le_engine_looper_mode_unfit(NULL, LE_LOOPER_MODE_MULTI) ==
+        LE_ERR_INVALID);
+  CHECK(le_engine_looper_mode_unfit(e, 99) == LE_ERR_INVALID);
+  /* An empty rig fits every mode. */
+  CHECK(le_engine_looper_mode_unfit(e, LE_LOOPER_MODE_MULTI) == 0);
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_FREE) == LE_OK);
+  drain(e);
+  /* 16, 16 and 12 frames: the 12 is the one track that does not fit. */
+  record_free_take(e, 0, 16);
+  record_free_take(e, 1, 16);
+  record_free_take(e, 2, 12);
+  stop_tracks(e, 3);
+  CHECK(le_engine_looper_mode_gate(e, LE_LOOPER_MODE_MULTI) ==
+        LE_MODE_GATE_SPANS);
+  CHECK(le_engine_looper_mode_unfit(e, LE_LOOPER_MODE_MULTI) == 0x4);
+  CHECK(le_engine_looper_mode_unfit(e, LE_LOOPER_MODE_SYNC) == 0x4);
+  CHECK(le_engine_looper_mode_unfit(e, LE_LOOPER_MODE_BAND) == 0x4);
+  /* Song and Free take any spans. */
+  CHECK(le_engine_looper_mode_unfit(e, LE_LOOPER_MODE_SONG) == 0);
+  CHECK(le_engine_looper_mode_unfit(e, LE_LOOPER_MODE_FREE) == 0);
+  /* A fourth take of 12 ties two against two: the lowest-numbered track the
+   * two clearings disagree on is kept, so tracks 2 and 3 go. */
+  record_free_take(e, 3, 12);
+  stop_tracks(e, 4);
+  CHECK(le_engine_looper_mode_unfit(e, LE_LOOPER_MODE_MULTI) == 0xC);
+  CHECK(le_engine_looper_mode_unfit(e, LE_LOOPER_MODE_SYNC) == 0xC);
+  /* Clearing what it named opens the gate. */
+  le_engine_clear(e, 2);
+  le_engine_clear(e, 3);
+  drain(e);
+  CHECK(le_engine_looper_mode_gate(e, LE_LOOPER_MODE_MULTI) ==
+        LE_MODE_GATE_OPEN);
+  CHECK(le_engine_looper_mode_unfit(e, LE_LOOPER_MODE_MULTI) == 0);
+  le_engine_destroy(e);
+
+  /* The same tie the other way round keeps track 0's group as well. */
+  e = make_configured_engine();
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_FREE) == LE_OK);
+  drain(e);
+  record_free_take(e, 0, 12);
+  record_free_take(e, 1, 12);
+  record_free_take(e, 2, 16);
+  record_free_take(e, 3, 16);
+  stop_tracks(e, 4);
+  CHECK(le_engine_looper_mode_unfit(e, LE_LOOPER_MODE_MULTI) == 0xC);
+  le_engine_destroy(e);
+
+  /* Sync, timing track 0 at 12 against three takes of 16: clearing the
+   * timing track is the smaller clearing, and track 1 then times the rig. */
+  e = make_configured_engine();
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_FREE) == LE_OK);
+  drain(e);
+  record_free_take(e, 0, 12);
+  record_free_take(e, 1, 16);
+  record_free_take(e, 2, 16);
+  record_free_take(e, 3, 16);
+  stop_tracks(e, 4);
+  CHECK(le_engine_looper_mode_unfit(e, LE_LOOPER_MODE_SYNC) == 0x1);
+  le_engine_clear(e, 0);
+  drain(e);
+  CHECK(le_engine_looper_mode_gate(e, LE_LOOPER_MODE_SYNC) ==
+        LE_MODE_GATE_OPEN);
+  le_engine_destroy(e);
+
+  /* One against one. Multi keeps the lower track; Sync and Band keep the
+   * timing track, here crowned on track 1. */
+  e = make_configured_engine();
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_FREE) == LE_OK);
+  drain(e);
+  record_free_take(e, 0, 16);
+  record_free_take(e, 1, 12);
+  stop_tracks(e, 2);
+  CHECK(le_engine_crown_primary(e, 1) == LE_OK);
+  drain(e);
+  CHECK(le_engine_looper_mode_unfit(e, LE_LOOPER_MODE_MULTI) == 0x2);
+  CHECK(le_engine_looper_mode_unfit(e, LE_LOOPER_MODE_SYNC) == 0x1);
+  CHECK(le_engine_looper_mode_unfit(e, LE_LOOPER_MODE_BAND) == 0x1);
+  le_engine_clear(e, 0);
+  drain(e);
+  CHECK(le_engine_looper_mode_gate(e, LE_LOOPER_MODE_BAND) ==
+        LE_MODE_GATE_OPEN);
+  le_engine_destroy(e);
+
+  /* Lengths that are multiples of each other (SEG-200): Multi wants one
+   * length, so the odd 32 goes. Sync holds 16 and 32 beside the timing
+   * track, but not 3x of it. */
+  e = make_configured_engine();
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_FREE) == LE_OK);
+  drain(e);
+  record_free_take(e, 0, 16);
+  record_free_take(e, 1, 16);
+  record_free_take(e, 2, 32);
+  stop_tracks(e, 3);
+  CHECK(le_engine_looper_mode_unfit(e, LE_LOOPER_MODE_MULTI) == 0x4);
+  CHECK(le_engine_looper_mode_unfit(e, LE_LOOPER_MODE_SYNC) == 0);
+  CHECK(le_engine_looper_mode_gate(e, LE_LOOPER_MODE_SYNC) ==
+        LE_MODE_GATE_OPEN);
+  record_free_take(e, 3, 48);
+  stop_tracks(e, 4);
+  CHECK(le_engine_looper_mode_unfit(e, LE_LOOPER_MODE_SYNC) == 0x8);
+  CHECK(le_engine_looper_mode_gate(e, LE_LOOPER_MODE_SYNC) ==
+        LE_MODE_GATE_SPANS);
   le_engine_destroy(e);
 }
 
@@ -37896,6 +38042,9 @@ static void test_cache_pitch_kinds_play_live(void) {
   cache_pitch_stays_live(LE_FX_DUAL_OCTAVER, -1, 0.0f, 1);
   cache_pitch_stays_live(LE_FX_WHAMMY, 0, 1.0f, 1); /* the pedal at full */
   cache_pitch_stays_live(LE_FX_SMART_TUNE, -1, 0.0f, 1);
+  cache_pitch_stays_live(LE_FX_STUDIO_PITCH, -1, 0.0f, 1); /* at unison */
+  cache_pitch_stays_live(LE_FX_VOCAL_PITCH, -1, 0.0f, 1);
+  cache_pitch_stays_live(LE_FX_HARMONIZER, -1, 0.0f, 1);
   /* The Whammy plays live at unison too (its pedal at 0): its voice runs on
    * from lap to lap, as the Looper X's does between passes. */
   cache_pitch_stays_live(LE_FX_WHAMMY, 0, 0.0f, 1);
@@ -39680,6 +39829,7 @@ static void test_plog_codes_are_distinct(void) {
       LE_PLOG_SOURCE_LEN,
       LE_PLOG_FX_TEMPO,
       LE_PLOG_HEARD_SOURCE,
+      LE_PLOG_FX_CHORDS,
   };
   const int n = (int)(sizeof(codes) / sizeof(codes[0]));
   for (int i = 0; i < n; ++i) {
@@ -40642,11 +40792,15 @@ static void test_session_commit_stays_stopped_until_play(void) {
 #include "test_engine_rack_paths.h"
 #include "test_engine_rhythmic.h"
 #include "test_engine_mode_delay.h"
-#include "test_engine_dual_octaver.h"
 #include "test_engine_amp_cab.h"
 #include "test_engine_modulation.h"
+#include "test_engine_color.h"
 #include "test_engine_room_verb.h"
 #include "test_engine_pitch.h"
+#include "test_engine_octaver.h"
+#include "test_engine_vocal_pitch.h"
+#include "test_engine_harmonizer.h"
+#include "test_engine_chords.h"
 #include "test_engine_fx_publish.h"
 #include "test_engine_bounce.h"
 #include "test_engine_clock.h"
@@ -40673,6 +40827,7 @@ static void test_session_commit_stays_stopped_until_play(void) {
 #include "test_engine_electric.h"
 #include "test_engine_tension.h"
 #include "test_engine_collision.h"
+#include "test_engine_device_ranges.h"
 #include "test_engine_le_math.h"
 #include "test_engine_lane_chain_sleep.h"
 #include "test_engine_overdub_stop_park.h"
@@ -40779,6 +40934,7 @@ int main(void) {
   SHARD(run_electric_tests);
   SHARD(run_tension_tests);
   SHARD(run_collision_tests);
+  SHARD(test_device_ranges);
   SHARD(run_le_math_tests);
   if (getenv("SEGNO_INSTRUMENT_TESTS_ONLY")) return g_failures ? 1 : 0;
   SHARD(run_gate_fade_tests);
@@ -40860,12 +41016,15 @@ int main(void) {
   SHARD(run_rack_path_tests);
   SHARD(run_rhythmic_tests);
   SHARD(run_mode_delay_tests);
-  SHARD(run_dual_octaver_tests);
-  SHARD(test_octaver_mono_pair_matches_stereo);
   SHARD(run_amp_cab_tests);
   SHARD(run_modulation_tests);
+  SHARD(run_color_tests);
   SHARD(run_room_verb_tests);
   SHARD(run_pitch_tests);
+  SHARD(run_octaver_tests);
+  SHARD(run_vocal_pitch_tests);
+  SHARD(run_harmonizer_tests);
+  SHARD(run_chords_tests);
   SHARD(run_fx_publish_tests);
   SHARD(run_bounce_tests);
   if (getenv("SEGNO_PEEL_TESTS_ONLY")) return g_failures ? 1 : 0;
@@ -41606,6 +41765,8 @@ int main(void) {
   SHARD(test_undo_retried_after_freeze_restores);
   SHARD(test_freeze_void_take_keeps_nothing);
   SHARD(test_looper_mode_gate_multiples_and_divisions);
+  SHARD(test_looper_mode_unfit_names_the_fewest_tracks);
+  SHARD(test_looper_mode_gate_opens_after_fired_arm);
   SHARD(test_redo_reclears);
   SHARD(test_record_behind_cancel_defines_its_own_grid);
   SHARD(test_undo_behind_freeze_of_a_take_restores);

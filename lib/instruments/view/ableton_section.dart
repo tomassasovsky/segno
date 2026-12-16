@@ -155,7 +155,7 @@ class _LevelState extends State<_Level> {
           for (final (i, d) in library.devices.indexed)
             _BrowseRow(
               key: Key('ableton_device_${d.device}'),
-              name: d.device,
+              name: abletonDeviceName(d.device),
               playable: d.playable,
               detail: d.playable
                   ? context.l10n.instrumentsAbletonPresetCount(
@@ -195,7 +195,7 @@ class _Breadcrumb extends StatelessWidget {
       ),
       if (device != null)
         (
-          device,
+          abletonDeviceName(device),
           folder == null ? null : () => cubit.browseAbleton(device: device),
         ),
       if (folder != null)
@@ -451,6 +451,7 @@ String? abletonUnplayableText(
   null => null,
   PresetUnplayable.deviceNotSupported =>
     l10n.instrumentsAbletonDeviceNotSupported,
+  PresetUnplayable.partNotSupported => l10n.instrumentsAbletonPartNotSupported,
   PresetUnplayable.valuesUnreadable => l10n.instrumentsAbletonPresetUnreadable,
 };
 

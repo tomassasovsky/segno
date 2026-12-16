@@ -34,7 +34,7 @@
  * time).
  *
  * The Dual Octaver runs on a harmonic bass line instead of the shared
- * source, in every mode and in Ed's rack, so its low band (#1467) works.
+ * source, in every mode and in Ed's rack: what its presets are for.
  *
  * Reported per scenario: p50 / p99 / p99.9 / max per callback, the callbacks
  * over the period's deadline, and the mean cost of the blocks starting in
@@ -183,6 +183,8 @@ static void dynamics_entry(le_fx_recipe* r, int s, int32_t kind) {
   } else if (kind == LE_FX_WHAMMY) {
     r->params[s][0] = 0.5f; /* half the pedal */
     r->params[s][1] = 1.0f; /* up */
+  } else if (kind == LE_FX_STUDIO_PITCH || kind == LE_FX_VOCAL_PITCH) {
+    r->params[s][0] = 0.75f; /* +6 semitones, as the Whammy above */
   } /* the doubler, chorus, wah, drives, delay and reverb run at their
      * defaults */
   r->level[s] = 1.0f;
@@ -201,11 +203,9 @@ static void kind_entry(le_fx_recipe* r, int s, int32_t kind) {
 static void fx_entry(le_fx_recipe* r, int s) { kind_entry(r, s, g_kind); }
 
 /* A harmonic bass line (82, 110, 147 and 98 Hz, a quarter second each,
- * harmonics 1 to 10 at 1/k, -12 dBFS peak) for the Dual Octaver: its low
- * band (#1467) plays only on a pitched note below its crossover, so the
- * shared source (inharmonic partials over noise bursts) would time it with
- * the band idle. Each note change makes the band detect and hand over
- * again. */
+ * harmonics 1 to 10 at 1/k, -12 dBFS peak) for the Dual Octaver: its
+ * voices splice at the note's period, which the shared source (inharmonic
+ * partials over noise bursts) does not have. */
 static float* make_bass_source(int32_t frames, int32_t sr) {
   float* s = (float*)calloc((size_t)frames, sizeof(float));
   if (s == NULL) return NULL;
@@ -234,7 +234,8 @@ static float* source_for(int32_t kind, float* src) {
  * Guitar, Studio and Vocal, 300 us for the Vocal Tuner). Each slot runs the
  * kind it has or will have:
  *  - the Dual Octaver (both voices) for Ed's Octaver, the octaver for the
- *    Pitch Shift (#1441), and the Mod in its phaser mode for the Guitar and
+ *    Vocal Rack's Pitch Shift (#1441), the Studio Pitch Shift for the
+ *    Studio Rack's, and the Mod in its phaser mode for the Guitar and
  *    Studio racks' Mod;
  *  - the Mode delay for the racks' Delay and Dub Delay (the Drum's and the
  *    Dub's in their own voicings), and the Room reverb for their Reverb;
@@ -272,13 +273,14 @@ static const rack_spec k_racks[] = {
      {LE_FX_WHAMMY, LE_FX_OVERDRIVE, LE_FX_WAH, LE_FX_AMP_CAB, LE_FX_MOD,
       LE_FX_SPRING, LE_FX_MODE_DELAY}},
     {"studio", 200.0,
-     {LE_FX_OCTAVER, LE_FX_AMP_CAB, LE_FX_DOUBLER, LE_FX_MOD,
+     {LE_FX_STUDIO_PITCH, LE_FX_AMP_CAB, LE_FX_DOUBLER, LE_FX_MOD,
       LE_FX_MODE_DELAY, LE_FX_ROOM_VERB, LE_FX_COMPRESSOR, LE_FX_EQ}},
     {"vocal", 200.0,
-     {LE_FX_HP_GATE, LE_FX_OCTAVER, LE_FX_DOUBLER, LE_FX_MODE_DELAY, LE_FX_ROOM_VERB,
+     {LE_FX_HP_GATE, LE_FX_VOCAL_PITCH, LE_FX_DOUBLER, LE_FX_MODE_DELAY, LE_FX_ROOM_VERB,
       LE_FX_COMPRESSOR, LE_FX_EQ}},
     {"vtuner", 300.0,
-     {LE_FX_HP_GATE, LE_FX_SMART_TUNE, LE_FX_DOUBLER, LE_FX_MODE_DELAY, LE_FX_ROOM_VERB,
+     {LE_FX_HP_GATE, LE_FX_SMART_TUNE, LE_FX_HARMONIZER, LE_FX_DOUBLER,
+      LE_FX_MODE_DELAY, LE_FX_ROOM_VERB,
       LE_FX_COMPRESSOR, LE_FX_EQ}},
 };
 
@@ -408,6 +410,9 @@ static const char* kind_name(void) {
     case LE_FX_MOD: return "mod";
     case LE_FX_ROOM_VERB: return "roomverb";
     case LE_FX_SMART_TUNE: return "smarttune";
+    case LE_FX_STUDIO_PITCH: return "studiopitch";
+    case LE_FX_VOCAL_PITCH: return "vocalpitch";
+    case LE_FX_HARMONIZER: return "harmonizer";
     default: return "octaver";
   }
 }
@@ -562,6 +567,9 @@ static const table_kind k_table[] = {
     {"dubdelay", LE_FX_MODE_DELAY, 2},  {"dualoct", LE_FX_DUAL_OCTAVER, 0},
     {"ampcab", LE_FX_AMP_CAB, 0},       {"mod", LE_FX_MOD, 0},
     {"roomverb", LE_FX_ROOM_VERB, 0},  {"smarttune", LE_FX_SMART_TUNE, 0},
+    {"studiopitch", LE_FX_STUDIO_PITCH, 0},
+    {"vocalpitch", LE_FX_VOCAL_PITCH, 0},
+    {"harmonizer", LE_FX_HARMONIZER, 0},
 };
 
 /* --only: a comma-separated list of the table's kind names to run (all
@@ -757,6 +765,12 @@ int main(int argc, char** argv) {
         g_kind = LE_FX_ROOM_VERB;
       } else if (!strcmp(kind, "smarttune")) {
         g_kind = LE_FX_SMART_TUNE;
+      } else if (!strcmp(kind, "studiopitch")) {
+        g_kind = LE_FX_STUDIO_PITCH;
+      } else if (!strcmp(kind, "vocalpitch")) {
+        g_kind = LE_FX_VOCAL_PITCH;
+      } else if (!strcmp(kind, "harmonizer")) {
+        g_kind = LE_FX_HARMONIZER;
       } else if (!strcmp(kind, "modedelay")) {
         g_kind = LE_FX_MODE_DELAY;
         g_mdly_own = 0;
@@ -775,7 +789,8 @@ int main(int argc, char** argv) {
                 "degrade, lpf, lpflfo, spring, drive, filter, delay, tremolo, echo, "
                 "reverb, dubverb, ambverb, whammy, pumper, slicer, "
                 "modedelay, drumdelay, dubdelay, dualoct, ampcab, mod, "
-                "roomverb, smarttune)\n",
+                "roomverb, smarttune, studiopitch, "
+                "vocalpitch)\n",
                 kind);
         return 2;
       }
@@ -805,7 +820,8 @@ int main(int argc, char** argv) {
               "[--kind octaver|psola|eq|comp|transient|hpgate|doubler|chorus|"
               "wah|overdrive|distortion|vinyl|degrade|lpf|lpflfo|spring|drive|filter|"
               "delay|tremolo|echo|reverb|dubverb|ambverb|whammy|"
-              "pumper|slicer|modedelay|drumdelay|dubdelay|dualoct|roomverb] "
+              "pumper|slicer|modedelay|drumdelay|dubdelay|dualoct|roomverb|"
+              "smarttune|studiopitch|vocalpitch] "
               "[--table [--only KIND,KIND...]]\n",
               argv[0]);
       return 2;

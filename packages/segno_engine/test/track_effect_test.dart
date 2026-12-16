@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:segno_engine/segno_engine.dart';
@@ -557,6 +558,18 @@ void main() {
         TrackEffectType.roomVerb: [0.4, 0.15, 0.0, 0.8, 0.5, 0.3, 1.0],
         // Smart Tune: 32 ms (log10(32) / 3), C major, A at 440 Hz.
         TrackEffectType.smartTune: [0.50171665, 0.0, 0.0, 0.5],
+        // The Studio Rack's Pitch Shift: unison, all wet.
+        TrackEffectType.studioPitch: [0.5, 1.0],
+        // The Vocal Rack's, the same.
+        TrackEffectType.vocalPitch: [0.5, 1.0],
+        // The Harmonizer: Scale in A major, spread, its levels at 0 dB, the
+        // equaliser flat, then a voice a fifth up and one a third up.
+        TrackEffectType.harmonizer: [
+          1.0, 0.0, 0.0, 1.0, 0.7943282, 0.7943282, //
+          0.5, 0.5, 0.5, 0.5, 0.5, 0.5, //
+          1.0, 3 / 13, 1 / 6, 60 / 66, 0.5, 0.5, 0.0, //
+          1.0, 5 / 13, 2 / 6, 60 / 66, 0.5, 0.5, 0.0, //
+        ],
       };
       for (final type in TrackEffectType.values) {
         expect(type.defaultParams, cells(expected[type]!), reason: type.name);
@@ -619,6 +632,19 @@ void main() {
     });
   });
 
+  test("the Harmonizer's levels are the decibels of twice the cube", () {
+    final lead = TrackEffectType.harmonizer.params[4];
+    expect(lead.key, 'lead_level');
+    for (var v = 0.05; v <= 1.0; v += 0.05) {
+      final want = 20 * math.log(2 * v * v * v) / math.ln10;
+      expect(lead.valueAt(v), closeTo(want, 0.03));
+      expect(lead.settingFor(lead.valueAt(v)), closeTo(v, 1e-9));
+    }
+    expect(lead.valueAt(lead.defaultValue), closeTo(0, 1e-4));
+    expect(lead.valueAt(0), -200);
+    expect(lead.settingFor(-200), 0);
+  });
+
   group('FxParamUnit and FxParamCurve', () {
     test('codes match the native enums', () {
       expect(
@@ -629,6 +655,8 @@ void main() {
       expect(FxParamCurve.linear.code, 0);
       expect(FxParamCurve.exponential.code, 1);
       expect(FxParamCurve.reciprocal.code, 2);
+      expect(FxParamCurve.reverbTime.code, 3);
+      expect(FxParamCurve.cubeDb.code, 4);
     });
   });
 

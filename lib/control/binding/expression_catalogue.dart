@@ -12,6 +12,7 @@ import 'package:segno/looper/model/fx_art.dart';
 /// Picker categories; Loop controls are separate from FX stage categories.
 enum ExpressionDestinationKind {
   liveInput,
+  instruments,
   recordedTrack,
   output,
   loopControls,
@@ -291,6 +292,12 @@ class ExpressionDestination extends Equatable {
     group: l10n.routingSourceClick,
     control: l10n.routingPan,
   ),
+  InstrumentParamTarget(:final instrument) => (
+    destination:
+        rig.instrumentNames[instrument] ?? l10n.bindingRemovedInstrument,
+    group: rig.instrumentNames[instrument] ?? l10n.bindingRemovedInstrument,
+    control: instrumentParamName(l10n, rig, target),
+  ),
   FxParamTarget(:final address, :final slotId, :final param) => (
     destination: fxStageLabel(l10n, trackNames, address),
     group:
@@ -360,7 +367,7 @@ List<ExpressionDestination> expressionDestinations(
   );
 
   for (final target in availability.targets) {
-    final place = _placeOf(target);
+    final place = _placeOf(availability.rig, target);
     if (place == null) continue;
     final names = expressionTargetName(
       l10n,
@@ -488,6 +495,7 @@ String _addressLabel(
 
 /// Where [target] belongs, or `null` for a target no destination covers.
 ({String id, ExpressionDestinationKind kind, int order})? _placeOf(
+  ControlRig rig,
   ControlValueTarget target,
 ) => switch (target) {
   TrackVolumeTarget(:final channel) ||
@@ -507,9 +515,15 @@ String _addressLabel(
   ) => _placeOfAddress(FxAddress(stage: FxStage.input, index: input)),
   OutputLevelTarget(:final bus) || OutputBalanceTarget(:final bus) =>
     _placeOfAddress(FxAddress(stage: FxStage.output, index: bus)),
-  // No expression destination lists instruments yet: their controls are
-  // offered with the instruments' own pages (#1197, Part 7).
-  InstrumentLevelTarget() || InstrumentPanTarget() => null,
+  InstrumentLevelTarget(:final instrument) ||
+  InstrumentPanTarget(:final instrument) ||
+  InstrumentParamTarget(:final instrument) => (
+    id: 'instrument:$instrument',
+    kind: ExpressionDestinationKind.instruments,
+    order:
+        _instrumentOrder +
+        rig.instrumentNames.keys.toList().indexOf(instrument),
+  ),
   ClickVolumeTarget() || ClickPanTarget() => (
     id: 'click',
     kind: ExpressionDestinationKind.output,
@@ -550,6 +564,7 @@ String _addressLabel(
 // The bands keep the kinds apart and leave room inside each one, so a track
 // sorts next to its own lanes however the rig happened to report them.
 const int _inputOrder = 100000;
+const int _instrumentOrder = 150000;
 const int _recordedOrder = 200000;
 const int _allTracksOrder = 290000;
 const int _outputOrder = 300000;
@@ -621,6 +636,7 @@ String expressionKindLabel(
   ExpressionDestinationKind kind,
 ) => switch (kind) {
   ExpressionDestinationKind.liveInput => l10n.fxKindLiveInputs,
+  ExpressionDestinationKind.instruments => l10n.actionGroupInstruments,
   ExpressionDestinationKind.recordedTrack => l10n.fxKindRecordedTracks,
   ExpressionDestinationKind.output => l10n.fxKindOutputs,
   ExpressionDestinationKind.loopControls => l10n.expressionKindLoopControls,

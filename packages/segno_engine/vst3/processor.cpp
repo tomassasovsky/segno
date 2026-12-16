@@ -102,6 +102,7 @@ bool Processor::build() {
   c.slot = state_.slot;
   c.sr = sr_;
   c.hop_seed = state_.hopSeed;
+  c.owner_id = state_.owner;
   c.clock = nextClock_;
   c.beat = state_.beatOffset;
   c.qpf = qpf_;
@@ -141,10 +142,10 @@ tresult PLUGIN_API Processor::setActive(TBool state) {
 
 uint32 PLUGIN_API Processor::getLatencySamples() {
   /* None, for every kind (#1836): the console compensates no effect's
-   * latency, so a kind that delays its output (the octaver family by about
-   * 25 ms, a few others by a few frames at some rates) plays late by it
-   * while on and on time while off, and a host that compensated a reported
-   * latency would play the lane early.
+   * latency, so a kind that delays its output (the Vocal pitch shift by
+   * 32 ms, the Octaver by about 25, the other pitch kinds by less) plays
+   * late by it while on and on time while off, and a host that compensated
+   * a reported latency would play the lane early.
    * Unreported, a host plays the plugin as the console played the entry,
    * in both states, and a render nulls against the engine's at lag 0. */
   return 0;
@@ -226,6 +227,7 @@ tresult PLUGIN_API Processor::process(ProcessData& data) {
     if (hasPending_) {
       const bool rebuilt = pending_.slot != state_.slot;
       const bool moved = pending_.hopSeed != state_.hopSeed ||
+                         pending_.owner != state_.owner ||
                          pending_.clockOffset != state_.clockOffset ||
                          pending_.beatOffset != state_.beatOffset;
       state_ = pending_;
@@ -241,7 +243,7 @@ tresult PLUGIN_API Processor::process(ProcessData& data) {
           segno_fx_slot_set_param(slot_, p, state_.params[p]);
         }
         applyChannels();
-        if (moved) segno_fx_slot_reseed(slot_, state_.hopSeed);
+        if (moved) segno_fx_slot_reseed(slot_, state_.hopSeed, state_.owner);
       }
     }
     pendingLock_.unlock();

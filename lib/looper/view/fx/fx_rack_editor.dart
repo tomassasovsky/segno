@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/model/fx_art.dart';
 import 'package:segno/looper/model/fx_destination.dart';
+import 'package:segno/looper/model/fx_editor_controls.dart';
 import 'package:segno/looper/model/fx_names.dart';
 import 'package:segno/looper/view/fx/fx_art_view.dart';
 import 'package:segno/looper/view/fx/fx_chain_power.dart';
@@ -354,7 +355,7 @@ class _FxPedalColumnState extends State<FxPedalColumn> {
     // The pedal's controls, worked out once with its picture.
     final controls = built == null
         ? null
-        : art?.controls ?? fxEntryControls(built);
+        : fxEditorControls(built, art?.controls ?? fxEntryControls(built));
     final shown = controls?.params ?? const <int>[];
     return SizedBox(
       width: kFxPedalWidth,

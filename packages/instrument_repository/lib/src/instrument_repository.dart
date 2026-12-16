@@ -79,7 +79,7 @@ class InstrumentRepository {
           Instrument(id: newAuditionId, slot: slot, name: '', sound: sound),
       ],
       started: _noteStarted,
-      sustainChanged: _reconcile,
+      holdsChanged: _onHoldsChanged,
     );
     _subscription = snapshots.listen(_onSnapshot);
     _captureChanges = midiCaptures.changes.listen((_) => _reconcile());
@@ -96,6 +96,7 @@ class InstrumentRepository {
   final _states = StreamController<InstrumentsState>.broadcast();
   final _reductions = StreamController<int>.broadcast();
   final _monitorPeaks = StreamController<List<double>>.broadcast();
+  final _holdChanges = StreamController<void>.broadcast();
   List<double> _lastMonitorPeaks = const [];
   late InstrumentsState _state;
   bool _limitSent = false;
@@ -107,6 +108,11 @@ class InstrumentRepository {
   /// Each voice limit the overload policy lowered to, for the toast
   /// "Polyphony reduced to N to keep audio running".
   Stream<int> get polyphonyReductions => _reductions.stream;
+
+  /// Fires when what controls hold through [notes] changes, whoever ended
+  /// it: the control, a removed instrument, Cut all sound or a new synth
+  /// epoch.
+  Stream<void> get holdChanges => _holdChanges.stream;
   SynthCatalogue? _catalogue;
 
   /// The engine input port each device holds (device id to port).
@@ -118,6 +124,9 @@ class InstrumentRepository {
   final _sent = List<_SlotImage?>.filled(kMaxInstruments, null);
   List<InstrumentRoute>? _publishedRoutes;
   int _epoch = 0;
+
+  /// The engine's count of Cut all sound at the last snapshot.
+  int? _cuts;
 
   /// The slots a sustain contributor held at the last snapshot: a CC64 the
   /// engine took from a MIDI device as much as Dart's own.
@@ -222,15 +231,6 @@ class InstrumentRepository {
   /// is adopted and every slot and the table are reconciled, those the engine
   /// cannot take yet retried on later snapshots.
   EngineResult apply(InstrumentsWorkingCopy next) {
-    final valid = next.instruments.every(
-      (i) => switch (i.sound) {
-        PatchSound(:final params) =>
-          params.length == kSynthFamilyParams &&
-              params.every((v) => v >= 0 && v <= 100),
-        AbletonSound(:final values) => values.values.every((v) => v.isFinite),
-      },
-    );
-    if (!valid) return EngineResult.invalid;
     // An audition or draft survives only while its instrument's saved sound
     // and parameters stay as they were: writing them commits or replaces it.
     bool unchanged(String id) {
@@ -239,12 +239,8 @@ class InstrumentRepository {
       return before != null && after != null && before.sound == after.sound;
     }
 
-    _state = _state.copyWith(
-      workingCopy: next,
-      unavailable: {
-        for (final i in next.instruments)
-          if (!plays(i.sound)) i.id,
-      },
+    return _adopt(
+      next,
       auditions: {
         for (final e in _state.auditions.entries)
           if (unchanged(e.key)) e.key: e.value,
@@ -258,8 +254,72 @@ class InstrumentRepository {
           if (unchanged(e.key)) e.key: e.value,
       },
     );
+  }
+
+  /// Adopts [next], which differs from the working copy only in patch
+  /// parameters a controller moved. Unlike [apply], it does not end what is
+  /// being previewed: an audition stays, and a draft keeps the parameters it
+  /// changed and takes the rest from [next]. Returns as [apply] does.
+  EngineResult applyParams(InstrumentsWorkingCopy next) {
+    List<double> rebased(String id, List<double> draft) {
+      final before = workingCopy.byId(id)?.sound;
+      final after = next.byId(id)?.sound;
+      // A draft made on an audition is that sound's, not the saved one's.
+      if (_state.auditions.containsKey(id) ||
+          before is! PatchSound ||
+          after is! PatchSound) {
+        return draft;
+      }
+      return List.unmodifiable([
+        for (final (p, value) in draft.indexed)
+          if (value == before.params[p]) after.params[p] else value,
+      ]);
+    }
+
+    return _adopt(
+      next,
+      auditions: _state.auditions,
+      drafts: {
+        for (final MapEntry(key: id, value: draft) in _state.drafts.entries)
+          id: rebased(id, draft),
+      },
+      deviceDrafts: _state.deviceDrafts,
+    );
+  }
+
+  EngineResult _adopt(
+    InstrumentsWorkingCopy next, {
+    required Map<String, Sound> auditions,
+    required Map<String, List<double>> drafts,
+    required Map<String, AbletonSound> deviceDrafts,
+  }) {
+    final valid = next.instruments.every(
+      (i) => switch (i.sound) {
+        PatchSound(:final params) =>
+          params.length == kSynthFamilyParams &&
+              params.every((v) => v >= 0 && v <= 100),
+        AbletonSound(:final values) => values.values.every((v) => v.isFinite),
+      },
+    );
+    if (!valid) return EngineResult.invalid;
+    _state = _state.copyWith(
+      workingCopy: next,
+      unavailable: {
+        for (final i in next.instruments)
+          if (!plays(i.sound)) i.id,
+      },
+      auditions: auditions,
+      drafts: drafts,
+      deviceDrafts: deviceDrafts,
+    );
+    notes.letGoWhere((_, id) => next.byId(id) == null);
     _reconcile();
     return EngineResult.ok;
+  }
+
+  void _onHoldsChanged() {
+    _reconcile();
+    if (!_holdChanges.isClosed) _holdChanges.add(null);
   }
 
   /// Previews [sound] (a patch with its values, or a device sound) on
@@ -388,6 +448,7 @@ class InstrumentRepository {
     await _states.close();
     await _reductions.close();
     await _monitorPeaks.close();
+    await _holdChanges.close();
   }
 
   void _runtime({
@@ -470,6 +531,11 @@ class InstrumentRepository {
         voiceLimitReduced: false,
       );
     }
+    // Cut all sound ended every voice, so no control holds one on.
+    if (_cuts case final before? when before != snapshot.tailResetRev) {
+      notes.letGoWhere((_, _) => true);
+    }
+    _cuts = snapshot.tailResetRev;
     _engineSustain = instruments.sustainMask;
     _state = _state.copyWith(
       voices: {

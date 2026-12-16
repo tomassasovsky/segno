@@ -180,6 +180,7 @@ EngineSnapshot _playingAt(
   int captureFrames = 0,
   int captureTargetFrames = 0,
   int captureVizPoints = 0,
+  int masterLengthFrames = 96000,
 }) => EngineSnapshot(
   isRunning: true,
   sampleRate: 48000,
@@ -193,7 +194,7 @@ EngineSnapshot _playingAt(
   outputRms: 0,
   latencyState: le.LatencyState.idle,
   measuredLatencyMs: -1,
-  masterLengthFrames: 96000,
+  masterLengthFrames: masterLengthFrames,
   masterPositionFrames: masterPositionFrames,
   tracks: _nativeSlots([
     TrackSnapshot(
@@ -971,6 +972,182 @@ void main() {
         repo.startEngine(const EngineConfig());
         engine.nextLooperModeGate = le.LooperModeGate.spans;
         expect(repo.looperModeGate(LooperMode.multi), LooperModeGate.spans);
+      });
+
+      group('what blocks a mode and the action that clears it (SEG-195)', () {
+        int calls(String name) => engine.calls.where((c) => c == name).length;
+
+        /// Three playing takes; once the engine runs, track [channel]
+        /// reads as [track].
+        LooperRepository rigWith(int channel, TrackSnapshot track) {
+          final rig = _playingTracksSnapshot(3);
+          engine.nextSnapshot = rig;
+          final repo = buildRepo()..startEngine(const EngineConfig());
+          engine.nextSnapshot = rig.copyWith(
+            tracks: [
+              for (final (i, slot) in rig.tracks.indexed)
+                if (i == channel) track else slot,
+            ],
+          );
+          return repo;
+        }
+
+        test('lengths that do not fit name the tracks the engine would '
+            'clear', () {
+          engine.nextSnapshot = _playingTracksSnapshot(3);
+          final repo = buildRepo()..startEngine(const EngineConfig());
+          engine
+            ..nextLooperModeGate = le.LooperModeGate.spans
+            ..nextLooperModeUnfit = [2];
+          expect(
+            repo.looperModeBlock(LooperMode.multi),
+            const LooperModeBlock(LooperModeGate.spans, channels: [2]),
+          );
+        });
+
+        test('clearing them is one clear: one Undo restores them all', () {
+          engine.nextSnapshot = _playingTracksSnapshot(3);
+          final repo = buildRepo()..startEngine(const EngineConfig());
+          engine
+            ..nextLooperModeGate = le.LooperModeGate.spans
+            ..nextLooperModeUnfit = [1, 2]
+            ..undoRestoresClearChannels = {1, 2};
+          expect(repo.clearLooperModeBlock(LooperMode.multi).channels, [1, 2]);
+          expect(calls('clearUndoable'), 2);
+          engine.nextLooperModeGate = le.LooperModeGate.open;
+          expect(repo.undo(channel: 1), EngineResult.ok);
+          expect(calls('undo'), 2);
+        });
+
+        test('a take names the capturing tracks and ends as the record '
+            "control's Stop ends it", () {
+          final repo = rigWith(
+            1,
+            const TrackSnapshot(
+              state: le.TrackState.overdubbing,
+              volume: 0.8,
+              muted: false,
+              lengthFrames: 96000,
+              undoDepth: 0,
+              rms: 0,
+              peak: 0,
+            ),
+          );
+          engine.nextLooperModeGate = le.LooperModeGate.capturing;
+          expect(
+            repo.clearLooperModeBlock(LooperMode.song),
+            const LooperModeBlock(LooperModeGate.capturing, channels: [1]),
+          );
+          expect(calls('cancelCountIn'), 1);
+          expect(calls('stopRecordControl'), 1);
+          expect(calls('clearUndoable'), 0);
+        });
+
+        test('a take whose end is already armed is left to end', () {
+          final repo = rigWith(
+            1,
+            const TrackSnapshot(
+              state: le.TrackState.overdubbing,
+              volume: 0.8,
+              muted: false,
+              lengthFrames: 96000,
+              undoDepth: 0,
+              rms: 0,
+              peak: 0,
+              pending: true,
+              pendingTrigger: 0,
+            ),
+          );
+          engine.nextLooperModeGate = le.LooperModeGate.capturing;
+          // A second Stop would drop the armed end and the take would go on.
+          expect(
+            repo.clearLooperModeBlock(LooperMode.song),
+            const LooperModeBlock(LooperModeGate.capturing, channels: [1]),
+          );
+          expect(calls('stopRecordControl'), 0);
+        });
+
+        test('a count-in beside a take is cancelled first and names no '
+            'track', () {
+          final rig = _playingTracksSnapshot(3);
+          engine.nextSnapshot = rig;
+          final repo = buildRepo()..startEngine(const EngineConfig());
+          engine
+            ..nextSnapshot = rig.copyWith(
+              countingIn: true,
+              tracks: [
+                for (final (i, slot) in rig.tracks.indexed)
+                  if (i == 1)
+                    const TrackSnapshot(
+                      state: le.TrackState.overdubbing,
+                      volume: 0.8,
+                      muted: false,
+                      lengthFrames: 96000,
+                      undoDepth: 0,
+                      rms: 0,
+                      peak: 0,
+                    )
+                  else
+                    slot,
+              ],
+            )
+            ..nextLooperModeGate = le.LooperModeGate.capturing;
+          // The record control's Stop only cancels a count-in while one
+          // runs, so the take is asked about once the count-in is gone.
+          expect(repo.clearLooperModeBlock(LooperMode.song).channels, isEmpty);
+          expect(calls('cancelCountIn'), 1);
+          expect(calls('stopRecordControl'), 0);
+        });
+
+        test('a count-in alone names no track and is cancelled', () {
+          engine.nextSnapshot = _playingTracksSnapshot(3);
+          final repo = buildRepo()..startEngine(const EngineConfig());
+          engine.nextLooperModeGate = le.LooperModeGate.capturing;
+          expect(repo.clearLooperModeBlock(LooperMode.song).channels, isEmpty);
+          expect(calls('cancelCountIn'), 1);
+          expect(calls('stopRecordControl'), 0);
+        });
+
+        test('an armed action names its tracks and each arm is withdrawn', () {
+          final repo = rigWith(
+            2,
+            const TrackSnapshot(
+              state: le.TrackState.empty,
+              volume: 0.8,
+              muted: false,
+              lengthFrames: 0,
+              undoDepth: 0,
+              rms: 0,
+              peak: 0,
+              pending: true,
+              pendingTrigger: 0,
+            ),
+          );
+          engine.nextLooperModeGate = le.LooperModeGate.queued;
+          expect(
+            repo.clearLooperModeBlock(LooperMode.song),
+            const LooperModeBlock(LooperModeGate.queued, channels: [2]),
+          );
+          expect(engine.cancelledArms, [2]);
+        });
+
+        test('an open or a playing gate has nothing to clear', () {
+          engine.nextSnapshot = _playingTracksSnapshot(3);
+          final repo = buildRepo()..startEngine(const EngineConfig());
+          for (final gate in [
+            le.LooperModeGate.open,
+            le.LooperModeGate.playing,
+          ]) {
+            engine.nextLooperModeGate = gate;
+            expect(
+              repo.clearLooperModeBlock(LooperMode.free).channels,
+              isEmpty,
+            );
+          }
+          expect(calls('clearUndoable'), 0);
+          expect(calls('cancelCountIn'), 0);
+          expect(engine.cancelledArms, isEmpty);
+        });
       });
 
       test('a refused change leaves the remembered mode alone', () {
@@ -2368,14 +2545,15 @@ void main() {
       expect(order, ['state', 'playhead']);
     });
 
-    test('the playhead reads 0 for a recording take and an empty '
-        'track', () async {
-      // While a take records, the engine reports the growing write head as
-      // both position and length.
+    test('the playhead reads 0 for a first take with no target and an '
+        'empty track', () async {
+      // While the first take records, the engine reports the growing write
+      // head as both position and length, and there is no master yet.
       engine.nextSnapshot = _playingAt(
         4800,
         state: le.TrackState.recording,
         lengthFrames: 4800,
+        masterLengthFrames: 0,
       );
       final repo = buildRepo();
       addTearDown(repo.dispose);
@@ -2396,6 +2574,7 @@ void main() {
         lengthFrames: 4800,
         captureFrames: 2000,
         captureTargetFrames: 8000,
+        masterLengthFrames: 0,
       );
       final repo = buildRepo();
       addTearDown(repo.dispose);
@@ -2417,6 +2596,40 @@ void main() {
 
       expect(repo.playhead.capture(0), TakeCapture.none);
       expect(repo.playhead.track(0), 0.25);
+    });
+
+    test('a take over a running master reads the loop position, not its '
+        'share from the press', () async {
+      // Track 2 pressed at half way through a 96000-frame master: the
+      // engine's write head starts at the master position and adds a whole
+      // loop each lap.
+      engine.nextSnapshot = _playingAt(
+        48000 + 24000,
+        state: le.TrackState.recording,
+        lengthFrames: 72000,
+        captureFrames: 24000,
+        captureTargetFrames: 96000,
+      );
+      final repo = buildRepo();
+      addTearDown(repo.dispose);
+      final sub = repo.looperState.listen((_) {});
+      addTearDown(sub.cancel);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(repo.playhead.track(0), 0.75);
+
+      // A take with no target (Sync) runs its write head on past the loop
+      // top; the bar wraps with the loop.
+      engine.nextSnapshot = _playingAt(
+        96000 + 12000,
+        state: le.TrackState.recording,
+        lengthFrames: 108000,
+        captureFrames: 60000,
+      );
+      ticker.add(null);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(repo.playhead.track(0), 0.125);
     });
 
     group("a recording take's shape (#1936)", () {

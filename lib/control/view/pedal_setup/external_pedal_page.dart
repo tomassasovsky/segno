@@ -219,6 +219,7 @@ class _ExternalPedalPageState extends State<ExternalPedalPage> {
             ),
           );
         }
+        final conflict = setup.heldPressConflict;
         return PopScope(
           canPop: !_saving,
           child: AbsorbPointer(
@@ -251,6 +252,7 @@ class _ExternalPedalPageState extends State<ExternalPedalPage> {
                           dirty: dirty,
                           saved: _saved,
                           saveFailed: _saveFailed,
+                          conflict: conflict,
                           onCancel: dirty && !_saving ? _cancel : null,
                           onSave:
                               (dirty ||
@@ -259,6 +261,7 @@ class _ExternalPedalPageState extends State<ExternalPedalPage> {
                                           .state
                                           .pedalSetupPersistenceUncertain ||
                                       control.state.pedalSetupUnavailable) &&
+                                  conflict == null &&
                                   !_saving
                               ? () => unawaited(_save(control, setup))
                               : null,
@@ -888,6 +891,7 @@ class _SaveActions extends StatelessWidget {
     required this.dirty,
     required this.saved,
     required this.saveFailed,
+    required this.conflict,
     required this.onCancel,
     required this.onSave,
   });
@@ -902,6 +906,10 @@ class _SaveActions extends StatelessWidget {
 
   /// Whether the last save failed.
   final bool saveFailed;
+
+  /// The switch whose Press sounds While held with a Hold beside it, which
+  /// cannot be saved, or `null`.
+  final PedalCtrlInput? conflict;
 
   /// Discards the draft, or `null` when there is nothing to discard.
   final VoidCallback? onCancel;
@@ -940,6 +948,29 @@ class _SaveActions extends StatelessWidget {
                 color: surface.textSecondary,
                 fontSize: 22,
                 height: 1,
+              ),
+            ),
+          ),
+        if (conflict case final input?)
+          Padding(
+            padding: const EdgeInsets.only(right: 24),
+            child: Semantics(
+              liveRegion: true,
+              child: AppText(
+                l10n.pedalHeldPressConflict(
+                  l10n.actionScoped(
+                    externalJackName(l10n, input.jack),
+                    l10n.externalButton(
+                      input.contact == PedalCtrlContact.tip ? 1 : 2,
+                    ),
+                  ),
+                ),
+                key: const Key('external_held_conflict'),
+                style: TextStyle(
+                  color: surface.warning,
+                  fontSize: 22,
+                  height: 1,
+                ),
               ),
             ),
           ),
@@ -1462,7 +1493,14 @@ class _ActionField extends StatelessWidget {
     final names = context.watch<TracksCubit>().state.names;
     final value = action == null
         ? controlActionNone(l10n)
-        : controlActionLabel(l10n, names, action!);
+        : controlActionLabel(
+            l10n,
+            names,
+            action!,
+            instruments: context.select<ControlCubit, Map<String, String>>(
+              (cubit) => cubit.state.rig.instrumentNames,
+            ),
+          );
     return SizedBox(
       width: _fieldWidth,
       height: 129,

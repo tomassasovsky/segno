@@ -5,6 +5,10 @@ import 'dart:async';
 
 import 'package:ableton_preset/ableton_preset.dart';
 import 'package:instrument_repository/instrument_repository.dart';
+import 'package:segno/instruments/view/device_editor_layout.dart';
+import 'package:segno/instruments/view/device_editor_layouts.dart';
+import 'package:segno_engine/segno_engine.dart'
+    show MockAudioEngine, OpenMidiCaptures;
 
 /// Internal's presets folder in these tests.
 const String internalPresetsRoot = '/presets';
@@ -74,6 +78,25 @@ Map<String, StoredValue> driftStored(
   'Global_SerialNumber': const StoredValue('1234'),
 };
 
+/// Every value of a device with no editor, a quarter up its range ([shift]
+/// moves it), as a preset stores it; nothing for a device Segno lacks.
+Map<String, StoredValue> deviceStored(String device, {double shift = 0}) {
+  final repository = InstrumentRepository(
+    engine: MockAudioEngine(),
+    snapshots: const Stream.empty(),
+    midiCaptures: OpenMidiCaptures(),
+  );
+  final parameters = repository.parametersOfDevice(device);
+  unawaited(repository.dispose());
+  return {
+    for (final p in parameters)
+      p.name: StoredValue(switch (p.kind) {
+        AbletonParameterKind.toggle => 'true',
+        _ => '${p.settle(p.min + (p.max - p.min) * (0.25 + shift))}',
+      }),
+  };
+}
+
 /// The sound a Drift [FixturePreset] plays.
 AbletonSound driftSoundOf(
   List<AbletonParameter> parameters,
@@ -115,13 +138,12 @@ PresetScan fixtureScan(
             kind: p.rack ? PresetKind.rack : PresetKind.device,
             name: p.name,
             folderPath: [if (p.folder.isNotEmpty) p.folder],
-            values: p.device != 'Drift'
-                ? const {}
-                : {
-                    ...driftStored(parameters, shift: p.shift),
-                    if (p.unreadable)
-                      'Filter_Frequency': const StoredValue('loud'),
-                  },
+            values: {
+              ...p.device == 'Drift'
+                  ? driftStored(parameters, shift: p.shift)
+                  : deviceStored(p.device, shift: p.shift),
+              if (p.unreadable) 'Filter_Frequency': const StoredValue('loud'),
+            },
             unread: const [],
           ),
         ),
@@ -155,7 +177,8 @@ const List<FixturePreset> bassPresets = [
 ];
 
 /// Pen 54's library: Drift's 54 presets in five folders (Bass's from
-/// [bassPresets]), and one preset of each device not supported yet;
+/// [bassPresets]), one preset of each other device Segno plays, and one of
+/// a device it does not;
 /// [morePlucks] adds Internal presets, so a listing still reading the
 /// drive counts 54 too.
 List<FixturePreset> penLibrary({int morePlucks = 0}) => [
@@ -169,12 +192,48 @@ List<FixturePreset> penLibrary({int morePlucks = 0}) => [
     for (var i = 1; i <= count; i++)
       FixturePreset('$folder $i', folder: folder, shift: i / 100),
   for (final device in const [
-    'Analog',
+    'UltraAnalog',
     'Collision',
-    'Electric',
-    'Meld',
+    'LoungeLizard',
+    'InstrumentMeld',
     'Operator',
-    'Tension',
+    'StringStudio',
+    'InstrumentVector',
   ])
-    FixturePreset('$device One', device: device, folder: ''),
+    FixturePreset(
+      '${abletonDeviceName(device)} One',
+      device: device,
+      folder: '',
+    ),
 ];
+
+/// A sound of [device] for its editor's screens: every switch on, every
+/// slider part of the way along, every choice a different one.
+AbletonSound editorSound(String device, List<AbletonParameter> parameters) {
+  final layout = deviceEditorLayoutOf(device)!;
+  final values = {for (final p in parameters) p.name: p.min};
+  for (final (i, control) in layout.controls.values.indexed) {
+    final p = parameters.firstWhere((p) => p.name == control.parameter);
+    final choices = (p.max - p.min).round() + 1;
+    values[p.name] = p.settle(switch (control.kind) {
+      EditorControlKind.slider => editorValueAt(
+        control,
+        0.3 + i % 5 / 10,
+        min: p.min,
+        max: p.max,
+      ),
+      EditorControlKind.check => 1,
+      EditorControlKind.stepper =>
+        control.unit == EditorUnit.harmonic
+            ? 1 + i % 3
+            : 0.0.clamp(p.min, p.max),
+      EditorControlKind.picker ||
+      EditorControlKind.selector => p.min + i % choices,
+    });
+  }
+  return AbletonSound(
+    device: device,
+    presetName: 'Night Garden',
+    values: values,
+  );
+}
