@@ -738,7 +738,8 @@ typedef enum le_fx_type {
    * The Looper X's vinyl (SEG-130, SEG-206): above the frequency it adds a
    * rectified copy of the input, then a noise bed, a limiter and half the
    * level. Segno takes out the DC offset the pedal's carries, with a 5 Hz
-   * high-pass. No latency. Not wet-cached while the noise is up. */
+   * high-pass, and glides the drive and the frequency to a new setting (a
+   * full sweep in 250 ms). No latency. Not wet-cached while the noise is up. */
   LE_FX_VINYL = 18,
   /* DEGRADE: p0 frequency (500 to 50000 Hz), p1 filter, p2 mix. The Looper
    * X's degrade (SEG-130): the input held at the frequency, anti-aliased,
