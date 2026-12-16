@@ -40,6 +40,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 |-------|--------|-------|----------|--------|
 | SEG-197 | One Pedals screen (`docs/plan/2026-12-09-feat-one-pedals-screen-plan.md`): design round 1 drawn (segno-design#45); Part 1, one editor for the built-in pedals, in review; Parts 2-5 (jacks on the map, the External pedals page goes, FX mode controls) to follow | in-review | needs-merge | `feat/one-pedals-screen-p1` |
 | SEG-194 | Tapping the stage footer's tempo opens a panel above the footer (tempo, Tap tempo, Count-in, Hear click); the footer names the count-in and click; the Penpot frames are written (page 25) and the snapshot is segno-design PR #43 | in-review | needs-merge | `feat/stage-tempo-panel` |
+| SEG-217 | Test an effect, rack or saved sound from the library before adding it to an input or a track that holds audio | in-review | needs-merge | `feat/test-effects-before-adding` |
 | SEG-119 | Pin ivi-homescreen to upstream v3.1.0 (`090a134`) | in-review | needs-hardware | `chore/pin-ivi-homescreen-v310` |
 | SEG-61 | NVMe drive drops off the bus mid-recording: the Pi 5 cmdline turns off APST and PCIe ASPM on every link | in-review | needs-hardware | `claude/nvme-power-1795` |
 | SEG-62 | A finished export to a FAT stick is on the device: copies and the export end with a volume sync | in-review | needs-hardware | `claude/usb-export-durable-1797` |
@@ -66,6 +67,25 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-22 | Effects on more than one core: plan merged (#1517); part 1 merged (#1521); effects that do not fit switch off at record and when the rig comes up (owner's R1, R2) in review; part 2 (track and lane chains) is #1729 | build | needs-plan-approval | `claude/fx-multicore-1515-p1b` |
 | SEG-63 | Console WiFi against an ASUS RT-AX89X with 802.11ax on: firmware already matches Pi OS; brcmfmac options aligned with Pi OS and a troubleshooting note; failure not reproduced, issue stays open until it recurs | in-review | agent-merges | `claude/wifi-firmware-1816` |
 | SEG-109 | Ableton Live device presets on the pedal: presets read from the user's own copy, and the Drift, Operator, Meld, Analog, Electric, Tension and Collision devices rebuilt to match Live 12.2.7's, Segno's own implementation with no Ableton code or presets in the repo, the same to the bit on the pedal as on the Mac. Plan approved 2026-11-25 (P1-P6); P1-P4 and P7-P13 merged (#1986). P5 on `feat/ableton-sounds-library-p5`: an instrument plays a Drift preset's values, sessions keep them (schema 21), and the Ableton library lists Internal and the mounted USB drives. P6 on `feat/ableton-section-drift-editor-p6`, stacked on P5: the sound dialog's Ableton section (device, Live folder, preset), Edit sound on a Drift instrument, the Drift editor's seven tabs with named rate modes, synced rates, LFO shapes and voice counts, and a preset scan named on the Storage page; design in segno-design#46. P5 and P6 merged (#2068, #2071). Presets of Operator, Meld, Analog, Electric, Tension and Collision play like Drift's (#2093). The editor takes any device's layout, and Electric has one (#2095). The main settings of Tension, Collision, Analog, Operator and Meld (#2097). `feat/editor-more-settings`: a More settings button that shows the rest of a tab, in Tension (#2100), Collision and Analog; Operator and Meld next, then Live's other instruments and the effects | build | needs-merge | none |
+
+---
+
+## December 2026 Test an effect before adding it (SEG-217)
+
+- The effect library has a **Test** button beside each factory preset, single
+  effect and saved sound, when it adds to a live input or to a track, part or
+  All tracks that holds audio, and when it adds inside a rack on one of those.
+  Outputs and empty tracks have none.
+- A test plays where Add would put the effect and the library stays open.
+  Testing another takes its place. Stop, Back, Stage and leaving Effects put
+  the chain back. Choosing the tested row keeps the effect that is playing,
+  with no new write to the engine.
+- A test is a real chain edit marked by its slot ids (`FxTrial`, held by
+  `FxChainPersistence`). `project`, which settings and session saves go
+  through, leaves it out, so a save or a power cut during a test keeps the
+  chain from before it. A take recorded during a test keeps what was heard.
+- The status line says why a test is silent: effects off, Hear live off or on
+  Auto, muted in the Mixer, or the track stopped.
 
 ---
 

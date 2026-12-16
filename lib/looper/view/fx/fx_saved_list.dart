@@ -12,6 +12,7 @@ import 'package:segno/looper/model/fx_art.dart';
 import 'package:segno/looper/model/fx_library_choice.dart';
 import 'package:segno/looper/view/fx/fx_chain_strip.dart';
 import 'package:segno/looper/view/fx/fx_library_additions.dart';
+import 'package:segno/looper/view/fx/fx_library_trial.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/theme/theme.dart';
 
@@ -27,6 +28,7 @@ class FxSavedList extends StatelessWidget {
     required this.freeSlots,
     required this.fits,
     required this.onChoose,
+    this.onTest,
     super.key,
   });
 
@@ -39,6 +41,10 @@ class FxSavedList extends StatelessWidget {
 
   /// Reports the preset chosen.
   final ValueChanged<FxLibraryChoice> onChoose;
+
+  /// Plays a preset without adding it, or stops what plays when given null.
+  /// Null where nothing can be tested.
+  final ValueChanged<FxLibraryChoice?>? onTest;
 
   /// The pen's card geometry.
   static const double _cardWidth = 442;
@@ -75,6 +81,7 @@ class FxSavedList extends StatelessWidget {
                 roomy: fits[fxSavedKey(preset)] ?? false,
                 freeSlots: freeSlots,
                 onChoose: () => onChoose(FxSavedChoice(preset)),
+                onTest: onTest,
               ),
             ),
         ],
@@ -91,6 +98,7 @@ class _SavedPreset extends StatelessWidget {
     required this.roomy,
     required this.freeSlots,
     required this.onChoose,
+    required this.onTest,
   });
 
   final FxUserPreset preset;
@@ -102,6 +110,7 @@ class _SavedPreset extends StatelessWidget {
   final bool roomy;
   final int freeSlots;
   final VoidCallback onChoose;
+  final ValueChanged<FxLibraryChoice?>? onTest;
 
   Future<void> _rename(BuildContext context) async {
     final l10n = context.l10n;
@@ -215,6 +224,17 @@ class _SavedPreset extends StatelessWidget {
             ),
           ),
         ),
+        if (onTest case final onTest?) ...[
+          const SizedBox(height: 10),
+          FxTestButton(
+            key: Key('fx_test_${preset.id}'),
+            choice: FxSavedChoice(preset),
+            enabled: fits && roomy,
+            width: FxSavedList._cardWidth,
+            height: 64,
+            onTest: onTest,
+          ),
+        ],
         const SizedBox(height: 10),
         Row(
           children: [

@@ -8,6 +8,7 @@ import 'package:segno/looper/cubit/fx_presets_cubit.dart';
 import 'package:segno/looper/model/fx_labels.dart';
 import 'package:segno/looper/model/fx_library_choice.dart';
 import 'package:segno/looper/view/fx/fx_library_additions.dart';
+import 'package:segno/looper/view/fx/fx_library_trial.dart';
 import 'package:segno/looper/view/fx/fx_saved_list.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_frame.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
@@ -29,6 +30,7 @@ class FxLibraryPage extends StatefulWidget {
     required this.address,
     required this.chain,
     this.freeSlots = kTrackEffectMax,
+    this.onTest,
     super.key,
   });
 
@@ -55,6 +57,11 @@ class FxLibraryPage extends StatefulWidget {
 
   /// See [address].
   final List<TrackEffect> chain;
+
+  /// Plays a choice at [address] without adding it, or stops what plays when
+  /// given null. Null where nothing can be tested ([fxCanTest]): the library
+  /// then shows no Test buttons.
+  final ValueChanged<FxLibraryChoice?>? onTest;
 
   @override
   State<FxLibraryPage> createState() => _FxLibraryPageState();
@@ -84,6 +91,8 @@ class _FxLibraryPageState extends State<FxLibraryPage> {
 
   void _back() {
     if (_family != null || _single || _saved) {
+      // What is being tested is named in the list this leaves.
+      widget.onTest?.call(null);
       setState(() {
         _family = null;
         _single = false;
@@ -118,17 +127,17 @@ class _FxLibraryPageState extends State<FxLibraryPage> {
           onBack: _back,
           onStage: widget.onStage,
           children: [
-            if (family != null)
+            if (family != null || _single || _saved)
               Positioned(
                 left: 0,
                 top: 86,
-                child: AppText(
-                  l10n.fxPresetCount(family.presets.length),
-                  key: const Key('fx_library_subtitle'),
-                  style: TextStyle(
-                    color: context.surface.textSecondary,
-                    fontSize: 22,
-                  ),
+                // My presets' Import and Export all are at the right.
+                right: _saved ? 400 : 0,
+                child: FxTestStatus(
+                  address: widget.address,
+                  idle: family == null
+                      ? null
+                      : l10n.fxPresetCount(family.presets.length),
                 ),
               ),
             // Import and Export all are drawn where the pen draws them and do
@@ -170,12 +179,18 @@ class _FxLibraryPageState extends State<FxLibraryPage> {
                   freeSlots: widget.freeSlots,
                   fits: fits,
                   onChoose: _choose,
+                  onTest: widget.onTest,
                 ),
-                (_, true, _) => _SingleList(fits: fits, onChoose: _choose),
+                (_, true, _) => _SingleList(
+                  fits: fits,
+                  onChoose: _choose,
+                  onTest: widget.onTest,
+                ),
                 (_, _, true) => FxSavedList(
                   freeSlots: widget.freeSlots,
                   fits: fits,
                   onChoose: _choose,
+                  onTest: widget.onTest,
                 ),
                 _ => _LibraryGrid(
                   catalogue: widget.catalogue,
@@ -358,6 +373,7 @@ class _PresetList extends StatelessWidget {
     required this.freeSlots,
     required this.fits,
     required this.onChoose,
+    required this.onTest,
   });
 
   final FxFamily family;
@@ -367,10 +383,12 @@ class _PresetList extends StatelessWidget {
   final Map<String, bool> fits;
   final void Function(FxLibraryChoice) onChoose;
 
+  /// [FxLibraryPage.onTest].
+  final ValueChanged<FxLibraryChoice?>? onTest;
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final surface = context.surface;
     return ListView.separated(
       itemCount: family.presets.length,
       separatorBuilder: (_, _) => const SizedBox(height: 12),
@@ -385,14 +403,17 @@ class _PresetList extends StatelessWidget {
             slots && (this.fits[fxRackPresetKey(family, preset)] ?? false);
         return _PresetRow(
           key: Key('fx_preset_${preset.id}'),
+          testKey: Key('fx_test_${preset.id}'),
+          choice: FxRackChoice(preset),
           name: preset.name,
           note: !slots
               ? l10n.fxRackTooLong(preset.name, needed, freeSlots)
               : fits
               ? null
               : l10n.fxNoRoom(preset.name),
-          onTap: fits ? () => onChoose(FxRackChoice(preset)) : null,
-          surface: surface,
+          fits: fits,
+          onChoose: onChoose,
+          onTest: onTest,
         );
       },
     );
@@ -401,16 +422,18 @@ class _PresetList extends StatelessWidget {
 
 /// The standalone effects this engine can build.
 class _SingleList extends StatelessWidget {
-  const new({required this.fits, required this.onChoose});
+  const new({required this.fits, required this.onChoose, required this.onTest});
 
   /// [FxState.fitsRoom].
   final Map<String, bool> fits;
   final void Function(FxLibraryChoice) onChoose;
 
+  /// [FxLibraryPage.onTest].
+  final ValueChanged<FxLibraryChoice?>? onTest;
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final surface = context.surface;
     final types = fxSingleTypes;
     return ListView.separated(
       itemCount: types.length,
@@ -420,93 +443,140 @@ class _SingleList extends StatelessWidget {
         final name = l10n.effectTypeLabel(types[i]);
         return _PresetRow(
           key: Key('fx_single_${types[i].name}'),
+          testKey: Key('fx_test_${types[i].name}'),
+          choice: FxSingleChoice(types[i]),
           name: name,
           note: fits ? null : l10n.fxNoRoom(name),
-          onTap: fits ? () => onChoose(FxSingleChoice(types[i])) : null,
-          surface: surface,
+          fits: fits,
+          onChoose: onChoose,
+          onTest: onTest,
         );
       },
     );
   }
 }
 
-/// One row of the pen's preset list: a name, an optional note, a chevron.
+/// One row of the pen's preset list: a name, an optional note, a chevron,
+/// and the button that tests it beside the card where it can be tested.
 class _PresetRow extends StatelessWidget {
   const new({
+    required this.choice,
     required this.name,
-    required this.onTap,
-    required this.surface,
+    required this.fits,
+    required this.onChoose,
+    required this.onTest,
+    required this.testKey,
     this.note,
     super.key,
   });
 
+  final FxLibraryChoice choice;
+  final String name;
+  final String? note;
+  final bool fits;
+  final void Function(FxLibraryChoice) onChoose;
+
+  /// [FxLibraryPage.onTest].
+  final ValueChanged<FxLibraryChoice?>? onTest;
+  final Key testKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final card = _PresetCard(
+      name: name,
+      note: note,
+      onTap: fits ? () => onChoose(choice) : null,
+    );
+    final onTest = this.onTest;
+    if (onTest == null) return card;
+    return Row(
+      children: [
+        Expanded(child: card),
+        const SizedBox(width: 12),
+        FxTestButton(
+          key: testKey,
+          choice: choice,
+          enabled: fits,
+          onTest: onTest,
+        ),
+      ],
+    );
+  }
+}
+
+/// The card that adds one preset or effect.
+class _PresetCard extends StatelessWidget {
+  const new({required this.name, required this.onTap, this.note});
+
   final String name;
   final String? note;
   final VoidCallback? onTap;
-  final SurfaceTheme surface;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    enabled: onTap != null,
-    label: note == null ? name : '$name, $note',
-    child: Opacity(
-      opacity: onTap == null ? surface.disabledOpacity : 1,
-      child: Material(
-        color: surface.card,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(8),
-          side: BorderSide(color: surface.borderSubtle),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: SizedBox(
-            height: 96,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 25),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        AppText(
-                          name,
-                          style: TextStyle(
-                            color: surface.textPrimary,
-                            fontSize: 26,
-                            height: 1,
-                          ),
-                        ),
-                        if (note case final note?) ...[
-                          const SizedBox(height: 6),
+  Widget build(BuildContext context) {
+    final surface = context.surface;
+    return Semantics(
+      button: true,
+      enabled: onTap != null,
+      label: note == null ? name : '$name, $note',
+      child: Opacity(
+        opacity: onTap == null ? surface.disabledOpacity : 1,
+        child: Material(
+          color: surface.card,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(8),
+            side: BorderSide(color: surface.borderSubtle),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: SizedBox(
+              height: 96,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 25),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
                           AppText(
-                            note,
+                            name,
                             style: TextStyle(
-                              color: surface.textTertiary,
-                              fontSize: 18,
+                              color: surface.textPrimary,
+                              fontSize: 26,
                               height: 1,
                             ),
                           ),
+                          if (note case final note?) ...[
+                            const SizedBox(height: 6),
+                            AppText(
+                              note,
+                              style: TextStyle(
+                                color: surface.textTertiary,
+                                fontSize: 18,
+                                height: 1,
+                              ),
+                            ),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
-                  ),
-                  Icon(
-                    Icons.chevron_right,
-                    size: 28,
-                    color: surface.textSecondary,
-                  ),
-                ],
+                    Icon(
+                      Icons.chevron_right,
+                      size: 28,
+                      color: surface.textSecondary,
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// The rounded corners of a library card's picture, in proportion to the
