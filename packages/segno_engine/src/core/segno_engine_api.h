@@ -3069,6 +3069,11 @@ LE_EXPORT int32_t le_engine_set_sync_tempo(le_engine* engine, int32_t on);
  *     the crowned track when it holds a take, else the lowest populated
  *     track;
  *   - SONG and FREE take independent spans as they are.
+ * After a tempo change that the takes follow (#1179), spans are counted in
+ * loops, not frames: one bar recorded at 120 BPM and one at 90 are the same
+ * length. Switching between MULTI, SYNC and BAND keeps the tempo and each
+ * take's ratio to it, so they stay in time (SEG-209). SONG and FREE have no
+ * shared loop: every take plays at its own length there.
  * No take is trimmed, repeated, stretched or padded to fit: an unfit set is
  * refused (LE_MODE_GATE_SPANS). Playing loops are stopped first — the
  * switch itself lands on a stopped rig, so every playhead restarts from the

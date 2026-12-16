@@ -73,6 +73,27 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 ---
 
+## December 2026 Loops from two tempos switch between Multi, Sync and Band (SEG-209)
+
+With Follow tempo on, one bar recorded at 120 BPM and one recorded at 90 play
+together, but have different numbers of frames. The mode check compared frames,
+so it refused Sync and Band.
+
+- **The switch keeps the tempo.** `le_apply_mode_switch` used to return the
+  song to its recorded tempo and drop every take's ratio, which would have put
+  those loops out of time. Between Multi, Sync and Band it now keeps the clock,
+  the tempo and the ratios (owner decision, 2026-12-16). When a half or a
+  multiple becomes the timing track, the clock and every take's lap scale with
+  it (`le_retimed_loop_set`). Free and Song have no shared loop: each take
+  plays at its own recorded length there, as before.
+- **One check.** `le_mode_take_fits` compares takes in laps of the loop each
+  was recorded on. The control gate, the callback's recheck and
+  `le_engine_looper_mode_unfit` all use it, so the Loop mode panel no longer
+  asks to clear a loop that fits. Takes from one tempo compare by frames, as
+  SEG-200 set.
+- **Undo of a clear** counts the laps of the takes that stay the same way. It
+  was refused beside a take from a third tempo.
+
 ## December 2026 A blocked loop mode shows its cause and the action that clears it (SEG-195, SEG-158)
 
 - Loop settings, Loop mode: a card the engine refuses is dimmed with a lock,

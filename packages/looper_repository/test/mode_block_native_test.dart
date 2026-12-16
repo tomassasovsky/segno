@@ -83,4 +83,74 @@ void main() {
     await settle();
     expect(lengths(), [256, 1024, 1024]);
   });
+
+  // SEG-209: one bar at 120 BPM and one at 90 play together, so no mode with
+  // a shared loop asks for a track to be cleared.
+  test(
+    'loops of one length from two tempos do not block Sync or Band',
+    () async {
+      final engine = PumpedNativeEngine();
+      final ticks = StreamController<void>.broadcast(sync: true);
+      final repository = LooperRepository(engine: engine, ticker: ticks.stream);
+      final subscription = repository.looperState.listen((_) {});
+      addTearDown(() async {
+        await subscription.cancel();
+        await repository.dispose();
+        await ticks.close();
+      });
+      Future<void> settle() async {
+        for (var i = 0; i < 20; i++) {
+          engine.pump(frames: 256);
+          ticks.add(null);
+          await Future<void>.delayed(Duration.zero);
+        }
+      }
+
+      expect(
+        repository.startEngine(
+          const EngineConfig(
+            sampleRate: 4000,
+            inputChannels: 1,
+            outputChannels: 1,
+            maxLoopFrames: 40000,
+          ),
+        ),
+        EngineResult.ok,
+      );
+      await settle();
+      expect(engine.setFollowTempo(follow: true).result, le.EngineResult.ok);
+      expect(repository.setTempo(120), EngineResult.ok);
+      await settle();
+      expect(
+        engine.importTrack(0, Float32List.fromList(List.filled(8000, .5))),
+        le.EngineResult.ok,
+      );
+      expect(engine.commitSession(8000, loopBeats: 4), le.EngineResult.ok);
+      expect(engine.play(), le.EngineResult.ok);
+      await settle();
+      expect(repository.setTempo(90), EngineResult.ok);
+      await settle();
+      expect(engine.record(channel: 1), le.EngineResult.ok);
+      engine.pump(frames: 10000);
+      expect(engine.record(channel: 1), le.EngineResult.ok);
+      await settle();
+      await settle();
+      await settle();
+      expect(
+        [for (final t in engine.snapshot().tracks.take(2)) t.lengthFrames],
+        [8000, 10667],
+      );
+
+      for (final mode in [LooperMode.sync, LooperMode.band, LooperMode.multi]) {
+        expect(
+          repository.looperModeBlock(mode).gate,
+          isNot(LooperModeGate.spans),
+        );
+        expect(repository.setLooperMode(mode), EngineResult.ok);
+        await settle();
+        expect(repository.state.transport.looperMode, mode);
+        expect(repository.state.transport.tempoBpm, 90);
+      }
+    },
+  );
 }

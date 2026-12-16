@@ -1010,6 +1010,18 @@ static int32_t le_effective_len(le_track* t) {
   return load_i32(&t->lanes[0].a_len);
 }
 
+/* The loop length the take behind le_effective_len counts its laps against
+ * (le_track_lap): for a restore still in flight, what the callback will give
+ * it. */
+static int32_t le_effective_lap(le_engine* engine, le_track* t) {
+  if (t->state_cmds_posted >
+      atomic_load_explicit(&t->a_state_acks, memory_order_acquire)) {
+    return le_restored_lap(t->pending_len, le_rig_effective_master_len(engine),
+                           load_i32(&engine->a_rec_master_len));
+  }
+  return le_track_lap(engine, t);
+}
+
 /* Defined below with the quantize machinery; needed by the undo-to-empty
  * paths so a pending arm can't fire a surprise recording on an emptied track.
  * Returns the DISARM push result (LE_OK when there was no arm to cancel) —
@@ -2968,6 +2980,7 @@ int32_t le_engine_history_mode_gate(le_engine* engine, uint32_t channels,
   const int32_t mode = load_i32(&engine->a_looper_mode);
   const int independent = mode == LE_LOOPER_MODE_FREE || mode == LE_LOOPER_MODE_SONG;
   int32_t lengths[LE_MAX_TRACKS];
+  int32_t laps[LE_MAX_TRACKS]; /* 0 for a take this step brings back */
   int32_t states[LE_MAX_TRACKS];
   for (int32_t c = 0; c < engine->track_count; ++c) {
     le_track* t = &engine->tracks[c];
@@ -2982,6 +2995,7 @@ int32_t le_engine_history_mode_gate(le_engine* engine, uint32_t channels,
      * publishes its clock before leaving RECORDING with release semantics. */
     states[c] = le_effective_state(t);
     lengths[c] = le_effective_len(t);
+    laps[c] = le_effective_lap(engine, t);
   }
   int32_t base = independent ? 0 : le_rig_effective_master_len(engine);
   if (!independent && base <= 0) {
@@ -3027,6 +3041,7 @@ int32_t le_engine_history_mode_gate(le_engine* engine, uint32_t channels,
     }
     if (restored <= 0) continue; /* same-span layer edits need no new clock */
     lengths[c] = restored;
+    laps[c] = 0;
     if (independent) continue;
     if (base <= 0) {
       base = saved_base > 0 ? saved_base : restored;
@@ -3044,8 +3059,12 @@ int32_t le_engine_history_mode_gate(le_engine* engine, uint32_t channels,
     const int retimed = rec > 0 && rec != base &&
                         (master > 0 ? base == master : base == retime);
     for (int32_t other = 0; other < engine->track_count; ++other) {
-      if (!le_mode_span_fits(mode, base, lengths[other]) &&
-          !(retimed && le_mode_span_fits(mode, rec, lengths[other]))) {
+      /* A take that stays is measured in laps of its own loop (SEG-209): it
+       * may come from a third tempo. */
+      const int32_t len = lengths[other];
+      const int32_t lap = laps[other] > 0 ? laps[other] : base;
+      if (!le_mode_span_fits(mode, lap, len) &&
+          !(laps[other] == 0 && retimed && le_mode_span_fits(mode, rec, len))) {
         return LE_ERR_MODE_MISMATCH;
       }
     }
@@ -4361,7 +4380,8 @@ int32_t le_engine_set_sync_tempo(le_engine* engine, int32_t on) {
 /* Whether the recorded spans fit [mode] as they are (accepted design, slice
  * 2), measured against le_mode_base_channel's base: MULTI needs every take
  * to have the shortest one's span; SYNC/BAND need 1/2, 1, 2 or 4 times the
- * primary (le_mode_span_fits); SONG/FREE take anything. */
+ * primary; SONG/FREE take anything. Takes from different tempos compare in
+ * laps (le_mode_take_fits, SEG-209). */
 /* The control thread's base pick, and the span it picked, from ONE read each.
  *
  * Two things separate it from [le_mode_base_channel], which the audio thread
@@ -4428,9 +4448,13 @@ static int le_spans_fit_mode(le_engine* engine, int32_t mode) {
   int32_t base = 0;
   const int32_t base_ch = le_ctl_mode_base(engine, mode, &base);
   if (base_ch < 0 || base <= 0) return 1; /* an empty rig fits every mode */
+  const int32_t base_lap = le_effective_lap(engine, &engine->tracks[base_ch]);
   for (int32_t c = 0; c < engine->track_count; ++c) {
-    const int32_t len = le_effective_len(&engine->tracks[c]);
-    if (!le_mode_span_fits(mode, base, len)) return 0;
+    le_track* t = &engine->tracks[c];
+    if (!le_mode_take_fits(mode, base, base_lap, le_effective_len(t),
+                           le_effective_lap(engine, t))) {
+      return 0;
+    }
   }
   return 1;
 }
@@ -4458,9 +4482,11 @@ int32_t le_engine_looper_mode_unfit(le_engine* engine, int32_t mode) {
   /* One read of each length, as le_ctl_mode_base takes it: the candidates
    * below are measured against spans that cannot change under them. */
   int32_t lens[LE_MAX_TRACKS] = {0};
+  int32_t laps[LE_MAX_TRACKS] = {0};
   uint32_t recorded = 0;
   for (int32_t c = 0; c < engine->track_count; ++c) {
     lens[c] = le_effective_len(&engine->tracks[c]);
+    laps[c] = le_effective_lap(engine, &engine->tracks[c]);
     if (lens[c] > 0) recorded |= 1u << c;
   }
   if (recorded == 0) return 0;
@@ -4491,7 +4517,9 @@ int32_t le_engine_looper_mode_unfit(le_engine* engine, int32_t mode) {
     if (lens[p] <= 0) continue;
     uint32_t clear = 0;
     for (int32_t c = 0; c < engine->track_count; ++c) {
-      if (!le_mode_span_fits(mode, lens[p], lens[c])) clear |= 1u << c;
+      if (!le_mode_take_fits(mode, lens[p], laps[p], lens[c], laps[c])) {
+        clear |= 1u << c;
+      }
     }
     if (timing >= 0 && p != timing) {
       clear |= timing_bit | (recorded & ((1u << p) - 1u));
