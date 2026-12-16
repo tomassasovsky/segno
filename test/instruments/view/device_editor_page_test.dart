@@ -5,6 +5,7 @@ import 'package:segno/instruments/view/device_editor_page.dart';
 import 'package:segno/instruments/view/instrument_keyboard.dart';
 import 'package:segno/instruments/view/instrument_panel_widgets.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
+import 'package:segno_engine/segno_engine.dart' show InstrumentDevice;
 
 import '../helpers/ableton_presets.dart';
 import '../helpers/instruments_harness.dart';
@@ -16,6 +17,10 @@ void main() {
 
   setUp(() async {
     rig = InstrumentsRig();
+    rig.engine.simulatedDeviceDefaults[InstrumentDevice.drift] = List.filled(
+      InstrumentDevice.drift.params,
+      0.75,
+    );
     await rig.start();
     glassSub = driftSoundOf(
       rig.instruments.parametersOfDevice('Drift'),
@@ -106,6 +111,35 @@ void main() {
     await act(tester, gesture.up);
     expect(text(tester, 'editor_feedback'), 'Saved');
     expect(stored('Oscillator1_Shape'), greaterThan(before));
+    expect(rig.instruments.state.deviceDrafts, isEmpty);
+  });
+
+  testPage('a double tap saves the default of the parameter', (tester) async {
+    await openEditor(tester);
+    final parameter = rig.instruments
+        .parametersOfDevice('Drift')
+        .firstWhere((p) => p.name == 'Oscillator1_Shape');
+    expect(parameter.defaultValue, greaterThan(parameter.min));
+    expect(stored(parameter.name), isNot(parameter.defaultValue));
+    final slider = find.descendant(
+      of: control(parameter.name),
+      matching: find.byType(LoopSlider),
+    );
+    final rail = tester.getRect(slider);
+    final at = rail.centerLeft + Offset(rail.width * 0.1, 0);
+    await tester.tapAt(at);
+    await tester.pump(const Duration(milliseconds: 100));
+    await act(tester, () => tester.tapAt(at));
+    expect(stored(parameter.name), parameter.defaultValue);
+    expect(
+      tester.widget<LoopSlider>(slider).value,
+      closeTo(
+        (parameter.defaultValue - parameter.min) /
+            (parameter.max - parameter.min),
+        1e-9,
+      ),
+    );
+    expect(text(tester, 'editor_feedback'), 'Saved');
     expect(rig.instruments.state.deviceDrafts, isEmpty);
   });
 

@@ -337,6 +337,7 @@ class _Vst3PanelControl extends StatelessWidget {
       label: kVst3OutputLevel,
       value: channels.level / kVst3LevelMax,
       valueText: vst3LevelText(l10n, channels.level),
+      defaultValue: FxChannels.defaults.level / kVst3LevelMax,
       width: _kPanelWidth,
       onChanged: (_) {},
     );

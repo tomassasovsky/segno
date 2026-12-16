@@ -500,6 +500,7 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
     final chosen = await showPedalColorDialog(
       context,
       initial: read((_draft ?? liveAtOpen).leds),
+      defaultColor: read(const PedalLedMap()),
     );
     if (chosen == null || !mounted || control.state.pedalSetup != liveAtOpen) {
       return;
