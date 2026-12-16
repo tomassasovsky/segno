@@ -139,10 +139,19 @@ class AbletonLibraryRepository {
         filesRead: hold?.release,
       );
       if (!current()) return;
-      _entries[key] = [
-        for (final entry in found.entries)
-          if (entry.preset case final preset?) _entryOf(entry, preset, where),
-      ];
+      final entries = <AbletonPresetEntry>[];
+      for (final entry in found.entries) {
+        final preset = entry.preset;
+        if (preset == null) continue;
+        entries.add(_entryOf(entry, preset, where));
+        // A whole library takes long enough to hold up the screen: frames
+        // and taps get their turn after each preset it types.
+        if (abletonDevices.containsKey(preset.device)) {
+          await Future<void>.delayed(Duration.zero);
+          if (!current()) return;
+        }
+      }
+      _entries[key] = entries;
     } on PresetScanStopped {
       // Asked to stop: an eject, the drive going, or a newer read.
     } on Object catch (error) {
@@ -180,6 +189,8 @@ class AbletonLibraryRepository {
           ? null
           : table == null || preset.kind != PresetKind.device
           ? PresetUnplayable.deviceNotSupported
+          : table.needsUnplayed(preset)
+          ? PresetUnplayable.partNotSupported
           : PresetUnplayable.valuesUnreadable,
     );
   }
@@ -219,7 +230,8 @@ class AbletonLibraryRepository {
             ),
         ]..sort((a, b) {
           if (a.playable != b.playable) return a.playable ? -1 : 1;
-          return a.device.compareTo(b.device);
+          return abletonDeviceName(a.device)
+              .compareTo(abletonDeviceName(b.device));
         });
     final next = AbletonLibrary(
       devices: List.unmodifiable(devices),

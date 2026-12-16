@@ -5472,7 +5472,7 @@ enum {
   LE_OPERATOR_OP_COARSE,        /* 0..48 (0 is a ratio of 0.5) */
   LE_OPERATOR_OP_FINE,          /* thousandths of the ratio, 0..1000 */
   LE_OPERATOR_OP_FIXED_ON,      /* 0/1 */
-  LE_OPERATOR_OP_FIXED_FREQ,    /* Hz, 1..1000 */
+  LE_OPERATOR_OP_FIXED_FREQ,    /* Hz, 1..2000 */
   LE_OPERATOR_OP_FIXED_MULTI,   /* 0..5: x0, x0.001 .. x10 */
   LE_OPERATOR_OP_VEL_COARSE,    /* %, -100..100 */
   LE_OPERATOR_OP_VEL_COARSE_QUANTIZED, /* 0/1 */

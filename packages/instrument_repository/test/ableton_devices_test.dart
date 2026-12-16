@@ -153,7 +153,19 @@ void main() {
     );
     addTearDown(repository.dispose);
     expect(repository.parametersOfDevice('Drift'), drift.editable);
-    expect(repository.parametersOfDevice('Operator'), isEmpty);
+    expect(repository.parametersOfDevice('InstrumentVector'), isEmpty);
+  });
+
+  test('a table made from a schema gives a named choice its options and the '
+      'range over them', () {
+    AbletonParameter type(AbletonDeviceTable table) =>
+        table.editable.firstWhere((p) => p.name == 'Oscillator1_Type');
+    final made = AbletonDeviceTable.ofSchema(
+      engine: InstrumentDevice.drift,
+      schema: DriftSchema(),
+    );
+    expect(type(made).max, 6);
+    expect(type(made), type(drift));
   });
 
   test('a parameter settles a value within its range, whole when stepped', () {

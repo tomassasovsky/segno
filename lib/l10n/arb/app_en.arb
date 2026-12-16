@@ -10041,6 +10041,19 @@
     "@instrumentsAbletonDeviceNotSupported": {
         "description": "Why a device, a rack or a preset cannot play: this version has no such device yet."
     },
+    "instrumentsAbletonPartNotSupported": "This preset uses a filter Segno does not have",
+    "@instrumentsAbletonPartNotSupported": {
+        "description": "Why a preset of a supported device cannot play: it uses Operator's older filters, which Segno does not have."
+    },
+    "instrumentsAbletonDevice": "Ableton device · {device}",
+    "@instrumentsAbletonDevice": {
+        "description": "The card line of an instrument whose Live device has no editor; device is its name, such as Operator.",
+        "placeholders": {
+            "device": {
+                "type": "String"
+            }
+        }
+    },
     "instrumentsAbletonPresetUnreadable": "This preset could not be read",
     "@instrumentsAbletonPresetUnreadable": {
         "description": "Why a preset of a supported device cannot play: a value is missing or unreadable."
@@ -10066,7 +10079,7 @@
     "@instrumentsAbletonEmptyWhere": {
         "description": "Where to put Live presets, in the empty Ableton section."
     },
-    "instrumentsAbletonEmptyDevices": "Presets of Drift play now. Presets of other devices are listed and marked as not supported yet.",
+    "instrumentsAbletonEmptyDevices": "Presets of Analog, Collision, Drift, Electric, Meld, Operator and Tension play. Presets of other devices are listed and marked as not supported yet.",
     "@instrumentsAbletonEmptyDevices": {
         "description": "Which presets play, in the empty Ableton section."
     },
