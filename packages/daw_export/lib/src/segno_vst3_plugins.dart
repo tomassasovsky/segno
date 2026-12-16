@@ -366,7 +366,6 @@ const Map<int, SegnoPlugin> segnoPlugins = {
       SegnoParameter('Lo hi', defaultValue: 0.5),
       SegnoParameter('Tail er', defaultValue: 0.3),
       SegnoParameter('Density', defaultValue: 1),
-      SegnoParameter('Eds mode', steps: 3),
     ],
   ),
   32: SegnoPlugin(
@@ -436,7 +435,6 @@ const Map<int, SegnoPlugin> segnoPlugins = {
       SegnoParameter('Voice 2 pan', defaultValue: 0.5),
       SegnoParameter('Voice 2 delay', steps: 22),
       SegnoParameter('Harm source', steps: 4),
-      SegnoParameter('Tightness', defaultValue: 0.7),
     ],
   ),
 };

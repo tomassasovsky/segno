@@ -554,9 +554,8 @@ void main() {
         // The Mod: every control at 50 %, the chorus.
         TrackEffectType.mod: [0.5, 0.5, 0.5, 0.0],
         // The Room reverb: the modes' racks' Length (1.42 s) and Mix, HALL,
-        // Bright 80 %, the Drum's Lo/Hi, Tail/ER and Density defaults, and
-        // Ed's mode.
-        TrackEffectType.roomVerb: [0.4, 0.15, 0.0, 0.8, 0.5, 0.3, 1.0, 0.0],
+        // Bright 80 %, the Drum's Lo/Hi, Tail/ER and Density defaults.
+        TrackEffectType.roomVerb: [0.4, 0.15, 0.0, 0.8, 0.5, 0.3, 1.0],
         // Smart Tune: 32 ms (log10(32) / 3), C major, A at 440 Hz, Tracking
         // Default and Audio Type Mid.
         TrackEffectType.smartTune: [0.50171665, 0.0, 0.0, 0.5, 0.25, 0.5],
@@ -571,7 +570,7 @@ void main() {
           0.5, 0.5, 0.5, 0.5, 0.5, 0.5, //
           1.0, 3 / 13, 1 / 6, 60 / 66, 0.5, 0.5, 0.0, //
           1.0, 5 / 13, 2 / 6, 60 / 66, 0.5, 0.5, 0.0, //
-          0.0, 0.7, //
+          0.0, //
         ],
       };
       for (final type in TrackEffectType.values) {

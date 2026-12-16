@@ -187,7 +187,6 @@ std::string choiceName(const char* key, int i) {
       {"voicing", [](int k) { return at(kVoicings, k); }},
       {"mod_mode", [](int k) { return at(kModModes, k); }},
       {"room", [](int k) { return at(kRooms, k); }},
-      {"eds_mode", [](int k) { return at(kRooms, k); }},
       {"scale_root", [](int k) { return at(kNotes, k); }},
       {"scale_type", [](int k) { return at(kScaleTypes, k); }},
       {"tracking", [](int k) { return at(kTrackings, k); }},

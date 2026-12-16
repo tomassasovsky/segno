@@ -833,8 +833,7 @@ typedef enum le_fx_type {
    * Rack's 15 ER rooms BOOTH, CLUB, ROOM, SMALL CHAMBER, Med CHAMBER,
    * LARGE CHAMBER, SMALL STUDIO, LARGE STUDIO, SCORING STAGE, PHILHARMONIC,
    * CONCERT HALL, CHURCH, OPERA HOUSE, VINTAGE 1, VINTAGE 2), p3 bright,
-   * p4 lo/hi, p5 tail/ER, p6 density, p7 Ed's Rev Mode (a choice of 4),
-   * which is not heard. The Looper X's Reverb, matched to its captures
+   * p4 lo/hi, p5 tail/ER, p6 density. The Looper X's Reverb, matched to its captures
    * (SEG-122), with each rack's knob mapping: the four modes load the racks' Rev Mode
    * table and read Bright (the High Cut); the ER rooms read Lo/Hi (the low
    * and high cuts and the decay corners), Tail/ER and Density, their Mix
@@ -875,7 +874,6 @@ typedef enum le_fx_type {
    * pan (-100 to 100 %) and delay (a choice of 23 note values at the song
    * tempo, off to a bar). p26 is where Auto finds its chord (a choice of 5:
    * device inputs 1 to 4, before any effect, or the notes held on MIDI).
-   * p27 is Tightness, which is not heard, as on the Looper X.
    * The Vocal Tuner Rack's Harmonizer (SEG-85): one or two voices sung with
    * the input, in a key or on a chord. It follows the sung note, which the
    * Looper X stops doing shortly after the effect loads; the rest matches

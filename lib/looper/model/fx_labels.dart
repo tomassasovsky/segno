@@ -135,7 +135,7 @@ extension FxLabels on AppLocalizations {
     ('voicing', 0) => 'Amp',
     ('voicing', _) => 'Studio Dist',
     ('mod_mode', final i) => _modModes[i],
-    ('room' || 'room_mode' || 'eds_mode', final i) => _rooms[i],
+    ('room' || 'room_mode', final i) => _rooms[i],
     ('er_room', final i) => _rooms[4 + i],
     ('scale_root', final i) => _notes[i],
     ('scale_type', final i) => _scaleTypes[i],

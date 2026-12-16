@@ -98,16 +98,7 @@ void main() {
         'Studio Rack': ['Rev Length', 'Rev Mix', 'Rev Mode'],
       });
       expect(params("Ed's Rack"), {
-        "Ed's Rack": [
-          'Rev Length',
-          'Rev Mix',
-          null,
-          'Rev Bright',
-          null,
-          null,
-          null,
-          'Rev Mode',
-        ],
+        "Ed's Rack": ['Rev Length', 'Rev Mix', null, 'Rev Bright'],
       });
       expect(params('Drum Rack'), {
         'Drum Rack': [
@@ -1534,11 +1525,11 @@ void main() {
         },
       );
 
-      test("plays HALL on Ed's whatever its stored mode, which it shows", () {
+      test("plays HALL on Ed's whatever its stored mode", () {
         final e = verb("Ed's Rack", {'Rev Mode': 1, 'Rev Bright': 0.8});
         expect(room(e), 0);
-        expect(e.params[7], 1);
-        expect(fxEntryControls(e).keys.last, 'room_mode');
+        expect(fxEntryControls(e).keys, ['length', 'mix', 'bright']);
+        expect(e.source['Rev Mode'], 1);
         expect(e.params[3], closeTo(0.8, 1e-9));
       });
 
@@ -1611,7 +1602,7 @@ void main() {
           'Rev Bright': 0.8,
         };
         for (final (family, exposed) in [
-          ("Ed's Rack", [0, 1, 3, 7]),
+          ("Ed's Rack", [0, 1, 3]),
           ('Vocal Rack', [0, 1, 2, 3]),
         ]) {
           final e = verb(family, keys).copyWith(
@@ -1971,16 +1962,11 @@ void main() {
     });
 
     test('an effect outside a rack lists only what is heard', () {
-      for (final (type, hidden) in [
-        (TrackEffectType.eq, 'dub_mid_freq'),
-        (TrackEffectType.roomVerb, 'eds_mode'),
-        (TrackEffectType.harmonizer, 'tightness'),
-      ]) {
-        final entry = BuiltInEffect(type: type);
-        expect(type.params.map((p) => p.key), contains(hidden));
-        expect(fxEntryControls(entry).keys, isNot(contains(hidden)));
-        expect(fxEntryControls(entry).keys, hasLength(type.params.length - 1));
-      }
+      final entry = BuiltInEffect(type: TrackEffectType.eq);
+      final keys = fxEntryControls(entry).keys;
+      expect(entry.type.params.map((p) => p.key), contains('dub_mid_freq'));
+      expect(keys, isNot(contains('dub_mid_freq')));
+      expect(keys, hasLength(entry.type.params.length - 1));
     });
 
     test('a saved rack that already holds its fixed rows decodes as saved', () {

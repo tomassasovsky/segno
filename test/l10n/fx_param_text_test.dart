@@ -121,7 +121,6 @@ const _english = <String, List<String>>{
   'roomVerb.lo_hi': ['0%', '50%', '100%'],
   'roomVerb.tail_er': ['0%', '30%', '100%'],
   'roomVerb.density': ['0%', '100%', '100%'],
-  'roomVerb.eds_mode': ['HALL', 'HALL', 'BOX'],
   'smartTune.speed': ['1.0 ms', '32.0 ms', '1000 ms'],
   'smartTune.scale_root': ['C', 'C', 'B'],
   'smartTune.scale_type': ['Major', 'Major', 'Root'],
@@ -159,7 +158,6 @@ const _english = <String, List<String>>{
   'harmonizer.voice_2_pan': ['-100%', '0%', '100%'],
   'harmonizer.voice_2_delay': ['Off', 'Off', '4/4'],
   'harmonizer.harm_source': ['Input 1', 'Input 1', 'MIDI'],
-  'harmonizer.tightness': ['0%', '70%', '100%'],
 };
 
 /// The same in Spanish: a decimal comma, and the Spanish mode name.
@@ -278,7 +276,6 @@ const _spanish = <String, List<String>>{
   'roomVerb.lo_hi': ['0%', '50%', '100%'],
   'roomVerb.tail_er': ['0%', '30%', '100%'],
   'roomVerb.density': ['0%', '100%', '100%'],
-  'roomVerb.eds_mode': ['HALL', 'HALL', 'BOX'],
   'smartTune.speed': ['1,0 ms', '32,0 ms', '1000 ms'],
   'smartTune.scale_root': ['C', 'C', 'B'],
   'smartTune.scale_type': ['Major', 'Major', 'Root'],
@@ -316,7 +313,6 @@ const _spanish = <String, List<String>>{
   'harmonizer.voice_2_pan': ['-100%', '0%', '100%'],
   'harmonizer.voice_2_delay': ['No', 'No', '4/4'],
   'harmonizer.harm_source': ['Entrada 1', 'Entrada 1', 'MIDI'],
-  'harmonizer.tightness': ['0%', '70%', '100%'],
 };
 
 void main() {

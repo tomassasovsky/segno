@@ -1250,16 +1250,6 @@ enum TrackEffectType {
         atMax: 100,
         defaultValue: 1,
       ),
-      // Ed's Rack's Rev Mode: not heard, as on the Looper X.
-      FxParamInfo(
-        key: 'eds_mode',
-        unit: FxParamUnit.choice,
-        steps: 4,
-        atMin: 0,
-        atMax: 1,
-        defaultValue: 0,
-        heard: false,
-      ),
     ],
     // The Dub Rack's Dub-Verb (SEG-131); the Looper X's ranges.
     TrackEffectType.dubVerb => const [
@@ -1787,15 +1777,6 @@ enum TrackEffectType {
         atMin: 0,
         atMax: 1,
         defaultValue: 0,
-      ),
-      // Not heard, as on the Looper X.
-      FxParamInfo(
-        key: 'tightness',
-        unit: FxParamUnit.percent,
-        atMin: 0,
-        atMax: 100,
-        defaultValue: 0.7,
-        heard: false,
       ),
     ],
     // The Dub Rack's Amb-Verb (SEG-131); the Looper X's ranges.

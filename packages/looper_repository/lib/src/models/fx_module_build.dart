@@ -54,6 +54,7 @@ class FxModuleBuild {
   const new({
     required this.type,
     this.params = const [],
+    this.unheard = const [],
     this.fixed = const {},
     this.labels = const {},
     this.shown = const {},
@@ -68,6 +69,10 @@ class FxModuleBuild {
   /// entry is a parameter the preset says nothing about, which keeps the
   /// engine's own default.
   final List<String?> params;
+
+  /// The preset's keys for controls that change no sound, on the Looper X or
+  /// here. No surface shows them; a preset's values stay with the entry.
+  final List<String> unheard;
 
   /// The value, in the parameter's own unit, of each engine parameter this
   /// variant does not expose but fixes (a four-band EQ's band frequencies in
@@ -232,23 +237,14 @@ const FxModuleBuild _modeVerb = FxModuleBuild(
   labels: {2: 'room_mode'},
 );
 
-// Ed's Rack: Length, Mix, Bright and Rev Mode, on HALL. Its Rev Mode does
-// not reach the sound on the Looper X (#1476: the four modes, chosen live or
-// loaded from a preset, play HALL to -139 dB), nor here.
+// Ed's Rack: Length, Mix and Bright, on HALL. Its Rev Mode does not reach
+// the sound on the Looper X (#1476: the four modes, chosen live or loaded
+// from a preset, play HALL to -139 dB), so no control shows it.
 const FxModuleBuild _edsVerb = FxModuleBuild(
   type: TrackEffectType.roomVerb,
-  params: [
-    'Rev Length',
-    'Rev Mix',
-    null,
-    'Rev Bright',
-    null,
-    null,
-    null,
-    'Rev Mode',
-  ],
+  params: ['Rev Length', 'Rev Mix', null, 'Rev Bright'],
+  unheard: ['Rev Mode'],
   fixed: {2: 0},
-  labels: {7: 'room_mode'},
 );
 
 // Drum Rack: Length, Mix, the ER room, Lo/Hi, Tail/ER and Density. The
@@ -435,7 +431,7 @@ const FxModuleBuild _smartTune = FxModuleBuild(
 // Vocal Tuner Rack: the Harmonizer (SEG-85). A voice's stored pitch is a
 // position in the list of the mode it was saved in, so it feeds both the
 // Scale interval and the Auto one, and the mode picks which plays. Tightness
-// changes nothing in the sound on the Looper X, nor here.
+// changes nothing in the sound on the Looper X, so no control shows it.
 const FxModuleBuild _harmonizer = FxModuleBuild(
   type: TrackEffectType.harmonizer,
   params: [
@@ -466,8 +462,8 @@ const FxModuleBuild _harmonizer = FxModuleBuild(
     'Voice 2 Pan',
     'Voice 2 Delay',
     'Auto Source',
-    'Tightness',
   ],
+  unheard: ['Tightness'],
 );
 
 // Guitar Rack: the whole Whammy, pedal and range.
@@ -913,16 +909,16 @@ BuiltInEffect fxEntryWithFixedRows(BuiltInEffect entry) {
 }
 
 /// The variant an entry saved before entries stored theirs was built as, or
-/// `null` when none fits: among the variants whose controls all appear in
-/// the entry's [BuiltInEffect.source], the one of the family its rack was
-/// built from (its [FxRack.art]), else the one with the most of them. Every
-/// factory preset of a family carries all of its keys, so this is the
-/// family's own for a factory entry. When the most is shared by variants built
-/// differently (the Dub and the Studio, Vocal and Vocal Tuner compressors
-/// store the same keys and hold different fixed rows), the keys cannot tell
-/// which it was, and the entry takes none: decoding would otherwise write
-/// one variant's fixed rows over another's. Only the conversion at decode
-/// (`decodeTrackEffects`) asks it.
+/// `null` when none fits: among the variants whose controls all appear in the
+/// entry's [BuiltInEffect.source] (its [FxModuleBuild.unheard] ones among
+/// them), the one of the family its rack was built from (its [FxRack.art]),
+/// else the one with the most of them. Every factory preset of a family carries
+/// all of its keys, so this is the family's own for a factory entry. When the
+/// most is shared by variants built differently (the Dub and the Studio, Vocal
+/// and Vocal Tuner compressors store the same keys and hold different fixed
+/// rows), the keys cannot tell which it was, and the entry takes none: decoding
+/// would otherwise write one variant's fixed rows over another's. Only the
+/// conversion at decode (`decodeTrackEffects`) asks it.
 String? fxLegacyEntryVariant(BuiltInEffect entry) {
   final name = entry.module;
   if (name == null) return null;
@@ -932,7 +928,7 @@ String? fxLegacyEntryVariant(BuiltInEffect entry) {
   var best = -1;
   var tied = false;
   for (final MapEntry(key: family, value: v) in variants.entries) {
-    final keys = v.params.whereType<String>().toList();
+    final keys = [...v.params.whereType<String>(), ...v.unheard];
     if (!keys.every(entry.source.containsKey)) continue;
     // The rack's own family wins outright: a Dub compressor that holds
     // `Comp Attack` fits the Drum variant too, with more keys.

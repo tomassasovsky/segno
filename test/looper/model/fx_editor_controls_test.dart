@@ -1,5 +1,4 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:fx_catalogue/fx_catalogue.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/looper/model/fx_editor_controls.dart';
 
@@ -71,32 +70,7 @@ void main() {
         expect([for (final p in controls.params) params[p].key], controls.keys);
         listed.addAll(controls.params);
       }
-      expect(
-        [for (final p in params) p.key]..removeWhere(
-          (key) => [for (final p in listed) params[p].key].contains(key),
-        ),
-        ['tightness'],
-      );
-    });
-
-    test("the Vocal Tuner Rack's Harmonizer lists its Tightness too", () {
-      final entry = fxModuleEntry(
-        kFxModules.firstWhere((m) => m.name == 'Harmonizer'),
-        const FxPreset(
-          family: 'Vocal Tuner Rack',
-          name: 'p',
-          id: 'p',
-          type: 7,
-          params: {'Harmonize': 1, 'Mode': 1, 'Tightness': 0.4},
-        ),
-      );
-      expect(controlsOf(entry).keys.take(5), [
-        'harm_mode',
-        'harm_key',
-        'harm_scale',
-        'harm_stereo',
-        'tightness',
-      ]);
+      expect(listed, hasLength(params.length));
     });
 
     test('every other kind lists its controls as they are', () {

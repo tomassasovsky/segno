@@ -529,7 +529,6 @@
     "paramReference": "Referencia",
     "paramTracking": "Seguimiento",
     "paramAudioType": "Tipo de audio",
-    "paramTightness": "Ajuste",
     "paramBass": "Graves",
     "paramTreble": "Agudos",
     "paramModern": "Moderno",

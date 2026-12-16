@@ -3174,9 +3174,6 @@ static const le_fx_param_desc LE_FX_HARMONIZER_PARAMS[] = {
      LE_FX_CURVE_LINEAR, 0.0f, 0},
     {"harm_source", LE_FX_UNIT_CHOICE, LE_CHORD_SOURCES, 0.0f, 1.0f,
      LE_FX_CURVE_LINEAR, 0.0f, 0},
-    /* Shown and saved, never heard, as on the Looper X. */
-    {"tightness", LE_FX_UNIT_PERCENT, 0, 0.0f, 100.0f, LE_FX_CURVE_LINEAR, 0.7f,
-     0},
 };
 /* The Rhythmic Rack's Pumper (#891): the rate a note value (positions in
  * LE_PUMP_PERIOD's order), the depth the dip. */
@@ -5822,11 +5819,10 @@ static void fx_spring_rkprocess(void* ks, float* r0, float* r1, int cap,
  *   and both decay corners (lx_reverb_lo_hi), Tail/ER the ER/Tail Mix (0.5
  *   down to 0), Density the Density and Mix the Mix over 0 to 0.5, with
  *   Ambience at 0.
- * Every other parameter keeps its descriptor default. Ed's Rack shows a Rev
- * Mode that the Looper X never applies: the last row holds it, unheard. The
- * lines live in the slot's two one-second rings. The kernel sizes them for 32
- * kHz at the least, which two one-second rings hold only from about 32.5 kHz:
- * below, the kind passes its input through. */
+ * Every other parameter keeps its descriptor default. The lines live
+ * in the slot's two one-second rings. The kernel sizes them for 32 kHz at the
+ * least, which two one-second rings hold only from about 32.5 kHz: below, the
+ * kind passes its input through. */
 #define LE_RV_ROOMS 19
 
 static const le_fx_param_desc LE_FX_ROOM_VERB_PARAMS[] = {
@@ -5845,8 +5841,6 @@ static const le_fx_param_desc LE_FX_ROOM_VERB_PARAMS[] = {
      0},
     {"density", LE_FX_UNIT_PERCENT, 0, 0.0f, 100.0f, LE_FX_CURVE_LINEAR, 1.0f,
      0},
-    /* Ed's Rev Mode: shown and saved, never heard. */
-    {"eds_mode", LE_FX_UNIT_CHOICE, 4, 0.0f, 1.0f, LE_FX_CURVE_LINEAR, 0.0f, 0},
 };
 
 /* The racks' knobs onto the reverb's parameters, as each strip's knob table
@@ -6276,12 +6270,6 @@ static const float LE_HARM_DELAY_BEATS[LE_HARM_DELAYS] = {
     0.75f,        1.0f,         1.33333337f,   1.5f,      2.0f,
     2.5f,         3.0f,         4.0f};
 
-/* The rows the sound reads: all but the last, Tightness. */
-#define LE_HARM_HEARD                          \
-  ((int)(sizeof(LE_FX_HARMONIZER_PARAMS) /     \
-         sizeof(LE_FX_HARMONIZER_PARAMS[0])) - \
-   1)
-
 static int le_harm_at(const le_fx_harmonizer* q, int i) {
   const int last = LE_FX_HARMONIZER_PARAMS[i].steps - 1;
   return (int)(le_fx_clamp01(q->p[i]) * (float)last + 0.5f);
@@ -6346,11 +6334,8 @@ static void fx_harmonizer_update(void* ks, le_fx_dyn_head* h, const float* p,
   le_fx_harmonizer* q = (le_fx_harmonizer*)ks;
   h->moving = 0;
   if (!f) return;
-  if (!(f & (LE_FX_DYN_NEW_RATE | LE_FX_DYN_SETTLE)) &&
-      memcmp(q->p, p, LE_HARM_HEARD * sizeof(float)) == 0) {
-    return;
-  }
-  memcpy(q->p, p, LE_HARM_HEARD * sizeof(float));
+  memcpy(q->p, p, sizeof(LE_FX_HARMONIZER_PARAMS) /
+                      sizeof(LE_FX_HARMONIZER_PARAMS[0]) * sizeof(float));
   q->source = le_harm_at(q, 0) ? -1 : le_harm_at(q, 26);
   q->changed = 1;
   if (f & (LE_FX_DYN_NEW_RATE | LE_FX_DYN_SETTLE)) {
