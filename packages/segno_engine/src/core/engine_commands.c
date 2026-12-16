@@ -320,11 +320,12 @@ static void le_prefault_around(le_engine* e, float* buf, int32_t wrap,
   if (lo < 0) return;
   const int64_t n = (int64_t)le_head_frames(e) + le_write_margin(e);
   const int32_t end = (int32_t)((lo + n) % wrap); /* the first frame past it */
+  const int64_t head = le_head_frames(e); /* until the write head is there */
   if (end <= lo) {
-    le_prefault_range(e, buf, end, lo);
+    le_prefault_range_ahead(e, buf, end, lo, head);
   } else {
-    le_prefault_range(e, buf, end, wrap);
-    le_prefault_range(e, buf, 0, lo);
+    le_prefault_range_ahead(e, buf, end, wrap, head);
+    le_prefault_range_ahead(e, buf, 0, lo, head + (wrap - end));
   }
 }
 

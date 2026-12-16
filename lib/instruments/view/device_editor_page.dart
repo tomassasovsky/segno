@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:instrument_repository/instrument_repository.dart';
@@ -68,6 +69,9 @@ class DeviceEditorPage extends StatefulWidget {
 class _DeviceEditorPageState extends State<DeviceEditorPage> {
   int _tab = 0;
 
+  /// Whether More settings is on; it stays so from tab to tab.
+  bool _more = false;
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -76,11 +80,14 @@ class _DeviceEditorPageState extends State<DeviceEditorPage> {
     final sound = state.sound;
     final cubit = context.read<DeviceEditorCubit>();
     final layout = sound == null ? null : deviceEditorLayoutOf(sound.device);
-    final rows = layout?.tabs[_tab].rows ?? const <EditorRow>[];
-    // With the keyboard shown a tab has room for three rows; a longer one
-    // scrolls in its panel.
-    final shownRows = state.keyboard && rows.length > 3 ? 3 : rows.length;
-    final panelHeight = DeviceEditorPage.panelHeight(shownRows);
+    final rows =
+        layout?.tabs[_tab].shownRows(all: _more) ?? const <EditorRow>[];
+    // The page has room for five rows, three with the keyboard shown; a
+    // longer tab scrolls in its panel.
+    final room = state.keyboard ? 3 : 5;
+    final panelHeight = DeviceEditorPage.panelHeight(
+      math.min(rows.length, room),
+    );
     final panelBottom = DeviceEditorPage.panelTop + panelHeight;
     return BlocListener<DeviceEditorCubit, DeviceEditorState>(
       listenWhen: (a, b) => a.instrument != null && b.instrument == null,
@@ -146,6 +153,27 @@ class _DeviceEditorPageState extends State<DeviceEditorPage> {
                   },
                 ),
               ),
+              if (layout.tabs[_tab].hasMore)
+                Positioned(
+                  right: 0,
+                  top: 148,
+                  child: PanelButton(
+                    key: const Key('editor_more'),
+                    width: 240,
+                    tone: _more
+                        ? PanelButtonTone.selected
+                        : PanelButtonTone.quiet,
+                    label: _more
+                        ? l10n.deviceEditorFewerSettings
+                        : l10n.deviceEditorMoreSettings,
+                    onTap: () {
+                      // A slider it hides while dragged would never be let
+                      // go.
+                      cubit.dropMove();
+                      setState(() => _more = !_more);
+                    },
+                  ),
+                ),
               Positioned(
                 left: DeviceEditorPage.panelLeft,
                 top: DeviceEditorPage.panelTop,
@@ -153,8 +181,13 @@ class _DeviceEditorPageState extends State<DeviceEditorPage> {
                   key: ValueKey(_tab),
                   width: DeviceEditorPage.panelWidth,
                   height: panelHeight,
-                  child: SingleChildScrollView(
-                    child: _TabPanel(layout: layout, rows: rows, state: state),
+                  child: _PanelScroll(
+                    child: _TabPanel(
+                      layout: layout,
+                      rows: rows,
+                      more: _more,
+                      state: state,
+                    ),
                   ),
                 ),
               ),
@@ -252,12 +285,58 @@ class _TabsState extends State<_Tabs> {
   }
 }
 
+/// The panel's scrolling, with a scrollbar that stays while there is more
+/// to see.
+class _PanelScroll extends StatefulWidget {
+  const new({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_PanelScroll> createState() => _PanelScrollState();
+}
+
+class _PanelScrollState extends State<_PanelScroll> {
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ScrollbarTheme(
+    // In the lane right of the last column, off the panel's border.
+    data: ScrollbarTheme.of(context).copyWith(
+      crossAxisMargin: 10,
+      mainAxisMargin: 16,
+      thickness: const WidgetStatePropertyAll(10),
+      radius: const Radius.circular(5),
+      thumbColor: WidgetStatePropertyAll(context.surface.panelSliderFill),
+    ),
+    child: Scrollbar(
+      controller: _scroll,
+      thumbVisibility: true,
+      child: SingleChildScrollView(controller: _scroll, child: widget.child),
+    ),
+  );
+}
+
 /// One tab's rows: each named on the left, its controls in five columns.
 class _TabPanel extends StatelessWidget {
-  const new({required this.layout, required this.rows, required this.state});
+  const new({
+    required this.layout,
+    required this.rows,
+    required this.more,
+    required this.state,
+  });
 
   final DeviceEditorLayout layout;
   final List<EditorRow> rows;
+
+  /// Whether the rows show what More settings adds.
+  final bool more;
   final DeviceEditorState state;
 
   /// The first column's left edge in the panel.
@@ -293,7 +372,7 @@ class _TabPanel extends StatelessWidget {
                 ),
               ),
             ),
-            for (final control in row.controls)
+            for (final control in row.shown(all: more))
               if (state.parameter(control.parameter) case final parameter?
                   when editorShows(control, state.values))
                 Positioned(
@@ -337,70 +416,86 @@ class _ControlView extends StatelessWidget {
         control.span * _TabPanel.columnWidth +
         (control.span - 1) * _TabPanel.gap;
     final label = l10n.deviceEditorControl(control.label);
-    return SizedBox(
-      width: width,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SizedBox(
-            height: 26,
-            child: Row(
-              children: [
-                Expanded(child: PanelText(label, size: 21)),
-                if (control.kind == EditorControlKind.slider)
-                  PanelText(
-                    editorReadout(control.unit, value),
-                    size: 20,
-                    mono: true,
-                    color: surface.panelValue,
-                  ),
-              ],
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      // The encoder's focus brings the name into sight too, not only the
+      // control under it.
+      onFocusChange: (focused) {
+        if (!focused) return;
+        for (final edge in const [
+          ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+          ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+        ]) {
+          Scrollable.ensureVisible(context, alignmentPolicy: edge);
+        }
+      },
+      child: SizedBox(
+        width: width,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              height: 26,
+              child: Row(
+                children: [
+                  Expanded(child: PanelText(label, size: 21)),
+                  if (control.kind == EditorControlKind.slider)
+                    PanelText(
+                      control.readout(value),
+                      size: 20,
+                      mono: true,
+                      color: surface.panelValue,
+                    ),
+                ],
+              ),
             ),
-          ),
-          const SizedBox(height: 9),
-          SizedBox(
-            height: LoopSlider.height,
-            child: switch (control.kind) {
-              EditorControlKind.slider => _Slider(
-                control: control,
-                parameter: parameter,
-                value: value,
-                width: width,
-                label: label,
-              ),
-              EditorControlKind.picker => _Picker(
-                control: control,
-                value: value,
-                width: width,
-                label: label,
-              ),
-              EditorControlKind.selector => _Selector(
-                layout: layout,
-                control: control,
-                value: value,
-                width: width,
-              ),
-              EditorControlKind.check => _Check(
-                control: control,
-                value: value,
-                label: label,
-              ),
-              EditorControlKind.stepper => _Stepper(
-                control: control,
-                parameter: parameter,
-                value: value,
-                label: label,
-              ),
-            },
-          ),
-        ],
+            const SizedBox(height: 9),
+            SizedBox(
+              height: LoopSlider.height,
+              child: switch (control.kind) {
+                EditorControlKind.slider => _Slider(
+                  control: control,
+                  parameter: parameter,
+                  value: value,
+                  width: width,
+                  label: label,
+                ),
+                EditorControlKind.picker => _Picker(
+                  control: control,
+                  value: value,
+                  width: width,
+                  label: label,
+                ),
+                EditorControlKind.selector => _Selector(
+                  layout: layout,
+                  control: control,
+                  value: value,
+                  width: width,
+                ),
+                EditorControlKind.check => _Check(
+                  control: control,
+                  value: value,
+                  label: label,
+                ),
+                EditorControlKind.stepper => _Stepper(
+                  control: control,
+                  parameter: parameter,
+                  value: value,
+                  label: label,
+                ),
+              },
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
 /// A number: the panel slider over the parameter's range, on its scale.
-/// Moving drafts it, letting go writes it, Back mid-edit drops it.
+/// Moving drafts it, letting go writes it, Back mid-edit drops it, and a
+/// double tap writes the device's own default.
 class _Slider extends StatelessWidget {
   const new({
     required this.control,
@@ -432,11 +527,13 @@ class _Slider extends StatelessWidget {
         max: parameter.max,
       ),
       semanticLabel: label,
-      semanticValueBuilder: (p) => editorReadout(control.unit, _valueAt(p)),
+      semanticValueBuilder: (p) => control.readout(_valueAt(p)),
       onChanged: (p) => cubit.move(control.parameter, _valueAt(p)),
       onChangeEnd: (p) =>
           unawaited(cubit.commit(control.parameter, _valueAt(p))),
       onEditCancel: (_) => cubit.cancel(),
+      onDoubleTap: () =>
+          unawaited(cubit.commit(control.parameter, parameter.defaultValue)),
     );
   }
 }
@@ -526,7 +623,7 @@ class _Selector extends StatelessWidget {
       keyOf: (i) => Key('editor_option_${control.parameter}_$i'),
       selected: value.round(),
       onSelected: (i) {
-        // A rate mode hides the other modes' controls: one of them being
+        // A mode hides the other modes' controls: one of them being
         // dragged would never be let go.
         if (cubit.state.moving case final moving?
             when layout.hides(control, i, moving)) {
@@ -610,7 +707,7 @@ class _Stepper extends StatelessWidget {
         ),
         Expanded(
           child: PanelText(
-            editorReadout(control.unit, value),
+            control.readout(value),
             size: 20,
             mono: true,
             color: surface.panelValue,

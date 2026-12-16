@@ -445,8 +445,8 @@ enum TrackEffectType {
   /// Dist the Amp); chains saved with it keep it.
   distortion(17, 'Distortion'),
 
-  /// The Looper X's vinyl (#887 part 7): a high-pass, a roll-off, soft
-  /// saturation, then hiss and crackle.
+  /// The Looper X's vinyl (SEG-206): a drive, a band filter and a limiter,
+  /// over a noise bed that follows the input.
   vinyl(18, 'Vinyl'),
 
   /// The Looper X's degrade (#887 part 7): sample-rate reduction, filtered

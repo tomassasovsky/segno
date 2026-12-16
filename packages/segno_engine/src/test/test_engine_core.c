@@ -40818,6 +40818,7 @@ static void test_session_commit_stays_stopped_until_play(void) {
 #include "test_engine_perf_file_limit.h"
 #include "test_engine_heard_tail.h"
 #include "test_engine_heard_post.h"
+#include "test_engine_dc_edits.h"
 #include "test_engine_trk_jobs.h"
 #include "test_engine_post_tail_stopped.h"
 #include "test_engine_drift.h"
@@ -40909,6 +40910,27 @@ int main(void) {
     SHARD(run_heard_perf_tests);
     SHARD(run_heard_tail_tests);
     SHARD(run_heard_post_tests);
+    SHARD(test_dc_edits_live_0);
+    SHARD(test_dc_edits_live_1);
+    SHARD(test_dc_edits_live_2);
+    SHARD(test_dc_edits_live_3);
+    SHARD(test_dc_edits_live_4);
+    SHARD(test_dc_edits_live_5);
+    SHARD(test_dc_edits_live_6);
+    SHARD(test_dc_edits_live_7);
+    SHARD(test_dc_edits_live_8);
+    SHARD(test_dc_edits_live_9);
+    SHARD(test_dc_edits_printed);
+    SHARD(test_dc_edits_monitor);
+    SHARD(test_dc_edits_heard_source);
+    SHARD(test_dc_edits_rendered);
+    SHARD(test_dc_edits_first_effect);
+    SHARD(test_dc_edits_third_switch);
+    SHARD(test_dc_edits_bounced);
+    SHARD(test_dc_edits_moves);
+    SHARD(test_dc_edits_input_choice);
+    SHARD(test_dc_edits_vinyl_starts);
+    SHARD(test_dc_edits_vinyl_export);
     if (getenv("SEGNO_HEARD_TESTS_ONLY")) return g_failures ? 1 : 0;
   }
   SHARD(test_platform_names_the_calling_thread);

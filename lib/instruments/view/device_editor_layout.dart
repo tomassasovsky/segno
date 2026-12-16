@@ -59,8 +59,40 @@ enum EditorUnit {
   /// 0..1 as -100% to +100%.
   percentFromMiddle,
 
+  /// Analog's key tracking: 0..1 as the share of the keys' pitch the
+  /// oscillator follows, 100% in the middle (`k1` in `analog_voice.c`).
+  squaredTracking,
+
+  /// Analog's oscillator detune: 0..1 as 3 semitones down to 3 up, the
+  /// square of the distance from the middle (`det` in `analog_voice.c`).
+  squaredDetune,
+
+  /// Cents, signed.
+  cents,
+
+  /// Milliseconds, read as [seconds].
+  milliseconds,
+
+  /// A level already in decibels.
+  decibelValue,
+
+  /// 0..100 as a percentage.
+  percentPoints,
+
+  /// -100..100 as a signed percentage.
+  signedPercentPoints,
+
+  /// A whole ratio to the note's frequency, where 0 is half.
+  harmonic,
+
   /// A plain whole number (octaves).
   count,
+
+  /// A signed amount to two places, with no unit.
+  amount,
+
+  /// Degrees of a cycle.
+  degrees,
 
   /// An option's name.
   option,
@@ -77,6 +109,38 @@ enum EditorScale {
   /// A power curve for times that start at zero: fine near the bottom.
   power,
 }
+
+/// What a 0..1 knob sets: from [low] to [high], every step an even ratio,
+/// or an even amount when [linear].
+class EditorKnob {
+  /// Creates an [EditorKnob].
+  const new(this.low, this.high, {this.linear = false, this.offAtZero = false});
+
+  /// The value at 0.
+  final double low;
+
+  /// The value at 1.
+  final double high;
+
+  /// Whether the steps are even amounts, not even ratios.
+  final bool linear;
+
+  /// Whether the knob at 0 sets 0, not [low].
+  final bool offAtZero;
+
+  /// The value at [position], through the 127 steps the engine's `knob_m`
+  /// divides a knob into.
+  double at(double position) {
+    if (offAtZero && position <= 0) return 0;
+    final step = position <= 0.5 ? 128 * position : 126 * position + 1;
+    return linear
+        ? low + (high - low) * step / 127
+        : low * math.pow(high / low, step / 127);
+  }
+}
+
+/// When a control shows: while parameter `name` holds one of `values`.
+typedef EditorShownWhen = ({String name, Set<int> values});
 
 /// The names of a control's options, in the order they are stored.
 typedef EditorOptions = List<String> Function(AppLocalizations l10n);
@@ -100,6 +164,7 @@ class EditorControl {
     this.unit = EditorUnit.option,
     this.scale = EditorScale.linear,
     this.curve = 1,
+    this.knob,
     this.span = 1,
     this.options = _noOptions,
     this.shownWhen,
@@ -129,25 +194,40 @@ class EditorControl {
   /// A [EditorScale.power] slider's exponent.
   final double curve;
 
+  /// What a 0..1 knob sets, read in [unit]; null when the value is stored
+  /// in [unit] already.
+  final EditorKnob? knob;
+
   /// A picker's or selector's option names by stored index.
   final EditorOptions options;
 
-  /// The rate mode it belongs to: shown only while parameter `name` holds
-  /// `value`.
-  final ({String name, int value})? shownWhen;
+  /// The mode it belongs to; null to show always.
+  final EditorShownWhen? shownWhen;
+
+  /// [value] of the parameter as the control reads.
+  String readout(double value) => editorReadout(unit, knob?.at(value) ?? value);
 }
 
 /// One row of a tab: its name key ([AppLocalizations.deviceEditorRow]) and its
 /// controls.
 class EditorRow {
   /// Creates an [EditorRow].
-  const new(this.label, this.controls);
+  const new(this.label, this.controls, {this.more = const []});
 
   /// The name key.
   final String label;
 
-  /// Its controls.
+  /// Its main controls. A row without any shows only with More settings on.
   final List<EditorControl> controls;
+
+  /// The controls More settings adds to it.
+  final List<EditorControl> more;
+
+  /// Its controls while More settings is on ([all]) or off.
+  List<EditorControl> shown({required bool all}) => [
+    ...controls,
+    if (all) ...more,
+  ];
 }
 
 /// One tab: its name key ([AppLocalizations.deviceEditorTab]) and its rows.
@@ -160,6 +240,15 @@ class EditorTab {
 
   /// Its rows, top to bottom.
   final List<EditorRow> rows;
+
+  /// Whether More settings adds anything to it.
+  bool get hasMore => rows.any((row) => row.more.isNotEmpty);
+
+  /// Its rows while More settings is on ([all]) or off.
+  List<EditorRow> shownRows({required bool all}) => [
+    for (final row in rows)
+      if (row.shown(all: all).isNotEmpty) row,
+  ];
 }
 
 /// Where the device editor puts each of one device's settings.
@@ -174,25 +263,83 @@ class DeviceEditorLayout {
   late final Map<String, EditorControl> controls = {
     for (final tab in tabs)
       for (final row in tab.rows)
-        for (final control in row.controls) control.parameter: control,
+        for (final control in row.shown(all: true)) control.parameter: control,
   };
 
-  /// Whether setting [mode] (a rate mode) to [value] hides the control of
+  /// Whether setting [mode] (a mode) to [value] hides the control of
   /// [parameter].
   bool hides(EditorControl mode, int value, String parameter) {
     final shown = controls[parameter]?.shownWhen;
     return shown != null &&
         shown.name == mode.parameter &&
-        shown.value != value;
+        !shown.values.contains(value);
   }
 }
 
-/// Whether [control] shows while the sound holds [values]: a rate control
-/// only in its own rate mode.
+/// Whether [control] shows while the sound holds [values]: a mode's control
+/// only in that mode.
 bool editorShows(EditorControl control, Map<String, double> values) {
   final when = control.shownWhen;
-  return when == null || (values[when.name] ?? 0).round() == when.value;
+  return when == null || when.values.contains((values[when.name] ?? 0).round());
 }
+
+/// The 22 synced rates of Drift, Meld and Collision, as fractions of a bar
+/// of 4/4, slowest first.
+const List<(int, int)> editorSyncedRates = [
+  (8, 1),
+  (6, 1),
+  (4, 1),
+  (3, 1),
+  (2, 1),
+  (3, 2),
+  (1, 1),
+  (3, 4),
+  (1, 2),
+  (3, 8),
+  (1, 3),
+  (5, 16),
+  (1, 4),
+  (3, 16),
+  (1, 6),
+  (1, 8),
+  (1, 12),
+  (1, 16),
+  (1, 24),
+  (1, 32),
+  (1, 48),
+  (1, 64),
+];
+
+/// The musical names of the synced rates: whole bars, a bar and a half,
+/// a note value, a dotted one (three halves of it), a triplet (two thirds
+/// of it), or a fraction that is none of these (5/16).
+EditorOptions syncedRateOptions([List<(int, int)> rates = editorSyncedRates]) =>
+    (l10n) => [for (final (n, d) in rates) _syncedRateName(l10n, n, d)];
+
+String _syncedRateName(AppLocalizations l10n, int n, int d) {
+  if (d == 1) return l10n.deviceEditorSyncBars(n);
+  if (n == 3 && d == 2) return l10n.deviceEditorSyncBarAndHalf;
+  if (n == 1 && d % 3 == 0) {
+    return l10n.deviceEditorSyncTriplet('1/${d * 2 ~/ 3}');
+  }
+  if (n == 1) return '1/$d';
+  if (n == 3 && d.isEven) return l10n.deviceEditorSyncDotted('1/${d ~/ 2}');
+  return '$n/$d';
+}
+
+/// The 24 synced rates of Analog and Tension: 16 bars down by halves, each
+/// dotted, straight and triplet (`lfo_beats` in `analog_voice.c`).
+List<String> halvedRateOptions(AppLocalizations l10n) => [
+  for (var halving = 0; halving < 8; halving++)
+    if (halving <= 4
+            ? l10n.deviceEditorSyncBars(16 >> halving)
+            : '1/${1 << (halving - 4)}'
+        case final note) ...[
+      l10n.deviceEditorSyncDotted(note),
+      note,
+      l10n.deviceEditorSyncTriplet(note),
+    ],
+];
 
 /// A slider at [column].
 EditorControl editorSlider(
@@ -202,7 +349,8 @@ EditorControl editorSlider(
   EditorUnit unit, {
   EditorScale scale = EditorScale.linear,
   double curve = 1,
-  ({String name, int value})? shownWhen,
+  EditorKnob? knob,
+  EditorShownWhen? shownWhen,
 }) => EditorControl(
   parameter,
   label,
@@ -211,6 +359,7 @@ EditorControl editorSlider(
   unit: unit,
   scale: scale,
   curve: curve,
+  knob: knob,
   shownWhen: shownWhen,
 );
 
@@ -220,7 +369,7 @@ EditorControl editorPicker(
   String label,
   int column, {
   required EditorOptions options,
-  ({String name, int value})? shownWhen,
+  EditorShownWhen? shownWhen,
 }) => EditorControl(
   parameter,
   label,
@@ -260,13 +409,15 @@ EditorControl editorStepper(
   String parameter,
   String label,
   int column,
-  EditorUnit unit,
-) => EditorControl(
+  EditorUnit unit, {
+  EditorShownWhen? shownWhen,
+}) => EditorControl(
   parameter,
   label,
   kind: EditorControlKind.stepper,
   column: column,
   unit: unit,
+  shownWhen: shownWhen,
 );
 
 /// [value] of a parameter over [min]..[max] as [control]'s slider
@@ -314,6 +465,8 @@ String editorReadout(EditorUnit unit, double value) => switch (unit) {
   EditorUnit.seconds =>
     value < 1
         ? '${(value * 1000).round()} ms'
+        : value >= 100
+        ? '${value.round()} s'
         : '${value.toStringAsFixed(2)} s',
   EditorUnit.decibels => _decibels(value),
   EditorUnit.ratio => '×${value.toStringAsFixed(2)}',
@@ -326,6 +479,23 @@ String editorReadout(EditorUnit unit, double value) => switch (unit) {
   EditorUnit.octavesInSemitones => '${(value * 12).toStringAsFixed(1)} st',
   EditorUnit.centsFromMiddle => _signed(((value - 0.5) * 100).round(), ' ct'),
   EditorUnit.percentFromMiddle => _signed(((value - 0.5) * 200).round(), '%'),
+  EditorUnit.squaredTracking =>
+    '${(100 * math.pow((value * 127).round() / 64, 2)).round()}%',
+  EditorUnit.squaredDetune => editorReadout(
+    EditorUnit.fineSemitones,
+    3 * (2 * value - 1) * (2 * value - 1).abs(),
+  ),
+  EditorUnit.cents => _signed(value.round(), ' ct'),
+  EditorUnit.milliseconds => editorReadout(EditorUnit.seconds, value / 1000),
+  EditorUnit.decibelValue => '${_signed1(value)} dB',
+  EditorUnit.percentPoints => '${value.round()}%',
+  EditorUnit.signedPercentPoints => _signed(value.round(), '%'),
+  EditorUnit.harmonic => value < 0.5 ? '0.5' : '${value.round()}',
+  EditorUnit.amount =>
+    value.abs() < 0.005
+        ? '0.00'
+        : '${value > 0 ? '+' : '-'}${value.abs().toStringAsFixed(2)}',
+  EditorUnit.degrees => '${value.round()}°',
   EditorUnit.count || EditorUnit.option => '${value.round()}',
 };
 
@@ -334,8 +504,12 @@ String _signed(int value, String unit) =>
 
 String _decibels(double gain) {
   if (gain <= 0) return '-∞ dB';
-  final db = 20 * math.log(gain) / math.ln10;
-  final text = db.abs().toStringAsFixed(1);
-  if (text == '0.0') return '0.0 dB';
-  return '${db > 0 ? '+' : '-'}$text dB';
+  return '${_signed1(20 * math.log(gain) / math.ln10)} dB';
+}
+
+/// [value] to one place, signed.
+String _signed1(double value) {
+  final text = value.abs().toStringAsFixed(1);
+  if (text == '0.0') return text;
+  return '${value > 0 ? '+' : '-'}$text';
 }

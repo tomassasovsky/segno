@@ -3544,6 +3544,18 @@ external int le_fx_param_info(
   ffi.Pointer<le_fx_param_desc> out,
 );
 
+/// Reads the value each parameter of device `device` (LE_INST_DEVICE_*) starts
+/// at, in its le_<device>_param order, into `out`: `count` floats, exactly the
+/// device's parameter count. The same values le_engine_set_instrument_device
+/// gives a slot for NULL. A pure read, from any thread. Returns LE_OK or
+/// LE_ERR_INVALID (no such device, a wrong count or a NULL `out`).
+@ffi.Native<ffi.Int32 Function(ffi.Int32, ffi.Pointer<ffi.Float>, ffi.Int32)>()
+external int le_inst_device_defaults(
+  int device,
+  ffi.Pointer<ffi.Float> out,
+  int count,
+);
+
 /// Sets one switch (le_interface_control) of input or phantom group `index`
 /// (0-based) on the card behind `uid`, writing only when it differs, and reads
 /// it back. Returns LE_OK; LE_ERR_INVALID when the card has no such switch or
@@ -8204,8 +8216,8 @@ final class le_snapshot extends ffi.Struct {
   /// largest chain taken. The octaver adds LE_PV_LATENCY frames at
   /// 48 kHz (engine_fx.h; both PV and PSOLA modes); at any other rate its
   /// kernel runs at 48 kHz between two resamplers, whose filters add to it
-  /// (1188 frames at 44.1 kHz, 2568 at 96 kHz). The oversampled waveshapers
-  /// (Distortion, Vinyl) add 2 to 4 frames, depending on the rate (#1547).
+  /// (1188 frames at 44.1 kHz, 2568 at 96 kHz). The Distortion adds 2 to 4
+  /// frames, depending on the rate (#1547).
   /// The Degrade adds 7 at 96 kHz, where it runs at 48 kHz between
   /// half-bands.
   /// The Whammy, the Dual Octaver and the Studio Pitch Shift add 404 frames

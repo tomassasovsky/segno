@@ -91,6 +91,7 @@ class FxBuiltInParamControl extends StatelessWidget {
       label: label,
       value: setting,
       valueText: l10n.fxParamValueText(param, setting),
+      defaultValue: param.defaultValue,
       width: width,
       onChanged: (v) => onChanged(fxEntryKindSetting(effect, index, v)),
     );
@@ -104,6 +105,7 @@ class FxParamControl extends StatelessWidget {
     required this.label,
     required this.value,
     required this.valueText,
+    required this.defaultValue,
     required this.width,
     required this.onChanged,
     super.key,
@@ -117,6 +119,9 @@ class FxParamControl extends StatelessWidget {
 
   /// What the row prints beside the name for [value].
   final String valueText;
+
+  /// The normalized value a double tap sets.
+  final double defaultValue;
 
   /// How wide the control is drawn, which differs between the two editors.
   final double width;
@@ -163,6 +168,7 @@ class FxParamControl extends StatelessWidget {
             width: width,
             semanticLabel: label,
             onChanged: onChanged,
+            onDoubleTap: () => onChanged(defaultValue),
           ),
         ],
       ),
@@ -400,6 +406,7 @@ class FxChannelFooter extends StatelessWidget {
               // steps, unity in the middle. Stored as a gain.
               value: fxRackLevelSetting(channels.level),
               valueText: l10n.fxValueDb(fxRackLevelDb(channels.level)),
+              defaultValue: fxRackLevelSetting(FxChannels.defaults.level),
               width: 250,
               onChanged: (setting) => onChannels(
                 channels.copyWith(level: fxRackLevelGainAt(setting)),
@@ -611,6 +618,7 @@ class FxBalanceControl extends StatelessWidget {
               width: constraints.maxWidth,
               semanticLabel: label,
               onChanged: (fraction) => onChanged(fraction * 2 - 1),
+              onDoubleTap: () => onChanged(FxChannels.defaults.placement),
             ),
             const SizedBox(height: 8),
             Row(

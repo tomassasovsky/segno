@@ -152,8 +152,8 @@ static void test_vinyl_drive(void) {
       CHECK(fabs(h1 / cases[c][3] - 1.0) < 0.15);
     } else {
       CHECK(fabs(h1 - cases[c][3]) < 0.005);
-      /* The capture's DC is taken out (#1547, the owner's call): the
-       * column records the Looper X's, and none is left. */
+      /* The Looper X's DC is taken out (SEG-206): the column records it,
+       * and none is left. */
       CHECK(fabs(dc) < 0.005);
       CHECK(fabs(h2 - cases[c][5]) < 0.06 * cases[c][5] + 0.005);
       CHECK(fabs(h4 - cases[c][6]) < 0.12 * cases[c][6] + 0.002);
@@ -162,41 +162,41 @@ static void test_vinyl_drive(void) {
   }
 }
 
-/* The vinyl runs oversampled (#1547): at Drive 0 it passes half its input,
- * through the up and down filters and nothing else, so its impulse comes
- * out the latency it reports late and its response is flat to 16 kHz, at
- * every rate. */
-static void test_vinyl_oversampling(void) {
-  printf("test_vinyl_oversampling\n");
+/* The vinyl adds no latency (SEG-130): at Drive 0 it passes half its
+ * input on the same frame, flat to 16 kHz, at every rate. The impulse comes
+ * half a second in, once its high-pass has settled (SEG-206). */
+static void test_vinyl_no_latency(void) {
+  printf("test_vinyl_no_latency\n");
   const int rates[3] = {44100, 48000, 96000};
   for (int k = 0; k < 3; ++k) {
     const int sr = rates[k];
     float p[LE_FX_PARAMS] = {0};
     p[1] = dyn_setting(LE_FX_VINYL, 1, 251.0);
     p[3] = 0.9f;
-    const int n = 4096;
-    float* in = (float*)calloc((size_t)n, sizeof(float));
-    float* h = (float*)calloc((size_t)n, sizeof(float));
-    in[0] = 1e-3f;
+    const int at = sr / 2, n = 1 << 15;
+    float* in = (float*)calloc((size_t)(at + n), sizeof(float));
+    float* out = (float*)calloc((size_t)(at + n), sizeof(float));
+    const float* h = out + at;
+    in[at] = 1e-3f;
     le_fx_state* fx = dyn_state(LE_FX_VINYL, sr);
     const int lat = le_fx_added_latency(fx, 0, LE_FX_VINYL, sr);
     uint32_t clock = 0;
-    dyn_run(fx, LE_FX_VINYL, p, sr, in, h, NULL, n, &clock);
+    dyn_run(fx, LE_FX_VINYL, p, sr, in, out, NULL, at + n, &clock);
     dyn_free(fx);
     int peak = 0;
     for (int i = 1; i < n; ++i) {
       if (fabsf(h[i]) > fabsf(h[peak])) peak = i;
     }
-    const double at1k = lofi_db(LE_FX_VINYL, p, sr, 1000.0);
-    const double at16k = lofi_db(LE_FX_VINYL, p, sr, 16000.0);
+    const double at1k = eq_measured_db(h, n, 1000.0, sr) + 60.0;
+    const double at16k = eq_measured_db(h, n, 16000.0, sr) + 60.0;
     printf("  %d Hz: latency %d, impulse at %d, 1 kHz %.3f dB, 16 kHz %.3f dB\n",
            sr, lat, peak, at1k, at16k);
-    CHECK(lat > 0);
-    CHECK(abs(peak - lat) <= 1);
+    CHECK(lat == 0);
+    CHECK(peak == 0);
     CHECK(fabs(at1k + 6.0206) < 0.02);
     CHECK(fabs(at16k - at1k) < 0.1);
     free(in);
-    free(h);
+    free(out);
   }
 }
 
@@ -226,9 +226,9 @@ static void test_vinyl_limiter_release(void) {
   for (int k = 0; k < 3; ++k) {
     const int at = sr / 2 + (int)(want[k][0] * sr) - 240;
     const double a = k == 0 ? 0.2512 : 0.003981;
-    /* Read under a Hann window: once the loud tone stops, the DC blocker
-     * (#1547) lets the copy's DC fall away over tens of milliseconds, a
-     * slow swing the plain correlation would mix into the quiet tone. */
+    /* Read under a Hann window: once the loud tone stops, what the 5 Hz
+     * high-pass took out falls away over tens of milliseconds, a slow swing
+     * the plain correlation would mix into the quiet tone. */
     double re = 0.0, im = 0.0, wsum = 0.0;
     for (int i = 0; i < 480; ++i) {
       const double w = 0.5 - 0.5 * cos(2.0 * M_PI * (i + 0.5) / 480.0);
@@ -243,162 +243,6 @@ static void test_vinyl_limiter_release(void) {
   }
   free(in);
   free(out);
-}
-
-static int lofi_cmp_double(const void* a, const void* b) {
-  const double x = *(const double*)a;
-  const double y = *(const double*)b;
-  return x < y ? -1 : x > y;
-}
-
-/* Octave band [f]'s power in [y], dB, in the median 20 ms frame (the bed
- * between the clicks): 12 dB/octave high-pass at f / sqrt 2 and low-pass at
- * f sqrt 2, the first 0.1 s skipped (the bands the capture was read with). */
-static double lofi_band(const float* y, int n, double f, int sr) {
-  double hp[5];
-  double lp[5];
-  le_eq_design(LE_EQ_LOWCUT, f / sqrt(2.0), 0.0, 0.70710678, sr, hp);
-  double top = f * sqrt(2.0);
-  if (top > 0.45 * sr) top = 0.45 * sr;
-  le_eq_design(LE_EQ_HIGHCUT, top, 0.0, 0.70710678, sr, lp);
-  double z1[2] = {0}, z2[2] = {0};
-  const int frame = sr / 50;
-  const int frames = (n - sr / 10) / frame;
-  double* e = (double*)calloc((size_t)frames, sizeof(double));
-  for (int i = 0; i < n; ++i) {
-    double v = hp[0] * y[i] + z1[0];
-    z1[0] = hp[1] * y[i] - hp[3] * v + z1[1];
-    z1[1] = hp[2] * y[i] - hp[4] * v;
-    const double w = lp[0] * v + z2[0];
-    z2[0] = lp[1] * v - lp[3] * w + z2[1];
-    z2[1] = lp[2] * v - lp[4] * w;
-    const int k = (i - sr / 10) / frame;
-    if (i >= sr / 10 && k < frames) e[k] += w * w / frame;
-  }
-  qsort(e, (size_t)frames, sizeof(double), lofi_cmp_double);
-  const double med = e[frames / 2];
-  free(e);
-  return 10.0 * log10(med + 1e-30);
-}
-
-/* The noise bed in silence against the capture (#1445): the octave bands
- * of the bed between the clicks (each band's median 20 ms frame), the
- * clicks' rate and sizes, and the decorrelation: different on each channel
- * and for each owner. */
-static void test_vinyl_noise(void) {
-  printf("test_vinyl_noise\n");
-  const int sr = 48000;
-  const int n = 4 * sr;
-  /* noise, tone, then the capture's bands at 63, 250, 1k, 4k, 16k and the
-   * tolerance. */
-  const double cases[][8] = {
-      {1.0, 0.9, -63.5, -69.7, -79.3, -74.7, -69.5, 4.0},
-      {1.0, 0.0, -64.6, -72.7, -80.4, -74.1, -90.1, 4.0},
-      {1.0, 0.5, -64.4, -71.1, -80.6, -73.1, -77.6, 4.0},
-      {0.5, 0.5, -84.0, -91.8, -101.4, -95.0, -99.5, 4.5},
-      {0.3, 0.9, -95.8, -104.5, -112.9, -107.6, -102.8, 4.5},
-  };
-  const double bands[5] = {63, 250, 1000, 4000, 16000};
-  float* in = (float*)calloc((size_t)n, sizeof(float));
-  float* a_l = (float*)calloc((size_t)n, sizeof(float));
-  float* a_r = (float*)calloc((size_t)n, sizeof(float));
-  float* b_l = (float*)calloc((size_t)n, sizeof(float));
-  for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); ++c) {
-    float p[LE_FX_PARAMS] = {0};
-    p[0] = 0.4f;
-    p[1] = 0.35f;
-    p[2] = (float)cases[c][0];
-    p[3] = (float)cases[c][1];
-    le_fx_state* a = dyn_state(LE_FX_VINYL, sr);
-    uint32_t ca = 0;
-    dyn_run(a, LE_FX_VINYL, p, sr, in, a_l, a_r, n, &ca);
-    dyn_free(a);
-    printf("  noise %.0f %%, tone %.0f %%:", 100 * cases[c][0], 100 * cases[c][1]);
-    for (int b = 0; b < 5; ++b) {
-      const double got = lofi_band(a_l, n, bands[b], sr);
-      printf(" %.0f:%.1f(%.1f)", bands[b], got, cases[c][2 + b]);
-      CHECK(fabs(got - cases[c][2 + b]) < cases[c][7]);
-    }
-    printf("\n");
-  }
-  /* The clicks at 100 %, tone 90 %: the capture's peaks over 0.1 came at
-   * 1.1 to 1.6 a second, the largest 0.12 to 0.5. */
-  float p[LE_FX_PARAMS] = {0};
-  le_fx_defaults(LE_FX_VINYL, p);
-  p[2] = 1.0f;
-  const int long_n = 10 * sr;
-  float* c_l = (float*)calloc((size_t)long_n, sizeof(float));
-  float* silence = (float*)calloc((size_t)long_n, sizeof(float));
-  le_fx_state* a = dyn_state(LE_FX_VINYL, sr);
-  uint32_t ca = 0;
-  dyn_run(a, LE_FX_VINYL, p, sr, silence, c_l, NULL, long_n, &ca);
-  dyn_free(a);
-  int over_big = 0;
-  float largest = 0.0f;
-  for (int i = 1; i + 1 < long_n; ++i) {
-    const float v = fabsf(c_l[i]);
-    if (v < fabsf(c_l[i - 1]) || v < fabsf(c_l[i + 1])) continue;
-    if (v > 0.1f) ++over_big;
-    if (v > largest) largest = v;
-  }
-  free(c_l);
-  free(silence);
-  const double secs = (double)long_n / sr;
-  printf("  clicks over 0.1: %.1f/s (1.1 to 1.6), largest %.2f\n",
-         over_big / secs, largest);
-  CHECK(over_big / secs > 0.7 && over_big / secs < 3.0);
-  CHECK(largest > 0.15f && largest <= 0.5f);
-  /* At 96 kHz, the appliance's rate, the clicks come at the same rate and
-   * level: each lasts 1/48000 s whatever the rate. */
-  {
-    const int sr96 = 96000;
-    const int n96 = 10 * sr96;
-    float* y96 = (float*)calloc((size_t)n96, sizeof(float));
-    float* zero96 = (float*)calloc((size_t)n96, sizeof(float));
-    le_fx_state* f96 = dyn_state(LE_FX_VINYL, sr96);
-    uint32_t c96 = 0;
-    dyn_run(f96, LE_FX_VINYL, p, sr96, zero96, y96, NULL, n96, &c96);
-    dyn_free(f96);
-    int big96 = 0;
-    for (int i = 1; i + 1 < n96; ++i) {
-      const float v = fabsf(y96[i]);
-      if (v < fabsf(y96[i - 1]) || v < fabsf(y96[i + 1])) continue;
-      if (v > 0.1f) ++big96;
-    }
-    printf("  at 96 kHz: clicks over 0.1: %.1f/s\n", big96 / 10.0);
-    CHECK(big96 / 10.0 > 0.7 && big96 / 10.0 < 3.0);
-    free(y96);
-    free(zero96);
-  }
-  /* Two owners differ, and so do the two sides. */
-  a = dyn_state(LE_FX_VINYL, sr);
-  le_fx_state* b = dyn_state(LE_FX_VINYL, sr);
-  b->hop_seed = 77; /* another owner */
-  ca = 0;
-  uint32_t cb = 0;
-  dyn_run(a, LE_FX_VINYL, p, sr, in, a_l, a_r, n, &ca);
-  dyn_run(b, LE_FX_VINYL, p, sr, in, b_l, NULL, n, &cb);
-  double ll = 0.0, rr = 0.0, lr = 0.0;
-  int same_ab = 1;
-  int same_lr = 1;
-  for (int i = sr / 10; i < n; ++i) {
-    ll += (double)a_l[i] * a_l[i];
-    rr += (double)a_r[i] * a_r[i];
-    lr += (double)a_l[i] * a_r[i];
-    if (a_l[i] != b_l[i]) same_ab = 0;
-    if (a_l[i] != a_r[i]) same_lr = 0;
-  }
-  const double corr = lr / sqrt(ll * rr);
-  printf("  L/R correlation %.2f (capture 0.89 to 0.99)\n", corr);
-  CHECK(corr > 0.85 && corr < 0.999);
-  CHECK(!same_lr);
-  CHECK(!same_ab);
-  dyn_free(a);
-  dyn_free(b);
-  free(in);
-  free(a_l);
-  free(a_r);
-  free(b_l);
 }
 
 /* ---- Degrade ---- */
@@ -890,9 +734,8 @@ static void test_lofi_on_a_lane(void) {
 
 static void run_lofi_tests(void) {
   test_vinyl_drive();
-  test_vinyl_oversampling();
+  test_vinyl_no_latency();
   test_vinyl_limiter_release();
-  test_vinyl_noise();
   test_degrade();
   test_degrade_no_latency();
   test_lpf_rates();

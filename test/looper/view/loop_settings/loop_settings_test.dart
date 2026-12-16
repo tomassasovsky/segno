@@ -22,6 +22,7 @@ import 'package:segno/notices/notices.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:settings_repository/settings_repository.dart';
 
+import '../../../helpers/double_tap.dart';
 import '../../../helpers/helpers.dart';
 import '../../../helpers/test_log.dart';
 
@@ -889,6 +890,58 @@ void main() {
     await tester.pumpAndSettle();
     expect(previews.length, greaterThan(1));
     expect(commits, hasLength(2));
+  });
+
+  testWidgets('a double tap drops an open keyboard draft and resets', (
+    tester,
+  ) async {
+    var value = 0.5;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(
+          extensions: const [
+            SurfaceTheme.dark,
+            SpacingTheme.standard,
+            NoticeTheme.standard,
+          ],
+        ),
+        home: Scaffold(
+          body: Center(
+            child: StatefulBuilder(
+              builder: (context, setState) => LoopSlider(
+                key: const Key('test_loop_slider'),
+                value: value,
+                width: 300,
+                semanticLabel: 'Test level',
+                onChanged: (next) => setState(() => value = next),
+                onEditCancel: (opening) => setState(() => value = opening),
+                onDoubleTap: () => setState(() => value = 0.25),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final slider = find.byKey(const Key('test_loop_slider'));
+    Focus.of(
+      tester.element(
+        find
+            .descendant(of: slider, matching: find.byType(GestureDetector))
+            .first,
+      ),
+    ).requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump();
+    expect(value, greaterThan(0.5));
+
+    await doubleTap(tester, slider);
+    expect(value, 0.25);
+    // Nothing is left for Escape to undo.
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(value, 0.25);
   });
 
   testWidgets('slider with a max stops there for touch, drag and keys', (
