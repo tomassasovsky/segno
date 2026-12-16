@@ -479,7 +479,7 @@ static void test_bounce_in_flight_refuses_import(void) {
   CHECK(t->bounce_inflight != NULL);
   CHECK(atomic_load(&t->a_state) == LE_TRACK_EMPTY);
   /* Caught up: the imports' own unacked-state check passes. */
-  CHECK(t->state_cmds_posted <= atomic_load(&t->a_state_acks));
+  CHECK(t->state_cmds_posted == atomic_load(&t->a_state_acks));
   float pcm[16];
   for (int i = 0; i < 16; ++i) pcm[i] = -1.0f;
   CHECK(le_engine_import_track_lane(e, 2, 0, pcm, 16) == LE_ERR_INVALID);
@@ -1061,6 +1061,41 @@ static void test_bounce_redo_into_an_empty_rig_after_a_mode_switch(void) {
   }
 }
 
+/* Control knows the loop a posted Redo will set before the callback has run:
+ * a cleared take that would not fit beside it is refused at once. */
+static void test_bounce_redo_into_an_empty_rig_is_seen_in_flight(void) {
+  printf("test_bounce_redo_into_an_empty_rig_is_seen_in_flight\n");
+  static float pcm[2 * TF_LEN];
+  le_engine* e = le_engine_create();
+  CHECK(le_engine_configure(e, TF_SR, 1, 1, 4 * TF_LEN) == LE_OK);
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  drain(e);
+  CHECK(le_engine_import_track(e, 0, pcm, TF_LEN) == LE_OK);
+  CHECK(le_engine_import_track(e, 1, pcm, 2 * TF_LEN) == LE_OK);
+  CHECK(le_engine_commit_session(e, TF_LEN, 4) == LE_OK);
+  drain(e);
+  const uint32_t job = bb_render(e, 0x2);
+  const le_mix_settings two = bb_lanes(2, 2);
+  CHECK(bb_bounce(e, job, 2, &two) == LE_OK);
+  CHECK(bb_recover(e, 2, 0, NULL, 0, NULL) == LE_OK);
+  CHECK(le_engine_clear_undoable(e, 0) == LE_OK);
+  CHECK(le_engine_clear_undoable(e, 1) == LE_OK);
+  tf_process(e, NULL, 1024, 0.0f);
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_MULTI) == LE_OK);
+  tf_process(e, NULL, 64, 0.0f);
+  le_bounce_recover_request q = {2, 1, NULL, NULL, 0, NULL};
+  uint64_t receipt = 0;
+  CHECK(le_engine_bounce_recover(e, &q, &receipt) == LE_OK);
+  CHECK(le_engine_undo(e, 0) == LE_ERR_MODE_MISMATCH);
+  CHECK(le_engine_history_mode_gate(e, 0x2, 0) == LE_OK);
+  drain(e);
+  le_engine_drain_events(e);
+  CHECK(tf_snap(e).master_length_frames == 2 * TF_LEN);
+  CHECK(le_engine_undo(e, 0) == LE_ERR_MODE_MISMATCH);
+  CHECK(le_engine_undo(e, 1) == LE_OK);
+  le_engine_destroy(e);
+}
+
 /* A Bounce made in Free over an older shared loop does not bring that loop's
  * length back: its own becomes the loop, and the Free take it was made from
  * fits beside it. */
@@ -1431,6 +1466,7 @@ static void run_bounce_tests(void) {
   test_bounce_made_in_free_follows_the_next_loop();
   test_bounce_redo_into_an_empty_rig();
   test_bounce_redo_into_an_empty_rig_after_a_mode_switch();
+  test_bounce_redo_into_an_empty_rig_is_seen_in_flight();
   test_bounce_made_in_free_ignores_an_older_loop();
   test_bounce_redo_beside_a_new_loop();
   test_bounce_redo_after_a_doubled_loop();

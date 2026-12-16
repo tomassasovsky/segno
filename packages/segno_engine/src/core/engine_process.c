@@ -5506,7 +5506,10 @@ static void le_bounce_finish(le_engine* e, le_bounce_bundle* b, int32_t slot,
   const int32_t result = le_bounce_install(e, b, frame);
   atomic_store_explicit(&e->receipts[slot].result, result,
                         memory_order_release);
-  if (valid_channel(e, b->channel)) {
+  /* One ack per command: an install of the empty side has run the Clear body
+   * (handle_clear), which acknowledged it. */
+  const int cleared = result == LE_OK && b->target.state == LE_TRACK_EMPTY;
+  if (!cleared && valid_channel(e, b->channel)) {
     atomic_fetch_add_explicit(&e->tracks[b->channel].a_state_acks, 1,
                               memory_order_release);
   }
