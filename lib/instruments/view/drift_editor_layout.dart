@@ -1,5 +1,4 @@
 import 'package:segno/instruments/view/device_editor_layout.dart';
-import 'package:segno/l10n/l10n.dart';
 
 const _osc1Waves = [
   'sine',
@@ -62,51 +61,6 @@ const _lfoShapes = [
 /// `drift_voice.c`.
 const List<int> _voiceCounts = [4, 8, 16, 24, 32];
 
-/// The synced rates `*_SyncedRate` 0..21 select, as fractions of a bar of
-/// 4/4: `kSyncDivision` in `drift_voice.c`, slowest first.
-const List<(int, int)> _syncDivisions = [
-  (8, 1),
-  (6, 1),
-  (4, 1),
-  (3, 1),
-  (2, 1),
-  (3, 2),
-  (1, 1),
-  (3, 4),
-  (1, 2),
-  (3, 8),
-  (1, 3),
-  (5, 16),
-  (1, 4),
-  (3, 16),
-  (1, 6),
-  (1, 8),
-  (1, 12),
-  (1, 16),
-  (1, 24),
-  (1, 32),
-  (1, 48),
-  (1, 64),
-];
-
-/// The musical names of the synced rates: whole bars, a bar and a half,
-/// a note value, a dotted one (three halves of it), a triplet (two thirds
-/// of it), or a fraction that is none of these (5/16).
-List<String> _syncedRateNames(AppLocalizations l10n) => [
-  for (final (n, d) in _syncDivisions) _syncedRateName(l10n, n, d),
-];
-
-String _syncedRateName(AppLocalizations l10n, int n, int d) {
-  if (d == 1) return l10n.deviceEditorSyncBars(n);
-  if (n == 3 && d == 2) return l10n.deviceEditorSyncBarAndHalf;
-  if (n == 1 && d % 3 == 0) {
-    return l10n.deviceEditorSyncTriplet('1/${d * 2 ~/ 3}');
-  }
-  if (n == 1) return '1/$d';
-  if (n == 3 && d.isEven) return l10n.deviceEditorSyncDotted('1/${d ~/ 2}');
-  return '$n/$d';
-}
-
 /// A rate object's rate controls (the LFO's, the cycling envelope's) at
 /// [column]: each shown only in its own rate mode.
 List<EditorControl> _rates(String prefix, int column) {
@@ -118,7 +72,7 @@ List<EditorControl> _rates(String prefix, int column) {
       column,
       EditorUnit.hertz,
       scale: EditorScale.log,
-      shownWhen: (name: mode, value: 0),
+      shownWhen: (name: mode, values: const {0}),
     ),
     editorSlider(
       '${prefix}_Time',
@@ -126,7 +80,7 @@ List<EditorControl> _rates(String prefix, int column) {
       column,
       EditorUnit.seconds,
       scale: EditorScale.log,
-      shownWhen: (name: mode, value: 1),
+      shownWhen: (name: mode, values: const {1}),
     ),
     editorSlider(
       '${prefix}_Ratio',
@@ -134,14 +88,14 @@ List<EditorControl> _rates(String prefix, int column) {
       column,
       EditorUnit.ratio,
       scale: EditorScale.log,
-      shownWhen: (name: mode, value: 2),
+      shownWhen: (name: mode, values: const {2}),
     ),
     editorPicker(
       '${prefix}_SyncedRate',
       'syncedRate',
       column,
-      options: _syncedRateNames,
-      shownWhen: (name: mode, value: 3),
+      options: syncedRateOptions(),
+      shownWhen: (name: mode, values: const {3}),
     ),
   ];
 }
