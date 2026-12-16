@@ -387,31 +387,33 @@ class InstrumentRepository {
   }
 
   /// Sets parameter [name] of the device sound [id] plays to [value] as a
-  /// draft: audible at once (that one parameter is sent), not saved until
-  /// the definition is written. The value is kept within the parameter's
-  /// range, and whole for a stepped one. [EngineResult.invalid] for an
-  /// unknown instrument, one that plays no device sound this build plays or
-  /// is auditioning a patch, a parameter the device does not offer, or a
-  /// value that is not finite. An audition drops the draft, as it drops a
-  /// patch's.
-  EngineResult setDeviceParamDraft(String id, String name, double value) {
+  /// draft, as [setDeviceParamDrafts] does.
+  EngineResult setDeviceParamDraft(String id, String name, double value) =>
+      setDeviceParamDrafts(id, {name: value});
+
+  /// Sets the parameters [values] names of the device sound [id] plays as a
+  /// draft: audible at once and together, not saved until the definition is
+  /// written. Each value is kept within its parameter's range, and whole for
+  /// a stepped one. [EngineResult.invalid], changing nothing, for an unknown
+  /// instrument, one that plays no device sound this build plays or is
+  /// auditioning a patch, a parameter the device does not offer, or a value
+  /// that is not finite. An audition drops the draft, as it drops a patch's.
+  EngineResult setDeviceParamDrafts(String id, Map<String, double> values) {
     final instrument = workingCopy.byId(id);
     final sound = _state.deviceDrafts[id] ?? instrument?.sound;
     if (sound is! AbletonSound ||
         !plays(sound) ||
-        !value.isFinite ||
         _state.auditions.containsKey(id)) {
       return EngineResult.invalid;
     }
-    final parameter = parametersOfDevice(sound.device)
-        .where((p) => p.name == name)
-        .firstOrNull;
-    if (parameter == null) return EngineResult.invalid;
+    final settled = {
+      for (final p in parametersOfDevice(sound.device))
+        if (values[p.name] case final value? when value.isFinite)
+          p.name: p.settle(value),
+    };
+    if (settled.length != values.length) return EngineResult.invalid;
     _state = _state.copyWith(
-      deviceDrafts: {
-        ..._state.deviceDrafts,
-        id: sound.withValue(name, parameter.settle(value)),
-      },
+      deviceDrafts: {..._state.deviceDrafts, id: sound.withValues(settled)},
     );
     _reconcile();
     return EngineResult.ok;
@@ -728,18 +730,32 @@ class InstrumentRepository {
       if (result.isOk) _sent[slot] = want;
       return;
     }
+    if (want.device case final device?) {
+      final changed = [
+        for (var p = 0; p < want.values.length; p++)
+          if (sent.values[p] != want.values[p]) p,
+      ];
+      final result = changed.length == 1
+          ? _engine.setInstrumentDeviceParam(
+              slot: slot,
+              param: changed.single,
+              value: want.values[changed.single],
+            )
+          : _engine.setInstrumentDeviceParams(
+              slot: slot,
+              device: device,
+              values: want.values,
+            );
+      if (result.isOk) _sent[slot] = want;
+      return;
+    }
     var all = true;
     for (var p = 0; p < want.values.length; p++) {
       final value = want.values[p];
       if (sent.values[p] == value) continue;
-      final result = want.device == null
-          ? _engine.setInstrumentParam(slot: slot, param: p, value: value)
-          : _engine.setInstrumentDeviceParam(
-              slot: slot,
-              param: p,
-              value: value,
-            );
-      all &= result.isOk;
+      all &= _engine
+          .setInstrumentParam(slot: slot, param: p, value: value)
+          .isOk;
     }
     if (all) _sent[slot] = want;
   }

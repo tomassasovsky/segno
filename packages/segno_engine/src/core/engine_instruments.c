@@ -395,6 +395,25 @@ LE_EXPORT int32_t le_engine_set_instrument_device_param(le_engine* engine,
   return LE_OK;
 }
 
+LE_EXPORT int32_t le_engine_set_instrument_device_params(le_engine* engine,
+                                                         int32_t slot,
+                                                         const float* values) {
+  if (engine == NULL || slot < 0 || slot >= LE_MAX_INSTRUMENTS || values == NULL) {
+    return LE_ERR_INVALID;
+  }
+  if (!configured(engine)) return LE_ERR_NOT_RUNNING;
+  const int32_t device = engine->inst_device_requested[slot];
+  if (device == LE_INST_DEVICE_NONE) return LE_ERR_NO_INSTRUMENT;
+  const int32_t n = device_params(device);
+  float v[LE_INST_DEVICE_MAX_PARAMS];
+  for (int p = 0; p < n; ++p) {
+    if (values[p] != values[p]) return LE_ERR_INVALID;
+    v[p] = device_clamp(device, p, values[p]);
+  }
+  publish_device_params(engine, slot, device, engine->inst_device_request[slot], v, n);
+  return LE_OK;
+}
+
 LE_EXPORT int32_t le_engine_set_instrument_param(le_engine* engine, int32_t slot,
                                                  int32_t param, float value) {
   if (engine == NULL || slot < 0 || slot >= LE_MAX_INSTRUMENTS || param < 0 ||

@@ -570,7 +570,8 @@ external int le_engine_discard_prepared_plugin(
 /// PLAYING or STOPPED, or a half of a length below 2; LE_ERR_CAPACITY when the
 /// result exceeds max_loop_frames or the pool has no slot; LE_ERR_MODE_MISMATCH
 /// when it would not fit the mode, a re-clock would leave a fractional bar
-/// count, or the track is the crowned Sync/Band primary of other content;
+/// count, the song plays at another tempo than the take was recorded at, or
+/// the track is the crowned Sync/Band primary of other content;
 /// LE_ERR_NOT_READY while the track captures, drains a layer, has an arm,
 /// launch, pending state, clock or lane command or an unfiled length edit,
 /// while the callback may still write its loop (a seam fold or punch tail), or
@@ -2086,6 +2087,21 @@ external int le_engine_set_instrument_device_param(
   int slot,
   int param,
   double value,
+);
+
+/// Sets every parameter of the device `slot` plays to `values` (the device's
+/// parameter count of them, as le_engine_set_instrument_device takes them, each
+/// clamped to its range), applied together from the next block; its voices
+/// sound on. For several parameters at once: Operator builds a drawn wave once,
+/// not once per harmonic. Returns LE_OK, LE_ERR_INVALID (a bad slot, NULL or a
+/// NaN value: nothing changed), LE_ERR_NO_INSTRUMENT or LE_ERR_NOT_RUNNING.
+@ffi.Native<
+  ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Pointer<ffi.Float>)
+>()
+external int le_engine_set_instrument_device_params(
+  ffi.Pointer<le_engine> engine,
+  int slot,
+  ffi.Pointer<ffi.Float> values,
 );
 
 /// Sets family parameter `param` (0..2) of `slot` to `value` (0..100, clamped),

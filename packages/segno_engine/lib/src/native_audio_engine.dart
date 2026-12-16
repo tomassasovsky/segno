@@ -3010,6 +3010,27 @@ class NativeAudioEngine implements AudioEngine {
   }
 
   @override
+  EngineResult setInstrumentDeviceParams({
+    required int slot,
+    required InstrumentDevice device,
+    required List<double> values,
+  }) {
+    _checkAlive();
+    if (values.length != device.params) return EngineResult.invalid;
+    final valuesPtr = calloc<Float>(values.length);
+    try {
+      for (var p = 0; p < values.length; p++) {
+        valuesPtr[p] = values[p];
+      }
+      return EngineResult.fromCode(
+        le_engine_set_instrument_device_params(_engine, slot, valuesPtr),
+      );
+    } finally {
+      calloc.free(valuesPtr);
+    }
+  }
+
+  @override
   EngineResult setVoiceLimit(int limit) {
     _checkAlive();
     return EngineResult.fromCode(le_engine_set_voice_limit(_engine, limit));

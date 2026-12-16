@@ -1937,6 +1937,18 @@ abstract interface class InstrumentHost {
     required double value,
   });
 
+  /// Sets every parameter of the device [slot] plays to [values] (as many as
+  /// the device has, in its native order, each clamped to its range), applied
+  /// together from the next block while its voices sound on. Several
+  /// parameters at once go through this: an Operator wave is built once.
+  /// [EngineResult.noInstrument] when the slot plays no device,
+  /// [EngineResult.invalid] for another number of values or a NaN.
+  EngineResult setInstrumentDeviceParams({
+    required int slot,
+    required InstrumentDevice device,
+    required List<double> values,
+  });
+
   /// Limits the sounding voices of all instruments together to [limit]
   /// (`1..kMaxVoiceLimit`); lowering it fades the excess. 32 after configure.
   EngineResult setVoiceLimit(int limit);

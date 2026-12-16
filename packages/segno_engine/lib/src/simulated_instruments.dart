@@ -215,6 +215,24 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
   }
 
   @override
+  EngineResult setInstrumentDeviceParams({
+    required int slot,
+    required InstrumentDevice device,
+    required List<double> values,
+  }) {
+    instrumentCalls.add('setInstrumentDeviceParams');
+    if (!_validSlot(slot) ||
+        values.length != device.params ||
+        values.any((v) => v.isNaN)) {
+      return EngineResult.invalid;
+    }
+    if (!simulatedInstrumentsConfigured) return EngineResult.notRunning;
+    if (_device[slot] == null) return EngineResult.noInstrument;
+    _deviceValues[slot] = List.unmodifiable(values);
+    return EngineResult.ok;
+  }
+
+  @override
   EngineResult setVoiceLimit(int limit) {
     instrumentCalls.add('setVoiceLimit');
     if (limit < 1 || limit > kMaxVoiceLimit) return EngineResult.invalid;

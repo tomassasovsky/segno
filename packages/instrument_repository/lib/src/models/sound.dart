@@ -70,10 +70,14 @@ final class AbletonSound extends Sound {
   final Map<String, double> values;
 
   /// This sound with parameter [name] at [value].
-  AbletonSound withValue(String name, double value) => AbletonSound(
+  AbletonSound withValue(String name, double value) =>
+      withValues({name: value});
+
+  /// This sound with the parameters [changed] names at its values.
+  AbletonSound withValues(Map<String, double> changed) => AbletonSound(
     device: device,
     presetName: presetName,
-    values: Map.unmodifiable({...values, name: value}),
+    values: Map.unmodifiable({...values, ...changed}),
   );
 
   /// The JSON form.
