@@ -973,6 +973,15 @@ class ControlCubit({
               }
             }
           }
+          // A tied parameter goes with the one that sets it, unless the
+          // gesture names it too.
+          for (final entry in parameters.entries.toList()) {
+            if (entry.key case final FxParamTarget target) {
+              if (_looper.fxTiedTarget(target) case final tied?) {
+                parameters.putIfAbsent(tied, () => entry.value);
+              }
+            }
+          }
           var applied = actionAccepted;
           if (held == false) {
             // A gesture's Released writes a shared value only when its Held

@@ -68,7 +68,7 @@ void segno_fx_slot_reseed(segno_fx_slot* s, int32_t hop_seed, int32_t owner_id);
  * nothing. */
 void segno_fx_slot_rearm(segno_fx_slot* s, uint32_t clock);
 
-/* Frames the kind delays its output by at the slot's rate. */
+/* Frames the kind delays its output by at the slot's rate and settings. */
 int32_t segno_fx_slot_latency(const segno_fx_slot* s);
 
 /* The kind's facts, any thread: how many settings it reads (0 for an
@@ -81,8 +81,9 @@ int32_t segno_fx_drains(int32_t type);
 int32_t segno_fx_lane_hop_seed(int32_t track, int32_t lane);
 int32_t segno_fx_lane_owner_id(int32_t track, int32_t lane);
 
-/* Frames [type] delays its output by at [sr] (le_fx_added_latency), from a
- * slot made for the question. Allocates. */
+/* The most frames [type] delays its output by at [sr] on any settings
+ * (le_fx_added_latency; Smart Tune's Audio Type changes it), from a slot
+ * made for the question. Allocates. */
 int32_t segno_fx_latency(int32_t type, int32_t sr);
 
 /* The most frames [type] delays its output by at any rate the engine runs

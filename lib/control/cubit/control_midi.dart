@@ -687,8 +687,8 @@ extension MidiControlEditing on ControlCubit {
               if (op is MidiParameterEnd) {
                 // A continuous/toggle contribution keeps its accepted sound,
                 // without acquiring new retirement priority or source lifetime.
-                final base = (#retained, target);
                 if (target is FxBindingTarget) {
+                  final base = (#retained, target);
                   final holders = _activationHolders[target];
                   final value = holders?[holder];
                   if (value != null &&
@@ -696,11 +696,14 @@ extension MidiControlEditing on ControlCubit {
                     holders![base] = value;
                   }
                 } else if (target is ControlValueTarget) {
-                  final holders = _parameterHolders[target];
-                  final value = holders?[holder];
-                  if (value != null &&
-                      value.order > (holders?[base]?.order ?? -1)) {
-                    holders![base] = value;
+                  for (final held in [target, ?_tiedTarget(target)]) {
+                    final holders = _parameterHolders[held];
+                    final base = (#retained, held);
+                    final value = holders?[holder];
+                    if (value != null &&
+                        value.order > (holders?[base]?.order ?? -1)) {
+                      holders![base] = value;
+                    }
                   }
                 }
                 _dropMidiHolder(row, target, holder);
@@ -760,6 +763,20 @@ extension MidiControlEditing on ControlCubit {
               }
           }
         }
+        // A tied parameter goes with the one that sets it, unless the
+        // proposal names it too. A release hands it to whatever else holds
+        // it, as it does the parameter itself.
+        final named = values.keys.toSet();
+        for (final record in rows.values) {
+          final target = record.target;
+          if (target is! ControlValueTarget || record.value == null) continue;
+          final tied = _tiedTarget(target);
+          if (tied == null || named.contains(tied)) continue;
+          values[tied] = record.ending
+              ? _survivingParameter(tied, excluding: record.holder) ??
+                    record.value!
+              : values[target]!;
+        }
         final recorded = <int>{};
         void recordAccepted() {
           for (final index
@@ -798,10 +815,14 @@ extension MidiControlEditing on ControlCubit {
                   );
                 case final ControlValueTarget target:
                   if (_isSharedValue(target)) _retireMixBaseline(target);
-                  (_parameterHolders[target] ??= {})[holder] = (
-                    value: values[target]!,
-                    order: ++_activationOrder,
-                  );
+                  for (final held in [target, ?_tiedTarget(target)]) {
+                    if (values[held] case final value?) {
+                      (_parameterHolders[held] ??= {})[holder] = (
+                        value: value,
+                        order: ++_activationOrder,
+                      );
+                    }
+                  }
               }
             }
           }
@@ -979,12 +1000,19 @@ extension MidiControlEditing on ControlCubit {
         _activationBase.remove(target);
       }
     } else if (target is ControlValueTarget) {
-      _parameterHolders[target]?.remove(holder);
+      // The holder is this row's alone. It may hold a tied parameter too.
+      for (final holders in _parameterHolders.values) {
+        holders.remove(holder);
+      }
     }
     _midiReleasedValues.remove(holder);
     _midiHolderKeys.remove(row);
     _midiTargets.remove(row);
   }
+
+  /// The parameter a write to [target] moves with it (`fxTiedTarget`).
+  ControlValueTarget? _tiedTarget(ControlValueTarget target) =>
+      target is FxParamTarget ? _looper.fxTiedTarget(target) : null;
 
   /// A MIDI value for [target], as what the binding writes: an owned
   /// value's own coercion, or for an effect parameter the chain's setting for

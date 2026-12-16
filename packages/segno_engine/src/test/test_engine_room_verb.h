@@ -89,6 +89,36 @@ static void test_room_verb_matches_the_reference(void) {
   }
 }
 
+/* Ed's reverb's Mode (row 7) is shown and saved, and never heard. */
+static void test_room_verb_mode_is_not_heard(void) {
+  printf("test_room_verb_mode_is_not_heard\n");
+  const int n = 48000;
+  float* x = (float*)malloc(sizeof(float) * (size_t)n);
+  float* y[4];
+  for (int c = 0; c < 4; ++c) y[c] = (float*)malloc(sizeof(float) * (size_t)n);
+  uint32_t s = 7u;
+  for (int i = 0; i < n; ++i) {
+    s = s * 1664525u + 1013904223u;
+    x[i] = 0.2f * (float)(int32_t)s / 2147483648.0f;
+  }
+  float p[LE_FX_PARAMS];
+  le_fx_defaults(LE_FX_ROOM_VERB, p);
+  for (int k = 0; k < 2; ++k) {
+    p[7] = (float)k;
+    le_fx_state* fx = dyn_state(LE_FX_ROOM_VERB, 48000);
+    uint32_t clock = 0;
+    dyn_run(fx, LE_FX_ROOM_VERB, p, 48000, x, y[2 * k], y[2 * k + 1], n,
+            &clock);
+    dyn_free(fx);
+  }
+  CHECK(memcmp(y[0], x, sizeof(float) * (size_t)n) != 0);
+  for (int c = 0; c < 2; ++c) {
+    CHECK(memcmp(y[c], y[2 + c], sizeof(float) * (size_t)n) == 0);
+  }
+  free(x);
+  for (int c = 0; c < 4; ++c) free(y[c]);
+}
+
 /* At 44.1 and 96 kHz the kernel lays its lines out at the rate: on the
  * same sound each room decays as at 48 kHz, at its level, with its first
  * arrival at the same time; at 0 % Mix it is the identity. */
@@ -224,6 +254,7 @@ static void test_room_verb_stable_and_clean(void) {
 
 static void run_room_verb_tests(void) {
   test_room_verb_matches_the_reference();
+  test_room_verb_mode_is_not_heard();
   test_room_verb_at_44k_and_96k();
   test_room_verb_stable_and_clean();
 }

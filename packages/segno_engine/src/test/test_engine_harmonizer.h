@@ -261,6 +261,12 @@ static void test_harmonizer_slot_runs_the_kernel(void) {
   int miss = harm_slot_misses(p, &want);
   printf("  defaults: %d frames differ\n", miss);
   CHECK(miss == 0);
+  /* Tightness, the last row, is shown and saved, and never heard. */
+  const int tightness = le_fx_param_width(LE_FX_HARMONIZER) - 1;
+  for (int k = 0; k < 2; ++k) {
+    p[tightness] = (float)k;
+    CHECK(harm_slot_misses(p, &want) == 0);
+  }
 
   /* Scale Harm's key and intervals, as stored. */
   p[1] = 0.272727281f;

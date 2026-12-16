@@ -792,7 +792,7 @@ class MonitorCubit({
     if (fx is! BuiltInEffect) return;
     if (param < 0 || param >= fx.type.params.length) return;
     final next = [...monitor.effects]
-      ..[index] = fxEntryWithSettings(fx, {param: value});
+      ..[index] = fxEntryWithSettings(fx, fxEntryWrites(fx, param, value));
     final result = _repository.setMonitorEffectParam(
       input: input,
       index: index,

@@ -9557,10 +9557,15 @@ class LooperRepository {
       sampleRate: rate,
       // A binding saved on a row the entry no longer shows (a Para EQ's old
       // bell rows) moves nothing.
+      // A row that is moved moves the one its variant ties to it too.
       bound: (fx) => fx is BuiltInEffect
-          ? controls
-                .moved(address, fx.slotId)
-                .intersection(fxEntryControls(fx).params.toSet())
+          ? {
+              for (final param
+                  in controls
+                      .moved(address, fx.slotId)
+                      .intersection(fxEntryControls(fx).params.toSet()))
+                ...fxEntryWrites(fx, param, 0).keys,
+            }
           : const {},
     );
   }

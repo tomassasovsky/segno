@@ -68,7 +68,27 @@ BuiltInEffect _reverb() => fxModuleEntry(
   ),
 ).copyWith(slotId: 'reverb');
 
-/// The position track 0's Reverb plays, of the kind's 16.
+const _midFreq = FxParamTarget(
+  address: FxAddress(stage: FxStage.track),
+  slotId: 'eq',
+  param: 15,
+);
+const _midGain = FxParamTarget(
+  address: FxAddress(stage: FxStage.track),
+  slotId: 'eq',
+  param: 7,
+);
+
+/// The Dub Rack's EQ, whose Mid Freq sets its Mid Gain.
+BuiltInEffect _dubEq() => fxModuleEntry(
+  kFxModules.firstWhere((m) => m.name == 'Parametric EQ'),
+  const FxPreset(family: 'Dub Rack', name: 'p', id: 'p', type: 0, params: {}),
+).copyWith(slotId: 'eq');
+
+double _eqRow(LooperRepository looper, FxParamTarget target) =>
+    (looper.trackEffects(0).single as BuiltInEffect).params[target.param];
+
+/// The position track 0's Reverb plays, of the kind's 19.
 double _roomPosition(LooperRepository looper) =>
     looper
         .trackEffects(0)
@@ -1562,6 +1582,89 @@ void main() {
       expect(_roomPosition(looper), closeTo(18, 1e-3));
     },
   );
+  for (final midi in [false, true]) {
+    final by = midi ? 'MIDI' : 'External';
+    ExternalJackSetup held(FxParamTarget target) => midi
+        ? ExternalJackSetup.empty
+        : button(
+            [],
+            parameters: [
+              ExternalParameter(
+                target: target,
+                active: 1,
+                inactive: 0,
+                condition: ExternalValueCondition.heldReleased,
+              ),
+            ],
+          );
+    void start(_Rig r, FxParamTarget target) {
+      expect(
+        looper.setTrackEffects(channel: 0, effects: [_dubEq()]),
+        EngineResult.ok,
+      );
+      r.settle();
+      if (midi) r.bindMidi(target: target.canonicalString());
+    }
+
+    void press(_Rig r, {required bool down}) {
+      if (midi) {
+        r.midiValue(down ? 127 : 0);
+      } else {
+        r
+          ..sample(down ? 255 : 0)
+          ..settle();
+      }
+    }
+
+    check(
+      "$by letting go of the Dub EQ's Mid Freq gives its gain back",
+      held(_midFreq),
+      (r) {
+        start(r, _midFreq);
+        expect(
+          looper.setTrackEffectParam(
+            channel: 0,
+            index: 0,
+            param: _midGain.param,
+            value: .3,
+          ),
+          EngineResult.ok,
+        );
+        r.fx.ordinaryParameterAt(_midGain.address, 0, _midGain.param, .3);
+        r.settle();
+        press(r, down: true);
+        expect(_eqRow(looper, _midFreq), closeTo(1, 1e-6));
+        expect(_eqRow(looper, _midGain), closeTo(1, 1e-6));
+        press(r, down: false);
+        expect(_eqRow(looper, _midFreq), closeTo(0, 1e-6));
+        expect(_eqRow(looper, _midGain), closeTo(.3, 1e-6));
+      },
+    );
+    check(
+      "$by letting go of the Dub EQ's gain keeps what Mid Freq set since",
+      held(_midGain),
+      (r) {
+        start(r, _midGain);
+        r.bindMidi(
+          id: 22,
+          target: _midFreq.canonicalString(),
+          behavior: MidiBehavior.continuous,
+        );
+        press(r, down: true);
+        expect(_eqRow(looper, _midGain), closeTo(1, 1e-6));
+        // The knob passes where Mid Freq stands, so it picks it up.
+        for (final value in [0, 127, 64]) {
+          r.midiValue(value, id: 22);
+        }
+        final set = _eqRow(looper, _midFreq);
+        expect(set, closeTo(64 / 127, 1e-6));
+        expect(_eqRow(looper, _midGain), closeTo(set, 1e-6));
+        press(r, down: false);
+        expect(_eqRow(looper, _midFreq), closeTo(set, 1e-6));
+        expect(_eqRow(looper, _midGain), closeTo(set, 1e-6));
+      },
+    );
+  }
   check(
     "an expression pedal moves a Harmonizer's interval its mode hides",
     ExternalJackSetup(

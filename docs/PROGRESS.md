@@ -251,6 +251,14 @@ rules follow the Looper X.
   their length with the effect (`choices`), and an entry saved without it is
   read on the shorter list. A performance captured before this keeps the old
   places: its Slicer pattern or Drum room can change when it is rendered again.
+- A pedal or MIDI control that holds Mid Freq holds Mid Gain with it, and
+  letting go gives each back to what else set it (`fxTiedTarget`).
+- Nothing else saved is converted. A pedal or MIDI range set on a Slicer
+  pattern or a Drum room keeps its two ends, so it covers the longer list. A
+  saved Dub EQ's bell moves to 2 kHz and keeps its gain, and a control mapped
+  to its old Mid Freq moves nothing until it is mapped again. In older
+  chains Ed's Mode, Tightness and the Dub EQ's Mid Freq show their defaults,
+  which changes no sound.
 - Audio Type sets how much Smart Tune delays, about twice as much at Very Low
   as at Mid, so the latency and the warm-up follow the entry's settings.
 - `fxEntryBuild` has no "partial" state any more: every module carries every

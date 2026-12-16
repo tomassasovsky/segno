@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fx_catalogue/fx_catalogue.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno_engine/segno_engine.dart'
     show FxDraining, FxOwner, MockAudioEngine;
@@ -418,6 +419,37 @@ void main() {
         FxControlReach(moves: {const FxParamKey(track, 'other', 4)}),
       ]);
       expect(repo.fxCostNs, base);
+    });
+
+    test("a binding on the Dub EQ's Mid Freq charges the band whose gain it "
+        'moves (SEG-214)', () {
+      final dub = fxModuleEntry(
+        kFxModules.firstWhere((m) => m.name == 'Parametric EQ'),
+        const FxPreset(
+          family: 'Dub Rack',
+          name: 'p',
+          id: 'p',
+          type: 0,
+          params: {},
+        ),
+      ).copyWith(slotId: 'eq');
+      // Its gain at 0 dB, so the band does not run by itself.
+      final flat = dub.copyWith(params: [...dub.params]..[7] = 0.5);
+      expect(
+        repo.setTrackEffects(channel: 0, effects: [flat]),
+        EngineResult.ok,
+      );
+      const track = FxAddress(stage: FxStage.track);
+      final rest = repo.fxCostNs;
+      repo.setFxReach([
+        FxControlReach(moves: {const FxParamKey(track, 'eq', 7)}),
+      ]);
+      final gain = repo.fxCostNs;
+      expect(gain, greaterThan(rest));
+      repo.setFxReach([
+        FxControlReach(moves: {const FxParamKey(track, 'eq', 15)}),
+      ]);
+      expect(repo.fxCostNs, gain);
     });
 
     test("a binding on a row an EQ's rack variant hides charges nothing "

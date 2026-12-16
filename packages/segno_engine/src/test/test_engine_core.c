@@ -23174,6 +23174,27 @@ static void test_octaver_psola_no_chatter(void) {
   free(out);
 }
 
+/* Smart Tune's delay follows its Audio Type (row 5), in the snapshot too. */
+static void test_smart_tune_added_latency(void) {
+  printf("test_smart_tune_added_latency\n");
+  le_engine* e = make_configured_engine();
+  le_engine_set_monitor_input(e, 0, 1);
+  le_engine_set_monitor_input_fx(e, 0, 0, LE_FX_SMART_TUNE);
+  le_engine_set_monitor_input_fx_count(e, 0, 1);
+  int32_t at[3];
+  for (int k = 0; k < 3; ++k) {
+    le_engine_set_monitor_input_fx_param(e, 0, 0, 5, (float)k / 2.0f);
+    drain(e);
+    le_snapshot s;
+    le_engine_get_snapshot(e, &s);
+    at[k] = s.fx_added_latency_frames;
+  }
+  printf("  %d, %d, %d frames\n", at[0], at[1], at[2]);
+  CHECK(at[1] > 0);
+  CHECK(at[0] != at[1] || at[1] != at[2]);
+  le_engine_destroy(e);
+}
+
 /* Part 5: the snapshot surfaces the octaver's added latency (frames) so the UI
  * can warn about monitoring lag. A PV octaver on a monitor lane reports
  * LE_PV_LATENCY (engine_fx.h); a chain with no octaver reports 0. Informational only — the
@@ -41619,6 +41640,7 @@ int main(void) {
   SHARD(test_octaver_psola_no_chatter);
   SHARD(test_octaver_psola_engages_without_a_dip);
   SHARD(test_octaver_added_latency);
+  SHARD(test_smart_tune_added_latency);
   SHARD(test_fx_param_descriptors_match_kernels);
   SHARD(test_octaver_hop_stagger_alignment);
   SHARD(test_octaver_reset_mid_frame_is_silent);
