@@ -191,7 +191,7 @@ void main() {
     expect(scans, 2);
   });
 
-  testPage('a device with no editor plays; its card names the device', (
+  testPage('a Tension preset plays, and its card opens its editor', (
     tester,
   ) async {
     await listPresets(tester, penLibrary());
@@ -206,8 +206,12 @@ void main() {
     final sound = rig.stored.instruments.single.sound as AbletonSound;
     expect(sound.device, 'StringStudio');
     expect(rig.instruments.plays(sound), isTrue);
-    expect(find.text('Ableton device · Tension'), findsOneWidget);
-    expect(find.byKey(const Key('instruments_edit_sound')), findsNothing);
+    await tapKey(tester, 'instruments_edit_sound');
+    await tapKey(tester, 'editor_tab_filter');
+    expect(
+      find.byKey(const Key('editor_control_FilterCutoffFrequency')),
+      findsOneWidget,
+    );
   });
 
   testPage('Listen plays the preset; Add instrument adds it with its name', (

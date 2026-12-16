@@ -61,20 +61,18 @@ class InstrumentCard extends StatelessWidget {
           ),
           if (instrument.sound case AbletonSound(:final device)
               when !state.runtime.unavailable.contains(instrument.id))
-            Positioned(
-              left: pad,
-              right: pad,
-              top: 131,
-              height: 80,
-              child: switch (deviceEditorLayoutOf(device)) {
-                final layout? => _EditSoundRow(
+            if (deviceEditorLayoutOf(device) case final layout?)
+              Positioned(
+                left: pad,
+                right: pad,
+                top: 131,
+                height: 80,
+                child: _EditSoundRow(
                   instrumentId: instrument.id,
                   device: device,
                   layout: layout,
                 ),
-                null => _DeviceLine(device: device),
-              },
-            ),
+              ),
           if (sound != null)
             for (var i = 0; i < parameters.length && i < values.length; i++)
               Positioned(
@@ -271,25 +269,6 @@ class _ParameterControl extends StatelessWidget {
       ],
     );
   }
-}
-
-/// What an instrument plays when its device has no editor: the device's
-/// name.
-class _DeviceLine extends StatelessWidget {
-  const new({required this.device});
-
-  final String device;
-
-  @override
-  Widget build(BuildContext context) => Align(
-    alignment: Alignment.centerLeft,
-    child: PanelText(
-      context.l10n.instrumentsAbletonDevice(abletonDeviceName(device)),
-      key: const Key('instruments_device'),
-      size: 24,
-      color: context.surface.panelQuiet,
-    ),
-  );
 }
 
 /// Edit sound: the device's name and the editor's groups; opens the device
