@@ -179,7 +179,10 @@ class _OperatorWavePanelState extends State<OperatorWavePanel> {
                     valueOf: (k, level) =>
                         '${l10n.deviceEditorHarmonic(k + 1)}, '
                         '${editorReadout(EditorUnit.percent, level)}',
-                    onSelected: (k) => setState(() => _harmonic = k),
+                    onStep: (delta) => setState(
+                      () => _harmonic = (math.min(_harmonic, count - 1) + delta)
+                          .clamp(0, count - 1),
+                    ),
                     onDraw: (levels, at) {
                       setState(() => _harmonic = at);
                       cubit.moveAll(
@@ -272,7 +275,13 @@ class _NotPlayed extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         spacing: 28,
         children: [
-          PanelText(message, key: const Key('editor_wave_unheard'), size: 22),
+          Flexible(
+            child: PanelText(
+              message,
+              key: const Key('editor_wave_unheard'),
+              size: 22,
+            ),
+          ),
           PanelButton(
             key: const Key('editor_wave_use'),
             padding: 24,
@@ -295,7 +304,7 @@ class _HarmonicBars extends StatefulWidget {
     required this.enabled,
     required this.label,
     required this.valueOf,
-    required this.onSelected,
+    required this.onStep,
     required this.onDraw,
     required this.onDrawEnd,
     required this.onDrawCancel,
@@ -316,8 +325,8 @@ class _HarmonicBars extends StatefulWidget {
   /// How bar `k` at a level reads.
   final String Function(int k, double level) valueOf;
 
-  /// Chooses a bar, its level unchanged.
-  final ValueChanged<int> onSelected;
+  /// Chooses the bar this many to the right, its level unchanged.
+  final ValueChanged<int> onStep;
 
   /// The finger crossed these bars, and is on the last argument's.
   final void Function(Map<int, double> levels, int at) onDraw;
@@ -389,17 +398,13 @@ class _HarmonicBarsState extends State<_HarmonicBars> {
     }, at);
   }
 
-  void _choose(int delta) => widget.onSelected(
-    (widget.selected + delta).clamp(0, widget.levels.length - 1),
-  );
-
   KeyEventResult _key(FocusNode node, KeyEvent event) {
     if (!_choosing || event is KeyUpEvent) return KeyEventResult.ignored;
     switch (event.logicalKey) {
       case LogicalKeyboardKey.arrowLeft:
-        _choose(-1);
+        widget.onStep(-1);
       case LogicalKeyboardKey.arrowRight:
-        _choose(1);
+        widget.onStep(1);
       case LogicalKeyboardKey.escape:
         setState(() => _choosing = false);
       default:
@@ -428,7 +433,7 @@ class _HarmonicBarsState extends State<_HarmonicBars> {
         ),
         EncoderTurnIntent: EncoderDraftAction(
           isDrafting: () => _choosing,
-          onTurn: _choose,
+          onTurn: (delta) => widget.onStep(delta),
         ),
       },
       child: Focus(
@@ -448,10 +453,10 @@ class _HarmonicBarsState extends State<_HarmonicBars> {
               increasedValue: read(selected + 1),
               decreasedValue: read(selected - 1),
               onIncrease: widget.enabled && selected < last
-                  ? () => _choose(1)
+                  ? () => widget.onStep(1)
                   : null,
               onDecrease: widget.enabled && selected > 0
-                  ? () => _choose(-1)
+                  ? () => widget.onStep(-1)
                   : null,
               child: Listener(
                 behavior: HitTestBehavior.opaque,

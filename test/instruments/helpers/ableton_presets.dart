@@ -7,6 +7,8 @@ import 'package:ableton_preset/ableton_preset.dart';
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:segno/instruments/view/device_editor_layout.dart';
 import 'package:segno/instruments/view/device_editor_layouts.dart';
+import 'package:segno/instruments/view/meld_editor_layout.dart';
+import 'package:segno/instruments/view/operator_editor_layout.dart';
 import 'package:segno_engine/segno_engine.dart'
     show MockAudioEngine, OpenMidiCaptures;
 
@@ -208,7 +210,8 @@ List<FixturePreset> penLibrary({int morePlucks = 0}) => [
 ];
 
 /// A sound of [device] for its editor's screens: every switch on, every
-/// slider part of the way along, every choice a different one.
+/// slider part of the way along, every choice a different one. Operator's
+/// oscillator A plays its drawn wave, and Meld's modulation has a few amounts.
 AbletonSound editorSound(String device, List<AbletonParameter> parameters) {
   final layout = deviceEditorLayoutOf(device)!;
   final values = {for (final p in parameters) p.name: p.min};
@@ -231,9 +234,47 @@ AbletonSound editorSound(String device, List<AbletonParameter> parameters) {
       EditorControlKind.selector => p.min + i % choices,
     });
   }
+  if (device == 'Operator') {
+    values[operatorWaveForm(0)] = operatorDrawnWave * 1;
+    for (var i = 0; i < 4; i++) {
+      values[operatorHarmonicCount(i)] = 1;
+      for (var k = 0; k < 64; k++) {
+        values[operatorHarmonic(i, k)] = k.isEven ? 1 / (k / 4 + 1) : 0.2;
+      }
+    }
+  }
+  values.addAll({
+    for (final name in values.keys)
+      if (name.startsWith('ModulationConnections/')) name: 0,
+  });
+  if (device == 'InstrumentMeld') {
+    for (final (source, target, amount) in const [
+      ('modEnvA', 'filterFrequency', 0.62),
+      ('modEnvA', 'oscMacro1', 0.18),
+      ('lfo1A', 'detune', 0.04),
+      ('lfo1A', 'pan', -0.35),
+      ('lfo1A', 'filterMacro1', 0.2),
+      ('lfo1A', 'oscMacro2', -0.5),
+      ('lfo1A', 'tone', 0.12),
+      ('lfo1A', 'lfo2Rate', 0.3),
+      ('velocity', 'volume', 0.5),
+      ('key', 'filterFrequency', 0.33),
+      ('modWheel', 'oscMacro1', 0.75),
+    ]) {
+      values[meldAmount(source, target)] = amount;
+    }
+  }
   return AbletonSound(
     device: device,
     presetName: 'Night Garden',
     values: values,
   );
 }
+
+/// The setting of how much [source] changes [target] in Meld's engine
+/// [engine], by the names its editor gives them.
+String meldAmount(String source, String target, {String engine = 'A'}) => [
+  for (final row in meldModulationRows(engine, source))
+    for (final control in row.controls)
+      if (control.label == target) control.parameter,
+].single;

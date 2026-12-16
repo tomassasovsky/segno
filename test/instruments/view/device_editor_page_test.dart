@@ -1,9 +1,12 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/instruments/view/device_editor_page.dart';
 import 'package:segno/instruments/view/instrument_keyboard.dart';
 import 'package:segno/instruments/view/instrument_panel_widgets.dart';
+import 'package:segno/instruments/view/operator_editor_layout.dart';
+import 'package:segno/instruments/view/operator_wave_panel.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 
 import '../helpers/ableton_presets.dart';
@@ -460,5 +463,247 @@ void main() {
         'GeoDamperVelModulation',
       ]),
     );
+  });
+
+  Future<void> openDevice(WidgetTester tester, String device) async {
+    await act(
+      tester,
+      () => rig.settings.chooseAbletonPreset(
+        rig.stored.instruments.single.id,
+        editorSound(device, rig.instruments.parametersOfDevice(device)),
+      ),
+    );
+    await openEditor(tester);
+  }
+
+  double storedOrZero(String name) =>
+      (rig.stored.instruments.single.sound as AbletonSound).values[name] ?? 0;
+
+  group('the drawn wave', () {
+    Finder bars() => find.descendant(
+      of: find.byType(OperatorWavePanel),
+      matching: find.byWidgetPredicate(
+        (w) => w is CustomPaint && w.size == Size.infinite,
+      ),
+    );
+
+    /// The middle of bar [k] of [of], at [level].
+    Offset at(WidgetTester tester, int k, double level, {int of = 32}) {
+      final rect = tester.getRect(bars());
+      return Offset(
+        rect.left + rect.width * (k + 0.5) / of,
+        rect.bottom - rect.height * level,
+      );
+    }
+
+    List<double> levels(int oscillator) => [
+      for (var k = 0; k < 64; k++)
+        storedOrZero(operatorHarmonic(oscillator, k)),
+    ];
+
+    testPage('one finger sets every bar it crosses, and Undo puts them back', (
+      tester,
+    ) async {
+      await openDevice(tester, 'Operator');
+      await tapKey(tester, 'editor_tab_drawnWave');
+      final before = levels(0);
+
+      final gesture = await tester.startGesture(at(tester, 4, 0.2));
+      // One event over four bars: those between take the line.
+      await gesture.moveTo(at(tester, 8, 0.6));
+      await tester.pump();
+      expect(levels(0), before);
+      expect(
+        rig
+            .instruments
+            .state
+            .deviceDrafts
+            .values
+            .single
+            .values[operatorHarmonic(0, 6)],
+        closeTo(0.4, 0.02),
+      );
+      expect(text(tester, 'editor_wave_harmonic'), 'Harmonic 9');
+      // A second finger draws nothing.
+      final other = await tester.startGesture(at(tester, 20, 0.9), pointer: 7);
+      await act(tester, other.up);
+      await act(tester, gesture.up);
+
+      final after = levels(0);
+      for (final (k, level) in const [
+        (4, 0.2),
+        (5, 0.3),
+        (6, 0.4),
+        (7, 0.5),
+        (8, 0.6),
+      ]) {
+        expect(after[k], closeTo(level, 0.02), reason: '$k');
+      }
+      expect(after.take(4), before.take(4));
+      expect(after.skip(9), before.skip(9));
+
+      await tapKey(tester, 'editor_wave_undo');
+      expect(levels(0), before);
+      // Nothing is left to undo: the undo is not a change of its own.
+      await tapKey(tester, 'editor_wave_undo');
+      expect(levels(0), before);
+    });
+
+    testPage('Level sets the harmonic touched last, and is undone too', (
+      tester,
+    ) async {
+      await openDevice(tester, 'Operator');
+      await tapKey(tester, 'editor_tab_drawnWave');
+      await act(tester, () => tester.tapAt(at(tester, 10, 0.5)));
+      final name = operatorHarmonic(0, 10);
+      expect(storedOrZero(name), closeTo(0.5, 0.02));
+      await act(
+        tester,
+        () => tester.drag(
+          find.descendant(of: control(name), matching: find.byType(LoopSlider)),
+          const Offset(60, 0),
+        ),
+      );
+      expect(storedOrZero(name), isNot(closeTo(0.5, 0.02)));
+      await tapKey(tester, 'editor_wave_undo');
+      expect(storedOrZero(name), closeTo(0.5, 0.02));
+    });
+
+    testPage('a wave its oscillator does not play says so', (tester) async {
+      await openDevice(tester, 'Operator');
+      await tapKey(tester, 'editor_tab_drawnWave');
+      expect(find.byKey(const Key('editor_wave_unheard')), findsNothing);
+      await tapKey(tester, 'editor_wave_B');
+      expect(
+        text(tester, 'editor_wave_unheard'),
+        startsWith('Oscillator B plays '),
+      );
+      final before = levels(1);
+      await act(tester, () => tester.tapAt(at(tester, 2, 0.9)));
+      expect(levels(1), before);
+      await tapKey(tester, 'editor_wave_use');
+      expect(stored(operatorWaveForm(1)), operatorDrawnWave);
+      expect(find.byKey(const Key('editor_wave_unheard')), findsNothing);
+      await act(tester, () => tester.tapAt(at(tester, 2, 0.9)));
+      expect(levels(1)[2], closeTo(0.9, 0.02));
+    });
+
+    testPage('leaving while a finger draws leaves the saved wave', (
+      tester,
+    ) async {
+      await openDevice(tester, 'Operator');
+      await tapKey(tester, 'editor_tab_drawnWave');
+      final before = levels(0);
+      final gesture = await tester.startGesture(at(tester, 4, 0.1));
+      await tester.pump();
+      await tapKey(tester, 'editor_wave_B');
+      await act(tester, gesture.up);
+      expect(levels(0), before);
+      expect(rig.instruments.state.deviceDrafts, isEmpty);
+    });
+
+    testPage('the encoder chooses a harmonic', (tester) async {
+      await openDevice(tester, 'Operator');
+      await tapKey(tester, 'editor_tab_drawnWave');
+      Focus.of(tester.element(bars())).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      for (var i = 0; i < 3; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      }
+      await tester.pump();
+      expect(text(tester, 'editor_wave_harmonic'), 'Harmonic 4');
+      expect(control(operatorHarmonic(0, 3)), findsOneWidget);
+      // Pressed again, a turn moves on to the next control.
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      expect(text(tester, 'editor_wave_harmonic'), 'Harmonic 4');
+    });
+
+    testPage('fewer harmonics keep the chosen one among them', (tester) async {
+      await openDevice(tester, 'Operator');
+      await tapKey(tester, 'editor_tab_drawnWave');
+      await act(tester, () => tester.tapAt(at(tester, 30, 0.5)));
+      await act(tester, () => tester.tap(find.text('16')));
+      expect(text(tester, 'editor_wave_harmonic'), 'Harmonic 16');
+      await act(tester, () => tester.tapAt(at(tester, 15, 0.7, of: 16)));
+      expect(levels(0)[15], closeTo(0.7, 0.02));
+      expect(levels(0)[30], closeTo(0.5, 0.02));
+    });
+  });
+
+  group("Meld's modulation", () {
+    testPage('opens on every amount in use, by its source', (tester) async {
+      await openDevice(tester, 'InstrumentMeld');
+      await tapKey(tester, 'editor_tab_modulation');
+      expect(find.text('In use · 11'), findsOneWidget);
+      expect(control(meldAmount('modEnvA', 'filterFrequency')), findsOneWidget);
+      // A sixth amount of a source goes on in a row of its own.
+      expect(control(meldAmount('lfo1A', 'lfo2Rate')), findsOneWidget);
+      expect(control(meldAmount('lfo1A', 'volume')), findsNothing);
+      await tapKey(tester, 'editor_mod_engine_B');
+      expect(find.text('In use · 0'), findsOneWidget);
+      expect(find.textContaining('Nothing is modulated here'), findsOneWidget);
+    });
+
+    testPage('an amount set to zero stays until the view changes', (
+      tester,
+    ) async {
+      await openDevice(tester, 'InstrumentMeld');
+      await tapKey(tester, 'editor_tab_modulation');
+      final pan = meldAmount('lfo1A', 'pan');
+      final slider = find.descendant(
+        of: control(pan),
+        matching: find.byType(LoopSlider),
+      );
+      await tester.tap(slider);
+      await tester.pump(const Duration(milliseconds: 60));
+      await act(tester, () => tester.tap(slider));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(storedOrZero(pan), 0);
+      expect(find.text('In use · 10'), findsOneWidget);
+      expect(control(pan), findsOneWidget);
+      await tapKey(tester, 'editor_mod_in_use');
+      expect(control(pan), findsNothing);
+    });
+
+    testPage("a source's name opens it, and an amount is added there", (
+      tester,
+    ) async {
+      await openDevice(tester, 'InstrumentMeld');
+      await tapKey(tester, 'editor_tab_modulation');
+      await tapKey(tester, 'editor_row_lfo1A');
+      expect(find.text('LFO 1 A · 6'), findsOneWidget);
+      final volume = meldAmount('lfo1A', 'volume');
+      await act(
+        tester,
+        () => tester.drag(
+          find.descendant(
+            of: control(volume),
+            matching: find.byType(LoopSlider),
+          ),
+          const Offset(60, 0),
+        ),
+      );
+      expect(storedOrZero(volume), isNot(0));
+      expect(find.text('LFO 1 A · 7'), findsOneWidget);
+      await tapKey(tester, 'editor_mod_in_use');
+      expect(control(volume), findsOneWidget);
+    });
+
+    testPage('the source list puts those in use first, without MPE', (
+      tester,
+    ) async {
+      await openDevice(tester, 'InstrumentMeld');
+      await tapKey(tester, 'editor_tab_modulation');
+      await tapKey(tester, 'editor_mod_source');
+      expect(find.text('Mod env A · 2'), findsOneWidget);
+      expect(find.text('Note bend'), findsNothing);
+      expect(find.text('Slide'), findsNothing);
+      await act(tester, () => tester.tap(find.text('Random')));
+      expect(find.text('Random · 0'), findsOneWidget);
+      expect(control(meldAmount('random', 'pitch')), findsOneWidget);
+    });
   });
 }

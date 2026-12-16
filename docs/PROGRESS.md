@@ -70,7 +70,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-195, SEG-158 | Loop mode: a blocked card is drawn as blocked and opens a panel that names the cause and offers the one action that clears it; the Penpot frames are written and the snapshot is tomassasovsky/segno-design#42 | in-review | needs-merge | `feat/blocked-loop-mode-panel` |
 | SEG-22 | Effects on more than one core: plan merged (#1517); part 1 merged (#1521); effects that do not fit switch off at record and when the rig comes up (owner's R1, R2) in review; part 2 (track and lane chains) is #1729 | build | needs-plan-approval | `claude/fx-multicore-1515-p1b` |
 | SEG-63 | Console WiFi against an ASUS RT-AX89X with 802.11ax on: firmware already matches Pi OS; brcmfmac options aligned with Pi OS and a troubleshooting note; failure not reproduced, issue stays open until it recurs | in-review | agent-merges | `claude/wifi-firmware-1816` |
-| SEG-109 | Ableton Live device presets on the pedal: presets read from the user's own copy, and the Drift, Operator, Meld, Analog, Electric, Tension and Collision devices rebuilt to match Live 12.2.7's, Segno's own implementation with no Ableton code or presets in the repo, the same to the bit on the pedal as on the Mac. Plan approved 2026-11-25 (P1-P6); P1-P4 and P7-P13 merged (#1986). P5 on `feat/ableton-sounds-library-p5`: an instrument plays a Drift preset's values, sessions keep them (schema 21), and the Ableton library lists Internal and the mounted USB drives. P6 on `feat/ableton-section-drift-editor-p6`, stacked on P5: the sound dialog's Ableton section (device, Live folder, preset), Edit sound on a Drift instrument, the Drift editor's seven tabs with named rate modes, synced rates, LFO shapes and voice counts, and a preset scan named on the Storage page; design in segno-design#46. P5 and P6 merged (#2068, #2071). Presets of Operator, Meld, Analog, Electric, Tension and Collision play like Drift's (#2093). The editor takes any device's layout, and Electric has one (#2095). The main settings of Tension, Collision, Analog, Operator and Meld (#2097). `feat/editor-more-settings`: a More settings button that shows the rest of a tab, in Tension (#2100), Collision and Analog; Operator and Meld next, then Live's other instruments and the effects | build | needs-merge | none |
+| SEG-109 | Ableton Live device presets on the pedal: presets read from the user's own copy, and the Drift, Operator, Meld, Analog, Electric, Tension and Collision devices rebuilt to match Live 12.2.7's, Segno's own implementation with no Ableton code or presets in the repo, the same to the bit on the pedal as on the Mac. Plan approved 2026-11-25 (P1-P6); P1-P4 and P7-P13 merged (#1986). P5 on `feat/ableton-sounds-library-p5`: an instrument plays a Drift preset's values, sessions keep them (schema 21), and the Ableton library lists Internal and the mounted USB drives. P6 on `feat/ableton-section-drift-editor-p6`, stacked on P5: the sound dialog's Ableton section (device, Live folder, preset), Edit sound on a Drift instrument, the Drift editor's seven tabs with named rate modes, synced rates, LFO shapes and voice counts, and a preset scan named on the Storage page; design in segno-design#46. P5 and P6 merged (#2068, #2071). Presets of Operator, Meld, Analog, Electric, Tension and Collision play like Drift's (#2093). The editor takes any device's layout, and Electric has one (#2095). The main settings of Tension, Collision, Analog, Operator and Meld (#2097). A More settings button shows the rest of a tab, in Tension (#2100), Collision and Analog (#2105). `feat/operator-drawn-wave`: Operator's drawn waves, Meld's modulation, and every other setting of both; next, Live's other instruments and the effects | build | needs-merge | none |
 
 ---
 
@@ -425,6 +425,25 @@ rules follow the Looper X.
   -20. Like the Looper X they alias (the effects matrix lists them as
   known).
 
+## December 2026 Operator's drawn waves and Meld's modulation (SEG-109)
+
+- Operator's Drawn wave tab shows the harmonics of one oscillator's wave as
+  bars. A finger sets every bar it crosses, and Level sets the one touched
+  last. With the encoder, a press on the bars lets a turn choose one.
+- Undo puts back what each change replaced, up to 50 changes an oscillator,
+  until the tab is left. An oscillator that plays another wave says so, with
+  a button that makes it play the drawn one.
+- Meld's Modulation tab opens on the amounts in use in one engine, by source.
+  A source's name opens all 25 of its targets. Sliders fill from the middle,
+  and a double tap sets zero. Note bend and slide, which move only for MPE
+  controllers, are listed only where a preset uses them.
+- A sound's values leave out amounts that are zero: read one with
+  `DeviceEditorState.valueOf`.
+- Parameters changed together go to the engine in one call
+  (`setInstrumentDeviceParams`), so a wave is rebuilt once a stroke event.
+- More settings shows everything else in both. The settings without effect
+  (Operator's attack scaling, Meld's scale switches) are not shown.
+
 ## December 2026 More settings in the device editors (SEG-109)
 
 - More settings, at the right of the tabs, adds the rest of a tab: controls in
@@ -440,8 +459,7 @@ rules follow the Looper X.
 ## December 2026 Every Live device has an editor (SEG-109)
 
 - Edit sound opens an editor for Tension, Collision, Analog, Operator and
-  Meld too, each with its main settings in five tabs. The settings not shown
-  keep the preset's values. A More settings button will show them.
+  Meld too, each with its main settings in five tabs.
 - A knob stored 0..1 whose curve is known reads what it sets (`EditorKnob`):
   filter frequencies and LFO rates in hertz, envelope times in seconds.
 - Operator's algorithms are named by their routing: in `D > C > B > A`, D

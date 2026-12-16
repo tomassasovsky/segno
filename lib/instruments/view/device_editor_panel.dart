@@ -119,7 +119,7 @@ class EditorRows extends StatelessWidget {
               left: 32,
               top: 72 + i * EditorRows.rowPitch,
               height: LoopSlider.height,
-              width: columnsLeft - 40,
+              width: columnsLeft - (onRow == null ? 40 : 56),
               child: switch (onRow) {
                 _ when row.label.isEmpty => const SizedBox.shrink(),
                 null => Align(
