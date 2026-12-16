@@ -38,6 +38,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 | Issue | Thread | Stage | Gate | Branch |
 |-------|--------|-------|----------|--------|
+| SEG-214 | The racks show every Looper X control that is heard, and the Dub EQ's Mid Freq sets the gain as it does there | in-review | needs-merge | `feat/fx-looperx-control-parity` |
 | SEG-197 | One Pedals screen (`docs/plan/2026-12-09-feat-one-pedals-screen-plan.md`): design round 1 drawn (segno-design#45); Part 1, one editor for the built-in pedals, in review; Parts 2-5 (jacks on the map, the External pedals page goes, FX mode controls) to follow | in-review | needs-merge | `feat/one-pedals-screen-p1` |
 | SEG-119 | Pin ivi-homescreen to upstream v3.1.0 (`090a134`) | in-review | needs-hardware | `chore/pin-ivi-homescreen-v310` |
 | SEG-61 | NVMe drive drops off the bus mid-recording: the Pi 5 cmdline turns off APST and PCIe ASPM on every link | in-review | needs-hardware | `claude/nvme-power-1795` |
@@ -247,6 +248,34 @@ rules follow the Looper X.
   The other tiles there still draw the earlier footer. Snapshot:
   tomassasovsky/segno-design#43.
 
+## December 2026 The racks show every Looper X control that is heard (SEG-214)
+
+- Smart Tune has Tracking and Audio Type; the Slicer its last three patterns
+  (AABB Fd1 to Fd3); the Drum Rack's reverb its last three rooms (OPERA HOUSE,
+  VINTAGE 1 and 2). Each equals the reference model's output
+  (`test_engine_pitch.h`, `test_engine_rhythmic.h`, `test_engine_room_verb.h`).
+- Ed's Rev Mode and the Harmonizer's Tightness stay off the racks, the two
+  controls the Looper X shows that we do not: neither changes its sound
+  (`FxModuleBuild.unheard`, owner decision).
+- The Dub Rack's EQ holds its bell at 2 kHz, and Mid Freq sets its gain, as on
+  the Looper X (owner decision). Moving Mid Freq moves Mid Gain too
+  (`FxModuleBuild.sets`, `fxEntryWrites`), on screen and from a pedal or MIDI.
+- A setting is stored as a place in its list, so the two longer lists write
+  their length with the effect (`choices`), and an entry saved without it is
+  read on the shorter list. A performance captured before this keeps the old
+  places: its Slicer pattern or Drum room can change when it is rendered again.
+- A pedal or MIDI control that holds Mid Freq holds Mid Gain with it, and
+  letting go gives each back to what else set it (`fxTiedTarget`).
+- Nothing else saved is converted. A pedal or MIDI range set on a Slicer
+  pattern or a Drum room keeps its two ends, so it covers the longer list. A
+  saved Dub EQ's bell moves to 2 kHz and keeps its gain, and a control mapped
+  to its old Mid Freq moves nothing until it is mapped again. In older
+  chains the Dub EQ's Mid Freq shows its default, which changes no sound.
+- Audio Type sets how much Smart Tune delays, about twice as much at Very Low
+  as at Mid, so the latency and the warm-up follow the entry's settings.
+- `fxEntryBuild` has no "partial" state any more: every module carries every
+  control that is heard.
+
 ## December 2026 The Vocal Tuner Rack's Harmonizer (SEG-85)
 
 - `LE_FX_HARMONIZER` (35, `core/engine_fx_lx_harmonizer.c`) sings one or two
@@ -275,8 +304,8 @@ rules follow the Looper X.
   bounce sings on the chord of the moment it starts.
 - The exported Segno Harmonizer plugin hears no chords: its Auto stays on
   A major.
-- `Tightness` changes nothing in the reference model's sound, so it is kept
-  with the entry, unmapped.
+- `Tightness` changes nothing in the reference model's sound, in Scale or in
+  Auto, so no control shows it. A preset's value is kept with the entry.
 - A voice's stored pitch is a position in the list of the mode it was saved
   in (14 in Scale, 7 in Auto), so it feeds two parameters and the mode picks
   one. `LE_FX_CURVE_CUBE_DB` is the Lead and Harm Vol's law, 2 v^3 in dB.

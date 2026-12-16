@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fx_catalogue/fx_catalogue.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:looper_repository/src/engine_contract.dart';
 import 'package:looper_repository/src/looper_repository.dart'
@@ -10410,6 +10411,97 @@ void main() {
       expect(engine.calls, contains('setOutputFxParam'));
       expect(engine.calls, isNot(contains('setFxRecipe')));
       expect((repo.outputEffects(0).single as BuiltInEffect).params[0], 0.4);
+    });
+
+    test("the Dub EQ's Mid Freq writes the bell's gain on every stage", () {
+      final eq = fxModuleEntry(
+        kFxModules.firstWhere((m) => m.name == 'Parametric EQ'),
+        const FxPreset(
+          family: 'Dub Rack',
+          name: 'p',
+          id: 'p',
+          type: 4,
+          params: {'Para EQ': 1, 'EQ Mid Freq': 0.5, 'EQ Mid Gain': 0.8},
+        ),
+      );
+      final repo = buildRepo()
+        ..startEngine(const EngineConfig())
+        ..setLaneEffects(channel: 0, lane: 0, effects: [eq])
+        ..setTrackEffects(channel: 0, effects: [eq])
+        ..setOutputEffects(bus: 0, effects: [eq])
+        ..setAllTracksEffects(effects: [eq])
+        ..setMonitorEffects(input: 0, effects: [eq]);
+      addTearDown(repo.dispose);
+      for (final (call, write, read) in [
+        (
+          'setLaneFxParam',
+          (int param, double value) => repo.setLaneEffectParam(
+            channel: 0,
+            lane: 0,
+            index: 0,
+            param: param,
+            value: value,
+          ),
+          () => repo.laneEffects(0, 0),
+        ),
+        (
+          'setTrackFxParam',
+          (int param, double value) => repo.setTrackEffectParam(
+            channel: 0,
+            index: 0,
+            param: param,
+            value: value,
+          ),
+          () => repo.trackEffects(0),
+        ),
+        (
+          'setOutputFxParam',
+          (int param, double value) => repo.setOutputEffectParam(
+            bus: 0,
+            index: 0,
+            param: param,
+            value: value,
+          ),
+          () => repo.outputEffects(0),
+        ),
+        (
+          'setAllTracksFxParam',
+          (int param, double value) => repo.setAllTracksEffectParam(
+            index: 0,
+            param: param,
+            value: value,
+          ),
+          () => repo.allTracksEffects,
+        ),
+        (
+          'setMonitorInputFxParam',
+          (int param, double value) => repo.setMonitorEffectParam(
+            input: 0,
+            index: 0,
+            param: param,
+            value: value,
+          ),
+          () => repo.monitorEffects(0),
+        ),
+      ]) {
+        List<double> params() => (read().single as BuiltInEffect).params;
+        engine.calls.clear();
+        expect(write(15, 0.3), EngineResult.ok, reason: call);
+        expect(
+          engine.calls.where((c) => c == call),
+          hasLength(2),
+          reason: call,
+        );
+        expect((params()[15], params()[7]), (0.3, 0.3), reason: call);
+        engine.calls.clear();
+        expect(write(7, 0.9), EngineResult.ok, reason: call);
+        expect(
+          engine.calls.where((c) => c == call),
+          hasLength(1),
+          reason: call,
+        );
+        expect((params()[15], params()[7]), (0.3, 0.9), reason: call);
+      }
     });
 
     test('an out-of-range bus param write is rejected', () {

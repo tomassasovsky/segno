@@ -57,7 +57,7 @@ void main() {
     });
 
     testWidgets('a long choice is a list to pick from', (tester) async {
-      // The Slicer's pattern: seventeen of them.
+      // The Slicer's pattern: twenty of them.
       await pump(tester, BuiltInEffect(type: TrackEffectType.slicer), 0);
 
       expect(find.byType(LoopSlider), findsNothing);
@@ -68,7 +68,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('fx_choice_slicer_pattern_4')));
       await tester.pumpAndSettle();
-      expect(written, [4 / 16]);
+      expect(written, [4 / 19]);
     });
 
     testWidgets("a rack variant's choice writes its kind's setting", (

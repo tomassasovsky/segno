@@ -811,9 +811,10 @@ static void test_eq_on_a_lane(void) {
   le_engine* e = make_configured_engine();
   establish_loop(e, 0.5f);
   CHECK(le_engine_set_lane_fx(e, 0, 0, 0, LE_FX_EQ) == LE_OK);
-  /* Every cell the EQ reads takes a write; the next does not. */
+  /* Every cell the EQ has takes a write; the next does not. */
   CHECK(le_engine_set_lane_fx_param(e, 0, 0, 0, 14, 0.0f) == LE_OK);
-  CHECK(le_engine_set_lane_fx_param(e, 0, 0, 0, 15, 0.5f) == LE_ERR_INVALID);
+  CHECK(le_engine_set_lane_fx_param(e, 0, 0, 0, 15, 0.5f) == LE_OK);
+  CHECK(le_engine_set_lane_fx_param(e, 0, 0, 0, 16, 0.5f) == LE_ERR_INVALID);
   /* The shelves layout (14 = 0, set above, has no cuts), its low shelf at
    * the bottom of its range, -12 dB, far below everything: a DC loop drops
    * by about that. */

@@ -179,7 +179,7 @@ static void test_vinyl_no_latency(void) {
     const float* h = out + at;
     in[at] = 1e-3f;
     le_fx_state* fx = dyn_state(LE_FX_VINYL, sr);
-    const int lat = le_fx_added_latency(fx, 0, LE_FX_VINYL, sr);
+    const int lat = added_latency(fx, 0, LE_FX_VINYL, sr);
     uint32_t clock = 0;
     dyn_run(fx, LE_FX_VINYL, p, sr, in, out, NULL, at + n, &clock);
     dyn_free(fx);
@@ -333,7 +333,7 @@ static void test_degrade_no_latency(void) {
     float* h = (float*)calloc((size_t)n, sizeof(float));
     in[0] = 1e-3f;
     le_fx_state* fx = dyn_state(LE_FX_DEGRADE, sr);
-    const int lat = le_fx_added_latency(fx, 0, LE_FX_DEGRADE, sr);
+    const int lat = added_latency(fx, 0, LE_FX_DEGRADE, sr);
     uint32_t clock = 0;
     dyn_run(fx, LE_FX_DEGRADE, p, sr, in, h, NULL, n, &clock);
     dyn_free(fx);
@@ -399,7 +399,7 @@ static void test_lpf_rates(void) {
     const int at = sr / 10;
     in[at] = 0.1f;
     le_fx_state* fx = dyn_state(LE_FX_LPF, sr);
-    CHECK(le_fx_added_latency(fx, 0, LE_FX_LPF, sr) == 0);
+    CHECK(added_latency(fx, 0, LE_FX_LPF, sr) == 0);
     uint32_t clock = 0;
     dyn_run(fx, LE_FX_LPF, p, sr, in, h, NULL, n, &clock);
     dyn_free(fx);

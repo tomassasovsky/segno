@@ -527,6 +527,8 @@
     "paramScaleRoot": "Tónica",
     "paramScaleType": "Tipo de escala",
     "paramReference": "Referencia",
+    "paramTracking": "Seguimiento",
+    "paramAudioType": "Tipo de audio",
     "paramBass": "Graves",
     "paramTreble": "Agudos",
     "paramModern": "Moderno",

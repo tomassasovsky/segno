@@ -176,7 +176,7 @@ static void dynamics_entry(le_fx_recipe* r, int s, int32_t kind) {
     /* BOX, the room with the most early taps (63 and 64 a side). The Drum
      * rooms run fewer (49 and 50) plus their ER taps and the low cut, and
      * cost no more than BOX on the M4 bench (#1479). */
-    r->params[s][2] = 3.0f / 15.0f;
+    r->params[s][2] = 3.0f / 18.0f;
   } else if (kind == LE_FX_SLICER) {
     r->params[s][0] = 15.0f / 19.0f; /* AB<<: replays and reversals */
     r->params[s][1] = 1.0f / 8.0f;   /* 1/4T: reads far back in the ring */

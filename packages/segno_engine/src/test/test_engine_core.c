@@ -78,6 +78,14 @@
 
 /* Ordinary musical setup awaits the pair's zero-frame publication. Tests of
  * admission, FIFO and pending receipts use the production entrypoint below. */
+/* The latency a slot of [type] adds at the type's defaults. */
+static int added_latency(const le_fx_state* fx, int slot, int32_t type,
+                         int sr) {
+  float p[LE_FX_PARAMS] = {0.0f};
+  le_fx_defaults(type, p);
+  return le_fx_added_latency(fx, slot, type, sr, p);
+}
+
 static int record_start_count(le_engine* e, int bars) {
   const int sound = e && bars == 0 && load_i32(&e->a_record_start) < 0;
   const int result = le_engine_set_record_start(e, bars, sound, LE_RECORD_START_COUNT_IN);
@@ -22952,12 +22960,12 @@ static void test_octaver_resampled_hop_period(void) {
     CHECK(fx != NULL);
     if (fx == NULL) return;
     CHECK(le_fx_prepare(fx, 0, LE_FX_OCTAVER, 44100) == LE_OK);
-    CHECK(le_fx_added_latency(fx, 0, LE_FX_OCTAVER, 44100) == 1188);
-    CHECK(le_fx_added_latency(fx, 0, LE_FX_OCTAVER, 96000) == 0);
-    CHECK(le_fx_added_latency(fx, 0, LE_FX_OCTAVER, 48000) == LE_PV_LATENCY);
+    CHECK(added_latency(fx, 0, LE_FX_OCTAVER, 44100) == 1188);
+    CHECK(added_latency(fx, 0, LE_FX_OCTAVER, 96000) == 0);
+    CHECK(added_latency(fx, 0, LE_FX_OCTAVER, 48000) == LE_PV_LATENCY);
     le_fx_state_free_buffers(fx);
     CHECK(le_fx_prepare(fx, 0, LE_FX_OCTAVER, 96000) == LE_OK);
-    CHECK(le_fx_added_latency(fx, 0, LE_FX_OCTAVER, 96000) == 2568);
+    CHECK(added_latency(fx, 0, LE_FX_OCTAVER, 96000) == 2568);
     le_fx_state_free_buffers(fx);
     free(fx);
   }
@@ -23207,6 +23215,27 @@ static void test_octaver_psola_no_chatter(void) {
   free(out);
 }
 
+/* Smart Tune's delay follows its Audio Type (row 5), in the snapshot too. */
+static void test_smart_tune_added_latency(void) {
+  printf("test_smart_tune_added_latency\n");
+  le_engine* e = make_configured_engine();
+  le_engine_set_monitor_input(e, 0, 1);
+  le_engine_set_monitor_input_fx(e, 0, 0, LE_FX_SMART_TUNE);
+  le_engine_set_monitor_input_fx_count(e, 0, 1);
+  int32_t at[3];
+  for (int k = 0; k < 3; ++k) {
+    le_engine_set_monitor_input_fx_param(e, 0, 0, 5, (float)k / 2.0f);
+    drain(e);
+    le_snapshot s;
+    le_engine_get_snapshot(e, &s);
+    at[k] = s.fx_added_latency_frames;
+  }
+  printf("  %d, %d, %d frames\n", at[0], at[1], at[2]);
+  CHECK(at[1] > 0);
+  CHECK(at[0] != at[1] || at[1] != at[2]);
+  le_engine_destroy(e);
+}
+
 /* Part 5: the snapshot surfaces the octaver's added latency (frames) so the UI
  * can warn about monitoring lag. A PV octaver on a monitor lane reports
  * LE_PV_LATENCY (engine_fx.h); a chain with no octaver reports 0. Informational only — the
@@ -23349,10 +23378,10 @@ static void test_fx_param_descriptors_match_kernels(void) {
   printf("test_fx_param_descriptors_match_kernels\n");
   const int32_t sr = 48000;
 
-  /* Counts: the parameters each kernel reads; none for NONE and PLUGIN. */
-  const int32_t counts[] = {0, 2, 2, 3, 2, 5, 3, 3, 0, 15, 5, 3,
+  /* Counts: each kind's parameters; none for NONE and PLUGIN. */
+  const int32_t counts[] = {0, 2, 2, 3, 2, 5, 3, 3, 0, 16, 5, 3,
                             4, 2, 3, 1, 3, 2, 4, 3, 4, 2, 2, 3, 2, 2, 3, 9, 4,
-                            6, 4, 7, 4, 2, 2, 27};
+                            6, 4, 7, 6, 2, 2, 27};
   for (int32_t t = 0; t < LE_FX_WIDTHS; ++t) CHECK(le_fx_param_count(t) == counts[t]);
   CHECK(le_fx_param_count(LE_FX_WIDTHS) == LE_ERR_INVALID);
   CHECK(le_fx_param_count(-1) == LE_ERR_INVALID);
@@ -41681,6 +41710,7 @@ int main(void) {
   SHARD(test_octaver_psola_no_chatter);
   SHARD(test_octaver_psola_engages_without_a_dip);
   SHARD(test_octaver_added_latency);
+  SHARD(test_smart_tune_added_latency);
   SHARD(test_fx_param_descriptors_match_kernels);
   SHARD(test_octaver_hop_stagger_alignment);
   SHARD(test_octaver_reset_mid_frame_is_silent);

@@ -7492,23 +7492,25 @@ class LooperRepository {
     if (param < 0 || param >= fx.type.params.length) {
       return EngineResult.invalid;
     }
-    final params = List<double>.of(fx.params)..[param] = value;
+    final writes = fxEntryWrites(fx, param, value);
     if (_intendRunning) {
-      final result = _engine.setLaneFxParam(
-        channel: channel,
-        lane: lane,
-        index: index,
-        param: param,
-        value: value,
-      );
-      if (!result.isOk) return result.toRepo;
+      for (final MapEntry(key: param, :value) in writes.entries) {
+        final result = _engine.setLaneFxParam(
+          channel: channel,
+          lane: lane,
+          index: index,
+          param: param,
+          value: value,
+        );
+        if (!result.isOk) return result.toRepo;
+      }
     }
     // Replace the stored list with a fresh instance rather than mutating it in
     // place: `_project` puts this list into the emitted `LooperState` by
     // reference, so an in-place edit would also mutate the last-emitted state,
     // and the poll's `next == _last` check would then suppress the update.
     _laneEffects[(channel, lane)] = List<TrackEffect>.of(effects)
-      ..[index] = fx.copyWith(params: params);
+      ..[index] = fxEntryWithSettings(fx, writes);
     _reproject();
     return EngineResult.ok;
   }
@@ -8066,19 +8068,21 @@ class LooperRepository {
     if (param < 0 || param >= fx.type.params.length) {
       return EngineResult.invalid;
     }
-    final params = List<double>.of(fx.params)..[param] = value;
+    final writes = fxEntryWrites(fx, param, value);
     if (_intendRunning) {
-      final result = _engine.setTrackFxParam(
-        channel: channel,
-        index: index,
-        param: param,
-        value: value,
-      );
-      if (!result.isOk) return result.toRepo;
+      for (final MapEntry(key: param, :value) in writes.entries) {
+        final result = _engine.setTrackFxParam(
+          channel: channel,
+          index: index,
+          param: param,
+          value: value,
+        );
+        if (!result.isOk) return result.toRepo;
+      }
     }
     // A fresh list instance, not an in-place edit — see [setLaneEffectParam].
     _trackEffects[channel] = List<TrackEffect>.of(effects)
-      ..[index] = fx.copyWith(params: params);
+      ..[index] = fxEntryWithSettings(fx, writes);
     _reproject();
     return EngineResult.ok;
   }
@@ -8141,18 +8145,20 @@ class LooperRepository {
     if (param < 0 || param >= fx.type.params.length) {
       return EngineResult.invalid;
     }
+    final writes = fxEntryWrites(fx, param, value);
     if (_intendRunning) {
-      final result = _engine.setOutputFxParam(
-        bus: bus,
-        index: index,
-        param: param,
-        value: value,
-      );
-      if (!result.isOk) return result.toRepo;
+      for (final MapEntry(key: param, :value) in writes.entries) {
+        final result = _engine.setOutputFxParam(
+          bus: bus,
+          index: index,
+          param: param,
+          value: value,
+        );
+        if (!result.isOk) return result.toRepo;
+      }
     }
-    final params = List<double>.of(fx.params)..[param] = value;
     _outputEffects[bus] = List<TrackEffect>.of(effects)
-      ..[index] = fx.copyWith(params: params);
+      ..[index] = fxEntryWithSettings(fx, writes);
     _reproject();
     return EngineResult.ok;
   }
@@ -8265,16 +8271,19 @@ class LooperRepository {
     if (param < 0 || param >= fx.type.params.length) {
       return EngineResult.invalid;
     }
+    final writes = fxEntryWrites(fx, param, value);
     if (_intendRunning) {
-      final result = _engine.setAllTracksFxParam(
-        index: index,
-        param: param,
-        value: value,
-      );
-      if (!result.isOk) return result.toRepo;
+      for (final MapEntry(key: param, :value) in writes.entries) {
+        final result = _engine.setAllTracksFxParam(
+          index: index,
+          param: param,
+          value: value,
+        );
+        if (!result.isOk) return result.toRepo;
+      }
     }
     final next = List<TrackEffect>.of(_allTracksEffects)
-      ..[index] = fx.copyWith(params: [...fx.params]..[param] = value);
+      ..[index] = fxEntryWithSettings(fx, writes);
     _allTracksEffects = next;
     return EngineResult.ok;
   }
@@ -9160,22 +9169,24 @@ class LooperRepository {
     if (param < 0 || param >= fx.type.params.length) {
       return EngineResult.invalid;
     }
+    final writes = fxEntryWrites(fx, param, value);
     if (_intendRunning) {
-      final result = _engine.setMonitorInputFxParam(
-        input: input,
-        index: index,
-        param: param,
-        value: value,
-      );
-      if (!result.isOk) return result.toRepo;
+      for (final MapEntry(key: param, :value) in writes.entries) {
+        final result = _engine.setMonitorInputFxParam(
+          input: input,
+          index: index,
+          param: param,
+          value: value,
+        );
+        if (!result.isOk) return result.toRepo;
+      }
     }
-    final params = List<double>.of(fx.params)..[param] = value;
     // Replace with a fresh list rather than mutating in place — the same
     // invariant as `setLaneEffectParam`. No `_reproject()` here: monitor
     // chains are not part of the projected `LooperState` (the MonitorCubit
     // owns them and emits optimistically), so there is nothing to re-emit.
     _monitorEffects[input] = List<TrackEffect>.of(effects)
-      ..[index] = fx.copyWith(params: params);
+      ..[index] = fxEntryWithSettings(fx, writes);
     // The throttled param announce, not [_monitorChanged]: this is the write
     // that arrives at controller rate, and the structural stream's listeners
     // persist what they read (#605).
@@ -9555,10 +9566,15 @@ class LooperRepository {
       sampleRate: rate,
       // A binding saved on a row the entry no longer shows (a Para EQ's old
       // bell rows) moves nothing.
+      // A row that is moved moves the one its variant ties to it too.
       bound: (fx) => fx is BuiltInEffect
-          ? controls
-                .moved(address, fx.slotId)
-                .intersection(fxEntryControls(fx).params.toSet())
+          ? {
+              for (final param
+                  in controls
+                      .moved(address, fx.slotId)
+                      .intersection(fxEntryControls(fx).params.toSet()))
+                ...fxEntryWrites(fx, param, 0).keys,
+            }
           : const {},
     );
   }
