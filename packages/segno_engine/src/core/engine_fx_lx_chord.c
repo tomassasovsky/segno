@@ -84,40 +84,84 @@ static uint32_t chord_word(int type, int root, bool minor) {
  * after this many. */
 enum { LE_LX_CHORD_FADED = 8690 };
 
+/* How much two pitch classes clash, by distance in semitones. The sums are in
+ * float, as the choice depends on how they round when two are equal. */
+static const float kClash[7] = {0, 5, 4, 1.5f, 1.5f, 0.1f, 8};
+
+static int midi_chord_apart(int a, int b) {
+  const int d = a > b ? a - b : b - a;
+  return d > 6 ? 12 - d : d;
+}
+
 /* The notes of [held], five or six pitch classes, without the ones that clash
- * most: three are left. */
-static unsigned midi_chord_best(unsigned held, const float doubled[12]) {
-  /* By how far apart two pitch classes are, from 11 below to 11 above. */
-  static const float kClash[23] = {5,    4, 1.5f, 1.5f, 0.1f, 8, 0.1f, 1.5f,
-                                   1.5f, 4, 5,    0,    5,    4, 1.5f, 1.5f,
-                                   0.1f, 8, 0.1f, 1.5f, 1.5f, 4, 5};
-  float clash[12] = {0}, of[6] = {-1, -1, -1, -1, -1, -1};
-  int pcs[6] = {0}, above[6] = {0}, n = 0;
-  for (unsigned s = held; s != 0; s &= s - 1) {
-    const int k = __builtin_ctz(s);
-    const float *from = kClash + 11 - k, times = doubled[k];
-    for (int i = 0; i < 12; i++) clash[i] += times * from[i];
-    pcs[n++] = k;
+ * most: three are left. Of two that clash the same the lower one goes first. */
+static unsigned midi_chord_best(unsigned held, uint64_t doubled) {
+  float clash[6] = {0};
+  int pcs[6], n = 0;
+  for (unsigned s = held; s != 0; s &= s - 1) pcs[n++] = __builtin_ctz(s);
+  for (int i = 0; i < n; i++)
+    for (int k = 0; k < n; k++)
+      clash[i] += (float)(doubled >> 4 * pcs[k] & 15) *
+                  kClash[midi_chord_apart(pcs[i], pcs[k])];
+  for (int left = n; left > 3; left--) {
+    int worst = -1;
+    for (int i = 0; i < n; i++)
+      if ((held >> pcs[i] & 1) && (worst < 0 || clash[i] > clash[worst]))
+        worst = i;
+    held &= ~(1u << pcs[worst]);
   }
-  for (int i = 0; i < n; i++) of[i] = clash[pcs[i]];
-  /* How many clash more than each; of two that clash the same, the lower one
-   * goes first. */
-  for (int i = 0; i < 5; i++)
-    for (int k = i + 1; k < 6; k++) {
-      const int more = of[k] > of[i];
-      above[i] += more;
-      above[k] += !more;
-    }
-  unsigned kept = 0;
-  for (int i = 0; i < n; i++) kept |= (unsigned)(above[i] >= n - 3) << pcs[i];
-  return kept;
+  return held;
+}
+
+static inline void midi_chord_sort(unsigned* a, unsigned* b) {
+  const unsigned low = *a < *b ? *a : *b, high = *a < *b ? *b : *a;
+  *a = low;
+  *b = high;
+}
+
+/* The same from the sums kept in tenths. They rank the notes as the float ones
+ * do, for any number of notes, unless the last one kept and the first one gone
+ * clash the same. */
+static inline unsigned midi_chord_best_kept(const le_lx_midi_notes* c) {
+  const uint64_t clash[3] = {c->clash[0], c->clash[1], c->clash[2]};
+  unsigned s = c->held, v[6];
+  for (int i = 0; i < 6; i++) {
+    const int pc = __builtin_ctz(s | 1u << 11);
+    v[i] = (unsigned)(clash[pc >> 2] >> 16 * (pc & 3)) & 0xFFFFu;
+    if (i == 5 && s == 0) v[i] = 0xFFFFu;
+    s &= s - 1;
+  }
+  /* Sort each half; then the three lowest are the lower of each pair, one half
+   * read backwards. */
+  midi_chord_sort(&v[0], &v[1]);
+  midi_chord_sort(&v[1], &v[2]);
+  midi_chord_sort(&v[0], &v[1]);
+  midi_chord_sort(&v[3], &v[4]);
+  midi_chord_sort(&v[4], &v[5]);
+  midi_chord_sort(&v[3], &v[4]);
+  midi_chord_sort(&v[0], &v[5]);
+  midi_chord_sort(&v[1], &v[4]);
+  midi_chord_sort(&v[2], &v[3]);
+  unsigned last = v[0] > v[1] ? v[0] : v[1], gone = v[3] < v[4] ? v[3] : v[4];
+  last = last > v[2] ? last : v[2];
+  gone = gone < v[5] ? gone : v[5];
+  if (last >> 4 == gone >> 4) return midi_chord_best(c->held, c->doubled);
+  return 1u << (15 - (v[0] & 15)) | 1u << (15 - (v[1] & 15)) |
+         1u << (15 - (v[2] & 15));
 }
 
 void le_lx_midi_chord_init(le_lx_midi_chord* c) {
   memset(c, 0, sizeof *c);
-  c->at = LE_LX_CHORD_FADED;
-  float once[12];
-  for (int i = 0; i < 12; i++) once[i] = 1;
+  c->now.at = LE_LX_CHORD_FADED;
+  const uint64_t once = 0x111111111111u;
+  for (int i = 0; i < 12; i++) {
+    c->now.clash[i >> 2] |= (uint64_t)(15 - i) << 16 * (i & 3);
+    for (int k = 0; k < 12; k++) {
+      const int tenths = (int)(kClash[midi_chord_apart(i, k)] * 10 + 0.5f);
+      c->from[i][k >> 2] |= (uint64_t)(16 * tenths) << 16 * (k & 3);
+    }
+  }
+  for (int i = 0; i < 128; i++) c->pitch[i] = (uint8_t)((i + 3) % 12);
   for (int set = 1; set < 4096; set++) {
     bool used[12];
     for (int i = 0; i < 12; i++) used[i] = set >> i & 1;
@@ -128,51 +172,68 @@ void le_lx_midi_chord_init(le_lx_midi_chord* c) {
     c->best[set] =
         (uint16_t)(n > 4 && n < 7 ? midi_chord_best((unsigned)set, once)
                                   : (unsigned)set);
+    for (int i = 0; i < 12; i++) {
+      const int major = 1 << i | 1 << (i + 4) % 12 | 1 << (i + 7) % 12,
+                minor = 1 << i | 1 << (i + 3) % 12 | 1 << (i + 7) % 12;
+      if ((set & major) == major || (set & minor) == minor)
+        c->triads[set] |= (uint16_t)(1 << i);
+    }
   }
 }
 
-void le_lx_midi_chord_hold(le_lx_midi_chord* c, int note, bool on) {
-  const int pc = (note + 3) % 12;
-  c->doubled[pc] += on ? 1.0f : -1.0f;
-  if (on ? c->doubled[pc] == 2 : c->doubled[pc] == 1) c->more += on ? 1 : -1;
-  if (c->doubled[pc] > 0)
-    c->held |= (uint16_t)(1u << pc);
-  else
-    c->held &= (uint16_t)~(1u << pc);
+static inline void midi_chord_hold(le_lx_midi_notes* c,
+                                   const le_lx_midi_chord* t, int note,
+                                   int on) {
+  const int pc = t->pitch[note], step = on ? 1 : -1;
+  const uint64_t *from = t->from[pc], all = on ? 0 : ~(uint64_t)0;
+  /* [all] makes these subtract. */
+  c->clash[0] += (from[0] ^ all) - all;
+  c->clash[1] += (from[1] ^ all) - all;
+  c->clash[2] += (from[2] ^ all) - all;
+  c->doubled += (((uint64_t)1 << 4 * pc) ^ all) - all;
+  const int now = (int)(c->doubled >> 4 * pc & 15);
+  c->count += now == on ? step : 0;
+  c->more += now == on + 1 ? step : 0;
+  c->held = (c->held & ~(1u << pc)) | (uint32_t)(now != 0) << pc;
   c->settled = false;
 }
 
-static uint64_t midi_chord_age(const le_lx_midi_chord* c, int pc) {
+static uint64_t midi_chord_age(const le_lx_midi_notes* c,
+                               const uint64_t left[12], int pc) {
   if (c->held >> pc & 1) return 0;
-  const uint64_t age = c->at - c->left[pc];
+  const uint64_t age = c->at - left[pc];
   return age < LE_LX_CHORD_FADED ? age : LE_LX_CHORD_FADED;
 }
 
 /* A chord with no third takes the one heard last, the major one if neither was.
  */
-static bool midi_chord_minor(const le_lx_midi_chord* c, int root) {
-  return midi_chord_age(c, (root + 3) % 12) <
-         midi_chord_age(c, (root + 4) % 12);
+static bool midi_chord_minor(const le_lx_midi_notes* c, const uint64_t left[12],
+                             int root) {
+  return midi_chord_age(c, left, (root + 3) % 12) <
+         midi_chord_age(c, left, (root + 4) % 12);
 }
 
-void le_lx_midi_chord_update(le_lx_midi_chord* c) {
+static inline void midi_chord_update(le_lx_midi_notes* c, le_lx_midi_chord* t) {
   if (c->settled) {
     c->at++;
     return;
   }
   const unsigned held = c->held;
-  const int n = __builtin_popcount(held);
+  const int n = c->count;
   if (n > 6) {
     c->type = LE_LX_CHORD_NONE;
     c->root = 0;
     return;
   }
-  const unsigned used =
-      n > 4 && c->more > 0 ? midi_chord_best(held, c->doubled) : c->best[held];
-  const int type = c->shapes[used] & 15, root = c->shapes[used] >> 4;
+  /* Three of five or six notes have a name only when they are a major or minor
+   * chord. */
+  const unsigned used = n <= 4 || c->more == 0 ? t->best[held]
+                        : t->triads[held] == 0 ? 0
+                                               : midi_chord_best_kept(c);
+  const int type = t->shapes[used] & 15, root = t->shapes[used] >> 4;
   for (unsigned s = c->heldBefore & ~held; s != 0; s &= s - 1)
-    c->left[__builtin_ctz(s)] = c->at;
-  c->heldBefore = (uint16_t)held;
+    t->left[__builtin_ctz(s)] = c->at;
+  c->heldBefore = held;
   c->at++;
 
   const bool sameRoot = root == c->root,
@@ -186,20 +247,34 @@ void le_lx_midi_chord_update(le_lx_midi_chord* c) {
     if (type == LE_LX_CHORD_NONE && c->type != LE_LX_CHORD_NONE) return;
     if (named) {
       c->type = type;
-      c->word = chord_word(type, root, midi_chord_minor(c, root));
+      c->word = chord_word(type, root, midi_chord_minor(c, t->left, root));
     }
-    c->accepted = (uint16_t)held;
+    c->accepted = held;
     return;
   }
   /* Letting go of a note does not name a new chord. */
-  const bool added = (used & ~(unsigned)c->accepted) != 0;
+  const bool added = (used & ~c->accepted) != 0;
   c->settled = !added || type == LE_LX_CHORD_NONE ||
                (sameRoot && (type == c->type || !richer));
   if (c->settled) return;
   c->type = type;
   c->root = root;
-  c->word = chord_word(type, root, midi_chord_minor(c, root));
-  c->accepted = (uint16_t)(sameRoot ? held : used);
+  c->word = chord_word(type, root, midi_chord_minor(c, t->left, root));
+  c->accepted = sameRoot ? held : used;
+}
+
+/* Takes [count] messages (LE_LX_CHORD_MSG_*) in order. */
+void le_lx_midi_chord_run(le_lx_midi_chord* c, const uint16_t* msgs,
+                          int count) {
+  le_lx_midi_notes now = c->now;
+  for (int i = 0; i < count; i++) {
+    if (msgs[i] & LE_LX_CHORD_MSG_HOLD)
+      midi_chord_hold(&now, c, msgs[i] & 127,
+                      (msgs[i] & LE_LX_CHORD_MSG_ON) != 0);
+    if (msgs[i] & LE_LX_CHORD_MSG_NAME) midi_chord_update(&now, c);
+  }
+  c->now = now;
+  c->word = now.word;
 }
 
 void le_lx_chord_tables_init(le_lx_chord_tables* t) {

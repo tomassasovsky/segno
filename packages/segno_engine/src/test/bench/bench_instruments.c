@@ -399,43 +399,47 @@ static void route_load_setup(le_engine* e, bench_capture* caps, int32_t patch) {
 /* The MIDI a joint period carries. */
 typedef enum { kMidiNone, kMidiDense, kMidiBurst } midi_load;
 
-/* Note message [j] of [count] on one port: five or six keys of a wide chord
- * down, two of them an octave apart, one of them changing with every message, and all of them up at the
- * end, so the next port's notes change the chord too. Every one of these
- * names the chord again, from as many notes as it ever sorts out. */
-static void bench_chord_note(le_midi_sink* sink, int32_t j, int32_t count,
-                             size_t k) {
-  static const uint8_t keys[7] = {60, 61, 64, 67, 70, 72, 74};
-  const int32_t last = count - 6;
-  int32_t key;
-  int on;
-  if (j < 6) {
-    key = j;
-    on = 1;
-  } else if (j < last) {
-    /* up goes the oldest, down goes the one that was up */
-    on = (j & 1) != 0;
-    key = ((j - 6) / 2 + (on ? 6 : 0)) % 7;
-  } else {
-    key = ((last - 6) / 2 + (j - last)) % 7;
-    on = 0;
+/* A burst's note messages on one port, below 0 for a Note Off: seven keys go
+ * down, then a loop of 24 presses and releases runs, in which every message
+ * changes the chord and leaves five or six different notes with some doubled
+ * (the most work a note can make), and at the end all keys go up, so the next
+ * port's do the same. Of a period's 1024, 928 change the chord and 936 leave
+ * such notes. */
+enum { kChordNotes = 128 };
+static void bench_chord_notes(int8_t notes[kChordNotes]) {
+  static const int8_t keys[7] = {48, 67, 63, 60, 76, 62, 52};
+  static const int8_t loop[24] = {58, 64,  -76, -63, 51,  -58, 70,  76,
+                                  -52, -51, 75, 52,  51,  -70, 58,  -51,
+                                  -52, -58, 70, 52,  -64, -75, 63,  -70};
+  int8_t down[128] = {0};
+  int n = 0, held = 0;
+  for (int at = 0; n < kChordNotes; ++at) {
+    int8_t note = at < 7 ? keys[at] : loop[(at - 7) % 24];
+    if (n + held + 2 > kChordNotes) { /* a key up for each message left */
+      for (note = 0; !down[note];) ++note;
+      note = (int8_t)-note;
+    }
+    down[note > 0 ? note : -note] = note > 0;
+    held += note > 0 ? 1 : -1;
+    notes[n++] = note;
   }
-  le_midi_sink_push(sink, on ? 0x90 : 0x80, keys[key], on ? 100 : 0, k);
 }
 
 /* One period's MIDI, queued before the callback (untimed: the MIDI threads
  * and the control thread carry the posting): `per_port` messages on every
  * port, cycling Note On, Note Off, CC 7 and CC 20 at 0, and `control`
- * control note-offs. With [chords] the notes keep naming a new set of chord
- * notes instead (bench_chord_note). */
+ * control note-offs. With [chords] the notes are those (bench_chord_notes)
+ * instead. */
 static void route_load_post(le_engine* e, bench_capture* caps, size_t k,
-                            int32_t per_port, uint32_t control, int chords) {
+                            int32_t per_port, uint32_t control,
+                            const int8_t* chords) {
   for (int32_t p = 0; p < kRoutePorts; ++p) {
     for (int32_t i = 0; i < per_port; ++i) {
       const uint8_t note = (uint8_t)(60 + (i % 40));
-      if (chords && i % 4 < 2) {
-        bench_chord_note(&caps[p].sink, i / 4 * 2 + i % 4, (per_port + 1) / 2,
-                         k);
+      if (chords != NULL && i % 4 < 2) {
+        const int8_t key = chords[i / 4 * 2 + i % 4];
+        le_midi_sink_push(&caps[p].sink, key > 0 ? 0x90 : 0x80,
+                          (uint8_t)(key > 0 ? key : -key), 100, k);
         continue;
       }
       switch (i % 4) {
@@ -500,6 +504,8 @@ static stats run_joint(const bench_opts* o, int32_t patch, int32_t voices,
                          : midi == kMidiDense ? 4
                                               : 0;
   const uint32_t control = midi == kMidiBurst ? 256u : midi == kMidiDense ? 8u : 0u;
+  int8_t chord_notes[kChordNotes];
+  bench_chord_notes(chord_notes);
   const size_t periods = (size_t)(o->seconds * o->rate / o->period);
   double* t = (double*)malloc(sizeof(double) * (periods ? periods : 1));
   le_snapshot* snap = (le_snapshot*)calloc(1, sizeof(le_snapshot));
@@ -507,7 +513,7 @@ static stats run_joint(const bench_opts* o, int32_t patch, int32_t voices,
   rt_enter();
   for (size_t k = 0; k < periods; ++k) {
     route_load_post(r.e, caps, k, per_port, control,
-                    chords && midi == kMidiBurst);
+                    chords && midi == kMidiBurst ? chord_notes : NULL);
     const double a = now_us();
     le_engine_process(r.e, r.out, r.in, (uint32_t)o->period);
     head_period(heads, lanes, kLanesPerTrack, frames, base, o->period, 8.0, acc);

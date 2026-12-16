@@ -81,7 +81,7 @@ static void test_chords_midi_matches_the_reference(void) {
   le_chords_destroy(c);
 }
 
-static int32_t chord_midi_now(const le_chords* c) {
+static int32_t chord_midi_now(le_chords* c) {
   return le_chord_of(le_chords_now(c), LE_CHORD_MIDI);
 }
 
@@ -130,6 +130,24 @@ static void test_chords_midi_holds_the_last_chord(void) {
   CHECK(named[0] == CHORD_MAJ(3));
   CHECK(named[1] == CHORD_MAJ(3));
   CHECK(named[2] == CHORD_MIN(3));
+  /* F, A, A#, D, D# and E with a second D and F: two of them clash the same,
+   * and how their sums round says which is left out. */
+  static const uint8_t kSame[8] = {69, 76, 74, 53, 75, 62, 65, 58};
+  le_chords* same = le_chords_create(48000);
+  for (int i = 0; i < 8; ++i) le_chords_midi(same, 0, 0x90, kSame[i], 100);
+  CHECK(chord_midi_now(same) == CHORD_MAJ(0));
+  le_chords_destroy(same);
+  /* More messages between two reads than the 256 that can wait. */
+  le_chords* many = le_chords_create(48000);
+  for (int i = 0; i < 3; ++i) le_chords_midi(many, 0, 0x90, kC[i], 100);
+  for (int i = 0; i < 600; ++i) {
+    le_chords_midi(many, 1, i % 2 ? 0x80 : 0x90, 62, 100);
+  }
+  CHECK(chord_midi_now(many) == CHORD_MAJ(3));
+  le_chords_midi_gone(many, 0);
+  for (int i = 0; i < 3; ++i) le_chords_midi(many, 0, 0x90, kAm[i], 100);
+  CHECK(chord_midi_now(many) == CHORD_MIN(0));
+  le_chords_destroy(many);
   for (int i = 0; i < 3; ++i) {
     le_chords_midi(c, 1, 0x90, (uint8_t)(i == 0 ? 60 : i == 1 ? 65 : 69), 100);
   }

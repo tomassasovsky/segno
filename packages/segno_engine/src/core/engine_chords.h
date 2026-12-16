@@ -6,8 +6,9 @@
  * (le_chords_ask). While an input is asked for, the audio thread copies it,
  * after its trim and before any effect, into a lock-free ring; a worker
  * brings it to 48 kHz and names its chord. MIDI's is named on the audio
- * thread as each note arrives, whether or not it is asked for, so notes held
- * before a Harmonizer turns to MIDI count.
+ * thread from every message in order, once the block's are in
+ * (le_chords_now), whether or not it is asked for, so notes held before a
+ * Harmonizer turns to MIDI count.
  *
  * Every chain reads the chords of all the sources from its musical time
  * (le_fx_tempo::chords), packed LE_CHORD_BITS a source, and a capture logs
@@ -77,8 +78,9 @@ void le_chords_midi(le_chords* c, int32_t port, uint8_t status, uint8_t data1,
  * stays, as when they are let go. */
 void le_chords_midi_gone(le_chords* c, int32_t port);
 
-/* The chords now, packed. */
-uint32_t le_chords_now(const le_chords* c);
+/* The chords now, packed: MIDI's is named here, from every message since the
+ * last call, in order. */
+uint32_t le_chords_now(le_chords* c);
 
 #ifdef __cplusplus
 }

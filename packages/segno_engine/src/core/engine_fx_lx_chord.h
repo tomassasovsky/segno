@@ -22,29 +22,50 @@
 
 #define LE_LX_CHORD_RATE 48000
 
-typedef struct le_lx_midi_chord {
+/* One message about a note: the note, and what it does. */
+enum {
+  LE_LX_CHORD_MSG_ON = 1 << 7,   /* pressed; else let go */
+  LE_LX_CHORD_MSG_HOLD = 1 << 8, /* the note's state changes */
+  LE_LX_CHORD_MSG_NAME = 1 << 9, /* the chord is named again after it */
+};
+
+/* What changes from note to note. A run of messages keeps it in registers. */
+typedef struct le_lx_midi_notes {
   /* The notes held now, and the ones the last update saw. */
-  uint16_t held, heldBefore; /* pitch classes, bit 0 is A */
-  float doubled[12];         /* how many notes of each pitch class */
-  int more;                  /* pitch classes with more than one */
-  uint16_t accepted; /* the pitch classes the current chord was named from */
-  uint64_t at, left[12]; /* updates so far, and the one before each pitch class
-                            was let go */
+  uint32_t held, heldBefore; /* pitch classes, bit 0 is A */
+  int count;                 /* pitch classes held */
+  int more;                  /* the ones with more than one note */
+  uint64_t doubled; /* how many notes of each pitch class, 4 bits each */
+  /* How much each pitch class clashes with the held ones, in tenths, times 16,
+   * plus what puts the lower of two equals above: 16 bits each, right while six
+   * or fewer are held. */
+  uint64_t clash[3];
+  uint32_t accepted; /* the pitch classes the current chord was named from */
+  uint64_t at;       /* updates so far */
   bool
       settled; /* another update with the same notes changes nothing but [at] */
   int type, root; /* the last chord named, root 0 is A */
   uint32_t word;
+} le_lx_midi_notes;
+
+typedef struct le_lx_midi_chord {
+  le_lx_midi_notes now;
+  uint64_t left[12]; /* the update before each pitch class was let go */
+  uint32_t word;     /* the chord, from [now] */
+  /* Tables. */
+  uint64_t from[12][3]; /* what a note of each pitch class adds to [clash] */
+  uint8_t pitch[128];   /* the pitch class of every note */
   uint8_t shapes[4096]; /* the type and root of every pitch class set */
   uint16_t
       best[4096]; /* what midi_chord_best makes of it when no note is doubled */
+  uint16_t triads[4096]; /* the roots of the major and minor chords in it */
 } le_lx_midi_chord;
 
 void le_lx_midi_chord_init(le_lx_midi_chord* c);
-/* A note 0 to 127 is pressed, or let go after it was pressed. */
-void le_lx_midi_chord_hold(le_lx_midi_chord* c, int note, bool on);
-/* Names the chord again. Call after every message about a note, also one that
- * changed nothing: the order the notes came in decides the chord. */
-void le_lx_midi_chord_update(le_lx_midi_chord* c);
+/* Takes [count] messages about notes, LE_LX_CHORD_MSG_* and the note, in order.
+ * A message that changes nothing still names the chord again: the order the
+ * notes came in decides it. */
+void le_lx_midi_chord_run(le_lx_midi_chord* c, const uint16_t* msgs, int count);
 
 enum {
   LE_LX_CD_BLOCK = 64,
