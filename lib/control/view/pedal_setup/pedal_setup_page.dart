@@ -18,6 +18,7 @@ import 'package:segno/control/view/pedal_setup/pedal_choice_picker.dart';
 import 'package:segno/control/view/pedal_setup/pedal_color_dialog.dart';
 import 'package:segno/control/view/pedal_setup/pedal_led_editor.dart';
 import 'package:segno/control/view/pedal_setup/pedal_setup_map.dart';
+import 'package:segno/control/view/pedal_setup/touch_test_page.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
@@ -1018,6 +1019,16 @@ class _ContextTabs extends StatelessWidget {
             height: _height,
           ),
         ],
+        // THROWAWAY (test/pedals-touch-sizes): the SEG-197 size check.
+        SizedBox(width: context.spacing.md),
+        LoopOutlinedButton(
+          key: const Key('pedal_setup_touch_test'),
+          width: _width,
+          label: 'Touch test',
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => const TouchTestPage()),
+          ),
+        ),
       ],
     );
   }
