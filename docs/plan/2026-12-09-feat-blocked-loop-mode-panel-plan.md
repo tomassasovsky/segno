@@ -125,6 +125,11 @@ shows that cause instead of switching.
   under the engine facts above. Multi now takes one length only, and Sync
   and Band take 1/2, 1, 2 or 4 times the timing track. The gate and
   `le_engine_looper_mode_unfit` share `le_mode_span_fits`, so both follow it.
+- The same rule can refuse the Undo in Sync or Band: with lengths 1, 4, 4
+  and the timing on track 1, clearing track 1 hands the timing to track 2,
+  and one quarter of it does not fit back. From Multi, Sync and Band the
+  panel therefore says "switch to Free and press Undo". From Song and Free
+  it still names the mode in force.
 - The lengths panel's title is "Multi cannot start with these lengths", not
   "Multi needs every track the same length": when it was written the engine
   took whole multiples in Multi (4 and 8 bars fit), and one title serves

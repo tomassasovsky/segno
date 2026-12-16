@@ -1957,6 +1957,7 @@
     "loopModeLengthsTitle": "{mode} no puede empezar con estas duraciones",
     "loopModeLengthsBody": "{count, plural, =1{{tracks} no encaja con las demás pistas. Al borrarla, {mode} puede empezar y puedes grabarla de nuevo.} other{{tracks} no encajan con las demás pistas. Al borrarlas, {mode} puede empezar y puedes grabarlas de nuevo.}}",
     "loopModeLengthsUndo": "{count, plural, =1{Para recuperarla, vuelve a {mode} y pulsa Deshacer.} other{Para recuperarlas, vuelve a {mode} y pulsa Deshacer.}}",
+    "loopModeLengthsUndoInFree": "{count, plural, =1{Para recuperarla, cambia a Free y pulsa Deshacer.} other{Para recuperarlas, cambia a Free y pulsa Deshacer.}}",
     "loopModeLengthsFix": "Borrar {tracks} y cambiar",
     "loopModeLengthsFixMany": "Borrar {count} pistas y cambiar",
     "loopModeLengthSeconds": "{seconds} s",

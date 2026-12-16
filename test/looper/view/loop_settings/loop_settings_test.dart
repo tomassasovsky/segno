@@ -1529,6 +1529,37 @@ void main() {
       expect(find.byKey(const Key('loop_mode_free_how')), findsNothing);
     });
 
+    testWidgets('the Undo the panel names is one the engine takes: Song and '
+        'Free take any length back, the other modes send it to Free', (
+      tester,
+    ) async {
+      blocked(
+        LooperMode.multi,
+        const LooperModeBlock(LooperModeGate.spans, channels: [0]),
+      );
+      blocked(
+        LooperMode.sync,
+        const LooperModeBlock(LooperModeGate.spans, channels: [0]),
+      );
+      await pump(tester, state: lengths);
+      for (final (current, target, undo) in [
+        (LooperMode.song, LooperMode.multi, 'switch back to Song and press'),
+        (LooperMode.free, LooperMode.multi, 'switch back to Free and press'),
+        (LooperMode.sync, LooperMode.multi, 'switch to Free and press Undo.'),
+        (LooperMode.band, LooperMode.multi, 'switch to Free and press Undo.'),
+        (LooperMode.multi, LooperMode.sync, 'switch to Free and press Undo.'),
+      ]) {
+        states.add(inMode(lengths, current));
+        await tester.pumpAndSettle();
+        final card = find.byKey(Key('loop_mode_${target.name}'));
+        await tester.tap(card);
+        await tester.pumpAndSettle();
+        expect(find.textContaining(undo), findsOneWidget, reason: '$current');
+        await tester.tap(find.byKey(const Key('loop_mode_panel_keep')));
+        await tester.pumpAndSettle();
+      }
+    });
+
     testWidgets('lengths that do not fit: the panel names the track, Keep '
         'changes nothing, and the action clears it and switches', (
       tester,

@@ -4122,13 +4122,22 @@
     },
     "loopModeLengthsUndo": "{count, plural, =1{To get it back, switch back to {mode} and press Undo.} other{To get them back, switch back to {mode} and press Undo.}}",
     "@loopModeLengthsUndo": {
-        "description": "Loop mode panel: how a cleared track comes back. The mode is the one in force now.",
+        "description": "Loop mode panel: how a cleared track comes back. The mode is the one in force now, Song or Free.",
         "placeholders": {
             "count": {
                 "type": "int"
             },
             "mode": {
                 "type": "String"
+            }
+        }
+    },
+    "loopModeLengthsUndoInFree": "{count, plural, =1{To get it back, switch to Free and press Undo.} other{To get them back, switch to Free and press Undo.}}",
+    "@loopModeLengthsUndoInFree": {
+        "description": "Loop mode panel: how a cleared track comes back when the mode in force may no longer take its length. Free is the looper mode's name.",
+        "placeholders": {
+            "count": {
+                "type": "int"
             }
         }
     },

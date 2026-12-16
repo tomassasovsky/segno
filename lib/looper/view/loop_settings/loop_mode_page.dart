@@ -493,7 +493,16 @@ _PanelCopy _panelCopy(
         title: l10n.loopModeLengthsTitle(to),
         body: [
           l10n.loopModeLengthsBody(count, tracks, to),
-          l10n.loopModeLengthsUndo(count, from),
+          // Song and Free take back any length. The other modes may not:
+          // clearing the timing track leaves the rest to another one, which
+          // the cleared take need not fit.
+          switch (current) {
+            LooperMode.song ||
+            LooperMode.free => l10n.loopModeLengthsUndo(count, from),
+            LooperMode.multi ||
+            LooperMode.sync ||
+            LooperMode.band => l10n.loopModeLengthsUndoInFree(count),
+          },
           if (facts.anyPlaying) l10n.loopModeStopsLoops,
         ].join(' '),
         keep: l10n.loopModeKeepMode(from),

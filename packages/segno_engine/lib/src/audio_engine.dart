@@ -845,9 +845,8 @@ abstract interface class TempoControl {
 /// convention.
 ///
 /// MODE CHANGES WITH CONTENT (accepted design, slice 2): a change applies
-/// when the recorded spans fit the target — Multi needs whole multiples of
-/// the shortest take, Sync and Band whole multiples or the played divisions
-/// of the primary, Song and Free take anything — and nothing is capturing or
+/// when the recorded spans fit the target — Multi needs takes of one length,
+/// Sync and Band 1/2, 1, 2 or 4 times the primary, Song and Free take anything — and nothing is capturing or
 /// waiting on an armed action.
 /// Playing loops are stopped ahead of the switch; stopped loops stay stopped.
 /// No take is trimmed, repeated, stretched or padded to fit. Ask

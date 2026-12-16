@@ -81,7 +81,8 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
   switches.
   - Lengths: one row per recorded track with its bars, the tracks to clear
     outlined; "Clear TRACK 3 and switch". The cleared takes come back with
-    Undo after switching back, and the panel says so.
+    Undo after switching back to Song or Free, or after switching to Free
+    from the other modes, and the panel says so.
   - A take or a count-in: "Stop the take and switch to Sync" ends it as the
     record control's Stop does (the take is kept). The panel reads
     "Finishing the take" until the take ends, then the mode switches.
