@@ -68,6 +68,25 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 ---
 
+## December 2026 Test an effect before adding it (SEG-217)
+
+- The effect library has a **Test** button beside each factory preset, single
+  effect and saved sound, when it adds to a live input or to a track, part or
+  All tracks that holds audio, and when it adds inside a rack on one of those.
+  Outputs and empty tracks have none.
+- A test plays where Add would put the effect and the library stays open.
+  Testing another takes its place. Stop, Back, Stage and leaving Effects put
+  the chain back. Choosing the tested row keeps the effect that is playing,
+  with no new write to the engine.
+- A test is a real chain edit marked by its slot ids (`FxTrial`, held by
+  `FxChainPersistence`). `project`, which settings and session saves go
+  through, leaves it out, so a save or a power cut during a test keeps the
+  chain from before it. A take recorded during a test keeps what was heard.
+- The status line says why a test is silent: effects off, Hear live off or on
+  Auto, muted in the Mixer, or the track stopped.
+
+---
+
 ## December 2026 A Bounce that waits for an effect tail keeps what it needs (SEG-213)
 
 A Bounce over a track whose effects still sound waits up to 8 s before it goes
@@ -82,6 +101,8 @@ released its state too early. No app screen calls Bounce yet.
   Bounce's result. It now reads as not ready until the Bounce goes in.
 - **Lane count.** The track's lane count is refused while the Bounce waits, as
   it already was while a lane change was on its way.
+
+---
 
 ## December 2026 Bounce and file renders follow a tempo change (SEG-212)
 
@@ -102,6 +123,8 @@ calls Bounce or Save selected yet.
 - **A Bounce that re-clocks a lone take** makes its length the recorded one. It
   kept the old take's, so after a tempo change and back the result played at
   the wrong speed. Its Undo restores the loop and the recorded tempo.
+
+---
 
 ## December 2026 Loops from two tempos switch between Multi, Sync and Band (SEG-209)
 

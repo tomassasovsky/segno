@@ -49,6 +49,9 @@ void main() {
     settings = _Settings();
     persistence = _Persistence();
     when(() => persistence.inputRestoreFailed).thenReturn(false);
+    when(() => persistence.trialsAt(any())).thenReturn(const []);
+    when(() => persistence.withoutTrials(any(), any()))
+        .thenAnswer((call) => call.positionalArguments[1] as List<TrackEffect>);
     when(() => persistence.beginPending()).thenAnswer((_) => Object());
     when(() => persistence.finishPending(any())).thenReturn(null);
     when(() => persistence.retainConfirmed(any(), settings)).thenReturn(null);
