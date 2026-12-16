@@ -494,7 +494,8 @@ class _ControlView extends StatelessWidget {
 }
 
 /// A number: the panel slider over the parameter's range, on its scale.
-/// Moving drafts it, letting go writes it, Back mid-edit drops it.
+/// Moving drafts it, letting go writes it, Back mid-edit drops it, and a
+/// double tap writes the device's own default.
 class _Slider extends StatelessWidget {
   const new({
     required this.control,
@@ -531,6 +532,8 @@ class _Slider extends StatelessWidget {
       onChangeEnd: (p) =>
           unawaited(cubit.commit(control.parameter, _valueAt(p))),
       onEditCancel: (_) => cubit.cancel(),
+      onDoubleTap: () =>
+          unawaited(cubit.commit(control.parameter, parameter.defaultValue)),
     );
   }
 }

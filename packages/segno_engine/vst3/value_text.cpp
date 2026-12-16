@@ -124,7 +124,8 @@ const char* const kPumperRates[] = {"Bar",   "1/2",  "1/2T", "1/4",  "1/4T", "1/
                                     "1/8T",  "1/16", "1/16T", "1/32", "1/32T"};
 const char* const kSlicerPatterns[] = {
     "AABB",   "ABCC",   "AACD",  "ABC_",  "A_C_", "A_CC",   "A___C___", "ABcccc", "AAccdd",
-    "AB__dd", "AA__dd", "ABC<",  "AB_<",  "AA_<", "A_B_C<", "AB<<",     "<<<<"};
+    "AB__dd", "AA__dd", "ABC<",  "AB_<",  "AA_<", "A_B_C<", "AB<<",     "<<<<",
+    "AABB Fd1", "AABB Fd2", "AABB Fd3"};
 const char* const kSlicerSteps[] = {"1/4",   "1/4T", "1/8",   "1/8T", "1/16",
                                     "1/16T", "1/32", "1/32T", "1/64"};
 const char* const kLfoRates[] = {"8/4", "6/4",  "5/4", "4/4", "3/4",  "1/1T", "1/2", "1/4D",
@@ -141,7 +142,8 @@ const char* const kModModes[] = {"CHORUS", "PHASER", "FLANGER", "Tremolo"};
 const char* const kRooms[] = {"HALL",          "STADIUM",       "ROOM",          "BOX",
                               "BOOTH",         "CLUB",          "ROOM",          "SMALL CHAMBER",
                               "Med CHAMBER",   "LARGE CHAMBER", "SMALL STUDIO",  "LARGE STUDIO",
-                              "SCORING STAGE", "PHILHARMONIC",  "CONCERT HALL",  "CHURCH"};
+                              "SCORING STAGE", "PHILHARMONIC",  "CONCERT HALL",  "CHURCH",
+                              "OPERA HOUSE",   "VINTAGE 1",     "VINTAGE 2"};
 const char* const kNotes[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
 const char* const kScaleTypes[] = {"Major",  "Minor",   "Harm Min", "Melo Min",  "Dorian",
                                    "Phrygian", "Lydian", "Mixo",    "Locrian",   "Chromatic",
@@ -152,6 +154,8 @@ const char* const kWhammyRanges[] = {"-1 oct", "+1 oct"};
 const char* const kOffOn[] = {"Off", "On"};
 const char* const kEqLayouts[] = {"Shelves", "Bells, cuts", "Bells"};
 const char* const kVoicings[] = {"Amp", "Studio Dist"};
+const char* const kTrackings[] = {"Unworried", "Default", "Selective", "Picky", "Blind"};
+const char* const kAudioTypes[] = {"Very Low", "Low", "Mid", "High", "Very High"};
 const char* const kHarmonyModes[] = {"Auto", "Scale"};
 const char* const kChordSources[] = {"Input 1", "Input 2", "Input 3", "Input 4", "MIDI"};
 const char* const kHarmonyIntervals[] = {"+Oct", "+7th", "+6th", "+5th", "+4th", "+3rd", "+2nd",
@@ -185,6 +189,8 @@ std::string choiceName(const char* key, int i) {
       {"room", [](int k) { return at(kRooms, k); }},
       {"scale_root", [](int k) { return at(kNotes, k); }},
       {"scale_type", [](int k) { return at(kScaleTypes, k); }},
+      {"tracking", [](int k) { return at(kTrackings, k); }},
+      {"audio_type", [](int k) { return at(kAudioTypes, k); }},
       {"oct_high_mode", [](int k) { return at(kOffOn, k); }},
       {"layout", [](int k) { return at(kEqLayouts, k); }},
       {"harm_mode", [](int k) { return at(kHarmonyModes, k); }},

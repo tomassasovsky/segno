@@ -159,7 +159,8 @@ void segno_fx_slot_rearm(segno_fx_slot* s, uint32_t clock) {
 }
 
 int32_t segno_fx_slot_latency(const segno_fx_slot* s) {
-  return le_fx_added_latency(s->fx, s->at, s->types[s->at], s->sr);
+  return le_fx_added_latency(s->fx, s->at, s->types[s->at], s->sr,
+                             s->params[s->at]);
 }
 
 int32_t segno_fx_width(int32_t type) {
@@ -184,7 +185,15 @@ int32_t segno_fx_latency(int32_t type, int32_t sr) {
   const segno_fx_slot_config c = {.type = type, .sr = sr, .level = 1.0f, .enabled = 1};
   segno_fx_slot* s = segno_fx_slot_new(&c);
   if (s == NULL) return 0;
-  const int32_t latency = segno_fx_slot_latency(s);
+  int32_t latency = segno_fx_slot_latency(s);
+  if (type == LE_FX_SMART_TUNE) {
+    /* Its Audio Type (row 5, five positions) sets the delay. */
+    for (int k = 0; k < 5; ++k) {
+      s->params[s->at][5] = (float)k / 4.0f;
+      const int32_t l = segno_fx_slot_latency(s);
+      if (l > latency) latency = l;
+    }
+  }
   segno_fx_slot_free(s);
   return latency;
 }

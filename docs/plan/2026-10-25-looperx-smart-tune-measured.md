@@ -86,7 +86,7 @@ Smart Tune's screen shows Speed, Tracking, Scale Root, Scale Type, Audio Type an
 - **Picky and Blind.** These leave several steps uncorrected.
 - **Audio Type.** Changing it moves which steps tip.
 
-No rule in these captures explains them, so ours leaves both controls unmapped and the module reads partial.
+No rule in these captures explains them. Segno has run both controls since SEG-214 (2026-12-16), on the kernel that matches the Looper X.
 
 **The device's landing error.** The device lands up to 8 cents off the note. Ours lands on it.
 

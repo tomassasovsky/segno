@@ -10,7 +10,9 @@ import 'package:segno/theme/theme.dart';
 /// of the hue itself.
 ///
 /// Returns the chosen colour, or `null` when the editor is dismissed. The
-/// caller decides which state of which pedal the colour lands on.
+/// caller decides which state of which pedal the colour lands on, and
+/// [defaultColor] is what that state has on a fresh pedal: a double tap on a
+/// slider takes that part of it.
 ///
 /// HSV rather than three RGB channels: the thing a performer is choosing is a
 /// hue, and "more red" is not how anyone asks for one. Brightness is a real
@@ -18,20 +20,25 @@ import 'package:segno/theme/theme.dart';
 Future<PedalColor?> showPedalColorDialog(
   BuildContext context, {
   required PedalColor initial,
+  required PedalColor defaultColor,
 }) async {
   final surface = context.surface;
   return await showDialog<PedalColor>(
     context: context,
     barrierColor: surface.scrim.withValues(alpha: 0.86),
-    builder: (context) => _PedalColorDialog(initial: initial),
+    builder: (context) =>
+        _PedalColorDialog(initial: initial, defaultColor: defaultColor),
   );
 }
 
 class _PedalColorDialog extends StatefulWidget {
-  const new({required this.initial});
+  const new({required this.initial, required this.defaultColor});
 
   /// The colour the editor opens on.
   final PedalColor initial;
+
+  /// The colour the sliders go back to.
+  final PedalColor defaultColor;
 
   @override
   State<_PedalColorDialog> createState() => _PedalColorDialogState();
@@ -39,6 +46,7 @@ class _PedalColorDialog extends StatefulWidget {
 
 class _PedalColorDialogState extends State<_PedalColorDialog> {
   late HSVColor _value = _toHsv(widget.initial);
+  late final HSVColor _default = _toHsv(widget.defaultColor);
 
   /// The pen's panel.
   static const double _panelWidth = 1060;
@@ -101,6 +109,7 @@ class _PedalColorDialogState extends State<_PedalColorDialog> {
                                 width: _fieldsWidth,
                                 child: _ColorFields(
                                   value: _value,
+                                  defaultValue: _default,
                                   onChanged: (value) =>
                                       setState(() => _value = value),
                                 ),
@@ -176,10 +185,17 @@ class _ColorPreview extends StatelessWidget {
 
 /// Hue, Saturation and Brightness, one control each.
 class _ColorFields extends StatelessWidget {
-  const new({required this.value, required this.onChanged});
+  const new({
+    required this.value,
+    required this.defaultValue,
+    required this.onChanged,
+  });
 
   /// The colour being mixed.
   final HSVColor value;
+
+  /// The colour whose parts the sliders go back to.
+  final HSVColor defaultValue;
 
   /// Takes the colour with one of its three parts moved.
   final ValueChanged<HSVColor> onChanged;
@@ -198,6 +214,7 @@ class _ColorFields extends StatelessWidget {
           label: l10n.pedalColorHue,
           readout: l10n.pedalColorDegrees(value.hue.round()),
           value: value.hue / 360,
+          defaultValue: defaultValue.hue / 360,
           onChanged: (v) => onChanged(value.withHue((v * 360).clamp(0, 360))),
         ),
         const SizedBox(height: _controlGap),
@@ -206,6 +223,7 @@ class _ColorFields extends StatelessWidget {
           label: l10n.pedalColorSaturation,
           readout: l10n.pedalColorPercent((value.saturation * 100).round()),
           value: value.saturation,
+          defaultValue: defaultValue.saturation,
           onChanged: (v) => onChanged(value.withSaturation(v)),
         ),
         const SizedBox(height: _controlGap),
@@ -214,6 +232,7 @@ class _ColorFields extends StatelessWidget {
           label: l10n.pedalColorBrightness,
           readout: l10n.pedalColorPercent((value.value * 100).round()),
           value: value.value,
+          defaultValue: defaultValue.value,
           onChanged: (v) => onChanged(value.withValue(v)),
         ),
       ],
@@ -228,6 +247,7 @@ class _ColorControl extends StatelessWidget {
     required this.label,
     required this.readout,
     required this.value,
+    required this.defaultValue,
     required this.onChanged,
   });
 
@@ -242,6 +262,9 @@ class _ColorControl extends StatelessWidget {
 
   /// Its value along the rail, 0 to 1.
   final double value;
+
+  /// The value along the rail a double tap sets.
+  final double defaultValue;
 
   /// Moves it.
   final ValueChanged<double> onChanged;
@@ -293,6 +316,7 @@ class _ColorControl extends StatelessWidget {
             semanticLabel: label,
             onChanged: onChanged,
             onEditCancel: onChanged,
+            onDoubleTap: () => onChanged(defaultValue),
           ),
         ],
       ),

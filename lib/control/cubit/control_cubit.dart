@@ -973,6 +973,15 @@ class ControlCubit({
               }
             }
           }
+          // A tied parameter goes with the one that sets it, unless the
+          // gesture names it too.
+          for (final entry in parameters.entries.toList()) {
+            if (entry.key case final FxParamTarget target) {
+              if (_looper.fxTiedTarget(target) case final tied?) {
+                parameters.putIfAbsent(tied, () => entry.value);
+              }
+            }
+          }
           var applied = actionAccepted;
           if (held == false) {
             // A gesture's Released writes a shared value only when its Held
@@ -995,6 +1004,20 @@ class ControlCubit({
             for (final entry in _activationHolders.entries) {
               if (entry.value.containsKey(trigger)) {
                 activations[entry.key] = false;
+              }
+            }
+            // A parameter nothing else holds keeps its setting, and the one
+            // tied to it stays with it.
+            for (final target
+                in _parameterHolders.keys.whereType<FxParamTarget>().toList()) {
+              if (!_parameterHolders[target]!.containsKey(trigger) ||
+                  parameters.containsKey(target) ||
+                  _survivingParameter(target, excluding: trigger) != null) {
+                continue;
+              }
+              final tied = _looper.fxTiedTarget(target);
+              if (tied != null && !parameters.containsKey(tied)) {
+                _parameterHolders[tied]?.remove(trigger);
               }
             }
             for (final entry in _parameterHolders.entries) {
@@ -4848,11 +4871,7 @@ class ControlCubit({
     ControlValueTarget? replacing,
   }) {
     if (isClosed) return;
-    final now = switch (target) {
-      InstrumentParamTarget() => _owned.read(target),
-      OwnedValueTarget() => owned.read(target),
-      _ => _live.value(target),
-    };
+    final now = _valueNow(target, owned);
     if (now == null) return;
     onAdded(
       replacing != null
@@ -4862,6 +4881,37 @@ class ControlCubit({
             ),
     );
   }
+
+  /// Puts one of [parameter]'s two values, the [active] one or the other,
+  /// back where [addExternalParameter] starts it, at what its target holds
+  /// now, and hands [controls] with it to [onReset]. Nothing happens when the
+  /// target holds no value now.
+  void resetExternalParameter(
+    ExternalControls controls,
+    ExternalParameter parameter, {
+    required bool active,
+    required OwnedValueSnapshots owned,
+    required void Function(ExternalControls next) onReset,
+  }) {
+    if (isClosed) return;
+    final now = _valueNow(parameter.target, owned);
+    if (now == null) return;
+    onReset(
+      controls.withParameter(
+        active
+            ? parameter.copyWith(active: now)
+            : parameter.copyWith(inactive: now),
+      ),
+    );
+  }
+
+  /// What [target] holds now, or null when it holds no value.
+  double? _valueNow(ControlValueTarget target, OwnedValueSnapshots owned) =>
+      switch (target) {
+        InstrumentParamTarget() => _owned.read(target),
+        OwnedValueTarget() => owned.read(target),
+        _ => _live.value(target),
+      };
 
   /// Re-reads [ControlState.rig] from the looper and publishes it when it
   /// changed.

@@ -570,7 +570,8 @@ external int le_engine_discard_prepared_plugin(
 /// PLAYING or STOPPED, or a half of a length below 2; LE_ERR_CAPACITY when the
 /// result exceeds max_loop_frames or the pool has no slot; LE_ERR_MODE_MISMATCH
 /// when it would not fit the mode, a re-clock would leave a fractional bar
-/// count, or the track is the crowned Sync/Band primary of other content;
+/// count, the song plays at another tempo than the take was recorded at, or
+/// the track is the crowned Sync/Band primary of other content;
 /// LE_ERR_NOT_READY while the track captures, drains a layer, has an arm,
 /// launch, pending state, clock or lane command or an unfiled length edit,
 /// while the callback may still write its loop (a seam fold or punch tail), or
@@ -1495,7 +1496,8 @@ external void le_engine_process(
 );
 
 /// Consumes one completed Fade, Reverse, Speed, Transpose, length, Follow
-/// tempo or Pitch result. Returns NOT_READY before callback publication,
+/// tempo, Pitch or Bounce result. Returns NOT_READY before callback publication
+/// (a Bounce over a sounding effect tail lands only when the tail has ended),
 /// INVALID for an absent/consumed/retired id; otherwise OK and fills result.
 @ffi.Native<
   ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Uint64, ffi.Pointer<ffi.Int32>)
@@ -2121,8 +2123,10 @@ external int le_engine_set_instrument_routes(
 /// queues activation; LE_OK means accepted, not published. Await commandsSettled
 /// before depending on the count or importing. A prior count command retains
 /// its buffer lifetime through the end of the callback block. Shrinking refuses
-/// recoverable lanes. Retained routing and effects remain attached to their
-/// lane identities. User routing edits use the atomic mix transaction instead.
+/// recoverable lanes. A track with a Bounce still to land refuses any count
+/// (LE_ERR_INVALID), also once the commands settled. Retained routing and
+/// effects remain attached to their lane identities. User routing edits use the
+/// atomic mix transaction instead.
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Int32)>()
 external int le_engine_set_lane_count(
   ffi.Pointer<le_engine> engine,
@@ -3538,6 +3542,18 @@ external int le_fx_param_info(
   int type,
   int param,
   ffi.Pointer<le_fx_param_desc> out,
+);
+
+/// Reads the value each parameter of device `device` (LE_INST_DEVICE_*) starts
+/// at, in its le_<device>_param order, into `out`: `count` floats, exactly the
+/// device's parameter count. The same values le_engine_set_instrument_device
+/// gives a slot for NULL. A pure read, from any thread. Returns LE_OK or
+/// LE_ERR_INVALID (no such device, a wrong count or a NULL `out`).
+@ffi.Native<ffi.Int32 Function(ffi.Int32, ffi.Pointer<ffi.Float>, ffi.Int32)>()
+external int le_inst_device_defaults(
+  int device,
+  ffi.Pointer<ffi.Float> out,
+  int count,
 );
 
 /// Sets one switch (le_interface_control) of input or phantom group `index`
@@ -8200,8 +8216,8 @@ final class le_snapshot extends ffi.Struct {
   /// largest chain taken. The octaver adds LE_PV_LATENCY frames at
   /// 48 kHz (engine_fx.h; both PV and PSOLA modes); at any other rate its
   /// kernel runs at 48 kHz between two resamplers, whose filters add to it
-  /// (1188 frames at 44.1 kHz, 2568 at 96 kHz). The oversampled waveshapers
-  /// (Distortion, Vinyl) add 2 to 4 frames, depending on the rate (#1547).
+  /// (1188 frames at 44.1 kHz, 2568 at 96 kHz). The Distortion adds 2 to 4
+  /// frames, depending on the rate (#1547).
   /// The Degrade adds 7 at 96 kHz, where it runs at 48 kHz between
   /// half-bands.
   /// The Whammy, the Dual Octaver and the Studio Pitch Shift add 404 frames
@@ -9549,10 +9565,13 @@ final class le_track_snapshot extends ffi.Struct {
   external int capture_target_frames;
 
   /// Trailing (#1936): how many of the track's LE_VIZ_POINTS waveform buckets
-  /// hold the take in flight while RECORDING, 0 otherwise. Toward a target
-  /// the buckets span the target and fill from the left; without one they
-  /// span what is captured so far, the take compressing as it grows. When the
-  /// take closes, its shape is mapped onto the finished loop.
+  /// hold the take in flight while RECORDING, 0 otherwise. A defining take
+  /// fills them from the left: they span its target, or without one what is
+  /// captured so far, the take compressing as it grows. Over a master all of
+  /// them hold it, each frame at its place in the loop (SEG-202): they span
+  /// the target, which the take wraps at, or without one 1, 2, 4 or 8 loops
+  /// from the loop top, as many as the take has reached. When the take closes,
+  /// its shape is mapped onto the finished loop.
   @ffi.Int32()
   external int capture_viz_points;
 }

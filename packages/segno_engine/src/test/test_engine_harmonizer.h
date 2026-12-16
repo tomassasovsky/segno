@@ -514,7 +514,7 @@ static void test_harmonizer_delay_follows_the_tempo(void) {
   le_fx_defaults(LE_FX_HARMONIZER, p);
   p[5] = 0.0f; /* the lead alone */
   harm_run(p, PITCH_SR, x, y, NULL, n);
-  const int late = le_fx_added_latency(NULL, 0, LE_FX_HARMONIZER, PITCH_SR);
+  const int late = added_latency(NULL, 0, LE_FX_HARMONIZER, PITCH_SR);
   CHECK(late == 815);
   CHECK(harm_crest(y, 0, n) == 1000 + late);
   p[18] = 13.0f / 22.0f;
@@ -592,7 +592,7 @@ static void test_harmonizer_runs_at_every_rate(void) {
     free(x);
     free(y);
   }
-  CHECK(le_fx_added_latency(NULL, 0, LE_FX_HARMONIZER, 384000) == 0);
+  CHECK(added_latency(NULL, 0, LE_FX_HARMONIZER, 384000) == 0);
 }
 
 /* Switched on, the slot passes the dry input while the lead's delay fills,
@@ -611,7 +611,7 @@ static void test_harmonizer_switches_on_without_a_gap(void) {
     le_fx_state* fx = harm_state(sr);
     pitch_run_off_on(fx, LE_FX_HARMONIZER, p, sr, x, y, n, off, on);
     dyn_free(fx);
-    const int lat = le_fx_added_latency(NULL, 0, LE_FX_HARMONIZER, sr);
+    const int lat = added_latency(NULL, 0, LE_FX_HARMONIZER, sr);
     int run = 0, longest = 0;
     for (int i = on; i < on + lat + 4 * pitch_fade_frames(sr); ++i) {
       run = fabsf(y[i]) < 1e-3f ? run + 1 : 0;

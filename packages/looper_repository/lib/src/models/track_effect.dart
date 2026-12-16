@@ -266,6 +266,7 @@ class FxParamInfo extends Equatable {
     this.steps = 0,
     this.curve = FxParamCurve.linear,
     this.off = FxParamOff.none,
+    this.heard = true,
   }) : _source = null;
 
   new _fromEngine(engine.FxParamInfo p)
@@ -281,6 +282,7 @@ class FxParamInfo extends Equatable {
         engine.FxParamOff.atMin => FxParamOff.atMin,
         engine.FxParamOff.atMax => FxParamOff.atMax,
       },
+      heard = p.heard,
       _source = p;
 
   /// The engine descriptor this mirrors, kept so the mapping below does not
@@ -313,6 +315,9 @@ class FxParamInfo extends Equatable {
 
   /// Where the parameter turns its effect off.
   final FxParamOff off;
+
+  /// Whether the parameter reaches the sound (see the engine's `heard`).
+  final bool heard;
 
   /// Whether [setting] is where the effect is off.
   bool isOffAt(double setting) => switch (off) {
@@ -443,7 +448,8 @@ enum TrackEffectType {
   /// builds it since #1737 and #1743; chains saved with it keep it.
   distortion(17),
 
-  /// The Looper X's vinyl (#887 part 7).
+  /// The Looper X's vinyl, matched to its output (SEG-206), then a 5 Hz
+  /// high-pass that takes out the DC offset the pedal's carries. No latency.
   vinyl(18),
 
   /// The Looper X's degrade, matched to its output (SEG-130). No latency at

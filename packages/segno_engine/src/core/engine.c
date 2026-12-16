@@ -580,6 +580,7 @@ static int le_engine_reset_material(le_engine* engine,
     tr->span_clock = 0;
     store_i32(&tr->a_span_clock, 0);
     store_i32(&tr->a_back_lap, 0);
+    store_i32(&engine->a_bounce_lap[t], 0);
     store_i32(&tr->a_undo_depth, 0);
     store_i32(&tr->a_clear_restore, 0);
     store_i32(&tr->a_redo_depth, 0);

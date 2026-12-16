@@ -1436,6 +1436,20 @@ typedef struct {
   int32_t layer_seq; /* PEEL: the consumed LAYER's seq, which its undo gives
                       * back to the re-inserted LAYER */
   uint64_t start_iter;
+  /* BOUNCE only (SEG-212): the side's place in a song whose tempo changes.
+   * `lap` is the loop length it counts its laps against (le_track_lap), 0
+   * without a shared loop. For an empty side it is the a_back_lap of the take
+   * cleared before the Bounce. `over_lap` and `over_clock` are the lap of the
+   * take installed in its place and the clock at that moment, 0 when that
+   * was an empty track: that take is live again whenever this entry is the
+   * next one, so its lap then and now tells what moved in between
+   * (le_bounce_side_lap). rec_len and rec_bpm are the recorded reference
+   * (le_tempo_latch) when this side was filed. */
+  int32_t lap;
+  int32_t over_lap;
+  int32_t over_clock;
+  int32_t rec_len;
+  float rec_bpm;
 } le_hist_entry;
 
 /* Keep it an initializer rather than member assignments: aggregate init
@@ -1880,9 +1894,10 @@ typedef struct le_track {
    * and moved with every change of the shared loop's length that keeps the
    * tempo (le_back_laps_move), so the take returns at its own ratio to the
    * song. An EMPTY track has at most one such take: its clear point or its
-   * undone base. A new loop replaces it: the take's frames then count against
-   * that one. 0 until a shared loop runs. It sits in the padding before
-   * start_iter, so it moves no other field (#1374). */
+   * undone base (an undone Bounce has a_bounce_lap). A new loop replaces it:
+   * the take's frames then count against that one. 0 until a shared loop
+   * runs. It sits in the padding before start_iter, so it moves no other
+   * field (#1374). */
   _Atomic int32_t a_back_lap;
   uint64_t start_iter; /* loop_iteration when this track's recording began,
                         * or a lap at or below 0 with the same residue modulo
@@ -2251,7 +2266,7 @@ typedef struct le_record_timing_readback {
  * the drain that applies the command, written by the audio thread into this
  * control-allocated record and published by a_done (release). base0 is the
  * source's clock position at the top of the iteration the freeze lands in;
- * render frame f reads le_head_index({reversed, offset, 1}, base0 + f, len):
+ * render frame f reads le_head_index({reversed, offset, 1}, base0 + f, span):
  * the live head's law with Speed removed (plan 4.6). */
 /* What LE_CMD_BOUNCE / LE_CMD_BOUNCE_RECOVER install (#1202, Part 4a): one
  * control-allocated bundle per request, retained until its callback outcome
@@ -2265,11 +2280,26 @@ enum { LE_BOUNCE_APPLY = 0, LE_BOUNCE_UNDO = 1, LE_BOUNCE_REDO = 2 };
  * output level below which the tail counts as gone (-80 dBFS). */
 #define LE_BOUNCE_TAIL_MAX_SECONDS 8
 #define LE_BOUNCE_TAIL_QUIET 1.0e-4f
+
+/* What a finished render's length is measured against (SEG-212): the span a
+ * source that follows the tempo played over in it. That source's span now
+ * tells how far the tempo has moved since (le_render_ref_lap). span 0: no
+ * source follows the tempo. `lap` is the answer a Bounce was admitted with, 0
+ * when that was the clock: it stands once the source has changed. */
+typedef struct le_render_ref {
+  int32_t channel;
+  int32_t span;
+  uint32_t audio_rev;
+  int32_t lap;
+} le_render_ref;
+
 typedef struct le_bounce_bundle {
   int32_t channel;
   int32_t op;         /* LE_BOUNCE_APPLY / _UNDO / _REDO */
   le_hist_entry target; /* slot -1 with state EMPTY = install an empty track */
-  int32_t reclock_to; /* > 0: the master becomes this length (keeps running) */
+  int32_t reclock_to; /* > 0: the master becomes this length (keeps running),
+                       * at the tempo `target` was made at (le_bounce_master) */
+  le_render_ref render; /* APPLY: the tempo the render was made at */
   int32_t has_mix;
   le_mix_settings mix; /* the destination's topology and mix */
   struct le_prepared_fx* lane_fx;
@@ -2279,6 +2309,7 @@ typedef struct le_bounce_bundle {
    * collect files as history. track_select_slot never hands it, or
    * target.slot, out while the bundle is in flight. */
   int32_t out_slot;
+  int32_t receipt; /* control-written at post: the index in e->receipts */
   /* Callback-written when the install waited for a tail: the state the
    * track had before the Bounce stopped it, which Undo restores. */
   int32_t parked;
@@ -2286,9 +2317,21 @@ typedef struct le_bounce_bundle {
   _Atomic int32_t a_result; /* 1 while pending, then LE_OK / LE_ERR_NOT_READY */
 } le_bounce_bundle;
 
+/* Whether [b] is posted and the callback has neither installed nor refused it
+ * (control thread). a_commands_published cannot answer this: it passes the
+ * Bounce's command in the block that dequeues it, while the install may wait
+ * there for a tail (le_track.bounce_parked). */
+static inline int le_bounce_pending(le_bounce_bundle* b) {
+  return b != NULL &&
+         atomic_load_explicit(&b->a_result, memory_order_acquire) == 1;
+}
+
+/* `len` is the take's recorded length and `span` the song frames it plays over
+ * (le_track_play_span): base0 and offset count in the span, so a take that
+ * follows the tempo reads as it sounds. */
 typedef struct le_render_freeze_src {
   int64_t base0;
-  int32_t reversed, offset, len, slot, state;
+  int32_t reversed, offset, len, span, slot, state;
   float fade;
   uint32_t audio_rev;
 } le_render_freeze_src;
@@ -3098,6 +3141,11 @@ struct le_engine {
    * a switch into Free or Song): what every a_back_lap counts on until a loop
    * runs again (SEG-211). */
   _Atomic int32_t a_dormant_len;
+  /* a_back_lap for the Bounce result a Redo would bring back to an EMPTY
+   * track. It has its own, because an Undo may bring back the take cleared
+   * before that Bounce instead. A track has at most one such Redo: a Clear
+   * drops the Redo branch. */
+  _Atomic int32_t a_bounce_lap[LE_MAX_TRACKS];
   double retime_frac;
   uint32_t bypass_posted;
   int32_t bypass_pending;
@@ -3475,7 +3523,10 @@ struct le_engine {
    * RECORDS (le_capture_viz_tap) and mapped onto the finished loop when the
    * take closes (le_capture_viz_settle). cap_viz_width is the frames each
    * bucket covers: the target's 512th toward a known end, else
-   * LE_CAP_VIZ_WIDTH0, doubling as a free take outgrows the buckets.
+   * LE_CAP_VIZ_WIDTH0, or the loop's 512th over a master, doubling as the
+   * take outgrows the buckets. cap_viz_origin is where the take's first frame
+   * draws, in frames from the first bucket: 0 for a defining take, its place
+   * in the loop over a master (SEG-202).
    * cap_viz_seen is the captured frames already drawn, cap_viz_target the
    * target the take started with, cap_viz_on 1 while a take is drawn.
    * Audio thread only; a_cap_viz_filled publishes the buckets drawn so far
@@ -3484,6 +3535,7 @@ struct le_engine {
   double cap_viz_width[LE_MAX_TRACKS];
   int32_t cap_viz_seen[LE_MAX_TRACKS];
   int32_t cap_viz_target[LE_MAX_TRACKS];
+  int32_t cap_viz_origin[LE_MAX_TRACKS];
   _Atomic int32_t a_cap_viz_filled[LE_MAX_TRACKS];
   /* Audio-thread scratch: each track's read index for the frame most recently
    * mixed (seg_base + trk_pos — multiples, divisions and Free/Song clocks all
@@ -3930,6 +3982,15 @@ static inline void le_track_forget_slot_keys(le_track* t) {
  * finalize_new_track fixes the length with it, and the control thread's
  * first-wrap pre-arm gate (le_capture_may_overdub) predicts that same finalize
  * — and the two must never diverge. */
+/* Whether track [t] follows the tempo, from the published fields. */
+static inline int le_track_follows_published(le_engine* e, le_track* t) {
+  const int32_t own = atomic_load_explicit(&t->a_follow_override,
+                                           memory_order_relaxed);
+  return own >= 0
+             ? own
+             : atomic_load_explicit(&e->a_follow_tempo, memory_order_relaxed);
+}
+
 /* The span track [t]'s take plays over (#1179 Part 4a): its own length,
  * unless it follows the tempo on a clock a retime moved since the take was
  * laid down, then that length scaled by the clock. From the published
@@ -3941,12 +4002,8 @@ static inline int32_t le_track_play_span(le_engine* e, le_track* t) {
                                              memory_order_relaxed);
   const int32_t span = atomic_load_explicit(&t->a_span_clock,
                                             memory_order_relaxed);
-  const int32_t own = atomic_load_explicit(&t->a_follow_override,
-                                           memory_order_relaxed);
-  const int follows =
-      own >= 0 ? own
-               : atomic_load_explicit(&e->a_follow_tempo, memory_order_relaxed);
-  if (len <= 0 || clock <= 0 || span <= 0 || span == clock || !follows) {
+  if (len <= 0 || clock <= 0 || span <= 0 || span == clock ||
+      !le_track_follows_published(e, t)) {
     return len;
   }
   const int64_t play = (int64_t)len * clock / span;
@@ -4214,24 +4271,97 @@ static inline int32_t le_track_lap(le_engine* e, le_track* t) {
   return span > 0 ? span : load_i32(&e->a_master_len);
 }
 
+/* [a] x num / den, rounded; [a] where a factor is missing. */
+static inline int32_t le_scaled_frames(int32_t a, int64_t num, int64_t den) {
+  if (num <= 0 || den <= 0 || num == den) return a;
+  return (int32_t)((double)a * (double)num / (double)den + 0.5);
+}
+
+/* The loop length a render's frames count their laps against (SEG-212): the
+ * running clock at the tempo the render was made at. The clock itself while
+ * no tempo change has moved its source. */
+static inline int32_t le_render_ref_lap(le_engine* e, const le_render_ref* r) {
+  const int32_t clock = load_i32(&e->a_master_len);
+  if (clock <= 0 || r->span <= 0) return clock;
+  le_track* t = &e->tracks[r->channel];
+  if (atomic_load_explicit(&t->a_audio_rev, memory_order_acquire) !=
+      r->audio_rev) {
+    return r->lap > 0 ? r->lap : clock;
+  }
+  return le_scaled_frames(clock, r->span, le_track_play_span(e, t));
+}
+
+/* The loop length a filed side of a Bounce counts its laps against if it came
+ * back to [t] now (SEG-212). The take that replaced it is live, and a mode
+ * switch scales every lap alike, so the side's moves with that take's. Onto
+ * an empty track there is no such take: the callback keeps the side's lap
+ * current (a_bounce_lap). A side that re-clocks brings its own loop. */
+static inline int32_t le_bounce_side_lap(le_engine* e, le_track* t,
+                                         const le_hist_entry* g) {
+  const int32_t clock = load_i32(&e->a_master_len);
+  if (clock <= 0 || g->lap <= 0) return clock;
+  if (g->master_len > 0) return g->lap;
+  if (g->over_lap > 0) {
+    return le_scaled_frames(g->lap, le_track_lap(e, t), g->over_lap);
+  }
+  const int32_t ch = (int32_t)(t - e->tracks);
+  return le_returning_lap(load_i32(&e->a_bounce_lap[ch]), clock, clock);
+}
+
+/* The lap [b]'s target counts against once installed. */
+static inline int32_t le_bounce_target_lap(le_engine* e,
+                                           const le_bounce_bundle* b) {
+  if (b->op != LE_BOUNCE_APPLY) {
+    return le_bounce_side_lap(e, &e->tracks[b->channel], &b->target);
+  }
+  return b->reclock_to > 0 ? b->reclock_to : le_render_ref_lap(e, &b->render);
+}
+
+/* The master a re-clocking [b] sets: reclock_to at the tempo in force. 0 when
+ * it does not re-clock. */
+static inline int32_t le_bounce_master(le_engine* e,
+                                       const le_bounce_bundle* b) {
+  const int32_t clock = load_i32(&e->a_master_len);
+  if (b->reclock_to <= 0) return 0;
+  if (b->op == LE_BOUNCE_APPLY) {
+    return le_scaled_frames(b->reclock_to, clock,
+                            le_render_ref_lap(e, &b->render));
+  }
+  /* The live take's ratio to the song, now against when the side was filed. */
+  const le_hist_entry* g = &b->target;
+  return le_scaled_frames(
+      b->reclock_to, (int64_t)clock * g->over_lap,
+      (int64_t)le_track_lap(e, &e->tracks[b->channel]) * g->over_clock);
+}
+
 /* le_mode_span_fits for two takes that may come from different tempos
  * (SEG-209): lengths compare in laps of the loop each was recorded on
  * (le_track_lap), because a mode switch keeps the tempo and every take's
  * ratio to it (le_apply_mode_switch). Two takes on one loop compare their
- * frames. Across two loops the fractions are compared whole, and [lap] must
- * stay a whole number of frames when the base take becomes the loop; only a
- * half or a multiple as the base can break that. */
-static inline int le_mode_take_fits(int32_t mode, int32_t base,
-                                    int32_t base_lap, int32_t len,
-                                    int32_t lap) {
+ * frames. Across two loops the fractions are compared whole. */
+static inline int le_mode_laps_fit(int32_t mode, int32_t base, int32_t base_lap,
+                                   int32_t len, int32_t lap) {
   if (base_lap == lap || base_lap <= 0 || lap <= 0 || base <= 0 || len <= 0) {
     return le_mode_span_fits(mode, base, len);
   }
   if (mode == LE_LOOPER_MODE_FREE || mode == LE_LOOPER_MODE_SONG) return 1;
   const int64_t b = (int64_t)base * lap, l = (int64_t)len * base_lap;
-  if (b % base_lap != 0) return 0;
   if (mode == LE_LOOPER_MODE_MULTI) return l == b;
   return l * 2 == b || l == b || b * 2 == l || b * 4 == l;
+}
+
+/* le_mode_laps_fit for a mode switch, where the base take becomes the loop:
+ * [lap] must stay a whole number of frames then too. Only a half or a
+ * multiple as the base can break that. */
+static inline int le_mode_take_fits(int32_t mode, int32_t base,
+                                    int32_t base_lap, int32_t len,
+                                    int32_t lap) {
+  if (!le_mode_laps_fit(mode, base, base_lap, len, lap)) return 0;
+  if (mode == LE_LOOPER_MODE_FREE || mode == LE_LOOPER_MODE_SONG) return 1;
+  if (base_lap == lap || base_lap <= 0 || lap <= 0 || base <= 0 || len <= 0) {
+    return 1;
+  }
+  return (int64_t)base * lap % base_lap == 0;
 }
 
 /* Comparisons reject non-finite values without accepting a partial pair. */

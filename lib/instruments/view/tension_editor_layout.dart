@@ -5,11 +5,6 @@ import 'package:segno/instruments/view/device_editor_layout.dart';
 EditorControl _amount(String parameter, String label, int column) =>
     editorSlider(parameter, label, column, EditorUnit.signedPercent);
 
-/// The vibrato's delay and fade-in.
-const _vibratoTime = EditorKnob(0.05, 5, offAtZero: true);
-
-final List<EditorRow> _analogVoiceRows = analogVoiceRows();
-
 /// Tension's editor. The filter, the LFO, unison and glide are Analog's.
 /// The settings of MPE notes change nothing the device plays: they are kept
 /// as stored and not shown.
@@ -225,26 +220,7 @@ final DeviceEditorLayout tensionEditorLayout = DeviceEditorLayout([
       ],
     ),
     analogLfoRow('lfo', 'LFO'),
-    EditorRow(
-      'lfoStart',
-      const [],
-      more: [
-        editorSlider(
-          'LFODelay',
-          'delay',
-          0,
-          EditorUnit.seconds,
-          knob: const EditorKnob(0.2, 5, offAtZero: true),
-        ),
-        editorSlider(
-          'LFOFadeIn',
-          'fadeIn',
-          1,
-          EditorUnit.seconds,
-          knob: const EditorKnob(0.2, 5),
-        ),
-      ],
-    ),
+    EditorRow('lfoStart', const [], more: analogLfoStart('LFO', 0)),
   ]),
   EditorTab('body', [
     EditorRow('body', [
@@ -270,35 +246,13 @@ final DeviceEditorLayout tensionEditorLayout = DeviceEditorLayout([
     ]),
   ]),
   EditorTab('voice', [
-    EditorRow(
-      'voices',
-      [
-        editorSlider('BodyLevel', 'volume', 0, EditorUnit.percent),
-        editorPicker('Polyphony', 'voiceCount', 1, options: analogVoiceCounts),
-      ],
-      more: [
-        editorSelector(
-          'KeyboardPriority',
-          'notePriority',
-          2,
-          namedOptions(const ['high', 'low', 'last']),
-        ),
-        editorSlider(
-          'KeyboardStretch',
-          'stretch',
-          3,
-          EditorUnit.percentFromMiddle,
-        ),
-        editorSlider('KeyboardError', 'tuningError', 4, EditorUnit.percent),
-      ],
-    ),
-    _analogVoiceRows[0].withMore([
-      editorSlider('KeyboardUnisonDelay', 'delay', 3, EditorUnit.percent),
-    ]),
-    _analogVoiceRows[1].withMore([
+    EditorRow('voices', [
+      editorSlider('BodyLevel', 'volume', 0, EditorUnit.percent),
+      editorPicker('Polyphony', 'voiceCount', 1, options: analogVoiceCounts),
+    ], more: analogVoicesMore()),
+    ...analogVoiceRows(
       editorCheck('PortamentoProportional', 'constantTime', 2),
-      editorCheck('PortamentoLegato', 'legato', 3),
-    ]),
+    ),
     EditorRow(
       'pitch',
       [
@@ -320,42 +274,6 @@ final DeviceEditorLayout tensionEditorLayout = DeviceEditorLayout([
         ),
       ],
     ),
-    EditorRow(
-      'vibrato',
-      const [],
-      more: [
-        editorCheck('VibratoToggle', 'enabled', 0),
-        editorSlider(
-          'VibratoSpeed',
-          'rate',
-          1,
-          EditorUnit.hertz,
-          knob: const EditorKnob(0.25, 10, linear: true),
-        ),
-        editorSlider('VibratoAmount', 'amount', 2, EditorUnit.percent),
-        editorSlider('VibratoModWheel', 'modWheel', 3, EditorUnit.percent),
-        editorSlider('VibratoError', 'variation', 4, EditorUnit.percent),
-      ],
-    ),
-    EditorRow(
-      'vibratoStart',
-      const [],
-      more: [
-        editorSlider(
-          'VibratoDelay',
-          'delay',
-          0,
-          EditorUnit.seconds,
-          knob: _vibratoTime,
-        ),
-        editorSlider(
-          'VibratoFadeIn',
-          'fadeIn',
-          1,
-          EditorUnit.seconds,
-          knob: _vibratoTime,
-        ),
-      ],
-    ),
+    ...analogVibratoRows(),
   ]),
 ]);

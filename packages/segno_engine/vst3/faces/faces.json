@@ -750,9 +750,18 @@
           ]
         },
         {
+          "control": "slider",
+          "param": 15,
+          "rect": [1020, 116, 320, 65],
+          "frames": 128,
+          "track": [1020, 143, 320, 37],
+          "readout": [1084, 116, 256, 18],
+          "baseline": 129.93
+        },
+        {
           "control": "select",
           "param": 1000,
-          "rect": [1020, 116, 140, 78],
+          "rect": [1020, 206, 140, 79],
           "frames": 4,
           "names": [
             "Stereo",
@@ -764,31 +773,31 @@
         {
           "control": "buttons",
           "param": 1001,
-          "rect": [1020, 220, 144, 78],
+          "rect": [1020, 310, 144, 79],
           "frames": 2,
           "buttons": [
-            [1020, 255, 73, 43],
-            [1098, 255, 66, 43]
+            [1020, 346, 73, 43],
+            [1098, 346, 66, 43]
           ]
         },
         {
           "control": "slider",
           "param": 1002,
-          "rect": [1020, 324, 320, 94],
+          "rect": [1020, 414, 320, 95],
           "frames": 128,
           "by": 1001,
-          "track": [1020, 363, 320, 37],
-          "readout": [1081, 338, 259, 18],
-          "baseline": 351.93
+          "track": [1020, 453, 320, 37],
+          "readout": [1081, 429, 259, 18],
+          "baseline": 442.6
         },
         {
           "control": "slider",
           "param": 1003,
-          "rect": [1020, 444, 320, 65],
+          "rect": [1020, 534, 320, 66],
           "frames": 128,
-          "track": [1020, 471, 320, 37],
-          "readout": [1110, 444, 230, 18],
-          "baseline": 457.93
+          "track": [1020, 562, 320, 37],
+          "readout": [1110, 535, 230, 18],
+          "baseline": 548.6
         }
       ]
     },
@@ -2075,7 +2084,7 @@
           "control": "knob",
           "param": 0,
           "rect": [61, 94, 51, 52],
-          "frames": 17,
+          "frames": 20,
           "display": true
         },
         {
@@ -2101,7 +2110,7 @@
           "control": "select",
           "param": 0,
           "rect": [340, 20, 320, 70],
-          "frames": 17,
+          "frames": 20,
           "names": [
             "AABB",
             "ABCC",
@@ -2119,7 +2128,10 @@
             "AA_<",
             "A_B_C<",
             "AB<<",
-            "<<<<"
+            "<<<<",
+            "AABB Fd1",
+            "AABB Fd2",
+            "AABB Fd3"
           ]
         },
         {
@@ -2742,7 +2754,7 @@
           "control": "knob",
           "param": 2,
           "rect": [231, 83, 45, 45],
-          "frames": 16,
+          "frames": 19,
           "display": true
         },
         {
@@ -2812,7 +2824,7 @@
           "control": "select",
           "param": 2,
           "rect": [340, 240, 320, 70],
-          "frames": 16,
+          "frames": 19,
           "names": [
             "HALL",
             "STADIUM",
@@ -2829,7 +2841,10 @@
             "SCORING STAGE",
             "PHILHARMONIC",
             "CONCERT HALL",
-            "CHURCH"
+            "CHURCH",
+            "OPERA HOUSE",
+            "VINTAGE 1",
+            "VINTAGE 2"
           ]
         },
         {
@@ -2887,7 +2902,7 @@
     {
       "type": 32,
       "look": "Smart tune",
-      "size": [680, 625],
+      "size": [1020, 482],
       "led": [146, 31, 48, 47],
       "controls": [
         {
@@ -2967,8 +2982,34 @@
         },
         {
           "control": "select",
+          "param": 4,
+          "rect": [340, 212, 320, 70],
+          "frames": 5,
+          "names": [
+            "Unworried",
+            "Default",
+            "Selective",
+            "Picky",
+            "Blind"
+          ]
+        },
+        {
+          "control": "select",
+          "param": 5,
+          "rect": [340, 308, 320, 70],
+          "frames": 5,
+          "names": [
+            "Very Low",
+            "Low",
+            "Mid",
+            "High",
+            "Very High"
+          ]
+        },
+        {
+          "control": "select",
           "param": 1000,
-          "rect": [340, 212, 140, 78],
+          "rect": [680, 20, 140, 78],
           "frames": 4,
           "names": [
             "Stereo",
@@ -2980,31 +3021,31 @@
         {
           "control": "buttons",
           "param": 1001,
-          "rect": [340, 316, 144, 78],
+          "rect": [680, 124, 144, 78],
           "frames": 2,
           "buttons": [
-            [340, 351, 73, 43],
-            [418, 351, 66, 43]
+            [680, 159, 73, 43],
+            [758, 159, 66, 43]
           ]
         },
         {
           "control": "slider",
           "param": 1002,
-          "rect": [340, 420, 320, 94],
+          "rect": [680, 228, 320, 94],
           "frames": 128,
           "by": 1001,
-          "track": [340, 459, 320, 37],
-          "readout": [401, 434, 259, 18],
-          "baseline": 447.93
+          "track": [680, 267, 320, 37],
+          "readout": [741, 242, 259, 18],
+          "baseline": 255.93
         },
         {
           "control": "slider",
           "param": 1003,
-          "rect": [340, 540, 320, 65],
+          "rect": [680, 348, 320, 65],
           "frames": 128,
-          "track": [340, 567, 320, 37],
-          "readout": [430, 540, 230, 18],
-          "baseline": 553.93
+          "track": [680, 375, 320, 37],
+          "readout": [770, 348, 230, 18],
+          "baseline": 361.93
         }
       ]
     },

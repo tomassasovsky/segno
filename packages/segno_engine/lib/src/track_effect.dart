@@ -27,6 +27,19 @@ const int kTrackEffectMax = 64;
 /// module's whole parameter set, and the four-band EQ alone has fourteen.
 const int kTrackEffectParams = 32;
 
+/// Moves [params] saved with a [type]'s shorter list of choices onto today's:
+/// the Slicer's 17 patterns and the Room reverb's 16 rooms kept their
+/// positions when the lists grew to 20 and 19.
+void _rescaleChoices(TrackEffectType type, List<double> params) {
+  final (index, from, to) = switch (type) {
+    TrackEffectType.slicer => (0, 16, 19),
+    TrackEffectType.roomVerb => (2, 15, 18),
+    _ => (-1, 0, 0),
+  };
+  if (index < 0 || index >= params.length || !params[index].isFinite) return;
+  params[index] = (params[index].clamp(0.0, 1.0) * from).round() / to;
+}
+
 /// The [kTrackEffectParams] cells an entry of [type] holds for [params]: the
 /// given values for the parameters the type uses, its defaults for any the
 /// list does not reach, and 0 past them.
@@ -445,8 +458,8 @@ enum TrackEffectType {
   /// Dist the Amp); chains saved with it keep it.
   distortion(17, 'Distortion'),
 
-  /// The Looper X's vinyl (#887 part 7): a high-pass, a roll-off, soft
-  /// saturation, then hiss and crackle.
+  /// The Looper X's vinyl (SEG-206): a drive, a band filter and a limiter,
+  /// over a noise bed that follows the input.
   vinyl(18, 'Vinyl'),
 
   /// The Looper X's degrade (#887 part 7): sample-rate reduction, filtered
@@ -814,6 +827,16 @@ enum TrackEffectType {
         atMax: 2,
         defaultValue: 0.5,
       ),
+      // The Dub Rack's Mid Freq: not heard, and written with the hi mid gain.
+      FxParamInfo(
+        key: 'dub_mid_freq',
+        unit: FxParamUnit.hz,
+        atMin: 120,
+        atMax: 16000,
+        curve: FxParamCurve.exponential,
+        defaultValue: 0.5,
+        heard: false,
+      ),
     ],
     // The Looper X's controls, on its ranges and tapers; the ratio's is its
     // own reciprocal taper. The make-up is its 0..30 dB control, which
@@ -1172,7 +1195,7 @@ enum TrackEffectType {
     ],
     // The Looper X's Reverb (#891 s6rev, s8): the length (its reverb-time
     // display), the mix, the room (HALL, STADIUM, ROOM, BOX, then the Drum
-    // Rack's ER rooms BOOTH to CHURCH), Bright (the modes'), Lo/Hi, Tail/ER
+    // Rack's ER rooms BOOTH to VINTAGE 2), Bright (the modes'), Lo/Hi, Tail/ER
     // and Density (the ER rooms'). Every control measured at three or more
     // settings.
     TrackEffectType.roomVerb => const [
@@ -1194,7 +1217,7 @@ enum TrackEffectType {
       FxParamInfo(
         key: 'room',
         unit: FxParamUnit.choice,
-        steps: 16,
+        steps: 19,
         atMin: 0,
         atMax: 1,
         defaultValue: 0,
@@ -1436,7 +1459,7 @@ enum TrackEffectType {
       FxParamInfo(
         key: 'slicer_pattern',
         unit: FxParamUnit.choice,
-        steps: 17,
+        steps: 20,
         atMin: 0,
         atMax: 1,
         defaultValue: 0,
@@ -1458,8 +1481,8 @@ enum TrackEffectType {
       ),
     ],
     // The Vocal Tuner's Smart Tune (SEG-132): the speed (32 ms by default,
-    // the Looper X's), the scale root C to B, the scale type, and the
-    // reference.
+    // the Looper X's), the scale root C to B, the scale type, the
+    // reference, the tracking and the audio type.
     TrackEffectType.smartTune => const [
       FxParamInfo(
         key: 'speed',
@@ -1490,6 +1513,22 @@ enum TrackEffectType {
         unit: FxParamUnit.hz,
         atMin: 420,
         atMax: 460,
+        defaultValue: 0.5,
+      ),
+      FxParamInfo(
+        key: 'tracking',
+        unit: FxParamUnit.choice,
+        steps: 5,
+        atMin: 0,
+        atMax: 1,
+        defaultValue: 0.25,
+      ),
+      FxParamInfo(
+        key: 'audio_type',
+        unit: FxParamUnit.choice,
+        steps: 5,
+        atMin: 0,
+        atMax: 1,
         defaultValue: 0.5,
       ),
     ],
@@ -1799,6 +1838,16 @@ enum TrackEffectType {
   /// use. The engine's `le_fx_defaults` reads the same table.
   List<double> get defaultParams => _defaultParams[this]!;
 
+  /// How many choices the list that has grown offers, which an entry is saved
+  /// with: a position is saved as a fraction of its list, so an entry saved
+  /// with the shorter list has to be read on that one ([_rescaleChoices]).
+  /// `null` for a type whose lists never grew.
+  int? get _choices => switch (this) {
+    TrackEffectType.slicer => 20,
+    TrackEffectType.roomVerb => 19,
+    _ => null,
+  };
+
   static final Map<TrackEffectType, List<double>> _defaultParams = {
     for (final t in values)
       t: List<double>.unmodifiable([
@@ -1907,6 +1956,7 @@ class FxParamInfo {
     this.steps = 0,
     this.curve = FxParamCurve.linear,
     this.off = FxParamOff.none,
+    this.heard = true,
   });
 
   /// The stable parameter key (`drive`, `cutoff`, `shift`, ...).
@@ -1937,6 +1987,11 @@ class FxParamInfo {
   /// Where the parameter turns its effect off (the native
   /// `LE_FX_PARAM_OFF_AT_*` flags).
   final FxParamOff off;
+
+  /// Whether the parameter reaches the sound. One that does not is a
+  /// control a rack shows because the Looper X shows it; an effect outside
+  /// that rack does not list it.
+  final bool heard;
 
   /// Whether [setting] (clamped to `0..1`) is where the effect is off.
   bool isOffAt(double setting) => switch (off) {
@@ -2197,6 +2252,7 @@ final class BuiltInEffect extends TrackEffect {
     final decoded = [
       for (final v in rawParams.take(kTrackEffectParams)) (v as num).toDouble(),
     ];
+    if (json['choices'] != type._choices) _rescaleChoices(type, decoded);
     return BuiltInEffect(
       type: type,
       params: decoded,
@@ -2271,6 +2327,7 @@ final class BuiltInEffect extends TrackEffect {
     // Only the cells the type uses: the rest are 0 by construction, and
     // fromJson restores them.
     'params': params.sublist(0, type.params.length),
+    if (type._choices != null) 'choices': type._choices,
     // The keys below are omitted at their defaults, keeping the wire short.
     if (!enabled) 'enabled': false,
     if (slotId != null) 'slotId': slotId,
