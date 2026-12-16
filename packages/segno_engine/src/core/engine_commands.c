@@ -6600,6 +6600,7 @@ int32_t le_engine_bounce(le_engine* engine, const le_bounce_request* request,
   /* Mode fit against the rig the destination joins, in laps: a tempo change
    * since the render leaves its frames on the loop it was made on. */
   const int32_t lap = le_render_ref_lap(engine, &render);
+  render.lap = lap == load_i32(&engine->a_master_len) ? 0 : lap;
   const int32_t mode = load_i32(&engine->a_looper_mode);
   int32_t reclock_to = 0;
   if (mode != LE_LOOPER_MODE_FREE && mode != LE_LOOPER_MODE_SONG) {
@@ -6607,9 +6608,9 @@ int32_t le_engine_bounce(le_engine* engine, const le_bounce_request* request,
     const int32_t base_ch =
         le_ctl_mode_base_excluding(engine, mode, 1u << ch, &base);
     if (base_ch >= 0) {
-      if (!le_mode_take_fits(mode, base,
-                             le_effective_lap(engine, &engine->tracks[base_ch]),
-                             len, lap)) {
+      if (!le_mode_laps_fit(mode, base,
+                            le_effective_lap(engine, &engine->tracks[base_ch]),
+                            len, lap)) {
         return LE_ERR_MODE_MISMATCH;
       }
     } else {
@@ -6734,9 +6735,9 @@ int32_t le_engine_bounce_recover(le_engine* engine,
     const int32_t base_ch =
         le_ctl_mode_base_excluding(engine, mode, 1u << ch, &base);
     if (base_ch >= 0 &&
-        !le_mode_take_fits(mode, base,
-                           le_effective_lap(engine, &engine->tracks[base_ch]),
-                           g.len, le_bounce_side_lap(engine, t, &g))) {
+        !le_mode_laps_fit(mode, base,
+                          le_effective_lap(engine, &engine->tracks[base_ch]),
+                          g.len, le_bounce_side_lap(engine, t, &g))) {
       return LE_ERR_MODE_MISMATCH;
     }
   }

@@ -5339,8 +5339,9 @@ static int32_t le_bounce_install(le_engine* e, le_bounce_bundle* b,
       store_i32(&e->a_master_len, master);
       sync_grid_to_loop(e, master);
       /* The recorded reference moves with the loop: to the one the restored
-       * side was filed under, else to this loop at the tempo in force. */
-      if (reclock > 0 && g->rec_len > 0) {
+       * side was filed under while the loop is a retime of it, else to this
+       * loop at the tempo in force. */
+      if (reclock > 0 && g->rec_len > 0 && g->rec_len != master) {
         le_tempo_refer(e, g->rec_bpm, g->rec_len);
       } else {
         le_tempo_latch(e);

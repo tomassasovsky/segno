@@ -890,6 +890,77 @@ static void test_bounce_after_a_tempo_change(void) {
   le_engine_destroy(e);
 }
 
+/* `tracks` one-bar takes at 90 BPM in Sync, following the tempo, playing. */
+static le_engine* bt_sync_at_90(int tracks) {
+  static float bar[TF_LEN90];
+  for (int i = 0; i < TF_LEN90; ++i) bar[i] = 0.25f;
+  le_engine* e = le_engine_create();
+  CHECK(le_engine_configure(e, TF_SR, 1, 1, 4 * TF_LEN) == LE_OK);
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  drain(e);
+  for (int t = 0; t < tracks; ++t) {
+    CHECK(le_engine_import_track(e, t, bar, TF_LEN90) == LE_OK);
+  }
+  CHECK(le_engine_commit_session(e, TF_LEN90, 4) == LE_OK);
+  CHECK(le_engine_restore_tempo(e, 90.0f, LE_TEMPO_SOURCE_MANUAL) == LE_OK);
+  drain(e);
+  tf_varispeed(e);
+  const uint64_t id = tf_follow(e, -1, 1);
+  for (int t = 0; t < tracks; ++t) CHECK(le_engine_play(e, t) == LE_OK);
+  drain(e);
+  fade_result(e, id, LE_OK);
+  return e;
+}
+
+/* One lap of a 10667-frame loop fits beside a half of a 9600-frame one,
+ * though half of 10667 is no whole number of frames. */
+static void test_bounce_beside_a_half_from_another_tempo(void) {
+  printf("test_bounce_beside_a_half_from_another_tempo\n");
+  le_engine* e = bt_sync_at_90(1);
+  const uint32_t job = bb_render(e, 0x1);
+  bt_tempo(e, 100.0f);
+  CHECK(tf_snap(e).master_length_frames == 9600);
+  CHECK(le_engine_record(e, 1) == LE_OK);
+  for (int i = 0; i < 2 * 9600 &&
+                  tf_snap(e).tracks[1].state != LE_TRACK_RECORDING; ++i) {
+    tf_process(e, NULL, 1, 0.25f);
+  }
+  tf_process(e, NULL, 4800 - 64, 0.25f);
+  CHECK(le_engine_record(e, 1) == LE_OK);
+  tf_process(e, NULL, 1024, 0.0f);
+  CHECK(tf_snap(e).tracks[1].length_frames == 4800);
+  const le_mix_settings two = bb_lanes(0, 2);
+  CHECK(bb_bounce(e, job, 0, &two) == LE_OK);
+  bt_check_track(e, 0, TF_LEN90, 1, 1111);
+  le_engine_destroy(e);
+}
+
+/* A Bounce that waits for the old take's tail still lands at its ratio when
+ * its source changes meanwhile. The change is made by its revision alone: no
+ * control call runs during the wait, as le_fx_recipe_collect would free the
+ * waiting Bounce's chains. */
+static void test_bounce_waiting_outlives_its_source(void) {
+  printf("test_bounce_waiting_outlives_its_source\n");
+  le_engine* e = bt_sync_at_90(2);
+  CHECK(le_engine_set_lane_fx(e, 1, 0, 0, LE_FX_DELAY) == LE_OK);
+  CHECK(le_engine_set_lane_fx_count(e, 1, 0, 1, 1) == LE_OK);
+  tf_process(e, NULL, TF_LEN90, 0.0f);
+  const uint32_t job = bb_render(e, 0x1);
+  bt_tempo(e, 100.0f);
+  const le_mix_settings two = bb_lanes(1, 2);
+  le_bounce_request q = {job, 1, 1, &two, NULL, 0, NULL};
+  uint64_t receipt = 0;
+  CHECK(le_engine_bounce(e, &q, &receipt) == LE_OK);
+  drain(e);
+  CHECK(e->tracks[1].bounce_parked != NULL);
+  le_audio_rev_bump(&e->tracks[0]);
+  tf_process(e, NULL, 9 * TF_SR, 0.0f);
+  le_engine_drain_events(e);
+  CHECK(e->tracks[1].bounce_inflight == NULL);
+  bt_check_track(e, 1, TF_LEN90, 1, 1111);
+  le_engine_destroy(e);
+}
+
 /* A mode switch is no tempo change: takes and renders of one tempo keep
  * their speed through one, and Undo still finds an older take's ratio. */
 static void test_bounce_across_a_mode_switch(void) {
@@ -1018,6 +1089,8 @@ static void run_bounce_tests(void) {
   test_bounce_undo_keeps_the_ratio();
   test_bounce_redo_into_empty_keeps_the_ratio();
   test_bounce_after_a_tempo_change();
+  test_bounce_beside_a_half_from_another_tempo();
+  test_bounce_waiting_outlives_its_source();
   test_bounce_across_a_mode_switch();
   test_bounce_reclock_moves_the_recorded_length();
 }

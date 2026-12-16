@@ -2271,11 +2271,13 @@ enum { LE_BOUNCE_APPLY = 0, LE_BOUNCE_UNDO = 1, LE_BOUNCE_REDO = 2 };
 /* What a finished render's length is measured against (SEG-212): the span a
  * source that follows the tempo played over in it. That source's span now
  * tells how far the tempo has moved since (le_render_ref_lap). span 0: no
- * source follows the tempo. */
+ * source follows the tempo. `lap` is the answer a Bounce was admitted with, 0
+ * when that was the clock: it stands once the source has changed. */
 typedef struct le_render_ref {
   int32_t channel;
   int32_t span;
   uint32_t audio_rev;
+  int32_t lap;
 } le_render_ref;
 
 typedef struct le_bounce_bundle {
@@ -4232,14 +4234,14 @@ static inline int32_t le_scaled_frames(int32_t a, int64_t num, int64_t den) {
 
 /* The loop length a render's frames count their laps against (SEG-212): the
  * running clock at the tempo the render was made at. The clock itself while
- * no tempo change has moved its source, or the source has changed. */
+ * no tempo change has moved its source. */
 static inline int32_t le_render_ref_lap(le_engine* e, const le_render_ref* r) {
   const int32_t clock = load_i32(&e->a_master_len);
   if (clock <= 0 || r->span <= 0) return clock;
   le_track* t = &e->tracks[r->channel];
   if (atomic_load_explicit(&t->a_audio_rev, memory_order_acquire) !=
       r->audio_rev) {
-    return clock;
+    return r->lap > 0 ? r->lap : clock;
   }
   return le_scaled_frames(clock, r->span, le_track_play_span(e, t));
 }
@@ -4292,20 +4294,30 @@ static inline int32_t le_bounce_master(le_engine* e,
  * (SEG-209): lengths compare in laps of the loop each was recorded on
  * (le_track_lap), because a mode switch keeps the tempo and every take's
  * ratio to it (le_apply_mode_switch). Two takes on one loop compare their
- * frames. Across two loops the fractions are compared whole, and [lap] must
- * stay a whole number of frames when the base take becomes the loop; only a
- * half or a multiple as the base can break that. */
-static inline int le_mode_take_fits(int32_t mode, int32_t base,
-                                    int32_t base_lap, int32_t len,
-                                    int32_t lap) {
+ * frames. Across two loops the fractions are compared whole. */
+static inline int le_mode_laps_fit(int32_t mode, int32_t base, int32_t base_lap,
+                                   int32_t len, int32_t lap) {
   if (base_lap == lap || base_lap <= 0 || lap <= 0 || base <= 0 || len <= 0) {
     return le_mode_span_fits(mode, base, len);
   }
   if (mode == LE_LOOPER_MODE_FREE || mode == LE_LOOPER_MODE_SONG) return 1;
   const int64_t b = (int64_t)base * lap, l = (int64_t)len * base_lap;
-  if (b % base_lap != 0) return 0;
   if (mode == LE_LOOPER_MODE_MULTI) return l == b;
   return l * 2 == b || l == b || b * 2 == l || b * 4 == l;
+}
+
+/* le_mode_laps_fit for a mode switch, where the base take becomes the loop:
+ * [lap] must stay a whole number of frames then too. Only a half or a
+ * multiple as the base can break that. */
+static inline int le_mode_take_fits(int32_t mode, int32_t base,
+                                    int32_t base_lap, int32_t len,
+                                    int32_t lap) {
+  if (!le_mode_laps_fit(mode, base, base_lap, len, lap)) return 0;
+  if (mode == LE_LOOPER_MODE_FREE || mode == LE_LOOPER_MODE_SONG) return 1;
+  if (base_lap == lap || base_lap <= 0 || lap <= 0 || base <= 0 || len <= 0) {
+    return 1;
+  }
+  return (int64_t)base * lap % base_lap == 0;
 }
 
 /* Comparisons reject non-finite values without accepting a partial pair. */
