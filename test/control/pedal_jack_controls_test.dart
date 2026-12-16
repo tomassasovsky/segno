@@ -1336,4 +1336,19 @@ void main() {
     expect(find.byKey(const Key('pedal_setup_over_budget')), findsNothing);
     expect(saved().activations.single.target, drive);
   });
+
+  testWidgets('taking the control off clears the processing limit message', (
+    tester,
+  ) async {
+    await pump(tester);
+    await openPicker(tester);
+    await tap(tester, 'external_pick_${externalControlKey(drive)}');
+    when(() => looper.fxReachFits(any())).thenReturn(false);
+    await save(tester);
+    expect(find.byKey(const Key('pedal_setup_over_budget')), findsOneWidget);
+
+    await tap(tester, 'external_control_${externalControlKey(drive)}');
+    await tap(tester, 'external_remove_control');
+    expect(find.byKey(const Key('pedal_setup_over_budget')), findsNothing);
+  });
 }

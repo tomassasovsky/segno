@@ -866,6 +866,9 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
         external: _setup.external.withJack(_jack!, next),
       );
       _saved = false;
+      // It said what the jacks turned on before this edit. The next Save
+      // checks again.
+      if (_saveError == _SaveError.overBudget) _saveError = null;
     });
   }
 

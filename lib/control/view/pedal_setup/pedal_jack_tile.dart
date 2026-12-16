@@ -123,6 +123,7 @@ class PedalJackTile extends StatelessWidget {
                       _ContactDot(
                         key: Key('external_contact_${jack.name}_$index'),
                         input: PedalCtrlInput(jack, contact),
+                        name: externalSwitchName(l10n, jack, type, index),
                       ),
                     ],
                 ],
@@ -140,12 +141,16 @@ class PedalJackTile extends StatelessWidget {
 /// The contact, not the effect: a latching switch that is closed shows a lit
 /// dot whether or not the action it runs left anything turned on.
 class _ContactDot extends StatelessWidget {
-  const new({required this.input, super.key});
+  const new({required this.input, required this.name, super.key});
 
   final PedalCtrlInput input;
 
+  /// What the switch is called, for a screen reader.
+  final String name;
+
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final surface = context.surface;
     final closed = context.select<PedalCubit, bool>((cubit) {
       final reading = cubit.state.ctrl[input];
@@ -155,7 +160,7 @@ class _ContactDot extends StatelessWidget {
           reading.value > 0;
     });
     return Semantics(
-      label: context.l10n.externalContact,
+      label: l10n.actionScoped(name, l10n.externalContact),
       toggled: closed,
       child: SizedBox.square(
         dimension: PedalJackTile._dot,

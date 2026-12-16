@@ -100,6 +100,22 @@ void main() {
     });
   }
 
+  testWidgets('each dot names its switch to a screen reader', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await pump(tester, type: ExternalJackType.dualSwitch);
+    expect(
+      [
+        for (var index = 0; index < 2; index++)
+          tester
+              .getSemantics(find.byKey(Key('external_contact_ctrl2_$index')))
+              .label,
+      ],
+      ['CTRL 2 · Button 1 · Contact', 'CTRL 2 · Button 2 · Contact'],
+    );
+    semantics.dispose();
+    unawaited(pedal.dispose());
+  });
+
   testWidgets('a tap on a dot opens the jack like the rest of the tile', (
     tester,
   ) async {
