@@ -4303,14 +4303,6 @@ static inline int32_t le_bounce_sole_lap(le_engine* e, const le_hist_entry* g) {
              : g->len;
 }
 
-/* The same lap as a_bounce_lap counts it, on the loop the rig last had. */
-static inline int32_t le_bounce_sole_back(le_engine* e, int32_t ch,
-                                          const le_hist_entry* g) {
-  const int32_t back = load_i32(&e->a_bounce_lap[ch]);
-  return g->lap > 0 ? le_scaled_frames(back, le_bounce_sole_lap(e, g), g->lap)
-                    : back;
-}
-
 /* The loop length a filed side of a Bounce counts its laps against if it came
  * back to [t] now (SEG-212). The take that replaced it is live, and a mode
  * switch scales every lap alike, so the side's moves with that take's. Onto
@@ -4355,7 +4347,7 @@ static inline int32_t le_bounce_return_loop(le_engine* e,
     return 0;
   }
   return le_returning_loop(le_bounce_sole_lap(e, &b->target),
-                           le_bounce_sole_back(e, b->channel, &b->target),
+                           load_i32(&e->a_bounce_lap[b->channel]),
                            load_i32(&e->a_dormant_len));
 }
 

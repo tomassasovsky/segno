@@ -5406,7 +5406,6 @@ static int32_t le_bounce_install(le_engine* e, le_bounce_bundle* b,
     if (back > 0) {
       /* Redo into an empty rig: the result sets the loop again, as a cleared
        * take does (SEG-211). */
-      store_i32(&e->a_bounce_lap[ch], le_bounce_sole_back(e, ch, g));
       le_shared_clock_return(e, &e->a_bounce_lap[ch], lap, frame);
     } else if (master > 0) {
       /* The rig keeps running at the same song position: only the master
