@@ -856,14 +856,47 @@ static int le_looper_mode_switch_blocked(le_engine* e, int32_t mode) {
   if (mode != LE_LOOPER_MODE_FREE && mode != LE_LOOPER_MODE_SONG) {
     const int32_t primary = le_mode_base_channel(e, mode);
     if (primary >= 0) {
-      const int32_t base = load_i32(&e->tracks[primary].lanes[0].a_len);
-      for (int32_t t = 0; t < e->track_count; ++t) {
-        if (!le_mode_span_fits(mode, base,
-                              load_i32(&e->tracks[t].lanes[0].a_len))) return 1;
+      le_track* b = &e->tracks[primary];
+      const int32_t base = load_i32(&b->lanes[0].a_len);
+      for (int32_t c = 0; c < e->track_count; ++c) {
+        le_track* t = &e->tracks[c];
+        if (!le_mode_take_fits(mode, base, le_track_lap(e, b),
+                               load_i32(&t->lanes[0].a_len),
+                               le_track_lap(e, t))) {
+          return 1;
+        }
       }
     }
   }
   return 0;
+}
+
+/* Makes the take on [primary] the shared loop of a rig whose tempo has
+ * changed since a take was recorded, at the tempo in force (SEG-209). Every
+ * take keeps its ratio to the song. The clock already is the loop when the
+ * take is one lap of it; a half or a multiple scales the clock, the recorded
+ * length and each take's lap with it, which le_mode_take_fits checked stay
+ * whole. */
+static void le_retimed_loop_set(le_engine* e, le_track* primary) {
+  const int64_t len = load_i32(&primary->lanes[0].a_len);
+  const int64_t lap = le_track_lap(e, primary);
+  if (len != lap) {
+    for (int32_t c = 0; c < e->track_count; ++c) {
+      le_track* t = &e->tracks[c];
+      if (load_i32(&t->lanes[0].a_len) <= 0) continue;
+      le_span_set(t, (int32_t)(le_track_lap(e, t) * len / lap));
+    }
+    const int32_t clock = (int32_t)(e->clock.length * len / lap);
+    le_loop_clock_set_length(&e->clock, clock);
+    store_i32(&e->a_master_len, clock);
+    e->rec_master_len = (int32_t)(e->rec_master_len * len / lap);
+    store_i32(&e->a_rec_master_len, e->rec_master_len);
+    e->retime_len = clock;
+    store_i32(&e->a_retime_len, clock);
+    sync_grid_to_loop(e, clock);
+  }
+  e->clock.position = 0;
+  e->retime_frac = 0.0;
 }
 
 /* Lands a looper-mode switch (LE_CMD_SET_LOOPER_MODE) on a stopped rig,
@@ -875,7 +908,8 @@ static int le_looper_mode_switch_blocked(le_engine* e, int32_t mode) {
  *     base take's span (le_mode_base_channel: the shortest take for Multi,
  *     the primary for Sync/Band) and each take's multiple or division is
  *     re-derived from its length (le_restore_multiple_or_divisor), the
- *     per-track clocks going dormant.
+ *     per-track clocks going dormant. A rig with a take from another tempo
+ *     keeps its tempo and each take's ratio to it (le_retimed_loop_set).
  * Every playhead restarts from the top — the rig is stopped, as the gate
  * guarantees. An empty rig only records the new mode. */
 static void le_apply_mode_switch(le_engine* e, int32_t m, uint64_t frame) {
@@ -905,27 +939,29 @@ static void le_apply_mode_switch(le_engine* e, int32_t m, uint64_t frame) {
   }
   const int32_t primary = le_mode_base_channel(e, m);
   if (primary < 0) return; /* nothing recorded: nothing to re-clock */
-  /* A switch re-clocks every take at its own length (#1179 Part 4a): a
-   * retimed rig returns to the tempo it was recorded at. */
-  int retimed = 0;
-  for (int32_t t = 0; t < e->track_count; ++t) {
-    retimed |= e->tracks[t].span_clock > 0;
-    le_span_set(&e->tracks[t], 0);
-  }
-  if (!to_free) {
-    const int32_t base = load_i32(&e->tracks[primary].lanes[0].a_len);
-    le_loop_clock_set_length(&e->clock, base);
+  if (to_free) {
+    /* No shared loop to follow: every take reads at its own length. */
+    for (int32_t t = 0; t < e->track_count; ++t) le_span_set(&e->tracks[t], 0);
+  } else {
+    int retimed = 0;
+    for (int32_t t = 0; t < e->track_count; ++t) {
+      retimed |= e->tracks[t].span_clock > 0;
+    }
+    if (retimed) {
+      le_retimed_loop_set(e, &e->tracks[primary]);
+    } else {
+      const int32_t base = load_i32(&e->tracks[primary].lanes[0].a_len);
+      le_loop_clock_set_length(&e->clock, base);
+      store_i32(&e->a_master_len, base);
+      /* The shared grid follows the master, as it does at a defining
+       * finalize: an existing tempo rounds the bar count, none derives
+       * one. */
+      sync_grid_to_loop(e, base);
+      le_tempo_latch(e);
+    }
     e->loop_iteration = 0;
-    store_i32(&e->a_master_len, base);
     store_i32(&e->a_master_pos, 0);
     e->loop_viz_bucket = -1;
-    if (retimed && e->rec_bpm > 0.0f) {
-      store_f32(&e->a_tempo_bpm_bits, e->rec_bpm);
-    }
-    /* The shared grid follows the master, as it does at a defining
-     * finalize: an existing tempo rounds the bar count, none derives one. */
-    sync_grid_to_loop(e, base);
-    le_tempo_latch(e);
   }
   for (int32_t t = 0; t < e->track_count; ++t) {
     le_track* tr = &e->tracks[t];
@@ -952,8 +988,7 @@ static void le_apply_mode_switch(le_engine* e, int32_t m, uint64_t frame) {
       store_i32(&tr->a_sync_divisor, 0);
     } else {
       le_loop_clock_reset(&tr->free_clock);
-      le_restore_multiple_or_divisor(
-          tr, load_i32(&e->tracks[primary].lanes[0].a_len), len);
+      le_restore_multiple_or_divisor(tr, le_track_lap(e, tr), len);
     }
     const int64_t new_k = load_i32(&tr->a_multiple);
     le_track_anchor_set(tr, old_k > 1 && anchor * new_k % old_k == 0
@@ -2318,9 +2353,7 @@ static void le_restore_track_clock(le_engine* e, le_track* t, int32_t len,
    * not the current one: its span is measured against that, and it reads at
    * the clock's ratio (the caller's le_head_follow). */
   const int32_t clock = e->clock.length, rec = e->rec_master_len;
-  const int fits = len % clock == 0 || clock % len == 0;
-  const int was = rec > 0 && (len % rec == 0 || rec % len == 0);
-  const int32_t ref = !fits && was ? rec : clock;
+  const int32_t ref = le_restored_lap(len, clock, rec);
   le_span_set(t, ref == clock ? 0 : ref);
   le_restore_multiple_or_divisor(t, ref, len);
   if (established) {
@@ -4811,6 +4844,10 @@ static void le_length_apply(le_engine* e, le_track* t, const le_command* cmd,
     t->start_iter = 0;
     store_i32(&e->a_master_len, len);
     le_restore_musical_grid(e, fit->beats); /* the verdict kept the tempo */
+    /* The edited take is the loop now: its lap and the recorded length both
+     * move with it (SEG-209). */
+    le_span_set(t, 0);
+    le_tempo_latch(e);
     e->loop_viz_bucket = -1;
   } else if (cmd->length.divisor == 0 && e->clock.length > 0) {
     /* The segment the mapped position sits in, counted from the current
@@ -6233,7 +6270,7 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
           }
         }
         verdict = le_length_fit_check(load_i32(&e->a_looper_mode),
-                                      e->clock.length,
+                                      e->clock.length, le_track_lap(e, t),
                                       load_i32(&e->a_loop_beats), others,
                                       load_i32(&e->a_primary_track) == ch,
                                       cmd->length.len, e->max_loop_frames,

@@ -4169,6 +4169,47 @@ static inline int le_mode_span_fits(int32_t mode, int32_t base, int32_t len) {
          (int64_t)base * 2 == len || (int64_t)base * 4 == len;
 }
 
+/* The loop length a take of `len` frames recorded on an earlier clock counts
+ * its laps against when it comes back (#1179 Part 4a): the recorded master
+ * `rec` when it divides by that and not by the running `clock`, else the
+ * clock. History entries keep no span, so a restore and control's prediction
+ * of one both ask this. */
+static inline int32_t le_restored_lap(int32_t len, int32_t clock,
+                                      int32_t rec) {
+  if (len <= 0 || clock <= 0) return clock;
+  const int fits = len % clock == 0 || clock % len == 0;
+  const int was = rec > 0 && (len % rec == 0 || rec % len == 0);
+  return !fits && was ? rec : clock;
+}
+
+/* The loop length track [t]'s take counts its laps against: the clock it was
+ * recorded on once a retime has moved it, else the running one; 0 without a
+ * shared loop. */
+static inline int32_t le_track_lap(le_engine* e, le_track* t) {
+  const int32_t span = load_i32(&t->a_span_clock);
+  return span > 0 ? span : load_i32(&e->a_master_len);
+}
+
+/* le_mode_span_fits for two takes that may come from different tempos
+ * (SEG-209): lengths compare in laps of the loop each was recorded on
+ * (le_track_lap), because a mode switch keeps the tempo and every take's
+ * ratio to it (le_apply_mode_switch). Two takes on one loop compare their
+ * frames. Across two loops the fractions are compared whole, and [lap] must
+ * stay a whole number of frames when the base take becomes the loop; only a
+ * half or a multiple as the base can break that. */
+static inline int le_mode_take_fits(int32_t mode, int32_t base,
+                                    int32_t base_lap, int32_t len,
+                                    int32_t lap) {
+  if (base_lap == lap || base_lap <= 0 || lap <= 0 || base <= 0 || len <= 0) {
+    return le_mode_span_fits(mode, base, len);
+  }
+  if (mode == LE_LOOPER_MODE_FREE || mode == LE_LOOPER_MODE_SONG) return 1;
+  const int64_t b = (int64_t)base * lap, l = (int64_t)len * base_lap;
+  if (b % base_lap != 0) return 0;
+  if (mode == LE_LOOPER_MODE_MULTI) return l == b;
+  return l * 2 == b || l == b || b * 2 == l || b * 4 == l;
+}
+
 /* Comparisons reject non-finite values without accepting a partial pair. */
 static inline int le_restored_tempo_valid(float bpm, int32_t source) {
   if (source == LE_TEMPO_SOURCE_NONE) return bpm == 0.0f;

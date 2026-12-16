@@ -1075,8 +1075,8 @@ command 120, facts 329 and 330, events.log version 11; 10 is Multiply/Divide's):
   scaling, the span model (`le_head_rate`: speed x take length / span), the
   detached head for a track that keeps its recorded speed, the punch-in
   guard on a take off its span (control and callback), history fit against
-  the recorded master after a retime (Clear Undo of an old take), a mode
-  switch returning the song to its recorded tempo, the snapshot fields
+  the recorded master after a retime (Clear Undo of an old take), the
+  snapshot fields
   (`recorded_tempo_bpm`, `follow_tempo`, `tempo_follow` with its reason,
   per-track `follow_override`), the facts and renderer parity.
 - **The span is per take.** A take remembers the clock it was laid down
@@ -1136,8 +1136,10 @@ command 120, facts 329 and 330, events.log version 11; 10 is Multiply/Divide's):
   track: every follower's `head_rate_milli` unchanged). #1212 also stores
   `a_live` directly rather than through `le_track_publish_live`, which is
   safe for the content key (a fresh revision) but not cache-hot.
-- **Mode switch.** A mode switch returns a retimed song to its recorded
-  tempo, resetting a tempo the player chose; Part 4b's page says so.
+- **Mode switch.** A switch between Multi, Sync and Band keeps the tempo and
+  each take's ratio to it (SEG-209, owner decision 2026-12-16; before that it
+  returned the song to its recorded tempo). Free and Song have no shared
+  loop, so there every take plays at its own recorded length.
 
 As built in Part 4a-ii (Pitch across a retime; command 121, fact 331,
 events.log version 12):
