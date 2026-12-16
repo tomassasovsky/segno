@@ -99,12 +99,11 @@ calls Bounce or Save selected yet.
   over now before its effects run: stretched at its own pitch with Pitch
   Unchanged (the same stretch render the live rig plays), else read faster or
   slower. A render starts each take on a whole frame, as before.
-- **Bounce compares laps**, with the mode switch's rule (`le_mode_take_fits`).
+- **Bounce compares laps**, as a mode switch does, not frames.
   A result rendered before a tempo change goes in at its ratio to the song.
 - **Undo and Redo of a Bounce** bring each side back at its ratio, also after
   the tempo or the loop mode changed in between. The history entry stores the
-  lap it counts against and the lap of the take that replaced it
-  (`le_bounce_side_lap`).
+  lap it counts against and the lap of the take that replaced it.
 - **A Bounce that re-clocks a lone take** makes its length the recorded one. It
   kept the old take's, so after a tempo change and back the result played at
   the wrong speed. Its Undo restores the loop and the recorded tempo.
@@ -120,8 +119,8 @@ so it refused Sync and Band.
   those loops out of time. Between Multi, Sync and Band it now keeps the clock,
   the tempo and the ratios (owner decision, 2026-12-16). When a half or a
   multiple becomes the timing track, the clock and every take's lap scale with
-  it (`le_retimed_loop_set`). Free and Song have no shared loop: each take
-  plays at its own recorded length there, as before.
+  it. Free and Song have no shared loop: each take plays at its own recorded
+  length there, as before.
 - **One check.** `le_mode_take_fits` compares takes in laps of the loop each
   was recorded on. The control gate, the callback's recheck and
   `le_engine_looper_mode_unfit` all use it, so the Loop mode panel no longer
