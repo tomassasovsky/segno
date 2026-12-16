@@ -18,7 +18,19 @@ class DeviceEditorCubit extends Cubit<DeviceEditorState> {
   /// Edits instrument [instrumentId] through [settings]; the keyboard shows
   /// as it was last left ([InstrumentSettings.editorKeyboard]).
   new({required InstrumentSettings settings, required String instrumentId})
+    : this._(settings, instrumentId, switch (settings
+          .repository
+          .state
+          .workingCopy
+          .byId(instrumentId)
+          ?.sound) {
+        AbletonSound(:final device) => device,
+        _ => null,
+      });
+
+  new _(InstrumentSettings settings, String instrumentId, String? device)
     : _settings = settings,
+      _device = device,
       super(
         _project(
           DeviceEditorState(
@@ -27,12 +39,16 @@ class DeviceEditorCubit extends Cubit<DeviceEditorState> {
           ),
           settings.repository,
           settings.repository.state,
+          device,
         ),
       ) {
     _subscription = settings.repository.states.listen(_onRuntime);
   }
 
   final InstrumentSettings _settings;
+
+  /// The device the editor opened on: given another, it has nothing to edit.
+  final String? _device;
   late final StreamSubscription<InstrumentsState> _subscription;
 
   /// The parameters whose writes are under way.
@@ -43,16 +59,17 @@ class DeviceEditorCubit extends Cubit<DeviceEditorState> {
   String get _id => state.instrumentId;
 
   /// [state] following [runtime]: the instrument while it plays a
-  /// [driftDevice] sound, its parameters, and the values it plays (its draft,
+  /// [device] sound, its parameters, and the values it plays (its draft,
   /// else saved).
   static DeviceEditorState _project(
     DeviceEditorState state,
     InstrumentRepository repository,
     InstrumentsState runtime,
+    String? device,
   ) {
     final instrument = runtime.workingCopy.byId(state.instrumentId);
     final sound = instrument?.sound;
-    if (sound is! AbletonSound || sound.device != driftDevice) {
+    if (sound is! AbletonSound || sound.device != device) {
       return state.copyWith(
         instrument: () => null,
         parameters: const [],
@@ -69,7 +86,7 @@ class DeviceEditorCubit extends Cubit<DeviceEditorState> {
   }
 
   void _onRuntime(InstrumentsState runtime) {
-    if (!isClosed) emit(_project(state, _instruments, runtime));
+    if (!isClosed) emit(_project(state, _instruments, runtime, _device));
   }
 
   /// Moves parameter [name] to [value]: drafted and heard at once, not
