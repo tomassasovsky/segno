@@ -307,10 +307,10 @@ Sources:
    title row shows one message at a time beside them, the first of these that
    applies: a pedal or jack switch whose Press sounds an instrument While held
    with a Hold beside it, named, which keeps Save off until its Hold is None; a
-   Save refused because the controls are more than the pedals can hold, which
-   keeps the draft; a Save whose result is not known; a Save that failed; a
-   saved setup that cannot be read; or Saved. Clear custom assignments covers
-   both banks and gestures, preserves fixed controls and LED colors, and offers
+   Save whose result is not known; a Save refused because the controls are more
+   than the pedals can hold, which keeps the draft; a Save that failed; a saved
+   setup that cannot be read; or Saved. Clear custom assignments covers both
+   banks and gestures, preserves fixed controls and LED colors, and offers
    Restore within the draft. Unrelated saves cannot apply unfinished
    assignments.
    A console that has never saved a pedal setup starts with the default Custom
