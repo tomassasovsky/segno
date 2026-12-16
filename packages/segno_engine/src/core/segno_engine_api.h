@@ -4923,7 +4923,8 @@ LE_EXPORT int32_t le_engine_set_follow_tempo(le_engine* engine,
 LE_EXPORT int32_t le_engine_set_pitch_mode(le_engine* engine, int32_t channel,
                                           int32_t value, uint64_t* request);
 /* Consumes one completed Fade, Reverse, Speed, Transpose, length, Follow
- * tempo or Pitch result. Returns NOT_READY before callback publication,
+ * tempo, Pitch or Bounce result. Returns NOT_READY before callback publication
+ * (a Bounce over a sounding effect tail lands only when the tail has ended),
  * INVALID for an absent/consumed/retired id; otherwise OK and fills result. */
 LE_EXPORT int32_t le_engine_read_request_result(le_engine* engine,
                                                uint64_t request,

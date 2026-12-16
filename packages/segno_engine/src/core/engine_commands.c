@@ -2034,6 +2034,10 @@ static int le_prepare_routing(le_engine* e, const le_mix_settings* mix) {
       if (st == LE_TRACK_RECORDING || st == LE_TRACK_OVERDUBBING ||
           load_i32(&t->a_pending) || load_i32(&t->a_pending_launch) ||
           load_i32(&t->a_layer_in_flight)) return LE_ERR_INVALID;
+      /* A Bounce still to land activates lanes itself, and holds an image and
+       * chains for the count it was posted with. The ticket above does not
+       * cover one that waits for a tail (SEG-213). */
+      if (le_bounce_pending(t->bounce_inflight)) return LE_ERR_INVALID;
       const int old_count = le_lanes_active(t);
       if (mix->lane_count[ch] > old_count)
         le_cache_evict_lanes(e, ch, old_count, mix->lane_count[ch]);
@@ -4071,6 +4075,12 @@ int32_t le_engine_read_request_result(le_engine* e, uint64_t request,
     if (e->receipts[i].request != request) continue;
     if (e->receipts[i].command > atomic_load_explicit(
           &e->a_commands_published, memory_order_acquire)) return LE_ERR_NOT_READY;
+    /* A Bounce that waits for a tail has published its command, not its
+     * result: the callback still owes this receipt a write (SEG-213). */
+    for (int ch = 0; ch < e->track_count; ++ch) {
+      le_bounce_bundle* b = e->tracks[ch].bounce_inflight;
+      if (le_bounce_pending(b) && b->receipt == i) return LE_ERR_NOT_READY;
+    }
     *result = atomic_load_explicit(&e->receipts[i].result, memory_order_relaxed);
     e->receipts[i].request = 0;
     return LE_OK;
@@ -6470,6 +6480,7 @@ static int32_t le_bounce_post(le_engine* engine, le_bounce_bundle* b,
     le_rt_free(b);
     return rc;
   }
+  b->receipt = cmd.bounce.slot;
   le_fx_recipe_admitted(engine, b->lane_fx, 0);
   le_fx_recipe_admitted(engine, b->track_fx, 0);
   if (b->has_mix && b->mix.lane_count_mask) {

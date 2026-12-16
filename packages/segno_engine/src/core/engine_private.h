@@ -2296,12 +2296,22 @@ typedef struct le_bounce_bundle {
    * collect files as history. track_select_slot never hands it, or
    * target.slot, out while the bundle is in flight. */
   int32_t out_slot;
+  int32_t receipt; /* control-written at post: the index in e->receipts */
   /* Callback-written when the install waited for a tail: the state the
    * track had before the Bounce stopped it, which Undo restores. */
   int32_t parked;
   int32_t parked_state;
   _Atomic int32_t a_result; /* 1 while pending, then LE_OK / LE_ERR_NOT_READY */
 } le_bounce_bundle;
+
+/* Whether [b] is posted and the callback has neither installed nor refused it
+ * (control thread). a_commands_published cannot answer this: it passes the
+ * Bounce's command in the block that dequeues it, while the install may wait
+ * there for a tail (le_track.bounce_parked). */
+static inline int le_bounce_pending(le_bounce_bundle* b) {
+  return b != NULL &&
+         atomic_load_explicit(&b->a_result, memory_order_acquire) == 1;
+}
 
 /* `len` is the take's recorded length and `span` the song frames it plays over
  * (le_track_play_span): base0 and offset count in the span, so a take that

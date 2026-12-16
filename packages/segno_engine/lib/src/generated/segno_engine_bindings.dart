@@ -570,7 +570,8 @@ external int le_engine_discard_prepared_plugin(
 /// PLAYING or STOPPED, or a half of a length below 2; LE_ERR_CAPACITY when the
 /// result exceeds max_loop_frames or the pool has no slot; LE_ERR_MODE_MISMATCH
 /// when it would not fit the mode, a re-clock would leave a fractional bar
-/// count, or the track is the crowned Sync/Band primary of other content;
+/// count, the song plays at another tempo than the take was recorded at, or
+/// the track is the crowned Sync/Band primary of other content;
 /// LE_ERR_NOT_READY while the track captures, drains a layer, has an arm,
 /// launch, pending state, clock or lane command or an unfiled length edit,
 /// while the callback may still write its loop (a seam fold or punch tail), or
@@ -1495,7 +1496,8 @@ external void le_engine_process(
 );
 
 /// Consumes one completed Fade, Reverse, Speed, Transpose, length, Follow
-/// tempo or Pitch result. Returns NOT_READY before callback publication,
+/// tempo, Pitch or Bounce result. Returns NOT_READY before callback publication
+/// (a Bounce over a sounding effect tail lands only when the tail has ended),
 /// INVALID for an absent/consumed/retired id; otherwise OK and fills result.
 @ffi.Native<
   ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Uint64, ffi.Pointer<ffi.Int32>)

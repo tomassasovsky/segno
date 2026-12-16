@@ -935,30 +935,123 @@ static void test_bounce_beside_a_half_from_another_tempo(void) {
   le_engine_destroy(e);
 }
 
-/* A Bounce that waits for the old take's tail still lands at its ratio when
- * its source changes meanwhile. The change is made by its revision alone: no
- * control call runs during the wait, as le_fx_recipe_collect would free the
- * waiting Bounce's chains. */
-static void test_bounce_waiting_outlives_its_source(void) {
-  printf("test_bounce_waiting_outlives_its_source\n");
+/* A playing track 1 with an echo on its lane, and a Bounce of track 0 posted
+ * onto it with `lane_fx`: the callback stops the track and the Bounce waits
+ * for the echo to end. `bpm` > 0 changes the tempo after the render. */
+static le_engine* bt_waiting_bounce(float bpm, const le_fx_recipe* lane_fx,
+                                    int32_t lane_fx_count, uint64_t* receipt) {
   le_engine* e = bt_sync_at_90(2);
   CHECK(le_engine_set_lane_fx(e, 1, 0, 0, LE_FX_DELAY) == LE_OK);
   CHECK(le_engine_set_lane_fx_count(e, 1, 0, 1, 1) == LE_OK);
   tf_process(e, NULL, TF_LEN90, 0.0f);
   const uint32_t job = bb_render(e, 0x1);
-  bt_tempo(e, 100.0f);
+  if (bpm > 0.0f) bt_tempo(e, bpm);
   const le_mix_settings two = bb_lanes(1, 2);
-  le_bounce_request q = {job, 1, 1, &two, NULL, 0, NULL};
-  uint64_t receipt = 0;
-  CHECK(le_engine_bounce(e, &q, &receipt) == LE_OK);
+  le_bounce_request q = {job, 1, 1, &two, lane_fx, lane_fx_count, NULL};
+  CHECK(le_engine_bounce(e, &q, receipt) == LE_OK);
   drain(e);
   CHECK(e->tracks[1].bounce_parked != NULL);
-  le_audio_rev_bump(&e->tracks[0]);
+  return e;
+}
+
+/* A Bounce that waits for the old take's tail still lands at its ratio when
+ * its source is cleared meanwhile. */
+static void test_bounce_waiting_outlives_its_source(void) {
+  printf("test_bounce_waiting_outlives_its_source\n");
+  uint64_t receipt = 0;
+  le_engine* e = bt_waiting_bounce(100.0f, NULL, 0, &receipt);
+  CHECK(le_engine_clear(e, 0) == LE_OK);
   tf_process(e, NULL, 9 * TF_SR, 0.0f);
   le_engine_drain_events(e);
   CHECK(e->tracks[1].bounce_inflight == NULL);
   bt_check_track(e, 1, TF_LEN90, 1, 1111);
   le_engine_destroy(e);
+}
+
+/* A waiting Bounce has been dequeued but not applied (SEG-213): control keeps
+ * its prepared chains, its receipt and its claim on the lane count until the
+ * callback installs it, however many drains run meanwhile. */
+static void test_bounce_waiting_keeps_its_claims(void) {
+  printf("test_bounce_waiting_keeps_its_claims\n");
+  le_fx_recipe drive[2] = {{.count = 1, .enabled = 1},
+                           {.count = 1, .enabled = 1}};
+  for (int l = 0; l < 2; ++l) {
+    drive[l].type[0] = LE_FX_DRIVE;
+    drive[l].slot_enabled[0] = 1;
+    drive[l].level[0] = 1.0f;
+    drive[l].params[0][0] = 0.25f + 0.25f * (float)l;
+  }
+  uint64_t receipt = 0;
+  le_engine* e = bt_waiting_bounce(0.0f, drive, 2, &receipt);
+  le_engine_drain_events(e);
+  le_engine_drain_events(e);
+  CHECK(le_fx_edit_pending(e, LE_FX_OWNER_LANE, 1, 0));
+  CHECK(le_fx_edit_pending(e, LE_FX_OWNER_LANE, 1, 1));
+  CHECK(le_fx_edit_pending(e, LE_FX_OWNER_TRACK, 1, 0));
+  CHECK(!le_fx_edit_pending(e, LE_FX_OWNER_LANE, 0, 0));
+  /* The receipt stays this Bounce's: a later request takes another one. */
+  int32_t result = 123;
+  CHECK(le_engine_read_request_result(e, receipt, &result) == LE_ERR_NOT_READY);
+  CHECK(result == 123);
+  uint64_t reverse = 0;
+  CHECK(le_engine_toggle_reverse(e, 0, &reverse) == LE_OK);
+  drain(e);
+  fade_result(e, reverse, LE_OK);
+  CHECK(le_engine_read_request_result(e, receipt, &result) == LE_ERR_NOT_READY);
+  /* Lanes: the Bounce's own count is still to come; other tracks are free. */
+  CHECK(le_engine_set_lane_count(e, 1, 4) == LE_ERR_INVALID);
+  CHECK(le_engine_set_lane_count(e, 0, 2) == LE_OK);
+  drain(e);
+  CHECK(e->tracks[1].bounce_parked != NULL);
+
+  tf_process(e, NULL, 9 * TF_SR, 0.0f);
+  CHECK(e->tracks[1].bounce_parked == NULL);
+  fade_result(e, receipt, LE_OK);
+  le_engine_drain_events(e);
+  CHECK(e->tracks[1].bounce_inflight == NULL);
+  CHECK(e->tracks[1].undo_count == 1);
+  CHECK(tf_snap(e).tracks[1].lane_count == 2);
+  for (int l = 0; l < 2; ++l) {
+    le_lane* ln = &e->tracks[1].lanes[l];
+    CHECK(load_i32(&ln->a_fx_count) == 1);
+    CHECK(load_i32(&ln->a_fx_type[0]) == LE_FX_DRIVE);
+    CHECK(load_f32(&ln->a_fx_param[0][0]) == drive[l].params[0][0]);
+    CHECK(!le_fx_edit_pending(e, LE_FX_OWNER_LANE, 1, l));
+  }
+  CHECK(!le_fx_edit_pending(e, LE_FX_OWNER_TRACK, 1, 0));
+  CHECK(e->pending_fx_edits == NULL);
+  CHECK(le_engine_set_lane_fx_count(e, 1, 0, 0, 0) == LE_OK);
+  CHECK(le_engine_set_lane_count(e, 1, 4) == LE_OK);
+  le_engine_destroy(e);
+}
+
+/* A waiting Bounce dropped by a configure, a reopen or a destroy leaves
+ * nothing behind, after drains have run during the wait (ASan checks the
+ * frees). */
+static void test_bounce_waiting_abandoned(void) {
+  printf("test_bounce_waiting_abandoned\n");
+  for (int how = 0; how < 3; ++how) {
+    uint64_t receipt = 0;
+    le_engine* e = bt_waiting_bounce(0.0f, NULL, 0, &receipt);
+    le_engine_drain_events(e);
+    CHECK(e->pending_fx_edits != NULL);
+    if (how == 0) {
+      CHECK(le_engine_configure(e, TF_SR, 1, 1, 4 * TF_LEN) == LE_OK);
+    } else if (how == 1) {
+      int32_t outcome = -99, mask = -99;
+      CHECK(le_engine_reopen_configured(e, TF_SR, 1, 1, 4 * TF_LEN, &outcome,
+                                        &mask) == LE_OK);
+      CHECK(outcome == LE_REOPEN_RETAINED_PARTIAL && mask == (1 << 1));
+    }
+    if (how < 2) {
+      CHECK(e->pending_fx_edits == NULL);
+      CHECK(e->tracks[1].bounce_inflight == NULL);
+      CHECK(e->tracks[1].bounce_parked == NULL);
+      CHECK(e->tracks[1].undo_count == 0);
+      tf_process(e, NULL, 1024, 0.0f);
+    }
+    le_engine_destroy(e);
+  }
 }
 
 /* A mode switch is no tempo change: takes and renders of one tempo keep
@@ -1091,6 +1184,8 @@ static void run_bounce_tests(void) {
   test_bounce_after_a_tempo_change();
   test_bounce_beside_a_half_from_another_tempo();
   test_bounce_waiting_outlives_its_source();
+  test_bounce_waiting_keeps_its_claims();
+  test_bounce_waiting_abandoned();
   test_bounce_across_a_mode_switch();
   test_bounce_reclock_moves_the_recorded_length();
 }
