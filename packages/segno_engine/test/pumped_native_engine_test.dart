@@ -1243,6 +1243,32 @@ void main() {
       expect(after.tracks.first.lengthFrames, greaterThan(0));
     });
 
+    test('looperModeUnfit names the take a mode cannot start with', () {
+      expect(engine.looperModeUnfit(LooperMode.multi), isEmpty);
+      // Free takes any lengths: 256 frames on track 1, 384 on track 2.
+      expect(engine.setLooperMode(LooperMode.free), EngineResult.ok);
+      engine.pump(frames: 0);
+      for (final (channel, frames) in [(0, 256), (1, 384)]) {
+        expect(engine.record(channel: channel), EngineResult.ok);
+        engine.pump(frames: frames, input: 0.5);
+        expect(engine.record(channel: channel), EngineResult.ok);
+        engine.pump(frames: 0);
+      }
+      final lengths = [
+        for (final track in engine.snapshot().tracks.take(2))
+          track.lengthFrames,
+      ];
+      expect(lengths, [256, 384]);
+
+      // 384 is not a whole multiple of 256, so Multi and Sync refuse. Either
+      // track could go; the lower one is kept.
+      expect(engine.looperModeGate(LooperMode.multi), LooperModeGate.spans);
+      expect(engine.looperModeUnfit(LooperMode.multi), [1]);
+      expect(engine.looperModeUnfit(LooperMode.sync), [1]);
+      expect(engine.looperModeUnfit(LooperMode.song), isEmpty);
+      expect(engine.looperModeUnfit(LooperMode.free), isEmpty);
+    });
+
     test('setLooperMode is refused while a take records', () {
       expect(engine.record(), EngineResult.ok);
       engine.pump(frames: 256, input: 0.5);
