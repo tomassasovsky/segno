@@ -290,6 +290,53 @@ void main() {
     }, skip: !rendersScreenshots);
   }
 
+  for (final (device, name, tabs) in const [
+    (
+      'Operator',
+      'operator',
+      ['oscillators', 'envelopes', 'filter', 'lfo', 'voice'],
+    ),
+    (
+      'InstrumentMeld',
+      'meld',
+      ['oscillators', 'filters', 'envelopes', 'lfos', 'voice'],
+    ),
+    (
+      'UltraAnalog',
+      'analog',
+      ['oscillators', 'filters', 'envelopes', 'lfos', 'voice'],
+    ),
+    (
+      'StringStudio',
+      'tension',
+      ['exciter', 'string', 'filter', 'body', 'voice'],
+    ),
+    (
+      'Collision',
+      'collision',
+      ['exciters', 'resonator1', 'resonator2', 'lfos', 'voice'],
+    ),
+  ]) {
+    for (final tab in tabs) {
+      testWidgets('7 $name editor, $tab', (tester) async {
+        await tester.runAsync(() async {
+          await rig.settings.addAbletonPreset(
+            sound: editorSound(
+              device,
+              rig.instruments.parametersOfDevice(device),
+            ),
+            name: 'Night Garden',
+          );
+          await rig.tick();
+        });
+        await pumpInstruments(tester, rig);
+        await tapKey(tester, 'instruments_edit_sound');
+        await tapKey(tester, 'editor_tab_$tab');
+        await shoot(tester, 'editor_${name}_$tab');
+      }, skip: !rendersScreenshots);
+    }
+  }
+
   testWidgets('5 Drift editor, keyboard shown, a control moving', (
     tester,
   ) async {

@@ -5,6 +5,8 @@ import 'dart:async';
 
 import 'package:ableton_preset/ableton_preset.dart';
 import 'package:instrument_repository/instrument_repository.dart';
+import 'package:segno/instruments/view/device_editor_layout.dart';
+import 'package:segno/instruments/view/device_editor_layouts.dart';
 import 'package:segno_engine/segno_engine.dart'
     show MockAudioEngine, OpenMidiCaptures;
 
@@ -204,3 +206,34 @@ List<FixturePreset> penLibrary({int morePlucks = 0}) => [
       folder: '',
     ),
 ];
+
+/// A sound of [device] for its editor's screens: every switch on, every
+/// slider part of the way along, every choice a different one.
+AbletonSound editorSound(String device, List<AbletonParameter> parameters) {
+  final layout = deviceEditorLayoutOf(device)!;
+  final values = {for (final p in parameters) p.name: p.min};
+  for (final (i, control) in layout.controls.values.indexed) {
+    final p = parameters.firstWhere((p) => p.name == control.parameter);
+    final choices = (p.max - p.min).round() + 1;
+    values[p.name] = p.settle(switch (control.kind) {
+      EditorControlKind.slider => editorValueAt(
+        control,
+        0.3 + i % 5 / 10,
+        min: p.min,
+        max: p.max,
+      ),
+      EditorControlKind.check => 1,
+      EditorControlKind.stepper =>
+        control.unit == EditorUnit.harmonic
+            ? 1 + i % 3
+            : 0.0.clamp(p.min, p.max),
+      EditorControlKind.picker ||
+      EditorControlKind.selector => p.min + i % choices,
+    });
+  }
+  return AbletonSound(
+    device: device,
+    presetName: 'Night Garden',
+    values: values,
+  );
+}
