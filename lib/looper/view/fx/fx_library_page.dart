@@ -130,7 +130,7 @@ class _FxLibraryPageState extends State<FxLibraryPage> {
             if (family != null || _single || _saved)
               Positioned(
                 left: 0,
-                top: 86,
+                top: 92,
                 // My presets' Import and Export all are at the right.
                 right: _saved ? 400 : 0,
                 child: FxTestStatus(

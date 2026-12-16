@@ -87,6 +87,28 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 ---
 
+## December 2026 Bounce and file renders follow a tempo change (SEG-212)
+
+With Follow tempo on, a render of one bar recorded at 120 BPM and one recorded
+at 90 was refused: the recipe used each take's recorded frames. A lone take
+from another tempo would have rendered at its recorded speed. No app screen
+calls Bounce or Save selected yet.
+
+- **The render is what plays.** Each take is laid out over the span it plays
+  over now before its effects run: stretched at its own pitch with Pitch
+  Unchanged (the same stretch render the live rig plays), else read faster or
+  slower. A render starts each take on a whole frame, as before.
+- **Bounce compares laps**, as a mode switch does, not frames.
+  A result rendered before a tempo change goes in at its ratio to the song.
+- **Undo and Redo of a Bounce** bring each side back at its ratio, also after
+  the tempo or the loop mode changed in between. The history entry stores the
+  lap it counts against and the lap of the take that replaced it.
+- **A Bounce that re-clocks a lone take** makes its length the recorded one. It
+  kept the old take's, so after a tempo change and back the result played at
+  the wrong speed. Its Undo restores the loop and the recorded tempo.
+
+---
+
 ## December 2026 Loops from two tempos switch between Multi, Sync and Band (SEG-209)
 
 With Follow tempo on, one bar recorded at 120 BPM and one recorded at 90 play

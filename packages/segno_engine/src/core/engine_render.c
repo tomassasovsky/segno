@@ -8,8 +8,11 @@
  * own print function, or dry x level), the lane's Post entries, the lane pan;
  * per track its gain x the frozen Fade amount and its track chain (or the
  * whole-track print where the live rig prints one); optionally the All tracks
- * chain (Mix FX). Never live inputs, monitors, click, output buses, output FX
- * or the master. Hosted plugins render dry and are reported in the plan.
+ * chain (Mix FX). A take that follows the tempo renders over the span it
+ * plays over now, with its pitch mode (plan 4.6, SEG-212): its material is
+ * laid out over that span before anything else runs on it. Never live
+ * inputs, monitors, click, output buses, output FX or the master. Hosted
+ * plugins render dry and are reported in the plan.
  *
  * LIFECYCLE. One job per engine.
  *  - begin (control): measure, freeze the chains and levels, reserve the
@@ -21,7 +24,8 @@
  *  - staging (control, the cache tick): copies each source lane's frozen slot
  *    in bounded chunks under the cache's copy-at-enqueue gate; a revision
  *    that moves fails the job with LE_ERR_TRACKS_CHANGED.
- *  - rendering (the cache worker): one unit per call — a lane print, a track
+ *  - rendering (the cache worker): one unit per call — a lane laid out over
+ *    its span, a lane print, a track
  *    print, the state setup, or one slice of the window — interleaved with
  *    the cache's own prints by the worker's priority rule.
  *  - collection (control): DONE / FAILED reach poll; the job lives until
@@ -48,6 +52,7 @@
 #include "engine_fx.h"       /* fx_apply_chain(_with_gain), state teardown */
 #include "engine_heard.h"    /* the heard image (#1713) */
 #include "engine_wav.h"      /* the one native WAV writer */
+#include "../stretch/le_stretch.h" /* Pitch Unchanged over another span */
 #include "segno_engine_api.h"
 
 /* Worker-side progress, published to control. */
@@ -59,8 +64,9 @@ enum {
 };
 
 typedef struct le_render_lane {
-  float* dry;  /* staged frames [0, len) */
-  float* pre;  /* the Pre print (2 x len), or NULL; a heard lane's image */
+  float* dry;  /* staged frames [0, take), then laid out over [0, len) */
+  float* pre;  /* the Pre print (2 x len), or NULL; a heard lane's image,
+                * staged and laid out like `dry` */
   float vol, gl, gr;
   /* The lane plays its heard image (#1713): staged into `pre` at level, with
    * no chain (the image is what the chain made). */
@@ -72,7 +78,11 @@ typedef struct le_render_lane {
 } le_render_lane;
 
 typedef struct le_render_src {
-  int32_t channel, lanes, len, once;
+  int32_t channel, lanes, once;
+  int32_t take; /* the recorded length: what is staged */
+  int32_t len;  /* the song frames it plays over: what is rendered */
+  int32_t out;  /* le_track_want_out: len when the take is stretched to it at
+                 * its own pitch, take when it is read faster or slower */
   float gain, fade;
   le_fx_frozen_chain track;
   le_fx_state* tfx;
@@ -169,7 +179,8 @@ static int le_render_engine_ok(le_engine* e) {
 
 /* ---- measure ---- */
 
-/* The verdict and plan. *lens receives each selected source's length. */
+/* The verdict and plan. *lens receives the song frames each selected source
+ * plays over (le_track_play_span). */
 static int32_t le_render_measure_impl(le_engine* e, const le_render_request* q,
                                       le_render_plan* plan,
                                       int32_t lens[LE_MAX_TRACKS]) {
@@ -208,7 +219,7 @@ static int32_t le_render_measure_impl(le_engine* e, const le_render_request* q,
         atomic_load_explicit(&tr->a_layer_in_flight, memory_order_acquire)) {
       return LE_ERR_NOT_READY;
     }
-    const int32_t len = load_i32(&tr->lanes[0].a_len);
+    const int32_t len = le_track_play_span(e, tr);
     if (st == LE_TRACK_EMPTY || len <= 0) return LE_ERR_INVALID;
     lens[t] = len;
     if (lcm_ok) {
@@ -386,17 +397,22 @@ static int64_t le_render_kind_bytes(const le_fx_frozen_chain* c) {
 
 static int64_t le_render_job_bytes(const le_render_job* j) {
   int64_t bytes = 0;
+  int64_t layout = 0; /* the most one lane's layout adds while it runs */
   for (int32_t i = 0; i < j->nsrc; ++i) {
     const le_render_src* s = &j->src[i];
     const int64_t len = s->len;
+    const int64_t held = s->take > s->len ? s->take : s->len;
     for (int32_t l = 0; l < s->lanes; ++l) {
-      bytes += len * 4;                               /* staged dry */
-      if (s->lane[l].has_pre || s->lane[l].heard) {
-        bytes += 2 * len * 4; /* Pre print, or the heard image */
-      }
+      const int heard = s->lane[l].heard;
+      bytes += held * 4; /* the dry take, staged or laid out */
+      if (heard) bytes += 2 * held * 4; /* its image */
+      if (s->lane[l].has_pre) bytes += 2 * len * 4;
+      const int64_t both = (heard ? 4 : 1) * ((int64_t)s->take + len) * 4;
+      if (s->take != s->len && both > layout) layout = both;
     }
     if (s->track_printed) bytes += 4 * len * 4; /* assembly + track print */
   }
+  bytes += layout;
   bytes += j->req.target == LE_RENDER_TARGET_MEMORY
                ? 2ll * j->frames * 4
                : 2ll * LE_RENDER_SLICE_FRAMES * 4;
@@ -514,7 +530,9 @@ int32_t le_engine_render_begin(le_engine* engine,
     le_track* tr = &engine->tracks[t];
     le_render_src* s = &j->src[j->nsrc++];
     s->channel = t;
+    s->take = load_i32(&tr->lanes[0].a_len);
     s->len = lens[t];
+    s->out = le_track_want_out(engine, tr);
     s->lanes = le_lanes_active(tr);
     s->once = load_i32(&tr->a_one_shot) != 0;
     s->gain = load_f32(&tr->a_gain_bits);
@@ -557,9 +575,11 @@ int32_t le_engine_render_begin(le_engine* engine,
     le_fx_frozen_bits(&j->mix, 0, j->mix.count, j->mix_bits);
   }
   /* Setup units: one to lay reversed sources out in read order, one per
-   * lane print, one per track print, one for the states. */
+   * lane laid out over another span, one per lane print, one per track print,
+   * one for the states. */
   j->units = 1;
   for (int32_t i = 0; i < j->nsrc; ++i) {
+    if (j->src[i].take != j->src[i].len) j->units += j->src[i].lanes;
     for (int32_t l = 0; l < j->src[i].lanes; ++l) {
       j->units += j->src[i].lane[l].has_pre;
     }
@@ -605,7 +625,8 @@ static void le_render_after_freeze(le_engine* e, le_render_job* j) {
     le_render_src* s = &j->src[i];
     const le_render_freeze_src* f = &fz->src[s->channel];
     if (f->state == LE_TRACK_RECORDING || f->state == LE_TRACK_OVERDUBBING ||
-        f->state == LE_TRACK_EMPTY || f->len != s->len) {
+        f->state == LE_TRACK_EMPTY || f->len != s->take || f->span != s->len ||
+        le_track_want_out(e, &e->tracks[s->channel]) != s->out) {
       le_render_fail(j, LE_ERR_TRACKS_CHANGED);
       return;
     }
@@ -621,7 +642,7 @@ static void le_render_after_freeze(le_engine* e, le_render_job* j) {
         s->reversed ? le_render_mod((int64_t)s->offset - s->base0, s->len)
                     : le_render_mod(-(s->base0 + s->offset), s->len);
     for (int32_t l = 0; l < s->lanes; ++l) {
-      s->lane[l].dry = (float*)calloc((size_t)s->len, sizeof(float));
+      s->lane[l].dry = (float*)calloc((size_t)s->take, sizeof(float));
       if (s->lane[l].dry == NULL) {
         le_render_fail(j, LE_ERR_CAPACITY);
         return;
@@ -635,7 +656,7 @@ static void le_render_after_freeze(le_engine* e, le_render_job* j) {
         return;
       }
       if (!s->lane[l].heard) continue;
-      s->lane[l].pre = (float*)calloc((size_t)s->len * 2, sizeof(float));
+      s->lane[l].pre = (float*)calloc((size_t)s->take * 2, sizeof(float));
       if (s->lane[l].pre == NULL) {
         le_render_fail(j, LE_ERR_CAPACITY);
         return;
@@ -644,7 +665,7 @@ static void le_render_after_freeze(le_engine* e, le_render_job* j) {
   }
   j->stage_total = 0;
   for (int32_t i = 0; i < j->nsrc; ++i) {
-    j->stage_total += (int64_t)j->src[i].len * j->src[i].lanes;
+    j->stage_total += (int64_t)j->src[i].take * j->src[i].lanes;
   }
   j->state = LE_RENDER_STAGING;
 }
@@ -694,10 +715,10 @@ static void le_render_stage(le_engine* e, le_render_job* j) {
     }
     le_lane* ln = &tr->lanes[j->stage_lane];
     const float* pcm = ln->pool[s->slot];
-    int32_t n = s->len - j->stage_pos;
+    int32_t n = s->take - j->stage_pos;
     if (n > LE_RENDER_COPY_CHUNK_FRAMES) n = LE_RENDER_COPY_CHUNK_FRAMES;
     if (pcm != NULL) {
-      if (ln->pool_cap[s->slot] < s->len) {
+      if (ln->pool_cap[s->slot] < s->take) {
         le_render_fail(j, LE_ERR_TRACKS_CHANGED);
         return;
       }
@@ -721,7 +742,7 @@ static void le_render_stage(le_engine* e, le_render_job* j) {
     } /* a lane with no buffer plays silence: the calloc'd zeros */
     j->stage_pos += n;
     j->staged += n;
-    if (j->stage_pos >= s->len) {
+    if (j->stage_pos >= s->take) {
       j->stage_lane++;
       j->stage_pos = 0;
     }
@@ -851,7 +872,7 @@ void le_render_on_cache_shutdown(le_engine* engine) {
 }
 
 int32_t le_render_take(le_engine* engine, uint32_t job, const float** stereo,
-                       int32_t* frames, uint64_t* i_ref) {
+                       int32_t* frames, uint64_t* i_ref, le_render_ref* ref) {
   le_render_job* j = engine->render_job;
   if (j == NULL || j->id != job || j->req.target != LE_RENDER_TARGET_MEMORY ||
       j->state != LE_RENDER_DONE || j->out == NULL) {
@@ -861,6 +882,13 @@ int32_t le_render_take(le_engine* engine, uint32_t job, const float** stereo,
     if (atomic_load_explicit(&engine->tracks[j->src[i].channel].a_audio_rev,
                              memory_order_acquire) != j->src[i].audio_rev) {
       return LE_ERR_TRACKS_CHANGED;
+    }
+  }
+  *ref = (le_render_ref){0};
+  for (int32_t i = 0; i < j->nsrc && ref->span == 0; ++i) {
+    const le_render_src* s = &j->src[i];
+    if (le_track_follows_published(engine, &engine->tracks[s->channel])) {
+      *ref = (le_render_ref){s->channel, s->len, s->audio_rev};
     }
   }
   *stereo = j->out;
@@ -888,37 +916,107 @@ static int le_render_cancelled(void* arg) {
          le_cache_shutting_down(j->engine);
 }
 
+/* Reverses `n` frames of `ch` interleaved channels in place. */
+static void le_render_reverse(float* x, int32_t n, int32_t ch) {
+  for (int32_t a = 0, b = n - 1; a < b; ++a, --b) {
+    for (int32_t c = 0; c < ch; ++c) {
+      const float t = x[ch * a + c];
+      x[ch * a + c] = x[ch * b + c];
+      x[ch * b + c] = t;
+    }
+  }
+}
+
 static void le_render_worker_fail(le_render_job* j, int32_t result) {
   atomic_store_explicit(&j->a_result, result, memory_order_relaxed);
   atomic_store_explicit(&j->a_work, LE_RW_FAILED, memory_order_release);
 }
 
-/* One setup unit: the next lane print, the next track print, or the states. */
+/* Lays `ch` planar channels of [s]'s take out over the span it plays over, in
+ * the order it is heard, as the live rig plays it: the cache worker's own
+ * stretch render with Pitch Unchanged (le_cache_render_source), else the
+ * head's read at the span's rate. Returns 0 on failure. */
+static int le_render_lay_out(const le_render_job* j, const le_render_src* s,
+                             const float* const* in, int32_t ch,
+                             float* const* out) {
+  if (s->out != s->take) {
+    if (le_stretch_render_loop_planar(
+            in, ch, s->take, s->len, j->sample_rate, 0.0f,
+            8000.0f / (float)j->sample_rate, 1, LE_CACHE_SOURCE_SEED,
+            j->sample_rate * LE_CACHE_SOURCE_FOLD_MS / 1000,
+            out) != LE_STRETCH_OK) {
+      return 0;
+    }
+    for (int32_t c = 0; s->reversed && c < ch; ++c) {
+      le_render_reverse(out[c], s->len, 1);
+    }
+    return 1;
+  }
+  const le_read_head head = {s->reversed, 0.0,
+                             le_head_rate(1, 1, s->take, s->len)};
+  for (int32_t c = 0; c < ch; ++c) {
+    for (int32_t f = 0; f < s->len; ++f) {
+      out[c][f] = le_head_read(in[c], s->take, &head,
+                               le_head_index(&head, f, s->take));
+    }
+  }
+  return 1;
+}
+
+/* Lays one staged lane out over its source's span: a heard lane's image, or
+ * the dry take. */
+static int32_t le_render_lay_out_lane(const le_render_job* j,
+                                      const le_render_src* s,
+                                      le_render_lane* ln) {
+  const size_t take = (size_t)s->take, len = (size_t)s->len;
+  if (!ln->heard) {
+    float* laid = (float*)malloc(len * sizeof(float));
+    if (laid == NULL) return LE_ERR_INVALID;
+    const float* const in[1] = {ln->dry};
+    float* const out[1] = {laid};
+    const int ok = le_render_lay_out(j, s, in, 1, out);
+    free(ln->dry);
+    ln->dry = laid;
+    return ok ? LE_OK : LE_ERR_INVALID;
+  }
+  float* planes = (float*)malloc(2 * (take + len) * sizeof(float));
+  float* laid = (float*)malloc(2 * len * sizeof(float));
+  int ok = planes != NULL && laid != NULL;
+  if (ok) {
+    const float* const in[2] = {planes, planes + take};
+    float* const out[2] = {planes + 2 * take, planes + 2 * take + len};
+    for (size_t f = 0; f < take; ++f) {
+      planes[f] = ln->pre[2 * f];
+      planes[take + f] = ln->pre[2 * f + 1];
+    }
+    ok = le_render_lay_out(j, s, in, 2, out);
+    for (size_t f = 0; ok && f < len; ++f) {
+      laid[2 * f] = out[0][f];
+      laid[2 * f + 1] = out[1][f];
+    }
+  }
+  free(planes);
+  free(ln->pre);
+  ln->pre = laid;
+  return ok ? LE_OK : LE_ERR_INVALID;
+}
+
+/* One setup unit: the next lane laid out, the next lane print, the next track
+ * print, or the states. */
 static void le_render_setup_unit(le_render_job* j) {
   if (j->unit == 0) {
     /* A reversed source's material laid out in the order it is heard (lap
      * phase 0 = its lap start): the live rig never prints a reversed track
      * and runs its chains forward over the backward read (review H1), so its
-     * Pre steady state is a print over exactly this sequence. */
+     * Pre steady state is a print over exactly this sequence. A source over
+     * another span is laid out in that order by its own units below. */
     for (int32_t i = 0; i < j->nsrc; ++i) {
       le_render_src* s = &j->src[i];
-      if (!s->reversed) continue;
+      if (!s->reversed || s->take != s->len) continue;
       for (int32_t l = 0; l < s->lanes; ++l) {
-        float* d = s->lane[l].dry;
-        for (int32_t a = 0, b = s->len - 1; a < b; ++a, --b) {
-          const float t = d[a];
-          d[a] = d[b];
-          d[b] = t;
-        }
+        le_render_reverse(s->lane[l].dry, s->len, 1);
         /* A heard image is a recording too: read backward, as live. */
-        float* h = s->lane[l].heard ? s->lane[l].pre : NULL;
-        for (int32_t a = 0, b = s->len - 1; h != NULL && a < b; ++a, --b) {
-          for (int c = 0; c < 2; ++c) {
-            const float t = h[2 * a + c];
-            h[2 * a + c] = h[2 * b + c];
-            h[2 * b + c] = t;
-          }
-        }
+        if (s->lane[l].heard) le_render_reverse(s->lane[l].pre, s->len, 2);
       }
     }
     return;
@@ -926,6 +1024,12 @@ static void le_render_setup_unit(le_render_job* j) {
   int32_t k = 1;
   for (int32_t i = 0; i < j->nsrc; ++i) {
     le_render_src* s = &j->src[i];
+    for (int32_t l = 0; s->take != s->len && l < s->lanes; ++l) {
+      if (k++ != j->unit) continue;
+      const int32_t rc = le_render_lay_out_lane(j, s, &s->lane[l]);
+      if (rc != LE_OK) le_render_worker_fail(j, rc);
+      return;
+    }
     for (int32_t l = 0; l < s->lanes; ++l) {
       le_render_lane* ln = &s->lane[l];
       if (!ln->has_pre) continue;
@@ -1058,7 +1162,7 @@ static void le_render_window(le_render_job* j, int32_t from, int32_t n,
                        : 0;
       }
       /* The material's own order: reversed sources were laid out in read
-       * order by the first setup unit. */
+       * order by the setup units. */
       if (s->reversed) idx = s->len - 1 - idx;
       const float g = s->gain * s->fade;
       float tl = 0.0f;
