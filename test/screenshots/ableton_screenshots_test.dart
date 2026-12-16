@@ -337,6 +337,46 @@ void main() {
     }
   }
 
+  for (final (device, name, tabs) in const [
+    ('StringStudio', 'tension', ['exciter', 'string', 'filter', 'voice']),
+    ('Collision', 'collision', ['exciters', 'resonator1', 'lfos', 'voice']),
+    (
+      'UltraAnalog',
+      'analog',
+      ['oscillators', 'filters', 'envelopes', 'lfos', 'voice'],
+    ),
+  ]) {
+    for (final (tab, end) in [
+      for (final tab in tabs) ...[(tab, false), (tab, true)],
+    ]) {
+      final shot = end ? '${tab}_more_end' : '${tab}_more';
+      testWidgets('8 $name editor, $shot', (tester) async {
+        await tester.runAsync(() async {
+          await rig.settings.addAbletonPreset(
+            sound: editorSound(
+              device,
+              rig.instruments.parametersOfDevice(device),
+            ),
+            name: 'Night Garden',
+          );
+          await rig.tick();
+        });
+        await pumpInstruments(tester, rig);
+        await tapKey(tester, 'instruments_edit_sound');
+        await tapKey(tester, 'editor_tab_$tab');
+        await tapKey(tester, 'editor_more');
+        if (end) {
+          final scroll = tester
+              .state<ScrollableState>(find.byType(Scrollable).last)
+              .position;
+          scroll.jumpTo(scroll.maxScrollExtent);
+          await tester.pump();
+        }
+        await shoot(tester, 'editor_${name}_$shot');
+      }, skip: !rendersScreenshots);
+    }
+  }
+
   testWidgets('5 Drift editor, keyboard shown, a control moving', (
     tester,
   ) async {

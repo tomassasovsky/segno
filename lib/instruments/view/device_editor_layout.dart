@@ -59,6 +59,10 @@ enum EditorUnit {
   /// 0..1 as -100% to +100%.
   percentFromMiddle,
 
+  /// Analog's key tracking: 0..1 as the share of the keys' pitch the
+  /// oscillator follows, 100% in the middle (`k1` in `analog_voice.c`).
+  squaredTracking,
+
   /// Analog's oscillator detune: 0..1 as 3 semitones down to 3 up, the
   /// square of the distance from the middle (`det` in `analog_voice.c`).
   squaredDetune,
@@ -84,6 +88,12 @@ enum EditorUnit {
   /// A plain whole number (octaves).
   count,
 
+  /// A signed amount to two places, with no unit.
+  amount,
+
+  /// Degrees of a cycle.
+  degrees,
+
   /// An option's name.
   option,
 }
@@ -100,10 +110,11 @@ enum EditorScale {
   power,
 }
 
-/// What a 0..1 knob sets: from [low] to [high], every step an even ratio.
+/// What a 0..1 knob sets: from [low] to [high], every step an even ratio,
+/// or an even amount when [linear].
 class EditorKnob {
   /// Creates an [EditorKnob].
-  const new(this.low, this.high);
+  const new(this.low, this.high, {this.linear = false, this.offAtZero = false});
 
   /// The value at 0.
   final double low;
@@ -111,11 +122,20 @@ class EditorKnob {
   /// The value at 1.
   final double high;
 
+  /// Whether the steps are even amounts, not even ratios.
+  final bool linear;
+
+  /// Whether the knob at 0 sets 0, not [low].
+  final bool offAtZero;
+
   /// The value at [position], through the 127 steps the engine's `knob_m`
   /// divides a knob into.
   double at(double position) {
+    if (offAtZero && position <= 0) return 0;
     final step = position <= 0.5 ? 128 * position : 126 * position + 1;
-    return low * math.pow(high / low, step / 127);
+    return linear
+        ? low + (high - low) * step / 127
+        : low * math.pow(high / low, step / 127);
   }
 }
 
@@ -192,13 +212,22 @@ class EditorControl {
 /// controls.
 class EditorRow {
   /// Creates an [EditorRow].
-  const new(this.label, this.controls);
+  const new(this.label, this.controls, {this.more = const []});
 
   /// The name key.
   final String label;
 
-  /// Its controls.
+  /// Its main controls. A row without any shows only with More settings on.
   final List<EditorControl> controls;
+
+  /// The controls More settings adds to it.
+  final List<EditorControl> more;
+
+  /// Its controls while More settings is on ([all]) or off.
+  List<EditorControl> shown({required bool all}) => [
+    ...controls,
+    if (all) ...more,
+  ];
 }
 
 /// One tab: its name key ([AppLocalizations.deviceEditorTab]) and its rows.
@@ -211,6 +240,15 @@ class EditorTab {
 
   /// Its rows, top to bottom.
   final List<EditorRow> rows;
+
+  /// Whether More settings adds anything to it.
+  bool get hasMore => rows.any((row) => row.more.isNotEmpty);
+
+  /// Its rows while More settings is on ([all]) or off.
+  List<EditorRow> shownRows({required bool all}) => [
+    for (final row in rows)
+      if (row.shown(all: all).isNotEmpty) row,
+  ];
 }
 
 /// Where the device editor puts each of one device's settings.
@@ -225,7 +263,7 @@ class DeviceEditorLayout {
   late final Map<String, EditorControl> controls = {
     for (final tab in tabs)
       for (final row in tab.rows)
-        for (final control in row.controls) control.parameter: control,
+        for (final control in row.shown(all: true)) control.parameter: control,
   };
 
   /// Whether setting [mode] (a mode) to [value] hides the control of
@@ -427,6 +465,8 @@ String editorReadout(EditorUnit unit, double value) => switch (unit) {
   EditorUnit.seconds =>
     value < 1
         ? '${(value * 1000).round()} ms'
+        : value >= 100
+        ? '${value.round()} s'
         : '${value.toStringAsFixed(2)} s',
   EditorUnit.decibels => _decibels(value),
   EditorUnit.ratio => '×${value.toStringAsFixed(2)}',
@@ -439,6 +479,8 @@ String editorReadout(EditorUnit unit, double value) => switch (unit) {
   EditorUnit.octavesInSemitones => '${(value * 12).toStringAsFixed(1)} st',
   EditorUnit.centsFromMiddle => _signed(((value - 0.5) * 100).round(), ' ct'),
   EditorUnit.percentFromMiddle => _signed(((value - 0.5) * 200).round(), '%'),
+  EditorUnit.squaredTracking =>
+    '${(100 * math.pow((value * 127).round() / 64, 2)).round()}%',
   EditorUnit.squaredDetune => editorReadout(
     EditorUnit.fineSemitones,
     3 * (2 * value - 1) * (2 * value - 1).abs(),
@@ -449,6 +491,11 @@ String editorReadout(EditorUnit unit, double value) => switch (unit) {
   EditorUnit.percentPoints => '${value.round()}%',
   EditorUnit.signedPercentPoints => _signed(value.round(), '%'),
   EditorUnit.harmonic => value < 0.5 ? '0.5' : '${value.round()}',
+  EditorUnit.amount =>
+    value.abs() < 0.005
+        ? '0.00'
+        : '${value > 0 ? '+' : '-'}${value.abs().toStringAsFixed(2)}',
+  EditorUnit.degrees => '${value.round()}°',
   EditorUnit.count || EditorUnit.option => '${value.round()}',
 };
 
