@@ -1913,6 +1913,11 @@ abstract interface class InstrumentHost {
     required double value,
   });
 
+  /// The value each parameter of [device] starts at, in the device's native
+  /// parameter order and units ([InstrumentDevice.params] of them). A pure
+  /// read; the same for the life of the build.
+  List<double> instrumentDeviceDefaults(InstrumentDevice device);
+
   /// Gives instrument [slot] [device] with [values] (exactly
   /// [InstrumentDevice.params] of them, in the device's native parameter
   /// order and the units its presets store; each clamped to its range), in

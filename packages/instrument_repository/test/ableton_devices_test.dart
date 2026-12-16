@@ -26,6 +26,8 @@ void main() {
   );
 
   final names = [for (final range in drift.parameters) range.name];
+  final zeros = List<double>.filled(drift.parameters.length, 0);
+  final driftEditable = drift.editable(zeros);
 
   test('Drift lists one parameter per engine value, each one its schema '
       'types; the serial number is kept and not offered', () {
@@ -36,7 +38,7 @@ void main() {
     expect(schema.containsAll(names), isTrue);
     expect(drift.fixed, {'Global_SerialNumber'});
     expect(
-      drift.editable.map((p) => p.name),
+      driftEditable.map((p) => p.name),
       names.where((n) => n != 'Global_SerialNumber'),
     );
   });
@@ -61,7 +63,7 @@ void main() {
     }
     // An editor's range is the engine's, and a choice has one option per
     // whole step.
-    for (final p in drift.editable) {
+    for (final p in driftEditable) {
       final range = drift.parameters.firstWhere((r) => r.name == p.name);
       expect((p.min, p.max), (range.min, range.max), reason: p.name);
       if (p.kind == AbletonParameterKind.choice) {
@@ -71,7 +73,7 @@ void main() {
         expect((p.min, p.max), (0, 1), reason: p.name);
       }
     }
-    final bend = drift.editable.firstWhere(
+    final bend = driftEditable.firstWhere(
       (p) => p.name == 'Global_PitchBendRange',
     );
     expect((bend.min, bend.max), (0, 12));
@@ -152,14 +154,40 @@ void main() {
       midiCaptures: OpenMidiCaptures(),
     );
     addTearDown(repository.dispose);
-    expect(repository.parametersOfDevice('Drift'), drift.editable);
+    expect(repository.parametersOfDevice('Drift'), driftEditable);
     expect(repository.parametersOfDevice('InstrumentVector'), isEmpty);
+  });
+
+  test("a parameter's default is the engine's for it, the fixed one's "
+      'skipped', () {
+    final engine = MockAudioEngine();
+    final defaults = [
+      for (final range in drift.parameters)
+        settleIn(range, range.min + (range.max - range.min) * 0.75),
+    ];
+    engine.simulatedDeviceDefaults[InstrumentDevice.drift] = defaults;
+    final repository = InstrumentRepository(
+      engine: engine,
+      snapshots: const Stream.empty(),
+      midiCaptures: OpenMidiCaptures(),
+    );
+    addTearDown(repository.dispose);
+    final listed = repository.parametersOfDevice('Drift');
+    expect(listed, hasLength(drift.parameters.length - drift.fixed.length));
+    for (final parameter in listed) {
+      expect(
+        parameter.defaultValue,
+        defaults[names.indexOf(parameter.name)],
+        reason: parameter.name,
+      );
+    }
   });
 
   test('a table made from a schema gives a named choice its options and the '
       'range over them', () {
-    AbletonParameter type(AbletonDeviceTable table) =>
-        table.editable.firstWhere((p) => p.name == 'Oscillator1_Type');
+    AbletonParameter type(AbletonDeviceTable table) => table
+        .editable(List.filled(table.parameters.length, 0))
+        .firstWhere((p) => p.name == 'Oscillator1_Type');
     final made = AbletonDeviceTable.ofSchema(
       engine: InstrumentDevice.drift,
       schema: DriftSchema(),
@@ -170,7 +198,7 @@ void main() {
 
   test('a parameter settles a value within its range, whole when stepped', () {
     AbletonParameter named(String name) =>
-        drift.editable.firstWhere((p) => p.name == name);
+        driftEditable.firstWhere((p) => p.name == name);
     final frequency = named('Filter_Frequency');
     expect(frequency.kind, AbletonParameterKind.number);
     expect(frequency.settle(5), 20);

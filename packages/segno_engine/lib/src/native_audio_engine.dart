@@ -2977,6 +2977,19 @@ class NativeAudioEngine implements AudioEngine {
   }
 
   @override
+  List<double> instrumentDeviceDefaults(InstrumentDevice device) {
+    final count = device.params;
+    final out = calloc<Float>(count);
+    try {
+      final rc = le_inst_device_defaults(device.id, out, count);
+      if (rc != 0) throw StateError('no defaults for ${device.name}: $rc');
+      return List.unmodifiable(out.asTypedList(count));
+    } finally {
+      calloc.free(out);
+    }
+  }
+
+  @override
   EngineResult setInstrumentDevice({
     required int slot,
     required InstrumentDevice device,

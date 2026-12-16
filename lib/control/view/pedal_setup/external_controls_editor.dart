@@ -79,6 +79,7 @@ class ExternalControlsEditor extends StatelessWidget {
     required this.onCondition,
     required this.onValueCondition,
     required this.onValue,
+    required this.onValueReset,
     super.key,
   });
 
@@ -111,6 +112,9 @@ class ExternalControlsEditor extends StatelessWidget {
 
   /// Moves one of the open parameter's two values.
   final void Function({required bool active, required double value}) onValue;
+
+  /// Puts one of the open parameter's two values back where adding it starts.
+  final void Function({required bool active}) onValueReset;
 
   /// The pen's geometry.
   static const double penWidth = 1040;
@@ -193,6 +197,7 @@ class ExternalControlsEditor extends StatelessWidget {
                 latching: latching,
                 onValueCondition: onValueCondition,
                 onValue: onValue,
+                onValueReset: onValueReset,
                 onChange: onChange,
                 onRemove: onRemove,
               ),
@@ -426,6 +431,7 @@ class _ParameterRule extends StatelessWidget {
     required this.latching,
     required this.onValueCondition,
     required this.onValue,
+    required this.onValueReset,
     required this.onChange,
     required this.onRemove,
   });
@@ -437,6 +443,9 @@ class _ParameterRule extends StatelessWidget {
   final bool latching;
   final ValueChanged<ExternalValueCondition> onValueCondition;
   final void Function({required bool active, required double value}) onValue;
+
+  /// Puts one of the open parameter's two values back where adding it starts.
+  final void Function({required bool active}) onValueReset;
   final VoidCallback onChange;
   final VoidCallback onRemove;
 
@@ -485,6 +494,7 @@ class _ParameterRule extends StatelessWidget {
               row: row,
               active: false,
               onValue: onValue,
+              onValueReset: onValueReset,
               name: held
                   ? l10n.externalConditionReleased
                   : l10n.externalConditionOff,
@@ -494,6 +504,7 @@ class _ParameterRule extends StatelessWidget {
               row: row,
               active: true,
               onValue: onValue,
+              onValueReset: onValueReset,
               name: held
                   ? l10n.externalConditionHeld
                   : l10n.externalConditionOn,
@@ -513,6 +524,7 @@ class _ParameterValue extends StatelessWidget {
     required this.active,
     required this.name,
     required this.onValue,
+    required this.onValueReset,
   });
 
   /// The open row, which is a parameter.
@@ -524,6 +536,9 @@ class _ParameterValue extends StatelessWidget {
   /// What this value is called.
   final String name;
   final void Function({required bool active, required double value}) onValue;
+
+  /// Puts one of the open parameter's two values back where adding it starts.
+  final void Function({required bool active}) onValueReset;
 
   @override
   Widget build(BuildContext context) {
@@ -626,6 +641,7 @@ class _ParameterValue extends StatelessWidget {
               ),
               onEditCancel: (opening) =>
                   onValue(active: active, value: opening),
+              onDoubleTap: () => onValueReset(active: active),
             ),
         ],
       ),

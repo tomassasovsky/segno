@@ -4848,11 +4848,7 @@ class ControlCubit({
     ControlValueTarget? replacing,
   }) {
     if (isClosed) return;
-    final now = switch (target) {
-      InstrumentParamTarget() => _owned.read(target),
-      OwnedValueTarget() => owned.read(target),
-      _ => _live.value(target),
-    };
+    final now = _valueNow(target, owned);
     if (now == null) return;
     onAdded(
       replacing != null
@@ -4862,6 +4858,37 @@ class ControlCubit({
             ),
     );
   }
+
+  /// Puts one of [parameter]'s two values, the [active] one or the other,
+  /// back where [addExternalParameter] starts it, at what its target holds
+  /// now, and hands [controls] with it to [onReset]. Nothing happens when the
+  /// target holds no value now.
+  void resetExternalParameter(
+    ExternalControls controls,
+    ExternalParameter parameter, {
+    required bool active,
+    required OwnedValueSnapshots owned,
+    required void Function(ExternalControls next) onReset,
+  }) {
+    if (isClosed) return;
+    final now = _valueNow(parameter.target, owned);
+    if (now == null) return;
+    onReset(
+      controls.withParameter(
+        active
+            ? parameter.copyWith(active: now)
+            : parameter.copyWith(inactive: now),
+      ),
+    );
+  }
+
+  /// What [target] holds now, or null when it holds no value.
+  double? _valueNow(ControlValueTarget target, OwnedValueSnapshots owned) =>
+      switch (target) {
+        InstrumentParamTarget() => _owned.read(target),
+        OwnedValueTarget() => owned.read(target),
+        _ => _live.value(target),
+      };
 
   /// Re-reads [ControlState.rig] from the looper and publishes it when it
   /// changed.

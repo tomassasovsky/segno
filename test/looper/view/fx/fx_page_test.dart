@@ -36,6 +36,7 @@ import 'package:segno/notices/notices.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:settings_repository/settings_repository.dart';
 
+import '../../../helpers/double_tap.dart';
 import '../../../helpers/helpers.dart';
 import '../../../helpers/test_log.dart';
 
@@ -2136,6 +2137,9 @@ void main() {
         final level = lastTrackWrite()[3].channels.level;
         expect(fxRackLevelDb(level), 12);
         expect(level, greaterThan(2));
+
+        await doubleTap(tester, find.byKey(const Key('fx_rack_level')));
+        expect(lastTrackWrite()[3].channels.level, FxChannels.defaults.level);
       });
 
       testWidgets('the footer writes the input to the first pedal and the '

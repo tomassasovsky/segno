@@ -175,8 +175,7 @@ class EditorControl {
     this.fromMiddle = false,
   });
 
-  /// Whether a slider fills from its middle, where the value is zero, and a
-  /// double tap sets zero.
+  /// Whether a slider fills from its middle, where the value is zero.
   final bool fromMiddle;
 
   /// The parameter's name in the preset.
