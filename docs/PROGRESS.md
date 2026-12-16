@@ -105,8 +105,8 @@ so it refused Sync and Band.
   those loops out of time. Between Multi, Sync and Band it now keeps the clock,
   the tempo and the ratios (owner decision, 2026-12-16). When a half or a
   multiple becomes the timing track, the clock and every take's lap scale with
-  it (`le_retimed_loop_set`). Free and Song have no shared loop: each take
-  plays at its own recorded length there, as before.
+  it. Free and Song have no shared loop: each take plays at its own recorded
+  length there, as before.
 - **One check.** `le_mode_take_fits` compares takes in laps of the loop each
   was recorded on. The control gate, the callback's recheck and
   `le_engine_looper_mode_unfit` all use it, so the Loop mode panel no longer
