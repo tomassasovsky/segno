@@ -340,6 +340,11 @@ void main() {
   for (final (device, name, tabs) in const [
     ('StringStudio', 'tension', ['exciter', 'string', 'filter', 'voice']),
     ('Collision', 'collision', ['exciters', 'resonator1', 'lfos', 'voice']),
+    (
+      'UltraAnalog',
+      'analog',
+      ['oscillators', 'filters', 'envelopes', 'lfos', 'voice'],
+    ),
   ]) {
     for (final (tab, end) in [
       for (final tab in tabs) ...[(tab, false), (tab, true)],

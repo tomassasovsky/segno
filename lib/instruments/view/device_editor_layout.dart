@@ -224,10 +224,6 @@ class EditorRow {
     ...controls,
     if (all) ...more,
   ];
-
-  /// This row with [more] as what More settings adds.
-  EditorRow withMore(List<EditorControl> more) =>
-      EditorRow(label, controls, more: more);
 }
 
 /// One tab: its name key ([AppLocalizations.deviceEditorTab]) and its rows.
@@ -465,6 +461,8 @@ String editorReadout(EditorUnit unit, double value) => switch (unit) {
   EditorUnit.seconds =>
     value < 1
         ? '${(value * 1000).round()} ms'
+        : value >= 100
+        ? '${value.round()} s'
         : '${value.toStringAsFixed(2)} s',
   EditorUnit.decibels => _decibels(value),
   EditorUnit.ratio => '×${value.toStringAsFixed(2)}',
