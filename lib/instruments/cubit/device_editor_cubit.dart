@@ -42,9 +42,9 @@ class DeviceEditorCubit extends Cubit<DeviceEditorState> {
 
   String get _id => state.instrumentId;
 
-  /// [state] following [runtime]: the instrument while it plays a device
-  /// sound, its parameters, and the values it plays (its draft, else
-  /// saved).
+  /// [state] following [runtime]: the instrument while it plays a
+  /// [driftDevice] sound, its parameters, and the values it plays (its draft,
+  /// else saved).
   static DeviceEditorState _project(
     DeviceEditorState state,
     InstrumentRepository repository,
@@ -52,7 +52,7 @@ class DeviceEditorCubit extends Cubit<DeviceEditorState> {
   ) {
     final instrument = runtime.workingCopy.byId(state.instrumentId);
     final sound = instrument?.sound;
-    if (sound is! AbletonSound) {
+    if (sound is! AbletonSound || sound.device != driftDevice) {
       return state.copyWith(
         instrument: () => null,
         parameters: const [],

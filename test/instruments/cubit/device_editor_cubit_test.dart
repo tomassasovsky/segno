@@ -171,6 +171,24 @@ void main() {
     await second.close();
   });
 
+  test('an instrument given a device with no editor leaves nothing to '
+      'edit', () async {
+    final cubit = build();
+    final tension = AbletonSound(
+      device: 'StringStudio',
+      presetName: 'Pluck',
+      values: {
+        for (final p in rig.instruments.parametersOfDevice('StringStudio'))
+          p.name: p.min,
+      },
+    );
+    await rig.settings.chooseAbletonPreset(id, tension);
+    await settle();
+    expect(rig.stored.byId(id)!.sound, tension);
+    expect(cubit.state.sound, isNull);
+    await cubit.close();
+  });
+
   test('an instrument given a Segno sound leaves nothing to edit', () async {
     final cubit = build();
     await rig.settings.chooseSound(id, 'keys');

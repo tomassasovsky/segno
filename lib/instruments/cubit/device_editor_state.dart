@@ -1,6 +1,10 @@
 import 'package:equatable/equatable.dart';
 import 'package:instrument_repository/instrument_repository.dart';
 
+/// The Live device the editor is laid out for, by its preset element name:
+/// the one device with an editor so far.
+const String driftDevice = 'Drift';
+
 /// The device editor's state (SEG-109 P6): the instrument being edited, the
 /// values it plays now, the control being moved, and whether the touch
 /// keyboard shows.

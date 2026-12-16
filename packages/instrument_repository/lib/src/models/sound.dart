@@ -62,9 +62,11 @@ final class AbletonSound extends Sound {
   /// The preset's name as Live's browser shows it.
   final String presetName;
 
-  /// Every parameter's value by its name in the preset, in the units the
+  /// Each parameter's value by its name in the preset, in the units the
   /// preset stores them in (Hz, seconds, linear gain, semitones, `0`/`1` for
-  /// a switch, an option's stored index for a choice).
+  /// a switch, an option's stored index for a choice). The amounts of Meld's
+  /// matrix and Operator's drawn harmonics are held only when they are not
+  /// zero.
   final Map<String, double> values;
 
   /// This sound with parameter [name] at [value].

@@ -37,11 +37,26 @@ final class DrivePresets extends PresetPlace {
   List<Object?> get props => [generation, label, path];
 }
 
+/// The name Live shows for the device whose element in a preset is [device]
+/// (`UltraAnalog` is Analog); the element's own name when it has no other.
+String abletonDeviceName(String device) => switch (device) {
+  'InstrumentMeld' => 'Meld',
+  'InstrumentVector' => 'Wavetable',
+  'LoungeLizard' => 'Electric',
+  'StringStudio' => 'Tension',
+  'UltraAnalog' => 'Analog',
+  _ => device,
+};
+
 /// Why an instrument cannot play a preset.
 enum PresetUnplayable {
-  /// This build does not play its device yet (every device but Drift, and
-  /// every rack): "This device is not supported yet".
+  /// This build does not play its device yet, or it is a rack: "This device
+  /// is not supported yet".
   deviceNotSupported,
+
+  /// Its device plays, but the preset uses a part of it this build does not
+  /// have (Operator's older filters).
+  partNotSupported,
 
   /// Its device plays, but the preset does not store every parameter in a
   /// form this build reads.
@@ -131,7 +146,8 @@ class AbletonDeviceGroup extends Equatable {
     required this.folders,
   });
 
-  /// The device's element name (`Drift`).
+  /// The device's element name (`Drift`); [abletonDeviceName] is the one to
+  /// show.
   final String device;
 
   /// Whether this build plays the device.
@@ -151,7 +167,7 @@ class AbletonLibrary extends Equatable {
   const new({this.devices = const [], this.scanning = false});
 
   /// The devices with presets: those this build plays first, each part by
-  /// name.
+  /// the name Live shows.
   final List<AbletonDeviceGroup> devices;
 
   /// Whether a place is being read; what it holds appears when it is done.
