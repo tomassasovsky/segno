@@ -49,9 +49,7 @@ static int arm_slot(segno_fx_slot* s) {
     le_fx_pumper_seed_settled(s->fx, at, s->params[at], s->sr);
   }
   if (le_fx_type_hops(type)) {
-    float q[LE_FX_PARAMS];
-    le_fx_octaver_settings(type, s->params[at], q);
-    le_fx_octaver_seed_settled(s->fx, at, q);
+    le_fx_octaver_seed_settled(s->fx, at, s->params[at]);
   }
   /* engaged at arm: its steady state, as le_pr_wet_open gives it (an Amp's
    * bias where its glide from power-on stalls). The plugin runs on the
@@ -156,8 +154,6 @@ void segno_fx_slot_rearm(segno_fx_slot* s, uint32_t clock) {
   s->fx->clock = clock;
   le_fx_entry_clear_rings(s->fx, s->at, s->sr, s->types[s->at]);
   arm_slot(s);
-  /* And none of what the last play left of an offset (a Vinyl's). */
-  le_fx_low_drop(s->fx);
   le_fx_enable_seed_at(s->fx, s->at, s->enabled[s->at]);
   s->fx->enable_clear_cooldown = 0;
 }

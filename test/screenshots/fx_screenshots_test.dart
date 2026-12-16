@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 
 import 'package:bloc_test/bloc_test.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fx_catalogue/fx_catalogue.dart';
@@ -622,6 +623,120 @@ void main() {
       );
     }, skip: !rendersScreenshots);
   }
+
+  // The Harmonizer's longer names next to their widest values, in Spanish.
+  for (final (mode, name) in const [(0.0, 'Auto'), (1.0, 'Scale')]) {
+    testWidgets("The Harmonizer's names in $name fit its column in Spanish", (
+      tester,
+    ) async {
+      final preset = factoryPresets().firstWhere(
+        (p) => p.family == 'Vocal Tuner Rack' && p.name == 'Scale Harm Lo Dry',
+      );
+      final entry = fxFactoryRack(
+        preset,
+        placement: FxPlacement.post,
+        into: FxRack(id: 'R1', name: preset.name),
+        onlyEnabled: true,
+      ).firstWhere((e) => e.type == TrackEffectType.harmonizer);
+      await pump(
+        tester,
+        locale: const Locale('es'),
+        destination: const FxDestination.recordedTrack(0),
+        state: _chainRig([
+          entry.copyWith(
+            slotId: 'h',
+            params: [mode, for (final _ in entry.params.skip(1)) 0],
+          ),
+        ]),
+      );
+      await tester.tap(find.byKey(const Key('fx_card_R1')));
+      await tester.pumpAndSettle();
+      expect(find.text('Voz 1: nivel'), findsOneWidget);
+      final names = find.descendant(
+        of: find.byType(FxPedalColumn),
+        matching: find.byType(RichText),
+      );
+      expect(names, findsWidgets);
+      for (final text in tester.renderObjectList<RenderParagraph>(names)) {
+        expect(
+          text.didExceedMaxLines,
+          isFalse,
+          reason: text.text.toPlainText(),
+        );
+      }
+    }, skip: !rendersScreenshots);
+  }
+
+  // The Harmonizer's column, scrolled to its first voice (SEG-85).
+  testWidgets("The rack editor, a Harmonizer's voice", (tester) async {
+    final preset = factoryPresets().firstWhere(
+      (p) => p.family == 'Vocal Tuner Rack' && p.name == 'Scale Harm Lo Dry',
+    );
+    await pump(
+      tester,
+      destination: const FxDestination.recordedTrack(0),
+      state: _chainRig([
+        for (final (i, entry) in fxFactoryRack(
+          preset,
+          placement: FxPlacement.post,
+          into: FxRack(
+            id: 'R1',
+            name: preset.name,
+            art: kFxFamilySlugs['Vocal Tuner Rack'],
+          ),
+          onlyEnabled: true,
+        ).indexed)
+          entry.copyWith(slotId: 'r$i'),
+      ]),
+    );
+    await tester.tap(find.byKey(const Key('fx_card_R1')));
+    await tester.pumpAndSettle();
+    await settleArtwork(tester);
+    // Parameter 12 is the first voice's switch.
+    await Scrollable.ensureVisible(
+      tester.element(find.byKey(const Key('fx_pedal_param_12')).first),
+    );
+    await tester.pumpAndSettle();
+
+    await expectLater(
+      find.byType(FxRackEditor),
+      matchesGoldenFile('goldens/fx_rack_harmonizer.png'),
+    );
+  }, skip: !rendersScreenshots);
+
+  // In Auto, where its chords come from (SEG-85).
+  testWidgets('The rack editor, a Harmonizer in Auto', (tester) async {
+    final preset = factoryPresets().firstWhere(
+      (p) => p.family == 'Vocal Tuner Rack' && p.name == 'Midi Harm Mid',
+    );
+    await pump(
+      tester,
+      destination: const FxDestination.recordedTrack(0),
+      state: _chainRig([
+        for (final (i, entry) in fxFactoryRack(
+          preset,
+          placement: FxPlacement.post,
+          into: FxRack(
+            id: 'R1',
+            name: preset.name,
+            art: kFxFamilySlugs['Vocal Tuner Rack'],
+          ),
+          onlyEnabled: true,
+        ).indexed)
+          entry.copyWith(slotId: 'r$i'),
+      ]),
+    );
+    await tester.tap(find.byKey(const Key('fx_card_R1')));
+    await tester.pumpAndSettle();
+    await settleArtwork(tester);
+    // Parameter 26 is the chords' source.
+    expect(find.byKey(const Key('fx_pedal_param_26')), findsOneWidget);
+
+    await expectLater(
+      find.byType(FxRackEditor),
+      matchesGoldenFile('goldens/fx_rack_harmonizer_auto.png'),
+    );
+  }, skip: !rendersScreenshots);
 
   testWidgets('A chain of racks', (tester) async {
     await pump(

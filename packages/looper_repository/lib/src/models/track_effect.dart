@@ -240,6 +240,10 @@ enum FxParamCurve {
   /// `(v + atMin) / (1 - v)`, at most `atMax`: the Looper X's reverb time
   /// display.
   reverbTime,
+
+  /// `atMax + 60 log10(v)`, at least `atMin`: the decibels of a level that
+  /// follows the cube of its setting.
+  cubeDb,
 }
 
 /// One built-in effect parameter: what its normalized `0..1` setting means.
@@ -358,6 +362,7 @@ class FxParamInfo extends Equatable {
       FxParamCurve.exponential => engine.FxParamCurve.exponential,
       FxParamCurve.reciprocal => engine.FxParamCurve.reciprocal,
       FxParamCurve.reverbTime => engine.FxParamCurve.reverbTime,
+      FxParamCurve.cubeDb => engine.FxParamCurve.cubeDb,
     },
     off: switch (off) {
       FxParamOff.none => engine.FxParamOff.none,
@@ -438,9 +443,8 @@ enum TrackEffectType {
   /// builds it since #1737 and #1743; chains saved with it keep it.
   distortion(17),
 
-  /// The Looper X's vinyl, matched to its output (SEG-206). It keeps the
-  /// pedal's DC offset, so an edit to a chain that carries one fades its low
-  /// band over 100 ms. No latency.
+  /// The Looper X's vinyl, matched to its output (SEG-206), then a 5 Hz
+  /// high-pass that takes out the DC offset the pedal's carries. No latency.
   vinyl(18),
 
   /// The Looper X's degrade, matched to its output (SEG-130). No latency at
@@ -473,7 +477,7 @@ enum TrackEffectType {
   /// The Looper X's delay (#887 part 10).
   modeDelay(27),
 
-  /// The Looper X's Dual Octaver (#887 part 11).
+  /// The Looper X's Dual Octaver (SEG-207).
   dualOctaver(28),
 
   /// The Looper X's Amp with its cabinet (#887 part 12).
@@ -489,7 +493,13 @@ enum TrackEffectType {
   smartTune(32),
 
   /// The Looper X's Studio Rack Pitch Shift (SEG-135).
-  studioPitch(33);
+  studioPitch(33),
+
+  /// The Looper X's Vocal Rack Pitch Shift (SEG-208).
+  vocalPitch(34),
+
+  /// The Looper X's Harmonizer (SEG-85).
+  harmonizer(35);
 
   new(this.code);
 
@@ -931,6 +941,7 @@ FxParamCurve _curveFromEngine(engine.FxParamCurve curve) => switch (curve) {
   engine.FxParamCurve.exponential => FxParamCurve.exponential,
   engine.FxParamCurve.reciprocal => FxParamCurve.reciprocal,
   engine.FxParamCurve.reverbTime => FxParamCurve.reverbTime,
+  engine.FxParamCurve.cubeDb => FxParamCurve.cubeDb,
 };
 
 /// Maps a domain [FxChannels] to the engine value at the boundary.

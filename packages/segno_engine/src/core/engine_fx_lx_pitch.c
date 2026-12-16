@@ -58,7 +58,7 @@ void le_lx_pitch_process(le_lx_pitch* p, float* l, float* r) {
       for (int c = 0; c < 2; c++) le_lx_octave_set_ratio(&p->v[c], ratio);
     }
   }
-  le_lx_octave_follow(&p->v[1], &p->v[0]);
+  le_lx_octave_tap_follow(&p->v[1].tap, &p->v[0].tap);
   float* const side[2] = {l, r};
   for (int c = 0; c < 2; c++) {
     const float x = *side[c];

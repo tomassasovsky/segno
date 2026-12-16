@@ -66,7 +66,7 @@ void le_lx_octave_prepare(le_lx_octave* v, float fs, float ratio) {
   v->line_len = line_len;
   memset(v->line, 0, (size_t)line_len * sizeof v->line[0]);
   memset(v->det, 0, (size_t)line_len * sizeof v->det[0]);
-  v->head = 0;
+  v->newest = v->head = 0;
   float c[5];
   lowpass(10000.0f, fs, 0.707106769f, c);
   v->a1 = c[0];
@@ -122,9 +122,14 @@ void le_lx_octave_prepare(le_lx_octave* v, float fs, float ratio) {
   v->d_min = d_min;
   v->d_max = d_min + v->lag;
   v->d_up = (float)d_min + fs / OCTAVE_FMIN;
-  v->d = v->d_old = (float)(d_min + 1);
-  v->fade_pos = v->fade_step = v->jump = 0.0f;
-  v->rate = ratio - 1.0f;
+  le_lx_octave_tap_prepare(v, &v->tap, ratio);
+}
+
+void le_lx_octave_tap_prepare(const le_lx_octave* v, le_lx_octave_tap* t,
+                              float ratio) {
+  t->d = t->d_old = (float)(v->d_min + 1);
+  t->fade_pos = t->fade_step = t->jump = 0.0f;
+  t->rate = ratio - 1.0f;
 }
 
 int le_lx_octave_latency(float fs) {
@@ -135,7 +140,17 @@ int le_lx_octave_latency(float fs) {
 }
 
 void le_lx_octave_set_ratio(le_lx_octave* v, float ratio) {
-  v->rate = ratio - 1.0f;
+  le_lx_octave_tap_set_ratio(&v->tap, ratio);
+}
+
+void le_lx_octave_tap_set_ratio(le_lx_octave_tap* t, float ratio) {
+  t->rate = ratio - 1.0f;
+}
+
+void le_lx_octave_tap_follow(le_lx_octave_tap* right,
+                             const le_lx_octave_tap* left) {
+  right->d = left->d;
+  right->d_old = left->d_old;
 }
 
 /* The far tap of pair [k] (40 - k samples back from the newest at [w]),
@@ -228,47 +243,51 @@ float le_lx_octave_tick(le_lx_octave* v, float x) {
   const float y = s8;
   v->line[v->head] = y;
   v->det[v->head] = detect(v, y);
+  v->newest = v->head;
+  v->head = v->head + 1 == v->line_len ? 0 : v->head + 1;
+  return le_lx_octave_tap_tick(v, &v->tap);
+}
 
+float le_lx_octave_tap_tick(const le_lx_octave* v, le_lx_octave_tap* t) {
   /* The read, crossfading from the old delay after a splice. */
   float out;
   const float n = (float)(uint32_t)v->fade_len;
-  if (!(v->fade_pos < 0.0f) && v->fade_pos < n) {
-    const float r = v->rate;
+  if (!(t->fade_pos < 0.0f) && t->fade_pos < n) {
+    const float r = t->rate;
     float step = 1.0f;
     if (r > 0.1f || r < -0.05f) {
       /* The fade lasts as long as the jump takes to play out. */
-      float t = v->jump / fabsf(r);
-      if (!(t <= n)) t = n;
-      if (t < 0.0f) t = 0.0f;
-      step = n / t;
+      float len = t->jump / fabsf(r);
+      if (!(len <= n)) len = n;
+      if (len < 0.0f) len = 0.0f;
+      step = n / len;
     }
-    v->fade_step = step;
-    const float g = read_lerp(v->fade_pos, v->fade, v->fade_len + 1,
+    t->fade_step = step;
+    const float g = read_lerp(t->fade_pos, v->fade, v->fade_len + 1,
                               v->fade_len);
-    out = read_lerp(v->d, v->line, v->line_len, v->head) * g;
-    const float old = read_lerp(v->d_old, v->line, v->line_len, v->head);
-    float d_old = v->d_old - v->rate;
-    const float pos = v->fade_pos + v->fade_step;
+    out = read_lerp(t->d, v->line, v->line_len, v->newest) * g;
+    const float old = read_lerp(t->d_old, v->line, v->line_len, v->newest);
+    float d_old = t->d_old - t->rate;
+    const float pos = t->fade_pos + t->fade_step;
     out = out + (1.0f - g) * old;
-    v->fade_pos = pos;
+    t->fade_pos = pos;
     if (d_old <= 0.0f) d_old = 0.0f;
-    v->d_old = d_old;
+    t->d_old = d_old;
   } else {
-    out = read_lerp(v->d, v->line, v->line_len, v->head);
+    out = read_lerp(t->d, v->line, v->line_len, v->newest);
   }
 
-  float d = v->d - v->rate;
+  float d = t->d - t->rate;
   if (d < 0.0f) d = 0.0f;
-  v->d = d;
-  v->head = v->head + 1 == v->line_len ? 0 : v->head + 1;
+  t->d = d;
   const float* const det = v->det;
   const int len = v->line_len, head = v->head, stride = v->stride;
 
-  if (d <= (float)v->d_min && v->rate > 0.0f) {
+  if (d <= (float)v->d_min && t->rate > 0.0f) {
     /* Too close: jump back up to where the detection signal best matches
      * the current read point, nearest d_up on a tie. */
     float to = v->d_up;
-    v->fade_pos = 0.0f;
+    t->fade_pos = 0.0f;
     float best = INFINITY;
     for (int j = v->lag; j >= 0; j -= stride) {
       float diff = 0.0f;
@@ -284,14 +303,14 @@ float le_lx_octave_tick(le_lx_octave* v, float x) {
         best = diff;
       }
     }
-    v->jump = to - d;
-    v->d_old = d;
-    v->d = to;
+    t->jump = to - d;
+    t->d_old = d;
+    t->d = to;
     d = to;
   }
-  if ((float)v->d_max < d && v->rate < 0.0f) {
+  if ((float)v->d_max < d && t->rate < 0.0f) {
     /* Too far: jump forward the same way, first best on a tie. */
-    v->fade_pos = 0.0f;
+    t->fade_pos = 0.0f;
     const uint32_t lag = (uint32_t)v->lag, win = (uint32_t)v->win;
     const uint32_t reach = lag + win;
     float to = (float)(int)reach;
@@ -314,16 +333,11 @@ float le_lx_octave_tick(le_lx_octave* v, float x) {
         }
       }
     }
-    v->jump = d - to;
-    v->d = to;
-    v->d_old = d;
+    t->jump = d - to;
+    t->d = to;
+    t->d_old = d;
   }
   return out;
-}
-
-void le_lx_octave_follow(le_lx_octave* right, const le_lx_octave* left) {
-  right->d = left->d;
-  right->d_old = left->d_old;
 }
 
 void le_lx_glide_prepare(le_lx_glide* g, float fs, float value) {

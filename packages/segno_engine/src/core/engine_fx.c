@@ -34,7 +34,12 @@
 #include "engine_fx_lx_reverb.h" /* LE_FX_ROOM_VERB's kernel (SEG-122) */
 #include "engine_fx_lx_spring.h" /* LE_FX_SPRING's kernel (SEG-122) */
 #include "engine_fx_lx_tune.h"   /* LE_FX_SMART_TUNE's kernel (SEG-132) */
+#include "engine_fx_lx_octaver.h" /* LE_FX_DUAL_OCTAVER's (SEG-207) */
+#include "engine_chords.h" /* le_chords_ask (SEG-85) */
+#include "engine_fx_lx_harmonizer.h" /* LE_FX_HARMONIZER's kernel (SEG-85) */
+#include "engine_fx_lx_math.h" /* le_lx_expf */
 #include "engine_fx_lx_pitch.h"  /* le_lx_pitch_* (SEG-135) */
+#include "engine_fx_lx_vocal_pitch.h" /* le_lx_vocal_pitch_* (SEG-208) */
 #include "engine_fx_lx_whammy.h" /* LE_FX_WHAMMY's kernel (SEG-132) */
 #include "engine_hot.h"      /* LE_AUDIO_HOT_AT (#1718) */
 #include "engine_internal.h" /* le_psola_detect_band prototype (below) */
@@ -542,27 +547,19 @@ static void le_oct_set_ticks_to_work(le_octaver_state* o, int ticks) {
  * reset. */
 static int le_oct_seeded_ticks(const le_fx_state* fx, int slot) {
   const uint32_t phase = (uint32_t)le_pv_hop_phase(fx, slot);
-  /* Resampled, the kernel keeps to its own ticks (fx_octaver_run). */
+  /* Resampled, the kernel keeps to its own ticks (fx_octaver_process). */
   const uint32_t clock = fx->oct_rs[slot] ? fx->oct_tick[slot] : le_fx_now(fx);
   const uint32_t to_go = (0u - (clock + phase)) & (uint32_t)(LE_PV_HOP - 1);
   return (int)to_go + 1;
 }
 
-/* The second voice's regions in the octaver scratch (LE_PV_SCRATCH, after
- * the frame arrays listed at le_pv_stage_analyse): its synthesis spectrum,
- * and its running phases, which persist from frame to frame (#1464). */
-#define LE_PV_S_RE2(o) ((o)->scratch + LE_PV_N + 5 * LE_PV_BINS)
-#define LE_PV_S_IM2(o) ((o)->scratch + LE_PV_N + 6 * LE_PV_BINS)
-#define LE_PV_S_PHASE2(o) ((o)->scratch + LE_PV_N + 7 * LE_PV_BINS)
-/* The shift's between its steps (le_pv_shift_into): each bin's loudest
- * source so far and that source's share kept, and the peaks' bins. */
-#define LE_PV_S_BEST(o) ((o)->scratch + LE_PV_N + 8 * LE_PV_BINS)
-#define LE_PV_S_KEEP(o) ((o)->scratch + LE_PV_N + 9 * LE_PV_BINS)
-#define LE_PV_S_PEAKS(o) ((o)->scratch + LE_PV_N + 10 * LE_PV_BINS)
+/* The shift's between its steps (le_pv_shift): each bin's loudest
+ * source so far, and the peaks' bins. */
+#define LE_PV_S_BEST(o) ((o)->scratch + LE_PV_N + 5 * LE_PV_BINS)
+#define LE_PV_S_PEAKS(o) ((o)->scratch + LE_PV_N + 6 * LE_PV_BINS)
 
 static void le_pv_reset_runtime(le_fx_state* fx, int slot, int chan,
                                 int ticks);
-static void le_low_reset_runtime(le_oct_low* L);
 static void le_oct_leave_mono(le_fx_state* fx, int slot);
 
 /* Puts channel [chan] of octaver slot [slot] on [mode] with its runtime
@@ -605,19 +602,8 @@ static void le_pv_reset_runtime(le_fx_state* fx, int slot, int chan,
   }
   o->frame_ratio = 1.0f;
   o->frame_formants_move = 0;
-  o->frame_ratio2 = 1.0f;
-  o->frame_level1 = 1.0f;
-  o->frame_level2 = 0.0f;
-  o->frame_low_w = 0.0f;
-  o->frame_low_g = 1.0f;
-  o->frame_low_kc = 1.0f;
-  le_oct_low* low = atomic_load_explicit(&o->low, memory_order_acquire);
-  if (low != NULL) le_low_reset_runtime(low);
   if (o->last_phase != NULL) memset(o->last_phase, 0, sizeof(float) * LE_PV_BINS);
   if (o->sum_phase != NULL) memset(o->sum_phase, 0, sizeof(float) * LE_PV_BINS);
-  if (o->scratch != NULL) {
-    memset(LE_PV_S_PHASE2(o), 0, sizeof(float) * LE_PV_BINS);
-  }
 }
 
 /* The formant envelope (le_octaver_envelope) in four steps, on the
@@ -680,7 +666,6 @@ void le_octaver_envelope(const float* mag, float* env) {
  *   mag  [LE_PV_BINS] magnitude
  *   freq [LE_PV_BINS] each bin's phase, then its true frequency, in bins
  *   env  [LE_PV_BINS] the formant envelope
- *   re2, im2, phase2   a second voice's (LE_PV_S_RE2 ...)
  *
  * The frame shifts the harmonic structure by `ratio`, holding the cepstral
  * formant envelope fixed in frequency or, with p4 (formants) moved, letting
@@ -691,10 +676,8 @@ void le_octaver_envelope(const float* mag, float* env) {
  * Cost per hop per channel: four length-N real FFTs (analysis, the two
  * cepstrum transforms, synthesis; two with the formants moved, which skips
  * the envelope), 513 atan2f, logf and expf (the last two for the envelope)
- * and up to 513 cosf and sinf. A second voice (the Dual Octaver's Octave
- * 2) adds a second shift in the envelope's slots and sums into the one
- * synthesis transform. All on the shared plan le_pv_fft (fft.h). On the
- * console a stereo frame was ~170 us in one callback (#1410), ~100 us in
+ * and up to 513 cosf and sinf. All on the shared plan le_pv_fft (fft.h).
+ * On the console a stereo frame was ~170 us in one callback (#1410), ~100 us in
  * four quarters before #1755. The frame's arrays live in the heap scratch,
  * so the stack holds only each step's own temporaries. */
 #define LE_PV_S_WIN(o) ((o)->scratch)
@@ -781,33 +764,12 @@ static void le_pv_step_polar(le_octaver_state* o, int part) {
  * it to it, and rebuild the half spectrum. Holding the formants, each bin is
  * whitened (mag/env) and the envelope re-applied at the DESTINATION bin, so
  * the formants stay fixed in frequency; moving them, the magnitude goes over
- * as it is, envelope and all. [drop_dc] also drops a region whose peak
- * lands below bin 1 (the second voice's, two octaves down; the first voice
- * keeps the shipped octaver's behaviour). The low band takes its share of
- * each bin by the partial that owns it (see below). */
-static void le_pv_shift_into(le_octaver_state* o, float ratio, float* sum_phase,
-                             float* re, float* im, int drop_dc, int part) {
-  /* The Dual Octaver's low band (#1467) plays this share of each partial
-   * below the crossover: the band's weight times what it passes at the
-   * partial's peak, its boost over the crossover's low-pass there
-   * (1 / (1 + (f / fc)^4), the Linkwitz-Riley pair), at most all of it.
-   * The vocoder gives it up from the bins the partial owns (see below), so
-   * the two bands sum to the whole voice on a lone partial. Where two
-   * partials share bins, giving up by owner drops the other's part of a
-   * bin the handed-over partial owns, and keeps the handed-over partial's
-   * part of a bin the other owns: on a held 147 Hz bass the first voice's
-   * second harmonic reads -8.7 dB against its fundamental (-5.4 dB by
-   * region; a waveform at half speed has -6.0). In the second voice, two
-   * octaves down, a note's harmonics land under a bin apart, so single
-   * harmonics read far from a waveform at quarter speed whichever way the
-   * share is taken; their sum, second to tenth, against the fundamental
-   * on a 10-harmonic bass at 110, 147, 196 and 247 Hz reads -9.1, -6.3,
-   * -5.2 and -0.2 dB by owner, -9.6, -5.2, +0.1 and +0.8 by region (-2.6
-   * at quarter speed). None from 5 fc up (under -45 dB) or with no band,
-   * which leaves the vocoder as it was. */
-  const float low_w = o->frame_low_w;
-  const float low_g = o->frame_low_g;
-  const float kc = o->frame_low_kc;
+ * as it is, envelope and all. */
+static void le_pv_shift(le_octaver_state* o, int part) {
+  const float ratio = o->frame_ratio;
+  float* sum_phase = o->sum_phase;
+  float* re = LE_PV_S_RE(o);
+  float* im = LE_PV_S_IM(o);
   const float* mag = LE_PV_S_MAG(o);
   const float* freq = LE_PV_S_FREQ(o);
   const float* env = LE_PV_S_ENV(o);
@@ -818,7 +780,6 @@ static void le_pv_shift_into(le_octaver_state* o, float ratio, float* sum_phase,
   float* syn_mag = re;
   float* syn_phase = im;
   float* syn_best = LE_PV_S_BEST(o);
-  float* syn_keep = LE_PV_S_KEEP(o); /* the share the bin's owner keeps */
   /* The peaks' bins, held as floats (exact) in the scratch. */
   float* peaks = LE_PV_S_PEAKS(o);
   /* In two parts (#1755): part 0 finds the peaks and moves the regions
@@ -838,7 +799,6 @@ static void le_pv_shift_into(le_octaver_state* o, float ratio, float* sum_phase,
       syn_mag[k] = 0.0f;
       syn_phase[k] = sum_phase[k];
       syn_best[k] = -1.0f;
-      syn_keep[k] = 1.0f;
     }
     /* Peak-region shifting with identity phase locking (Laroche and Dolson,
      * 1999): each spectral peak moves to its shifted frequency carrying the
@@ -847,23 +807,7 @@ static void le_pv_shift_into(le_octaver_state* o, float ratio, float* sum_phase,
      * ratio; scaling each bin's index instead spread an up-shifted lobe over
      * every other bin and lost up to 13 dB at a fifth. A region runs from
      * halfway after the previous peak to halfway before the next; where two
-     * regions land on one bin, the louder source sets its phase.
-     *
-     * Each voice is shifted whole, as the plain octaver's is, and the low
-     * band then takes its share of each bin in the proportion it takes of
-     * the partial that set the bin's phase, its owner (#1580, #1616).
-     * Taking the share of each region before the contest left a
-     * handed-over partial's remainder close in level to a neighbour's lobe,
-     * so the slightest change in the input decided which set the bin's
-     * phase; the bin then summed with the band's voice at a phase that moved
-     * with it. In the first voice the Dual Octaver's level at 44.1 and
-     * 96 kHz strayed up to 3.9 dB from 48 kHz's; in the second, two octaves
-     * down, four regions land on each bin and -120 to -80 dB of noise
-     * moved it 1.6 to 3.4 dB at every rate on the effects matrix's plucked
-     * phrase (Octave 2 alone at 60 %). Judging the contest on the whole partials
-     * but still taking the share region by region was steady, but left a
-     * neighbour's lobe turning at the handed-over partial's phase: 1.3 dB
-     * too much down voice on a 110 Hz bass. */
+     * regions land on one bin, the louder source sets its phase. */
     np = 0;
     int q = 0;
 #if LE_FFT_NEON
@@ -907,29 +851,18 @@ static void le_pv_shift_into(le_octaver_state* o, float ratio, float* sum_phase,
     const int end =
         r + 1 < np ? (peak + (int)peaks[r + 1] + 1) / 2 : LE_PV_BINS;
     const int to = (int)((float)peak * ratio + 0.5f);
-    if (to >= LE_PV_BINS || (drop_dc && to < 1)) {
-      /* the peak leaves the band (above it, or down onto DC): drop its
-       * region */
+    if (to >= LE_PV_BINS) {
+      /* the peak leaves the band: drop its region */
       start = end;
       continue;
     }
     const int shift = to - peak;
-    float keep = 1.0f;
-    if (low_w > 0.0f) {
-      const float f = freq[peak] / kc;
-      if (f < 5.0f) {
-        float pass = low_g / (1.0f + f * f * f * f);
-        if (pass > 1.0f) pass = 1.0f;
-        keep = 1.0f - low_w * pass;
-      }
-    }
     /* The peak's phase at its new bin: last frame's there, advanced by the
      * shifted frequency. */
     const float peak_phase = sum_phase[to] + advance * freq[peak] * ratio;
     for (int k = start; k < end; ++k) {
       const int j = k + shift;
       if (j < 0 || j >= LE_PV_BINS) continue;
-      /* The source bin as it is: the share comes off below. */
       const float m = mag[k];
       float fg = 1.0f;
       if (!o->frame_formants_move) {
@@ -939,7 +872,6 @@ static void le_pv_shift_into(le_octaver_state* o, float ratio, float* sum_phase,
       syn_mag[j] += m * fg;
       if (m > syn_best[j]) {
         syn_best[j] = m;
-        syn_keep[j] = keep;
         syn_phase[j] =
             le_wrap_pi(peak_phase + (in_phase[k] - in_phase[peak]));
       }
@@ -951,12 +883,11 @@ static void le_pv_shift_into(le_octaver_state* o, float ratio, float* sum_phase,
   aux->shift_start = start;
   if (part == 0) return;
   for (int b = 0; b < LE_PV_BINS; ++b) {
-    syn_mag[b] *= syn_keep[b];
     sum_phase[b] = syn_phase[b];
   }
 }
 
-/* Bins [from, to) of the half spectrum from le_pv_shift_into's magnitudes
+/* Bins [from, to) of the half spectrum from le_pv_shift's magnitudes
  * and phases in [re] and [im]: each bin m cos(phase), m sin(phase). A bin with nothing in
  * it (m is +0: only a NaN or a positive adds to it) is a zero whose sign is
  * the cosine's and the sine's, which a phase inside the range where those
@@ -985,23 +916,9 @@ static void le_pv_step_rebuild(float* re, float* im, int from, int to) {
 static void le_pv_stage_synth(le_octaver_state* o) {
   float* re = LE_PV_S_RE(o);
   float* im = LE_PV_S_IM(o);
-  float level = o->frame_level1;
-  if (o->frame_level2 > 0.0f) {
-    /* The second voice's spectrum summed in at its level relative to the
-     * first's: one inverse transform for both (it is linear). */
-    const float l1 = o->frame_level1;
-    const float l2 = o->frame_level2;
-    const float* re2 = LE_PV_S_RE2(o);
-    const float* im2 = LE_PV_S_IM2(o);
-    for (int k = 0; k < LE_PV_BINS; ++k) {
-      re[k] = l1 * re[k] + l2 * re2[k];
-      im[k] = l1 * im[k] + l2 * im2[k];
-    }
-    level = 1.0f;
-  }
   float* win = LE_PV_S_WIN(o);
   le_rfft_inv(&le_pv_fft, re, im, win);
-  const float norm = level / 1.5f;
+  const float norm = 1.0f / 1.5f;
   float* out = o->out + LE_PV_SYNTH_TICK;
   for (int i = 0; i < LE_PV_N; ++i) {
     out[i] += win[i] * le_hann[i] * norm;
@@ -1019,13 +936,9 @@ enum {
   LE_PV_STEP_CEPSTRUM,  /* its cepstrum, liftered */
   LE_PV_STEP_SMOOTH,    /* back to a smoothed log-magnitude */
   LE_PV_STEP_EXP,       /* the envelope */
-  LE_PV_STEP_SHIFT2A,   /* the second voice's regions moved: the lower */
-  LE_PV_STEP_SHIFT2B,   /* the rest */
-  LE_PV_STEP_REBUILD2A, /* its spectrum's lower half */
-  LE_PV_STEP_REBUILD2B, /* and upper */
-  LE_PV_STEP_SHIFTA,    /* the first voice's regions moved: the lower */
+  LE_PV_STEP_SHIFTA,    /* the regions moved: the lower */
   LE_PV_STEP_SHIFTB,    /* the rest */
-  LE_PV_STEP_REBUILDA,  /* its spectrum's lower half */
+  LE_PV_STEP_REBUILDA,  /* the spectrum's lower half */
   LE_PV_STEP_REBUILDB,  /* and upper */
   LE_PV_STEP_SYNTH,     /* the inverse transform and the overlap-add */
 };
@@ -1039,7 +952,7 @@ _Static_assert(LE_PV_SLOT * (LE_PV_SLOTS - 1) == LE_PV_SYNTH_TICK,
                "the last slot is the synthesis tick");
 
 /* Which step runs in each slot, for a frame holding its formants (the
- * envelope), one moving them, and one moving them with a second voice.
+ * envelope) and one moving them.
  * The order is the four quarters' of before #1755. A step is about a
  * twelfth of a frame holding its formants (an FFT, a third of the
  * analysis' atan2f, the envelope's logf or expf, half the shift, half the
@@ -1047,7 +960,7 @@ _Static_assert(LE_PV_SLOT * (LE_PV_SLOTS - 1) == LE_PV_SYNTH_TICK,
  * moving the formants keeps its analysis to every other one), so a
  * 32-frame block at 48 kHz carries two slots, one at 96 kHz, and at most
  * three at 44.1 kHz. */
-static const unsigned char LE_PV_PLAN[3][LE_PV_SLOTS] = {
+static const unsigned char LE_PV_PLAN[2][LE_PV_SLOTS] = {
     {LE_PV_STEP_TRANSFORM, LE_PV_STEP_POLAR0, LE_PV_STEP_POLAR1,
      LE_PV_STEP_POLAR2, LE_PV_STEP_LOG, LE_PV_STEP_CEPSTRUM,
      LE_PV_STEP_SMOOTH, LE_PV_STEP_EXP, LE_PV_STEP_SHIFTA, LE_PV_STEP_SHIFTB,
@@ -1056,11 +969,6 @@ static const unsigned char LE_PV_PLAN[3][LE_PV_SLOTS] = {
      LE_PV_STEP_NONE, LE_PV_STEP_POLAR1, LE_PV_STEP_NONE, LE_PV_STEP_POLAR2,
      LE_PV_STEP_NONE, LE_PV_STEP_SHIFTA, LE_PV_STEP_SHIFTB,
      LE_PV_STEP_REBUILDA, LE_PV_STEP_REBUILDB, LE_PV_STEP_SYNTH},
-    {LE_PV_STEP_TRANSFORM, LE_PV_STEP_POLAR0, LE_PV_STEP_POLAR1,
-     LE_PV_STEP_POLAR2, LE_PV_STEP_SHIFT2A, LE_PV_STEP_SHIFT2B,
-     LE_PV_STEP_REBUILD2A, LE_PV_STEP_REBUILD2B, LE_PV_STEP_SHIFTA,
-     LE_PV_STEP_SHIFTB, LE_PV_STEP_REBUILDA, LE_PV_STEP_REBUILDB,
-     LE_PV_STEP_SYNTH},
 };
 
 /* Where the rebuild splits the bins. */
@@ -1089,24 +997,9 @@ static void le_pv_run_step(le_octaver_state* o, int step, const float* fifo,
     case LE_PV_STEP_EXP:
       le_env_exp(LE_PV_S_RE(o), LE_PV_S_ENV(o));
       break;
-    case LE_PV_STEP_SHIFT2A: /* the second voice's (#1464): its own ratio,
-                              * spectrum and phases */
-    case LE_PV_STEP_SHIFT2B:
-      le_pv_shift_into(o, o->frame_ratio2, LE_PV_S_PHASE2(o), LE_PV_S_RE2(o),
-                       LE_PV_S_IM2(o), o->frame_ratio2 < 1.0f,
-                       step - LE_PV_STEP_SHIFT2A);
-      break;
-    case LE_PV_STEP_REBUILD2A:
-      le_pv_step_rebuild(LE_PV_S_RE2(o), LE_PV_S_IM2(o), 0, LE_PV_HALF_BINS);
-      break;
-    case LE_PV_STEP_REBUILD2B:
-      le_pv_step_rebuild(LE_PV_S_RE2(o), LE_PV_S_IM2(o), LE_PV_HALF_BINS,
-                         LE_PV_BINS);
-      break;
     case LE_PV_STEP_SHIFTA:
     case LE_PV_STEP_SHIFTB:
-      le_pv_shift_into(o, o->frame_ratio, o->sum_phase, LE_PV_S_RE(o),
-                       LE_PV_S_IM(o), 0, step - LE_PV_STEP_SHIFTA);
+      le_pv_shift(o, step - LE_PV_STEP_SHIFTA);
       break;
     case LE_PV_STEP_REBUILDA:
       le_pv_step_rebuild(LE_PV_S_RE(o), LE_PV_S_IM(o), 0, LE_PV_HALF_BINS);
@@ -1127,7 +1020,7 @@ static void le_pv_run_step(le_octaver_state* o, int step, const float* fifo,
  * its settings). */
 static void le_pv_frame_slot(le_octaver_state* o, int slot, const float* fifo,
                              int head, int cap) {
-  const int plan = !o->frame_formants_move ? 0 : o->frame_level2 > 0.0f ? 2 : 1;
+  const int plan = o->frame_formants_move ? 1 : 0;
   le_pv_run_step(o, LE_PV_PLAN[plan][slot], fifo, head, cap);
 }
 
@@ -1160,29 +1053,12 @@ static void le_pv_frame_slot(le_octaver_state* o, int slot, const float* fifo,
  * A slot whose tick comes before the first analysis after a reset is
  * skipped (o->analysed), so a reset never synthesises a stale frame. */
 static float le_pv_tick(le_octaver_state* o, const float* fifo, int head, int cap,
-                        float ratio, int formants_move, float ratio2,
-                        float level1, float level2, float low_w,
-                        float low_g, float low_kc) {
+                        float ratio, int formants_move) {
   if (o->out == NULL || o->scratch == NULL) return 0.0f;
   const int t = o->hop_count;
   if (t == 0) {
     o->frame_ratio = ratio;
     o->frame_formants_move = formants_move;
-    o->frame_ratio2 = ratio2;
-    o->frame_level1 = level1;
-    o->frame_low_w = low_w;
-    o->frame_low_g = low_g;
-    o->frame_low_kc = low_kc;
-    {
-      /* A second voice (the Dual Octaver's Octave 2, #1464) takes the
-       * envelope's slots, so only with the formants moving; coming back
-       * from silence it starts its phases afresh. */
-      const float l2 = formants_move ? level2 : 0.0f;
-      if (l2 > 0.0f && o->frame_level2 <= 0.0f) {
-        memset(LE_PV_S_PHASE2(o), 0, sizeof(float) * LE_PV_BINS);
-      }
-      o->frame_level2 = l2;
-    }
     o->analysed = 1;
   }
   if (o->analysed && t <= LE_PV_SYNTH_TICK && t % LE_PV_SLOT == 0) {
@@ -1207,9 +1083,8 @@ static float le_pv_tick(le_octaver_state* o, const float* fifo, int head, int ca
  *
  * The three steps below ARE le_psola_detect_band, split at the two points a
  * caller can pause at: before the difference function and after it. The
- * tuner (le_yin_step) and the PSOLA octaver and the Dual Octaver's band
- * (le_yin_step_lanes, the same loop) run it a slice at a time across
- * callbacks. The
+ * tuner (le_yin_step) and the PSOLA octaver (le_yin_step_lanes, the same
+ * loop) run it a slice at a time across callbacks. The
  * arithmetic is byte-identical either way, which is the whole point of the
  * split — there is no second copy of the detector to keep in step. */
 
@@ -1783,328 +1658,6 @@ static float le_psola_tick(le_octaver_state* o, const float* fifo, int head,
   return o->gate * y + (1.0f - o->gate) * dry;
 }
 
-/* ---- The Dual Octaver's low band (#1467; engine_fx.h) ----------------------
- *
- * Per channel: le_low_write low-passes every input sample into the band's
- * ring and its decimated detection ring, le_low_follow tracks its pitch
- * and weight, le_low_play plays the two down voices from the ring.
- *
- * Why resampled taps and not the octaver's PSOLA grains: below the
- * crossover a note is nearly one sinusoid, and a grain laid without
- * resampling keeps its waveform's frequency, so the octaver's PSOLA drops a
- * 110 Hz sine an octave as 110 Hz at 0 dB and 55 Hz at -6 dB. A tap read
- * at half speed plays 55 Hz alone, as the Looper X does (55 Hz at 0.0 dB,
- * 110 Hz at -72 dB in the s7oct capture). */
-
-/* The band's per-sample constants at the kernel's rate: the 50, 10 and
- * 5 ms one-poles' steps, the shortest and longest periods searched (kernel
- * samples), and the crossover in phase-vocoder bins, where the vocoder
- * hands over. */
-#define LE_OCT_LOW_EK (20.0f / (float)LE_OCT_RATE)
-#define LE_OCT_LOW_K10 (100.0f / (float)LE_OCT_RATE)
-#define LE_OCT_LOW_K5 (200.0f / (float)LE_OCT_RATE)
-#define LE_OCT_LOW_PER_MIN ((float)LE_OCT_RATE / (float)LE_OCT_LOW_MAX_HZ)
-#define LE_OCT_LOW_PER_MAX ((float)LE_OCT_RATE / (float)LE_OCT_LOW_MIN_HZ)
-#define LE_OCT_LOW_KC \
-  ((float)(LE_OCT_LOW_HZ * (double)LE_PV_N / (double)LE_OCT_RATE))
-#define LE_OCT_LOW_MASK (LE_OCT_LOW_RING - 1)
-_Static_assert((LE_OCT_LOW_RING & LE_OCT_LOW_MASK) == 0,
-               "the low band's ring is a power of two");
-_Static_assert(LE_OCT_LOW_RING >=
-                   LE_PV_LATENCY + 2 * (LE_OCT_RATE / LE_OCT_LOW_MIN_HZ) + 8,
-               "the low band's ring holds the deepest tap");
-
-/* The voices' runtime back to a reset's, as the vocoder's is on a reset or
- * a High Mode switch: silent for the frames the vocoder has not analysed
- * yet, each tap centred. The detection keeps what it heard (it runs in
- * either mode), so a note held across the switch is handed over at once. */
-static void le_low_reset_runtime(le_oct_low* L) {
-  L->level1 = 0.0f;
-  L->level2 = 0.0f;
-  for (int k = 0; k < 4; ++k) L->hold[k] = 0.0f;
-  L->hold_at = 0;
-  for (int k = 0; k < 2; ++k) {
-    L->v[k].d = L->centre;
-    L->v[k].d_old = L->centre;
-    L->v[k].fade = 0;
-    L->v[k].fade_len = 1;
-  }
-}
-
-/* The detection back to a reset's: no pitch heard, the band silent (the
- * vocoder plays all of it), and nothing in its crossover, window or power
- * followers, so it hears only what comes in from now. The ring keeps its
- * audio: a new note takes a detection window and the hand-over's delay to
- * reach the voices, by which time the taps read only new input. */
-static void le_low_forget(le_oct_low* L) {
-  memset(L->z, 0, sizeof(L->z));
-  memset(L->dring, 0, sizeof(L->dring));
-  L->dn = 0;
-  L->dacc = 0.0f;
-  L->dhead = 0;
-  L->e_in = 0.0f;
-  L->e_low = 0.0f;
-  L->busy = 0;
-  L->credit = 0;
-  L->period = 0.0f;
-  L->f0 = 0.0f;
-  L->voiced = 0.0f;
-  L->gate = 0.0f;
-  L->boost = 1.0f;
-  L->ramp = 0.0f;
-}
-
-/* le_low_reset_runtime and le_low_forget, and the crossover and both rings
- * cleared. */
-static void le_low_clear(le_oct_low* L) {
-  le_low_forget(L);
-  memset(L->ring, 0, sizeof(L->ring));
-  L->head = 0;
-  le_low_reset_runtime(L);
-}
-
-/* Sets up a zeroed band (control thread, before the slot is published):
- * the crossover's coefficients (the bilinear 2nd-order Butterworth) and the
- * centre (each section delays low frequencies by sqrt(2) / (2 K)
- * samples). */
-static void le_low_init(le_oct_low* L) {
-  const double k = le_prewarp(LE_OCT_LOW_HZ, LE_OCT_RATE);
-  const double r2 = 1.4142135623730951;
-  const double n = 1.0 / (1.0 + r2 * k + k * k);
-  L->lp[0] = (float)(k * k * n);
-  L->lp[1] = 2.0f * L->lp[0];
-  L->lp[2] = L->lp[0];
-  L->lp[3] = (float)(2.0 * (k * k - 1.0) * n);
-  L->lp[4] = (float)((1.0 - r2 * k + k * k) * n);
-  L->centre = (float)((double)LE_PV_LATENCY - r2 / k);
-  L->work = 0;
-  le_low_clear(L);
-}
-
-/* Writes input sample [x] through the crossover into the ring, and the
- * decimator, and follows the input's and the band's power. */
-static void le_low_write(le_oct_low* L, float x) {
-  L->e_in += (x * x - L->e_in) * LE_OCT_LOW_EK;
-  const float y = le_biquad_tick(L->lp, L->z[1],
-                                 le_biquad_tick(L->lp, L->z[0], x));
-  L->e_low += (y * y - L->e_low) * LE_OCT_LOW_EK;
-  L->head = (L->head + 1) & LE_OCT_LOW_MASK;
-  L->ring[L->head] = y;
-  L->dacc += y;
-  if (++L->dn >= LE_OCT_LOW_DECIM) {
-    L->dring[L->dhead] = L->dacc / (float)LE_OCT_LOW_DECIM;
-    if (++L->dhead >= LE_OCT_LOW_DWIN) L->dhead = 0;
-    L->dacc = 0.0f;
-    L->dn = 0;
-  }
-}
-
-/* The band [d] samples behind its head, linearly interpolated (d >= 1). */
-static float le_low_read(const le_oct_low* L, float d) {
-  const float rp = (float)L->head - d;
-  const float fl = floorf(rp);
-  const int32_t i = (int32_t)fl;
-  const float a = L->ring[i & LE_OCT_LOW_MASK];
-  return a + (rp - fl) * (L->ring[(i + 1) & LE_OCT_LOW_MASK] - a);
-}
-
-/* A finished detection. Only a confident one counts as voiced, and it
- * sets the period, so the band never plays at a weight whose pitch it has
- * not got. The period steps to a new note rather than gliding there (a tap
- * jumping by a period between two notes' would not land on a repeat of the
- * waveform). */
-static void le_low_apply(le_oct_low* L, float period, float conf) {
-  const int sure = period > 0.0f && conf >= 0.5f;
-  L->voiced += 0.35f * ((sure ? conf : 0.0f) - L->voiced);
-  if (!sure) return;
-  if (L->period <= 0.0f || fabsf(period - L->period) > 0.03f * L->period) {
-    L->period = period;
-  } else {
-    L->period += 0.5f * (period - L->period);
-  }
-  if (L->period < LE_OCT_LOW_PER_MIN) L->period = LE_OCT_LOW_PER_MIN;
-  if (L->period > LE_OCT_LOW_PER_MAX) L->period = LE_OCT_LOW_PER_MAX;
-  L->f0 = (float)LE_OCT_RATE / L->period;
-}
-
-/* One tick of detection: on each analysis tick of the vocoder (the hop's,
- * so the pass runs on the instance's own schedule) freeze the
- * decimated window and start a YIN pass, then spend the tick's credit on it,
- * as PSOLA's sliced pass does (le_psola_pass_tick). A band holding under a
- * twentieth of the input's power carries no note of its own (a tone above
- * the crossover leaks into it): no pitch, and no pass. */
-static void le_low_detect(le_oct_low* L, int analysis) {
-  if (analysis) {
-    if (L->e_low < 0.05f * L->e_in) {
-      L->busy = 0;
-      le_low_apply(L, 0.0f, 0.0f);
-      return;
-    }
-    int32_t k = L->dhead; /* the oldest decimated sample */
-    for (int i = 0; i < LE_OCT_LOW_DWIN; ++i) {
-      L->win[i] = L->dring[k];
-      if (++k == LE_OCT_LOW_DWIN) k = 0;
-    }
-    L->busy = le_yin_begin(&L->yin, L->win, LE_OCT_LOW_DWIN,
-                           LE_OCT_RATE / LE_OCT_LOW_DECIM,
-                           LE_OCT_LOW_MIN_HZ, LE_OCT_LOW_MAX_HZ, L->dp,
-                           LE_OCT_LOW_DWIN / 2 + 1);
-    if (L->busy) {
-      /* The pass's lags spread over the ticks until the next one starts,
-       * with a quarter to spare. */
-      L->work = (5 * L->yin.maxlag * L->yin.integ) / (4 * LE_PV_HOP) + 1;
-    } else {
-      le_low_apply(L, 0.0f, 0.0f); /* silence */
-    }
-  }
-  if (!L->busy) return;
-  L->credit += L->work;
-  if (L->credit > L->work) L->credit = L->work; /* no banking while idle */
-  while (L->credit > 0 && L->busy) {
-    const int32_t was = L->yin.tau;
-    const int done = le_yin_step_lanes(&L->yin, L->credit, L->yin_sums);
-    L->credit -= (L->yin.tau - was) * L->yin.integ;
-    if (done) {
-      float period = 0.0f;
-      float conf = 0.0f;
-      le_yin_finish(&L->yin, &period, &conf);
-      L->busy = 0;
-      /* A dip still falling at the longest lag is a note below the floor
-       * (a 55 Hz sine reads as 60 Hz there), and one at the shortest a note
-       * above the range read as a multiple of its period: no pitch. */
-      if (period >= (float)(L->yin.maxlag - 1) ||
-          period <= (float)(L->yin.minlag + 1)) {
-        conf = 0.0f;
-      }
-      le_low_apply(L, period * (float)LE_OCT_LOW_DECIM, conf);
-    }
-  }
-}
-
-/* One sample of a voice at [ratio] (1/2 for Octave 1, 1/4 for Octave 2):
- * the band read through a tap whose delay grows by 1 - ratio a sample (the
- * tap moves at the ratio, so the band plays that much lower). Once the
- * delay reaches the top of its range the tap jumps one input period
- * [per] nearer the head, where the waveform repeats, and fades from the
- * old tap over a quarter of the time to the next jump. A tap running from
- * lo to lo + per with that fade spends its time at lo + 0.625 per on
- * average, so lo centres it on L->centre (about 1130 samples), which
- * leaves room for the band's longest period (800 samples, its 60 Hz
- * floor). */
-static float le_low_voice(le_oct_low* L, le_oct_low_voice* v, float ratio,
-                          float per) {
-  float y = le_low_read(L, v->d);
-  const float step = 1.0f - ratio;
-  if (v->fade > 0) {
-    const float t = (float)v->fade / (float)v->fade_len; /* 1 down to 0 */
-    const float w = t * t * (3.0f - 2.0f * t);
-    y += w * (le_low_read(L, v->d_old) - y);
-    v->d_old += step;
-    --v->fade;
-  }
-  v->d += step;
-  float lo = L->centre - 0.625f * per;
-  if (lo < 2.0f) lo = 2.0f;
-  if (v->fade == 0 && v->d >= lo + per) {
-    v->d_old = v->d;
-    v->d -= per;
-    int32_t len = (int32_t)(0.25f * per / step);
-    if (len < 1) len = 1;
-    v->fade_len = len;
-    v->fade = len;
-  }
-  if (v->d > (float)(LE_OCT_LOW_MASK - 2) ||
-      v->d_old > (float)(LE_OCT_LOW_MASK - 2)) {
-    v->d = lo; /* a period change left the tap past the ring: restart */
-    v->d_old = lo;
-    v->fade = 0;
-  }
-  return y;
-}
-
-/* The band's detection and weight for one sample, in either High Mode:
- * the detection's tick ([analysis]: the vocoder's analysis tick), then the
- * band's weight (the voicing), its boost and its floor's ramp, each
- * following in 10 ms (one-pole). On the analysis tick it keeps the product
- * for the voices, which play it once the frame analysed now is heard.
- *
- * The note's fundamental is handed over whole: the band is boosted by the
- * crossover's loss at the detected pitch (1 + (f0 / fc)^4, up to 2 at the
- * crossover), and the vocoder gives up the same share of the note's
- * partial (le_pv_shift_into: of the bins it owns in each voice), so a note
- * near the crossover is not split between two voices whose phases differ.
- * A note above the crossover is left to the vocoder, the band fading out
- * by 1.15 fc. The voices come in over a
- * smoothstep from LE_OCT_LOW_MIN_HZ, where the Looper X's start
- * (engine_fx.h): their level only, as the Looper X plays no other voice
- * there, so the vocoder still hands the note over. */
-static void le_low_follow(le_oct_low* L, int analysis) {
-  le_low_detect(L, analysis);
-  const float f0 = L->f0;
-  float want = (L->voiced - 0.3f) / 0.3f; /* PSOLA's soft gate */
-  if (want < 0.0f || f0 <= 0.0f) want = 0.0f;
-  if (want > 1.0f) want = 1.0f;
-  float in = (f0 - (float)LE_OCT_LOW_MIN_HZ) /
-             (LE_OCT_LOW_FULL_HZ - (float)LE_OCT_LOW_MIN_HZ);
-  if (in < 0.0f) in = 0.0f;
-  if (in > 1.0f) in = 1.0f;
-  in *= in * (3.0f - 2.0f * in);
-  const float x = f0 / (float)LE_OCT_LOW_HZ;
-  float boost = 2.0f;
-  if (x <= 1.0f) {
-    boost = 1.0f + x * x * x * x;
-  } else {
-    want *= x >= 1.15f ? 0.0f : (1.15f - x) / 0.15f;
-  }
-  const float k = LE_OCT_LOW_K10;
-  L->gate += (want - L->gate) * k;
-  if (want == 0.0f && L->gate < 1e-4f) L->gate = 0.0f;
-  L->boost += (boost - L->boost) * k;
-  L->ramp += (in - L->ramp) * k;
-  if (analysis) {
-    L->hold_at = (L->hold_at + 1) & 3;
-    L->hold[L->hold_at] = L->gate * L->boost * L->ramp;
-  }
-}
-
-/* How many samples after its analysis tick the vocoder's frame is heard:
- * its middle (LE_PV_N / 2 before the tick) leaves the octaver
- * LE_PV_LATENCY after it went in. */
-#define LE_OCT_LOW_HOLD (LE_PV_LATENCY - LE_PV_N / 2)
-
-/* The low band's two down voices for one sample, at [level1] (Octave 1)
- * and [level2] (Octave 2), [ticks] after the vocoder's last analysis tick.
- * They play the band's weight from LE_OCT_LOW_HOLD samples ago (between the
- * two analysis ticks around then): the share the vocoder's frame playing
- * now gave up, so the two sum to one voice while the weight moves too. A
- * band with no weight plays nothing, and stops reading. */
-static float le_low_play(le_oct_low* L, int ticks, float level1,
-                         float level2) {
-  const float k = LE_OCT_LOW_K5;
-  L->level1 += (level1 - L->level1) * k;
-  L->level2 += (level2 - L->level2) * k;
-  const float back = (float)(LE_OCT_LOW_HOLD - ticks) / (float)LE_PV_HOP;
-  const int j = (int)back; /* whole analysis ticks back: 1 or 2 */
-  const float frac = back - (float)j;
-  const float a = L->hold[(L->hold_at - j) & 3];
-  const float w = a + frac * (L->hold[(L->hold_at - j - 1) & 3] - a);
-  if (w <= 0.0f) return 0.0f;
-  /* Before any pitch is heard (the weight is then 0 anyway), a 100 Hz
-   * period keeps the taps moving. */
-  const float per = L->period > 0.0f ? L->period : 0.01f * (float)LE_OCT_RATE;
-  float y = 0.0f;
-  if (L->level1 > 1e-4f) y += L->level1 * le_low_voice(L, &L->v[0], 0.5f, per);
-  if (L->level2 > 1e-4f) y += L->level2 * le_low_voice(L, &L->v[1], 0.25f, per);
-  return w * y;
-}
-
-/* Octave 2's trims, where the capture's voice sits against the dry, each
- * read at its own frequency (#891): up, -0.2 dB (s5/6; the vocoder alone
- * gives -3.6 at +24); down, -0.2 dB (s6v 26; the vocoder alone gives 0.0
- * at -24). */
-#define LE_DOCT_UP2_LEVEL 1.485f   /* +3.4 dB */
-#define LE_DOCT_DOWN2_LEVEL 0.982f /* -0.2 dB */
-
 /* Formant-preserving octaver. Writes the newest sample to the slot's FIFO ring,
  * then mixes a delay-matched dry tap (LE_PV_LATENCY back) with a wet voice from the
  * phase vocoder (mode p3 < 0.5) or PSOLA (part 4, currently silent). p0 = shift
@@ -2113,7 +1666,7 @@ static float le_low_play(le_oct_low* L, int ticks, float level1,
  * the pitch, the phase vocoder only). Params are one-pole smoothed
  * (zipper-free) and a mode switch runs an equal-power gain dip while the DSP
  * runtime resets. It runs at LE_OCT_RATE whatever the engine's rate
- * (fx_octaver_run), which is the time base of its smoothing, its dip and its
+ * (fx_octaver_process), which is the time base of its smoothing, its dip and its
  * detection; [cap] is only its ring's length. */
 static float fx_octaver(le_fx_state* fx, int slot, int chan, int cap, float x,
                         const float* p) {
@@ -2137,9 +1690,6 @@ static float fx_octaver(le_fx_state* fx, int slot, int chan, int cap, float x,
     const int ticks = le_oct_seeded_ticks(fx, slot);
     if (le_oct_ticks_to_work(o) != ticks) {
       le_pv_reset_runtime(fx, slot, chan, ticks);
-      /* The band heard nothing while the slot was not ticked either. */
-      le_oct_low* low = atomic_load_explicit(&o->low, memory_order_acquire);
-      if (low != NULL) le_low_forget(low);
     }
   }
 
@@ -2152,18 +1702,13 @@ static float fx_octaver(le_fx_state* fx, int slot, int chan, int cap, float x,
 
   /* Zipper-free param smoothing (~5 ms one-pole at the kernel's rate). */
   const float sc = 1.0f / (0.005f * (float)LE_OCT_RATE);
-  /* The Dual Octaver's shift is a switch (p6): it changes in the gain dip
-   * below, never through a glide (which would sweep two octaves). */
-  const int dual = p[6] >= 0.5f;
-  if (!dual) o->sm_shift += sc * (p[0] - o->sm_shift);
+  o->sm_shift += sc * (p[0] - o->sm_shift);
   o->sm_tone += sc * (p[1] - o->sm_tone);
   o->sm_mix += sc * (p[2] - o->sm_mix);
-  o->sm_level += sc * ((1.0f - p[5]) - o->sm_level);
 
   /* For a latency after a reset, a phase vocoder has played nothing yet:
-   * the mode, and the Dual Octaver's shift, follow the settings at once,
-   * where the dip below dropped a PSOLA-mode octaver's wet voice for 30 ms on
-   * every engage (#1482). A window, not just the first sample, so a setting
+   * the mode follows the settings at once, where the dip below dropped a
+   * PSOLA-mode octaver's wet voice for 30 ms on every engage (#1482). A window, not just the first sample, so a setting
    * that lands up to a latency (1216 frames) after the type still takes
    * it. PSOLA plays its dry fallback from its first tick, so leaving it takes
    * the dip as before. On the window's first tick the runtime is the reset's
@@ -2173,8 +1718,7 @@ static float fx_octaver(le_fx_state* fx, int slot, int chan, int cap, float x,
   if (o->fresh > 0) {
     const int first = o->fresh == LE_PV_LATENCY;
     --o->fresh;
-    const int jump = dual && o->sm_shift != p[0];
-    if (o->cur_mode == 0 && (requested == 1 || jump)) {
+    if (o->cur_mode == 0 && requested == 1) {
       if (first) {
         const int ticks = le_oct_ticks_to_work(o);
         o->cur_mode = requested;
@@ -2182,20 +1726,17 @@ static float fx_octaver(le_fx_state* fx, int slot, int chan, int cap, float x,
       } else {
         le_oct_switch_mode(fx, slot, chan, requested);
       }
-      if (dual) o->sm_shift = p[0];
     }
   }
 
   /* Mode switch (D1): equal-power gain dip, ~15 ms per leg — fade the wet out,
    * reset the DSP runtime at the bottom, then fade back in on the new mode. */
   const float xstep = 1.0f / (0.015f * (float)LE_OCT_RATE);
-  const int shift_jump = dual && o->sm_shift != p[0];
-  if (requested != o->cur_mode || shift_jump) {
+  if (requested != o->cur_mode) {
     o->xfade -= xstep;
     if (o->xfade <= 0.0f) {
       o->xfade = 0.0f;
       le_oct_switch_mode(fx, slot, chan, requested);
-      o->sm_shift = dual ? p[0] : o->sm_shift;
     }
   } else if (o->xfade < 1.0f) {
     o->xfade += xstep;
@@ -2216,36 +1757,9 @@ static float fx_octaver(le_fx_state* fx, int slot, int chan, int cap, float x,
   }
   aux->cached = 1;
   const float ratio = aux->ratio;
-  /* The Dual Octaver's Octave 2 (p7, its level; #1464) is Octave 1 squared,
-   * two octaves where Octave 1 is one, so it switches with Octave 1's
-   * latched shift in the dip, its trim with it. */
-  const int up = o->sm_shift > 0.5f;
-  const float level2 =
-      dual ? p[7] * (up ? LE_DOCT_UP2_LEVEL : LE_DOCT_DOWN2_LEVEL) : 0.0f;
-  /* The Dual Octaver's low band (#1467) takes its down voices below the
-   * crossover from the vocoder; it hears every sample, so it has the input
-   * the moment high mode goes off. */
-  le_oct_low* low =
-      dual ? atomic_load_explicit(&o->low, memory_order_acquire) : NULL;
-  if (low != NULL) le_low_write(low, x);
   float wet;
   if (o->cur_mode == 0) {
-    float band = 0.0f;
-    float low_w = 0.0f;
-    float low_g = 1.0f;
-    float low_kc = 1.0f;
-    if (low != NULL) {
-      le_low_follow(low, o->hop_count == 0);
-      if (!up) { /* each voice at its Vol, untrimmed (le_doct_settings) */
-        band = le_low_play(low, o->hop_count, p[8], p[7]);
-        low_w = low->gate;
-        low_g = low->boost;
-        low_kc = LE_OCT_LOW_KC;
-      }
-    }
-    wet = le_pv_tick(o, buf, head, cap, ratio, p[4] >= 0.5f, ratio * ratio,
-                     1.0f - p[5], level2, low_w, low_g, low_kc) +
-          band;
+    wet = le_pv_tick(o, buf, head, cap, ratio, p[4] >= 0.5f);
   } else {
     wet = le_psola_tick(o, buf, head, cap, ratio);
   }
@@ -2267,17 +1781,7 @@ static float fx_octaver(le_fx_state* fx, int slot, int chan, int cap, float x,
   /* Equal-power gain-dip envelope on the wet leg (g == 1 when steady). */
   const float g = aux->dip_g;
   const float mix = o->sm_mix;
-  /* The phase vocoder applies the voices' levels in its synthesis (two
-   * voices share one accumulator); PSOLA's one voice takes it here. */
-  const float wet_out = g * lp * (o->cur_mode == 0 ? 1.0f : o->sm_level);
-  if (dual) { /* an equal-power mix, its gains kept until the mix moves */
-    if (mix != o->ep_mix) {
-      o->ep_mix = mix;
-      o->ep_dry = cosf(mix * 0.5f * LE_PI);
-      o->ep_wet = sinf(mix * 0.5f * LE_PI);
-    }
-    return dry * o->ep_dry + wet_out * o->ep_wet;
-  }
+  const float wet_out = g * lp;
   return dry * (1.0f - mix) + wet_out * mix;
 }
 
@@ -2317,7 +1821,7 @@ static void le_mdly_reset(struct le_fx_line* line);
 static void le_mdly_clear(struct le_fx_line* line);
 
 void le_fx_entry_reset(le_fx_state* fx, int slot, int32_t type) {
-  /* The octaver family's runtime lives in its heap buffers, which the
+  /* The octaver's runtime lives in its heap buffers, which the
    * control thread may be preparing for a coming retype of this slot while
    * the slot runs another kind (prepare_recipe writes them into the live
    * state). Only a slot that runs one of those kinds has them published to
@@ -2357,19 +1861,13 @@ void le_fx_entry_reset(le_fx_state* fx, int slot, int32_t type) {
     o->sm_shift = 0.5f; /* unison: the smoother ramps up from no shift, not -2 oct */
     o->sm_tone = 0.0f;
     o->sm_mix = 0.0f; /* starts dry, so the param ramp-in is inaudible */
-    o->sm_level = 1.0f;
-    o->ep_mix = -1.0f; /* the equal-power gains are computed at first use */
     o->cur_mode = 0;  /* phase vocoder, until the settings say otherwise */
     o->fresh = LE_PV_LATENCY;
     o->xfade = 1.0f;  /* steady (no gain dip) */
     if (!hops) continue;
     le_pv_reset_runtime(fx, slot, chan, le_oct_seeded_ticks(fx, slot));
-    /* A retyped slot's band starts with nothing heard: it heard nothing
-     * while the slot ran as another kind. */
-    le_oct_low* low = atomic_load_explicit(&o->low, memory_order_acquire);
-    if (low != NULL) le_low_forget(low);
   }
-  fx->oct_run[slot] = 0; /* the resamplers start again (fx_octaver_run) */
+  fx->oct_run[slot] = 0; /* the resamplers start again (fx_octaver_process) */
   memset(&fx->rhythm[slot], 0, sizeof(fx->rhythm[slot]));
   /* A heap-state kind starts clean too: its block is cleared and settled
    * the next time the slot runs (fx_kind_state). */
@@ -2392,7 +1890,6 @@ void le_fx_octaver_seed_settled(le_fx_state* fx, int slot,
     o->sm_shift = params[0];
     o->sm_tone = params[1];
     o->sm_mix = params[2];
-    o->sm_level = 1.0f - params[5];
     o->xfade = 1.0f; /* steady: no gain dip on the first sample */
   }
 }
@@ -2412,7 +1909,7 @@ void le_fx_entry_clear_rings(le_fx_state* fx, int slot, int cap,
       atomic_load_explicit(&fx->line[slot], memory_order_acquire);
   if (line != NULL) le_mdly_clear(line);
   const int rings = le_fx_ring_count(type);
-  /* The octaver family reads no deeper than LE_OCT_REACH behind its head
+  /* The octaver reads no deeper than LE_OCT_REACH behind its head
    * (fx_octaver), so only that much of its 1 s rings needs zeroing: 14 KB a
    * channel instead of 188, on every take start and pedal stomp that
    * engages one (#1914). Behind the head the ring has now, and behind 0,
@@ -2437,10 +1934,6 @@ void le_fx_entry_clear_rings(le_fx_state* fx, int slot, int cap,
     } else {
       memset(ring, 0, (size_t)cap * sizeof(float));
     }
-    /* The Dual Octaver's low band reads its own ring (#1467). */
-    le_oct_low* low =
-        atomic_load_explicit(&fx->oct[slot][chan].low, memory_order_acquire);
-    if (low != NULL) le_low_clear(low);
   }
 }
 
@@ -2494,57 +1987,7 @@ LE_AUDIO_HOT_AT(12) int le_fx_enable_settled_bypassed(const le_fx_state* fx, int
          fx->enable_quiet[slot] == 0;
 }
 
-/* A crossing's step over a frame. */
-static inline float fx_low_step(int sr) {
-  return sr > 0 ? 1000.0f / ((float)LE_FX_LOW_MS * (float)sr) : 1.0f;
-}
-
-/* Where a glide from [v0] moving at [s0] to [v1] is at [k], and how fast it
- * moves there. */
-static inline float fx_low_glide_at(float v0, float s0, float v1, float k) {
-  const float e = k * k * (3.0f - 2.0f * k);
-  return v0 + (v1 - v0) * e + s0 * k * (1.0f - k) * (1.0f - k);
-}
-static inline float fx_low_glide_slope(float v0, float s0, float v1, float k) {
-  return (v1 - v0) * 6.0f * k * (1.0f - k) +
-         s0 * (1.0f - k) * (1.0f - 3.0f * k);
-}
-static inline float fx_low_glide_now(const le_low_glide* g) {
-  return fx_low_glide_at(g->v0, g->s0, g->v1, g->k);
-}
-static void fx_low_glide_to(le_low_glide* g, float v1) {
-  const float v = fx_low_glide_now(g);
-  g->s0 = fx_low_glide_slope(g->v0, g->s0, g->v1, g->k);
-  g->v0 = v;
-  g->v1 = v1;
-  g->k = 0.0f;
-}
-static inline void fx_low_glide_set(le_low_glide* g, float v) {
-  *g = (le_low_glide){v, 0.0f, v, 1.0f};
-}
-
-/* Slot [s]'s entry goes: what it adds below 20 Hz now joins what is already
- * on its way out of the slot. */
-static void fx_low_leave(le_fx_low* low, int s) {
-  le_fx_low_slot* q = &low->slot[s];
-  low->busy = 1;
-  const float in = fx_low_glide_now(&q->in);
-  const float slope = fx_low_glide_slope(q->in.v0, q->in.s0, q->in.v1, q->in.k);
-  fx_low_glide_set(&q->in, 0.0f);
-  if (in == 0.0f && slope == 0.0f) return;
-  for (int c = 0; c < 2; ++c) {
-    const float going =
-        fx_low_glide_slope(q->held[c], q->slope[c], 0.0f, q->h);
-    /* An entry crossing at its feed has the glide in its output already. */
-    const float t = q->at_feed && in > 0.0f ? q->t[c] / in : q->t[c];
-    q->slope[c] = going + slope * t;
-    q->held[c] = q->now[c];
-  }
-  q->h = 0.0f;
-}
-
 void le_fx_enable_force_bypass(le_fx_state* fx, int slot) {
-  if (fx->low.on && fx->enable_target[slot]) fx_low_leave(&fx->low, slot);
   fx->enable_mix[slot] = 0.0f;
   fx->enable_target[slot] = 0;
   fx->enable_warmup[slot] = 0;
@@ -2576,8 +2019,6 @@ void le_fx_free_octaver(le_fx_state* fx, int slot) {
     le_rt_free(o->rs_out);
     o->rs_out = NULL;
     fx->oct_tab[slot] = NULL;
-    le_rt_free(atomic_load_explicit(&o->low, memory_order_relaxed));
-    atomic_store_explicit(&o->low, NULL, memory_order_relaxed);
   }
 }
 
@@ -2790,14 +2231,14 @@ static void le_oct_rs_read(const float* a, const float* b, int64_t num,
   *yb = acc_b;
 }
 
-/* ---- The octaver family on a mono pair (#1914) ----
+/* ---- The octaver on a mono pair (#1914) ----
  *
  * A monitored input reaches its chain as a mono pair, and the octaver's
  * kernel treats its two channels alike: on equal inputs, from equal states,
  * it gives equal outputs and leaves equal states. So while the pair is mono
  * and the states are equal, the right channel's work repeats the left's.
  * Its state is also the octaver's largest (a frame's arrays held across the
- * hop's slots, the overlap-add and the phases, the low band), and ten of
+ * hop's slots, the overlap-add and the phases), and ten of
  * Ed's Racks held more of it than the console's caches: the effects then
  * read about 0.5 MB a period from memory, which every other user of the
  * memory bus slowed (#1914). On a mono pair the left channel alone runs
@@ -2850,14 +2291,13 @@ static void le_oct_rebase_yin(le_yin_pass* y, const void* from, size_t n,
 
 /* [s]'s fields into [d], but for the pointers, which are not written at
  * all: [d]'s buffers stay its own, and the control thread may be reading
- * them, or publishing `low`, while it prepares the slot (fx_octaver_prepare,
- * fx_dual_octaver_prepare). The bytes between them are copied. */
+ * them while it prepares the slot (fx_octaver_prepare). The bytes between
+ * them are copied. */
 static void le_oct_copy_fields(le_octaver_state* d, const le_octaver_state* s) {
   size_t skip[] = {
       offsetof(le_octaver_state, out),   offsetof(le_octaver_state, last_phase),
       offsetof(le_octaver_state, sum_phase), offsetof(le_octaver_state, scratch),
-      offsetof(le_octaver_state, rs_in), offsetof(le_octaver_state, rs_out),
-      offsetof(le_octaver_state, low)};
+      offsetof(le_octaver_state, rs_in), offsetof(le_octaver_state, rs_out)};
   const size_t n = sizeof(skip) / sizeof(skip[0]);
   for (size_t i = 1; i < n; ++i) { /* in their order in the struct */
     for (size_t j = i; j > 0 && skip[j - 1] > skip[j]; --j) {
@@ -2885,10 +2325,6 @@ static int le_oct_fields_equal(const le_octaver_state* a,
   memset(&y, 0, sizeof(y));
   le_oct_copy_fields(&x, a);
   le_oct_copy_fields(&y, b);
-  /* Until a reset's first sample the mix's gains are not read: they are
-   * worked out again (fx_octaver, ep_mix -1). */
-  if (x.ep_mix == -1.0f) x.ep_dry = x.ep_wet = 0.0f;
-  if (y.ep_mix == -1.0f) y.ep_dry = y.ep_wet = 0.0f;
   return memcmp(&x, &y, sizeof(x)) == 0;
 }
 
@@ -2908,25 +2344,11 @@ static int le_oct_scratch_equal(le_octaver_state* a, le_octaver_state* b) {
                 LE_OCT_SCRATCH_BYTES - aux) == 0;
 }
 
-/* Whether the two low bands are the same, their passes compared by where
- * their pointers point in each. */
-static int le_oct_low_equal(const le_oct_low* a, const le_oct_low* b) {
-  if (a == NULL || b == NULL) return a == b;
-  const size_t at = offsetof(le_oct_low, yin);
-  const size_t after = at + sizeof(a->yin);
-  if (memcmp(a, b, at) != 0) return 0;
-  le_yin_pass y = b->yin;
-  le_oct_rebase_yin(&y, b, sizeof(*b), (void*)a);
-  if (memcmp(&a->yin, &y, sizeof(y)) != 0) return 0;
-  return memcmp((const unsigned char*)a + after,
-                (const unsigned char*)b + after, sizeof(*a) - after) == 0;
-}
-
 /* 0 when slot [slot]'s two channels hold the same octaver state (what the
  * kernel can still read of their input rings, [cap] long, and all the
  * rest), else the first part that differs: 1 the buffers or the rings'
  * places, 2 the rings, 3 the fields, 4 the overlap-add or the phases, 5 the
- * scratch, 6 the low band. Run once a landing (LE_OCT_TRY). */
+ * scratch. Run once a landing (LE_OCT_TRY). */
 static int le_oct_channels_differ(le_fx_state* fx, int slot, int cap) {
   le_octaver_state* a = &fx->oct[slot][0];
   le_octaver_state* b = &fx->oct[slot][1];
@@ -2956,10 +2378,6 @@ static int le_oct_channels_differ(le_fx_state* fx, int slot, int cap) {
     return 4;
   }
   if (!le_oct_scratch_equal(a, b)) return 5;
-  if (!le_oct_low_equal(atomic_load_explicit(&a->low, memory_order_acquire),
-                        atomic_load_explicit(&b->low, memory_order_acquire))) {
-    return 6;
-  }
   return 0;
 }
 
@@ -2980,12 +2398,6 @@ static void le_oct_leave_mono(le_fx_state* fx, int slot) {
   memcpy(b->scratch, a->scratch, LE_OCT_SCRATCH_BYTES);
   le_oct_rebase_yin(&le_ps(b)->yin, a->scratch, LE_OCT_SCRATCH_BYTES,
                     b->scratch);
-  le_oct_low* la = atomic_load_explicit(&a->low, memory_order_acquire);
-  le_oct_low* lb = atomic_load_explicit(&b->low, memory_order_acquire);
-  if (la != NULL && lb != NULL) {
-    memcpy(lb, la, sizeof(*lb));
-    le_oct_rebase_yin(&lb->yin, la, sizeof(*la), lb);
-  }
   fx->fx_lp[slot][1] = fx->fx_lp[slot][0];
 }
 
@@ -3028,14 +2440,9 @@ static void le_oct_run_pair(le_fx_state* fx, int slot, int cap, float* l,
   LE_PROF_OCT(a_oct_stereo);
 }
 
-/* The octaver's kernel on its nine settings (le_fx_octaver_settings):
- * shift, tone, mix, mode, formants, the wet voice's cut (0: none), 1 for
- * the Dual Octaver (an equal-power mix, a switched shift, and a second
- * voice two octaves out) or 0, that second voice's level (0: none), and
- * the first voice's level before its trim (the Dual Octaver's low band,
- * #1467) — so a zeroed tail is the plain octaver. At rates other than
+/* The octaver's kernel on its settings [q]. At rates other than
  * LE_OCT_RATE the kernel runs at it, between two resamplers (above). */
-static void fx_octaver_run(le_fx_state* fx, int slot, int sr, int cap,
+static void fx_octaver_process(le_fx_state* fx, int slot, int sr, int cap,
                            float* l, float* r, const float* q) {
   if (sr == LE_OCT_RATE || sr <= 0) {
     fx->oct_rs[slot] = 0;
@@ -3100,8 +2507,6 @@ static void fx_octaver_run(le_fx_state* fx, int slot, int sr, int cap,
       const int ticks = le_oct_seeded_ticks(fx, slot);
       for (int ch = 0; ch < 2; ++ch) {
         le_pv_reset_runtime(fx, slot, ch, ticks);
-        le_oct_low* low = atomic_load_explicit(&o[ch].low, memory_order_acquire);
-        if (low != NULL) le_low_forget(low);
       }
     }
     float in_l;
@@ -3118,65 +2523,10 @@ static void fx_octaver_run(le_fx_state* fx, int slot, int sr, int cap,
   le_oct_rs_read(o[0].rs_out, o[1].rs_out, v, sr, t->gout, t->wout, l, r);
 }
 
-static void fx_octaver_process(le_fx_state* fx, int slot, int sr, int cap,
-                               float* l, float* r, const float* p) {
-  float q[9] = {p[0], p[1], p[2], p[3], p[4], 0.0f, 0.0f, 0.0f, 0.0f};
-  fx_octaver_run(fx, slot, sr, cap, l, r, q);
-}
-
 int le_fx_type_hops(int32_t type) {
-  return type == LE_FX_OCTAVER || type == LE_FX_DUAL_OCTAVER;
+  return type == LE_FX_OCTAVER;
 }
 
-/* The Dual Octaver's first voice (#891, s5/4-7 and s6v 25-28): one octave
- * down with high mode off (1 kHz to 505 Hz) and up with it on (2 kHz), at
- * Octave 1 Vol times a trim that puts the phase vocoder's voice where the
- * capture's sits against the dry (-0.3 dB down, 0.0 dB up, each read at
- * its own frequency; the vocoder alone gives -1.5 and -0.4 on a 1 kHz
- * tone); Octave Mix an equal-power crossfade (the capture's 50 % puts dry
- * and wet each 3 dB down). */
-#define LE_DOCT_DOWN_LEVEL 1.159f /* +1.3 dB */
-#define LE_DOCT_UP_LEVEL 1.042f   /* +0.4 dB */
-
-static void le_doct_settings(const float* p, float* out) {
-  const int high = p[0] >= 0.5f;
-  const float vol = p[1] < 0.0f ? 0.0f : p[1] > 1.0f ? 1.0f : p[1];
-  out[0] = high ? 0.75f : 0.25f; /* +12 or -12 of the octaver's +-24 */
-  out[1] = 1.0f;                 /* the tone open */
-  out[2] = p[2] < 0.0f ? 0.0f : p[2] > 1.0f ? 1.0f : p[2];
-  out[3] = 0.0f; /* the phase vocoder */
-  out[4] = 1.0f; /* the formants move with the pitch */
-  out[5] = 1.0f - vol * (high ? LE_DOCT_UP_LEVEL : LE_DOCT_DOWN_LEVEL);
-  out[6] = 1.0f; /* the Dual Octaver: equal power, a switched shift */
-  /* Octave 2's level (#1464), linear (s6v: -6.2 dB at 50 %): its voice,
-   * two octaves up in high mode (s5/6) or down without it (s6v 26-27), and
-   * its trim follow Octave 1's shift in the kernel. */
-  out[7] = p[3] < 0.0f ? 0.0f : p[3] > 1.0f ? 1.0f : p[3];
-  /* Octave 1 Vol untrimmed, for the low band (#1467), which needs no trim:
-   * a tap passes a tone at 0 dB, where the capture's down voices sit from
-   * 110 Hz up (s15bass, s7oct). */
-  out[8] = vol;
-}
-
-void le_fx_octaver_settings(int32_t type, const float* params, float* out) {
-  for (int k = 0; k < LE_FX_PARAMS; ++k) out[k] = params[k];
-  out[5] = 0.0f; /* the wet voice's cut: none */
-  out[6] = 0.0f; /* the plain octaver: a linear mix, a gliding shift */
-  out[7] = 0.0f; /* no second voice */
-  out[8] = 0.0f; /* no low band */
-  if (type == LE_FX_DUAL_OCTAVER) {
-    le_doct_settings(params, out);
-    return;
-  }
-}
-
-static void fx_dual_octaver_process(le_fx_state* fx, int slot, int sr,
-                                    int cap, float* l, float* r,
-                                    const float* p) {
-  float q[9];
-  le_doct_settings(p, q);
-  fx_octaver_run(fx, slot, sr, cap, l, r, q);
-}
 /* The beat (quarter notes) of the frame [fx] is processing, the quarter
  * notes a frame advances and the time signature (le_fx_tempo, #887 part
  * 10). A state with no tempo runs at 120 BPM in 4/4 from its clock 0. */
@@ -3553,7 +2903,7 @@ static int fx_octaver_latency_vt(const le_fx_state* fx, int slot,
                                  int32_t type, int sr) {
   (void)type;
   if (sr == LE_OCT_RATE || sr <= 0) return LE_PV_LATENCY;
-  /* Away from 48 kHz, the resampled kernel's (fx_octaver_run); none for a
+  /* Away from 48 kHz, the resampled kernel's (fx_octaver_process); none for a
    * slot not prepared at this rate, which passes its input. */
   const le_oct_rs* t = fx != NULL ? fx->oct_tab[slot] : NULL;
   return t != NULL && t->sr == sr ? t->latency : 0;
@@ -3664,7 +3014,7 @@ static int32_t fx_octaver_prepare(le_fx_state* fx, int slot, int cap) {
     }
   }
   /* Written only when it changes: a slot already running a kind of the
-   * family reads it every sample (fx_octaver_run), and a recipe prepares
+   * family reads it every sample (fx_octaver_process), and a recipe prepares
    * every slot it names again, a kept octaver too (#1522). */
   if (fx->oct_tab[slot] != tab) fx->oct_tab[slot] = tab;
   return LE_OK;
@@ -3680,37 +3030,6 @@ size_t le_fx_octaver_bytes(int sr) {
   size_t floats = (size_t)LE_PV_OUT + 2u * LE_PV_BINS + LE_PV_SCRATCH_ALLOC;
   if (sr != LE_OCT_RATE) floats += 2u * LE_OCT_RS_RING;
   return 2u * floats * sizeof(float);
-}
-
-size_t le_fx_low_band_bytes(void) { return 2u * sizeof(le_oct_low); }
-
-/* DUAL OCTAVER: the octaver's buffers, and its low band's (#1467) per
- * channel, at LE_OCT_RATE (the kernel's rate at every engine rate). */
-static int32_t fx_dual_octaver_prepare(le_fx_state* fx, int slot, int cap) {
-  le_oct_low* made[2] = {NULL, NULL};
-  for (int chan = 0; chan < 2; ++chan) {
-    if (atomic_load_explicit(&fx->oct[slot][chan].low, memory_order_relaxed) !=
-        NULL) {
-      continue;
-    }
-    made[chan] = (le_oct_low*)le_rt_alloc_prefaulted(sizeof(le_oct_low));
-    if (made[chan] == NULL) goto oom;
-    /* All but the ring, which le_low_init clears. */
-    memset(made[chan], 0, offsetof(le_oct_low, ring));
-    le_low_init(made[chan]);
-  }
-  if (fx_octaver_prepare(fx, slot, cap) != LE_OK) goto oom;
-  for (int chan = 0; chan < 2; ++chan) {
-    if (made[chan] != NULL) {
-      atomic_store_explicit(&fx->oct[slot][chan].low, made[chan],
-                            memory_order_release);
-    }
-  }
-  return LE_OK;
-oom:
-  le_rt_free(made[0]);
-  le_rt_free(made[1]);
-  return LE_ERR_INVALID;
 }
 
 /* ---- per-type parameter descriptors (le_fx_param_info) ----
@@ -3757,9 +3076,8 @@ static const le_fx_param_desc LE_FX_OCTAVER_PARAMS[] = {
     {"formants", LE_FX_UNIT_CHOICE, 2, 0.0f, 1.0f, LE_FX_CURVE_LINEAR, 0.0f,
      0},
 };
-/* Ed's Rack's Dual Octaver (#891): high mode off or on, Octave 1's level
- * (linear, #1731 s19oct: -6.02 dB at 50 %), the mix, and Octave 2's level
- * (linear, s6v: -6.2 dB at 50 %). */
+/* Ed's Rack's Dual Octaver (SEG-207): high mode off or on, Octave 1's
+ * level, the mix, and Octave 2's level, both levels linear in amplitude. */
 static const le_fx_param_desc LE_FX_DUAL_OCTAVER_PARAMS[] = {
     {"oct_high_mode", LE_FX_UNIT_CHOICE, 2, 0.0f, 1.0f, LE_FX_CURVE_LINEAR,
      0.0f, 0},
@@ -3797,6 +3115,67 @@ static const le_fx_param_desc LE_FX_STUDIO_PITCH_PARAMS[] = {
     {"shift", LE_FX_UNIT_SEMITONES, 25, -12.0f, 12.0f, LE_FX_CURVE_LINEAR, 0.5f,
      0},
     {"mix", LE_FX_UNIT_PERCENT, 0, 0.0f, 100.0f, LE_FX_CURVE_LINEAR, 1.0f, 0},
+};
+/* The Vocal Rack's Pitch Shift (SEG-208): the shift, unison by default, and
+ * the mix. */
+static const le_fx_param_desc LE_FX_VOCAL_PITCH_PARAMS[] = {
+    {"shift", LE_FX_UNIT_SEMITONES, 25, -12.0f, 12.0f, LE_FX_CURVE_LINEAR, 0.5f,
+     0},
+    {"mix", LE_FX_UNIT_PERCENT, 0, 0.0f, 100.0f, LE_FX_CURVE_LINEAR, 1.0f, 0},
+};
+
+/* The Vocal Tuner Rack's Harmonizer (SEG-85), at the Looper X's ranges and
+ * defaults. Each voice has two intervals: the one it sings in Scale, and
+ * how many chord notes away it sings in Auto. Auto Source is where Auto
+ * finds its chord: one of the first four inputs, or MIDI. */
+#define LE_HARM_DELAYS 23
+static const le_fx_param_desc LE_FX_HARMONIZER_PARAMS[] = {
+    {"harm_mode", LE_FX_UNIT_CHOICE, 2, 0.0f, 1.0f, LE_FX_CURVE_LINEAR, 1.0f,
+     0},
+    {"harm_key", LE_FX_UNIT_CHOICE, 12, 0.0f, 1.0f, LE_FX_CURVE_LINEAR, 0.0f, 0},
+    {"harm_scale", LE_FX_UNIT_CHOICE, 9, 0.0f, 1.0f, LE_FX_CURVE_LINEAR, 0.0f,
+     0},
+    {"harm_stereo", LE_FX_UNIT_CHOICE, 2, 0.0f, 1.0f, LE_FX_CURVE_LINEAR, 1.0f,
+     0},
+    {"lead_level", LE_FX_UNIT_DB, 0, -200.0f, 6.0f, LE_FX_CURVE_CUBE_DB,
+     0.7943282f, 0},
+    {"harm_level", LE_FX_UNIT_DB, 0, -200.0f, 6.0f, LE_FX_CURVE_CUBE_DB,
+     0.7943282f, 0},
+    {"low_gain", LE_FX_UNIT_DB, 0, -12.0f, 12.0f, LE_FX_CURVE_LINEAR, 0.5f, 0},
+    {"low_freq", LE_FX_UNIT_HZ, 0, 20.0f, 800.0f, LE_FX_CURVE_LINEAR, 0.5f, 0},
+    {"mid_gain", LE_FX_UNIT_DB, 0, -12.0f, 12.0f, LE_FX_CURVE_LINEAR, 0.5f, 0},
+    {"mid_freq", LE_FX_UNIT_HZ, 0, 200.0f, 4000.0f, LE_FX_CURVE_LINEAR, 0.5f, 0},
+    {"high_gain", LE_FX_UNIT_DB, 0, -12.0f, 12.0f, LE_FX_CURVE_LINEAR, 0.5f, 0},
+    {"high_freq", LE_FX_UNIT_HZ, 0, 1000.0f, 20000.0f, LE_FX_CURVE_LINEAR, 0.5f,
+     0},
+    {"voice_1", LE_FX_UNIT_CHOICE, 2, 0.0f, 1.0f, LE_FX_CURVE_LINEAR, 1.0f, 0},
+    {"voice_1_interval", LE_FX_UNIT_CHOICE, 14, 0.0f, 1.0f, LE_FX_CURVE_LINEAR,
+     3.0f / 13.0f, 0},
+    {"voice_1_chord_interval", LE_FX_UNIT_CHOICE, 7, 0.0f, 1.0f,
+     LE_FX_CURVE_LINEAR, 1.0f / 6.0f, 0},
+    {"voice_1_level", LE_FX_UNIT_DB, 0, -60.0f, 6.0f, LE_FX_CURVE_LINEAR,
+     60.0f / 66.0f, 0},
+    {"voice_1_gender", LE_FX_UNIT_PERCENT, 0, -50.0f, 50.0f,
+     LE_FX_CURVE_LINEAR, 0.5f, 0},
+    {"voice_1_pan", LE_FX_UNIT_PERCENT, 0, -100.0f, 100.0f, LE_FX_CURVE_LINEAR,
+     0.5f, 0},
+    {"voice_1_delay", LE_FX_UNIT_CHOICE, LE_HARM_DELAYS, 0.0f, 1.0f,
+     LE_FX_CURVE_LINEAR, 0.0f, 0},
+    {"voice_2", LE_FX_UNIT_CHOICE, 2, 0.0f, 1.0f, LE_FX_CURVE_LINEAR, 1.0f, 0},
+    {"voice_2_interval", LE_FX_UNIT_CHOICE, 14, 0.0f, 1.0f, LE_FX_CURVE_LINEAR,
+     5.0f / 13.0f, 0},
+    {"voice_2_chord_interval", LE_FX_UNIT_CHOICE, 7, 0.0f, 1.0f,
+     LE_FX_CURVE_LINEAR, 2.0f / 6.0f, 0},
+    {"voice_2_level", LE_FX_UNIT_DB, 0, -60.0f, 6.0f, LE_FX_CURVE_LINEAR,
+     60.0f / 66.0f, 0},
+    {"voice_2_gender", LE_FX_UNIT_PERCENT, 0, -50.0f, 50.0f,
+     LE_FX_CURVE_LINEAR, 0.5f, 0},
+    {"voice_2_pan", LE_FX_UNIT_PERCENT, 0, -100.0f, 100.0f, LE_FX_CURVE_LINEAR,
+     0.5f, 0},
+    {"voice_2_delay", LE_FX_UNIT_CHOICE, LE_HARM_DELAYS, 0.0f, 1.0f,
+     LE_FX_CURVE_LINEAR, 0.0f, 0},
+    {"harm_source", LE_FX_UNIT_CHOICE, LE_CHORD_SOURCES, 0.0f, 1.0f,
+     LE_FX_CURVE_LINEAR, 0.0f, 0},
 };
 /* The Rhythmic Rack's Pumper (#891): the rate a note value (positions in
  * LE_PUMP_PERIOD's order), the depth the dip. */
@@ -4034,6 +3413,10 @@ static double le_fx_desc_value(const le_fx_param_desc* d, float v) {
     const double t =
         v >= 1.0f ? (double)d->at_max : ((double)v + d->at_min) / (1.0 - v);
     return t < (double)d->at_max ? t : (double)d->at_max;
+  }
+  if (d->curve == LE_FX_CURVE_CUBE_DB) {
+    const double db = (double)d->at_max + 60.0 * log10((double)v);
+    return db > (double)d->at_min ? db : (double)d->at_min;
   }
   return (double)d->at_min + ((double)d->at_max - (double)d->at_min) * v;
 }
@@ -5960,24 +5343,33 @@ static void fx_distortion_kprocess(void* ks, float* l, float* r) {
 /* ---- Vinyl (LE_FX_VINYL, SEG-206) ----
  *
  * The Looper X's vinyl (engine_fx_lx_vinyl.c), as the Lo-Fi rack builds
- * it. Its four controls are the vinyl's Drive, Freq, Noise and Tone; the
- * rack fixes Reso at 20 % and Saturation at 70 %, and leaves the rest where
- * the vinyl starts (Wide off, Density 50 %, Pops 33 %, Hold 0.1 s, Release
- * 66.7 %).
- * Against the rig's captures it scores -121 to -139 dB. Its output carries
- * its rectifier's DC, as the Looper X's does (about -10 dBFS at Drive
- * 100 %), and the DC follows the input's level, so it is part of the
- * sound and stays in; a chain that holds a vinyl makes its changes slowly
- * below 20 Hz, so none of them steps the DC (LE_FX_F_DC). It aliases as the
- * Looper X's does, with no oversampling, to match the pedal: at 48 kHz the
- * folds of a 1320 Hz tone's harmonics are about -44 dB of its output, -37 dB
- * at 2640 Hz.
+ * it, then a first-order high-pass at LE_VIN_DC_HZ. Its four controls are
+ * the vinyl's Drive, Freq, Noise and Tone; the rack fixes Reso at 20 % and
+ * Saturation at 70 %, and leaves the rest where the vinyl starts (Wide off,
+ * Density 50 %, Pops 33 %, Hold 0.1 s, Release 66.7 %).
+ *
+ * The high-pass is a deliberate departure from the Looper X. The pedal's
+ * vinyl puts out its rectifier's DC, up to about -10 dBFS and following the
+ * input, so every edit to its chain, and every edit over a take recorded
+ * through it, would step that offset and thump. Against the rig's captures
+ * the vinyl alone scores -133.5 dB from 20 Hz to 20 kHz, and -38.2 dB with
+ * the high-pass; nearly all of that difference is phase (14 degrees at
+ * 20 Hz, 7 at 41 Hz). The limiter reads the signal with its DC, as the
+ * pedal's does. A Drive, Amp, Distortion or Compressor right after the
+ * vinyl no longer gets the offset, so it sounds different from the pedal's.
+ * For its first 32 ms after a reset the high-pass is a running average of the
+ * output, so it learns the offset within a few cycles instead of taking the
+ * step for low end; and a vinyl switched on runs LE_VIN_WARM_MS unheard
+ * before its fade (fx_warmup_frames), the dry signal passing meanwhile.
+ *
+ * It aliases as the Looper X's does, with no oversampling, to match the
+ * pedal: at 48 kHz the folds of a 1320 Hz tone's harmonics are about -44 dB
+ * of its output, -37 dB at 2640 Hz.
  * It runs in the Looper X's 64-frame blocks, the first at the block's first
  * frame: a setting that moved takes effect at the next block's start, in
- * one step with no glide, as on the pedal. A vinyl never prints: its noise
- * bed runs on whatever the loop does, and its DC cannot hand over to a print
- * and back without a thump. Each instance seeds its generator from its owner and slot
- * (le_fx_kind_rand_seed). */
+ * one step with no glide, as on the pedal. Its noise bed runs on whatever
+ * the loop does, so a vinyl with noise up never prints. Each instance seeds
+ * its generator from its owner and slot (le_fx_kind_rand_seed). */
 static const le_fx_param_desc LE_FX_VINYL_PARAMS[] = {
     {"drive", LE_FX_UNIT_PERCENT, 0, 0.0f, 100.0f, LE_FX_CURVE_LINEAR, 0.4f,
      0},
@@ -5990,6 +5382,9 @@ static const le_fx_param_desc LE_FX_VINYL_PARAMS[] = {
 };
 #include "engine_fx_lx_vinyl.h"
 
+#define LE_VIN_DC_HZ 5.0 /* the output's high-pass, as the amp's coupling */
+#define LE_VIN_WARM_MS 50 /* a Vinyl switched on runs this long unheard */
+
 /* The vinyl's params each control sets. */
 static const int LE_VIN_PARAM[4] = {0, 1, 5, 7};
 
@@ -5997,6 +5392,9 @@ typedef struct le_fx_vinyl {
   le_lx_vinyl v;
   float want[4]; /* the controls, for the next block */
   int32_t left;  /* frames of the block still to run */
+  double dc_k;    /* the high-pass's coefficient */
+  double dc_n;    /* frames since the reset, until dc_k is reached */
+  double z_dc[2]; /* its state: the offset it takes out of each side */
 } le_fx_vinyl;
 
 static void fx_vinyl_update(void* ks, le_fx_dyn_head* h, const float* p, int sr,
@@ -6015,6 +5413,10 @@ static void fx_vinyl_update(void* ks, le_fx_dyn_head* h, const float* p, int sr,
     le_lx_vinyl_prepare(&q->v, (float)(sr > 0 ? sr : 48000), v,
                         le_fx_kind_rand_seed(ks));
     q->left = 0;
+    const double g = le_prewarp(LE_VIN_DC_HZ, sr > 0 ? sr : 48000);
+    q->dc_k = g / (1.0 + g);
+    q->z_dc[0] = q->z_dc[1] = 0.0;
+    q->dc_n = 0.0;
   }
   h->moving = 0;
 }
@@ -6033,6 +5435,16 @@ static void fx_vinyl_kprocess(void* ks, float* l, float* r) {
   --q->left;
   float x[2] = {fx_sanitize(*l), fx_sanitize(*r)};
   le_lx_vinyl_tick(&q->v, &x[0], &x[1]);
+  /* Each side's offset, by the same one-pole at every frame; the first ones
+   * after a reset are averaged (k = 1/2n), until that is as slow as dc_k. */
+  double k = q->dc_k;
+  if (0.5 > k * (q->dc_n + 1.0)) k = 0.5 / ++q->dc_n;
+  for (int c = 0; c < 2; ++c) {
+    const double u = (x[c] - q->z_dc[c]) * k;
+    const double low = u + q->z_dc[c];
+    q->z_dc[c] = low + u;
+    x[c] = (float)(x[c] - low);
+  }
   *l = x[0];
   *r = x[1];
 }
@@ -6254,7 +5666,9 @@ static void fx_lpf_update(void* ks, le_fx_dyn_head* h, const float* p, int sr,
   h->moving = le_fx_glide_step(&q->amount, p[0] >= 1.0f ? 0.0f : 1.0f, k);
 }
 
-static void fx_lpf_beat(void* ks, double beat, float qpf, uint32_t clock) {
+static void fx_lpf_beat(void* ks, double beat, float qpf, uint32_t clock,
+                        const le_fx_tempo* tempo) {
+  (void)tempo;
   le_fx_lpf* q = (le_fx_lpf*)ks;
   q->beat = beat;
   q->qpf = qpf;
@@ -6574,6 +5988,8 @@ LE_FX_ROWS_FIT(LE_FX_AMB_VERB_PARAMS);
 LE_FX_ROWS_FIT(LE_FX_ROOM_VERB_PARAMS);
 LE_FX_ROWS_FIT(LE_FX_WHAMMY_PARAMS);
 LE_FX_ROWS_FIT(LE_FX_STUDIO_PITCH_PARAMS);
+LE_FX_ROWS_FIT(LE_FX_VOCAL_PITCH_PARAMS);
+LE_FX_ROWS_FIT(LE_FX_HARMONIZER_PARAMS);
 LE_FX_ROWS_FIT(LE_FX_PUMPER_PARAMS);
 LE_FX_ROWS_FIT(LE_FX_SLICER_PARAMS);
 LE_FX_ROWS_FIT(LE_FX_MODE_DELAY_PARAMS);
@@ -6683,9 +6099,9 @@ static void fx_whammy_kprocess(void* ks, float* l, float* r) {
   le_lx_whammy_process(&q->w, l, r, 1);
 }
 
-/* The octave voices' added latency, for the Whammy and the Studio Pitch
- * Shift: their delay at unison. None at a rate the voice does not run at,
- * where the kind passes its input. */
+/* The octave voices' added latency, for the Whammy, the Dual Octaver and the
+ * Studio Pitch Shift: their delay at unison. None at a rate the voice does
+ * not run at, where the kind passes its input. */
 static int fx_octave_voice_latency(const le_fx_state* fx, int slot,
                                    int32_t type, int sr) {
   (void)fx;
@@ -6693,6 +6109,42 @@ static int fx_octave_voice_latency(const le_fx_state* fx, int slot,
   (void)type;
   if (sr <= 0 || sr > LE_LX_OCTAVE_MAX_RATE) return 0;
   return le_lx_octave_latency((float)sr);
+}
+
+/* ---- Dual Octaver (LE_FX_DUAL_OCTAVER) ----
+ *
+ * The Looper X Ed's Rack's Dual Octaver, sample for sample
+ * (engine_fx_lx_octaver.c): each side two octave voices on one line. */
+typedef struct le_fx_dual_octaver {
+  int32_t ok; /* prepared at a rate the kernel's buffers hold */
+  le_lx_octaver k;
+} le_fx_dual_octaver;
+
+static void fx_dual_octaver_update(void* ks, le_fx_dyn_head* h, const float* p,
+                                   int sr, int f) {
+  le_fx_dual_octaver* q = (le_fx_dual_octaver*)ks;
+  h->moving = 0; /* the glides run in the kernel, a step a frame */
+  if (!f) return;
+  const int high = p[0] >= 0.5f;
+  const float level1 = le_fx_clamp01(p[1]);
+  const float mix = le_fx_clamp01(p[2]);
+  const float level2 = le_fx_clamp01(p[3]);
+  if (f & (LE_FX_DYN_NEW_RATE | LE_FX_DYN_SETTLE)) {
+    q->ok = sr > 0 && sr <= LE_LX_OCTAVE_MAX_RATE;
+    if (q->ok) {
+      le_lx_octaver_prepare(&q->k, (float)sr, high, level1, level2, mix);
+    }
+    return;
+  }
+  if (q->ok) le_lx_octaver_set(&q->k, high, level1, level2, mix);
+}
+
+static void fx_dual_octaver_kprocess(void* ks, float* l, float* r) {
+  le_fx_dual_octaver* q = (le_fx_dual_octaver*)ks;
+  if (!q->ok) return;
+  *l = fx_sanitize(*l);
+  *r = fx_sanitize(*r);
+  le_lx_octaver_process(&q->k, l, r);
 }
 
 /* ---- Studio Pitch Shift (LE_FX_STUDIO_PITCH) ----
@@ -6726,6 +6178,203 @@ static void fx_studio_pitch_kprocess(void* ks, float* l, float* r) {
   *l = fx_sanitize(*l);
   *r = fx_sanitize(*r);
   le_lx_pitch_process(&q->k, l, r);
+}
+
+/* ---- Vocal Pitch Shift (LE_FX_VOCAL_PITCH) ----
+ *
+ * The Looper X Vocal Rack's Pitch Shift, sample for sample
+ * (engine_fx_lx_vocal_pitch.c). */
+typedef struct le_fx_vocal_pitch {
+  int32_t ok; /* prepared at a rate the kernel's line holds */
+  le_lx_vocal_pitch k;
+} le_fx_vocal_pitch;
+
+static void fx_vocal_pitch_update(void* ks, le_fx_dyn_head* h, const float* p,
+                                  int sr, int f) {
+  le_fx_vocal_pitch* q = (le_fx_vocal_pitch*)ks;
+  h->moving = 0; /* the glides run in the kernel, a step a block */
+  if (!f) return;
+  const float shift = le_fx_clamp01(p[0]);
+  const float mix = le_fx_clamp01(p[1]);
+  if (f & (LE_FX_DYN_NEW_RATE | LE_FX_DYN_SETTLE)) {
+    q->ok = sr > 0 && sr <= LE_LX_VOCAL_PITCH_MAX_RATE;
+    if (q->ok) le_lx_vocal_pitch_prepare(&q->k, (float)sr, shift, mix);
+    return;
+  }
+  if (q->ok) le_lx_vocal_pitch_set(&q->k, shift, mix);
+}
+
+static void fx_vocal_pitch_kprocess(void* ks, float* l, float* r) {
+  le_fx_vocal_pitch* q = (le_fx_vocal_pitch*)ks;
+  if (!q->ok) return;
+  *l = fx_sanitize(*l);
+  *r = fx_sanitize(*r);
+  le_lx_vocal_pitch_process(&q->k, l, r);
+}
+
+/* Its added latency: the delay at unison. Shifting, the delay moves between
+ * next to none and the line's length. None at a rate the kernel does not run
+ * at, which passes its input. */
+static int fx_vocal_pitch_latency(const le_fx_state* fx, int slot,
+                                  int32_t type, int sr) {
+  (void)fx;
+  (void)slot;
+  (void)type;
+  if (sr <= 0 || sr > LE_LX_VOCAL_PITCH_MAX_RATE) return 0;
+  return le_lx_vocal_pitch_latency((float)sr);
+}
+
+/* ---- Harmonizer (LE_FX_HARMONIZER) ----
+ *
+ * The Looper X Vocal Tuner Rack's Harmonizer (engine_fx_lx_harmonizer.c).
+ * Each voice's delay line is one of the slot's rings, read as 16-bit
+ * samples: a second of floats holds its two seconds. Auto sings on its
+ * source's chord (engine_chords.h), which it asks for on every frame. */
+typedef struct le_fx_harmonizer {
+  int32_t ok;       /* prepared at a rate the kernel's buffers hold */
+  int32_t sr;
+  int32_t changed;  /* the settings moved since the kernel last took them */
+  int32_t prepare;  /* ... or the kernel starts afresh */
+  float qpf;        /* the tempo the delays are at */
+  int32_t source;   /* where the chord comes from in Auto, -1 in Scale */
+  int32_t chord;
+  float p[LE_FX_PARAMS];
+  le_lx_harm h;
+} le_fx_harmonizer;
+
+/* The Voice Delay's note values, in quarter notes: off, then 1/128, 1/64T,
+ * 1/128D and so on up to a 4/4 bar. */
+static const float LE_HARM_DELAY_BEATS[LE_HARM_DELAYS] = {
+    0.0f,         0.03125f,     0.0416666679f, 0.046875f, 0.0625f,
+    0.0833333358f, 0.09375f,    0.125f,        0.166666672f, 0.1875f,
+    0.25f,        0.333333343f, 0.375f,        0.5f,      0.666666687f,
+    0.75f,        1.0f,         1.33333337f,   1.5f,      2.0f,
+    2.5f,         3.0f,         4.0f};
+
+static int le_harm_at(const le_fx_harmonizer* q, int i) {
+  const int last = LE_FX_HARMONIZER_PARAMS[i].steps - 1;
+  return (int)(le_fx_clamp01(q->p[i]) * (float)last + 0.5f);
+}
+
+/* Parameter [i]'s value, in its own unit, for the straight-line ones. */
+static float le_harm_value(const le_fx_harmonizer* q, int i) {
+  const le_fx_param_desc* d = &LE_FX_HARMONIZER_PARAMS[i];
+  return (d->at_max - d->at_min) * le_fx_clamp01(q->p[i]) + d->at_min;
+}
+
+static float le_harm_gain(const le_fx_harmonizer* q, int i) {
+  return le_lx_expf(le_harm_value(q, i) * 0.115129255f);
+}
+
+/* The Lead's and the harmonies' level: 2 v^3. */
+static float le_harm_level(const le_fx_harmonizer* q, int i) {
+  const float v = le_fx_clamp01(q->p[i]);
+  const float s = v * v;
+  return (s + s) * v;
+}
+
+static float le_harm_delay_ms(const le_fx_harmonizer* q, int i) {
+  const double beat_ms = le_mdly_spb(q->qpf, q->sr) * 1000.0 / q->sr;
+  return (float)((double)LE_HARM_DELAY_BEATS[le_harm_at(q, i)] * beat_ms);
+}
+
+static le_lx_harm_params le_harm_settings(const le_fx_harmonizer* q) {
+  le_lx_harm_params s = {
+      .mode = le_harm_at(q, 0) ? LE_LX_HARM_SCALE : LE_LX_HARM_AUTO,
+      .key = le_harm_at(q, 1),
+      .scale = le_harm_at(q, 2),
+      .chord = q->chord,
+      .stereo = le_harm_at(q, 3),
+      .lead = le_harm_level(q, 4),
+      .harmony = le_harm_level(q, 5),
+      .low = le_harm_gain(q, 6),
+      .low_hz = le_harm_value(q, 7),
+      .mid = le_harm_gain(q, 8),
+      .mid_hz = le_harm_value(q, 9),
+      .high = le_harm_gain(q, 10),
+      .high_hz = le_harm_value(q, 11),
+  };
+  for (int v = 0; v < LE_LX_HARM_VOICES; ++v) {
+    const int at = 12 + 7 * v;
+    s.voice[v] = (le_lx_harm_voice_params){
+        .on = le_harm_at(q, at),
+        .pitch = le_harm_at(q, s.mode == LE_LX_HARM_SCALE ? at + 1 : at + 2),
+        .volume = le_harm_gain(q, at + 3),
+        .gender = le_fx_clamp01(q->p[at + 4]),
+        .pan = le_fx_clamp01(q->p[at + 5]),
+        .delay_ms = le_harm_delay_ms(q, at + 6),
+    };
+  }
+  return s;
+}
+
+/* The kernel takes the settings in fx_harmonizer_beat, which runs next and
+ * brings the tempo the delays need. */
+static void fx_harmonizer_update(void* ks, le_fx_dyn_head* h, const float* p,
+                                 int sr, int f) {
+  le_fx_harmonizer* q = (le_fx_harmonizer*)ks;
+  h->moving = 0;
+  if (!f) return;
+  memcpy(q->p, p, sizeof(LE_FX_HARMONIZER_PARAMS) /
+                      sizeof(LE_FX_HARMONIZER_PARAMS[0]) * sizeof(float));
+  q->source = le_harm_at(q, 0) ? -1 : le_harm_at(q, 26);
+  q->changed = 1;
+  if (f & (LE_FX_DYN_NEW_RATE | LE_FX_DYN_SETTLE)) {
+    q->ok = sr > 0 && sr <= LE_LX_HARM_MAX_RATE;
+    q->sr = sr;
+    q->prepare = 1;
+  }
+}
+
+static void fx_harmonizer_beat(void* ks, double beat, float qpf,
+                               uint32_t clock, const le_fx_tempo* tempo) {
+  (void)beat;
+  (void)clock;
+  le_fx_harmonizer* q = (le_fx_harmonizer*)ks;
+  if (!q->ok) return;
+  int32_t chord = q->chord;
+  if (q->source >= 0 && tempo != NULL) {
+    chord = le_chord_of(tempo->chords, q->source);
+    if (tempo->chords_asked != NULL) {
+      le_chords_ask(tempo->chords_asked, q->source);
+    }
+  }
+  if (chord != q->chord) {
+    q->chord = chord;
+    q->changed = 1;
+  }
+  if (!q->changed && qpf == q->qpf) return;
+  q->qpf = qpf;
+  const le_lx_harm_params s = le_harm_settings(q);
+  if (q->prepare) {
+    le_lx_harm_prepare(&q->h, (float)q->sr, &s, le_fx_kind_rand_seed(ks));
+  } else if (q->changed ||
+             s.voice[0].delay_ms != q->h.p.voice[0].delay_ms ||
+             s.voice[1].delay_ms != q->h.p.voice[1].delay_ms) {
+    le_lx_harm_set(&q->h, &s);
+  }
+  q->changed = q->prepare = 0;
+}
+
+static void fx_harmonizer_rkprocess(void* ks, float* r0, float* r1, int cap,
+                                    float* l, float* r) {
+  le_fx_harmonizer* q = (le_fx_harmonizer*)ks;
+  if (!q->ok || r1 == NULL || cap < q->sr) return;
+  int16_t* const line[LE_LX_HARM_VOICES] = {(int16_t*)r0, (int16_t*)r1};
+  *l = fx_sanitize(*l);
+  *r = fx_sanitize(*r);
+  le_lx_harm_process(&q->h, line, l, r, 1);
+}
+
+/* The lead's lateness with no Voice Delay. With one of 18 ms or more the
+ * lead is on time, and this still reports the 17 ms. */
+static int fx_harmonizer_latency(const le_fx_state* fx, int slot, int32_t type,
+                                 int sr) {
+  (void)fx;
+  (void)slot;
+  (void)type;
+  if (sr <= 0 || sr > LE_LX_HARM_MAX_RATE) return 0;
+  return le_lx_harm_latency((float)sr);
 }
 
 #ifdef LE_NATIVE_TESTS
@@ -7077,9 +6726,11 @@ typedef struct le_fx_vtable {
                     float* r);
   /* A heap-state kind locked to the beat (the LPF's LFO): given, every
    * frame between `update` and `kprocess`, the frame's beat in quarter
-   * notes, the quarter notes a frame advances and the FX clock's frame.
-   * NULL for the rest. */
-  void (*beat)(void* ks, double beat, float qpf, uint32_t clock);
+   * notes, the quarter notes a frame advances, the FX clock's frame and the
+   * chain's musical time (NULL for a chain with none), which holds the
+   * Harmonizer's chords. NULL for the rest. */
+  void (*beat)(void* ks, double beat, float qpf, uint32_t clock,
+               const le_fx_tempo* tempo);
   /* A heap-state kind with an LFO on the engine clock (the echo's wow): its
    * rate, Hz, whose phase the chain works out each sample through the
    * slot's clock LFO (le_clock_lfo) and hands the kernel in its block
@@ -7097,25 +6748,24 @@ typedef struct le_fx_vtable {
  * rings `prepare` allocates; the spring, whose ring is in its kind block). */
 #define LE_FX_F_DRAINS 1u
 /* A free-running modulator (an LFO that runs on whatever the loop does), or
- * a kind on the octaver's kernel, whose phase vocoder carries running
- * synthesis phases a loop advances by a fraction of a cycle each lap
- * (#1624): the kind sounds different each lap, so a chain holding it is
- * never printed (le_fx_type_free_running). */
+ * a pitch kind, whose voice a loop leaves elsewhere each lap (the octaver's
+ * running synthesis phases, #1624; the read point of an octave voice or of
+ * the Vocal Pitch Shift): the kind sounds different each lap, so a chain
+ * holding it is never printed (le_fx_type_free_running). */
 #define LE_FX_F_FREE_RUNNING 2u
 /* A kind whose state goes on moving on silence, as the Looper X's does
- * between passes (the octave voices of the Whammy and the Studio Pitch
- * Shift, Smart Tune's history and detector):
+ * between passes (the octave voices, the Vocal Pitch Shift's heads and
+ * period, Smart Tune's history and detector):
  * a chain holding it never sleeps (le_fx_chain_quiet_frames), so what it
  * plays after a gap is what the pedal plays after the same gap. */
 #define LE_FX_F_RUNS_ON_SILENCE 4u
-/* LE_FX_F_DC: the kind's output carries a DC offset that follows its input,
- * so a chain holding it makes its changes slowly below 20 Hz
- * (fx_slow_slot). */
-#define LE_FX_F_DC 8u
-/* LE_FX_F_LINEAR: the kind gives a sum what it gives its parts, whatever its
- * gains and delays are doing, so fx_slow_slot can bring an offset in at its
- * feed. The kinds that drain are linear too. */
-#define LE_FX_F_LINEAR 16u
+/* Switched on, it warms up for twice its latency: an octave voice starts on
+ * an empty line, and one shifting down reads it slower than it fills, so it
+ * reaches the input up to a latency late. */
+#define LE_FX_F_WARMS_TWICE 8u
+/* The octave voices' kinds. */
+#define LE_FX_F_OCTAVE_VOICE \
+  (LE_FX_F_FREE_RUNNING | LE_FX_F_RUNS_ON_SILENCE | LE_FX_F_WARMS_TWICE)
 
 /* Indexed by le_fx_type — one row per effect. Adding an effect is adding its
  * kernels above + one row here. LE_FX_NONE is the all-NULL no-op (the empty-chain
@@ -7123,12 +6773,10 @@ typedef struct le_fx_vtable {
 static const le_fx_vtable LE_FX[] = {
     [LE_FX_NONE] = {NULL, NULL, NULL, NULL},
     [LE_FX_DRIVE] = {fx_drive_process, NULL, NULL, LE_FX_DRIVE_PARAMS},
-    [LE_FX_FILTER] = {fx_filter_process, NULL, NULL, LE_FX_FILTER_PARAMS,
-                      LE_FX_F_LINEAR},
+    [LE_FX_FILTER] = {fx_filter_process, NULL, NULL, LE_FX_FILTER_PARAMS},
     [LE_FX_DELAY] =
         {fx_delay_process, NULL, fx_stereo_ring_prepare, LE_FX_DELAY_PARAMS, LE_FX_F_DRAINS},
-    [LE_FX_TREMOLO] = {fx_tremolo_process, NULL, NULL, LE_FX_TREMOLO_PARAMS,
-                       LE_FX_F_LINEAR},
+    [LE_FX_TREMOLO] = {fx_tremolo_process, NULL, NULL, LE_FX_TREMOLO_PARAMS},
     [LE_FX_OCTAVER] = {fx_octaver_process, fx_octaver_latency_vt,
                        fx_octaver_prepare, LE_FX_OCTAVER_PARAMS,
                        LE_FX_F_FREE_RUNNING},
@@ -7145,24 +6793,22 @@ static const le_fx_vtable LE_FX[] = {
      * boundary in fx_apply_chain. */
     [LE_FX_PLUGIN] = {fx_plugin_process, NULL, NULL, NULL},
     /* The EQ: linear but with no tail worth draining, so it crossfades. */
-    [LE_FX_EQ] = {NULL, NULL, NULL, LE_FX_EQ_PARAMS, LE_FX_F_LINEAR,
-                  sizeof(le_fx_eq), fx_eq_update, le_lx_eq_kprocess},
+    [LE_FX_EQ] = {NULL, NULL, NULL, LE_FX_EQ_PARAMS, 0, sizeof(le_fx_eq),
+                  fx_eq_update, le_lx_eq_kprocess},
     /* The dynamics kinds hold no tail worth draining: they crossfade. */
     [LE_FX_COMPRESSOR] = {NULL, NULL, NULL, LE_FX_COMPRESSOR_PARAMS, 0,
                           sizeof(le_fx_comp), fx_comp_update, le_lx_comp_kprocess},
     [LE_FX_TRANSIENT] = {NULL, NULL, NULL, LE_FX_TRANSIENT_PARAMS, 0,
                          sizeof(le_fx_transient), fx_transient_update,
                          le_lx_transient_kprocess},
-    [LE_FX_HP_GATE] = {NULL, NULL, NULL, LE_FX_HP_GATE_PARAMS, LE_FX_F_LINEAR,
+    [LE_FX_HP_GATE] = {NULL, NULL, NULL, LE_FX_HP_GATE_PARAMS, 0,
                        sizeof(le_fx_hp_gate), fx_hp_gate_update,
                        le_lx_hp_gate_kprocess},
     [LE_FX_DOUBLER] = {NULL, NULL, NULL, LE_FX_DOUBLER_PARAMS,
-                       LE_FX_F_FREE_RUNNING | LE_FX_F_LINEAR,
-                       sizeof(le_fx_doubler),
+                       LE_FX_F_FREE_RUNNING, sizeof(le_fx_doubler),
                        fx_doubler_update, fx_doubler_kprocess},
     [LE_FX_CHORUS] = {NULL, NULL, NULL, LE_FX_CHORUS_PARAMS,
-                      LE_FX_F_FREE_RUNNING | LE_FX_F_LINEAR,
-                      sizeof(le_fx_chorus),
+                      LE_FX_F_FREE_RUNNING, sizeof(le_fx_chorus),
                       fx_chorus_update, fx_chorus_kprocess},
     [LE_FX_WAH] = {NULL, NULL, NULL, LE_FX_WAH_PARAMS, 0, sizeof(le_fx_wah),
                    fx_wah_update, fx_wah_kprocess},
@@ -7175,7 +6821,7 @@ static const le_fx_vtable LE_FX[] = {
                           sizeof(le_fx_distortion), fx_distortion_update,
                           fx_distortion_kprocess},
     [LE_FX_VINYL] = {NULL, NULL, NULL, LE_FX_VINYL_PARAMS,
-                     LE_FX_F_FREE_RUNNING | LE_FX_F_DC,
+                     LE_FX_F_FREE_RUNNING,
                      sizeof(le_fx_vinyl), fx_vinyl_update, fx_vinyl_kprocess},
     [LE_FX_DEGRADE] = {NULL, fx_degrade_latency_vt, NULL, LE_FX_DEGRADE_PARAMS,
                        LE_FX_F_FREE_RUNNING, sizeof(le_fx_degrade),
@@ -7201,21 +6847,24 @@ static const le_fx_vtable LE_FX[] = {
     /* Its lines in the block; its splices drift lap to lap. */
     [LE_FX_WHAMMY] = {.latency = fx_octave_voice_latency,
                       .params = LE_FX_WHAMMY_PARAMS,
-                      .flags = LE_FX_F_FREE_RUNNING | LE_FX_F_RUNS_ON_SILENCE,
+                      .flags = LE_FX_F_OCTAVE_VOICE,
                       .state_size = sizeof(le_fx_whammy),
                       .update = fx_whammy_update,
                       .kprocess = fx_whammy_kprocess},
-    /* The octaver's kernel and state, its settings mapped (le_doct_settings). */
-    [LE_FX_DUAL_OCTAVER] = {fx_dual_octaver_process, fx_octaver_latency_vt,
-                            fx_dual_octaver_prepare, LE_FX_DUAL_OCTAVER_PARAMS,
-                            LE_FX_F_FREE_RUNNING},
+    /* The Whammy's voices, two a side. */
+    [LE_FX_DUAL_OCTAVER] = {.latency = fx_octave_voice_latency,
+                            .params = LE_FX_DUAL_OCTAVER_PARAMS,
+                            .flags = LE_FX_F_OCTAVE_VOICE,
+                            .state_size = sizeof(le_fx_dual_octaver),
+                            .update = fx_dual_octaver_update,
+                            .kprocess = fx_dual_octaver_kprocess},
     /* The Looper X's amp and its cabinets: no latency. */
     [LE_FX_AMP_CAB] = {NULL, NULL, NULL, LE_FX_AMP_CAB_PARAMS, 0,
                        sizeof(le_fx_amp_cab), fx_amp_cab_update,
                        fx_amp_cab_kprocess},
     /* Locked to the beat: a print could not stand for it lap after lap. */
     [LE_FX_PUMPER] = {fx_pumper_process, NULL, NULL, LE_FX_PUMPER_PARAMS,
-                      LE_FX_F_FREE_RUNNING | LE_FX_F_LINEAR},
+                      LE_FX_F_FREE_RUNNING},
     /* Its input history in the slot's rings; locked to the beat. */
     [LE_FX_SLICER] = {fx_slicer_process, NULL, fx_stereo_ring_prepare,
                       LE_FX_SLICER_PARAMS, LE_FX_F_FREE_RUNNING},
@@ -7223,9 +6872,8 @@ static const le_fx_vtable LE_FX[] = {
     [LE_FX_MODE_DELAY] = {fx_mode_delay_process, NULL, fx_mode_delay_prepare,
                           LE_FX_MODE_DELAY_PARAMS,
                           LE_FX_F_DRAINS | LE_FX_F_FREE_RUNNING},
-    [LE_FX_MOD] = {NULL, NULL, NULL, LE_FX_MOD_PARAMS,
-                   LE_FX_F_FREE_RUNNING | LE_FX_F_LINEAR, sizeof(le_fx_mod),
-                   fx_mod_update, fx_mod_kprocess},
+    [LE_FX_MOD] = {NULL, NULL, NULL, LE_FX_MOD_PARAMS, LE_FX_F_FREE_RUNNING,
+                   sizeof(le_fx_mod), fx_mod_update, fx_mod_kprocess},
     [LE_FX_ROOM_VERB] = {NULL, NULL, fx_stereo_ring_prepare,
                          LE_FX_ROOM_VERB_PARAMS, LE_FX_F_DRAINS,
                          sizeof(le_fx_rverb), fx_room_verb_update, NULL,
@@ -7241,11 +6889,29 @@ static const le_fx_vtable LE_FX[] = {
     /* The Whammy's voices. */
     [LE_FX_STUDIO_PITCH] = {.latency = fx_octave_voice_latency,
                             .params = LE_FX_STUDIO_PITCH_PARAMS,
-                            .flags =
-                                LE_FX_F_FREE_RUNNING | LE_FX_F_RUNS_ON_SILENCE,
+                            .flags = LE_FX_F_OCTAVE_VOICE,
                             .state_size = sizeof(le_fx_studio_pitch),
                             .update = fx_studio_pitch_update,
                             .kprocess = fx_studio_pitch_kprocess},
+    /* Its line in the block; its heads drift lap to lap. */
+    [LE_FX_VOCAL_PITCH] = {.latency = fx_vocal_pitch_latency,
+                           .params = LE_FX_VOCAL_PITCH_PARAMS,
+                           .flags =
+                               LE_FX_F_FREE_RUNNING | LE_FX_F_RUNS_ON_SILENCE,
+                           .state_size = sizeof(le_fx_vocal_pitch),
+                           .update = fx_vocal_pitch_update,
+                           .kprocess = fx_vocal_pitch_kprocess},
+    /* Its voices' delay lines are the rings; its grains and its random
+     * delays run on through silence. */
+    [LE_FX_HARMONIZER] = {.latency = fx_harmonizer_latency,
+                          .prepare = fx_stereo_ring_prepare,
+                          .params = LE_FX_HARMONIZER_PARAMS,
+                          .flags =
+                              LE_FX_F_FREE_RUNNING | LE_FX_F_RUNS_ON_SILENCE,
+                          .state_size = sizeof(le_fx_harmonizer),
+                          .update = fx_harmonizer_update,
+                          .rkprocess = fx_harmonizer_rkprocess,
+                          .beat = fx_harmonizer_beat},
 };
 #define LE_FX_TYPE_COUNT ((int32_t)(sizeof(LE_FX) / sizeof(LE_FX[0])))
 
@@ -7289,6 +6955,8 @@ const uint8_t le_fx_widths[LE_FX_WIDTHS] = {
     [LE_FX_ROOM_VERB] = LE_FX_ROW_COUNT(LE_FX_ROOM_VERB_PARAMS),
     [LE_FX_SMART_TUNE] = LE_FX_ROW_COUNT(LE_FX_SMART_TUNE_PARAMS),
     [LE_FX_STUDIO_PITCH] = LE_FX_ROW_COUNT(LE_FX_STUDIO_PITCH_PARAMS),
+    [LE_FX_VOCAL_PITCH] = LE_FX_ROW_COUNT(LE_FX_VOCAL_PITCH_PARAMS),
+    [LE_FX_HARMONIZER] = LE_FX_ROW_COUNT(LE_FX_HARMONIZER_PARAMS),
 };
 
 /* ---- per-kind state (le_fx_kinds, engine_private.h) ---- */
@@ -7433,7 +7101,7 @@ static void* fx_kind_state(le_fx_state* fx, int s, int32_t ty, int sr,
     float qpf;
     int32_t num, den;
     const double now = le_fx_beat_now(fx, sr, &qpf, &num, &den);
-    LE_FX[ty].beat(st, now, qpf, le_fx_now(fx));
+    LE_FX[ty].beat(st, now, qpf, le_fx_now(fx), fx->tempo);
   }
   return st;
 }
@@ -7506,7 +7174,7 @@ static int le_fx_holds_tail(const le_fx_state* fx, int s, int32_t type) {
   return 0;
 }
 
-/* Both rings for the ring kinds and the octaver family, the first alone for
+/* Both rings for the ring kinds and the octaver, the first alone for
  * the Reverb, none for any other kind. Only these are published to the thread
  * running a slot as [type]; the others may be in the making on the control
  * thread for a coming retype (#1522). */
@@ -7514,8 +7182,7 @@ static int le_fx_ring_count(int32_t type) {
   if (type <= LE_FX_NONE || type >= LE_FX_TYPE_COUNT) return 0;
   int32_t (*const prepare)(le_fx_state*, int, int) = LE_FX[type].prepare;
   if (prepare == fx_reverb_prepare) return 1;
-  return prepare == fx_stereo_ring_prepare || prepare == fx_octaver_prepare ||
-                 prepare == fx_dual_octaver_prepare
+  return prepare == fx_stereo_ring_prepare || prepare == fx_octaver_prepare
              ? 2
              : 0;
 }
@@ -7538,7 +7205,7 @@ static void le_fx_entry_rearm(le_fx_state* fx, int s, int32_t type) {
 }
 
 void le_fx_entry_renew(le_fx_state* fx, int slot, int32_t type, int sounding) {
-  le_fx_entry_land(fx, slot, type);
+  le_fx_entry_reset(fx, slot, type);
   /* An entry replacing one the chain was running enters through the enable
    * edge: handed the old entry's settled ramp, it would switch in at full in
    * one sample (#1452). */
@@ -7556,9 +7223,7 @@ int le_fx_entry_free_running(int32_t type, const float* p, int sr) {
   if (!le_fx_type_free_running(type)) return 0;
   switch (type) {
     case LE_FX_VINYL:
-      /* Its noise, and its offset: an offset cannot hand over to a print of
-       * itself, or back, without a thump (fx_slow_slot). */
-      return 1;
+      return p[2] > 0.0f; /* the noise */
     case LE_FX_DEGRADE: /* holding (below its kernel's rate), and heard */
       return le_fx_desc_value(&LE_FX_DEGRADE_PARAMS[0], p[0]) <
                  (double)le_deg_rate(sr) &&
@@ -7581,17 +7246,17 @@ int le_fx_entry_free_running(int32_t type, const float* p, int sr) {
       }
     case LE_FX_SLICER: /* heard */
       return p[2] > 0.0f;
-    /* The octaver's kernel (#1624), heard and shifting: */
-    case LE_FX_OCTAVER: /* its voice in the mix */
+    case LE_FX_OCTAVER: /* its voice in the mix (#1624) */
       return p[2] > 0.0f;
-    case LE_FX_DUAL_OCTAVER: /* in the mix, an octave up */
-      return p[2] > 0.0f && (p[1] > 0.0f || p[3] > 0.0f);
     /* Each keeps running from lap to lap as on the Looper X, even where it
      * shifts nothing (the Whammy up to 20 %): a print would replay one lap
      * and leave the live voice behind. */
     case LE_FX_WHAMMY:
+    case LE_FX_DUAL_OCTAVER:
     case LE_FX_SMART_TUNE:
     case LE_FX_STUDIO_PITCH:
+    case LE_FX_VOCAL_PITCH:
+    case LE_FX_HARMONIZER:
       return 1;
     default:
       return p[2] > 0.0f; /* the chorus's mix */
@@ -7699,11 +7364,16 @@ static inline void fx_chan_output(const le_fx_chan* c, float* l, float* r) {
   *r *= c->gr * c->level;
 }
 
-/* The step of a rack's or a section's crossfade: the enable rate, or the slow
- * crossing's while the chain carries an offset (fx_slow_slot). */
-static inline float fx_side_step(const le_fx_state* fx, int sr) {
-  const float ms = (float)(fx->low.on ? LE_FX_LOW_MS : LE_FX_ENABLE_RAMP_MS);
-  return sr > 0 ? 1000.0f / (ms * (float)sr) : 1.0f;
+/* The frames slot [s] runs unheard, at [sr], before it fades in: the latency
+ * it adds (twice for a kind that warms twice), and what the Vinyl's high-pass
+ * needs to learn its offset. */
+static int32_t fx_warmup_frames(const le_fx_state* fx, int s, int32_t ty,
+                                int sr) {
+  if (ty == LE_FX_VINYL) {
+    return (int32_t)((int64_t)(sr > 0 ? sr : 48000) * LE_VIN_WARM_MS / 1000);
+  }
+  return le_fx_added_latency(fx, s, ty, sr) *
+         ((LE_FX[ty].flags & LE_FX_F_WARMS_TWICE) != 0 ? 2 : 1);
 }
 
 /* A rack's head, reached at its FIRST entry [s] (fx_apply_chain).
@@ -7734,7 +7404,8 @@ static inline int fx_rack_head(le_fx_state* fx, int s, int count,
     m = target;
     fx->rack_primed[tail] = 1;
   } else if (m != target) {
-    const float step = fx_side_step(fx, sr);
+    const float step =
+        sr > 0 ? 1000.0f / ((float)LE_FX_ENABLE_RAMP_MS * (float)sr) : 1.0f;
     m = on ? m + step : m - step;
     if (m > 1.0f) m = 1.0f;
     if (m < 0.0f) m = 0.0f;
@@ -7861,7 +7532,8 @@ static inline void fx_section_merge(le_fx_state* fx, const fx_section* sec,
     g[1] = tgt[1];
     fx->path_primed[sec->at] = 1;
   } else if (g[0] != tgt[0] || g[1] != tgt[1]) {
-    const float step = fx_side_step(fx, sr);
+    const float step =
+        sr > 0 ? 1000.0f / ((float)LE_FX_ENABLE_RAMP_MS * (float)sr) : 1.0f;
     for (int i = 0; i < 2; ++i) {
       const float d = tgt[i] - g[i];
       g[i] = d > step ? g[i] + step : d < -step ? g[i] - step : tgt[i];
@@ -7907,466 +7579,6 @@ int32_t le_fx_chain_quiet_frames(const le_fx_state* fx, int count,
   return n > INT32_MAX ? INT32_MAX : (int32_t)n;
 }
 
-/* The re-enable edge of slot [s] from a SETTLED bypass: start clean so nothing
- * stale ever sounds. A re-enable that lands mid-fade-out or mid-drain keeps
- * the state instead (no call): the slot never stopped processing, so nothing
- * is stale, and resetting would discontinue a still-audible tail.
- * Only ring-OWNING types (vtable `prepare` non-NULL) pay the ring clear, and
- * those are spaced by the cooldown: a deferred slot (0 returned) simply stays
- * bypassed and retries next sample. A draining heap-state kind, or one with a
- * large block (LE_FX_SPACED_CLEAR_BYTES), is spaced the same way: the reset
- * clears its block (the spring's ring, the doubler's and the chorus's delay
- * lines live there). A ring kernel (`rkprocess`: the echo and the reverbs)
- * skips the ring clear: its cleared block marks every structure unwrapped, so
- * it reads silence until it has written there again. */
-static inline int fx_slot_engage(le_fx_state* fx, int s, int32_t ty, int sr,
-                                 int cap) {
-  /* The Mode delay reads only its own line, which the reset empties at once:
-   * no ring to clear, no spacing to wait on, and any 1 s rings an earlier
-   * kind left stay as they are, unread. */
-  const int needs_clear =
-      ty != LE_FX_MODE_DELAY && le_fx_holds_tail(fx, s, ty);
-  if (needs_clear && fx->enable_clear_cooldown > 0) return 0;
-  le_fx_entry_rearm(fx, s, ty);
-  if (needs_clear) {
-    if (LE_FX[ty].prepare != NULL && LE_FX[ty].rkprocess == NULL)
-      le_fx_entry_clear_rings(fx, s, cap, ty);
-    fx->enable_clear_cooldown = LE_FX_ENABLE_CLEAR_SPACING;
-  }
-  fx->enable_warmup[s] = le_fx_added_latency(fx, s, ty, sr);
-  return 1;
-}
-
-/* ---- the slow crossing (SEG-206) ----
- *
- * The Vinyl's output carries a DC offset of up to -10 dBFS that follows its
- * input, as the Looper X's does. Every fast fade of it is a thump, and so is
- * every fast fade of an effect after it that passes, blocks or bends it. So
- * while a chain carries an offset, each slot keeps the band below
- * LE_FX_LOW_HZ of what it adds to its signal (its output less its input),
- * and a change at the slot moves that band apart from the rest:
- *
- *   out = in + high(add) * enable_mix + low
- *
- * The rest of the sound leaves over the enable ramp and comes in over
- * LE_FX_LOW_REST_MS. `low` takes LE_FX_LOW_MS:
- *
- * - Leaving (switched off, deleted, replaced): what the slot adds there is
- *   held and glides out, since the entry it came from may be gone. What a
- *   dropped entry leaves behind goes out after the chain's last entry
- *   (fx_low_settle), so nothing it did reaches the entries that moved up.
- * - Coming in, a linear kind (it drains, or LE_FX_F_LINEAR): the low band of
- *   its feed glides in and the part it is not fed passes beside it. Its
- *   delays would repeat a step at their output.
- * - Coming in, any other kind: it runs unheard past its latency and
- *   LE_FX_LOW_WARM_MS, so the band knows its offset before any of it is
- *   heard, and waits for the slots before it to finish crossing.
- *
- * Once a crossing is done the slot is its effect verbatim, or bypassed, as in
- * a chain with no offset.
- *
- * A chain carries an offset (le_fx_low.on) while an entry makes one
- * (LE_FX_F_DC) or its input has one (fx_low_listen); the rest never come
- * here. */
-
-/* One-pole coefficient of a low-pass at [hz]. */
-static inline float fx_low_coeff(float hz, int sr) {
-  const float w = sr > 0 ? 6.2831853f * hz / (float)sr : 1.0f;
-  return w < 1.0f ? w : 1.0f;
-}
-
-/* The chain starts carrying an offset: every slot is where its enable ramp
- * is, with no crossing under way. The chains after it listen from the next
- * block on. */
-static void fx_low_start(le_fx_state* fx) {
-  if (fx->offset != NULL) {
-    atomic_store_explicit(&fx->offset->made, 1, memory_order_relaxed);
-  }
-  fx->low.on = 1;
-  fx->low.busy = 0;
-  fx->low.count = 0;
-  memset(fx->low.slot, 0, sizeof(fx->low.slot));
-  for (int s = 0; s <= LE_FX_MAX; ++s) {
-    le_fx_low_slot* q = &fx->low.slot[s];
-    q->h = 1.0f;
-    const float in = s < LE_FX_MAX && fx->enable_target[s] ? 1.0f : 0.0f;
-    fx_low_glide_set(&q->in, in);
-    q->feed = q->fed = in;
-    for (int c = 0; c < 2; ++c) q->x[c] = fx->low.in[c][1];
-  }
-}
-
-/* What the rack around slot [s] does to what the slot adds, on side [c]. */
-static float fx_rack_gain(const le_fx_state* fx, int s, int count, int c) {
-  if (!fx->chan_any) return 1.0f;
-  for (int t = s; t < count; ++t) {
-    const le_fx_chan* k = &fx->chan[t];
-    if (t > s && (k->rack & LE_FX_RACK_FIRST)) return 1.0f;
-    if (k->rack & LE_FX_RACK_LAST) return (c ? k->gr : k->gl) * k->level;
-  }
-  return 1.0f;
-}
-
-/* An edit put new entries in a chain of [count], or took some away. Where no
- * entry from a slot on is in yet, what the old ones added below 20 Hz there
- * moves after the chain's last entry, so none of it is fed to the new ones.
- * Entries before [from] are another walk's; [gain] is applied at [gain_at]. */
-static void fx_low_settle(le_fx_state* fx, int from, int count, int gain_at,
-                          float gain) {
-  le_fx_low* low = &fx->low;
-  low->moved = 0;
-  int s = count;
-  while (s > from && fx->enable_target[s - 1] == 0 &&
-         fx->enable_mix[s - 1] <= 0.0f && fx->enable_drain[s - 1] == 0) {
-    --s;
-  }
-  le_fx_low_slot* end = &low->slot[LE_FX_MAX];
-  for (; s < LE_FX_MAX; ++s) {
-    le_fx_low_slot* q = &low->slot[s];
-    if (q->h >= 1.0f) continue;
-    for (int c = 0; c < 2; ++c) {
-      const float g =
-          (s < gain_at ? gain : 1.0f) * fx_rack_gain(fx, s, count, c);
-      end->slope[c] =
-          fx_low_glide_slope(end->held[c], end->slope[c], 0.0f, end->h) +
-          g * fx_low_glide_slope(q->held[c], q->slope[c], 0.0f, q->h);
-      end->now[c] += g * q->now[c];
-      end->held[c] = end->now[c];
-      q->now[c] = 0.0f;
-    }
-    end->h = 0.0f;
-    q->h = 1.0f;
-  }
-}
-
-int le_fx_low_pending(const le_fx_state* fx, int count) {
-  return fx->low.on && (fx->low.busy || fx->low.count > count);
-}
-
-void le_fx_low_drop(le_fx_state* fx) {
-  if (fx->low.on) memset(&fx->low, 0, sizeof(fx->low));
-}
-
-int le_fx_offset_in(const float* x, int32_t n, int32_t stride, int sr) {
-  const float a = fx_low_coeff(LE_FX_LOW_IN_HZ, sr);
-  float y0 = 0.0f;
-  float y1 = 0.0f;
-  for (int32_t i = 0; i < n; ++i) {
-    y0 += a * (x[(size_t)i * (size_t)stride] - y0);
-    y1 += a * (y0 - y1);
-    if (fabsf(y1) > LE_FX_LOW_IN_ON) return 1;
-  }
-  return 0;
-}
-
-void le_fx_slot_idle(le_fx_state* fx, int s) {
-  le_fx_enable_force_bypass(fx, s);
-  le_fx_rack_reset(fx, s);
-  if (!fx->low.on) return;
-  memset(&fx->low.slot[s], 0, sizeof(fx->low.slot[s]));
-  fx_low_glide_set(&fx->low.slot[s].in, 0.0f);
-  fx->low.slot[s].h = 1.0f;
-}
-
-void le_fx_low_sum(const le_fx_state* fx, int n, float out[2]) {
-  out[0] = out[1] = 0.0f;
-  if (!fx->low.on) return;
-  if (n > LE_FX_MAX) n = LE_FX_MAX;
-  for (int c = 0; c < 2; ++c) {
-    if (n <= 0) {
-      out[c] = fx->low.in[c][1];
-      continue;
-    }
-    const le_fx_low_slot* q = &fx->low.slot[n - 1];
-    out[c] = (q->x[c] + q->now[c]) * fx_rack_gain(fx, n - 1, n, c);
-  }
-}
-
-void le_heard_low_turn(le_heard_low* low, float m, int to,
-                       const float image[2], const float clean[2]) {
-  const float target = to ? 1.0f : 0.0f;
-  if (low->on) {
-    if (low->w.v1 != target) fx_low_glide_to(&low->w, target);
-    return;
-  }
-  float mag = 0.0f;
-  for (int c = 0; c < 2; ++c) {
-    mag = fmaxf(mag, fmaxf(fabsf(image[c]), fabsf(clean[c])));
-  }
-  if (mag <= LE_FX_LOW_IN_ON) return;
-  low->on = 1;
-  for (int c = 0; c < 2; ++c) {
-    low->image[c] = image[c];
-    low->clean[c] = clean[c];
-  }
-  fx_low_glide_set(&low->w, m);
-  fx_low_glide_to(&low->w, target);
-}
-
-void le_heard_low_mix(le_heard_low* low, float m, int sr, float* l, float* r,
-                      float cl, float cr) {
-  const float a = fx_low_coeff(LE_FX_LOW_HZ, sr);
-  low->w.k += fx_low_step(sr);
-  if (low->w.k >= 1.0f) {
-    low->w.k = 1.0f;
-    low->on = 0;
-  }
-  const float w = fx_low_glide_now(&low->w);
-  float* const out[2] = {l, r};
-  const float clean[2] = {cl, cr};
-  for (int c = 0; c < 2; ++c) {
-    low->image[c] += a * (*out[c] - low->image[c]);
-    low->clean[c] += a * (clean[c] - low->clean[c]);
-    *out[c] = m * *out[c] + (1.0f - m) * clean[c] +
-              (w - m) * (low->image[c] - low->clean[c]);
-  }
-}
-
-int le_fx_type_makes_dc(int32_t type) {
-  return type > LE_FX_NONE && type < LE_FX_TYPE_COUNT &&
-         (LE_FX[type].flags & LE_FX_F_DC) != 0;
-}
-
-void le_fx_entry_land(le_fx_state* fx, int slot, int32_t type) {
-  if (!fx->low.on && le_fx_type_makes_dc(type)) fx_low_start(fx);
-  if (fx->low.on) {
-    /* The old entry leaves: what it added below 20 Hz goes slowly, and the
-     * new one comes in through the enable edge. */
-    fx_low_leave(&fx->low, slot);
-    le_fx_enable_force_bypass(fx, slot);
-    fx->low.moved = 1;
-  }
-  le_fx_entry_reset(fx, slot, type);
-}
-
-/* The low band of the signal between two slots of a walk: what the last one
- * handed on (`known` once there was one), whether a slot so far is still
- * crossing, and whether the one being run is the chain's last. */
-typedef struct fx_low_band {
-  float x[2];
-  int known;
-  int moving;
-  int last; /* no slot comes after this one */
-} fx_low_band;
-
-/* What [q] held goes on its way out: `now` is what is left of it. */
-static inline void fx_low_go(le_fx_low* low, le_fx_low_slot* q, int sr) {
-  if (q->h >= 1.0f) {
-    q->now[0] = q->now[1] = 0.0f;
-    return;
-  }
-  low->busy = 1;
-  q->h += fx_low_step(sr);
-  if (q->h > 1.0f) q->h = 1.0f;
-  for (int c = 0; c < 2; ++c) {
-    q->now[c] = fx_low_glide_at(q->held[c], q->slope[c], 0.0f, q->h);
-  }
-}
-
-/* Slot [s] on one frame of a chain that carries an offset: what
- * fx_apply_chain_with_gain does for an entry in one that does not, with the
- * low band on its own crossing. [ty] is a kind with a kernel, or LE_FX_NONE
- * (an empty slot). */
-static void fx_slow_slot(le_fx_state* fx, int s, int32_t ty, int sr, int cap,
-                         float* xl, float* xr, const float* p, int32_t want,
-                         fx_low_band* band) {
-  le_fx_low_slot* q = &fx->low.slot[s];
-  if (ty == LE_FX_NONE) {
-    want = 0;
-    if (!le_fx_enable_settled_bypassed(fx, s)) le_fx_enable_force_bypass(fx, s);
-  }
-  if (ty == LE_FX_PLUGIN) {
-    LE_FX_DRAIN_STORE(fx, s, 0);
-    fx->enable_quiet[s] = 0;
-  }
-  const int drains = le_fx_type_drains(ty);
-  if (drains) q->at_feed = 1;
-  const float in[2] = {*xl, *xr};
-  if (want != fx->enable_target[s]) {
-    int turn = 1; /* to come in: its rings are clear */
-    if (!want) {
-      fx->enable_warmup[s] = 0;
-      LE_FX_DRAIN_STORE(fx, s, drains ? 1 : 0);
-      fx->enable_quiet[s] = 0;
-      if (drains || (q->at_feed && q->in.k < 1.0f)) {
-        fx_low_glide_to(&q->in, 0.0f); /* it goes at its feed */
-      } else {
-        q->at_feed = 0;
-        fx_low_leave(&fx->low, s);
-      }
-    } else if (fx->enable_mix[s] <= 0.0f && fx->enable_drain[s] == 0) {
-      turn = fx_slot_engage(fx, s, ty, sr, cap);
-      if (turn) {
-        q->at_feed = drains || (LE_FX[ty].flags & LE_FX_F_LINEAR) != 0;
-        q->feed = q->fed = q->at_feed ? 0.0f : 1.0f;
-        if (!q->at_feed) { /* past what it delays, until its offset shows */
-          fx->enable_warmup[s] +=
-              (int32_t)((int64_t)sr * LE_FX_LOW_WARM_MS / 1000);
-          q->wait = (int32_t)((int64_t)sr * LE_FX_LOW_MS / 1000);
-        }
-        if (ty == LE_FX_PUMPER) le_fx_pumper_seed_settled(fx, s, p, sr);
-        for (int c = 0; c < 2; ++c) {
-          q->t[c] = 0.0f;
-          /* What the slot before it hands on now: this one may have been
-           * after another. */
-          if (band->known) q->x[c] = band->x[c];
-        }
-        fx_low_glide_set(&q->in, 0.0f);
-        fx_low_glide_to(&q->in, 1.0f);
-      }
-    } else {
-      LE_FX_DRAIN_STORE(fx, s, 0);
-      if (q->in.k >= 1.0f && !drains) q->at_feed = 0;
-      fx_low_glide_to(&q->in, 1.0f);
-    }
-    if (turn) {
-      fx->enable_target[s] = want;
-    } else {
-      want = 0;
-    }
-  }
-  fx_low_go(&fx->low, q, sr);
-  const int warming = want && fx->enable_warmup[s] > 0;
-  float mix = fx->enable_mix[s];
-  if (warming) {
-    /* While its input is still crossing, what it adds is not known yet: it
-     * waits for that, one crossing at the most. */
-    if (band->moving && q->wait > 0) {
-      q->wait--;
-    } else if (fx->enable_warmup[s] > 1 || q->h >= 1.0f || band->last) {
-      fx->enable_warmup[s]--;
-    } /* else the entry it replaced is still going: an entry after it that
-       * bends would bend the new sound around the old offset */
-  } else {
-    const float ms =
-        (float)(want ? LE_FX_LOW_REST_MS : LE_FX_ENABLE_RAMP_MS);
-    const float fast = sr > 0 ? 1000.0f / (ms * (float)sr) : 1.0f;
-    mix = want ? mix + fast : mix - fast;
-    if (mix > 1.0f) mix = 1.0f;
-    if (mix < 0.0f) mix = 0.0f;
-    fx->enable_mix[s] = mix;
-    if (q->in.k < 1.0f) {
-      q->in.k += fx_low_step(sr);
-      if (q->in.k >= 1.0f) {
-        q->in.k = 1.0f;
-        /* Gone at its feed: what its delays still hold of the offset goes
-         * from the slot's output. */
-        if (!want && !drains) {
-          for (int c = 0; c < 2; ++c) {
-            q->held[c] = q->now[c] + q->t[c];
-            q->slope[c] = 0.0f;
-          }
-          q->h = 0.0f;
-          q->at_feed = 0;
-        }
-      }
-    }
-  }
-  const float m = q->in.k >= 1.0f ? q->in.v1 : fx_low_glide_now(&q->in);
-  if (q->at_feed || q->feed < mix) q->feed = mix;
-  if (q->in.k < 1.0f) fx->low.busy = 1;
-  const float a = fx_low_coeff(LE_FX_LOW_HZ, sr);
-  for (int c = 0; c < 2; ++c) q->x[c] += a * (in[c] - q->x[c]);
-  if (!warming && mix <= 0.0f &&
-      !(drains && fx->enable_drain[s] > 0) &&
-      !(q->at_feed && q->in.k < 1.0f)) {
-    *xl = in[0] + q->now[0];
-    *xr = in[1] + q->now[1];
-    return; /* bypassed, but for what is on its way out */
-  }
-  const int own_in = fx->chan_any && !(fx->chan[s].rack & LE_FX_RACK_FIRST);
-  float w[2] = {in[0], in[1]};
-  if (own_in) fx_chan_input(fx->chan[s].in_mode, &w[0], &w[1]);
-  /* Crossing at its feed: the input goes to the entry by parts, and what it
-   * is not fed passes beside it. */
-  float dry[2] = {0.0f, 0.0f};
-  if (q->at_feed) q->fed = m;
-  const float fl = q->fed;
-  const int parts = fl != 1.0f || q->feed < 1.0f;
-  if (parts) {
-    float low[2] = {q->x[0], q->x[1]};
-    for (int c = 0; c < 2; ++c) {
-      dry[c] = (in[c] - low[c]) * (1.0f - q->feed) + low[c] * (1.0f - fl);
-    }
-    if (own_in) fx_chan_input(fx->chan[s].in_mode, &low[0], &low[1]);
-    for (int c = 0; c < 2; ++c) {
-      w[c] = (w[c] - low[c]) * q->feed + low[c] * fl;
-    }
-  }
-  fx_run(fx, s, ty, sr, cap, &w[0], &w[1], p);
-  if (ty == LE_FX_PLUGIN) {
-    w[0] = fx_sanitize(w[0]);
-    w[1] = fx_sanitize(w[1]);
-  }
-  if (fx->chan_any && !(fx->chan[s].rack & LE_FX_RACK_LAST)) {
-    fx_chan_output(&fx->chan[s], &w[0], &w[1]);
-  }
-  if (drains && !want && mix <= 0.0f && q->in.k >= 1.0f) {
-    const float al = fabsf(w[0]);
-    const float ar = fabsf(w[1]);
-    if ((al > ar ? al : ar) < LE_FX_DRAIN_FLOOR) {
-      fx->enable_quiet[s]++;
-    } else {
-      fx->enable_quiet[s] = 0;
-    }
-    if (fx->enable_quiet[s] >= le_fx_slot_quiet_frames(sr, cap)) {
-      LE_FX_DRAIN_STORE(fx, s, 0);
-    }
-  }
-  float out[2];
-  for (int c = 0; c < 2; ++c) {
-    const float y = parts ? dry[c] + w[c] : w[c];
-    const float d = y - in[c];
-    q->t[c] += a * (d - q->t[c]);
-    const float left = q->now[c];
-    if (q->at_feed) {
-      out[c] = y + left;
-      q->now[c] = left + q->t[c];
-    } else {
-      const float low = want ? q->t[c] * m : 0.0f;
-      out[c] = mix >= 1.0f && q->in.k >= 1.0f
-                   ? y + left
-                   : in[c] + (d - q->t[c]) * mix + low + left;
-      q->now[c] = left + low;
-    }
-  }
-  *xl = out[0];
-  *xr = out[1];
-}
-
-/* After the last entry of a chain of [count]: what the entries that left it
- * added below 20 Hz, on its way out. */
-static void fx_low_end(le_fx_state* fx, int count, int sr, float* l, float* r) {
-  fx->low.count = count;
-  le_fx_low_slot* q = &fx->low.slot[LE_FX_MAX];
-  if (q->h >= 1.0f) return;
-  fx_low_go(&fx->low, q, sr);
-  *l += q->now[0];
-  *r += q->now[1];
-}
-
-/* Follows whether the chain's input [l, r] carries an offset: one from a
- * chain before this one, under the two-pole follower at LE_FX_LOW_IN_HZ. */
-static inline void fx_low_listen(le_fx_state* fx, int sr, float l, float r) {
-  if (fx->offset == NULL || !fx->offset->listen) return;
-  le_fx_low* low = &fx->low;
-  const float a = fx_low_coeff(LE_FX_LOW_IN_HZ, sr);
-  const float in[2] = {l, r};
-  float mag = 0.0f;
-  for (int c = 0; c < 2; ++c) {
-    low->in[c][0] += a * (in[c] - low->in[c][0]);
-    low->in[c][1] += a * (low->in[c][0] - low->in[c][1]);
-    const float m = fabsf(low->in[c][1]);
-    if (m > mag) mag = m;
-  }
-  if (mag > (low->in_dc ? LE_FX_LOW_IN_OFF : LE_FX_LOW_IN_ON)) {
-    low->in_dc = 1;
-    if (!low->on) fx_low_start(fx);
-  } else {
-    low->in_dc = 0;
-  }
-}
-
 LE_AUDIO_HOT_AT(4) void fx_apply_chain_with_gain(le_fx_state* fx, int sr, int cap, float* l, float* r,
                     int count, const int32_t* types,
                     const float params[LE_FX_MAX][LE_FX_PARAMS],
@@ -8381,33 +7593,10 @@ LE_AUDIO_HOT_AT(4) void fx_apply_chain_with_gain(le_fx_state* fx, int sr, int ca
   fx_section sec;
   sec.at = -1;
   if (fx->enable_clear_cooldown > 0) fx->enable_clear_cooldown--;
-  /* A chain that carries an offset makes its changes slowly (fx_slow_slot).
-   * [makes_dc]: an entry here makes one. */
-  const int part = fx->low.part;
-  const int from = part == LE_FX_PART_REST ? fx->low.from : 0;
-  if (fx->low.follow_done) {
-    fx->low.follow_done = 0;
-  } else {
-    fx_low_listen(fx, sr, xl, xr);
-    fx->low.busy = 0;
-  }
-  int slow = fx->low.on;
-  if (slow && part != LE_FX_PART_HEAD) {
-    for (int s = count; s < fx->low.count; ++s) { /* dropped */
-      fx_low_leave(&fx->low, s);
-      le_fx_enable_force_bypass(fx, s);
-      fx->low.moved = 1;
-    }
-    if (fx->low.moved) fx_low_settle(fx, from, count, gain_at, gain);
-  }
-  int makes_dc = 0;
-  fx_low_band band = {{0.0f, 0.0f}, 0, 0, 0};
   for (int s = 0; s < count; ++s) {
     if (s == gain_at) {
       xl *= gain;
       xr *= gain;
-      band.x[0] *= gain;
-      band.x[1] *= gain;
       if (sec.at >= 0) { /* the merge is linear: scale what it will sum */
         for (int c = 0; c < 2; ++c) {
           sec.x[c] *= gain;
@@ -8427,27 +7616,8 @@ LE_AUDIO_HOT_AT(4) void fx_apply_chain_with_gain(le_fx_state* fx, int sr, int ca
     const int path = path_bits ? fx_section_enter(&sec, s, path_bits, ty,
                                                   params[s], &xl, &xr)
                                : -1;
-    const int has_kernel =
-        ty > LE_FX_NONE && ty < LE_FX_TYPE_COUNT &&
-        (LE_FX[ty].process || LE_FX[ty].kprocess || LE_FX[ty].rkprocess);
-    if (has_kernel && (LE_FX[ty].flags & LE_FX_F_DC) != 0) {
-      makes_dc = 1;
-      if (!slow) {
-        fx_low_start(fx);
-        slow = 1;
-      }
-    }
-    if (slow) {
-      if (s >= from) {
-        band.last = s + 1 >= count;
-        fx_slow_slot(fx, s, has_kernel ? ty : LE_FX_NONE, sr, cap, &xl, &xr,
-                     params[s], enabled == NULL || enabled[s] != 0, &band);
-        const le_fx_low_slot* q = &fx->low.slot[s];
-        for (int c = 0; c < 2; ++c) band.x[c] = q->x[c] + q->now[c];
-        band.known = 1;
-        if (q->h < 1.0f || q->in.k < 1.0f) band.moving = 1;
-      }
-    } else if (has_kernel) {
+    if (ty > LE_FX_NONE && ty < LE_FX_TYPE_COUNT &&
+        (LE_FX[ty].process || LE_FX[ty].kprocess || LE_FX[ty].rkprocess)) {
       /* Plugin installation can replace a draining built-in without a ring
        * command. Its obsolete tail state belongs to this callback, never
        * to the concurrent installer. Plugins use crossfade, not drain. */
@@ -8458,7 +7628,34 @@ LE_AUDIO_HOT_AT(4) void fx_apply_chain_with_gain(le_fx_state* fx, int sr, int ca
       const int32_t want = enabled == NULL || enabled[s] != 0;
       if (want != fx->enable_target[s]) {
         if (want && fx->enable_mix[s] <= 0.0f && fx->enable_drain[s] == 0) {
-          if (!fx_slot_engage(fx, s, ty, sr, cap)) goto slot_done;
+          /* Re-enable edge from a SETTLED bypass: start clean so nothing
+           * stale ever sounds. A re-enable that lands mid-fade-out or
+           * mid-drain keeps the state instead — the slot never stopped
+           * processing, so nothing is stale, and resetting would
+           * discontinue a still-audible tail.
+           * Only ring-OWNING types (vtable `prepare` non-NULL) pay the ring
+           * clear, and those are spaced by the cooldown: a deferred slot
+           * simply stays bypassed and retries next sample. A draining
+           * heap-state kind, or one with a large block
+           * (LE_FX_SPACED_CLEAR_BYTES), is spaced the same way: the reset
+           * clears its block (the spring's ring, the doubler's and the
+           * chorus's delay lines live there). A ring kernel
+           * (`rkprocess`: the echo and the reverbs) skips the ring clear:
+           * its cleared block marks every structure unwrapped, so it reads
+           * silence until it has written there again. */
+          /* The Mode delay reads only its own line, which the reset
+           * empties at once: no ring to clear, no spacing to wait on, and
+           * any 1 s rings an earlier kind left stay as they are, unread. */
+          const int needs_clear =
+              ty != LE_FX_MODE_DELAY && le_fx_holds_tail(fx, s, ty);
+          if (needs_clear && fx->enable_clear_cooldown > 0) goto slot_done;
+          le_fx_entry_rearm(fx, s, ty);
+          if (needs_clear) {
+            if (LE_FX[ty].prepare != NULL && LE_FX[ty].rkprocess == NULL)
+              le_fx_entry_clear_rings(fx, s, cap, ty);
+            fx->enable_clear_cooldown = LE_FX_ENABLE_CLEAR_SPACING;
+          }
+          fx->enable_warmup[s] = fx_warmup_frames(fx, s, ty, sr);
         } else if (!want) {
           fx->enable_warmup[s] = 0; /* an aborted warmup never resumes */
           /* Bypass edge: mark the tail draining once the feed has
@@ -8587,12 +7784,6 @@ LE_AUDIO_HOT_AT(4) void fx_apply_chain_with_gain(le_fx_state* fx, int sr, int ca
     }
   }
   if (gain_at == count) { xl *= gain; xr *= gain; }
-  if (slow) {
-    if (part != LE_FX_PART_HEAD) fx_low_end(fx, count, sr, &xl, &xr);
-    if (part == 0 && !fx->low.busy && !fx->low.in_dc && !makes_dc) {
-      fx->low.on = 0;
-    }
-  }
   *l = xl;
   *r = xr;
 }
@@ -8604,32 +7795,19 @@ LE_AUDIO_HOT_AT(8) void fx_apply_chain(le_fx_state* fx, int sr, int cap, float* 
   fx_apply_chain_with_gain(fx, sr, cap, l, r, count, types, params, enabled, 0, 1);
 }
 
-void fx_apply_chain_head(le_fx_state* fx, int sr, int cap, float* l, float* r,
-                         int to, const int32_t* types,
-                         const float params[LE_FX_MAX][LE_FX_PARAMS],
-                         const int32_t* enabled) {
-  fx->low.part = LE_FX_PART_HEAD;
-  fx_apply_chain(fx, sr, cap, l, r, to, types, params, enabled);
-  fx->low.part = 0;
-}
-
 void fx_apply_chain_from(le_fx_state* fx, int sr, int cap, float* l,
                          float* r, int from, int count, const int32_t* types,
                          const float params[LE_FX_MAX][LE_FX_PARAMS],
                          const int32_t* enabled, int counted) {
   const int32_t cooldown = fx->enable_clear_cooldown;
   if (from <= 0) {
-    fx->low.follow_done = counted;
     fx_apply_chain(fx, sr, cap, l, r, count, types, params, enabled);
     if (counted && fx->enable_clear_cooldown == (cooldown > 0 ? cooldown - 1 : 0)) {
       fx->enable_clear_cooldown = cooldown;
     }
     return;
   }
-  if (from >= count) {
-    if (!fx->low.on) return; /* nothing after the split */
-    from = count;
-  }
+  if (from >= count) return;
   if (count > LE_FX_MAX) count = LE_FX_MAX;
   /* The entries before [from] pass the signal on as an empty slot does,
    * their racks' edges out of the walk. The ring-clear cooldown counts a
@@ -8643,11 +7821,7 @@ void fx_apply_chain_from(le_fx_state* fx, int sr, int cap, float* l,
     racks[s] = fx->chan[s].rack;
     fx->chan[s].rack = 0;
   }
-  fx->low.part = LE_FX_PART_REST;
-  fx->low.from = from;
-  fx->low.follow_done = counted;
   fx_apply_chain_with_gain(fx, sr, cap, l, r, count, ty, params, enabled, 0, 1);
-  fx->low.part = 0;
   if (counted && fx->enable_clear_cooldown == (cooldown > 0 ? cooldown - 1 : 0)) {
     fx->enable_clear_cooldown = cooldown;
   }

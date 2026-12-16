@@ -55,7 +55,23 @@ static void color_run(int32_t ty, const float* p, int sr, const float* in,
   dyn_free(fx);
 }
 
-/* Each kind at its reference settings renders what the reference renders,
+/* The Looper X's vinyl alone, without the high-pass Segno puts after it, at
+ * the settings the engine gives it for [p], seeded as a fresh slot 0. */
+static void color_vinyl_alone(const float* p, int sr, const float* in,
+                              float* l, float* r, int n) {
+  static le_lx_vinyl v;
+  const float all[LE_LX_VINYL_PARAMS] = {p[0], p[1], 0.2f,  0.7f, 0.0f,  p[2],
+                                         0.5f, p[3], 0.33f, 0.334f, 0.667f};
+  le_lx_vinyl_prepare(&v, (float)sr, all, 1);
+  for (int i = 0; i < n; ++i) {
+    if (i % LE_LX_VINYL_BLOCK == 0) le_lx_vinyl_begin(&v);
+    l[i] = r[i] = in[i];
+    le_lx_vinyl_tick(&v, &l[i], &r[i]);
+  }
+}
+
+/* Each kind at its reference settings renders what the reference renders (the
+ * vinyl before its high-pass: test_vinyl_is_high_passed covers that),
  * to -90 dB or better (the same arithmetic, so the only difference is the
  * platform's sinf in the stimulus). The Doubler's generator starts where a
  * fresh slot 0 seeds it. */
@@ -66,11 +82,16 @@ static void test_color_matches_the_reference(void) {
   const int n = COLOR_SR;
   float* x = (float*)malloc(sizeof(float) * (size_t)n);
   float* y = (float*)malloc(sizeof(float) * (size_t)n);
+  float* right = (float*)malloc(sizeof(float) * (size_t)n);
   color_ref_input(x, n, COLOR_SR);
   for (int k = 0; k < 4; ++k) {
     float p[LE_FX_PARAMS];
     color_params(k, p);
-    color_run(COLOR_KINDS[k], p, COLOR_SR, x, y, NULL, n);
+    if (COLOR_KINDS[k] == LE_FX_VINYL) {
+      color_vinyl_alone(p, COLOR_SR, x, y, right, n);
+    } else {
+      color_run(COLOR_KINDS[k], p, COLOR_SR, x, y, NULL, n);
+    }
     double e = 0.0, r = 0.0;
     for (int i = 0; i < COLOR_REF_N; ++i) {
       const double d =
@@ -84,6 +105,7 @@ static void test_color_matches_the_reference(void) {
   }
   free(x);
   free(y);
+  free(right);
 }
 
 /* At 44.1 and 96 kHz each kind at the reference settings is finite and as
@@ -600,6 +622,71 @@ static void test_fx_owner_ids_differ(void) {
   le_engine_destroy(e);
 }
 
+/* The kind is the Looper X's vinyl and, on each side, a first-order 5 Hz
+ * high-pass (SEG-206) at every rate: from half a second after a reset, by
+ * when the faster start has died out (a 32 ms time constant), its output is
+ * the vinyl's own through y = b (x - x') + a y', to -120 dB; what is left of
+ * the offset the pedal would put out is under 1e-4; and a reset clears the
+ * filter. */
+static void test_vinyl_is_high_passed(void) {
+  printf("test_vinyl_is_high_passed\n");
+  const int rates[5] = {44100, 48000, 88200, 96000, 192000};
+  for (int r = 0; r < 5; ++r) {
+    const int sr = rates[r], n = 2 * sr;
+    float* x = (float*)malloc(sizeof(float) * (size_t)n);
+    float* y[2];
+    float* v[2];
+    for (int c = 0; c < 2; ++c) {
+      y[c] = (float*)malloc(sizeof(float) * (size_t)n);
+      v[c] = (float*)malloc(sizeof(float) * (size_t)n);
+    }
+    for (int i = 0; i < n; ++i) {
+      x[i] = (float)(0.25 * sin(2.0 * M_PI * 1000.0 * i / sr));
+    }
+    const float p[LE_FX_PARAMS] = {1.0f, 0.35f, 0.5f, 0.9f};
+    color_vinyl_alone(p, sr, x, v[0], v[1], n);
+    le_fx_state* fx = dyn_state(LE_FX_VINYL, sr);
+    uint32_t clock = 0;
+    dyn_run(fx, LE_FX_VINYL, p, sr, x, y[0], y[1], n, &clock);
+    const double g = tan(M_PI * 5.0 / sr);
+    double worst = -300.0, left = 0.0, taken = 0.0;
+    for (int c = 0; c < 2; ++c) {
+      double e = 0.0, s = 0.0, was = 0.0, out = 0.0, after = 0.0, before = 0.0;
+      for (int i = 0; i < n; ++i) {
+        out = (v[c][i] - was) / (1.0 + g) + (1.0 - g) / (1.0 + g) * out;
+        was = v[c][i];
+        if (2 * i >= sr) {
+          e += (y[c][i] - out) * (y[c][i] - out);
+          s += out * out;
+        }
+        if (i >= sr) { /* a second of whole cycles */
+          after += y[c][i] / sr;
+          before += v[c][i] / sr;
+        }
+      }
+      worst = fmax(worst, 10.0 * log10(e / s + 1e-30));
+      left = fmax(left, fabs(after));
+      taken = before;
+    }
+    printf("  %d Hz: %.1f dB from the vinyl high-passed; offset %.3f, %.1e "
+           "left\n", sr, worst, taken, left);
+    CHECK(worst < -120.0);
+    CHECK(taken > 0.2);
+    CHECK(left < 1e-4);
+    /* Reset after a second of offset: what a fresh entry plays. */
+    le_fx_entry_reset(fx, 0, LE_FX_VINYL);
+    dyn_run(fx, LE_FX_VINYL, p, sr, x, v[0], v[1], n, &clock);
+    CHECK(memcmp(v[0], y[0], sizeof(float) * (size_t)n) == 0);
+    CHECK(memcmp(v[1], y[1], sizeof(float) * (size_t)n) == 0);
+    dyn_free(fx);
+    free(x);
+    for (int c = 0; c < 2; ++c) {
+      free(y[c]);
+      free(v[c]);
+    }
+  }
+}
+
 /* The vinyl's bed follows the input, as the Looper X's does: in digital
  * silence it stays shut; while |L + R| passes 0.003 it sounds, holds 0.1 s
  * after the input goes quiet, then falls away at the Release (about 15 dB
@@ -685,6 +772,7 @@ static void run_color_tests(void) {
   test_degrade_renders_as_it_plays_after_a_sweep();
   test_degrade_huge_input_keeps_its_period();
   test_degrade_at_96k_sounds_as_48k();
+  test_vinyl_is_high_passed();
   test_vinyl_bed_follows_the_input();
   test_vinyl_limiter_survives_a_huge_sample();
 }

@@ -289,7 +289,6 @@ void le_heard_free_lane(le_engine* e, int32_t ch, int32_t l) {
     atomic_fetch_sub_explicit(&e->a_heard_lanes, 1, memory_order_relaxed);
   }
   h->mix = 0.0f; /* no callback runs */
-  h->low.on = 0;
 }
 
 int le_heard_take_standby(le_engine* e, int32_t ch, int32_t l, int32_t slot) {
@@ -608,11 +607,11 @@ int le_heard_block_begin(le_engine* e, int tc, const int32_t* lane_n,
         const int32_t pre = load_i32(&ln->a_fx_pre_count);
         if (pre >= 0 && pre < n) n = pre;
         for (int32_t s = 0; s < n; ++s) {
-          le_fx_slot_idle(&ln->fx, s);
+          le_fx_enable_force_bypass(&ln->fx, s);
+          le_fx_rack_reset(&ln->fx, s);
         }
       }
       h->mix = 0.0f;
-      h->low.on = 0;
     }
     const uint32_t entered = lanes & ~e->heard_lanes[t];
     const int recording = load_i32(&tr->a_state) == LE_TRACK_RECORDING;

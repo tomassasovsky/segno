@@ -362,8 +362,6 @@ typedef struct le_pr_manifest {
    * output routes, so no master rebuilt from the lanes matches the captured
    * one. */
   int rebuilds_master;
-  /* This render's le_fx_state.offset, every chain's of it. */
-  le_fx_offset* offset;
 } le_pr_manifest;
 
 /* Whether `arm` is an arm snapshot as the builds before capture destinations
@@ -2379,24 +2377,14 @@ static void le_pr_fx_chain_init_from_lane(le_pr_fx_chain* c,
 }
 
 /* What a live slot goes through when a type lands on it: its buffers (control
- * side, before the command), then its state reset. The arm's set-up, whose
- * entries were in already. Returns 0 on an
+ * side, before the command), then the ring handler's reset. The one sequence
+ * the arm set-up and the logged type changes both replay. Returns 0 on an
  * allocation failure. */
 static int le_pr_reset_slot(le_fx_state* fx, int s, int32_t type,
                             int32_t sample_rate) {
   const int ok = type == LE_FX_NONE ||
                  le_fx_prepare(fx, s, type, sample_rate) == LE_OK;
   le_fx_entry_reset(fx, s, type);
-  return ok;
-}
-
-/* What the callback does to a live slot when a logged one-slot type command
- * lands on it (le_fx_entry_land). Returns 0 on an allocation failure. */
-static int le_pr_land_slot(le_fx_state* fx, int s, int32_t type,
-                           int32_t sample_rate) {
-  const int ok = type == LE_FX_NONE ||
-                 le_fx_prepare(fx, s, type, sample_rate) == LE_OK;
-  le_fx_entry_land(fx, s, type);
   return ok;
 }
 
@@ -2422,9 +2410,7 @@ static int le_pr_arm_slot(le_fx_state* fx, int s, int32_t type,
   const int ok = le_pr_reset_slot(fx, s, type, sample_rate);
   if (type == LE_FX_PUMPER) le_fx_pumper_seed_settled(fx, s, params, sample_rate);
   if (le_fx_type_hops(type)) {
-    float q[LE_FX_PARAMS];
-    le_fx_octaver_settings(type, params, q);
-    le_fx_octaver_seed_settled(fx, s, q);
+    le_fx_octaver_seed_settled(fx, s, params);
   }
   return ok;
 }
@@ -2551,6 +2537,8 @@ static void le_pr_tempo_init(le_fx_tempo* t, const le_pr_manifest* m) {
   t->qpf = (float)((double)120.0f / 60.0 / (double)sr * 4.0 / 4.0);
   t->num = 4;
   t->den = 4;
+  t->chords = 0;
+  t->chords_asked = NULL;
 }
 
 /* Moves [t] to a logged anchor at the frame whose FX clock is [clock]. */
@@ -2564,6 +2552,8 @@ static void le_pr_tempo_at_zero(le_fx_tempo* t, const le_pr_manifest* m,
   for (int i = 0; i < log_count && log[i].frame == 0; ++i) {
     if (log[i].cmd.code == LE_PLOG_FX_TEMPO) {
       le_pr_tempo_apply(t, &log[i].cmd, m->perf_arm_fx_clock);
+    } else if (log[i].cmd.code == LE_PLOG_FX_CHORDS) {
+      t->chords = (uint32_t)log[i].cmd.arg_i;
     }
   }
 }
@@ -2573,7 +2563,8 @@ static void le_pr_tempo_at_zero(le_fx_tempo* t, const le_pr_manifest* m,
  * re-enable ramp. */
 static void le_pr_settle_chain(le_fx_state* fx, int32_t count) {
   for (int32_t s = 0; s < count && s < LE_FX_MAX; ++s) {
-    le_fx_slot_idle(fx, s);
+    le_fx_enable_force_bypass(fx, s);
+    le_fx_rack_reset(fx, s);
   }
 }
 
@@ -2640,11 +2631,6 @@ typedef struct le_pr_wet_run {
   int was_image;
   float heard_mix;
   float heard_step;
-  /* Its offset, as le_heard_lane_wet crosses it; the image's is followed
-   * under two poles at LE_FX_LOW_IN_HZ rather than read from its planes. */
-  le_heard_low heard_low;
-  float image_low[2][2];
-  float dry_low[2];
 } le_pr_wet_run;
 
 static void le_pr_wet_close(le_pr_wet_run* w) {
@@ -2723,7 +2709,6 @@ static le_pr_wet_run* le_pr_wet_open(const le_pr_manifest* m,
   fx->clocked = 1;
   le_pr_tempo_init(&w->tempo, m);
   fx->tempo = &w->tempo;
-  fx->offset = m->offset;
   le_pr_tempo_at_zero(&w->tempo, m, log, log_count);
   /* Seed the enable-crossfade runtime SETTLED at each slot's effective arm
    * bit, as the wet cache does (le_fx_frozen_state_init): a calloc'd zero
@@ -2803,7 +2788,6 @@ static void le_pr_wet_render(le_pr_wet_run* w, const le_pr_manifest* m,
   memset(routed_out, 0, (size_t)n * 2 * sizeof(float));
   for (uint64_t f = f0; f < f0 + (uint64_t)n; ++f) {
     const uint64_t i = f - f0; /* the frame's place in this block */
-    le_fx_offset_latch(m->offset);
     /* The live frame this one stands for, before any logged reset below. */
     fx->clock = m->perf_arm_fx_clock + (uint32_t)f;
     /* Apply every logged mutation for this lane at or before
@@ -2836,8 +2820,8 @@ static void le_pr_wet_render(le_pr_wet_run* w, const le_pr_manifest* m,
               chain->enabled[cmd->fx.index] = 1;
             }
             chain->type[cmd->fx.index] = cmd->fx.type;
-            if (!le_pr_land_slot(fx, cmd->fx.index, cmd->fx.type,
-                                 m->sample_rate)) {
+            if (!le_pr_reset_slot(fx, cmd->fx.index, cmd->fx.type,
+                                  m->sample_rate)) {
               w->prepare_failed = 1;
             }
           }
@@ -2940,6 +2924,9 @@ static void le_pr_wet_render(le_pr_wet_run* w, const le_pr_manifest* m,
         case LE_PLOG_FX_TEMPO:
           le_pr_tempo_apply(&w->tempo, cmd, fx->clock);
           break;
+        case LE_PLOG_FX_CHORDS:
+          w->tempo.chords = (uint32_t)cmd->arg_i;
+          break;
         case LE_PLOG_HEARD_SOURCE:
           if (cmd->lanei.channel == channel && cmd->lanei.lane == lane) {
             w->heard_src = cmd->lanei.value;
@@ -3020,64 +3007,24 @@ static void le_pr_wet_render(le_pr_wet_run* w, const le_pr_manifest* m,
     if (!image) {
       if (w->heard_mix > 0.0f) le_pr_settle_chain(fx, post_from);
       w->heard_mix = 0.0f;
-      w->heard_low.on = 0;
-      memset(w->image_low, 0, sizeof(w->image_low));
-      memset(w->dry_low, 0, sizeof(w->dry_low));
     } else {
-      const float a = 6.2831853f * LE_FX_LOW_IN_HZ / (float)m->sample_rate;
-      for (int c = 0; c < 2; ++c) {
-        float* y = w->image_low[c];
-        const float x = fed ? (c ? heard_r[i] : heard_l[i]) * volume : 0.0f;
-        y[0] += a * (x - y[0]);
-        y[1] += a * (y[0] - y[1]);
-        if (fabsf(y[1]) > LE_FX_LOW_IN_ON) {
-          atomic_store_explicit(&m->offset->made, 1, memory_order_relaxed);
-        }
-      }
-      w->dry_low[0] += a * (in - w->dry_low[0]);
-      w->dry_low[1] += a * (w->dry_low[0] - w->dry_low[1]);
-      const float to = to_image ? 1.0f : 0.0f;
-      const int turns = w->heard_low.on ? w->heard_low.w.v1 != to
-                                        : w->heard_mix == 1.0f - to;
-      if (turns && fed) {
-        const float image_low[2] = {w->image_low[0][1], w->image_low[1][1]};
-        float clean[2] = {w->dry_low[1], w->dry_low[1]};
-        if (w->heard_mix < 1.0f && fx->low.on) {
-          le_fx_low_sum(fx, post_from, clean);
-        }
-        /* The image side reads the clean render while the lane's renders
-         * cannot play the image (below). */
-        const int unpitched = w->heard_src == LE_PLOG_HEARD_UNAVAILABLE;
-        le_heard_low_turn(&w->heard_low, w->heard_mix, to_image,
-                          unpitched ? clean : image_low,
-                          clean);
-      }
-      if (!to_image && w->heard_mix >= 1.0f &&
-          !(w->heard_low.on && !turns)) {
-        le_pr_settle_chain(fx, post_from);
-      }
+      if (!to_image && w->heard_mix >= 1.0f) le_pr_settle_chain(fx, post_from);
       if (!fed) {
         /* Nothing of the lane is heard: it goes to its target at once, as
          * the callback's does (le_heard_lane_wet, #1914). */
         w->heard_mix = to_image ? 1.0f : 0.0f;
-        w->heard_low.on = 0;
       } else {
         w->heard_mix += to_image ? heard_step : -heard_step;
         w->heard_mix = w->heard_mix > 1.0f ? 1.0f : w->heard_mix < 0.0f ? 0.0f : w->heard_mix;
       }
     }
     const float heard_mix = w->heard_mix;
-    const int slow = w->heard_low.on;
-    if (heard_mix < 1.0f || slow) {
-      if (heard_mix <= 0.0f && !slow) {
-        fx_apply_chain(fx, m->sample_rate, m->sample_rate, &l, &r,
-                       chain->count, chain->type, chain->params, effective);
-      } else {
-        fx_apply_chain_head(fx, m->sample_rate, m->sample_rate, &l, &r,
-                            post_from, chain->type, chain->params, effective);
-      }
+    if (heard_mix < 1.0f) {
+      fx_apply_chain(fx, m->sample_rate, m->sample_rate, &l, &r,
+                     heard_mix > 0.0f ? post_from : chain->count, chain->type,
+                     chain->params, effective);
     }
-    if (heard_mix > 0.0f || slow) {
+    if (heard_mix > 0.0f) {
       /* Fading out because the render cannot play the image: the
        * callback's image side reads the clean render meanwhile. */
       const int unpitched = w->heard_src == LE_PLOG_HEARD_UNAVAILABLE;
@@ -3085,20 +3032,11 @@ static void le_pr_wet_render(le_pr_wet_run* w, const le_pr_manifest* m,
           fed ? (unpitched ? dry[i] : heard_l[i]) * cut_gain * volume : 0.0f;
       const float hr =
           fed ? (unpitched ? dry[i] : heard_r[i]) * cut_gain * volume : 0.0f;
-      if (slow) {
-        float il = hl;
-        float ir = hr;
-        le_heard_low_mix(&w->heard_low, heard_mix, m->sample_rate, &il, &ir, l,
-                         r);
-        l = il;
-        r = ir;
-      } else {
-        l = heard_mix * hl + (1.0f - heard_mix) * l;
-        r = heard_mix * hr + (1.0f - heard_mix) * r;
-      }
+      l = heard_mix * hl + (1.0f - heard_mix) * l;
+      r = heard_mix * hr + (1.0f - heard_mix) * r;
       fx_apply_chain_from(fx, m->sample_rate, m->sample_rate, &l, &r,
                           post_from, chain->count, chain->type, chain->params,
-                          effective, heard_mix < 1.0f || slow);
+                          effective, heard_mix < 1.0f);
     }
     const float gain =
         w->track_gain * le_fade_tick(&w->fade, m->sample_rate) * gate;
@@ -3188,7 +3126,6 @@ static le_pr_master_run* le_pr_master_open(const le_pr_manifest* m,
   fx->clocked = 1;
   le_pr_tempo_init(&run->tempo, m);
   fx->tempo = &run->tempo;
-  fx->offset = m->offset;
   le_pr_tempo_at_zero(&run->tempo, m, log, log_count);
   le_pr_seed_channels(fx, effects, chain->count); /* see le_pr_wet_open */
   run->ok = 1;
@@ -3221,12 +3158,13 @@ static void le_pr_master_render(le_pr_master_run* run, const le_pr_manifest* m,
   le_fx_state* const fx = run->fx;
   for (uint64_t f = f0; f < f0 + (uint64_t)n; ++f) {
     const uint64_t j = f - f0; /* the frame's place in this block */
-    le_fx_offset_latch(m->offset);
     fx->clock = m->perf_arm_fx_clock + (uint32_t)f; /* the live frame */
     while (run->at < log_count && log[run->at].frame <= f) {
       const le_log_command* cmd = &log[run->at++].cmd;
       if (cmd->code == LE_PLOG_FX_TEMPO)
         le_pr_tempo_apply(&run->tempo, cmd, fx->clock);
+      else if (cmd->code == LE_PLOG_FX_CHORDS)
+        run->tempo.chords = (uint32_t)cmd->arg_i;
       else if (cmd->code == LE_CMD_SET_OUTPUT_LEVEL && cmd->lanef.channel == m->arm_capture_bus)
         run->level = cmd->lanef.value;
       else if (cmd->code == LE_CMD_SET_OUTPUT_MUTE && cmd->lanef.channel == m->arm_capture_bus)
@@ -3654,8 +3592,6 @@ static void le_pr_worker_main(void* arg) {
   int32_t status =
       le_pr_load_manifest(r->capture_dir, &text, &arena, &root, &manifest);
   const int loaded = status == LE_OK;
-  le_fx_offset offset = {0};
-  manifest.offset = &offset;
 
   le_pr_log_entry* log = NULL;
   int log_count = loaded ? le_pr_load_log(r->capture_dir, &log) : 0;

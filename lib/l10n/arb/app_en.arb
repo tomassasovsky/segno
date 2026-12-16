@@ -949,6 +949,101 @@
     "@effectStudioPitch": {
         "description": "The Studio Rack's pitch shifter: it moves the sound up or down by up to an octave and mixes it with the original."
     },
+    "effectVocalPitch": "Vocal pitch shift",
+    "@effectVocalPitch": {
+        "description": "The Vocal Rack's pitch shifter: it moves the voice up or down by up to an octave and mixes it with the original."
+    },
+    "effectHarmonizer": "Harmonizer",
+    "@effectHarmonizer": {
+        "description": "The Vocal Tuner's Harmonizer: one or two voices sung with the input, in a key or on a chord."
+    },
+    "paramChordSource": "Chords from",
+    "@paramChordSource": {
+        "description": "Where the Harmonizer's Auto mode finds the chord it sings on: an input or the notes held on MIDI. The value follows it."
+    },
+    "paramKey": "Key",
+    "@paramKey": {
+        "description": "The key the Harmonizer's scale starts on."
+    },
+    "paramScale": "Scale",
+    "@paramScale": {
+        "description": "The scale the Harmonizer's voices stay in."
+    },
+    "paramStereo": "Stereo",
+    "@paramStereo": {
+        "description": "Whether the Harmonizer spreads its voices over both sides."
+    },
+    "paramLeadLevel": "Lead level",
+    "@paramLeadLevel": {
+        "description": "The level of the voice going into the Harmonizer."
+    },
+    "paramHarmonyLevel": "Harmony level",
+    "@paramHarmonyLevel": {
+        "description": "The level of the Harmonizer's voices together."
+    },
+    "paramVoice": "Voice {n}",
+    "@paramVoice": {
+        "description": "One of the Harmonizer's voices, on or off.",
+        "placeholders": {
+            "n": {
+                "type": "int"
+            }
+        }
+    },
+    "paramVoiceInterval": "Voice {n} interval",
+    "@paramVoiceInterval": {
+        "description": "How far from the sung note a Harmonizer voice sings within the scale.",
+        "placeholders": {
+            "n": {
+                "type": "int"
+            }
+        }
+    },
+    "paramVoiceChordInterval": "Voice {n} chord interval",
+    "@paramVoiceChordInterval": {
+        "description": "How far from the sung note a Harmonizer voice sings on the notes of a chord.",
+        "placeholders": {
+            "n": {
+                "type": "int"
+            }
+        }
+    },
+    "paramVoiceLevel": "Voice {n} level",
+    "@paramVoiceLevel": {
+        "description": "A Harmonizer voice's level.",
+        "placeholders": {
+            "n": {
+                "type": "int"
+            }
+        }
+    },
+    "paramVoiceGender": "Voice {n} gender",
+    "@paramVoiceGender": {
+        "description": "A Harmonizer voice's character, from deeper to lighter, at the same pitch.",
+        "placeholders": {
+            "n": {
+                "type": "int"
+            }
+        }
+    },
+    "paramVoicePan": "Voice {n} pan",
+    "@paramVoicePan": {
+        "description": "A Harmonizer voice's place between left and right.",
+        "placeholders": {
+            "n": {
+                "type": "int"
+            }
+        }
+    },
+    "paramVoiceDelay": "Voice {n} delay",
+    "@paramVoiceDelay": {
+        "description": "How long after the sung note a Harmonizer voice comes in, as a note value.",
+        "placeholders": {
+            "n": {
+                "type": "int"
+            }
+        }
+    },
     "fxModuleAmbience": "Ambience",
     "@fxModuleAmbience": {
         "description": "The name of the factory racks' Ambience pedal (the catalogue module 'Ambience'), on every surface that names it."

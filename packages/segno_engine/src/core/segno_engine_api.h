@@ -737,8 +737,8 @@ typedef enum le_fx_type {
   /* VINYL: p0 drive, p1 frequency (50 to 5000 Hz), p2 noise, p3 noise tone.
    * The Looper X's vinyl (SEG-130, SEG-206): above the frequency it adds a
    * rectified copy of the input, then a noise bed, a limiter and half the
-   * level. Its output carries a DC offset that follows the input. No
-   * latency. Never wet-cached. */
+   * level. Segno takes out the DC offset the pedal's carries, with a 5 Hz
+   * high-pass. No latency. Not wet-cached while the noise is up. */
   LE_FX_VINYL = 18,
   /* DEGRADE: p0 frequency (500 to 50000 Hz), p1 filter, p2 mix. The Looper
    * X's degrade (SEG-130): the input held at the frequency, anti-aliased,
@@ -807,10 +807,11 @@ typedef enum le_fx_type {
    * printed. */
   LE_FX_MODE_DELAY = 27,
   /* DUAL_OCTAVER: p0 high mode (a choice of 2: off, on), p1 Octave 1 level,
-   * p2 mix, p3 Octave 2 level. The Looper X's Dual Octaver on the octaver's
-   * phase vocoder (#891): Octave 1 one octave down (off) or up (on),
-   * Octave 2 two octaves down or up (#1464), both voices
-   * from one analysis, the mix an equal-power crossfade. */
+   * p2 mix, p3 Octave 2 level. The Looper X's Dual Octaver, sample for
+   * sample (SEG-207): Octave 1 one octave down (off) or up (on), Octave 2
+   * two octaves down or up, the right side reading at the left's delays, the
+   * mix an equal-power crossfade. The levels and the mix glide to a new setting
+   * over an eighth of a second; high mode switches at once. */
   LE_FX_DUAL_OCTAVER = 28,
   /* AMP_CAB: p0 drive, p1 bass, p2 treble, p3 modern, p4 cabinet (a choice
    * of 12: D.I., BRIT, 1x8", 1x12", 2x10", 2x12", 4x10", 4x12", 1x15",
@@ -854,6 +855,29 @@ typedef enum le_fx_type {
    * to its setting over 125 ms, the mix an equal-power crossfade. The
    * formants move with the pitch. */
   LE_FX_STUDIO_PITCH = 33,
+  /* VOCAL_PITCH: p0 shift (-12 to +12 semitones), p1 mix. The Vocal Rack's
+   * Pitch Shift, matching the Looper X sample for sample: a read head moving
+   * at the shift's rate along 40 ms of sound, splicing a whole number of
+   * tracked periods away. The formants move with the pitch. */
+  LE_FX_VOCAL_PITCH = 34,
+  /* HARMONIZER: p0 mode (a choice of 2: Auto, Scale), p1 key (a choice of
+   * 12, A to G#), p2 scale (a choice of 9: major, minor, harmonic minor,
+   * melodic minor, dorian, phrygian, lydian, mixolydian, locrian), p3
+   * stereo (a choice of 2: off, on), p4 lead level and p5 harmony level
+   * (-200 to 6 dB), p6 to p11 the harmonies' equaliser (low, mid and high,
+   * each a gain of -12 to 12 dB and a frequency). Then seven a voice, p12
+   * to p18 and p19 to p25: off or on, its interval in Scale (a choice of
+   * 14, an octave up to an octave down), how many chord notes away it sings
+   * in Auto (a choice of 7, 3 up to 3 down), level (-60 to 6 dB), gender,
+   * pan (-100 to 100 %) and delay (a choice of 23 note values at the song
+   * tempo, off to a bar). p26 is where Auto finds its chord (a choice of 5:
+   * device inputs 1 to 4, before any effect, or the notes held on MIDI).
+   * The Vocal Tuner Rack's Harmonizer (SEG-85): one or two voices sung with
+   * the input, in a key or on a chord. It follows the sung note, which the
+   * Looper X stops doing shortly after the effect loads; the rest matches
+   * it sample for sample. Auto starts on A major and keeps the last chord
+   * through silence and once the notes are let go. */
+  LE_FX_HARMONIZER = 35,
 } le_fx_type;
 
 /* ---- Built-in effect parameter descriptors (#1378) ----
@@ -890,6 +914,9 @@ typedef enum le_fx_param_curve {
   /* (v + at_min) / (1 - v), at most at_max: the Looper X's reverb time
    * display (0.45 s at 0, 144 s near 1). */
   LE_FX_CURVE_REVERB_TIME = 3,
+  /* at_max + 60 log10 v, at least at_min: the decibels of a level that
+   * follows the cube of its setting (the Harmonizer's). */
+  LE_FX_CURVE_CUBE_DB = 4,
 } le_fx_param_curve;
 
 /* Bit flags for le_fx_param_desc.flags. */
@@ -1681,17 +1708,20 @@ typedef struct le_snapshot {
 
   /* Added latency (frames) of the highest-latency audible or monitored lane
    * chain: each chain's enabled effects summed (they run in series), the
-   * largest chain taken. The octaver family adds LE_PV_LATENCY frames at
+   * largest chain taken. The octaver adds LE_PV_LATENCY frames at
    * 48 kHz (engine_fx.h; both PV and PSOLA modes); at any other rate its
    * kernel runs at 48 kHz between two resamplers, whose filters add to it
    * (1188 frames at 44.1 kHz, 2568 at 96 kHz). The Distortion adds 2 to 4
    * frames, depending on the rate (#1547).
    * The Degrade adds 7 at 96 kHz, where it runs at 48 kHz between
    * half-bands.
-   * The Whammy and the Studio Pitch Shift add 404 frames at 48 kHz (371 at
-   * 44.1 kHz, 806 at 96 kHz), their delay at unison, the least they delay;
-   * Smart Tune adds 898 at
-   * 48 kHz (826 at 44.1 kHz, 1787 at 96 kHz). Every other effect adds 0.
+   * The Whammy, the Dual Octaver and the Studio Pitch Shift add 404 frames
+   * at 48 kHz (371 at 44.1 kHz, 806 at 96 kHz), their delay at unison, the
+   * least they delay; Smart Tune adds 898 at 48 kHz (826 at 44.1 kHz, 1787
+   * at 96 kHz). The Vocal Pitch Shift adds 1536 at 48 kHz (1411 at 44.1 kHz,
+   * 3072 at 96 kHz), its delay at unison. The Harmonizer adds 815 at 48 kHz
+   * (748 at 44.1 kHz, 1631 at 96 kHz), counted also with a Voice Delay of
+   * 18 ms or more, when its lead is on time. Every other effect adds 0.
    * The Dart layer
    * divides by sample_rate to show milliseconds and warn a performer
    * monitoring through such a chain. PURELY informational: this
@@ -2856,7 +2886,8 @@ LE_EXPORT int32_t le_engine_set_track_solo(le_engine* engine, int32_t channel,
 
 /* Sets hardware input [input]'s capture trim (accepted design, slice 3):
  * a linear gain, default 1, applied to the sample a lane RECORDS from that
- * input and to nothing else — the monitor path, the input meters, the clip
+ * input and to what the Harmonizer's Auto mode hears its chord in (SEG-85),
+ * and to nothing else — the monitor path, the input meters, the clip
  * detector, the sound-activated trigger and the tuner all read the
  * untrimmed raw device input. Clamped to 0..LE_MAX_INPUT_TRIM. Takes effect
  * on the next block (a direct store, so it works while stopped); reset to 1
@@ -3959,7 +3990,7 @@ typedef enum le_cache_reason {
                                * cap; the track plays dry (#1179) */
   LE_CACHE_REASON_FREE_RUNNING = 5, /* the print holds a free-running
                                      * modulator (a chorus or doubler LFO,
-                                     * a vinyl, a degrade's hold), a
+                                     * vinyl noise, a degrade's hold), a
                                      * kind on the song's beat (the Pumper,
                                      * Slicer, swept LPF, Mode delay), a
                                      * clock LFO that does not fit the lap

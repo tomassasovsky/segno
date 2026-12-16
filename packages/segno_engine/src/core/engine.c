@@ -33,6 +33,7 @@
 #include <string.h>
 
 #include "engine_analysis.h"
+#include "engine_chords.h" /* the chords Auto sings on (SEG-85) */
 #include "audio_ring.h" /* le_audio_ring_release (capture-ring teardown) */
 #include "engine_cache.h" /* le_cache_init/shutdown (wet-cache lifecycle) */
 #include "engine_render.h" /* le_render_destroy (render recipe jobs) */
@@ -279,7 +280,6 @@ void le_lane_reset_settings(le_lane* ln, int32_t input_channel) {
   ln->fx_count_pushed = 0;
   ln->fx.enable_clear_cooldown = 0;
   ln->fx.chan_any = 0;
-  le_fx_low_drop(&ln->fx);
   for (int s = 0; s < LE_FX_MAX; ++s) {
     ln->fx_type_pushed[s] = LE_FX_NONE;
     store_i32(&ln->a_fx_type[s], LE_FX_NONE);
@@ -343,7 +343,6 @@ static void le_monitor_input_reset(le_monitor_input* m) {
   m->fx_count_pushed = 0;
   m->fx.enable_clear_cooldown = 0;
   m->fx.chan_any = 0;
-  le_fx_low_drop(&m->fx);
   for (int s = 0; s < LE_FX_MAX; ++s) {
     m->fx_type_pushed[s] = LE_FX_NONE;
     store_i32(&m->a_fx_type[s], LE_FX_NONE);
@@ -386,7 +385,6 @@ static void le_fx_bus_reset(le_fx_bus* b) {
   b->fx_count_pushed = 0;
   b->fx.enable_clear_cooldown = 0;
   b->fx.chan_any = 0;
-  le_fx_low_drop(&b->fx);
   for (int s = 0; s < LE_FX_MAX; ++s) {
     b->fx_type_pushed[s] = LE_FX_NONE;
     store_i32(&b->a_fx_type[s], LE_FX_NONE);
@@ -1068,7 +1066,6 @@ static void le_engine_reset_runtime(le_engine* engine, int32_t sample_rate,
    * would carry the previous device's filter memory into the new one. */
   le_fx_bus_reset(&engine->all_tracks);
   for (int k = 0; k < LE_MAX_OUTPUT_BUSES; ++k) {
-    le_fx_low_drop(&engine->all_tracks_fx[k]);
     for (int s = 0; s < LE_FX_MAX; ++s) {
       le_fx_entry_reset(&engine->all_tracks_fx[k], s, LE_FX_NONE);
       le_fx_enable_seed_settled(&engine->all_tracks_fx[k], s);
@@ -1110,6 +1107,10 @@ int32_t le_engine_configure(le_engine* engine, int32_t sample_rate,
    * longest take; configure runs with no callback, so it is safe to swap. */
   le_analysis_destroy(engine->analysis);
   engine->analysis = le_analysis_create(sample_rate, max_loop_frames);
+  /* The Harmonizer's chords (SEG-85), likewise. */
+  le_chords_destroy(engine->chords);
+  engine->chords = le_chords_create(sample_rate);
+  engine->fx_tempo.chords_asked = &engine->a_chords_asked;
   return LE_OK;
 }
 
@@ -1373,20 +1374,17 @@ static void le_fx_seed_owner(le_fx_state* fx, le_engine* engine, int32_t seed,
   fx->owner_id = owner_id;
   fx->clock_src = &engine->a_fx_frame;
   fx->tempo = &engine->fx_tempo;
-  fx->offset = &engine->fx_offset;
 }
 
 /* The same for an owner whose chain runs after the callback's first frame
  * loop, on a clock and tempo of its own (le_fx_time, #1515): the monitors,
  * as jobs, and the output buses, in the second loop. */
-static void le_fx_seed_timed_owner(le_fx_state* fx, le_engine* engine,
-                                   le_fx_time* time, int32_t seed,
-                                   int32_t owner_id) {
+static void le_fx_seed_timed_owner(le_fx_state* fx, le_fx_time* time,
+                                   int32_t seed, int32_t owner_id) {
   fx->hop_seed = seed;
   fx->owner_id = owner_id;
   fx->clock_src = &time->a_frame;
   fx->tempo = &time->tempo;
-  fx->offset = &engine->fx_offset;
 }
 
 le_engine* le_engine_create(void) {
@@ -1525,7 +1523,7 @@ le_engine* le_engine_create(void) {
                      le_fx_bus_owner_id(t));
   }
   for (int32_t c = 0; c < LE_MAX_MONITORED_INPUTS; ++c) {
-    le_fx_seed_timed_owner(&engine->monitors[c].fx, engine,
+    le_fx_seed_timed_owner(&engine->monitors[c].fx,
                            &engine->monitors[c].fx_time,
                            le_fx_monitor_hop_seed(c),
                            le_fx_monitor_owner_id(c));
@@ -1534,8 +1532,7 @@ le_engine* le_engine_create(void) {
     le_fx_seed_owner(&engine->all_tracks_fx[k], engine,
                      le_fx_all_tracks_hop_seed(k),
                      le_fx_all_tracks_owner_id(k));
-    le_fx_seed_timed_owner(&engine->outputs[k].fx.fx, engine,
-                           &engine->obus_time,
+    le_fx_seed_timed_owner(&engine->outputs[k].fx.fx, &engine->obus_time,
                            le_fx_output_hop_seed(k), le_fx_output_owner_id(k));
   }
   le_fx_seed_owner(&engine->all_tracks.fx, engine, le_fx_all_tracks_hop_seed(0),
@@ -1572,6 +1569,8 @@ void le_engine_destroy(le_engine* engine) {
   le_prefault_shutdown(engine); /* its jobs name the pool buffers below */
   le_analysis_destroy(engine->analysis); /* #1936: joins its worker */
   engine->analysis = NULL;
+  le_chords_destroy(engine->chords); /* SEG-85: likewise */
+  engine->chords = NULL;
   le_collect_retired(engine, 1);
   le_backing_release(engine, 0); /* #1200: no audio thread any more */
   le_audition_release(engine);   /* #1178: likewise */
@@ -1814,7 +1813,6 @@ static int32_t le_engine_publish_and_start(le_engine* engine,
  * the le_fx_bus twin of the per-lane/per-monitor settle loops in
  * le_engine_stop below. Control-thread only, with the device stopped. */
 static void le_fx_bus_settle_bypass(le_fx_bus* b) {
-  le_fx_low_drop(&b->fx);
   const int32_t chain_on = load_i32(&b->a_fx_chain_enabled);
   for (int s = 0; s < LE_FX_MAX; ++s) {
     if (!(chain_on && load_i32(&b->a_fx_enabled[s]))) {
@@ -1855,7 +1853,6 @@ int32_t le_engine_stop(le_engine* engine) {
     for (int l = 0; l < LE_MAX_LANES; ++l) {
       le_lane* ln = &engine->tracks[t].lanes[l];
       const int32_t chain_on = load_i32(&ln->a_fx_chain_enabled);
-      le_fx_low_drop(&ln->fx);
       for (int s = 0; s < LE_FX_MAX; ++s) {
         if (!(chain_on && load_i32(&ln->a_fx_enabled[s]))) {
           le_fx_enable_force_bypass(&ln->fx, s);
@@ -1866,7 +1863,6 @@ int32_t le_engine_stop(le_engine* engine) {
   for (int c = 0; c < LE_MAX_MONITORED_INPUTS; ++c) {
     le_monitor_input* m = &engine->monitors[c];
     const int32_t chain_on = load_i32(&m->a_fx_chain_enabled);
-    le_fx_low_drop(&m->fx);
     for (int s = 0; s < LE_FX_MAX; ++s) {
       if (!(chain_on && load_i32(&m->a_fx_enabled[s]))) {
         le_fx_enable_force_bypass(&m->fx, s);
@@ -1884,9 +1880,6 @@ int32_t le_engine_stop(le_engine* engine) {
   /* The All tracks instances share one config's flags (slice 3e). */
   {
     const int32_t chain_on = load_i32(&engine->all_tracks.a_fx_chain_enabled);
-    for (int k = 0; k < LE_MAX_OUTPUT_BUSES; ++k) {
-      le_fx_low_drop(&engine->all_tracks_fx[k]);
-    }
     for (int s = 0; s < LE_FX_MAX; ++s) {
       if (chain_on && load_i32(&engine->all_tracks.a_fx_enabled[s])) continue;
       for (int k = 0; k < LE_MAX_OUTPUT_BUSES; ++k) {

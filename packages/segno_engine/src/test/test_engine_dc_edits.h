@@ -1,10 +1,14 @@
-/* Chain edits while the signal carries a DC offset (SEG-206).
+/* Edits around a Vinyl (SEG-206).
  *
- * The Vinyl's output carries its rectifier's DC, as the Looper X's does, so
- * any edit that moves the DC quickly is heard as a thump. One table covers
- * every edit at every place a chain can stand, with the Vinyl in the edited
- * chain or in one before it, played live and with the print cache on. Each
- * reading is the 20-150 Hz peak after the edit over a held 1 kHz tone. */
+ * The Looper X's vinyl puts out a DC offset that follows its input, and an
+ * edit that moved it was heard as a thump. The engine's Vinyl ends in a 5 Hz
+ * high-pass, so its output carries none, and neither does a take recorded or
+ * bounced through it. One table covers every edit at every place a chain can
+ * stand, with the Vinyl in the edited chain or in one before it, played live
+ * and from a print; then the edits that start from an empty chain, a third
+ * quick switch, a bounced take played and exported, and the lane's level,
+ * mute and Cut. Each reading is the 20-150 Hz peak after the edit over a
+ * held 1 kHz tone at 0.25. */
 
 enum { DCE_PRE = 14400, DCE_POST = 24000, DCE_LOOP = 14400 };
 
@@ -168,6 +172,31 @@ static int dce_set_count(le_engine* e, int owner, int n) {
 
 static float dce_y[DCE_PRE + DCE_POST];
 
+/* Prints the last chain of the first track ([track]: its own, else its
+ * lane's) and plays until the print engages: at a loop top of the first two
+ * laps after the chain went in, which is why the audio waits for the print. */
+static void dce_print(le_engine* e, int track) {
+  le_lane_cache_info info = {0};
+  for (int k = 0; k < 3000 && info.state != LE_CACHE_CACHED; ++k) {
+    if (track) {
+      le_engine_get_track_cache(e, 0, &info);
+    } else {
+      le_engine_get_lane_cache(e, 0, 0, &info);
+    }
+    if (k == 0) dce_play(e, NULL, CACHE_SETTLE); /* the key settles */
+    test_sleep_ms(1);
+  }
+  dce_play(e, NULL, 2 * DCE_LOOP);
+}
+
+/* Whether lane 0 or its track plays from its print. */
+static int dce_prints(const le_engine* e) {
+  return atomic_load(&e->tracks[0].lanes[0].a_cache_active) != 0 ||
+         atomic_load(&e->tracks[0].a_track_cache_active) != 0;
+}
+
+static int dce_printed; /* the last dce_run's edit landed on a print */
+
 /* One edit of one case, started [phase] frames into the tone's cycle:
  * dce_y holds what played, and its 20-150 Hz peak from the edit on is
  * returned. */
@@ -191,19 +220,14 @@ static double dce_run(const dce_case* c, int edit, int64_t cap, int phase) {
   }
   CHECK(le_engine_set_fx_recipe(e, c->owner, 0, 0, rev, &r) == LE_OK);
   drain(e);
-  dce_play(e, NULL, 24000);
-  if (cap > 0) {
-    /* Time for whatever can print to print, and to engage at a loop top. */
-    le_lane_cache_info info;
-    for (int k = 0; k < 40; ++k) {
-      le_engine_get_lane_cache(e, 0, 0, &info);
-      le_engine_get_track_cache(e, 0, &info);
-      dce_play(e, NULL, DCE_LOOP / 4);
-      test_sleep_ms(2);
-    }
+  if (cap > 0 && r.enabled) {
+    dce_print(e, c->owner == LE_FX_OWNER_TRACK);
+  } else {
+    dce_play(e, NULL, 24000);
   }
   dce_play(e, NULL, 4800 + phase);
   dce_play(e, dce_y, DCE_PRE);
+  dce_printed = dce_prints(e);
   int second = 0; /* frames until a second edit */
   int32_t to = LE_FX_OVERDRIVE;
   switch (edit) {
@@ -342,7 +366,7 @@ static void dce_heard_play(le_engine* e, float* y, int n) {
   }
 }
 
-static double dce_heard_run(const dce_heard* c, int edit) {
+static double dce_heard_run(const dce_heard* c, int edit, int phase) {
   le_engine* e = heard_engine(48000);
   le_fx_recipe r;
   const int32_t vinyl[1] = {LE_FX_VINYL};
@@ -371,7 +395,7 @@ static double dce_heard_run(const dce_heard* c, int edit) {
   if (edit == 1) {
     CHECK(le_engine_set_lane_source(e, 0, 0, LE_LANE_SOURCE_CLEAN) == LE_OK);
   }
-  for (int k = 0; k < 2; ++k) dce_heard_play(e, NULL, 14400);
+  for (int k = 0; k < 2; ++k) dce_heard_play(e, NULL, 14400 + phase / 2);
   dce_heard_play(e, dce_y, DCE_PRE);
   CHECK(le_engine_set_lane_source(e, 0, 0, edit == 1 ? LE_LANE_SOURCE_HEARD
                                                      : LE_LANE_SOURCE_CLEAN) ==
@@ -383,7 +407,6 @@ static double dce_heard_run(const dce_heard* c, int edit) {
   }
   dce_heard_play(e, dce_y + DCE_PRE + gap, DCE_POST - gap);
   CHECK(e->heard[0][0].mix == (edit == 0 ? 0.0f : 1.0f));
-  CHECK(!e->heard[0][0].low.on);
   le_engine_destroy(e);
   return dce_band_peak(dce_y, DCE_PRE + DCE_POST, DCE_PRE);
 }
@@ -413,8 +436,11 @@ static void dce_log_fx(FILE* f, uint64_t at, int output, int code, int slot,
 }
 
 /* A [V, EQ] chain of a lane or of the output, its entry [at] edited in the
- * event log: the rendered stem's 20-150 Hz peak. */
-static double dce_render_run(int output, int at, int edit) {
+ * event log [phase] frames past DCE_PRE: the rendered stem's 20-150 Hz peak.
+ * With [take], the lane plays that loop through [HP/Gate, EQ] instead. */
+static double dce_render_run(int output, int at, int edit,
+                             const float* take, int phase) {
+  const uint64_t when = (uint64_t)(DCE_PRE + phase);
   enum { CAP = DCE_PRE + DCE_POST };
   const char* dir = heard_perf_dir("dc-edits");
   static float tone[DCE_LOOP];
@@ -425,11 +451,11 @@ static double dce_render_run(int output, int at, int edit) {
   }
   char path[760];
   snprintf(path, sizeof(path), "%s/tone.wav", dir);
-  test_write_wav_mono(path, tone, DCE_LOOP, 48000);
+  test_write_wav_mono(path, take != NULL ? take : tone, DCE_LOOP, 48000);
   snprintf(path, sizeof(path), "%s/heard.wav", dir);
   heard_write_wav_stereo(path, pairs, DCE_LOOP, 48000);
   le_fx_recipe r;
-  const int32_t t[2] = {LE_FX_VINYL, LE_FX_EQ};
+  const int32_t t[2] = {take != NULL ? LE_FX_HP_GATE : LE_FX_VINYL, LE_FX_EQ};
   dce_recipe(&r, LE_FX_OWNER_LANE, 2, t, 1);
   if (edit == DCE_R_ON) r.slot_enabled[at] = 0;
   char fx[1200];
@@ -464,17 +490,17 @@ static double dce_render_run(int output, int at, int edit) {
   const int enable = output ? LE_PLOG_SET_OUTPUT_FX_ENABLED
                             : LE_PLOG_SET_LANE_FX_ENABLED;
   switch (edit) {
-    case DCE_R_OFF: dce_log_fx(f, DCE_PRE, output, enable, at, 0); break;
-    case DCE_R_ON: dce_log_fx(f, DCE_PRE, output, enable, at, 1); break;
+    case DCE_R_OFF: dce_log_fx(f, when, output, enable, at, 0); break;
+    case DCE_R_ON: dce_log_fx(f, when, output, enable, at, 1); break;
     case DCE_R_RETYPE: case DCE_R_RETYPE2:
-      dce_log_fx(f, DCE_PRE, output, set, at, LE_FX_OVERDRIVE);
+      dce_log_fx(f, when, output, set, at, LE_FX_OVERDRIVE);
       if (edit == DCE_R_RETYPE2) {
-        dce_log_fx(f, DCE_PRE + 960, output, set, at, LE_FX_DISTORTION);
+        dce_log_fx(f, when + 960, output, set, at, LE_FX_DISTORTION);
       }
       break;
     case DCE_R_EMPTY:
       test_write_log_entry(
-          f, DCE_PRE,
+          f, when,
           (le_command){.code = output ? LE_CMD_SET_OUTPUT_FX_COUNT
                                       : LE_CMD_SET_LANE_FX_COUNT,
                        .fxcount = {.channel = 0, .lane = 0, .count = at}});
@@ -482,21 +508,21 @@ static double dce_render_run(int output, int at, int edit) {
     case DCE_R_CHAIN_OFF:
       if (output) {
         test_write_log_entry(
-            f, DCE_PRE,
+            f, when,
             (le_command){.code = LE_PLOG_SET_OUTPUT_FX_CHAIN_ENABLED,
                          .arg_i = 0, .arg_f = 0.0f});
       } else {
         test_write_log_entry(
-            f, DCE_PRE,
+            f, when,
             (le_command){.code = LE_PLOG_SET_LANE_FX_CHAIN_ENABLED,
                          .lanef = {.channel = 0, .lane = 0, .value = 0.0f}});
       }
       break;
     default:
-      test_write_log_entry(f, DCE_PRE,
+      test_write_log_entry(f, when,
                            (le_command){.code = LE_PLOG_HEARD_SOURCE,
                                         .lanei = {0, 0, 0}});
-      test_write_log_entry(f, DCE_PRE + 2880,
+      test_write_log_entry(f, when + 2880,
                            (le_command){.code = LE_PLOG_HEARD_SOURCE,
                                         .lanei = {0, 0, 1}});
       break;
@@ -520,49 +546,211 @@ static double dce_render_run(int output, int at, int edit) {
     CHECK(test_read_wet_stem(dir, 0, dce_y, CAP) == CAP);
   }
   le_engine_destroy(e);
-  return dce_band_peak(dce_y, CAP, DCE_PRE);
+  return dce_band_peak(dce_y, CAP, (int)when);
+}
+
+/* ---- what the table above does not hold ---- */
+
+static const int32_t dce_vinyl[1] = {LE_FX_VINYL};
+
+static void dce_put(le_engine* e, int owner, int track, uint32_t rev,
+                    const le_fx_recipe* r) {
+  CHECK(le_engine_set_fx_recipe(e, owner, track, 0, rev, r) == LE_OK);
+  drain(e);
+}
+
+static double dce_finish(le_engine* e, int used) {
+  dce_play(e, dce_y + DCE_PRE + used, DCE_POST - used);
+  le_engine_destroy(e);
+  return dce_band_peak(dce_y, DCE_PRE + DCE_POST, DCE_PRE);
+}
+
+/* The lane holds a Vinyl and the chain after it nothing: [type] goes in, the
+ * first effect of [owner]'s chain. */
+static double dce_first_run(int owner, int32_t type, int phase) {
+  le_engine* e = dce_engine(0);
+  le_fx_recipe r;
+  dce_live_input = 0;
+  dce_recipe(&r, LE_FX_OWNER_LANE, 1, dce_vinyl, 100);
+  dce_put(e, LE_FX_OWNER_LANE, 0, 1, &r);
+  dce_play(e, NULL, 28800 + phase);
+  dce_play(e, dce_y, DCE_PRE);
+  dce_recipe(&r, owner, 1, &type, 1);
+  dce_put(e, owner, 0, 1, &r);
+  return dce_finish(e, 0);
+}
+
+/* An entry after the Vinyl (or the Vinyl itself, [type] 0) that starts off is
+ * switched on, off [gap] frames later, and on again after [gap] more. */
+static double dce_third_run(int32_t type, int gap, int phase) {
+  le_engine* e = dce_engine(0);
+  le_fx_recipe r;
+  const int32_t t[2] = {LE_FX_VINYL, type};
+  const int at = type == 0 ? 0 : 1;
+  dce_live_input = 0;
+  dce_recipe(&r, LE_FX_OWNER_LANE, at + 1, t, 1);
+  r.slot_enabled[at] = 0;
+  uint32_t rev = 1;
+  dce_put(e, LE_FX_OWNER_LANE, 0, rev, &r);
+  dce_play(e, NULL, 28800 + phase);
+  dce_play(e, dce_y, DCE_PRE);
+  int used = 0;
+  for (int k = 0; k < 3; ++k) {
+    r.slot_enabled[at] = !r.slot_enabled[at];
+    dce_put(e, LE_FX_OWNER_LANE, 0, ++rev, &r);
+    if (k == 2) break;
+    dce_play(e, dce_y + DCE_PRE + used, gap);
+    used += gap;
+  }
+  return dce_finish(e, used);
+}
+
+/* A loop through a lane Vinyl, bounced to track 1 and playing there alone.
+ * [left], when it is given, takes the bounced take's left side. */
+static le_engine* dce_bounced(int64_t cap, float* left) {
+  le_engine* e = le_engine_create();
+  CHECK(le_engine_configure(e, 48000, 1, 1, 40000) == LE_OK);
+  CHECK(le_engine_set_fx_cache_cap(e, cap) == LE_OK);
+  dce_live_input = 1;
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  dce_play(e, NULL, DCE_LOOP);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  drain(e);
+  dce_play(e, NULL, 640);
+  dce_live_input = 0;
+  le_fx_recipe r;
+  dce_recipe(&r, LE_FX_OWNER_LANE, 1, dce_vinyl, 1);
+  dce_put(e, LE_FX_OWNER_LANE, 0, 1, &r);
+  dce_play(e, NULL, 28800);
+  const uint32_t job = bb_render(e, 0x1);
+  const le_mix_settings two = bb_lanes(1, 2);
+  CHECK(bb_bounce(e, job, 1, &two) == LE_OK);
+  CHECK(le_engine_stop_track(e, 0) == LE_OK);
+  drain(e);
+  CHECK(le_engine_play(e, 1) == LE_OK);
+  drain(e);
+  const int n = atomic_load(&e->tracks[1].lanes[0].a_len);
+  CHECK(n == DCE_LOOP);
+  const float* take = bb_live(e, 1, 0);
+  double mean = 0.0;
+  double peak = 0.0;
+  for (int i = 0; i < DCE_LOOP; ++i) {
+    mean += take[i] / DCE_LOOP;
+    peak = fmax(peak, fabs((double)take[i]));
+  }
+  if (left != NULL) memcpy(left, take, DCE_LOOP * sizeof(float));
+  /* The Looper X's offset would stand at 0.27 here. */
+  CHECK(peak > 0.1);
+  CHECK(fabs(mean) < 1e-3);
+  return e;
+}
+
+/* The bounced take's own chain holds [type]: it goes in, the first of its
+ * chain ([out] 0), or is switched off. With [cap] it edits a print. */
+static double dce_bounced_run(int32_t type, int out, int64_t cap, int phase) {
+  le_engine* e = dce_bounced(cap, NULL);
+  le_fx_recipe r;
+  dce_recipe(&r, LE_FX_OWNER_LANE, 1, &type, 20);
+  uint32_t rev = 1;
+  if (out) {
+    for (int l = 0; l < 2; ++l) {
+      CHECK(le_engine_set_fx_recipe(e, LE_FX_OWNER_LANE, 1, l, rev, &r) == LE_OK);
+    }
+    drain(e);
+    r.slot_enabled[0] = 0;
+  }
+  dce_play(e, NULL, 28800);
+  if (cap > 0) {
+    le_lane_cache_info info;
+    for (int k = 0; k < 40; ++k) {
+      for (int l = 0; l < 2; ++l) le_engine_get_lane_cache(e, 1, l, &info);
+      dce_play(e, NULL, DCE_LOOP / 4);
+      test_sleep_ms(2);
+    }
+    CHECK(atomic_load(&e->tracks[1].lanes[0].a_cache_active));
+  }
+  dce_play(e, NULL, phase);
+  dce_play(e, dce_y, DCE_PRE);
+  ++rev;
+  for (int l = 0; l < 2; ++l) {
+    CHECK(le_engine_set_fx_recipe(e, LE_FX_OWNER_LANE, 1, l, rev, &r) == LE_OK);
+  }
+  drain(e);
+  return dce_finish(e, 0);
+}
+
+/* The lane's level, mute and Cut, and the Vinyl's own settings. */
+typedef enum {
+  DCE_ENTRY_LEVEL,
+  DCE_LANE_MUTE,
+  DCE_CUT,
+  DCE_DRIVE_ZERO,
+  DCE_DRIVE_STEP,
+  DCE_DRIVE_UP,
+  DCE_FREQ_MAX,
+  DCE_MOVES
+} dce_move;
+static const char* const dce_move_names[DCE_MOVES] = {
+    "entry level 100 to 30 %", "lane mute", "Cut", "Drive 100 to 0 %",
+    "Drive 100 to 90 %", "Drive 40 to 100 %", "Freq 251 to 5000 Hz"};
+
+static double dce_move_run(int move, int phase) {
+  le_engine* e = dce_engine(0);
+  le_fx_recipe r;
+  dce_live_input = 0;
+  dce_recipe(&r, LE_FX_OWNER_LANE, 1, dce_vinyl, 1);
+  if (move == DCE_DRIVE_UP) r.params[0][0] = 0.4f;
+  dce_put(e, LE_FX_OWNER_LANE, 0, 1, &r);
+  dce_play(e, NULL, 28800 + phase);
+  dce_play(e, dce_y, DCE_PRE);
+  switch (move) {
+    case DCE_ENTRY_LEVEL: r.level[0] = 0.3f; break;
+    case DCE_LANE_MUTE: CHECK(le_engine_set_lane_mute(e, 0, 0, 1) == LE_OK); break;
+    case DCE_CUT: CHECK(le_engine_cut_sound(e) == LE_OK); break;
+    case DCE_DRIVE_ZERO: r.params[0][0] = 0.0f; break;
+    case DCE_DRIVE_STEP: r.params[0][0] = 0.9f; break;
+    case DCE_DRIVE_UP: r.params[0][0] = 1.0f; break;
+    default: r.params[0][1] = 1.0f; break;
+  }
+  if (move == DCE_LANE_MUTE || move == DCE_CUT) {
+    drain(e);
+  } else {
+    dce_put(e, LE_FX_OWNER_LANE, 0, 2, &r);
+  }
+  return dce_finish(e, 0);
 }
 
 /* ---- the tests ---- */
 
-/* What each edit may reach. A switch is a fade: DCE_SWITCH. An edit that
- * drops an entry stops its sound at once, offset or not: DCE_DROP. */
+/* When in the tone an edit lands, in frames: the readings move with it. Of
+ * 64 timings 37 frames apart these four are the worst: on every case of the
+ * live table that reads over 2.0e-3 they give at least 75 % of the worst of
+ * the 64 (96 % on average). All 64 take too long for CI. */
+static const int dce_timings[] = {1739, 370, 777, 962};
+enum { DCE_TIMINGS = (int)(sizeof(dce_timings) / sizeof(dce_timings[0])) };
+
+/* What each edit may reach. A switch is a fade: DCE_SWITCH. An edit that puts
+ * an entry in or drops one changes the sound at once: DCE_DROP. */
 #define DCE_SWITCH 4.98e-3
 #define DCE_DROP 1.25e-2
 
-/* The cells where the sound after the edited entry changes with it, offset
- * or not (a Drive or a Vinyl bends what it is fed), or where the running
- * sound is near the bar itself (the Doubler's moving delays, the Pumper's
- * duck). */
+/* The edits that are over those bars, each with the worst of the 64 timings
+ * here and, for comparison, before the Vinyl matched the Looper X (SEG-206).
+ * They can be heard; an edit may not grow more than a tenth past what is
+ * listed. Most change a Drive, whose sound comes or goes by more than a fade
+ * hides, or move the Vinyl or what feeds it. The Vinyl's own Drive and Freq
+ * take a setting in one step at the next 64-frame block, as the Looper X's
+ * do. */
 static const struct {
   const char* name;
-  uint32_t edits; /* bit k: edit k */
-  double bar;
+  const char* edit;
+  double here;
+  double before;
 } dce_over[] = {
-    {"lane [V,Drive] V",
-     1u << DCE_OFF | 1u << DCE_ON | 1u << DCE_OFF_ON | 1u << DCE_SAME |
-         1u << DCE_RETYPE2 | 1u << DCE_RETYPE3 | 1u << DCE_RETYPE_BACK |
-         1u << DCE_INSERT | 1u << DCE_CHAIN_OFF,
-     1.1e-1},
-    {"lane [V,Drive] Dr", 1u << DCE_CHAIN_OFF, 2.1e-2},
-    {"lane [V,Slicer] Sl", 1u << DCE_REORDER, 5.0e-2},
-    {"lane [EQ,V] EQ",
-     1u << DCE_RETYPE | 1u << DCE_RETYPE2 | 1u << DCE_RETYPE3 | 1u << DCE_SET,
-     4.0e-2},
-    {"lane [V,V] 2nd", 1u << DCE_CHAIN_OFF, 1.6e-2},
-    {"lane [V,Pump] Pu", 1u << DCE_OFF_ON, 5.5e-3},
-    {"lane [V,Doubl] Do",
-     1u << DCE_OFF | 1u << DCE_OFF_ON | 1u << DCE_CHAIN_OFF |
-         1u << DCE_CHAIN_ON,
-     7.5e-3},
+    {"", "", 0.0, 0.0},
 };
 
-static double dce_bar(const char* name, int edit) {
-  for (size_t i = 0; i < sizeof(dce_over) / sizeof(dce_over[0]); ++i) {
-    if (strcmp(dce_over[i].name, name) == 0 && (dce_over[i].edits >> edit & 1u)) {
-      return dce_over[i].bar;
-    }
-  }
+static double dce_bar(int edit) {
   switch (edit) {
     case DCE_OFF: case DCE_ON: case DCE_OFF_ON: case DCE_ON_OFF:
     case DCE_CHAIN_OFF: case DCE_CHAIN_ON: return DCE_SWITCH;
@@ -572,66 +760,87 @@ static double dce_bar(const char* name, int edit) {
 
 static void dce_check(const char* name, const char* edit, double got,
                       double bar) {
+  for (size_t i = 0; i < sizeof(dce_over) / sizeof(dce_over[0]); ++i) {
+    if (strcmp(dce_over[i].name, name) == 0 &&
+        strcmp(dce_over[i].edit, edit) == 0) {
+      bar = 1.1 * dce_over[i].here;
+    }
+  }
   if (got > bar) printf("  %s, %s: %.2e over %.2e\n", name, edit, got, bar);
   CHECK(got <= bar);
 }
 
-static void dce_live_cases(int part, int parts) {
-  for (int i = part; i < DCE_CASES; i += parts) {
-    const dce_case* c = &dce_cases[i];
+/* [got] = the worst of [call] over dce_timings, [phase] each in turn. */
+#define DCE_WORST(got, call)                  \
+  double got = 0.0;                           \
+  for (int k_ = 0; k_ < DCE_TIMINGS; ++k_) {  \
+    const int phase = dce_timings[k_];        \
+    got = fmax(got, (call));                  \
+  }
+
+static void dce_table(const dce_case* cases, int n, int from, int step) {
+  for (int i = from; i < n; i += step) {
+    const dce_case* c = &cases[i];
     for (int k = 0; k < DCE_EDITS; ++k) {
       if (!dce_applies(c, k)) continue;
-      dce_check(c->name, dce_edit_names[k], dce_run(c, k, 0, 0),
-                dce_bar(c->name, k));
+      DCE_WORST(got, dce_run(c, k, 0, phase));
+      dce_check(c->name, dce_edit_names[k], got, dce_bar(k));
     }
   }
 }
 
-static void test_dc_edits_live_a(void) {
-  printf("test_dc_edits_live_a\n");
-  dce_live_cases(0, 3);
-}
-static void test_dc_edits_live_b(void) {
-  printf("test_dc_edits_live_b\n");
-  dce_live_cases(1, 3);
-}
-static void test_dc_edits_live_c(void) {
-  printf("test_dc_edits_live_c\n");
-  dce_live_cases(2, 3);
-}
+/* The live table in parts, one a test, so the suite's shards share it. */
+#define DCE_LIVE(k)                          \
+  static void test_dc_edits_live_##k(void) { \
+    printf("test_dc_edits_live_" #k "\n");   \
+    dce_table(dce_cases, DCE_CASES, k, 10);  \
+  }
+DCE_LIVE(0)
+DCE_LIVE(1)
+DCE_LIVE(2)
+DCE_LIVE(3)
+DCE_LIVE(4)
+DCE_LIVE(5)
+DCE_LIVE(6)
+DCE_LIVE(7)
+DCE_LIVE(8)
+DCE_LIVE(9)
 
-/* With the print cache on, a chain the offset reaches plays live, so its
- * edits read the same; and the edits that start and stop a print do too. */
+/* A Vinyl with its noise at 0 % prints, and so does a track over one: the
+ * edits that leave a print, and the two that land on none (the entry or the
+ * chain was off) and start one. */
 static void test_dc_edits_printed(void) {
   printf("test_dc_edits_printed\n");
-  static const int edits[] = {DCE_OFF, DCE_OFF_ON, DCE_DELETE, DCE_RETYPE,
-                              DCE_CHAIN_OFF, DCE_CHAIN_ON};
+  static const int edits[] = {DCE_OFF,    DCE_OFF_ON,    DCE_DELETE,
+                              DCE_RETYPE, DCE_CHAIN_OFF, DCE_CHAIN_ON};
   static const char* const names[] = {"lane [V]", "lane [V,EQ] EQ", "track [V]",
                                       "track [V,EQ] EQ", "lane V > track EQ",
                                       "lane V > track HP"};
+  int ran = 0;
   for (int i = 0; i < DCE_CASES; ++i) {
     const dce_case* c = &dce_cases[i];
     for (int n = 0; n < 6; ++n) {
       if (strcmp(names[n], c->name) != 0) continue;
       for (int k = 0; k < 6; ++k) {
-        dce_check(c->name, dce_edit_names[edits[k]],
-                  dce_run(c, edits[k], LE_CACHE_DEFAULT_CAP_BYTES, 0),
-                  dce_bar(c->name, edits[k]));
+        double got = 0.0;
+        for (int p = 0; p < DCE_TIMINGS; ++p) {
+          got = fmax(got, dce_run(c, edits[k], LE_CACHE_DEFAULT_CAP_BYTES,
+                                  dce_timings[p]));
+          if (edits[k] != DCE_CHAIN_ON) CHECK(dce_printed);
+        }
+        char name[64];
+        snprintf(name, sizeof(name), "printed, %s", c->name);
+        dce_check(name, dce_edit_names[edits[k]], got, dce_bar(edits[k]));
+        ++ran;
       }
     }
   }
+  CHECK(ran == 36);
 }
 
 static void test_dc_edits_monitor(void) {
   printf("test_dc_edits_monitor\n");
-  for (int i = 0; i < 3; ++i) {
-    const dce_case* c = &dce_monitor_cases[i];
-    for (int k = 0; k < DCE_EDITS; ++k) {
-      if (!dce_applies(c, k)) continue;
-      dce_check(c->name, dce_edit_names[k], dce_run(c, k, 0, 0),
-                dce_bar(c->name, k));
-    }
-  }
+  dce_table(dce_monitor_cases, 3, 0, 1);
 }
 
 /* A lane's source switches between its image and its clean take. Through a
@@ -641,22 +850,108 @@ static void test_dc_edits_heard_source(void) {
   for (int i = 0; i < DCE_HEARD_CASES; ++i) {
     const dce_heard* c = &dce_heard_cases[i];
     for (int k = 0; k < DCE_HEARD_EDITS; ++k) {
-      dce_check(c->name, dce_heard_names[k], dce_heard_run(c, k),
-                c->t[0] == LE_FX_DRIVE ? 1.15e-1 : DCE_SWITCH);
+      DCE_WORST(got, dce_heard_run(c, k, phase));
+      dce_check(c->name, dce_heard_names[k], got, DCE_SWITCH);
     }
   }
 }
 
 static void test_dc_edits_rendered(void) {
   printf("test_dc_edits_rendered\n");
+  static const char* const at[] = {
+      "rendered lane [V,EQ] V", "rendered lane [V,EQ] EQ",
+      "rendered output [V,EQ] V", "rendered output [V,EQ] EQ"};
   for (int i = 0; i < 4; ++i) {
     const int output = i / 2;
     for (int k = 0; k < DCE_R_EDITS - output; ++k) {
       const int drops = k == DCE_R_RETYPE || k == DCE_R_RETYPE2 ||
                         k == DCE_R_EMPTY;
-      dce_check(output ? "rendered output" : "rendered lane",
-                dce_render_names[k], dce_render_run(output, i % 2, k),
-                drops ? DCE_DROP : DCE_SWITCH);
+      DCE_WORST(got, dce_render_run(output, i % 2, k, NULL, phase));
+      dce_check(at[i], dce_render_names[k], got, drops ? DCE_DROP : DCE_SWITCH);
     }
+  }
+}
+
+/* The first effect of an empty chain after a Vinyl's. An entry that goes in
+ * changes the sound at once where it drives it (the Drive, the Distortion):
+ * the bar of an edit that inserts. */
+static void test_dc_edits_first_effect(void) {
+  printf("test_dc_edits_first_effect\n");
+  static const int owners[] = {LE_FX_OWNER_TRACK, LE_FX_OWNER_ALL_TRACKS,
+                               LE_FX_OWNER_OUTPUT};
+  static const int32_t kinds[] = {
+      LE_FX_EQ,      LE_FX_HP_GATE,    LE_FX_DRIVE,   LE_FX_OVERDRIVE,
+      LE_FX_AMP_CAB, LE_FX_DISTORTION, LE_FX_PUMPER,  LE_FX_OCTAVER,
+      LE_FX_REVERB,  LE_FX_COMPRESSOR, LE_FX_VINYL};
+  for (size_t o = 0; o < 3; ++o) {
+    for (size_t k = 0; k < sizeof(kinds) / sizeof(kinds[0]); ++k) {
+      char name[64];
+      snprintf(name, sizeof(name), "owner %d, kind %d", owners[o], kinds[k]);
+      DCE_WORST(got, dce_first_run(owners[o], kinds[k], phase));
+      dce_check(name, "first", got, DCE_DROP);
+    }
+  }
+}
+
+/* On, off and on again, each [gap] frames after the last. */
+static void test_dc_edits_third_switch(void) {
+  printf("test_dc_edits_third_switch\n");
+  static const int32_t kinds[] = {LE_FX_EQ,      LE_FX_HP_GATE, LE_FX_TREMOLO,
+                                  LE_FX_DOUBLER, LE_FX_PUMPER,  LE_FX_DRIVE,
+                                  LE_FX_NONE};
+  for (size_t k = 0; k < sizeof(kinds) / sizeof(kinds[0]); ++k) {
+    for (int gap = 960; gap <= 2880; gap += 1920) {
+      char name[64];
+      if (kinds[k] == LE_FX_NONE) {
+        snprintf(name, sizeof(name), "the Vinyl, %d ms apart", gap / 48);
+      } else {
+        snprintf(name, sizeof(name), "kind %d after a Vinyl, %d ms apart",
+                 kinds[k], gap / 48);
+      }
+      DCE_WORST(got, dce_third_run(kinds[k], gap, phase));
+      dce_check(name, "on-off-on", got,
+                DCE_SWITCH);
+    }
+  }
+}
+
+/* A bounced Vinyl track: its take holds no offset, so effects go in and out
+ * of its chain as over any take, live, from a print and in the stem rendered
+ * for export. */
+static void test_dc_edits_bounced(void) {
+  printf("test_dc_edits_bounced\n");
+  static const int32_t kinds[] = {LE_FX_HP_GATE, LE_FX_EQ, LE_FX_OVERDRIVE,
+                                  LE_FX_DRIVE};
+  for (int k = 0; k < 4; ++k) {
+    char name[64];
+    snprintf(name, sizeof(name), "bounced, kind %d", kinds[k]);
+    DCE_WORST(in, dce_bounced_run(kinds[k], 0, 0, phase));
+    dce_check(name, "first", in, DCE_DROP);
+    DCE_WORST(off, dce_bounced_run(kinds[k], 1, 0, phase));
+    /* A Drive off changes the sound itself. */
+    dce_check(name, "off", off,
+              kinds[k] == LE_FX_DRIVE ? DCE_DROP : DCE_SWITCH);
+    if (kinds[k] == LE_FX_DRIVE) continue;
+    const double printed = dce_bounced_run(
+        kinds[k], 1, LE_CACHE_DEFAULT_CAP_BYTES, dce_timings[0]);
+    dce_check(name, "off, printed", printed, DCE_SWITCH);
+  }
+  static float take[DCE_LOOP];
+  le_engine_destroy(dce_bounced(0, take));
+  for (int k = 0; k < DCE_R_SOURCE; ++k) {
+    DCE_WORST(got, dce_render_run(0, 1, k, take, phase));
+    dce_check("bounced, rendered [EQ]", dce_render_names[k], got,
+              k == DCE_R_OFF || k == DCE_R_ON || k == DCE_R_CHAIN_OFF
+                  ? DCE_SWITCH
+                  : DCE_DROP);
+  }
+}
+
+/* An entry's level, a mute and Cut, and the Vinyl's own Drive and Freq. */
+static void test_dc_edits_moves(void) {
+  printf("test_dc_edits_moves\n");
+  for (int k = 0; k < DCE_MOVES; ++k) {
+    DCE_WORST(got, dce_move_run(k, phase));
+    dce_check("lane [V]", dce_move_names[k], got, DCE_SWITCH);
   }
 }

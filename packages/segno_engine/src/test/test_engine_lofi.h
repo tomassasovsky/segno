@@ -152,8 +152,9 @@ static void test_vinyl_drive(void) {
       CHECK(fabs(h1 / cases[c][3] - 1.0) < 0.15);
     } else {
       CHECK(fabs(h1 - cases[c][3]) < 0.005);
-      /* The rectifier's DC stays in, as the Looper X's does (SEG-130). */
-      CHECK(fabs(dc - cases[c][4]) < 0.06 * cases[c][4] + 0.005);
+      /* The Looper X's DC is taken out (SEG-206): the column records it,
+       * and none is left. */
+      CHECK(fabs(dc) < 0.005);
       CHECK(fabs(h2 - cases[c][5]) < 0.06 * cases[c][5] + 0.005);
       CHECK(fabs(h4 - cases[c][6]) < 0.12 * cases[c][6] + 0.002);
     }
@@ -162,7 +163,8 @@ static void test_vinyl_drive(void) {
 }
 
 /* The vinyl adds no latency (SEG-130): at Drive 0 it passes half its
- * input on the same frame, flat to 16 kHz, at every rate. */
+ * input on the same frame, flat to 16 kHz, at every rate. The impulse comes
+ * half a second in, once its high-pass has settled (SEG-206). */
 static void test_vinyl_no_latency(void) {
   printf("test_vinyl_no_latency\n");
   const int rates[3] = {44100, 48000, 96000};
@@ -171,21 +173,22 @@ static void test_vinyl_no_latency(void) {
     float p[LE_FX_PARAMS] = {0};
     p[1] = dyn_setting(LE_FX_VINYL, 1, 251.0);
     p[3] = 0.9f;
-    const int n = 4096;
-    float* in = (float*)calloc((size_t)n, sizeof(float));
-    float* h = (float*)calloc((size_t)n, sizeof(float));
-    in[0] = 1e-3f;
+    const int at = sr / 2, n = 1 << 15;
+    float* in = (float*)calloc((size_t)(at + n), sizeof(float));
+    float* out = (float*)calloc((size_t)(at + n), sizeof(float));
+    const float* h = out + at;
+    in[at] = 1e-3f;
     le_fx_state* fx = dyn_state(LE_FX_VINYL, sr);
     const int lat = le_fx_added_latency(fx, 0, LE_FX_VINYL, sr);
     uint32_t clock = 0;
-    dyn_run(fx, LE_FX_VINYL, p, sr, in, h, NULL, n, &clock);
+    dyn_run(fx, LE_FX_VINYL, p, sr, in, out, NULL, at + n, &clock);
     dyn_free(fx);
     int peak = 0;
     for (int i = 1; i < n; ++i) {
       if (fabsf(h[i]) > fabsf(h[peak])) peak = i;
     }
-    const double at1k = lofi_db(LE_FX_VINYL, p, sr, 1000.0);
-    const double at16k = lofi_db(LE_FX_VINYL, p, sr, 16000.0);
+    const double at1k = eq_measured_db(h, n, 1000.0, sr) + 60.0;
+    const double at16k = eq_measured_db(h, n, 16000.0, sr) + 60.0;
     printf("  %d Hz: latency %d, impulse at %d, 1 kHz %.3f dB, 16 kHz %.3f dB\n",
            sr, lat, peak, at1k, at16k);
     CHECK(lat == 0);
@@ -193,7 +196,7 @@ static void test_vinyl_no_latency(void) {
     CHECK(fabs(at1k + 6.0206) < 0.02);
     CHECK(fabs(at16k - at1k) < 0.1);
     free(in);
-    free(h);
+    free(out);
   }
 }
 
@@ -223,9 +226,9 @@ static void test_vinyl_limiter_release(void) {
   for (int k = 0; k < 3; ++k) {
     const int at = sr / 2 + (int)(want[k][0] * sr) - 240;
     const double a = k == 0 ? 0.2512 : 0.003981;
-    /* Read under a Hann window: once the loud tone stops, the rectifier's
-     * DC moves with the limiter's gain, a slow swing the plain correlation
-     * would mix into the quiet tone. */
+    /* Read under a Hann window: once the loud tone stops, what the 5 Hz
+     * high-pass took out falls away over tens of milliseconds, a slow swing
+     * the plain correlation would mix into the quiet tone. */
     double re = 0.0, im = 0.0, wsum = 0.0;
     for (int i = 0; i < 480; ++i) {
       const double w = 0.5 - 0.5 * cos(2.0 * M_PI * (i + 0.5) / 480.0);
@@ -610,9 +613,8 @@ static void test_lpf_oscillates(void) {
   CHECK(le_fx_entry_free_running(LE_FX_LPF, p, sr));
 }
 
-/* A degrade that does not hold and an LPF under its oscillation point print;
- * a vinyl stays live, its noise up or not: its offset cannot hand over to a
- * print without a thump. */
+/* A vinyl at 0 % noise, a degrade that does not hold and an LPF under its
+ * oscillation point print; with the noise up the lane stays live. */
 static void test_lofi_cache(void) {
   printf("test_lofi_cache\n");
   for (int k = 0; k < 4; ++k) {
@@ -630,7 +632,7 @@ static void test_lofi_cache(void) {
     le_lane_cache_info info;
     le_engine_get_lane_cache(a, 0, 0, &info);
     pump_frames(a, 0.0f, CACHE_SETTLE);
-    if (k <= 1) {
+    if (k == 1) {
       pump_frames(a, 0.0f, CACHE_LOOP);
       le_engine_get_lane_cache(a, 0, 0, &info);
       CHECK(info.state == LE_CACHE_GAVE_UP);
@@ -686,13 +688,13 @@ static void test_lofi_offline_equals_live(void) {
     dyn_free(live);
     dyn_free(off);
   }
-  /* What keeps a chain live: a vinyl, a degrade that holds and is
+  /* What keeps a chain live: vinyl noise, a degrade that holds and is
    * heard, an oscillating LPF (test_lpf_oscillates). */
   float v[LE_FX_PARAMS] = {0};
   le_fx_defaults(LE_FX_VINYL, v);
   CHECK(le_fx_entry_free_running(LE_FX_VINYL, v, 48000));
   v[2] = 0.0f;
-  CHECK(le_fx_entry_free_running(LE_FX_VINYL, v, 48000));
+  CHECK(!le_fx_entry_free_running(LE_FX_VINYL, v, 48000));
   le_fx_defaults(LE_FX_DEGRADE, v);
   /* 50 kHz: not holding at 48 kHz, nor at 96 kHz, where the kernel runs
    * at 48 kHz (SEG-130). */

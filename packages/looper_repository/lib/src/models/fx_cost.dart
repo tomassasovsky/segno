@@ -45,6 +45,13 @@ const List<({int rate, int period})> kFxCostSettings = [
 /// it measured at a setting the Device page offers (44.1, 48 and 96 kHz,
 /// AudioSetupState.sampleRates), the console did run that block. The kinds
 /// whose work depends on the setting are in [kFxSettingCostNs].
+///
+/// The Harmonizer (SEG-85) is not measured on the console yet. On an M4 Pro
+/// (`bench_fx_cpu --table --only harmonizer,octaver,distortion,vinyl,reverb`,
+/// on a loaded machine, so only the readings that agreed) it costs about
+/// 165 ns a frame at 44.1 and 48 kHz and 140 at 88.2 and 96 kHz. The kinds
+/// the console did measure charge up to 5.5 and 6.8 times their reading
+/// there, which puts it at 910 and 950 at most: it charges the larger.
 const Map<TrackEffectType, int> kFxKindCostNs = {
   TrackEffectType.none: 0,
   TrackEffectType.drive: 35,
@@ -72,6 +79,11 @@ const Map<TrackEffectType, int> kFxKindCostNs = {
   TrackEffectType.doubler: 88,
   TrackEffectType.chorus: 78,
   TrackEffectType.wah: 175,
+  // SEG-208's Vocal pitch shift costs a little less than the Wah on an M4
+  // Pro (`bench_fx_cpu --kind`, the p50 of eight in one chain against the
+  // empty chain at 48 kHz: 20 against 23 us a block), so it charges the
+  // Wah's figure until the console measures it.
+  TrackEffectType.vocalPitch: 175,
   TrackEffectType.degrade: 155,
   // SEG-206's Vinyl, matched to the Looper X's captures, does not oversample,
   // so it does the same work a frame at every rate: the largest charge of the
@@ -98,6 +110,7 @@ const Map<TrackEffectType, int> kFxKindCostNs = {
   TrackEffectType.modeDelay: 171,
   TrackEffectType.mod: 110,
   TrackEffectType.roomVerb: 552,
+  TrackEffectType.harmonizer: 950,
 };
 
 /// What the kinds whose work depends on the setting charge, in nanoseconds
@@ -138,7 +151,10 @@ const Map<TrackEffectType, int> kFxKindCostNs = {
 /// --only whammy,studiopitch,octaver`, on a loaded machine) the two cost the
 /// same within the runs' spread, about a third of the octaver's phase
 /// vocoder. The Whammy's figures are its earlier kernel's, on that vocoder,
-/// so both are over-charged until the console measures them.
+/// so both are over-charged until the console measures them. The Dual
+/// Octaver (SEG-207) runs two of those voices a side on one line: 87 ns a
+/// frame there against the Whammy's 72 and the octaver's 189, and it too
+/// still charges its earlier kernel's figures.
 const Map<TrackEffectType, List<int>> kFxSettingCostNs = {
   TrackEffectType.octaver: [1118, 1118, 617, 641, 788, 685, 590, 533],
   TrackEffectType.whammy: [968, 968, 686, 546, 710, 618, 653, 548],

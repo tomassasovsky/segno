@@ -18,7 +18,6 @@
 #include <string.h>
 
 #include "engine_core.h"     /* le_push */
-#include "engine_fx.h"
 #include "engine_heard.h"    /* the heard image (#1713) */
 #include "engine_private.h"  /* le_engine, le_track, le_lane, load/store_i32 */
 #include "rt_alloc.h"        /* le_rt_alloc: the imported live slot */
@@ -383,15 +382,6 @@ int32_t le_engine_export_track_lane_heard(le_engine* engine, int32_t channel,
   return n;
 }
 
-/* A restored take that was recorded through a Vinyl holds its offset with no
- * Vinyl running (le_engine.fx_offset). */
-static void le_note_take_offset(le_engine* e, const float* pcm, int32_t frames,
-                                int32_t stride) {
-  if (le_fx_offset_in(pcm, frames, stride, e->sample_rate)) {
-    atomic_store_explicit(&e->fx_offset.made, 1, memory_order_relaxed);
-  }
-}
-
 int32_t le_engine_import_layer_heard(le_engine* engine, int32_t channel,
                                      int32_t lane, int32_t ordinal,
                                      const float* pcm, int32_t frames) {
@@ -440,7 +430,6 @@ int32_t le_engine_import_layer_heard(le_engine* engine, int32_t channel,
     pl[f] = pcm[2 * f];
     pr[f] = pcm[2 * f + 1];
   }
-  le_note_take_offset(engine, pcm, frames, 2);
   return LE_OK;
 }
 
@@ -501,7 +490,6 @@ int32_t le_engine_import_layer(le_engine* engine, int32_t channel, int32_t lane,
   (void)le_heard_match(engine, channel, lane, ordinal, 0, LE_HEARD_RETIRE);
   le_forget_slot_images(engine, channel); /* #1143: slot content redefined */
   memcpy(ln->pool[ordinal], pcm, (size_t)frames * sizeof(float));
-  le_note_take_offset(engine, pcm, frames, 1);
   /* A fresh slot's tail is already zero, and untouched; only a reused one
    * can hold an older image there. */
   if (frames < want && got == LE_SLOT_REUSED) {

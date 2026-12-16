@@ -195,6 +195,7 @@ static void le_heard_tail_end(le_engine* e, int t) {
                      ? 1.0f
                      : load_f32(&e->a_in_trim_bits[c]);
     d->tempo[l] = e->monitors[c].fx_time.tempo;
+    d->tempo[l].chords_asked = NULL; /* it keeps the chords it has */
   }
   atomic_store_explicit(&d->a_gen, p->gen, memory_order_release);
   const le_command evt = {.code = LE_EVT_HEARD_TAIL,
