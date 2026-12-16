@@ -334,4 +334,65 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testPage('More settings adds the rest of a tab, from tab to tab', (
+    tester,
+  ) async {
+    await openEditor(tester);
+    // Every setting of Drift shows already.
+    expect(find.byKey(const Key('editor_more')), findsNothing);
+    await tapBack(tester);
+    await act(
+      tester,
+      () => rig.settings.chooseAbletonPreset(
+        rig.stored.instruments.single.id,
+        editorSound(
+          'StringStudio',
+          rig.instruments.parametersOfDevice('StringStudio'),
+        ),
+      ),
+    );
+    await openEditor(tester);
+    expect(control('ExcitatorStiffnessKbdMod'), findsNothing);
+    expect(control('GeoExcitatorAbsolute'), findsNothing);
+
+    await tapKey(tester, 'editor_more');
+    expect(find.text('Fewer settings'), findsOneWidget);
+    expect(find.text('Exciter by key'), findsOneWidget);
+    expect(control('ExcitatorStiffnessKbdMod'), findsOneWidget);
+    final fixed = stored('GeoExcitatorAbsolute');
+    await act(
+      tester,
+      () => tester.tap(
+        find.descendant(
+          of: control('GeoExcitatorAbsolute'),
+          matching: find.byType(PanelButton),
+        ),
+      ),
+    );
+    expect(stored('GeoExcitatorAbsolute'), 1 - fixed);
+
+    // The body has nothing more; the tab after it is still open.
+    await tapKey(tester, 'editor_tab_body');
+    expect(find.byKey(const Key('editor_more')), findsNothing);
+    await tapKey(tester, 'editor_tab_filter');
+    expect(control('FilterQFactorEnvMod'), findsOneWidget);
+
+    // A slider dragged when Fewer settings hides it is dropped.
+    final before = stored('FilterQFactorEnvMod');
+    final slider = find.descendant(
+      of: control('FilterQFactorEnvMod'),
+      matching: find.byType(LoopSlider),
+    );
+    final drag = await tester.startGesture(tester.getCenter(slider));
+    await drag.moveBy(const Offset(80, 0));
+    await tester.pump();
+    expect(find.textContaining('heard now'), findsOneWidget);
+    await tapKey(tester, 'editor_more');
+    await drag.up();
+    await tester.pump();
+    expect(find.textContaining('heard now'), findsNothing);
+    expect(control('FilterQFactorEnvMod'), findsNothing);
+    expect(stored('FilterQFactorEnvMod'), before);
+  });
 }

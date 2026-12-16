@@ -1,8 +1,18 @@
 import 'package:segno/instruments/view/analog_editor_layout.dart';
 import 'package:segno/instruments/view/device_editor_layout.dart';
 
-/// Tension's editor: its main settings. The filter, the LFO, unison and
-/// glide are Analog's.
+/// An amount a key or a velocity adds to a setting, -100 % to +100 %.
+EditorControl _amount(String parameter, String label, int column) =>
+    editorSlider(parameter, label, column, EditorUnit.signedPercent);
+
+/// The vibrato's delay and fade-in.
+const _vibratoTime = EditorKnob(0.05, 5, offAtZero: true);
+
+final List<EditorRow> _analogVoiceRows = analogVoiceRows();
+
+/// Tension's editor. The filter, the LFO, unison and glide are Analog's.
+/// The settings of MPE notes change nothing the device plays: they are kept
+/// as stored and not shown.
 final DeviceEditorLayout tensionEditorLayout = DeviceEditorLayout([
   EditorTab('exciter', [
     EditorRow('exciter', [
@@ -22,10 +32,36 @@ final DeviceEditorLayout tensionEditorLayout = DeviceEditorLayout([
       editorSlider('ExcitatorStiffness', 'stiffness', 3, EditorUnit.percent),
       editorSlider('ExcitatorVelocity', 'speed', 4, EditorUnit.percent),
     ]),
-    EditorRow('contact', [
-      editorSlider('GeoExcitatorPosition', 'position', 0, EditorUnit.percent),
-      editorSlider('ExcitatorDamping', 'damping', 1, EditorUnit.percent),
-    ]),
+    EditorRow(
+      'exciterKey',
+      const [],
+      more: [
+        _amount('ExcitatorParameterXKbdMod', 'strength', 2),
+        _amount('ExcitatorStiffnessKbdMod', 'stiffness', 3),
+        _amount('ExcitatorVelocityKbdMod', 'speed', 4),
+      ],
+    ),
+    EditorRow(
+      'exciterVelocity',
+      const [],
+      more: [
+        _amount('ExcitatorParameterXVelMod', 'strength', 2),
+        _amount('ExcitatorStiffnessVelMod', 'stiffness', 3),
+        _amount('ExcitatorVelocityVelMod', 'speed', 4),
+      ],
+    ),
+    EditorRow(
+      'contact',
+      [
+        editorSlider('GeoExcitatorPosition', 'position', 0, EditorUnit.percent),
+        editorSlider('ExcitatorDamping', 'damping', 1, EditorUnit.percent),
+      ],
+      more: [
+        editorCheck('GeoExcitatorAbsolute', 'fixedPosition', 2),
+        _amount('GeoExcitatorKbdModulation', 'positionByKey', 3),
+        _amount('GeoExcitatorVelModulation', 'positionByVelocity', 4),
+      ],
+    ),
     EditorRow('pickup', [
       editorCheck('PickupToggle', 'enabled', 0),
       editorSlider('PickupPosition', 'position', 1, EditorUnit.percent),
@@ -43,6 +79,14 @@ final DeviceEditorLayout tensionEditorLayout = DeviceEditorLayout([
         EditorUnit.percent,
       ),
     ]),
+    EditorRow(
+      'stringKey',
+      const [],
+      more: [
+        _amount('StringDecayKbdMod', 'decay', 0),
+        _amount('StringDampingKbdMod', 'damping', 2),
+      ],
+    ),
     EditorRow('finger', [
       editorCheck('TerminationToggle', 'enabled', 0),
       editorSlider('TerminationFingerForce', 'force', 1, EditorUnit.percent),
@@ -59,6 +103,14 @@ final DeviceEditorLayout tensionEditorLayout = DeviceEditorLayout([
         EditorUnit.percent,
       ),
     ]),
+    EditorRow(
+      'fingerForce',
+      const [],
+      more: [
+        _amount('TerminationFingerForceKbdMod', 'keyboard', 1),
+        _amount('TerminationFingerForceVelMod', 'velocity', 2),
+      ],
+    ),
     EditorRow('damper', [
       editorCheck('DamperToggle', 'enabled', 0),
       editorSlider('DamperMass', 'mass', 1, EditorUnit.percent),
@@ -66,6 +118,26 @@ final DeviceEditorLayout tensionEditorLayout = DeviceEditorLayout([
       editorSlider('DamperVelocity', 'speed', 3, EditorUnit.percent),
       editorSlider('GeoDamperPosition', 'position', 4, EditorUnit.percent),
     ]),
+    EditorRow(
+      'damperKey',
+      const [],
+      more: [
+        _amount('DamperMassKbdMod', 'mass', 1),
+        _amount('DamperStiffnessKbdMod', 'stiffness', 2),
+        _amount('DamperVelocityKbdMod', 'speed', 3),
+        _amount('GeoDamperKbdModulation', 'position', 4),
+      ],
+    ),
+    EditorRow(
+      'damperContact',
+      const [],
+      more: [
+        editorCheck('DamperGated', 'gated', 0),
+        editorSlider('DamperDamping', 'damping', 1, EditorUnit.percent),
+        editorCheck('GeoDamperAbsolute', 'fixedPosition', 3),
+        _amount('GeoDamperVelModulation', 'positionByVelocity', 4),
+      ],
+    ),
   ]),
   EditorTab('filter', [
     EditorRow('filter', [
@@ -85,20 +157,35 @@ final DeviceEditorLayout tensionEditorLayout = DeviceEditorLayout([
       ),
       editorSlider('FilterQFactor', 'resonance', 3, EditorUnit.percent),
     ]),
-    EditorRow('modulation', [
-      editorSlider(
-        'FilterCutoffFrequencyEnvMod',
-        'envToFrequency',
-        0,
-        EditorUnit.signedPercent,
-      ),
-      editorSlider(
-        'FilterCutoffFrequencyLFOMod',
-        'lfoToFrequency',
-        1,
-        EditorUnit.signedPercent,
-      ),
-    ]),
+    EditorRow(
+      'filterKey',
+      const [],
+      more: [
+        _amount('FilterCutoffFrequencyKbdMod', 'frequency', 2),
+        _amount('FilterQFactorKbdMod', 'resonance', 3),
+      ],
+    ),
+    EditorRow(
+      'modulation',
+      [
+        editorSlider(
+          'FilterCutoffFrequencyEnvMod',
+          'envToFrequency',
+          0,
+          EditorUnit.signedPercent,
+        ),
+        editorSlider(
+          'FilterCutoffFrequencyLFOMod',
+          'lfoToFrequency',
+          1,
+          EditorUnit.signedPercent,
+        ),
+      ],
+      more: [
+        _amount('FilterQFactorEnvMod', 'envToResonance', 2),
+        _amount('FilterQFactorLFOMod', 'lfoToResonance', 3),
+      ],
+    ),
     EditorRow('envelope', [
       editorCheck('FilterEnvelopeToggle', 'enabled', 0),
       editorSlider(
@@ -124,7 +211,40 @@ final DeviceEditorLayout tensionEditorLayout = DeviceEditorLayout([
         knob: analogEnvelopeTime,
       ),
     ]),
+    EditorRow(
+      'envelopeVelocity',
+      const [],
+      more: [
+        editorSlider(
+          'FilterEnvelopeAttackMod',
+          'attack',
+          1,
+          EditorUnit.percent,
+        ),
+        editorSlider('FilterEnvelopeAmpMod', 'amount', 2, EditorUnit.percent),
+      ],
+    ),
     analogLfoRow('lfo', 'LFO'),
+    EditorRow(
+      'lfoStart',
+      const [],
+      more: [
+        editorSlider(
+          'LFODelay',
+          'delay',
+          0,
+          EditorUnit.seconds,
+          knob: const EditorKnob(0.2, 5, offAtZero: true),
+        ),
+        editorSlider(
+          'LFOFadeIn',
+          'fadeIn',
+          1,
+          EditorUnit.seconds,
+          knob: const EditorKnob(0.2, 5),
+        ),
+      ],
+    ),
   ]),
   EditorTab('body', [
     EditorRow('body', [
@@ -150,15 +270,92 @@ final DeviceEditorLayout tensionEditorLayout = DeviceEditorLayout([
     ]),
   ]),
   EditorTab('voice', [
-    EditorRow('voices', [
-      editorSlider('BodyLevel', 'volume', 0, EditorUnit.percent),
-      editorPicker('Polyphony', 'voiceCount', 1, options: analogVoiceCounts),
+    EditorRow(
+      'voices',
+      [
+        editorSlider('BodyLevel', 'volume', 0, EditorUnit.percent),
+        editorPicker('Polyphony', 'voiceCount', 1, options: analogVoiceCounts),
+      ],
+      more: [
+        editorSelector(
+          'KeyboardPriority',
+          'notePriority',
+          2,
+          namedOptions(const ['high', 'low', 'last']),
+        ),
+        editorSlider(
+          'KeyboardStretch',
+          'stretch',
+          3,
+          EditorUnit.percentFromMiddle,
+        ),
+        editorSlider('KeyboardError', 'tuningError', 4, EditorUnit.percent),
+      ],
+    ),
+    _analogVoiceRows[0].withMore([
+      editorSlider('KeyboardUnisonDelay', 'delay', 3, EditorUnit.percent),
     ]),
-    ...analogVoiceRows(),
-    EditorRow('pitch', [
-      editorStepper('Octave', 'octave', 0, EditorUnit.count),
-      editorStepper('Transpose', 'transpose', 1, EditorUnit.semitones),
-      editorSlider('KeyboardFineTune', 'detune', 2, EditorUnit.centsFromMiddle),
+    _analogVoiceRows[1].withMore([
+      editorCheck('PortamentoProportional', 'proportional', 2),
+      editorCheck('PortamentoLegato', 'legato', 3),
     ]),
+    EditorRow(
+      'pitch',
+      [
+        editorStepper('Octave', 'octave', 0, EditorUnit.count),
+        editorStepper('Transpose', 'transpose', 1, EditorUnit.semitones),
+        editorSlider(
+          'KeyboardFineTune',
+          'detune',
+          2,
+          EditorUnit.centsFromMiddle,
+        ),
+      ],
+      more: [
+        editorStepper(
+          'PitchBendRange',
+          'pitchBendRange',
+          3,
+          EditorUnit.semitones,
+        ),
+      ],
+    ),
+    EditorRow(
+      'vibrato',
+      const [],
+      more: [
+        editorCheck('VibratoToggle', 'enabled', 0),
+        editorSlider(
+          'VibratoSpeed',
+          'rate',
+          1,
+          EditorUnit.hertz,
+          knob: const EditorKnob(0.25, 10, linear: true),
+        ),
+        editorSlider('VibratoAmount', 'amount', 2, EditorUnit.percent),
+        editorSlider('VibratoModWheel', 'modWheel', 3, EditorUnit.percent),
+        editorSlider('VibratoError', 'variation', 4, EditorUnit.percent),
+      ],
+    ),
+    EditorRow(
+      'vibratoStart',
+      const [],
+      more: [
+        editorSlider(
+          'VibratoDelay',
+          'delay',
+          0,
+          EditorUnit.seconds,
+          knob: _vibratoTime,
+        ),
+        editorSlider(
+          'VibratoFadeIn',
+          'fadeIn',
+          1,
+          EditorUnit.seconds,
+          knob: _vibratoTime,
+        ),
+      ],
+    ),
   ]),
 ]);
