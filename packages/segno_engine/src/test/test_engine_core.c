@@ -6915,6 +6915,47 @@ static void test_capture_viz_settles_over_master(void) {
   le_engine_destroy(e);
 }
 
+/* While it records, a take over a master draws where it plays in the loop
+ * (SEG-202): pressed half way, it starts half way and wraps at the loop top,
+ * and closing it moves nothing. [off] is the record offset. */
+static void cap_viz_over_master_case(int off) {
+  le_engine* e = tg_make_engine_cap(1000, 100000);
+  float viz[LE_VIZ_POINTS];
+  if (off > 0) {
+    CHECK(le_engine_set_record_offset(e, off) == LE_OK);
+    drain(e);
+  }
+  tg_record_defining_loop(e, 4000);
+  le_snapshot s;
+  le_engine_get_snapshot(e, &s);
+  tg_advance(e, 2000 - s.master_position_frames);
+  le_engine_record(e, 1);
+  tg_feed(e, 0.8f, 1000); /* loop frames 2000..3000, less the offset */
+  CHECK(cap_viz_read(e, 1, viz) == LE_VIZ_POINTS);
+  const int shift = off * LE_VIZ_POINTS / 4000;
+  CHECK(viz[0] == 0.0f);
+  CHECK(viz[230 - shift] == 0.0f);
+  CHECK(fabsf(viz[280 - shift] - 0.8f) < 1e-6f);
+  CHECK(fabsf(viz[360 - shift] - 0.8f) < 1e-6f);
+  CHECK(viz[410 - shift] == 0.0f);
+
+  tg_feed(e, 0.0f, 1200); /* past the loop top, silent */
+  tg_feed(e, 0.4f, 1000); /* loop frames 200..1200 */
+  cap_viz_read(e, 1, viz);
+  CHECK(fabsf(viz[80 - shift] - 0.4f) < 1e-6f);
+  CHECK(viz[200] == 0.0f);
+  CHECK(fabsf(viz[300 - shift] - 0.8f) < 1e-6f);
+  CHECK(viz[450] == 0.0f);
+
+  le_engine_destroy(e);
+}
+
+static void test_capture_viz_over_master_follows_loop(void) {
+  printf("test_capture_viz_over_master_follows_loop\n");
+  cap_viz_over_master_case(0);
+  cap_viz_over_master_case(400);
+}
+
 /* A Sync take over a primary grows past one cycle and snaps up to two: its
  * shape still lands where its audio plays. */
 static void test_capture_viz_settles_auto_multiple(void) {
@@ -33112,6 +33153,33 @@ static void fold_arm_at(le_engine* e, int32_t at) {
   CHECK(s.tracks[1].pending == 1);
 }
 
+/* A Sync take has no end of its own: its buckets span one loop from the loop
+ * top, then two once it runs past it, each frame staying at its place. */
+static void test_capture_viz_sync_take_follows_loop(void) {
+  printf("test_capture_viz_sync_take_follows_loop\n");
+  le_engine* e = fold_make_engine(4000, 100000);
+  float viz[LE_VIZ_POINTS];
+  le_snapshot s;
+  fold_arm_at(e, 2000);
+  tg_feed(e, 0.8f, 1000);
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.tracks[1].state == LE_TRACK_RECORDING);
+  CHECK(s.tracks[1].capture_target_frames == 0);
+  CHECK(cap_viz_read(e, 1, viz) == LE_VIZ_POINTS);
+  CHECK(viz[230] == 0.0f);
+  CHECK(fabsf(viz[300] - 0.8f) < 1e-6f);
+  CHECK(viz[410] == 0.0f);
+
+  tg_feed(e, 0.0f, 2000); /* frame 5000 from the loop top: two loops now */
+  cap_viz_read(e, 1, viz);
+  CHECK(viz[115] == 0.0f);
+  CHECK(fabsf(viz[150] - 0.8f) < 1e-6f);
+  CHECK(viz[210] == 0.0f);
+  CHECK(viz[300] == 0.0f);
+
+  le_engine_destroy(e);
+}
+
 /* How many of dst[from, to) are [v]. */
 static int fold_count(const float* dst, int from, int to, float v) {
   int n = 0;
@@ -41460,6 +41528,8 @@ int main(void) {
   SHARD(test_capture_viz_target_take);
   SHARD(test_capture_viz_settles_defining_take);
   SHARD(test_capture_viz_settles_over_master);
+  SHARD(test_capture_viz_over_master_follows_loop);
+  SHARD(test_capture_viz_sync_take_follows_loop);
   SHARD(test_capture_viz_settles_auto_multiple);
   SHARD(test_analysis_chooses_bars);
   SHARD(test_analysis_no_beat);
