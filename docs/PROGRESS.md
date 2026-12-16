@@ -272,7 +272,8 @@ rules follow the Looper X.
 - By time each runs on a cycle of its own on the engine clock, as the Tremolo
   does, so neither the tempo nor a loop top moves it (`le_clock_cycles`,
   `le_fx_own_beat`). A moved speed goes on from where the cycle is and is back
-  on the clock within about two seconds, longer for slow cycles.
+  on the clock within a few seconds, longer for slow cycles. The Slicer gets
+  there only by running faster and the Pumper only slower.
 - The Pumper's dip keeps the shape it has at 120 BPM. The Slicer's long steps
   can pass the input in the patterns that reach back more than a second.
 - Tests: `test_engine_rhythmic.h`, "Set by time".

@@ -1508,7 +1508,7 @@ static void test_clock_cycles_speed_move(void) {
     fx->clock = (uint32_t)i;
     double speed;
     const double hz = i < at ? 1.3 : 2.9;
-    const double c = le_clock_cycles(fx, 0, hz, RH_SR, &speed);
+    const double c = le_clock_cycles(fx, 0, hz, RH_SR, LE_SLIDE_SHORT, &speed);
     /* The whole cycles are the new speed's; the phase is not moved. */
     double off = c - (last + speed);
     if (i == at) off -= floor(off + 0.5);
@@ -1525,8 +1525,7 @@ static void test_clock_cycles_speed_move(void) {
 }
 
 /* A speed moved while it plays, as a dragged slider moves it: the Pumper's
- * ducks stay apart (none is doubled or dropped), and the Slicer makes no
- * step in a slow ramp but its own slices'. */
+ * ducks stay apart (none is doubled or dropped). */
 static void test_pumper_time_drag_keeps_its_ducks(void) {
   printf("test_pumper_time_drag_keeps_its_ducks\n");
   const int n = RH_SR * 6;
@@ -1565,6 +1564,153 @@ static void test_pumper_time_drag_keeps_its_ducks(void) {
   CHECK(most < RH_SR * 2 / 3);   /* 1.5 Hz */
   dyn_free(fx);
   free(g);
+}
+
+/* [type]'s output at [sr] on a tone (the Pumper's gain on a constant 1) for
+ * [n] frames from clock [from], setting [k] of [p] dragged from [a] to [b]
+ * over the first [drag] frames, a move every 10 ms: the most it steps in a
+ * frame, and in [*dry] the frames that are the input. */
+static float rh_drag_step(int32_t type, const float* p, int sr, int k, float a,
+                          float b, int drag, int n, uint32_t from, int* dry) {
+  static int32_t types[LE_FX_MAX];
+  static float params[LE_FX_MAX][LE_FX_PARAMS];
+  for (int s = 0; s < LE_FX_MAX; ++s) types[s] = LE_FX_NONE;
+  types[0] = type;
+  memcpy(params[0], p, sizeof(params[0]));
+  le_fx_state* fx = rh_state(type, NULL, sr);
+  fx->clock = from;
+  params[0][k] = a;
+  if (type == LE_FX_PUMPER) le_fx_pumper_seed_settled(fx, 0, params[0], sr);
+  const int move = sr / 100;
+  float last = 0.0f;
+  float worst = 0.0f;
+  *dry = 0;
+  for (int i = 0; i < n; ++i) {
+    /* A second as it was set, then the drag. */
+    const int at = i - sr;
+    if (at >= 0 && at % move == 0) {
+      params[0][k] = at >= drag ? b : a + (b - a) * (float)at / (float)drag;
+    }
+    fx->clock = from + (uint32_t)i;
+    const float x =
+        type == LE_FX_PUMPER
+            ? 1.0f
+            : 0.5f * (float)sin(2.0 * 3.14159265358979 * 100.3 * (double)i /
+                                (double)sr);
+    float l = x;
+    float r = -x;
+    fx_apply_chain(fx, sr, sr, &l, &r, 1, types, params, NULL);
+    if (i > 0) worst = fmaxf(worst, fabsf(l - last));
+    if (x != 0.0f && l == x) ++*dry;
+    last = l;
+  }
+  dyn_free(fx);
+  return worst;
+}
+
+/* The Slicer by time never starts a step again in its fade, which clicks:
+ * not where its count folds, nor while its time is dragged an hour into a
+ * run; and no drag makes it pass its input. */
+static void test_slicer_time_does_not_click(void) {
+  printf("test_slicer_time_does_not_click\n");
+  static const int kSr[3] = {44100, 48000, 192000};
+  float worst = 0.0f;
+  int dry;
+  for (int r = 0; r < 3; ++r) {
+    for (int k = 0; k < 40; ++k) {
+      const float v = 0.35f + 0.005f * (float)k;
+      const float p[LE_FX_PARAMS] = {0.0f, k % 2 ? 0.5f : 0.625f, 1.0f, 1.0f,
+                                     v};
+      const double ms = 10.0 * pow(99.0, (double)v);
+      const double fold = 1536.0 * floor(ms * kSr[r] / 1000.0 + 0.5);
+      /* The scale of the sample rate: a fade's and the tone's steps. */
+      const float d = rh_drag_step(LE_FX_SLICER, p, kSr[r], 4, v, v, 1,
+                                   kSr[r] * 3 / 2, (uint32_t)(fold - kSr[r]),
+                                   &dry);
+      worst = fmaxf(worst, d * (float)kSr[r] / 48000.0f);
+    }
+  }
+  printf("  the most it steps over a fold: %.4f\n", (double)worst);
+  CHECK(worst < 0.03f);
+  static const double kMs[6][2] = {{200, 240}, {400, 480}, {800, 960},
+                                   {500, 950}, {900, 700}, {20, 12}};
+  worst = 0.0f;
+  int most = 0;
+  for (int k = 0; k < 6; ++k) {
+    for (int c = 0; c < 12; ++c) {
+      /* A triplet's AABB reaches two letters back: past the ring from 500
+       * ms, as its note does. */
+      const int triplet = c % 2 == 0 && kMs[k][0] < 500 && kMs[k][1] < 500;
+      const float p[LE_FX_PARAMS] = {0.0f, triplet ? 0.625f : 0.5f, 1.0f, 1.0f};
+      const uint32_t from = (uint32_t)(RH_SR * 3600.0 + 7919.0 * c);
+      const float d = rh_drag_step(
+          LE_FX_SLICER, p, RH_SR, 4, dyn_setting(LE_FX_SLICER, 4, kMs[k][0]),
+          dyn_setting(LE_FX_SLICER, 4, kMs[k][1]),
+          c < 6 ? RH_SR * 3 : RH_SR / 50, RH_SR * 9, from, &dry);
+      worst = fmaxf(worst, d);
+      if (dry > most) most = dry;
+    }
+  }
+  printf("  dragged: steps %.4f at most, %d dry frames\n", (double)worst,
+         most);
+  CHECK(worst < 0.03f);
+  CHECK(most <= 4);
+}
+
+/* A slow Pumper's speed moved: no duck lands on the one before it, which
+ * would step its gain. */
+static void test_pumper_time_move_does_not_step(void) {
+  printf("test_pumper_time_move_does_not_step\n");
+  static const double kHz[4][2] = {{0.6, 0.45}, {0.2, 0.3}, {0.45, 0.6},
+                                   {2.0, 3.0}};
+  const float p[LE_FX_PARAMS] = {0.3f, 1.0f, 1.0f};
+  for (int k = 0; k < 4; ++k) {
+    const float a = dyn_setting(LE_FX_PUMPER, 3, kHz[k][0]);
+    const float b = dyn_setting(LE_FX_PUMPER, 3, kHz[k][1]);
+    int dry;
+    const float still = fmaxf(
+        rh_drag_step(LE_FX_PUMPER, p, RH_SR, 3, a, a, 1, RH_SR * 15, 0, &dry),
+        rh_drag_step(LE_FX_PUMPER, p, RH_SR, 3, b, b, 1, RH_SR * 15, 0, &dry));
+    float worst = 0.0f;
+    for (int c = 0; c < 8; ++c) {
+      worst = fmaxf(worst, rh_drag_step(LE_FX_PUMPER, p, RH_SR, 3, a, b, 1,
+                                        RH_SR * 15, 30011u * (uint32_t)c,
+                                        &dry));
+    }
+    printf("  %.2f to %.2f Hz: steps %.4f at most (still %.4f)\n", kHz[k][0],
+           kHz[k][1], (double)worst, (double)still);
+    /* The first compares the gain of the constant with 0. */
+    CHECK(worst < 2.0f * still + 1e-3f);
+  }
+}
+
+/* Set to its note and back to a time at another speed, a kind is on the
+ * clock at once, as a render that starts there has it. */
+static void test_rhythmic_time_forgets_its_cycle_on_note(void) {
+  printf("test_rhythmic_time_forgets_its_cycle_on_note\n");
+  le_fx_state* fx = rh_state(LE_FX_PUMPER, NULL, RH_SR);
+  static int32_t types[LE_FX_MAX];
+  static float params[LE_FX_MAX][LE_FX_PARAMS];
+  for (int s = 0; s < LE_FX_MAX; ++s) types[s] = LE_FX_NONE;
+  for (int k = 0; k < 3; ++k) {
+    static const int32_t kinds[3] = {LE_FX_PUMPER, LE_FX_SLICER, LE_FX_LPF};
+    static const int mode[3] = {2, 3, 4};
+    dyn_free(fx);
+    fx = rh_state(kinds[k], NULL, RH_SR);
+    types[0] = kinds[k];
+    le_fx_defaults(kinds[k], params[0]);
+    if (kinds[k] == LE_FX_LPF) params[0][0] = 0.6f;
+    for (int i = 0; i < 3000; ++i) {
+      params[0][mode[k]] = i < 1000 || i >= 2000 ? 1.0f : 0.0f;
+      params[0][mode[k] + 1] = i < 1000 ? 0.5f : 0.63f;
+      fx->clock = (uint32_t)(i + 77777);
+      float l = 0.1f;
+      float r = -l;
+      fx_apply_chain(fx, RH_SR, RH_SR, &l, &r, 1, types, params, NULL);
+      if (i >= 2000) CHECK(fx->lfo[0][0] == 0.0f);
+    }
+  }
+  dyn_free(fx);
 }
 
 /* By time, no slice reaches past the line at 10 ms in any pattern, nor at
@@ -1768,4 +1914,7 @@ static void run_rhythmic_tests(void) {
   test_clock_cycles_speed_move();
   test_pumper_time_drag_keeps_its_ducks();
   test_slicer_time_plays_no_dry_slice();
+  test_slicer_time_does_not_click();
+  test_pumper_time_move_does_not_step();
+  test_rhythmic_time_forgets_its_cycle_on_note();
 }

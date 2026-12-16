@@ -481,9 +481,13 @@ int le_fx_lfo_relocking(const le_fx_state* fx, int slot, int32_t type);
  * offset, which this advances (once per frame: call it once per slot per
  * sample). [*speed] is the cycles it runs a frame, the relock's slide
  * included. A rate move keeps the phase; the whole cycles are the new
- * rate's. */
+ * rate's. [slide] is the way it may slide back: LE_SLIDE_SHORT, or only
+ * faster or only slower than its rate, which can take twice as long. */
+#define LE_SLIDE_SHORT 0
+#define LE_SLIDE_FASTER 1
+#define LE_SLIDE_SLOWER 2
 double le_clock_cycles(le_fx_state* fx, int slot, double rate, int sr,
-                       double* speed);
+                       int slide, double* speed);
 
 /* Seeds chain slot [slot]'s enable-crossfade runtime SETTLED at enabled so a
  * freshly created (zeroed) le_fx_state does not fade in on first use. Call

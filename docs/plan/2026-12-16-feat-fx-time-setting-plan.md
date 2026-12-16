@@ -63,7 +63,7 @@ Two things sound different in Time, and both are the effect's own nature:
 - **The Pumper's recovery** is drawn for 120 BPM. At another tempo, pressing
   Time keeps the speed and changes the shape of the dip slightly.
 - **The Slicer's long steps** go partly dry: the backwards patterns (`<`) from
-  about 500 ms, ABcccc from 667 ms. A note that long does the same today.
+  about 500 ms, the triplet steps too, ABcccc from 667 ms. A note that long does the same today.
 
 ### What the engine does
 
@@ -91,7 +91,9 @@ instead of the song's:
 - The cycle runs on the engine clock, as the Tremolo's and the Echo's do
   (`le_clock_lfo`). It does not stop or restart at a loop top, a tempo change
   or a switch-on. A new speed goes on from where the cycle is, then slides back
-  to the clock within about two seconds.
+  to the clock within a few seconds. The Slicer only speeds up to get there, so a
+  long step never outgrows its line, and the Pumper only slows down, so no dip
+  lands on the one before it. Back on Note, the cycle is forgotten.
 - Those effects need whole cycles counted, which `le_clock_lfo` drops. So its
   count becomes a shared function that returns the cycles and the speed of the
   frame, and `le_clock_lfo` returns that function's fraction.

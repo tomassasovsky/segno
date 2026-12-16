@@ -642,6 +642,9 @@ typedef struct le_fx_lx_beat {
   double next;
   double jump;    /* how far the beat left its line at the last frame */
   float line_qpf; /* the tempo the block's line is drawn at */
+  int32_t source; /* LE_LX_SONG or LE_LX_OWN, 0 for none yet */
+  double cycles;  /* LE_LX_OWN: the cycles it was at, */
+  double speed;   /* and those it moved a frame */
 } le_fx_lx_beat;
 
 /* A slot's Pumper or Slicer runtime (fx_pumper_process, fx_slicer_process):
