@@ -1054,7 +1054,9 @@ class FxNoteTime {
     final quarterMs = 60000 / ((bpm > 0 ? bpm : 120) * 4 / tsDen);
     var ms = quarters[at] * quarterMs;
     final longest = params[time].atMax;
-    while (halves && ms > longest) {
+    // A length a hair over plays at the longest: the effect cuts it to whole
+    // frames first.
+    while (halves && ms > longest + .01) {
       ms /= 2;
     }
     // A hair up first: a length that is whole can compute as just under it.

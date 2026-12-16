@@ -2051,6 +2051,8 @@ void main() {
       expect(delayMs(14), closeTo(750, .01)); // 3/4: 1500
       expect(delayMs(19), closeTo(1000, .01)); // 8/4: 4000
       expect(delayMs(12, bpm: 100), closeTo(600, .01)); // 1200
+      // 7/8 at 104.9998 is 1000.002 ms, 48000 whole frames.
+      expect(delayMs(15, bpm: 104.9998 * 2), closeTo(1000, .01));
     });
 
     test("a voice's note is cut to whole ms and stops at the longest", () {

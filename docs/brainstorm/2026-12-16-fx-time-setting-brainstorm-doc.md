@@ -24,7 +24,7 @@ The owner wants it for three things:
 
 ## Why This Approach
 
-Looked at: Boss RC-505mkII, RC-600 and SL-2, Eventide H90, Strymon TimeLine and
+Looked at: Boss RC-505mkII, RC-600 and SL-2, Eventide H90, TimeLine and
 Mobius, Line 6 Helix, Fractal FM3 and Ableton Live.
 
 - Nearly all show a delay's time in ms. LFO speeds are mostly in Hz. Slicers

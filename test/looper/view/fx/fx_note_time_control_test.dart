@@ -4,12 +4,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tempo_cubit.dart';
 import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/looper/view/fx/fx_editor_parts.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 
 import '../../../helpers/helpers.dart';
+
+class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
+    implements LooperBloc;
 
 class _MockTempoCubit extends MockCubit<TempoState> implements TempoCubit;
 
@@ -30,20 +34,25 @@ void main() {
     Future<void> pump(
       WidgetTester tester, {
       TempoState tempo = const TempoState(),
-      double width = 250,
+      LooperState looper = const LooperState(),
     }) {
+      final bloc = _MockLooperBloc();
+      when(() => bloc.state).thenReturn(looper);
       final cubit = _MockTempoCubit();
       when(() => cubit.state).thenReturn(tempo);
       return tester.pumpApp(
-        BlocProvider<TempoCubit>.value(
-          value: cubit,
+        MultiBlocProvider(
+          providers: [
+            BlocProvider<LooperBloc>.value(value: bloc),
+            BlocProvider<TempoCubit>.value(value: cubit),
+          ],
           child: Center(
             child: StatefulBuilder(
               builder: (context, setState) => FxEntryParamControl(
                 effect: effect,
                 index: 0,
                 labelKey: 'delay_time',
-                width: width,
+                width: 250,
                 onParam: (param, value) => setState(() {
                   writes.add((param, value));
                   effect = effect.copyWith(
@@ -85,6 +94,40 @@ void main() {
       expect(find.byType(LoopSlider), findsOneWidget);
       expect(find.byKey(list), findsNothing);
       expect(find.text('600 ms'), findsOneWidget);
+    });
+
+    testWidgets("Time takes the length at the playing loop's own tempo", (
+      tester,
+    ) async {
+      effect = effect.copyWith(params: [...effect.params]..[0] = 9 / 19);
+      // Four beats in 1.8 s, recorded freely against 120 BPM.
+      await pump(
+        tester,
+        tempo: const TempoState(bpm: 120),
+        looper: const LooperState(
+          status: EngineStatus(sampleRate: 48000),
+          transport: TransportState(
+            tempoBpm: 120,
+            masterLengthFrames: 86400,
+            loopBeats: 4,
+            loopBars: 1,
+          ),
+          tracks: [Track(state: TrackState.playing)],
+        ),
+      );
+
+      await tester.tap(find.byKey(time));
+      await tester.pump();
+
+      expect(ms(), closeTo(450, .01));
+    });
+
+    testWidgets('the slider reads its time aloud', (tester) async {
+      effect = effect.copyWith(params: [...effect.params]..[9] = 1);
+      await pump(tester);
+
+      final slider = tester.widget<LoopSlider>(find.byType(LoopSlider));
+      expect(slider.semanticValueBuilder!(1), '1000 ms');
     });
 
     testWidgets('Time while on Time keeps the time that was set', (

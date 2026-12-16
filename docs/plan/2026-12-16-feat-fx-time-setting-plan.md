@@ -81,8 +81,8 @@ shorter than the new table, so it reads as Note.
 
 The **delays** take the time directly. The mode delay runs its kernel at the
 quarter note with a beat of exactly the time set
-(`spb = round(ms * rate / 1000)`). The kernel's own free time is not used: it
-is half of what its comment says and loses a frame on many times. The
+(`spb = round(ms * rate / 1000)`). Its unsynced time is not used: it
+loses a frame on many times. The
 Harmonizer's kernel takes ms already (`le_harm_delay_ms`).
 
 The **cycle effects** take a position and a speed. In Time they get their own
@@ -108,7 +108,7 @@ instead of the song's:
 - **Captures, bounces and exported plugins** already carry the engine clock for
   the Tremolo, so the cycle renders where it was heard with nothing new logged.
 - **Segno-only controls.** `FxModuleBuild.params` holds preset keys, and saved
-  chains are recognised by them (`fxLegacyEntryVariant`). The new parameters
+  chains are told apart by them (`fxLegacyEntryVariant`). The new parameters
   are not preset keys, so they come from a table by kind, `fxNoteTimes`: each
   note's parameter, its choice and the notes' lengths. The time is always the
   parameter after the choice. An entry that shows the note shows both after it.
@@ -117,7 +117,8 @@ instead of the song's:
   single-effect editor calls it too, which it does not today.
 - **The copy** is one pure function in `looper_repository` beside
   `fxEntryWithSettings`, with one table of note lengths. It takes the entry, the
-  BPM and the time signature: the engine's quarter runs at `bpm * 4 / den`, and
+  BPM and the time signature. The BPM is the playing loop's own where it has a
+  grid (`LooperState.loopBpm`), else the song's. The engine's quarter runs at `bpm * 4 / den`, and
   the Pumper's Bar is `num * 4 / den` quarters. The view passes what
   `TempoCubit` holds. It writes the time before the choice, since each write
   reaches the engine on its own.

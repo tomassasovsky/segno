@@ -271,7 +271,11 @@ class _NoteTimeControl extends StatelessWidget {
       // The time first: each write is heard on its own.
       onParam(
         time.time,
-        time.settingOfNote(effect, bpm: tempo.bpm, tsDen: tempo.tsDen),
+        time.settingOfNote(
+          effect,
+          bpm: context.read<LooperBloc>().state.loopBpm ?? tempo.bpm,
+          tsDen: tempo.tsDen,
+        ),
       );
     }
     onParam(time.choice, way.toDouble());
@@ -325,6 +329,8 @@ class _NoteTimeControl extends StatelessWidget {
                     value: value,
                     width: width,
                     semanticLabel: label,
+                    semanticValueBuilder: (v) =>
+                        l10n.fxParamValueText(param, v),
                     onChanged: (v) => onParam(shown, v),
                     onDoubleTap: () => onParam(shown, param.defaultValue),
                   ),
