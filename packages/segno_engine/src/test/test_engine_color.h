@@ -545,7 +545,7 @@ static void test_degrade_at_96k_sounds_as_48k(void) {
   }
   /* the dry path's delay is the reported latency */
   le_fx_state* fx = dyn_state(LE_FX_DEGRADE, 96000);
-  const int lat = le_fx_added_latency(fx, 0, LE_FX_DEGRADE, 96000);
+  const int lat = added_latency(fx, 0, LE_FX_DEGRADE, 96000);
   dyn_free(fx);
   enum { M = 256 };
   float x[M] = {0}, y[M];
@@ -570,7 +570,7 @@ static void test_degrade_at_96k_sounds_as_48k(void) {
   printf("  latency %d, the dry comes %d late\n", lat, best);
   CHECK(lat > 0 && abs(best - lat) <= 1);
   fx = dyn_state(LE_FX_DEGRADE, 48000);
-  CHECK(le_fx_added_latency(fx, 0, LE_FX_DEGRADE, 48000) == 0);
+  CHECK(added_latency(fx, 0, LE_FX_DEGRADE, 48000) == 0);
   dyn_free(fx);
 }
 
@@ -863,7 +863,7 @@ static void test_fx_warms_up_on_its_input_choice(void) {
       for (int chosen = 0; chosen < 2; ++chosen) {
         le_fx_state* fx = dyn_state(type, COLOR_SR);
         if (mode == LE_FX_CHAN_IN_LEFT && chosen == 0) {
-          warm += le_fx_added_latency(fx, 0, type, COLOR_SR) > 0;
+          warm += added_latency(fx, 0, type, COLOR_SR) > 0;
         }
         fx->clocked = 1;
         fx->chan_any = 1;

@@ -6,7 +6,8 @@ import 'package:looper_repository/looper_repository.dart';
 ///
 /// The Harmonizer lists only the controls its mode reads: the key, the scale
 /// and the voices' scale intervals in Scale, the chord's source and their
-/// chord intervals in Auto.
+/// chord intervals in Auto. Tightness is listed where [controls] has it, in
+/// the Vocal Tuner Rack.
 /// Its voices come before the levels and the equaliser, so what it sings is
 /// above how it is mixed.
 ///
@@ -24,6 +25,7 @@ import 'package:looper_repository/looper_repository.dart';
     'harm_mode',
     if (scale) ...['harm_key', 'harm_scale'] else 'harm_source',
     'harm_stereo',
+    if (controls.keys.contains('tightness')) 'tightness',
     for (final voice in const ['voice_1', 'voice_2']) ...[
       voice,
       if (scale) '${voice}_interval' else '${voice}_chord_interval',

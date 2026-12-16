@@ -48,8 +48,8 @@ const _param = FxParamTarget(
   param: 0,
 );
 
-/// A Drum Rack Reverb's ER room on track 0: positions 4 to 15 of the kind's
-/// 16, shown as the rack's 12 rooms.
+/// A Drum Rack Reverb's ER room on track 0: positions 4 to 18 of the kind's
+/// 19, shown as the rack's 15 rooms.
 const _room = FxParamTarget(
   address: FxAddress(stage: FxStage.track),
   slotId: 'reverb',
@@ -75,7 +75,7 @@ double _roomPosition(LooperRepository looper) =>
         .whereType<BuiltInEffect>()
         .firstWhere((e) => e.slotId == 'reverb')
         .params[2] *
-    15;
+    18;
 
 /// A voice's scale interval of a Harmonizer on track 0, which the rack editor
 /// hides while the Harmonizer is in Auto.
@@ -1514,7 +1514,7 @@ void main() {
     },
   );
   check(
-    "an expression pedal sweeps a Reverb over the rack's 12 ER rooms",
+    "an expression pedal sweeps a Reverb over the rack's 15 ER rooms",
     ExternalJackSetup(
       type: ExternalJackType.expression,
       expression: ExternalExpressionSetup(
@@ -1532,7 +1532,7 @@ void main() {
         ..sample(0, kind: PedalCtrlKind.expression)
         ..sample(255, kind: PedalCtrlKind.expression)
         ..settle();
-      expect(_roomPosition(looper), closeTo(15, 1e-3));
+      expect(_roomPosition(looper), closeTo(18, 1e-3));
       r
         ..sample(0, kind: PedalCtrlKind.expression)
         ..settle();
@@ -1540,7 +1540,7 @@ void main() {
     },
   );
   check(
-    "a MIDI value lands a Reverb on one of the rack's 12 ER rooms",
+    "a MIDI value lands a Reverb on one of the rack's 15 ER rooms",
     ExternalJackSetup.empty,
     (r) {
       expect(
@@ -1553,13 +1553,13 @@ void main() {
           target: _room.canonicalString(),
           behavior: MidiBehavior.continuous,
         )
-        // The knob picks up at the room's own setting, 5 of the 11 steps.
-        ..midiValue(58);
+        // The knob picks up at the room's own setting, 5 of the 14 steps.
+        ..midiValue(45);
       expect(_roomPosition(looper), closeTo(9, 1e-3));
-      r.midiValue(71); // 71 / 127 x 11 = 6.1: the seventh room
-      expect(_roomPosition(looper), closeTo(10, 1e-3));
+      r.midiValue(64); // 64 / 127 x 14 = 7.1: the eighth room
+      expect(_roomPosition(looper), closeTo(11, 1e-3));
       r.midiValue(127);
-      expect(_roomPosition(looper), closeTo(15, 1e-3));
+      expect(_roomPosition(looper), closeTo(18, 1e-3));
     },
   );
   check(

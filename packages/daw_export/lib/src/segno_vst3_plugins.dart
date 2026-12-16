@@ -157,6 +157,7 @@ const Map<int, SegnoPlugin> segnoPlugins = {
       SegnoParameter('High q'),
       SegnoParameter('High cut', defaultValue: 1),
       SegnoParameter('Layout', steps: 2, defaultValue: 0.5),
+      SegnoParameter('Dub mid freq', defaultValue: 0.5),
     ],
   ),
   10: SegnoPlugin(
@@ -302,7 +303,7 @@ const Map<int, SegnoPlugin> segnoPlugins = {
     name: 'Segno Slicer',
     processorId: [0x75C5A76B, 0x73B04920, 0xB23C72F3, 0x07E86AB9],
     parameters: [
-      SegnoParameter('Slicer pattern', steps: 16),
+      SegnoParameter('Slicer pattern', steps: 19),
       SegnoParameter('Slicer step', steps: 8, defaultValue: 0.5),
       SegnoParameter('Mix', defaultValue: 1),
     ],
@@ -360,11 +361,12 @@ const Map<int, SegnoPlugin> segnoPlugins = {
     parameters: [
       SegnoParameter('Length', defaultValue: 0.4),
       SegnoParameter('Mix', defaultValue: 0.15),
-      SegnoParameter('Room', steps: 15),
+      SegnoParameter('Room', steps: 18),
       SegnoParameter('Bright', defaultValue: 0.8),
       SegnoParameter('Lo hi', defaultValue: 0.5),
       SegnoParameter('Tail er', defaultValue: 0.3),
       SegnoParameter('Density', defaultValue: 1),
+      SegnoParameter('Eds mode', steps: 3),
     ],
   ),
   32: SegnoPlugin(
@@ -375,6 +377,8 @@ const Map<int, SegnoPlugin> segnoPlugins = {
       SegnoParameter('Scale root', steps: 11),
       SegnoParameter('Scale type', steps: 13),
       SegnoParameter('Reference', defaultValue: 0.5),
+      SegnoParameter('Tracking', steps: 4, defaultValue: 0.25),
+      SegnoParameter('Audio type', steps: 4, defaultValue: 0.5),
     ],
   ),
   33: SegnoPlugin(
@@ -432,6 +436,7 @@ const Map<int, SegnoPlugin> segnoPlugins = {
       SegnoParameter('Voice 2 pan', defaultValue: 0.5),
       SegnoParameter('Voice 2 delay', steps: 22),
       SegnoParameter('Harm source', steps: 4),
+      SegnoParameter('Tightness', defaultValue: 0.7),
     ],
   ),
 };

@@ -503,7 +503,7 @@ void main() {
         // and both cuts.
         TrackEffectType.eq: [
           0.21, 0.5, 0.384476, 0.0, 0.5, 0.17575, 0.174, 0.5, 0.66058, //
-          0.15557, 0.5, 0.5278, 0.0, 1.0, 0.5,
+          0.15557, 0.5, 0.5278, 0.0, 1.0, 0.5, 0.5,
         ],
         // Ed's compressor (a 1.8 dB make-up); the transient shaper neutral;
         // the Vocal Rack's HP/Gate (high-pass off, -120 dB, the Looper X's
@@ -554,10 +554,12 @@ void main() {
         // The Mod: every control at 50 %, the chorus.
         TrackEffectType.mod: [0.5, 0.5, 0.5, 0.0],
         // The Room reverb: the modes' racks' Length (1.42 s) and Mix, HALL,
-        // Bright 80 %, and the Drum's Lo/Hi, Tail/ER and Density defaults.
-        TrackEffectType.roomVerb: [0.4, 0.15, 0.0, 0.8, 0.5, 0.3, 1.0],
-        // Smart Tune: 32 ms (log10(32) / 3), C major, A at 440 Hz.
-        TrackEffectType.smartTune: [0.50171665, 0.0, 0.0, 0.5],
+        // Bright 80 %, the Drum's Lo/Hi, Tail/ER and Density defaults, and
+        // Ed's mode.
+        TrackEffectType.roomVerb: [0.4, 0.15, 0.0, 0.8, 0.5, 0.3, 1.0, 0.0],
+        // Smart Tune: 32 ms (log10(32) / 3), C major, A at 440 Hz, Tracking
+        // Default and Audio Type Mid.
+        TrackEffectType.smartTune: [0.50171665, 0.0, 0.0, 0.5, 0.25, 0.5],
         // The Studio Rack's Pitch Shift: unison, all wet.
         TrackEffectType.studioPitch: [0.5, 1.0],
         // The Vocal Rack's, the same.
@@ -569,6 +571,7 @@ void main() {
           0.5, 0.5, 0.5, 0.5, 0.5, 0.5, //
           1.0, 3 / 13, 1 / 6, 60 / 66, 0.5, 0.5, 0.0, //
           1.0, 5 / 13, 2 / 6, 60 / 66, 0.5, 0.5, 0.0, //
+          0.0, 0.7, //
         ],
       };
       for (final type in TrackEffectType.values) {

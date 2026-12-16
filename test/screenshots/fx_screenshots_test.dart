@@ -667,6 +667,71 @@ void main() {
     }, skip: !rendersScreenshots);
   }
 
+  // The Dub Rack's EQ: Mid Freq beside the gain it sets (SEG-214).
+  testWidgets("The rack editor, the Dub Rack's EQ", (tester) async {
+    final preset = factoryPresets().firstWhere((p) => p.family == 'Dub Rack');
+    await pump(
+      tester,
+      destination: const FxDestination.recordedTrack(0),
+      state: _chainRig([
+        for (final (i, entry) in fxFactoryRack(
+          preset,
+          placement: FxPlacement.post,
+          into: FxRack(
+            id: 'R1',
+            name: preset.name,
+            art: kFxFamilySlugs['Dub Rack'],
+          ),
+        ).where((e) => e.type == TrackEffectType.eq).indexed)
+          entry.copyWith(slotId: 'r$i'),
+      ]),
+    );
+    await tester.tap(find.byKey(const Key('fx_card_R1')));
+    await tester.pumpAndSettle();
+    await settleArtwork(tester);
+
+    await expectLater(
+      find.byType(FxRackEditor),
+      matchesGoldenFile('goldens/fx_rack_dub_eq.png'),
+    );
+  }, skip: !rendersScreenshots);
+
+  // Smart Tune's last two controls (SEG-214).
+  testWidgets("The rack editor, Smart Tune's Audio Type", (tester) async {
+    final preset = factoryPresets().firstWhere(
+      (p) => p.family == 'Vocal Tuner Rack' && p.name == 'Auto Harm Hi Dry',
+    );
+    await pump(
+      tester,
+      destination: const FxDestination.recordedTrack(0),
+      state: _chainRig([
+        for (final (i, entry) in fxFactoryRack(
+          preset,
+          placement: FxPlacement.post,
+          into: FxRack(
+            id: 'R1',
+            name: preset.name,
+            art: kFxFamilySlugs['Vocal Tuner Rack'],
+          ),
+        ).where((e) => e.type == TrackEffectType.smartTune).indexed)
+          entry.copyWith(slotId: 'r$i'),
+      ]),
+    );
+    await tester.tap(find.byKey(const Key('fx_card_R1')));
+    await tester.pumpAndSettle();
+    await settleArtwork(tester);
+    await Scrollable.ensureVisible(
+      tester.element(find.byKey(const Key('fx_pedal_param_5'))),
+      alignment: 1,
+    );
+    await tester.pumpAndSettle();
+
+    await expectLater(
+      find.byType(FxRackEditor),
+      matchesGoldenFile('goldens/fx_rack_smart_tune.png'),
+    );
+  }, skip: !rendersScreenshots);
+
   // The Harmonizer's column, scrolled to its first voice (SEG-85).
   testWidgets("The rack editor, a Harmonizer's voice", (tester) async {
     final preset = factoryPresets().firstWhere(

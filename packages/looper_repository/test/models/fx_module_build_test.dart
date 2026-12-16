@@ -20,7 +20,7 @@ FxPreset _preset(Map<String, double> params) => FxPreset(
 FxModule _module(String name) => kFxModules.firstWhere((m) => m.name == name);
 
 void main() {
-  group('readiness', () {
+  group('every module', () {
     test('the engine builds every catalogue module', () {
       for (final module in kFxModules) {
         expect(
@@ -31,20 +31,10 @@ void main() {
       }
     });
 
-    test('a module the engine builds but cannot carry every control of is '
-        'PARTIAL, with the stranded controls named', () {
-      final reverb = fxModuleBuild(_module('Reverb'), family: "Ed's Rack");
-
-      expect(reverb.readiness, FxModuleReadiness.partial);
-      expect(reverb.type, TrackEffectType.roomVerb);
-      // Kept and named, so a surface can show them and say they do not reach
-      // the sound rather than drawing a control that does nothing: Ed's Rev
-      // Mode, which does not change the Looper X's sound either (#1476).
-      expect(reverb.unmapped, ['Rev Mode']);
+    test("each rack's delay carries the controls its rack shows", () {
       // The Drum Rack's delay carries its Freq on the Drum's own delay
       // (#1473), and the seven racks with the mode delay every control.
       final drum = fxModuleBuild(_module('Delay'), family: 'Drum Rack');
-      expect(drum.readiness, FxModuleReadiness.full);
       expect(drum.params, [
         'Del Time',
         'Del Feedback',
@@ -54,7 +44,6 @@ void main() {
       ]);
       expect(drum.fixed, {3: 12 / 13});
       final mode = fxModuleBuild(_module('Delay'), family: 'Guitar Rack');
-      expect(mode.readiness, FxModuleReadiness.full);
       expect(mode.params, ['Del Time', 'Del Feedback', 'Del Mix', 'Del Mode']);
     });
 
@@ -62,8 +51,6 @@ void main() {
       final dub = fxModuleBuild(_module('Dub delay'));
 
       expect(dub.type, TrackEffectType.modeDelay);
-      expect(dub.readiness, FxModuleReadiness.full);
-      expect(dub.unmapped, isEmpty);
 
       final entry = fxModuleEntry(
         _module('Dub delay'),
@@ -111,7 +98,16 @@ void main() {
         'Studio Rack': ['Rev Length', 'Rev Mix', 'Rev Mode'],
       });
       expect(params("Ed's Rack"), {
-        "Ed's Rack": ['Rev Length', 'Rev Mix', null, 'Rev Bright'],
+        "Ed's Rack": [
+          'Rev Length',
+          'Rev Mix',
+          null,
+          'Rev Bright',
+          null,
+          null,
+          null,
+          'Rev Mode',
+        ],
       });
       expect(params('Drum Rack'), {
         'Drum Rack': [
@@ -124,19 +120,6 @@ void main() {
           'Rev Density',
         ],
       });
-      for (final family in [
-        'Vocal Rack',
-        'Vocal Tuner Rack',
-        'Studio Rack',
-        'Rhythmic Rack',
-        'Drum Rack',
-      ]) {
-        expect(
-          fxModuleBuild(_module('Reverb'), family: family).readiness,
-          FxModuleReadiness.full,
-          reason: family,
-        );
-      }
     });
   });
 
@@ -476,7 +459,6 @@ void main() {
     test("Ed's 4-band EQ copies every control as it is", () {
       final build = fxModuleBuild(_module('Four-band EQ'), family: "Ed's Rack");
       expect(build.type, TrackEffectType.eq);
-      expect(build.readiness, FxModuleReadiness.full);
       expect(build.exposed, List<int>.generate(14, (i) => i));
 
       final e = fxModuleEntry(
@@ -557,15 +539,51 @@ void main() {
         closeTo(1, 1e-9),
       );
       expect(hz(rhythmic, 8), closeTo(120 * math.sqrt(16000 / 120), 1e-6));
+    });
 
-      // The Dub Rack's Mid Freq moves the frequency, as labelled.
+    test("the Dub Rack's Mid Freq sets the gain of a bell held at 2 kHz", () {
       final dub = fxModuleEntry(
         _module('Parametric EQ'),
-        preset('Dub Rack', {...keys, 'Para EQ': 1, 'EQ Mid Q': 0.2}),
+        preset('Dub Rack', const {
+          'Para EQ': 1,
+          'EQ Low Cut': 0,
+          'EQ High Cut': 1,
+          'EQ Mid Freq': 0.25,
+          'EQ Mid Gain': 0.75,
+          'EQ Mid Q': 0.2,
+        }),
       );
-      expect(fxEntryBuild(dub)!.exposed, [0, 7, 8, 9, 13]);
-      expect(hz(dub, 8), closeTo(120 * math.sqrt(16000 / 120), 1e-6));
       expect(dub.enabled, isTrue);
+      expect(hz(dub, 8), closeTo(2000, 1e-6));
+      // The order a player reads them in: the frequency beside its gain.
+      expect(fxEntryControls(dub).keys, [
+        'low_cut',
+        'mid_gain',
+        'mid_freq',
+        'mid_q',
+        'high_cut',
+      ]);
+      // A preset loads Mid Gain's setting, and each shows its own.
+      expect(dub.params[7], 0.75);
+      expect(dub.params[15], 0.25);
+      // The last one moved wins.
+      final freq = fxEntryWithSettings(dub, const {15: 0.1});
+      expect((freq.params[15], freq.params[7]), (0.1, 0.1));
+      final gain = fxEntryWithSettings(freq, const {7: 0.9});
+      expect((gain.params[15], gain.params[7]), (0.1, 0.9));
+      // Both at once: Mid Gain, as a preset loads them; and a Mid Freq that
+      // does not change leaves the gain alone.
+      final both = fxEntryWithSettings(dub, const {7: 0.6, 15: 0.1});
+      expect((both.params[15], both.params[7]), (0.1, 0.6));
+      expect(fxEntryWithSettings(gain, const {15: 0.1}).params, gain.params);
+      expect(fxEntryWrites(dub, 9, 0.5), {9: 0.5});
+      // The Lo-Fi Rack's still moves its bell.
+      final lofi = fxModuleEntry(
+        _module('Parametric EQ'),
+        preset('Lo-Fi Rack', const {'Para EQ': 1, 'EQ Mid Freq': 0.5}),
+      );
+      expect(hz(lofi, 8), closeTo(120 * math.sqrt(16000 / 120), 1e-6));
+      expect(fxEntryWrites(lofi, 8, 0.1), {8: 0.1});
     });
 
     test('Studio, Vocal and Vocal Tuner show four gains on fixed bells', () {
@@ -621,7 +639,6 @@ void main() {
     test("Ed's compressor copies all five controls", () {
       final build = fxModuleBuild(_module('Compressor'), family: "Ed's Rack");
       expect(build.type, TrackEffectType.compressor);
-      expect(build.readiness, FxModuleReadiness.full);
       expect(build.exposed, [0, 1, 2, 3, 4]);
 
       final e = fxModuleEntry(
@@ -850,16 +867,11 @@ void main() {
             final e = fxModuleEntry(module, p);
             final build = fxEntryBuild(e);
             expect(build, isNotNull, reason: '${p.name} ${module.name}');
-            expect(
-              build!.readiness,
-              FxModuleReadiness.full,
-              reason: '${p.name} ${module.name}',
-            );
             // Every key the preset gives the module, but its power key, has
             // a parameter.
-            final placed = build.params.whereType<String>().toSet();
+            final placed = build!.params.whereType<String>().toSet();
             for (final key in e.source.keys) {
-              if (module.poweredBy(key) || build.unmapped.contains(key)) {
+              if (module.poweredBy(key)) {
                 continue;
               }
               expect(placed, contains(key), reason: '${p.name} $key');
@@ -940,7 +952,6 @@ void main() {
       // The PHASER: the kind's second of four.
       expect(e.params[3], closeTo(1 / 3, 1e-9));
       final build = fxEntryBuild(e)!;
-      expect(build.readiness, FxModuleReadiness.full);
       expect(build.exposed, [0, 1, 2, 3]);
       expect(fxEntryControls(e).keys, ['rate', 'depth', 'mix', 'mod_mode']);
       final mode = fxEntryParam(e, 3);
@@ -967,7 +978,6 @@ void main() {
       // Tremolo: the kind's last.
       expect(e.params[3], 1);
       final build = fxEntryBuild(e)!;
-      expect(build.readiness, FxModuleReadiness.full);
       expect(build.exposed, [0, 1, 3]);
       expect(fxEntryParam(e, 3).steps, 2);
       expect(fxEntryKindSetting(e, 3, 0), 0);
@@ -1021,7 +1031,6 @@ void main() {
         );
         expect(e.type, TrackEffectType.overdrive, reason: family);
         expect(e.params.take(2), [0.3, 0.6]);
-        expect(fxEntryBuild(e)!.readiness, FxModuleReadiness.full);
       }
     });
 
@@ -1119,7 +1128,6 @@ void main() {
         }),
       );
       expect(lofi.type, TrackEffectType.lpf);
-      expect(fxEntryBuild(lofi)!.readiness, FxModuleReadiness.full);
       final rhythmic = fxModuleEntry(
         _module('Low-pass filter'),
         preset('Rhythmic Rack', const {
@@ -1130,7 +1138,6 @@ void main() {
           'LPF LFO Rate': 0.6,
         }),
       );
-      expect(fxEntryBuild(rhythmic)!.readiness, FxModuleReadiness.full);
       expect(rhythmic.params.take(4), [0.6, 0.3, 0.8, 0.6]);
       // Position 9 of 16: 4, a quarter note.
       expect(rhythmic.type.params[3].positionOf(0.6), 9);
@@ -1222,10 +1229,6 @@ void main() {
       expect(amb.type, TrackEffectType.ambVerb);
       // The Amb-Dub Mix rides the Amb-Verb, which mixes the rack's paths.
       expect(amb.params.take(3), [0.3, 0.5, 0.404]);
-      expect(
-        fxModuleBuild(_module('Ambience')).readiness,
-        FxModuleReadiness.full,
-      );
     });
 
     test("the Dub Rack's paths: Amb-Verb on one, the rest of the Dub "
@@ -1337,7 +1340,6 @@ void main() {
         closeTo(7 / 11, 1e-9),
       ]);
       final build = fxEntryBuild(e)!;
-      expect(build.readiness, FxModuleReadiness.full);
       expect(build.exposed, [0, 1, 2, 3, 4]);
       expect(fxEntryControls(e).keys, [
         'drive',
@@ -1369,7 +1371,6 @@ void main() {
       expect(e.type, TrackEffectType.dualOctaver);
       expect(e.params.take(4), [0.0, 1.0, 1.0, closeTo(0.6, 1e-9)]);
       final build = fxEntryBuild(e)!;
-      expect(build.readiness, FxModuleReadiness.full);
       expect(build.exposed, [0, 1, 2, 3]);
       expect(fxEntryControls(e).keys, [
         'oct_high_mode',
@@ -1379,7 +1380,7 @@ void main() {
       ]);
     });
 
-    test('builds Smart Tune on its kind, Tracking and Audio Type unmapped', () {
+    test('builds the whole Smart Tune on its kind', () {
       // Vocal Tuner Rack / Retune Slow Wet, trimmed: A minor, Speed 63 ms.
       final e = fxModuleEntry(
         _module('Smart tune'),
@@ -1407,19 +1408,20 @@ void main() {
         closeTo(1 / 13, 1e-9),
         closeTo(0.5, 1e-9),
       ]);
-      final build = fxEntryBuild(e)!;
-      expect(build.readiness, FxModuleReadiness.partial);
-      expect(build.unmapped, ['Tracking', 'Audio Type']);
       expect(fxEntryControls(e).keys, [
         'speed',
         'scale_root',
         'scale_type',
         'reference',
+        'tracking',
+        'audio_type',
       ]);
       expect(
         e.type.params[2].positionOf(e.params[2]),
         1, // Minor
       );
+      expect(e.type.params[4].positionOf(e.params[4]), 1); // Default
+      expect(e.type.params[5].positionOf(e.params[5]), 2); // Mid
     });
 
     group('the Harmonizer', () {
@@ -1438,7 +1440,7 @@ void main() {
         return e.type.params[i].positionOf(e.params[i]);
       }
 
-      test('builds on its kind, Tightness unmapped', () {
+      test('builds on its kind, with every control', () {
         final e = harmonizer(const {
           'Mode': 1,
           'Key': 3 / 11,
@@ -1451,9 +1453,7 @@ void main() {
         expect(position(e, 'harm_key'), 3); // C, from A
         expect(position(e, 'harm_scale'), 1); // minor
         final build = fxEntryBuild(e)!;
-        expect(build.readiness, FxModuleReadiness.partial);
         expect(position(e, 'harm_source'), 4); // MIDI
-        expect(build.unmapped, ['Tightness']);
         expect(build.params, hasLength(e.type.params.length));
       });
 
@@ -1534,15 +1534,17 @@ void main() {
         },
       );
 
-      test("plays HALL on Ed's whatever its stored mode", () {
+      test("plays HALL on Ed's whatever its stored mode, which it shows", () {
         final e = verb("Ed's Rack", {'Rev Mode': 1, 'Rev Bright': 0.8});
         expect(room(e), 0);
+        expect(e.params[7], 1);
+        expect(fxEntryControls(e).keys.last, 'room_mode');
         expect(e.params[3], closeTo(0.8, 1e-9));
       });
 
-      test("reads the Drum Rack's ER rooms, and 12 to 14 as CHURCH", () {
+      test("reads the Drum Rack's 15 ER rooms", () {
         // A preset stores one of the Looper X's 15 positions (k / 14); the
-        // kind's ER rooms are its rooms 4 to 15.
+        // kind's ER rooms are its rooms 4 to 18.
         for (var k = 0; k < 15; k++) {
           final e = verb('Drum Rack', {
             'Rev Length': 0.16,
@@ -1552,11 +1554,8 @@ void main() {
             'Rev Tail/ER': 0.3,
             'Rev Density': 1,
           });
-          expect(room(e), 4 + (k < 12 ? k : 11), reason: 'position $k');
-          expect(
-            fxEntryShownSetting(e, 2),
-            closeTo((k < 12 ? k : 11) / 11, 1e-9),
-          );
+          expect(room(e), 4 + k, reason: 'position $k');
+          expect(fxEntryShownSetting(e, 2), closeTo(k / 14, 1e-9));
         }
       });
 
@@ -1612,7 +1611,7 @@ void main() {
           'Rev Bright': 0.8,
         };
         for (final (family, exposed) in [
-          ("Ed's Rack", [0, 1, 3]),
+          ("Ed's Rack", [0, 1, 3, 7]),
           ('Vocal Rack', [0, 1, 2, 3]),
         ]) {
           final e = verb(family, keys).copyWith(
@@ -1644,18 +1643,11 @@ void main() {
       expect(e.enabled, isTrue);
       expect(e.params[1], 0.5);
       expect(e.params[2], 1);
-      // The Looper X's position 16 of 20: <<<<, the factory Reverse, our
-      // last.
+      // The Looper X's position 16 of 20: <<<<, the factory Reverse.
       expect(e.type.params[0].positionOf(e.params[0]), 16);
-      expect(
-        fxModuleBuild(_module('Slicer')).readiness,
-        FxModuleReadiness.full,
-      );
     });
 
-    test("the Rhythmic Rack's Slicer reads a stored Fd pattern as <<<<", () {
-      // A preset stores one of the Looper X's 20 positions (k / 19); ours
-      // stop at <<<< (16), so 17 to 19 play it and the rest stay put.
+    test("the Rhythmic Rack's Slicer reads each of the 20 patterns", () {
       int position(double stored) {
         final e = fxModuleEntry(
           _module('Slicer'),
@@ -1671,7 +1663,7 @@ void main() {
       }
 
       for (var k = 0; k < 20; k++) {
-        expect(position(k / 19), k < 17 ? k : 16, reason: 'position $k');
+        expect(position(k / 19), k);
       }
     });
 
@@ -1690,10 +1682,6 @@ void main() {
       expect(e.params.take(2), [0.7, 0.35]);
       // Position 7 of 11: 1/16.
       expect(e.type.params[0].positionOf(0.7), 7);
-      expect(
-        fxModuleBuild(_module('Pumper')).readiness,
-        FxModuleReadiness.full,
-      );
     });
 
     test("the Guitar Rack's Whammy copies pedal and range", () {
@@ -1710,10 +1698,6 @@ void main() {
       expect(e.type, TrackEffectType.whammy);
       expect(e.enabled, isTrue);
       expect(e.params.take(2), [0.5, 1.0]);
-      expect(
-        fxModuleBuild(_module('Whammy')).readiness,
-        FxModuleReadiness.full,
-      );
     });
 
     test("the Guitar Rack's spring copies time and mix", () {
@@ -1764,7 +1748,6 @@ void main() {
         expect(p[1].valueAt(gate.params[1]), closeTo(-70.5, 1e-6));
         expect(p[2].valueAt(gate.params[2]), closeTo(276, 1e-3));
         expect(p[3].valueAt(gate.params[3]), closeTo(10, 1e-4));
-        expect(fxEntryBuild(gate)!.readiness, FxModuleReadiness.full);
       }
     });
 
@@ -1944,6 +1927,60 @@ void main() {
         TrackEffectType.eq.params[4].valueAt(entry.params[4]),
         closeTo(0, 1e-6),
       );
+    });
+
+    test('a pattern or room saved on the shorter list keeps its sound', () {
+      int decoded(TrackEffectType type, int row, double saved, {int? choices}) {
+        final params = List<double>.of(type.defaultParams)..[row] = saved;
+        final entry =
+            decodeTrackEffects(
+                  jsonEncode([
+                    {
+                      'type': type.code,
+                      'params': params.sublist(0, type.params.length),
+                      'choices': ?choices,
+                    },
+                  ]),
+                ).single
+                as BuiltInEffect;
+        return type.params[row].positionOf(entry.params[row]);
+      }
+
+      for (var k = 0; k <= 16; k++) {
+        expect(decoded(TrackEffectType.slicer, 0, k / 16), k);
+      }
+      for (var k = 0; k <= 15; k++) {
+        expect(decoded(TrackEffectType.roomVerb, 2, k / 15), k);
+      }
+      // One saved on today's lists is read on them.
+      expect(decoded(TrackEffectType.slicer, 0, 1, choices: 20), 19);
+      expect(decoded(TrackEffectType.roomVerb, 2, 1, choices: 19), 18);
+      for (final (type, row, steps) in [
+        (TrackEffectType.slicer, 0, 20),
+        (TrackEffectType.roomVerb, 2, 19),
+      ]) {
+        for (var k = 0; k < steps; k++) {
+          final entry = BuiltInEffect(
+            type: type,
+            params: List<double>.of(type.defaultParams)
+              ..[row] = k / (steps - 1),
+          );
+          expect(decodeTrackEffects(encodeTrackEffects([entry])).single, entry);
+        }
+      }
+    });
+
+    test('an effect outside a rack lists only what is heard', () {
+      for (final (type, hidden) in [
+        (TrackEffectType.eq, 'dub_mid_freq'),
+        (TrackEffectType.roomVerb, 'eds_mode'),
+        (TrackEffectType.harmonizer, 'tightness'),
+      ]) {
+        final entry = BuiltInEffect(type: type);
+        expect(type.params.map((p) => p.key), contains(hidden));
+        expect(fxEntryControls(entry).keys, isNot(contains(hidden)));
+        expect(fxEntryControls(entry).keys, hasLength(type.params.length - 1));
+      }
     });
 
     test('a saved rack that already holds its fixed rows decodes as saved', () {

@@ -670,12 +670,19 @@ class FxChainPersistence {
   ) {
     final entries = _looper.chainEntriesAt(address);
     if (entries == null || index < 0 || index >= entries.length) return;
-    final id = entries[index].slotId;
-    if (id == null) return;
-    _ordinaryConfirmed(
-      FxParamTarget(address: address, slotId: id, param: parameter),
+    final effect = entries[index];
+    final id = effect.slotId;
+    if (id == null || effect is! BuiltInEffect) return;
+    for (final MapEntry(key: param, :value) in fxEntryWrites(
+      effect,
+      parameter,
       value,
-    );
+    ).entries) {
+      _ordinaryConfirmed(
+        FxParamTarget(address: address, slotId: id, param: param),
+        value,
+      );
+    }
   }
 
   /// Records only the explicitly edited effect activation.
@@ -747,18 +754,15 @@ class FxChainPersistence {
     final enabled =
         _powers[FxSlotTarget(address: address, slotId: id)] ?? effect.enabled;
     return switch (effect) {
-      BuiltInEffect() => effect.copyWith(
-        enabled: enabled,
-        params: [
-          for (var index = 0; index < effect.type.params.length; index++)
-            _parameters[FxParamTarget(
-                  address: address,
-                  slotId: id,
-                  param: index,
-                )] ??
-                effect.params[index],
-        ],
-      ),
+      BuiltInEffect() => fxEntryWithSettings(effect, {
+        for (var index = 0; index < effect.type.params.length; index++)
+          index:
+              ?_parameters[FxParamTarget(
+                address: address,
+                slotId: id,
+                param: index,
+              )],
+      }).copyWith(enabled: enabled),
       PluginEffect() => effect.copyWith(enabled: enabled),
     };
   }

@@ -2736,17 +2736,7 @@ void le_fx_pumper_seed_settled(le_fx_state* fx, int slot, const float* params,
  * each step of the pattern replays a slice of it. The kernel reaches a
  * second back and reads 2 frames past a head; the slot's ring holds sr, so
  * a slice reaches 3 frames short of a second. A frame whose slice reaches past the ring
- * passes the input; the ring and the steps run on. The engine offers the
- * Looper X's patterns up to <<<< (LE_SLICE_PATTERN_N). */
-#define LE_SLICE_PATTERN_N 17
-
-/* The Looper X knob for the engine's pattern setting [v]. */
-static float le_slice_pattern_knob(float v) {
-  int i = (int)(v * (float)(LE_SLICE_PATTERN_N - 1) + 0.5f);
-  i = i < 0 ? 0 : i >= LE_SLICE_PATTERN_N ? LE_SLICE_PATTERN_N - 1 : i;
-  return (float)i / (float)(LE_LX_SLICE_PATTERN_N - 1);
-}
-
+ * passes the input; the ring and the steps run on. */
 static void fx_slicer_process(le_fx_state* fx, int slot, int sr, int cap,
                               float* l, float* r, const float* p) {
   float* ring_l = fx->delay[slot][0];
@@ -2761,7 +2751,7 @@ static void fx_slicer_process(le_fx_state* fx, int slot, int sr, int cap,
   le_lx_slicer* q = &st->kind.slice;
   const int32_t top =
       rate < cap - 1 - LE_LX_SLICE_GUARD ? rate : cap - 1 - LE_LX_SLICE_GUARD;
-  const float knob[3] = {le_slice_pattern_knob(p[0]), p[1], p[2]};
+  const float knob[3] = {p[0], p[1], p[2]};
   if (!st->at.primed || st->at.sr != rate || q->top != top) {
     le_lx_slicer_init(q, (float)rate, (double)qpf, top, knob[0], knob[1],
                       knob[2]);
@@ -2900,8 +2890,9 @@ static void fx_mode_delay_process(le_fx_state* fx, int slot, int sr, int cap,
 
 /* Octaver's added latency, adapted to the vtable's (fx, slot) signature. */
 static int fx_octaver_latency_vt(const le_fx_state* fx, int slot,
-                                 int32_t type, int sr) {
+                                 int32_t type, int sr, const float* p) {
   (void)type;
+  (void)p;
   if (sr == LE_OCT_RATE || sr <= 0) return LE_PV_LATENCY;
   /* Away from 48 kHz, the resampled kernel's (fx_octaver_process); none for a
    * slot not prepared at this rate, which passes its input. */
@@ -3091,7 +3082,10 @@ static const le_fx_param_desc LE_FX_DUAL_OCTAVER_PARAMS[] = {
  * (exponential, as on the Looper X; 32 ms by default, its default), the
  * scale root C to B, the scale type in the Looper X's order (Major, Minor,
  * Harm Min, Melo Min, Dorian, Phrygian, Lydian, Mixo, Locrian, Chromatic,
- * Penta, Maj Triad, Min Triad, Root), and the reference 420 to 460 Hz. */
+ * Penta, Maj Triad, Min Triad, Root), the reference 420 to 460 Hz, the
+ * tracking (Unworried, Default, Selective, Picky, Blind: how sure the
+ * detector must be before it corrects) and the audio type (Very Low, Low,
+ * Mid, High, Very High: the range it looks for the pitch in). */
 static const le_fx_param_desc LE_FX_SMART_TUNE_PARAMS[] = {
     {"speed", LE_FX_UNIT_MS, 0, 1.0f, 1000.0f, LE_FX_CURVE_EXPONENTIAL,
      0.50171665f, 0},
@@ -3100,6 +3094,10 @@ static const le_fx_param_desc LE_FX_SMART_TUNE_PARAMS[] = {
     {"scale_type", LE_FX_UNIT_CHOICE, 14, 0.0f, 1.0f, LE_FX_CURVE_LINEAR, 0.0f,
      0},
     {"reference", LE_FX_UNIT_HZ, 0, 420.0f, 460.0f, LE_FX_CURVE_LINEAR, 0.5f,
+     0},
+    {"tracking", LE_FX_UNIT_CHOICE, 5, 0.0f, 1.0f, LE_FX_CURVE_LINEAR, 0.25f,
+     0},
+    {"audio_type", LE_FX_UNIT_CHOICE, 5, 0.0f, 1.0f, LE_FX_CURVE_LINEAR, 0.5f,
      0},
 };
 /* The Guitar Rack's Whammy (SEG-132): the pedal (no shift up to 20 %),
@@ -3176,6 +3174,9 @@ static const le_fx_param_desc LE_FX_HARMONIZER_PARAMS[] = {
      LE_FX_CURVE_LINEAR, 0.0f, 0},
     {"harm_source", LE_FX_UNIT_CHOICE, LE_CHORD_SOURCES, 0.0f, 1.0f,
      LE_FX_CURVE_LINEAR, 0.0f, 0},
+    /* Shown and saved, never heard, as on the Looper X. */
+    {"tightness", LE_FX_UNIT_PERCENT, 0, 0.0f, 100.0f, LE_FX_CURVE_LINEAR, 0.7f,
+     0},
 };
 /* The Rhythmic Rack's Pumper (#891): the rate a note value (positions in
  * LE_PUMP_PERIOD's order), the depth the dip. */
@@ -3187,7 +3188,7 @@ static const le_fx_param_desc LE_FX_PUMPER_PARAMS[] = {
 /* The Rhythmic Rack's Slicer (#891): the pattern and the step in the
  * orders of LE_SLICE_PATTERNS and LE_SLICE_STEP; the mix. */
 static const le_fx_param_desc LE_FX_SLICER_PARAMS[] = {
-    {"slicer_pattern", LE_FX_UNIT_CHOICE, LE_SLICE_PATTERN_N, 0.0f, 1.0f,
+    {"slicer_pattern", LE_FX_UNIT_CHOICE, LE_LX_SLICE_PATTERN_N, 0.0f, 1.0f,
      LE_FX_CURVE_LINEAR, 0.0f, 0},
     {"slicer_step", LE_FX_UNIT_CHOICE, 9, 0.0f, 1.0f, LE_FX_CURVE_LINEAR, 0.5f,
      0},
@@ -3291,6 +3292,11 @@ static const le_fx_param_desc LE_FX_EQ_PARAMS[] = {
      * and both cuts (Ed's and the Para EQ), 2 = four bells and no cuts
      * (Vocal, Studio and Vocal Tuner) */
     {"layout", LE_FX_UNIT_CHOICE, 3, 0.0f, 2.0f, LE_FX_CURVE_LINEAR, 0.5f, 0},
+    /* The Dub Rack's Mid Freq. On the Looper X it moves the mid band's gain
+     * and not its frequency: whoever sets it sets hi_mid_gain with it, and
+     * this row only keeps what it shows. */
+    {"dub_mid_freq", LE_FX_UNIT_HZ, 0, 120.0f, 16000.0f,
+     LE_FX_CURVE_EXPONENTIAL, 0.5f, 0},
 };
 
 /* The per-update smoothing factor of a setting that glides over
@@ -3728,7 +3734,7 @@ void le_eq_rate_design_for_test(int shelf, double hz, double db, double q,
 
 /* The layout positions (the "layout" row). */
 enum { LE_EQ_LAYOUT_SHELVES, LE_EQ_LAYOUT_CUTS, LE_EQ_LAYOUT_BELLS };
-#define LE_EQ_ROWS 15
+#define LE_EQ_ROWS 15 /* the ones heard: all but dub_mid_freq */
 
 /* The kernel's state first: the engine calls its per-sample entry
  * (le_lx_eq_kprocess) on the block. */
@@ -4874,7 +4880,8 @@ static int le_os_stages(int32_t type, int sr) {
  * oversampler's, and at 96 kHz the half-band its curve's output passes on
  * the way to the 48 kHz sections (le_hb). */
 static int fx_os_latency_vt(const le_fx_state* fx, int slot, int32_t type,
-                            int sr) {
+                            int sr, const float* p) {
+  (void)p;
   (void)fx;
   (void)slot;
   int lat = le_os_latency(sr, le_os_stages(type, sr));
@@ -5552,7 +5559,8 @@ static void fx_degrade_update(void* ks, le_fx_dyn_head* h, const float* p,
 static _Atomic int le_deg_lat_memo; /* frames + 1 */
 
 static int fx_degrade_latency_vt(const le_fx_state* fx, int slot,
-                                 int32_t type, int sr) {
+                                 int32_t type, int sr, const float* p) {
+  (void)p;
   (void)fx;
   (void)slot;
   (void)type;
@@ -5809,16 +5817,17 @@ static void fx_spring_rkprocess(void* ks, float* r0, float* r1, int cap,
  *   Vocal Tuner racks (HALL, STADIUM, ROOM, BOX): each loads the strips'
  *   shared mode table; Length is Rev Time, Mix the Mix and Bright the High
  *   Cut, and the strip's init sets Low Cut to 0.1 (2 Hz);
- * - rooms 4 to 15 are the Drum Rack's ER rooms (BOOTH to CHURCH, the first
- *   12 of its 15): the room is the ER Type, Lo/Hi sets Low Cut, High Cut
+ * - rooms 4 to 18 are the Drum Rack's 15 ER rooms (BOOTH to VINTAGE 2): the
+ *   room is the ER Type, Lo/Hi sets Low Cut, High Cut
  *   and both decay corners (lx_reverb_lo_hi), Tail/ER the ER/Tail Mix (0.5
  *   down to 0), Density the Density and Mix the Mix over 0 to 0.5, with
  *   Ambience at 0.
- * Every other parameter keeps its descriptor default. The lines live in the
- * slot's two one-second rings. The kernel sizes them for 32 kHz at the
- * least, which two one-second rings hold only from about 32.5 kHz: below,
- * the kind passes its input through. */
-#define LE_RV_ROOMS 16
+ * Every other parameter keeps its descriptor default. Ed's Rack shows a Rev
+ * Mode that the Looper X never applies: the last row holds it, unheard. The
+ * lines live in the slot's two one-second rings. The kernel sizes them for 32
+ * kHz at the least, which two one-second rings hold only from about 32.5 kHz:
+ * below, the kind passes its input through. */
+#define LE_RV_ROOMS 19
 
 static const le_fx_param_desc LE_FX_ROOM_VERB_PARAMS[] = {
     {"length", LE_FX_UNIT_SECONDS, 0, 0.45f, 144.0f, LE_FX_CURVE_REVERB_TIME,
@@ -5826,7 +5835,8 @@ static const le_fx_param_desc LE_FX_ROOM_VERB_PARAMS[] = {
     {"mix", LE_FX_UNIT_PERCENT, 0, 0.0f, 100.0f, LE_FX_CURVE_LINEAR, 0.15f, 0},
     /* HALL, STADIUM, ROOM, BOX, then the Drum Rack's ER rooms: BOOTH, CLUB,
      * ROOM, SMALL CHAMBER, Med CHAMBER, LARGE CHAMBER, SMALL STUDIO,
-     * LARGE STUDIO, SCORING STAGE, PHILHARMONIC, CONCERT HALL, CHURCH */
+     * LARGE STUDIO, SCORING STAGE, PHILHARMONIC, CONCERT HALL, CHURCH,
+     * OPERA HOUSE, VINTAGE 1, VINTAGE 2 */
     {"room", LE_FX_UNIT_CHOICE, LE_RV_ROOMS, 0.0f, 1.0f, LE_FX_CURVE_LINEAR,
      0.0f, 0},
     {"bright", LE_FX_UNIT_PERCENT, 0, 0.0f, 100.0f, LE_FX_CURVE_LINEAR, 0.8f, 0},
@@ -5835,6 +5845,8 @@ static const le_fx_param_desc LE_FX_ROOM_VERB_PARAMS[] = {
      0},
     {"density", LE_FX_UNIT_PERCENT, 0, 0.0f, 100.0f, LE_FX_CURVE_LINEAR, 1.0f,
      0},
+    /* Ed's Rev Mode: shown and saved, never heard. */
+    {"eds_mode", LE_FX_UNIT_CHOICE, 4, 0.0f, 1.0f, LE_FX_CURVE_LINEAR, 0.0f, 0},
 };
 
 /* The racks' knobs onto the reverb's parameters, as each strip's knob table
@@ -6015,17 +6027,14 @@ LE_FX_ROWS_FIT(LE_FX_SMART_TUNE_PARAMS);
 /* ---- Smart Tune (LE_FX_SMART_TUNE) ----
  *
  * The Looper X Vocal Tuner's Smart Tune, sample for sample
- * (engine_fx_lx_tune.c). Speed, Scale Root, Scale Type and Reference are
- * the kind's params; Tracking stays at Default and Audio Type at Mid, the
- * Looper X's defaults. Switching it off and on keeps what the Looper X
- * keeps (fx_tune_rearm). */
+ * (engine_fx_lx_tune.c), with its six controls. Switching it off and on keeps
+ * what the Looper X keeps (fx_tune_rearm). */
 typedef struct le_fx_tune {
   int32_t ok; /* prepared at a rate the kernel's buffers hold */
   le_lx_tune t;
 } le_fx_tune;
 
-#define LE_TUNE_TRACKING 0.25f /* Default */
-#define LE_TUNE_RANGE 0.5f     /* Mid */
+#define LE_TUNE_P_AUDIO_TYPE 5
 
 static void fx_tune_update(void* ks, le_fx_dyn_head* h, const float* p, int sr,
                            int f) {
@@ -6035,7 +6044,8 @@ static void fx_tune_update(void* ks, le_fx_dyn_head* h, const float* p, int sr,
   /* Its params in the Looper X's order: Speed, Tracking, Audio Type,
    * Scale Root, Scale Type, Reference. */
   const float v[LE_LX_TUNE_PARAMS] = {
-      le_fx_clamp01(p[0]), LE_TUNE_TRACKING, LE_TUNE_RANGE,
+      le_fx_clamp01(p[0]), le_fx_clamp01(p[4]),
+      le_fx_clamp01(p[LE_TUNE_P_AUDIO_TYPE]),
       le_fx_clamp01(p[1]), le_fx_clamp01(p[2]), le_fx_clamp01(p[3]),
   };
   if (f & (LE_FX_DYN_NEW_RATE | LE_FX_DYN_SETTLE)) {
@@ -6066,16 +6076,15 @@ static void fx_tune_rearm(void* ks) {
   if (q->ok) le_lx_tune_reset(&q->t);
 }
 
-/* Its added latency: how far back a grain is cut, at the Audio Type it
- * runs at. None at a rate the kernel does not run at, which passes its
- * input. */
+/* Its added latency: how far back a grain is cut, at its Audio Type. None at a
+ * rate the kernel does not run at, which passes its input. */
 static int fx_tune_latency(const le_fx_state* fx, int slot, int32_t type,
-                           int sr) {
+                           int sr, const float* p) {
   (void)fx;
   (void)slot;
   (void)type;
   if (sr <= 0 || sr > LE_LX_TUNE_MAX_RATE) return 0;
-  return le_lx_tune_latency((float)sr, LE_TUNE_RANGE);
+  return le_lx_tune_latency((float)sr, le_fx_clamp01(p[LE_TUNE_P_AUDIO_TYPE]));
 }
 
 /* ---- Whammy (LE_FX_WHAMMY) ----
@@ -6117,10 +6126,11 @@ static void fx_whammy_kprocess(void* ks, float* l, float* r) {
  * Studio Pitch Shift: their delay at unison. None at a rate the voice does
  * not run at, where the kind passes its input. */
 static int fx_octave_voice_latency(const le_fx_state* fx, int slot,
-                                   int32_t type, int sr) {
+                                   int32_t type, int sr, const float* p) {
   (void)fx;
   (void)slot;
   (void)type;
+  (void)p;
   if (sr <= 0 || sr > LE_LX_OCTAVE_MAX_RATE) return 0;
   return le_lx_octave_latency((float)sr);
 }
@@ -6230,10 +6240,11 @@ static void fx_vocal_pitch_kprocess(void* ks, float* l, float* r) {
  * next to none and the line's length. None at a rate the kernel does not run
  * at, which passes its input. */
 static int fx_vocal_pitch_latency(const le_fx_state* fx, int slot,
-                                  int32_t type, int sr) {
+                                  int32_t type, int sr, const float* p) {
   (void)fx;
   (void)slot;
   (void)type;
+  (void)p;
   if (sr <= 0 || sr > LE_LX_VOCAL_PITCH_MAX_RATE) return 0;
   return le_lx_vocal_pitch_latency((float)sr);
 }
@@ -6264,6 +6275,12 @@ static const float LE_HARM_DELAY_BEATS[LE_HARM_DELAYS] = {
     0.25f,        0.333333343f, 0.375f,        0.5f,      0.666666687f,
     0.75f,        1.0f,         1.33333337f,   1.5f,      2.0f,
     2.5f,         3.0f,         4.0f};
+
+/* The rows the sound reads: all but the last, Tightness. */
+#define LE_HARM_HEARD                          \
+  ((int)(sizeof(LE_FX_HARMONIZER_PARAMS) /     \
+         sizeof(LE_FX_HARMONIZER_PARAMS[0])) - \
+   1)
 
 static int le_harm_at(const le_fx_harmonizer* q, int i) {
   const int last = LE_FX_HARMONIZER_PARAMS[i].steps - 1;
@@ -6329,8 +6346,11 @@ static void fx_harmonizer_update(void* ks, le_fx_dyn_head* h, const float* p,
   le_fx_harmonizer* q = (le_fx_harmonizer*)ks;
   h->moving = 0;
   if (!f) return;
-  memcpy(q->p, p, sizeof(LE_FX_HARMONIZER_PARAMS) /
-                      sizeof(LE_FX_HARMONIZER_PARAMS[0]) * sizeof(float));
+  if (!(f & (LE_FX_DYN_NEW_RATE | LE_FX_DYN_SETTLE)) &&
+      memcmp(q->p, p, LE_HARM_HEARD * sizeof(float)) == 0) {
+    return;
+  }
+  memcpy(q->p, p, LE_HARM_HEARD * sizeof(float));
   q->source = le_harm_at(q, 0) ? -1 : le_harm_at(q, 26);
   q->changed = 1;
   if (f & (LE_FX_DYN_NEW_RATE | LE_FX_DYN_SETTLE)) {
@@ -6383,10 +6403,11 @@ static void fx_harmonizer_rkprocess(void* ks, float* r0, float* r1, int cap,
 /* The lead's lateness with no Voice Delay. With one of 18 ms or more the
  * lead is on time, and this still reports the 17 ms. */
 static int fx_harmonizer_latency(const le_fx_state* fx, int slot, int32_t type,
-                                 int sr) {
+                                 int sr, const float* p) {
   (void)fx;
   (void)slot;
   (void)type;
+  (void)p;
   if (sr <= 0 || sr > LE_LX_HARM_MAX_RATE) return 0;
   return le_lx_harm_latency((float)sr);
 }
@@ -6707,7 +6728,8 @@ typedef struct le_fx_vtable {
                   const float* p);
   /* Added latency in frames for slot [slot] of [type] at [sr], or NULL when
    * the effect adds none. */
-  int (*latency)(const le_fx_state* fx, int slot, int32_t type, int sr);
+  int (*latency)(const le_fx_state* fx, int slot, int32_t type, int sr,
+                 const float* p);
   /* Lazily allocates slot [slot]'s heap buffers (control thread). LE_OK, or
    * LE_ERR_INVALID on OOM (after freeing whatever it allocated this call). NULL =
    * the type needs no allocation. */
@@ -7382,11 +7404,11 @@ static inline void fx_chan_output(const le_fx_chan* c, float* l, float* r) {
  * it adds (twice for a kind that warms twice), and what the Vinyl's high-pass
  * needs to learn its offset. */
 static int32_t fx_warmup_frames(const le_fx_state* fx, int s, int32_t ty,
-                                int sr) {
+                                int sr, const float* p) {
   if (ty == LE_FX_VINYL) {
     return (int32_t)((int64_t)(sr > 0 ? sr : 48000) * LE_VIN_WARM_MS / 1000);
   }
-  return le_fx_added_latency(fx, s, ty, sr) *
+  return le_fx_added_latency(fx, s, ty, sr, p) *
          ((LE_FX[ty].flags & LE_FX_F_WARMS_TWICE) != 0 ? 2 : 1);
 }
 
@@ -7669,7 +7691,7 @@ LE_AUDIO_HOT_AT(4) void fx_apply_chain_with_gain(le_fx_state* fx, int sr, int ca
               le_fx_entry_clear_rings(fx, s, cap, ty);
             fx->enable_clear_cooldown = LE_FX_ENABLE_CLEAR_SPACING;
           }
-          fx->enable_warmup[s] = fx_warmup_frames(fx, s, ty, sr);
+          fx->enable_warmup[s] = fx_warmup_frames(fx, s, ty, sr, params[s]);
         } else if (!want) {
           fx->enable_warmup[s] = 0; /* an aborted warmup never resumes */
           /* Bypass edge: mark the tail draining once the feed has
@@ -7846,9 +7868,10 @@ void fx_apply_chain_from(le_fx_state* fx, int sr, int cap, float* l,
   for (int s = 0; s < from; ++s) fx->chan[s].rack = racks[s];
 }
 
-int le_fx_added_latency(const le_fx_state* fx, int slot, int32_t type, int sr) {
+int le_fx_added_latency(const le_fx_state* fx, int slot, int32_t type, int sr,
+                        const float* p) {
   if (type > LE_FX_NONE && type < LE_FX_TYPE_COUNT && LE_FX[type].latency) {
-    return LE_FX[type].latency(fx, slot, type, sr);
+    return LE_FX[type].latency(fx, slot, type, sr, p);
   }
   return 0;
 }

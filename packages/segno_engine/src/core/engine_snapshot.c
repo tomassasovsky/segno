@@ -171,6 +171,14 @@ static void le_fill_track_snapshot(le_engine* engine, int32_t ch,
       active && out->pending ? load_i32(&tr->a_pending_trigger) : -1;
 }
 
+/* The latency slot [s]'s effect adds at its published parameters [param]. */
+static int32_t slot_latency(const le_fx_state* fx, int32_t s, int32_t type,
+                            _Atomic uint32_t* param, int sr) {
+  float p[LE_FX_PARAMS];
+  for (int32_t i = 0; i < LE_FX_PARAMS; ++i) p[i] = load_f32(&param[i]);
+  return le_fx_added_latency(fx, s, type, sr, p);
+}
+
 /* The largest added latency (frames) of any record-route or monitor lane
  * chain: the sum of its enabled slots' (the octaver's, an oversampling
  * waveshaper's), since a chain's slots run in series. The value the snapshot
@@ -197,7 +205,8 @@ static int32_t le_max_fx_latency(le_engine* engine) {
       int32_t lat = 0;
       for (int32_t s = 0; s < n; ++s) {
         if (!(chain_on && load_i32(&ln->a_fx_enabled[s]))) continue;
-        lat += le_fx_added_latency(&ln->fx, s, load_i32(&ln->a_fx_type[s]), sr);
+        lat += slot_latency(&ln->fx, s, load_i32(&ln->a_fx_type[s]),
+                            ln->a_fx_param[s], sr);
       }
       if (lat > max_lat) max_lat = lat;
     }
@@ -210,7 +219,8 @@ static int32_t le_max_fx_latency(le_engine* engine) {
     int32_t lat = 0;
     for (int32_t s = 0; s < n; ++s) {
       if (!(chain_on && load_i32(&m->a_fx_enabled[s]))) continue;
-      lat += le_fx_added_latency(&m->fx, s, load_i32(&m->a_fx_type[s]), sr);
+      lat += slot_latency(&m->fx, s, load_i32(&m->a_fx_type[s]),
+                          m->a_fx_param[s], sr);
     }
     if (lat > max_lat) max_lat = lat;
   }

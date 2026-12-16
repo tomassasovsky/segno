@@ -78,6 +78,14 @@
 
 /* Ordinary musical setup awaits the pair's zero-frame publication. Tests of
  * admission, FIFO and pending receipts use the production entrypoint below. */
+/* The latency a slot of [type] adds at the type's defaults. */
+static int added_latency(const le_fx_state* fx, int slot, int32_t type,
+                         int sr) {
+  float p[LE_FX_PARAMS] = {0.0f};
+  le_fx_defaults(type, p);
+  return le_fx_added_latency(fx, slot, type, sr, p);
+}
+
 static int record_start_count(le_engine* e, int bars) {
   const int sound = e && bars == 0 && load_i32(&e->a_record_start) < 0;
   const int result = le_engine_set_record_start(e, bars, sound, LE_RECORD_START_COUNT_IN);
@@ -22911,12 +22919,12 @@ static void test_octaver_resampled_hop_period(void) {
     CHECK(fx != NULL);
     if (fx == NULL) return;
     CHECK(le_fx_prepare(fx, 0, LE_FX_OCTAVER, 44100) == LE_OK);
-    CHECK(le_fx_added_latency(fx, 0, LE_FX_OCTAVER, 44100) == 1188);
-    CHECK(le_fx_added_latency(fx, 0, LE_FX_OCTAVER, 96000) == 0);
-    CHECK(le_fx_added_latency(fx, 0, LE_FX_OCTAVER, 48000) == LE_PV_LATENCY);
+    CHECK(added_latency(fx, 0, LE_FX_OCTAVER, 44100) == 1188);
+    CHECK(added_latency(fx, 0, LE_FX_OCTAVER, 96000) == 0);
+    CHECK(added_latency(fx, 0, LE_FX_OCTAVER, 48000) == LE_PV_LATENCY);
     le_fx_state_free_buffers(fx);
     CHECK(le_fx_prepare(fx, 0, LE_FX_OCTAVER, 96000) == LE_OK);
-    CHECK(le_fx_added_latency(fx, 0, LE_FX_OCTAVER, 96000) == 2568);
+    CHECK(added_latency(fx, 0, LE_FX_OCTAVER, 96000) == 2568);
     le_fx_state_free_buffers(fx);
     free(fx);
   }
@@ -23308,10 +23316,10 @@ static void test_fx_param_descriptors_match_kernels(void) {
   printf("test_fx_param_descriptors_match_kernels\n");
   const int32_t sr = 48000;
 
-  /* Counts: the parameters each kernel reads; none for NONE and PLUGIN. */
-  const int32_t counts[] = {0, 2, 2, 3, 2, 5, 3, 3, 0, 15, 5, 3,
+  /* Counts: each kind's parameters; none for NONE and PLUGIN. */
+  const int32_t counts[] = {0, 2, 2, 3, 2, 5, 3, 3, 0, 16, 5, 3,
                             4, 2, 3, 1, 3, 2, 4, 3, 4, 2, 2, 3, 2, 2, 3, 9, 4,
-                            6, 4, 7, 4, 2, 2, 27};
+                            6, 4, 8, 6, 2, 2, 28};
   for (int32_t t = 0; t < LE_FX_WIDTHS; ++t) CHECK(le_fx_param_count(t) == counts[t]);
   CHECK(le_fx_param_count(LE_FX_WIDTHS) == LE_ERR_INVALID);
   CHECK(le_fx_param_count(-1) == LE_ERR_INVALID);
