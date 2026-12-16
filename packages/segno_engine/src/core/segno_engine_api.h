@@ -3069,6 +3069,11 @@ LE_EXPORT int32_t le_engine_set_sync_tempo(le_engine* engine, int32_t on);
  *     the crowned track when it holds a take, else the lowest populated
  *     track;
  *   - SONG and FREE take independent spans as they are.
+ * After a tempo change that the takes follow (#1179), spans are counted in
+ * loops, not frames: one bar recorded at 120 BPM and one at 90 are the same
+ * length. Switching between MULTI, SYNC and BAND keeps the tempo and each
+ * take's ratio to it, so they stay in time (SEG-209). SONG and FREE have no
+ * shared loop: every take plays at its own length there.
  * No take is trimmed, repeated, stretched or padded to fit: an unfit set is
  * refused (LE_MODE_GATE_SPANS). Playing loops are stopped first — the
  * switch itself lands on a stopped rig, so every playhead restarts from the
@@ -3084,6 +3089,22 @@ LE_EXPORT int32_t le_engine_set_sync_tempo(le_engine* engine, int32_t on);
  * LE_MODE_GATE_PLAYING answer is what a "stop loops and switch"
  * confirmation stands for. */
 LE_EXPORT int32_t le_engine_looper_mode_gate(le_engine* engine, int32_t mode);
+
+/* The tracks to clear so that the recorded spans fit [mode]: a channel mask
+ * (bit c is track c, >= 0), 0 when they fit already, when nothing is
+ * recorded, and for SONG and FREE. LE_ERR_INVALID for a bad handle/mode and
+ * LE_ERR_NOT_RUNNING for an unconfigured engine.
+ *
+ * It is the smallest clearing: every recorded track in turn is tried as the
+ * base the others are measured against (the shortest take for MULTI, the
+ * timing track for SYNC and BAND), and the base that leaves the most takes
+ * wins. Of two clearings of the same size, SYNC and BAND keep today's timing
+ * track; otherwise the lowest-numbered track the two disagree on is kept, so
+ * tracks 0-1 of one length against tracks 2-3 of another clears 2 and 3.
+ * Lengths are the effective ones le_engine_looper_mode_gate measures, so the
+ * gate stops reading LE_MODE_GATE_SPANS once these tracks are cleared. It
+ * only measures: nothing is posted. */
+LE_EXPORT int32_t le_engine_looper_mode_unfit(le_engine* engine, int32_t mode);
 
 /* Sets the looper mode (le_looper_mode, 0..4). Values outside the enum
  * return LE_ERR_INVALID without posting. Refused with LE_ERR_INVALID while
@@ -4858,7 +4879,8 @@ typedef enum le_length_edit {
  * PLAYING or STOPPED, or a half of a length below 2; LE_ERR_CAPACITY when the
  * result exceeds max_loop_frames or the pool has no slot; LE_ERR_MODE_MISMATCH
  * when it would not fit the mode, a re-clock would leave a fractional bar
- * count, or the track is the crowned Sync/Band primary of other content;
+ * count, the song plays at another tempo than the take was recorded at, or
+ * the track is the crowned Sync/Band primary of other content;
  * LE_ERR_NOT_READY while the track captures, drains a layer, has an arm,
  * launch, pending state, clock or lane command or an unfiled length edit,
  * while the callback may still write its loop (a seam fold or punch tail), or

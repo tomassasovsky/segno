@@ -1292,8 +1292,7 @@ void main() {
       expect(
         said.titles,
         contains(
-          'That length does not fit the other loops, or would leave half a '
-          'beat.',
+          'That length does not fit the other loops or the current tempo.',
         ),
       );
       expect(control.state.footLengthFailure, 1);

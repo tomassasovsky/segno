@@ -70,6 +70,25 @@ enum LooperModeGate {
   playing,
 }
 
+/// What stands between the rig and a looper mode, and the tracks behind it.
+final class LooperModeBlock extends Equatable {
+  /// A [gate] and the [channels] that cause it.
+  const new(this.gate, {this.channels = const []});
+
+  /// What the change would do right now.
+  final LooperModeGate gate;
+
+  /// The tracks behind [gate], lowest first. For [LooperModeGate.spans] the
+  /// fewest tracks whose clearing lets the mode take the recorded lengths;
+  /// for [LooperModeGate.capturing] the tracks recording or overdubbing
+  /// (none while a count-in runs); for [LooperModeGate.queued] the tracks
+  /// with an armed action. Empty for an open or playing gate.
+  final List<int> channels;
+
+  @override
+  List<Object?> get props => [gate, channels];
+}
+
 /// An action waiting for the shared count-in.
 enum PendingLaunchAction {
   /// Starts a fresh recording.

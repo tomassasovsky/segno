@@ -689,7 +689,327 @@ static void test_follow_session_recall_spans(void) {
   le_engine_destroy(e);
 }
 
+/* ---- SEG-209: a switch between Multi, Sync and Band keeps the tempo ----
+ * A pulse on beat 3 of each take shows where it plays. */
+
+/* Waits for the top of the loop, then records one pass of `bar` frames on
+ * `ch` with a pulse at its half. */
+static void tf_record_pulse(le_engine* e, int ch, int bar) {
+  while (tf_snap(e).master_length_frames > 0 &&
+         tf_snap(e).master_position_frames != 0) {
+    tf_process(e, NULL, 1, 0.0f);
+  }
+  CHECK(le_engine_record(e, ch) == LE_OK);
+  tf_process(e, NULL, bar / 2, 0.0f);
+  tf_process(e, NULL, 200, 0.5f);
+  tf_process(e, NULL, bar - bar / 2 - 200, 0.0f);
+  CHECK(le_engine_record(e, ch) == LE_OK);
+  drain(e);
+}
+
+/* Follow on in Multi: one bar at 120 on track 0, then one at 90 on track 1,
+ * left running. */
+static le_engine* tf_two_tempos(void) {
+  le_engine* e = le_engine_create();
+  CHECK(le_engine_configure(e, TF_SR, 1, 1, 4 * TF_LEN) == LE_OK);
+  tf_varispeed(e);
+  const uint64_t id = tf_follow(e, -1, 1);
+  CHECK(le_engine_set_tempo(e, 120.0f) == LE_OK);
+  drain(e);
+  fade_result(e, id, LE_OK);
+  tf_record_pulse(e, 0, TF_LEN);
+  tf_process(e, NULL, 64, 0.0f);
+  CHECK(le_engine_set_tempo(e, 90.0f) == LE_OK);
+  tf_process(e, NULL, 64, 0.0f);
+  tf_record_pulse(e, 1, TF_LEN90);
+  tf_process(e, NULL, 1024, 0.0f);
+  const le_snapshot s = tf_snap(e);
+  CHECK(s.tracks[0].length_frames == TF_LEN);
+  CHECK(s.tracks[1].length_frames == TF_LEN90);
+  return e;
+}
+
+/* Where `ch` alone pulses in its first three laps from the loop's top. */
+static void tf_pulses(le_engine* e, int ch, int32_t at[3]) {
+  for (int t = 0; t < 3; ++t) le_engine_set_track_mute(e, t, t != ch);
+  drain(e);
+  /* A lap for the mutes' ramps, then from the top. */
+  tf_process(e, NULL, 1024, 0.0f);
+  while (tf_snap(e).master_position_frames != 0) tf_process(e, NULL, 1, 0.0f);
+  int found = 0, quiet = 1000;
+  at[0] = at[1] = at[2] = -1;
+  for (int i = 0; i < 3 * TF_LEN90 + 64; ++i) {
+    float out;
+    process_const(e, 0.0f, 1, &out);
+    if (fabsf(out) > 0.1f) {
+      if (quiet > 400 && found < 3) at[found++] = i;
+      quiet = 0;
+    } else {
+      ++quiet;
+    }
+  }
+}
+
+static void tf_check_in_time(le_engine* e, int tracks) {
+  for (int ch = 0; ch < tracks; ++ch) {
+    int32_t at[3];
+    tf_pulses(e, ch, at);
+    for (int k = 0; k < 3; ++k) {
+      const int32_t want = TF_LEN90 / 2 + k * TF_LEN90;
+      if (at[k] < want - 2 || at[k] > want + 2) {
+        printf("  track %d lap %d pulses at %d, want %d\n", ch, k, at[k], want);
+      }
+      CHECK(at[k] >= want - 2 && at[k] <= want + 2);
+    }
+  }
+}
+
+/* Two one-bar takes recorded at 120 and at 90 play together in Multi, so
+ * Sync and Band take them, and back to Multi: the song stays at 90, each take
+ * keeps its ratio, and their pulses still fall together. */
+static void test_follow_mode_switch_keeps_tempo(void) {
+  printf("test_follow_mode_switch_keeps_tempo\n");
+  le_engine* e = tf_two_tempos();
+  tf_check_in_time(e, 2);
+  static const int32_t modes[] = {LE_LOOPER_MODE_SYNC, LE_LOOPER_MODE_BAND,
+                                  LE_LOOPER_MODE_MULTI, LE_LOOPER_MODE_BAND};
+  for (int m = 0; m < 4; ++m) {
+    CHECK(le_engine_looper_mode_gate(e, modes[m]) == LE_MODE_GATE_PLAYING);
+    CHECK(le_engine_looper_mode_unfit(e, modes[m]) == 0);
+    CHECK(le_engine_set_looper_mode(e, modes[m]) == LE_OK);
+    tf_process(e, NULL, 1024, 0.0f);
+    le_snapshot s = tf_snap(e);
+    CHECK(s.looper_mode == modes[m]);
+    CHECK(s.tempo_bpm == 90.0f && s.recorded_tempo_bpm == 120.0f);
+    CHECK(s.master_length_frames == TF_LEN90 && s.loop_bars == 1);
+    CHECK(s.tracks[0].head_rate_milli == 749);
+    CHECK(s.tracks[1].head_rate_milli == 1000);
+    for (int t = 0; t < 2; ++t) {
+      CHECK(s.tracks[t].state == LE_TRACK_STOPPED);
+      CHECK(s.tracks[t].multiple == 1 && s.tracks[t].sync_divisor == 0);
+      CHECK(le_engine_play(e, t) == LE_OK);
+    }
+    drain(e);
+    /* Band's sections play one at a time (#1323). */
+    if (modes[m] != LE_LOOPER_MODE_BAND) tf_check_in_time(e, 2);
+  }
+  /* The way home still works: the recorded tempo and length, exactly. */
+  CHECK(le_engine_set_tempo(e, 120.0f) == LE_OK);
+  tf_process(e, NULL, 64, 0.0f);
+  le_snapshot s = tf_snap(e);
+  CHECK(s.master_length_frames == TF_LEN && s.tempo_bpm == 120.0f);
+  CHECK(s.tracks[0].head_rate_milli == 1000);
+  CHECK(s.tracks[1].head_rate_milli == 1333);
+  le_engine_destroy(e);
+}
+
+/* SEG-200's lengths hold across tempos, counted in laps: a half recorded at
+ * 120 beside a loop recorded at 90 fits Sync and Band and not Multi, and the
+ * half is the track to clear. */
+static void test_follow_mode_gate_counts_laps(void) {
+  printf("test_follow_mode_gate_counts_laps\n");
+  le_engine* e = le_engine_create();
+  CHECK(le_engine_configure(e, TF_SR, 1, 1, 4 * TF_LEN) == LE_OK);
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  drain(e);
+  for (int i = 0; i < TF_LEN; ++i) tf_ramp[i] = (float)i;
+  CHECK(le_engine_import_track(e, 0, tf_ramp, TF_LEN) == LE_OK);
+  CHECK(le_engine_import_track(e, 1, tf_ramp, TF_LEN / 2) == LE_OK);
+  CHECK(le_engine_commit_session(e, TF_LEN, 4) == LE_OK);
+  CHECK(le_engine_restore_tempo(e, 120.0f, LE_TEMPO_SOURCE_MANUAL) == LE_OK);
+  drain(e);
+  tf_varispeed(e);
+  const uint64_t id = tf_follow(e, -1, 1);
+  CHECK(le_engine_play(e, 0) == LE_OK);
+  drain(e);
+  fade_result(e, id, LE_OK);
+  CHECK(le_engine_set_tempo(e, 90.0f) == LE_OK);
+  tf_process(e, NULL, 64, 0.0f);
+  const int32_t clock = tf_snap(e).master_length_frames;
+  CHECK(clock == 10668); /* whole for the half */
+  /* A Sync take starts and ends at the loop's top. */
+  CHECK(le_engine_record(e, 2) == LE_OK);
+  for (int i = 0; i < 2 * clock &&
+                  tf_snap(e).tracks[2].state != LE_TRACK_RECORDING; ++i) {
+    tf_process(e, NULL, 1, 0.25f);
+  }
+  tf_process(e, NULL, clock - 64, 0.25f);
+  CHECK(le_engine_record(e, 2) == LE_OK);
+  tf_process(e, NULL, 1024, 0.0f);
+  le_snapshot s = tf_snap(e);
+  CHECK(s.tracks[2].length_frames == clock && s.tracks[2].multiple == 1);
+  for (int t = 0; t < 3; ++t) CHECK(le_engine_stop_track(e, t) == LE_OK);
+  tf_process(e, NULL, 1024, 0.0f);
+  CHECK(le_engine_looper_mode_gate(e, LE_LOOPER_MODE_BAND) ==
+        LE_MODE_GATE_OPEN);
+  CHECK(le_engine_looper_mode_gate(e, LE_LOOPER_MODE_MULTI) ==
+        LE_MODE_GATE_SPANS);
+  CHECK(le_engine_looper_mode_unfit(e, LE_LOOPER_MODE_MULTI) == 0x2);
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_BAND) == LE_OK);
+  tf_process(e, NULL, 64, 0.0f);
+  s = tf_snap(e);
+  CHECK(s.looper_mode == LE_LOOPER_MODE_BAND && s.tempo_bpm == 90.0f);
+  CHECK(s.master_length_frames == clock);
+  CHECK(s.tracks[1].sync_divisor == 2 && s.tracks[1].head_rate_milli == 749);
+  CHECK(s.tracks[2].multiple == 1 && s.tracks[2].head_rate_milli == 1000);
+  /* The half as the timing track: the loop becomes it, at the same tempo,
+   * and the others are two laps of it, each at its ratio. */
+  CHECK(le_engine_crown_primary(e, 1) == LE_OK);
+  drain(e);
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  tf_process(e, NULL, 64, 0.0f);
+  s = tf_snap(e);
+  CHECK(s.looper_mode == LE_LOOPER_MODE_SYNC && s.tempo_bpm == 90.0f);
+  CHECK(s.master_length_frames == clock / 2);
+  CHECK(s.tracks[0].multiple == 2 && s.tracks[0].head_rate_milli == 749);
+  CHECK(s.tracks[1].multiple == 1 && s.tracks[1].sync_divisor == 0);
+  CHECK(s.tracks[1].head_rate_milli == 749);
+  CHECK(s.tracks[2].multiple == 2 && s.tracks[2].head_rate_milli == 1000);
+  le_engine_destroy(e);
+}
+
+/* Free and Song have no shared loop: each take returns to its own length
+ * there, and two lengths from two tempos do not make a shared loop again. */
+static void test_follow_mode_switch_to_free_drops_the_ratio(void) {
+  printf("test_follow_mode_switch_to_free_drops_the_ratio\n");
+  le_engine* e = tf_two_tempos();
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_FREE) == LE_OK);
+  tf_process(e, NULL, 1024, 0.0f);
+  const le_snapshot s = tf_snap(e);
+  CHECK(s.looper_mode == LE_LOOPER_MODE_FREE);
+  CHECK(s.tracks[0].head_rate_milli == 1000);
+  CHECK(s.tracks[1].head_rate_milli == 1000);
+  CHECK(le_engine_looper_mode_gate(e, LE_LOOPER_MODE_SYNC) ==
+        LE_MODE_GATE_SPANS);
+  le_engine_destroy(e);
+}
+
+/* Undo of a clear measures the takes that stay in laps too: with one take
+ * from 90 running at 100, the take from 120 comes back. The gate sees that
+ * restore before the callback has applied it. */
+static void test_follow_undo_beside_another_tempo(void) {
+  printf("test_follow_undo_beside_another_tempo\n");
+  le_engine* e = tf_two_tempos();
+  CHECK(le_engine_set_tempo(e, 100.0f) == LE_OK);
+  tf_process(e, NULL, 64, 0.0f);
+  CHECK(tf_snap(e).master_length_frames == 9600);
+  CHECK(le_engine_clear_undoable(e, 0) == LE_OK);
+  tf_process(e, NULL, 64, 0.0f);
+  CHECK(tf_snap(e).tracks[0].state == LE_TRACK_EMPTY);
+  CHECK(le_engine_undo(e, 0) == LE_OK);
+  CHECK(le_engine_looper_mode_gate(e, LE_LOOPER_MODE_SYNC) ==
+        LE_MODE_GATE_PLAYING); /* not applied yet */
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  tf_process(e, NULL, 1024, 0.0f);
+  const le_snapshot s = tf_snap(e);
+  CHECK(s.looper_mode == LE_LOOPER_MODE_SYNC && s.tempo_bpm == 100.0f);
+  CHECK(s.master_length_frames == 9600);
+  CHECK(s.tracks[0].length_frames == TF_LEN);
+  CHECK(s.tracks[0].head_rate_milli == 833);
+  CHECK(s.tracks[1].head_rate_milli == 1111);
+  le_engine_destroy(e);
+}
+
+/* Multiply and Divide re-clock a lone take to its own length, which is not
+ * the loop while the take plays at another tempo: refused until the tempo
+ * returns, and so is the Undo of one (SEG-209). */
+static void test_follow_length_edit_waits_for_the_tempo(void) {
+  printf("test_follow_length_edit_waits_for_the_tempo\n");
+  le_engine* e = tf_fixture(1, 1, 4 * TF_LEN);
+  tf_process(e, NULL, 64, 0.0f);
+  CHECK(le_engine_set_tempo(e, 90.0f) == LE_OK);
+  tf_process(e, NULL, 64, 0.0f);
+  uint64_t id = 0;
+  CHECK(le_engine_edit_length(e, 0, LE_LENGTH_DOUBLE, &id) ==
+        LE_ERR_MODE_MISMATCH);
+  CHECK(le_engine_set_tempo(e, 120.0f) == LE_OK);
+  tf_process(e, NULL, 1024, 0.0f);
+  CHECK(le_engine_edit_length(e, 0, LE_LENGTH_DOUBLE, &id) == LE_OK);
+  tf_process(e, NULL, 512, 0.0f);
+  le_snapshot s = tf_snap(e);
+  CHECK(s.tracks[0].length_frames == 2 * TF_LEN);
+  CHECK(s.master_length_frames == 2 * TF_LEN && s.loop_bars == 2);
+  CHECK(le_engine_set_tempo(e, 90.0f) == LE_OK);
+  tf_process(e, NULL, 64, 0.0f);
+  const int32_t clock = tf_snap(e).master_length_frames;
+  CHECK(clock == 21333);
+  CHECK(le_engine_undo(e, 0) == LE_ERR_MODE_MISMATCH);
+  /* The switch leaves the loop as it is. */
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  tf_process(e, NULL, 64, 0.0f);
+  s = tf_snap(e);
+  CHECK(s.looper_mode == LE_LOOPER_MODE_SYNC && s.tempo_bpm == 90.0f);
+  CHECK(s.master_length_frames == clock);
+  CHECK(s.tracks[0].length_frames == 2 * TF_LEN);
+  CHECK(s.tracks[0].head_rate_milli == 750);
+  /* Back at 120 the doubled take is the whole loop, at its own speed. */
+  CHECK(le_engine_set_tempo(e, 120.0f) == LE_OK);
+  tf_process(e, NULL, 64, 0.0f);
+  s = tf_snap(e);
+  CHECK(s.master_length_frames == 2 * TF_LEN);
+  CHECK(s.tracks[0].head_rate_milli == 1000);
+  CHECK(le_engine_undo(e, 0) == LE_OK);
+  tf_process(e, NULL, 512, 0.0f);
+  s = tf_snap(e);
+  CHECK(s.tracks[0].length_frames == TF_LEN);
+  CHECK(s.master_length_frames == TF_LEN);
+  le_engine_destroy(e);
+}
+
+/* A capture across such a switch: the stem renders the stopped gap and the
+ * take at its kept ratio from the top, as it was heard. */
+static void test_follow_mode_switch_render_parity(void) {
+  printf("test_follow_mode_switch_render_parity\n");
+  le_engine* e = tf_fixture(1, 1, 4 * TF_LEN);
+  const char* dir = render_test_dir("follow-mode-switch");
+  CHECK(perf_arm_dir_long(e, dir) == LE_OK);
+  drain(e);
+  static float live[5 * TF_LEN], replay[5 * TF_LEN];
+  int at = 0;
+  tf_process(e, live, 2000, 0.0f);
+  at += 2000;
+  CHECK(le_engine_set_tempo(e, 90.0f) == LE_OK);
+  tf_process(e, live + at, 3000, 0.0f);
+  at += 3000;
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  tf_process(e, live + at, 1500, 0.0f);
+  at += 1500;
+  CHECK(tf_snap(e).looper_mode == LE_LOOPER_MODE_SYNC);
+  CHECK(tf_snap(e).tracks[0].state == LE_TRACK_STOPPED);
+  CHECK(le_engine_play(e, 0) == LE_OK);
+  tf_process(e, live + at, 12000, 0.0f);
+  at += 12000;
+  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(tf_snap(e).tracks[0].head_rate_milli == 749);
+  float pcm[TF_LEN];
+  CHECK(le_engine_export_track(e, 0, pcm, TF_LEN) == TF_LEN);
+  char path[700];
+  snprintf(path, sizeof(path), "%s/track.wav", dir);
+  test_write_wav_mono(path, pcm, TF_LEN, TF_SR);
+  fade_finalize_manifest(dir,
+    "{\"followOutput\":false,\"captureMask\":1,\"tracks\":[{\"channel\":0,\"volume\":1,"
+    "\"lanes\":[{\"lane\":0,\"deferred\":false,\"pcmRef\":\"track.wav\"}]}]}");
+  CHECK(le_perf_render_begin(e, dir) == LE_OK);
+  test_wait_for_render(e, 5000);
+  const int frames = test_read_wet_stem(dir, 0, replay, 5 * TF_LEN);
+  CHECK(frames == at);
+  int bad = 0, first = -1;
+  for (int i = 0; i < frames; ++i) {
+    if (fabsf(replay[i] - live[i]) >= 2e-3f && bad++ == 0) first = i;
+  }
+  if (bad) printf("  %d mismatches, first at %d: live %f replay %f\n", bad,
+                  first, live[first], replay[first]);
+  CHECK(bad == 0);
+  le_engine_destroy(e);
+}
+
 static void run_tempo_follow_tests(void) {
+  test_follow_mode_switch_render_parity();
+  test_follow_length_edit_waits_for_the_tempo();
+  test_follow_mode_switch_keeps_tempo();
+  test_follow_mode_gate_counts_laps();
+  test_follow_mode_switch_to_free_drops_the_ratio();
+  test_follow_undo_beside_another_tempo();
   test_follow_session_recall_spans();
   test_follow_clear_last_take_undo();
   test_follow_snap_to_recorded();
