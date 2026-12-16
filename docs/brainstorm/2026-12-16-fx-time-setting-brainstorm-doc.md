@@ -60,23 +60,24 @@ Proposed, for the owner to approve with the plan:
 - **Note is the default.** Factory presets and saved chains sound as they do
   now, sample for sample.
 - **Pressing Time copies the note's length at the current tempo**, so the
-  effect's rate does not jump. It copies every time it is pressed. Pressing Note goes
-  back to the note chosen before.
+  effect's rate does not jump. Pressing it while already on Time does nothing.
+  Pressing Note goes back to the note chosen before.
 - **Ranges:**
 
   | Setting | Range | Why it stops there |
   | --- | --- | --- |
   | Delay | 1 to 1000 ms | Its line holds one second |
   | Harmonizer voice delay | 0 to 2000 ms | Its line holds two seconds |
-  | Slicer step | 10 to 1000 ms | Its line holds one second, and a shorter step is mostly fade |
-  | Filter LFO | 0.05 to 20 Hz | |
-  | Pumper | 0.1 to 20 Hz | |
+  | Slicer step | 10 to 990 ms | Its line holds one second, and a shorter step is mostly fade |
+  | Filter LFO, Pumper | 0.05 to 30 Hz | Covers every note from 30 to 150 BPM |
 
-- **The Slicer's long steps:** past about 666 ms, patterns that reach back more
-  than one step play some slices dry. A quarter note under 90 BPM does that
-  today. The range keeps the long steps so Time can copy such a note.
-- **In Time, a cycle starts when the effect switches on**, and then runs on its
-  own. Nothing else restarts it.
+- **The Slicer's long steps** go partly dry in the patterns that reach back
+  more than one step, as a note that long does today. The range keeps them so
+  Time can copy such a note.
+- **In Time, a cycle runs on its own clock**, as the Tremolo's does. The plan's
+  review proposed this over a cycle that starts with the press, which costs a
+  new capture record and a new plugin state. The owner picks between the two
+  with the plan.
 - **The Harmonizer gets a choice for each voice**, since each has its own
   delay.
 - **A pedal or MIDI control stays on what it was mapped to.** One mapped to the
@@ -85,8 +86,5 @@ Proposed, for the owner to approve with the plan:
 
 ## Open Questions
 
-None for the owner beyond approving the proposals above. For the plan to settle:
-
-- how a render starts a free cycle, so that it repeats;
-- how a Segno-only control is described without the presets' own keys, which
-  saved chains are recognised by.
+For the owner, with the plan: whether a cycle runs on its own clock or starts
+with the press.
