@@ -256,8 +256,8 @@ rules follow the Looper X.
   moving. It runs at the engine's rate, with no oversampling, and adds no
   latency. Its Drive and Freq take a setting in one step at the next 64-frame
   block, as the Looper X's do.
-- A first-order 5 Hz high-pass follows it (`fx_vinyl_kprocess`,
-  `engine_fx.c`), a deliberate departure. The Looper X's vinyl puts out a DC
+- A first-order 5 Hz high-pass follows it (`LE_VIN_DC_HZ`, `engine_fx.c`), a
+  deliberate departure. The Looper X's vinyl puts out a DC
   offset, up to about -10 dBFS, that follows its input, so edits to its chain
   stepped the offset and thumped. Against the twelve captures the vinyl alone
   scores -133.5 dB from 20 Hz to 20 kHz, and with the high-pass -38.2 dB.
