@@ -73,6 +73,26 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 ---
 
+## December 2026 Undo brings a take back at its own ratio to the song (SEG-211)
+
+With Follow tempo on, two one-bar takes at 120 BPM, the tempo set to 60 and one
+take cleared: Undo brought it back playing twice per loop, out of time with the
+other. A take from neither the first nor the current tempo was refused. The
+history kept no record of the loop length a take was recorded on, so the engine
+guessed it from lengths.
+
+- **The history stores it.** A clear, and an Undo that empties a track, file the
+  loop length the take counted its laps against (`le_hist_entry.span`). The
+  restore command carries it, and it decides the loop an empty rig gets back.
+  The guess (`le_restored_lap`) is gone.
+- **The callback keeps it current.** Multiply, Divide, a Bounce or a mode
+  switch can change the loop's length at the same tempo while the take is away.
+  `le_track.a_back_lap` moves with them, so the take still returns at its
+  share of the loop. A tempo change leaves it alone, which is what gives the
+  take its ratio. A new loop drops it: that take then compares in frames.
+- **Redo and grouped Undo** follow the same rule, and the mode check measures
+  every returning take by it.
+
 ## December 2026 Loops from two tempos switch between Multi, Sync and Band (SEG-209)
 
 With Follow tempo on, one bar recorded at 120 BPM and one recorded at 90 play

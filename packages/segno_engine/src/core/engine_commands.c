@@ -901,6 +901,7 @@ static void le_mark_state_cmd(le_track* t, int32_t target) {
   t->pending_target = target;
   t->pending_len = 0; /* the posters that restore a length set it after */
   t->pending_master_len = 0;
+  t->pending_lap = 0;
 }
 
 /* Notes the lap a just-marked restore places the take on (#854). */
@@ -956,9 +957,9 @@ static void le_ticket_launch_cancel(le_engine* engine, int32_t channel) {
   }
 }
 
-/* The master grid a clear on [t] must record for its restore point: what an
- * in-flight restore on this track is about to re-establish, else the wire's
- * — the grid twin of le_effective_len. */
+/* The master grid a Bounce on [t] is measured against: what an in-flight
+ * restore on this track is about to re-establish, else the wire's — the grid
+ * twin of le_effective_len. */
 static int32_t le_effective_master_len(le_engine* engine, le_track* t) {
   if (t->state_cmds_posted >
           atomic_load_explicit(&t->a_state_acks, memory_order_acquire) &&
@@ -1016,10 +1017,32 @@ static int32_t le_effective_len(le_track* t) {
 static int32_t le_effective_lap(le_engine* engine, le_track* t) {
   if (t->state_cmds_posted >
       atomic_load_explicit(&t->a_state_acks, memory_order_acquire)) {
-    return le_restored_lap(t->pending_len, le_rig_effective_master_len(engine),
-                           load_i32(&engine->a_rec_master_len));
+    return t->pending_lap > 0 ? t->pending_lap
+                              : le_rig_effective_master_len(engine);
   }
   return le_track_lap(engine, t);
+}
+
+/* What bringing a take of `len` frames back to the EMPTY track [t] makes of
+ * the rig's shared loop and of the take's lap, when the rig runs `loop` (0:
+ * none): le_restore_track_clock's rule, for the gate and for the posters'
+ * view of a restore in flight. `kept` is the take's lap as its history entry
+ * holds it, read while the callback has not emptied the track yet; `span` is
+ * what the restore command carries. Read before the restore is marked. */
+static void le_return_predict(le_engine* engine, le_track* t, int32_t kept,
+                              int32_t len, int32_t span, int32_t* loop,
+                              int32_t* lap) {
+  const int acked = t->state_cmds_posted <=
+                    atomic_load_explicit(&t->a_state_acks, memory_order_acquire);
+  const int32_t back = acked ? load_i32(&t->a_back_lap) : kept;
+  const int32_t wire = load_i32(&engine->a_master_len);
+  const int32_t from = wire > 0 ? wire : load_i32(&engine->a_dormant_len);
+  if (*loop > 0) {
+    *lap = le_returning_lap(back, from, *loop);
+    return;
+  }
+  *lap = span > 0 ? span : len;
+  *loop = le_returning_loop(*lap, back, from);
 }
 
 /* Defined below with the quantize machinery; needed by the undo-to-empty
@@ -1062,6 +1085,8 @@ static void le_apply_queued_undo(le_engine* engine, int32_t channel) {
     }
     const int32_t st = le_effective_state(t);
     const int32_t len = load_i32(&t->lanes[0].a_len);
+    le_hist_entry base = le_hist_layer(load_i32(&t->lanes[0].a_live));
+    base.span = le_effective_lap(engine, t); /* read before the push (SEG-211) */
     if ((st != LE_TRACK_PLAYING && st != LE_TRACK_STOPPED) || len <= 0) break;
     /* Checked BEFORE the command is posted: an undo-to-empty whose resurrect
      * slot did not make it onto the redo stack would empty the track with no
@@ -1069,7 +1094,7 @@ static void le_apply_queued_undo(le_engine* engine, int32_t channel) {
     if (t->redo_count >= LE_POOL_SLOTS) break;
     if (le_push(engine, LE_CMD_UNDO_TO_EMPTY, channel, 0.0f) != LE_OK) break;
     le_cancel_arm(engine, channel);
-    (void)le_redo_push(t, le_hist_layer(load_i32(&t->lanes[0].a_live)));
+    (void)le_redo_push(t, base);
     t->empty_len = len;
     le_mark_empty_cmd(engine, t);
     le_track_set_len(t, 0); /* coherent snapshot before the audio thread
@@ -1318,7 +1343,7 @@ static void le_collect_clear(le_engine* engine, le_track* t) {
   const uint32_t generation = atomic_load_explicit(&t->a_clear_generation, memory_order_seq_cst);
   const uint32_t bits = atomic_load_explicit(&t->a_clear_fade_amount, memory_order_seq_cst);
   const int32_t len = atomic_load_explicit(&t->a_clear_len, memory_order_seq_cst);
-  const int32_t master_len = atomic_load_explicit(&t->a_clear_master_len, memory_order_seq_cst);
+  const int32_t span = atomic_load_explicit(&t->a_clear_span, memory_order_seq_cst);
   const int32_t anchor = atomic_load_explicit(&t->a_clear_anchor, memory_order_seq_cst);
 #ifdef LE_NATIVE_TESTS
   if (le_test_fade_hook) le_test_fade_hook(engine, 3);
@@ -1346,9 +1371,8 @@ static void le_collect_clear(le_engine* engine, le_track* t) {
     e.kind = LE_HIST_CLEAR;
     e.slot = t->clear_restore_slot;
     e.len = len;
-    e.master_len = master_len;
+    e.span = span;
     e.anchor = anchor;
-    e.multiple = master_len > 0 && len >= master_len ? len / master_len : 1;
     e.state = LE_TRACK_STOPPED;
     e.clear_generation = generation;
     e.fade_amount = amount;
@@ -1360,6 +1384,7 @@ static void le_collect_clear(le_engine* engine, le_track* t) {
     if (e->clear_generation == generation && !e->fade_ready) {
       e->fade_amount = amount;
       e->anchor = anchor; /* audio-owned, like the amount (#854) */
+      e->span = span;     /* and the lap it was played on (SEG-211) */
       e->fade_ready = 1;
     }
   }
@@ -2835,13 +2860,8 @@ static int le_build_restore_point(le_engine* engine, le_track* t,
   e.slot = load_i32(&t->lanes[0].a_live);
   e.len = len;
   e.state = st;
-  /* Measured against what an in-flight restore will publish, not the wire:
-   * a clear right behind a queued restore must record the grid that restore
-   * re-establishes, or its own restore leaves the rig with content and no
-   * master. */
-  e.master_len = le_effective_master_len(engine, t);
-  e.multiple = e.master_len > 0 && len >= e.master_len ? len / e.master_len
-                                                        : load_i32(&t->a_multiple);
+  /* The span comes with the Clear's report (le_collect_clear): the callback
+   * knows the loop the take is on once every queued command has applied. */
   const int32_t lanes = le_lanes_active(t);
   for (int32_t l = 0; l < lanes; ++l) {
     if (load_i32(&t->lanes[l].a_muted)) e.muted_mask |= 1u << l;
@@ -2920,14 +2940,17 @@ int32_t le_engine_clear_undoable(le_engine* engine, int32_t channel) {
   return le_clear_track(engine, channel, 1);
 }
 
-/* A history entry can survive an empty-rig mode change. Predict the current
- * mode's grid while a restore is queued, using the same rule as the callback. */
-static int32_t le_restore_master_len(le_engine* engine, int32_t len,
-                                     int32_t saved_master_len) {
+/* The master and the lap control expects of a restore it is about to post
+ * (le_return_predict). A history entry can survive an empty-rig mode change:
+ * Free and Song have no shared loop, and answer 0 for both. */
+static void le_restore_predict(le_engine* engine, le_track* t, int32_t kept,
+                               int32_t len, int32_t span, int32_t* loop,
+                               int32_t* lap) {
+  *loop = *lap = 0;
   const int32_t mode = load_i32(&engine->a_looper_mode);
-  if (mode == LE_LOOPER_MODE_FREE || mode == LE_LOOPER_MODE_SONG) return 0;
-  const int32_t master = le_rig_effective_master_len(engine);
-  return master > 0 ? master : (saved_master_len > 0 ? saved_master_len : len);
+  if (mode == LE_LOOPER_MODE_FREE || mode == LE_LOOPER_MODE_SONG) return;
+  *loop = le_rig_effective_master_len(engine);
+  le_return_predict(engine, t, kept, len, span, loop, lap);
 }
 
 /* A read-only projection: completing a report belongs to the normal event
@@ -2980,7 +3003,7 @@ int32_t le_engine_history_mode_gate(le_engine* engine, uint32_t channels,
   const int32_t mode = load_i32(&engine->a_looper_mode);
   const int independent = mode == LE_LOOPER_MODE_FREE || mode == LE_LOOPER_MODE_SONG;
   int32_t lengths[LE_MAX_TRACKS];
-  int32_t laps[LE_MAX_TRACKS]; /* 0 for a take this step brings back */
+  int32_t laps[LE_MAX_TRACKS];
   int32_t states[LE_MAX_TRACKS];
   for (int32_t c = 0; c < engine->track_count; ++c) {
     le_track* t = &engine->tracks[c];
@@ -3013,12 +3036,13 @@ int32_t le_engine_history_mode_gate(le_engine* engine, uint32_t channels,
     le_track* t = &engine->tracks[c];
     const int32_t state = states[c];
     int32_t restored = 0;
-    int32_t saved_base = 0;
+    int32_t kept = 0, span = 0;
     if (!redo) {
       if (le_history_is_cleared(t)) {
         const le_hist_entry* entry = &t->undo_stack[t->undo_count - 1];
         restored = entry->len;
-        saved_base = entry->master_len;
+        kept = span = entry->fade_ready ? entry->span /* else uncollected */
+                                        : load_i32(&t->a_clear_span);
       } else if (t->undo_count == 0 &&
                  (state == LE_TRACK_PLAYING || state == LE_TRACK_STOPPED)) {
         lengths[c] = 0; /* undoing a base take preserves the shared clock */
@@ -3037,34 +3061,19 @@ int32_t le_engine_history_mode_gate(le_engine* engine, uint32_t channels,
         if (!any_content) base = 0; /* the last clear drops the grid */
       } else if (state == LE_TRACK_EMPTY) {
         restored = t->empty_len;
+        kept = entry->span;
       }
     }
     if (restored <= 0) continue; /* same-span layer edits need no new clock */
     lengths[c] = restored;
-    laps[c] = 0;
     if (independent) continue;
-    if (base <= 0) {
-      base = saved_base > 0 ? saved_base : restored;
-    }
-    /* While a retime is in force (#1179 Part 4a: the running master is not
-     * the recorded one) a take laid down at the recorded tempo spans the
-     * recorded master, not the retimed one. */
-    const int32_t master = load_i32(&engine->a_master_len);
-    const int32_t rec = load_i32(&engine->a_rec_master_len);
-    /* With no master left (the last take cleared after a retime, 4a H1)
-     * the saved base is the retimed clock when it is the length the last
-     * retime produced; the reference survives the all-empty reset for
-     * exactly this restore. */
-    const int32_t retime = load_i32(&engine->a_retime_len);
-    const int retimed = rec > 0 && rec != base &&
-                        (master > 0 ? base == master : base == retime);
+    le_return_predict(engine, t, kept, restored, span, &base, &laps[c]);
+    if (base > engine->max_loop_frames) return LE_ERR_MODE_MISMATCH;
     for (int32_t other = 0; other < engine->track_count; ++other) {
-      /* A take that stays is measured in laps of its own loop (SEG-209): it
-       * may come from a third tempo. */
-      const int32_t len = lengths[other];
+      /* Each take is measured in laps of its own loop (SEG-209, SEG-211):
+       * any of them may come from another tempo. */
       const int32_t lap = laps[other] > 0 ? laps[other] : base;
-      if (!le_mode_span_fits(mode, lap, len) &&
-          !(laps[other] == 0 && retimed && le_mode_span_fits(mode, rec, len))) {
+      if (!le_mode_span_fits(mode, lap, lengths[other])) {
         return LE_ERR_MODE_MISMATCH;
       }
     }
@@ -3132,12 +3141,14 @@ static int32_t le_restore_clear(le_engine* engine, int32_t channel) {
   cmd.restore.channel = channel;
   cmd.restore.len = e.len;
   cmd.restore.state = e.state;
-  cmd.restore.master_len = e.master_len;
+  cmd.restore.span = e.span;
   cmd.restore.fade_amount = e.fade_amount;
   cmd.restore.anchor = e.anchor;
   /* Staged before the push: the callback may apply this restore before the
    * publish below and looks the slot up at that frame (#1143). */
   const uint32_t image_id = le_stage_source_image(engine, channel, e.slot, e.len);
+  int32_t loop, lap; /* before the push: the callback moves what they read */
+  le_restore_predict(engine, t, e.span, e.len, e.span, &loop, &lap);
   if (le_push_cmd(engine, cmd) != LE_OK) return LE_ERR_INVALID;
 #ifdef LE_NATIVE_TESTS
   if (le_test_fade_hook) le_test_fade_hook(engine, 4);
@@ -3155,7 +3166,8 @@ static int32_t le_restore_clear(le_engine* engine, int32_t channel) {
   le_mark_state_cmd(t, e.state);
   t->pending_len = e.len; /* what the restore will publish */
   le_mark_restore_anchor(t, e.anchor);
-  t->pending_master_len = le_restore_master_len(engine, e.len, e.master_len);
+  t->pending_master_len = loop;
+  t->pending_lap = lap;
   /* Length and multiple are DELIBERATELY not stored control-side here, unlike
    * the paths that empty a track. Those publish len 0 up front so a poll can
    * never catch EMPTY next to a stale nonzero length; this one runs the other
@@ -3290,6 +3302,7 @@ int32_t le_engine_undo(le_engine* engine, int32_t channel) {
       atomic_load_explicit(&t->a_state_acks, memory_order_acquire) <
       t->pending_anchor_cmd;
   base.anchor = restoring ? t->pending_anchor : load_i32(&t->a_anchor);
+  base.span = le_effective_lap(engine, t); /* SEG-211 */
   if (le_push(engine, LE_CMD_UNDO_TO_EMPTY, channel, 0.0f) != LE_OK) {
     return LE_ERR_INVALID;
   }
@@ -3394,6 +3407,9 @@ int32_t le_engine_redo(le_engine* engine, int32_t channel) {
     const le_command redo = {
         .code = LE_CMD_REDO_FROM_EMPTY,
         .restore = {.channel = channel, .len = len, .anchor = anchor}};
+    int32_t loop, lap; /* before the push, as in le_restore_clear */
+    le_restore_predict(engine, t, t->redo_stack[t->redo_count - 1].span, len, 0,
+                       &loop, &lap);
     if (le_push_cmd(engine, redo) != LE_OK) {
       return LE_ERR_INVALID;
     }
@@ -3406,7 +3422,8 @@ int32_t le_engine_redo(le_engine* engine, int32_t channel) {
     t->outstanding_count = 0;
     le_mark_state_cmd(t, LE_TRACK_PLAYING);
     t->pending_len = len;
-    t->pending_master_len = le_restore_master_len(engine, len, 0);
+    t->pending_master_len = loop;
+    t->pending_lap = lap;
     le_mark_restore_anchor(t, anchor);
     le_track_set_len(t, len);
     store_i32(&t->a_redo_depth, t->redo_count);

@@ -1003,7 +1003,277 @@ static void test_follow_mode_switch_render_parity(void) {
   le_engine_destroy(e);
 }
 
+/* ---- SEG-211: a take an Undo or Redo brings back keeps its ratio ----
+ * Its laps count against the loop it was recorded on, whatever happened to
+ * the song's loop while the track was empty. */
+
+static void tf_tempo(le_engine* e, float bpm, int32_t loop) {
+  CHECK(le_engine_set_tempo(e, bpm) == LE_OK);
+  tf_process(e, NULL, 64, 0.0f);
+  const le_snapshot s = tf_snap(e);
+  if (s.master_length_frames != loop) {
+    printf("  loop %d at %g, want %d\n", s.master_length_frames, bpm, loop);
+  }
+  CHECK(s.master_length_frames == loop);
+}
+
+static void tf_clear(le_engine* e, int ch) {
+  CHECK(le_engine_clear_undoable(e, ch) == LE_OK);
+  tf_process(e, NULL, 64, 0.0f);
+  CHECK(tf_snap(e).tracks[ch].state == LE_TRACK_EMPTY);
+}
+
+/* Track `ch` holds a take of `multiple` laps (or 1 / `divisor` of one) read
+ * at `rate` thousandths of its speed. */
+static void tf_check_take(le_engine* e, int ch, int32_t multiple,
+                          int32_t divisor, int32_t rate) {
+  const le_snapshot s = tf_snap(e);
+  const le_track_snapshot* t = &s.tracks[ch];
+  if (t->multiple != multiple || t->sync_divisor != divisor ||
+      t->head_rate_milli != rate) {
+    printf("  track %d: multiple %d divisor %d rate %d, want %d %d %d\n", ch,
+           t->multiple, t->sync_divisor, t->head_rate_milli, multiple, divisor,
+           rate);
+  }
+  CHECK(t->state == LE_TRACK_PLAYING || t->state == LE_TRACK_STOPPED);
+  CHECK(t->multiple == multiple && t->sync_divisor == divisor);
+  CHECK(t->head_rate_milli == rate);
+}
+
+static void tf_undo(le_engine* e, int ch) {
+  const int32_t rc = le_engine_undo(e, ch);
+  if (rc != LE_OK) printf("  undo of track %d: %d\n", ch, rc);
+  CHECK(rc == LE_OK);
+  tf_process(e, NULL, 64, 0.0f);
+}
+
+static void tf_redo(le_engine* e, int ch) {
+  const int32_t rc = le_engine_redo(e, ch);
+  if (rc != LE_OK) printf("  redo of track %d: %d\n", ch, rc);
+  CHECK(rc == LE_OK);
+  tf_process(e, NULL, 64, 0.0f);
+}
+
+/* At half the recorded tempo the take's length divides the loop: it is still
+ * one lap at half speed, not a half of the loop at full speed. The tempo
+ * moves before the clear, or between the clear and its Undo. */
+static void test_follow_undo_at_half_tempo(void) {
+  printf("test_follow_undo_at_half_tempo\n");
+  for (int late = 0; late < 2; ++late) {
+    le_engine* e = tf_fixture(2, 1, 4 * TF_LEN);
+    if (!late) tf_tempo(e, 60.0f, 2 * TF_LEN);
+    tf_clear(e, 1);
+    if (late) tf_tempo(e, 60.0f, 2 * TF_LEN);
+    tf_undo(e, 1);
+    tf_check_take(e, 0, 1, 0, 500);
+    tf_check_take(e, 1, 1, 0, 500);
+    tf_tempo(e, 120.0f, TF_LEN);
+    tf_check_take(e, 1, 1, 0, 1000);
+    le_engine_destroy(e);
+  }
+}
+
+/* A take from neither the first nor the current tempo comes back, beside
+ * another take and as the last one of the rig. */
+static void test_follow_undo_from_a_third_tempo(void) {
+  printf("test_follow_undo_from_a_third_tempo\n");
+  le_engine* e = tf_two_tempos();
+  tf_tempo(e, 100.0f, 9600);
+  tf_clear(e, 1);
+  CHECK(le_engine_history_mode_gate(e, 2, 0) == LE_OK);
+  CHECK(le_engine_undo(e, 1) == LE_OK);
+  CHECK(le_engine_looper_mode_gate(e, LE_LOOPER_MODE_SYNC) ==
+        LE_MODE_GATE_PLAYING); /* it fits before the callback applies it */
+  tf_process(e, NULL, 64, 0.0f);
+  tf_check_take(e, 0, 1, 0, 833);
+  tf_check_take(e, 1, 1, 0, 1111);
+  tf_clear(e, 0);
+  tf_clear(e, 1);
+  CHECK(tf_snap(e).master_length_frames == 0);
+  tf_undo(e, 1);
+  le_snapshot s = tf_snap(e);
+  CHECK(s.master_length_frames == 9600 && s.recorded_tempo_bpm == 120.0f);
+  tf_check_take(e, 1, 1, 0, 1111);
+  tf_undo(e, 0);
+  tf_check_take(e, 0, 1, 0, 833);
+  tf_tempo(e, 120.0f, TF_LEN);
+  tf_check_take(e, 0, 1, 0, 1000);
+  tf_check_take(e, 1, 1, 0, 1333);
+  le_engine_destroy(e);
+}
+
+/* Undo past the base take and its Redo follow the same rule, also when the
+ * Redo comes before the callback has applied the Undo, and when the rest of
+ * the rig was cleared in between. */
+static void test_follow_redo_keeps_ratio(void) {
+  printf("test_follow_redo_keeps_ratio\n");
+  le_engine* e = tf_fixture(2, 1, 4 * TF_LEN);
+  tf_undo(e, 1);
+  CHECK(tf_snap(e).tracks[1].state == LE_TRACK_EMPTY);
+  tf_tempo(e, 60.0f, 2 * TF_LEN);
+  tf_redo(e, 1);
+  tf_check_take(e, 1, 1, 0, 500);
+  CHECK(le_engine_undo(e, 1) == LE_OK);
+  tf_redo(e, 1);
+  tf_check_take(e, 1, 1, 0, 500);
+  tf_undo(e, 1);
+  tf_clear(e, 0);
+  CHECK(tf_snap(e).master_length_frames == 0);
+  tf_redo(e, 1);
+  CHECK(tf_snap(e).master_length_frames == 2 * TF_LEN);
+  tf_check_take(e, 1, 1, 0, 500);
+  tf_undo(e, 0);
+  tf_check_take(e, 0, 1, 0, 500);
+  le_engine_destroy(e);
+  /* The same from a third tempo, without the callback between the two. */
+  e = tf_two_tempos();
+  tf_tempo(e, 100.0f, 9600);
+  CHECK(le_engine_undo(e, 1) == LE_OK);
+  tf_redo(e, 1);
+  tf_check_take(e, 1, 1, 0, 1111);
+  le_engine_destroy(e);
+}
+
+/* Takes from two tempos cleared together, or around a tempo change, come
+ * back in one group before the callback runs, in either order. */
+static void test_follow_grouped_undo_keeps_ratios(void) {
+  printf("test_follow_grouped_undo_keeps_ratios\n");
+  for (int first = 0; first < 2; ++first) {
+    for (int between = 0; between < 2; ++between) {
+      le_engine* e = tf_two_tempos();
+      if (!between) tf_tempo(e, 100.0f, 9600);
+      CHECK(le_engine_clear_undoable(e, 0) == LE_OK);
+      if (between) {
+        tf_process(e, NULL, 64, 0.0f);
+        tf_tempo(e, 100.0f, 9600);
+      }
+      CHECK(le_engine_clear_undoable(e, 1) == LE_OK);
+      tf_process(e, NULL, 64, 0.0f);
+      CHECK(tf_snap(e).master_length_frames == 0);
+      CHECK(le_engine_history_mode_gate(e, 3, 0) == LE_OK);
+      CHECK(le_engine_undo(e, first) == LE_OK);
+      CHECK(le_engine_undo(e, 1 - first) == LE_OK);
+      tf_process(e, NULL, 64, 0.0f);
+      CHECK(tf_snap(e).master_length_frames == 9600);
+      tf_check_take(e, 0, 1, 0, 833);
+      tf_check_take(e, 1, 1, 0, 1111);
+      /* Redo clears them again, and Undo brings them back once more. */
+      CHECK(le_engine_history_mode_gate(e, 3, 1) == LE_OK);
+      for (int c = 0; c < 2; ++c) CHECK(le_engine_redo(e, c) == LE_OK);
+      tf_process(e, NULL, 64, 0.0f);
+      CHECK(tf_snap(e).master_length_frames == 0);
+      for (int c = 0; c < 2; ++c) CHECK(le_engine_undo(e, c) == LE_OK);
+      tf_process(e, NULL, 64, 0.0f);
+      tf_check_take(e, 0, 1, 0, 833);
+      tf_check_take(e, 1, 1, 0, 1111);
+      le_engine_destroy(e);
+    }
+  }
+}
+
+/* A Multiply of the take that stays makes the loop longer at the same tempo:
+ * the cleared take comes back at its own speed, half of the new loop. With
+ * the doubled take cleared too, the first take alone is the loop again. */
+static void test_follow_undo_after_a_length_edit(void) {
+  printf("test_follow_undo_after_a_length_edit\n");
+  le_engine* e = tf_fixture(2, 1, 8 * TF_LEN);
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  tf_process(e, NULL, 1024, 0.0f);
+  tf_clear(e, 1);
+  uint64_t id = 0;
+  CHECK(le_engine_edit_length(e, 0, LE_LENGTH_DOUBLE, &id) == LE_OK);
+  tf_process(e, NULL, 512, 0.0f);
+  CHECK(tf_snap(e).master_length_frames == 2 * TF_LEN);
+  tf_undo(e, 1);
+  tf_check_take(e, 1, 1, 2, 1000);
+  tf_clear(e, 1);
+  tf_tempo(e, 60.0f, 4 * TF_LEN);
+  tf_undo(e, 1);
+  tf_check_take(e, 0, 1, 0, 500);
+  tf_check_take(e, 1, 1, 2, 500);
+  le_engine_destroy(e);
+
+  e = tf_fixture(2, 1, 8 * TF_LEN);
+  tf_process(e, NULL, 1024, 0.0f);
+  tf_clear(e, 1);
+  CHECK(le_engine_edit_length(e, 0, LE_LENGTH_DOUBLE, &id) == LE_OK);
+  tf_process(e, NULL, 512, 0.0f);
+  tf_tempo(e, 60.0f, 4 * TF_LEN);
+  tf_clear(e, 0);
+  tf_undo(e, 1);
+  CHECK(tf_snap(e).master_length_frames == 2 * TF_LEN);
+  tf_check_take(e, 1, 1, 0, 500);
+  le_engine_destroy(e);
+}
+
+/* A mode switch that makes a half the timing track halves the loop at the
+ * same tempo: the cleared take comes back two laps long, at its ratio. */
+static void test_follow_undo_after_a_mode_switch(void) {
+  printf("test_follow_undo_after_a_mode_switch\n");
+  for (int retimed = 0; retimed < 2; ++retimed) {
+    le_engine* e = le_engine_create();
+    CHECK(le_engine_configure(e, TF_SR, 1, 1, 4 * TF_LEN) == LE_OK);
+    CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+    drain(e);
+    for (int i = 0; i < TF_LEN; ++i) tf_ramp[i] = (float)i;
+    CHECK(le_engine_import_track(e, 0, tf_ramp, TF_LEN) == LE_OK);
+    CHECK(le_engine_import_track(e, 1, tf_ramp, TF_LEN / 2) == LE_OK);
+    CHECK(le_engine_commit_session(e, TF_LEN, 4) == LE_OK);
+    CHECK(le_engine_restore_tempo(e, 120.0f, LE_TEMPO_SOURCE_MANUAL) == LE_OK);
+    drain(e);
+    tf_varispeed(e);
+    const uint64_t id = tf_follow(e, -1, 1);
+    CHECK(le_engine_play(e, 0) == LE_OK);
+    drain(e);
+    fade_result(e, id, LE_OK);
+    if (retimed) tf_tempo(e, 90.0f, TF_LEN90 + 1);
+    tf_clear(e, 0);
+    CHECK(le_engine_crown_primary(e, 1) == LE_OK);
+    drain(e);
+    CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_BAND) == LE_OK);
+    tf_process(e, NULL, 64, 0.0f);
+    CHECK(tf_snap(e).master_length_frames ==
+          (retimed ? (TF_LEN90 + 1) / 2 : TF_LEN / 2));
+    tf_undo(e, 0);
+    tf_check_take(e, 0, 2, 0, retimed ? 749 : 1000);
+    le_engine_destroy(e);
+  }
+}
+
+/* A loop recorded on an empty rig is another loop. A take undone to empty
+ * before it can still be redone, and compares in frames with it. */
+static void test_follow_redo_beside_a_new_loop(void) {
+  printf("test_follow_redo_beside_a_new_loop\n");
+  static const int32_t loops[] = {TF_LEN, 5000};
+  for (int k = 0; k < 2; ++k) {
+    le_engine* e = tf_fixture(2, 1, 4 * TF_LEN);
+    tf_tempo(e, 90.0f, TF_LEN90);
+    tf_undo(e, 1);
+    tf_clear(e, 0);
+    CHECK(tf_snap(e).master_length_frames == 0);
+    CHECK(le_engine_set_tempo(e, 120.0f) == LE_OK);
+    drain(e);
+    tf_record_pulse(e, 2, loops[k]);
+    tf_process(e, NULL, 64, 0.0f);
+    CHECK(tf_snap(e).master_length_frames == loops[k]);
+    if (loops[k] == TF_LEN) {
+      tf_redo(e, 1);
+      tf_check_take(e, 1, 1, 0, 1000);
+    } else {
+      CHECK(le_engine_redo(e, 1) == LE_ERR_MODE_MISMATCH);
+    }
+    le_engine_destroy(e);
+  }
+}
+
 static void run_tempo_follow_tests(void) {
+  test_follow_undo_at_half_tempo();
+  test_follow_undo_from_a_third_tempo();
+  test_follow_redo_keeps_ratio();
+  test_follow_grouped_undo_keeps_ratios();
+  test_follow_undo_after_a_length_edit();
+  test_follow_undo_after_a_mode_switch();
+  test_follow_redo_beside_a_new_loop();
   test_follow_mode_switch_render_parity();
   test_follow_length_edit_waits_for_the_tempo();
   test_follow_mode_switch_keeps_tempo();
