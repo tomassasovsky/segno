@@ -125,23 +125,8 @@ instead of the song's:
   list, the choice and the slider.
 - **Audio thread cost** is one branch a frame in Note.
 
-### The alternative: the cycle starts with the press
-
-Asked of the owner with this plan. The Slicer's pattern and the Pumper's dip
-would start at the switch-on instead of wherever the clock has them. It adds to
-Phase 2:
-
-- an anchor for each slot, cleared with the slot's state;
-- the anchor of each running cycle logged when a capture is armed
-  (`{owner, slot, cycles}`, events.log version 20), and kept by the render
-  until the slot's state exists;
-- lane and output switch-ons logged at the frame the callback applies them, not
-  when the control thread sends them, since a free cycle would keep that error;
-- a cycle offset in the exported plugins' state, with a new state version;
-- a first dip for the Pumper at the press, which its kernel does not give.
-
-It has no advantage beyond the press, and the rest of the plan does not depend
-on it.
+The owner chose the engine clock over a cycle that starts with the press
+(2026-12-16), which would need a new capture record and a new plugin state.
 
 ## Implementation Phases
 
@@ -234,7 +219,7 @@ SUCCESS CRITERIA:
 
 NON-GOALS:
 - A tap button for the time
-- A cycle that restarts with the press, unless the owner picks it (above)
+- A cycle that restarts with the press
 - ms and Hz in the pedal and MIDI range editors, which show percentages for every effect today: a follow-up
 - Longer times than the ranges above, which the effects' lines do not hold
 - Time on the plain Delay, Echo, Tremolo, Chorus and Mod, which are free of the tempo already

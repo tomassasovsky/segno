@@ -55,7 +55,7 @@ Decided by the owner (2026-12-16):
 - **Units:** Hz for the filter's LFO and the Pumper, ms for the delays and the
   Slicer.
 
-Proposed, for the owner to approve with the plan:
+Approved by the owner with the plan (2026-12-16):
 
 - **Note is the default.** Factory presets and saved chains sound as they do
   now, sample for sample.
@@ -74,10 +74,8 @@ Proposed, for the owner to approve with the plan:
 - **The Slicer's long steps** go partly dry in the patterns that reach back
   more than one step, as a note that long does today. The range keeps them so
   Time can copy such a note.
-- **In Time, a cycle runs on its own clock**, as the Tremolo's does. The plan's
-  review proposed this over a cycle that starts with the press, which costs a
-  new capture record and a new plugin state. The owner picks between the two
-  with the plan.
+- **In Time, a cycle runs on its own clock**, as the Tremolo's does, rather than
+  starting with the press.
 - **The Harmonizer gets a choice for each voice**, since each has its own
   delay.
 - **A pedal or MIDI control stays on what it was mapped to.** One mapped to the
@@ -86,5 +84,4 @@ Proposed, for the owner to approve with the plan:
 
 ## Open Questions
 
-For the owner, with the plan: whether a cycle runs on its own clock or starts
-with the press.
+None.
